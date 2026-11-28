@@ -23,7 +23,10 @@ export function formatDiagnostic(d, base) {
   let file = d.file.replace(/^file:\/\//, "");
   if (base) { const b = base.replace(/^file:\/\//, ""); if (file.startsWith(b)) file = file.slice(b.length).replace(/^\//, ""); }
   const lines = [`${file}:${d.loc.start.line}: ${d.code} ${d.message}`];
-  const sides = /** @type {Array<[string, Side]>} */ ([["from:", d.from], ["to:  ", d.to]].filter(([, s]) => s));
+  const both = /** @type {Array<[string, Side]>} */ ([["from:", d.from], ["to:  ", d.to]].filter(([, s]) => s));
+  // one output on both sides (S401, when the shown builder writes the refused kind) is named in the message once
+  const same = both.length === 2 && label(both[0][1]) === label(both[1][1]) && both[0][1].dialect === both[1][1].dialect;
+  const sides = same ? [] : both;
   const width = Math.max(0, ...sides.map(([, s]) => label(s).length));
   const mid = Math.max(0, ...sides.map(([, s]) => middle(s).length));
   for (const [k, s] of sides) lines.push(`  ${k} ${label(s).padEnd(width)}  ${middle(s).padEnd(mid)}  ${pkg(s)}`.trimEnd());

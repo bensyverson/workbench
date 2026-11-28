@@ -22,11 +22,12 @@ const root = (/** @type {string} */ p) => fileURLToPath(new URL(`../../../../${p
 const DRAW = "scripts/draw-trial/massaged/2026-11-26-compose";
 const SEAMS = "scripts/seams-trial/fixtures/valid-3";
 
-/** @param {string} dir @param {string[]} names @param {string} [profile] */
-async function workbench(dir, names, profile) {
+/** @param {string} dir @param {string[]} names @param {string} [profile] @param {string} [glue] */
+async function workbench(dir, names, profile, glue) {
   const packages = Object.fromEntries(names.map((n) => [n, readPackageDir(root(`${dir}/${n}`))]));
-  const text = readFileSync(root(`${dir}/${dir === DRAW ? "workbench.js" : "compose/workbench.js"}`), "utf8");
-  return loadWorkbench({ packages, glue: { path: "workbench.js", text }, ...(profile ? { profile } : {}) }, env);
+  const file = glue ?? (dir === DRAW ? "workbench.js" : "compose/workbench.js");
+  const text = readFileSync(root(`${dir}/${file}`), "utf8");
+  return loadWorkbench({ packages, glue: { path: /** @type {string} */ (file.split("/").at(-1)), text }, ...(profile ? { profile } : {}) }, env);
 }
 
 test("the draw trial's compose leg loads, builds and runs", async () => {
@@ -39,6 +40,15 @@ test("the draw trial's compose leg loads, builds and runs", async () => {
   assert.deepEqual(run.diagnostics.filter((d) => d.severity === "error"), []);
   assert.ok(w.packages.every((p) => p.loaded.runtime));
   assert.equal(w.sourceName, "workbench.js");
+});
+
+test("the draw trial's playable demo wires the maze's pad, so the host page shows its D-pad (leaf wRILOW)", async () => {
+  const w = await workbench(DRAW, ["maze", "particles", "arcade"], undefined, "playable.js");
+  assert.deepEqual(w.diagnostics.filter((d) => d.severity === "error"), []);
+  assert.deepEqual(w.diagnostics.filter((d) => d.code === "S120"), []);
+  const page = /** @type {any} */ (w.composed.parts.find((/** @type {any} */ p) => p.dialect === "page"));
+  assert.ok(page?.controls?.pad, "the composed page lists the maze's pad Control");
+  assert.equal(w.sourceName, "playable.js");
 });
 
 test("a renderer profile is kept on the record, and a glue the profile refuses is a diagnostic with its code", async () => {

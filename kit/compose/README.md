@@ -85,6 +85,8 @@ workbench.js:14: S251 level.out.picked cannot feed fx.in.burst: the field 'at' i
   fix: write .frame(level.frame.cell, fx.frame.px, "fit"), or give the edge: .frame(level.frame.cell, fx.frame.px, { scale: …, offset: … })
 ```
 
+A diagnostic whose two sides name one output of one package (S401, when the shown output's own builder writes a kind the profile refuses) prints neither side line: the message already names the output, and a `from` and a `to` of the same output reads as a mistake.
+
 ## Codes
 
 | Code | When |

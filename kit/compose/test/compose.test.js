@@ -357,3 +357,13 @@ test("scanGlue: a glue imports kit/compose, kit/define and the workbench's packa
   assert.deepEqual(bad.diagnostics.map((/** @type {any} */ d) => [d.code, d.line]), [["K007", 1], ["K007", 2]]);
   assert.match(bad.diagnostics[0].message, /workbench\.js imports "node:fs", which it may not; a glue program imports only "kit\/compose", "kit\/define", "maze"/);
 });
+
+test("formatDiagnostic prints no side lines when both sides name the same output (S401's shown builder writes the kind)", () => {
+  const side = { part: "screen", port: "view", dialect: "arcade", version: "0.1.0" };
+  const d = { code: "S401", severity: "error", message: "screen.out.view can hold rect, from screen.out.view", fix: "draw with image only", file: "workbench.js", loc: { start: { line: 165 } }, from: side, to: { ...side } };
+  const text = formatDiagnostic(/** @type {any} */ (d));
+  assert.ok(text.includes("S401"), text);
+  assert.ok(!/\n {2}from:/.test(text), text);
+  assert.ok(!/\n {2}to: {3}/.test(text), text);
+  assert.match(text, /\n {2}fix: draw with image only/);
+});

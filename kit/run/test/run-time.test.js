@@ -3,7 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun } from "../index.js";
-import { bursts, rightAt } from "./helpers.js";
+import { bursts, rightAt, ticker } from "./helpers.js";
+import { compose } from "../../compose/index.js";
+import { qText } from "../../define/rational.js";
 
 const fresh = (/** @type {any} */ options = {}) => { const { composed, runtimes } = bursts(); return createRun(composed, { runtimes, ...options }); };
 const NEGATIVE = [-1, "-1/2", { n: -1, d: 2 }];
@@ -23,4 +25,20 @@ test("checkpointEvery must be above 0; a positive interval still runs", () => {
   }
   assert.doesNotThrow(() => fresh({ checkpointEvery: 0.25 }).runUntil(1));
   assert.doesNotThrow(() => fresh({ checkpointEvery: "1/4" }).runUntil(1));
+});
+
+test("a float no small-denominator rational approximates is snapped to the nearest microsecond, so a host's slider can seek (D7Pxuk)", () => {
+  const tk = ticker("tk", { tick: 1 / 4 });
+  const composed = compose("c").part(tk.part).build({ runtimes: [tk.runtime] });
+  const run = createRun(composed, { runtimes: [tk.runtime] });
+  assert.doesNotThrow(() => run.runUntil(0.932803702893797));
+  assert.equal(qText(run.T), "233201/250000");
+  assert.ok(Math.abs(run.seconds - 0.932804) < 1e-9);
+  // an exact time keeps its exact form: the snap only catches what the continued fraction could not
+  const exact = createRun(composed, { runtimes: [tk.runtime] });
+  exact.runUntil(1 / 60);
+  assert.equal(qText(exact.T), "1/60");
+  // and a refused value still says why
+  assert.throws(() => createRun(composed, { runtimes: [tk.runtime] }).runUntil(/** @type {any} */ ("soon")), /is not a time/);
+  assert.throws(() => createRun(composed, { runtimes: [tk.runtime] }).runUntil(Infinity), /is not a time/);
 });

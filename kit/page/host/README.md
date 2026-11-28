@@ -6,7 +6,7 @@ Serve the **repository root** and open the page (ES modules do not load from `fi
 
 ```
 python3 -m http.server 8765        # from the repo root
-# http://127.0.0.1:8765/kit/page/host/index.html?workbench=/scripts/draw-trial/massaged/2026-11-26-compose/workbench.js
+# http://127.0.0.1:8765/kit/page/host/index.html?workbench=/scripts/draw-trial/massaged/2026-11-26-compose/playable.js
 ```
 
 ![the page running the draw trial's compose leg](screenshot.png)

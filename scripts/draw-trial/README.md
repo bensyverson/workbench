@@ -53,6 +53,8 @@ The Draw build ([kit/draw](../../kit/draw/README.md)) replaces the checker's emu
 
 The glue is unchanged. Builders, layers, colors and the op fields the packet chose needed no change, which is the finding: the rulings changed what a root writes, not what an author leg wrote.
 
+> **Corrected 2026-11-28 (leaf `wRILOW`):** the host demo for this leg is `playable.js` beside it, the same composition plus the maze's pad wire, so the page has a D-pad; the glue below stays the hand-in and what the trial checkers read. See "The playable demo" below.
+
 **Lowering the builders (leaf `vcIzt1`, 2026-11-26)** forced a second massage, of three Dialect files and one runtime (each manifest rehashed): every change is a builder reading something that was a JavaScript closure, or a string's length.
 - **maze:** the floor layer read `s.grid[0].length`, which lowering refuses twice (a list index may be empty, L008; a string has no `length`, L002). The state gains `size: struct({ cols, rows })`, set once by the runtime's init (1 line), and the floor reads `s.size.cols` and `s.size.rows` (1 line). The builders read `CELL`, a top-level const of the file (L001), now also the Library constant `library: { CELL: { const: String(CELL) } }` (1 line). 3 lines in the Dialect and 1 in the runtime.
 - **particles:** the pen called `tint` and `radius`, top-level helpers of the file (L001); they are now also Library functions, `library: { tint: { fn: String(tint) }, radius: { fn: String(radius) } }` (1 line).
@@ -72,3 +74,7 @@ Nothing in a builder's own text changed but the maze floor's one line: the op li
 | `runs/2026-11-26/compose/maze/maze.ui.js` | +5 / −9 | a run record a test loads (W024): `inputs` replaced by a declared `pad` Control |
 | `runs/2026-11-26/compose/{maze,particles,arcade}/wb-package.json` | +1–3 / −1–3 each | `"kit": "0.5"`, `elements` renamed `modules` (particles), rehash |
 | `runs/2026-11-26/compose/particles/particles.ui.js` | +1 / −1 | `emits` removed |
+
+## The playable demo (2026-11-28, leaf `wRILOW`)
+
+The recorded glue's maze declares its `pad` Control but nothing wires it (S120), so `workbench.js` on the host page shows no D-pad and cannot be played. `massaged/2026-11-26-compose/playable.js` is a copy of that glue plus `page` from `kit/compose` and `.wire(page.out.pad, dungeon.in.pad)` (two lines); it is the host README's example, and `workbench.js` stays as the hand-in and what the trial checkers read. A host load test (`kit/page/host/test/load.test.js`) checks the demo has the `pad` Control and no S120.
