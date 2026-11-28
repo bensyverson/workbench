@@ -186,8 +186,9 @@ export function createRun(composed, options) {
   /**
    * Whether an outside input reaches a running demand part at its stamp: an in or pointer input to it, a page Control
    * wired to it undelayed, a param input to it (a Grip's preview), or a rebuild of it (a Grip's commit on an argument;
-   * by the new record's clock too, and a stopped part restarts). A param wire's input is the run's own, made after an
-   * instant. @param {Entry} e
+   * by the new record's clock too). A rebuild whose content key is the one in force restarts nothing, so it reaches
+   * only a part still running: a same-key rebuild of a stopped part makes no empty instant (issue 9gOw7t). A param
+   * wire's input is the run's own, made after an instant. @param {Entry} e
    */
   function reachesDemand(e) {
     if (e.kind === "control") return e.part === PAGE && hasPage && wires.some((w) => w.fromPage && w.from.port === e.name && !w.delay && onDemand(byName.get(w.to.part)));
@@ -196,9 +197,12 @@ export function createRun(composed, options) {
     if (e.kind === "in" || e.kind === "pointer") return onDemand(p);
     if (e.kind === "param") return !e.wire && onDemand(p);
     if (e.kind === "rebuild") {
-      if (p.clock.kind === "demand") return true;
+      if (onDemand(p)) return true;
       const c = clockOf(p.runtime, /** @type {Record<string, any>} */ (e.record));
-      return c.ok && c.clock.kind === "demand";
+      if (p.clock.kind !== "demand" && !(c.ok && c.clock.kind === "demand")) return false;
+      // a new record with the key in force restarts nothing (rebuild's early return), so nothing would step
+      const content = e.package && e.package.content !== undefined ? e.package.content : p.content;
+      return partKey({ package: content, record: /** @type {Record<string, any>} */ (e.record) }) !== p.key;
     }
     return false;
   }

@@ -67,11 +67,11 @@ export function createEditor(o) {
     get busy() { return busy > 0; },
     /** A release's value written back: one step. @param {Commit} c @returns {Promise<Outcome>} */
     write: (c) => inTurn(async () => {
-      const r = writeBack(history.text, o.recordOf(c.part), c.to, c.value, c.step ? { step: c.step } : {});
+      const r = writeBack(history.text, o.recordOf(c.part), c.to, c.value);
       if (!r.ok) return { ok: false, diagnostics: [diagnostic(r)] };
       return keep(r.text, `the write-back of ${c.to} = ${JSON.stringify(c.value)}`);
     }),
-    /** An action's edits, written as one edit of the text: one step. @param {string} part @param {Array<{ to: string, value: unknown, step?: number }>} edits @returns {Promise<Outcome>} */
+    /** An action's edits, written as one edit of the text: one step. @param {string} part @param {Array<{ to: string, value: unknown }>} edits @returns {Promise<Outcome>} */
     writeAll: (part, edits) => inTurn(async () => {
       const r = writeBackAll(history.text, o.recordOf(part), edits);
       if (!r.ok) return { ok: false, diagnostics: [diagnostic(r)] };

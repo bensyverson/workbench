@@ -260,3 +260,20 @@ test("0sZBNV. a param write against a record built with values is not stale: the
   const stale = writeBack(b.text.replace("value: 1,", "value: 1.2,"), withValues, "param.gain", 1.5);
   assert.equal(stale.ok === false && stale.code, "H012", "an edited declaration is still stale");
 });
+
+test("A1eqGG. a non-finite value is refused, H012, and nothing is written; a step option no longer applies", async () => {
+  const b = await built(BODY);
+  for (const v of [NaN, Infinity, -Infinity]) {
+    const r = b.back("arg.s.op#0:1.ratio", v);
+    assert.equal(r.ok, false, String(v));
+    assert.equal(r.code, "H012", String(v));
+    assert.ok(!("text" in r), "nothing is written");
+    assert.match(r.message, /not finite/);
+  }
+  const nested = writeBack(b.text, b.record, "arg.s.env#0:0", [[0, 0], [1, NaN]]);
+  assert.equal(nested.ok === false && nested.code, "H012", "a list holding a non-finite number");
+  assert.match(nested.ok ? "" : nested.message, /not finite/);
+  const stepped = /** @type {any} */ (writeBack)(b.text, b.record, "arg.s.k#0:0", 12.34, { step: 5 });
+  assert.equal(stepped.ok, true, stepped.message);
+  assert.ok(stepped.text.includes(".k(12.34).k(7)"), "a step a stale caller passes is ignored: the value keeps its own digits");
+});

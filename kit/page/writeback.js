@@ -13,7 +13,14 @@ import { roundNumber } from "./round.js";
 export const LITERAL_FIX = "write the literal at the call, or declare a param and pass $.<name>";
 
 /** @typedef {{ ok: true, text: string, retarget?: string } | { ok: false, code: "H011" | "H012", message: string, fix: string, overlap?: true }} WriteResult */
-/** @typedef {{ start: number, end: number, expect: string, value: unknown, step?: number }} Edit */
+/** @typedef {{ start: number, end: number, expect: string, value: unknown }} Edit */
+
+/** Whether a value holds no non-finite number: a number, or lists of them, every one finite (anything else is not a number and is refused elsewhere). @param {unknown} v */
+const finite = (v) => (typeof v === "number" ? Number.isFinite(v) : Array.isArray(v) ? v.every(finite) : true);
+/** A value as a message shows it, a non-finite number by its name (JSON writes NaN and Infinity as null). @param {unknown} v @returns {string} */
+const show = (v) => (Array.isArray(v) ? `[${v.map(show).join(", ")}]` : typeof v === "number" && !Number.isFinite(v) ? String(v) : JSON.stringify(v));
+/** The refusal a value that is not finite gets, H012: a text holds no NaN or Infinity literal. @param {unknown} v */
+const notFinite = (v) => /** @type {{ ok: false, code: "H012", message: string, fix: string }} */ ({ ok: false, code: "H012", message: `the value ${show(v)} is not finite, so the text would not hold it as a number`, fix: "write a finite value: a Control's bounds keep it one" });
 
 /** @param {any} n */
 const isNumberNode = (n) => (n?.type === "Literal" && typeof n.value === "number") || (n?.type === "UnaryExpression" && n.operator === "-" && n.argument?.type === "Literal" && typeof n.argument.value === "number");
@@ -118,6 +125,7 @@ function walkPath(node, path) {
 function locate(text, record, target, value) {
   /** @param {string} message @returns {{ ok: false, code: "H011", message: string, fix: string }} */
   const no = (message) => ({ ok: false, code: "H011", message, fix: LITERAL_FIX });
+  if (!finite(value)) return notFinite(value);
   const site = siteOf(record, target);
   if (!site) return no(target.startsWith("param.") ? `the Program declares no param '${target.slice(6)}'` : `no call of the Program is at ${target}`);
   if (site.calls > 1) return no(`this call runs ${site.calls} times, so its argument is not one value`);
@@ -180,7 +188,7 @@ export function targetProblem(text, record, target) {
 /**
  * Several targets written at once, as one edit of the text (an action's edits): every span found in the text as it
  * is, then applied from the end. A `$.<name>` argument writes its param's declared value (`retarget`).
- * @param {string} text @param {Record<string, any>} record @param {Array<{ to: string, value: unknown, step?: number }>} edits
+ * @param {string} text @param {Record<string, any>} record @param {Array<{ to: string, value: unknown }>} edits
  * @returns {WriteResult}
  */
 export function writeBackAll(text, record, edits) {
@@ -194,7 +202,7 @@ export function writeBackAll(text, record, edits) {
     if ("param" in r) { to = `param.${r.param}`; retarget = to; r = locate(text, record, to, e.value); }
     if ("ok" in r) return r;
     if ("param" in r) return { ok: false, code: "H011", message: `the param's declared value at ${to} is another param`, fix: LITERAL_FIX };
-    spans.push({ start: r.edit.start, end: r.edit.end, expect: r.edit.expect, value: e.value, ...(e.step ? { step: e.step } : {}) });
+    spans.push({ start: r.edit.start, end: r.edit.end, expect: r.edit.expect, value: e.value });
   }
   const out = editSource(text, spans);
   return out.ok && retarget ? { ...out, retarget } : out;
@@ -202,10 +210,10 @@ export function writeBackAll(text, record, edits) {
 
 /**
  * One target's value written into the text as a literal.
- * @param {string} text @param {Record<string, any>} record @param {string} target @param {unknown} value @param {{ step?: number }} [o]
+ * @param {string} text @param {Record<string, any>} record @param {string} target @param {unknown} value
  * @returns {WriteResult}
  */
-export const writeBack = (text, record, target, value, o = {}) => writeBackAll(text, record, [{ to: target, value, ...(o.step ? { step: o.step } : {}) }]);
+export const writeBack = (text, record, target, value) => writeBackAll(text, record, [{ to: target, value }]);
 
 /**
  * A number as the text writes it: rounded to the step (with its decimals) or, with none, to the 15 significant digits
@@ -214,12 +222,12 @@ export const writeBack = (text, record, target, value, o = {}) => writeBackAll(t
  */
 export const printNumber = (n, step) => String(roundNumber(n, step));
 
-/** A value as a literal: a number, a string in the given quote, a boolean, or a list of them. @param {unknown} v @param {string} quote @param {number} [step] @returns {string} */
-function literal(v, quote, step) {
-  if (typeof v === "number") return printNumber(v, step);
+/** A value as a literal: a number, a string in the given quote, a boolean, or a list of them. @param {unknown} v @param {string} quote @returns {string} */
+function literal(v, quote) {
+  if (typeof v === "number") return printNumber(v);
   if (typeof v === "boolean") return String(v);
   if (typeof v === "string") return `${quote}${v.replace(/\\/g, "\\\\").replaceAll(quote, `\\${quote}`).replace(/\n/g, "\\n").replace(/\r/g, "\\r")}${quote}`;
-  if (Array.isArray(v)) return `[${v.map((x) => literal(x, quote, step)).join(", ")}]`;
+  if (Array.isArray(v)) return `[${v.map((x) => literal(x, quote)).join(", ")}]`;
   throw new TypeError(`write-back writes a number, a string, a boolean or a list of them, not ${JSON.stringify(v)}`);
 }
 
@@ -237,9 +245,10 @@ export function editSource(text, edits) {
     if (e.end > later.start) return { ok: false, code: "H011", message: `two edits overlap at ${later.start}..${Math.min(e.end, later.end)} (\`${text.slice(e.start, e.end)}\` and \`${text.slice(later.start, later.end)}\`): one target twice, or a list and a part of it, is not one value`, fix: "write each place once: the whole list, or its parts", overlap: true };
   }
   for (const e of order) {
+    if (!finite(e.value)) return notFinite(e.value);
     if (text.slice(e.start, e.end) !== e.expect) return { ok: false, code: "H012", message: `the text at ${e.start}..${e.end} is \`${text.slice(e.start, e.end)}\`, not \`${e.expect}\`: it changed since the record was built, so nothing is written`, fix: "build the text again, then drag again" };
     const quote = /^['"`]/.test(e.expect) ? e.expect[0] : '"';
-    out = out.slice(0, e.start) + literal(e.value, quote, e.step) + out.slice(e.end);
+    out = out.slice(0, e.start) + literal(e.value, quote) + out.slice(e.end);
   }
   return { ok: true, text: out };
 }

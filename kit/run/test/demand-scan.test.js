@@ -42,6 +42,23 @@ function fragile() {
   return { composed, runtimes, at, fix, opts: { runtimes, packages: [{ name: "frag", content: "sha256-A" }], dev: false, checkpointEvery: 1 / 100 } };
 }
 
+test("a same-key rebuild of a stopped demand part makes no instant; of a running one it still does (9gOw7t)", () => {
+  const f = fragile();
+  // the record and the package key are the ones the part was built from: the rebuild changes neither, so no restart
+  const same = { kind: "rebuild", T: 0.45, part: "fr", record: { ...f.composed.parts[0].record }, package: { content: "sha256-A" } };
+  const stopped = createRun(f.composed, { ...f.opts, inputs: [f.at(0.1), f.at(0.2), f.at(0.3), same, f.at(0.5)] });
+  stopped.runUntil(1);
+  assert.deepEqual(Ts(stopped), ["1/10", "1/5", "3/10"], "the rebuild at 9/20 restarts nothing, so it makes no empty instant, and the input at 1/2 reaches no running part either");
+  assert.ok(stopped.diagnostics.some((d) => d.code === "N004" && d.T === "3/10"));
+  // a running demand part: a same-key rebuild is still where the rebuild lands, as the key-changing one is
+  const M = mazeKit({ clock: () => DEMAND });
+  const composed = compose("solo").part(M.grammar("level").grid(CORRIDOR).control(STEER)).build({ runtimes: [M.runtime] });
+  const running = createRun(composed, { runtimes: [M.runtime] });
+  running.input({ kind: "rebuild", T: 0.5, part: "level", record: { ...composed.parts[0].record } });
+  running.runUntil(1);
+  assert.deepEqual(Ts(running), ["1/2"], "a rebuild of a running demand part makes its stamp");
+});
+
 test("an input to a demand part that stopped makes no instant; a rebuild that restarts it does, in any chunking and on a rewind", () => {
   const f = fragile();
   const log = [f.at(0.1), f.at(0.2), f.at(0.3), f.at(0.4), f.fix, f.at(0.5)];
