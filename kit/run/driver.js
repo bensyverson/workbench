@@ -29,8 +29,9 @@ export function createDriver(run, o = {}) {
   let pendingCapped = false;
   /**
    * The run's jump count (run.jumps) after the driver last moved it. A jump by anything else (a rewind, runUntil,
-   * advance) resets the display to the run's T; a move by an input alone (inputNow's stamp, a millisecond past a
-   * frame) does not, so a host's preview each frame leaves the frame cadence as it was.
+   * advance) that moves the run's place resets the display to the run's T; a move by an input alone (inputNow's
+   * stamp, a millisecond past a frame) and a call that moves nothing do not, so a host's preview each frame leaves
+   * the frame cadence as it was.
    */
   let mark = run.jumps;
   const reset = () => { ideal = toNumber(run.T); pendingWall = 0; pendingCapped = false; mark = run.jumps; };

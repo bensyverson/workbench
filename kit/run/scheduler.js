@@ -548,9 +548,11 @@ export function createRun(composed, options) {
     /** The time the run has reached, in seconds. */
     get seconds() { return toNumber(now); },
     /**
-     * A count that grows at each runUntil, advance, step and rewind, and never at an input: a move of run.T with the
-     * count unchanged is an input's (inputNow's stamp), not a jump. The real-time driver reads it, so the display
-     * keeps its frame cadence across a host's previews and resets its place only after a jump.
+     * A count that grows when a runUntil, advance, step or rewind moves the run's place, and never at an input: a
+     * move of run.T with the count unchanged is an input's (inputNow's stamp), not a jump. A call that leaves the
+     * place where it was (a step with nothing due, a seek to the place already reached, a refused argument) is no
+     * jump either (issue iIwALj). The real-time driver reads it, so the display keeps its frame cadence across a
+     * host's previews and resets its place only after a move.
      */
     get jumps() { return jumps; },
     /** The most workbench time one display frame may cover (the real-time driver reads it), as a rational. */
@@ -586,10 +588,12 @@ export function createRun(composed, options) {
     nextInstant() { return nextInstant(); },
     /** The next instant, run; null when no part has a clock. */
     step() {
-      jumps++;
+      const was = now;
       const T = upcoming(null);
       if (!T) return null;
-      return instant(T);
+      const i = instant(T);
+      if (cmp(now, was) !== 0) jumps++;
+      return i;
     },
     /**
      * Runs every instant at or before `t` (seconds, or a rational), then applies the inputs stamped by it; a display
@@ -597,15 +601,17 @@ export function createRun(composed, options) {
      */
     runUntil(t) {
       const target = toQ(t);
-      jumps++;
+      const was = now;
       logFrames(target);
       advance(target);
+      if (cmp(now, was) !== 0) jumps++;
       return run;
     },
     /** runUntil from the log alone, logging no frames: what a replay runs. @param {number | Q} t */
     advance(t) {
-      jumps++;
+      const was = now;
       advance(toQ(t));
+      if (cmp(now, was) !== 0) jumps++;
       return run;
     },
     /**
@@ -683,7 +689,7 @@ export function createRun(composed, options) {
      */
     rewind(t) {
       const target = toQ(t);
-      jumps++;
+      const was = now;
       let i = checkpoints.length - 1;
       while (i > 0 && checkpoints[i].T && cmp(checkpoints[i].T, target) > 0) i--;
       const cp = checkpoints[i];
@@ -705,6 +711,7 @@ export function createRun(composed, options) {
       scan = { pos: 0, mark: "" };
       frameLog.dropAfter(target);
       advance(target);
+      if (cmp(now, was) !== 0) jumps++;
       return run;
     },
   };
