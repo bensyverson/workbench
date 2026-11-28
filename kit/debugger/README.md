@@ -24,9 +24,11 @@ Other exports: `pixelUv(i, j, w, h)` and `pixelOfUv(uv, w, h)` (the GLSL backend
 The page imports `../../...` modules by relative path, so serve the **repository root** and open the page under it (ES modules do not load from `file://`):
 
 ```
-python3 -m http.server 8765        # from the repo root
+node scripts/serve/serve.js        # from the repo root: 8765, every response no-store
 # open http://127.0.0.1:8765/kit/debugger/page/index.html
 ```
+
+[scripts/serve](../../scripts/serve/README.md) sends `Cache-Control: no-store` on everything, so a reload runs the code on disk. With `python3 -m http.server` a browser may keep an old module, and a change then needs a hard reload.
 
 `screenshot-trace.png` (viewport, stepped to a node) and `screenshot-full.png` (whole page) were taken with `sleepy` (`open`, real `click` on the canvas, `press ArrowLeft`, `shot`, run outside the Bash sandbox). In them the GPU and the interpreter store the same byte for all four pixels shown.
 

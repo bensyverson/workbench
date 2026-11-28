@@ -5,9 +5,11 @@ One HTML page, a thin host on the kit ([the draw-list draft](../../../project/20
 Serve the **repository root** and open the page (ES modules do not load from `file://`):
 
 ```
-python3 -m http.server 8765        # from the repo root
+node scripts/serve/serve.js        # from the repo root: 8765, every response no-store
 # http://127.0.0.1:8765/kit/page/host/index.html?workbench=/scripts/draw-trial/massaged/2026-11-26-compose/playable.js
 ```
+
+The kit's modules are ordinary static imports, so the page cannot bust their cache itself ([scripts/serve](../../../scripts/serve/README.md) sends `Cache-Control: no-store` on everything, and a reload then runs what is on disk). With `python3 -m http.server`, which sends no cache header, a browser may keep an old kit module: a kit change then needs a hard reload.
 
 That URL is the **playable** demo. The recorded hand-in `workbench.js` beside it is the trial's evidence: it builds the same maze-and-particles composition but wires no page pad, so it deliberately has no D-pad (`S120` says so, with the one-line fix). The editor header names the glue loaded, so `PLAYABLE.JS` and `WORKBENCH.JS` say which one you are on.
 

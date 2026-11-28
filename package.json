@@ -7,6 +7,7 @@
     "node": ">=26"
   },
   "scripts": {
+    "serve": "node scripts/serve/serve.js",
     "test": "node --import ./kit/test/verify-lowering.js --test",
     "test:prerelease": "node --import ./kit/test/verify-lowering.js --test \"**/prerelease/*.prerelease.js\"",
     "typecheck": "tsc --noEmit",

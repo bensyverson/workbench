@@ -26,6 +26,8 @@
 3. **The run's jump count follows the place, not the call.** A no-op call and a same-T rewind count nothing, because resetting the driver to an unchanged (or preview-shifted) T is what caused the drift.
 4. **The host fetches fresh.** The page is a development tool; no-store on its package and glue fetches. Kit modules are ordinary imports and still want a hard reload after a kit change.
 
+> **Corrected 2026-11-28** (leaf `0w5Phr`): a hard reload was not enough in practice — Ben's page still ran the pre-fix `scheduler.js` and reported the old `toQ` error at its old line 58. [scripts/serve](../scripts/serve/README.md) now serves the repository root with `Cache-Control: no-store` on every response, and the page READMEs point at it; `python3 -m http.server` stays the alternative that needs a hard reload after a kit change.
+
 ## What landed
 
 | Commit | Leaves | What |
