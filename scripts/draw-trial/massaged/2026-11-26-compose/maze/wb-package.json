@@ -18,7 +18,7 @@
     "examples/02.js": "sha256-qimlv3TYO3N72goVfcW5UYh8r9PwQp+QN9O1gA5gz1A=",
     "maze.dialect.js": "sha256-qU3xZic/KJVjFHLuUhvE1qZ5Hc//+kswVx6ADfmaMqo=",
     "maze.grammar.js": "sha256-gqqT02cbfpveiC+JuFyleapy1GTZvdn85WuGwuOqZ4U=",
-    "maze.runtime.js": "sha256-yvAs8thnZayST6QU6XwgHIKulfkG5HXx3Z0HQT6YVyc=",
+    "maze.runtime.js": "sha256-bZznSybS/rWeMjLbp/JUCWBEsmq3SRW9WSC/c2jo4sE=",
     "maze.ui.js": "sha256-wOzT8fYG0tpCwrlu3oafUp5piz7rF+/1u3x8hYvcpZA="
   }
 }

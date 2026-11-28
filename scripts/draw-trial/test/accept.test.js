@@ -26,6 +26,15 @@ test("the massaged compose leg composes, runs, and draws the burst over the maze
 
   const composed = r.composition.build(options);
   assert.equal(composed.view, "view");
+  // a tap shorter than the tick still moves once: the pad's press and release can land in one instant
+  const tap = createRun(composed, { runtimes });
+  /** @param {boolean} down */
+  const pad = (down) => ({ kind: "in", part: "dungeon", name: "pad", value: { up: false, down, left: false, right: false } });
+  tap.input({ ...pad(true), T: 0.05 });
+  tap.input({ ...pad(false), T: 0.1 });
+  tap.runUntil(0.25);
+  assert.deepEqual(tap.state("dungeon").player, { x: 1, y: 8 }, "a tap between two ticks moves one cell (wRILOW follow-up)");
+  assert.equal(tap.state("dungeon").pad.down, false, "and the pad is not left held");
   const run = createRun(composed, { runtimes });
   const grid = composed.parts.find((/** @type {any} */ p) => p.name === "dungeon").record.grid;
   const got = steerToCoin(run, "dungeon", grid, 30);

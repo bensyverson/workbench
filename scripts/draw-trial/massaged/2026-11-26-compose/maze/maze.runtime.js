@@ -22,8 +22,17 @@ export const mazeRuntime = defineRuntime(maze, {
   },
   step(state, { dt, kernels, inputs, events }) {
     const pl = { x: state.player.x, y: state.player.y, dx: 0, dy: 0, steps: 0 };
-    // the pad is held from the last record taken until the next one
-    const pad = inputs.pad.length ? inputs.pad.at(-1) : state.pad;
+    // the pad is held from the last record taken until the next one; a direction true in any record of this instant
+    // counts for this step, so a tap shorter than the tick moves once instead of being cancelled by its own release
+    const last = inputs.pad.length ? inputs.pad.at(-1) : state.pad;
+    const touched = inputs.pad.some((r) => r.up || r.down || r.left || r.right);
+    const pad = touched ? {
+      ...last,
+      up: last.up || inputs.pad.some((r) => r.up),
+      down: last.down || inputs.pad.some((r) => r.down),
+      left: last.left || inputs.pad.some((r) => r.left),
+      right: last.right || inputs.pad.some((r) => r.right),
+    } : last;
     kernels.control(pl, { ...RELEASED, ...pad });
     const dx = Math.sign(pl.dx), dy = Math.sign(pl.dy);
     let { x, y } = state.player;
@@ -40,7 +49,7 @@ export const mazeRuntime = defineRuntime(maze, {
         events.coin.push({ cell: [x, y] });
       }
     }
-    return { ...state, pad: { up: pad.up, down: pad.down, left: pad.left, right: pad.right }, t: state.t + dt, score, coinsLeft, player: { x, y }, grid, things: thingsOf(grid, { x, y }) };
+    return { ...state, pad: { up: last.up, down: last.down, left: last.left, right: last.right }, t: state.t + dt, score, coinsLeft, player: { x, y }, grid, things: thingsOf(grid, { x, y }) };
   },
   events: { in: { pad: 128 }, out: { coin: MAX_STEPS } },
 });
