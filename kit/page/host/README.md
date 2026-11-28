@@ -9,6 +9,8 @@ python3 -m http.server 8765        # from the repo root
 # http://127.0.0.1:8765/kit/page/host/index.html?workbench=/scripts/draw-trial/massaged/2026-11-26-compose/playable.js
 ```
 
+That URL is the **playable** demo. The recorded hand-in `workbench.js` beside it is the trial's evidence: it builds the same maze-and-particles composition but wires no page pad, so it deliberately has no D-pad (`S120` says so, with the one-line fix). The editor header names the glue loaded, so `PLAYABLE.JS` and `WORKBENCH.JS` say which one you are on.
+
 ![the page running the draw trial's compose leg](screenshot.png)
 
 ## Loading

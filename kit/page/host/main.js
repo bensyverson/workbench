@@ -22,6 +22,10 @@ const PANEL_MS = 100;
  * @param {{ importModule: (url: string) => Promise<any> }} host  `import(url)`, which the kit's modules may not hold
  */
 export function start({ importModule }) {
+  // A package's manifest and its modules must come fresh together: a browser that keeps an old manifest and an old
+  // module from before a rehash makes a matching old pair, so a fix (a rehashed runtime, say) looks stale until a
+  // hard reload. The host is a development page, so every package and glue fetch bypasses the cache (Ben, 2026-11-28).
+  const fresh = (/** @type {string} */ url) => fetch(url, { cache: "no-store" });
   /** @type {import("./load.js").LoadEnv} */
   const env = {
     urls: { define: new URL("../../define/index.js", import.meta.url).href, compose: new URL("../../compose/index.js", import.meta.url).href },
@@ -350,13 +354,13 @@ export function start({ importModule }) {
     if (q.profile) { input.profile = q.profile; $("profile").value = q.profile; }
     if (q.workbench) {
       const url = new URL(q.workbench, location.href).href;
-      const g = await fetchGlue(url, (u) => fetch(u));
+      const g = await fetchGlue(url, fresh);
       hostProblems.push(...g.diagnostics);
       input.glue = g.glue;
       const dirs = q.packages.length ? q.packages.map((p) => new URL(p, location.href).href) : g.glue ? importedPackages(g.glue.text).map((n) => new URL(`${n}/`, url).href) : [];
-      for (const dir of dirs) { const p = await fetchPackage(dir, (u) => fetch(u)); hostProblems.push(...p.diagnostics); input.packages[p.label] = p.files; }
+      for (const dir of dirs) { const p = await fetchPackage(dir, fresh); hostProblems.push(...p.diagnostics); input.packages[p.label] = p.files; }
     } else if (q.packages.length) {
-      for (const d of q.packages) { const dir = new URL(d, location.href).href; const p = await fetchPackage(dir, (u) => fetch(u)); hostProblems.push(...p.diagnostics); input.packages[p.label] = p.files; }
+      for (const d of q.packages) { const dir = new URL(d, location.href).href; const p = await fetchPackage(dir, fresh); hostProblems.push(...p.diagnostics); input.packages[p.label] = p.files; }
     }
     if (q.preset && input.packages) {
       const [pkg, ...rest] = q.preset.split("/");
