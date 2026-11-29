@@ -346,3 +346,5 @@ The language itself (Dialect, Grammar, surface, stack, elaboration, loader) is 4
 - **`packageReference` on this Grammar.** It would describe the data form the wrapper feeds (`{ part, side, name }`), not what an author writes, so the reference a blind leg reads has to be written by hand.
 - **The line counts in the workaround table** are by hand; the file totals are `wc -l`.
 - **Two workbench Programs in one file**, and a workbench handed to another (`G108`, nesting parked): the second was seen in no run.
+
+> **The dogfood ran, 2026-11-29** ([the workbench trial's findings](2026-11-29-workbench-trial-findings.md)): four blind legs, all clean, no difference in ease between the forms. The integrator's recommendation there is not to grow the Definition API now and to park the workbench Dialect with a kit-side trigger. Question 3 is still Ben's to rule.
