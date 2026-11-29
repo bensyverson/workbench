@@ -4,7 +4,6 @@
 import { cmp, qText, toNumber } from "../define/rational.js";
 import { carry } from "./carry.js";
 import { defaults, deepFreeze } from "./part.js";
-import { imagesOf } from "./draw.js";
 
 /** @import { Q } from "../define/rational.js" */
 /** @import { Composed } from "../compose/compose.js" */
@@ -12,14 +11,14 @@ import { imagesOf } from "./draw.js";
 
 /**
  * `fromPage`: the wire leaves the built-in page part. `records` is how a step past the consumer's max treats what is
- * waiting, with no overflow policy (delivery.js): a page Control's `"state"` folds, its `"delta"` (and a pointer
- * queue's) carries over; null for any other wire, which S116 sized. `keyed` folds a state Control per key; `pointer`
- * coalesces a run of moves; `carried` counts the records carried to a later step.
+ * waiting, with no overflow policy (delivery.js): a page Control's `"state"` folds, its `"delta"` carries over; null
+ * for any other wire, which S116 sized. `keyed` folds a state Control per key; `carried` counts the records carried to
+ * a later step.
  * `source` is the wire's index in the composed record, which a re-plan after a rebuild reads (replan.js); an outside
  * wire (outside.js) has none.
- * @typedef {{ index: number, source?: number, from: { part: string, port: string }, to: { part: string, port: string }, event: boolean, delay: boolean, fromPage: boolean, records: "state" | "delta" | null, keyed: boolean, pointer: boolean, carried: number, keepLast: number | null, overflow: "keepLast" | "keepFirst" | null, convert: any[], rename: Record<string, string>, dropped: string[], fill?: Record<string, unknown>, set?: Record<string, unknown>, queue: Array<{ T: Q, record: unknown, carried?: true }>, drops: number, stopDrops: number, overflowDrops: number, text: string }} Wire
+ * @typedef {{ index: number, source?: number, from: { part: string, port: string }, to: { part: string, port: string }, event: boolean, delay: boolean, fromPage: boolean, records: "state" | "delta" | null, keyed: boolean, carried: number, keepLast: number | null, overflow: "keepLast" | "keepFirst" | null, convert: any[], rename: Record<string, string>, dropped: string[], fill?: Record<string, unknown>, set?: Record<string, unknown>, queue: Array<{ T: Q, record: unknown, carried?: true }>, drops: number, stopDrops: number, overflowDrops: number, text: string }} Wire
  */
-/** What a consumer reads of a producer: its state and revision now, or as the instant began (the page's: no state, revision 1). @typedef {{ state: any, revision: number, part: Part | null, draws?: import("./draw.js").Draws }} View */
+/** What a consumer reads of a producer: its state and revision now, or as the instant began (the page's: no state, revision 1). @typedef {{ state: any, revision: number, part: Part | null }} View */
 
 /**
  * A wire end's part, side and port. The port is the rest after the side: a part's own page Control is
@@ -31,37 +30,32 @@ export const ends = (h) => { const [part, side, ...port] = h.split("."); return 
 /**
  * The composed wires into inputs, each with an empty queue; a wire into a param is param-wires.js's.
  * @param {Composed} composed @param {Map<string, Part>} byName @param {string | null} page  the built-in page part's name, or null when the composition has none
- * @param {Set<string>} [layers]  the layers' names: a wire into a layer is the layer's to carry (layers.js), not a queue
  * @returns {Wire[]}
  */
-export function makeWires(composed, byName, page, layers = new Set()) {
-  // an op keeps the name of the part whose image it draws however far it came, so a wire sizes it from every part's
-  /** @type {Record<string, any>} */
-  const images = {};
-  for (const p of byName.values()) Object.assign(images, imagesOf(p.name, p.runtime));
+export function makeWires(composed, byName, page) {
   /** The page's Controls, as composed: each one's class (state or delta) and whether it is keyed. @type {Record<string, any>} */
   const controls = composed.parts.find((p) => p.name === page)?.controls ?? {};
-  return composed.wires.map((w, source) => ({ w, source })).filter(({ w }) => ends(w.to).side !== "param" && !layers.has(ends(w.to).part)).map(({ w, source }, index) => {
+  return composed.wires.map((w, source) => ({ w, source })).filter(({ w }) => ends(w.to).side !== "param").map(({ w, source }, index) => {
     const from = ends(w.from), to = ends(w.to);
     const consumer = /** @type {Part} */ (byName.get(to.part));
     const event = consumer.runtime.dialect.seams.in[to.port].seam.kind === "event";
     const keepLast = w.delivery && typeof w.delivery === "object" ? w.delivery.keepLast : null;
     const fromPage = page !== null && from.part === page;
     const control = fromPage ? controls[from.port] : undefined;
-    return { index, source, from, to, event, delay: w.delay, fromPage, records: fromPage ? control?.records ?? "state" : null, keyed: !!control?.keyed, pointer: false, carried: 0, keepLast, overflow: w.overflow ?? null, convert: w.convert.map((c) => (c.kind === "draw" ? { ...c, images } : c)), rename: w.rename, dropped: w.dropped, fill: w.fill, set: w.set, queue: [], drops: 0, stopDrops: 0, overflowDrops: 0, text: `${w.from} → ${w.to}` };
+    return { index, source, from, to, event, delay: w.delay, fromPage, records: fromPage ? control?.records ?? "state" : null, keyed: !!control?.keyed, carried: 0, keepLast, overflow: w.overflow ?? null, convert: w.convert, rename: w.rename, dropped: w.dropped, fill: w.fill, set: w.set, queue: [], drops: 0, stopDrops: 0, overflowDrops: 0, text: `${w.from} → ${w.to}` };
   });
 }
 
 /**
  * The order parts step in within an instant: each producer before its consumers along undelayed wires (a delayed
- * wire reads the previous instant, so it orders nothing, and the page never steps); a wire from a layer orders its
- * consumer after every producer under the layer (`sources`); ties go by the order the glue added the parts.
- * @param {Part[]} parts @param {Wire[]} wires @param {(part: string) => string[]} [sources]  the stepping parts a producer's output comes from
+ * wire reads the previous instant, so it orders nothing, and the page never steps); ties go by the order the glue
+ * added the parts.
+ * @param {Part[]} parts @param {Wire[]} wires
  * @returns {Part[]}
  */
-export function wireOrder(parts, wires, sources = (part) => [part]) {
+export function wireOrder(parts, wires) {
   const stepping = new Set(parts.map((p) => p.name));
-  const live = wires.filter((w) => !w.delay).flatMap((w) => sources(w.from.part).map((from) => ({ from: { part: from }, to: w.to }))).filter((w) => w.from.part !== w.to.part && stepping.has(w.from.part));
+  const live = wires.filter((w) => !w.delay && w.from.part !== w.to.part && stepping.has(w.from.part));
   const indeg = new Map(parts.map((p) => [p.name, 0]));
   for (const w of live) indeg.set(w.to.part, (indeg.get(w.to.part) ?? 0) + 1);
   /** @type {Part[]} */
@@ -110,8 +104,8 @@ export function readInputs(p, T, wireTo, viewOf) {
     const v = viewOf(w);
     rev[i.name] = v.revision;
     if (w.event) { pending += ready(w, T); continue; }
-    // a view with no part (a layer's) holds its list in draws; the page's holds nothing
-    const read = !v.part ? v.draws?.[w.from.port] : v.state === null ? undefined : v.part.compiled.outputs[w.from.port]?.(v.state, v.part.params, v);
+    // a view with no part is the page's, which holds no value
+    const read = !v.part || v.state === null ? undefined : v.part.compiled.outputs[w.from.port]?.(v.state, v.part.params);
     if (read !== undefined) values[i.name] = deepFreeze(carry(read, w));
   }
   return { values, rev, pending };

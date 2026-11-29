@@ -21,12 +21,12 @@ import { derived, edgeFor, derivationText } from "./edges.js";
  * A conversion's numbers as the record keeps them: a point's scale and offset per axis, a vector's scale per axis
  * (sign kept, no offset), a quantity's one magnitude (a length is a size: a flip does not make it negative). A rate
  * converts as its kind: the kit's s is the same in every part.
- * @param {"point" | "vector" | "quantity" | "draw"} kind @param {Edge} edge
+ * @param {"point" | "vector" | "quantity"} kind @param {Edge} edge
  * @returns {{ scale: number[], offset: number[] }}
  */
 export function planOf(kind, edge) {
   if (kind === "quantity") return { scale: [Math.abs(edge.scale[0])], offset: [0] };
-  return { scale: edge.scale, offset: kind === "point" || kind === "draw" ? edge.offset : edge.offset.map(() => 0) };
+  return { scale: edge.scale, offset: kind === "point" ? edge.offset : edge.offset.map(() => 0) };
 }
 
 /** Where a path's derived steps came from, for a plan line: ` (anchored at line …)` per anchored or fit step. @param {Path} path */
@@ -40,7 +40,7 @@ const split = (id) => { const i = id.indexOf("."); return [id.slice(0, i), id.sl
  * fields, kinds and frame names; only their numbers follow the edges. `frames` is each glue edge as computed now, in
  * the record's order; `edges` the graph's edges, for telling which moved.
  * @param {Pick<Composed, "parts" | "wires" | "frames">} composed
- * @param {(part: string) => PartFrames | null} framesOf  null for the page, a layer, or a part not running
+ * @param {(part: string) => PartFrames | null} framesOf  null for the page, or a part not running
  * @returns {Replan}
  */
 export function replan(composed, framesOf) {
@@ -57,7 +57,6 @@ export function replan(composed, framesOf) {
   const pathText = (path) => path.steps.map((s) => `${frameName(s.backward ? s.to : s.from)} → ${frameName(s.backward ? s.from : s.to)} ${s.glue ? `(.frame at line ${s.line})` : `(${s.by}'s edges)`}${s.backward ? " run backward" : ""} ${edgeText(s.edge)}${s.note ? ` ${s.note}` : ""}`).join("; ");
 
   for (const cp of composed.parts) {
-    if (cp.layer) continue;
     const pf = framesOf(cp.name);
     if (!pf) continue;
     for (const [f, d] of Object.entries(pf.frames)) graph.addNode(`${cp.name}.${f}`, d.dims);

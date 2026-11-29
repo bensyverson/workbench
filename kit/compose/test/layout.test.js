@@ -1,6 +1,6 @@
 // A glue's layout (project/2026-11-29-view-contract-draft.md, "Layout"; leaf hGVLvu): `.show(<layout>)` over the parts'
 // `.view.<view>` handles and the generated views' names, with `tabs`, `split` and `stack`. A stack's box is its bottom
-// view's frame, and every other view's frame must join it through the frame graph (S251, as a layer's input). The
+// view's frame, and every other view's frame must join it through the frame graph (S251). The
 // parts are a lens bench and a synth, neither a founding example.
 
 import { test } from "node:test";

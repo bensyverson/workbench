@@ -29,7 +29,7 @@ export function mazeKit(/** @type {{ step?: Function, max?: number, clock?: (r: 
 
 /** @param {any} s @param {any} ctx */
 export function mazeStep(s, ctx) {
-  // a Dialect with no pad input (the Draw fixtures') holds nothing down
+  // a Dialect with no pad input holds nothing down
   const taken = ctx.inputs.pad;
   const pad = !taken ? RELEASED : taken.length ? { ...RELEASED, ...taken.at(-1) } : s.pad;
   const pl = { x: s.player.x, y: s.player.y, dx: 0, dy: 0 };

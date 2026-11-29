@@ -3,19 +3,18 @@
 // producers' latest snapshots (a delayed wire, the previous instant's) and taking its Events exactly once, in order.
 // Outside inputs come from the input log, stamped with T; rebuilds land between instants (kit/build keys them and
 // writes their events). A run is a pure function of the composed record, the params and the log. Instant selection
-// is instants.js; frame stamps and the slowdown N001 frames.js; wires, queues and wire order wires.js; a layer's
-// list (never stepped) layers.js.
+// is instants.js; frame stamps and the slowdown N001 frames.js; wires, queues and wire order wires.js.
 
 import { q, cmp, sub, toNumber, qText } from "../define/rational.js";
 import { needsRebuild, misfit } from "../define/params.js";
 import { clockOf } from "../define/runtime.js";
 import { queueProblems, catchUpOf } from "../compose/queues.js";
 import { PAGE, pageRuntimeFor } from "../compose/page.js";
-import { parseSeam, valueProblem } from "../seam/index.js";
+import { parseSeam } from "../seam/index.js";
 import { partKey, compositionKey, canonical, stateHash, nextRevision, buildEvent, paramTrigger, packageTrigger, glueTrigger, why as buildWhy } from "../build/index.js";
 import { compilePart } from "./compile.js";
 import { RunError } from "./codes.js";
-import { makePart, filesOf, runInit, runStep, deepFreeze, redraw, defaults, PART_FIELDS } from "./part.js";
+import { makePart, filesOf, runInit, runStep, deepFreeze, PART_FIELDS } from "./part.js";
 import { slowdowns, inputEntry, afterMs } from "./log.js";
 import { createFrameLog, framesTo, createSlowdown } from "./frames.js";
 import { running, nextInstant as instantAfter, awaitingFrame as waitsOnFrame, due } from "./instants.js";
@@ -24,7 +23,6 @@ import { createDelivery } from "./delivery.js";
 import { createParamFeed, intoParam } from "./param-wires.js";
 import { outsideWires, checkedIn, delivered, createTaps } from "./outside.js";
 import { checkedControl } from "./control-input.js";
-import { isLayerEntry, makeLayers, layerList, producersUnder } from "./layers.js";
 import { createPlanner } from "./replan.js";
 import { toQ } from "./seconds.js";
 import { clockSourceOf, tickProblem, takesFrames } from "./clock.js";
@@ -55,7 +53,7 @@ import { CLOCK_DEFAULT } from "../compose/clock.js";
  * under a new record (`same`), or a new one with its plan and its init's state.
  * @typedef {{ ok: false, diagnostics: Array<{ code?: string, message: string }> }
  *   | { ok: true, same: true, after: { key: string, record: Record<string, any>, kernels: any }, params: Record<string, unknown> }
- *   | { ok: true, same: false, after: { key: string, record: Record<string, any>, kernels: any }, next: Pick<Part, "record" | "compiled" | "clock" | "key" | "content" | "revision" | "rng" | "params">, planned: { plan: import("./replan.js").Plan, moved: import("./replan.js").Moved[] }, init: { state: any, draws: import("./draw.js").Draws } }} Started
+ *   | { ok: true, same: false, after: { key: string, record: Record<string, any>, kernels: any }, next: Pick<Part, "record" | "compiled" | "clock" | "key" | "content" | "revision" | "rng" | "params">, planned: { plan: import("./replan.js").Plan, moved: import("./replan.js").Moved[] }, init: { state: any } }} Started
  */
 
 /**
@@ -107,8 +105,6 @@ export function createRun(composed, options) {
   /** The page's Controls, as the composed record lists them (declared Controls), each with its parsed seam. */
   const pageControls = /** @type {Record<string, any>} */ (composed.parts.find((cp) => cp.dialect === PAGE && cp.name === PAGE)?.controls ?? {});
   const controlSeams = new Map(Object.entries(pageControls).map(([n, c]) => [n, /** @type {any} */ (parseSeam(c.seam)).type]));
-  /** Each part's pointer inputs, by part: its UI's stage and view tiles, as composed. */
-  const pointers = new Map(composed.parts.filter((cp) => cp.pointer).map((cp) => [cp.name, /** @type {Record<string, string>} */ (cp.pointer)]));
   /** @type {Array<{ code: string, message: string }>} */
   const refused = [];
   if (!source.ok) refused.push({ code: "N007", message: source.message });
@@ -121,7 +117,8 @@ export function createRun(composed, options) {
   const parts = [];
   composed.parts.forEach((cp, index) => {
     if (cp.dialect === PAGE && cp.name === PAGE) return; // the page never steps: its records are the log's page inputs
-    if (isLayerEntry(cp)) return; // nor does a layer: its list is its inputs' (layers.js)
+    // every other entry is a stepping part: the part that drew several parts' pictures as one retired (2026-11-29)
+    if (Object.hasOwn(cp, "layer")) { refused.push({ code: "N007", message: `part '${cp.name}' carries a \`layer\` field: the kit has no part that draws other parts' pictures as one, and kit/compose builds no such part, so the record was changed by hand or built by an earlier kit. Show each part's picture as a view its package declares, and stack the views in the glue: .show(stack(<part>.view.<view>, <part>.view.<view>))` }); return; }
     const runtime = options.runtimes.find((r) => r.dialect.name === cp.dialect);
     if (!runtime) throw new Error(`part '${cp.name}' (${cp.dialect}) has no runtime: pass the ${cp.dialect} package's defineRuntime result in runtimes`);
     const compiled = compilePart(runtime, cp.record);
@@ -134,26 +131,26 @@ export function createRun(composed, options) {
     if (unclocked) { refused.push({ code: "N016", message: unclocked }); return; }
     parts.push(p);
   });
-  const sized = composed.parts.filter((p) => !isLayerEntry(p)).map((p) => ({ name: p.name, dialect: p.dialect, record: p.record }));
+  // an entry that is no part cannot be sized, nor can the wires that name it
+  if (composed.parts.some((cp) => Object.hasOwn(cp, "layer"))) throw new RunError(refused);
+  const sized = composed.parts.map((p) => ({ name: p.name, dialect: p.dialect, record: p.record }));
   // a policy trims what a step takes (ruling 7), and a page wire past its size folds (Ben, 2026-11-26): neither is refused
   const sizedWires = composed.wires.filter((w) => !intoParam(w) && w.overflow !== "keepLast" && w.overflow !== "keepFirst" && !(hasPage && ends(w.from).part === PAGE));
   for (const pr of queueProblems(sized, sizedWires.map((w) => ({ from: { part: ends(w.from).part, name: ends(w.from).port }, to: { part: ends(w.to).part, name: ends(w.to).port }, delivery: w.delivery })), [...options.runtimes, pageRuntimeFor(pageControls)], { catchUp })) {
     refused.push({ code: "S116", message: `${pr.message}\n  fix: ${pr.fix}` });
   }
   const byName = new Map(parts.map((p) => [p.name, p]));
-  const { layers, problems: layerProblems } = makeLayers(composed, byName);
-  refused.push(...layerProblems);
   if (refused.length) throw new RunError(refused);
 
-  const wires = makeWires(composed, byName, hasPage ? PAGE : null, new Set(layers.keys()));
+  const wires = makeWires(composed, byName, hasPage ? PAGE : null);
   const fed = new Set(wires.map((w) => `${w.to.part}.${w.to.port}`));
-  wires.push(...outsideWires(parts, wires, new Set([...pointers].flatMap(([part, m]) => Object.values(m).map((i) => `${part}.${i}`)))));
+  wires.push(...outsideWires(parts, wires));
   const taps = createTaps(options.taps ?? [], parts);
   /** @type {Map<string, Wire>} */
   const wireTo = new Map(wires.map((w) => [`${w.to.part}.${w.to.port}`, w]));
-  const order = wireOrder(parts, wires, (name) => producersUnder(name, layers));
+  const order = wireOrder(parts, wires);
   // the wires' conversions, planned again after a rebuild changes a part's record
-  const planner = createPlanner(composed, byName, wires, layers);
+  const planner = createPlanner(composed, byName, wires);
 
   let revision = 1;
   /** @type {Q} */
@@ -203,7 +200,7 @@ export function createRun(composed, options) {
   /** @param {Part | undefined} p */
   const onDemand = (p) => !!p && running(p) && p.clock.kind === "demand";
   /**
-   * Whether an outside input reaches a running demand part at its stamp: an in or pointer input to it, a page Control
+   * Whether an outside input reaches a running demand part at its stamp: an in input to it, a page Control
    * wired to it undelayed, a param input to it (a Grip's preview), or a rebuild of it (a Grip's commit on an argument;
    * by the new record's clock too). A rebuild whose content key is the one in force restarts nothing, so it reaches
    * only a part still running: a same-key rebuild of a stopped part makes no empty instant (issue 9gOw7t). A param
@@ -213,7 +210,7 @@ export function createRun(composed, options) {
     if (e.kind === "control") return e.part === PAGE && hasPage && wires.some((w) => w.fromPage && w.from.port === e.name && !w.delay && onDemand(byName.get(w.to.part)));
     const p = byName.get(e.part ?? "");
     if (!p) return false;
-    if (e.kind === "in" || e.kind === "pointer") return onDemand(p);
+    if (e.kind === "in") return onDemand(p);
     if (e.kind === "param") return !e.wire && onDemand(p);
     if (e.kind === "rebuild") {
       if (onDemand(p)) return true;
@@ -284,15 +281,15 @@ export function createRun(composed, options) {
     for (const w of wires) if (w.to.part === p.name && w.queue.length) dropStopped(w, w.queue.splice(0).length, T);
   };
   /**
-   * Commits a state with its lists and what they were built with: the value inputs, and the params as they stand
-   * (a param input or a same-key rebuild changes `$` without building them again, so a rewind reads these).
-   * @param {Part} p @param {any} s @param {import("./draw.js").Draws} draws @param {Record<string, unknown>} values
+   * Commits a state, and the params as they stand at it: a param input or a same-key rebuild changes `$` with no
+   * commit, which is how a demand part is seen to have a param changed since it last stepped (instant).
+   * @param {Part} p @param {any} s
    */
-  const commitState = (p, s, draws, values) => { p.state = s; p.hash = stateHash(s); p.draws = draws; p.drawValues = values; p.drawParams = p.params; };
+  const commitState = (p, s) => { p.state = s; p.hash = stateHash(s); p.lastParams = p.params; };
 
   for (const p of parts) {
     const r = runInit(p, dev);
-    if ("state" in r) commitState(p, r.state, r.draws, defaults(p.runtime)); else stop(p, r, null);
+    if ("state" in r) commitState(p, r.state); else stop(p, r, null);
   }
 
   for (const e of options.inputs ?? []) insert(inputEntry(e, toQ));
@@ -311,15 +308,13 @@ export function createRun(composed, options) {
       if (lastT && cmp(e.T, lastT) <= 0) throw new Error(`an input stamped ${qText(e.T)} would change instants already run (the last ran at ${qText(lastT)})`);
       throw new Error(`an input stamped ${qText(e.T)} comes before one already applied, at ${qText(inputs[cursor - 1].T)} (the run is at ${qText(now)})`);
     }
-    if (e.kind === "frame" && !takesFrames(clockSource)) throw new RunError([{ code: "N016", message: `a frame input at ${qText(e.T)}, and the composed record's clock is "none": no display drives this run, which steps only when a control, in, pointer, param or rebuild input arrives, so it is not logged and the run is unchanged` }]);
+    if (e.kind === "frame" && !takesFrames(clockSource)) throw new RunError([{ code: "N016", message: `a frame input at ${qText(e.T)}, and the composed record's clock is "none": no display drives this run, which steps only when a control, in, param or rebuild input arrives, so it is not logged and the run is unchanged` }]);
     if (e.kind === "in" && byName.has(e.part ?? "")) {
       // the log holds its own copy; what does not fit, or has no queue to go to, is refused before it is logged
       e = checkedIn(e, /** @type {Part} */ (byName.get(/** @type {string} */ (e.part))), fed, qText);
     } else if (e.kind === "control" && e.part === PAGE && hasPage) {
       // the log holds its own copy, checked as it is copied (control-input.js): the Control, its seam, its declared range
       e = checkedControl(e, pageControls, controlSeams, qText);
-    } else if (e.kind === "pointer" && byName.has(e.part ?? "")) {
-      e = checkedPointer(e);
     } else if (e.kind === "control" && byName.has(e.part ?? "")) {
       throw new RunError([{ code: "N011", part: e.part, message: `a control input at ${qText(e.T)} names the part '${e.part}': only the built-in page takes control inputs, and a part takes a control as an Event input with that control's seam (an in input, or a wire from page.out.${e.name}), so it is not logged and the run is unchanged` }]);
     } else if (e.kind !== "frame" && !byName.has(e.part ?? "")) {
@@ -332,23 +327,6 @@ export function createRun(composed, options) {
     inputs.splice(i, 0, e);
     if (i < scan.pos) scan.pos = i;
     if (e.kind === "frame") frameLog.add(e.T);
-  }
-
-  /**
-   * A pointer input, checked before it is logged: the part takes the pointer (its UI names a pointer input on a Draw
-   * output: N013 otherwise), and the value fits that input's seam (N012). Returns the entry, its `name` the input.
-   * @param {Entry} e @returns {Entry}
-   */
-  function checkedPointer(e) {
-    const p = /** @type {Part} */ (byName.get(/** @type {string} */ (e.part)));
-    const m = pointers.get(p.name);
-    const input = m ? (typeof e.output === "string" ? m[e.output] : Object.values(m)[0]) : undefined;
-    if (input === undefined) throw new RunError([{ code: "N013", part: p.name, message: `a pointer input at ${qText(e.T)} to ${p.name}${typeof e.output === "string" ? `'s out.${e.output}` : ""}: the part takes no pointer${m ? ` there (it takes it on ${Object.keys(m).join(", ")})` : " (its UI names no pointer input)"}, so it is not logged and the run is unchanged` }]);
-    const value = structuredClone(e.value);
-    const seam = /** @type {any} */ (p.runtime.dialect.seams.in)[input].seam;
-    const bad = valueProblem(seam.of, value);
-    if (bad) throw new RunError([{ code: "N012", part: p.name, message: `a pointer input at ${qText(e.T)} to ${p.name}.in.${input}: the value does not fit the input's seam: ${bad}, so it is not logged and the run is unchanged` }]);
-    return { ...e, name: input, value };
   }
 
   /**
@@ -432,8 +410,8 @@ export function createRun(composed, options) {
    * force at its instant (recordsAt). When that record is not knowable yet, or more than one can be in force, it is
    * logged and judged again as it applies, against the record then in force (applyInputs). A build-time edit that
    * fits is built here too, and refused when the part does not build with it (N017), when what it will build under
-   * is what stands now: no param or rebuild input of the part is logged before it and not yet applied (an in or a
-   * pointer input to the part changes neither its params nor its record), and, when a param wire sets a param of the
+   * is what stands now: no param or rebuild input of the part is logged before it and not yet applied (an in input
+   * to the part changes neither its params nor its record), and, when a param wire sets a param of the
    * part, nothing comes before its stamp at which that wire could (nothingBefore: no instant, no display frame yet
    * to be logged, no param or rebuild input of any part waiting). Otherwise it is built as it applies. When nothing
    * comes before it, wire or no wire, the record the build gave is started on a trial as well (paramBuild), so one
@@ -507,7 +485,7 @@ export function createRun(composed, options) {
       if (e.kind === "control" && e.part === PAGE && hasPage) { for (const w of wires) if (w.from.part === PAGE && w.from.port === e.name) delivery.deliver(w, [e.value], e.T); continue; }
       // insert refused an input naming no part (N009)
       const p = /** @type {Part} */ (byName.get(e.part ?? ""));
-      if (e.kind === "in" || e.kind === "pointer") delivery.deliver(/** @type {Wire} */ (wireTo.get(`${p.name}.${e.name}`)), [delivered(p, /** @type {string} */ (e.name), e.value)], e.T);
+      if (e.kind === "in") delivery.deliver(/** @type {Wire} */ (wireTo.get(`${p.name}.${e.name}`)), [delivered(p, /** @type {string} */ (e.name), e.value)], e.T);
       else if (e.kind === "param") {
         // judged against the record in force now: one logged behind a rebuild or a build-time edit was not knowable
         const no = paramMisfit(p, e, p.record);
@@ -594,27 +572,21 @@ export function createRun(composed, options) {
     // a drop after a later stop is noted again: once per wire per stop (ruling R3)
     delivery.restarted(p.name);
     revision++;
-    commitState(p, t.init.state, t.init.draws, defaults(p.runtime));
+    commitState(p, t.init.state);
     return null;
   }
 
-  /** A stepping part's lists now. @param {string} name */
-  const drawsNow = (name) => byName.get(name)?.draws;
-  /** A layer's list now, or (`delay`) from every producer under it as the instant began. @param {string} name @param {boolean} delay */
-  const layerNow = (name, delay) => layerList(name, layers, delay ? (n) => startView.get(n)?.draws ?? drawsNow(n) : drawsNow);
   /** What a wire's consumer reads of its producer: now, or as the instant began. @param {Wire} w @returns {View} */
   const viewOf = (w) => {
-    // a layer has no snapshot of its own: its consumers read its list, and $rev 1 as for the page
-    if (layers.has(w.from.part)) return { state: null, revision: 1, part: null, draws: { [w.from.port]: layerNow(w.from.part, w.delay) } };
     const p = byName.get(w.from.part);
     if (!p) return PAGE_VIEW;
-    return w.delay ? startView.get(p.name) ?? { state: p.state, revision: p.revision, part: p, draws: p.draws } : { state: p.state, revision: p.revision, part: p, draws: p.draws };
+    return w.delay ? startView.get(p.name) ?? { state: p.state, revision: p.revision, part: p } : { state: p.state, revision: p.revision, part: p };
   };
 
   /** One instant: inputs applied, the due parts stepped in wire order, the state hashes recorded. @param {Q} T */
   function instant(T) {
     applyInputs(T, T);
-    startView = new Map(parts.map((p) => [p.name, { state: p.state, revision: p.revision, part: p, draws: p.draws }]));
+    startView = new Map(parts.map((p) => [p.name, { state: p.state, revision: p.revision, part: p }]));
     /** @type {string[]} */
     const stepped = [];
     for (const p of order) {
@@ -622,7 +594,7 @@ export function createRun(composed, options) {
       const { values, rev, pending } = readInputs(p, T, wireTo, viewOf);
       const shown = canonical(values);
       // a demand part wakes for an Event, a changed value input, a rebuild, or a param changed since its last commit
-      if (p.clock.kind === "demand" && p.stepped && !p.rebuilt && pending === 0 && shown === p.lastValues && canonical(p.params) === canonical(p.drawParams)) continue;
+      if (p.clock.kind === "demand" && p.stepped && !p.rebuilt && pending === 0 && shown === p.lastValues && canonical(p.params) === canonical(p.lastParams)) continue;
       /** @type {Record<string, unknown>} */
       const inputs = { ...values, $rev: Object.freeze(rev) };
       const over = intake(p, T, wireTo, catchUp);
@@ -635,7 +607,7 @@ export function createRun(composed, options) {
       const dt = p.clock.kind === "tick" ? toNumber(p.clock.period) : p.clock.kind === "frame" && p.lastFrameT ? toNumber(sub(T, p.lastFrameT)) : 0;
       const r = runStep(p, { T: toNumber(T), dt, inputs: Object.freeze(inputs), values, dev });
       if ("code" in r) { stop(p, r, T); continue; }
-      commitState(p, r.state, r.draws, values);
+      commitState(p, r.state);
       Object.assign(p, { rng: r.rng, snapT: T, stepped: true, rebuilt: false, lastValues: shown, ...(p.clock.kind === "frame" ? { lastFrameT: T } : {}) });
       stepped.push(p.name);
       for (const [port, records] of Object.entries(r.events)) {
@@ -739,7 +711,7 @@ export function createRun(composed, options) {
     diagnostics, builds, hashes, checkpoints,
     /**
      * The composed record in force: each part's record now and each wire's conversions as last planned (a rebuild
-     * plans them again); `pageView` reads it. The record createRun was given is never changed.
+     * plans them again). The record createRun was given is never changed.
      */
     get composed() { return planner.composed(); },
     /** The input log as data: the header a replay needs and every outside input, stamped with T. */
@@ -825,7 +797,13 @@ export function createRun(composed, options) {
      */
     refusal(e) {
       const { lastT } = at;
-      const entry = inputEntry({ ...e, T: e.T ?? (lastT && cmp(now, lastT) <= 0 ? afterMs(now) : now) }, toQ);
+      /** @type {Entry} */
+      let entry;
+      // a kind the log no longer has is a refusal too (log.js), so it is the answer, not a throw
+      try { entry = inputEntry({ ...e, T: e.T ?? (lastT && cmp(now, lastT) <= 0 ? afterMs(now) : now) }, toQ); } catch (x) {
+        if (x instanceof RunError) return x;
+        throw x;
+      }
       if (lastT && cmp(entry.T, lastT) <= 0) throw new Error(`an input stamped ${qText(entry.T)} is not after the last instant run, ${qText(lastT)}`);
       try { insert(entry, true, e.T === undefined); } catch (x) {
         if (x instanceof RunError) return x;
@@ -837,32 +815,25 @@ export function createRun(composed, options) {
     tapped(handle) { return taps.read(handle); },
     /**
      * A value output as a wire from it would read it, before any conversion: the part's compiled output on its committed
-     * state and params; null when its init failed. A Draw or Event output, or a name the part lacks, throws.
+     * state and params; null when its init failed. An Event output, or a name the part lacks, throws.
      * @param {string} part @param {string} port
      */
     output(part, port) {
       const p = mustPart(part);
-      const values = Object.values(/** @type {Record<string, any>} */ (p.runtime.dialect.seams.out)).filter((o) => o.seam.kind !== "event" && o.seam.kind !== "draw").map((o) => o.name);
+      const values = Object.values(/** @type {Record<string, any>} */ (p.runtime.dialect.seams.out)).filter((o) => o.seam.kind !== "event").map((o) => o.name);
       if (!values.includes(port)) throw new Error(`run.output: ${part} has no value output '${port}': its value outputs are ${values.join(", ") || "none"}`);
       if (p.state === null) return null;
-      return p.compiled.outputs[port]?.(p.state, p.params, { state: p.state, revision: p.revision, part: p, draws: p.draws }) ?? null;
+      return p.compiled.outputs[port]?.(p.state, p.params) ?? null;
     },
-    /** A part's state now; null when its init failed, and for a layer, which has none. @param {string} part */
-    state(part) { return layers.has(part) ? null : mustPart(part).state; },
+    /** A part's state now; null when its init failed. @param {string} part */
+    state(part) { return mustPart(part).state; },
     /**
-     * A part's snapshot: its state, revision and the instant it was committed at (null: init's). A layer's is its list
-     * now, with no state, revision 1, and the latest instant any producer under it committed at.
+     * A part's snapshot: its state, revision and the instant it was committed at (null: init's).
      * @param {string} part
      */
     snapshot(part) {
-      if (layers.has(part)) {
-        const Ts = producersUnder(part, layers).map((n) => byName.get(n)?.snapT).filter((x) => !!x);
-        const T = Ts.reduce((a, b) => (a && b && cmp(a, b) >= 0 ? a : b), /** @type {Q | null} */ (null));
-        return { state: null, revision: 1, T: T ? qText(T) : null, draws: { view: layerNow(part, false) } };
-      }
       const p = mustPart(part);
-      // its Draw lists, for a part that has them (pageView reads them)
-      return { state: p.state, revision: p.revision, T: p.snapT ? qText(p.snapT) : null, ...(Object.keys(p.draws).length ? { draws: p.draws } : {}) };
+      return { state: p.state, revision: p.revision, T: p.snapT ? qText(p.snapT) : null };
     },
     /**
      * A part's params as its Kernels read `$` now, frozen: the declared values, then every param input applied; a
@@ -886,8 +857,6 @@ export function createRun(composed, options) {
       const cp = checkpoints[i];
       checkpoints.length = i + 1;
       parts.forEach((p, j) => Object.assign(p, cp.parts[j], { rng: [...cp.parts[j].rng] }));
-      // a part's lists are built again from its restored state and the inputs they were built with
-      parts.forEach(redraw);
       wires.forEach((w, j) => Object.assign(w, cp.wires[j], { queue: [...cp.wires[j].queue] }));
       hashes.length = cp.lens.hashes; builds.length = cp.lens.builds; diagnostics.length = cp.lens.diagnostics;
       delivery.restore(cp);

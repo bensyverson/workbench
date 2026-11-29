@@ -2,34 +2,26 @@
 // 2026-11-27). Each wire's conversions start as the composed record planned them; after a rebuild that changes a
 // part's record, kit/compose's replan plans them again from the composed record's `frames`, with each Dialect's
 // edges(record) and each "fit" or anchored edge computed for the records now in force. A trial plan is made before the
-// rebuild commits, so one that fails fails the rebuild; one that succeeds applies to every run wire and layer input
-// at once. An Event record already queued was converted when it crossed (delivery.js), so it keeps its conversion.
+// rebuild commits, so one that fails fails the rebuild; one that succeeds applies to every run wire at once. An Event record already queued was converted when it crossed (delivery.js), so it keeps its conversion.
 // The plan is a function of the records in force, so a checkpoint keeps it and a rewind restores it.
 
 import { replan } from "../compose/replan.js";
 import { sameEdge } from "../seam/index.js";
-import { imagesOf } from "./draw.js";
 
 /** @import { Composed, Conversion } from "../compose/compose.js" */
 /** @import { Edge, GraphEdge } from "../seam/frames.js" */
 /** @import { Part } from "./part.js" */
 /** @import { Compiled } from "./compile.js" */
 /** @import { Wire } from "./wires.js" */
-/** @import { LayerInput } from "./layers.js" */
 
 /** The conversions of every composed wire, by its index in the record, and the graph edges and glue edges that gave them (null until first needed). @typedef {{ convert: Conversion[][], frames: Edge[] | null, edges: GraphEdge[] | null }} Plan */
 /** An edge a re-plan moved: its two frames (`<part>.<frame>`) and its numbers before and after (null: it was not there). @typedef {{ from: string, to: string, before: Edge | null, after: Edge | null }} Moved */
 
 /**
  * @param {Composed} composed @param {Map<string, Part>} byName  the stepping parts
- * @param {Wire[]} wires  the run's wires (each composed one carries its record index, `source`) @param {Map<string, LayerInput[]>} layers
+ * @param {Wire[]} wires  the run's wires (each composed one carries its record index, `source`)
  */
-export function createPlanner(composed, byName, wires, layers) {
-  /** @type {Record<string, any>} */
-  const images = {};
-  for (const p of byName.values()) Object.assign(images, imagesOf(p.name, p.runtime));
-  /** @param {Conversion[]} cs */
-  const withImages = (cs) => cs.map((c) => (c.kind === "draw" ? { ...c, images } : c));
+export function createPlanner(composed, byName, wires) {
   /** @type {Plan} */
   let current = { convert: composed.wires.map((w) => w.convert), frames: null, edges: null };
 
@@ -44,8 +36,7 @@ export function createPlanner(composed, byName, wires, layers) {
   /** @param {Plan} plan */
   function apply(plan) {
     current = plan;
-    for (const w of wires) if (w.source !== undefined) w.convert = withImages(plan.convert[w.source]);
-    for (const inputs of layers.values()) for (const i of inputs) i.wire.convert = withImages(plan.convert[i.source]);
+    for (const w of wires) if (w.source !== undefined) w.convert = plan.convert[w.source];
   }
 
   return {
@@ -74,7 +65,7 @@ export function createPlanner(composed, byName, wires, layers) {
     composed() {
       return {
         ...composed,
-        parts: composed.parts.map((cp) => { const p = cp.layer === undefined ? byName.get(cp.name) : undefined; return p ? { ...cp, record: p.record } : cp; }),
+        parts: composed.parts.map((cp) => { const p = byName.get(cp.name); return p ? { ...cp, record: p.record } : cp; }),
         wires: composed.wires.map((w, i) => ({ ...w, convert: current.convert[i] })),
         frames: composed.frames.map((f, i) => (current.frames?.[i] ? { ...f, edge: current.frames[i] } : f)),
       };

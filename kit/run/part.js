@@ -6,7 +6,6 @@ import { clockOf } from "../define/runtime.js";
 import { canonical, stateHash } from "../build/index.js";
 import { stateErrorMessage } from "../define/state.js";
 import { seedRng, next } from "./rng.js";
-import { drawAfter, NONE } from "./draw.js";
 
 /** @import { Runtime, Clock } from "../define/runtime.js" */
 /** @import { Q } from "../define/rational.js" */
@@ -15,14 +14,14 @@ import { drawAfter, NONE } from "./draw.js";
 
 /**
  * A part's live record in the scheduler. `state` is null when init failed; `snapT` the instant of its last commit
- * (null for init's state); `lastValues` the canonical value inputs it last read (a demand part's wake test);
- * `draws` its committed state's Draw lists, by port; `drawValues` and `drawParams` the value and Draw inputs and the
- * params they were built with, which a checkpoint copies so a rewind can build them again (`redraw`).
- * @typedef {{ name: string, index: number, dialect: string, runtime: Runtime, record: Record<string, any>, compiled: Compiled, clock: Clock, key: string, revision: number, content: string | null, state: any, hash: string, snapT: Q | null, stopped: boolean, rng: RngState, lastFrameT: Q | null, stepped: boolean, rebuilt: boolean, lastValues: string | null, drawValues: Record<string, unknown> | null, drawParams: Record<string, unknown> | null, params: Record<string, unknown>, draws: import("./draw.js").Draws, files: Readonly<Record<string, unknown>> }} Part
+ * (null for init's state); `lastValues` the canonical value inputs it last read and `lastParams` its params as its
+ * state was last committed (a demand part's wake test: a param input or a same-key rebuild changes `params` with no
+ * commit), both of which a checkpoint copies.
+ * @typedef {{ name: string, index: number, dialect: string, runtime: Runtime, record: Record<string, any>, compiled: Compiled, clock: Clock, key: string, revision: number, content: string | null, state: any, hash: string, snapT: Q | null, stopped: boolean, rng: RngState, lastFrameT: Q | null, stepped: boolean, rebuilt: boolean, lastValues: string | null, lastParams: Record<string, unknown> | null, params: Record<string, unknown>, files: Readonly<Record<string, unknown>> }} Part
  */
 
 /** A part's own fields a checkpoint copies (everything that changes while it runs). */
-export const PART_FIELDS = /** @type {const} */ (["record", "compiled", "clock", "key", "revision", "content", "state", "hash", "snapT", "stopped", "rng", "lastFrameT", "stepped", "rebuilt", "lastValues", "drawValues", "drawParams", "params"]);
+export const PART_FIELDS = /** @type {const} */ (["record", "compiled", "clock", "key", "revision", "content", "state", "hash", "snapT", "stopped", "rng", "lastFrameT", "stepped", "rebuilt", "lastValues", "lastParams", "params"]);
 
 /** Freezes plain data all the way down, so a step that changes what it was handed throws (N003). @param {any} v */
 export function deepFreeze(v) {
@@ -135,9 +134,9 @@ function trapped(p, what, e) {
 
 /**
  * Runs a part's init on its record: the state, or an error message (N004 when it threw, N002 or N003 when it does
- * not fit; a J code when a Draw output does not build).
+ * not fit).
  * @param {Part} p @param {boolean} dev
- * @returns {{ state: any, draws: import("./draw.js").Draws } | { code: string, message: string }}
+ * @returns {{ state: any } | { code: string, message: string }}
  */
 export function runInit(p, dev) {
   const globals = globalsFor(p, defaults(p.runtime));
@@ -147,16 +146,13 @@ export function runInit(p, dev) {
   try { s = p.runtime.init(p.record, ctx); } catch (e) { return trapped(p, "init", e) ?? { code: "N004", message: `part '${p.name}' (${p.dialect}): init threw: ${why(e)}` }; }
   const bad = stateProblem(p, s, "init returned");
   if (bad) return bad;
-  const state = dev ? deepFreeze(s) : s;
-  globalsFor(p, defaults(p.runtime));
-  const d = drawAfter(p, state);
-  return "code" in d ? d : { state, draws: d.draws };
+  return { state: dev ? deepFreeze(s) : s };
 }
 
 /**
  * One step of a part. Returns the new state and the Events it pushed, or the diagnostic that stops it.
  * @param {Part} p @param {{ T: number, dt: number, inputs: Record<string, unknown>, values: Record<string, unknown>, dev: boolean }} o
- * @returns {{ state: any, events: Record<string, unknown[]>, rng: RngState, draws: import("./draw.js").Draws } | { code: string, message: string }}
+ * @returns {{ state: any, events: Record<string, unknown[]>, rng: RngState } | { code: string, message: string }}
  */
 export function runStep(p, { T, dt, inputs, values, dev }) {
   const outs = Object.values(/** @type {Record<string, any>} */ (p.runtime.dialect.seams.out)).filter((o) => o.seam.kind === "event").map((o) => o.name);
@@ -192,9 +188,7 @@ export function runStep(p, { T, dt, inputs, values, dev }) {
     }
     deepFreeze(r.state);
   }
-  globalsFor(p, values);
-  const d = drawAfter(p, r.state);
-  return "code" in d ? d : { ...r, draws: d.draws };
+  return r;
 }
 
 /** A part whose package holds no data files. */
@@ -223,21 +217,7 @@ export function makePart(o) {
   return {
     name: o.name, index: o.index, dialect: o.dialect, runtime: o.runtime, record: o.record, compiled: o.compiled, clock: c.clock,
     key: o.key, revision: 1, content: o.content, state: null, hash: stateHash(null), snapT: null, stopped: false, rng: seedRng(o.seed, o.name),
-    lastFrameT: null, stepped: false, rebuilt: false, lastValues: null, drawValues: null, drawParams: null, params: paramsOf(o.record, o.params), draws: NONE,
+    lastFrameT: null, stepped: false, rebuilt: false, lastValues: null, lastParams: null, params: paramsOf(o.record, o.params),
     files: o.files ?? NO_FILES,
   };
-}
-
-/**
- * Builds a part's Draw lists for its committed state again, from the inputs and the params they were last built
- * with: after a rewind restores the state. Lists are a pure function of the state, the record, the params and the
- * inputs, so they come out as they were when that state was committed. A part that stopped after a commit keeps
- * that commit's lists, as a straight run does; one whose init failed has no state, and so none.
- * @param {Part} p
- */
-export function redraw(p) {
-  if (p.state === null || typeof p.state !== "object") { p.draws = NONE; return; }
-  globalsFor(p, p.drawValues ?? defaults(p.runtime), p.drawParams ?? p.params);
-  const d = drawAfter(p, p.state);
-  p.draws = "code" in d ? NONE : d.draws;
 }

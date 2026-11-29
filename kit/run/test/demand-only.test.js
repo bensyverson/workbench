@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay } from "../index.js";
 import { compose, page } from "../../compose/index.js";
-import { defineUI, list, pointerSeam, name, data } from "../../define/index.js";
+import { defineUI, list, name, data } from "../../define/index.js";
 import { mazeKit, CORRIDOR, STEER, rightAt, ticker, tiny, pair } from "./helpers.js";
 
 const DEMAND = { demand: true };
@@ -43,31 +43,26 @@ const knob = (T, value) => ({ kind: "control", T, part: "page", name: "cutoff", 
 const PARAM = { kind: "decl", args: [name("param"), data({ value: "number", min: "number", max: "number" })], as: "params" };
 /**
  * A demand lens render: a number Control `nudge` the page wires to it, and its run-time param `zoom`, which a Grip
- * drags. With `pointer`, it is the older picture path's: a Draw stage that takes the pointer instead of the Control.
- * @param {{ pointer?: boolean }} [o]
+ * drags.
  */
-function lens(o = {}) {
+function lens() {
   const t = tiny("lens", {
     state: { got: list("str", 100), zoom: "f64", steps: "f64" }, inputs: false, slots: { param: PARAM },
     frames: { px: { dims: 2, note: "pixels", extent: () => ({ min: [0, 0], max: [100, 100] }) } },
-    ports: o.pointer
-      ? { in: { pointer: { seam: pointerSeam("px") } }, out: { view: { seam: "Draw<4>@px", from: () => [{ op: "rect", at: [0, 0], size: [1, 1], fill: "#ffffff" }] } } }
-      : { in: { nudge: { seam: "Event<{ value: f64 }>" } } },
+    ports: { in: { nudge: { seam: "Event<{ value: f64 }>" } } },
   }, {
-    clock: () => DEMAND, events: { in: o.pointer ? { pointer: 8 } : { nudge: 8 } }, init: () => ({ got: [], zoom: 0, steps: 0 }),
-    step: (s, c) => ({ got: [...s.got, ...(o.pointer ? c.inputs.pointer.map((r) => `${r.phase}${r.at[0]}`) : c.inputs.nudge.map((r) => `nudge${r.value}`))], zoom: c.params.zoom, steps: s.steps + 1 }),
+    clock: () => DEMAND, events: { in: { nudge: 8 } }, init: () => ({ got: [], zoom: 0, steps: 0 }),
+    step: (s, c) => ({ got: [...s.got, ...c.inputs.nudge.map((r) => `nudge${r.value}`)], zoom: c.params.zoom, steps: s.steps + 1 }),
   });
-  const ui = defineUI(t.grammar, o.pointer ? { stage: { draw: "view", pointer: "pointer" } } : { controls: { nudge: { kind: "number", min: 0, max: 8, value: 0 } } });
+  const ui = defineUI(t.grammar, { controls: { nudge: { kind: "number", min: 0, max: 8, value: 0 } } });
   const packages = [{ name: "lens", ui }];
   const part = () => t.grammar("bench").param("zoom", { value: 1, min: 0, max: 8 });
   const p = part();
-  const wired = compose("bench").part(p);
-  if (!o.pointer) wired.wire(page.out.nudge, p.in.nudge);
-  const composed = wired.build({ runtimes: [t.runtime], packages });
+  const composed = compose("bench").part(p).wire(page.out.nudge, p.in.nudge).build({ runtimes: [t.runtime], packages });
   return { composed, runtimes: [t.runtime], packages, part };
 }
 const nudge = (T, value) => ({ kind: "control", T, part: "page", name: "nudge", value: { value } });
-const ptr = (T, phase, x) => ({ kind: "pointer", T, part: "bench", value: { phase, at: [x, 0], pointer: 1, buttons: 1, clicks: 1, wheel: [0, 0], hit: "", shift: false, alt: false, meta: false } });
+
 
 test("a demand game played alone steps at each in record's stamp, and replays and rewinds to the same instants", () => {
   const g = game();
@@ -115,18 +110,6 @@ test("a lens bench's Control and a Grip's param input step a demand render at th
   const run = createRun(s.composed, { runtimes: s.runtimes, inputs: [nudge(0.1, 1), nudge(0.2, 4)] });
   run.runUntil(0.5);
   assert.deepEqual(run.state("bench").got, ["nudge1", "nudge4"]);
-  run.input({ kind: "param", T: 0.6, part: "bench", name: "zoom", value: 3 });
-  run.runUntil(1);
-  assert.deepEqual(Ts(run), ["0", "1/10", "1/5", "3/5"]);
-  assert.equal(run.state("bench").zoom, 3, "the Grip's preview reached a step");
-  assert.equal(replay(s.composed, { runtimes: s.runtimes, packages: s.packages }, JSON.parse(JSON.stringify(run.record()))).ok, true);
-});
-
-test("(the picture path's) a lens bench's pointer and a Grip's param input step a demand render at their stamps", () => {
-  const s = lens({ pointer: true });
-  const run = createRun(s.composed, { runtimes: s.runtimes, inputs: [ptr(0.1, "down", 1), ptr(0.2, "up", 4)] });
-  run.runUntil(0.5);
-  assert.deepEqual(run.state("bench").got, ["down1", "up4"]);
   run.input({ kind: "param", T: 0.6, part: "bench", name: "zoom", value: 3 });
   run.runUntil(1);
   assert.deepEqual(Ts(run), ["0", "1/10", "1/5", "3/5"]);

@@ -1,17 +1,18 @@
 // A composition's codes: S… is a glue program's mistake, found when it is checked. Each about a wire or an edge
 // names both sides. The numbers are the seams draft's table (S102, S257 added by the relay trial's checker; S115
 // and S205 by the 2026-11-26 rulings on cycles and renames; S116 by the queue-bound ruling; S117, S118, S207 and S208
-// by the rulings on a wire constant and a wire into a param; S404 by the layer ruling of 2026-11-27; S119 to S121 by
+// by the rulings on a wire constant and a wire into a param; S119 to S121 by
 // declared Controls, 2026-11-27; S119 narrowed to shared Controls by the part-qualified ruling, the same day; S122 and
-// S123 by the clock source, 2026-11-29).
+// S123 by the clock source, 2026-11-29). The four codes that judged a picture (the S4 numbers
+// below S405) retired with it on 2026-11-29 and are not used again; S405, a layout's, is in layout.js.
 
 /** Each code and what it means; the tests check that every one has a failing case. */
 export const COMPOSE_CODES = Object.freeze({
-  S101: "Two parts with one name (a layer's included, the shorthand's `layers` too)",
-  S102: "A composition call given the wrong thing: .part of something that is not a builder or twice, a handle of a part not passed to .part, .wire of anything but an output then an input, wire options other than { rename, set, delay, overflow } (or an overflow that is not keepLast or keepFirst, or one on a value wire, or a set that is not an object of literal data), a param wire with any option, a param as a wire's producer, .frame of anything but two frames, .show of a part not in the composition, of one output alone, or a second .show, a composition name that is not lowercase letters, digits and -, a part name with a dot (a dot separates a part from its output, input or Control); layer(<name>, ...) or .show's shorthand given fewer than two outputs, something that is not an output handle, an output twice, an output of a part not added, or a bad name, or .part of one layer twice",
+  S101: "Two parts with one name",
+  S102: "A composition call given the wrong thing: .part of something that is not a builder or twice, a handle of a part not passed to .part, .wire of anything but an output then an input, wire options other than { rename, set, delay, overflow } (or an overflow that is not keepLast or keepFirst, or one on a value wire, or a set that is not an object of literal data), a param wire with any option, a param as a wire's producer, .frame of anything but two frames, .show of a part not in the composition, of an output, of no argument or of more than one (several parts' pictures are shown as one by stacking their views: .show(stack(…))), or a second .show, .wire of a picture (a wire carries values and Events), a composition name that is not lowercase letters, digits and -, a part name with a dot (a dot separates a part from its output, input or Control)",
   S103: "A glue's default export is not a function ($) => composition, throws (a thrown kit code or kit diagnostics are kept instead), or returns something that is not a composition (callGlue)",
   S104: "A glue's build-time code reads its $ (a param by name, a spread, `in`): a glue has no params, each part keeps its own, so the read is refused rather than undefined (callGlue)",
-  S111: "An output, input, frame or param the part does not have (lists what it has, with a did-you-mean); any handle of a layer but .out.view (the fix says what to do instead); a page Control no composed part's UI declares (listing the page's Controls), or, when the packages given carry no UI, saying to pass the loaded packages; page.out.<control> into a part that does not declare it when only parts' own (scoped) Controls have that name (listing their page names, page.out[\"<part>.<control>\"])",
+  S111: "An output, input, frame or param the part does not have (lists what it has, with a did-you-mean); a page Control no composed part's UI declares (listing the page's Controls), or, when the packages given carry no UI, saying to pass the loaded packages; page.out.<control> into a part that does not declare it when only parts' own (scoped) Controls have that name (listing their page names, page.out[\"<part>.<control>\"])",
   S112: "An input wired twice",
   S113: "A required input with no wire",
   S114: "A part wired to itself",
@@ -40,8 +41,4 @@ export const COMPOSE_CODES = Object.freeze({
   S256: "\"fit\" or an anchored edge with a frame that has no extent, or \"fit\" with dims that differ; in a run, a re-plan after a rebuild whose derived edge lost an extent",
   S257: "A malformed edge: not { scale, offset } or { scale, anchor, offset? }, a key besides those, a scale of 0, the wrong number of axes, an anchor other than \"min\", \"center\" or \"max\" per axis or a pair { from, to } of those; or two frames of different dims, or of one part, related by .frame",
   S301: "A handle read as a value at build time: arithmetic, an ordering comparison or a string (caught as the glue runs), or tested or compared (`if (h)`, `h ? a : b`, `!h`, `h && x` where the logical is itself tested, `h !== undefined`, `h == null`; found by scanGlue in the glue's text), or a property a handle does not define read (`a.out.x.y`; the handle throws an Error carrying code S301, file and loc)",
-  S401: "The shown draw list can hold an op kind the renderer profile does not draw (check({ profile })), read from the builders and followed through the Draw inputs they spread; names the output whose builder writes it",
-  S402: "The shown part has several Draw outputs and none is named view, so the page cannot tell which to show",
-  S403: "check({ profile }) names no renderer profile",
-  S404: "A layer argument (layer(<name>, ...) or .show(<output>, <output>, ...)) whose output is not a Draw list: a value, an Event or a record (names the output and its seam)",
 });

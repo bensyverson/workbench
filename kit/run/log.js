@@ -1,13 +1,14 @@
 // The input log: every outside event of a run, stamped with the workbench time T it applies at (at the first instant
-// at or after it). A page Control's record (`control`), one record on an unwired Event input (`in`), a pointer event
-// on a part's stage (`pointer`, delivered to the pointer input its UI names), a param change (`param`), a rebuild with its new record (`rebuild`),
-// and each display frame the real-time driver ran (`frame`, with `capped` when the frame was longer than the
+// at or after it). A page Control's record (`control`), one record on an unwired Event input (`in`), a param change
+// (`param`), a rebuild with its new record (`rebuild`), and each display frame the real-time driver ran (`frame`, with `capped` when the frame was longer than the
 // catch-up cap). A param wire's input is a `param` input with `wire`, the output it came from (param-wires.js): the
 // run makes it, stamped with the instant that made it, and applies it right after that instant; the log keeps it
 // like any other. A run is a pure function of the composed record, the params and
-// this log.
+// this log. What a person points at is a declared Control's record (`control`): the log has no kind of its own for
+// it, and an input of the kind it had until 2026-11-29 is refused, N013.
 
 import { q, qText, sub, toNumber } from "../define/rational.js";
+import { RunError } from "./codes.js";
 
 /** @import { Q } from "../define/rational.js" */
 
@@ -15,18 +16,28 @@ import { q, qText, sub, toNumber } from "../define/rational.js";
 export const afterMs = (t) => q(Math.floor((t.n * 1000) / t.d) + 1, 1000);
 
 /** The kinds of input. */
-export const INPUT_KINDS = Object.freeze(["control", "param", "rebuild", "frame", "in", "pointer"]);
+export const INPUT_KINDS = Object.freeze(["control", "param", "rebuild", "frame", "in"]);
+
+/** The kinds the log once had, each with what to log instead: an input of one is refused by code (N013), not as a malformed input. @type {Record<string, string>} */
+const RETIRED_KINDS = Object.freeze({
+  pointer: "what a person points at is a declared Control's record: declare the Control in the part's UI (controls), wire page.out.<control> to the part's Event input, and log { kind: \"control\", part: \"page\", name: \"<control>\", value: <record> }",
+});
 
 /**
  * One input as the scheduler holds it (T a rational; the log prints it as text).
- * @typedef {{ kind: "control" | "param" | "rebuild" | "frame" | "in" | "pointer", T: Q, output?: string, part?: string, name?: string, value?: unknown, record?: Record<string, any>, trigger?: any, package?: { content?: string | null }, capped?: { wall: number, kept: number }, wire?: string }} Entry
+ * @typedef {{ kind: "control" | "param" | "rebuild" | "frame" | "in", T: Q, part?: string, name?: string, value?: unknown, record?: Record<string, any>, trigger?: any, package?: { content?: string | null }, capped?: { wall: number, kept: number }, wire?: string }} Entry
  */
 
 /**
- * An input as given (T in seconds, a rational or its text), checked and stamped.
+ * An input as given (T in seconds, a rational or its text), checked and stamped. One of a kind the log no longer has
+ * throws a RunError (N013); any other malformed input, a plain Error.
  * @param {Record<string, any>} e @param {(t: any) => Q} toQ @returns {Entry}
  */
 export function inputEntry(e, toQ) {
+  if (e && typeof e === "object" && typeof e.kind === "string" && Object.hasOwn(RETIRED_KINDS, e.kind)) {
+    const at = e.T === undefined || e.T === null ? "" : ` at ${typeof e.T === "object" ? qText(e.T) : e.T}`;
+    throw new RunError([{ code: "N013", ...(typeof e.part === "string" ? { part: e.part } : {}), message: `a ${e.kind} input${at}${typeof e.part === "string" ? ` to ${e.part}` : ""}: the input log has no ${e.kind} kind (its kinds are ${INPUT_KINDS.join(", ")}), so it is not logged and the run is unchanged, and a log that holds one does not replay; ${RETIRED_KINDS[e.kind]}` }]);
+  }
   if (!e || typeof e !== "object" || !INPUT_KINDS.includes(e.kind)) throw new Error(`an input is { kind, T, … } with kind ${INPUT_KINDS.join(", ")}, not ${JSON.stringify(e)}`);
   if (e.T === undefined || e.T === null) throw new Error(`an input needs its stamp T: ${JSON.stringify(e)}`);
   const T = toQ(e.T);

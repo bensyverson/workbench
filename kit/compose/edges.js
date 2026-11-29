@@ -45,7 +45,7 @@ function anchorOf(v, dims) {
   const words = `"min", "center" or "max"`;
   /** @param {unknown} x @param {string} what @returns {Anchor[] | string} */
   const axes = (x, what) => {
-    if (typeof x === "string") return ANCHORS.includes(/** @type {Anchor} */ (x)) ? Array(dims).fill(x) : `${what} is ${words} (min and max are the ends of the extent: in a Draw frame y grows downward, so min is the top), not ${show(x)}.${didYouMean(x, [...ANCHORS])}`;
+    if (typeof x === "string") return ANCHORS.includes(/** @type {Anchor} */ (x)) ? Array(dims).fill(x) : `${what} is ${words} (min and max are the ends of the extent: where y grows downward, as on a screen, min is the top), not ${show(x)}.${didYouMean(x, [...ANCHORS])}`;
     if (Array.isArray(x)) {
       if (x.length !== dims) return `${what} is one anchor for every axis or an array of ${dims} (one per axis), not ${show(x)}`;
       const bad = x.find((w) => typeof w !== "string" || !ANCHORS.includes(/** @type {Anchor} */ (w)));
@@ -120,12 +120,12 @@ export function edgeForms(text, dims) {
 }
 
 /**
- * S251's fix: the `.frame` call that would join two frames. With both extents, "fit" is offered; for a picture onto a
- * picture (a Draw wire or a layer's input) an anchor beside it, since text never scales.
- * @param {string} fa @param {string} fb  the two frame handles @param {boolean} extents  both frames declare one @param {boolean} draw
+ * S251's fix: the `.frame` call that would join two frames. With both extents, "fit" is offered; for a view stacked
+ * over another, an anchor first, which places it at its own size (what a view draws need not scale with its box).
+ * @param {string} fa @param {string} fb  the two frame handles @param {boolean} extents  both frames declare one @param {boolean} stacked  the frames are two stacked views
  */
-export function noPathFix(fa, fb, extents, draw) {
+export function noPathFix(fa, fb, extents, stacked) {
   if (!extents) return `give the edge: .frame(${fa}, ${fb}, { scale: …, offset: … }) ("fit" and an anchor need both frames to declare an extent)`;
-  if (draw) return `place it with an anchor: .frame(${fa}, ${fb}, { scale: 1, anchor: "min" }) (at its own size, its top-left on the other's), or write .frame(${fa}, ${fb}, "fit"), or give the edge: .frame(${fa}, ${fb}, { scale: …, offset: … })`;
+  if (stacked) return `place it with an anchor: .frame(${fa}, ${fb}, { scale: 1, anchor: "min" }) (at its own size, its top-left on the other's), or write .frame(${fa}, ${fb}, "fit"), or give the edge: .frame(${fa}, ${fb}, { scale: …, offset: … })`;
   return `write .frame(${fa}, ${fb}, "fit"), or give the edge: .frame(${fa}, ${fb}, { scale: …, offset: … })`;
 }

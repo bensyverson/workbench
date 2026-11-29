@@ -10,22 +10,19 @@ import { defineUI, list } from "../../define/index.js";
 import { tiny } from "../../run/test/helpers.js";
 
 const NOTES = "Event<{ index: f64, on: bool, velocity: f64 }>";
-const POINTER = "Event<{ phase: 'down' | 'move' | 'up' | 'cancel' | 'wheel' | 'leave', at: point2@px, pointer: f64, buttons: f64, clicks: f64, wheel: vec2, hit: str, shift: bool, alt: bool, meta: bool }>";
-const DRAW = { seam: "Draw<4>@px", from: () => [{ op: "rect", at: [0, 0], size: [1, 1], fill: "#ffffff" }] };
 /**
- * A part named `n` taking notes (and a tempo), with its UI. `drawn` adds the pointer and two Draw outputs, for the
- * older picture path's own case (test 25).
- * @param {string} n @param {any} controls @param {Record<string, unknown>} [more] @param {boolean} [drawn]
+ * A part named `n` taking notes (and a tempo), with its UI.
+ * @param {string} n @param {any} controls @param {Record<string, unknown>} [more]
  */
-function part(n, controls, more = {}, drawn = false) {
+function part(n, controls, more = {}) {
   const t = tiny(n, {
     state: { got: list("f64", 100) }, inputs: false,
     ports: {
-      in: { notes: { seam: NOTES }, tempo: { seam: "Event<{ value: f64 }>" }, word: { seam: "Event<{ value: str }>" }, ...(drawn ? { pointer: { seam: POINTER } } : {}) },
-      out: drawn ? { view: DRAW, chart: DRAW } : {},
+      in: { notes: { seam: NOTES }, tempo: { seam: "Event<{ value: f64 }>" }, word: { seam: "Event<{ value: str }>" } },
+      out: {},
     },
     frames: { px: { dims: 2, note: "pixels", extent: () => ({ min: [0, 0], max: [10, 10] }) } },
-  }, { clock: () => ({ frame: true }), init: () => ({ got: [] }), events: { in: { notes: 64, tempo: 4, word: 4, ...(drawn ? { pointer: 16 } : {}) } }, step: (s) => s });
+  }, { clock: () => ({ frame: true }), init: () => ({ got: [] }), events: { in: { notes: 64, tempo: 4, word: 4 } }, step: (s) => s });
   const ui = defineUI(t.grammar, { controls, ...more });
   return { ...t, ui, pkg: { name: n, ui } };
 }
@@ -94,12 +91,6 @@ test("23. S116 counts each Control's perFrame, and says folds for state and carr
 test("24. PAGE_CONTROLS, PAGE_CHANGES_PER_FRAME, pageInputProblem and the pageRuntime constant are not exported", () => {
   for (const n of ["PAGE_CONTROLS", "PAGE_CHANGES_PER_FRAME", "pageInputProblem", "pageRuntime"]) assert.equal(n in composeKit, false, n);
   assert.equal(typeof composeKit.pageRuntimeFor, "function");
-});
-
-test("25. (the picture path's) a part's entry carries pointer from its UI's stage and view tiles", () => {
-  const k = part("lens", {}, { stage: { draw: "view", pointer: "pointer" }, tiles: { c: { title: "Chart", place: { tabWith: "stage" }, body: [{ kind: "view", draw: "chart", pointer: "pointer" }] } } }, true);
-  const built = compose("bench").part(k.grammar("bench")).build({ packages: [k.pkg] });
-  assert.deepEqual({ ...built.parts.find((x) => x.name === "bench").pointer }, { view: "pointer", chart: "pointer" });
 });
 
 test("49c. S121 warns for two Controls on one code, and not for one Control with two codes on one button", () => {

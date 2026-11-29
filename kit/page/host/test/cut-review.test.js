@@ -1,17 +1,15 @@
 // @ts-nocheck: loaded workbenches and sessions are generated, which TypeScript cannot follow here.
 // The review of the canvas cut (commit aaa2f8e, leaf E2Ro1W): probes of what the cut kept, on behaviors whose only
-// tests went with the canvas tests, and of what it left unsaid. The first two hold kept behavior; the skipped one is a
-// finding's red probe. On examples/lens (one package, no founding example) and a two-part layered composition built
-// from kit/draw's fixture Dialect, which lasts until kit/compose stops building layers.
+// tests went with the canvas tests, and of what it left unsaid. The first holds kept behavior; the skipped one is a
+// finding's red probe. On examples/lens (one package, no founding example). A third probe, a session over a
+// composition that stacked two parts' pictures in one part, went when kit/compose stopped building that part (leaf
+// 62chBm); kit/run refuses such a record now (N007).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadPreset, reloadText } from "../load.js";
 import { createSession } from "../session.js";
 import { frames } from "../../fixtures/bench.js";
 import { plant } from "../fixtures/render-fixture.js";
-import { defineRuntime } from "../../../define/index.js";
-import { compose, layer } from "../../../compose/index.js";
-import { screen } from "../../../draw/fixtures/draw-dialects.js";
 import { env, lensPackage } from "./examples-fixture.js";
 
 const play = (f, to, from = 0) => { for (let ms = from; ms <= to; ms += 16) f.tick(ms); };
@@ -42,37 +40,6 @@ test("a Grip whose argument in the loaded text is not a literal is disabled in i
   // what must still work: the lens whose radius is a literal
   assert.deepEqual(s.viewEvent("bench", "wb-grip", { grip: "radius", index: 1, at: [88, 60], phase: "commit" }, "bench"), []);
   assert.deepEqual(commits, [{ part: "bench", to: "arg.bench.lens#1:0.radius", value: 23 }]);
-  s.stop();
-});
-
-// The cut kept the layer filter in session.js (userParts, the snapshot), controls.js and grip-desk.js until
-// kit/compose stops building layer entries; every test that ran a page or a session over a layer went with the canvas
-// tests (kit/page's layer.test.js and pointer.test.js, the layered cases of page.test.js and session-stage.test.js).
-test("a session over a composition that shows a layer plays frames, steps and scrubs, and lists each part but not the layer: a layer has no state, params, Controls or Grips", () => {
-  const tick = { clock: () => ({ tick: 1 / 8 }), init: () => ({ t: 0 }), step: (st, ctx) => ({ t: st.t + ctx.dt }) };
-  const g = screen();
-  const runtime = defineRuntime(g, tick);
-  const a = g("a").size({ width: 40, height: 32 });
-  const b = g("b").size({ width: 40, height: 32 });
-  const composed = compose("x").part(a).part(b).frame(b.frame.px, a.frame.px, { scale: 1, offset: 0 }).show(layer("l", a.out.view, b.out.view)).build({ runtimes: [runtime] });
-  assert.equal(composed.show, "l");
-  assert.ok(composed.parts.some((p) => p.name === "l" && p.layer !== undefined), "the fixture has a layer entry");
-  const loaded = { composed, runtimes: [runtime], packages: [], source: "", sourceName: "", diagnostics: [], options: {}, program: null, rebuild: null };
-  const f = frames();
-  const seen = [], problems = [];
-  const s = createSession(loaded, { requestFrame: f.requestFrame, onFrame: (snap) => seen.push(snap), onProblem: (m) => problems.push(m) });
-  s.start(); play(f, 500);
-  assert.ok(s.page.run.seconds > 0.3, `the run went on: ${s.page.run.seconds}`);
-  assert.equal(s.page.status().halted, null);
-  assert.deepEqual(problems, [], "no snapshot threw on the layer");
-  assert.deepEqual(seen.at(-1).parts.map((p) => p.part), ["a", "b"]);
-  assert.deepEqual(s.page.controls(), []);
-  assert.deepEqual(s.page.grips(), []);
-  assert.deepEqual(s.forms(), []);
-  s.pause(); s.step(); s.scrub(0.25);
-  assert.equal(s.page.run.seconds, 0.25);
-  assert.equal(s.textInForce(), true, "a layer has no text to put in force");
-  assert.deepEqual(problems, []);
   s.stop();
 });
 

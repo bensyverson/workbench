@@ -1,8 +1,8 @@
 // The checks behind compose(): the parts (each built and lowered by its own Grammar), the frame graph (each
 // Dialect's own edges, then the glue's .frame calls), the wires (seams field by field after any rename, a frame
 // path and a conversion by kind for each tagged leaf, and any wire constant), the param wires (param-wires.js), the
-// required inputs, the cycles, each reliable Event wire's queue bound (given the runtimes), the shown part and the
-// handles read as values. Every S diagnostic about a wire or an edge carries both sides.
+// required inputs, the cycles, each reliable Event wire's queue bound (given the runtimes), what the page shows (a
+// part, or a layout of views) and the handles read as values. Every S diagnostic about a wire or an edge carries both sides.
 
 import { programOf } from "../define/grammar.js";
 import { BUILT_WITH } from "../define/sites.js";
@@ -10,13 +10,11 @@ import { lowerRecord } from "../define/lower.js";
 import { instanceName } from "../define/record.js";
 import { didYouMean } from "../define/codes.js";
 import { isHandle, handleText, valueReadsOf } from "../define/handles.js";
-import { withDrawMaxes, shownDraw } from "./draw.js";
 import { compareSeams, printValue, printSeam, FrameGraph, edgeText, convertText, uniform, show as showValue, SECONDS } from "../seam/index.js";
 import { applyRename, applySet, undelayedLoops } from "./wires.js";
 import { paramWireProblems, paramLoops, rateOf } from "./param-wires.js";
 import { queueProblems } from "./queues.js";
 import { withPage, pageRuntimeFor, isPageHandle, pageControls, pageSeams, uiFor, page, pageControlFor, scopedOf } from "./page.js";
-import { layerOf, registerLayers, planLayers, layerHandleProblem, LAYER } from "./layer.js";
 import { glueEdge, derived, edgeFor, derivationText, edgeForms, noPathFix } from "./edges.js";
 import { planOf, notesOf } from "./replan.js";
 import { isShownLayout, judgeLayout, partLayout } from "./layout.js";
@@ -30,12 +28,14 @@ import { viewControls } from "./view-controls.js";
 /** @import { Side, ComposeDiagnostic, Conversion, Composed, ComposeOptions, GlueCall } from "./compose.js" */
 
 /** @typedef {{ file: string, loc: Loc }} At */
-/** A layer's Part (layer.js) has `layer` once judged, else null; a user part has none. @typedef {{ name: string, program: any, dialect: any, seams: Seams, dialectName: string, version?: string, record: Record<string, any> | null, extents: Record<string, Box>, edges: Array<{ from: string, to: string, edge: Edge }>, at: At, layer?: import("./layer.js").Judged | null }} Part */
-/** `into` is "param" for a wire into a param (param-wires.js), which kit/run applies between instants; `fixed` for a layer's input, which takes no options. @typedef {{ from: Handle, to: Handle, into: "in" | "param", at: At, convert: Array<Conversion & { text: string }>, rename: Record<string, string>, set: Record<string, unknown>, delay: boolean, overflow: Overflow | null, dropped: string[], fill: Record<string, unknown>, ok: boolean, fixed?: true }} Wire */
+/** @typedef {{ name: string, program: any, dialect: any, seams: Seams, dialectName: string, version?: string, record: Record<string, any> | null, extents: Record<string, Box>, edges: Array<{ from: string, to: string, edge: Edge }>, at: At }} Part */
+/** `into` is "param" for a wire into a param (param-wires.js), which kit/run applies between instants. @typedef {{ from: Handle, to: Handle, into: "in" | "param", at: At, convert: Array<Conversion & { text: string }>, rename: Record<string, string>, set: Record<string, unknown>, delay: boolean, overflow: Overflow | null, dropped: string[], fill: Record<string, unknown>, ok: boolean }} Wire */
 /** What a wire drops when its records outrun the consumer's max (ruling 7, 2026-11-26). @typedef {"keepLast" | "keepFirst"} Overflow */
 
 const WIRE_OPTIONS = ["rename", "set", "delay", "overflow"];
 const OVERFLOWS = ["keepLast", "keepFirst"];
+/** The kinds of tagged leaf a wire converts along a frame path: a seam of any other kind is a picture, which no wire carries. */
+const CONVERTED = ["point", "vector", "quantity"];
 
 /**
  * @param {string} name @param {At} start @param {Array<GlueCall & { at: At }>} given  the glue's calls (the page is added) @param {ComposeOptions} options
@@ -57,7 +57,7 @@ export function analyze(name, start, given, options) {
   /** @type {Set<Part>} */
   const broken = new Set();
   for (const c of calls) {
-    if (c.kind !== "part" || layerOf(c.value)) continue; // a layer is judged once the parts are built (layer.js)
+    if (c.kind !== "part") continue;
     const program = programOf(c.value);
     if (!program) { add(c.at, "S102", `.part(${describe(c.value)}): a part is a Program built with a package's Grammar, such as maze("level").grid(…)…`, "pass the builder chain a package's Grammar returned"); continue; }
     const pn = instanceName(/** @type {any} */ (program.root));
@@ -83,7 +83,6 @@ export function analyze(name, start, given, options) {
     if (errors.length) { broken.add(part); continue; }
     part.extents = lowered.seams?.extents ?? {};
     part.edges = lowered.seams?.edges ?? [];
-    part.seams = withDrawMaxes(part.seams, lowered.seams?.draws);
   }
 
   // the page's outputs are the composed parts' declared Controls (declared Controls, 2026-11-27)
@@ -103,7 +102,7 @@ export function analyze(name, start, given, options) {
   const side = (h) => {
     const p = /** @type {Part} */ (parts.get(h.program));
     if (h.side === "frame") return { ...partSide(p), frame: h.name, ...(h.dims !== undefined ? { dims: h.dims } : {}) };
-    const seam = (h.side === "out" ? p.seams.out : p.seams.in)[h.name]?.seamText ?? h.seam; // a Draw output's at its Program's max
+    const seam = (h.side === "out" ? p.seams.out : p.seams.in)[h.name]?.seamText ?? h.seam;
     return { ...partSide(p), port: `${h.side}.${h.name}`, ...(seam ? { seam } : {}) };
   };
   /** Whatever side a value is, as far as it is known: null for anything but a handle of a part. @param {unknown} h @returns {Side | null} */
@@ -128,7 +127,6 @@ export function analyze(name, start, given, options) {
     const p = parts.get(h.program);
     if (!p) { add(at, "S102", `${call}: ${handleText(h)} is a handle of a part not in the composition`, `add it first: .part(${h.part})`, sides); return null; }
     if (h.side !== want) { add(at, "S102", `${call}: ${handleText(h)} is ${h.side === "frame" ? "a frame" : h.side === "param" ? "a param" : h.side === "view" ? "a view (a layout places it: .show)" : h.side === "out" ? "an output" : "an input"}, and this place takes ${want === "frame" ? "a frame" : want === "in" ? "an input or a param" : `an ${what}`}`, want === "frame" ? ".frame(a.frame.x, b.frame.y, edge)" : ".wire(producer.out.x, consumer.in.y)", sides); return null; }
-    if (!h.known && p.layer !== undefined) { const lp = layerHandleProblem(p, h); add(at, "S111", `${call}: ${lp.message}`, lp.fix, sides); return null; }
     if (!h.known && p === pagePart && want === "out" && Object.hasOwn(controls, h.name)) return broken.has(p) ? null : p;
     const scoped = !h.known && p === pagePart ? scopedOf(controls, h.name) : [];
     if (scoped.length) {
@@ -149,9 +147,8 @@ export function analyze(name, start, given, options) {
     return broken.has(p) ? null : p;
   };
 
-  // a frame node: a part's frame, the kit's s, or for a layer its bottom producer's frame (it has none of its own)
-  const node = (/** @type {Part} */ p, /** @type {string} */ f) => (f === SECONDS ? SECONDS : p.layer ? p.layer.frameNode : `${p.name}.${f}`);
-  registerLayers(calls, { parts, byName, broken, add, resolve, side, partSide, anySide, node });
+  // a frame node: a part's frame, or the kit's s
+  const node = (/** @type {Part} */ p, /** @type {string} */ f) => (f === SECONDS ? SECONDS : `${p.name}.${f}`);
 
   // the frame graph: every part's frames, the kit's s once, each Dialect's own edges, then the glue's in order
   const graph = new FrameGraph();
@@ -213,12 +210,8 @@ export function analyze(name, start, given, options) {
     frames.push({ from: fromId, to: toId, line, given: g.given, edge });
   }
 
-  /** A layer's inputs are wires too, fixed when the layer was made. @type {Wire[]} */
-  const wires = planLayers({
-    parts, byName, broken, add, resolve, side, partSide, anySide, node, graph, refusedPairs, frameName,
-    extentOf: (id) => { const [pn, f] = id.split("."); return byName.get(pn)?.extents[f]; },
-    conversion: (fromId, toId, path) => { const conv = { field: "", kind: /** @type {const} */ ("draw"), from: frameName(fromId), to: frameName(toId), fromId, toId, ...planOf("draw", path.edge) }; return { ...conv, text: convertText({ ...conv, edge: path.edge }) + notesOf(path) }; },
-  });
+  /** @type {Wire[]} */
+  const wires = [];
   /**
    * A wire's producer as the page names it: a glue's page.out.<control> into a part that declares that Control scoped
    * (keyed, or with to) is that part's own, page.out["<part>.<control>"], so a glue that plays one instance plays two.
@@ -281,6 +274,12 @@ export function analyze(name, start, given, options) {
     wire.fill = cmp.filled;
     if (cmp.problems.length) wire.ok = false;
     for (const p of cmp.problems) add(at, p.code, `${text}: ${p.message}`, fixFor(p.code, po.seamText, pi.seamText), sides);
+    // what crosses a seam between packages is data, never a picture: each package draws its own, as a view
+    if (cmp.tagged.some((leaf) => !CONVERTED.includes(leaf.kind))) {
+      wire.ok = false;
+      add(at, "S102", `${text}: ${po.seamText} is a picture, and a wire carries values and Events, never a picture`, `offer the data the picture is drawn from on a value or Event seam, which ${pb.name}'s own view can draw; to show the two parts' pictures as one, declare each as a view and stack them: .show(stack(<part>.view.<view>, <part>.view.<view>))`, sides);
+      continue;
+    }
     /** A tagged leaf plans when a frame path joins its frames (and a quantity's path scales its axes alike): the test S251 and S254 apply below. @param {{ from: string, to: string, kind: string }} leaf */
     const plans = (leaf) => { const path = graph.path(node(pa, leaf.from), node(pb, leaf.to)); return !!path && (leaf.kind !== "quantity" || uniform(path.edge)); };
     // the wire builds, so say what it will do; a field of the same kind is no evidence of the same meaning (a running
@@ -305,7 +304,7 @@ export function analyze(name, start, given, options) {
           continue;
         }
         const fit = !!(pa.extents[leaf.from] && pb.extents[leaf.to]);
-        add(at, "S251", `${text}: ${field} is ${kind} in ${frameName(fromId)}; ${hi.name} takes ${kind} in ${frameName(toId)}, and no frame path joins them`, noPathFix(fa, fb, fit, leaf.kind === "draw"), sides);
+        add(at, "S251", `${text}: ${field} is ${kind} in ${frameName(fromId)}; ${hi.name} takes ${kind} in ${frameName(toId)}, and no frame path joins them`, noPathFix(fa, fb, fit, false), sides);
         continue;
       }
       if (leaf.kind === "quantity" && !uniform(path.edge)) {
@@ -313,7 +312,8 @@ export function analyze(name, start, given, options) {
         add(at, "S254", `${text}: ${field} is a quantity (a length) in ${frameName(fromId)}, and the path to ${frameName(toId)} scales its axes differently (${edgeText(path.edge)}): ${pathText(path)}`, "relate the frames with one scale for every axis (or a flip), or offer the value as a vector", sides);
         continue;
       }
-      const conv = { field: leaf.field, kind: leaf.kind, ...(leaf.rate ? { rate: /** @type {const} */ (true) } : {}), from: frameName(fromId), to: frameName(toId), fromId, toId, ...planOf(leaf.kind, path.edge) };
+      const converted = /** @type {Conversion["kind"]} */ (leaf.kind);
+      const conv = { field: leaf.field, kind: converted, ...(leaf.rate ? { rate: /** @type {const} */ (true) } : {}), from: frameName(fromId), to: frameName(toId), fromId, toId, ...planOf(converted, path.edge) };
       wire.convert.push({ ...conv, text: convertText({ ...conv, edge: path.edge }) + notesOf(path) });
     }
   }
@@ -340,10 +340,8 @@ export function analyze(name, start, given, options) {
     const first = hops[0][0];
     /** @param {Wire[]} hop */
     const calls = (hop) => hop.map((w) => `.wire(${handleText(w.from)}, ${handleText(w.to)}, { delay: true })`).join(" and ");
-    // delaying one of several parallel wires leaves the loop, so a fix delays all the wires of one hop; a layer's
-    // inputs take no options, so a hop into a layer is never offered
-    const delayable = hops.map((hop, i) => ({ hop, i })).filter(({ hop }) => !hop.some((w) => w.fixed));
-    add(first.at, "S115", `the wires make a loop with no delay: ${loop.join(" → ")} (${hops.flat().map((w) => `${handleText(w.from)} → ${handleText(w.to)}`).join(", ")}); each part would wait on the other within one instant`, `mark every wire of one hop of the loop delayed, so its consumer reads the previous instant's snapshot: ${delayable.map(({ hop, i }) => `${loop[i]} → ${loop[i + 1]}: ${calls(hop)}`).join("; or ")}`, { from: side(first.from), to: side(first.to) });
+    // delaying one of several parallel wires leaves the loop, so a fix delays all the wires of one hop
+    add(first.at, "S115", `the wires make a loop with no delay: ${loop.join(" → ")} (${hops.flat().map((w) => `${handleText(w.from)} → ${handleText(w.to)}`).join(", ")}); each part would wait on the other within one instant`, `mark every wire of one hop of the loop delayed, so its consumer reads the previous instant's snapshot: ${hops.map((hop, i) => `${loop[i]} → ${loop[i + 1]}: ${calls(hop)}`).join("; or ")}`, { from: side(first.from), to: side(first.to) });
   }
 
   // a param wire applies between instants, so a loop through a stepping part is no cycle; one of param wires alone is
@@ -396,21 +394,25 @@ export function analyze(name, start, given, options) {
   const layoutContext = { parts, broken, add, uiOf: (p) => uiFor(options.packages, p.dialect), packagesGiven: (options.packages ?? []).some((x) => x?.ui), graph, refusedPairs, node, frameName };
   for (const c of calls) {
     if (c.kind !== "show") continue;
+    if (c.given.length !== 1) {
+      add(c.at, "S102", `.show(${c.given.map(describe).join(", ")}): show takes one thing: a part, or one layout of views`, c.given.length ? "show one part: .show(<part>); to show several parts' pictures as one, declare each as a view in its package's UI and stack the views, bottom first: .show(stack(<part>.view.<view>, <part>.view.<view>))" : "pass a part: .show(<part>), or a layout of views: .show(stack(<part>.view.<view>, <part>.view.<view>))");
+      continue;
+    }
     if (isShownLayout(c.value)) {
       if (shown || laidOut) { add(c.at, "S102", `.show(<layout>) after .show(${shown ? shown.name : "<layout>"}); the page shows one thing: a part, or one layout of views`, "call .show once"); continue; }
       laidOut = true;
       layout = judgeLayout(c.value, c.at, layoutContext);
       continue;
     }
-    const program = layerOf(c.value)?.program ?? programOf(c.value);
+    const program = programOf(c.value);
     const p = program ? parts.get(program) : undefined;
-    if (!p && isHandle(c.value) && c.value.side === "out") { add(c.at, "S102", `.show(${describe(c.value)}): one output alone is not a layer; show takes a part, a layer, or two or more Draw outputs to layer`, `show the part: .show(${c.value.part}), or layer two or more outputs: .show(<part>.out.<output>, <part>.out.<output>)`); continue; }
+    if (!p && isHandle(c.value) && c.value.side === "out") { add(c.at, "S102", `.show(${describe(c.value)}): an output is not shown; show takes a part, or a layout of views`, `show the part: .show(${c.value.part}), or one of the views its package's UI declares: .show(${c.value.part}.view.<view>)`); continue; }
     if (!p) { add(c.at, "S102", `.show(${describe(c.value)}): show takes a part of the composition`, "pass a builder you passed to .part"); continue; }
     if (shown) { add(c.at, "S102", `.show(${p.name}) after .show(${shown.name}); the page shows one part's stage`, "call .show once"); continue; }
     if (laidOut) { add(c.at, "S102", `.show(${p.name}) after .show(<layout>); the page shows one thing: a part, or one layout of views`, "call .show once"); continue; }
     shown = p;
     // a shown part whose UI declares views is shown by them: its own layout, or its views in tabs
-    if (!broken.has(p) && p.layer === undefined && p !== pagePart) layout = partLayout(p, c.at, layoutContext);
+    if (!broken.has(p) && p !== pagePart) layout = partLayout(p, c.at, layoutContext);
   }
 
   for (const p of parts.values()) {
@@ -439,26 +441,22 @@ export function analyze(name, start, given, options) {
   // no clock means nothing moves time but an input, so a part that must tick would never step (needs the runtimes, as S116)
   if (clock === CLOCKS.none && clockAt && options.runtimes?.length) {
     for (const p of parts.values()) {
-      if (broken.has(p) || p.layer !== undefined || p === pagePart) continue;
+      if (broken.has(p) || p === pagePart) continue;
       const rate = rateOf(options.runtimes.find((r) => r.dialect.name === p.dialectName), p.record, `part '${p.name}' (${p.dialectName})`);
       if (rate) add(clockAt, "S123", `.clock("none"): ${rate}, and a run with no clock steps only when an input arrives, so it would never step on its own`, `declare .clock("display") (or drop the .clock call), so the run has frames to tick on; or, when the ${p.dialectName} package has nothing to animate, give its runtime clock: () => ({ demand: true })`, { to: partSide(p) });
     }
   }
 
   const live = /** @type {Part | null} */ (shown);
-  const drawn = shownDraw(live, wires, parts, options);
-  for (const d of drawn.problems) add(calls.find((c) => c.kind === "show")?.at ?? start, d.code, d.message, d.fix, d.sides);
   const builtWires = wires.filter((w) => w.ok).map((w) => ({ from: handleText(w.from), to: handleText(w.to) }));
   /** @type {Composed} */
   const record = {
     name,
     clock,
     viewControls: viewControls(withUI.map((x) => ({ name: x.name, ui: x.ui })), builtWires),
-    parts: [...parts.values()].filter((p) => !broken.has(p)).map((p) => (p.layer
-      ? { name: p.name, dialect: LAYER, record: {}, layer: { inputs: p.layer.inputs.map(handleText), max: p.layer.max, frame: p.layer.frameNode } }
-      : p === pagePart
-        ? { name: p.name, dialect: p.dialectName, record: /** @type {Record<string, any>} */ (p.record), controls: Object.fromEntries(Object.entries(controls).map(([n, { parts: _, ...c }]) => [n, c])) }
-        : { name: p.name, dialect: p.dialectName, ...(p.version ? { version: p.version } : {}), record: /** @type {Record<string, any>} */ (p.record), ...pointerOf(withUI.find((x) => x.part === p)?.ui) })),
+    parts: [...parts.values()].filter((p) => !broken.has(p)).map((p) => (p === pagePart
+      ? { name: p.name, dialect: p.dialectName, record: /** @type {Record<string, any>} */ (p.record), controls: Object.fromEntries(Object.entries(controls).map(([n, { parts: _, ...c }]) => [n, c])) }
+      : { name: p.name, dialect: p.dialectName, ...(p.version ? { version: p.version } : {}), record: /** @type {Record<string, any>} */ (p.record) })),
     wires: wires.filter((w) => w.ok).map((w) => {
       // a param wire's `to` is `<part>.param.<name>`: kit/run applies it between instants
       const consumer = w.into === "in" ? /** @type {Part} */ (parts.get(w.to.program)).seams.in[w.to.name] : null;
@@ -467,8 +465,6 @@ export function analyze(name, start, given, options) {
     frames,
     show: live ? live.name : null,
     ...(layout ? { layout } : {}),
-    ...(drawn.view ? { view: drawn.view } : {}),
-    ...(drawn.profile ? { profile: drawn.profile } : {}),
   };
   // the parts' records were built together: a call one glue helper makes for two parts is at one place in both
   const built = record.parts.map((p) => p.record).filter((r) => r && Object.keys(r).length);
@@ -548,24 +544,7 @@ function describe(v) {
   if (typeof v === "string") return JSON.stringify(v);
   if (typeof v === "function") return "a function";
   if (typeof v !== "object") return String(v);
-  const l = layerOf(v);
-  if (l) return String(l.name);
   const p = programOf(v);
   if (p) return instanceName(/** @type {any} */ (p).root);
   return showValue(v);
-}
-
-/**
- * A part's pointer inputs, by Draw output, from its UI's stage and its view tiles: `{ pointer: { <output>: <input> } }`,
- * or nothing when it takes none.
- * @param {any} ui
- */
-function pointerOf(ui) {
-  /** @type {Record<string, string>} */
-  const out = {};
-  if (ui?.stage?.draw && ui.stage.pointer) out[ui.stage.draw] = ui.stage.pointer;
-  /** @param {any[]} list */
-  const walk = (list) => { for (const c of list ?? []) { if (c.kind === "view" && c.pointer) out[c.draw] = c.pointer; walk(c.items); } };
-  for (const t of Object.values(ui?.tiles ?? {})) walk(/** @type {any} */ (t).body);
-  return Object.keys(out).length ? { pointer: out } : {};
 }

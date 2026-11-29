@@ -1,7 +1,7 @@
 // The re-plan on rebuild (kit/compose README, "An anchored edge" ▸ "How kit/run sees a rebuilt extent"; Ben's ruling,
 // 2026-11-27; leaves Wd9nH5 and QqirvU): after a rebuild that changes a part's record, kit/run plans every wire's
 // conversions again from the composed record's `frames`, with each Dialect's edges(record) and each "fit" or anchored
-// edge computed for the records now in force, and pageView's box comes from the record in force. A plan that fails
+// edge computed for the records now in force. A plan that fails
 // fails the rebuild: the previous revision runs on, and the build event carries the S diagnostic. Records already
 // queued keep the conversion they got when they crossed. The build event names each edge that moved.
 
@@ -43,6 +43,27 @@ test("Wd9nH5: a rebuild that changes an extent moves a fit edge: records sent af
   const want = [[0.25, ...by(before, [3, 1])], [0.5, ...by(after, [3, 1])], [0.5, ...by(after, [4, 1])], [0.75, ...by(after, [6, 1])], [1, ...by(after, [7, 1])]];
   assert.equal(seen.length, want.length, JSON.stringify(seen));
   seen.forEach((/** @type {number[]} */ s, /** @type {number} */ i) => s.forEach((v, j) => assert.ok(Math.abs(v - want[i][j]) < 1e-9, `record ${i}: ${JSON.stringify(s)} against ${JSON.stringify(want[i])}`)));
+});
+
+test("a rebuild that changes an extent moves an anchored edge: a point sent after it lands by the new offset, one queued before keeps the old", () => {
+  // the cells at 10 px each, their box's max corner on the bounds' max corner: the offset is 320 less the scaled box's max
+  const M = mazeKit(), F = fxKit({ clock: { tick: 1 / 4 }, max: 16 });
+  const l = /** @type {any} */ (M.grammar("level").grid(CORRIDOR).control(STEER));
+  const f = /** @type {any} */ (F.grammar("fx").bounds({ width: 320, height: 320 }).emitter("pop", { x: 160, y: 160, trigger: "burst" }).rate("(t, live) => 0").spawn(SPAWN));
+  const runtimes = [M.runtime, F.runtime];
+  const composed = compose("anchored-bursts").part(l).part(f).frame(l.frame.cell, f.frame.px, { scale: 10, anchor: "max" }).wire(l.out.picked, f.in.burst).build({ runtimes });
+  const long = /** @type {any} */ (M.grammar("level").grid(LONG).control(STEER)).build();
+  const run = createRun(composed, { runtimes, inputs: [rightAt(0), { kind: "rebuild", T: 0.2, part: "level", record: long }, rightAt(0.2)] });
+  run.runUntil(1);
+  assert.equal(run.builds[0].ok, true);
+  /** @param {string[]} g */
+  const anchored = (g) => ({ scale: [10, 10], offset: [320 - cells(g).max[0] * 10, 320 - cells(g).max[1] * 10] });
+  const before = anchored(CORRIDOR), after = anchored(LONG);
+  assert.deepEqual([before.offset, after.offset], [[255, 295], [235, 295]]);
+  const seen = run.state("fx").seen.map((/** @type {any} */ s) => [s.T, s.x, s.y]);
+  assert.deepEqual(seen, [[0.25, ...by(before, [3, 1])], [0.5, ...by(after, [3, 1])], [0.5, ...by(after, [4, 1])], [0.75, ...by(after, [6, 1])], [1, ...by(after, [7, 1])]]);
+  assert.deepEqual(run.builds[0].edges, [{ from: "level.cell", to: "fx.px", before, after }]);
+  assert.deepEqual(run.composed.frames.map((/** @type {any} */ x) => x.edge), [after], "the glue edge in force is the one computed for the record in force");
 });
 
 test("the build event names each edge that moved, { from, to, before, after }, and the why text says so; a rebuild that keeps the key moves none", () => {

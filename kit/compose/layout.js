@@ -1,7 +1,7 @@
 // A composition's layout (project/2026-11-29-view-contract-draft.md, "Layout"): `.show(<layout>)` over the parts'
 // `.view.<view>` handles and the generated views' names, made with `tabs`, `split` and `stack` (kit/define's, since a
 // package's UI declares its own layout with the same three). This module judges one at composition (judgeLayout:
-// each view against its part's UI, each stack against the frame graph, as layer.js judges a layer's inputs) and plans
+// each view against its part's UI, each stack against the frame graph) and plans
 // a stack's placement from the frames in force (stackPlan), which a host turns into CSS. A stack is layout, not a
 // part: it has no output and cannot be wired, since what crosses a seam between packages is data, never a picture.
 
@@ -17,8 +17,8 @@ import { replan } from "./replan.js";
 /** @import { Box, Edge } from "../seam/frames.js" */
 
 /**
- * The layout's codes, in a table of their own while the view contract is a prototype beside the Draw stage and the
- * layer: a view a part lacks is S111, a part not in the composition S102, a stack's frames S251 and S256, as elsewhere.
+ * The layout's codes, in a table of their own: a view a part lacks is S111, a part not in the composition S102, a
+ * stack's frames S251 and S256, as elsewhere.
  */
 export const LAYOUT_CODES = Object.freeze({
   S405: "A malformed layout: not made by tabs, split or stack; a leaf that is neither a part's .view handle nor a generated view's name; empty tabs; a split with fewer than two items, a direction other than row or column, or fractions that are not one positive number per item; a stack of fewer than two views, or one holding a layout, a generated view, a view with no frame or a frame that is not 2-D; a view placed twice",
@@ -138,7 +138,7 @@ export function partLayout(p, at, ctx) {
 
 /**
  * Every stack of a placed layout against the frame graph: each view's frame is 2-D (S405) and has an extent (S256),
- * and every view above the bottom one has a frame path to the bottom view's frame (S251, as a layer's input; none
+ * and every view above the bottom one has a frame path to the bottom view's frame (S251; none
  * when a refused `.frame` meant to join them). Writes each upper view's `from` and `to`.
  * @param {PlacedNode} tree @param {any} at @param {LayoutContext} ctx @returns {boolean}
  */
@@ -205,7 +205,7 @@ export function stackPlan(composed, node, framesOf) {
   if (!planned.ok) return { ok: false, message: planned.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ") };
   const graph = new FrameGraph();
   for (const cp of composed.parts) {
-    const pf = cp.layer === undefined ? framesOf(cp.name) : null;
+    const pf = framesOf(cp.name);
     if (pf) for (const [f, d] of Object.entries(pf.frames)) graph.addNode(`${cp.name}.${f}`, d.dims);
   }
   graph.edges = planned.edges;

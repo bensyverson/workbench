@@ -14,9 +14,6 @@ import { ready, stamped } from "./wires.js";
 /** @import { Wire } from "./wires.js" */
 /** @import { RunDiagnostic } from "./codes.js" */
 
-/** Whether a record is a pointer move. @param {unknown} r */
-const isMove = (r) => r !== null && typeof r === "object" && /** @type {any} */ (r).phase === "move";
-
 /** The notes a checkpoint keeps: which wires have had each kind of drop, and a carry-over, noted. @typedef {{ dropNoted: number[], stopNoted: number[], overflowNoted: number[], carryNoted: number[] }} Noted */
 
 /**
@@ -46,19 +43,7 @@ export function createDelivery(wires, byName, report) {
    */
   function deliver(w, recs, T) {
     if (!running(/** @type {Part} */ (byName.get(w.to.part)))) { if (recs.length) dropStopped(w, recs.length, T); return; }
-    for (const rec of recs) {
-      const made = { T, record: stamped(carry(rec, w), T) };
-      // a run of pointer moves with nothing between them is one move per pointer: each pointer's last (requirement
-      // 5). An earlier move of the same pointer in the run leaves it, and the new one goes last, so the queue stays in
-      // stamp order and two fingers moving in turn each keep their last move
-      if (w.pointer && isMove(made.record)) {
-        const id = /** @type {any} */ (made.record).pointer;
-        for (let i = w.queue.length - 1; i >= 0 && isMove(w.queue[i].record); i--) {
-          if (/** @type {any} */ (w.queue[i].record).pointer === id) { w.queue.splice(i, 1); break; }
-        }
-      }
-      w.queue.push(made);
-    }
+    for (const rec of recs) w.queue.push({ T, record: stamped(carry(rec, w), T) });
     if (w.keepLast === null || w.queue.length <= w.keepLast) return;
     const n = w.queue.length - w.keepLast;
     w.queue.splice(0, n);
@@ -77,7 +62,7 @@ export function createDelivery(wires, byName, report) {
    */
   function take(w, T, max) {
     const n = ready(w, T);
-    // a delta record (a trigger, a pointer event) is never folded or dropped: past the max it waits for the next step
+    // a delta record (a trigger) is never folded or dropped: past the max it waits for the next step
     if (w.records === "delta" && !w.overflow && max !== undefined && n > max) {
       // each record that waits counts once, however many steps it waits (marked on a copy, so a checkpoint's is not)
       for (let i = max; i < n; i++) if (!w.queue[i].carried) { w.queue[i] = { ...w.queue[i], carried: true }; w.carried += 1; }

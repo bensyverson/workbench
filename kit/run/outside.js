@@ -14,19 +14,17 @@ export const OUTSIDE = "$in";
 
 /**
  * One queue per Event input of a stepping part that no wire feeds.
- * A pointer input's queue carries its records over rather than drop any, and coalesces a run of moves to its last.
  * @param {Part[]} parts @param {Wire[]} wires  the composition's, whose indexes the new ones continue
- * @param {Set<string>} [pointers]  the pointer inputs, "<part>.<input>"
  * @returns {Wire[]}
  */
-export function outsideWires(parts, wires, pointers = new Set()) {
+export function outsideWires(parts, wires) {
   /** @type {Wire[]} */
   const out = [];
   for (const p of parts) {
     for (const i of Object.values(/** @type {Record<string, any>} */ (p.runtime.dialect.seams.in))) {
       if (i.seam.kind !== "event" || wires.some((w) => w.to.part === p.name && w.to.port === i.name)) continue;
       const keepLast = i.delivery && typeof i.delivery === "object" ? i.delivery.keepLast ?? null : null;
-      out.push({ index: wires.length + out.length, from: { part: OUTSIDE, port: i.name }, to: { part: p.name, port: i.name }, event: true, delay: false, fromPage: false, records: pointers.has(`${p.name}.${i.name}`) ? "delta" : null, keyed: false, pointer: pointers.has(`${p.name}.${i.name}`), keepLast, overflow: null, convert: [], rename: {}, dropped: [], queue: [], drops: 0, stopDrops: 0, overflowDrops: 0, carried: 0, text: `in → ${p.name}.in.${i.name}` });
+      out.push({ index: wires.length + out.length, from: { part: OUTSIDE, port: i.name }, to: { part: p.name, port: i.name }, event: true, delay: false, fromPage: false, records: null, keyed: false, keepLast, overflow: null, convert: [], rename: {}, dropped: [], queue: [], drops: 0, stopDrops: 0, overflowDrops: 0, carried: 0, text: `in → ${p.name}.in.${i.name}` });
     }
   }
   return out;
@@ -46,7 +44,7 @@ export function checkedIn(e, p, fed, at) {
   const events = Object.values(ins).filter((i) => i.seam.kind === "event").map((i) => i.name);
   const refuse = (/** @type {string} */ code, /** @type {string} */ why) => new RunError([{ code, part: p.name, message: `an in input at ${at(e.T)} to ${p.name}.in.${name}: ${why}, so it is not logged and the run is unchanged` }]);
   if (!Object.hasOwn(ins, name)) throw refuse("N011", `the part has no Event input '${name}' (its Event inputs: ${events.join(", ") || "none"})`);
-  if (ins[name].seam.kind !== "event") throw refuse("N011", `'${name}' is a ${ins[name].seam.kind === "draw" ? "Draw" : "value"} input, and an in input addresses an Event input (${events.join(", ") || "the part has none"})`);
+  if (ins[name].seam.kind !== "event") throw refuse("N011", `'${name}' is a value input, and an in input addresses an Event input (${events.join(", ") || "the part has none"})`);
   if (fed.has(`${p.name}.${name}`)) throw refuse("N011", "a wire feeds that input: two senders on one queue would interleave records that the wire's size was planned for one");
   const value = structuredClone(e.value);
   const bad = valueProblem(ins[name].seam.of, value);

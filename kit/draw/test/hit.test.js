@@ -1,12 +1,10 @@
-// Picking (project/2026-11-27-controls-draft.md, requirement 6; build plan groups 32 to 34) and the vec3 color
+// Picking (project/2026-11-27-controls-draft.md, requirement 6; build plan groups 32 and 33) and the vec3 color
 // (ruling 7): every op may carry an `id` that survives conversion and carrying; hitTest gives the topmost op under a
-// point, exactly per kind; pageView names each op's producing part; a color may be sRGB components from 0 to 1.
+// point, exactly per kind; a color may be sRGB components from 0 to 1. Group 34 (each op's producing part, read
+// through a run) went when kit/run stopped building lists (leaf 62chBm).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { typeOp, convertOp, carryList, hitTest, resolveColor, OP_KINDS, drawCanvas } from "../index.js";
-import { createRun, pageView } from "../../run/index.js";
-import { compose, layer } from "../../compose/index.js";
-import { tiny } from "../../run/test/helpers.js";
 
 const paint = { colors: { ink: "#ffffff" }, images: { sheet: { size: [16, 8], cell: [8, 8] } } };
 const OPS = {
@@ -49,21 +47,6 @@ test("33. hitTest: rect, ellipse, line and closed line, the boxes of image, tile
   const top = hitTest([{ ...OPS.rect, id: "under" }, { ...OPS.rect, id: "over" }], [1, 1], paint.images);
   assert.equal(top?.id, "over");
   assert.equal(hitTest([], [0, 0], {}), null);
-});
-
-test("34. pageView gives parts beside list, the producing part of each op, through a layer", () => {
-  const mk = (/** @type {string} */ n, /** @type {Function} */ from) => tiny(n, { state: { k: "f64" }, inputs: false, frames: { px: { dims: 2, note: "pixels", extent: () => ({ min: [0, 0], max: [10, 10] }) } },
-    ports: { out: { view: { seam: "Draw<2>@px", from } } } },
-  { clock: () => ({ tick: 1 }), init: () => ({ k: 0 }), step: (/** @type {any} */ s) => s });
-  const a = mk("under", () => [{ op: "rect", at: [0, 0], size: [1, 1], fill: "#ffffff", id: "under" }]), b = mk("over", () => [{ op: "rect", at: [0, 0], size: [1, 1], fill: "#ffffff", id: "over" }]);
-  const pa = a.grammar("a"), pb = b.grammar("b");
-  const top = layer("top", pa.out.view, pb.out.view);
-  const composed = compose("two").part(pa).part(pb).part(top).frame(pa.frame.px, pb.frame.px, { scale: 1, offset: 0 }).show(top).build({ runtimes: [a.runtime, b.runtime] });
-  const run = createRun(composed, { runtimes: [a.runtime, b.runtime] });
-  run.runUntil(1);
-  const v = pageView(run, composed, [a.runtime, b.runtime]);
-  assert.deepEqual(v.list.map((o) => o.id), ["under", "over"]);
-  assert.deepEqual([...(v.parts ?? [])], ["a", "b"]);
 });
 
 test("ruling 7: a color may be a vec3 of sRGB components from 0 to 1, in typeOp, resolveColor and on the canvas", () => {
