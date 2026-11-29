@@ -5,7 +5,7 @@
 import { validateGrammar, KIT_METHODS, PROBES as PROBE_LIST, OBJECT_PROBES, scopedNamespaces } from "./validate-grammar.js";
 import { refuse, isDialect } from "./dialect.js";
 import { didYouMean, dialectError, an } from "./codes.js";
-import { TAG, kindOf } from "./tags.js";
+import { TAG, kindOf, describe } from "./tags.js";
 import { callSite, chainedSite } from "./site.js";
 import { GRAMMARS, REPLACED, overrideCall } from "./sites.js";
 import { lambdaSource, constSource, found, where } from "./shapes.js";
@@ -96,13 +96,16 @@ export function defineGrammar(dialect, def) {
 /**
  * The call a check's `ctx.error(…, { at })` names, in the instance the check belongs to: the call of `at.slot` whose
  * name() argument is `at.name`, or its `at.index`th call (the first when neither is given). A name or index that
- * matches no call is a mistake in the check, so it throws.
+ * matches no call is a mistake in the check, so it throws, as an `at` that is not `{ slot, … }` does. A name is
+ * compared as the record keys it: a call the builder refused for its name (a number, nothing) is still under that
+ * key in the record, so a check that walks its record's names finds every one of them.
  * @param {Instance} inst @param {{ slot: string, name?: string, index?: number }} at @param {string} code
  * @returns {{ file: string, loc: Loc }}
  */
 function callAt(inst, at, code) {
+  if (at === null || typeof at !== "object" || typeof at.slot !== "string") throw new Error(`${code}: ctx.error's at must be { slot, name | index }, the slot a string, not ${at !== null && typeof at === "object" ? `one whose slot is ${describe(/** @type {any} */ (at).slot)}` : describe(at)}`);
   const calls = inst.calls.filter((c) => c.slot === at.slot);
-  const hit = at.name !== undefined ? calls.find((c) => c.args[0] === at.name) : calls[at.index ?? 0];
+  const hit = at.name !== undefined ? calls.find((c) => String(c.args[0]) === String(at.name)) : calls[at.index ?? 0];
   if (!hit) throw new Error(`${code}: ctx.error's at names no call: ${instanceName(inst)} has no .${at.slot} call ${at.name !== undefined ? `named '${at.name}'` : `at index ${at.index ?? 0}`}`);
   return hit;
 }

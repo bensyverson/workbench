@@ -457,7 +457,12 @@ function checkBounds(s, path, where, out) {
   const lo = lows.sort((x, y) => y[1] - x[1] || Number(x[2]) - Number(y[2]))[0];
   const hi = highs.sort((x, y) => x[1] - y[1] || Number(x[2]) - Number(y[2]))[0];
   const exclusive = (lo && !lo[2]) || (hi && !hi[2]);
-  if (lo && hi && exclusive && (lo[1] > hi[1] || (lo[1] === hi[1] && !(lo[2] && hi[2])))) bad(`no value lies between its ${lo[0]} ${lo[1]} and its ${hi[0]} ${hi[1]}, so no value fits.`, "widen the bounds: above and below leave out their own value");
+  if (!lo || !hi || !exclusive) return;
+  if (lo[1] > hi[1] || (lo[1] === hi[1] && !(lo[2] && hi[2]))) { bad(`no value lies between its ${lo[0]} ${lo[1]} and its ${hi[0]} ${hi[1]}, so no value fits.`, "widen the bounds: above and below leave out their own value"); return; }
+  // whole: the first and the last whole number the two bounds allow (min and max alone are judged above)
+  const first = lo[2] ? Math.ceil(lo[1]) : Math.floor(lo[1]) + 1;
+  const last = hi[2] ? Math.floor(hi[1]) : Math.ceil(hi[1]) - 1;
+  if (o.whole === true && first > last) bad(`no whole number lies between its ${lo[0]} ${lo[1]} and its ${hi[0]} ${hi[1]}, so no value fits.`, "widen the bounds to include an integer, or drop whole");
 }
 
 /**
