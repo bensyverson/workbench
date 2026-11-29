@@ -2,7 +2,7 @@
 
 The library a workbench page stands on. Given a composed record, its runtimes and its loaded packages, `createPage` creates the run ([kit/run](../run/README.md), a display run under the real-time driver), advances it on the frames the host gives it, turns key events and on-screen changes into the declared Controls' page inputs (and a Control with `to` into previews and commits), lists and drags Grips, and exposes what a host UI shows next. **It draws nothing** (the view is the web, Ben's ruling of 2026-11-29; [the deletion plan](../../project/2026-11-29-view-is-the-web-deletion-plan.md), leaf `E2Ro1W`): a part's picture is its views', which the host mounts ([host/README.md](host/README.md#views)), and a part with no view is shown by its Dialect's `text(state)`. It builds no UI and touches no DOM: the frame source and the key events are the host's, so Node tests drive it by hand. No Node built-ins.
 
-> **Corrected 2026-11-29 (leaf `E2Ro1W`):** until then this module mounted the run on a drawing surface the host passed in: it drew the shown part's Draw list each frame with the packages' decoded images, ran a draw-time check against a target's limits, routed the hand to the part under it and drew through the host's zoom and pan. All of that is deleted, with `pointer.js`, `sources.js`, the options `context` and `decode`, the members `ready`, `draw`, `size`, `sources` and `hits`, the three that mapped a point through the host's zoom and pan and set them, the member that took the hand's events, `status()`'s `size` and `view`, and four H codes (Codes, below). Nothing replaces them here: a view is the web's.
+> **Corrected 2026-11-29 (leaf `E2Ro1W`):** until then this module mounted the run on a drawing surface the host passed in: it drew the picture the shown part's Dialect declared each frame with the packages' decoded images, ran a draw-time check against a target's limits, routed the hand to the part under it and drew through the host's zoom and pan. All of that is deleted, with `pointer.js`, `sources.js`, the options `context` and `decode`, the members `ready`, `draw`, `size`, `sources` and `hits`, the three that mapped a point through the host's zoom and pan and set them, the member that took the hand's events, `status()`'s `size` and `view`, and four H codes (Codes, below). Nothing replaces them here: a view is the web's.
 
 ```js
 import { createPage } from "./kit/page/index.js";
@@ -121,7 +121,7 @@ H is reserved for the kit (kit/define's `RESERVED_LETTERS`). A retired code's nu
 ## Known limits
 
 - **What a view cannot be handed.** The page gives a view nothing but what the host's snapshot holds (its own part's state, params, outputs, reads and Grips: [host/README.md](host/README.md#views)). A package's image file has no route to the screen: the deleted path's `images` and the host's decoder were the only one, and a view cannot read its package's files ([the deletion plan](../../project/2026-11-29-view-is-the-web-deletion-plan.md), answer 4). Nothing checks a picture against a device's limits: the Game Boy's check ran where this module drew, and is lost until a device package is built ([the backlog](../../project/backlog.md), 2026-11-29, "a device package"). The page has no zoom or pan and no hit test: both are a view's own, and the browser's.
-- **A composition that still shows a layer or a Draw output** (kit/compose and kit/run have them until their own cuts) runs, and the page shows no picture for it.
+
 
 ## Not here
 

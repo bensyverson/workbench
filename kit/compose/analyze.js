@@ -34,8 +34,6 @@ import { viewControls } from "./view-controls.js";
 
 const WIRE_OPTIONS = ["rename", "set", "delay", "overflow"];
 const OVERFLOWS = ["keepLast", "keepFirst"];
-/** The kinds of tagged leaf a wire converts along a frame path: a seam of any other kind is a picture, which no wire carries. */
-const CONVERTED = ["point", "vector", "quantity"];
 
 /**
  * @param {string} name @param {At} start @param {Array<GlueCall & { at: At }>} given  the glue's calls (the page is added) @param {ComposeOptions} options
@@ -274,12 +272,6 @@ export function analyze(name, start, given, options) {
     wire.fill = cmp.filled;
     if (cmp.problems.length) wire.ok = false;
     for (const p of cmp.problems) add(at, p.code, `${text}: ${p.message}`, fixFor(p.code, po.seamText, pi.seamText), sides);
-    // what crosses a seam between packages is data, never a picture: each package draws its own, as a view
-    if (cmp.tagged.some((leaf) => !CONVERTED.includes(leaf.kind))) {
-      wire.ok = false;
-      add(at, "S102", `${text}: ${po.seamText} is a picture, and a wire carries values and Events, never a picture`, `offer the data the picture is drawn from on a value or Event seam, which ${pb.name}'s own view can draw; to show the two parts' pictures as one, declare each as a view and stack them: .show(stack(<part>.view.<view>, <part>.view.<view>))`, sides);
-      continue;
-    }
     /** A tagged leaf plans when a frame path joins its frames (and a quantity's path scales its axes alike): the test S251 and S254 apply below. @param {{ from: string, to: string, kind: string }} leaf */
     const plans = (leaf) => { const path = graph.path(node(pa, leaf.from), node(pb, leaf.to)); return !!path && (leaf.kind !== "quantity" || uniform(path.edge)); };
     // the wire builds, so say what it will do; a field of the same kind is no evidence of the same meaning (a running

@@ -7,7 +7,7 @@ export { defineGrammar, BuildError } from "./grammar.js";
 export { defineUI, isUI } from "./ui.js";
 export { tabs, split, stack, isLayout, GENERATED_VIEWS } from "./ui/layout.js";
 export { SHELL_TAG, VIEW_FITS } from "./ui/elements.js";
-export { CONTROL_KINDS, pointerSeam } from "./ui/controls.js";
+export { CONTROL_KINDS } from "./ui/controls.js";
 export { siteOf } from "./sites.js";
 export { framesFor } from "./port-lower.js";
 export { defineRuntime, isRuntime, clockOf } from "./runtime.js";

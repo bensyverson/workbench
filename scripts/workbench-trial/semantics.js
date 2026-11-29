@@ -2,7 +2,7 @@
 // same words:   node scripts/workbench-trial/semantics.js > scripts/workbench-trial/docs/dialect/semantics.md
 // It keeps the sections that say what a composition means (wires and their options, the page, queue bounds, the clock,
 // what a view may play, how a diagnostic prints, the codes, a layout's checks, an anchored edge's form), drops what is
-// about the glue's own builder, its loader, layers and Draw wires, and respells the three things the workbench
+// about the glue's own builder and its loader, and respells the three things the workbench
 // Program spells otherwise (WORDS). test/docs.test.js holds the committed page to this file's output.
 
 import { readFileSync } from "node:fs";
@@ -13,7 +13,7 @@ const README = new URL("../../kit/compose/README.md", import.meta.url);
 /** What is kept: a whole `##` section, or the blocks of a section that start with one of these texts. */
 export const KEEP = Object.freeze(/** @type {Array<{ section: string, title?: string, starts?: string[], drop?: string[] }>} */ ([
   { section: "## API", title: "## Wire options", starts: ["**A wire constant**", "**A param wire**"] },
-  { section: "## Invariants", drop: ["**Draw wires**", "> **Corrected 2026-11-27 (declared Controls"] },
+  { section: "## Invariants", drop: ["> **Corrected 2026-11-27 (declared Controls"] },
   { section: "## The clock source" },
   { section: "## What a view may play" },
   { section: "## Printing" },
@@ -22,8 +22,8 @@ export const KEEP = Object.freeze(/** @type {Array<{ section: string, title?: st
   { section: "## An anchored edge", title: "## An anchored edge", starts: ["An anchored edge is an ordinary", "```js\n.frame(", "### The form", "| Key | Takes | Means |", "The kit's offset, per axis"] },
 ]));
 
-/** The codes' rows left out: the glue loader's two (the workbench Program's loader has its own), Draw lists and layers. */
-export const DROPPED_CODES = Object.freeze(["S103", "S104", "S401", "S402", "S403", "S404"]);
+/** The codes' rows left out: the glue loader's two (the workbench Program's loader has its own). */
+export const DROPPED_CODES = Object.freeze(["S103", "S104"]);
 
 /** The respellings, in order: the edge verb, the opening call, and what the file is called. */
 export const WORDS = Object.freeze(/** @type {Array<[RegExp, string]>} */ ([

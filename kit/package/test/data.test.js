@@ -1,7 +1,7 @@
 // @ts-nocheck: the definitions here are minimal and cast loosely.
 // Package data files (the package format draft's ruling of 2026-11-26, leaf hca0YM): the file map holds text or
 // bytes; a file's hash is over its bytes; a bundle carries bytes as base64; and loadPackage checks each data file
-// the Dialect names (K017 not listed, K018 not its kind; an image's K018 and K019 are data-images.test.js's),
+// the Dialect names (K017 not listed, K018 not its kind),
 // reading a PNG's width and height from its IHDR chunk.
 
 import { test } from "node:test";
@@ -9,7 +9,8 @@ import { runInNewContext } from "node:vm";
 import assert from "node:assert/strict";
 import { defineDialect } from "../../define/index.js";
 import { mazeDecl, mazeGrammar } from "../../define/fixtures/seams-dialects.js";
-import { checkPackage, hashText, readBundle, writeBundle, readPngSize, PACKAGE_CODES } from "../index.js";
+import { checkPackage, hashText, readBundle, writeBundle, PACKAGE_CODES } from "../index.js";
+import * as api from "../index.js";
 import { pngHeader } from "../fixtures/png.js";
 import { DATA, files, load as loadData, codes } from "./data-helpers.js";
 
@@ -27,16 +28,6 @@ test("a file's hash is over its bytes, so text and its UTF-8 bytes hash the same
   const text = "héllo\n";
   assert.equal(await hashText(new TextEncoder().encode(text)), await hashText(text));
   assert.match(await hashText(pngHeader(1, 1)), /^sha256-[A-Za-z0-9+/]{43}=$/);
-});
-
-test("readPngSize reads a PNG's width and height from its IHDR chunk, and null for anything else", () => {
-  assert.deepEqual(readPngSize(pngHeader(16, 8)), { width: 16, height: 8 });
-  assert.deepEqual(readPngSize(pngHeader(70000, 3)), { width: 70000, height: 3 });
-  assert.equal(readPngSize(new Uint8Array([1, 2, 3])), null);
-  const notIhdr = pngHeader(16, 8);
-  notIhdr[12] = 0x58;
-  assert.equal(readPngSize(notIhdr), null);
-  assert.equal(readPngSize(pngHeader(16, 8).slice(0, 20)), null, "cut short");
 });
 
 test("a bundle carries a binary file as { base64 } and reads it back as bytes; text is unchanged", () => {
@@ -102,8 +93,11 @@ test("K018: a data file that does not decode as its kind", async () => {
   assert.deepEqual(codes(await one("data/orders.csv", new Uint8Array([0xff, 0xfe]))), ["K018"], "not UTF-8");
 });
 
-test("the data codes are documented", () => {
-  for (const c of ["K017", "K018", "K019"]) assert.ok(PACKAGE_CODES[c]?.length > 0, c);
+test("the data codes are documented, and none judges a picture: a data file is text, json or csv", () => {
+  for (const c of ["K017", "K018"]) assert.ok(PACKAGE_CODES[c]?.length > 0, c);
+  assert.ok(!Object.hasOwn(PACKAGE_CODES, "K019"), "K019 judged a picture file's size and is retired, its number not reused");
+  for (const c of ["K017", "K018"]) assert.doesNotMatch(PACKAGE_CODES[c], /image|PNG/, c);
+  assert.ok(!Object.hasOwn(api, "readPngSize"));
 });
 
 test("a json file held as bytes from another realm loads, and one with a BOM parses (the BOM stays in its text)", async () => {

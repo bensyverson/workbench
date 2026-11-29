@@ -3,7 +3,7 @@
 // A kiln as a package held in memory, for the tests of the tile panels and their sweeps (ui-eval.js, session.sweep):
 // neither a game nor a founding example. It warms at the param `heat` (degrees a second) up to its cap, and its UI
 // declares one of each tile component (row, stat, check, table, plot, text, runs) and two annotations. It has no
-// picture of any kind: no view, no stage, no Draw port. It goes when the tiles do.
+// picture of any kind: no view and no stage. It goes when the tiles do.
 import { hashText } from "../../../package/index.js";
 
 const FILES = {

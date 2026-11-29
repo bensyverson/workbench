@@ -46,7 +46,7 @@ case "$DIR/" in
 esac
 LT="$REPO/scripts/lens-trial"
 mkdir -p "$DIR/docs/kit/docs" "$DIR/docs/project" "$DIR/prescriptions"
-for f in START.md API.md define/README.md define/codes.js seam/README.md draw/README.md package/README.md compose/README.md run/README.md page/README.md; do
+for f in START.md API.md define/README.md define/codes.js seam/README.md package/README.md compose/README.md run/README.md page/README.md; do
   mkdir -p "$DIR/docs/kit/$(dirname "$f")"
   cp "$REPO/kit/$f" "$DIR/docs/kit/$f"
 done

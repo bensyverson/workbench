@@ -258,7 +258,7 @@ async function playExample(mode, label, files, example, file, notes, measured) {
   const { session, frames } = drivenSession(loaded);
   const pg = session.page;
   frames(FPS);
-  const part = loaded.composed.parts.find((/** @type {any} */ p) => p.name !== "page" && p.layer === undefined)?.name;
+  const part = loaded.composed.parts.find((/** @type {any} */ p) => p.name !== "page")?.name;
   const ref = reference(file);
   /** @type {Record<string, unknown>} */
   const m = { reference: ref };

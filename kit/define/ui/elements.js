@@ -14,6 +14,12 @@ export function tagOk(tag, prefix) {
 }
 
 /**
+ * How a package shows a picture, as a refusal's tip writes it: each declaration that once put a picture in the
+ * Dialect or on the stage is refused with it, since frozen records still show those declarations.
+ */
+export const VIEW_TIP = 'views: { <view>: { render: "./<file>.js" } }';
+
+/**
  * The kit's one shell element, which a view that declares `render` is mounted in (kit/view). A package's own tags
  * start with its name and a hyphen (U008), so no package's tag is this unless the package is named `wb`.
  */

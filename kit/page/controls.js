@@ -47,7 +47,7 @@ export function createControls(seams) {
   const ownerOf = (name, c) => {
     if (typeof c.part === "string") { const ui = uiOfPart(c.part); return ui ? { part: c.part, ui } : null; }
     for (const cp of composed.parts) {
-      if (cp.name === PAGE || cp.layer !== undefined) continue;
+      if (cp.name === PAGE) continue;
       const ui = uiOfPart(cp.name);
       if (ui && Object.hasOwn(ui.controls ?? {}, name)) return { part: /** @type {string} */ (cp.name), ui };
     }
@@ -93,7 +93,7 @@ export function createControls(seams) {
     };
     const out = Object.entries(controls).map(([name, c]) => entry(name, c, ownerOf(name, c)));
     for (const cp of composed.parts) {
-      if (cp.name === PAGE || cp.layer !== undefined) continue;
+      if (cp.name === PAGE) continue;
       const ui = uiOfPart(cp.name);
       for (const [name, c] of Object.entries(/** @type {Record<string, any>} */ (ui?.controls ?? {}))) {
         if (!c.local) continue;

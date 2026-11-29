@@ -1,6 +1,6 @@
 # kit/package: Dialect packages
 
-A **package** is a folder (or an uploaded bundle of the same files) that carries one Dialect: its definitions, its UI, its supporting code and its examples, so it can be composed later with packages its author never saw. This module turns a set of files the host already holds into a loaded package. It never fetches and never touches a file system: the source is resolved earlier (by an agent or a CLI), and the host passes in the `{ path: text | bytes }` map (bytes a `Uint8Array`, for a binary data file such as a PNG) and an importer. The design is [the package format draft](../../project/2026-11-25-package-format-draft.md) and the rulings at its end. No Node built-ins, so it runs in the page too.
+A **package** is a folder (or an uploaded bundle of the same files) that carries one Dialect: its definitions, its UI, its supporting code and its examples, so it can be composed later with packages its author never saw. This module turns a set of files the host already holds into a loaded package. It never fetches and never touches a file system: the source is resolved earlier (by an agent or a CLI), and the host passes in the `{ path: text | bytes }` map (bytes a `Uint8Array`, for a binary file) and an importer. The design is [the package format draft](../../project/2026-11-25-package-format-draft.md) and the rulings at its end. No Node built-ins, so it runs in the page too.
 
 ```js
 import { loadPackage, readBundle, KIT_VERSION } from "./kit/package/index.js";   // KIT_VERSION is in kit/define
@@ -48,17 +48,16 @@ A file whose name does not end in `.js` is data (the format draft's ruling of 20
 
 ```js
 files:  { <name>: { kind: "<text | json | csv>", path: "<path>", note: "<what it holds>" } },
-images: { <image>: { size: [<w>, <h>], cell: [<cw>, <ch>], file: "<path>.png", note: "<…>" } },
 ```
 
-An image's `file` is a data file of kind `image`. When the package loads, after the Dialect is imported, `loadPackage` checks each one (kit/define's `dataFiles(dialect)` lists them): its path is a normalized package path that is not a module and is listed in `files` and held (K017; its hash is K006's, like every listed file's); it decodes as its kind (K018: `text`, `csv` and `json` are UTF-8, and `json` parses; an `image` is a PNG, bytes with a PNG signature and IHDR chunk, never text); and a PNG's width and height are the image's `size` (K019). The pixel size is read from the IHDR chunk (`readPngSize`), with no decoder: decoding pixels is the host's ([kit/page](../page/README.md) takes a decode function). The loaded package's `data` holds each file by path: `{ path, kind, from, text }` for the text kinds (`value` too for `json`, parsed) and `{ path, kind, from, bytes, width, height }` for an image; `from` is where the Dialect names it (`files.<name>` or `images.<image>`).
+When the package loads, after the Dialect is imported, `loadPackage` checks each one (kit/define's `dataFiles(dialect)` lists them): its path is a normalized package path that is not a module and is listed in `files` and held (K017; its hash is K006's, like every listed file's), and it decodes as its kind (K018: `text`, `csv` and `json` are UTF-8, and `json` parses). The loaded package's `data` holds each file by path: `{ path, kind, from, text }` (`value` too for `json`, parsed); `from` is where the Dialect names it (`files.<name>`). A data file is text: a Dialect declares no picture (kit/define, "No picture"), so no kind is an image, and K019, which judged a picture file's size, is retired, its number not reused. A view cannot read its package's files yet ([the backlog](../../project/backlog.md), "A view reads its package's files").
 
 **Text or bytes.** A file's hash is over its bytes, a string's being its UTF-8 bytes, so a file hashes the same whichever way the host holds it, a UTF-8 byte order mark included: `textOf` keeps it as U+FEFF. (It used to strip it, so a file with a BOM hashed differently as text and as bytes, a folder-to-bundle round trip dropped its three bytes, and a manifest hashed before that change failed K006; that was wrong.) The manifest and data `json` files are parsed with a leading BOM ignored. Bytes are any `Uint8Array`, including one made in another realm (an iframe): `isBytes` tests for it, not `instanceof`. The manifest and the modules may be given as bytes and are read as UTF-8 (a module that is not UTF-8 is K007; a manifest, K001). `scripts/pkg/dir.js` reads a file as text when it is valid UTF-8, else as bytes.
 
 ## API
 
 - `checkManifest(text)`: above.
-- `readPngSize(bytes)` → `{ width, height }` or null: a PNG's size from its IHDR chunk. `textOf(content)` (a file's text, BOM kept, or null when its bytes are not UTF-8) and `bytesOf(content)`; `isBytes(value)` is the realm-safe Uint8Array test they and `readPngSize` use.
+- `textOf(content)` (a file's text, BOM kept, or null when its bytes are not UTF-8) and `bytesOf(content)`; `isBytes(value)` is the realm-safe Uint8Array test they use.
 - `hashText(content)` → `Promise<"sha256-<base64>">` over `globalThis.crypto.subtle` (Node and the page), of a string's UTF-8 bytes or a `Uint8Array`'s bytes; `contentKey(filesHashes, manifestText)` → the package's **content key**: the hash (`hashText`) of the sorted `path\0hash\n` lines of `files`, followed by one line for the manifest, `wb-package.json\0<hashText(manifest text)>\n`. The manifest text is taken byte for byte, so a changed `entry`, `version` or even spacing is a different key. The hashes catch accidental change (a file edited or damaged after hashing); they are not a signature and do not show who made a package. Pinning against tampering is the workbench lock's job, which is not built.
 - `scanImports(path, text, files, { bare?, who? })` → `{ imports, diagnostics }`. See "What imports may do". With `bare`, the module is not a package's: it may import exactly those bare specifiers and nothing else (no relative path), and `who` names it in the refusal. kit/compose's `scanGlue` uses it for a glue program (`"kit/compose"`, `"kit/define"` and the workbench's package names).
 - `checkPackage(files, { kitVersion })` → `Promise<{ manifest, diagnostics }>`, no I/O: the manifest; `manifest.kit === kitVersion` (K003, the message names both); every file in `files` present (K004); every file in the map but the manifest listed (K005); hashes (K006); imports of every `.js` file (K007). Paths with a part starting with `.` are ignored first.
@@ -166,7 +165,7 @@ Each `expect` entry is one of these, told apart by its key (an entry with none, 
 
 **A state path** names one value in the Dialect's `state` the way kit/define's `checkState` names a mismatch: field names joined by `.`, a list item as `[<i>]`, and a vector component by its name or alias (`<field>.x`) or the whole vector as an array (`<field>`). One addition: `<list>.length`, the number of items in a list, which a UI lambda may read too. A path whose fields the Dialect's `state` does not have is K020 before anything runs; a field of an extensible struct the Program itself declares is known only once the example is built, and one it does not declare is H008 then. A path that names a list item past the list's end reads as `null` (and fails unless `null` is expected).
 
-**Why these kinds and no others:** the first three are the ones the M4 authors asked for (state at an instant, Events out, and a run refusal they could not reach), and each reads something the run already keeps. **`output` was added after the dogfood** (2026-11-27): all three blind authors asked for it unprompted, each having tested the state field behind a value output instead, which leaves the output's own `from` untested. It costs kit/run one read, `run.output(part, port)`, the function a wire already calls. A Draw output's list is not expected in this draft, though all three authors asked for that too ("Not in this draft").
+**Why these kinds and no others:** the first three are the ones the M4 authors asked for (state at an instant, Events out, and a run refusal they could not reach), and each reads something the run already keeps. **`output` was added after the dogfood** (2026-11-27): all three blind authors asked for it unprompted, each having tested the state field behind a value output instead, which leaves the output's own `from` untested. It costs kit/run one read, `run.output(part, port)`, the function a wire already calls. What a part shows is not expected in this draft, though all three authors asked for that too ("Not in this draft").
 
 ### Who runs them
 
@@ -183,13 +182,13 @@ Each `expect` entry is one of these, told apart by its key (an entry with none, 
 | Code | Module | When |
 |---|---|---|
 | K002 | kit/package (`checkManifest`) | as today, and also: a `tests` entry with a missing, unknown or misshapen key, a duplicate name, an `example` not in `examples`, stamps out of order, an `expect` entry with no kind or two, no expectation at all, or `tests` in a package with no `entry.runtime` |
-| K020 | kit/package (`checkTests`) | a test names something the Dialect does not have, or of the wrong kind: an `in` that is not an Event input (a value or Draw input is refused for now), an `events` that is not an Event output, an `output` that is not a value output, a state path whose fields `state` lacks |
+| K020 | kit/package (`checkTests`) | a test names something the Dialect does not have, or of the wrong kind: an `in` that is not an Event input (a value input is refused for now), an `events` that is not an Event output, an `output` that is not a value output, a state path whose fields `state` lacks |
 | K021 | kit/package (`checkTests`) | a test input's `value` does not fit its input's seam: a field missing that has no default, an unknown field, a value of the wrong type, a point not of its frame's dims |
 | H006 | kit/page (`runTests`) | an expectation was not met. The message names the test, the kind, the instant (`at`, or the window), the path or output, and the expected and actual values; for `events`, the first record that differs and both counts; for `diagnostic`, the codes the run did report |
 | H007 | kit/page (`runTests`) | the run reported an error diagnostic the test did not expect (N002, N003, N004, a J code; named with its part, T and message), or its replay diverged (N005: the test's run is replayed from its own record, so a test is deterministic or fails) |
 | H008 | kit/page (`runTests`) | the test could not run: its example does not build alone (its B codes, or H005), `createRun` threw, an `in` input was refused when logged (N011, N012: kit/run's own guard, which `checkTests` should have caught first), or a state path names a Program field that the built Program does not declare |
 | H009 | kit/page (`examplePreset`) | retired with declared Controls (2026-11-27): a preset wires each declared Control by name, so nothing is ambiguous; the number is not reused |
-| N011 | kit/run | an `in` input addressed to an input the part does not have, to a value or Draw input, or to an Event input a wire feeds: refused when logged (`RunError`, the run unchanged), as N009 is |
+| N011 | kit/run | an `in` input addressed to an input the part does not have, to a value input, or to an Event input a wire feeds: refused when logged (`RunError`, the run unchanged), as N009 is |
 | N012 | kit/run | an `in` input whose `value` does not fit the input's seam: refused when logged (`RunError`) |
 
 H is kit/page's letter and N kit/run's, both reserved (kit/define's `RESERVED_LETTERS`). No new letter is reserved: T, which the M4 checker and the score author both used, stays a Dialect's to take.
@@ -250,7 +249,7 @@ The design's two open questions, ruled the day it was written, and what was buil
 
 Value inputs and param edits in `inputs` (the ruling's "later"; the forms are named above), a test over a glue's composition rather than one example, tests in a display run (the frames are the nominal 60 Hz grid), and approximate stamps (an `at` is exact). Asked for in the dogfood and parked, each with what would un-park it:
 
-- **A Draw output's list at an instant** (all three authors: "TIME UP" shown, a picked gem gone from the picture, a goal color). Un-park when a form for "contains this op" exists that does not pin every coordinate of a picture; until then the state behind a picture is what a test reads.
+- **What a part shows at an instant** (all three authors: "TIME UP" shown, a picked gem gone from the picture, a goal color). They asked for it of the picture a Dialect then declared, which is deleted (2026-11-29): a package's picture is a view now, so the form would be over a view's markup. Un-park when a form for "shows this" exists that does not pin every coordinate of a picture; until then the state behind a picture is what a test reads.
 - **A test's own Program or params** (two authors: a level laid out for one case, a shorter round). Today each needs its own entry in `examples`. Un-park with the param edits in `inputs` that the ruling names, which cover params; a test's own Program stays out (a test runs a shipped example).
 - **A relation between instants** ("unchanged since the end"; one author). Repeating the literal value at a later instant says it; parked as sugar.
 - **Defaults for the page's control seams** (the game author: every pad record spells all four fields, a tap is two records). The seam must equal the page's exactly; parked with the controls themselves.
@@ -275,9 +274,8 @@ Value inputs and param edits in `inputs` (the ruling's "later"; the forms are na
 | K014 | A refusal refused with another code than its `code` |
 | K015 | A trusted module the UI names (a custom element's or an action's) that `modules` does not list |
 | K016 | A module `modules` lists that no custom element or action in the UI names |
-| K017 | A data file the Dialect names (in `files`, or an image's `file`) that is not a normalized path to a data file, or that the package does not hold and `files` does not list |
-| K018 | A data file that does not decode as its kind: an image that is not a PNG (or is held as text), a text, csv or json file that is not UTF-8, a json file that does not parse |
-| K019 | A PNG whose width and height are not its image's declared `size` |
+| K017 | A data file the Dialect names in `files` that is not a normalized path to a data file, or that the package does not hold and `files` does not list |
+| K018 | A data file that does not decode as its kind: a text, csv or json file that is not UTF-8, a json file that does not parse |
 | K020 | A manifest test that names what the Dialect lacks or has of another kind (`checkTests`) |
 | K021 | A manifest test's input record that does not fit its input's seam (`checkTests`) |
 

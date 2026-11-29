@@ -55,7 +55,7 @@ function check(seam, v, path, out) {
       for (const k of Object.keys(o)) if (!Object.hasOwn(seam.fields, k)) out.push(`'${sub(k)}' is not a field of the record (its fields: ${Object.keys(seam.fields).join(", ") || "none"})`);
       return;
     }
-    default: return; // an Event or a Draw list is a whole port's type, not a value
+    default: return; // an Event is a whole port's type, not a value
   }
 }
 

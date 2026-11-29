@@ -1,12 +1,11 @@
 // A package's data files (the package format draft's ruling of 2026-11-26, leaf hca0YM): each file the Dialect
 // names (kit/define's dataFiles), checked once the Dialect is imported. It must be a package path the manifest's
-// `files` lists (K017; its hash is checkPackage's K006, as for every listed file), it must decode as its kind (K018),
-// and a PNG must be its image's declared size (K019). Decoding pixels is the host's.
+// `files` lists (K017; its hash is checkPackage's K006, as for every listed file), and it must decode as its kind
+// (K018).
 
 import { dataFiles } from "../define/data-files.js";
 import { diag } from "./codes.js";
-import { textOf, isBytes, withoutBom } from "./content.js";
-import { readPngSize } from "./png.js";
+import { textOf, withoutBom } from "./content.js";
 import { isDotPath, isModulePath, isPackagePath } from "./paths.js";
 
 /** @typedef {import("./package.js").DataFile} DataFile */
@@ -22,7 +21,6 @@ export function checkData(dialect, manifest, files) {
   /** @type {import("./package.js").PackageDiagnostic[]} */
   const ds = [];
   const where = manifest.entry.dialect;
-  const images = /** @type {Record<string, { size: number[], cell?: number[] }>} */ (dialect.def?.images ?? {});
   for (const f of dataFiles(dialect)) {
     const named = `${f.from} names ${f.path}`;
     if (!isPackagePath(f.path) || isDotPath(f.path) || isModulePath(f.path)) {
@@ -35,18 +33,6 @@ export function checkData(dialect, manifest, files) {
     }
     const content = files[f.path];
     const kind = /** @type {DataFile["kind"]} */ (f.kind);
-    if (kind === "image") {
-      const size = isBytes(content) ? readPngSize(content) : null;
-      const name = f.from.slice("images.".length);
-      if (!size || !isBytes(content)) { ds.push(diag("K018", `${f.from}'s file ${f.path} is not a PNG${typeof content === "string" ? " (it is held as text; a picture travels as bytes)" : " (no PNG signature and IHDR chunk)"}`, `save the picture as a PNG, and pass it as bytes (a Uint8Array) in the file map or as { "base64": … } in a bundle`, f.path)); continue; }
-      const img = images[name];
-      if (size.width !== img.size[0] || size.height !== img.size[1]) {
-        ds.push(diag("K019", `${f.path} is ${size.width} by ${size.height} pixels; ${f.from} declares size [${img.size.join(", ")}]${img.cell ? ` (cells of ${img.cell[0]} by ${img.cell[1]})` : ""}`, `make the picture ${img.size[0]} by ${img.size[1]} pixels, or declare ${f.from}.size: [${size.width}, ${size.height}]${img.cell ? " with a cell that divides it" : ""}`, f.path));
-        continue;
-      }
-      data[f.path] = { path: f.path, kind, from: f.from, bytes: content, width: size.width, height: size.height };
-      continue;
-    }
     const text = textOf(content);
     if (text === null) { ds.push(diag("K018", `${f.from}'s file ${f.path} is a ${kind} file and is not UTF-8 text`, `save ${f.path} as UTF-8`, f.path)); continue; }
     if (kind === "json") {

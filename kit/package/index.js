@@ -13,5 +13,4 @@ export { checkExamples } from "./examples.js";
 export { checkTests, pathProblem, readStatePath, sameData, recordFor, stampOf } from "./tests.js";
 export { uiModules, uiModulePath, elementModulePath } from "./elements.js";
 export { packageReference } from "./reference.js";
-export { readPngSize } from "./png.js";
 export { textOf, bytesOf, isBytes } from "./content.js";

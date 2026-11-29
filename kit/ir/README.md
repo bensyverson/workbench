@@ -37,7 +37,7 @@ The one change M2 makes to the core ([the M2 plan](../../project/2026-11-23-m2-s
 
 **A mutable list's item type is exact** (2026-11-29, review `bZ1loy`). A list is assignable to a `mut` list only when it is `mut` and both name the same item type (or one side's item is `unknown`, an empty list not yet typed or an error already reported); a read-only target still takes any item type the source's is assignable to. The two lists are one array, so a store through a list of a wider item would put that item in the narrower list: until this rule, `b = a; b.push(l)` with `a` a growable list of 2-vectors and `b` one of `[f64; 3]` lowered and verified, and `a`, typed a list of 2-vectors, held three numbers (the same held for a list of `[f64; 2]` under one of `[f64; 3]`, before vectors were lists).
 
-`showType` writes a list whose max is `Number.MAX_SAFE_INTEGER` (the open bound kit/draw's `OPEN` and kit/define's `OPEN_MAX` give a list with no max of its own) as `[T; any length]`, not the number.
+`showType` writes a list whose max is `Number.MAX_SAFE_INTEGER` (the open bound kit/define's `OPEN_MAX` gives a list with no max of its own) as `[T; any length]`, not the number.
 
 ## Nominal scalars (M3)
 

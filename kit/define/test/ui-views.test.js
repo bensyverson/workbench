@@ -6,7 +6,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defineUI, DefinitionError, BuildError, UI_VIEW_CODES, UI_CODES, GENERATED_VIEWS, tabs, split, stack, isLayout, isHandle, defineDialect, defineGrammar, name, data } from "../index.js";
 import { lens, synth, lensDecl } from "../fixtures/controls-dialects.js";
-import { drawLens } from "./draw-lens.js";
 
 /** @param {unknown} decl @param {any} [builder] @param {any} [options] */
 function refused(decl, builder = lens(), options) {
@@ -37,10 +36,6 @@ test("defineUI takes several views a package, each a custom element with an opti
   assert.ok(Object.isFrozen(ui.views) && Object.isFrozen(ui.views.bench) && Object.isFrozen(ui.views.bench.reads));
   assert.equal(ui.layout, undefined, "no layout given is none: the host tabs the views");
   assert.deepEqual(defineUI(lens(), {}).views, {}, "a UI with no views has none, and is shown by its text");
-});
-
-test("(the picture path's) a Draw stage stays beside views", () => {
-  assert.equal(defineUI(drawLens(), { stage: { draw: "view" }, views: { perf } }).stage.draw, "view");
 });
 
 test("a view's element follows the tag rule as today (U008), across views and the stage", () => {
@@ -174,12 +169,12 @@ test("each malformed layout is U022, at its place in the tree", () => {
   assert.deepEqual(codes({ views, layout: tabs(b("x").view.bench) }, b), ["U022"]);
 });
 
-test("a Grip is drawn by a view with a frame: no Draw stage is needed, and with two frames the Grip says which", () => {
+test("a Grip is drawn by a view with a frame, and with two frames the Grip says which", () => {
   const grip = { kind: "translate", at: (s) => [s.t, 0], to: () => "param.focus" };
   const ui = defineUI(lens(), { views: { bench }, grips: { focus: grip } });
   assert.deepEqual(Object.keys(ui.grips), ["focus"]);
-  assert.deepEqual(codes({ views: { perf }, grips: { focus: grip } }), ["U018"], "no view declares a frame, and there is no Draw stage");
-  assert.deepEqual(codes({ grips: { focus: grip } }), ["U018"], "as before: no Draw stage, no view");
+  assert.deepEqual(codes({ views: { perf }, grips: { focus: grip } }), ["U018"], "no view declares a frame");
+  assert.deepEqual(codes({ grips: { focus: grip } }), ["U018"], "no view at all");
   const two = () => defineGrammar(defineDialect({ ...lensDecl(), frames: { ...lensDecl().frames, mm: { dims: 2, note: "millimeters" } } }), { root: "bench", constructs: { bench: { opens: [name()], slots: { surface: { kind: "decl", args: [data({ radius: "number" })] } } } } });
   const views = { bench, side: { ...perf, frame: "mm" } };
   assert.deepEqual(codes({ views, grips: { focus: grip } }, two()), ["U018"], "two frames: which one is the Grip's?");

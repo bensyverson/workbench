@@ -12,7 +12,6 @@ import { checkPackageDir, CheckTargetError } from "../checker/index.js";
 import { hashDir } from "../../pkg/dir.js";
 import { PACKAGE_CODES } from "../../../kit/package/index.js";
 import { UI_CODES } from "../../../kit/define/codes.js";
-import { pngHeader } from "../../../kit/package/fixtures/png.js";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const FIXTURES = join(HERE, "../fixtures/valid");
@@ -186,23 +185,23 @@ test("K016: a modules entry no UI element names", async () => {
   assert.match(r.diagnostics[0].message, /examples\/01\.js/);
 });
 
-// K017–K019: the data files a Dialect names (leaf hca0YM); kit/package/test/data.test.js has the rest
-/** The maze fixture with a picture declared at `file`, of `size`, and the `png` bytes written there (none when null). @param {string} d @param {Uint8Array | null} png */
-function withSheet(d, png) {
-  sub(d, "maze.dialect.js", `  name: "maze",\n`, `  name: "maze",\n  images: { sheet: { size: [16, 8], cell: [8, 8], file: "art/sheet.png", note: "a wall, then the floor" } },\n`);
-  if (png) { mkdirSync(join(d, "art")); writeFileSync(join(d, "art/sheet.png"), png); }
+// K017 and K018: the data files a Dialect names (leaf hca0YM); kit/package/test/data.test.js has the rest
+/** The maze fixture with a data file declared at data/table.json, and `content` written there (none when null). @param {string} d @param {string | Uint8Array | null} content */
+function withTable(d, content) {
+  sub(d, "maze.dialect.js", `  name: "maze",\n`, `  name: "maze",\n  files: { table: { kind: "json", path: "data/table.json", note: "a table of numbers" } },\n`);
+  if (content !== null) { mkdirSync(join(d, "data")); writeFileSync(join(d, "data/table.json"), content); }
 }
-test("K017: an image file the Dialect names that the folder lacks", async () => {
-  const r = await check("maze", (d) => withSheet(d, null));
+test("K017: a data file the Dialect names that the folder lacks", async () => {
+  const r = await check("maze", (d) => withTable(d, null));
   assert.deepEqual(codes(r), ["K017"]);
-  assert.match(r.diagnostics[0].message, /images\.sheet names art\/sheet\.png/);
+  assert.match(r.diagnostics[0].message, /files\.table names data\/table\.json/);
 });
-test("K018 and K019: a picture that is not a PNG, and one of another size", async () => {
-  assert.deepEqual(codes(await check("maze", (d) => withSheet(d, new Uint8Array([0xff, 0xfe, 0, 1])))), ["K018"]);
-  const r = await check("maze", (d) => withSheet(d, pngHeader(8, 8)));
-  assert.deepEqual(codes(r), ["K019"]);
-  assert.equal(r.diagnostics[0].file, "art/sheet.png");
-  assert.deepEqual(codes(await check("maze", (d) => withSheet(d, pngHeader(16, 8)))), [], "the right size loads clean");
+test("K018: a data file that is not its kind, read from the folder as bytes", async () => {
+  const r = await check("maze", (d) => withTable(d, new Uint8Array([0xff, 0xfe, 0, 1])));
+  assert.deepEqual(codes(r), ["K018"]);
+  assert.equal(r.diagnostics[0].file, "data/table.json");
+  assert.deepEqual(codes(await check("maze", (d) => withTable(d, "{ not json"))), ["K018"]);
+  assert.deepEqual(codes(await check("maze", (d) => withTable(d, "[1, 2, 3]\n"))), [], "a file of its kind loads clean");
 });
 
 test("a dotfile in the folder is not part of the package", async () => {

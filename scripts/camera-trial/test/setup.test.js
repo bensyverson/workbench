@@ -44,11 +44,10 @@ test("the frozen Lens package is still a whole Lens Bench, shown by a declared v
 test("the frozen package's view: one declared view in the view frame, no stage and no Draw output, handed the state's geometry and a Grip per curved surface in that frame", async () => {
   const loaded = await loadPreset({ packages: { lensbench: readPackageDir(FROZEN) }, package: "lensbench", example: "examples/double-gauss.js" }, ENV);
   assert.deepEqual(loaded.diagnostics, []);
-  const ui = loaded.packages[0].loaded.ui, dialect = loaded.packages[0].loaded.dialect;
+  const ui = loaded.packages[0].loaded.ui;
   assert.equal(ui.stage, undefined);
   assert.deepEqual(Object.keys(ui.views), ["section"]);
   assert.deepEqual({ element: ui.views.section.element, module: ui.views.section.module, frame: ui.views.section.frame }, { element: "lensbench-section", module: "./lensbench-section.js", frame: "view" });
-  assert.deepEqual(Object.values(dialect.seams.out).filter((/** @type {any} */ o) => o.seam?.kind === "draw"), []);
   assert.deepEqual(JSON.parse(readFileSync(join(FROZEN, "wb-package.json"), "utf8")).modules, ["lensbench-section.js"]);
   const { session } = drivenSession(loaded);
   const snap = session.viewSnapshot("double-gauss", "section");

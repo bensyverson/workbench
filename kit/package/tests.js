@@ -163,7 +163,7 @@ export function checkTests(loaded) {
   const ins = dialect.seams?.in ?? {}, outs = dialect.seams?.out ?? {};
   const names = (/** @type {Record<string, any>} */ ports, /** @type {(k: string) => boolean} */ pick) => Object.keys(ports).filter((k) => pick(ports[k].seam.kind)).join(", ") || "none";
   const isEvent = (/** @type {string} */ k) => k === "event";
-  const isValue = (/** @type {string} */ k) => k !== "event" && k !== "draw";
+  const isValue = (/** @type {string} */ k) => k !== "event";
   const open = dialect.state && dialect.stateType ? extensibleOf(dialect.state, dialect.stateType) : null;
   for (const t of tests) {
     t.inputs?.forEach((/** @type {any} */ x, /** @type {number} */ j) => {
@@ -176,7 +176,7 @@ export function checkTests(loaded) {
     });
     t.expect?.forEach((/** @type {any} */ e, /** @type {number} */ j) => {
       if (typeof e.events === "string" && (!Object.hasOwn(outs, e.events) || outs[e.events].seam.kind !== "event")) add("K020", t.name, `expect[${j}].events is '${e.events}', which is not an Event output of the Dialect (its Event outputs: ${names(outs, isEvent)})`, `name an Event output`);
-      if (typeof e.output === "string" && (!Object.hasOwn(outs, e.output) || !isValue(outs[e.output].seam.kind))) add("K020", t.name, `expect[${j}].output is '${e.output}', which is not a value output of the Dialect (its value outputs: ${names(outs, isValue)})`, `name a value output: an Event or a Draw output is not read by value`);
+      if (typeof e.output === "string" && (!Object.hasOwn(outs, e.output) || !isValue(outs[e.output].seam.kind))) add("K020", t.name, `expect[${j}].output is '${e.output}', which is not a value output of the Dialect (its value outputs: ${names(outs, isValue)})`, `name a value output: an Event output is not read by value`);
       if (isObject(e.state)) for (const path of Object.keys(e.state)) {
         const bad = dialect.stateType ? pathProblem(dialect.stateType, open, path) : `the Dialect declares no state`;
         if (bad) add("K020", t.name, `expect[${j}].state path '${path}': ${bad}`, `write a path into the Dialect's state: fields joined by ".", a list item as [<i>], a vector component by name`);

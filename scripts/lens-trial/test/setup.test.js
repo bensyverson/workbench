@@ -43,7 +43,7 @@ test("with no mode, run.sh's folder is the 2026-11-29 run's: its task and rules,
     assert.equal(readFileSync(join(dir, "task.md"), "utf8"), readFileSync(here("../docs/task.md"), "utf8"));
     assert.equal(readFileSync(join(dir, "rules.md"), "utf8"), readFileSync(here("../docs/rules.md"), "utf8"));
     assert.doesNotMatch(readFileSync(join(dir, "check.sh"), "utf8"), /--mode view/);
-    for (const f of ["hash.sh", "prescriptions/double-gauss.json", "prescriptions/sonnar.json", "prescriptions/glasses.json", "docs/kit/START.md", "docs/kit/API.md", "docs/kit/draw/README.md"]) assert.ok(existsSync(join(dir, f)), f);
+    for (const f of ["hash.sh", "prescriptions/double-gauss.json", "prescriptions/sonnar.json", "prescriptions/glasses.json", "docs/kit/START.md", "docs/kit/API.md", "docs/kit/seam/README.md"]) assert.ok(existsSync(join(dir, f)), f);
     const check = spawnSync("sh", [join(dir, "check.sh")], { encoding: "utf8" });
     assert.equal(check.status, 1, check.stdout + check.stderr);
     assert.match(check.stdout, /T100/);

@@ -766,8 +766,8 @@ function choose(L, node, c, a, b, who) {
 /**
  * An array literal: a bounded list as long as the literal, of the strict join of its items.
  * An empty one has no item type, so it is rejected; there is no tuple type, so items of
- * different types are too (L003, at the first item that does not join). Where a list of a union is expected (a
- * draw list's ops), items of several types that each fit its item type make a list of that type.
+ * different types are too (L003, at the first item that does not join). Where a list of a union is expected
+ * (records of several kinds in one list), items of several types that each fit its item type make a list of that type.
  * @param {Lowerer} L
  * @param {AST.ArrayExpression} node
  * @param {Type} [expected]
@@ -932,7 +932,7 @@ function wantedItem(expected) {
 
 /**
  * The item type of a list literal lowered where a list of `want` is expected: `want` itself when it is a union and
- * the items do not share one type by the strict join but each fits it (a draw list's ops of several kinds), else
+ * the items do not share one type by the strict join but each fits it (records of several kinds in one list), else
  * null, and the strict join decides as it does everywhere. Only a union: kit/ir/verify's declaredItem accepts a
  * list's declared item type only then, so a wider hint here would lower to IR the verifier refuses (V002).
  * @param {Type | undefined} want @param {Type[]} items @returns {Type | null}

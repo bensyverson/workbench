@@ -56,7 +56,7 @@ const BOARD_VIEW_DECL = Object.freeze({ element: "lens-bench", module: "./lens-b
 
 /**
  * The lens bench: `board`, a part with a pixel frame (100 by 100) and a view of it, whose surfaces are Grips; the part
- * has no Draw output and no pointer input, so a Grip is dragged by the point of the view's own frame, as a view sends
+ * declares a view and nothing else to show, so a Grip is dragged by the point of the view's own frame, as a view sends
  * it. `keyed` gives the board a key-mapped zoom Control, wired, so the page starts locked.
  * @param {{ keyed?: boolean, grips?: Record<string, any> }} [o]
  */

@@ -3,7 +3,7 @@
 // render view passes the render check at load and a seeded run of the generated fuzzer, and each does its one thing.
 // The lens bench (examples/lens) is one package shown alone: a Grip's release from its view writes the literal back
 // into the Program's text. The survey (examples/survey) is three packages whose views are one stack, driven with keys
-// through a declared Control. Neither is a founding example, and neither declares a Draw port, a pointer input or a stage.
+// through a declared Control. Neither is a founding example, and neither declares a stage.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { reloadText } from "../load.js";
@@ -13,12 +13,11 @@ import { fuzzWorkbench, formatFailure, interactionKinds } from "../view-fuzz.js"
 import { placedViews } from "../view-feed.js";
 import { env, survey, surveyPackages, lensPackage, preset, mount, play, errors } from "./examples-fixture.js";
 
-/** What a package's Dialect and UI declare of the older picture path: Draw ports, a pointer input, a stage. */
+/** What a package's Dialect and UI declare of the older picture path: an input shaped like the kit's old pointer record, a stage. */
 const olderPath = (p) => {
   const seams = p.loaded.dialect.seams ?? {};
   const ports = [...Object.values(seams.in ?? {}), ...Object.values(seams.out ?? {})];
   return {
-    draw: ports.filter((o) => o.seam?.kind === "draw").map((o) => o.name),
     pointer: ports.filter((o) => /phase/.test(JSON.stringify(o.seam ?? {})) && /wheel/.test(JSON.stringify(o.seam ?? {}))).map((o) => o.name),
     stage: p.loaded.ui?.stage ?? null,
   };
@@ -31,12 +30,12 @@ const fuzzed = async (loaded, seed, steps) => {
   return r;
 };
 
-test("examples/lens declares no Draw port, pointer input or stage; it loads clean with its bench a framed render view, and the render check is clean", async () => {
+test("examples/lens declares no pointer-record input and no stage; it loads clean with its bench a framed render view, and the render check is clean", async () => {
   const text = Object.entries(lensPackage()).filter(([p]) => p.endsWith(".js")).map(([, t]) => String(t)).join("\n");
-  assert.doesNotMatch(text, /Draw<|pointerSeam|\bstage\b|\btiles\b/);
+  assert.doesNotMatch(text, /\bstage\b|\btiles\b/);
   const w = await preset("lens", "examples/bench.js");
   assert.deepEqual(w.diagnostics, []);
-  assert.deepEqual(olderPath(w.packages[0]), { draw: [], pointer: [], stage: null });
+  assert.deepEqual(olderPath(w.packages[0]), { pointer: [], stage: null });
   const { s, f } = mount(w);
   s.start(); f.tick(0); f.tick(16);
   assert.deepEqual(placedViews(s.layout).map((v) => `${v.part}.${v.view}`), ["bench.bench"]);
@@ -94,10 +93,10 @@ test("examples/lens: a seeded run of the generated fuzzer is clean, and it drags
 
 test("examples/survey: three packages' views are one stack, none on the older picture path; it loads clean and the render check is clean", async () => {
   const text = Object.values(surveyPackages()).flatMap((files) => Object.entries(files).filter(([p]) => p.endsWith(".js")).map(([, t]) => String(t))).join("\n");
-  assert.doesNotMatch(text, /Draw<|pointerSeam|\bstage\b|\btiles\b/);
+  assert.doesNotMatch(text, /\bstage\b|\btiles\b/);
   const w = await survey();
   assert.deepEqual(w.diagnostics, []);
-  for (const p of w.packages) assert.deepEqual(olderPath(p), { draw: [], pointer: [], stage: null }, p.name);
+  for (const p of w.packages) assert.deepEqual(olderPath(p), { pointer: [], stage: null }, p.name);
   const { s, f } = mount(w);
   s.start(); f.tick(0); f.tick(16);
   const stack = s.layout.items[0];

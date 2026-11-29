@@ -72,9 +72,6 @@ export function controlSeam(c) {
   return `Event<{ ${[...(c.each !== undefined ? ["key: str"] : []), ...fields].join(", ")} }>`;
 }
 
-/** The pointer's seam on a Draw output measured in `frame` (requirement 5). @param {string} frame */
-export const pointerSeam = (frame) => `Event<{ phase: 'down' | 'move' | 'up' | 'cancel' | 'wheel' | 'leave', at: point2@${frame}, pointer: f64, buttons: f64, clicks: f64, wheel: vec2, hit: str, shift: bool, alt: bool, meta: bool }>`;
-
 /** @typedef {{ code: string, path: Array<string | number>, message: string, tip: string }} Problem */
 
 /** @param {unknown} v @returns {v is Record<string, any>} */

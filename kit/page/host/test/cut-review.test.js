@@ -73,19 +73,16 @@ test("a custom element stage's wb-param and wb-edit are the shown part's: a prev
   s.stop();
 });
 
-// FINDING 1 (review of aaa2f8e, to file against kit/define's cut of the UI stage): kit/define still refuses a Grip
-// with nothing to draw it by naming the deleted path (U018, ui/validate.js: "needs a Draw stage: the host draws a
-// Grip over the stage's Draw output", fix `stage: { draw: "<output>" }`). The host draws no Grip since this cut, so
-// the advice leads to a workbench that loads clean and whose Grips nothing draws and no event reaches (seen in WebKit
-// on scripts/lens-trial/fixtures/leg/optic, a UI with a Draw stage and a Grip: its text, "No diagnostics.", no
-// handle). Planted here on examples/lens by taking its view away. The refusal itself is right and is asserted first;
-// what is red is what it tells the author to do.
-test("a Grip no view draws is refused at load, and the refusal sends its author to a view, not to a Draw stage the host no longer draws", { skip: "review-cut finding 1 (commit aaa2f8e): U018's message and fix still name the Draw stage and the host's handles; to file" }, async () => {
+// FINDING 1 of the review of aaa2f8e, closed by kit/define's own cut (leaf gZxU8R): until then kit/define refused a
+// Grip nothing draws by sending its author to the deleted path, which led to a workbench that loaded clean and whose
+// Grips nothing drew and no event reached. Planted here on examples/lens by taking its view away.
+test("a Grip no view draws is refused at load, and the refusal sends its author to a view with a frame", async () => {
   const files = await plant(lensPackage(), "lens.ui.js", (t) => t.replace(/  views: \{[\s\S]*?\n  \},\n/, "").replace(/  layout: [^\n]*\n/, ""));
   assert.doesNotMatch(String(files["lens.ui.js"]), /views:|layout:/, "the fault is planted");
   const loaded = await loadPreset({ packages: { lens: files }, package: "lens", example: "examples/bench.js" }, env);
   const said = loaded.diagnostics.map((d) => `${d.code} ${d.message} ${d.fix ?? ""}`).filter((m) => /U018/.test(m));
   assert.ok(said.length > 0 && said.every((m) => /radius|move/.test(m)), "what must still hold: a Grip nothing draws does not load quietly");
-  assert.doesNotMatch(said.join("\n"), /the host draws a Grip|stage: \{ draw/, "the host draws no Grip, and a Draw stage shows none");
+  assert.match(said.join("\n"), /needs a view with a frame/);
+  assert.match(said.join("\n"), /views: \{ <view>: \{ …, frame: "<frame>" \} \}/, "the fix names a view, and no stage");
 });
 

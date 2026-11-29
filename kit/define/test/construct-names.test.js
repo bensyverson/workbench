@@ -34,7 +34,7 @@ const makeGrammar = (chartExtra = {}, tableExtra = {}) => defineGrammar(dialect,
       parent: "program", opens: [name(), ref("table")],
       names: { column: (record, { program, stateOf }) => Object.keys(program.sources?.[record.table] ?? stateOf(record.table)?.columns ?? {}) },
       slots: { x: { kind: "decl", args: [ref("column")], once: true }, tip: { kind: "decl", args: [lambda("calc")], once: true } },
-      rejected: { layer: { message: "layers are not built", tip: "drop it", fix: ".x(\"…\")" } },
+      rejected: { overlay: { message: "overlays are not built", tip: "drop it", fix: ".x(\"…\")" } },
       ...chartExtra,
     },
   },
@@ -69,9 +69,9 @@ test("names must map namespaces to functions, may not sit beside state, and may 
 });
 
 test("a rejected entry may carry a fix, which B009 carries; another key is still D001", () => {
-  const ds = base().chart("k", "t").layer().check();
+  const ds = base().chart("k", "t").overlay().check();
   assert.deepEqual(ds.map((d) => [d.code, d.fix]), [["B009", '.x("…")']]);
-  assert.throws(() => makeGrammar({ rejected: { layer: { message: "m", hint: "h" } } }), (e) => e instanceof DefinitionError && e.diagnostics.some((d) => d.code === "D001"));
+  assert.throws(() => makeGrammar({ rejected: { overlay: { message: "m", hint: "h" } } }), (e) => e instanceof DefinitionError && e.diagnostics.some((d) => d.code === "D001"));
 });
 
 test("a step's ctx.error carries its fix", () => {

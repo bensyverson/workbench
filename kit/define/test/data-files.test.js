@@ -1,6 +1,6 @@
 // A Dialect's data files (the package format draft's ruling of 2026-11-26, leaf hca0YM): `files` names each data
 // file the Dialect reads by its package path, with a kind (text, json, csv). defineDialect checks the shape (D034) and
-// `dataFiles(dialect)` lists them. An image's `file` (kind image, J003) is the older picture path's: data-files-images.test.js.
+// `dataFiles(dialect)` lists them.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -21,8 +21,8 @@ function refused(change) {
   }
 }
 
-test("the data kinds are text, json and csv for files, and image for an image's file", () => {
-  assert.deepEqual(DATA_KINDS, ["text", "json", "csv", "image"]);
+test("the data kinds are text, json and csv", () => {
+  assert.deepEqual(DATA_KINDS, ["text", "json", "csv"]);
   assert.ok(DEFINE_CODES.D034.length > 0);
 });
 
@@ -45,9 +45,6 @@ test("D034: a malformed files declaration", () => {
   const kind = one({ orders: { kind: "xml", path: "data/orders.xml", note: "n" } });
   assert.deepEqual(kind.map((d) => d.code), ["D034"]);
   assert.match(kind[0].message, /files\.orders\.kind is "xml"; a data file's kind is text, json or csv/);
-  const image = one({ art: { kind: "image", path: "art/a.png", note: "n" } });
-  assert.deepEqual(image.map((d) => d.code), ["D034"]);
-  assert.match(image[0].tip, /images: \{ <image>: \{ size: \[<w>, <h>\], cell\?: \[<cw>, <ch>\], file: "<path>\.png", note \} \}/);
   assert.deepEqual(one({ src: { kind: "text", path: "lib/x.js", note: "n" } }).map((d) => d.code), ["D034"], "a module is not a data file");
   assert.deepEqual(one({ o: { kind: "csv", note: "n" } }).map((d) => d.code), ["D034"], "no path");
   assert.deepEqual(one({ o: { kind: "csv", path: "o.csv" } }).map((d) => d.code), ["D034"], "no note");

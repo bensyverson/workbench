@@ -38,7 +38,7 @@ CT="$REPO/scripts/camera-trial"
 mkdir -p "$DIR/docs/kit/docs" "$DIR/docs/project"
 # The kit's author documentation. The views a leg declares and places are documented in kit/API.md and in the define,
 # compose and page/host READMEs: when a page API.md names is not in this list, add it here.
-for f in START.md API.md define/README.md define/codes.js seam/README.md draw/README.md package/README.md compose/README.md run/README.md page/README.md page/host/README.md view/README.md; do
+for f in START.md API.md define/README.md define/codes.js seam/README.md package/README.md compose/README.md run/README.md page/README.md page/host/README.md view/README.md; do
   mkdir -p "$DIR/docs/kit/$(dirname "$f")"
   cp "$REPO/kit/$f" "$DIR/docs/kit/$f"
 done

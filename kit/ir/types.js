@@ -101,7 +101,7 @@ export function assignable(from, to) {
   if ("enum" in to) return "enum" in from && from.enum.every((v) => to.enum.includes(v));
   if ("ref" in to) return "ref" in from && from.ref === to.ref;
   // A vector is a fixed list of its components (an array of them in JS, as a list is), so it may be read where a
-  // read-only list of its number type that holds them is expected (a Dialect's 2-vector is a Draw point, [f64; 2]);
+  // read-only list of its number type that holds them is expected (a Dialect's 2-vector where a point's two numbers, [f64; 2], are read);
   // never where the CPU tier may change or grow the list, and never the reverse.
   if ("list" in to && "vec" in from) return from.of === to.list && from.vec <= to.max && (to.len === undefined || to.len === from.vec) && !to.mut && !to.grow && to.with === undefined;
   // A mutable list may be read where a read-only one is expected, never the reverse. And a mutable list's items are

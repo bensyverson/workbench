@@ -4,8 +4,8 @@
 import { didYouMean } from "../codes.js";
 import { resolvePath, describe, kindOf } from "./shapes.js";
 import { checkLambda } from "./lambda.js";
-import { tagOk, definesTag, exportsRender, VIEW_FITS } from "./elements.js";
-import { controlProblems, controlSeam, pointerSeam } from "./controls.js";
+import { tagOk, definesTag, exportsRender, VIEW_FITS, VIEW_TIP } from "./elements.js";
+import { controlProblems, controlSeam } from "./controls.js";
 import { parseSeam, printSeam, compareSeams } from "../../seam/index.js";
 import { layoutProblems, GENERATED_VIEWS } from "./layout.js";
 import { isHandle, handleText } from "../handles.js";
@@ -45,7 +45,6 @@ export const KINDS = {
   control: { req: ["control"], layout: true },
   param: { req: ["param"], layout: true },
   action: { req: ["action"], layout: true },
-  view: { req: ["draw"], opt: ["pointer"], layout: true },
 };
 
 const IDENT = /^[A-Za-z_$][\w$]*$/;
@@ -68,7 +67,7 @@ const MODULE_RE = /^\.\/(?!.*\.\.)[\w./-]+\.js$/;
  * @property {Record<string, Record<string, string>>} aliases  the Dialect's vector component aliases, by vector name
  * @property {Set<string>} free  the free names the Dialect gives a lambda
  * @property {Record<string, any>} globalObjects  the object each of the Dialect's globals names, by global name
- * @property {Record<string, { seam: string, draw: boolean, frame: string | null }>} outputs  the Dialect's output ports: each one's printed seam, whether it is a Draw seam, and a Draw seam's frame
+ * @property {Record<string, { seam: string }>} outputs  the Dialect's output ports: each one's printed seam
  * @property {Record<string, { seam: any, seamText: string }>} inputs  the Dialect's input ports, each with its parsed seam
  * @property {Record<string, any>} files  the Dialect's data files, by name
  * @property {string[]} [frames]  the Dialect's frames, by name
@@ -166,51 +165,23 @@ export function validate(decl, env) {
     }
   }
 
-  /** The Draw outputs, by name. */
-  const drawn = Object.entries(env.outputs).filter(([, o]) => o.draw).map(([n]) => n);
   /** The Event inputs, by name. */
   const events = Object.entries(env.inputs).filter(([, i]) => i.seam?.kind === "event").map(([n]) => n);
 
   // stage
   if ("stage" in decl) {
-    if (!isObj(decl.stage)) add("U012", ["stage"], "stage is not an object", 'write stage: { element: "<pkg>-<name>", module: "./<file>.js" }, or stage: { draw: "<output>" }, or leave it out for the text view');
-    else if ("draw" in decl.stage) drawStage(decl.stage);
+    if (!isObj(decl.stage)) add("U012", ["stage"], "stage is not an object", 'write stage: { element: "<pkg>-<name>", module: "./<file>.js" }, or leave it out for the text view');
     else {
-      keys(decl.stage, ["stage"], [...ELEMENT_KEYS, "draw", "pointer"], ["element"], "stage");
-      element(decl.stage, ["stage"]);
-      if ("pointer" in decl.stage) add("U014", ["stage", "pointer"], "a pointer goes with a Draw stage: the kit maps the pointer into a Draw output's frame, and a custom element handles its own", 'show a Draw output, stage: { draw: "<output>", pointer: "<input>" }, or dispatch wb-control from the element');
+      // what frozen records still show: a stage that named one of the Dialect's outputs, and the pointer the kit mapped onto it
+      const { draw, pointer, ...stage } = decl.stage;
+      if ("draw" in decl.stage) add("U001", ["stage", "draw"], "stage has no key 'draw': a package's picture is a view, drawn by the package's own file", `write ${VIEW_TIP}, a package file that exports render(snapshot)`);
+      if ("pointer" in decl.stage) add("U001", ["stage", "pointer"], "stage has no key 'pointer': a view handles its own pointer", "remove pointer, and dispatch wb-control ({ control, value }) from the view's element");
+      if (!("draw" in decl.stage)) {
+        keys(stage, ["stage"], ELEMENT_KEYS, ["element"], "stage");
+        element(stage, ["stage"]);
+      }
     }
   }
-  /**
-   * A pointer input on a Draw output: an Event input of the Dialect (U015) whose seam is the pointer's, in the
-   * output's frame (U016, printing the seam to copy).
-   * @param {unknown} input @param {string} output @param {Array<string | number>} at
-   */
-  function pointer(input, output, at) {
-    const frame = env.outputs[output]?.frame;
-    if (!frame) return;
-    const want = pointerSeam(frame);
-    if (typeof input !== "string" || !Object.hasOwn(env.inputs, input) || env.inputs[input].seam?.kind !== "event") {
-      return add("U015", at, `the pointer names ${str(input)}, which is not an Event input of the ${env.pkg} Dialect.${typeof input === "string" ? didYouMean(input, events) : ""}`, `declare it in ports.in: ${typeof input === "string" ? input : "pointer"}: { seam: "${want}", note: "the pointer on the stage" }`);
-    }
-    const have = printSeam(env.inputs[input].seam);
-    if (have !== want) add("U016", at, `in.${input} is ${have}, not the pointer's seam on out.${output} (frame ${frame})`, `write its seam as ${want}`);
-  }
-  /** The third form: the Dialect's own Draw output, by name. */
-  function drawStage(/** @type {Record<string, any>} */ st) {
-    const drawn = Object.entries(env.outputs).filter(([, s]) => s.draw).map(([n]) => n);
-    const tip = drawn.length ? drawn.map((n) => `draw: "${n}"`).join(", or ") : `declare a Draw output in defineDialect's ports.out (seam: "Draw<max>@<frame>"), or use a custom element`;
-    const mixed = Object.keys(st).filter((k) => ELEMENT_KEYS.includes(k));
-    if (mixed.length) add("U014", ["stage"], `a stage is a custom element or a Draw output, not both: it has draw and ${mixed.join(", ")}`, "keep draw, or keep element and module");
-    keys(st, ["stage"], ["draw", "pointer", ...ELEMENT_KEYS], ["draw"], "stage");
-    const name = st.draw;
-    if (typeof name !== "string") return add("U014", ["stage", "draw"], `draw is ${str(name)}; it names one of the ${env.pkg} Dialect's Draw outputs`, tip);
-    if (!Object.hasOwn(env.outputs, name)) return add("U014", ["stage", "draw"], `the ${env.pkg} Dialect has no output '${name}'.${didYouMean(name, Object.keys(env.outputs))}`, tip);
-    const o = env.outputs[name];
-    if (!o.draw) return add("U014", ["stage", "draw"], `out.${name} is ${o.seam}, not a Draw seam: the stage draws a Draw output`, tip);
-    if ("pointer" in st) pointer(st.pointer, name, ["stage", "pointer"]);
-  }
-
   // views: each a custom element (U008, as the stage's), with a label, a frame of the Dialect's and checked reads
   const frames = env.frames ?? [];
   /** Each declared view's frame, by view name (null: it declares none). @type {Map<string, string | null>} */
@@ -311,14 +282,12 @@ export function validate(decl, env) {
     const at = ["grips", n];
     const bad = (/** @type {Array<string | number>} */ p, /** @type {string} */ m, /** @type {string} */ tip) => add("U018", p, m, tip);
     if (!isObj(g)) return bad(at, `the Grip '${n}' is ${str(g)}, not an object`, "write { kind, at, to }");
-    const top = /** @type {Record<string, any>} */ (decl);
-    const hasDraw = isObj(top.stage) && typeof top.stage.draw === "string";
-    // a view with a frame draws the Grips of that frame itself (the view contract); with no such view, the Draw stage does
+    // a view with a frame draws the Grips of that frame itself (the view contract)
     const gripFrames = [...new Set([...viewFrames.values()].filter((f) => f !== null))];
-    if (!hasDraw && gripFrames.length === 0) bad(at, `the Grip '${n}' needs a Draw stage: the host draws a Grip over the stage's Draw output, in its frame`, 'show a Draw output: stage: { draw: "<output>" }');
+    if (gripFrames.length === 0) bad(at, `the Grip '${n}' needs a view with a frame: a view draws its Grips, in its frame`, 'give a view a frame: views: { <view>: { …, frame: "<frame>" } }');
     if ("frame" in g) {
       if (typeof g.frame !== "string" || !gripFrames.includes(g.frame)) bad([...at, "frame"], `the Grip '${n}' is in the frame ${str(g.frame)}, which no view of this UI draws in.${typeof g.frame === "string" ? didYouMean(g.frame, gripFrames) : ""}`, gripFrames.length ? `name a frame a view declares: ${gripFrames.join(", ")}` : 'give a view the frame: views: { <view>: { …, frame: "<frame>" } }');
-    } else if (!hasDraw && gripFrames.length > 1) bad(at, `the Grip '${n}' does not say which frame its points are in, and this UI's views draw in ${gripFrames.length}: ${gripFrames.join(", ")}`, `add frame: "${gripFrames[0]}"`);
+    } else if (gripFrames.length > 1) bad(at, `the Grip '${n}' does not say which frame its points are in, and this UI's views draw in ${gripFrames.length}: ${gripFrames.join(", ")}`, `add frame: "${gripFrames[0]}"`);
     for (const k of Object.keys(g)) if (!GRIP_KEYS.includes(k)) bad([...at, k], `a Grip has no key '${k}'.${didYouMean(k, GRIP_KEYS)}${k === "min" || k === "max" ? " A Grip's range is its target's own: the Grammar's bounds or the param's min and max" : ""}`, `use: ${GRIP_KEYS.join(", ")}`);
     for (const k of ["at", "to", "kind"]) if (!(k in g)) bad(at, `the Grip '${n}' needs '${k}'`, `add ${k}: …`);
     if ("kind" in g && !GRIP_KINDS.includes(g.kind)) bad([...at, "kind"], `${str(g.kind)} is not a Grip kind.${typeof g.kind === "string" ? didYouMean(g.kind, GRIP_KINDS) : ""}`, `use one of: ${GRIP_KINDS.join(", ")}`);
@@ -435,6 +404,7 @@ export function validate(decl, env) {
     if (!isObj(c)) return add("U012", at, `${str(c)} is not a component`, 'write { kind: "stat", label, value }');
     if (!("kind" in c)) return add("U001", at, "a component needs 'kind'", `add kind: one of ${Object.keys(KINDS).join(", ")}`);
     const spec = KINDS[c.kind];
+    if (c.kind === "view") return add("U002", [...at, "kind"], `"view" is not a component kind: a tile shows readouts, and a package's picture is a view`, `declare the picture beside the tiles, as ${VIEW_TIP}`);
     if (!spec || !Object.hasOwn(KINDS, c.kind)) return add("U002", [...at, "kind"], `${str(c.kind)} is not a component kind.${typeof c.kind === "string" ? didYouMean(c.kind, Object.keys(KINDS)) : ""}`, `use one of: ${Object.keys(KINDS).join(", ")}`);
     keys(c, at, ["kind", ...spec.req, ...(spec.opt ?? []), ...(spec.layout ? [] : ELEMENT_KEYS)], spec.req, `a ${c.kind}`);
     const k = (/** @type {string} */ key) => [...at, key];
@@ -457,11 +427,6 @@ export function validate(decl, env) {
       const top = /** @type {Record<string, any>} */ (decl);
       const actions = isObj(top.actions) ? Object.keys(top.actions) : [];
       if (!actions.includes(c.action)) add("U020", k("action"), `${str(c.action)} names no action of this UI.${typeof c.action === "string" ? didYouMean(c.action, actions) : ""}`, actions.length ? `name one of: ${actions.join(", ")}` : "declare it under actions");
-    }
-    if (c.kind === "view" && "draw" in c) {
-      if (typeof c.draw !== "string" || !Object.hasOwn(env.outputs, c.draw)) add("U014", k("draw"), `a view draws ${str(c.draw)}, which is not an output of the ${env.pkg} Dialect.${typeof c.draw === "string" ? didYouMean(c.draw, drawn) : ""}`, drawn.length ? `name a Draw output: ${drawn.join(", ")}` : "declare a Draw output in ports.out");
-      else if (!env.outputs[c.draw].draw) add("U014", k("draw"), `out.${c.draw} is ${env.outputs[c.draw].seam}, not a Draw seam: a view draws a Draw output`, drawn.length ? `name a Draw output: ${drawn.join(", ")}` : "declare a Draw output in ports.out");
-      else if ("pointer" in c) pointer(c.pointer, c.draw, k("pointer"));
     }
     if (c.kind === "runs") {
       if ("from" in c) number(c.from, k("from"), -Infinity, Infinity);

@@ -308,7 +308,7 @@ function judgedAndSent(loaded, options, detail) {
   const session = createSession(loaded, { requestFrame: h.requestFrame, onStage: (ds) => staged.push(...ds), onProblem: (m) => problems.push(m), onCommit: (c) => commits.push(c), ...options });
   session.page.unlock?.(); session.start(); h.frames(3);
   const run = session.page.run;
-  const part = loaded.composed.parts.find((p) => p.name !== "page" && p.layer === undefined).name;
+  const part = loaded.composed.parts.find((p) => p.name !== "page").name;
   const whole = () => JSON.stringify({ log: run.log.inputs.filter((e) => e.kind !== "frame"), hashes: run.hashes, builds: run.builds, params: run.params(part), state: run.state(part), record: session.recordOf(part), diagnostics: run.diagnostics, T: run.seconds });
   const before = whole();
   const judged = session.viewJudge(part, "wb-param", detail).map((d) => d.code);

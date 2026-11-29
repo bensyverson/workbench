@@ -5,9 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
-import { textOf, bytesOf, hashText, checkPackage, readBundle, writeBundle, readPngSize, loadPackage } from "../index.js";
+import { textOf, bytesOf, hashText, checkPackage, readBundle, writeBundle, loadPackage } from "../index.js";
 import { validFiles } from "./helpers.js";
-import { pngHeader } from "../fixtures/png.js";
 
 const BOM = new Uint8Array([0xef, 0xbb, 0xbf, 0x61, 0x62, 0x63]); // BOM + "abc"
 
@@ -37,15 +36,11 @@ test("a manifest and a module held as bytes with a BOM still check, hashed over 
   assert.equal(r.manifest.name, "x");
 });
 
-test("bytes from another realm are bytes: textOf, bytesOf, hashText and readPngSize accept them", async () => {
+test("bytes from another realm are bytes: textOf, bytesOf and hashText accept them", async () => {
   const foreign = runInNewContext("new Uint8Array([0xef, 0xbb, 0xbf, 0x61, 0x62, 0x63])");
   assert.ok(!(foreign instanceof Uint8Array), "the probe is really foreign");
   assert.equal(textOf(foreign), "﻿abc");
   assert.equal(bytesOf(foreign), foreign);
   assert.equal(await hashText(foreign), await hashText(BOM));
-  const png = runInNewContext("new Uint8Array(33)");
-  png.set(pngHeader(16, 8));
-  assert.deepEqual(readPngSize(png), { width: 16, height: 8 });
-  assert.equal(readPngSize({ length: 40 }), null, "an object that merely has a length is not bytes");
-  assert.equal(readPngSize("abc"), null);
+  assert.equal(textOf(/** @type {any} */ ({ length: 40 })), null, "an object that merely has a length is not bytes");
 });

@@ -614,7 +614,7 @@ const STMT = /** @type {{ [K in Stmt["k"]]: (x: { c: Checker, s: Extract<Stmt, {
 
 /**
  * A list's declared item type when it is a union every item fits, else null: a list lowered where a list of a
- * union was expected (a draw list's ops of several kinds) holds items of several struct types (kit/lower).
+ * union was expected (records of several kinds in one list) holds items of several struct types (kit/lower).
  * @param {Type} t @param {Type[]} items @returns {Type | null}
  */
 function declaredItem(t, items) {

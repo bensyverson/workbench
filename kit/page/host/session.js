@@ -72,8 +72,8 @@ export function createSession(loaded, options) {
   let notify = () => {};
   /** Flushes a custom element's argument previews, once a frame (set below). @type {() => void} */
   let flushEdits = () => {};
-  /** The user parts: not the page, not a layer. */
-  const userParts = composed.parts.filter((/** @type {any} */ p) => p.name !== "page" && p.layer === undefined).map((/** @type {any} */ p) => /** @type {string} */ (p.name));
+  /** The user parts: every part but the page. */
+  const userParts = composed.parts.filter((/** @type {any} */ p) => p.name !== "page").map((/** @type {any} */ p) => /** @type {string} */ (p.name));
   /** Each part's Program text now (the glue's, or the preset's example): `install` changes it. @type {Record<string, string>} */
   const texts = loaded.source ? Object.fromEntries(userParts.map((/** @type {string} */ n) => [n, loaded.source])) : {};
   /** The build in force: `install` swaps in the new text's, so a preview builds the text the record came from. */
@@ -127,8 +127,8 @@ export function createSession(loaded, options) {
   function snapshot() {
     const status = page.status();
     head = Math.max(head, status.seconds);
-    // the page and a layer have no state, params or UI of their own: a layer's picture is its producers'
-    const parts = composed.parts.filter((/** @type {any} */ p) => p.name !== "page" && p.layer === undefined).map((/** @type {any} */ p) => {
+    // the page has no state, params or UI of its own
+    const parts = composed.parts.filter((/** @type {any} */ p) => p.name !== "page").map((/** @type {any} */ p) => {
       const state = page.run.state(p.name);
       // the run's params, which follow a rewind, not a copy of what the person set
       const params = page.run.params(p.name);
@@ -374,7 +374,7 @@ export function createSession(loaded, options) {
       /** @type {Record<string, unknown>} */
       const outputs = {};
       for (const o of Object.values(/** @type {Record<string, any>} */ (dialect?.seams?.out ?? {}))) {
-        if (o.seam?.kind === "event" || o.seam?.kind === "draw") continue;
+        if (o.seam?.kind === "event") continue;
         try { outputs[o.name] = page.run.output(part, o.name); } catch { /* an output that cannot be read is left out */ }
       }
       const frame = typeof v.frame === "string" ? v.frame : null;

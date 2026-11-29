@@ -146,13 +146,13 @@ export type Delivery = "reliable" | { keepLast: number };
 export interface FrameDef { dims: 1 | 2 | 3; note: string; extent?: (record: Record<string, any>) => { min: number[]; max: number[] } }
 
 /** One output port, parsed. */
-export interface OutPort { name: string; seam: import("../seam/seam.js").Seam; seamText: string; from?: string | Function; note: string | null; draw?: import("../draw/builders.js").DrawDecl }
+export interface OutPort { name: string; seam: import("../seam/seam.js").Seam; seamText: string; from?: string | Function; note: string | null }
 /** One input port, parsed. */
 export interface InPort { name: string; seam: import("../seam/seam.js").Seam; seamText: string; note: string | null; default?: unknown; required: boolean; delivery?: Delivery; record?: { name: string; slots: string[] } }
 /** One frame, parsed. */
 export interface Frame { name: string; dims: 1 | 2 | 3; note: string; extent: Function | null }
 /** What a Dialect declares at its seams, parsed. */
-export interface Seams { out: Record<string, OutPort>; in: Record<string, InPort>; frames: Record<string, Frame>; edges: Function | null; inputs: { object: string; name: string } | null; colors: Record<string, string>; images: Record<string, import("../draw/ops.js").Image> }
+export interface Seams { out: Record<string, OutPort>; in: Record<string, InPort>; frames: Record<string, Frame>; edges: Function | null; inputs: { object: string; name: string } | null }
 /** An Event input's record as lambdas read it: the global's name, the slot conventions that see it, its fields' local types. */
 export interface EventRecord { input: string; name: string; slots: string[]; members: Record<string, unknown> }
 
@@ -338,7 +338,7 @@ export type GrammarBuilder = ((...args: unknown[]) => any) & { dialect: Dialect;
 
 /** The UI declaration `defineUI` takes: what is left after the generated views. The run's state is not here; the Dialect declares it. A value is a path into the Dialect's state ("bounds.width") or a lambda `(s, $) => …` (a table column's: `(row, s, $) => …`). */
 export interface UIDef {
-  /** What draws the stage: a custom element, `{ element: "<pkg>-<name>", module: "./<file>.js" }`, or the Dialect's own Draw output, `{ draw: "<output>", pointer?: "<input>" }`; none is the text view. */
+  /** What draws the stage: a custom element, `{ element: "<pkg>-<name>", module: "./<file>.js" }`; none is the text view. */
   stage?: Record<string, unknown>;
   /** The package's web views, by name: `{ element: "<pkg>-<tag>", module: "./<file>.js", label?, frame?, reads? }`. A view's element is handed one `snapshot` whenever the shown instant changes; `reads` are lambdas `(s, $) => <value>` whose values it carries. */
   views?: Record<string, Record<string, unknown>>;

@@ -51,7 +51,7 @@ function started(loaded) {
 test("review 1: with an input to the part pending, a view's wb-param the Program does not build with is refused, by the judge and by the event, and nothing is committed", async () => {
   const loaded = await fountain();
   const b = started(loaded);
-  const part = loaded.composed.parts.find((p) => p.name !== "page" && p.layer === undefined).name;
+  const part = loaded.composed.parts.find((p) => p.name !== "page").name;
   // paused and stepped (the page's Step button): the run stands at the instant it just ran
   b.session.pause(); b.session.step();
   assert.equal(b.run.hashes.at(-1).T, `${b.run.T.n}/${b.run.T.d}`, "T is the last instant run, so the next input the host puts in force is stamped a millisecond after it");
