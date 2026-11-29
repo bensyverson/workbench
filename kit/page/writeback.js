@@ -92,18 +92,21 @@ const STALE_FIX = "build the text again, then drag again";
 /**
  * The call the builder made at a site: the CallExpression whose callee is a member whose property starts at the site's
  * line and column (the stack's place for a method call), else the one whose property spans that column on that line;
- * for a site placed `after` that call (its frame dropped by a tail call), the call made on its result.
+ * for a site placed `after` that call (its frame dropped by a tail call), the call made on its result. The call a
+ * site is placed after may be a plain one, `g(…)`: a Grammar's builder opening the root, placed by its callee's name.
  * @param {any} tree @param {{ loc: { start: { line: number, column: number } }, after?: true }} site
  */
 function callAt(tree, site) {
   const { line, column } = site.loc.start;
+  /** The node a stack places a call by: a method's name, and for a call a site is placed after, a plain callee's too. @param {any} c */
+  const placed = (c) => (c.callee?.type === "MemberExpression" ? c.callee.property : site.after && c.callee?.type === "Identifier" ? c.callee : null);
   /** @type {any[]} */
   const calls = [];
   /** @type {any[]} */
   const all = [];
-  walkNodes(tree, (n) => { const c = /** @type {any} */ (n); if (c.type === "CallExpression" && c.callee?.type === "MemberExpression") { all.push(c); if (c.callee.property?.loc?.start.line === line) calls.push(c); } });
-  const here = calls.find((c) => c.callee.property.loc.start.column === column)
-    ?? calls.find((c) => c.callee.property.loc.start.column <= column && column <= c.callee.property.loc.end.column) ?? null;
+  walkNodes(tree, (n) => { const c = /** @type {any} */ (n); if (c.type !== "CallExpression") return; if (c.callee?.type === "MemberExpression") all.push(c); if (placed(c)?.loc?.start.line === line) calls.push(c); });
+  const here = calls.find((c) => placed(c).loc.start.column === column)
+    ?? calls.find((c) => placed(c).loc.start.column <= column && column <= placed(c).loc.end.column) ?? null;
   // a call whose frame the engine dropped (a WebKit tail call, kit/define's site.js) is the one made on `here`'s result
   return site.after ? (here && all.find((c) => c.callee.object === here)) ?? null : here;
 }

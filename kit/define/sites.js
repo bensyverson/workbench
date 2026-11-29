@@ -229,6 +229,8 @@ export function applyArgs(program, args) {
     const before = program.diagnostics.length;
     program.report(m.found.errors, `${hit.inst.construct.name} '${instanceName(hit.inst)}', .${hit.call.slot} (the override of ${address})`, at);
     hit.call.args = m.args;
+    // the refs the call now holds are the ones the Program resolves (B003), not the ones its text held
+    hit.call.found = { ...hit.call.found, refs: m.found.refs };
     // the checks the same value written in the text would meet: the slot's own, a param declaration's fit
     program.checkCall(hit.inst, hit.call, at, before);
   }

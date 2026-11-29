@@ -28,6 +28,18 @@ test("0AGJwU: not another length, another number type, a list that may change, o
   assert.equal(assignable(pt, dialectVector("q", 2, "f64")), false, "vectors stay nominal");
 });
 
+test("bZ1loy: a mutable list is no mutable list of a wider item, so no store through it breaks the narrower one", () => {
+  // `b = a; b.push(<three numbers>)` put three components in a list of 2-vectors, and a longer list in a list of pairs
+  /** @type {import("../ir.js").Type} */
+  const triple = { list: "f64", max: 3 };
+  assert.equal(assignable(growable(pt), growable(pair)), false, "a push of a pair would put a list in a vector's place");
+  assert.equal(assignable(growable(pt), growable(triple)), false);
+  assert.equal(assignable(growable(pair), growable(triple)), false, "a push of a triple would overfill a pair");
+  assert.equal(assignable(growable(pair), growable(pair)), true, "the same item type still is");
+  assert.equal(assignable(growable(pt), growable(pair, true)), true, "read-only, a list of vectors is still a list of pairs");
+  assert.equal(assignable(growable(pair), growable(triple, true)), true, "read-only, a wider item still holds a narrower one");
+});
+
 test("0AGJwU: a list of the open max reads as any length, not as Number.MAX_SAFE_INTEGER", () => {
   assert.equal(showType({ list: pair, max: Number.MAX_SAFE_INTEGER }), "[[f64; 2]; any length]");
   assert.equal(showType({ list: "f64", max: 24 }), "[f64; 24]");

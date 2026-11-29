@@ -223,11 +223,11 @@ The integrator put the recommendations to Ben in session as one message: no kit 
 3. **Devices are designed only.** The Game Boy limit checks are lost until a device package is built (backlog).
 4. **Clocks are designed only**: display stays the one clock source.
 5. **The proof application is the reduced Virtual Camera**, glued to a Lens Bench package.
+6. **Zoom and pan are a view's own**, and the host's navigator retires. Asked separately; Ben: "That sounds good."
 
 ## Questions for Ben
 
-1. **Zoom and pan become a view's own**, and the host's navigator retires. Not in the message he accepted. The draft proceeds on it as a two-way door; the dogfood will say whether views miss a host-level zoom.
-2. **Still waiting from the Lens findings:** state across a Grip rebuild (it now also decides what a view may keep in Event-fed state), a data file a Grammar check can read, a Control's starting value from the Program, holding CPU tier stages 2 to 4.
+1. **Still waiting from the Lens findings:** state across a Grip rebuild (it now also decides what a view may keep in Event-fed state), a data file a Grammar check can read, a Control's starting value from the Program, holding CPU tier stages 2 to 4.
 
 ## What I did not verify
 

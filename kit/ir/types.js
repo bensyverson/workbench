@@ -104,8 +104,10 @@ export function assignable(from, to) {
   // read-only list of its number type that holds them is expected (a Dialect's 2-vector is a Draw point, [f64; 2]);
   // never where the CPU tier may change or grow the list, and never the reverse.
   if ("list" in to && "vec" in from) return from.of === to.list && from.vec <= to.max && (to.len === undefined || to.len === from.vec) && !to.mut && !to.grow && to.with === undefined;
-  // A mutable list may be read where a read-only one is expected, never the reverse.
-  if ("list" in to) return "list" in from && assignable(from.list, to.list) && from.max <= to.max && (to.len === undefined || from.len === to.len) && (!to.mut || from.mut === true);
+  // A mutable list may be read where a read-only one is expected, never the reverse. And a mutable list's items are
+  // of the one type both sides name: a store through a list of a wider item (a longer pair, a list where a vector is)
+  // would put that item in the narrower list, which is the same array.
+  if ("list" in to) return "list" in from && (to.mut ? from.mut === true && (from.list === "unknown" || to.list === "unknown" || sameType(from.list, to.list)) : assignable(from.list, to.list)) && from.max <= to.max && (to.len === undefined || from.len === to.len);
   if ("obj" in to) return "obj" in from && from.obj === to.obj;
   if ("struct" in to) {
     if (!("struct" in from)) return false;
