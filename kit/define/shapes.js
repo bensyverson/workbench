@@ -38,6 +38,12 @@ export const DEPTH_CEILING = 64;
 /** A match's start, under a Grammar's named shapes. @param {Record<string, unknown>} [shapes] @returns {Env} */
 export const envOf = (shapes) => ({ shapes: shapes ?? {}, trail: [], memo: new Map(), shallow: false });
 
+/**
+ * Appends `from` to `to` one by one: a tree holds more values than one call takes arguments, which `push(...from)` spends.
+ * @template X @param {X[]} to @param {X[]} from
+ */
+const add = (to, from) => { for (const x of from) to.push(x); };
+
 /** What refuses the value: the errors that are not warnings. @param {Found} o */
 export const refusals = (o) => o.errors.filter((e) => e.severity !== "warning");
 
@@ -135,8 +141,9 @@ export function branchOf(alts, v, shapes) {
 /**
  * Matches `v` against a named shape. Depth is counted per name: a value of `name` inside k other values of `name` is
  * k + 1 deep, whatever other shapes lie between. A value past the shape's `depth`, past the kit's ceiling, or that
- * holds itself is B004 here and is not walked further, so no value can overflow the stack. Every error found inside
- * takes the innermost name it was found under (`shape`).
+ * holds itself is B004 here and is not walked further, so a value that holds itself ends. The ceiling is per name, so
+ * shapes that hold each other in a ring nest to 64 times their number. Every error found inside takes the innermost
+ * name it was found under (`shape`).
  * @param {string} name @param {unknown} v @param {Array<string | number>} path @param {Found} out @param {string | undefined} key @param {Env} env
  * @returns {unknown}
  */
@@ -152,7 +159,7 @@ function matchNamed(name, v, path, out, key, env) {
     // too deep is said only of a value that is otherwise this shape: its own level is matched, nothing under it
     const o = found();
     matchShape(entry, v, path, o, key, { ...env, shallow: true });
-    if (refusals(o).length) { mark(o); out.errors.push(...o.errors); return v; }
+    if (refusals(o).length) { mark(o); add(out.errors, o.errors); return v; }
     const kit = `the kit's limit of ${DEPTH_CEILING}`;
     const message = held ? `this ${name} holds itself, so it has no end (${kit})` : `this ${name} is ${deep} deep, and ${an(name)} nests at most ${limit} (${limit === declared ? `depth: ${limit}` : kit})`;
     const tip = !held && limit === declared ? "move it up a level, or raise depth in the Grammar's shapes" : `a value may not hold itself, and the kit takes at most ${DEPTH_CEILING} levels of one named shape: flatten it, or declare a part with a slot and name it`;
@@ -170,10 +177,10 @@ function matchNamed(name, v, path, out, key, env) {
     env.memo.set(id, hit = { o, value });
   }
   // copies: the builder edits the errors it reports
-  out.errors.push(...hit.o.errors.map((e) => ({ ...e })));
-  out.refs.push(...hit.o.refs);
-  out.lambdas.push(...hit.o.lambdas);
-  out.nodes.push(...hit.o.nodes);
+  add(out.errors, hit.o.errors.map((e) => ({ ...e })));
+  add(out.refs, hit.o.refs);
+  add(out.lambdas, hit.o.lambdas);
+  add(out.nodes, hit.o.nodes);
   return hit.value;
 }
 
@@ -220,10 +227,10 @@ export function matchShape(shape, v, path, out, key, env = envOf()) {
         return fail(`once its lambdas are text, as the record keeps them, it fits another of its forms with lambdas in other places, which the record would be read as; pass every lambda of it as a function, or as text, so the call and its record agree`);
       }
       if (hit) {
-        out.refs.push(...hit.o.refs);
-        out.lambdas.push(...hit.o.lambdas);
-        out.nodes.push(...hit.o.nodes);
-        out.errors.push(...hit.o.errors);
+        add(out.refs, hit.o.refs);
+        add(out.lambdas, hit.o.lambdas);
+        add(out.nodes, hit.o.nodes);
+        add(out.errors, hit.o.errors);
         // Text that looks like an arrow function but does not parse stays text; say so, since the author
         // most likely meant the lambda.
         const broken = hit.o.lambdas.length === 0 && typeof v === "string" && /=>/.test(v) ? tries.flatMap((t) => refusals(t.o)).find((e) => e.code === "B007" && e.lambda) : undefined;
@@ -242,8 +249,9 @@ export function matchShape(shape, v, path, out, key, env = envOf()) {
       if (best.length === 1) {
         const e = refusals(best[0].o)[0];
         // A misfit inside a named shape (this oneOf is in one, or its nearest form is one) is said once, at its own
-        // place, so a tree's message does not grow with its depth.
-        if (e.shape !== undefined || env.trail.length) { out.errors.push(e); return v; }
+        // place, so a tree's message does not grow with its depth. It is one that refuses the form: a number that is
+        // merely not finite would read, to a oneOf around this one, as a form the value fits.
+        if (e.shape !== undefined || env.trail.length) { out.errors.push(refusals(best[0].o).find((x) => !x.finite) ?? e); return v; }
         return fail(`fits none of its ${s.of.length} forms; nearest: ${e.message}`);
       }
       const shown = s.of.slice(0, 4).map((alt) => describeShape(alt));

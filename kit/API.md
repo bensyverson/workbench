@@ -163,7 +163,7 @@ check(record, ctx) {
 }
 ```
 
-- Nodes come parents before children, in the order written, over every call of `<slot>` in the construct being checked. A slot the construct lacks throws.
+- Nodes come parents before children, over every call of `<slot>` in the construct being checked. A list's items come in the order written; an object's nodes come in the order the shape lists its keys, not the order the value wrote them. A slot the construct lacks throws.
 - A value reached through a `oneOf` that names shapes is one node, with the shape of the branch it took. A plain value (a number, a string, a ref's name) is not a node, whatever names it: read it from its node's `value`. An object or a list under no shape name is not one either.
 - **A call whose argument did not fit its shape gives no nodes** (the kit has already said B004), so the loop needs no guard against a malformed value.
 - `ctx.error(code, message, { at: <node>.at })` places the error at that node: the call's line, and the message opens with the place inside it as B004 says it (`argument 1, key '<rowKey>', item 2: <message>`). `<node>.at` is `{ slot, name | index, arg, path, address }`; you may write `{ slot, name | index, arg, path }` by hand (`arg` the argument's position from 0, `path` the keys and indexes inside it).

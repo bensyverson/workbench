@@ -32,11 +32,19 @@ export function nodesOf(tag, inst, call) {
   const which = kindOf(s.args?.[0]) === "name" ? { name: call.args[0] } : { index: nth };
   /** @type {Node[]} */
   const out = [];
+  // the nodes this one is inside, outermost first: they come parents first, so the nearest is the last still open
+  /** @type {Node[]} */
+  const open = [];
   for (const n of call.found.nodes) {
     const [arg, ...path] = /** @type {[number, ...Array<string | number>]} */ (n.path);
-    const parent = out.findLast((p) => p.at.arg === arg && p.at.path.length < path.length && p.at.path.every((k, i) => k === path[i])) ?? null;
+    const holds = (/** @type {Node} */ p) => p.at.arg === arg && p.at.path.length < path.length && p.at.path.every((k, i) => k === path[i]);
+    while (open.length && !holds(open[open.length - 1])) open.pop();
+    const parent = open.at(-1) ?? null;
     const address = `arg.${tag}.${call.slot}${numbered ? `#${nth}` : ""}:${arg}${path.map((k) => (typeof k === "number" ? `[${k}]` : `.${k}`)).join("")}`;
-    out.push({ value: path.reduce((/** @type {any} */ x, k) => x?.[k], call.args[arg]), shape: n.shape, parent, depth: parent ? parent.depth + 1 : 1, at: { slot: call.slot, ...which, arg, path, address } });
+    /** @type {Node} */
+    const node = { value: path.reduce((/** @type {any} */ x, k) => x?.[k], call.args[arg]), shape: n.shape, parent, depth: parent ? parent.depth + 1 : 1, at: { slot: call.slot, ...which, arg, path, address } };
+    out.push(node);
+    open.push(node);
   }
   return out;
 }
