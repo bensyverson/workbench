@@ -1,17 +1,20 @@
 // @ts-nocheck: page and run objects are generated, which TypeScript cannot follow here.
-// The stage side of declared Controls on the host (project/2026-11-27-controls-draft.md, requirements 7 to 10 and "In
-// a composition"), on the lens bench, a real package (examples/lens) loaded as a preset: Grips drawn over the
-// canvas follow the zoom and pan; a Grip dragged and released writes its literal back into the example's text, one
-// undo step, whose rebuild is logged; an undo builds the previous text; a custom element stage's wb-control, wb-param
-// and wb-edit are checked and logged, or refused with the kit's own code.
+// The canvas stage's own tests on the host (project/2026-11-27-controls-draft.md, requirements 7 to 10 and "In a
+// composition"): this file goes whole at the cut that deletes the canvas stage. Its package is the lens bench as it
+// was on the older picture path, held in memory (test/draw-lens-fixture.js: a Draw output on a canvas stage that takes
+// the pointer), loaded as a preset: Grips drawn over the canvas follow the zoom and pan; a Grip dragged and released
+// writes its literal back into the example's text, one undo step, whose rebuild is logged; an undo builds the previous
+// text; a custom element stage's wb-control, wb-param and wb-edit are checked and logged, or refused with the kit's
+// own code. And what only a canvas shows: the shown list drawn, a renderer profile's refusal, a shown layer.
+// The two tests here that are not about a canvas ("Apply of a text that changes the composition's parts" and yJU9zy)
+// are kept on a view too, in session-text.test.js, so they outlive this file.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fileURLToPath } from "node:url";
-import { readPackageDir } from "../../../../scripts/pkg/dir.js";
-import { loadPreset, reloadText } from "../load.js";
+import { loadWorkbench, loadPreset, reloadText } from "../load.js";
 import { createSession } from "../session.js";
 import { createEditor, rebuildWith } from "../editor.js";
 import { fakeContext, frames } from "../../fixtures/bench.js";
+import { drawLensPackage, layeredGlue } from "./draw-lens-fixture.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
 const env = {
@@ -19,7 +22,7 @@ const env = {
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
   importUrl: (url) => import(url),
 };
-const LENS = readPackageDir(fileURLToPath(new URL("../../../../examples/lens", import.meta.url)));
+const LENS = await drawLensPackage();
 
 /** The lens bench as the page runs it: its preset loaded, a session, and an editor on the example's text whose commits write back. */
 async function lensBench(example) {
@@ -161,4 +164,43 @@ test("yJU9zy. a second and a third Grip release each write back: the run keeps t
     assert.equal(s.recordOf("bench"), s.page.run.composed.parts.find((p) => p.name === "bench").record, "the session reads the run's record");
     assert.equal(s.grips().find((g) => g.grip === "radius" && g.index === 0).disabled, null, "the Grip stays enabled");
   }
+});
+
+// moved here from session.test.js and load.test.js (leaf daJRkn): what follows needs a Draw output, so it is the canvas stage's own
+
+test("frames draw the shown part's list on the canvas", async () => {
+  const loaded = await loadPreset({ packages: { lens: LENS }, package: "lens", example: "examples/bench.js" }, env);
+  const ctx = fakeContext(), f = frames();
+  const s = createSession(loaded, { context: ctx, requestFrame: f.requestFrame, decode: async () => ({}) });
+  await s.page.ready;
+  s.start();
+  for (let ms = 0; ms <= 200; ms += 16) f.tick(ms);
+  assert.ok(ctx.calls.some((c) => c[0] === "fillRect"), "the bench");
+  assert.ok(ctx.calls.some((c) => c[0] === "ellipse"), "its lenses");
+  assert.deepEqual(s.page.size, { width: 100, height: 100 }, "the frame's extent");
+});
+
+test("a renderer profile is kept on the record, and a picture the profile refuses is a diagnostic with its code", async () => {
+  const w = await loadPreset({ packages: { lens: LENS }, package: "lens", example: "examples/bench.js", profile: "gameboy" }, env);
+  assert.ok(w.diagnostics.some((d) => d.code === "S401" && d.severity === "error"), JSON.stringify(w.diagnostics.map((d) => d.code)));
+  assert.equal(w.composed, null);
+  const canvas = await loadPreset({ packages: { lens: LENS }, package: "lens", example: "examples/bench.js", profile: "canvas" }, env);
+  assert.deepEqual(canvas.diagnostics.filter((d) => d.severity === "error"), [], "what must still load: the canvas profile draws an ellipse");
+  assert.equal(canvas.options.profile, "canvas");
+});
+
+test("a shown layer draws, and the panels list each part but not the layer, which has no state, params or UI", async () => {
+  const w = await loadWorkbench({ packages: { lens: LENS }, glue: { path: "workbench.js", text: layeredGlue } }, env);
+  assert.deepEqual(w.diagnostics.filter((d) => d.severity === "error"), []);
+  assert.equal(w.composed.show, "layers");
+  const ctx = fakeContext(), f = frames();
+  const seen = [];
+  const s = createSession(w, { context: ctx, requestFrame: f.requestFrame, onFrame: (snap) => seen.push(snap), decode: async () => ({}) });
+  await s.page.ready;
+  assert.deepEqual(s.page.size, { width: 100, height: 100 }, "the back bench's box, the bottom producer's");
+  s.start();
+  for (let ms = 0; ms <= 200; ms += 16) f.tick(ms);
+  assert.equal(ctx.calls.filter((c) => c[0] === "ellipse").length >= 2, true, "a lens of each bench");
+  assert.deepEqual(seen.at(-1).parts.map((p) => p.part), ["back", "front"]);
+  assert.equal(seen.at(-1).status.view.part, "layers");
 });

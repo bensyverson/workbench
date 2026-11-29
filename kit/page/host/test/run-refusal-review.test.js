@@ -16,6 +16,7 @@ import { plant, RENDER_FIXTURE } from "../fixtures/render-fixture.js";
 import { hashText, MANIFEST_PATH } from "../../../package/index.js";
 import { voicePackage, duoGlue } from "./voice-fixture.js";
 import { stillPackages, stillGlue } from "./still-fixture.js";
+import { fountainPackage } from "./fountain-fixture.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
 const env = {
@@ -25,11 +26,12 @@ const env = {
 };
 const errors = (loaded) => loaded.diagnostics.filter((d) => d.severity === "error").map((d) => `${d.code} ${d.message}`);
 const dir = (p) => fileURLToPath(new URL(`../../../../${RENDER_FIXTURE.dir}/${p}`, import.meta.url));
-const PARTICLES = fileURLToPath(new URL("../../../../scripts/draw-trial/massaged/2026-11-26-compose/particles", import.meta.url));
+// the fountain is a package held in memory (test/fountain-fixture.js), not a trial's record (leaf daJRkn)
+const PARTICLES = await fountainPackage();
 
 /** A particle fountain whose `cap` is read at build time: declared -10..100000, and the Program builds only with a whole number from 1 to 10000. */
 async function fountain() {
-  const particles = await plant(readPackageDir(PARTICLES), "examples/01.js", (t) => t.replace(`.param("wind", { value: 0, min: -100, max: 100 })`, `.param("wind", { value: 0, min: -100, max: 100 })\n  .param("cap", { value: 500, min: -10, max: 100000 })`).replace(".maxParticles(500)", ".maxParticles($.cap)"));
+  const particles = await plant(PARTICLES, "examples/01.js", (t) => t.replace(`.param("wind", { value: 0, min: -100, max: 100 })`, `.param("wind", { value: 0, min: -100, max: 100 })\n  .param("cap", { value: 500, min: -10, max: 100000 })`).replace(".maxParticles(500)", ".maxParticles($.cap)"));
   const loaded = await loadPreset({ packages: { particles }, package: "particles", example: "examples/01.js" }, env);
   assert.deepEqual(errors(loaded), []);
   return loaded;
@@ -110,7 +112,7 @@ test("review: a text that differs in a comment, or in a param's declaration, ins
 // tests reload a glue only): a preset's example built again is checked again too. The fountain gets a render view whose
 // range input can send 1 to 8 to `cap`: clean while the example declares cap 1..400, and W009 once it declares 1..4.
 test("review: a preset's text built again is checked again, as a glue's is", async () => {
-  const files = { ...readPackageDir(PARTICLES) };
+  const files = { ...PARTICLES };
   const set = async (path, text) => { files[path] = text; const m = JSON.parse(String(files[MANIFEST_PATH])); m.files[path] = await hashText(text); if (path.endsWith("-panel.js") && !m.modules.includes(path)) m.modules.push(path); files[MANIFEST_PATH] = `${JSON.stringify(m, null, 2)}\n`; };
   const change = async (path, from, to) => { const was = String(files[path]); assert.ok(was.includes(from), `${path} has ${from}`); await set(path, was.replace(from, to)); };
   await change("examples/01.js", `.param("wind", { value: 0, min: -100, max: 100 })`, `.param("wind", { value: 0, min: -100, max: 100 })\n  .param("cap", { value: 4, min: 1, max: 400 })`);

@@ -291,17 +291,17 @@ test("the judge has no effect: asking it logs nothing, plays nothing and changes
 
 // issues j1ANbZ and kyX0WI: a param build-time code reads. The judge asks the run what it would refuse (kit/run's
 // run.refusal) instead of reading the rule beside it, so the two cannot answer differently, and the run refuses a
-// value that fits the declaration and does not build (N017) before it is logged. The preset is a particle fountain
-// (the draw trial's particles package, no founding example) whose `cap`, the most particles alive, is read at build
-// time: its declaration allows -10..100000, and the Program builds only with a whole number from 1 to 10000.
-const PARTICLES = fileURLToPath(new URL("../../../../scripts/draw-trial/massaged/2026-11-26-compose/particles", import.meta.url));
-async function fountain() {
-  const particles = await plant(readPackageDir(PARTICLES), "examples/01.js", (t) => t.replace(`.param("wind", { value: 0, min: -100, max: 100 })`, `.param("wind", { value: 0, min: -100, max: 100 })\n  .param("cap", { value: 500, min: -10, max: 100000 })`).replace(".maxParticles(500)", ".maxParticles($.cap)"));
-  const loaded = await loadPreset({ packages: { particles }, package: "particles", example: "examples/01.js" }, env);
+// value that fits the declaration and does not build (N017) before it is logged. The preset is a survey site's grid
+// of samples (examples/survey/site, no founding example) whose `rows` is read at build time: its declaration is
+// widened here to -10..100000, and the Program builds only with a whole number from 1 to 6.
+const SITE = fileURLToPath(new URL("../../../../examples/survey/site", import.meta.url));
+async function grid() {
+  const site = await plant(readPackageDir(SITE), "examples/grid.js", (t) => t.replace(`.param("rows", { value: 2, min: 1, max: 6 })`, `.param("rows", { value: 2, min: -10, max: 100000 })`));
+  const loaded = await loadPreset({ packages: { site }, package: "site", example: "examples/grid.js" }, env);
   assert.deepEqual(loaded.diagnostics.filter((d) => d.severity === "error").map((d) => `${d.code} ${d.message}`), []);
   return loaded;
 }
-/** One param event of the fountain on a fresh session: the judge's codes, the event's, and whether each left the run as it was. */
+/** One param event of the site on a fresh session: the judge's codes, the event's, and whether each left the run as it was. */
 function judgedAndSent(loaded, options, detail) {
   const h = headless();
   const staged = [], problems = [], commits = [];
@@ -319,17 +319,17 @@ function judgedAndSent(loaded, options, detail) {
   const eventChanged = whole() !== before;
   h.frames(2);
   const later = [...staged.map((d) => d.code), ...problems, ...(session.page.diagnostics ?? []).filter((d) => !pageBefore.has(d) && d.severity === "error").map((d) => d.code)];
-  const out = { judged, sent, later, judgeChanged, eventChanged, cap: run.params(part).cap, commits: commits.length };
+  const out = { judged, sent, later, judgeChanged, eventChanged, rows: run.params(part).rows, commits: commits.length };
   session.stop();
   return out;
 }
 
 test("a build-time param: the judge and the event agree on a value that builds, one the Program refuses (N017), one outside the declaration (N008), and a run-time param", async () => {
-  const loaded = await fountain();
+  const loaded = await grid();
   const cases = [
-    [{ param: "cap", value: 300, phase: "commit" }, []], [{ param: "cap", value: 300, phase: "preview" }, []],
-    [{ param: "cap", value: 0, phase: "commit" }, ["N017"]], [{ param: "cap", value: -5, phase: "commit" }, ["N017"]], [{ param: "cap", value: 2.5, phase: "preview" }, ["N017"]],
-    [{ param: "cap", value: 1e6, phase: "commit" }, ["N008"]], [{ param: "rate", value: 100, phase: "commit" }, []],
+    [{ param: "rows", value: 3, phase: "commit" }, []], [{ param: "rows", value: 3, phase: "preview" }, []],
+    [{ param: "rows", value: 0, phase: "commit" }, ["N017"]], [{ param: "rows", value: -5, phase: "commit" }, ["N017"]], [{ param: "rows", value: 2.5, phase: "preview" }, ["N017"]], [{ param: "rows", value: 300, phase: "commit" }, ["N017"]],
+    [{ param: "rows", value: 1e6, phase: "commit" }, ["N008"]], [{ param: "reach", value: 10, phase: "commit" }, []],
   ];
   for (const [detail, codes] of cases) {
     const r = judgedAndSent(loaded, {}, detail);
@@ -340,25 +340,25 @@ test("a build-time param: the judge and the event agree on a value that builds, 
     assert.deepEqual(r.later, [], `nothing is said later: ${at}`);
     if (codes.length) {
       assert.equal(r.eventChanged, false, `a refused input leaves the run as it was (its log, hashes, build events, params, state and record): ${at}`);
-      assert.equal(r.cap, 500, at);
+      assert.equal(r.rows, 2, at);
       assert.equal(r.commits, 0, at);
-    } else if (detail.param === "cap") assert.equal(r.cap, 300, at);
+    } else if (detail.param === "rows") assert.equal(r.rows, 3, at);
   }
 });
 
 test("a build-time param with no build: the judge and the event both answer N010, whichever way the host came to have none", async () => {
-  const loaded = await fountain();
+  const loaded = await grid();
   for (const [name, l, options] of [["a workbench with no rebuild", { ...loaded, rebuild: null }, {}], ["a host that passes run: { build: undefined } beside a rebuild", loaded, { run: { build: undefined } }]]) {
     for (const phase of ["commit", "preview"]) {
-      const r = judgedAndSent(l, options, { param: "cap", value: 300, phase });
+      const r = judgedAndSent(l, options, { param: "rows", value: 3, phase });
       assert.deepEqual(r.sent, ["N010"], `${name}, ${phase}`);
       assert.deepEqual(r.judged, ["N010"], `${name}, ${phase}: the judge asks the run, which reads its own options`);
       assert.equal(r.judgeChanged || r.eventChanged, false, name);
-      assert.equal(r.cap, 500, name);
+      assert.equal(r.rows, 2, name);
     }
     // what must still work: a param only run-time code reads
-    const rate = judgedAndSent(l, options, { param: "rate", value: 100, phase: "commit" });
-    assert.deepEqual([rate.judged, rate.sent], [[], []], name);
+    const reach = judgedAndSent(l, options, { param: "reach", value: 10, phase: "commit" });
+    assert.deepEqual([reach.judged, reach.sent], [[], []], name);
   }
 });
 

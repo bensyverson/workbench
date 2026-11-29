@@ -1,0 +1,28 @@
+{
+  "name": "site",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "description": "Samples on a rectangle of ground; one within reach of a probe is taken.",
+  "entry": {
+    "dialect": "site.dialect.js",
+    "grammar": "site.grammar.js",
+    "ui": "site.ui.js",
+    "runtime": "site.runtime.js"
+  },
+  "modules": [
+    "site-ground.js"
+  ],
+  "examples": [
+    "examples/scatter.js",
+    "examples/grid.js"
+  ],
+  "files": {
+    "examples/grid.js": "sha256-L0Wufvh+0EaYMfA9TocvaaRKVgk5ZO0LNQL8RCoDBtA=",
+    "examples/scatter.js": "sha256-idtWUvxOX5orR1lUKKEWeUZtYiUGsL9X+XW9MGXB2Fc=",
+    "site-ground.js": "sha256-/MLGnJSdudggvgNDfoMvbugZeGK98wVVsdfHgGkZofI=",
+    "site.dialect.js": "sha256-QcZVlNO2D+hTh1iyeGB89buzqDUBeIujvAV14191+WY=",
+    "site.grammar.js": "sha256-R1YPB86mxKh5Q9iLVIUJgJCoVSAG1BoprJDGEqyNoDo=",
+    "site.runtime.js": "sha256-Uwz+C49tQRDZnjXU76iS+ihifuPaq28znpDF00as4E0=",
+    "site.ui.js": "sha256-/ZAQKwmZ1vmLpOWYl9IJk6bdH0rKTA7ssB8IqbIwP8E="
+  }
+}

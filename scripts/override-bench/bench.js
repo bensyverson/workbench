@@ -6,34 +6,41 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../pkg/dir.js";
 import { loadPreset, loadWorkbench } from "../../kit/page/host/load.js";
-import { ENV } from "../lens-trial/checker/env.js";
 
 const root = (/** @type {string} */ p) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
-const DRAW = "scripts/draw-trial/massaged/2026-11-26-compose";
-const LENS = "scripts/lens-trial/runs/2026-11-29-sonnet";
+const kit = (/** @type {string} */ p) => new URL(`../../kit/${p}`, import.meta.url).href;
+/** The host loader's Node side: modules from data: URLs, kit/define and kit/compose by file URL. @type {import("../../kit/page/host/load.js").LoadEnv} */
+const ENV = {
+  urls: { define: kit("define/index.js"), compose: kit("compose/index.js") },
+  makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
+  importUrl: (url) => import(url),
+};
 
 /** @param {string} dir @param {string[]} names */
 const packagesOf = (dir, names) => Object.fromEntries(names.map((n) => [n, readPackageDir(root(`${dir}/${n}`))]));
+/** A living example's glue, loaded as the page loads it. @param {string} dir @param {string[]} names */
+const glueOf = (dir, names) => loadWorkbench({ packages: packagesOf(dir, names), glue: { path: "workbench.js", text: readFileSync(root(`${dir}/workbench.js`), "utf8") } }, ENV);
 
 /**
- * Each workbench: how it loads, the part and the Argument address a drag would preview, and the values it moves through.
- * @type {Array<{ name: string, load: () => Promise<any>, part: string, address: string, values: (i: number) => unknown }>}
+ * Each workbench, a living example under examples/: how it loads, the part and the Argument address a drag would
+ * preview, and the values it moves through. `read` finds the overridden value in the record the rebuild gives.
+ * @type {Array<{ name: string, load: () => Promise<any>, part: string, address: string, values: (i: number) => unknown, read: (record: any) => unknown }>}
  */
 export const WORKBENCHES = [
   {
-    name: "draw compose demo (glue, 3 parts: maze, particles, arcade)",
-    load: () => loadWorkbench({ packages: packagesOf(DRAW, ["maze", "particles", "arcade"]), glue: { path: "playable.js", text: readFileSync(root(`${DRAW}/playable.js`), "utf8") } }, ENV),
-    part: "dungeon", address: "dungeon.tick:0", values: (i) => 0.1 + (i % 50) / 1000,
+    name: "survey (glue, 3 parts: site, rover, tally)",
+    load: () => glueOf("examples/survey", ["site", "rover", "tally"]),
+    part: "ground", address: "ground.sample#0:0.worth", values: (i) => 1 + (i % 50), read: (r) => r.sample[0].worth,
   },
   {
-    name: "lens doublet (glue, 1 part, 4 surfaces)",
-    load: () => loadWorkbench({ packages: packagesOf(LENS, ["lensbench"]), glue: { path: "workbench.js", text: readFileSync(root(`${LENS}/workbench.js`), "utf8") } }, ENV),
-    part: "doublet", address: "doublet.surface#1:0", values: (i) => 62 + (i % 50) / 10,
+    name: "render fixture (glue, 2 parts: pins, tag)",
+    load: () => glueOf("examples/render", ["pins", "tag"]),
+    part: "board", address: "board.pin#0:0.at", values: (i) => [40 + (i % 50), 30], read: (r) => r.pin[0].at,
   },
   {
-    name: "lens double-gauss (preset, 1 part, 11 surfaces)",
-    load: () => loadPreset({ packages: packagesOf(LENS, ["lensbench"]), package: "lensbench", example: "examples/double-gauss.js" }, ENV),
-    part: "double-gauss", address: "double-gauss.surface#0:0", values: (i) => 83.6 + (i % 50) / 10,
+    name: "lens bench (preset, 1 part, 2 lenses)",
+    load: () => loadPreset({ packages: packagesOf("examples", ["lens"]), package: "lens", example: "examples/bench.js" }, ENV),
+    part: "bench", address: "bench.lens#0:0.radius", values: (i) => 10 + (i % 50) / 10, read: (r) => r.lens[0].radius,
   },
 ];
 
@@ -74,6 +81,10 @@ export async function measure(w, n, warm) {
   const errors = loaded.diagnostics.filter((/** @type {any} */ d) => d.severity === "error");
   if (!loaded.rebuild || errors.length) throw new Error(`${w.name} did not load: ${errors.map((/** @type {any} */ d) => `${d.code} ${d.message}`).join("; ")}`);
   const params = {};
+  // the address must reach the record, or the two timings are of one thing
+  const probe = w.values(7);
+  const got = w.read(loaded.rebuild(w.part, params, { args: { [w.address]: probe } }));
+  if (JSON.stringify(got) !== JSON.stringify(probe)) throw new Error(`${w.name}: an override of ${w.address} with ${JSON.stringify(probe)} gave ${JSON.stringify(got)}`);
   const { a: override, b: plain } = timePair((i) => loaded.rebuild(w.part, params, { args: { [w.address]: w.values(i) } }), () => loaded.rebuild(w.part, params, {}), n, warm);
   return { name: w.name, address: w.address, override, plain, added: override.median - plain.median };
 }

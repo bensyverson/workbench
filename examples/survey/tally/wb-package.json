@@ -1,0 +1,26 @@
+{
+  "name": "tally",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "description": "Counts finds and adds up their points, on a plate a glue can stack over another view.",
+  "entry": {
+    "dialect": "tally.dialect.js",
+    "grammar": "tally.grammar.js",
+    "ui": "tally.ui.js",
+    "runtime": "tally.runtime.js"
+  },
+  "modules": [
+    "tally-plate.js"
+  ],
+  "examples": [
+    "examples/log.js"
+  ],
+  "files": {
+    "examples/log.js": "sha256-zBdvfyNbpNlLlWJcQXoU6hV9vuaQn+0YA9HS9WQzuMw=",
+    "tally-plate.js": "sha256-0eYfTV+eVGGX/JHIyY8MsXwDHy8mi32TJuQfYLCK9yI=",
+    "tally.dialect.js": "sha256-epY9wCa8fro7zBu3pjqZq+Xn4if6sXJial7IqR00VGA=",
+    "tally.grammar.js": "sha256-YdVz37vCNJ2ET87Dm5t8cZU8tE4jbv5Ek0PWESKU5NQ=",
+    "tally.runtime.js": "sha256-7zWrtkbYknysMHjUeTU7onzBIBmAzxnstuyPH3tnDE0=",
+    "tally.ui.js": "sha256-89Tw63eNCJ+wTGvnhiDhf0pN/fUiYgV8J2z0k5jLoUA="
+  }
+}

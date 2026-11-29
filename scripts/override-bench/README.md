@@ -8,13 +8,23 @@ node scripts/override-bench/bench.js --n 3000 --warm 800   # the records below
 node scripts/override-bench/bench.js --json
 ```
 
-Three workbenches of different size ([`bench.js`](bench.js), `WORKBENCHES`): the draw trial's playable demo (a glue of three parts, `scripts/draw-trial/massaged/2026-11-26-compose/playable.js`), and the Lens Bench trial's Sonnet run (`scripts/lens-trial/runs/2026-11-29-sonnet`) as its glue (one part, four surfaces) and as its double-gauss example played as a preset (eleven surfaces). Each is loaded as the page loads it, with the lens trial checker's Node environment. For each, a rebuild with one argument overridden (the value moves, as a drag's does) and the same rebuild with no override are timed in turn, so whatever else the machine is doing falls on both alike; the tool prints each one's median, 95th percentile and worst, and the difference of the medians: what the override adds.
+Three workbenches of different size ([`bench.js`](bench.js), `WORKBENCHES`), each a living example under `examples/`: the survey's glue (three parts, `examples/survey/workbench.js`), the render fixture's glue (two parts, `examples/render/workbench.js`), and the lens bench played as a preset (one part, two lenses, `examples/lens`). Each is loaded as the page loads it. Before it times anything, the tool checks that the override reaches the record (a wrong address would time one thing twice). For each, a rebuild with one argument overridden (the value moves, as a drag's does) and the same rebuild with no override are timed in turn, so whatever else the machine is doing falls on both alike; the tool prints each one's median, 95th percentile and worst, and the difference of the medians: what the override adds.
 
 ## Reading it
 
 Compare the medians, and the difference of the two medians within one run. The 95th percentile and the worst move with the machine's other work (garbage collection, other processes): on a busy machine two runs of the same code differ by up to a quarter in the median and several times in the worst. To compare two versions of the kit, run each twice, alternating.
 
 ## Records
+
+**The list today** (2026-11-29, leaf `daJRkn`; Node 26.13.1, an Apple silicon laptop with other agents' test runs going on; `node scripts/override-bench/bench.js --n 3000 --warm 800`, one run; medians in ms):
+
+| Workbench | Override | No override | The override adds |
+|---|---|---|---|
+| survey (glue, 3 parts: site, rover, tally) | 1.061 | 1.038 | 0.023 |
+| render fixture (glue, 2 parts: pins, tag) | 0.368 | 0.361 | 0.006 |
+| lens bench (preset, 1 part, 2 lenses) | 0.064 | 0.060 | 0.004 |
+
+**The table below was measured on other workbenches, and this tool no longer loads them** (2026-11-29, leaf `daJRkn`): the draw trial's playable demo (`scripts/draw-trial/massaged/2026-11-26-compose/playable.js`, a glue of three parts on the older picture path, which is being deleted) and the Lens Bench trial's Sonnet run (`scripts/lens-trial/runs/2026-11-29-sonnet`), as its glue (one part, four surfaces) and as its double-gauss example played as a preset (eleven surfaces). Both are trial records. `bench.js` at commit `de27674` holds that list, and so reproduces the table while the kit still loads those packages. Its figures stay as the record of issue `BpoRVB`; they are not comparable with the table above.
 
 Node 26.13.1, an Apple silicon laptop with other agents' test runs going on; `--n 3000 --warm 800`; two runs of each kit, alternating; medians in ms.
 

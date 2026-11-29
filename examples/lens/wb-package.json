@@ -9,14 +9,18 @@
     "ui": "lens.ui.js",
     "runtime": "lens.runtime.js"
   },
+  "modules": [
+    "lens-bench.js"
+  ],
   "examples": [
     "examples/bench.js"
   ],
   "files": {
-    "examples/bench.js": "sha256-KJ4qGWZxNlyfzEJ+TVVs9XezqE4gQUFHD0MbGFaIxaY=",
-    "lens.dialect.js": "sha256-X76w/qPaeI3B3lsMqZ2BCUaSu605V6luUe5iIycn91k=",
+    "examples/bench.js": "sha256-yrfN3AVTak3LtCVBcvm5n4iibG7lmv8RC/msf5+D5ZE=",
+    "lens-bench.js": "sha256-LbNv10IwqOgseZapif919hwLBkKpexByxFqfmF2l19A=",
+    "lens.dialect.js": "sha256-Lu/k6VTCorQNK4g9WAXbZV2U/0LDrLavZwMvfKWMJCI=",
     "lens.grammar.js": "sha256-O1cVsOdHGc2TNYd+GhXbNm95MeziyyZLMJ0kCF2/BII=",
-    "lens.runtime.js": "sha256-RQXWaVLH94qtZM+UtAyelRY66yOoctk/O7qCasQ884Y=",
-    "lens.ui.js": "sha256-ly8sv98T8dQaJ04i0nP4W8zN4QQ67QkzKmB4DiXq6Ak="
+    "lens.runtime.js": "sha256-jTrlG+/o+5sQ6HB/yxIa4Cw1PZIfkwKRjHeIfHRXOWM=",
+    "lens.ui.js": "sha256-Nh3zZ3hHsi26zxXjZbGrb9HnHTThiWZLdWxLa6edRYs="
   }
 }
