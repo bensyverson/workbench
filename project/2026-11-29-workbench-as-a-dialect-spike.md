@@ -214,3 +214,11 @@ Not C. Nothing needs nesting that flattening does not give.
 4. **Does any sketch need nesting**, more than once per workbench? If not, option C has no customer and flattening by a helper is enough.
 5. **If B goes ahead, does `compose()` retire outright**, with the frozen trial records left as records and the 62 test files migrated, per "do not keep two"?
 6. **Is step 1 (the clock and the reachable Controls in the composed record) worth doing regardless?** I think yes; it is the only item here that answers the session's bugs.
+
+## Rulings (Ben, 2026-11-29)
+
+The integrator put the recommendation to Ben in session as three steps, with one change to step 2; Ben: "Ok sounds reasonable." Read as accepting each (the integrator's reading; he had not yet read this document's text, and the six questions above stay open except as said here):
+
+1. **The contracts go into the composed record now, whichever way the surface goes**: the clock source, and which Controls each view may play (question 6: yes). Leaf `dlg-contracts` below.
+2. **Then a blind dogfood with no kit changes**: a Sonnet and a Haiku leg build one non-game workbench (the FM sketch) twice, with today's glue and with this spike's Grammar. **Changed from this document's step 2:** the spike's Grammar first gains a throwaway form of a Program as an argument value, inside `scripts/workbench-dialect-spike` and not in the kit, so the leg compares today's glue with the one-file form that would ship, not with the one-file-per-part workaround. Otherwise a loss could be the workaround's and not the idea's.
+3. **The Definition API grows the two argument kinds (a Program as a value, a typed handle to its port) only if that leg favors the Dialect.** Until then question 3, the fork, is not decided, and option C is not pursued.
