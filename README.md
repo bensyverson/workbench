@@ -10,7 +10,7 @@ Requires Node 26 or newer. There is no build step and no runtime dependency.
 
 ```sh
 npm install      # dev tools (TypeScript, Node types) and the pre-commit hook
-npm test         # fast suite, about 5 seconds
+npm test         # fast suite, about 15 seconds
 npm run typecheck
 npm run test:prerelease   # slow suites; run before a release
 ```
@@ -182,7 +182,7 @@ L003 '+' takes two vec2s, not a vec2 and f32.
 - [kit/page/host/README.md](kit/page/host/README.md): the workbench page, where you load packages and a glue and play them in the browser
 - [kit/dialects/fields/README.md](kit/dialects/fields/README.md): the fields language used above
 - [kit/parse/README.md](kit/parse/README.md), [kit/ir/README.md](kit/ir/README.md), [kit/lower/README.md](kit/lower/README.md): parser, IR and lowering
-- [project/](project/): dated plans, findings and decisions; M1 to M4 are done; the latest handoff is [here](project/2026-11-26-handoff-page-and-m4-closed.md)
+- [project/](project/): dated plans, findings and decisions; M1 to M4 are done; the latest handoff is the newest `*-handoff-*` file there
 - [AGENTS.md](AGENTS.md): the full list of docs, including the scripts
 
 ## Authors and license
