@@ -147,7 +147,7 @@ export const <builder> = defineGrammar(<dialect>, {
 - `lambda(convention)` is a Runtime Lambda. It also accepts a top-level helper's name or source text; nothing requires an arrow written in place.
 - `opt(spec)` and `rest(spec)` go last. `rest(spec)` takes no values by default; `rest(spec, { min: 1 })` needs at least one (B004, saying how many). `rest(spec)` is for a decl slot only: an opening argument is one value under one record key, so `opens` refuses it (D019). An opening argument's spec takes `{ as: "key" }` last to name its record key.
 
-**A check over a nested value** (provisional: [the tree helpers draft](../project/2026-11-29-tree-helpers-draft.md)). A construct's or the root's check asks for every value of a named shape in a slot's calls; a slot's own `check(call, ctx)` calls `ctx.nodes()` for its call's:
+**A check over a nested value.** A construct's or the root's check asks for every value of a named shape in a slot's calls; a slot's own `check(call, ctx)` calls `ctx.nodes()` for its call's:
 
 ```js
 check(record, ctx) {
