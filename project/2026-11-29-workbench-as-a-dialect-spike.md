@@ -16,6 +16,8 @@ node scripts/workbench-dialect-spike/probes/nesting.js      # part 2
 
 All run in Node on main at `e0d0753`; the last two end with `all assertions held`. `npm test` (3,719 pass) and `npm run typecheck` pass with the folder present. No browser was used.
 
+> **Changed 2026-11-29 (leaf `wPQDbH`):** the folder now holds the one-file form (the last section of this document). `probes/nesting.js` and the file-per-part ports were deleted with the form they depended on; they are at commit `753d6c3`, where the three commands above reproduce parts 1 and 2 as written. Today `run.js` shows the one-file form and `probes/api-limits.js` has three more cases (7 to 9).
+
 ## Part 1: the glue written as a Dialect
 
 ### What a workbench Program looks like
@@ -37,6 +39,8 @@ export default ($) => workbench("<name>")
 
 Each part's Program is a file of its own, exactly a package example (`export default ($) => <builder>("<part>")…`). That is the only way the API lets a Program hold another Dialect's Program (table, row 1), and it is the spike's main design consequence: **a workbench is 1 + N Program files, not one glue file.**
 
+> **Superseded 2026-11-29 (Ben's ruling 4 below; leaf `wPQDbH`):** a workbench is one file. The file-per-part form above is retired from the spike; what a Program looks like now, and what it cost to get there without changing the kit, is in "The one-file form" at the end.
+
 ### What ran
 
 | Evidence | Result | Where in `run.js`'s output |
@@ -56,6 +60,8 @@ Sizes (`wc -l`): the views glue is 20 lines today; ported, a 14-line workbench P
 - **Sites, addresses and overrides for glue literals.** Today kit/compose's `.frame`, `.wire` and `split(…)` are plain calls that keep a line and nothing else, so an edge's offset or a split's fraction has no address, no override path and no write-back (by reading `kit/compose/compose.js` and `kit/page/writeback.js`; not run). In the Dialect form they have all three by the mechanism every Program has, with the invariant issue `BpoRVB` just closed. A draggable splitter, or a Grip that moves a stacked view, would be a declaration, not new host code.
 - **Checks from the Grammar's data.** Wire options, edge forms and anchors are shapes (B004 with the key named); layout nodes are a namespace (B002 for a duplicate).
 - **Three glue-only rules disappear**: S301 (a handle read or tested as a value, with its 113-line scan and its listed blind spots), S103 (the export's shape) and S104 (a glue has no `$`). They exist only because a glue is JavaScript holding handle objects. They go because parts moved to files and addresses became text, which has its own costs (next).
+
+  > **Corrected 2026-11-29 (leaf `wPQDbH`):** this gain belonged to the file-per-part form, not to the Dialect form. In the one-file form a part is a JavaScript value and its handles are objects again, so all three rules come back (the spike's `G301` and `G305` stand in for S103 and S104, and its loader still runs kit/compose's glue scan). The four costs listed next go instead.
 
 ### What it cost
 
@@ -88,6 +94,8 @@ Each row was met while writing or running the spike. "Gap" means worth closing i
 | 16 | A part's own Controls (one with `to` or `each`) | Not in the glue today either: the FM port's composed page part lists `depth`, `tag`, `level` and no `cutoff`; the host finds own Controls in each part's UI | **Neither form says it.** See issue `0LzVlH` below |
 
 Not met, so not rows: lambdas in a workbench Program (there are none, by the "renames are data" invariant), and a glue-level `$` (the spike's workbench Program runs through `run`, so it could declare params; not tried).
+
+> **Corrected 2026-11-29 (leaf `wPQDbH`), rows 2 and 5:** "`ref()` names one whole argument … there is no compound ref" was wrong. A `ref()` may sit inside a data shape, at any depth (`data({ part: ref("part"), name: "string" })`, `listOf(oneOf(ref("node"), …))`), and resolves forward with its did-you-mean there too (`probes/api-limits.js`, cases 7a and 7b; `kit/define/validate-grammar.js`'s `refsIn`). So a handle fits in one argument as data today, and declare-before-use was the first spike's choice of text addresses and slot checks, not the API's limit. What the API still lacks is the handle **as a value**: something has to turn `<part>.out.<port>` into that data, and check the port against the part's own declarations. Also: the one-file Program cannot run through `run` at all (B016, case 8), so it has no `$`.
 
 ## Part 2: can a composition be a part?
 
@@ -233,3 +241,106 @@ The integrator put questions 1 to 5 to Ben with a recommendation each. His answe
 7. **Question 5: `compose()` retires outright if the fork goes ahead.** "Yes, we should lose it if the fork goes ahead." By the integrator's recommendation, not restated by Ben: timed after the view-is-the-web deletion, with frozen trial records left as records.
 
 **Still open:** question 3, the fork, waits for the dogfood (ruling 3 above). The integrator proposed its bar, that a tie goes to today's glue and the Dialect form wins only if the Haiku leg needs visibly less massage or guesses less; Ben has not answered that.
+
+## The one-file form (2026-11-29)
+
+*Leaf `wPQDbH`, first half. By rulings 2 and 4 above, the spike's Grammar gained a throwaway form of a Program as an argument value, so the blind dogfood compares today's glue with the form that would ship. Nothing under `kit/` changed. The file-per-part form and the nesting probe are retired from the folder (commit `753d6c3` has them). Reproduce: `node scripts/workbench-dialect-spike/run.js` (ends `all assertions held`) and `node scripts/workbench-dialect-spike/probes/api-limits.js` (cases 7 to 9), in Node 26 on this branch.*
+
+### What a workbench Program looks like now
+
+```js
+import { workbench, page } from "workbench";
+import { <package> } from "<package>";
+
+export default ($) => {
+  const <part> = <package>("<part>")…;          // each part's Program, built with its own package's builder
+  return workbench("<name>")
+    .clock("<display | audio | none>")
+    .part(<part>)
+    .edge(<part>.frame.<frame>, <part>.frame.<frame>, { scale: <n>, offset: [<x>, <y>] })      // or "fit", or an anchor
+    .wire(<part>.out.<port>, <part>.in.<port>, { rename: { … }, set: { … }, delay: true })
+    .wire(page.out.<control>, <part>.in.<input>)
+    .stack("<node>", [<part>.view.<view>, <part>.view.<view>])
+    .tabs("<node>", [<part>.view.<view>, "<generated view>"])
+    .split("<node>", "<row | column>", [<fraction>, <fraction>], ["<node>", "<node>"])
+    .show("<node>");
+};
+```
+
+A part is the value its package's builder returned, and its name is that Program's opening name, an identifier. A port, frame or view is named by the part's own handle. Layout nodes stay named and flat (row 8), and a node, a part or a wire may be written in any order. Beside today's glue the differences are: `workbench` for `compose`, `.clock`, `.edge` for `.frame` (row 7), and the layout as named nodes in the chain instead of nested `split(…)`, `stack(…)` and `tabs(…)` calls inside `.show`.
+
+### What ran
+
+All asserted by `run.js`.
+
+| Evidence | Result |
+|---|---|
+| `examples/views/workbench.js` as one file | composed record deep-equal to the glue's, line numbers aside; plays two frames in kit/page/host's `createSession`; 22 lines against the glue's 20 |
+| `scripts/camera-trial/fixtures/leg/workbench.js` as one file | the same, with the glue's `lensbench("double-gauss")` read as `lensbench("gauss")`, since a part's name is an identifier; 36 lines against 32 |
+| The FM sketch as one file | builds and plays; the same Controls and wires as before; 28 lines |
+| Thirteen wrong Programs | every diagnostic lands on the line that holds the mistake (asserted by a pattern per case), and no message says `.frame(`, `compose(`, `elaborate` or `key 'part'` |
+| Rows 4, 5 and 6, bought | a split above its nodes and a wire above its `.part` build with no diagnostic and the same layout; a misspelled node is the kit's B003 with its did-you-mean; two parts of one name is the kit's B002. `G102`, `G104`, `G107` (the hand-made checks) and `G302` to `G304` and `G310` (the file form's) are gone |
+| S112's cited line | "already wired (line 16)" is line 16 of the workbench Program (asserted), not a line of `elaborate.js` |
+| Addresses and overrides | `siteOf(record, "arg.<name>.split#0:2[0]")` and the override of it, the refused `-1` (B004) and `0` (`G106`), and `"<name>.edge#0:2.offset[0]"`, all as before: an author's argument keeps its position in the Grammar's call |
+| A part's own argument | new: `"<part>.dot#0:0.r"` is overridden through the same call of the same file, and gives the record of the edited text |
+
+The thirteen: a part never handed to the workbench (B003 at each of its three uses); a part's name misspelled (`G300`: JavaScript's own ReferenceError, placed at its line); two parts of one name (B002); an address written as text (`G101`); an unknown port (S111); an Event into a value input (S201); an input wired twice (S112); a stack with no frame path (S251, at the `.stack` line); an unknown view (S111, at the node that lists it); the glue's `.frame(…)` (`G107`); a malformed option (B004); a misspelled node (B003); no clock beside a part that ticks (`G201`).
+
+### The workarounds: the measured cost of "Programs as argument values"
+
+Each row is something the Definition API, or the kit around it, could not say for a one-file workbench Program, and what the spike did instead. Lines are code lines counted by hand in the file named, comments left out.
+
+| # | What was lacking | What the spike did | Lines |
+|---|---|---|---|
+| W1 | **A Program as an argument value** (row 1): `.part(<builder>)` is B004 | `surface.js` wraps the generated builder. `.part(<part>)` reads the part's name and Dialect off any handle of it, hands the Grammar `.part("<part>", "<package>")` (a `name("part")`), and keeps the builder in a map beside the workbench Program for `elaborate.js` | 12 |
+| W2 | **A handle as an argument value** (row 2): B004 | the wrapper turns each handle into `{ part, side, name }`, which the Grammar takes as a shape holding `ref("part")` (so B003, forward resolution and uniqueness are the kit's); a slot check holds each to the kind its place takes (`G101`); `elaborate.js` turns it back into the handle. Whether the port exists is still kit/compose's S111 (row 3) | 22 (6 wrapper, 15 Grammar, 1 elaboration) |
+| W3 | **A wrapper's frame is the call's site**: kit/define's `site.js` takes the innermost frame outside its own folder, and offers no way to say "not this one" | `stack.js`'s `unseen` hides the wrapper's frames with `Error.prepareStackTrace` for the length of each builder call, so sites, diagnostics and addresses are the author's line with nothing remapped. **V8 only**: it does not work in Safari or Firefox | 20 (8 `stack.js`, 12 the Proxy) |
+| W4 | **Two Programs in one file**: `run` builds one Program per file, so a part opened before the workbench is B016 (`probes/api-limits.js`, case 8) | `load.js` does not use `run`. It calls the file's function as kit/compose's `callGlue` calls a glue's, with three kit internals (`programOf` from `kit/define/grammar.js`; `overridesOf`, `withOverrides`, `settleOverrides` from `kit/define/sites.js`), then `.check()` and `.build()`. Lost with `run`: a workbench's own `$` (a read is `G305`), `record.reads`, and B017 (re-made as `G301`). Gained: one override mechanism reaches the parts too | 18 |
+| W5 | **A built-in name in a namespace**: the page is a part no Program declares, so `ref("part")` would refuse `page` | a second form of the handle shape, `{ control: "<control>" }`; a part named `page` is `G105` | parts of 4 lines |
+| W6 | **kit/compose reads its call's place from the stack** (row 14), and elaboration calls it long after the author did | `stack.js`'s `placedAt` hands each kit/compose call the workbench call's site (from `siteOf`) as the stack's one frame. This replaced the first spike's placement by checking every prefix of the calls (13 lines, quadratic), and S112's cited line is now right | 1, plus `withStack`'s 5 shared with W3 |
+| W7 | **kit/compose's and the generated builder's messages speak their own surface** (row 14) | text rewrites: `.frame(` to `.edge(` and two more in `elaborate.js`; B003's `key 'part'` dropped and three tips rewritten in `load.js`; a layout diagnostic kit/compose puts at `.show` moved to the node call that lists the view it names. Only the codes `run.js` raises were read (S111, S112, S120, S201, S251, B002, B003, B004): any other S code may still spell a layout as `split(…)` or `tabs(…)` | 19 (11 elaboration, 8 loader) |
+| W8 | **Every builder has `.frame`** (row 7, D031), so `workbench(…).frame(…)` is "not a function" and a `rejected` entry for it never runs | the wrapper answers `.frame(…)` with `G107` and the `.edge` spelling | 1 |
+| W9 | **A whole-Program check placed at a call** (row 4): with forward references a layout node can hold itself | found while elaborating and placed with `siteOf` (`G109`) | 1 |
+| W10 | **An error the file's own code throws has no site**: a misspelled part is a ReferenceError, since a part is now a JavaScript binding | the loader finds the file's first frame on the error's stack (`G300`) | 6 |
+
+About 100 lines in all. W1 and W2 are the two argument kinds ruling 3 names, and they are the small part (34 lines): what they needed around them was more. W3 and W4 are the real findings. **W3**: a Program-as-value built in the kit would need no wrapper, so it goes away, but any surface a package author wraps around a generated builder meets it today. **W4**: "a Program file builds one Program" is a rule of `run`, and a workbench Program breaks it by design; the kit would have to say which opening is the file's Program (the returned one) and what `$` means when a file holds several.
+
+### What changed against the file-per-part form
+
+- **Gone:** the two names that must agree (`G304`), declare-before-use (`G102`, `G104`), the hand-made uniqueness check (`G107` as it was), addresses as text and their hand-made did-you-mean, the part-file loader, and one BuildOptions for parts that had separate module scopes (a part's lambda now reads the one file's top level, as in a glue).
+- **Back:** handles as JavaScript values, so the three glue-only rules the first spike dropped (corrected above). A handle used in arithmetic reaches the Grammar as NaN and is a B004 about a finite number, not an S301 that names the handle. A misspelled part is JavaScript's error, with no did-you-mean.
+- **Still true:** rows 3, 13 and 15 (the checks that need other packages' declarations and the run) are kit/compose's and `elaborate.js`'s; a diagnostic of a whole layout is kit/compose's, at one site.
+
+### Sizes
+
+`wc -l scripts/workbench-dialect-spike/*.js scripts/workbench-dialect-spike/ports/*.js examples/views/workbench.js scripts/camera-trial/fixtures/leg/workbench.js`:
+
+| File | Lines | Before (the file form) |
+|---|---|---|
+| `workbench.dialect.js` | 15 | 15 |
+| `workbench.grammar.js` | 87 | 115 |
+| `surface.js` | 79 | new |
+| `stack.js` | 26 | new |
+| `elaborate.js` | 101 | 140 (with nesting's 30) |
+| `load.js` | 117 | 101 |
+| `run.js` | 158 | 124 |
+| `ports/views.js` | 22 | 14 + 3 + 5; the glue is 20 |
+| `ports/camera.js` | 36 | 12 + 7 + 17; the glue is 32 |
+| `ports/fm.js` | 28 | 21 + 3 + 3 + 3 |
+| `ports/mixer-package.js` | 60 | 60 |
+
+The language itself (Dialect, Grammar, surface, stack, elaboration, loader) is 425 lines against the file form's 371.
+
+### What I did not verify
+
+- **Nothing in a browser**, and nothing outside V8. `stack.js` cannot work in Safari or Firefox; the dogfood must run in Node.
+- **A blind leg.** No agent other than the one that built it has written a Program in this form. That is the leaf's second half.
+- **The param wire** (`<part>.param.<param>` as a wire's target) and the wire options `rename`, `set`, `delay` and `overflow` beyond their shapes: no port uses them.
+- **Any S code other than S111, S112, S120, S201 and S251** in this surface's words. `kit/compose`'s other fix lines were read only by a search for `.frame(`, `split(`, `stack(`, `tabs(` and `compose(`; S102's teach with `compose("coin-bursts")` and founding names, and an author can reach some of them (a `.wire` whose option kit/compose refuses and the Grammar's shape allows).
+- **Warnings**: S120 was seen placed at its `.part` line in a hand probe, not asserted.
+- **Write-back, previews and rebuilds**: the session still gets `rebuild: null`. An author's argument keeps its position, but a handle argument's recorded value is the Grammar's data form (`{ part, side, name }`), so `siteOf`'s `callArgs` and `source` for a handle are not what the text holds; write-back of a handle was not tried and should not work.
+- **A handle tested as a condition, or a handle kept in a `const` and passed later**: the first is the glue scan's (the loader runs `rewriteGlue`, so the scan runs; no case asserts it), the second works by construction and was not tried.
+- **Parts built at the file's top level**, outside the exported function: they build, but an override does not reach them (as in a glue).
+- **`packageReference` on this Grammar.** It would describe the data form the wrapper feeds (`{ part, side, name }`), not what an author writes, so the reference a blind leg reads has to be written by hand.
+- **The line counts in the workaround table** are by hand; the file totals are `wc -l`.
+- **Two workbench Programs in one file**, and a workbench handed to another (`G108`, nesting parked): the second was seen in no run.

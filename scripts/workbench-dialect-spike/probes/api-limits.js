@@ -85,3 +85,25 @@ show("6. a slot of (string, string, opt(options))", () => {
   const g = defineGrammar(d, { root: "w", constructs: { w: { opens: [name()], slots: { wire: { kind: "decl", args: [data("string"), data("string"), opt(data({ "rename?": recordOf("string"), "delay?": "boolean", "overflow?": enumOf(["keepLast", "keepFirst"]) }))] }, many: { kind: "decl", args: [rest(data("string"))] } } } } });
   return [...diags(g("x").wire("a.out.x", "b.in.y").wire("a.out.x", "b.in.z", { delay: true, overflow: "sometimes" }).many("a", "b")), JSON.stringify(g("x").wire("a.out.x", "b.in.y", { rename: { p: "q" } }).build())];
 });
+
+// 7 to 9 (2026-11-29, the one-file form): what a part's Program as a value in the same file meets.
+import { run } from "../../../kit/define/index.js";
+// 7. A ref() inside a data shape: a handle as one argument, { part: ref("part"), … }, and a list of refs.
+const g7 = defineGrammar(d, { root: "w", constructs: { w: { opens: [name()], slots: {
+  part: { kind: "decl", args: [name("part"), data("string")] },
+  wire: { kind: "decl", args: [data({ part: ref("part"), name: "string" }), data(oneOf({ part: ref("part"), name: "string" }, { control: "string" }))] },
+  tabs: { kind: "decl", args: [name("node"), data(listOf(oneOf(enumOf(["controls"]), ref("node"), { part: ref("part"), name: "string" })))] },
+} } } });
+show("7a. a ref inside a shape resolves forward and suggests", () => diags(
+  g7("x")
+    .wire({ part: "lat", name: "n" }, { control: "poke" })
+    .part("late", "pkg")));
+show("7b. a list of generated views, node refs and view handles", () => diags(
+  g7("x")
+    .tabs("a", ["controls", "bee", { part: "late", name: "v" }])
+    .tabs("b", ["a"])
+    .part("late", "pkg")));
+show("7c. a part named with a hyphen, and an opening name with one", () => diags(g7("hy-phen").part("double-gauss", "pkg")));
+show("7d. a slot call returns the builder it was called on", () => { const b = g7("x"); return String(b.part("p", "pkg") === b); });
+// 8. Two Programs opened in one run: a part's Program built in the workbench Program's own file.
+show("8. run(($) => { const p = other(\"p\"); return w(\"x\")… })", () => run(() => { other("p"); return g7("x").part("p", "other"); }).diagnostics.map((x) => `${x.code} ${x.message}`));

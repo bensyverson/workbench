@@ -1,6 +1,6 @@
 // SPIKE (leaf lE1NU0): a two-input mixer as a package held in memory, beside the host tests' FM voice
 // (kit/page/host/test/voice-fixture.js), for the FM sketch: two voices of one package and a mixer. Not kept code.
-import { hashText } from "../../../../kit/package/index.js";
+import { hashText } from "../../../kit/package/index.js";
 
 const FILES = {
   "mixer.dialect.js": `import { defineDialect, exact } from "kit/define";

@@ -1,134 +1,95 @@
-// SPIKE (leaf lE1NU0, 2026-11-29): a workbench Program's record handed to kit/compose. Not kept code.
+// SPIKE (leaves lE1NU0 and wPQDbH, 2026-11-29): a workbench Program's record handed to kit/compose. Not kept code.
 //
 // This file is the part of a "workbench Dialect" the Definition API has no place for. A Dialect's meaning is its
 // lambdas (lowered to Kernels) and its runtime (init and step over its own state); a workbench Program's meaning is a
 // composition of OTHER Programs, checked against THEIR declarations. So this is hand-written: it turns each call of
-// the record back into the kit/compose call it stands for, and puts every S diagnostic at the line of the workbench
-// Program's call that caused it (kit/define's siteOf: every builder call has a site).
-//
-// Nesting (part 2): a part whose package is "workbench" is another workbench Program. It is FLATTENED here: its parts,
-// edges and wires join the one composition, and the outer Program reaches it only through what it offers and accepts
-// (`.offer("<name>", "<part>.out.<port>")`, `.accept("<name>", "<part>.in.<port>")`). One run, one clock, one log.
+// the record back into the kit/compose call it stands for, made at the place of the workbench Program's own call
+// (kit/define's siteOf has one for every builder call; stack.js's placedAt hands it to kit/compose), so every S
+// diagnostic, and a line one message cites from another call, is the workbench Program's.
 import { compose, page, tabs, split, stack } from "../../kit/compose/index.js";
 import { siteOf, clockOf } from "../../kit/define/index.js";
-
-const PAGE = "page";
+import { placedAt } from "./stack.js";
 
 /**
- * A loaded workbench Program: its record, and each part's builder or, for a part that is a workbench, its own tree.
- * @typedef {{ file: string, record: Record<string, any>, parts: Record<string, { builder: any } | { tree: Tree }> }} Tree
+ * A workbench Program as built: its record (the generated builder's) and each part's builder by name (surface.js).
+ * @typedef {{ record: Record<string, any>, parts: Map<string, any> }} Built
  */
-/** @typedef {{ file: string, record: Record<string, any>, target: string, apply: (c: any) => any }} Call */
 
-/** @param {Tree} tree @returns {{ calls: Call[], problems: any[], builders: Record<string, any>, item: (it: string) => any, handle: (text: string, target: string) => any }} */
-export function callsOf(tree) {
-  const { record, file } = tree;
+/**
+ * kit/compose's messages in the one-file surface's words. Its handles and its `.part`, `.wire` and `.show` are spelled
+ * as the surface spells them; what differs is the edge verb and the layout, which are functions there and named
+ * nodes here. Only the codes run.js raises were read (S111, S112, S120, S201, S251): the rest pass through.
+ * @param {string | undefined} text
+ */
+const spoken = (text) => text?.replaceAll(".frame(", ".edge(").replace(/\bstack\(([^()]*)\)/g, '.stack("<node>", [$1])').replace(/\bcompose\(/g, "workbench(");
+
+/**
+ * The composition a workbench Program stands for, checked: kit/compose's own diagnostics, then the declared clock
+ * judged against the parts' runtimes.
+ * @param {Built} built @param {Record<string, any>} options  kit/compose's
+ */
+export function elaborate({ record, parts }, options) {
   const tag = record.name;
-  /** @type {Call[]} */
-  const calls = [];
+  const at = (/** @type {string} */ target) => siteOf(record, `arg.${tag}.${target}`);
   /** @type {any[]} */
   const problems = [];
-  /** @type {Record<string, any>} */
-  const builders = {};
-  /** @type {Record<string, ReturnType<typeof callsOf> & { tree: Tree }>} */
-  const subs = {};
-  const at = (/** @type {string} */ target) => ({ file, record, target });
-  (record.part ?? []).forEach((/** @type {any[]} */ [n], /** @type {number} */ i) => {
-    const target = `arg.${tag}.part#${i}:1`;
-    const p = tree.parts[n];
-    if (!p) return;
-    if ("tree" in p) {
-      const sub = callsOf(p.tree);
-      subs[n] = { ...sub, tree: p.tree };
-      calls.push(...sub.calls);
-      problems.push(...sub.problems);
-      Object.assign(builders, sub.builders);
-      return;
-    }
-    builders[n] = p.builder;
-    calls.push({ ...at(target), apply: (c) => c.part(p.builder) });
-  });
-  /**
-   * A handle from its text: the builder's own (so kit/compose answers S111 for a name the part lacks). A handle of a
-   * part that is a workbench goes through that workbench's offers and accepts, and nothing else of it is reachable.
-   * @param {string} text @param {string} target @returns {any}
-   */
-  const handle = (text, target) => {
-    const [part, side, ...rest] = text.split(".");
-    if (part === PAGE) return /** @type {any} */ (page).out[rest.join(".")];
-    const sub = subs[part];
-    if (sub) {
-      const table = side === "out" ? sub.tree.record.offer ?? [] : side === "in" ? sub.tree.record.accept ?? [] : null;
-      const inner = (table ?? []).find((/** @type {any[]} */ o) => o[0] === rest.join("."));
-      if (!inner) {
-        const has = table ? `${side === "out" ? "offers" : "accepts"} ${table.map((/** @type {any[]} */ o) => o[0]).join(", ") || "nothing"}` : "has no frame, view or param of its own: only what it offers and accepts";
-        problems.push({ code: "G310", message: `'${text}': the workbench '${part}' ${has}`, ...at(target) });
-        return undefined;
-      }
-      return sub.handle(inner[1], target);
-    }
-    const b = /** @type {any} */ (tree.parts[part])?.builder;
-    return rest.length ? b?.[side]?.[rest.join(".")] : b?.frame?.[side];
-  };
-  (record.edge ?? []).forEach((/** @type {any[]} */ f, /** @type {number} */ i) => { const t = `arg.${tag}.edge#${i}:0`; calls.push({ ...at(t), apply: (c) => c.frame(handle(f[0], t), handle(f[1], t), f[2]) }); });
-  (record.wire ?? []).forEach((/** @type {any[]} */ w, /** @type {number} */ i) => { const t = `arg.${tag}.wire#${i}:0`; calls.push({ ...at(t), apply: (c) => (w[2] === undefined ? c.wire(handle(w[0], t), handle(w[1], t)) : c.wire(handle(w[0], t), handle(w[1], t), w[2])) }); });
+  /** @param {any} h */
+  const handle = (h) => ("control" in h ? /** @type {any} */ (page).out[h.control] : parts.get(h.part)?.[h.side]?.[h.name]);
+  const names = Object.keys(record.part ?? {});
+  const composition = placedAt(at("part#0:1") ?? at("show:0"), () => compose(tag));
+  names.forEach((n, i) => placedAt(at(`part#${i}:1`), () => composition.part(parts.get(n))));
+  (record.edge ?? []).forEach((/** @type {any[]} */ e, /** @type {number} */ i) => placedAt(at(`edge#${i}:2`), () => composition.frame(handle(e[0]), handle(e[1]), e[2])));
+  (record.wire ?? []).forEach((/** @type {any[]} */ w, /** @type {number} */ i) => placedAt(at(`wire#${i}:0`), () => (w[2] === undefined ? composition.wire(handle(w[0]), handle(w[1])) : composition.wire(handle(w[0]), handle(w[1]), w[2]))));
   const nodes = { tabs: record.tabs ?? {}, split: record.split ?? {}, stack: record.stack ?? {} };
-  /** A layout item; a part that is a workbench stands for what that workbench shows. @param {string} it @returns {any} */
-  const item = (it) => {
-    if (it.includes(".")) return handle(it, `arg.${tag}.show:0`);
-    if (it in nodes.tabs) return tabs(...nodes.tabs[it].map(item));
-    if (it in nodes.split) { const [direction, fractions, items] = nodes.split[it]; return split(direction, fractions, ...items.map(item)); }
-    if (it in nodes.stack) return stack(...nodes.stack[it].map(item));
-    if (subs[it]) return subs[it].item(subs[it].tree.record.show);
-    return it;
+  /** A layout item as kit/compose takes it. A node may be named above its own declaration, so a loop is possible: G109. @param {any} it @param {string[]} path @returns {any} */
+  const item = (it, path) => {
+    if (typeof it !== "string") return handle(it);
+    const kind = /** @type {const} */ (["tabs", "split", "stack"]).find((k) => it in nodes[k]);
+    if (!kind) return it;
+    if (path.includes(it)) { problems.push({ code: "G109", message: `the layout node '${it}' holds itself: ${[...path.slice(path.indexOf(it)), it].join(" holds ")}`, target: "show:0", fix: "a node holds views and other nodes, never itself" }); return "text"; }
+    const inside = (/** @type {any[]} */ list) => list.map((x) => item(x, [...path, it]));
+    if (kind === "tabs") return tabs(...inside(nodes.tabs[it]));
+    if (kind === "stack") return stack(...inside(nodes.stack[it]));
+    const [direction, fractions, items] = nodes.split[it];
+    return split(direction, fractions, ...inside(items));
   };
-  return { calls, problems, builders, item, handle };
-}
-
-/**
- * The composition a workbench Program stands for, checked: kit/compose's own diagnostics, each placed at the workbench
- * Program's call that first brought it (found by checking each prefix of the calls, so no kit/compose change), then
- * the declared clock judged against the parts' runtimes.
- * @param {Tree} tree @param {Record<string, any>} options  kit/compose's
- */
-export function elaborate(tree, options) {
-  const { record } = tree;
-  const { calls, problems, builders, item } = callsOf(tree);
-  if (record.show !== undefined) calls.push({ file: tree.file, record, target: `arg.${record.name}.show:0`, apply: (c) => c.show(item(record.show)) });
-  const upTo = (/** @type {number} */ n) => { const c = compose(record.name); for (const call of calls.slice(0, n)) call.apply(c); return c; };
-  const composition = upTo(calls.length);
-  const key = (/** @type {any} */ d) => `${d.code}\n${d.message}`;
-  const final = composition.check(options);
-  /** @type {Map<string, number>} */
-  const firstAt = new Map();
-  if (final.length) for (let n = 1; n <= calls.length; n++) for (const d of upTo(n).check(options)) if (!firstAt.has(key(d))) firstAt.set(key(d), n);
-  const place = (/** @type {{ file: string, record: any, target: string }} */ at) => { const s = siteOf(at.record, at.target); return { file: at.file, line: s ? s.loc.start?.line ?? /** @type {any} */ (s.loc).line : 0, target: at.target }; };
-  const diagnostics = final.map((/** @type {any} */ d) => {
-    const own = /^part '/.test(d.message);   // a part's own B, L or D diagnostic keeps its own place, in its own Program file
-    const n = firstAt.get(key(d));
-    return own || n === undefined ? { ...d, line: d.loc?.start?.line ?? d.loc?.line } : { ...d, ...place(calls[n - 1]) };
+  // kit/compose judges a whole layout at its one .show call; the node that lists a view is where its mistake is written
+  /** @type {Map<string, string>} */
+  const listedAt = new Map();
+  for (const kind of /** @type {const} */ (["tabs", "split", "stack"])) Object.values(nodes[kind]).forEach((v, i) => {
+    for (const it of kind === "split" ? v[2] : v) if (typeof it !== "string" && "part" in it && !listedAt.has(`${it.part}.${it.name}`)) listedAt.set(`${it.part}.${it.name}`, `${kind}#${i}:${kind === "split" ? 3 : 1}`);
   });
-  const seen = new Set();   // callsOf's handle() runs once per prefix, so a problem it reports arrives several times
-  for (const p of problems) if (!seen.has(key(p) + p.target)) { seen.add(key(p) + p.target); diagnostics.push({ severity: "error", ...p, ...place(p) }); }
-  diagnostics.push(...clockProblems(record, builders, options).map((p) => ({ severity: "error", ...p, ...place({ file: tree.file, record, target: p.target }) })));
+  const shown = at("show:0");
+  /** @param {any} d */
+  const placed = (d) => {
+    const view = d.loc?.start?.line === shown?.loc.start?.line ? /(\w+)\.view\.(\w+)/.exec(d.message) ?? /part '(\w+)' \([^)]*\) has no view '(\w+)'/.exec(d.message) : null;
+    const node = view && listedAt.get(`${view[1]}.${view[2]}`);
+    return (node && at(node)?.loc) || d.loc;
+  };
+  if (record.show !== undefined) placedAt(at("show:0"), () => composition.show(item(record.show, [])));
+  problems.push(...clockProblems(record, parts, options));
+  const line = (/** @type {any} */ loc) => loc?.start?.line ?? loc?.line ?? 0;
+  const diagnostics = [
+    ...problems.map((p) => ({ severity: "error", ...p, file: at(p.target)?.file, line: line(at(p.target)?.loc) })),
+    ...composition.check(options).map((/** @type {any} */ d) => ({ ...d, message: spoken(d.message), fix: spoken(d.fix), line: line(placed(d)) })),
+  ];
   const ok = !diagnostics.some((/** @type {any} */ d) => d.severity === "error");
   return { composition, diagnostics, composed: ok ? composition.build(options) : null, plan: ok ? composition.plan(options) : [] };
 }
 
 /**
- * The clock source the view contract draft designed ("Clocks"): the glue declares it, and the parts' runtimes must
+ * The clock source the view contract draft designed ("Clocks"): the Program declares it, and the parts' runtimes must
  * agree. "none" with a part that ticks or steps on frames, and "audio" (no audio runner exists), are refused. The
- * check needs each part's runtime, which no Grammar check can see. A nested workbench's own .clock is not read: one
- * run has one clock, the outermost Program's.
- * @param {Record<string, any>} record @param {Record<string, any>} builders @param {Record<string, any>} options
+ * check needs each part's runtime, which no Grammar check can see.
+ * @param {Record<string, any>} record @param {Map<string, any>} parts @param {Record<string, any>} options
  */
-function clockProblems(record, builders, options) {
-  const target = `arg.${record.name}.clock:0`;
+function clockProblems(record, parts, options) {
+  const target = "clock:0";
   const clock = record.clock ?? "display";
   if (clock === "audio") return [{ code: "G202", message: "the audio clock is designed, not built (the view contract draft, \"Clocks\")", target, fix: '.clock("display")' }];
   if (clock !== "none") return [];
   const found = [];
-  for (const [n, b] of Object.entries(builders)) {
+  for (const [n, b] of parts) {
     const runtime = (options.runtimes ?? []).find((/** @type {any} */ r) => r.dialect.name === b.out["?"].dialect);
     if (!runtime) continue;
     let built;
