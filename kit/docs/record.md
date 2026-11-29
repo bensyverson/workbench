@@ -7,8 +7,8 @@ The record is what `.build()` returns. `environment`, `state.init` and conventio
 ## Keys
 
 - **A construct's opening arguments** go under their `as`, else a `name(ns)` goes under `ns` (a bare `name()` under `name`). Any other opening argument lands under `arg1`, `arg2` …, so give it an `as`.
-- **A decl slot whose first argument is a `name()`** becomes an object keyed by the declared names, under the slot's `as`, else its slot name. `param` with `as: "params"` gives `{ params: { topN: { value: 10 } } }`. The value is the remaining arguments: one argument stands bare, so `force(name, lambda)` gives `{ forces: { gravity: "(p, dt) => …" } }`.
-- **Any other decl slot** becomes a list of its calls' arguments. With `once`, it is the bare arguments of the one call: a single argument stands alone, not in an array (`title: "Top sales"`).
+- **A decl slot whose first argument is a `name()`** becomes an object keyed by the declared names, under the slot's `as`, else its slot name. `param` with `as: "params"` gives `{ params: { topN: { value: 10 } } }`. The value is the remaining arguments: one spec stands bare, so `force(name, lambda)` gives `{ forces: { gravity: "(p, dt) => …" } }`, and two or more specs give a list in order (`args: [name("<ns>"), data("string"), data("number")]` gives `{ <name>: ["<text>", <n>] }`). A `rest(…)` after the name is always a list, one value or none (`[]`), never bare. The key is the name written in the call, whatever the `ns`.
+- **Any other decl slot** becomes a list of its calls' arguments (a call with several specs, or a `rest(…)`, is a list inside that list). With `once`, it is the bare arguments of the one call: a single argument stands alone, not in an array (`title: "Top sales"`).
 - **Children** are a list under the child construct's name, and **an empty list when there are none**. Test `record.table.length`, not `!record.table`.
 - **A `record: "calls"` construct keeps only `calls: [{ slot, args }]`**, in order, with no key per slot.
 - **A lambda appears as its source text.**

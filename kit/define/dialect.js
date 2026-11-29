@@ -66,13 +66,17 @@ function libraryFor(library, sources) {
 }
 
 /**
- * @param {T.DialectDef} def
+ * @param {T.DialectDef} given
  * @returns {T.Dialect}
  */
-export function defineDialect(def) {
+export function defineDialect(given) {
   // the seams are judged with the rest, so one refusal lists every problem
-  const seamed = isPlainObject(def) ? declareSeams(/** @type {Record<string, any>} */ (def)) : null;
-  refuse("defineDialect", [...validateDialect(def), ...(seamed?.problems ?? [])]);
+  const seamed = isPlainObject(given) ? declareSeams(/** @type {Record<string, any>} */ (given)) : null;
+  refuse("defineDialect", [...validateDialect(given), ...(seamed?.problems ?? [])]);
+  // A data-only Dialect (no slot conventions, so no lambdas) leaves out what only lambdas and a run use; it is empty here.
+  const def = /** @type {T.DialectDef & { numberType: "f32" | "f64", spaces: NonNullable<T.DialectDef["spaces"]>, targets: NonNullable<T.DialectDef["targets"]>, slots: NonNullable<T.DialectDef["slots"]>, text: (state: any) => string }} */ ({
+    ...given, numberType: given.numberType ?? "f64", spaces: given.spaces ?? {}, targets: given.targets ?? {}, slots: given.slots ?? {}, text: given.text ?? (() => ""),
+  });
   /** @type {Record<string, VecType>} */
   const vectors = {};
   /** @type {Record<string, ScalarType>} */
@@ -288,7 +292,7 @@ function environmentOf(def, { vectors, scalars }, componentAliases, vectorMultip
     slot(ref) {
       if (ref.kind === "helper") return { params: [], inferParams: true, returns: "infer", space: `helper ${ref.key}`, forbid: [], may: [...helperMay] };
       if (ref.kind === "const") return constConvention(ref.key, def.constants?.calls ?? "none");
-      const c = Object.hasOwn(def.slots, ref.kind) ? def.slots[ref.kind] : undefined;
+      const c = Object.hasOwn(def.slots ?? {}, ref.kind) ? def.slots?.[ref.kind] : undefined;
       if (c === undefined) return `the ${def.name} Dialect has no '${ref.kind}' slot convention`;
       if (typeof c !== "function") {
         let d = fixed.get(ref.kind);
@@ -348,7 +352,7 @@ function checkConvention(c, def, objects, ref, added) {
     checkType(c.returns, scope, { infer: true }, ["slots", ref.kind, "returns"], `slot convention '${ref.kind}' for ${ref.id}, returns`, out);
     if (c.body !== undefined && c.body !== "block") out.push({ code: "D011", path: ["slots", ref.kind, "body"], message: `slot convention '${ref.kind}' for ${ref.id}: body must be "block", not ${JSON.stringify(c.body)}.`, tip: `body: "block" refuses an expression body` });
     out.push(...tierProblems(c, `${ref.kind}' for '${ref.id}`, ["slots", ref.kind], /** @type {Record<string, any>} */ (def)));
-    if (typeof c.space !== "string" || !(c.space in def.spaces)) out.push({ code: "D005", path: ["slots", ref.kind, "space"], message: `slot convention '${ref.kind}' for ${ref.id} runs in an undeclared space.`, tip: `space: one of ${Object.keys(def.spaces).join(", ")}` });
+    if (typeof c.space !== "string" || !(c.space in (def.spaces ?? {}))) out.push({ code: "D005", path: ["slots", ref.kind, "space"], message: `slot convention '${ref.kind}' for ${ref.id} runs in an undeclared space.`, tip: `space: one of ${Object.keys((def.spaces ?? {})).join(", ")}` });
     else out.push(...conventionProblems(c, `slot convention '${ref.kind}' for ${ref.id}`, ["slots", ref.kind], /** @type {Record<string, any>} */ (def), added));
   }
   refuse(`the slot convention '${ref.kind}'`, out);

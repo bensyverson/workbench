@@ -23,9 +23,9 @@ export const PROBES = Object.freeze(["then", "toJSON", "constructor", "inspect",
  */
 export const OBJECT_PROBES = Object.freeze(["constructor", "valueOf", "toString"]);
 /** The bounds a number shape takes in data("number", { … }). */
-const BOUNDS = Object.freeze(["min", "max", "whole"]);
+const BOUNDS = Object.freeze(["min", "above", "max", "below", "whole"]);
 /** The keys a spec's trailing options object may hold, by spec; any other spec takes only `as`. */
-const SPEC_OPTIONS = /** @type {Record<string, string[]>} */ ({ name: ["as", "within"], data: ["as", ...BOUNDS], ref: ["as", "kind"] });
+const SPEC_OPTIONS = /** @type {Record<string, string[]>} */ ({ name: ["as", "within"], data: ["as", ...BOUNDS], ref: ["as", "kind"], rest: ["as", "min"] });
 /** The namespace the kit fills from a Dialect's ports.in, which ref("in") names. */
 export const INPUTS_NS = "in";
 /** What `ref("in", { kind })` may ask for: only Event inputs, or only value inputs. */
@@ -210,7 +210,7 @@ export function validateGrammar(dialect, def) {
   /** @type {Record<string, any>} */
   const cs = Object.fromEntries(Object.entries(raw).filter(([, c]) => isPlainObject(c)));
   const names = Object.keys(cs);
-  const conventions = dialect ? Object.keys(dialect.def.slots) : [];
+  const conventions = dialect ? Object.keys(dialect.def.slots ?? {}) : [];
 
   if ("root" in def) {
     if (typeof def.root !== "string" || !cs[def.root]) out.push({ code: "D010", path: ["root"], message: `root ${describe(def.root)} is not a construct.${typeof def.root === "string" ? didYouMean(def.root, names) : ""}`, tip: `root: one of ${listed(names)}` });
@@ -416,6 +416,7 @@ function checkSpec(spec, conventions, path, where, out, inner) {
       const of = s[TAG] === "opt" ? /** @type {T.OptTag} */ (s).of : /** @type {T.RestTag} */ (s).spec;
       if (inner || kindOf(of) === "opt" || kindOf(of) === "rest") bad(`${s[TAG]}() cannot hold another opt() or rest().`, `${s[TAG]}(data("string"))`);
       else if (s[TAG] === "rest" && /** @type {T.RestTag} */ (s).count !== 1) bad("rest() takes one argument spec.", `rest(data("string"))`);
+      else if (s[TAG] === "rest" && isPlainObject(s.opts) && s.opts.min !== undefined && !(typeof s.opts.min === "number" && Number.isInteger(s.opts.min) && s.opts.min >= 1)) bad(`rest()'s min must be a whole number of at least 1, not ${describe(s.opts.min)}.`, `rest(data("string"), { min: 1 })`);
       else if (kindOf(of) === "name") bad(`${s[TAG]}(name()) would declare a name only sometimes.`, "declare names with a required name() argument");
       else checkSpec(of, conventions, path, where, out, true);
       return;
@@ -444,10 +445,19 @@ function checkBounds(s, path, where, out) {
   if (!given.length) return;
   const bad = (/** @type {string} */ m, /** @type {string} */ tip) => out.push({ code: "D011", path, message: `${where}: ${m}`, tip });
   if (s.shape !== "number") { bad(`only a number shape takes min, max and whole, not ${describe(s.shape)}.`, `data("number", { min: 0 })`); return; }
-  for (const k of ["min", "max"]) if (o[k] !== undefined && !(typeof o[k] === "number" && Number.isFinite(o[k]))) bad(`its ${k} must be a finite number, not ${describe(o[k])}.`, `data("number", { ${k}: 0 })`);
+  for (const k of ["min", "above", "max", "below"]) if (o[k] !== undefined && !(typeof o[k] === "number" && Number.isFinite(o[k]))) bad(`its ${k} must be a finite number, not ${describe(o[k])}.`, `data("number", { ${k}: 0 })`);
   if (o.whole !== undefined && typeof o.whole !== "boolean") bad(`its whole must be true or false, not ${describe(o.whole)}.`, `data("number", { whole: true })`);
   if (o.whole === true && typeof o.min === "number" && typeof o.max === "number" && o.min <= o.max && Math.ceil(o.min) > Math.floor(o.max)) bad(`no whole number lies between its min ${o.min} and its max ${o.max}, so no value fits.`, "widen min..max to include an integer, or drop whole");
   if (typeof o.min === "number" && typeof o.max === "number" && o.min > o.max) bad(`its min ${o.min} is above its max ${o.max}, so no value fits.`, `data("number", { min: ${o.max}, max: ${o.min} })`);
+  // the tightest lower and upper bound, each with whether the bound's own value is allowed; none may leave no value
+  /** @type {Array<[string, number, boolean]>} */
+  const lows = [["min", o.min, true], ["above", o.above, false]].filter((x) => typeof x[1] === "number").map((x) => /** @type {[string, number, boolean]} */ (x));
+  /** @type {Array<[string, number, boolean]>} */
+  const highs = [["max", o.max, true], ["below", o.below, false]].filter((x) => typeof x[1] === "number").map((x) => /** @type {[string, number, boolean]} */ (x));
+  const lo = lows.sort((x, y) => y[1] - x[1] || Number(x[2]) - Number(y[2]))[0];
+  const hi = highs.sort((x, y) => x[1] - y[1] || Number(x[2]) - Number(y[2]))[0];
+  const exclusive = (lo && !lo[2]) || (hi && !hi[2]);
+  if (lo && hi && exclusive && (lo[1] > hi[1] || (lo[1] === hi[1] && !(lo[2] && hi[2])))) bad(`no value lies between its ${lo[0]} ${lo[1]} and its ${hi[0]} ${hi[1]}, so no value fits.`, "widen the bounds: above and below leave out their own value");
 }
 
 /**

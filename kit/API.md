@@ -17,12 +17,12 @@ A type is a string: `"f64" "f32" "bool" "str" "null" "void" "sampler"` (a handle
 ```js
 export const <dialect> = defineDialect({
   name: "<name>",                                // required: your language's name
-  numberType: "f64",                             // required: the type of a bare number literal
+  numberType: "f64",                             // required with `slots`: the type of a bare number literal
   types: {
     <vec>: vector(<dims>, "f64"),                // built in a lambda as <vec>(x, y); read .x .y; nominal. <dims>: how many components your spec needs
     <unit>: scalar("f64", { note: "<what it measures>" }),  // nominal: compares with itself only, no arithmetic
   },
-  spaces: { <space>: { pure: true } },           // required: where lambdas run (docs/effects.md for the other kind)
+  spaces: { <space>: { pure: true } },           // required with `slots`: where lambdas run (docs/effects.md for the other kind)
   objects: {                                     // handles a lambda reads members from
     Math: { label: "Math", members: {
       min: { fn: { params: ["f64", "f64"], rest: "f64", returns: "f64" } },
@@ -36,8 +36,8 @@ export const <dialect> = defineDialect({
             spell: { js: { call: "<fn>($0, $1)", prelude: "const <fn> = (<a>, <b>) => <plain JS>;" } } },
   },
   library: { <fn>: { fn: "(<a>) => <body>" } },  // operations written as lambda source
-  targets: { js: { accepts: "*", compare: exact() } },   // required; every accepting target spells every intrinsic
-  slots: {                                       // required: the calling convention of each kind of lambda
+  targets: { js: { accepts: "*", compare: exact() } },   // required with `slots`; every accepting target spells every intrinsic
+  slots: {                                       // the calling convention of each kind of lambda; none, no lambdas
     <slot>: { params: ["<type1>", "<type2>"], returns: "<type>", space: "<space>" },
     <heavySlot>: { params: ["<type>"], returns: list("<type>", <max>), space: "<space>", tier: "cpu" },   // the CPU tier (below)
     <slot2>: (ref, program, state) => ({ params: [object(`a row of ${ref.on}`, state.<members>)], returns: "infer", space: "<space>" }),
@@ -49,10 +49,11 @@ export const <dialect> = defineDialect({
     return { objects: { <Params>: { members } }, state: { <decl>: "<type>" } };   // state: optional, one field per declaration (below)
   },
   state: { <field>: "<type>" },                  // optional: the run's state, what text(state) is handed
-  text(state) { … },                             // required: your host's screen as characters, for a model
+  text(state) { … },                             // required with `slots` or `state`: your host's screen as characters, for a model
 });
 ```
 
+- **A language with no lambdas and no run is `defineDialect({ name: "<name>" })`.** Declare no `slots` (`slots: {}` is the same as leaving it out) and `numberType`, `spaces`, `targets` and `text` may go too: its `numberType` is `"f64"`, and its `text` is `""` (it has no screen and no state; its Program, as written, is what a model reads). A `lambda(<convention>)` argument in its Grammar is then D009, since no convention exists. Declaring any `slots` makes `numberType`, `spaces`, `targets` and `text` required again (D001, D020), as does declaring a `state`.
 - **`types` declares each vector or scalar once; everywhere else names it.** In `state`, a port's `type`, a slot's params or a member, write `"<vec>"` (the key), never `vector(…)` or `scalar(…)` inline: `vector(…)` inline in `state` (also inside `struct` or `list`) is D023, an inline `scalar(…)` where a type is named is D002, and an input's `type: vector(…)` is D027. A port whose seam is a point or vector (`point2@<frame>`, `vec2@<frame>`) while `types` has no vector of its dims is D027 too (its fix names the line to add).
 - **A condition is a bool, always.** An `if`, ternary or loop test, and an operand of `!`, `&&` or `||` in a test, must be a bool: a number, string, vector or optional there is L003, and its tip writes the explicit form (`m == null` / `m != null` for an optional, `n !== 0` for a number, `s !== ""` for a string). There is no option to turn this off, and no `conditions` key (an unknown Dialect key).
 - **Most other strictness is off until you turn it on.** Your spec probably refuses things the kit accepts by default. The options: `vector(…, { multiply: "scalar" })` (vector × vector is L003), a convention's `body: "block"` (L012), an object's `rejected: { member: { message, fix } }` (L002), and `helpers: { check: "all" }` (otherwise a helper nobody calls is not checked at all). Always on: a value-returning lambda returns on every path. Read [docs/strictness.md](docs/strictness.md) whenever your spec refuses something in a lambda: it also lists what the kit cannot refuse, which you report as a gap.
@@ -123,12 +124,12 @@ export const <builder> = defineGrammar(<dialect>, {
 **Arguments.**
 
 - `name(ns)` declares a name. It is unique across the **whole Program** (B002), unless `name(ns, { within: "<construct>" })` makes it unique within each `<construct>` instance ([docs/names.md](docs/names.md)). It must be a JavaScript identifier (`_x` and `h$t` pass; `9jet` is B004), and no option narrows that. The root's opening name, the Program's own, may be any non-empty string.
-- `ref(ns)` names a declared one, earlier or later (B003, with a did-you-mean).
-- `data(shape)` is a value of a shape (B004). Shapes: `"number" "string" "boolean" "string[]" "number[]"`, an object of shapes (`"key?"` optional), `oneOf(…)`, `enumOf([...])`, `recordOf(shape)`, `listOf(shape)`, with `ref` and `lambda` allowed inside. A number takes bounds, also inside a shape: `data("number", { min: <min>, max: <max>, whole: true })` (bounds from your spec). `Infinity` and `NaN` are B004. **The record** holds the value as written, keys as you named them (an omitted `"key?"` is absent): `{ <field>: <v> }` for `args: [data({ <field>: "number" })]`. With `once`, `record.<slot>` is that object; without, a list of one per call; after `name(<ns>)`, `record.<slot>.<ns>` is that object (more arguments after the name make a list of them).
+- `ref(ns)` names a declared one, earlier or later (B003, with a did-you-mean). **A `ref` may also sit inside a `data` shape, at any depth**: `data({ <field1>: ref("<ns>"), <field2>: "string" })`, `data(listOf(ref("<ns>")))`, `oneOf(…)`. That is how one argument names a thing and something of it (a part and its port), or a list of things, and it resolves forward with the same B003 and did-you-mean, so nothing needs a text address you check by hand or a declare-before-use rule.
+- `data(shape)` is a value of a shape (B004). Shapes: `"number" "string" "boolean" "string[]" "number[]"`, an object of shapes (`"key?"` optional), `oneOf(…)`, `enumOf([...])`, `recordOf(shape)`, `listOf(shape)`, with `ref` and `lambda` allowed inside. A number takes bounds, also inside a shape: `data("number", { min: <min>, max: <max>, whole: true })` (bounds from your spec); `min` and `max` allow their own value, and `above: <n>` and `below: <n>` do not (`data("number", { above: 0 })` is positive; a value on the bound is B004). `Infinity` and `NaN` are B004. **The record** holds the value as written, keys as you named them (an omitted `"key?"` is absent): `{ <field>: <v> }` for `args: [data({ <field>: "number" })]`. With `once`, `record.<slot>` is that object; without, a list of one per call. After `name(<ns>)`, `record.<slot>` is an object keyed by the declared names (the key is the name you wrote, not `<ns>`); each value is the one argument after the name if there is exactly one spec, else the list of the arguments after it, and always a list when that argument is `rest(…)`, even for one value or none (see [docs/record.md](docs/record.md)).
 - `lambda(convention)` is a Runtime Lambda. It also accepts a top-level helper's name or source text; nothing requires an arrow written in place.
-- `opt(spec)` and `rest(spec)` go last. `rest(spec)` is for a decl slot only: an opening argument is one value under one record key, so `opens` refuses it (D019). An opening argument's spec takes `{ as: "key" }` last to name its record key.
+- `opt(spec)` and `rest(spec)` go last. `rest(spec)` takes no values by default; `rest(spec, { min: 1 })` needs at least one (B004, saying how many). `rest(spec)` is for a decl slot only: an opening argument is one value under one record key, so `opens` refuses it (D019). An opening argument's spec takes `{ as: "key" }` last to name its record key.
 
-**Slot options:** `once`, `required`, `as` (the record key), `check(call, ctx)`. Your checks report with `ctx.error(code, message, { tip, arg, suggest, fix })`; the code is one letter of your own and three digits (not `B C D H J K L N P S U V W`, which the kit keeps; `ctx.error` with one throws). `fix` prints as `fix: write <fix>`, so put advice in `tip`. Read [docs/codes.md](docs/codes.md) before you write checks, or when a code is new to you.
+**Slot options:** `once`, `required`, `as` (the record key), `check(call, ctx)`. Your checks report with `ctx.error(code, message, { tip, arg, suggest, fix, at })` (`at: { slot: "<slot>", name: "<declared name>" }` places the error at that call of the Program, `index: <n>` in place of `name` for a slot with no `name()`; without it a construct's error lands on the Program's opening line); the code is one letter of your own and three digits (not `B C D H J K L N P S U V W`, which the kit keeps; `ctx.error` with one throws). `fix` prints as `fix: write <fix>`, so put advice in `tip`. Read [docs/codes.md](docs/codes.md) before you write checks, or when a code is new to you.
 
 **The record** is what `.build()` returns, and what checks, `environment`, `init` and conventions read. The Program below builds to a record of this shape:
 

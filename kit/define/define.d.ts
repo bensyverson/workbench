@@ -94,9 +94,11 @@ export interface ObjectDef {
 
 export interface DialectDef {
   name: string;
-  numberType: "f32" | "f64";
+  /** Required with `slots`; a data-only Dialect (no lambdas) leaves it out, and it is "f64". */
+  numberType?: "f32" | "f64";
   types?: Record<string, Tagged>;
-  spaces: Record<string, SpaceDef>;
+  /** Required with `slots`; left out, there are none. */
+  spaces?: Record<string, SpaceDef>;
   objects?: Record<string, ObjectDef>;
   globals?: Record<string, TypeDef>;
   intrinsics?: Record<string, IntrinsicDef>;
@@ -104,15 +106,18 @@ export interface DialectDef {
   conversions?: Record<string, "f32" | "f64">;
   list?: Record<string, unknown>;
   queries?: string[];
-  targets: Record<string, { accepts: "*" | string[]; compare: ExactTag | ToleranceTag }>;
-  slots: Record<string, ConventionDef | ConventionFn>;
+  /** Required with `slots`; left out, there are none. */
+  targets?: Record<string, { accepts: "*" | string[]; compare: ExactTag | ToleranceTag }>;
+  /** The slot conventions lambdas run under; left out, the language has no lambdas. */
+  slots?: Record<string, ConventionDef | ConventionFn>;
   /** What a constant may call: `"pure"` lets it call a pure helper; `"none"`, the default, forbids every call. */
   constants?: { calls: ConstantCalls };
   environment?: (program: Record<string, any>) => EnvironmentAddition;
   /** What a helper may do: reads only. Absent, a read of each instance space's object. */
   helpers?: { may?: string[]; check?: HelperCheck };
   /** The text view: the Dialect's screen and state as characters, sized for a model. What `state` is, the Dialect says. Required (D020). */
-  text: (state: any) => string;
+  /** The text view; required beside `state`. A Dialect with no state may leave it out, and its text is "". */
+  text?: (state: any) => string;
   /**
    * The RUN's state: the shape of the value `text(state)` and the UI's views are handed. Not a Grammar construct's build-time state.
    * A plain object of member types in this Dialect's vocabulary ("f64", "bool", "str", a declared vector or scalar, enumOf, opt, list(of, max)); write a nested object as struct({ … }). Optional; malformed is D023.
@@ -270,7 +275,11 @@ export interface CheckContext {
  * the tip, the argument it is about (a did-you-mean against `suggest` when that argument is a string), and a
  * mechanical replacement (the tip defaults to `write <fix>`).
  */
-export interface ErrorOptions { tip?: string; arg?: number | Array<string | number>; suggest?: string[]; fix?: string }
+export interface ErrorOptions {
+  tip?: string; arg?: number | Array<string | number>; suggest?: string[]; fix?: string;
+  /** A construct's or slot's check only: place the error at a call of the Program being checked, instead of the construct's opening call (a slot's own check: instead of its call). `slot` is the call's slot; `name` picks the call whose name() argument is that name, `index` its position among that slot's calls (the first by default). No such call throws. */
+  at?: { slot: string; name?: string; index?: number };
+}
 
 export interface SlotDef {
   kind: "decl" | "unit";

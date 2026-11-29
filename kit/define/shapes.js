@@ -84,7 +84,7 @@ function describeShape(shape) {
   const t = tagged(shape);
   if (t?.[TAG] === "data") {
     const o = /** @type {Record<string, unknown>} */ (t.opts ?? {});
-    const bounds = ["min", "max", "whole"].filter((k) => o[k] !== undefined).map((k) => `${k}: ${o[k]}`);
+    const bounds = ["min", "above", "max", "below", "whole"].filter((k) => o[k] !== undefined).map((k) => `${k}: ${o[k]}`);
     return `${describeShape(t.shape)}${bounds.length ? ` (${bounds.join(", ")})` : ""}`;
   }
   return t ? String(t[TAG]) : "a value";
@@ -109,7 +109,7 @@ function recordPicksOther(alts, hit, path, key) {
  * @returns {unknown}
  */
 export function matchShape(shape, v, path, out, key) {
-  const fail = (/** @type {string} */ m) => { out.errors.push({ code: "B004", path, message: `${where(path)}: ${m}` }); return v; };
+  const fail = (/** @type {string} */ m, /** @type {string} */ tip = "") => { out.errors.push({ code: "B004", path, message: `${where(path)}: ${m}`, ...(tip ? { tip } : {}) }); return v; };
   if (typeof shape === "string") {
     const ok = shape === "number" ? typeof v === "number" : shape === "string" ? typeof v === "string" : shape === "boolean" ? typeof v === "boolean"
       : Array.isArray(v) && v.every((x) => typeof x === (shape === "string[]" ? "string" : "number"));
@@ -180,7 +180,9 @@ export function matchShape(shape, v, path, out, key) {
       const o = /** @type {Record<string, unknown> | undefined} */ (/** @type {T.DataTag} */ (s).opts);
       if (refusals(out).length > before || typeof v !== "number" || !o) return made;
       if (typeof o.min === "number" && !(v >= o.min)) return fail(`${v} is below its min, ${o.min}`);
+      if (typeof o.above === "number" && !(v > o.above)) return fail(`${v} is not above ${o.above}`, `give a value above ${o.above}`);
       if (typeof o.max === "number" && !(v <= o.max)) return fail(`${v} is above its max, ${o.max}`);
+      if (typeof o.below === "number" && !(v < o.below)) return fail(`${v} is not below ${o.below}`, `give a value below ${o.below}`);
       if (o.whole === true && !Number.isInteger(v)) return fail(`${v} is not a whole number (whole: true)`);
       return made;
     }

@@ -369,7 +369,7 @@ test("LOAD names a file in the hand-in, never hooks.js or a kit file", async () 
   assert.equal(d.file, "helper.js");
   assert.equal(d.line, 2);
   // A throw from inside kit/define (a definition refused) is placed at the call in the hand-in's file.
-  const k = only(await check("maze", [['import { maze } from "./maze.grammar.js";', 'import { maze } from "./maze.grammar.js";\nimport { defineDialect } from "kit/define";\ndefineDialect({ name: "x" });']]), "LOAD");
+  const k = only(await check("maze", [['import { maze } from "./maze.grammar.js";', 'import { maze } from "./maze.grammar.js";\nimport { defineDialect } from "kit/define";\ndefineDialect({ name: "x", state: { n: "f64" } });']]), "LOAD");
   assert.equal(k.file, "maze.ui.js");
   assert.equal(k.line, 4);
   // A syntax error's stack names no file (Node prints the location on stderr only), so it is the UI file, line 1.

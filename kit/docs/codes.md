@@ -24,12 +24,13 @@ Every diagnostic carries a tip or a fix: read it before guessing.
 
 ## Your own checks
 
-Report with `ctx.error(code, message, { tip, arg, suggest, fix })`:
+Report with `ctx.error(code, message, { tip, arg, suggest, fix, at })`:
 
 - **`code`**: one letter of your own and three digits. `B C D H J K L N P S U V W` are reserved, and `ctx.error` with one throws.
 - **`arg`**: an argument's position, or a path into it.
 - **`fix`**: code to write instead. It prints as `fix: write <fix>`, so put advice in `tip`, not `fix`.
 - **`tip`**: advice. The checker prints it on the same `fix:` line when there is no `fix`. With neither, the line reads `fix: no fix given: …`.
-- **`suggest`**: a list of names. It appends its own "Did you mean 'x'?"; don't write one.
+- **`suggest`**: a list of names. It appends ` Did you mean '<name>'?` (a leading space, no full stop of its own, so end your message with one) when the string at `arg` is close to one of them: within about a third of its length by edit distance, **comparing the whole string**. So `suggest` only helps when the argument is the name itself; for an address like `"<part>.<port>"`, split it and call `didYouMean(<piece>, <names>)` (exported from `"kit/define"`; it returns that same sentence with its leading space, or `""` when nothing is close) in your message, with no `suggest`.
+- **`at`**: `{ slot: "<slot>", name: "<declared name>" }` places the error at the call of that slot whose `name()` argument is that name; `{ slot: "<slot>", index: <n> }` at the nth call of the slot (the first when neither is given). It reads the Program the check belongs to, so a construct's check can point at the call at fault, and a call that is not there throws. Without `at`, a construct's or root's error lands on the line that opens it, and a slot's on its own call.
 
-A slot's `check(call, ctx)` runs at the call. A construct's `check(record, ctx)` runs at `.check()`/`.build()`; the root's sees `units`. A root check cannot point at a helper or constant: its errors land on the export line.
+A slot's `check(call, ctx)` runs at the call. A construct's `check(record, ctx)` runs at `.check()`/`.build()`; the root's sees `units`. A root check cannot point at a helper or constant (`at` names a slot's call, not a unit): without `at` its errors land on the line that opens the Program.

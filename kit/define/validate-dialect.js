@@ -19,7 +19,9 @@ export const VECTOR_MULTIPLY = Object.freeze(["componentwise", "scalar"]);
 /** What a convention's `body` may say: a block, never an expression. */
 export const BODY = Object.freeze(["block"]);
 export const CONSTANT_CALLS = Object.freeze(["none", "pure"]);
-const DIALECT_REQUIRED = Object.freeze(["name", "numberType", "spaces", "targets", "slots"]);
+const DIALECT_REQUIRED = Object.freeze(["name"]);
+/** What a Dialect that declares slot conventions (a language with lambdas) must also say; a data-only Dialect says none of it. */
+const LAMBDA_REQUIRED = Object.freeze(["numberType", "spaces", "targets"]);
 const INTRINSIC_KEYS = Object.freeze(["params", "returns", "numeric", "componentwise", "ref", "spell", "minArgs", "rest"]);
 const QUERIES = Object.freeze(["filter", "find", "some", "every", "reduce"]);
 /** What a convention's `tier` may say: Bench (the default) or the CPU tier. */
@@ -119,8 +121,9 @@ function checkRejected(n, v, path, out) {
 export function validateDialect(def) {
   /** @type {Problem[]} */
   const out = [];
-  if (!isPlainObject(def)) return [{ code: "D011", path: [], message: `defineDialect takes one object, not ${describe(def)}.`, tip: "write defineDialect({ name, numberType, spaces, targets, slots, … })" }];
-  checkKeys(def, DIALECT_KEYS, DIALECT_REQUIRED, [], "defineDialect", out);
+  if (!isPlainObject(def)) return [{ code: "D011", path: [], message: `defineDialect takes one object, not ${describe(def)}.`, tip: "write defineDialect({ name }) for data only, or defineDialect({ name, numberType, spaces, targets, slots, … })" }];
+  const lambdas = isPlainObject(def.slots) && Object.keys(def.slots).length > 0;
+  checkKeys(def, DIALECT_KEYS, lambdas ? [...DIALECT_REQUIRED, ...LAMBDA_REQUIRED] : DIALECT_REQUIRED, [], "defineDialect", out);
   out.push(...checkDataFiles(def));
   if ("name" in def && !(typeof def.name === "string" && def.name.length > 0)) out.push({ code: "D011", path: ["name"], message: "name must be a non-empty string.", tip: `name: "data"` });
   if ("numberType" in def && def.numberType !== "f32" && def.numberType !== "f64") out.push({ code: "D002", path: ["numberType"], message: `numberType must be "f32" or "f64", not ${describe(def.numberType)}.`, tip: `numberType: "f64"` });
@@ -137,8 +140,8 @@ export function validateDialect(def) {
       if ("calls" in def.constants && !CONSTANT_CALLS.includes(/** @type {any} */ (def.constants.calls))) out.push({ code: "D011", path: ["constants", "calls"], message: `constants.calls must be ${listed([...CONSTANT_CALLS])}, not ${describe(def.constants.calls)}.`, tip: `calls: "pure" lets a constant call a pure helper` });
     }
   }
-  // Every Dialect has a text view: what a model reads of its screen and state (architecture synthesis §3.3).
-  if (typeof def.text !== "function") out.push({ code: "D020", path: ["text"], message: def.text === undefined ? "a Dialect needs text(state), its text view: its screen and state as characters, sized for a model." : `text must be a function of the Dialect's state, not ${describe(def.text)}.`, tip: "text(state) { return `…`; }, where state is what your Dialect's host shows (fields: a frame; data: a table)" });
+  // A Dialect with a run has a text view: what a model reads of its screen and state (architecture synthesis §3.3). One with no state has no screen to read, so its text may be left out.
+  if (typeof def.text !== "function" && !(def.text === undefined && def.state === undefined && !lambdas)) out.push({ code: "D020", path: ["text"], message: def.text === undefined ? "a Dialect needs text(state), its text view: its screen and state as characters, sized for a model." : `text must be a function of the Dialect's state, not ${describe(def.text)}.`, tip: "text(state) { return `…`; }, where state is what your Dialect's host shows (fields: a frame; data: a table)" });
   if (def.environment !== undefined && typeof def.environment !== "function") out.push({ code: "D011", path: ["environment"], message: "environment must be a function of the program record.", tip: "environment(program) { return { objects, globals }; }" });
 
   if (def.params !== undefined) checkParams(def.params, objects, out);

@@ -94,6 +94,20 @@ export function defineGrammar(dialect, def) {
 }
 
 /**
+ * The call a check's `ctx.error(…, { at })` names, in the instance the check belongs to: the call of `at.slot` whose
+ * name() argument is `at.name`, or its `at.index`th call (the first when neither is given). A name or index that
+ * matches no call is a mistake in the check, so it throws.
+ * @param {Instance} inst @param {{ slot: string, name?: string, index?: number }} at @param {string} code
+ * @returns {{ file: string, loc: Loc }}
+ */
+function callAt(inst, at, code) {
+  const calls = inst.calls.filter((c) => c.slot === at.slot);
+  const hit = at.name !== undefined ? calls.find((c) => c.args[0] === at.name) : calls[at.index ?? 0];
+  if (!hit) throw new Error(`${code}: ctx.error's at names no call: ${instanceName(inst)} has no .${at.slot} call ${at.name !== undefined ? `named '${at.name}'` : `at index ${at.index ?? 0}`}`);
+  return hit;
+}
+
+/**
  * A host's mistake in `.check(options)` / `.build(options)` throws: it is not the Program's.
  * @param {unknown} o
  */
@@ -371,7 +385,7 @@ class Program {
     const s = inst.construct.def.slots[slot];
     const refused = () => this.diagnostics.slice(before).some((d) => d.severity === "error");
     if (!refused() && typeof s.check === "function") {
-      s.check({ slot, args: call.args }, this.context(at, call.args, this.record()));
+      s.check({ slot, args: call.args }, this.context(at, call.args, this.record(), inst));
     }
     // A param's declared value is held to its own declaration, as run() holds a host value; a Dialect's check
     // that refused the call already (fields' F001 for a value outside its range) says it more precisely.
@@ -385,15 +399,17 @@ class Program {
   /**
    * The `ctx` a check receives.
    * @param {{ file: string, loc: Loc }} at @param {unknown[]} args @param {Record<string, unknown>} program
+   * @param {Instance} inst  the instance the check belongs to, whose calls `ctx.error`'s `at` names
    */
-  context(at, args, program) {
+  context(at, args, program, inst) {
     return {
       program,
       state: undefined,
       /** @param {string} code @param {string} message @param {T.ErrorOptions | string} [o]  options, or a tip */
       error: (code, message, o = {}) => {
         const d = dialectError("check", code, message, typeof o === "string" ? { tip: o } : o, args);
-        this.diagnostics.push({ ...d, loc: at.loc, range: [0, 0], file: at.file });
+        const place = typeof o === "object" && o.at !== undefined ? callAt(inst, o.at, code) : at;
+        this.diagnostics.push({ ...d, loc: place.loc, range: [0, 0], file: place.file });
       },
     };
   }
@@ -501,7 +517,7 @@ class Program {
         if (!known.includes(r.value)) this.diagnostics.push(diag("B003", `${what}${call.slot === "(opens)" ? "" : `, .${call.slot}`}: ${where(r.path)}: there is no ${r.ns} '${r.value}'${within}.${didYouMean(r.value, known)}`, known.length ? `name one of: ${known.join(", ")}` : `declare ${an(r.ns)} first${within}`, { file: call.file, loc: call.loc }));
       }
     }
-    if (typeof c.def.check === "function") c.def.check(inst === this.root ? seen : recordOf(inst), this.context(at, [], seen));
+    if (typeof c.def.check === "function") c.def.check(inst === this.root ? seen : recordOf(inst), this.context(at, [], seen, inst));
   }
 
   /**

@@ -145,7 +145,10 @@ export function matchArgs(specs, args) {
   for (const spec of specs) {
     if (spec[TAG] === "rest") {
       const inner = /** @type {T.Tagged} */ (tagged(/** @type {T.RestTag} */ (spec).spec));
+      const first = i;
       for (; i < args.length; i++) made.push(matchArg(inner, args[i], i, out));
+      const least = /** @type {{ min?: unknown }} */ (/** @type {T.RestTag} */ (spec).opts ?? {}).min;
+      if (typeof least === "number" && i - first < least) out.errors.push({ code: "B004", path: [first], message: `the last argument takes at least ${least} value${least === 1 ? "" : "s"}, got ${Math.max(0, i - first)}`, tip: `pass at least ${least} value${least === 1 ? "" : "s"} where rest() is` });
       break;
     }
     if (spec[TAG] === "opt") {

@@ -73,10 +73,14 @@ export function lambda(...a) {
   const [rest, as, opts] = splitAs(a);
   return { [TAG]: "lambda", convention: rest[0], count: rest.length, as, opts };
 }
-/** @param {...unknown} a @returns {T.RestTag} */
+/**
+ * `rest(spec, { min?, as? })`: a spec is never a plain object, so a trailing plain object after it is the options.
+ * @param {...unknown} a @returns {T.RestTag}
+ */
 export function rest(...a) {
-  const [r, as, opts] = splitAs(a);
-  return { [TAG]: "rest", spec: r[0], count: r.length, as, opts };
+  const opts = a.length > 1 && isOptions(a.at(-1)) ? /** @type {Record<string, unknown>} */ (a.at(-1)) : undefined;
+  const r = opts ? a.slice(0, -1) : a;
+  return { [TAG]: "rest", spec: r[0], count: r.length, as: /** @type {any} */ (opts)?.as, opts };
 }
 /** @param {...unknown} of @returns {T.OneOfTag} */
 export const oneOf = (...of) => ({ [TAG]: "oneOf", of });
