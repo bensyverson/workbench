@@ -34,11 +34,29 @@ export const OBJECT_PROBES = Object.freeze(["constructor", "valueOf", "toString"
 /** The bounds a number shape takes in data("number", { … }). */
 const BOUNDS = Object.freeze(["min", "above", "max", "below", "whole"]);
 /** The keys a spec's trailing options object may hold, by spec; any other spec takes only `as`. */
-const SPEC_OPTIONS = /** @type {Record<string, string[]>} */ ({ name: ["as", "within"], data: ["as", ...BOUNDS], ref: ["as", "kind", "use"], rest: ["as", "min"] });
+const SPEC_OPTIONS = /** @type {Record<string, string[]>} */ ({ name: ["as", "within"], data: ["as", ...BOUNDS], ref: ["as", "kind", "use", "tip"], rest: ["as", "min"] });
 /** The namespace the kit fills from a Dialect's ports.in, which ref("in") names. */
 export const INPUTS_NS = "in";
 /** What `ref(ns, { use })` may say: each declared name of the namespace is used exactly once through such a ref, or at most once. */
 export const REF_USES = Object.freeze(["once", "atMostOnce"]);
+
+/**
+ * The fix line a Grammar gives a namespace's B019 in its own words: the `tip` of the first ref of it that says
+ * `use: "once"` with one (a B018 takes the tip of the ref the second use was written through).
+ * @param {Record<string, any>} cs @param {Record<string, unknown>} shapes
+ * @returns {Map<string, string>}
+ */
+export function useTips(cs, shapes) {
+  /** @type {Map<string, string>} */
+  const out = new Map();
+  for (const c of Object.values(cs)) {
+    for (const specs of [c.opens, ...Object.values(isPlainObject(c.slots) ? c.slots : {}).map((s) => /** @type {any} */ (s)?.args)]) refsIn(specs, shapes, (r) => {
+      const o = isPlainObject(r.opts) ? r.opts : {};
+      if (typeof r.ns === "string" && o.use === "once" && typeof o.tip === "string" && !out.has(r.ns)) out.set(r.ns, o.tip);
+    });
+  }
+  return out;
+}
 
 /**
  * The namespaces some ref of the Grammar counts the uses of, each "once" when any ref of it says so (then a name
@@ -87,15 +105,33 @@ export function ownMethods(cs, name) {
 }
 
 /**
- * Every namespace a spec list declares into with name(ns), walking shapes too.
+ * What an opt() or rest() holds: its one spec. @param {unknown} spec @returns {unknown}
+ */
+const heldBy = (spec) => { const t = /** @type {any} */ (tagged(spec)); return t?.[TAG] === "opt" ? t.of : t?.[TAG] === "rest" ? t.spec : undefined; };
+
+/**
+ * Whether an opt() or rest() holds itself, directly or through others: no argument could be read through it.
+ * @param {unknown} spec
+ */
+function holdsItself(spec) {
+  const seen = new Set();
+  for (let s = spec; kindOf(s) === "opt" || kindOf(s) === "rest"; s = heldBy(s)) { if (seen.has(s)) return true; seen.add(s); }
+  return false;
+}
+
+/**
+ * Every namespace a spec list declares into with name(ns), through opt() and rest() (one that holds itself, which is
+ * D036, declares nothing).
  * @param {unknown[]} specs @param {string} construct
  * @param {Set<string>} into
  */
 function declared(specs, construct, into) {
-  for (const s of specs) {
+  for (const spec of specs) {
+    const seen = new Set();
+    let s = spec;
+    for (; (kindOf(s) === "opt" || kindOf(s) === "rest") && !seen.has(s); s = heldBy(s)) seen.add(s);
     const t = tagged(s);
     if (t?.[TAG] === "name") into.add(typeof t.ns === "string" ? t.ns : construct);
-    if (t?.[TAG] === "rest" || t?.[TAG] === "opt") declared([/** @type {any} */ (t).spec ?? /** @type {any} */ (t).of], construct, into);
   }
 }
 
@@ -161,6 +197,9 @@ function checkSeams(dialect, cs, shapes, programNs, out) {
       const use = isPlainObject(r.opts) ? r.opts.use : undefined;
       if (use !== undefined && !REF_USES.includes(/** @type {string} */ (use))) out.push({ code: "D011", path: /** @type {Array<string | number>} */ (path), message: `ref("${String(r.ns)}", { use }): use is "once" or "atMostOnce", not ${describe(use)}.`, tip: `ref("${String(r.ns)}", { use: "once" })` });
       else if (use !== undefined && !programNs.has(/** @type {string} */ (r.ns))) out.push({ code: "D011", path: /** @type {Array<string | number>} */ (path), message: `ref("${String(r.ns)}", { use }): no name("${String(r.ns)}") of this Grammar declares ${an(String(r.ns))}, so the kit cannot count its uses.`, tip: `remove use, or declare the names with a slot: args: [name("${String(r.ns)}"), …]` });
+      const tip = isPlainObject(r.opts) ? r.opts.tip : undefined;
+      if (tip !== undefined && !(typeof tip === "string" && tip.trim() !== "")) out.push({ code: "D011", path: /** @type {Array<string | number>} */ (path), message: `ref("${String(r.ns)}", { tip }): tip is the fix line as a string, not ${describe(tip)}.`, tip: `ref("${String(r.ns)}", { use: "once", tip: "<what to do about a name used twice or never>" })` });
+      else if (tip !== undefined && use === undefined) out.push({ code: "D011", path: /** @type {Array<string | number>} */ (path), message: `ref("${String(r.ns)}", { tip }): tip is said with a B018 or B019, so it goes beside use.`, tip: `ref("${String(r.ns)}", { use: "once", tip: "<…>" }), or remove tip` });
       if (kind === undefined) return;
       if (r.ns !== INPUTS_NS) out.push({ code: "D031", path: /** @type {Array<string | number>} */ (path), message: `ref("${String(r.ns)}", { kind }): only ref("in") takes a kind, which asks for Event or value inputs.`, tip: `remove kind, or write ref("in", { kind: "event" })` });
       else if (!INPUT_KINDS.includes(/** @type {string} */ (kind))) out.push({ code: "D031", path: /** @type {Array<string | number>} */ (path), message: `ref("in", { kind }): kind is "event" or "value", not ${describe(kind)}.`, tip: 'ref("in", { kind: "event" })' });
@@ -445,7 +484,8 @@ function checkSpec(spec, cx, path, where, out, inner) {
       return;
     case "opt": case "rest": {
       const of = s[TAG] === "opt" ? /** @type {T.OptTag} */ (s).of : /** @type {T.RestTag} */ (s).spec;
-      if (inner || kindOf(of) === "opt" || kindOf(of) === "rest") bad(`${s[TAG]}() cannot hold another opt() or rest().`, `${s[TAG]}(data("string"))`);
+      if (holdsItself(s)) out.push({ code: "D036", path, message: `${where}: this ${s[TAG]}() holds itself.`, tip: `${s[TAG]}() takes one argument spec, such as ${s[TAG]}(data("string")): build each spec anew rather than setting one inside itself` });
+      else if (inner || kindOf(of) === "opt" || kindOf(of) === "rest") bad(`${s[TAG]}() cannot hold another opt() or rest().`, `${s[TAG]}(data("string"))`);
       else if (s[TAG] === "rest" && /** @type {T.RestTag} */ (s).count !== 1) bad("rest() takes one argument spec.", `rest(data("string"))`);
       else if (s[TAG] === "rest" && isPlainObject(s.opts) && s.opts.min !== undefined && !(typeof s.opts.min === "number" && Number.isInteger(s.opts.min) && s.opts.min >= 1)) bad(`rest()'s min must be a whole number of at least 1, not ${describe(s.opts.min)}.`, `rest(data("string"), { min: 1 })`);
       else if (kindOf(of) === "name") bad(`${s[TAG]}(name()) would declare a name only sometimes.`, "declare names with a required name() argument");

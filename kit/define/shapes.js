@@ -11,7 +11,7 @@ import { an } from "./codes.js";
 /**
  * @typedef {object} Found
  * @property {Array<{ code: string, path: Array<string | number>, message: string, lambda?: LambdaAt, severity?: "warning", tip?: string, finite?: true, value?: number, kind?: true, shape?: string, deep?: true }>} errors  errors, and warnings that do not refuse the call; `finite` marks a number that is not finite (`value`), which still fits its shape's type; `kind` a value of another kind than the shape (a number where an object goes); `shape` the innermost named shape the error was found in; `deep` a value nested past its named shape's depth
- * @property {Array<{ ns: string, value: string, path: Array<string | number>, kind?: string, use?: string }>} refs  `kind`: what ref("in", { kind }) asks for; `use`: what ref(ns, { use }) says of how often a name is used
+ * @property {Array<{ ns: string, value: string, path: Array<string | number>, kind?: string, use?: string, tip?: string }>} refs  `kind`: what ref("in", { kind }) asks for; `use`: what ref(ns, { use }) says of how often a name is used; `tip`: the Grammar's own fix line for a use the kit refuses (B018)
  * @property {Array<{ shape: string, path: Array<string | number> }>} nodes  each value of a named shape, parents before children, in the order matched; a value matched under several names at one place (a oneOf's branch, a name that is another) is one node, of the innermost name
  * @property {Array<{ convention: string, src: string, ast: ArrowFunctionExpression, path: Array<string | number>, key?: string, given: "function" | "text" }>} lambdas  `given`: whether the value was a function or its source text
  */
@@ -24,19 +24,59 @@ import { an } from "./codes.js";
 /** @returns {Found} */
 export const found = () => ({ errors: [], refs: [], lambdas: [], nodes: [] });
 
+/** How many characters of one form a oneOf's misfit shows, when it lists its forms. */
+const FORM_WIDTH = 60;
+
 /** How deep one named shape nests at most, whatever its own `depth` says: a JavaScript value can hold itself. */
 export const DEPTH_CEILING = 64;
 
 /**
- * What a match carries down: the Grammar's named shapes (`shapes`), the named values the match is inside, outermost
- * first (`trail`), each named value matched so far, by its name, trail and place (`memo`: a oneOf whose branches all
- * hold a shape would otherwise match every nested value once per branch, per level), and `shallow` while only a
- * value's own level is asked about, when a named shape inside it fits whatever it holds.
- * @typedef {{ shapes: Record<string, unknown>, trail: Array<{ name: string, value: unknown }>, memo: Map<string, { o: Found, value: unknown }>, shallow: boolean }} Env
+ * How deep a value nests at most, counted in the shapes on the way down to it from its argument's spec: every shape
+ * name, object, list, record, oneOf and data() is one. The per-name ceiling alone lets shapes that hold each other in
+ * a ring nest to 64 times their number, and the matcher goes down one call per shape, so this count is what bounds
+ * its stack, whatever a Grammar spends per level. V8's default stack overflows from 1,090 shapes down with cold code
+ * (kit/define/README.md, "Depth", has the measurement), so this is half of that.
+ */
+export const NESTING_CEILING = 512;
+
+/**
+ * One named value the match is inside: `at` is its path's length (the trail's values lie on one path, so two of one
+ * length are at one place).
+ * @typedef {{ name: string, value: unknown, at: number }} Step
+ */
+
+/**
+ * What matching one named value asked of the trail above it, gathered while it is matched, so that the match can
+ * stand under another trail that answers the same. Counts are as the trail it was matched under counts them.
+ * @typedef {object} Asked
+ * @property {number} at  the path's length at the value
+ * @property {Map<string, number>} most  per name, the deepest a value of it inside was found, and passed
+ * @property {number} steps  the most shapes down that a value inside was found at, and passed
+ * @property {Set<string>} refused  the names a value inside was refused as too deep under
+ * @property {boolean} refusedSteps  whether a value inside was refused as past the nesting ceiling
+ * @property {number} heldBy  the lowest place in the trail that held a value inside (Infinity when none did)
+ * @property {Array<{ name: string, value: unknown }>} here  the values asked about at the value's own place that the trail did not hold
+ */
+
+/**
+ * A named value matched (`v`): what was found and made of it, and what its match asked of the trail (`Asked`, made relative to it: `most`
+ * and `steps` count from the trail's own, `exact` and `step` are the trail's counts that a refusal inside spelled
+ * out, `pinned` a value inside that the trail itself held, which only the same trail answers the same).
+ * @typedef {{ v: unknown, o: Found, value: unknown, trail: Step[], at: number, most: Map<string, number>, steps: number, exact: Map<string, number>, step: number | undefined, pinned: boolean, heldBy: number, here: Array<{ name: string, value: unknown }> }} Matched
+ */
+
+/**
+ * What a match carries down: the Grammar's named shapes (`shapes`); the named values the match is inside, outermost
+ * first (`trail`), and how many of each name (`counts`); each named value matched so far, by its name, place and the
+ * value itself (`memo`: a oneOf whose branches all hold a shape would otherwise match every nested value once per
+ * branch, per level); what the named value being matched has asked of the trail so far (`asked`); where each object
+ * was met, whether one was met in two places, and how many shapes down the match is (`met`, one for the whole match); and `shallow` while only a value's own level is asked
+ * about, when a named shape inside it fits whatever it holds.
+ * @typedef {{ shapes: Record<string, unknown>, trail: Step[], counts: Map<string, number>, memo: Map<string, Matched[]>, asked: Asked | undefined, met: { places: Map<unknown, string>, twice: boolean, steps: number }, shallow: boolean }} Env
  */
 
 /** A match's start, under a Grammar's named shapes. @param {Record<string, unknown>} [shapes] @returns {Env} */
-export const envOf = (shapes) => ({ shapes: shapes ?? {}, trail: [], memo: new Map(), shallow: false });
+export const envOf = (shapes) => ({ shapes: shapes ?? {}, trail: [], counts: new Map(), memo: new Map(), asked: undefined, met: { places: new Map(), twice: false, steps: 0 }, shallow: false });
 
 /**
  * Appends `from` to `to` one by one: a tree holds more values than one call takes arguments, which `push(...from)` spends.
@@ -118,9 +158,8 @@ function describeShape(shape) {
  * @param {unknown[]} alts @param {{ o: Found, value: unknown }} hit @param {Array<string | number>} path @param {string | undefined} key @param {Env} env
  */
 function recordPicksOther(alts, hit, path, key, env) {
-  // the record's form is another value at the same place, so nothing matched of the call's form stands for it
-  const again = { ...env, memo: new Map() };
-  const fits = alts.map((alt) => { const o = found(); matchShape(alt, hit.value, path, o, key, again); return o; }).filter(fitsType);
+  // the record's form is another value at the same place: the memo tells the two apart by the value itself
+  const fits = alts.map((alt) => { const o = found(); matchShape(alt, hit.value, path, o, key, env); return o; }).filter(fitsType);
   const best = fits.reduce((/** @type {Found | undefined} */ b, o) => (!b || o.lambdas.length > b.lambdas.length ? o : b), undefined);
   const places = (/** @type {Found} */ o) => JSON.stringify(o.lambdas.map((l) => l.path));
   return best !== undefined && places(best) !== places(hit.o);
@@ -138,44 +177,129 @@ export function branchOf(alts, v, shapes) {
   return fits.reduce((/** @type {(typeof fits)[number] | undefined} */ best, t) => (!best || t.o.lambdas.length > best.o.lambdas.length ? t : best), undefined)?.alt;
 }
 
+/** How deep a named shape nests at most: its `depth`, under the kit's ceiling. @param {unknown} entry @returns {{ limit: number, declared: unknown }} */
+function limitOf(entry) {
+  const declared = /** @type {{ depth?: unknown } | undefined} */ (tagged(entry)?.[TAG] === "data" ? /** @type {T.DataTag} */ (entry).opts : undefined)?.depth;
+  return { limit: typeof declared === "number" ? Math.min(declared, DEPTH_CEILING) : DEPTH_CEILING, declared };
+}
+
+/**
+ * Whether a named value matched under one trail would match the same under this one, `steps` shapes down: everything its
+ * match asked of its trail is answered the same here. A value that passed its depth still passes; a refusal that
+ * spelled a depth out sees the same count; no value it asked about at its own place is held by this trail. A match
+ * that its own trail held a value of, or any match once an object has been met in two places (then a value far
+ * inside can be one the trail holds), stands only under the same trail, the same number of shapes down as far as a
+ * refusal inside spelled that out.
+ * @param {Matched} m @param {Env} env @param {number} steps
+ */
+function stands(m, env, steps) {
+  // how many shapes down is not the trail's to say: one trail reaches one place through a oneOf inside a oneOf, or not
+  if (steps + m.steps > NESTING_CEILING) return false;
+  if (m.step !== undefined && m.step !== steps) return false;
+  if (m.pinned || env.met.twice) return m.trail.length === env.trail.length && m.trail.every((t, i) => t.name === env.trail[i].name && t.value === env.trail[i].value);
+  for (const [name, more] of m.most) if ((env.counts.get(name) ?? 0) + more > limitOf(env.shapes[name]).limit) return false;
+  for (const [name, count] of m.exact) if ((env.counts.get(name) ?? 0) !== count) return false;
+  return !m.here.some((h) => env.trail.some((t) => t.name === h.name && t.value === h.value));
+}
+
+/**
+ * Hands what a matched value asked of its trail on to the named value it was matched inside, counted under this trail.
+ * @param {Matched} m @param {Env} env @param {number} steps
+ */
+function carry(m, env, steps) {
+  const asked = env.asked;
+  if (!asked) return;
+  for (const [name, more] of m.most) asked.most.set(name, Math.max(asked.most.get(name) ?? 0, (env.counts.get(name) ?? 0) + more));
+  asked.steps = Math.max(asked.steps, steps + m.steps);
+  for (const name of m.exact.keys()) asked.refused.add(name);
+  if (m.step !== undefined) asked.refusedSteps = true;
+  // a pinned match stands only under its own trail, so its place in that trail is a place in this one
+  if (m.pinned) asked.heldBy = Math.min(asked.heldBy, m.heldBy);
+  if (m.at === asked.at) add(asked.here, m.here);
+}
+
 /**
  * Matches `v` against a named shape. Depth is counted per name: a value of `name` inside k other values of `name` is
- * k + 1 deep, whatever other shapes lie between. A value past the shape's `depth`, past the kit's ceiling, or that
- * holds itself is B004 here and is not walked further, so a value that holds itself ends. The ceiling is per name, so
- * shapes that hold each other in a ring nest to 64 times their number. Every error found inside takes the innermost
- * name it was found under (`shape`).
+ * k + 1 deep, whatever other shapes lie between. A value past the shape's `depth`, past the kit's ceiling for one name
+ * or for all shapes together (`NESTING_CEILING`), or that holds itself is B004 here and is not
+ * walked further, so a value that holds itself ends. Every error found inside takes the innermost name it was found
+ * under (`shape`).
+ *
+ * A value is matched once per name and place however many trails reach it (`stands`): the match is kept with what it
+ * asked of its trail, and stands under any trail that answers the same.
  * @param {string} name @param {unknown} v @param {Array<string | number>} path @param {Found} out @param {string | undefined} key @param {Env} env
  * @returns {unknown}
  */
 function matchNamed(name, v, path, out, key, env) {
   if (env.shallow) return v;
   const entry = env.shapes[name];
-  const declared = /** @type {{ depth?: unknown } | undefined} */ (tagged(entry)?.[TAG] === "data" ? /** @type {T.DataTag} */ (entry).opts : undefined)?.depth;
-  const limit = typeof declared === "number" ? Math.min(declared, DEPTH_CEILING) : DEPTH_CEILING;
-  const deep = env.trail.filter((t) => t.name === name).length + 1;
-  const held = v !== null && typeof v === "object" && env.trail.some((t) => t.name === name && t.value === v);
+  const { limit, declared } = limitOf(entry);
+  const deep = (env.counts.get(name) ?? 0) + 1;
+  const steps = env.met.steps;
+  const isObject = v !== null && typeof v === "object";
+  const heldBy = isObject ? env.trail.findLastIndex((t) => t.name === name && t.value === v) : -1;
+  const held = heldBy >= 0;
+  const place = JSON.stringify(path);
+  if (isObject) {
+    const before = env.met.places.get(v);
+    if (before === undefined) env.met.places.set(v, place);
+    else if (before !== place) env.met.twice = true;
+  }
+  const asked = env.asked;
+  if (asked) {
+    if (held) asked.heldBy = Math.min(asked.heldBy, heldBy);
+    else {
+      if (deep > limit) asked.refused.add(name);
+      else {
+        asked.most.set(name, Math.max(asked.most.get(name) ?? 0, deep));
+        if (steps > NESTING_CEILING) asked.refusedSteps = true;
+        else asked.steps = Math.max(asked.steps, steps);
+      }
+      if (isObject && asked.at === path.length) asked.here.push({ name, value: v });
+    }
+  }
   const mark = (/** @type {Found} */ o) => { for (const e of o.errors) if (e.shape === undefined) e.shape = name; };
-  if (held || deep > limit) {
+  if (held || deep > limit || steps > NESTING_CEILING) {
     // too deep is said only of a value that is otherwise this shape: its own level is matched, nothing under it
     const o = found();
     matchShape(entry, v, path, o, key, { ...env, shallow: true });
     if (refusals(o).length) { mark(o); add(out.errors, o.errors); return v; }
     const kit = `the kit's limit of ${DEPTH_CEILING}`;
-    const message = held ? `this ${name} holds itself, so it has no end (${kit})` : `this ${name} is ${deep} deep, and ${an(name)} nests at most ${limit} (${limit === declared ? `depth: ${limit}` : kit})`;
-    const tip = !held && limit === declared ? "move it up a level, or raise depth in the Grammar's shapes" : `a value may not hold itself, and the kit takes at most ${DEPTH_CEILING} levels of one named shape: flatten it, or declare a part with a slot and name it`;
+    const message = held ? `this ${name} holds itself, so it has no end (${kit})`
+      : deep > limit ? `this ${name} is ${deep} deep, and ${an(name)} nests at most ${limit} (${limit === declared ? `depth: ${limit}` : kit})`
+      : `this ${name} is ${steps} shapes down from its argument, and a value nests at most ${NESTING_CEILING} (the kit's limit for all shapes together: each name, object, list, record and oneOf on the way is one)`;
+    const tip = !held && deep > limit && limit === declared ? "move it up a level, or raise depth in the Grammar's shapes"
+      : held || deep > limit ? `a value may not hold itself, and the kit takes at most ${DEPTH_CEILING} levels of one named shape: flatten it, or declare a part with a slot and name it`
+      : `the kit takes at most ${DEPTH_CEILING} levels of one named shape and ${NESTING_CEILING} shapes of any kind on the way down: flatten it, or declare a part with a slot and name it`;
     out.errors.push({ code: "B004", path, message: `${where(path)}: ${message}`, tip, deep: true, shape: name });
     return v;
   }
-  const id = JSON.stringify([name, env.trail.map((t) => t.name), path, key ?? null]);
-  let hit = env.memo.get(id);
+  // a shape name is an identifier and a key is quoted here, so the three parts cannot run together
+  const id = `${name} ${key === undefined ? "" : JSON.stringify(key)} ${place}`;
+  let matches = env.memo.get(id);
+  if (!matches) env.memo.set(id, matches = []);
+  // the value itself is part of what was matched: a record's form is matched at the place of the call's form
+  let hit = matches.find((m) => Object.is(m.v, v) && stands(m, env, steps));
   if (!hit) {
     const o = found();
-    const value = matchShape(entry, v, path, o, key, { ...env, trail: [...env.trail, { name, value: v }] });
+    /** @type {Asked} */
+    const mine = { at: path.length, most: new Map(), steps, refused: new Set(), refusedSteps: false, heldBy: Infinity, here: [] };
+    const value = matchShape(entry, v, path, o, key, { ...env, trail: [...env.trail, { name, value: v, at: path.length }], counts: new Map(env.counts).set(name, deep), asked: mine });
     mark(o);
     // a node is an object or a list: a plain value under a name (a ref a oneOf took, a bounded number) is read from its node
-    if (v !== null && typeof v === "object" && !o.nodes.some((n) => n.path.length === path.length)) o.nodes.unshift({ shape: name, path });
-    env.memo.set(id, hit = { o, value });
+    if (isObject && !o.nodes.some((n) => n.path.length === path.length)) o.nodes.unshift({ shape: name, path });
+    hit = {
+      v, o, value, trail: env.trail, at: path.length,
+      most: new Map([...mine.most].map(([n, most]) => [n, most - (env.counts.get(n) ?? 0)])),
+      steps: mine.steps - steps,
+      exact: new Map([...mine.refused].map((n) => [n, env.counts.get(n) ?? 0])),
+      step: mine.refusedSteps ? steps : undefined,
+      // held from this value down is the value's own doing; held from above it is the trail's
+      pinned: mine.heldBy < env.trail.length, heldBy: mine.heldBy, here: mine.here,
+    };
+    matches.push(hit);
   }
+  carry(hit, env, steps);
   // copies: the builder edits the errors it reports
   add(out.errors, hit.o.errors.map((e) => ({ ...e })));
   add(out.refs, hit.o.refs);
@@ -191,108 +315,115 @@ function matchNamed(name, v, path, out, key, env) {
  * @returns {unknown}
  */
 export function matchShape(shape, v, path, out, key, env = envOf()) {
-  const fail = (/** @type {string} */ m, /** @type {string} */ tip = "", /** @type {{ kind?: true }} */ extra = {}) => { out.errors.push({ code: "B004", path, message: `${where(path)}: ${m}`, ...(tip ? { tip } : {}), ...extra }); return v; };
-  if (typeof shape === "string") {
-    if (Object.hasOwn(env.shapes, shape)) return matchNamed(shape, v, path, out, key, env);
-    const ok = shape === "number" ? typeof v === "number" : shape === "string" ? typeof v === "string" : shape === "boolean" ? typeof v === "boolean"
-      : Array.isArray(v) && v.every((x) => typeof x === (shape === "string[]" ? "string" : "number"));
-    if (!ok) return fail(`expected ${shape === "string[]" ? "a list of strings" : shape === "number[]" ? "a list of numbers" : `a ${shape}`}, got ${describe(v)}`, "", { kind: true });
-    // A record holds finite numbers only: no target, nor the IR's JSON form, can hold Infinity or NaN.
-    (Array.isArray(v) ? v.map((x, i) => [x, [...path, i]]) : [[v, path]]).forEach(([x, at]) => { if (typeof x === "number" && !Number.isFinite(x)) out.errors.push(nonFinite(x, at)); });
-    return Array.isArray(v) ? [...v] : v;
-  }
-  if (isPlainObject(shape)) {
-    if (!isPlainObject(v) || typeof v === "function") return fail(`expected an object, got ${describe(v)}`, "", { kind: true });
-    const keys = Object.keys(shape).map((k) => [k.replace(/\?$/, ""), k.endsWith("?")]);
-    /** @type {Record<string, unknown>} */
-    const made = {};
-    for (const [k, optional] of /** @type {Array<[string, boolean]>} */ (keys)) {
-      if (!(k in v) || (optional && v[k] === undefined)) { if (!optional) fail(`missing the key '${k}'`); continue; }
-      made[k] = matchShape(shape[optional ? `${k}?` : k], v[k], [...path, k], out, undefined, env);
+  // one more shape down, for as long as this call lasts (NESTING_CEILING)
+  env.met.steps++;
+  try {
+    const fail = (/** @type {string} */ m, /** @type {string} */ tip = "", /** @type {{ kind?: true }} */ extra = {}) => { out.errors.push({ code: "B004", path, message: `${where(path)}: ${m}`, ...(tip ? { tip } : {}), ...extra }); return v; };
+    if (typeof shape === "string") {
+      if (Object.hasOwn(env.shapes, shape)) return matchNamed(shape, v, path, out, key, env);
+      const ok = shape === "number" ? typeof v === "number" : shape === "string" ? typeof v === "string" : shape === "boolean" ? typeof v === "boolean"
+        : Array.isArray(v) && v.every((x) => typeof x === (shape === "string[]" ? "string" : "number"));
+      if (!ok) return fail(`expected ${shape === "string[]" ? "a list of strings" : shape === "number[]" ? "a list of numbers" : `a ${shape}`}, got ${describe(v)}`, "", { kind: true });
+      // A record holds finite numbers only: no target, nor the IR's JSON form, can hold Infinity or NaN.
+      (Array.isArray(v) ? v.map((x, i) => [x, [...path, i]]) : [[v, path]]).forEach(([x, at]) => { if (typeof x === "number" && !Number.isFinite(x)) out.errors.push(nonFinite(x, at)); });
+      return Array.isArray(v) ? [...v] : v;
     }
-    for (const k of Object.keys(v)) if (!keys.some(([s]) => s === k)) fail(`has the key '${k}', which this shape does not take (it takes ${keys.map(([s, o]) => `'${s}'${o ? "?" : ""}`).join(", ")})`);
-    return made;
-  }
-  const s = /** @type {T.Tagged} */ (tagged(shape));
-  switch (s[TAG]) {
-    case "oneOf": {
-      const tries = s.of.map((alt) => { const o = found(); return { o, value: matchShape(alt, v, path, o, key, env) }; });
-      // The record keeps a lambda as text, which a "string" branch also takes, so a call and a later re-match
-      // of its record must agree: among the branches that fit, the one holding the most lambdas wins (the
-      // first on a tie). At any depth, text that parses as an arrow function is then the lambda. A number
-      // that is not finite still picks the number's branch, whose B004 then says what is wrong with it.
-      const fits = tries.filter((t) => fitsType(t.o));
-      const hit = fits.reduce((/** @type {(typeof fits)[number] | undefined} */ best, t) => (!best || t.o.lambdas.length > best.o.lambdas.length ? t : best), undefined);
-      if (hit && hit.o.lambdas.length && recordPicksOther(s.of, hit, path, key, env)) {
-        return fail(`once its lambdas are text, as the record keeps them, it fits another of its forms with lambdas in other places, which the record would be read as; pass every lambda of it as a function, or as text, so the call and its record agree`);
+    if (isPlainObject(shape)) {
+      if (!isPlainObject(v) || typeof v === "function") return fail(`expected an object, got ${describe(v)}`, "", { kind: true });
+      const keys = Object.keys(shape).map((k) => [k.replace(/\?$/, ""), k.endsWith("?")]);
+      /** @type {Record<string, unknown>} */
+      const made = {};
+      for (const [k, optional] of /** @type {Array<[string, boolean]>} */ (keys)) {
+        if (!(k in v) || (optional && v[k] === undefined)) { if (!optional) fail(`missing the key '${k}'`); continue; }
+        made[k] = matchShape(shape[optional ? `${k}?` : k], v[k], [...path, k], out, undefined, env);
       }
-      if (hit) {
-        add(out.refs, hit.o.refs);
-        add(out.lambdas, hit.o.lambdas);
-        add(out.nodes, hit.o.nodes);
-        add(out.errors, hit.o.errors);
-        // Text that looks like an arrow function but does not parse stays text; say so, since the author
-        // most likely meant the lambda.
-        const broken = hit.o.lambdas.length === 0 && typeof v === "string" && /=>/.test(v) ? tries.flatMap((t) => refusals(t.o)).find((e) => e.code === "B007" && e.lambda) : undefined;
-        if (broken) out.errors.push({ ...broken, severity: "warning", message: `${broken.message.replace(/\.$/, "")}; it is taken as text, not as a lambda`, tip: "fix the arrow function so it parses, if a lambda was meant" });
-        return hit.value;
-      }
-      // A function can only have meant a lambda branch: keep that branch's B007 and its detail.
-      const lambdaTries = typeof v === "function" ? tries.filter((t) => refusals(t.o).some((e) => e.code === "B007")) : [];
-      if (lambdaTries.length === 1) { out.errors.push(...lambdaTries[0].o.errors); return v; }
-      // Name the nearest form only when it is the unique best; on a tie list the forms (a few, shortened). A form
-      // of another kind than the value (an object's, where a number stands) is the nearest only when every form is.
-      const offKind = (/** @type {(typeof tries)[number]} */ t) => refusals(t.o).some((e) => e.kind && e.path.length === path.length);
-      const pool = tries.some((t) => !offKind(t)) ? tries.filter((t) => !offKind(t)) : tries;
-      const least = Math.min(...pool.map((t) => refusals(t.o).length));
-      const best = pool.filter((t) => refusals(t.o).length === least);
-      if (best.length === 1) {
-        const e = refusals(best[0].o)[0];
-        // A misfit inside a named shape (this oneOf is in one, or its nearest form is one) is said once, at its own
-        // place, so a tree's message does not grow with its depth. It is one that refuses the form: a number that is
-        // merely not finite would read, to a oneOf around this one, as a form the value fits.
-        if (e.shape !== undefined || env.trail.length) { out.errors.push(refusals(best[0].o).find((x) => !x.finite) ?? e); return v; }
-        return fail(`fits none of its ${s.of.length} forms; nearest: ${e.message}`);
-      }
-      const shown = s.of.slice(0, 4).map((alt) => describeShape(alt));
-      return fail(`fits none of its ${s.of.length} forms: ${shown.join(" | ")}${s.of.length > 4 ? " | …" : ""}`, "", tries.every(offKind) ? { kind: true } : {});
-    }
-    case "enum": return /** @type {unknown[]} */ (s.values).includes(v) ? v : fail(`expected one of ${/** @type {unknown[]} */ (s.values).map((x) => JSON.stringify(x)).join(", ")}, got ${describe(v)}`);
-    case "recordOf": {
-      if (!isPlainObject(v)) return fail(`expected an object, got ${describe(v)}`, "", { kind: true });
-      return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, matchShape(s.of, x, [...path, k], out, k, env)]));
-    }
-    case "listOf": {
-      if (!Array.isArray(v)) return fail(`expected a list, got ${describe(v)}`, "", { kind: true });
-      const least = /** @type {{ min?: unknown } | undefined} */ (s.opts)?.min;
-      if (typeof least === "number" && v.length < least) fail(`this list takes at least ${least} item${least === 1 ? "" : "s"}, got ${v.length}`, `give it at least ${least} item${least === 1 ? "" : "s"}`);
-      return v.map((x, i) => matchShape(s.of, x, [...path, i], out, key, env));
-    }
-    case "ref":
-      if (typeof v !== "string") return fail(`expected the name of ${an(/** @type {string} */ (s.ns))}, got ${describe(v)}`, "", { kind: true });
-      { const { kind, use } = /** @type {any} */ (s).opts ?? {}; out.refs.push({ ns: /** @type {string} */ (s.ns), value: v, path, ...(typeof kind === "string" ? { kind } : {}), ...(typeof use === "string" ? { use } : {}) }); }
-      return v;
-    case "data": {
-      // data(shape, { min, max, whole }): the shape, then a number shape's bounds
-      const before = refusals(out).length;
-      const made = matchShape(/** @type {T.DataTag} */ (s).shape, v, path, out, key, env);
-      const o = /** @type {Record<string, unknown> | undefined} */ (/** @type {T.DataTag} */ (s).opts);
-      if (refusals(out).length > before || typeof v !== "number" || !o) return made;
-      if (typeof o.min === "number" && !(v >= o.min)) return fail(`${v} is below its min, ${o.min}`);
-      if (typeof o.above === "number" && !(v > o.above)) return fail(`${v} is not above ${o.above}`, `give a value above ${o.above}`);
-      if (typeof o.max === "number" && !(v <= o.max)) return fail(`${v} is above its max, ${o.max}`);
-      if (typeof o.below === "number" && !(v < o.below)) return fail(`${v} is not below ${o.below}`, `give a value below ${o.below}`);
-      if (o.whole === true && !Number.isInteger(v)) return fail(`${v} is not a whole number (whole: true)`);
+      for (const k of Object.keys(v)) if (!keys.some(([s]) => s === k)) fail(`has the key '${k}', which this shape does not take (it takes ${keys.map(([s, o]) => `'${s}'${o ? "?" : ""}`).join(", ")})`);
       return made;
     }
-    case "lambda": {
-      const l = lambdaSource(v);
-      if ("error" in l) { out.errors.push({ code: "B007", path, message: `${where(path)}: ${l.error}`, ...(l.src !== undefined ? { lambda: { src: l.src, ...(l.loc ? { loc: l.loc } : {}) } } : {}), ...(typeof v !== "string" && typeof v !== "function" ? { kind: /** @type {const} */ (true) } : {}) }); return v; }
-      out.lambdas.push({ convention: /** @type {string} */ (s.convention), src: l.src, ast: l.ast, path, ...(key !== undefined ? { key } : {}), given: typeof v === "function" ? "function" : "text" });
-      return l.src;
+    const s = /** @type {T.Tagged} */ (tagged(shape));
+    switch (s[TAG]) {
+      case "oneOf": {
+        const tries = s.of.map((alt) => { const o = found(); return { o, value: matchShape(alt, v, path, o, key, env) }; });
+        // The record keeps a lambda as text, which a "string" branch also takes, so a call and a later re-match
+        // of its record must agree: among the branches that fit, the one holding the most lambdas wins (the
+        // first on a tie). At any depth, text that parses as an arrow function is then the lambda. A number
+        // that is not finite still picks the number's branch, whose B004 then says what is wrong with it.
+        const fits = tries.filter((t) => fitsType(t.o));
+        const hit = fits.reduce((/** @type {(typeof fits)[number] | undefined} */ best, t) => (!best || t.o.lambdas.length > best.o.lambdas.length ? t : best), undefined);
+        if (hit && hit.o.lambdas.length && recordPicksOther(s.of, hit, path, key, env)) {
+          return fail(`once its lambdas are text, as the record keeps them, it fits another of its forms with lambdas in other places, which the record would be read as; pass every lambda of it as a function, or as text, so the call and its record agree`);
+        }
+        if (hit) {
+          add(out.refs, hit.o.refs);
+          add(out.lambdas, hit.o.lambdas);
+          add(out.nodes, hit.o.nodes);
+          add(out.errors, hit.o.errors);
+          // Text that looks like an arrow function but does not parse stays text; say so, since the author
+          // most likely meant the lambda.
+          const broken = hit.o.lambdas.length === 0 && typeof v === "string" && /=>/.test(v) ? tries.flatMap((t) => refusals(t.o)).find((e) => e.code === "B007" && e.lambda) : undefined;
+          if (broken) out.errors.push({ ...broken, severity: "warning", message: `${broken.message.replace(/\.$/, "")}; it is taken as text, not as a lambda`, tip: "fix the arrow function so it parses, if a lambda was meant" });
+          return hit.value;
+        }
+        // A function can only have meant a lambda branch: keep that branch's B007 and its detail.
+        const lambdaTries = typeof v === "function" ? tries.filter((t) => refusals(t.o).some((e) => e.code === "B007")) : [];
+        if (lambdaTries.length === 1) { out.errors.push(...lambdaTries[0].o.errors); return v; }
+        // Name the nearest form only when it is the unique best; on a tie list the forms (a few, shortened). A form
+        // of another kind than the value (an object's, where a number stands) is the nearest only when every form is.
+        const offKind = (/** @type {(typeof tries)[number]} */ t) => refusals(t.o).some((e) => e.kind && e.path.length === path.length);
+        const pool = tries.some((t) => !offKind(t)) ? tries.filter((t) => !offKind(t)) : tries;
+        const least = Math.min(...pool.map((t) => refusals(t.o).length));
+        const best = pool.filter((t) => refusals(t.o).length === least);
+        if (best.length === 1) {
+          const e = refusals(best[0].o)[0];
+          // A misfit inside a named shape (this oneOf is in one, or its nearest form is one) is said once, at its own
+          // place, so a tree's message does not grow with its depth. It is one that refuses the form: a number that is
+          // merely not finite would read, to a oneOf around this one, as a form the value fits.
+          if (e.shape !== undefined || env.trail.length) { out.errors.push(refusals(best[0].o).find((x) => !x.finite) ?? e); return v; }
+          return fail(`fits none of its ${s.of.length} forms; nearest: ${e.message}`);
+        }
+        // every form, since the one the author meant may be the last; a long one is cut, not the list
+        const shown = s.of.map((alt) => describeShape(alt)).map((text) => (text.length > FORM_WIDTH ? `${text.slice(0, FORM_WIDTH - 1)}…` : text));
+        return fail(`fits none of its ${s.of.length} forms: ${shown.join(" | ")}`, "", tries.every(offKind) ? { kind: true } : {});
+      }
+      case "enum": return /** @type {unknown[]} */ (s.values).includes(v) ? v : fail(`expected one of ${/** @type {unknown[]} */ (s.values).map((x) => JSON.stringify(x)).join(", ")}, got ${describe(v)}`);
+      case "recordOf": {
+        if (!isPlainObject(v)) return fail(`expected an object, got ${describe(v)}`, "", { kind: true });
+        return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, matchShape(s.of, x, [...path, k], out, k, env)]));
+      }
+      case "listOf": {
+        if (!Array.isArray(v)) return fail(`expected a list, got ${describe(v)}`, "", { kind: true });
+        const least = /** @type {{ min?: unknown } | undefined} */ (s.opts)?.min;
+        if (typeof least === "number" && v.length < least) fail(`this list takes at least ${least} item${least === 1 ? "" : "s"}, got ${v.length}`, `give it at least ${least} item${least === 1 ? "" : "s"}`);
+        return v.map((x, i) => matchShape(s.of, x, [...path, i], out, key, env));
+      }
+      case "ref":
+        if (typeof v !== "string") return fail(`expected the name of ${an(/** @type {string} */ (s.ns))}, got ${describe(v)}`, "", { kind: true });
+        { const { kind, use, tip } = /** @type {any} */ (s).opts ?? {}; out.refs.push({ ns: /** @type {string} */ (s.ns), value: v, path, ...(typeof kind === "string" ? { kind } : {}), ...(typeof use === "string" ? { use } : {}), ...(typeof tip === "string" ? { tip } : {}) }); }
+        return v;
+      case "data": {
+        // data(shape, { min, max, whole }): the shape, then a number shape's bounds
+        const before = refusals(out).length;
+        const made = matchShape(/** @type {T.DataTag} */ (s).shape, v, path, out, key, env);
+        const o = /** @type {Record<string, unknown> | undefined} */ (/** @type {T.DataTag} */ (s).opts);
+        if (refusals(out).length > before || typeof v !== "number" || !o) return made;
+        if (typeof o.min === "number" && !(v >= o.min)) return fail(`${v} is below its min, ${o.min}`, `give a value of at least ${o.min}`);
+        if (typeof o.above === "number" && !(v > o.above)) return fail(`${v} is not above ${o.above}`, `give a value above ${o.above}`);
+        if (typeof o.max === "number" && !(v <= o.max)) return fail(`${v} is above its max, ${o.max}`, `give a value of at most ${o.max}`);
+        if (typeof o.below === "number" && !(v < o.below)) return fail(`${v} is not below ${o.below}`, `give a value below ${o.below}`);
+        if (o.whole === true && !Number.isInteger(v)) return fail(`${v} is not a whole number (whole: true)`, "give a whole number");
+        return made;
+      }
+      case "lambda": {
+        const l = lambdaSource(v);
+        if ("error" in l) { out.errors.push({ code: "B007", path, message: `${where(path)}: ${l.error}`, ...(l.src !== undefined ? { lambda: { src: l.src, ...(l.loc ? { loc: l.loc } : {}) } } : {}), ...(typeof v !== "string" && typeof v !== "function" ? { kind: /** @type {const} */ (true) } : {}) }); return v; }
+        out.lambdas.push({ convention: /** @type {string} */ (s.convention), src: l.src, ast: l.ast, path, ...(key !== undefined ? { key } : {}), given: typeof v === "function" ? "function" : "text" });
+        return l.src;
+      }
     }
+    return fail("is not checkable");
+  } finally {
+    env.met.steps--;
   }
-  return fail("is not checkable");
 }
 
 /**

@@ -91,8 +91,42 @@ Must serve a language that is not a workbench: a document of boxes whose text fl
 
 ## Questions for Ben
 
+*Questions 3 and 4 are in "The revision from the stage 1 dogfood", below.*
+
 1. **Is `use` on a ref worth its surface**, or should the walker alone carry it (option C)? I recommend the option: three of three legs wrote the same two checks.
 2. **`"once"` and `"atMostOnce"`, or `"once"` alone** until a language needs the other? I recommend both; a page with a hidden panel is the second.
+
+## The revision from the stage 1 dogfood
+
+*2026-11-29, session 17, leaf `oP67kO`, by the builder (agent "shapes"). [The stage 1 dogfood](2026-11-29-stage1-dogfood-findings.md) ("New, from these legs") ran four blind legs on the built helpers; the independent review of `436eaca` added two findings. Each item is fixed with a red-first test, or passed over with its reason. The tests are in `kit/define/test/tree-revision.test.js` (a printed sheet of boxes and stories) and `kit/define/test/shapes-review.test.js` (a company of seats). The helpers stay provisional.*
+
+| Item | Outcome |
+|---|---|
+| 1. B019 cascades from a refused call (and the review's finding 9: its cause, and that an out-of-bounds override does the same) | **Fixed.** While a call the kit refused for its shape could have named a namespace through a `use` ref, no name of that namespace is B019. Tests: "a story in a page the kit refused is not also 'never used'", "a refused call that takes no story hides nothing", "an override that puts a page out of bounds is refused alone", and the review's probe "a call refused for its shape does not also report its names as never used" |
+| 2. `ctx.nodes` gives nothing when any part of the call misfits | **Not changed: the builder recommends keeping it, and it is Ben's to rule** (open question 3 below). Nothing was built, since the recommendation is the behavior as it stands |
+| 3. The line of a nested value (B003, B004, B018 and a check's `at` land on the builder call's line) | **Passed over, for its own leaf.** The walk from a call to the literal at a path exists once, in `kit/page/writeback.js` (`callAt`, `walkPath`, private to the page). Using it from `kit/define` means moving it into shared code (`kit/parse`) and having the page import it, and `kit/page` was another agent's this session; a second copy in `kit/define` would be two walkers to keep in step. It also needs the Program's text, which the builder has only when the host passes `file` to `check` and `build`, so a diagnostic made at the call has to be placed again at `analyze`. Nothing blocks it but that order of work |
+| 4. Own words | **Fixed, in part.** `ref("<ns>", { use, tip })` puts the Grammar's fix line on B018 and B019 (tests: "ref(ns, { use, tip }) gives B018 and B019 the Grammar's own fix line", "a tip on a ref is a non-empty string beside use (D011)"). A number past `min`, `max` or `whole` now says what to give, as `above` and `below` did ("a number past its min, max or whole says what to give"). **Passed over:** a `oneOf` of exactly one key written as optional keys and a check to get an own message. That is a tip on a shape entry, which is open question 4 below and was not to be built |
+| 5. A `oneOf`'s misfit lists four forms and cuts the rest | **Fixed.** Every form is listed, each cut at 60 characters (test: "a value that fits no form of a oneOf is told every form, each shortened, none cut") |
+| Review finding 8: B018 is not always at the second use | **Fixed.** Uses are judged in the order the Program made its calls, not root first (the review's probe "B018 is placed at the use the text makes second", and "B018 is at the second use in the order the calls were made") |
+
+Items 6 to 8 of the dogfood's list (a key required only below the top; a subtree reused with names of its own; a string's minimum length, an empty-object branch, a ref from the root to a `within` name) were not in the leaf and are not touched.
+
+### Open question 3, for Ben: does `ctx.nodes` give the nodes that fit when part of a call misfits?
+
+Built provisionally: **no, as before** (option A). A leg asked for the nodes that did fit, so that its own checks would show in the same round as the kit's B004.
+
+| Option | Verdict |
+|---|---|
+| **A. None while the call has a refusal** (as built) | **Recommended.** A check is written against a whole tree: "exactly one box holds the lead", "no story is poured nowhere", "the shares of a row add up to 12". Handed part of a tree, each of those reports a mistake the author did not make, and the kit cannot take it back, because the check is the language's. That is item 1's cascade again, in code the kit does not own; item 1 could be fixed only because B019 is the kit's. The cost is the one the leg paid: a language's own errors come a round after the kit's |
+| B. The nodes with no refusal at or under them | Passed over. Under a `oneOf` of shape names (what every leg wrote) a misfit anywhere makes every `oneOf` above it fit no form, and a `oneOf` that fits no form keeps no nodes, so today's matcher would give almost none; giving them means keeping the nearest form's nodes, a second reading of a value the matcher refused. And a node's `parent` would be a node the check never sees, or null where the value has a parent |
+| C. The nodes of each argument that fits (a `rest` of trees, one of them refused) | Passed over for now, and the nearest to worth having: each argument is whole or absent, so no node lies about its parent. It still miscounts across arguments ("each story once across the pages") |
+| D. Option A, and an option on the call for B or C (`ctx.nodes("<slot>", { partial: true })`) | Passed over until a language shows a check that is right on part of a tree |
+
+Ben would pick C or D if a workbench's checks are per node (a row with no cells) rather than per tree, and one round matters more than a false count. Note that a construct's check over several calls already sees part of what was written when one call is refused and another is not: that is as before, and it is the same trade.
+
+### Open question 4, for Ben: may a shape entry carry its own tip?
+
+**Not built.** Three legs wrote a `oneOf` of exactly one key as optional keys and a check, to say the misfit in their own words. `data(<shape>, { tip })` on a `shapes` entry (where `depth` already sits) would put a Grammar's fix line on a B004 found in that shape. Open: whether the tip replaces the kit's line or follows it, which entry's tip a nested misfit takes (the innermost named shape's, which the matcher already records as `shape`), and whether a tip per `oneOf` form is wanted instead. `ref(ns, { use, tip })` above replaces the kit's fix line and leaves its message alone; a shape's tip would most simply do the same.
 
 ## Rulings
 

@@ -102,7 +102,7 @@ function reach(edges, from) {
  * The named shapes that hold themselves (`recursive`), and D036 for each that cannot stop: one that is itself with
  * nothing in between, so a value of it never begins; else one of a loop none of whose values ends (a least fixpoint
  * over the names: a name ends once some value of it holds only names that end). A shape that merely holds such a
- * loop is not named: the loop's own D036 is the one to fix.
+ * loop is not named, whether or not it also holds itself: the loop's own D036 is the one to fix.
  * @param {Record<string, unknown>} shapes
  * @returns {{ problems: Problem[], recursive: Set<string> }}
  */
@@ -125,6 +125,20 @@ export function cannotStop(shapes) {
     grew = false;
     for (const n of names) if (!ends.has(n) && canEnd(shapes[n], names, ends)) { ends.add(n); grew = true; }
   }
+  /**
+   * Whether a name that does not end would, if every such name outside its own loop did: then it only holds a loop
+   * that cannot end, and that loop's D036 is the one to fix. Its own loop is the names it reaches that reach it back.
+   * @param {string} n
+   */
+  const endsBut = (n) => {
+    const loop = new Set([...reach(held, n)].filter((m) => reach(held, m).has(n)));
+    const given = new Set([...names].filter((m) => ends.has(m) || !loop.has(m)));
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const m of loop) if (!given.has(m) && canEnd(shapes[m], names, given)) { given.add(m); grew = true; }
+    }
+    return given.has(n);
+  };
   /** @type {Problem[]} */
   const problems = [];
   /** @type {Set<string>} */
@@ -135,7 +149,7 @@ export function cannotStop(shapes) {
     if (reach(bare, n).has(n)) {
       const via = [...reach(bare, n)].filter((x) => x !== n);
       problems.push({ code: "D036", path: ["shapes", n], message: `shape '${n}' is itself${via.length ? ` (through ${via.map((x) => `'${x}'`).join(", ")})` : ""}, as written or as a oneOf branch, with no key or list in between, so a value of it never begins.`, tip: `put "${n}" under a key or in listOf` });
-    } else if (!ends.has(n)) {
+    } else if (!ends.has(n) && !endsBut(n)) {
       problems.push({ code: "D036", path: ["shapes", n], message: `shape '${n}': every value of ${n} holds another ${n}, so no value of it ends.`, tip: `make the key optional ("<key>?"), hold it in listOf, or give its oneOf a branch without ${n}` });
     }
   }

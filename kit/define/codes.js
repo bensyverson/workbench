@@ -41,7 +41,7 @@ export const DEFINE_CODES = Object.freeze({
   D033: "A runtime declaration defineRuntime refuses: not on a Grammar builder, a clock, init or step that is not a function, an unknown key, or an Event port without a whole positive max per step (or a max on a value port, on a port the Dialect lacks, or below an input's keepLast n)",
   D034: "A malformed files declaration (a Dialect's data files): not { <name>: { kind, path, note } }, a kind other than text, json or csv (an image is declared in images, with its file), a path that is missing or a .js module, no note, or a path two declarations name",
   D035: "A slot convention that declares tier: \"cpu\" in a space a glsl target accepts (the GLSL target cannot run the CPU tier)",
-  D036: "A named shape that holds itself with no way to stop (no value of it ends, or it is itself with no key or list in between), or a JavaScript shape object that holds itself",
+  D036: "A named shape that holds itself with no way to stop (no value of it ends, or it is itself with no key or list in between), or a JavaScript shape object, an opt() or a rest() that holds itself",
 });
 
 /**
@@ -74,7 +74,7 @@ export const BUILD_CODES = Object.freeze({
   B001: "A method the construct does not have",
   B002: "A name already declared in its namespace",
   B003: "A ref that names nothing",
-  B004: "A value that does not fit its shape or a number shape's min, max or whole, or a param whose declared value does not fit its own declaration",
+  B004: "A value that does not fit its shape or a number shape's min, max or whole, a value nested past a named shape's depth or the kit's ceilings, or a param whose declared value does not fit its own declaration",
   B005: ".build() on a construct missing a required slot or a required child construct",
   B006: "A second call to a once slot",
   B007: "A lambda that is not an arrow function or its source text, or does not parse",

@@ -3,9 +3,10 @@
 // used once (B018, B019). The nodes are the ones the matcher found (shapes.js's Found.nodes): nothing here reads a
 // Grammar's shapes again.
 
-import { kindOf } from "./tags.js";
+import { TAG, kindOf } from "./tags.js";
 import { an } from "./codes.js";
 import { refusals, where } from "./shapes.js";
+import { eachTag } from "./validate-shapes.js";
 import { instanceName } from "./record.js";
 
 /** @import { Loc } from "../parse/ast.js" */
@@ -65,45 +66,71 @@ export function placeIn(at, code) {
 }
 
 /**
- * ref(ns, { use }): each use of a declared name through a spec that carries `use`, in call order. A second use of a
- * name is B018 at the second, saying where the first is; where some spec of the namespace says "once", a declared
- * name with no use is B019 at the call that declared it. A namespace a `within` scopes is judged per instance of that
- * construct. A ref that names nothing is B003's and counts as no use.
+ * ref(ns, { use }): each use of a declared name through a spec that carries `use`, in the order the Program made its
+ * calls (its text's order, whatever instance each call is on). A second use of a name is B018 at the second, saying
+ * where the first is; where some spec of the namespace says "once", a declared name with no use is B019 at the call
+ * that declared it. A namespace a `within` scopes is judged per instance of that construct. A ref that names nothing
+ * is B003's and counts as no use.
+ *
+ * A call the kit refused for its shape keeps no refs from the part that misfit (a oneOf that fits no form keeps
+ * none at all), so the names it used cannot be told from names never used: while such a call could have named a
+ * namespace through a `use` ref, no name of that namespace is B019. The refusal is the one thing to fix, and a name
+ * still unused once the call fits is said then.
  * @param {any} program  the builder's Program
  * @param {Map<string, string>} uses  the Grammar's namespaces with a `use`, each "once" or "atMostOnce"
+ * @param {Map<string, string>} tips  the Grammar's own fix line for a namespace's B019 (ref(ns, { use: "once", tip }))
  * @param {(code: string, message: string, tip: string, at: { file: string, loc: Loc }) => void} report
  */
-export function judgeUses(program, uses, report) {
+export function judgeUses(program, uses, tips, report) {
   if (!uses.size) return;
   const titled = (/** @type {any} */ inst) => `${inst.construct.name} '${instanceName(inst)}'`;
   /** @type {Map<Set<string>, Map<string, { where: string, line: number }>>} */
   const used = new Map();
+  /** The namespaces' sets a refused call could have named through a `use` ref. @type {Set<Set<string>>} */
+  const unsure = new Set();
+  /** @type {Map<unknown, Set<string>>} */
+  const counted = new Map();
+  /** The namespaces a spec list counts the uses of. @param {unknown} specs */
+  const countedBy = (specs) => {
+    let ns = counted.get(specs);
+    if (!ns) {
+      const into = ns = new Set();
+      for (const spec of Array.isArray(specs) ? specs : []) eachTag(spec, program.g.def.shapes ?? {}, (t) => { if (t[TAG] === "ref" && typeof (/** @type {any} */ (t).opts)?.use === "string") into.add(String(t.ns)); });
+      counted.set(specs, ns);
+    }
+    return ns;
+  };
   /** @type {any[]} */
   const instances = program.instances();
-  for (const inst of instances) {
-    for (const call of [inst.openCall, ...inst.calls]) {
-      for (const r of call.found.refs) {
-        if (r.use === undefined) continue;
-        const { set } = program.namespace(r.ns, inst);
-        if (!set.has(r.value)) continue;
-        const seen = used.get(set) ?? new Map();
-        used.set(set, seen);
-        const here = `${call.slot === "(opens)" ? "the opening" : `.${call.slot}`}, ${where(r.path)}`;
-        const first = seen.get(r.value);
-        if (!first) { seen.set(r.value, { where: here, line: call.loc.start.line }); continue; }
-        report("B018", `${titled(inst)}${call.slot === "(opens)" ? "" : `, .${call.slot}`}: ${where(r.path)}: the ${r.ns} '${r.value}' is used a second time; its first use is in ${first.where} (line ${first.line})`, `name each ${r.ns} once: remove one of the two uses, or declare another ${r.ns}`, { file: call.file, loc: call.loc });
-      }
+  /** @type {Array<{ inst: any, call: any }>} */
+  const calls = instances.flatMap((inst) => [inst.openCall, ...inst.calls].map((call) => ({ inst, call })));
+  calls.sort((a, b) => (program.order.get(a.call) ?? 0) - (program.order.get(b.call) ?? 0));
+  for (const { inst, call } of calls) {
+    if (refusals(call.found).length) {
+      const specs = call.slot === "(opens)" ? inst.construct.def.opens : inst.construct.def.slots?.[call.slot]?.args;
+      for (const ns of countedBy(specs)) unsure.add(program.namespace(ns, inst).set);
+    }
+    for (const r of call.found.refs) {
+      if (r.use === undefined) continue;
+      const { set } = program.namespace(r.ns, inst);
+      if (!set.has(r.value)) continue;
+      const seen = used.get(set) ?? new Map();
+      used.set(set, seen);
+      const here = `${call.slot === "(opens)" ? "the opening" : `.${call.slot}`}, ${where(r.path)}`;
+      const first = seen.get(r.value);
+      if (!first) { seen.set(r.value, { where: here, line: call.loc.start.line }); continue; }
+      report("B018", `${titled(inst)}${call.slot === "(opens)" ? "" : `, .${call.slot}`}: ${where(r.path)}: the ${r.ns} '${r.value}' is used a second time; its first use is in ${first.where} (line ${first.line})`, r.tip ?? `name each ${r.ns} once: remove one of the two uses, or declare another ${r.ns}`, { file: call.file, loc: call.loc });
     }
   }
   /** @type {Array<[string, Set<string>, any]>} */
   const scopes = [...program.names].map(([ns, set]) => [ns, set, null]);
   for (const inst of instances) for (const [ns, set] of program.scopedNames.get(inst) ?? []) scopes.push([ns, set, inst]);
   for (const [ns, set, owner] of scopes) {
-    if (uses.get(ns) !== "once") continue;
+    if (uses.get(ns) !== "once" || unsure.has(set)) continue;
     for (const value of set) {
       const d = program.declaredAt.get(set)?.get(value);
       if (used.get(set)?.has(value) || !d) continue;
-      report("B019", `${titled(d.inst)}${d.slot ? `, .${d.slot}` : ""}: the ${ns} '${value}' is never used${owner ? ` in ${titled(owner)}` : ""}, and each ${ns} is used exactly once`, `name '${value}' where ${an(ns)} is used once, or remove its declaration`, d.at);
+      report("B019", `${titled(d.inst)}${d.slot ? `, .${d.slot}` : ""}: the ${ns} '${value}' is never used${owner ? ` in ${titled(owner)}` : ""}, and each ${ns} is used exactly once`, tips.get(ns) ?? `name '${value}' where ${an(ns)} is used once, or remove its declaration`, d.at);
     }
   }
 }

@@ -60,7 +60,8 @@ const placeOf = (c) => ({ file: c.file, loc: c.loc, ...(c.after ? { after: c.aft
 export function openKey(spec, i) {
   const s = /** @type {any} */ (spec);
   if (s.as) return s.as;
-  if (spec[TAG] === "opt") { const inner = tagged(s.of); return inner ? openKey(inner, i) : `arg${i}`; }
+  // an opt() holds no other opt() (D011, and D036 when it holds itself), so one step is all there is to follow
+  if (spec[TAG] === "opt") { const inner = tagged(s.of); return inner && inner[TAG] !== "opt" ? openKey(inner, i) : `arg${i}`; }
   if (spec[TAG] === "name") return typeof s.ns === "string" ? s.ns : "name";
   if (spec[TAG] === "ref") return s.ns;
   return `arg${i}`;

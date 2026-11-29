@@ -2,7 +2,7 @@
 // builder has its slots, its child constructs and (forwarded) its ancestors' methods; an unknown method
 // throws B001 at once, everything else is collected with the call site and thrown by `.build()`.
 
-import { validateGrammar, KIT_METHODS, PROBES as PROBE_LIST, OBJECT_PROBES, scopedNamespaces, usedNamespaces } from "./validate-grammar.js";
+import { validateGrammar, KIT_METHODS, PROBES as PROBE_LIST, OBJECT_PROBES, scopedNamespaces, usedNamespaces, useTips } from "./validate-grammar.js";
 import { nodesOf, placeIn, judgeUses } from "./tree.js";
 import { refuse, isDialect } from "./dialect.js";
 import { didYouMean, dialectError, an } from "./codes.js";
@@ -83,7 +83,7 @@ export function defineGrammar(dialect, def) {
   for (const c of Object.values(cs)) if (c.def.parent) { c.parent = cs[c.def.parent]; c.parent.children.push(c); }
   for (const c of Object.values(cs)) for (let a = /** @type {Construct | null} */ (c); a; a = a.parent) c.rejected = { ...(a.def.rejected ?? {}), ...c.rejected };
   /** @type {Compiled} */
-  const g = { dialect, def: /** @type {Record<string, any>} */ (def), constructs: cs, root: cs[def.root], scoped: scopedNamespaces(def.constructs), uses: usedNamespaces(def.constructs, def.shapes ?? {}) };
+  const g = { dialect, def: /** @type {Record<string, any>} */ (def), constructs: cs, root: cs[def.root], scoped: scopedNamespaces(def.constructs), useTips: useTips(def.constructs, def.shapes ?? {}), uses: usedNamespaces(def.constructs, def.shapes ?? {}) };
   noteConvention(dialect.def.params);
   const builder = (/** @type {unknown[]} */ ...args) => { const p = new Program(g); return p.open(g.root, null, args, p.site()); };
   return Object.assign(builder, {
@@ -129,7 +129,7 @@ function checkOptions(o) {
   if (x.buildTimeBindings !== undefined && !(Array.isArray(x.buildTimeBindings) && x.buildTimeBindings.every((n) => typeof n === "string"))) throw new TypeError("build({ buildTimeBindings }): buildTimeBindings is a list of names");
 }
 
-/** @typedef {{ dialect: T.Dialect, def: Record<string, any>, constructs: Record<string, Construct>, root: Construct, scoped: Map<string, string>, uses: Map<string, string> }} Compiled */
+/** @typedef {{ dialect: T.Dialect, def: Record<string, any>, constructs: Record<string, Construct>, root: Construct, scoped: Map<string, string>, uses: Map<string, string>, useTips: Map<string, string> }} Compiled */
 
 /**
  * B004's tip and fix when a lambda of no parameters stands where a value goes: pass its value, which build-time
@@ -165,6 +165,9 @@ class Program {
     this.scopedNames = new WeakMap();
     /** Where each name of a namespace's set was declared: the call's place, its instance and its slot ("" for an opening). @type {WeakMap<Set<string>, Map<string, { at: { file: string, loc: Loc }, inst: Instance, slot: string }>>} */
     this.declaredAt = new WeakMap();
+    /** Each call's place in the order the Program made its calls, openings included, whatever instance each is on. @type {WeakMap<object, number>} */
+    this.order = new WeakMap();
+    this.made = 0;
     /** @type {Instance | null} */
     this.root = null;
     /** @type {Array<{ ast: ArrowFunctionExpression, src: string, what: string, at: { file: string, loc: Loc } }>} */
@@ -203,6 +206,7 @@ class Program {
     /** @type {Call} */
     const call = { slot: "(opens)", args: made, loc: at.loc, file: at.file, ...(at.after ? { after: at.after } : {}), found: f };
     this.track(call, at);
+    this.order.set(call, this.made++);
     /** @type {any} */ (inst).openCall = call;
     if (parent) parent.children.push(inst); else this.root = inst;
     return this.builder(inst);
@@ -380,6 +384,7 @@ class Program {
       this.track(call, at);
     }
     inst.calls.push(call);
+    this.order.set(call, this.made++);
     over?.made(call);
     this.checkCall(inst, call, at, before);
   }
@@ -465,7 +470,7 @@ class Program {
       const free = this.diagnostics.splice(mark);
       const seen = units.length ? { ...record, units: [...units, .../** @type {unknown[]} */ (record.units ?? [])] } : record;
       for (const inst of this.instances()) this.checkInstance(inst, record, inst === this.root ? seen : record);
-      judgeUses(this, this.g.uses, (code, message, tip, at) => this.diagnostics.push(diag(code, message, tip, at)));
+      judgeUses(this, this.g.uses, this.g.useTips, (code, message, tip, at) => this.diagnostics.push(diag(code, message, tip, at)));
       this.diagnostics.push(...free);
       return { diagnostics: this.diagnostics, units };
     } finally { this.diagnostics = saved; }

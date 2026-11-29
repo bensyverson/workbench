@@ -8,7 +8,7 @@
 >
 > - **The kit fills a default in a record pushed to a `to` member; the holder's runtime does not.** The draft said the runtime must "fill a field they left out from its `default`". A runtime gets no `ctx.programs`, so it could not: one leg made its author write every default, the other left the fill to the wire against the draft. This changes recommendation 2's consequence, not its design: a member's seam is still the input's.
 > - **`.leave(<member>)` is added beside `.wireEach`** (recommendation 4). The draft's way to deliver nothing from one member was "write every other wire and no `.wireEach`". Both workbench legs rejected it, separately, and added this call with this name: the short form was lost exactly when one thing is dropped, and "the omission looks the same as forgetting". It is a stated line, so it is on the side of Ben's ruling.
-> - **A `to` member that no `.wire`, no `.wireEach` and no `.leave` covers is an error, where it was a warning.** With `.leave` there is a way to say "on purpose", so silence can be refused. Four legs wanted the error; the tasks asked them to refuse it, so this is the change Ben should look at first.
+> - **(Overturned by Ben's ruling 5, below: it stays a warning.)** **A `to` member that no `.wire`, no `.wireEach` and no `.leave` covers is an error, where it was a warning.** With `.leave` there is a way to say "on purpose", so silence can be refused. Four legs wanted the error; the tasks asked them to refuse it, so this is the change Ben should look at first.
 > - **A `to` family is for Event inputs.** The handle places of its namespace take `kind: "event"`. One leg sent a value input through a `to` family and nothing in the draft refused it; another wanted to and correctly could not. A value output per named value input stays unbuilt: two legs asked.
 > - **A field in `ctx.programs` has `options` when its type is an enum.** Three legs guessed how `type` is spelled and two split an enum on `|` by hand.
 > - **What a check may list is said**: `Object.keys` of `ctx.programs`, of a side and of `members`; and a key a port may lack (`fields`, `default`, `options`, `family`) is tested with `in`. Three legs guessed.
@@ -499,7 +499,15 @@ Where your language needed a port per declared thing, and whether `each` or `to`
 
 ## Rulings
 
-*None yet.*
+**Ben, 2026-11-29, session 17.** The integrator put the four questions to him with [the dogfood's](2026-11-29-holder-dogfood-findings.md) evidence and this recommendation: take all four as the draft recommends, with `.leave` added, and keep an undelivered member a warning. Ben: "I agree—thanks".
+
+1. **A port may have members** (`each`, and `to` for the inputs a holder names with handles). Fixed ports are passed over.
+2. **`.wireEach` is built, with `.leave(<member>)`.** It is a call the author states, the plan prints each wire it stands for, and any member can be taken back by writing its wire or leaving it.
+3. **A held Program publishes what a check may read as a `declared` output**, and `record` leaves `ctx.programs`. A separate set of reads is passed over until a language needs to publish a tree.
+4. **A Page Layout file alone sets no line with its fonts**: the metrics cross a wire a workbench Program writes. Naming each face three times in the workbench file is left to stage 3.
+5. **A `to` member that no `.wire`, `.wireEach` or `.leave` covers is a warning, not an error.** This overturns the revision block's third change. Why: the legs' agreement on an error is weak (the tasks told them to refuse it), and an error stops a half-built workbench from running, which is its usual state while it is being composed. The warning names the member and offers `.wireEach` or `.leave`. It may be promoted if warnings prove to be ignored. Where "The draft API" below says error for this case, read warning; the build leaf follows this ruling.
+
+The revision block's other changes stand (the kit fills a default pushed to a `to` member; a `to` family is for Event inputs; a field's `options`; what a check may list).
 
 ## Appendix: the probe
 

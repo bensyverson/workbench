@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defineDialect, defineGrammar, DefinitionError, exact, name, ref, data, opt, rest, lambda, oneOf, listOf, recordOf, enumOf, run, siteOf } from "../index.js";
+import { NESTING_CEILING } from "../shapes.js";
 
 const plain = () => defineDialect({ name: "plain" });
 const lineHere = () => Number([...(new Error().stack ?? "").matchAll(/shapes-review\.test\.js:(\d+)/g)][1]?.[1]);
@@ -130,7 +131,7 @@ test("inside a named shape, a oneOf's nearest form is said by what refuses it, n
 
 // ---- filed: red probes ----
 
-test("a chain under a oneOf of named shapes that share a key is matched in time linear in its depth", { skip: "issue I9Hcc8, finding 1: matchNamed's memo key holds the trail's names, so oneOf(\"lead\", \"team\", \"role\") whose shapes share a key matches each nested value 3^depth times (12 deep: 8 s; 14 deep: out of memory)" }, () => {
+test("a chain under a oneOf of named shapes that share a key is matched in time linear in its depth", () => {
   const g = defineGrammar(plain(), withShapes({
     node: oneOf("lead", "team", "role"),
     lead: { kind: enumOf(["lead"]), "reports?": listOf("node") },
@@ -145,7 +146,7 @@ test("a chain under a oneOf of named shapes that share a key is matched in time 
   assert.ok(performance.now() - started < 500, `matching took ${(performance.now() - started).toFixed(0)} ms`);
 });
 
-test("a lambda deep under a oneOf that holds itself is matched in time linear in its depth", { skip: "issue I9Hcc8, finding 2: recordPicksOther re-matches the record's form with a fresh memo at every oneOf level that holds a lambda, so time doubles per level (18 deep: 2 s)" }, () => {
+test("a lambda deep under a oneOf that holds itself is matched in time linear in its depth", () => {
   const d = defineDialect({ name: "tiny", numberType: "f64", text: () => "", spaces: { s: { pure: true } }, targets: { js: { accepts: "*", compare: exact() } }, slots: { k: { params: [], returns: "f64", space: "s" } } });
   const g = defineGrammar(d, withShapes({ node: oneOf({ f: lambda("k") }, { kid: "node" }) }));
   /** @type {any} */
@@ -156,7 +157,7 @@ test("a lambda deep under a oneOf that holds itself is matched in time linear in
   assert.ok(performance.now() - started < 500, `matching took ${(performance.now() - started).toFixed(0)} ms`);
 });
 
-test("a value within the ceiling of each of many named shapes is matched or refused, never a RangeError", { skip: "issue I9Hcc8, finding 5: the ceiling of 64 is per shape name, so 20 shapes that hold each other in a ring take a value 1,280 deep, which overflows the stack inside matchShape" }, () => {
+test("a value within the ceiling of each of many named shapes is matched or refused, never a RangeError", () => {
   /** @type {Record<string, unknown>} */
   const shapes = { node: { "next?": "s1" } };
   for (let i = 1; i < 20; i++) shapes[`s${i}`] = { "next?": i === 19 ? "node" : `s${i + 1}` };
@@ -165,6 +166,61 @@ test("a value within the ceiling of each of many named shapes is matched or refu
   let tree = {};
   for (let i = 1; i < 20 * 64; i++) tree = { next: tree };
   assert.doesNotThrow(() => g("d").body(tree).check());
+});
+
+test("a chain 64 deep under a oneOf of named shapes builds at once, and the 65th level is the per-name ceiling's B004", () => {
+  const g = defineGrammar(plain(), withShapes({
+    node: oneOf("lead", "team", "role"),
+    lead: { kind: enumOf(["lead"]), "reports?": listOf("node") },
+    team: { kind: enumOf(["team"]), "reports?": listOf("node") },
+    role: { kind: enumOf(["role"]), "reports?": listOf("node") },
+  }));
+  const chain = (/** @type {number} */ n) => { /** @type {any} */ let tree = { kind: "role" }; for (let i = 1; i < n; i++) tree = { kind: ["lead", "team", "role"][i % 3], reports: [tree] }; return tree; };
+  const started = performance.now();
+  assert.deepEqual(codes(g("d").body(chain(64)).check()), []);
+  const ds = g("d").body(chain(65)).check();
+  assert.ok(performance.now() - started < 500, `matching took ${(performance.now() - started).toFixed(0)} ms`);
+  assert.deepEqual(codes(ds), ["B004"]);
+  assert.match(ds[0].message, /this node is 65 deep, and a node nests at most 64 \(the kit's limit of 64\)/);
+});
+
+test("a match made under one branch does not stand under another that leaves a declared depth less room", () => {
+  // each branch of node reaches the reports under another name, so the reports are asked for under two trails:
+  // one in which a lead is already open, one in which none is
+  const g = defineGrammar(plain(), withShapes({
+    node: oneOf("lead", "team"),
+    lead: data({ kind: enumOf(["lead"]), "reports?": listOf("node") }, { depth: 2 }),
+    team: { kind: enumOf(["team"]), "reports?": listOf("node") },
+  }));
+  const under = (/** @type {string[]} */ ...kinds) => kinds.reduceRight((/** @type {any} */ inside, kind) => ({ kind, ...(inside ? { reports: [inside] } : {}) }), null);
+  assert.deepEqual(codes(g("d").body(under("team", "lead", "lead")).check()), [], "two leads under a team are 2 deep");
+  assert.deepEqual(codes(g("d").body(under("lead", "team", "lead")).check()), []);
+  // a third lead is past depth: 2, under the lead branch and under no other, so the value fits no form
+  assert.deepEqual(codes(g("d").body(under("lead", "lead", "lead")).check()), ["B004"]);
+  assert.deepEqual(codes(g("d").body(under("team", "lead", "team", "lead", "team", "lead")).check()), ["B004"]);
+  assert.deepEqual(codes(g("d").body(under("team", "lead", "team", "team", "lead", "team")).check()), []);
+});
+
+test("a value past the nesting ceiling is B004 at its place, as the per-name ceiling refuses, and one at the ceiling builds", () => {
+  /** @type {Record<string, unknown>} */
+  const shapes = { node: { "next?": "s1" } };
+  for (let i = 1; i < 20; i++) shapes[`s${i}`] = { "next?": i === 19 ? "node" : `s${i + 1}` };
+  const g = defineGrammar(plain(), withShapes(shapes));
+  const chain = (/** @type {number} */ n) => { /** @type {any} */ let tree = {}; for (let i = 1; i < n; i++) tree = { next: tree }; return tree; };
+  // a level is two shapes down here: the name, and its object
+  assert.equal(NESTING_CEILING, 512);
+  assert.deepEqual(codes(g("d").body(chain(256)).check()), []);
+  const ds = g("d").body(chain(257)).check();
+  assert.deepEqual(codes(ds), ["B004"]);
+  assert.match(ds[0].message, /this s16 is 514 shapes down from its argument, and a value nests at most 512 \(the kit's limit for all shapes together/);
+  assert.match(ds[0].tip, /flatten it, or declare a part with a slot and name it/);
+  assert.deepEqual(codes(g("d").body(chain(20 * 64)).check()), ["B004"], "said once, however far past it the value goes");
+  // too deep is said only of a value that is otherwise its shape
+  const odd = chain(256);
+  let last = odd;
+  while (last.next) last = last.next;
+  last.next = { nest: 1 };
+  assert.match(g("d").body(odd).check()[0].message, /has the key 'nest', which this shape does not take/);
 });
 
 test("one object held in two places at every level is refused or matched in bounded time", { skip: "issue I9Hcc8, finding 6: a value that shares one object in many places is walked as the tree it spells, 2^depth values (22 levels: 4 million), and nothing bounds a value's size" }, () => {
@@ -177,7 +233,7 @@ test("one object held in two places at every level is refused or matched in boun
   assert.ok(performance.now() - started < 1000, `matching took ${(performance.now() - started).toFixed(0)} ms`);
 });
 
-test("B018 is placed at the use the text makes second, and says the first is the earlier one", { skip: "leaf oP67kO, finding 8: judgeUses walks instances root first, so a root call written after a child's opening counts as the first use and the child's earlier line gets the B018" }, () => {
+test("B018 is placed at the use the text makes second, and says the first is the earlier one", () => {
   const p = org()("acme").person("ann");
   const first = lineHere() + 1;
   p.dept("ops", "ann");
@@ -187,19 +243,41 @@ test("B018 is placed at the use the text makes second, and says the first is the
   assert.equal(ds[0].loc.start.line, first + 1);
 });
 
-test("a call refused for its shape does not also report its names as never used", { skip: "leaf oP67kO, finding 9: a oneOf that fits no form records no refs, so every name the refused value used is B019 beside the B004 that caused it" }, () => {
+test("a call refused for its shape does not also report its names as never used", () => {
   const ds = org()("acme").person("ann").chart({ title: 5, reports: [{ title: "s", holder: "ann" }] }).check();
   assert.deepEqual(codes(ds), ["B004"]);
 });
 
-test("an opt() or rest() that holds itself is D036, not a RangeError", { skip: "issue UAXI0o, finding 12: validate-grammar.js's declared() follows opt and rest with no guard (code older than the reviewed commits), so the D036 walk is never reached" }, () => {
+test("an opt() or rest() that holds itself is D036, not a RangeError", () => {
+  const d036 = (/** @type {unknown} */ spec) => (/** @type {any} */ e) => e instanceof DefinitionError && e.diagnostics.some((/** @type {any} */ d) => d.code === "D036" && /holds itself/.test(d.message)) && !e.diagnostics.some((/** @type {any} */ d) => d.code !== "D036") && spec !== null;
   const o = opt(data("number"));
   o.of = o;
-  assert.throws(() => defineGrammar(plain(), withShapes({}, o)), (e) => e instanceof DefinitionError && e.diagnostics.some((d) => d.code === "D036"));
+  assert.throws(() => defineGrammar(plain(), withShapes({}, o)), d036(o));
+  const r = rest(data("number"));
+  r.spec = r;
+  assert.throws(() => defineGrammar(plain(), withShapes({}, r)), d036(r));
+  // through another: each holds the other
+  const [a, b] = [opt(data("number")), opt(data("number"))];
+  a.of = b;
+  b.of = a;
+  assert.throws(() => defineGrammar(plain(), withShapes({}, a)), d036(a));
+  // in an opening, where the record key is read through opt()
+  assert.throws(() => defineGrammar(plain(), { root: "doc", constructs: { doc: { opens: [name(), o], slots: {} } } }), d036(o));
+  // what still stands: an opt() or rest() of a spec builds, and one inside another is D011 as before
+  const g = defineGrammar(plain(), { root: "doc", constructs: { doc: { opens: [name(), opt(ref("seat", { as: "lead" }))], slots: { seat: { kind: "decl", args: [name("seat"), rest(data("number"))] } } } } });
+  assert.deepEqual(codes(g("d", "s").seat("s", 1, 2).check()), []);
+  assert.throws(() => defineGrammar(plain(), withShapes({}, opt(opt(data("number"))))), (/** @type {any} */ e) => e instanceof DefinitionError && e.diagnostics.every((/** @type {any} */ d) => d.code === "D011"));
 });
 
-test("D036 names the shape that cannot end, not every shape that needs it", { skip: "issue UAXI0o, finding 14: { \"x?\": \"node\", y: \"b\" } beside b: { z: \"b\" } is told 'every value of node holds another node', which is false: it holds a b that never ends" }, () => {
-  let ds = [];
-  try { defineGrammar(plain(), withShapes({ node: { "x?": "node", y: "b" }, b: { z: "b" } })); } catch (e) { ds = e.diagnostics; }
-  assert.deepEqual(ds.map((d) => d.path[1]), ["b"]);
+test("D036 names the shape that cannot end, not every shape that needs it", () => {
+  /** @param {Record<string, unknown>} shapes */
+  const named = (shapes) => { try { defineGrammar(plain(), withShapes(shapes)); return []; } catch (e) { return /** @type {any} */ (e).diagnostics.filter((/** @type {any} */ d) => d.code === "D036").map((/** @type {any} */ d) => d.path[1]); } };
+  // node holds itself, and could end, but for a b that cannot
+  assert.deepEqual(named({ node: { "x?": "node", y: "b" }, b: { z: "b" } }), ["b"]);
+  // a loop of two is both of them; a third shape that holds the loop, and itself, is not it
+  assert.deepEqual(named({ node: { "more?": "node", first: "odd" }, odd: { next: "even" }, even: { next: "odd" } }), ["odd", "even"]);
+  // a shape on the loop is named even when it also needs a loop of its own that cannot end
+  assert.deepEqual(named({ node: { next: "node", y: "b" }, b: { z: "b" } }), ["node", "b"]);
+  // nothing is refused once the loop can end
+  assert.deepEqual(named({ node: { "x?": "node", y: "b" }, b: { "z?": "b" } }), []);
 });
