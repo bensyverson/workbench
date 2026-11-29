@@ -3,7 +3,7 @@
 // frame point. It decides nothing.
 
 /** @param {unknown} text */
-const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 /** @param {any} snapshot */
 export function render(snapshot) {

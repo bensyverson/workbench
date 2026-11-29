@@ -42,11 +42,13 @@ function defineShell() {
     #shown = null;
     /** The drag in flight: its Grip, its pointer and the last frame point sent. @type {{ grip: { grip: string, index: number }, pointer: number, at: number[] } | null} */
     #drag = null;
-    /** The native input a person is moving (between its first input event and its change). @type {Element | null} */
+    /** The native input a person is moving: from its first input event to its change, or to their letting go of it with none. @type {Element | null} */
     #live = null;
     #wired = false;
     /** @type {((ev: KeyboardEvent) => void) | null} */
     #onKey = null;
+    /** @type {(() => void) | null} */
+    #onRelease = null;
 
     /** The view's pure render function: the host sets it once, from the view's module. */
     set render(fn) { this.#render = typeof fn === "function" ? fn : null; this.#shown = null; this.#draw(); }
@@ -60,6 +62,11 @@ function defineShell() {
       // Escape drops a drag in flight; the key goes to whatever has focus, so it is heard on the document
       this.#onKey = (/** @type {KeyboardEvent} */ ev) => { if (ev.key === "Escape" && this.#drag) this.#end("cancel", false); };
       root.addEventListener("keydown", this.#onKey);
+      // a pointer let go ends what it was moving, wherever it is by then: a range dragged out and back to where it
+      // began fires no change, and would stay the person's, never the snapshot's, for good
+      this.#onRelease = () => this.#left(this.#live);
+      root.addEventListener("pointerup", this.#onRelease, true);
+      root.addEventListener("pointercancel", this.#onRelease, true);
       if (this.#wired) return;
       this.#wired = true;
       this.addEventListener("pointerdown", (ev) => this.#down(ev));
@@ -71,13 +78,16 @@ function defineShell() {
       this.addEventListener("input", (ev) => this.#bound(ev, "preview"));
       this.addEventListener("change", (ev) => this.#bound(ev, "commit"));
       // a control a person has left shows the snapshot's value again, even when no new snapshot follows
-      this.addEventListener("focusout", () => this.#settle());
+      // (and one left with no change at all, a text typed and put back, is no longer being moved)
+      this.addEventListener("focusout", (ev) => { this.#left(ev.target); this.#settle(); });
     }
 
     disconnectedCallback() {
       if (this.#drag) this.#end("cancel", false);
       if (this.#onKey) this.ownerDocument.removeEventListener("keydown", this.#onKey);
       this.#onKey = null;
+      if (this.#onRelease) for (const type of ["pointerup", "pointercancel"]) this.ownerDocument.removeEventListener(type, this.#onRelease, true);
+      this.#onRelease = null;
     }
 
     #draw() {
@@ -95,6 +105,13 @@ function defineShell() {
       const active = this.ownerDocument.activeElement;
       patch(this, landed.nodes, { doc: this.ownerDocument, keep: (el) => el === this.#live || el === active });
       this.#shown = shown;
+    }
+
+    /** A person let go of the control they were moving, with no `change` to say so: it shows the snapshot's value again. @param {EventTarget | null} el */
+    #left(el) {
+      if (!el || el !== this.#live) return;
+      this.#live = null;
+      this.#settle();
     }
 
     /** Patches again shortly, once the control a person left is no longer theirs. */

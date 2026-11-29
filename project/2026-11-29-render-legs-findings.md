@@ -17,6 +17,8 @@
 
 Time and cost are about the same in both forms. The page layout changed between the two rounds (`829a3cf`), so "works by eye" compares `render` on the new page with elements on the old one: the old Sonnet page's fault (a column split with no height) was the host's and is fixed for both forms. What the comparison does show is that neither `render` leg had a sizing, drag or text-scale fault to make, because the shell owns those.
 
+> **Rechecked 2026-11-29 after the review of `8b3f695`** (leaf `EPJBZJ`). The review found that the render check, the fuzzer and T117 all passed a view whose in-view inputs the host refuses on every event (a click's `wb-value` outside its Control's range, a select bound to a number): nothing read what the markup itself sends. W009 now judges that by the host's own functions. Both records were rechecked unchanged with the stricter checker (`node scripts/lens-trial/check.js --mode render <run>`): Sonnet is still clean, Haiku still has only its three T118s. So neither leg's verdict rested on the hole.
+
 ## Findings
 
 1. **The fuzzer found a real kit defect in its first blind use, and then blocked a leg with it.** `{"control":"fNumber","value":{"value":15.7,"zz":1}}` is taken where it must be refused (T118, seed 1, interaction 16; reproduced by the integrator's recheck of the Haiku run). A part-local Control's record is checked for its range since `03c35f1`, and not for its shape. Haiku: "I found no way round it that does not hide it." **A checker that fails a hand-in for the kit's own fault costs a small model the leg**: Haiku rated the task 4 of 5, against 3 in the element round, and by its own account for this reason.

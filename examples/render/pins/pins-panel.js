@@ -2,7 +2,7 @@
 // or to a param) and shows the snapshot's value; the shell previews while it moves, commits when it changes, and
 // never writes over the input a person is in. Pure: the markup is a function of the snapshot alone.
 
-const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 export function render(snapshot) {
   const { state, params } = snapshot;

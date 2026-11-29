@@ -66,6 +66,14 @@ test("T118: a render that throws for a state only an interaction reaches is foun
   assert.match(found[0].fix, /guard/);
 });
 
+test("W009 fails a leg whose in-view input the host would refuse on every event: a select bound to a number Control, a button out of range (review EPJBZJ)", async () => {
+  // T117 counts the input as bound and the fuzzer's events come from the declarations, so only the render check reads what the markup sends
+  const select = await errors(broken("optic/optic-panel.js", '<input type="number" min="1" max="16" step="0.1" wb-control="aperture" value="${Number(state.fnum)}"/>', '<select wb-control="aperture" value="${Number(state.fnum)}"><option value="2">2</option></select>'));
+  assert.ok(select.some((d) => d.code === "W009" && /<select wb-control="aperture"> sends a string, and the field value of the Control aperture takes a number/.test(d.message) && d.file === "optic/optic-panel.js"), select.map((d) => `${d.file} ${d.code} ${d.message}`).join("\n"));
+  const button = await errors(broken("optic/optic-panel.js", "<span>EFL", `<button wb-control="aperture" wb-value='{"value": 99}'>open</button><span>EFL`));
+  assert.ok(button.some((d) => d.code === "W009" && /sends \{"value":99\}, which the host refuses/.test(d.message)), button.map((d) => `${d.code} ${d.message}`).join("\n"));
+});
+
 test("the render check's own codes fail a leg when it loads: markup that is not well formed, and an enabled Grip with no handle", async () => {
   const open = await errors(broken("optic/optic-panel.js", "</form>", ""));
   assert.ok(open.some((d) => d.code === "W003" && /panel's markup is not well formed/.test(d.message) && d.file === "optic/optic-panel.js"), open.map((d) => `${d.file} ${d.code} ${d.message}`).join("\n"));

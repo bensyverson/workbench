@@ -86,9 +86,19 @@ test("every code is in the table", () => {
 
 test("declaredOf reads a part's declarations: its Grips, each Control's record fields, its params", () => {
   const ui = { grips: { move: {}, reach: {} }, controls: { gain: { kind: "number", seam: "Event<{ value: f64 }>", decl: { min: 0, max: 1 } }, pads: { kind: "buttons", seam: "Event<{ key: str, on: bool }>" } } };
-  assert.deepEqual(declaredOf(ui, { params: { tilt: { value: 1 } } }), declared);
+  // (review EPJBZJ) the value gained two keys, so what a gesture sends can be judged as the host judges it: how each
+  // Control's record is judged, and each param's declaration
+  const { judged: how, paramDecls, ...names } = declaredOf(ui, { params: { tilt: { value: 1 } } });
+  assert.deepEqual(names, declared);
+  assert.deepEqual(paramDecls, { tilt: { value: 1 } });
+  assert.deepEqual(Object.keys(how ?? {}), ["gain", "pads"]);
+  assert.deepEqual(how?.gain.decl, { kind: "number", min: 0, max: 1 });
+  assert.equal(how?.gain.seam.kind, "record");
+  assert.equal(how?.gain.keyed, false);
+  assert.equal(declaredOf({ controls: { own: { kind: "number", local: true, seam: "Event<{ value: f64 }>", decl: { min: 0, max: 1 } } } }, {}).judged?.own.seam, null, "a part-local Control is no page input: no seam judges its record");
+  assert.equal(declaredOf({ controls: { knob: { kind: "number", seam: "Event<{ key: str, value: f64 }>", decl: { each: "ops", min: 0, max: 1 } } } }, {}).judged?.knob.keyed, true);
   assert.deepEqual(declaredOf({ controls: { name: { kind: "text", seam: "Event<{ value: str }>", decl: {} }, short: { kind: "text", seam: "Event<{ value: str }>", decl: { max: 8 } } } }, {}).limits, { name: { maxLength: 256 }, short: { maxLength: 8 } }, "a text with no max has the run's default");
-  assert.deepEqual(declaredOf({}, {}), { grips: [], controls: {}, params: [], limits: {} });
+  assert.deepEqual(declaredOf({}, {}), { grips: [], controls: {}, params: [], limits: {}, judged: {}, paramDecls: {} });
 });
 
 test("W009: a native input bound to a Control lets through what the host refuses: a range wider than the Control's, or none", () => {
@@ -108,4 +118,88 @@ test("W009: a native input bound to a Control lets through what the host refuses
   assert.match(long[0].message, /no maxlength.*Control name.*8/);
   assert.deepEqual(codes(run(`<textarea maxlength="9" wb-control="name"/>`)), ["W009"]);
   assert.deepEqual(run(`<select wb-control="name" value="a"><option>a</option></select>`), [], "a select sends only its options");
+});
+
+// Review EPJBZJ: the check and the fuzzer both passed a view whose every gesture the host refuses, since neither read
+// what the markup itself sends. These are judged by the host's own rules (kit/seam's valueProblem, kit/run's
+// controlRangeProblem, kit/define's misfit), so the check refuses what the host refuses and nothing else.
+const UI = {
+  grips: {},
+  controls: {
+    gain: { kind: "number", seam: "Event<{ value: f64 }>", decl: { kind: "number", min: 0, max: 1, value: 0.5 } },
+    on: { kind: "toggle", seam: "Event<{ value: bool }>", decl: { kind: "toggle", value: false } },
+    mode: { kind: "choice", seam: "Event<{ value: 'soft' | 'hard' }>", decl: { kind: "choice", options: ["soft", "hard"], value: "soft" } },
+    title: { kind: "text", seam: "Event<{ value: str }>", decl: { kind: "text", max: 8 } },
+    keys: { kind: "triggers", seam: "Event<{ index: f64, on: bool, velocity: f64 }>", decl: { kind: "triggers", count: 4 } },
+    knob: { kind: "number", seam: "Event<{ key: str, value: f64 }>", decl: { kind: "number", each: "ops", min: 0, max: 1, value: 0 } },
+    own: { kind: "number", local: true, seam: "Event<{ value: f64 }>", decl: { kind: "number", min: 0, max: 10, value: 1, to: "param.tilt" } },
+  },
+};
+const RECORD = { params: { tilt: { value: 0, min: -40, max: 40 }, name: { value: "a", options: ["a", "b"] }, free: { value: 1 }, flag: { value: true } } };
+const judged = (/** @type {string} */ markup) => checkRender({ view: "p.view.v", render: () => markup, snapshots: [snap()], declared: declaredOf(UI, RECORD) });
+
+test("W009: a click whose wb-value the host refuses: a record outside the Control's range, of the wrong type, or missing a field", () => {
+  assert.deepEqual(judged(`<div><button wb-control="gain" wb-value='{"value": 0}'>mute</button><button wb-control="mode" wb-value='{"value": "hard"}'>hard</button><button wb-control="keys" wb-value='{"index": 2, "on": true, "velocity": 1}'>c</button><button wb-control="knob" wb-value='{"key": "a", "value": 0.5}'>half</button><button wb-control="own" wb-value='{"value": 10}'>top</button></div>`), [], "records the host takes");
+  const far = judged(`<button wb-control="gain" wb-value='{"value": 999}'>x</button>`);
+  assert.deepEqual(codes(far), ["W009"]);
+  assert.match(far[0].message, /p\.view\.v: <button wb-control="gain"> sends \{"value":999\}, which the host refuses: its value 999 is above the maximum 1/);
+  assert.match(far[0].fix, /min/);
+  assert.deepEqual(codes(judged(`<button wb-control="gain" wb-value='{"value": "loud"}'>x</button>`)), ["W009"], "a string for an f64");
+  assert.deepEqual(codes(judged(`<button wb-control="gain" wb-value='{}'>x</button>`)), ["W009"], "no value at all");
+  assert.deepEqual(codes(judged(`<button wb-control="mode" wb-value='{"value": "medium"}'>x</button>`)), ["W009"], "an option the choice lacks");
+  assert.deepEqual(codes(judged(`<button wb-control="keys" wb-value='{"index": 2}'>x</button>`)), ["W009"], "a record missing fields");
+  assert.deepEqual(codes(judged(`<button wb-control="own" wb-value='{"value": 11}'>x</button>`)), ["W009"], "a part-local Control's range is the page's to refuse");
+  // an unknown field is W005's, said once
+  assert.deepEqual(codes(judged(`<button wb-control="gain" wb-value='{"value": 0, "zz": 1}'>x</button>`)), ["W005"]);
+  // a keyed Control's range is its instance's, which a declaration alone does not give: only the seam judges it
+  assert.deepEqual(judged(`<button wb-control="knob" wb-value='{"key": "a", "value": 7}'>x</button>`), []);
+});
+
+test("W009: a bound input that sends a value of a type its Control's field does not take, or leaves a field out", () => {
+  assert.deepEqual(judged(`<div><input type="range" min="0" max="1" wb-control="gain"/><input type="checkbox" wb-control="on"/><select wb-control="mode" value="soft"><option value="soft">soft</option></select><input type="radio" name="m" value="hard" wb-control="mode"/><textarea maxlength="8" wb-control="title"/><input type="range" min="0" max="1" wb-control="keys" wb-field="velocity" wb-value='{"index": 0, "on": true}'/></div>`), [], "each input sends what its field takes");
+  const select = judged(`<select wb-control="gain" value="0.5"><option value="0.5">half</option></select>`);
+  assert.deepEqual(codes(select), ["W009"]);
+  assert.match(select[0].message, /<select wb-control="gain"> sends a string, and the field value of the Control gain takes a number \(f64\)/);
+  assert.match(select[0].fix, /type="range"|type="number"/);
+  assert.deepEqual(codes(judged(`<input type="text" maxlength="3" wb-control="gain"/>`)), ["W009"], "a text input sends a string");
+  assert.deepEqual(codes(judged(`<input type="checkbox" wb-control="gain"/>`)), ["W009"], "a checkbox sends a bool");
+  assert.deepEqual(codes(judged(`<input type="range" min="0" max="1" wb-control="title"/>`)), ["W009"], "a range sends a number");
+  assert.deepEqual(codes(judged(`<input type="number" wb-control="on"/>`)), ["W009"]);
+  const part = judged(`<input type="range" min="0" max="1" wb-control="keys" wb-field="velocity"/>`);
+  assert.deepEqual(codes(part), ["W009"]);
+  assert.match(part[0].message, /leaves out index, on/);
+  assert.match(part[0].fix, /wb-value/);
+});
+
+test("W009: a param's click and bound input are held to the param's declaration, as the run holds them (N008)", () => {
+  assert.deepEqual(judged(`<div><input type="number" min="-40" max="40" wb-param="tilt"/><input type="range" min="-10" max="10" wb-edit="param.tilt"/><button wb-param="tilt" wb-value="0">level</button><select wb-param="name" value="a"><option value="a">a</option></select><input type="number" wb-param="free"/><input type="checkbox" wb-param="flag"/><button wb-edit="param.name" wb-value='"b"'>b</button></div>`), []);
+  const far = judged(`<button wb-param="tilt" wb-value="9999">x</button>`);
+  assert.deepEqual(codes(far), ["W009"]);
+  assert.match(far[0].message, /<button wb-param="tilt"> sends 9999, which the host refuses: .*-40\.\.40/);
+  assert.deepEqual(codes(judged(`<button wb-edit="param.tilt" wb-value='"up"'>x</button>`)), ["W009"], "a string for a number param");
+  assert.deepEqual(codes(judged(`<button wb-param="name" wb-value='"c"'>x</button>`)), ["W009"], "not one of its options");
+  const text = judged(`<input type="text" wb-param="tilt"/>`);
+  assert.deepEqual(codes(text), ["W009"]);
+  assert.match(text[0].message, /sends a string, and the param tilt takes a number/);
+  const open = judged(`<input type="number" wb-param="tilt"/>`);
+  assert.deepEqual(codes(open), ["W009", "W009"]);
+  assert.match(open[0].message, /no min, and the param tilt takes -40 to 40/);
+  assert.deepEqual(codes(judged(`<input type="number" min="-40" max="50" wb-edit="param.tilt"/>`)), ["W009"]);
+});
+
+test("W009 reads an input's type and limits as a browser does: any letter case, and an empty min or max is none", () => {
+  assert.deepEqual(codes(judged(`<input type="RANGE" wb-control="gain"/>`)), ["W009", "W009"], "type=RANGE is a range, with no min and no max");
+  assert.deepEqual(codes(judged(`<input type="number" min="" max="" wb-control="gain"/>`)), ["W009", "W009"], "an empty min is no min: the shell does not hold the number to it");
+  assert.deepEqual(judged(`<input type="text" maxLength="8" wb-control="title"/>`), [], "an HTML attribute's name is read in any case");
+  assert.deepEqual(judged(`<input TYPE="range" MIN="0" MAX="1" wb-control="gain"/>`), []);
+});
+
+test("W007: an HTML element written in upper case, which the shell would make an unknown element", () => {
+  const ds = judged(`<div><INPUT type="range" min="0" max="1" wb-control="gain"/></div>`);
+  assert.deepEqual(codes(ds), ["W007"]);
+  assert.match(ds[0].message, /<INPUT> is written in upper case/);
+  assert.match(ds[0].fix, /<input/);
+  // SVG's own mixed-case names are as they are, and HTML begins again inside a foreignObject
+  assert.deepEqual(judged(`<div><svg><linearGradient id="g"/><clipPath id="c"/><foreignObject><p>text</p></foreignObject></svg></div>`), []);
+  assert.deepEqual(codes(judged(`<svg><foreignObject><P>text</P></foreignObject></svg>`)), ["W007"]);
 });

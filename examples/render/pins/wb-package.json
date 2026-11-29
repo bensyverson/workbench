@@ -18,8 +18,8 @@
   ],
   "files": {
     "examples/three.js": "sha256-xF2Qd1R80Y/k7R51bMexylO6k7doBHDma/ySjfc0N7A=",
-    "pins-board.js": "sha256-nrwhq3p9BZs+ThqsOdwB9Ih0rgz6IzZMqczQxn8sNrI=",
-    "pins-panel.js": "sha256-eoC//kws4vtAGw2jiUy5lCXaaCjo3gvGDo6lF8yc3cc=",
+    "pins-board.js": "sha256-YBasuzjwrrTonQGdpBPzbrwu9BHLamUjtU7OINgF+1U=",
+    "pins-panel.js": "sha256-OwirWTQr2cB3BObgEcW/BSdCxXyOKM1mUvTisy/siyw=",
     "pins.dialect.js": "sha256-rVA9c+PjnqOln/4kE7FMXLXGic0DOQvFQaSfzNIeA2k=",
     "pins.grammar.js": "sha256-CKywC1v4Kmwj0qTEQq5PCZIvfgfZKLLHKbKdCZpqbxk=",
     "pins.runtime.js": "sha256-n1iZu4ut78/rXm9q0LrYlSlEJXbCcTTdwe55O2JIfaI=",

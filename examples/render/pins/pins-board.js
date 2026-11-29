@@ -2,7 +2,7 @@
 // drawn around the origin in pixels. The shell lands them, keeps them in pixels, and turns a drag of a handle into
 // wb-grip. Pure: the markup is a function of the snapshot alone.
 
-const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 export function render(snapshot) {
   const { state, grips, params, reads } = snapshot;

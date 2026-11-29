@@ -46,7 +46,8 @@ const num = (x) => String(Number(x.toFixed(6)));
  * need not size itself. Null for a view with no frame or a frame with no 2-D box: its slot is then its whole cell.
  *
  * `fit` is the view's own declaration (kit/define's VIEW_FITS): `"width"` gives the slot its cell's whole width at
- * the extent's shape, and the cell scrolls what is taller (a tall page); anything else fits the slot whole.
+ * the extent's shape, and the cell scrolls what is taller (a tall page); anything else fits the slot whole. That width
+ * is `100%`, what the box's vertical scrollbar leaves, not `100cqw`, which is the box with the scrollbar's room.
  * @param {{ min: number[], max: number[] } | null | undefined} extent @param {string} [fit]
  * @returns {{ aspectRatio: string, width: string } | null}
  */
@@ -54,7 +55,7 @@ export function frameSlotStyle(extent, fit) {
   if (!extent || !Array.isArray(extent.min) || !Array.isArray(extent.max) || extent.min.length < 2 || extent.max.length < 2) return null;
   const w = Math.abs(extent.max[0] - extent.min[0]), h = Math.abs(extent.max[1] - extent.min[1]);
   if (!Number.isFinite(w) || !Number.isFinite(h) || w === 0 || h === 0) return null;
-  return { aspectRatio: `${num(w)} / ${num(h)}`, width: fit === "width" ? "100cqw" : `min(100cqw, calc(100cqh * ${num(w / h)}))` };
+  return { aspectRatio: `${num(w)} / ${num(h)}`, width: fit === "width" ? "100%" : `min(100cqw, calc(100cqh * ${num(w / h)}))` };
 }
 
 /**

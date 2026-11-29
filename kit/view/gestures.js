@@ -145,9 +145,18 @@ export function clampInput(value, el) {
  * @param {{ localName: string, type?: string, value: string, checked?: boolean }} el
  */
 export function inputValue(el) {
-  if (el.localName === "input" && el.type === "checkbox") return !!el.checked;
-  if (el.localName === "input" && (el.type === "range" || el.type === "number")) return Number(el.value);
-  return el.value;
+  const sends = inputSends(el.localName, el.type);
+  return sends === "boolean" ? !!el.checked : sends === "number" ? Number(el.value) : el.value;
+}
+
+/**
+ * The type of the value a native input sends, from its tag and its `type` as the markup writes them (in any letter
+ * case, as a browser reads them): the one rule `inputValue` sends by and the render check judges a bound input by.
+ * @param {string} tag @param {string | undefined} type @returns {"number" | "boolean" | "string"}
+ */
+export function inputSends(tag, type) {
+  const t = tag.toLowerCase() === "input" ? String(type ?? "text").toLowerCase() : "";
+  return t === "checkbox" ? "boolean" : t === "range" || t === "number" ? "number" : "string";
 }
 
 /**

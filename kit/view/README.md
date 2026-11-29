@@ -16,15 +16,15 @@ export function render(snapshot) {
 
 ## The markup
 
-**Well formed, XML style** ([`markup.js`](markup.js): `parseMarkup(text)` gives `{ ok: true, nodes }` or `{ ok: false, message, line, column }`). Every tag is closed (`<input …/>`, `<br/>`), every attribute has a quoted value (`disabled="disabled"`), and `<` and `&` in text and in attribute values are written `&lt;` and `&amp;`. The references are `&amp; &lt; &gt; &quot; &apos;` and numbers (`&#160;`). Comments are skipped; a DOCTYPE, a processing instruction and CDATA are refused. This is narrower than what a browser's HTML parser forgives, on purpose: a small parser of the kit's own can then read a view in Node, and the shell builds the page from the same tree, so the check and the page never read one markup two ways. The shell makes elements itself (SVG from an `<svg>` down, HTML again inside a `<foreignObject>`), so markup needs no `xmlns`.
+**Well formed, XML style** ([`markup.js`](markup.js): `parseMarkup(text)` gives `{ ok: true, nodes }` or `{ ok: false, message, line, column }`). Every tag is closed (`<input …/>`, `<br/>`), every attribute has a quoted value (`disabled="disabled"`), and `<` and `&` in text and in attribute values are written `&lt;` and `&amp;`. The references are `&amp; &lt; &gt; &quot; &apos;` and numbers (`&#160;`). Comments are skipped; a DOCTYPE, a processing instruction and CDATA are refused. This is narrower than what a browser's HTML parser forgives, on purpose: a small parser of the kit's own can then read a view in Node, and the shell builds the page from the same tree, so the check and the page never read one markup two ways. The shell makes elements itself (SVG from an `<svg>` down, HTML again inside a `<foreignObject>`), so markup needs no `xmlns`, and it makes each by its name as written: write HTML's names in lower case (`<input>`, never `<INPUT>`, W007).
 
 **Text from the state must be escaped**, by the author: `render` returns a string, and a title a person typed may hold `<`. One line does it:
 
 ```js
-const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 ```
 
-The fuzzer sends text Controls `<`, `&` and quotes, so a `render` that forgets is found (W003).
+The fuzzer sends text Controls `<`, `&` and quotes, so a `render` that forgets is found (W003). The apostrophe is escaped too, because `wb-value` is written in single quotes: a key with one in it would end the attribute. **Text that is not escaped is markup**: the shell makes the elements and the attributes it says, `<script>` and `onclick` among them, and they run. Only text Controls are fuzzed with such text; a string from the Program or from a data file is not.
 
 **A native control's `value` attribute is its value** (`checked="checked"` for a checkbox or a radio; `value` on a `<select>` and a `<textarea>` too, which HTML does not have). Write the snapshot's value there on every render; the shell sets the control's live value to follow it, except in the control a person is in.
 
@@ -46,7 +46,8 @@ Declared in the markup; [`gestures.js`](gestures.js) reads them (`gesturesOf(nod
 | `wb-at="<x> <y>"` | an element of a framed view | the frame point it lands at ([below](#the-frame-rule-done-by-the-shell)) |
 
 - **A native input** is `<input>`, `<select>` or `<textarea>`. A bound one sends a `preview` on each `input` event and a `commit` on `change`. Its value is a number from `type="range"` and `type="number"`, a bool from `type="checkbox"`, a string from everything else.
-- **The host refuses, it does not clamp** (N012): a number outside a Control's `min..max`, a text over its `max`. So a bound input carries the Control's own range: `min` and `max` on a range or number input, `maxlength` on a text input or a textarea (W009 otherwise). The shell holds a number to the input's `min` and `max` before it sends, since a person can type past them in a number input.
+- **The host refuses, it does not clamp** (N012): a number outside a Control's `min..max`, a text over its `max`. So a bound input carries the Control's own range: `min` and `max` on a range or number input, `maxlength` on a text input or a textarea (W009 otherwise). The shell holds a number to the input's `min` and `max` before it sends, since a person can type past them in a number input. A param is held the same way (N008): an input bound to one carries the `min` and `max` the Program declares for it.
+- **What a gesture sends must be what the host takes** (W009), since nothing else reads it: the fuzzer's events are made from the declarations, not from the markup. A bound input's kind is its value's type, so bind a number field to a range or number input, a bool to a checkbox, a string or a choice to anything else (a `<select>` bound to a number sends a string, and every event is refused). An input that fills one field of a record with several gives the others in `wb-value`. A click's `wb-value` is checked whole, by the host's own rules: the record's fields and types, a number inside the Control's `min` and `max`, a param's type, range and options.
 - **A Grip's handle** is any element. The shell captures the pointer on itself, never on the handle, so the drag survives the snapshots its own previews cause; it converts the pointer to the view's frame, sends `preview` at the pointer's down and for each move, `commit` at the release, and `cancel` on Escape, a cancelled pointer or lost capture. A disabled Grip's handle does nothing.
 - **An element takes one** of `wb-grip`, `wb-control`, `wb-param`, `wb-edit`.
 
@@ -73,7 +74,7 @@ The rule ([kit/API.md](../API.md#views-a-packages-web-views)): a frame fixes whe
 
 Setting markup again on every snapshot would destroy focus, a caret, typed text and a handle mid-drag. [`patch.js`](patch.js)'s `patch(parent, nodes, { doc, keep })` walks the page's nodes and the new tree together, by position: attributes and text are patched, a node is replaced only where its tag differs, a longer list gains nodes at its end and a shorter one loses them there. It is 66 lines (`wc -l kit/view/patch.js`) and has no keys.
 
-- **The control a person is in keeps its value**: the focused control, and a control between its first `input` event and its `change` (a range input being dragged is not focused in Safari). Its other attributes are still patched. Once the person leaves it, the snapshot's value is put back, even when no new snapshot follows.
+- **The control a person is in keeps its value**: the focused control, and a control between its first `input` event and its `change` (a range input being dragged is not focused in Safari), or their letting go of it with no `change` (the pointer released, the focus gone: a range dragged out and back to where it began fires none). Its other attributes are still patched. Once the person leaves it, the snapshot's value is put back, even when no new snapshot follows.
 - **Measured in WebKit** (2026-11-29, `examples/render`, the run going, so a snapshot and a patch every frame): typing eleven characters kept focus on every frame, the input was never replaced or overwritten, and a caret set to 2 was still at 2 twenty frames later; a range input moved through 40 values was never overwritten and ended at the value it was left at; a handle dragged through 40 previews was the same node throughout, and the commit wrote the point the pointer ended at.
 
 ### What the patch does not do
@@ -94,11 +95,11 @@ Setting markup again on every snapshot would destroy focus, a caret, typed text 
 | W004 | an enabled Grip in the snapshot has no handle in the markup |
 | W005 | a gesture attribute names a Grip, a Control, a field of a Control's record or a param the part does not declare |
 | W006 | `render` is not pure: the same snapshot gave different markup twice |
-| W007 | a gesture attribute that cannot be read, or framed markup that cannot land (no single `<svg>` root, a `viewBox`, a `<text>` without `wb-at`, a `wb-at` in a view with no frame) |
+| W007 | a gesture attribute that cannot be read, framed markup that cannot land (no single `<svg>` root, a `viewBox`, a `<text>` without `wb-at`, a `wb-at` in a view with no frame), or an HTML element named in upper case |
 | W008 | the view's module has no `render` export that is a function |
-| W009 | a native input bound to a Control lets through what the host refuses (its `min`, `max` or `maxlength` wider than the Control's, or missing) |
+| W009 | a gesture sends a Control or a param what the host refuses: a bound input whose `min`, `max` or `maxlength` is wider than the declaration's or missing, or whose kind sends another type than its field takes, or that leaves a field of the record out; a click whose `wb-value` does not fit |
 
-**What it cannot see: pixels.** A view whose markup is sound and whose picture is wrong passes: colors, overlap, a shape drawn in the wrong place. CSS is not read at all. The check answers "does this view run, and can a person reach every Grip and Control it names"; a screenshot answers the rest.
+**What it cannot see: pixels.** A view whose markup is sound and whose picture is wrong passes: colors, overlap, a shape drawn in the wrong place. CSS is not read at all. The check answers "does this view run, and can a person reach every Grip and Control it names"; a screenshot answers the rest. Nor does it see a control with no `value` attribute (the page then shows it empty, whatever the snapshot holds), or a `render` that keeps something between two different snapshots: W006 calls it twice on one.
 
 ## Files
 
@@ -106,6 +107,6 @@ Setting markup again on every snapshot would destroy focus, a caret, typed text 
 
 ## Traps
 
-- **`shell.js` is not tested in Node.** Its parts are. A change to its event wiring (pointer capture, Escape, `focusout`) needs the browser check in [kit/page/host's README](../page/host/README.md#views), "Try it".
+- **`shell.js` is not tested in Node.** Its parts are. A change to its event wiring (pointer capture, Escape, `focusout`, the document's `pointerup`) needs the browser check in [kit/page/host's README](../page/host/README.md#views), "Try it".
 - **A synthetic pointer cannot be captured** (`setPointerCapture` throws for a pointer that is not active), so a probe that dispatches `PointerEvent`s must send its moves to the `<wb-view>` itself.
 - **A package named `wb`** could declare an element `wb-view`; nothing refuses that yet.

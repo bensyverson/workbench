@@ -44,7 +44,10 @@ test("a split's cells share its whole box by their fractions, a column's height 
 
 test("a framed view that asks for its cell's width takes it whole, and its cell scrolls what is taller (fit: \"width\")", () => {
   // leaf X7ckxu: Page Layout's tall page, 612 by 792 units, in a wide cell; the default is unchanged
-  assert.deepEqual(frameSlotStyle({ min: [0, 0], max: [612, 792] }, "width"), { aspectRatio: "612 / 792", width: "100cqw" });
+  // (review EPJBZJ) the width is the box's own, 100%, not the container's 100cqw: where scrollbars take room (not an
+  // overlay: Windows, a Mac with a mouse), 100cqw is wider than what the vertical scrollbar leaves, and the page then
+  // scrolled sideways too, its right edge under the scrollbar (seen in WebKit on a 200 by 600 frame)
+  assert.deepEqual(frameSlotStyle({ min: [0, 0], max: [612, 792] }, "width"), { aspectRatio: "612 / 792", width: "100%" });
   assert.deepEqual(frameSlotStyle({ min: [0, 0], max: [612, 792] }, undefined), { aspectRatio: "612 / 792", width: "min(100cqw, calc(100cqh * 0.772727))" });
   assert.equal(frameSlotStyle(null, "width"), null);
 });

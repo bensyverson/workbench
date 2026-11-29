@@ -219,6 +219,6 @@ Not C. Nothing needs nesting that flattening does not give.
 
 The integrator put the recommendation to Ben in session as three steps, with one change to step 2; Ben: "Ok sounds reasonable." Read as accepting each (the integrator's reading; he had not yet read this document's text, and the six questions above stay open except as said here):
 
-1. **The contracts go into the composed record now, whichever way the surface goes**: the clock source, and which Controls each view may play (question 6: yes). Leaf `dlg-contracts` below.
+1. **The contracts go into the composed record now, whichever way the surface goes**: the clock source, and which Controls each view may play (question 6: yes). Leaf `y0oBwd`; the dogfood is leaf `wPQDbH`.
 2. **Then a blind dogfood with no kit changes**: a Sonnet and a Haiku leg build one non-game workbench (the FM sketch) twice, with today's glue and with this spike's Grammar. **Changed from this document's step 2:** the spike's Grammar first gains a throwaway form of a Program as an argument value, inside `scripts/workbench-dialect-spike` and not in the kit, so the leg compares today's glue with the one-file form that would ship, not with the one-file-per-part workaround. Otherwise a loss could be the workaround's and not the idea's.
 3. **The Definition API grows the two argument kinds (a Program as a value, a typed handle to its port) only if that leg favors the Dialect.** Until then question 3, the fork, is not decided, and option C is not pursued.

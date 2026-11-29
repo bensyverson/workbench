@@ -3,7 +3,7 @@
 // members it uses) and the render check. The shell element itself is ./shell.js, which only a page imports.
 
 export { parseMarkup, printMarkup, walkMarkup } from "./markup.js";
-export { gesturesOf, gestureOf, sendDetail, bindDetail, gripDetail, inputValue, clampInput, framePoint, isNativeInput, atOf, GESTURE_ATTRS } from "./gestures.js";
+export { gesturesOf, gestureOf, sendDetail, bindDetail, gripDetail, inputValue, inputSends, clampInput, framePoint, isNativeInput, atOf, GESTURE_ATTRS } from "./gestures.js";
 export { land, isBox } from "./land.js";
 export { patch } from "./patch.js";
 export { checkRender, declaredOf } from "./check.js";

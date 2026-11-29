@@ -8,7 +8,7 @@ export const VIEW_CODES = Object.freeze({
   W004: "An enabled Grip in the snapshot has no handle in the view's markup, so nobody can drag it",
   W005: "A gesture attribute names a Grip, a Control, a field of a Control's record or a param the view's part does not declare",
   W006: "A view's render is not pure: the same snapshot gave different markup twice",
-  W007: "A gesture attribute that cannot be read (a wb-value that is not JSON, a wb-at that is not a point), or markup the frame rule cannot land (no single <svg> root, a <text> in frame units, a wb-at in a view with no frame)",
+  W007: "A gesture attribute that cannot be read (a wb-value that is not JSON, a wb-at that is not a point), markup the frame rule cannot land (no single <svg> root, a <text> in frame units, a wb-at in a view with no frame), or an HTML element named in upper case, which the shell would make an unknown element",
   W008: "A view's module has no `render` export that is a function",
-  W009: "A native input bound to a Control lets through a value the host refuses: its min and max are wider than the Control's range or missing, or a text input's maxlength is over the Control's max or missing",
+  W009: "A gesture sends a Control or a param a value the host refuses: a bound input whose min and max are wider than the declared range or missing, whose maxlength is over a text's max or missing, or whose value is of another type than its field (a select sends a string); a bound input that leaves a field of the record out; a click whose wb-value does not fit the Control's record or the param's declaration",
 });
