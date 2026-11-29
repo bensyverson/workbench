@@ -10,6 +10,7 @@
 > - **A handle of the wrong kind** (`kind: "event"` given a value input) is B003, naming the kind and the members that fit, as `ref("in", { kind })` is.
 > - **B016 keeps its one meaning** (a second root Program opened); a Program opened and never handed over takes the next free B code.
 > - **Open, added to the questions for Ben**: 8, how a language whose outputs depend on what it holds declares them (the orbits legs: with holding not composing, a Sequencer "cannot deliver"); 9, `program("<ns>", { dialect })`; 10, how a language publishes what of its record another language's check may read.
+> - **Added 2026-11-29 (session 17, leaf `ExXYO7`):** questions 8 and 10 are answered, as a draft not yet ruled, in [the holder outputs draft](2026-11-29-holder-outputs-draft.md). It also takes `record` out of `ctx.programs`.
 
 ## The recommendation
 
