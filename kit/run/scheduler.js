@@ -153,8 +153,10 @@ export function createRun(composed, options) {
     const T = instantAfter(parts, at);
     if (T || awaitingFrame()) return T;
     // a run that has made no instant and has no clocked part running makes one at 0, at which every running demand
-    // part steps once (Ben, 2026-11-29, issue EVZck1); it is made once, as lastT is set by it and a rewind to 0 clears it
-    if (at.lastT === null && parts.some(onDemand)) return q(0);
+    // part steps once (Ben, 2026-11-29, issue EVZck1); it is made once, as lastT stands after it. It is never made
+    // late: once an input stamped after 0 has been applied (the floor), a part that input restarted makes none, or
+    // an instant stamped 0 would hold what that input did, and a rewind before the input would stand on it
+    if (at.lastT === null && !(at.floor && cmp(at.floor, q(0)) > 0) && parts.some(onDemand)) return q(0);
     const mark = demandMark();
     // what an earlier look passed over it passes over again while the parts and the log before it stand, so a run
     // replaying a long log looks at each input about once (issue AxQH2A: from the cursor every time, it was quadratic)

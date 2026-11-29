@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay } from "../index.js";
 import { compose } from "../../compose/index.js";
-import { name, data } from "../../define/index.js";
+import { name, data, run as runProgram } from "../../define/index.js";
 import { tiny, pair, ticker } from "./helpers.js";
 
 const D = { demand: true };
@@ -176,4 +176,40 @@ test("a log recorded before this change replays with N005 at its first instant: 
   const rp = replay(r.composed, { runtimes: r.runtimes }, old);
   assert.deepEqual(rp.diagnostics.map((d) => d.code), ["N005"]);
   assert.match(rp.diagnostics[0].message, /the record has 1\/2 where the replay has 0/);
+});
+
+test("the instant at 0 is not made late: a part restarted by an input stamped after 0 makes none, and a rewind before that input stands where the one-go run does", () => {
+  // the only part fails init until its build-time param is set; the param input restarts it between instants (it
+  // reaches no running demand part, so it makes no instant of its own)
+  const C = tiny("late", { state: { built: "f64", n: "f64", T: "f64" }, inputs: false, ports: { out: {}, in: {} } },
+    { clock: () => D, init: (r) => { if (!r.size) throw new Error("no size"); return { built: r.size, n: 0, T: -1 }; }, step: (s, c) => ({ ...s, n: s.n + 1, T: c.T }) });
+  const program = ($) => C.grammar("b").param("level", { value: 0 }).size($.level * 10);
+  const runtimes = [C.runtime];
+  const composed = compose("w").part(program({ level: 0 })).build({ runtimes });
+  const build = (values = {}) => runProgram(program, { values }).record;
+  const rec = { ...composed, parts: composed.parts.map((p) => ({ ...p, record: build() })) };
+  const make = (inputs) => createRun(rec, { runtimes, build: (_p, v) => build(v), inputs });
+  const fix = (T) => ({ kind: "param", T, part: "b", name: "level", value: 1 });
+  const run = make([fix(2)]);
+  run.runUntil(1);
+  assert.equal(run.state("b"), null, "init failed");
+  run.runUntil(3);
+  assert.equal(run.state("b").built, 10, "the param input restarted the part");
+  assert.deepEqual(Ts(run), [], "no instant stamped 0 after an input stamped 2 was applied");
+  const whole = make([fix(2)]);
+  whole.runUntil(1);
+  run.rewind(1);
+  assert.deepEqual(run.log.inputs, [], "a rewind to 1 drops the input stamped 2");
+  assert.deepEqual(run.state("b"), whole.state("b"), "and stands where the one-go run to 1 stands: not restarted");
+  // one stamped exactly 0 is applied at 0, so the instant at 0 follows it, in one go and in pieces
+  const zero = make([fix(0)]);
+  zero.runUntil(1);
+  assert.deepEqual(Ts(zero), ["0"]);
+  assert.deepEqual(zero.state("b"), { built: 10, n: 1, T: 0 });
+  const pieces = make([fix(0)]);
+  for (const t of [0, 0, 0.5, 1]) pieces.runUntil(t);
+  assert.equal(JSON.stringify(pieces.hashes), JSON.stringify(zero.hashes));
+  zero.rewind(0);
+  assert.deepEqual(Ts(zero), ["0"]);
+  assert.deepEqual(zero.state("b"), { built: 10, n: 1, T: 0 });
 });
