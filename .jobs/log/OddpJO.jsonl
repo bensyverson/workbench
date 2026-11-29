@@ -2450,3 +2450,12 @@
 {"v":1,"rep":"OddpJO","seq":2450,"ts":1795964243351,"actor":"lens-leg-91","type":"criterion_state","task":"hM86u4","data":{"label":"A Sonnet leg and a Haiku leg ran blind; each hand-in is frozen with its metrics (wall time, tokens, turns, refusals) and its checker result, and a screenshot of its page","state":"passed","prior":"pending","short_id":"biR"}}
 {"v":1,"rep":"OddpJO","seq":2451,"ts":1795964243364,"actor":"lens-leg-91","type":"done","task":"hM86u4","data":{"cascade":false,"was_status":"available"}}
 {"v":1,"rep":"OddpJO","seq":2452,"ts":1795964243365,"actor":"lens-leg-91","type":"unblocked","task":"8uxLw7","data":{"blocked_id":"8uxLw7","blocker_id":"hM86u4","reason":"blocker_done"}}
+{"v":1,"rep":"OddpJO","seq":2453,"ts":1795964298072,"actor":"claude","type":"claimed","task":"8uxLw7","data":{"duration":"30m","expires_at":1795966098}}
+{"v":1,"rep":"OddpJO","seq":2454,"ts":1795964302972,"actor":"claude","type":"criterion_state","task":"8uxLw7","data":{"label":"A dated findings doc reports each leg against the bar with evidence, and ranks the kit work it calls for; Ben has the ranking","state":"passed","prior":"pending","short_id":"m5t"}}
+{"v":1,"rep":"OddpJO","seq":2455,"ts":1795964302973,"actor":"claude","type":"heartbeat","task":"8uxLw7","data":{"new_expires_at":1795966102}}
+{"v":1,"rep":"OddpJO","seq":2456,"ts":1795964302986,"actor":"claude","type":"done","task":"8uxLw7","data":{"note":"Findings: project/2026-11-29-lens-bench-leg-findings.md; ranking brought to Ben 2026-11-29.","cascade":false,"was_status":"claimed","was_claimed_by":"claude","was_expires_at":1795966102}}
+{"v":1,"rep":"OddpJO","seq":2457,"ts":1795964302987,"actor":"claude","type":"done","task":"TidWSF","data":{"was_status":"available","auto_closed":true,"trigger_kind":"done","triggered_by":"8uxLw7","cascade_status":"done"}}
+{"v":1,"rep":"OddpJO","seq":2458,"ts":1795964333135,"actor":"lens-fixes-93","type":"claimed","task":"4x0Ogz","data":{"duration":"3h","expires_at":1795975133}}
+{"v":1,"rep":"OddpJO","seq":2459,"ts":1795964333206,"actor":"lens-fixes-93","type":"claimed","task":"9m3gUi","data":{"duration":"3h","expires_at":1795975133}}
+{"v":1,"rep":"OddpJO","seq":2460,"ts":1795964333266,"actor":"lens-fixes-93","type":"claimed","task":"0AGJwU","data":{"duration":"3h","expires_at":1795975133}}
+{"v":1,"rep":"OddpJO","seq":2461,"ts":1795964333326,"actor":"lens-fixes-93","type":"claimed","task":"BtcfZB","data":{"duration":"3h","expires_at":1795975133}}

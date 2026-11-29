@@ -32,6 +32,8 @@
 7. **Docs:** the controls draft's correction on Ref ids contradicts kit/define (`BtcfZB`, Haiku read it); Haiku found the root tag only by trial; API.md routes authors to a project draft for the Control kinds.
 8. **Reading load:** Sonnet read 2.0M cached tokens and Haiku 6.1M over their runs (cache reads count every turn's context, so they scale with turns times context; creation, 161k and 223k, is closer to what each read once). The drift review's finding 6 asked for a figure per leg; these are the first.
 
+**Why one 8-unit font** (Ben asked, 2026-11-29): Draw's `text` op came from the DMG workbench's HUD in [the draw-list draft](2026-11-26-draw-list-draft.md) (a 20×18 character grid of 8×8 glyph tiles): one font, `"mono"`, and `GLYPH = 8` units a character (`kit/draw/ops.js`; `kit/draw/canvas.js` stretches the browser's monospace face to it), so every text op has a box the kit computes without measuring (hit-testing, frame conversion, the Game Boy profile's font sheet). That reason holds, but the size and the single face are a founding example's choices built in as general: an instance of [the overfit finding](2026-11-27-founding-example-overfit.md), made a day before its ruling and never checked against a non-game leg. A fix keeps boxes computable without the host: a `size` in frame units, and fonts a Dialect declares with their metrics as data.
+
 ## The kit work this calls for, ranked
 
 1. **Fix the four filed issues** (`4x0Ogz`, `9m3gUi`, `0AGJwU`, `BtcfZB`): one is fail-open, one shows in every page session, one cost both legs a rewrite. Small.
