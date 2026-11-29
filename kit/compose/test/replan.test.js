@@ -5,16 +5,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { compose, replan } from "../index.js";
-import { screen } from "../../draw/fixtures/draw-dialects.js";
+import { boxes } from "../../define/fixtures/boxes-dialect.js";
 
 /** @param {number} w @param {number} h */
 const px = (w, h) => ({ frames: { px: { dims: 2 } }, extents: { px: { min: [0, 0], max: [w, h] } }, edges: [] });
 
-/** The HUD panel (160 by 24) anchored along the top of a 192 by 128 screen, shown as a layer. */
+/** The HUD panel's box (160 by 24) anchored along the top of a 192 by 128 box, its mark wired to the big box's focus. */
 function hud() {
-  const big = /** @type {any} */ (screen()("big")).size({ width: 192, height: 128 });
-  const panel = /** @type {any} */ (screen((d) => { d.name = "hudscreen"; })("hud")).size({ width: 160, height: 24 });
-  return compose("r").part(big).part(panel).frame(panel.frame.px, big.frame.px, { scale: 1, anchor: ["center", "min"], offset: [0, 4] }).show(big.out.view, panel.out.view).build();
+  const big = /** @type {any} */ (boxes()("big")).size({ width: 192, height: 128 });
+  const panel = /** @type {any} */ (boxes((d) => { d.name = "hudboxes"; })("hud")).size({ width: 160, height: 24 });
+  return compose("r").part(big).part(panel).frame(panel.frame.px, big.frame.px, { scale: 1, anchor: ["center", "min"], offset: [0, 4] }).wire(panel.out.mark, big.in.focus).build();
 }
 
 test("for the records it was built with, replan gives the composed record's own conversions and edges", () => {
@@ -29,7 +29,7 @@ test("for the records it was built with, replan gives the composed record's own 
 test("a wider bottom picture moves the anchored panel: four 16-pixel cells wider puts it at [48, 4], with no edit", () => {
   const r = replan(hud(), (p) => (p === "big" ? px(256, 128) : p === "hud" ? px(160, 24) : null));
   assert.ok(r.ok);
-  assert.deepEqual(r.convert[1], [{ field: "", kind: "draw", from: "hudscreen.px", to: "screen.px", fromId: "hud.px", toId: "big.px", scale: [1, 1], offset: [48, 4] }]);
+  assert.deepEqual(r.convert[0], [{ field: "", kind: "point", from: "hudboxes.px", to: "boxes.px", fromId: "hud.px", toId: "big.px", scale: [1, 1], offset: [48, 4] }]);
 });
 
 /** A hand-made record: part a's cell and px related by its Dialect's edge, and both related by the glue to b's q. */

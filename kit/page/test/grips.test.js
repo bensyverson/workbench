@@ -82,7 +82,7 @@ export default ($) => g("b")
 async function lensText(build) {
   const fn = (await import(`data:text/javascript;base64,${Buffer.from(LENS_TEXT).toString("base64")}`)).default;
   const ui = defineUI(lens.grammar, {
-    stage: { draw: "view", pointer: "pointer" },
+    views: { bench: { element: "lens-bench", module: "./lens-bench.js", frame: "px" } },
     grips: {
       radius: { each: "grips", kind: "length", at: (g) => [g.x, g.y], axis: (g) => [g.dx, g.dy], to: (g) => g.r },
       move: { each: "grips", kind: "translate", at: (g) => [g.x, g.y], to: (g) => g.at },
@@ -147,15 +147,16 @@ test("a stepped Grip at its max stays at the max when the max is no multiple of 
 // issue 7HuCx4 N2 (reviewer-82): a page input stamped at its device time can stand ahead of the run's T, and a drag's
 // preview logged after it must not then sort after the release, which is in force at once
 test("7HuCx4. a release is the last word on its target: no preview of the drag sorts after it, though a device time stands ahead", () => {
-  const { page: pg, f } = lensPage();
+  const { page: pg, f } = lensPage({ keyed: true });
   pg.unlock();
   pg.start();
   f.tick(0); f.tick(16);
   const at = pg.run.seconds;
-  pg.pointer({ type: "pointerdown", x: 90, y: 90, pointerId: 2, buttons: 1, detail: 1, shiftKey: false, altKey: false, metaKey: false, ctrlKey: false, deltaX: 0, deltaY: 0, timeStamp: 30 });
-  const [down] = pg.run.log.inputs.filter((e) => e.kind === "pointer");
+  // the person's gesture is a declared Control's record, the board's zoom, stamped at its device time
+  assert.equal(pg.key({ type: "keydown", code: "Equal", timeStamp: 30 }), true);
+  const [down] = pg.run.log.inputs.filter((e) => e.kind === "control");
   const sec = (t) => { const [n, d = "1"] = String(t).split("/"); return Number(n) / Number(d); };
-  assert.ok(sec(down.T) > at + 0.005, `the pointer's device time stands ahead of T: ${down.T} for ${at}`);
+  assert.ok(sec(down.T) > at + 0.005, `the Control's device time stands ahead of T: ${down.T} for ${at}`);
   const drag = pg.grab({ part: "b", grip: "radius", index: 0 }, [50, 50]);
   drag.move([55, 50]);
   f.tick(18); // the frame flushes the preview (15)

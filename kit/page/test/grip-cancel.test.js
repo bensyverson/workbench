@@ -11,7 +11,7 @@ import { lensPage } from "../fixtures/controls-bench.js";
 function desk() {
   const previews = [], restores = [];
   const force = { record: { id: 0 } };
-  const ui = { grips: { radius: { kind: "length", each: "lenses", to: "to", at: "at", axis: "axis" } }, stage: { draw: "view" } };
+  const ui = { grips: { radius: { kind: "length", each: "lenses", to: "to", at: "at", axis: "axis" } }, views: { bench: { frame: "px" } } };
   const compiled = { value: (what, item) => ({ "grips.radius.to": item.to, "grips.radius.at": item.at, "grips.radius.axis": [1, 0] })[what] };
   const g = createGripDesk({
     composed: { parts: [{ name: "page", dialect: "page" }, { name: "b", dialect: "lens" }] },

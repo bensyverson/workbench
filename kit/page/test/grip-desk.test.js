@@ -9,7 +9,7 @@ import { createGripDesk } from "../grip-desk.js";
 /** The block over stubs: part `b` with a `radius` Grip per lens in its state; the second lens's target cannot be written. */
 function desk() {
   const previews = [], reports = [];
-  const ui = { grips: { radius: { kind: "length", each: "lenses", to: "to", at: "at", axis: "axis" } }, stage: { draw: "view" } };
+  const ui = { grips: { radius: { kind: "length", each: "lenses", to: "to", at: "at", axis: "axis" } }, views: { bench: { frame: "px" } } };
   const compiled = { value: (what, item) => ({ "grips.radius.to": item.to, "grips.radius.at": item.at, "grips.radius.axis": [1, 0] })[what] };
   const g = createGripDesk({
     composed: { parts: [{ name: "page", dialect: "page" }, { name: "b", dialect: "lens" }] },

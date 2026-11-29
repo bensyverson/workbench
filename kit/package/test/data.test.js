@@ -1,43 +1,27 @@
 // @ts-nocheck: the definitions here are minimal and cast loosely.
 // Package data files (the package format draft's ruling of 2026-11-26, leaf hca0YM): the file map holds text or
 // bytes; a file's hash is over its bytes; a bundle carries bytes as base64; and loadPackage checks each data file
-// the Dialect names (K017 not listed, K018 not its kind, K019 a PNG whose size is not the image's), reading a PNG's
-// width and height from its IHDR chunk.
+// the Dialect names (K017 not listed, K018 not its kind; an image's K018 and K019 are data-images.test.js's),
+// reading a PNG's width and height from its IHDR chunk.
 
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import assert from "node:assert/strict";
 import { defineDialect } from "../../define/index.js";
-import { mazeGrammar } from "../../define/fixtures/seams-dialects.js";
-import { drawnMazeDecl } from "../../draw/fixtures/draw-dialects.js";
-import { loadPackage, checkPackage, hashText, readBundle, writeBundle, readPngSize, PACKAGE_CODES } from "../index.js";
+import { mazeDecl, mazeGrammar } from "../../define/fixtures/seams-dialects.js";
+import { checkPackage, hashText, readBundle, writeBundle, readPngSize, PACKAGE_CODES } from "../index.js";
 import { pngHeader } from "../fixtures/png.js";
+import { DATA, files, load as loadData, codes } from "./data-helpers.js";
 
-/** The drawn maze with a sheet file and two data files, as one package's definitions. */
+/** The seams maze with two data files, as one package's definitions. */
 function defs(change = (d) => {}) {
-  const d = drawnMazeDecl();
-  d.images.sheet.file = "art/sheet.png";
+  const d = mazeDecl();
   d.files = { orders: { kind: "csv", path: "data/orders.csv", note: "one order a row" }, cfg: { kind: "json", path: "data/cfg.json", note: "the settings" } };
   change(d);
   const dialect = defineDialect(d);
   return { dialect, grammar: mazeGrammar(dialect) };
 }
-const SRC = {
-  "maze.dialect.js": `import { defineDialect } from "kit/define";\n`,
-  "maze.grammar.js": `import { defineGrammar } from "kit/define";\nimport "./maze.dialect.js";\n`,
-};
-const DATA = { "art/sheet.png": pngHeader(16, 8), "data/orders.csv": "id,qty\n1,2\n", "data/cfg.json": `{ "speed": 2 }` };
-
-/** A package's files: `data` replaces the data files, `unlisted` are held but left out of the manifest's files. */
-async function files({ data = DATA, unlisted = [] } = {}) {
-  const all = { ...SRC, ...data };
-  const hashes = {};
-  for (const [p, t] of Object.entries(all)) if (!unlisted.includes(p)) hashes[p] = await hashText(t);
-  const manifest = { name: "maze", version: "0.1.0", kit: "0.4", entry: { dialect: "maze.dialect.js", grammar: "maze.grammar.js" }, files: hashes };
-  return { ...all, "wb-package.json": JSON.stringify(manifest) };
-}
-const load = async (f, d = defs()) => loadPackage(f, { kitVersion: "0.4", importModule: async (p) => (p === "maze.dialect.js" ? { d: d.dialect } : { g: d.grammar }) });
-const codes = (r) => r.diagnostics.map((x) => x.code);
+const load = (f, d = defs()) => loadData(f, d);
 
 test("a file's hash is over its bytes, so text and its UTF-8 bytes hash the same", async () => {
   const text = "héllo\n";
@@ -86,23 +70,17 @@ test("checkPackage takes bytes: a data file is hashed as bytes, and a module or 
   assert.deepEqual((await checkPackage(broken, { kitVersion: "0.4" })).diagnostics.map((d) => d.code), ["K007"]);
 });
 
-test("a package's data files load by path: text and csv as text, json parsed, an image as bytes with its size", async () => {
+test("a package's data files load by path: text and csv as text, json parsed", async () => {
   const r = await load(await files());
   assert.deepEqual(r.diagnostics, []);
-  assert.deepEqual(Object.keys(r.data), ["data/orders.csv", "data/cfg.json", "art/sheet.png"]);
+  assert.deepEqual(Object.keys(r.data), ["data/orders.csv", "data/cfg.json"]);
   assert.deepEqual(r.data["data/orders.csv"], { path: "data/orders.csv", kind: "csv", from: "files.orders", text: "id,qty\n1,2\n" });
   assert.deepEqual(r.data["data/cfg.json"], { path: "data/cfg.json", kind: "json", from: "files.cfg", text: `{ "speed": 2 }`, value: { speed: 2 } });
-  const img = r.data["art/sheet.png"];
-  assert.equal(img.kind, "image");
-  assert.equal(img.from, "images.sheet");
-  assert.equal(img.width, 16);
-  assert.equal(img.height, 8);
-  assert.ok(img.bytes instanceof Uint8Array);
   // a text kind held as bytes is decoded
   const asBytes = await load(await files({ data: { ...DATA, "data/orders.csv": new TextEncoder().encode("id\n") } }));
   assert.equal(asBytes.data["data/orders.csv"].text, "id\n");
   // a Dialect that names none has none
-  assert.deepEqual((await load(await files({ data: {} }), defs((d) => { delete d.images.sheet.file; delete d.files; }))).data, {});
+  assert.deepEqual((await load(await files({ data: {} }), defs((d) => { delete d.files; }))).data, {});
 });
 
 test("K017: a data file the Dialect names that the manifest's files does not list", async () => {
@@ -118,34 +96,22 @@ test("K017: a data file the Dialect names that the manifest's files does not lis
 
 test("K018: a data file that does not decode as its kind", async () => {
   const one = async (/** @type {string} */ path, /** @type {any} */ content) => load(await files({ data: { ...DATA, [path]: content } }));
-  const notPng = await one("art/sheet.png", "not a picture");
-  assert.deepEqual(codes(notPng), ["K018"]);
-  assert.match(notPng.diagnostics[0].message, /images\.sheet's file art\/sheet\.png is not a PNG/);
-  assert.deepEqual(codes(await one("art/sheet.png", new Uint8Array([1, 2, 3]))), ["K018"]);
   const json = await one("data/cfg.json", "{ speed: 2 }");
   assert.deepEqual(codes(json), ["K018"]);
   assert.match(json.diagnostics[0].message, /data\/cfg\.json is not JSON/);
   assert.deepEqual(codes(await one("data/orders.csv", new Uint8Array([0xff, 0xfe]))), ["K018"], "not UTF-8");
 });
 
-test("K019: a PNG whose pixel size is not the image's declared size", async () => {
-  const r = await load(await files({ data: { ...DATA, "art/sheet.png": pngHeader(16, 16) } }));
-  assert.deepEqual(codes(r), ["K019"]);
-  assert.match(r.diagnostics[0].message, /art\/sheet\.png is 16 by 16 pixels; images\.sheet declares size \[16, 8\] \(cells of 8 by 8\)/);
-  assert.equal(r.diagnostics[0].file, "art/sheet.png");
-});
-
 test("the data codes are documented", () => {
   for (const c of ["K017", "K018", "K019"]) assert.ok(PACKAGE_CODES[c]?.length > 0, c);
 });
 
-test("a PNG held as bytes from another realm loads, and a json file with a BOM parses (the BOM stays in its text)", async () => {
-  const foreign = runInNewContext("new Uint8Array(33)");
-  foreign.set(pngHeader(16, 8));
-  const bom = new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode(`{ "speed": 2 }`)]);
-  const r = await load(await files({ data: { ...DATA, "art/sheet.png": foreign, "data/cfg.json": bom } }));
+test("a json file held as bytes from another realm loads, and one with a BOM parses (the BOM stays in its text)", async () => {
+  const bytes = [0xef, 0xbb, 0xbf, ...new TextEncoder().encode(`{ "speed": 2 }`)];
+  const foreign = runInNewContext(`new Uint8Array(${bytes.length})`);
+  foreign.set(bytes);
+  const r = await load(await files({ data: { ...DATA, "data/cfg.json": foreign } }));
   assert.deepEqual(r.diagnostics, []);
-  assert.equal(r.data["art/sheet.png"].width, 16);
   assert.deepEqual(r.data["data/cfg.json"].value, { speed: 2 });
   assert.equal(r.data["data/cfg.json"].text, `\uFEFF{ "speed": 2 }`);
 });

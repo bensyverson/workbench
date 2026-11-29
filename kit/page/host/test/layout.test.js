@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { layoutOf } from "../layout.js";
 import { defineUI } from "../../../define/index.js";
-import { lens } from "../../../define/fixtures/controls-dialects.js";
+import { drawLens as lens } from "../../../define/test/draw-lens.js";
 
 const ui = defineUI(lens(), {
   stage: { draw: "view" },

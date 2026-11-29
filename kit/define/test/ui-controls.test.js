@@ -179,7 +179,7 @@ test("11. retired: inputs and emits are U001 with the new tips, controlName is g
 
 test("12. the UI value is frozen, its controls, grips and actions included", () => {
   const ui = defineUI(synth(), {
-    stage: { draw: "view" },
+    views: { face: { element: "synth-face", module: "./face.js", frame: "px" } },
     controls: { notes: { kind: "triggers", count: 4, keys: ["KeyA", "KeyS"] } },
     grips: { g: { kind: "translate", at: (s) => [s.voices, 0], to: () => "param.gain" } },
     actions: { save: { label: "Save", module: "./save.js", export: "save", gives: "file" } },

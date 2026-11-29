@@ -31,6 +31,7 @@ export default ($) => g("s")
 async function synth(more = {}) {
   const fn = await fromText(SYNTH_TEXT);
   const ui = defineUI(synthG, {
+    views: { face: { element: "synth-face", module: "./face.js", frame: "px" } },
     controls: {
       ratio: { kind: "number", min: 0.25, max: more.ratioMax ?? 16, value: 1, look: "knob", each: (r) => Object.keys(r.ops).map((k, i) => ({ key: k, label: k, value: r.ops[k].ratio, to: `arg.s.op#${i}:1.ratio` })).concat(more.stray ? [{ key: "x", value: 1, to: "arg.s.op#9:1.ratio" }] : []) },
       detune: { kind: "number", min: 0, max: 2, value: 1, to: "param.gain", label: "gain" },

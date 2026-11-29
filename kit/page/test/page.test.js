@@ -1,26 +1,36 @@
 // kit/page (the draw-list draft's ruling of 2026-11-26, leaf hca0YM): a composed run mounted on a canvas. It
-// creates the run and advances it on the host's frames, draws the shown part's Draw list each frame with kit/draw's
-// drawCanvas and the decoded image sources, maps keys to the page controls, reports the draw-time profile check
-// as a page diagnostic, and exposes what a host UI shows next. Driven here by hand: a fake 2D context, a frame
-// source the test ticks, and synthetic key events.
+// creates the run and advances it on the host's frames, maps keys to the page controls, and exposes what a host UI
+// shows next; and, of the older picture path, draws the shown part's Draw list each frame with kit/draw's drawCanvas
+// and the decoded image sources, and reports the draw-time profile check as a page diagnostic. Driven here by hand: a
+// fake 2D context, a frame source the test ticks, and synthetic key events. The tests on `bench()` (a walker and a
+// sequencer, nothing drawn) are the page's; the ones on `drawnBench()`, titled "(the picture path's)" or naming the
+// image, the profile, a layer or a Draw output, go with the cut that deletes the canvas.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createPage, PAGE_CODES, MAX_PAGE_DIAGNOSTICS, keyTargets } from "../index.js";
 import { RESERVED_LETTERS } from "../../define/codes.js";
-import { bench, fakeContext, frames, WALKER_CONTROLS } from "../fixtures/bench.js";
+import { bench, drawnBench, fakeContext, frames, WALKER_CONTROLS } from "../fixtures/bench.js";
 
-/** A page on the bench, with a decoder that records what it was handed. @param {Parameters<typeof bench>[0]} [b] @param {Record<string, any>} [o] */
-async function mount(b, o = {}) {
-  const { composed, runtimes, packages } = await bench(b);
+/** A page on the bench. @param {Record<string, any>} [o] */
+async function mount(o = {}) {
+  const { composed, runtimes, packages } = await bench();
+  const f = frames();
+  const p = createPage({ composed, runtimes, packages, context: fakeContext(), requestFrame: f.requestFrame, ...o });
+  p.unlock(); // the bench's Controls take keys, so the page starts locked (declared Controls, 2026-11-27): the gesture
+  await p.ready;
+  return { page: p, f, composed };
+}
+
+/** A page on the older, drawn bench, with a decoder that records what it was handed. @param {Parameters<typeof drawnBench>[0]} [b] @param {Record<string, any>} [o] */
+async function drawnMount(b, o = {}) {
+  const { composed, runtimes, packages } = await drawnBench(b);
   const ctx = fakeContext(), f = frames();
   /** @type {any[]} */
   const decoded = [];
   const decode = async (/** @type {Uint8Array} */ bytes, /** @type {any} */ info) => { decoded.push({ bytes, ...info }); return { bitmap: info.name }; };
   const p = createPage({ composed, runtimes, packages, context: ctx, requestFrame: f.requestFrame, decode, ...o });
-  p.unlock(); // the bench's Controls take keys, so the page starts locked (declared Controls): the gesture
-  // the bench's Controls take keys, so the page starts locked (declared Controls, 2026-11-27): the person's gesture
-  p.unlock();
+  p.unlock(); // the bench's Controls take keys, so the page starts locked (declared Controls, 2026-11-27): the gesture
   await p.ready;
   return { page: p, ctx, f, decoded, composed };
 }
@@ -38,16 +48,40 @@ test("the page knows no key of its own: its keys are the declared Controls'", ()
   assert.ok(RESERVED_LETTERS.includes("H"), "H is the kit's, so a Dialect's own codes cannot take it");
 });
 
-test("each image with a file is decoded once, through the host's decoder, into a source by its carried name", async () => {
-  const { decoded, page: p } = await mount();
+test("(the picture path's) each image with a file is decoded once, through the host's decoder, into a source by its carried name", async () => {
+  const { decoded, page: p } = await drawnMount();
   assert.equal(decoded.length, 1);
   assert.deepEqual({ ...decoded[0], bytes: decoded[0].bytes.length }, { bytes: 33, name: "level.sheet", path: "art/sheet.png", width: 16, height: 8 });
   assert.deepEqual(p.sources, { "level.sheet": { bitmap: "level.sheet" } });
   assert.deepEqual(p.diagnostics, []);
 });
 
-test("the page asks for frames once started, advances the run by each frame's wall time, and draws the shown list each frame", async () => {
-  const { page: p, ctx, f } = await mount();
+test("the page asks for frames once started and advances the run by each frame's wall time, capped: it slows, never skips", async () => {
+  const { page: p, f } = await mount();
+  assert.equal(p.status().seconds, 0);
+  assert.equal(f.waiting, 0, "nothing runs until start");
+  p.start();
+  assert.equal(f.waiting, 1);
+  f.tick(1000);                         // the first frame sets the clock
+  assert.equal(p.status().seconds, 0);
+  assert.equal(p.status().T, "0");
+  play(f, 1000, 1125);                  // the first tick of the parts
+  assert.equal(p.status().T, "1/8");
+  assert.equal(p.run.state("seq").beat, 2, "the sequencer stepped at 0 and at 1/8");
+  play(f, 1125, 1250);                  // the second
+  assert.equal(p.status().seconds, 0.25);
+  assert.equal(p.run.state("seq").beat, 3);
+  assert.equal(f.waiting, 1, "each frame asks for the next");
+  f.tick(2250);                         // a frame a second late advances by the catch-up cap only: kit/run's driver slows, it never skips
+  assert.equal(p.status().T, "19/60");
+  p.stop();
+  f.tick(2266);
+  assert.equal(f.waiting, 0, "a stopped page asks for no more frames");
+  assert.equal(p.status().T, "19/60", "and the run does not move");
+});
+
+test("(the picture path's) the page draws the shown list each frame", async () => {
+  const { page: p, ctx, f } = await drawnMount();
   assert.deepEqual(p.size, { width: 40, height: 32 }, "the shown frame's extent");
   assert.equal(f.waiting, 0, "nothing runs until start");
   p.start();
@@ -76,8 +110,8 @@ test("the page asks for frames once started, advances the run by each frame's wa
   assert.equal(p.status().T, "19/60", "and the run does not move");
 });
 
-test("a shown layer draws on the page: the bottom producer's box sizes the canvas, its ops first, then the top's", async () => {
-  const { page: p, ctx, f, composed } = await mount({ layered: true });
+test("(the picture path's) a shown layer draws on the page: the bottom producer's box sizes the canvas, its ops first, then the top's", async () => {
+  const { page: p, ctx, f, composed } = await drawnMount({ layered: true });
   assert.equal(composed.show, "layers");
   assert.deepEqual(p.size, { width: 40, height: 32 }, "the screen's extent, the bottom producer's");
   assert.deepEqual(p.diagnostics, []);
@@ -117,7 +151,7 @@ test("keys are page inputs: a held direction is one pad record per change, a but
 });
 
 test("a host may override a target's keys", async () => {
-  const { page: p, f } = await mount(undefined, { keys: { KeyL: "pad.right" } });
+  const { page: p, f } = await mount({ keys: { KeyL: "pad.right" } });
   p.start();
   f.tick(0);
   assert.equal(p.key({ type: "keydown", code: "ArrowRight" }), false, "the default map is replaced, not merged");
@@ -127,9 +161,9 @@ test("a host may override a target's keys", async () => {
   assert.throws(() => createPage({ ...p.options, keys: { KeyL: "pad.forward" } }), /pad\.forward is not a target of the page's Controls: the targets are pad\.up, pad\.down, pad\.left, pad\.right, fire\.held, jump\.held/);
 });
 
-test("the draw-time profile check runs where the page draws, and a refusal is a page diagnostic, never silent", async () => {
+test("(the picture path's) the draw-time profile check runs where the page draws, and a refusal is a page diagnostic, never silent", async () => {
   // the disc goes through a local, so composition cannot see its kind and leaves it to draw time
-  const { page: p, f, ctx } = await mount({ profile: "gameboy", still: true, maze: (d) => { d.ports.out.view.layers[1].from = (/** @type {any} */ c) => { const o = { op: "ellipse", at: [c.x, c.y], r: [0.25, 0.25], fill: "coin" }; return o; }; } });
+  const { page: p, f, ctx } = await drawnMount({ profile: "gameboy", still: true, maze: (d) => { d.ports.out.view.layers[1].from = (/** @type {any} */ c) => { const o = { op: "ellipse", at: [c.x, c.y], r: [0.25, 0.25], fill: "coin" }; return o; }; } });
   p.start();
   f.tick(0);
   assert.equal(p.diagnostics.length, 0, "the init picture is the HUD alone, which the Game Boy draws");
@@ -147,9 +181,9 @@ test("the draw-time profile check runs where the page draws, and a refusal is a 
   assert.equal(p.status().view?.check?.ok, false);
 });
 
-test("a refusal that changes is reported again", async () => {
+test("(the picture path's) a refusal that changes is reported again", async () => {
   // the coin is picked at the first instant, so only the init picture of the maze has a disc: show the maze itself
-  const { composed, runtimes, packages } = await bench({ profile: "gameboy", maze: (d) => { d.ports.out.view.layers[1].from = (/** @type {any} */ c) => { const o = { op: "ellipse", at: [c.x, c.y], r: [0.25, 0.25], fill: "coin" }; return o; }; } });
+  const { composed, runtimes, packages } = await drawnBench({ profile: "gameboy", maze: (d) => { d.ports.out.view.layers[1].from = (/** @type {any} */ c) => { const o = { op: "ellipse", at: [c.x, c.y], r: [0.25, 0.25], fill: "coin" }; return o; }; } });
   const f = frames();
   const p = createPage({ composed: { ...composed, show: "level", view: "view" }, runtimes, packages, context: fakeContext(), requestFrame: f.requestFrame });
   p.unlock(); // the bench's Controls take keys, so the page starts locked (declared Controls): the gesture
@@ -168,8 +202,8 @@ const bob = (/** @type {any} */ d) => {
   d.ports.out.view.layers.push({ from: (/** @type {any} */ s) => ({ op: "text", at: [2.1 + (s.t % 0.5), 1], str: "B", font: "mono", fill: "coin" }) });
 };
 
-test("a refusal whose text carries moving values is still one diagnostic while it lasts", async () => {
-  const { composed, runtimes, packages } = await bench({ profile: "gameboy", maze: bob, still: true });
+test("(the picture path's) a refusal whose text carries moving values is still one diagnostic while it lasts", async () => {
+  const { composed, runtimes, packages } = await drawnBench({ profile: "gameboy", maze: bob, still: true });
   const f = frames();
   const p = createPage({ composed: { ...composed, show: "level", view: "view" }, runtimes, packages, context: fakeContext(), requestFrame: f.requestFrame });
   p.unlock(); // the bench's Controls take keys, so the page starts locked (declared Controls): the gesture
@@ -182,13 +216,13 @@ test("a refusal whose text carries moving values is still one diagnostic while i
   assert.deepEqual(p.diagnostics.map((d) => d.code), ["H001"], "J044's message names the sprite's x, which moves; the refusal is the same");
 });
 
-test("a refusal that comes and goes is bounded: the list keeps the last MAX_PAGE_DIAGNOSTICS entries", async () => {
+test("(the picture path's) a refusal that comes and goes is bounded: the list keeps the last MAX_PAGE_DIAGNOSTICS entries", async () => {
   const flip = (/** @type {any} */ d) => {
     d.ports.out.view.layers[1] = ({ from: () => ({ op: "text", at: [2, 1], str: "A", font: "mono", fill: "coin" }) });
     // listed later at a larger x (J044) half the time, at a smaller one (drawn clean) the other half
     d.ports.out.view.layers.push({ from: (/** @type {any} */ s) => ({ op: "text", at: [s.t % 0.25 < 0.125 ? 2.5 : 1.5, 1], str: "B", font: "mono", fill: "coin" }) });
   };
-  const { composed, runtimes, packages } = await bench({ profile: "gameboy", maze: flip, still: true });
+  const { composed, runtimes, packages } = await drawnBench({ profile: "gameboy", maze: flip, still: true });
   const f = frames();
   const p = createPage({ composed: { ...composed, show: "level", view: "view" }, runtimes, packages, context: fakeContext(), requestFrame: f.requestFrame });
   p.unlock(); // the bench's Controls take keys, so the page starts locked (declared Controls): the gesture
@@ -204,16 +238,12 @@ test("a refusal that comes and goes is bounded: the list keeps the last MAX_PAGE
 });
 
 test("a throw inside a frame is H004, stops the loop, and status says so", async () => {
-  const { composed, runtimes, packages } = await bench();
-  const f = frames();
-  const real = fakeContext();
-  const ctx = new Proxy({}, { get: (_, k) => (k === "drawImage" ? () => { throw new TypeError("The provided value is not of type CanvasImageSource"); } : real[k]), set: (_, k, v) => { real[k] = v; return true; } });
-  const p = createPage({ composed, runtimes, packages, context: /** @type {any} */ (ctx), requestFrame: f.requestFrame, decode: async () => ({ notABitmap: true }) });
-  p.unlock(); // the bench's Controls take keys, so the page starts locked (declared Controls): the gesture
-  await p.ready;
+  const { page: p, f } = await mount();
+  const real = p.driver.frame;
+  p.driver.frame = () => { throw new TypeError("The provided value is not of type CanvasImageSource"); };
   p.start();
   f.tick(0);
-  assert.equal(p.status().halted, null);
+  assert.equal(p.status().halted, null, "the first frame only sets the clock");
   for (let ms = 16; ms <= 500 && f.waiting; ms += 16) f.tick(ms);
   assert.equal(f.waiting, 0, "no further frame is asked for: a loop that throws every frame would be worse");
   assert.deepEqual(p.diagnostics.map((d) => d.code), ["H004"]);
@@ -226,6 +256,16 @@ test("a throw inside a frame is H004, stops the loop, and status says so", async
   p.start();
   assert.equal(p.status().halted, null);
   assert.equal(f.waiting, 1);
+  f.tick(1000);
+  f.tick(1016);
+  assert.deepEqual(p.diagnostics.map((x) => x.code), ["H004", "H004"]);
+  // and once the fault is gone, the loop runs
+  p.driver.frame = real;
+  p.start();
+  f.tick(2000);
+  f.tick(2016);
+  assert.equal(p.status().halted, null);
+  assert.ok(p.run.seconds > 0, "frames advance the run again");
 });
 
 test("a throw in the driver's frame is H004 too, and a stop leaves it unhalted", async () => {
@@ -258,8 +298,8 @@ test("a key is the page's only when the composition wires that control from the 
   assert.equal(p.key({ type: "keyup", code: "KeyX" }), true);
 });
 
-test("a shown part with no Draw output is H002, and the page draws nothing", async () => {
-  const { composed, runtimes, packages } = await bench();
+test("(the picture path's) a shown part with no Draw output is H002, and the page draws nothing", async () => {
+  const { composed, runtimes, packages } = await drawnBench();
   const ctx = fakeContext(), f = frames();
   const p = createPage({ composed: { ...composed, show: "hero" }, runtimes, packages, context: ctx, requestFrame: f.requestFrame });
   p.unlock(); // the bench's Controls take keys, so the page starts locked (declared Controls): the gesture
@@ -272,16 +312,16 @@ test("a shown part with no Draw output is H002, and the page draws nothing", asy
   assert.equal(p.size, null);
 });
 
-test("an image the page cannot decode is H003, and draws as its box", async () => {
-  const failing = await mount(undefined, { decode: async () => { throw new Error("bad bitmap"); } });
+test("(the picture path's) an image the page cannot decode is H003, and draws as its box", async () => {
+  const failing = await drawnMount(undefined, { decode: async () => { throw new Error("bad bitmap"); } });
   assert.deepEqual(failing.page.diagnostics.map((d) => d.code), ["H003"]);
   assert.match(failing.page.diagnostics[0].message, /level\.sheet \(art\/sheet\.png\) did not decode: bad bitmap/);
   // with no decoder at all, every image draws as its box, and that is not a problem to report
-  const none = await mount(undefined, { decode: undefined });
+  const none = await drawnMount(undefined, { decode: undefined });
   assert.deepEqual(none.page.sources, {});
   assert.deepEqual(none.page.diagnostics, []);
   // a package that does not carry the file (it was not loaded by kit/package) is H003 too
-  const { composed, runtimes } = await bench();
+  const { composed, runtimes } = await drawnBench();
   const p = createPage({ composed, runtimes, packages: [], context: fakeContext(), requestFrame: frames().requestFrame, decode: async () => ({}) });
   p.unlock(); // the bench's Controls take keys, so the page starts locked (declared Controls): the gesture
   await p.ready;
@@ -289,8 +329,27 @@ test("an image the page cannot decode is H003, and draws as its box", async () =
   assert.match(p.diagnostics[0].message, /level\.sheet's file art\/sheet\.png is not in a loaded package/);
 });
 
-test("status gives what a host UI needs next: the instant, the run's diagnostics, the view; why() is the run's", async () => {
+test("status gives what a host UI needs next: the instant, the run's diagnostics, the page's; why() is the run's", async () => {
   const { page: p, f } = await mount();
+  p.start();
+  f.tick(0);
+  play(f, 0, 125);
+  const s = p.status();
+  assert.equal(s.T, "1/8");
+  assert.equal(s.seconds, 0.125);
+  assert.equal(s.paused, false);
+  assert.equal(s.halted, null);
+  assert.deepEqual(s.diagnostics, p.run.diagnostics);
+  assert.deepEqual(s.page, p.diagnostics);
+  assert.equal(p.why(), p.run.why());
+  p.driver.pause();
+  f.tick(500);
+  assert.equal(p.status().paused, true);
+  assert.equal(p.status().seconds, 0.125, "paused, frames draw but do not advance the run");
+});
+
+test("(the picture path's) status gives the shown view: its part, port, op count and the profile check", async () => {
+  const { page: p, f } = await drawnMount();
   p.start();
   f.tick(0);
   play(f, 0, 125);

@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defineUI, DefinitionError, BuildError, UI_VIEW_CODES, UI_CODES, GENERATED_VIEWS, tabs, split, stack, isLayout, isHandle, defineDialect, defineGrammar, name, data } from "../index.js";
 import { lens, synth, lensDecl } from "../fixtures/controls-dialects.js";
+import { drawLens } from "./draw-lens.js";
 
 /** @param {unknown} decl @param {any} [builder] @param {any} [options] */
 function refused(decl, builder = lens(), options) {
@@ -36,8 +37,10 @@ test("defineUI takes several views a package, each a custom element with an opti
   assert.ok(Object.isFrozen(ui.views) && Object.isFrozen(ui.views.bench) && Object.isFrozen(ui.views.bench.reads));
   assert.equal(ui.layout, undefined, "no layout given is none: the host tabs the views");
   assert.deepEqual(defineUI(lens(), {}).views, {}, "a UI with no views has none, and is shown by its text");
-  // additive: today's stage stays beside views
-  assert.equal(defineUI(lens(), { stage: { draw: "view" }, views: { perf } }).stage.draw, "view");
+});
+
+test("(the picture path's) a Draw stage stays beside views", () => {
+  assert.equal(defineUI(drawLens(), { stage: { draw: "view" }, views: { perf } }).stage.draw, "view");
 });
 
 test("a view's element follows the tag rule as today (U008), across views and the stage", () => {

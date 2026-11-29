@@ -5,7 +5,7 @@
 // from down to up), and a blur cancels a captured pointer. The lens bench under a layer of marks.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { lensPage } from "../fixtures/controls-bench.js";
+import { drawnLensPage as lensPage } from "../fixtures/controls-bench.js";
 
 const ev = (type, x, y, o = {}) => ({ type, x, y, pointerId: 1, buttons: type === "pointermove" ? 0 : 1, detail: 1, shiftKey: false, altKey: false, metaKey: false, ctrlKey: false, deltaX: 0, deltaY: 0, ...o });
 const settle = (pg) => pg.run.runUntil(pg.run.seconds + 0.25);

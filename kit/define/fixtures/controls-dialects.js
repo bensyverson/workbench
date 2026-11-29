@@ -1,8 +1,7 @@
 // Test fixtures for declared Controls (project/2026-11-27-controls-draft.md): `synth`, an FM synth's Dialect whose
 // Event inputs take one Control of every kind (notes from triggers, keyed operator values, an envelope's points, a
-// waveform choice, a color, a word), and `lens`, a lens bench whose Draw stage takes the pointer and whose state lists
-// the surfaces a Grip drags. Neither is a founding example. They live beside test/, since every file under a test/
-// folder runs as a test.
+// waveform choice, a color, a word), and `lens`, a lens bench whose state lists the surfaces a Grip drags.
+// Neither is a founding example. They live beside test/, since every file under a test/ folder runs as a test.
 
 import { defineDialect, defineGrammar, exact, list, struct, vector, name, data, listOf } from "../index.js";
 
@@ -52,7 +51,7 @@ export const synthDecl = () => ({
       ...Object.fromEntries(Object.entries(SYNTH_INPUTS).map(([n, seam]) => [n, { seam, note: `the ${n}` }])),
       level: { seam: "f64", default: 0, note: "a value input" },
     },
-    out: { view: { seam: "Draw<16>@px", note: "the panel", from: () => [{ op: "rect", at: [0, 0], size: [1, 1], fill: "#ffffff" }] }, scope: { seam: "Draw<16>@px", note: "the scope", from: () => [{ op: "rect", at: [0, 0], size: [1, 1], fill: "#ffffff" }] } },
+    out: { power: { seam: "f64", from: () => 1, note: "a value" } },
   },
   text: () => "",
 });
@@ -88,11 +87,9 @@ export const lensDecl = () => ({
   state: { t: "f64", grips: list(struct({ x: "f64", y: "f64", dx: "f64", dy: "f64", target: "str" }), 16), handles: "f64" },
   ports: {
     in: {
-      pointer: { seam: "Event<{ phase: 'down' | 'move' | 'up' | 'cancel' | 'wheel' | 'leave', at: point2@px, pointer: f64, buttons: f64, clicks: f64, wheel: vec2, hit: str, shift: bool, alt: bool, meta: bool }>", note: "the pointer" },
-      thin: { seam: "Event<{ phase: 'down' | 'move' | 'up' | 'cancel' | 'wheel' | 'leave', at: point2@px }>", note: "a pointer seam missing fields" },
       word: { seam: "Event<{ value: str }>", note: "the word" },
     },
-    out: { view: { seam: "Draw<16>@px", note: "the bench", from: () => [{ op: "rect", at: [0, 0], size: [1, 1], fill: "#ffffff" }] }, chart: { seam: "Draw<16>@px", note: "a chart", from: () => [{ op: "rect", at: [0, 0], size: [1, 1], fill: "#ffffff" }] }, power: { seam: "f64", from: () => 1, note: "a value" } },
+    out: { power: { seam: "f64", from: () => 1, note: "a value" } },
   },
 });
 

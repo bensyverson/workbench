@@ -2,12 +2,14 @@
 // kit computes from the two frames' extents for the built records. `anchor` is "min", "center" or "max" for every
 // axis, an array of one per axis, or a pair { from, to }; `offset` is then a nudge. The result is a plain
 // { scale, offset }: every check, path and conversion downstream is an ordinary edge's. The composed record keeps
-// each glue edge as written, and as computed, in `frames`.
+// each glue edge as written, and as computed, in `frames`. The edge is shown here on a point that crosses a wire
+// between two boxes' pixels (the boxes fixture: a panel's mark on a page), the same edge a view's frame takes.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compose, layer } from "../index.js";
-import { screen, drawnMaze, GRID, steer } from "../../draw/fixtures/draw-dialects.js";
+import { compose } from "../index.js";
+import { boxes } from "../../define/fixtures/boxes-dialect.js";
+import { maze, GRID } from "../../define/fixtures/seams-dialects.js";
 
 /** @param {any[]} ds */
 const errors = (ds) => ds.filter((d) => d.severity === "error");
@@ -15,21 +17,21 @@ const errors = (ds) => ds.filter((d) => d.severity === "error");
 const codes = (ds) => errors(ds).map((d) => d.code);
 
 /**
- * A screen `big` of 192 by 128 pixels and a screen `hud` of `w` by `h` on it, shown as a layer, big at the bottom.
+ * A box `big` of 192 by 128 pixels and a box `hud` of `w` by `h` to place on it, the hud's mark wired to big's focus.
  * `edge` is the hud's .frame edge onto big; `noExtent` deletes the hud's px extent.
  * @param {unknown} edge @param {{ w?: number, h?: number, noExtent?: boolean }} [o]
  */
 function onBig(edge, o = {}) {
-  const big = /** @type {any} */ (screen()("big")).size({ width: 192, height: 128 });
-  const hg = screen((d) => { d.name = "hudscreen"; if (o.noExtent) delete d.frames.px.extent; });
+  const big = /** @type {any} */ (boxes()("big")).size({ width: 192, height: 128 });
+  const hg = boxes((d) => { d.name = "hudboxes"; if (o.noExtent) delete d.frames.px.extent; });
   const hud = /** @type {any} */ (hg("hud")).size({ width: o.w ?? 160, height: o.h ?? 24 });
-  const c = compose("anchor-test").part(big).part(hud).frame(hud.frame.px, big.frame.px, edge).show(big.out.view, hud.out.view);
+  const c = compose("anchor-test").part(big).part(hud).frame(hud.frame.px, big.frame.px, edge).wire(hud.out.mark, big.in.focus);
   return { c, big, hud };
 }
 
 /** The hud's conversion into big's px, as the composed record plans it. @param {any} c */
 const placed = (c) => {
-  const w = c.build().wires.find((/** @type {any} */ x) => x.from === "hud.out.view");
+  const w = c.build().wires.find((/** @type {any} */ x) => x.from === "hud.out.mark");
   return { scale: w.convert[0].scale, offset: w.convert[0].offset };
 };
 
@@ -82,8 +84,8 @@ test("the composed record keeps each glue edge in `frames`, as written (normaliz
 
 test("the plan prints the computed edge, then where it came from: the anchors, the nudge and the two boxes", () => {
   const { c } = onBig({ scale: 1, anchor: ["center", "min"], offset: [0, 4] });
-  const line = c.plan().find((/** @type {string} */ l) => l.startsWith("hud.out.view")) ?? "";
-  assert.match(line, /^hud\.out\.view → layers\.in\.1: \(value\): hudscreen\.px → screen\.px, draw, ×1 \+\[16, 4\] \(anchored at line \d+: \[center, min\] \+\[0, 4\], \[0, 0\]\.\.\[160, 24\] in \[0, 0\]\.\.\[192, 128\]\)$/);
+  const line = c.plan().find((/** @type {string} */ l) => l.startsWith("hud.out.mark")) ?? "";
+  assert.match(line, /^hud\.out\.mark → big\.in\.focus: \(value\): hudboxes\.px → boxes\.px, point, ×1 \+\[16, 4\] \(anchored at line \d+: \[center, min\] \+\[0, 4\], \[0, 0\]\.\.\[160, 24\] in \[0, 0\]\.\.\[192, 128\]\)$/);
   const pair = onBig({ scale: 1, anchor: { from: ["center", "min"], to: ["center", "max"] } }, { w: 80, h: 14 }).c.plan().join("\n");
   assert.match(pair, /\(anchored at line \d+: \[center, min\] on \[center, max\] \+\[0, 0\], \[0, 0\]\.\.\[80, 14\] in \[0, 0\]\.\.\[192, 128\]\)/);
   assert.match(onBig("fit").c.plan().join("\n"), /\(fit at line \d+: \[0, 0\]\.\.\[160, 24\] in \[0, 0\]\.\.\[192, 128\]\)/);
@@ -94,7 +96,7 @@ test("an anchored edge with a frame that declares no extent is S256, naming the 
   const { c } = onBig({ scale: 1, anchor: "min" }, { noExtent: true });
   const ds = c.check();
   assert.deepEqual(codes(ds), ["S256"]);
-  assert.match(ds[0].message, /hudscreen\.px declares no extent/);
+  assert.match(ds[0].message, /hudboxes\.px declares no extent/);
   assert.match(ds[0].message, /anchored edge/);
   assert.match(ds[0].fix, /\.frame\(hud\.frame\.px, big\.frame\.px, \{ scale: …, offset: … \}\)/);
   // the same frames with an ordinary edge still build
@@ -121,27 +123,29 @@ test("an edge key the kit does not know is S257 naming the edge's keys, with a f
 });
 
 test("an anchored edge is compared by its computed numbers: a second path that agrees is fine, one that disagrees is S253 and prints the derivation", () => {
-  const big = /** @type {any} */ (screen()("big")).size({ width: 192, height: 128 });
-  const hg = screen((d) => { d.name = "hudscreen"; });
+  const big = /** @type {any} */ (boxes()("big")).size({ width: 192, height: 128 });
+  const hg = boxes((d) => { d.name = "hudboxes"; });
   const hud = /** @type {any} */ (hg("hud")).size({ width: 160, height: 24 });
-  const agree = compose("a").part(big).part(hud).frame(hud.frame.px, big.frame.px, { scale: 1, anchor: ["center", "min"] }).frame(big.frame.px, hud.frame.px, { scale: 1, offset: [-16, 0] }).show(big.out.view, hud.out.view);
+  const agree = compose("a").part(big).part(hud).frame(hud.frame.px, big.frame.px, { scale: 1, anchor: ["center", "min"] }).frame(big.frame.px, hud.frame.px, { scale: 1, offset: [-16, 0] }).wire(hud.out.mark, big.in.focus);
   assert.deepEqual(errors(agree.check()), []);
-  const clash = compose("b").part(big).part(hud).frame(hud.frame.px, big.frame.px, { scale: 1, anchor: ["center", "min"] }).frame(big.frame.px, hud.frame.px, { scale: 1, offset: 0 }).show(big.out.view, hud.out.view);
+  const clash = compose("b").part(big).part(hud).frame(hud.frame.px, big.frame.px, { scale: 1, anchor: ["center", "min"] }).frame(big.frame.px, hud.frame.px, { scale: 1, offset: 0 }).wire(hud.out.mark, big.in.focus);
   const ds = clash.check();
   assert.deepEqual(codes(ds), ["S253"]);
   assert.match(ds[0].message, /\(anchored at line \d+: \[center, min\] \+\[0, 0\], \[0, 0\]\.\.\[160, 24\] in \[0, 0\]\.\.\[192, 128\]\)/);
 });
 
-test("S251 on a picture onto a picture whose frames both have extents offers an anchor beside fit", () => {
-  const big = /** @type {any} */ (screen()("big")).size({ width: 192, height: 128 });
-  const hud = /** @type {any} */ (screen((d) => { d.name = "hudscreen"; })("hud")).size({ width: 160, height: 24 });
-  const ds = compose("c").part(big).part(hud).show(layer("l", big.out.view, hud.out.view)).check();
+
+test("S251 on a point onto a frame whose extent is known on both sides names the frames and offers fit beside an edge", () => {
+  const big = /** @type {any} */ (boxes()("big")).size({ width: 192, height: 128 });
+  const hud = /** @type {any} */ (boxes((d) => { d.name = "hudboxes"; })("hud")).size({ width: 160, height: 24 });
+  const ds = compose("c").part(big).part(hud).wire(hud.out.mark, big.in.focus).check();
   assert.deepEqual(codes(ds), ["S251"]);
-  assert.match(ds[0].fix, /\.frame\(hud\.frame\.px, big\.frame\.px, \{ scale: 1, anchor: "min" \}\)/);
-  assert.match(ds[0].fix, /"fit"/);
-  // and on a Draw wire into a part's Draw input
-  const level = /** @type {any} */ (drawnMaze()("level")).grid(GRID).control(steer);
-  const wired = compose("d").part(level).part(big).wire(level.out.view, big.in.board).show(big).check();
+  assert.match(ds[0].message, /hudboxes\.px/);
+  assert.match(ds[0].fix, /\.frame\(hud\.frame\.px, big\.frame\.px, "fit"\)/);
+  assert.match(ds[0].fix, /\.frame\(hud\.frame\.px, big\.frame\.px, \{ scale: …, offset: … \}\)/);
+  // and on an Event whose record holds a point
+  const level = /** @type {any} */ (maze()("level")).grid(GRID).control("(pl, pad) => { pl.dx = pad.left ? -1 : 0; }");
+  const wired = compose("d").part(level).part(big).wire(level.out.picked, big.in.ping).check();
   assert.deepEqual(codes(wired), ["S251"]);
-  assert.match(wired[0].fix, /\.frame\(level\.frame\.cell, big\.frame\.px, \{ scale: 1, anchor: "min" \}\)/);
+  assert.match(wired[0].fix, /\.frame\(level\.frame\.cell, big\.frame\.px, "fit"\)/);
 });

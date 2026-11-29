@@ -158,7 +158,7 @@ test(".show(<part>) of a part whose UI declares views records its layout: the UI
   // a part with no views has no layout, as before
   const L = lens();
   const b = /** @type {any} */ (L("b")).surface({ radius: 10, gap: 1 });
-  const bare = compose("bare").part(b).show(b).build({ packages: [{ name: "lens", ui: defineUI(L, { stage: { draw: "view" } }) }] });
+  const bare = compose("bare").part(b).show(b).build({ packages: [{ name: "lens", ui: defineUI(L, {}) }] });
   assert.equal("layout" in bare, false);
 });
 

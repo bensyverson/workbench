@@ -1,11 +1,15 @@
-// Test fixtures for kit/page: a composed workbench whose shown part (`scr`, kit/draw's screen fixture) layers the
-// maze's picture under a HUD, a walker (`hero`) whose UI declares its own D-pad and fire button (declared Controls,
-// 2026-11-27: the kit has no pad of its own) and a jump button no wire takes, the maze
-// package loaded by kit/package with a PNG header for its sheet, and a fake Canvas 2D context that records every
-// call. They live beside test/, not in it, since every file under a test/ folder runs as a test.
+// Test fixtures for kit/page. `bench()` is a composed workbench that draws nothing through the kit: a walker (`hero`)
+// whose UI declares its own D-pad and fire button (declared Controls, 2026-11-27: the kit has no pad of its own) and a
+// jump button no wire takes, and a step sequencer (`seq`) whose pattern is a triggers Control and whose tempo is a number
+// Control, shown as a layout of generated views. Neither is a founding example: the walker is the smallest part with
+// keys, and the sequencer a part that is no game, with Controls and no keys. `drawnBench()` is the older composition,
+// whose shown part (`scr`, kit/draw's screen fixture) layers the maze's picture under a HUD, with the maze package
+// loaded by kit/package and a PNG header for its sheet; it serves the tests of the older picture path and goes with it.
+// Both share a fake Canvas 2D context that records every call. They live beside test/, not in it, since every file
+// under a test/ folder runs as a test.
 
 import { defineRuntime, defineUI, list, KIT_VERSION } from "../../define/index.js";
-import { compose, page } from "../../compose/index.js";
+import { compose, page, tabs } from "../../compose/index.js";
 import { loadPackage, hashText } from "../../package/index.js";
 import { pngHeader } from "../../package/fixtures/png.js";
 import { drawnMaze, screen, GRID } from "../../draw/fixtures/draw-dialects.js";
@@ -38,13 +42,55 @@ function walker() {
   });
 }
 
+/** The sequencer's declared Controls: a pattern of sixteen triggers and a tempo, neither keyed. */
+export const SEQUENCER_CONTROLS = Object.freeze({
+  pattern: { kind: "triggers", count: 16, first: 0 },
+  tempo: { kind: "number", min: 40, max: 240, value: 120 },
+});
+
+/** A step sequencer: each pattern record sets a step's velocity (a release clears it), the tempo is the last one taken. */
+function sequencer() {
+  return tiny("seq", {
+    state: { steps: list("f64", 16), tempo: "f64", beat: "f64" }, inputs: false,
+    ports: { in: { pattern: { seam: "Event<{ index: f64, on: bool, velocity: f64 }>" }, tempo: { seam: "Event<{ value: f64 }>" } } },
+  }, {
+    clock: () => ({ tick: 1 / 8 }), init: () => ({ steps: new Array(16).fill(0), tempo: 120, beat: 0 }),
+    step: (/** @type {any} */ s, /** @type {any} */ c) => {
+      const steps = [...s.steps];
+      for (const r of c.inputs.pattern) steps[r.index] = r.on ? r.velocity : 0;
+      return { steps, tempo: c.inputs.tempo.at(-1)?.value ?? s.tempo, beat: s.beat + 1 };
+    },
+    events: { in: { pattern: 64, tempo: 4 } },
+  });
+}
+
 /**
- * The bench: the composed record, its runtimes and the loaded maze package. `profile` builds it for a renderer
+ * The bench: the composed record, its runtimes and the packages that declare its Controls. The page's keys are the
+ * walker's (the sequencer's Controls are not keyed), and the composition shows a layout of generated views, so the
+ * page has no canvas stage to miss.
+ */
+export async function bench() {
+  const W = walker(), Q = sequencer();
+  const hero = /** @type {any} */ (W.grammar("hero")), seq = /** @type {any} */ (Q.grammar("seq"));
+  const walkerUI = { name: "walk", ui: defineUI(W.grammar, { controls: WALKER_CONTROLS }) };
+  const seqUI = { name: "seq", ui: defineUI(Q.grammar, { controls: SEQUENCER_CONTROLS }) };
+  const packages = [walkerUI, seqUI];
+  const runtimes = [W.runtime, Q.runtime];
+  const composed = compose("page-bench").part(hero).part(seq)
+    .wire(page.out.pad, hero.in.pad).wire(page.out.fire, hero.in.fire)
+    .wire(page.out.pattern, seq.in.pattern).wire(page.out.tempo, seq.in.tempo)
+    .show(tabs("controls", "state"))
+    .build({ runtimes, packages });
+  return { composed, runtimes, packages };
+}
+
+/**
+ * The older bench, for the picture path: the composed record, its runtimes and the loaded maze package. `profile` builds it for a renderer
  * profile; `maze` changes the maze's declaration (its sheet has a file unless the change removes it).
  * @param {{ profile?: string, maze?: (d: any) => void, png?: Uint8Array, still?: boolean, layered?: boolean }} [o]  `still`: the player stands still, so the coin is never picked;
  *   `layered`: the screen does not take the maze's picture, and the page shows a layer of the screen under the maze
  */
-export async function bench(o = {}) {
+export async function drawnBench(o = {}) {
   const mg = drawnMaze((d) => { d.images.sheet.file = "art/sheet.png"; o.maze?.(d); });
   const sg = screen();
   const W = walker();
