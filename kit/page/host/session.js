@@ -12,7 +12,11 @@ import { createElementEvents } from "./element-events.js";
 import { FIT } from "./viewport.js";
 import { framesFor } from "../../define/index.js";
 import { stackPlan } from "../../compose/index.js";
+import { isScoped } from "../../compose/page.js";
 import { edgeInto, intoPart, fromPart } from "../pointer.js";
+
+/** The phases a view's wb-grip takes: a commit is the default. */
+const GRIP_PHASES = Object.freeze(["preview", "commit", "cancel"]);
 
 /** What a composition is made of, for telling a new text that only changes records from one that changes the run. @param {any} c */
 const shapeOf = (c) => JSON.stringify({ parts: c.parts.map((/** @type {any} */ p) => [p.name, p.dialect, p.layer ?? null]), wires: c.wires.map((/** @type {any} */ w) => [w.from, w.to]), show: c.show ?? null, layout: c.layout ?? null });
@@ -176,6 +180,9 @@ export function createSession(loaded, options) {
   const elements = createElementEvents({
     shown: () => String(composed.show ?? ""),
     controls: () => /** @type {Array<{ name: string }>} */ (page.controls()),
+    // what a view's own part declares, and the wires in force: a view's wb-control reaches no other Control
+    declared: (part) => Object.fromEntries(Object.entries(/** @type {Record<string, any>} */ (uiOf(part)?.controls ?? {})).map(([n, c]) => [n, { scoped: !!c.local || isScoped(c.decl ?? {}) }])),
+    wires: () => (page.run.composed ?? composed).wires,
     control, setParam,
     writeProblem: (part, to) => page.writeProblem(part, to),
     declares: (part, name) => Object.hasOwn(recordOf(part).params ?? {}, name),
@@ -267,8 +274,10 @@ export function createSession(loaded, options) {
   const frozen = (v) => { if (v !== null && typeof v === "object" && !Object.isFrozen(v)) { Object.freeze(v); for (const x of Object.values(v)) frozen(x); } return v; };
   /** The failed reads said, once each. */
   const readsSaid = new Set();
-  /** The drags a view's wb-grip events hold, by part, Grip and index. @type {Map<string, { move: (p: number[], o?: { alt?: boolean }) => void, release: () => { to: string, value: unknown } }>} */
+  /** The drags a view's wb-grip events hold, by part, Grip and index. @type {Map<string, ReturnType<typeof page.grab>>} */
   const gripDrags = new Map();
+  /** Drops every held drag, a view's and the page's own, logging nothing: the run moved under them (a scrub, a seek, a new text). */
+  const dropDrags = () => { gripDrags.clear(); page.dropDrags(); };
   /** @param {string} code @param {string} message @returns {{ code: string, severity: "error" | "warning", message: string }} */
   const no = (code, message) => ({ code, severity: code === "H011" ? "warning" : "error", message });
   /**
@@ -276,18 +285,30 @@ export function createSession(loaded, options) {
    * of a Grip takes hold of it there (a commit alone is a whole drag from the Grip's own point); each event moves it,
    * so the value is kit/page's (grips.js: the kind's math, the target's range, the step); a preview shows through
    * the log, at most once a frame, and a commit hands `{ part, to, value }` to onCommit, as a Grip drawn by the host does.
+   * A `cancel` (it needs no `at`) drops the held drag and its preview: the record the drag began on is in force again,
+   * through the log, and nothing is written back; with no drag held it does nothing. A held drag the page dropped
+   * (grip-desk.js: the part's record changed other than by the drag) is forgotten, so the event begins a new one.
    * @param {string} part @param {any} d
    */
   function viewGrip(part, d) {
     const index = d.index === undefined ? 0 : d.index;
+    const cancel = d.phase === "cancel";
     const point = Array.isArray(d.at) && d.at.length === 2 && d.at.every((/** @type {unknown} */ x) => typeof x === "number" && Number.isFinite(x));
-    if (typeof d.grip !== "string" || !Number.isInteger(index) || !point || (d.phase !== undefined && d.phase !== "preview" && d.phase !== "commit")) {
-      return [no("N012", `a view's wb-grip of part ${part} sent ${JSON.stringify(d)}, and its detail is { grip: "<grip>", index?: <n>, at: [<x>, <y>], phase?: "preview" | "commit" }`)];
+    if (typeof d.grip !== "string" || !Number.isInteger(index) || !(point || (cancel && d.at === undefined)) || (d.phase !== undefined && !GRIP_PHASES.includes(d.phase))) {
+      return [no("N012", `a view's wb-grip of part ${part} sent ${JSON.stringify(d)}, and its detail is { grip: "<grip>", index?: <n>, at: [<x>, <y>], phase?: "preview" | "commit" | "cancel" } (a cancel needs no at)`)];
     }
     const phase = d.phase === "preview" ? "preview" : "commit";
     const key = JSON.stringify([part, d.grip, index]);
-    const edge = gripEdge(part);
     let held = gripDrags.get(key);
+    if (held && !held.live) { gripDrags.delete(key); held = undefined; }
+    if (cancel) {
+      if (!held) return [];
+      gripDrags.delete(key);
+      held.cancel();
+      notify();
+      return [];
+    }
+    const edge = gripEdge(part);
     if (!held) {
       const all = page.grips().filter((g) => g.part === part);
       const g = all.find((x) => x.grip === d.grip && x.index === index);
@@ -299,7 +320,8 @@ export function createSession(loaded, options) {
     held.move(fromPart(d.at, edge), { alt: !!d.alt });
     if (phase === "preview") return [];
     gripDrags.delete(key);
-    options.onCommit?.({ part, ...held.release() });
+    const commit = held.release();
+    if (commit) options.onCommit?.({ part, ...commit });
     notify();
     return [];
   }
@@ -361,7 +383,9 @@ export function createSession(loaded, options) {
     },
     /**
      * A view's event, for the view's own part: `wb-control`, `wb-param` and `wb-edit` as a custom element stage's are
-     * checked (element-events.js), and `wb-grip` (above). The refusals with the kit's own codes, empty when it was taken.
+     * checked (element-events.js), and `wb-grip` (above). A `wb-control` reaches only the Controls the part's own UI
+     * declares, a shared one only over a wire to the part (N013 otherwise). The refusals with the kit's own codes, empty
+     * when it was taken.
      * @param {string} part @param {string} type @param {any} detail
      */
     viewEvent(part, type, detail) {
@@ -392,6 +416,7 @@ export function createSession(loaded, options) {
     seek(seconds) {
       page.driver.pause();
       page.run.runUntil(seconds);
+      dropDrags();
       restoreText();
       changed();
     },
@@ -400,6 +425,7 @@ export function createSession(loaded, options) {
       page.driver.pause();
       const t = Math.max(0, Math.min(seconds, head));
       if (t < page.run.seconds) page.run.rewind(t); else page.run.runUntil(t);
+      dropDrags();
       restoreText();
       changed();
     },
@@ -474,7 +500,8 @@ export function createSession(loaded, options) {
     }),
     /**
      * Takes hold of a Grip at a canvas point: its moves preview through the log (kit/page's `page.grab`, at most one
-     * input a frame), and its release hands `{ part, to, value }` to `onCommit` and returns it.
+     * input a frame), and its release hands `{ part, to, value }` to `onCommit` and returns it; `cancel()` drops the
+     * drag and its preview instead. A drag the page dropped (a scrub, a new text, another edit's record) releases null.
      * @param {{ part: string, grip: string, index: number }} ref @param {number} x @param {number} y
      */
     grab(ref, x, y) {
@@ -483,11 +510,13 @@ export function createSession(loaded, options) {
         /** @param {number} px @param {number} py @param {{ alt?: boolean }} [o] */
         move: (px, py, o = {}) => drag.move(page.toStage(px, py), o),
         release() {
-          const commit = { part: ref.part, ...drag.release() };
-          options.onCommit?.(commit);
+          const released = drag.release();
+          const commit = released ? { part: ref.part, ...released } : null;
+          if (commit) options.onCommit?.(commit);
           notify();
           return commit;
         },
+        cancel() { drag.cancel(); notify(); },
       };
     },
     /** The host's zoom and pan now. */
@@ -514,6 +543,7 @@ export function createSession(loaded, options) {
     install(next) {
       if (!next.composed) return { ok: false, reload: true, why: "the text did not build" };
       if (shapeOf(next.composed) !== shapeOf(composed)) return { ok: false, reload: true, why: "the composition's parts or wires changed, so it runs again as a new run" };
+      dropDrags();
       rebuild = next.rebuild;
       textComposed = next.composed;
       ofText = new WeakSet();

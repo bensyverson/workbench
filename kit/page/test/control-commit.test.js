@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createPage, examplePreset } from "../index.js";
+import { RunError } from "../../run/index.js";
 import { defineUI, defineRuntime } from "../../define/index.js";
 import { fakeContext, frames } from "../fixtures/bench.js";
 import { HERE as SYNTH, g as synthG } from "../fixtures/synth-program.js";
@@ -42,7 +43,10 @@ test("a param commit with no build is checked against the param's bounds: out of
   assert.equal(pg.control("s.volume", { value: 99 }), null);
   assert.equal(h012(pg).length, 1);
   assert.match(h012(pg)[0].message, /param\.gain/);
-  assert.equal(pg.control("s.volume", { value: -0.5 }), null);
+  // -0.5 is below the Control's own min (0) too: since issue lLKfZP its record is refused when it is logged (N012), before
+  // the param's bounds are asked; 99, above, is inside the Control's 0..100 and outside the param's 0..2, so it is H012
+  assert.throws(() => pg.control("s.volume", { value: -0.5 }), (e) => e instanceof RunError && e.diagnostics[0].code === "N012");
+  assert.equal(h012(pg).length, 1, "and the page lists nothing more for it");
   assert.deepEqual(pg.control("s.volume", { value: 1.5 }), { part: "s", to: "param.gain", value: 1.5 }, "a value inside the bounds still commits");
   assert.deepEqual(pg.control("s.volume", { value: 2 }), { part: "s", to: "param.gain", value: 2 }, "the bound itself is inside");
 });

@@ -234,8 +234,20 @@ export function createPage(options) {
     }
   }
 
+  /**
+   * A cancelled drag's way back, through the log as its previews went (logNow), so a replay reaches the same state: a
+   * param's value before the drag, or the record the drag began on, itself (a host that tells its text's records by
+   * identity still knows it).
+   * @param {string} part @param {string} to @param {unknown} value @param {unknown} record
+   */
+  function restore(part, to, value, record) {
+    failing.delete(`${part} ${to}`);
+    if (to.startsWith("param.")) logNow({ kind: "param", part, name: to.slice(6), value });
+    else logNow({ kind: "rebuild", part, record });
+  }
+
   // ---- Grips (requirements 7 and 8): grip-desk.js ----
-  const gripDesk = createGripDesk({ composed, uiOfPart, compiledOf, state: (part) => run.state(part), params: (part) => run.params(part), view, composedNow: () => run.composed ?? composed, siteOf: (part, to) => siteOf(recordOf(part), to), writeProblem, preview, report, retract, now });
+  const gripDesk = createGripDesk({ composed, uiOfPart, compiledOf, state: (part) => run.state(part), params: (part) => run.params(part), view, composedNow: () => run.composed ?? composed, siteOf: (part, to) => siteOf(recordOf(part), to), writeProblem, preview, restore, report, retract, now });
 
   // ---- Controls with `to` (requirements 1, 2 and 8): controls.js ----
   const desk = createControls({ composed, controls, uiOfPart, compiledOf, writeProblem, preview, buildProblem, logInput: (e, event) => logInput(e, event), report, retract, now });
@@ -394,6 +406,8 @@ export function createPage(options) {
     stop() { generation += 1; },
     draw, stampOf, unlock,
     grips: gripDesk.list, grab: gripDesk.grab,
+    /** Drops every Grip drag in flight, logging nothing: a host calls it after it moved the run (a scrub, a new text). */
+    dropDrags: gripDesk.drop,
     /** Registers a hook the gesture calls (MIDI access, an AudioContext's resume). @param {() => unknown} hook */
     onUnlock(hook) { unlockHooks.push(hook); },
     /**

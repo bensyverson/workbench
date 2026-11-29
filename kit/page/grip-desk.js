@@ -12,7 +12,8 @@ import { PREVIEW } from "./preview.js";
 /**
  * What the Grips block takes from the page: the composed record; a part's UI and its compiled UI for the record in
  * force; the run's state and params of a part; the shown view; the composed record in force (a rebuild changes it);
- * a target's site in the record in force; why a target cannot be written; a preview of a target; the page's
+ * a target's site in the record in force; why a target cannot be written; a preview of a target; a cancelled drag's
+ * way back (`restore`: the value and the record the drag began on, put in force through the log); the page's
  * diagnostics, and taking one back; and the run's T as text.
  * @typedef {{
  *   composed: any,
@@ -25,6 +26,7 @@ import { PREVIEW } from "./preview.js";
  *   siteOf: (part: string, to: string) => Record<string, any> | null,
  *   writeProblem: (part: string, to: string) => { code: string, message: string } | null,
  *   preview: (part: string, to: string, value: unknown, what: string, how?: import("./preview.js").PreviewMode) => boolean,
+ *   restore?: (part: string, to: string, value: unknown, record: unknown) => void,
  *   report: (d: PageDiagnostic) => void,
  *   retract: (d: PageDiagnostic) => void,
  *   now: () => string,
@@ -36,7 +38,7 @@ const messageOf = (e) => (e instanceof Error ? e.message : String(e));
 
 /** @param {GripSeams} seams */
 export function createGripDesk(seams) {
-  const { composed, uiOfPart, compiledOf, state: stateOf, params: paramsOf, view, composedNow, siteOf, writeProblem, preview, report, retract, now } = seams;
+  const { composed, uiOfPart, compiledOf, state: stateOf, params: paramsOf, view, composedNow, siteOf, writeProblem, preview, restore = () => {}, report, retract, now } = seams;
   /**
    * The H011 listed for each Grip drawn disabled, by part, Grip and index, so one is one diagnostic while it lasts; a
    * Grip enabled again (or gone) takes its own back, so a disable that ended leaves nothing in the list.
@@ -91,14 +93,25 @@ export function createGripDesk(seams) {
     for (const [key, { d }] of said) if (looked.has(JSON.parse(key)[0]) && !off.has(key)) { retract(d); said.delete(key); }
     return out;
   }
-  /** The drags in flight, each with its latest unflushed value. @type {Set<{ flush: () => void }>} */
+  /** The drags in flight, each with its latest unflushed value. @type {Set<{ flush: () => void, drop: () => void }>} */
   const drags = new Set();
   /** Previews what the drags in flight left waiting: the page calls it once a frame. */
-  const flush = () => { for (const d of drags) d.flush(); };
+  const flush = () => { for (const d of [...drags]) d.flush(); };
+  /** Drops every drag in flight, logging nothing: a host calls it when the run moved under them (a scrub, a new text). */
+  const drop = () => { for (const d of [...drags]) d.drop(); };
+  /** The record in force for a part, by identity. @param {string} part */
+  const recordNow = (part) => composedNow()?.parts?.find((/** @type {any} */ p) => p.name === part)?.record;
   /**
    * Takes hold of a Grip at a point of the shown frame. Its moves preview through the log, at most one input a frame
    * (a param input, or a rebuild built with the argument overridden), and its release gives the commit, `{ to, value }`,
    * for the host to write back. A disabled Grip cannot be taken (its H011).
+   *
+   * A drag ends three ways. `release()` commits. `cancel()` drops it and its preview: when a preview of it was logged,
+   * the value and the record it began on are put in force again through the log (`restore`), so a replay reaches the
+   * same state, and nothing is written back. And the desk drops it, logging nothing, when the part's record in force
+   * is no longer the one this drag left there (a new text, another edit's rebuild, a rewind) or the host says so
+   * (`drop`): its address, its range and its starting value were the old record's. A dropped drag is not `live`: its
+   * moves do nothing and its release gives null.
    * @param {{ part: string, grip: string, index: number }} ref @param {number[]} point
    */
   function grab(ref, point) {
@@ -110,27 +123,52 @@ export function createGripDesk(seams) {
     const v0 = param !== null ? paramsOf(g.part)[param] ?? site?.value : site?.value;
     const edge = edgeOf(g.part);
     const p0 = intoPart(point, edge);
+    /** The record the drag began on, and the one in force as this drag last left it. */
+    const record0 = recordNow(g.part);
+    let mine = record0;
+    /** Whether a preview of this drag is in the log. */
+    let shown = false;
+    let live = true;
     /** @type {unknown} */
     let pending;
     /** @type {unknown} */
     let last = v0;
     const drag = {
+      drop() { live = false; pending = undefined; drags.delete(drag); },
+      /** Whether the drag still holds: the record in force is the one it left there. */
+      holds() { if (live && recordNow(g.part) !== mine) drag.drop(); return live; },
       flush() {
-        if (pending === undefined) return;
+        if (!drag.holds() || pending === undefined) return;
         const value = pending;
         pending = undefined;
-        if (preview(g.part, g.to, value, `the Grip ${g.grip} [${g.index}]`, PREVIEW.LOG)) last = value;
+        if (preview(g.part, g.to, value, `the Grip ${g.grip} [${g.index}]`, PREVIEW.LOG)) { last = value; shown = true; }
+        mine = recordNow(g.part);
       },
     };
     drags.add(drag);
     return {
+      /** False once the drag was released, cancelled or dropped. */
+      get live() { return drag.holds(); },
       /** @param {number[]} p @param {{ alt?: boolean }} [o] */
       move(p, o = {}) {
+        if (!live) return;
         pending = gripValue({ kind: /** @type {any} */ (g.kind), v0: /** @type {any} */ (v0), p0, p: intoPart(p, edge), axis: g.axis, center: g.center, unit: g.decl.unit, step: g.decl.step, min: site?.min, max: site?.max, whole: site?.whole, alt: o.alt });
       },
       // the last move is in force at once, as every preview is, so the write-back's rebuild, also at once, comes after it
-      release() { drag.flush(); drags.delete(drag); return { to: g.to, value: last }; },
+      /** @returns {{ to: string, value: unknown } | null} */
+      release() {
+        if (!drag.holds()) return null;
+        drag.flush();
+        drag.drop();
+        return { to: g.to, value: last };
+      },
+      /** Drops the drag and its preview; nothing is committed. */
+      cancel() {
+        if (!drag.holds()) return;
+        drag.drop();
+        if (shown) restore(g.part, g.to, v0, record0);
+      },
     };
   }
-  return { list, grab, flush };
+  return { list, grab, flush, drop };
 }

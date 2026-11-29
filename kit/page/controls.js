@@ -7,6 +7,7 @@
 import { PAGE, scopedName } from "../compose/page.js";
 import { roundNumber } from "./round.js";
 import { PREVIEW } from "./preview.js";
+import { RunError, controlRangeProblem } from "../run/index.js";
 
 /** @typedef {import("./codes.js").PageDiagnostic} PageDiagnostic */
 /**
@@ -121,6 +122,9 @@ export function createControls(seams) {
    * page's build, when it has one), an argument's by a build (a page with none throws, before the input is logged); a value
    * refused gives null and the page diagnostic H012. A target that cannot be written is H011: a part-local Control's change then throws, and one with an
    * input still plays and commits nothing. Throws for a Control the page lacks or an instance a keyed one lacks.
+   * A record outside the Control's declared range (a number's min and max, a text's max in code points) is refused
+   * with N012, a RunError: the run's own check for a page Control's record, and the same check here for the two the
+   * run cannot judge, a part-local Control's and a keyed one's (its instance's range).
    * @param {string} name @param {Record<string, any>} record @param {{ phase?: "preview" | "commit", timeStamp?: number }} [o]
    * @returns {{ part: string, to: string, value: unknown } | null}
    */
@@ -131,12 +135,18 @@ export function createControls(seams) {
     const c = all.find((x) => x.name === name);
     if (!c) throw new Error(`the page has no Control '${name}' (a page Control some wire takes, or a part-local one): its Controls are ${all.map((x) => x.name).join(", ") || "none"}`);
     let to = c.to, disabled = c.disabled ?? null, what = name;
+    /** The declaration whose range the run cannot judge: a part-local Control's (never a page input), a keyed one's instance's. @type {Record<string, any> | null} */
+    let ranged = c.local ? c.decl ?? null : null;
     // a keyed Control whose UI the page cannot read has no instances to check: its input alone judges the record
     if (c.keyed && c.instances) {
       const inst = /** @type {Array<Record<string, any>>} */ (c.instances).find((i) => i.key === record?.key);
       if (!inst) throw new Error(`the Control '${name}' has no instance '${record?.key}': its keys are ${(c.instances ?? []).map((/** @type {any} */ i) => i.key).join(", ") || "none"}`);
       to = inst.to; disabled = inst.disabled ?? null; what = `${name} [${inst.key}]`;
+      ranged = { ...(c.decl ?? {}), ...inst };
     }
+    // refused as the run refuses a page Control's record (N012; kit/run's control-input.js), before anything is logged
+    const outside = ranged ? controlRangeProblem(ranged, record) : null;
+    if (outside) throw new RunError([{ code: "N012", message: `a record for the Control ${what}: ${outside}, so it is not logged and the run is unchanged` }]);
     // a commit (or a part-local change) that no build can check is a host mistake: refused before it is logged
     const missing = typeof to === "string" && !disabled && (c.local || phase === "commit") ? buildProblem?.(to) : null;
     if (missing) throw new Error(missing);

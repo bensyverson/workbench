@@ -23,6 +23,7 @@ import { ends, makeWires, wireOrder, readInputs, intake } from "./wires.js";
 import { createDelivery } from "./delivery.js";
 import { createParamFeed, intoParam } from "./param-wires.js";
 import { outsideWires, checkedIn, delivered, createTaps } from "./outside.js";
+import { checkedControl } from "./control-input.js";
 import { isLayerEntry, makeLayers, layerList, producersUnder } from "./layers.js";
 import { createPlanner } from "./replan.js";
 import { toQ } from "./seconds.js";
@@ -259,13 +260,8 @@ export function createRun(composed, options) {
       // the log holds its own copy; what does not fit, or has no queue to go to, is refused before it is logged
       e = checkedIn(e, /** @type {Part} */ (byName.get(/** @type {string} */ (e.part))), fed, qText);
     } else if (e.kind === "control" && e.part === PAGE && hasPage) {
-      // the log holds its own copy, checked as it is copied: a host that reuses or changes its object changes nothing
-      e = { ...e, value: structuredClone(e.value) };
-      const name = /** @type {string} */ (e.name);
-      const names = Object.keys(pageControls);
-      if (!Object.hasOwn(pageControls, name)) throw new RunError([{ code: "N013", message: `a control input at ${qText(e.T)} names the Control '${name}', which the composed page lacks (its Controls: ${names.join(", ") || "none"}), so it is not logged and the run is unchanged` }]);
-      const bad = valueProblem(controlSeams.get(name).of, e.value);
-      if (bad) throw new RunError([{ code: "N012", message: `a control input at ${qText(e.T)} to page.out.${name}: the value does not fit the Control's seam, ${pageControls[name].seam}: ${bad}, so it is not logged and the run is unchanged` }]);
+      // the log holds its own copy, checked as it is copied (control-input.js): the Control, its seam, its declared range
+      e = checkedControl(e, pageControls, controlSeams, qText);
     } else if (e.kind === "pointer" && byName.has(e.part ?? "")) {
       e = checkedPointer(e);
     } else if (e.kind === "control" && byName.has(e.part ?? "")) {

@@ -6,8 +6,12 @@
 /** @param {any} pad @param {number} i */
 const pressed = (pad, i) => !!pad?.buttons?.[i]?.pressed;
 
-/** A fraction from 0 to 1 onto min..max by the curve. @param {number} f @param {Record<string, any>} d */
-const scaled = (f, d) => (d.curve === "log" ? d.min * (d.max / d.min) ** f : d.min + f * (d.max - d.min));
+/**
+ * A fraction from 0 to 1 onto min..max by the curve, kept inside them: the curve's arithmetic can land an ulp past an
+ * end (0.1 * (1.7 / 0.1) ** 1 is 1.7000000000000002), and a record outside its Control's range is refused (N012).
+ * @param {number} f @param {Record<string, any>} d
+ */
+const scaled = (f, d) => Math.min(d.max, Math.max(d.min, d.curve === "log" ? d.min * (d.max / d.min) ** f : d.min + f * (d.max - d.min)));
 
 /**
  * The records a gamepad's state makes for one Control, against its previous state (null at first): a buttons

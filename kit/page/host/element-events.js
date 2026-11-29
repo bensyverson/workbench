@@ -1,10 +1,17 @@
 // A custom element stage's events (project/2026-11-27-controls-draft.md, "In a composition"): it speaks the targets the
 // host's own widgets do, `wb-control` ({ control, value }), `wb-param` ({ param, value, phase }) and `wb-edit`
 // ({ to, value, phase }). Each is checked against the declarations, then logged, or refused with the kit's own code:
-// N013 (a Control the page lacks), N012 (a record that does not fit), H011 (a target that cannot be written), N008 (a
+// N013 (a Control the page lacks), N012 (a record that does not fit, or is outside the Control's declared range, the
+// run's own check; a wb-control phase that is not one), H011 (a target that cannot be written), N008 (a
 // param value outside its declaration, the run's), H012 (an argument's value that does not build). A `preview` plays
 // and commits nothing; a `commit` (the default) also hands the session's onCommit what to write back. An argument's
 // previews are built at most once a frame, the latest of each target. The session's seams come in as functions; no DOM.
+//
+// A view's wb-control (the view contract, project/2026-11-29-view-contract-draft.md; issue 0LzVlH) reaches only its own
+// part's Controls: the name must be one its part's UI declares, and a shared one (not keyed, no `to`) must have a wire
+// that carries it to that part. A stage's (no `of` part) names a page Control, shared by name (the 2026-11-27 ruling).
+
+import { PAGE, scopedName } from "../../compose/page.js";
 
 /** @typedef {{ code: string, severity: "error" | "warning", message: string, fix?: string }} Refusal */
 
@@ -15,6 +22,8 @@ export const ELEMENT_EVENTS = Object.freeze(["wb-control", "wb-param", "wb-edit"
  * @typedef {{
  *   shown: () => string,
  *   controls: () => Array<{ name: string }>,
+ *   declared?: (part: string) => Record<string, { scoped: boolean }>,
+ *   wires?: () => Array<{ from: string, to: string }>,
  *   control: (name: string, record: Record<string, unknown>, event: { phase?: "preview" | "commit", timeStamp?: number }) => Array<{ code: string, message: string }>,
  *   setParam: (part: string, name: string, value: any) => Array<{ code: string, message: string }>,
  *   writeProblem: (part: string, to: string) => { code: string, message: string, fix?: string } | null,
@@ -32,6 +41,8 @@ const no = (code, message, fix) => ({ code, severity: code === "H011" ? "warning
 const messageOf = (e) => (e instanceof Error ? e.message : String(e));
 /** @param {unknown} phase */
 const phaseOf = (phase) => (phase === "preview" ? "preview" : "commit");
+/** Whether a detail's phase is one: none is a commit. @param {unknown} phase */
+const isPhase = (phase) => phase === undefined || phase === "preview" || phase === "commit";
 
 /** @param {ElementSeams} s */
 export function createElementEvents(s) {
@@ -68,20 +79,50 @@ export function createElementEvents(s) {
     return [];
   }
 
+  /**
+   * The page Control a view of `part` names with `name`, or why it reaches none (N013). `declared` is what the part's
+   * UI declares, each `scoped` when it is the part's own (keyed, or with `to`: `<part>.<control>` on the page).
+   * @param {string} part @param {unknown} name @returns {{ control: string } | { refusal: Refusal }}
+   */
+  function viewControl(part, name) {
+    const declared = s.declared?.(part) ?? {};
+    const names = Object.keys(declared);
+    const has = `part ${part}'s UI declares ${names.join(", ") || "none"}`;
+    if (typeof name !== "string" || !Object.hasOwn(declared, name)) {
+      return { refusal: no("N013", `a view of part ${part} sent a wb-control naming the Control ${JSON.stringify(name)}, which its part's UI does not declare: ${has} (a view reaches only its own part's Controls, each by the name the UI declares it with)`) };
+    }
+    const from = `${PAGE}.out.`;
+    if (declared[name].scoped) {
+      const own = scopedName(part, name);
+      if (s.controls().some((c) => c.name === own)) return { control: own };
+      return { refusal: no("N013", `a view of part ${part} sent a wb-control for its Control ${name}, and no wire carries it to ${part}, so the page has no ${own}: ${has}`, `wire it in the glue: .wire(page.out.${name}, <${part}>.in.${name})`) };
+    }
+    const carried = (s.wires?.() ?? []).filter((w) => w.from === from + name);
+    if (carried.some((w) => w.to.startsWith(`${part}.in.`)) && s.controls().some((c) => c.name === name)) return { control: name };
+    const feeds = [...new Set(carried.map((w) => w.to.split(".")[0]))];
+    return { refusal: no("N013", `a view of part ${part} sent a wb-control for the shared Control ${name}, and no wire carries it to ${part} (${feeds.length ? `page.out.${name} feeds ${feeds.join(", ")}` : `no wire takes page.out.${name}`}): ${has}, and a view reaches a shared one only over a wire to its own part`, `wire it in the glue: .wire(page.out.${name}, <${part}>.in.${name})`) };
+  }
+
   return {
     /**
      * One event a custom element dispatched (its `type` and `detail`): the refusals, empty when it was taken. `of` is
      * the part whose view sent it (the view contract); without it the event is the shown part's, as a stage's is. A
-     * view's Control may be its part's own (keyed, or with `to`: `<part>.<control>` on the page), named as it declares it.
+     * view names a Control as its part's UI declares it, and reaches no other (`viewControl`, N013).
      * A `time` in a wb-control's detail is the DOM time of the gesture that caused it, which the page stamps from; one that
      * is not a finite number is no time (a NaN stamp would stand before every later one), so it is stamped at receipt.
      * @param {string} type @param {any} detail @param {string} [of] @returns {Refusal[]}
      */
     handle(type, detail, of) {
-      const d = of !== undefined && type === "wb-control" && detail && s.controls().some((c) => c.name === `${of}.${detail.control}`) ? { ...detail, control: `${of}.${detail.control}` } : detail ?? {};
+      let d = detail ?? {};
       const phase = phaseOf(d.phase);
       const part = of ?? s.shown();
       if (type === "wb-control") {
+        if (of !== undefined) {
+          const own = viewControl(of, d.control);
+          if ("refusal" in own) return [own.refusal];
+          d = { ...d, control: own.control };
+        }
+        if (!isPhase(d.phase)) return [no("N012", `a custom element's wb-control ${JSON.stringify(d.control)} sent the phase ${JSON.stringify(d.phase)}, and a phase is "preview" or "commit" (the default), so it is not logged`)];
         if (!s.controls().some((c) => c.name === d.control)) return [no("N013", `a custom element's wb-control names the Control ${JSON.stringify(d.control)}, which the page lacks: its Controls are ${s.controls().map((c) => c.name).join(", ") || "none"}`)];
         if (d.value === null || typeof d.value !== "object" || Array.isArray(d.value)) return [no("N012", `a custom element's wb-control ${d.control} sent ${JSON.stringify(d.value)}, and a Control's value is its record (an object)`)];
         try { return s.control(d.control, d.value, { phase, ...(Number.isFinite(d.time) ? { timeStamp: d.time } : {}) }).map((x) => no(x.code, x.message)); } catch (e) {

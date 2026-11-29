@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import { createPage, examplePreset, writeBack } from "../index.js";
 import { defineUI, defineRuntime, run } from "../../define/index.js";
 import { compose } from "../../compose/index.js";
+import { RunError } from "../../run/index.js";
 import { fakeContext, frames } from "../fixtures/bench.js";
 import { HERE as SYNTH, g as synthG } from "../fixtures/synth-program.js";
 import { SYNTH_INPUTS } from "../../define/fixtures/controls-dialects.js";
@@ -31,7 +32,7 @@ async function synth(more = {}) {
   const fn = await fromText(SYNTH_TEXT);
   const ui = defineUI(synthG, {
     controls: {
-      ratio: { kind: "number", min: 0.25, max: 16, value: 1, look: "knob", each: (r) => Object.keys(r.ops).map((k, i) => ({ key: k, label: k, value: r.ops[k].ratio, to: `arg.s.op#${i}:1.ratio` })).concat(more.stray ? [{ key: "x", value: 1, to: "arg.s.op#9:1.ratio" }] : []) },
+      ratio: { kind: "number", min: 0.25, max: more.ratioMax ?? 16, value: 1, look: "knob", each: (r) => Object.keys(r.ops).map((k, i) => ({ key: k, label: k, value: r.ops[k].ratio, to: `arg.s.op#${i}:1.ratio` })).concat(more.stray ? [{ key: "x", value: 1, to: "arg.s.op#9:1.ratio" }] : []) },
       detune: { kind: "number", min: 0, max: 2, value: 1, to: "param.gain", label: "gain" },
     },
   });
@@ -120,7 +121,9 @@ async function bench(entries) {
 }
 
 test("UYk5XG. a part-local keyed Control (one radius per lens) previews by a rebuild with the argument overridden, once a frame, and commits its entry's to", async () => {
-  const { pg, f } = await bench();
+  // lens 0's knob declares a wider range (to 100) than the Grammar gives a radius (to 40), so a value can be the
+  // Control's and still not build; lens 1's is the declaration's, 1 to 40
+  const { pg, f } = await bench((r) => r.lens.map((l, i) => ({ key: String(i), value: l.radius, to: `arg.b.lens#${i}:0.radius`, ...(i === 0 ? { max: 100 } : {}) })));
   const radius = pg.controls().find((c) => c.name === "b.radius");
   assert.deepEqual([radius.local, radius.part, radius.instances.map((i) => [i.key, i.to])], [true, "b", [["0", "arg.b.lens#0:0.radius"], ["1", "arg.b.lens#1:0.radius"]]]);
   pg.control("b.radius", { key: "1", value: 30 }, { phase: "preview" });
@@ -138,6 +141,12 @@ test("UYk5XG. a part-local keyed Control (one radius per lens) previews by a reb
   f.tick(48);
   assert.equal(pg.status().halted, null);
   assert.ok(pg.diagnostics.some((d) => d.code === "H012"));
+  // and a record outside its own instance's declared range is refused before any preview (N012, issue lLKfZP)
+  const logged = pg.run.log.inputs.length;
+  assert.throws(() => pg.control("b.radius", { key: "1", value: 99 }, { phase: "preview" }), (e) => e instanceof RunError && e.diagnostics[0].code === "N012" && /b\.radius \[1\]/.test(e.diagnostics[0].message));
+  assert.throws(() => pg.control("b.radius", { key: "0", value: 101 }), (e) => e instanceof RunError && e.diagnostics[0].code === "N012");
+  f.tick(64);
+  assert.equal(pg.run.log.inputs.filter((e) => e.kind !== "frame").length, pg.run.log.inputs.slice(0, logged).filter((e) => e.kind !== "frame").length);
 });
 
 test("UYk5XG. the host's generated forms list part-local Controls and a keyed Control's instances, and its control() goes through the page", async () => {
@@ -167,7 +176,10 @@ test("FtbfNP. a wired keyed Control's form says it is keyed, though its composed
 });
 
 test("x3LcAJ. a wired Control's commit is checked by a build: a value the Grammar refuses gives null and H012, a value that builds still commits", async () => {
-  const { pg } = await synth();
+  // the knob declares more than the Grammar allows (to 2000; a ratio is bounded to 16), so 1000 is a record the Control
+  // takes and the build refuses. Before issue lLKfZP the knob declared 16 too, and nothing checked a record against it;
+  // now a record outside the Control's own range is N012 before it is logged (the last lines)
+  const { pg } = await synth({ ratioMax: 2000 });
   const refused = pg.control("s.ratio", { key: "b", value: 1000 });
   assert.equal(refused, null, "ratio is bounded to 16 by the Grammar: no build accepts 1000");
   assert.deepEqual(pg.diagnostics.map((d) => d.code), ["H012"]);
@@ -177,6 +189,9 @@ test("x3LcAJ. a wired Control's commit is checked by a build: a value the Gramma
   assert.equal(w.ok, true, "and the commit writes");
   assert.ok(run(await fromText(w.text)).record, "into a text that builds");
   assert.equal(pg.control("s.ratio", { key: "b", value: 1000 }, { phase: "preview" }), null, "a preview of a wired Control builds nothing and reports nothing new");
+  const logged = pg.run.log.inputs.filter((e) => e.kind === "control").length;
+  assert.throws(() => pg.control("s.ratio", { key: "b", value: 5000 }), (e) => e instanceof RunError && e.diagnostics[0].code === "N012");
+  assert.equal(pg.run.log.inputs.filter((e) => e.kind === "control").length, logged, "a record outside the knob's own range is not logged");
 });
 
 test("SO79nL. a Control's commit is rounded once: the preview and the value returned are the number the text will hold", async () => {

@@ -1,0 +1,63 @@
+// A `control` input to the page, checked before it is logged (kit/run's README, "The page part"): the composed page
+// declares the Control (N013), the record fits its seam (N012), and it is inside what the Control declares beyond the
+// seam, which a seam cannot say: a number's min and max, a text's length in code points (N012; the view contract
+// draft's seam rule 3). Every sender's record passes here, since the log is the only way in: an on-screen form, a
+// view's or a stage's wb-control, a key, a device adapter, run.input, and a log handed to createRun. A record outside
+// is refused, never clamped: it is the sender's claim, and a log holds only what was sent.
+
+import { valueProblem } from "../seam/index.js";
+import { RunError } from "./codes.js";
+
+/** @import { Entry } from "./log.js" */
+
+/** The most code points a text Control's value holds when its declaration gives no `max` (kit/define's Control kinds). */
+export const TEXT_MAX = 256;
+
+/**
+ * Why a record is outside what its Control declares beyond the seam, or null: a number's `value` below `min` or above
+ * `max`, a text's `value` longer than `max` code points. The record is taken as one that fits the seam. Every other
+ * kind's seam says all there is to check here.
+ * @param {Record<string, any>} decl  the Control's declaration (a keyed one's instance, merged over it)
+ * @param {Record<string, any>} record
+ * @returns {string | null}
+ */
+export function controlRangeProblem(decl, record) {
+  const v = record?.value;
+  if (decl?.kind === "number" && typeof v === "number") {
+    if (typeof decl.min === "number" && !(v >= decl.min)) return `its value ${v} is below the minimum ${decl.min} the Control declares (min ${decl.min}, max ${decl.max})`;
+    if (typeof decl.max === "number" && !(v <= decl.max)) return `its value ${v} is above the maximum ${decl.max} the Control declares (min ${decl.min}, max ${decl.max})`;
+  }
+  if (decl?.kind === "text" && typeof v === "string") {
+    const max = typeof decl.max === "number" ? decl.max : TEXT_MAX;
+    // the cheap bound first: a string has at most as many code points as UTF-16 units
+    if (v.length > max) {
+      let n = 0;
+      for (const _ of v) n++;
+      if (n > max) return `its value has ${n} characters (code points), more than the maximum of ${max} the Control ${typeof decl.max === "number" ? "declares" : "holds when it declares none"}`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Checks a `control` input to the page before it is logged. Returns the entry with its own copy of the value (a host
+ * that reuses or changes its object changes nothing). Throws a RunError, the run unchanged. A keyed Control's range is
+ * each instance's, from its part's record, which the composed page does not hold: here its record is judged by the
+ * seam, and kit/page checks the instance's range before it logs one.
+ * @param {Entry} e
+ * @param {Record<string, { seam: string, keyed?: boolean, decl?: Record<string, any> }>} controls  the composed page's
+ * @param {Map<string, any>} seams  each Control's parsed seam type
+ * @param {(t: any) => string} at
+ * @returns {Entry}
+ */
+export function checkedControl(e, controls, seams, at) {
+  const name = /** @type {string} */ (e.name);
+  const refuse = (/** @type {string} */ code, /** @type {string} */ what) => new RunError([{ code, message: `a control input at ${at(e.T)} ${what}, so it is not logged and the run is unchanged` }]);
+  if (!Object.hasOwn(controls, name)) throw refuse("N013", `names the Control '${name}', which the composed page lacks (its Controls: ${Object.keys(controls).join(", ") || "none"})`);
+  const value = structuredClone(e.value);
+  const bad = valueProblem(seams.get(name).of, value);
+  if (bad) throw refuse("N012", `to page.out.${name}: the value does not fit the Control's seam, ${controls[name].seam}: ${bad}`);
+  const outside = controls[name].keyed ? null : controlRangeProblem(controls[name].decl ?? {}, /** @type {Record<string, any>} */ (value));
+  if (outside) throw refuse("N012", `to page.out.${name}: ${outside}`);
+  return { ...e, value };
+}
