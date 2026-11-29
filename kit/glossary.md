@@ -33,7 +33,7 @@ The kit's terms, as ruled on 2026-11-23 ([nomenclature decision](../project/2026
 - **Part**: one Program in a composition, named by its root's opening name (`maze("level")` is the part `level`).
 - **Handle**: `part.out.<port>`, `part.in.<port>` or `part.frame.<name>` on any builder: a read-only name of one part's port or frame, passed to kit/compose's `.wire` and `.frame`. Not a value.
 - **Control**: a named source of records a person makes, declared in a package's UI with a kind from the kit's closed list, and bound by its name to the Dialect's Event input of that name (or, with `to`, to a param or an argument). In a composition, a Control with an input is `page.out.<control>`.
-- **Grip**: a draggable object on the stage, declared in a package's UI, placed by the Dialect from state, and bound to one Target. It is not a Handle, which names a port.
+- **Grip**: a handle a view draws and a person drags, declared in a package's UI, placed by the Dialect from state, and bound to one Target. It is not a Handle, which names a port.
 - **View**: a picture of one part that a package's UI declares and a layout places. It is handed a snapshot and sends four events, and it decides nothing. It is drawn by a render function or by a custom element.
 - **Render view**: a view whose module exports a pure `render(snapshot)` that returns markup. The kit's Shell puts it on the page, and the kit can run it without a browser.
 - **Shell**: the kit's one element for render views, `<wb-view>`. It updates the page in place, applies the frame rule and turns the markup's gesture attributes into the view's events.
