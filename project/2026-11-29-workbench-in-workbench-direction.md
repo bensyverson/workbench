@@ -32,6 +32,8 @@ Three claims of rising reach. The integrator's view of each:
 - **This session moved two host decisions into the composed record** (the clock source, each view's Controls), and made the render check ask the host's judges as pure functions. Each is the host deciding less and a library answering more.
 - **`kit/` already runs in the page with no Node built-ins**, and `kit/page` is a library under the thin `kit/page/host`. The host is about 4,300 lines (`wc -l kit/page/host/*.js`); how much of that is decision and how much is wiring has not been counted.
 
+  > **Corrected 2026-11-29, session 15:** that command gives 3,857; with `index.html` and `host.css` it is 4,056. How much is decision is now counted: [the host inventory](2026-11-29-host-inventory.md).
+
 ## What it would take, and the hard questions
 
 - **The run seen from inside.** A diagnostics panel or an editor as a part needs the run's own facts as seams: the diagnostics, the Program's text and its sites, the log, the status; and it needs to act on the run: pause, scrub, write back an edit. Today only `page.out.<control>` exists. This is a reflective part, and it is the core of the design.
