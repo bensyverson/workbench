@@ -4,6 +4,8 @@
 
 > **Renamed 2026-11-29** (Ben): the Book workbench is now **Page Layout**; "Book" below and in the draft means it.
 
+> **Superseded 2026-11-29** (Ben, [the drift review](2026-11-29-drift-review.md), rulings 2 and 5): the dogfood leaf `uogd7b` is canceled; the first dogfood is [the Lens Bench leg](2026-11-29-lens-bench-leg-plan.md), a whole workbench on today's kit. Stages 2 and later wait on its findings.
+
 ## Goal
 
 Heavy algorithms (line breaking, pagination, parsers, optimizers) cannot be Kernels today, because Bench is total and statically sized. Stage 1 builds the tier that gives that up for run-time budgets: the needs model, a slot's `tier`, unbounded loops, recursion, and growable lists, through lowering, the IR verifier, the interpreter and the JS backend. Its test is Knuth–Plass's `breakLines` (the draft's Book sketch), a non-founding workbench by [the local ruling](../AGENTS.md).

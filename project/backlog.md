@@ -208,3 +208,7 @@ How to add it, cheapest first:
 3. **A policy instead of a bound.** A demand producer that inputs can wake counts as unbounded in S116, so its wires into a clocked consumer need `{ overflow }` or `keepLast`, as page wires already do. It is the simplest rule, but it makes every such author choose a policy.
 
 Instants for delta records past a step's max, and for records on a delayed wire in a demand-only run, are the same family; kit/run's README ("Not built") lists both.
+
+## 2026-11-29: the delivery flow (how a workbench is fed)
+
+The [delivery decisions](2026-11-23-delivery-decisions.md)' flow and rulings: a repo link with an agent paragraph, a prebuilt wrapper fetched and never read, a single file that runs from `file://`, in-page model access. Ben (2026-11-29): the flow must not depend on one route (a host's dropdown of DSLs, an uploaded package, or "use these two repos to make a lens DSL" in Claude.ai), the host may be served or pulled into an Artifact, and none of it is needed to build the core. Parked so the core works first ([the drift review](2026-11-29-drift-review.md), ruling 4). **Un-park when** a whole-workbench leg plays end to end on the page (the Lens Bench leg) and the next step is getting it to a second user.
