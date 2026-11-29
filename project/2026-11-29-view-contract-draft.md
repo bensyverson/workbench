@@ -1,0 +1,238 @@
+# Draft: the view contract
+
+*2026-11-29, leaf `jb69Yh` (container `uskwCu`), for [the view-is-the-web plan](2026-11-29-view-is-the-web-plan.md). Written on the main thread by Fable. Inputs: Ben's ruling in [the delivery decisions](2026-11-23-delivery-decisions.md), [the view inventory](2026-11-29-view-inventory.md), [the Lens Bench leg findings](2026-11-29-lens-bench-leg-findings.md), [the M4 UI decision](2026-11-25-m4-ui-decision.md), Ben's device question (a note on the leaf) and his goal for this stage, said in session: "an end-to-end working workbench environment which proves we can easily glue DSLs together to create new applications". A draft: nothing here is built, and nothing is frozen until the dogfood ([below](#the-dogfood)) has used it. Snippets use placeholders (`<view>`, `<part>`), never example names.*
+
+## The answer
+
+**The view model is checked; the view is the web.**
+
+1. **A view is a custom element a package declares.** It draws with whatever the web offers (DOM, SVG, Canvas, WebGL). Each time the shown instant changes, the host hands it one frozen snapshot: the part's state, its params, its output values, its Grips, its frame, and the values of the **reads** the package declares, which are checked lambdas of state. It talks back through four events, each checked against the declarations and stamped by the host.
+2. **A view decides nothing.** Anything worth testing, replaying or wiring to another package is in state, an output or a read. The element maps data to pixels and gestures to events. This is the "an adapter that holds a decision is a bug" principle, applied to views.
+3. **The kit keeps no picture vocabulary.** Draw lists, layers, hit tests, renderer profiles and the Canvas renderer retire. Views from several packages compose as stacked elements, placed by the frame graph the kit already has. What crosses a seam between packages is data, never a picture.
+4. **The host page is a frame**: the editor, run control, diagnostics, generated panels, and a layout of named views (tabs, splits, stacks).
+5. **About 2,290 lines of kit code retire whole**, with about 1,950 lines of tests ([the deletion list](#what-retires)).
+6. **Three things are designed here and not built in this stage**, because they do not serve the proof Ben asked for: devices (a Game Boy, an e-ink screen), the audio clock, and a run that steps only on input. Each has a section saying what the contract leaves room for.
+
+Ben accepted the direction the same day ([Rulings](#rulings-ben-2026-11-29)); what is still open is under [Questions](#questions-for-ben).
+
+## Why no picture vocabulary
+
+The inventory's answer 1: the kit already has a web view, as its escape hatch (`stage: { element, module }`). Its answer 3: most of the view code is the workbench's, and what the draft must decide is the picture vocabulary itself, "because a Draw list does cross a seam between packages".
+
+It crosses in one case: several packages' pictures shown as one (the draw trial's maze, particles and HUD). The browser already does that. Two elements in one box, one over the other, is CSS; where the top one sits is the frame edge kit/compose already computes. So the one seam a Draw list crossed needs no vocabulary of ours.
+
+The other candidates for a picture across a seam, from the inventory's table (b), are each data in their own domain: a lens (a prescription), a font (outlines and metrics), a rendered image (a buffer), a diagram placed on a page (a view placed in a box, or outlines). A shared picture format would be the wrong type for every one of them.
+
+The Lens leg is the evidence that Draw's checks bought little: both blind legs computed their geometry into state and used Draw builders only to copy state lists into ops (the leg findings, finding 1; the inventory, "What the rows say together"). A view that reads those lists directly loses no check.
+
+**What this gives up**, plainly:
+- **A view is unchecked code.** A mistake in it is a run-time exception or a wrong picture, not a diagnostic with a span. The rule "a view decides nothing" and the checked reads keep the decisions under the kit's checks; the pixels are not.
+- **No picture as data in Node.** An agent with a shell could read a Draw list; it now reads state, reads and `text(state)`, and looks at a screenshot for the pixels.
+- **The Game Boy profile's limit checks** (S401, J040 to J042) leave the kit and return only with a device package ([Devices](#devices-designed-not-built)).
+
+**Serves:** Lens Bench (a cross-section in SVG at the screen's resolution with real text, a performance tab of charts), Grotesk (outline paths with a fill rule), an FM synth (a plugin face in DOM). None is expressible in Draw's six ops without the kit growing a browser.
+
+## The view protocol
+
+### Declaring views
+
+A package's UI declares its views by name. `views` replaces `stage`.
+
+```js
+export const <ui> = defineUI(<builder>, {
+  views: {
+    <view>: {
+      element: "<package>-<tag>",          // a custom element under the package's prefix (U008, as today)
+      module: "./<file>.js",               // the package file that defines it
+      label: "<label>",                    // what a tab shows
+      frame: "<frame>",                    // optional: the Dialect frame this view draws in; needed to stack or to place Grips
+      reads: {                             // optional: values computed for this view, checked and lowered as UI lambdas are today
+        <read>: (s, $) => <value>,
+      },
+    },
+  },
+  controls: { … }, grips: { … }, actions: { … }, readouts: { … },   // below
+});
+```
+
+- **Several views a package** (a cross-section and a performance tab). Today's stage allows one.
+- **`reads`** are today's UI lambdas (kit/define/ui's `checkLambda`, `lowerUI`, `compileUI`: about 1,000 lines, kept), with one new result shape: a read may return a number, a string, a bool, a vector, a struct or a bounded list of those, typed against the Program as a tile's `value` is today. A read may have no effect (L004, as today).
+- **No views declared**: the part is shown by its Dialect's `text(state)`, which stays required (D020). It is the agent's view and the oracle a test reads.
+- **Serves:** Lens Bench needs two views; the Language Design Playground needs none of its own beyond text and a console.
+
+### What a view receives
+
+The host creates the element once and sets one property, `snapshot`, whenever the shown instant changes (a step committed, a scrub, a rebuild, a preview), at most once a display frame. Today the element is updated at the panels' 10 Hz (the inventory, answer 1).
+
+```js
+<element>.snapshot = {
+  T: <seconds>,                            // the run's time, as a float for display only
+  state: <state>,                          // the part's committed state, frozen
+  params: { <param>: <value> },
+  outputs: { <port>: <value> },            // the part's value outputs at this instant
+  reads: { <read>: <value> },              // this view's reads, evaluated by the host
+  grips: [{ id: "<grip>", kind: "<grip kind>", at: [<x>, <y>], disabled: <bool> }],   // in the view's frame
+  frame: { name: "<frame>", extent: { min: [<x>, <y>], max: [<x>, <y>] } },           // null when the view declares none
+  status: { paused: <bool>, live: <bool> },                                           // live: false while scrubbed back
+};
+```
+
+- **A read that failed** to lower or threw is `{ error: "<message>" }` at its key, and is listed once as a diagnostic, as a tile's is today.
+- **A throw from the element** (its `snapshot` setter, its module's load) is listed once with an H code, and the part is shown by its text view until the next rebuild. A view never stops the run.
+- **Not in the snapshot:** other parts' state. A view shows its own part. What it needs from another package arrives over a wire into its part, where it is checked.
+- **Designed, not built in this stage:** `kernels: { <slot>: { glsl: "<source>", uniforms: […] } }`, a slot's Kernel emitted for the GPU (kit/emit/glsl, kept as it is), so a view can run it as a shader. It serves the path tracer, and it is how the fields debugger page would become an ordinary view.
+
+### What a view sends
+
+Four `CustomEvent`s, bubbling from the element. The first three exist today (kit/page/host/element-events.js, kept); `wb-grip` is new.
+
+| Event | `detail` | The host does |
+|---|---|---|
+| `wb-control` | `{ control: "<input>", value: <record>, phase?, time? }` | checks the record against the Control's seam (N012, N013), stamps it, logs a `control` input |
+| `wb-param` | `{ param: "<param>", value, phase? }` | checks it against the param's declaration (N008), logs a `param` input, writes the literal back on commit |
+| `wb-edit` | `{ to: "arg.<address>" \| "param.<name>", value, phase? }` | rebuilds with the argument overridden (the slot's check applies), writes back on commit (H011, H012) |
+| `wb-grip` | `{ grip: "<grip>", at: [<x>, <y>], phase }` | computes the Grip's value from the point (kit/page/grips.js, kept), clamps it to the target's range, previews or commits as `wb-edit` does |
+
+- **`phase`** is `"preview"` or `"commit"` (the default), as today.
+- **`time`** is the DOM event's `timeStamp` that caused the send. The host maps it onto the run's time by the existing stamping (kit/page/page.js's device-time mapping, kept); without it the host stamps at receipt. A view never stamps.
+- **A pick and the pointer are Controls.** A view that lets a person pick a thing sends the `pick` Control's record; a view that takes the pointer sends a Control whose record the package declares (a point, a button). The kit's own `pointer` input kind, with the `hit` op id the page computed, retires with Draw: hit-testing is the browser's (an SVG element's own listener), and what the view found goes into the log as the Control's record, which the seam checks.
+- **Serves:** an FM synth's knob sends `wb-control` for a `number` Control; Grotesk's handle sends `wb-grip`; Lens Bench's glass catalog sends a `pick`.
+
+### Grips
+
+A Grip stays a declaration (its `kind`, `at`, `to`, and the range from the Grammar): it is write-back metadata, the workbench's. What changes is who draws the handle. Today the host draws DOM handles over its canvas. Under this draft the snapshot carries each Grip's point in the view's frame, the view draws a handle there in its own style, and on a drag it reports the pointer's position in its frame as `wb-grip`. The value math, the range, the slot's check, the preview and the write-back stay the host's.
+
+So a view's whole Grip code is: draw a handle at each `grips[i].at`; on drag, convert the pointer to frame coordinates (an SVG's `getScreenCTM().inverse()`, the web's) and dispatch.
+
+**Serves:** Grotesk ("handles … placed where they make the most sense in-context", in Ben's sketch): the view styles and places them, the Dialect computes where.
+
+### Generated views and readouts
+
+The host generates these views from the declarations, as the M4 UI decision ruled: `editor`, `diagnostics`, `controls` (a form per declared Control, on native inputs), `params`, `readouts`, `traces`, `state`, `text`. Each has a name a layout can place.
+
+**Readouts** are what remains of the tile DSL: `stat`, `check`, `table`, `plot`, `runs`, `text`, each a labeled value from a checked lambda. One line gives a package a live readout with no web code, which is the cheapest path for a small model. What retires from tiles: `row`, `col` and `place` (layout is the layout's, below), and the component kinds `control`, `param`, `action` and `view`, which `defineUI` accepts and nothing renders (the inventory's probe). The 220×44 canvas chart becomes an inline SVG.
+
+**A package replaces a generated view by not placing it**: a synth whose plugin face sends every Control's record leaves `controls` out of its layout.
+
+### Layout
+
+One mechanism for where views go, replacing `stage`, tiles' `place`, compose's `layer` and the unused `layoutOf` tree's current callers (none): a tree of three shapes over view names.
+
+```js
+// in a package's UI: its layout when it is shown alone
+layout: split("row", [<fraction>, <fraction>], tabs("<view>", "<view>"), "readouts"),
+
+// in a glue: the composition's layout, over the parts' view handles
+compose("<name>").part(<part>).part(<part>)
+  .frame(<part>.frame.<frame>, <part>.frame.<frame>, { scale: <n>, offset: [<x>, <y>] })
+  .show(split("row", [<fraction>, <fraction>],
+    stack(<part>.view.<view>, <part>.view.<view>),     // one box; the first view at the bottom
+    tabs(<part>.view.<view>, "controls")));
+```
+
+- **`tabs(...)`** and **`split(direction, fractions, ...)`** are CSS on the host's side (kit/page/host/layout.js's tree, 80 lines, finally used). The selected tab and a dragged gutter are the page's own state: not logged, not restored by a scrub.
+- **`stack(...)`** is the maze-plus-HUD case. Its box is the bottom view's frame extent. Every other view in it must declare a frame the frame graph joins to the bottom one's (S251 otherwise, as a layer's input today); the host places that element with a CSS transform from the planned edge, anchors included. A stack is layout, not a part: it has no output and cannot be wired, which is what "the kit keeps no picture" means.
+- **`<part>.view.<view>`** is a new read-only handle beside `.out`, `.in`, `.frame` and `.param`.
+- **No layout given**: the shown part's views in tabs beside the generated panels, so a package with one view and no layout works.
+- **Zoom and pan** are a view's own (an SVG `viewBox`, CSS). The host's navigator (kit/page/host/viewport.js) retires. A view-local zoom is not in the replay, as today's is not.
+- **Serves:** Lens Bench's performance tab (`tabs`), the reduced Virtual Camera of the dogfood (a lens view beside a film view, `split`), the Sequencer studio's shapes over a stage (`stack`).
+
+## The host page
+
+A frame, and nothing a package's picture depends on:
+
+- **Kept as built:** loading packages and a glue, the editor and its panel, run control and the scrubber, presets, package tests and sweeps, write-back with its rounding and history, the lock and its one gesture, keys, gamepad and MIDI adapters, the generated `controls` view, diagnostics. About 3,000 lines the inventory marks *workbench*.
+- **Changes:** the stage canvas, its bezel, `fit()` and the stage wiring go; in their place the host mounts each placed view's element, sets `snapshot` after each frame's draw would have run, and listens for the four events. The session's `element(type, detail)` route already exists.
+- **Wired at last:** `runAction` (a view or a generated button calls an action; `gives: "file"` saves through a download link), since an export is the end of Grotesk's and Lens Bench's flows.
+
+## The seam rules
+
+The inventory's seam table, as rules a view and the host follow.
+
+1. **Numbers go out as f64 and come back only as checked input.** The snapshot's numbers are JS doubles. Any narrowing a view does (f32 for a GPU buffer, bytes for a color) is its own and one-way. A number re-enters the run only as a Control's record, a param or an edit, each checked by its declaration and logged.
+2. **A view's measurement is an input or it is nothing.** A hit, a text width, a layout box, a font's metrics as the browser shaped it: none may reach the run except inside a Control's record, where it is a logged input like a key press. A replay replays the log, so it stays exact; a second machine's live run may differ, as its keys would. A run that depends on font metrics reads them as a data file.
+3. **Strings are JS strings; the run counts code points.** A text Control's `max` is checked on the run's side in code points when the record arrives (N012). Today only the form's `maxlength` holds it, in UTF-16 units (the inventory's table (c), unverified beyond its greps); the build adds the check.
+4. **The host stamps; the view passes the DOM time.** Mapping a device time onto the run's exact time is kit/page's (kept). A view never reads the clock to decide anything.
+5. **The log's kinds are `control`, `param`, `rebuild`, `frame` and `in`.** `pointer` retires. Rendering, snapshots, a view's own state (zoom, hover, the selected tab) and anything a GPU or an audio device produced are never in it.
+6. **GPU code is derived and unchecked at run time.** A Kernel emitted for a view is f32 (R001 refuses an f64 it computes, as today); its pixels are in no check and no replay; the JS twin is the oracle.
+7. **A view module is trusted code**, as a runtime module is: same page, no isolation, the artifact's CSP as its only fence. A package that ships a view is trusted as one that ships a runtime is.
+
+## Devices (designed, not built)
+
+Ben's question: does a DSL need device capabilities in the loop, so a person designs within them and sees the limits? His follow-up: a DMG has no buffer to fill at will, only capped background and sprite tiles.
+
+**A device is a package, and its input seam is the hardware's own interface.** The app never gets a framebuffer. A Game Boy package's inputs are the tables the machine has (tile data, a background map of tile indices with scroll, at most 40 sprite records, palettes); its part is a pure model of the picture unit; its output is the native framebuffer, for its view only. An e-ink package declares a different interface (regions to refresh, 16 grays, a refresh rate), which is why the vocabulary cannot be the kit's.
+
+| Limit | Checked by | Seen |
+|---|---|---|
+| Fixed counts (40 sprites, 4 shades) | the seam's types: `list<…, 40>`, an enum; S204 at composition | at build |
+| Counts a Program determines (tiles declared) | a Grammar check in the app's language, at the span; the seam is the backstop | at build |
+| Limits that depend on the run (10 sprites a scanline, e-ink ghosting) | the device model does what the hardware does and emits a diagnostic stamped with the run's time | while running, listed, reached by a scrub |
+
+**What the kit would add, and no more:** a derived output that holds a buffer (the backlog's "derived outputs beside run state": state cannot hold one), and a part's own stamped run-time diagnostics. Whether a seam needs a bounded integer (a tile index) is open: I found none in kit/seam's README and did not probe.
+
+**What this stage does about it:** the contract above already fits (a device's view is a view; its framebuffer arrives in the snapshot's `outputs`). The Game Boy renderer profile retires with Draw, so its limit checks are gone until a device package is built; that goes in the backlog, un-parked when a device workbench is scheduled.
+
+## Clocks (designed, not built)
+
+A workbench's run has one clock source, declared in the glue: **display** (today's: `requestAnimationFrame`, frames logged), **audio** (the audio device's clock drives block steps; samples are a derived output and never in the replay; the backlog's audio runner), or **none** (the run steps only when an input arrives; Lens Bench, Grotesk and Page Layout have nothing to animate).
+
+Only display exists, and this stage builds no other: Lens runs correctly on a frame loop. The contract leaves room because a view never reads a clock (rule 4) and is updated when the shown instant changes, whatever advanced it. Web MIDI in is already Controls through the host's adapters and is unchanged.
+
+## What retires
+
+Counted with `wc -l` on main at `6a33336`.
+
+| Retires whole | Lines |
+|---|---|
+| kit/draw (ops, builders, types, hit, canvas, profiles, order, codes, index) | 1,014 |
+| kit/define/draw-lower.js, draw-ports.js | 263 |
+| kit/run/draw.js, layers.js | 311 |
+| kit/compose/draw.js, layer.js | 332 |
+| kit/page/pointer.js, sources.js | 119 |
+| kit/page/host/viewport.js, stage-wiring.js, stage-scale.js | 248 |
+| **Code** | **2,287** |
+| Their tests (`cat kit/draw/test/*.js kit/define/test/draw*.js kit/compose/test/draw*.js kit/compose/test/layer*.js kit/run/test/draw*.js kit/run/test/layer*.js \| wc -l`; the page and host tests are not in this figure) | 1,957 |
+
+**Retires in part** (not counted; the build's plan sizes them): kit/page/page.js's `draw()`, pointer and `setView`/`toStage`/`fromStage`; the `Draw<max>@<frame>` seam kind in kit/seam and its conversions; the `pointer` log kind and kit/run/outside.js's pointer half; `stage` and tiles' `place`, `row`, `col` and the four unrendered kinds in kit/define/ui/validate.js; the host's stage canvas, bezel and canvas chart; codes S401, S402, S404, J040 to J042 and the Draw `L`/`D` codes.
+
+**Added** (an estimate, not a count): `views`, `reads` as a result shape and `layout` in kit/define/ui; `.view` handles and `tabs`/`split`/`stack` in kit/compose; mounting, `snapshot` and `wb-grip` in the host; the run-side text check. A few hundred lines.
+
+**Follows from the retirement:**
+- The 2026-11-29 rule that a vector is assignable to a read-only list of its components (`5e0de5a`, `0AGJwU`) was made for Draw points. It is general and harmless; the build decides whether it stays.
+- The playable demo (the draw trial's maze, particles and HUD) is rewritten with a view per package and a `stack`. Example workbenches are sketches, not oracles.
+- Frozen trial records that build Draw lists (scripts/draw-trial, scripts/m4-trial, scripts/lens-trial's runs) stay as records; the tests among them that run in `npm test` against the live kit are retired with a dated note in each harness README.
+
+## The dogfood
+
+Leaf `AQdd7m`, revised by this draft. Blind legs are Sonnet and Haiku.
+
+**The prototype the legs need:** `views` with `reads`, mounting and `snapshot`, the four events, `.view` handles and the three layout shapes. Draw stays in the kit, untouched, until the legs are read; deleting comes after.
+
+1. **Lens Bench again, with a web view.** The same sketch, bar and harness (scripts/lens-trial) as the 2026-11-29 run, so the two compare directly: time, cost, massage, and whether the picture is legible this time.
+2. **A reduced Virtual Camera, glued to a Lens Bench package.** A small scene language and a camera glue: the scene's points and shapes are traced through a lens that arrives over a typed wire from a frozen Lens package, to a film image computed on the CPU. The bar: two packages' views on one page, and a change to a radius in the lens view changes the film image. This is the stage's proof (a new application made by gluing two DSLs) and the dogfood's non-game leg.
+
+Each leg's report says how hard the view was, what the docs made it guess, and what it had to put in the element that the rule says belongs in state.
+
+## Rulings (Ben, 2026-11-29)
+
+The integrator put the recommendations to Ben in session as one message: no kit picture vocabulary, built now; devices and clocks designed only; Grips drawn by the view, the tile DSL shrunk to readouts and one layout of named views, built now; the reduced Virtual Camera as the proof. Ben: "Yep, that makes sense." Read as accepting each (the integrator's reading; he had not yet read this draft's text):
+
+1. **No kit picture vocabulary.** Draw, layers, profiles and hit tests retire. This supersedes the draw-list ruling (2026-11-26) and the layer ruling (2026-11-27).
+2. **The M4 UI decision changes**: a web view is a package's primary view, `text(state)` stays required, and the tile DSL shrinks to readouts with one layout for placement. [The decision](2026-11-25-m4-ui-decision.md) carries a marked correction.
+3. **Devices are designed only.** The Game Boy limit checks are lost until a device package is built (backlog).
+4. **Clocks are designed only**: display stays the one clock source.
+5. **The proof application is the reduced Virtual Camera**, glued to a Lens Bench package.
+
+## Questions for Ben
+
+1. **Zoom and pan become a view's own**, and the host's navigator retires. Not in the message he accepted. The draft proceeds on it as a two-way door; the dogfood will say whether views miss a host-level zoom.
+2. **Still waiting from the Lens findings:** state across a Grip rebuild (it now also decides what a view may keep in Event-fed state), a data file a Grammar check can read, a Control's starting value from the Program, holding CPU tier stages 2 to 4.
+
+## What I did not verify
+
+- Every claim about what exists rests on the inventory's readings and my own reading of kit/define/ui/elements.js, kit/page/host/element-events.js, main.js's `textStage`, kit/seam's README and kit/compose's README. I ran nothing but `wc -l`.
+- That UI lambdas can return a bounded list or a struct as a read needs: today's result shapes are a tile's (a number, a string, a bool). The prototype finds out.
+- That a CSS transform from a frame edge places a stacked element correctly at every device pixel ratio is a design claim, untested.
+- The "few hundred lines" added is an estimate.
+- Whether kit/seam has a bounded integer, and whether a part can emit its own run-time diagnostics, are unprobed (the Devices section says so).

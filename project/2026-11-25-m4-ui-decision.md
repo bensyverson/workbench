@@ -50,6 +50,8 @@ Nothing is handwaved: every host behavior a package relies on lives in one of th
   - From Woodcase: a role vocabulary with default states, and a read, write, verify editing loop.
   - From OpenUI: an agent prompt generated from the component library, and a compact, line-per-component syntax.
 
+> **Corrected 2026-11-29 (the view is the web; [the view contract draft](2026-11-29-view-contract-draft.md#rulings-ben-2026-11-29), Ben's ruling):** a package's web view (a custom element) is now its **primary** view, not an optional extension with a DSL fallback; `text(state)` stays required. The UI DSL shrinks to generated views and readouts (`stat`, `check`, `table`, `plot`, `runs`, `text`), and placement is one layout of named views (`tabs`, `split`, `stack`). Section 4's stage contract becomes the draft's view protocol. Not yet built.
+
 ### 3. Controls
 
 Input is declared as **events a host lowers**, never as raw key handling inside a package. A Dialect declares its inputs, for example DMG's D-pad and A/B buttons. Each host maps them to what it has: keys, an on-screen pad or a gamepad. The probe drove the same declared events from keys and from an on-screen D-pad in an artifact. Programmatic focus needs one click from the viewer first, so a host shows a "click to play" state until it has focus.
