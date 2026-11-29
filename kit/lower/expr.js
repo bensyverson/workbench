@@ -2,7 +2,8 @@
 // cannot stay inside one (a store, a query's loop, a lazy branch holding either)
 // spills into statements ahead of it, in evaluation order.
 
-import { assignable, holdsLength, itemAt, join, namedScalar, showType, strictJoin, vectorOf } from "../ir/types.js";
+import { assignable, holdsLength, itemAt, join, namedScalar, showType, strictJoin, vectorOf, growable } from "../ir/types.js";
+import { addNeed, benchNote, pendingRead } from "./needs.js";
 import { didYouMean, HELPER_OWNER } from "./codes.js";
 import { call, reachable } from "./call.js";
 import { assign, update } from "./assign.js";
@@ -97,9 +98,21 @@ export const bad = (n) => ({ k: "null", t: "unknown", span: spanOf(n) });
  */
 export function check(L, node, expected, what, fix = null) {
   if (node.type === "ConditionalExpression") return cond(L, node, (n) => check(L, n, expected, what));
-  const e = asScalar(L, expr(L, node, expected), expected);
+  const e = capacity(L, asScalar(L, expr(L, node, expected), expected), expected);
   if (!assignable(e.t, expected)) mismatch(L, node, e.t, expected, what, fix?.(L.src.slice(node.range[0], node.range[1]), e.t) ?? null);
   return e;
+}
+
+/**
+ * The CPU tier's boundary: a growable list where a list with a max is expected (a slot's result, a Dialect place) is
+ * checked when it crosses, by a `cap` node that traps when it is longer. Anything else is `e` unchanged.
+ * @param {Lowerer} L @param {Expr} e @param {Type} expected
+ * @returns {Expr}
+ */
+function capacity(L, e, expected) {
+  if (!L.cpu || !(typeof e.t === "object" && "list" in e.t && e.t.grow) || !(typeof expected === "object" && "list" in expected) || expected.grow || expected.len !== undefined) return e;
+  if (!assignable({ list: e.t.list, max: expected.max }, expected)) return e;
+  return L.ex({ k: "cap", of: e, t: expected, span: e.span });
 }
 
 /**
@@ -191,6 +204,7 @@ export function identifier(L, node) {
       return bad(node);
     }
     if (b.pending) { L.error(b.pending.code, node, b.pending.message, b.pending.tip); return L.ex({ k: "local", name: b.name, t: "unknown", span }); }
+    if (/** @type {any} */ (b).pendingList) { pendingRead(L, node, node.name); return bad(node); }
     if (b.kind === "param" && refuseHandle(L, node, b.t, "param")) return bad(node);
     const t = L.narrowed.has(b.name) && typeof b.t === "object" && "opt" in b.t ? b.t.opt : b.t;
     return L.ex({ k: "local", name: b.name, t, span });
@@ -366,7 +380,7 @@ function index(L, node) {
  */
 export function computed(L, recv, node) {
   if (typeof recv.t === "object" && "list" in recv.t) {
-    L.error("L012", node, "A list element cannot be assigned or called here.", "Change a field of the item instead, after checking it exists: const m = list[i]; if (m) m.x = 1;");
+    L.error("L012", node, `A list element cannot be assigned or called here.${L.cpu ? "" : ` Storing into one changes the list at run time.${benchNote(L)}`}`, "Change a field of the item instead, after checking it exists: const m = list[i]; if (m) m.x = 1;");
     return;
   }
   if (recv.t === "unknown") return;
@@ -766,8 +780,16 @@ function array(L, node, expected) {
     return bad(node);
   }
   if (elements.length === 0) {
-    L.error("L012", node, "An empty array literal has no item type.", "Use a declared list (w.board, w.pool(name)), or write the items out.");
-    return bad(node);
+    if (!L.cpu) {
+      L.error("L012", node, `An empty array literal has no item type, and a list filled at run time is the CPU tier's.${benchNote(L)}`, "Use a declared list (w.board, w.pool(name)), or write the items out, or fill it in a slot the Dialect declares tier: \"cpu\".");
+      return bad(node);
+    }
+    // The CPU tier: a growable list whose item type comes from where it is expected, else from its first push.
+    addNeed(L, "heap", node, "makes a list at run time");
+    const want = typeof expected === "object" && "list" in expected ? expected.list : null;
+    const made = L.ex({ k: "list", t: growable(want ?? "unknown"), span: spanOf(node) });
+    if (!want) L.pendingLists.add(made);
+    return made;
   }
   if (node.elements.some((el) => el?.type === "SpreadElement")) return concat(L, node, /** @type {Array<AST.Expression | AST.SpreadElement>} */ (node.elements), expected);
   // A baked constant's numbers stay untyped until each use (see `settleTree`).
@@ -858,7 +880,9 @@ function concat(L, node, elements, expected) {
     len = len === undefined || p.t.len === undefined ? undefined : len + p.t.len;
   }
   if (item === "unknown") return bad(node);
-  return L.ex({ k: "concat", parts, t: { list: item, max, ...(len === undefined ? {} : { len }) }, span: spanOf(node) });
+  // The CPU tier: a copy that takes a growable list is growable (mutable once the lambda changes it).
+  const grows = parts.some((p) => typeof p.t === "object" && "list" in p.t && p.t.grow);
+  return L.ex({ k: "concat", parts, t: grows ? growable(item, true) : { list: item, max, ...(len === undefined ? {} : { len }) }, span: spanOf(node) });
 }
 
 /**

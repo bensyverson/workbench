@@ -10,7 +10,7 @@ printKernel(kernel);  // a listing for people: one statement per line, effects a
 verify(kernel);       // [] when the kernel keeps every invariant below; never throws (see "Verifying a kernel")
 ```
 
-- **A kernel** ([`ir.d.ts`](ir.d.ts)) is a function plus its iteration space (`entity Mole`, `tick`, `render`): parameters, locals, a body of statements, the effects the body has, its `needs` (the CPU-only features it uses: always `[]` today, and V013 refuses any), and the lambda's source.
+- **A kernel** ([`ir.d.ts`](ir.d.ts)) is a function plus its iteration space (`entity Mole`, `tick`, `render`): parameters, locals, a body of statements, the effects the body has, its `needs` (the CPU-only features it uses: `[]` in Bench, where V013 refuses any; see "The CPU tier" below), and the lambda's source.
 - **Every node has a `span`**, `[start, end]` offsets into the kernel's `src`, the parser's `range`. Every expression has a type `t`; every statement has `effects` (`read Mole.ttl`, `write World.next`, `rng`, `emit whack`, …), and the kernel sums them.
 - **Types:** `f64`, `f32`, `bool`, `str`, `null`, `void`, vectors (below), enums of strings (a dialect's carries `declared: true`; see below), entity references, optionals, lists with a maximum length (an array literal also records its exact length, `len`), structs, unions, dialect handles (`{ obj: "World" }`), a Dialect's nominal scalars (below), and `sampler`, a handle onto an image (below). A number is an `f64` or an `f32`, and the two never mix; a sized integer is a store rule on a place, never a value type. Why, and how it matches the DMG runtime: [the M1 plan](../../project/2026-11-23-m1-game-slice-plan.md), "Integer semantics in the IR". M1's kernels hold only `f64`.
 - **Totals and bumps** (per-slot effects, leaf 8vQJOw). A place marked `total` is a shared f64 a Kernel only adds to: the statement `bump place, value` adds an f64 to it and records `bump Owner.name`; it never has a store rule, and a `store` to it is V006. A bump reads nothing, so the order the host runs Kernels in never shows inside one; reading a total records `read Owner.name`, and a Dialect keeps one slot from both reading and bumping it. The store rule `value` stores a value of any type unchanged and refuses nothing (a Definition API writable member: a vector, or a number the host may find non-finite after the run).
@@ -69,6 +69,10 @@ kernel Mole.onFrame#0(self: Mole) -> void  ; entity Mole
 
 Goldens for it and the spawn timer are in [`scripts/dmg-lower/test/golden/`](../../scripts/dmg-lower/test/golden/).
 
+## The CPU tier (stage 1)
+
+[The CPU tier draft](../../project/2026-11-27-cpu-tier-draft.md) adds to this IR rather than making a second one. A Kernel lowered under the tier carries `tier: "cpu"` and records its `needs` (`loop`, `recursion`, `heap`; `text` and `fnref` are later stages). New nodes: the statements **`while`** (`do: true` skips the test before the first pass), **`setItem`** (`of[index] = value`, evaluated in that order; an index that is not a whole number inside the list traps `index`), and a `for` whose `bound` is **`run time`** (`RUN_TIME` in verify-rules.js: nothing bounds it but the step budget); the expressions **`pop`** (of a list local, typed `{ opt: item }`) and **`cap`** (a growable list where a list of at most `t.max` is expected; it traps `capacity` when longer). `push` may change any local whose list is mutable, not only a temporary. A list type may be **growable** (`grow: true`, with `max` at `GROWABLE_MAX`, the cell budget's default, and no `len`) and **mutable** (`mut: true`, on a growable list only); `growable(item, readOnly?)` makes one, `holdsGrowable(t)` finds one at any depth. A mutable list is assignable where a read-only one is expected, never the reverse; `strictJoin` joins a growable list with any list whose item type joins (growable, and mutable only when both are), and Bench lists still join only when identical. `showType` writes `[f64; growable, mutable]`. **Traps** ([`trap.js`](trap.js)) are one shape for every backend: `trapError(kind, span, kernel, line, limit)` is an Error carrying `trap: { kind, span, kernel, line }` (`Trap` in ir.d.ts; kinds `steps`, `depth`, `cells`, `index`, `capacity`), its message naming the budget (`the step budget (500) ran out in p.breaks at line 3`); the interpreter calls it and emitted JS embeds its source (`TRAP_SOURCE`). `DEFAULT_BUDGET` holds the budgets' defaults: 10 million steps, 10 million cells, and a depth of 372, set from a measurement ([scripts/cpu-depth](../../scripts/cpu-depth/README.md)). `printKernel` lists needs, and `tier cpu` beside the space.
+
 ## Verifying a kernel
 
 [`verify.js`](verify.js) checks a kernel against the invariants above, reading the kernel alone (no environment, no dialect). It is the safety net after every stage that makes or rewrites a kernel: a diagnostic is a bug in the kit, never in the author's program.
@@ -76,6 +80,7 @@ Goldens for it and the spawn timer are in [`scripts/dmg-lower/test/golden/`](../
 ```js
 verify(kernel);                     // [{ code, message, path, span }], [] when clean
 verify(kernel, { partial: true });  // a kernel lowered alone, or before inference settles: `unknown` may stand for a type not yet inferred
+verify(kernel, { tier: "cpu" });    // the CPU tier's profile; the default is Bench's
 ```
 
 `path` locates the node (`body[0].then[1].value`); `span` is its span when it has a valid one. Lowering runs it (partial) on every kernel it makes when `switches.verify` is on ([kit/lower](../lower/README.md)); `npm test` turns it on. A finished program's kernels are verified without `partial`: `scripts/dmg-lower/test/verify-corpus.test.js` checks every kernel of every preset and the goldens.
@@ -90,11 +95,11 @@ verify(kernel, { partial: true });  // a kernel lowered alone, or before inferen
 | V006 | A `set` or `push` of a parameter or `const`, a `store` to a place without a store rule or to a total, or a `bump` of a place that is not a total |
 | V007 | A statement whose recorded effects miss what it does; an effect with no known verb |
 | V008 | Kernel effects other than its statements', deduplicated in first-seen order (depth first) |
-| V009 | A loop that is not bounded |
+| V009 | A loop that is not bounded; in the Bench profile, any `while` or a `for` bounded at `run time` |
 | V010 | A `break` or `continue` outside a loop |
 | V011 | An expression, statement or kernel span that is not integer `[start, end]` inside `src` |
 | V012 | A kernel whose JSON form does not read back the same (`Infinity`, `NaN`, `-0`, a function, a cycle) |
-| V013 | A kernel that records a need (`needs` is `[{ need, span, via? }]`; the verifier's profile is Bench, which has none, so any entry is refused). A kernel with no `needs` list at all is V001 |
+| V013 | In the Bench profile (the default): a kernel that records a need (`needs` is `[{ need, span, via? }]`), a `setItem`, `pop`, `cap` or a change to a list that is not a temporary, or a type holding a growable list. In the CPU profile (`{ tier: "cpu" }`): a need it does not have yet (`text`, `fnref`), or a use of a loop or the heap in the kernel's own body that `needs` does not record (a callee's need, recorded `via` it, counts). A kernel with no `needs` list at all is V001 |
 
 **Readings.** Where the spec above is silent, the verifier takes what lowering produces:
 

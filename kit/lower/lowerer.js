@@ -42,6 +42,13 @@ export class Lowerer {
     this.slot = slot;
     this.decl = decl;
     this.sigs = sigs;
+    this.ast = ast;
+    /** Whether this lambda is lowered under the CPU tier's rules: its slot's tier, or a helper a CPU slot reaches. */
+    this.cpu = decl.tier === "cpu" || (slot.kind === "helper" && (sigs.cpu ?? []).includes(`${slot.on}.${slot.key}`));
+    /** The CPU-only features it uses, the first of each kind (needs.js). @type {import("./environment.js").NeedSite[]} */
+    this.needs = [];
+    /** Empty list expressions whose item type is not known yet (needs.js). @type {Set<Expr>} */
+    this.pendingLists = new Set();
     this.lines = new LineTable(src);
     /** @type {Diagnostic[]} */
     this.diagnostics = [];

@@ -14,6 +14,7 @@ if (r.ok) {
 
 - **The tree** is an ESTree subset ([`ast.d.ts`](ast.d.ts)). Every node has `loc` (line from 1, column from 0, relative to the lambda) and `range` (offsets).
 - **A diagnostic** has `code`, `severity`, `message`, a one-line `tip`, `loc` and `range`. Where the rewrite is mechanical it also has `edits`, which `applyEdits` applies.
+- **The tier profile** ([the CPU tier draft](../../project/2026-11-27-cpu-tier-draft.md)). `checkSubset(ast, src, rules, { tier: "cpu" })` lifts S101 and S112: in a `tier: "cpu"` slot an unbounded loop is a `loop` need kit/lower records, not an error. kit/lower passes the profile for a CPU-tier slot's lambda and for a helper one reaches; kit/define passes it for a Library entry, whose tier is inferred when it is lowered. Bench, the default, keeps every rule, and S101's message there says the loop makes the lambda CPU-only while its slot runs Bench.
 - **Parse broadly, check separately.** The parser reads more than the subset allows, so the check can report everything at once. A dialect narrows the subset by passing extra rules to `checkSubset`; it never removes these. The rulings are in [the M1 plan](../../project/2026-11-23-m1-game-slice-plan.md), "Parser rulings".
 - **Not checked here:** free identifiers, whether a callback's callee is a declared query, loop bounds, and types. Lowering does those.
 
@@ -26,7 +27,7 @@ if (r.ok) {
 | P003 | The source is not exactly one arrow function | |
 | P004 | Unsupported syntax: switch, class, function, try, throw, async/await, regex, labels, getters, object methods, for…in, rest elements | |
 | P005 | Invalid assignment or update target | |
-| S101 | `while` / `do…while`: no checkable bound | |
+| S101 | `while` / `do…while`: no checkable bound (Bench only; the CPU tier's profile lifts it, and S112) | |
 | S102 | `new` | |
 | S103 | `this` | |
 | S104 | Template literal | to `+` concatenation, parenthesized where needed |

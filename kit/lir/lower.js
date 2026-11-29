@@ -205,6 +205,9 @@ function stmt(cx, s) {
     case "bump": cx.report("R002", `it bumps ${s.place.owner}.${s.place.name}, and nothing in a shader holds state`, span); return null;
     case "each": cx.report("R002", "it loops over a list, and lists have no form in the LIR", span); return null;
     case "push": cx.report("R002", "it pushes onto a list, and lists have no form in the LIR", span); return null;
+    // The CPU tier never reaches the LIR (kit/define refuses tier: "cpu" on a glsl slot, D035); a kernel holding one is refused here too.
+    case "setItem": cx.report("R002", "it stores into a list, and lists have no form in the LIR", span); return null;
+    case "while": cx.report("R002", "it loops with a while, which only the CPU tier has, and the LIR has counted loops only", span); return null;
   }
 }
 

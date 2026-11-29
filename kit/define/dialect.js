@@ -1,7 +1,7 @@
 // defineDialect: a Dialect definition, checked, to a Dialect value that yields one Program's Environment
 // (kit/lower/environment.d.ts, unchanged), the intrinsic table the backends read, and the Library.
 
-import { validateDialect } from "./validate-dialect.js";
+import { validateDialect, tierProblems } from "./validate-dialect.js";
 import { spaceModel, helpersMay, programProblems, conventionProblems } from "./effects.js";
 import { resolveType, resolveMember, intrinsicSig, checkType } from "./types.js";
 import { isPlainObject, kindOf, struct } from "./tags.js";
@@ -328,6 +328,7 @@ function convention(c, r, spaces) {
     params: c.params.map((p) => resolveType(p, r)), returns: c.returns === "infer" ? "infer" : resolveType(c.returns, r), space: c.space, forbid: [],
     may: [...(c.may ?? []), ...(instance ? [`read ${instance}`] : [])],
     ...(c.body ? { body: c.body } : {}),
+    ...(c.tier === "cpu" ? { tier: /** @type {const} */ ("cpu") } : {}),
   };
 }
 
@@ -346,6 +347,7 @@ function checkConvention(c, def, objects, ref, added) {
     c.params.forEach((t, i) => checkType(t, scope, {}, ["slots", ref.kind, "params"], `slot convention '${ref.kind}' for ${ref.id}, param ${i + 1}`, out));
     checkType(c.returns, scope, { infer: true }, ["slots", ref.kind, "returns"], `slot convention '${ref.kind}' for ${ref.id}, returns`, out);
     if (c.body !== undefined && c.body !== "block") out.push({ code: "D011", path: ["slots", ref.kind, "body"], message: `slot convention '${ref.kind}' for ${ref.id}: body must be "block", not ${JSON.stringify(c.body)}.`, tip: `body: "block" refuses an expression body` });
+    out.push(...tierProblems(c, `${ref.kind}' for '${ref.id}`, ["slots", ref.kind], /** @type {Record<string, any>} */ (def)));
     if (typeof c.space !== "string" || !(c.space in def.spaces)) out.push({ code: "D005", path: ["slots", ref.kind, "space"], message: `slot convention '${ref.kind}' for ${ref.id} runs in an undeclared space.`, tip: `space: one of ${Object.keys(def.spaces).join(", ")}` });
     else out.push(...conventionProblems(c, `slot convention '${ref.kind}' for ${ref.id}`, ["slots", ref.kind], /** @type {Record<string, any>} */ (def), added));
   }

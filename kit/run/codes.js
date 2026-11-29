@@ -17,6 +17,7 @@ export const RUN_CODES = Object.freeze({
   N012: "An in input whose value does not fit the input's seam (a field missing that has no default, an unknown field, a value of the wrong type), a control input whose value does not fit its declared Control's seam, or a pointer input whose value does not fit the part's pointer input: refused when it is logged (a RunError, and the run is unchanged)",
   N013: "A control input naming a Control the composed page lacks, or a pointer input to a part that takes no pointer (its UI names no pointer input there): refused when it is logged (a RunError, and the run is unchanged)",
   N014: "A run whose every stepping part is on a demand clock, with a delayed wire or a param wire into a demand part: the instants are the outside inputs' stamps, so what the wire carries at one instant is read only at the next input's; a warning at createRun, naming the wires",
+  N015: "A step or init that a CPU-tier Kernel's trap stopped (its step, depth or cell budget ran out, an item store fell outside its list, or a growable list overran a boundary's max): the part stops as for N004, and the message names the trap, the Kernel and the line",
   N010: "A param input changes a param that build-time code reads, and the run was given no build(part, params) to rebuild the part with: refused when it is logged (a RunError), or, when only a rebuild logged before it made the param build-time, not applied (noted)",
 });
 

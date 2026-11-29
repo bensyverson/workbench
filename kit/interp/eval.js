@@ -3,7 +3,7 @@
 
 import { applyOp, fit, COMPONENTS } from "./values.js";
 import { callIntrinsic, callHost, callHelper, callMethod } from "./calls.js";
-import { report } from "./frame.js";
+import { report, cells, trap } from "./frame.js";
 
 /** @import { Expr } from "../ir/ir.js" */
 /** @import { Frame } from "./frame.js" */
@@ -87,9 +87,24 @@ function compute(f, e, path) {
       return /** @type {Record<string, Value>} */ (of)[e.name];
     }
     case "index": return /** @type {Value[]} */ (evalExpr(f, e.of, `${path}.of`))[/** @type {number} */ (evalExpr(f, e.index, `${path}.index`))];
-    case "array": return evalAll(f, e.items, `${path}.items`);
-    case "concat": return evalAll(f, e.parts, `${path}.parts`).flat(1);
+    case "array": {
+      const items = evalAll(f, e.items, `${path}.items`);
+      cells(f.m, items.length, e.span, f.kernel);
+      return items;
+    }
+    case "concat": {
+      const items = evalAll(f, e.parts, `${path}.parts`).flat(1);
+      cells(f.m, items.length, e.span, f.kernel);
+      return items;
+    }
     case "list": return [];
+    case "pop": return /** @type {Value[]} */ (f.scope.get(e.name)).pop();
+    case "cap": {
+      const list = /** @type {Value[]} */ (evalExpr(f, e.of, `${path}.of`));
+      const max = /** @type {{ max: number }} */ (e.t).max;
+      if (list.length > max) throw trap("capacity", e.span, f.kernel, max);
+      return list;
+    }
     case "vec": return evalAll(f, e.items, `${path}.items`);
   }
 }

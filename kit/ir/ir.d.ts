@@ -27,7 +27,14 @@ export type Type =
   /** A value that may be empty (null or undefined at run time). */
   | { opt: Type }
   /** A list of at most `max` items, so a loop over it is bounded. The one exception is a Dialect's state list declared `list(type)`: the Dialect's `stateType` leaves its `max` out though it is typed here as a number, and the UI's lowering (kit/define/ui/lower.js) gives it `OPEN_MAX` before kit/lower sees it, since a kernel's list always has a max.  `len` is its exact length, recorded only for an array literal: a constant index below it is never empty. `with` adds that object's members (a game board's `at`). */
-  | { list: Type; max: number; len?: number; with?: string }
+  | { list: Type; max: number; len?: number; with?: string;
+      /**
+       * Growable (the CPU tier): its length is bounded only by the cell budget, so `max` is `GROWABLE_MAX` (types.js)
+       * and there is no `len`. Made by `[]`, by a list literal or copy the lambda changes, or by a join with one.
+       */
+      grow?: true;
+      /** Mutable (the CPU tier, only on a growable list): a push, pop or item store may change it. A list without it is read-only. */
+      mut?: true }
   /** A record. `optional` names fields that may be left out. */
   | { struct: Record<string, Type>; optional?: string[] }
   /** Any one of these: a draw result, a printf argument. */
@@ -125,6 +132,10 @@ export type Expr =
   | (ExprBase & { k: "concat"; parts: Expr[] })
   /** A new empty list, filled by `push`. */
   | (ExprBase & { k: "list" })
+  /** The CPU tier: takes the last item off the list local `name` (a growable, mutable list) and gives it, or `undefined` when it is empty, so its type is `{ opt }`. */
+  | (ExprBase & { k: "pop"; name: string })
+  /** The CPU tier: a growable list where a list of at most `t.max` is expected (a Dialect's boundary). Traps `capacity` when longer; else the same list, typed `t`. */
+  | (ExprBase & { k: "cap"; of: Expr })
   /** A vector built from its components, evaluated in order: one item per component, each of the vector's scalar type. */
   | (ExprBase & { k: "vec"; items: Expr[] });
 
@@ -162,12 +173,16 @@ export type Stmt =
   /** Evaluates an expression for its effects. */
   | (StmtBase & { k: "do"; value: Expr })
   | (StmtBase & { k: "if"; test: Expr; then: Stmt[]; else: Stmt[] })
-  /** `for (let name = init; test; update)`: `bound` names what bounds it, e.g. `param burst`. */
+  /** `for (let name = init; test; update)`: `bound` names what bounds it, e.g. `param burst`; in the CPU tier, `run time` for a loop nothing bounds but the step budget. */
   | (StmtBase & { k: "for"; name: string; init: Expr; test: Expr; update: Stmt[]; body: Stmt[]; bound: string })
   /** Runs `body` once per item of `list`, binding `name`; at most `max` times. */
   | (StmtBase & { k: "each"; name: string; t: Type; list: Expr; max: number; body: Stmt[] })
-  /** Appends to a list local made by a `list` expression. */
+  /** Appends to a list local made by a `list` expression (or, in the CPU tier, any growable, mutable list local). */
   | (StmtBase & { k: "push"; name: string; value: Expr })
+  /** The CPU tier: `while (test) body`, or with `do`, `do body while (test)` (the test is skipped before the first pass). */
+  | (StmtBase & { k: "while"; test: Expr; body: Stmt[]; do?: true })
+  /** The CPU tier: `of[index] = value` on a growable, mutable list, evaluated in that order; an index that is not a whole number inside the list traps `index`. */
+  | (StmtBase & { k: "setItem"; of: Expr; index: Expr; value: Expr })
   | (StmtBase & { k: "return"; value: Expr | null })
   | (StmtBase & { k: "break" })
   | (StmtBase & { k: "continue" });
@@ -198,9 +213,14 @@ export interface Kernel {
   effects: Effect[];
   /**
    * The CPU-only features the body uses, each once, with its first span (the CPU tier draft, project/2026-11-27-cpu-tier-draft.md).
-   * A Kernel with none is Bench. Always empty today, and the verifier's Bench profile (V013) refuses any.
+   * A Kernel with none is Bench; the verifier's Bench profile (V013) refuses any, its CPU profile takes loop, recursion and heap.
    */
   needs: Need[];
+  /**
+   * `cpu` for a Kernel lowered under the CPU tier's rules (a `tier: "cpu"` slot's lambda, or a helper one reaches): its
+   * budgets are counted, in the interpreter and in emitted JS. Absent for Bench.
+   */
+  tier?: "cpu";
   /** The lambda's source text; every span indexes into it. */
   src: string;
   span: Span;
@@ -214,4 +234,21 @@ export interface Need {
   need: NeedKind;
   span: Span;
   via?: string;
+}
+
+/** What stopped a CPU-tier call: a budget ran out (`steps`, `depth`, `cells`), an item store fell outside its list (`index`), or a growable list was longer than the boundary it crossed (`capacity`). */
+export type TrapKind = "steps" | "depth" | "cells" | "index" | "capacity";
+
+/**
+ * A trap, carried as the `trap` property of the Error that stops the call (trap.js's `trapError`, which the
+ * interpreter calls and emitted JS embeds): the same in every backend for one run.
+ */
+export interface Trap {
+  kind: TrapKind;
+  /** The node it stopped at, in `kernel`'s source: a loop, a call's callee Kernel, a list made or pushed, an item store, a boundary. */
+  span: Span;
+  /** The Kernel's name. */
+  kernel: string;
+  /** The line of `span[0]` in the Kernel's source, from 1. */
+  line: number;
 }

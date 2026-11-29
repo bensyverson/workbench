@@ -117,7 +117,7 @@ function walkAll(n, visit) {
 /** The rules, in code order. @type {Array<{ code: string, rule: Rule }>} */
 export const SUBSET_RULES = [
   { code: "S101", rule: (n) => n.type === "WhileStatement" || n.type === "DoWhileStatement"
-    ? { code: "S101", message: `A ${n.type === "WhileStatement" ? "while" : "do…while"} loop has no bound the compiler can check.`, tip: "Use a counted loop with a known bound: for (let i = 0; i < N; i++) { … }." } : null },
+    ? { code: "S101", message: `A ${n.type === "WhileStatement" ? "while" : "do…while"} loop has no bound the compiler can check: it makes this lambda CPU-only, and this slot runs Bench.`, tip: "Use a counted loop with a known bound: for (let i = 0; i < N; i++) { … }, or run this code in a slot the Dialect declares tier: \"cpu\"." } : null },
   { code: "S102", rule: (n) => n.type === "NewExpression"
     ? { code: "S102", message: "new allocates at run time, which the targets cannot do.", tip: "Build the value at build time (in bake or a const), or use a type the dialect declares." } : null },
   { code: "S103", rule: (n) => n.type === "ThisExpression"
@@ -163,14 +163,21 @@ function children(n) {
   return out;
 }
 
+/** The rules the CPU tier lifts: an unbounded loop there is a recorded `loop` need (kit/lower), not an error. */
+const CPU_LIFTS = new Set(["S101", "S112"]);
+
 /**
  * Checks a parsed lambda against the runtime subset and returns every violation, in source order.
+ * `profile.tier` is the tier the lambda is checked for: Bench by default; `cpu` (a `tier: "cpu"` slot's lambda, or code
+ * whose tier is not known yet, such as a Library entry) lifts S101 and S112.
  * @param {A.ArrowFunctionExpression} ast
  * @param {string} src  The source `ast` was parsed from; fixits edit it.
  * @param {typeof SUBSET_RULES} [rules]
+ * @param {{ tier?: "bench" | "cpu" }} [profile]
  * @returns {A.Diagnostic[]}
  */
-export function checkSubset(ast, src, rules = SUBSET_RULES) {
+export function checkSubset(ast, src, rules = SUBSET_RULES, profile = {}) {
+  if (profile.tier === "cpu") rules = rules.filter((r) => !CPU_LIFTS.has(r.code));
   /** @type {A.Diagnostic[]} */
   const found = [];
   const lines = new LineTable(src);

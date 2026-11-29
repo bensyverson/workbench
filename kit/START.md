@@ -39,6 +39,7 @@ Don't invent API, and don't work around it silently. Express what you can, inclu
 - **Grammar**: how it is written (constructs, slots, arguments).
 - **Construct**: a thing a Program declares, with its own builder methods. The root construct is the Program.
 - **Slot**: one builder method of a construct.
+- **Tier**: the rules a slot's lambdas are lowered by: Bench (the default, every lambda provably ends) or `tier: "cpu"` on the slot's convention (loops, recursion and growable lists, under run-time budgets). Give a slot the CPU tier only when its work needs it (line breaking, a solver); API.md ▸ "A slot's `tier`".
 - **Runtime Lambda**: a function passed into a Program. The kit reads its text and never calls it.
 - **Port**: what a Dialect offers (`ports.out`) or accepts (`ports.in`), written in a seam type every package shares. An Event input's field may have a default, `<field>: <type> = <value>`, for a producer that lacks it (API.md ▸ Seams).
 - **Frame**: a coordinate space or unit a Dialect measures in; a composer relates one package's to another's.

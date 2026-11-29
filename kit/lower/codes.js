@@ -9,18 +9,20 @@ export const LOWER_CODES = Object.freeze({
   L004: "An effect the slot does not allow",
   L005: "A callback that is not an argument to a declared query",
   L006: "A query callback with an effect, or that assigns a local",
-  L007: "A loop whose bound cannot be checked, or a recursive method",
+  L007: "A loop whose bound cannot be checked, or a recursive method or helper, in Bench (the CPU tier records them as needs)",
   L008: "A possibly-empty value used without a check",
   L009: "A dynamic property name",
   L010: "More parameters than the slot passes",
   L011: "A name argument that must be a literal, or that names nothing declared",
-  L012: "A subset construct lowering does not handle yet, or an expression body where the convention wants a block",
+  L012: "A subset construct lowering does not handle yet, or an expression body where the convention wants a block; in Bench, an empty list or a change to a list (the CPU tier's heap)",
   L013: "A store to a read-only place",
   L014: "A signature lowering cannot infer, that call sites disagree on, or whose effects are unknown",
   L015: "The wrong number of arguments",
   L016: "A number literal no number type can hold: not finite (1e999), or past f32's finite range where it is an f32",
   L017: "A total changed other than by a += <number> or ++ statement, a bump used as a value, or a total read in a slot that may bump it",
   L018: "A handle the language hands a lambda (a slot parameter or global of object type, or a helper's parameter of object type) used other than as h.member, h.method(…), h(…) when callable, or passed whole as a call's argument; a callable handle passed; a sampler read used other than as a call's argument",
+  L019: "A Bench slot's lambda that calls a CPU-only helper, directly or through others: the message names the chain and the first need",
+  L020: "A push, pop or item store on a read-only list: one a slot or the host handed in, or a parameter a call site passes such a list",
 });
 
 /** @typedef {keyof typeof LOWER_CODES} LowerCode */

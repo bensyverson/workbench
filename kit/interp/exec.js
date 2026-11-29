@@ -3,7 +3,7 @@
 
 import { evalExpr } from "./eval.js";
 import { coerce } from "./coerce.js";
-import { Scope, report, step } from "./frame.js";
+import { Scope, report, step, cells, trap } from "./frame.js";
 
 /** @import { Stmt } from "../ir/ir.js" */
 /** @import { Frame } from "./frame.js" */
@@ -57,8 +57,19 @@ export function execStmt(f, s, path) {
       break;
     case "push":
       handled = evalExpr(f, s.value, `${path}.value`);
+      cells(f.m, 1, s.span, f.kernel);
       /** @type {Value[]} */ (f.scope.get(s.name)).push(handled);
       break;
+    case "setItem": {
+      const list = /** @type {Value[]} */ (evalExpr(f, s.of, `${path}.of`));
+      const i = /** @type {number} */ (evalExpr(f, s.index, `${path}.index`));
+      handled = evalExpr(f, s.value, `${path}.value`);
+      // JavaScript would grow the array with holes; the kit traps (the draft's item stores).
+      if (!(Number.isInteger(i) && i >= 0 && i < list.length)) throw trap("index", s.span, f.kernel);
+      list[i] = handled;
+      break;
+    }
+    case "while": sig = execWhile(f, s, path); break;
     case "do": handled = evalExpr(f, s.value, `${path}.value`); break;
     case "store": {
       const recv = evalExpr(f, s.place.recv, `${path}.place.recv`);
@@ -106,7 +117,7 @@ function execFor(f, s, path) {
   try {
     f.scope.declare(s.name, evalExpr(f, s.init, `${path}.init`));
     while (evalExpr(f, s.test, `${path}.test`)) {
-      step(f.m, s.bound);
+      step(f.m, s.span, f.kernel);
       const sig = execBlock(f, s.body, `${path}.body`);
       if (sig?.signal === "break") break;
       if (sig?.signal === "return") return sig;
@@ -119,6 +130,23 @@ function execFor(f, s, path) {
 }
 
 /**
+ * `while (test) body`, or with `do`, the body first: a `continue` goes to the test, as in JavaScript.
+ * @param {Frame} f
+ * @param {Extract<Stmt, { k: "while" }>} s
+ * @param {string} path
+ * @returns {Signal | undefined}
+ */
+function execWhile(f, s, path) {
+  for (let first = true; (first && s.do) || evalExpr(f, s.test, `${path}.test`); first = false) {
+    step(f.m, s.span, f.kernel);
+    const sig = execBlock(f, s.body, `${path}.body`);
+    if (sig?.signal === "break") break;
+    if (sig?.signal === "return") return sig;
+  }
+  return undefined;
+}
+
+/**
  * Runs `body` once per item of the list, which is at most `max` long.
  * @param {Frame} f
  * @param {Extract<Stmt, { k: "each" }>} s
@@ -126,10 +154,13 @@ function execFor(f, s, path) {
  * @returns {Signal | undefined}
  */
 function execEach(f, s, path) {
-  const items = Array.from(/** @type {Iterable<Value>} */ (evalExpr(f, s.list, `${path}.list`)));
+  const list = /** @type {Iterable<Value>} */ (evalExpr(f, s.list, `${path}.list`));
+  // An array is read live, as JavaScript's for…of reads it: a CPU-tier body that pushes onto it reaches the new items.
+  const items = Array.isArray(list) ? list : Array.from(list);
   if (items.length > s.max) throw new Error(`each runs over a list of at most ${s.max}, but got ${items.length}`);
-  for (const item of items) {
-    step(f.m, `each ${s.name}`);
+  for (let at = 0; at < items.length; at++) {
+    const item = items[at];
+    step(f.m, s.span, f.kernel);
     const outer = f.scope;
     f.scope = new Scope(outer);
     try {

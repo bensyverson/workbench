@@ -2,7 +2,7 @@
 // types of those names, the effects they have, and each slot's calling convention.
 // Lowering resolves every identifier and member against this and nothing else.
 
-import type { Type, Coerce, Effect, EffectVerb, VecType } from "../ir/ir.js";
+import type { Type, Coerce, Effect, EffectVerb, VecType, Need } from "../ir/ir.js";
 
 /** A callable signature. `{key}` in an effect is replaced by a keyed call's literal key. */
 export interface FnSig {
@@ -85,6 +85,8 @@ export interface SlotDecl {
   may?: string[];
   /** `"block"`: an expression body is L012. */
   body?: "block";
+  /** `"cpu"`: its lambda is lowered under the CPU tier's rules (loops, recursion and growable lists, recorded as needs); absent, Bench. */
+  tier?: "cpu";
   /** Why `forbid` holds, for the diagnostic's tip. */
   forbidWhy?: string;
   /** Where a forbidden effect belongs instead, when the Dialect has such a place ("Move it to an onFrame or an event handler"); it leads the tip. */
@@ -148,6 +150,15 @@ export interface Signatures {
   methods: Record<string, MethodSig>;
   /** The program's top-level helpers by name, known before any lambda is lowered. */
   helpers?: Record<string, HelperDecl>;
+  /** The CPU tier: the helpers (`$.name`) a `tier: "cpu"` slot's lambda reaches, which are lowered under its rules. */
+  cpu?: string[];
+}
+
+/** A need as lowering keeps it: the IR's `Need`, with the line of its span in the lambda and how a message says it. */
+export interface NeedSite extends Need {
+  line: number;
+  /** `has a while loop`, `calls itself`, `calls rank`, `takes a growable list as 'xs'`. */
+  what: string;
 }
 
 /** A top-level binding of the program: a function lowered like a method, or a constant baked in at each use. */
@@ -205,4 +216,6 @@ export interface MethodSig {
   calls?: string[];
   /** True when it, or a method it calls, failed to lower, so `effects` may be missing some. */
   partial?: boolean;
+  /** Its needs (the CPU tier), its callees' included: a helper with any is CPU-only. */
+  needs?: NeedSite[];
 }

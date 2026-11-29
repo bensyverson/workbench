@@ -1,9 +1,12 @@
 // The verifier's tables: which types a Kernel may hold, what each operator takes and
 // gives, and the effect verbs. A new value type or operator adds entries here.
 
-import { assignable, exactLimit, mixesNumbers, namedScalar, sameType, showType, vectorOf } from "./types.js";
+import { assignable, exactLimit, mixesNumbers, namedScalar, sameType, showType, vectorOf, GROWABLE_MAX } from "./types.js";
 
 /** @import { Type, Op, EffectVerb, Expr, Stmt, Coerce } from "./ir.js" */
+
+/** The bound a CPU-tier `for` names when nothing bounds it but the step budget. */
+export const RUN_TIME = "run time";
 
 /** Every verb an effect may start with (ir.d.ts, `EffectVerb`). */
 export const EFFECT_VERBS = new Set(/** @type {EffectVerb[]} */ (["read", "write", "bump", "rng", "emit", "sfx", "toast", "spawn", "destroy", "call", "hud", "input", "log", "end"]));
@@ -51,6 +54,8 @@ export function typeProblem(t, partial = false) {
     if (!Number.isSafeInteger(max) || /** @type {number} */ (max) < 0) return "a list's max is a whole number, so a loop over it is bounded";
     if (len !== undefined && (!Number.isSafeInteger(len) || /** @type {number} */ (len) < 0 || /** @type {number} */ (len) > /** @type {number} */ (max))) return "a list's len is a whole number no more than its max";
     if (o.with !== undefined && typeof o.with !== "string") return "a list's with names an object";
+    if (o.mut !== undefined && !(o.mut === true && o.grow === true)) return "only a growable list is mutable (mut: true beside grow: true)";
+    if (o.grow !== undefined && !(o.grow === true && max === GROWABLE_MAX && len === undefined)) return `a growable list has grow: true, max ${GROWABLE_MAX} and no len`;
     return typeProblem(o.list, partial);
   }
   if ("struct" in o) {
@@ -277,7 +282,22 @@ function changes(stmts, name) {
   return stmts.some((s) => ((s.k === "set" || s.k === "push") && s.name === name)
     || (s.k === "if" && (changes(s.then, name) || changes(s.else, name)))
     || (s.k === "for" && (changes(s.update, name) || changes(s.body, name)))
-    || (s.k === "each" && changes(s.body, name)));
+    || ((s.k === "each" || s.k === "while") && changes(s.body, name)));
+}
+
+/**
+ * Whether anything in `stmts` could shorten a mutable list (the CPU tier): a `pop` anywhere, or the local `name`
+ * passed whole to a call, whose callee might pop it. A push only lengthens it.
+ * @param {unknown} node @param {string} name
+ * @returns {boolean}
+ */
+export function mayShorten(node, name) {
+  if (Array.isArray(node)) return node.some((n) => mayShorten(n, name));
+  if (!node || typeof node !== "object") return false;
+  const n = /** @type {Record<string, any>} */ (node);
+  if (n.k === "pop") return true;
+  if ((n.k === "helper" || n.k === "method" || n.k === "call") && n.args.some((/** @type {any} */ a) => a.k === "local" && a.name === name)) return true;
+  return Object.entries(n).some(([k, v]) => k !== "t" && k !== "span" && k !== "place" && v && typeof v === "object" && mayShorten(v, name)) || (n.place ? mayShorten(n.place.recv, name) : false);
 }
 
 /**
@@ -292,7 +312,8 @@ export function countsTo(s) {
   const b = t.k === "op" && t.op === "lt" && t.args[0].k === "local" && t.args[0].name === s.name ? t.args[1] : null;
   if (!(b && b.k === "field" && b.name === "length" && b.of.k === "local")) return null;
   if (!(s.init.k === "num" && Number.isInteger(s.init.v) && s.init.v >= 0)) return null;
-  return changes(s.body, b.of.name) ? null : b.of.name;
+  const mutable = typeof b.of.t === "object" && "list" in b.of.t && b.of.t.mut === true;
+  return changes(s.body, b.of.name) || (mutable && mayShorten(s.body, b.of.name)) ? null : b.of.name;
 }
 
 /**

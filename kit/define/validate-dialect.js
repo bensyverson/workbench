@@ -22,6 +22,23 @@ export const CONSTANT_CALLS = Object.freeze(["none", "pure"]);
 const DIALECT_REQUIRED = Object.freeze(["name", "numberType", "spaces", "targets", "slots"]);
 const INTRINSIC_KEYS = Object.freeze(["params", "returns", "numeric", "componentwise", "ref", "spell", "minArgs", "rest"]);
 const QUERIES = Object.freeze(["filter", "find", "some", "every", "reduce"]);
+/** What a convention's `tier` may say: Bench (the default) or the CPU tier. */
+export const TIERS = Object.freeze(["bench", "cpu"]);
+
+/**
+ * A convention's `tier`: one of TIERS (D011), and never `cpu` on a slot whose space a GLSL target takes (D035), since
+ * GLSL has no loops a budget bounds, no recursion and no heap.
+ * @param {Record<string, unknown>} c @param {string} n @param {string[]} path @param {Record<string, any>} def
+ * @returns {Problem[]}
+ */
+export function tierProblems(c, n, path, def) {
+  if (c.tier === undefined) return [];
+  if (!TIERS.includes(/** @type {any} */ (c.tier))) return [{ code: "D011", path: [...path, "tier"], message: `slot convention '${n}': tier must be ${listed([...TIERS])}, not ${describe(c.tier)}.`, tip: `tier: "cpu" lets its lambdas loop, recurse and grow lists under run-time budgets; leave it out for Bench` }];
+  if (c.tier !== "cpu" || !isPlainObject(def.targets)) return [];
+  const glsl = Object.entries(def.targets).filter(([t, v]) => t === "glsl" && isPlainObject(v) && (v.accepts === "*" || (Array.isArray(v.accepts) && v.accepts.includes(c.space))));
+  return glsl.length ? [{ code: "D035", path: [...path, "tier"], message: `slot convention '${n}' declares tier: "cpu", but its space '${String(c.space)}' goes to the glsl target, which cannot run the CPU tier (no loop a budget bounds, no recursion, no growable list).`, tip: `leave tier out (Bench) for a slot GLSL runs, or give the CPU-tier slot a space the glsl target does not accept` }] : [];
+}
+
 /** Conventions the kit makes (units), or that lowering reads specially (methods). */
 export const KIT_CONVENTIONS = Object.freeze(["helper", "const", "method"]);
 
@@ -33,7 +50,8 @@ export function parseSource(src, expression) {
   const text = expression ? `() => (${src}\n)` : src;
   const r = parseLambda(text);
   if (!r.ok) return { ast: null, diagnostics: r.diagnostics };
-  return { ast: r.ast, diagnostics: checkSubset(r.ast, text) };
+  // A Library entry has no tier of its own (kit/lower infers it), so a loop Bench cannot bound is no error here.
+  return { ast: r.ast, diagnostics: checkSubset(r.ast, text, undefined, { tier: "cpu" }) };
 }
 
 /**
@@ -237,7 +255,8 @@ export function validateDialect(def) {
     if (KIT_CONVENTIONS.includes(n)) { out.push({ code: "D007", path, message: `slot convention '${n}' is one the kit makes${n === "method" ? " (lowering reads it as a program method)" : " for unit slots"}.`, tip: `rename the convention; .fn and .const units get their conventions from the kit` }); continue; }
     if (typeof v === "function") continue;
     if (!isPlainObject(v)) { out.push({ code: "D011", path, message: `slot convention '${n}' must be { params, returns, space } or a function (ref, program, state) => convention.`, tip: `${n}: { params: [], returns: "infer", space: "${spaceNames[0] ?? "…"}" }` }); continue; }
-    checkKeys(v, ["params", "returns", "space", "may", "body"], ["params", "returns", "space"], path, `slot convention '${n}'`, out);
+    checkKeys(v, ["params", "returns", "space", "may", "body", "tier"], ["params", "returns", "space"], path, `slot convention '${n}'`, out);
+    out.push(...tierProblems(v, n, path, def));
     if (v.body !== undefined && !BODY.includes(/** @type {any} */ (v.body))) out.push({ code: "D011", path: [...path, "body"], message: `slot convention '${n}': body must be ${listed([...BODY])}, not ${describe(v.body)}.`, tip: `body: "block" refuses an expression body, (x) => …` });
     if (v.params !== undefined && !Array.isArray(v.params)) out.push({ code: "D011", path: [...path, "params"], message: `slot convention '${n}': params must be a list of types.`, tip: `params: ["vec2"]` });
     else if (Array.isArray(v.params)) v.params.forEach((t, i) => checkType(t, scope, {}, [...path, "params"], `slot convention '${n}', param ${i + 1}`, out));

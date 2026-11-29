@@ -122,6 +122,18 @@ function stateProblem(p, s, what) {
 }
 
 /**
+ * N015 when what stopped an init or step was a CPU-tier Kernel's trap (kit/ir's trap.js shape: a budget ran out, an
+ * item store fell outside its list, a list overran a boundary), else null for N004.
+ * @param {Part} p @param {"init" | "step"} what @param {unknown} e
+ * @returns {{ code: string, message: string } | null}
+ */
+function trapped(p, what, e) {
+  const t = /** @type {{ trap?: { kind: string, kernel: string, line: number } } | null} */ (e && typeof e === "object" ? e : null)?.trap;
+  if (!t || typeof t.kind !== "string") return null;
+  return { code: "N015", message: `part '${p.name}' (${p.dialect}): the ${what} trapped: ${/** @type {Error} */ (e).message}` };
+}
+
+/**
  * Runs a part's init on its record: the state, or an error message (N004 when it threw, N002 or N003 when it does
  * not fit; a J code when a Draw output does not build).
  * @param {Part} p @param {boolean} dev
@@ -132,7 +144,7 @@ export function runInit(p, dev) {
   const ctx = { part: p.name, revision: p.revision, record: p.record, kernels: kernelsFor(p), rng: () => next(p.rng), params: globals[paramsName(p)], globals, files: p.files };
   /** @type {any} */
   let s;
-  try { s = p.runtime.init(p.record, ctx); } catch (e) { return { code: "N004", message: `part '${p.name}' (${p.dialect}): init threw: ${why(e)}` }; }
+  try { s = p.runtime.init(p.record, ctx); } catch (e) { return trapped(p, "init", e) ?? { code: "N004", message: `part '${p.name}' (${p.dialect}): init threw: ${why(e)}` }; }
   const bad = stateProblem(p, s, "init returned");
   if (bad) return bad;
   const state = dev ? deepFreeze(s) : s;
@@ -162,7 +174,7 @@ export function runStep(p, { T, dt, inputs, values, dev }) {
   let r;
   try { r = attempt(); } catch (e) {
     if (dev && isFrozenWrite(e)) return { code: "N003", message: `part '${p.name}' (${p.dialect}): step changed the state it was handed (${why(e)}); return a new state instead` };
-    return { code: "N004", message: `part '${p.name}' (${p.dialect}): step threw: ${why(e)}` };
+    return trapped(p, "step", e) ?? { code: "N004", message: `part '${p.name}' (${p.dialect}): step threw: ${why(e)}` };
   }
   for (const n of outs) {
     const max = p.runtime.events.out[n], got = r.events[n].length;

@@ -4,10 +4,10 @@
 // It reads the Kernel alone: no environment, no dialect. Rules are tables keyed by
 // node kind (`EXPR`, `STMT`) and operator (`OPS`), so new kinds add entries.
 
-import { assignable, join, sameType, strictJoin, itemAt, optional, showType, holdsLength } from "./types.js";
+import { assignable, join, sameType, strictJoin, itemAt, optional, showType, holdsLength, holdsGrowable, growable } from "./types.js";
 import { formatJSON, jsonDifference } from "./json.js";
 import { shapeProblems } from "./verify-shape.js";
-import { typeProblem, OPS, EFFECT_VERBS, ownerOf, storeFits, unbounded, countsTo, isSampler } from "./verify-rules.js";
+import { typeProblem, OPS, EFFECT_VERBS, ownerOf, storeFits, unbounded, countsTo, isSampler, RUN_TIME } from "./verify-rules.js";
 
 /** @import { Kernel, Expr, Stmt, Type, Span, Place, Local, Effect, EffectVerb, Op } from "./ir.js" */
 
@@ -21,11 +21,11 @@ export const VERIFY_CODES = Object.freeze({
   V006: "An assignment to a name or place that cannot change",
   V007: "A statement whose recorded effects miss what it does",
   V008: "Kernel effects that are not its statements' effects, deduplicated in first-seen order",
-  V009: "A loop that is not bounded",
+  V009: "A loop that is not bounded (in the Bench profile, any while or a for bounded only at run time)",
   V010: "A break or continue outside a loop",
   V011: "A node without a span inside the kernel's source",
   V012: "A kernel whose JSON form does not read back the same",
-  V013: "A kernel that records a need the verifier's tier does not allow (the Bench tier allows none)",
+  V013: "A kernel that records a need the verifier's tier does not allow (the Bench tier allows none; the CPU tier loop, recursion and heap), a CPU-tier node or growable list type in the Bench profile, or a CPU-profile kernel that uses a loop or the heap it does not record",
 });
 
 /** @typedef {keyof typeof VERIFY_CODES} VerifyCode */
@@ -41,7 +41,10 @@ export const VERIFY_CODES = Object.freeze({
  * settles (every kernel `lowerLambda` makes): there `unknown` may stand for a type not yet
  * inferred, such as a method's result with no signature. A finished program's kernels are
  * verified without it.
- * @typedef {{ partial?: boolean }} VerifyOptions
+ * `tier: "cpu"` is the CPU tier's profile (project/2026-11-27-cpu-tier-draft.md): it takes `while`, a `for` bounded
+ * at `run time`, `setItem`, `pop`, `cap`, growable lists and the needs `loop`, `recursion` and `heap`, and holds the
+ * kernel to recording each need its own body uses. The default profile is Bench, which takes none of them.
+ * @typedef {{ partial?: boolean, tier?: "bench" | "cpu" }} VerifyOptions
  */
 
 /**
@@ -56,7 +59,7 @@ export function verify(kernel, options = {}) {
   try {
     const shape = shapeProblems(kernel);
     if (shape.length) return shape.map((s) => ({ code: "V001", message: s.message, path: s.path, span: null }));
-    new Checker(kernel, out, options.partial === true).run();
+    new Checker(kernel, out, options.partial === true, options.tier === "cpu").run();
     roundTrip(kernel, out);
   } catch (e) {
     out.push({ code: "V001", message: `The verifier could not read this kernel: ${e instanceof Error ? e.message : String(e)}.`, path: "", span: null });
@@ -82,16 +85,23 @@ function roundTrip(kernel, out) {
 /** Kinds of local that a `set` or `push` may change. */
 const MUTABLE = new Set(["let", "temp"]);
 
+/** The needs the CPU tier's stage 1 has (text and fnref are later stages). */
+const CPU_NEEDS = new Set(["loop", "recursion", "heap"]);
+
 class Checker {
   /**
    * @param {Kernel} kernel
    * @param {VerifyDiagnostic[]} out
    * @param {boolean} partial  Whether `unknown` may stand for a type not yet inferred.
+   * @param {boolean} [cpu]  The CPU tier's profile.
    */
-  constructor(kernel, out, partial) {
+  constructor(kernel, out, partial, cpu = false) {
     this.k = kernel;
     this.out = out;
     this.partial = partial;
+    this.cpu = cpu;
+    /** The CPU-only features the body itself uses, each with where it first does. @type {Map<string, { path: string, span: unknown }>} */
+    this.uses = new Map();
     /** Every local and parameter, by name. @type {Map<string, Local>} */
     this.declared = new Map();
     /** Names a binder has bound so far. @type {Set<string>} */
@@ -136,6 +146,16 @@ class Checker {
   type(t, path, span) {
     const p = typeProblem(t, this.partial);
     if (p) this.report("V003", `${showSafe(t)}: ${p}.`, path, span);
+    else if (!this.cpu && holdsGrowable(t)) this.report("V013", `${showSafe(t)} holds a growable list, which only the CPU tier has.`, path, span);
+  }
+
+  /**
+   * A CPU-only feature the body uses: V013 in the Bench profile, recorded for the needs check in the CPU profile.
+   * @param {"loop" | "heap"} need @param {string} what @param {string} path @param {unknown} span
+   */
+  use(need, what, path, span) {
+    if (!this.cpu) { this.report(need === "loop" ? "V009" : "V013", `${what} needs the CPU tier.`, path, span); return; }
+    if (!this.uses.has(need)) this.uses.set(need, { path, span });
   }
 
   run() {
@@ -150,8 +170,14 @@ class Checker {
       else this.declared.set(l.name, l);
     });
     for (const p of k.params) { this.bound.add(p.name); this.scopes[0].add(p.name); }
-    k.needs.forEach((n, i) => this.report("V013", `This kernel needs '${n.need}', which the Bench tier does not have.`, `needs[${i}]`, n.span));
+    k.needs.forEach((n, i) => {
+      if (!this.cpu) this.report("V013", `This kernel needs '${n.need}', which the Bench tier does not have.`, `needs[${i}]`, n.span);
+      else if (!CPU_NEEDS.has(n.need)) this.report("V013", `This kernel needs '${n.need}', which the CPU tier does not have yet (it has ${[...CPU_NEEDS].join(", ")}).`, `needs[${i}]`, n.span);
+    });
     this.block(k.body, "body");
+    for (const [need, at] of this.uses) {
+      if (!k.needs.some((n) => n.need === need)) this.report("V013", `This kernel uses '${need}' but records no '${need}' need.`, at.path, at.span);
+    }
     this.kernelEffects();
   }
 
@@ -163,7 +189,7 @@ class Checker {
         all.push(...s.effects);
         if (s.k === "if") { walk(s.then); walk(s.else); }
         if (s.k === "for") { walk(s.update); walk(s.body); }
-        if (s.k === "each") walk(s.body);
+        if (s.k === "each" || s.k === "while") walk(s.body);
       }
     };
     walk(this.k.body);
@@ -217,6 +243,20 @@ class Checker {
     const l = this.declared.get(name);
     if (!l || !this.visible(name)) { this.report("V004", `'${name}' is changed here, where nothing binds it.`, path, span); return undefined; }
     if (!MUTABLE.has(l.kind)) { this.report("V006", `'${name}' is a ${l.kind === "param" ? "parameter" : l.kind}, which cannot change.`, path, span); return undefined; }
+    return l;
+  }
+
+  /**
+   * The list local a `push` or `pop` changes: a temporary or let made by a `list` expression, or (the CPU tier) any
+   * local whose list is mutable, which changes the list, never the binding.
+   * @param {string} name @param {string} path @param {unknown} span
+   * @returns {Local | undefined}
+   */
+  listChanged(name, path, span) {
+    const l = this.declared.get(name);
+    const mut = l && typeof l.t === "object" && "list" in l.t && l.t.mut === true;
+    if (!mut || !l || !this.visible(name)) return this.mutable(name, path, span);
+    if (l.kind !== "temp") this.use("heap", "Changing a list", path, span);
     return l;
   }
 
@@ -394,7 +434,7 @@ const EXPR = /** @type {{ [K in Expr["k"]]: (x: { c: Checker, e: Extract<Expr, {
     const want = itemAt(of, e.index.k === "num" ? e.index.v : null);
     if (!sameType(e.t, want) && !(inRange && sameType(e.t, of.list))) bad(`This index is ${showSafe(want)}, not ${showSafe(e.t)}.`);
   },
-  array: ({ e, sub, bad }) => {
+  array: ({ c, e, sub, bad, path }) => {
     e.items.forEach((a, i) => sub(a, `items[${i}]`));
     const n = e.items.length;
     /** @type {Type | null} */
@@ -402,9 +442,11 @@ const EXPR = /** @type {{ [K in Expr["k"]]: (x: { c: Checker, e: Extract<Expr, {
     for (const a of e.items) item = item === null ? null : strictJoin(item, a.t);
     if (item === null) item = declaredItem(e.t, e.items.map((a) => a.t));
     if (n === 0 || item === null) { bad(n === 0 ? "An array literal has at least one item." : "An array literal's items share one type."); return; }
+    // The CPU tier: a literal the lambda changes is growable and mutable.
+    if (c.cpu && sameType(e.t, growable(item))) { c.use("heap", "A list literal that changes", path, e.span); return; }
     if (!(typeof e.t === "object" && "list" in e.t) || !sameType(e.t, { list: item, max: n, len: n })) bad(`An array of ${n} ${showSafe(item)} is ${showSafe({ list: item, max: n, len: n })} with len ${n}, not ${showSafe(e.t)}.`);
   },
-  concat: ({ e, sub, bad }) => {
+  concat: ({ c, e, sub, bad, path }) => {
     e.parts.forEach((a, i) => sub(a, `parts[${i}]`));
     /** @type {Type | null} */
     let item = "unknown";
@@ -420,11 +462,29 @@ const EXPR = /** @type {{ [K in Expr["k"]]: (x: { c: Checker, e: Extract<Expr, {
     if (item === null) item = declaredItem(e.t, e.parts.map((a) => /** @type {any} */ (a.t).list));
     if (item === "unknown") { bad("A concatenation's item type is unknown."); return; }
     if (e.parts.length === 0 || item === null) { bad(e.parts.length === 0 ? "A concatenation has at least one part." : "A concatenation's parts share one item type."); return; }
+    // The CPU tier: a copy of a growable list, or one the lambda changes, is growable.
+    if (c.cpu && (sameType(e.t, growable(item)) || sameType(e.t, growable(item, true)))) {
+      c.use("heap", "A growable list copy", path, e.span);
+      return;
+    }
     const want = { list: item, max, ...(len === undefined ? {} : { len }) };
     if (!(typeof e.t === "object" && "list" in e.t) || !sameType(e.t, want)) bad(`A concatenation of these parts is ${showSafe(want)}, not ${showSafe(e.t)}.`);
   },
-  list: ({ e, bad }) => {
+  list: ({ c, e, bad, path }) => {
     if (!(typeof e.t === "object" && "list" in e.t) || e.t.len !== undefined) bad(`A new list is a list type without a fixed length, not ${JSON.stringify(e.t)}.`);
+    else if (e.t.grow) c.use("heap", "A growable list", path, e.span);
+  },
+  pop: ({ c, e, bad, path }) => {
+    const l = c.listChanged(e.name, path, e.span);
+    if (!l) return;
+    if (!(typeof l.t === "object" && "list" in l.t)) { bad(`'${e.name}' is ${showSafe(l.t)}, not a list to pop.`); return; }
+    if (!sameType(e.t, optional(l.t.list))) bad(`A pop of ${showSafe(l.t)} is ${showSafe(optional(l.t.list))}, not ${showSafe(e.t)}.`);
+  },
+  cap: ({ c, e, sub, bad, path }) => {
+    sub(e.of, "of");
+    if (!c.cpu) { c.report("V013", "A capacity check needs the CPU tier.", path, e.span); return; }
+    const of = e.of.t, t = e.t;
+    if (!(typeof of === "object" && "list" in of && of.grow && typeof t === "object" && "list" in t && !t.grow && t.len === undefined && assignable({ ...of, max: t.max, grow: undefined, mut: undefined }, t))) bad(`A capacity check takes a growable list to a list with a max of the same items, not ${showSafe(of)} to ${showSafe(t)}.`);
   },
   vec: ({ e, sub, bad }) => {
     e.items.forEach((a, i) => sub(a, `items[${i}]`));
@@ -499,6 +559,7 @@ const STMT = /** @type {{ [K in Stmt["k"]]: (x: { c: Checker, s: Extract<Stmt, {
     c.inRange.delete(s.name);
     c.loops--;
     c.scopes.pop();
+    if (s.bound === RUN_TIME) { c.use("loop", "A for bounded only at run time", path, s.span); return; }
     const why = unbounded(s);
     if (why) c.report("V009", `This for is not bounded: ${why}.`, path, s.span);
   },
@@ -520,10 +581,26 @@ const STMT = /** @type {{ [K in Stmt["k"]]: (x: { c: Checker, s: Extract<Stmt, {
   },
   push: ({ c, s, path, ex }) => {
     ex(s.value, "value");
-    const l = c.mutable(s.name, path, s.span);
+    const l = c.listChanged(s.name, path, s.span);
     if (!l) return;
     if (!(typeof l.t === "object" && "list" in l.t)) c.report("V002", `'${s.name}' is ${showSafe(l.t)}, not a list to push onto.`, path, s.span);
     else if (!assignable(s.value.t, l.t.list)) c.report("V002", `'${s.name}' holds ${showSafe(l.t.list)}, not ${showSafe(s.value.t)}.`, path, s.span);
+  },
+  while: ({ c, s, path, ex }) => {
+    c.use("loop", s.do ? "A do…while" : "A while", path, s.span);
+    ex(s.test, "test");
+    if (!assignable(s.test.t, "bool")) c.report("V002", `A while tests a bool, not ${showSafe(s.test.t)}.`, path, s.span);
+    c.loops++;
+    c.block(s.body, `${path}.body`);
+    c.loops--;
+  },
+  setItem: ({ c, s, path, ex }) => {
+    ex(s.of, "of"); ex(s.index, "index"); ex(s.value, "value");
+    c.use("heap", "An item store", path, s.span);
+    const of = s.of.t;
+    if (!(typeof of === "object" && "list" in of && of.mut)) { c.report("V006", `An item store changes a mutable list, not ${showSafe(of)}.`, path, s.span); return; }
+    if (!assignable(s.index.t, "f64") && s.index.t !== "f32") c.report("V002", `A list index is f64 or f32, not ${showSafe(s.index.t)}.`, path, s.span);
+    if (!assignable(s.value.t, of.list)) c.report("V002", `${showSafe(of)} holds ${showSafe(of.list)}, not ${showSafe(s.value.t)}.`, path, s.span);
   },
   return: ({ c, s, path, ex }) => {
     const want = c.k.returns;

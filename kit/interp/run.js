@@ -1,7 +1,7 @@
 // Running a kernel: bind its parameters, run its body, and hand back what it returns.
 
 import { execBlock } from "./exec.js";
-import { Scope, step, DEFAULT_MAX_DEPTH } from "./frame.js";
+import { Scope, step, trap, DEFAULT_MAX_DEPTH } from "./frame.js";
 import { fit } from "./values.js";
 
 /** @import { Kernel } from "../ir/ir.js" */
@@ -25,8 +25,12 @@ export function run(kernel, inputs, env = {}) {
     return inputs[p.name];
   });
   /** @type {Machine} */
-  const m = { env, steps: 0, call: (k, a, depth) => call(m, k, a, depth) };
-  return call(m, kernel, args, 0);
+  const m = { env, steps: 0, cells: 0, call: (k, a, depth) => call(m, k, a, depth) };
+  try {
+    return call(m, kernel, args, 0);
+  } finally {
+    if (env.meter) { env.meter.steps = m.steps; env.meter.cells = m.cells; }
+  }
 }
 
 /**
@@ -37,8 +41,9 @@ export function run(kernel, inputs, env = {}) {
  * @returns {Value}
  */
 function call(m, kernel, args, depth) {
-  if (depth > (m.env.maxDepth ?? DEFAULT_MAX_DEPTH)) throw new Error(`${kernel.name}: calls nested past the depth limit (${m.env.maxDepth ?? DEFAULT_MAX_DEPTH})`);
-  step(m, kernel.name);
+  const most = m.env.maxDepth ?? DEFAULT_MAX_DEPTH;
+  if (depth > most) throw trap("depth", kernel.span, kernel, most);
+  step(m, kernel.span, kernel);
   if (args.length < kernel.params.length) {
     throw new Error(`${kernel.name}: parameter '${kernel.params[args.length].name}' was not given (${args.length} of ${kernel.params.length} arguments)`);
   }

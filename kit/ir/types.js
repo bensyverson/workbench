@@ -3,6 +3,28 @@
 /** @import { Type, VecType, ScalarType } from "./ir.js" */
 
 /**
+ * The `max` of a growable list (the CPU tier): no list made in one call can outgrow the cell budget's default, which a
+ * host may lower but never raise, so every consumer of a list's max (an each's bound, a length's type) holds as it is.
+ */
+export const GROWABLE_MAX = 10_000_000;
+
+/** A growable list type, mutable unless `readOnly`. @param {Type} item @param {boolean} [readOnly] @returns {Type} */
+export const growable = (item, readOnly = false) => ({ list: item, max: GROWABLE_MAX, grow: true, ...(readOnly ? {} : { mut: true }) });
+
+/**
+ * Whether `t` holds a growable list at any depth (a list's item, a struct's field, an optional, a union).
+ * @param {Type} t @returns {boolean}
+ */
+export function holdsGrowable(t) {
+  if (typeof t !== "object") return false;
+  if ("list" in t) return t.grow === true || holdsGrowable(t.list);
+  if ("opt" in t) return holdsGrowable(t.opt);
+  if ("struct" in t) return Object.values(t.struct).some(holdsGrowable);
+  if ("union" in t) return t.union.some(holdsGrowable);
+  return false;
+}
+
+/**
  * A compact, readable rendering: `Mole?`, `[Spark; 24]`, `{x: f64}`, `"a"|"b"`, a dialect's
  * vector by its name (`vec2`) and a structural one by its shape (`f32x2`).
  * @param {Type} t
@@ -16,7 +38,7 @@ export function showType(t) {
     const inner = showType(t.opt);
     return typeof t.opt === "object" && ("union" in t.opt || "enum" in t.opt) ? `(${inner})?` : `${inner}?`;
   }
-  if ("list" in t) return `[${showType(t.list)}; ${t.max}]`;
+  if ("list" in t) return `[${showType(t.list)}; ${t.grow ? `growable${t.mut ? ", mutable" : ""}` : t.max}]`;
   if ("struct" in t) {
     const opt = new Set(t.optional ?? []);
     return `{${Object.entries(t.struct).map(([k, v]) => `${k}${opt.has(k) ? "?" : ""}: ${showType(v)}`).join(", ")}}`;
@@ -65,7 +87,8 @@ export function assignable(from, to) {
   if (typeof from === "string") return false;
   if ("enum" in to) return "enum" in from && from.enum.every((v) => to.enum.includes(v));
   if ("ref" in to) return "ref" in from && from.ref === to.ref;
-  if ("list" in to) return "list" in from && assignable(from.list, to.list) && from.max <= to.max && (to.len === undefined || from.len === to.len);
+  // A mutable list may be read where a read-only one is expected, never the reverse.
+  if ("list" in to) return "list" in from && assignable(from.list, to.list) && from.max <= to.max && (to.len === undefined || from.len === to.len) && (!to.mut || from.mut === true);
   if ("obj" in to) return "obj" in from && from.obj === to.obj;
   if ("struct" in to) {
     if (!("struct" in from)) return false;
@@ -123,6 +146,11 @@ export function strictJoin(a, b) {
     return both === null ? null : optional(both);
   }
   if (typeof a === "object" && typeof b === "object" && "enum" in a && "enum" in b) return joinEnums(a, b);
+  // The CPU tier: a growable list joins any list of an item type that joins, growable, and mutable only when both are.
+  if (typeof a === "object" && typeof b === "object" && "list" in a && "list" in b && (a.grow || b.grow)) {
+    const item = strictJoin(a.list, b.list);
+    return item === null ? null : growable(item, !(a.mut && b.mut));
+  }
   if (a === "str" && typeof b === "object" && "enum" in b) return "str";
   if (b === "str" && typeof a === "object" && "enum" in a) return "str";
   return null;

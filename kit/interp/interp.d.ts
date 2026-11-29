@@ -70,8 +70,12 @@ export interface RunEnv {
   onNode?: (event: NodeEvent) => void;
   /** Loop passes and calls allowed in one run before it stops with an error; default 10 million. */
   maxSteps?: number;
-  /** Nested kernel calls allowed; default 200. */
+  /** Nested kernel calls allowed; default `DEFAULT_BUDGET.depth` (kit/ir/trap.js, set from a measurement: kit/interp's README). */
   maxDepth?: number;
+  /** List items made in one run (an array literal's, a concatenation's, a push's) before it traps; default 10 million. */
+  maxCells?: number;
+  /** When given, filled at the end of the run (a trap included) with the steps and cells it counted. */
+  meter?: { steps: number; cells: number };
 }
 
 export type { Coerce };

@@ -77,3 +77,7 @@ In the M4 trial (leaf `IhJ35P`) every `claude -p` leg's transcript shows it read
 ## 2026-11-29: a harness-made worktree is deleted on hand-back when only gitignored files changed
 
 reviewer-ledger-87 kept its probes under its worktree's `local/` (gitignored, as the `*.probe.js` gotcha advises); the harness counts the worktree as unchanged and removes it when the agent finishes, so the probes were gone before the integrator could copy them. Brief a reviewer to save kept probes to the session scratchpad (an absolute path in the brief), or to return their text in the report.
+
+## 2026-11-29: a worktree agent cannot run `sleepy eval`, so read a page result from the DOM
+
+In leaf `lPtAgG` the worktree isolation refused `sleepy eval --session <s> --file <probe.js>` ("runs a string through eval, which can't be verified to stay inside the worktree"), whatever the file held, and a `python3 - <<EOF` edit script was refused as too complex while plain `python3 <file>` ran. Have the page write its result into an element and read it with `sleepy query --session <s> --selector '#<id>' --format text` (scripts/cpu-depth/page.html does), and write edit scripts to the scratch directory before running them. `sleepy` itself needs the sandbox off.

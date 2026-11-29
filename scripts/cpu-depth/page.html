@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>CPU tier depth probe</title>
+<pre id="out">measuring…</pre>
+<script type="module">
+  import { measure } from "./probe.js";
+  try {
+    const r = { engine: navigator.userAgent, ...measure() };
+    window.depthProbe = r;
+    document.getElementById("out").textContent = JSON.stringify(r);
+  } catch (e) {
+    window.depthProbe = { error: String(e) };
+    document.getElementById("out").textContent = String(e);
+  }
+</script>

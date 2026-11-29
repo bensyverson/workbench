@@ -5,7 +5,7 @@
 /** @import { Kernel, Stmt, Expr } from "../ir/ir.js" */
 /** @import { Node, Region, Visit } from "./query.js" */
 
-const STMT_KINDS = new Set(["let", "set", "store", "bump", "do", "if", "for", "each", "push", "return", "break", "continue"]);
+const STMT_KINDS = new Set(["let", "set", "store", "bump", "do", "if", "for", "each", "push", "while", "setItem", "return", "break", "continue"]);
 
 /**
  * Whether a node is a statement (else it is an expression). Kinds of the two never overlap.
@@ -71,6 +71,8 @@ function stmtChildren(s) {
     case "if": return [s.test, ...s.then, ...s.else];
     case "for": return [s.init, s.test, ...s.body, ...s.update];
     case "each": return [s.list, ...s.body];
+    case "while": return s.do ? [...s.body, s.test] : [s.test, ...s.body];
+    case "setItem": return [s.of, s.index, s.value];
     case "break": case "continue": return [];
   }
 }
@@ -81,7 +83,8 @@ function stmtChildren(s) {
  */
 function exprChildren(e) {
   switch (e.k) {
-    case "num": case "str": case "bool": case "null": case "undef": case "local": case "global": case "list": return [];
+    case "num": case "str": case "bool": case "null": case "undef": case "local": case "global": case "list": case "pop": return [];
+    case "cap": return [e.of];
     case "load": return [e.place.recv];
     case "op": return e.args;
     case "cond": return [e.test, e.then, e.else];

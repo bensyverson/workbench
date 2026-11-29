@@ -6,6 +6,7 @@
 import { assignable, showType, vectorOf } from "../ir/types.js";
 import { components, componentOf, componentNames, isUntyped, own } from "./numeric.js";
 import { expr, check, mismatch, bad, seq, binary, resolveMember, placeOf, identifier, spanOf } from "./expr.js";
+import { setItem } from "./cpu.js";
 
 /** @import * as AST from "../parse/ast.js" */
 /** @import { Expr, Effect, Place, Span, Type } from "../ir/ir.js" */
@@ -100,6 +101,7 @@ export function assign(L, node, wantValue) {
     return cur();
   }
   if (target.type !== "MemberExpression") { L.error("L012", target, "Destructuring assignment is not lowered yet.", "Assign each field on its own line."); return bad(node); }
+  if (target.computed && L.cpu) return setItem(L, node, wantValue);
   const part = vectorPart(L, target);
   if (part) return assignPart(L, node, wantValue, part);
   const p = placeFor(L, target, { once: op !== "=" });

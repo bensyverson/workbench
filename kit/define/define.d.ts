@@ -52,7 +52,7 @@ export type LibraryDef = { fn: string } | { const: string };
  * A slot convention as declared: static, or a function of where the lambda sits. `may` lists the effects its lambda
  * may have, as patterns (`"write Plant"`, `"bump Totals"`, `"rng"`, `"read Totals.n"`); absent, none.
  */
-export interface ConventionDef { params: TypeDef[]; returns: TypeDef | "infer"; space: string; may?: string[]; /** `"block"`: an expression body is an L error. */ body?: "block" }
+export interface ConventionDef { params: TypeDef[]; returns: TypeDef | "infer"; space: string; may?: string[]; /** `"block"`: an expression body is an L error. */ body?: "block"; /** `"cpu"`: its lambdas run in the CPU tier (loops, recursion and growable lists under run-time budgets); default Bench. */ tier?: "bench" | "cpu" }
 export type ConventionFn = (ref: DefineSlotRef, program: Record<string, unknown>, state: unknown) => ConventionDef | string;
 
 /** What a slot convention function receives: the core SlotRef plus the call's position. */

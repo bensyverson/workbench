@@ -4,6 +4,7 @@
 
 import { LineTable } from "../../parse/lexer.js";
 import { isVec, isF32Vec, isWide, COMPONENTS, round, vectorOp, intrinsicCall, collidingNames, id } from "./wide.js";
+import { BUDGET_PRELUDE } from "./budget.js";
 
 /** @import { Kernel, Stmt, Expr, Op, Span } from "../../ir/ir.js" */
 /** @import { Position } from "../../parse/ast.js" */
@@ -45,8 +46,13 @@ const IDENT = /^[A-Za-z_$][\w$]*$/;
  */
 export function emitKernel(k, options = {}) {
   /** @type {Cx} */
-  const cx = { intrinsics: options.intrinsics ?? {}, prelude: new Set(), names: collidingNames(k, Object.keys(options.intrinsics ?? {})) };
+  const cx = { intrinsics: options.intrinsics ?? {}, prelude: new Set(), names: collidingNames(k, Object.keys(options.intrinsics ?? {})), at: null };
   const lines = new LineTable(k.src);
+  // A CPU-tier Kernel counts its budgets (budget.js): each node that can trap passes where it is.
+  if (k.tier === "cpu") {
+    cx.prelude.add(BUDGET_PRELUDE);
+    cx.at = (span) => `${JSON.stringify(k.name)}, ${span[0]}, ${span[1]}, ${lines.at(span[0]).line}`;
+  }
   /** @type {string[]} */
   const text = [];
   /** @type {LineMap[]} */
@@ -58,7 +64,12 @@ export function emitKernel(k, options = {}) {
   out(`function ${name}(${params.join(", ")}) {`, k.span);
   // A caller may pass a double where a parameter is an f32: round it on the way in, as the interpreter does.
   for (const p of k.params) if (p.t === "f32" || isF32Vec(p.t)) out(`  ${id(cx, p.name)} = ${round(cx, p.t, id(cx, p.name))};`, k.span);
-  block(k.body, 1, out, cx);
+  if (cx.at) {
+    out(`  $enter(${cx.at(k.span)});`, k.span);
+    out("  try {", k.span);
+    block(k.body, 2, out, cx);
+    out("  } finally { $B.d--; }", k.span);
+  } else block(k.body, 1, out, cx);
   out("}", k.span);
   return { name, params, source: text.join("\n"), prelude: [...cx.prelude], lines: map };
 }
@@ -101,7 +112,14 @@ function block(stmts, depth, out, cx) {
       case "store": out(`${pad}${member(s.place.recv, cx)}.${s.place.name} = ${top(s.value, cx)};`, s.span); break;
       case "bump": out(`${pad}${member(s.place.recv, cx)}.${s.place.name} += ${top(s.value, cx)};`, s.span); break;
       case "do": out(`${pad}${expr(s.value, cx)};`, s.span); break;
-      case "push": out(`${pad}${id(cx, s.name)}.push(${top(s.value, cx)});`, s.span); break;
+      case "push": out(cx.at ? `${pad}$push(${id(cx, s.name)}, ${top(s.value, cx)}, ${cx.at(s.span)});` : `${pad}${id(cx, s.name)}.push(${top(s.value, cx)});`, s.span); break;
+      case "setItem": out(`${pad}$setItem(${top(s.of, cx)}, ${top(s.index, cx)}, ${top(s.value, cx)}, ${atOf(cx, s.span)});`, s.span); break;
+      case "while":
+        out(s.do ? `${pad}do {` : `${pad}while (${top(s.test, cx)}) {`, s.span);
+        if (cx.at) out(`${pad}  $step(${cx.at(s.span)});`, s.span);
+        block(s.body, depth + 1, out, cx);
+        out(s.do ? `${pad}} while (${top(s.test, cx)});` : `${pad}}`, s.span);
+        break;
       case "return": out(`${pad}return${s.value ? ` ${top(s.value, cx)}` : ""};`, s.span); break;
       case "break": case "continue": out(`${pad}${s.k};`, s.span); break;
       case "if":
@@ -116,17 +134,28 @@ function block(stmts, depth, out, cx) {
           return `${id(cx, u.name)} = ${top(u.value, cx)}`;
         }).join(", ");
         out(`${pad}for (let ${id(cx, s.name)} = ${top(s.init, cx)}; ${top(s.test, cx)}; ${update}) {`, s.span);
+        if (cx.at) out(`${pad}  $step(${cx.at(s.span)});`, s.span);
         block(s.body, depth + 1, out, cx);
         out(`${pad}}`, s.span);
         break;
       }
       case "each":
         out(`${pad}for (const ${id(cx, s.name)} of ${expr(s.list, cx)}) {`, s.span);
+        if (cx.at) out(`${pad}  $step(${cx.at(s.span)});`, s.span);
         block(s.body, depth + 1, out, cx);
         out(`${pad}}`, s.span);
         break;
     }
   }
+}
+
+/**
+ * The trap arguments for a node of the CPU tier's own (an item store, a capacity check), which only a CPU-tier Kernel holds.
+ * @param {Cx} cx @param {Span} span
+ */
+function atOf(cx, span) {
+  if (!cx.at) throw new Error("an item store or capacity check outside a CPU-tier Kernel");
+  return cx.at(span);
 }
 
 /**
@@ -205,9 +234,11 @@ function raw(e, cx) {
     case "load": return `${member(e.place.recv, cx)}.${e.place.name}`;
     case "field": return isVec(e.of.t) ? `${member(e.of, cx)}[${COMPONENTS.indexOf(e.name)}]` : `${member(e.of, cx)}.${e.name}`;
     case "index": return `${member(e.of, cx)}[${top(e.index, cx)}]`;
-    case "array": return `[${e.items.map(sub).join(", ")}]`;
-    case "concat": return `[${e.parts.map((p) => `...${sub(p)}`).join(", ")}]`;
+    case "array": return cx.at ? `$arr([${e.items.map(sub).join(", ")}], ${cx.at(e.span)})` : `[${e.items.map(sub).join(", ")}]`;
+    case "concat": return cx.at ? `$arr([${e.parts.map((p) => `...${sub(p)}`).join(", ")}], ${cx.at(e.span)})` : `[${e.parts.map((p) => `...${sub(p)}`).join(", ")}]`;
     case "list": return "[]";
+    case "pop": return `${id(cx, e.name)}.pop()`;
+    case "cap": return `$cap(${top(e.of, cx)}, ${/** @type {{ max: number }} */ (e.t).max}, ${atOf(cx, e.span)})`;
     case "op": return opSource(e, cx);
     case "cond": return `(${sub(e.test)} ? ${sub(e.then)} : ${sub(e.else)})`;
     case "call": {

@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, RunError, RUN_CODES } from "../index.js";
 import { defineRuntime } from "../../define/index.js";
+import { trapError } from "../../ir/index.js";
 import { bursts, mazeKit, mazeStep, fxKit, rightAt } from "./helpers.js";
 
 /** @param {any} run */
@@ -58,6 +59,15 @@ test("N003: in a development run, a step that changes the state it was handed, o
   r3.runUntil(1 / 8);
   assert.deepEqual(codes(r3), []);
   assert.equal(r3.state("level").score, 2);
+});
+
+test("N015: a step a CPU-tier budget trap stops names the trap, the Kernel and the line; the others run on", () => {
+  const M = mazeKit({ step: (/** @type {any} */ s, /** @type {any} */ c) => { if (c.T > 0.2) throw trapError("cells", [4, 9], "p.breaks", 3, 100); return mazeStep(s, c); } });
+  const run = note(createRun(bursts({ maze: M }).composed, { runtimes: [M.runtime, fxKit().runtime], inputs: [rightAt(0)] }));
+  run.runUntil(1);
+  assert.deepEqual(codes(run), ["N015"]);
+  assert.match(run.diagnostics[0].message, /the step trapped: the cell budget \(100\) ran out in p\.breaks at line 3/);
+  assert.ok(run.state("fx").t > 0.9, "the others run on");
 });
 
 test("N004: a step or init that throws stops its part; the others run on with its last snapshot", () => {

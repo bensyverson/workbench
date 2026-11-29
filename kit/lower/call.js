@@ -7,6 +7,8 @@ import { query } from "./query.js";
 import { expr, check, mismatch, bad, seq, resolveOn, spanOf, computed } from "./expr.js";
 import { HELPER_OWNER } from "./codes.js";
 import { numericCall, settle, asScalar, scalarOf, numericBinding, own } from "./numeric.js";
+import { addNeed, calleeNeeds, benchNote } from "./needs.js";
+import { popCall, pushAsValue, isPush } from "./cpu.js";
 
 /** @import * as AST from "../parse/ast.js" */
 /** @import { Type, Expr, Effect } from "../ir/ir.js" */
@@ -41,6 +43,11 @@ export function call(L, node) {
     return withSig(L, node, o.call, typeName, f, args, o.call.effects, callee.name);
   }
   if (callee.type !== "MemberExpression") { L.error("L003", callee, "This is not a function.", "Call only dialect functions and methods."); return bad(node); }
+  if (isPush(L, node)) return pushAsValue(L, node);
+  if (!callee.computed && /** @type {AST.Identifier} */ (callee.property).name === "pop" && !L.environment.list?.pop) {
+    const popped = popCall(L, node);
+    if (popped) return popped;
+  }
   const recv = expr(L, callee.object);
   if (callee.computed) { computed(L, recv, callee); return bad(node); }
   const name = /** @type {AST.Identifier} */ (callee.property).name;
@@ -259,9 +266,12 @@ function helperCall(L, node, name, args) {
     return bad(node);
   }
   const self = L.slot.kind === "method" || L.slot.kind === "helper" ? `${L.slot.on}.${L.slot.key}` : null;
-  if (self && reachable(L.sigs, key).includes(self) && firstOfCycle(L.sigs, self)) {
-    L.error("L007", node, `${self === key ? name : self.replace(`${HELPER_OWNER}.`, "")} calls itself${key === self ? "" : ` through ${name}`}, so how long it runs cannot be bounded.`, "Replace the recursion with a counted for loop or a query.");
+  // The CPU tier records recursion in every helper of the cycle; Bench refuses it once, at the cycle's least key.
+  if (self && L.cpu && reachable(L.sigs, key).includes(self)) addNeed(L, "recursion", node, key === self ? "calls itself" : `calls itself through ${name}`);
+  else if (self && reachable(L.sigs, key).includes(self) && firstOfCycle(L.sigs, self)) {
+    L.error("L007", node, `${self === key ? name : self.replace(`${HELPER_OWNER}.`, "")} calls itself${key === self ? "" : ` through ${name}`}, so how long it runs cannot be bounded.${benchNote(L)}`, "Replace the recursion with a counted for loop or a query, or call it from a slot the Dialect declares tier: \"cpu\".");
   }
+  calleeNeeds(L, node, name, sig?.needs);
   // A helper that does not lower reported why at the helper; the caller has no code to call, so it has no kernel,
   // but one mistake is one diagnostic, so it reports nothing more (a call inside its own cycle is the L007 above).
   if (sig?.partial) L.blockedBy.add(name);

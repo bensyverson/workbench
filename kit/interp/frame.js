@@ -1,10 +1,13 @@
 // The state of one run and of each kernel call in it: the shared budget, and a call's scope.
 
-/** @import { Kernel, Span } from "../ir/ir.js" */
+import { trapError, DEFAULT_BUDGET } from "../ir/trap.js";
+
+/** @import { Kernel, Span, TrapKind } from "../ir/ir.js" */
 /** @import { RunEnv, Value } from "./interp.js" */
 
-export const DEFAULT_MAX_STEPS = 10_000_000;
-export const DEFAULT_MAX_DEPTH = 200;
+export const DEFAULT_MAX_STEPS = DEFAULT_BUDGET.steps;
+export const DEFAULT_MAX_DEPTH = DEFAULT_BUDGET.depth;
+export const DEFAULT_MAX_CELLS = DEFAULT_BUDGET.cells;
 
 /** A block's names. A name is bound by `let` (or a parameter, a loop's counter or item) and found by walking outward. */
 export class Scope {
@@ -39,6 +42,7 @@ export class Scope {
  * @typedef {object} Machine
  * @property {RunEnv} env
  * @property {number} steps  Loop passes and calls so far.
+ * @property {number} cells  List items made so far (an array literal's, a concatenation's, a push's).
  * @property {(kernel: Kernel, args: Value[], depth: number) => Value} call  Runs a kernel; set by `run.js`.
  */
 
@@ -52,12 +56,42 @@ export class Scope {
  */
 
 /**
- * Counts one step against the budget.
- * @param {Machine} m
- * @param {string} what
+ * The line of `offset` in `src`, from 1.
+ * @param {string} src @param {number} offset
  */
-export function step(m, what) {
-  if (++m.steps > (m.env.maxSteps ?? DEFAULT_MAX_STEPS)) throw new Error(`the run passed its step budget (${m.env.maxSteps ?? DEFAULT_MAX_STEPS}) in ${what}`);
+export function lineOf(src, offset) {
+  let line = 1;
+  for (let i = 0; i < offset && i < src.length; i++) if (src.charCodeAt(i) === 10) line++;
+  return line;
+}
+
+/**
+ * The trap that stops the run at `span` in `kernel` (kit/ir's one shape, which emitted JS throws too).
+ * @param {TrapKind} kind @param {Span} span @param {Kernel} kernel @param {number} [limit]
+ */
+export function trap(kind, span, kernel, limit) {
+  return trapError(kind, span, kernel.name, lineOf(kernel.src, span[0]), limit);
+}
+
+/**
+ * Counts one step (a loop pass entered, or a call) against the budget: at `span` of `kernel`.
+ * @param {Machine} m
+ * @param {Span} span
+ * @param {Kernel} kernel
+ */
+export function step(m, span, kernel) {
+  const limit = m.env.maxSteps ?? DEFAULT_MAX_STEPS;
+  if (++m.steps > limit) throw trap("steps", span, kernel, limit);
+}
+
+/**
+ * Counts `n` list items made against the cell budget, at `span` of `kernel`.
+ * @param {Machine} m @param {number} n @param {Span} span @param {Kernel} kernel
+ */
+export function cells(m, n, span, kernel) {
+  const limit = m.env.maxCells ?? DEFAULT_MAX_CELLS;
+  m.cells += n;
+  if (m.cells > limit) throw trap("cells", span, kernel, limit);
 }
 
 /**

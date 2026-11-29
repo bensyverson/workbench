@@ -16,7 +16,7 @@ export function printKernel(k) {
   const params = k.params.map((p) => `${p.name}: ${showType(p.t)}`).join(", ");
   /** @type {string[]} */
   const lines = [];
-  lines.push(withComment(`kernel ${k.name}(${params}) -> ${showType(k.returns)}`, [k.space]));
+  lines.push(withComment(`kernel ${k.name}(${params}) -> ${showType(k.returns)}`, k.tier ? [k.space, `tier ${k.tier}`] : [k.space]));
   lines.push(`  ; effects: ${k.effects.join(", ") || "none"}`);
   if (k.needs.length) lines.push(`  ; needs: ${k.needs.map((n) => `${n.need} (${n.span[0]}..${n.span[1]}${n.via ? `, via ${n.via}` : ""})`).join(", ")}`);
   block(k.body, 1, lines);
@@ -57,6 +57,12 @@ function stmt(s, depth, out) {
     case "bump": return line(`bump ${expr(s.place.recv)}.${s.place.name}, ${expr(s.value)}`);
     case "do": return line(expr(s.value));
     case "push": return line(`push ${s.name}, ${expr(s.value)}`);
+    case "setItem": return line(`setItem ${expr(s.of)}[${expr(s.index)}], ${expr(s.value)}`);
+    case "while":
+      line(s.do ? `do {    ; while ${expr(s.test)}` : `while ${expr(s.test)} {`);
+      block(s.body, depth + 1, out);
+      out.push(`${pad}}`);
+      return;
     case "return": return line(s.value ? `return ${expr(s.value)}` : "return");
     case "break": case "continue": return line(s.k);
     case "if":
@@ -119,6 +125,8 @@ export function expr(e) {
     case "array": return `[${e.items.map(expr).join(", ")}]`;
     case "concat": return `[${e.parts.map((p) => `...${expr(p)}`).join(", ")}]`;
     case "list": return "[]";
+    case "pop": return `pop ${e.name}`;
+    case "cap": return `cap.${typeof e.t === "object" && "list" in e.t ? e.t.max : "?"}(${expr(e.of)})`;
     case "vec": return `${showType(e.t)}(${e.items.map(expr).join(", ")})`;
   }
 }

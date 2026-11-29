@@ -11,6 +11,7 @@ import { HELPER_OWNER } from "./codes.js";
 import { verify } from "../ir/verify.js";
 import { showType, assignable } from "../ir/types.js";
 import { own } from "./numeric.js";
+import { paramNeeds, settlePendingLists } from "./needs.js";
 
 export { LOWER_CODES, HELPER_OWNER } from "./codes.js";
 
@@ -38,6 +39,8 @@ export const switches = { verify: false };
  * @property {Effect[]} effects
  * @property {Type[]} params  Its parameters' types.
  * @property {number | null} arity  The parameters it declares after the slot's own; null when it did not parse.
+ * @property {import("./environment.js").NeedSite[]} needs  The CPU tier's needs it records (its callees' included); [] in Bench.
+ * @property {true} [cpu]  It was lowered under the CPU tier's rules.
  */
 
 /**
@@ -71,13 +74,14 @@ function paramName(g) {
  * @returns {LowerResult}
  */
 export function lowerLambda(environment, src, slot, sigs = noSignatures()) {
-  const failed = (/** @type {Diagnostic[]} */ diagnostics) => ({ ok: false, kernel: null, diagnostics, emits: [], calls: [], returns: /** @type {Type} */ ("unknown"), effects: [], params: [], arity: null });
+  const failed = (/** @type {Diagnostic[]} */ diagnostics) => ({ ok: false, kernel: null, diagnostics, emits: [], calls: [], returns: /** @type {Type} */ ("unknown"), effects: [], params: [], arity: null, needs: [] });
   const parsed = parseLambda(src);
   if (!parsed.ok) return failed(parsed.diagnostics);
-  const subset = checkSubset(parsed.ast, src);
-  if (subset.some((d) => d.severity === "error")) return failed(subset);
   const decl = environment.slot(slot);
   if (typeof decl === "string") throw new Error(`cannot lower ${slot.id}: ${decl}`);
+  const cpu = decl.tier === "cpu" || (slot.kind === "helper" && (sigs.cpu ?? []).includes(`${slot.on}.${slot.key}`));
+  const subset = checkSubset(parsed.ast, src, undefined, cpu ? { tier: "cpu" } : {});
+  if (subset.some((d) => d.severity === "error")) return failed(subset);
 
   const ast = parsed.ast;
   const L = new Lowerer(environment, src, slot, decl, sigs, ast);
@@ -85,16 +89,19 @@ export function lowerLambda(environment, src, slot, sigs = noSignatures()) {
   const body = L.capture(() => lowerBody(L, ast, decl)).stmts;
   const open = bareReturnInValueHelper(L, decl) || endsOpen(L, ast, decl, body);
   const returns = decl.returns === "infer" ? inferredReturn(L, body, open) : decl.returns;
+  settlePendingLists(L, returns);
   const untyped = environment.checkAllHelpers === true && slot.kind === "helper" && params.some((p) => p.t === "unknown");
   const effects = dedupe(collectEffects(body));
   /** @type {Kernel | null} */
   const made = L.failed || untyped ? null : {
     ir: "kernel", name: slot.id, slot: slot.kind, space: decl.space,
-    params, returns, locals: L.locals.filter((l) => l.kind !== "param"), body, effects, needs: [], src, span: [ast.range[0], ast.range[1]],
+    params, returns, locals: L.locals.filter((l) => l.kind !== "param"), body, effects,
+    needs: L.needs.map((n) => ({ need: n.need, span: n.span, ...(n.via ? { via: n.via } : {}) })), ...(L.cpu ? { tier: /** @type {const} */ ("cpu") } : {}), src, span: [ast.range[0], ast.range[1]],
   };
   if (made && switches.verify) {
-    // Partial: a lambda lowered alone, or before the program's inference settles, may hold `unknown`.
-    for (const d of verify(made, { partial: true })) {
+    // Partial: a lambda lowered alone, or before the program's inference settles, may hold `unknown`. A kernel with
+    // needs is held to the CPU tier's profile, Bench's otherwise.
+    for (const d of verify(made, { partial: true, ...(L.cpu || made.needs.length ? { tier: /** @type {const} */ ("cpu") } : {}) })) {
       const [start, end] = d.span ?? made.span;
       L.diagnostics.push({ code: d.code, severity: "error", message: d.message, tip: `This is a bug in the kit, not in the program (at ${d.path || "the kernel"}).`, loc: { start: L.lines.at(start), end: L.lines.at(end) }, range: [start, end] });
     }
@@ -102,7 +109,7 @@ export function lowerLambda(environment, src, slot, sigs = noSignatures()) {
   const blocked = L.blockedBy.size > 0;
   const kernel = L.failed || blocked ? null : made;
   const diagnostics = [...subset, ...L.diagnostics].sort((a, b) => a.range[0] - b.range[0]);
-  return { ok: !L.failed && !blocked, kernel, diagnostics, ...(blocked ? { blockedBy: [...L.blockedBy] } : {}), ...(untyped && !L.failed ? { untyped: /** @type {const} */ (true) } : {}), emits: L.emits, calls: L.calls, returns, effects, params: params.map((p) => p.t), arity: Math.max(0, ast.params.length - decl.params.length) };
+  return { ok: !L.failed && !blocked, kernel, diagnostics, ...(blocked ? { blockedBy: [...L.blockedBy] } : {}), ...(untyped && !L.failed ? { untyped: /** @type {const} */ (true) } : {}), emits: L.emits, calls: L.calls, returns, effects, params: params.map((p) => p.t), arity: Math.max(0, ast.params.length - decl.params.length), needs: L.needs, ...(L.cpu ? { cpu: /** @type {const} */ (true) } : {}) };
 }
 
 /**
@@ -142,6 +149,7 @@ function bindParams(L, ast, decl) {
       else if (!(L.environment.checkAllHelpers && L.slot.kind === "helper")) pending = { code: "L014", message: `The type of '${p.name}' cannot be inferred: no call to ${L.slot.on}.${L.slot.key} passes it.`, tip: "Call the method somewhere in the program with this argument, or drop the parameter." };
     }
     const name = L.declare(p.name, t, "param", { pending });
+    paramNeeds(L, p, p.name, t);
     out.push({ name, t, kind: "param" });
   });
   return out;
@@ -287,7 +295,9 @@ export function lowerProgram(environment, lambdas, helperSources = []) {
   let consts = new Map();
   // Each pass can only add what the last one learned; a chain of n methods settles in n passes. Constants are
   // lowered first in each pass, with the signatures so far, and their calls are call sites like any lambda's.
-  for (let pass = 0; pass <= all.length + constSources.length + 1; pass++) {
+  // A helper a CPU slot reaches is lowered under the CPU tier's rules from the pass after the one that finds it, so
+  // each level of a call chain into the tier can take one more pass.
+  for (let pass = 0; pass <= 2 * all.length + constSources.length + 1; pass++) {
     consts = lowerConstants(environment, helperSources, decls, sigs);
     results = all.map((l) => lowerLambda(environment, l.src, l.slot, sigs));
     const next = infer([...all, ...constSources.map((h) => ({ slot: helperSlot(h) }))], [...results, ...constSources.map((h) => /** @type {LowerResult} */ (consts.get(h.name)))], decls);
@@ -325,13 +335,37 @@ function infer(lambdas, results, decls) {
     const calls = [...new Set(r.calls.map((c) => c.key))];
     const arity = r.arity ?? callArgs[key]?.[0]?.args.length ?? 0;
     const { params, conflicts } = joinCallSites(callArgs[key] ?? [], key, arity);
-    sigs.methods[key] = { arity, params, ...(conflicts.length ? { conflicts } : {}), returns: r.returns, effects: r.effects, ...(calls.length ? { calls } : {}) };
-    failed[key] = !r.ok;
+    sigs.methods[key] = { arity, params, ...(conflicts.length ? { conflicts } : {}), returns: r.returns, effects: r.effects, ...(calls.length ? { calls } : {}), ...(r.needs.length ? { needs: r.needs } : {}) };
+    // Failed on its own account: one only blocked by a callee is judged by that callee, so a cycle never blocks itself.
+    failed[key] = !r.ok && !r.blockedBy;
   });
   for (const [key, sig] of Object.entries(sigs.methods)) {
     if (reachable(sigs, key).some((k) => failed[k] ?? true)) sig.partial = true;
   }
+  const cpu = cpuReached(lambdas, results);
+  if (cpu.length) sigs.cpu = cpu;
   return sigs;
+}
+
+/**
+ * The helpers a CPU-tier slot's lambda reaches, directly or through other helpers, by key, sorted.
+ * @param {Array<{ slot: SlotRef }>} lambdas
+ * @param {LowerResult[]} results
+ * @returns {string[]}
+ */
+function cpuReached(lambdas, results) {
+  const byKey = new Map(lambdas.flatMap((l, i) => (l.slot.kind === "helper" ? [[`${l.slot.on}.${l.slot.key}`, results[i]]] : [])));
+  /** @type {Set<string>} */
+  const seen = new Set();
+  const stack = lambdas.flatMap((l, i) => (l.slot.kind !== "helper" && l.slot.kind !== "method" && results[i].cpu ? [results[i]] : []));
+  while (stack.length) {
+    for (const c of /** @type {LowerResult} */ (stack.pop()).calls) {
+      if (seen.has(c.key) || !byKey.has(c.key)) continue;
+      seen.add(c.key);
+      stack.push(/** @type {LowerResult} */ (byKey.get(c.key)));
+    }
+  }
+  return [...seen].sort();
 }
 
 /**

@@ -25,6 +25,8 @@ const EXPR = {
   array: { items: "exprs" },
   concat: { parts: "exprs" },
   list: {},
+  pop: { name: "string" },
+  cap: { of: "expr" },
   vec: { items: "exprs" },
 };
 
@@ -39,6 +41,8 @@ const STMT = {
   for: { name: "string", init: "expr", test: "expr", update: "stmts", body: "stmts", bound: "string" },
   each: { name: "string", t: "type", list: "expr", max: "number", body: "stmts" },
   push: { name: "string", value: "expr" },
+  while: { test: "expr", body: "stmts" },
+  setItem: { of: "expr", index: "expr", value: "expr" },
   return: { value: "expr|null" },
   break: {}, continue: {},
 };

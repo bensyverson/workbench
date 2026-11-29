@@ -6,6 +6,8 @@ import { expr, exprMaybeEmpty, keptEmpty, test, facts, check, describe } from ".
 import { assign, update } from "./assign.js";
 import { bindPattern, patternNames } from "./pattern.js";
 import { settle, clash } from "./numeric.js";
+import { attempt, changedLater, makeGrowable, pendingList } from "./needs.js";
+import { loopStatement, runTimeFor, pushStatement, isPush } from "./cpu.js";
 
 /** @import * as AST from "../parse/ast.js" */
 /** @import { Expr, Stmt, Span, Type } from "../ir/ir.js" */
@@ -13,6 +15,21 @@ import { settle, clash } from "./numeric.js";
 
 /** @param {AST.Node} n @returns {Span} */
 const spanOf = (n) => [n.range[0], n.range[1]];
+
+/** The tier's sentence on an L007 loop refusal: Bench's, since the CPU tier lowers such a loop instead. @param {Lowerer} L */
+const note = (L) => (L.cpu ? "" : " A loop Bench cannot bound makes this lambda CPU-only, and this slot runs Bench.");
+
+/**
+ * Whether anything in a loop body could shorten the list `name`: a `pop` of anything, or the name passed to a call.
+ * @param {unknown} n @param {string} name @returns {boolean}
+ */
+function mayShortenAst(n, name) {
+  if (Array.isArray(n)) return n.some((x) => mayShortenAst(x, name));
+  if (!n || typeof n !== "object") return false;
+  const x = /** @type {any} */ (n);
+  if (x.type === "CallExpression" && ((x.callee.type === "MemberExpression" && !x.callee.computed && x.callee.property.name === "pop") || x.arguments.some((/** @type {any} */ a) => a.type === "Identifier" && a.name === name))) return true;
+  return Object.entries(x).some(([k, v]) => k !== "loc" && k !== "range" && mayShortenAst(v, name));
+}
 
 /**
  * @param {Lowerer} L
@@ -35,7 +52,8 @@ export function statement(L, node) {
     case "VariableDeclaration": return declaration(L, node);
     case "IfStatement": return ifStatement(L, node.test, node.consequent, node.alternate, span);
     case "BlockStatement": return L.scoped(() => statements(L, node.body));
-    case "ForStatement": return forStatement(L, node);
+    case "ForStatement": if (!attempt(L, ["L007"], () => forStatement(L, node))) runTimeFor(L, node); return;
+    case "WhileStatement": case "DoWhileStatement": return loopStatement(L, node);
     case "ReturnStatement": return returnStatement(L, node);
     case "BreakStatement": case "ContinueStatement":
       L.emit({ k: node.type === "BreakStatement" ? "break" : "continue", span });
@@ -43,7 +61,7 @@ export function statement(L, node) {
     case "EmptyStatement": return;
     case "ForOfStatement": return forOf(L, node);
     default:
-      L.error("L012", node, `${node.type} is not lowered.`, "Rewrite it with the constructs in the runtime subset.");
+      L.error("L012", node, `${/** @type {AST.Node} */ (node).type} is not lowered.`, "Rewrite it with the constructs in the runtime subset.");
   }
 }
 
@@ -56,6 +74,7 @@ export function effect(L, node) {
   const span = spanOf(node);
   if (node.type === "AssignmentExpression") { assign(L, node, false); return; }
   if (node.type === "UpdateExpression") { update(L, node, false); return; }
+  if (isPush(L, node)) { pushStatement(L, /** @type {AST.CallExpression} */ (node)); return; }
   if (node.type === "LogicalExpression" && node.operator !== "??") {
     const f = facts(L, node.left);
     const c = test(L, node.left);
@@ -90,12 +109,15 @@ function declaration(L, node) {
     }
     const kind = node.kind === "const" ? "const" : "let";
     const v = settle(L, exprMaybeEmpty(L, d.init, kind === "const"));
+    // The CPU tier: a list literal or copy the lambda changes (or, bound by a let, binds again) is growable and mutable.
+    if (L.cpu && d.id.type === "Identifier" && changedLater(L, d.id.name, kind === "let")) makeGrowable(L, v, d.init);
     const copies = d.init.type === "Identifier" && L.presumed.has(L.lookup(d.init.name)?.name ?? "");
     if (d.id.type === "Identifier") {
       // A let may later hold any string, so its type is not the literal it starts with.
       const t = kind === "let" && typeof v.t === "object" && "enum" in v.t ? "str" : v.t;
       const name = L.declare(d.id.name, t, kind);
-      L.emit({ k: "let", name, t, value: v, span: spanOf(d) });
+      const made = L.emit({ k: "let", name, t, value: v, span: spanOf(d) });
+      if (L.pendingLists.has(v)) pendingList(L, d.id.name, made, v);
       // A const bound to a loop-index read, or to a const so bound, is possibly empty by type, as before, but is known
       // present (by the loop, or by a check of the one it copies).
       if (kind === "const" && (keptEmpty.has(d.init) || copies) && typeof t === "object" && "opt" in t) { L.narrowed.add(name); L.presumed.add(name); }
@@ -193,29 +215,29 @@ function forStatement(L, node) {
     || (u.type === "AssignmentExpression" && u.operator === "+=" && u.left.type === "Identifier" && u.left.name === i && u.right.type === "Literal" && u.right.value === 1));
   if (d && i && boundNode && u && !counts) {
     // The counted rewrite keeps the step at one: count the iterations, and derive the value from the count.
-    L.error("L007", u, `This loop steps '${i}' by something other than one, so its bound cannot be checked.`,
+    L.error("L007", u, `This loop steps '${i}' by something other than one, so its bound cannot be checked.${note(L)}`,
       `Count the iterations and compute the value inside the loop: for (let k = 0; k < n; k++) { const ${i} = start + k * step; … }.`);
     return;
   }
-  if (!d || !i || !boundNode || !counts || !t || !u) { L.error("L007", node, "This loop's bound cannot be checked.", tip); return; }
+  if (!d || !i || !boundNode || !counts || !t || !u) { L.error("L007", node, `This loop's bound cannot be checked.${note(L)}`, tip); return; }
   const writer = findWrite(node.body, i);
-  if (writer) { L.error("L007", writer, `The loop body changes '${i}', so its bound cannot be checked.`, tip); return; }
+  if (writer) { L.error("L007", writer, `The loop body changes '${i}', so its bound cannot be checked.${note(L)}`, tip); return; }
   L.scoped(() => {
     const counter = L.environment.numberType ?? "f64";
     const start = check(L, /** @type {AST.Expression} */ (d.init), counter, `'${i}'`);
-    if (!startOf(start)) { L.error("L007", /** @type {AST.Expression} */ (d.init), `'${i}' must start at an integer or a param for the loop's bound to be checked.`, tip); return; }
+    if (!startOf(start)) { L.error("L007", /** @type {AST.Expression} */ (d.init), `'${i}' must start at an integer or a param for the loop's bound to be checked.${note(L)}`, tip); return; }
     const name = L.declare(i, counter, "let");
     const mark = L.out.length;
     const cond = test(L, t);
-    if (L.out.length > mark) { L.error("L007", t, "This loop's test needs statements of its own.", tip); return; }
+    if (L.out.length > mark) { L.error("L007", t, `This loop's test needs statements of its own.${note(L)}`, tip); return; }
     const bound = boundOf(cond);
     if (!bound) {
       const b = cond.k === "op" ? cond.args[1] : null;
       if (b?.k === "load") {
         // A read-only member (a Definition API param such as $.n) could hold any number unless its Dialect declares it a size.
         const written = L.src.slice(boundNode.range[0], boundNode.range[1]);
-        L.error("L007", boundNode, `'${written}' is not declared a size, so it could hold any number and the loop might not end.`, L.environment.tips?.size ?? "Bound the loop by a constant or a list's length. A member can bound it only when the Dialect's author declares it a size, { value: \"f64\", size: true }; until then, count to a constant.");
-      } else L.error("L007", boundNode, "This loop's bound is not a constant, a param or a declared size.", tip);
+        L.error("L007", boundNode, `'${written}' is not declared a size, so it could hold any number and the loop might not end.${note(L)}`, L.environment.tips?.size ?? "Bound the loop by a constant or a list's length. A member can bound it only when the Dialect's author declares it a size, { value: \"f64\", size: true }; until then, count to a constant.");
+      } else L.error("L007", boundNode, `This loop's bound is not a constant, a param or a declared size.${note(L)}`, tip);
       return;
     }
     const step = L.capture(() => effect(L, u)).stmts;
@@ -241,7 +263,9 @@ function narrowsTo(node, start, cond) {
   const listNode = node.test?.type === "BinaryExpression" && node.test.right.type === "MemberExpression" ? node.test.right.object : null;
   if (!(b && b.k === "field" && b.name === "length" && b.of.k === "local" && listNode?.type === "Identifier")) return null;
   if (!(start.k === "num" && Number.isInteger(start.v) && start.v >= 0)) return null;
-  return findWrite(node.body, listNode.name) ? null : b.of.name;
+  // A mutable list (the CPU tier) is only narrowed where nothing in the body could shorten it, as the verifier holds.
+  const mutable = typeof b.of.t === "object" && "list" in b.of.t && b.of.t.mut === true;
+  return findWrite(node.body, listNode.name) || (mutable && mayShortenAst(node.body, listNode.name)) ? null : b.of.name;
 }
 
 /**
@@ -336,5 +360,7 @@ function returnStatement(L, node) {
  */
 export function inferredReturn(L, body, reported = false) {
   const all = terminates(body) || reported ? L.returns : [...L.returns, /** @type {Type} */ ("void")];
-  return all.reduce((a, b) => join(a, b));
+  // An empty list returned before its item type is known yields to a list return that knows it, in either order.
+  const pending = (/** @type {Type} */ t) => typeof t === "object" && "list" in t && t.list === "unknown";
+  return [...all.filter(pending), ...all.filter((t) => !pending(t))].reduce((a, b) => join(a, b));
 }

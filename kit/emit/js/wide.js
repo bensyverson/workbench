@@ -23,6 +23,7 @@
  * @property {Record<string, JsIntrinsic>} intrinsics
  * @property {Set<string>} prelude
  * @property {Map<string, string>} names  The author's locals the emitted code renames, because it owns the name.
+ * @property {((span: [number, number]) => string) | null} [at]  A CPU-tier Kernel's: the trap arguments for a node (`"name", start, end, line`); null for Bench, which counts nothing.
  */
 
 /** @param {Type} t */
