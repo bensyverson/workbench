@@ -127,6 +127,18 @@ test("a select can send each of its options a person can choose: its value attri
   assert.deepEqual(sent(`<select/>`), [], "a select with no option sends nothing");
 });
 
+// A person can leave a <select multiple> with nothing chosen (a second click with the modifier held), and its value
+// is then "": a state the single select never has. Found by the review of 15c2e8a (local/w009-verify/states1.mjs, M1).
+test("a select with multiple can also be left with nothing chosen, which sends the empty text", () => {
+  assert.deepEqual(sent(`<select multiple="multiple"><option value="a">A</option><option value="b">B</option></select>`), ["a", "b", ""]);
+  assert.deepEqual(sent(`<select MULTIPLE=""><option value="a">A</option></select>`), ["a", ""], "a boolean attribute, in any letter case");
+  assert.deepEqual(sent(`<select multiple="multiple"><option value="">none</option><option value="a">A</option></select>`), ["", "a"], "said once when an option's value is empty too");
+  // what must still hold: a single select never sends it, and one a person cannot change sends nothing
+  assert.deepEqual(sent(`<select><option value="a">A</option><option value="b">B</option></select>`), ["a", "b"]);
+  assert.deepEqual(sent(`<select multiple="multiple"/>`), [], "no option to choose or let go of");
+  assert.deepEqual(sent(`<select multiple="multiple" disabled="disabled"><option value="a">A</option></select>`), []);
+});
+
 test("a radio sends its value (\"on\" with none), a checkbox both bools", () => {
   assert.deepEqual(sent(`<input type="radio" value="hard"/>`), ["hard"]);
   assert.deepEqual(sent(`<input type="radio"/>`), ["on"]);

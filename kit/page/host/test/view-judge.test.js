@@ -132,6 +132,16 @@ test("finding 3: a bound select, radio or text input is judged by the values it 
   await refusedBoth({ markup: `<input id="x-a" type="radio" value="${long}" wb-control="title"/>` }, /^W009 .*40 characters/, /N012 .*40 characters/);
 });
 
+// Found by the review of 15c2e8a (local/w009-verify/states1.mjs, M1): the single select's states were all a
+// <select multiple> was judged at, and a person can leave one with nothing chosen.
+test("a select with multiple is also judged with nothing chosen: its value is then the empty text, which a choice refuses", async () => {
+  const none = { "x-a": { value: "" } };
+  await refusedBoth({ markup: `<select id="x-a" multiple="multiple" wb-control="mode"><option value="soft">s</option><option value="hard">h</option></select>`, person: none }, /^W009 .*<select wb-control="mode"> can send \{"value":""\}, which the host refuses: N012 .*'value' is ""/, /N012 .*'value' is ""/);
+  // what must still pass: the same options in a single select, and a multiple one whose Control takes the empty text
+  await takenBoth({ markup: `<select id="x-a" wb-control="mode" value="hard"><option value="soft">s</option><option value="hard">h</option></select>`, person: { "x-a": { value: "hard" } } });
+  await takenBoth({ markup: `<select id="x-a" multiple="multiple" wb-control="title"><option value="a">a</option></select>`, person: none });
+});
+
 // The fixture's grammar takes a number param with a min and a max only, so a param with options is judged here on the
 // host's event checks themselves (element-events.js), with the seams a session gives them stood in: the run's check
 // of a param input is kit/define's misfit against the record in force.

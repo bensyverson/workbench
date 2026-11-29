@@ -1,6 +1,6 @@
 // What a bound native input can send, read from its markup as a browser reads the element (issue wBZMvp). The render
 // check judges a view by the events its markup can send, and a bound input's value is a person's: so this lists every
-// state a person can put the element in (a select's options, a radio's value, each step of a range, a typed number's
+// state a person can put the element in (a select's options, and none of them where it is `multiple`, a radio's value, each step of a range, a typed number's
 // ends, a text as long as `maxlength` lets it be), each as the element the shell would read. The shell's own
 // `inputValue` and `clampInput` (gestures.js) then turn a state into what is sent: nothing here decides a value.
 
@@ -99,6 +99,9 @@ export function inputStates(node) {
       }
     };
     options(node.children);
+    // with `multiple` a person can let go of every option, and the select's value is then "" (the value of one with
+    // several chosen is its first's, so each option is still one state)
+    if ("multiple" in a && states.length && !states.some((s) => s.value === "")) states.push({ ...state(""), type: "select-multiple" });
     return { states, problem: null };
   }
   if (localName === "textarea" || TEXT_TYPES.includes(type)) return { states: [state(""), state(filler(maxLengthOf(a.maxlength) ?? UNLIMITED_TEXT))], problem: null };
