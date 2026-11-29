@@ -15,6 +15,16 @@
 
 Ben accepted the direction the same day ([Rulings](#rulings-ben-2026-11-29)); and nothing is open.
 
+> **Corrected 2026-11-29 by the prototype** (leaf `hGVLvu`, `aa8a6e2`; the builder's report). The contract was built as drafted and works in a browser on a two-package fixture (`examples/views`). Where the draft was wrong or silent:
+> - **A read cannot compute a list.** A loop that fills one is refused (U007, L012: the CPU tier's). A read's list is a state list, a literal or a Library result, so a view's geometry stays in state. A read may also be an optional of an allowed shape (null in the snapshot).
+> - **The frame rule was missing.** A view that declares a frame draws that frame's extent across its element's box, min at the top left. A stack depends on it and the host cannot check it. A stack needs 2-D frames with extents (S405, S256). A negative-scale edge mirrors the element, text included: open.
+> - **A Grip with `each` has several handles**, so each snapshot `grips` entry carries `index` (and `label`), and `wb-grip` takes `index`. A Grip takes an optional `frame` when a UI's views draw in more than one.
+> - **A view names a Control as its package declares it**; the host resolves the part's own keyed name.
+> - **`layoutOf` was not reused** (it places tiles by `place`, which retires); the layout tree is kit/compose's, with `tabs`, `split` and `stack` defined in kit/define so a package's UI can use them.
+> - **Generated views:** `controls`, `diagnostics`, `editor` and `text` are placed; `params`, `readouts`, `traces` and `state` show a note until the page's per-part column is taken apart (the build's work).
+> - **New codes sit in tables of their own** (`UI_VIEW_CODES`, `LAYOUT_CODES`, `PAGE_VIEW_CODES`) because tests pin the main tables' key lists; the build merges them.
+> - **Not served well yet:** a Grip's value math is still the four kinds, so a Grotesk handle with another gesture is a Control; a `wb-edit` or `wb-grip` rebuild reruns `init` (ruled: such values are params); a read that fails to lower is quiet until a snapshot is built.
+
 ## Why no picture vocabulary
 
 The inventory's answer 1: the kit already has a web view, as its escape hatch (`stage: { element, module }`). Its answer 3: most of the view code is the workbench's, and what the draft must decide is the picture vocabulary itself, "because a Draw list does cross a seam between packages".
