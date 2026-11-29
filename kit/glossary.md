@@ -38,6 +38,7 @@ The kit's terms, as ruled on 2026-11-23 ([nomenclature decision](../project/2026
 - **Render view**: a view whose module exports a pure `render(snapshot)` that returns markup. The kit's Shell puts it on the page, and the kit can run it without a browser.
 - **Shell**: the kit's one element for render views, `<wb-view>`. It updates the page in place, applies the frame rule and turns the markup's gesture attributes into the view's events.
 - **Target**: `param.<name>` or `arg.<address>`, what a Grip, a Control with `to`, a custom element's `wb-edit` or an action's edit changes.
+- **Named shape**: a data shape a Grammar declares under a name of its author's (`shapes: { <node>: <shape> }`), written wherever a kit shape name may be. It may hold itself, which is how one argument takes a tree; its depth is counted per name.
 - **Argument address**: one argument of one builder call: the call's Ref id, `:<i>`, and a path (`.<key>`, `[<i>]`).
 - **Write-back**: a release, an action's edits or an applied edit, written into the Program's text as literals, one undo step each.
 - **Runtime**: a package's runtime module (`defineRuntime`): its `clock`, `init` and `step`, plain JavaScript over the Dialect's state. Not a Runtime Lambda, which is lowered; a runtime is trusted and calls the Program's compiled lambdas.

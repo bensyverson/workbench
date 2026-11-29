@@ -41,6 +41,7 @@ export const DEFINE_CODES = Object.freeze({
   D033: "A runtime declaration defineRuntime refuses: not on a Grammar builder, a clock, init or step that is not a function, an unknown key, or an Event port without a whole positive max per step (or a max on a value port, on a port the Dialect lacks, or below an input's keepLast n)",
   D034: "A malformed files declaration (a Dialect's data files): not { <name>: { kind, path, note } }, a kind other than text, json or csv (an image is declared in images, with its file), a path that is missing or a .js module, no note, or a path two declarations name",
   D035: "A slot convention that declares tier: \"cpu\" in a space a glsl target accepts (the GLSL target cannot run the CPU tier)",
+  D036: "A named shape that holds itself with no way to stop (no value of it ends, or it is itself with no key or list in between), or a JavaScript shape object that holds itself",
 });
 
 /**

@@ -1,5 +1,6 @@
-// What the kit does today with a tree as an argument value (leaf DhdhAm, 2026-11-29).
-//   node local/shape-probes/today.js
+// What the kit does today with a tree as an argument value (leaf DhdhAm, 2026-11-29; section 5 added by leaf jA3o7s,
+// which built the named shape).
+//   node scripts/shape-probes/today.js
 // Each case prints what the kit answered. Nothing here is kept code.
 import { defineGrammar, DefinitionError, name, ref, data, oneOf, listOf, run, siteOf } from "../../kit/define/index.js";
 import { writeBack } from "../../kit/page/index.js";
@@ -36,7 +37,7 @@ show("1c. a construct that is its own parent", () => {
   defineGrammar(dialect, { root: "w", constructs: { w: { opens: [name()], slots: {} }, box: { parent: "box", opens: [data("string")], slots: {} } } });
   return "accepted";
 });
-show("1d. a shape named by a string, as the draft proposes (not built)", () => {
+show("1d. a shape named by a string, as the draft proposed (built by leaf jA3o7s)", () => {
   defineGrammar(dialect, { root: "w", shapes: { node: { items: listOf("node") } }, constructs: { w: { opens: [name()], slots: { tree: { kind: "decl", args: [data("node")], once: true } } } } });
   return "accepted";
 });
@@ -104,3 +105,27 @@ const flat = defineGrammar(dialect, { root: "w", constructs: { w: { opens: [name
 } } } });
 show("4a. a group inside itself, a leaf placed twice and a leaf placed nowhere", () => lines(flat("x").leaf("a", 1).leaf("orphan", 2).group("g", ["a", "h", "a"]).group("h", ["g"]).page("g").check()).join("; ") || "no diagnostics");
 show("4b. a misspelled node name", () => lines(flat("x").leaf("a", 1).group("g", ["aa"]).page("g").check()));
+
+// 5. The same tree under a named shape (`shapes: { node: … }`, grammars.js's gn and gd): section 2's cases again, on
+// the shape that says "and so on".
+const NAMED_HEAD = `import { gn as g, gd } from "${HERE}";\n`;
+/** @param {string} body */
+const namedOf = async (body) => ({ text: NAMED_HEAD + body, fn: (await import(`data:text/javascript;base64,${Buffer.from(NAMED_HEAD + body).toString("base64")}`)).default });
+const nlit = await namedOf(LITERAL);
+const nbuilt = run(nlit.fn);
+show("5a. the record of a nested literal under a named shape", () => JSON.stringify(nbuilt.record?.tree));
+show(`5b. siteOf(${DEEP}) under a named shape`, () => { const s = siteOf(/** @type {any} */ (nbuilt.record), DEEP); return s && { line: s.loc.start.line, path: s.path, value: s.value, min: s.min, max: s.max }; });
+show("5c. an override four levels down", () => run(nlit.fn, { args: { [DEEP.slice(4)]: 9 } }).record?.tree.items[1].items[1].items[0]);
+show("5d. an override out of the leaf's bounds", () => lines(run(nlit.fn, { args: { [DEEP.slice(4)]: 900 } }).diagnostics));
+show("5e. write-back four levels down", () => { const w = writeBack(nlit.text, /** @type {any} */ (nbuilt.record), DEEP, 9); return w.ok ? w.text.split("\n").filter((l) => l.includes("size: 9")).join("").trim() : `${w.code} ${w.message}`; });
+const NBAD = await namedOf(LITERAL.replace('style: "plain", size: 7', 'style: "plian", size: 7').replace("size: 5 }", 'size: "5" }'));
+show("5f. a misspelled ref and a wrong type, each four levels down", () => lines(run(NBAD.fn).diagnostics));
+const NFWD = await namedOf(LITERAL.replace('  .style("plain", { ink: "black" })\n', "").replace("] });\n", '] })\n  .style("plain", { ink: "black" });\n'));
+show("5g. a ref inside the tree to a name declared after it", () => lines(run(NFWD.fn).diagnostics).join("; ") || "no diagnostics");
+const DEEPER_BODY = LITERAL.replace('{ style: "plain", size: 5 }', '{ dir: "row", items: [{ style: "plain", size: 5 }] }');
+const NDEEPER = await namedOf(DEEPER_BODY);
+show("5h. one level deeper than section 2's shape allowed", () => lines(run(NDEEPER.fn).diagnostics).join("; ") || "no diagnostics");
+const NDEPTH = await namedOf(DEEPER_BODY.replace('g("d")', 'gd("d")'));
+show("5i. the same value where the shape says depth: 3", () => lines(run(NDEPTH.fn).diagnostics));
+const NSELF = await namedOf(`const a = { dir: "row", items: [] };\na.items.push(a);\nexport default ($) => g("d").tree(a);\n`);
+show("5j. a JavaScript value that holds itself", () => lines(run(NSELF.fn).diagnostics));

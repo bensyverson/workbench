@@ -191,7 +191,7 @@ export function lowerRecord(g, record) {
     for (const call of inst.calls) {
       const s = inst.construct.def.slots?.[call.slot];
       if (!s || s.kind !== "decl") continue;
-      const found = rematch(s.args, call.args).lambdas;
+      const found = rematch(s.args, call.args, g.def.shapes).lambdas;
       // A slot that declares a name tells its convention which entry it lowers by that name; a recordOf key wins.
       const declared = kindOf(s.args[0]) === "name" && typeof call.args[0] === "string" ? call.args[0] : undefined;
       // Lambdas that share a recordOf key (or have none) are told apart by their place among them, `[n]`;
@@ -260,7 +260,7 @@ export function lowerRecord(g, record) {
       const opened = Object.fromEntries(Object.entries(inst.rec).filter(([k]) => k !== "calls" && !inst.construct.children.some((c) => c.name === k)));
       const stateOf = (/** @type {string} */ n) => { const i = stateful.find((x) => x.name === n); return i ? finalState(i) : undefined; };
       let state = st.init(opened, { program: record, stateOf });
-      for (const r of rematch(argSpecs(inst.construct, inst.opens) ?? [], inst.opens.args).refs) {
+      for (const r of rematch(argSpecs(inst.construct, inst.opens) ?? [], inst.opens.args, g.def.shapes).refs) {
         const names = st.names?.[r.ns];
         if (!names) continue;
         const known = /** @type {string[]} */ (names(state));
@@ -269,7 +269,7 @@ export function lowerRecord(g, record) {
       for (const call of inst.calls) {
         const s = inst.construct.def.slots?.[call.slot];
         if (!s || s.kind !== "decl") continue;
-        for (const r of rematch(s.args, call.args).refs) {
+        for (const r of rematch(s.args, call.args, g.def.shapes).refs) {
           const names = st.names?.[r.ns];
           if (!names) continue;
           const known = /** @type {string[]} */ (names(state));
@@ -316,7 +316,7 @@ export function lowerRecord(g, record) {
     for (const call of [inst.opens, ...inst.calls]) {
       const specs = argSpecs(inst.construct, call);
       if (!specs) continue;
-      for (const r of rematch(specs, call.args).refs) {
+      for (const r of rematch(specs, call.args, g.def.shapes).refs) {
         if (!ns[r.ns]) continue;
         if (!known.has(r.ns)) known.set(r.ns, ns[r.ns](inst.rec, { program: record, stateOf }));
         const names = /** @type {string[]} */ (known.get(r.ns));

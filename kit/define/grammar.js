@@ -186,7 +186,7 @@ class Program {
     if (parent) noteCall(this, `${c.name} ${JSON.stringify(typeof args[0] === "string" ? args[0] : c.name)}`);
     else noteRoot(this, typeof args[0] === "string" ? `${c.name} '${args[0]}'` : c.name, at);
     const specs = /** @type {T.Tagged[]} */ (c.def.opens ?? []);
-    const { args: made, found: f } = matchArgs(specs, args);
+    const { args: made, found: f } = matchArgs(specs, args, this.g.def.shapes);
     /** @type {Record<string, unknown>} */
     const opened = {};
     specs.forEach((s, i) => { if (i < made.length) opened[openKey(s, i)] = made[i]; });
@@ -345,7 +345,7 @@ class Program {
       return;
     }
     // a record: "calls" construct numbers every call, a once slot's too (lower.js's instancesOf)
-    const over = overrideCall(this, tag, slot, s.once && c.def.record !== "calls" ? null : nth, s, given);
+    const over = overrideCall(this, tag, slot, s.once && c.def.record !== "calls" ? null : nth, s, given, this.g.def.shapes);
     const args = over ? over.args : given;
     const before = this.diagnostics.length;
     /** @type {Call} */
@@ -361,7 +361,7 @@ class Program {
       if (s.unit === "fn" && typeof src === "function") this.handed.push(r.src);
     } else {
       const specs = /** @type {T.Tagged[]} */ (s.args);
-      const m = matchArgs(specs, args);
+      const m = matchArgs(specs, args, this.g.def.shapes);
       m.found.errors = m.found.errors.filter((e) => !this.knockOn(e, inst, slot));
       for (const e of m.found.errors) Object.assign(e, valueNotLambda(e, args, slot));
       this.report(m.found.errors, `${what}, .${slot}${over?.addresses.length ? ` (the override of ${over.addresses.join(", ")})` : ""}`, at);

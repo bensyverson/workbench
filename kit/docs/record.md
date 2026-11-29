@@ -12,6 +12,7 @@ The record is what `.build()` returns. `environment`, `state.init` and conventio
 - **Children** are a list under the child construct's name, and **an empty list when there are none**. Test `record.table.length`, not `!record.table`.
 - **A `record: "calls"` construct keeps only `calls: [{ slot, args }]`**, in order, with no key per slot.
 - **A lambda appears as its source text.**
+- **A nested value appears as written.** An argument whose shape is a named one (the Grammar's `shapes`) is recorded as the literal the call held, nested as written: your keys, an omitted `"<key>?"` absent, a ref as the name, a lambda as its text. The kit adds no key, tag or id, and nothing says which named shape a value was matched as; if your code must tell two kinds of node apart, give each a key the other lacks. Lambdas inside it are numbered by their order in the call, not by their path.
 - **Unit slots and top-level bindings** go under `units: [{ name, kind, src, keyword? }]` (`keyword` is `"const"`, `"let"` or `"function"`). It lists every top-level helper, called or not, but only the constants a lambda reads. A constant's `src` is its value (`RINGS / 2 + 1` arrives as `"2.5"`), and a `function` declaration's `src` is rewritten as an arrow.
 
 ## The example Program's record

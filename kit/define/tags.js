@@ -59,7 +59,8 @@ export function ref(...a) {
 }
 /**
  * `data(shape, { min?, max?, whole?, as? })`: the bounds are a number shape's; a trailing plain object after the
- * shape is the options (a lone one is still the shape, unless it holds `as`, as before).
+ * shape is the options (a lone one is still the shape, unless it holds `as`, as before). On an entry of a Grammar's
+ * `shapes`, `{ depth }` bounds how deep that named shape nests.
  * @param {...unknown} a @returns {T.DataTag}
  */
 export function data(...a) {
@@ -86,8 +87,15 @@ export function rest(...a) {
 export const oneOf = (...of) => ({ [TAG]: "oneOf", of });
 /** @param {unknown} of @returns {T.RecordOfTag} */
 export const recordOf = (of) => ({ [TAG]: "recordOf", of });
-/** @param {unknown} of @returns {T.ListOfTag} */
-export const listOf = (of) => ({ [TAG]: "listOf", of });
+/**
+ * `listOf(shape, { min? })`: a trailing plain object after the shape is the options (a lone one is the shape, as with data()).
+ * @param {...unknown} a @returns {T.ListOfTag}
+ */
+export function listOf(...a) {
+  const opts = a.length > 1 && isOptions(a.at(-1)) ? /** @type {Record<string, unknown>} */ (a.at(-1)) : undefined;
+  const r = opts ? a.slice(0, -1) : a;
+  return { [TAG]: "listOf", of: r[0], count: r.length, opts };
+}
 
 /**
  * The helper's tag, or undefined for anything a helper did not make.

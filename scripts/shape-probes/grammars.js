@@ -22,3 +22,14 @@ export const g = defineGrammar(dialect, { root: "doc", constructs: { doc: { open
 export const row = (/** @type {unknown[]} */ ...items) => ({ dir: "row", items });
 export const column = (/** @type {unknown[]} */ ...items) => ({ dir: "column", items });
 export const box = (/** @type {string} */ style, /** @type {number} */ size) => ({ style, size });
+
+// The same tree under a named shape (the Grammar's `shapes`, built by leaf jA3o7s): `node` holds a list of itself, so
+// nothing is unrolled. `gd` is the same Grammar with `depth: 3` on the shape.
+/** @param {unknown} node */
+const named = (node) => defineGrammar(dialect, { root: "doc", shapes: { node }, constructs: { doc: { opens: [name()], slots: {
+  style: { kind: "decl", args: [name("style"), data({ ink: "string" })] },
+  tree: { kind: "decl", args: [data("node")], once: true },
+} } } });
+const node = oneOf(leaf, { dir: enumOf(["row", "column"]), "size?": size, items: listOf("node") });
+export const gn = named(node);
+export const gd = named(data(node, { depth: 3 }));

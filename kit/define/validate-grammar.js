@@ -1,15 +1,24 @@
-// defineGrammar's checks: every problem in a Grammar definition, collected (D001, D009–D011, D014, D015).
+// defineGrammar's checks: every problem in a Grammar definition, collected (D001, D009–D011, D014, D015, D036).
 
 import { didYouMean, an } from "./codes.js";
 import { checkKeys, listed } from "./types.js";
 import { TAG, isPlainObject, kindOf, describe, tagged } from "./tags.js";
 import { openKey } from "./record.js";
+import { eachTag, cannotStop } from "./validate-shapes.js";
+import { DEPTH_CEILING } from "./shapes.js";
 
 /** @import { Problem } from "./types.js" */
 /** @import * as T from "./define.js" */
 
+/**
+ * What a spec's check reads of the Grammar around it: the Dialect's slot conventions, the Grammar's shape names, and
+ * the shape objects the check is inside (one met again holds itself, D036).
+ * @typedef {{ conventions: string[], names: string[], inside: Set<object> }} Cx
+ */
+
 const GRAMMAR_KEYS = Object.freeze(["root", "constructs"]);
-const GRAMMAR_OPTIONAL = Object.freeze(["params"]);
+const GRAMMAR_OPTIONAL = Object.freeze(["params", "shapes"]);
+const IDENT = /^[A-Za-z_$][\w$]*$/;
 const CONSTRUCT_KEYS = Object.freeze(["opens", "parent", "required", "slots", "record", "state", "names", "rejected", "check"]);
 const SLOT_KEYS = Object.freeze(["kind", "args", "unit", "once", "required", "as", "check"]);
 const SLOT_KINDS = Object.freeze(["decl", "unit"]);
@@ -102,51 +111,26 @@ export function scopedNamespaces(cs) {
 }
 
 /**
- * Every ref() a spec list holds, at any depth (through opt, rest and data shapes), with the argument it sits in.
- * @param {unknown} spec @param {(ns: unknown) => void} found
+ * Every ref() a spec list holds, at any depth (through opt, rest, data shapes and shape names; validate-shapes.js's
+ * eachTag), with its options.
+ * @param {unknown} spec @param {Record<string, unknown>} shapes @param {(ref: { ns: unknown, opts: unknown }) => void} found
  */
-function refsIn(spec, found) {
-  if (Array.isArray(spec)) { spec.forEach((x) => refsIn(x, found)); return; }
-  const t = tagged(spec);
-  if (!t) { if (isPlainObject(spec)) Object.values(spec).forEach((x) => refsIn(x, found)); return; }
-  const any = /** @type {any} */ (t);
-  switch (t[TAG]) {
-    case "ref": found(any.ns); return;
-    case "opt": case "recordOf": case "listOf": case "oneOf": refsIn(any.of, found); return;
-    case "rest": refsIn(any.spec, found); return;
-    case "data": refsIn(any.shape, found);
-  }
-}
-
-/**
- * Every ref() spec a spec list holds, at any depth, as refsIn finds them, with its options.
- * @param {unknown} spec @param {(ref: { ns: unknown, opts: unknown }) => void} found
- */
-function refSpecsIn(spec, found) {
-  if (Array.isArray(spec)) { spec.forEach((x) => refSpecsIn(x, found)); return; }
-  const t = tagged(spec);
-  if (!t) { if (isPlainObject(spec)) Object.values(spec).forEach((x) => refSpecsIn(x, found)); return; }
-  const any = /** @type {any} */ (t);
-  switch (t[TAG]) {
-    case "ref": found({ ns: any.ns, opts: any.opts }); return;
-    case "opt": case "recordOf": case "listOf": case "oneOf": refSpecsIn(any.of, found); return;
-    case "rest": refSpecsIn(any.spec, found); return;
-    case "data": refSpecsIn(any.shape, found);
-  }
+function refsIn(spec, shapes, found) {
+  eachTag(spec, shapes, (t) => { if (t[TAG] === "ref") found({ ns: t.ns, opts: t.opts }); });
 }
 
 /**
  * The Grammar against its Dialect's seams (D031): a ref("in") names one of ports.in, so the Dialect must declare
  * some; the kit fills the in namespace, so no name("in"); every builder has .out, .in and .frame, so no slot or
  * child construct takes one of those names; a ref's kind asks for Event or value inputs, so only on ref("in").
- * @param {T.Dialect | null} dialect @param {Record<string, any>} cs @param {Set<string>} programNs @param {Problem[]} out
+ * @param {T.Dialect | null} dialect @param {Record<string, any>} cs @param {Record<string, unknown>} shapes @param {Set<string>} programNs @param {Problem[]} out
  */
-function checkSeams(dialect, cs, programNs, out) {
+function checkSeams(dialect, cs, shapes, programNs, out) {
   const inputs = dialect ? Object.keys(dialect.seams?.in ?? {}) : [];
   let noInputs = false;
   for (const [cn, c] of Object.entries(cs)) {
     const lists = [[["constructs", cn, "opens"], c.opens], ...Object.entries(isPlainObject(c.slots) ? c.slots : {}).map(([sn, s]) => [["constructs", cn, "slots", sn, "args"], /** @type {any} */ (s)?.args])];
-    for (const [path, specs] of lists) refSpecsIn(specs, (r) => {
+    for (const [path, specs] of lists) refsIn(specs, shapes, (r) => {
       const kind = isPlainObject(r.opts) ? r.opts.kind : undefined;
       if (r.ns === INPUTS_NS && !inputs.length && dialect && !noInputs) {
         noInputs = true;
@@ -165,9 +149,9 @@ function checkSeams(dialect, cs, programNs, out) {
 /**
  * name()'s `within`: a construct that is the declaring one or an ancestor of it, one scope per namespace, and
  * every ref into a scoped namespace inside an instance of its `within` construct (D011).
- * @param {Record<string, any>} cs @param {Problem[]} out
+ * @param {Record<string, any>} cs @param {Record<string, unknown>} shapes @param {Problem[]} out
  */
-function checkWithin(cs, out) {
+function checkWithin(cs, shapes, out) {
   const names = Object.keys(cs);
   /** @type {Map<string, { within: unknown, cn: string }>} */
   const first = new Map();
@@ -188,7 +172,7 @@ function checkWithin(cs, out) {
   for (const [cn, c] of Object.entries(cs)) {
     const enclosing = [cn, ...ancestors(cs, cn)];
     const where = [[["constructs", cn, "opens"], c.opens], ...Object.entries(isPlainObject(c.slots) ? c.slots : {}).map(([sn, s]) => [["constructs", cn, "slots", sn, "args"], /** @type {any} */ (s)?.args])];
-    for (const [path, specs] of where) refsIn(specs, (ns) => {
+    for (const [path, specs] of where) refsIn(specs, shapes, ({ ns }) => {
       const w = typeof ns === "string" ? scoped.get(ns) : undefined;
       if (typeof ns === "string" && w !== undefined && cs[w] && !enclosing.includes(w)) out.push({ code: "D011", path, message: `construct '${cn}': ref("${ns}") stands outside every ${w}, but ${an(ns)} is unique only within one ${w} (name("${ns}", { within: "${w}" })), so it would name no ${ns}.`, tip: `move the ref into '${w}' or a construct under it, or declare name("${ns}") without within` });
     });
@@ -210,7 +194,11 @@ export function validateGrammar(dialect, def) {
   /** @type {Record<string, any>} */
   const cs = Object.fromEntries(Object.entries(raw).filter(([, c]) => isPlainObject(c)));
   const names = Object.keys(cs);
-  const conventions = dialect ? Object.keys(dialect.def.slots ?? {}) : [];
+  /** @type {Record<string, unknown>} */
+  const shapes = isPlainObject(def.shapes) ? def.shapes : {};
+  /** @type {Cx} */
+  const cx = { conventions: dialect ? Object.keys(dialect.def.slots ?? {}) : [], names: Object.keys(shapes), inside: new Set() };
+  checkShapes(def.shapes, shapes, cx, out);
 
   if ("root" in def) {
     if (typeof def.root !== "string" || !cs[def.root]) out.push({ code: "D010", path: ["root"], message: `root ${describe(def.root)} is not a construct.${typeof def.root === "string" ? didYouMean(def.root, names) : ""}`, tip: `root: one of ${listed(names)}` });
@@ -235,9 +223,9 @@ export function validateGrammar(dialect, def) {
     }
     if (PROBES.includes(cn)) out.push({ code: "D018", path, message: `construct '${cn}' takes a name that runtimes and test libraries probe on every object (${listed([...PROBES])}); its method could never be called.`, tip: `rename '${cn}'` });
     if (c.opens !== undefined) {
-      checkSpecs(c.opens, conventions, [...path, "opens"], `construct '${cn}', opens`, out);
+      checkSpecs(c.opens, cx, [...path, "opens"], `construct '${cn}', opens`, out);
       if (Array.isArray(c.opens)) c.opens.forEach((/** @type {unknown} */ spec, /** @type {number} */ i) => {
-        if (holdsLambda(spec)) out.push({ code: "D019", path: [...path, "opens", i], message: `construct '${cn}', opens, argument ${i + 1}: a lambda in an opening is not built yet; only a slot's lambdas are lowered.`, tip: `put the lambda in a decl slot of '${cn}'` });
+        if (holdsLambda(spec, shapes)) out.push({ code: "D019", path: [...path, "opens", i], message: `construct '${cn}', opens, argument ${i + 1}: a lambda in an opening is not built yet; only a slot's lambdas are lowered.`, tip: `put the lambda in a decl slot of '${cn}'` });
         // the record keeps one value per opening key, so a rest tail there would keep only its first value
         else if (tagged(spec)?.[TAG] === "rest") out.push({ code: "D019", path: [...path, "opens", i], message: `construct '${cn}', opens, argument ${i + 1}: rest() in an opening is not built yet; an opening argument is one value under one record key.`, tip: `put the values in a decl slot of '${cn}' that takes rest(…)` });
       });
@@ -277,13 +265,13 @@ export function validateGrammar(dialect, def) {
     for (const [sn, s] of Object.entries(c.slots)) {
       if (KIT_METHODS.includes(sn)) out.push({ code: "D010", path: [...path, "slots", sn], message: `slot '${cn}.${sn}' takes the name of a method every builder has.`, tip: `rename it; ${listed([...KIT_METHODS])} are the kit's` });
       if (PROBES.includes(sn)) out.push({ code: "D018", path: [...path, "slots", sn], message: `slot '${cn}.${sn}' takes a name that runtimes and test libraries probe on every object (${listed([...PROBES])}); the method could never be called.`, tip: `rename it` });
-      checkSlot(s, conventions, [...path, "slots", sn], `slot '${cn}.${sn}'`, out);
+      checkSlot(s, cx, [...path, "slots", sn], `slot '${cn}.${sn}'`, out);
     }
   }
 
   for (const cn of names) collideKeys(cs, cn, cn === def.root, out);
-  checkWithin(cs, out);
-  checkSeams(dialect, cs, programNs, out);
+  checkWithin(cs, shapes, out);
+  checkSeams(dialect, cs, shapes, programNs, out);
 
   // The slot that declares the Program's params: a root decl slot whose first argument is the param's name and
   // whose second is its declaration (its `value` the default a build-time read gets).
@@ -310,24 +298,41 @@ export function validateGrammar(dialect, def) {
 }
 
 /**
- * Whether an argument spec is or holds a lambda (through opt, rest and data shapes).
- * @param {unknown} spec
+ * Whether an argument spec is or holds a lambda (through opt, rest, data shapes and shape names).
+ * @param {unknown} spec @param {Record<string, unknown>} shapes
  * @returns {boolean}
  */
-function holdsLambda(spec) {
-  if (Array.isArray(spec)) return spec.some(holdsLambda);
-  const t = tagged(spec);
-  if (!t) return isPlainObject(spec) && Object.values(spec).some(holdsLambda);
-  switch (t[TAG]) {
-    case "lambda": return true;
-    case "opt": return holdsLambda(/** @type {any} */ (t).of);
-    case "rest": return holdsLambda(/** @type {any} */ (t).spec);
-    case "data": return holdsLambda(/** @type {any} */ (t).shape);
-    case "oneOf": return holdsLambda(/** @type {any} */ (t).of);
-    case "recordOf": case "listOf": return holdsLambda(/** @type {any} */ (t).of);
-    default: return false;
+function holdsLambda(spec, shapes) {
+  let held = false;
+  eachTag(spec, shapes, (t) => { if (t[TAG] === "lambda") held = true; });
+  return held;
+}
+
+/**
+ * The Grammar's `shapes`: an object of shapes, each under an identifier that is not a kit shape name (D011); each a
+ * shape, or `data(shape, { depth })` with a whole depth up to the kit's ceiling, on a shape that holds itself (D011);
+ * and none that cannot stop (D036, validate-shapes.js).
+ * @param {unknown} given  the key as written @param {Record<string, unknown>} shapes @param {Cx} cx @param {Problem[]} out
+ */
+function checkShapes(given, shapes, cx, out) {
+  if (given !== undefined && !isPlainObject(given)) out.push({ code: "D011", path: ["shapes"], message: `shapes must be an object of shapes, each under a name of yours, not ${describe(given)}.`, tip: 'shapes: { <node>: { <field>: "number", "<inside>?": listOf("<node>") } }' });
+  for (const [n, entry] of Object.entries(shapes)) {
+    const path = ["shapes", n];
+    if (SHAPE_NAMES.includes(n)) out.push({ code: "D011", path, message: `shape '${n}': '${n}' is a kit shape name, so a shape of yours cannot take it.`, tip: `rename it; ${listed([...SHAPE_NAMES])} are the kit's` });
+    else if (!IDENT.test(n)) out.push({ code: "D011", path, message: `shape '${n}': '${n}' is not an identifier, and a shape name is one.`, tip: "use letters, digits, _ and $, not starting with a digit" });
+    checkShape(entry, cx, path, `shape '${n}'`, out, true);
+  }
+  // a kit name is refused above; left in, a "number" inside it would read as the shape holding itself
+  const { problems, recursive } = cannotStop(Object.fromEntries(Object.entries(shapes).filter(([n]) => !SHAPE_NAMES.includes(n))));
+  out.push(...problems);
+  for (const [n, entry] of Object.entries(shapes)) {
+    const depth = /** @type {any} */ (tagged(entry)?.[TAG] === "data" ? /** @type {T.DataTag} */ (entry).opts : undefined)?.depth;
+    if (validDepth(depth) && !recursive.has(n)) out.push({ code: "D011", path: ["shapes", n], message: `shape '${n}' does not hold itself, so depth means nothing on it.`, tip: `remove depth, or hold "${n}" inside it: "<key>?": listOf("${n}")` });
   }
 }
+
+/** Whether a shapes entry's depth is one the kit takes: a whole number from 1 to the ceiling. @param {unknown} d */
+const validDepth = (d) => typeof d === "number" && Number.isInteger(d) && d >= 1 && d <= DEPTH_CEILING;
 
 /**
  * D017: two things of one construct that the record would put under one key. The keys are the opening
@@ -359,9 +364,9 @@ function collideKeys(cs, cn, isRoot, out) {
 }
 
 /**
- * @param {unknown} s @param {string[]} conventions @param {Array<string | number>} path @param {string} where @param {Problem[]} out
+ * @param {unknown} s @param {Cx} cx @param {Array<string | number>} path @param {string} where @param {Problem[]} out
  */
-function checkSlot(s, conventions, path, where, out) {
+function checkSlot(s, cx, path, where, out) {
   if (!isPlainObject(s)) { out.push({ code: "D014", path, message: `${where} must be an object with a kind.`, tip: `{ kind: "decl", args: [ … ] }` }); return; }
   checkKeys(s, SLOT_KEYS, [], path, where, out);
   if (typeof s.kind !== "string" || !SLOT_KINDS.includes(s.kind)) {
@@ -369,7 +374,7 @@ function checkSlot(s, conventions, path, where, out) {
   }
   if (s.kind === "decl") {
     if (s.args === undefined) out.push({ code: "D011", path, message: `${where}: a decl slot needs args.`, tip: "args: [ … ]" });
-    else checkSpecs(s.args, conventions, [...path, "args"], `${where}, args`, out);
+    else checkSpecs(s.args, cx, [...path, "args"], `${where}, args`, out);
   }
   if (s.kind === "unit" && s.unit !== "fn" && s.unit !== "const") out.push({ code: "D011", path: [...path, "unit"], message: `${where}: a unit slot's unit must be "fn" or "const", not ${describe(s.unit)}.`, tip: `unit: "fn"` });
   for (const k of ["once", "required"]) if (s[k] !== undefined && typeof s[k] !== "boolean") out.push({ code: "D011", path: [...path, k], message: `${where}: ${k} must be true or false.`, tip: `${k}: true` });
@@ -378,39 +383,40 @@ function checkSlot(s, conventions, path, where, out) {
 }
 
 /**
- * @param {unknown} specs @param {string[]} conventions @param {Array<string | number>} path @param {string} where @param {Problem[]} out
+ * @param {unknown} specs @param {Cx} cx @param {Array<string | number>} path @param {string} where @param {Problem[]} out
  */
-function checkSpecs(specs, conventions, path, where, out) {
+function checkSpecs(specs, cx, path, where, out) {
   if (!Array.isArray(specs)) { out.push({ code: "D011", path, message: `${where} must be a list of argument specs.`, tip: `[name("table"), data("number")]` }); return; }
   specs.forEach((spec, i) => {
     const k = kindOf(spec);
     if ((k === "opt" || k === "rest") && i !== specs.length - 1 && !(k === "opt" && specs.slice(i + 1).every((x) => kindOf(x) === "opt" || kindOf(x) === "rest"))) {
       out.push({ code: "D015", path, message: `${where}, argument ${i + 1}: ${k}() must come last${k === "opt" ? " (only other optional arguments may follow it)" : ""}.`, tip: `move ${k}(…) to the end` });
     }
-    checkSpec(spec, conventions, path, `${where}, argument ${i + 1}`, out, false);
+    checkSpec(spec, cx, path, `${where}, argument ${i + 1}`, out, false);
   });
 }
 
 /**
- * @param {unknown} spec @param {string[]} conventions @param {Array<string | number>} path @param {string} where @param {Problem[]} out @param {boolean} inner
+ * @param {unknown} spec @param {Cx} cx @param {Array<string | number>} path @param {string} where @param {Problem[]} out @param {boolean} inner
  */
-function checkSpec(spec, conventions, path, where, out, inner) {
+function checkSpec(spec, cx, path, where, out, inner) {
   const bad = (/** @type {string} */ m, /** @type {string} */ tip) => out.push({ code: "D011", path, message: `${where}: ${m}`, tip });
   const s = tagged(spec);
+  if (s?.[TAG] === "data" && isPlainObject(s.opts) && "depth" in s.opts) { bad(DEPTH_ELSEWHERE, DEPTH_TIP); return; }
   if (s && "opts" in s && s.opts !== undefined) {
     const keys = SPEC_OPTIONS[/** @type {string} */ (s[TAG])] ?? ["as"];
     const o = s.opts;
-    if (!(isPlainObject(o) && Object.keys(o).every((key) => keys.includes(key)) && (!("as" in o) || typeof s.as === "string"))) {
+    if (!(isPlainObject(o) && Object.keys(o).every((key) => keys.includes(key)) && (!("as" in o) || typeof /** @type {any} */ (s).as === "string"))) {
       bad(`${String(s[TAG])}()'s last argument may only be { ${keys.join(", ")} }, each optional; as is the record key, a string.`,s[TAG] === "name" ? `name("flow", { within: "account" })` : `ref("table", { as: "from" })`);
     }
   }
   switch (s?.[TAG]) {
     case "name": if (s.count > 1 || (s.ns !== undefined && typeof s.ns !== "string")) bad("name() takes at most one namespace string.", `name("table") or name()`); return;
     case "ref": if (s.count !== 1 || typeof s.ns !== "string") bad("ref() takes the namespace it refers to, as one string.", `ref("table")`); return;
-    case "lambda": checkLambda(s.convention, s.count, conventions, path, where, out); return;
+    case "lambda": checkLambda(s.convention, s.count, cx.conventions, path, where, out); return;
     case "data":
       if (s.count !== 1) bad(s.count === 0 ? "data() has no shape." : "data() takes one shape.", `data("number"), data({ value: "number" }) or data(oneOf(…))`);
-      else { checkShape(s.shape, conventions, path, where, out); checkBounds(s, path, where, out); }
+      else { checkShape(s.shape, cx, path, where, out); checkBounds(s, path, where, out); }
       return;
     case "opt": case "rest": {
       const of = s[TAG] === "opt" ? /** @type {T.OptTag} */ (s).of : /** @type {T.RestTag} */ (s).spec;
@@ -418,7 +424,7 @@ function checkSpec(spec, conventions, path, where, out, inner) {
       else if (s[TAG] === "rest" && /** @type {T.RestTag} */ (s).count !== 1) bad("rest() takes one argument spec.", `rest(data("string"))`);
       else if (s[TAG] === "rest" && isPlainObject(s.opts) && s.opts.min !== undefined && !(typeof s.opts.min === "number" && Number.isInteger(s.opts.min) && s.opts.min >= 1)) bad(`rest()'s min must be a whole number of at least 1, not ${describe(s.opts.min)}.`, `rest(data("string"), { min: 1 })`);
       else if (kindOf(of) === "name") bad(`${s[TAG]}(name()) would declare a name only sometimes.`, "declare names with a required name() argument");
-      else checkSpec(of, conventions, path, where, out, true);
+      else checkSpec(of, cx, path, where, out, true);
       return;
     }
   }
@@ -465,36 +471,73 @@ function checkBounds(s, path, where, out) {
   if (o.whole === true && first > last) bad(`no whole number lies between its ${lo[0]} ${lo[1]} and its ${hi[0]} ${hi[1]}, so no value fits.`, "widen the bounds to include an integer, or drop whole");
 }
 
+const DEPTH_ELSEWHERE = "depth is set where the shape is declared: only an entry of the Grammar's shapes takes it.";
+const DEPTH_TIP = "shapes: { <node>: data(<shape>, { depth: <max> }) }, then data(\"<node>\") here";
+
 /**
- * A data shape: a shape name, an object of shapes (keys may end in `?`), oneOf, enumOf, recordOf, listOf, ref, lambda,
- * and data("number", { bounds }).
- * @param {unknown} shape @param {string[]} conventions @param {Array<string | number>} path @param {string} where @param {Problem[]} out
+ * A data shape: a shape name (the kit's, or one the Grammar's shapes declare), an object of shapes (keys may end in
+ * `?`), oneOf, enumOf, recordOf, listOf, ref, lambda, and data("number", { bounds }). A shape object met inside itself
+ * is D036 and is not entered again. `entry`: the shape is an entry of the Grammar's shapes, where data() takes `depth`.
+ * @param {unknown} shape @param {Cx} cx @param {Array<string | number>} path @param {string} where @param {Problem[]} out @param {boolean} [entry]
  */
-function checkShape(shape, conventions, path, where, out) {
+function checkShape(shape, cx, path, where, out, entry = false) {
   const bad = (/** @type {string} */ m, /** @type {string} */ tip) => out.push({ code: "D011", path, message: `${where}: ${m}`, tip });
+  const forms = `use ${listed([...SHAPE_NAMES])}, a name the Grammar's shapes declare, an object of shapes, oneOf, enumOf, recordOf, listOf, ref or lambda`;
   if (typeof shape === "string") {
-    if (!SHAPE_NAMES.includes(shape)) bad(`'${shape}' is not a shape name.${didYouMean(shape, SHAPE_NAMES)}`, `use ${listed([...SHAPE_NAMES])}, an object of shapes, oneOf, enumOf, recordOf, listOf, ref or lambda`);
+    if (!SHAPE_NAMES.includes(shape) && !cx.names.includes(shape)) bad(`'${shape}' is not a shape name.${didYouMean(shape, [...SHAPE_NAMES, ...cx.names])}`, forms);
     return;
   }
-  if (isPlainObject(shape)) { for (const [key, v] of Object.entries(shape)) checkShape(v, conventions, path, `${where}, key '${key}'`, out); return; }
+  if (shape === null || typeof shape !== "object") { bad(`${describe(shape)} is not a shape.`, forms); return; }
+  if (cx.inside.has(shape)) {
+    out.push({ code: "D036", path, message: `${where}: this shape object holds itself.`, tip: 'declare it in shapes and name it: shapes: { <node>: { …, "<key>?": listOf("<node>") } }, then data("<node>")' });
+    return;
+  }
+  cx.inside.add(shape);
+  checkShapeParts(shape, cx, path, where, out, entry, bad, forms);
+  cx.inside.delete(shape);
+}
+
+/**
+ * checkShape, for a shape that is an object or a helper's value and is not inside itself.
+ * @param {object} shape @param {Cx} cx @param {Array<string | number>} path @param {string} where @param {Problem[]} out @param {boolean} entry
+ * @param {(m: string, tip: string) => void} bad @param {string} forms
+ */
+function checkShapeParts(shape, cx, path, where, out, entry, bad, forms) {
+  if (isPlainObject(shape)) { for (const [key, v] of Object.entries(shape)) checkShape(v, cx, path, `${where}, key '${key}'`, out); return; }
   const s = tagged(shape);
   switch (s?.[TAG]) {
     case "oneOf":
       if (s.of.length < 2) bad("oneOf() needs at least two shapes.", "oneOf(a, b, …)");
-      for (const x of s.of) checkShape(x, conventions, path, where, out);
+      for (const x of s.of) checkShape(x, cx, path, where, out);
       return;
     case "enum":
       if (!(Array.isArray(s.values) && s.values.length > 0 && s.values.every((v) => typeof v === "string" || typeof v === "number"))) bad("enumOf() takes a non-empty list of strings or numbers.", `enumOf(["a", "b"])`);
       return;
-    case "recordOf": case "listOf": checkShape(s.of, conventions, path, where, out); return;
-    case "ref": if (s.count !== 1 || typeof s.ns !== "string") bad("ref() takes the namespace it refers to, as one string.", `ref("table")`); return;
-    case "lambda": checkLambda(s.convention, s.count, conventions, path, where, out); return;
-    case "data":
-      // a bounded number inside a shape: data("number", { min: 0 }); a key inside a shape has no record key
-      if (s.count !== 1) bad(s.count === 0 ? "data() has no shape." : "data() takes one shape.", `data("number", { min: 0 })`);
-      else if (s.opts !== undefined && !(isPlainObject(s.opts) && Object.keys(s.opts).every((k) => BOUNDS.includes(k)))) bad(`data() inside a shape takes only { ${BOUNDS.join(", ")} }: a value inside a shape has no record key of its own.`, `data("number", { min: 0 })`);
-      else { checkShape(s.shape, conventions, path, where, out); checkBounds(s, path, where, out); }
+    case "recordOf": checkShape(s.of, cx, path, where, out); return;
+    case "listOf": {
+      const o = s.opts;
+      if (s.count !== 1) bad(s.count === 0 ? "listOf() has no shape." : "listOf() takes one shape.", `listOf("string")`);
+      else if (o !== undefined && !(isPlainObject(o) && Object.keys(o).every((k) => k === "min"))) bad("listOf()'s last argument may only be { min }, the fewest items the list takes.", `listOf("string", { min: 1 })`);
+      else if (isPlainObject(o) && o.min !== undefined && !(typeof o.min === "number" && Number.isInteger(o.min) && o.min >= 1)) bad(`listOf()'s min must be a whole number of at least 1, not ${describe(o.min)}.`, `listOf("string", { min: 1 })`);
+      if (s.count >= 1) checkShape(s.of, cx, path, where, out);
       return;
+    }
+    case "ref": if (s.count !== 1 || typeof s.ns !== "string") bad("ref() takes the namespace it refers to, as one string.", `ref("table")`); return;
+    case "lambda": checkLambda(s.convention, s.count, cx.conventions, path, where, out); return;
+    case "data": {
+      // a bounded number inside a shape: data("number", { min: 0 }); a key inside a shape has no record key
+      const takes = entry ? [...BOUNDS, "depth"] : BOUNDS;
+      const o = s.opts;
+      if (s.count !== 1) bad(s.count === 0 ? "data() has no shape." : "data() takes one shape.", `data("number", { min: 0 })`);
+      else if (!entry && isPlainObject(o) && "depth" in o) bad(DEPTH_ELSEWHERE, DEPTH_TIP);
+      else if (o !== undefined && !(isPlainObject(o) && Object.keys(o).every((k) => takes.includes(k)))) bad(`data() ${entry ? "on a shapes entry" : "inside a shape"} takes only { ${takes.join(", ")} }: a value inside a shape has no record key of its own.`, `data("number", { min: 0 })`);
+      else {
+        if (isPlainObject(o) && o.depth !== undefined && !validDepth(o.depth)) bad(`depth must be a whole number from 1 to ${DEPTH_CEILING} (the kit's limit), not ${describe(o.depth)}.`, `data(<shape>, { depth: <max> })`);
+        checkShape(s.shape, cx, path, where, out);
+        checkBounds(s, path, where, out);
+      }
+      return;
+    }
   }
-  bad(`${describe(shape)} is not a shape.`,`use ${listed([...SHAPE_NAMES])}, an object of shapes, oneOf, enumOf, recordOf, listOf, ref or lambda`);
+  bad(`${describe(shape)} is not a shape.`, forms);
 }

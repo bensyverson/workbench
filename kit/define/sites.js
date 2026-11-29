@@ -7,6 +7,7 @@
 // instancesOf), so nothing here needs a lambda.
 
 import { TAG, tagged } from "./tags.js";
+import { branchOf } from "./shapes.js";
 import { instancesOf } from "./lower.js";
 import { instanceName, matchArgs } from "./record.js";
 
@@ -47,7 +48,8 @@ export function parseAddress(address) {
 
 /**
  * A site: where the builder made the call, the argument and path, its value in the record, its Grammar bounds
- * (`min`, `max`, `whole` of a number shape), and how many calls the record holds at that one place, with the records
+ * (`min`, `max`, `above`, `below`, `whole` of a number shape, found through a `oneOf` by the branch the value took and
+ * through a shape name), and how many calls the record holds at that one place, with the records
  * of the composition it was built in (more than one: a call in a loop or a helper called twice, also one that makes
  * two parts, whose argument is not one value). A param's site is its declaration's
  * call, with the param's own bounds, its `value` the path. `slot` is the call's slot (the method the text calls), and
@@ -55,7 +57,7 @@ export function parseAddress(address) {
  * with that argument overridden (`run(fn, { args })`) or a param's value (`run(fn, { values })`), whose text still holds the
  * value before the override. `callArgs` is the call's arguments as the text holds them, each override undone: what write-back
  * compares the call's other literals with, so a call that moved onto a neighbor is found.
- * @typedef {{ file: string, loc: Loc, after?: true, slot: string, arg: number, path: Array<string | number>, value: unknown, source: unknown, callArgs: unknown[], calls: number, min?: number, max?: number, whole?: boolean, param?: string }} Site
+ * @typedef {{ file: string, loc: Loc, after?: true, slot: string, arg: number, path: Array<string | number>, value: unknown, source: unknown, callArgs: unknown[], calls: number, min?: number, max?: number, above?: number, below?: number, whole?: boolean, param?: string }} Site
  */
 
 /**
@@ -85,29 +87,55 @@ function specAt(specs, i) {
 
 /**
  * The bounds at a path into a spec: a data tag's shape walked by the path, and the number shape's options it ends on.
- * A path that ends on a list (of numbers, or of lists of them) takes its element's bounds, which hold per component:
- * a translate Grip on a position clamps each coordinate.
- * @param {unknown} spec @param {Array<string | number>} path @returns {{ min?: number, max?: number, whole?: boolean }}
+ * A shape name is the shape the Grammar declares under it, and a `oneOf` is the branch the value there took, so the
+ * walk follows the argument's value down the path. A path that ends on a list (of numbers, or of lists of them) takes
+ * its element's bounds, which hold per component: a translate Grip on a position clamps each coordinate.
+ * @param {unknown} spec @param {Array<string | number>} path @param {unknown} value  the argument, as the record holds it
+ * @param {Record<string, unknown>} [shapes]  the Grammar's named shapes
+ * @returns {{ min?: number, max?: number, above?: number, below?: number, whole?: boolean }}
  */
-function boundsAt(spec, path) {
+function boundsAt(spec, path, value, shapes) {
   /** @type {any} */
   let s = spec;
+  /** @type {any} */
+  let v = value;
   /** @type {Record<string, any> | undefined} */
   let opts;
+  // the names resolved at this place: a list of a shape that is a list of itself has no element to end on
+  let named = new Set();
   const rest = [...path];
   for (;;) {
+    if (typeof s === "string" && shapes && Object.hasOwn(shapes, s)) {
+      if (named.has(s)) return {};
+      named.add(s);
+      opts = undefined;
+      s = shapes[s];
+      continue;
+    }
     const t = /** @type {any} */ (tagged(s));
     if (t?.[TAG] === "data") { opts = t.opts; s = t.shape; continue; }
     if (t?.[TAG] === "opt") { s = t.of; continue; }
-    if (!rest.length && t?.[TAG] === "listOf") { opts = undefined; s = t.of; continue; }
+    if (t?.[TAG] === "oneOf") {
+      const taken = branchOf(t.of, v, shapes);
+      if (taken === undefined) return {};
+      opts = undefined;
+      s = taken;
+      continue;
+    }
+    if (!rest.length && t?.[TAG] === "listOf") { opts = undefined; s = t.of; v = Array.isArray(v) ? v[0] : undefined; continue; }
     if (!rest.length) break;
     const key = /** @type {string | number} */ (rest.shift());
     opts = undefined;
+    named = new Set();
+    v = v !== null && typeof v === "object" ? v[key] : undefined;
     if (t?.[TAG] === "listOf" || t?.[TAG] === "recordOf") s = t.of;
     else if (s !== null && typeof s === "object" && !t) s = s[key] ?? s[`${key}?`];
     else return {};
   }
-  return opts ? { ...(typeof opts.min === "number" ? { min: opts.min } : {}), ...(typeof opts.max === "number" ? { max: opts.max } : {}), ...(opts.whole === true ? { whole: true } : {}) } : {};
+  if (!opts) return {};
+  const o = opts;
+  const numbers = Object.fromEntries(["min", "max", "above", "below"].filter((k) => typeof o[k] === "number").map((k) => [k, o[k]]));
+  return { ...numbers, ...(o.whole === true ? { whole: true } : {}) };
 }
 
 /** A value at a path, or undefined. @param {unknown} v @param {Array<string | number>} path */
@@ -151,7 +179,7 @@ export function siteOf(record, target) {
   if (value === undefined && a.path.length) return null;
   const replaced = REPLACED.get(record);
   const source = replaced?.has(argKey(a)) ? at(replaced.get(argKey(a)), a.path) : value;
-  return { file: call.at.file, loc: call.at.loc, ...(call.at.after ? { after: call.at.after } : {}), slot: call.slot, arg: a.arg, path: a.path, value, source, callArgs: call.args.map((/** @type {unknown} */ v, /** @type {number} */ i) => (replaced?.has(argKey({ ...a, arg: i })) ? replaced.get(argKey({ ...a, arg: i })) : v)), calls: count(call.at), ...boundsAt(specAt(s.args, a.arg), a.path) };
+  return { file: call.at.file, loc: call.at.loc, ...(call.at.after ? { after: call.at.after } : {}), slot: call.slot, arg: a.arg, path: a.path, value, source, callArgs: call.args.map((/** @type {unknown} */ v, /** @type {number} */ i) => (replaced?.has(argKey({ ...a, arg: i })) ? replaced.get(argKey({ ...a, arg: i })) : v)), calls: count(call.at), ...boundsAt(specAt(s.args, a.arg), a.path, call.args[a.arg], g.def.shapes) };
 }
 
 /**
@@ -259,9 +287,10 @@ export function withOverrides(overrides, fn) {
  * @param {object} program  the Program (grammar.js) @param {string} tag  the instance's tag so far
  * @param {string} slot @param {number | null} n  the call's index among its slot's calls, as its Ref id has it; null for a once slot
  * @param {Record<string, any>} s  the slot's definition @param {unknown[]} args  the arguments the text gives
+ * @param {Record<string, unknown>} [shapes]  the Grammar's named shapes
  * @returns {{ args: unknown[], addresses: string[], made(call: object): void } | null}
  */
-export function overrideCall(program, tag, slot, n, s, args) {
+export function overrideCall(program, tag, slot, n, s, args, shapes) {
   const o = overriding;
   if (!o) return null;
   let met = o.programs.get(program);
@@ -279,7 +308,7 @@ export function overrideCall(program, tag, slot, n, s, args) {
   if (hits.length && s.kind === "decl") {
     // the arguments as the record holds them (lambdas as text): what an address's path is read against, and what
     // the text held, which the record keeps (REPLACED) so a preview's site still says it
-    let held = matchArgs(s.args, args).args;
+    let held = matchArgs(s.args, args, shapes).args;
     for (const w of hits) {
       let next;
       try {

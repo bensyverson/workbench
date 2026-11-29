@@ -57,7 +57,8 @@ test("an override cannot take a rest below its min, and its refs still resolve",
   assert.deepEqual(codes(run(pageProgram, { args: { "page.flow#0:1": "zz" } }).diagnostics), ["B003"]);
 });
 
-test("a site reports an argument's exclusive bounds", { skip: "issue aMskEQ: siteOf's boundsAt (sites.js) reports min, max and whole only, so a Grip on data(\"number\", { above: 0 }) has no range and drags past the bound into refused previews" }, () => {
+// issue aMskEQ: the site reports them; a Grip does not use them yet (kit/page), so it still drags past the bound into refused previews
+test("a site reports an argument's exclusive bounds", () => {
   const { record } = run(pageProgram);
   const site = /** @type {any} */ (siteOf(/** @type {any} */ (record), "arg.page.gutter:0"));
   assert.equal(site.above, 0);

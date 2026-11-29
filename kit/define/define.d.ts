@@ -27,7 +27,8 @@ export type LambdaTag = { [TAG]: "lambda"; convention: unknown } & SpecBase;
 export type RestTag = { [TAG]: "rest"; spec: unknown } & SpecBase;
 export type OneOfTag = { [TAG]: "oneOf"; of: unknown[] };
 export type RecordOfTag = { [TAG]: "recordOf"; of: unknown };
-export type ListOfTag = { [TAG]: "listOf"; of: unknown };
+/** `opts`: the trailing `{ min }`, kept for validation; `count`: how many shapes it was given. */
+export type ListOfTag = { [TAG]: "listOf"; of: unknown; count: number; opts: unknown };
 export type Tagged = VectorTag | ScalarTag | ExactTag | ToleranceTag | ListTag | OptTag | StructTag | UnionTag | EnumTag | ObjectTag
   | NameTag | RefTag | DataTag | LambdaTag | RestTag | OneOfTag | RecordOfTag | ListOfTag;
 
@@ -324,6 +325,8 @@ export interface ConstructDef {
 export interface GrammarDef {
   root: string;
   constructs: Record<string, ConstructDef>;
+  /** Shapes by a name of the author's, written wherever a kit shape name may be; a named shape may hold itself. An entry may be `data(shape, { depth })`. */
+  shapes?: Record<string, unknown>;
   /** The root slot that declares the Program's params (name, declaration with its `value`), which `run` reads them from. */
   params?: { slot: string };
 }
