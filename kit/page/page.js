@@ -1,13 +1,11 @@
-// createPage: a composed run mounted on a canvas (the draw-list draft's ruling of 2026-11-26, leaf hca0YM; declared
-// Controls, 2026-11-27). It creates the run (kit/run, a display run under the real-time driver) and advances it on the
-// frames the host gives it; draws the shown part's Draw list each frame through the host's zoom and pan; turns key
-// events into the declared Controls' page inputs, stamped with the device's own time; routes the pointer to the part
-// under it; lists and drags Grips; holds the run locked until one gesture; and runs the draw-time profile check where
-// it draws. It builds no UI and touches no DOM: the context, the frame source, the decoder and the events are the
-// host's, so Node tests drive it by hand.
+// createPage: a composed run for a host page to build on (declared Controls, 2026-11-27; the view is the web,
+// 2026-11-29: the page has no canvas of its own). It creates the run (kit/run, a display run under the real-time
+// driver) and advances it on the frames the host gives it; turns key events into the declared Controls' page inputs,
+// stamped with the device's own time; lists and drags Grips, each in its part's own frame; and holds the run locked
+// until one gesture. It draws nothing, builds no UI and touches no DOM: a part's picture is its views', which the host
+// mounts, and the frame source and the events are the host's, so Node tests drive it by hand.
 
-import { createRun, createDriver, pageView } from "../run/index.js";
-import { drawCanvas } from "../draw/index.js";
+import { createRun, createDriver } from "../run/index.js";
 import { qText, toNumber } from "../define/rational.js";
 import { siteOf } from "../define/index.js";
 import { PAGE } from "../compose/page.js";
@@ -15,26 +13,21 @@ import { CLOCKS } from "../compose/clock.js";
 import { uiFor } from "../compose/page.js";
 import { MAX_PAGE_DIAGNOSTICS } from "./codes.js";
 import { keyMap, keyState } from "./keys.js";
-import { decodeSources } from "./sources.js";
-import { toStage, fromStage, hitsOf, edgeInto, intoPart, pointerRecord, PHASES } from "./pointer.js";
 import { createGripDesk } from "./grip-desk.js";
 import { targetProblem } from "./writeback.js";
 import { createControls } from "./controls.js";
 import { PREVIEW } from "./preview.js";
 
 /** @typedef {import("./codes.js").PageDiagnostic} PageDiagnostic */
-/** @typedef {import("./sources.js").Decode} Decode */
 /**
- * What createPage takes. `composed` is kit/compose's built record (its `profile`, when it was built with one, is
- * the draw-time check's; its page entry's `controls`, the declared Controls); `runtimes` kit/define's defineRuntime
- * results; `packages` kit/package's loadPackage results (each image file's bytes, the content keys kit/run gives the
- * parts, and each part's UI, whose Grips the page lists); `context` a Canvas 2D context; `requestFrame(callback)` asks
- * for one display frame, calling back with a time in milliseconds (requestAnimationFrame); `decode(bytes, info)` turns
- * a PNG's bytes into a drawImage source, or a promise of one (createImageBitmap in a browser); `keys` the host's
- * override of the declared key codes, `{ "<code>": "<target>" }`; `texts` each part's Program text, by part, so a Grip
- * whose argument is not a literal shows disabled (H011); `run` more of createRun's options (seed, params, inputs,
- * catchUp, checkpointEvery, build: `build(part, params, { args })` also previews a Grip's argument).
- * @typedef {{ composed: any, runtimes: any[], packages?: any[], context: import("../draw/canvas.js").Context2D & { clearRect: Function }, requestFrame: (callback: (ms: number) => void) => unknown, decode?: Decode, keys?: Record<string, string>, texts?: Record<string, string>, run?: Record<string, any> }} PageOptions
+ * What createPage takes. `composed` is kit/compose's built record (its page entry's `controls`, the declared
+ * Controls); `runtimes` kit/define's defineRuntime results; `packages` kit/package's loadPackage results (the content
+ * keys kit/run gives the parts, and each part's UI, whose Grips the page lists); `requestFrame(callback)` asks for one
+ * display frame, calling back with a time in milliseconds (requestAnimationFrame); `keys` the host's override of the
+ * declared key codes, `{ "<code>": "<target>" }`; `texts` each part's Program text, by part, so a Grip whose argument
+ * is not a literal shows disabled (H011); `run` more of createRun's options (seed, params, inputs, catchUp,
+ * checkpointEvery, build: `build(part, params, { args })` also previews a Grip's argument).
+ * @typedef {{ composed: any, runtimes: any[], packages?: any[], requestFrame: (callback: (ms: number) => void) => unknown, keys?: Record<string, string>, texts?: Record<string, string>, run?: Record<string, any> }} PageOptions
  */
 
 /** @param {unknown} e */
@@ -42,7 +35,7 @@ const messageOf = (e) => (e instanceof Error ? e.message : String(e));
 
 /** @param {PageOptions} options */
 export function createPage(options) {
-  const { composed, runtimes, context: ctx, requestFrame } = options;
+  const { composed, runtimes, requestFrame } = options;
   const packages = options.packages ?? [];
   if (typeof requestFrame !== "function") throw new Error("createPage needs requestFrame(callback), the host's frame source (requestAnimationFrame in a browser)");
   /** The page's declared Controls, as composed, and the ones some wire takes: a key for any other is not the page's. */
@@ -55,7 +48,7 @@ export function createPage(options) {
   const driver = createDriver(run);
   /**
    * Whether display frames move the run's time: the composed record's clock source says (`run.clock`), and the page
-   * assumes nothing. With clock "none" the frames the host gives still paint, and an input steps the run at once.
+   * assumes nothing. With clock "none" the frames the host gives still reach the host, and an input steps the run at once.
    */
   const driven = run.clock === CLOCKS.display;
   /** @type {PageDiagnostic[]} */
@@ -67,8 +60,6 @@ export function createPage(options) {
   };
   /** Takes a diagnostic back out of the list (in place), once what it said no longer holds: a Grip enabled again. @param {PageDiagnostic} d */
   const retract = (d) => { const i = diagnostics.indexOf(d); if (i >= 0) diagnostics.splice(i, 1); };
-  /** @type {Record<string, unknown>} */
-  let sources = {};
   const now = () => qText(run.T);
 
   // the lock (requirement 13): a page whose Controls take keys, MIDI, a gamepad or direct latency waits for one gesture
@@ -78,72 +69,8 @@ export function createPage(options) {
   const unlockHooks = [];
   /** The text Control that has focus, which takes every key. @type {string | null} */
   let focused = null;
-  /** The host's zoom and pan of the stage: not logged, as a window size is not. */
-  let viewport = { zoom: 1, pan: [0, 0] };
   /** The last display frame: its wall time and the run's T after it, for device stamps. @type {{ ms: number, T: number } | null} */
   let lastFrame = null;
-
-  /** The page's view now, or null when there is nothing to draw (H002, reported once, at creation). */
-  const view = () => {
-    if (!composed.show || !composed.parts.some((/** @type {{ name: string }} */ p) => p.name === composed.show)) return null;
-    const v = pageView(run, composed, runtimes);
-    return v.port ? v : null;
-  };
-  const first = view();
-  // a composition that shows a layout of views (kit/compose's layout) has no canvas stage to miss
-  if (!first && !composed.layout) {
-    const message = composed.show ? `the page shows ${composed.show}, which has no Draw output (a custom element stage or the text view draws it), so the canvas stays empty` : "the composition shows no part (.show(<part>) in the glue), so the canvas stays empty";
-    report({ code: "H002", severity: "warning", message, T: now(), ...(composed.show ? { part: composed.show } : {}) });
-  }
-  /** The box in force: pageView's, which a rebuild that changes the shown picture's extent changes (leaf EggIAM). */
-  let box = first?.box ?? null;
-  const shown = composed.parts.find((/** @type {{ name: string }} */ p) => p.name === composed.show);
-  if (first && !box && shown?.layer !== undefined) {
-    report({ code: "H010", severity: "warning", message: `the page shows layer ${shown.name}, whose bottom frame ${shown.layer.frame} has no extent, so the page has no size and the canvas stays hidden (a layer has no text stage to fall back on)`, T: now(), part: shown.name });
-  }
-  /** @param {{ min: number[], max: number[] } | null} b */
-  const sizeOf = (b) => (b ? { width: b.max[0] - b.min[0], height: b.max[1] - b.min[1] } : null);
-  let size = sizeOf(box);
-
-  const ready = decodeSources(composed.parts, runtimes, packages, options.decode).then((r) => {
-    sources = r.sources;
-    for (const p of r.problems) report({ code: "H003", severity: "warning", message: p.message, T: now(), part: p.part });
-  });
-
-  /**
-   * The refusal last reported, so one refusal is one diagnostic while it lasts. Its key is what stays the same
-   * while the picture moves: the output and the J codes the check found. @type {string | null}
-   */
-  let refused = null;
-  /** Draws the shown list now, through the host's zoom and pan, and reports a draw-time refusal once. */
-  function draw() {
-    const v = view();
-    // a host that keeps its canvas at the old size until it reads the new one is cleared over both
-    const was = size;
-    if (v?.box && box && (v.box.min.some((x, i) => x !== box?.min[i]) || v.box.max.some((x, i) => x !== box?.max[i]))) { box = v.box; size = sizeOf(box); }
-    if (size) ctx.clearRect(0, 0, Math.max(size.width, was?.width ?? 0), Math.max(size.height, was?.height ?? 0));
-    if (!v) return null;
-    const moved = box && (box.min[0] !== 0 || box.min[1] !== 0);
-    const zoomed = viewport.zoom !== 1 || viewport.pan[0] !== 0 || viewport.pan[1] !== 0;
-    if (moved || zoomed) ctx.save();
-    if (zoomed) { ctx.translate(viewport.pan[0], viewport.pan[1]); ctx.scale(viewport.zoom, viewport.zoom); }
-    if (moved && box) ctx.translate(-box.min[0], -box.min[1]);
-    drawCanvas(ctx, [...v.list], { images: v.images, sources });
-    if (moved || zoomed) ctx.restore();
-    const check = v.check;
-    if (check && !check.ok) {
-      const label = composed.profile.label;
-      const why = check.diagnostics.map((d) => d.message.startsWith(`${label}: `) ? d.message.slice(label.length + 2) : d.message).join("; ");
-      const key = `${v.part}.${v.port}: ${[...new Set(check.diagnostics.map((d) => d.code))].sort().join(" ")}`;
-      if (key !== refused) {
-        // the instant the shown list was committed at (null: its init's, at 0), not the frame's time
-        const T = run.snapshot(v.part).T ?? "0";
-        report({ code: "H001", severity: "error", message: `the ${label} refuses ${v.part}.out.${v.port} at T = ${T}: ${why}. The page draws it anyway, on Canvas`, T, part: v.part, check: check.diagnostics });
-        refused = key;
-      }
-    } else refused = null;
-    return v;
-  }
 
   // ---- Grips (requirements 7 and 8) ----
   /** Each part's UI compiled against its record, made once per record. @type {Map<string, { record: any, compiled: any }>} */
@@ -253,55 +180,10 @@ export function createPage(options) {
   }
 
   // ---- Grips (requirements 7 and 8): grip-desk.js ----
-  const gripDesk = createGripDesk({ composed, uiOfPart, compiledOf, state: (part) => run.state(part), params: (part) => run.params(part), view, composedNow: () => run.composed ?? composed, siteOf: (part, to) => siteOf(recordOf(part), to), writeProblem, preview, restore, report, retract, now });
+  const gripDesk = createGripDesk({ composed, uiOfPart, compiledOf, state: (part) => run.state(part), params: (part) => run.params(part), composedNow: () => run.composed ?? composed, siteOf: (part, to) => siteOf(recordOf(part), to), writeProblem, preview, restore, report, retract, now });
 
   // ---- Controls with `to` (requirements 1, 2 and 8): controls.js ----
   const desk = createControls({ composed, controls, uiOfPart, compiledOf, writeProblem, preview, buildProblem, logInput: (e, event) => logInput(e, event), report, retract, now });
-
-  // ---- the pointer (requirements 5 and 10) ----
-  /** The part a pointer is captured by, from its down to its up or cancel, and where it last was. @type {Map<number, { part: string, output: string, at?: number[] }>} */
-  const captured = new Map();
-  /** Which parts take the pointer, on which output. @param {string} part @param {string} output */
-  const takes = (part, output) => composed.parts.find((/** @type {any} */ p) => p.name === part)?.pointer?.[output];
-  /** The shown point's hits. @param {number} x @param {number} y */
-  const hits = (x, y) => { const v = view(); return v ? hitsOf(v, toStage(x, y, viewport, box), run.composed ?? composed) : []; };
-  /** The bottom part of the shown stage, and its output. */
-  const bottom = () => {
-    if (shown?.layer === undefined) return shown ? { part: shown.name, output: view()?.port ?? "view" } : null;
-    /** @param {string} layer @returns {{ part: string, output: string }} */
-    const under = (layer) => { const [part, , output] = composed.parts.find((/** @type {any} */ p) => p.name === layer).layer.inputs[0].split("."); return composed.parts.find((/** @type {any} */ p) => p.name === part)?.layer !== undefined ? under(part) : { part, output }; };
-    return under(shown.name);
-  };
-  /**
-   * A pointer event on the canvas (`{ type, x, y, pointerId, buttons, detail, deltaX, deltaY, shiftKey, altKey, metaKey,
-   * ctrlKey, timeStamp? }`): logged for the topmost hit part that takes the pointer, else the next hit down, else the
-   * bottom part; captured from a down to its up or cancel. True when a part took it. The first down unlocks the page.
-   * @param {Record<string, any>} event
-   */
-  function pointer(event) {
-    const phase = /** @type {Record<string, string>} */ (PHASES)[event.type];
-    if (!phase) return false;
-    if (locked) { if (phase !== "down") return false; unlock(); }
-    const v = view();
-    if (!v) return false;
-    const point = toStage(event.x, event.y, viewport, box);
-    const all = hitsOf(v, point, run.composed ?? composed);
-    const id = Number(event.pointerId ?? 0);
-    /** @type {{ part: string, output: string } | null} */
-    let target = captured.get(id) ?? null;
-    if (!target) {
-      const hit = all.find((h) => takes(h.part, h.output));
-      target = hit ? { part: hit.part, output: hit.output } : bottom();
-    }
-    if (!target || !takes(target.part, target.output)) return false;
-    const at = intoPart(point, edgeInto(run.composed ?? composed, v.part, target.part, target.output));
-    const own = all.find((h) => h.part === target.part);
-    if (phase === "down") captured.set(id, { ...target, at });
-    else if (captured.has(id)) /** @type {any} */ (captured.get(id)).at = at;
-    if (phase === "up" || phase === "cancel") captured.delete(id);
-    logInput({ kind: "pointer", part: target.part, output: target.output, value: pointerRecord(event, at, own?.id ?? "") }, event);
-    return true;
-  }
 
   /**
    * The latest stamp the page has logged a page input at, in seconds: no later page input is stamped before it. A
@@ -316,7 +198,7 @@ export function createPage(options) {
   /** The first millisecond after the run's T, in seconds. */
   const afterNow = () => (Math.floor(toNumber(run.T) * 1000) + 1) / 1000;
   /**
-   * Logs a page input (a Control's record, a pointer event) at the event's device time when it has
+   * Logs a page input (a Control's record) at the event's device time when it has
    * one, else the first millisecond after T, and never before the latest stamp the page logged: inputs reach the
    * log in the order the page made them, so a blur's release cannot precede the press it releases.
    * @param {Record<string, any>} e @param {{ timeStamp?: number }} [event]
@@ -386,7 +268,6 @@ export function createPage(options) {
       if (wall > 0) driver.frame(wall);
       lastFrame = { ms, T: toNumber(run.T) };
       latestNow();
-      draw();
     } catch (e) {
       // a frame that throws would throw again on the next, so the loop stops and the host sees why
       const what = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
@@ -399,21 +280,20 @@ export function createPage(options) {
   };
 
   return {
-    run, driver, ready, options,
-    /** The canvas size the box in force needs, or null; a host resizes its canvas when this changes. */
-    get size() { return size; },
+    run, driver, options,
     /** The page diagnostics, H…, in the order they arose. */
     diagnostics,
-    /** The decoded image sources, by carried name (`<part>.<image>`). */
-    get sources() { return sources; },
     /** Whether the page waits for its one gesture (requirement 13). */
     get locked() { return locked; },
-    /** Asks for frames: each one advances the run by its wall time (the driver caps it) and draws. */
+    /** Asks for frames: each one advances the run by its wall time (the driver caps it). */
     start() { generation += 1; halted = null; last = null; requestFrame(tick(generation)); },
     /** Asks for no more frames; the run stays where it is. */
     stop() { generation += 1; },
-    draw, stampOf, unlock,
-    grips: gripDesk.list, grab: gripDesk.grab,
+    stampOf, unlock,
+    /** Every Grip now, each `at` a point of its part's own frame: what a view's snapshot lists and a view draws. */
+    grips: gripDesk.list,
+    /** Takes hold of a Grip at a point of its part's frame (grip-desk.js's `grab`). */
+    grab: gripDesk.grab,
     /** Drops every Grip drag in flight, logging nothing: a host calls it after it moved the run (a scrub, a new text). */
     dropDrags: gripDesk.drop,
     /** Registers a hook the gesture calls (MIDI access, an AudioContext's resume). @param {() => unknown} hook */
@@ -444,35 +324,20 @@ export function createPage(options) {
       if (change) logInput({ kind: "control", part: PAGE, name: change.name, value: change.value }, event);
       return true;
     },
-    pointer,
-    /** The ops under a canvas point, topmost first, each in its part's own frame. @param {number} x @param {number} y */
-    hits,
-    /** A canvas point in the shown frame. @param {number} x @param {number} y */
-    toStage: (x, y) => toStage(x, y, viewport, box),
-    /** A shown-frame point in canvas pixels: toStage inverted, where a host draws its Grips. @param {number[]} p */
-    fromStage: (p) => fromStage(p, viewport, box),
     /**
      * Why a part's target (`param.<name>` or `arg.<address>`) cannot be written, or null: no call of the record in
      * force is there, the call runs several times, or, given the part's text, the argument is not a literal (H011) or
      * the text is not the one the record was built from (H012). What a Grip or a Control with `to` is disabled by.
      */
     writeProblem,
-    /** The host's zoom and pan of the stage (not logged). @param {{ zoom?: number, pan?: number[] }} v */
-    setView(v) { viewport = { zoom: v.zoom ?? viewport.zoom, pan: v.pan ?? viewport.pan }; },
-    /** The focus left: every held button and trigger is let go, and a captured pointer is cancelled; the run goes on. */
+    /** The focus left: every held button and trigger is let go; the run goes on. */
     blur() {
       for (const change of held.release()) if (Object.hasOwn(controls, change.name)) logInput({ kind: "control", part: PAGE, name: change.name, value: change.value });
-      for (const [id, target] of captured) {
-        logInput({ kind: "pointer", part: target.part, output: target.output, value: pointerRecord({ type: "pointercancel", pointerId: id }, target.at ?? [0, 0], "") });
-      }
-      captured.clear();
     },
-    /** What a host UI shows next: the instant, the run's N diagnostics, the page's H ones, and the shown view. */
+    /** What a host UI shows next: the instant, the run's N diagnostics and the page's H ones. */
     status() {
-      const v = view();
       return {
-        T: now(), seconds: run.seconds, clock: run.clock, paused: driver.paused, halted, size, locked,
-        view: v ? { part: v.part, port: v.port, ops: v.list.length, check: v.check } : null,
+        T: now(), seconds: run.seconds, clock: run.clock, paused: driver.paused, halted, locked,
         diagnostics: run.diagnostics, page: diagnostics,
       };
     },

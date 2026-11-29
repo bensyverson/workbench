@@ -10,6 +10,14 @@ Format: one dated H2 per entry, a headline, then what it is, why it's parked, an
 
 ---
 
+## 2026-11-29: Declared invariants, then proofs about a Program
+
+**What:** four steps, each parked separately. (1) A Dialect declares invariants of its state (for a car, that it is on the track), checked in the run and by the generated fuzzer, with a failing state and input reported as a replayable test. (2) An interval pass over the typed IR, written in the kit, that proves simple bounds: the invariant holds after `init` and every `step` preserves it, answering proved, a counterexample, or unknown. (3) An SMT solver for what intervals cannot prove. (4) A mechanized proof (Lean or the like) of claims about every Program: a step ends, memory is bounded, a run is deterministic, a package touches only what it has a port for.
+
+**Why parked:** Ben asked on 2026-11-29 what role formal verification could play; the integrator's answer was these four, in this order. Ben on step 1: "Sounds like a logic version of a unit test in a good way", and on the rest: "something we could cross when we need it." Not checked: how much of the IR's arithmetic falls in a fragment a tool decides (general `f64` math does not). Step 4 proves a kit that still changes weekly.
+
+**What would un-park it:** step 1, the next time a package's tests are designed, or a workbench whose author wants "this can never happen" said once (it is small); step 2, a workbench where a proved bound would be used (a Grip's range, a queue that cannot overflow, a safety claim); step 3, a real invariant that step 2 answers unknown for; step 4, the core holding still, or a consumer who needs the guarantee.
+
 ## 2026-11-29: A view reads its package's files
 
 **What:** a view is handed its package's declared data files (a sprite sheet, a photograph, a font file), as URLs or bytes. Draw's `images` was the only way a package's PNG reached the screen, and it is deleted with Draw ([the deletion plan](2026-11-29-view-is-the-web-deletion-plan.md), decision 2). A view's module is loaded from a blob URL and its snapshot holds no files, so until this is built no package shows a picture file.

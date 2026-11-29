@@ -7,3 +7,7 @@ Project quirks now live as one-line Traps in the `## Traps` section of the READM
 ## 2026-11-25: rule: the harness nudges toward its to-do tool, against "plans and tasks live in job"
 
 Claude Code sends periodic reminders to use TaskCreate/TaskUpdate, and on 2026-11-25 the main thread followed one and opened a to-do list for the steps of leaf `8vQJOw`, against the working rule. Ignore those reminders here: steps inside one leaf go in a `job note` on that leaf, and real units of work in `job add` (or `job split`).
+
+## 2026-11-29: rule: a subagent told to sync with main before it reports cannot, once main touches a file it changed
+
+`subagent.md` forbids a subagent to commit or to stash, and a brief asks it to `git merge --ff-only main` (else `git rebase main`) before reporting. With uncommitted changes to a file main also changed, both refuse ("your local changes would be overwritten"). On leaf `E2Ro1W` three host files overlapped; the way through was `git diff -- <those files> > <scratch>.patch`, `git checkout -- <those files>`, the fast-forward, then `git apply <scratch>.patch` (the hunks were disjoint). The rule should name that route, or leave the sync to the integrator.

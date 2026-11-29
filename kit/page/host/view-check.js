@@ -1,7 +1,7 @@
 // The render check on a loaded workbench (kit/view's checkRender; leaf X7ckxu): each render view's module is imported
 // as the page imports it, a session with no page behind it runs the workbench for a few frames, and every view's
-// `render` is called on the snapshots it would be handed. No DOM: the frames come from a manual source and the canvas
-// context does nothing. A workbench with no render view is not run here at all.
+// `render` is called on the snapshots it would be handed. No DOM: the frames come from a manual source. A workbench
+// with no render view is not run here at all.
 
 import { createSession } from "./session.js";
 import { checkRender, declaredOf } from "../../view/index.js";
@@ -51,14 +51,12 @@ export async function loadRenders(loaded, importModule) {
   return { renders, diagnostics };
 }
 
-/** A frame source a caller ticks by hand, and a canvas context that does nothing: a session with no page behind it. */
+/** A frame source a caller ticks by hand: all a session with no page behind it needs. */
 export function headless() {
   /** @type {Array<(ms: number) => void>} */
   const waiting = [];
   let ms = 0;
-  const context = new Proxy({ canvas: { width: 1, height: 1 } }, { get: (t, k) => (k in t ? /** @type {any} */ (t)[k] : () => (k === "measureText" ? { width: 0 } : undefined)) });
   return {
-    context,
     requestFrame: (/** @type {(ms: number) => void} */ cb) => { waiting.push(cb); return waiting.length; },
     /** Runs `n` display frames, 16 ms apart. @param {number} [n] */
     frames(n = 1) { for (let i = 0; i < n; i++) { const cb = waiting.shift(); if (!cb) return; cb(ms); ms += 16; } },
@@ -96,7 +94,7 @@ export async function renderDiagnostics(loaded, importModule) {
   const h = headless();
   /** @type {any} */
   let session;
-  try { session = createSession(loaded, { context: h.context, requestFrame: h.requestFrame }); session.page.unlock?.(); session.start(); } catch { return diagnostics; }
+  try { session = createSession(loaded, { requestFrame: h.requestFrame }); session.page.unlock?.(); session.start(); } catch { return diagnostics; }
   // each snapshot is checked while the run is where the snapshot is: what a gesture sends is judged by the session
   // (viewJudge), for the record in force and the state then. One problem on every frame is said once.
   /** @type {Set<string>} */

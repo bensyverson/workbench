@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createSession } from "../session.js";
-import { fakeContext, frames } from "../../fixtures/bench.js";
+import { frames } from "../../fixtures/bench.js";
 import { synthKit } from "../../fixtures/controls-bench.js";
 import { examplePreset } from "../../index.js";
 import { defineUI } from "../../../define/index.js";
@@ -19,7 +19,7 @@ const loadedOf = (k) => ({ composed: k.composed, runtimes: k.runtimes, packages:
 test("52a. the session logs a Control's change with its stamp, lists the forms from the composed Controls, and hides an unwired one", () => {
   const k = synthKit();
   const f = frames();
-  const s = createSession(loadedOf(k), { context: fakeContext(), requestFrame: f.requestFrame });
+  const s = createSession(loadedOf(k), { requestFrame: f.requestFrame });
   s.page.unlock();
   s.start();
   f.tick(1000); f.tick(1016);
@@ -46,6 +46,6 @@ test("52b. the ui-control probe (reviewer-tests-43), rewritten: a UI whose Contr
   assert.doesNotThrow(() => run.input({ kind: "control", T: 0.2, part: "page", name: "steer", value: { left: true, right: false } }));
   run.runUntil(1);
   assert.equal(run.state("hero").n, 2);
-  const s = createSession({ composed, runtimes: [W.runtime], packages: [{ name: "p", loaded: { ui } }], rebuild: null, diagnostics: [] }, { context: fakeContext(), requestFrame: frames().requestFrame });
+  const s = createSession({ composed, runtimes: [W.runtime], packages: [{ name: "p", loaded: { ui } }], rebuild: null, diagnostics: [] }, { requestFrame: frames().requestFrame });
   assert.doesNotThrow(() => s.control("ship", { fire: true, thrust: true }));
 });

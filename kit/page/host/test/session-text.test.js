@@ -13,7 +13,7 @@ import { loadPreset, reloadText } from "../load.js";
 import { createSession } from "../session.js";
 import { createEditor, rebuildWith } from "../editor.js";
 import { createInputDevices, GESTURE_IDLE_MS } from "../input-devices.js";
-import { fakeContext, frames } from "../../fixtures/bench.js";
+import { frames } from "../../fixtures/bench.js";
 import { plant } from "../fixtures/render-fixture.js";
 import { lensPackage } from "./examples-fixture.js";
 
@@ -37,7 +37,7 @@ async function lensBench(more = {}) {
   const current = { loaded, session: null };
   let editor = null;
   current.session = createSession(loaded, {
-    context: fakeContext(), requestFrame: f.requestFrame, ...more,
+    requestFrame: f.requestFrame, ...more,
     onCommit: (c) => { editor.write(c).then((r) => { if (!r.ok) said.push(...r.diagnostics); }); },
   });
   editor = createEditor({
@@ -234,7 +234,7 @@ test("a MIDI knob on a part-local Control with to: its messages preview, and the
   const writes = [];
   const current = { loaded, session: null };
   let editor = null;
-  current.session = createSession(loaded, { context: fakeContext(), requestFrame: f.requestFrame, onCommit: (c) => writes.push(editor.write(c)) });
+  current.session = createSession(loaded, { requestFrame: f.requestFrame, onCommit: (c) => writes.push(editor.write(c)) });
   editor = createEditor({ text: loaded.source, recordOf: (p) => current.session.recordOf(p), inForce: () => current.session.textInForce(), rebuild: rebuildWith({ reload: (t) => reloadText(current.loaded, t, env), current: () => current, remount: () => {} }) });
   const s = current.session;
   s.start(); f.tick(0); f.tick(16);
@@ -330,7 +330,7 @@ test("svaHXA. a text whose rebuild fails after a scrub is tried once and said on
   const own = loaded.rebuild;
   // the text's own build (no argument overridden) gives a lens with no center, whose init throws
   loaded.rebuild = (part, params, more) => { const r = own(part, params, more); if (!broken || Object.keys(more?.args ?? {}).length) return r; tries++; return { ...r, lens: [{ radius: 3 }] }; };
-  const s = createSession(loaded, { context: fakeContext(), requestFrame: f.requestFrame, onStage: (ds) => staged.push(...ds), onProblem: (m) => problems.push(m) });
+  const s = createSession(loaded, { requestFrame: f.requestFrame, onStage: (ds) => staged.push(...ds), onProblem: (m) => problems.push(m) });
   s.start(); f.tick(0); f.tick(16);
   assert.deepEqual(edit(s, "wb-edit", { to: "arg.bench.lens#0:0.radius", value: 18, phase: "preview" }), []);
   f.tick(32); f.tick(48);
@@ -355,7 +355,7 @@ test("svaHXA. a text whose rebuild fails after a scrub is tried once and said on
 });
 
 // The two tests of session-stage.test.js that are not about a canvas, kept here on a view (leaf daJRkn): that file
-// goes whole with the canvas stage.
+// went whole with the canvas stage (leaf E2Ro1W).
 
 test("Apply of a text that changes the composition's parts reloads it as a new run, and says why", async () => {
   const b = await lensBench();

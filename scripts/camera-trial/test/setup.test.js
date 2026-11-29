@@ -21,7 +21,11 @@ import { indexAt } from "../checker/trace.js";
 const here = (/** @type {string} */ p) => fileURLToPath(new URL(p, import.meta.url));
 const readJson = (/** @type {string} */ p) => JSON.parse(readFileSync(here(p), "utf8"));
 
-test("the frozen Lens package is still a whole Lens Bench, shown by a declared view: the Lens Bench trial's checker passes it in view mode, and no longer as a Draw leg", async () => {
+// Lost its draw-mode half on 2026-11-29 (leaf E2Ro1W): the last two lines ran the Lens Bench checker's original mode
+// and expected T105, "it has no Draw stage any more". That mode is frozen (scripts/lens-trial/README.md, top block),
+// and it reads the Grips the host drew over its canvas (`session.grips()`), which went with the canvas, so the mode
+// no longer runs on the live kit. The view-mode half is unchanged.
+test("the frozen Lens package is still a whole Lens Bench, shown by a declared view: the Lens Bench trial's checker passes it in view mode", async () => {
   const dir = mkdtempSync(join(tmpdir(), "camera-trial-frozen-"));
   try {
     cpSync(FROZEN, join(dir, "lensbench"), { recursive: true });
@@ -34,8 +38,6 @@ test("the frozen Lens package is still a whole Lens Bench, shown by a declared v
     assert.equal(dg.drag.changed, true);
     assert.match(dg.drag.to, /^arg\.double-gauss\.surface#\d+:0$/);
     assert.deepEqual(/** @type {any} */ (r.measured.glue).views, ["doublet.section"]);
-    const asDraw = await checkLensLeg(dir);
-    assert.ok(asDraw.diagnostics.some((d) => d.code === "T105"), "it has no Draw stage any more");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

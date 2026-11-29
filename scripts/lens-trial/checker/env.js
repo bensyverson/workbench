@@ -47,7 +47,6 @@ export function drivenSession(loaded) {
   /** @type {any[]} */
   const commits = [];
   const session = createSession(loaded, {
-    context: /** @type {any} */ (stubContext()),
     requestFrame: (/** @type {(ms: number) => void} */ cb) => { pending.push(cb); return pending.length; },
     onCommit: (/** @type {any} */ c) => { commits.push(c); },
   });

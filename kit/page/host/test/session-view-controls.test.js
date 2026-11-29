@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../../../../scripts/pkg/dir.js";
 import { loadWorkbench } from "../load.js";
 import { createSession } from "../session.js";
-import { fakeContext, frames } from "../../fixtures/bench.js";
+import { frames } from "../../fixtures/bench.js";
 import { voicePackage, duoGlue } from "./voice-fixture.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
@@ -26,7 +26,7 @@ async function session(packages, glueText) {
   assert.deepEqual(loaded.diagnostics.filter((d) => d.severity === "error"), []);
   const f = frames();
   const commits = [], staged = [];
-  const s = createSession(loaded, { context: fakeContext(), requestFrame: f.requestFrame, onCommit: (c) => commits.push(c), onStage: (ds) => staged.push(...ds) });
+  const s = createSession(loaded, { requestFrame: f.requestFrame, onCommit: (c) => commits.push(c), onStage: (ds) => staged.push(...ds) });
   s.start(); f.tick(0); f.tick(16);
   return { loaded, session: s, f, commits, staged, log: (kind) => s.page.run.log.inputs.filter((e) => e.kind === kind), run: () => { f.tick(100); f.tick(300); } };
 }

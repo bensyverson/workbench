@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../../../../scripts/pkg/dir.js";
 import { loadWorkbench, reloadText } from "../load.js";
 import { createSession } from "../session.js";
-import { fakeContext, frames } from "../../fixtures/bench.js";
+import { frames } from "../../fixtures/bench.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
 const env = {
@@ -27,7 +27,7 @@ async function fixture() {
   assert.deepEqual(loaded.diagnostics.filter((d) => d.severity === "error"), []);
   const f = frames();
   const commits = [], staged = [];
-  const session = createSession(loaded, { context: fakeContext(), requestFrame: f.requestFrame, onCommit: (c) => commits.push(c), onStage: (ds) => staged.push(...ds) });
+  const session = createSession(loaded, { requestFrame: f.requestFrame, onCommit: (c) => commits.push(c), onStage: (ds) => staged.push(...ds) });
   session.start(); f.tick(0); f.tick(16);
   return { loaded, session, f, commits, staged, log: (kind) => session.page.run.log.inputs.filter((e) => e.kind === kind) };
 }
@@ -73,8 +73,7 @@ test("a cancel is in the log: a replay of the log reaches the state the session 
   const T = b.session.page.run.seconds;
   const state = JSON.stringify(b.session.page.run.state("plot"));
   const f2 = frames();
-  const again = createSession(b.loaded, { context: fakeContext(), requestFrame: f2.requestFrame, run: { inputs: b.session.page.run.log.inputs, seed: b.session.page.run.log.header.seed } });
-  await again.page.ready;
+  const again = createSession(b.loaded, { requestFrame: f2.requestFrame, run: { inputs: b.session.page.run.log.inputs, seed: b.session.page.run.log.header.seed } });
   again.page.driver.pause(); again.page.run.runUntil(T);
   assert.equal(JSON.stringify(again.page.run.state("plot")), state);
   assert.deepEqual(JSON.parse(state).dots[0].x, 40);
@@ -156,13 +155,14 @@ test("a record put in force by another event (a wb-edit of the part) drops a hel
   assert.deepEqual(b.commits.at(-1), { part: "plot", to: "arg.plot.dot#0:0.at", value: [50, 50] });
 });
 
-test("a drag the host draws (session.grab) that a scrub dropped commits nothing on release", async () => {
+test("a drag taken from the page (page.grab, in the part's own frame) that a scrub dropped releases nothing", async () => {
   const b = await fixture();
-  const g = b.session.grips().find((x) => x.part === "plot" && x.index === 0);
-  if (!g || Number.isNaN(g.x)) return; // the fixture shows a layout, with no canvas stage to grab on
-  const drag = b.session.grab({ part: "plot", grip: "move", index: 0 }, g.x, g.y);
-  drag.move(g.x + 5, g.y + 2);
+  const g = b.session.page.grips().find((x) => x.part === "plot" && x.index === 0);
+  assert.deepEqual(g.at, [40, 50], "the Grip's point is in its part's frame");
+  const drag = b.session.page.grab({ part: "plot", grip: "move", index: 0 }, g.at);
+  drag.move([g.at[0] + 5, g.at[1] + 2]);
   b.f.tick(32);
+  assert.deepEqual(at0(b), [45, 52], "what must still work: the drag previews");
   b.session.scrub(0.016);
   assert.equal(drag.release(), null);
   assert.deepEqual(b.commits, []);

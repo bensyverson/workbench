@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../../../../scripts/pkg/dir.js";
 import { loadWorkbench, loadPreset } from "../load.js";
 import { createSession } from "../session.js";
-import { fakeContext, frames } from "../../fixtures/bench.js";
+import { frames } from "../../fixtures/bench.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
 /** How a Node test loads what the page loads: modules from data: URLs (the page uses blob: URLs). */
@@ -46,12 +46,12 @@ export async function preset(name, example, more = {}) {
   return loadPreset({ packages, package: name, example, ...more }, env);
 }
 
-/** A session on a loaded workbench with no page behind it: a canvas context that does nothing and frames ticked by hand. */
+/** A session on a loaded workbench with no page behind it: frames ticked by hand. */
 export function mount(w, options = {}) {
-  const ctx = fakeContext(), f = frames();
+  const f = frames();
   const seen = [], commits = [], staged = [];
-  const s = createSession(w, { context: ctx, requestFrame: f.requestFrame, onFrame: (snap) => seen.push(snap), onCommit: (c) => commits.push(c), onStage: (ds) => staged.push(...ds), decode: async () => ({}), ...options });
-  return { s, ctx, f, seen, commits, staged };
+  const s = createSession(w, { requestFrame: f.requestFrame, onFrame: (snap) => seen.push(snap), onCommit: (c) => commits.push(c), onStage: (ds) => staged.push(...ds), ...options });
+  return { s, f, seen, commits, staged };
 }
 /** Frames every 16 ms from `from` up to `to` milliseconds. */
 export const play = (f, to, from = 0) => { for (let ms = from; ms <= to; ms += 16) f.tick(ms); };

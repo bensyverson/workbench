@@ -28,14 +28,14 @@ export function glueOf(path, bytes) {
 }
 
 /**
- * The workbench the URL asks for: `?workbench=<glue path>&packages=<dir>,<dir>&profile=<name>&preset=<package>/<example>`.
+ * The workbench the URL asks for: `?workbench=<glue path>&packages=<dir>,<dir>&preset=<package>/<example>`.
  * @param {string} search
- * @returns {{ workbench: string | null, packages: string[], profile: string | null, preset: string | null }}
+ * @returns {{ workbench: string | null, packages: string[], preset: string | null }}
  */
 export function parseQuery(search) {
   const q = new URLSearchParams(search);
   const list = (q.get("packages") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  return { workbench: q.get("workbench"), packages: list, profile: q.get("profile"), preset: q.get("preset") };
+  return { workbench: q.get("workbench"), packages: list, preset: q.get("preset") };
 }
 
 /**

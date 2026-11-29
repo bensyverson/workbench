@@ -15,7 +15,7 @@ import { createViewFeed, placedViews, VIEW_EVENTS } from "../view-feed.js";
 import { stackStyle, labelOf } from "../view-layout.js";
 import { ELEMENT_EVENTS } from "../element-events.js";
 import { PAGE_VIEW_CODES, PAGE_CODES } from "../../codes.js";
-import { fakeContext, frames } from "../../fixtures/bench.js";
+import { frames } from "../../fixtures/bench.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
 const env = {
@@ -35,19 +35,21 @@ async function fixture(o = {}) {
   assert.deepEqual(loaded.diagnostics.filter((d) => d.severity === "error"), []);
   const f = frames();
   const commits = [], staged = [];
-  const session = createSession(loaded, { context: fakeContext(), requestFrame: f.requestFrame, onCommit: (c) => commits.push(c), onStage: (ds) => staged.push(...ds) });
+  const session = createSession(loaded, { requestFrame: f.requestFrame, onCommit: (c) => commits.push(c), onStage: (ds) => staged.push(...ds) });
   session.start(); f.tick(0); f.tick(16);
   return { loaded, session, f, commits, staged, log: (kind) => session.page.run.log.inputs.filter((e) => e.kind === kind) };
 }
 const seconds = (T) => { const [n, d = "1"] = String(T).split("/"); return Number(n) / Number(d); };
 
-test("the fixture builds: its layout is the glue's, and the page reports no missing stage for it", async () => {
+// Changed 2026-11-29 (leaf E2Ro1W): the page draws nothing, so the diagnostic for a composition with nothing to draw
+// retired; what is asserted now is that the page lists nothing at all for a layout.
+test("the fixture builds: its layout is the glue's, and the page lists no diagnostic for it", async () => {
   const b = await fixture();
   const layout = b.session.layout;
   assert.equal(layout.kind, "split");
   assert.deepEqual(layout.items.map((n) => n.kind), ["stack", "tabs"]);
   assert.deepEqual(placedViews(layout).map((v) => `${v.part}.${v.view}`), ["plot.field", "note.label", "plot.table"]);
-  assert.deepEqual(b.session.page.status().page.filter((d) => d.code === "H002"), [], "a layout is something to show");
+  assert.deepEqual(b.session.page.status().page, [], "a layout is something to show");
 });
 
 test("a view's snapshot has the draft's shape: T, state, params, outputs, reads, grips, frame and status, frozen", async () => {

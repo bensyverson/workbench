@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { createPage, examplePreset } from "../index.js";
 import { RunError } from "../../run/index.js";
 import { defineUI, defineRuntime } from "../../define/index.js";
-import { fakeContext, frames } from "../fixtures/bench.js";
+import { frames } from "../fixtures/bench.js";
 import { HERE as SYNTH, g as synthG } from "../fixtures/synth-program.js";
 import { SYNTH_INPUTS } from "../../define/fixtures/controls-dialects.js";
 
@@ -31,7 +31,7 @@ async function mk(build) {
   const composed = preset.composition.build({ runtimes: [rt] });
   const f = frames();
   const run = build === "none" ? {} : { run: { build: build === "preset" ? preset.build : build } };
-  const pg = createPage({ composed, runtimes: [rt], packages: [{ name: "synth", ui }], context: fakeContext(), requestFrame: f.requestFrame, texts: { s: TEXT }, ...run });
+  const pg = createPage({ composed, runtimes: [rt], packages: [{ name: "synth", ui }], requestFrame: f.requestFrame, texts: { s: TEXT }, ...run });
   pg.start(); f.tick(0); f.tick(16);
   return { pg, preset };
 }

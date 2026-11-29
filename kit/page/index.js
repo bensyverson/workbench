@@ -1,5 +1,5 @@
-// kit/page: a composed run mounted on a canvas, for a host page to build on. README.md is the API; no Node
-// built-ins and no DOM: the host passes the context, the frame source, the image decoder and the key events.
+// kit/page: a composed run for a host page to build on. README.md is the API; no Node built-ins and no DOM: the
+// host passes the frame source and the key events, and mounts the views.
 
 export { createPage } from "./page.js";
 export { examplePreset } from "./preset.js";

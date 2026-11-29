@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../../../../scripts/pkg/dir.js";
 import { loadWorkbench, loadPreset, reloadText, uiDiagnostics } from "../load.js";
 import { createSession } from "../session.js";
-import { fakeContext, frames } from "../../fixtures/bench.js";
+import { frames } from "../../fixtures/bench.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
 const env = {
@@ -96,7 +96,7 @@ test("a Grip whose axis does not lower for the Program is drawn disabled (H011):
   const loaded = await loadWorkbench(fixture(from, to), env);
   assert.ok(loaded.composed);
   const f = frames();
-  const session = createSession(loaded, { context: fakeContext(), requestFrame: f.requestFrame });
+  const session = createSession(loaded, { requestFrame: f.requestFrame });
   session.start(); f.tick(0); f.tick(16);
   const grips = session.page.grips();
   assert.equal(grips.length, 2);
@@ -105,7 +105,7 @@ test("a Grip whose axis does not lower for the Program is drawn disabled (H011):
   assert.ok(session.viewSnapshot("note", "label"), "another part's view is untouched");
   assert.deepEqual(session.viewEvent("plot", "wb-grip", { grip: "move", index: 0, at: [1, 1] }).map((d) => d.code), ["H011"]);
   // what must still work: the fixture's own Grip is enabled
-  const fine = createSession(await loadWorkbench(fixture(), env), { context: fakeContext(), requestFrame: frames().requestFrame });
+  const fine = createSession(await loadWorkbench(fixture(), env), { requestFrame: frames().requestFrame });
   assert.deepEqual(fine.page.grips().map((g) => g.disabled), [null, null]);
 });
 

@@ -1,13 +1,13 @@
 // @ts-nocheck: page and run objects are generated, which TypeScript cannot follow here.
 // Grips (project/2026-11-27-controls-draft.md, requirements 7 and 8; build plan group 40): the page lists each item's
-// Grip at its stage position, a disabled one with its H011; a drag's value follows its kind, clamped and rounded by the
+// Grip at its point in its part's own frame, a disabled one with its H011; a drag's value follows its kind, clamped and rounded by the
 // target's own bounds; a preview logs at most one input a frame, and the release gives the commit. The lens bench.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { gripValue } from "../index.js";
 import { lensPage } from "../fixtures/controls-bench.js";
 
-test("40a. page.grips() lists each item's Grip at its stage position, and a disabled one with its H011", () => {
+test("40a. page.grips() lists each item's Grip at its point in its part's frame, and a disabled one with its H011", () => {
   const { page: pg } = lensPage();
   pg.run.runUntil(0.1);
   const gs = pg.grips();
@@ -70,7 +70,7 @@ test("40c. an arg Grip logs at most one rebuild a frame, built with args; a para
 import { compose } from "../../compose/index.js";
 import { defineUI, run, siteOf } from "../../define/index.js";
 import { createPage } from "../index.js";
-import { fakeContext, frames } from "../fixtures/bench.js";
+import { frames } from "../fixtures/bench.js";
 import { lens, HERE as LENS } from "../fixtures/lens-program.js";
 
 const LENS_TEXT = `import { g } from "${LENS}";
@@ -95,7 +95,7 @@ async function lensText(build) {
   composed.parts = composed.parts.map((p) => (p.name === "b" ? { ...p, record } : p));
   const f = frames();
   const own = (_part, values, more = {}) => run(fn, { values, ...(more.args ? { args: more.args } : {}) }).record;
-  const pg = createPage({ composed, runtimes: [lens.runtime], packages, context: fakeContext(), requestFrame: f.requestFrame, texts: { b: LENS_TEXT }, run: { build: build ? build(own) : own } });
+  const pg = createPage({ composed, runtimes: [lens.runtime], packages, requestFrame: f.requestFrame, texts: { b: LENS_TEXT }, run: { build: build ? build(own) : own } });
   pg.start(); f.tick(0); f.tick(16);
   return { pg, f, record };
 }
@@ -168,4 +168,12 @@ test("7HuCx4. a release is the last word on its target: no preview of the drag s
   assert.equal(radius(), 18, "and stays the last word: the preview logged before it does not land after it");
   const rebuilds = pg.run.log.inputs.filter((e) => e.kind === "rebuild");
   assert.deepEqual(rebuilds.map((e) => e.record.surface[0].radius), [15, 18], "the preview, then the release, in log order");
+});
+
+// moved here from pointer.test.js when the pointer retired (2026-11-29, leaf E2Ro1W): it is about a Grip's target
+test("yJU9zy. page.writeProblem says why a target cannot be written, or null: what a Grip or a Control with to shows as H011", () => {
+  const { page: pg } = lensPage();
+  assert.equal(pg.writeProblem("b", "arg.b.surface#0:0.radius"), null, "a literal at a call the record made");
+  assert.deepEqual([pg.writeProblem("b", "arg.b.surface#9:0.radius")?.code, /no call/.test(pg.writeProblem("b", "arg.b.surface#9:0.radius")?.message)], ["H011", true]);
+  assert.equal(pg.writeProblem("b", "surface.radius")?.code, "H011", "not a target");
 });

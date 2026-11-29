@@ -114,7 +114,6 @@ test("examples/survey: three packages' views are one stack, none on the older pi
 test("examples/survey is played with keys through a declared Control: a held key drives the rover, a sample it reaches is taken, and the tally counts it over a wire", async () => {
   const w = await survey();
   const { s, f } = mount(w);
-  await s.page.ready;
   s.start(); f.tick(0); f.tick(16);
   assert.equal(s.page.locked, true, "a page whose Controls take keys starts locked: Click to start");
   s.page.unlock();

@@ -29,9 +29,12 @@ async function fetchRepo(url) {
   return new Response(readFileSync(path));
 }
 
-test("the query names the glue, the packages and a profile", () => {
-  assert.deepEqual(parseQuery("?workbench=a/w.js&packages=a/x, a/y&profile=canvas"), { workbench: "a/w.js", packages: ["a/x", "a/y"], profile: "canvas", preset: null });
-  assert.deepEqual(parseQuery(""), { workbench: null, packages: [], profile: null, preset: null });
+// Changed 2026-11-29 (leaf E2Ro1W): the page lost its canvas and its draw-time check, so the URL's key for a
+// renderer's limits retired; the query now names the glue, the packages and a preset, and any other key is not read.
+test("the query names the glue, the packages and a preset", () => {
+  assert.deepEqual(parseQuery("?workbench=a/w.js&packages=a/x, a/y&other=canvas"), { workbench: "a/w.js", packages: ["a/x", "a/y"], preset: null });
+  assert.deepEqual(parseQuery("?packages=a/x&preset=x/examples/one.js"), { workbench: null, packages: ["a/x"], preset: "x/examples/one.js" });
+  assert.deepEqual(parseQuery(""), { workbench: null, packages: [], preset: null });
 });
 
 test("the packages a glue imports are read from its imports", () => {

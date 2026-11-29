@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { createPage } from "../index.js";
 import { defineUI, defineRuntime } from "../../define/index.js";
 import { compose, page } from "../../compose/index.js";
-import { fakeContext, frames } from "../fixtures/bench.js";
+import { frames } from "../fixtures/bench.js";
 import { g } from "../fixtures/synth-program.js";
 import { SYNTH_INPUTS } from "../../define/fixtures/controls-dialects.js";
 
@@ -33,7 +33,7 @@ function duo() {
   const packages = [{ name: "synth", ui }];
   const composed = c.build({ runtimes: [rt], packages });
   const f = frames();
-  const pg = createPage({ composed, runtimes: [rt], packages, context: fakeContext(), requestFrame: f.requestFrame });
+  const pg = createPage({ composed, runtimes: [rt], packages, requestFrame: f.requestFrame });
   pg.start(); f.tick(0); f.tick(16);
   return { pg, f };
 }
@@ -69,7 +69,7 @@ test("two instances of one package list each part-local Control as <part>.<contr
   const packages = [{ name: "synth", ui }];
   const composed = compose("duo").part(lead).part(bass).build({ runtimes: [rt], packages });
   const f = frames();
-  const pg = createPage({ composed, runtimes: [rt], packages, context: fakeContext(), requestFrame: f.requestFrame });
+  const pg = createPage({ composed, runtimes: [rt], packages, requestFrame: f.requestFrame });
   pg.start(); f.tick(0); f.tick(16);
   const cs = pg.controls().filter((c) => c.local);
   assert.deepEqual(cs.map((c) => [c.name, c.part, c.control]), [["lead.detune", "lead", "detune"], ["bass.detune", "bass", "detune"]]);

@@ -4,7 +4,7 @@
 // given tests here: a manifest's `tests` are not among its hashed files, so they are written into the manifest held.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fakeContext, frames } from "../../fixtures/bench.js";
+import { frames } from "../../fixtures/bench.js";
 import { loadPackagesOnly, loadPreset, runLoadedTests, packagesWithTests } from "../load.js";
 import { createSession } from "../session.js";
 import { env, surveyPackages } from "./examples-fixture.js";
@@ -48,7 +48,7 @@ test("a failed test opens as a preset with its log, paused at the failing instan
   const w = await loadPreset({ packages, package: "rover", example: "examples/scout.js", wirePage: false }, env);
   assert.deepEqual(w.diagnostics.filter((d) => d.severity === "error"), []);
   const f = frames();
-  const s = createSession(w, { context: fakeContext(), requestFrame: f.requestFrame, run: { inputs: result.log.inputs, seed: result.log.header.seed } });
+  const s = createSession(w, { requestFrame: f.requestFrame, run: { inputs: result.log.inputs, seed: result.log.header.seed } });
   s.seek(failed.at);
   assert.equal(s.page.driver.paused, true);
   assert.equal(s.page.run.seconds, 1);
@@ -59,6 +59,6 @@ test("a failed test opens as a preset with its log, paused at the failing instan
 test("a preset loaded with the page wired (the default) refuses a test's in input, which is why Open does not wire it", async () => {
   const packages = { rover: files(null) };
   const w = await loadPreset({ packages, package: "rover", example: "examples/scout.js" }, env);
-  const s = createSession(w, { context: fakeContext(), requestFrame: frames().requestFrame });
+  const s = createSession(w, { requestFrame: frames().requestFrame });
   assert.throws(() => s.page.run.input({ kind: "in", T: 1, part: s.snapshot().parts[0].part, name: "drive", value: EAST }), /N011/);
 });

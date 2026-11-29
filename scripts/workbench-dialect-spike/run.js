@@ -9,7 +9,7 @@ import { readPackageDir } from "../pkg/dir.js";
 import { loadWorkbench } from "../../kit/page/host/load.js";
 import { createSession } from "../../kit/page/host/session.js";
 import { placedViews } from "../../kit/page/host/view-feed.js";
-import { fakeContext, frames } from "../../kit/page/fixtures/bench.js";
+import { frames } from "../../kit/page/fixtures/bench.js";
 import { siteOf } from "../../kit/define/index.js";
 import { voicePackage } from "../../kit/page/host/test/voice-fixture.js";
 import { stillPackages, stillGlue } from "../../kit/page/host/test/still-fixture.js";
@@ -25,7 +25,7 @@ const comparable = (c) => JSON.parse(JSON.stringify(c, (k, v) => (k === "line" ?
 /** Plays a loaded workbench two display frames in the page host's session. @param {any} loaded */
 const play = (loaded) => {
   const f = frames();
-  const session = createSession(loaded, { context: fakeContext(), requestFrame: f.requestFrame, onCommit: () => {}, onStage: () => {} });
+  const session = createSession(loaded, { requestFrame: f.requestFrame, onCommit: () => {}, onStage: () => {} });
   session.start(); f.tick(0); f.tick(16);
   return session;
 };

@@ -1,13 +1,10 @@
-// The workbench page's wiring: the URL query, the pickers, a session on a canvas, and the panels. Thin: every
+// The workbench page's wiring: the URL query, the pickers, a session, its layout of views, and the panels. Thin: every
 // decision is the kit's (kit/package, kit/compose, kit/run, kit/page) or in the modules beside this one.
 
 import { h, fill } from "./dom.js";
 import { loadWorkbench, loadPreset, loadPackagesOnly, hostDiagnostic, elementModuleUrl, runLoadedTests, packagesWithTests, reloadText } from "./load.js";
 import { createSession } from "./session.js";
 import { createEditorPanel } from "./editor-panel.js";
-import { wireStage } from "./stage-wiring.js";
-import { createNavigator } from "./viewport.js";
-import { stageBacking } from "./stage-scale.js";
 import { ELEMENT_EVENTS } from "./element-events.js";
 import { createInputDevices } from "./input-devices.js";
 import { dataFileOf } from "./pick-data.js";
@@ -36,8 +33,8 @@ export function start({ importModule }) {
     makeUrl: (text) => URL.createObjectURL(new Blob([text], { type: "text/javascript" })),
     importUrl: importModule,
   };
-  /** @type {{ packages: Record<string, Record<string, string | Uint8Array>>, glue: { path: string, text: string } | null, profile: string }} */
-  const input = { packages: {}, glue: null, profile: "" };
+  /** @type {{ packages: Record<string, Record<string, string | Uint8Array>>, glue: { path: string, text: string } | null }} */
+  const input = { packages: {}, glue: null };
   /** @type {Current | null} */
   let current = null;
   /** @type {import("./load.js").HostDiagnostic[]} */
@@ -54,10 +51,7 @@ export function start({ importModule }) {
   const refused = (ds) => { if (!ds.length) return; hostProblems.push(...ds.map((d) => hostDiagnostic("run", { ...d, severity: "error" }))); showDiagnostics(); if (current?.session) refreshParams(current.session); };
   /** Refusals that keep their own severity (an H011 is a warning): the editor's and a custom element's. @param {string} source @param {Array<{ code: string, message: string, severity?: string, fix?: string }>} ds */
   const listed = (source, ds) => { if (!ds.length) return; hostProblems.push(...ds.map((d) => hostDiagnostic(source, d))); showDiagnostics(); };
-  /** The stage's zoom and pan (viewport.js): not logged. */
-  const nav = createNavigator();
   const editorPanel = createEditorPanel({ box: () => $("code"), listed, reload: (loaded, text) => reloadText(loaded, text, env), mount: (loaded) => mount(loaded), checked: () => showDiagnostics() });
-  const stage = wireStage({ $, session: () => current?.session ?? null, nav, problem, showLock: (s) => showLock(s) });
   addEventListener("error", (e) => problem(`${e.message} (${e.filename}:${e.lineno})`));
   addEventListener("unhandledrejection", (e) => problem(`unhandled: ${e.reason instanceof Error ? e.reason.message : e.reason}`));
 
@@ -72,7 +66,6 @@ export function start({ importModule }) {
     current?.devices?.stop();
     current?.views?.destroy();
     current = { loaded, session: null, elements: new Map(), editor: null, devices: null, views: null };
-    nav.fit();
     $("code-name").textContent = loaded.sourceName || "no glue";
     editorPanel.build(current);
     fillPresets(loaded);
@@ -83,14 +76,14 @@ export function start({ importModule }) {
     showDiagnostics();
   }
   const loadGlue = () => input.glue
-    ? run(() => loadWorkbench({ packages: input.packages, glue: input.glue ?? { path: "", text: "" }, ...(input.profile ? { profile: input.profile } : {}) }, env))
+    ? run(() => loadWorkbench({ packages: input.packages, glue: input.glue ?? { path: "", text: "" } }, env))
     : run(() => loadPackagesOnly(input.packages, env));
 
   /** @param {import("./load.js").Loaded} loaded */
   function fillPresets(loaded) {
     const box = $("presets");
     const items = loaded.packages.flatMap((p) => (p.loaded.examples ?? []).map((/** @type {string} */ ex) => ({ pkg: p.name, ex })));
-    fill(box, items.length ? items.map(({ pkg, ex }) => h("button", { class: "btn sm", title: `load ${pkg}/${ex} alone`, onclick: () => run(() => loadPreset({ packages: input.packages, package: pkg, example: ex, ...(input.profile ? { profile: input.profile } : {}) }, env)) }, `${pkg}/${ex.replace(/^examples\//, "")}`)) : h("span", { class: "dim" }, "none: load a package"));
+    fill(box, items.length ? items.map(({ pkg, ex }) => h("button", { class: "btn sm", title: `load ${pkg}/${ex} alone`, onclick: () => run(() => loadPreset({ packages: input.packages, package: pkg, example: ex }, env)) }, `${pkg}/${ex.replace(/^examples\//, "")}`)) : h("span", { class: "dim" }, "none: load a package"));
   }
 
   /** The Tests row under Presets: a Run button (in slices, with progress and Cancel), then each test, pass or fail, with Open on a failed one. A package with no tests has no row (tests are optional). @param {import("./load.js").Loaded} loaded */
@@ -124,7 +117,7 @@ export function start({ importModule }) {
     const example = exampleOf(pkg, result.name);
     if (!example) return problem(`test ${result.name}: its example is not known`);
     opening = { inputs: result.log.inputs, seed: result.log.header.seed, at };
-    run(() => loadPreset({ packages: input.packages, package: pkg, example, wirePage: false, ...(input.profile ? { profile: input.profile } : {}) }, env));
+    run(() => loadPreset({ packages: input.packages, package: pkg, example, wirePage: false }, env));
   }
   /** @param {string} pkg @param {string} name */
   const exampleOf = (pkg, name) => (current?.loaded.packages.find((p) => p.name === pkg)?.loaded.tests ?? []).find((/** @type {any} */ t) => t.name === name)?.example ?? null;
@@ -132,46 +125,23 @@ export function start({ importModule }) {
   // ---- the running page ----
   /** @param {import("./load.js").Loaded} loaded */
   async function mount(loaded) {
-    const canvas = $("stage");
     const c = /** @type {Current} */ (current);
-    // made before the session: onFrame fits the canvas through it, and a frame that ran before a later declaration threw
-    const ctx = canvas.getContext("2d");
     c.devices?.stop();
     const session = createSession(loaded, {
       // a release (a Grip, a Control with to, a custom element's commit) is written back into the text: one undo step;
       // a session a remount or a reload replaced writes nothing
       onCommit: (commit) => { if (current === c && c.session === session) editorPanel.write(c, commit); },
-      context: canvas.getContext("2d"),
       // the views are set their snapshots as each display frame ends: at most once a frame
       requestFrame: (cb) => requestAnimationFrame((ms) => { cb(ms); if (current === c && c.session === session) c.views?.frame(); }),
-      decode: (bytes) => createImageBitmap(new Blob([/** @type {BlobPart} */ (bytes)], { type: "image/png" })),
-      onFrame: (snap) => { fit(); stage.showGrips(session); c.views?.mark(); const now = performance.now(); if (now - lastPanels >= PANEL_MS || snap.status.paused) { lastPanels = now; panels(snap); } },
+      onFrame: (snap) => { c.views?.mark(); const now = performance.now(); if (now - lastPanels >= PANEL_MS || snap.status.paused) { lastPanels = now; panels(snap); } },
       onProblem: problem,
       onStage: (ds) => listed("stage", ds),
       ...(opening ? { run: { inputs: opening.inputs, seed: opening.seed } } : {}),
     });
     c.session = session;
-    session.setView(nav.view);
-    // the page's size follows the box in force, which a rebuild can change, and the canvas's CSS size follows the
-    // window, so the canvas is fitted on every frame: backed at its CSS size times devicePixelRatio and drawn through
-    // a scale from stage units, or one unit a pixel for a profile that asks for whole pixels (stage-scale.js)
-    function fit() {
-      const size = session.page.size;
-      canvas.hidden = !size;
-      if (!size) return;
-      const ratio = `${size.width} / ${size.height}`;
-      if (canvas.style.aspectRatio !== ratio) canvas.style.aspectRatio = ratio;
-      const r = canvas.getBoundingClientRect();
-      const b = stageBacking({ size, css: { width: r.width, height: r.height }, dpr: window.devicePixelRatio, profile: loaded.composed?.profile });
-      if (canvas.width !== b.width || canvas.height !== b.height) { canvas.width = b.width; canvas.height = b.height; }
-      canvas.classList.toggle("pixels", b.pixels);
-      ctx.setTransform(b.scale[0], 0, 0, b.scale[1], 0, 0);
-    }
-    fit();
     buildParts(loaded, session);
     buildControls(session);
     mountViews(c, session);
-    await session.page.ready;
     // Open on a failed test: paused at the instant the expectation read, not running on
     if (opening) { session.seek(opening.at); opening = null; } else session.start();
     // gamepad and MIDI Controls (forms-74's input-devices.js): they listen once the page is unlocked
@@ -188,7 +158,7 @@ export function start({ importModule }) {
   const HEADINGS = /** @type {Record<string, string>} */ ({ diagnostics: "diag-head", editor: "code-head" });
   /**
    * The layout of views (kit/compose's composed `layout`), when the composition has one: each placed view's custom
-   * element in tabs, splits and stacks (view-stage.js), in place of the text stage.
+   * element in tabs, splits and stacks (view-stage.js), in place of the part's text.
    * @param {Current} c @param {ReturnType<typeof createSession>} session
    */
   function mountViews(c, session) {
@@ -199,7 +169,7 @@ export function start({ importModule }) {
     // gesture is asked for over the views, since the bezel it sat in is put away while it holds nothing
     $("viewcol").hidden = !layout;
     $("app").classList.toggle("has-views", !!layout);
-    $(layout ? "views" : "grips").after($("lock"));
+    if (layout) $("views").after($("lock")); else $("textstage").before($("lock"));
     // a generated view the layout places leaves its heading behind in the panes
     const placed = placedGenerated(layout);
     for (const [name, head] of Object.entries(HEADINGS)) $(head).hidden = placed.includes(name);
@@ -271,7 +241,7 @@ export function start({ importModule }) {
     const c = current;
     if (!c?.session) return;
     const { status } = snap;
-    $("status").textContent = `${timeLabel(status)}${status.paused ? " (paused)" : ""}${status.view ? ` · ${status.view.part}.${status.view.port}: ${status.view.ops} ops` : ""}`;
+    $("status").textContent = `${timeLabel(status)}${status.paused ? " (paused)" : ""}`;
     const scrub = $("scrub");
     scrub.max = String(snap.head);
     if (document.activeElement !== scrub) scrub.value = String(status.seconds);
@@ -292,7 +262,7 @@ export function start({ importModule }) {
       const st = document.querySelector(`[data-state="${p.part}"]`);
       if (st && st.parentElement?.hasAttribute("open")) st.textContent = JSON.stringify(p.state, null, 1);
     }
-    textStage(c, snap);
+    shownPart(c, snap);
     // the generated text view, when a layout places it: each part's text, under its name when there are several
     const texts = document.getElementById("views-text");
     if (texts) texts.textContent = snap.parts.map((p) => (snap.parts.length > 1 ? `${p.part}\n` : "") + c.session?.partText(p.part)).join("\n\n");
@@ -311,21 +281,20 @@ export function start({ importModule }) {
   function withPart(x, part) { x.part = part; if (x.items) x.items.forEach((/** @type {any} */ i) => withPart(i, part)); return x; }
 
   /**
-   * The stage when nothing draws on the canvas: the UI's custom element when its module loaded, else the text view.
-   * Never for a layer, which always draws and has no package to look up by its name.
+   * The shown part when the composition has no layout of views: the UI's custom element stage when its module loaded,
+   * else its Dialect's text(state).
    * @param {Current} c @param {import("./session.js").Snapshot} snap
    */
-  function textStage(c, snap) {
+  function shownPart(c, snap) {
     const box = $("textstage");
     const name = c.loaded.composed.show;
-    box.hidden = !!c.session?.page.size || c.loaded.composed.parts.some((/** @type {any} */ q) => q.name === name && q.layer !== undefined);
-    if (box.hidden) return;
     const part = snap.parts.find((p) => p.part === name);
     const dialect = c.loaded.composed.parts.find((/** @type {any} */ q) => q.name === name)?.dialect;
     const pkg = c.loaded.packages.find((q) => q.name === dialect);
     const stage = pkg?.loaded.ui?.stage;
-    // a layout of views is what the page shows in the text stage's place, unless the part also keeps a custom element stage
-    if (c.loaded.composed.layout && !stage?.element) { box.hidden = true; return; }
+    // a layout of views is what the page shows in the text's place, unless the part also keeps a custom element stage
+    box.hidden = !!c.loaded.composed.layout && !stage?.element;
+    if (box.hidden) return;
     if (!part?.state) return;
     if (stage?.element) {
       let el = c.elements.get(stage.element);
@@ -375,20 +344,18 @@ export function start({ importModule }) {
   $("pause").onclick = () => { const s = current?.session; if (!s) return; if (s.page.status().halted) { s.start(); s.resume(); } else if (s.page.driver.paused) s.resume(); else s.pause(); };
   $("step").onclick = () => { const s = current?.session; if (s) { s.pause(); s.step(); } };
   $("scrub").oninput = (/** @type {any} */ e) => { const s = current?.session; if (!s) return; s.scrub(Number(e.target.value)); refreshParams(s); };
-  $("profile").onchange = (/** @type {any} */ e) => { input.profile = e.target.value; if (input.glue || current) loadGlue(); };
   /** @param {KeyboardEvent} e */
   const onKey = (e) => {
     const t = /** @type {HTMLElement} */ (e.target);
     if (["INPUT", "SELECT", "TEXTAREA"].includes(t.tagName) && t.getAttribute("type") !== "range") return;
-    if (current?.session?.key(e)) { e.preventDefault(); return; }
-    stage.key(e);
+    if (current?.session?.key(e)) e.preventDefault();
   };
   addEventListener("keydown", onKey);
   addEventListener("keyup", onKey);
   // focus leaves the page: every held Control is let go, so nothing sticks down (requirement 13)
-  addEventListener("blur", () => { nav.space(false); current?.session?.page.blur(); });
+  addEventListener("blur", () => { current?.session?.page.blur(); });
   // one gesture unlocks everything: focus, the hooks a Control needs (MIDI), and the run (requirement 13)
-  $("lock").onclick = () => { const s = current?.session; if (!s) return; s.page.unlock(); $("stage").focus?.(); showLock(s); };
+  $("lock").onclick = () => { const s = current?.session; if (!s) return; s.page.unlock(); showLock(s); };
 
   // ---- uploads ----
   $("up-folder").onchange = async (/** @type {any} */ e) => {
@@ -420,7 +387,6 @@ export function start({ importModule }) {
   // ---- the URL ----
   (async () => {
     const q = parseQuery(location.search);
-    if (q.profile) { input.profile = q.profile; $("profile").value = q.profile; }
     if (q.workbench) {
       const url = new URL(q.workbench, location.href).href;
       const g = await fetchGlue(url, fresh);
@@ -433,7 +399,7 @@ export function start({ importModule }) {
     }
     if (q.preset && input.packages) {
       const [pkg, ...rest] = q.preset.split("/");
-      await run(() => loadPreset({ packages: input.packages, package: pkg, example: rest.join("/"), ...(input.profile ? { profile: input.profile } : {}) }, env));
+      await run(() => loadPreset({ packages: input.packages, package: pkg, example: rest.join("/") }, env));
     } else if (q.workbench || q.packages.length) await loadGlue();
     else { $("status").textContent = "load a workbench: ?workbench=<glue>&packages=<dirs>, or upload"; showDiagnostics(); }
   })();

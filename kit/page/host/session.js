@@ -1,19 +1,17 @@
 // A loaded workbench, running: kit/page's page, plus what the host adds on top of it: the scrubber (a rewind through
 // the run, a step while paused), a param edit and a UI button as run inputs, and a snapshot for the panels each frame.
-// It takes the canvas context and the frame source from the host, so Node tests drive it by hand. The UI's values,
-// its Controls, its annotations and its sweeps are the kit's (kit/define's ui.compile, kit/page's sweepRuns). The
-// stage side (project/2026-11-27-controls-draft.md, requirements 7 to 10): the Grips in canvas pixels and their drags,
-// the host's zoom and pan, a custom element stage's events, and a new text of the Program put in force (`install`).
+// It takes the frame source from the host and nothing of a canvas, so Node tests drive it by hand. The UI's values,
+// its Controls, its annotations and its sweeps are the kit's (kit/define's ui.compile, kit/page's sweepRuns). It also
+// holds what a view is handed and what a view sends (its snapshot, its events, a Grip's drag in the part's own
+// frame), a custom element stage's events, and a new text of the Program put in force (`install`).
 
 import { createPage, sweepRuns } from "../index.js";
 import { RunError } from "../../run/index.js";
 import { shownTiles, SeriesStore, numberPaths } from "./ui-eval.js";
 import { createElementEvents } from "./element-events.js";
-import { FIT } from "./viewport.js";
 import { framesFor } from "../../define/index.js";
 import { stackPlan } from "../../compose/index.js";
 import { reachOf } from "../../compose/view-controls.js";
-import { edgeInto, intoPart, fromPart } from "../pointer.js";
 
 /** The phases a view's wb-grip takes: a commit is the default. */
 const GRIP_PHASES = Object.freeze(["preview", "commit", "cancel"]);
@@ -44,9 +42,7 @@ function shapeDiff(a, b) {
 
 /**
  * @typedef {object} SessionOptions
- * @property {any} context  a Canvas 2D context
  * @property {(callback: (ms: number) => void) => unknown} requestFrame
- * @property {(bytes: Uint8Array, info: any) => any} [decode]
  * @property {(snapshot: Snapshot) => void} [onFrame]  called after each display frame and each step, rewind or input made through the session
  * @property {{ inputs?: Array<Record<string, any>>, seed?: number }} [run]  a run to start from (Open on a failed test: its input log and seed)
  * @property {(message: string) => void} [onProblem]  a snapshot or an `onFrame` that throws, said once while it keeps throwing the same (the frames go on)
@@ -98,10 +94,9 @@ export function createSession(loaded, options) {
     return record;
   };
   const page = createPage({
-    composed, runtimes: loaded.runtimes, packages: loaded.packages.map((p) => p.loaded), context: options.context,
+    composed, runtimes: loaded.runtimes, packages: loaded.packages.map((p) => p.loaded),
     requestFrame: (cb) => frame((ms) => { flushEdits(); cb(ms); notify(); }),
     texts,
-    ...(options.decode ? { decode: options.decode } : {}),
     ...(loaded.rebuild || options.run ? { run: { ...(loaded.rebuild ? { build: built } : {}), ...(options.run ?? {}) } } : {}),
   });
   /** The record in force for a part (a rebuild changes it, one that keeps the key included). @param {string} part @returns {Record<string, any>} */
@@ -128,10 +123,6 @@ export function createSession(loaded, options) {
     if (compiled.get(part)?.record !== record) compiled.set(part, { record, ui: uiOf(part)?.compile(record) ?? null });
     return compiled.get(part)?.ui ?? null;
   };
-  /** The host's zoom and pan of the stage, which kit/page draws through (not logged). */
-  /** @type {{ zoom: number, pan: number[] }} */
-  let view = { zoom: FIT.zoom, pan: [...FIT.pan] };
-
   /** @returns {Snapshot} */
   function snapshot() {
     const status = page.status();
@@ -171,7 +162,6 @@ export function createSession(loaded, options) {
       if (m !== said) { said = m; options.onProblem?.(m); }
     }
   };
-  const changed = () => { page.draw(); notify(); };
 
   /** @param {string} part @param {string} name @param {number | string | boolean} value @returns {Array<{ code: string, message: string, part?: string }>} */
   const setParam = (part, name, value) => {
@@ -296,26 +286,21 @@ export function createSession(loaded, options) {
     const drawn = [...new Set(Object.values(/** @type {Record<string, any>} */ (ui?.views ?? {})).map((v) => v.frame).filter((f) => typeof f === "string"))];
     return drawn.length === 1 ? drawn[0] : null;
   };
-  /** The edge kit/page's Grips reach a part through (the shown layer's, else none): a view's points are its part's own. @param {string} part */
-  const gripEdge = (part) => {
-    const shown = page.status().view;
-    return shown ? edgeInto(page.run.composed ?? composed, shown.part, part, String(uiOf(part)?.stage?.draw ?? "view")) : null;
-  };
   /** @param {unknown} v @returns {any} */
   const frozen = (v) => { if (v !== null && typeof v === "object" && !Object.isFrozen(v)) { Object.freeze(v); for (const x of Object.values(v)) frozen(x); } return v; };
   /** The failed reads said, once each. */
   const readsSaid = new Set();
   /** The drags a view's wb-grip events hold, by part, Grip and index. @type {Map<string, ReturnType<typeof page.grab>>} */
   const gripDrags = new Map();
-  /** Drops every held drag, a view's and the page's own, logging nothing: the run moved under them (a scrub, a seek, a new text). */
+  /** Drops every held drag, logging nothing: the run moved under them (a scrub, a seek, a new text). */
   const dropDrags = () => { gripDrags.clear(); page.dropDrags(); };
   /** @param {string} code @param {string} message @returns {{ code: string, severity: "error" | "warning", message: string }} */
   const no = (code, message) => ({ code, severity: code === "H011" ? "warning" : "error", message });
   /**
-   * A view's wb-grip, `{ grip, index?, at, phase?, alt? }`: `at` is the pointer in the view's frame. The first event
+   * A view's wb-grip, `{ grip, index?, at, phase?, alt? }`: `at` is where the hand is, in the view's frame, which is the part's own. The first event
    * of a Grip takes hold of it there (a commit alone is a whole drag from the Grip's own point); each event moves it,
    * so the value is kit/page's (grips.js: the kind's math, the target's range, the step); a preview shows through
-   * the log, at most once a frame, and a commit hands `{ part, to, value }` to onCommit, as a Grip drawn by the host does.
+   * the log, at most once a frame, and a commit hands `{ part, to, value }` to onCommit.
    * A `cancel` (it needs no `at`) drops the held drag and its preview: the record the drag began on is in force again,
    * through the log, and nothing is written back; with no drag held it does nothing. A held drag the page dropped
    * (grip-desk.js: the part's record changed other than by the drag) is forgotten, so the event begins a new one.
@@ -339,16 +324,15 @@ export function createSession(loaded, options) {
       notify();
       return [];
     }
-    const edge = gripEdge(part);
     if (!held) {
       const all = page.grips().filter((g) => g.part === part);
       const g = all.find((x) => x.grip === d.grip && x.index === index);
       if (!g) return [no("H011", `a view's wb-grip names the Grip ${d.grip} [${index}], which part ${part} lacks: its Grips are ${[...new Set(all.map((x) => x.grip))].join(", ") || "none"}`)];
       if (g.disabled) return [no("H011", `a view's wb-grip of the Grip ${d.grip} [${index}] of part ${part}: ${g.disabled.message}`)];
-      try { held = page.grab({ part, grip: d.grip, index }, phase === "commit" ? g.at : fromPart(d.at, edge)); } catch (e) { return [no("H011", `a view's wb-grip of the Grip ${d.grip} [${index}] of part ${part}: ${e instanceof Error ? e.message : e}`)]; }
+      try { held = page.grab({ part, grip: d.grip, index }, phase === "commit" ? g.at : d.at); } catch (e) { return [no("H011", `a view's wb-grip of the Grip ${d.grip} [${index}] of part ${part}: ${e instanceof Error ? e.message : e}`)]; }
       gripDrags.set(key, held);
     }
-    held.move(fromPart(d.at, edge), { alt: !!d.alt });
+    held.move(d.at, { alt: !!d.alt });
     if (phase === "preview") return [];
     gripDrags.delete(key);
     const commit = held.release();
@@ -393,9 +377,8 @@ export function createSession(loaded, options) {
       }
       const frame = typeof v.frame === "string" ? v.frame : null;
       const ui = uiOf(part);
-      const edge = frame === null ? null : gripEdge(part);
       const grips = frame === null ? [] : page.grips().filter((g) => g.part === part && gripFrame(ui, g.decl) === frame)
-        .map((g) => ({ id: g.grip, index: g.index, kind: g.kind, ...(g.label ? { label: g.label } : {}), at: intoPart(g.at, edge), disabled: !!g.disabled }));
+        .map((g) => ({ id: g.grip, index: g.index, kind: g.kind, ...(g.label ? { label: g.label } : {}), at: g.at, disabled: !!g.disabled }));
       return frozen({
         T: status.seconds, state, params, outputs, reads, grips,
         frame: frame === null ? null : { name: frame, extent: framesNow(part)?.extents[frame] ?? null },
@@ -457,14 +440,14 @@ export function createSession(loaded, options) {
     pause() { page.driver.pause(); notify(); },
     resume() { page.driver.resume(); notify(); },
     /** One instant forward (paused or not). */
-    step() { page.driver.step(); changed(); },
+    step() { page.driver.step(); notify(); },
     /** Runs to `seconds` and stops there, paused: where Open puts a failed test, at the instant its expectation read (the scrubber's top is then that instant). @param {number} seconds */
     seek(seconds) {
       page.driver.pause();
       page.run.runUntil(seconds);
       dropDrags();
       restoreText();
-      changed();
+      notify();
     },
     /** Moves to `seconds`: a rewind below where the run is, a run forward up to the furthest point it reached. Pauses. @param {number} seconds */
     scrub(seconds) {
@@ -473,7 +456,7 @@ export function createSession(loaded, options) {
       if (t < page.run.seconds) page.run.rewind(t); else page.run.runUntil(t);
       dropDrags();
       restoreText();
-      changed();
+      notify();
     },
     /** Whether every part's record in force was built from the text in force (a rewind past the session can leave one that was not). */
     textInForce: () => userParts.every((/** @type {string} */ part) => ofText.has(recordOf(part))),
@@ -538,41 +521,6 @@ export function createSession(loaded, options) {
     why: () => page.why(),
 
     /**
-     * The Grips over the stage, in canvas pixels (kit/page's `page.grips()` through the zoom and pan): what the host
-     * draws in a layer above the canvas, a disabled one with its H011.
-     */
-    grips: () => page.grips().map((g) => {
-      const [x, y] = page.fromStage(g.at);
-      return { part: g.part, grip: g.grip, index: g.index, kind: g.kind, ...(g.label ? { label: g.label } : {}), x, y, to: g.to, disabled: g.disabled };
-    }),
-    /**
-     * Takes hold of a Grip at a canvas point: its moves preview through the log (kit/page's `page.grab`, at most one
-     * input a frame), and its release hands `{ part, to, value }` to `onCommit` and returns it; `cancel()` drops the
-     * drag and its preview instead. A drag the page dropped (a scrub, a new text, another edit's record) releases null.
-     * @param {{ part: string, grip: string, index: number }} ref @param {number} x @param {number} y
-     */
-    grab(ref, x, y) {
-      const drag = page.grab(ref, page.toStage(x, y));
-      return {
-        /** @param {number} px @param {number} py @param {{ alt?: boolean }} [o] */
-        move: (px, py, o = {}) => drag.move(page.toStage(px, py), o),
-        release() {
-          const released = drag.release();
-          const commit = released ? { part: ref.part, ...released } : null;
-          if (commit) options.onCommit?.(commit);
-          notify();
-          return commit;
-        },
-        cancel() { drag.cancel(); notify(); },
-      };
-    },
-    /** The host's zoom and pan now. */
-    get view() { return { zoom: view.zoom, pan: [...view.pan] }; },
-    /** Sets the zoom and pan (viewport.js's navigator gives them) and draws through it: not logged. @param {{ zoom: number, pan: readonly number[] }} v */
-    setView(v) { view = { zoom: v.zoom, pan: [...v.pan] }; page.setView(view); changed(); },
-    /** Fit: the unzoomed stage. */
-    fit() { view = { zoom: FIT.zoom, pan: [...FIT.pan] }; page.setView(view); changed(); },
-    /**
      * A custom element stage's event (`wb-control`, `wb-param`, `wb-edit`, element-events.js): the refusals with the
      * kit's own codes, empty when it was logged.
      * @param {string} type @param {any} detail
@@ -604,7 +552,7 @@ export function createSession(loaded, options) {
         if (next.source) texts[part] = next.source;
         putInForce(part, record, was);
       }
-      changed();
+      notify();
       return { ok: true };
     },
   };

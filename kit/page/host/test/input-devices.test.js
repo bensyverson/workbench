@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createInputDevices, GESTURE_IDLE_MS } from "../input-devices.js";
 import { createSession } from "../session.js";
-import { fakeContext, frames } from "../../fixtures/bench.js";
+import { frames } from "../../fixtures/bench.js";
 import { synthKit } from "../../fixtures/controls-bench.js";
 
 const loadedOf = (k) => ({ composed: k.composed, runtimes: k.runtimes, packages: k.packages.map((p) => ({ name: p.name, loaded: { ui: p.ui } })), rebuild: null, diagnostics: [] });
@@ -24,7 +24,7 @@ const SYNTH = {
 function rig(controls, navigator, extra = {}) {
   const k = synthKit(controls);
   const f = frames();
-  const s = createSession(loadedOf(k), { context: fakeContext(), requestFrame: f.requestFrame });
+  const s = createSession(loadedOf(k), { requestFrame: f.requestFrame });
   s.page.unlock(); s.start(); f.tick(1000); f.tick(1016);
   const reports = [];
   const poll = frames();

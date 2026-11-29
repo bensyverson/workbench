@@ -39,7 +39,7 @@ async function fountain() {
 function started(loaded) {
   const h = headless();
   const commits = [];
-  const session = createSession(loaded, { context: h.context, requestFrame: h.requestFrame, onCommit: (c) => commits.push(c), onStage: () => {}, onProblem: () => {} });
+  const session = createSession(loaded, { requestFrame: h.requestFrame, onCommit: (c) => commits.push(c), onStage: () => {}, onProblem: () => {} });
   session.page.unlock?.(); session.start(); h.frames(3);
   return { session, h, commits, run: session.page.run };
 }

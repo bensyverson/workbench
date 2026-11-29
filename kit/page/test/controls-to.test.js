@@ -12,7 +12,7 @@ import { createPage, examplePreset, writeBack } from "../index.js";
 import { defineUI, defineRuntime, run } from "../../define/index.js";
 import { compose } from "../../compose/index.js";
 import { RunError } from "../../run/index.js";
-import { fakeContext, frames } from "../fixtures/bench.js";
+import { frames } from "../fixtures/bench.js";
 import { HERE as SYNTH, g as synthG } from "../fixtures/synth-program.js";
 import { SYNTH_INPUTS } from "../../define/fixtures/controls-dialects.js";
 import { lens, HERE as LENS } from "../fixtures/lens-program.js";
@@ -42,7 +42,7 @@ async function synth(more = {}) {
   const packages = [{ name: "synth", ui }];
   const composed = preset.composition.build({ runtimes: [rt] });
   const f = frames();
-  const pg = createPage({ composed, runtimes: [rt], packages, context: fakeContext(), requestFrame: f.requestFrame, texts: { s: SYNTH_TEXT }, run: { build: preset.build } });
+  const pg = createPage({ composed, runtimes: [rt], packages, requestFrame: f.requestFrame, texts: { s: SYNTH_TEXT }, run: { build: preset.build } });
   pg.start(); f.tick(0); f.tick(16);
   return { pg, f, fn, composed, rt, packages, preset };
 }
@@ -116,7 +116,7 @@ async function bench(entries) {
   composed.parts = composed.parts.map((p) => (p.name === "b" ? { ...p, record } : p));
   const f = frames();
   const build = (_part, values, more = {}) => run(fn, { values, ...(more.args ? { args: more.args } : {}) }).record;
-  const pg = createPage({ composed, runtimes: [lens.runtime], packages, context: fakeContext(), requestFrame: f.requestFrame, texts: { b: LENS_TEXT }, run: { build } });
+  const pg = createPage({ composed, runtimes: [lens.runtime], packages, requestFrame: f.requestFrame, texts: { b: LENS_TEXT }, run: { build } });
   pg.start(); f.tick(0); f.tick(16);
   return { pg, f, composed, packages };
 }
@@ -156,7 +156,7 @@ test("UYk5XG. the host's generated forms list part-local Controls and a keyed Co
   const f = frames();
   const loaded = { composed, runtimes: [lens.runtime], packages: packages.map((p) => ({ name: p.name, loaded: { ui: p.ui } })), rebuild: (_part, values, more = {}) => run(fn, { values, ...(more.args ? { args: more.args } : {}) }).record, diagnostics: [] };
   const commits = [];
-  const s = createSession(loaded, { context: fakeContext(), requestFrame: f.requestFrame, onCommit: (c) => commits.push(c) });
+  const s = createSession(loaded, { requestFrame: f.requestFrame, onCommit: (c) => commits.push(c) });
   s.start(); f.tick(0); f.tick(16);
   const form = s.forms().find((x) => x.name === "b.radius");
   assert.ok(form, JSON.stringify(s.forms().map((x) => x.name)));
@@ -169,7 +169,7 @@ test("UYk5XG. the host's generated forms list part-local Controls and a keyed Co
 test("FtbfNP. a wired keyed Control's form says it is keyed, though its composed declaration has no each, and lists its instances", async () => {
   const { composed, rt, packages, preset } = await synth();
   const f = frames();
-  const s = createSession({ composed, runtimes: [rt], packages: packages.map((p) => ({ name: p.name, loaded: { ui: p.ui } })), rebuild: preset.build, diagnostics: [] }, { context: fakeContext(), requestFrame: f.requestFrame });
+  const s = createSession({ composed, runtimes: [rt], packages: packages.map((p) => ({ name: p.name, loaded: { ui: p.ui } })), rebuild: preset.build, diagnostics: [] }, { requestFrame: f.requestFrame });
   const ratio = s.forms().find((x) => x.name === "s.ratio");
   assert.equal(ratio.each, undefined, "plain data");
   assert.deepEqual([ratio.keyed, ratio.instances.map((i) => i.key)], [true, ["a", "b"]]);

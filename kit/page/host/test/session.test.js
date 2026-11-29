@@ -2,13 +2,13 @@
 // A session on living examples (examples/survey: three packages and a glue; its packages' own examples as presets)
 // and, for the tile panels' sweeps, on the kiln fixture (test/tiles-fixture.js): frames, pause, step, scrub, param
 // edits, a Control's record, keys, and the snapshot the panels read. None is a founding example. No page behind it:
-// a canvas context that does nothing and a frame source ticked by hand.
+// a frame source ticked by hand.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadWorkbench, loadPreset } from "../load.js";
 import { createSession } from "../session.js";
-import { fakeContext, frames } from "../../fixtures/bench.js";
+import { frames } from "../../fixtures/bench.js";
 import { env, survey, preset, mount, play } from "./examples-fixture.js";
 import { kilnPackage } from "./tiles-fixture.js";
 
@@ -24,7 +24,6 @@ const LONG = 36000;
 
 test("frames advance the run and give the panels a snapshot of every part", async () => {
   const { s, f, seen } = mount(await survey());
-  await s.page.ready;
   s.page.unlock();
   s.start();
   play(f, 500);
@@ -39,7 +38,6 @@ test("frames advance the run and give the panels a snapshot of every part", asyn
 
 test("pause stops the run, step runs one instant, and the scrubber rewinds and runs forward to the furthest point", async () => {
   const { s, f } = mount(await survey());
-  await s.page.ready;
   s.page.unlock();
   s.start();
   play(f, 1000);
@@ -72,7 +70,6 @@ test("a param edit and a Control's record are logged inputs; a key no Control de
 
 test("the snapshot's params are the run's: a rewind to before an edit shows the declared value again (review H1)", async () => {
   const { s, f } = mount(await preset("rover", "examples/scout.js"));
-  await s.page.ready;
   s.page.unlock();
   s.start();
   for (let ms = 0; ms <= 1000; ms += 16) f.tick(ms);
@@ -86,7 +83,6 @@ test("the snapshot's params are the run's: a rewind to before an edit shows the 
 
 test("a param edit outside the param's range is refused with N008, never logged, and the page keeps running; one build-time code reads builds the part again (review H2)", async () => {
   const { s, f } = mount(await preset("site", "examples/grid.js"));
-  await s.page.ready;
   s.start();
   let ms = 0;
   for (; ms <= 500; ms += 16) f.tick(ms);
@@ -159,8 +155,7 @@ test("a snapshot or panel that throws every frame is one reported problem, and t
   const f = frames();
   const problems = [];
   let calls = 0;
-  const s = createSession(w, { context: fakeContext(), requestFrame: f.requestFrame, decode: async () => ({}), onFrame: () => { calls++; throw new Error("the panel broke"); }, onProblem: (m) => problems.push(m) });
-  await s.page.ready;
+  const s = createSession(w, { requestFrame: f.requestFrame, onFrame: () => { calls++; throw new Error("the panel broke"); }, onProblem: (m) => problems.push(m) });
   s.start();
   for (let ms = 0; ms <= 500; ms += 16) f.tick(ms);
   assert.ok(calls > 10, "the frames went on");

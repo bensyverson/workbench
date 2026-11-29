@@ -40,11 +40,9 @@ export async function drivenPage(built) {
   let ms = 0;
   const context = stubContext();
   const page = createPage({
-    composed: built.composed, runtimes: built.runtimes, packages: built.packages, context: /** @type {any} */ (context),
+    composed: built.composed, runtimes: built.runtimes, packages: built.packages,
     requestFrame: (cb) => { pending.push(cb); },
-    decode: (_bytes, info) => ({ width: info.width, height: info.height }),
   });
-  await page.ready;
   // the person's one gesture (declared Controls: a page whose Controls take keys starts locked), so the checker plays
   page.unlock();
   page.start();

@@ -12,7 +12,7 @@ import { loadWorkbench, reloadText } from "../load.js";
 import { RENDER_FIXTURE } from "../fixtures/render-fixture.js";
 import { createSession } from "../session.js";
 import { createElementEvents } from "../element-events.js";
-import { fakeContext, frames } from "../../fixtures/bench.js";
+import { frames } from "../../fixtures/bench.js";
 import { voicePackage, duoGlue } from "./voice-fixture.js";
 import { stillPackages, stillGlue } from "./still-fixture.js";
 
@@ -25,7 +25,7 @@ const env = {
 const load = (packages, glueText) => loadWorkbench({ packages, glue: { path: "workbench.js", text: glueText } }, env);
 function start(loaded) {
   const f = frames();
-  const s = createSession(loaded, { context: fakeContext(), requestFrame: f.requestFrame });
+  const s = createSession(loaded, { requestFrame: f.requestFrame });
   s.start(); f.tick(0); f.tick(16);
   return { session: s, f, run: s.page.run };
 }

@@ -46,7 +46,7 @@ async function probe({ markup, ui, glue, files = {}, person = {} }) {
   const { renders } = await loadRenders(loaded, env.importUrl);
   const h = headless();
   const staged = [];
-  const session = createSession(loaded, { context: h.context, requestFrame: h.requestFrame, onStage: (ds) => staged.push(...ds), onCommit: () => {} });
+  const session = createSession(loaded, { requestFrame: h.requestFrame, onStage: (ds) => staged.push(...ds), onCommit: () => {} });
   session.page.unlock?.(); session.start(); h.frames(3);
   const parsed = parseMarkup(renders["board.view.panel"](session.viewSnapshot("board", "panel")));
   assert.ok(parsed.ok);
@@ -266,7 +266,7 @@ test("the judge has no effect: asking it logs nothing, plays nothing and changes
   const loaded = await loadWorkbench({ packages: PACKAGES, glue: { path: RENDER_FIXTURE.glue, text: GLUE } }, env);
   const h = headless();
   const commits = [];
-  const session = createSession(loaded, { context: h.context, requestFrame: h.requestFrame, onCommit: (c) => commits.push(c) });
+  const session = createSession(loaded, { requestFrame: h.requestFrame, onCommit: (c) => commits.push(c) });
   session.page.unlock?.(); session.start(); h.frames(3);
   const inputs = () => session.page.run.log.inputs.filter((e) => e.kind !== "frame").length;
   const before = [inputs(), JSON.stringify(session.page.run.state("board")), JSON.stringify(session.page.run.params("board"))];
@@ -305,7 +305,7 @@ async function grid() {
 function judgedAndSent(loaded, options, detail) {
   const h = headless();
   const staged = [], problems = [], commits = [];
-  const session = createSession(loaded, { context: h.context, requestFrame: h.requestFrame, onStage: (ds) => staged.push(...ds), onProblem: (m) => problems.push(m), onCommit: (c) => commits.push(c), ...options });
+  const session = createSession(loaded, { requestFrame: h.requestFrame, onStage: (ds) => staged.push(...ds), onProblem: (m) => problems.push(m), onCommit: (c) => commits.push(c), ...options });
   session.page.unlock?.(); session.start(); h.frames(3);
   const run = session.page.run;
   const part = loaded.composed.parts.find((p) => p.name !== "page" && p.layer === undefined).name;
@@ -387,7 +387,7 @@ test("a text built again is checked again: the same view is clean under one decl
 test("a text put in force in place replaces the render check's diagnostics of the load: none stays that the new text cured, none is missing that it caused", async () => {
   const loaded = await loadWorkbench({ packages: PACKAGES, glue: { path: RENDER_FIXTURE.glue, text: GLUE } }, env);
   const h = headless();
-  const current = { loaded, session: createSession(loaded, { context: h.context, requestFrame: h.requestFrame, onCommit: () => {} }) };
+  const current = { loaded, session: createSession(loaded, { requestFrame: h.requestFrame, onCommit: () => {} }) };
   current.session.start(); h.frames(3);
   const remounts = [], installed = [];
   const editor = createEditor({
@@ -445,7 +445,7 @@ test("the load check sends nothing: checking a view on a live session leaves its
   const { renders } = await loadRenders(loaded, env.importUrl);
   const h = headless();
   const commits = [];
-  const session = createSession(loaded, { context: h.context, requestFrame: h.requestFrame, onCommit: (c) => commits.push(c) });
+  const session = createSession(loaded, { requestFrame: h.requestFrame, onCommit: (c) => commits.push(c) });
   session.page.unlock?.(); session.start(); h.frames(3);
   const run = session.page.run;
   const whole = () => JSON.stringify({ log: run.log.inputs, hashes: run.hashes, builds: run.builds, params: run.params("board"), state: run.state("board"), T: run.seconds });

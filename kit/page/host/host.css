@@ -33,10 +33,8 @@ main { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(260px, 1f
 .pane { padding: 8px 16px 24px; border-right: 1px solid var(--hair); min-width: 0; }
 .pane:last-child { border-right: 0; }
 @media (max-width: 900px) { main { grid-template-columns: 1fr; } .pane { border-right: 0; border-bottom: 1px solid var(--hair); } }
+/* the shown part when the workbench has no layout of views: its text, or a UI's custom element stage */
 .bezel { background: #1a1a1a; padding: 12px; display: grid; place-items: center; }
-.bezel canvas { width: 100%; max-width: 640px; height: auto; background: #000; display: block; }
-/* only a profile that asks for whole pixels (the Game Boy) is stretched without smoothing: stage-scale.js */
-.bezel canvas.pixels { image-rendering: pixelated; image-rendering: crisp-edges; }
 .textstage { width: 100%; min-height: 120px; background: var(--bg); padding: 8px; overflow: auto; max-height: 360px; }
 .textview { color: var(--ink); }
 .transport { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
@@ -75,12 +73,6 @@ th, td { text-align: left; border-bottom: 1px solid var(--hair); padding: 1px 6p
 .control .grid button { height: 44px; justify-content: center; }
 .bezel { position: relative; }
 .lock { position: absolute; inset: 0; margin: auto; width: max-content; height: max-content; }
-/* Grips: drawn by the host in a layer above the stage canvas, never in the Draw list */
-.grips { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-.grip { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; border: 2px solid var(--accent); background: rgba(255, 255, 255, .85); pointer-events: auto; cursor: grab; touch-action: none; }
-.grip.translate { border-radius: 2px; }
-.grip.off { border-color: var(--ink-2); background: transparent; cursor: not-allowed; }
-.bezel canvas { touch-action: none; }
 /* the editor stage: a textarea over a <pre>, which a later lexer can color */
 .editor-bar { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
 .editor { position: relative; background: var(--code-bg); border: 1px solid var(--hair); max-height: 70vh; overflow: auto; }
@@ -94,8 +86,8 @@ th, td { text-align: left; border-bottom: 1px solid var(--hair); padding: 1px 6p
 .panes { display: contents; }
 .viewcol { position: relative; min-width: 0; min-height: 0; height: 70vh; border-bottom: 1px solid var(--hair); }
 .viewcol .lock { z-index: 2; }
-/* the bezel holds nothing when a layout is shown, unless the shown part also draws on the canvas or keeps a custom element stage */
-#app.has-views .bezel:not(:has(> canvas:not([hidden]), > .textstage:not([hidden]))) { display: none; }
+/* the bezel holds nothing when a layout is shown, unless the shown part keeps a custom element stage */
+#app.has-views .bezel:not(:has(> .textstage:not([hidden]))) { display: none; }
 @media (min-width: 901px) {
   #app.has-views { height: 100vh; display: flex; flex-direction: column; }
   #app.has-views main { flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr) clamp(300px, 26%, 440px); grid-template-rows: minmax(0, 1fr); align-items: stretch; }

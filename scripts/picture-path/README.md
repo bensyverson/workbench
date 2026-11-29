@@ -69,4 +69,4 @@ Not planted: a fault for the tile layout words, for the `pointer` input kind alo
 
 ## Traps
 
-None yet.
+- **A dated correction or a test that names a deleted identifier keeps `sweep.js` counting the file** → say what was deleted in words, and pin a surface by the members that stay (git history holds the old names). (confirmed 2026-11-29)

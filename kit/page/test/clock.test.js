@@ -9,7 +9,7 @@ import { compose, page } from "../../compose/index.js";
 import { defineUI } from "../../define/index.js";
 import { tiny } from "../../run/test/helpers.js";
 import { createPage } from "../index.js";
-import { fakeContext, frames } from "../fixtures/bench.js";
+import { frames } from "../fixtures/bench.js";
 
 /** A lens bench on a demand clock, its `focal` Control wired, on a page. @param {string} [clock] @param {boolean} [keyed]  the Control takes keys, so the page is created locked */
 function lensPage(clock, keyed) {
@@ -21,7 +21,7 @@ function lensPage(clock, keyed) {
   if (clock) c = c.clock(clock);
   const composed = c.build({ runtimes: [t.runtime], packages });
   const f = frames();
-  const pg = createPage({ composed, runtimes: [t.runtime], packages, context: fakeContext(), requestFrame: f.requestFrame });
+  const pg = createPage({ composed, runtimes: [t.runtime], packages, requestFrame: f.requestFrame });
   return { pg, f };
 }
 const kinds = (pg) => pg.run.log.inputs.map((e) => e.kind);

@@ -185,7 +185,7 @@ export function runInteractions(loaded, given, o = {}, more) {
   const staged = [];
   /** @type {string[]} */
   const problems = [];
-  const session = createSession(loaded, { context: h.context, requestFrame: h.requestFrame, onStage: (/** @type {any[]} */ ds) => staged.push(...ds), onProblem: (/** @type {string} */ m) => problems.push(m), onCommit: () => {} });
+  const session = createSession(loaded, { requestFrame: h.requestFrame, onStage: (/** @type {any[]} */ ds) => staged.push(...ds), onProblem: (/** @type {string} */ m) => problems.push(m), onCommit: () => {} });
   const views = renderViews(loaded).filter((v) => Object.hasOwn(o.renders ?? {}, v.key));
   const checked = { renders: 0, replays: 0 };
   /** @type {Interaction[]} */
