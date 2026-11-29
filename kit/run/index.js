@@ -10,4 +10,4 @@ export { RUN_CODES, RunError } from "./codes.js";
 export { carry } from "./carry.js";
 export { pageView } from "./draw.js";
 export { slowdowns, INPUT_KINDS } from "./log.js";
-export { controlRangeProblem, TEXT_MAX } from "./control-input.js";
+export { controlRangeProblem, controlSeamProblem, TEXT_MAX } from "./control-input.js";

@@ -5,7 +5,7 @@
 // view's or a stage's wb-control, a key, a device adapter, run.input, and a log handed to createRun. A record outside
 // is refused, never clamped: it is the sender's claim, and a log holds only what was sent.
 
-import { valueProblem } from "../seam/index.js";
+import { parseSeam, valueProblem } from "../seam/index.js";
 import { RunError } from "./codes.js";
 
 /** @import { Entry } from "./log.js" */
@@ -37,6 +37,20 @@ export function controlRangeProblem(decl, record) {
     }
   }
   return null;
+}
+
+/**
+ * Why a record does not fit a Control's seam (`Event<{ … }>`, as kit/define makes it), or null: an unknown field, a
+ * missing one, a wrong type, a record that is not one. The one check for a wired Control's record (checkedControl)
+ * and a part-local Control's (kit/page), which no run judges. A seam that does not parse is a problem too: a record
+ * is never passed unjudged.
+ * @param {string} seam  the Control's printed seam
+ * @param {unknown} record
+ * @returns {string | null}
+ */
+export function controlSeamProblem(seam, record) {
+  const parsed = /** @type {any} */ (parseSeam(seam));
+  return parsed.ok ? valueProblem(parsed.type.of, record) : `the seam is unreadable (${parsed.error}), so the record cannot be judged`;
 }
 
 /**

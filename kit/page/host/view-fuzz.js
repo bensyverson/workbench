@@ -15,6 +15,7 @@
 
 import { createSession } from "./session.js";
 import { renderViews, headless } from "./view-check.js";
+import { isScoped, scopedName } from "../../compose/page.js";
 import { replay } from "../../run/index.js";
 import { seedRng, next } from "../../run/rng.js";
 import { checkRender, declaredOf } from "../../view/index.js";
@@ -53,7 +54,9 @@ export function interactionKinds(loaded) {
   for (const { part, ui } of userParts(loaded)) {
     for (const [name, c] of Object.entries(/** @type {Record<string, any>} */ (ui.controls ?? {}))) {
       const what = `${part.name} wb-control ${name} (${c.kind})`;
-      const wired = wires.some((w) => w.from === `page.out.${name}` && w.to === `${part.name}.in.${c.input ?? name}`);
+      // a Control with `to` or `each` is the part's own: the composed page names it `<part>.<control>`
+      const pageName = isScoped(c.decl ?? {}) ? scopedName(part.name, name) : name;
+      const wired = wires.some((w) => w.from === `page.out.${pageName}` && w.to === `${part.name}.in.${c.input ?? name}`);
       if (!CONTROL_KINDS.includes(c.kind)) skipped.push(`${what}: no record is generated for a ${c.kind} yet`);
       else if (c.keyed) skipped.push(`${what}: a keyed Control's instances are not generated yet`);
       else if (!c.local && !wired) skipped.push(`${what}: no wire takes it from the page`);

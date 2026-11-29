@@ -7,7 +7,7 @@
 import { PAGE, scopedName } from "../compose/page.js";
 import { roundNumber } from "./round.js";
 import { PREVIEW } from "./preview.js";
-import { RunError, controlRangeProblem } from "../run/index.js";
+import { RunError, controlRangeProblem, controlSeamProblem } from "../run/index.js";
 
 /** @typedef {import("./codes.js").PageDiagnostic} PageDiagnostic */
 /**
@@ -144,7 +144,14 @@ export function createControls(seams) {
       to = inst.to; disabled = inst.disabled ?? null; what = `${name} [${inst.key}]`;
       ranged = { ...(c.decl ?? {}), ...inst };
     }
-    // refused as the run refuses a page Control's record (N012; kit/run's control-input.js), before anything is logged
+    // refused as the run refuses a page Control's record (N012; kit/run's control-input.js), before anything is logged:
+    // a part-local Control's record never reaches the run, so its seam is judged here, by the run's own check
+    // (defineUI always gives one that parses; a Control without a readable seam refuses every record)
+    if (c.local) {
+      const noSeam = typeof c.seam !== "string";
+      const misfit = noSeam ? "its seam is missing, so the record cannot be judged" : controlSeamProblem(c.seam, record);
+      if (misfit) throw new RunError([{ code: "N012", message: `a record for the Control ${what}: ${noSeam ? misfit : `the value does not fit the Control's seam, ${c.seam}: ${misfit}`}, so it is not logged and the run is unchanged` }]);
+    }
     const outside = ranged ? controlRangeProblem(ranged, record) : null;
     if (outside) throw new RunError([{ code: "N012", message: `a record for the Control ${what}: ${outside}, so it is not logged and the run is unchanged` }]);
     // a commit (or a part-local change) that no build can check is a host mistake: refused before it is logged

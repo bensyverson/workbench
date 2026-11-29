@@ -7,15 +7,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createControls } from "../controls.js";
 import { midiRecords, gamepadRecords } from "../devices.js";
-import { RunError, controlRangeProblem } from "../../run/index.js";
+import { RunError, controlRangeProblem, controlSeamProblem } from "../../run/index.js";
 
 function desk() {
   const logged = [], previews = [];
   const ui = {
     controls: {
       ratio: { kind: "number", keyed: true, input: "ratio", decl: { kind: "number", min: 0, max: 16, value: 1 } },
-      gain: { kind: "number", local: true, decl: { kind: "number", min: 0, max: 2, value: 1, to: "param.gain" } },
-      label: { kind: "text", local: true, decl: { kind: "text", max: 3, to: "arg.s.label" } },
+      gain: { kind: "number", local: true, seam: "Event<{ value: f64 }>", decl: { kind: "number", min: 0, max: 2, value: 1, to: "param.gain" } },
+      label: { kind: "text", local: true, seam: "Event<{ value: str }>", decl: { kind: "text", max: 3, to: "arg.s.label" } },
     },
   };
   const c = createControls({
@@ -60,6 +60,35 @@ test("a part-local Control's record is checked against its declaration, a previe
   assert.deepEqual(c.control("s.gain", { value: 2 }), { part: "s", to: "param.gain", value: 2 });
   assert.deepEqual(c.control("s.gain", { value: 0 }), { part: "s", to: "param.gain", value: 0 });
   assert.deepEqual(c.control("s.label", { value: "a😀é" }), { part: "s", to: "arg.s.label", value: "a😀é" }, "three code points fit max 3");
+});
+
+test("a part-local Control's record is checked against its seam as a wired one's is: an unknown field, a wrong type and a non-record are refused with N012, never stripped", () => {
+  const { c, logged, previews } = desk();
+  assert.match(refusal(() => c.control("s.gain", { value: 1, zz: 1 })), /s\.gain.*zz/);
+  assert.match(refusal(() => c.control("s.gain", { value: 1, zz: 1 }, { phase: "preview" })), /zz/);
+  assert.match(refusal(() => c.control("s.gain", { value: "x" })), /s\.gain.*seam/);
+  assert.match(refusal(() => c.control("s.label", { value: "a", zz: 1 })), /zz/);
+  assert.match(refusal(() => c.control("s.gain", 7)), /seam/);
+  c.flush();
+  assert.deepEqual([logged, previews], [[], []]);
+  assert.deepEqual(c.control("s.gain", { value: 1 }), { part: "s", to: "param.gain", value: 1 }, "a record that fits is still taken");
+});
+
+test("a part-local Control with no seam, or one that does not parse, refuses every record: it cannot be judged (defineUI always gives one that parses)", () => {
+  assert.match(controlSeamProblem("not a seam", { value: 1 }), /unreadable/);
+  assert.equal(controlSeamProblem("Event<{ value: f64 }>", { value: 1 }), null);
+  for (const seam of [undefined, "not a seam"]) {
+    const logged = [], previews = [];
+    const ui = { controls: { gain: { kind: "number", local: true, ...(seam ? { seam } : {}), decl: { kind: "number", min: 0, max: 2, value: 1, to: "param.gain" } } } };
+    const c = createControls({
+      composed: { parts: [{ name: "page", dialect: "page" }, { name: "s", dialect: "synth" }] }, controls: {},
+      uiOfPart: (part) => (part === "s" ? ui : null), compiledOf: () => ({}), writeProblem: () => null,
+      preview: (...a) => { previews.push(a); return true; }, logInput: (e) => logged.push(e), report: () => {}, now: () => "0",
+    });
+    assert.match(refusal(() => c.control("s.gain", { value: 1 })), /seam is (missing|unreadable).*cannot be judged/);
+    c.flush();
+    assert.deepEqual([logged, previews], [[], []]);
+  }
 });
 
 test("a device's value stays inside the range it scales to: a log knob's top is its max, not an ulp over", () => {

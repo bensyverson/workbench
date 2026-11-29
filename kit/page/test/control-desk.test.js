@@ -12,7 +12,7 @@ function desk(o = {}) {
   const ui = {
     controls: {
       ratio: { kind: "number", keyed: true, input: "ratio", decl: { kind: "number", min: 0, max: 16, value: 1 } },
-      gain: { kind: "number", local: true, decl: { kind: "number", min: 0, max: 2, value: 1, to: "param.gain" } },
+      gain: { kind: "number", local: true, seam: "Event<{ value: f64 }>", decl: { kind: "number", min: 0, max: 2, value: 1, to: "param.gain" } },
     },
   };
   const c = createControls({
