@@ -13,7 +13,7 @@
 5. **About 2,290 lines of kit code retire whole**, with about 1,950 lines of tests ([the deletion list](#what-retires)).
 6. **Three things are designed here and not built in this stage**, because they do not serve the proof Ben asked for: devices (a Game Boy, an e-ink screen), the audio clock, and a run that steps only on input. Each has a section saying what the contract leaves room for.
 
-Ben accepted the direction the same day ([Rulings](#rulings-ben-2026-11-29)); what is still open is under [Questions](#questions-for-ben).
+Ben accepted the direction the same day ([Rulings](#rulings-ben-2026-11-29)); and nothing is open.
 
 ## Why no picture vocabulary
 
@@ -227,7 +227,7 @@ The integrator put the recommendations to Ben in session as one message: no kit 
 
 ## Questions for Ben
 
-1. **Still waiting from the Lens findings:** state across a Grip rebuild (it now also decides what a view may keep in Event-fed state), a data file a Grammar check can read, a Control's starting value from the Program, holding CPU tier stages 2 to 4.
+None open. The Lens findings' four waiting items were ruled the same day ([the leg findings](2026-11-29-lens-bench-leg-findings.md), Rulings 2): among them, a value that should outlive a rebuild is a param, so a view keeps nothing it cannot lose in Event-fed state.
 
 ## What I did not verify
 

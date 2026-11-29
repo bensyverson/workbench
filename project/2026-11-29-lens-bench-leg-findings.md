@@ -46,3 +46,8 @@
 ## Rulings
 
 1. **The view is the web** (Ben, 2026-11-29), after the font and canvas overfits: the kit owns the run, not the view. Ranks 2 and 6 above (Draw text and zoom; charts and tabs for the next leg) are superseded by [that plan](2026-11-29-view-is-the-web-plan.md); the four filed issues and the hi-res canvas (`3y7dmG`) are fixed meanwhile as stopgaps. Findings 2–4 (state across a Grip rebuild, a data file a check can read, a Control's starting value) and CPU tier stages 2–4 wait on Ben.
+2. **The four waiting items** (Ben, 2026-11-29, accepting the integrator's recommendations: "I'm good with your take on the Lens questions"):
+   - **State across a Grip rebuild (finding 2): steer, do not carry.** A rebuild keeps resetting Event-fed state; a value that should outlive a rebuild is a param. The docs (kit/API.md, the `defineUI` docs, the view contract) say so.
+   - **A Grammar check may read a package's declared data files (finding 5).** One copy of a table, checked at build.
+   - **A Control's starting value comes from the Program (finding 6).** A Control bound with `to` starts at its target's value; another Control may give a lambda of the built Program.
+   - **CPU tier stages 2 to 4 stay on hold** until a workbench needs them (Page Layout's text, the optimizer under the kit's checks). `wCaxl0` (a read that traps) stays parked with them: its dogfood was canceled, so there is no new evidence to rule on.
