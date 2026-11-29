@@ -6,6 +6,8 @@
 #   <task>   boxes (a printed page of nested boxes) or page (the panels of a screen)
 #   <model>  sonnet or haiku (never opus: the dogfood tiers)
 #   SHAPE_BUDGET  the leg's spending cap in dollars (default 10)
+#   PACKET        another packet's folder (draft-api.md, rules.md, brief.md, tasks/, runs/) to run in place of this
+#                 one; <task> is then any tasks/<task>.md of it (scripts/stage2-dogfood uses this)
 # Records runs/<date>-<task>-<model>/: the hand-in, REPLY.md, metrics.json, brief.txt, transcript.jsonl.gz.
 set -eu
 usage() { echo "usage: run.sh <dir> <boxes | page> <model>" >&2; exit 2; }
@@ -13,12 +15,12 @@ usage() { echo "usage: run.sh <dir> <boxes | page> <model>" >&2; exit 2; }
 DIR=$1
 TASK=$2
 MODEL=$3
-case "$TASK" in boxes|page) ;; *) usage ;; esac
 case "$MODEL" in *opus*) echo "run.sh: never opus (the dogfood tiers)" >&2; exit 2 ;; esac
 case "$DIR" in /*) ;; *) echo "run.sh: $DIR is relative; give an absolute path" >&2; exit 2 ;; esac
 if [ -e "$DIR" ] || [ -L "$DIR" ]; then echo "run.sh: $DIR exists; give a fresh directory" >&2; exit 2; fi
 REPO=$(cd "$(dirname "$0")/../.." && pwd -P)
-HERE="$REPO/scripts/shape-dogfood"
+HERE=${PACKET:-"$REPO/scripts/shape-dogfood"}
+[ -f "$HERE/tasks/$TASK.md" ] || { echo "run.sh: no task $TASK in $HERE/tasks" >&2; usage; }
 mkdir -p "$DIR"
 DIR=$(cd "$DIR" && pwd -P)
 CLAUDE_HOME=$(cd "$HOME/.claude" 2>/dev/null && pwd -P || echo "$HOME/.claude")

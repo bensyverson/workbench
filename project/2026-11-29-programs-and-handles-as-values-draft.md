@@ -2,6 +2,15 @@
 
 *2026-11-29, session 16, leaf `hovFva`. A design draft, not built and not ruled. It is stage 2 of [the workbench language plan](2026-11-29-workbench-language-plan.md), answers [the spike's](2026-11-29-workbench-as-a-dialect-spike.md) ruling 8 ("the Definition API hosts a language whose values are Programs"), and takes over the call form of a nested value from [the recursive shape draft](2026-11-29-recursive-shape-draft.md) (its Rulings, 6). The part headed "The draft API" is written to be handed to blind agents before anything is built. Ben's rulings go in the last section. Rulings relied on, each read as standing on this date: the spike's 4 (one file), 5 (a part's name is an identifier), 6 (nesting parked), 7 (`compose()` retires) and 8; the shape draft's 2, 6, 7 and 8. The spike's ruling 3 is superseded by its 8.*
 
+> **Revised from the paper dogfood, 2026-11-29 (session 16).** Six blind legs wrote against this draft ([the findings](2026-11-29-stage2-dogfood-findings.md)). All six took Programs and handles as values. What changes below, by the integrator:
+>
+> - **Recommendation 10 is overturned: the call form is not built.** Its bar was that the Haiku legs choose calls again; both Haiku legs that nested wrote the literal, and the one leg that wrote calls was a Sonnet. It is parked in [the backlog](backlog.md). Question 7 and "A call for a named shape" stay as the record of the design.
+> - **A port in `ctx.programs` is data, not text to parse**: `{ seam, kind: "event" | "value", fields: { <field>: { type, default? } }, note }` (`fields` for a record seam). Four legs parsed `seam` by hand.
+> - **`ctx.programs` in a slot's check holds the Programs handed over before that call.** A check that compares across Programs goes in the root's check, which sees them all.
+> - **A handle of the wrong kind** (`kind: "event"` given a value input) is B003, naming the kind and the members that fit, as `ref("in", { kind })` is.
+> - **B016 keeps its one meaning** (a second root Program opened); a Program opened and never handed over takes the next free B code.
+> - **Open, added to the questions for Ben**: 8, how a language whose outputs depend on what it holds declares them (the orbits legs: with holding not composing, a Sequencer "cannot deliver"); 9, `program("<ns>", { dialect })`; 10, how a language publishes what of its record another language's check may read.
+
 ## The recommendation
 
 1. **Two new argument specs, `program("<ns>")` and `handle("<side>", { of: "<ns>" })`, and nothing else new in a Grammar.** A slot that takes `program("<ns>")` is handed another language's builder chain; it declares that Program's opening name in `<ns>`. A slot that takes `handle(…)` is handed `<part>.out.<port>` (or `.in`, `.frame`, `.param`, `.view`). Both may sit inside a shape, so a tree's leaf can be either.
@@ -361,3 +370,6 @@ Generated views (`editor`, `controls`, …) stay words of the workbench language
 
 ## Rulings
 
+*(none yet from Ben.)*
+
+**The integrator, 2026-11-29, session 16**, from the paper dogfood, each open to Ben's overruling: the call form is not built and is parked (question 6 answered by the draft's own bar); the four changes in the revision block at the top are taken into the design.

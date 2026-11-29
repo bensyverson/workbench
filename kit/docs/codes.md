@@ -27,7 +27,7 @@ Every diagnostic carries a tip or a fix: read it before guessing.
 Report with `ctx.error(code, message, { tip, arg, suggest, fix, at })`:
 
 - **`code`**: one letter of your own and three digits. `B C D H J K L N P S U V W` are reserved, and `ctx.error` with one throws.
-- **`arg`**: an argument's position, or a path into it.
+- **`arg`**: an argument's position, or a path into it, written as a list: the position, then each key and index on the way down (`arg: [<n>, "<key>", <i>, "<key>"]`). The diagnostic carries it; the error still lands on the call's line.
 - **`fix`**: code to write instead. It prints as `fix: write <fix>`, so put advice in `tip`, not `fix`.
 - **`tip`**: advice. The checker prints it on the same `fix:` line when there is no `fix`. With neither, the line reads `fix: no fix given: …`.
 - **`suggest`**: a list of names. It appends ` Did you mean '<name>'?` (a leading space, no full stop of its own, so end your message with one) when the string at `arg` is close to one of them: within about a third of its length by edit distance, **comparing the whole string**. So `suggest` only helps when the argument is the name itself; for an address like `"<part>.<port>"`, split it and call `didYouMean(<piece>, <names>)` (exported from `"kit/define"`; it returns that same sentence with its leading space, or `""` when nothing is close) in your message, with no `suggest`.

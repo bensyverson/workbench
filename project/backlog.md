@@ -10,6 +10,14 @@ Format: one dated H2 per entry, a headline, then what it is, why it's parked, an
 
 ---
 
+## 2026-11-29: A nested value written as calls (`<row>(<column>(…))`)
+
+**What:** a call generated per named shape, giving the same record as the nested literal, with a site per node and write-back inside the call. Designed in [the stage 2 draft](2026-11-29-programs-and-handles-as-values-draft.md), question 7 and "A call for a named shape".
+
+**Why parked:** it is a second spelling of every tree. Across two paper dogfoods, five of seven legs that nested wrote the literal; the two that wrote calls were one Haiku and one Sonnet, so the reason first given for it (a small model balances calls better) did not repeat ([the findings](2026-11-29-stage2-dogfood-findings.md)).
+
+**What would un-park it:** a dogfood on the built shape where legs' literals fail to parse or misnest at a rate calls would fix; or the tree helpers' error at a nested node proving not enough, since a site per node is the one thing only calls give.
+
 ## 2026-11-23: a query and pass API over the IR
 
 An agent-facing API over the IR (loops, effects, def-use, reaching stores) plus a pass manager, so an agent asks questions and writes passes rather than reading IR JSON. Manuel's advice; TraceRepl in ds-js-os is the working example. Parked because M1 needs neither. Un-park at the start of M3 (kit extraction), or sooner if an agent needs an answer the JSON form can't give. Who may write passes is open: [passes, queries and several IRs](2026-11-23-passes-queries-and-several-irs.md).
