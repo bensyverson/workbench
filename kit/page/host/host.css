@@ -44,7 +44,7 @@ main { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(260px, 1f
 .hint { margin: 4px 0; }
 .presets { display: flex; flex-wrap: wrap; gap: 4px; }
 .testresult { display: inline-flex; align-items: center; gap: 4px; }
-.why { color: var(--ink-2); }
+.why { color: var(--ink-2); max-height: 220px; overflow: auto; }
 .part { border-bottom: 1px solid var(--hair); padding-bottom: 8px; }
 .part summary { cursor: pointer; color: var(--ink-2); margin: 6px 0; }
 .inputs { display: flex; gap: 4px; flex-wrap: wrap; margin: 6px 0; }

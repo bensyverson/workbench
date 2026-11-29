@@ -296,7 +296,14 @@ export function start({ importModule }) {
     // the generated text view, when a layout places it: each part's text, under its name when there are several
     const texts = document.getElementById("views-text");
     if (texts) texts.textContent = snap.parts.map((p) => (snap.parts.length > 1 ? `${p.part}\n` : "") + c.session?.partText(p.part)).join("\n\n");
-    $("why").textContent = c.session.why();
+    // the log grows with every rebuild (a drag logs one a frame): it scrolls in its own box, and follows its newest
+    // entry unless a person has scrolled back to read an older one
+    const why = $("why"), text = c.session.why();
+    if (why.textContent !== text) {
+      const follow = why.scrollHeight - why.scrollTop - why.clientHeight < 8;
+      why.textContent = text;
+      if (follow) why.scrollTop = why.scrollHeight;
+    }
     showDiagnostics(snap);
   }
 
