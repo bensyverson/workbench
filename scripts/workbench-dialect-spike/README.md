@@ -11,7 +11,7 @@ import { <package> } from "<package>";
 export default ($) => {
   const <part> = <package>("<part>")…;
   return workbench("<name>")
-    .clock("<display | audio | none>")
+    .clock("<display | none>")
     .part(<part>)
     .edge(<part>.frame.<frame>, <part>.frame.<frame>, { scale: <n>, offset: [<x>, <y>] })   // or "fit", or an anchor
     .wire(<part>.out.<port>, <part>.in.<port>, { rename: { … }, set: { … }, delay: true })
@@ -31,7 +31,7 @@ Both run in Node from the repository root and need no browser. The second ends w
 
 ```
 node scripts/workbench-dialect-spike/probes/api-limits.js   # what the Definition API does with a builder, a handle, a recursive shape, a root check, a ref inside a shape, two Programs in one run
-node scripts/workbench-dialect-spike/run.js                 # the three ports built, compared, played; thirteen wrong Programs; addresses and overrides
+node scripts/workbench-dialect-spike/run.js                 # the three ports built, compared, played; fourteen wrong Programs; the clock in the record; addresses and overrides
 ```
 
 To load a Program of your own: `loadWorkbenchProgram({ packages: { <name>: <its files by path> }, text: <the file's text> })` from `load.js` gives `{ record, diagnostics, composed, plan, loaded }`; `print(diagnostics)` writes them as `<file>:<line>: <code> <message>`, and `loaded` is what kit/page/host's `createSession` takes.
@@ -44,7 +44,7 @@ To load a Program of your own: `loadWorkbenchProgram({ packages: { <name>: <its 
 | `workbench.grammar.js` | the Grammar the wrapper feeds: `.clock`, `.part`, `.edge`, `.wire`, `.tabs`, `.split`, `.stack`, `.show`, a part as a `name("part")`, a handle as a shape holding a `ref("part")`, layout nodes as `name("node")` and `ref("node")`, and the checks a Program's own text allows (codes `G1xx`) |
 | `workbench.dialect.js` | the Dialect: five keys the API demands of a language with no lambdas, and nothing else |
 | `stack.js` | two stack tricks (V8 only): the wrapper's frames hidden from kit/define's site reader, and a workbench call's place handed to kit/compose |
-| `elaborate.js` | the part the API has no place for: the record turned back into kit/compose calls, each made at the workbench Program's own line, kit/compose's messages put in this surface's words, a layout loop (`G109`) and the clock check (`G2xx`) |
+| `elaborate.js` | the part the API has no place for: the record turned back into kit/compose calls, each made at the workbench Program's own line, kit/compose's messages put in this surface's words, and a layout loop (`G109`). The declared clock goes to kit/compose's `.clock`, which judges it (S122, S123) and writes it into the composed record |
 | `load.js` | a Node loader: the file's function called as kit/compose's `callGlue` calls a glue's (kit/define's `run` refuses two Programs in one file), then the object kit/page/host's `createSession` takes (codes `G3xx`) |
 | `run.js` | the evidence |
 | `ports/views.js` | `examples/views/workbench.js`, ported |
@@ -65,7 +65,6 @@ To load a Program of your own: `loadWorkbenchProgram({ packages: { <name>: <its 
 | `G107` | `.frame(…)`: a workbench says `.edge(…)` |
 | `G108` | `.part(…)` was handed something that is not a part's Program |
 | `G109` | a layout node holds itself |
-| `G201`, `G202` | the declared clock against the parts' runtimes |
 | `G300` | the file's code threw (a misspelled part is JavaScript's own ReferenceError) |
 | `G301` | the default export is not a function, or did not return the workbench's chain |
 | `G305` | the file's code reads `$`: a workbench has no params |

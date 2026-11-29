@@ -12,6 +12,7 @@ import { placedViews } from "../../kit/page/host/view-feed.js";
 import { fakeContext, frames } from "../../kit/page/fixtures/bench.js";
 import { siteOf } from "../../kit/define/index.js";
 import { voicePackage } from "../../kit/page/host/test/voice-fixture.js";
+import { stillPackages, stillGlue } from "../../kit/page/host/test/still-fixture.js";
 import { loadWorkbenchProgram, print, ENV } from "./load.js";
 import { mixerPackage } from "./ports/mixer-package.js";
 
@@ -106,7 +107,8 @@ await mistake("a view the part's package does not declare (S111, at the node tha
 await mistake("the glue's verb for an edge", (t) => t.replace(".edge(", ".frame("), ["G107"], /\.frame\(note/);
 await mistake("a malformed option (the Grammar's shape: B004)", (t) => t.replace("note.in.n)", 'note.in.n, { delay: "yes" })'), ["B004"], /delay: "yes"/);
 await mistake("a layout node misspelled (the kit's ref(\"node\"): B003 and its did-you-mean)", (t) => t.replace('["main", "side"]', '["mian", "side"]'), ["B003"], /"mian"/).then(({ errs }) => assert.match(errs[0].message, /Did you mean 'main'/));
-await mistake("no clock, beside a part that ticks (needs the package's runtime: elaborate.js)", (t) => t.replace('.clock("display")', '.clock("none")'), ["G201", "G201"], /\.clock\("none"\)/);
+await mistake("no clock, beside a part that ticks (kit/compose's S123, one per part, at the .clock line)", (t) => t.replace('.clock("display")', '.clock("none")'), ["S123", "S123"], /\.clock\("none"\)/);
+await mistake("the audio clock, designed and not built (kit/compose's S122)", (t) => t.replace('.clock("display")', '.clock("audio")'), ["S122"], /\.clock\("audio"\)/);
 {
   // what the file-per-part form refused (G102, G104): a wire above its part, a split above its nodes. ref() resolves forward.
   const SPLIT = '    .split("root", "row", [2, 1], ["main", "side"])\n';
@@ -116,6 +118,36 @@ await mistake("no clock, beside a part that ticks (needs the package's runtime: 
   assert.deepEqual(errors(w.diagnostics), []);
   assert.deepEqual(comparable(w.composed).layout, comparable(views.w.composed).layout);
   console.log("\n-- a split above its nodes and a wire above its part: no diagnostics, the same layout");
+}
+
+section("the declared clock reaches the composed record");
+{
+  // two packages with nothing to animate (the host tests' still fixture: both runtimes step on demand)
+  const STILL = await stillPackages();
+  const still = (/** @type {string} */ clock) => `import { workbench, page } from "workbench";
+import { lens } from "lens";
+import { camera } from "camera";
+export default ($) => {
+  const l = lens("l");
+  const c = camera("c");
+  return workbench("still")${clock}
+    .part(l)
+    .part(c)
+    .wire(page.out.focal, l.in.focal)
+    .wire(l.out.focal, c.in.focal)
+    .split("root", "row", [1, 1], [l.view.bench, c.view.finder])
+    .show("root");
+};
+`;
+  for (const [call, expect] of [['\n    .clock("none")', "none"], ['\n    .clock("display")', "display"], ["", "display"]]) {
+    const w = await loadWorkbenchProgram({ packages: STILL, text: still(call) });
+    assert.deepEqual(errors(w.diagnostics), []);
+    assert.equal(w.composed.clock, expect);
+    const glue = await loadWorkbench({ packages: STILL, glue: { path: "workbench.js", text: stillGlue(call.trim()) } }, ENV);
+    assert.deepEqual(comparable(w.composed), comparable(glue.composed));
+    console.log(`${call.trim() || "no .clock call"}: the composed record's clock is "${w.composed.clock}", and the record equals the glue's`);
+  }
+  assert.equal(views.w.composed.clock, "display");
 }
 
 section("an Argument address on a split fraction, and an override of it");

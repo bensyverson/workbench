@@ -1,0 +1,25 @@
+{
+  "name": "mixer",
+  "version": "0.2.0",
+  "kit": "0.5",
+  "description": "A three-channel mixer: a workbench trial fixture.",
+  "entry": {
+    "dialect": "mixer.dialect.js",
+    "grammar": "mixer.grammar.js",
+    "ui": "mixer.ui.js",
+    "runtime": "mixer.runtime.js"
+  },
+  "modules": [
+    "mixer-meter.js",
+    "mixer-strip.js"
+  ],
+  "files": {
+    "README.md": "sha256-60nNpUdoGiBlC34kSV4dbat03QP0FkWG+Fa5HicPtp0=",
+    "mixer-meter.js": "sha256-cIS4VnoigdpAZc47uW75hmwWLgWT2yNucEC6alDS7B0=",
+    "mixer-strip.js": "sha256-62mGO8c/IoR9rz5hPTAl2QnZquFaXaYlKoN7TRaIcPM=",
+    "mixer.dialect.js": "sha256-D1LFBsXqO+dVjjEkVCaYgfmWZu/1Y3KCEwMPVKCZhFw=",
+    "mixer.grammar.js": "sha256-+g1UxYIfERq/uJgXE+itGnjRotpScjrzGHh6710hrOg=",
+    "mixer.runtime.js": "sha256-eDR/t0vnh7IIzt8yoay+vrQQO6kJyDu/tInvDphE19A=",
+    "mixer.ui.js": "sha256-tKuO+pOq8bhQmKzE/2zXI9K1sGSfC6hNldqtBEeO0z4="
+  }
+}

@@ -6,7 +6,7 @@
 //   export default ($) => {
 //     const <part> = <package>("<part>")…;          // each part's Program, built with its own package's builder
 //     return workbench("<name>")
-//       .clock("<display | audio | none>")
+//       .clock("<display | none>")
 //       .part(<part>)
 //       .edge(<part>.frame.<frame>, <part>.frame.<frame>, "fit" | { scale, offset?, anchor? })
 //       .wire(<part>.out.<port> | page.out.<control>, <part>.in.<port> | <part>.param.<param>, { rename?, set?, delay?, overflow? })

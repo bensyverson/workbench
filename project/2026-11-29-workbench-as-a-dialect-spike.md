@@ -305,6 +305,8 @@ Each row is something the Definition API, or the kit around it, could not say fo
 
 About 100 lines in all. W1 and W2 are the two argument kinds ruling 3 names, and they are the small part (34 lines): what they needed around them was more. W3 and W4 are the real findings. **W3**: a Program-as-value built in the kit would need no wrapper, so it goes away, but any surface a package author wraps around a generated builder meets it today. **W4**: "a Program file builds one Program" is a rule of `run`, and a workbench Program breaks it by design; the kit would have to say which opening is the file's Program (the returned one) and what `$` means when a file holds several.
 
+> **Changed 2026-11-29 (leaf `wPQDbH`, second half), after kit/compose gained its clock verb (leaf `y0oBwd`):** the spike no longer judges the clock itself. `elaborate.js` passes the declared clock to kit/compose's `.clock`, so the composed record carries it (a `.clock("none")` Program composes a record whose clock is `"none"`, equal to the glue's: `run.js`, "the declared clock reaches the composed record"), and S122 and S123 judge it at the workbench Program's `.clock` line. `G201` and `G202` are retired, and the wrong Programs are fourteen (the audio clock is S122). Row 15 of the table above is now kit/compose's check, reached like every other S code.
+
 ### What changed against the file-per-part form
 
 - **Gone:** the two names that must agree (`G304`), declare-before-use (`G102`, `G104`), the hand-made uniqueness check (`G107` as it was), addresses as text and their hand-made did-you-mean, the part-file loader, and one BuildOptions for parts that had separate module scopes (a part's lambda now reads the one file's top level, as in a glue).
