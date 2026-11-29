@@ -17,6 +17,8 @@ Recorded so that a leg hitting one is a confirmed finding, not a surprise; the b
 - Draw has no x/y chart (gap 5), so ray fans and MTF are out of the bar; a cross-section and numbers are in.
 - Heavy algorithms live in trusted runtime JS (the interim ruling, feasibility ruling 2).
 
+> **Corrected 2026-11-29** (the integrator, checked against the code after Ben asked): the first two bullets were wrong. Data files do reach a runtime: a Dialect declares `files: { <name>: { kind: "text" | "json" | "csv", path, note } }` and the runtime reads each decoded as `ctx.files.<name>` (`kit/run/part.js:192-200`, ruling 5 of the declared Controls draft); the feasibility gap was closed after those findings. And Draw is not missing a chart: it is a closed table of six primitives (`rect`, `ellipse`, `line` with any number of points, `image`, `tiles`, `text`; [kit/draw](../kit/draw/README.md)), from which a package's own builder draws a chart, a ray fan or a cross-section. What the primitives lack is curves (a `path` op), a font that scales (one 8-unit mono font), and zoom. Charts are not out of the bar.
+
 ## Order
 
 1. **Prepare and run** (one agent, in order): the harness in `scripts/lens-trial/`, then the Sonnet and Haiku legs.
