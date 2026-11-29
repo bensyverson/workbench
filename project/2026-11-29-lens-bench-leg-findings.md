@@ -45,4 +45,4 @@
 
 ## Rulings
 
-*(none yet; brought to Ben 2026-11-29)*
+1. **The view is the web** (Ben, 2026-11-29), after the font and canvas overfits: the kit owns the run, not the view. Ranks 2 and 6 above (Draw text and zoom; charts and tabs for the next leg) are superseded by [that plan](2026-11-29-view-is-the-web-plan.md); the four filed issues and the hi-res canvas (`3y7dmG`) are fixed meanwhile as stopgaps. Findings 2–4 (state across a Grip rebuild, a data file a check can read, a Control's starting value) and CPU tier stages 2–4 wait on Ben.
