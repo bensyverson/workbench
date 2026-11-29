@@ -21,11 +21,7 @@ section() {
 
 None of this is built. Words in angle brackets are yours to choose, as in the kit's pages. Part 1 lets an argument be a nested value. Part 2 lets an argument be another language's Program, or a handle of one. Part 3 lets a language's ports follow its Program, and lets a language say what of its Program another language's check may read. `program` and `handle` are imported from `"kit/define"` beside `name`, `ref` and `data`.
 
-Part 3 is the newest. Where it differs from part 2, part 3 wins. Three things are settled since part 2 was written, and part 2's text does not have them yet:
-
-- `program("<ns>", { dialect: "<Dialect name>" })` takes only a Program of that Dialect; any other is B004.
-- A port in `ctx.programs` is data, `{ seam, kind: "event" | "value", fields: { <field>: { type, default? } }, note }`, not text to parse (`fields` for a record seam).
-- `ctx.programs` in a slot's check holds the Programs handed over before that call. A check that compares across Programs goes in the root's check, which sees them all.
+Part 3 adds to part 2. Where they differ, part 3 wins.
 
 # Part 1: shapes that hold themselves
 

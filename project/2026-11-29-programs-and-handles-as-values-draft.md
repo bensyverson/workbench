@@ -132,6 +132,8 @@ This file builds and checks alone. To hear it, a workbench Program holds `lead` 
 
 *This section is what a blind agent is given, with `kit/START.md` and `kit/API.md`. Words in angle brackets are yours to choose, as in those pages. It adds to those pages: `program` and `handle` are imported from `"kit/define"` beside `name`, `ref` and `data`.*
 
+> **Revised in place, 2026-11-29 (session 18), by the integrator**, so that this section and [the holder outputs draft's](2026-11-29-holder-outputs-draft.md) section of the same name read as one API with no patch between them. Nothing here is a new decision: each change is from the revision block at the top of this draft, from the Rulings below, or from the holder outputs draft's Rulings. Every changed line carries *(revised)*. What changed: the `dialect` option; a handle of the wrong kind; `ctx.programs` (no `record`, a port as data, strict reads, what a slot's check sees); a Program handed to two holders; the code for a Program never handed over; and the call form, which is parked and no longer part of the API.
+
 ### A Program as an argument
 
 A language may take another language's Program as an argument:
@@ -139,12 +141,15 @@ A language may take another language's Program as an argument:
 ```js
 <slot1>: { kind: "decl", args: [program("<ns>")] },                       // .<slot1>(<part>)
 <slot2>: { kind: "decl", args: [program("<ns>"), data({ <…> })] },        // .<slot2>(<part>, { <…> })
+<slot5>: { kind: "decl", args: [program("<ns>", { dialect: "<Dialect name>" })] },   // only a Program of that language (revised)
 ```
 
 - **The value is a builder chain**: what another package's builder returned, `<builder2>("<part>").<…>`, held in a `const` or written in place. Anything else is B004.
-- **It declares the Program's opening name in `<ns>`**, as `name("<ns>")` would: unique (B002), and a JavaScript identifier (B004). Your Grammar says nothing about which language the Program is in; refuse the wrong kind in a check (below).
+- **It declares the Program's opening name in `<ns>`**, as `name("<ns>")` would: unique (B002), and a JavaScript identifier (B004).
+- **`program("<ns>", { dialect: "<Dialect name>" })` takes only a Program of that Dialect**; any other is B004, naming both. Without the option the slot takes a Program of any language. *(revised: the first draft had "refuse the wrong kind in a check")*
 - **The record** keys the slot by the Program's name, as after `name()`. The Program's own entry is `{ dialect: "<its Dialect's name>" }`: the value under its name when `program()` is the slot's only spec, else the first item of the list of that call's arguments. The Program's record is not in yours.
 - **The kit builds and checks the Program with its own Grammar**, once, and reports its diagnostics with yours, each at its own line. If it does not build, yours is not built, and nothing that names it is judged.
+- **A Program may be handed to more than one Program of a file** (a language that holds it, and the workbench Program that runs them together). It is one Program: built and checked once. *(revised: it was said only in prose)*
 - **A Program is always named by its value**, never by text. Inside a shape, `ref("<ns>")` of a namespace that `program()` declares takes the Program: `{ <key>: <part> }`. Its record form is the name. `"<part>"` there is B004, with the fix.
 
 ### A handle as an argument
@@ -157,7 +162,7 @@ Every builder has `.out.<port>`, `.in.<port>`, `.frame.<frame>`, `.param.<param>
 ```
 
 - **`handle(<side>, { of: "<ns>" })`**: `<side>` is one of `"out" "in" "frame" "param" "view"`, or a list of them. `of` is required: the namespace a `program()` of yours declares. `kind: "event"` or `"value"` narrows an `out` or `in` (as `ref("in", { kind })` does).
-- **The kit checks it at the call.** Not a handle: B004 (text such as `"<part>.out.<port>"` gets the fix to write the handle). A side the place does not take: B004, naming both. A Program this one does not hold in `<ns>`: B003, resolved forward. A member the part's Dialect does not declare: B003, with a did-you-mean and the members it has.
+- **The kit checks it at the call.** Not a handle: B004 (text such as `"<part>.out.<port>"` gets the fix to write the handle). A side the place does not take: B004, naming both. A Program this one does not hold in `<ns>`: B003, resolved forward. A member the part's Dialect does not declare: B003, with a did-you-mean and the members it has. A member of the wrong kind (`kind: "event"` given a value input): B003, naming the kind and the members that fit, as `ref("in", { kind })` does. *(revised)*
 - **The record form** is `{ part: "<part>", side: "<side>", name: "<member>" }`.
 - **A handle is still not a value.** Reading it, comparing it or doing arithmetic on it in the Program's code is refused, as it is today.
 - **A handle may sit inside any shape**, as `ref` and `lambda` may.
@@ -174,8 +179,11 @@ check(call, ctx) {
 }
 ```
 
-- **`ctx.programs.<part>`** is `{ name, dialect: "<Dialect name>", record, out, in, frame, param, view }`. `record` is the Program's built record. Each side is an object by member name: a port is `{ seam: "<seam as text>", note }`, a frame `{ dims }`, a param its declaration, a view `{ label, frame }`.
-- It holds the Programs this Program holds, whatever their order in the file. A check runs only when every one of them built.
+- **`ctx.programs.<part>`** is `{ name, dialect: "<Dialect name>", out, in, frame, param, view }`. Each side is an object by member name: a port is data, `{ seam: "<seam as text>", kind: "event" | "value", fields: { <field>: { type, default?, options? } }, note }` (`fields` for a record seam; `options` when a field's type is an enum), a frame `{ dims }`, a param its declaration, a view `{ label, frame }`. *(revised: a port was text to parse)*
+- **There is no `record`.** A check reads what the held Program's language offers: its ports as data, and the values of its `declared` outputs (the holder outputs draft's section, "An output known when the Program is built"). *(revised)*
+- **A name that is not there is refused, never `undefined`**: a part, a member of a side, a member of a family. The check stops with a diagnostic at your Grammar that lists the names there are. Do not guard a read with `?.` or `??`. *(revised)*
+- **A slot's check sees the Programs handed over before that call**; the construct's and the root's check see them all, whatever their order in the file. A check that compares across Programs goes there. *(revised: the first draft gave every check all of them)*
+- A check runs only when every Program it may read built.
 - **Checks only.** `environment`, a convention and a runtime do not get it: what your language means at run time is in your own record.
 
 ### A file with several Programs
@@ -192,16 +200,18 @@ export default ($) => {
 };
 ```
 
-- **The file's Program is the one the function returns.** Every other Program the code opens must be handed to a `program()` argument of a Program of this file. One that is opened and never handed over is B016.
+- **The file's Program is the one the function returns.** Every other Program the code opens must be handed to a `program()` argument of a Program of this file. One that is opened and never handed over is refused with a B code of its own, naming it and the slots of this file's Programs that take a Program. B016 keeps its one meaning: a second root Program, where the Grammar of the first takes none. *(revised: both were B016)*
 - **`$` is the returned Program's params.** A lambda reads its own Program's `$`, as before. Build-time code may not read a held Program's param: set what the held Program needs with a literal.
 - The file's top-level `const`s and helpers are visible to every Program's lambdas.
-- **Holding is not running.** A Program your Program holds is built and checked; your runtime is not handed it and nothing steps it. Programs run together when a workbench Program holds them all and wires them.
+- **Holding is not running.** A Program your Program holds is built and checked; your runtime is not handed it and nothing steps it. Programs run together when a workbench Program holds them all and wires them. What a language that holds Programs may send them, and what it may read of them, is the holder outputs draft's section.
 
 ### A member of something your own Program declares
 
 A member of a held Program is a handle. A member of a thing your own Program declares (a `<column>` of a `<table>`) has no helper: take `{ <thing>: ref("<ns>"), <member>: "string" }` and check the member in the construct's `check`, placing the error with `at` (API.md ▸ Slot options).
 
 ### A call for a named shape
+
+> **Parked, and not part of the API** (the Rulings below; [the backlog](backlog.md)). Kept as the record of the design. `scripts/holder-dogfood/cut.sh` stops before this heading.
 
 A named shape that is an object may be given a call, so a nested value can be written as nested calls:
 

@@ -337,6 +337,8 @@ What it costs. A box names a slot of the layout (`"faceB"`), and which font that
 
 *This section is what a blind agent is given, with `kit/START.md`, `kit/API.md` and the stage 2 draft's section of the same name. Words in angle brackets are yours to choose, as in those pages. It adds to them. Where it differs from the stage 2 section, this one wins: `ctx.programs.<part>` has no `record`.*
 
+> **Corrected in place, 2026-11-29 (session 18), by the integrator, to Ben's ruling 5 below**: a `to` member that no line covers is a warning. The three lines that said "refused" or "error" for that case now say warning and carry *(ruled: a warning)*. The stage 2 section was revised the same day and no longer has `record` or a port as text, so the two sections agree.
+
 ### A port per declared name
 
 A port may have **members**: one port for each name your Program declares in a namespace of your Grammar.
@@ -395,7 +397,7 @@ One call stands for the wires of a whole `to` family:
   .leave(<part2>.out.<port3>.<part>.<input>)    // this member goes nowhere, on purpose
 ```
 
-- **Every member of a `to` family is covered by a line**: its own `.wire`, a `.wireEach` of its family, or a `.leave`. A member no line covers is refused, with the three lines that would cover it. A member both wired and left is refused. *(revised: it was a warning)*
+- **Every member of a `to` family should be covered by a line**: its own `.wire`, a `.wireEach` of its family, or a `.leave`. A member no line covers is a warning that names it, with the three lines that would cover it; the Program still builds and runs, and nothing is delivered from that member. A member both wired and left is refused. *(ruled: a warning)*
 - **The order of `.wire`, `.wireEach` and `.leave` does not matter.** *(revised: it was not said)*
 - It takes a `to` family only. An `each` family names no inputs, so each of its wires is written.
 - **Every Program a member names must be a part of this workbench Program** (the same value, handed to `.part`). A Program may be held by several Programs of one file; it is built once.
@@ -462,7 +464,7 @@ events: { out: { <port1>: <max>, <port3>: <max> }, in: { <port5>: <max> } },   /
 | A family where a port is taken, or a member where a family is taken | B004, naming what the place takes |
 | A read in a check of a name `ctx.programs` does not have | a D code of its own, at your Grammar |
 | A wire's two ends that do not fit; an input wired twice; a required member no wire feeds; a queue that can overflow | the wire's usual S codes (S2xx, S112, S113, S116), per member |
-| A `to` member that no `.wire`, no `.wireEach` and no `.leave` covers *(revised: it was a warning)* | an S code of its own: what the holder's Program says is sent is neither delivered nor left, with the lines that would cover it |
+| A `to` member that no `.wire`, no `.wireEach` and no `.leave` covers *(ruled: a warning)* | a warning with an S code of its own: what the holder's Program says is sent is neither delivered nor left, with the lines that would cover it |
 | A member both wired and left; `.leave` of something that is not a member of a `to` family *(revised)* | S codes of their own, and B004 |
 | A `handle("in", { of })` place of a `to` namespace without `kind: "event"` *(revised)* | D031 |
 | `.wireEach` of a family with no member | a warning with an S code of its own: it wires nothing |
