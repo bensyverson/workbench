@@ -13,6 +13,30 @@ export function tagOk(tag, prefix) {
   return typeof tag === "string" && tag.startsWith(prefix) && tag.length > prefix.length && /^[a-z][-._0-9a-z]*$/.test(tag);
 }
 
+/**
+ * The kit's one shell element, which a view that declares `render` is mounted in (kit/view). A package's own tags
+ * start with its name and a hyphen (U008), so no package's tag is this unless the package is named `wb`.
+ */
+export const SHELL_TAG = "wb-view";
+
+/** How a framed view takes its cell of the layout: fitted whole (the default), or its width, scrolling what is taller. */
+export const VIEW_FITS = Object.freeze(["cell", "width"]);
+
+/**
+ * Whether `text` is a module that exports `render`: `export function render`, `export const render` (or let, var,
+ * async function), or `render` in an `export { … }` list. A lexical read, as `definesTag` is: a comment or a string
+ * that holds the words does not count, and a re-export from another file (`export * from`) is not found.
+ * @param {string} text
+ */
+export function exportsRender(text) {
+  const code = blank(text);
+  if (/(?<![\w$.])export\s+(?:async\s+)?(?:function\s*\*?|const|let|var)\s+render(?![\w$])/.test(code)) return true;
+  for (const m of code.matchAll(/(?<![\w$.])export\s*\{([^}]*)\}/g)) {
+    if (m[1].split(",").some((part) => /^\s*(?:[\w$]+\s+as\s+)?render\s*$/.test(part))) return true;
+  }
+  return false;
+}
+
 /** A string literal's opening quote, as `blank` leaves it in code. */
 const QUOTES = "\"'`";
 

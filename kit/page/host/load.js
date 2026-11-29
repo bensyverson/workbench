@@ -9,6 +9,7 @@ import { rewriteGlue, callGlue, formatDiagnostic } from "../../compose/index.js"
 import { examplePreset, runTests } from "../index.js";
 import { loadPackage, rewriteSpecifiers, checkManifest, textOf, elementModulePath, MANIFEST_PATH } from "../../package/index.js";
 import { isDotPath } from "../../package/paths.js";
+import { renderDiagnostics } from "./view-check.js";
 
 /**
  * One diagnostic of any source, as the page lists it. `text` is the kit's printed form where it has one.
@@ -157,6 +158,22 @@ export function uiDiagnostics(loaded) {
   return found;
 }
 
+/**
+ * The render check, when a workbench or a preset loads (view-check.js; kit/view's W codes): each render view's
+ * `render` is called on the snapshots of the run's first frames, in a session with no page behind it, and what fails
+ * is listed under the view's package, in its render file. The workbench still loads: a view that fails on the page
+ * is H015 there. Not run when an edited text is built again (`reloadText`, every write-back): the views' code did
+ * not change, and their later snapshots are the fuzzer's to check (view-fuzz.js).
+ * @param {Loaded} out @param {LoadEnv} env @returns {Promise<Loaded>}
+ */
+async function withRenderCheck(out, env) {
+  if (!out.composed || out.diagnostics.some((d) => d.severity === "error")) return out;
+  try {
+    for (const d of await renderDiagnostics(out, env.importUrl)) out.diagnostics.push(hostDiagnostic(`package ${d.view.pkg.label}`, { code: d.code, severity: d.severity, message: d.message, fix: d.fix, file: d.view.module.replace(/^\.\//, "") }));
+  } catch (e) { out.diagnostics.push(loadError("composition", `the render check threw: ${message(e)}`)); }
+  return out;
+}
+
 /** @param {unknown} e */
 const message = (e) => (e instanceof Error ? e.message : String(e));
 
@@ -174,7 +191,7 @@ export async function loadWorkbench(input, env) {
   out.sourceName = input.glue.path;
   out.program = { kind: "glue", path: input.glue.path };
   if (!all) return out;
-  return glueFrom(out, input.glue, env, input.profile);
+  return withRenderCheck(await glueFrom(out, input.glue, env, input.profile), env);
 }
 
 /**
@@ -276,7 +293,7 @@ export async function loadPreset(input, env) {
   const url = pkg?.urls.get(input.example);
   if (!pkg || url === undefined) { out.diagnostics.push(loadError("preset", `package ${input.package} has no example ${input.example}`)); return out; }
   out.source = textOf(pkg.files[input.example]) ?? "";
-  return presetFrom(out, pkg, url, input.example, input.wirePage ?? true, input.profile, env);
+  return withRenderCheck(await presetFrom(out, pkg, url, input.example, input.wirePage ?? true, input.profile, env), env);
 }
 
 /**

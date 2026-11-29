@@ -202,3 +202,19 @@ test("stackPlan: an edge that flips an axis mirrors the view on it, and its box 
   const plan = stackPlan(rec, rec.layout, () => ({ frames: { px: { dims: 2 } }, extents: { px: box }, edges: [] }));
   assert.deepEqual(plan.ok && plan.items[1], { left: 0, top: 0, width: 1, height: 1, flip: [false, true] });
 });
+
+test("a render view's leaf is mounted in the kit's shell element: its module is the render file, and its fit rides along", () => {
+  // leaf X7ckxu: a view declares render in place of element and module (kit/view); the host mounts every leaf the same way
+  const L = lens(), S = synth();
+  const b = /** @type {any} */ (L("b")).surface({ radius: 10, gap: 1 });
+  const fm = /** @type {any} */ (S("fm"));
+  const packages = [
+    { name: "lens", ui: defineUI(L, /** @type {any} */ ({ views: { bench: { element: "lens-bench", module: "./bench.js", label: "Bench", frame: "px" } } })) },
+    { name: "synth", ui: defineUI(S, /** @type {any} */ ({ views: { face: { render: "./face.js", label: "Face", frame: "px", fit: "width" } } })) },
+  ];
+  const c = compose("render-leaf").part(b).part(fm).show(split("row", [1, 1], b.view.bench, fm.view.face));
+  assert.deepEqual(c.check({ packages }).filter((d) => d.severity === "error"), []);
+  const rec = /** @type {any} */ (c.build({ packages }));
+  assert.deepEqual(rec.layout.items[1], { kind: "view", part: "fm", view: "face", element: "wb-view", module: "./face.js", label: "Face", frame: "px", render: "./face.js", fit: "width" });
+  assert.deepEqual(rec.layout.items[0], VIEW.bench, "a custom element's leaf is as it was");
+});

@@ -1,0 +1,38 @@
+// A stand-in DOM for the patch's tests: only the members kit/view/patch.js uses. It lives beside test/, not in it,
+// since every file under a test/ folder runs as a test.
+
+const XHTML = "http://www.w3.org/1999/xhtml";
+
+/** A document that counts what it creates. */
+export function fakeDocument() {
+  /** @type {any} */
+  const doc = {
+    created: 0,
+    createTextNode(/** @type {string} */ text) { doc.created++; return { nodeType: 3, nodeValue: text, ownerDocument: doc, parentNode: null, outer() { return this.nodeValue; } }; },
+    createElementNS(/** @type {string} */ ns, /** @type {string} */ tag) {
+      doc.created++;
+      /** @type {Map<string, string>} */
+      const attrs = new Map();
+      let value = "";
+      /** @type {any} */
+      const el = {
+        nodeType: 1, namespaceURI: ns, localName: tag, ownerDocument: doc, parentNode: null, childNodes: /** @type {any[]} */ ([]), checked: false, writes: 0,
+        get value() { return value; },
+        set value(v) { el.writes++; value = String(v); },
+        get type() { return attrs.get("type") ?? (tag === "input" ? "text" : tag); },
+        getAttributeNames: () => [...attrs.keys()],
+        getAttribute: (/** @type {string} */ k) => attrs.get(k) ?? null,
+        setAttribute: (/** @type {string} */ k, /** @type {string} */ v) => { attrs.set(k, String(v)); },
+        removeAttribute: (/** @type {string} */ k) => { attrs.delete(k); },
+        appendChild(/** @type {any} */ c) { c.parentNode = el; el.childNodes.push(c); return c; },
+        removeChild(/** @type {any} */ c) { el.childNodes.splice(el.childNodes.indexOf(c), 1); c.parentNode = null; return c; },
+        replaceChild(/** @type {any} */ next, /** @type {any} */ old) { el.childNodes[el.childNodes.indexOf(old)] = next; next.parentNode = el; old.parentNode = null; return old; },
+        outer() { return `<${tag}${[...attrs].map(([k, v]) => ` ${k}="${v}"`).join("")}>${el.childNodes.map((/** @type {any} */ c) => c.outer()).join("")}</${tag}>`; },
+      };
+      return el;
+    },
+  };
+  return doc;
+}
+
+export { XHTML };

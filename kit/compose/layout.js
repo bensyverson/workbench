@@ -8,6 +8,7 @@
 import { isHandle, handleText } from "../define/handles.js";
 import { didYouMean } from "../define/codes.js";
 import { isLayout, layoutProblems, GENERATED_VIEWS, tabs } from "../define/ui/layout.js";
+import { SHELL_TAG } from "../define/ui/elements.js";
 import { FrameGraph } from "../seam/index.js";
 import { noPathFix } from "./edges.js";
 import { replan } from "./replan.js";
@@ -27,7 +28,7 @@ export const LAYOUT_CODES = Object.freeze({
  * A placed view as the composed record keeps it: its part and name, its custom element and module (the package's UI's),
  * its label (its name when the UI gives none) and its frame (null when it declares none). In a stack, every view but
  * the bottom one also carries the frame ids its placement runs between (`from`, its own; `to`, the bottom view's).
- * @typedef {{ kind: "view", part: string, view: string, element: string, module: string, label: string, frame: string | null, from?: string, to?: string }} ViewLeaf
+ * @typedef {{ kind: "view", part: string, view: string, element: string, module: string, label: string, frame: string | null, render?: string, fit?: "width", from?: string, to?: string }} ViewLeaf
  */
 /** @typedef {ViewLeaf | { kind: "generated", name: string } | { kind: "tabs", items: PlacedNode[] } | { kind: "split", direction: "row" | "column", fractions: number[], items: PlacedNode[] } | { kind: "stack", items: ViewLeaf[] }} PlacedNode */
 
@@ -48,7 +49,15 @@ export const isShownLayout = (v) => isLayout(v) || isViewHandle(v);
  */
 
 /** @param {any} p @param {string} name @param {Record<string, any>} v @returns {ViewLeaf} */
-const viewLeaf = (p, name, v) => ({ kind: "view", part: p.name, view: name, element: String(v.element), module: String(v.module), label: typeof v.label === "string" ? v.label : name, frame: typeof v.frame === "string" ? v.frame : null });
+const viewLeaf = (p, name, v) => {
+  // a view that declares render is mounted in the kit's one shell element, and its module is the render file
+  const render = typeof v.render === "string" ? v.render : null;
+  return {
+    kind: "view", part: p.name, view: name, element: render === null ? String(v.element) : SHELL_TAG, module: render ?? String(v.module),
+    label: typeof v.label === "string" ? v.label : name, frame: typeof v.frame === "string" ? v.frame : null,
+    ...(render === null ? {} : { render }), ...(v.fit === "width" ? { fit: /** @type {const} */ ("width") } : {}),
+  };
+};
 
 /**
  * Judges the layout a glue's `.show` was given and gives it as the record keeps it, or null after its diagnostics.

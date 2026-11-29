@@ -125,6 +125,7 @@ th, td { text-align: left; border-bottom: 1px solid var(--hair); padding: 1px 6p
    slot's aspect-ratio and width from the frame's extent (view-layout.js's frameSlotStyle), and the view's element
    fills the slot, so a view does not size itself. A view with no frame has its whole cell. */
 .view-fit { container-type: size; width: 100%; height: 100%; display: grid; place-items: center; }
+.view-fit.scroll { overflow: auto; place-items: start center; }
 .view-slot { min-width: 0; width: 100%; height: 100%; }
 .view-slot.framed { height: auto; }
 .view-slot.framed > :not(pre), .view-layer > .view-slot > :not(pre) { display: block; width: 100%; height: 100%; }

@@ -11,3 +11,9 @@ test("uiModules lists each view's module, from the UI module's folder", () => {
   assert.deepEqual(checkModules(["a.js", "stage.js", "views/b.js"], ui).map((d) => d.code), []);
   assert.deepEqual(checkModules(["stage.js"], ui).map((d) => d.code), ["K015", "K015"]);
 });
+
+test("a render view's file is a trusted module too: uiModules lists it, and the manifest must", () => {
+  const ui = { views: { a: { render: "./a.js" }, b: { element: "p-b", module: "./b.js" } } };
+  assert.deepEqual(uiModules(ui), ["a.js", "b.js"]);
+  assert.deepEqual(checkModules(["b.js"], ui).map((d) => d.code), ["K015"]);
+});

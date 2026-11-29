@@ -123,3 +123,42 @@ test("the view task and rules name what the view checker reads, ask for the view
   assert.match(readFileSync(here("../docs/task.md"), "utf8"), /The package's UI shows it on the stage\./);
   assert.equal(dirname(here("../docs/view/task.md")), here("../docs/view"));
 });
+
+test("a render leg's folder: the render task and rules, a check.sh in render mode, and the view leg's pages (kit/view's among them, since kit/API.md links it)", () => {
+  // leaf X7ckxu: the leg whose views are pure render functions
+  setUp(["render"], (dir) => {
+    assert.equal(readFileSync(join(dir, "task.md"), "utf8"), readFileSync(here("../docs/render/task.md"), "utf8"));
+    assert.equal(readFileSync(join(dir, "rules.md"), "utf8"), readFileSync(here("../docs/render/rules.md"), "utf8"));
+    assert.match(readFileSync(join(dir, "check.sh"), "utf8"), /check\.js --mode render /);
+    assert.equal(readFileSync(join(dir, "docs/kit/view/README.md"), "utf8"), readFileSync(join(REPO, "kit/view/README.md"), "utf8"));
+    assert.ok(existsSync(join(dir, "docs/kit/page/host/README.md")) && existsSync(join(dir, "docs/project/2026-11-29-view-contract-draft.md")));
+    for (const l of linksOf(viewsSection(readFileSync(join(REPO, "kit/API.md"), "utf8")))) assert.ok(existsSync(resolve(join(dir, "docs/kit"), l)), `${l}, which kit/API.md's Views section links`);
+    const check = spawnSync("sh", [join(dir, "check.sh")], { encoding: "utf8" });
+    assert.equal(check.status, 1, check.stdout + check.stderr);
+    assert.equal(JSON.parse(readFileSync(join(dir, "log.jsonl"), "utf8").trim()).mode, "render");
+  });
+});
+
+test("a render leg is handed no worked view: no file of the kit's fixtures, none of their names, and its task and rules hold no line of kit code", () => {
+  const roots = [join(REPO, "examples/render"), join(REPO, "examples/views"), here("../fixtures")];
+  const texts = new Set(roots.flatMap((r) => filesUnder(r).filter((f) => !f.endsWith(".json")).map((f) => readFileSync(join(r, f), "utf8"))));
+  assert.ok(texts.size > 20);
+  setUp(["render"], (dir) => {
+    for (const f of filesUnder(dir)) {
+      const text = readFileSync(join(dir, f), "utf8");
+      assert.ok(!texts.has(text), `${f} is a copy of a worked package's file`);
+      for (const mark of ["pins-board", "pins-panel", "pins-title", "tag-plate", "optic-section", "optic-panel", "dots-field", "badge-label"]) assert.ok(!text.includes(mark), `${f} holds ${mark}`);
+      // a render view is taught with placeholders: its file in the docs is "./<file>.js"
+      for (const m of text.matchAll(/render: "([^"]+)"/g)) assert.match(m[1], /^\.\/<[a-z]+>\.js$/, `${f} declares the render file ${m[1]}`);
+    }
+  });
+  const task = readFileSync(here("../docs/render/task.md"), "utf8"), rules = readFileSync(here("../docs/render/rules.md"), "utf8");
+  assert.match(task, /drawn by a pure function/);
+  assert.match(task, /At least one of the two is also set from inside a view of yours/);
+  assert.match(task, /It runs your views' functions/);
+  assert.match(task, /It lays out no page and sees no pixels/);
+  assert.match(rules, /\*\*R7\. The picture is a declared view, drawn by a pure function\.\*\*/);
+  for (const code of ["T114", "T116", "T117"]) assert.ok(rules.includes(code), code);
+  for (const section of ["Difficulty", "What I built", "Where the trace lives", "The view", "Where the docs misled me", "What I guessed", "APIs I fought", "Gaps", "Docs I could not reach", "Checker runs"]) assert.ok(rules.includes(`**${section}**`), section);
+  for (const text of [task, rules]) assert.doesNotMatch(text, /defineUI|defineDialect|defineRuntime|\.wire\(|\.part\(|views:|snapshot|wb-(?!package)|customElements|render\(|render:/);
+});

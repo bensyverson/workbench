@@ -41,8 +41,8 @@ async function errors(dir, mode = "view") {
 /** @param {string} dir @param {"draw" | "view"} [mode] */
 const codes = async (dir, mode = "view") => (await errors(dir, mode)).map((d) => d.code);
 
-test("the modes are draw (the original, the default) and view", () => {
-  assert.deepEqual(MODES, ["draw", "view"]);
+test("the modes are draw (the original, the default), view, and render (added by leaf X7ckxu: test/render.test.js)", () => {
+  assert.deepEqual(MODES, ["draw", "view", "render"]);
 });
 
 test("the view reference leg checks clean in view mode: a view of each example is placed, a Grip's drag through wb-grip changes the EFL, both Controls change what the view is handed, the glue places a view", async () => {

@@ -169,7 +169,10 @@ The UI reads the **run's state your Dialect's `state` declares** (above): a path
 
 *A prototype, built beside the stage, the tiles and Draw (2026-11-29, [the view contract draft](../project/2026-11-29-view-contract-draft.md)): nothing above is removed, and a package may use both.*
 
-A **view** is a custom element your package declares. It draws with whatever the web offers (DOM, SVG, Canvas, WebGL), and the host hands it one frozen `snapshot` whenever the shown instant changes.
+A **view** is a picture of one part that your package declares. The host hands it one frozen `snapshot` whenever the shown instant changes, and it draws one of two ways:
+
+- **`render`: a pure function that returns markup** (SVG or HTML). The kit's own element puts the markup on the page, keeps it current, applies the frame rule and turns the gestures the markup declares into events. Because it is a function from data to text, the kit runs it for you: when the workbench loads, and after every interaction of a generated fuzz run. **Use this for SVG and for static markup: a cross-section, a chart, a plugin face, a page.** *(A prototype of 2026-11-29, [view/README.md](view/README.md); whether it stays the first choice is decided by the next blind legs.)*
+- **A custom element**, the escape hatch, for what markup cannot say: Canvas, WebGL, state of the view's own ([below](#a-custom-element-the-escape-hatch)). Nothing runs it but a browser.
 
 ```js
 import { defineUI, tabs, split, stack } from "kit/define";
@@ -177,10 +180,10 @@ import { defineUI, tabs, split, stack } from "kit/define";
 export const <ui> = defineUI(<builder>, {
   views: {
     <view>: {
-      element: "<package>-<tag>",          // a custom element under the package's prefix (U008)
-      module: "./<file>.js",               // the package file that defines it; list it in the manifest's "modules"
+      render: "./<file>.js",               // the package file that exports render(snapshot); list it in the manifest's "modules"
       label: "<label>",                    // optional: what a tab shows (the view's name otherwise)
       frame: "<frame>",                    // optional: the Dialect frame it draws in; needed to stack it and to get Grips
+      fit: "width",                        // optional, with a frame: fill the cell's width and scroll (a tall page); left out, the view is fitted whole
       reads: { <read>: (s, $) => <value> },   // optional: values computed for this view, checked as every UI lambda is
     },
   },
@@ -189,14 +192,21 @@ export const <ui> = defineUI(<builder>, {
 });
 ```
 
-**A view decides nothing.** Anything worth testing, replaying or wiring to another package is in the state, an output or a read. The element maps the snapshot to pixels and gestures to events; a decision inside it is a bug, because nothing checks it and no test can ask for it.
+```js
+// <file>.js
+export function render(snapshot) {
+  return `<svg> … </svg>`;                  // the same snapshot always gives the same string: no clock, no counter, nothing kept
+}
+```
+
+**A view decides nothing.** Anything worth testing, replaying or wiring to another package is in the state, an output or a read. The view maps the snapshot to a picture and gestures to events; a decision inside it is a bug, because nothing checks it and no test can ask for it.
 
 **`reads`.** Each is a lambda `(s, $) => <value>`, under the rules of every UI lambda (`U007`; no effect, `L004`). Typed against a Program, it must give a number, a string, a bool, a vector, a struct, or a list with a max, of those (an optional of one is `null` when empty); anything else is `U023`. A read cannot fill a list in a loop (a list filled at run time is not a UI lambda's): compute the list into the state, with a max, and read it from there. An item read by index may be empty, so guard it (`L008`). A read that passes `defineUI` and does not lower for a Program (its result's shape is known only then) is listed when the workbench loads, with its part and `views.<view>.reads.<read>`; the page still runs, and the read is `{ error }` in the snapshot.
 
-**What the element receives.** The host creates it once and sets one property:
+**The snapshot** is what `render` is called with (and what a custom element's `snapshot` property is set to):
 
 ```js
-<element>.snapshot = {
+snapshot = {
   T: <seconds>,                            // the run's time, for display only
   state: <state>,                          // the part's committed state, frozen
   params: { <param>: <value> },
@@ -208,9 +218,30 @@ export const <ui> = defineUI(<builder>, {
 };
 ```
 
-It sees its own part only: what it needs from another package arrives over a wire into its part. A vector is the kit's JS value for one (an array of its components). Write the setter so it never throws: an element that throws is listed once (`H015`), its part is shown by its text until the next rebuild, and the run goes on.
+A view sees its own part only: what it needs from another package arrives over a wire into its part. A vector is the kit's JS value for one (an array of its components). Make `render` total (a list may be empty, a read may be `{ error }`): a view that throws is listed once (`H015`), its part is shown by its text until the next rebuild, and the run goes on.
 
-**What the element sends.** Four `CustomEvent`s, bubbling from the element. The host checks each against the declarations of the view's own part, and stamps it:
+**The markup** is well formed, XML style: close every tag (`<input …/>`), quote every attribute's value (`checked="checked"`), and write `<` and `&` as `&lt;` and `&amp;`. Escape any text that comes from the state yourself (a title a person typed may hold `<`): `const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");`. A native control shows the snapshot's value through its `value` attribute (`checked="checked"` for a checkbox; `value` on a `<select>` too). The page is updated in place on every snapshot, so focus, a caret and a drag survive, and the control a person is in is never written over.
+
+**Gestures are attributes** ([view/README.md](view/README.md#the-gesture-attributes) has the table):
+
+```html
+<<element> wb-grip="<grip>" wb-index="<n>" wb-at="<x> <y>" …/>            <!-- the handle of a Grip (wb-index: which item of an each Grip) -->
+<input type="range" min="<min>" max="<max>" wb-control="<input>" value="<value>"/>   <!-- bound to the Control's record field "value" (wb-field names another) -->
+<input type="number" min="<min>" max="<max>" wb-param="<param>" value="<value>"/>     <!-- bound to a param; wb-edit="arg.<address>" binds an argument -->
+<button wb-control="<input>" wb-value='{"<field>": <value>}'>…</button>   <!-- a click sends the record; with wb-param or wb-edit, the value -->
+```
+
+A bound input (`<input>`, `<select>`, `<textarea>`) previews while it moves and commits when it changes; a range or number input sends a number, a checkbox a bool, anything else a string. Give it the Control's own `min` and `max` (a text's `maxlength`): the host refuses a value outside the declaration and never clamps it. A handle is dragged by the kit: you only mark it.
+
+**With a frame, write geometry once in frame units.** Return one `<svg>` with no `viewBox` and no size. Shapes are in the frame's units, with stroke widths in pixels. Mark every label and every handle with its frame point, `wb-at="<x> <y>"`, and write it around the origin in pixels (`<text wb-at="<x> <y>" dx="<pixels>" font-size="<pixels>">`, `<circle wb-at="<x> <y>" r="<pixels>"/>`): the kit lands it there, keeps it in pixels at any size, and keeps text upright in a stack that mirrors the view. With no frame, the markup is the page's as written (HTML or SVG, your own CSS inline), in the view's cell.
+
+**The kit runs your view.** When a workbench loads, each `render` is called on the snapshots of the run's first frames, and what fails is listed with the view's name and a fix: a throw (`W001`), a result that is not a string (`W002`), markup that is not well formed (`W003`), an enabled Grip with no handle (`W004`), a gesture attribute naming a Grip, a Control, a record field or a param the part does not declare (`W005`), a `render` that is not pure (`W006`), a gesture attribute or framed markup the kit cannot use (`W007`), no `render` export (`W008`), a bound input wider than its Control (`W009`). A fuzz run made from your declarations does the same after every interaction ([page/host/README.md](page/host/README.md#the-generated-fuzzer)). Neither sees pixels: look at the page too.
+
+#### A custom element: the escape hatch
+
+Declare `element: "<package>-<tag>"` (a custom element under the package's prefix, `U008`) and `module: "./<file>.js"` (the package file that defines it, in the manifest's `"modules"`) in place of `render`; `label`, `frame`, `fit` and `reads` are the same. The host creates the element once and sets its `snapshot` property; write the setter so it never throws. Everything the kit does for a `render` view is then yours to write: drawing, keeping the page current without losing a drag, the frame rule, and the events. The kit's own element is built on this same protocol.
+
+**What the element sends.** Four `CustomEvent`s, bubbling from the element. The host checks each against the declarations of the view's own part, and stamps it (a `render` view's gestures become these same events, under the same checks):
 
 | Event | `detail` | The host does |
 |---|---|---|
@@ -227,7 +258,7 @@ It sees its own part only: what it needs from another package arrives over a wir
 
 **Grips.** A Grip stays a declaration (`kind`, `at`, `to`); a view with a frame draws the handles. The snapshot's `grips` are the Grips whose points are in the view's frame (a UI whose views draw in more than one frame says which with the Grip's `frame: "<frame>"`). Draw a handle at each `at`. When a drag begins, send `wb-grip` with the pointer's place in the frame and `phase: "preview"`; send one for each move; send `phase: "commit"` at the release. The first event of a drag is where the drag starts from, so send it at the pointer's down. A `commit` alone is a whole drag from the Grip's own point. A drag that ends with no release (the pointer's capture is lost, the person presses Escape) sends `phase: "cancel"`, which needs no `at`: the host drops the drag and its preview, the part is as it was before the drag, and nothing is written to the text. Send it whenever a drag you began will get no `commit`: a drag left held shapes the next gesture on that Grip. The host itself drops a held drag when the part's text or record changes other than by that drag, and on a scrub; the next `wb-grip` then begins a new drag, and a `cancel` with no drag held does nothing. Each preview comes back as a new snapshot while the pointer is still down: an element that redraws its handles on every snapshot keeps the drag (and the pointer's capture) on something it does not replace.
 
-**The frame rule.** A view that declares a frame lands that frame's points on its element's box: `extent.min` at the top left, `extent.max` at the bottom right, linearly. The rule fixes **where a point lands and nothing else**: text, stroke widths and handle sizes are CSS pixels, so they read the same in a box of any size. A stack places views by this rule, and a Grip's point means nothing without it. One way that measures nothing:
+**The frame rule, by hand.** A view that declares a frame lands that frame's points on its element's box: `extent.min` at the top left, `extent.max` at the bottom right, linearly. The rule fixes **where a point lands and nothing else**: text, stroke widths and handle sizes are CSS pixels, so they read the same in a box of any size. A stack places views by this rule, and a Grip's point means nothing without it. One way that measures nothing:
 
 ```html
 <svg width="100%" height="100%">                              <!-- no viewBox: its units are CSS pixels -->
@@ -241,11 +272,11 @@ It sees its own part only: what it needs from another package arrives over a wir
 
 A frame point's percent is `(<x> - <min-x>) / <width> * 100` (and the same down). The pointer's place in the frame, for `wb-grip`, is the pointer through `getScreenCTM().inverse()` of an element inside the nested SVG. Do not put text in the nested SVG: it would be sized in frame units, a few pixels high in a small box and huge in a frame a few units wide.
 
-**The host sizes a view.** Make the element fill its place (`display: block; width: 100%; height: 100%`) and set no `aspect-ratio` and no pixel size on it. The place of a view with a frame has the shape of the frame's extent, as large as fits the view's cell of the layout. A view with no frame has its whole cell, whose width and height are both set, so a panel of a fixed shape can fit itself with `max-width: 100%; max-height: 100%`; what is taller than the cell scrolls in it.
+**The host sizes a view.** Make the element fill its place (`display: block; width: 100%; height: 100%`) and set no `aspect-ratio` and no pixel size on it. The place of a view with a frame has the shape of the frame's extent, as large as fits the view's cell of the layout. A view with no frame has its whole cell, whose width and height are both set, so a panel of a fixed shape can fit itself with `max-width: 100%; max-height: 100%`; what is taller than the cell scrolls in it. A view with a frame that is taller than its cell is fitted whole, and so shrinks, unless it declares `fit: "width"`: its place is then the cell's whole width at the extent's shape, and the cell scrolls (a tall page). `fit` takes `"cell"` (the default) or `"width"`; anything else is `U021`.
 
 **`layout`.** `tabs(<view>, …)`, `split("row" | "column", [<fraction>, …], <view>, …)` (one relative size per item) and `stack(<view>, <view>, …)` (one box, the first view at the bottom, every view with a frame), over your views' names and the generated views' names (`GENERATED_VIEWS`: `editor`, `diagnostics`, `controls`, `params`, `readouts`, `traces`, `state`, `text`). With views and no layout, the views are shown in tabs. A malformed one is `U022`. A glue places views of several parts with the same three, by handle ([compose/README.md](compose/README.md#layout-views-in-tabs-splits-and-stacks)).
 
-The codes are `UI_VIEW_CODES` in [define/codes.js](define/codes.js) (`U021` a malformed view, `U022` a malformed layout, `U023` a read's result). With no views declared, a part is shown as before: its stage, or its Dialect's `text(state)`, which stays required.
+The codes are `UI_VIEW_CODES` in [define/codes.js](define/codes.js) (`U021` a malformed view: among them one with both `render` and `element` or neither, and a `render` file that does not export `render`; `U022` a malformed layout, `U023` a read's result). With no views declared, a part is shown as before: its stage, or its Dialect's `text(state)`, which stays required.
 
 ## Seams: ports, frames and inputs
 

@@ -1,0 +1,22 @@
+{
+  "name": "tag",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "description": "A number on a plate, shown by one render view: a kit/view fixture.",
+  "entry": {
+    "dialect": "tag.dialect.js",
+    "grammar": "tag.grammar.js",
+    "ui": "tag.ui.js",
+    "runtime": "tag.runtime.js"
+  },
+  "modules": [
+    "tag-plate.js"
+  ],
+  "files": {
+    "tag-plate.js": "sha256-+yqog+mlQh7OMwlkho/f796ZYhUBhTAWQ+TKpIKprM0=",
+    "tag.dialect.js": "sha256-a1w10mMgaw2aIPSJ8lcOfdqWvc3M96yMLFDzdj408bA=",
+    "tag.grammar.js": "sha256-5Nxvwk7FtrChRud7oROnmAOeYJtty+QssEjmCfEnI3s=",
+    "tag.runtime.js": "sha256-01lAFE1L5opoYWIyWjQTzDnRcVGf8Xcl557SoRyZ4ow=",
+    "tag.ui.js": "sha256-LwbUesoG9VkoEy/omA78z5fgMs98EnoyBhvU0ZRhkww="
+  }
+}

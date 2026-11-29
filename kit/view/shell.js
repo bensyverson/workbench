@@ -1,0 +1,179 @@
+// The kit's one shell element for render views, <wb-view>. A layer on the view protocol, not a second mechanism: the
+// host mounts it as it mounts a package's own element, sets `snapshot`, and listens for the same four events. What it
+// adds is everything a view's author would otherwise write by hand and get wrong:
+//
+//   - it calls the view's pure `render(snapshot)` and updates the page in place (patch.js), so focus, a caret, typed
+//     text and a drag survive snapshots arriving on every frame;
+//   - it applies the frame rule (land.js), so geometry is written once in frame units and labels and handles stay in
+//     CSS pixels, upright where a stack mirrors the view;
+//   - it turns the gestures the markup declares (gestures.js) into wb-grip, wb-control, wb-param and wb-edit, with the
+//     pointer captured on itself (never on a handle, which the next snapshot may replace) and converted to the frame.
+//
+// It decides nothing and keeps no state a run could depend on. A render that throws, or markup that is not well
+// formed or cannot land, is thrown from the `snapshot` setter, where the host lists it once (H015) and shows the
+// part's text. Only a page imports this file; everything it uses is tested in Node.
+
+import { parseMarkup } from "./markup.js";
+import { gestureOf, gripDetail, sendDetail, bindDetail, inputValue, clampInput, framePoint, isNativeInput, SEND_ATTRS } from "./gestures.js";
+import { land, isBox } from "./land.js";
+import { patch } from "./patch.js";
+import { SHELL_TAG } from "./tag.js";
+
+/** The shell's own style: a framed view's strokes stay in pixels, and what is marked wb-at reads upright under a mirrored stack. */
+const STYLE = `
+${SHELL_TAG} { display: block; }
+${SHELL_TAG} svg[wb-layer="frame"] * { vector-effect: non-scaling-stroke; }
+${SHELL_TAG} .wb-upright { transform: scale(var(--wb-flip-x, 1), var(--wb-flip-y, 1)); }
+${SHELL_TAG} [wb-grip] { cursor: grab; touch-action: none; }
+${SHELL_TAG} [wb-control]:not(input, select, textarea), ${SHELL_TAG} [wb-param]:not(input, select, textarea), ${SHELL_TAG} [wb-edit]:not(input, select, textarea) { cursor: pointer; }
+`;
+const SENDERS = SEND_ATTRS.map((a) => `[${a}]`).join(",");
+
+/** An element's gesture, read from its attributes as the check reads the markup's. @param {Element} el */
+const gestureAt = (el) => gestureOf({ tag: el.localName, attrs: Object.fromEntries(el.getAttributeNames().map((k) => [k, el.getAttribute(k) ?? ""])), children: [] }).gesture;
+
+function defineShell() {
+  class ViewShell extends HTMLElement {
+    /** @type {((snapshot: any) => unknown) | null} */
+    #render = null;
+    /** @type {any} */
+    #snapshot = null;
+    /** What the page was last patched to: the markup and the extent it landed in. @type {string | null} */
+    #shown = null;
+    /** The drag in flight: its Grip, its pointer and the last frame point sent. @type {{ grip: { grip: string, index: number }, pointer: number, at: number[] } | null} */
+    #drag = null;
+    /** The native input a person is moving (between its first input event and its change). @type {Element | null} */
+    #live = null;
+    #wired = false;
+    /** @type {((ev: KeyboardEvent) => void) | null} */
+    #onKey = null;
+
+    /** The view's pure render function: the host sets it once, from the view's module. */
+    set render(fn) { this.#render = typeof fn === "function" ? fn : null; this.#shown = null; this.#draw(); }
+    get render() { return this.#render; }
+    set snapshot(snapshot) { this.#snapshot = snapshot; this.#draw(); }
+    get snapshot() { return this.#snapshot; }
+
+    connectedCallback() {
+      const root = this.ownerDocument;
+      if (!root.getElementById("wb-view-style")) root.head.appendChild(Object.assign(root.createElement("style"), { id: "wb-view-style", textContent: STYLE }));
+      // Escape drops a drag in flight; the key goes to whatever has focus, so it is heard on the document
+      this.#onKey = (/** @type {KeyboardEvent} */ ev) => { if (ev.key === "Escape" && this.#drag) this.#end("cancel", false); };
+      root.addEventListener("keydown", this.#onKey);
+      if (this.#wired) return;
+      this.#wired = true;
+      this.addEventListener("pointerdown", (ev) => this.#down(ev));
+      this.addEventListener("pointermove", (ev) => this.#move(ev, "preview"));
+      this.addEventListener("pointerup", (ev) => this.#move(ev, "commit"));
+      this.addEventListener("pointercancel", (ev) => this.#move(ev, "cancel"));
+      this.addEventListener("lostpointercapture", (ev) => this.#move(ev, "cancel"));
+      this.addEventListener("click", (ev) => this.#click(ev));
+      this.addEventListener("input", (ev) => this.#bound(ev, "preview"));
+      this.addEventListener("change", (ev) => this.#bound(ev, "commit"));
+      // a control a person has left shows the snapshot's value again, even when no new snapshot follows
+      this.addEventListener("focusout", () => this.#settle());
+    }
+
+    disconnectedCallback() {
+      if (this.#drag) this.#end("cancel", false);
+      if (this.#onKey) this.ownerDocument.removeEventListener("keydown", this.#onKey);
+      this.#onKey = null;
+    }
+
+    #draw() {
+      const snapshot = this.#snapshot;
+      if (!snapshot || !this.#render) return;
+      const text = this.#render(snapshot);
+      if (typeof text !== "string") throw new Error(`its render returned ${text === null ? "null" : typeof text}, not a string of markup`);
+      const extent = snapshot.frame?.extent ?? null;
+      const shown = `${JSON.stringify(extent)}\n${text}`;
+      if (shown === this.#shown) return;
+      const parsed = parseMarkup(text);
+      if (!parsed.ok) throw new Error(`its markup is not well formed at line ${parsed.line}, column ${parsed.column}: ${parsed.message}`);
+      const landed = land(parsed.nodes, extent);
+      if (landed.problems.length) throw new Error(`its markup cannot land in its frame: ${landed.problems[0].message} (${landed.problems[0].fix})`);
+      const active = this.ownerDocument.activeElement;
+      patch(this, landed.nodes, { doc: this.ownerDocument, keep: (el) => el === this.#live || el === active });
+      this.#shown = shown;
+    }
+
+    /** Patches again shortly, once the control a person left is no longer theirs. */
+    #settle() {
+      // two frames on: the snapshot that answers a commit is set at the end of the next frame, and patching to the
+      // one before it would show the old value for a frame
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        this.#shown = null;
+        // a throw here has no caller to list it: the next snapshot's draw throws it to the host
+        try { this.#draw(); } catch { this.#shown = null; }
+      }));
+    }
+
+    /** The pointer in the view's frame, or null when the view has no frame with a box. @param {PointerEvent} ev */
+    #point(ev) {
+      const extent = this.#snapshot?.frame?.extent;
+      if (!isBox(extent)) return null;
+      const style = getComputedStyle(this);
+      const flip = ["--wb-flip-x", "--wb-flip-y"].map((v) => style.getPropertyValue(v).trim() === "-1");
+      return framePoint(this.getBoundingClientRect(), extent, flip, ev.clientX, ev.clientY);
+    }
+
+    /** @param {string} type @param {unknown} detail */
+    #send(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true })); }
+
+    /** @param {PointerEvent} ev */
+    #down(ev) {
+      const handle = ev.target instanceof Element ? ev.target.closest("[wb-grip]") : null;
+      const g = handle && this.contains(handle) ? gestureAt(handle) : null;
+      if (!g || g.kind !== "grip" || this.#drag || ev.button !== 0) return;
+      const grip = (this.#snapshot?.grips ?? []).find((/** @type {any} */ x) => x.id === g.grip && x.index === g.index);
+      const at = this.#point(ev);
+      if (!grip || grip.disabled || !at) return;
+      ev.preventDefault();
+      // captured here, not on the handle: each preview returns as a snapshot, and a handle it replaced would drop the drag
+      // (a pointer that is not active, a synthetic one, cannot be captured: the drag then lasts while it stays over the view)
+      try { this.setPointerCapture(ev.pointerId); } catch { /* not an active pointer */ }
+      this.#drag = { grip: { grip: g.grip, index: g.index }, pointer: ev.pointerId, at };
+      this.#send("wb-grip", gripDetail(this.#drag.grip, at, "preview", ev.altKey));
+    }
+
+    /** @param {PointerEvent} ev @param {"preview" | "commit" | "cancel"} phase */
+    #move(ev, phase) {
+      const drag = this.#drag;
+      if (!drag || ev.pointerId !== drag.pointer) return;
+      if (phase !== "cancel") drag.at = this.#point(ev) ?? drag.at;
+      if (phase === "preview") this.#send("wb-grip", gripDetail(drag.grip, drag.at, phase, ev.altKey)); else this.#end(phase, ev.altKey);
+    }
+
+    /** Ends the drag in flight: its commit at the last point, or its cancel. @param {"commit" | "cancel"} phase @param {boolean} alt */
+    #end(phase, alt) {
+      const drag = this.#drag;
+      if (!drag) return;
+      this.#drag = null;
+      if (this.hasPointerCapture(drag.pointer)) this.releasePointerCapture(drag.pointer);
+      this.#send("wb-grip", gripDetail(drag.grip, drag.at, phase, alt));
+    }
+
+    /** @param {MouseEvent} ev */
+    #click(ev) {
+      const el = ev.target instanceof Element ? ev.target.closest(SENDERS) : null;
+      if (!el || !this.contains(el) || isNativeInput(el.localName)) return;
+      const g = gestureAt(el);
+      if (g?.kind === "send") this.#send(g.event, sendDetail(g, ev.timeStamp));
+    }
+
+    /** @param {Event} ev @param {"preview" | "commit"} phase */
+    #bound(ev, phase) {
+      const el = ev.target;
+      if (!(el instanceof Element) || !isNativeInput(el.localName)) return;
+      const g = gestureAt(el);
+      if (g?.kind !== "bind") return;
+      this.#live = phase === "preview" ? el : null;
+      // held to the input's own min and max: the host refuses a number outside the Control's range, it never clamps
+      this.#send(g.event, bindDetail(g, clampInput(inputValue(/** @type {any} */ (el)), /** @type {any} */ (el)), phase, ev.timeStamp));
+      if (phase === "commit") this.#settle();
+    }
+  }
+  customElements.define(SHELL_TAG, ViewShell);
+}
+
+if (typeof customElements !== "undefined" && !customElements.get(SHELL_TAG)) defineShell();

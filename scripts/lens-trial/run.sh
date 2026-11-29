@@ -1,11 +1,13 @@
 #!/bin/sh
 # Sets up one leg of the Lens Bench trial in a fresh directory and runs a fresh `claude -p` there, blind to the repository.
-# Usage: scripts/lens-trial/run.sh <dir> <model> [draw|view]
+# Usage: scripts/lens-trial/run.sh <dir> <model> [draw|view|render]
 #   <dir>    a fresh directory outside the repository and outside ~/.claude (e.g. /private/tmp/hM86u4-sonnet)
 #   <model>  a model id or alias, e.g. sonnet or haiku (never opus: the dogfood tiers)
 #   draw|view  the leg's mode. draw (the default) is the 2026-11-29 run's: the picture is a Draw stage. view is the view
 #            contract's leg: docs/view's task and rules (the picture is a declared view), a check.sh in view mode, and
 #            the pages kit/API.md sends an author to for views (the host's page, the view contract draft)
+#            render is the leg whose views are pure render functions: docs/render's task and rules, a check.sh in
+#            render mode (the render check and the generated fuzzer), and the view leg's pages
 #   LENS_BUDGET  the leg's spending cap in dollars (claude's --max-budget-usd; default 15)
 #   LENS_SETUP_ONLY=1  sets the folder up, prints its path and starts no agent
 # The leg gets task.md, rules.md, prescriptions/ (the two prescriptions and the glass table) and the kit's author
@@ -15,14 +17,14 @@
 # run) and <dir>/wall.txt (start and end, epoch seconds). The brief is brief.md's text after its "---" line.
 # Adapted from scripts/m4-trial/run.sh (same guards).
 set -eu
-usage() { echo "usage: run.sh <dir> <model> [draw|view]" >&2; exit 2; }
+usage() { echo "usage: run.sh <dir> <model> [draw|view|render]" >&2; exit 2; }
 [ $# -eq 2 ] || [ $# -eq 3 ] || usage
 DIR=$1
 MODEL=$2
 MODE=${3:-draw}
 case "$MODE" in
-  draw|view) ;;
-  *) echo "run.sh: the mode is draw or view, not $MODE" >&2; exit 2 ;;
+  draw|view|render) ;;
+  *) echo "run.sh: the mode is draw, view or render, not $MODE" >&2; exit 2 ;;
 esac
 REPO=$(cd "$(dirname "$0")/../.." && pwd -P)
 case "$DIR" in
@@ -50,16 +52,20 @@ for f in START.md API.md define/README.md define/codes.js seam/README.md draw/RE
 done
 cp "$REPO"/kit/docs/*.md "$DIR/docs/kit/docs/"
 cp "$REPO/project/2026-11-25-package-format-draft.md" "$REPO/project/2026-11-27-controls-draft.md" "$DIR/docs/project/"
-if [ "$MODE" = view ]; then
+if [ "$MODE" = view ] || [ "$MODE" = render ]; then
   # What kit/API.md's Views section sends an author to, beyond the list above: the host's page on views (through
   # kit/define's README) and the view contract draft. test/setup.test.js holds this list to API.md's links. No worked
   # view goes in: not examples/views, not the camera trial's frozen Lens package.
   mkdir -p "$DIR/docs/kit/page/host"
   cp "$REPO/kit/page/host/README.md" "$DIR/docs/kit/page/host/README.md"
   cp "$REPO/project/2026-11-29-view-contract-draft.md" "$DIR/docs/project/"
-  cp "$LT/docs/view/rules.md" "$DIR/rules.md"
-  cp "$LT/docs/view/task.md" "$DIR/task.md"
-  CHECK_MODE="--mode view "
+  # kit/view's page, which API.md's Views section links: the markup rules, the gesture attributes, the frame rule as
+  # the shell does it, the render check
+  mkdir -p "$DIR/docs/kit/view"
+  cp "$REPO/kit/view/README.md" "$DIR/docs/kit/view/README.md"
+  cp "$LT/docs/$MODE/rules.md" "$DIR/rules.md"
+  cp "$LT/docs/$MODE/task.md" "$DIR/task.md"
+  CHECK_MODE="--mode $MODE "
 else
   cp "$LT/docs/rules.md" "$DIR/rules.md"
   cp "$LT/docs/task.md" "$DIR/task.md"

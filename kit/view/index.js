@@ -1,0 +1,11 @@
+// kit/view: a view as a pure render function (project/2026-11-29-view-contract-draft.md, "The next iteration"). The
+// parts with no DOM: the markup parser, the gesture attributes, the frame rule's landing, the patch (over the few DOM
+// members it uses) and the render check. The shell element itself is ./shell.js, which only a page imports.
+
+export { parseMarkup, printMarkup, walkMarkup } from "./markup.js";
+export { gesturesOf, gestureOf, sendDetail, bindDetail, gripDetail, inputValue, clampInput, framePoint, isNativeInput, atOf, GESTURE_ATTRS } from "./gestures.js";
+export { land, isBox } from "./land.js";
+export { patch } from "./patch.js";
+export { checkRender, declaredOf } from "./check.js";
+export { VIEW_CODES } from "./codes.js";
+export { SHELL_TAG } from "./tag.js";

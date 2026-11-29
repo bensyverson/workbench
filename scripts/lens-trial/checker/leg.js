@@ -19,6 +19,9 @@ import { runTests } from "../../../kit/page/index.js";
 import { moduleScope } from "../../../kit/define/index.js";
 import { loadOnePackage, loadPreset, loadWorkbench } from "../../../kit/page/host/load.js";
 import { placedViews } from "../../../kit/page/host/view-feed.js";
+import { loadRenders, renderViews } from "../../../kit/page/host/view-check.js";
+import { fuzzWorkbench, formatFailure } from "../../../kit/page/host/view-fuzz.js";
+import { parseMarkup, gesturesOf } from "../../../kit/view/index.js";
 import { ENV, drivenSession } from "./env.js";
 import { trace, surfacesOf } from "./paraxial.js";
 
@@ -29,8 +32,44 @@ import { trace, surfacesOf } from "./paraxial.js";
 export class CheckTargetError extends Error {}
 
 /** What the leg's picture is: a Draw list on the stage (the 2026-11-29 run), or a declared web view. */
-export const MODES = Object.freeze(/** @type {const} */ (["draw", "view"]));
-/** @typedef {"draw" | "view"} Mode */
+export const MODES = Object.freeze(/** @type {const} */ (["draw", "view", "render"]));
+/** @typedef {"draw" | "view" | "render"} Mode */
+/** Whether the leg's picture is a declared view: the view leg's, and the render leg's (a view whose module exports a pure render). @param {Mode} mode */
+const viewish = (mode) => mode !== "draw";
+/** How many interactions the kit's fuzzer sends each example and the glue in render mode, and its seed: the same on every run, so a failure repeats. */
+const FUZZ = Object.freeze({ seed: 1, steps: 120 });
+
+/** Where the kit's documentation teaches a render view, as a leg's folder names it. */
+const RENDER_DOC = 'docs/kit/API.md, "Views: a package\'s web views"';
+
+/**
+ * Render mode's run of a loaded workbench (a preset or the glue): which native inputs its render views bind, on the
+ * run's first snapshots, and the kit's generated fuzzer over its declared Controls, params and Grips (T118, with the
+ * seed and the shortest prefix that reproduces the failure). The render check on the first frames ran when it loaded.
+ * @param {any} loaded @param {string} where  the file a problem is reported in @param {string} what  as the note names it @param {string[]} notes
+ * @returns {Promise<{ out: Diagnostic[], render: Record<string, unknown> }>}
+ */
+async function renderRun(loaded, where, what, notes) {
+  /** @type {Diagnostic[]} */
+  const out = [];
+  const { renders } = await loadRenders(loaded, ENV.importUrl);
+  /** @type {string[]} */
+  const bound = [];
+  const { session, frames } = drivenSession(loaded);
+  frames(2);
+  for (const v of renderViews(loaded)) {
+    if (!Object.hasOwn(renders, v.key)) continue;
+    try {
+      const parsed = parseMarkup(String(renders[v.key](session.viewSnapshot(v.part, v.view))));
+      if (parsed.ok) for (const g of gesturesOf(parsed.nodes).gestures) if (g.kind === "bind") bound.push(`${v.view}: ${g.name}`);
+    } catch { /* a render that throws here is the render check's to report */ }
+  }
+  session.stop();
+  const r = fuzzWorkbench(loaded, { ...FUZZ, renders });
+  if (r.failure) out.push(t("T118", `${what}: ${formatFailure(r)}`, "make the page hold for every interaction its declarations allow: guard what a render reads (a list that may be empty, a value at its range's edge, text with < or & in it), and keep the step total", where));
+  notes.push(`${what}: fuzzed ${r.interactions.length} interactions (seed ${FUZZ.seed}), ${r.checked.renders} renders checked${r.skipped.length ? `; not fuzzed: ${r.skipped.join("; ")}` : ""}`);
+  return { out, render: { bound, fuzz: { seed: FUZZ.seed, interactions: r.interactions.length, renders: r.checked.renders, skipped: r.skipped, failure: r.failure ? { code: r.failure.code, message: r.failure.message, at: r.failure.at } : null } } };
+}
 
 /** Where the kit's documentation teaches a view, as a leg's folder names it. */
 const VIEW_DOC = 'docs/kit/API.md, "Views: a package\'s web views"';
@@ -100,7 +139,7 @@ function handed(session, part) {
 }
 
 /** The picture as text, by mode: the shown Draw list, or what the part's views are handed. @param {Mode} mode @param {any} session @param {string} part */
-const pictureText = (mode, session, part) => (mode === "view" ? handed(session, part).text : shown(session.page).text);
+const pictureText = (mode, session, part) => (viewish(mode) ? handed(session, part).text : shown(session.page).text);
 
 /** The one package folder in a leg folder, by name. @param {string} dir */
 function packageFolders(dir) {
@@ -151,8 +190,13 @@ export async function checkLeg(dir, options = {}) {
   const examples = loaded.examples ?? [];
   const uiFile = at(manifestEntry(files, "ui"));
   const ui = loaded.ui;
-  if (mode === "view") out.push(...viewRule(loaded, uiFile, at(manifestEntry(files, "dialect"))));
-  if (!Object.keys(ui?.grips ?? {}).length) out.push(t("T106", `the UI declares no Grip, so a person cannot drag a radius ${mode === "view" ? "in the view" : "on the stage"}`, "declare a Grip in your UI's grips whose target is a surface's radius (docs/kit/API.md, defineUI)", uiFile));
+  if (viewish(mode)) out.push(...viewRule(loaded, uiFile, at(manifestEntry(files, "dialect"))));
+  if (mode === "render") {
+    for (const [name, v] of Object.entries(/** @type {Record<string, any>} */ (ui?.views ?? {}))) {
+      if (typeof v.render !== "string") out.push(t("T116", `the view '${name}' is a custom element (${JSON.stringify(v.element)}); in this trial a view is a pure render function in the kit's shell`, `declare it with render: "./<file>.js", a package file that exports render(snapshot), and remove element and module (${RENDER_DOC})`, uiFile));
+    }
+  }
+  if (!Object.keys(ui?.grips ?? {}).length) out.push(t("T106", `the UI declares no Grip, so a person cannot drag a radius ${viewish(mode) ? "in the view" : "on the stage"}`, "declare a Grip in your UI's grips whose target is a surface's radius (docs/kit/API.md, defineUI)", uiFile));
   if (Object.keys(ui?.controls ?? {}).length < 2) out.push(t("T109", `the UI declares ${Object.keys(ui?.controls ?? {}).length} Controls; the task asks for the field and the aperture`, "declare a Control for the field and one for the aperture in your UI's controls (docs/kit/API.md, defineUI, \"Controls\")", uiFile));
   if (!ex.length) {
     for (const { example, file } of PRESCRIBED) {
@@ -161,6 +205,9 @@ export async function checkLeg(dir, options = {}) {
     }
   }
   out.push(...(await playGlue(mode, dir, label, files, notes, measured)));
+  if (mode === "render" && !Object.values(measured).some((m) => /** @type {any} */ (m)?.render?.bound?.length)) {
+    out.push(t("T117", "no view's markup binds a native input: the task asks for one inside a view, beside the page's generated controls", `put an <input …/> in a view's markup and bind it to a Control with wb-control (${RENDER_DOC}, the gesture attributes)`, uiFile));
+  }
   return done(out, notes, measured);
 }
 
@@ -226,7 +273,7 @@ async function playExample(mode, label, files, example, file, notes, measured) {
   let pictured;
   /** @type {any[]} */
   let grips;
-  if (mode === "view") {
+  if (viewish(mode)) {
     const now = handed(session, part);
     m.views = now.views;
     pictured = `${now.views.length} view${now.views.length === 1 ? "" : "s"} placed${now.views.length ? ` (${now.views.join(", ")})` : ""}`;
@@ -261,10 +308,15 @@ async function playExample(mode, label, files, example, file, notes, measured) {
   const played = playControls(mode, loaded, part);
   m.controls = played;
   const changed = played.filter((c) => c.changed).length;
-  if (changed < 2) out.push(t("T110", `${example}: ${changed} of the Controls changed ${mode === "view" ? "what the view is handed" : "the picture"} when played; the field and the aperture each should`, "trace the rays from the field angle and the aperture the Controls set", where));
+  if (changed < 2) out.push(t("T110", `${example}: ${changed} of the Controls changed ${viewish(mode) ? "what the view is handed" : "the picture"} when played; the field and the aperture each should`, "trace the rays from the field angle and the aperture the Controls set", where));
   out.push(...runDiagnostics(pg, where));
+  if (mode === "render") {
+    const run = await renderRun(loaded, where, example, notes);
+    out.push(...run.out);
+    m.render = run.render;
+  }
   const drag = /** @type {any} */ (m.drag);
-  notes.push(`${example}: efl ${fmt(m.efl)} (trace ${ref.efl.toFixed(3)}), bfl ${fmt(m.bfl)} (trace ${ref.bfl.toFixed(3)}), ${pictured}, ${grips.length} Grips${drag?.changed ? ` (dragging ${drag.grip} wrote ${drag.to} = ${drag.value}, efl ${fmt(drag.efl[0])} → ${fmt(drag.efl[1])})` : ""}, controls ${played.map((c) => `${c.name}${c.changed ? ` (changed ${mode === "view" ? "what the view is handed" : "the picture"})` : ""}`).join(", ") || "none"}`);
+  notes.push(`${example}: efl ${fmt(m.efl)} (trace ${ref.efl.toFixed(3)}), bfl ${fmt(m.bfl)} (trace ${ref.bfl.toFixed(3)}), ${pictured}, ${grips.length} Grips${drag?.changed ? ` (dragging ${drag.grip} wrote ${drag.to} = ${drag.value}, efl ${fmt(drag.efl[0])} → ${fmt(drag.efl[1])})` : ""}, controls ${played.map((c) => `${c.name}${c.changed ? ` (changed ${viewish(mode) ? "what the view is handed" : "the picture"})` : ""}`).join(", ") || "none"}`);
   return out;
 }
 
@@ -355,7 +407,7 @@ function playControls(mode, loaded, part) {
   const list = probe.session.page.controls();
   /** @type {string | null} */
   let unplayed = null;
-  if (mode === "view") { probe.frames(2 * FPS); unplayed = pictureText(mode, probe.session, part); }
+  if (viewish(mode)) { probe.frames(2 * FPS); unplayed = pictureText(mode, probe.session, part); }
   probe.session.stop();
   return list.map((/** @type {any} */ c) => {
     const record = recordFor(c);
@@ -390,7 +442,7 @@ async function playGlue(mode, dir, label, files, notes, measured) {
   const { session, frames } = drivenSession(w);
   frames(2 * FPS);
   const names = parts.map((/** @type {any} */ p) => /** @type {string} */ (p.name));
-  if (mode === "view") {
+  if (viewish(mode)) {
     const views = placed(session).filter((v) => names.includes(v.part) && session.viewSnapshot(v.part, v.view)).map((v) => `${v.part}.${v.view}`);
     if (!views.length) out.push(t("T113", "the glue places no view of your package after two seconds", `show the lens part, or place its view by handle with .show (docs/kit/compose/README.md, "Layout")`, "workbench.js"));
     const grips = session.page.grips().filter((/** @type {any} */ g) => names.includes(g.part)).length;
@@ -403,6 +455,11 @@ async function playGlue(mode, dir, label, files, notes, measured) {
     notes.push(`workbench.js: parts ${names.join(", ") || "none"}, ${s.ops} ops shown, ${session.grips().length} Grips`);
   }
   out.push(...runDiagnostics(session.page, "workbench.js"));
+  if (mode === "render") {
+    const run = await renderRun(w, "workbench.js", "workbench.js", notes);
+    out.push(...run.out);
+    /** @type {any} */ (measured.glue).render = run.render;
+  }
   return out;
 }
 

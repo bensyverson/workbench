@@ -4,7 +4,7 @@
 import { didYouMean } from "../codes.js";
 import { resolvePath, describe, kindOf } from "./shapes.js";
 import { checkLambda } from "./lambda.js";
-import { tagOk, definesTag } from "./elements.js";
+import { tagOk, definesTag, exportsRender, VIEW_FITS } from "./elements.js";
 import { controlProblems, controlSeam, pointerSeam } from "./controls.js";
 import { parseSeam, printSeam, compareSeams } from "../../seam/index.js";
 import { layoutProblems, GENERATED_VIEWS } from "./layout.js";
@@ -18,8 +18,8 @@ export const ANNOTATABLE = ["traces", "params"];
 export const DIRECTIONS = ["splitRight", "splitLeft", "splitAbove", "splitBelow", "tabWith"];
 export const TONES = ["good", "warn", "bad", "dim"];
 const TOP = ["stage", "views", "layout", "controls", "grips", "actions", "tiles", "annotate"];
-/** A view's keys: its custom element, then what a tab shows, the Dialect frame it draws in, and its reads. */
-const VIEW_KEYS = ["element", "module", "label", "frame", "reads"];
+/** A view's keys: its render file or its custom element, then what a tab shows, the Dialect frame it draws in, how it takes its cell, and its reads. */
+const VIEW_KEYS = ["render", "element", "module", "label", "frame", "fit", "reads"];
 const ELEMENT_KEYS = ["element", "module"];
 /** The kinds of a Grip, and what each needs beside at and to. */
 export const GRIP_KINDS = ["translate", "length", "rotate", "scale"];
@@ -224,8 +224,21 @@ export function validate(decl, env) {
     if (!IDENT.test(n) || GENERATED_VIEWS.includes(n)) add("U021", at, GENERATED_VIEWS.includes(n) ? `the view name '${n}' is a generated view's name` : `the view name '${n}' is not an identifier`, "name the view with an identifier of your own: a glue places it as <part>.view.<view>");
     if (!isObj(v)) return add("U012", at, `the view '${n}' is ${str(v)}, not an object`, 'write { element: "<package>-<tag>", module: "./<file>.js" }');
     viewFrames.set(n, typeof v.frame === "string" && frames.includes(v.frame) ? v.frame : null);
-    keys(v, at, VIEW_KEYS, ["element"], `the view '${n}'`);
-    element(v, at);
+    keys(v, at, VIEW_KEYS, [], `the view '${n}'`);
+    // a view is drawn one way: a pure render function in the kit's shell, or a custom element of the package's own
+    const RENDER_FIX = 'write render: "./<file>.js", a package file that exports render(snapshot)';
+    if ("render" in v && "element" in v) add("U021", at, `the view '${n}' has both render and element: a view is drawn by a render file or by a custom element, not both`, "keep render (a pure function that returns markup), or keep element and module (a custom element, for Canvas and WebGL)");
+    else if ("render" in v && "module" in v) add("U021", [...at, "module"], `the view '${n}' has render and module: render names the file itself`, "remove module");
+    else if ("render" in v) {
+      if (typeof v.render !== "string" || !MODULE_RE.test(v.render)) add("U021", [...at, "render"], `the view '${n}' has render ${str(v.render)}, which is not one of the package's files`, RENDER_FIX);
+      else if (env.moduleText) {
+        const text = env.moduleText(v.render);
+        if (text === null) add("U021", [...at, "render"], `the render file '${v.render}' is not a readable file in the package`, `write ${v.render}, an ES module that exports render(snapshot)`);
+        else if (!exportsRender(text)) add("U021", [...at, "render"], `'${v.render}' does not export render`, `add to ${v.render}: export function render(snapshot) { return \`<markup>\`; }`);
+      }
+    } else if (!("element" in v) && !("module" in v)) add("U021", at, `the view '${n}' has neither render nor element`, `${RENDER_FIX}; or element: "${env.pkg.toLowerCase()}-<name>" and module, for a custom element`);
+    else element(v, at);
+    if ("fit" in v && !VIEW_FITS.includes(v.fit)) add("U021", [...at, "fit"], `the view '${n}' has fit ${str(v.fit)}, and fit is ${VIEW_FITS.map((f) => `"${f}"`).join(" or ")}`, 'leave fit out to fit the view whole in its cell, or write fit: "width" to fill the width and scroll');
     if ("label" in v) string(v.label, [...at, "label"]);
     if ("frame" in v && (typeof v.frame !== "string" || !frames.includes(v.frame))) {
       add("U021", [...at, "frame"], `the view '${n}' draws in the frame ${str(v.frame)}, which the ${env.pkg} Dialect does not declare.${typeof v.frame === "string" ? didYouMean(v.frame, frames) : ""}`, frames.length ? `name one of the Dialect's frames: ${frames.join(", ")}` : "declare the frame in defineDialect's frames, or leave frame out (the view then cannot be stacked and takes no Grips)");

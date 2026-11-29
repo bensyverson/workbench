@@ -58,7 +58,8 @@ test("each malformed view is refused: U012 for a wrong form, U001 for a key, U02
     ["a name that is no identifier", { views: { "my bench": bench } }, "U021"],
     ["a generated view's name", { views: { controls: bench } }, "U021"],
     ["an unknown key", { views: { bench: { ...bench, title: "Bench" } } }, "U001"],
-    ["no element", { views: { bench: { label: "Bench" } } }, "U001"],
+    // U001 (a missing required key) until leaf X7ckxu: element is no longer required, since a view may declare render instead
+    ["no element and no render", { views: { bench: { label: "Bench" } } }, "U021"],
     ["a label that is no string", { views: { bench: { ...bench, label: 3 } } }, "U012"],
     ["a frame that is no string", { views: { bench: { ...bench, frame: 2 } } }, "U021"],
     ["a frame the Dialect does not declare", { views: { bench: { ...bench, frame: "pix" } } }, "U021"],
