@@ -88,6 +88,8 @@ export const BUILD_CODES = Object.freeze({
   B015: "The params read by build-time code other than by name ($.name): with in, a spread, Object.keys, JSON.stringify or a rest pattern",
   B016: "A Program's code that opens its root more than once in one run (a Program file builds one Program)",
   B017: "A Program's code that opens its root but returns something other than that builder chain ({ program: chain }, what .build() returns, nothing)",
+  B018: "A declared name used a second time through ref(ns, { use }), which takes each name once",
+  B019: "A declared name never used, where ref(ns, { use: \"once\" }) takes each name exactly once",
 });
 
 /** A word with its indefinite article, for a message: `an account`, `a flow`. @param {string} w */

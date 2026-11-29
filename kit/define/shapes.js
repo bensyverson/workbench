@@ -11,7 +11,8 @@ import { an } from "./codes.js";
 /**
  * @typedef {object} Found
  * @property {Array<{ code: string, path: Array<string | number>, message: string, lambda?: LambdaAt, severity?: "warning", tip?: string, finite?: true, value?: number, kind?: true, shape?: string, deep?: true }>} errors  errors, and warnings that do not refuse the call; `finite` marks a number that is not finite (`value`), which still fits its shape's type; `kind` a value of another kind than the shape (a number where an object goes); `shape` the innermost named shape the error was found in; `deep` a value nested past its named shape's depth
- * @property {Array<{ ns: string, value: string, path: Array<string | number>, kind?: string }>} refs  `kind`: what ref("in", { kind }) asks for
+ * @property {Array<{ ns: string, value: string, path: Array<string | number>, kind?: string, use?: string }>} refs  `kind`: what ref("in", { kind }) asks for; `use`: what ref(ns, { use }) says of how often a name is used
+ * @property {Array<{ shape: string, path: Array<string | number> }>} nodes  each value of a named shape, parents before children, in the order matched; a value matched under several names at one place (a oneOf's branch, a name that is another) is one node, of the innermost name
  * @property {Array<{ convention: string, src: string, ast: ArrowFunctionExpression, path: Array<string | number>, key?: string, given: "function" | "text" }>} lambdas  `given`: whether the value was a function or its source text
  */
 
@@ -21,7 +22,7 @@ import { an } from "./codes.js";
  */
 
 /** @returns {Found} */
-export const found = () => ({ errors: [], refs: [], lambdas: [] });
+export const found = () => ({ errors: [], refs: [], lambdas: [], nodes: [] });
 
 /** How deep one named shape nests at most, whatever its own `depth` says: a JavaScript value can hold itself. */
 export const DEPTH_CEILING = 64;
@@ -164,12 +165,15 @@ function matchNamed(name, v, path, out, key, env) {
     const o = found();
     const value = matchShape(entry, v, path, o, key, { ...env, trail: [...env.trail, { name, value: v }] });
     mark(o);
+    // a node is an object or a list: a plain value under a name (a ref a oneOf took, a bounded number) is read from its node
+    if (v !== null && typeof v === "object" && !o.nodes.some((n) => n.path.length === path.length)) o.nodes.unshift({ shape: name, path });
     env.memo.set(id, hit = { o, value });
   }
   // copies: the builder edits the errors it reports
   out.errors.push(...hit.o.errors.map((e) => ({ ...e })));
   out.refs.push(...hit.o.refs);
   out.lambdas.push(...hit.o.lambdas);
+  out.nodes.push(...hit.o.nodes);
   return hit.value;
 }
 
@@ -218,6 +222,7 @@ export function matchShape(shape, v, path, out, key, env = envOf()) {
       if (hit) {
         out.refs.push(...hit.o.refs);
         out.lambdas.push(...hit.o.lambdas);
+        out.nodes.push(...hit.o.nodes);
         out.errors.push(...hit.o.errors);
         // Text that looks like an arrow function but does not parse stays text; say so, since the author
         // most likely meant the lambda.
@@ -257,7 +262,7 @@ export function matchShape(shape, v, path, out, key, env = envOf()) {
     }
     case "ref":
       if (typeof v !== "string") return fail(`expected the name of ${an(/** @type {string} */ (s.ns))}, got ${describe(v)}`, "", { kind: true });
-      { const kind = /** @type {any} */ (s).opts?.kind; out.refs.push({ ns: /** @type {string} */ (s.ns), value: v, path, ...(typeof kind === "string" ? { kind } : {}) }); }
+      { const { kind, use } = /** @type {any} */ (s).opts ?? {}; out.refs.push({ ns: /** @type {string} */ (s.ns), value: v, path, ...(typeof kind === "string" ? { kind } : {}), ...(typeof use === "string" ? { use } : {}) }); }
       return v;
     case "data": {
       // data(shape, { min, max, whole }): the shape, then a number shape's bounds

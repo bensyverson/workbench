@@ -34,9 +34,30 @@ export const OBJECT_PROBES = Object.freeze(["constructor", "valueOf", "toString"
 /** The bounds a number shape takes in data("number", { … }). */
 const BOUNDS = Object.freeze(["min", "above", "max", "below", "whole"]);
 /** The keys a spec's trailing options object may hold, by spec; any other spec takes only `as`. */
-const SPEC_OPTIONS = /** @type {Record<string, string[]>} */ ({ name: ["as", "within"], data: ["as", ...BOUNDS], ref: ["as", "kind"], rest: ["as", "min"] });
+const SPEC_OPTIONS = /** @type {Record<string, string[]>} */ ({ name: ["as", "within"], data: ["as", ...BOUNDS], ref: ["as", "kind", "use"], rest: ["as", "min"] });
 /** The namespace the kit fills from a Dialect's ports.in, which ref("in") names. */
 export const INPUTS_NS = "in";
+/** What `ref(ns, { use })` may say: each declared name of the namespace is used exactly once through such a ref, or at most once. */
+export const REF_USES = Object.freeze(["once", "atMostOnce"]);
+
+/**
+ * The namespaces some ref of the Grammar counts the uses of, each "once" when any ref of it says so (then a name
+ * never used is refused too), else "atMostOnce".
+ * @param {Record<string, any>} cs @param {Record<string, unknown>} shapes
+ * @returns {Map<string, string>}
+ */
+export function usedNamespaces(cs, shapes) {
+  /** @type {Map<string, string>} */
+  const out = new Map();
+  for (const c of Object.values(cs)) {
+    for (const specs of [c.opens, ...Object.values(isPlainObject(c.slots) ? c.slots : {}).map((s) => /** @type {any} */ (s)?.args)]) refsIn(specs, shapes, (r) => {
+      const use = isPlainObject(r.opts) ? r.opts.use : undefined;
+      if (typeof r.ns === "string" && typeof use === "string" && out.get(r.ns) !== "once") out.set(r.ns, use);
+    });
+  }
+  return out;
+}
+
 /** What `ref("in", { kind })` may ask for: only Event inputs, or only value inputs. */
 export const INPUT_KINDS = Object.freeze(["event", "value"]);
 /** The handles every builder has: a slot or child construct of one of these names could never be called. */
@@ -136,6 +157,10 @@ function checkSeams(dialect, cs, shapes, programNs, out) {
         noInputs = true;
         out.push({ code: "D031", path: /** @type {Array<string | number>} */ (path), message: `a ref("in") names one of the Dialect's inputs, and the ${dialect.name} Dialect declares no ports.in.`, tip: 'declare the input in defineDialect: ports: { in: { burst: { seam: "Event<{ … }>", note: "…" } } }' });
       }
+      // a use is counted against the names the Program declares, so only a namespace some name() declares has one
+      const use = isPlainObject(r.opts) ? r.opts.use : undefined;
+      if (use !== undefined && !REF_USES.includes(/** @type {string} */ (use))) out.push({ code: "D011", path: /** @type {Array<string | number>} */ (path), message: `ref("${String(r.ns)}", { use }): use is "once" or "atMostOnce", not ${describe(use)}.`, tip: `ref("${String(r.ns)}", { use: "once" })` });
+      else if (use !== undefined && !programNs.has(/** @type {string} */ (r.ns))) out.push({ code: "D011", path: /** @type {Array<string | number>} */ (path), message: `ref("${String(r.ns)}", { use }): no name("${String(r.ns)}") of this Grammar declares ${an(String(r.ns))}, so the kit cannot count its uses.`, tip: `remove use, or declare the names with a slot: args: [name("${String(r.ns)}"), …]` });
       if (kind === undefined) return;
       if (r.ns !== INPUTS_NS) out.push({ code: "D031", path: /** @type {Array<string | number>} */ (path), message: `ref("${String(r.ns)}", { kind }): only ref("in") takes a kind, which asks for Event or value inputs.`, tip: `remove kind, or write ref("in", { kind: "event" })` });
       else if (!INPUT_KINDS.includes(/** @type {string} */ (kind))) out.push({ code: "D031", path: /** @type {Array<string | number>} */ (path), message: `ref("in", { kind }): kind is "event" or "value", not ${describe(kind)}.`, tip: 'ref("in", { kind: "event" })' });

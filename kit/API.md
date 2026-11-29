@@ -125,6 +125,7 @@ export const <builder> = defineGrammar(<dialect>, {
 
 - `name(ns)` declares a name. It is unique across the **whole Program** (B002), unless `name(ns, { within: "<construct>" })` makes it unique within each `<construct>` instance ([docs/names.md](docs/names.md)). It must be a JavaScript identifier (`_x` and `h$t` pass; `9jet` is B004), and no option narrows that. The root's opening name, the Program's own, may be any non-empty string.
 - `ref(ns)` names a declared one, earlier or later (B003, with a did-you-mean). **A `ref` may also sit inside a `data` shape, at any depth**: `data({ <field1>: ref("<ns>"), <field2>: "string" })`, `data(listOf(ref("<ns>")))`, `oneOf(…)`. That is how one argument names a thing and something of it (a part and its port), or a list of things, and it resolves forward with the same B003 and did-you-mean, so nothing needs a text address you check by hand or a declare-before-use rule.
+- **Each name used once.** `ref("<ns>", { use: "once" })`, at the top of an argument or anywhere in a shape (`<cell>: oneOf("<row>", ref("<ns>", { use: "once" }))`): across the whole Program, every name declared in `<ns>` is named exactly once by an argument written through a `ref` that carries `use`. A second use is B018 at the second, saying where the first is; a name never used is B019 at the call that declares it. `use: "atMostOnce"` refuses only the second use. A `ref("<ns>")` without `use` counts toward neither, so another slot may still name the same thing freely. With `name("<ns>", { within: "<construct>" })`, once is once per `<construct>` instance. You write no check for either. `use` needs a `name("<ns>")` of your Grammar (D011 otherwise: an input or a state's names cannot be counted).
 - `data(shape)` is a value of a shape (B004). Shapes: `"number" "string" "boolean" "string[]" "number[]"`, an object of shapes (`"key?"` optional), `oneOf(…)`, `enumOf([...])`, `recordOf(shape)`, `listOf(shape)`, with `ref` and `lambda` allowed inside. An object shape takes only the keys it declares: a value with another key is B004, naming the key and the keys the shape takes. `listOf(shape)` takes an empty list; `listOf(shape, { min: <n> })` needs at least `<n>` items (B004, saying how many). A number takes bounds, also inside a shape: `data("number", { min: <min>, max: <max>, whole: true })` (bounds from your spec); `min` and `max` allow their own value, and `above: <n>` and `below: <n>` do not (`data("number", { above: 0 })` is positive; a value on the bound is B004). `Infinity` and `NaN` are B004. **The record** holds the value as written, keys as you named them (an omitted `"key?"` is absent): `{ <field>: <v> }` for `args: [data({ <field>: "number" })]`. With `once`, `record.<slot>` is that object; without, a list of one per call. After `name(<ns>)`, `record.<slot>` is an object keyed by the declared names (the key is the name you wrote, not `<ns>`); each value is the one argument after the name if there is exactly one spec, else the list of the arguments after it, and always a list when that argument is `rest(…)`, even for one value or none (see [docs/record.md](docs/record.md)).
 - **A shape with a name, and a tree.** A Grammar may name its shapes in `shapes`, beside `root` and `constructs`, and a named shape may hold itself. That is how one argument takes a tree, written as a nested literal at the call:
 
@@ -145,6 +146,28 @@ export const <builder> = defineGrammar(<dialect>, {
   - **An address** reaches any place in a nested value by its path, as in any argument: `arg.<tag>.<slot>:0.<inside>[<i>].<inside>[<i>].<field>`, and its site carries that leaf's bounds. The page writes a number, string or boolean back into the literal there, so write the tree as a literal at the call: a part of it held in a `const` or returned by a helper of your own still builds, and cannot be edited from the page (H011).
 - `lambda(convention)` is a Runtime Lambda. It also accepts a top-level helper's name or source text; nothing requires an arrow written in place.
 - `opt(spec)` and `rest(spec)` go last. `rest(spec)` takes no values by default; `rest(spec, { min: 1 })` needs at least one (B004, saying how many). `rest(spec)` is for a decl slot only: an opening argument is one value under one record key, so `opens` refuses it (D019). An opening argument's spec takes `{ as: "key" }` last to name its record key.
+
+**A check over a nested value** (provisional: [the tree helpers draft](../project/2026-11-29-tree-helpers-draft.md)). A construct's or the root's check asks for every value of a named shape in a slot's calls; a slot's own `check(call, ctx)` calls `ctx.nodes()` for its call's:
+
+```js
+check(record, ctx) {
+  for (const <node> of ctx.nodes("<slot>")) {
+    // <node>.value   the value as written (the same object the record holds)
+    // <node>.shape   its shape name, "<row>"
+    // <node>.parent  the node that holds it, or null at the top of the argument
+    // <node>.depth   1 at the top, counted in nodes
+    // <node>.at      where it is: pass it to ctx.error
+    if (<node>.shape === "<row>" && <node>.value.<rowKey>.length === 0)
+      ctx.error("<code>", "<message>", { at: <node>.at, tip: "<tip>" });
+  }
+}
+```
+
+- Nodes come parents before children, in the order written, over every call of `<slot>` in the construct being checked. A slot the construct lacks throws.
+- A value reached through a `oneOf` that names shapes is one node, with the shape of the branch it took. A plain value (a number, a string, a ref's name) is not a node, whatever names it: read it from its node's `value`. An object or a list under no shape name is not one either.
+- **A call whose argument did not fit its shape gives no nodes** (the kit has already said B004), so the loop needs no guard against a malformed value.
+- `ctx.error(code, message, { at: <node>.at })` places the error at that node: the call's line, and the message opens with the place inside it as B004 says it (`argument 1, key '<rowKey>', item 2: <message>`). `<node>.at` is `{ slot, name | index, arg, path, address }`; you may write `{ slot, name | index, arg, path }` by hand (`arg` the argument's position from 0, `path` the keys and indexes inside it).
+- `<node>.at.address` is the node's Argument address (`arg.<tag>.<slot>#<n>:0.<rowKey>[1]`), for a runtime or a UI that must name it.
 
 **Slot options:** `once`, `required`, `as` (the record key), `check(call, ctx)`. Your checks report with `ctx.error(code, message, { tip, arg, suggest, fix, at })` (`at: { slot: "<slot>", name: "<declared name>" }` places the error at that call of the construct the check belongs to (the root's check: the root's own calls, not a child construct's), `index: <n>` in place of `name` for a slot with no `name()`; without it a construct's error lands on the Program's opening line); the code is one letter of your own and three digits (not `B C D H J K L N P S U V W`, which the kit keeps; `ctx.error` with one throws). `fix` prints as `fix: write <fix>`, so put advice in `tip`. Read [docs/codes.md](docs/codes.md) before you write checks, or when a code is new to you.
 

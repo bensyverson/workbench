@@ -269,6 +269,8 @@ export interface CheckContext {
   /** The construct's state before the call; undefined at build, since state needs lowering (see README). */
   state: unknown;
   error(code: string, message: string, options?: ErrorOptions | string): void;
+  /** Every value of a named shape in the arguments of a slot's calls, parents before children: in a slot's own check, its call's (no argument); in a construct's, those of every call of the slot named. A call whose argument did not fit its shape gives none. */
+  nodes(slot?: string): import("./tree.js").Node[];
 }
 
 /**
@@ -279,7 +281,7 @@ export interface CheckContext {
 export interface ErrorOptions {
   tip?: string; arg?: number | Array<string | number>; suggest?: string[]; fix?: string;
   /** A construct's or slot's check only: place the error at a call of the construct instance being checked (its own calls, not a parent's or a child's), instead of the construct's opening call (a slot's own check: instead of its call). `slot` is the call's slot; `name` picks the call whose name() argument is that name, `index` its position among that slot's calls (the first by default). No such call throws, as an `at` with no `slot` does. */
-  at?: { slot: string; name?: string; index?: number };
+  at?: { slot: string; name?: string; index?: number; arg?: number; path?: Array<string | number> };
 }
 
 export interface SlotDef {

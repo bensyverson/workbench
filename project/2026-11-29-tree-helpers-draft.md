@@ -2,6 +2,8 @@
 
 *2026-11-29, session 16, leaf `VYdMWH`. A design draft by the integrator, not built and not ruled. It follows [the recursive shape draft](2026-11-29-recursive-shape-draft.md) (Rulings 8) and answers what [its paper dogfood](2026-11-29-shape-dogfood-findings.md) says three legs wanted and could not write. The part headed "The draft API" is written to be handed to blind agents. Nothing here was probed: the shape it rests on is being built (leaf `jA3o7s`).*
 
+> **Built provisionally 2026-11-29 (leaf `IPlWVx`), still not ruled.** "The draft API" is built as written; [kit/define's README](../kit/define/README.md) ("Helpers for checks over a nested value") says how. The two things under "What I did not verify" are now known. A check is handed the matcher's branch choices without a second match: the matcher records each node as it matches and drops a `oneOf`'s losing branches with theirs. "Never used" does point at the declaring call for a name an opening argument declares: it is the opening call. Where the build says more than the draft: only an object or a list is a node (a `<cell>` that took its `ref` branch is not one, as the draft's second bullet implies); the two codes are B018 (a second use) and B019 (never used); `use` on a ref whose namespace no `name()` declares is D011 (an input, a state's names); a namespace is "once" when any of its refs says so; nodes come in the order of the shape's keys, not the value's.
+
 ## The recommendation
 
 1. **`ctx.nodes("<slot>")`**: a check asks for every value of a named shape inside a slot's arguments, in the order written, each with its shape name, its parent and a place an error can point at.

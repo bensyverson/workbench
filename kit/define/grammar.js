@@ -2,7 +2,8 @@
 // builder has its slots, its child constructs and (forwarded) its ancestors' methods; an unknown method
 // throws B001 at once, everything else is collected with the call site and thrown by `.build()`.
 
-import { validateGrammar, KIT_METHODS, PROBES as PROBE_LIST, OBJECT_PROBES, scopedNamespaces } from "./validate-grammar.js";
+import { validateGrammar, KIT_METHODS, PROBES as PROBE_LIST, OBJECT_PROBES, scopedNamespaces, usedNamespaces } from "./validate-grammar.js";
+import { nodesOf, placeIn, judgeUses } from "./tree.js";
 import { refuse, isDialect } from "./dialect.js";
 import { didYouMean, dialectError, an } from "./codes.js";
 import { TAG, kindOf, describe } from "./tags.js";
@@ -82,7 +83,7 @@ export function defineGrammar(dialect, def) {
   for (const c of Object.values(cs)) if (c.def.parent) { c.parent = cs[c.def.parent]; c.parent.children.push(c); }
   for (const c of Object.values(cs)) for (let a = /** @type {Construct | null} */ (c); a; a = a.parent) c.rejected = { ...(a.def.rejected ?? {}), ...c.rejected };
   /** @type {Compiled} */
-  const g = { dialect, def: /** @type {Record<string, any>} */ (def), constructs: cs, root: cs[def.root], scoped: scopedNamespaces(def.constructs) };
+  const g = { dialect, def: /** @type {Record<string, any>} */ (def), constructs: cs, root: cs[def.root], scoped: scopedNamespaces(def.constructs), uses: usedNamespaces(def.constructs, def.shapes ?? {}) };
   noteConvention(dialect.def.params);
   const builder = (/** @type {unknown[]} */ ...args) => { const p = new Program(g); return p.open(g.root, null, args, p.site()); };
   return Object.assign(builder, {
@@ -128,7 +129,7 @@ function checkOptions(o) {
   if (x.buildTimeBindings !== undefined && !(Array.isArray(x.buildTimeBindings) && x.buildTimeBindings.every((n) => typeof n === "string"))) throw new TypeError("build({ buildTimeBindings }): buildTimeBindings is a list of names");
 }
 
-/** @typedef {{ dialect: T.Dialect, def: Record<string, any>, constructs: Record<string, Construct>, root: Construct, scoped: Map<string, string> }} Compiled */
+/** @typedef {{ dialect: T.Dialect, def: Record<string, any>, constructs: Record<string, Construct>, root: Construct, scoped: Map<string, string>, uses: Map<string, string> }} Compiled */
 
 /**
  * B004's tip and fix when a lambda of no parameters stands where a value goes: pass its value, which build-time
@@ -162,6 +163,8 @@ class Program {
     this.names = new Map([[INPUTS_NS, new Set(Object.keys(g.dialect.seams?.in ?? {}))], [UNITS, new Set([...Object.keys(g.dialect.def.intrinsics ?? {}), ...g.dialect.library.map((u) => u.name), ...Object.keys(g.dialect.def.globals ?? {}), ...callableTypes(g.dialect.def.types), ...Object.keys(g.dialect.def.conversions ?? {})])]]);
     /** The names of each namespace a `within` scopes, per instance of its `within` construct. @type {WeakMap<Instance, Map<string, Set<string>>>} */
     this.scopedNames = new WeakMap();
+    /** Where each name of a namespace's set was declared: the call's place, its instance and its slot ("" for an opening). @type {WeakMap<Set<string>, Map<string, { at: { file: string, loc: Loc }, inst: Instance, slot: string }>>} */
+    this.declaredAt = new WeakMap();
     /** @type {Instance | null} */
     this.root = null;
     /** @type {Array<{ ast: ArrowFunctionExpression, src: string, what: string, at: { file: string, loc: Loc } }>} */
@@ -194,7 +197,7 @@ class Program {
     const inst = { construct: c, opened, parent, children: [], calls: [], loc: at.loc, file: at.file, ...(at.after ? { after: at.after } : {}) };
     this.report(f.errors.filter((e) => !this.knockOn(e, inst, "")), c.name, at);
     let named = true;
-    specs.forEach((s, i) => { if (s[TAG] === "name" && typeof made[i] === "string") named = this.declare(/** @type {T.NameTag} */ (s), inst, made[i], at, parent === null) && named; });
+    specs.forEach((s, i) => { if (s[TAG] === "name" && typeof made[i] === "string") named = this.declare(/** @type {T.NameTag} */ (s), inst, made[i], at, parent === null, "") && named; });
     // a name its namespace refused already is one mistake: the state namespace would only say it again
     if (c.def.state && named) this.declareState(c, instanceName(inst), at);
     /** @type {Call} */
@@ -216,8 +219,9 @@ class Program {
    * @param {Instance} inst  the instance the call is on (or the one being opened)
    * @param {string} value @param {{ file: string, loc: Loc }} at
    * @param {boolean} [label]  the root's opening name, the Program's own name, so any non-empty string (`domain-warp`)
+   * @param {string} [slot]  the slot whose call declares it; "" for an opening argument
    */
-  declare(spec, inst, value, at, label = false) {
+  declare(spec, inst, value, at, label = false, slot = "") {
     const ns = spec === null ? UNITS : typeof spec.ns === "string" ? spec.ns : inst.construct.name;
     if (label ? value.trim() === "" : !IDENT.test(value)) { this.diagnostics.push(diag("B004", `${label ? "an empty name" : `'${value}' is not a name: a name is an identifier`}`, "use letters, digits, _ and $, not starting with a digit", at)); return false; }
     const { set, owner } = this.namespace(ns, inst);
@@ -228,6 +232,8 @@ class Program {
       return false;
     }
     set.add(value);
+    const places = this.declaredAt.get(set) ?? new Map();
+    this.declaredAt.set(set, places.set(value, { at: { file: at.file, loc: at.loc }, inst, slot }));
     return true;
   }
 
@@ -369,7 +375,7 @@ class Program {
         const via = this.dialectParams()?.name ?? "$";
         this.diagnostics.push(diag("B004", `${what}, .${slot}: '${args[0]}' cannot name a param: runtimes and test libraries probe it on every object, so ${via}.${args[0]} would not read the param`, `rename the param, .${slot}("${args[0]}Value", …)`, at, { arg: 0 }));
       }
-      specs.forEach((sp, i) => { if (sp[TAG] === "name" && typeof m.args[i] === "string") this.declare(/** @type {T.NameTag} */ (sp), inst, /** @type {string} */ (m.args[i]), at); else if (sp[TAG] === "name" && i < args.length) this.diagnostics.push(diag("B004", `${what}, .${slot}: argument ${i + 1} must be a name (a string), not ${typeof args[i]}`, `.${slot}("name", …)`, at)); });
+      specs.forEach((sp, i) => { if (sp[TAG] === "name" && typeof m.args[i] === "string") this.declare(/** @type {T.NameTag} */ (sp), inst, /** @type {string} */ (m.args[i]), at, false, slot); else if (sp[TAG] === "name" && i < args.length) this.diagnostics.push(diag("B004", `${what}, .${slot}: argument ${i + 1} must be a name (a string), not ${typeof args[i]}`, `.${slot}("name", …)`, at)); });
       call = { slot, args: m.args, loc: at.loc, file: at.file, ...(at.after ? { after: at.after } : {}), found: m.found };
       this.track(call, at);
     }
@@ -388,7 +394,7 @@ class Program {
     const s = inst.construct.def.slots[slot];
     const refused = () => this.diagnostics.slice(before).some((d) => d.severity === "error");
     if (!refused() && typeof s.check === "function") {
-      s.check({ slot, args: call.args }, this.context(at, call.args, this.record(), inst));
+      s.check({ slot, args: call.args }, this.context(at, call.args, this.record(), inst, call));
     }
     // A param's declared value is held to its own declaration, as run() holds a host value; a Dialect's check
     // that refused the call already (fields' F001 for a value outside its range) says it more precisely.
@@ -402,17 +408,32 @@ class Program {
   /**
    * The `ctx` a check receives.
    * @param {{ file: string, loc: Loc }} at @param {unknown[]} args @param {Record<string, unknown>} program
-   * @param {Instance} inst  the instance the check belongs to, whose calls `ctx.error`'s `at` names
+   * @param {Instance} inst  the instance the check belongs to, whose calls `ctx.error`'s `at` and `ctx.nodes` name
+   * @param {Call} [call]  a slot's own check: its call
    */
-  context(at, args, program, inst) {
+  context(at, args, program, inst, call) {
     return {
       program,
       state: undefined,
+      /**
+       * Every value of a named shape in the arguments of a slot's calls (tree.js's nodesOf): in a slot's own check,
+       * its call's; in a construct's, those of every call of the slot it names.
+       * @param {string} [slot]
+       */
+      nodes: (slot) => {
+        const tag = this.tagOf(inst);
+        if (slot === undefined && call) return nodesOf(tag, inst, call);
+        if (typeof slot !== "string") throw new Error(`ctx.nodes takes the name of a slot of ${inst.construct.name}: ctx.nodes("<slot>")`);
+        if (!Object.hasOwn(inst.construct.def.slots ?? {}, slot)) throw new Error(`ctx.nodes("${slot}"): ${inst.construct.name} has no slot '${slot}'`);
+        return inst.calls.filter((c) => c.slot === slot).flatMap((c) => nodesOf(tag, inst, c));
+      },
       /** @param {string} code @param {string} message @param {T.ErrorOptions | string} [o]  options, or a tip */
       error: (code, message, o = {}) => {
         const d = dialectError("check", code, message, typeof o === "string" ? { tip: o } : o, args);
         const place = typeof o === "object" && o.at !== undefined ? callAt(inst, o.at, code) : at;
-        this.diagnostics.push({ ...d, loc: place.loc, range: [0, 0], file: place.file });
+        // a place inside that call (a node's at): said in the message as B004 says it
+        const inside = typeof o === "object" && o.at !== undefined ? placeIn(o.at, code) : null;
+        this.diagnostics.push({ ...d, ...(inside ? { message: `${where(inside)}: ${d.message}`, arg: inside.length === 1 ? /** @type {number} */ (inside[0]) : inside } : {}), loc: place.loc, range: [0, 0], file: place.file });
       },
     };
   }
@@ -444,6 +465,7 @@ class Program {
       const free = this.diagnostics.splice(mark);
       const seen = units.length ? { ...record, units: [...units, .../** @type {unknown[]} */ (record.units ?? [])] } : record;
       for (const inst of this.instances()) this.checkInstance(inst, record, inst === this.root ? seen : record);
+      judgeUses(this, this.g.uses, (code, message, tip, at) => this.diagnostics.push(diag(code, message, tip, at)));
       this.diagnostics.push(...free);
       return { diagnostics: this.diagnostics, units };
     } finally { this.diagnostics = saved; }
