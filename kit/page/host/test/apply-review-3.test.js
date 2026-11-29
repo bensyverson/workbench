@@ -24,8 +24,11 @@ const errors = (loaded) => loaded.diagnostics.filter((d) => d.severity === "erro
  * voices): the Program refuses seven voices, and three above a cutoff of 500. Eleven voices build (the spread's max is 100 plus the voices, so the record's key changes with them)
  * and do not start: the runtime's init throws on a max of 111.
  */
-async function patch() {
+async function patch(o = {}) {
   const files = await voicePackage();
+  // with `wired`, the wired Control `depth` also writes its value back to the build-time param `voices`
+  const ui = o.wired ? String(files["voice.ui.js"]).replace(`depth: { kind: "number", min: 0, max: 10, value: 0, label: "Depth" }`, `depth: { kind: "number", min: 0, max: 16, value: 0, label: "Depth", to: "param.voices" }`) : files["voice.ui.js"];
+  if (o.wired) assert.notEqual(ui, files["voice.ui.js"], "the fixture's depth Control is where this probe expects it");
   const example = `import { voice } from "../voice.grammar.js";
 const spreadOf = (n, cutoff) => {
   if (n === 7) throw new Error("seven voices do not divide the spread");
@@ -43,7 +46,8 @@ export default ($) => voice("lead")
   manifest.examples = ["examples/01.js"];
   manifest.files["examples/01.js"] = await hashText(example);
   manifest.files["voice.runtime.js"] = await hashText(runtime);
-  const loaded = await loadPreset({ packages: { voice: { ...files, "voice.runtime.js": runtime, "examples/01.js": example, [MANIFEST_PATH]: `${JSON.stringify(manifest, null, 2)}\n` } }, package: "voice", example: "examples/01.js" }, env);
+  manifest.files["voice.ui.js"] = await hashText(ui);
+  const loaded = await loadPreset({ packages: { voice: { ...files, "voice.ui.js": ui, "voice.runtime.js": runtime, "examples/01.js": example, [MANIFEST_PATH]: `${JSON.stringify(manifest, null, 2)}\n` } }, package: "voice", example: "examples/01.js" }, env);
   assert.deepEqual(errors(loaded), []);
   return loaded;
 }
@@ -93,7 +97,7 @@ test("review 3-9 (held): a param whose record builds and does not start is refus
 // goes through the same function) behind a waiting input of the part hands a value the run did not apply to
 // onCommit, which the editor writes into the text. The same trigger as issue 8hm9AK's finding 6 (a param wire's
 // input after Step), on the other path.
-test("review 3-10: a Control's commit on a param, behind a waiting input of the part, that the run does not apply is not handed to the editor's write", { skip: "to file (review of a08c57c, finding B): kit/page's preview takes a param input the run logged and did not apply for one in force" }, async () => {
+test("review 3-10: a Control's commit on a param, behind a waiting input of the part, that the run does not apply is not handed to the editor's write", async () => {
   const b = started(await patch());
   const part = "lead";
   b.session.pause();
@@ -110,4 +114,69 @@ test("review 3-10: a Control's commit on a param, behind a waiting input of the 
   assert.deepEqual(b.run.diagnostics.slice(notes).map((d) => [d.code, d.param]), [["N017", "cutoff"]], "and noted it");
   assert.deepEqual(b.commits, [], "a value the run did not apply is never handed to the editor's write");
   b.session.stop();
+});
+
+// FINDING B, the half suspected by trace: a wired Control's commit on a param logs no param input (the Control's own
+// record goes down its wire), so the page checks the value itself before it hands the commit over (PREVIEW.CHECK). It
+// called the host's build and never started the record, so a value whose record builds and does not start was
+// handed to the editor's write, where the run answers N017 for the same value.
+test("17VQjR B: a wired Control's commit on a build-time param whose record builds and does not start is not handed to the editor's write, and one that starts is", async () => {
+  const b = started(await patch({ wired: true }));
+  const part = "lead";
+  b.session.pause();
+  const name = b.session.page.controls().map((c) => c.name).find((n) => n.endsWith("depth"));
+  assert.equal(b.run.refusal({ kind: "param", part, name: "voices", value: 11 })?.diagnostics[0].code, "N017", "the run's own answer for the value");
+  assert.deepEqual(b.session.control(name, { value: 11 }, { phase: "commit" }), []);
+  assert.deepEqual(b.commits, [], "eleven voices build and do not start");
+  assert.deepEqual(b.session.page.diagnostics.filter((d) => d.code === "H012").map((d) => /does not start/.test(d.message)), [true], "said once, with the run's reason");
+  assert.deepEqual(b.session.control(name, { value: 7 }, { phase: "commit" }), []);
+  assert.deepEqual(b.commits, [], "seven voices do not build");
+  // what must still work: a value that builds and starts commits, and the Control's own record still plays
+  assert.deepEqual(b.session.control(name, { value: 4 }, { phase: "commit" }), []);
+  assert.deepEqual(b.commits, [{ part, to: "param.voices", value: 4 }]);
+  assert.equal(b.run.log.inputs.filter((e) => e.kind === "control").length, 3, "each record was logged as the page's input");
+  assert.deepEqual(b.run.diagnostics.filter((d) => d.severity === "error"), [], "the run notes nothing: the check logs no param input");
+  b.session.stop();
+});
+
+// FINDING D. What setParam answers is the run's note of its own input: the one for this part, this param and this
+// stamp. One call can apply other inputs that waited in the log, and each of those is noted too.
+test("17VQjR D: setParam answers with the note of its own input alone: not another param's at the same stamp, and not the same param's at an earlier one", async () => {
+  const part = "lead";
+  /** The stamp the host's next input takes, and one inside the millisecond before it. */
+  const stamps = (b) => { const next = (Math.floor(b.run.seconds * 1000) + 1) / 1000; return { next, before: b.run.seconds + (next - b.run.seconds) / 2 }; };
+  // another param's note at the same stamp: eleven voices, logged behind a waiting input, do not start
+  {
+    const b = started(await patch());
+    b.session.pause();
+    assert.deepEqual(b.session.setParam(part, "voices", 3), []);
+    b.session.step();
+    const { next } = stamps(b);
+    b.run.input({ kind: "param", part, name: "cutoff", value: 450, T: next });
+    b.run.input({ kind: "param", part, name: "voices", value: 11, T: next });
+    const notes = b.run.diagnostics.length;
+    const said = b.session.setParam(part, "cutoff", 600);
+    assert.deepEqual(b.run.diagnostics.slice(notes).map((d) => [d.code, d.param, d.T === b.run.diagnostics.at(-1).T]), [["N017", "voices", true], ["N017", "cutoff", true]], "the call applied both, at one stamp");
+    assert.deepEqual(said.map((d) => [d.code, /does not build with 600/.test(d.message)]), [["N017", true]], "its own note only");
+    assert.deepEqual([b.run.params(part).voices, b.run.params(part).cutoff], [3, 450]);
+    b.session.stop();
+  }
+  // the same param's note at an earlier stamp: a cutoff of 600, logged behind a waiting input, does not build
+  {
+    const b = started(await patch());
+    b.session.pause();
+    assert.deepEqual(b.session.setParam(part, "voices", 3), []);
+    b.session.step();
+    const { before } = stamps(b);
+    b.run.input({ kind: "param", part, name: "cutoff", value: 450, T: before });
+    b.run.input({ kind: "param", part, name: "cutoff", value: 600, T: before });
+    const notes = b.run.diagnostics.length;
+    const said = b.session.setParam(part, "cutoff", 700);
+    const noted = b.run.diagnostics.slice(notes);
+    assert.deepEqual(noted.map((d) => [d.code, d.param]), [["N017", "cutoff"], ["N017", "cutoff"]], "the call applied both");
+    assert.notEqual(noted[0].T, noted[1].T, "at two stamps");
+    assert.deepEqual(said.map((d) => [d.code, /does not build with 700/.test(d.message)]), [["N017", true]], "its own note only");
+    assert.equal(b.run.params(part).cutoff, 450);
+    b.session.stop();
+  }
 });

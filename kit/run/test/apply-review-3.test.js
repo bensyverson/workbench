@@ -153,8 +153,7 @@ const ODD = {
   "a record that cannot be keyed (a bigint)": (r) => ({ ...r, size: 10n }),
 };
 for (const [what, odd] of Object.entries(ODD)) {
-  const skip = what.includes("cannot be keyed") ? { skip: "to file (review of a08c57c, finding E, low; older than the commit at apply, new at logging and in run.refusal): partKey throws a plain error for a record it cannot serialize" } : {};
-  test(`review 3-5: a host build that gives ${what} for a value is a refusal with a code (N017), asked, sent and applied behind a waiting input: never a plain throw`, skip, () => {
+  test(`review 3-5: a host build that gives ${what} for a value is a refusal with a code (N017), asked, sent and applied behind a waiting input: never a plain throw`, () => {
     const base = desk();
     const build = (part, values) => (part === "sheet" && values.rows === 6 ? odd(base.options.build(part, values)) : base.options.build(part, values));
     const options = { ...base.options, build };
@@ -216,7 +215,7 @@ test("review 3-6 (held): a param wire's value at the first instant that builds a
   assert.equal(replay(composed, options, JSON.parse(JSON.stringify(live.record()))).ok, true);
 });
 
-test("review 3-6: a param wire's value at the first instant whose record does not start is logged and noted live, and the replay and a restart from that log run as the live run did", { skip: "to file (review of a08c57c, finding A): createRun refuses, N017, a wire input at stamp 0 the live run logged and noted" }, () => {
+test("review 3-6: a param wire's value at the first instant whose record does not start is logged and noted live, and the replay and a restart from that log run as the live run did", () => {
   const { composed, options } = wired(13);
   const live = createRun(composed, options);
   live.runUntil(1);
@@ -239,7 +238,7 @@ test("review 3-6: a param wire's value at the first instant whose record does no
 // logged. Since a08c57c the answer includes starting the record (init on a trial copy, with a copy of the part's
 // stream as it stands), and instants move that stream without clearing what was kept: where an init's fit depends on
 // its draws, the question answers from an earlier stream and the call from the stream now.
-test("review 3-7: what run.refusal keeps of a started record is not read once an instant has moved the part's stream: the question and the call agree", { skip: "to file (review of a08c57c, finding C): run.refusal keeps a started answer across instants that move the part's stream" }, () => {
+test("review 3-7: what run.refusal keeps of a started record is not read once an instant has moved the part's stream: the question and the call agree", () => {
   // an init that fails on a draw under 1/2: a table that samples its rows, say
   let draws = [];
   const init = (r, ctx) => { const x = ctx.rng(); draws.push(x); if (r.size === 6 && x < 0.5) throw new Error("the sample is empty"); return { rows: r.size ?? -1, first: x, t: 0 }; };
@@ -265,7 +264,7 @@ test("review 3-7: what run.refusal keeps of a started record is not read once an
 
 // FINDING F (older than the reviewed commits): a param wire into a
 // build-time param in a run given no build is refused per input, and the wire's own input is one.
-test("review 3-8: a param wire into a build-time param, in a run given no build, does not throw out of the instant that makes its input", { skip: "to file (review of a08c57c, finding F; older than the commit): the feed's insert throws N010 out of the instant" }, () => {
+test("review 3-8: a param wire into a build-time param, in a run given no build, does not throw out of the instant that makes its input", () => {
   const { composed, options } = wired(8);
   const { build: _build, ...rest } = options;
   /** @type {unknown} */
@@ -276,4 +275,69 @@ test("review 3-8: a param wire into a build-time param, in a run given no build,
   // refused at createRun, or noted (N010) and the run goes on: either is a code and a sentence; a RunError out of
   // runUntil is neither (the run is left mid-instant)
   assert.equal(live !== undefined && threw !== null, false, `createRun took the record and runUntil threw: ${threw?.message}`);
+});
+
+// ---- the fixes' own tests (issue 17VQjR): what each fix must leave working, and what the probes above do not pin ----
+
+test("17VQjR A: a param input no wire made, stamped 0 in a log handed to createRun, is still judged there: one whose record does not start is refused (N017), beside a wire into the same param", () => {
+  const { composed, options } = wired(8);
+  assert.throws(() => createRun(composed, { ...options, inputs: [{ ...param("sheet", "rows", 13), T: 0 }] }), isRefusal("N017"));
+  // and one that starts is logged and in force at the first instant, until the wire sets its own value after it
+  const ok = createRun(composed, { ...options, inputs: [{ ...param("sheet", "rows", 6), T: 0 }] });
+  assert.equal(ok.params("sheet").rows, 3, "not yet applied");
+  ok.runUntil(0);
+  assert.deepEqual(ok.builds.map((b) => b.ok), [true, true], "the host's 6, then the wire's 8");
+  assert.deepEqual(ok.diagnostics, []);
+});
+
+test("17VQjR C: what run.refusal keeps still serves a judge that asks at every instant while the part's stream stands, and is asked again once the stream has moved", () => {
+  for (const draws of [false, true]) {
+    const base = desk();
+    const T = base.options.runtimes[0];
+    const options = { ...base.options, runtimes: [{ ...T, step: (s, ctx) => ({ rows: s.rows, first: draws ? ctx.rng() : s.first, t: s.t + 1 }) }, base.options.runtimes[1]] };
+    const live = createRun(base.composed, options);
+    for (let k = 0; k < 6; k++) {
+      live.runUntil(0.25 * k);
+      for (let again = 0; again < 3; again++) assert.equal(live.refusal(param("sheet", "rows", 6)), null);
+      assert.equal(live.refusal(param("sheet", "rows", 13))?.diagnostics[0].code, "N017");
+    }
+    const asked = (rows) => base.calls.filter((c) => c.part === "sheet" && c.rows === rows).length;
+    // a stream that stands: each value built once in all; one that moves: once an instant, however often it is asked
+    assert.deepEqual([asked(6), asked(13)], draws ? [6, 6] : [1, 1], draws ? "the step draws" : "the step draws nothing");
+    assert.deepEqual([live.diagnostics, live.builds, live.log.inputs], [[], [], []], "a question leaves no trace");
+  }
+});
+
+test("17VQjR E: a rebuild input whose record cannot be keyed is a failed rebuild, not a throw out of the instant: the part keeps its build", () => {
+  for (const odd of [(r) => { const x = { ...r }; x.self = x; return x; }, (r) => ({ ...r, size: 10n })]) {
+    const { composed, options } = desk();
+    const live = createRun(composed, options);
+    live.runUntil(0.5);
+    const key = live.key("sheet");
+    live.input({ kind: "rebuild", part: "sheet", record: odd(composed.parts[0].record), T: 0.6 });
+    live.runUntil(1);
+    assert.deepEqual([live.builds.map((b) => b.ok), live.key("sheet"), live.state("sheet").rows], [[false], key, 3]);
+    assert.match(live.builds[0].diagnostics[0].message, /cannot be keyed/);
+    // what must still work: a record that can be keyed rebuilds
+    live.inputNow(param("sheet", "rows", 6));
+    assert.equal(live.state("sheet").rows, 6);
+  }
+});
+
+test("17VQjR F: a param wire into a build-time param, in a run given no build, is noted N010 once per value and never logged; the run goes on, a run-time param's wire still sets, and a host's own such input is refused as before", () => {
+  const { composed, options } = wired(8);
+  const { build: _build, ...rest } = options;
+  const live = createRun(composed, rest);
+  live.runUntil(1);
+  assert.deepEqual(live.diagnostics.map((d) => [d.code, d.part, d.T]), [["N010", "sheet", "0"]], "once, not at every instant the wire holds the value");
+  assert.match(live.diagnostics[0].message, /^a\.out\.v → sheet\.param\.rows: sheet\.\$\.rows is read at build time.*the run was given no build\(part, params\), so the wire does not set it; sheet keeps its build$/);
+  assert.deepEqual([live.log.inputs, live.params("sheet"), live.state("sheet").rows, live.state("sheet").t], [[], { rows: 3 }, 3, 5]);
+  assert.throws(() => live.input(param("sheet", "rows", 8)), isRefusal("N010"), "a host's input: refused as it is logged");
+  assert.equal(live.refusal(param("sheet", "rows", 8))?.diagnostics[0].code, "N010");
+  const r = replay(composed, rest, JSON.parse(JSON.stringify(live.record())));
+  assert.equal(r.ok, true, JSON.stringify(r.diagnostics));
+  assert.deepEqual(r.run.diagnostics, live.diagnostics);
+  live.rewind(0.5);
+  live.runUntil(1);
+  assert.deepEqual(live.diagnostics.map((d) => [d.code, d.T]), [["N010", "0"]], "a rewind notes nothing again");
 });

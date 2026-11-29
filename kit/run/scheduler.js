@@ -251,13 +251,17 @@ export function createRun(composed, options) {
    * What run.refusal learned from the host's build, by part: each value's answer under the params and record it was
    * asked under, so a judge that asks about every value an input can send at every frame builds each once. It
    * stands only while those two do and nothing but frames is logged, and only a question reads it: an input that is
-   * logged is always built.
-   * @type {Map<string, { params: Record<string, unknown>, record: Record<string, any>, answers: Map<string, { code: string, why: string } | null> }>}
+   * logged is always built. An answer that started the record (`started`) read more than the build did, and stands
+   * only while that does too (startMark).
+   * @type {Map<string, { params: Record<string, unknown>, record: Record<string, any>, built: Map<string, { code: string, why: string } | null>, started: Map<string, { code: string, why: string } | null>, mark: string }>}
    */
   const judged = new Map();
-  const params = createParamFeed(composed, byName, report, options.params, (c, e) => {
-    const b = paramBuild(c, e);
-    return b && "code" in b ? b : null;
+  const params = createParamFeed(composed, byName, report, options.params, {
+    misfit: (c, e) => paramMisfit(c, e, c.record),
+    unbuilt: (c, e) => {
+      const b = paramBuild(c, e);
+      return b && "code" in b ? b : null;
+    },
   });
   /**
    * After the instant `T`, just run: each param wire's input, stamped `T`. The log's inputs stamped `T` not yet
@@ -415,7 +419,9 @@ export function createRun(composed, options) {
    * part, nothing comes before its stamp at which that wire could (nothingBefore: no instant, no display frame yet
    * to be logged, no param or rebuild input of any part waiting). Otherwise it is built as it applies. When nothing
    * comes before it, wire or no wire, the record the build gave is started on a trial as well (paramBuild), so one
-   * that does not start is refused here too. Only what is logged by now counts: an input a host logs later with an
+   * that does not start is refused here too. A param wire's own input (`wire`) is the exception: it is judged for fit
+   * only, and built and started as the live run did it (by its feed, and as it applies), so a log the run wrote is
+   * never refused. Only what is logged by now counts: an input a host logs later with an
    * earlier stamp is not seen, and the edit is judged again as it applies. With `dry` (a question, run.refusal) the
    * build's answer is kept and read again (`judged`).
    * @param {Entry} e @param {number} i @param {boolean} [dry] @param {boolean} [atOnce]
@@ -428,8 +434,10 @@ export function createRun(composed, options) {
     // named by the record the log promises: the last rebuild's
     const last = misfits.at(-1);
     if (last && misfits.every(Boolean)) throw new RunError([{ code: last.code, part: p.name, message: `a param input at ${qText(e.T)}: ${last.why}, so it is not logged and the run is unchanged` }]);
-    // a wire's input was built by the feed that made it (param-wires.js)
-    if (last || trials.has(e)) return;
+    // a wire's own input is never built or started here: the feed that made it built it after its instant
+    // (param-wires.js), and it is started as it applies, so one whose record does not start is logged and noted. A
+    // run from that log hands the entry here before any instant, where a trial would refuse what the live run logged
+    if (last || e.wire) return;
     for (let k = cursor; k < i; k++) if (inputs[k].part === p.name && (inputs[k].kind === "param" || inputs[k].kind === "rebuild")) return;
     const quiet = nothingBefore(e, i, atOnce);
     if (params.sets(p.name) && !quiet) return;
@@ -458,16 +466,27 @@ export function createRun(composed, options) {
    */
   function judgedBuild(p, e, start) {
     let j = judged.get(p.name);
-    if (!j || j.params !== p.params || j.record !== p.record) judged.set(p.name, j = { params: p.params, record: p.record, answers: new Map() });
-    const key = `${start ? "started" : "built"}\n${e.name}\n${canonical(e.value)}`;
-    if (!j.answers.has(key)) {
+    if (!j || j.params !== p.params || j.record !== p.record) judged.set(p.name, j = { params: p.params, record: p.record, built: new Map(), started: new Map(), mark: "" });
+    const mark = start ? startMark(p) : "";
+    if (start && j.mark !== mark) { j.started.clear(); j.mark = mark; }
+    const answers = start ? j.started : j.built;
+    const key = `${e.name}\n${canonical(e.value)}`;
+    if (!answers.has(key)) {
       const b = paramBuild(p, e, start);
       trials.delete(e);
-      if (j.answers.size >= JUDGED_MAX) j.answers.clear();
-      j.answers.set(key, b && "code" in b ? b : null);
+      if (j.built.size + j.started.size >= JUDGED_MAX) { j.built.clear(); j.started.clear(); }
+      answers.set(key, b && "code" in b ? b : null);
     }
-    return j.answers.get(key) ?? null;
+    return answers.get(key) ?? null;
   }
+
+  /**
+   * What a start of a record of `p` (trialBuild) reads beyond the part's params and record, which can change with no
+   * input logged since the question: the part's stream, which its steps move and its init draws from, and the other
+   * parts' builds, which the wires' plan is made from and a rebuild logged earlier and applied since changes (the
+   * run's revision grows with each). A kept answer that started a record stands on this too. @param {Part} p
+   */
+  const startMark = (p) => `${p.rng.join()} ${revision}`;
 
   /**
    * Applies the log's inputs stamped at or before `T`, between instants: just before the instant `before` (null: at
@@ -529,7 +548,12 @@ export function createRun(composed, options) {
       return { ok: false, diagnostics: !compiled.ok ? /** @type {Array<{ code?: string, message: string }>} */ (compiled.diagnostics) : unclocked ? [{ code: "N016", message: unclocked }] : [{ code: "N006", message: `part '${p.name}' (${p.dialect}): ${/** @type {any} */ (clock).error}` }] };
     }
     const content = pkg && pkg.content !== undefined ? pkg.content : p.content;
-    const key = partKey({ package: content, record });
+    // a host's build can give a record no key can be made of (a cycle, a bigint): a failed build, not a throw
+    /** @type {string} */
+    let key;
+    try { key = partKey({ package: content, record }); } catch (x) {
+      return { ok: false, diagnostics: [{ message: `part '${p.name}' (${p.dialect}): the record cannot be keyed, since it is not plain data (${x instanceof Error ? `${x.name}: ${x.message}` : String(x)})` }] };
+    }
     const after = { key, record, kernels: compiled.sources };
     // the record's declared values reach $ for the params nothing has set (a new default, a new param)
     const $ = params.after(p, record, edit);

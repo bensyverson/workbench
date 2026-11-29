@@ -5,7 +5,7 @@
 // until one gesture. It draws nothing, builds no UI and touches no DOM: a part's picture is its views', which the host
 // mounts, and the frame source and the events are the host's, so Node tests drive it by hand.
 
-import { createRun, createDriver } from "../run/index.js";
+import { createRun, createDriver, RunError } from "../run/index.js";
 import { qText, toNumber } from "../define/rational.js";
 import { siteOf } from "../define/index.js";
 import { PAGE } from "../compose/page.js";
@@ -125,11 +125,13 @@ export function createPage(options) {
   /**
    * Previews a target's value through the log: a `param` input, or a `rebuild` built with the argument overridden
    * (createPage's `run.build`), logged at once (logNow), or, with `PREVIEW.CHECK`, only judged (preview.js's PREVIEW).
-   * A preview whose build fails (no record, or a throw: the Grammar or the Dialect refused the value) is skipped and
-   * reported once as H012, so the drag goes on and its release gives the last value that built. True when it was
-   * logged, or, with `PREVIEW.CHECK` (a wired Control's commit, which has no preview to show), when the value is
-   * accepted: a param's value inside its declared bounds, built when the page has a build; an argument's built, so the
-   * page must have one (a host mistake, thrown).
+   * A preview whose build fails (no record, or a throw: the Grammar or the Dialect refused the value), or whose param
+   * input the run refused or logged and did not apply (setParam), is skipped and reported once as H012, so the drag
+   * goes on and its release gives the last value the run took. True when the run took it, or, with `PREVIEW.CHECK` (a
+   * wired Control's commit, which has no preview to show), when the value is accepted: a param's value inside its
+   * declared bounds and, when the page has a build, one the run would not refuse (run.refusal: built, and started
+   * where the run would start it) and the build gives a record for; an argument's built, so the page must have one
+   * (a host mistake, thrown).
    * @param {string} part @param {string} to @param {unknown} value @param {string} what @param {import("./preview.js").PreviewMode} [how]
    */
   function preview(part, to, value, what, how = PREVIEW.LOG) {
@@ -142,11 +144,18 @@ export function createPage(options) {
     try {
       if (param !== null) {
         // a commit with no preview to log is checked against the declaration, then by building the part with the value
-        if (log) logNow({ kind: "param", part, name: param, value });
-        else {
+        if (log) {
+          // the call returning is not the run taking the value: one logged behind a waiting input is judged as it applies
+          const refused = setParam(part, param, value);
+          if (refused.length) throw new Error(refused.map((d) => `${d.code} ${d.message}`).join("\n"));
+        } else {
           const why = declaredProblem(part, to, value);
           if (why) throw new Error(why);
           if (typeof build === "function") {
+            // the run's own answer, with nothing logged: a record that builds and does not start is refused there
+            const refusal = run.refusal({ kind: "param", part, name: param, value });
+            if (refusal) throw refusal;
+            // behind a waiting input of the part the run judges only as the input applies, so the build is still asked
             const record = build(part, { ...run.params(part), [param]: value }, {});
             if (record === null || typeof record !== "object") throw new Error("its build gave no record (the Program refused the value)");
           }
@@ -165,6 +174,30 @@ export function createPage(options) {
       }
       return false;
     }
+  }
+
+  /**
+   * Puts a param's value in force at once (logNow) and says what the run refused it with, empty when it was taken:
+   * the diagnostics of the RunError it threw (refused before it was logged), or the run's own note that it was logged
+   * and not applied. Behind a param or rebuild input of the part still waiting in the log (a param wire's, after a
+   * step) the run judges the input as it applies, and the call returns: a caller that read only the throw took a
+   * refused value for one in force, and a commit wrote it back to the text (issues 8hm9AK and 17VQjR). Every sender
+   * of a param input the host commits by asks here: a Grip's drag and a Control's change (preview), and the host's own
+   * param edit (the session's setParam).
+   * @param {string} part @param {string} name @param {unknown} value @returns {Array<{ code: string, message: string, part?: string }>}
+   */
+  function setParam(part, name, value) {
+    const noted = run.diagnostics.length;
+    /** @type {{ T: import("../define/rational.js").Q }} */
+    let entry;
+    try { entry = logNow({ kind: "param", part, name, value }); } catch (e) {
+      if (e instanceof RunError) return e.diagnostics;
+      throw e;
+    }
+    // the run holds the value: taken (the run's params are the truth, and a note at this stamp may be another input's)
+    if (Object.is(run.params(part)[name], value)) return [];
+    const T = qText(entry.T);
+    return run.diagnostics.slice(noted).filter((d) => d.severity === "error" && d.part === part && d.param === name && d.T === T).map((d) => ({ code: d.code, message: d.message, part }));
   }
 
   /**
@@ -290,6 +323,11 @@ export function createPage(options) {
     /** Asks for no more frames; the run stays where it is. */
     stop() { generation += 1; },
     stampOf, unlock,
+    /**
+     * A param edit, in force at once: what the run refused it with (N008, N010, N017), empty when the run took it. One
+     * the run logged and did not apply is refused by the run's note, as one it threw for is.
+     */
+    setParam,
     /** Every Grip now, each `at` a point of its part's own frame: what a view's snapshot lists and a view draws. */
     grips: gripDesk.list,
     /** Takes hold of a Grip at a point of its part's frame (grip-desk.js's `grab`). */

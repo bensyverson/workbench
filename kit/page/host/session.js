@@ -7,7 +7,6 @@
 
 import { createPage, sweepRuns } from "../index.js";
 import { RunError } from "../../run/index.js";
-import { qText } from "../../define/rational.js";
 import { shownTiles, SeriesStore, numberPaths } from "./ui-eval.js";
 import { createElementEvents } from "./element-events.js";
 import { framesFor } from "../../define/index.js";
@@ -165,28 +164,17 @@ export function createSession(loaded, options) {
   };
 
   /**
-   * Puts a param's value in force and says what the run refused it with, empty when it was taken: the diagnostics of
-   * the RunError it threw (refused before it was logged), or the run's own note that it was logged and not applied.
-   * Behind a param or rebuild input of the part still waiting in the log (a param wire's, after a step) the run
-   * judges the input as it applies, and the call returns: a caller that read only the throw took a refused value for
-   * one in force, and a commit wrote it back to the text (issue 8hm9AK).
+   * Puts a param's value in force and says what the run refused it with, empty when it was taken: kit/page's
+   * `page.setParam`, the one function that reads whether the run took a param input (its throw, or its note of an
+   * input it logged and did not apply), which a Control's commit and a Grip's release ask too. In force at once,
+   * running or paused, as every preview and commit the host logs is: so they take effect in the order they were
+   * logged, and a commit is the last word on its target (issue 7HuCx4).
    * @param {string} part @param {string} name @param {number | string | boolean} value @returns {Array<{ code: string, message: string, part?: string }>}
    */
   const setParam = (part, name, value) => {
-    const noted = page.run.diagnostics.length;
-    /** @type {{ T: import("../../define/rational.js").Q }} */
-    let entry;
-    // in force at once, running or paused, as every preview and commit the host logs is: so they take effect in the
-    // order they were logged, and a commit is the last word on its target (issue 7HuCx4)
-    try { entry = page.run.inputNow({ kind: "param", part, name, value }); } catch (e) {
-      if (e instanceof RunError) { notify(); return /** @type {any[]} */ (e.diagnostics); }
-      throw e;
-    }
+    const refused = page.setParam(part, name, value);
     notify();
-    // the run holds the value: taken (the run's params are the truth, and a note at this stamp may be another input's)
-    if (Object.is(page.run.params(part)[name], value)) return [];
-    const T = qText(entry.T);
-    return page.run.diagnostics.slice(noted).filter((d) => d.severity === "error" && d.part === part && d.param === name && d.T === T).map((d) => ({ code: d.code, message: d.message, part }));
+    return refused;
   };
   /** @param {string} control @param {Record<string, unknown>} value @param {{ timeStamp?: number, phase?: "preview" | "commit" }} [event] @returns {Array<{ code: string, message: string }>} */
   const control = (control, value, event = {}) => {

@@ -6,7 +6,6 @@
 // input twice: one the log already holds from that wire at that stamp is the one this would make.
 
 import { qText } from "../define/rational.js";
-import { misfit } from "../define/params.js";
 import { canonical } from "../build/index.js";
 import { ends } from "./wires.js";
 import { paramsOf } from "./part.js";
@@ -26,12 +25,16 @@ export const intoParam = (w) => ends(w.to).side === "param";
  * @param {Composed} composed @param {Map<string, Part>} byName
  * @param {(d: Omit<RunDiagnostic, "severity"> & { severity?: "error" | "warning" }) => void} report
  * @param {Record<string, Record<string, unknown>>} [given]
- * @param {(c: Part, e: Entry) => { code: string, why: string } | null} [unbuilt]  why the part does not build with a
- *   wire's input (the scheduler's paramBuild: N017), or null; it keeps the record it built for when the input applies
+ * @param {{ misfit?: (c: Part, e: Entry) => { code: string, why: string } | null, unbuilt?: (c: Part, e: Entry) => { code: string, why: string } | null }} [judge]
+ *   the scheduler's own checks of a param input, asked of a wire's before it is logged. `misfit`: why the input cannot
+ *   apply under the part's record (paramMisfit: a value that does not fit the declaration, N008; a build-time param in
+ *   a run with no build, N010), or null. `unbuilt`: why the part does not build with it (paramBuild: N017), or null;
+ *   it keeps the record it built for when the input applies
  */
-export function createParamFeed(composed, byName, report, given = {}, unbuilt = () => null) {
+export function createParamFeed(composed, byName, report, given = {}, judge = {}) {
+  const { misfit = () => null, unbuilt = () => null } = judge;
   const wires = composed.wires.filter(intoParam).map((w) => ({ from: ends(w.from), to: ends(w.to), source: w.from, text: `${w.from} → ${w.to}` }));
-  /** The last value each wire could not set (N008 is noted once per value), by wire. @type {Map<number, string>} */
+  /** The last value each wire could not set (N008, N010 and N017 are noted once per value), by wire. @type {Map<number, string>} */
   const refused = new Map();
   /**
    * What each wire's last value that did not build was judged under, so a wire held at it does not call the host's
@@ -62,16 +65,16 @@ export function createParamFeed(composed, byName, report, given = {}, unbuilt = 
       // what the param holds right after `T`: the last of those inputs, else its value now
       const last = mine.at(-1);
       if (canonical(value) === canonical(last ? last.value : c.params[w.to.port])) return;
-      const decl = c.record.params?.[w.to.port];
-      const bad = decl && typeof decl === "object" ? misfit(value, decl) : null;
+      /** @type {Entry} */
+      const e = { kind: "param", T, part: c.name, name: w.to.port, value: structuredClone(value), wire: w.source };
+      // what the log would refuse an input for is never logged by the run itself: the wire says so, once per value
+      const bad = misfit(c, e);
       if (bad) {
         if (refused.get(i) === canonical(value)) return;
         refused.set(i, canonical(value));
-        report({ code: "N008", message: `${w.text}: ${c.name}.$.${w.to.port} ${bad}, so the wire does not set it; ${c.name} keeps its build`, part: c.name, T: qText(T), revision: c.revision });
+        report({ code: bad.code, message: `${w.text}: ${bad.why}, so the wire does not set it; ${c.name} keeps its build`, part: c.name, T: qText(T), revision: c.revision });
         return;
       }
-      /** @type {Entry} */
-      const e = { kind: "param", T, part: c.name, name: w.to.port, value: structuredClone(value), wire: w.source };
       // built here when nothing logged at `T` stands between: a value the part does not build with is never logged
       // and one it did not build with is not built again while the part's params and record stand. Behind an input
       // of the part that waits, it is logged and built as it applies (`notApplied`)
