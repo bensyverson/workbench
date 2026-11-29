@@ -229,3 +229,11 @@ A device as a package whose input seam is the hardware's own interface (tile dat
 ## 2026-11-29: a workbench as a part of another workbench (nesting)
 
 A composed workbench placed as a part in a larger one, with its own outputs and inputs, and more than one copy of it. Parked by Ben (2026-11-29, [the spike's](2026-11-29-workbench-as-a-dialect-spike.md) question 4): one copy already works by flattening with a helper in the glue, and no sketch needs two. Two copies fail today because a part's name comes from its own Program (S101); the fix is a name or prefix given by the composition, through kit/compose, kit/run, the log and `why`, of unknown size. **What would un-park it:** a workbench that needs several copies of an inner composition (a sequencer with one FM synth per track), or the direction Ben named when parking it: "one potential way this will go is pretty meta: creating a workbench for different workbench designs", where a workbench is itself the thing a Program describes.
+
+## 2026-11-29: a wall clock source, for a timeless workbench that needs real intervals
+
+Under `.clock("none")` every input is stamped "now", so T counts a millisecond per input and is an input count, not seconds (leaf `y0oBwd`, commit `9e35c53`). A third clock source, something like `"wall"`, would stamp each input with real time since load, so a part could tell a drag's speed or a double-click. Parked (Ben, 2026-11-29, on the integrator's recommendation: "Okay sounds good for now"): none means nothing moves time but an input, and no workbench needs intervals yet. **What would un-park it:** a workbench with no animation whose parts need the real time between two inputs.
+
+## 2026-11-29: paint on demand under clock none
+
+A page whose run has no clock still asks the host for display frames, to paint and to flush previews once a frame; they are not the run's clock. Drawing only when an input arrives would stop the idle frame loop of a static page, at the price of reworking how previews batch. Parked (Ben, 2026-11-29: "Okay sounds good for now"): the record says what drives time, not when the screen repaints. **What would un-park it:** a measured idle cost that matters, on a phone or inside an artifact.
