@@ -55,7 +55,7 @@ export function parseAddress(address) {
  * with that argument overridden (`run(fn, { args })`) or a param's value (`run(fn, { values })`), whose text still holds the
  * value before the override. `callArgs` is the call's arguments as the text holds them, each override undone: what write-back
  * compares the call's other literals with, so a call that moved onto a neighbor is found.
- * @typedef {{ file: string, loc: Loc, slot: string, arg: number, path: Array<string | number>, value: unknown, source: unknown, callArgs: unknown[], calls: number, min?: number, max?: number, whole?: boolean, param?: string }} Site
+ * @typedef {{ file: string, loc: Loc, after?: true, slot: string, arg: number, path: Array<string | number>, value: unknown, source: unknown, callArgs: unknown[], calls: number, min?: number, max?: number, whole?: boolean, param?: string }} Site
  */
 
 /**
@@ -113,8 +113,8 @@ function boundsAt(spec, path) {
 /** A value at a path, or undefined. @param {unknown} v @param {Array<string | number>} path */
 const at = (v, path) => path.reduce((/** @type {any} */ x, k) => (x !== null && typeof x === "object" ? x[k] : undefined), v);
 
-/** Whether two sites are one place. @param {{ file: string, loc: Loc }} a @param {{ file: string, loc: Loc }} b */
-const samePlace = (a, b) => a.file === b.file && a.loc.start.line === b.loc.start.line && a.loc.start.column === b.loc.start.column;
+/** Whether two sites are one place: a call placed `after` another (site.js) is not that call's place. @param {{ file: string, loc: Loc, after?: true }} a @param {{ file: string, loc: Loc, after?: true }} b */
+const samePlace = (a, b) => a.file === b.file && !a.after === !b.after && a.loc.start.line === b.loc.start.line && a.loc.start.column === b.loc.start.column;
 
 /**
  * Where a target is in a built record: `param.<name>` or `arg.<address>`. Null for a target no call reaches.
@@ -128,14 +128,14 @@ export function siteOf(record, target) {
   const instances = instancesOf(g, record);
   const others = (BUILT_WITH.get(record) ?? []).filter((r) => r !== record && GRAMMARS.has(r));
   const all = [...instances, ...others.flatMap((r) => instancesOf(GRAMMARS.get(r), r))].flatMap((i) => i.calls);
-  const count = (/** @type {{ file: string, loc: Loc }} */ site) => all.filter((c) => samePlace(c.at, site)).length;
+  const count = (/** @type {{ file: string, loc: Loc, after?: true }} */ site) => all.filter((c) => samePlace(c.at, site)).length;
   if (target.startsWith("param.")) {
     const name = target.slice(6);
     const slot = g.def.params?.slot;
     const call = instances[0]?.calls.find((c) => c.slot === slot && c.args[0] === name);
     if (!call) return null;
     const decl = /** @type {Record<string, any>} */ (call.args[1] ?? {});
-    return { file: call.at.file, loc: call.at.loc, slot: call.slot, arg: 1, path: ["value"], value: decl.value, source: REPLACED.get(record)?.get(target) ?? decl.value, callArgs: [name, REPLACED.get(record)?.has(target) ? { ...decl, value: REPLACED.get(record)?.get(target) } : decl, ...call.args.slice(2)], calls: count(call.at), param: name, ...(typeof decl.min === "number" ? { min: decl.min } : {}), ...(typeof decl.max === "number" ? { max: decl.max } : {}) };
+    return { file: call.at.file, loc: call.at.loc, ...(call.at.after ? { after: call.at.after } : {}), slot: call.slot, arg: 1, path: ["value"], value: decl.value, source: REPLACED.get(record)?.get(target) ?? decl.value, callArgs: [name, REPLACED.get(record)?.has(target) ? { ...decl, value: REPLACED.get(record)?.get(target) } : decl, ...call.args.slice(2)], calls: count(call.at), param: name, ...(typeof decl.min === "number" ? { min: decl.min } : {}), ...(typeof decl.max === "number" ? { max: decl.max } : {}) };
   }
   if (!target.startsWith("arg.")) return null;
   const a = parseAddress(target.slice(4));
@@ -151,7 +151,7 @@ export function siteOf(record, target) {
   if (value === undefined && a.path.length) return null;
   const replaced = REPLACED.get(record);
   const source = replaced?.has(argKey(a)) ? at(replaced.get(argKey(a)), a.path) : value;
-  return { file: call.at.file, loc: call.at.loc, slot: call.slot, arg: a.arg, path: a.path, value, source, callArgs: call.args.map((/** @type {unknown} */ v, /** @type {number} */ i) => (replaced?.has(argKey({ ...a, arg: i })) ? replaced.get(argKey({ ...a, arg: i })) : v)), calls: count(call.at), ...boundsAt(specAt(s.args, a.arg), a.path) };
+  return { file: call.at.file, loc: call.at.loc, ...(call.at.after ? { after: call.at.after } : {}), slot: call.slot, arg: a.arg, path: a.path, value, source, callArgs: call.args.map((/** @type {unknown} */ v, /** @type {number} */ i) => (replaced?.has(argKey({ ...a, arg: i })) ? replaced.get(argKey({ ...a, arg: i })) : v)), calls: count(call.at), ...boundsAt(specAt(s.args, a.arg), a.path) };
 }
 
 /**
@@ -225,8 +225,12 @@ export function applyArgs(program, args) {
     if (!replaced.has(key)) replaced.set(key, hit.call.args[a.arg]);
     REPLACED.set(program, replaced);
     const m = matchArgs(s.args, /** @type {unknown[]} */ (args2));
-    program.report(m.found.errors, `${hit.inst.construct.name} '${instanceName(hit.inst)}', .${hit.call.slot} (the override of ${address})`, { file: hit.call.file, loc: hit.call.loc });
+    const at = { file: hit.call.file, loc: hit.call.loc, ...(hit.call.after ? { after: hit.call.after } : {}) };
+    const before = program.diagnostics.length;
+    program.report(m.found.errors, `${hit.inst.construct.name} '${instanceName(hit.inst)}', .${hit.call.slot} (the override of ${address})`, at);
     hit.call.args = m.args;
+    // the checks the same value written in the text would meet: the slot's own, a param declaration's fit
+    program.checkCall(hit.inst, hit.call, at, before);
   }
   return missing;
 }

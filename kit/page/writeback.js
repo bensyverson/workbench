@@ -91,16 +91,21 @@ const STALE_FIX = "build the text again, then drag again";
 
 /**
  * The call the builder made at a site: the CallExpression whose callee is a member whose property starts at the site's
- * line and column (the stack's place for a method call), else the one whose property spans that column on that line.
- * @param {any} tree @param {{ loc: { start: { line: number, column: number } } }} site
+ * line and column (the stack's place for a method call), else the one whose property spans that column on that line;
+ * for a site placed `after` that call (its frame dropped by a tail call), the call made on its result.
+ * @param {any} tree @param {{ loc: { start: { line: number, column: number } }, after?: true }} site
  */
 function callAt(tree, site) {
   const { line, column } = site.loc.start;
   /** @type {any[]} */
   const calls = [];
-  walkNodes(tree, (n) => { const c = /** @type {any} */ (n); if (c.type === "CallExpression" && c.callee?.type === "MemberExpression" && c.callee.property?.loc?.start.line === line) calls.push(c); });
-  return calls.find((c) => c.callee.property.loc.start.column === column)
+  /** @type {any[]} */
+  const all = [];
+  walkNodes(tree, (n) => { const c = /** @type {any} */ (n); if (c.type === "CallExpression" && c.callee?.type === "MemberExpression") { all.push(c); if (c.callee.property?.loc?.start.line === line) calls.push(c); } });
+  const here = calls.find((c) => c.callee.property.loc.start.column === column)
     ?? calls.find((c) => c.callee.property.loc.start.column <= column && column <= c.callee.property.loc.end.column) ?? null;
+  // a call whose frame the engine dropped (a WebKit tail call, kit/define's site.js) is the one made on `here`'s result
+  return site.after ? (here && all.find((c) => c.callee.object === here)) ?? null : here;
 }
 
 /** The node at a path into an argument: through object properties (an identifier or string key) and array elements. @param {any} node @param {Array<string | number>} path */
@@ -134,7 +139,7 @@ function locate(text, record, target, value) {
   try { tree = parseModule(text); } catch (e) { return no(`the text does not parse: ${e instanceof Error ? e.message : e}`); }
   /** @param {string} message @returns {{ ok: false, code: "H012", message: string, fix: string }} */
   const stale = (message) => ({ ok: false, code: "H012", message: `${message}: the text changed since the record was built, so nothing is written`, fix: STALE_FIX });
-  const where = `line ${site.loc.start.line}, column ${site.loc.start.column + 1}`;
+  const where = `${site.after ? "the call chained after " : ""}line ${site.loc.start.line}, column ${site.loc.start.column + 1}`;
   const call = callAt(tree, site);
   if (!call) return stale(`no call is at ${where} of the text, where the record's ${target} was made`);
   const method = call.callee.property?.type === "Identifier" ? call.callee.property.name : call.callee.property?.value;

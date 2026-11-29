@@ -4,6 +4,7 @@
 // the routing is the navigator's.
 
 import { h, fill } from "./dom.js";
+import { clientToStage, stageToClient } from "./stage-scale.js";
 
 /**
  * @param {{
@@ -20,25 +21,28 @@ export function wireStage(o) {
   /** @type {Map<string, any>} */
   const gripEls = new Map();
 
-  /** A client point in canvas pixels. @param {{ clientX: number, clientY: number }} e */
-  const canvasPoint = (e) => {
-    const r = canvas.getBoundingClientRect();
-    return [((e.clientX - r.left) * canvas.width) / r.width, ((e.clientY - r.top) * canvas.height) / r.height];
-  };
+  /**
+   * The stage's size in stage units (kit/page's canvas pixels), which the canvas's backing is not (stage-scale.js).
+   * A page with no size hides the canvas, which then takes no pointer, so the fallback is never read for one.
+   */
+  const stageSize = () => o.session()?.page.size ?? { width: canvas.width, height: canvas.height };
+  /** A client point in stage units. @param {{ clientX: number, clientY: number }} e */
+  const canvasPoint = (e) => clientToStage(e, canvas.getBoundingClientRect(), stageSize());
 
   /** The Grips at their places now: a handle each, a disabled one grayed with its H011. @param {any} session */
   function showGrips(session) {
     const layer = $("grips");
     if (canvas.hidden) { fill(layer); gripEls.clear(); return; }
-    const r = canvas.getBoundingClientRect(), outer = layer.getBoundingClientRect();
+    const r = canvas.getBoundingClientRect(), outer = layer.getBoundingClientRect(), size = session.page.size ?? stageSize();
     const seen = new Set();
     for (const g of session.grips()) {
       const key = `${g.part}.${g.grip}.${g.index}`;
       seen.add(key);
       let el = gripEls.get(key);
       if (!el) { el = gripHandle(g); gripEls.set(key, el); layer.append(el); }
-      el.style.left = `${r.left - outer.left + (g.x * r.width) / canvas.width}px`;
-      el.style.top = `${r.top - outer.top + (g.y * r.height) / canvas.height}px`;
+      const [dx, dy] = stageToClient([g.x, g.y], r, size);
+      el.style.left = `${r.left - outer.left + dx}px`;
+      el.style.top = `${r.top - outer.top + dy}px`;
       el.classList.toggle("off", !!g.disabled);
       el.title = g.disabled ? `${g.disabled.code} ${g.disabled.message}` : `${g.label ?? g.grip} (${g.to})`;
     }
@@ -65,7 +69,7 @@ export function wireStage(o) {
     return el;
   }
 
-  // the pointer on the stage, in canvas pixels: the navigator's (Ctrl or ⌘ with the wheel, a pinch, Space with a drag,
+  // the pointer on the stage, in stage units: the navigator's (Ctrl or ⌘ with the wheel, a pinch, Space with a drag,
   // a two-finger drag), else the part's under it (kit/page routes it)
   /** @param {PointerEvent | WheelEvent} e */
   const onPointer = (e) => {

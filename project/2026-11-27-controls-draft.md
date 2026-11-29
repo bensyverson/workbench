@@ -357,6 +357,8 @@ tiles: { <tile>: { title: "<title>", place: { tabWith: "stage" }, body: [{ kind:
 actions: { <action>: { label: "<label>", module: "./<file>.js", export: "<name>", gives: "file" } },
 ```
 
+> **Superseded (marked 2026-11-29, leaf `BtcfZB`): this block is wrong; skip to the next one.** Leaf `IlUYzu`'s ruling, later on 2026-11-27, made `#<n>` count each slot's own calls (kit/define/README.md, `run`'s args, is current), so the address above was right and no offset is needed. The Lens Bench legs read this block first: Haiku took it as a contradiction of kit/define, while Sonnet's per-slot addresses (`arg.<name>.surface#<i>:0`, after `.param` and `.image` calls) wrote back correctly.
+>
 > **Corrected 2026-11-27 (the build, leaf `FhnOhO`):** the `#${<n>}` address above is wrong whenever an earlier slot of the instance has calls. A Ref id's `#<n>` counts the instance's calls across all its slots, in the slots' declaration order, not the slot's own calls: in `g("s").param(…).op("a", …)` the op is `s.op#1`. An `each` lambda that builds the address from a list index must offset it by the calls before that slot; kit/define/README.md says how a Ref id is numbered.
 
 > **Corrected again 2026-11-27 (ruling of Ben, leaf `IlUYzu`):** the numbering now counts per slot. A Ref id's `#<n>` counts the calls of that one slot, whatever other slots hold, so in `g("s").param(…).op("a", …)` the op is `s.op#0` and the k-th call of `op` is always `s.op#<k>`. The original `#${<n>}` example above is right again, and the offset the block quote before this one asks for is gone.

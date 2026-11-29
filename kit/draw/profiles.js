@@ -10,14 +10,14 @@ import { orderProblems } from "./order.js";
 /** @typedef {import("./ops.js").Image} Image */
 /** @typedef {import("./ops.js").Box} Box */
 /** @typedef {{ width: number, height: number, sprites: number, perRow: number, bgTiles: number, tile: number, shades: number, layers: number }} GameBoyLimits */
-/** @typedef {{ name: string, label: string, kinds: readonly string[], limits?: GameBoyLimits }} Profile */
+/** A profile; `pixels` asks a host for whole pixels: backed one unit a pixel and stretched without smoothing (pixel art). @typedef {{ name: string, label: string, kinds: readonly string[], limits?: GameBoyLimits, pixels?: true }} Profile */
 /** @typedef {{ code: string, message: string }} DrawDiagnostic */
 
 /** Canvas 2D: every op, about one call each, and no limit that matters. @type {Profile} */
 export const CANVAS = Object.freeze({ name: "canvas", label: "Canvas 2D", kinds: OP_KINDS });
 /** The Game Boy (DMG): tiles as its background and window, image cells as sprites, text as sprites (one per character). @type {Profile} */
 export const GAMEBOY = Object.freeze({
-  name: "gameboy", label: "Game Boy (DMG)", kinds: Object.freeze(["image", "tiles", "text"]),
+  name: "gameboy", label: "Game Boy (DMG)", kinds: Object.freeze(["image", "tiles", "text"]), pixels: true,
   limits: Object.freeze({ width: 160, height: 144, sprites: 40, perRow: 10, bgTiles: 256, tile: 8, shades: 4, layers: 2 }),
 });
 /** The profiles by name. */

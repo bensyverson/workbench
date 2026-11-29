@@ -25,6 +25,7 @@ import { matchArg, matchShape, found } from "./shapes.js";
  * @property {unknown[]} args  as the record holds them: lambdas as source text
  * @property {Loc} loc
  * @property {string} file
+ * @property {true} [after]  the engine dropped the call's frame (a tail call): it is the call made on the result of the one at `loc` (site.js)
  * @property {Found} found  the refs and lambdas the call holds
  */
 
@@ -37,14 +38,18 @@ import { matchArg, matchShape, found } from "./shapes.js";
  * @property {Call[]} calls
  * @property {Loc} loc
  * @property {string} file
+ * @property {true} [after]  the engine dropped the call's frame (a tail call): it is the call made on the result of the one at `loc` (site.js)
  */
 
 /**
  * Where the builder made each record and each recorded call, for diagnostics found when lowering. A by-slot
  * record also keeps where each of its slots' calls were, in call order, since its values cannot be keys.
- * @typedef {{ file: string, loc: Loc, slots?: Record<string, Array<{ file: string, loc: Loc }>> }} Site
+ * @typedef {{ file: string, loc: Loc, after?: true, slots?: Record<string, Array<{ file: string, loc: Loc, after?: true }>> }} Site
  */
 export const LOCS = /** @type {WeakMap<object, Site>} */ (new WeakMap());
+
+/** A call's or an instance's place, as LOCS keeps it. @param {{ file: string, loc: Loc, after?: true }} c */
+const placeOf = (c) => ({ file: c.file, loc: c.loc, ...(c.after ? { after: c.after } : {}) });
 
 /**
  * The record key of an opening argument: its `as`, else its namespace, else `name`; an `opt()` takes the key
@@ -98,12 +103,12 @@ export function recordOf(inst) {
   const c = inst.construct;
   /** @type {Record<string, any>} */
   const rec = { ...inst.opened };
-  /** @type {Record<string, Array<{ file: string, loc: Loc }>>} */
+  /** @type {Record<string, Array<{ file: string, loc: Loc, after?: true }>>} */
   const slotAt = {};
   if (c.def.record === "calls") {
     rec.calls = inst.calls.map((call) => {
       const made = { slot: call.slot, args: [...call.args] };
-      LOCS.set(made, { file: call.file, loc: call.loc });
+      LOCS.set(made, placeOf(call));
       return made;
     });
   } else {
@@ -113,7 +118,7 @@ export function recordOf(inst) {
       else if (!s.once) rec[s.as ?? sn] = [];
     }
     for (const call of inst.calls) {
-      (slotAt[call.slot] ??= []).push({ file: call.file, loc: call.loc });
+      (slotAt[call.slot] ??= []).push(placeOf(call));
       const s = c.def.slots[call.slot];
       if (s.kind === "unit") rec.units.push({ name: call.args[0], kind: s.unit, src: call.args[1] });
       else if (s.args[0]?.[TAG] === "name") setOwn(rec[s.as ?? call.slot], /** @type {string} */ (call.args[0]), single(s.args.slice(1)) ? call.args[1] : call.args.slice(1));
@@ -122,7 +127,7 @@ export function recordOf(inst) {
     }
   }
   for (const child of c.children) rec[child.name] = inst.children.filter((i) => i.construct === child).map(recordOf);
-  LOCS.set(rec, { file: inst.file, loc: inst.loc, ...(c.def.record === "calls" ? {} : { slots: slotAt }) });
+  LOCS.set(rec, { ...placeOf(inst), ...(c.def.record === "calls" ? {} : { slots: slotAt }) });
   return rec;
 }
 

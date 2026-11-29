@@ -17,8 +17,8 @@ export const PEN_OBJECT = "DrawPen";
 export const PEN_EFFECT = `emit ${PEN_OBJECT}`;
 
 /**
- * Each op field type of the table as a core Type, over the Dialect's number type. A point is written `[x, y]`:
- * a Dialect's vector type is not one (a core union never mixes a vector with a list of numbers).
+ * Each op field type of the table as a core Type, over the Dialect's number type. A point is a pair, `[x, y]`; a
+ * vector of two of the number type (a Dialect's own `vector(2, …)`) is one too, by kit/ir's `assignable`.
  * @param {"f64" | "f32"} num
  * @returns {Record<string, Type>}
  */

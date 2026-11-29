@@ -7,6 +7,7 @@ import { createSession } from "./session.js";
 import { createEditorPanel } from "./editor-panel.js";
 import { wireStage } from "./stage-wiring.js";
 import { createNavigator } from "./viewport.js";
+import { stageBacking } from "./stage-scale.js";
 import { ELEMENT_EVENTS } from "./element-events.js";
 import { createInputDevices } from "./input-devices.js";
 import { dataFileOf } from "./pick-data.js";
@@ -144,11 +145,21 @@ export function start({ importModule }) {
     });
     c.session = session;
     session.setView(nav.view);
-    // the page's size follows the box in force, which a rebuild can change, so the canvas is fitted on every frame
+    // the page's size follows the box in force, which a rebuild can change, and the canvas's CSS size follows the
+    // window, so the canvas is fitted on every frame: backed at its CSS size times devicePixelRatio and drawn through
+    // a scale from stage units, or one unit a pixel for a profile that asks for whole pixels (stage-scale.js)
+    const ctx = canvas.getContext("2d");
     function fit() {
       const size = session.page.size;
       canvas.hidden = !size;
-      if (size && (canvas.width !== size.width || canvas.height !== size.height)) { canvas.width = size.width; canvas.height = size.height; canvas.style.aspectRatio = `${size.width} / ${size.height}`; }
+      if (!size) return;
+      const ratio = `${size.width} / ${size.height}`;
+      if (canvas.style.aspectRatio !== ratio) canvas.style.aspectRatio = ratio;
+      const r = canvas.getBoundingClientRect();
+      const b = stageBacking({ size, css: { width: r.width, height: r.height }, dpr: window.devicePixelRatio, profile: loaded.composed?.profile });
+      if (canvas.width !== b.width || canvas.height !== b.height) { canvas.width = b.width; canvas.height = b.height; }
+      canvas.classList.toggle("pixels", b.pixels);
+      ctx.setTransform(b.scale[0], 0, 0, b.scale[1], 0, 0);
     }
     fit();
     buildParts(loaded, session);

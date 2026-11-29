@@ -37,8 +37,8 @@ import { lowerPorts } from "./port-lower.js";
  * @typedef {import("../parse/ast.js").Diagnostic & { file?: string, ref?: T.DefineSlotRef, unit?: string }} LowerDiagnostic
  */
 
-/** @typedef {{ slot: string, args: unknown[], index: number, once: boolean, at: { file: string, loc: Loc } }} RecCall */
-/** @typedef {{ construct: Construct, rec: Record<string, any>, name: string, opens: RecCall, calls: RecCall[], at: { file: string, loc: Loc } }} RecInstance */
+/** @typedef {{ slot: string, args: unknown[], index: number, once: boolean, at: { file: string, loc: Loc, after?: true } }} RecCall */
+/** @typedef {{ construct: Construct, rec: Record<string, any>, name: string, opens: RecCall, calls: RecCall[], at: { file: string, loc: Loc, after?: true } }} RecInstance */
 
 const NOWHERE = { file: "", loc: { start: { line: 1, column: 0 }, end: { line: 1, column: 0 } } };
 

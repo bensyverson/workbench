@@ -34,7 +34,9 @@ main { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(260px, 1f
 .pane:last-child { border-right: 0; }
 @media (max-width: 900px) { main { grid-template-columns: 1fr; } .pane { border-right: 0; border-bottom: 1px solid var(--hair); } }
 .bezel { background: #1a1a1a; padding: 12px; display: grid; place-items: center; }
-.bezel canvas { width: 100%; max-width: 640px; height: auto; image-rendering: pixelated; image-rendering: crisp-edges; background: #000; display: block; }
+.bezel canvas { width: 100%; max-width: 640px; height: auto; background: #000; display: block; }
+/* only a profile that asks for whole pixels (the Game Boy) is stretched without smoothing: stage-scale.js */
+.bezel canvas.pixels { image-rendering: pixelated; image-rendering: crisp-edges; }
 .textstage { width: 100%; min-height: 120px; background: var(--bg); padding: 8px; overflow: auto; max-height: 360px; }
 .textview { color: var(--ink); }
 .transport { display: flex; gap: 8px; align-items: center; margin-top: 8px; }

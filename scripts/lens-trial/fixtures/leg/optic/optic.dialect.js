@@ -18,7 +18,7 @@ export const opticDialect = defineDialect({
   state: {
     efl: "f64", bfl: "f64", field: "f64", fnum: "f64",
     surfaces: list(struct({ z: "f64", semi: "f64", radius: "str" }), 32),
-    rays: list(struct({ points: list(list("f64", 2), 34) }), 6),
+    rays: list(struct({ points: list("v2", 34) }), 6),
   },
   frames: { mm: { dims: 2, note: "millimeters: x along the axis from the first surface, y up from the axis", extent: () => ({ min: [-10, -60], max: [200, 60] }) } },
   ports: {

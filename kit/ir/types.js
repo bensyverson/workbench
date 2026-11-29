@@ -51,7 +51,7 @@ export function showType(t) {
     const inner = showType(t.opt);
     return typeof t.opt === "object" && ("union" in t.opt || "enum" in t.opt) ? `(${inner})?` : `${inner}?`;
   }
-  if ("list" in t) return `[${showType(t.list)}; ${t.grow ? `growable${t.mut ? ", mutable" : ""}` : t.max}]`;
+  if ("list" in t) return `[${showType(t.list)}; ${t.grow ? `growable${t.mut ? ", mutable" : ""}` : t.max === Number.MAX_SAFE_INTEGER ? "any length" : t.max}]`;
   if ("struct" in t) {
     const opt = new Set(t.optional ?? []);
     return `{${Object.entries(t.struct).map(([k, v]) => `${k}${opt.has(k) ? "?" : ""}: ${showType(v)}`).join(", ")}}`;
@@ -100,6 +100,10 @@ export function assignable(from, to) {
   if (typeof from === "string") return false;
   if ("enum" in to) return "enum" in from && from.enum.every((v) => to.enum.includes(v));
   if ("ref" in to) return "ref" in from && from.ref === to.ref;
+  // A vector is a fixed list of its components (an array of them in JS, as a list is), so it may be read where a
+  // read-only list of its number type that holds them is expected (a Dialect's 2-vector is a Draw point, [f64; 2]);
+  // never where the CPU tier may change or grow the list, and never the reverse.
+  if ("list" in to && "vec" in from) return from.of === to.list && from.vec <= to.max && (to.len === undefined || to.len === from.vec) && !to.mut && !to.grow && to.with === undefined;
   // A mutable list may be read where a read-only one is expected, never the reverse.
   if ("list" in to) return "list" in from && assignable(from.list, to.list) && from.max <= to.max && (to.len === undefined || from.len === to.len) && (!to.mut || from.mut === true);
   if ("obj" in to) return "obj" in from && from.obj === to.obj;

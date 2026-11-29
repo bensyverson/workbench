@@ -6,7 +6,7 @@ import { validateGrammar, KIT_METHODS, PROBES as PROBE_LIST, OBJECT_PROBES, scop
 import { refuse, isDialect } from "./dialect.js";
 import { didYouMean, dialectError, an } from "./codes.js";
 import { TAG, kindOf } from "./tags.js";
-import { callSite } from "./site.js";
+import { callSite, chainedSite } from "./site.js";
 import { GRAMMARS, REPLACED } from "./sites.js";
 import { lambdaSource, constSource, found, where } from "./shapes.js";
 import { recordOf, matchArgs, openKey, instanceName } from "./record.js";
@@ -22,6 +22,7 @@ import { buildTimeShadows } from "../parse/toplevel.js";
 /** @import { Found } from "./shapes.js" */
 /** @import { Loc, ArrowFunctionExpression } from "../parse/ast.js" */
 /** @import { Construct, Instance, Call } from "./record.js" */
+/** @import { CallSite } from "./site.js" */
 
 /** A Program the builder refuses: every diagnostic, the first one's code. */
 export class BuildError extends Error {
@@ -83,7 +84,7 @@ export function defineGrammar(dialect, def) {
   /** @type {Compiled} */
   const g = { dialect, def: /** @type {Record<string, any>} */ (def), constructs: cs, root: cs[def.root], scoped: scopedNamespaces(def.constructs) };
   noteConvention(dialect.def.params);
-  const builder = (/** @type {unknown[]} */ ...args) => new Program(g).open(g.root, null, args, callSite());
+  const builder = (/** @type {unknown[]} */ ...args) => { const p = new Program(g); return p.open(g.root, null, args, p.site()); };
   return Object.assign(builder, {
     dialect,
     grammar: def,
@@ -150,11 +151,19 @@ class Program {
     this.sources = [];
     /** The text of each Runtime Lambda handed to a slot as a function (not as text), for the shadow scan. @type {string[]} */
     this.handed = [];
+    /** The last builder call's site and stack, which a tail call is placed after (site.js). @type {{ site: CallSite, trail: string[] } | null} */
+    this.lastCall = null;
+  }
+
+  /** Where the builder call being made is, told from the call before it (site.js's chainedSite). @returns {CallSite} */
+  site() {
+    this.lastCall = chainedSite(this.lastCall);
+    return this.lastCall.site;
   }
 
   /**
    * Opens a construct instance under `parent` and returns its builder.
-   * @param {Construct} c @param {Instance | null} parent @param {unknown[]} args @param {{ file: string, loc: Loc }} at
+   * @param {Construct} c @param {Instance | null} parent @param {unknown[]} args @param {CallSite} at
    */
   open(c, parent, args, at) {
     if (parent) noteCall(this, `${c.name} ${JSON.stringify(typeof args[0] === "string" ? args[0] : c.name)}`);
@@ -165,14 +174,14 @@ class Program {
     const opened = {};
     specs.forEach((s, i) => { if (i < made.length) opened[openKey(s, i)] = made[i]; });
     /** @type {Instance} */
-    const inst = { construct: c, opened, parent, children: [], calls: [], loc: at.loc, file: at.file };
+    const inst = { construct: c, opened, parent, children: [], calls: [], loc: at.loc, file: at.file, ...(at.after ? { after: at.after } : {}) };
     this.report(f.errors.filter((e) => !this.knockOn(e, inst, "")), c.name, at);
     let named = true;
     specs.forEach((s, i) => { if (s[TAG] === "name" && typeof made[i] === "string") named = this.declare(/** @type {T.NameTag} */ (s), inst, made[i], at, parent === null) && named; });
     // a name its namespace refused already is one mistake: the state namespace would only say it again
     if (c.def.state && named) this.declareState(c, instanceName(inst), at);
     /** @type {Call} */
-    const call = { slot: "(opens)", args: made, loc: at.loc, file: at.file, found: f };
+    const call = { slot: "(opens)", args: made, loc: at.loc, file: at.file, ...(at.after ? { after: at.after } : {}), found: f };
     this.track(call, at);
     /** @type {any} */ (inst).openCall = call;
     if (parent) parent.children.push(inst); else this.root = inst;
@@ -304,7 +313,7 @@ class Program {
    * @param {Instance} inst @param {string} slot @param {unknown[]} args
    */
   call(inst, slot, args) {
-    const at = callSite();
+    const at = this.site();
     const c = inst.construct;
     const s = c.def.slots[slot];
     const what = `${c.name} '${instanceName(inst)}'`;
@@ -325,7 +334,7 @@ class Program {
       this.declare(null, inst, n, at);
       const r = s.unit === "fn" ? lambdaSource(src) : constSource(src);
       if ("error" in r) { this.diagnostics.push(diag("B007", `${what}: .${slot}('${n}'): ${r.error}`, s.unit === "fn" ? `.${slot}("${n}", (x) => …)` : `.${slot}("${n}", "0.5")`, at, /** @type {{ src?: string, loc?: Loc }} */ (r).src !== undefined ? { lambda: { src: /** @type {string} */ (/** @type {any} */ (r).src), ...(/** @type {any} */ (r).loc ? { loc: /** @type {any} */ (r).loc } : {}) } } : {})); return; }
-      call = { slot, args: [n, r.src], loc: at.loc, file: at.file, found: found() };
+      call = { slot, args: [n, r.src], loc: at.loc, file: at.file, ...(at.after ? { after: at.after } : {}), found: found() };
       this.sources.push({ ast: r.ast, src: r.src, what: `the ${s.unit === "fn" ? "helper" : "constant"} '${n}'`, at });
       if (s.unit === "fn" && typeof src === "function") this.handed.push(r.src);
     } else {
@@ -339,19 +348,32 @@ class Program {
         this.diagnostics.push(diag("B004", `${what}, .${slot}: '${args[0]}' cannot name a param: runtimes and test libraries probe it on every object, so ${via}.${args[0]} would not read the param`, `rename the param, .${slot}("${args[0]}Value", …)`, at, { arg: 0 }));
       }
       specs.forEach((sp, i) => { if (sp[TAG] === "name" && typeof m.args[i] === "string") this.declare(/** @type {T.NameTag} */ (sp), inst, /** @type {string} */ (m.args[i]), at); else if (sp[TAG] === "name" && i < args.length) this.diagnostics.push(diag("B004", `${what}, .${slot}: argument ${i + 1} must be a name (a string), not ${typeof args[i]}`, `.${slot}("name", …)`, at)); });
-      call = { slot, args: m.args, loc: at.loc, file: at.file, found: m.found };
+      call = { slot, args: m.args, loc: at.loc, file: at.file, ...(at.after ? { after: at.after } : {}), found: m.found };
       this.track(call, at);
     }
     inst.calls.push(call);
-    if (!this.diagnostics.slice(before).some((d) => d.severity === "error") && typeof s.check === "function") {
+    this.checkCall(inst, call, at, before);
+  }
+
+  /**
+   * The checks a call's arguments meet once they fit the slot's shapes: the slot's own `check`, and a param
+   * declaration's fit to itself. Each runs only while nothing since `before` refused the call. A call made in the text
+   * and an argument override (sites.js's applyArgs) both come here, so an override meets the checks its text would.
+   * @param {Instance} inst @param {Call} call @param {CallSite} at @param {number} before  the diagnostics' length before the call
+   */
+  checkCall(inst, call, at, before) {
+    const { slot } = call;
+    const s = inst.construct.def.slots[slot];
+    const refused = () => this.diagnostics.slice(before).some((d) => d.severity === "error");
+    if (!refused() && typeof s.check === "function") {
       s.check({ slot, args: call.args }, this.context(at, call.args, this.record()));
     }
     // A param's declared value is held to its own declaration, as run() holds a host value; a Dialect's check
     // that refused the call already (fields' F001 for a value outside its range) says it more precisely.
     const [n, decl] = call.args;
-    if (inst === this.root && slot === this.paramSlot() && decl !== null && typeof decl === "object" && !this.diagnostics.slice(before).some((d) => d.severity === "error")) {
+    if (inst === this.root && slot === this.paramSlot() && decl !== null && typeof decl === "object" && !refused()) {
       const why = misfit(/** @type {Record<string, unknown>} */ (decl).value, /** @type {Record<string, unknown>} */ (decl));
-      if (why) this.diagnostics.push(diag("B004", `${what}, .${slot}: '${n}' ${why}, the value its declaration gives it`, "make the declared value fit its own declaration: a finite number, inside min..max, one of options", at, { arg: 1 }));
+      if (why) this.diagnostics.push(diag("B004", `${inst.construct.name} '${instanceName(inst)}', .${slot}: '${n}' ${why}, the value its declaration gives it`, "make the declared value fit its own declaration: a finite number, inside min..max, one of options", at, { arg: 1 }));
     }
   }
 
@@ -629,7 +651,7 @@ class Program {
         const owner = i;
         if (c.def.slots && Object.hasOwn(c.def.slots, prop)) return (/** @type {unknown[]} */ ...args) => { program.call(owner, prop, args); return owner === inst ? proxy : program.builder(owner); };
         const child = c.children.find((x) => x.name === prop);
-        if (child) return (/** @type {unknown[]} */ ...args) => program.open(child, owner, args, callSite());
+        if (child) return (/** @type {unknown[]} */ ...args) => program.open(child, owner, args, program.site());
       }
       return undefined;
     }

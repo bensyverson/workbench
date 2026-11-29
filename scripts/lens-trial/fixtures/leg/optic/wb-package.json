@@ -16,7 +16,7 @@
   "files": {
     "examples/double-gauss.js": "sha256-DNLi1kHspYuzplMeHaycwo0OhAkf6TyVwE9S532wp8w=",
     "examples/sonnar.js": "sha256-GY/mf0EoG3fcgX+j9tHlKIqOxZ12x191GKLVPRdzfJo=",
-    "optic.dialect.js": "sha256-tpI1CLM2vOCBEBjPXYIY097iNXMWumAOhNWc0nyLc6A=",
+    "optic.dialect.js": "sha256-4bxI7xMB2ykSNKQKY3nwMZuUWVE6rYh6BDWDCgAeMx4=",
     "optic.grammar.js": "sha256-4lfq0nA+aW/V03qTrI3MQXTvANbyqtr2QyFPiGhAeIA=",
     "optic.runtime.js": "sha256-nUaGjbzFH/GRx/9a1TPfp0SeQvm7ua4c0yREhjyDfxM=",
     "optic.ui.js": "sha256-/FS/0mh1uem/1rvPTaMjZHe1jOtbusxobDXELdBBFN4="
