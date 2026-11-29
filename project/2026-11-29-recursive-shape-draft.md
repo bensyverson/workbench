@@ -247,4 +247,10 @@ Passed over: D011 (a malformed shape). It would do, but these are the refusals a
 
 ## Rulings
 
-*None yet.*
+**Ben, 2026-11-29, session 15.** The integrator put the five questions to him with this recommendation: take the draft's answers on questions 2 to 5, and on question 1 build nothing until the paper dogfood of question 5 has run with both spellings of a tree in front of its legs (the nested literal, and option B's kit-generated call per named shape), since no blind designer wrote an object literal. Ben: "Yes, sounds good."
+
+1. **Question 1 is not settled yet.** The paper dogfood runs first, with both spellings. Its packet is [scripts/shape-dogfood](../scripts/shape-dogfood/README.md); what it shows decides between option A and option B, and Ben rules then.
+2. **A node inside a tree declares no name**, for now (question 2).
+3. **A kit ceiling of 64 with an optional `depth`** (question 3).
+4. **`D036`** for a shape that cannot stop (question 4).
+5. **A paper dogfood before the build** (question 5): two Sonnet legs and a Haiku leg, one of them a page of boxes.
