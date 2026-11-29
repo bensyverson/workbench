@@ -70,6 +70,8 @@ The two things every unconstrained leg chose are the two things the kit arms los
 
 - **The layout tree.** All three kit legs wrote a flat layout: Sonnet and Fable give every widget a name and have `.row(…)` and `.column(…)` name each other, with `.page("main")` choosing the root; Haiku gives a pane a side and one arrangement, and refuses two clients' nesting. All three give the same cause: the kit has no recursive data shape and no construct that nests in itself. Fable adds that it "would likely keep named panes anyway" (a did-you-mean for free, one line to alter), at the cost that "a page reads bottom-up".
 - **References.** In the js arm a program is a `const` and its knob is reached through it. In a single chain there is nowhere to bind a name, so the fluent and kit legs wrote `"lead.cutoff"`, each resolved by hand-written check code. Both Sonnet and Fable kit legs then had to require that a program is declared above the line that names it, which the kit's own `ref` does not require.
+> **Corrected 2026-11-29, same session, on rereading [the spike](2026-11-29-workbench-as-a-dialect-spike.md)'s correction of its rows 2 and 5:** "declared above the line that names it" was the legs' choice of text addresses and slot checks, not the API's limit. A `ref()` may sit inside a data shape and resolves forward there (`data({ part: ref("part"), name: "string" })`), so `{ program, member }` as data would have kept the kit's own B003 and forward references. No leg found that, and the first spike did not either: it is a gap in what `kit/API.md` teaches. What the API does lack is the second step: checking `member` against what the named program's package declares.
+
 - **The package's declarations.** No kit leg could read what a package declares. Sonnet and Haiku hand-copied a table into the language; Fable made each client restate it (`.uses("voice", { views, knobs, inputs, outputs })`). Each says nothing checks the copy against the real package. This is [the spike's](2026-11-29-workbench-as-a-dialect-spike.md) "Programs as argument values" wall, met from the other side.
 
 ## The gaps the kit legs reported
@@ -103,6 +105,10 @@ The integrator's reading, for Ben to rule on.
 1. **The workbench level can be a kit Dialect today.** Sonnet and Fable built one in under six minutes at difficulty 2, with 16 and 21 of their own refusal codes, each tried on a throwaway Program by their own account; Haiku built one at difficulty 3 with two clients partly fitting. Ease is not what the fork waits on, which agrees with [the trial](2026-11-29-workbench-trial-findings.md).
 2. **Ben's reason for the fork is borne out.** He said building it "may suggest ways we need to make Grammar or Dialect stronger". Three blind legs found eight gaps in one sitting, two of them the spike's, and the two largest (a recursive shape, a reference through a declared thing) are not the workbench's alone: any language with a tree in it, or with things that own named things, meets them.
 3. **The staging in the direction note should change.** Its stage 1 is the spike's five general gaps. The probe says a recursive shape and a `ref` through a declaration belong in it, since they decide whether the workbench language is a tree of values or a flat list of names, and that choice should be made, not inherited from what the API cannot say.
+
+## Ruled
+
+**Ruled 2026-11-29, session 15 (Ben): the fork goes ahead.** "Okay, let's go ahead on it." The grounds are his own, quoted in [the direction note](2026-11-29-workbench-in-workbench-direction.md), and [the design probe](2026-11-29-workbench-design-probe-findings.md) bore them out. The plan is [the workbench language plan](2026-11-29-workbench-language-plan.md). On point 3, the integrator's view that tree or flat should be chosen and not inherited: "I like your take on the decision between tree of values or flat list of names."
 
 ## What this does not show
 

@@ -8,7 +8,9 @@
 
 So the trial does not favor the Dialect, and by ruling 3 as written (the API grows "only if that leg favors the Dialect") the Definition API does not grow on this evidence. The trial also could not have shown a large difference: once a workbench is one file with parts as values and ports as handles, the two surfaces are nearly the same text, and the task sat at the ceiling for both models. What it does show is the other half of the question: **today's glue is not a burden to a small model.** Haiku composed five parts, eight wires, a rename, an anchored edge and a nested layout from the glue's README in under two minutes for four cents.
 
-**Recommendation:** do not grow the Definition API for the workbench level now. The case for it is no longer ease; it is the kit-side gain the spike measured (a site, an Argument address, overrides and write-back for every glue literal), and nothing needs that yet. Park the fork in the backlog with that as its trigger: a workbench that needs a glue literal edited from the page (a draggable splitter, a Grip on a stacked view's offset).
+> **Superseded 2026-11-29, session 15.** The recommendation below was made against the bar ruling 3 set (ease for a small model) and it stands as what this trial showed. Ben ruled the fork on other grounds: "Okay, let's go ahead on it." The grounds are his own, quoted in [the direction note](2026-11-29-workbench-in-workbench-direction.md), and [the design probe](2026-11-29-workbench-design-probe-findings.md) bore them out. The plan is [the workbench language plan](2026-11-29-workbench-language-plan.md).
+
+**Recommendation (superseded, above):** do not grow the Definition API for the workbench level now. The case for it is no longer ease; it is the kit-side gain the spike measured (a site, an Argument address, overrides and write-back for every glue literal), and nothing needs that yet. Park the fork in the backlog with that as its trigger: a workbench that needs a glue literal edited from the page (a draggable splitter, a Grip on a stacked view's offset).
 
 ## How to reproduce
 

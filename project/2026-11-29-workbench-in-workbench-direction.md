@@ -1,5 +1,7 @@
 # The workbench written in the workbench: a direction
 
+> **Ruled 2026-11-29, session 15 (Ben): the fork goes ahead.** "Okay, let's go ahead on it." The grounds are his own, quoted in [the direction note](2026-11-29-workbench-in-workbench-direction.md), and [the design probe](2026-11-29-workbench-design-probe-findings.md) bore them out. The plan is [the workbench language plan](2026-11-29-workbench-language-plan.md). Questions 2 and 3 at the end are still open.
+
 *2026-11-29, session 14. A discussion note, not a plan and not a ruling. It records what Ben said after [the workbench trial](2026-11-29-workbench-trial-findings.md) found no difference in ease between today's glue and the one-file workbench Program, and the integrator's reading of what it would take. Nothing here is built or filed. The integrator's judgments are marked as such; none was measured.*
 
 ## What Ben said
@@ -41,6 +43,8 @@ Three claims of rising reach. The integrator's view of each:
 
 ## A staging, if it goes ahead
 
+> **Changed 2026-11-29, session 15:** stage 1 gains a recursive data shape, and stage 2's design covers a reference to a member of a declared thing ([the probe's findings](2026-11-29-workbench-design-probe-findings.md)). The staging as planned and filed is in [the plan](2026-11-29-workbench-language-plan.md).
+
 Each stage stands alone. The integrator's proposal:
 
 1. The five general Definition API gaps the spike found.
@@ -51,6 +55,6 @@ Each stage stands alone. The integrator's proposal:
 
 ## Open with Ben
 
-1. Is the fork ruled: go ahead, on these grounds?
+1. ~~Is the fork ruled: go ahead, on these grounds?~~ **Ruled 2026-11-29, session 15: yes.** "Okay, let's go ahead on it."
 2. Does "defined entirely in the workbench DSL" mean composition, wiring and layout of tools whose pixels are web views (the reading above), or a language for the tools' own interface?
 3. In a workbench for workbench designs, does the design play live inside the page?
