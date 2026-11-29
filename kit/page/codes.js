@@ -24,7 +24,7 @@ export const PAGE_CODES = Object.freeze({
  * contract is a prototype beside the canvas stage: a host that mounts views lists them (kit/page/host).
  */
 export const PAGE_VIEW_CODES = Object.freeze({
-  H015: "A view failed: its module did not load or did not define its element, its element threw when it was set a snapshot, or its stack could not be placed; it is listed once, the part is shown by its text until the next rebuild, and the run goes on",
+  H015: "A view failed: its module did not load or did not define its element, its element threw when it was set a snapshot, its snapshot could not be built, or its stack could not be placed; it is listed once, the part is shown by its text until the next rebuild, and the run goes on",
   H016: "A view's read failed: it did not lower (the message carries its code) or it threw; its value in the snapshot is { error }, listed once",
 });
 

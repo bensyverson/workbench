@@ -144,7 +144,8 @@ export function uiDiagnostics(loaded) {
   for (const part of /** @type {any[]} */ (loaded.composed?.parts ?? [])) {
     const pkg = loaded.packages.find((p) => p.name === part.dialect);
     const ui = pkg?.loaded.ui;
-    if (!pkg || !ui || part.record === null || typeof part.record !== "object") continue;
+    // only a UI with views is compiled here: a workbench with none loads exactly as it did before views
+    if (!pkg || !ui || !Object.keys(ui.views ?? {}).length || part.record === null || typeof part.record !== "object") continue;
     /** @type {any[]} */
     let diagnostics;
     try { diagnostics = ui.compile(part.record).diagnostics; } catch (e) { found.push(hostDiagnostic(`package ${pkg.label}`, { code: "LOAD", severity: "error", message: `part ${part.name}: its UI could not be compiled: ${message(e)}`, file: entryUI(pkg) })); continue; }

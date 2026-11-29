@@ -11,6 +11,8 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../../../../scripts/pkg/dir.js";
 import { loadWorkbench, loadPreset, reloadText, uiDiagnostics } from "../load.js";
+import { createSession } from "../session.js";
+import { fakeContext, frames } from "../../fixtures/bench.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
 const env = {
@@ -84,4 +86,40 @@ test("a UI diagnostic at a part of a package loaded twice is listed once per par
   const loaded = await loadWorkbench(f, env);
   const parts = new Set(ui(loaded).map((d) => /^part (\S+):/.exec(d.message)?.[1]));
   assert.deepEqual([...parts].sort(), ["more", "plot"], JSON.stringify(loaded.diagnostics));
+});
+
+test("a Grip whose axis does not lower for the Program is drawn disabled (H011): no view loses its snapshot for it", async () => {
+  // found in review (leaf CGrcbD): the Grip's `axis` was read outside the try that makes a failed `at` or `to` a disabled
+  // Grip, so page.grips() threw, and with it every framed view's snapshot, the other package's included
+  const from = 'grips: { move: { each: "dots", kind: "translate", at: (d) => [d.x, d.y], to: (d) => d.at, label: "position" } },';
+  const to = 'grips: { move: { each: "dots", kind: "length", at: (d) => [d.x, d.y], axis: (d, s, $) => [$.gain, 0], to: (d) => d.radius, label: "radius" } },';
+  const loaded = await loadWorkbench(fixture(from, to), env);
+  assert.ok(loaded.composed);
+  const f = frames();
+  const session = createSession(loaded, { context: fakeContext(), requestFrame: f.requestFrame });
+  session.start(); f.tick(0); f.tick(16);
+  const grips = session.page.grips();
+  assert.equal(grips.length, 2);
+  for (const g of grips) { assert.equal(g.disabled?.code, "H011"); assert.match(g.disabled.message, /L002/); }
+  assert.deepEqual(session.viewSnapshot("plot", "field").grips.map((g) => [g.id, g.index, g.disabled]), [["move", 0, true], ["move", 1, true]]);
+  assert.ok(session.viewSnapshot("note", "label"), "another part's view is untouched");
+  assert.deepEqual(session.viewEvent("plot", "wb-grip", { grip: "move", index: 0, at: [1, 1] }).map((d) => d.code), ["H011"]);
+  // what must still work: the fixture's own Grip is enabled
+  const fine = createSession(await loadWorkbench(fixture(), env), { context: fakeContext(), requestFrame: frames().requestFrame });
+  assert.deepEqual(fine.page.grips().map((g) => g.disabled), [null, null]);
+});
+
+test("a UI that declares no view is not compiled at load: a workbench with no views loads as it did before views", () => {
+  // found in review (leaf CGrcbD): uiDiagnostics compiled every part's UI to find its views' reads, so a viewless
+  // workbench paid a second compile on every build, and one whose compile threw gained a LOAD error it never had
+  let compiles = 0;
+  const viewless = { views: {}, compile() { compiles += 1; throw new Error("not this UI's business at load"); } };
+  const loaded = { packages: [{ name: "plain", label: "plain", files: {}, loaded: { ui: viewless } }], composed: { parts: [{ name: "p", dialect: "plain", record: {} }] } };
+  assert.deepEqual(uiDiagnostics(loaded), []);
+  assert.equal(compiles, 0);
+  // what must still be listed: a UI with a view is compiled, and its throw is said
+  const viewed = { ...viewless, views: { v: { element: "plain-v", module: "./v.js" } } };
+  const found = uiDiagnostics({ ...loaded, packages: [{ ...loaded.packages[0], loaded: { ui: viewed } }] });
+  assert.deepEqual(found.map((d) => d.code), ["LOAD"]);
+  assert.equal(compiles, 1);
 });

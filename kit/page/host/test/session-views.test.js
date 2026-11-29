@@ -95,6 +95,18 @@ test("wb-control from a view: checked against the Control, stamped from the DOM 
   assert.deepEqual(b.session.viewEvent("plot", "wb-control", { control: "poke", value: { value: "hard" } }).map((d) => d.code), ["N012"]);
 });
 
+test("a wb-control whose time is not a finite number is stamped at receipt, and later inputs still land", async () => {
+  // a view that computes its time wrongly (a timeStamp minus undefined) must not poison the page's stamps
+  for (const time of [NaN, Infinity, -Infinity]) {
+    const b = await fixture();
+    assert.deepEqual(b.session.viewEvent("plot", "wb-control", { control: "poke", value: { value: 1 }, time }), [], String(time));
+    assert.deepEqual(b.session.viewEvent("plot", "wb-control", { control: "poke", value: { value: 2 } }), [], `after ${time}`);
+    for (const e of b.log("control")) assert.ok(Number.isFinite(seconds(e.T)), `a logged T is ${e.T}`);
+    b.f.tick(100); b.f.tick(300);
+    assert.equal(b.session.viewSnapshot("plot", "field").state.poked, 3, String(time));
+  }
+});
+
 test("wb-edit and wb-param from a view are its own part's, whatever the page shows", async () => {
   const b = await fixture();
   assert.equal(b.loaded.composed.show, null);
@@ -209,6 +221,50 @@ test("a view that throws is listed once with H015, and its part falls back to it
   feed.fail({ part: "note", view: "label" }, "its module did not load");
   assert.deepEqual(said.map((r) => r.code), ["H015", "H015"]);
   assert.equal(feed.failed({ part: "note", view: "label" }), true);
+});
+
+test("a snapshot that cannot be built is the view's failure (H015, its text), never a throw out of the frame", async () => {
+  const b = await fixture();
+  let broken = true;
+  const said = [], got = [];
+  // the session's own throw: something a snapshot is built from threw for this Program
+  const session = { ...b.session, viewSnapshot: (part, view) => { if (view === "field" && broken) throw new Error("the UI did not compile"); return b.session.viewSnapshot(part, view); } };
+  const feed = createViewFeed({ session, views: placedViews(b.session.layout), report: (r) => said.push(r), deliver: (v) => got.push(`${v.part}.${v.view}`) });
+  assert.doesNotThrow(() => feed.flush());
+  assert.deepEqual(got, ["note.label", "plot.table"], "the other views are still set");
+  assert.deepEqual(said.map((r) => r.code), ["H015"]);
+  assert.match(said[0].message, /plot\.view\.field could not be handed a snapshot: the UI did not compile/);
+  assert.doesNotMatch(said[0].fix ?? "", /setter/, "the element did nothing wrong");
+  assert.equal(feed.failed({ part: "plot", view: "field" }), true);
+  feed.flush();
+  assert.equal(said.length, 1);
+  // not dropped to text for good: the part's next rebuild is another chance
+  broken = false;
+  assert.deepEqual(b.session.viewEvent("plot", "wb-edit", { to: "arg.plot.dot#0:0.r", value: 7 }), []);
+  b.f.tick(120);
+  feed.flush();
+  assert.equal(feed.failed({ part: "plot", view: "field" }), false);
+  assert.ok(got.includes("plot.field"));
+});
+
+test("a view with no element (its module never loaded) stays failed past a rebuild, so its place keeps showing the part's text as it is now", async () => {
+  const b = await fixture();
+  const said = [];
+  const mounted = new Set(["plot.table", "note.label"]);
+  const feed = createViewFeed({ session: b.session, views: placedViews(b.session.layout), report: (r) => said.push(r), deliver: () => {}, ready: (v) => mounted.has(`${v.part}.${v.view}`) });
+  feed.fail({ part: "plot", view: "field" }, "has a module, ./dots-field.js, that did not load");
+  feed.flush();
+  assert.equal(feed.failed({ part: "plot", view: "field" }), true);
+  assert.deepEqual(b.session.viewEvent("plot", "wb-edit", { to: "arg.plot.dot#0:0.r", value: 7 }), []);
+  b.f.tick(48);
+  feed.flush();
+  assert.equal(feed.failed({ part: "plot", view: "field" }), true, "a rebuild cannot give a chance to an element that does not exist");
+  assert.match(feed.text({ part: "plot", view: "field" }), /dot 0: r 7/);
+  assert.equal(said.length, 1);
+  // a view that is only still loading was never failed, and is not made so
+  mounted.delete("plot.table");
+  feed.flush();
+  assert.equal(feed.failed({ part: "plot", view: "table" }), false);
 });
 
 test("a read that fails is an error at its key, listed once with H016", async () => {

@@ -344,12 +344,18 @@ function recordFor(c) {
 
 /**
  * Plays each Control the page lists, each on a fresh session: its record moved away from the start, then a second.
+ * In view mode "changed" is against a page nobody played, at the same instant: what a view is handed holds the part's
+ * whole state, which may change by itself (a clock, a counter). The draw mode compares the picture with itself a
+ * second earlier, as the 2026-11-29 run did.
  * @param {Mode} mode @param {any} loaded @param {string} part  the part whose picture is compared
  * @returns {Array<{ name: string, kind: string, changed: boolean, skipped?: string }>}
  */
 function playControls(mode, loaded, part) {
   const probe = drivenSession(loaded);
   const list = probe.session.page.controls();
+  /** @type {string | null} */
+  let unplayed = null;
+  if (mode === "view") { probe.frames(2 * FPS); unplayed = pictureText(mode, probe.session, part); }
   probe.session.stop();
   return list.map((/** @type {any} */ c) => {
     const record = recordFor(c);
@@ -359,7 +365,7 @@ function playControls(mode, loaded, part) {
     const before = pictureText(mode, session, part);
     const refused = session.control(c.name, record, c.to ? { phase: "preview" } : {});
     frames(FPS);
-    const changed = pictureText(mode, session, part) !== before;
+    const changed = pictureText(mode, session, part) !== (unplayed ?? before);
     session.stop();
     return { name: c.name, kind: c.kind, changed, ...(refused.length ? { skipped: refused.map((/** @type {any} */ r) => r.code).join(" ") } : {}) };
   });

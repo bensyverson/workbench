@@ -73,7 +73,8 @@ export function createElementEvents(s) {
      * One event a custom element dispatched (its `type` and `detail`): the refusals, empty when it was taken. `of` is
      * the part whose view sent it (the view contract); without it the event is the shown part's, as a stage's is. A
      * view's Control may be its part's own (keyed, or with `to`: `<part>.<control>` on the page), named as it declares it.
-     * A `time` in a wb-control's detail is the DOM time of the gesture that caused it, which the page stamps from.
+     * A `time` in a wb-control's detail is the DOM time of the gesture that caused it, which the page stamps from; one that
+     * is not a finite number is no time (a NaN stamp would stand before every later one), so it is stamped at receipt.
      * @param {string} type @param {any} detail @param {string} [of] @returns {Refusal[]}
      */
     handle(type, detail, of) {
@@ -83,7 +84,7 @@ export function createElementEvents(s) {
       if (type === "wb-control") {
         if (!s.controls().some((c) => c.name === d.control)) return [no("N013", `a custom element's wb-control names the Control ${JSON.stringify(d.control)}, which the page lacks: its Controls are ${s.controls().map((c) => c.name).join(", ") || "none"}`)];
         if (d.value === null || typeof d.value !== "object" || Array.isArray(d.value)) return [no("N012", `a custom element's wb-control ${d.control} sent ${JSON.stringify(d.value)}, and a Control's value is its record (an object)`)];
-        try { return s.control(d.control, d.value, { phase, ...(typeof d.time === "number" ? { timeStamp: d.time } : {}) }).map((x) => no(x.code, x.message)); } catch (e) {
+        try { return s.control(d.control, d.value, { phase, ...(Number.isFinite(d.time) ? { timeStamp: d.time } : {}) }).map((x) => no(x.code, x.message)); } catch (e) {
           const m = messageOf(e);
           const code = /^H01[12] /.test(m) ? m.slice(0, 4) : "N012";
           return [no(code, `a custom element's wb-control ${d.control}: ${code === "N012" ? m : m.slice(5)}`)];

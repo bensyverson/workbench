@@ -67,8 +67,9 @@ export function createGripDesk(seams) {
           const args = typeof g.each === "string" ? [item, state, params] : [state, params];
           /** @param {string} key */
           const at = (key) => (g[key] === undefined ? undefined : /** @type {number[]} */ (c.value(`grips.${name}.${key}`, ...args)));
-          let to, where, disabled = null;
-          try { to = /** @type {string} */ (c.value(`grips.${name}.to`, ...args)); where = /** @type {number[]} */ (at("at")); } catch (e) { disabled = { code: "H011", message: messageOf(e) }; }
+          let to, where, axis, center, disabled = null;
+          // every lambda of the Grip inside the try: one that does not lower for this Program disables the Grip, and never throws out of the list
+          try { to = /** @type {string} */ (c.value(`grips.${name}.to`, ...args)); where = /** @type {number[]} */ (at("at")); axis = at("axis"); center = at("center"); } catch (e) { disabled = { code: "H011", message: messageOf(e) }; }
           if (!disabled) disabled = writeProblem(cp.name, /** @type {string} */ (to));
           if (disabled) {
             const key = JSON.stringify([cp.name, name, index]);
@@ -83,7 +84,7 @@ export function createGripDesk(seams) {
               report(d);
             }
           }
-          out.push({ part: cp.name, grip: name, index, kind: g.kind, ...(g.label ? { label: g.label } : {}), at: where ? fromPart(where, edge) : [NaN, NaN], to: /** @type {string} */ (to), disabled, item, axis: at("axis"), center: at("center"), decl: g });
+          out.push({ part: cp.name, grip: name, index, kind: g.kind, ...(g.label ? { label: g.label } : {}), at: where ? fromPart(where, edge) : [NaN, NaN], to: /** @type {string} */ (to), disabled, item, axis, center, decl: g });
         });
       }
     }

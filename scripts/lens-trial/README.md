@@ -49,7 +49,7 @@ The package folder is loaded as the page loads it (kit/page/host's `loadOnePacka
 | T107 | no enabled Grip is on the stage |
 | T108 | dragging each enabled Grip 24 canvas pixels each way, in turn, changed neither the EFL nor the picture |
 | T109 | the UI declares fewer than two Controls (the task asks for the field and the aperture) |
-| T110 | fewer than two Controls changed the picture when played (a number moved three quarters of the way to the far end of its range, a toggle flipped, another choice, a vector at its max, a buttons Control's first button; other kinds are not played) |
+| T110 | fewer than two Controls changed the picture when played (in view mode, against a page nobody played at the same instant, since what a view is handed holds the whole state and a state may change by itself; a number moved three quarters of the way to the far end of its range, a toggle flipped, another choice, a vector at its max, a buttons Control's first button; other kinds are not played) |
 | T111 | no `workbench.js`, or it did not build |
 | T112 | no part of the glue is of the package's Dialect |
 | T113 | the glue's shown picture is empty after two seconds; in view mode, the glue places no view of the package |

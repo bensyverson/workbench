@@ -121,6 +121,21 @@ test("T109 and T110: one Control, which is not enough for the field and the aper
   assert.ok(c.includes("T109") && c.includes("T110"), c.join(" "));
 });
 
+/** The reference with a state that changes by itself: an `age` every step adds to (found in review, leaf CGrcbD). @param {string} d @param {string} step  the step's last line */
+function aging(d, step) {
+  replace(d, "optic/optic.dialect.js", 'efl: "f64", bfl: "f64",', 'age: "f64", efl: "f64", bfl: "f64",');
+  replace(d, "optic/optic.runtime.js", "init: (record) => traced(record, 10, 2),", "init: (record) => ({ ...traced(record, 10, 2), age: 0 }),");
+  replace(d, "optic/optic.runtime.js", "    return field === s.field && fnum === s.fnum ? s : traced(record, field, fnum);", step);
+}
+
+test("a state that changes by itself is not a Control's doing: dead Controls are T110 on a lens that ages", async () => {
+  // what a view is handed holds the whole state, so "it changed" must be against a page nobody played, not against a second earlier
+  const deaf = await codes(broken((d) => aging(d, "    return { ...s, age: s.age + 1 };")));
+  assert.ok(deaf.includes("T110"), deaf.join(" "));
+  // what must still pass: the same aging lens with live Controls and a Grip on the radius
+  assert.deepEqual(await codes(broken((d) => aging(d, "    return { ...(field === s.field && fnum === s.fnum ? s : traced(record, field, fnum)), age: s.age + 1 };"))), []);
+});
+
 test("T113: a glue that shows nothing places no view", async () => {
   const c = await codes(broken((d) => replace(d, "workbench.js", "    .show(lens);", ";")));
   assert.deepEqual(c, ["T113"]);

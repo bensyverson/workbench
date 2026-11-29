@@ -1,7 +1,8 @@
 // The views' feed (project/2026-11-29-view-contract-draft.md, "What a view receives"): each placed view is handed one
 // frozen snapshot whenever the shown instant changes (a step committed, a scrub, a rebuild, a preview, a pause), and
 // not otherwise; the host calls `flush` once a display frame. A view that throws never stops the run: it is listed
-// once (H015) and its part is shown by its text until the next rebuild gives the element another chance. No DOM here:
+// once (H015) and its part is shown by its text until the next rebuild gives the element another chance (a view with no
+// element, its module never loaded, has none to give one to and stays as text). No DOM here:
 // the session and the delivery come in as functions, so Node tests drive it.
 
 import { ELEMENT_EVENTS } from "./element-events.js";
@@ -46,31 +47,42 @@ export function createViewFeed(o) {
   /** The failures said, so one that repeats on every rebuild of a drag is one diagnostic. */
   const said = new Set();
 
-  /** @param {ViewRef} v @param {string} why */
-  function fail(v, why) {
+  /** What the element's author can do about a throw of the element's own. */
+  const SETTER_FIX = "a view maps its snapshot to the page and decides nothing: make its snapshot setter total";
+  /** @param {ViewRef} v @param {string} why @param {string} [fix] */
+  function fail(v, why, fix = SETTER_FIX) {
     const k = keyOf(v);
     failedAt.set(k, session.recordOf(v.part));
     last.delete(k);
     const message = `${k} ${why}; part ${v.part} is shown by its text until its next rebuild, and the run goes on`;
     if (said.has(message)) return;
     said.add(message);
-    report({ code: "H015", severity: "error", message, fix: "a view maps its snapshot to the page and decides nothing: make its snapshot setter total" });
+    report({ code: "H015", severity: "error", message, fix });
   }
+  /** Whether a view has no element to hand a snapshot to (still loading, or its module never loaded). @param {ViewRef} v */
+  const unmounted = (v) => !!o.ready && !o.ready(v);
 
   return {
     /** Hands each view its snapshot when its shown instant changed since the last one it was handed. */
     flush() {
       for (const v of views) {
         const k = keyOf(v);
+        // a rebuild is another chance only for an element that exists: with none, the place goes on showing the text
+        if (unmounted(v)) continue;
         if (failedAt.has(k)) {
           if (failedAt.get(k) === session.recordOf(v.part)) continue;
           failedAt.delete(k);
         }
-        if (o.ready && !o.ready(v)) continue;
-        const now = session.viewInstant(v.part);
-        const was = last.get(k);
-        if (was && was.length === now.length && was.every((x, i) => x === now[i])) continue;
-        const snapshot = session.viewSnapshot(v.part, v.view);
+        /** @type {unknown[]} */
+        let now;
+        let snapshot;
+        // the session's own throw (something the snapshot is built from threw for this Program) is this view's failure, not the frame's
+        try {
+          now = session.viewInstant(v.part);
+          const was = last.get(k);
+          if (was && was.length === now.length && was.every((x, i) => x === now[i])) continue;
+          snapshot = session.viewSnapshot(v.part, v.view);
+        } catch (e) { fail(v, `could not be handed a snapshot: ${messageOf(e)}`, "see the message: something the snapshot is built from (the part's compiled UI, its Grips, its frames) threw for this Program"); continue; }
         if (!snapshot) continue;
         last.set(k, now);
         try { deliver(v, snapshot); } catch (e) { fail(v, `threw when it was set a snapshot: ${messageOf(e)}`); }
@@ -78,8 +90,8 @@ export function createViewFeed(o) {
     },
     /** A failure the host found itself: a module that did not load, an element that is not defined. @param {ViewRef} v @param {string} why */
     fail,
-    /** Whether a view failed and its part has not been rebuilt since. @param {ViewRef} v */
-    failed: (v) => failedAt.has(keyOf(v)) && failedAt.get(keyOf(v)) === session.recordOf(v.part),
+    /** Whether a view failed and its part has not been rebuilt since, or it failed and has no element to try again with. @param {ViewRef} v */
+    failed: (v) => failedAt.has(keyOf(v)) && (failedAt.get(keyOf(v)) === session.recordOf(v.part) || unmounted(v)),
     /** The text a failed view's place shows: its part's text view. @param {ViewRef} v */
     text: (v) => session.partText(v.part),
   };
