@@ -1,5 +1,11 @@
 # M4 trial: two Dialects from separate sessions, composed
 
+> **Frozen 2026-11-29** by [the view-is-the-web deletion plan](../../project/2026-11-29-view-is-the-web-deletion-plan.md): this trial's game has a Draw output, a canvas stage and a layer, all being deleted from the kit. Its records (`runs/`, `massaged/`) are untouched.
+>
+> - **Last commit at which its tests passed:** `de27674a564442762601535e0c4b15dead7d7158` (the whole suite green, 4,013 tests). To run it again: `git checkout de27674a564442762601535e0c4b15dead7d7158`, then `npm test` (or `node --test scripts/m4-trial/test scripts/m4-trial/tests-dogfood/test`).
+> - **Removed:** `test/check.test.js` (14), `test/layer.test.js` (17), `tests-dogfood/test/tests-dogfood.test.js` (4), 35 tests in all, and `checker/layer-leg.js` (it called `pageView`). `check.js` lost its `--role layer` and its import of `layer-leg.js`; `run.sh layer` and `layer-docs.js` stay as written, but `run.sh layer` now sets up a leg that `check.js` cannot check. The Trap in kit/compose/README.md that named `test/layer.test.js` went with it.
+> - `run.sh` and `docs/` are left as they were. The table below describes the harness as it was.
+
 M4's closing dogfood trial (leaf `IhJ35P`), the M4 pattern as Ben put it on 2026-11-24: "I have a DSL at bensyverson/mydsl and one on disk; use both to do XYZ". A relay of three blind `claude -p` sessions on the real kit, with no stand-ins: a **game author** writes, from scratch, a grid game Dialect package of their own design (a Draw output, a defineUI Draw stage, a PNG data file, the page's pad as an Event input); a **score author**, in a separate session and without seeing the game, writes a score-and-timer Dialect package; a **composer**, given both hand-ins as their authors left them, writes the glue (and a root package to layer the two pictures) for one stated task, a timed game on the workbench page. The findings are in [project/2026-11-26-m4-trial-findings.md](../../project/2026-11-26-m4-trial-findings.md).
 
 Modeled on the draw-list trial ([scripts/draw-trial](../draw-trial/README.md)): the same run.sh guards, brief shape, exit codes and record layout. Unlike it, the documents an agent gets are the kit's own (`kit/START.md`, `kit/API.md` and the pages they point an author to), not a trial packet, and the checker is the workbench page's own loader on the real kit.

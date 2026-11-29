@@ -250,7 +250,7 @@ export async function checkCompose(dir, given) {
 
 /**
  * The compose leg's play: the pad script on one page, nothing on another, then T025, T011, T026 and the run's own
- * diagnostics. Shared with the layer dogfood's checker (layer-leg.js).
+ * diagnostics.
  * @param {{ composed: any, runtimes: any[], packages: any[] }} built @param {string[]} scoreParts
  * @returns {Promise<Diagnostic[]>}
  */

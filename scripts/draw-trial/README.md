@@ -1,5 +1,11 @@
 # Draw-list paper trial
 
+> **Frozen 2026-11-29** by [the view-is-the-web deletion plan](../../project/2026-11-29-view-is-the-web-deletion-plan.md): the kit's Draw lists, layers and canvas stage are being deleted, and this harness's subject is that path. Its records (`runs/`, `massaged/`) are untouched.
+>
+> - **Last commit at which its tests passed:** `de27674a564442762601535e0c4b15dead7d7158` (the whole suite green, 4,013 tests). To run it again: `git checkout de27674a564442762601535e0c4b15dead7d7158`, then `npm test` (or `node --test scripts/draw-trial/test`).
+> - **Removed:** all of `test/` (35 tests): `accept.test.js` (1; the real kit's Draw build and `pageView`), `legs.test.js` (14; every case runs `check.js` on the real kit, which loads the Draw seam), `builders.test.js` (6), `ops.test.js` (8) and `render.test.js` (6). The last three test the checker's own emulation of draw lists and imported nothing of kit/draw; they were retired with the rest because nothing live depends on them and a half-frozen harness reads as a live one. The checker files (`checker/`, `check.js`) stay, untested.
+> - `run.sh` and `docs/` are left as they were.
+
 The dogfood trial of the ruled draw-list draft ([project/2026-11-26-draw-list-draft.md](../../project/2026-11-26-draw-list-draft.md), "Next"), before `Draw` is built (leaf `e3qYus`). A relay of three blind sessions: a **maze author** gives the maze package (entity-shaped) a `Draw` output built one op per item; a **particles author** gives particles (Canvas-shaped) one built with a pen; a **composer**, on their hand-ins, writes a **root package** whose `Draw` inputs take both pictures and whose `Draw` output layers them with a HUD, and a glue program that wires and shows it. The findings are in [project/2026-11-26-draw-list-trial-findings.md](../../project/2026-11-26-draw-list-trial-findings.md).
 
 It is a **paper trial**: `Draw` does not exist in the kit, so the checker emulates it from the packet's `draw.md`, on the real kit for everything else. It reuses the seams relay harness ([scripts/seams-trial/](../seams-trial/README.md)): its run.sh guards, its placeholder `seams.md`, `runtime.md` and `packaging.md`, its package checks and G codes, its loader, D-pad and run helpers, and its `summary.js`.

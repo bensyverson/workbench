@@ -10,15 +10,15 @@ import { fileURLToPath } from "node:url";
 import { checkPackageDir } from "../checker/index.js";
 import { hashDir } from "../../pkg/dir.js";
 
-const MAZE = fileURLToPath(new URL("../../draw-trial/massaged/2026-11-26-compose/maze", import.meta.url));
-const RIGHT = { up: false, down: false, left: false, right: true };
-const WALK = { name: "pad-walks-right", example: "examples/01.js", inputs: [{ T: 0.5, in: "pad", value: RIGHT }], expect: [{ at: 0.25, state: { "player.x": 1 } }, { at: 1, state: { "player.x": 6 } }] };
+const DOTS = fileURLToPath(new URL("../../../examples/views/dots", import.meta.url));
+const POKE = { value: 3 };
+const WALK = { name: "poke-counts", example: "examples/two.js", inputs: [{ T: 0.5, in: "poke", value: POKE }], expect: [{ at: 0.25, state: { poked: 0 } }, { at: 1, state: { poked: 3 } }] };
 
-/** The maze package with these tests in its manifest, checked. @param {any[] | null} tests */
+/** The dots package with these tests in its manifest, checked. @param {any[] | null} tests */
 async function check(tests) {
   const dir = mkdtempSync(join(tmpdir(), "ceE4ib-"));
   try {
-    cpSync(MAZE, dir, { recursive: true });
+    cpSync(DOTS, dir, { recursive: true });
     const path = join(dir, "wb-package.json");
     const manifest = JSON.parse(readFileSync(path, "utf8"));
     if (tests) manifest.tests = tests;
@@ -41,15 +41,15 @@ test("a package whose tests pass is clean, and its record counts them", async ()
 });
 
 test("a failing test is H006, naming the test, in the manifest, and is counted as run and not passed", async () => {
-  const r = await check([{ ...WALK, expect: [{ at: 1, state: { "player.x": 7 } }] }]);
+  const r = await check([{ ...WALK, expect: [{ at: 1, state: { poked: 7 } }] }]);
   assert.deepEqual(r.diagnostics.map((d) => d.code), ["H006"]);
-  assert.match(r.diagnostics[0].message, /pad-walks-right/);
+  assert.match(r.diagnostics[0].message, /poke-counts/);
   assert.equal(r.diagnostics[0].file, "wb-package.json");
   assert.deepEqual(r.tests, { run: 1, passed: 0 });
 });
 
 test("a test naming an input the Dialect lacks is K020, and no test runs", async () => {
-  const r = await check([WALK, { ...WALK, name: "other", inputs: [{ T: 1, in: "dpad", value: RIGHT }] }]);
+  const r = await check([WALK, { ...WALK, name: "other", inputs: [{ T: 1, in: "pad", value: POKE }] }]);
   assert.deepEqual(r.diagnostics.map((d) => d.code), ["K020"]);
   assert.deepEqual(r.tests, { run: 0, passed: 0 });
 });

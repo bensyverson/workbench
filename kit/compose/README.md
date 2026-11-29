@@ -380,4 +380,4 @@ Not designed here; each is where the anchor would touch a gap the feasibility fi
 
 ## Traps
 
-- **`npm test` fails after this README repeats the heading of the Layers subsection the M4 trial strips** → `scripts/m4-trial/test/layer.test.js` asserts a leg's copy lacks it; never quote that heading elsewhere, and add the heading of any new section holding the trial answer to `scripts/m4-trial/layer-docs.js`. (confirmed 2026-11-27)
+None yet.
