@@ -202,7 +202,9 @@ Ben's question: does a DSL need device capabilities in the loop, so a person des
 
 **What this stage does about it:** the contract above already fits (a device's view is a view; its framebuffer arrives in the snapshot's `outputs`). The Game Boy renderer profile retires with Draw, so its limit checks are gone until a device package is built; that goes in the backlog, un-parked when a device workbench is scheduled.
 
-## Clocks (designed, not built)
+## Clocks (display and none are built; audio is designed only)
+
+> **Corrected 2026-11-29, leaf `y0oBwd`.** This section's title said "designed, not built", its second paragraph said "Only display exists, and this stage builds no other", and ruling 4 below said display stays the one clock source. All three are overturned for **none**, by Ben's later ruling the same day ([the workbench-as-a-Dialect spike](2026-11-29-workbench-as-a-dialect-spike.md), Rulings 1: the clock source goes into the composed record now). A glue declares `.clock("display")` or `.clock("none")`, the composed record carries it as `clock` (display when the glue declares none), and kit/run and the page read it there: with none, no frame is logged and the run steps only at its instant at 0 and at each input. A part that must tick beside `.clock("none")` is S123 (N016 in kit/run). **Audio is still designed only**: `.clock("audio")` is refused by name (S122). The record: [kit/compose](../kit/compose/README.md), "The clock source".
 
 A workbench's run has one clock source, declared in the glue: **display** (today's: `requestAnimationFrame`, frames logged), **audio** (the audio device's clock drives block steps; samples are a derived output and never in the replay; the backlog's audio runner), or **none** (the run steps only when an input arrives; Lens Bench, Grotesk and Page Layout have nothing to animate).
 
@@ -279,6 +281,7 @@ The integrator put the recommendations to Ben in session as one message: no kit 
 2. **The M4 UI decision changes**: a web view is a package's primary view, `text(state)` stays required, and the tile DSL shrinks to readouts with one layout for placement. [The decision](2026-11-25-m4-ui-decision.md) carries a marked correction.
 3. **Devices are designed only.** The Game Boy limit checks are lost until a device package is built (backlog).
 4. **Clocks are designed only**: display stays the one clock source.
+   > **Corrected 2026-11-29, leaf `y0oBwd`:** superseded for the clock source **none**, which is built (the spike's Rulings 1; "Clocks", above). Audio stays designed only.
 5. **The proof application is the reduced Virtual Camera**, glued to a Lens Bench package.
 6. **Zoom and pan are a view's own**, and the host's navigator retires. Asked separately; Ben: "That sounds good."
 

@@ -11,7 +11,7 @@ An agent works in its own git worktree under `.claude/worktrees/<name>`. A workt
 ## Traps
 
 - **A worktree's `npm run typecheck` fails: no `node_modules`** → link it with `ln -sfn` (not `ln -s`: a second plain `ln -s` follows the first link and writes a self-link into the main checkout's real folder). (confirmed 2026-11-27)
-- **A `*.test.js` probe kept under `local/` fails `npm test` and the commit** → `local/` is gitignored but still globbed: name kept probes `*.probe.js`, and extract an old `kit/` for comparison under the job's scratch directory. (confirmed 2026-11-26)
+- **A `*.test.js` probe kept under `local/` fails `npm test` and the commit** → `local/` is gitignored but still globbed: name kept probes `*.probe.js`, and extract an old `kit/` for comparison under the job's scratch directory. (confirmed 2026-11-29)
 - **Two parallel branches, each green, break each other once one tightens a contract** → before squashing a branch that refuses something new, grep the other branches' tests and fixtures for the pattern and run the suite on the combined tree. (confirmed 2026-11-26)
 - **`git reset --hard` on main loses the session's uncommitted job claims, notes and `done`** → drop a staged squash with `git restore --staged --worktree -- <its paths>`, or commit `.jobs/log` first. (confirmed 2026-11-26)
 - **A worktree agent's first `job claim` without `--db` writes to the worktree's tracked `.jobs/log`** → pass the main checkout's `--db` on every call; at integration check `git -C <worktree> status --porcelain .jobs` and delete any stray log file before the snapshot. (confirmed 2026-11-27)

@@ -2,7 +2,8 @@
 // names both sides. The numbers are the seams draft's table (S102, S257 added by the relay trial's checker; S115
 // and S205 by the 2026-11-26 rulings on cycles and renames; S116 by the queue-bound ruling; S117, S118, S207 and S208
 // by the rulings on a wire constant and a wire into a param; S404 by the layer ruling of 2026-11-27; S119 to S121 by
-// declared Controls, 2026-11-27; S119 narrowed to shared Controls by the part-qualified ruling, the same day).
+// declared Controls, 2026-11-27; S119 narrowed to shared Controls by the part-qualified ruling, the same day; S122 and
+// S123 by the clock source, 2026-11-29).
 
 /** Each code and what it means; the tests check that every one has a failing case. */
 export const COMPOSE_CODES = Object.freeze({
@@ -21,6 +22,8 @@ export const COMPOSE_CODES = Object.freeze({
   S119: "Two parts' UIs declare one shared Control name differently (both parts and both declarations named): one name is one Control on the page. A keyed Control (each) or one with to is its part's own, named <part>.<control> on the page, and never clashes (part-qualified Controls, 2026-11-27)",
   S120: "A warning, not an error: a part's UI declares a Control whose Event input nothing in the composition wires, so the person cannot play it",
   S121: "A warning, not an error: two different Controls of one composition bind one KeyboardEvent code; the first declared takes the key",
+  S122: "A clock that is not one: .clock of anything but \"display\" or \"none\" (audio is designed and not built, and is refused by name), or a second .clock call; a composition has one clock source, display when the glue declares none",
+  S123: "The glue declares .clock(\"none\") and a part must tick (its runtime's clock is a tick or a frame clock): a run with no clock steps only when an input arrives, so the part would never step on its own; one diagnostic per such part, naming it and its clock (checked when .check or .build is given the runtimes)",
   S201: "Seam kinds differ: an Event into a value input, a record into a scalar, a rate into a non-rate",
   S202: "A record field the consumer takes and the producer lacks, or one of another kind (names the field, both sides); a field the producer has and the consumer does not take is dropped on the wire, not an error",
   S203: "An enum the consumer does not accept",

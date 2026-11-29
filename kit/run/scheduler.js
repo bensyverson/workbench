@@ -27,6 +27,8 @@ import { checkedControl } from "./control-input.js";
 import { isLayerEntry, makeLayers, layerList, producersUnder } from "./layers.js";
 import { createPlanner } from "./replan.js";
 import { toQ } from "./seconds.js";
+import { clockSourceOf, tickProblem, takesFrames } from "./clock.js";
+import { CLOCK_DEFAULT } from "../compose/clock.js";
 
 /** @import { Q } from "../define/rational.js" */
 /** @import { Runtime } from "../define/runtime.js" */
@@ -41,7 +43,7 @@ import { toQ } from "./seconds.js";
 /**
  * What a run takes besides the composed record. `runtimes` match parts by Dialect name; `packages` give each part's
  * package content key (kit/package's) by name; `params` each part's param values; `inputs` the input log to run
- * (a replay, or a scripted run); `frames` is "nominal" (frame parts every 1/60 s: headless) or "display" (at the
+ * (a replay, or a scripted run); `frames` (read only when the composed record's `clock` is "display"; a run with clock "none" has no frames) is "nominal" (frame parts every 1/60 s: headless) or "display" (at the
  * log's frame entries: the real-time driver writes them); `build(part, params)` rebuilds a part whose build-time
  * param changed (the host runs its Program again); `dev` (default true) freezes state and checks each step twice.
  * @typedef {{ runtimes: Runtime[], packages?: Array<{ name: string, content?: string | null }>, params?: Record<string, Record<string, unknown>>, inputs?: Array<Record<string, any>>, seed?: number, dev?: boolean, frames?: "nominal" | "display", catchUp?: number, checkpointEvery?: number, taps?: string[], build?: (part: string, params: Record<string, unknown>) => Record<string, any> }} RunOptions
@@ -59,7 +61,10 @@ const PAGE_VIEW = Object.freeze({ state: null, revision: 1, part: null });
 export function createRun(composed, options) {
   const dev = options.dev ?? true;
   const seed = options.seed ?? 0;
-  const frames = options.frames ?? "nominal";
+  // what moves the run's time is the composed record's to say (clock.js); a run with no clock has no frames at all
+  const source = clockSourceOf(composed);
+  const clockSource = source.ok ? source.clock : CLOCK_DEFAULT;
+  const frames = takesFrames(clockSource) ? options.frames ?? "nominal" : "nominal";
   const catchUp = catchUpOf(options.catchUp);
   const every = (() => { try { return toQ(options.checkpointEvery ?? 1); } catch (e) { throw new Error(`checkpointEvery: ${/** @type {Error} */ (e).message}`); } })();
   if (every.n === 0) throw new Error("checkpointEvery is above 0: an interval of 0 would checkpoint at every instant forever");
@@ -91,6 +96,7 @@ export function createRun(composed, options) {
   const pointers = new Map(composed.parts.filter((cp) => cp.pointer).map((cp) => [cp.name, /** @type {Record<string, string>} */ (cp.pointer)]));
   /** @type {Array<{ code: string, message: string }>} */
   const refused = [];
+  if (!source.ok) refused.push({ code: "N007", message: source.message });
   if (!Array.isArray(composed.frames)) refused.push({ code: "N007", message: "the composed record has no `frames` list (kit/compose gives every record one, empty when the glue relates no frames), so a rebuild could not plan its glue edges again" });
   for (const w of composed.wires) {
     if (w.overflow !== undefined && w.overflow !== null && w.overflow !== "keepLast" && w.overflow !== "keepFirst") refused.push({ code: "N007", message: `wire ${w.from} → ${w.to}: overflow is ${JSON.stringify(w.overflow)}, not "keepLast" or "keepFirst"` });
@@ -109,6 +115,8 @@ export function createRun(composed, options) {
     const content = pkg?.content ?? null;
     const p = makePart({ name: cp.name, index, dialect: cp.dialect, runtime, record: cp.record, compiled, key: partKey({ package: content, record: cp.record }), content, seed, params: options.params?.[cp.name], files: filesOf(pkg) });
     if (typeof p === "string") { refused.push({ code: "N006", message: `part '${cp.name}' (${cp.dialect}): ${p}` }); return; }
+    const unclocked = tickProblem(clockSource, p, p.clock);
+    if (unclocked) { refused.push({ code: "N016", message: unclocked }); return; }
     parts.push(p);
   });
   const sized = composed.parts.filter((p) => !isLayerEntry(p)).map((p) => ({ name: p.name, dialect: p.dialect, record: p.record }));
@@ -258,6 +266,7 @@ export function createRun(composed, options) {
       if (lastT && cmp(e.T, lastT) <= 0) throw new Error(`an input stamped ${qText(e.T)} would change instants already run (the last ran at ${qText(lastT)})`);
       throw new Error(`an input stamped ${qText(e.T)} comes before one already applied, at ${qText(inputs[cursor - 1].T)} (the run is at ${qText(now)})`);
     }
+    if (e.kind === "frame" && !takesFrames(clockSource)) throw new RunError([{ code: "N016", message: `a frame input at ${qText(e.T)}, and the composed record's clock is "none": no display drives this run, which steps only when a control, in, pointer, param or rebuild input arrives, so it is not logged and the run is unchanged` }]);
     if (e.kind === "in" && byName.has(e.part ?? "")) {
       // the log holds its own copy; what does not fit, or has no queue to go to, is refused before it is logged
       e = checkedIn(e, /** @type {Part} */ (byName.get(/** @type {string} */ (e.part))), fed, qText);
@@ -392,8 +401,9 @@ export function createRun(composed, options) {
     const was = { key: p.key, revision: p.revision, record: p.record, kernels: p.compiled.sources };
     const compiled = compilePart(p.runtime, record);
     const clock = compiled.ok ? clockOf(p.runtime, record) : null;
-    if (!compiled.ok || !clock?.ok) {
-      const diags = !compiled.ok ? compiled.diagnostics : [{ code: "N006", message: `part '${p.name}' (${p.dialect}): ${/** @type {any} */ (clock).error}` }];
+    const unclocked = clock?.ok ? tickProblem(clockSource, p, clock.clock) : null;
+    if (!compiled.ok || !clock?.ok || unclocked) {
+      const diags = !compiled.ok ? compiled.diagnostics : unclocked ? [{ code: "N016", message: unclocked }] : [{ code: "N006", message: `part '${p.name}' (${p.dialect}): ${/** @type {any} */ (clock).error}` }];
       builds.push(buildEvent({ part: p.name, boundary, trigger, before: was, after: null, consumers, diagnostics: diags, input }));
       return;
     }
@@ -538,6 +548,8 @@ export function createRun(composed, options) {
     get T() { return now; },
     /** The time the run has reached, in seconds. */
     get seconds() { return toNumber(now); },
+    /** The run's clock source, the composed record's `clock`: "display" or "none" (kit/compose's CLOCKS). */
+    get clock() { return clockSource; },
     /**
      * A count that grows when a runUntil, advance, step or rewind moves the run's place, and never at an input: a
      * move of run.T with the count unchanged is an input's (inputNow's stamp), not a jump. A call that leaves the

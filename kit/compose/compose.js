@@ -1,5 +1,6 @@
 // compose(name): a glue program's composition. `.part(builder)`, `.frame(a, b, edge | "fit")`,
-// `.wire(out, in, { rename?, set?, delay?, overflow? })`, `.wire(out, <part>.param.<name>)` and `.show(part)` (or
+// `.wire(out, in, { rename?, set?, delay?, overflow? })`, `.wire(out, <part>.param.<name>)`, `.clock(<source>)` (the
+// run's clock source: clock.js) and `.show(part)` (or
 // `.show(<output>, <output>, ...)`, a layer named `layers`: layer.js; or `.show(<layout>)`, views in tabs, splits and
 // stacks: layout.js) record
 // calls with the glue's line; `.check(options)` gives every S diagnostic at once, `.build(options)` the composed
@@ -28,7 +29,10 @@ import { makeLayer, SHORTHAND } from "./layer.js";
  * The composed record: what the scheduler runs. Each wire's conversions, renames, delay, dropped fields, the
  * consumer's defaults it fills (`fill`, only when the producer's record lacks a defaulted field), its constants
  * (`set`) and (for an Event) the consumer's delivery are data. A param wire's `to` is `<part>.param.<name>`. The renderer profile `check`/`build` was given (resolved from its name) is `profile`; the glue's edges are `frames`.
- * @typedef {{ name: string, parts: Array<{ name: string, dialect: string, version?: string, record: Record<string, any>, layer?: { inputs: string[], max: number, frame: string }, controls?: Record<string, import("./page.js").PageControl>, pointer?: Record<string, string> }>, wires: Array<{ from: string, to: string, convert: Conversion[], rename: Record<string, string>, delay: boolean, overflow?: "keepLast" | "keepFirst", dropped: string[], fill?: Record<string, unknown>, set?: Record<string, unknown>, delivery?: import("../define/define.js").Delivery }>, frames: GlueFrame[], show: string | null, layout?: import("./layout.js").PlacedNode, view?: string, profile?: import("../draw/profiles.js").Profile }} Composed
+ * Two decisions a player of the record would otherwise make for itself are data here, which kit/run and a host read:
+ * `clock`, the run's clock source (the glue's `.clock`, display when it declares none: clock.js), and `viewControls`,
+ * the Controls each view may play (view-controls.js).
+ * @typedef {{ name: string, clock: import("./clock.js").ClockSource, viewControls: import("./view-controls.js").ViewControls, parts: Array<{ name: string, dialect: string, version?: string, record: Record<string, any>, layer?: { inputs: string[], max: number, frame: string }, controls?: Record<string, import("./page.js").PageControl>, pointer?: Record<string, string> }>, wires: Array<{ from: string, to: string, convert: Conversion[], rename: Record<string, string>, delay: boolean, overflow?: "keepLast" | "keepFirst", dropped: string[], fill?: Record<string, unknown>, set?: Record<string, unknown>, delivery?: import("../define/define.js").Delivery }>, frames: GlueFrame[], show: string | null, layout?: import("./layout.js").PlacedNode, view?: string, profile?: import("../draw/profiles.js").Profile }} Composed
  */
 /**
  * One glue `.frame` call that planned, in glue order: its two frames (`<part>.<frame>`), its line, the edge as written
@@ -44,7 +48,7 @@ import { makeLayer, SHORTHAND } from "./layer.js";
  * default 1/15).
  * @typedef {{ packages?: Array<{ name: string, version?: string, dialect?: unknown, ui?: unknown }>, build?: import("../define/define.js").BuildOptions, runtimes?: import("../define/runtime.js").Runtime[], catchUp?: number, profile?: import("../draw/profiles.js").Profile | string }} ComposeOptions
  */
-/** @typedef {{ kind: "part", value: unknown } | { kind: "frame", a: unknown, b: unknown, edge: unknown } | { kind: "wire", from: unknown, to: unknown, options: unknown } | { kind: "show", value: unknown }} GlueCall */
+/** @typedef {{ kind: "part", value: unknown } | { kind: "frame", a: unknown, b: unknown, edge: unknown } | { kind: "wire", from: unknown, to: unknown, options: unknown } | { kind: "show", value: unknown } | { kind: "clock", value: unknown }} GlueCall */
 
 /** A composition that does not build: every diagnostic. */
 export class ComposeError extends Error {
@@ -83,6 +87,8 @@ export function compose(name) {
     frame: (a, b, edge) => push({ kind: "frame", a, b, edge }),
     /** @param {unknown} from @param {unknown} to @param {unknown} [options] */
     wire: (from, to, options) => push({ kind: "wire", from, to, options }),
+    /** The run's clock source: "display" (the default) or "none" (the run steps only on input). Called at most once. @param {unknown} source */
+    clock: (source) => push({ kind: "clock", value: source }),
     /** A part or a layer; a layout of views (tabs, split, stack, or one `.view` handle); or two or more Draw outputs, bottom first, which make a layer named `layers`. @param {...unknown} shown */
     show: (...shown) => push({ kind: "show", value: shown.length === 1 ? shown[0] : makeLayer(SHORTHAND, shown, glueSite(), shown.length === 0 ? ".show()" : `.show(${shown.length} outputs)`) }),
     /** Every S diagnostic, and the parts' own. @param {ComposeOptions} [o] @returns {ComposeDiagnostic[]} */

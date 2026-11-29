@@ -11,6 +11,7 @@ import { drawCanvas } from "../draw/index.js";
 import { qText, toNumber } from "../define/rational.js";
 import { siteOf } from "../define/index.js";
 import { PAGE } from "../compose/page.js";
+import { CLOCKS } from "../compose/clock.js";
 import { uiFor } from "../compose/page.js";
 import { MAX_PAGE_DIAGNOSTICS } from "./codes.js";
 import { keyMap, keyState } from "./keys.js";
@@ -52,6 +53,11 @@ export function createPage(options) {
   const held = keyState(allControls, keys);
   const run = createRun(composed, { ...(options.run ?? {}), runtimes, packages, frames: "display" });
   const driver = createDriver(run);
+  /**
+   * Whether display frames move the run's time: the composed record's clock source says (`run.clock`), and the page
+   * assumes nothing. With clock "none" the frames the host gives still paint, and an input steps the run at once.
+   */
+  const driven = run.clock === CLOCKS.display;
   /** @type {PageDiagnostic[]} */
   const diagnostics = [];
   /** Adds a diagnostic, keeping the list to MAX_PAGE_DIAGNOSTICS (the oldest go, in place: hosts hold the array). @param {PageDiagnostic} d */
@@ -316,6 +322,8 @@ export function createPage(options) {
    * @param {Record<string, any>} e @param {{ timeStamp?: number }} [event]
    */
   const logInput = (e, event = {}) => {
+    // with no clock nothing maps a device time onto T, and no frame would reach a later stamp: the input makes its instant now
+    if (!driven) return logNow(e);
     const T = Math.max(typeof event.timeStamp === "number" ? stampOf(event.timeStamp) : afterNow(), latestNow());
     latest = T;
     return run.input({ ...e, T });
@@ -336,12 +344,12 @@ export function createPage(options) {
    * A device time (an event's timeStamp, in ms) as a stamp in seconds: mapped onto T through the last display frame,
    * never at or before the last instant run (then the first millisecond after it), never past the furthest the
    * following frame can reach (the run's catch-up cap past the last frame: a late frame callback runs capped), never
-   * before the latest stamp the page logged, and while paused the next instant.
+   * before the latest stamp the page logged, and while paused, or in a run with no clock (nothing maps wall time onto T), the next instant.
    * @param {number} ms
    */
   function stampOf(ms) {
     const after = Math.max(afterNow(), latestNow());
-    if (driver.paused || !lastFrame) return after;
+    if (driver.paused || !lastFrame || !driven) return after;
     const t = Math.round((lastFrame.T + (ms - lastFrame.ms) / 1000) * 1000) / 1000;
     const cap = toNumber(run.catchUp);
     const open = toNumber(run.lastFrame) + cap > toNumber(run.T);
@@ -461,7 +469,7 @@ export function createPage(options) {
     status() {
       const v = view();
       return {
-        T: now(), seconds: run.seconds, paused: driver.paused, halted, size, locked,
+        T: now(), seconds: run.seconds, clock: run.clock, paused: driver.paused, halted, size, locked,
         view: v ? { part: v.part, port: v.port, ops: v.list.length, check: v.check } : null,
         diagnostics: run.diagnostics, page: diagnostics,
       };

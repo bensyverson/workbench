@@ -90,7 +90,7 @@ export function createViewStage(o) {
         el.addEventListener(type, (/** @type {any} */ ev) => {
           if (!o.live()) return;
           // a throw of the session's own is listed, never an uncaught error of the page
-          try { o.listed(session.viewEvent(leaf.part, type, ev.detail)); } catch (e) { o.listed([{ code: "H015", severity: "error", message: `${keyOf(leaf)}'s ${type} threw in the host, and was dropped: ${e instanceof Error ? e.message : e}` }]); }
+          try { o.listed(session.viewEvent(leaf.part, type, ev.detail, leaf.view)); } catch (e) { o.listed([{ code: "H015", severity: "error", message: `${keyOf(leaf)}'s ${type} threw in the host, and was dropped: ${e instanceof Error ? e.message : e}` }]); }
         });
       }
       entry.el = el;

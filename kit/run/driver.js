@@ -10,6 +10,7 @@
 import { q, add, cmp, sub, toNumber } from "../define/rational.js";
 import { MIN_FRAME, NOMINAL_FRAME } from "../compose/queues.js";
 import { afterMs } from "./log.js";
+import { takesFrames } from "./clock.js";
 
 /** The nearest millisecond to `t` seconds. @param {number} t */
 const roundMs = (t) => q(Math.round(t * 1000), 1000);
@@ -17,7 +18,9 @@ const roundMs = (t) => q(Math.round(t * 1000), 1000);
 /**
  * A real-time driver over a run created with `frames: "display"`. The page calls `frame(wallSeconds)` once per
  * display frame (requestAnimationFrame's delta); `pause`, `resume` and `step` are run control. The catch-up cap is
- * the run's (`createRun`'s `catchUp`), the one its queues were sized for.
+ * the run's (`createRun`'s `catchUp`), the one its queues were sized for. A run whose clock source is "none"
+ * (`run.clock`, the composed record's) is not driven: `frame` logs nothing and moves nothing, and `step` runs what an
+ * input made due.
  * @param {ReturnType<typeof import("./scheduler.js").createRun>} run @param {Record<string, never>} [o]
  */
 export function createDriver(run, o = {}) {
@@ -66,11 +69,14 @@ export function createDriver(run, o = {}) {
     },
     /**
      * One display frame of `wall` seconds: T advances by it, at most to the catch-up cap past the last frame.
-     * Returns the frame's T as text, or null when paused or merged into the next frame.
+     * Returns the frame's T as text, or null when paused or merged into the next frame. In a run with no clock
+     * (`run.clock` "none") a frame is no time: it logs nothing and T stands, and what is already due at T runs (the
+     * instant at 0, at the first frame), so null.
      * @param {number} wall
      */
     frame(wall) {
       if (paused || !(wall > 0)) return null;
+      if (!takesFrames(run.clock)) { run.advance(run.T); return null; }
       sync();
       ideal += wall;
       pendingWall += wall;

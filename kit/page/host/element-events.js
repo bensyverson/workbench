@@ -9,9 +9,9 @@
 //
 // A view's wb-control (the view contract, project/2026-11-29-view-contract-draft.md; issue 0LzVlH) reaches only its own
 // part's Controls: the name must be one its part's UI declares, and a shared one (not keyed, no `to`) must have a wire
-// that carries it to that part. A stage's (no `of` part) names a page Control, shared by name (the 2026-11-27 ruling).
-
-import { PAGE, scopedName } from "../../compose/page.js";
+// that carries it to that part. Which those are is the composed record's to say (`viewControls`, computed once by
+// kit/compose's view-controls.js), and this module looks the name up there (`reach`): it reads no wire and no UI.
+// A stage's (no `of` part) names a page Control, shared by name (the 2026-11-27 ruling).
 
 /** @typedef {{ code: string, severity: "error" | "warning", message: string, fix?: string }} Refusal */
 
@@ -22,8 +22,7 @@ export const ELEMENT_EVENTS = Object.freeze(["wb-control", "wb-param", "wb-edit"
  * @typedef {{
  *   shown: () => string,
  *   controls: () => Array<{ name: string }>,
- *   declared?: (part: string) => Record<string, { scoped: boolean }>,
- *   wires?: () => Array<{ from: string, to: string }>,
+ *   reach?: (part: string, view?: string) => import("../../compose/view-controls.js").Reach | null,
  *   control: (name: string, record: Record<string, unknown>, event: { phase?: "preview" | "commit", timeStamp?: number }) => Array<{ code: string, message: string }>,
  *   setParam: (part: string, name: string, value: any) => Array<{ code: string, message: string }>,
  *   writeProblem: (part: string, to: string) => { code: string, message: string, fix?: string } | null,
@@ -80,45 +79,43 @@ export function createElementEvents(s) {
   }
 
   /**
-   * The page Control a view of `part` names with `name`, or why it reaches none (N013). `declared` is what the part's
-   * UI declares, each `scoped` when it is the part's own (keyed, or with `to`: `<part>.<control>` on the page).
-   * @param {string} part @param {unknown} name @returns {{ control: string } | { refusal: Refusal }}
+   * The page Control a view of `part` names with `name`, or why it reaches none (N013): looked up in the view's reach,
+   * the composed record's `viewControls` (each name its part's UI declares, with the page Control it plays, or null
+   * when no wire carries it). `view` is the view's name when the sender gave it; every view of a part has one reach.
+   * @param {string} part @param {unknown} name @param {string} [view] @returns {{ control: string } | { refusal: Refusal }}
    */
-  function viewControl(part, name) {
-    const declared = s.declared?.(part) ?? {};
-    const names = Object.keys(declared);
-    const has = `part ${part}'s UI declares ${names.join(", ") || "none"}`;
-    if (typeof name !== "string" || !Object.hasOwn(declared, name)) {
-      return { refusal: no("N013", `a view of part ${part} sent a wb-control naming the Control ${JSON.stringify(name)}, which its part's UI does not declare: ${has} (a view reaches only its own part's Controls, each by the name the UI declares it with)`) };
+  function viewControl(part, name, view) {
+    const reach = s.reach?.(part, view) ?? null;
+    const sent = `a view of part ${part} sent a wb-control`;
+    if (reach === null) {
+      const lacks = view === undefined ? `the composed record lists no view of part ${part}` : `the composed record lists no view ${part}.view.${view}`;
+      return { refusal: no("N013", `${sent} naming the Control ${JSON.stringify(name)}, and ${lacks}, so it reaches none of the page's Controls`) };
     }
-    const from = `${PAGE}.out.`;
-    if (declared[name].scoped) {
-      const own = scopedName(part, name);
-      if (s.controls().some((c) => c.name === own)) return { control: own };
-      return { refusal: no("N013", `a view of part ${part} sent a wb-control for its Control ${name}, and no wire carries it to ${part}, so the page has no ${own}: ${has}`, `wire it in the glue: .wire(page.out.${name}, <${part}>.in.${name})`) };
+    const has = `part ${part}'s UI declares ${Object.keys(reach).join(", ") || "none"}`;
+    if (typeof name !== "string" || !Object.hasOwn(reach, name)) {
+      return { refusal: no("N013", `${sent} naming the Control ${JSON.stringify(name)}, which its part's UI does not declare: ${has} (a view reaches only its own part's Controls, each by the name the UI declares it with)`) };
     }
-    const carried = (s.wires?.() ?? []).filter((w) => w.from === from + name);
-    if (carried.some((w) => w.to.startsWith(`${part}.in.`)) && s.controls().some((c) => c.name === name)) return { control: name };
-    const feeds = [...new Set(carried.map((w) => w.to.split(".")[0]))];
-    return { refusal: no("N013", `a view of part ${part} sent a wb-control for the shared Control ${name}, and no wire carries it to ${part} (${feeds.length ? `page.out.${name} feeds ${feeds.join(", ")}` : `no wire takes page.out.${name}`}): ${has}, and a view reaches a shared one only over a wire to its own part`, `wire it in the glue: .wire(page.out.${name}, <${part}>.in.${name})`) };
+    const control = reach[name];
+    if (typeof control === "string") return { control };
+    return { refusal: no("N013", `${sent} for the Control ${name}, which its part's UI declares, and no wire carries it to ${part}: ${has}, and a view plays one of them only once the glue wires it from the page to its own part`, `wire it in the glue: .wire(page.out.${name}, <${part}>.in.${name})`) };
   }
 
   return {
     /**
      * One event a custom element dispatched (its `type` and `detail`): the refusals, empty when it was taken. `of` is
      * the part whose view sent it (the view contract); without it the event is the shown part's, as a stage's is. A
-     * view names a Control as its part's UI declares it, and reaches no other (`viewControl`, N013).
+     * view names a Control as its part's UI declares it, and reaches no other (`viewControl`, N013); `view` is its name.
      * A `time` in a wb-control's detail is the DOM time of the gesture that caused it, which the page stamps from; one that
      * is not a finite number is no time (a NaN stamp would stand before every later one), so it is stamped at receipt.
-     * @param {string} type @param {any} detail @param {string} [of] @returns {Refusal[]}
+     * @param {string} type @param {any} detail @param {string} [of] @param {string} [view] @returns {Refusal[]}
      */
-    handle(type, detail, of) {
+    handle(type, detail, of, view) {
       let d = detail ?? {};
       const phase = phaseOf(d.phase);
       const part = of ?? s.shown();
       if (type === "wb-control") {
         if (of !== undefined) {
-          const own = viewControl(of, d.control);
+          const own = viewControl(of, d.control, view);
           if ("refusal" in own) return [own.refusal];
           d = { ...d, control: own.control };
         }

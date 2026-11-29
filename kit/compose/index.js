@@ -4,6 +4,8 @@
 
 export { compose, ComposeError, isComposition } from "./compose.js";
 export { COMPOSE_CODES } from "./codes.js";
+export { CLOCKS, CLOCK_DEFAULT } from "./clock.js";
+export { reachOf, viewAddress } from "./view-controls.js";
 export { formatDiagnostic } from "./format.js";
 export { scanGlue, GLUE_SPECIFIERS } from "./glue.js";
 export { rewriteGlue, callGlue } from "./glue-load.js";

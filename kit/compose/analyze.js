@@ -20,6 +20,8 @@ import { layerOf, registerLayers, planLayers, layerHandleProblem, LAYER } from "
 import { glueEdge, derived, edgeFor, derivationText, edgeForms, noPathFix } from "./edges.js";
 import { planOf, notesOf } from "./replan.js";
 import { isShownLayout, judgeLayout, partLayout } from "./layout.js";
+import { CLOCKS, CLOCK_DEFAULT, isClock, isDesignedClock } from "./clock.js";
+import { viewControls } from "./view-controls.js";
 
 /** @import { Loc } from "../parse/ast.js" */
 /** @import { Handle } from "../define/handles.js" */
@@ -418,12 +420,40 @@ export function analyze(name, start, given, options) {
     }
   }
 
+  // the run's clock source: the glue's one .clock call, display when it makes none (clock.js)
+  /** @type {import("./clock.js").ClockSource} */
+  let clock = CLOCK_DEFAULT;
+  /** @type {At | null} */
+  let clockAt = null;
+  const sources = Object.values(CLOCKS).map((s) => `"${s}"`).join(" or ");
+  for (const c of calls) {
+    if (c.kind !== "clock") continue;
+    if (clockAt) { add(c.at, "S122", `.clock(${describe(c.value)}) after the .clock at line ${clockAt.loc.start.line}: a composition has one clock source`, "call .clock once"); continue; }
+    clockAt = c.at;
+    if (isClock(c.value)) { clock = c.value; continue; }
+    const why = isDesignedClock(c.value)
+      ? `the ${c.value} clock is designed and not built (the view contract's "Clocks"), so no run can be driven by it yet`
+      : `${describe(c.value)} is no clock source`;
+    add(c.at, "S122", `.clock(${describe(c.value)}): ${why}; a run's clock is ${sources}: "display" steps the run on display frames, "none" only when an input arrives`, `declare .clock("display"), which a glue with no .clock call has, or .clock("none") when no part has anything to animate`);
+  }
+  // no clock means nothing moves time but an input, so a part that must tick would never step (needs the runtimes, as S116)
+  if (clock === CLOCKS.none && clockAt && options.runtimes?.length) {
+    for (const p of parts.values()) {
+      if (broken.has(p) || p.layer !== undefined || p === pagePart) continue;
+      const rate = rateOf(options.runtimes.find((r) => r.dialect.name === p.dialectName), p.record, `part '${p.name}' (${p.dialectName})`);
+      if (rate) add(clockAt, "S123", `.clock("none"): ${rate}, and a run with no clock steps only when an input arrives, so it would never step on its own`, `declare .clock("display") (or drop the .clock call), so the run has frames to tick on; or, when the ${p.dialectName} package has nothing to animate, give its runtime clock: () => ({ demand: true })`, { to: partSide(p) });
+    }
+  }
+
   const live = /** @type {Part | null} */ (shown);
   const drawn = shownDraw(live, wires, parts, options);
   for (const d of drawn.problems) add(calls.find((c) => c.kind === "show")?.at ?? start, d.code, d.message, d.fix, d.sides);
+  const builtWires = wires.filter((w) => w.ok).map((w) => ({ from: handleText(w.from), to: handleText(w.to) }));
   /** @type {Composed} */
   const record = {
     name,
+    clock,
+    viewControls: viewControls(withUI.map((x) => ({ name: x.name, ui: x.ui })), builtWires),
     parts: [...parts.values()].filter((p) => !broken.has(p)).map((p) => (p.layer
       ? { name: p.name, dialect: LAYER, record: {}, layer: { inputs: p.layer.inputs.map(handleText), max: p.layer.max, frame: p.layer.frameNode } }
       : p === pagePart

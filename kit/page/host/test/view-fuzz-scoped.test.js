@@ -10,12 +10,12 @@ import { examplePreset } from "../../index.js";
 import { interactionKinds } from "../view-fuzz.js";
 
 /** One part with the Control `controls` declares on its `volume` Event input, composed by the preset. @param {Record<string, any>} volume */
-function loadedWith(volume) {
+function loadedWith(volume, views = true) {
   const W = tiny("p", { state: { volume: "f64" }, inputs: false, ports: { out: {}, in: { volume: { seam: "Event<{ value: f64 }>", note: "n" } } } }, {
     clock: () => ({ tick: 1 / 4 }), events: { in: { volume: 8 } }, init: () => ({ volume: 0 }), step: (s) => s,
   });
-  const ui = defineUI(W.grammar, { controls: { volume } });
-  const composed = examplePreset("p", () => W.grammar("hero"), {}, { ui }).composition.build({ runtimes: [W.runtime] });
+  const ui = defineUI(W.grammar, { controls: { volume }, ...(views ? { views: { face: { element: "p-face", module: "./face.js" } } } : {}) });
+  const composed = examplePreset("p", () => W.grammar("hero"), {}, { ui }).composition.build({ runtimes: [W.runtime], packages: [{ name: "p", dialect: W.dialect, ui }] });
   const dialect = composed.parts.find((x) => x.name === "hero").dialect;
   return { composed, packages: [{ name: dialect, loaded: { ui } }] };
 }
@@ -35,8 +35,15 @@ test("a shared Control (no `to`) is still fuzzed by its page.out.<control> wire"
 test("a Control no wire takes is still skipped, scoped or shared", () => {
   for (const volume of [{ kind: "number", min: 0, max: 1, value: 0, to: "param.gain" }, { kind: "number", min: 0, max: 1, value: 0 }]) {
     const loaded = loadedWith(volume);
-    const k = interactionKinds({ ...loaded, composed: { ...loaded.composed, wires: [] } });
+    // the record says what a view may play (viewControls): null is declared and carried by no wire
+    const k = interactionKinds({ ...loaded, composed: { ...loaded.composed, viewControls: { "hero.view.face": { volume: null } } } });
     assert.deepEqual(k.fuzzed, []);
     assert.match(k.skipped[0], /no wire takes it from the page/);
   }
+});
+
+test("a Control of a part that declares no view is skipped, and the reason says so", () => {
+  const k = interactionKinds(loadedWith({ kind: "number", min: 0, max: 1, value: 0 }, false));
+  assert.deepEqual(k.fuzzed, []);
+  assert.match(k.skipped[0], /declares no view/);
 });

@@ -15,8 +15,8 @@
 
 import { createSession } from "./session.js";
 import { renderViews, headless } from "./view-check.js";
-import { isScoped, scopedName } from "../../compose/page.js";
 import { replay } from "../../run/index.js";
+import { reachOf } from "../../compose/view-controls.js";
 import { seedRng, next } from "../../run/rng.js";
 import { checkRender, declaredOf } from "../../view/index.js";
 
@@ -50,16 +50,16 @@ export function interactionKinds(loaded) {
   const fuzzed = [], skipped = [];
   /** @type {Array<{ part: string, type: Interaction["type"], name: string, kind?: string, decl?: any }>} */
   const sources = [];
-  const wires = /** @type {Array<{ from: string, to: string }>} */ (loaded.composed?.wires ?? []);
   for (const { part, ui } of userParts(loaded)) {
     for (const [name, c] of Object.entries(/** @type {Record<string, any>} */ (ui.controls ?? {}))) {
       const what = `${part.name} wb-control ${name} (${c.kind})`;
-      // a Control with `to` or `each` is the part's own: the composed page names it `<part>.<control>`
-      const pageName = isScoped(c.decl ?? {}) ? scopedName(part.name, name) : name;
-      const wired = wires.some((w) => w.from === `page.out.${pageName}` && w.to === `${part.name}.in.${c.input ?? name}`);
+      // whether a view of the part may play it is the composed record's to say (kit/compose's viewControls)
+      const reach = reachOf(loaded.composed?.viewControls, part.name);
+      const played = typeof reach?.[name] === "string";
       if (!CONTROL_KINDS.includes(c.kind)) skipped.push(`${what}: no record is generated for a ${c.kind} yet`);
       else if (c.keyed) skipped.push(`${what}: a keyed Control's instances are not generated yet`);
-      else if (!c.local && !wired) skipped.push(`${what}: no wire takes it from the page`);
+      else if (reach === null) skipped.push(`${what}: its part declares no view to send it`);
+      else if (!played) skipped.push(`${what}: no wire takes it from the page`);
       else { fuzzed.push(what); sources.push({ part: part.name, type: "wb-control", name, kind: c.kind, decl: c.decl ?? c }); }
     }
     for (const [name, decl] of Object.entries(/** @type {Record<string, any>} */ (part.record?.params ?? {}))) {

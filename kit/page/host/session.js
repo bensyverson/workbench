@@ -12,14 +12,14 @@ import { createElementEvents } from "./element-events.js";
 import { FIT } from "./viewport.js";
 import { framesFor } from "../../define/index.js";
 import { stackPlan } from "../../compose/index.js";
-import { isScoped } from "../../compose/page.js";
+import { reachOf } from "../../compose/view-controls.js";
 import { edgeInto, intoPart, fromPart } from "../pointer.js";
 
 /** The phases a view's wb-grip takes: a commit is the default. */
 const GRIP_PHASES = Object.freeze(["preview", "commit", "cancel"]);
 
 /** What a composition is made of, for telling a new text that only changes records from one that changes the run. @param {any} c */
-const shapeOf = (c) => JSON.stringify({ parts: c.parts.map((/** @type {any} */ p) => [p.name, p.dialect, p.layer ?? null]), wires: c.wires.map((/** @type {any} */ w) => [w.from, w.to]), show: c.show ?? null, layout: c.layout ?? null });
+const shapeOf = (c) => JSON.stringify({ parts: c.parts.map((/** @type {any} */ p) => [p.name, p.dialect, p.layer ?? null]), wires: c.wires.map((/** @type {any} */ w) => [w.from, w.to]), show: c.show ?? null, layout: c.layout ?? null, clock: c.clock ?? null });
 
 /**
  * @typedef {object} SessionOptions
@@ -180,9 +180,8 @@ export function createSession(loaded, options) {
   const elements = createElementEvents({
     shown: () => String(composed.show ?? ""),
     controls: () => /** @type {Array<{ name: string }>} */ (page.controls()),
-    // what a view's own part declares, and the wires in force: a view's wb-control reaches no other Control
-    declared: (part) => Object.fromEntries(Object.entries(/** @type {Record<string, any>} */ (uiOf(part)?.controls ?? {})).map(([n, c]) => [n, { scoped: !!c.local || isScoped(c.decl ?? {}) }])),
-    wires: () => (page.run.composed ?? composed).wires,
+    // the Controls a view may play are the composed record's to say (kit/compose's viewControls): nothing is derived here
+    reach: (part, view) => reachOf(composed.viewControls, part, view),
     control, setParam,
     writeProblem: (part, to) => page.writeProblem(part, to),
     declares: (part, name) => Object.hasOwn(recordOf(part).params ?? {}, name),
@@ -384,13 +383,14 @@ export function createSession(loaded, options) {
     /**
      * A view's event, for the view's own part: `wb-control`, `wb-param` and `wb-edit` as a custom element stage's are
      * checked (element-events.js), and `wb-grip` (above). A `wb-control` reaches only the Controls the part's own UI
-     * declares, a shared one only over a wire to the part (N013 otherwise). The refusals with the kit's own codes, empty
+     * declares, a shared one only over a wire to the part (N013 otherwise): the composed record's `viewControls` says
+     * which, by view, so a sender that knows its view names it (`view`). The refusals with the kit's own codes, empty
      * when it was taken.
-     * @param {string} part @param {string} type @param {any} detail
+     * @param {string} part @param {string} type @param {any} detail @param {string} [view]
      */
-    viewEvent(part, type, detail) {
+    viewEvent(part, type, detail, view) {
       if (!userParts.includes(part)) return [no("N013", `a view's ${type} is of part ${JSON.stringify(part)}, which the composition lacks`)];
-      return type === "wb-grip" ? viewGrip(part, detail ?? {}) : elements.handle(type, detail, part);
+      return type === "wb-grip" ? viewGrip(part, detail ?? {}) : elements.handle(type, detail, part, view);
     },
     /**
      * A stack of the layout, planned for the records in force (kit/compose's stackPlan): its box and each view's
@@ -542,7 +542,7 @@ export function createSession(loaded, options) {
      */
     install(next) {
       if (!next.composed) return { ok: false, reload: true, why: "the text did not build" };
-      if (shapeOf(next.composed) !== shapeOf(composed)) return { ok: false, reload: true, why: "the composition's parts or wires changed, so it runs again as a new run" };
+      if (shapeOf(next.composed) !== shapeOf(composed)) return { ok: false, reload: true, why: "the composition's parts or wires changed, or its clock source, so it runs again as a new run" };
       dropDrags();
       rebuild = next.rebuild;
       textComposed = next.composed;
