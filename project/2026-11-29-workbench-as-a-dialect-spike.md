@@ -240,7 +240,7 @@ The integrator put questions 1 to 5 to Ben with a recommendation each. His answe
 6. **Question 4: nesting stays parked.** "We can park it for now. I will tell you that one potential way this will go is pretty meta: creating a workbench for different workbench designs." Option C is not pursued; the parked item and what un-parks it are in [the backlog](backlog.md) under this date.
 7. **Question 5: `compose()` retires outright if the fork goes ahead.** "Yes, we should lose it if the fork goes ahead." By the integrator's recommendation, not restated by Ben: timed after the view-is-the-web deletion, with frozen trial records left as records.
 
-**Still open:** question 3, the fork, waits for the dogfood (ruling 3 above). The integrator proposed its bar, that a tie goes to today's glue and the Dialect form wins only if the Haiku leg needs visibly less massage or guesses less; Ben has not answered that.
+**Still open:** question 3, the fork, waits for the dogfood (ruling 3 above). The integrator proposed its bar, that a tie goes to today's glue and the Dialect form wins only if the Haiku leg needs visibly less massage or guesses less; Ben, later the same day: "Let's talk about the bar after we have the results." So no bar is set before the legs run: the findings report what each leg measured and recommend, and the bar is Ben's to set with the results in hand.
 
 ## The one-file form (2026-11-29)
 
