@@ -4,7 +4,7 @@
 // Each check glue is loaded and played as the workbench page plays a glue (kit/page/host's loadWorkbench and
 // createSession); the lens is read from the lens part's `lens` output, the film from the camera part's `film` output,
 // and the film's statistics are compared with this checker's own trace (trace.js) of the scene checks.json describes
-// through that lens. One check is then played on: a radius in the lens part's Program is changed as a Grip's drag
+// through that lens at the source's wavelength. One check is then played on: a radius in the lens part's Program is changed as a Grip's drag
 // changes it (the part rebuilt with the argument overridden, logged as a rebuild), and the film compared again. The
 // T2xx codes are the trial's own; every K, S, H, N and LOAD error is the kit's or the host's.
 
@@ -16,8 +16,9 @@ import { checkExamples, textOf } from "../../../kit/package/index.js";
 import { runTests } from "../../../kit/page/index.js";
 import { moduleScope } from "../../../kit/define/index.js";
 import { loadOnePackage, loadWorkbench } from "../../../kit/page/host/load.js";
+import { placedViews } from "../../../kit/page/host/view-feed.js";
 import { ENV, drivenSession } from "../../lens-trial/checker/env.js";
-import { expose, filmStats, sourcePoints } from "./trace.js";
+import { expose, filmStats, sourcePoints, atWavelength } from "./trace.js";
 
 /** @typedef {{ code: string, severity: "error" | "warning", message: string, fix: string, file: string, line: number }} Diagnostic */
 /** @typedef {{ ok: boolean, diagnostics: Diagnostic[], notes: string[], measured: Record<string, unknown> }} CheckResult */
@@ -34,11 +35,27 @@ export class CheckTargetError extends Error {}
 export const TOLERANCE = Object.freeze({ center: 0.5, blur: 0.2, blurFloor: 0.4 });
 
 /**
- * The checks: the lens, the film, each glue's one source, and the radius edit (data/checks.json, which a leg gets).
- * @type {{ lens: { example: string, fnumber: number, efl: number, stopSemi: number }, film: import("./trace.js").FilmGrid & { behind: number },
- *   checks: Array<{ file: string, source: import("./trace.js").Source }>, edit: { check: string, surface: number, radius: number } }}
+ * The checks: the lens, the film, each glue's one source, the radius edit, and the chromatic pair with its own lens
+ * and film (data/checks.json, which a leg gets).
+ * @typedef {{ efl: number, stopSemi: number, fnumber: number, example?: string, surfaces?: Array<{ radius: number, thickness?: number, glass?: string, semi: number, stop?: boolean }> }} CheckLens
+ * @typedef {import("./trace.js").FilmGrid & { behind: number }} CheckFilm
+ * @typedef {{ file: string, source: import("./trace.js").Source }} Check
+ * @type {{ notes: string[], lens: CheckLens & { example: string }, film: CheckFilm, checks: Check[], edit: { check: string, surface: number, radius: number },
+ *   chromatic: { lens: CheckLens & { surfaces: NonNullable<CheckLens["surfaces"]> }, film: CheckFilm, checks: [Check, Check] } }}
  */
 export const CHECKS = JSON.parse(readFileSync(new URL("../data/checks.json", import.meta.url), "utf8"));
+
+/**
+ * Every check glue with the lens and the film it is played with: the three scenes with checks.json's `lens` and
+ * `film`, then the chromatic pair (blue, red) with `chromatic`'s own.
+ * @returns {Array<Check & { lens: CheckLens, film: CheckFilm, where: string }>}
+ */
+export function allChecks() {
+  return [
+    ...CHECKS.checks.map((c) => ({ ...c, lens: CHECKS.lens, film: CHECKS.film, where: `write the lens of ${CHECKS.lens.example}, surface for surface, with its fnumber param's value ${CHECKS.lens.fnumber} (checks.json, "lens")` })),
+    ...CHECKS.chromatic.checks.map((c) => ({ ...c, lens: CHECKS.chromatic.lens, film: CHECKS.chromatic.film, where: `write the lens checks.json gives for the pair, surface for surface, with its fnumber param's value ${CHECKS.chromatic.lens.fnumber} (checks.json, "chromatic")` })),
+  ];
+}
 
 /** The harness's frozen Lens package: what a leg's `lensbench/` must still be. */
 export const FROZEN = fileURLToPath(new URL("../lens/lensbench", import.meta.url));
@@ -53,10 +70,14 @@ const FPS = 60;
 const t = (code, message, fix, file) => ({ code, severity: "error", message, fix, file, line: 1 });
 
 /**
- * A host diagnostic as the checker prints it: its own file under `prefix` (the package folder), else `file`.
+ * A host diagnostic as the checker prints it: its own file under `prefix` (the package folder; by default the folder
+ * of the package the loader says it is about), else `file`.
  * @param {any} d @param {string} file @param {string} [prefix] @returns {Diagnostic}
  */
-const fromHost = (d, file, prefix = "") => ({ code: d.code, severity: d.severity === "warning" ? "warning" : "error", message: d.message, fix: d.fix ?? "see the code's documentation", file: typeof d.file === "string" && d.file && !d.file.startsWith("data:") ? prefix + d.file : file, line: d.line ?? 1 });
+const fromHost = (d, file, prefix = packagePrefix(d)) => ({ code: d.code, severity: d.severity === "warning" ? "warning" : "error", message: d.message, fix: d.fix ?? "see the code's documentation", file: typeof d.file === "string" && d.file && !d.file.startsWith("data:") ? prefix + d.file : file, line: d.line ?? 1 });
+
+/** The folder of the package a host diagnostic is about (the loader's source `package <label>`: a K code, a view's read that did not lower), as a prefix; none otherwise. @param {any} d */
+function packagePrefix(d) { return typeof d.source === "string" && d.source.startsWith("package ") ? `${d.source.slice("package ".length)}/` : ""; }
 
 /** The H and N diagnostics of a session's page and run. @param {any} pg @param {string} file */
 const runDiagnostics = (pg, file) => [
@@ -131,7 +152,7 @@ function compare(film, ref, what, file, codes) {
   const off = Math.hypot(film.x - ref.x, film.y - ref.y);
   if (off > TOLERANCE.center) out.push(t(codes[0], `${what}: the film's light is centered at (${film.x.toFixed(2)}, ${film.y.toFixed(2)}) mm; the checker's trace of this scene through the lens on the wire puts it at (${ref.x.toFixed(2)}, ${ref.y.toFixed(2)}) mm (tolerance ${TOLERANCE.center} mm)`, "check the scene against checks.json (which way x and y run, where distance and behind are measured from, how the film's cells are ordered), and that every surface on the wire refracts the ray", file));
   const allowed = Math.max(TOLERANCE.blurFloor, TOLERANCE.blur * ref.rms);
-  if (Math.abs(film.rms - ref.rms) > allowed) out.push(t(codes[1], `${what}: the film's light is spread ${film.rms.toFixed(2)} mm (RMS radius) about its center; the checker's trace gives ${ref.rms.toFixed(2)} mm (tolerance ±${allowed.toFixed(2)} mm)`, "trace rays across the whole opening each surface's semi leaves (the stop's included), to the film where checks.json puts it, and add each ray's light to the cell it lands in", file));
+  if (Math.abs(film.rms - ref.rms) > allowed) out.push(t(codes[1], `${what}: the film's light is spread ${film.rms.toFixed(2)} mm (RMS radius) about its center; the checker's trace gives ${ref.rms.toFixed(2)} mm (tolerance ±${allowed.toFixed(2)} mm)`, "trace rays across the whole opening each surface's semi leaves (the stop's included), each at the index its glass has at the source's wavelength (task.md, \"Wavelengths\"), to the film where checks.json puts it, and add each ray's light to the cell it lands in", file));
   return out;
 }
 
@@ -223,7 +244,17 @@ export async function checkLeg(dir) {
   /** @type {Record<string, unknown>} */
   const checks = {};
   measured.checks = checks;
-  for (const check of CHECKS.checks) out.push(...(await playCheck(dir, check, packages, camera, notes, checks)));
+  /** Each check's film as the leg's camera offered it, by glue file. @type {Map<string, number[]>} */
+  const films = new Map();
+  for (const check of allChecks()) out.push(...(await playCheck(dir, check, packages, camera, notes, checks, films)));
+  // the chromatic pair: one point, once blue and once red. A camera that traces both at one index gives one film.
+  const [blue, red] = CHECKS.chromatic.checks;
+  const b = films.get(blue.file), r = films.get(red.file);
+  if (b && r) {
+    const same = JSON.stringify(b) === JSON.stringify(r);
+    measured.chromatic = { blue: blue.file, red: red.file, same };
+    if (same) out.push(t("T217", `${red.file} and ${blue.file} give the same film, value for value: light of ${red.source.wavelength} nm and of ${blue.source.wavelength} nm was traced at one index`, `trace each source at its own wavelength: find each glass's index at that wavelength from the index and the abbe number on the lens's wire (task.md, "Wavelengths")`, red.file));
+  }
   out.push(...(await playWorkbench(dir, packages, camera, notes, measured)));
   return done(out, notes, measured);
 }
@@ -231,12 +262,16 @@ export async function checkLeg(dir) {
 /**
  * One check glue: its parts and its wire, the prescribed lens, the film against the trace, and, for the check
  * checks.json names, the radius edit.
- * @param {string} dir @param {{ file: string, source: import("./trace.js").Source }} check @param {Packages} packages @param {string} camera the leg's Dialect
- * @param {string[]} notes @param {Record<string, unknown>} checks
+ * @param {string} dir @param {ReturnType<typeof allChecks>[number]} check @param {Packages} packages @param {string} camera the leg's Dialect
+ * @param {string[]} notes @param {Record<string, unknown>} checks @param {Map<string, number[]>} films  the film the camera offered, kept by file
  * @returns {Promise<Diagnostic[]>}
  */
-async function playCheck(dir, check, packages, camera, notes, checks) {
+async function playCheck(dir, check, packages, camera, notes, checks, films) {
   const { file } = check;
+  const nm = check.source.wavelength;
+  const points = sourcePoints(check.source);
+  /** The trace of this check's scene through a lens, at the source's wavelength. @param {any} lensNow */
+  const traced = (lensNow) => filmStats(expose(atWavelength(lensNow, nm), check.film, points), check.film);
   const { w, out } = await loadGlue(dir, file, packages, "T203");
   if (!w) return out;
   const lenses = partsOf(w.composed, LENS), cameras = partsOf(w.composed, camera);
@@ -248,7 +283,7 @@ async function playCheck(dir, check, packages, camera, notes, checks) {
   const unwired = wireProblem(w.composed.wires, parts);
   if (unwired) { out.push(t("T205", `${file}: ${unwired}`, `wire the lens part's lens output into your camera part: the lens must reach it as data on a wire (docs/kit/compose/README.md)`, file)); return out; }
   /** @type {Record<string, unknown>} */
-  const m = { wire: w.composed.wires.map((/** @type {any} */ x) => `${x.from} → ${x.to}`).find((/** @type {string} */ x) => x.startsWith(`${parts.lens}.out.lens → ${parts.camera}.in.`)) };
+  const m = { wavelength: nm, wire: w.composed.wires.map((/** @type {any} */ x) => `${x.from} → ${x.to}`).find((/** @type {string} */ x) => x.startsWith(`${parts.lens}.out.lens → ${parts.camera}.in.`)) };
   checks[file] = m;
   const { session, frames } = drivenSession(w);
   const pg = session.page, run = pg.run;
@@ -259,25 +294,25 @@ async function playCheck(dir, check, packages, camera, notes, checks) {
   let lens = run.output(parts.lens, "lens");
   const efl = run.output(parts.lens, "efl"), stopSemi = lens?.find((/** @type {any} */ s) => s.stop)?.semi;
   m.lens = { efl, stopSemi, surfaces: lens?.length ?? 0 };
-  if (!(Math.abs(efl - CHECKS.lens.efl) < 0.01 && Math.abs(stopSemi - CHECKS.lens.stopSemi) < 0.01)) {
-    out.push(t("T206", `${file}: its lens has a focal length of ${Number(efl).toFixed(3)} mm and a stop opening of ${Number(stopSemi).toFixed(3)} mm; the check's lens has ${CHECKS.lens.efl} and ${CHECKS.lens.stopSemi}`, `write the lens of ${CHECKS.lens.example}, surface for surface, with its fnumber param's value ${CHECKS.lens.fnumber} (checks.json, "lens")`, file));
+  if (!(Math.abs(efl - check.lens.efl) < 0.01 && Math.abs(stopSemi - check.lens.stopSemi) < 0.01)) {
+    out.push(t("T206", `${file}: its lens has a focal length of ${Number(efl).toFixed(3)} mm and a stop opening of ${Number(stopSemi).toFixed(3)} mm; the check's lens has ${check.lens.efl} and ${check.lens.stopSemi}`, check.where, file));
     return finish();
   }
-  const cells = CHECKS.film.cols * CHECKS.film.rows;
-  const points = sourcePoints(check.source);
+  const cells = check.film.cols * check.film.rows;
   const first = filmOf(run, parts.camera, cells);
   if (!first.values) {
-    out.push(t("T207", `${file}: part ${parts.camera} offers no film of ${CHECKS.film.cols} by ${CHECKS.film.rows} cells on a value output named film: ${first.problem}`, `offer the film as a value output named film, a list of cols × rows numbers, row by row from the bottom left (task.md, "The film"), and give the check's film the grid checks.json says`, file));
+    out.push(t("T207", `${file}: part ${parts.camera} offers no film of ${check.film.cols} by ${check.film.rows} cells on a value output named film: ${first.problem}`, `offer the film as a value output named film, a list of cols × rows numbers, row by row from the bottom left (task.md, "The film"), and give the check's film the grid checks.json says`, file));
     return finish();
   }
-  const film = filmStats(first.values, CHECKS.film), ref = filmStats(expose(lens, CHECKS.film, points), CHECKS.film);
+  films.set(file, first.values);
+  const film = filmStats(first.values, check.film), ref = traced(lens);
   m.film = film; m.reference = ref;
   if (film.total === 0) {
     out.push(t("T208", `${file}: the film is dark after a second of play: every cell is 0 (the checker's trace lights it at (${ref.x.toFixed(2)}, ${ref.y.toFixed(2)}) mm)`, "check that your camera part steps once the lens is on its wire: a part on a demand clock steps only when something reaches it, and a run whose parts are all on demand has no instant until a person's first input (docs/kit/run/README.md, \"A demand part\"); and check the scene against checks.json", file));
     return finish();
   }
   out.push(...compare(film, ref, file, file, ["T209", "T210"]));
-  let note = `${file}: ${m.wire}; film ${fmt(film)} (trace: ${fmt(ref)})`;
+  let note = `${file}: ${m.wire}; at ${nm} nm, film ${fmt(film)} (trace: ${fmt(ref)})`;
 
   if (CHECKS.edit.check === file) {
     const { surface, radius } = CHECKS.edit;
@@ -288,8 +323,8 @@ async function playCheck(dir, check, packages, camera, notes, checks) {
     lens = run.output(parts.lens, "lens");
     if (lens[surface].radius !== radius) throw new Error(`the lens part's surface ${surface} has radius ${lens[surface].radius} after the edit to ${radius}`);
     const second = filmOf(run, parts.camera, cells);
-    const after = second.values ? filmStats(second.values, CHECKS.film) : { total: 0, x: 0, y: 0, rms: 0 };
-    const refAfter = filmStats(expose(lens, CHECKS.film, points), CHECKS.film);
+    const after = second.values ? filmStats(second.values, check.film) : { total: 0, x: 0, y: 0, rms: 0 };
+    const refAfter = traced(lens);
     const same = !!second.values && JSON.stringify(second.values) === JSON.stringify(first.values);
     m.edit = { surface, was, radius, changed: !same, film: after, reference: refAfter };
     const what = `${file}, after surface ${surface}'s radius went from ${was} to ${radius} in the lens part`;
@@ -327,8 +362,13 @@ async function playWorkbench(dir, packages, camera, notes, measured) {
   const total = got.values ? got.values.reduce((a, b) => a + b, 0) : 0;
   if (!got.values) out.push(t("T215", `${file}: part ${pair.camera} offers no film on a value output named film: ${got.problem}`, "offer the film as a value output named film (task.md, \"The film\")", file));
   else if (total === 0) out.push(t("T215", `${file}: the film is dark after two seconds of play: every cell is 0`, "put something in the scene where the lens sees it, and check that your camera part steps once the lens is on its wire (docs/kit/run/README.md, \"A demand part\")", file));
-  measured.workbench = { lens: pair.lens, camera: pair.camera, parts: w.composed.parts.map((/** @type {any} */ p) => `${p.name} (${p.dialect})`), film: { cells: got.values?.length ?? 0, lit: got.values?.filter((v) => v > 0).length ?? 0, total } };
-  notes.push(`${file}: ${pair.lens}.out.lens reaches ${pair.camera}; its film has light in ${got.values?.filter((v) => v > 0).length ?? 0} of ${got.values?.length ?? 0} cells`);
+  // both packages' views on one page: the layout places a view of the lens part and one of the camera part, and each is handed a snapshot
+  const views = placedViews(session.layout).filter((v) => session.viewSnapshot(v.part, v.view));
+  for (const [what, part] of [["lens", pair.lens], ["camera", pair.camera]]) {
+    if (!views.some((v) => v.part === part)) out.push(t("T216", `${file} places no view of the ${what} part ${part}: both packages' views belong on the page`, `place a view of each part by its handle in the glue's layout (docs/kit/compose/README.md, "Layout"); a view is declared in its package's UI (docs/kit/API.md, "Views")`, file));
+  }
+  measured.workbench = { lens: pair.lens, camera: pair.camera, parts: w.composed.parts.map((/** @type {any} */ p) => `${p.name} (${p.dialect})`), views: views.map((v) => `${v.part}.${v.view}`), film: { cells: got.values?.length ?? 0, lit: got.values?.filter((v) => v > 0).length ?? 0, total } };
+  notes.push(`${file}: ${pair.lens}.out.lens reaches ${pair.camera}; its film has light in ${got.values?.filter((v) => v > 0).length ?? 0} of ${got.values?.length ?? 0} cells; views placed ${views.map((v) => `${v.part}.${v.view}`).join(", ") || "none"}`);
   out.push(...runDiagnostics(session.page, file));
   session.stop();
   return out;

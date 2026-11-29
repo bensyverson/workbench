@@ -43,7 +43,8 @@ for f in START.md API.md define/README.md define/codes.js seam/README.md draw/RE
   cp "$REPO/kit/$f" "$DIR/docs/kit/$f"
 done
 cp "$REPO"/kit/docs/*.md "$DIR/docs/kit/docs/"
-cp "$REPO/project/2026-11-25-package-format-draft.md" "$REPO/project/2026-11-27-controls-draft.md" "$DIR/docs/project/"
+# kit/API.md's Views section also names the view contract draft; test/setup.test.js holds this list to its links
+cp "$REPO/project/2026-11-25-package-format-draft.md" "$REPO/project/2026-11-27-controls-draft.md" "$REPO/project/2026-11-29-view-contract-draft.md" "$DIR/docs/project/"
 cp "$CT/docs/rules.md" "$DIR/rules.md"
 cp "$CT/docs/task.md" "$DIR/task.md"
 cp "$CT/data/checks.json" "$DIR/checks.json"

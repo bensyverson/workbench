@@ -15,8 +15,8 @@ const PRIMER = `usage: check.sh            (checks your folder: lensbench/, your
 Checks that lensbench/ is as it was given and that no file of your package is a copy of one of its files; loads your
 package as the workbench page does, builds its examples and runs its tests; loads and plays each glue checks.json
 names, reads the film your camera part offers and compares it with the checker's own trace of that scene through the
-lens on the wire; changes a radius in the lens part while one check plays, and compares again; then loads and plays
-workbench.js. Prints every problem as
+lens on the wire, at the source's wavelength; changes a radius in the lens part while one check plays, and compares
+again; compares the blue film of the chromatic pair with the red; then loads and plays workbench.js. Prints every problem as
   <file>:<line>: <code> <message>
     fix: <what to do>
 and a note per glue with what it measured.

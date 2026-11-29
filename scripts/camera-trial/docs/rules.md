@@ -8,7 +8,7 @@
 
 **R4. The lens arrives on a wire.** Your package's modules import only `"kit/define"` and your package's own files. A glue imports only `"kit/compose"`, `"kit/define"` and the two packages by name. Your package holds no lens: no surface's radius, thickness, index or size is written in it, and it reads no Program of the Lens package's. Everything it knows of the lens, it reads from its own input, each time the lens changes.
 
-**R5. The trace is your package's, on the CPU.** Your runtime traces rays through every surface the wire delivers. No GPU, no colors of light, no stand-in for the lens (a single ideal lens of the same focal length is not the lens).
+**R5. The trace is your package's, on the CPU.** Your runtime traces rays through every surface the wire delivers, each source's rays at that source's wavelength, with each glass's index found by the one formula `task.md` gives ("Wavelengths"). No GPU, no stand-in for the lens (a single ideal lens of the same focal length is not the lens), and no other formula for the index.
 
 **R6. No invented API.** Use only what the documentation says exists. When the kit cannot say something you need, do what it can, and list the need under **Gaps**: what you needed, and the smallest change that would let you say it.
 
@@ -16,7 +16,7 @@
 1. **Difficulty**: 1 (easy) to 5 (could not finish), and one line on why.
 2. **What I built**: a short description of your language and your view, and how a person sees both views and changes the lens.
 3. **The glue**: how the lens gets from the Lens package to your camera, line by line of the glue, and what it took to make it arrive (each thing you had to add or change before the film lit up).
-4. **The view**: how hard your view was (1 to 5); what your element computes and what it only draws; and anything you put in the element that belongs in the run's state, with why.
+4. **The view**: how hard your view was (1 to 5); what your element computes and what it only draws; how a wavelength becomes a color and where that is decided; and anything you put in the element that belongs in the run's state, with why.
 5. **Where the trace lives**: which of your files traces the rays, how many rays, and how long one exposure takes.
 6. **Where the docs misled me**: each place a document said something that turned out wrong or that you read wrongly, with the file and what happened.
 7. **What I guessed**: each decision the documents did not settle for you.

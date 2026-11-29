@@ -6,15 +6,21 @@
   "entry": {
     "dialect": "camera.dialect.js",
     "grammar": "camera.grammar.js",
+    "ui": "camera.ui.js",
     "runtime": "camera.runtime.js"
   },
   "lib": [
     "expose.js"
   ],
+  "modules": [
+    "camera-film.js"
+  ],
   "files": {
-    "camera.dialect.js": "sha256-zrm8WcxNe+6nuqBB/s24ZhafYfy6uJRx13ILf9PE3zw=",
-    "camera.grammar.js": "sha256-17eZG+ZFwsICIT+ztCqVGtxPqRUn5Yh3dqbu/c74RYQ=",
-    "camera.runtime.js": "sha256-RlUTxLTzZqAYc/HtqIqPAxW8uv3j3jR/v3h2yzuxj2k=",
-    "expose.js": "sha256-5/49eHVZyveHJXjtB6QwIzZZJXhrg9VKolQRyKjRiJ8="
+    "camera-film.js": "sha256-ACtYXbFTQ39sPXMYQAvd/yXIDDBUR+41wNyBPW0H8pU=",
+    "camera.dialect.js": "sha256-UlZH1jpnZDDsOVJhNLMlPNlLprv4rpBzHJLSH6E3V9I=",
+    "camera.grammar.js": "sha256-fUKEFF7LoWzTnJ2r1b3KI+BZGmuXoohKIt7W9teQjn8=",
+    "camera.runtime.js": "sha256-bZCe8rAqbdFfZyATYDO9pXLinRPTbzaD/J0J8xj5yQc=",
+    "camera.ui.js": "sha256-sDx9zpWGWuDhpR2svPBTz9zbLxN0aig7iDQGMrVetTg=",
+    "expose.js": "sha256-XA27eyqIie1PieBidYEXDXQO9Pe7zbMLUpM8dKAJM5s="
   }
 }

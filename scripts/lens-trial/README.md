@@ -6,13 +6,17 @@ The Lens Bench leg (leaf `hM86u4`, plan [project/2026-11-29-lens-bench-leg-plan.
 
 | Path | What |
 |---|---|
-| `brief.md`, `run.sh` | the brief and launcher: `run.sh <dir> <model>`, `<dir>` fresh, absolute, outside the repository and `~/.claude` (use `/private/tmp/hM86u4-<tier>`). It copies `rules.md`, `task.md`, `prescriptions/` (the three data files) and the kit's documentation into `docs/`, laid out as in the repository (`kit/START.md`, `kit/API.md`, `kit/docs/*.md`, the READMEs of define, seam, draw, package, compose, run and page, `kit/define/codes.js`, the package format draft and the controls draft, which API.md names for the Control kinds); writes `check.sh` and `hash.sh`; caps the leg's spend with `--max-budget-usd` (`LENS_BUDGET`, default 15); writes `transcript.jsonl`, `stderr.txt`, `log.jsonl` and `wall.txt` (start and end, epoch seconds) |
-| `docs/task.md`, `docs/rules.md` | the task (Ben's sketch quoted, the outcomes, the two lenses, the glue, what the checker does) and the rules (R1 to R6; R5 is REPORT.md's sections, with "Where the trace lives" added) |
+| `brief.md`, `run.sh` | the brief and launcher: `run.sh <dir> <model> [draw\|view]`, `<dir>` fresh, absolute, outside the repository and `~/.claude` (use `/private/tmp/hM86u4-<tier>`). The mode is `draw` unless given, which is the 2026-11-29 run's folder exactly; `view` is the view leg ([below](#the-view-leg-leaf-twjxv2)). `LENS_SETUP_ONLY=1` sets the folder up and starts no agent. It copies `rules.md`, `task.md`, `prescriptions/` (the three data files) and the kit's documentation into `docs/`, laid out as in the repository (`kit/START.md`, `kit/API.md`, `kit/docs/*.md`, the READMEs of define, seam, draw, package, compose, run and page, `kit/define/codes.js`, the package format draft and the controls draft, which API.md names for the Control kinds); writes `check.sh` and `hash.sh`; caps the leg's spend with `--max-budget-usd` (`LENS_BUDGET`, default 15); writes `transcript.jsonl`, `stderr.txt`, `log.jsonl` and `wall.txt` (start and end, epoch seconds) |
+| `docs/task.md`, `docs/rules.md` | the task (Ben's sketch quoted, the outcomes, the two lenses, the glue, what the checker does) and the rules (R1 to R6; R5 is REPORT.md's sections, with "Where the trace lives" added): the 2026-11-29 run's, unchanged |
+| `docs/view/task.md`, `docs/view/rules.md` | the view leg's: the picture is a view the package declares, a radius is dragged in the view, R7 is the view rule (no stage, no Draw output: T114; the view decides nothing), and R5 gains **The view**. Neither holds a line of kit code |
 | `data/` | the prescriptions and the glass table (below) |
-| `check.js`, `checker/` | `node scripts/lens-trial/check.js <leg dir>`, with `LENS_TRIAL_LOG` appending one JSON line per run (its `measured` holds each example's efl, bfl, ops, Grips, drag and Controls). Exit 0 clean, 1 violations, 2 bad invocation, 3 the checker failed (the stack goes only to the log), 4 the folder is missing. `checker/leg.js` is the check, `checker/env.js` the page in Node (the host's loader env, a stub canvas, and kit/page/host's own `createSession` driven frame by frame), `checker/paraxial.js` the independent tracer |
+| `check.js`, `checker/` | `node scripts/lens-trial/check.js [--mode draw\|view] <leg dir>`, with `LENS_TRIAL_LOG` appending one JSON line per run (its `mode`, and `measured` with each example's efl, bfl, ops or views, Grips, drag and Controls). Exit 0 clean, 1 violations, 2 bad invocation, 3 the checker failed (the stack goes only to the log), 4 the folder is missing. `checker/leg.js` is the check, `checker/env.js` the page in Node (the host's loader env, a stub canvas, and kit/page/host's own `createSession` driven frame by frame), `checker/paraxial.js` the independent tracer |
 | `fixtures/leg/` | the checker's reference leg: `optic/`, a 90-line package that traces the two prescriptions paraxially, draws surfaces and three rays, declares a radius Grip and field and aperture Controls, and `workbench.js`. Written by the harness's builder to test the checker, never a leg's input. Its rays' points are a state list of its own `v2` vector since 2026-11-29 (job `0AGJwU`; they were `list(list("f64", 2), 34)` while kit/draw refused that), rehashed with `node scripts/pkg/hash.js`. Excluded from `tsconfig.json`, and outside `test/` |
 | `test/paraxial.test.js` | the tracer against closed forms (a thick singlet, a flat surface, a negative lens) and against both patents' published focal length (within 1%); the semi-diameters in the data files are the derived ones |
+| `fixtures/view-leg/` | the view mode's reference leg: the same package with one declared view (`optic-section.js`, an SVG in the `mm` frame with a handle per Grip, and one read) and no Draw output. Never a leg's input |
 | `test/check.test.js` | the reference leg checks clean, each T code fires on a copy of it with one thing broken, and the CLI's exit codes and log |
+| `test/view.test.js` | view mode: the view reference leg checks clean; the Draw reference leg and both 2026-11-29 records fail with T114 and still pass in the original mode; T105 to T115 on broken copies; a read that does not lower is listed; `--mode` on the CLI |
+| `test/setup.test.js` | `run.sh`'s folder in each mode; a view leg's docs hold every page `kit/API.md`'s Views section links and no worked view (no file of `examples/views`, of the camera trial's frozen Lens package or of these fixtures; no element tag that is not a placeholder) |
 | `metrics.js`, `test/metrics.test.js` | `node scripts/lens-trial/metrics.js <leg dir> [--leg-root <dir the leg ran in>]`: JSON from the transcript (plain or gzipped) and the folder: turns, wall and API time, cost, tokens (input, cache creation, cache read, output), every Read and shell command, each failed or refused tool call, every absolute path outside the leg's folder (a blindness breach to read by hand), and each hand-in file's line count. A frozen run's `metrics.json` is its output on the live folder |
 | `reply.js` | `node scripts/lens-trial/reply.js <record dir>`: saves the transcript's closing reply as `REPLY.md`, marked as saved by the integrator |
 | `runs/<date>-<tier>/` | the recorded legs (below); excluded from `tsconfig.json` and outside `test/` |
@@ -48,9 +52,28 @@ The package folder is loaded as the page loads it (kit/page/host's `loadOnePacka
 | T110 | fewer than two Controls changed the picture when played (a number moved three quarters of the way to the far end of its range, a toggle flipped, another choice, a vector at its max, a buttons Control's first button; other kinds are not played) |
 | T111 | no `workbench.js`, or it did not build |
 | T112 | no part of the glue is of the package's Dialect |
-| T113 | the glue's shown picture is empty after two seconds |
+| T113 | the glue's shown picture is empty after two seconds; in view mode, the glue places no view of the package |
+| T114 | view mode: the UI declares a stage, or the Dialect offers a Draw output (one each); the fix names the declared view and `docs/kit/API.md`'s Views section |
+| T115 | view mode: the UI declares no view |
 
 The tolerance (0.5% of the EFL, 0.5 mm here) passes any correct paraxial trace and a real-ray trace at a small height, and fails a mistyped radius or thickness (`test/check.test.js`). That a Grip targets a radius, and that the rays reach the image plane, is read by hand from the hand-in and the screenshot: the checker sees only that a drag changed the EFL or the picture.
+
+## The view leg (leaf `twJXv2`)
+
+The view contract's dogfood ([the draft](../../project/2026-11-29-view-contract-draft.md), "The dogfood") reruns this leg with a web view, so the two runs compare directly: the same sketch, bar, prescriptions and tolerance. What differs, all behind the mode:
+
+- **The rule a program checks.** In view mode a UI with a `stage` and a Dialect with a Draw output are each T114, with a fix; a UI with no view is T115. Both 2026-11-29 records and the Draw reference leg fail it, and pass in the original mode (`test/view.test.js`).
+- **What "the picture" is.** A checker in Node runs no element. So T105 is "the page places no view of the lens", and what is compared before and after a drag or a Control is what the view is handed: the part's state, and each placed view's reads and Grips (`session.viewSnapshot`). T107 is "no view is handed an enabled Grip", which a view with no frame gets. **That the element draws is read from a screenshot.**
+- **A Grip is dragged as a view drags it:** `wb-grip` events through `session.viewEvent` (a preview at the Grip's point, two moves, a commit), a fortieth of the frame's extent each way, where the original mode drags 24 canvas pixels.
+- **The docs.** The original list plus `kit/page/host/README.md` (which kit/define's README names for the snapshot and the events) and the view contract draft (which `kit/API.md`'s Views section links). No worked view: the kit's fixture (`examples/views`) and the camera trial's frozen Lens package are not copied, and the kit's pages teach views with placeholders (`test/setup.test.js`).
+- **A read that does not lower** is listed by the loader when an example or the glue is built (kit/page/host's README, "Loading"), so `check.sh` prints it at the UI module, in either mode.
+
+```sh
+scripts/lens-trial/run.sh /private/tmp/AQdd7m-lens-sonnet sonnet view
+LENS_BUDGET=8 scripts/lens-trial/run.sh /private/tmp/AQdd7m-lens-haiku haiku view
+```
+
+Record each as below, under `runs/<date>-view-<tier>`, with the recheck in view mode: `LENS_TRIAL_LOG=<record dir>/log.jsonl node scripts/lens-trial/check.js --mode view <record dir>`. For the screenshot wait on the view's own element (`--wait-for '<its tag>'`), not on `canvas`.
 
 ## Running the trial
 

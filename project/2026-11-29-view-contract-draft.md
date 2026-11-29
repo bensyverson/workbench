@@ -23,7 +23,7 @@ Ben accepted the direction the same day ([Rulings](#rulings-ben-2026-11-29)); an
 > - **`layoutOf` was not reused** (it places tiles by `place`, which retires); the layout tree is kit/compose's, with `tabs`, `split` and `stack` defined in kit/define so a package's UI can use them.
 > - **Generated views:** `controls`, `diagnostics`, `editor` and `text` are placed; `params`, `readouts`, `traces` and `state` show a note until the page's per-part column is taken apart (the build's work).
 > - **New codes sit in tables of their own** (`UI_VIEW_CODES`, `LAYOUT_CODES`, `PAGE_VIEW_CODES`) because tests pin the main tables' key lists; the build merges them.
-> - **Not served well yet:** a Grip's value math is still the four kinds, so a Grotesk handle with another gesture is a Control; a `wb-edit` or `wb-grip` rebuild reruns `init` (ruled: such values are params); a read that fails to lower is quiet until a snapshot is built.
+> - **Not served well yet:** a Grip's value math is still the four kinds, so a Grotesk handle with another gesture is a Control; a `wb-edit` or `wb-grip` rebuild reruns `init` (ruled: such values are params); a read that fails to lower is quiet until a snapshot is built (**since leaf `twJXv2`, the same day, it is listed when the workbench loads**: kit/page/host's README, "Loading").
 
 ## Why no picture vocabulary
 

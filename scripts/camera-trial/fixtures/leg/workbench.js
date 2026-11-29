@@ -1,5 +1,6 @@
-// The reference leg's workbench: two lights and a disc through the Double Gauss at f/2.8.
-import { compose } from "kit/compose";
+// The reference leg's workbench: a blue light, a red light and a green disc through the Double Gauss at f/2.8, the
+// lens's view beside the film's.
+import { compose, split } from "kit/compose";
 import { lensbench } from "lensbench";
 import { camera } from "camera";
 
@@ -21,11 +22,11 @@ export default () => {
     .surface(-120.0, { semi: 33.0 });
   const cam = camera("cam")
     .film(36, 24, { cols: 48, rows: 32, behind: 66.3 })
-    .light(300, 200, 10000)
-    .light(-900, 100, 6000)
-    .disc(-200, -300, 4000, { radius: 250 });
+    .light(300, 200, 10000, 450)
+    .light(-900, 100, 6000, 650)
+    .disc(-200, -300, 4000, { radius: 250, wavelength: 540 });
   return compose("camera-bench").part(lens).part(cam)
     .frame(lens.frame.mm, cam.frame.mm, { scale: 1, offset: 0 })
     .wire(lens.out.lens, cam.in.lens)
-    .show(lens);
+    .show(split("row", [3, 2], lens.view.section, cam.view.film));
 };

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { checkLeg, wireProblem, frozenProblems, CheckTargetError, TOLERANCE, CHECKS, FROZEN } from "../checker/leg.js";
+import { checkLeg, wireProblem, frozenProblems, CheckTargetError, TOLERANCE, CHECKS, FROZEN, allChecks } from "../checker/leg.js";
 import { main, EXIT } from "../check.js";
 
 const FIXTURE = fileURLToPath(new URL("../fixtures/leg", import.meta.url));
@@ -43,7 +43,7 @@ test("the reference leg checks clean: each check's film is the trace's, the radi
   assert.deepEqual(r.diagnostics.filter((d) => d.severity === "error"), []);
   assert.equal(r.ok, true);
   const m = /** @type {any} */ (r.measured);
-  assert.deepEqual(Object.keys(m.checks), CHECKS.checks.map((c) => c.file));
+  assert.deepEqual(Object.keys(m.checks), [...CHECKS.checks, ...CHECKS.chromatic.checks].map((c) => c.file));
   for (const c of CHECKS.checks) {
     const got = m.checks[c.file];
     assert.match(got.wire, /^[\w-]+\.out\.lens → [\w-]+\.in\.\w+$/);
@@ -93,7 +93,7 @@ test("T203: a check glue is missing", async () => {
 
 test("T204: a check glue with two parts of the leg's package", async () => {
   const c = await codes((d) => {
-    replace(d, "checks/disc.js", "  return compose(", "  const cam2 = camera(\"cam2\").film(36, 24, { cols: 48, rows: 32, behind: 66.3 }).light(0, 0, 500);\n  return compose(");
+    replace(d, "checks/disc.js", "  return compose(", "  const cam2 = camera(\"cam2\").film(36, 24, { cols: 48, rows: 32, behind: 66.3 }).light(0, 0, 500, 587.6);\n  return compose(");
     replace(d, "checks/disc.js", ".show(lens)", ".part(cam2).frame(lens.frame.mm, cam2.frame.mm, { scale: 1, offset: 0 }).wire(lens.out.lens, cam2.in.lens).show(lens)");
   });
   assert.deepEqual(c, ["T204"]);
@@ -163,9 +163,9 @@ test("T213, T214 and T215: no workbench.js, one with no camera part, and one who
     "};", ""].join("\n")));
   assert.deepEqual(alone, ["T214"]);
   const dark = await codes((d) => {
-    replace(d, "workbench.js", ".light(300, 200, 10000)", ".light(90000, 0, 1000)");
-    replace(d, "workbench.js", ".light(-900, 100, 6000)", ".light(-90000, 0, 1000)");
-    replace(d, "workbench.js", ".disc(-200, -300, 4000, { radius: 250 })", ".disc(-90000, 0, 4000, { radius: 250 })");
+    replace(d, "workbench.js", ".light(300, 200, 10000, 450)", ".light(90000, 0, 1000, 450)");
+    replace(d, "workbench.js", ".light(-900, 100, 6000, 650)", ".light(-90000, 0, 1000, 650)");
+    replace(d, "workbench.js", ".disc(-200, -300, 4000, { radius: 250, wavelength: 540 })", ".disc(-90000, 0, 4000, { radius: 250, wavelength: 540 })");
   });
   assert.deepEqual(dark, ["T215"]);
 });
@@ -203,4 +203,83 @@ test("the CLI: exit 0 on the reference leg, 1 on a broken one, 2 on a bad invoca
   assert.ok(printed.some((p) => /workbench\.js:1: T213 /.test(p) && /\n {2}fix: /.test(p)));
   rmSync(dir, { recursive: true, force: true });
   await assert.rejects(checkLeg(join(dir, "gone")), CheckTargetError);
+});
+
+test("the reference workbench places a view of each package, and the checker says which", async () => {
+  const r = await checked();
+  assert.deepEqual(/** @type {any} */ (r.measured).workbench.views, ["double-gauss.section", "cam.film"]);
+  assert.ok(r.notes.some((n) => /views placed double-gauss\.section, cam\.film/.test(n)), r.notes.join("\n"));
+});
+
+test("T216: a workbench that places no view of the camera, or none of the lens", async () => {
+  const noCamera = await checked((d) => replace(d, "workbench.js", ".show(split(\"row\", [3, 2], lens.view.section, cam.view.film));", ".show(lens);"));
+  const t216 = noCamera.diagnostics.filter((d) => d.code === "T216");
+  assert.equal(t216.length, 1, noCamera.diagnostics.map((d) => `${d.code} ${d.message}`).join("\n"));
+  assert.match(t216[0].message, /no view of the camera part cam/);
+  assert.match(t216[0].fix, /docs\/kit\/compose\/README\.md/);
+  const noLens = await codes((d) => replace(d, "workbench.js", ".show(split(\"row\", [3, 2], lens.view.section, cam.view.film));", ".show(split(\"row\", [1, 1], cam.view.film, \"controls\"));"));
+  assert.deepEqual(noLens, ["T216"]);
+  const none = await checked((d) => replace(d, "workbench.js", "\n    .show(split(\"row\", [3, 2], lens.view.section, cam.view.film));", ";"));
+  assert.equal(none.diagnostics.filter((d) => d.code === "T216").length, 2);
+});
+
+test("a read of the leg's view that does not lower is listed by the checker, at the leg's UI module", async () => {
+  const r = await checked((d) => replace(d, "camera/camera.ui.js", "reads: { lit: (s) => s.reached > 0 }", "reads: { lit: (s) => s.reached > 0, mixed: (s) => (s.reached > 0 ? \"lit\" : s.reached) }"));
+  const u = r.diagnostics.filter((d) => d.code === "U023");
+  // once for each check glue and once for the workbench
+  assert.equal(u.length, allChecks().length + 1, r.diagnostics.map((d) => `${d.code} ${d.message}`).join("\n"));
+  assert.match(u[0].message, /views\.film\.reads\.mixed/);
+  assert.equal(u[0].file, "camera/camera.ui.js");
+  assert.equal(r.ok, false);
+});
+
+// ---- wavelengths (leaf twJXv2, part 4) ----
+
+test("every check's source has a wavelength, the three scenes at the d line, and the chromatic pair is one point at a blue and a red wavelength through an uncorrected lens", () => {
+  for (const c of CHECKS.checks) assert.equal(c.source.wavelength, 587.6, c.file);
+  const [blue, red] = CHECKS.chromatic.checks;
+  assert.deepEqual([blue.file, red.file], ["checks/blue.js", "checks/red.js"]);
+  assert.ok(blue.source.wavelength < 500 && red.source.wavelength > 600);
+  const { wavelength: _b, ...b } = blue.source, { wavelength: _r, ...r } = red.source;
+  assert.deepEqual(b, r, "the same source but for its wavelength");
+  assert.equal(CHECKS.chromatic.lens.surfaces.filter((s) => s.glass !== undefined).length, 1, "one glass: nothing corrects its color");
+  assert.deepEqual(allChecks().map((c) => [c.file, c.lens === CHECKS.chromatic.lens, c.film.behind]), [["checks/sharp.js", false, 66.3], ["checks/soft.js", false, 66.3], ["checks/disc.js", false, 66.3], ["checks/blue.js", true, CHECKS.chromatic.film.behind], ["checks/red.js", true, CHECKS.chromatic.film.behind]]);
+});
+
+test("the checker's own trace tells the blue film from the red by more than the tolerance, and the reference camera follows it", async () => {
+  const r = await checked();
+  const m = /** @type {any} */ (r.measured).checks;
+  const blue = m["checks/blue.js"], red = m["checks/red.js"];
+  assert.equal(blue.wavelength, CHECKS.chromatic.checks[0].source.wavelength);
+  const allowed = (/** @type {number} */ rms) => Math.max(TOLERANCE.blurFloor, TOLERANCE.blur * rms);
+  // the two tolerance bands do not meet: no one film passes both
+  assert.ok(blue.reference.rms - allowed(blue.reference.rms) > red.reference.rms + allowed(red.reference.rms), `${blue.reference.rms} vs ${red.reference.rms}`);
+  assert.ok(Math.abs(blue.reference.rms - 2.63) < 0.02 && Math.abs(red.reference.rms - 1.34) < 0.02, `${blue.reference.rms} ${red.reference.rms}`);
+  assert.ok(Math.abs(blue.film.rms - blue.reference.rms) < 0.15 && Math.abs(red.film.rms - red.reference.rms) < 0.15, `${blue.film.rms} ${red.film.rms}`);
+  assert.deepEqual(/** @type {any} */ (r.measured).chromatic, { blue: "checks/blue.js", red: "checks/red.js", same: false });
+  assert.ok(r.notes.some((n) => /checks\/blue\.js: .*at 430 nm/.test(n)), r.notes.join("\n"));
+});
+
+test("T217: a camera that ignores wavelength gives the blue light and the red light one film", async () => {
+  const r = await checked((d) => replace(d, "camera/expose.js", "indexAt(s.index, s.abbe, nm)", "s.index"));
+  const found = r.diagnostics.filter((d) => d.severity === "error");
+  const t217 = found.filter((d) => d.code === "T217");
+  assert.equal(t217.length, 1, found.map((d) => `${d.code} ${d.message}`).join("\n"));
+  assert.match(t217[0].message, /value for value/);
+  assert.match(t217[0].fix, /task\.md, "Wavelengths"/);
+  // the blue film is then also not the trace's; the three d-line scenes still pass
+  assert.deepEqual(found.map((d) => `${d.code} ${d.file}`).sort(), ["T210 checks/blue.js", "T217 checks/red.js"]);
+});
+
+test("a camera whose index at a wavelength is not the task's formula's (the dispersion doubled) fails the blue check", async () => {
+  const c = await codes((d) => replace(d, "camera/expose.js", "const B = (nd - 1) / (vd * ", "const B = 2 * (nd - 1) / (vd * "));
+  assert.ok(c.includes("T210") && !c.includes("T217"), c.join(" "));
+});
+
+test("T206: a chromatic check whose lens is not the one checks.json gives for the pair", async () => {
+  const r = await checked((d) => replace(d, "checks/blue.js", "value: 1.6, min: 1", "value: 2.8, min: 1"));
+  const t206 = r.diagnostics.filter((d) => d.code === "T206");
+  assert.equal(t206.length, 1);
+  assert.equal(t206[0].file, "checks/blue.js");
+  assert.match(t206[0].fix, /chromatic/);
 });

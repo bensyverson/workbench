@@ -7,7 +7,8 @@ export function surfacesOf(record) {
   let x = 0, n = 1;
   return record.surface.map(([radius, o]) => {
     const after = o.glass === undefined ? 1 : GLASSES[o.glass].nd;
-    const s = { radius, x, semi: o.semi, n, n2: after, glass: o.glass, stop: o.stop === true, thickness: o.thickness ?? 0 };
+    // v2: the Abbe number of what follows the surface, 0 for air (it has no dispersion to speak of)
+    const s = { radius, x, semi: o.semi, n, n2: after, v2: o.glass === undefined ? 0 : GLASSES[o.glass].vd, glass: o.glass, stop: o.stop === true, thickness: o.thickness ?? 0 };
     x += s.thickness;
     n = after;
     return s;

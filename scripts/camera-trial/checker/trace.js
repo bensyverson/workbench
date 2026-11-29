@@ -6,10 +6,34 @@
 // in its curvature form (one formula for flat and curved), and the rays are aimed at a square grid over the front
 // opening.
 
-/** @typedef {{ radius: number, thickness: number, index: number, semi: number, stop: boolean }} Surface */
+/** @typedef {{ radius: number, thickness: number, index: number, abbe?: number, semi: number, stop: boolean }} Surface */
 /** @typedef {{ width: number, height: number, cols: number, rows: number }} FilmGrid */
-/** @typedef {{ kind: "light", x: number, y: number, distance: number } | { kind: "disc", x: number, y: number, distance: number, radius: number }} Source */
+/** @typedef {{ kind: "light", x: number, y: number, distance: number } | { kind: "disc", x: number, y: number, distance: number, radius: number }} Shape  where a source is, and how wide */
+/** @typedef {Shape & { wavelength: number }} Source  a shape and the wavelength of its light, in nanometers */
 /** @typedef {{ x: number, y: number, z: number, share: number }} SourcePoint */
+
+/** The three lines the task's formula is fitted through, in nanometers: d (where a wire's `index` is measured), F and C. */
+export const LINES = Object.freeze({ d: 587.6, F: 486.1, C: 656.3 });
+
+/**
+ * The index at a wavelength, by the task's one formula (docs/task.md, "Wavelengths"): a two-term Cauchy fit
+ * n(λ) = A + B/λ², with B = (nd − 1) / (vd × (1/λF² − 1/λC²)) and A = nd − B/λd². An Abbe number of 0 is the wire's
+ * way to say "no dispersion" (air): the index is nd at every wavelength.
+ * @param {number} nd the index at the d line @param {number} vd the Abbe number, 0 for none @param {number} nm the wavelength in nanometers
+ */
+export function indexAt(nd, vd, nm) {
+  if (vd === 0) return nd;
+  const B = (nd - 1) / (vd * (1 / LINES.F ** 2 - 1 / LINES.C ** 2));
+  return nd - B / LINES.d ** 2 + B / nm ** 2;
+}
+
+/**
+ * A lens as light of one wavelength meets it: each surface's index moved to that wavelength, the rest as it was.
+ * @template {Surface} S @param {readonly S[]} lens @param {number} nm @returns {S[]}
+ */
+export function atWavelength(lens, nm) {
+  return lens.map((s) => ({ ...s, index: indexAt(s.index, s.abbe ?? 0, nm) }));
+}
 
 /**
  * One ray through every surface: where it left the last one and its direction there, or null when it is blocked (it
@@ -52,7 +76,7 @@ const DISC_GRID = 11;
 /**
  * A source as points, each with its share of the source's light: a light is one point, a disc a square grid of points
  * inside it, each shining equally in every direction.
- * @param {Source} source @returns {SourcePoint[]}
+ * @param {Shape} source @returns {SourcePoint[]}
  */
 export function sourcePoints(source) {
   if (source.kind === "light") return [{ x: source.x, y: source.y, z: -source.distance, share: 1 }];

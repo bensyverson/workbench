@@ -100,7 +100,7 @@ function build(record, params) {
       (real ? "" : " (no real focus behind the lens)") + (wanted > stop.semi ? ", stop wide open" : ""),
     glass, lines, grips,
     surfaces: surfaces.map((s) => ({ radius: s.radius, thickness: s.thickness, glass: s.glass ?? "air", semi: s.semi })),
-    prescription: surfaces.map((s) => ({ radius: s.radius, thickness: s.thickness, index: s.n2, semi: s.stop ? stopRadius : s.semi, stop: s.stop })),
+    prescription: surfaces.map((s) => ({ radius: s.radius, thickness: s.thickness, index: s.n2, abbe: s.v2, semi: s.stop ? stopRadius : s.semi, stop: s.stop })),
   };
 }
 

@@ -123,6 +123,37 @@ function checkAndBuild(out, composition, options, gluePath) {
     if (Array.isArray(ds)) out.diagnostics.push(...base(ds.filter((d) => !found.some((f) => f.code === d.code && f.message === d.message))));
     else out.diagnostics.push(loadError("composition", `the build threw: ${message(e)}`));
   }
+  out.diagnostics.push(...uiDiagnostics(out));
+}
+
+/**
+ * The lowering diagnostics of each part's views' reads against the record the part was built with (kit/define's
+ * `ui.compile(record).diagnostics`, those under `views.`): a read that defineUI passed and that does not lower for
+ * this Program (its result's shape is known only against a Program: U023). Listed when the workbench loads, so an
+ * author sees it before a snapshot is built; the page still runs, and the read is `{ error }` in its view's snapshot
+ * (H016). Each names its part and the read's place in the UI, in the package's UI module, under the package's own
+ * source (`package <label>`, as its K codes are). A tile's or an annotation's
+ * lambda that does not lower is not listed here: it is shown where its value would be, as before (a UI serves every
+ * Program of its Dialect, and one may lack a param a tile names).
+ * @param {Pick<Loaded, "packages" | "composed">} loaded
+ * @returns {HostDiagnostic[]}
+ */
+export function uiDiagnostics(loaded) {
+  /** @type {HostDiagnostic[]} */
+  const found = [];
+  for (const part of /** @type {any[]} */ (loaded.composed?.parts ?? [])) {
+    const pkg = loaded.packages.find((p) => p.name === part.dialect);
+    const ui = pkg?.loaded.ui;
+    if (!pkg || !ui || part.record === null || typeof part.record !== "object") continue;
+    /** @type {any[]} */
+    let diagnostics;
+    try { diagnostics = ui.compile(part.record).diagnostics; } catch (e) { found.push(hostDiagnostic(`package ${pkg.label}`, { code: "LOAD", severity: "error", message: `part ${part.name}: its UI could not be compiled: ${message(e)}`, file: entryUI(pkg) })); continue; }
+    for (const d of diagnostics) {
+      if (typeof d.id !== "string" || d.path?.[0] !== "views") continue;
+      found.push(hostDiagnostic(`package ${pkg.label}`, { code: d.code, severity: d.severity === "warning" ? "warning" : "error", message: `part ${part.name}: ${d.id}: ${d.message}`, ...(d.tip ? { fix: d.tip } : {}), file: entryUI(pkg) }));
+    }
+  }
+  return found;
 }
 
 /** @param {unknown} e */
@@ -183,6 +214,12 @@ function glueRebuild(exported, path, options, part, args) {
   const record = called.composition.build(options).parts.find((/** @type {any} */ p) => p.name === part)?.record;
   if (!record) throw new Error(`the glue has no part ${part}`);
   return record;
+}
+
+/** @param {HostPackage} p @returns {string} the manifest's UI path */
+function entryUI(p) {
+  const { manifest } = checkManifest(textOf(p.files[MANIFEST_PATH]) ?? "");
+  return manifest?.entry.ui ?? "";
 }
 
 /** @param {HostPackage} p @returns {string} the manifest's grammar path */

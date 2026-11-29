@@ -20,7 +20,7 @@ export default () => {
     .surface(-120.0, { semi: 33.0 });
   const cam = camera("cam")
     .film(36, 24, { cols: 48, rows: 32, behind: 66.3 })
-    .light(300, 200, 10000);
+    .light(300, 200, 10000, 587.6);
   return compose("sharp").part(lens).part(cam)
     .frame(lens.frame.mm, cam.frame.mm, { scale: 1, offset: 0 })
     .wire(lens.out.lens, cam.in.lens)
