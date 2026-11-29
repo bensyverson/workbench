@@ -1,0 +1,107 @@
+<!--
+  6. One of my own: a tile game you can play, rewind and take apart.
+
+  The board is always on the left. On the right, two tabs: "Play" (a keyboard-driven
+  pad, the score, the sound desk) and "Tinker" (the rules and the sounds as text).
+  The game makes its own noises: every bump plays the blip voice, and a looping tune
+  plays two more voices. It opens paused; when it breaks it shows its own repair page.
+
+  Uses one package the brief does not describe. I assume it declares:
+    tiles: an event input `move` (left, right, up, down), a value output `score`,
+           an event output `bump`, a knob `speed`, a view `board`.
+  voice, keys and mixer are as in example 3.
+
+  What Bench cannot say here: a crossfader. One control that sets the tune up as it
+  sets the blip down needs a value computed from another (x and 1 - x), and Bench has
+  no arithmetic; a gang can only give several knobs the same value. Nor can the page
+  grow: a button that adds a fourth voice while the page is open is out, because the
+  programs are fixed by the file.
+-->
+<workbench title="Tile game: play and tinker" start="paused" rate="30">
+  <program id="game"  language="tiles" src="rules.tiles"/>
+  <program id="blip"  language="voice" src="blip.voice"/>
+  <program id="tune"  language="voice" src="tune.voice"/>
+  <program id="drone" language="voice" src="drone.voice"/>
+  <program id="song"  language="keys"  src="song.keys" locked="true"/>
+  <program id="desk"  language="mixer" src="desk.mixer" locked="true"/>
+
+  <wire from="game.bump"   to="blip.note"/>
+  <!-- One output feeding two inputs. -->
+  <wire from="song.played" to="tune.note"/>
+  <wire from="song.played" to="drone.note"/>
+  <wire from="blip.signal"  to="desk.a"/>
+  <wire from="tune.signal"  to="desk.b"/>
+  <wire from="drone.signal" to="desk.c"/>
+
+  <gang id="brightness" of="blip.cutoff tune.cutoff drone.cutoff"/>
+  <set knob="brightness" value="0.7"/>
+  <set knob="game.speed" value="3"/>
+  <set knob="desk.level" value="0.6"/>
+
+  <!-- The page while the run is healthy. -->
+  <text when="paused">Paused. Press Space to play.</text>
+  <row when="running paused">
+    <column size="2">
+      <view of="game.board"/>
+      <row>
+        <button do="back" value="30" key="r">Rewind 1 s</button>
+        <timeline size="1" label="Replay"/>
+      </row>
+    </column>
+
+    <tabs>
+      <column label="Play">
+        <row>
+          <readout of="game.score" digits="0" label="Score"/>
+          <readout of="run.time" digits="1" label="Seconds"/>
+        </row>
+        <row>
+          <button do="send" of="game.move" value="left"  key="ArrowLeft">Left</button>
+          <button do="send" of="game.move" value="up"    key="ArrowUp">Up</button>
+          <button do="send" of="game.move" value="down"  key="ArrowDown">Down</button>
+          <button do="send" of="game.move" value="right" key="ArrowRight">Right</button>
+        </row>
+        <row>
+          <button do="toggle" key="Space"/>
+          <button do="restart">New game</button>
+        </row>
+        <knob of="game.speed" label="Speed"/>
+        <view of="desk.meter"/>
+        <row>
+          <knob of="desk.level" look="dial" label="Volume"/>
+          <button do="set" of="desk.level" value="0" key="m">Mute</button>
+        </row>
+      </column>
+
+      <column label="Tinker">
+        <editor of="game blip tune drone song desk" size="3"/>
+        <tabs>
+          <problems/>
+          <log/>
+        </tabs>
+        <row>
+          <knob of="brightness"/>
+          <knob of="blip.depth" label="Blip depth"/>
+        </row>
+        <row>
+          <button do="forward">One step</button>
+          <button do="revert" of="game">Put the rules back</button>
+          <button do="revert" of="blip tune drone">Put the sounds back</button>
+        </row>
+      </column>
+    </tabs>
+  </row>
+
+  <!-- The page when the run breaks: say what happened, offer three ways out. -->
+  <column when="broken">
+    <text>The game stopped. The log below says why.</text>
+    <log/>
+    <problems/>
+    <editor of="game blip tune drone"/>
+    <row>
+      <button do="back" value="30">Go back 1 s</button>
+      <button do="revert" of="game blip tune drone">Put everything back</button>
+      <button do="restart">New game</button>
+    </row>
+  </column>
+</workbench>

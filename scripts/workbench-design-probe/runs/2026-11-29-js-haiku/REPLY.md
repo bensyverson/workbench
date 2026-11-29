@@ -1,0 +1,5 @@
+Difficulty: **3 of 5**.
+
+The hardest part is that placement is explicit, so every omission is silent. An unplaced problems list, a hidden knob, or a missing `transport()` produces no error, and a small model can forget one without any signal. The checker can't tell "forgot" from "meant to hide", so I made it print one info line listing what is shown and what is not, and deliberately gave no warnings for unplaced things. The other difficulty is that every name is only checked against package declarations the checker must load first, so the meaning of a file depends on something outside it. The brief also leaves a gap in the core: connecting one program's output to another's input every step is not mentioned, but the synth needs it.
+
+The files are in `scratchpad/probe-js-haiku/`: `DESIGN.md`, `REPORT.md`, and `examples/1.js` to `examples/6.js`. All six parse as ES modules under Node 26. Nothing was run against a real core or package. The program texts in the examples use placeholder syntax I invented for `plot`, `voice`, `keys` and `mixer`.

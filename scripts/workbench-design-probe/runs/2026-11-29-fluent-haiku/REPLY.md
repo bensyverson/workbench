@@ -1,0 +1,5 @@
+**Difficulty: 3 of 5.**
+
+The hardest part is the names. A writer produces strings like `"lead.cutoff"` or `"keys.played"` from the reference alone, but whether they exist, and what kind and range they carry, lives in the package declarations, which the reference doesn't contain. A small model will invent names, and only the checker catches them. The checker's messages list the real names, so a retry is one step, but the first write is still a guess. The cross-package rules (shared knob ranges, one source per value input, matching kinds in `connect`) can't be seen by reading a single file. I also could not check the examples against any real package, since I was not given the packages. They parse as JavaScript and pass a structural check for placement and ids, but their program texts, names and ranges are invented.
+
+Deliverables are in `probe-fluent-haiku/`: `DESIGN.md`, `examples/1.js` to `6.js`, and `REPORT.md`. The structural check ran from a throwaway folder outside that directory, which I deleted to stay within the scope you set.

@@ -1,0 +1,33 @@
+# 4. Classroom: two plot programs side by side, each text over its own graph.
+#    The teacher's text is locked. One zoom knob drives both graphs; one
+#    time slider moves both. Problems list shows the student's only.
+#    Reset puts the student's text back to its starting text.
+page "Classroom" running
+
+program teacher uses plot
+  text locked:
+    | y = sin(3 * x) * zoom
+    | area = integral(y, 0, 2)
+
+program student uses plot
+  text:
+    | y = sin(x) * zoom
+    | area = integral(y, 0, 2)
+
+knob zoom = teacher.zoom, student.zoom
+
+layout:
+  column 4 1 1:
+    row:
+      column:
+        editor teacher as "Teacher"
+        view teacher.graph
+      column:
+        editor student as "Student"
+        view student.graph
+    problems student
+    row:
+      knob zoom as "Zoom"
+      timeline
+      transport
+      button "Reset" reset student

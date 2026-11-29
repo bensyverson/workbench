@@ -1,0 +1,40 @@
+<workbench title="Synth">
+  <program name="lead"  package="voice" file="lead.voice"/>
+  <program name="pad"   package="voice" file="pad.voice"/>
+  <program name="bass"  package="voice" file="bass.voice"/>
+  <program name="keys"  package="keys"  file="song.keys"/>
+  <program name="mixer" package="mixer" file="desk.mixer"/>
+
+  <wire from="keys.played" to="lead.note"/>
+  <wire from="lead.signal" to="mixer.a"/>
+  <wire from="pad.signal"  to="mixer.b"/>
+  <wire from="bass.signal" to="mixer.c"/>
+
+  <columns grow="3">
+    <tabs>
+      <editor of="lead"/>
+      <editor of="pad"/>
+      <editor of="bass"/>
+      <editor of="keys"/>
+      <editor of="mixer"/>
+    </tabs>
+    <rows>
+      <columns label="Lead">
+        <view of="lead.face"/>
+        <knob of="lead.cutoff"/>
+      </columns>
+      <columns label="Pad">
+        <view of="pad.face"/>
+        <knob of="pad.cutoff"/>
+      </columns>
+      <columns label="Bass">
+        <view of="bass.face"/>
+        <knob of="bass.cutoff"/>
+      </columns>
+      <view of="mixer.meter"/>
+      <knob of="lead.depth pad.depth bass.depth" label="Depth (all voices)"/>
+    </rows>
+  </columns>
+  <view of="keys.grid"/>
+  <transport/>
+</workbench>

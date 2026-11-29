@@ -1,0 +1,53 @@
+# 5. Player: the synth of 3 with no text and no problems shown. The grid
+#    and the meter fill the page, with one large level knob. Starts running
+#    when the page opens. If the run breaks, the page shows one line only.
+page "Player" running
+
+program lead uses voice
+  text:
+    | wave saw
+    | pitch from note
+    | low-pass cutoff depth
+
+program pad uses voice
+  text:
+    | wave triangle
+    | pitch 220
+    | low-pass cutoff depth
+
+program bass uses voice
+  text:
+    | wave sine
+    | pitch 55
+    | low-pass cutoff depth
+
+program keys uses keys
+  text:
+    | step 1 C4
+    | step 3 E4
+    | step 5 G4
+    | step 7 C5
+    | tempo 120
+
+program mixer uses mixer
+  text:
+    | gain a 0.8
+    | gain b 0.5
+    | gain c 0.7
+    | master level
+
+wire keys.played -> lead.note
+wire lead.signal -> mixer.a
+wire pad.signal -> mixer.b
+wire bass.signal -> mixer.c
+
+knob level = mixer.level
+
+when broken show only "Something went wrong"
+
+layout:
+  column 3 1:
+    view keys.grid
+    row 3 1:
+      view mixer.meter
+      knob level large as "Level"

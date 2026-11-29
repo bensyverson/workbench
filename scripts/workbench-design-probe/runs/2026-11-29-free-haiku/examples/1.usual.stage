@@ -1,0 +1,20 @@
+# 1. The usual: one plot program. Editor left, graph right,
+#    zoom knob, transport (pause, step back).
+page "Plot" running
+
+program main uses plot
+  text:
+    | y = sin(3 * x) * zoom
+    | area = integral(y, 0, 2)
+
+knob zoom = main.zoom
+
+layout:
+  row 2 1:
+    column:
+      editor main
+      problems
+    column:
+      view main.graph
+      knob zoom as "Zoom"
+      transport

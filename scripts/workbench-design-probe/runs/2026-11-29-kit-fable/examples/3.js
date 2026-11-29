@@ -1,0 +1,43 @@
+import { client } from "../client.grammar.js";
+
+// 3. A synth: three voices, a sequencer and a mixer.
+export default ($) => client("synth")
+  .uses("voice", { views: ["face"], knobs: ["cutoff", "depth"], inputs: { note: "event" }, outputs: { signal: "value" } })
+  .uses("keys", { views: ["grid"], outputs: { played: "event" } })
+  .uses("mixer", { views: ["meter"], knobs: ["level"], inputs: { a: "value", b: "value", c: "value" }, outputs: { mix: "value" } })
+  .program("lead", "voice", { text: "saw" })
+  .program("pad", "voice", { text: "sine" })
+  .program("bass", "voice", { text: "square" })
+  .program("seq", "keys", { text: "c e g e" })
+  .program("mix", "mixer", { text: "a + b + c" })
+  .wire("seq.played", "lead.note")
+  .wire("lead.signal", "mix.a")
+  .wire("pad.signal", "mix.b")
+  .wire("bass.signal", "mix.c")
+
+  .editor("texts", "lead", "pad", "bass", "seq", "mix")
+  .knob("depth", "lead.depth", "pad.depth", "bass.depth")
+  .transport("time", "pause", "back")
+  .column("left", "texts", "depth", "time")
+  .weight("texts", 6)
+
+  .view("leadFace", "lead.face")
+  .knob("leadCutoff", "lead.cutoff")
+  .row("leadStrip", "leadFace", "leadCutoff")
+  .view("padFace", "pad.face")
+  .knob("padCutoff", "pad.cutoff")
+  .row("padStrip", "padFace", "padCutoff")
+  .view("bassFace", "bass.face")
+  .knob("bassCutoff", "bass.cutoff")
+  .row("bassStrip", "bassFace", "bassCutoff")
+  .weight("leadFace", 4)
+  .weight("padFace", 4)
+  .weight("bassFace", 4)
+  .view("meter", "mix.meter")
+  .column("right", "leadStrip", "padStrip", "bassStrip", "meter")
+
+  .row("top", "left", "right")
+  .view("grid", "seq.grid")
+  .column("main", "top", "grid")
+  .weight("top", 3)
+  .page("main");

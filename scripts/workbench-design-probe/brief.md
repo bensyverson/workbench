@@ -67,3 +67,7 @@ The notation is yours to choose: an existing format, a syntax of your own, or ca
 **js**
 
 The notation is fixed: a client is one plain JavaScript file, an ES module that a standard JavaScript parser accepts, written as calls on what your language provides. No new syntax, no JSX, and no second language held inside strings. Everything else about the language is yours to choose. Choose what a small AI model will write correctly the first time and a person can read.
+
+**fluent**
+
+The notation is fixed, and it is the one the languages on a workbench already use: a client is one plain JavaScript file, an ES module that a standard JavaScript parser accepts, whose default export is a single fluent builder chain: one call that names the client, then method calls chained on it, each returning the builder. A method's arguments may be plain values or further chains. No new syntax, no JSX, and no second language held inside strings. Which methods exist, what they take and what they mean are yours to choose. Choose what a small AI model will write correctly the first time and a person can read.

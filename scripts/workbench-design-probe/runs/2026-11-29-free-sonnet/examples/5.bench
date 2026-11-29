@@ -1,0 +1,18 @@
+<workbench title="Synth player" start="running" broken="Something went wrong">
+  <program name="lead"  package="voice" file="lead.voice"/>
+  <program name="pad"   package="voice" file="pad.voice"/>
+  <program name="bass"  package="voice" file="bass.voice"/>
+  <program name="keys"  package="keys"  file="song.keys"/>
+  <program name="mixer" package="mixer" file="desk.mixer"/>
+
+  <wire from="keys.played" to="lead.note"/>
+  <wire from="lead.signal" to="mixer.a"/>
+  <wire from="pad.signal"  to="mixer.b"/>
+  <wire from="bass.signal" to="mixer.c"/>
+
+  <columns>
+    <view of="keys.grid" grow="3"/>
+    <view of="mixer.meter"/>
+  </columns>
+  <knob of="mixer.level" label="Level" large/>
+</workbench>

@@ -1,0 +1,22 @@
+<!-- 2. The usual, altered: problems and log share one place; area is read out beside the graph. -->
+<workbench title="Plot">
+  <program id="main" language="plot" src="main.plot"/>
+
+  <row>
+    <column>
+      <editor of="main" size="3"/>
+      <tabs>
+        <problems of="main"/>
+        <log/>
+      </tabs>
+    </column>
+    <column>
+      <row>
+        <view of="main.graph"/>
+        <readout of="main.area"/>
+      </row>
+      <knob of="main.zoom"/>
+      <transport/>
+    </column>
+  </row>
+</workbench>
