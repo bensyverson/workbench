@@ -1,0 +1,29 @@
+{
+  "name": "lens",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "description": "A lens cross-section: surfaces, glasses from a table, a traced fan of rays, EFL and BFL, radii dragged in the view.",
+  "entry": {
+    "dialect": "lens.dialect.js",
+    "grammar": "lens.grammar.js",
+    "ui": "lens.ui.js",
+    "runtime": "lens.runtime.js"
+  },
+  "modules": [
+    "view.js"
+  ],
+  "examples": [
+    "examples/double-gauss.js",
+    "examples/sonnar.js"
+  ],
+  "files": {
+    "examples/double-gauss.js": "sha256-Ye9QH/ov4sz474VIDx5GkF3zZcvSEstX1XTcUE49mj0=",
+    "examples/sonnar.js": "sha256-M5YGdFG0tXIaCbXQEySBkvlH/o8DzJ/qrdnvis9dZ9o=",
+    "glasses.json": "sha256-TKnkH4uPj4w6BWuxnQYzdTs0KVHczr2J4A0L12lFgl0=",
+    "lens.dialect.js": "sha256-Iixjrbh7KhB/5BW8y33xSyr0PM/KFAxt91QHvArFD1c=",
+    "lens.grammar.js": "sha256-8xkEdr1qrPszo2/N4ZHyQmQnNAyKU8QLus+4q+PotkQ=",
+    "lens.runtime.js": "sha256-faqscqLVoO4+myugTtSIuNMDvC+BCXKy2DMeGlNMLJo=",
+    "lens.ui.js": "sha256-PoMPRMHGxV8OtfhJgINmvd5VDjwwsICFJTwF27Z2fPU=",
+    "view.js": "sha256-0ZK3pym4Qy3I5fYJuCiPFdePDg5LDx3/+kjzqClwb5s="
+  }
+}
