@@ -88,10 +88,29 @@ th, td { text-align: left; border-bottom: 1px solid var(--hair); padding: 1px 6p
 .editor-pre { visibility: hidden; min-height: 8em; }
 .editor-text { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; border: 0; background: transparent; color: var(--ink); overflow: hidden; outline: none; }
 
+/* A workbench with a layout of views (#app.has-views, main.js): the layout takes the page's main area, as tall as the
+   window under the header, and the panes (run control, presets, the parts, diagnostics, the editor) are one column
+   beside it that scrolls by itself. Without a layout the panes are the three columns they were: .panes is not a box. */
+.panes { display: contents; }
+.viewcol { position: relative; min-width: 0; min-height: 0; height: 70vh; border-bottom: 1px solid var(--hair); }
+.viewcol .lock { z-index: 2; }
+/* the bezel holds nothing when a layout is shown, unless the shown part also draws on the canvas or keeps a custom element stage */
+#app.has-views .bezel:not(:has(> canvas:not([hidden]), > .textstage:not([hidden]))) { display: none; }
+@media (min-width: 901px) {
+  #app.has-views { height: 100vh; display: flex; flex-direction: column; }
+  #app.has-views main { flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr) clamp(300px, 26%, 440px); grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  #app.has-views .viewcol { height: auto; border-bottom: 0; }
+  #app.has-views .panes { display: block; overflow: auto; min-width: 0; border-left: 1px solid var(--hair); }
+  #app.has-views .pane { border-right: 0; border-bottom: 1px solid var(--hair); padding-bottom: 12px; }
+  #app.has-views .pane:last-child { border-bottom: 0; }
+}
+
 /* The layout of views (view-stage.js): tabs and splits in CSS, a stack as one box whose upper views are placed by a
-   transform from the frame edge. A view's own look is its element's. */
-.views { border: 1px solid var(--hair); margin-top: 8px; min-width: 0; }
-.view-split { display: flex; gap: 0; min-width: 0; }
+   transform from the frame edge. A view's own look is its element's. Sizes come from the outside in: .views has the
+   main area's size, every node fills its parent, and a split's cells share its box by their fractions (the flex set by
+   view-layout.js's splitCellStyle), so a column split has a height to share. A cell scrolls what does not fit it. */
+.views { width: 100%; height: 100%; min-width: 0; }
+.view-split { display: flex; gap: 0; width: 100%; height: 100%; min-width: 0; min-height: 0; }
 .view-split.column { flex-direction: column; }
 .view-cell { min-width: 0; min-height: 0; overflow: auto; }
 .view-split.row > .view-cell + .view-cell { border-left: 1px solid var(--hair); }
@@ -99,9 +118,18 @@ th, td { text-align: left; border-bottom: 1px solid var(--hair); padding: 1px 6p
 .view-tabbar { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--hair); }
 .view-tab { background: none; border: 0; border-right: 1px solid var(--hair); padding: 3px 8px; font-size: 10.5px; color: var(--ink-2); }
 .view-tab[aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink); }
-.view-pane { min-width: 0; overflow: auto; }
-.view-slot { min-width: 0; height: 100%; }
-.view-slot.generated { padding: 6px 8px; }
+.view-tabs { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; }
+.view-tabbar { flex: none; }
+.view-pane { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+/* A view's place. .view-fit fills the cell and is the size container a framed slot is fitted to: the host sets the
+   slot's aspect-ratio and width from the frame's extent (view-layout.js's frameSlotStyle), and the view's element
+   fills the slot, so a view does not size itself. A view with no frame has its whole cell. */
+.view-fit { container-type: size; width: 100%; height: 100%; display: grid; place-items: center; }
+.view-slot { min-width: 0; width: 100%; height: 100%; }
+.view-slot.framed { height: auto; }
+.view-slot.framed > :not(pre), .view-layer > .view-slot > :not(pre) { display: block; width: 100%; height: 100%; }
+.view-slot.generated { padding: 6px 8px; height: auto; min-height: 100%; }
+/* a stack is sized as a framed slot is, from its bottom view's extent (view-stage.js), so it has no height of its own */
 .view-stack { position: relative; width: 100%; overflow: hidden; }
 .view-layer { position: absolute; left: 0; top: 0; }
 .view-layer.bottom { inset: 0; }

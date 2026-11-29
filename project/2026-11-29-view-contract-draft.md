@@ -31,6 +31,12 @@ Ben accepted the direction the same day ([Rulings](#rulings-ben-2026-11-29)); an
 > - **Text under the frame rule scales with the box**, so a 1000-unit frame in a 430-pixel slot gives 5-pixel text. "At the screen's resolution with real text" (this draft's own claim for Lens Bench) does not hold for a framed view's labels as built. Open, with the mirrored-edge case: the frame rule likely wants to fix only where frame points land, leaving text and stroke sizes in CSS pixels.
 > - **A consumer silently drops a producer's field it does not take** (the seams' rule since 2026-11-26): a package that forgets the lens's `abbe` hears nothing from the kit. A gluing finding, not a view one.
 
+> **Corrected 2026-11-29 by giving views the page** (leaf `WWgEfw`; [the dogfood's](2026-11-29-view-contract-dogfood-findings.md) findings 1, 5 and 8). Two of the "Open" lines above are settled on the builder's branch, for Ben to overrule:
+> - **The host sizes a view.** A framed view's slot is its frame's extent, as large as fits its cell of the layout; a view with no frame has its whole cell; a split's cells share a box that has a size, so a column split has a height. The layout takes the page's main area, not the stage column. A view sets no `aspect-ratio`. (kit/page/host's README, "Views".)
+> - **The frame rule fixes only where frame points land**; text, stroke widths and handle sizes are CSS pixels (kit/API.md's frame rule, with a way to do it that measures nothing; the frozen Lens view follows it). "Draws the frame's extent across its box" is withdrawn: under it a label was 5 pixels high in a 430-pixel slot and would be 100 pixels high in a frame 50 units wide.
+> - **Still open: the mirrored edge.** A stack still places a view whose edge flips an axis with `scale(-1)`, which mirrors its glyphs whichever rule holds. The new rule makes the remedy cheap (a label is its own pixel-sized element, so it alone can be flipped back), and the remedy belongs to the shell of "The next iteration", which would own text. Nothing was built for it.
+> - **Not served:** a framed view taller than its cell is fitted whole, never scrolled (Page Layout's pages scroll only in a view with no frame).
+
 ## Why no picture vocabulary
 
 The inventory's answer 1: the kit already has a web view, as its escape hatch (`stage: { element, module }`). Its answer 3: most of the view code is the workbench's, and what the draft must decide is the picture vocabulary itself, "because a Draw list does cross a seam between packages".

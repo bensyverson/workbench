@@ -14,6 +14,7 @@ import { dataFileOf } from "./pick-data.js";
 import { parseQuery, importedPackages, fetchPackage, fetchGlue, groupUpload, packageFromBundle, contentOf, glueOf } from "./sources.js";
 import { diagnosticsView, componentView, paramEditor, chart, controlForm } from "./views.js";
 import { createViewStage } from "./view-stage.js";
+import { placedGenerated } from "./view-layout.js";
 
 const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
 const PANEL_MS = 100;
@@ -132,6 +133,8 @@ export function start({ importModule }) {
   async function mount(loaded) {
     const canvas = $("stage");
     const c = /** @type {Current} */ (current);
+    // made before the session: onFrame fits the canvas through it, and a frame that ran before a later declaration threw
+    const ctx = canvas.getContext("2d");
     c.devices?.stop();
     const session = createSession(loaded, {
       // a release (a Grip, a Control with to, a custom element's commit) is written back into the text: one undo step;
@@ -151,7 +154,6 @@ export function start({ importModule }) {
     // the page's size follows the box in force, which a rebuild can change, and the canvas's CSS size follows the
     // window, so the canvas is fitted on every frame: backed at its CSS size times devicePixelRatio and drawn through
     // a scale from stage units, or one unit a pixel for a profile that asks for whole pixels (stage-scale.js)
-    const ctx = canvas.getContext("2d");
     function fit() {
       const size = session.page.size;
       canvas.hidden = !size;
@@ -181,6 +183,8 @@ export function start({ importModule }) {
 
   /** The host's own element for a generated view a layout places: the ones that are one element on this page. */
   const GENERATED = /** @type {Record<string, string>} */ ({ controls: "controls", diagnostics: "diag", editor: "code" });
+  /** The heading each of those has in the panes, which says nothing while a layout holds the element. */
+  const HEADINGS = /** @type {Record<string, string>} */ ({ diagnostics: "diag-head", editor: "code-head" });
   /**
    * The layout of views (kit/compose's composed `layout`), when the composition has one: each placed view's custom
    * element in tabs, splits and stacks (view-stage.js), in place of the text stage.
@@ -190,7 +194,14 @@ export function start({ importModule }) {
     c.views?.destroy();
     c.views = null;
     const layout = session.layout;
-    $("views").hidden = !layout;
+    // the layout takes the page's main area and the panes move beside it (host.css, #app.has-views); the lock's one
+    // gesture is asked for over the views, since the bezel it sat in is put away while it holds nothing
+    $("viewcol").hidden = !layout;
+    $("app").classList.toggle("has-views", !!layout);
+    $(layout ? "views" : "grips").after($("lock"));
+    // a generated view the layout places leaves its heading behind in the panes
+    const placed = placedGenerated(layout);
+    for (const [name, head] of Object.entries(HEADINGS)) $(head).hidden = placed.includes(name);
     if (!layout) return;
     const pkgOf = (/** @type {string} */ part) => { const dialect = c.loaded.composed.parts.find((/** @type {any} */ q) => q.name === part)?.dialect; return c.loaded.packages.find((q) => q.name === dialect); };
     c.views = createViewStage({

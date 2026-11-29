@@ -20,6 +20,7 @@ The 2026-11-29 Draw run of the Lens leg, for comparison: Sonnet 234 s, 37 turns,
 ## Findings
 
 1. **The checker cannot see a page, and two pages are wrong.** The Lens Sonnet hand-in's glue shows `split("column", [4, 1], <view>, "controls")`: its element measures 448×243 pixels inside a slot 0 pixels high, so nothing shows (measured with `sleepy query` on `#views .view-slot` and the element). That is the host's sizing gap the first real view already reported (nobody sizes a view outside a stack), met by a blind leg within the hour. The Camera Sonnet hand-in's photograph (a canvas) is blank white on the page; **not diagnosed**.
+   > **Corrected 2026-11-29 (leaf `WWgEfw`):** it was not a second bug and the canvas was not blank. It is the same column-split collapse: the glue nests `split("column", [0.7, 0.3], …)` in a row, and the photograph's cell measured 232 by 1 pixels with a drawn 215 by 143 canvas clipped inside it (`sleepy query`). With the host fixed and the run untouched the cell is 592 by 669 and the photograph shows.
 2. **A demand part beside a demand part cost both camera legs time** (`EVZck1`). Sonnet: "the work was finding in the docs which clock a camera fed only by a value wire needs". Haiku: "a demand part never steps on a wire alone, so the camera first stayed dark" (the checker's T208 caught it).
 3. **A frame's extent refuses a y-up frame** (D030; Haiku's camera leg). Not looked into.
 4. **The self-cutting drag did bite** (Haiku's Lens leg: "the drag … needed the handle's DOM to survive each snapshot"), though the docs now warn of it.

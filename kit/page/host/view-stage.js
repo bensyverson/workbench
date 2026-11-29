@@ -3,10 +3,14 @@
 // placed view's custom element mounted once from its package's module, its `snapshot` set through the feed
 // (view-feed.js), and its four events handed to the session for the view's own part. Thin: what a snapshot holds, what
 // an event does and where a stacked view sits are the session's and the kit's; this only builds elements.
+//
+// Sizes come from the outside in (leaf WWgEfw): the box the layout fills has a size of its own, a split's cells share
+// it by their fractions in either direction, and a framed view's slot (or a stack's box) is its frame's extent, as
+// large as fits its cell. So a view never sizes itself, and nothing here measures.
 
 import { h, fill } from "./dom.js";
 import { createViewFeed, placedViews, VIEW_EVENTS } from "./view-feed.js";
-import { stackStyle, labelOf } from "./view-layout.js";
+import { stackStyle, labelOf, frameSlotStyle, splitCellStyle } from "./view-layout.js";
 
 /** @typedef {import("../../compose/layout.js").ViewLeaf} ViewLeaf */
 
@@ -28,7 +32,7 @@ export function createViewStage(o) {
   const { box, layout, session } = o;
   const views = placedViews(layout);
   const keyOf = (/** @type {{ part: string, view: string }} */ v) => `${v.part}.view.${v.view}`;
-  /** Each view's place, its element once its module defined it, and the text shown in its stead while it has failed. @type {Map<string, { slot: any, el: any, text: any }>} */
+  /** Each view's place, its element once its module defined it, the text shown in its stead while it has failed, and (outside a stack) the frame extent its slot was last sized from. @type {Map<string, { slot: any, el: any, text: any, stacked: boolean, sized: string }>} */
   const mounted = new Map();
   /** The host's elements this layout borrowed, each with where it came from. @type {Array<{ node: any, parent: any, next: any }>} */
   const borrowed = [];
@@ -39,16 +43,38 @@ export function createViewStage(o) {
     session, views,
     report: (r) => o.listed([r]),
     ready: (v) => !!mounted.get(keyOf(v))?.el,
-    deliver: (v, snapshot) => { const m = mounted.get(keyOf(v)); if (m?.el) m.el.snapshot = snapshot; },
+    deliver: (v, snapshot) => { const m = mounted.get(keyOf(v)); if (!m?.el) return; size(m, snapshot.frame?.extent ?? null); m.el.snapshot = snapshot; },
   });
 
-  /** A view's place: its element, mounted when its module has loaded. @param {ViewLeaf} leaf */
-  function viewSlot(leaf) {
+  /** The CSS a sized box may carry, cleared when its frame has no extent. */
+  const UNSIZED = { aspectRatio: "", width: "" };
+  /**
+   * Sizes a framed view's slot from its frame's extent, when the extent changed (a rebuild can move it): the extent's
+   * shape, as large as fits the cell. A view in a stack is placed by the stack; a view with no frame fills its cell.
+   * @param {{ slot: any, stacked: boolean, sized: string }} m @param {any} extent
+   */
+  function size(m, extent) {
+    if (m.stacked) return;
+    const style = frameSlotStyle(extent);
+    const key = style ? `${style.aspectRatio}|${style.width}` : "";
+    if (m.sized === key) return;
+    m.sized = key;
+    m.slot.classList.toggle("framed", !!style);
+    Object.assign(m.slot.style, style ?? UNSIZED);
+  }
+
+  /**
+   * A view's place: its element, mounted when its module has loaded. Outside a stack the slot sits in a box that
+   * fills its cell and is the size container its frame's shape is fitted to (frameSlotStyle).
+   * @param {ViewLeaf} leaf @param {boolean} stacked
+   */
+  function viewSlot(leaf, stacked) {
     const slot = h("div", { class: "view-slot", "data-view": keyOf(leaf) }, h("span", { class: "dim" }, `loading ${leaf.label}…`));
-    const entry = { slot, el: /** @type {any} */ (null), text: h("pre", { class: "textview" }) };
+    const entry = { slot, el: /** @type {any} */ (null), text: h("pre", { class: "textview" }), stacked, sized: "" };
     mounted.set(keyOf(leaf), entry);
+    const place = stacked ? slot : h("div", { class: "view-fit" }, slot);
     const { url, why } = o.moduleUrl(leaf);
-    if (!url) { feed.fail(leaf, why ?? `has no module ${leaf.module} in its package`); return slot; }
+    if (!url) { feed.fail(leaf, why ?? `has no module ${leaf.module} in its package`); return place; }
     o.importModule(url).then(() => {
       if (!o.live()) return;
       if (!customElements.get(leaf.element)) { feed.fail(leaf, `has a module, ${leaf.module}, that did not define <${leaf.element}>`); return; }
@@ -58,7 +84,7 @@ export function createViewStage(o) {
       entry.el = el;
       update();
     }).catch((e) => { if (o.live()) { feed.fail(leaf, `has a module, ${leaf.module}, that did not load: ${e instanceof Error ? e.message : e}`); update(); } });
-    return slot;
+    return place;
   }
 
   /** A generated view's place: the host's own element for it, moved here until the layout goes. @param {string} name */
@@ -69,12 +95,12 @@ export function createViewStage(o) {
     return h("div", { class: "view-slot generated", "data-view": name }, node);
   }
 
-  /** @param {any} node @returns {any} */
-  function render(node) {
-    if (node.kind === "view") return viewSlot(node);
+  /** @param {any} node @param {boolean} [stacked]  whether the node is a view of a stack @returns {any} */
+  function render(node, stacked = false) {
+    if (node.kind === "view") return viewSlot(node, stacked);
     if (node.kind === "generated") return generatedSlot(node.name);
     if (node.kind === "split") {
-      return h("div", { class: `view-split ${node.direction}` }, node.items.map((/** @type {any} */ item, /** @type {number} */ i) => { const cell = h("div", { class: "view-cell" }, render(item)); cell.style.flex = `${node.fractions[i]} 1 0`; return cell; }));
+      return h("div", { class: `view-split ${node.direction}` }, node.items.map((/** @type {any} */ item, /** @type {number} */ i) => { const cell = h("div", { class: "view-cell" }, render(item)); Object.assign(cell.style, splitCellStyle(node.fractions, i)); return cell; }));
     }
     if (node.kind === "tabs") {
       const panes = node.items.map((/** @type {any} */ item) => h("div", { class: "view-pane", role: "tabpanel" }, render(item)));
@@ -86,10 +112,10 @@ export function createViewStage(o) {
       return h("div", { class: "view-tabs" }, h("div", { class: "view-tabbar", role: "tablist" }, buttons), panes);
     }
     // a stack: one box, the bottom view's frame; every other view over it, placed when the stack is planned
-    const layers = node.items.map((/** @type {any} */ item, /** @type {number} */ i) => h("div", { class: i === 0 ? "view-layer bottom" : "view-layer" }, render(item)));
+    const layers = node.items.map((/** @type {any} */ item, /** @type {number} */ i) => h("div", { class: i === 0 ? "view-layer bottom" : "view-layer" }, render(item, true)));
     const stackBox = h("div", { class: "view-stack" }, layers);
     stacks.push({ node, box: stackBox, layers, records: null });
-    return stackBox;
+    return h("div", { class: "view-fit" }, stackBox);
   }
 
   /** The stack failures said, so one that lasts through a drag's rebuilds is one diagnostic. */
@@ -107,7 +133,8 @@ export function createViewStage(o) {
         s.layers.forEach((l, i) => { l.hidden = i > 0; });
         continue;
       }
-      s.box.style.aspectRatio = `${plan.box.max[0] - plan.box.min[0]} / ${plan.box.max[1] - plan.box.min[1]}`;
+      // the stack's box is its bottom view's frame extent, sized as a framed view's slot is
+      Object.assign(s.box.style, frameSlotStyle(plan.box) ?? UNSIZED);
       s.layers.forEach((l, i) => { l.hidden = false; if (i > 0) Object.assign(l.style, stackStyle(plan.items[i])); });
     }
   }

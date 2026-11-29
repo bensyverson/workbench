@@ -223,7 +223,21 @@ It sees its own part only: what it needs from another package arrives over a wir
 
 **Grips.** A Grip stays a declaration (`kind`, `at`, `to`); a view with a frame draws the handles. The snapshot's `grips` are the Grips whose points are in the view's frame (a UI whose views draw in more than one frame says which with the Grip's `frame: "<frame>"`). Draw a handle at each `at`. When a drag begins, send `wb-grip` with the pointer's place in the frame and `phase: "preview"`; send one for each move; send `phase: "commit"` at the release. The first event of a drag is where the drag starts from, so send it at the pointer's down. A `commit` alone is a whole drag from the Grip's own point. Each preview comes back as a new snapshot while the pointer is still down: an element that redraws its handles on every snapshot keeps the drag (and the pointer's capture) on something it does not replace.
 
-**The frame rule.** A view that declares a frame draws that frame's extent across its element's box: `extent.min` at the top left, `extent.max` at the bottom right, linearly (an SVG whose `viewBox` is the extent, with `preserveAspectRatio="none"`, does). A stack places views by this rule, and a Grip's point means nothing without it.
+**The frame rule.** A view that declares a frame lands that frame's points on its element's box: `extent.min` at the top left, `extent.max` at the bottom right, linearly. The rule fixes **where a point lands and nothing else**: text, stroke widths and handle sizes are CSS pixels, so they read the same in a box of any size. A stack places views by this rule, and a Grip's point means nothing without it. One way that measures nothing:
+
+```html
+<svg width="100%" height="100%">                              <!-- no viewBox: its units are CSS pixels -->
+  <svg viewBox="<min-x> <min-y> <width> <height>" preserveAspectRatio="none" x="0" y="0" width="100%" height="100%">
+    <<shape> … vector-effect="non-scaling-stroke"/>           <!-- the picture: points in frame units, stroke widths in pixels -->
+  </svg>
+  <text x="<percent>%" y="<percent>%" font-size="<pixels>">…</text>   <!-- a label or a handle: placed by percent, sized in pixels -->
+  <circle cx="<percent>%" cy="<percent>%" r="<pixels>"/>
+</svg>
+```
+
+A frame point's percent is `(<x> - <min-x>) / <width> * 100` (and the same down). The pointer's place in the frame, for `wb-grip`, is the pointer through `getScreenCTM().inverse()` of an element inside the nested SVG. Do not put text in the nested SVG: it would be sized in frame units, a few pixels high in a small box and huge in a frame a few units wide.
+
+**The host sizes a view.** Make the element fill its place (`display: block; width: 100%; height: 100%`) and set no `aspect-ratio` and no pixel size on it. The place of a view with a frame has the shape of the frame's extent, as large as fits the view's cell of the layout. A view with no frame has its whole cell, whose width and height are both set, so a panel of a fixed shape can fit itself with `max-width: 100%; max-height: 100%`; what is taller than the cell scrolls in it.
 
 **`layout`.** `tabs(<view>, …)`, `split("row" | "column", [<fraction>, …], <view>, …)` (one relative size per item) and `stack(<view>, <view>, …)` (one box, the first view at the bottom, every view with a frame), over your views' names and the generated views' names (`GENERATED_VIEWS`: `editor`, `diagnostics`, `controls`, `params`, `readouts`, `traces`, `state`, `text`). With views and no layout, the views are shown in tabs. A malformed one is `U022`. A glue places views of several parts with the same three, by handle ([compose/README.md](compose/README.md#layout-views-in-tabs-splits-and-stacks)).
 
