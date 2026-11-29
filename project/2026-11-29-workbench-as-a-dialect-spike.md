@@ -222,3 +222,14 @@ The integrator put the recommendation to Ben in session as three steps, with one
 1. **The contracts go into the composed record now, whichever way the surface goes**: the clock source, and which Controls each view may play (question 6: yes). Leaf `y0oBwd`; the dogfood is leaf `wPQDbH`.
 2. **Then a blind dogfood with no kit changes**: a Sonnet and a Haiku leg build one non-game workbench (the FM sketch) twice, with today's glue and with this spike's Grammar. **Changed from this document's step 2:** the spike's Grammar first gains a throwaway form of a Program as an argument value, inside `scripts/workbench-dialect-spike` and not in the kit, so the leg compares today's glue with the one-file form that would ship, not with the one-file-per-part workaround. Otherwise a loss could be the workaround's and not the idea's.
 3. **The Definition API grows the two argument kinds (a Program as a value, a typed handle to its port) only if that leg favors the Dialect.** Until then question 3, the fork, is not decided, and option C is not pursued.
+
+## Rulings on the open questions (Ben, 2026-11-29, session 14)
+
+The integrator put questions 1 to 5 to Ben with a recommendation each. His answers, quoted:
+
+4. **Question 1: one file per workbench.** "Yes, we can confirm one file, and only complicate if we need to." The file-per-part form is not kept as a second way.
+5. **Question 2: a part's name is a JavaScript identifier.** "Yes, it should be." By the integrator's reading it is acted on (the hyphenated parts renamed, `double-gauss` among them) only if the fork goes ahead; the dogfood's Grammar uses identifiers from the start.
+6. **Question 4: nesting stays parked.** "We can park it for now. I will tell you that one potential way this will go is pretty meta: creating a workbench for different workbench designs." Option C is not pursued; the parked item and what un-parks it are in [the backlog](backlog.md) under this date.
+7. **Question 5: `compose()` retires outright if the fork goes ahead.** "Yes, we should lose it if the fork goes ahead." By the integrator's recommendation, not restated by Ben: timed after the view-is-the-web deletion, with frozen trial records left as records.
+
+**Still open:** question 3, the fork, waits for the dogfood (ruling 3 above). The integrator proposed its bar, that a tie goes to today's glue and the Dialect form wins only if the Haiku leg needs visibly less massage or guesses less; Ben has not answered that.
