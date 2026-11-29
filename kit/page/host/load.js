@@ -162,8 +162,9 @@ export function uiDiagnostics(loaded) {
  * The render check, when a workbench or a preset loads (view-check.js; kit/view's W codes): each render view's
  * `render` is called on the snapshots of the run's first frames, in a session with no page behind it, and what fails
  * is listed under the view's package, in its render file. The workbench still loads: a view that fails on the page
- * is H015 there. Not run when an edited text is built again (`reloadText`, every write-back): the views' code did
- * not change, and their later snapshots are the fuzzer's to check (view-fuzz.js).
+ * is H015 there. Run again when an edited text is built again (`reloadText`: an Apply, a write-back, an undo): the
+ * views' code did not change, but what their gestures may send is judged against the records, which the text did
+ * change (a param's declared range, issue 04M7fS). Their later snapshots are the fuzzer's to check (view-fuzz.js).
  * @param {Loaded} out @param {LoadEnv} env @returns {Promise<Loaded>}
  */
 async function withRenderCheck(out, env) {
@@ -321,7 +322,8 @@ async function presetFrom(out, pkg, url, example, wirePage, profile, env) {
  * A new text of a loaded Program (the editor's Apply, a write-back, an undo) built on the packages already loaded,
  * which are not fetched or imported again: a glue's text through kit/compose's `rewriteGlue` and `callGlue`, a preset's
  * example with its package's specifiers rewritten (kit/package's `rewriteSpecifiers`, to the modules already loaded)
- * and its module scope. The result is a Loaded whose `composed` is null when the text does not build, with why.
+ * and its module scope. The result is a Loaded whose `composed` is null when the text does not build, with why; one
+ * that builds carries the render check of its views on the new records (`withRenderCheck`), as a load's does.
  * @param {Loaded} loaded @param {string} text @param {LoadEnv} env
  * @returns {Promise<Loaded>}
  */
@@ -330,14 +332,14 @@ export async function reloadText(loaded, text, env) {
   const profile = loaded.options.profile;
   const program = loaded.program;
   if (!program) { out.diagnostics.push(loadError("editor", "nothing is loaded, so there is no Program to build the text of")); return out; }
-  if (program.kind === "glue") return glueFrom(out, { path: program.path, text }, env, profile);
+  if (program.kind === "glue") return withRenderCheck(await glueFrom(out, { path: program.path, text }, env, profile), env);
   const pkg = loaded.packages.find((p) => p.name === program.package);
   if (!pkg) { out.diagnostics.push(loadError("editor", `package ${program.package} is not loaded`)); return out; }
   const rewritten = rewriteSpecifiers({ ...pkg.files, [program.example]: text }, (p) => /** @type {string} */ (pkg.urls.get(p)), env.urls.define);
   if (rewritten.diagnostics.length) { out.diagnostics.push(...rewritten.diagnostics.map((d) => hostDiagnostic(`package ${pkg.label}`, d))); return out; }
   const mine = [...rewritten.modules].find((m) => m.path === program.example);
   if (!mine) { out.diagnostics.push(loadError("editor", `${program.example} is not a module of package ${pkg.name}`)); return out; }
-  return presetFrom(out, pkg, env.makeUrl(withScope(mine.text)), program.example, program.wirePage, profile, env);
+  return withRenderCheck(await presetFrom(out, pkg, env.makeUrl(withScope(mine.text)), program.example, program.wirePage, profile, env), env);
 }
 
 /**

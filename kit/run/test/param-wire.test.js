@@ -4,7 +4,7 @@
 // logged one once.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRun, replay } from "../index.js";
+import { createRun, replay, RunError } from "../index.js";
 import { run as runProgram } from "../../define/index.js";
 import { compose } from "../../compose/index.js";
 import { tiny } from "./helpers.js";
@@ -262,4 +262,57 @@ test("a param input keeps its value over a rebuild's default, and a rewind past 
   run.input({ kind: "rebuild", T: 0.35, part: "p", record: moved });
   run.runUntil(0.4);
   assert.deepEqual(run.state("p"), { speed: 6 }, "the input is gone: the default reaches $");
+});
+
+// issue j1ANbZ: a wire's value that fits the param's declaration and does not build is the wire's N008 case over again
+test("a wire's value the part does not build with is not set: N017, once per value, nothing logged, nothing thrown, and the part keeps its build", () => {
+  const { composed, options } = wired({ top: 3 });
+  /** @type {unknown[]} */
+  const calls = [];
+  const build = (/** @type {string} */ p, /** @type {Record<string, unknown>} */ v) => { calls.push(v.level); if (v.level === 2) throw new Error("level may not be 2"); return options.build(p, v); };
+  const run = createRun(composed, { ...options, build });
+  assert.doesNotThrow(() => run.runUntil(1));
+  assert.deepEqual(run.log.inputs.filter((e) => e.kind === "param").map((e) => [e.T, e.value]), [["0", 1], ["1/5", 3]], "the value that does not build is never logged");
+  assert.deepEqual(run.diagnostics.map((d) => [d.code, d.part, d.T]), [["N017", "b", "1/10"]]);
+  assert.match(run.diagnostics[0].message, /a\.out\.v → b\.param\.level: b\.\$\.level is read at build time.*level may not be 2.*so the wire does not set it; b keeps its build/);
+  assert.deepEqual(run.state("b"), { built: 30 });
+  assert.deepEqual(calls, [1, 2, 3], "each value is built once: the record the wire was judged by is the one applied");
+  const r = replay(composed, { ...options, build }, JSON.parse(JSON.stringify(run.record())));
+  assert.equal(r.ok, true, JSON.stringify(r.diagnostics));
+  // held at the value that does not build, it is said once
+  const held = wired({ top: 2 });
+  const stuck = createRun(held.composed, { ...held.options, build: (/** @type {string} */ p, /** @type {Record<string, unknown>} */ v) => { if (v.level === 2) throw new Error("level may not be 2"); return held.options.build(p, v); } });
+  stuck.runUntil(1);
+  assert.deepEqual(stuck.diagnostics.map((d) => d.code), ["N017"]);
+  assert.deepEqual(stuck.params("b"), { level: 1 });
+});
+
+test("a host's build-time edit of a part a wire also sets is refused when it is logged only when no instant comes before its stamp: the wire may change what it builds with", () => {
+  const P = tiny("prod2", { state: { n: "f64" }, inputs: false, ports: { out: { v: { seam: "f64", from: "n" } } } },
+    { clock: () => ({ tick: 1 / 10 }), init: () => ({ n: 0 }), step: () => ({ n: 1 }) });
+  const C = tiny("cons2", { state: { built: "f64" }, inputs: false, ports: { out: {}, in: {} } },
+    { clock: () => ({ tick: 1 / 10 }), init: (/** @type {any} */ r) => ({ built: r.size ?? -1 }), step: (/** @type {any} */ s) => s });
+  // `level` is the wire's (run time); `other` is read at build time, and 5 builds only once the wire has set level to 1
+  const program = (/** @type {any} */ $) => /** @type {any} */ (C.grammar("b").param("level", { value: 0 }).param("other", { value: 1 }).size($.other * 10));
+  const a = /** @type {any} */ (P.grammar("a")), b = program({ level: 0, other: 1 });
+  const runtimes = [P.runtime, C.runtime];
+  const composed0 = compose("w").part(a).part(b).wire(a.out.v, b.param.level).build({ runtimes });
+  const build = (/** @type {string} */ _p, /** @type {Record<string, unknown>} */ values) => {
+    if (values.other === 5 && values.level !== 1) throw new Error("other may be 5 only at level 1");
+    return /** @type {Record<string, any>} */ (runProgram(program, { values }).record);
+  };
+  const composed = { ...composed0, parts: composed0.parts.map((p) => (p.name === "b" ? { ...p, record: build("b", {}) } : p)) };
+  const edit = { kind: "param", part: "b", name: "other", value: 5 };
+  // at once, before any instant: level is 0 as it applies, so it is refused
+  const now = createRun(composed, { runtimes, build });
+  assert.throws(() => now.inputNow(edit), (e) => e instanceof RunError && e.diagnostics[0].code === "N017");
+  assert.equal(now.refusal(edit)?.diagnostics[0].code, "N017");
+  // stamped after the instant at 0, whose wire input sets level to 1: logged, and it builds as it applies
+  const later = createRun(composed, { runtimes, build });
+  assert.equal(later.refusal({ ...edit, T: 0.05 }), null);
+  assert.doesNotThrow(() => later.input({ ...edit, T: 0.05 }));
+  later.runUntil(0.2);
+  assert.deepEqual(later.params("b"), { level: 1, other: 5 });
+  assert.deepEqual(later.state("b"), { built: 50 });
+  assert.deepEqual(later.diagnostics, []);
 });

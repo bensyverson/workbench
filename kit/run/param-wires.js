@@ -26,11 +26,19 @@ export const intoParam = (w) => ends(w.to).side === "param";
  * @param {Composed} composed @param {Map<string, Part>} byName
  * @param {(d: Omit<RunDiagnostic, "severity"> & { severity?: "error" | "warning" }) => void} report
  * @param {Record<string, Record<string, unknown>>} [given]
+ * @param {(c: Part, e: Entry) => { code: string, why: string } | null} [unbuilt]  why the part does not build with a
+ *   wire's input (the scheduler's paramBuild: N017), or null; it keeps the record it built for when the input applies
  */
-export function createParamFeed(composed, byName, report, given = {}) {
+export function createParamFeed(composed, byName, report, given = {}, unbuilt = () => null) {
   const wires = composed.wires.filter(intoParam).map((w) => ({ from: ends(w.from), to: ends(w.to), source: w.from, text: `${w.from} → ${w.to}` }));
   /** The last value each wire could not set (N008 is noted once per value), by wire. @type {Map<number, string>} */
   const refused = new Map();
+  /**
+   * What each wire's last value that did not build was judged under, so a wire held at it does not call the host's
+   * build at every instant. Not in the checkpoints: it changes no answer, only whether the build is asked again.
+   * @type {Map<number, { value: string, params: Record<string, unknown>, record: Record<string, any>, no: { code: string, why: string } }>}
+   */
+  const failed = new Map();
   /** The params set by `given` or a param input applied so far, by part. @type {Map<string, Set<string>>} */
   const set = new Map(Object.entries(given).map(([part, v]) => [part, new Set(Object.keys(v))]));
 
@@ -58,8 +66,22 @@ export function createParamFeed(composed, byName, report, given = {}) {
         report({ code: "N008", message: `${w.text}: ${c.name}.$.${w.to.port} ${bad}, so the wire does not set it; ${c.name} keeps its build`, part: c.name, T: qText(T), revision: c.revision });
         return;
       }
+      /** @type {Entry} */
+      const e = { kind: "param", T, part: c.name, name: w.to.port, value: structuredClone(value), wire: w.source };
+      // built here when nothing logged at `T` stands between: a value the part does not build with is never logged
+      // and one it did not build with is not built again while the part's params and record stand
+      const was = failed.get(i);
+      const no = mine.length ? null : was && was.value === canonical(value) && was.params === c.params && was.record === c.record ? was.no : unbuilt(c, e);
+      if (no) {
+        failed.set(i, { value: canonical(value), params: c.params, record: c.record, no });
+        if (refused.get(i) === canonical(value)) return;
+        refused.set(i, canonical(value));
+        report({ code: no.code, message: `${w.text}: ${no.why}, so the wire does not set it; ${c.name} keeps its build`, part: c.name, T: qText(T), revision: c.revision });
+        return;
+      }
+      failed.delete(i);
       refused.delete(i);
-      insert({ kind: "param", T, part: c.name, name: w.to.port, value: structuredClone(value), wire: w.source });
+      insert(e);
     });
   }
 
@@ -67,6 +89,8 @@ export function createParamFeed(composed, byName, report, given = {}) {
     feed,
     /** Whether the composition has any param wire. */
     get any() { return wires.length > 0; },
+    /** Whether a wire sets a param of `part`. @param {string} part */
+    sets: (part) => wires.some((w) => w.to.part === part),
     /** A param input set `part`'s param `name`. @param {string} part @param {string} name */
     noteSet(part, name) { const s = set.get(part) ?? new Set(); s.add(name); set.set(part, s); },
     /**

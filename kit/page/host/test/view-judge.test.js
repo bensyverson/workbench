@@ -12,8 +12,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../../../../scripts/pkg/dir.js";
-import { loadWorkbench } from "../load.js";
-import { loadRenders, headless, renderDiagnostics } from "../view-check.js";
+import { loadWorkbench, loadPreset, reloadText } from "../load.js";
+import { createEditor, rebuildWith, diagnosticsAfter } from "../editor.js";
+import { loadRenders, headless, renderDiagnostics, renderViews, checkView } from "../view-check.js";
 import { createSession } from "../session.js";
 import { plant, RENDER_FIXTURE } from "../fixtures/render-fixture.js";
 import { parseMarkup, walkMarkup, gestureOf, sendDetail, bindDetail, inputValue, clampInput, checkRender } from "../../../view/index.js";
@@ -285,5 +286,177 @@ test("the judge has no effect: asking it logs nothing, plays nothing and changes
   assert.deepEqual(instant(session.viewJudge("board", "wb-control", { control: "gain", value: { value: 9 }, phase: "commit", time: 0 }, "panel")), instant(event));
   const param = session.viewEvent("board", "wb-param", { param: "tilt", value: 999, phase: "commit" }, "panel");
   assert.deepEqual(session.viewJudge("board", "wb-param", { param: "tilt", value: 999, phase: "commit" }, "panel").map((d) => d.code), param.map((d) => d.code));
+  session.stop();
+});
+
+// issues j1ANbZ and kyX0WI: a param build-time code reads. The judge asks the run what it would refuse (kit/run's
+// run.refusal) instead of reading the rule beside it, so the two cannot answer differently, and the run refuses a
+// value that fits the declaration and does not build (N017) before it is logged. The preset is a particle fountain
+// (the draw trial's particles package, no founding example) whose `cap`, the most particles alive, is read at build
+// time: its declaration allows -10..100000, and the Program builds only with a whole number from 1 to 10000.
+const PARTICLES = fileURLToPath(new URL("../../../../scripts/draw-trial/massaged/2026-11-26-compose/particles", import.meta.url));
+async function fountain() {
+  const particles = await plant(readPackageDir(PARTICLES), "examples/01.js", (t) => t.replace(`.param("wind", { value: 0, min: -100, max: 100 })`, `.param("wind", { value: 0, min: -100, max: 100 })\n  .param("cap", { value: 500, min: -10, max: 100000 })`).replace(".maxParticles(500)", ".maxParticles($.cap)"));
+  const loaded = await loadPreset({ packages: { particles }, package: "particles", example: "examples/01.js" }, env);
+  assert.deepEqual(loaded.diagnostics.filter((d) => d.severity === "error").map((d) => `${d.code} ${d.message}`), []);
+  return loaded;
+}
+/** One param event of the fountain on a fresh session: the judge's codes, the event's, and whether each left the run as it was. */
+function judgedAndSent(loaded, options, detail) {
+  const h = headless();
+  const staged = [], problems = [], commits = [];
+  const session = createSession(loaded, { context: h.context, requestFrame: h.requestFrame, onStage: (ds) => staged.push(...ds), onProblem: (m) => problems.push(m), onCommit: (c) => commits.push(c), ...options });
+  session.page.unlock?.(); session.start(); h.frames(3);
+  const run = session.page.run;
+  const part = loaded.composed.parts.find((p) => p.name !== "page" && p.layer === undefined).name;
+  const whole = () => JSON.stringify({ log: run.log.inputs.filter((e) => e.kind !== "frame"), hashes: run.hashes, builds: run.builds, params: run.params(part), state: run.state(part), record: session.recordOf(part), diagnostics: run.diagnostics, T: run.seconds });
+  const before = whole();
+  const judged = session.viewJudge(part, "wb-param", detail).map((d) => d.code);
+  const judgeChanged = whole() !== before;
+  const pageBefore = new Set(session.page.diagnostics ?? []);
+  let sent;
+  try { sent = session.viewEvent(part, "wb-param", detail).map((d) => d.code); } catch (e) { sent = [`THREW ${e.message}`]; }
+  const eventChanged = whole() !== before;
+  h.frames(2);
+  const later = [...staged.map((d) => d.code), ...problems, ...(session.page.diagnostics ?? []).filter((d) => !pageBefore.has(d) && d.severity === "error").map((d) => d.code)];
+  const out = { judged, sent, later, judgeChanged, eventChanged, cap: run.params(part).cap, commits: commits.length };
+  session.stop();
+  return out;
+}
+
+test("a build-time param: the judge and the event agree on a value that builds, one the Program refuses (N017), one outside the declaration (N008), and a run-time param", async () => {
+  const loaded = await fountain();
+  const cases = [
+    [{ param: "cap", value: 300, phase: "commit" }, []], [{ param: "cap", value: 300, phase: "preview" }, []],
+    [{ param: "cap", value: 0, phase: "commit" }, ["N017"]], [{ param: "cap", value: -5, phase: "commit" }, ["N017"]], [{ param: "cap", value: 2.5, phase: "preview" }, ["N017"]],
+    [{ param: "cap", value: 1e6, phase: "commit" }, ["N008"]], [{ param: "rate", value: 100, phase: "commit" }, []],
+  ];
+  for (const [detail, codes] of cases) {
+    const r = judgedAndSent(loaded, {}, detail);
+    const at = JSON.stringify(detail);
+    assert.deepEqual(r.sent, codes, `the event: ${at}`);
+    assert.deepEqual(r.judged, r.sent, `the judge answers as the event does: ${at}`);
+    assert.equal(r.judgeChanged, false, `asking changes nothing of the run: ${at}`);
+    assert.deepEqual(r.later, [], `nothing is said later: ${at}`);
+    if (codes.length) {
+      assert.equal(r.eventChanged, false, `a refused input leaves the run as it was (its log, hashes, build events, params, state and record): ${at}`);
+      assert.equal(r.cap, 500, at);
+      assert.equal(r.commits, 0, at);
+    } else if (detail.param === "cap") assert.equal(r.cap, 300, at);
+  }
+});
+
+test("a build-time param with no build: the judge and the event both answer N010, whichever way the host came to have none", async () => {
+  const loaded = await fountain();
+  for (const [name, l, options] of [["a workbench with no rebuild", { ...loaded, rebuild: null }, {}], ["a host that passes run: { build: undefined } beside a rebuild", loaded, { run: { build: undefined } }]]) {
+    for (const phase of ["commit", "preview"]) {
+      const r = judgedAndSent(l, options, { param: "cap", value: 300, phase });
+      assert.deepEqual(r.sent, ["N010"], `${name}, ${phase}`);
+      assert.deepEqual(r.judged, ["N010"], `${name}, ${phase}: the judge asks the run, which reads its own options`);
+      assert.equal(r.judgeChanged || r.eventChanged, false, name);
+      assert.equal(r.cap, 500, name);
+    }
+    // what must still work: a param only run-time code reads
+    const rate = judgedAndSent(l, options, { param: "rate", value: 100, phase: "commit" });
+    assert.deepEqual([rate.judged, rate.sent], [[], []], name);
+  }
+});
+
+// issue 04M7fS: W009 reads the record (a param's declared range), which a new text changes, so a text built again is
+// checked again. Until then the check ran only when a workbench or a preset loaded, on the reason that "the views'
+// code did not change": the same panel is clean while the text declares tilt -40..40 and W009 once it declares -40..10.
+const NARROW = (t) => t.replace(`.param("tilt", { value: 0, min: -40, max: 40 })`, `.param("tilt", { value: 0, min: -40, max: 10 })`);
+const wCodes = (loaded) => loaded.diagnostics.filter((d) => /^W/.test(d.code)).map((d) => `${d.code} ${d.message}`);
+
+test("a text built again is checked again: the same view is clean under one declared range and W009 under another", async () => {
+  const loaded = await loadWorkbench({ packages: PACKAGES, glue: { path: RENDER_FIXTURE.glue, text: GLUE } }, env);
+  assert.deepEqual(wCodes(loaded), []);
+  const narrow = await reloadText(loaded, NARROW(GLUE), env);
+  assert.ok(narrow.composed, "the edited text builds");
+  assert.equal(wCodes(narrow).length, 1, wCodes(narrow).join("\n"));
+  assert.match(wCodes(narrow)[0], /^W009 board\.view\.panel: <input type="number" wb-param="tilt"> can send 40, which the host refuses: N008 .*inside -40\.\.10, not 40/);
+  assert.equal(narrow.diagnostics.find((d) => d.code === "W009").file, "pins-panel.js", "listed as a load lists it: under the view's package, in its render file");
+  // and back: the text that fits the view again is clean again
+  assert.deepEqual(wCodes(await reloadText(narrow, GLUE, env)), []);
+  // a text that does not build is not checked (there is nothing to run), and says only why it did not build
+  const broken = await reloadText(loaded, GLUE.replace("compose(", "composeX("), env);
+  assert.equal(broken.composed, null);
+  assert.deepEqual(wCodes(broken), []);
+});
+
+test("a text put in force in place replaces the render check's diagnostics of the load: none stays that the new text cured, none is missing that it caused", async () => {
+  const loaded = await loadWorkbench({ packages: PACKAGES, glue: { path: RENDER_FIXTURE.glue, text: GLUE } }, env);
+  const h = headless();
+  const current = { loaded, session: createSession(loaded, { context: h.context, requestFrame: h.requestFrame, onCommit: () => {} }) };
+  current.session.start(); h.frames(3);
+  const remounts = [], installed = [];
+  const editor = createEditor({
+    text: loaded.source, recordOf: (part) => current.session.recordOf(part),
+    rebuild: rebuildWith({ reload: (t) => reloadText(current.loaded, t, env), current: () => current, remount: (next, why) => { remounts.push(why); current.loaded = next; }, installed: (next) => { installed.push(next); current.loaded.diagnostics = diagnosticsAfter(current.loaded, next); } }),
+  });
+  // a diagnostic of the load that is not the render check's stays through every reload
+  const kept = { code: "K000", severity: "warning", message: "a package's own" };
+  loaded.diagnostics.push(kept);
+  assert.equal((await editor.apply(NARROW(GLUE))).ok, true);
+  assert.deepEqual([installed.length, remounts.length], [1, 0], "put in force in place");
+  assert.equal(current.session.recordOf("board").params.tilt.max, 10);
+  assert.deepEqual(wCodes(current.loaded).map((m) => m.slice(0, 4)), ["W009"], "the new text's W009 is listed");
+  assert.ok(current.loaded.diagnostics.includes(kept));
+  assert.equal((await editor.undo()).ok, true);
+  assert.deepEqual(wCodes(current.loaded), [], "and gone once the text fits the view again");
+  assert.ok(current.loaded.diagnostics.includes(kept));
+  assert.equal(installed.length, 2);
+  // a text that runs as a new run is the remount's to list: installed is not called for it
+  assert.equal((await editor.apply(GLUE.replace("offset: [195, 62]", "offset: [100, 62]"))).ok, true);
+  assert.deepEqual([installed.length, remounts.length], [2, 1]);
+  current.session.stop();
+});
+
+// issue 04M7fS: three mutations of the judge path survived the suite.
+test("the judge asks about the phase the event has: a Control's commit is not judged as its preview, and an argument's preview is not built", () => {
+  const asked = [], built = [];
+  const seams = {
+    shown: () => "lens", controls: () => [{ name: "focus" }], declares: () => true, writeProblem: () => null, setParam: () => [], commit: () => {}, refused: () => {}, logRebuild: () => {},
+    // a Control whose commit the page refuses and whose preview it takes (one that writes back to an argument, on a page with no build)
+    controlProblem: (name, record, event) => { asked.push(event.phase); return event.phase === "commit" ? new Error("H011 a commit no build can check") : null; },
+    control: (name, record, event) => { if (event.phase === "commit") throw new Error("H011 a commit no build can check"); return []; },
+    build: (part, to, value) => { built.push([to, value]); if (value === "far") throw new Error("the Grammar refuses it"); return {}; },
+    paramProblem: () => null,
+  };
+  const events = createElementEvents(seams);
+  for (const phase of ["commit", "preview", undefined]) {
+    const detail = { control: "focus", value: { value: 1 }, ...(phase ? { phase } : {}) };
+    assert.deepEqual(events.judge("wb-control", detail).map((d) => d.code), events.handle("wb-control", detail).map((d) => d.code), `the judge answers as the event does: ${phase}`);
+  }
+  assert.deepEqual(asked, ["commit", "preview", "commit"], "no phase is a commit");
+  assert.deepEqual(events.judge("wb-control", { control: "focus", value: { value: 1 }, phase: "commit" }).map((d) => d.code), ["H011"]);
+  assert.deepEqual(events.judge("wb-control", { control: "focus", value: { value: 1 }, phase: "preview" }), []);
+  // an argument: its commit is built to be judged, as the event builds it; its preview is only queued, so it is not built
+  assert.deepEqual(events.judge("wb-edit", { to: "arg.lens.surface:0", value: "far", phase: "preview" }), []);
+  assert.deepEqual(built, [], "judging a preview builds nothing");
+  assert.deepEqual(events.handle("wb-edit", { to: "arg.lens.surface:0", value: "far", phase: "preview" }), [], "as the event takes it, and builds it only at the next frame");
+  assert.deepEqual(built, []);
+  assert.deepEqual(events.judge("wb-edit", { to: "arg.lens.surface:0", value: "far", phase: "commit" }).map((d) => d.code), ["H012"]);
+  assert.equal(built.length, 1);
+});
+
+test("the load check sends nothing: checking a view on a live session leaves its run as it was", async () => {
+  const loaded = await loadWorkbench({ packages: PACKAGES, glue: { path: RENDER_FIXTURE.glue, text: GLUE } }, env);
+  const { renders } = await loadRenders(loaded, env.importUrl);
+  const h = headless();
+  const commits = [];
+  const session = createSession(loaded, { context: h.context, requestFrame: h.requestFrame, onCommit: (c) => commits.push(c) });
+  session.page.unlock?.(); session.start(); h.frames(3);
+  const run = session.page.run;
+  const whole = () => JSON.stringify({ log: run.log.inputs, hashes: run.hashes, builds: run.builds, params: run.params("board"), state: run.state("board"), T: run.seconds });
+  const before = whole();
+  const views = renderViews(loaded);
+  assert.ok(views.length >= 2, "the fixture has render views to check");
+  for (const v of views) {
+    const snapshot = session.viewSnapshot(v.part, v.view);
+    assert.deepEqual(checkView(session, v, renders[v.key], snapshot), [], v.key);
+  }
+  assert.equal(whole(), before, "the panel's Mute button, its inputs and the board's handles were judged, not sent");
+  assert.deepEqual(commits, []);
   session.stop();
 });

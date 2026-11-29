@@ -213,6 +213,8 @@ Of their nine, the kit has three, has decided three more only in the host, and l
 
 ## Found on the way
 
+> **Fixed 2026-11-29 (leaf `43varg`):** `install` now compares the whole composed record but each part's `record`, a wire's `convert`, and a glue edge's `edge` and `line`, so both edits below are a new run (`{ ok: false, reload: true }`, the reason naming "frame edges" or "wires"); `kit/page/host/test/session-record-contracts.test.js` holds the two reproductions. The paragraph below is as found.
+
 **A text that changes only a `.frame` edge or a wire's options is installed and not run (D40).** `session.install` compares two compositions by `shapeOf` (`session.js` :23): part names, Dialects and layers, each wire's `from` and `to`, `show`, `layout`, `clock`. A glue edit outside that list is taken for a change of records only: each part's record is put in force, `install` returns `{ ok: true }`, the editor keeps the text as a step, and the run keeps the composed record it was created with for everything but the parts' records. Reproduction (P), on `examples/render`:
 
 1. Load the glue, start a session on a hand-ticked frame source, run four frames.

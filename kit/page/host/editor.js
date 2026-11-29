@@ -140,11 +140,28 @@ export function rebaseDraft(base, draft, written) {
   return { ok: true, text: base.slice(0, first.start) + first.text + base.slice(first.end, second.start) + second.text + base.slice(second.end) };
 }
 
+/** Whether a load's diagnostic is the render check's (kit/view's letter). @param {{ code: string }} d */
+const ofRenderCheck = (d) => /^W\d/.test(d.code);
+
+/**
+ * A load's diagnostics once a new text of it is in force in place: its own, with the render check's replaced by the
+ * new text's. The check reads the records (a param's declared range decides what a bound input may send), which the
+ * text changed, while the packages' and the glue's other diagnostics are the load's still (`reloadText` builds on the
+ * packages already loaded and lists none of theirs again).
+ * @template {{ code: string }} D
+ * @param {{ diagnostics: D[] }} loaded @param {{ diagnostics: D[] }} next @returns {D[]}
+ */
+export function diagnosticsAfter(loaded, next) {
+  return [...loaded.diagnostics.filter((d) => !ofRenderCheck(d)), ...next.diagnostics.filter(ofRenderCheck)];
+}
+
 /**
  * The host's rebuild for an editor: the text built on the packages already loaded (load.js's `reloadText`), then put
  * in force on the running session (`session.install`: each part's rebuild logged), or, when the composition's parts or
  * wires changed, as a new run (`remount`, told why). A text that does not build is its error diagnostics.
- * @param {{ reload: (text: string) => Promise<import("./load.js").Loaded>, current: () => { session: { install: (next: import("./load.js").Loaded) => { ok: true } | { ok: false, reload: true, why: string } } | null }, remount: (next: import("./load.js").Loaded, why: string) => unknown }} o
+ * `installed(next)` is told each text put in force in place, whose load the host keeps: its render check is the new
+ * text's (`diagnosticsAfter`).
+ * @param {{ reload: (text: string) => Promise<import("./load.js").Loaded>, current: () => { session: { install: (next: import("./load.js").Loaded) => { ok: true } | { ok: false, reload: true, why: string } } | null }, remount: (next: import("./load.js").Loaded, why: string) => unknown, installed?: (next: import("./load.js").Loaded) => unknown }} o
  * @returns {(text: string) => Promise<Built>}
  */
 export function rebuildWith(o) {
@@ -156,7 +173,7 @@ export function rebuildWith(o) {
     }
     const session = o.current().session;
     const r = session ? session.install(next) : { ok: false, reload: true, why: "nothing is running" };
-    if (!r.ok) await o.remount(next, r.why);
+    if (!r.ok) await o.remount(next, r.why); else o.installed?.(next);
     return { ok: true };
   };
 }

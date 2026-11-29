@@ -8,9 +8,13 @@
 // W009 is not a rule of this file. For every event a piece of markup can send, the check builds that event as the
 // shell builds it (gestures.js's sendDetail and bindDetail, on inputValue and clampInput of each state input-states.js
 // lists for a bound input) and asks the judge the host asks at event time (`declared.judge`: kit/page/host's
-// session.viewJudge). So what is refused here is what the host refuses, and the two cannot drift: the fuzzer sends
-// events made from the declarations, not from the markup, and nothing else reads a click's wb-value or which input is
-// bound to what. Markup the check cannot judge is refused, never passed.
+// session.viewJudge). So what is refused here is what that judge refuses, for each event the check builds. That is
+// less than "the check and the host cannot disagree", which this header said until issue 04M7fS: the check asks about
+// the states input-states.js lists for an input, a sample and a model of what a browser can leave it at, not every
+// value (issues 72sFJb, bT7OZm, bm7IOu hold the known gaps); the judge answers for the run as it stands when asked,
+// and an event arrives later; and the judge is the host's own code, with its own faults. The fuzzer sends events made
+// from the declarations, not from the markup, and nothing else reads a click's wb-value or which input is bound to
+// what. Markup the check cannot judge is refused, never passed.
 
 import { parseMarkup, walkMarkup } from "./markup.js";
 import { gesturesOf, normalizeAttrs, pageAttrs, sendDetail, bindDetail, inputValue, clampInput } from "./gestures.js";

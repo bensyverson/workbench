@@ -162,15 +162,17 @@ test("a build-time param edit to a run with no build option is refused before it
   assert.deepEqual(live.params("box"), { n: 3, speed: 2 });
 });
 
-test("a build that throws for an in-range value throws out of the call that applies it; the input stays logged and the run goes on (kept as it was)", () => {
+// Reversed by issue j1ANbZ (2026-11-29): until then this test pinned that such an input stayed logged, set its value
+// in $ and threw out of the call that applied it, which left the part on its old build under the new value. The run
+// now refuses it before it is logged (N017); test/param-build.test.js holds the cases.
+test("a build that throws for an in-range value is refused before the input is logged: N017, and no later call throws", () => {
   const program = ($) => g("box").param("n", { value: 3, min: 1, max: 9 }).param("speed", { value: 1, min: 0, max: 4 }).size($.n * 2);
   const throwing = (_part, values) => { if (values.n === 7) throw new Error("n may not be 7"); return runProgram(program, { values }).record; };
   const live = createRun(comp(runProgram(program).record), { ...opts, build: throwing });
   live.runUntil(0.5);
-  live.input({ kind: "param", part: "box", name: "n", value: 7 });
-  assert.throws(() => live.runUntil(1), /n may not be 7/);
-  assert.equal(live.log.inputs.length, 1, "the input is logged, so a replay of the log throws at the same input");
-  assert.equal(live.params("box").n, 7, "its value is in $");
+  assert.throws(() => live.input({ kind: "param", part: "box", name: "n", value: 7 }), (x) => isRefusal("N017")(x) && /n may not be 7/.test(x.message));
+  assert.equal(live.log.inputs.length, 0, "not logged, so a replay of the log has nothing to throw at");
+  assert.equal(live.params("box").n, 3, "its value never reaches $");
   assert.equal(live.state("box").size, 6, "and the part keeps its build");
   assert.doesNotThrow(() => live.runUntil(2));
 });

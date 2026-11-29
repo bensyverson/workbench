@@ -50,6 +50,9 @@ import { CLOCK_DEFAULT } from "../compose/clock.js";
  */
 /** @typedef {{ T: string, hash: string, parts: Record<string, string> }} InstantHash */
 
+/** The most answers run.refusal keeps for one part before it starts over: a bound, not a tuning. */
+const JUDGED_MAX = 4096;
+
 /** What a consumer of the page reads of it: no state, and one revision. @type {View} */
 const PAGE_VIEW = Object.freeze({ state: null, revision: 1, part: null });
 
@@ -221,7 +224,25 @@ export function createRun(composed, options) {
   }
   const delivery = createDelivery(wires, byName, report);
   const { dropStopped } = delivery;
-  const params = createParamFeed(composed, byName, report, options.params);
+  /**
+   * The record each param input was built to when it was judged, with the params and record it was built under: the
+   * input applies that record when both still stand, so a value is built once, not once to judge it and once to apply
+   * it. Read once (a rewind builds again).
+   * @type {WeakMap<Entry, { params: Record<string, unknown>, record: Record<string, any>, built: Record<string, any> }>}
+   */
+  const trials = new WeakMap();
+  /**
+   * What run.refusal learned from the host's build, by part: each value's answer under the params and record it was
+   * asked under, so a judge that asks about every value an input can send at every frame builds each once. It
+   * stands only while those two do and nothing but frames is logged, and only a question reads it: an input that is
+   * logged is always built.
+   * @type {Map<string, { params: Record<string, unknown>, record: Record<string, any>, answers: Map<string, { code: string, why: string } | null> }>}
+   */
+  const judged = new Map();
+  const params = createParamFeed(composed, byName, report, options.params, (c, e) => {
+    const b = paramBuild(c, e);
+    return b && "code" in b ? b : null;
+  });
   /**
    * After the instant `T`, just run: each param wire's input, stamped `T`. The log's inputs stamped `T` not yet
    * applied go with it (a run from a log), so what the log holds is not added twice. @param {Q} T
@@ -257,8 +278,12 @@ export function createRun(composed, options) {
 
   for (const e of options.inputs ?? []) insert(inputEntry(e, toQ));
 
-  /** Adds an input to the log, in stamp order (after every entry with the same or an earlier stamp). @param {Entry} e */
-  function insert(e) {
+  /**
+   * Adds an input to the log, in stamp order (after every entry with the same or an earlier stamp), or throws what it
+   * is refused for. With `dry`, it only judges: every check runs and nothing is added (run.refusal).
+   * @param {Entry} e @param {boolean} [dry]
+   */
+  function insert(e, dry = false) {
     let i = inputs.length;
     while (i > 0 && cmp(inputs[i - 1].T, e.T) > 0) i--;
     if (i < cursor) {
@@ -280,7 +305,10 @@ export function createRun(composed, options) {
     } else if (e.kind !== "frame" && !byName.has(e.part ?? "")) {
       throw new RunError([{ code: "N009", message: `an input names no part '${e.part}': the parts are ${parts.map((x) => x.name).join(", ")}; a ${e.kind} input at ${qText(e.T)}, so it is not logged and the run is unchanged` }]);
     }
-    if (e.kind === "param") paramProblem(e, i);
+    if (e.kind === "param") paramProblem(e, i, dry);
+    if (dry) return;
+    // whatever a host changed about its build, it put in force by an input: what a question learned no longer stands
+    if (e.kind !== "frame") judged.clear();
     inputs.splice(i, 0, e);
     if (i < scan.pos) scan.pos = i;
     if (e.kind === "frame") frameLog.add(e.T);
@@ -338,12 +366,39 @@ export function createRun(composed, options) {
   }
 
   /**
+   * What a param input builds, under the part's record and params now: the host's record when build-time code reads
+   * the param (kept for when the input applies), or why the part does not build with the value (N017: the host's
+   * build threw, its Program refusing the value, or gave no record). Null when nothing is built: a run-time param,
+   * or a run with no build (paramMisfit's N010).
+   * @param {Part} p @param {Entry} e @returns {{ record: Record<string, any> } | { code: string, why: string } | null}
+   */
+  function paramBuild(p, e) {
+    const name = /** @type {string} */ (e.name);
+    if (!options.build || !needsRebuild(p.record, [name])) return null;
+    const kept = trials.get(e);
+    trials.delete(e);
+    if (kept && kept.params === p.params && kept.record === p.record) return { record: kept.built };
+    try {
+      const built = options.build(p.name, { ...p.params, [name]: e.value });
+      if (built === null || typeof built !== "object") throw new Error("its build gave no record");
+      trials.set(e, { params: p.params, record: p.record, built });
+      return { record: built };
+    } catch (x) {
+      return { code: "N017", why: `${p.name}.$.${name} is read at build time, and ${p.name} does not build with ${JSON.stringify(e.value)}: ${x instanceof Error ? x.message : String(x)}` };
+    }
+  }
+
+  /**
    * Refuses a param input, before it is logged at position `i`, that cannot apply under any record that can be in
    * force at its instant (recordsAt). When that record is not knowable yet, or more than one can be in force, it is
-   * logged and judged again as it applies, against the record then in force (applyInputs).
-   * @param {Entry} e @param {number} i
+   * logged and judged again as it applies, against the record then in force (applyInputs). A build-time edit that
+   * fits is built here too, and refused when the part does not build with it (N017), when what it will build under
+   * is what stands now: nothing logged before it and not yet applied addresses the part, and no instant comes before
+   * its stamp whose param wire could set another of the part's params. Otherwise it is built as it applies. With
+   * `dry` (a question, run.refusal) the build's answer is kept and read again (`judged`).
+   * @param {Entry} e @param {number} i @param {boolean} [dry]
    */
-  function paramProblem(e, i) {
+  function paramProblem(e, i, dry = false) {
     const p = /** @type {Part} */ (byName.get(e.part ?? ""));
     const records = recordsAt(p, i);
     if (!records) return;
@@ -351,6 +406,29 @@ export function createRun(composed, options) {
     // named by the record the log promises: the last rebuild's
     const last = misfits.at(-1);
     if (last && misfits.every(Boolean)) throw new RunError([{ code: last.code, part: p.name, message: `a param input at ${qText(e.T)}: ${last.why}, so it is not logged and the run is unchanged` }]);
+    // a wire's input was built by the feed that made it (param-wires.js)
+    if (last || trials.has(e)) return;
+    for (let k = cursor; k < i; k++) if (inputs[k].part === p.name) return;
+    if (params.sets(p.name)) {
+      const T = nextInstant();
+      if (T && cmp(T, e.T) < 0) return;
+    }
+    const b = dry ? judgedBuild(p, e) : paramBuild(p, e);
+    if (b && "code" in b) throw new RunError([{ code: b.code, part: p.name, message: `a param input at ${qText(e.T)}: ${b.why}, so it is not logged and the run is unchanged` }]);
+  }
+
+  /** paramBuild's refusal for a question, asked of the host's build once per value (`judged`). @param {Part} p @param {Entry} e */
+  function judgedBuild(p, e) {
+    let j = judged.get(p.name);
+    if (!j || j.params !== p.params || j.record !== p.record) judged.set(p.name, j = { params: p.params, record: p.record, answers: new Map() });
+    const key = `${e.name}\n${canonical(e.value)}`;
+    if (!j.answers.has(key)) {
+      const b = paramBuild(p, e);
+      trials.delete(e);
+      if (j.answers.size >= JUDGED_MAX) j.answers.clear();
+      j.answers.set(key, b && "code" in b ? b : null);
+    }
+    return j.answers.get(key) ?? null;
   }
 
   /**
@@ -374,12 +452,15 @@ export function createRun(composed, options) {
         // judged against the record in force now: one logged behind a rebuild or a build-time edit was not knowable
         const no = paramMisfit(p, e, p.record);
         if (no) { report({ code: no.code, message: `a param input at ${qText(e.T)}: ${no.why}, so it is not applied; ${p.name} keeps its build`, part: p.name, T: qText(e.T), revision: p.revision }); continue; }
+        // built before anything is set: a value the part does not build with leaves its params and its build alone
+        const b = paramBuild(p, e);
+        trials.delete(e);
+        if (b && "code" in b) { report({ code: b.code, message: `a param input at ${qText(e.T)}: ${b.why}, so it is not applied; ${p.name} keeps its build`, part: p.name, T: qText(e.T), revision: p.revision }); continue; }
         const name = /** @type {string} */ (e.name), was = p.params[name];
+        const record = p.record;
         p.params = { ...p.params, [name]: e.value };
         params.noteSet(p.name, name);
-        if (needsRebuild(p.record, [name]) && options.build) {
-          rebuild(p, options.build(p.name, { ...p.params }), paramTrigger(p.record, name, was, e.value), null, before ?? e.T);
-        }
+        if (b) rebuild(p, b.record, paramTrigger(record, name, was, e.value), null, before ?? e.T);
       } else if (e.kind === "rebuild") {
         const trigger = e.trigger ?? (e.package ? packageTrigger({ key: p.content }, { key: e.package.content ?? null }) : glueTrigger());
         rebuild(p, /** @type {Record<string, any>} */ (e.record), trigger, e.package ?? null, before ?? e.T);
@@ -645,6 +726,26 @@ export function createRun(composed, options) {
       advance(entry.T);
       return entry;
     },
+    /**
+     * What an input would be refused for, with no effect: the RunError `inputNow(e)` would throw (no `T`: stamped as
+     * inputNow stamps it), or `input(e)` at `e.T`; null when it would be logged. It is the log's own check, run
+     * without logging: one function answers for both. Nothing of the run changes; a build-time param edit is judged
+     * by calling the host's `build`, as the call would, and a value's answer is kept until the next logged input
+     * (`judged`), so the two differ only for a host whose build changes its answer with no input logged. A stamp
+     * `input` would throw a plain Error for (at or before the last instant run, or before an input already applied)
+     * throws it here too.
+     * @param {Record<string, any>} e @returns {RunError | null}
+     */
+    refusal(e) {
+      const { lastT } = at;
+      const entry = inputEntry({ ...e, T: e.T ?? (lastT && cmp(now, lastT) <= 0 ? afterMs(now) : now) }, toQ);
+      if (lastT && cmp(entry.T, lastT) <= 0) throw new Error(`an input stamped ${qText(entry.T)} is not after the last instant run, ${qText(lastT)}`);
+      try { insert(entry, true); } catch (x) {
+        if (x instanceof RunError) return x;
+        throw x;
+      }
+      return null;
+    },
     /** The records a tapped Event output (`<part>.out.<output>`, named in createRun's `taps`) pushed, in order, each with its instant in seconds. @param {string} handle */
     tapped(handle) { return taps.read(handle); },
     /**
@@ -712,6 +813,7 @@ export function createRun(composed, options) {
       now = cp.T ?? q(0);
       for (let k = inputs.length - 1; k >= cursor; k--) if (cmp(inputs[k].T, target) > 0) inputs.splice(k, 1);
       scan = { pos: 0, mark: "" };
+      judged.clear();
       frameLog.dropAfter(target);
       advance(target);
       if (cmp(now, was) !== 0) jumps++;

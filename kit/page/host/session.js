@@ -11,7 +11,6 @@ import { shownTiles, SeriesStore, numberPaths } from "./ui-eval.js";
 import { createElementEvents } from "./element-events.js";
 import { FIT } from "./viewport.js";
 import { framesFor } from "../../define/index.js";
-import { misfit, needsRebuild } from "../../define/params.js";
 import { stackPlan } from "../../compose/index.js";
 import { reachOf } from "../../compose/view-controls.js";
 import { edgeInto, intoPart, fromPart } from "../pointer.js";
@@ -19,8 +18,29 @@ import { edgeInto, intoPart, fromPart } from "../pointer.js";
 /** The phases a view's wb-grip takes: a commit is the default. */
 const GRIP_PHASES = Object.freeze(["preview", "commit", "cancel"]);
 
-/** What a composition is made of, for telling a new text that only changes records from one that changes the run. @param {any} c */
-const shapeOf = (c) => JSON.stringify({ parts: c.parts.map((/** @type {any} */ p) => [p.name, p.dialect, p.layer ?? null]), wires: c.wires.map((/** @type {any} */ w) => [w.from, w.to]), show: c.show ?? null, layout: c.layout ?? null, clock: c.clock ?? null });
+/**
+ * What a composed record says that a running session cannot take as an edit, by section, for telling a new text the
+ * run can take from one that needs a new run. It is the whole record but what `install` hands the run or the run
+ * plans again itself: each part's `record` (a rebuild input carries it), a wire's `convert` and a glue edge's `edge`
+ * (planned from the records in force, kit/run's replan.js), and a glue edge's source `line`. So it holds no list of
+ * what a composition is made of: a field kit/compose adds is compared, and a difference there is a new run, never an
+ * edit accepted and not run (issue 43varg: the list this replaced lacked the glue's frame edges and a wire's options).
+ * @param {any} c @returns {Record<string, string>}
+ */
+function shapeOf(c) {
+  const { parts, wires, frames, ...rest } = c;
+  return {
+    parts: JSON.stringify((parts ?? []).map((/** @type {any} */ p) => (p.name === "page" ? p : { ...p, record: null }))),
+    wires: JSON.stringify((wires ?? []).map((/** @type {any} */ { convert: _, ...w }) => w)),
+    "frame edges": JSON.stringify((frames ?? []).map((/** @type {any} */ { edge: _, line: __, ...f }) => f)),
+    ...Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, JSON.stringify(v ?? null)])),
+  };
+}
+/** The sections two composed records differ in (shapeOf's). @param {any} a @param {any} b @returns {string[]} */
+function shapeDiff(a, b) {
+  const x = shapeOf(a), y = shapeOf(b);
+  return [...new Set([...Object.keys(x), ...Object.keys(y)])].filter((k) => x[k] !== y[k]);
+}
 
 /**
  * @typedef {object} SessionOptions
@@ -177,21 +197,14 @@ export function createSession(loaded, options) {
     return [];
   };
   /**
-   * What `setParam` would refuse, with no effect: the run's own check of a param input (kit/run's scheduler,
-   * `paramMisfit`) against the record in force now, a value that does not fit the param's declaration (N008, by
-   * kit/define's `misfit`) or a build-time param with no build to rebuild by (N010). The run keeps that check inside
-   * its log, so this is the one place the judge reads a rule beside the run instead of asking it; the agreement tests
-   * (test/view-judge.test.js) hold the two together.
+   * What `setParam` would refuse, with no effect: the run is asked (kit/run's `run.refusal`, the check its log makes,
+   * run without logging), so this holds no rule of its own (issue kyX0WI: it read the rules beside the run, and
+   * disagreed with it). A value that does not fit the param's declaration (N008),
+   * a build-time param with no build to rebuild by (N010), one whose rebuild the Program refuses (N017: the run calls
+   * the build to know).
    * @param {string} part @param {string} name @param {number | string | boolean} value @returns {{ code: string, message: string } | null}
    */
-  const paramProblem = (part, name, value) => {
-    const record = recordOf(part);
-    const decl = record.params?.[name];
-    const bad = decl && typeof decl === "object" ? misfit(value, decl) : null;
-    if (bad) return { code: "N008", message: `a param input at ${page.run.seconds} s: ${part}.$.${name} ${bad}, so it is not logged and the run is unchanged` };
-    if (!loaded.rebuild && typeof /** @type {any} */ (options.run)?.build !== "function" && needsRebuild(/** @type {any} */ (record), [name])) return { code: "N010", message: `a param input at ${page.run.seconds} s: ${part}.$.${name} is read at build time, so changing it rebuilds the part, and the run was given no build(part, params)` };
-    return null;
-  };
+  const paramProblem = (part, name, value) => page.run.refusal({ kind: "param", part, name, value })?.diagnostics[0] ?? null;
   /** @param {{ code: string, severity: "error" | "warning", message: string, fix?: string }} r */
   const refuse = (r) => { if (options.onStage) options.onStage([r]); else options.onProblem?.(`${r.code} ${r.message}`); };
   const elements = createElementEvents({
@@ -466,7 +479,8 @@ export function createSession(loaded, options) {
     textInForce: () => userParts.every((/** @type {string} */ part) => ofText.has(recordOf(part))),
     /**
      * A param edit, as a logged input in force at once, running or paused: the diagnostics
-     * the run refused it with (N008: a value that does not fit the param's declaration), empty when it was logged.
+     * the run refused it with (N008: a value that does not fit the param's declaration; N010: a build-time param and
+     * no build; N017: a build-time param's value the Program does not build with), empty when it was logged.
      */
     setParam,
     /**
@@ -565,8 +579,9 @@ export function createSession(loaded, options) {
      */
     element: (type, detail) => elements.handle(type, detail),
     /**
-     * A new text of the Program put in force (load.js's `reloadText` built it): when the composition's parts, wires and
-     * shown part are the same, each part's rebuild is logged (built with the run's params, so the record is the last
+     * A new text of the Program put in force (load.js's `reloadText` built it): when the composed record differs only
+     * in its parts' records (`shapeOf`: the same parts, wires and their options, glue frame edges, layout, shown part
+     * and clock), each part's rebuild is logged (built with the run's params, so the record is the last
      * preview's and the part does not restart again), a param whose declared value changed gets it as an input, and
      * the texts follow. Otherwise the run cannot take it: `{ ok: false, reload: true, why }`, and the host starts a new
      * run on it.
@@ -575,7 +590,8 @@ export function createSession(loaded, options) {
      */
     install(next) {
       if (!next.composed) return { ok: false, reload: true, why: "the text did not build" };
-      if (shapeOf(next.composed) !== shapeOf(composed)) return { ok: false, reload: true, why: "the composition's parts or wires changed, or its clock source, so it runs again as a new run" };
+      const differs = shapeDiff(next.composed, composed);
+      if (differs.length) return { ok: false, reload: true, why: `the composition changed in more than its parts' records (its ${differs.join(", ")}), which a run cannot take as an edit, so it runs again as a new run` };
       dropDrags();
       rebuild = next.rebuild;
       textComposed = next.composed;

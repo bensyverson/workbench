@@ -5,7 +5,11 @@
 // its own voice's knobs, and a timeless lens-plus-camera glue that declares clock none (still-fixture.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadWorkbench } from "../load.js";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { readPackageDir } from "../../../../scripts/pkg/dir.js";
+import { loadWorkbench, reloadText } from "../load.js";
+import { RENDER_FIXTURE } from "../fixtures/render-fixture.js";
 import { createSession } from "../session.js";
 import { createElementEvents } from "../element-events.js";
 import { fakeContext, frames } from "../../fixtures/bench.js";
@@ -149,4 +153,62 @@ test("clock none beside a lens that ticks is refused when the workbench loads: S
   assert.equal(ds[0].line, 10, "the .clock call");
   assert.match(ds[0].fix, /\.clock\("display"\)/);
   assert.equal(loaded.composed, null);
+});
+
+// ---- what a new text may change and still be put in force on the run (issue 43varg) ----
+
+const renderDir = (p) => fileURLToPath(new URL(`../../../../${RENDER_FIXTURE.dir}/${p}`, import.meta.url));
+const RENDER_GLUE = readFileSync(renderDir(RENDER_FIXTURE.glue), "utf8");
+const renderPackages = () => Object.fromEntries(RENDER_FIXTURE.packages.map((n) => [n, readPackageDir(renderDir(n))]));
+const stackOf = (layout) => (layout.kind === "stack" ? layout : (layout.items ?? []).map(stackOf).find(Boolean) ?? null);
+/** Where the plate is placed over the board, by the records and edges in force. */
+const plateLeft = (session) => { const p = session.stack(stackOf(session.layout)); assert.ok(p.ok, p.message); return p.items[1].left; };
+/** The render fixture running, and `edit` of its glue built on the same packages, as the editor's Apply builds it. */
+async function edited(edit) {
+  const loaded = await load(renderPackages(), RENDER_GLUE);
+  assert.deepEqual(errors(loaded).map((d) => `${d.code} ${d.message}`), []);
+  const b = start(loaded);
+  const text = edit(RENDER_GLUE);
+  assert.notEqual(text, RENDER_GLUE, "the edit changed the text");
+  const next = await reloadText(loaded, text, env);
+  assert.deepEqual(errors(next).map((d) => `${d.code} ${d.message}`), [], "the edited text builds");
+  return { ...b, loaded, next, text };
+}
+
+test("a new text that changes only a glue frame edge is a new run: install asks for a reload, and never says ok while the run keeps the old edge", async () => {
+  const b = await edited((t) => t.replace("offset: [195, 62]", "offset: [100, 62]"));
+  const before = plateLeft(b.session);
+  const r = b.session.install(b.next);
+  assert.deepEqual([r.ok, r.reload], [false, true], "the run cannot take a new edge: the composed record's frames are not a part's record");
+  assert.match(r.why, /frame/);
+  assert.equal(plateLeft(b.session), before, "the run in force is untouched");
+  assert.equal(b.session.texts.board, RENDER_GLUE, "and so is its text");
+  // the new run places the plate by the new edge
+  const fresh = start(await load(renderPackages(), b.text));
+  assert.notEqual(plateLeft(fresh.session), before);
+});
+
+test("a new text that changes only a wire's options is a new run: install asks for a reload", async () => {
+  const b = await edited((t) => t.replace(".wire(board.out.gain, plate.in.n)", ".wire(board.out.gain, plate.in.n, { delay: true })"));
+  assert.equal(b.next.composed.wires.find((w) => w.to === "plate.in.n").delay, true);
+  const r = b.session.install(b.next);
+  assert.deepEqual([r.ok, r.reload], [false, true]);
+  assert.match(r.why, /wire/);
+  assert.equal(b.run.composed.wires.find((w) => w.to === "plate.in.n").delay, false, "the run in force keeps its wire");
+});
+
+test("what must still install in place: an edit of a part's own record, and one that only moves the glue's lines", async () => {
+  // an argument of a part: its record changes, and what the run plans from records (a wire's conversions, an edge's numbers) is the run's to plan again
+  const arg = await edited((t) => t.replace(".pin({ at: [40, 30] })", ".pin({ at: [44, 30] })"));
+  assert.deepEqual(arg.session.install(arg.next), { ok: true });
+  assert.deepEqual(arg.run.state("board").pins[0].x, 44);
+  assert.equal(arg.session.texts.board, arg.text);
+  // a comment above the .frame call moves its line, which the composed record keeps for diagnostics
+  const moved = await edited((t) => t.replace("    .frame(", "    // the plate, mirrored\n    .frame("));
+  assert.notDeepEqual(moved.next.composed.frames.map((f) => f.line), moved.loaded.composed.frames.map((f) => f.line), "the edit moved the edge's line");
+  assert.deepEqual(moved.session.install(moved.next), { ok: true });
+  // a param's declared value
+  const tilt = await edited((t) => t.replace(`.param("tilt", { value: 0, min: -40, max: 40 })`, `.param("tilt", { value: 5, min: -40, max: 40 })`));
+  assert.deepEqual(tilt.session.install(tilt.next), { ok: true });
+  assert.equal(tilt.run.params("board").tilt, 5);
 });

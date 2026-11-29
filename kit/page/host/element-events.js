@@ -2,8 +2,9 @@
 // host's own widgets do, `wb-control` ({ control, value }), `wb-param` ({ param, value, phase }) and `wb-edit`
 // ({ to, value, phase }). Each is checked against the declarations, then logged, or refused with the kit's own code:
 // N013 (a Control the page lacks), N012 (a record that does not fit, or is outside the Control's declared range, the
-// run's own check; a wb-control phase that is not one), H011 (a target that cannot be written), N008 (a
-// param value outside its declaration, the run's), H012 (an argument's value that does not build). A `preview` plays
+// run's own check; a wb-control phase that is not one), H011 (a target that cannot be written), N008, N010 and N017
+// (the run's refusals of a param input: a value outside its declaration, a build-time param with no build, a value the
+// part does not build with), H012 (an argument's value that does not build). A `preview` plays
 // and commits nothing; a `commit` (the default) also hands the session's onCommit what to write back. An argument's
 // previews are built at most once a frame, the latest of each target. The session's seams come in as functions; no DOM.
 //
@@ -43,7 +44,7 @@ export const ELEMENT_EVENTS = Object.freeze(["wb-control", "wb-param", "wb-edit"
  *   refused: (r: Refusal) => void,
  * }} ElementSeams
  *   `controlProblem` and `paramProblem` say what `control` and `setParam` would refuse, with no effect (kit/page's
- *   `controlProblem`; the run's check of a param input against the record in force): `judge` needs both.
+ *   `controlProblem`; kit/run's `run.refusal` of the param input): `judge` needs both.
  */
 
 /** @param {string} code @param {string} message @param {string} [fix] @returns {Refusal} */

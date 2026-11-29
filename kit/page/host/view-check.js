@@ -69,7 +69,8 @@ export function headless() {
 
 /**
  * The render check of one view on one snapshot of a live session: what its gestures send is judged by the session
- * itself (`viewJudge`, what `viewEvent` would refuse, with no effect), so the check and the host cannot disagree.
+ * itself (`viewJudge`, what `viewEvent` would refuse, with no effect), so the check holds no rule of the host's. It
+ * answers for the events kit/view builds and the run as it stands at this snapshot, no further (kit/view/check.js).
  * @param {any} session @param {RenderView} v @param {unknown} render @param {any} snapshot
  * @param {Set<string>} [said]  the problems already said, kept by a caller that checks many snapshots (checkRender's)
  * @returns {ViewDiagnostic[]}

@@ -6,7 +6,7 @@
 // earlier load's write or show never reaches a later load's view.
 
 import { h, fill } from "./dom.js";
-import { createEditor, rebuildWith, rebaseDraft } from "./editor.js";
+import { createEditor, rebuildWith, rebaseDraft, diagnosticsAfter } from "./editor.js";
 import { codeView } from "./views.js";
 
 /** What the panel needs of a load: the host's Current, of which it sets `editor`, and on a remount `loaded`, `elements` and `session`. @typedef {{ loaded: import("./load.js").Loaded, session: any, elements: Map<string, any>, editor: ReturnType<typeof createEditor> | null }} EditorHolder */
@@ -17,7 +17,9 @@ import { codeView } from "./views.js";
  *   listed: (source: string, ds: Array<{ code: string, message: string, severity?: string, fix?: string }>) => void,
  *   reload: (loaded: import("./load.js").Loaded, text: string) => Promise<import("./load.js").Loaded>,
  *   mount: (loaded: import("./load.js").Loaded) => Promise<void>,
- * }} o  `box()` the panel's element; `listed` lists refusals; `reload` builds a text on the loaded packages; `mount` starts a run
+ *   checked?: () => void,
+ * }} o  `box()` the panel's element; `listed` lists refusals; `reload` builds a text on the loaded packages; `mount` starts a run;
+ *   `checked` is told when a text put in force in place changed the load's render-check diagnostics, to show them
  */
 export function createEditorPanel(o) {
   /**
@@ -65,6 +67,8 @@ export function createEditorPanel(o) {
           c.elements = new Map();
           await o.mount(next);
         },
+        // the render check read the new text's records: the load lists its findings in place of the old text's
+        installed: (next) => { c.loaded.diagnostics = diagnosticsAfter(c.loaded, next); o.checked?.(); },
       }),
     });
     c.editor = edit;

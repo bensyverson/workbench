@@ -1,8 +1,8 @@
 // @ts-nocheck: the stubs stand in for the page's own closures.
 // The page's judge of a Control's record with no effect (issue wBZMvp): `judge(name, record)` answers what
 // `control(name, record)` would refuse, by the same code path up to the first effect, and logs, previews and commits
-// nothing. The render check asks it for every record a view's markup can send, so the check and the page cannot
-// disagree. The Controls are an FM voice's (a per-operator level whose instances have their own ranges) and a lens's
+// nothing. The render check asks it for every record a view's markup can send, so the check holds no rule of the
+// page's. The Controls are an FM voice's (a per-operator level whose instances have their own ranges) and a lens's
 // (a glass picker, a choice), neither a founding example's.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -10,13 +10,15 @@ import { createControls } from "../controls.js";
 import { RunError } from "../../run/index.js";
 import { checkRender } from "../../view/index.js";
 
-function desk({ writeProblem = () => null } = {}) {
+function desk({ writeProblem = () => null, buildProblem } = {}) {
   const logged = [], previews = [], reported = [];
   const ui = {
     controls: {
       level: { kind: "number", keyed: true, input: "level", decl: { kind: "number", min: 0, max: 1, value: 0 } },
       trim: { kind: "number", local: true, seam: "Event<{ value: f64 }>", decl: { kind: "number", min: 0, max: 10, value: 1, to: "param.trim" } },
       bend: { kind: "number", local: true, seam: "Event<{ value: f64@px, at: point1@s, velocity: f64 = 1 }>", decl: { kind: "number", to: "param.bend" } },
+      // a wired Control that also writes its value back to an argument of its part's Program
+      ratio: { kind: "number", input: "ratio", decl: { kind: "number", min: 0, max: 8, value: 1, to: "arg.voice.osc:0" } },
     },
   };
   const c = createControls({
@@ -26,10 +28,13 @@ function desk({ writeProblem = () => null } = {}) {
       glass: { kind: "choice", seam: "Event<{ value: 'BK7' | 'SF11' }>", decl: { kind: "choice", options: ["BK7", "SF11"], value: "BK7" } },
       gain: { kind: "number", seam: "Event<{ value: f64 }>", decl: { kind: "number", min: 0, max: 1, value: 0.5 } },
       title: { kind: "text", seam: "Event<{ value: str }>", decl: { kind: "text", max: 8 } },
+      // its seam gives value a default, so a record without one reaches the write-back's own check
+      "voice.ratio": { kind: "number", part: "voice", control: "ratio", seam: "Event<{ value: f64 = 1 }>", decl: { kind: "number", min: 0, max: 8, value: 1, to: "arg.voice.osc:0" } },
     },
     uiOfPart: (part) => (part === "voice" ? ui : null),
     compiledOf: () => ({ instances: { level: [{ key: "carrier", value: 0, max: 0.5 }, { key: "modulator", value: 0, max: 2 }] } }),
     writeProblem,
+    ...(buildProblem ? { buildProblem } : {}),
     preview: (part, to, value, what, how = "log") => { previews.push({ part, to, value, how }); return true; },
     logInput: (e, event) => logged.push({ e, event }),
     report: (d) => reported.push(d),
@@ -116,4 +121,31 @@ test("a bound input that leaves out a field with no default is refused, and so i
   assert.match(checked(`<input type="range" min="0" max="8" wb-control="voice.bend" wb-value='{"at": "soon"}'/>`)[0], /'at' is "soon"/, "the other field's value is the seam's to judge");
   assert.match(checked(`<input type="range" min="0" max="8" wb-control="voice.bend" wb-value='{"at": 0.5, "velocity": "hard"}'/>`)[0], /'velocity' is "hard"/, "a field with a default is still judged when it is given");
   assert.deepEqual(checked(`<input type="range" min="0" max="8" wb-control="voice.bend" wb-value='{"at": 0.5, "value": "junk"}'/>`), [], "the bound field's own entry in wb-value is replaced by the input's value before anything is sent");
+});
+
+// issue 04M7fS: two mutations of the judge survived the suite, each a way for it to pass what control throws.
+test("judge with no phase judges a commit, as control with no phase is one: a wired Control's commit to an argument that no build can check", () => {
+  const noBuild = (to) => (to.startsWith("arg.") ? "an argument is checked by building the part, and this page has no build" : null);
+  const { c, logged } = desk({ buildProblem: noBuild });
+  const said = c.judge("voice.ratio", { value: 2 });
+  assert.ok(said instanceof Error, "the default is a commit, which no build can check");
+  assert.match(said.message, /this page has no build/);
+  assert.equal(said.message, thrown(c, "voice.ratio", { value: 2 })?.message, "as control with no phase throws");
+  assert.equal(c.judge("voice.ratio", { value: 2 }, { phase: "commit" })?.message, said.message);
+  assert.deepEqual(logged, [], "refused before anything is logged");
+  // what must still work: its preview plays, on both sides
+  assert.equal(c.judge("voice.ratio", { value: 2 }, { phase: "preview" }), null);
+  assert.equal(thrown(c, "voice.ratio", { value: 2 }, { phase: "preview" }), null);
+});
+
+test("judge refuses a record with no value to write back, as control throws it: a Control with to writes its record's value", () => {
+  const { c } = desk();
+  for (const phase of ["commit", "preview"]) {
+    const said = c.judge("voice.ratio", {}, { phase });
+    assert.ok(said instanceof TypeError, phase);
+    assert.match(said.message, /the Control 'voice\.ratio' writes its record's value back to arg\.voice\.osc:0, and \{\} has none/);
+    assert.equal(said.message, thrown(desk().c, "voice.ratio", {}, { phase })?.message, `${phase}: the judge's answer is control's own`);
+  }
+  // what must still work: a record with its value
+  assert.equal(c.judge("voice.ratio", { value: 2 }), null);
 });

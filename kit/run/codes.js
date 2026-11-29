@@ -20,6 +20,7 @@ export const RUN_CODES = Object.freeze({
   N015: "A step or init that a CPU-tier Kernel's trap stopped (its step, depth or cell budget ran out, an item store fell outside its list, or a growable list overran a boundary's max): the part stops as for N004, and the message names the trap, the Kernel and the line",
   N016: "Something that needs a clock in a run whose composed record's clock is \"none\" (a run that steps only when an input arrives): a part whose runtime's clock is a tick or frame clock (createRun throws, naming the part and its clock), a rebuild to a record with such a clock (the rebuild fails and the part keeps its build), or a frame input (refused when it is logged: a RunError, and the run is unchanged)",
   N010: "A param input changes a param that build-time code reads, and the run was given no build(part, params) to rebuild the part with: refused when it is logged (a RunError), or, when only a rebuild logged before it made the param build-time, not applied (noted)",
+  N017: "A param input changes a param that build-time code reads, and the part does not build with the value, though it fits the param's declaration (the host's build(part, params) threw, its Program refusing the value, or gave no record): refused when it is logged (a RunError, and the run is unchanged) when what it would build under is what stands then; otherwise, and for a param wire's value, not applied as it applies (noted; a wire's once per value), the part keeping its params and its build",
 });
 
 /**

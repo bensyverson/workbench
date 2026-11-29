@@ -56,7 +56,7 @@ export function start({ importModule }) {
   const listed = (source, ds) => { if (!ds.length) return; hostProblems.push(...ds.map((d) => hostDiagnostic(source, d))); showDiagnostics(); };
   /** The stage's zoom and pan (viewport.js): not logged. */
   const nav = createNavigator();
-  const editorPanel = createEditorPanel({ box: () => $("code"), listed, reload: (loaded, text) => reloadText(loaded, text, env), mount: (loaded) => mount(loaded) });
+  const editorPanel = createEditorPanel({ box: () => $("code"), listed, reload: (loaded, text) => reloadText(loaded, text, env), mount: (loaded) => mount(loaded), checked: () => showDiagnostics() });
   const stage = wireStage({ $, session: () => current?.session ?? null, nav, problem, showLock: (s) => showLock(s) });
   addEventListener("error", (e) => problem(`${e.message} (${e.filename}:${e.lineno})`));
   addEventListener("unhandledrejection", (e) => problem(`unhandled: ${e.reason instanceof Error ? e.reason.message : e.reason}`));

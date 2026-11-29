@@ -111,7 +111,8 @@ test("Apply of a text that changes the composition's parts reloads it as a new r
   const r = await b.editor.apply(b.editor.text.replace('lens("bench")', 'lens("bench2")'));
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.equal(b.remounts.length, 1);
-  assert.match(b.remounts[0], /parts or wires changed/);
+  // the reason names what differs (issue 43varg: it was one fixed sentence, "parts or wires changed", whatever differed)
+  assert.match(b.remounts[0], /changed in more than its parts' records \(its parts/);
   const bad = await b.editor.apply(b.editor.text.replace("radius: 12", "radius: 400"));
   assert.equal(bad.ok, false, "a radius past the Grammar's max does not build");
   assert.ok(bad.diagnostics.some((d) => d.severity === "error"));
