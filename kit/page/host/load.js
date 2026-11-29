@@ -171,9 +171,16 @@ async function withRenderCheck(out, env) {
   if (!out.composed || out.diagnostics.some((d) => d.severity === "error")) return out;
   try {
     for (const d of await renderDiagnostics(out, env.importUrl)) out.diagnostics.push(hostDiagnostic(`package ${d.view.pkg.label}`, { code: d.code, severity: d.severity, message: d.message, fix: d.fix, file: d.view.module.replace(/^\.\//, "") }));
-  } catch (e) { out.diagnostics.push(loadError("composition", `the render check threw: ${message(e)}`)); }
+  } catch (e) { out.diagnostics.push(renderCheckThrew(e)); }
   return out;
 }
+
+/**
+ * The diagnostic of a render check that threw as a whole: W010, kit/view's code for a check that threw, so it is the
+ * render check's own and is replaced with it when a text built again is checked again (editor.js's diagnosticsAfter).
+ * @param {unknown} e @returns {HostDiagnostic}
+ */
+export const renderCheckThrew = (e) => hostDiagnostic("composition", { code: "W010", severity: "error", message: `no view could be checked: the render check threw: ${message(e)}`, fix: "this is a fault in the kit or the host, not in a view: report it with this message" });
 
 /** @param {unknown} e */
 const message = (e) => (e instanceof Error ? e.message : String(e));

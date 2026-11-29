@@ -134,24 +134,96 @@ test("review 2: a display run waiting on its next frame does not refuse an edit 
 // null for such a value, so the view check (W009) passes it. This is issue j1ANbZ's symptom ("the run keeps the new
 // param value with the old build") for the builds the fix does not reach; older than f196518, which changed the
 // lines and the doc that now claims otherwise.
-test("review 3: a build-time edit whose record does not start leaves the part's params as they were", { skip: "finding 3 of the review of f196518, to file: a param whose rebuild fails after the host's build gave a record stays set under the old build" }, () => {
+test("review 3: a build-time edit whose record does not start leaves the part's params as they were: noted N017 as it applies, the same in a replay, a restart and a rewind", () => {
   const { composed, options } = boxed();
   const live = createRun(composed, options);
   live.runUntil(0.5);
-  // n = 6.5 fits 1..9 and builds a record of size 13, whose init throws
-  live.inputNow(param("n", 6.5));
-  assert.equal(live.builds.at(-1).ok, false, "the rebuild failed");
+  // n = 6.5 fits 1..9 and builds a record of size 13, whose init throws. Behind a param input of the part still
+  // waiting in the log it cannot be judged when it is logged, so it is built, and started, as it applies
+  live.input({ ...param("speed", 2), T: 0.6 });
+  live.input({ ...param("n", 6.5), T: 0.7 });
+  live.runUntil(1);
+  assert.equal(live.builds.length, 1);
+  assert.equal(live.builds[0].ok, false, "the rebuild failed, and its event says so");
   assert.equal(live.state("box").size, 6, "the build in force is n = 3's");
-  assert.equal(live.params("box").n, 3, "and so is the param: never in $ under a build made without it");
+  assert.deepEqual(live.params("box"), { n: 3, speed: 2 }, "and so is the param: never in $ under a build made without it");
+  assert.deepEqual(live.diagnostics.map((d) => [d.code, d.part, d.T]), [["N017", "box", "7/10"]]);
+  assert.match(live.diagnostics[0].message, /box\.\$\.n is read at build time, and box does not build with 6\.5: the record its build gave does not start \(N004 .*size 13 does not start.*not applied; box keeps its params and its build/);
+  // a rewind to before the input (it applies again) and to after it (a checkpoint holds what it left)
+  const whole = () => JSON.stringify({ hashes: live.hashes, diagnostics: live.diagnostics, builds: live.builds, params: live.params("box"), state: live.state("box") });
+  const was = whole();
+  for (const t of [0.72, 0.8]) {
+    live.rewind(t);
+    assert.deepEqual(live.params("box"), { n: 3, speed: 2 }, `rewound to ${t}`);
+    live.runUntil(1);
+    assert.equal(whole(), was, `rewound to ${t}`);
+  }
+  // a later rebuild takes the record's declared value for a param nothing has set: the failed edit did not set n
+  const record = structuredClone(composed.parts[0].record);
+  record.params.n.value = 4;
+  live.inputNow({ kind: "rebuild", part: "box", record });
+  assert.equal(live.params("box").n, 4, "n was never set, so the record's new declared value reaches $");
+  live.runUntil(1.5);
+  const r = replay(composed, options, JSON.parse(JSON.stringify(live.record())));
+  assert.equal(r.ok, true, JSON.stringify(r.diagnostics));
+  assert.deepEqual(r.run.diagnostics, live.diagnostics);
+  assert.deepEqual(r.run.params("box"), live.params("box"));
+  const again = createRun(composed, { ...options, inputs: live.log.inputs });
+  again.runUntil(1.5);
+  assert.deepEqual(again.hashes, live.hashes);
+  assert.deepEqual(again.params("box"), live.params("box"));
+  assert.deepEqual(again.diagnostics, live.diagnostics);
+  // what must still work: a value whose record starts, behind the same waiting input
+  const ok = createRun(composed, options);
+  ok.runUntil(0.5);
+  ok.input({ ...param("speed", 2), T: 0.6 });
+  ok.input({ ...param("n", 4), T: 0.7 });
+  ok.runUntil(1);
+  assert.deepEqual(ok.params("box"), { n: 4, speed: 2 });
+  assert.equal(ok.state("box").size, 8);
+  assert.deepEqual(ok.diagnostics, []);
 });
 
-// Finding 4 (to file, a decision): an edit stamped ahead is built under the params of now and refused, though a host
-// may yet log an input stamped before it that changes them. Before f196518 both orders of logging gave one run; now
-// the order decides whether the edit is taken. N008 has the same shape (judged against what is logged so far), so
-// this may be the intended rule; then README's "when what it will build under is what stands then" should say that
-// what is logged later is not counted.
-test("review 4: two inputs logged in either order give the same run", { skip: "finding 4 of the review of f196518, to file: a build-time edit stamped ahead is refused by the params of now, before an input logged later and stamped earlier can change them" }, () => {
+test("review 3: a build-time edit whose record does not start is refused when it is logged, when nothing comes before it, and run.refusal says so: N017, the run unchanged", () => {
   const { composed, options } = boxed();
+  const calls = [];
+  const build = (part, values) => { calls.push({ ...values }); return options.build(part, values); };
+  for (const send of ["input", "inputNow"]) {
+    const live = createRun(composed, { ...options, build });
+    live.runUntil(0.5);
+    const before = JSON.stringify({ record: live.record(), params: live.params("box"), state: live.state("box"), key: live.key("box"), revision: live.revision, diagnostics: live.diagnostics, jumps: live.jumps, next: live.nextInstant(), composed: live.composed.parts[0].record });
+    const whole = () => JSON.stringify({ record: live.record(), params: live.params("box"), state: live.state("box"), key: live.key("box"), revision: live.revision, diagnostics: live.diagnostics, jumps: live.jumps, next: live.nextInstant(), composed: live.composed.parts[0].record });
+    // past the next instant the record is built and not started (the part steps before then), and that answer is
+    // not the one for a stamp nothing comes before
+    assert.equal(live.refusal({ ...param("n", 6.5), T: 1.1 }), null, "logged, and judged as it applies");
+    // the question is asked at the stamp the call will give: inputNow's, or input's (the next instant, 0.75)
+    const said = live.refusal(send === "input" ? { ...param("n", 6.5), T: 0.75 } : param("n", 6.5));
+    assert.equal(said?.diagnostics[0].code, "N017", `${send}: the question`);
+    assert.match(said.message, /does not build with 6\.5: the record its build gave does not start \(N004 .*size 13 does not start.*not logged and the run is unchanged/);
+    assert.equal(whole(), before, "asking changes nothing");
+    assert.throws(() => live[send](param("n", 6.5)), (x) => isRefusal("N017")(x) && x.message === said.message, send);
+    assert.equal(whole(), before, `${send}: refused, so the log, the hashes, the build events, the params, the state and T are as they were`);
+    // what must still work: a value whose record starts, built once and started once
+    calls.length = 0;
+    live[send](param("n", 4));
+    live.runUntil(1);
+    assert.deepEqual(calls, [{ n: 4, speed: 1 }], `${send}: built once`);
+    assert.deepEqual(live.params("box"), { n: 4, speed: 1 });
+    assert.equal(live.state("box").size, 8);
+    assert.equal(live.builds.length, 1);
+    assert.equal(replay(composed, options, live.record()).ok, true);
+  }
+});
+
+// Finding 4 (a decision, documented in kit/run/README.md under run.input): an edit stamped ahead is judged by what is
+// logged when it is logged. A host may yet log an input stamped before it that changes what it builds under; that
+// input is not counted, so the order of logging decides whether the edit is taken. N008 has the same shape. Judging
+// only as it applies would make both orders one run, and no host could then be told, before it writes a value back,
+// that the value is refused. What the run itself will put before the stamp (its instants, a display run's frames) is
+// counted: test/param-judge-sweep.test.js.
+test("review 4: an edit stamped ahead is judged by what is logged when it is logged: an input logged later with an earlier stamp is not counted, so the order of logging decides", () => {
+  const { composed, options } = boxed();
+  // n = 5 builds only at speed 2
   const inOrder = createRun(composed, options);
   inOrder.runUntil(0.5);
   inOrder.input({ ...param("speed", 2), T: 0.6 });
@@ -160,11 +232,52 @@ test("review 4: two inputs logged in either order give the same run", { skip: "f
   assert.deepEqual(inOrder.params("box"), { n: 5, speed: 2 });
   const reversed = createRun(composed, options);
   reversed.runUntil(0.5);
-  reversed.input({ ...param("n", 5), T: 0.7 });
+  const logged = JSON.stringify(reversed.log);
+  assert.equal(reversed.refusal({ ...param("n", 5), T: 0.7 })?.diagnostics[0].code, "N017", "judged under speed 1, which is what stands and all the log holds");
+  assert.throws(() => reversed.input({ ...param("n", 5), T: 0.7 }), isRefusal("N017"));
+  assert.equal(JSON.stringify(reversed.log), logged, "refused, so not logged");
+  // what must still work: once the earlier input is logged, the edit is taken, and the run is the in-order one
   reversed.input({ ...param("speed", 2), T: 0.6 });
+  reversed.input({ ...param("n", 5), T: 0.7 });
   reversed.runUntil(1);
   assert.deepEqual(reversed.params("box"), { n: 5, speed: 2 });
   assert.deepEqual(reversed.hashes, inOrder.hashes);
+  // the mirror: an edit taken under what stood, then undercut by an input logged later and stamped earlier, is judged
+  // again as it applies: not applied and noted, the same in a replay
+  const undercut = createRun(composed, options);
+  undercut.runUntil(0.5);
+  undercut.inputNow(param("speed", 2));
+  undercut.input({ ...param("n", 5), T: 0.7 });
+  undercut.input({ ...param("speed", 1), T: 0.6 });
+  undercut.runUntil(1);
+  assert.deepEqual(undercut.params("box"), { n: 3, speed: 1 });
+  assert.deepEqual(undercut.diagnostics.map((d) => [d.code, d.T]), [["N017", "7/10"]]);
+  assert.equal(replay(composed, options, undercut.record()).ok, true);
+});
+
+// Finding 7 (a surviving mutant: `judged` keyed by the value alone): what run.refusal keeps is an answer for a param
+// and a value. A press with two params read at build time, where 5 is a stroke the build takes and a gap it refuses.
+test("review 7: what run.refusal keeps for one param's value does not answer for another param's same value", () => {
+  const W = tiny("press", { state: { size: "f64" }, inputs: false, ports: { out: {}, in: {} }, slots: { param: PARAM } },
+    { clock: () => ({ tick: 1 / 4 }), init: (r) => ({ size: r.size ?? -1 }), step: (s) => s });
+  const program = ($) => W.grammar("ram").param("stroke", { value: 3, min: 1, max: 9 }).param("gap", { value: 2, min: 1, max: 9 }).size($.stroke * 10 + $.gap);
+  const c = compose("c").part(W.grammar("ram").size(32)).build({ runtimes: [W.runtime] });
+  const calls = [];
+  const build = (_part, values) => { calls.push({ ...values }); if (values.gap === 5) throw new Error("a gap of 5 jams"); return runProgram(program, { values }).record; };
+  const composed = { ...c, parts: [{ ...c.parts[0], record: runProgram(program).record }] };
+  const live = createRun(composed, { runtimes: [W.runtime], build });
+  live.runUntil(0.5);
+  const ask = (n, value) => live.refusal({ kind: "param", part: "ram", name: n, value })?.diagnostics[0].code ?? null;
+  for (let round = 0; round < 2; round++) {
+    assert.equal(ask("stroke", 5), null, "a stroke of 5 builds");
+    assert.equal(ask("gap", 5), "N017", "a gap of 5 does not, though 5 was just answered for the stroke");
+    assert.equal(ask("stroke", 5), null, "and the stroke's answer stands");
+  }
+  assert.deepEqual(calls, [{ stroke: 5, gap: 2 }, { stroke: 3, gap: 5 }], "each asked of the build once");
+  // the calls agree
+  assert.throws(() => live.inputNow({ kind: "param", part: "ram", name: "gap", value: 5 }), isRefusal("N017"));
+  live.inputNow({ kind: "param", part: "ram", name: "stroke", value: 5 });
+  assert.equal(live.state("ram").size, 52);
 });
 
 // Sound, kept as a regression test: after run.step() a param wire's input stands in the log, not yet applied, so a
@@ -257,4 +370,112 @@ test("review: a wire held at a value that does not build asks the build once, an
   assert.equal(asked, 2);
   const r = replay(composed, options, JSON.parse(JSON.stringify(live.record())));
   assert.equal(r.ok, true, JSON.stringify(r.diagnostics));
+});
+
+// Finding 3, for a param wire: its input is the run's own, logged after the instant that made it. A value whose record
+// does not start is not set, and the wire, still held at it, does not log it again at every instant after.
+test("review 3: a wire held at a value whose record does not start sets nothing, logs it once and says so once, the same in a replay and across a rewind", () => {
+  const P = tiny("gauge", { state: { n: "f64" }, inputs: false, ports: { out: { v: { seam: "f64", from: "n" } } } },
+    { clock: () => ({ tick: 1 / 10 }), init: () => ({ n: 0 }), step: (s) => ({ n: Math.min(s.n + 1, 2) }) });
+  const C = tiny("damper", { state: { built: "f64" }, inputs: false, ports: { out: {}, in: {} } },
+    { clock: () => ({ tick: 1 / 10 }), init: (r) => { if (r.size === 20) throw new Error("size 20 does not start"); return { built: r.size ?? -1 }; }, step: (s) => s });
+  // `level` is the wire's and read at build time; `other` is read at run time only
+  const program = ($) => C.grammar("b").param("level", { value: 0 }).param("other", { value: 1 }).size($.level * 10);
+  const a = P.grammar("a"), b = program({ level: 0, other: 1 });
+  const runtimes = [P.runtime, C.runtime];
+  const composed0 = compose("w").part(a).part(b).wire(a.out.v, b.param.level).build({ runtimes });
+  let asked = 0;
+  const build = (_p, values) => { if (values.level === 2) asked++; return runProgram(program, { values }).record; };
+  const composed = { ...composed0, parts: composed0.parts.map((p) => (p.name === "b" ? { ...p, record: build("b", {}) } : p)) };
+  const options = { runtimes, build, checkpointEvery: 0.1 };
+  const live = createRun(composed, options);
+  live.runUntil(0.75);
+  assert.deepEqual(live.params("b"), { level: 1, other: 1 }, "never in $ under a build made without it");
+  assert.deepEqual(live.state("b"), { built: 10 });
+  assert.equal(live.log.inputs.filter((e) => e.value === 2).length, 1, "logged once, over seven instants held at 2");
+  assert.equal(live.builds.filter((e) => !e.ok).length, 1);
+  assert.deepEqual(live.diagnostics.map((d) => d.code), ["N017"], "said once");
+  assert.equal(asked, 1, "and the host's build asked once");
+  assert.match(live.diagnostics[0].message, /does not build with 2: the record its build gave does not start \(N004 .*size 20 does not start/);
+  const r = replay(composed, options, JSON.parse(JSON.stringify(live.record())));
+  assert.equal(r.ok, true, JSON.stringify(r.diagnostics));
+  assert.deepEqual(r.run.diagnostics, live.diagnostics);
+  assert.deepEqual(r.run.params("b"), live.params("b"));
+  const whole = () => JSON.stringify({ hashes: live.hashes, diagnostics: live.diagnostics, builds: live.builds, log: live.log, params: live.params("b") });
+  const was = whole();
+  // a rewind to after the input that failed, and to before it
+  for (const t of [0.45, 0.05]) {
+    live.rewind(t);
+    live.runUntil(0.75);
+    assert.equal(whole(), was, `rewound to ${t}`);
+  }
+  // what must still work: the part's params change (a host's input), and the wire's value is asked again, once
+  asked = 0;
+  live.inputNow({ kind: "param", part: "b", name: "other", value: 5 });
+  live.runUntil(1.25);
+  assert.equal(asked, 1);
+  assert.deepEqual(live.params("b"), { level: 1, other: 5 });
+  assert.deepEqual(live.diagnostics.map((d) => d.code), ["N017"], "the same value: still said once");
+  assert.equal(replay(composed, options, JSON.parse(JSON.stringify(live.record()))).ok, true);
+});
+
+// Suspected by the review, probed here: what run.refusal keeps for a part was bounded at 4096 answers, and starting
+// over at the bound dropped them all. A check that asks about more values than that at every frame (nine range
+// inputs of 511 steps each, bound to params read at build time) then found none of its answers kept at the next
+// frame, and built every value at every frame.
+test("review: run.refusal keeps the answers of a check that asks about nine full ranges, so a second pass over them builds nothing", () => {
+  const W = tiny("loom", { state: { size: "f64" }, inputs: false, ports: { out: {}, in: {} }, slots: { param: PARAM } },
+    { clock: () => ({ tick: 1 / 4 }), init: (r) => ({ size: r.size ?? -1 }), step: (s) => s });
+  const program = ($) => W.grammar("frame").param("pitch", { value: 3, min: 0, max: 10000 }).size($.pitch);
+  const c = compose("c").part(W.grammar("frame").size(3)).build({ runtimes: [W.runtime] });
+  let calls = 0;
+  // one record for every pitch that builds: the test counts the questions the build is asked, not what it builds
+  const record = runProgram(program).record;
+  const build = (_part, values) => { calls++; if (values.pitch === 4000) throw new Error("a pitch of 4000 binds"); return record; };
+  const composed = { ...c, parts: [{ ...c.parts[0], record }] };
+  const live = createRun(composed, { runtimes: [W.runtime], build, dev: false });
+  live.runUntil(0.5);
+  const N = 9 * 511;
+  for (let pass = 0; pass < 2; pass++) {
+    let refused = 0;
+    for (let v = 1; v <= N; v++) if (live.refusal({ kind: "param", part: "frame", name: "pitch", value: v })) refused++;
+    assert.equal(refused, 1, "one value of them all does not build");
+    assert.equal(calls, N, `pass ${pass + 1}: each value asked of the build once`);
+  }
+});
+
+// Found while fixing issue 8hm9AK, and fixed: after an instant, each param wire's input was judged (built) under the
+// part's params as they stood, though a wire's input made earlier in the same pass, for another param of the same
+// part, was in the log by then and not yet applied. So the second wire's value was built without the first's. Two
+// gauges that move together feed a damper whose `bore` builds only at a `level` equal to it: in log order each pair
+// builds, and the feed refused each bore (N017, three times) until the gauges held still.
+test("review 8: a param wire's value is built under what the log applies before it: another wire's input for the same part, made at the same instant", () => {
+  const G = tiny("gauge2", { state: { n: "f64" }, inputs: false, ports: { out: { v: { seam: "f64", from: "n" } } } },
+    { clock: () => ({ tick: 1 / 10 }), init: () => ({ n: 0 }), step: (s) => ({ n: Math.min(s.n + 1, 3) }) });
+  const D = tiny("damper2", { state: { built: "f64" }, inputs: false, ports: { out: {}, in: {} } },
+    { clock: () => ({ tick: 1 / 10 }), init: (r) => ({ built: r.size ?? -1 }), step: (s) => s });
+  const program = ($) => D.grammar("d").param("level", { value: 0 }).param("bore", { value: 0 }).size($.bore * 10);
+  const a = G.grammar("a"), b = G.grammar("b"), d = program({ level: 0, bore: 0 });
+  const runtimes = [G.runtime, D.runtime];
+  const composed0 = compose("w").part(a).part(b).part(d).wire(a.out.v, d.param.level).wire(b.out.v, d.param.bore).build({ runtimes });
+  const build = (_p, values) => { if (values.bore !== values.level) throw new Error("the bore builds only at its own level"); return runProgram(program, { values }).record; };
+  const composed = { ...composed0, parts: composed0.parts.map((p) => (p.name === "d" ? { ...p, record: build("d", { level: 0, bore: 0 }) } : p)) };
+  const live = createRun(composed, { runtimes, build, checkpointEvery: 0.1 });
+  live.runUntil(0.55);
+  assert.deepEqual(live.params("d"), { level: 3, bore: 3 }, "each instant's level, then its bore, builds");
+  assert.deepEqual(live.state("d"), { built: 30 });
+  assert.deepEqual(live.diagnostics, []);
+  assert.equal(live.builds.length, 3);
+  const r = replay(composed, { runtimes, build, checkpointEvery: 0.1 }, JSON.parse(JSON.stringify(live.record())));
+  assert.equal(r.ok, true, JSON.stringify(r.diagnostics));
+  // what must still be refused: wired the other way round, the bore is made first and is built at the level before
+  // it, as the log applies it. It is logged (the level's input may yet come), not applied, and said once per value
+  const other = compose("w").part(a).part(b).part(d).wire(b.out.v, d.param.bore).wire(a.out.v, d.param.level).build({ runtimes });
+  const late = createRun({ ...other, parts: other.parts.map((p) => (p.name === "d" ? { ...p, record: build("d", { level: 0, bore: 0 }) } : p)) }, { runtimes, build, checkpointEvery: 0.1 });
+  late.runUntil(0.25);
+  assert.deepEqual(late.params("d"), { level: 3, bore: 0 }, "no bore was built at the level before it");
+  assert.deepEqual(late.diagnostics.map((x) => [x.code, x.T]), [["N017", "0"], ["N017", "1/10"], ["N017", "1/5"]], "once for each of 1, 2 and 3");
+  late.runUntil(0.55);
+  assert.deepEqual(late.params("d"), { level: 3, bore: 3 }, "and once the level holds, the bore builds");
+  assert.equal(late.diagnostics.length, 3);
 });

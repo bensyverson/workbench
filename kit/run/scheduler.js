@@ -50,8 +50,20 @@ import { CLOCK_DEFAULT } from "../compose/clock.js";
  */
 /** @typedef {{ T: string, hash: string, parts: Record<string, string> }} InstantHash */
 
-/** The most answers run.refusal keeps for one part before it starts over: a bound, not a tuning. */
-const JUDGED_MAX = 4096;
+/**
+ * A trial of a rebuild (trialBuild): why the record cannot be put in force, or what puts it in force: the same build
+ * under a new record (`same`), or a new one with its plan and its init's state.
+ * @typedef {{ ok: false, diagnostics: Array<{ code?: string, message: string }> }
+ *   | { ok: true, same: true, after: { key: string, record: Record<string, any>, kernels: any }, params: Record<string, unknown> }
+ *   | { ok: true, same: false, after: { key: string, record: Record<string, any>, kernels: any }, next: Pick<Part, "record" | "compiled" | "clock" | "key" | "content" | "revision" | "rng" | "params">, planned: { plan: import("./replan.js").Plan, moved: import("./replan.js").Moved[] }, init: { state: any, draws: import("./draw.js").Draws } }} Started
+ */
+
+/**
+ * The most answers run.refusal keeps for one part before it starts over: a bound, not a tuning. Starting over drops
+ * them all, so a check that asks about more values than this at every frame builds each one at every frame: the
+ * bound is above what a view asks (128 range inputs of 511 steps), and an answer is a short key and a code.
+ */
+const JUDGED_MAX = 65536;
 
 /** What a consumer of the page reads of it: no state, and one revision. @type {View} */
 const PAGE_VIEW = Object.freeze({ state: null, revision: 1, part: null });
@@ -227,10 +239,17 @@ export function createRun(composed, options) {
   /**
    * The record each param input was built to when it was judged, with the params and record it was built under: the
    * input applies that record when both still stand, so a value is built once, not once to judge it and once to apply
-   * it. Read once (a rewind builds again).
-   * @type {WeakMap<Entry, { params: Record<string, unknown>, record: Record<string, any>, built: Record<string, any> }>}
+   * it. `trial` is that record's start (trialBuild), when it was tried as the input was logged, and `mark` the
+   * run's `changes` then: the input commits that trial when nothing has changed since. Read once (a rewind builds
+   * again).
+   * @type {WeakMap<Entry, { params: Record<string, unknown>, record: Record<string, any>, built: Record<string, any>, trial?: Started, mark?: number }>}
    */
   const trials = new WeakMap();
+  /**
+   * Grows whenever something a trial build reads can have changed: an instant ran (a part's stream), a param was set,
+   * a rebuild was put in force, a rewind restored the parts. A trial made at one count is the build at that count.
+   */
+  let changes = 0;
   /**
    * What run.refusal learned from the host's build, by part: each value's answer under the params and record it was
    * asked under, so a judge that asks about every value an input can send at every frame builds each once. It
@@ -370,23 +389,42 @@ export function createRun(composed, options) {
    * What a param input builds, under the part's record and params now: the host's record when build-time code reads
    * the param (kept for when the input applies), or why the part does not build with the value (N017: the host's
    * build threw, its Program refusing the value, or gave no record). Null when nothing is built: a run-time param,
-   * or a run with no build (paramMisfit's N010).
-   * @param {Part} p @param {Entry} e @returns {{ record: Record<string, any> } | { code: string, why: string } | null}
+   * or a run with no build (paramMisfit's N010). With `start` (the run stands as it will when the input applies:
+   * nothingBefore), the record is started on a trial too, and one the run cannot put in force (unstarted) is N017 as
+   * well; the trial is kept with the record, and the input commits it.
+   * @param {Part} p @param {Entry} e @param {boolean} [start]
+   * @returns {{ record: Record<string, any>, trial?: Started } | { code: string, why: string } | null}
    */
-  function paramBuild(p, e) {
+  function paramBuild(p, e, start = false) {
     const name = /** @type {string} */ (e.name);
     if (!options.build || !needsRebuild(p.record, [name])) return null;
     const kept = trials.get(e);
     trials.delete(e);
-    if (kept && kept.params === p.params && kept.record === p.record) return { record: kept.built };
+    if (kept && kept.params === p.params && kept.record === p.record) return { record: kept.built, ...(kept.trial && kept.mark === changes ? { trial: kept.trial } : {}) };
+    /** @type {Record<string, any>} */
+    let built;
     try {
-      const built = options.build(p.name, { ...p.params, [name]: e.value });
+      built = options.build(p.name, { ...p.params, [name]: e.value });
       if (built === null || typeof built !== "object") throw new Error("its build gave no record");
-      trials.set(e, { params: p.params, record: p.record, built });
-      return { record: built };
     } catch (x) {
       return { code: "N017", why: `${p.name}.$.${name} is read at build time, and ${p.name} does not build with ${JSON.stringify(e.value)}: ${x instanceof Error ? x.message : String(x)}` };
     }
+    if (!start) { trials.set(e, { params: p.params, record: p.record, built }); return { record: built }; }
+    const trial = trialBuild(p, built, null, { [name]: e.value });
+    if (!trial.ok) return unstarted(p, e, trial.diagnostics);
+    trials.set(e, { params: p.params, record: p.record, built, trial, mark: changes });
+    return { record: built, trial };
+  }
+
+  /**
+   * Why a build-time param input is not applied when the host's build gave a record and the run cannot put it in
+   * force (it does not lower, its clock does not read, its re-plan fails, its init throws or returns a state that does
+   * not fit): N017, naming what failed.
+   * @param {Part} p @param {Entry} e @param {Array<{ code?: string, message: string }>} diagnostics
+   */
+  function unstarted(p, e, diagnostics) {
+    const d = diagnostics[0];
+    return { code: "N017", why: `${p.name}.$.${e.name} is read at build time, and ${p.name} does not build with ${JSON.stringify(e.value)}: the record its build gave does not start (${d?.code ? `${d.code} ` : ""}${d?.message ?? "no diagnostic"})` };
   }
 
   /**
@@ -395,10 +433,12 @@ export function createRun(composed, options) {
    * logged and judged again as it applies, against the record then in force (applyInputs). A build-time edit that
    * fits is built here too, and refused when the part does not build with it (N017), when what it will build under
    * is what stands now: no param or rebuild input of the part is logged before it and not yet applied (an in or a
-   * pointer input to the part changes neither its params nor its record), and no instant comes before its stamp whose
-   * param wire could set another of the part's params: the next instant is not before it, and no display frame can
-   * yet be logged before it (a run waiting on its next frame has no next instant to ask about; an input put in force
-   * `atOnce` has no frame before it). Otherwise it is built as it applies. With `dry` (a question, run.refusal) the
+   * pointer input to the part changes neither its params nor its record), and, when a param wire sets a param of the
+   * part, nothing comes before its stamp at which that wire could (nothingBefore: no instant, no display frame yet
+   * to be logged, no param or rebuild input of any part waiting). Otherwise it is built as it applies. When nothing
+   * comes before it, wire or no wire, the record the build gave is started on a trial as well (paramBuild), so one
+   * that does not start is refused here too. Only what is logged by now counts: an input a host logs later with an
+   * earlier stamp is not seen, and the edit is judged again as it applies. With `dry` (a question, run.refusal) the
    * build's answer is kept and read again (`judged`).
    * @param {Entry} e @param {number} i @param {boolean} [dry] @param {boolean} [atOnce]
    */
@@ -413,22 +453,37 @@ export function createRun(composed, options) {
     // a wire's input was built by the feed that made it (param-wires.js)
     if (last || trials.has(e)) return;
     for (let k = cursor; k < i; k++) if (inputs[k].part === p.name && (inputs[k].kind === "param" || inputs[k].kind === "rebuild")) return;
-    if (params.sets(p.name)) {
-      const T = nextInstant();
-      if (T && cmp(T, e.T) < 0) return;
-      if (!atOnce && awaitingFrame() && cmp(now, e.T) < 0) return;
-    }
-    const b = dry ? judgedBuild(p, e) : paramBuild(p, e);
+    const quiet = nothingBefore(e, i, atOnce);
+    if (params.sets(p.name) && !quiet) return;
+    const b = dry ? judgedBuild(p, e, quiet) : paramBuild(p, e, quiet);
     if (b && "code" in b) throw new RunError([{ code: b.code, part: p.name, message: `a param input at ${qText(e.T)}: ${b.why}, so it is not logged and the run is unchanged` }]);
   }
 
-  /** paramBuild's refusal for a question, asked of the host's build once per value (`judged`). @param {Part} p @param {Entry} e */
-  function judgedBuild(p, e) {
+  /**
+   * Whether the run stands, when the input `e` logged at position `i` applies, as it stands now: no param or rebuild
+   * input of any part waits in the log before it (one can restart a stopped part, whose instants the next question
+   * cannot see), and no instant comes before its stamp: the next instant is not before it, and no display frame can
+   * yet be logged before it. A frame can be logged before any stamp past the run's T while a part steps on display
+   * frames, whether or not a later frame is logged already; an input put in force `atOnce` has none before it.
+   * @param {Entry} e @param {number} i @param {boolean} atOnce
+   */
+  function nothingBefore(e, i, atOnce) {
+    for (let k = cursor; k < i; k++) if (inputs[k].kind === "param" || inputs[k].kind === "rebuild") return false;
+    const T = nextInstant();
+    if (T && cmp(T, e.T) < 0) return false;
+    return atOnce || !(frames === "display" && parts.some((x) => x.clock.kind === "frame" && running(x)) && cmp(now, e.T) < 0);
+  }
+
+  /**
+   * paramBuild's refusal for a question, asked of the host's build once per param, value and `start` (`judged`).
+   * @param {Part} p @param {Entry} e @param {boolean} start
+   */
+  function judgedBuild(p, e, start) {
     let j = judged.get(p.name);
     if (!j || j.params !== p.params || j.record !== p.record) judged.set(p.name, j = { params: p.params, record: p.record, answers: new Map() });
-    const key = `${e.name}\n${canonical(e.value)}`;
+    const key = `${start ? "started" : "built"}\n${e.name}\n${canonical(e.value)}`;
     if (!j.answers.has(key)) {
-      const b = paramBuild(p, e);
+      const b = paramBuild(p, e, start);
       trials.delete(e);
       if (j.answers.size >= JUDGED_MAX) j.answers.clear();
       j.answers.set(key, b && "code" in b ? b : null);
@@ -456,16 +511,23 @@ export function createRun(composed, options) {
       else if (e.kind === "param") {
         // judged against the record in force now: one logged behind a rebuild or a build-time edit was not knowable
         const no = paramMisfit(p, e, p.record);
-        if (no) { report({ code: no.code, message: `a param input at ${qText(e.T)}: ${no.why}, so it is not applied; ${p.name} keeps its build`, part: p.name, T: qText(e.T), revision: p.revision }); continue; }
+        if (no) { report({ code: no.code, message: `a param input at ${qText(e.T)}: ${no.why}, so it is not applied; ${p.name} keeps its build`, part: p.name, param: e.name, T: qText(e.T), revision: p.revision }); continue; }
         // built before anything is set: a value the part does not build with leaves its params and its build alone
         const b = paramBuild(p, e);
         trials.delete(e);
-        if (b && "code" in b) { report({ code: b.code, message: `a param input at ${qText(e.T)}: ${b.why}, so it is not applied; ${p.name} keeps its build`, part: p.name, T: qText(e.T), revision: p.revision }); continue; }
-        const name = /** @type {string} */ (e.name), was = p.params[name];
-        const record = p.record;
-        p.params = { ...p.params, [name]: e.value };
-        params.noteSet(p.name, name);
-        if (b) rebuild(p, b.record, paramTrigger(record, name, was, e.value), null, before ?? e.T);
+        // a wire held at a value the part does not build with does not log it again, and says so once per value
+        if (b && "code" in b) { if (!params.notApplied(e, p, b)) report({ code: b.code, message: `a param input at ${qText(e.T)}: ${b.why}, so it is not applied; ${p.name} keeps its build`, part: p.name, param: e.name, T: qText(e.T), revision: p.revision }); continue; }
+        const name = /** @type {string} */ (e.name);
+        if (b) {
+          // the value goes into $ with the build made with it, or not at all: a record that does not start leaves both
+          const failed = rebuild(p, b.record, paramTrigger(p.record, name, p.params[name], e.value), null, before ?? e.T, { [name]: e.value }, b.trial);
+          if (failed) {
+            const no = unstarted(p, e, failed);
+            if (!params.notApplied(e, p, no)) report({ code: no.code, message: `a param input at ${qText(e.T)}: ${no.why}, so it is not applied; ${p.name} keeps its params and its build`, part: p.name, param: name, T: qText(e.T), revision: p.revision });
+            continue;
+          }
+        } else { p.params = { ...p.params, [name]: e.value }; changes++; }
+        params.noteSet(p.name, name, e);
       } else if (e.kind === "rebuild") {
         const trigger = e.trigger ?? (e.package ? packageTrigger({ key: p.content }, { key: e.package.content ?? null }) : glueTrigger());
         rebuild(p, /** @type {Record<string, any>} */ (e.record), trigger, e.package ?? null, before ?? e.T);
@@ -474,47 +536,66 @@ export function createRun(composed, options) {
   }
 
   /**
-   * A rebuild between instants: the new record compiled and keyed; the revision bumps only when the key changes,
-   * when init runs again; the Event queues are kept. A failed rebuild (one that does not lower, whose clock does not
-   * read, or whose init throws or returns a state that does not fit) keeps the previous revision running.
-   * @param {Part} p @param {Record<string, any>} record @param {any} trigger @param {{ content?: string | null } | null} pkg
-   * @param {Q} before  the instant it lands before (when no part is due, its stamp)
+   * What a rebuild of `p` to `record` would put in force, with nothing changed: the record compiled, clocked and
+   * keyed, and, when its key is not the one in force, every wire's conversions planned again and init run on a trial
+   * copy. Not ok when it does not lower, its clock does not read, the plan fails, or init throws or returns a state
+   * that does not fit. `edit` is the param values the rebuild sets (a param input's), which `$` holds from it on.
+   * @param {Part} p @param {Record<string, any>} record @param {{ content?: string | null } | null} pkg @param {Record<string, unknown>} [edit]
+   * @returns {Started}
    */
-  function rebuild(p, record, trigger, pkg, before) {
-    const boundary = { after: at.lastT ? qText(at.lastT) : null, before: qText(before) };
-    const input = cursor - 1; // the log position of the input being applied
-    const consumers = wires.filter((w) => w.from.part === p.name).map((w) => `${w.to.part}.in.${w.to.port}`);
-    const was = { key: p.key, revision: p.revision, record: p.record, kernels: p.compiled.sources };
+  function trialBuild(p, record, pkg, edit) {
     const compiled = compilePart(p.runtime, record);
     const clock = compiled.ok ? clockOf(p.runtime, record) : null;
     const unclocked = clock?.ok ? tickProblem(clockSource, p, clock.clock) : null;
     if (!compiled.ok || !clock?.ok || unclocked) {
-      const diags = !compiled.ok ? compiled.diagnostics : unclocked ? [{ code: "N016", message: unclocked }] : [{ code: "N006", message: `part '${p.name}' (${p.dialect}): ${/** @type {any} */ (clock).error}` }];
-      builds.push(buildEvent({ part: p.name, boundary, trigger, before: was, after: null, consumers, diagnostics: diags, input }));
-      return;
+      return { ok: false, diagnostics: !compiled.ok ? /** @type {Array<{ code?: string, message: string }>} */ (compiled.diagnostics) : unclocked ? [{ code: "N016", message: unclocked }] : [{ code: "N006", message: `part '${p.name}' (${p.dialect}): ${/** @type {any} */ (clock).error}` }] };
     }
     const content = pkg && pkg.content !== undefined ? pkg.content : p.content;
     const key = partKey({ package: content, record });
     const after = { key, record, kernels: compiled.sources };
     // the record's declared values reach $ for the params nothing has set (a new default, a new param)
+    const $ = params.after(p, record, edit);
     // the same key is the same build, but the record is still the one in force: what the key leaves out (its reads,
     // a param's value) is what run.composed and the next param input read
-    if (key === was.key) { builds.push(buildEvent({ part: p.name, boundary, trigger, before: was, after, consumers, input })); p.params = params.after(p, record); p.record = record; return; }
+    if (key === p.key) return { ok: true, after, same: true, params: $ };
     // every wire's conversions planned again for the new record's frames: a plan that fails fails the rebuild
     const planned = planner.trial(p.name, compiled);
-    if (!planned.ok) { builds.push(buildEvent({ part: p.name, boundary, trigger, before: was, after: null, consumers, diagnostics: planned.diagnostics, input })); return; }
+    if (!planned.ok) return { ok: false, diagnostics: planned.diagnostics };
     // init runs on a trial copy, so a throw or a state that does not fit leaves the running part as it was
-    const next = { record, compiled, clock: clock.clock, key, content, revision: nextRevision({ key: was.key, revision: was.revision }, key), rng: /** @type {Part["rng"]} */ ([...p.rng]), params: params.after(p, record) };
+    const next = { record, compiled, clock: clock.clock, key, content, revision: nextRevision({ key: p.key, revision: p.revision }, key), rng: /** @type {Part["rng"]} */ ([...p.rng]), params: $ };
     const r = runInit({ ...p, ...next }, dev);
-    if (!("state" in r)) { builds.push(buildEvent({ part: p.name, boundary, trigger, before: was, after: null, consumers, diagnostics: [{ code: r.code, message: r.message }], input })); return; }
-    builds.push(buildEvent({ part: p.name, boundary, trigger, before: was, after, consumers, input, edges: planned.moved }));
-    Object.assign(p, next, { lastFrameT: null, rebuilt: true, snapT: null, stopped: false });
+    if (!("state" in r)) return { ok: false, diagnostics: [{ code: r.code, message: r.message }] };
+    return { ok: true, after, same: false, next, planned, init: r };
+  }
+
+  /**
+   * A rebuild between instants: the new record compiled and keyed; the revision bumps only when the key changes,
+   * when init runs again; the Event queues are kept. A failed rebuild (one that does not lower, whose clock does not
+   * read, or whose init throws or returns a state that does not fit) keeps the previous revision running, its params
+   * included, and returns its diagnostics; null when it is in force.
+   * @param {Part} p @param {Record<string, any>} record @param {any} trigger @param {{ content?: string | null } | null} pkg
+   * @param {Q} before  the instant it lands before (when no part is due, its stamp)
+   * @param {Record<string, unknown>} [edit]  the param values it sets @param {Started} [kept]  its trial, made when its input was logged and nothing has changed since
+   * @returns {Array<{ code?: string, message: string }> | null}
+   */
+  function rebuild(p, record, trigger, pkg, before, edit, kept) {
+    const boundary = { after: at.lastT ? qText(at.lastT) : null, before: qText(before) };
+    const input = cursor - 1; // the log position of the input being applied
+    const consumers = wires.filter((w) => w.from.part === p.name).map((w) => `${w.to.part}.in.${w.to.port}`);
+    const was = { key: p.key, revision: p.revision, record: p.record, kernels: p.compiled.sources };
+    const t = kept ?? trialBuild(p, record, pkg, edit);
+    if (!t.ok) { builds.push(buildEvent({ part: p.name, boundary, trigger, before: was, after: null, consumers, diagnostics: t.diagnostics, input })); return t.diagnostics; }
+    changes++;
+    if (t.same) { builds.push(buildEvent({ part: p.name, boundary, trigger, before: was, after: t.after, consumers, input })); p.params = t.params; p.record = record; return null; }
+    builds.push(buildEvent({ part: p.name, boundary, trigger, before: was, after: t.after, consumers, input, edges: t.planned.moved }));
+    Object.assign(p, t.next, { lastFrameT: null, rebuilt: true, snapT: null, stopped: false });
     // from the rebuild's stamp on, what crosses a wire converts by the new plan; a queued record keeps its own
-    planner.apply(planned.plan);
+    planner.apply(t.planned.plan);
     // a drop after a later stop is noted again: once per wire per stop (ruling R3)
     delivery.restarted(p.name);
     revision++;
-    commitState(p, r.state, r.draws, defaults(p.runtime));
+    commitState(p, t.init.state, t.init.draws, defaults(p.runtime));
+    return null;
   }
 
   /** A stepping part's lists now. @param {string} name */
@@ -563,6 +644,7 @@ export function createRun(composed, options) {
       }
     }
     at.lastT = T;
+    changes++;
     if (cmp(now, T) < 0) now = T;
     hashes.push({ T: qText(T), hash: stateHash(parts.map((p) => [p.name, p.revision, p.stopped, p.hash])), parts: Object.fromEntries(parts.map((p) => [p.name, p.hash])) });
     feedParams(T);
@@ -819,6 +901,7 @@ export function createRun(composed, options) {
       for (let k = inputs.length - 1; k >= cursor; k--) if (cmp(inputs[k].T, target) > 0) inputs.splice(k, 1);
       scan = { pos: 0, mark: "" };
       judged.clear();
+      changes++;
       frameLog.dropAfter(target);
       advance(target);
       if (cmp(now, was) !== 0) jumps++;

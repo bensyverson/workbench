@@ -35,7 +35,8 @@ export function createParamFeed(composed, byName, report, given = {}, unbuilt = 
   const refused = new Map();
   /**
    * What each wire's last value that did not build was judged under, so a wire held at it does not call the host's
-   * build at every instant. Not in the checkpoints: it changes no answer, only whether the build is asked again.
+   * build at every instant, and one the part did not build with as it applied (`notApplied`) is not logged again. That
+   * second use changes what the log holds, so the checkpoints keep it.
    * @type {Map<number, { value: string, params: Record<string, unknown>, record: Record<string, any>, no: { code: string, why: string } }>}
    */
   const failed = new Map();
@@ -48,6 +49,9 @@ export function createParamFeed(composed, byName, report, given = {}, unbuilt = 
    * @param {Q} T @param {Entry[]} logged @param {(e: Entry) => void} insert
    */
   function feed(T, logged, insert) {
+    // the parts a param or rebuild input stamped `T` still waits for, a wire's own made earlier in this pass included:
+    // the log applies it first, so what a later input builds under is not what stands now
+    const waits = new Set(logged.filter((e) => e.kind === "param" || e.kind === "rebuild").map((e) => e.part));
     wires.forEach((w, i) => {
       const p = byName.get(w.from.part), c = byName.get(w.to.part);
       if (!p || !c || p.state === null) return;
@@ -69,9 +73,10 @@ export function createParamFeed(composed, byName, report, given = {}, unbuilt = 
       /** @type {Entry} */
       const e = { kind: "param", T, part: c.name, name: w.to.port, value: structuredClone(value), wire: w.source };
       // built here when nothing logged at `T` stands between: a value the part does not build with is never logged
-      // and one it did not build with is not built again while the part's params and record stand
+      // and one it did not build with is not built again while the part's params and record stand. Behind an input
+      // of the part that waits, it is logged and built as it applies (`notApplied`)
       const was = failed.get(i);
-      const no = mine.length ? null : was && was.value === canonical(value) && was.params === c.params && was.record === c.record ? was.no : unbuilt(c, e);
+      const no = was && was.value === canonical(value) && was.params === c.params && was.record === c.record ? was.no : waits.has(c.name) ? null : unbuilt(c, e);
       if (no) {
         failed.set(i, { value: canonical(value), params: c.params, record: c.record, no });
         if (refused.get(i) === canonical(value)) return;
@@ -79,9 +84,10 @@ export function createParamFeed(composed, byName, report, given = {}, unbuilt = 
         report({ code: no.code, message: `${w.text}: ${no.why}, so the wire does not set it; ${c.name} keeps its build`, part: c.name, T: qText(T), revision: c.revision });
         return;
       }
-      failed.delete(i);
-      refused.delete(i);
+      // what the wire last could not set is forgotten when this input is set (`noteSet`), not here: a record that
+      // does not start as it applies is said once per value too
       insert(e);
+      waits.add(c.name);
     });
   }
 
@@ -91,17 +97,39 @@ export function createParamFeed(composed, byName, report, given = {}, unbuilt = 
     get any() { return wires.length > 0; },
     /** Whether a wire sets a param of `part`. @param {string} part */
     sets: (part) => wires.some((w) => w.to.part === part),
-    /** A param input set `part`'s param `name`. @param {string} part @param {string} name */
-    noteSet(part, name) { const s = set.get(part) ?? new Set(); s.add(name); set.set(part, s); },
+    /** A param input set `part`'s param `name`; `e` is the input, a wire's own included. @param {string} part @param {string} name @param {Entry} [e] */
+    noteSet(part, name, e) {
+      const s = set.get(part) ?? new Set(); s.add(name); set.set(part, s);
+      const i = e?.wire ? wires.findIndex((w) => w.source === e.wire && w.to.part === part && w.to.port === name) : -1;
+      if (i >= 0) { failed.delete(i); refused.delete(i); }
+    },
     /**
      * A part's params as `$` reads them after a rebuild to `record`: its declared values, then the values of the
-     * params the outside or the log has set (the part's current ones). @param {Part} p @param {Record<string, any>} record
+     * params the outside or the log has set (the part's current ones), then `edit`, the values the rebuild itself sets.
+     * @param {Part} p @param {Record<string, any>} record @param {Record<string, unknown>} [edit]
      */
-    after(p, record) { return paramsOf(record, Object.fromEntries([...set.get(p.name) ?? []].map((n) => [n, p.params[n]]))); },
-    save: () => ({ refused: [...refused], paramsSet: [...set].map(([k, v]) => [k, [...v]]) }),
-    /** @param {{ refused: Array<[number, string]>, paramsSet: Array<[string, string[]]> }} cp */
+    after(p, record, edit = {}) { return paramsOf(record, { ...Object.fromEntries([...set.get(p.name) ?? []].map((n) => [n, p.params[n]])), ...edit }); },
+    /**
+     * A param input the part `c` did not build with as it applied (its build refused the value, or gave a record the
+     * run could not put in force): `no` is why. When a wire made it, the wire does not log that value again while the
+     * part's params and record stand. Returns whether the wire has already said so for this value (noted once per
+     * value); false for an input no wire made.
+     * @param {Entry} e @param {Part} c @param {{ code: string, why: string }} no
+     */
+    notApplied(e, c, no) {
+      const i = e.wire ? wires.findIndex((w) => w.source === e.wire && w.to.part === c.name && w.to.port === e.name) : -1;
+      if (i < 0) return false;
+      const value = canonical(e.value);
+      failed.set(i, { value, params: c.params, record: c.record, no });
+      const said = refused.get(i) === value;
+      refused.set(i, value);
+      return said;
+    },
+    save: () => ({ refused: [...refused], failed: [...failed], paramsSet: [...set].map(([k, v]) => [k, [...v]]) }),
+    /** @param {{ refused: Array<[number, string]>, failed: Array<[number, { value: string, params: Record<string, unknown>, record: Record<string, any>, no: { code: string, why: string } }]>, paramsSet: Array<[string, string[]]> }} cp */
     restore(cp) {
       refused.clear(); for (const [k, v] of cp.refused) refused.set(k, v);
+      failed.clear(); for (const [k, v] of cp.failed) failed.set(k, v);
       set.clear(); for (const [k, v] of cp.paramsSet) set.set(k, new Set(v));
     },
   };
