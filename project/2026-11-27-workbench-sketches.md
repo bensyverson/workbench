@@ -89,6 +89,8 @@ A Glyphs-like UI, where you can type words in your font, and double click to edi
 
 ### Combination Workbench 3: Book
 
+> **Renamed 2026-11-29** (Ben): this workbench is **Page Layout**, so "book" keeps its one meaning, the guide every workbench carries. Docs before this date call it Book.
+
 #### What:
 A DSL for long-form page design. It should allow the user to specify a title page, chapter pages, body pages, TOC, index, along with properties like margin, border, leading, and everything you would want. Using this DSL it should be able to express lots of different book layouts. Bonus points if it has rules for diagrams, image placement, sidebars (including citation sidebars), footnotes, links and other common features. Definable behavior for wrapping (widow/orphan, including chapter handling), justification, indentation.
 

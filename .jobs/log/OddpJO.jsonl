@@ -2394,3 +2394,8 @@
 {"v":1,"rep":"OddpJO","seq":2394,"ts":1795961017171,"actor":"claude","type":"heartbeat","task":"0Ti4Tf","data":{"new_expires_at":1795962817}}
 {"v":1,"rep":"OddpJO","seq":2395,"ts":1795961017172,"actor":"claude","type":"labeled","task":"Jz0VaJ","data":{"names":["reviewed"],"existing":[]}}
 {"v":1,"rep":"OddpJO","seq":2396,"ts":1795961017173,"actor":"claude","type":"heartbeat","task":"Jz0VaJ","data":{"new_expires_at":1795962817}}
+{"v":1,"rep":"OddpJO","seq":2397,"ts":1795961088955,"actor":"lows-fix-89","type":"claimed","task":"5Srndk","data":{"duration":"2h","expires_at":1795968288}}
+{"v":1,"rep":"OddpJO","seq":2398,"ts":1795961089029,"actor":"lows-fix-89","type":"claimed","task":"FnTklu","data":{"duration":"2h","expires_at":1795968289}}
+{"v":1,"rep":"OddpJO","seq":2399,"ts":1795961089088,"actor":"lows-fix-89","type":"claimed","task":"vKaD6X","data":{"duration":"2h","expires_at":1795968289}}
+{"v":1,"rep":"OddpJO","seq":2400,"ts":1795961089144,"actor":"lows-fix-89","type":"claimed","task":"EPAyU5","data":{"duration":"2h","expires_at":1795968289}}
+{"v":1,"rep":"OddpJO","seq":2401,"ts":1795961172762,"actor":"claude","type":"noted","task":"VRgX16","data":{"text":"Ben, 2026-11-29: the Book workbench sketch is renamed Page Layout; \"Book\" in these leaves and the draft means it. Also open with Ben: the dogfood should be one agent building a whole workbench (Grammar, Dialect, runtime, Library), not single algorithms; the order (stages 1, 2, 4 then dogfood, vs 1 to 4) is pending his answer."}}

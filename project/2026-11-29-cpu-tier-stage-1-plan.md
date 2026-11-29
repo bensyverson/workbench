@@ -2,6 +2,8 @@
 
 *2026-11-29. Stage 1 of [the CPU tier draft](2026-11-27-cpu-tier-draft.md) ("What it costs, staged"), whose rulings Ben accepted on 2026-11-27 (the draft's last section). Stage 0 landed and was reviewed (leaf `o2RhFb`). Imported into job on 2026-11-29 under `VRgX16` (leaves `lPtAgG`, `uogd7b`, `wCaxl0`); the tracker is the plan from then on.*
 
+> **Renamed 2026-11-29** (Ben): the Book workbench is now **Page Layout**; "Book" below and in the draft means it.
+
 ## Goal
 
 Heavy algorithms (line breaking, pagination, parsers, optimizers) cannot be Kernels today, because Bench is total and statically sized. Stage 1 builds the tier that gives that up for run-time budgets: the needs model, a slot's `tier`, unbounded loops, recursion, and growable lists, through lowering, the IR verifier, the interpreter and the JS backend. Its test is Knuth–Plass's `breakLines` (the draft's Book sketch), a non-founding workbench by [the local ruling](../AGENTS.md).
