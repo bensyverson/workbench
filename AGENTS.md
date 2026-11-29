@@ -23,6 +23,8 @@ Review baseline: 2026-11-23T15:00:00-06:00
 
 **Serve more than the founding examples.** The kit hardcodes no workbench's vocabulary (a control set, a frame size, a HUD): a workbench declares it. Every kit contract names a workbench it must serve other than the founding ones (DMG, fields, data), and each brief says which; a review checks the change against it, not only against the brief; each design stage's dogfood includes a non-game leg. Never write a founding example's set into a brief as a floor ("at least DMG's …"): an agent builds the floor as the whole. This adds to the shared rules and overrides none; why: [the overfit finding](project/2026-11-27-founding-example-overfit.md) (Ben, 2026-11-27).
 
+**A reviewer fixes what is fast to fix.** A bug a reviewer confirms that is fast to fix, it fixes on its own branch, with the probe as the red test, and reports as fixed with its reproduction; it files only what is slow, crosses another agent's files, or needs a decision. The integrator still reads the whole diff. This overrides review.md's "The reviewer doesn't fix" and "Dispatch the fix"; why: [the drift review's rulings](project/2026-11-29-drift-review.md#rulings-ben-2026-11-29) (Ben, 2026-11-29).
+
 <!-- agents:begin core@c84939 -->
 ## Working rules
 

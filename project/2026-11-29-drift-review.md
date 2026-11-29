@@ -34,3 +34,10 @@ The overfit response was real (the kit knows no Control of its own; synth and le
 1. Are the eight sketches a build list or a generality test set? If a build list, which is first end to end?
 2. Should the whole-workbench dogfood run now on the interim runtime-JS ruling, and again after stage 4?
 3. Should review lows on the demo host, `scripts/` and trial fixtures be filed rather than fixed, with a stop rule? Is the delivery flow deliberately behind the sketches, or has it slipped?
+
+## Rulings (Ben, 2026-11-29)
+
+1. **The sketches are a test of generality and composition, not a build list.** "There is no implied order, other than the composition coming after the components. The goal here is just to ensure we cover different media, interaction modes, computational styles and output." So no sketch orders the CPU tier's stages; coverage does.
+2. **Test something small and working before building out every piece.** Ben has no opinion on the order of the tier's stages, but "Fable is right that we should test something smaller and working before building out every piece. The goal is to get to a working feedback loop as quickly as possible." The stage 1 build in flight (`lPtAgG`) finishes; stages 2 and later wait on a whole-workbench leg run on today's kit.
+3. **A reviewer fixes what is fast to fix.** "Any bugs which are fast to fix should be fixed by the reviewer and reported rather than filed and dispatched." Ben is changing the shared rules; until then it is a local ruling in AGENTS.md's head.
+4. **The delivery flow** (finding 5): Ben did not recognize the term; the integrator explained it (the flow and rulings of [the delivery decisions](2026-11-23-delivery-decisions.md)), and the question stands.
