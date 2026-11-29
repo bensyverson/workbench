@@ -1,0 +1,20 @@
+{
+  "name": "camera",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "description": "The camera trial checker's reference camera.",
+  "entry": {
+    "dialect": "camera.dialect.js",
+    "grammar": "camera.grammar.js",
+    "runtime": "camera.runtime.js"
+  },
+  "lib": [
+    "expose.js"
+  ],
+  "files": {
+    "camera.dialect.js": "sha256-zrm8WcxNe+6nuqBB/s24ZhafYfy6uJRx13ILf9PE3zw=",
+    "camera.grammar.js": "sha256-17eZG+ZFwsICIT+ztCqVGtxPqRUn5Yh3dqbu/c74RYQ=",
+    "camera.runtime.js": "sha256-RlUTxLTzZqAYc/HtqIqPAxW8uv3j3jR/v3h2yzuxj2k=",
+    "expose.js": "sha256-5/49eHVZyveHJXjtB6QwIzZZJXhrg9VKolQRyKjRiJ8="
+  }
+}

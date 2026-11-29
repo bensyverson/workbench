@@ -1,0 +1,43 @@
+{
+  "name": "lensbench",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "description": "A lens design in cross-section: surfaces, glasses, traced rays, EFL and BFL.",
+  "entry": {
+    "dialect": "lensbench.dialect.js",
+    "grammar": "lensbench.grammar.js",
+    "ui": "lensbench.ui.js",
+    "runtime": "lensbench.runtime.js"
+  },
+  "lib": [
+    "glasses.js",
+    "trace.js"
+  ],
+  "examples": [
+    "examples/double-gauss.js",
+    "examples/sonnar.js"
+  ],
+  "refusals": [
+    {
+      "module": "refusals/unknown-glass.js",
+      "code": "E001"
+    },
+    {
+      "module": "refusals/no-stop.js",
+      "code": "E004"
+    }
+  ],
+  "files": {
+    "examples/double-gauss.js": "sha256-GRCTvUE0YFaf2SBOzfGpyIMwodXjQFpItpGMPtWX7II=",
+    "examples/sonnar.js": "sha256-Qiy9lJeLoNL8mQpkh58zY/oevJcv0zPfc24l8IPeiIU=",
+    "glasses.js": "sha256-b5eCdBy6R2Ti9oeL1Qs2gnd8JpPzejhV+F4jMuGOB+g=",
+    "lensbench.dialect.js": "sha256-kzfrVk4OTkSnpRKeO4+BrX5acDupCNN7O6E6RbDwlB8=",
+    "lensbench.grammar.js": "sha256-OfdXxMahGWb668THf6Odkg138f+UZ4CCXfSX1hdhSuI=",
+    "lensbench.runtime.js": "sha256-z3L2Q6GbG4iH3Tw/9pjN5iSVtojvyStjyg3PQGgEzAs=",
+    "lensbench.ui.js": "sha256-M+Kw1U7pIqlgDVxDtwMnwmVg7mPy90qkyswCUP5MOmk=",
+    "refusals/no-stop.js": "sha256-PqHulLbNM9zfl1llEefzK6X5Ox5SZG0migl/zg97xms=",
+    "refusals/tight.js": "sha256-5mSUXm558fXuy52ULv4eicKJQuDc++k39DZe4dFsL50=",
+    "refusals/unknown-glass.js": "sha256-BTmoQAqlMkHwDjyMsInIMQO9WOmEA4wGXecpEbIFqD8=",
+    "trace.js": "sha256-rUz4IoQt4pziKPBC6nGHj+R96+IwhymTODPpKUfoLUk="
+  }
+}
