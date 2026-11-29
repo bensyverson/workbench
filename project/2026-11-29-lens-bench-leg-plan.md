@@ -19,6 +19,10 @@ Recorded so that a leg hitting one is a confirmed finding, not a surprise; the b
 
 > **Corrected 2026-11-29** (the integrator, checked against the code after Ben asked): the first two bullets were wrong. Data files do reach a runtime: a Dialect declares `files: { <name>: { kind: "text" | "json" | "csv", path, note } }` and the runtime reads each decoded as `ctx.files.<name>` (`kit/run/part.js:192-200`, ruling 5 of the declared Controls draft); the feasibility gap was closed after those findings. And Draw is not missing a chart: it is a closed table of six primitives (`rect`, `ellipse`, `line` with any number of points, `image`, `tiles`, `text`; [kit/draw](../kit/draw/README.md)), from which a package's own builder draws a chart, a ray fan or a cross-section. What the primitives lack is curves (a `path` op), a font that scales (one 8-unit mono font), and zoom. Charts are not out of the bar.
 
+## Ben's direction on surfaces (2026-11-29)
+
+"The lens DSL can start with spherical elements and flats, but eventually I think it should support a simple class of aspheres that would allow more complex designs via the optimizer." So the leg's bar is spherical and flat surfaces; aspheres come with the optimizer ([the backlog](backlog.md), "aspheric surfaces for the Lens Bench").
+
 ## Order
 
 1. **Prepare and run** (one agent, in order): the harness in `scripts/lens-trial/`, then the Sonnet and Haiku legs.
