@@ -7,7 +7,7 @@ import { refuse, isDialect } from "./dialect.js";
 import { didYouMean, dialectError, an } from "./codes.js";
 import { TAG, kindOf } from "./tags.js";
 import { callSite, chainedSite } from "./site.js";
-import { GRAMMARS, REPLACED } from "./sites.js";
+import { GRAMMARS, REPLACED, overrideCall } from "./sites.js";
 import { lambdaSource, constSource, found, where } from "./shapes.js";
 import { recordOf, matchArgs, openKey, instanceName } from "./record.js";
 import { freeNames, paramNames } from "./free.js";
@@ -309,10 +309,11 @@ class Program {
   }
 
   /**
-   * A builder method call: a slot of `inst`.
-   * @param {Instance} inst @param {string} slot @param {unknown[]} args
+   * A builder method call: a slot of `inst`. An argument override of this call (sites.js's overrideCall) is put in
+   * here, before anything reads the arguments, so the call is made as if its text held the value.
+   * @param {Instance} inst @param {string} slot @param {unknown[]} given  the arguments the text gives
    */
-  call(inst, slot, args) {
+  call(inst, slot, given) {
     const at = this.site();
     const c = inst.construct;
     const s = c.def.slots[slot];
@@ -320,11 +321,15 @@ class Program {
     // the call the build-time reads made since the last one land on: the count of this slot's earlier calls, as its
     // lambdas' ids have it
     const nth = inst.calls.filter((x) => x.slot === slot).length;
-    noteCall(this, `${this.tagOf(inst)}.${slot}${s.once ? "" : `#${nth}`}`);
+    const tag = this.tagOf(inst);
+    noteCall(this, `${tag}.${slot}${s.once ? "" : `#${nth}`}`);
     if (s.once && inst.calls.some((x) => x.slot === slot)) {
       this.diagnostics.push(diag("B006", `${what} already has ${an(slot)}: .${slot}(…) may be called once`, `remove the second .${slot}(…)`, at));
       return;
     }
+    // a record: "calls" construct numbers every call, a once slot's too (lower.js's instancesOf)
+    const over = overrideCall(this, tag, slot, s.once && c.def.record !== "calls" ? null : nth, s, given);
+    const args = over ? over.args : given;
     const before = this.diagnostics.length;
     /** @type {Call} */
     let call;
@@ -342,7 +347,7 @@ class Program {
       const m = matchArgs(specs, args);
       m.found.errors = m.found.errors.filter((e) => !this.knockOn(e, inst, slot));
       for (const e of m.found.errors) Object.assign(e, valueNotLambda(e, args, slot));
-      this.report(m.found.errors, `${what}, .${slot}`, at);
+      this.report(m.found.errors, `${what}, .${slot}${over?.addresses.length ? ` (the override of ${over.addresses.join(", ")})` : ""}`, at);
       if (inst === this.root && slot === this.paramSlot() && typeof args[0] === "string" && PROBES.has(args[0]) && !OBJECT_PROBES.includes(args[0])) {
         const via = this.dialectParams()?.name ?? "$";
         this.diagnostics.push(diag("B004", `${what}, .${slot}: '${args[0]}' cannot name a param: runtimes and test libraries probe it on every object, so ${via}.${args[0]} would not read the param`, `rename the param, .${slot}("${args[0]}Value", …)`, at, { arg: 0 }));
@@ -352,13 +357,13 @@ class Program {
       this.track(call, at);
     }
     inst.calls.push(call);
+    over?.made(call);
     this.checkCall(inst, call, at, before);
   }
 
   /**
    * The checks a call's arguments meet once they fit the slot's shapes: the slot's own `check`, and a param
-   * declaration's fit to itself. Each runs only while nothing since `before` refused the call. A call made in the text
-   * and an argument override (sites.js's applyArgs) both come here, so an override meets the checks its text would.
+   * declaration's fit to itself. Each runs only while nothing since `before` refused the call.
    * @param {Instance} inst @param {Call} call @param {CallSite} at @param {number} before  the diagnostics' length before the call
    */
   checkCall(inst, call, at, before) {

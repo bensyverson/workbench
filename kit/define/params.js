@@ -10,7 +10,7 @@ import { callSite } from "./site.js";
 import { didYouMean } from "./codes.js";
 import { PROBES, OBJECT_PROBES } from "./validate-grammar.js";
 import { BuildError, programOf } from "./grammar.js";
-import { applyArgs, parseAddress } from "./sites.js";
+import { overridesOf, withOverrides, settleOverrides, parseAddress } from "./sites.js";
 
 /** @import * as T from "./define.js" */
 /** @import { Loc } from "../parse/ast.js" */
@@ -221,10 +221,22 @@ function paramsProxy(run) {
  * or collected) comes back in `diagnostics`, with no record. The record keeps the values build-time code read
  * where they went, and the reads under `reads`.
  * @param {(params: any) => unknown} programFn
- * @param {{ values?: Record<string, unknown>, args?: Record<string, unknown> } & T.BuildOptions} [options]  `values` replace the params' declared values; `args` put a value in at one call's argument, by Argument address (sites.js), before the Program's checks
+ * @param {{ values?: Record<string, unknown>, args?: Record<string, unknown> } & T.BuildOptions} [options]  `values` replace the params' declared values; `args` put a value in at one call's argument, by Argument address (sites.js), as the builder makes the call: the Program is built as if its text held the value
  * @returns {{ record: Record<string, any> | null, diagnostics: T.BuildDiagnostic[] }}
  */
 export function run(programFn, options = {}) {
+  const first = runOnce(programFn, options, null);
+  // an override met a call the built Program numbers otherwise (sites.js's settleOverrides): built again, placed by call order
+  return "again" in first ? /** @type {{ record: Record<string, any> | null, diagnostics: T.BuildDiagnostic[] }} */ (runOnce(programFn, options, first.again)) : first;
+}
+
+/**
+ * One build of `run`. `plan` places the overrides by call order, from a first build; `again` asks for that second build.
+ * @param {(params: any) => unknown} programFn @param {{ values?: Record<string, unknown>, args?: Record<string, unknown> } & T.BuildOptions} options
+ * @param {import("./sites.js").Plan | null} plan
+ * @returns {{ record: Record<string, any> | null, diagnostics: T.BuildDiagnostic[] } | { again: import("./sites.js").Plan }}
+ */
+function runOnce(programFn, options, plan) {
   if (typeof programFn !== "function") throw new TypeError("run(programFn): programFn is the Program file's default export, ($) => program(…)…, not a builder chain");
   if (options === null || typeof options !== "object" || Array.isArray(options)) throw new TypeError(`run(programFn, options): options are { ${RUN_KEYS.join(", ")} }`);
   for (const k of Object.keys(options)) if (!RUN_KEYS.includes(k)) throw new TypeError(`run(programFn, options): unknown key '${k}'; it takes { ${RUN_KEYS.join(", ")} }`);
@@ -252,8 +264,10 @@ export function run(programFn, options = {}) {
     if (ctx.program && unknown !== undefined) throw new TypeError(`run({ values }): the Program declares no param '${unknown}'.${didYouMean(unknown, [...declared.keys()])} (Its code stopped at ${diagnostics.map((d) => d.code).join(", ")} before declaring any more: ${diagnostics[0]?.message})`, { cause });
     return { record: null, diagnostics };
   };
+  // with no args, none are in force: a run inside a glue's build does not take the glue's
+  const overrides = args && Object.keys(args).length ? overridesOf(args, plan) : null;
   try {
-    out = programFn(paramsProxy(ctx));
+    out = withOverrides(overrides, () => programFn(paramsProxy(ctx)));
   } catch (e) {
     settleEarly(ctx);
     if (ctx.hostError) throw ctx.hostError;
@@ -287,8 +301,9 @@ export function run(programFn, options = {}) {
     const decl = declared.get(k);
     if (isObject(decl)) checkValue(k, v, decl); // a malformed declaration is the Program's B004, found below
   }
-  if (args) {
-    const missing = applyArgs(program, args);
+  if (overrides) {
+    const { missing, plan: again } = settleOverrides(overrides, [program]);
+    if (again) return { again };
     if (missing.length) throw new TypeError(`run({ args }): no call of the Program is at ${missing.map((m) => `'${m}'`).join(", ")}: an address is a call's Ref id, :<i>, then a path into that argument`);
   }
   program.useValues(values);

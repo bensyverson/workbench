@@ -7,7 +7,7 @@
 import { scanGlue, GLUE_SPECIFIERS } from "./glue.js";
 import { isComposition, partsOf } from "./compose.js";
 import { programOf } from "../define/grammar.js";
-import { applyArgs } from "../define/sites.js";
+import { overridesOf, withOverrides, settleOverrides } from "../define/sites.js";
 import { glueSite } from "./site.js";
 
 /** @import { Loc } from "../parse/ast.js" */
@@ -70,13 +70,25 @@ function glueParams(refusals, path) {
  * `$` is S104; an export that is not a function, throws, or returns something other than a composition is S103; a
  * thrown error that carries kit diagnostics (`diagnostics`) or a kit code (`code`, such as a handle's S301) keeps them.
  * With `args`, each value is put in at the call its Argument address names, in whichever part's Program holds it,
- * before the parts are checked (kit/define's run, `args`): a Grip's preview inside a glue. An address no part's call
- * reaches is a TypeError, the host's mistake.
+ * as the part's builder makes the call (kit/define's run, `args`), so the part is built as if the glue's text held the
+ * value: a Grip's preview inside a glue. Only a Program the glue's function makes takes them. An address no part's
+ * call reaches is a TypeError, the host's mistake.
  * @param {unknown} exported  the module's default export @param {string} [path]  how messages name the file
  * @param {{ args?: Record<string, unknown> }} [options]
  * @returns {{ composition: any, diagnostics: GlueLoadDiagnostic[] }}
  */
 export function callGlue(exported, path = "workbench.js", options = {}) {
+  const first = callOnce(exported, path, options, null);
+  // an override met a call the built part numbers otherwise (kit/define's settleOverrides): called again, placed by call order
+  return "again" in first ? /** @type {{ composition: any, diagnostics: GlueLoadDiagnostic[] }} */ (callOnce(exported, path, options, first.again)) : first;
+}
+
+/**
+ * One call of the glue. `plan` places the overrides by call order, from a first call; `again` asks for that second call.
+ * @param {unknown} exported @param {string} path @param {{ args?: Record<string, unknown> }} options @param {import("../define/sites.js").Plan | null} plan
+ * @returns {{ composition: any, diagnostics: GlueLoadDiagnostic[] } | { again: import("../define/sites.js").Plan }}
+ */
+function callOnce(exported, path, options, plan) {
   /** @param {string} message @returns {{ composition: null, diagnostics: GlueLoadDiagnostic[] }} */
   const refused = (message) => ({ composition: null, diagnostics: [{ code: "S103", severity: "error", message, fix: SHAPE, file: path }] });
   if (typeof exported !== "function") return refused(`${path}'s default export is ${exported === undefined ? "missing" : `${typeof exported}, not a function`}: a glue is a function ($) => composition`);
@@ -84,7 +96,8 @@ export function callGlue(exported, path = "workbench.js", options = {}) {
   const refusals = [];
   /** @type {unknown} */
   let out;
-  try { out = exported(glueParams(refusals, path)); } catch (e) {
+  const overrides = options.args && Object.keys(options.args).length ? overridesOf(options.args, plan) : null;
+  try { out = withOverrides(overrides, () => exported(glueParams(refusals, path))); } catch (e) {
     if (refusals.length) return { composition: null, diagnostics: refusals };
     const ds = /** @type {any} */ (e)?.diagnostics;
     if (Array.isArray(ds) && ds.length) return { composition: null, diagnostics: ds.map((d) => ({ ...d, severity: d.severity === "warning" ? "warning" : "error", file: d.file ?? path })) };
@@ -94,15 +107,11 @@ export function callGlue(exported, path = "workbench.js", options = {}) {
   }
   if (refusals.length) return { composition: null, diagnostics: refusals };
   if (!isComposition(out)) return refused(`${path}'s default export returned ${out === undefined ? "nothing" : out instanceof Promise ? "a Promise" : "something that is not a composition"}: a glue returns compose(…)…, built synchronously`);
-  if (options.args) {
-    const reached = new Set();
-    for (const part of partsOf(/** @type {object} */ (out))) {
-      const program = programOf(/** @type {any} */ (part));
-      if (!program) continue;
-      const missing = applyArgs(program, options.args);
-      for (const k of Object.keys(options.args)) if (!missing.includes(k)) reached.add(k);
-    }
-    const none = Object.keys(options.args).filter((k) => !reached.has(k));
+  if (overrides) {
+    const programs = partsOf(/** @type {object} */ (out)).map((part) => programOf(/** @type {any} */ (part))).filter((p) => p !== undefined);
+    const { missing, plan: again } = settleOverrides(overrides, programs);
+    if (again) return { again };
+    const none = Object.keys(options.args ?? {}).filter((k) => missing.includes(k) || !overrides.wanted.some((w) => w.address === k));
     if (none.length) throw new TypeError(`callGlue({ args }): no part's call is at ${none.map((n) => `'${n}'`).join(", ")}: an address is a call's Ref id, :<i>, then a path`);
   }
   return { composition: out, diagnostics: [] };

@@ -1,7 +1,7 @@
 // Argument addresses (project/2026-11-27-controls-draft.md, requirement 8): one argument of one builder call, named by
 // the call's Ref id (kit/define's README, "Ref ids": `<tag>.<slot>`, `#<n>` unless the slot is once), `:<i>` and a path
 // (`.key`, `[i]`). `siteOf(record, target)` finds a target's call in a built record, with where the builder made it
-// and the argument's Grammar bounds; `applyArgs(program, args)` puts a value in at one call before its checks, for
+// and the argument's Grammar bounds; `overrideCall` puts a value in at one call as the builder makes it, for
 // `run(fn, { args })` and a glue's `callGlue(…, { args })`. Every call has an id and a site, a call of literals alone
 // included: the record keeps each call's place (record.js's LOCS) and lowering numbers every call (lower.js's
 // instancesOf), so nothing here needs a lambda.
@@ -15,7 +15,7 @@ import { instanceName, matchArgs } from "./record.js";
 /** The Grammar each built record came from, so a record alone names its calls. @type {WeakMap<object, any>} */
 export const GRAMMARS = new WeakMap();
 /**
- * What an override replaced: by Program (applyArgs), then by the record it builds (grammar.js), each overridden
+ * What an override replaced: by Program (overrideCall), then by the record it builds (grammar.js), each overridden
  * argument's value before the override, keyed `<tag>.<slot>[#<n>]:<i>`, and each param's declared value that
  * `run(fn, { values })` replaced, keyed `param.<name>`. So a preview's record still says what its
  * text holds at the call, and write-back can tell a stale text (H012) from a preview. @type {WeakMap<object, Map<string, unknown>>}
@@ -202,37 +202,154 @@ function put(v, path, value) {
 }
 
 /**
- * Puts each address's value in at its call, before the Program is checked, so the Grammar's bounds judge it (B004).
- * Returns the addresses no call reaches. `report(errors, what, at)` is the Program's own refusal.
- * @param {any} program  a Program (grammar.js) whose root is open
- * @param {Record<string, unknown>} args  values by Argument address (no `arg.` prefix)
- * @returns {string[]}
+ * One address of a build's overrides: its text, read, and its value.
+ * @typedef {{ address: string, a: NonNullable<ReturnType<typeof parseAddress>>, value: unknown }} Wanted
  */
-export function applyArgs(program, args) {
-  const calls = program.root ? numberedCalls(program.root) : [];
+
+/**
+ * What one Program met of a build's overrides: its place among the Programs the build made, each of its builder calls
+ * in the order made (null for one the builder refused before recording it), and by address the calls its override met
+ * (`seen`) and those of them where the value went in (`applied`: the others have no such argument or path).
+ * @typedef {{ ordinal: number, calls: Array<object | null>, seen: Map<string, object[]>, applied: Map<string, object[]> }} Met
+ */
+
+/**
+ * Where each override goes when a first build put one at a call the built record numbers otherwise: by Program (its
+ * place among the Programs made), then by builder call (its place among that Program's calls), the addresses.
+ * @typedef {Map<number, Map<number, string[]>>} Plan
+ */
+
+/**
+ * The overrides of one build (`run(fn, { args })`, `callGlue(…, { args })`), in force while the Program's code runs.
+ * @typedef {{ wanted: Wanted[], plan: Plan | null, programs: Map<object, Met> }} Overrides
+ */
+
+/** The overrides in force: the builder asks at every call (overrideCall). Builds are synchronous, so one at a time. @type {Overrides | null} */
+let overriding = null;
+
+/**
+ * A build's overrides, from values by Argument address. A text that is not an address is skipped: the caller refuses it.
+ * @param {Record<string, unknown>} args @param {Plan | null} [plan]  where a first build found each address's call
+ * @returns {Overrides}
+ */
+export function overridesOf(args, plan = null) {
+  /** @type {Wanted[]} */
+  const wanted = [];
+  for (const [address, value] of Object.entries(args)) { const a = parseAddress(address); if (a) wanted.push({ address, a, value }); }
+  return { wanted, plan, programs: new Map() };
+}
+
+/**
+ * Runs a Program's (or a glue's) code with these overrides in force, or with none (null): every builder call it makes
+ * meets them (overrideCall). What was in force before is put back after, so a build inside another does not see its overrides.
+ * @template R @param {Overrides | null} overrides @param {() => R} fn @returns {R}
+ */
+export function withOverrides(overrides, fn) {
+  const before = overriding;
+  overriding = overrides;
+  try { return fn(); } finally { overriding = before; }
+}
+
+/**
+ * A builder call, before its arguments are matched and checked: the arguments with each override of this call put in,
+ * so everything the builder does with the call (its shapes, the names it declares, its lambdas, its check, every later
+ * call's check and every build-time read) sees the value as if the text held it. Null when no overrides are in force.
+ * The call is found by the tag its instance has now; an instance made later can still take that tag (grammar.js's
+ * tagOf), which settleOverrides finds and answers with a plan for a second build.
+ * @param {object} program  the Program (grammar.js) @param {string} tag  the instance's tag so far
+ * @param {string} slot @param {number | null} n  the call's index among its slot's calls, as its Ref id has it; null for a once slot
+ * @param {Record<string, any>} s  the slot's definition @param {unknown[]} args  the arguments the text gives
+ * @returns {{ args: unknown[], addresses: string[], made(call: object): void } | null}
+ */
+export function overrideCall(program, tag, slot, n, s, args) {
+  const o = overriding;
+  if (!o) return null;
+  let met = o.programs.get(program);
+  if (!met) o.programs.set(program, met = { ordinal: o.programs.size, calls: [], seen: new Map(), applied: new Map() });
+  const here = met;
+  const seq = here.calls.length;
+  here.calls.push(null);
+  const planned = o.plan?.get(here.ordinal)?.get(seq);
+  const hits = o.plan ? o.wanted.filter((w) => planned?.includes(w.address)) : o.wanted.filter((w) => w.a.tag === tag && w.a.slot === slot && w.a.n === n);
   /** @type {string[]} */
-  const missing = [];
-  for (const [address, value] of Object.entries(args)) {
-    const a = parseAddress(address);
-    if (!a) { missing.push(address); continue; }
-    const hit = calls.find((c) => c.tag === a.tag && c.call.slot === a.slot && (c.once ? a.n === null : c.index === a.n));
-    const s = hit?.inst.construct.def.slots?.[hit.call.slot];
-    if (!hit || !s || s.kind !== "decl" || a.arg >= hit.call.args.length) { missing.push(address); continue; }
-    let args2;
-    try { args2 = put(hit.call.args, [a.arg, ...a.path], value); } catch { missing.push(address); continue; }
-    const replaced = REPLACED.get(program) ?? new Map();
-    const key = argKey({ tag: hit.tag, slot: hit.call.slot, n: hit.once ? null : hit.index, arg: a.arg });
-    if (!replaced.has(key)) replaced.set(key, hit.call.args[a.arg]);
-    REPLACED.set(program, replaced);
-    const m = matchArgs(s.args, /** @type {unknown[]} */ (args2));
-    const at = { file: hit.call.file, loc: hit.call.loc, ...(hit.call.after ? { after: hit.call.after } : {}) };
-    const before = program.diagnostics.length;
-    program.report(m.found.errors, `${hit.inst.construct.name} '${instanceName(hit.inst)}', .${hit.call.slot} (the override of ${address})`, at);
-    hit.call.args = m.args;
-    // the refs the call now holds are the ones the Program resolves (B003), not the ones its text held
-    hit.call.found = { ...hit.call.found, refs: m.found.refs };
-    // the checks the same value written in the text would meet: the slot's own, a param declaration's fit
-    program.checkCall(hit.inst, hit.call, at, before);
+  const addresses = [];
+  /** @type {string[]} */
+  const skipped = [];
+  let out = args;
+  if (hits.length && s.kind === "decl") {
+    // the arguments as the record holds them (lambdas as text): what an address's path is read against, and what
+    // the text held, which the record keeps (REPLACED) so a preview's site still says it
+    let held = matchArgs(s.args, args).args;
+    for (const w of hits) {
+      let next;
+      try {
+        if (w.a.arg >= held.length) throw new RangeError("no such argument");
+        next = put(held, [w.a.arg, ...w.a.path], w.value);
+      } catch { skipped.push(w.address); continue; }
+      const replaced = REPLACED.get(program) ?? new Map();
+      const key = argKey({ tag: w.a.tag, slot, n, arg: w.a.arg });
+      if (!replaced.has(key)) replaced.set(key, held[w.a.arg]);
+      REPLACED.set(program, replaced);
+      held = /** @type {unknown[]} */ (next);
+      out = /** @type {unknown[]} */ (putGiven(out, [w.a.arg, ...w.a.path], w.value));
+      addresses.push(w.address);
+    }
+  } else skipped.push(...hits.map((w) => w.address));
+  return {
+    args: out,
+    addresses,
+    made(call) {
+      here.calls[seq] = call;
+      for (const a of addresses) here.applied.set(a, [...(here.applied.get(a) ?? []), call]);
+      for (const a of [...addresses, ...skipped]) here.seen.set(a, [...(here.seen.get(a) ?? []), call]);
+    },
+  };
+}
+
+/**
+ * A copy of the arguments as the text gave them (a lambda still a function) with `value` at `path`. The path was read
+ * against the record's form, whose every place the given form has too; a place it lacks is made.
+ * @param {unknown} v @param {Array<string | number>} path @param {unknown} value @returns {unknown}
+ */
+function putGiven(v, path, value) {
+  if (path.length === 0) return value;
+  const [k, ...rest] = path;
+  const copy = Array.isArray(v) ? [...v] : { .../** @type {object} */ (v) };
+  /** @type {any} */ (copy)[k] = putGiven(/** @type {any} */ (v)?.[k], rest, value);
+  return copy;
+}
+
+/**
+ * After the code ran: whether each override went in at the call its address names in the Program as built (numbered
+ * as its record will be). `missing` are the addresses no call of these Programs took: the host's mistake. `plan` is
+ * set instead when an override met another call than the one the built Program gives its address (an instance made
+ * later took the tag): the caller builds again with `overridesOf(args, plan)`, which places each override by the
+ * order of the calls. A second build that still disagrees is refused: its code did not make the same calls twice.
+ * @param {Overrides} overrides @param {any[]} programs  the Programs (grammar.js) the build keeps: run's one, a glue's parts
+ * @returns {{ missing: string[], plan: Plan | null }}
+ */
+export function settleOverrides(overrides, programs) {
+  /** @type {Plan} */
+  const plan = new Map();
+  const reached = new Set();
+  let moved = false;
+  for (const program of programs) {
+    const met = overrides.programs.get(program);
+    if (!met || !program.root) continue;
+    const calls = numberedCalls(program.root);
+    for (const w of overrides.wanted) {
+      const hit = calls.find((c) => c.tag === w.a.tag && c.call.slot === w.a.slot && (c.once ? w.a.n === null : c.index === w.a.n));
+      const seen = met.seen.get(w.address) ?? [];
+      if (hit ? seen.length !== 1 || seen[0] !== hit.call : seen.length > 0) moved = true;
+      if (!hit) continue;
+      if (met.applied.get(w.address)?.includes(hit.call)) reached.add(w.address);
+      const seq = met.calls.indexOf(hit.call);
+      const byCall = plan.get(met.ordinal) ?? new Map();
+      plan.set(met.ordinal, byCall);
+      byCall.set(seq, [...(byCall.get(seq) ?? []), w.address]);
+    }
   }
-  return missing;
+  if (moved && overrides.plan) throw new TypeError(`an argument override (${overrides.wanted.map((w) => `'${w.address}'`).join(", ")}) met a call the built Program numbers otherwise, twice: the Program's code does not make the same builder calls each time it runs`);
+  if (moved) return { missing: [], plan };
+  return { missing: overrides.wanted.map((w) => w.address).filter((a) => !reached.has(a)), plan: null };
 }

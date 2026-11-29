@@ -88,7 +88,7 @@ A custom element's module is named as the UI names it, relative to the UI module
 
 ## Known limits
 
-- A param edit that build-time code reads rebuilds a preset's part (kit/page's `examplePreset`); a glue's parts have no build-time param reads to rebuild for (a read of the glue's `$` is S104; kit/page's README, "Presets and sweeps"). A glue's `Loaded.rebuild` builds one part again with argument overrides (kit/compose's `callGlue(…, { args })`), which is how a Grip or a part-local Control with `to` previews a glue part's argument. The UIs are compiled once, against the loaded records.
+- A param edit that build-time code reads rebuilds a preset's part (kit/page's `examplePreset`); a glue's parts have no build-time param reads to rebuild for (a read of the glue's `$` is S104; kit/page's README, "Presets and sweeps"). A glue's `Loaded.rebuild` builds one part again with argument overrides (kit/compose's `callGlue(…, { args })`, which calls the glue's function again with the overrides in force), which is how a Grip or a part-local Control with `to` previews a glue part's argument. The UIs are compiled once, against the loaded records.
 - `checkExamples` is not run; a preset that does not build shows its diagnostic.
 - Blob URLs of a replaced workbench are not revoked.
 - No in-page agent or book; no Game Boy pixel renderer; the editor has no syntax highlighting (it needs a lexer).

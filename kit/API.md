@@ -216,7 +216,7 @@ It sees its own part only: what it needs from another package arrives over a wir
 |---|---|---|
 | `wb-control` | `{ control: "<input>", value: <record>, phase?, time? }` | checks that the Control is the view's own part's (`N013`), and the record against the Control's seam and its declared range (`N012`); logs a `control` input |
 | `wb-param` | `{ param: "<param>", value, phase? }` | checks it against the param's declaration, logs a `param` input, writes the literal back on commit |
-| `wb-edit` | `{ to: "arg.<address>" \| "param.<name>", value, phase? }` | rebuilds with the argument overridden (the slot's check applies), writes back on commit |
+| `wb-edit` | `{ to: "arg.<address>" \| "param.<name>", value, phase? }` | rebuilds with the argument overridden: the Program is built as if its text held the value, so every check the text would meet applies; writes back on commit |
 | `wb-grip` | `{ grip: "<grip>", index?: <n>, at: [<x>, <y>], phase }` | computes the Grip's value from the point, clamps it to the target's range, previews or commits as `wb-edit` does; `phase: "cancel"` drops the drag |
 
 `phase` is `"preview"` or `"commit"` (the default); `wb-grip` also takes `"cancel"`. Any other phase on a `wb-control` or a `wb-grip` is refused (`N012`). `time` is the `timeStamp` of the DOM event that caused the send, which the host maps onto the run's time; a view never reads a clock or stamps anything. A view that lets a person pick a thing or takes the pointer sends a Control's record: declare the Control.
