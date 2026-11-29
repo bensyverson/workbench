@@ -280,10 +280,11 @@ export function createRun(composed, options) {
 
   /**
    * Adds an input to the log, in stamp order (after every entry with the same or an earlier stamp), or throws what it
-   * is refused for. With `dry`, it only judges: every check runs and nothing is added (run.refusal).
-   * @param {Entry} e @param {boolean} [dry]
+   * is refused for. With `dry`, it only judges: every check runs and nothing is added (run.refusal). `atOnce` says the
+   * call moves the run to the stamp as it logs (inputNow), so no frame can be logged before it (paramProblem).
+   * @param {Entry} e @param {boolean} [dry] @param {boolean} [atOnce]
    */
-  function insert(e, dry = false) {
+  function insert(e, dry = false, atOnce = false) {
     let i = inputs.length;
     while (i > 0 && cmp(inputs[i - 1].T, e.T) > 0) i--;
     if (i < cursor) {
@@ -305,7 +306,7 @@ export function createRun(composed, options) {
     } else if (e.kind !== "frame" && !byName.has(e.part ?? "")) {
       throw new RunError([{ code: "N009", message: `an input names no part '${e.part}': the parts are ${parts.map((x) => x.name).join(", ")}; a ${e.kind} input at ${qText(e.T)}, so it is not logged and the run is unchanged` }]);
     }
-    if (e.kind === "param") paramProblem(e, i, dry);
+    if (e.kind === "param") paramProblem(e, i, dry, atOnce);
     if (dry) return;
     // whatever a host changed about its build, it put in force by an input: what a question learned no longer stands
     if (e.kind !== "frame") judged.clear();
@@ -393,12 +394,15 @@ export function createRun(composed, options) {
    * force at its instant (recordsAt). When that record is not knowable yet, or more than one can be in force, it is
    * logged and judged again as it applies, against the record then in force (applyInputs). A build-time edit that
    * fits is built here too, and refused when the part does not build with it (N017), when what it will build under
-   * is what stands now: nothing logged before it and not yet applied addresses the part, and no instant comes before
-   * its stamp whose param wire could set another of the part's params. Otherwise it is built as it applies. With
-   * `dry` (a question, run.refusal) the build's answer is kept and read again (`judged`).
-   * @param {Entry} e @param {number} i @param {boolean} [dry]
+   * is what stands now: no param or rebuild input of the part is logged before it and not yet applied (an in or a
+   * pointer input to the part changes neither its params nor its record), and no instant comes before its stamp whose
+   * param wire could set another of the part's params: the next instant is not before it, and no display frame can
+   * yet be logged before it (a run waiting on its next frame has no next instant to ask about; an input put in force
+   * `atOnce` has no frame before it). Otherwise it is built as it applies. With `dry` (a question, run.refusal) the
+   * build's answer is kept and read again (`judged`).
+   * @param {Entry} e @param {number} i @param {boolean} [dry] @param {boolean} [atOnce]
    */
-  function paramProblem(e, i, dry = false) {
+  function paramProblem(e, i, dry = false, atOnce = false) {
     const p = /** @type {Part} */ (byName.get(e.part ?? ""));
     const records = recordsAt(p, i);
     if (!records) return;
@@ -408,10 +412,11 @@ export function createRun(composed, options) {
     if (last && misfits.every(Boolean)) throw new RunError([{ code: last.code, part: p.name, message: `a param input at ${qText(e.T)}: ${last.why}, so it is not logged and the run is unchanged` }]);
     // a wire's input was built by the feed that made it (param-wires.js)
     if (last || trials.has(e)) return;
-    for (let k = cursor; k < i; k++) if (inputs[k].part === p.name) return;
+    for (let k = cursor; k < i; k++) if (inputs[k].part === p.name && (inputs[k].kind === "param" || inputs[k].kind === "rebuild")) return;
     if (params.sets(p.name)) {
       const T = nextInstant();
       if (T && cmp(T, e.T) < 0) return;
+      if (!atOnce && awaitingFrame() && cmp(now, e.T) < 0) return;
     }
     const b = dry ? judgedBuild(p, e) : paramBuild(p, e);
     if (b && "code" in b) throw new RunError([{ code: b.code, part: p.name, message: `a param input at ${qText(e.T)}: ${b.why}, so it is not logged and the run is unchanged` }]);
@@ -722,7 +727,7 @@ export function createRun(composed, options) {
       if (e && typeof e === "object" && e.T !== undefined) throw new Error("run.inputNow stamps the input itself (run.T, or the first millisecond after it): pass no T, or use run.input");
       const { lastT } = at;
       const entry = inputEntry({ ...e, T: lastT && cmp(now, lastT) <= 0 ? afterMs(now) : now }, toQ);
-      insert(entry);
+      insert(entry, false, true);
       advance(entry.T);
       return entry;
     },
@@ -740,7 +745,7 @@ export function createRun(composed, options) {
       const { lastT } = at;
       const entry = inputEntry({ ...e, T: e.T ?? (lastT && cmp(now, lastT) <= 0 ? afterMs(now) : now) }, toQ);
       if (lastT && cmp(entry.T, lastT) <= 0) throw new Error(`an input stamped ${qText(entry.T)} is not after the last instant run, ${qText(lastT)}`);
-      try { insert(entry, true); } catch (x) {
+      try { insert(entry, true, e.T === undefined); } catch (x) {
         if (x instanceof RunError) return x;
         throw x;
       }
