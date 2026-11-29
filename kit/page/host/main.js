@@ -15,6 +15,7 @@ import { parseQuery, importedPackages, fetchPackage, fetchGlue, groupUpload, pac
 import { diagnosticsView, componentView, paramEditor, chart, controlForm } from "./views.js";
 import { createViewStage } from "./view-stage.js";
 import { placedGenerated } from "./view-layout.js";
+import { timeLabel } from "./status-time.js";
 
 const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
 const PANEL_MS = 100;
@@ -270,7 +271,7 @@ export function start({ importModule }) {
     const c = current;
     if (!c?.session) return;
     const { status } = snap;
-    $("status").textContent = `T ${status.seconds.toFixed(2)} s${status.paused ? " (paused)" : ""}${status.view ? ` · ${status.view.part}.${status.view.port}: ${status.view.ops} ops` : ""}`;
+    $("status").textContent = `${timeLabel(status)}${status.paused ? " (paused)" : ""}${status.view ? ` · ${status.view.part}.${status.view.port}: ${status.view.ops} ops` : ""}`;
     const scrub = $("scrub");
     scrub.max = String(snap.head);
     if (document.activeElement !== scrub) scrub.value = String(status.seconds);

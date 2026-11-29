@@ -109,10 +109,15 @@ test("with no clock, the driver's frame() runs what is due at the run's own T an
   assert.equal(run.seconds, 0);
   assert.equal(run.jumps, 0, "T did not move");
   assert.deepEqual(run.log.inputs, []);
-  // paused, it runs nothing, as a paused display run does not
-  const held = createDriver(bench("none").make());
+  // paused, its frame runs nothing, not even the instant at 0 (frame() answers null either way, so the log is the test)
+  const heldRun = bench("none").make();
+  const held = createDriver(heldRun);
   held.pause();
   assert.equal(held.frame(1 / 60), null);
+  assert.deepEqual(Ts(heldRun), [], "a paused frame ran no instant");
+  assert.equal(heldRun.hashes.length, 0);
+  held.step();
+  assert.deepEqual(Ts(heldRun), ["0"], "a step makes the instant at 0");
   held.resume();
 });
 

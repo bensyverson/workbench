@@ -10,7 +10,7 @@
 // A view's wb-control (the view contract, project/2026-11-29-view-contract-draft.md; issue 0LzVlH) reaches only its own
 // part's Controls: the name must be one its part's UI declares, and a shared one (not keyed, no `to`) must have a wire
 // that carries it to that part. Which those are is the composed record's to say (`viewControls`, computed once by
-// kit/compose's view-controls.js), and this module looks the name up there (`reach`): it reads no wire and no UI.
+// kit/compose's view-controls.js), and this module looks the name up there (`reach`) and derives the answer from no wire and no UI. After the lookup it still requires the page to have the Control (`controls()`, built from the composed wires and the host's UI): a second gate, never a looser one.
 // A stage's (no `of` part) names a page Control, shared by name (the 2026-11-27 ruling).
 
 /** @typedef {{ code: string, severity: "error" | "warning", message: string, fix?: string }} Refusal */

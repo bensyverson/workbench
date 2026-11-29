@@ -1,7 +1,7 @@
 // The Controls each view may play (issue 0LzVlH; the workbench-as-a-Dialect spike, Rulings 1): a view reaches only
 // its own part's Controls, each by the name its part's UI declares, and this table says which page Control that name
 // plays. It is computed once, at composition, from the parts' UIs and the wires that built, and the composed record
-// carries it as `viewControls`: a host looks a view's event up here and derives nothing from the wires or a UI.
+// carries it as `viewControls`: a host looks a view's event up here and derives its answer from nothing else (the page's own Controls list is still a second gate after it, never a looser one).
 //
 // For one Control a part's UI declares:
 //   a part-local one (with `to` and no Event input)   plays `<part>.<control>`; it needs no wire

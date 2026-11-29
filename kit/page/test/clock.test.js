@@ -11,11 +11,11 @@ import { tiny } from "../../run/test/helpers.js";
 import { createPage } from "../index.js";
 import { fakeContext, frames } from "../fixtures/bench.js";
 
-/** A lens bench on a demand clock, its `focal` Control wired, on a page. @param {string} [clock] */
-function lensPage(clock) {
+/** A lens bench on a demand clock, its `focal` Control wired, on a page. @param {string} [clock] @param {boolean} [keyed]  the Control takes keys, so the page is created locked */
+function lensPage(clock, keyed) {
   const t = tiny("lens", { state: { focal: "f64", n: "f64" }, inputs: false, ports: { in: { focal: { seam: "Event<{ value: f64 }>" } } } },
     { clock: () => ({ demand: true }), init: () => ({ focal: 50, n: 0 }), events: { in: { focal: 8 } }, step: (s, c) => ({ focal: c.inputs.focal.length ? c.inputs.focal.at(-1).value : s.focal, n: s.n + 1 }) });
-  const packages = [{ name: "lens", ui: defineUI(t.grammar, { controls: { focal: { kind: "number", min: 10, max: 300, value: 50 } } }) }];
+  const packages = [{ name: "lens", ui: defineUI(t.grammar, { controls: { focal: { kind: "number", min: 10, max: 300, value: 50, ...(keyed ? { keys: { down: ["Minus"], up: ["Equal"] } } : {}) } } }) }];
   const bench = t.grammar("bench");
   let c = compose("still").part(bench).wire(page.out.focal, bench.in.focal);
   if (clock) c = c.clock(clock);
@@ -76,4 +76,60 @@ test("clock display, declared or not: the page is driven by its frames as before
     f.tick(64);
     assert.equal(pg.run.state("bench").focal, 85);
   }
+});
+
+// Pause and the lock under clock "none" (leaf 3epoOL, the integrator's decision 2026-11-29): they hold nothing, because all
+// they hold on display is frames and a run with no clock has none. An input steps the run at once, paused or locked, and
+// an input after a scrub steps at once. These pin the behavior the page had; they were green when written.
+test("clock none: pause holds nothing, an input steps the run at once while the driver is paused; on display it waits", () => {
+  const { pg, f } = lensPage("none");
+  pg.start();
+  f.tick(0); f.tick(16);
+  pg.driver.pause();
+  assert.equal(pg.status().paused, true);
+  pg.control("focal", { value: 85 });
+  assert.equal(pg.run.state("bench").focal, 85, "stepped at once, paused");
+  assert.deepEqual(kinds(pg), ["control"]);
+  const display = lensPage("display");
+  display.pg.start();
+  display.f.tick(0); display.f.tick(16);
+  display.pg.driver.pause();
+  display.pg.control("focal", { value: 85 });
+  assert.equal(display.pg.run.state("bench").focal, 50, "on display the input is logged and nothing steps while paused");
+  assert.equal(display.pg.run.log.inputs.at(-1).kind, "control", "logged");
+});
+
+test("clock none: a locked page takes an input before its unlock gesture, and unlock changes no state", () => {
+  const { pg, f } = lensPage("none", true);
+  assert.equal(pg.locked, true);
+  pg.start();
+  f.tick(0); f.tick(16);
+  pg.control("focal", { value: 85 });
+  assert.equal(pg.locked, true, "still locked");
+  assert.equal(pg.run.state("bench").focal, 85, "the input stepped the run while locked");
+  assert.deepEqual(kinds(pg), ["control"]);
+  pg.unlock();
+  assert.equal(pg.run.state("bench").focal, 85);
+});
+
+test("clock none: an input after a scrub steps at once (a scrub is an undo, and the next edit must show)", () => {
+  const { pg, f } = lensPage("none");
+  pg.start();
+  f.tick(0); f.tick(16);
+  pg.control("focal", { value: 85 });
+  pg.control("focal", { value: 135 });
+  pg.run.rewind(0);
+  pg.driver.pause();
+  assert.equal(pg.run.state("bench").focal, 50, "the scrub undid the edits");
+  pg.control("focal", { value: 200 });
+  assert.equal(pg.run.state("bench").focal, 200, "the next edit shows at once");
+});
+
+test("clock none: the instant at 0 runs at the second frame callback (the first has a wall delta of 0), as on display", () => {
+  const { pg, f } = lensPage("none");
+  pg.start();
+  f.tick(0);
+  assert.deepEqual(pg.run.hashes.map((h) => h.T), [], "the first callback only draws");
+  f.tick(16);
+  assert.deepEqual(pg.run.hashes.map((h) => h.T), ["0"]);
 });
