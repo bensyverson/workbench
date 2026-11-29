@@ -7,8 +7,8 @@
 // Usage: node scripts/serve/serve.js [port] [root]     (defaults: 8765, the repository root)
 
 import { createServer } from "node:http";
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { createReadStream, realpathSync } from "node:fs";
+import { realpath, stat } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -39,6 +39,9 @@ const MIME = {
  */
 function handler(root) {
   const base = root.endsWith(sep) ? root : root + sep;
+  // the root's own real path, which a link inside it is checked against (a link out of it is 404)
+  const realRoot = (() => { try { return realpathSync(root); } catch { return root; } })();
+  const realBase = realRoot.endsWith(sep) ? realRoot : realRoot + sep;
   return (req, res) => {
     /**
      * @param {number} status @param {string} body @param {string} [type]
@@ -63,27 +66,34 @@ function handler(root) {
       if (req.method === "HEAD") res.end();
       else createReadStream(path).on("error", () => res.destroy()).pipe(res);
     };
+    /** The real path of a path under the root: null when it is missing or a link takes it out of the root. @param {string} path */
+    const inside = async (path) => {
+      const real = await realpath(path).catch(() => null);
+      return real !== null && (real === realRoot || real.startsWith(realBase)) ? real : null;
+    };
     void (async () => {
-      /** @type {import("node:fs").Stats} */
-      let info;
-      try {
-        info = await stat(target);
-      } catch {
+      const real = await inside(target);
+      /** @type {import("node:fs").Stats | null} */
+      const info = real === null ? null : await stat(real).catch(() => null);
+      if (real === null || info === null) {
         send(404, "not found\n");
         return;
       }
       if (info.isDirectory()) {
-        let found;
-        try { found = await stat(resolve(target, "index.html")); }
-        catch {
-          send(404, "not found\n");
+        // relative imports in the page resolve against its URL, so a folder without its slash is the slashed URL
+        if (!pathname.endsWith("/")) {
+          const { pathname: raw, search } = new URL(req.url ?? "/", "http://localhost");
+          res.writeHead(301, { location: `${raw}/${search}`, "cache-control": "no-store", "content-length": "0" });
+          res.end();
           return;
         }
-        if (!found.isFile()) send(404, "not found\n");
-        else file(resolve(target, "index.html"), found.size);
+        const index = await inside(resolve(real, "index.html"));
+        const found = index === null ? null : await stat(index).catch(() => null);
+        if (index === null || found === null || !found.isFile()) send(404, "not found\n");
+        else file(index, found.size);
         return;
       }
-      if (info.isFile()) file(target, info.size);
+      if (info.isFile()) file(real, info.size);
       else send(404, "not found\n");
     })();
   };

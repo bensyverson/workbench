@@ -2,7 +2,7 @@
 // path cannot climb out of the served root.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { serve } from "../serve.js";
@@ -76,4 +76,40 @@ test("HEAD sends the headers and no body", async (t) => {
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("cache-control"), "no-store");
   assert.equal(await res.text(), "");
+});
+
+test("a link to a file or a folder outside the root is 404; a link that stays inside still serves (vKaD6X)", async (t) => {
+  const s = await fixture();
+  t.after(() => s.close());
+  const outside = join(s.root, "..", `${basename(s.root)}-outside.txt`);
+  const outsideDir = join(s.root, "..", `${basename(s.root)}-outside-dir`);
+  mkdirSync(outsideDir);
+  writeFileSync(join(outsideDir, "index.html"), "<title>outside</title>\n");
+  writeFileSync(join(outsideDir, "secret.txt"), "secret\n");
+  symlinkSync(outside, join(s.root, "link-file.txt"));
+  symlinkSync(outsideDir, join(s.root, "link-dir"));
+  symlinkSync(join(s.root, "module.js"), join(s.root, "link-inside.js"));
+  for (const path of ["/link-file.txt", "/link-dir/", "/link-dir/secret.txt", "/link-dir/index.html"]) {
+    const res = await fetch(`${s.url}${path}`, { redirect: "manual" });
+    assert.equal(res.status, 404, path);
+    assert.equal(res.headers.get("cache-control"), "no-store", path);
+  }
+  const inside = await fetch(`${s.url}/link-inside.js`);
+  assert.equal(inside.status, 200);
+  assert.equal(await inside.text(), "export const answer = 42;\n");
+});
+
+test("a directory asked for without its trailing slash is redirected to the slashed URL, query kept", async (t) => {
+  const s = await fixture();
+  t.after(() => s.close());
+  const res = await fetch(`${s.url}/dir?x=1&y=2`, { redirect: "manual" });
+  assert.equal(res.status, 301);
+  assert.equal(res.headers.get("location"), "/dir/?x=1&y=2");
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  const bare = await fetch(`${s.url}/dir`, { redirect: "manual" });
+  assert.equal(bare.headers.get("location"), "/dir/");
+  // the slashed URL, a file, and a missing path still answer as before
+  assert.equal((await fetch(`${s.url}/dir/`)).status, 200);
+  assert.equal((await fetch(`${s.url}/module.js`, { redirect: "manual" })).status, 200);
+  assert.equal((await fetch(`${s.url}/missing`, { redirect: "manual" })).status, 404);
 });

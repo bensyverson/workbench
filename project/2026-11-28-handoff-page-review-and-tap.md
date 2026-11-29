@@ -23,6 +23,8 @@
 
 1. **The recorded hand-in stays evidence.** `workbench.js` and its packages are not re-wired for the demo; `playable.js` sits beside it. Only the maze runtime gained the tap latch, documented as a playability fix (the trial checkers hold directions for seconds and are unaffected).
 2. **A finite time is never refused for its denominator.** Any finite number is a run time (nearest microsecond when no simple fraction exists); this is the kit's contract for a host's slider or clock.
+
+   > **Corrected 2026-11-29** (leaf `5Srndk`, reviewer-ledger-87): the rule as built was not monotone. A float with no simple fraction went to the nearest microsecond while a float within 1e-12 of a fraction kept it, so `toQ(0.3333334)` (333333/1000000) came before `toQ(1/3)`; `runUntil(0.3333334)` stopped before the 1/3 tick, an input at it after `runUntil(1/3)` was refused, and a tiny negative float with no fraction got the "finite number" message. The contract now is: any finite time of at least 0 is accepted and the map is monotone. A float within 1e-12 of a fraction with a denominator up to 1000 is that fraction; any other goes to the nearest microsecond held strictly between its two neighboring such fractions (`kit/run/seconds.js`). Fractions with a larger denominator (up to a million before) are no longer kept from a float, and are still exact as rational text or `{ n, d }`.
 3. **The run's jump count follows the place, not the call.** A no-op call and a same-T rewind count nothing, because resetting the driver to an unchanged (or preview-shifted) T is what caused the drift.
 4. **The host fetches fresh.** The page is a development tool; no-store on its package and glue fetches. Kit modules are ordinary imports and still want a hard reload after a kit change.
 

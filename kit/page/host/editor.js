@@ -14,7 +14,7 @@ const WARNING_CODES = new Set(["H011"]);
 /** @typedef {{ code: string, severity: "error" | "warning", message: string, fix?: string }} EditorDiagnostic */
 /** @typedef {{ ok: true, text: string, changed: boolean } | { ok: false, diagnostics: EditorDiagnostic[] }} Outcome */
 /** @typedef {{ ok: true } | { ok: false, diagnostics: EditorDiagnostic[] }} Built */
-/** A commit to write back: a part's target and its value (`step`: the number is printed to it). @typedef {{ part: string, to: string, value: unknown, step?: number }} Commit */
+/** A commit to write back: a part's target and its value (the caller has already rounded it). @typedef {{ part: string, to: string, value: unknown }} Commit */
 
 /**
  * @param {{ code: string, message: string, fix?: string }} d @returns {EditorDiagnostic}

@@ -6,7 +6,7 @@
 // is instants.js; frame stamps and the slowdown N001 frames.js; wires, queues and wire order wires.js; a layer's
 // list (never stepped) layers.js.
 
-import { q, cmp, sub, toNumber, qText, parseQ, fromNumber } from "../define/rational.js";
+import { q, cmp, sub, toNumber, qText } from "../define/rational.js";
 import { needsRebuild, misfit } from "../define/params.js";
 import { clockOf } from "../define/runtime.js";
 import { queueProblems, catchUpOf } from "../compose/queues.js";
@@ -25,6 +25,7 @@ import { createParamFeed, intoParam } from "./param-wires.js";
 import { outsideWires, checkedIn, delivered, createTaps } from "./outside.js";
 import { isLayerEntry, makeLayers, layerList, producersUnder } from "./layers.js";
 import { createPlanner } from "./replan.js";
+import { toQ } from "./seconds.js";
 
 /** @import { Q } from "../define/rational.js" */
 /** @import { Runtime } from "../define/runtime.js" */
@@ -48,20 +49,6 @@ import { createPlanner } from "./replan.js";
 
 /** What a consumer of the page reads of it: no state, and one revision. @type {View} */
 const PAGE_VIEW = Object.freeze({ state: null, revision: 1, part: null });
-
-/** A finite time with no small-denominator rational within fromNumber's tolerance: the nearest microsecond, so a host's slider or clock can seek to it. @param {number} x @returns {Q | null} */
-const snapped = (x) => (Number.isFinite(x) && x >= 0 && x <= Number.MAX_SAFE_INTEGER / 1e6 ? q(Math.round(x * 1e6), 1_000_000) : null);
-
-/** A number, a rational or rational text, as a rational of at least 0. @param {number | Q | string} t */
-const toQ = (t) => {
-  const r = typeof t === "number" ? fromNumber(t) ?? snapped(t)
-    : typeof t === "string" ? (/^-?\d+(\/[1-9]\d*)?$/.test(t) ? parseQ(t) : null)
-    : t !== null && typeof t === "object" && Number.isInteger(/** @type {any} */ (t).n) && Number.isInteger(/** @type {any} */ (t).d) && /** @type {any} */ (t).d > 0 ? t : null;
-  // anything else would never compare past an instant, and the run would step forever
-  if (!r) throw new Error(`${typeof t === "string" ? JSON.stringify(t) : String(t)} is not a time a run can stamp: seconds as a finite number, a rational, or "<n>/<d>"`);
-  if (r.n < 0) throw new Error(`a run time is at least 0, not ${qText(r)}`);
-  return r;
-};
 
 /**
  * Starts a run of a composed workbench: every part compiled, clocked and keyed, its init run. Throws a RunError when

@@ -20,7 +20,7 @@ const finite = (v) => (typeof v === "number" ? Number.isFinite(v) : Array.isArra
 /** A value as a message shows it, a non-finite number by its name (JSON writes NaN and Infinity as null). @param {unknown} v @returns {string} */
 const show = (v) => (Array.isArray(v) ? `[${v.map(show).join(", ")}]` : typeof v === "number" && !Number.isFinite(v) ? String(v) : JSON.stringify(v));
 /** The refusal a value that is not finite gets, H012: a text holds no NaN or Infinity literal. @param {unknown} v */
-const notFinite = (v) => /** @type {{ ok: false, code: "H012", message: string, fix: string }} */ ({ ok: false, code: "H012", message: `the value ${show(v)} is not finite, so the text would not hold it as a number`, fix: "write a finite value: a Control's bounds keep it one" });
+const notFinite = (v) => /** @type {{ ok: false, code: "H012", message: string, fix: string }} */ ({ ok: false, code: "H012", message: `the value ${show(v)} is not finite, so the text would not hold it as a number`, fix: "write a finite value: a Control's bounds, or an action's own check of its edits, keep one finite" });
 
 /** @param {any} n */
 const isNumberNode = (n) => (n?.type === "Literal" && typeof n.value === "number") || (n?.type === "UnaryExpression" && n.operator === "-" && n.argument?.type === "Literal" && typeof n.argument.value === "number");

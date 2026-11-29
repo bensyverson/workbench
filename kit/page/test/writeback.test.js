@@ -261,6 +261,19 @@ test("0sZBNV. a param write against a record built with values is not stale: the
   assert.equal(stale.ok === false && stale.code, "H012", "an edited declaration is still stale");
 });
 
+test("EPAyU5. the fix of a non-finite value fits a Control's write and an action's edits", async () => {
+  const b = await built(BODY);
+  const one = b.back("arg.s.op#0:1.ratio", NaN);
+  const all = writeBackAll(b.text, b.record, [{ to: "arg.s.op#0:1.ratio", value: Infinity }]);
+  for (const r of [one, all]) {
+    assert.equal(r.ok, false);
+    const fix = r.ok ? "" : r.fix;
+    assert.match(fix, /finite/);
+    assert.match(fix, /Control/, "a Control's write is told how its bounds keep a value finite");
+    assert.match(fix, /action/, "an action's edits are told to check their own values");
+  }
+});
+
 test("A1eqGG. a non-finite value is refused, H012, and nothing is written; a step option no longer applies", async () => {
   const b = await built(BODY);
   for (const v of [NaN, Infinity, -Infinity]) {
