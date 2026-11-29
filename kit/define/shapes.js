@@ -70,13 +70,14 @@ export const NESTING_CEILING = 512;
  * first (`trail`), and how many of each name (`counts`); each named value matched so far, by its name, place and the
  * value itself (`memo`: a oneOf whose branches all hold a shape would otherwise match every nested value once per
  * branch, per level); what the named value being matched has asked of the trail so far (`asked`); where each object
- * was met, whether one was met in two places, and how many shapes down the match is (`met`, one for the whole match); and `shallow` while only a value's own level is asked
- * about, when a named shape inside it fits whatever it holds.
- * @typedef {{ shapes: Record<string, unknown>, trail: Step[], counts: Map<string, number>, memo: Map<string, Matched[]>, asked: Asked | undefined, met: { places: Map<unknown, string>, twice: boolean, steps: number }, shallow: boolean }} Env
+ * was met, whether one was met in two places, the matches made since then, by the trail each was made under
+ * (`own`), and how many shapes down the match is (`met`, one for the whole match); and `shallow` while only a
+ * value's own level is asked about, when a named shape inside it fits whatever it holds.
+ * @typedef {{ shapes: Record<string, unknown>, trail: Step[], counts: Map<string, number>, memo: Map<string, Matched[]>, asked: Asked | undefined, met: { places: Map<unknown, string>, twice: boolean, own: Map<Step[], Map<string, Matched[]>>, steps: number }, shallow: boolean }} Env
  */
 
 /** A match's start, under a Grammar's named shapes. @param {Record<string, unknown>} [shapes] @returns {Env} */
-export const envOf = (shapes) => ({ shapes: shapes ?? {}, trail: [], counts: new Map(), memo: new Map(), asked: undefined, met: { places: new Map(), twice: false, steps: 0 }, shallow: false });
+export const envOf = (shapes) => ({ shapes: shapes ?? {}, trail: [], counts: new Map(), memo: new Map(), asked: undefined, met: { places: new Map(), twice: false, own: new Map(), steps: 0 }, shallow: false });
 
 /**
  * Appends `from` to `to` one by one: a tree holds more values than one call takes arguments, which `push(...from)` spends.
@@ -280,11 +281,18 @@ function matchNamed(name, v, path, out, key, env) {
   if (!matches) env.memo.set(id, matches = []);
   // the value itself is part of what was matched: a record's form is matched at the place of the call's form
   let hit = matches.find((m) => Object.is(m.v, v) && stands(m, env, steps));
+  // Once an object has been met in two places a match stands only under its own trail, and a oneOf of names makes
+  // a trail per branch, per level. Those matches are kept by their trail (the array itself: a trail is made once
+  // and never changed), so that asking for one does not read every other trail's.
+  hit ??= env.met.twice ? env.met.own.get(env.trail)?.get(id)?.find((m) => Object.is(m.v, v) && stands(m, env, steps)) : undefined;
   if (!hit) {
     const o = found();
     /** @type {Asked} */
     const mine = { at: path.length, most: new Map(), steps, refused: new Set(), refusedSteps: false, heldBy: Infinity, here: [] };
-    const value = matchShape(entry, v, path, o, key, { ...env, trail: [...env.trail, { name, value: v, at: path.length }], counts: new Map(env.counts).set(name, deep), asked: mine });
+    const trail = [...env.trail, { name, value: v, at: path.length }];
+    const value = matchShape(entry, v, path, o, key, { ...env, trail, counts: new Map(env.counts).set(name, deep), asked: mine });
+    // this trail was this call's, so nothing asks under it again: what was kept by it is let go
+    env.met.own.delete(trail);
     mark(o);
     // a node is an object or a list: a plain value under a name (a ref a oneOf took, a bounded number) is read from its node
     if (isObject && !o.nodes.some((n) => n.path.length === path.length)) o.nodes.unshift({ shape: name, path });
@@ -297,7 +305,13 @@ function matchNamed(name, v, path, out, key, env) {
       // held from this value down is the value's own doing; held from above it is the trail's
       pinned: mine.heldBy < env.trail.length, heldBy: mine.heldBy, here: mine.here,
     };
-    matches.push(hit);
+    if (!env.met.twice) matches.push(hit);
+    else {
+      let byId = env.met.own.get(env.trail);
+      if (!byId) env.met.own.set(env.trail, byId = new Map());
+      const kept = byId.get(id);
+      if (kept) kept.push(hit); else byId.set(id, [hit]);
+    }
   }
   carry(hit, env, steps);
   // copies: the builder edits the errors it reports

@@ -125,17 +125,29 @@ export function cannotStop(shapes) {
     grew = false;
     for (const n of names) if (!ends.has(n) && canEnd(shapes[n], names, ends)) { ends.add(n); grew = true; }
   }
+  // What each name reaches is read once, and a loop's answer once for all its names: a long loop that cannot end
+  // was otherwise walked whole from every name of it, for every name of it.
+  /** @type {Map<string, Set<string>>} */
+  const reached = new Map();
+  const holds = (/** @type {string} */ n) => { let r = reached.get(n); if (!r) reached.set(n, r = reach(held, n)); return r; };
+  /** @type {Map<string, Set<string>>} */
+  const endsIn = new Map();
   /**
    * Whether a name that does not end would, if every such name outside its own loop did: then it only holds a loop
    * that cannot end, and that loop's D036 is the one to fix. Its own loop is the names it reaches that reach it back.
    * @param {string} n
    */
   const endsBut = (n) => {
-    const loop = new Set([...reach(held, n)].filter((m) => reach(held, m).has(n)));
-    const given = new Set([...names].filter((m) => ends.has(m) || !loop.has(m)));
-    for (let grew = true; grew;) {
-      grew = false;
-      for (const m of loop) if (!given.has(m) && canEnd(shapes[m], names, given)) { given.add(m); grew = true; }
+    let given = endsIn.get(n);
+    if (!given) {
+      const loop = new Set([...holds(n)].filter((m) => holds(m).has(n)));
+      const all = given = new Set([...names].filter((m) => ends.has(m) || !loop.has(m)));
+      for (let grew = true; grew;) {
+        grew = false;
+        for (const m of loop) if (!all.has(m) && canEnd(shapes[m], names, all)) { all.add(m); grew = true; }
+      }
+      // every name of the loop has the same loop, so the same answer
+      for (const m of loop) endsIn.set(m, all);
     }
     return given.has(n);
   };
@@ -144,7 +156,7 @@ export function cannotStop(shapes) {
   /** @type {Set<string>} */
   const recursive = new Set();
   for (const n of names) {
-    if (!reach(held, n).has(n)) continue;
+    if (!holds(n).has(n)) continue;
     recursive.add(n);
     if (reach(bare, n).has(n)) {
       const via = [...reach(bare, n)].filter((x) => x !== n);
