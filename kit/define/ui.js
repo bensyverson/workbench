@@ -1,5 +1,5 @@
-// defineUI: the UI that rides with a package's Dialect and Grammar (stage, Controls, Grips, actions, tiles,
-// annotations), checked like a
+// defineUI: the UI that rides with a package's Dialect and Grammar (stage, views and their layout, Controls, Grips,
+// actions, tiles, annotations), checked like a
 // Dialect: one DefinitionError holding every U problem. The checks are in ui/validate.js; this reads the Dialect
 // (its declared run's state, objects, globals) and builds the frozen UI value, whose lower(record) types its lambdas
 // against one Program (ui/lower.js).
@@ -28,7 +28,7 @@ export const isUI = (v) => typeof v === "object" && v !== null && MADE.has(v);
 
 /**
  * @param {T.GrammarBuilder} builder  what the package's defineGrammar returned
- * @param {T.UIDef} decl  the declaration: { stage?, controls?, grips?, actions?, tiles?, annotate? }; the run's state is the Dialect's
+ * @param {T.UIDef} decl  the declaration: { stage?, views?, layout?, controls?, grips?, actions?, tiles?, annotate? }; the run's state is the Dialect's
  * @param {T.UIOptions} [options]  `moduleText(path)`: the text of a package file, for the custom element and action module checks (U008, U019)
  * @returns {T.UI}
  */
@@ -56,6 +56,7 @@ export function defineUI(builder, decl, options = {}) {
     outputs: Object.fromEntries(Object.entries(/** @type {Record<string, any>} */ (dialect.seams?.out ?? {})).map(([n, o]) => [n, { seam: String(o.seamText), draw: o.seam?.kind === "draw", frame: o.seam?.kind === "draw" ? String(o.seam.frame) : null }])),
     inputs: /** @type {Record<string, any>} */ (dialect.seams?.in ?? {}),
     files: def.files ?? {},
+    frames: Object.keys(dialect.seams?.frames ?? {}),
     moduleText: typeof options.moduleText === "function" ? options.moduleText : null,
   });
   if (!dialect.stateType) problems.unshift({ code: "U013", path: [], message: `the ${dialect.name} Dialect declares no state, so a UI has nothing to read.`, tip: "declare the run's state in defineDialect: state: { score: \"f64\", … }" });
@@ -64,6 +65,8 @@ export function defineUI(builder, decl, options = {}) {
   const ui = Object.freeze({
     package: dialect.name, builder, dialect,
     ...(d.stage !== undefined ? { stage: freezeDeep(d.stage) } : {}),
+    views: freezeDeep(d.views ?? {}),
+    ...(d.layout !== undefined ? { layout: d.layout } : {}),
     controls: Object.freeze(Object.fromEntries(Object.entries(/** @type {Record<string, Record<string, any>>} */ (d.controls ?? {})).map(([n, c]) => [n, controlOf(n, c, dialect)]))),
     grips: freezeDeep(d.grips ?? {}), actions: freezeDeep(d.actions ?? {}),
     tiles: freezeDeep(d.tiles ?? {}), annotate: freezeDeep(d.annotate ?? {}),

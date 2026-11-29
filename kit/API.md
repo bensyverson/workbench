@@ -165,6 +165,70 @@ The UI reads the **run's state your Dialect's `state` declares** (above): a path
 
 **Controls.** A Control is named by the Event input it plays: `controls: { <input>: { kind, … } }`, and that name is the only binding. The kinds are a closed list (`buttons`, `toggle`, `number`, `vector`, `color`, `choice`, `text`, `pick`, `points`, `triggers`), each making a record seam that must fit `<input>`'s (`U016`, both seams printed); a name that is no Event input is `U015`, and a malformed Control `U017`. The kind table, each kind's keys and record, and `keys`, `gamepad`, `midi`, `each` (one keyed instance per construct, its record gaining `key: str`), `to` (`"param.<name>"` or `"arg.<address>"`: a release writes the literal back) and `perFrame` are in [define/README.md](define/README.md#defineui), "Declared Controls" (its table of the kinds). The keys you give are the page's only keys: the kit has none of its own. `stage.pointer` names the input that takes the pointer on a Draw stage; its seam is `pointerSeam("<frame>")` exactly. A Grip drags a target on the stage; its range is the target's own (your Grammar's `data("number", { min, max })`, or the param's).
 
+### Views: a package's web views
+
+*A prototype, built beside the stage, the tiles and Draw (2026-11-29, [the view contract draft](../project/2026-11-29-view-contract-draft.md)): nothing above is removed, and a package may use both.*
+
+A **view** is a custom element your package declares. It draws with whatever the web offers (DOM, SVG, Canvas, WebGL), and the host hands it one frozen `snapshot` whenever the shown instant changes.
+
+```js
+import { defineUI, tabs, split, stack } from "kit/define";
+
+export const <ui> = defineUI(<builder>, {
+  views: {
+    <view>: {
+      element: "<package>-<tag>",          // a custom element under the package's prefix (U008)
+      module: "./<file>.js",               // the package file that defines it; list it in the manifest's "modules"
+      label: "<label>",                    // optional: what a tab shows (the view's name otherwise)
+      frame: "<frame>",                    // optional: the Dialect frame it draws in; needed to stack it and to get Grips
+      reads: { <read>: (s, $) => <value> },   // optional: values computed for this view, checked as every UI lambda is
+    },
+  },
+  layout: split("row", [<fraction>, <fraction>], tabs("<view>", "<view>"), "<generated view>"),   // optional: where they go when the package is shown alone
+  controls: { … }, grips: { … },
+});
+```
+
+**A view decides nothing.** Anything worth testing, replaying or wiring to another package is in the state, an output or a read. The element maps the snapshot to pixels and gestures to events; a decision inside it is a bug, because nothing checks it and no test can ask for it.
+
+**`reads`.** Each is a lambda `(s, $) => <value>`, under the rules of every UI lambda (`U007`; no effect, `L004`). Typed against a Program, it must give a number, a string, a bool, a vector, a struct, or a list with a max, of those (an optional of one is `null` when empty); anything else is `U023`. A read cannot fill a list in a loop (a list filled at run time is not a UI lambda's): compute the list into the state, with a max, and read it from there. An item read by index may be empty, so guard it (`L008`).
+
+**What the element receives.** The host creates it once and sets one property:
+
+```js
+<element>.snapshot = {
+  T: <seconds>,                            // the run's time, for display only
+  state: <state>,                          // the part's committed state, frozen
+  params: { <param>: <value> },
+  outputs: { <port>: <value> },            // the part's value outputs at this instant
+  reads: { <read>: <value> },              // this view's reads; one that failed is { error: "<message>" }
+  grips: [{ id: "<grip>", index: <n>, kind: "<grip kind>", label?: "<label>", at: [<x>, <y>], disabled: <bool> }],   // the Grips in this view's frame
+  frame: { name: "<frame>", extent: { min: [<x>, <y>], max: [<x>, <y>] } },   // null when the view declares no frame
+  status: { paused: <bool>, live: <bool> },   // live: false while scrubbed back
+};
+```
+
+It sees its own part only: what it needs from another package arrives over a wire into its part. A vector is the kit's JS value for one (an array of its components). Write the setter so it never throws: an element that throws is listed once (`H015`), its part is shown by its text until the next rebuild, and the run goes on.
+
+**What the element sends.** Four `CustomEvent`s, bubbling from the element. The host checks each against the declarations of the view's own part, and stamps it:
+
+| Event | `detail` | The host does |
+|---|---|---|
+| `wb-control` | `{ control: "<input>", value: <record>, phase?, time? }` | checks the record against the Control's seam, logs a `control` input |
+| `wb-param` | `{ param: "<param>", value, phase? }` | checks it against the param's declaration, logs a `param` input, writes the literal back on commit |
+| `wb-edit` | `{ to: "arg.<address>" \| "param.<name>", value, phase? }` | rebuilds with the argument overridden (the slot's check applies), writes back on commit |
+| `wb-grip` | `{ grip: "<grip>", index?: <n>, at: [<x>, <y>], phase }` | computes the Grip's value from the point, clamps it to the target's range, previews or commits as `wb-edit` does |
+
+`phase` is `"preview"` or `"commit"` (the default). `time` is the `timeStamp` of the DOM event that caused the send, which the host maps onto the run's time; a view never reads a clock or stamps anything. A view that lets a person pick a thing or takes the pointer sends a Control's record: declare the Control.
+
+**Grips.** A Grip stays a declaration (`kind`, `at`, `to`); a view with a frame draws the handles. The snapshot's `grips` are the Grips whose points are in the view's frame (a UI whose views draw in more than one frame says which with the Grip's `frame: "<frame>"`). Draw a handle at each `at`. When a drag begins, send `wb-grip` with the pointer's place in the frame and `phase: "preview"`; send one for each move; send `phase: "commit"` at the release. The first event of a drag is where the drag starts from, so send it at the pointer's down. A `commit` alone is a whole drag from the Grip's own point.
+
+**The frame rule.** A view that declares a frame draws that frame's extent across its element's box: `extent.min` at the top left, `extent.max` at the bottom right, linearly (an SVG whose `viewBox` is the extent, with `preserveAspectRatio="none"`, does). A stack places views by this rule, and a Grip's point means nothing without it.
+
+**`layout`.** `tabs(<view>, …)`, `split("row" | "column", [<fraction>, …], <view>, …)` (one relative size per item) and `stack(<view>, <view>, …)` (one box, the first view at the bottom, every view with a frame), over your views' names and the generated views' names (`GENERATED_VIEWS`: `editor`, `diagnostics`, `controls`, `params`, `readouts`, `traces`, `state`, `text`). With views and no layout, the views are shown in tabs. A malformed one is `U022`. A glue places views of several parts with the same three, by handle ([compose/README.md](compose/README.md#layout-views-in-tabs-splits-and-stacks)).
+
+The codes are `UI_VIEW_CODES` in [define/codes.js](define/codes.js) (`U021` a malformed view, `U022` a malformed layout, `U023` a read's result). With no views declared, a part is shown as before: its stage, or its Dialect's `text(state)`, which stays required.
+
 ## Seams: ports, frames and inputs
 
 A package that others may compose with declares what it **offers** and **accepts**, in seam types every package shares ([seam/README.md](seam/README.md)): `f64` `bool` `str`, a quantity `f64@<frame>`, a point `point2@<frame>` (or a 1-D position `point1@<frame>`, such as a temperature), a vector `vec2@<frame>` (or untagged `vec2`), a rate per second `vec2@<frame>/s` or `f64@<frame>/s`, an enum `'<value1>' | '<value2>'`, a record `{ <field>: point2@<frame> }`, `list<T, <max>>`, and `Event<{ … }>` (the records one step produced). `<frame>` is one of your own frames, or the kit's `s` (seconds). You never name another package: a composer wires your ports to a stranger's.

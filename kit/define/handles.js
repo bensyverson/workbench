@@ -1,6 +1,6 @@
 // The handles every generated builder has (the seams draft's "Handles"): `.out.<port>`, `.in.<port>`,
-// `.frame.<name>` and `.param.<name>` (a declared param, the target of a param wire), read-only, on any builder of
-// a Program's chain. A handle names a port or a frame of one part
+// `.frame.<name>`, `.param.<name>` (a declared param, the target of a param wire) and `.view.<view>` (a view the
+// package's UI declares, for a glue's layout: the view contract), read-only, on any builder of a Program's chain. A handle names a port or a frame of one part
 // for kit/compose's `.wire` and `.frame`; it is not a value. Reading one as a number or a string (arithmetic, a
 // comparison, a template) records where on its Program, which kit/compose reports as S301. A handle tested as a
 // condition cannot be caught this way (an object is always truthy); kit/compose's scanGlue finds it in the glue's text.
@@ -21,7 +21,7 @@ export const SIDES = Object.freeze(/** @type {const} */ (["out", "in", "frame", 
  * A port's carries its seam type's text, a frame's its dims, a param's the seam its declaration's value gives (when it
  * has one: `paramSeam`); `known` is false for a name the part lacks, which kit/compose reports (S111) with what the
  * part does have.
- * @typedef {{ readonly program: object, readonly part: string, readonly dialect: string, readonly side: "out" | "in" | "frame" | "param", readonly name: string, readonly known: boolean, readonly seam?: string, readonly dims?: number }} Handle
+ * @typedef {{ readonly program: object, readonly part: string, readonly dialect: string, readonly side: "out" | "in" | "frame" | "param" | "view", readonly name: string, readonly known: boolean, readonly seam?: string, readonly dims?: number }} Handle
  */
 
 /** @param {unknown} v @returns {v is Handle} */
@@ -123,6 +123,36 @@ export function paramSeam(decl) {
   if (typeof d.value === "boolean") return "bool";
   if (typeof d.value !== "string") return null;
   return Array.isArray(d.options) && d.options.length && d.options.every((o) => typeof o === "string") ? d.options.map((o) => `'${o}'`).join(" | ") : "str";
+}
+
+/** Each Program's view handles, by name. @type {WeakMap<object, Map<string, Handle>>} */
+const viewHandles = new WeakMap();
+
+/**
+ * A Program's view side: `<part>.view.<view>` for any name, each `known: false`, since the views are the package's
+ * UI's, which a builder does not hold: kit/compose judges the name against the UI when a layout places it (S111). With
+ * `method` (the Grammar has a slot or a child construct named `view`), the side is that method too: calling it is the
+ * Grammar's, and every name answers as a view handle.
+ * @param {object} program @param {string} part @param {string} dialect @param {Function} [method]
+ * @returns {object}
+ */
+export function viewSideOf(program, part, dialect, method) {
+  const cache = viewHandles.get(program) ?? new Map();
+  viewHandles.set(program, cache);
+  /** @param {string} name */
+  const handle = (name) => {
+    let h = cache.get(name);
+    if (!h) cache.set(name, (h = makeHandle(program, part, dialect, "view", name, false, null)));
+    return h;
+  };
+  return new Proxy(method ?? Object.create(null), {
+    get(t, prop, receiver) {
+      if (typeof prop === "symbol") return method ? Reflect.get(t, prop, receiver) : undefined;
+      if (!method && prop === "then") return undefined;
+      return handle(prop);
+    },
+    set() { return false; },
+  });
 }
 
 /** Each Program's param handles, by name and whether it was declared when first read. @type {WeakMap<object, Map<string, Handle>>} */

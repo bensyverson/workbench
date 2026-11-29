@@ -19,6 +19,15 @@ export const PAGE_CODES = Object.freeze({
   H014: "A warning: a device adapter is absent or refused (MIDI, a gamepad), an unlock hook threw, or a record it made was dropped because the page threw on it; the other adapters still play",
 });
 
+/**
+ * The view contract's page codes (project/2026-11-29-view-contract-draft.md), in a table of their own while the
+ * contract is a prototype beside the canvas stage: a host that mounts views lists them (kit/page/host).
+ */
+export const PAGE_VIEW_CODES = Object.freeze({
+  H015: "A view failed: its module did not load or did not define its element, its element threw when it was set a snapshot, or its stack could not be placed; it is listed once, the part is shown by its text until the next rebuild, and the run goes on",
+  H016: "A view's read failed: it did not lower (the message carries its code) or it threw; its value in the snapshot is { error }, listed once",
+});
+
 /** How many page diagnostics the list keeps: past it, the oldest go (a refusal that comes and goes must not grow it without bound). */
 export const MAX_PAGE_DIAGNOSTICS = 100;
 

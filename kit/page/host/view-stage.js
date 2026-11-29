@@ -1,0 +1,150 @@
+// The views on the page (project/2026-11-29-view-contract-draft.md, "The host page"): the composed layout as DOM (tabs
+// and splits in CSS, a stack as one box whose upper elements are placed by a transform from the frame edge), each
+// placed view's custom element mounted once from its package's module, its `snapshot` set through the feed
+// (view-feed.js), and its four events handed to the session for the view's own part. Thin: what a snapshot holds, what
+// an event does and where a stacked view sits are the session's and the kit's; this only builds elements.
+
+import { h, fill } from "./dom.js";
+import { createViewFeed, placedViews, VIEW_EVENTS } from "./view-feed.js";
+import { stackStyle, labelOf } from "./view-layout.js";
+
+/** @typedef {import("../../compose/layout.js").ViewLeaf} ViewLeaf */
+
+/**
+ * @param {{
+ *   box: any,
+ *   layout: any,
+ *   session: any,
+ *   moduleUrl: (leaf: ViewLeaf) => { url: string | null, why?: string },
+ *   importModule: (url: string) => Promise<any>,
+ *   listed: (refusals: Array<{ code: string, severity: "error" | "warning", message: string, fix?: string }>) => void,
+ *   generated: (name: string) => any,
+ *   live: () => boolean,
+ * }} o  `box` the element the layout fills; `moduleUrl` a view's module as a URL the page can import; `generated` the
+ *   host's own element for a generated view's name, or null when it has none to place; `live` false once the session
+ *   these views were made for is no longer the page's (its events then reach nothing)
+ */
+export function createViewStage(o) {
+  const { box, layout, session } = o;
+  const views = placedViews(layout);
+  const keyOf = (/** @type {{ part: string, view: string }} */ v) => `${v.part}.view.${v.view}`;
+  /** Each view's place, its element once its module defined it, and the text shown in its stead while it has failed. @type {Map<string, { slot: any, el: any, text: any }>} */
+  const mounted = new Map();
+  /** The host's elements this layout borrowed, each with where it came from. @type {Array<{ node: any, parent: any, next: any }>} */
+  const borrowed = [];
+  /** Each stack's box and layers, with the records its placement was last planned for. @type {Array<{ node: any, box: any, layers: any[], records: unknown[] | null }>} */
+  const stacks = [];
+
+  const feed = createViewFeed({
+    session, views,
+    report: (r) => o.listed([r]),
+    ready: (v) => !!mounted.get(keyOf(v))?.el,
+    deliver: (v, snapshot) => { const m = mounted.get(keyOf(v)); if (m?.el) m.el.snapshot = snapshot; },
+  });
+
+  /** A view's place: its element, mounted when its module has loaded. @param {ViewLeaf} leaf */
+  function viewSlot(leaf) {
+    const slot = h("div", { class: "view-slot", "data-view": keyOf(leaf) }, h("span", { class: "dim" }, `loading ${leaf.label}…`));
+    const entry = { slot, el: /** @type {any} */ (null), text: h("pre", { class: "textview" }) };
+    mounted.set(keyOf(leaf), entry);
+    const { url, why } = o.moduleUrl(leaf);
+    if (!url) { feed.fail(leaf, why ?? `has no module ${leaf.module} in its package`); return slot; }
+    o.importModule(url).then(() => {
+      if (!o.live()) return;
+      if (!customElements.get(leaf.element)) { feed.fail(leaf, `has a module, ${leaf.module}, that did not define <${leaf.element}>`); return; }
+      const el = document.createElement(leaf.element);
+      // the view's events, checked against the declarations for the view's own part: logged, or listed with the kit's code
+      for (const type of VIEW_EVENTS) el.addEventListener(type, (/** @type {any} */ ev) => { if (o.live()) o.listed(session.viewEvent(leaf.part, type, ev.detail)); });
+      entry.el = el;
+      update();
+    }).catch((e) => { if (o.live()) { feed.fail(leaf, `has a module, ${leaf.module}, that did not load: ${e instanceof Error ? e.message : e}`); update(); } });
+    return slot;
+  }
+
+  /** A generated view's place: the host's own element for it, moved here until the layout goes. @param {string} name */
+  function generatedSlot(name) {
+    const node = o.generated(name);
+    if (!node) return h("div", { class: "view-slot dim" }, `the generated ${name} view stays in its own column on this page`);
+    borrowed.push({ node, parent: node.parentNode, next: node.nextSibling });
+    return h("div", { class: "view-slot generated", "data-view": name }, node);
+  }
+
+  /** @param {any} node @returns {any} */
+  function render(node) {
+    if (node.kind === "view") return viewSlot(node);
+    if (node.kind === "generated") return generatedSlot(node.name);
+    if (node.kind === "split") {
+      return h("div", { class: `view-split ${node.direction}` }, node.items.map((/** @type {any} */ item, /** @type {number} */ i) => { const cell = h("div", { class: "view-cell" }, render(item)); cell.style.flex = `${node.fractions[i]} 1 0`; return cell; }));
+    }
+    if (node.kind === "tabs") {
+      const panes = node.items.map((/** @type {any} */ item) => h("div", { class: "view-pane", role: "tabpanel" }, render(item)));
+      /** @type {any[]} */
+      const buttons = node.items.map((/** @type {any} */ item, /** @type {number} */ i) => h("button", { class: "view-tab", role: "tab", onclick: () => select(i) }, labelOf(item)));
+      // the selected tab is the page's own state: not logged, not restored by a scrub
+      const select = (/** @type {number} */ at) => { panes.forEach((/** @type {any} */ p, /** @type {number} */ i) => { p.hidden = i !== at; buttons[i].setAttribute("aria-selected", String(i === at)); }); };
+      select(0);
+      return h("div", { class: "view-tabs" }, h("div", { class: "view-tabbar", role: "tablist" }, buttons), panes);
+    }
+    // a stack: one box, the bottom view's frame; every other view over it, placed when the stack is planned
+    const layers = node.items.map((/** @type {any} */ item, /** @type {number} */ i) => h("div", { class: i === 0 ? "view-layer bottom" : "view-layer" }, render(item)));
+    const stackBox = h("div", { class: "view-stack" }, layers);
+    stacks.push({ node, box: stackBox, layers, records: null });
+    return stackBox;
+  }
+
+  /** The stack failures said, so one that lasts through a drag's rebuilds is one diagnostic. */
+  const saidStacks = new Set();
+  /** Places each stack again when a record under it changed: the extents and the edges are the records'. */
+  function placeStacks() {
+    for (const s of stacks) {
+      const records = s.node.items.map((/** @type {any} */ v) => session.recordOf(v.part));
+      if (s.records && s.records.every((r, i) => r === records[i])) continue;
+      s.records = records;
+      const plan = session.stack(s.node);
+      if (!plan.ok) {
+        const message = `the stack of ${s.node.items.map(keyOf).join(" and ")} cannot be placed, so only its bottom view is shown: ${plan.message}`;
+        if (!saidStacks.has(message)) { saidStacks.add(message); o.listed([{ code: "H015", severity: "error", message }]); }
+        s.layers.forEach((l, i) => { l.hidden = i > 0; });
+        continue;
+      }
+      s.box.style.aspectRatio = `${plan.box.max[0] - plan.box.min[0]} / ${plan.box.max[1] - plan.box.min[1]}`;
+      s.layers.forEach((l, i) => { l.hidden = false; if (i > 0) Object.assign(l.style, stackStyle(plan.items[i])); });
+    }
+  }
+
+  /** Sets each view's snapshot when its shown instant changed, and shows a failed view's part as its text. */
+  function update() {
+    if (!o.live()) return;
+    placeStacks();
+    // an element is in the page before it is handed a snapshot; one that throws as it connects has failed
+    for (const v of views) {
+      const m = mounted.get(keyOf(v));
+      if (!m?.el || feed.failed(v) || m.el.parentNode === m.slot) continue;
+      try { fill(m.slot, m.el); } catch (e) { feed.fail(v, `threw when it was mounted: ${e instanceof Error ? e.message : e}`); }
+    }
+    feed.flush();
+    for (const v of views) {
+      const m = mounted.get(keyOf(v));
+      if (!m || !feed.failed(v)) continue;
+      m.text.textContent = feed.text(v);
+      if (m.text.parentNode !== m.slot) fill(m.slot, m.text);
+    }
+  }
+
+  fill(box, render(layout));
+  box.hidden = false;
+  /** Whether a flush is already asked for outside a display frame. */
+  let asked = false;
+  return {
+    /** The display frame ended: at most one snapshot a view a frame. */
+    frame: update,
+    /** Something changed outside a frame (a step while paused, a scrub): one flush on the next display frame. */
+    mark() { if (asked) return; asked = true; requestAnimationFrame(() => { asked = false; update(); }); },
+    /** Gives the host's borrowed elements back and empties the box. */
+    destroy() {
+      for (const b of borrowed.reverse()) b.parent?.insertBefore(b.node, b.next?.parentNode === b.parent ? b.next : null);
+      fill(box);
+      box.hidden = true;
+    },
+  };
+}

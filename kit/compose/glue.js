@@ -14,7 +14,7 @@ export const GLUE_SPECIFIERS = Object.freeze(["kit/compose", "kit/define"]);
 
 /** @typedef {{ code: "S301", severity: "error", message: string, fix: string, file: string, line: number }} GlueDiagnostic */
 
-const SIDES = ["out", "in", "frame", "param"];
+const SIDES = ["out", "in", "frame", "param", "view"];
 const EQUALITY = ["===", "!==", "==", "!="];
 /** Binary operators that compare, or ask about membership of, a value: a handle there is never what the author meant. */
 const COMPARISONS = [...EQUALITY, "in", "instanceof"];

@@ -27,7 +27,7 @@ export default ($) => {
 | `.part(builder)` | adds a part: any builder of a Program's chain. Its root's opening name is the part's name, unique (S101) |
 | `.frame(a, b, edge \| "fit")` | relates a frame of one part to a frame of another: `{ scale, offset }` (a number for every axis, or one per axis: a point `p` in a is `p × scale + offset` in b), `{ scale, anchor, offset? }` (an anchored edge: the kit computes the offset from the two extents, "An anchored edge", below), or `"fit"` (a's extent into b's, one scale, centered) |
 | `.wire(out, in, options?)` | an output handle to an input handle. `rename: { producerField: "consumerField" }` renames record fields, as data; `set: { consumerField: <value> }` is a wire constant (below); `delay: true` makes the consumer read the previous instant's snapshot, which breaks a cycle; `overflow: "keepLast" \| "keepFirst"` (an Event wire only) lets the wire drop what a consumer step cannot take (below). A rename reaches the records of an Event, of a record value and of a `list<{ … }, n>` value. `.wire(out, <part>.param.<name>)`, with no options, is a param wire (below) |
-| `.show(part)` | the part whose stage the page shows; one. A layer is a part, so `.show(<layer>)` shows it; `.show(<output>, <output>, ...)`, two or more Draw outputs bottom first, adds a layer named `layers` and shows it ("Layers", below) |
+| `.show(part)` | the part whose stage the page shows; one. A layer is a part, so `.show(<layer>)` shows it; `.show(<output>, <output>, ...)`, two or more Draw outputs bottom first, adds a layer named `layers` and shows it ("Layers", below); `.show(<layout>)` shows web views in tabs, splits and stacks ("Layout", below) |
 | `.check(options?)` | every diagnostic at once: the S codes below, and a part's own (B, L, D) prefixed `part '<name>' (<dialect>): `, its warnings as warnings (**corrected 2026-11-26**, review M1, leaf `1Bfx8t`: until then only a part's errors were kept, so a part's B or L warnings, a preset's included, never reached the page) |
 | `.build(options?)` | the composed record, or throws `ComposeError` (its `diagnostics`, and a message printed as below) when any diagnostic is an error; a warning (S206, S118, S116 with a policy or on a page wire) does not stop a build |
 | `.plan(options?)` | each checked wire as text: `level.out.picked → fx.in.burst: at: maze.cell → particles.px, point, ×32 +[16, 48]`, then, for each `"fit"` or anchored step on the path, where its numbers came from: ` (fit at line 5: [-0.5, -0.5]..[9.5, 7.5] in [0, 0]..[320, 320])` |
@@ -212,6 +212,37 @@ export default () => {
 ```
 
 No overlay package, no `.size`, no copied ceiling: the layer `layers` is `Draw<72>@px` in gemgrid's `px` (67 + 5, from the two built Programs; **corrected 2026-11-27**, leaf `teBNYM`: this said `Draw<310>`, 302 + 8, which are the Dialects' declared ceilings, not the built maxes), its page box is gemgrid's `px` extent for this map (192 by 128), and the one `.frame` call relates the panel to the level directly instead of both to a third canvas. Its plan's two layer lines read `level.out.view → layers.in.0: unchanged` and `round.out.view → layers.in.1: (value): scoretimer.panel → gemgrid.px, draw, ×1 +[16, 4]`. Naming the layer instead, for a glue that wires or layers it again, is `const screen = layer("screen", level.out.view, round.out.view)` with `layer` imported beside `page` and `.show(screen)`.
+
+## Layout: views in tabs, splits and stacks
+
+*A prototype, built beside the layer and `.show(<part>)` (2026-11-29, [the view contract draft](../../project/2026-11-29-view-contract-draft.md), "Layout"; [`layout.js`](layout.js)).* A package's UI declares web views (kit/define, "Views"). A glue places them with one call, over the parts' `.view.<view>` handles and the generated views' names:
+
+```js
+import { compose, tabs, split, stack } from "kit/compose";
+
+return compose("<name>").part(<part>).part(<part>)
+  .frame(<part>.frame.<frame>, <part>.frame.<frame>, { scale: <n>, offset: [<x>, <y>] })
+  .show(split("row", [<fraction>, <fraction>],
+    stack(<part>.view.<view>, <part>.view.<view>),     // one box; the first view at the bottom
+    tabs(<part>.view.<view>, "<generated view>")));
+```
+
+| Export or call | Does |
+|---|---|
+| `tabs(<item>, …)` | one of its items at a time, each under a tab |
+| `split(<direction>, [<fraction>, …], <item>, …)` | its items side by side: `"row"` or `"column"`, and one positive relative size per item |
+| `stack(<view>, <view>, …)` | two or more views in one box, the first at the bottom. The box is the bottom view's frame extent; every other view is placed by the frame path from its own frame to the bottom one's |
+| `<part>.view.<view>` | a read-only handle of a view the part's package declares (kit/define's handles). The kit knows a part's views from its package's UI, so pass the loaded packages in `options.packages` |
+| `.show(<layout>)` | the page shows the layout; a view handle alone is one. The composed record gets `layout`, and `show` is null. The page shows one thing: a second `.show`, in either order, is S102 |
+| `.show(<part>)` | as before; when the part's UI declares views, the record also gets `layout`: the UI's own `layout`, or its views in tabs |
+| `stackPlan(composed, <stack node>, framesOf)` | a stack planned for the records in force: `{ ok: true, box, items }`, each item `{ left, top, width, height, flip }` as fractions of the box (the bottom one is the whole box; `flip` per axis, where the edge's scale is negative), or `{ ok: false, message }`. `framesOf` is `replan`'s, so a rebuild that moves an extent or an anchored edge moves the placement. A host turns an item into CSS |
+| `LAYOUT_CODES` | S405, below |
+
+**The composed record's `layout`** is the tree as data: `{ kind: "tabs", items }`, `{ kind: "split", direction, fractions, items }`, `{ kind: "stack", items }`, and the leaves `{ kind: "view", part, view, element, module, label, frame }` (`label` the view's name when its UI gives none, `frame` null when it declares none; in a stack every view but the bottom one also has `from` and `to`, the frame ids its placement runs between) and `{ kind: "generated", name }`.
+
+**A stack is layout, not a part.** It has no output and cannot be wired: what crosses a seam between packages is data, never a picture. Two views stack because each draws its frame's extent across its own element (kit/define's frame rule), and the frame graph says where one frame sits in the other.
+
+**Checks.** A view the part's UI lacks is S111 (what it has, a did-you-mean; without `options.packages` the fix says to pass them). A handle of a part not in the composition is S102, as for a wire. A stacked view's frame with no extent is S256. A stacked view whose frame has no frame path to the bottom view's is **S251**, as a layer's input is: the message names both views and both frames, and the fix is the `.frame` call that would join them (none when a refused `.frame` meant to). Everything else is **S405** (`LAYOUT_CODES`, a table of its own while this is a prototype): a leaf that is neither a view handle nor a generated view's name; empty `tabs`; a `split` with fewer than two items, a wrong direction or fractions that are not one positive number per item; a `stack` of fewer than two views, or one holding a layout, a generated view, a view with no frame or a frame that is not 2-D; a view placed twice. A view handle given to `.wire` or `.frame` is S102, which says a layout places it.
 
 ## An anchored edge
 

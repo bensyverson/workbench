@@ -84,7 +84,8 @@ export function createPage(options) {
     return v.port ? v : null;
   };
   const first = view();
-  if (!first) {
+  // a composition that shows a layout of views (kit/compose's layout) has no canvas stage to miss
+  if (!first && !composed.layout) {
     const message = composed.show ? `the page shows ${composed.show}, which has no Draw output (a custom element stage or the text view draws it), so the canvas stays empty` : "the composition shows no part (.show(<part>) in the glue), so the canvas stays empty";
     report({ code: "H002", severity: "warning", message, T: now(), ...(composed.show ? { part: composed.show } : {}) });
   }

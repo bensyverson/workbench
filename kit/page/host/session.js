@@ -10,9 +10,12 @@ import { RunError } from "../../run/index.js";
 import { shownTiles, SeriesStore, numberPaths } from "./ui-eval.js";
 import { createElementEvents } from "./element-events.js";
 import { FIT } from "./viewport.js";
+import { framesFor } from "../../define/index.js";
+import { stackPlan } from "../../compose/index.js";
+import { edgeInto, intoPart, fromPart } from "../pointer.js";
 
 /** What a composition is made of, for telling a new text that only changes records from one that changes the run. @param {any} c */
-const shapeOf = (c) => JSON.stringify({ parts: c.parts.map((/** @type {any} */ p) => [p.name, p.dialect, p.layer ?? null]), wires: c.wires.map((/** @type {any} */ w) => [w.from, w.to]), show: c.show ?? null });
+const shapeOf = (c) => JSON.stringify({ parts: c.parts.map((/** @type {any} */ p) => [p.name, p.dialect, p.layer ?? null]), wires: c.wires.map((/** @type {any} */ w) => [w.from, w.to]), show: c.show ?? null, layout: c.layout ?? null });
 
 /**
  * @typedef {object} SessionOptions
@@ -231,8 +234,151 @@ export function createSession(loaded, options) {
     }
   }
 
+  // ---- views (project/2026-11-29-view-contract-draft.md): a view's snapshot, its events, a stack's placement ----
+  /** A part's Dialect, from its package. @param {string} part */
+  const dialectOf = (part) => {
+    const name = composed.parts.find((/** @type {any} */ p) => p.name === part)?.dialect;
+    return loaded.packages.find((p) => p.name === name)?.loaded.dialect ?? null;
+  };
+  /** A view a part's UI declares, or null. @param {string} part @param {string} view */
+  const viewOf = (part, view) => { const views = uiOf(part)?.views ?? {}; return Object.hasOwn(views, view) ? views[view] : null; };
+  /** Each part's frames (dims, extents, Dialect edges) for its record in force, made once per record. @type {Map<string, { record: any, frames: ReturnType<typeof framesFor> }>} */
+  const framed = new Map();
+  /** @param {string} part */
+  const framesNow = (part) => {
+    const record = recordOf(part);
+    const dialect = dialectOf(part);
+    if (!dialect) return null;
+    if (framed.get(part)?.record !== record) framed.set(part, { record, frames: framesFor(dialect, record) });
+    return framed.get(part)?.frames ?? null;
+  };
+  /** The frame a Grip's points are in: its own `frame`, else the one frame the UI's views draw in. @param {any} ui @param {any} decl */
+  const gripFrame = (ui, decl) => {
+    if (typeof decl?.frame === "string") return decl.frame;
+    const drawn = [...new Set(Object.values(/** @type {Record<string, any>} */ (ui?.views ?? {})).map((v) => v.frame).filter((f) => typeof f === "string"))];
+    return drawn.length === 1 ? drawn[0] : null;
+  };
+  /** The edge kit/page's Grips reach a part through (the shown layer's, else none): a view's points are its part's own. @param {string} part */
+  const gripEdge = (part) => {
+    const shown = page.status().view;
+    return shown ? edgeInto(page.run.composed ?? composed, shown.part, part, String(uiOf(part)?.stage?.draw ?? "view")) : null;
+  };
+  /** @param {unknown} v @returns {any} */
+  const frozen = (v) => { if (v !== null && typeof v === "object" && !Object.isFrozen(v)) { Object.freeze(v); for (const x of Object.values(v)) frozen(x); } return v; };
+  /** The failed reads said, once each. */
+  const readsSaid = new Set();
+  /** The drags a view's wb-grip events hold, by part, Grip and index. @type {Map<string, { move: (p: number[], o?: { alt?: boolean }) => void, release: () => { to: string, value: unknown } }>} */
+  const gripDrags = new Map();
+  /** @param {string} code @param {string} message @returns {{ code: string, severity: "error" | "warning", message: string }} */
+  const no = (code, message) => ({ code, severity: code === "H011" ? "warning" : "error", message });
+  /**
+   * A view's wb-grip, `{ grip, index?, at, phase?, alt? }`: `at` is the pointer in the view's frame. The first event
+   * of a Grip takes hold of it there (a commit alone is a whole drag from the Grip's own point); each event moves it,
+   * so the value is kit/page's (grips.js: the kind's math, the target's range, the step); a preview shows through
+   * the log, at most once a frame, and a commit hands `{ part, to, value }` to onCommit, as a Grip drawn by the host does.
+   * @param {string} part @param {any} d
+   */
+  function viewGrip(part, d) {
+    const index = d.index === undefined ? 0 : d.index;
+    const point = Array.isArray(d.at) && d.at.length === 2 && d.at.every((/** @type {unknown} */ x) => typeof x === "number" && Number.isFinite(x));
+    if (typeof d.grip !== "string" || !Number.isInteger(index) || !point || (d.phase !== undefined && d.phase !== "preview" && d.phase !== "commit")) {
+      return [no("N012", `a view's wb-grip of part ${part} sent ${JSON.stringify(d)}, and its detail is { grip: "<grip>", index?: <n>, at: [<x>, <y>], phase?: "preview" | "commit" }`)];
+    }
+    const phase = d.phase === "preview" ? "preview" : "commit";
+    const key = JSON.stringify([part, d.grip, index]);
+    const edge = gripEdge(part);
+    let held = gripDrags.get(key);
+    if (!held) {
+      const all = page.grips().filter((g) => g.part === part);
+      const g = all.find((x) => x.grip === d.grip && x.index === index);
+      if (!g) return [no("H011", `a view's wb-grip names the Grip ${d.grip} [${index}], which part ${part} lacks: its Grips are ${[...new Set(all.map((x) => x.grip))].join(", ") || "none"}`)];
+      if (g.disabled) return [no("H011", `a view's wb-grip of the Grip ${d.grip} [${index}] of part ${part}: ${g.disabled.message}`)];
+      try { held = page.grab({ part, grip: d.grip, index }, phase === "commit" ? g.at : fromPart(d.at, edge)); } catch (e) { return [no("H011", `a view's wb-grip of the Grip ${d.grip} [${index}] of part ${part}: ${e instanceof Error ? e.message : e}`)]; }
+      gripDrags.set(key, held);
+    }
+    held.move(fromPart(d.at, edge), { alt: !!d.alt });
+    if (phase === "preview") return [];
+    gripDrags.delete(key);
+    options.onCommit?.({ part, ...held.release() });
+    notify();
+    return [];
+  }
+
   return {
     page, series, snapshot, compiledOf, recordOf,
+    /** The layout the page shows (kit/compose's composed `layout`: a glue's, or the shown part's own UI's), or null. */
+    layout: composed.layout ?? null,
+    /**
+     * What a view's custom element is handed, frozen: `T` (the run's time, for display), the part's committed `state`,
+     * its `params`, its value `outputs`, this view's `reads` (a failed one is `{ error }`, listed once: H016), its
+     * `grips` (those in the view's frame, each `{ id, index, kind, label?, at, disabled }`), its `frame` (`{ name,
+     * extent }`, null when the view declares none) and `status` (`paused`; `live` false while scrubbed back). Null
+     * for a view the part's UI lacks, or a part whose init failed.
+     * @param {string} part @param {string} view
+     */
+    viewSnapshot(part, view) {
+      const v = viewOf(part, view);
+      const state = v ? page.run.state(part) : null;
+      if (!v || state === null || state === undefined) return null;
+      const params = page.run.params(part);
+      const status = page.status();
+      head = Math.max(head, status.seconds);
+      const reads = compiledOf(part)?.reads(view, state, params) ?? {};
+      for (const [name, value] of Object.entries(reads)) {
+        const error = value !== null && typeof value === "object" && typeof (/** @type {any} */ (value)).error === "string" && Object.keys(value).length === 1 ? /** @type {any} */ (value).error : null;
+        const said = `${part}.${view}.${name}: ${error}`;
+        if (error === null || readsSaid.has(said)) continue;
+        readsSaid.add(said);
+        refuse({ code: "H016", severity: "error", message: `${part}.view.${view}'s read '${name}' failed, so it is { error } in the snapshot: ${error}` });
+      }
+      const dialect = dialectOf(part);
+      /** @type {Record<string, unknown>} */
+      const outputs = {};
+      for (const o of Object.values(/** @type {Record<string, any>} */ (dialect?.seams?.out ?? {}))) {
+        if (o.seam?.kind === "event" || o.seam?.kind === "draw") continue;
+        try { outputs[o.name] = page.run.output(part, o.name); } catch { /* an output that cannot be read is left out */ }
+      }
+      const frame = typeof v.frame === "string" ? v.frame : null;
+      const ui = uiOf(part);
+      const edge = frame === null ? null : gripEdge(part);
+      const grips = frame === null ? [] : page.grips().filter((g) => g.part === part && gripFrame(ui, g.decl) === frame)
+        .map((g) => ({ id: g.grip, index: g.index, kind: g.kind, ...(g.label ? { label: g.label } : {}), at: intoPart(g.at, edge), disabled: !!g.disabled }));
+      return frozen({
+        T: status.seconds, state, params, outputs, reads, grips,
+        frame: frame === null ? null : { name: frame, extent: framesNow(part)?.extents[frame] ?? null },
+        status: { paused: !!status.paused, live: status.seconds >= head },
+      });
+    },
+    /**
+     * What decides a view's snapshot, as a list to compare: the part's state and record in force (by identity), its
+     * params, the run's time, and whether it is paused and live. A host sets a snapshot only when one of these changed.
+     * @param {string} part @returns {unknown[]}
+     */
+    viewInstant(part) {
+      const status = page.status();
+      head = Math.max(head, status.seconds);
+      return [page.run.state(part), recordOf(part), JSON.stringify(page.run.params(part)), status.seconds, !!status.paused, status.seconds >= head];
+    },
+    /**
+     * A view's event, for the view's own part: `wb-control`, `wb-param` and `wb-edit` as a custom element stage's are
+     * checked (element-events.js), and `wb-grip` (above). The refusals with the kit's own codes, empty when it was taken.
+     * @param {string} part @param {string} type @param {any} detail
+     */
+    viewEvent(part, type, detail) {
+      if (!userParts.includes(part)) return [no("N013", `a view's ${type} is of part ${JSON.stringify(part)}, which the composition lacks`)];
+      return type === "wb-grip" ? viewGrip(part, detail ?? {}) : elements.handle(type, detail, part);
+    },
+    /**
+     * A stack of the layout, planned for the records in force (kit/compose's stackPlan): its box and each view's
+     * placement in it, or the message of a plan that failed.
+     * @param {any} node  a `stack` node of `layout`
+     */
+    stack: (node) => stackPlan(page.run.composed ?? composed, node, (name) => (userParts.includes(name) ? framesNow(name) : null)),
+    /** A part's text view (its Dialect's `text(state)`), which a view that failed falls back to; the throw's message when it throws. @param {string} part */
+    partText(part) {
+      const state = page.run.state(part);
+      try { return state === null || state === undefined ? "" : String(dialectOf(part)?.text(state) ?? ""); } catch (e) { return `the text view threw: ${e instanceof Error ? e.message : e}`; }
+    },
     /** Each part's Program text, as the page reads it (`install` changes it). */
     texts,
     start() { if (stopped) throw new Error("this session is stopped, and a stopped session is final: create a new one"); page.start(); },

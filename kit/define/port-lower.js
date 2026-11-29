@@ -70,6 +70,19 @@ export function lowerPorts(dialect, record) {
     });
   }
 
+  const { extents, edges } = frameFacts(dialect, record, push);
+  const { draws, helpers: drawHelpers } = lowerDraws(dialect, record, push);
+  return { diagnostics, extents, edges, outputs, draws, drawHelpers };
+}
+
+/**
+ * Each frame's extent(record) and the Dialect's edges(record), called and checked (D030, through `push`).
+ * @param {any} dialect @param {Record<string, any>} record @param {(d: Omit<PortDiagnostic, "file" | "loc" | "range">) => unknown} push
+ * @returns {{ extents: Record<string, Box>, edges: Array<{ from: string, to: string, edge: Edge }> }}
+ */
+function frameFacts(dialect, record, push) {
+  /** @type {Seams} */
+  const seams = dialect.seams;
   /** @type {Record<string, Box>} */
   const extents = {};
   for (const f of Object.values(seams.frames)) {
@@ -99,8 +112,17 @@ export function lowerPorts(dialect, record) {
       else edges.push(why);
     });
   }
-  const { draws, helpers: drawHelpers } = lowerDraws(dialect, record, push);
-  return { diagnostics, extents, edges, outputs, draws, drawHelpers };
+  return { extents, edges };
+}
+
+/**
+ * A part's frames for one record, as kit/compose's replan and stackPlan take them: each frame's dims, its extent for
+ * this record and the Dialect's own edges. What does not check (D030) is left out; lowering the record says why.
+ * @param {any} dialect  the kit's Dialect @param {Record<string, any>} record
+ * @returns {{ frames: Record<string, { dims: number }>, extents: Record<string, Box>, edges: Array<{ from: string, to: string, edge: Edge }> }}
+ */
+export function framesFor(dialect, record) {
+  return { frames: dialect.seams.frames, ...frameFacts(dialect, record, () => {}) };
 }
 
 /**

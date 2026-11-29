@@ -17,7 +17,7 @@ import { TONES } from "./validate.js";
 /**
  * What a key's lambda must give: a bool; a number (f32, f64 or a nominal scalar); a number or a string; a string;
  * a string or null; one of the tones or null.
- * @typedef {"bool" | "number" | "numberOrStr" | "str" | "strOrNull" | "toneOrNull" | "point"} Gives
+ * @typedef {"bool" | "number" | "numberOrStr" | "str" | "strOrNull" | "toneOrNull" | "point" | "read"} Gives
  */
 
 /**
@@ -99,6 +99,10 @@ export function sitesOf(ui, state, aliases) {
     for (const key of ["at", "axis", "center"]) add(["grips", name, key], null, g[key], "point", item);
     add(["grips", name, "to"], null, g.to, "str", item);
   }
+  // a view's reads: each gives what it gives (a number, a string, a bool, a vector, a struct, a bounded list)
+  for (const [view, v] of Object.entries(/** @type {Record<string, Record<string, any>>} */ (ui.views ?? {}))) {
+    for (const [read, fn] of Object.entries(/** @type {Record<string, unknown>} */ (v.reads ?? {}))) add(["views", view, "reads", read], null, fn, "read");
+  }
   for (const [view, marks] of Object.entries(/** @type {Record<string, Record<string, any>>} */ (ui.annotate))) {
     for (const [key, a] of Object.entries(marks)) {
       add(["annotate", view, key, "badge"], null, a.badge, "strOrNull");
@@ -141,7 +145,39 @@ function required(gives, inferred, numberType) {
     case "strOrNull": return { opt: "str" };
     case "toneOrNull": return { opt: { enum: [...TONES] } };
     case "point": return typeof inferred === "object" && "list" in inferred && isNumber(inferred.list) && inferred.len === 2 ? inferred : POINT;
+    // a read's result is its own: lowering it again against what it gave changes nothing, and `readable` judges the shape
+    case "read": return inferred;
   }
+}
+
+/**
+ * Whether a Type is one a view may be handed as a read's value: a number, a string, a bool, a vector, a struct of
+ * those, a list of those with a declared max, or an optional of one (null in the snapshot). Not a union of kinds, a
+ * Dialect object, or a list with no max.
+ * @param {Type} t @returns {boolean}
+ */
+export function readable(t) {
+  if (t === "bool" || isNumber(t) || isString(t)) return true;
+  if (typeof t !== "object") return false;
+  if ("opt" in t) return readable(t.opt);
+  if ("vec" in t) return true;
+  if ("struct" in t) return Object.values(t.struct).every(readable);
+  if ("list" in t) return t.max !== undefined && t.max !== OPEN_MAX && readable(t.list);
+  return false;
+}
+
+/** A Type as a U023 message writes it. @param {Type} t @returns {string} */
+function typeText(t) {
+  if (typeof t !== "object") return String(t);
+  if ("opt" in t) return `${typeText(t.opt)} or null`;
+  if ("union" in t) return t.union.map(typeText).join(" or ");
+  if ("list" in t) return t.max === undefined || t.max === OPEN_MAX ? `a list of ${typeText(t.list)} with no max` : `a list of ${typeText(t.list)}`;
+  if ("struct" in t) return `{ ${Object.entries(t.struct).map(([k, v]) => `${k}: ${typeText(v)}`).join(", ")} }`;
+  if ("vec" in t) return `a vector of ${t.vec}`;
+  if ("obj" in t) return `the object ${t.obj}`;
+  if ("enum" in t) return "a string";
+  if ("scalar" in t) return "a number";
+  return JSON.stringify(t);
 }
 
 /**
@@ -210,6 +246,12 @@ export function lowerUI(ui, record) {
   sites.forEach((s, i) => {
     const r = results[i];
     diagnostics.push(...r.diagnostics.map((d) => ({ ...d, id: s.id, path: s.path, tile: s.tile, key: s.key })));
+    // a read that lowered to a shape a view cannot be handed is refused here, and has no Kernel
+    const given = /** @type {Type | "unknown"} */ (r.returns);
+    if (s.gives === "read" && r.kernel && given !== "unknown" && !readable(given)) {
+      diagnostics.push(/** @type {any} */ ({ code: "U023", severity: "error", message: `the read '${s.key}' of the view '${s.path[1]}' gives ${typeText(given)}; a read gives a number, a string, a bool, a vector, a struct or a bounded list of those`, tip: "give one kind of value on every path; compute a list into the state (with a max) and read it from there", path: s.path, id: s.id, tile: null, key: s.key }));
+      return;
+    }
     if (r.kernel) kernels[s.id] = r.kernel;
   });
   for (const h of helperResults) diagnostics.push(...h.result.diagnostics.map((d) => ({ ...d, unit: h.name })));

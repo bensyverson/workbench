@@ -8,6 +8,8 @@ export { formatDiagnostic } from "./format.js";
 export { scanGlue, GLUE_SPECIFIERS } from "./glue.js";
 export { rewriteGlue, callGlue } from "./glue-load.js";
 export { layer } from "./layer.js";
+export { tabs, split, stack } from "../define/ui/layout.js";
+export { stackPlan, LAYOUT_CODES } from "./layout.js";
 export { replan, planOf } from "./replan.js";
 export { ANCHORS } from "./edges.js";
 export { page, PAGE, pageRuntimeFor } from "./page.js";

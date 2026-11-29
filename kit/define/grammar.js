@@ -14,7 +14,7 @@ import { freeNames, paramNames } from "./free.js";
 import { lowerRecord } from "./lower.js";
 import { unitOf, PLAIN } from "./scope.js";
 import { noteRoot, noteCall, noteConvention, misfit } from "./params.js";
-import { sideOf, paramSideOf } from "./handles.js";
+import { sideOf, paramSideOf, viewSideOf } from "./handles.js";
 import { INPUTS_NS } from "./validate-grammar.js";
 import { buildTimeShadows } from "../parse/toplevel.js";
 
@@ -636,14 +636,21 @@ class Program {
           if (!method) return paramSideOf(program, part, program.g.dialect.name);
           if (program.paramSlot() === "param") return paramSideOf(program, part, program.g.dialect.name, method);
         }
+        // `.view.<view>` names a view of the package's UI for a glue's layout; a Grammar's own `view` method answers them
+        // too, and where it has none, calling `.view(…)` is the refusal any missing method gets
+        if (prop === "view" && !Object.hasOwn(inst.construct.rejected, prop)) return viewSideOf(program, instanceName(/** @type {Instance} */ (program.root)), program.g.dialect.name, method ?? (() => noMethod("view")));
         if (method) return method;
         const rejected = Object.hasOwn(inst.construct.rejected, prop) ? inst.construct.rejected[prop] : undefined;
         if (rejected) return () => { program.diagnostics.push(diag("B009", `${inst.construct.name} does not offer .${prop}(): ${rejected.message}`, rejected.tip ?? (rejected.fix ? `write ${rejected.fix}` : ""), callSite(), rejected.fix ? { fix: rejected.fix } : {})); return proxy; };
-        const methods = [...KIT_METHODS];
-        for (let i = /** @type {Instance | null} */ (inst); i; i = i.parent) methods.push(...Object.keys(i.construct.def.slots ?? {}), ...i.construct.children.map((x) => x.name));
-        throw new BuildError([diag("B001", `${inst.construct.name} has no method "${prop}".${didYouMean(prop, methods)}`, `its methods are ${methods.join(", ")}`, callSite())]);
+        return noMethod(prop);
       },
     });
+    /** B001 for a method this builder lacks, with what it has. @param {string} prop @returns {never} */
+    function noMethod(prop) {
+      const methods = [...KIT_METHODS];
+      for (let i = /** @type {Instance | null} */ (inst); i; i = i.parent) methods.push(...Object.keys(i.construct.def.slots ?? {}), ...i.construct.children.map((x) => x.name));
+      throw new BuildError([diag("B001", `${inst.construct.name} has no method "${prop}".${didYouMean(prop, methods)}`, `its methods are ${methods.join(", ")}`, callSite())]);
+    }
     /** A slot's or a child construct's method on this builder or an ancestor's, or undefined. @param {string} prop @returns {Function | undefined} */
     function member(prop) {
       for (let i = /** @type {Instance | null} */ (inst); i; i = i.parent) {

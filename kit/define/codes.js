@@ -111,3 +111,14 @@ export function dialectError(who, code, message, o, args) {
   const mean = o.suggest && typeof v === "string" ? didYouMean(v, o.suggest) : "";
   return { code, severity: /** @type {const} */ ("error"), message: `${message}${mean}`, tip: o.tip ?? (o.fix ? `write ${o.fix}` : ""), ...(o.arg !== undefined ? { arg: o.arg } : {}), ...(o.fix ? { fix: o.fix } : {}) };
 }
+
+/**
+ * The view contract's codes (project/2026-11-29-view-contract-draft.md), in a table of their own while the contract is
+ * a prototype beside the stage and the tiles: U021 and U022 are defineUI's, U023 is found when the UI is lowered
+ * against one Program.
+ */
+export const UI_VIEW_CODES = Object.freeze({
+  U021: "A malformed view: a name that is not an identifier or is a generated view's, a frame the Dialect does not declare, or a read whose name is not an identifier (a wrong tag or module is U008, a wrong form U012, an unknown key U001)",
+  U022: "A malformed layout: not made by tabs, split or stack; a leaf that names no view of this UI and no generated view (with a did-you-mean), or is a builder's handle; empty tabs; a split with fewer than two items, a direction other than row or column, or fractions that are not one positive number per item; a stack of fewer than two views, or one holding a layout, a generated view or a view with no frame; a view placed twice",
+  U023: "A read whose result is not a number, a string, a bool, a vector, a struct or a bounded list of those (an optional of one is allowed): a union of kinds, a Dialect object, a list with no max",
+});

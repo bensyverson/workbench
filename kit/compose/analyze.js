@@ -19,6 +19,7 @@ import { withPage, pageRuntimeFor, isPageHandle, pageControls, pageSeams, uiFor,
 import { layerOf, registerLayers, planLayers, layerHandleProblem, LAYER } from "./layer.js";
 import { glueEdge, derived, edgeFor, derivationText, edgeForms, noPathFix } from "./edges.js";
 import { planOf, notesOf } from "./replan.js";
+import { isShownLayout, judgeLayout, partLayout } from "./layout.js";
 
 /** @import { Loc } from "../parse/ast.js" */
 /** @import { Handle } from "../define/handles.js" */
@@ -113,8 +114,8 @@ export function analyze(name, start, given, options) {
   };
   /** @param {unknown} a @param {unknown} b */
   const callSides = (a, b) => { const from = anySide(a), to = anySide(b); return { ...(from ? { from } : {}), ...(to ? { to } : {}) }; };
-  /** @param {Part} p @param {"out" | "in" | "frame" | "param"} s */
-  const names = (p, s) => (s === "param" ? [...p.program.declared().keys()] : Object.keys(s === "out" ? p.seams.out : s === "in" ? p.seams.in : p.seams.frames));
+  /** @param {Part} p @param {"out" | "in" | "frame" | "param" | "view"} s */
+  const names = (p, s) => (s === "param" ? [...p.program.declared().keys()] : s === "view" ? Object.keys(uiFor(options.packages, p.dialect)?.views ?? {}) : Object.keys(s === "out" ? p.seams.out : s === "in" ? p.seams.in : p.seams.frames));
   /**
    * The handle's part, or null after a diagnostic carrying whatever sides the call has.
    * @param {unknown} h @param {"out" | "in" | "frame" | "param"} want @param {At} at @param {string} call @param {{ from?: Side, to?: Side }} sides
@@ -124,7 +125,7 @@ export function analyze(name, start, given, options) {
     if (!isHandle(h)) { add(at, "S102", `${call}: ${describe(h)} is not ${want === "frame" ? "a frame handle (part.frame.name)" : `an ${what} handle (part.${want}.name)`}`, want === "frame" ? '.frame(level.frame.cell, fx.frame.px, "fit")' : ".wire(level.out.picked, fx.in.burst)", sides); return null; }
     const p = parts.get(h.program);
     if (!p) { add(at, "S102", `${call}: ${handleText(h)} is a handle of a part not in the composition`, `add it first: .part(${h.part})`, sides); return null; }
-    if (h.side !== want) { add(at, "S102", `${call}: ${handleText(h)} is ${h.side === "frame" ? "a frame" : h.side === "param" ? "a param" : h.side === "out" ? "an output" : "an input"}, and this place takes ${want === "frame" ? "a frame" : want === "in" ? "an input or a param" : `an ${what}`}`, want === "frame" ? ".frame(a.frame.x, b.frame.y, edge)" : ".wire(producer.out.x, consumer.in.y)", sides); return null; }
+    if (h.side !== want) { add(at, "S102", `${call}: ${handleText(h)} is ${h.side === "frame" ? "a frame" : h.side === "param" ? "a param" : h.side === "view" ? "a view (a layout places it: .show)" : h.side === "out" ? "an output" : "an input"}, and this place takes ${want === "frame" ? "a frame" : want === "in" ? "an input or a param" : `an ${what}`}`, want === "frame" ? ".frame(a.frame.x, b.frame.y, edge)" : ".wire(producer.out.x, consumer.in.y)", sides); return null; }
     if (!h.known && p.layer !== undefined) { const lp = layerHandleProblem(p, h); add(at, "S111", `${call}: ${lp.message}`, lp.fix, sides); return null; }
     if (!h.known && p === pagePart && want === "out" && Object.hasOwn(controls, h.name)) return broken.has(p) ? null : p;
     const scoped = !h.known && p === pagePart ? scopedOf(controls, h.name) : [];
@@ -385,14 +386,29 @@ export function analyze(name, start, given, options) {
 
   /** @type {Part | null} */
   let shown = null;
+  /** The layout the page shows: a glue's `.show(<layout>)`, or the shown part's own UI's (layout.js). @type {import("./layout.js").PlacedNode | null} */
+  let layout = null;
+  /** Whether a `.show(<layout>)` was judged, however it fared: the page shows one thing. */
+  let laidOut = false;
+  /** @type {import("./layout.js").LayoutContext} */
+  const layoutContext = { parts, broken, add, uiOf: (p) => uiFor(options.packages, p.dialect), packagesGiven: (options.packages ?? []).some((x) => x?.ui), graph, refusedPairs, node, frameName };
   for (const c of calls) {
     if (c.kind !== "show") continue;
+    if (isShownLayout(c.value)) {
+      if (shown || laidOut) { add(c.at, "S102", `.show(<layout>) after .show(${shown ? shown.name : "<layout>"}); the page shows one thing: a part, or one layout of views`, "call .show once"); continue; }
+      laidOut = true;
+      layout = judgeLayout(c.value, c.at, layoutContext);
+      continue;
+    }
     const program = layerOf(c.value)?.program ?? programOf(c.value);
     const p = program ? parts.get(program) : undefined;
     if (!p && isHandle(c.value) && c.value.side === "out") { add(c.at, "S102", `.show(${describe(c.value)}): one output alone is not a layer; show takes a part, a layer, or two or more Draw outputs to layer`, `show the part: .show(${c.value.part}), or layer two or more outputs: .show(<part>.out.<output>, <part>.out.<output>)`); continue; }
     if (!p) { add(c.at, "S102", `.show(${describe(c.value)}): show takes a part of the composition`, "pass a builder you passed to .part"); continue; }
     if (shown) { add(c.at, "S102", `.show(${p.name}) after .show(${shown.name}); the page shows one part's stage`, "call .show once"); continue; }
+    if (laidOut) { add(c.at, "S102", `.show(${p.name}) after .show(<layout>); the page shows one thing: a part, or one layout of views`, "call .show once"); continue; }
     shown = p;
+    // a shown part whose UI declares views is shown by them: its own layout, or its views in tabs
+    if (!broken.has(p) && p.layer === undefined && p !== pagePart) layout = partLayout(p, c.at, layoutContext);
   }
 
   for (const p of parts.values()) {
@@ -420,6 +436,7 @@ export function analyze(name, start, given, options) {
     }),
     frames,
     show: live ? live.name : null,
+    ...(layout ? { layout } : {}),
     ...(drawn.view ? { view: drawn.view } : {}),
     ...(drawn.profile ? { profile: drawn.profile } : {}),
   };

@@ -36,6 +36,7 @@ addEventListener("keyup", (e) => { if (page.key(e)) e.preventDefault(); });
 | `runAction(fn, options)`, `ACTION_BUDGET` | an action run ([`actions.js`](actions.js), below) |
 | `gamepadRecords(decl, pad, prev)`, `midiRecords(decl, bytes)`, `midiAccess(navigator)` | device adapters as pure functions ([`devices.js`](devices.js)): a gamepad's buttons and an axis, MIDI notes and CCs (a channel filter; velocity / 127; a note on at velocity 0 is off; a CC scaled by the Control's curve), and MIDI access or H014 |
 | `PAGE_CODES` | the H codes (below) |
+| `PAGE_VIEW_CODES` | the view contract's H codes, a table of their own while it is a prototype: H015 (a view failed: its module, its element or its stack) and H016 (a view's read failed); the host lists them ([host/README.md](host/README.md#views)) |
 | `MAX_PAGE_DIAGNOSTICS` | how many page diagnostics the list keeps (100) |
 
 **Options.**

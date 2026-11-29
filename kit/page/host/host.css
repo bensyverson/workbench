@@ -87,3 +87,21 @@ th, td { text-align: left; border-bottom: 1px solid var(--hair); padding: 1px 6p
 .editor-pre, .editor-text { font: 400 11px/1.4 var(--code); padding: 6px; margin: 0; white-space: pre; tab-size: 2; }
 .editor-pre { visibility: hidden; min-height: 8em; }
 .editor-text { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; border: 0; background: transparent; color: var(--ink); overflow: hidden; outline: none; }
+
+/* The layout of views (view-stage.js): tabs and splits in CSS, a stack as one box whose upper views are placed by a
+   transform from the frame edge. A view's own look is its element's. */
+.views { border: 1px solid var(--hair); margin-top: 8px; min-width: 0; }
+.view-split { display: flex; gap: 0; min-width: 0; }
+.view-split.column { flex-direction: column; }
+.view-cell { min-width: 0; min-height: 0; overflow: auto; }
+.view-split.row > .view-cell + .view-cell { border-left: 1px solid var(--hair); }
+.view-split.column > .view-cell + .view-cell { border-top: 1px solid var(--hair); }
+.view-tabbar { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--hair); }
+.view-tab { background: none; border: 0; border-right: 1px solid var(--hair); padding: 3px 8px; font-size: 10.5px; color: var(--ink-2); }
+.view-tab[aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink); }
+.view-pane { min-width: 0; overflow: auto; }
+.view-slot { min-width: 0; height: 100%; }
+.view-slot.generated { padding: 6px 8px; }
+.view-stack { position: relative; width: 100%; overflow: hidden; }
+.view-layer { position: absolute; left: 0; top: 0; }
+.view-layer.bottom { inset: 0; }

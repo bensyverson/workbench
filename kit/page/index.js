@@ -11,4 +11,4 @@ export { writeBack, writeBackAll, editSource, targetProblem, printNumber } from 
 export { createHistory } from "./history.js";
 export { runAction, ACTION_BUDGET } from "./actions.js";
 export { gamepadRecords, midiRecords, midiAccess } from "./devices.js";
-export { PAGE_CODES, MAX_PAGE_DIAGNOSTICS } from "./codes.js";
+export { PAGE_CODES, PAGE_VIEW_CODES, MAX_PAGE_DIAGNOSTICS } from "./codes.js";

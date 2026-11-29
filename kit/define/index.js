@@ -5,10 +5,12 @@
 export { defineDialect, DefinitionError } from "./dialect.js";
 export { defineGrammar, BuildError } from "./grammar.js";
 export { defineUI, isUI } from "./ui.js";
+export { tabs, split, stack, isLayout, GENERATED_VIEWS } from "./ui/layout.js";
 export { CONTROL_KINDS, pointerSeam } from "./ui/controls.js";
 export { siteOf } from "./sites.js";
+export { framesFor } from "./port-lower.js";
 export { defineRuntime, isRuntime, clockOf } from "./runtime.js";
-export { DEFINE_CODES, BUILD_CODES, UI_CODES, didYouMean } from "./codes.js";
+export { DEFINE_CODES, BUILD_CODES, UI_CODES, UI_VIEW_CODES, didYouMean } from "./codes.js";
 export { vector, scalar, exact, tolerance, list, opt, struct, union, enumOf, object, name, ref, data, lambda, rest, oneOf, recordOf, listOf } from "./tags.js";
 export { run, needsRebuild, bindingText } from "./params.js";
 export { KIT_VERSION } from "./version.js";

@@ -326,6 +326,10 @@ export type GrammarBuilder = ((...args: unknown[]) => any) & { dialect: Dialect;
 export interface UIDef {
   /** What draws the stage: a custom element, `{ element: "<pkg>-<name>", module: "./<file>.js" }`, or the Dialect's own Draw output, `{ draw: "<output>", pointer?: "<input>" }`; none is the text view. */
   stage?: Record<string, unknown>;
+  /** The package's web views, by name: `{ element: "<pkg>-<tag>", module: "./<file>.js", label?, frame?, reads? }`. A view's element is handed one `snapshot` whenever the shown instant changes; `reads` are lambdas `(s, $) => <value>` whose values it carries. */
+  views?: Record<string, Record<string, unknown>>;
+  /** Where the views go when the package is shown alone: `tabs(...)`, `split(direction, fractions, ...)` or `stack(...)` over the views' names and the generated views' (`GENERATED_VIEWS`). */
+  layout?: unknown;
   /** The declared Controls, by the name of the Event input each plays (or, with `to`, part-local): `{ kind, label?, … }`, a kind from the closed table (ui/controls.js). */
   controls?: Record<string, Record<string, unknown>>;
   /** Draggable stage objects, each bound to a target: `{ each?, kind, at, to, axis?, center?, unit?, step?, label? }`. */
@@ -366,6 +370,10 @@ export interface UI {
   readonly builder: GrammarBuilder;
   readonly dialect: Dialect;
   readonly stage?: Readonly<Record<string, unknown>>;
+  /** The declared views, by name (none: `{}`), each `{ element, module, label?, frame?, reads? }`. */
+  readonly views: Readonly<Record<string, Readonly<Record<string, any>>>>;
+  /** The declared layout, as `tabs`, `split` or `stack` made it (or one view's name); absent when the UI declares none. */
+  readonly layout?: unknown;
   readonly controls: Readonly<Record<string, UIControl>>;
   readonly grips: Readonly<Record<string, Readonly<Record<string, any>>>>;
   readonly actions: Readonly<Record<string, Readonly<Record<string, any>>>>;
@@ -383,7 +391,8 @@ export interface UI {
   /**
    * Lowers every UI lambda against one Program's record (as `lower`), then emits and instantiates each Kernel as
    * kit/run does a Program's: `evaluate(state, $)` gives every tile's components and every annotation as data,
-   * `value(id, ...args)` one value by its id, `annotation(view, key, state, $)` one key's marks.
+   * `value(id, ...args)` one value by its id, `annotation(view, key, state, $)` one key's marks, `reads(view, state, $)`
+   * one view's reads by name (a failed one is `{ error }` at its key).
    */
   compile(record: Record<string, any>): import("./ui/compile.js").UICompiled;
 }

@@ -7,6 +7,8 @@ import { checkLambda } from "./lambda.js";
 import { tagOk, definesTag } from "./elements.js";
 import { controlProblems, controlSeam, pointerSeam } from "./controls.js";
 import { parseSeam, printSeam, compareSeams } from "../../seam/index.js";
+import { layoutProblems, GENERATED_VIEWS } from "./layout.js";
+import { isHandle, handleText } from "../handles.js";
 
 /** @import { Type } from "../../ir/ir.js" */
 
@@ -15,11 +17,13 @@ export const VIEWS = ["stage", "text", "params", "traces", "controls", "events",
 export const ANNOTATABLE = ["traces", "params"];
 export const DIRECTIONS = ["splitRight", "splitLeft", "splitAbove", "splitBelow", "tabWith"];
 export const TONES = ["good", "warn", "bad", "dim"];
-const TOP = ["stage", "controls", "grips", "actions", "tiles", "annotate"];
+const TOP = ["stage", "views", "layout", "controls", "grips", "actions", "tiles", "annotate"];
+/** A view's keys: its custom element, then what a tab shows, the Dialect frame it draws in, and its reads. */
+const VIEW_KEYS = ["element", "module", "label", "frame", "reads"];
 const ELEMENT_KEYS = ["element", "module"];
 /** The kinds of a Grip, and what each needs beside at and to. */
 export const GRIP_KINDS = ["translate", "length", "rotate", "scale"];
-const GRIP_KEYS = ["each", "at", "to", "kind", "axis", "center", "unit", "step", "label"];
+const GRIP_KEYS = ["each", "at", "to", "kind", "axis", "center", "unit", "step", "label", "frame"];
 /** What an action gives the host. */
 export const GIVES = ["file", "edits"];
 const ACTION_KEYS = ["label", "module", "export", "gives"];
@@ -67,6 +71,7 @@ const MODULE_RE = /^\.\/(?!.*\.\.)[\w./-]+\.js$/;
  * @property {Record<string, { seam: string, draw: boolean, frame: string | null }>} outputs  the Dialect's output ports: each one's printed seam, whether it is a Draw seam, and a Draw seam's frame
  * @property {Record<string, { seam: any, seamText: string }>} inputs  the Dialect's input ports, each with its parsed seam
  * @property {Record<string, any>} files  the Dialect's data files, by name
+ * @property {string[]} [frames]  the Dialect's frames, by name
  * @property {((path: string) => string | null) | null} moduleText  a package file's text, or null when it is not a readable file; the option itself null when the host cannot read files (the module checks are then skipped)
  */
 
@@ -104,7 +109,7 @@ export function validate(decl, env) {
     for (const k of required) if (!(k in o) && !meant.has(k)) add("U001", at, `${what} needs '${k}'`, `add ${k}: …`);
   }
 
-  if (!isObj(decl)) { add("U001", [], "defineUI's second argument is not an object", "pass { stage?, controls?, grips?, actions?, tiles?, annotate? }"); return out; }
+  if (!isObj(decl)) { add("U001", [], "defineUI's second argument is not an object", "pass { stage?, views?, layout?, controls?, grips?, actions?, tiles?, annotate? }"); return out; }
   keys(decl, [], TOP, [], "defineUI's declaration");
 
   /** @type {Type | null} */
@@ -206,6 +211,55 @@ export function validate(decl, env) {
     if ("pointer" in st) pointer(st.pointer, name, ["stage", "pointer"]);
   }
 
+  // views: each a custom element (U008, as the stage's), with a label, a frame of the Dialect's and checked reads
+  const frames = env.frames ?? [];
+  /** Each declared view's frame, by view name (null: it declares none). @type {Map<string, string | null>} */
+  const viewFrames = new Map();
+  if ("views" in decl) {
+    if (!isObj(decl.views)) add("U012", ["views"], "views is not an object of views by name", 'write views: { <view>: { element: "<package>-<tag>", module: "./<file>.js" } }');
+    else for (const [n, v] of Object.entries(decl.views)) view(n, v);
+  }
+  function view(/** @type {string} */ n, /** @type {unknown} */ v) {
+    const at = ["views", n];
+    if (!IDENT.test(n) || GENERATED_VIEWS.includes(n)) add("U021", at, GENERATED_VIEWS.includes(n) ? `the view name '${n}' is a generated view's name` : `the view name '${n}' is not an identifier`, "name the view with an identifier of your own: a glue places it as <part>.view.<view>");
+    if (!isObj(v)) return add("U012", at, `the view '${n}' is ${str(v)}, not an object`, 'write { element: "<package>-<tag>", module: "./<file>.js" }');
+    viewFrames.set(n, typeof v.frame === "string" && frames.includes(v.frame) ? v.frame : null);
+    keys(v, at, VIEW_KEYS, ["element"], `the view '${n}'`);
+    element(v, at);
+    if ("label" in v) string(v.label, [...at, "label"]);
+    if ("frame" in v && (typeof v.frame !== "string" || !frames.includes(v.frame))) {
+      add("U021", [...at, "frame"], `the view '${n}' draws in the frame ${str(v.frame)}, which the ${env.pkg} Dialect does not declare.${typeof v.frame === "string" ? didYouMean(v.frame, frames) : ""}`, frames.length ? `name one of the Dialect's frames: ${frames.join(", ")}` : "declare the frame in defineDialect's frames, or leave frame out (the view then cannot be stacked and takes no Grips)");
+    }
+    if ("reads" in v) {
+      if (!isObj(v.reads)) add("U012", [...at, "reads"], "reads is not an object of lambdas by name", "write reads: { <read>: (s, $) => <value> }");
+      else for (const [r, fn] of Object.entries(v.reads)) {
+        const rat = [...at, "reads", r];
+        if (!IDENT.test(r)) add("U021", rat, `the read name '${r}' is not an identifier`, "name it as the element reads it: snapshot.reads.<read>");
+        if (typeof fn !== "function") add("U012", rat, `the read '${r}' is ${str(fn)}, not a lambda`, `write ${IDENT.test(r) ? r : "<read>"}: (s, $) => <value>`);
+        else lambda(fn, rat, viewLambda);
+      }
+    }
+  }
+
+  // layout: tabs, split and stack over this UI's own views and the generated views
+  if ("layout" in decl) {
+    const own = [...viewFrames.keys()];
+    /** @type {Set<string>} */
+    const placed = new Set();
+    const { problems } = layoutProblems(decl.layout, ["layout"], (leaf, path, where) => {
+      if (isHandle(leaf)) { add("U022", path, `${handleText(leaf)} is a builder's handle: a package's layout names its own views by name, and a glue places a part's views by handle`, `name the view: "${leaf.name}"`); return null; }
+      if (typeof leaf !== "string") { add("U022", path, `${str(leaf)} is not a view: a layout's leaf is a view's name`, `name one of: ${[...own, ...GENERATED_VIEWS].join(", ")}`); return null; }
+      const mine = own.includes(leaf);
+      if (!mine && !GENERATED_VIEWS.includes(leaf)) { add("U022", path, `'${leaf}' is no view of this UI and no generated view.${didYouMean(leaf, [...own, ...GENERATED_VIEWS])}`, `name one of: ${[...own, ...GENERATED_VIEWS].join(", ")}`); return null; }
+      if (placed.has(leaf)) { add("U022", path, `the view '${leaf}' is placed twice: a view is one element, in one place`, "place each view once"); return null; }
+      placed.add(leaf);
+      if (where.stack !== null && !mine) { add("U022", path, `a stack holds views with frames, and '${leaf}' is a generated view`, "put the generated view beside the stack: split or tabs"); return null; }
+      if (where.stack !== null && !viewFrames.get(leaf)) { add("U022", path, `the view '${leaf}' is stacked and declares no frame: a stack places each view by its frame`, `give it one: views: { ${leaf}: { …, frame: "<frame>" } }`); return null; }
+      return leaf;
+    });
+    for (const p of problems) add("U022", p.path, p.message, p.tip);
+  }
+
   // controls
   const controlNames = isObj(decl.controls) ? Object.keys(decl.controls) : [];
   if ("controls" in decl) {
@@ -246,7 +300,12 @@ export function validate(decl, env) {
     if (!isObj(g)) return bad(at, `the Grip '${n}' is ${str(g)}, not an object`, "write { kind, at, to }");
     const top = /** @type {Record<string, any>} */ (decl);
     const hasDraw = isObj(top.stage) && typeof top.stage.draw === "string";
-    if (!hasDraw) bad(at, `the Grip '${n}' needs a Draw stage: the host draws a Grip over the stage's Draw output, in its frame`, 'show a Draw output: stage: { draw: "<output>" }');
+    // a view with a frame draws the Grips of that frame itself (the view contract); with no such view, the Draw stage does
+    const gripFrames = [...new Set([...viewFrames.values()].filter((f) => f !== null))];
+    if (!hasDraw && gripFrames.length === 0) bad(at, `the Grip '${n}' needs a Draw stage: the host draws a Grip over the stage's Draw output, in its frame`, 'show a Draw output: stage: { draw: "<output>" }');
+    if ("frame" in g) {
+      if (typeof g.frame !== "string" || !gripFrames.includes(g.frame)) bad([...at, "frame"], `the Grip '${n}' is in the frame ${str(g.frame)}, which no view of this UI draws in.${typeof g.frame === "string" ? didYouMean(g.frame, gripFrames) : ""}`, gripFrames.length ? `name a frame a view declares: ${gripFrames.join(", ")}` : 'give a view the frame: views: { <view>: { …, frame: "<frame>" } }');
+    } else if (!hasDraw && gripFrames.length > 1) bad(at, `the Grip '${n}' does not say which frame its points are in, and this UI's views draw in ${gripFrames.length}: ${gripFrames.join(", ")}`, `add frame: "${gripFrames[0]}"`);
     for (const k of Object.keys(g)) if (!GRIP_KEYS.includes(k)) bad([...at, k], `a Grip has no key '${k}'.${didYouMean(k, GRIP_KEYS)}${k === "min" || k === "max" ? " A Grip's range is its target's own: the Grammar's bounds or the param's min and max" : ""}`, `use: ${GRIP_KEYS.join(", ")}`);
     for (const k of ["at", "to", "kind"]) if (!(k in g)) bad(at, `the Grip '${n}' needs '${k}'`, `add ${k}: …`);
     if ("kind" in g && !GRIP_KINDS.includes(g.kind)) bad([...at, "kind"], `${str(g.kind)} is not a Grip kind.${typeof g.kind === "string" ? didYouMean(g.kind, GRIP_KINDS) : ""}`, `use one of: ${GRIP_KINDS.join(", ")}`);

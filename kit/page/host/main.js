@@ -13,11 +13,12 @@ import { createInputDevices } from "./input-devices.js";
 import { dataFileOf } from "./pick-data.js";
 import { parseQuery, importedPackages, fetchPackage, fetchGlue, groupUpload, packageFromBundle, contentOf, glueOf } from "./sources.js";
 import { diagnosticsView, componentView, paramEditor, chart, controlForm } from "./views.js";
+import { createViewStage } from "./view-stage.js";
 
 const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
 const PANEL_MS = 100;
 
-/** @typedef {{ loaded: import("./load.js").Loaded, session: ReturnType<typeof createSession> | null, elements: Map<string, any>, editor: import("./editor-panel.js").EditorHolder["editor"], devices: ReturnType<typeof createInputDevices> | null }} Current */
+/** @typedef {{ loaded: import("./load.js").Loaded, session: ReturnType<typeof createSession> | null, elements: Map<string, any>, editor: import("./editor-panel.js").EditorHolder["editor"], devices: ReturnType<typeof createInputDevices> | null, views: ReturnType<typeof createViewStage> | null }} Current */
 
 /**
  * @param {{ importModule: (url: string) => Promise<any> }} host  `import(url)`, which the kit's modules may not hold
@@ -67,7 +68,8 @@ export function start({ importModule }) {
     try { loaded = await make(); } catch (e) { loaded = null; problem(`loading threw: ${e instanceof Error ? e.stack ?? e.message : e}`); }
     if (!loaded) return;
     current?.devices?.stop();
-    current = { loaded, session: null, elements: new Map(), editor: null, devices: null };
+    current?.views?.destroy();
+    current = { loaded, session: null, elements: new Map(), editor: null, devices: null, views: null };
     nav.fit();
     $("code-name").textContent = loaded.sourceName || "no glue";
     editorPanel.build(current);
@@ -136,9 +138,10 @@ export function start({ importModule }) {
       // a session a remount or a reload replaced writes nothing
       onCommit: (commit) => { if (current === c && c.session === session) editorPanel.write(c, commit); },
       context: canvas.getContext("2d"),
-      requestFrame: (cb) => requestAnimationFrame(cb),
+      // the views are set their snapshots as each display frame ends: at most once a frame
+      requestFrame: (cb) => requestAnimationFrame((ms) => { cb(ms); if (current === c && c.session === session) c.views?.frame(); }),
       decode: (bytes) => createImageBitmap(new Blob([/** @type {BlobPart} */ (bytes)], { type: "image/png" })),
-      onFrame: (snap) => { fit(); stage.showGrips(session); const now = performance.now(); if (now - lastPanels >= PANEL_MS || snap.status.paused) { lastPanels = now; panels(snap); } },
+      onFrame: (snap) => { fit(); stage.showGrips(session); c.views?.mark(); const now = performance.now(); if (now - lastPanels >= PANEL_MS || snap.status.paused) { lastPanels = now; panels(snap); } },
       onProblem: problem,
       onStage: (ds) => listed("stage", ds),
       ...(opening ? { run: { inputs: opening.inputs, seed: opening.seed } } : {}),
@@ -164,6 +167,7 @@ export function start({ importModule }) {
     fit();
     buildParts(loaded, session);
     buildControls(session);
+    mountViews(c, session);
     await session.page.ready;
     // Open on a failed test: paused at the instant the expectation read, not running on
     if (opening) { session.seek(opening.at); opening = null; } else session.start();
@@ -173,6 +177,36 @@ export function start({ importModule }) {
     devices.start();
     if (session.page.locked) session.page.onUnlock(() => { devices.listen(); }); else devices.listen();
     panels(session.snapshot());
+  }
+
+  /** The host's own element for a generated view a layout places: the ones that are one element on this page. */
+  const GENERATED = /** @type {Record<string, string>} */ ({ controls: "controls", diagnostics: "diag", editor: "code" });
+  /**
+   * The layout of views (kit/compose's composed `layout`), when the composition has one: each placed view's custom
+   * element in tabs, splits and stacks (view-stage.js), in place of the text stage.
+   * @param {Current} c @param {ReturnType<typeof createSession>} session
+   */
+  function mountViews(c, session) {
+    c.views?.destroy();
+    c.views = null;
+    const layout = session.layout;
+    $("views").hidden = !layout;
+    if (!layout) return;
+    const pkgOf = (/** @type {string} */ part) => { const dialect = c.loaded.composed.parts.find((/** @type {any} */ q) => q.name === part)?.dialect; return c.loaded.packages.find((q) => q.name === dialect); };
+    c.views = createViewStage({
+      box: $("views"), layout, session, importModule,
+      live: () => current === c && c.session === session,
+      listed: (ds) => listed("view", ds),
+      moduleUrl: (leaf) => {
+        const pkg = pkgOf(leaf.part);
+        const { url, diagnostics } = pkg ? elementModuleUrl(pkg, leaf.module) : { url: null, diagnostics: [] };
+        return { url, ...(url ? {} : { why: diagnostics.length ? `has a module the package does not hold: ${diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}` : `has no module ${leaf.module} in its package` }) };
+      },
+      generated: (name) => {
+        if (name === "text") return h("pre", { class: "textview", id: "views-text" });
+        return Object.hasOwn(GENERATED, name) ? $(GENERATED[name]) : null;
+      },
+    });
   }
 
   /** The per-part panels, built once: inputs and param editors keep their focus while the tiles refresh. @param {import("./load.js").Loaded} loaded @param {ReturnType<typeof createSession>} session */
@@ -247,6 +281,9 @@ export function start({ importModule }) {
       if (st && st.parentElement?.hasAttribute("open")) st.textContent = JSON.stringify(p.state, null, 1);
     }
     textStage(c, snap);
+    // the generated text view, when a layout places it: each part's text, under its name when there are several
+    const texts = document.getElementById("views-text");
+    if (texts) texts.textContent = snap.parts.map((p) => (snap.parts.length > 1 ? `${p.part}\n` : "") + c.session?.partText(p.part)).join("\n\n");
     $("why").textContent = c.session.why();
     showDiagnostics(snap);
   }
@@ -268,6 +305,8 @@ export function start({ importModule }) {
     const dialect = c.loaded.composed.parts.find((/** @type {any} */ q) => q.name === name)?.dialect;
     const pkg = c.loaded.packages.find((q) => q.name === dialect);
     const stage = pkg?.loaded.ui?.stage;
+    // a layout of views is what the page shows in the text stage's place, unless the part also keeps a custom element stage
+    if (c.loaded.composed.layout && !stage?.element) { box.hidden = true; return; }
     if (!part?.state) return;
     if (stage?.element) {
       let el = c.elements.get(stage.element);

@@ -27,6 +27,7 @@ import { lowerUI, idOf } from "./lower.js";
  * @property {(state: any, $: Record<string, unknown>) => { tiles: EvaluatedTile[], annotate: Record<string, Record<string, Annotation>> }} evaluate
  * @property {(id: string, ...args: unknown[]) => unknown} value  one value by its id (`tiles.<tile>.body[0].y`): a lambda's Kernel called with `args` (exactly `state, $`; a column's `row, state, $`), a path read from the first argument, a literal as it is; throws when the lambda did not lower or is handed another number of arguments
  * @property {(view: string, key: string, state: any, $: Record<string, unknown>) => Annotation} annotation  one key's annotation; under `params`, `"*"`'s fields under the key's own
+ * @property {(view: string, state: any, $: Record<string, unknown>) => Record<string, unknown>} reads  one view's reads, by name, each its Kernel's value, frozen; a read that did not lower or that throws is `{ error: "<message>" }` at its key; `{}` for a view with no reads, or no such view
  */
 
 /** A path's value: `"bounds.width"` read from `obj`. @param {unknown} obj @param {string} path */
@@ -202,7 +203,23 @@ export function compileUI(ui, record) {
       const own = marks(view, key, state, $);
       return view === "params" && key !== "*" ? { ...marks(view, "*", state, $), ...own } : own;
     },
+    reads(view, state, $) {
+      /** @type {Record<string, unknown>} */
+      const out = {};
+      const declared = /** @type {Record<string, Record<string, any>>} */ (ui.views ?? {});
+      const reads = Object.hasOwn(declared, view) ? declared[view].reads ?? {} : {};
+      for (const [name, fn] of Object.entries(/** @type {Record<string, unknown>} */ (reads))) {
+        try { out[name] = frozen(at(fn, ["views", view, "reads", name], [state, $])); } catch (e) { out[name] = Object.freeze({ error: messageOf(e) }); }
+      }
+      return out;
+    },
   };
+}
+
+/** A value frozen deeply, stopping at what is already frozen (the state a read returned a part of). @param {unknown} v @returns {unknown} */
+function frozen(v) {
+  if (v !== null && typeof v === "object" && !Object.isFrozen(v)) { Object.freeze(v); for (const x of Object.values(v)) frozen(x); }
+  return v;
 }
 
 /**
