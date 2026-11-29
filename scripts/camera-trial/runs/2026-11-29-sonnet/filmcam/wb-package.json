@@ -1,0 +1,39 @@
+{
+  "name": "filmcam",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "description": "A scene of lights and discs, photographed through a lens that arrives on a wire.",
+  "entry": {
+    "dialect": "filmcam.dialect.js",
+    "grammar": "filmcam.grammar.js",
+    "ui": "filmcam.ui.js",
+    "runtime": "filmcam.runtime.js"
+  },
+  "lib": [
+    "optics.js",
+    "colour.js"
+  ],
+  "modules": [
+    "filmcam-photo.js"
+  ],
+  "examples": [
+    "examples/still-life.js"
+  ],
+  "refusals": [
+    {
+      "module": "refusals/empty-scene.js",
+      "code": "E001"
+    }
+  ],
+  "files": {
+    "colour.js": "sha256-xtba0XGN1td9f5umq8yyxBk7myH2rAo2Ht/cFWxf24I=",
+    "examples/still-life.js": "sha256-NNVd7yCUSd8UWhraIi7lcpSSgqjDzVoFdV+kNikpGpw=",
+    "filmcam-photo.js": "sha256-uB9/1ImucZF+1+AM5x5KLXs0ilT3zE0VHz7wQZK6xR4=",
+    "filmcam.dialect.js": "sha256-Yuvj8f/c2DME1AkUEKGJ6n+9vpbd9xsOKr63uoZRaa4=",
+    "filmcam.grammar.js": "sha256-iNjayfdfW0Csvlus0b2PyhAkoVGH+hEI2UKAiP4WeC0=",
+    "filmcam.runtime.js": "sha256-KHti88KSmtOWh7seGBORadv16ekmTwzlDox3/ZWIgs4=",
+    "filmcam.ui.js": "sha256-3Af26MzVBaKiq/Az66GL+1SQPB6IoNSGfXWr9hvAesM=",
+    "optics.js": "sha256-4alMwB8BkLBs3dIlwP2DJMADaRpKY+G5wESjGGQ0Y64=",
+    "refusals/empty-scene.js": "sha256-bD9Tb+CZWdHSPp/QQbAT+PyYqFOjNkW+Sv74Zx1VzgQ="
+  }
+}

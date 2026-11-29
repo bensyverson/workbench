@@ -1,0 +1,7 @@
+*The leg's closing reply, from its transcript, saved by the integrator.*
+
+**Difficulty: 3 of 5.** `check.sh` exits 0 with no violations. `REPORT.md` is written with the twelve R7 sections in order. I have not seen the page, so the two views' layout and how a drag looks are unverified by eye.
+
+The hardest part was the camera's clock. The camera was a demand part, so it stepped only on an outside input, and `init` cannot read the lens wire. In a plain one-second play nothing ever stepped, and the film stayed dark on every check (T208). The docs do say this, but I read the wake rule as sufficient on my first pass. The fix was a frame clock with the lens's JSON kept in state, so an unchanged lens costs one string comparison. The second trap was the film's frame: the kit refuses an extent whose max is not above its min on every axis (D030), which rules out a y-up frame with min at the top left. I made the extent an ordinary box and turned the image in the view, which I list as a gap. Two results are also open. The disc's blur is 5.05 mm against the trace's 4.43 mm, within the 20% limit, and denser sampling did not close the gap. The checker also warns H002 on the five check glues because they show nothing, which is allowed.
+
+Three things differ from the brief. `task.md` asks for five check glues and `rules.md` says three, so I wrote five. One check run sent its output to `/tmp/none`, outside the folder, and I deleted that file. The `camera/` folder also holds `log.jsonl`, which the checker writes.

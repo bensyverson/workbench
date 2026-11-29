@@ -25,6 +25,12 @@ Ben accepted the direction the same day ([Rulings](#rulings-ben-2026-11-29)); an
 > - **New codes sit in tables of their own** (`UI_VIEW_CODES`, `LAYOUT_CODES`, `PAGE_VIEW_CODES`) because tests pin the main tables' key lists; the build merges them.
 > - **Not served well yet:** a Grip's value math is still the four kinds, so a Grotesk handle with another gesture is a Control; a `wb-edit` or `wb-grip` rebuild reruns `init` (ruled: such values are params); a read that fails to lower is quiet until a snapshot is built (**since leaf `twJXv2`, the same day, it is listed when the workbench loads**: kit/page/host's README, "Loading").
 
+> **Corrected 2026-11-29 by the first real view** (leaf `twJXv2`, `54223d8`: the frozen Lens package's cross-section, written from the docs alone, difficulty 2 of 5, drew on the first try). What the contract or its docs left unsaid:
+> - **A drag is cut by its own previews.** Each preview returns as a snapshot; an element that redraws its handles and captured the pointer on the handle loses the drag. kit/API.md now says to capture off the handle.
+> - **Nobody says who sizes a view outside a stack.** The frame rule fixes the mapping, not the box's height; the frozen view sets `aspect-ratio` from the extent itself. Open: the host should size a framed view's slot from its extent.
+> - **Text under the frame rule scales with the box**, so a 1000-unit frame in a 430-pixel slot gives 5-pixel text. "At the screen's resolution with real text" (this draft's own claim for Lens Bench) does not hold for a framed view's labels as built. Open, with the mirrored-edge case: the frame rule likely wants to fix only where frame points land, leaving text and stroke sizes in CSS pixels.
+> - **A consumer silently drops a producer's field it does not take** (the seams' rule since 2026-11-26): a package that forgets the lens's `abbe` hears nothing from the kit. A gluing finding, not a view one.
+
 ## Why no picture vocabulary
 
 The inventory's answer 1: the kit already has a web view, as its escape hatch (`stage: { element, module }`). Its answer 3: most of the view code is the workbench's, and what the draft must decide is the picture vocabulary itself, "because a Draw list does cross a seam between packages".
@@ -223,6 +229,21 @@ Leaf `AQdd7m`, revised by this draft. Blind legs are Sonnet and Haiku.
 2. **A reduced Virtual Camera, glued to a Lens Bench package.** A small scene language and a camera glue: the scene's points and shapes are traced through a lens that arrives over a typed wire from a frozen Lens package, to a film image computed on the CPU. The bar: two packages' views on one page, and a change to a radius in the lens view changes the film image. This is the stage's proof (a new application made by gluing two DSLs) and the dogfood's non-game leg.
 
 Each leg's report says how hard the view was, what the docs made it guess, and what it had to put in the element that the rule says belongs in state.
+
+## The next iteration: a view as a pure function (proposed)
+
+*Added 2026-11-29 at Ben's word ("We can add it to the draft"), after his question: interaction-heavy UI has gone best with the whole program state as one object, each interaction a pure function on it, and tests (then fuzzing) against those functions; an agent faking interactions with `sleepy` is a slow and fragile loop. Not built. [The dogfood](2026-11-29-view-contract-dogfood-findings.md) is its evidence: two of four blind pages were visibly broken while their checkers passed.*
+
+The run is already that pattern: a part's state is one checked object, a step is pure, and every interaction that matters is a logged input. The custom element is the one imperative piece, and it holds two mappings nothing can test without a browser: snapshot to pixels, and DOM gesture to event.
+
+- **A view module exports `render(snapshot)`**, a pure function that returns SVG or HTML markup. Gestures are declared in the markup as attributes: this element is the handle of Grip `<grip>` (and its index); this one sends Control `<input>` with this record.
+- **One kit shell element does the rest**: sets the markup, sizes the box from the frame's extent, keeps text and strokes in screen pixels, captures the pointer off the handle, converts to frame coordinates and dispatches the four events. The traps the first views met (a drag cut by its own previews, an unsized box, text scaled with the frame) are solved once.
+- **`check` runs the view**: it calls `render` on the snapshots of a real run in Node and fails on a throw, on malformed markup, and on an enabled Grip with no handle. An agent can read its own markup as text.
+- **A generated fuzzer**: the kit knows every Control's record seam and every Grip's range, so it can generate valid interactions for any workbench and assert that nothing traps, state checks hold, the replay matches and `render` never throws. Worth building whatever becomes of the rest.
+- **The custom element stays** as the escape hatch for Canvas and WebGL views; the shell is built on the same protocol, so this is a layer, not a second mechanism.
+- **Open:** `render` is trusted JS checked by running it, not by lowering (Bench cannot build strings); view-only state (hover, zoom, a selected tab) has no home in a pure `render`, and is a Control when it matters; the shell's size is a guess (about 100 lines).
+
+**Serves:** Lens Bench and Grotesk (SVG with handles), an FM synth's plugin face (HTML whose knobs are declared Controls), Page Layout (pages as markup).
 
 ## Rulings (Ben, 2026-11-29)
 
