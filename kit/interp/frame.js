@@ -1,6 +1,7 @@
 // The state of one run and of each kernel call in it: the shared budget, and a call's scope.
 
 import { trapError, DEFAULT_BUDGET } from "../ir/trap.js";
+import { LineTable } from "../parse/lexer.js";
 
 /** @import { Kernel, Span, TrapKind } from "../ir/ir.js" */
 /** @import { RunEnv, Value } from "./interp.js" */
@@ -56,13 +57,12 @@ export class Scope {
  */
 
 /**
- * The line of `offset` in `src`, from 1.
+ * The line of `offset` in `src`, from 1, by kit/parse's line table (every JavaScript line terminator), as emitted JS
+ * and diagnostics count lines.
  * @param {string} src @param {number} offset
  */
 export function lineOf(src, offset) {
-  let line = 1;
-  for (let i = 0; i < offset && i < src.length; i++) if (src.charCodeAt(i) === 10) line++;
-  return line;
+  return new LineTable(src).at(offset).line;
 }
 
 /**

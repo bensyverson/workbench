@@ -146,3 +146,47 @@ test("L020: changing a list the slot handed in, with the tip to copy it first", 
   const copy = lowerLayout({ breaks: "(items, width, tol) => { const mine = [...items]; mine.pop(); return [width]; }" });
   clean(copy);
 });
+
+// A list is a reference in the CPU tier, so a loop over one is narrowed (`xs[i]` present) only where nothing in its
+// body could shorten it under any name: a pop of anything, or a call handed a mutable list (the list, an alias, a
+// struct holding it). A read-only list may be a view of a mutable one, so it is held to the same rule.
+const DROP = { drop: "(ys) => { ys.pop(); return 0; }" };
+const DROP_IN = { dropIn: "(h) => { h.l.pop(); return 0; }" };
+const shortened = {
+  "an alias handed to a helper": "{ const xs = [1, 2, 3]; xs.push(4); const b = xs; let s = 0; for (let i = 0; i < xs.length; i++) { drop(b); drop(b); const v = xs[i]; s = s + v; } return [s]; }",
+  "a struct holding it handed to a helper": "{ const xs = [1, 2, 3]; xs.push(4); const h = { l: xs }; let s = 0; for (let i = 0; i < xs.length; i++) { dropIn(h); dropIn(h); const v = xs[i]; s = s + v; } return [s]; }",
+  "an alias, with the read copied": "{ const xs = [1, 2, 3]; xs.push(4); const b = xs; let s = 0; for (let i = 0; i < xs.length; i++) { drop(b); drop(b); const v = xs[i]; const w = v; s = s + w; } return [s]; }",
+  "an alias made in the body":"{ const xs = [1, 2, 3]; xs.push(4); let s = 0; for (let i = 0; i < xs.length; i++) { const b = xs; drop(b); drop(b); const v = xs[i]; s = s + v; } return [s]; }",
+};
+
+for (const [what, body] of Object.entries(shortened)) {
+  test(`a loop over a mutable list is not narrowed when its body shortens it through ${what}`, () => {
+    const low = lowerLayout({ breaks: `(items, width, tol) => ${body}`, fns: body.includes("dropIn") ? DROP_IN : DROP });
+    assert.deepEqual(codes(low), ["L003"], "the read is possibly empty");
+    const kept = lowerLayout({ breaks: `(items, width, tol) => ${body.replace("const v = xs[i];", "const v = xs[i] ?? 0;")}`, fns: body.includes("dropIn") ? DROP_IN : DROP });
+    clean(kept);
+  });
+}
+
+test("a loop over a read-only list is not narrowed when its body shortens the mutable list it is a view of", () => {
+  const low = lowerLayout({
+    breaks: "(items, width, tol) => { const xs = [1, 2, 3]; xs.push(4); const ys = [7, 8]; return [look(xs, xs), look([...ys], xs)]; }",
+    fns: { look: "(r, w) => { let s = 0; for (let i = 0; i < r.length; i++) { w.pop(); w.pop(); const v = r[i]; s = s + v; } return s; }" },
+  });
+  assert.deepEqual(codes(low), ["L003"]);
+});
+
+test("a kernel's effects include those inside a while or do…while body, as the verifier counts them (V008)", () => {
+  for (const loop of ["while (k < 3) { s = s + twice(k); k = k + 1; }", "do { s = s + twice(k); k = k + 1; } while (k < 3);"]) {
+    const low = lowerLayout({ breaks: `(items, width, tol) => { let k = 0; let s = 0; ${loop} return [s]; }`, fns: { twice: "(n) => n * 2" } });
+    clean(low);
+    const k = kernelOf(low);
+    assert.deepEqual(k.effects, ["call twice"], loop);
+    assert.deepEqual(verify(k, { tier: "cpu" }), []);
+  }
+});
+
+test("a loop over a mutable list stays narrowed when nothing in its body can shorten it", () => {
+  const low = lowerLayout({ breaks: "(items, width, tol) => { const xs = [1, 2, 3]; xs.push(4); const n = [width]; let s = 0; for (let i = 0; i < xs.length; i++) { s = s + rank(n.length) + rank(i); const v = xs[i]; s = s + v; } return [s]; }", fns: { rank: "(k) => k + 1" } });
+  clean(low);
+});

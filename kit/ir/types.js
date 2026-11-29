@@ -25,6 +25,19 @@ export function holdsGrowable(t) {
 }
 
 /**
+ * Whether `t` holds a mutable list at any depth: a value of it lets whoever is handed it change that list.
+ * @param {Type} t @returns {boolean}
+ */
+export function holdsMutable(t) {
+  if (typeof t !== "object") return false;
+  if ("list" in t) return t.mut === true || holdsMutable(t.list);
+  if ("opt" in t) return holdsMutable(t.opt);
+  if ("struct" in t) return Object.values(t.struct).some(holdsMutable);
+  if ("union" in t) return t.union.some(holdsMutable);
+  return false;
+}
+
+/**
  * A compact, readable rendering: `Mole?`, `[Spark; 24]`, `{x: f64}`, `"a"|"b"`, a dialect's
  * vector by its name (`vec2`) and a structural one by its shape (`f32x2`).
  * @param {Type} t

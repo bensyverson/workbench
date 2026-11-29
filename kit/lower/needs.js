@@ -87,17 +87,32 @@ export function paramNeeds(L, node, name, t) {
  */
 export function attempt(L, codes, fn) {
   if (!L.cpu) { fn(); return true; }
-  const mark = { diagnostics: L.diagnostics.length, locals: L.locals.length, out: L.out.length, calls: L.calls.length, emits: L.emits.length, needs: L.needs.length, temps: L.temps };
+  const at = mark(L);
   fn();
-  if (!L.diagnostics.slice(mark.diagnostics).some((d) => codes.includes(d.code))) return true;
-  L.diagnostics.length = mark.diagnostics;
-  L.locals.length = mark.locals;
-  L.out.length = mark.out;
-  L.calls.length = mark.calls;
-  L.emits.length = mark.emits;
-  L.needs.length = mark.needs;
-  L.temps = mark.temps;
+  if (!L.diagnostics.slice(at.diagnostics).some((d) => codes.includes(d.code))) return true;
+  undo(L, at);
   return false;
+}
+
+/** Where lowering stands, for `undo`. @param {Lowerer} L */
+export const mark = (L) => ({ diagnostics: L.diagnostics.length, locals: L.locals.length, out: L.out.length, calls: L.calls.length, emits: L.emits.length, needs: L.needs.length, temps: L.temps, returns: L.returns.length, bareReturns: L.bareReturns.length, presumed: new Set(L.presumed) });
+
+/**
+ * Undoes every trace of what was lowered since `at`. (State keyed by the source's nodes, such as `keptEmpty`, is the
+ * caller's to forget: a construct lowered again is lowered from the same nodes.)
+ * @param {Lowerer} L @param {ReturnType<typeof mark>} at
+ */
+export function undo(L, at) {
+  L.returns.length = at.returns;
+  L.bareReturns.length = at.bareReturns;
+  L.presumed = at.presumed;
+  L.diagnostics.length = at.diagnostics;
+  L.locals.length = at.locals;
+  L.out.length = at.out;
+  L.calls.length = at.calls;
+  L.emits.length = at.emits;
+  L.needs.length = at.needs;
+  L.temps = at.temps;
 }
 
 /**

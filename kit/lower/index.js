@@ -214,7 +214,7 @@ function collectEffects(stmts) {
     out.push(...s.effects);
     if (s.k === "if") out.push(...collectEffects(s.then), ...collectEffects(s.else));
     if (s.k === "for") out.push(...collectEffects(s.update), ...collectEffects(s.body));
-    if (s.k === "each") out.push(...collectEffects(s.body));
+    if (s.k === "each" || s.k === "while") out.push(...collectEffects(s.body));
   }
   return out;
 }

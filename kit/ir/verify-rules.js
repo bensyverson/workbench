@@ -1,7 +1,7 @@
 // The verifier's tables: which types a Kernel may hold, what each operator takes and
 // gives, and the effect verbs. A new value type or operator adds entries here.
 
-import { assignable, exactLimit, mixesNumbers, namedScalar, sameType, showType, vectorOf, GROWABLE_MAX } from "./types.js";
+import { assignable, exactLimit, mixesNumbers, namedScalar, sameType, showType, vectorOf, GROWABLE_MAX, holdsMutable } from "./types.js";
 
 /** @import { Type, Op, EffectVerb, Expr, Stmt, Coerce } from "./ir.js" */
 
@@ -286,18 +286,20 @@ function changes(stmts, name) {
 }
 
 /**
- * Whether anything in `stmts` could shorten a mutable list (the CPU tier): a `pop` anywhere, or the local `name`
- * passed whole to a call, whose callee might pop it. A push only lengthens it.
- * @param {unknown} node @param {string} name
+ * Whether anything in `node` could shorten a growable list (the CPU tier), under any name: a `pop` anywhere, or a
+ * call handed a mutable list (a list is a reference, so an alias of it, or a struct holding it, is the list itself,
+ * and the callee might pop it). A read-only list may be a view of a mutable one, so it is held to this too. A push
+ * only lengthens a list.
+ * @param {unknown} node
  * @returns {boolean}
  */
-export function mayShorten(node, name) {
-  if (Array.isArray(node)) return node.some((n) => mayShorten(n, name));
+export function mayShorten(node) {
+  if (Array.isArray(node)) return node.some(mayShorten);
   if (!node || typeof node !== "object") return false;
   const n = /** @type {Record<string, any>} */ (node);
   if (n.k === "pop") return true;
-  if ((n.k === "helper" || n.k === "method" || n.k === "call") && n.args.some((/** @type {any} */ a) => a.k === "local" && a.name === name)) return true;
-  return Object.entries(n).some(([k, v]) => k !== "t" && k !== "span" && k !== "place" && v && typeof v === "object" && mayShorten(v, name)) || (n.place ? mayShorten(n.place.recv, name) : false);
+  if ((n.k === "helper" || n.k === "method" || n.k === "call") && [...n.args, ...(n.recv ? [n.recv] : [])].some((/** @type {any} */ a) => holdsMutable(a.t))) return true;
+  return Object.entries(n).some(([k, v]) => k !== "t" && k !== "span" && k !== "place" && v && typeof v === "object" && mayShorten(v)) || (n.place ? mayShorten(n.place.recv) : false);
 }
 
 /**
@@ -312,8 +314,8 @@ export function countsTo(s) {
   const b = t.k === "op" && t.op === "lt" && t.args[0].k === "local" && t.args[0].name === s.name ? t.args[1] : null;
   if (!(b && b.k === "field" && b.name === "length" && b.of.k === "local")) return null;
   if (!(s.init.k === "num" && Number.isInteger(s.init.v) && s.init.v >= 0)) return null;
-  const mutable = typeof b.of.t === "object" && "list" in b.of.t && b.of.t.mut === true;
-  return changes(s.body, b.of.name) || (mutable && mayShorten(s.body, b.of.name)) ? null : b.of.name;
+  const growable = typeof b.of.t === "object" && "list" in b.of.t && b.of.t.grow === true;
+  return changes(s.body, b.of.name) || (growable && mayShorten(s.body)) ? null : b.of.name;
 }
 
 /**

@@ -47,6 +47,16 @@ test("growable list types: shown, joined and assigned by the draft's rules", () 
   assert.ok(!assignable(/** @type {any} */ (mut), /** @type {any} */ (eight)), "a growable list needs a capacity check to fit a max");
 });
 
+test("a loop narrowed over a growable list is refused when a call in its body is handed a mutable alias of it", () => {
+  const k = kernelOf("(items, width, tol) => { const xs = [1, 2, 3]; xs.push(4); const b = xs; let s = 0; for (let i = 0; i < xs.length; i++) { s = s + xs[i]; } return [s]; }");
+  assert.deepEqual(vcodes(k, { tier: "cpu" }), [], "narrowed while nothing shortens it");
+  const loop = /** @type {any} */ (k.body.find((s) => s.k === "for"));
+  const b = /** @type {any} */ (k.locals.find((l) => l.name === "b"));
+  loop.body.unshift({ k: "do", value: { k: "helper", name: "drop", args: [{ k: "local", name: "b", t: b.t, span: loop.span }], effects: [], t: "f64", span: loop.span }, effects: ["call drop"], span: loop.span });
+  k.effects = ["call drop", ...k.effects];
+  assert.ok(vcodes(k, { tier: "cpu" }).includes("V002"), JSON.stringify(verify(k, { tier: "cpu" })));
+});
+
 test("a trap is an Error carrying { kind, span, kernel, line }, its message naming the budget", () => {
   const e = trapError("steps", [3, 8], "k", 2, 500);
   assert.ok(e instanceof Error);

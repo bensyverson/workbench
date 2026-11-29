@@ -173,7 +173,7 @@ export function collidingNames(k, intrinsics) {
     for (const s of stmts) {
       if (s.k === "let" || s.k === "for" || s.k === "each") declared.add(s.name);
       if (s.k === "if") { walk(s.then); walk(s.else); }
-      if (s.k === "for" || s.k === "each") walk(s.body);
+      if (s.k === "for" || s.k === "each" || s.k === "while") walk(s.body);
     }
   };
   walk(k.body);

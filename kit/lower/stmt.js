@@ -6,7 +6,8 @@ import { expr, exprMaybeEmpty, keptEmpty, test, facts, check, describe } from ".
 import { assign, update } from "./assign.js";
 import { bindPattern, patternNames } from "./pattern.js";
 import { settle, clash } from "./numeric.js";
-import { attempt, changedLater, makeGrowable, pendingList } from "./needs.js";
+import { attempt, changedLater, makeGrowable, pendingList, mark, undo } from "./needs.js";
+import { mayShorten } from "../ir/verify-rules.js";
 import { loopStatement, runTimeFor, pushStatement, isPush } from "./cpu.js";
 
 /** @import * as AST from "../parse/ast.js" */
@@ -18,18 +19,6 @@ const spanOf = (n) => [n.range[0], n.range[1]];
 
 /** The tier's sentence on an L007 loop refusal: Bench's, since the CPU tier lowers such a loop instead. @param {Lowerer} L */
 const note = (L) => (L.cpu ? "" : " A loop Bench cannot bound makes this lambda CPU-only, and this slot runs Bench.");
-
-/**
- * Whether anything in a loop body could shorten the list `name`: a `pop` of anything, or the name passed to a call.
- * @param {unknown} n @param {string} name @returns {boolean}
- */
-function mayShortenAst(n, name) {
-  if (Array.isArray(n)) return n.some((x) => mayShortenAst(x, name));
-  if (!n || typeof n !== "object") return false;
-  const x = /** @type {any} */ (n);
-  if (x.type === "CallExpression" && ((x.callee.type === "MemberExpression" && !x.callee.computed && x.callee.property.name === "pop") || x.arguments.some((/** @type {any} */ a) => a.type === "Identifier" && a.name === name))) return true;
-  return Object.entries(x).some(([k, v]) => k !== "loc" && k !== "range" && mayShortenAst(v, name));
-}
 
 /**
  * @param {Lowerer} L
@@ -203,7 +192,7 @@ function ifStatement(L, testNode, consequent, alternate, span) {
  * @param {Lowerer} L
  * @param {AST.ForStatement} node
  */
-function forStatement(L, node) {
+function forStatement(L, node, narrow = true) {
   const tip = L.environment.tips?.loopBound ?? "Count with for (let i = 0; i < n; i++), starting from an integer, where n is a constant, a list's length or a member its Dialect declares a size, and leave i alone in the body.";
   const init = node.init;
   const d = init?.type === "VariableDeclaration" && init.kind === "let" && init.declarations.length === 1 ? init.declarations[0] : null;
@@ -222,6 +211,8 @@ function forStatement(L, node) {
   if (!d || !i || !boundNode || !counts || !t || !u) { L.error("L007", node, `This loop's bound cannot be checked.${note(L)}`, tip); return; }
   const writer = findWrite(node.body, i);
   if (writer) { L.error("L007", writer, `The loop body changes '${i}', so its bound cannot be checked.${note(L)}`, tip); return; }
+  const at = mark(L);
+  let shortens = false;
   L.scoped(() => {
     const counter = L.environment.numberType ?? "f64";
     const start = check(L, /** @type {AST.Expression} */ (d.init), counter, `'${i}'`);
@@ -241,12 +232,30 @@ function forStatement(L, node) {
       return;
     }
     const step = L.capture(() => effect(L, u)).stmts;
-    const list = narrowsTo(node, start, cond);
+    const list = narrow ? narrowsTo(node, start, cond) : null;
     if (list) L.countsTo.set(name, list);
     const body = L.capture(() => statement(L, node.body)).stmts;
     L.countsTo.delete(name);
-    L.emit({ k: "for", name, init: start, test: cond, update: step, body, bound, span: spanOf(node) });
+    // A growable list (the CPU tier) is a reference, so whether the body could shorten it under another name (an
+    // alias, a struct holding it) is read from the lowered body, by the verifier's own rule; if it could, the loop is
+    // lowered again without the narrowing. A body with errors fails the lambda either way, and keeps them as found.
+    const of = cond.k === "op" ? cond.args[1] : null;
+    shortens = list !== null && L.diagnostics.length === at.diagnostics && of?.k === "field" && typeof of.of.t === "object" && "list" in of.of.t && of.of.t.grow === true && mayShorten(body);
+    if (!shortens) L.emit({ k: "for", name, init: start, test: cond, update: step, body, bound, span: spanOf(node) });
   });
+  if (shortens) {
+    undo(L, at);
+    forgetKept(node.body);
+    forStatement(L, node, false);
+  }
+}
+
+/** Forgets the loop-index reads under `n` that a narrowed lowering of it marked (`keptEmpty`). @param {unknown} n */
+function forgetKept(n) {
+  if (Array.isArray(n)) { n.forEach(forgetKept); return; }
+  if (!n || typeof n !== "object") return;
+  keptEmpty.delete(/** @type {AST.Node} */ (n));
+  for (const [k, v] of Object.entries(n)) if (k !== "loc" && k !== "range") forgetKept(v);
 }
 
 /**
@@ -263,9 +272,7 @@ function narrowsTo(node, start, cond) {
   const listNode = node.test?.type === "BinaryExpression" && node.test.right.type === "MemberExpression" ? node.test.right.object : null;
   if (!(b && b.k === "field" && b.name === "length" && b.of.k === "local" && listNode?.type === "Identifier")) return null;
   if (!(start.k === "num" && Number.isInteger(start.v) && start.v >= 0)) return null;
-  // A mutable list (the CPU tier) is only narrowed where nothing in the body could shorten it, as the verifier holds.
-  const mutable = typeof b.of.t === "object" && "list" in b.of.t && b.of.t.mut === true;
-  return findWrite(node.body, listNode.name) || (mutable && mayShortenAst(node.body, listNode.name)) ? null : b.of.name;
+  return findWrite(node.body, listNode.name) ? null : b.of.name;
 }
 
 /**

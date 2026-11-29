@@ -97,6 +97,23 @@ test("on success the step and cell counts agree, for breakLines over several par
   }
 });
 
+test("a trap's line agrees in both whatever ends the source's lines (\\n, \\r\\n, \\r, U+2028)", () => {
+  for (const nl of ["\n", "\r\n", "\r", " "]) {
+    const b = both(`(items, width, tol) => {${nl}  let k = 0;${nl}  while (k >= 0) {${nl}    k = k + 1;${nl}  }${nl}  return [k];${nl}}`);
+    const a = trapOf(() => b.interp(ARGS, { steps: 50 }));
+    assert.equal(a.line, 3, JSON.stringify(nl));
+    assert.deepEqual(trapOf(() => b.js(ARGS, { steps: 50 })), a);
+  }
+});
+
+test("a local declared in a while body with a name the emitted code owns ($step, $arr) is renamed, as in a for body", () => {
+  for (const loop of ["let k = 0; while (k < 3) { BODY k = k + 1; }", "for (let k = 0; k < 3; k++) { BODY }"]) {
+    const b = both(`(items, width, tol) => { let s = 0; ${loop.replace("BODY", "const $step = k * 2; const $arr = [1]; s = s + $step + $arr[0];")} return [s]; }`);
+    assert.deepEqual(b.js(ARGS), b.interp(ARGS), loop);
+    assert.deepEqual(b.interp(ARGS).value, [9]);
+  }
+});
+
 test("each entry call starts its counts afresh", () => {
   const b = both("(items, width, tol) => { const xs = []; let k = 0; while (k < width) { xs.push(k); k = k + 1; } return xs; }");
   const first = b.js([ARGS[0], 50, 0], { cells: 60 });

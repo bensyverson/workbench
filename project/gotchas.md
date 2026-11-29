@@ -81,3 +81,7 @@ reviewer-ledger-87 kept its probes under its worktree's `local/` (gitignored, as
 ## 2026-11-29: a worktree agent cannot run `sleepy eval`, so read a page result from the DOM
 
 In leaf `lPtAgG` the worktree isolation refused `sleepy eval --session <s> --file <probe.js>` ("runs a string through eval, which can't be verified to stay inside the worktree"), whatever the file held, and a `python3 - <<EOF` edit script was refused as too complex while plain `python3 <file>` ran. Have the page write its result into an element and read it with `sleepy query --session <s> --selector '#<id>' --format text` (scripts/cpu-depth/page.html does), and write edit scripts to the scratch directory before running them. `sleepy` itself needs the sandbox off.
+
+## 2026-11-29: lowering a construct twice from the same AST leaks the AST-keyed state
+
+kit/lower keeps some facts keyed by source nodes, outside the Lowerer marks `mark`/`undo` (kit/lower/needs.js) reset: `keptEmpty` and `refusedChains` (WeakSets in expr.js), `handleRefused` (by range), and a pending empty list binding that a first push retypes. A second lowering of the same node then sees the first one's narrowing or dedupe: reviewer-tier1-92's relowered loop kept `const v = xs[i]` narrowed until `forgetKept` cleared `keptEmpty` under it, and a copy `const w = v` stayed narrowed until `undo` restored `L.presumed`. Relower only an error-free attempt (the dedupe sets grow only beside an error), and forget every node-keyed fact under the construct.
