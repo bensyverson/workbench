@@ -4,14 +4,25 @@
 
 *Rulings relied on, each read as standing on this date. [The spike's](2026-11-29-workbench-as-a-dialect-spike.md) 4 (one file per workbench), 5 (a part's name is an identifier), 6 (nesting parked), 7 (`compose()` retires), 8 (the Definition API hosts a language whose values are Programs) and 10 (the page is a tree); its 3 is superseded by its 8. The stage 2 draft's rulings of session 17: holding is not composing; the call form is parked; `$` answers the returned Program's params only; the holder's record keeps a held Program's name and Dialect, not its record; `program("<ns>", { dialect })` is added.*
 
+> **Revised from the paper dogfood, 2026-11-29 (session 17).** Six blind legs wrote against "The draft API" below ([the findings](2026-11-29-holder-dogfood-findings.md)). All six wrote members, `.wireEach` or `declared` as drafted; none fell back to fixed ports, names in text or a record. What changes, by the reviewer, each open to Ben's overruling. Every changed line of "The draft API" carries *(revised)*; the recommendations and the clients are as first written, except the notes on recommendations 2 and 4.
+>
+> - **The kit fills a default in a record pushed to a `to` member; the holder's runtime does not.** The draft said the runtime must "fill a field they left out from its `default`". A runtime gets no `ctx.programs`, so it could not: one leg made its author write every default, the other left the fill to the wire against the draft. This changes recommendation 2's consequence, not its design: a member's seam is still the input's.
+> - **`.leave(<member>)` is added beside `.wireEach`** (recommendation 4). The draft's way to deliver nothing from one member was "write every other wire and no `.wireEach`". Both workbench legs rejected it, separately, and added this call with this name: the short form was lost exactly when one thing is dropped, and "the omission looks the same as forgetting". It is a stated line, so it is on the side of Ben's ruling.
+> - **A `to` member that no `.wire`, no `.wireEach` and no `.leave` covers is an error, where it was a warning.** With `.leave` there is a way to say "on purpose", so silence can be refused. Four legs wanted the error; the tasks asked them to refuse it, so this is the change Ben should look at first.
+> - **A `to` family is for Event inputs.** The handle places of its namespace take `kind: "event"`. One leg sent a value input through a `to` family and nothing in the draft refused it; another wanted to and correctly could not. A value output per named value input stays unbuilt: two legs asked.
+> - **A field in `ctx.programs` has `options` when its type is an enum.** Three legs guessed how `type` is spelled and two split an enum on `|` by hand.
+> - **What a check may list is said**: `Object.keys` of `ctx.programs`, of a side and of `members`; and a key a port may lack (`fields`, `default`, `options`, `family`) is tested with `in`. Three legs guessed.
+> - **Said, where the draft was silent**: the order of `.wire`, `.wireEach` and `.leave` does not matter; a family handle's record form; a `to` member that names a member of an input family; a Program with a required input, built alone, builds and checks and does not run.
+> - **Not changed, for Ben**: option (g), one call that wires an input family, met its own bar thinly (one leg called three face wires a gap; the other called them acceptable). And nothing says how a language's own slots become the kit's wires: both workbench legs wrote a Grammar that cannot run. That is stage 3's.
+
 **The ruling this draft works inside**, Ben's words: "B sounds like it's trying to do something magic/automatic, but the pitfall is that unless we give the user control, you're stuck with the automatic behavior. A sounds like the right call for now." So nothing here wires or runs because of what a holder holds. The one thing that saves writing is a call the author states, and each use of it can be replaced by the wires it stands for.
 
 ## The recommendation
 
 1. **A port may have members: one port per name the Program declares.** A Dialect still declares its ports once. What varies with the Program is declared as a function of the Program, as a frame's `extent(record)`, a Dialect's `edges(record)` and a Draw output's `max: (record) => <n>` already are. `<port>: { each: "<ns>", seam, note }` is one port per name in a namespace of the Grammar. It serves inputs and outputs alike. A member's handle is `<part>.out.<port>.<member>`.
-2. **An output per input the Program names: `<port>: { to: "<ns>", note }`.** One Event output for each input of a held Program that the holder's Program names with a handle. The member is named `<part>.<input>`, and its seam is that input's seam. This is how the routing a holder already states (`.trigger("<shape>", <part>.in.<port>, { … })`) becomes an output, with nothing written twice in the holder.
+2. **An output per input the Program names: `<port>: { to: "<ns>", note }`.** One Event output for each input of a held Program that the holder's Program names with a handle. The member is named `<part>.<input>`, and its seam is that input's seam. This is how the routing a holder already states (`.trigger("<shape>", <part>.in.<port>, { … })`) becomes an output, with nothing written twice in the holder. *(Revised from the dogfood: the family is for Event inputs, and the kit fills a field's default; see the block at the top.)*
 3. **The holder still composes nothing.** Its runtime pushes records into its own output. No wire exists until a workbench Program writes one. A workbench Program writes each wire, `.wire(<holder>.out.<port>.<part>.<input>, <part>.in.<input>)`, and may send a member somewhere other than the input it is named for.
-4. **One stated call wires a `to` family: `.wireEach(<holder>.out.<port>)`.** It is the workbench language's own slot. It stands for exactly one `.wire` per member the Program does not wire by hand, each from the member to the input it names. It is never implied: without it, or the wires, nothing is delivered, and the kit warns.
+4. **One stated call wires a `to` family: `.wireEach(<holder>.out.<port>)`.** It is the workbench language's own slot. It stands for exactly one `.wire` per member the Program does not wire by hand, each from the member to the input it names. It is never implied: without it, or the wires, nothing is delivered, and the kit warns. *(Revised from the dogfood: `.leave(<member>)` is added, and a member that no line covers is an error, not a warning; see the block at the top.)*
 5. **A held Program publishes what a check may read as an output known when it is built: `<port>: { seam, declared: (record) => <value>, note }`.** A check reads it as `ctx.programs.<part>.out.<port>.value`. It is a port, so it has a seam, a note, a handle, a did-you-mean and a line in the generated reference, and a workbench may wire it like any value output.
 6. **`record` leaves `ctx.programs`.** A holder reads what the held language offers and never its record. A name the held Program does not offer throws, with the names it has. A wrong guess can no longer pass silently.
 7. **Page Layout reads a font two ways, and never holds its record.** What the layout's check needs when the file is built (does this face declare weight 700?) is a declared output. What the layout's runtime needs to set a line (advance widths, ascent, x-height) is a value output of the font, wired by the workbench Program into the layout's input for that face: `<layout>.in.<port>.<face>`, a family by recommendation 1.
@@ -352,7 +363,8 @@ ports: { out: { <port3>: { to: "<ns>", note: "<what is sent>" } } },
 ```
 
 - **`to: "<ns>"`** names a `program("<ns>")` namespace of your Grammar. Your Program gets one Event output for each distinct input, of a Program held in `<ns>`, that it names with a handle anywhere in its arguments. The member's name is `<part>.<input>`.
-- **A member's seam is the seam of the input it names.** You write no `seam`. What your runtime pushes must be a whole record of that input: check what your Program's author wrote against `ctx.programs.<part>.in.<input>.fields` (below), and fill a field they left out from its `default`.
+- **It is for Event inputs.** *(revised)* Every `handle("in", { of: "<ns>" })` place of a `to` namespace takes `kind: "event"` (D031 if one does not). To set a value input of a held Program from yours is not built: report a need for it.
+- **A member's seam is the seam of the input it names.** You write no `seam`. *(revised)* Check what your Program's author wrote against `ctx.programs.<part>.in.<input>.fields` (below): every key is a field, and every field with no `default` is given. Your runtime pushes what they wrote. The kit fills a field they left out from that input's `default`, as a wire does for any producer that lacks a field (API.md ▸ Seams); your runtime cannot read another Program's defaults and need not.
 - **Its handle** is `<part2>.out.<port3>.<part>.<input>`, where `<part2>` is your Program. Its record form has `member: "<part>.<input>"`.
 - **Naming an input sends nothing.** Your language declares an output and your runtime pushes into it. A record reaches the input only when a workbench Program wires the member (next).
 - Two calls that name one input share one member. A Program that names no input has no member.
@@ -375,8 +387,16 @@ One call stands for the wires of a whole `to` family:
   .wireEach(<part2>.out.<port3>)                // or .wireEach(<part2>.out.<port3>, { <wire options> })
 ```
 
-- **`.wireEach(<family>)` is exactly these wires**: for each member of the family that no `.wire` of this Program starts from, `.wire(<member>, <the input it names>, { <wire options> })`. The plan prints each. Nothing else is implied by it, and nothing is wired without it.
-- **To treat one member differently, write its `.wire`.** `.wireEach` then leaves that member alone. To send nothing from a member, write every other wire and no `.wireEach`.
+- **`.wireEach(<family>)` is exactly these wires**: for each member of the family that no `.wire` of this Program starts from *(revised)* and no `.leave` names, `.wire(<member>, <the input it names>, { <wire options> })`. The plan prints each. Nothing else is implied by it, and nothing is wired without it.
+- **To treat one member differently, write its `.wire`.** `.wireEach` then leaves that member alone. Its options are its own: it takes none from `.wireEach`.
+- **To deliver nothing from one member, say so** *(revised; the first draft had "write every other wire and no `.wireEach`")*:
+
+```js
+  .leave(<part2>.out.<port3>.<part>.<input>)    // this member goes nowhere, on purpose
+```
+
+- **Every member of a `to` family is covered by a line**: its own `.wire`, a `.wireEach` of its family, or a `.leave`. A member no line covers is refused, with the three lines that would cover it. A member both wired and left is refused. *(revised: it was a warning)*
+- **The order of `.wire`, `.wireEach` and `.leave` does not matter.** *(revised: it was not said)*
 - It takes a `to` family only. An `each` family names no inputs, so each of its wires is written.
 - **Every Program a member names must be a part of this workbench Program** (the same value, handed to `.part`). A Program may be held by several Programs of one file; it is built once.
 
@@ -410,7 +430,11 @@ check(record, ctx) {
 
 - **There is no `record`.** A check reads what the held Program's language offers: its ports as data, and the values of its `declared` outputs.
 - **A name the Program does not have is refused, never `undefined`.** `ctx.programs.<part>.out.<wrong name>`, a member the family lacks, or `.value` of an output that is not `declared`, stops the check with a diagnostic at your Grammar that lists the names there are. Do not guard a read with `?.` or `??`.
-- A language that wires (a workbench language) reads a family's `members` to do what `.wireEach` means.
+- **What you may list** *(revised: it was not said)*: `Object.keys(ctx.programs)`, `Object.keys` of a side (`<p>.out`) and of a family's `members`. A key that only some ports have (`fields`, `members`, `value`, a field's `default` or `options`) is tested with `in`: `"fields" in <port>`. Only a read by a name that is not there is refused.
+- **A field** *(revised)* is `{ type: "<the seam type as text>", default?, options? }`. `options` is the list of values when the type is an enum (`'<a>' | '<b>'`): check against it and do not split `type`.
+- **A family handle's record form** *(revised: it was not said)* is `{ part, side, name, family: true }`. A `to` member's `to` is `{ part, side: "in", name }`, with `member` too when the input it names is a member of an input family.
+- A language that wires (a workbench language) reads a family's `members` to do what `.wireEach` means. How such a language's own slots become the kit's wires is not in this draft: until it is designed, the calls of "What a workbench Program writes" are the kit's.
+- **A Program with a `required` input, built alone** *(revised: it was not said)*, builds and is checked, and does not run: a required input is refused (S113) only in a workbench Program that holds the Program and does not feed it.
 
 ### In a runtime
 
@@ -438,7 +462,9 @@ events: { out: { <port1>: <max>, <port3>: <max> }, in: { <port5>: <max> } },   /
 | A family where a port is taken, or a member where a family is taken | B004, naming what the place takes |
 | A read in a check of a name `ctx.programs` does not have | a D code of its own, at your Grammar |
 | A wire's two ends that do not fit; an input wired twice; a required member no wire feeds; a queue that can overflow | the wire's usual S codes (S2xx, S112, S113, S116), per member |
-| A `to` member that no wire and no `.wireEach` carries anywhere | a warning with an S code of its own: what the holder's Program says is sent is not delivered |
+| A `to` member that no `.wire`, no `.wireEach` and no `.leave` covers *(revised: it was a warning)* | an S code of its own: what the holder's Program says is sent is neither delivered nor left, with the lines that would cover it |
+| A member both wired and left; `.leave` of something that is not a member of a `to` family *(revised)* | S codes of their own, and B004 |
+| A `handle("in", { of })` place of a `to` namespace without `kind: "event"` *(revised)* | D031 |
 | `.wireEach` of a family with no member | a warning with an S code of its own: it wires nothing |
 | `.wireEach` of an `each` family, or naming a Program that is not a part | B004 and B003, as a wire's end is |
 | A push to `events.<port>.<name>` where `<name>` is no member | an N code, as a push past the max is |
@@ -449,7 +475,8 @@ Where your language needed a port per declared thing, and whether `each` or `to`
 
 ## What I did not verify
 
-- **Nothing in "The draft API" has been built or given to an agent.** The paper dogfood is the integrator's (criterion `4X3`).
+- **Nothing in "The draft API" has been built.** It was given to six blind agents on paper ([the findings](2026-11-29-holder-dogfood-findings.md)); the lines marked *(revised)* were written after and have been given to none.
+- **That the kit can fill a default into a record pushed to a `to` member** (the revision). Today a wire fills a consumer's default for a producer whose seam lacks the field (`kit/API.md` ▸ Seams); a `to` member's seam has the field, so this is a new rule for kit/run or the wire, not read in either.
 - **`ctx.programs`, `program()` and `handle()` are themselves unbuilt.** This draft stands on the stage 2 draft's API as written, including the port-as-data form from its revision block.
 - **That a Program may be handed to two holders in one file** (the Sequencer's `.voice(lead)` and the workbench's `.part(lead)`). The stage 2 draft's client (b) says so in prose; its API section does not, and no probe can run it. Both clients here depend on it.
 - **What a check that throws does today.** Recommendation 6 has a strict `ctx.programs` stop the check with a diagnostic; I did not read how `kit/define/grammar.js` treats a throw inside `check`.
