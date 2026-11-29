@@ -7,6 +7,8 @@
 #            kit (the language is built with the kit: its documentation, a task, rules and check.sh; kit-arm/)
 #   <model>  sonnet or haiku (never opus: the dogfood tiers)
 #   PROBE_BUDGET  the leg's spending cap in dollars (claude's --max-budget-usd; default 5, 15 for kit)
+#   PROBE_TASK    kit arm only: another task of kit-arm/ in place of task.md, by its suffix (sheet: task-sheet.md, a
+#                 language that is not a workbench); the record is then runs/<date>-kit-<task>-<model>/
 #   PROBE_SETUP_ONLY  when 1, set the directory up and stop before starting the agent
 # Records runs/<date>-<arm>-<model>/: DESIGN.md, REPORT.md, examples/, REPLY.md (the closing reply),
 # transcript.jsonl.gz, stderr.txt, wall.txt (start and end, epoch seconds).
@@ -38,7 +40,10 @@ if [ "$ARM" = kit ]; then
     cp "$REPO/kit/$f" "$DIR/docs/kit/$f"
   done
   cp "$REPO"/kit/docs/*.md "$DIR/docs/kit/docs/"
-  cp "$HERE/kit-arm/task.md" "$HERE/kit-arm/rules.md" "$DIR/"
+  TASKFILE="$HERE/kit-arm/task${PROBE_TASK:+-$PROBE_TASK}.md"
+  [ -f "$TASKFILE" ] || { echo "run.sh: no task $TASKFILE" >&2; exit 2; }
+  cp "$TASKFILE" "$DIR/task.md"
+  cp "$HERE/kit-arm/rules.md" "$DIR/"
   {
     echo '#!/bin/sh'
     echo '# Checks your folder (client.dialect.js, client.grammar.js, examples/); exits 1 on a violation. Takes no argument.'
@@ -67,9 +72,10 @@ claude -p "$(cat "$OUT/brief.txt")" --model "$MODEL" --output-format stream-json
   --max-budget-usd "$BUDGET" \
   > "$OUT/transcript.jsonl" 2> "$OUT/stderr.txt" || status=$?
 date +%s >> "$OUT/wall.txt"
-RUN="$HERE/runs/$(date +%Y-%m-%d)-$ARM-$MODEL"
+LEG="$ARM${PROBE_TASK:+-$PROBE_TASK}-$MODEL"
+RUN="$HERE/runs/$(date +%Y-%m-%d)-$LEG"
 n=2
-while [ -e "$RUN" ]; do RUN="$HERE/runs/$(date +%Y-%m-%d)-$ARM-$MODEL-$n"; n=$((n + 1)); done
+while [ -e "$RUN" ]; do RUN="$HERE/runs/$(date +%Y-%m-%d)-$LEG-$n"; n=$((n + 1)); done
 mkdir -p "$RUN"
 cp -R "$DIR"/. "$RUN"/
 rm -rf "$RUN/docs" "$RUN/check.sh"

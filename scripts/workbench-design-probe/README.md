@@ -10,7 +10,7 @@ It is a probe, not a trial: only the `kit` arm has a checker, and no arm has a p
 scripts/workbench-design-probe/run.sh <fresh absolute dir outside the repo> <free | js | fluent | kit> <sonnet | haiku | fable>
 ```
 
-`PROBE_BUDGET` caps the spend in dollars (default 5; 15 for `kit`). `PROBE_SETUP_ONLY=1` sets the folder up and starts no agent. The leg is recorded under `runs/<date>-<arm>-<model>/`. Never Opus (the launcher refuses it).
+`PROBE_TASK=sheet` gives a `kit` leg `kit-arm/task-sheet.md` in place of the workbench task: a language for a printed sheet of nested boxes, the leg that is not a workbench (the stage 1 dogfood, leaf `7DHAxL`). `PROBE_BUDGET` caps the spend in dollars (default 5; 15 for `kit`). `PROBE_SETUP_ONLY=1` sets the folder up and starts no agent. The leg is recorded under `runs/<date>-<arm>-<model>/`. Never Opus (the launcher refuses it).
 
 ## The four arms
 
