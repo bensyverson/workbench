@@ -23,7 +23,7 @@ It is a **paper trial**: `Draw` does not exist in the kit, so the checker emulat
 | `massaged/2026-11-26-compose/`, `test/accept.test.js` | the compose leg's hand-in massaged to the rulings, and its acceptance run on the real kit (below) |
 | `runs/2026-11-26/{maze,particles,compose}/` | the three recorded legs: hand-in, `REPORT.md` (the leg's own), `REPLY.md` (its closing reply, saved by the integrator), checker log, gzipped transcript |
 
-`fixtures/` and `runs/` import `kit/define` by its bare name, so they are excluded from `tsconfig.json` and kept out of `test/` ([project/gotchas.md](../../project/gotchas.md)).
+`fixtures/` and `runs/` import `kit/define` by its bare name, so they are excluded from `tsconfig.json` and kept out of `test/` ([the define-trial Traps](../define-trial/README.md#traps)).
 
 ## Running the trial
 

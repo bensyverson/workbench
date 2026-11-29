@@ -18,7 +18,7 @@ Review baseline: 2026-11-23T15:00:00-06:00
 | Before building a language with the kit, or changing what such an agent reads | [kit/START.md](kit/START.md) and [kit/API.md](kit/API.md) |
 | Before changing or calling a kit module | `kit/<module>/README.md`: its API, invariants, diagnostic codes and Traps |
 | Before running or changing an analysis or trial tool | `scripts/<tool>/README.md`: its usage, records and Traps |
-| Until its entries move to their folders' Traps | [project/gotchas.md](project/gotchas.md): read it at the start of a work session, and name it in every subagent brief |
+| Before working in a worktree, or integrating a subagent's branch | [project/README.md](project/README.md): its Traps |
 
 ## Local rulings
 

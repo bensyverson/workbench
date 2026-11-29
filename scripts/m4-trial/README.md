@@ -19,7 +19,7 @@ Modeled on the draw-list trial ([scripts/draw-trial](../draw-trial/README.md)): 
 | `runs/<date>/{game,score,compose}/` | the recorded legs: hand-in, `REPORT.md` (the leg's own), `REPLY.md` (its closing reply, saved by the integrator), `log.jsonl`, gzipped transcript (`node scripts/draw-trial/record.js <leg-dir> <record-dir>` copies them) |
 | `screenshot.png` | the compose leg's hand-in on the workbench page (WebKit, headless, `sleepy shot` with a key-hold script injected) |
 
-`runs/` imports `kit/define` and `kit/compose` by their bare names, so it is excluded from `tsconfig.json` and kept out of `test/` ([project/gotchas.md](../../project/gotchas.md)).
+`runs/` imports `kit/define` and `kit/compose` by their bare names, so it is excluded from `tsconfig.json` and kept out of `test/` ([the define-trial Traps](../define-trial/README.md#traps)).
 
 ## The checks
 
@@ -95,3 +95,7 @@ Each leg was clean at its first check (11, 12 and 14 turns; 48, 49 and 69 s; $0.
 | `test/check.test.js` | +6 / −1 | the T006 case also drops the copied maze's pad Control (it would no longer fit the changed input, U016); the T022 case expects the kit's new S120 warning |
 
 The massaged runs are every run a test loads: 2026-11-26 game-run1, game-run2, score, compose; 2026-11-27-layer leg1 to leg3; 2026-11-27-layer-rerun sonnet and haiku; 2026-11-27 anchor-layer-sonnet and -haiku; 2026-11-27-tests game-3, score-1, score-2. The edits were made by `controlsMassage` (scripts/seams-trial/real.js). The size is the finding: every game hand-in relied on the kit's pad and had to gain a 7-line declaration; nothing else in them changed.
+
+## Traps
+
+- **A blind `claude -p` leg that `cat`s a long document reads it back from `~/.claude/.../tool-results`, outside its folder, breaking "read nothing outside"** → tell the leg in its brief to read long documents with the Read tool by offset. (confirmed 2026-11-26)

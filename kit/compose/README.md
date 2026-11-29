@@ -330,3 +330,7 @@ Not designed here; each is where the anchor would touch a gap the feasibility fi
 ### The dogfood
 
 **Done 2026-11-27** (leaf `wCDTzk`; [findings](../../project/2026-11-27-anchor-dogfood-findings.md)): a Sonnet and a Haiku composer placed the M4 panel, and a Haiku leg placed a legend and a label on paper. Result: `min` on y read as the top in every leg (no compass words); the inset sign was right at a `max` side and a `min` side in both paper runs (the panel legs wrote no inset); the computed offset for the panel equals the hand offset; and the Haiku paper leg (both runs) and the Sonnet panel leg asked for separate anchors, which the anchor now has as the pair `{ from, to }`. Still to try now that it is built: the pair form, in a blind leg.
+
+## Traps
+
+- **`npm test` fails after this README repeats the heading of the Layers subsection the M4 trial strips** → `scripts/m4-trial/test/layer.test.js` asserts a leg's copy lacks it; never quote that heading elsewhere, and add the heading of any new section holding the trial answer to `scripts/m4-trial/layer-docs.js`. (confirmed 2026-11-27)

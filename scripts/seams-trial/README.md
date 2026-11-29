@@ -33,7 +33,7 @@ The first relay (2026-11-25, leaf `cDqmIK`, [the findings](../../project/2026-11
 | `runs/2026-11-26-placeholder/` | the placeholder packet's two relays (C on Sonnet 5.5, D on Haiku 5.5), six legs: report, checker log (no integrator line), gzipped transcript, hand-in |
 | `runs/2026-11-26-runtime/` | the runtime relay's two relays on the second pairing (E on Sonnet 5.5, F on Haiku 5.5), six legs: report, checker log (no integrator line), gzipped transcript, hand-in |
 
-`fixtures/` and `runs/` hold candidate code that imports `kit/define` by its bare name, so they are excluded from `tsconfig.json` and kept out of `test/` ([project/gotchas.md](../../project/gotchas.md)).
+`fixtures/` and `runs/` hold candidate code that imports `kit/define` by its bare name, so they are excluded from `tsconfig.json` and kept out of `test/` ([the define-trial Traps](../define-trial/README.md#traps)).
 
 ### What writing the reference hand-ins found
 

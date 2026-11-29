@@ -28,7 +28,7 @@ COMPOSE_TRIAL_LOG=/Users/ben/git/workbench/local/compose-trial/agent-x/log.jsonl
 
 Before dispatching, run `node scripts/compose-trial/check.js scripts/compose-trial/fixtures/valid` (it must print `no violations`), so a broken checker is not measured as the agents' difficulty.
 
-Each agent must start from a context that holds none of our design. Per [project/gotchas.md](../../project/gotchas.md), a subagent launched from this session inherits `AGENTS.md`, which names the kit's parts but not the composition draft; that is acceptable for this trial (the draft is new). If a cleaner start is wanted, run each as `claude -p --model <model>` from its directory with the brief as the prompt.
+Each agent must start from a context that holds none of our design. Per [the define-trial Traps](../define-trial/README.md#traps), a subagent launched from this session inherits `AGENTS.md`, which names the kit's parts but not the composition draft; that is acceptable for this trial (the draft is new). If a cleaner start is wanted, run each as `claude -p --model <model>` from its directory with the brief as the prompt.
 
 ## The brief
 
@@ -55,7 +55,7 @@ Give each agent this text, with `<DIR>` replaced by its directory's absolute pat
 
 For each agent, after it reports:
 
-1. Copy its `program.js`, `lib/`, `REPORT.md` and `log.jsonl` into `scripts/compose-trial/runs/2026-11-24/agent-x/`, replacing the `.gitkeep` there. If the trial runs on another day, rename the directory to that date and update the links that name it. If an agent returned its report as text anyway, save it as `REPORT.md` and mark it as saved by the integrator ([project/gotchas.md](../../project/gotchas.md)).
+1. Copy its `program.js`, `lib/`, `REPORT.md` and `log.jsonl` into `scripts/compose-trial/runs/2026-11-24/agent-x/`, replacing the `.gitkeep` there. If the trial runs on another day, rename the directory to that date and update the links that name it. If an agent returned its report as text anyway, save it as `REPORT.md` and mark it as saved by the integrator ([the define-trial Traps](../define-trial/README.md#traps)).
 2. Record from the harness's usage report: tokens, tool calls, time. From `log.jsonl`: checker runs and the first clean run (`node -e` over the file, counting lines and `"ok":true`).
 3. Run the checker once more over the recorded copy and keep its output.
 4. **Review each program by hand** against the leaf's questions: did cross-part values go through `out` (not internals), did signal-dependent arguments become lambdas, did frames cross through a named conversion, and which side converted? Count, per hand-in, what a seam check caught (from the log: each S-code the agent hit and then fixed), what the checker could not see (a `// GAP:`, a wrong conversion that arithmetic hid, a cycle that would not converge), and how much the final program needed changing to be correct: that is the massage figure the AGENTS.md ruling asks for.

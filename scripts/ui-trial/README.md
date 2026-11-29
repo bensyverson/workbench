@@ -18,7 +18,7 @@ The dogfood trial of the draft kit UI DSL (M4, leaf `vp27OC`): fresh agents get 
 | `fixtures/valid/` | the passing hand-ins: `particles.ui.js` with its `particles-field.js` element, and `maze.ui.js`; the tests copy them beside their package and derive one failing hand-in per case by a small edit |
 | `test/` | the checker's tests, and the directory guard of this `run.sh` and the H5 one (in `npm test`) |
 
-`fixtures/`, `packages/` and `runs/` hold candidate code (it imports `kit/define`, which only the checker's hook supplies), so they are excluded from `tsconfig.json` and kept out of `test/` ([project/gotchas.md](../../project/gotchas.md)).
+`fixtures/`, `packages/` and `runs/` hold candidate code (it imports `kit/define`, which only the checker's hook supplies), so they are excluded from `tsconfig.json` and kept out of `test/` ([the define-trial Traps](../define-trial/README.md#traps)).
 
 ## Usage
 

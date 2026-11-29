@@ -15,7 +15,7 @@ The dogfood trial of the Dialect package format (M4; the format is [the package 
 | `fixtures/valid/{particles,maze}/` | both packages built correctly by hand, hashed with `scripts/pkg/hash.js`; particles' `refusals/r01.js` to `r06.js` are listed in its `refusals` with the codes of their `// REFUSED:` lines |
 | `test/` | the checker's tests (a failing copy of a fixture per K code, the CLI, the log) and the guard of `run.sh` |
 
-`fixtures/` holds candidate code (it imports `kit/define`, which only the checker's hook supplies), so it is excluded from `tsconfig.json` and kept out of `test/` ([project/gotchas.md](../../project/gotchas.md)); so is `runs/`.
+`fixtures/` holds candidate code (it imports `kit/define`, which only the checker's hook supplies), so it is excluded from `tsconfig.json` and kept out of `test/` ([the define-trial Traps](../define-trial/README.md#traps)); so is `runs/`.
 
 ## Usage
 

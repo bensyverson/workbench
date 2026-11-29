@@ -53,4 +53,9 @@ On the real kit, the trial-4 hand-ins (`runs/2026-11-25-trial-4/agent-{a,b,c}`) 
 
 ## Running a trial
 
-Give each agent a private directory holding copies of `docs/api-draft.md`, `docs/rules.md` and [the Dream Code](../../project/2026-11-24-data-tools-dream-code.md) as `dream-code.md`, and a `check.sh` that runs the checker with `DEFINE_TRIAL_LOG` set. Tell it to read nothing else in the repository, and to write `REPORT.md` with a shell heredoc if its Write is refused ([project/gotchas.md](../../project/gotchas.md)). Record per agent the model, what it guessed, what it asked for, its difficulty score, and how much its output needed changing to comply. `trial-2-briefs.md` has trial 2's setup and brief word for word.
+Give each agent a private directory holding copies of `docs/api-draft.md`, `docs/rules.md` and [the Dream Code](../../project/2026-11-24-data-tools-dream-code.md) as `dream-code.md`, and a `check.sh` that runs the checker with `DEFINE_TRIAL_LOG` set. Tell it to read nothing else in the repository, and to write `REPORT.md` with a shell heredoc if its Write is refused ([the define-trial Traps](../define-trial/README.md#traps)). Record per agent the model, what it guessed, what it asked for, its difficulty score, and how much its output needed changing to comply. `trial-2-briefs.md` has trial 2's setup and brief word for word.
+
+## Traps
+
+- **Every `.js` under any `test/` folder runs as a test, so candidate code there fails `npm test`** → keep fixtures and runs beside `test/` (as `fixtures/` and `runs/` are here) and add them to `tsconfig.json` exclude, since they import the bare `kit/define`. (confirmed 2026-11-24)
+- **The harness may refuse a subagent's Write of a file named like a report (`REPORT.md`), and a Haiku agent returned the text even when told to use a heredoc** → plan to save the returned report yourself and mark it as saved by the integrator. (confirmed 2026-11-24)

@@ -21,3 +21,7 @@ Each prints `{ engine, interp, default, emittedAtDefault, interpAtDefault }`: `i
 | — | SpiderMonkey | not measured: no engine at hand | |
 
 Rerun this when the interpreter's call path changes (kit/interp's `run.js`, `exec.js`, `eval.js`, `calls.js`), and measure SpiderMonkey when a Firefox is at hand.
+
+## Traps
+
+- **A worktree agent cannot run `sleepy eval --file` (refused as eval), nor a `python3 -` heredoc** → have the page write its result into an element and read it with `sleepy query --selector --format text`, as `page.html` does; run edit scripts from files. `sleepy` needs the sandbox off. (confirmed 2026-11-29)

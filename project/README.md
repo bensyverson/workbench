@@ -1,0 +1,19 @@
+# project/
+
+Dated plans, findings, designs and decisions, the written history of the workbench kit. A dated document is a point-in-time record: it is corrected in place, as a marked block quote, never silently edited. The binding rulings are in [delivery decisions](2026-11-23-delivery-decisions.md); live plans are in `job`. `agents/` holds the shared rules for agents (generated; do not edit them), and `backlog.md` holds work decided against.
+
+## Worktrees and integration
+
+An agent works in its own git worktree under `.claude/worktrees/<name>`. A worktree has no gitignored files, so it has no `node_modules`: link the main checkout's with `ln -sfn /Users/ben/git/workbench/node_modules <worktree>/node_modules` and remove the link before handing back. `npm test` needs no packages and runs without it. `.gitignore` names `node_modules` without a trailing slash so that the link, a file, is ignored too.
+
+`.jobs/log/*.jsonl` is tracked, and it is `job`'s source of truth: every `job` write appends to it, uncommitted. `.jobs.db` is a disposable cache that the next write rebuilds from the log.
+
+## Traps
+
+- **A worktree's `npm run typecheck` fails: no `node_modules`** → link it with `ln -sfn` (not `ln -s`: a second plain `ln -s` follows the first link and writes a self-link into the main checkout's real folder). (confirmed 2026-11-27)
+- **A `*.test.js` probe kept under `local/` fails `npm test` and the commit** → `local/` is gitignored but still globbed: name kept probes `*.probe.js`, and extract an old `kit/` for comparison under the job's scratch directory. (confirmed 2026-11-26)
+- **Two parallel branches, each green, break each other once one tightens a contract** → before squashing a branch that refuses something new, grep the other branches' tests and fixtures for the pattern and run the suite on the combined tree. (confirmed 2026-11-26)
+- **`git reset --hard` on main loses the session's uncommitted job claims, notes and `done`** → drop a staged squash with `git restore --staged --worktree -- <its paths>`, or commit `.jobs/log` first. (confirmed 2026-11-26)
+- **A worktree agent's first `job claim` without `--db` writes to the worktree's tracked `.jobs/log`** → pass the main checkout's `--db` on every call; at integration check `git -C <worktree> status --porcelain .jobs` and delete any stray log file before the snapshot. (confirmed 2026-11-27)
+- **A harness-made worktree is deleted on hand-back when only gitignored files changed, so probes kept under `local/` vanish** → save kept probes to the session scratchpad (an absolute path in the brief), or return their text in the report. (confirmed 2026-11-29)
+- **Every `.js` under any folder named `test/` runs as a test, not only `*.test.js`** → keep fixtures, helpers and candidate code beside `test/`, never in it. (confirmed 2026-11-24)

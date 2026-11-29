@@ -75,3 +75,8 @@ const { results, sigs, helpers } = lowerProgram(environment, lambdas, helperSour
 | L018 | A handle (a slot parameter or global of object type, or a helper's parameter of object type) used other than as `h.member`, `h.method(…)`, `h(…)` when callable, or passed whole as a call's argument; a callable handle passed (see Handles); a sampler read used other than as a call's argument. |
 
 Each has a test that reads its tip, in [`test/diagnostics.test.js`](test/diagnostics.test.js), but L019 and L020, which need a CPU-tier slot, in [`test/cpu-tier.test.js`](test/cpu-tier.test.js) (the Page Layout Dialect, [kit/define](../define/test/page-layout.js)), beside the needs.
+
+## Traps
+
+- **`npm test` has `switches.verify` on and the CLI has it off: a checker that builds unusual IR on purpose sees kernels in a probe but none in its tests (a V... error drops the kernel)** → turn `switches.verify` off around that lowering, say so, and restore it. (confirmed 2026-11-25)
+- **Lowering the same AST node twice leaks state keyed by source nodes (`keptEmpty`, `refusedChains`, `handleRefused`, a pending empty list binding), so the second pass sees the first narrowing** → relower only an error-free attempt, and forget every node-keyed fact under the construct. (confirmed 2026-11-29)
