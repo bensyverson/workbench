@@ -308,7 +308,7 @@ async function playCheck(dir, check, packages, camera, notes, checks, films) {
   const film = filmStats(first.values, check.film), ref = traced(lens);
   m.film = film; m.reference = ref;
   if (film.total === 0) {
-    out.push(t("T208", `${file}: the film is dark after a second of play: every cell is 0 (the checker's trace lights it at (${ref.x.toFixed(2)}, ${ref.y.toFixed(2)}) mm)`, "check that your camera part steps once the lens is on its wire: a part on a demand clock steps only when something reaches it, and a run whose parts are all on demand has no instant until a person's first input (docs/kit/run/README.md, \"A demand part\"); and check the scene against checks.json", file));
+    out.push(t("T208", `${file}: the film is dark after a second of play: every cell is 0 (the checker's trace lights it at (${ref.x.toFixed(2)}, ${ref.y.toFixed(2)}) mm)`, "check that your camera part steps once the lens is on its wire: a part on a demand clock steps at the run's first instant and then only when something reaches it, such as a new value on a wire (docs/kit/run/README.md, \"A demand part\"), so see that its step exposes the film when the lens it reads is new; and check the scene against checks.json", file));
     return finish();
   }
   out.push(...compare(film, ref, file, file, ["T209", "T210"]));

@@ -61,7 +61,7 @@ test("a demand game played alone steps at each in record's stamp, and replays an
   const right = rightAt(0.1), again = { ...rightAt(0.3) };
   const run = createRun(g.composed, { runtimes: g.runtimes, inputs: [right, again] });
   run.runUntil(1);
-  assert.deepEqual(Ts(run), ["1/10", "3/10"]);
+  assert.deepEqual(Ts(run), ["0", "1/10", "3/10"]);
   assert.deepEqual(run.state("level").player, { x: 3, y: 1 }, "one cell per record");
   assert.equal(run.state("level").score, 1);
   assert.equal(run.snapshot("level").T, "3/10");
@@ -70,7 +70,7 @@ test("a demand game played alone steps at each in record's stamp, and replays an
   assert.deepEqual(rp.diagnostics, []);
   const before = JSON.stringify(run.hashes);
   run.rewind(0.2);
-  assert.deepEqual(Ts(run), ["1/10"]);
+  assert.deepEqual(Ts(run), ["0", "1/10"]);
   run.input(again);
   run.runUntil(1);
   assert.equal(JSON.stringify(run.hashes), before, "the rewound branch makes the same instants from the same log");
@@ -90,7 +90,7 @@ test("a synth's notes and knob step a demand voice at their stamps (the non-game
   const s = voice();
   const run = createRun(s.composed, { runtimes: s.runtimes, inputs: [note(0.1, 60), note(0.25, 64), knob(0.4, 0.8), note(0.4, 67)] });
   run.runUntil(1);
-  assert.deepEqual(Ts(run), ["1/10", "1/4", "2/5"]);
+  assert.deepEqual(Ts(run), ["0", "1/10", "1/4", "2/5"]);
   assert.deepEqual(run.state("synth").notes, [60, 64, 67]);
   assert.deepEqual(run.state("synth").Ts, [0.1, 0.25, 0.4]);
   assert.equal(run.state("synth").cutoff, 0.8);
@@ -104,7 +104,7 @@ test("a lens bench's pointer and a Grip's param input step a demand render at th
   assert.deepEqual(run.state("bench").got, ["down1", "up4"]);
   run.input({ kind: "param", T: 0.6, part: "bench", name: "zoom", value: 3 });
   run.runUntil(1);
-  assert.deepEqual(Ts(run), ["1/10", "1/5", "3/5"]);
+  assert.deepEqual(Ts(run), ["0", "1/10", "1/5", "3/5"]);
   assert.equal(run.state("bench").zoom, 3, "the Grip's preview reached a step");
   assert.equal(replay(s.composed, { runtimes: s.runtimes, packages: s.packages }, JSON.parse(JSON.stringify(run.record()))).ok, true);
 });
@@ -114,7 +114,7 @@ test("a rebuild of a demand part alone (a Grip's commit on an argument) steps it
   const run = createRun(g.composed, { runtimes: g.runtimes });
   run.input({ kind: "rebuild", T: 0.5, part: "level", record: { ...g.composed.parts[0].record, grid: ["#######", "#.c...#", "#######"] }, package: { content: "sha256-B" } });
   run.runUntil(1);
-  assert.deepEqual(Ts(run), ["1/2"]);
+  assert.deepEqual(Ts(run), ["0", "1/2"]);
   assert.equal(run.snapshot("level").revision, 2);
   assert.equal(run.snapshot("level").T, "1/2");
 });

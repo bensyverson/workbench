@@ -121,11 +121,16 @@ test("T207: no film output, or one that is not the grid's size", async () => {
   assert.ok(c.includes("T207") && !c.includes("T209"), c.join(" "));
 });
 
-test("T208: a camera on a demand clock beside the demand lens never steps, so its film is empty", async () => {
-  const r = await checked((d) => replace(d, "camera/camera.runtime.js", "clock: () => ({ tick: 1 / 10 })", "clock: () => ({ demand: true })"));
+test("T208: a camera whose step never exposes leaves its film empty", async () => {
+  const r = await checked((d) => replace(d, "camera/camera.runtime.js", "inputs.$rev.lens === state.seen ? state", "inputs.$rev.lens !== undefined ? state"));
   const first = r.diagnostics.find((d) => d.code === "T208");
   assert.ok(first, r.diagnostics.map((d) => d.code).join(" "));
-  assert.match(first.fix, /clock/);
+  assert.match(first.fix, /step/);
+});
+
+test("a camera on a demand clock beside the demand lens is exposed: a run of demand parts steps once at 0 (issue EVZck1)", async () => {
+  // until 2026-11-29 such a run had no instant before a person's first input, and this was T208's own case
+  assert.deepEqual(await codes((d) => replace(d, "camera/camera.runtime.js", "clock: () => ({ tick: 1 / 10 })", "clock: () => ({ demand: true })")), []);
 });
 
 test("T209: an image that is not turned over lands on the wrong side of the axis", async () => {

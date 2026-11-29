@@ -24,7 +24,7 @@ test("a demand-only run: an input stamped behind run.T makes its instant, and a 
   const live = createRun(g.composed, { runtimes: g.runtimes });
   live.runUntil(2);
   live.input(rightAt(0.5));
-  assert.deepEqual(Ts(live), ["1/2"]);
+  assert.deepEqual(Ts(live), ["0", "1/2"]);
   assert.equal(live.seconds, 2, "the input does not move the run back");
   const oneGo = createRun(g.composed, { runtimes: g.runtimes, inputs: [rightAt(0.5)] });
   oneGo.runUntil(2);

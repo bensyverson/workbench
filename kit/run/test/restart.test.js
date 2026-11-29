@@ -61,7 +61,7 @@ test("a fixed init while every other part is demand: the restarted part's instan
   assert.equal(first.state("tk"), null);
   broken = false;
   first.runUntil(2);
-  assert.deepEqual(first.hashes.map((h) => h.T), ["5/4", "3/2", "7/4", "2"]);
+  assert.deepEqual(first.hashes.map((h) => h.T), ["0", "5/4", "3/2", "7/4", "2"]);
   assert.equal(first.state("tk").k, 4);
   for (const cuts of [[1, 2], [1.1, 1.2, 2], [1.5, 2]]) {
     broken = true;

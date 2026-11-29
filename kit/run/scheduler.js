@@ -143,14 +143,17 @@ export function createRun(composed, options) {
   const awaitingFrame = () => waitsOnFrame(parts, at);
   /**
    * The next instant: a clocked part's, or, while no clocked part is running (a run of demand parts, such as a package
-   * played or tested alone), the stamp of the next logged input that reaches a demand part (Ben, 2026-11-27, issue
-   * qsEYlW). Beside a running clocked part an input makes none: its demand parts step at that part's instants, which
+   * played or tested alone), 0 when no instant has run (issue EVZck1), then the stamp of the next logged input that
+   * reaches a demand part (Ben, 2026-11-27, issue qsEYlW). Beside a running clocked part an input makes none: its demand parts step at that part's instants, which
    * is what kit/compose's S116 sized their queues by. Read from the log and the parts alone, so a replay and a rewind
    * make the same instants.
    */
   const nextInstant = () => {
     const T = instantAfter(parts, at);
     if (T || awaitingFrame()) return T;
+    // a run that has made no instant and has no clocked part running makes one at 0, at which every running demand
+    // part steps once (Ben, 2026-11-29, issue EVZck1); it is made once, as lastT is set by it and a rewind to 0 clears it
+    if (at.lastT === null && parts.some(onDemand)) return q(0);
     const mark = demandMark();
     // what an earlier look passed over it passes over again while the parts and the log before it stand, so a run
     // replaying a long log looks at each input about once (issue AxQH2A: from the cursor every time, it was quadratic)
@@ -203,7 +206,7 @@ export function createRun(composed, options) {
   // carries into a demand part at one is read at the next, which only the next input makes
   if (parts.length && parts.every((p) => p.clock.kind === "demand")) {
     const late = composed.wires.filter((w) => (w.delay || ends(w.to).side === "param") && byName.has(ends(w.to).part)).map((w) => `${w.from} → ${w.to}${w.delay ? " (delayed)" : ""}`);
-    if (late.length) report({ code: "N014", severity: "warning", T: "0", message: `${late.join(", ")}: every part of this run steps on demand (${parts.map((p) => p.name).join(", ")}), so its instants are the inputs' stamps (an input makes one for the demand part it reaches), and what crosses ${late.length === 1 ? "this wire" : "these wires"} at an instant is read only at the next, when the next input comes. Give one part a tick or frame clock, or, where no cycle needs the delay, drop it` });
+    if (late.length) report({ code: "N014", severity: "warning", T: "0", message: `${late.join(", ")}: every part of this run steps on demand (${parts.map((p) => p.name).join(", ")}), so its instants are the instant at 0 and the inputs' stamps (an input makes one for the demand part it reaches), and what crosses ${late.length === 1 ? "this wire" : "these wires"} at an instant is read only at the next, when the next input comes. Give one part a tick or frame clock, or, where no cycle needs the delay, drop it` });
   }
   const delivery = createDelivery(wires, byName, report);
   const { dropStopped } = delivery;

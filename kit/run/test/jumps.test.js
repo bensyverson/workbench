@@ -34,6 +34,7 @@ const preview = (run, i) => run.inputNow({ kind: "param", part: "fp", name: "v",
 
 test("run.jumps grows only when run.T moves: a no-op step, runUntil, advance or refused advance counts nothing", () => {
   const d = demandOnly();
+  assert.equal(d.step()?.T, "0", "the one instant a run of demand parts makes at 0, which moves nothing");
   const j0 = d.jumps;
   const t0 = d.seconds;
   assert.equal(d.step(), null, "no instant is due");

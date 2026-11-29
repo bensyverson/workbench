@@ -24,7 +24,7 @@ test("a demand-only display run with its frames logged ahead reads each frame's 
   const run = createRun(composed, { runtimes: [M.runtime], frames: "display", inputs: [rightAt(0.001), ...frames, rightAt(N / 60 + 1)] });
   reads = 0;
   run.advance(N / 60 + 2);
-  assert.deepEqual(Ts(run), ["1/1000", `${N / 60 + 1}`]);
+  assert.deepEqual(Ts(run), ["0", "1/1000", `${N / 60 + 1}`]);
   assert.deepEqual(run.state("level").player, { x: 3, y: 1 });
   // each frame is applied once and looked at about once: a few reads a frame (18 on 2026-11-27), not about N
   assert.ok(reads < 60 * N, `${reads} reads of ${N} frames' stamps (${Math.round(reads / N)} a frame)`);
@@ -48,7 +48,7 @@ test("a same-key rebuild of a stopped demand part makes no instant; of a running
   const same = { kind: "rebuild", T: 0.45, part: "fr", record: { ...f.composed.parts[0].record }, package: { content: "sha256-A" } };
   const stopped = createRun(f.composed, { ...f.opts, inputs: [f.at(0.1), f.at(0.2), f.at(0.3), same, f.at(0.5)] });
   stopped.runUntil(1);
-  assert.deepEqual(Ts(stopped), ["1/10", "1/5", "3/10"], "the rebuild at 9/20 restarts nothing, so it makes no empty instant, and the input at 1/2 reaches no running part either");
+  assert.deepEqual(Ts(stopped), ["0", "1/10", "1/5", "3/10"], "the rebuild at 9/20 restarts nothing, so it makes no empty instant, and the input at 1/2 reaches no running part either");
   assert.ok(stopped.diagnostics.some((d) => d.code === "N004" && d.T === "3/10"));
   // a running demand part: a same-key rebuild is still where the rebuild lands, as the key-changing one is
   const M = mazeKit({ clock: () => DEMAND });
@@ -56,7 +56,7 @@ test("a same-key rebuild of a stopped demand part makes no instant; of a running
   const running = createRun(composed, { runtimes: [M.runtime] });
   running.input({ kind: "rebuild", T: 0.5, part: "level", record: { ...composed.parts[0].record } });
   running.runUntil(1);
-  assert.deepEqual(Ts(running), ["1/2"], "a rebuild of a running demand part makes its stamp");
+  assert.deepEqual(Ts(running), ["0", "1/2"], "a rebuild of a running demand part makes its stamp");
 });
 
 test("an input to a demand part that stopped makes no instant; a rebuild that restarts it does, in any chunking and on a rewind", () => {
@@ -65,7 +65,7 @@ test("an input to a demand part that stopped makes no instant; a rebuild that re
   const oneGo = createRun(f.composed, { ...f.opts, inputs: log });
   oneGo.runUntil(1);
   // it stops at 3/10; the input at 2/5 reaches no running part, and the rebuild at 9/20 restarts it
-  assert.deepEqual(Ts(oneGo), ["1/10", "1/5", "3/10", "9/20", "1/2"]);
+  assert.deepEqual(Ts(oneGo), ["0", "1/10", "1/5", "3/10", "9/20", "1/2"]);
   assert.ok(oneGo.diagnostics.some((d) => d.code === "N004" && d.T === "3/10"));
   assert.equal(oneGo.state("fr").k, 1);
   for (const cuts of [[0.15, 0.25, 0.35, 0.42, 1], [0.3, 0.42, 0.45, 1], [0.42, 1]]) {
@@ -80,7 +80,7 @@ test("an input to a demand part that stopped makes no instant; a rebuild that re
   assert.deepEqual(live.hashes, oneGo.hashes);
   const before = JSON.stringify(oneGo.hashes);
   oneGo.rewind(0.46);
-  assert.deepEqual(Ts(oneGo), ["1/10", "1/5", "3/10", "9/20"]);
+  assert.deepEqual(Ts(oneGo), ["0", "1/10", "1/5", "3/10", "9/20"]);
   oneGo.input(f.at(0.5));
   oneGo.runUntil(1);
   assert.equal(JSON.stringify(oneGo.hashes), before);
