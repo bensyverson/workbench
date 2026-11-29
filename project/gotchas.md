@@ -73,3 +73,7 @@ In the M4 trial (leaf `IhJ35P`) every `claude -p` leg's transcript shows it read
 ## 2026-11-27: a worktree agent's first `job claim` without `--db` writes to the worktree's tracked log
 
 `.jobs/log/*.jsonl` is tracked, so a worktree has its own copy, and `job` there without `--db` writes the claim into the worktree's log instead of the main database (anchor-dogfood-54 left an untracked `.jobs/log/<id>.jsonl` that a squash would have carried to main). Briefs now say "pass --db on EVERY job call, the first claim included"; at integration, check `git -C <worktree> status --porcelain .jobs` and delete any stray log file before the snapshot.
+
+## 2026-11-29: a harness-made worktree is deleted on hand-back when only gitignored files changed
+
+reviewer-ledger-87 kept its probes under its worktree's `local/` (gitignored, as the `*.probe.js` gotcha advises); the harness counts the worktree as unchanged and removes it when the agent finishes, so the probes were gone before the integrator could copy them. Brief a reviewer to save kept probes to the session scratchpad (an absolute path in the brief), or to return their text in the report.
