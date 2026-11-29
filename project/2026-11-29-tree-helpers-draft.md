@@ -1,0 +1,97 @@
+# Helpers for checks over a nested value: a draft
+
+*2026-11-29, session 16, leaf `VYdMWH`. A design draft by the integrator, not built and not ruled. It follows [the recursive shape draft](2026-11-29-recursive-shape-draft.md) (Rulings 8) and answers what [its paper dogfood](2026-11-29-shape-dogfood-findings.md) says three legs wanted and could not write. The part headed "The draft API" is written to be handed to blind agents. Nothing here was probed: the shape it rests on is being built (leaf `jA3o7s`).*
+
+## The recommendation
+
+1. **`ctx.nodes("<slot>")`**: a check asks for every value of a named shape inside a slot's arguments, in the order written, each with its shape name, its parent and a place an error can point at.
+2. **`ctx.error(…, { at: <node>.at })`**: the `at` a check already passes (a call, since `752c7d7`) may also carry a path inside that call's argument. The message names the place as B004 does.
+3. **`ref("<ns>", { use: "once" })`**: the Grammar says that each declared name of `<ns>` is named exactly once through this spec, and the kit refuses a name used twice or never. This is the one the legs paid most for (about 20 lines each, in all three), and it is data, so it goes in the Grammar and not in a check.
+
+Why build any of it: the shape removes "a node inside itself" by construction, but a tree whose leaves name declared things (what all three legs wrote) still needs "placed twice" and "placed nowhere", and every leg wrote a walker by hand to get them, guarded at each step against a value that had already failed its shape.
+
+## What the legs wrote
+
+`grep -n "placed twice\|placed nowhere\|const walk" scripts/shape-dogfood/runs/2026-11-29-*/lang.grammar.js` lists them. The Sonnet page leg's check is 60 lines, of which the walk, its guards ("Runs even when a value failed its shape, so every step is guarded") and the two name checks are about 40; its report expects "many tree languages would repeat" them. Every error it raises points at the whole `.<slot>(…)` call, with the path spelled into the message by hand.
+
+## The draft API
+
+*What a blind agent is given, with `kit/START.md`, `kit/API.md` and the shape draft's API. Words in angle brackets are yours to choose.*
+
+### Each name used once
+
+```js
+shapes: {
+  <cell>: oneOf("<row>", ref("<ns>", { use: "once" })),
+  <row>: { <rowKey>: listOf("<cell>") },
+},
+```
+
+- `ref("<ns>", { use: "once" })`: across the whole Program, every name declared in `<ns>` is named exactly once by an argument written through this spec. A second use is refused at the second, naming where the first is; a name never used is refused at the call that declares it. Both are B codes of the kit's, so you write no check.
+- `use: "atMostOnce"` refuses only the second use: a declared name may go unused.
+- A `ref("<ns>")` without `use` counts toward neither: another slot may still name the same thing freely.
+- With `name("<ns>", { within: "<construct>" })`, "once" is once per instance of `<construct>`.
+
+### Walking a nested value in a check
+
+```js
+check(record, ctx) {
+  for (const <node> of ctx.nodes("<slot>")) {
+    // <node>.value   the value as written (the same object the record holds)
+    // <node>.shape   its shape name, "<row>"
+    // <node>.parent  the node that holds it, or null at the top of the argument
+    // <node>.depth   1 at the top, counted in values of any named shape
+    // <node>.at      where it is: pass it to ctx.error
+    if (<node>.shape === "<row>" && <node>.value.<rowKey>.length === 0)
+      ctx.error("<code>", "<message>", { at: <node>.at, tip: "<tip>" });
+  }
+}
+```
+
+- `ctx.nodes("<slot>")` gives every value of a named shape in every call of `<slot>` in the construct being checked, parents before children, in the order written. In a slot's own `check(call, ctx)`, `ctx.nodes()` gives that call's.
+- A value reached through a `oneOf` that names shapes is one node, with the shape of the branch it took. A plain value (a number, a string, a ref's name, an object with no shape name) is not a node: read it from its node's `value`.
+- **A call whose argument did not fit its shape gives no nodes** (the kit has already said B004), so a check needs no guards against a malformed value.
+- `ctx.error(code, message, { at: <node>.at })` places the error at that node: the call's line, and the place inside it said as the kit says it for B004 (`argument 1, key '<rowKey>', item 2`). `<node>.at` is `{ slot, name | index, arg, path }`; you may also write one by hand.
+- `<node>.at.address` is the Argument address of the node (`arg.<tag>.<slot>:0.<rowKey>[1]`), for a runtime or a UI that must name it.
+
+### What to report
+
+Which of the three you used, and for what. Any check over your structure you still wrote by hand, and its length. Where a rule above made you guess.
+
+## The questions, with the options passed over
+
+### 1. Where "used once" is said
+
+| Option | Verdict |
+|---|---|
+| **A. On the ref spec: `ref("<ns>", { use })`** | **Recommended.** The rule is about uses through one place in the Grammar (a panel placed in the layout, not a panel named by a wire), and the spec is that place |
+| B. On the declaration: `name("<ns>", { placed: "once" })` | Passed over: it would count every `ref("<ns>")`, so a second slot that names the same thing (a wire, a focus) would break it |
+| C. No option: a check counts with `ctx.nodes` or a `ctx.refs("<slot>")` | Passed over as the only way: about 8 lines per language with the walker, and each language words the refusals differently. It stays possible for a rule the option does not say (at least once, exactly twice) |
+
+### 2. What the walker yields
+
+Recommended: named-shape values only. Passed over: every value at every depth (a visitor per key and item), which makes the common loop filter by type; and a `visit` callback with enter and leave, which no leg's check needed (each kept a parent and a path, both given here).
+
+### 3. An error at a nested node
+
+Recommended: extend `at`. Passed over: a source position per node, which only a generated call per node could give (the shape draft, question 3); and a second option beside `at`.
+
+## Seams for the build leaf
+
+`kit/define/grammar.js` or wherever the check context is made (`ctx.nodes`, `at.path`); `kit/define/shapes.js` (the walk shares `matchShape`'s resolution of names and branches, so a node's shape is the branch the matcher took, never a second reading); `kit/define/validate-grammar.js` (`use` on a ref spec; refused outside a slot's args); the namespace resolution that reports B003 (the two new refusals, at build time, after every call is known); `kit/API.md`.
+
+Must serve a language that is not a workbench: a document of boxes whose text flows are named, each flow held by exactly one chain of boxes.
+
+## What I did not verify
+
+- Nothing was run. Whether a check can be handed the matcher's branch choices without matching twice is read from the shape draft's seams, not from code.
+- Whether "never used" can point at the declaring call for a name declared by an opening argument.
+
+## Questions for Ben
+
+1. **Is `use` on a ref worth its surface**, or should the walker alone carry it (option C)? I recommend the option: three of three legs wrote the same two checks.
+2. **`"once"` and `"atMostOnce"`, or `"once"` alone** until a language needs the other? I recommend both; a page with a hidden panel is the second.
+
+## Rulings
+
+*(none yet)*
