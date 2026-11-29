@@ -82,3 +82,15 @@ test("a value that already holds is not written again, so a caret is not moved b
   patch(host, tree(`<input type="text" value="a"/>`), { doc: host.ownerDocument });
   assert.equal(input.writes, 0);
 });
+
+// Issue wBZMvp, finding 1: an SVG element keeps an attribute's case as it is set, so `WB-PARAM` on a <rect> would be
+// an attribute the shell's selectors never find, while the same on a <button> sends. The patch writes one name.
+test("a gesture attribute is written in lower case, on an SVG element as on an HTML one; every other name is as written", () => {
+  const { host } = setup(`<svg viewBox="0 0 1 1"><rect WB-PARAM="p" Wb-Value="1"/></svg>`);
+  assert.equal(host.outer(), `<wb-view><svg viewBox="0 0 1 1"><rect wb-param="p" wb-value="1"></rect></svg></wb-view>`);
+  const rect = host.childNodes[0].childNodes[0];
+  patch(host, tree(`<svg viewBox="0 0 1 1"><rect WB-PARAM="q" Wb-Value="1"/></svg>`), { doc: host.ownerDocument });
+  assert.equal(host.childNodes[0].childNodes[0], rect);
+  assert.deepEqual(rect.getAttributeNames(), ["wb-param", "wb-value"], "patched in place, under the one name");
+  assert.equal(rect.getAttribute("wb-param"), "q");
+});

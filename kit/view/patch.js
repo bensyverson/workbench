@@ -9,6 +9,8 @@
 // to follow it, since a control a person has typed in ignores its attribute. The one exception is the control a
 // person is in (`keep`): its value and checked state are theirs until they leave it.
 
+import { attrName } from "./gestures.js";
+
 const SVG = "http://www.w3.org/2000/svg";
 const XHTML = "http://www.w3.org/1999/xhtml";
 
@@ -51,8 +53,13 @@ function place(parent, next, old) {
 
 /** @param {any} el @param {MarkupNode} n @param {PatchOptions} o */
 function update(el, n, o) {
-  for (const k of el.getAttributeNames()) if (!Object.hasOwn(n.attrs, k)) el.removeAttribute(k);
-  for (const [k, v] of Object.entries(n.attrs)) if (el.getAttribute(k) !== v) el.setAttribute(k, v);
+  // under the name the page holds (gestures.js): a gesture attribute is lower case on an SVG element too, where the
+  // browser would keep `WB-PARAM` as written and the shell would never find it
+  /** @type {Record<string, string>} */
+  const attrs = {};
+  for (const [k, v] of Object.entries(n.attrs)) attrs[attrName(k)] ??= v;
+  for (const k of el.getAttributeNames()) if (!Object.hasOwn(attrs, k)) el.removeAttribute(k);
+  for (const [k, v] of Object.entries(attrs)) if (el.getAttribute(k) !== v) el.setAttribute(k, v);
   patch(el, n.children, o);
   if (el.namespaceURI !== XHTML || o.keep?.(el)) return;
   // after the children, so a select's options exist before its value is chosen

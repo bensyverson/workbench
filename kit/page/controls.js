@@ -7,7 +7,7 @@
 import { PAGE, scopedName } from "../compose/page.js";
 import { roundNumber } from "./round.js";
 import { PREVIEW } from "./preview.js";
-import { RunError, controlRangeProblem, controlSeamProblem } from "../run/index.js";
+import { RunError, controlRangeProblem, controlSeamProblem, controlInputProblem } from "../run/index.js";
 
 /** @typedef {import("./codes.js").PageDiagnostic} PageDiagnostic */
 /**
@@ -113,6 +113,73 @@ export function createControls(seams) {
     for (const w of all) preview(w.part, w.to, w.value, w.what);
   };
   /**
+   * How the page judges a record for one of its Controls before anything is logged or played: the refusal `control`
+   * throws, or the Control with its target (a keyed one's instance's) and why that target cannot be written. `control`
+   * and `judge` both begin here, so what one refuses the other does. In order: a phase that is not one; a Control the
+   * page lacks; a key no instance of a keyed Control has; a part-local Control's record against its seam (N012, the
+   * run's own check: such a record never reaches the run); a record outside the declared range the run cannot judge, a
+   * part-local Control's and a keyed one's instance's (N012); a commit no build can check.
+   * @param {string} name @param {Record<string, any>} record @param {unknown} phase
+   * @returns {{ refusal: Error } | { c: Record<string, any>, to: string | undefined, disabled: { code: string, message: string } | null, what: string }}
+   */
+  function judged(name, record, phase) {
+    if (phase !== "preview" && phase !== "commit") return { refusal: new TypeError(`a Control's phase is "preview" or "commit", not ${JSON.stringify(phase)}`) };
+    const all = list();
+    const c = all.find((x) => x.name === name);
+    if (!c) return { refusal: new Error(`the page has no Control '${name}' (a page Control some wire takes, or a part-local one): its Controls are ${all.map((x) => x.name).join(", ") || "none"}`) };
+    let to = c.to, disabled = c.disabled ?? null, what = name;
+    /** The declaration whose range the run cannot judge: a part-local Control's (never a page input), a keyed one's instance's. @type {Record<string, any> | null} */
+    let ranged = c.local ? c.decl ?? null : null;
+    // a keyed Control whose UI the page cannot read has no instances to check: its input alone judges the record
+    if (c.keyed && c.instances) {
+      const inst = /** @type {Array<Record<string, any>>} */ (c.instances).find((i) => i.key === record?.key);
+      if (!inst) return { refusal: new Error(`the Control '${name}' has no instance '${record?.key}': its keys are ${(c.instances ?? []).map((/** @type {any} */ i) => i.key).join(", ") || "none"}`) };
+      to = inst.to; disabled = inst.disabled ?? null; what = `${name} [${inst.key}]`;
+      ranged = { ...(c.decl ?? {}), ...inst };
+    }
+    // refused as the run refuses a page Control's record (N012; kit/run's control-input.js), before anything is logged:
+    // a part-local Control's record never reaches the run, so its seam is judged here, by the run's own check
+    // (defineUI always gives one that parses; a Control without a readable seam refuses every record)
+    if (c.local) {
+      const noSeam = typeof c.seam !== "string";
+      const misfit = noSeam ? "its seam is missing, so the record cannot be judged" : controlSeamProblem(c.seam, record);
+      if (misfit) return { refusal: new RunError([{ code: "N012", message: `a record for the Control ${what}: ${noSeam ? misfit : `the value does not fit the Control's seam, ${c.seam}: ${misfit}`}, so it is not logged and the run is unchanged` }]) };
+    }
+    const outside = ranged ? controlRangeProblem(ranged, record) : null;
+    if (outside) return { refusal: new RunError([{ code: "N012", message: `a record for the Control ${what}: ${outside}, so it is not logged and the run is unchanged` }]) };
+    // a commit (or a part-local change) that no build can check is a host mistake: refused before it is logged
+    const missing = typeof to === "string" && !disabled && (c.local || phase === "commit") ? buildProblem?.(to) : null;
+    if (missing) return { refusal: new Error(missing) };
+    return { c, to, disabled, what };
+  }
+  /**
+   * Why a Control's change that passed `judged` (and the log) still throws, or null: a part-local Control whose target
+   * cannot be written (H011), or a record with no `value` to write back.
+   * @param {{ c: Record<string, any>, to: string | undefined, disabled: { code: string, message: string } | null }} j @param {string} name @param {Record<string, any>} record
+   * @returns {Error | null}
+   */
+  function writeRefusal(j, name, record) {
+    if (typeof j.to !== "string") return null;
+    if (j.disabled) return j.c.local ? new Error(`${j.disabled.code} ${j.disabled.message}`) : null;
+    if (!record || !("value" in record)) return new TypeError(`the Control '${name}' writes its record's value back to ${j.to}, and ${JSON.stringify(record)} has none`);
+    return null;
+  }
+  /**
+   * What `control(name, record, o)` would throw, or null when it would take the record: the same checks in the same
+   * order (`judged`, then the run's own check of a page Control's input as it is logged, kit/run's controlInputProblem,
+   * then `writeRefusal`), with no effect on the run: nothing is logged, previewed or committed (it lists the Controls
+   * as `list` does, which lists an H011 that holds). The render check asks it for every
+   * record a view's markup can send (kit/page/host's viewJudge). What it cannot say: whether a value written back
+   * builds (H012), which takes the build.
+   * @param {string} name @param {Record<string, any>} record @param {{ phase?: "preview" | "commit" }} [o]
+   * @returns {Error | null}
+   */
+  function judge(name, record, o = {}) {
+    const j = judged(name, record, o.phase ?? "commit");
+    if ("refusal" in j) return j.refusal;
+    return (j.c.local ? null : controlInputProblem(name, /** @type {any} */ (j.c), record, now)) ?? writeRefusal(j, name, record);
+  }
+  /**
    * A Control's change from an on-screen form or a custom element (`record` is the Control's record, a keyed one's
    * with its `key`). A Control with an input logs it as a page input, stamped as a key is (`o.timeStamp`), and its
    * input carries the live value. With `to`, a `phase: "preview"` (a drag in flight) commits nothing, and a part-local
@@ -129,38 +196,13 @@ export function createControls(seams) {
    * @returns {{ part: string, to: string, value: unknown } | null}
    */
   function control(name, record, o = {}) {
-    const phase = o.phase ?? "commit";
-    if (phase !== "preview" && phase !== "commit") throw new TypeError(`a Control's phase is "preview" or "commit", not ${JSON.stringify(phase)}`);
-    const all = list();
-    const c = all.find((x) => x.name === name);
-    if (!c) throw new Error(`the page has no Control '${name}' (a page Control some wire takes, or a part-local one): its Controls are ${all.map((x) => x.name).join(", ") || "none"}`);
-    let to = c.to, disabled = c.disabled ?? null, what = name;
-    /** The declaration whose range the run cannot judge: a part-local Control's (never a page input), a keyed one's instance's. @type {Record<string, any> | null} */
-    let ranged = c.local ? c.decl ?? null : null;
-    // a keyed Control whose UI the page cannot read has no instances to check: its input alone judges the record
-    if (c.keyed && c.instances) {
-      const inst = /** @type {Array<Record<string, any>>} */ (c.instances).find((i) => i.key === record?.key);
-      if (!inst) throw new Error(`the Control '${name}' has no instance '${record?.key}': its keys are ${(c.instances ?? []).map((/** @type {any} */ i) => i.key).join(", ") || "none"}`);
-      to = inst.to; disabled = inst.disabled ?? null; what = `${name} [${inst.key}]`;
-      ranged = { ...(c.decl ?? {}), ...inst };
-    }
-    // refused as the run refuses a page Control's record (N012; kit/run's control-input.js), before anything is logged:
-    // a part-local Control's record never reaches the run, so its seam is judged here, by the run's own check
-    // (defineUI always gives one that parses; a Control without a readable seam refuses every record)
-    if (c.local) {
-      const noSeam = typeof c.seam !== "string";
-      const misfit = noSeam ? "its seam is missing, so the record cannot be judged" : controlSeamProblem(c.seam, record);
-      if (misfit) throw new RunError([{ code: "N012", message: `a record for the Control ${what}: ${noSeam ? misfit : `the value does not fit the Control's seam, ${c.seam}: ${misfit}`}, so it is not logged and the run is unchanged` }]);
-    }
-    const outside = ranged ? controlRangeProblem(ranged, record) : null;
-    if (outside) throw new RunError([{ code: "N012", message: `a record for the Control ${what}: ${outside}, so it is not logged and the run is unchanged` }]);
-    // a commit (or a part-local change) that no build can check is a host mistake: refused before it is logged
-    const missing = typeof to === "string" && !disabled && (c.local || phase === "commit") ? buildProblem?.(to) : null;
-    if (missing) throw new Error(missing);
+    const j = judged(name, record, o.phase ?? "commit");
+    if ("refusal" in j) throw j.refusal;
+    const { c, to, disabled, what } = j, phase = o.phase ?? "commit";
     if (!c.local) logInput({ kind: "control", part: PAGE, name, value: { ...record } }, o);
-    if (typeof to !== "string") return null;
-    if (disabled) { if (c.local) throw new Error(`${disabled.code} ${disabled.message}`); return null; }
-    if (!record || !("value" in record)) throw new TypeError(`the Control '${name}' writes its record's value back to ${to}, and ${JSON.stringify(record)} has none`);
+    const unwritten = writeRefusal(j, name, record);
+    if (unwritten) throw unwritten;
+    if (typeof to !== "string" || disabled) return null;
     const part = /** @type {string} */ (c.part), value = typeof record.value === "number" ? roundNumber(record.value, typeof c.decl?.step === "number" ? c.decl.step : undefined, { min: c.decl?.min, max: c.decl?.max }) : record.value;
     if (c.local) {
       const key = `${part} ${to}`;
@@ -171,5 +213,5 @@ export function createControls(seams) {
     else if (!preview(part, to, value, `the Control ${what}`, PREVIEW.CHECK)) return null;
     return { part, to, value };
   }
-  return { list, control, flush };
+  return { list, control, judge, flush };
 }

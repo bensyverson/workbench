@@ -12,6 +12,14 @@
 // that carries it to that part. Which those are is the composed record's to say (`viewControls`, computed once by
 // kit/compose's view-controls.js), and this module looks the name up there (`reach`) and derives the answer from no wire and no UI. After the lookup it still requires the page to have the Control (`controls()`, built from the composed wires and the host's UI): a second gate, never a looser one.
 // A stage's (no `of` part) names a page Control, shared by name (the 2026-11-27 ruling).
+//
+// `judge` answers what `handle` would refuse, with no effect (issue wBZMvp): the render check asks it for every event
+// a view's markup can send. The two are built from the same pieces, in the same order (`controlEvent`, `thrown`,
+// `paramTarget`, `unwritable`, `editTarget`, `built`), and where `handle` logs, `judge` asks the seam that says what
+// logging would refuse (`controlProblem`, `paramProblem`): so a check that passes markup the host refuses is a fault in
+// one of those pieces, not a second reading of the rules.
+
+import { RunError } from "../../run/index.js";
 
 /** @typedef {{ code: string, severity: "error" | "warning", message: string, fix?: string }} Refusal */
 
@@ -24,7 +32,9 @@ export const ELEMENT_EVENTS = Object.freeze(["wb-control", "wb-param", "wb-edit"
  *   controls: () => Array<{ name: string }>,
  *   reach?: (part: string, view?: string) => import("../../compose/view-controls.js").Reach | null,
  *   control: (name: string, record: Record<string, unknown>, event: { phase?: "preview" | "commit", timeStamp?: number }) => Array<{ code: string, message: string }>,
+ *   controlProblem?: (name: string, record: Record<string, unknown>, event: { phase?: "preview" | "commit" }) => Error | null,
  *   setParam: (part: string, name: string, value: any) => Array<{ code: string, message: string }>,
+ *   paramProblem?: (part: string, name: string, value: any) => { code: string, message: string } | null,
  *   writeProblem: (part: string, to: string) => { code: string, message: string, fix?: string } | null,
  *   declares: (part: string, name: string) => boolean,
  *   build: (part: string, to: string, value: unknown) => Record<string, any>,
@@ -32,6 +42,8 @@ export const ELEMENT_EVENTS = Object.freeze(["wb-control", "wb-param", "wb-edit"
  *   commit: (c: { part: string, to: string, value: unknown }) => void,
  *   refused: (r: Refusal) => void,
  * }} ElementSeams
+ *   `controlProblem` and `paramProblem` say what `control` and `setParam` would refuse, with no effect (kit/page's
+ *   `controlProblem`; the run's check of a param input against the record in force): `judge` needs both.
  */
 
 /** @param {string} code @param {string} message @param {string} [fix] @returns {Refusal} */
@@ -50,32 +62,83 @@ export function createElementEvents(s) {
   /** The previews that failed, said once until one builds again. */
   const failing = new Set();
 
-  /** Builds and logs a part with an argument overridden; the refusal, or null. @param {string} part @param {string} to @param {unknown} value */
-  const rebuild = (part, to, value) => {
+  /** @param {string} part @param {string} to @param {unknown} value @param {unknown} e */
+  const unbuilt = (part, to, value, e) => no("H012", `the custom element's ${to} = ${JSON.stringify(value)} of part ${part} does not build, so it is not kept: ${messageOf(e)}`, "send a value the Program accepts");
+  /**
+   * A part built with an argument overridden: its record, or the refusal (H012). Nothing is logged.
+   * @param {string} part @param {string} to @param {unknown} value @returns {{ record: Record<string, any> } | { refusal: Refusal }}
+   */
+  const built = (part, to, value) => {
     try {
       const record = s.build(part, to, value);
       if (record === null || typeof record !== "object") throw new Error("its build gave no record (the Program refused the value)");
-      s.logRebuild(part, record);
+      return { record };
+    } catch (e) { return { refusal: unbuilt(part, to, value, e) }; }
+  };
+  /** Builds and logs a part with an argument overridden; the refusal, or null. @param {string} part @param {string} to @param {unknown} value */
+  const rebuild = (part, to, value) => {
+    const b = built(part, to, value);
+    if ("refusal" in b) return b.refusal;
+    try {
+      s.logRebuild(part, b.record);
       failing.delete(`${part} ${to}`);
       return null;
-    } catch (e) {
-      return no("H012", `the custom element's ${to} = ${JSON.stringify(value)} of part ${part} does not build, so it is not kept: ${messageOf(e)}`, "send a value the Program accepts");
-    }
+    } catch (e) { return unbuilt(part, to, value, e); }
+  };
+
+  /**
+   * Why a param event names no target or carries no param value, or null: a param the Program does not declare is no
+   * target (one it declares but cannot write back still plays).
+   * @param {string} part @param {string} name @param {unknown} value @returns {Refusal | null}
+   */
+  const paramTarget = (part, name, value) => {
+    if (!s.declares(part, name)) return no("H011", `a custom element's wb-param names ${name}, and part ${part}'s Program declares no param '${name}'`, "name a param the Program declares");
+    if (typeof value !== "number" && typeof value !== "string" && typeof value !== "boolean") return no("N008", `a custom element's wb-param ${name} = ${JSON.stringify(value)} is not a param value (a number, a string or a boolean)`);
+    return null;
+  };
+  /** A param's commit that plays and cannot be written back, from why its target cannot be written. @param {string} name @param {{ message: string, fix?: string } | null} problem @returns {Refusal | null} */
+  const unwritable = (name, problem) => (problem ? no("H011", `the custom element's wb-param ${name} plays, and cannot be written back: ${problem.message}`, problem.fix) : null);
+  /** Why a wb-edit's target is no argument that can be written, or null. @param {string} part @param {unknown} target @returns {Refusal | null} */
+  const editTarget = (part, target) => {
+    const to = String(target);
+    const problem = to.startsWith("arg.") ? s.writeProblem(part, to) : { code: "H011", message: `the target ${JSON.stringify(target)} is neither "param.<name>" nor "arg.<address>"` };
+    return problem ? no("H011", `a custom element's wb-edit of part ${part}: ${problem.message}`, problem.fix) : null;
+  };
+  /**
+   * The refusals an error from the page's `control` is answered with: a RunError's own, else H011 or H012 by its
+   * text, else N012.
+   * @param {unknown} name @param {unknown} e @returns {Refusal[]}
+   */
+  const thrown = (name, e) => {
+    if (e instanceof RunError) return e.diagnostics.map((x) => no(x.code, x.message));
+    const m = messageOf(e);
+    const code = /^H01[12] /.test(m) ? m.slice(0, 4) : "N012";
+    return [no(code, `a custom element's wb-control ${name}: ${code === "N012" ? m : m.slice(5)}`)];
   };
 
   /** @param {string} part @param {string} name @param {unknown} value @param {"preview" | "commit"} phase @returns {Refusal[]} */
   function param(part, name, value, phase) {
     const to = `param.${name}`;
-    // a param the Program does not declare is no target; one it declares but cannot write back still plays
-    if (!s.declares(part, name)) return [no("H011", `a custom element's wb-param names ${name}, and part ${part}'s Program declares no param '${name}'`, "name a param the Program declares")];
-    const problem = s.writeProblem(part, to);
-    if (typeof value !== "number" && typeof value !== "string" && typeof value !== "boolean") return [no("N008", `a custom element's wb-param ${name} = ${JSON.stringify(value)} is not a param value (a number, a string or a boolean)`)];
+    const target = paramTarget(part, name, value);
+    if (target) return [target];
+    // read before the param is set: a build-time param's rebuild changes the record the target is looked up in
+    const unwritten = unwritable(name, s.writeProblem(part, to));
     const refused = s.setParam(part, name, value);
     if (refused.length) return refused.map((d) => no(d.code, d.message));
     if (phase === "preview") return [];
-    if (problem) return [no("H011", `the custom element's wb-param ${name} plays, and cannot be written back: ${problem.message}`, problem.fix)];
+    if (unwritten) return [unwritten];
     s.commit({ part, to, value });
     return [];
+  }
+  /** What `param` would refuse, with no effect. @param {string} part @param {string} name @param {unknown} value @param {"preview" | "commit"} phase @returns {Refusal[]} */
+  function judgeParam(part, name, value, phase) {
+    const target = paramTarget(part, name, value);
+    if (target) return [target];
+    if (!s.paramProblem) throw new TypeError("judging a view's event needs the paramProblem seam: what setParam would refuse");
+    const refused = s.paramProblem(part, name, value);
+    if (refused) return [no(refused.code, refused.message)];
+    const unwritten = phase === "preview" ? null : unwritable(name, s.writeProblem(part, `param.${name}`));
+    return unwritten ? [unwritten] : [];
   }
 
   /**
@@ -100,6 +163,24 @@ export function createElementEvents(s) {
     return { refusal: no("N013", `${sent} for the Control ${name}, which its part's UI declares, and no wire carries it to ${part}: ${has}, and a view plays one of them only once the glue wires it from the page to its own part`, `wire it in the glue: .wire(page.out.${name}, <${part}>.in.${name})`) };
   }
 
+  /**
+   * A wb-control's detail with its Control named as the page names it, or why it reaches no Control or carries no
+   * record: a view's own reach (`viewControl`, N013), a phase that is not one (N012), a Control the page lacks (N013),
+   * a value that is no record (N012).
+   * @param {any} d @param {string} [of] @param {string} [view] @returns {{ d: any } | { refusals: Refusal[] }}
+   */
+  function controlEvent(d, of, view) {
+    if (of !== undefined) {
+      const own = viewControl(of, d.control, view);
+      if ("refusal" in own) return { refusals: [own.refusal] };
+      d = { ...d, control: own.control };
+    }
+    if (!isPhase(d.phase)) return { refusals: [no("N012", `a custom element's wb-control ${JSON.stringify(d.control)} sent the phase ${JSON.stringify(d.phase)}, and a phase is "preview" or "commit" (the default), so it is not logged`)] };
+    if (!s.controls().some((c) => c.name === d.control)) return { refusals: [no("N013", `a custom element's wb-control names the Control ${JSON.stringify(d.control)}, which the page lacks: its Controls are ${s.controls().map((c) => c.name).join(", ") || "none"}`)] };
+    if (d.value === null || typeof d.value !== "object" || Array.isArray(d.value)) return { refusals: [no("N012", `a custom element's wb-control ${d.control} sent ${JSON.stringify(d.value)}, and a Control's value is its record (an object)`)] };
+    return { d };
+  }
+
   return {
     /**
      * One event a custom element dispatched (its `type` and `detail`): the refusals, empty when it was taken. `of` is
@@ -110,36 +191,57 @@ export function createElementEvents(s) {
      * @param {string} type @param {any} detail @param {string} [of] @param {string} [view] @returns {Refusal[]}
      */
     handle(type, detail, of, view) {
-      let d = detail ?? {};
+      const d = detail ?? {};
       const phase = phaseOf(d.phase);
       const part = of ?? s.shown();
       if (type === "wb-control") {
-        if (of !== undefined) {
-          const own = viewControl(of, d.control, view);
-          if ("refusal" in own) return [own.refusal];
-          d = { ...d, control: own.control };
-        }
-        if (!isPhase(d.phase)) return [no("N012", `a custom element's wb-control ${JSON.stringify(d.control)} sent the phase ${JSON.stringify(d.phase)}, and a phase is "preview" or "commit" (the default), so it is not logged`)];
-        if (!s.controls().some((c) => c.name === d.control)) return [no("N013", `a custom element's wb-control names the Control ${JSON.stringify(d.control)}, which the page lacks: its Controls are ${s.controls().map((c) => c.name).join(", ") || "none"}`)];
-        if (d.value === null || typeof d.value !== "object" || Array.isArray(d.value)) return [no("N012", `a custom element's wb-control ${d.control} sent ${JSON.stringify(d.value)}, and a Control's value is its record (an object)`)];
-        try { return s.control(d.control, d.value, { phase, ...(Number.isFinite(d.time) ? { timeStamp: d.time } : {}) }).map((x) => no(x.code, x.message)); } catch (e) {
-          const m = messageOf(e);
-          const code = /^H01[12] /.test(m) ? m.slice(0, 4) : "N012";
-          return [no(code, `a custom element's wb-control ${d.control}: ${code === "N012" ? m : m.slice(5)}`)];
-        }
+        const event = controlEvent(d, of, view);
+        if ("refusals" in event) return event.refusals;
+        const c = event.d;
+        try { return s.control(c.control, c.value, { phase, ...(Number.isFinite(c.time) ? { timeStamp: c.time } : {}) }).map((x) => no(x.code, x.message)); } catch (e) { return thrown(c.control, e); }
       }
       if (type === "wb-param") return param(part, String(d.param), d.value, phase);
       if (type === "wb-edit") {
         const to = String(d.to);
         if (to.startsWith("param.")) return param(part, to.slice(6), d.value, phase);
-        const problem = to.startsWith("arg.") ? s.writeProblem(part, to) : { code: "H011", message: `the target ${JSON.stringify(d.to)} is neither "param.<name>" nor "arg.<address>"` };
-        if (problem) return [no("H011", `a custom element's wb-edit of part ${part}: ${problem.message}`, problem.fix)];
+        const target = editTarget(part, d.to);
+        if (target) return [target];
         if (phase === "preview") { waiting.set(`${part} ${to}`, { part, to, value: d.value }); return []; }
         waiting.delete(`${part} ${to}`);
         const refused = rebuild(part, to, d.value);
         if (refused) return [refused];
         s.commit({ part, to, value: d.value });
         return [];
+      }
+      return [];
+    },
+    /**
+     * What `handle` would refuse for the same event, with no effect: nothing is logged, set, built into the run or
+     * committed, and no preview is left waiting. Empty when the host would take it. The same checks in the same order,
+     * with the seams that say what logging would refuse (`controlProblem`, `paramProblem`) where `handle` logs. An
+     * argument's commit is built (`built`), as `handle` builds it; its preview is not, as `handle` only queues it.
+     * @param {string} type @param {any} detail @param {string} [of] @param {string} [view] @returns {Refusal[]}
+     */
+    judge(type, detail, of, view) {
+      const d = detail ?? {};
+      const phase = phaseOf(d.phase);
+      const part = of ?? s.shown();
+      if (type === "wb-control") {
+        const event = controlEvent(d, of, view);
+        if ("refusals" in event) return event.refusals;
+        if (!s.controlProblem) throw new TypeError("judging a view's event needs the controlProblem seam: what control would throw");
+        const e = s.controlProblem(event.d.control, event.d.value, { phase });
+        return e ? thrown(event.d.control, e) : [];
+      }
+      if (type === "wb-param") return judgeParam(part, String(d.param), d.value, phase);
+      if (type === "wb-edit") {
+        const to = String(d.to);
+        if (to.startsWith("param.")) return judgeParam(part, to.slice(6), d.value, phase);
+        const target = editTarget(part, d.to);
+        if (target) return [target];
+        if (phase === "preview") return [];
+        const b = built(part, to, d.value);
+        return "refusal" in b ? [b.refusal] : [];
       }
       return [];
     },

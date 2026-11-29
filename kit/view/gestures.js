@@ -9,6 +9,8 @@
 //   wb-at="<x> <y>"                       the frame point this element lands at (a label, a handle): land.js
 //
 // Read from the parsed tree (markup.js), so the render check in Node and the shell on the page read them by one rule.
+// A gesture attribute is read in any letter case (`pageAttrs`): the browser lower-cases an HTML attribute's name as it
+// is set, so `WB-CONTROL` on a button sends, and the patch writes the same lower-case name on an SVG element.
 
 import { walkMarkup } from "./markup.js";
 
@@ -28,6 +30,8 @@ export const SEND_ATTRS = Object.freeze(/** @type {SendEvent[]} */ (["wb-control
 export const SHELL_ATTRS = Object.freeze(["wb-layer"]);
 /** The native inputs a gesture attribute binds. */
 export const NATIVE_INPUTS = Object.freeze(["input", "select", "textarea"]);
+/** The HTML elements whose own attributes the shell or the check reads: the native inputs, and a select's options. */
+const HTML_CONTROLS = Object.freeze([...NATIVE_INPUTS, "option", "optgroup"]);
 /** @param {string} tag */
 export const isNativeInput = (tag) => NATIVE_INPUTS.includes(tag.toLowerCase());
 
@@ -38,18 +42,62 @@ export function atOf(text) {
   return parts.length === 2 && parts.every(Number.isFinite) && text.trim() !== "" ? parts : null;
 }
 
-/** @param {MarkupNode} n */
-const show = (n) => `<${n.tag}${Object.entries(n.attrs).filter(([k]) => k.startsWith("wb-")).map(([k, v]) => ` ${k}=${JSON.stringify(v)}`).join("")}>`;
+/** Whether a name is a gesture attribute's, in any letter case. @param {string} name */
+const isGestureName = (name) => /^wb-/i.test(name);
+/**
+ * An attribute's name as the page holds it: a gesture attribute's in lower case on every element, and every name in
+ * lower case on an HTML element (`html`), as the browser sets it. An SVG element's own names keep their case.
+ * @param {string} name @param {boolean} [html]
+ */
+export const attrName = (name, html = false) => (html || isGestureName(name) ? name.toLowerCase() : name);
+
+/**
+ * An element's attributes as the page holds them, and each pair of names that are one attribute there (written twice
+ * in two letter cases; the first is kept). A native input and what it holds (an option) are HTML's: every name of
+ * theirs is read in lower case, since the shell reads their `min`, `max` and `value` from the page.
+ * @param {MarkupNode} node @returns {{ attrs: Record<string, string>, twice: Array<[string, string]> }}
+ */
+export function pageAttrs(node) {
+  const html = HTML_CONTROLS.includes(node.tag.toLowerCase());
+  /** @type {Record<string, string>} */
+  const attrs = {};
+  /** @type {Record<string, string>} */
+  const written = {};
+  /** @type {Array<[string, string]>} */
+  const twice = [];
+  for (const [k, v] of Object.entries(node.attrs)) {
+    const name = attrName(k, html);
+    if (Object.hasOwn(attrs, name)) { twice.push([written[name], k]); continue; }
+    attrs[name] = v;
+    written[name] = k;
+  }
+  return { attrs, twice };
+}
+
+/**
+ * The tree with every gesture attribute's name in lower case, which is what the frame rule and the patch read. A name
+ * written twice in two cases keeps its first (gestureOf says so).
+ * @param {Array<MarkupNode | string>} nodes @returns {Array<MarkupNode | string>}
+ */
+export function normalizeAttrs(nodes) {
+  return nodes.map((n) => (typeof n === "string" ? n : { tag: n.tag, attrs: Object.fromEntries(Object.entries(n.attrs).map(([k, v]) => [attrName(k), v]).filter(([k], i, all) => all.findIndex(([x]) => x === k) === i)), children: normalizeAttrs(n.children) }));
+}
+
+/** @param {string} tag @param {Record<string, string>} attrs  as the page holds them */
+const show = (tag, attrs) => `<${tag}${Object.entries(attrs).filter(([k]) => k.startsWith("wb-")).map(([k, v]) => ` ${k}=${JSON.stringify(v)}`).join("")}>`;
 
 /**
  * One element's gesture, or what is wrong with its gesture attributes. Null and no problems: it declares none.
  * @param {MarkupNode} node @returns {{ gesture: Gesture | null, problems: GestureProblem[] }}
  */
 export function gestureOf(node) {
-  const a = node.attrs;
+  const { attrs: a, twice } = pageAttrs(node);
   /** @type {GestureProblem[]} */
   const problems = [];
-  const bad = (/** @type {string} */ message, /** @type {string} */ fix) => { problems.push({ message: `${show(node)}: ${message}`, fix }); };
+  const bad = (/** @type {string} */ message, /** @type {string} */ fix) => { problems.push({ message: `${show(node.tag, a)}: ${message}`, fix }); };
+  for (const [first, second] of twice) bad(`${first} and ${second} are one attribute to the page, which lower-cases its name, and it keeps one of the two values`, "write each attribute once, in lower case");
+  // nothing is read from an element whose attributes are ambiguous
+  if (twice.length) return { gesture: null, problems };
   for (const k of Object.keys(a)) {
     if (k.startsWith("wb-") && !GESTURE_ATTRS.includes(k) && !SHELL_ATTRS.includes(k)) bad(`${k} is no gesture attribute: they are ${GESTURE_ATTRS.join(", ")}`, "use one of those, or drop the wb- prefix for an attribute of your own");
   }
@@ -172,3 +220,4 @@ export function framePoint(rect, extent, flip, x, y) {
   const share = [(x - rect.left) / rect.width, (y - rect.top) / rect.height].map((f, i) => (flip[i] ? 1 - f : f));
   return share.map((f, i) => extent.min[i] + f * (extent.max[i] - extent.min[i]));
 }
+

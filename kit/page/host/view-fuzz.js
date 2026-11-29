@@ -14,11 +14,10 @@
 // no Node: frames are ticked by hand, and a Control's input is stamped from the tick's own time.
 
 import { createSession } from "./session.js";
-import { renderViews, headless } from "./view-check.js";
+import { renderViews, headless, checkView } from "./view-check.js";
 import { replay } from "../../run/index.js";
 import { reachOf } from "../../compose/view-controls.js";
 import { seedRng, next } from "../../run/rng.js";
-import { checkRender, declaredOf } from "../../view/index.js";
 
 /**
  * @typedef {{ part: string, type: "wb-control" | "wb-param" | "wb-grip", detail: Record<string, any>, valid: boolean, expect: "taken" | "refused" | "any", what: string, frames: number }} Interaction
@@ -212,7 +211,7 @@ export function runInteractions(loaded, given, o = {}, more) {
       try { snapshot = session.viewSnapshot(v.part, v.view); } catch (e) { fail("H015", `${v.key}'s snapshot could not be built: ${e instanceof Error ? e.message : e}`); continue; }
       if (!snapshot) continue;
       checked.renders++;
-      const found = checkRender({ view: v.key, render: /** @type {any} */ (o.renders)[v.key], snapshots: [snapshot], declared: declaredOf(v.ui, session.recordOf(v.part)) });
+      const found = checkView(session, v, /** @type {any} */ (o.renders)[v.key], snapshot);
       if (found.length) fail(found[0].code, `${found[0].message} (${found[0].fix})`);
     }
   };

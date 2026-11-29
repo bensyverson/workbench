@@ -75,3 +75,21 @@ export function checkedControl(e, controls, seams, at) {
   if (outside) throw refuse("N012", `to page.out.${name}: ${outside}`);
   return { ...e, value };
 }
+
+/**
+ * Why the run would refuse a `control` input to one page Control when it is logged, or null: `checkedControl` on that
+ * Control alone, with no run and no log. A judge asks it before sending (kit/page's `controlProblem`), so its answer
+ * is the run's own. A Control whose seam cannot be read refuses every record: none is passed unjudged.
+ * @param {string} name @param {{ seam: string, keyed?: boolean, decl?: Record<string, any> }} control  the composed page's
+ * @param {unknown} value  the record @param {() => string} at  the instant, as a message says it
+ * @returns {RunError | null}
+ */
+export function controlInputProblem(name, control, value, at) {
+  const parsed = /** @type {any} */ (typeof control?.seam === "string" ? parseSeam(control.seam) : { ok: false, error: "it has none" });
+  if (!parsed.ok) return new RunError([{ code: "N012", message: `a control input at ${at()} to page.out.${name}: the Control's seam is unreadable (${parsed.error}), so the record cannot be judged` }]);
+  try { checkedControl(/** @type {any} */ ({ kind: "control", name, value }), { [name]: control }, new Map([[name, parsed.type]]), at); } catch (e) {
+    if (e instanceof RunError) return e;
+    throw e;
+  }
+  return null;
+}

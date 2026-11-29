@@ -67,6 +67,18 @@ export function headless() {
   };
 }
 
+/**
+ * The render check of one view on one snapshot of a live session: what its gestures send is judged by the session
+ * itself (`viewJudge`, what `viewEvent` would refuse, with no effect), so the check and the host cannot disagree.
+ * @param {any} session @param {RenderView} v @param {unknown} render @param {any} snapshot
+ * @param {Set<string>} [said]  the problems already said, kept by a caller that checks many snapshots (checkRender's)
+ * @returns {ViewDiagnostic[]}
+ */
+export function checkView(session, v, render, snapshot, said) {
+  const judge = (/** @type {string} */ type, /** @type {any} */ detail) => session.viewJudge(v.part, type, detail, v.view);
+  return checkRender({ view: v.key, render, snapshots: [snapshot], declared: declaredOf(v.ui, session.recordOf(v.part), judge), ...(said ? { said } : {}) });
+}
+
 /** How many frames of the run the load-time check looks at: the first, and the first steps of a tick part. */
 const LOAD_FRAMES = 4;
 
@@ -84,19 +96,27 @@ export async function renderDiagnostics(loaded, importModule) {
   /** @type {any} */
   let session;
   try { session = createSession(loaded, { context: h.context, requestFrame: h.requestFrame }); session.page.unlock?.(); session.start(); } catch { return diagnostics; }
-  /** @type {Map<string, any[]>} */
-  const snapshots = new Map(views.map((v) => [v.key, []]));
-  try {
-    for (let i = 0; i < LOAD_FRAMES; i++) {
-      h.frames(1);
-      for (const v of views) { const s = session.viewSnapshot(v.part, v.view); if (s) snapshots.get(v.key)?.push(s); }
+  // each snapshot is checked while the run is where the snapshot is: what a gesture sends is judged by the session
+  // (viewJudge), for the record in force and the state then. One problem on every frame is said once.
+  /** @type {Set<string>} */
+  const said = new Set();
+  frames: for (let i = 0; i < LOAD_FRAMES; i++) {
+    // a run that throws here says so on the page; the views are checked on what was reached
+    try { h.frames(1); } catch { break; }
+    for (const v of views) {
+      if (!Object.hasOwn(renders, v.key)) continue;
+      /** @type {any} */
+      let s;
+      try { s = session.viewSnapshot(v.part, v.view); } catch { break frames; }
+      if (!s) continue;
+      // a check that throws is listed, never swallowed: a view nobody could check must not read as one that passed
+      try { for (const d of checkView(session, v, renders[v.key], s, said)) diagnostics.push({ ...d, view: v }); } catch (e) {
+        const key = `${v.key} threw`;
+        if (!said.has(key)) diagnostics.push({ code: "W010", severity: "error", message: `${v.key} could not be checked: the render check threw: ${e instanceof Error ? e.message : e}`, fix: "this is a fault in the kit or the host, not in the view: report it with this message", view: v });
+        said.add(key);
+      }
     }
-  } catch { /* a run that throws here says so on the page; the views are checked on what was reached */ }
-  try { session.stop(); } catch { /* stopping a session that never started */ }
-  for (const v of views) {
-    if (!Object.hasOwn(renders, v.key)) continue;
-    const found = checkRender({ view: v.key, render: renders[v.key], snapshots: snapshots.get(v.key) ?? [], declared: declaredOf(v.ui, session.recordOf(v.part)) });
-    diagnostics.push(...found.map((d) => ({ ...d, view: v })));
   }
+  try { session.stop(); } catch { /* stopping a session that never started */ }
   return diagnostics;
 }

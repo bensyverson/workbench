@@ -14,7 +14,7 @@
 // part's text. Only a page imports this file; everything it uses is tested in Node.
 
 import { parseMarkup } from "./markup.js";
-import { gestureOf, gripDetail, sendDetail, bindDetail, inputValue, clampInput, framePoint, isNativeInput, SEND_ATTRS } from "./gestures.js";
+import { gestureOf, gripDetail, sendDetail, bindDetail, inputValue, clampInput, framePoint, isNativeInput, normalizeAttrs, SEND_ATTRS } from "./gestures.js";
 import { land, isBox } from "./land.js";
 import { patch } from "./patch.js";
 import { SHELL_TAG } from "./tag.js";
@@ -100,7 +100,8 @@ function defineShell() {
       if (shown === this.#shown) return;
       const parsed = parseMarkup(text);
       if (!parsed.ok) throw new Error(`its markup is not well formed at line ${parsed.line}, column ${parsed.column}: ${parsed.message}`);
-      const landed = land(parsed.nodes, extent);
+      // a gesture attribute under its one name (lower case), so the selectors below find it on an SVG element too
+      const landed = land(normalizeAttrs(parsed.nodes), extent);
       if (landed.problems.length) throw new Error(`its markup cannot land in its frame: ${landed.problems[0].message} (${landed.problems[0].fix})`);
       const active = this.ownerDocument.activeElement;
       patch(this, landed.nodes, { doc: this.ownerDocument, keep: (el) => el === this.#live || el === active });

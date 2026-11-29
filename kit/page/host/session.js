@@ -11,6 +11,7 @@ import { shownTiles, SeriesStore, numberPaths } from "./ui-eval.js";
 import { createElementEvents } from "./element-events.js";
 import { FIT } from "./viewport.js";
 import { framesFor } from "../../define/index.js";
+import { misfit, needsRebuild } from "../../define/params.js";
 import { stackPlan } from "../../compose/index.js";
 import { reachOf } from "../../compose/view-controls.js";
 import { edgeInto, intoPart, fromPart } from "../pointer.js";
@@ -175,6 +176,22 @@ export function createSession(loaded, options) {
     notify();
     return [];
   };
+  /**
+   * What `setParam` would refuse, with no effect: the run's own check of a param input (kit/run's scheduler,
+   * `paramMisfit`) against the record in force now, a value that does not fit the param's declaration (N008, by
+   * kit/define's `misfit`) or a build-time param with no build to rebuild by (N010). The run keeps that check inside
+   * its log, so this is the one place the judge reads a rule beside the run instead of asking it; the agreement tests
+   * (test/view-judge.test.js) hold the two together.
+   * @param {string} part @param {string} name @param {number | string | boolean} value @returns {{ code: string, message: string } | null}
+   */
+  const paramProblem = (part, name, value) => {
+    const record = recordOf(part);
+    const decl = record.params?.[name];
+    const bad = decl && typeof decl === "object" ? misfit(value, decl) : null;
+    if (bad) return { code: "N008", message: `a param input at ${page.run.seconds} s: ${part}.$.${name} ${bad}, so it is not logged and the run is unchanged` };
+    if (!loaded.rebuild && typeof /** @type {any} */ (options.run)?.build !== "function" && needsRebuild(/** @type {any} */ (record), [name])) return { code: "N010", message: `a param input at ${page.run.seconds} s: ${part}.$.${name} is read at build time, so changing it rebuilds the part, and the run was given no build(part, params)` };
+    return null;
+  };
   /** @param {{ code: string, severity: "error" | "warning", message: string, fix?: string }} r */
   const refuse = (r) => { if (options.onStage) options.onStage([r]); else options.onProblem?.(`${r.code} ${r.message}`); };
   const elements = createElementEvents({
@@ -183,6 +200,8 @@ export function createSession(loaded, options) {
     // the Controls a view may play are the composed record's to say (kit/compose's viewControls): nothing is derived here
     reach: (part, view) => reachOf(composed.viewControls, part, view),
     control, setParam,
+    controlProblem: (name, record, event) => page.controlProblem(name, record, event),
+    paramProblem,
     writeProblem: (part, to) => page.writeProblem(part, to),
     declares: (part, name) => Object.hasOwn(recordOf(part).params ?? {}, name),
     build: (part, to, value) => {
@@ -391,6 +410,20 @@ export function createSession(loaded, options) {
     viewEvent(part, type, detail, view) {
       if (!userParts.includes(part)) return [no("N013", `a view's ${type} is of part ${JSON.stringify(part)}, which the composition lacks`)];
       return type === "wb-grip" ? viewGrip(part, detail ?? {}) : elements.handle(type, detail, part, view);
+    },
+    /**
+     * What `viewEvent` would refuse for a view's `wb-control`, `wb-param` or `wb-edit`, with no effect: nothing is
+     * logged, played or committed (element-events.js's `judge`: the same checks in the same order). The render check
+     * asks it for every event a view's markup can send (kit/view's W009), so the check refuses what the host refuses.
+     * Its answer is for the state the run is in: a keyed Control's instances, the arguments that are there. What it
+     * cannot say: whether a Control's value written back builds (H012, the page's diagnostic). A `wb-grip` is not
+     * judged: the fuzzer drags every Grip.
+     * @param {string} part @param {string} type @param {any} detail @param {string} [view]
+     * @returns {Array<{ code: string, severity: "error" | "warning", message: string, fix?: string }>}
+     */
+    viewJudge(part, type, detail, view) {
+      if (!userParts.includes(part)) return [no("N013", `a view's ${type} is of part ${JSON.stringify(part)}, which the composition lacks`)];
+      return type === "wb-grip" ? [] : elements.judge(type, detail, part, view);
     },
     /**
      * A stack of the layout, planned for the records in force (kit/compose's stackPlan): its box and each view's
