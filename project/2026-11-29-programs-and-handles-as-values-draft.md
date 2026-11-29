@@ -370,6 +370,11 @@ Generated views (`editor`, `controls`, …) stay words of the workbench language
 
 ## Rulings
 
-*(none yet from Ben.)*
+**Ben, 2026-11-29, session 17.** The integrator put the questions to him with the draft's recommendations.
+
+- **Question 1: holding is not composing.** Shown both versions on the Sequencer file (A: a held Program is built, checked and readable, and a workbench Program wires the two; B: the holder's handle arguments become wires and the file plays alone), Ben: "B sounds like it's trying to do something magic/automatic, but the pitfall is that unless we give the user control, you're stuck with the automatic behavior. A sounds like the right call for now." Recommendation 6 stands. What it leaves to design before the build: questions 8 and 10.
+- **The call form stays parked** (question 6): "Yes, park it".
+- **Questions 2, 3, 4 and 5, and `program("<ns>", { dialect })`**, were put to him as one item with a yes recommended on each (`$` answers the returned Program's params only; the holder's record keeps a held Program's name and Dialect, not its record; nothing new for a member of a declared thing without Programs, and the docs teach `names`; views known through `defineUI`; the `dialect` option is added). Ben: "Those sound like good calls." Questions 2 and 3 are stated for holding as the draft has it, and are read again if question 1 goes the other way.
+- **Still open**: question 8 (how a language whose outputs depend on what it holds declares them) and question 10 (how a language publishes what of its record another language's check may read); both wait on question 1.
 
 **The integrator, 2026-11-29, session 16**, from the paper dogfood, each open to Ben's overruling: the call form is not built and is parked (question 6 answered by the draft's own bar); the four changes in the revision block at the top are taken into the design.

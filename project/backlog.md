@@ -10,6 +10,14 @@ Format: one dated H2 per entry, a headline, then what it is, why it's parked, an
 
 ---
 
+## 2026-11-29: A view reads its package's files
+
+**What:** a view is handed its package's declared data files (a sprite sheet, a photograph, a font file), as URLs or bytes. Draw's `images` was the only way a package's PNG reached the screen, and it is deleted with Draw ([the deletion plan](2026-11-29-view-is-the-web-deletion-plan.md), decision 2). A view's module is loaded from a blob URL and its snapshot holds no files, so until this is built no package shows a picture file.
+
+**Why parked:** Ben, 2026-11-29: hold it and build it later; it will be needed, and it may be done early if there is a reason. No living package declares an image file, and a seam designed with no client is shaped by a guess. It is a contract agents use, so it needs a short draft and a blind dogfood with a leg that is not a game.
+
+**What would un-park it:** Page Layout, Grotesk or a sprite-drawn workbench being scheduled; or an example that reads worse without a picture file.
+
 ## 2026-11-29: A nested value written as calls (`<row>(<column>(…))`)
 
 **What:** a call generated per named shape, giving the same record as the nested literal, with a site per node and write-back inside the call. Designed in [the stage 2 draft](2026-11-29-programs-and-handles-as-values-draft.md), question 7 and "A call for a named shape".

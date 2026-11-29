@@ -96,4 +96,4 @@ Must serve a language that is not a workbench: a document of boxes whose text fl
 
 ## Rulings
 
-*(none yet)*
+**Ben, 2026-11-29, session 17.** Asked whether to keep all three helpers (`ctx.nodes`, `at` with a path, `ref(ns, { use })`) with both `"once"` and `"atMostOnce"`: "Okay, we can include all 3". The integrator reads that as both questions answered yes; `"atMostOnce"` was named in the question put to him. The helpers are no longer provisional; their revision from the legs' complaints is leaf `oP67kO`.
