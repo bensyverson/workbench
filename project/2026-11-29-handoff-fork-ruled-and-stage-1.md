@@ -47,7 +47,7 @@
 
 ## Open
 
-- `job ls` under `IE76tR`: `DhdhAm` (the shape draft; waits on item 1 above), then `shape-build`, the stage 1 dogfood and the tree-or-flat decision (`mfCMDO`); `hovFva` (the stage 2 draft); `lkhMRx` (the deletion plan); stages 3 and 5 as placeholders.
+- `job ls` under `IE76tR`: `DhdhAm` (the shape draft; waits on item 1 above), then `jA3o7s` (build the shape), `7DHAxL` (the stage 1 dogfood) and the tree-or-flat decision (`mfCMDO`); `hovFva` (the stage 2 draft); `lkhMRx` (the deletion plan); stages 3 and 5 as placeholders.
 - Issues new this session: `43varg` (a glue edit of only a `.frame` edge or a wire's options is accepted and not run; not confirmed by the integrator) and the review's six. From before: see the last handoff.
 - From the shape dogfood, for the build leaf: `listOf(shape, { min })`; "each declared name used exactly once"; a walker over a nested value; an error at a nested node; whether an object shape refuses unknown keys.
 - From the gaps agent: an option after a `rest()` is moderate work (D015 and `matchArgs`), not built.
@@ -57,7 +57,7 @@
 ## Next
 
 1. **A fresh reviewer on `752c7d7`**, given the code and `kit/define/README.md`, not this summary.
-2. **Ben's answer on the tree's spelling**, then detail and dispatch `shape-build` from the draft's rulings and the dogfood's list.
+2. **Ben's answer on the tree's spelling**, then detail and dispatch `jA3o7s` from the draft's rulings and the dogfood's list.
 3. **Write the stage 2 draft (`hovFva`)**, with the inventory's "nothing outlives a run" and the Haiku doc check's "nothing checks the port" as inputs.
 4. **`j1ANbZ`**: write the probe as a red test, then bring Ben the decision (the judge builds, or the event path catches and reverts).
 5. **The deletion plan (`lkhMRx`)**, which stage 3 waits on.
