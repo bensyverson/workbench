@@ -1,6 +1,6 @@
 # Draft: a checked drag in a render view
 
-> **The blind legs ran the same day and the draft as written cannot be built**: a drag's record does not fit any Control kind. See "What the legs found" at the end.
+> **Ruled (Ben, 2026-11-30): "a `record` kind feels like the right compromise".** The draft as first written could not be built (a drag's record fit no Control kind). The current draft is "Revised draft" at the end; the sections before "What the legs found" are the first round's record.
 
 *2026-11-30, session 27, leaf `kzjN2Q`. A draft for blind legs: nothing here is built. The ruling it serves (Ben, 2026-11-29): a render view gets a checked drag gesture that sends a Control's value while a person drags, for what only the run holds. Why: [the piano roll legs](2026-11-29-piano-roll-leg-findings.md). Every choice below is the integrator's and open to the legs.*
 
@@ -80,6 +80,49 @@ Three paper legs on the draft above (`## The shape` through `## What the fuzzer 
 | A release outside every target when `wb-point` fills the record | map | it commits; a Program that wants zones checks the point |
 | W009 grows as handles times targets | board | 25 cards already pass 2,000; sample, and say so |
 
-## Recommended next shape (for Ben)
+## The shape recommended, and ruled
 
 A Control kind whose record **is** the Event input's own record (say `record`): judged by the input's seam, the fields named by the wire's type, no generated widget in the `controls` view. `wb-drag`, `wb-click` and custom elements could all send it. Passed over: a fixed `drag` kind (`{ id, to, phase }`), which fits none of the three cases whole; letting `wb-drag` name an Event input with no Control, which drops the one rule that what a person does enters by a declared Control. The cost: a closed list of kinds is what lets the page draw a control for every Control and bind keys to it, and a `record` Control has neither. That is a change to what a Control is, so it is Ben's call before this is built.
+
+## Revised draft
+
+Nothing here is built. Two additions: a Control kind, `record`, and a drag gesture in a render view's markup.
+
+### The `record` Control kind
+
+```js
+controls: { <input>: { kind: "record", label: "<label>" } }
+```
+
+The Control's record is the Event input's own record, as your Dialect declares the input. It takes no other keys but `label`, `note`, `perFrame` and `latency`: no `value`, no `keys`, `gamepad`, `midi`, `each` or `to`. It needs an input of its name, and the workbench wires `page.out.<input>` to it as for any Control. The `controls` view draws nothing for it: only your view sends it, by a click's `wb-value`, a drag, or a custom element's event. The kit refuses a record with an unknown field, a missing field that has no default, or a value of the wrong type (`N012`). A number has no declared range, so your step checks it. Its records are carried in order and never folded together or dropped.
+
+### The drag
+
+```html
+<g wb-drag="<input>" wb-value='{"<field>": <value>}' wb-point="<field>" wb-phase="<field>">…</g>
+<rect wb-over='{"<field>": <value>}' …/>
+```
+
+| Attribute | On | Means |
+|---|---|---|
+| `wb-drag="<input>"` | any element that is no native input | a drag from it sends the `record` Control `<input>` |
+| `wb-value='<JSON>'` | the same element | the fields the drag does not fill (which note, which card) |
+| `wb-point="<field>"` | the same element, in a view with a frame | the field (a point) that takes a frame point, held inside the frame. With `wb-at` on the same element, that point moved as far as the pointer has traveled, so the thing does not jump to the pointer; without it, the pointer's own point |
+| `wb-over='<JSON>'` | any element | the fields the record gains while the pointer is over it (which cell, which column) |
+| `wb-phase="<field>"` | the element with `wb-drag` | the field that takes `"preview"`, `"commit"` or `"cancel"`; asks for sends during the drag |
+
+- **The record** is `wb-value`, the target's `wb-over` and the point, together. A field named by two of them is a mistake the check reports, so give the source and the target different names (`from`, `to`).
+- **The target** is the nearest element with `wb-over` at or around the topmost element under the pointer, alone: an outer element's `wb-over` is not merged in. Elements with the same `wb-drag` and `wb-value` as the one dragged, and what they hold, are not looked under, so a preview that moves the dragged thing under the pointer does not hide its targets.
+- **A drag needs a target** when `wb-value` and the point do not fill the record. Over no target, a drag that needs one sends nothing and releasing it cancels. A drag that does not need one commits wherever it is released.
+- **A drag begins after the pointer moves 3 px.** A press and release in place is a click. No click follows a drag that began, however it ended.
+- **Without `wb-phase`:** one record, at the release. Escape or a cancelled pointer sends nothing.
+- **With `wb-phase`:** a `preview` at each change of the record (at most one a frame), `commit` at the release, `cancel` on Escape, a cancelled pointer, a release that cancels, or the kit dropping the drag (an edit, a scrub). A `cancel` follows every drag that sent a `preview` and did not commit, and carries the last record sent; before any preview nothing is sent. The kit restores nothing: your step keeps what it needs to put back.
+- The view captures the pointer, so a snapshot may replace the handle.
+
+### The check
+
+An unknown Control, or one that is not a `record` kind, is W005. Attributes that cannot be read (`wb-over` that is no object, `wb-point` with no frame, `wb-drag` on a native input, `wb-phase` with no `wb-drag`, a field named twice) are W007. The kit's own judge is asked about every record the markup can send, by handle and target, and for a point at the frame's corners and center (W009); above 2,000 records it judges a sample and says how many it left. It cannot see layout, so it cannot tell that a target can be reached.
+
+### Left out
+
+Dragging between two views, scrolling while dragging near an edge, two-finger gestures, modifier keys, keyboard dragging, which half of a target the pointer is over.
