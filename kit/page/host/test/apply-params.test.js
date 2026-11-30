@@ -151,3 +151,25 @@ for (const [what, declared, want] of [
     });
   }
 }
+
+// A param the declared values do not show (one another build-time param adds, or whose range it widens) is built with
+// all the same: only a value carried across texts is judged by a text's declarations.
+const lensBench = (body) => `import { lens } from "../lens.grammar.js";\nexport default ($) => {\n${body}\n};\n`;
+for (const [what, body, first, second, radius] of [
+  ["one another param adds", `const c = lens("bench").param("mode", { value: 0, min: 0, max: 1 });
+  return $.mode > 0
+    ? c.param("extra", { value: 3, min: 1, max: 20 }).lens({ radius: 4 + $.extra, at: [30, 40] })
+    : c.lens({ radius: 12, at: [30, 40] });`, ["mode", 1], ["extra", 9], 13],
+  ["one whose range another param widens", `return lens("bench").param("a", { value: 5, min: 0, max: 10 }).param("b", { value: 1, min: 0, max: $.a })
+    .lens({ radius: 4 + $.b, at: [30, 40] });`, ["a", 10], ["b", 8], 12],
+]) {
+  test(`with no Apply, a build-time param's rebuild is built with ${what}`, async () => {
+    const loaded = await reloadText(await preset("lens", "examples/bench.js"), lensBench(body), env);
+    const { s, f } = mount(loaded);
+    s.start(); f.tick(0); f.tick(16); f.tick(600);
+    assert.deepEqual(s.setParam("bench", ...first), []);
+    assert.deepEqual(s.setParam("bench", ...second), []);
+    assert.equal(s.page.run.params("bench")[second[0]], second[1]);
+    assert.equal(s.recordOf("bench").lens[0].radius, radius);
+  });
+}

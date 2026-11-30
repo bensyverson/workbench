@@ -109,7 +109,9 @@ export function createSession(loaded, options) {
   };
   /** @param {Text} t @param {string} part @param {Record<string, unknown>} params @param {{ args?: Record<string, unknown> }} [more] */
   const buildFrom = (t, part, params, more) => {
-    const record = /** @type {NonNullable<Text["rebuild"]>} */ (t.rebuild)(part, taken(t, part, params), more);
+    // the params as they are: a text's declared values do not show every param it takes (one another param adds or
+    // widens), so only a value carried across texts is judged by them (recordFrom)
+    const record = /** @type {NonNullable<Text["rebuild"]>} */ (t.rebuild)(part, params, more);
     builtFrom(record, t);
     if (t === text && record !== null && typeof record === "object" && !Object.keys(more?.args ?? {}).length) ofText.add(record);
     return record;
