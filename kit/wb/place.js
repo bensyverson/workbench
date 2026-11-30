@@ -75,7 +75,7 @@ function lineOf(source, d) {
  * Places a run's diagnostics for a loaded workbench: the runtime file of the part's package, under the package's
  * folder, and the line. Nothing for a diagnostic that is about no runtime, and nothing for N015, whose line is in a
  * Kernel of the Program and is named by its message.
- * @param {import("../page/host/load.js").Loaded} loaded @param {Record<string, string>} roots  each package's folder, by name
+ * @param {import("../core/load.js").Loaded} loaded @param {Record<string, string>} roots  each package's folder, by name
  * @returns {(d: RunDiagnostic) => Place}
  */
 export function placer(loaded, roots) {

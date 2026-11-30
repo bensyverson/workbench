@@ -40,6 +40,6 @@ export const listedAt = (loaded, d) => ({ ...d, file: listedFile(loaded, d.file)
 
 /**
  * The file a load's text is: kit/page's write-back writes the calls made in it and no other.
- * @param {Pick<Loaded, "packages" | "program" | "sourceName" | "textUrls">} loaded @returns {import("../writeback.js").TextFile}
+ * @param {Pick<Loaded, "packages" | "program" | "sourceName" | "textUrls">} loaded @returns {import("../page/writeback.js").TextFile}
  */
 export const textFileOf = (loaded) => ({ name: loaded.sourceName, urls: loaded.textUrls, nameOf: (url) => moduleNamed(loaded, url) });

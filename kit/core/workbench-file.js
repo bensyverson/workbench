@@ -2,9 +2,9 @@
 // names, and nothing else) and given the URLs the host made, and every handle it tests or compares reported (S301,
 // kit/define's scan: no running code can notice a test of an object). Importing and running it are load.js's.
 
-import { scanImports } from "../../package/index.js";
-import { replaceSpecifiers } from "../../package/rewrite.js";
-import { scanHandleTests } from "../../define/index.js";
+import { scanImports } from "../package/index.js";
+import { replaceSpecifiers } from "../package/rewrite.js";
+import { scanHandleTests } from "../define/index.js";
 
 /** The specifier every workbench file may import besides its packages' names. */
 export const WORKBENCH_SPECIFIER = "kit/workbench";

@@ -5,7 +5,7 @@
 // nothing there.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadWorkbench } from "../load.js";
+import { loadWorkbench } from "../../../core/load.js";
 import { headless } from "../view-check.js";
 import { createSession } from "../session.js";
 import { needsRebuild } from "../../../define/params.js";

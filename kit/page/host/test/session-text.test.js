@@ -9,14 +9,14 @@
 // and the picture is the view's own render of the snapshot it is handed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadPreset, reloadText } from "../load.js";
+import { loadPreset, reloadText } from "../../../core/load.js";
 import { createSession } from "../session.js";
-import { createEditor, rebuildWith } from "../editor.js";
+import { createEditor, rebuildWith } from "../../../core/editor.js";
 import { createInputDevices, GESTURE_IDLE_MS } from "../input-devices.js";
 import { frames } from "../../fixtures/bench.js";
 import { plant } from "../fixtures/render-fixture.js";
 import { lensPackage } from "./examples-fixture.js";
-import { textFileOf } from "../text-file.js";
+import { textFileOf } from "../../../core/text-file.js";
 
 // the bench view's own render function, by URL: a package's files are not type-checked (tsconfig.json), and a
 // static import would pull this one in

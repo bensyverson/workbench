@@ -8,10 +8,10 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../../../../scripts/pkg/dir.js";
 import { createRun } from "../../../run/index.js";
-import { loadWorkbench, loadPreset } from "../load.js";
+import { loadWorkbench, loadPreset } from "../../../core/load.js";
 import { env as fixtureEnv, survey, surveyGlue, surveyPackages, preset } from "./examples-fixture.js";
 
-/** @type {import("../load.js").LoadEnv} */
+/** @type {import("../../../core/load.js").LoadEnv} */
 const env = fixtureEnv;
 const root = (/** @type {string} */ p) => fileURLToPath(new URL(`../../../../${p}`, import.meta.url));
 
@@ -144,7 +144,7 @@ test("a glue whose wire does not fit gives the S diagnostic with the glue's line
 });
 
 test("a view's module is found relative to the UI module, as kit/package names it (review M4.5)", async () => {
-  const { elementModuleUrl } = await import("../load.js");
+  const { elementModuleUrl } = await import("../../../core/load.js");
   const files = { "wb-package.json": JSON.stringify({ name: "p", version: "1.0.0", kit: "0.4", entry: { dialect: "d.js", grammar: "g.js", ui: "ui/p.ui.js" }, files: Object.fromEntries(["d.js", "g.js", "ui/p.ui.js"].map((f) => [f, "sha256-" + "A".repeat(43) + "="])) }) };
   const pkg = /** @type {any} */ ({ files, urls: new Map([["ui/stage.js", "blob:stage"], ["stage.js", "blob:wrong"]]) });
   assert.deepEqual(elementModuleUrl(pkg, "./stage.js"), { url: "blob:stage", diagnostics: [] });
@@ -172,7 +172,7 @@ test("a package's example loads as a one-part preset", async () => {
 
 test("reloadText builds a new text of the loaded Program on the packages already loaded: a glue, and a preset's example", async () => {
   const w = await wallGnats();
-  const { reloadText } = await import("../load.js");
+  const { reloadText } = await import("../../../core/load.js");
   assert.equal(w.program?.kind, "file");
   const edited = w.source.replace(/x: 40\b/, "x: 44");
   assert.notEqual(edited, w.source, "the glue holds the literal");

@@ -6,7 +6,7 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fetchPackage } from "../../kit/page/host/sources.js";
+import { fetchPackage } from "../../kit/core/sources.js";
 
 /** @param {string} root  a real path @param {string} path  a real path */
 const under = (root, path) => path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);

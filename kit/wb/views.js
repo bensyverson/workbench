@@ -28,9 +28,9 @@ export function declaredViews(loaded) {
 }
 
 /**
- * @param {import("../page/host/load.js").Loaded} loaded
+ * @param {import("../core/load.js").Loaded} loaded
  * @param {any} session  kit/page/host's session on it
- * @param {{ env: import("../page/host/load.js").LoadEnv, roots: Record<string, string>, said: Diagnostic[] }} o
+ * @param {{ env: import("../core/load.js").LoadEnv, roots: Record<string, string>, said: Diagnostic[] }} o
  *   `said`: what the load already reported, which the play does not say again
  */
 export async function watchViews(loaded, session, { env, roots, said }) {

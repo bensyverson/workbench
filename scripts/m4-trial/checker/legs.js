@@ -1,5 +1,5 @@
 // The M4 trial's leg checks. An author leg (game, score): one package folder loaded as the workbench page loads it
-// (kit/page/host/load.js), its examples built (kit/package's checkExamples), its ports read, and each example played
+// (kit/core/load.js), its examples built (kit/package's checkExamples), its ports read, and each example played
 // on kit/page with a stub canvas. The compose leg: the folder loaded as the page loads it (the glue and every package
 // beside it), its wires read, and the composition played with a pad script. The T codes are the trial's own.
 
@@ -10,7 +10,7 @@ import { checkExamples, textOf } from "../../../kit/package/index.js";
 import { runTests } from "../../../kit/page/index.js";
 import { compose, page, PAGE } from "../../../kit/compose/index.js";
 import { listedDiagnostic } from "../../../kit/core/diagnostics.js";
-import { loadOnePackage, loadWorkbench } from "../../../kit/page/host/load.js";
+import { loadOnePackage, loadWorkbench } from "../../../kit/core/load.js";
 import { moduleScope } from "../../../kit/define/index.js";
 import { keyMap } from "../../../kit/page/keys.js";
 import { ENV, drivenPage } from "./env.js";

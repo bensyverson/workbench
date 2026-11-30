@@ -1,7 +1,7 @@
 // The camera trial's leg check. The leg folder holds the frozen Lens package (`lensbench/`, as run.sh copied it), one
 // package folder of the leg's own (the scene and camera), the check glues data/checks.json names, and `workbench.js`.
 // The frozen package is compared file by file with the harness's copy, and the leg's package for copies of its files.
-// Each check glue is loaded and played as the workbench page plays a glue (kit/page/host's loadWorkbench and
+// Each check glue is loaded and played as the workbench page plays a glue (kit/core's loadWorkbench and
 // createSession); the lens is read from the lens part's `lens` output, the film from the camera part's `film` output,
 // and the film's statistics are compared with this checker's own trace (trace.js) of the scene checks.json describes
 // through that lens at the source's wavelength. One check is then played on: a radius in the lens part's Program is changed as a Grip's drag
@@ -15,7 +15,7 @@ import { readPackageDir, PackageDirError } from "../../pkg/dir.js";
 import { checkExamples, textOf } from "../../../kit/package/index.js";
 import { runTests } from "../../../kit/page/index.js";
 import { moduleScope } from "../../../kit/define/index.js";
-import { loadOnePackage, loadWorkbench } from "../../../kit/page/host/load.js";
+import { loadOnePackage, loadWorkbench } from "../../../kit/core/load.js";
 import { placedViews } from "../../../kit/page/host/view-feed.js";
 import { ENV, drivenSession } from "../../lens-trial/checker/env.js";
 import { expose, filmStats, sourcePoints, atWavelength } from "./trace.js";

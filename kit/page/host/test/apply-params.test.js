@@ -4,10 +4,10 @@
 // lens bench (examples/lens), whose one param build-time code does not read.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { reloadText } from "../load.js";
+import { reloadText } from "../../../core/load.js";
 import { replay } from "../../../run/index.js";
-import { createEditor, rebuildWith } from "../editor.js";
-import { textFileOf } from "../text-file.js";
+import { createEditor, rebuildWith } from "../../../core/editor.js";
+import { textFileOf } from "../../../core/text-file.js";
 import { env, preset, mount } from "./examples-fixture.js";
 
 /**

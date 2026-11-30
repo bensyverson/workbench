@@ -13,7 +13,7 @@ import { defineUI } from "../../../define/index.js";
 import { createRun } from "../../../run/index.js";
 import { tiny } from "../../../run/test/helpers.js";
 
-/** A loaded workbench, as kit/page/host/load.js gives one, from a kit fixture. @param {any} k */
+/** A loaded workbench, as kit/core/load.js gives one, from a kit fixture. @param {any} k */
 const loadedOf = (k) => ({ composed: k.composed, runtimes: k.runtimes, packages: k.packages.map((p) => ({ name: p.name, loaded: { ui: p.ui } })), rebuild: null, diagnostics: [] });
 
 test("52a. the session logs a Control's change with its stamp, lists the forms from the composed Controls, and hides an unwired one", () => {

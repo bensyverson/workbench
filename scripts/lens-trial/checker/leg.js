@@ -1,5 +1,5 @@
 // The Lens Bench trial's leg check. The leg folder holds one package folder and `workbench.js` (the glue). The
-// package is loaded as the workbench page loads it (kit/page/host/load.js), its examples built and its manifest tests
+// package is loaded as the workbench page loads it (kit/core/load.js), its examples built and its manifest tests
 // run; each of the two prescribed examples is played alone as a page preset (the host's loadPreset and createSession)
 // and its `efl` and `bfl` outputs are compared with this checker's own paraxial trace of the published prescription;
 // its Grips are dragged and its Controls played on the page; then the glue is loaded and played. The T1xx codes are
@@ -16,7 +16,7 @@ import { readPackageDir, PackageDirError } from "../../pkg/dir.js";
 import { checkExamples, textOf } from "../../../kit/package/index.js";
 import { runTests } from "../../../kit/page/index.js";
 import { moduleScope } from "../../../kit/define/index.js";
-import { loadOnePackage, loadPreset, loadWorkbench } from "../../../kit/page/host/load.js";
+import { loadOnePackage, loadPreset, loadWorkbench } from "../../../kit/core/load.js";
 import { placedViews } from "../../../kit/page/host/view-feed.js";
 import { loadRenders, renderViews } from "../../../kit/page/host/view-check.js";
 import { fuzzWorkbench, formatFailure } from "../../../kit/page/host/view-fuzz.js";

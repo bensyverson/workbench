@@ -4,17 +4,17 @@
 // resolve), the module scope of a Program file, and turning every diagnostic of the kit's into one shape the page
 // lists. No decision is made here that the kit makes: each check, each build and each refusal is the kit's.
 
-import { listedDiagnostic } from "../../core/diagnostics.js";
-import { KIT_VERSION, run, withScope, moduleScope, fileSiteOf } from "../../define/index.js";
-import { composedOf, isWorkbench, isPagePart, formatDiagnostic } from "../../workbench/index.js";
-import { examplePreset, runTests } from "../index.js";
-import { loadPackage, rewriteSpecifiers, checkManifest, textOf, elementModulePath, MANIFEST_PATH } from "../../package/index.js";
-import { isDotPath } from "../../package/paths.js";
-import { renderDiagnostics } from "./view-check.js";
+import { listedDiagnostic } from "./diagnostics.js";
+import { KIT_VERSION, run, withScope, moduleScope, fileSiteOf } from "../define/index.js";
+import { composedOf, isWorkbench, isPagePart, formatDiagnostic } from "../workbench/index.js";
+import { examplePreset, runTests } from "../page/index.js";
+import { loadPackage, rewriteSpecifiers, checkManifest, textOf, elementModulePath, MANIFEST_PATH } from "../package/index.js";
+import { isDotPath } from "../package/paths.js";
+import { renderDiagnostics } from "../page/host/view-check.js";
 import { listedAt } from "./text-file.js";
 import { rewriteWorkbenchFile, WORKBENCH_SPECIFIER } from "./workbench-file.js";
 
-/** @import { ListedDiagnostic } from "../../core/types.js" */
+/** @import { ListedDiagnostic } from "./types.js" */
 
 /**
  * What the host gives the loader.
@@ -221,13 +221,13 @@ async function fileFrom(out, file, env) {
 /**
  * The workbench's record, built from a file's default export, or null with why in `out`. What `run` and the
  * workbench's check say is listed at the file's lines; a file that throws, or does not make a workbench, is H005.
- * @param {Loaded} out @param {unknown} exported @param {import("../../define/define.js").BuildOptions} scope @param {string} path
+ * @param {Loaded} out @param {unknown} exported @param {import("../define/define.js").BuildOptions} scope @param {string} path
  * @returns {Record<string, any> | null}
  */
 function workbenchOf(out, exported, scope, path) {
   /** @param {string} why @param {unknown} [thrown]  what `run` threw, with its place in the file as `site` @returns {null} */
   const refused = (why, thrown) => {
-    const site = /** @type {{ site?: { file: string, loc: import("../../parse/ast.js").Loc } } | undefined} */ (thrown)?.site;
+    const site = /** @type {{ site?: { file: string, loc: import("../parse/ast.js").Loc } } | undefined} */ (thrown)?.site;
     out.diagnostics.push(listedBuild(out, "composition", { code: "H005", severity: "error", message: why, tip: 'export default ($) => workbench("<name>").part(<part>).show(<part>)', file: site?.file ?? path, ...(site ? { loc: site.loc } : {}) }));
     return null;
   };
@@ -255,7 +255,7 @@ function ofPart(composed, part, args) {
 /**
  * One part of a workbench file built again with argument overrides (`run`'s `args`), for a preview: the part's record,
  * or a throw naming what refused it. A workbench has no params, so a run's params are not read.
- * @param {any} exported @param {import("../../define/define.js").BuildOptions} scope @param {string} path @param {string} part @param {Record<string, unknown>} [args]
+ * @param {any} exported @param {import("../define/define.js").BuildOptions} scope @param {string} path @param {string} part @param {Record<string, unknown>} [args]
  */
 function partAgain(exported, scope, path, part, args) {
   const result = run(exported, { ...scope, ...(args ? { args } : {}) });
@@ -309,7 +309,7 @@ function entryGrammar(p) {
  * decides the package path (and reports a manifest it cannot read); the host only looks the path up. A null url is a
  * package without that module (or a module that leaves it).
  * @param {Pick<HostPackage, "files" | "urls">} p @param {string} module
- * @returns {{ url: string | null, diagnostics: import("../../package/package.js").PackageDiagnostic[] }}
+ * @returns {{ url: string | null, diagnostics: import("../package/package.js").PackageDiagnostic[] }}
  */
 export function elementModuleUrl(p, module) {
   const { path, diagnostics } = elementModulePath(p.files, module);

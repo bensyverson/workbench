@@ -6,7 +6,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadWorkbench, loadPreset } from "../load.js";
+import { loadWorkbench, loadPreset } from "../../../core/load.js";
 import { createSession } from "../session.js";
 import { frames } from "../../fixtures/bench.js";
 import { env, survey, preset, mount, play } from "./examples-fixture.js";

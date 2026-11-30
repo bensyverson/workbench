@@ -5,7 +5,7 @@
 // kit/run/test/apply-review-3.test.js. The fixture is a synth voice, neither a game nor a shader.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadPreset } from "../load.js";
+import { loadPreset } from "../../../core/load.js";
 import { headless } from "../view-check.js";
 import { createSession } from "../session.js";
 import { hashText, MANIFEST_PATH } from "../../../package/index.js";

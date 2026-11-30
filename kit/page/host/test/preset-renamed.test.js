@@ -3,10 +3,10 @@
 // by that name, and a view's edit of a literal is still written into the call the record names by the Program's own.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadPreset, reloadText } from "../load.js";
+import { loadPreset, reloadText } from "../../../core/load.js";
 import { createSession } from "../session.js";
-import { createEditor, rebuildWith } from "../editor.js";
-import { textFileOf } from "../text-file.js";
+import { createEditor, rebuildWith } from "../../../core/editor.js";
+import { textFileOf } from "../../../core/text-file.js";
 import { frames } from "../../fixtures/bench.js";
 import { env, errors } from "./examples-fixture.js";
 import { routerPackage, ROUTER_EXAMPLE } from "./holders-fixture.js";

@@ -1,7 +1,7 @@
 // A whole check of a target: what loading it says (its packages, the composition, the render check), each package's
 // examples, refusals and tests, then a play of the target and of every example, since a fault can show only in a run.
 
-import { loadPreset, runLoadedTests } from "../page/host/load.js";
+import { loadPreset, runLoadedTests } from "../core/load.js";
 import { checkExamples, rewriteSpecifiers, textOf } from "../package/index.js";
 import { withScope, moduleScope } from "../define/index.js";
 import { open } from "./open.js";
@@ -23,7 +23,7 @@ import { loadDiagnostic, diagnostic } from "./diagnostic.js";
 
 /**
  * The package's examples and refusals. A refusal's module is given its scope as an example's is.
- * @param {any} pkg  the loader's HostPackage @param {string} root @param {import("../page/host/load.js").LoadEnv} env
+ * @param {any} pkg  the loader's HostPackage @param {string} root @param {import("../core/load.js").LoadEnv} env
  */
 async function examplesOf(pkg, root, env) {
   const refusals = new Set((pkg.loaded.refusals ?? []).map((/** @type {any} */ r) => r.module));
@@ -50,7 +50,7 @@ const testDiagnostic = (d, label, root) => diagnostic({
 
 /**
  * @param {import("./open.js").Source | import("./target.js").PackageSource} source
- * @param {CheckOptions} options @param {import("../page/host/load.js").LoadEnv} env
+ * @param {CheckOptions} options @param {import("../core/load.js").LoadEnv} env
  * @returns {Promise<CheckReport>}
  */
 export async function check(source, options, env) {

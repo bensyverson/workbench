@@ -7,7 +7,7 @@
 // which goes through the same page.js `preview` as a Control's commit, is not driven here.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadPreset } from "../load.js";
+import { loadPreset } from "../../../core/load.js";
 import { headless } from "../view-check.js";
 import { createSession } from "../session.js";
 import { hashText, MANIFEST_PATH } from "../../../package/index.js";

@@ -1,4 +1,4 @@
-// The Node side of the workbench page, for the M4 trial's checker: kit/page/host's loader env (modules from data:
+// The Node side of the workbench page, for the M4 trial's checker: kit/core's loader env (modules from data:
 // URLs, kit/define and kit/compose by file URL), a Canvas 2D stub that counts calls, and a page driven frame by frame.
 // It decides nothing: loading, checking, building, running and drawing are the kit's and the host's own code.
 
@@ -6,7 +6,7 @@ import { createPage } from "../../../kit/page/index.js";
 
 const kit = (/** @type {string} */ p) => new URL(`../../../kit/${p}`, import.meta.url).href;
 
-/** @type {import("../../../kit/page/host/load.js").LoadEnv} */
+/** @type {import("../../../kit/core/load.js").LoadEnv} */
 export const ENV = {
   urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,

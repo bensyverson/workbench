@@ -7,7 +7,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { open, play, check, show, packagesOf, format, envelope, exitOf, formatCheck, checkEnvelope, checkExit, formatShow, showEnvelope, failure, errorRows, BadRequest } from "../../kit/wb/index.js";
 import { MANIFEST_PATH } from "../../kit/package/index.js";
 import { readPackageDir } from "../pkg/dir.js";
-import { glueOf } from "../../kit/page/host/sources.js";
+import { glueOf } from "../../kit/core/sources.js";
 import { readListed, servedRoot } from "./package-files.js";
 import { failed } from "./answer.js";
 import { ENV } from "./env.js";

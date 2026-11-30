@@ -3,7 +3,7 @@
 // which views ran.
 
 import { createSession } from "../page/host/session.js";
-import { withoutRuntime } from "../page/host/load.js";
+import { withoutRuntime } from "../core/load.js";
 import { RunError } from "../run/index.js";
 import { takesFrames } from "../run/clock.js";
 import { isPagePart } from "../workbench/index.js";
@@ -67,7 +67,7 @@ function partState(run, name) {
 const ran = (d, source, place = {}) => diagnostic({ code: d.code, severity: d.severity === "warning" ? "warning" : "error", source, part: d.part, port: d.port, member: d.member, T: d.T, file: d.file ?? place.file, line: d.line ?? place.line, message: d.message, fix: d.fix });
 
 /**
- * @param {import("./open.js").Opened} opened @param {PlayOptions} options @param {import("../page/host/load.js").LoadEnv} env
+ * @param {import("./open.js").Opened} opened @param {PlayOptions} options @param {import("../core/load.js").LoadEnv} env
  * @returns {Promise<Report>}
  */
 export async function play(opened, options, env) {

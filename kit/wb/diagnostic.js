@@ -51,7 +51,7 @@ export function diagnostic(given, printed) {
  * names a path in the package; one made in a package's module while composing names it `<package>/<path>`, or, in a
  * preset of that package, by the path alone (kit/page/host's text-file.js). The Program's own text keeps its name.
  * @param {import("../core/types.js").ListedDiagnostic} d @param {Record<string, string>} roots
- * @param {Pick<import("../page/host/load.js").Loaded, "packages" | "program" | "sourceName">} loaded
+ * @param {Pick<import("../core/load.js").Loaded, "packages" | "program" | "sourceName">} loaded
  * @returns {string | undefined}
  */
 function fileOf(d, roots, loaded) {

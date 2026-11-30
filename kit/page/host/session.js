@@ -10,7 +10,7 @@ import { RunError } from "../../run/index.js";
 import { shownTiles, SeriesStore, numberPaths } from "./ui-eval.js";
 import { isPagePart, stackPlan, reachOf } from "../../workbench/index.js";
 import { createElementEvents } from "./element-events.js";
-import { textFileOf } from "./text-file.js";
+import { textFileOf } from "../../core/text-file.js";
 import { framesFor } from "../../define/index.js";
 import { misfit } from "../../define/params.js";
 
@@ -62,7 +62,7 @@ function shapeDiff(a, b) {
 /** @typedef {{ running: boolean, progress: number, result: import("../sweep.js").Sweep | null, abort: AbortController }} SweepState */
 
 /**
- * @param {import("./load.js").Loaded} loaded  a workbench that built (`composed` is not null)
+ * @param {import("../../core/load.js").Loaded} loaded  a workbench that built (`composed` is not null)
  * @param {SessionOptions} options
  */
 export function createSession(loaded, options) {
@@ -80,7 +80,7 @@ export function createSession(loaded, options) {
   /**
    * A text as built: its rebuild and the composition it built, whose records hold the text's own param declarations (a
    * record a rebuild makes holds the values the build was handed).
-   * @typedef {{ rebuild: import("./load.js").Loaded["rebuild"], composed: any }} Text
+   * @typedef {{ rebuild: import("../../core/load.js").Loaded["rebuild"], composed: any }} Text
    */
   /** The text in force, at first the one the session loaded: `install` swaps it. @type {Text} */
   let text = { rebuild: loaded.rebuild, composed };
@@ -582,7 +582,7 @@ export function createSession(loaded, options) {
      * and clock), each part's rebuild is logged (built with the run's set params, so the record is the last
      * preview's and the part does not restart again; `recordFrom` says which are kept), and the texts follow.
      * Otherwise the run cannot take it: `{ ok: false, reload: true, why }`, and the host starts a new run on it.
-     * @param {import("./load.js").Loaded} next
+     * @param {import("../../core/load.js").Loaded} next
      * @returns {{ ok: true } | { ok: false, reload: true, why: string }}
      */
     install(next) {

@@ -15,7 +15,7 @@ class FakeNode {
 globalThis.Node = FakeNode;
 globalThis.document = { createElement: (tag) => new FakeNode(tag), createTextNode: (text) => Object.assign(new FakeNode("#text"), { text }) };
 const { createEditorPanel } = await import("../editor-panel.js");
-const { rebaseDraft } = await import("../editor.js");
+const { rebaseDraft } = await import("../../../core/editor.js");
 
 const all = (n) => [n, ...(n.children ?? []).flatMap(all)];
 

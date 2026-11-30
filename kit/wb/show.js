@@ -3,7 +3,7 @@
 // lists; so does a composing file that does not build, for each package it could load.
 
 import { packageReference } from "../package/index.js";
-import { loadPreset } from "../page/host/load.js";
+import { loadPreset } from "../core/load.js";
 import { familyPorts } from "../workbench/members.js";
 import { isPagePart } from "../workbench/index.js";
 import { open } from "./open.js";
@@ -92,7 +92,7 @@ const packageOf = (pkg, root) => ({
 
 /**
  * @param {import("./open.js").Source | import("./target.js").PackageSource} source
- * @param {import("../page/host/load.js").LoadEnv} env
+ * @param {import("../core/load.js").LoadEnv} env
  * @returns {Promise<Shown>}
  */
 export async function show(source, env) {

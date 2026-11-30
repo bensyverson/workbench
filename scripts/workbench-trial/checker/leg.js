@@ -1,5 +1,5 @@
 // The workbench trial's check of one leg folder, the same for both forms: the folder's workbench.js is loaded as its
-// form loads (a glue by kit/page/host's loadWorkbench; a workbench Program by the spike's loader), and everything
+// form loads (a glue by kit/core's loadWorkbench; a workbench Program by the spike's loader), and everything
 // after that is judged on the composed record and on a headless play in kit/page/host's session, never on the text.
 // The text rules (the frozen packages, one file, the imports, a declared clock, the report) are the only ones that
 // read the folder.
@@ -7,7 +7,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { readPackageDir, PackageDirError } from "../../pkg/dir.js";
-import { loadWorkbench } from "../../../kit/page/host/load.js";
+import { loadWorkbench } from "../../../kit/core/load.js";
 import { ENV, drivenSession } from "../../lens-trial/checker/env.js";
 import { FROZEN, PACKAGES, MODULES, FORMS } from "../setup.js";
 

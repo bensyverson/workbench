@@ -2,8 +2,8 @@
 // Findings of the review of 0cd8f79 (write-back and the file a call was made in), held as regression tests.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadPreset, loadWorkbench, reloadText } from "../load.js";
-import { textFileOf, listedFile } from "../text-file.js";
+import { loadPreset, loadWorkbench, reloadText } from "../../../core/load.js";
+import { textFileOf, listedFile } from "../../../core/text-file.js";
 import { writeBack } from "../../writeback.js";
 import { env, errors } from "./examples-fixture.js";
 import { workbench } from "../../../workbench/index.js";

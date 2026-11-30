@@ -110,7 +110,7 @@ Its codes: **H006** an expectation not met (the test, the kind, the instant, the
 | Code | When |
 |---|---|
 | H004 | a frame threw (`driver.frame`: a step, a wire's conversion); an error: the frame loop stopped, `status().halted` is this diagnostic, `page.start()` runs again |
-| H005 | an example cannot run alone as a preset (`examplePreset`): its default export is not a function `($) => <builder chain>`, or calling it threw or returned no Program; or a workbench file that exports no function, throws or returns no workbench (kit/page/host's loader); an error, and nothing is composed |
+| H005 | an example cannot run alone as a preset (`examplePreset`): its default export is not a function `($) => <builder chain>`, or calling it threw or returned no Program; or a workbench file that exports no function, throws or returns no workbench (kit/core's loader); an error, and nothing is composed |
 | H006 | a package test's expectation was not met (`runTests`) |
 | H007 | a package test's run reported an error diagnostic it did not expect, or its replay diverged |
 | H008 | a package test could not run |

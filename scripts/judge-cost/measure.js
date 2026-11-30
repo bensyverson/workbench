@@ -7,7 +7,7 @@
 import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../pkg/dir.js";
 import { readFileSync } from "node:fs";
-import { loadPreset, loadWorkbench, reloadText } from "../../kit/page/host/load.js";
+import { loadPreset, loadWorkbench, reloadText } from "../../kit/core/load.js";
 import { renderDiagnostics } from "../../kit/page/host/view-check.js";
 import { hashText, MANIFEST_PATH } from "../../kit/package/index.js";
 import { ENV } from "../lens-trial/checker/env.js";

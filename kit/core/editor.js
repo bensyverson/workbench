@@ -6,7 +6,7 @@
 // built, or the edited text does not build). An undo builds the previous text: an edit, not a rewind. Writes run one
 // at a time, each on the text the one before it left. No DOM: main.js draws the textarea over a <pre>.
 
-import { createHistory, writeBack, writeBackAll } from "../index.js";
+import { createHistory, writeBack, writeBackAll } from "../page/index.js";
 
 /** H011 is a warning (the Grip or Control is drawn disabled); every other refusal is an error. */
 const WARNING_CODES = new Set(["H011"]);
@@ -22,7 +22,7 @@ const WARNING_CODES = new Set(["H011"]);
 const diagnostic = (d) => ({ code: d.code, severity: WARNING_CODES.has(d.code) ? "warning" : "error", message: d.message, ...(d.fix ? { fix: d.fix } : {}) });
 
 /**
- * @param {{ text: string, textFile: import("../writeback.js").TextFile, recordOf: (part: string) => Record<string, any>, rebuild: (text: string) => Promise<Built>, inForce?: () => boolean }} o
+ * @param {{ text: string, textFile: import("../page/writeback.js").TextFile, recordOf: (part: string) => Record<string, any>, rebuild: (text: string) => Promise<Built>, inForce?: () => boolean }} o
  *   `text` the Program's text as loaded; `textFile` the file it is (load.js's `textFileOf`): a call made in another is
  *   not written; `recordOf(part)` the record in force for a part, which the text was built
  *   from; `rebuild(text)` builds a text and puts it in force (rebuildWith below), or says why it did not build;

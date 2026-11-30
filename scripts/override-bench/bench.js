@@ -5,11 +5,11 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../pkg/dir.js";
-import { loadPreset, loadWorkbench } from "../../kit/page/host/load.js";
+import { loadPreset, loadWorkbench } from "../../kit/core/load.js";
 
 const root = (/** @type {string} */ p) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
 const kit = (/** @type {string} */ p) => new URL(`../../kit/${p}`, import.meta.url).href;
-/** The host loader's Node side: modules from data: URLs, kit/define and kit/workbench by file URL. @type {import("../../kit/page/host/load.js").LoadEnv} */
+/** The host loader's Node side: modules from data: URLs, kit/define and kit/workbench by file URL. @type {import("../../kit/core/load.js").LoadEnv} */
 const ENV = {
   urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,

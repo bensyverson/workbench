@@ -4,13 +4,13 @@
 // what is text (it keeps a BOM, and refuses bad UTF-8 where a default TextDecoder would replace it), and a file's
 // hash is over those bytes.
 
-import { readBundle, textOf, MANIFEST_PATH } from "../../package/index.js";
-import { withoutBom } from "../../package/content.js";
-import { isPackagePath } from "../../package/paths.js";
-import { parseModule } from "../../parse/module.js";
-import { listedDiagnostic } from "../../core/diagnostics.js";
+import { readBundle, textOf, MANIFEST_PATH } from "../package/index.js";
+import { withoutBom } from "../package/content.js";
+import { isPackagePath } from "../package/paths.js";
+import { parseModule } from "../parse/module.js";
+import { listedDiagnostic } from "./diagnostics.js";
 
-/** @import { ListedDiagnostic } from "../../core/types.js" */
+/** @import { ListedDiagnostic } from "./types.js" */
 /** @typedef {Record<string, string | Uint8Array>} Files */
 
 /** A file's content as the host holds it: its bytes. @param {string} _path @param {ArrayBuffer} buffer @returns {Uint8Array} */

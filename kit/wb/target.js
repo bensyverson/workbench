@@ -1,6 +1,6 @@
 // A package folder as a target, or one of its examples: its files go in as the face read them, the whole folder.
 
-import { loadPackagesOnly } from "../page/host/load.js";
+import { loadPackagesOnly } from "../core/load.js";
 import { checkManifest, textOf, MANIFEST_PATH } from "../package/index.js";
 import { BadRequest } from "./read.js";
 
@@ -10,7 +10,7 @@ import { BadRequest } from "./read.js";
  * @typedef {{ package: { root: string, files: Record<string, string | Uint8Array> }, example?: string, problems?: import("../core/types.js").ListedDiagnostic[] }} PackageSource
  */
 
-/** @param {PackageSource} source @param {import("../page/host/load.js").LoadEnv} env */
+/** @param {PackageSource} source @param {import("../core/load.js").LoadEnv} env */
 export async function openPackage(source, env) {
   const { root, files } = source.package;
   const { manifest } = checkManifest(textOf(files[MANIFEST_PATH] ?? "") ?? "");

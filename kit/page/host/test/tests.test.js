@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { frames } from "../../fixtures/bench.js";
-import { loadPackagesOnly, loadPreset, runLoadedTests, packagesWithTests } from "../load.js";
+import { loadPackagesOnly, loadPreset, runLoadedTests, packagesWithTests } from "../../../core/load.js";
 import { createSession } from "../session.js";
 import { env, surveyPackages } from "./examples-fixture.js";
 

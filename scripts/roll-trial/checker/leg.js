@@ -13,7 +13,7 @@ import { readPackageDir, PackageDirError } from "../../pkg/dir.js";
 import { checkExamples, textOf } from "../../../kit/package/index.js";
 import { runTests } from "../../../kit/page/index.js";
 import { moduleScope } from "../../../kit/define/index.js";
-import { loadOnePackage, loadPreset } from "../../../kit/page/host/load.js";
+import { loadOnePackage, loadPreset } from "../../../kit/core/load.js";
 import { placedViews } from "../../../kit/page/host/view-feed.js";
 import { loadRenders } from "../../../kit/page/host/view-check.js";
 import { fuzzWorkbench, formatFailure, interactionKinds } from "../../../kit/page/host/view-fuzz.js";

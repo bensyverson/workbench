@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../../../../scripts/pkg/dir.js";
-import { loadWorkbench, loadPreset, reloadText, uiDiagnostics } from "../load.js";
+import { loadWorkbench, loadPreset, reloadText, uiDiagnostics } from "../../../core/load.js";
 import { createSession } from "../session.js";
 import { frames } from "../../fixtures/bench.js";
 

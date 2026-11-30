@@ -1,4 +1,4 @@
-// The Node side of the workbench page, for the Lens Bench trial's checker: kit/page/host's loader env (modules from
+// The Node side of the workbench page, for the Lens Bench trial's checker: kit/core's loader env (modules from
 // data: URLs, kit/define and kit/compose by file URL) and a host session (kit/page/host's own createSession, which the
 // page runs) driven frame by frame. It decides nothing: loading, building, running, Grips and Controls are the kit's
 // and the host's own code.
@@ -7,7 +7,7 @@ import { createSession } from "../../../kit/page/host/session.js";
 
 const kit = (/** @type {string} */ p) => new URL(`../../../kit/${p}`, import.meta.url).href;
 
-/** @type {import("../../../kit/page/host/load.js").LoadEnv} */
+/** @type {import("../../../kit/core/load.js").LoadEnv} */
 export const ENV = {
   urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
@@ -18,7 +18,7 @@ export const ENV = {
 export const FRAME_MS = 1000 / 60;
 
 /**
- * A host session on what kit/page/host's loader made, with its frames under the caller's control, started and
+ * A host session on what kit/core's loader made, with its frames under the caller's control, started and
  * unlocked (a page whose Controls take keys starts locked until the person's first gesture).
  * @param {any} loaded  load.js's Loaded, built
  * @returns {{ session: any, frames: (n: number) => void, commits: any[] }}

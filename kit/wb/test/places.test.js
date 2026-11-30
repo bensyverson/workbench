@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { open, play, format, envelope } from "../index.js";
 import { loadDiagnostic } from "../diagnostic.js";
-import { loadPreset } from "../../page/host/load.js";
+import { loadPreset } from "../../core/load.js";
 import { ENV } from "../../../scripts/wb/env.js";
 import { duo, edit, SECOND_PUSH } from "../../../scripts/wb/test/fixture.js";
 import { routerWorkbench, routerPackage, ROUTER_GLUE } from "../../page/host/test/holders-fixture.js";

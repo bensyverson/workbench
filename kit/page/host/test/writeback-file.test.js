@@ -4,10 +4,10 @@
 // file whose part comes from a package's exported function. The router and its instruments (holders-fixture.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadPreset, loadWorkbench, reloadText } from "../load.js";
-import { textFileOf } from "../text-file.js";
+import { loadPreset, loadWorkbench, reloadText } from "../../../core/load.js";
+import { textFileOf } from "../../../core/text-file.js";
 import { createSession } from "../session.js";
-import { createEditor, rebuildWith } from "../editor.js";
+import { createEditor, rebuildWith } from "../../../core/editor.js";
 import { frames } from "../../fixtures/bench.js";
 import { hashText } from "../../../package/index.js";
 import { env, errors } from "./examples-fixture.js";

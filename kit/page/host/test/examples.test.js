@@ -6,13 +6,13 @@
 // through a declared Control. Neither is a founding example, and neither declares a stage.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { reloadText } from "../load.js";
-import { createEditor, rebuildWith } from "../editor.js";
+import { reloadText } from "../../../core/load.js";
+import { createEditor, rebuildWith } from "../../../core/editor.js";
 import { loadRenders, renderDiagnostics } from "../view-check.js";
 import { fuzzWorkbench, formatFailure, interactionKinds } from "../view-fuzz.js";
 import { placedViews } from "../view-feed.js";
 import { env, survey, surveyPackages, lensPackage, preset, mount, play, errors } from "./examples-fixture.js";
-import { textFileOf } from "../text-file.js";
+import { textFileOf } from "../../../core/text-file.js";
 
 /** What a package's Dialect and UI declare of the older picture path: an input shaped like the kit's old pointer record, a stage. */
 const olderPath = (p) => {

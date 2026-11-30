@@ -6,19 +6,19 @@
 // earlier load's write or show never reaches a later load's view.
 
 import { h, fill } from "./dom.js";
-import { createEditor, rebuildWith, rebaseDraft, diagnosticsAfter } from "./editor.js";
+import { createEditor, rebuildWith, rebaseDraft, diagnosticsAfter } from "../../core/editor.js";
 import { codeView } from "./views.js";
-import { textFileOf } from "./text-file.js";
-import { runnable } from "./load.js";
+import { textFileOf } from "../../core/text-file.js";
+import { runnable } from "../../core/load.js";
 
-/** What the panel needs of a load: the host's Current, of which it sets `editor`, and on a remount `loaded` and `session`. @typedef {{ loaded: import("./load.js").Loaded, session: any, editor: ReturnType<typeof createEditor> | null }} EditorHolder */
+/** What the panel needs of a load: the host's Current, of which it sets `editor`, and on a remount `loaded` and `session`. @typedef {{ loaded: import("../../core/load.js").Loaded, session: any, editor: ReturnType<typeof createEditor> | null }} EditorHolder */
 
 /**
  * @param {{
  *   box: () => any,
  *   listed: (source: string, ds: Array<{ code: string, message: string, severity?: string, fix?: string }>) => void,
- *   reload: (loaded: import("./load.js").Loaded, text: string) => Promise<import("./load.js").Loaded>,
- *   mount: (loaded: import("./load.js").Loaded) => Promise<void>,
+ *   reload: (loaded: import("../../core/load.js").Loaded, text: string) => Promise<import("../../core/load.js").Loaded>,
+ *   mount: (loaded: import("../../core/load.js").Loaded) => Promise<void>,
  *   checked?: () => void,
  * }} o  `box()` the panel's element; `listed` lists refusals; `reload` builds a text on the loaded packages; `mount` starts a run;
  *   `checked` is told when a text put in force in place changed the load's render-check diagnostics, to show them
@@ -78,7 +78,7 @@ export function createEditorPanel(o) {
     const area = h("textarea", { class: "editor-text", spellcheck: "false", "aria-label": "the Program's text", oninput: () => { mirror.textContent = area.value + "\n"; mark(); } });
     const mirror = h("pre", { class: "editor-pre", "aria-hidden": "true" });
     const note = h("span", { class: "dim" });
-    /** @param {Promise<import("./editor.js").Outcome>} p */
+    /** @param {Promise<import("../../core/editor.js").Outcome>} p */
     const after = (p) => p.then((r) => { if (!r.ok) o.listed("editor", r.diagnostics); show(c, true); });
     const buttons = {
       apply: h("button", { class: "btn sm", title: "build the text and run it (one undo step)", onclick: () => after(edit.apply(area.value)) }, "Apply"),
@@ -97,7 +97,7 @@ export function createEditorPanel(o) {
 
   /**
    * A release written back (the session's onCommit): one undo step, or its refusal listed.
-   * @param {EditorHolder} c @param {import("./editor.js").Commit} commit
+   * @param {EditorHolder} c @param {import("../../core/editor.js").Commit} commit
    */
   const write = (c, commit) => {
     // an earlier load's session or element may still commit: its holder is not the view's, and the write is dropped

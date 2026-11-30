@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readPackageDir } from "../pkg/dir.js";
 import { packageReference } from "../../kit/package/index.js";
-import { loadOnePackage } from "../../kit/page/host/load.js";
+import { loadOnePackage } from "../../kit/core/load.js";
 import { ENV } from "../lens-trial/checker/env.js";
 
 /** The two forms a leg is run in. */

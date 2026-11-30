@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun } from "../../../run/index.js";
-import { loadWorkbench, loadPreset, reloadText, runnable } from "../load.js";
+import { loadWorkbench, loadPreset, reloadText, runnable } from "../../../core/load.js";
 import { hashText, textOf, MANIFEST_PATH } from "../../../package/index.js";
 import { env, errors, mount, preset, surveyGlue, surveyPackages } from "./examples-fixture.js";
 

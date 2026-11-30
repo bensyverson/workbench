@@ -2,12 +2,12 @@
 // decision is the kit's (kit/package, kit/define, kit/workbench, kit/run, kit/page) or in the modules beside this one.
 
 import { h, fill } from "./dom.js";
-import { loadWorkbench, loadPreset, loadPackagesOnly, elementModuleUrl, runLoadedTests, packagesWithTests, reloadText, runnable } from "./load.js";
+import { loadWorkbench, loadPreset, loadPackagesOnly, elementModuleUrl, runLoadedTests, packagesWithTests, reloadText, runnable } from "../../core/load.js";
 import { createSession } from "./session.js";
 import { createEditorPanel } from "./editor-panel.js";
 import { createInputDevices } from "./input-devices.js";
 import { dataFileOf } from "./pick-data.js";
-import { parseQuery, importedPackages, fetchPackage, fetchGlue, groupUpload, packageFromBundle, contentOf, glueOf } from "./sources.js";
+import { parseQuery, importedPackages, fetchPackage, fetchGlue, groupUpload, packageFromBundle, contentOf, glueOf } from "../../core/sources.js";
 import { listedDiagnostic } from "../../core/diagnostics.js";
 import { createDiagnosticsPanel } from "./diagnostics-panel.js";
 import { componentView, chart, controlForm } from "./views.js";
@@ -18,7 +18,7 @@ import { timeLabel } from "./status-time.js";
 const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
 const PANEL_MS = 100;
 
-/** @typedef {{ loaded: import("./load.js").Loaded, session: ReturnType<typeof createSession> | null, editor: import("./editor-panel.js").EditorHolder["editor"], devices: ReturnType<typeof createInputDevices> | null, views: ReturnType<typeof createViewStage> | null }} Current */
+/** @typedef {{ loaded: import("../../core/load.js").Loaded, session: ReturnType<typeof createSession> | null, editor: import("./editor-panel.js").EditorHolder["editor"], devices: ReturnType<typeof createInputDevices> | null, views: ReturnType<typeof createViewStage> | null }} Current */
 
 /**
  * @param {{ importModule: (url: string) => Promise<any> }} host  `import(url)`, which the kit's modules may not hold
@@ -28,7 +28,7 @@ export function start({ importModule }) {
   // module from before a rehash makes a matching old pair, so a fix (a rehashed runtime, say) looks stale until a
   // hard reload. The host is a development page, so every package and workbench file fetch bypasses the cache (Ben, 2026-11-28).
   const fresh = (/** @type {string} */ url) => fetch(url, { cache: "no-store" });
-  /** @type {import("./load.js").LoadEnv} */
+  /** @type {import("../../core/load.js").LoadEnv} */
   const env = {
     urls: { define: new URL("../../define/index.js", import.meta.url).href, workbench: new URL("../../workbench/index.js", import.meta.url).href },
     makeUrl: (text) => URL.createObjectURL(new Blob([text], { type: "text/javascript" })),
@@ -57,7 +57,7 @@ export function start({ importModule }) {
   addEventListener("unhandledrejection", (e) => problem(`unhandled: ${e.reason instanceof Error ? e.reason.message : e.reason}`));
 
   // ---- loading ----
-  /** @param {() => Promise<import("./load.js").Loaded>} make */
+  /** @param {() => Promise<import("../../core/load.js").Loaded>} make */
   async function run(make) {
     current?.session?.stop();
     $("status").textContent = "loading…";
@@ -80,14 +80,14 @@ export function start({ importModule }) {
     ? run(() => loadWorkbench({ packages: input.packages, glue: input.glue ?? { path: "", text: "" } }, env))
     : run(() => loadPackagesOnly(input.packages, env));
 
-  /** @param {import("./load.js").Loaded} loaded */
+  /** @param {import("../../core/load.js").Loaded} loaded */
   function fillPresets(loaded) {
     const box = $("presets");
     const items = loaded.packages.flatMap((p) => (p.loaded.examples ?? []).map((/** @type {string} */ ex) => ({ pkg: p.name, ex })));
     fill(box, items.length ? items.map(({ pkg, ex }) => h("button", { class: "btn sm", title: `load ${pkg}/${ex} alone`, onclick: () => run(() => loadPreset({ packages: input.packages, package: pkg, example: ex }, env)) }, `${pkg}/${ex.replace(/^examples\//, "")}`)) : h("span", { class: "dim" }, "none: load a package"));
   }
 
-  /** The Tests row under Presets: a Run button (in slices, with progress and Cancel), then each test, pass or fail, with Open on a failed one. A package with no tests has no row (tests are optional). @param {import("./load.js").Loaded} loaded */
+  /** The Tests row under Presets: a Run button (in slices, with progress and Cancel), then each test, pass or fail, with Open on a failed one. A package with no tests has no row (tests are optional). @param {import("../../core/load.js").Loaded} loaded */
   function fillTests(loaded) {
     const box = $("tests");
     const withTests = packagesWithTests(loaded);
@@ -102,7 +102,7 @@ export function start({ importModule }) {
           r.ok || !r.log ? null : h("button", { class: "btn sm", title: "load the test's example with its inputs, paused where it failed", onclick: () => openTest(loaded, p.package, r, failed?.at ?? r.T) }, "Open"));
       })));
     draw();
-    /** @param {import("./load.js").Loaded} l */
+    /** @param {import("../../core/load.js").Loaded} l */
     async function runTestsRow(l) {
       const abort = new AbortController();
       tests = { running: true, progress: 0, abort, packages: [] };
@@ -113,7 +113,7 @@ export function start({ importModule }) {
       diagnostics.show();
     }
   }
-  /** Loads a failed test's example as a preset with the test's log as the run's inputs, paused at the failing instant. @param {import("./load.js").Loaded} _loaded @param {string} pkg @param {any} result @param {number} at */
+  /** Loads a failed test's example as a preset with the test's log as the run's inputs, paused at the failing instant. @param {import("../../core/load.js").Loaded} _loaded @param {string} pkg @param {any} result @param {number} at */
   function openTest(_loaded, pkg, result, at) {
     const example = exampleOf(pkg, result.name);
     if (!example) return problem(`test ${result.name}: its example is not known`);
@@ -127,7 +127,7 @@ export function start({ importModule }) {
   const idle = (why) => showNothing($, why, () => diagnostics.show());
 
   // ---- the running page ----
-  /** @param {import("./load.js").Loaded} loaded  one that built */
+  /** @param {import("../../core/load.js").Loaded} loaded  one that built */
   async function mount(loaded) {
     const c = /** @type {Current} */ (current);
     c.devices?.stop();
@@ -188,7 +188,7 @@ export function start({ importModule }) {
     });
   }
 
-  /** The per-part panels, built once: inputs and param editors keep their focus while the tiles refresh. @param {import("./load.js").Loaded} loaded @param {ReturnType<typeof createSession>} session */
+  /** The per-part panels, built once: inputs and param editors keep their focus while the tiles refresh. @param {import("../../core/load.js").Loaded} loaded @param {ReturnType<typeof createSession>} session */
   function buildParts(loaded, session) {
     const snap = session.snapshot();
     fill($("parts"), snap.parts.map((/** @type {any} */ p) => {

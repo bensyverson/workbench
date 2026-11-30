@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { run } from "../../../define/index.js";
 import { HERE as LENS } from "../../fixtures/lens-program.js";
-import { createEditor } from "../editor.js";
+import { createEditor } from "../../../core/editor.js";
 import { dataUrl, textFile } from "../../test/text-file.js";
 
 const HEAD = `import { g } from "${LENS}";\n`;

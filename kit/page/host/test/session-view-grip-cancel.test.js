@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../../../../scripts/pkg/dir.js";
-import { loadWorkbench, reloadText } from "../load.js";
+import { loadWorkbench, reloadText } from "../../../core/load.js";
 import { createSession } from "../session.js";
 import { frames } from "../../fixtures/bench.js";
 

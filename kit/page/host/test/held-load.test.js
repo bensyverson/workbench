@@ -5,14 +5,14 @@
 // a held Program's call writes that call.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadPreset, loadWorkbench, reloadText } from "../load.js";
+import { loadPreset, loadWorkbench, reloadText } from "../../../core/load.js";
 import { createSession } from "../session.js";
-import { createEditor, rebuildWith } from "../editor.js";
+import { createEditor, rebuildWith } from "../../../core/editor.js";
 import { frames } from "../../fixtures/bench.js";
 import { hashText } from "../../../package/index.js";
 import { env, errors, mount, play } from "./examples-fixture.js";
 import { routerPackage, layoutPackage, routerWorkbench, layoutWorkbench, ROUTER_EXAMPLE, LAYOUT_EXAMPLE, ROUTER_GLUE, LAYOUT_GLUE } from "./holders-fixture.js";
-import { textFileOf } from "../text-file.js";
+import { textFileOf } from "../../../core/text-file.js";
 
 /** The line (from 1) of the first line of `text` that holds `part`. */
 const lineOf = (text, part) => {

@@ -8,14 +8,14 @@ import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../../../../scripts/pkg/dir.js";
 import { writeBundle, textOf } from "../../../package/index.js";
 import { hashText } from "../../../package/hash.js";
-import { loadWorkbench } from "../load.js";
-import { parseQuery, importedPackages, fetchPackage, fetchGlue, groupUpload, packageFromBundle, contentOf, glueOf } from "../sources.js";
+import { loadWorkbench } from "../../../core/load.js";
+import { parseQuery, importedPackages, fetchPackage, fetchGlue, groupUpload, packageFromBundle, contentOf, glueOf } from "../../../core/sources.js";
 
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const SURVEY = "examples/survey";
 const NAMES = ["site", "rover", "tally"];
 const kit = (/** @type {string} */ p) => new URL(`../../../${p}`, import.meta.url).href;
-/** @type {import("../load.js").LoadEnv} */
+/** @type {import("../../../core/load.js").LoadEnv} */
 const env = {
   urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,

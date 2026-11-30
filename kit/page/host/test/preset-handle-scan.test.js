@@ -3,7 +3,7 @@
 // handle that is only tested. An example that holds nothing has no handles, so it is not scanned.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadPreset, reloadText, runLoadedTests } from "../load.js";
+import { loadPreset, reloadText, runLoadedTests } from "../../../core/load.js";
 import { checkExamples, textOf } from "../../../package/index.js";
 import { moduleScope } from "../../../define/index.js";
 import { env } from "./examples-fixture.js";

@@ -6,7 +6,7 @@
 // 62chBm); kit/run refuses such a record now (N007).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadPreset, reloadText } from "../load.js";
+import { loadPreset, reloadText } from "../../../core/load.js";
 import { createSession } from "../session.js";
 import { frames } from "../../fixtures/bench.js";
 import { plant } from "../fixtures/render-fixture.js";

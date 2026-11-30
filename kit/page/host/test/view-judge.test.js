@@ -12,15 +12,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../../../../scripts/pkg/dir.js";
-import { loadWorkbench, loadPreset, reloadText } from "../load.js";
-import { createEditor, rebuildWith, diagnosticsAfter } from "../editor.js";
+import { loadWorkbench, loadPreset, reloadText } from "../../../core/load.js";
+import { createEditor, rebuildWith, diagnosticsAfter } from "../../../core/editor.js";
 import { loadRenders, headless, renderDiagnostics, renderViews, checkView } from "../view-check.js";
 import { createSession } from "../session.js";
 import { plant, RENDER_FIXTURE } from "../fixtures/render-fixture.js";
 import { parseMarkup, walkMarkup, gestureOf, sendDetail, bindDetail, inputValue, clampInput, checkRender } from "../../../view/index.js";
 import { createElementEvents } from "../element-events.js";
 import { misfit } from "../../../define/params.js";
-import { textFileOf } from "../text-file.js";
+import { textFileOf } from "../../../core/text-file.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
 const env = {

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../../../../scripts/pkg/dir.js";
-import { loadWorkbench, loadPreset } from "../load.js";
+import { loadWorkbench, loadPreset } from "../../../core/load.js";
 import { loadRenders } from "../view-check.js";
 import { fuzzWorkbench, formatFailure } from "../view-fuzz.js";
 import { RENDER_FIXTURE } from "../fixtures/render-fixture.js";

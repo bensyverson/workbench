@@ -4,7 +4,7 @@
 // `$`, which a text's default declarations do not show). On the lens bench's package (examples/lens).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { reloadText, loadWorkbench } from "../load.js";
+import { reloadText, loadWorkbench } from "../../../core/load.js";
 import { replay } from "../../../run/index.js";
 import { env, preset, mount, lensPackage, errors } from "./examples-fixture.js";
 
