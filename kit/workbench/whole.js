@@ -27,7 +27,7 @@ export function requiredInputs(parts, attempted, report, alone) {
       const sides = { to: { ...partSide(p), port: `in.${i.name}`, seam: i.seamText } };
       const zero = alone ? zeroOf(i.seam) : undefined;
       if (zero !== undefined) report.warn(p.at, "S113", `${missing}: an example runs alone, so it reads ${JSON.stringify(zero)}, its seam type's zero`, `in a workbench file ${wire}; if the example should show another value alone, give the input a default instead of required: true`, sides);
-      else if (alone) report.error(p.at, "S113", `${missing}, and an example run alone can give it none: its seam type has no zero (an enum has none, nor a record holding one)`, `give the input a default instead of required: true, or play the Program in a workbench file and ${wire}`, sides);
+      else if (alone) report.error(p.at, "S113", `${missing}, and an example run alone can give it none: its seam type has no zero (an enum has none, nor a record with an enum field that has no default)`, `give the input a default instead of required: true, or play the Program in a workbench file and ${wire}`, sides);
       else report.error(p.at, "S113", missing, wire, sides);
     }
   }

@@ -22,3 +22,7 @@ test("an enum has no zero, nor has a record with one in it, nor an Event", () =>
 test("each call gives a fresh value", () => {
   assert.notEqual(zeroOf(seam("point2@px")), zeroOf(seam("point2@px")));
 });
+
+test("a record field with a declared default reads it, as a wire fills it, an enum's among them", () => {
+  assert.deepEqual(zeroOf(seam("{ gain: f64 = 1, kind: 'a' | 'b' = 'b', n: f64 }")), { gain: 1, kind: "b", n: 0 });
+});

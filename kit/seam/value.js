@@ -73,8 +73,9 @@ export function fillDefaults(seam, value) {
 }
 
 /**
- * The zero of a seam type: 0, false, "", a vector or point of zeros, an empty list, a record of its fields' zeros.
- * Undefined for a type with none (an enum, since no string of it is more empty than another; a record holding one;
+ * The zero of a seam type: 0, false, "", a vector or point of zeros, an empty list, a record of its fields' declared
+ * defaults, else their zeros.
+ * Undefined for a type with none (an enum, since no string of it is more empty than another; a record with an enum field that has no default;
  * an Event, which is no value). A fresh value each call.
  * @param {Seam} seam @returns {unknown}
  */
@@ -86,7 +87,7 @@ export function zeroOf(seam) {
     case "list": return [];
     case "record": {
       /** @type {Array<[string, unknown]>} */
-      const fields = Object.entries(seam.fields).map(([k, f]) => [k, zeroOf(f)]);
+      const fields = Object.entries(seam.fields).map(([k, f]) => [k, Object.hasOwn(seam.defaults ?? {}, k) ? structuredClone(seam.defaults?.[k]) : zeroOf(f)]);
       return fields.some(([, v]) => v === undefined) ? undefined : Object.fromEntries(fields);
     }
     default: return undefined;
