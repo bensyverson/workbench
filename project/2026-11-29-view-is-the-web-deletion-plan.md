@@ -186,6 +186,7 @@ The `AGENTS.md` head says 3,786 tests on 2026-11-29; the suite has 3,913 now.
 | scripts/camera-trial/{README.md,lens/README.md,test/setup.test.js} | how the frozen Lens package was ported from a Draw stage, and a test that it has neither |
 | scripts/lens-trial/README.md, scripts/workbench-trial/README.md | dated history of the harnesses, with what was removed |
 | scripts/holder-dogfood/draft-api.md | the draft a paper dogfood was handed, as it was |
+| scripts/roll-trial/{checker/retired.js,test/check.test.js,README.md} | *added 2026-11-29 with the blind legs' harness:* its checker finds a hand-in that declares a retired thing, and its tests plant each |
 
 `RECORD` in sweep.js names every frozen harness: draw-trial, m4-trial, ui-trial, controls-dogfood and lens-trial's `fixtures/leg`, besides every `runs/` and `massaged/` folder. The Lens Bench draw mode's code, which this plan froze inside a live checker, was removed at the close; its task, rules and fixture stay.
 
