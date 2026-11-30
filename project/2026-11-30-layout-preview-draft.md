@@ -44,7 +44,7 @@ Passed over: a literal tree with its own `repeat` and `when` nodes. A page or a 
 | `ui.meter(props)` | `value`, `min`, `max`, `tone` | a bar that shows a number |
 | `ui.space(props)` | size only | empty room |
 
-**Every node** also takes `width`, `height`, `key` (names a repeated item) and, to be pressed, `send`. A press on a box with `send` is its whole area, gaps included, except where a child has its own. `tabs` shows its first child first, and the host keeps the person's choice across snapshots.
+**Every node** also takes `width`, `height`, `key` (names a repeated item) and, to be pressed, `send`; a `gridRow` takes no `width` or `height`. A press on a box with `send` is its whole area, gaps included, except where a child has its own. `tabs` shows its first child first, and the host keeps the person's choice across snapshots.
 
 **Sizes** are a number of pixels, `"fit"` (as large as the content) or `"fill"` (what is left; `{ fill: <n> }` weighs it). These are `.pen`'s three, shortened. The defaults: a `col` is `fill` wide and `fit` high; a `row` the same; text is `fit`.
 
