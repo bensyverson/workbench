@@ -1,0 +1,16 @@
+{
+  "name": "face",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "entry": {
+    "dialect": "face.dialect.js",
+    "grammar": "face.grammar.js",
+    "runtime": "face.runtime.js"
+  },
+  "files": {
+    "README.md": "sha256-Ecxy1uCxi+lJaVFdB5RqR0v58/YoP6aJc1MpMe+2cNs=",
+    "face.dialect.js": "sha256-GqXUq/gTJ5vpNao/kaFb9chUrIWFMBs6mgyzM4AwnEw=",
+    "face.grammar.js": "sha256-ZDhwvhCsV4pzO5BExcqmLAaJHaSMGwU2OFaN3EV4B44=",
+    "face.runtime.js": "sha256-BVn/182pVM/ZDcnojgmgEzQ/0vZ9oeVl/PXEmHzXKKY="
+  }
+}

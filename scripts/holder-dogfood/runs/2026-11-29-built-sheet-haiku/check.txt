@@ -1,0 +1,32 @@
+note: you changed face/, which this task allows. The lines:
+  face/README.md
+    + | output `weights` | `str` | the weights its cuts give, as numbers separated by spaces, known when built |
+  face/face.dialect.js
+    -     out: { measures: { seam: "{ unitsPerEm: f64, ascent: f64, descent: f64, xHeight: f64 }", from: "measures", note: "the face's measurements, as it computes them" } },
+    +     out: {
+    +       measures: { seam: "{ unitsPerEm: f64, ascent: f64, descent: f64, xHeight: f64 }", from: "measures", note: "the face's measurements, as it computes them" },
+    +       weights: { seam: "str", declared: (record) => record.cut.map((c) => String(c.weight)).join(" "), note: "the weights the face has, as numbers separated by spaces, known when built" },
+    +     },
+packages: face, sheet
+  face: loads; 0 tests run
+  sheet: loads; 0 tests run
+
+== wb run play1.js
+  running  Serif
+  running  page
+  played 4 s, seed 0, no inputs
+
+== wb run play2.js
+  running  Serif
+  running  Sans
+  running  page
+  played 4 s, seed 0, no inputs
+
+== wb run play3.js
+  running  Serif
+  running  Sans
+  running  Mono
+  running  page
+  played 4 s, seed 0, no inputs
+
+0 violations, 0 warnings

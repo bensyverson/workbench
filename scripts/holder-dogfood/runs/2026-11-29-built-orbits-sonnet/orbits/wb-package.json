@@ -1,0 +1,16 @@
+{
+  "name": "orbits",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "entry": {
+    "dialect": "orbits.dialect.js",
+    "grammar": "orbits.grammar.js",
+    "runtime": "orbits.runtime.js"
+  },
+  "files": {
+    "README.md": "sha256-upuBNu5OVKlNsgOrp5rOCRVwWEaWoXUwK5IzMLUONHM=",
+    "orbits.dialect.js": "sha256-6CrL6fFv5sryul7Wh5uInfPjQYrlOeDiJNvLxEi7vsg=",
+    "orbits.grammar.js": "sha256-5gLxlzkm6xx2WDUrcODE6y8qDBuBnbXao4O1Cz1VskY=",
+    "orbits.runtime.js": "sha256-2uL3VMAzjcrLnaxeG7jeXm9NQZZb5Q0IrK9dPxzwzZc="
+  }
+}

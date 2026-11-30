@@ -1,0 +1,16 @@
+{
+  "name": "drums",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "entry": {
+    "dialect": "drums.dialect.js",
+    "grammar": "drums.grammar.js",
+    "runtime": "drums.runtime.js"
+  },
+  "files": {
+    "README.md": "sha256-l9bJGlwWBtYVGgn4iTH5YDv8cJ2t2LqYIXCC5ZAnzag=",
+    "drums.dialect.js": "sha256-RlHnTsnhVGkg75vZ3UGgm8fok8ZUyn3kCT9F+4cf0ko=",
+    "drums.grammar.js": "sha256-YH8qYmMde0ANVII9igxL6xOkM4rwu8a2o9oMixUck8E=",
+    "drums.runtime.js": "sha256-ryup2piBwEWO2a22r+e6uM6dI4dDatAdf9lnGz039RY="
+  }
+}

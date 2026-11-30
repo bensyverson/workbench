@@ -1,0 +1,16 @@
+{
+  "name": "tone",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "entry": {
+    "dialect": "tone.dialect.js",
+    "grammar": "tone.grammar.js",
+    "runtime": "tone.runtime.js"
+  },
+  "files": {
+    "README.md": "sha256-XLX2zkpa6Vt39N0smimhmlbxidMoNUBm9FhFKNZSGKE=",
+    "tone.dialect.js": "sha256-25bRlI1ACZzeNvhpLEjDlop6rCAcT0DosaVdenB+1RM=",
+    "tone.grammar.js": "sha256-tzcxHpQL0woj6xPY2Qu7d6rAC55CBqaKpAlTy/5/lrU=",
+    "tone.runtime.js": "sha256-ec+cAyRkYtTAA6WUg2oCralU7/6vF4xPyttp0+2dY04="
+  }
+}

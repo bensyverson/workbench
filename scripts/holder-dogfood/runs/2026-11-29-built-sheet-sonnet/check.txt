@@ -1,0 +1,28 @@
+note: you changed face/, which this task allows. The lines:
+  face/face.dialect.js
+    -     out: { measures: { seam: "{ unitsPerEm: f64, ascent: f64, descent: f64, xHeight: f64 }", from: "measures", note: "the face's measurements, as it computes them" } },
+    +     out: { weights: { seam: "list<f64, 64>", declared: (record) => [...new Set((record.cut ?? []).map((c) => c.weight))], note: "the weights its cuts have, known when built" },
+    +       measures: { seam: "{ unitsPerEm: f64, ascent: f64, descent: f64, xHeight: f64 }", from: "measures", note: "the face's measurements, as it computes them" } },
+packages: face, sheet
+  face: loads; 0 tests run
+  sheet: loads; 0 tests run
+
+== wb run play1.js
+  running  serif
+  running  page
+  played 4 s, seed 0, no inputs
+
+== wb run play2.js
+  running  display
+  running  text
+  running  page
+  played 4 s, seed 0, no inputs
+
+== wb run play3.js
+  running  display
+  running  text
+  running  mono
+  running  page
+  played 4 s, seed 0, no inputs
+
+0 violations, 0 warnings
