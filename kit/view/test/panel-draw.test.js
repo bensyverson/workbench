@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ui, solve, sendsOf } from "../../panel/index.js";
-import { drawPanel } from "../panel-draw.js";
+import { drawPanel, PANEL_STYLE } from "../panel-draw.js";
+import { SCROLLBAR } from "../../panel/layout.js";
 import { gestureOfSend } from "../panel-gesture.js";
 
 /** @param {any} node @param {{ width?: number, height?: number, tabs?: Map<string, number> }} [o] */
@@ -141,15 +142,23 @@ test("a button is a native button, outlined in its tone; a disabled one is off a
   assert.deepEqual([style(off)["box-shadow"], style(off).color, style(off).background, off.attrs.disabled], ["inset 0 0 0 1px var(--panel-hair)", "var(--panel-dim)", "var(--panel-shade)", ""]);
 });
 
-test("a box that scrolls over more than it shows has a bar laid over its content, which takes no width", () => {
+test("a scrolling box holds its children and its content's height, and no bar of the kit's own", () => {
   const list = (/** @type {number} */ n) => ui.col({ height: "fill", scroll: true }, ...Array.from({ length: n }, (_, i) => ui.text(`line ${i}`, { key: i })));
-  const { solved, item } = drawn(list(30), { height: 100 });
-  const content = solved.root.content ?? 0;
-  const bar = item.children.find((i) => i.key === "bar");
-  assert.deepEqual(item.meta?.scroll, { h: 100, content });
-  assert.deepEqual([style(bar).left, style(bar).width, style(bar).height], [`${solved.root.w - 3}px`, "3px", `${(100 * 100) / content}px`]);
-  const fits = drawn(list(2), { height: 100 }).item;
-  assert.deepEqual([fits.meta, fits.children.some((i) => i.key === "bar")], [undefined, false]);
+  for (const n of [30, 2]) {
+    const { item } = drawn(list(n), { height: 100 });
+    assert.deepEqual([item.meta, item.children.length], [undefined, n + 1]);
+  }
+});
+
+test("the browser's own bar is the width the solver reserves, in the panel's colors", () => {
+  const rule = (/** @type {string} */ selector) => PANEL_STYLE.split("\n").find((l) => l.startsWith(`${selector} {`)) ?? "";
+  assert.ok(rule("wb-panel *::-webkit-scrollbar").includes(`width: ${SCROLLBAR}px;`));
+  assert.ok(rule("wb-panel *::-webkit-scrollbar-thumb").includes("var(--panel-dim)"));
+  assert.ok(rule("wb-panel *::-webkit-scrollbar-track").includes("var(--panel-shade)"));
+  // either standard property, set to anything but auto, makes a newer engine drop the rules above
+  const outside = PANEL_STYLE.split("\n").filter((l) => !l.startsWith("@supports not selector(::-webkit-scrollbar)")).join("\n");
+  assert.deepEqual(outside.match(/scrollbar-(width|color): (?!auto)[^;]*/g), null);
+  assert.doesNotMatch(PANEL_STYLE, /display: none/);
 });
 
 test("a meter fills its share of the solver's width", () => {

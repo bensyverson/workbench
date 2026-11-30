@@ -2,8 +2,6 @@
 // keeps its scroll position, and a slider a person is moving stays under their hand, whatever is added or removed
 // around it. A render view's patch (patch.js) goes by position, since markup names nothing; a panel's boxes do.
 
-import { thumbHeight } from "./panel-draw.js";
-
 /** @import { Item, Meta } from "./panel-draw.js" */
 /**
  * @typedef {{
@@ -21,21 +19,6 @@ const drawn = new WeakMap();
 /** What an element does, or undefined. @param {any} el @returns {Meta | undefined} */
 export const metaOf = (el) => drawn.get(el)?.item.meta;
 
-/**
- * Puts a scrolling box's bar where its scrolling is: in view, as far down the box as the view is down the content.
- * @param {any} el
- */
-export function follow(el) {
-  const scroll = metaOf(el)?.scroll;
-  if (!scroll) return;
-  const thumb = /** @type {any} */ (Array.from(el.childNodes).find((c) => metaOf(c)?.thumb));
-  const item = thumb && drawn.get(thumb)?.item;
-  if (!item) return;
-  const { h, content } = scroll;
-  const at = el.scrollTop || 0;
-  thumb.setAttribute("style", `${item.css};top:${at + (at * (h - thumbHeight(h, content))) / (content - h)}px`);
-}
-
 /** @param {any} el @param {Item} item @param {PanelPatchOptions} o */
 function update(el, item, o) {
   const was = drawn.get(el)?.item;
@@ -47,7 +30,6 @@ function update(el, item, o) {
   // after the attributes: a range input holds its value to the min, max and step it has
   if (item.value !== undefined && !o.held?.(el) && el.value !== item.value) el.value = item.value;
   patchPanel(el, item.children, o);
-  follow(el);
 }
 
 /**

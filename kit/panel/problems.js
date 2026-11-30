@@ -1,7 +1,7 @@
 // What of a solved tree does not fit, box by box.
 
 import { LINE, exactWidth, textWidth, unmeasured } from "./measure.js";
-import { BUTTON, TAB, gaps, max, oneLine, pads, stripWidth, sum } from "./layout.js";
+import { BUTTON, TAB, gaps, gutter, max, oneLine, pads, stripWidth, sum } from "./layout.js";
 
 /** @import { Cell, ProblemKind } from "./panel.js" */
 /** @import { Work } from "./layout.js" */
@@ -32,8 +32,8 @@ function needs(box) {
   const ws = kids.map((c) => c.w);
   const hs = kids.map((c) => c.h);
   switch (node.type) {
-    case "row": return { w: sum(ws) + gaps(kids.length, gap) + 2 * pad.x, h: max(hs) + 2 * pad.y };
-    case "col": return { w: max(ws) + 2 * pad.x, h: sum(hs) + gaps(kids.length, gap) + 2 * pad.y };
+    case "row": return { w: sum(ws) + gaps(kids.length, gap) + 2 * pad.x + gutter(node), h: max(hs) + 2 * pad.y };
+    case "col": return { w: max(ws) + 2 * pad.x + gutter(node), h: sum(hs) + gaps(kids.length, gap) + 2 * pad.y };
     case "tabs": return { w: Math.max(stripWidth(node), max(ws)), h: TAB.height + max(hs) };
     case "grid": {
       // A cell wider than its column is the cell's own fault.

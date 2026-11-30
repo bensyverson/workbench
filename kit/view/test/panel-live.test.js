@@ -195,19 +195,26 @@ test("a tab's press shows its child and sends nothing; the choice and each scrol
   assert.deepEqual(sent, []);
 });
 
-test("the bar follows the scrolling, and a press inside a scrolling box still reaches the box around it", () => {
-  const { host, view, sent } = mount((_, ui) => ui.col({ height: "fill", send: { param: "shown", value: "all" } },
-    ui.col({ height: "fill", scroll: true }, ...Array.from({ length: 20 }, (_, i) => ui.text(`line ${i}`, { key: i })))), { height: 100 });
-  view.snapshot({});
+// A diagnostics list, with no grid and no header: what every scrolling box shares
+const ERRORS = (/** @type {any} */ s, /** @type {any} */ ui) => ui.col({ height: "fill", send: { param: "shown", value: "all" } },
+  ui.col({ height: "fill", scroll: true }, ...Array.from({ length: 20 }, (_, i) => ui.text(`error ${i} of ${s.n}`, { key: i }))));
+
+test("a box scrolled past its end, as a trackpad can, gets nothing placed past its content", () => {
+  const { host, view } = mount(ERRORS, { height: 100 });
+  view.snapshot({ n: 1 });
   const box = all(host).find((e) => /overflow-y:auto/.test(css(e)));
-  const bar = box.childNodes.at(-1);
-  const top = () => Number(css(bar).match(/;top:([\d.]+)px$/)?.[1]);
-  assert.equal(top(), 0);
-  // all the way down (20 lines of 15 px in 100): the bar's foot is at the content's foot
-  box.scrollTop = 200;
-  view.scrolled(box);
-  assert.ok(Math.abs(top() - (300 - (100 * 100) / 300)) < 1e-9, String(top()));
-  view.click(line(host, "line 3"), 1);
+  // 20 lines of 15 px in 100: 60 px past the end
+  box.scrollTop = 200 + 60;
+  view.snapshot({ n: 2 });
+  const px = (/** @type {any} */ e, /** @type {string} */ name) => Number(css(e).match(new RegExp(`(?:^|;)${name}:([\\d.]+)px`))?.[1] ?? 0);
+  // anything past it would make the box scroll further, and the next position further still
+  assert.deepEqual(box.childNodes.filter((/** @type {any} */ e) => px(e, "top") + px(e, "height") > 300).map(css), []);
+});
+
+test("a press inside a scrolling box still reaches the box around it", () => {
+  const { host, view, sent } = mount(ERRORS, { height: 100 });
+  view.snapshot({ n: 1 });
+  view.click(line(host, "error 3 of 1"), 1);
   assert.equal(sent.length, 1);
 });
 

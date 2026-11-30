@@ -13,6 +13,7 @@ import { fakeDocument } from "../../../view/fixtures/fake-dom.js";
 import { createSession } from "../session.js";
 import { headless } from "../view-check.js";
 import { withPanel } from "../fixtures/panel-fixture.js";
+import { PANEL_STYLE } from "../../../view/panel-draw.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
 const env = {
@@ -77,8 +78,7 @@ test("a send from a state no check saw is refused when it is sent, with the host
 
 test("the panel element is no scroll container: a focus below its foot cannot move what the solver placed", () => {
   // the element needs a browser; this pins the one declaration the behavior rests on (tried in WebKit)
-  const shell = readFileSync(fileURLToPath(new URL("../../../view/panel-shell.js", import.meta.url)), "utf8");
-  assert.match(shell, /\$\{PANEL_TAG\} \{[^\n]*overflow: clip;/);
+  assert.match(PANEL_STYLE, /^wb-panel \{[^}]*overflow: clip;/m);
 });
 
 test("the page gives every panel color a value, in light and in dark", () => {

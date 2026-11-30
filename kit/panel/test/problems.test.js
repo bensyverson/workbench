@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { SCROLLBAR } from "../layout.js";
 import { inspect } from "../solve.js";
 import { ui } from "../ui.js";
 
@@ -22,6 +23,23 @@ test("a fit text cut short is listed", () => {
 
 test("a row does not squeeze its children: it overflows", () => {
   assert.deepEqual(kinds(problems(ui.row({}, ui.text("x".repeat(20)), ui.text("y".repeat(20))))), [["overflow", "row"]]);
+});
+
+test("columns that fit a box exactly overflow it once it scrolls, by the gutter, and the fix gives it up", () => {
+  const table = (/** @type {number} */ last, /** @type {boolean} */ scroll) => ui.col({ height: "fill", scroll },
+    ui.grid({ columns: [100, last] }, ui.gridRow({}, ui.text("code"), ui.text("n"))));
+  assert.deepEqual(problems(table(100, false)), []);
+  const problem = only(table(100, true));
+  assert.deepEqual([problem.kind, problem.axis, problem.path], ["overflow", "wide", "col/grid[0]"]);
+  assert.match(problem.detail, new RegExp(`needs 200 px wide, has ${200 - SCROLLBAR}`));
+  assert.match(problem.fix, new RegExp(`from 100 to ${100 - SCROLLBAR}`));
+  assert.deepEqual(problems(table(100 - SCROLLBAR, true)), []);
+});
+
+test("a scrolling box narrower than its content and the gutter says so", () => {
+  const problem = only(ui.col({ width: 40, height: "fill", scroll: true }, ui.space({ width: 40, height: 5 })));
+  assert.deepEqual([problem.kind, problem.path, problem.detail], ["overflow", "col", `content needs ${40 + SCROLLBAR} px wide, has 40`]);
+  assert.match(problem.fix, new RegExp(`from 40 to ${40 - SCROLLBAR}`));
 });
 
 test("content past a box is listed unless the box scrolls", () => {

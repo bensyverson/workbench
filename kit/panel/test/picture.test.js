@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inflateSync } from "node:zlib";
 import { FONT } from "../font.js";
+import { SCROLLBAR } from "../layout.js";
 import { PALETTE, picture } from "../picture.js";
 import { COLORS } from "../props.js";
 import { inspect } from "../solve.js";
@@ -94,7 +95,9 @@ test("a scrolling box is marked, and all it holds is drawn beside the cell, with
   const image = decode(out.png);
   // What a person sees first: three lines and the foot; the rest of the list is not drawn over the foot.
   assert.ok(image.in(0, 45, 35, 15).has("ink"), "the foot");
-  assert.ok(image.in(90, 0, 10, 45).has("edge"), "the scroll mark");
+  // the bar fills the gutter: its thumb at the top, its track below
+  assert.deepEqual([...image.in(100 - SCROLLBAR, 0, SCROLLBAR, 4)], ["edge"], "the thumb");
+  assert.deepEqual([...image.in(100 - SCROLLBAR, 30, SCROLLBAR, 4)], ["shade"], "the track");
   // Beside it, the whole list: its last line, under a label, below where the view ends.
   assert.ok(image.width > (100 + 20) * 2);
   assert.ok(image.height >= (150 + 20) * 2);

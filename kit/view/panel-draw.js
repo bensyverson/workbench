@@ -3,16 +3,17 @@
 // solver's; the browser is asked to measure nothing.
 
 import { EDGES } from "../panel/props.js";
-import { LINE } from "../panel/measure.js";
+import { LINE, SIZE } from "../panel/measure.js";
+import { SCROLLBAR } from "../panel/layout.js";
+import { PANEL_TAG } from "./tag.js";
 import { gestureOfSend, rangeAttrs, targetOf } from "./panel-gesture.js";
 
 /** @import { Box, ColorName, Line, Props } from "../panel/panel.js" */
 /** @typedef {import("./judge.js").Sender} Sender */
 /**
  * What an element does when pressed or moved: `press` sends once; `bind` is a slider's; `off` sends nothing and lets
- * nothing around it send; `tab` shows a child of the tabs box `id`. `scroll` is a box whose `thumb` child follows its
- * scrolling.
- * @typedef {{ press?: Sender, bind?: Sender, off?: true, tab?: { id: string, index: number }, scroll?: { h: number, content: number }, thumb?: true }} Meta
+ * nothing around it send; `tab` shows a child of the tabs box `id`.
+ * @typedef {{ press?: Sender, bind?: Sender, off?: true, tab?: { id: string, index: number } }} Meta
  */
 /**
  * One element. `key` is its identity among its siblings, which keeps it (its scroll, a drag) from one drawing to the
@@ -26,9 +27,24 @@ const px = (/** @type {number} */ n) => `${n}px`;
 /** @param {Style} style */
 const css = (style) => Object.entries(style).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}:${v}`).join(";");
 
-const BAR_WIDE = 3;
-/** A scroll bar's thumb in a box `h` high over `content`. @param {number} h @param {number} content */
-export const thumbHeight = (h, content) => Math.max(4, (h * h) / content);
+/**
+ * One monospace face at the solver's size, with nothing that would make a line wider than it measured. A scroll bar is
+ * the browser's own at the width the solver reserves: `scrollbar-width` or `scrollbar-color` other than `auto`, even
+ * one inherited from the page, would make an engine drop the `::-webkit-scrollbar` rules and pick its own width.
+ */
+export const PANEL_STYLE = `
+${PANEL_TAG} { display: block; position: relative; isolation: isolate; width: 100%; height: 100%; overflow: clip; background: var(--panel-paper); color: var(--panel-ink);
+  font: 400 ${SIZE}px/${LINE}px ui-monospace, Menlo, Consolas, monospace; font-variant-ligatures: none; font-kerning: none; letter-spacing: normal; text-align: left; -webkit-text-size-adjust: none; text-size-adjust: none; }
+${PANEL_TAG} * { box-sizing: border-box; margin: 0; padding: 0; scrollbar-width: auto; scrollbar-color: auto; }
+${PANEL_TAG} *::-webkit-scrollbar { width: ${SCROLLBAR}px; }
+${PANEL_TAG} *::-webkit-scrollbar-track { background: var(--panel-shade); }
+${PANEL_TAG} *::-webkit-scrollbar-thumb { background: var(--panel-dim); border-radius: ${SCROLLBAR / 2}px; min-height: ${LINE}px; }
+@supports not selector(::-webkit-scrollbar) { ${PANEL_TAG} * { scrollbar-width: thin; scrollbar-color: var(--panel-dim) var(--panel-shade); } }
+${PANEL_TAG} span { white-space: pre; }
+${PANEL_TAG} button { border: 0; background: none; font: inherit; color: inherit; border-radius: 0; text-align: left; }
+${PANEL_TAG} button:disabled { cursor: default; }
+${PANEL_TAG} input[type="range"] { min-width: 0; }
+`;
 
 /** A box's place in the element around it, whose own place is `at`. @param {{ x: number, y: number, w: number, h: number }} r @param {{ x: number, y: number }} at @returns {Style} */
 const placed = (r, at) => ({ position: "absolute", left: px(r.x - at.x), top: px(r.y - at.y), width: px(r.w), height: px(r.h) });
@@ -66,7 +82,7 @@ function identities(children) {
   });
 }
 
-/** The parts of a box that are not its children: its text, its bar, its tab labels. @param {Box} box @param {Item} item */
+/** The parts of a box that are not its children: its text, a slider's input, a meter's bar. @param {Box} box @param {Item} item */
 function inside(box, item) {
   const { props } = box;
   const { min = 0, max = 1, value = 0 } = props;
@@ -119,9 +135,6 @@ function draw(box, at, o) {
     const gesture = gestureOfSend({ send: props.send, range });
     if (gesture.kind === "bind") meta.bind = gesture; else { meta.press = gesture; style.cursor = "pointer"; }
   }
-  const content = box.content ?? 0;
-  const overfull = !!props.scroll && content > box.h + 0.01;
-  if (overfull) meta.scroll = { h: box.h, content };
   if (Object.keys(meta).length) item.meta = meta;
   item.css = css(style);
   inside(box, item);
@@ -165,10 +178,7 @@ function draw(box, at, o) {
       item.children.push(drawn);
     });
   }
-  if (props.scroll) item.children.push({ key: "content", tag: "div", attrs: {}, children: [], css: css({ position: "absolute", left: "0px", top: "0px", width: "1px", height: px(content), "pointer-events": "none", visibility: "hidden" }) });
-  // the browser's own bar would take width the solver did not leave, so this one lies over the content, as the
-  // picture's does; its `top` is panel-patch.js's `follow`
-  if (overfull) item.children.push({ key: "bar", tag: "div", attrs: {}, meta: { thumb: true }, children: [], css: css({ position: "absolute", left: px(box.w - BAR_WIDE), width: px(BAR_WIDE), height: px(thumbHeight(box.h, content)), background: color("dim"), opacity: 0.6, "pointer-events": "none", "z-index": 2 }) });
+  if (props.scroll) item.children.push({ key: "content", tag: "div", attrs: {}, children: [], css: css({ position: "absolute", left: "0px", top: "0px", width: "1px", height: px(box.content ?? 0), "pointer-events": "none", visibility: "hidden" }) });
   return item;
 }
 

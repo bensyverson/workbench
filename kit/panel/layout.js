@@ -9,6 +9,8 @@ import { childrenOf } from "./ui.js";
 /** @import { Cell, PanelNode, Size } from "./panel.js" */
 
 export const BAR = 15;
+/** The width of a scroll bar, kept at the right of every box with `scroll`: a page's bar must be exactly this. */
+export const SCROLLBAR = 8;
 export const BUTTON = Object.freeze({ padX: 8, height: 19 });
 export const TAB = Object.freeze({ padX: 6, height: 19 });
 
@@ -34,6 +36,9 @@ export function pads(node) {
   const pad = node.props.pad ?? 0;
   return Array.isArray(pad) ? { y: pad[0], x: pad[1] } : { x: pad, y: pad };
 }
+
+/** The width a box keeps from its children for its scroll bar, whether or not it has one yet, so nothing moves when a list grows. @param {PanelNode} node */
+export const gutter = (node) => (node.props.scroll ? SCROLLBAR : 0);
 
 const FILL_WIDE = ["row", "col", "grid", "gridRow", "tabs", "slider", "meter"];
 /** @param {PanelNode} node @returns {Size} */
@@ -72,8 +77,8 @@ function wantedWidth(box) {
     case "text": return node.props.wrap ? max(clean(node.text).split("\n").map(textWidth)) : textWidth(oneLine(node.text));
     case "button": return textWidth(oneLine(node.text)) + 2 * BUTTON.padX;
     case "space": case "slider": case "meter": return 0;
-    case "row": return sum(kids) + gaps(kids.length, gap) + 2 * x;
-    case "col": return max(kids) + 2 * x;
+    case "row": return sum(kids) + gaps(kids.length, gap) + 2 * x + gutter(node);
+    case "col": return max(kids) + 2 * x + gutter(node);
     case "tabs": return Math.max(stripWidth(node), max(kids));
     case "gridRow": return sum(kids);
     case "grid": {
@@ -122,7 +127,7 @@ function across(box, room) {
 /** Gives a box's descendants their widths; the box has its own. @param {Work} box */
 function widths(box) {
   const { node } = box;
-  const inner = Math.max(0, box.w - 2 * pads(node).x);
+  const inner = Math.max(0, box.w - 2 * pads(node).x - gutter(node));
   const gap = node.props.gap ?? 0;
   if (node.type === "row") {
     const items = box.children.map((c) => {
@@ -209,7 +214,7 @@ function places(box) {
   const { node, children: kids } = box;
   const pad = pads(node);
   const gap = node.props.gap ?? 0;
-  const inner = { x: box.x + pad.x, y: box.y + pad.y, w: Math.max(0, box.w - 2 * pad.x), h: Math.max(0, box.h - 2 * pad.y) };
+  const inner = { x: box.x + pad.x, y: box.y + pad.y, w: Math.max(0, box.w - 2 * pad.x - gutter(node)), h: Math.max(0, box.h - 2 * pad.y) };
   const { justifyContent, alignItems, scroll } = node.props;
   const overfull = scroll && contentHeight(box) > box.h;
   if (node.type === "col") {

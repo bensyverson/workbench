@@ -13,5 +13,5 @@ export { checkPanel, checkPreviews, readPreviews, laidOut, PREVIEW_SIZE } from "
 export { SHELL_TAG, PANEL_TAG } from "./tag.js";
 export { gestureOfSend } from "./panel-gesture.js";
 export { drawPanel } from "./panel-draw.js";
-export { patchPanel, metaOf, follow } from "./panel-patch.js";
+export { patchPanel, metaOf } from "./panel-patch.js";
 export { createPanelView } from "./panel-live.js";

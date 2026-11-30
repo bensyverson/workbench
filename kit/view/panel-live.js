@@ -6,7 +6,7 @@ import { ui, isPanelNode } from "../panel/ui.js";
 import { solve } from "../panel/solve.js";
 import { sendDetail, bindDetail, inputValue, clampInput } from "./gestures.js";
 import { drawPanel } from "./panel-draw.js";
-import { patchPanel, metaOf, follow } from "./panel-patch.js";
+import { patchPanel, metaOf } from "./panel-patch.js";
 
 /** @import { PanelNode, Solved } from "../panel/panel.js" */
 
@@ -141,8 +141,6 @@ export function createPanelView(o) {
       o.send(g.event, structuredClone(bindDetail(g, clampInput(inputValue(el), el), phase, time)));
       if (phase === "commit") settle();
     },
-    /** A box scrolled: its bar follows. */
-    scrolled: follow,
     /** The pointer was let go or cancelled, wherever it was. */
     release: () => left(live),
     /** Focus left `el`. @param {any} el */

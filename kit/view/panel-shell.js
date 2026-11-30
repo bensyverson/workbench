@@ -4,20 +4,8 @@
 // part's text. Only a page imports this file.
 
 import { createPanelView } from "./panel-live.js";
-import { SIZE, LINE } from "../panel/measure.js";
+import { PANEL_STYLE } from "./panel-draw.js";
 import { PANEL_TAG } from "./tag.js";
-
-/** One monospace face at the solver's size, with nothing that would make a line wider than it measured. */
-const STYLE = `
-${PANEL_TAG} { display: block; position: relative; isolation: isolate; width: 100%; height: 100%; overflow: clip; background: var(--panel-paper); color: var(--panel-ink);
-  font: 400 ${SIZE}px/${LINE}px ui-monospace, Menlo, Consolas, monospace; font-variant-ligatures: none; font-kerning: none; letter-spacing: normal; text-align: left; -webkit-text-size-adjust: none; text-size-adjust: none; }
-${PANEL_TAG} * { box-sizing: border-box; margin: 0; padding: 0; scrollbar-width: none; }
-${PANEL_TAG} *::-webkit-scrollbar { display: none; }
-${PANEL_TAG} span { white-space: pre; }
-${PANEL_TAG} button { border: 0; background: none; font: inherit; color: inherit; border-radius: 0; text-align: left; }
-${PANEL_TAG} button:disabled { cursor: default; }
-${PANEL_TAG} input[type="range"] { min-width: 0; }
-`;
 
 function definePanel() {
   class PanelShell extends HTMLElement {
@@ -29,8 +17,6 @@ function definePanel() {
     #sizes = null;
     /** @type {(() => void) | null} */
     #onRelease = null;
-    /** @param {Event} ev */
-    #onScroll = (ev) => this.#view?.scrolled(ev.target);
 
     /** The view's pure layout function: the host sets it once, from the view's module. */
     set layout(fn) {
@@ -48,7 +34,7 @@ function definePanel() {
 
     connectedCallback() {
       const root = this.ownerDocument;
-      if (!root.getElementById("wb-panel-style")) root.head.appendChild(Object.assign(root.createElement("style"), { id: "wb-panel-style", textContent: STYLE }));
+      if (!root.getElementById("wb-panel-style")) root.head.appendChild(Object.assign(root.createElement("style"), { id: "wb-panel-style", textContent: PANEL_STYLE }));
       this.#sizes = new ResizeObserver(() => this.#view?.resize());
       this.#sizes.observe(this);
       // a pointer let go ends what it was moving, wherever it is by then
@@ -61,8 +47,6 @@ function definePanel() {
       this.oninput = (ev) => this.#view?.input(ev.target, "preview", ev.timeStamp);
       this.onchange = (ev) => this.#view?.input(ev.target, "commit", ev.timeStamp);
       this.onfocusout = (/** @type {FocusEvent} */ ev) => this.#view?.focusout(ev.target);
-      // a scroll does not bubble, so each box's is heard on its way down; the same listener is added once
-      this.addEventListener("scroll", this.#onScroll, true);
     }
 
     disconnectedCallback() {

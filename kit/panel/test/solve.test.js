@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { SCROLLBAR } from "../layout.js";
 import { solve } from "../solve.js";
 import { ui } from "../ui.js";
 
@@ -107,6 +108,30 @@ test("a scrolling box says how high its content is, and keeps its height", () =>
   assert.equal(root.h, 100);
   assert.equal(root.content, 154);
   assert.equal(root.children[9].y, 137);
+});
+
+test("a scrolling box keeps a gutter for its bar at its right, whether or not it holds more than it shows", () => {
+  for (const n of [1, 30]) {
+    const root = boxes(ui.col({ height: "fill", scroll: true, pad: 2 }, ...Array.from({ length: n }, () => ui.row({}, ui.space({ width: "fill", height: 15 })))));
+    assert.equal(root.w, 200);
+    assert.deepEqual([root.children[0].x, root.children[0].w], [2, 200 - 4 - SCROLLBAR]);
+    assert.equal(root.children[0].children[0].w, 200 - 4 - SCROLLBAR);
+  }
+});
+
+test("a scrolling box as wide as its content is wider by the gutter", () => {
+  const root = boxes(ui.row({},
+    ui.col({ width: "fit", height: "fill", scroll: true }, ui.text("abc")),
+    ui.row({ width: "fit", height: 20, scroll: true, pad: 3 }, ui.space({ width: 40 }))));
+  const [col, row] = root.children;
+  assert.deepEqual([col.w - col.children[0].w, row.w], [SCROLLBAR, 40 + 6 + SCROLLBAR]);
+});
+
+test("a scrolling row or col puts what is at its end short of the gutter", () => {
+  const row = boxes(ui.row({ height: 40, scroll: true, justifyContent: "end" }, ui.space({ width: 30, height: 5 })));
+  assert.equal(row.children[0].x, 200 - SCROLLBAR - 30);
+  const col = boxes(ui.col({ height: 40, scroll: true, alignItems: "end" }, ui.space({ width: 30, height: 5 })));
+  assert.equal(col.children[0].x, 200 - SCROLLBAR - 30);
 });
 
 test("what the solver returns is plain data", () => {

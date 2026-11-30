@@ -1,5 +1,7 @@
 // A solved box and what is in it, drawn: the picture's look, which shows where things are, not how a page would.
 
+import { SCROLLBAR } from "./layout.js";
+import { LINE } from "./measure.js";
 import { EDGES } from "./props.js";
 
 /** @import { Box, Rect } from "./panel.js" */
@@ -81,10 +83,11 @@ export function paint(c, box, view, clip) {
   const inner = props.scroll ? within(r, clip) : clip;
   for (const child of shown(box, view)) paint(c, child, view, inner);
   if (overfull(box)) {
-    // A scroll bar, over the content as a browser draws one.
+    // The bar at its start, in the gutter the solver keeps for it.
     c.clip(clip);
     const total = /** @type {number} */ (box.content);
-    c.fill({ x: r.x + r.w - 3, y: r.y, w: 1, h: r.h }, "edge");
-    c.fill({ x: r.x + r.w - 3, y: r.y, w: 3, h: Math.max(4, (r.h * r.h) / total) }, "edge");
+    const bar = { x: r.x + r.w - SCROLLBAR, y: r.y, w: SCROLLBAR };
+    c.fill({ ...bar, h: r.h }, "shade");
+    c.fill({ ...bar, h: Math.min(r.h, Math.max(LINE, (r.h * r.h) / total)) }, "edge");
   }
 }
