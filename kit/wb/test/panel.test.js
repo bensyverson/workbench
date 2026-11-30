@@ -84,7 +84,10 @@ test("preview says which tabs have no picture", async () => {
   const previewed = await preview(await tabbed(34, ["a"]), { view: "log.view.list", png: "o.png" }, ENV);
   assert.equal(previewed.files.length, 32);
   assert.deepEqual(previewed.states[0].undrawn, ["tab33", "tab34"]);
-  assert.match(formatPreview(previewed), /^not drawn 2 tabs: tab33, tab34 \(a panel gets at most 32 pictures; the text above covers every tab\)$/m);
+  assert.match(formatPreview(previewed), /^not drawn 2 tabs: tab33, tab34 \(a state gets at most 32 pictures; the text above covers every tab\)$/m);
+  // the limit is each state's, so a panel with two states can give more
+  const both = await preview(await tabbed(34, ["a", "b"]), { view: "log.view.list", png: "o.png" }, ENV);
+  assert.deepEqual(both.states.map((s) => s.pictures.length), [32, 32]);
   const few = await preview(await tabbed(2, ["a"]), { view: "log.view.list", png: "o.png" }, ENV);
   assert.equal(few.states[0].undrawn, undefined);
   assert.doesNotMatch(formatPreview(few), /not drawn/);

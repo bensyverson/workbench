@@ -196,7 +196,7 @@ const pictureRow = (f) => `picture   ${f.path}${f.problems.length ? `  (${f.prob
 function undrawnRows({ undrawn, pictures: drawn }) {
   if (!undrawn) return [];
   const named = undrawn.length > 4 ? `${undrawn[0]} to ${undrawn[undrawn.length - 1]}` : undrawn.join(", ");
-  return [`not drawn ${undrawn.length} ${undrawn.length === 1 ? "tab" : "tabs"}: ${named} (a panel gets at most ${drawn.length} pictures; the text above covers every tab)`];
+  return [`not drawn ${undrawn.length} ${undrawn.length === 1 ? "tab" : "tabs"}: ${named} (a state gets at most ${drawn.length} pictures; the text above covers every tab)`];
 }
 
 /** @param {Previewed} p */

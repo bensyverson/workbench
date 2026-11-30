@@ -86,9 +86,9 @@ A size is pixels, `"fit"`, `"fill"` or `{ fill: <weight> }`; no size, weight, `g
 | `clipped` | a line of text or a button's label was cut, and no `maxLines` said that was meant |
 | `empty` | a box of no width or height (a `space` only if it has a `send`: a press nobody can make) |
 | `squeezed` | a meter or a slider narrower than 32 px (`wide`); a meter under 7 px high or a slider under 11, or a box that scrolls and shows less than a 15 px line under its header rows if it has them (`high`) |
+| `unmeasured` | characters whose width is a guess, or unsupported (right to left, Indic, Thai) |
 
 **The least heights of the bars:** a meter is drawn as a frame 2 px inside its box with the fill 1 px inside that, so under 7 px no fill shows. A slider is pressed and dragged over its whole box and has a knob 3 px lower than it on a 3 px track; at 11 px, the type's size, the knob stands out and a pointer can hit the strip. Both default to 15.
-| `unmeasured` | characters whose width is a guess, or unsupported (right to left, Indic, Thai) |
 
 ## Codes
 
