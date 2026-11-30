@@ -4,4 +4,4 @@
 
 export { valueProblem, fillDefaults } from "./value.js";
 export { parseSeam, printSeam, printValue, printType, frameOf, framesOf, leavesOf, pairLocal, compareSeams, SECONDS } from "./seam.js";
-export { normalizeEdge, composeEdges, invertEdge, identity, fitEdge, sameEdge, edgeText, convertText, uniform, FrameGraph, show } from "./frames.js";
+export { normalizeEdge, composeEdges, invertEdge, identity, fitEdge, stretchEdge, sameEdge, edgeText, convertText, uniform, FrameGraph, show } from "./frames.js";

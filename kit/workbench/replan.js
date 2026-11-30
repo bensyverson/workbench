@@ -1,6 +1,6 @@
 // The frame plan of a composed record, made again for the records in force (README, "An anchored edge"): the frame
 // graph from the parts' frames, each Dialect's edges(record) for the
-// record now in force, then the workbench's edges (`frames`) in order, each "fit" or anchored edge computed from the
+// record now in force, then the workbench's edges (`frames`) in order, each "fit", "stretch" or anchored edge computed from the
 // extents now in force; then each wire's conversions along its path. kit/run calls it after a rebuild; a plan that
 // fails (S251, S253, S254, S256) fails that rebuild. The workbench check builds the same graph with every diagnostic
 // (frames.js); this is the same rule, with a message per failure and no sides.
@@ -29,7 +29,7 @@ export function planOf(kind, edge) {
   return { scale: edge.scale, offset: kind === "point" ? edge.offset : edge.offset.map(() => 0) };
 }
 
-/** Where a path's derived steps came from, for a plan line: ` (anchored at line …)` per anchored or fit step. @param {Path} path */
+/** Where a path's derived steps came from, for a plan line: ` (anchored at line …)` per anchored, fit or stretch step. @param {Path} path */
 export const notesOf = (path) => path.steps.filter((s) => s.note).map((s) => ` ${s.note}`).join("");
 
 /** @param {string} id  "level.cell" */
@@ -73,7 +73,7 @@ export function replan(composed, framesOf) {
     const ea = framesOf(pa)?.extents[fa], eb = framesOf(pb)?.extents[fb];
     if (derived(f.given) && (!ea || !eb)) {
       const missing = [!ea ? frameName(f.from) : null, !eb ? frameName(f.to) : null].filter(Boolean);
-      fail.push({ code: "S256", message: `the .edge at line ${f.line} (${frameName(f.from)} to ${frameName(f.to)}, ${f.given === "fit" ? '"fit"' : "anchored"}): ${missing.join(" and ")} now declare${missing.length === 1 ? "s" : ""} no extent, so the edge cannot be computed` });
+      fail.push({ code: "S256", message: `the .edge at line ${f.line} (${frameName(f.from)} to ${frameName(f.to)}, ${typeof f.given === "string" ? `"${f.given}"` : "anchored"}): ${missing.join(" and ")} now declare${missing.length === 1 ? "s" : ""} no extent, so the edge cannot be computed` });
       continue;
     }
     const edge = edgeFor(f.given, ea, eb);

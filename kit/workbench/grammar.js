@@ -8,7 +8,7 @@ import { name, program, handle, data, opt, ref, oneOf, listOf, recordOf, enumOf 
 import { matchShape, found, envOf, refusals } from "../define/shapes.js";
 import { GENERATED_VIEWS, DIRECTIONS } from "../define/ui/layout.js";
 import { VIEW_HITS } from "../define/ui/elements.js";
-import { ANCHORS } from "./edges.js";
+import { ANCHORS, EXTENT_EDGES } from "./edges.js";
 import { CLOCKS, DESIGNED } from "./clock.js";
 import { checkWorkbench } from "./check.js";
 
@@ -22,7 +22,7 @@ const SHAPES = {
   anchorAxes: oneOf("anchorWord", listOf("anchorWord")),
   anchor: oneOf("anchorAxes", { from: "anchorAxes", to: "anchorAxes" }),
   edge: { scale: numbers(), "offset?": numbers(), "anchor?": "anchor" },
-  anyEdge: oneOf(enumOf(["fit"]), "edge"),
+  anyEdge: oneOf(enumOf([...EXTENT_EDGES]), "edge"),
   literal: oneOf("number", "boolean", "string", listOf("literal")),
   wireOptions: { "rename?": recordOf("string"), "set?": recordOf("literal"), "delay?": "boolean", "overflow?": enumOf(["keepLast", "keepFirst"]) },
   // the page tree: a view, a part (its own layout), a generated view, or a split, tabs or a stack of cells

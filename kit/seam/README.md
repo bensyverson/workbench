@@ -18,6 +18,7 @@ The vocabulary every package's ports are written in, and the math a composition 
 | `normalizeEdge(e, dims)` | `{ scale, offset }` as written (a number for every axis, or one per axis) to one array per axis, or why not |
 | `composeEdges(a, b)`, `invertEdge(e)`, `identity(dims)`, `sameEdge(a, b)`, `uniform(e)` | edge algebra; `uniform`: one scale magnitude on every axis (a quantity may cross only such an edge) |
 | `fitEdge(a, b)` | `"fit"`: one scale so box `a` fits inside box `b`, centered |
+| `stretchEdge(a, b)` | `"stretch"`: a scale per axis, so box `a` maps onto box `b` |
 | `FrameGraph` | `addNode(id, dims)`, `add(edge)` (null, or `{ existing }` when a path already joins the two frames and disagrees), `path(from, to)` (the composed edge and its steps, or null) |
 | `edgeText(e)`, `convertText(c)`, `show(v)` | an edge, a planned conversion (`at: maze.cell → particles.px, point, ×32 +16`) and any value as messages print them |
 

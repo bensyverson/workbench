@@ -40,7 +40,7 @@ return workbench("<name>")
   .wire(page.out.<control>, <part2>.in.<input>)                          // a Control the person plays
   .wireEach(<part1>.out.<family>, { <wire options> })                    // every remaining wire of a `to` family; the options are optional
   .leave(<part1>.out.<family>.<part2>.<input>)                           // this member goes nowhere, on purpose
-  .edge(<part1>.frame.<frame1>, <part2>.frame.<frame2>, { scale: <n>, offset: [<x>, <y>] })   // or "fit", or { scale: <n>, anchor: <anchor> }
+  .edge(<part1>.frame.<frame1>, <part2>.frame.<frame2>, { scale: <n>, offset: [<x>, <y>] })   // or "<fit | stretch>", or { scale: <n>, anchor: <anchor> }
   .clock("<display | none>")                                             // at most once; "display" when left out
   .show(<cell>);                                                         // what the page shows ("The page tree"); once, required
 ```
@@ -86,9 +86,14 @@ A Dialect may declare a port with members ([API.md](../API.md), "Port families")
 |---|---|
 | `{ scale: <n>, offset: [<x>, <y>] }` | `scale` and `offset` are each a number for every axis, or one per axis (`[<x>, <y>]`). `offset` may be left out |
 | `{ scale: <n>, anchor: <anchor>, offset?: … }` | the kit computes the offset from both frames' extents. `<anchor>` is `"min"`, `"center"` or `"max"`, an array of one per axis, or `{ from: <anchor>, to: <anchor> }` (this point of `<a>` on that point of `<b>`). `offset` is a nudge after. Where y grows downward, `"min"` is the top |
-| `"fit"` | puts `<a>`'s extent inside `<b>`'s with **one** scale for all axes, centered: it does not stretch |
+| `"fit"` | puts `<a>`'s extent inside `<b>`'s with **one** scale for all axes, centered: `<a>`'s aspect is kept, so one axis may not reach `<b>`'s ends |
+| `"stretch"` | maps `<a>`'s extent onto `<b>`'s with a scale **per axis**, min to min and max to max: it covers `<b>`'s whole extent whatever the two aspects |
 
-It is `.edge`, not `.frame`: every builder has `.frame` already, for its handles. A second path between two frames must agree with the first (S253). `"fit"` and an anchor are computed again when a rebuild changes an extent (`replan`).
+- **Which word.** `"fit"` where `<a>`'s shape must be kept (a square cell stays square). `"stretch"` where each axis of `<a>` stands for that much of `<b>`'s axis: a cursor, ruler or band drawn in a frame of another aspect.
+- **A word takes no `scale`, `offset` or `anchor`**: all of it comes from the two extents, which are of the same dims (S256). An extent has `max` above `min` on every axis (D030 refuses a flipped or zero-width one), so neither word mirrors; to mirror, write a negative `scale`.
+- **Under `"stretch"` between different aspects** a vector scales per axis, and a quantity (a length) cannot cross (S254).
+
+It is `.edge`, not `.frame`: every builder has `.frame` already, for its handles. A second path between two frames must agree with the first (S253). `"fit"`, `"stretch"` and an anchor are computed again when a rebuild changes an extent (`replan`).
 
 ## The clock
 

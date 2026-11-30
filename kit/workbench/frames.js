@@ -3,7 +3,7 @@
 // the same graph again from a composed record.
 
 import { FrameGraph, edgeText, SECONDS } from "../seam/index.js";
-import { givenEdge, derived, edgeFor, derivationText, edgeForms } from "./edges.js";
+import { givenEdge, derived, edgeFor, derivationText, edgeForms, isExtentEdge } from "./edges.js";
 import { partSide, sideOfEnd } from "./parts.js";
 import { atCall } from "./report.js";
 
@@ -63,10 +63,10 @@ export function frameGraph(parts, calls, report) {
     };
     // an edge that did not fit its shape is B004 already: a wire across its frames says nothing more
     if (given === undefined) { for (const k of [`${fromId}|${toId}`, `${toId}|${fromId}`]) refusedPairs.add(k); return; }
-    const written = given === "fit" ? '"fit"' : JSON.stringify(given);
+    const written = JSON.stringify(given);
     if (a.part === b.part) return refuse("S257", `.edge(${text}) relates two frames of one part; the ${a.part.dialectName} Dialect's own edges(record) relate its frames`, `relate a frame of ${a.part.name} to a frame of another part`);
     if (fa.dims !== fb.dims) {
-      if (given === "fit") return refuse("S256", `.edge(${text}, "fit"): ${frameName(fromId)} has ${fa.dims} dims and ${frameName(toId)} ${fb.dims}; fit maps one extent onto another of the same dims`, "relate frames of the same dims");
+      if (isExtentEdge(given)) return refuse("S256", `.edge(${text}, ${written}): ${frameName(fromId)} has ${fa.dims} dims and ${frameName(toId)} ${fb.dims}; ${given} maps one extent onto another of the same dims`, "relate frames of the same dims");
       return refuse("S257", `.edge(${text}): ${frameName(fromId)} has ${fa.dims} dims and ${frameName(toId)} ${fb.dims}; an edge joins frames of one dims`, "relate frames of the same dims");
     }
     const g = givenEdge(given, fa.dims);
@@ -74,7 +74,7 @@ export function frameGraph(parts, calls, report) {
     const ea = a.part.extents[a.name], eb = b.part.extents[b.name];
     if (derived(g.given) && (!ea || !eb)) {
       const missing = [!ea ? frameName(fromId) : null, !eb ? frameName(toId) : null].filter(Boolean);
-      const why = g.given === "fit" ? "so fit has no size to map" : "so an anchored edge has no box to align";
+      const why = typeof g.given === "string" ? `so ${g.given} has no size to map` : "so an anchored edge has no box to align";
       return refuse("S256", `.edge(${text}, ${written}): ${missing.join(" and ")} declare${missing.length === 1 ? "s" : ""} no extent, ${why}`, `give the edge: .edge(${text}, { scale: …, offset: … })`);
     }
     const line = report.line(at);

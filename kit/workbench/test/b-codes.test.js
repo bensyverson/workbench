@@ -68,7 +68,7 @@ test("the wrong kind of handle, in a wire, an edge or the tree, is B004", () => 
 });
 
 test("a malformed edge is B004: a key or a word an edge does not take", () => {
-  for (const edge of [{ scale: 1, rotate: 2 }, { offset: 0 }, { scale: 1, anchor: "left" }, { scale: 1, anchor: { from: "min" } }, "stretch", { scale: "2" }]) {
+  for (const edge of [{ scale: 1, rotate: 2 }, { offset: 0 }, { scale: 1, anchor: "left" }, { scale: 1, anchor: { from: "min" } }, "cover", { scale: "2" }]) {
     const { a, b } = two();
     const w = start({ a, b }).wire(a.out.o, b.in.i);
     const line = here(); const x = w.edge(a.frame.px, b.frame.px, edge).show(a);

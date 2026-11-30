@@ -75,6 +75,15 @@ export function fitEdge(a, b) {
   return { scale: a.min.map(() => s), offset: a.min.map((lo, i) => b.min[i] + (size(b, i) - size(a, i) * s) / 2 - lo * s) };
 }
 
+/**
+ * "stretch": a scale per axis, so that a's box (min..max) maps onto b's, min to min and max to max.
+ * @param {Box} a @param {Box} b @returns {Edge}
+ */
+export function stretchEdge(a, b) {
+  const scale = a.min.map((lo, i) => (b.max[i] - b.min[i]) / (a.max[i] - lo));
+  return { scale, offset: a.min.map((lo, i) => b.min[i] - lo * scale[i]) };
+}
+
 /** @param {Edge} a @param {Edge} b */
 export const sameEdge = (a, b) => a.scale.every((s, i) => close(s, b.scale[i])) && a.offset.every((o, i) => close(o, b.offset[i]));
 /** @param {number} x @param {number} y */

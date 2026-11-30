@@ -90,6 +90,25 @@ test("run.composed is the composed record in force: each part's record now, and 
   assert.deepEqual(composed.wires[0].convert[0].scale, fitEdge(cells(CORRIDOR), BOUNDS).scale, "the record given is never changed");
 });
 
+test('a rebuild that changes an extent moves a "stretch" edge: each axis follows its own extent', () => {
+  const { inputs, long } = fitBursts();
+  const M = mazeKit(), F = fxKit({ clock: { tick: 1 / 4 }, max: 16 });
+  const l = /** @type {any} */ (M.grammar("level").grid(CORRIDOR).control(STEER));
+  const f = /** @type {any} */ (F.grammar("fx").bounds({ width: 320, height: 320 }).emitter("pop", { x: 160, y: 160, trigger: "burst" }).rate("(t, live) => 0").spawn(SPAWN));
+  const composed = composedFrom(workbench("stretch-bursts").part(l).part(f).edge(l.frame.cell, f.frame.px, "stretch").wire(l.out.picked, f.in.burst).show("state"));
+  /** The cells' box, from -0.5, onto the 320 × 320 bounds. @param {string[]} g */
+  const stretched = (g) => ({ scale: [320 / g[0].length, 320 / g.length], offset: [160 / g[0].length, 160 / g.length] });
+  const run = createRun(composed, { runtimes: [M.runtime, F.runtime], inputs });
+  run.runUntil(1);
+  assert.equal(run.builds[0].ok, true);
+  assert.deepEqual(run.composed.parts[0].record, long);
+  const near = (/** @type {number[]} */ a, /** @type {number[]} */ b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
+  const before = stretched(CORRIDOR), after = stretched(LONG), moved = /** @type {any} */ (run.builds[0]).edges[0];
+  assert.ok(near(composed.frames[0].edge.scale, before.scale) && near(composed.frames[0].edge.offset, before.offset), JSON.stringify(composed.frames[0].edge));
+  assert.ok(near(moved.after.scale, after.scale) && near(moved.after.offset, after.offset), JSON.stringify(moved));
+  assert.ok(near(run.composed.wires[0].convert[0].scale, after.scale));
+});
+
 test("a replay plans the same, and a rewind past the rebuild restores the earlier plan with the earlier record", () => {
   const { composed, runtimes, inputs } = fitBursts();
   const run = createRun(composed, { runtimes, inputs });

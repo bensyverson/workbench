@@ -36,7 +36,7 @@ export const WORKBENCH_CODES = Object.freeze({
   S253: "Two frame paths disagree (names both, and the edges on each)",
   S254: "A quantity across a non-uniform scale",
   S255: "A point into a vector, or a vector into a point",
-  S256: "\"fit\" or an anchored edge with a frame that has no extent, or \"fit\" with dims that differ; in a run, a re-plan after a rebuild whose derived edge lost an extent",
+  S256: "\"fit\", \"stretch\" or an anchored edge with a frame that has no extent, or \"fit\" or \"stretch\" with dims that differ; in a run, a re-plan after a rebuild whose derived edge lost an extent",
   S257: "An edge that fits its shape and is still wrong: a scale of 0, the wrong number of axes, or two frames of different dims, or of one part, related by .edge (a wrong key or word is B004)",
   S405: "What a shape cannot say of the page tree: a view or a generated view placed twice, a part with no views placed inside a tree, a stacked view with no frame or a frame that is not 2-D (every other fault of a tree is B004)",
 });
