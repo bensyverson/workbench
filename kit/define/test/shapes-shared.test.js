@@ -162,6 +162,42 @@ test("a class instance that is itself through getters is refused, and getters th
   assert.deepEqual(g("d").body(new Chain(2)).build().body, { a: { a: { n: 0 }, n: 1 }, n: 2 });
 });
 
+test("what a getter or an inherited key gives is measured too: one that holds itself or spells too much is one B004", () => {
+  const forked = { "a?": "stage", "b?": "stage", "n?": "number" };
+  const g = oneSlot({ stage: forked, team: ORG.team }, data("stage"));
+  const behind = [
+    ["a class's getter", (x) => new (class { get a() { return x; } })()],
+    ["an inherited key", (x) => Object.create({ a: x })],
+    ["a key that is not enumerable", (x) => Object.defineProperty({}, "a", { value: x })],
+  ];
+  // one way round first: with two, a matcher that does not see the cycle takes 2^64 ways round it
+  for (const forks of [["a"], ["a", "b"]]) {
+    const loop = {};
+    for (const k of forks) loop[k] = loop;
+    for (const [what, wrap] of behind) {
+      const ds = quick(what, () => g("d").body(wrap(loop)).check());
+      assert.deepEqual(codes(ds), ["B004"], `${what}, ${forks.length} ways round`);
+      assert.match(ds[0].message, /argument 1, key 'a', key 'a': this value is the one at argument 1, key 'a': it holds itself/);
+    }
+  }
+  // a stored team behind a getter spells what it spells, not what its holder shows
+  class Club { get teams() { return [twinTeams(60)]; } }
+  const ds = quick("60 shared levels behind a getter", () => oneSlot(ORG, data("team"))("d").body(new Club()).check());
+  assert.deepEqual(codes(ds), ["B004"]);
+  assert.match(ds[0].message, /argument 1, key 'teams': this value spells more than 100000 values/);
+});
+
+// ---- filed by review-shapes, older than the measure ----
+
+test("a short value under many depth-bounded kinds of box is matched at once", { skip: "to file (review-shapes, 5257f4e; the same before it): a remembered refusal stands only under the counts it spelled out, so kinds that each nest twice, any inside any, are matched once per vector of counts (8 kinds, 18 objects: 3.6 s; 10 kinds, 22 objects: over 30 s)" }, () => {
+  const names = Array.from({ length: 8 }, (_, i) => `box${i}`);
+  const any = oneOf(...names);
+  const shapes = Object.fromEntries(names.map((n) => [n, data({ "in?": any }, { depth: 2 })]));
+  let v = {};
+  for (let i = 0; i < 17; i++) v = { in: v };
+  quick("18 objects", () => match(shapes, any, v), 1000);
+});
+
 // ---- shapes that are each other ----
 
 const NET = { net: oneOf("net", "wire", recordOf("part"), "string"), wire: "net", part: { "a?": "wire", "b?": "part", "n?": "number" } };

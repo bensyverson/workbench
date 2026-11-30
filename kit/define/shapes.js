@@ -254,15 +254,18 @@ function unfit(v, path) {
 }
 
 /**
- * The measure reads a value's own enumerable keys, so a value read otherwise (a class's getter, a property that is not
- * enumerable) is the one way the matcher could still go round: an object left that way twice on one path holds itself.
- * Which objects a path left follows from the path, so a remembered match is unchanged.
+ * The argument's measure reads own enumerable keys, so what a value gives otherwise (a class's getter, an inherited or
+ * non-enumerable property) is measured here, on its own, before it is matched. A way round that passes through such a
+ * key is not in either measure: an object left that way twice on one path holds itself. Which objects a path left
+ * follows from the path, so a remembered match is unchanged.
  * @param {unknown} shape @param {object} from  the object left @param {unknown} x  what it gave @param {Array<string | number>} at @param {Found} out @param {Env} env
  * @returns {unknown}
  */
 function matchUnmeasured(shape, from, x, at, out, env) {
   const { left } = env.met;
   if (left.has(from)) { out.errors.push({ code: "B004", path: at, message: `${where(at)}: this value holds itself through a getter or a property that is not enumerable, so it has no end`, tip: HELD_TIP }); return x; }
+  const refusal = unfit(x, at);
+  if (refusal) { out.errors.push(refusal); return x; }
   left.add(from);
   const made = matchShape(shape, x, at, out, undefined, env);
   left.delete(from);

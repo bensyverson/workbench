@@ -291,6 +291,8 @@ function seen(mutant) {
 }
 
 test("each mutant is seen alone", async () => {
+  // the control: with no mutant nothing differs, the cases written by hand among them
+  assert.equal(seen(await loadWith(LOW)), null);
   const missed = [];
   for (const [what, edit] of Object.entries(MUTANTS)) if (!seen(await loadWith([...LOW, edit]))) missed.push(what);
   assert.deepEqual(missed, []);
