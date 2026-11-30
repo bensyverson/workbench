@@ -1,4 +1,4 @@
-// kit/run: the scheduler. createRun runs kit/compose's composed record on one workbench time with exact rational
+// kit/run: the scheduler. createRun runs kit/workbench's composed record on one workbench time with exact rational
 // instants, wire order within an instant, Events delivered exactly once and in order, conversions applied as values
 // cross, rebuilds between instants (keyed by kit/build), checkpoints and rewind; createDriver is the real-time
 // driver; replay checks a run's log against its state hashes. README.md is the spec; no Node built-ins.

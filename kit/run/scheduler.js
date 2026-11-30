@@ -9,8 +9,8 @@
 // the slowdown N001 are frames.js, wires, queues and wire order wires.js.
 
 import { q, cmp, sub, toNumber, qText } from "../define/rational.js";
-import { PAGE, pageRuntimeFor } from "../compose/page.js";
-import { queueProblems, catchUpOf } from "../compose/queues.js";
+import { PAGE, pageRuntimeFor } from "../workbench/page.js";
+import { queueProblems, catchUpOf } from "../workbench/queues.js";
 import { parseSeam } from "../seam/index.js";
 import { partKey, canonical, stateHash, paramTrigger, packageTrigger, glueTrigger } from "../build/index.js";
 import { compilePart } from "./compile.js";
@@ -27,7 +27,7 @@ import { grouped, isEvent, maxPort, memberData, unbacked, unbackedProblem } from
 import { createPlanner } from "./replan.js";
 import { toQ } from "./seconds.js";
 import { clockSourceOf, tickProblem, takesFrames } from "./clock.js";
-import { CLOCK_DEFAULT } from "../compose/clock.js";
+import { CLOCK_DEFAULT } from "../workbench/clock.js";
 import { createNextInstant } from "./next-instant.js";
 import { createRebuild } from "./rebuild.js";
 import { createParamJudge } from "./param-judge.js";
@@ -38,7 +38,7 @@ import { createRunApi } from "./run-api.js";
 
 /** @import { Q } from "../define/rational.js" */
 /** @import { Runtime } from "../define/runtime.js" */
-/** @import { Composed } from "../compose/compose.js" */
+/** @import { Composed } from "../workbench/types.js" */
 /** @import { Part } from "./part.js" */
 /** @import { RunDiagnostic } from "./codes.js" */
 /** @import { BuildEvent } from "../build/event.js" */
@@ -101,12 +101,12 @@ export function createRun(composed, options) {
   /** @type {Array<{ code: string, message: string }>} */
   const refused = [];
   if (!source.ok) refused.push({ code: "N007", message: source.message });
-  if (!Array.isArray(composed.frames)) refused.push({ code: "N007", message: "the composed record has no `frames` list (kit/compose gives every record one, empty when the glue relates no frames), so a rebuild could not plan its glue edges again" });
+  if (!Array.isArray(composed.frames)) refused.push({ code: "N007", message: "the composed record has no `frames` list (the workbench check gives every record one, empty when the workbench relates no frames), so a rebuild could not plan its edges again" });
   for (const w of composed.wires) {
     if (w.overflow !== undefined && w.overflow !== null && w.overflow !== "keepLast" && w.overflow !== "keepFirst") refused.push({ code: "N007", message: `wire ${w.from} → ${w.to}: overflow is ${JSON.stringify(w.overflow)}, not "keepLast" or "keepFirst"` });
-    for (const c of w.convert) if (typeof c.fromId !== "string" || typeof c.toId !== "string") refused.push({ code: "N007", message: `wire ${w.from} → ${w.to}: its conversion of ${c.field || "the value"} has no fromId and toId (the frame ids kit/compose records), so a rebuild could not plan it again` });
+    for (const c of w.convert) if (typeof c.fromId !== "string" || typeof c.toId !== "string") refused.push({ code: "N007", message: `wire ${w.from} → ${w.to}: its conversion of ${c.field || "the value"} has no fromId and toId (the frame ids the workbench check records), so a rebuild could not plan it again` });
   }
-  /** The input a `to` member names, as the Dialect of the part so named declares it. @param {import("../compose/members.js").To} to */
+  /** The input a `to` member names, as the Dialect of the part so named declares it. @param {import("../workbench/members.js").To} to */
   const namedPort = (to) => {
     const dialect = composed.parts.find((x) => x.name === to.part)?.dialect;
     const seams = options.runtimes.find((r) => r.dialect.name === dialect)?.dialect.seams;
@@ -117,7 +117,7 @@ export function createRun(composed, options) {
   composed.parts.forEach((cp, index) => {
     if (cp.dialect === PAGE && cp.name === PAGE) return; // the page never steps: its records are the log's page inputs
     // every other entry is a stepping part: the part that drew several parts' pictures as one retired (2026-11-29)
-    if (Object.hasOwn(cp, "layer")) { refused.push({ code: "N007", message: `part '${cp.name}' carries a \`layer\` field: the kit has no part that draws other parts' pictures as one, and kit/compose builds no such part, so the record was changed by hand or built by an earlier kit. Show each part's picture as a view its package declares, and stack the views in the glue: .show(stack(<part>.view.<view>, <part>.view.<view>))` }); return; }
+    if (Object.hasOwn(cp, "layer")) { refused.push({ code: "N007", message: `part '${cp.name}' carries a \`layer\` field: the kit has no part that draws other parts' pictures as one, and the workbench check builds no such part, so the record was changed by hand or built by an earlier kit. Show each part's picture as a view its package declares, and stack the views in the workbench: .show({ stack: [<part>.view.<view>, <part>.view.<view>] })` }); return; }
     const runtime = options.runtimes.find((r) => r.dialect.name === cp.dialect);
     if (!runtime) throw new Error(`part '${cp.name}' (${cp.dialect}) has no runtime: pass the ${cp.dialect} package's defineRuntime result in runtimes`);
     const compiled = compilePart(runtime, cp.record, namedPort);

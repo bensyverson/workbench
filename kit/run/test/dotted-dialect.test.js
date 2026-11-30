@@ -1,13 +1,13 @@
 // Probe: a Dialect whose name holds a dot (defineDialect accepts any non-empty string) makes every key-changing
-// rebuild fail the re-plan with S251, because kit/compose/replan.js recovers a conversion's frame from its printed
+// rebuild fail the re-plan with S251, because kit/workbench/replan.js recovers a conversion's frame from its printed
 // name ("<dialect>.<frame>") by splitting at the first dot.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun } from "../index.js";
 import { defineDialect, defineRuntime, struct } from "../../define/index.js";
-import { compose } from "../../compose/index.js";
+import { workbench } from "../../workbench/index.js";
 import { mazeDecl, mazeGrammar } from "../../define/fixtures/seams-dialects.js";
-import { fxKit, mazeStep, RELEASED, CORRIDOR, STEER, SPAWN } from "./helpers.js";
+import { fxKit, mazeStep, RELEASED, CORRIDOR, STEER, SPAWN, composedFrom } from "./helpers.js";
 
 function mazeKitNamed(/** @type {string} */ name) {
   const decl = /** @type {any} */ (mazeDecl());
@@ -32,7 +32,7 @@ for (const name of ["maze", "acme.maze"]) {
     const l = /** @type {any} */ (M.grammar("level").grid(CORRIDOR).control(STEER));
     const f = /** @type {any} */ (F.grammar("fx").bounds({ width: 320, height: 320 }).emitter("pop", { x: 160, y: 160, trigger: "burst" }).rate("(t, live) => 0").spawn(SPAWN));
     const runtimes = [M.runtime, F.runtime];
-    const composed = compose("fit-bursts").part(l).part(f).frame(l.frame.cell, f.frame.px, "fit").wire(l.out.picked, f.in.burst).build({ runtimes });
+    const composed = composedFrom(workbench("fit-bursts").part(l).part(f).edge(l.frame.cell, f.frame.px, "fit").wire(l.out.picked, f.in.burst).show("state"));
     const long = /** @type {any} */ (M.grammar("level").grid(LONG).control(STEER)).build();
     const run = createRun(composed, { runtimes, inputs: [{ kind: "rebuild", T: 0.2, part: "level", record: long }] });
     run.runUntil(1);

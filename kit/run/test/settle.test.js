@@ -6,10 +6,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, RunError, replay } from "../index.js";
-import { compose } from "../../compose/index.js";
+import { workbench } from "../../workbench/index.js";
 import { defineDialect, defineGrammar, defineRuntime, exact, vector, name, lambda, run as runProgram, list } from "../../define/index.js";
 import { bell, rack } from "../../define/fixtures/families.js";
-import { tiny } from "./helpers.js";
+import { tiny, composedFrom } from "./helpers.js";
 import { greenhouse, PARAM } from "./param-judge-walk.js";
 
 const bore = (value, part = "vent") => ({ kind: "param", part, name: "bore", value });
@@ -193,7 +193,7 @@ test("a forked question leaves no trace of the instants it runs: streams, states
       { clock: () => ({ tick: 1 / 2000 }), init: () => ({ n: 0 }), step: (s, c) => { c.events.tick.push({ n: c.rng() }); return { n: s.n + 1 }; }, events: { out: { tick: 1 } } });
     const v = vent(), a = amp(), pulse = P.grammar("pulse");
     const runtimes = [P.runtime, v.runtime, a.runtime];
-    const composed = withVent(compose("kit").part(pulse).part(a.part).part(v.part).wire(pulse.out.tick, v.part.in.e).build({ runtimes }), v);
+    const composed = withVent(composedFrom(workbench("kit").part(pulse).part(a.part).part(v.part).wire(pulse.out.tick, v.part.in.e).show("state")), v);
     const options = { runtimes, build: v.build, checkpointEvery: 0.0005, taps: ["pulse.out.tick"] };
     const run = createRun(composed, options);
     run.runUntil(0.1);
@@ -216,7 +216,7 @@ test("a forked question leaves no queue of a port family member that a waiting r
       v.runtime,
     ];
     const drums = drumsOf(["kick"]), meter = Meter("vu");
-    const composed = withVent(compose("w").part(drums).part(meter).part(v.part).wire(drums.out.peak.kick, meter.in.peak).build({ runtimes }), v);
+    const composed = withVent(composedFrom(workbench("w").part(drums).part(meter).part(v.part).wire(drums.out.peak.kick, meter.in.peak).show("state")), v);
     const options = { runtimes, build: v.build };
     const run = createRun(composed, options);
     run.runUntil(0.125);
@@ -232,7 +232,7 @@ test("a forked question leaves an open slowdown note as it was", () => {
     const F = tiny("framed", { state: { n: "f64" }, inputs: false, ports: {} }, { clock: () => ({ frame: true }), init: () => ({ n: 0 }), step: (s) => ({ n: s.n + 1 }) });
     const v = vent();
     const runtimes = [F.runtime, v.runtime];
-    const composed = withVent(compose("w").part(F.grammar("f")).part(v.part).build({ runtimes }), v);
+    const composed = withVent(composedFrom(workbench("w").part(F.grammar("f")).part(v.part).show("state")), v);
     const options = { runtimes, build: v.build, frames: "display", catchUp: 0.1 };
     const run = createRun(composed, options);
     run.input({ kind: "frame", T: 0.1, capped: { wall: 0.5, kept: 0.1 } });
@@ -249,7 +249,7 @@ test("a forked question leaves the Kernel globals of a part its step stopped, wh
   const make = () => {
     const v = vent(), a = amp(5);
     const runtimes = [v.runtime, a.runtime];
-    const composed = withVent(compose("kit").part(a.part).part(v.part).build({ runtimes }), v);
+    const composed = withVent(composedFrom(workbench("kit").part(a.part).part(v.part).show("state")), v);
     const options = { runtimes, build: v.build };
     const run = createRun(composed, options);
     // the step that sees the gain of 5 throws: the globals hold what it was handed, and the state what came before
@@ -265,7 +265,7 @@ test("a forked question leaves the Kernel globals of a part its step stopped, wh
 test("a forked question leaves the next-instant scan of a run of demand parts: the waiting inputs still make their instants", () => {
   const make = () => {
     const v = vent();
-    const composed = withVent(compose("w").part(v.part).build({ runtimes: [v.runtime] }), v);
+    const composed = withVent(composedFrom(workbench("w").part(v.part).show("state")), v);
     const options = { runtimes: [v.runtime], build: v.build };
     const run = createRun(composed, options);
     run.runUntil(0);
@@ -285,7 +285,7 @@ test("a value that only the settled run takes is taken: a param wire widens a de
   const program = ($) => T.grammar("tank").param("wide", { value: 0, min: 0, max: 1 }).param("fill", { value: 1, min: 0, max: 10 + $.wide * 100 }).size($.fill);
   const pump = P.grammar("pump"), tank = program({ wide: 0, fill: 1 });
   const runtimes = [P.runtime, T.runtime];
-  const composed0 = compose("w").part(pump).part(tank).wire(pump.out.v, tank.param.wide).build({ runtimes });
+  const composed0 = composedFrom(workbench("w").part(pump).part(tank).wire(pump.out.v, tank.param.wide).show("state"));
   const build = (_part, values) => runProgram(program, { values }).record;
   const composed = { ...composed0, parts: composed0.parts.map((p) => (p.name === "tank" ? { ...p, record: build("tank", {}) } : p)) };
   const g = { composed, options: { runtimes, build } };
@@ -304,7 +304,7 @@ test("a value that only the settled run takes is taken: a param wire widens a de
 
 test("asking again behind a waiting input builds nothing, until the run or the log moves", () => {
   const v = vent();
-  const composed = withVent(compose("w").part(v.part).build({ runtimes: [v.runtime] }), v);
+  const composed = withVent(composedFrom(workbench("w").part(v.part).show("state")), v);
   const run = createRun(composed, { runtimes: [v.runtime], build: v.build });
   run.runUntil(0);
   run.input({ kind: "in", T: 0.0004, part: "vent", name: "e", value: { n: 1 } });
@@ -321,7 +321,7 @@ test("asking again behind a waiting input builds nothing, until the run or the l
 
 test("behind a waiting input, a value of no kind answers as it does on a settled run, and one value's kept answer is never another's", () => {
   const v = vent();
-  const composed = withVent(compose("w").part(v.part).build({ runtimes: [v.runtime] }), v);
+  const composed = withVent(composedFrom(workbench("w").part(v.part).show("state")), v);
   const run = createRun(composed, { runtimes: [v.runtime], build: v.build });
   run.runUntil(0);
   const values = [null, undefined, 1n, NaN, 2];
@@ -334,7 +334,7 @@ test("behind a waiting input, a value of no kind answers as it does on a settled
 
 test("a question leaves a waiting build-time edit's record for the input to apply, built once", () => {
   const v = vent();
-  const composed = withVent(compose("w").part(v.part).build({ runtimes: [v.runtime] }), v);
+  const composed = withVent(composedFrom(workbench("w").part(v.part).show("state")), v);
   const run = createRun(composed, { runtimes: [v.runtime], build: v.build });
   run.runUntil(0);
   run.input(bore(3));
@@ -360,9 +360,9 @@ function movers() {
   const program = ($) => V.grammar("vent").param("bore", { value: 1, min: 1, max: 9 }).size($.bore * 10);
   const runtimes = [M.runtime, V.runtime];
   const build = (_part, values) => runProgram(program, { values }).record;
-  const composed0 = compose("w").part(mover(1)).part(program({ bore: 1 })).build({ runtimes });
+  const composed0 = composedFrom(workbench("w").part(mover(1)).part(program({ bore: 1 })).show("state"));
   const composed = { ...composed0, parts: composed0.parts.map((p) => (p.name === "vent" ? { ...p, record: build("vent", { bore: 1 }) } : p)) };
-  const only = { composed: compose("w").part(mover(1)).build({ runtimes: [M.runtime] }), options: { runtimes: [M.runtime] } };
+  const only = { composed: composedFrom(workbench("w").part(mover(1)).show("state")), options: { runtimes: [M.runtime] } };
   return { composed, options: { runtimes, build }, only, record: (size) => mover(size).build() };
 }
 

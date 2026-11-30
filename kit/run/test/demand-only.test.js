@@ -7,9 +7,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay } from "../index.js";
-import { compose, page } from "../../compose/index.js";
+import { workbench, page } from "../../workbench/index.js";
 import { defineUI, list, name, data } from "../../define/index.js";
-import { mazeKit, CORRIDOR, STEER, rightAt, ticker, tiny, pair } from "./helpers.js";
+import { mazeKit, CORRIDOR, STEER, rightAt, ticker, tiny, pair, composedFrom } from "./helpers.js";
 
 const DEMAND = { demand: true };
 const Ts = (run) => run.hashes.map((h) => h.T);
@@ -17,7 +17,7 @@ const Ts = (run) => run.hashes.map((h) => h.T);
 /** The maze on a demand clock, alone: one cell per step while the pad holds a direction. */
 function game() {
   const M = mazeKit({ clock: () => DEMAND });
-  const composed = compose("solo").part(M.grammar("level").grid(CORRIDOR).control(STEER)).build({ runtimes: [M.runtime] });
+  const composed = composedFrom(workbench("solo").part(M.grammar("level").grid(CORRIDOR).control(STEER)).show("state"));
   return { composed, runtimes: [M.runtime] };
 }
 
@@ -34,7 +34,7 @@ function voice() {
   const ui = defineUI(t.grammar, { controls: { notes: { kind: "triggers", count: 12, first: 60 }, cutoff: { kind: "number", min: 0, max: 1, value: 0.5 } } });
   const v = t.grammar("synth");
   const packages = [{ name: "voice", ui }];
-  const composed = compose("play").part(v).wire(page.out.notes, v.in.notes).wire(page.out.cutoff, v.in.cutoff).build({ runtimes: [t.runtime], packages });
+  const composed = composedFrom(workbench("play").part(v).wire(page.out.notes, v.in.notes).wire(page.out.cutoff, v.in.cutoff).show("state"));
   return { composed, runtimes: [t.runtime], packages };
 }
 const note = (T, index) => ({ kind: "control", T, part: "page", name: "notes", value: { index, on: true, velocity: 1 } });
@@ -58,7 +58,7 @@ function lens() {
   const packages = [{ name: "lens", ui }];
   const part = () => t.grammar("bench").param("zoom", { value: 1, min: 0, max: 8 });
   const p = part();
-  const composed = compose("bench").part(p).wire(page.out.nudge, p.in.nudge).build({ runtimes: [t.runtime], packages });
+  const composed = composedFrom(workbench("bench").part(p).wire(page.out.nudge, p.in.nudge).show("state"));
   return { composed, runtimes: [t.runtime], packages, part };
 }
 const nudge = (T, value) => ({ kind: "control", T, part: "page", name: "nudge", value: { value } });
@@ -130,7 +130,7 @@ test("a rebuild of a demand part alone (a Grip's commit on an argument) steps it
 test("beside a clocked part, an input makes no instant of its own: the demand part steps at the next tick (S116 counts those)", () => {
   const M = mazeKit({ clock: () => DEMAND }), b = ticker("beat", { tick: 1 / 4 });
   const runtimes = [M.runtime, b.runtime];
-  const composed = compose("two").part(M.grammar("level").grid(CORRIDOR).control(STEER)).part(b.part).build({ runtimes });
+  const composed = composedFrom(workbench("two").part(M.grammar("level").grid(CORRIDOR).control(STEER)).part(b.part).show("state"));
   const run = createRun(composed, { runtimes, inputs: [rightAt(0.3)] });
   run.runUntil(1);
   assert.deepEqual(Ts(run), ["0", "1/4", "1/2", "3/4", "1"]);
@@ -141,7 +141,7 @@ test("a param change wakes a demand part at an instant, as an Event or a changed
   const s = lens();
   const b = ticker("beat", { tick: 1 / 4 });
   const runtimes = [...s.runtimes, b.runtime];
-  const c = compose("two").part(s.part()).part(b.part).build({ runtimes, packages: s.packages });
+  const c = composedFrom(workbench("two").part(s.part()).part(b.part).show("state"));
   const run = createRun(c, { runtimes, inputs: [{ kind: "param", T: 0.3, part: "bench", name: "zoom", value: 2 }] });
   run.runUntil(1);
   assert.equal(run.state("bench").zoom, 2);
@@ -158,7 +158,7 @@ test("N014 names a delayed wire into a demand part in a run of demand parts only
   const P = tiny("prod", { state: { n: "f64" }, inputs: false, ports: { out: { v: { seam: "f64", from: "n" } } } }, { clock: () => DEMAND, init: () => ({ n: 0 }), step: (s) => s });
   const C = tiny("cons", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: {} } }, { clock: () => DEMAND, init: () => ({ k: 0 }), step: (s) => s });
   const pa = P.grammar("a"), pb = C.grammar("b").param("level", { value: 0 });
-  const viaParam = compose("w").part(pa).part(pb).wire(pa.out.v, pb.param.level).build({ runtimes: [P.runtime, C.runtime] });
+  const viaParam = composedFrom(workbench("w").part(pa).part(pb).wire(pa.out.v, pb.param.level).show("state"));
   assert.match(createRun(viaParam, { runtimes: [P.runtime, C.runtime] }).diagnostics.find((d) => d.code === "N014")?.message ?? "", /a\.out\.v → b\.param\.level/);
   const undelayed = pair({ prodClock: DEMAND, consClock: DEMAND });
   assert.equal(createRun(undelayed.composed, { runtimes: undelayed.runtimes }).diagnostics.some((d) => d.code === "N014"), false);

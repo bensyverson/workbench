@@ -6,8 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, RunError, replay } from "../index.js";
 import { run as runProgram, name, data } from "../../define/index.js";
-import { compose } from "../../compose/index.js";
-import { tiny } from "./helpers.js";
+import { workbench } from "../../workbench/index.js";
+import { tiny, composedFrom } from "./helpers.js";
 
 const PARAM = { kind: "decl", args: [name("param"), data({ value: "number", min: "number", max: "number" })], as: "params" };
 const W = tiny("w", { state: { size: "f64", t: "f64" }, inputs: false, ports: { out: {}, in: {} }, slots: { param: PARAM } }, {
@@ -22,7 +22,7 @@ const build = (_part, values) => runProgram(program, { values }).record;
 
 function start(options = {}) {
   const { record } = runProgram(program);
-  const composed = compose("c").part(g("box").param("n", { value: 3, min: 1, max: 9 }).param("speed", { value: 1, min: 0, max: 4 }).size(6)).build({ runtimes: [W.runtime] });
+  const composed = composedFrom(workbench("c").part(g("box").param("n", { value: 3, min: 1, max: 9 }).param("speed", { value: 1, min: 0, max: 4 }).size(6)).show("state"));
   return createRun({ ...composed, parts: [{ ...composed.parts[0], record }] }, { runtimes: [W.runtime], build, checkpointEvery: 0.25, ...options });
 }
 
@@ -95,7 +95,7 @@ test("a param input inside its range is still applied, at its bounds too, and th
   assert.deepEqual(run.params("box"), { n: 9, speed: 4 });
   assert.equal(run.state("box").size, 18);
   const { record } = runProgram(program);
-  const composed = compose("c").part(g("box").param("n", { value: 3, min: 1, max: 9 }).param("speed", { value: 1, min: 0, max: 4 }).size(6)).build({ runtimes: [W.runtime] });
+  const composed = composedFrom(workbench("c").part(g("box").param("n", { value: 3, min: 1, max: 9 }).param("speed", { value: 1, min: 0, max: 4 }).size(6)).show("state"));
   const again = replay({ ...composed, parts: [{ ...composed.parts[0], record }] }, { runtimes: [W.runtime], build, checkpointEvery: 0.25 }, run.record());
   assert.equal(again.ok, true);
 });

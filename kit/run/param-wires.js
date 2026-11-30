@@ -11,7 +11,7 @@ import { ends } from "./wires.js";
 import { paramsOf } from "./part.js";
 
 /** @import { Q } from "../define/rational.js" */
-/** @import { Composed } from "../compose/compose.js" */
+/** @import { Composed } from "../workbench/types.js" */
 /** @import { Part } from "./part.js" */
 /** @import { Entry } from "./log.js" */
 /** @import { RunDiagnostic } from "./codes.js" */

@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { run, siteOf } from "../index.js";
-import { callGlue, compose } from "../../compose/index.js";
+import { workbench, composedOf } from "../../workbench/index.js";
 import { synth, lens } from "../fixtures/controls-dialects.js";
 
 const g = synth();
@@ -68,12 +68,12 @@ test("16. siteOf names the call's slot, and a preview's record still says what i
   assert.equal(siteOf(preview, "arg.s.op#1:1.ratio").source, 3, "an argument the preview left alone");
 });
 
-test("17. callGlue(exported, path, { args }) builds the glue's part with the override", () => {
-  const glue = () => compose("bench").part(g("s").op("a", { ratio: 2, level: 0.5 }));
-  const { composition, diagnostics } = callGlue(glue, "workbench.js", { args: { "s.op#0:1.ratio": 4 } });
+test("17. run(file, { args }) builds a workbench file's part with the override", () => {
+  const file = () => workbench("bench").part(g("s").op("a", { ratio: 2, level: 0.5 })).show("state");
+  const { record, diagnostics } = run(file, { args: { "s.op#0:1.ratio": 4 } });
   assert.deepEqual(diagnostics, []);
-  assert.equal(composition.build().parts.find((p) => p.name === "s").record.ops.a.ratio, 4);
-  assert.throws(() => callGlue(glue, "workbench.js", { args: { "t.op#0:1.ratio": 4 } }), TypeError, "an address no part reaches");
+  assert.equal(composedOf(record).composed.parts.find((p) => p.name === "s").record.ops.a.ratio, 4);
+  assert.throws(() => run(file, { args: { "t.op#0:1.ratio": 4 } }), TypeError, "an address no part reaches");
 });
 
 test("49a. every builder call has a Ref id and a site, a call with only literal arguments included", () => {

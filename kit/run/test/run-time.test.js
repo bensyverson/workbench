@@ -3,8 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun } from "../index.js";
-import { bursts, rightAt, ticker } from "./helpers.js";
-import { compose } from "../../compose/index.js";
+import { bursts, rightAt, ticker, composedFrom } from "./helpers.js";
+import { workbench } from "../../workbench/index.js";
 import { qText } from "../../define/rational.js";
 
 const fresh = (/** @type {any} */ options = {}) => { const { composed, runtimes } = bursts(); return createRun(composed, { runtimes, ...options }); };
@@ -29,7 +29,7 @@ test("checkpointEvery must be above 0; a positive interval still runs", () => {
 
 test("a float no small-denominator rational approximates is snapped to the nearest microsecond, so a host's slider can seek (D7Pxuk)", () => {
   const tk = ticker("tk", { tick: 1 / 4 });
-  const composed = compose("c").part(tk.part).build({ runtimes: [tk.runtime] });
+  const composed = composedFrom(workbench("c").part(tk.part).show("state"));
   const run = createRun(composed, { runtimes: [tk.runtime] });
   assert.doesNotThrow(() => run.runUntil(0.932803702893797));
   assert.equal(qText(run.T), "233201/250000");

@@ -4,8 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun } from "../index.js";
-import { compose } from "../../compose/index.js";
-import { tiny } from "./helpers.js";
+import { workbench } from "../../workbench/index.js";
+import { tiny, composedFrom } from "./helpers.js";
 
 /** A part whose step stores what its Kernel reads of the params, read by `paramsName`. @param {string} paramsName */
 function gainPart(paramsName) {
@@ -13,7 +13,7 @@ function gainPart(paramsName) {
     clock: () => ({ tick: 1 / 4 }), init: () => ({ v: 0 }), step: (s, c) => ({ v: c.kernels["a.k#0"]() }),
   });
   const p = t.grammar("a").param("gain", { value: 3 }).k(`() => ${paramsName}.gain`);
-  return { composed: compose("solo").part(p).build({ runtimes: [t.runtime] }), runtimes: [t.runtime] };
+  return { composed: composedFrom(workbench("solo").part(p).show("state")), runtimes: [t.runtime] };
 }
 
 for (const paramsName of ["u", "$"]) {

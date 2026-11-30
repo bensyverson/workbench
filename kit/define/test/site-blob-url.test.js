@@ -3,8 +3,7 @@
 // and Node cannot import a blob: URL, so these frames are written here as each engine writes them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { errorSite } from "../site.js";
-import { glueSite } from "../../compose/site.js";
+import { errorSite, callSite } from "../site.js";
 
 const URLS = [
   "blob:http://localhost:8000/1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed",
@@ -23,12 +22,12 @@ test("errorSite gives a frame's URL whole, blob: kept", () => {
   }
 });
 
-test("glueSite gives a frame's URL whole, blob: kept", () => {
+test("callSite gives a frame's URL whole, blob: kept", () => {
   const before = Error.prepareStackTrace;
   try {
     for (const url of URLS) {
       Error.prepareStackTrace = () => FRAMES.v8(url);
-      assert.equal(glueSite().file, url);
+      assert.equal(callSite().file, url);
     }
   } finally {
     Error.prepareStackTrace = before;

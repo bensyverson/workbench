@@ -10,10 +10,10 @@
 import assert from "node:assert/strict";
 import { createRun, RunError, replay } from "../index.js";
 import { run as runProgram, name, data } from "../../define/index.js";
-import { compose } from "../../compose/index.js";
+import { workbench } from "../../workbench/index.js";
 import { cmp, parseQ, toNumber } from "../../define/rational.js";
 import { toQ } from "../seconds.js";
-import { tiny } from "./helpers.js";
+import { tiny, composedFrom } from "./helpers.js";
 
 const PARAM = { kind: "decl", args: [name("param"), data({ value: "number", min: "number", max: "number" })], as: "params" };
 const PARTS = ["sensor", "lamp"];
@@ -51,9 +51,9 @@ function dimmer(display, moded) {
     if (moded && values.mode % 10 === 1 && values.level % 4 >= 2) throw new Error(`mode ${values.mode} does not build at level ${values.level}`);
     return lampAt(values.mode);
   };
-  let glue = compose("dimmer").part(sensor).part(lamp);
+  let glue = workbench("dimmer").part(sensor).part(lamp);
   if (moded) glue = glue.wire(sensor.out.w, lamp.param.mode);
-  const built = glue.wire(sensor.out.v, lamp.param.level).build({ runtimes });
+  const built = composedFrom(glue.wire(sensor.out.v, lamp.param.level).show("state"));
   // a record from lampAt names what its build read, so the wire into `mode` is a build-time edit from the start
   const composed = moded ? { ...built, parts: built.parts.map((p) => (p.name === "lamp" ? { ...p, record: lampAt(0) } : p)) } : built;
   const records = { sensor: (size) => sensorAt(size).build(), lamp: lampAt };

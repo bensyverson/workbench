@@ -6,9 +6,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay, RunError } from "../index.js";
-import { compose, page } from "../../compose/index.js";
+import { workbench, page } from "../../workbench/index.js";
 import { defineUI, list } from "../../define/index.js";
-import { tiny } from "./helpers.js";
+import { tiny, composedFrom } from "./helpers.js";
 
 const NOTES = "Event<{ index: f64, on: bool, velocity: f64 }>";
 /** A synth on `clock` that keeps every record it takes, taking at most `max` of each input a step. */
@@ -31,7 +31,7 @@ function synth(clock = { tick: 1 / 4 }, max = 2) {
   } });
   const p = t.grammar("fm");
   const packages = [{ name: "synth", ui }];
-  const composed = compose("play").part(p).wire(page.out.notes, p.in.notes).wire(page.out.tempo, p.in.tempo).wire(page.out.ratio, p.in.ratio).build({ runtimes: [t.runtime], packages });
+  const composed = composedFrom(workbench("play").part(p).wire(page.out.notes, p.in.notes).wire(page.out.tempo, p.in.tempo).wire(page.out.ratio, p.in.ratio).show("state"));
   return { ...t, composed, packages, runtimes: [t.runtime] };
 }
 const note = (T, index, on = true) => ({ kind: "control", T, part: "page", name: "notes", value: { index, on, velocity: 1 } });

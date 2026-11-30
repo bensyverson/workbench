@@ -6,8 +6,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun } from "../index.js";
-import { compose } from "../../compose/index.js";
-import { mazeKit, CORRIDOR, STEER, rightAt, tiny } from "./helpers.js";
+import { workbench } from "../../workbench/index.js";
+import { mazeKit, CORRIDOR, STEER, rightAt, tiny, composedFrom } from "./helpers.js";
 
 const DEMAND = { demand: true };
 const Ts = (run) => run.hashes.map((h) => h.T);
@@ -15,7 +15,7 @@ const pad = { up: false, down: false, left: false, right: true };
 
 function game() {
   const M = mazeKit({ clock: () => DEMAND });
-  const composed = compose("solo").part(M.grammar("level").grid(CORRIDOR).control(STEER)).build({ runtimes: [M.runtime] });
+  const composed = composedFrom(workbench("solo").part(M.grammar("level").grid(CORRIDOR).control(STEER)).show("state"));
   return { composed, runtimes: [M.runtime] };
 }
 
@@ -44,7 +44,7 @@ test("a clocked run: a restart stamped behind run.T runs the restarted part's in
   const t = tiny("tk", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: {} } },
     { clock: () => ({ tick: 1 / 4 }), init: () => ({ k: 0 }), step: (s) => { if (s.k >= 3) throw new Error("boom"); return { k: s.k + 1 }; } });
   const runtimes = [t.runtime];
-  const composed = compose("c").part(t.grammar("tk")).build({ runtimes });
+  const composed = composedFrom(workbench("c").part(t.grammar("tk")).show("state"));
   const restart = { kind: "rebuild", T: 2, part: "tk", record: composed.parts[0].record, package: { content: "sha256-B" } };
   const opts = { runtimes, packages: [{ name: "tk", content: "sha256-A" }], dev: false };
   const live = createRun(composed, opts);

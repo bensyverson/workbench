@@ -4,9 +4,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, createDriver, replay } from "../index.js";
-import { compose } from "../../compose/index.js";
+import { workbench } from "../../workbench/index.js";
 import { q, qText, parseQ, toNumber, sub } from "../../define/rational.js";
-import { pair, tiny } from "./helpers.js";
+import { pair, tiny, composedFrom } from "./helpers.js";
 
 /** @param {any} run */
 const frameTs = (run) => run.log.inputs.filter((/** @type {any} */ e) => e.kind === "frame").map((/** @type {any} */ e) => e.T);
@@ -131,7 +131,7 @@ test("a frame part fixed at T = 0 on a display run steps at the run's frame at T
     const t = tiny("tk", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: {} } },
       { clock: () => clock, init: () => { if (broken) throw new Error("bad init"); return { k: 0 }; }, step: (/** @type {any} */ s) => ({ k: s.k + 1 }) });
     const runtimes = [t.runtime];
-    const composed = compose("c").part(/** @type {any} */ (t.grammar("tk"))).build({ runtimes });
+    const composed = composedFrom(workbench("c").part(/** @type {any} */ (t.grammar("tk"))).show("state"));
     const run = createRun(composed, { runtimes, frames: "display", dev: false, packages: [{ name: "tk", content: "A" }] });
     broken = false;
     const e = run.input({ kind: "rebuild", part: "tk", record: composed.parts[0].record, package: { content: "B" } });
@@ -148,7 +148,7 @@ test("after a rewind between frames, runUntil's first frame stays within the cap
   assert.deepEqual(out.slice(0, 2).map(qText), ["3/100", "7/150"]);
   // end to end: a driver frame capped at 0.03, a rewind between frames, then runUntil
   const { built, runtimes } = pair({ prodClock: { tick: 1 / 1000 }, consClock: { frame: true }, max: 100000 });
-  const run = createRun(built.build({ runtimes, catchUp: 0.03 }), { runtimes, frames: "display", dev: false, catchUp: 0.03 });
+  const run = createRun(composedFrom(built), { runtimes, frames: "display", dev: false, catchUp: 0.03 });
   createDriver(run).frame(0.5);
   run.rewind(0.029);
   run.runUntil(0.1);

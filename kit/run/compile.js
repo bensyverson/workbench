@@ -8,7 +8,7 @@
 
 import { emitKernel, instantiate } from "../emit/js/index.js";
 import { PAGE_GLOBALS } from "../define/page-globals.js";
-import { familyPorts } from "../compose/members.js";
+import { familyPorts } from "../workbench/members.js";
 
 /** @import { Runtime } from "../define/runtime.js" */
 /** @import { Emitted } from "../emit/js/emit.js" */
@@ -25,13 +25,13 @@ import { familyPorts } from "../compose/members.js";
 /**
  * A port in a run: the Dialect's, or a family member's (`of`; `to` the input a `to` member names, whose seam it takes,
  * with no `seam.of` when no part of the run has that input).
- * @typedef {{ name: string, seam: any, of?: { port: string, member: string }, to?: import("../compose/members.js").To, required?: boolean, default?: unknown, delivery?: any, [key: string]: any }} RunPort
+ * @typedef {{ name: string, seam: any, of?: { port: string, member: string }, to?: import("../workbench/members.js").To, required?: boolean, default?: unknown, delivery?: any, [key: string]: any }} RunPort
  */
 
 /**
  * Lowers and compiles a part, or gives the lowering's errors.
  * @param {Runtime} runtime @param {Record<string, any>} record
- * @param {(to: import("../compose/members.js").To) => any} [namedPort]  the input a `to` member names, from the run's parts
+ * @param {(to: import("../workbench/members.js").To) => any} [namedPort]  the input a `to` member names, from the run's parts
  * @returns {Compiled | { ok: false, diagnostics: unknown[] }}
  */
 export function compilePart(runtime, record, namedPort = () => undefined) {
@@ -82,7 +82,7 @@ export function compilePart(runtime, record, namedPort = () => undefined) {
 
 /**
  * Each side's ports for one record: the Dialect's, then one per member of each family, as lowering counted them.
- * @param {any} dialect @param {any} members  lowering's `seams.families` @param {(to: import("../compose/members.js").To) => any} namedPort
+ * @param {any} dialect @param {any} members  lowering's `seams.families` @param {(to: import("../workbench/members.js").To) => any} namedPort
  * @returns {{ ports: Compiled["ports"], families: Compiled["families"] }}
  */
 function portsOf(dialect, members, namedPort) {

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defineGrammar, defineRuntime, name, data, run, scanHandleTests } from "../index.js";
-import { compose, stack } from "../../compose/index.js";
+import { workbench } from "../../workbench/index.js";
 import { rack, board, sender, bay, bell, dialectOf, RACK_PORTS } from "../fixtures/families.js";
 
 /** @param {any} b @returns {any[]} */
@@ -12,38 +12,40 @@ const errors = (b) => b.check().filter((/** @type {any} */ d) => d.severity === 
 const codes = (ds) => ds.map((d) => d.code);
 const drums = () => /** @type {any} */ (rack()("drums")).channel("kick").channel("hat");
 
-// ---- kit/compose handed a family Dialect's handles (compose reads h.part, h.side, h.known directly) ----
+// ---- kit/workbench handed a family Dialect's handles ----
 
-test("compose: a member handle on .wire is a diagnostic, not a TypeError", () => {
+test("workbench: a member handle on .wire is a diagnostic, not a TypeError", () => {
   const r = drums(), b = /** @type {any} */ (bell()("low"));
   // today: TypeError "Cannot read properties of undefined (reading 'seam')"
-  assert.doesNotThrow(() => compose("w").part(r).part(b).wire(r.out.peak.kick, b.in.ring).check());
-  assert.doesNotThrow(() => compose("w").part(r).part(b).wire(b.out.rang, r.in.cue.kick).check());
+  assert.doesNotThrow(() => workbench("w").part(r).part(b).wire(r.out.peak.kick, b.in.ring).show("state").check());
+  assert.doesNotThrow(() => workbench("w").part(r).part(b).wire(b.out.rang, r.in.cue.kick).show("state").check());
 });
 
-test("compose: a family on .wire or .frame is not called a part outside the composition, nor an S301 of the user's", () => {
+test("workbench: a family on .wire or .edge is not called a part outside the composition, nor an S301 of the user's", () => {
   const r = drums(), b = /** @type {any} */ (bell()("low"));
-  const ds = compose("w").part(r).part(b).wire(r.out.peak, b.in.ring).check();
-  // today: S102 "drums.out.peak is a handle of a part not in the composition" and S301 "drums.out.peak.part is read as a value"
+  const ds = workbench("w").part(r).part(b).wire(r.out.peak, b.in.ring).show("state").check();
+  // once: a diagnostic calling it a handle of a part not composed, and S301 "drums.out.peak.part is read as a value"
   assert.ok(!ds.some((/** @type {any} */ d) => d.code === "S301"), JSON.stringify(ds.map((/** @type {any} */ d) => d.message)));
   assert.ok(!ds.some((/** @type {any} */ d) => /not in the composition/.test(d.message)));
-  const frames = compose("w").part(r).frame(r.out.peak, r.out.peak, "fit").check();
+  // the workbench's word for a handle of a Program that is no part is B003; a family is the wrong kind of handle
+  assert.deepEqual(codes(ds), ["B004"]);
+  const frames = workbench("w").part(r).edge(r.out.peak, r.out.peak, "fit").show("state").check();
   assert.ok(!frames.some((/** @type {any} */ d) => d.code === "S301"));
 });
 
-test("compose: a family in a layout is named as an output, with no S301 the kit caused", () => {
+test("workbench: a family in the page tree is refused with no NaN in its message and no S301 the kit caused", () => {
   const r = drums();
-  const ds = compose("w").part(r).show(stack(r.out.peak, r.out.peak.kick)).check();
+  const ds = workbench("w").part(r).show({ stack: [r.out.peak, r.out.peak.kick] }).check();
   // today: "drums.out.peak is an NaNput, not a view" and S301 "drums.out.peak.side is read as a value"
   assert.ok(!ds.some((/** @type {any} */ d) => /NaN/.test(d.message)), JSON.stringify(ds.map((/** @type {any} */ d) => d.message)));
   assert.ok(!ds.some((/** @type {any} */ d) => d.code === "S301"));
 });
 
-test("compose: a required member of an input family that no wire feeds is S113", () => {
+test("workbench: a required member of an input family that no wire feeds is S113", () => {
   const ports = RACK_PORTS();
   ports.in.level = /** @type {any} */ ({ each: "channel", seam: "f64", required: true, note: "this channel's level" });
-  const ds = compose("w").part(/** @type {any} */ (rack({ ports })("d")).channel("kick")).check();
-  // today: [] (compose sees no member)
+  const ds = workbench("w").part(/** @type {any} */ (rack({ ports })("d")).channel("kick")).show("state").check();
+  // once: [] (the check saw no member)
   assert.deepEqual(codes(ds), ["S113"]);
 });
 

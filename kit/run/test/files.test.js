@@ -5,9 +5,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun } from "../index.js";
-import { compose } from "../../compose/index.js";
+import { workbench } from "../../workbench/index.js";
 import { list } from "../../define/index.js";
-import { tiny } from "./helpers.js";
+import { tiny, composedFrom } from "./helpers.js";
 
 const GLASSES = [{ name: "BK7", nd: 1.5168 }, { name: "F2", nd: 1.62 }];
 const bench = () => tiny("lens", { state: { glasses: list("str", 8), nd: "f64", frozen: "bool" }, inputs: false, ports: {} }, {
@@ -18,7 +18,7 @@ const bench = () => tiny("lens", { state: { glasses: list("str", 8), nd: "f64", 
 
 test("ctx.files gives init and step the package's data files by name, frozen; a part with none gets {}", () => {
   const t = bench();
-  const composed = compose("bench").part(t.grammar("b")).build({ runtimes: [t.runtime] });
+  const composed = composedFrom(workbench("bench").part(t.grammar("b")).show("state"));
   const packages = [{ name: "lens", content: null, data: { "data/glasses.json": { path: "data/glasses.json", kind: "json", from: "files.glasses", value: GLASSES } } }];
   const run = createRun(composed, { runtimes: [t.runtime], packages });
   run.runUntil(0.5);
@@ -27,7 +27,7 @@ test("ctx.files gives init and step the package's data files by name, frozen; a 
   assert.equal(run.state("b").nd, 1.62);
   assert.equal(run.state("b").frozen, true);
   const bare = tiny("lens", { state: { n: "f64" }, inputs: false, ports: {} }, { clock: () => ({ tick: 1 / 4 }), init: (_r, ctx) => ({ n: Object.keys(ctx.files).length }), step: (s) => s });
-  const r2 = createRun(compose("bench").part(bare.grammar("b")).build({ runtimes: [bare.runtime] }), { runtimes: [bare.runtime] });
+  const r2 = createRun(composedFrom(workbench("bench").part(bare.grammar("b")).show("state")), { runtimes: [bare.runtime] });
   r2.runUntil(0.3);
   assert.equal(r2.state("b").n, 0);
 });

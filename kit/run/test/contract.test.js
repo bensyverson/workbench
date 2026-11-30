@@ -4,16 +4,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay } from "../index.js";
-import { compose } from "../../compose/index.js";
+import { workbench } from "../../workbench/index.js";
 import { name, lambda } from "../../define/index.js";
-import { tiny, pair, fxKit, bursts, rightAt } from "./helpers.js";
+import { tiny, pair, fxKit, bursts, rightAt, composedFrom } from "./helpers.js";
 
 /** A part with a repeated named slot (`force`) and an unnamed one (`k`); init hands its kernels to `seen`. */
 function named(/** @type {(kernels: any) => void} */ seen, /** @type {(g: any) => any} */ program) {
   const t = tiny("nk", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: {} }, slots: { force: { kind: "decl", args: [name("force"), lambda("k")] } } },
     { clock: () => ({ tick: 1 }), init: (/** @type {any} */ _r, /** @type {any} */ c) => { seen(c.kernels); return { k: 0 }; }, step: (/** @type {any} */ s) => s });
   const part = program(t.grammar("p"));
-  const composed = compose("n").part(part).build({ runtimes: [t.runtime] });
+  const composed = composedFrom(workbench("n").part(part).show("state"));
   return createRun(composed, { runtimes: [t.runtime] });
 }
 
@@ -96,7 +96,7 @@ test("a listed record slot called without a record reads its record global as nu
     },
   });
   const f = /** @type {any} */ (F.grammar("fx").bounds({ width: 320, height: 320 }).emitter("pop", { x: 160, y: 160, trigger: "burst" }).rate("(t, live) => 0").spawn(GUARDED));
-  const composed = compose("alone").part(f).build({ runtimes: [F.runtime] });
+  const composed = composedFrom(workbench("alone").part(f).show("state"));
   const run = createRun(composed, { runtimes: [F.runtime] });
   run.runUntil(0);
   assert.deepEqual(run.diagnostics, []);
@@ -114,16 +114,16 @@ test("a record global set by the runtime reads as the record: the guarded lambda
 test("a lambda that reads its record global without a null check is refused at lowering: L008, its tip naming the check", () => {
   const F = fxKit();
   const f = /** @type {any} */ (F.grammar("fx").bounds({ width: 320, height: 320 }).emitter("pop", { x: 160, y: 160, trigger: "burst" }).rate("(t, live) => 0").spawn("(p, rng) => { p.pos = ev.at; }"));
-  const ds = compose("alone").part(f).check({ runtimes: [F.runtime] });
-  assert.deepEqual(ds.map((d) => d.code), ["L008"]);
+  const ds = workbench("alone").part(f).show("state").check();
+  assert.deepEqual(ds.map((/** @type {any} */ d) => d.code), ["L008"]);
   assert.match(ds[0].message, /'ev' may be empty/);
-  assert.match(ds[0].fix, /ev == null/);
+  assert.match(ds[0].tip, /ev == null/);
 });
 
 test("a null check on a record global narrows it through && and an early return too", () => {
   const F = fxKit();
   for (const src of ["(p, rng) => { if (ev == null) return; p.pos = ev.at; }", "(p, rng) => { p.life = ev != null && ev.at.x > 0 ? 1 : 0; }"]) {
     const f = /** @type {any} */ (F.grammar("fx").bounds({ width: 320, height: 320 }).emitter("pop", { x: 160, y: 160, trigger: "burst" }).rate("(t, live) => 0").spawn(src));
-    assert.deepEqual(compose("alone").part(f).check({ runtimes: [F.runtime] }), [], src);
+    assert.deepEqual(workbench("alone").part(f).show("state").check(), [], src);
   }
 });

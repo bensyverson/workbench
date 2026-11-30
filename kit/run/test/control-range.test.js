@@ -6,9 +6,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay, RunError, controlRangeProblem, TEXT_MAX } from "../index.js";
-import { compose, page } from "../../compose/index.js";
+import { workbench, page } from "../../workbench/index.js";
 import { defineUI, list } from "../../define/index.js";
-import { tiny } from "./helpers.js";
+import { tiny, composedFrom } from "./helpers.js";
 
 function synth() {
   const t = tiny("synth", {
@@ -27,7 +27,7 @@ function synth() {
   } });
   const p = t.grammar("fm");
   const packages = [{ name: "synth", ui }];
-  const composed = compose("play").part(p).wire(page.out.tempo, p.in.tempo).wire(page.out.patch, p.in.patch).wire(page.out.memo, p.in.memo).wire(page.out.ratio, p.in.ratio).build({ runtimes: [t.runtime], packages });
+  const composed = composedFrom(workbench("play").part(p).wire(page.out.tempo, p.in.tempo).wire(page.out.patch, p.in.patch).wire(page.out.memo, p.in.memo).wire(page.out.ratio, p.in.ratio).show("state"));
   return { composed, runtimes: [t.runtime] };
 }
 const tempo = (value, T) => ({ kind: "control", ...(T === undefined ? {} : { T }), part: "page", name: "tempo", value: { value } });

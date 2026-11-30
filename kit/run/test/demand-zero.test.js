@@ -6,9 +6,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay } from "../index.js";
-import { compose } from "../../compose/index.js";
+import { workbench } from "../../workbench/index.js";
 import { name, data, run as runProgram } from "../../define/index.js";
-import { tiny, pair, ticker } from "./helpers.js";
+import { tiny, pair, ticker, composedFrom } from "./helpers.js";
 
 const D = { demand: true };
 const PARAM = { kind: "decl", args: [name("param"), data({ value: "number", min: "number", max: "number" })], as: "params" };
@@ -22,7 +22,7 @@ function rig(clkA = D, clkB = D, initA) {
     { clock: () => clkB, init: () => ({ seen: -99, n: 0, Ts: -1 }), step: (s, c) => ({ seen: c.inputs.v, n: s.n + 1, Ts: c.T }) });
   const mk = (size) => A.grammar("a").size(size).param("speed", { value: 5, min: 0, max: 100 }).build();
   const a = A.grammar("a").size(5).param("speed", { value: 5, min: 0, max: 100 }), b = B.grammar("b");
-  const composed = compose("w").part(a).part(b).wire(a.out.v, b.in.v).build({ runtimes: [A.runtime, B.runtime] });
+  const composed = composedFrom(workbench("w").part(a).part(b).wire(a.out.v, b.in.v).show("state"));
   const runtimes = [A.runtime, B.runtime];
   return { composed, runtimes, mk, make: (inputs) => createRun(composed, { runtimes, inputs }) };
 }
@@ -94,7 +94,7 @@ test("a mixed run is unchanged: its clocked parts make the instants, and demand 
   run.runUntil(2);
   assert.deepEqual(Ts(run), ["0", "1/2", "1", "3/2", "2"]);
   const beat = ticker("beat", { tick: 1 / 4 });
-  const only = createRun(compose("mix").part(beat.part).build({ runtimes: [beat.runtime] }), { runtimes: [beat.runtime] });
+  const only = createRun(composedFrom(workbench("mix").part(beat.part).show("state")), { runtimes: [beat.runtime] });
   only.runUntil(0.5);
   assert.deepEqual(Ts(only), ["0", "1/4", "1/2"]);
 });
@@ -104,7 +104,7 @@ test("when the last clocked part has stopped in a mixed run, the old rule holds:
     { clock: () => ({ tick: 0.5 }), init: () => ({ k: 0 }), step: (s) => { if (s.k >= 1) throw new Error("done"); return { k: s.k + 1 }; } });
   const B = tiny("cons", { state: { n: "f64" }, ports: { in: { v: { seam: "f64", default: -1 } } } }, { clock: () => D, init: () => ({ n: 0 }), step: (s) => ({ n: s.n + 1 }) });
   const runtimes = [stopper.runtime, B.runtime];
-  const composed = compose("m").part(stopper.grammar("s")).part(B.grammar("b")).build({ runtimes });
+  const composed = composedFrom(workbench("m").part(stopper.grammar("s")).part(B.grammar("b")).show("state"));
   const run = createRun(composed, { runtimes });
   run.runUntil(3);
   assert.deepEqual(Ts(run), ["0", "1/2"], "the clocked part's instants, then its stop at 1/2: no second instant at 0, and no input, so no more");
@@ -139,7 +139,7 @@ test("a demand part whose init failed does not step at 0; the others do, and a r
   assert.deepEqual(run.state("b").n, 1, "b still steps at 0, reading the default of an unwired port");
   assert.equal(run.state("b").seen, -1);
   const allFailed = tiny("only", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: {} } }, { clock: () => D, init: () => { throw new Error("no init"); }, step: (s) => s });
-  const c = compose("f").part(allFailed.grammar("o")).build({ runtimes: [allFailed.runtime] });
+  const c = composedFrom(workbench("f").part(allFailed.grammar("o")).show("state"));
   const dead = createRun(c, { runtimes: [allFailed.runtime] });
   dead.runUntil(1);
   assert.deepEqual(Ts(dead), [], "no running part, no instant");
@@ -185,7 +185,7 @@ test("the instant at 0 is not made late: a part restarted by an input stamped af
     { clock: () => D, init: (r) => { if (!r.size) throw new Error("no size"); return { built: r.size, n: 0, T: -1 }; }, step: (s, c) => ({ ...s, n: s.n + 1, T: c.T }) });
   const program = ($) => C.grammar("b").param("level", { value: 0 }).size($.level * 10);
   const runtimes = [C.runtime];
-  const composed = compose("w").part(program({ level: 0 })).build({ runtimes });
+  const composed = composedFrom(workbench("w").part(program({ level: 0 })).show("state"));
   const build = (values = {}) => runProgram(program, { values }).record;
   const rec = { ...composed, parts: composed.parts.map((p) => ({ ...p, record: build() })) };
   const make = (inputs) => createRun(rec, { runtimes, build: (_p, v) => build(v), inputs });

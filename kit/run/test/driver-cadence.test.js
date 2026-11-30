@@ -6,17 +6,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, createDriver, replay } from "../index.js";
-import { compose } from "../../compose/index.js";
-import { tiny, ticker } from "./helpers.js";
+import { workbench } from "../../workbench/index.js";
+import { tiny, ticker, composedFrom } from "./helpers.js";
 
 /** A frame part `fp` with a param v, optionally beside a 1/8 s ticker. @param {boolean} [tick] */
 function scene(tick = false) {
   const fp = tiny("fp", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: {} } }, { clock: () => ({ frame: true }), init: () => ({ k: 0 }), step: (s) => ({ k: s.k + 1 }) });
   const tk = ticker("tk", { tick: 1 / 8 });
   const runtimes = tick ? [fp.runtime, tk.runtime] : [fp.runtime];
-  let c = compose("c").part(fp.grammar("fp").param("v", { value: 1 }));
+  let c = workbench("c").part(fp.grammar("fp").param("v", { value: 1 }));
   if (tick) c = c.part(tk.part);
-  const composed = c.build({ runtimes });
+  const composed = composedFrom(c.show("state"));
   const run = createRun(composed, { runtimes, frames: "display", dev: false });
   return { composed, runtimes, run, driver: createDriver(run) };
 }

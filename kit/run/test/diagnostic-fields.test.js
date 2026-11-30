@@ -5,11 +5,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay, RUN_CODES } from "../index.js";
-import { compose, callGlue } from "../../compose/index.js";
-import { defineRuntime } from "../../define/index.js";
+import { workbench, composedOf } from "../../workbench/index.js";
+import { defineRuntime, run as runFile } from "../../define/index.js";
 import { trapError } from "../../ir/index.js";
 import { bell, board, rack, sender } from "../../define/fixtures/families.js";
-import { bursts, mazeKit, mazeStep, fxKit } from "./helpers.js";
+import { bursts, mazeKit, mazeStep, fxKit, composedFrom } from "./helpers.js";
 
 const demand = () => ({ demand: true });
 const tick = (/** @type {number} */ s) => () => ({ tick: s });
@@ -31,12 +31,13 @@ function routed(push, o = {}) {
   const desk = () => /** @type {any} */ (Router("r")).instrument(low).instrument(feet).route("one", low.in.ring).route("two", feet.in.stomp.up);
   const file = () => {
     const r = desk();
-    const c = compose("w").part(r).part(low);
-    return o.held === false ? c.wireEach(r.out.send.low.ring ? r.out.send : r.out.send) : c.part(feet).wireEach(r.out.send);
+    const c = workbench("w").part(r).part(low);
+    return (o.held === false ? c.wireEach(r.out.send.low.ring ? r.out.send : r.out.send) : c.part(feet).wireEach(r.out.send)).show("state");
   };
-  const { composition, diagnostics } = callGlue(o.held === false ? () => { const r = desk(); return compose("w").part(r).part(low).wire(r.out.send.low.ring, low.in.ring); } : file);
-  assert.deepEqual(diagnostics, []);
-  const composed = composition.build({ runtimes });
+  const { record, diagnostics } = runFile(o.held === false ? () => { const r = desk(); return workbench("w").part(r).part(low).wire(r.out.send.low.ring, low.in.ring).show("state"); } : file);
+  // run() gives the check's warnings too: with one instrument no part, its member is uncovered
+  assert.deepEqual(diagnostics.map((/** @type {any} */ d) => [d.code, d.severity]), o.held === false ? [["S126", "warning"]] : []);
+  const composed = composedOf(/** @type {Record<string, any>} */ (record)).composed;
   return { composed, runtimes, desk, low, run: () => createRun(composed, { runtimes }) };
 }
 
@@ -90,7 +91,7 @@ test("N002 for more records ready than an Event input declares: the input, its d
     defineRuntime(Board, { clock: () => ({ frame: true }), init: () => ({ t: 0, level: 0 }), step: (/** @type {any} */ s) => s, events: { in: { stomp: 2, reset: 1 } } }),
   ];
   const a = /** @type {any} */ (Bell("a")), feet = /** @type {any} */ (Board("feet")).pedal("up", { travel: 1 });
-  const composed = compose("w").part(a).part(feet).wire(a.out.rang, feet.in.stomp.up).build({ runtimes });
+  const composed = composedFrom(workbench("w").part(a).part(feet).wire(a.out.rang, feet.in.stomp.up).show("state"));
   const run = createRun(composed, { runtimes, frames: "display", catchUp: 0.1, dev: false, inputs: [{ kind: "frame", T: 0.1 }, { kind: "frame", T: 0.5 }] });
   run.runUntil(1);
   const d = /** @type {any} */ (run.diagnostics.find((x) => x.code === "N002"));
@@ -103,7 +104,7 @@ test("N002 for more records ready than an Event input declares: the input, its d
 test("N002 for in inputs past the max of an input no wire feeds names no wire to change", () => {
   const Board = board();
   const runtimes = [defineRuntime(Board, { clock: tick(1), init: () => ({ t: 0, level: 0 }), step: (/** @type {any} */ s) => s, events: { in: { stomp: 2, reset: 1 } } })];
-  const composed = compose("w").part(/** @type {any} */ (Board("feet")).pedal("up", { travel: 1 })).build({ runtimes });
+  const composed = composedFrom(workbench("w").part(/** @type {any} */ (Board("feet")).pedal("up", { travel: 1 })).show("state"));
   const run = createRun(composed, { runtimes });
   run.runUntil(0);
   for (const T of [0.2, 0.3, 0.4]) run.input({ kind: "in", T, part: "feet", name: "stomp.up", value: {} });
@@ -211,7 +212,7 @@ test("N019 where another Program of that name is a part does not tell the author
   ];
   const feet = /** @type {any} */ (Board("feet")).pedal("up", { travel: 1 });
   const r = /** @type {any} */ (Router("r")).instrument(feet).route("two", feet.in.stomp.up);
-  const composed = compose("w").part(r).part(Bell("feet")).build({ runtimes });
+  const composed = composedFrom(workbench("w").part(r).part(Bell("feet")).show("state"));
   const [d] = /** @type {any[]} */ (createRun(composed, { runtimes }).diagnostics);
   assert.equal(d.code, "N019");
   // a part named 'feet' is there already: a second is S101
@@ -235,7 +236,7 @@ test("an in input to a member the record no longer has, and records dropped with
   const Rack = rack();
   const make = (/** @type {string[]} */ channels) => channels.reduce((b, c) => /** @type {any} */ (b).channel(c), /** @type {any} */ (Rack("drums")));
   const runtimes = [defineRuntime(Rack, { clock: tick(1), init: () => ({ t: 0, level: 0 }), step: (/** @type {any} */ s) => s, events: { out: { peak: 1 }, in: { cue: 8 } } })];
-  const composed = compose("w").part(make(["kick", "hat"])).build({ runtimes });
+  const composed = composedFrom(workbench("w").part(make(["kick", "hat"])).show("state"));
   const run = createRun(composed, { runtimes });
   run.runUntil(0);
   run.input({ kind: "in", T: 0.4, part: "drums", name: "cue.hat", value: {} });

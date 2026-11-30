@@ -7,16 +7,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, createDriver, replay } from "../index.js";
-import { compose } from "../../compose/index.js";
-import { tiny, ticker } from "./helpers.js";
+import { workbench } from "../../workbench/index.js";
+import { tiny, ticker, composedFrom } from "./helpers.js";
 
 /** A frame part `fp` (its record's param v is 1) beside a 1/8 s ticker, and the record of fp with v = 2. */
 function scene() {
   const fp = tiny("fp", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: {} } }, { clock: () => ({ frame: true }), init: () => ({ k: 0 }), step: (s, c) => ({ k: s.k + (c.record.params?.v?.value ?? 1) }) });
   const tk = ticker("tk", { tick: 1 / 8 });
   const runtimes = [fp.runtime, tk.runtime];
-  const composed = compose("c").part(fp.grammar("fp").param("v", { value: 1 })).part(tk.part).build({ runtimes });
-  const two = compose("c").part(fp.grammar("fp").param("v", { value: 2 })).part(tk.part).build({ runtimes }).parts[0].record;
+  const composed = composedFrom(workbench("c").part(fp.grammar("fp").param("v", { value: 1 })).part(tk.part).show("state"));
+  const two = composedFrom(workbench("c").part(fp.grammar("fp").param("v", { value: 2 })).part(tk.part).show("state")).parts[0].record;
   return { composed, runtimes, two, opts: { runtimes, frames: "display", dev: false } };
 }
 /** @param {any} r */

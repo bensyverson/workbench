@@ -1,4 +1,4 @@
-// The re-plan on rebuild (kit/compose README, "An anchored edge" ▸ "How kit/run sees a rebuilt extent"; Ben's ruling,
+// The re-plan on rebuild (kit/workbench README, "Edges"; Ben's ruling,
 // 2026-11-27; leaves Wd9nH5 and QqirvU): after a rebuild that changes a part's record, kit/run plans every wire's
 // conversions again from the composed record's `frames`, with each Dialect's edges(record) and each "fit" or anchored
 // edge computed for the records now in force. A plan that fails
@@ -9,9 +9,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay } from "../index.js";
 import { list } from "../../define/index.js";
-import { compose } from "../../compose/index.js";
+import { workbench } from "../../workbench/index.js";
 import { fitEdge } from "../../seam/index.js";
-import { mazeKit, fxKit, rightAt, tiny, CORRIDOR, STEER, SPAWN } from "./helpers.js";
+import { mazeKit, fxKit, rightAt, tiny, CORRIDOR, STEER, SPAWN, composedFrom } from "./helpers.js";
 
 const LONG = ["#########", "#..cc.cc#", "#########"];
 /** The seams maze's cell extent for a grid. @param {string[]} g */
@@ -24,7 +24,7 @@ function fitBursts() {
   const l = /** @type {any} */ (M.grammar("level").grid(CORRIDOR).control(STEER));
   const f = /** @type {any} */ (F.grammar("fx").bounds({ width: 320, height: 320 }).emitter("pop", { x: 160, y: 160, trigger: "burst" }).rate("(t, live) => 0").spawn(SPAWN));
   const runtimes = [M.runtime, F.runtime];
-  const composed = compose("fit-bursts").part(l).part(f).frame(l.frame.cell, f.frame.px, "fit").wire(l.out.picked, f.in.burst).build({ runtimes });
+  const composed = composedFrom(workbench("fit-bursts").part(l).part(f).edge(l.frame.cell, f.frame.px, "fit").wire(l.out.picked, f.in.burst).show("state"));
   const long = /** @type {any} */ (M.grammar("level").grid(LONG).control(STEER)).build();
   const inputs = [rightAt(0), { kind: "rebuild", T: 0.2, part: "level", record: long }, rightAt(0.2)];
   return { composed, runtimes, inputs, long };
@@ -51,7 +51,7 @@ test("a rebuild that changes an extent moves an anchored edge: a point sent afte
   const l = /** @type {any} */ (M.grammar("level").grid(CORRIDOR).control(STEER));
   const f = /** @type {any} */ (F.grammar("fx").bounds({ width: 320, height: 320 }).emitter("pop", { x: 160, y: 160, trigger: "burst" }).rate("(t, live) => 0").spawn(SPAWN));
   const runtimes = [M.runtime, F.runtime];
-  const composed = compose("anchored-bursts").part(l).part(f).frame(l.frame.cell, f.frame.px, { scale: 10, anchor: "max" }).wire(l.out.picked, f.in.burst).build({ runtimes });
+  const composed = composedFrom(workbench("anchored-bursts").part(l).part(f).edge(l.frame.cell, f.frame.px, { scale: 10, anchor: "max" }).wire(l.out.picked, f.in.burst).show("state"));
   const long = /** @type {any} */ (M.grammar("level").grid(LONG).control(STEER)).build();
   const run = createRun(composed, { runtimes, inputs: [rightAt(0), { kind: "rebuild", T: 0.2, part: "level", record: long }, rightAt(0.2)] });
   run.runUntil(1);
@@ -106,7 +106,7 @@ test("a replay plans the same, and a rewind past the rebuild restores the earlie
   assert.deepEqual(run.composed.parts[0].record, composed.parts[0].record);
 });
 
-/** A part `a` whose cell → px edge is its record's size, wired to `b` in its q; `.frame(a.px, b.q)`, and with `loop` a second glue path a.cell → b.q. @param {{ loop?: boolean }} [o] */
+/** A part `a` whose cell → px edge is its record's size, wired to `b` in its q; `.edge(a.px, b.q)`, and with `loop` a second path a.cell → b.q. @param {{ loop?: boolean }} [o] */
 function edged(o = {}) {
   const A = tiny("ed", {
     state: { n: "f64" }, inputs: false,
@@ -117,11 +117,11 @@ function edged(o = {}) {
   const B = tiny("eb", { state: { got: list("f64", 1000) }, inputs: false, frames: { q: { dims: 2, note: "q" } }, ports: { in: { e: { seam: "Event<{ at: point2@q }>" } } } },
     { clock: () => ({ tick: 1 / 4 }), init: () => ({ got: [] }), step: (/** @type {any} */ s, /** @type {any} */ c) => ({ got: [...s.got, ...c.inputs.e.map((/** @type {any} */ r) => r.at[0])] }), events: { in: { e: 4 } } });
   const a = /** @type {any} */ (A.grammar("a")).size(2), b = /** @type {any} */ (B.grammar("b"));
-  let c = compose("edged").part(a).part(b);
-  if (o.loop) c = c.frame(a.frame.cell, b.frame.q, { scale: 2 });
-  c = c.frame(a.frame.px, b.frame.q, { scale: 1 }).wire(a.out.e, b.in.e);
+  let c = workbench("edged").part(a).part(b);
+  if (o.loop) c = c.edge(a.frame.cell, b.frame.q, { scale: 2 });
+  c = c.edge(a.frame.px, b.frame.q, { scale: 1 }).wire(a.out.e, b.in.e).show("state");
   const runtimes = [A.runtime, B.runtime];
-  return { composed: c.build({ runtimes }), runtimes, size: (/** @type {number} */ n) => /** @type {any} */ (A.grammar("a")).size(n).build() };
+  return { composed: composedFrom(c), runtimes, size: (/** @type {number} */ n) => /** @type {any} */ (A.grammar("a")).size(n).build() };
 }
 
 test("a Dialect's edges(record) follow a rebuild: the record's new size scales what crosses after it", () => {

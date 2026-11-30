@@ -5,7 +5,7 @@
 import { createRun } from "./scheduler.js";
 import { parseQ, toNumber } from "../define/rational.js";
 
-/** @import { Composed } from "../compose/compose.js" */
+/** @import { Composed } from "../workbench/types.js" */
 /** @import { RunOptions, InstantHash } from "./scheduler.js" */
 /** @import { RunDiagnostic } from "./codes.js" */
 

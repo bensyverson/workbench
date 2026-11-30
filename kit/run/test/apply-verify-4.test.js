@@ -6,8 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, RunError, replay } from "../index.js";
 import { run as runProgram, name, data } from "../../define/index.js";
-import { compose } from "../../compose/index.js";
-import { tiny } from "./helpers.js";
+import { workbench } from "../../workbench/index.js";
+import { tiny, composedFrom } from "./helpers.js";
 
 const PARAM = { kind: "decl", args: [name("param"), data({ value: "number", min: "number", max: "number" })], as: "params" };
 const param = (part, n, value) => ({ kind: "param", part, name: n, value });
@@ -25,7 +25,7 @@ function wiredSeq(seq, o = {}) {
     { clock: () => ({ tick: 1 / 4 }), init: (r) => { if (r.size === 13) throw new Error("13 rows do not start"); return { rows: r.size ?? -1, t: 0 }; }, step: (s) => ({ rows: s.rows, t: s.t + 1 }) });
   const sheet = ($) => T.grammar("sheet").param("rows", { value: 3, min: 1, max: 99 }).size($.rows);
   const a = P.grammar("a"), b = T.grammar("sheet").param("rows", { value: 3, min: 1, max: 99 }).size(3);
-  const c = compose("w").part(a).part(b).wire(a.out.v, b.param.rows).build({ runtimes: [P.runtime, T.runtime] });
+  const c = composedFrom(workbench("w").part(a).part(b).wire(a.out.v, b.param.rows).show("state"));
   const composed = { ...c, parts: c.parts.map((p) => (p.name === "sheet" ? { ...p, record: runProgram(sheet).record } : p)) };
   const build = (_p, values) => {
     if (values.rows === 7) throw new Error("7 rows do not build");
@@ -122,7 +122,7 @@ function drawing() {
     { clock: () => ({ tick: 1 / 3 }), init: (r, ctx) => { const x = ctx.rng(); if (r.size === 4 && x > 0.5) throw new Error("the voices clash"); return { voices: r.size ?? -1, x }; }, step: (s) => ({ voices: s.voices, x: s.x }) });
   const sheet = ($) => T.grammar("sheet").param("rows", { value: 3, min: 1, max: 99 }).size($.rows);
   const pad = ($) => S.grammar("pad").param("voices", { value: 2, min: 1, max: 16 }).size($.voices);
-  const c = compose("desk").part(T.grammar("sheet").param("rows", { value: 3, min: 1, max: 99 }).size(3)).part(S.grammar("pad").param("voices", { value: 2, min: 1, max: 16 }).size(2)).build({ runtimes: [T.runtime, S.runtime] });
+  const c = composedFrom(workbench("desk").part(T.grammar("sheet").param("rows", { value: 3, min: 1, max: 99 }).size(3)).part(S.grammar("pad").param("voices", { value: 2, min: 1, max: 16 }).size(2)).show("state"));
   const composed = { ...c, parts: [{ ...c.parts[0], record: runProgram(sheet).record }, { ...c.parts[1], record: runProgram(pad).record }] };
   const build = (part, values) => runProgram(part === "pad" ? pad : sheet, { values }).record;
   return { composed, options: { runtimes: [T.runtime, S.runtime], checkpointEvery: 0.25, build } };
@@ -165,7 +165,7 @@ function tied() {
   }, { clock: () => ({ tick: 1 / 4 }), init: () => ({ n: 0 }), step: (s) => ({ n: s.n + 1 }) });
   const A = mk("ea"), B = mk("eb");
   const a = A.grammar("a").param("size", { value: 2, min: 1, max: 99 }).size(2), b = B.grammar("b").size(2);
-  const composed = compose("tied").part(a).part(b).frame(a.frame.cell, b.frame.cell, { scale: 1 }).frame(a.frame.px, b.frame.px, { scale: 1 }).build({ runtimes: [A.runtime, B.runtime] });
+  const composed = composedFrom(workbench("tied").part(a).part(b).edge(a.frame.cell, b.frame.cell, { scale: 1 }).edge(a.frame.px, b.frame.px, { scale: 1 }).show("state"));
   const progA = ($) => A.grammar("a").param("size", { value: 2, min: 1, max: 99 }).size($.size);
   const withA = { ...composed, parts: composed.parts.map((p) => (p.name === "a" ? { ...p, record: runProgram(progA).record } : p)) };
   const build = (_p, values) => runProgram(progA, { values }).record;
@@ -282,7 +282,7 @@ function desk6(o = {}) {
   const T = tiny("table", { state: { rows: "f64", t: "f64" }, inputs: false, ports: { out: {}, in: {} }, slots: { param: PARAM } },
     { clock, init: (r) => { if (o.stopped && r.size === 3) throw new Error("3 rows do not start"); return { rows: r.size ?? -1, t: 0 }; }, step: (s, ctx) => ({ rows: s.rows, t: s.t + ctx.params.gain }) });
   const sheet = ($) => T.grammar("sheet").param("rows", { value: 3, min: 1, max: 99 }).param("gain", { value: 1, min: 0, max: 4 }).size($.rows);
-  const c = compose("desk").part(T.grammar("sheet").param("rows", { value: 3, min: 1, max: 99 }).param("gain", { value: 1, min: 0, max: 4 }).size(3)).build({ runtimes: [T.runtime] });
+  const c = composedFrom(workbench("desk").part(T.grammar("sheet").param("rows", { value: 3, min: 1, max: 99 }).param("gain", { value: 1, min: 0, max: 4 }).size(3)).show("state"));
   const composed = { ...c, parts: [{ ...c.parts[0], record: runProgram(sheet).record }] };
   return { composed, options: { runtimes: [T.runtime], checkpointEvery: 0.25, build: (_p, values) => runProgram(sheet, { values }).record } };
 }

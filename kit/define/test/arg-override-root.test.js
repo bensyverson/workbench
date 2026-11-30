@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defineDialect, defineGrammar, name, ref, data, run, siteOf } from "../index.js";
-import { callGlue, compose } from "../../compose/index.js";
+import { workbench, composedOf } from "../../workbench/index.js";
 import { lensDecl } from "../fixtures/controls-dialects.js";
 import { gardenDef, gardenGrammar } from "../fixtures/garden-dialect.js";
 
@@ -139,17 +139,16 @@ test("an address names the call the built record gives it, though an instance ma
   assert.throws(() => run(renumbered, { args: { "a~3.k#0:0": 1 } }), TypeError);
 });
 
-test("callGlue's override is applied at the call too: a later call's check, a duplicate name, and their twins", () => {
-  const glue = (fn) => () => compose("w").part(fn());
-  const codes = (c) => c.composition.check().filter((d) => d.severity === "error").map((d) => d.code);
-  assert.ok(codes(callGlue(glue(stoppedFn()), "workbench.js", { args: { "dg.surface#0:0": 30 } })).includes("E003"));
-  assert.deepEqual(codes(callGlue(glue(stoppedFn()), "workbench.js", { args: { "dg.surface#0:0": 45 } })), []);
+test("an override into a workbench file's part is applied at the call too: a later call's check, a duplicate name, and their twins", () => {
+  const file = (fn) => () => workbench("w").part(fn()).show("state");
+  assert.ok(errors(run(file(stoppedFn()), { args: { "dg.surface#0:0": 30 } })).includes("E003"));
+  assert.deepEqual(errors(run(file(stoppedFn()), { args: { "dg.surface#0:0": 45 } })), []);
   const two = () => glasses("dg").glass("bk7", 1.5).glass("sf2", 1.6);
-  assert.ok(codes(callGlue(glue(two), "workbench.js", { args: { "dg.glass#1:0": "bk7" } })).includes("B002"));
-  assert.deepEqual(codes(callGlue(glue(two), "workbench.js", { args: { "dg.glass#1:0": "sf5" } })), []);
-  const renum = callGlue(glue(renumbered), "workbench.js", { args: { "a.k#0:0": 7 } });
-  assert.deepEqual(renum.composition.build().parts.find((p) => p.name === "dg").record.lens[0].k, [7]);
-  assert.throws(() => callGlue(glue(renumbered), "workbench.js", { args: { "a~3.k#0:0": 1 } }), TypeError);
+  assert.ok(errors(run(file(two), { args: { "dg.glass#1:0": "bk7" } })).includes("B002"));
+  assert.deepEqual(errors(run(file(two), { args: { "dg.glass#1:0": "sf5" } })), []);
+  const renum = run(file(renumbered), { args: { "a.k#0:0": 7 } });
+  assert.deepEqual(composedOf(renum.record).composed.parts.find((p) => p.name === "dg").record.lens[0].k, [7]);
+  assert.throws(() => run(file(renumbered), { args: { "a~3.k#0:0": 1 } }), TypeError);
 });
 
 test("the Program's code runs once for an override, and a second time only when an instance made later took a tag", () => {
@@ -173,8 +172,8 @@ test("the Program's code runs once for an override, and a second time only when 
   assert.equal(calls, 1, "an address no call reaches is refused after one run");
 });
 
-test("only a Program made while the glue's function runs takes callGlue's overrides", () => {
+test("only a Program made while the workbench file's function runs takes its overrides", () => {
   const made = stoppedFn()();
-  assert.throws(() => callGlue(() => compose("w").part(made), "workbench.js", { args: { "dg.surface#0:0": 45 } }), TypeError, "a part built outside the function is not reached");
+  assert.throws(() => run(() => workbench("w").part(made).show("state"), { args: { "dg.surface#0:0": 45 } }), TypeError, "a part built outside the function is not reached");
   assert.deepEqual(made.build().surface, [50], "and it is left as its text made it");
 });

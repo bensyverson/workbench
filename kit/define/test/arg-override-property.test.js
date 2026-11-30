@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defineDialect, defineGrammar, name, ref, data, opt, run, siteOf } from "../index.js";
-import { callGlue, compose } from "../../compose/index.js";
+import { workbench } from "../../workbench/index.js";
 import { synth, lensDecl } from "../fixtures/controls-dialects.js";
 import { gardenDef, gardenGrammar } from "../fixtures/garden-dialect.js";
 import { program as table } from "../fixtures/table-dialect.js";
@@ -170,6 +170,9 @@ const asRecorded = (v) => (typeof v === "function" ? String(v) : Array.isArray(v
 
 const show = (v) => (typeof v === "function" ? String(v) : typeof v === "number" || v === undefined ? String(v) : JSON.stringify(v));
 
+/** What a part in a workbench file is handed for `$`: a workbench has no params, so build-time code gets a literal (the synth reads `$.n`). */
+const PART_PARAMS = Object.freeze({ n: 2 });
+
 for (const p of PROGRAMS) {
   test(`property, ${p.name}: the text as written builds, and every address it writes names its value`, () => {
     const places = placesOf(p);
@@ -220,20 +223,18 @@ for (const p of PROGRAMS) {
     assert.ok(n > 10, `${n} pairs`);
   });
 
-  test(`property, ${p.name}: callGlue's override is the glue's text with that value written`, () => {
-    const check = (glue, options) => {
+  test(`property, ${p.name}: an override into a workbench file's part is that file's text with that value written`, () => {
+    const check = (file, options) => {
       try {
-        const called = callGlue(glue, "workbench.js", options);
-        if (!called.composition) return { glue: called.diagnostics.map((d) => d.code) };
-        return { codes: called.composition.check().map((d) => `${d.code}${d.severity === "warning" ? " (warning)" : ""}`) };
+        return { codes: run(file, options).diagnostics.map((d) => `${d.code}${d.severity === "warning" ? " (warning)" : ""}`) };
       } catch (e) { return { threw: e.constructor.name }; }
     };
     for (const [address, { tries }] of placesOf(p)) {
       if (address.includes("(opens)")) continue;
-      // the glue's own checks (lowering each part) cost more than a build: the first few values at each place
+      // the workbench's checks (lowering each part) cost more than a build: the first few values at each place
       for (const value of tries.slice(0, 4)) {
-        const text = check(() => compose("w").part(p.make(edited(new Map([[address, value]])))()));
-        const over = check(() => compose("w").part(p.make(edited(new Map()))()), { args: { [address]: value } });
+        const text = check(() => workbench("w").part(p.make(edited(new Map([[address, value]])))(PART_PARAMS)).show("state"));
+        const over = check(() => workbench("w").part(p.make(edited(new Map()))(PART_PARAMS)).show("state"), { args: { [address]: value } });
         assert.deepEqual(over, text, `${address} = ${show(value)}`);
       }
     }

@@ -1,21 +1,21 @@
-// The run's clock source, read from the composed record's `clock` (kit/compose's clock.js): the run infers nothing.
+// The run's clock source, read from the composed record's `clock` (kit/workbench's clock.js): the run infers nothing.
 // "display": a display's frames may drive it (the real-time driver logs each one). "none": nothing moves its time but
 // an input, so every part steps on demand, no frame is ever logged, and the driver's frame() moves nothing. What a run
 // with no clock cannot hold is N016: a part that must tick, a rebuild to one, a frame input.
 
-import { CLOCKS, isClock } from "../compose/clock.js";
+import { CLOCKS, isClock } from "../workbench/clock.js";
 import { qText } from "../define/rational.js";
 
-/** @import { ClockSource } from "../compose/clock.js" */
+/** @import { ClockSource } from "../workbench/clock.js" */
 
 /**
- * The composed record's clock source, or why it has none (N007: a record kit/compose would not have built).
+ * The composed record's clock source, or why it has none (N007: a record the workbench check would not have built).
  * @param {{ clock?: unknown }} composed @returns {{ ok: true, clock: ClockSource } | { ok: false, message: string }}
  */
 export function clockSourceOf(composed) {
   if (isClock(composed.clock)) return { ok: true, clock: composed.clock };
   const sources = Object.values(CLOCKS).map((s) => `"${s}"`).join(" or ");
-  return { ok: false, message: `the composed record's \`clock\` is ${composed.clock === undefined ? "missing" : JSON.stringify(composed.clock)}, and a run's clock source is ${sources} (kit/compose gives every record one, "display" when the glue declares none), so the run cannot tell what moves its time` };
+  return { ok: false, message: `the composed record's \`clock\` is ${composed.clock === undefined ? "missing" : JSON.stringify(composed.clock)}, and a run's clock source is ${sources} (the workbench check gives every record one, "display" when the workbench declares none), so the run cannot tell what moves its time` };
 }
 
 /**
@@ -25,7 +25,7 @@ export function clockSourceOf(composed) {
 export function tickProblem(source, part, clock) {
   if (source !== CLOCKS.none || clock.kind === "demand") return null;
   const rate = clock.kind === "tick" ? `ticks every ${qText(clock.period)} s` : "steps every display frame";
-  return `part '${part.name}' (${part.dialect}) ${rate}, and the composed record's clock is "none": the run steps only when an input arrives, so the part would never step on its own. Declare .clock("display") in the glue (or drop its .clock call), or give the ${part.dialect} runtime clock: () => ({ demand: true })`;
+  return `part '${part.name}' (${part.dialect}) ${rate}, and the composed record's clock is "none": the run steps only when an input arrives, so the part would never step on its own. Declare .clock("display") in the workbench (or drop its .clock call), or give the ${part.dialect} runtime clock: () => ({ demand: true })`;
 }
 
 /** Whether a run with this clock source logs and takes display frames. @param {ClockSource} source */

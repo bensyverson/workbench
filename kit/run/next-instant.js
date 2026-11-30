@@ -3,7 +3,7 @@
 
 import { q, cmp } from "../define/rational.js";
 import { clockOf } from "../define/runtime.js";
-import { PAGE } from "../compose/page.js";
+import { PAGE } from "../workbench/page.js";
 import { partKey } from "../build/index.js";
 import { running, nextInstant as instantAfter, awaitingFrame as waitsOnFrame } from "./instants.js";
 
@@ -24,7 +24,7 @@ export function createNextInstant({ s, at, parts, inputs, byName, wires, hasPage
    * The next instant: a clocked part's, or, while no clocked part is running (a run of demand parts, such as a package
    * played or tested alone), 0 when no instant has run (issue EVZck1), then the stamp of the next logged input that
    * reaches a demand part (Ben, 2026-11-27, issue qsEYlW). Beside a running clocked part an input makes none: its demand parts step at that part's instants, which
-   * is what kit/compose's S116 sized their queues by. Read from the log and the parts alone, so a replay and a rewind
+   * is what the workbench check's S116 sized their queues by. Read from the log and the parts alone, so a replay and a rewind
    * make the same instants. Only the log before position `end` is read: all of it, or, to apply the log, through the
    * next input (`s.cursor + 1`), so that what one input made of the parts is what the next is asked of, as in a run
    * that was given each input after the one before it had applied.

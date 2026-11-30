@@ -9,11 +9,11 @@
 import assert from "node:assert/strict";
 import { createRun, RunError, replay } from "../index.js";
 import { run as runProgram, name, data } from "../../define/index.js";
-import { compose } from "../../compose/index.js";
+import { workbench } from "../../workbench/index.js";
 import { cmp, parseQ, qText, toNumber } from "../../define/rational.js";
 import { afterMs } from "../log.js";
 import { toQ } from "../seconds.js";
-import { tiny } from "./helpers.js";
+import { tiny, composedFrom } from "./helpers.js";
 
 export const PARAM = { kind: "decl", args: [name("param"), data({ value: "number", min: "number", max: "number" })], as: "params" };
 
@@ -44,8 +44,8 @@ export function greenhouse(clock) {
   const program = ($) => V.grammar("vent").param("level", { value: 0, min: 0, max: 6 }).param("bore", { value: 1, min: 1, max: 9 }).param("gain", { value: 1, min: 0, max: 4 }).size($.bore * 10);
   const sensor = S.grammar("sensor"), vent = program({ level: 0, bore: 1, gain: 1 });
   const runtimes = [S.runtime, V.runtime];
-  const parted = compose("greenhouse").part(sensor).part(vent);
-  const composed0 = (clock === "alone" ? parted : parted.wire(sensor.out.v, vent.param.level)).build({ runtimes });
+  const parted = workbench("greenhouse").part(sensor).part(vent);
+  const composed0 = composedFrom((clock === "alone" ? parted : parted.wire(sensor.out.v, vent.param.level)).show("state"));
   const build = (_part, values) => {
     if (values.bore === 7) throw new Error("a bore of 7 is never built");
     if ((values.bore + values.level) % 4 === 0) throw new Error(`bore ${values.bore} does not build at level ${values.level}`);

@@ -19,7 +19,7 @@ test("every builder of a chain has .out, .in and .frame handles naming its Progr
   assert.equal(h.seam, "Event<{ at: point2@cell }>");
   assert.equal(h.known, true);
   assert.equal(/** @type {any} */ (level).out.picked, h, "one handle per port");
-  assert.equal(/** @type {any} */ (level).out.pikced.known, false, "a name the part lacks is a handle compose reports (S111)");
+  assert.equal(/** @type {any} */ (level).out.pikced.known, false, "a name the part lacks is a handle the workbench language refuses (B003)");
   assert.equal(/** @type {any} */ (level).frame.cell.dims, 2);
   const fx = particles()("fx").bounds({ width: 320, height: 320 });
   const child = /** @type {any} */ (fx).emitter("pop", { x: 1, y: 1, trigger: "burst" });
@@ -49,7 +49,7 @@ test("a builder diagnostic still points at the author's line with handles in use
   }
 });
 
-test("a handle read as a number or a string is recorded on its Program, for compose's S301", () => {
+test("a handle read as a number or a string is recorded on its Program, for S301", () => {
   const level = /** @type {any} */ (maze()("level"));
   const v = level.out.player * 2;
   assert.ok(Number.isNaN(v));

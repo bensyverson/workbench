@@ -5,9 +5,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay, INPUT_KINDS } from "../index.js";
-import { compose, page } from "../../compose/index.js";
+import { workbench, page } from "../../workbench/index.js";
 import { list } from "../../define/index.js";
-import { tiny, controlsOf, FOUR } from "./helpers.js";
+import { tiny, controlsOf, FOUR, composedFrom } from "./helpers.js";
 
 /** A part that counts its `hit` records, sums their `points` (default 1), keeps each `$T`, and pushes `seen`. @param {{ max?: number, delivery?: any }} [o] */
 function counter(o = {}) {
@@ -29,7 +29,7 @@ const hit = (/** @type {number | string} */ T, value = /** @type {Record<string,
 /** @param {any} W @param {Record<string, any>} [o] */
 function made(W, o = {}) {
   const c = /** @type {any} */ (W.grammar("c"));
-  const composed = compose("one").part(c).build({ runtimes: [W.runtime] });
+  const composed = composedFrom(workbench("one").part(c).show("state"));
   return { composed, run: createRun(composed, { runtimes: [W.runtime], ...o }) };
 }
 
@@ -99,7 +99,8 @@ test("an Event input a wire feeds takes no `in` (N011), and one a page wire feed
     { clock: () => ({ tick: 1 / 4 }), init: () => ({ n: 0 }), events: { in: { pad: 120 } }, step: (/** @type {any} */ s) => s });
   const h = /** @type {any} */ (W.grammar("h"));
   // the part's own declared pad (declared Controls, 2026-11-27), where PAGE_CONTROLS once gave one
-  const composed = compose("w").part(h).wire(page.out.pad, h.in.pad).build({ runtimes: [W.runtime], packages: controlsOf(W, { pad: FOUR }) });
+  controlsOf(W, { pad: FOUR });
+  const composed = composedFrom(workbench("w").part(h).wire(page.out.pad, h.in.pad).show("state"));
   const run = createRun(composed, { runtimes: [W.runtime] });
   assert.throws(() => run.input({ kind: "in", T: 1, part: "h", name: "pad", value: { up: false, down: false, left: false, right: true } }), (/** @type {any} */ e) => e.diagnostics[0].code === "N011" && /wire feeds/.test(e.message));
 });
@@ -125,7 +126,7 @@ test("a stopped part takes none: dropped and counted (N001)", () => {
   const W = tiny("stop", { state: { n: "f64" }, inputs: false, ports: { in: { hit: { seam: "Event<{ x: f64 = 0 }>", note: "n" } } } },
     { clock: () => ({ tick: 1 / 4 }), init: () => ({ n: 0 }), events: { in: { hit: 8 } }, step: (/** @type {any} */ s, /** @type {any} */ c) => { if (c.T >= 0.5) throw new Error("boom"); return { n: s.n + c.inputs.hit.length }; } });
   const c = /** @type {any} */ (W.grammar("c"));
-  const composed = compose("s").part(c).build({ runtimes: [W.runtime] });
+  const composed = composedFrom(workbench("s").part(c).show("state"));
   const run = createRun(composed, { runtimes: [W.runtime], inputs: [{ kind: "in", T: 0.75, part: "c", name: "hit", value: {} }] });
   run.runUntil(1);
   assert.deepEqual(run.diagnostics.map((d) => d.code), ["N004", "N001"]);
@@ -154,7 +155,7 @@ test("a replay, a chunked run, a restart from a rewind and the straight run agre
 test("taps: every record an Event output pushed, in push order, each a frozen copy with its instant, wired or not", () => {
   const W = counter();
   const c = /** @type {any} */ (W.grammar("c"));
-  const composed = compose("one").part(c).build({ runtimes: [W.runtime] });
+  const composed = composedFrom(workbench("one").part(c).show("state"));
   const run = createRun(composed, { runtimes: [W.runtime], taps: ["c.out.seen"], inputs: [hit(0.3), hit(0.3), hit(0.8)] });
   run.runUntil(1);
   assert.deepEqual(run.tapped("c.out.seen"), [{ T: 0.5, record: { n: 1 } }, { T: 0.5, record: { n: 2 } }, { T: 1, record: { n: 3 } }]);
@@ -169,7 +170,7 @@ test("taps: every record an Event output pushed, in push order, each a frozen co
 test("a tap changes no state hash, so a replay needs none", () => {
   const W = counter();
   const c = /** @type {any} */ (W.grammar("c"));
-  const composed = compose("one").part(c).build({ runtimes: [W.runtime] });
+  const composed = composedFrom(workbench("one").part(c).show("state"));
   const inputs = [hit(0.3)];
   const a = createRun(composed, { runtimes: [W.runtime], taps: ["c.out.seen"], inputs }).runUntil(2);
   const b = createRun(composed, { runtimes: [W.runtime], inputs }).runUntil(2);
@@ -179,7 +180,7 @@ test("a tap changes no state hash, so a replay needs none", () => {
 test("a tap handle that is not an Event output of a part throws, naming the outputs; so does tapped() of an untapped one", () => {
   const W = counter();
   const c = /** @type {any} */ (W.grammar("c"));
-  const composed = compose("one").part(c).build({ runtimes: [W.runtime] });
+  const composed = composedFrom(workbench("one").part(c).show("state"));
   for (const bad of ["c.out.total", "c.out.nope", "z.out.seen", "c.in.hit", "seen"]) assert.throws(() => createRun(composed, { runtimes: [W.runtime], taps: [bad] }), /Event output.*c\.out\.seen/, bad);
   const run = createRun(composed, { runtimes: [W.runtime] });
   assert.throws(() => run.tapped("c.out.seen"), /not tapped/);

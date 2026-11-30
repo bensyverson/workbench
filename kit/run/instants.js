@@ -2,7 +2,7 @@
 // on the nominal 1/60 s grid (headless) or at the logged frames (display), a demand part at every instant.
 
 import { q, cmp, mul, floorDiv, ceilDiv } from "../define/rational.js";
-import { NOMINAL_FRAME } from "../compose/queues.js";
+import { NOMINAL_FRAME } from "../workbench/queues.js";
 
 /** @import { Q } from "../define/rational.js" */
 /** @import { Part } from "./part.js" */

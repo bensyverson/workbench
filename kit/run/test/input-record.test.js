@@ -8,8 +8,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, RunError, replay } from "../index.js";
 import { run as runProgram, name, data } from "../../define/index.js";
-import { compose } from "../../compose/index.js";
-import { tiny } from "./helpers.js";
+import { workbench } from "../../workbench/index.js";
+import { tiny, composedFrom } from "./helpers.js";
 
 const PARAM = { kind: "decl", args: [name("param"), data({ value: "number", min: "number", max: "number" })], as: "params" };
 const W = tiny("w", { state: { size: "f64", t: "f64" }, inputs: false, ports: { out: {}, in: {} }, slots: { param: PARAM } }, {
@@ -23,7 +23,7 @@ const g = W.grammar;
 const rec = (max, size = 6) => runProgram(() => g("box").param("speed", { value: 1, min: 0, max }).size(size)).record;
 /** A composition of the one part, built with `record`. */
 const comp = (record) => {
-  const c = compose("c").part(g("box").param("speed", { value: 1, min: 0, max: 4 }).size(6)).build({ runtimes: [W.runtime] });
+  const c = composedFrom(workbench("c").part(g("box").param("speed", { value: 1, min: 0, max: 4 }).size(6)).show("state"));
   return { ...c, parts: [{ ...c.parts[0], record }] };
 };
 const opts = { runtimes: [W.runtime], checkpointEvery: 0.25 };

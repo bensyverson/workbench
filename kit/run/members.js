@@ -3,7 +3,7 @@
 // them grouped: `events.<port>.<member>` and `inputs.<port>.<member>`, one entry per member of the Program in force.
 
 import { fillDefaults, valueProblem } from "../seam/index.js";
-import { inputName } from "../compose/members.js";
+import { inputName } from "../workbench/members.js";
 
 /** @import { Compiled } from "./compile.js" */
 
@@ -60,7 +60,7 @@ export const unbacked = (compiled) => Object.values(compiled.ports.out).filter((
  * N019, the warning for one of them. @param {string} part @param {string} dialect @param {import("./compile.js").RunPort} o
  */
 export function unbackedProblem(part, dialect, o) {
-  const to = /** @type {import("../compose/members.js").To} */ (o.to);
+  const to = /** @type {import("../workbench/members.js").To} */ (o.to);
   const input = `${to.part}.in.${inputName(to)}`;
   return {
     ...portData("out", o), code: "N019",

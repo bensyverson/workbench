@@ -2,8 +2,11 @@
 // factory for wires the two do not have. Each call makes fresh Dialects, so a case can change one.
 
 import { defineDialect, defineGrammar, defineRuntime, exact, list, struct, vector, name, data, lambda, defineUI } from "../../define/index.js";
-import { compose } from "../../compose/index.js";
+import { workbench, composedOf } from "../../workbench/index.js";
 import { mazeDecl, particlesDecl, mazeGrammar, particlesGrammar } from "../../define/fixtures/seams-dialects.js";
+
+/** The composed record of a built workbench, which kit/run runs. @param {any} w  a workbench's chain */
+export const composedFrom = (w) => composedOf(w.build()).composed;
 
 /** The D-pad with nothing held. */
 export const RELEASED = Object.freeze({ up: false, down: false, left: false, right: false });
@@ -89,9 +92,9 @@ export function bursts(/** @type {{ maze?: any, fx?: any, wire?: any, tick?: num
   let l = /** @type {any} */ (M.grammar("level").grid(CORRIDOR).control(STEER));
   if (o.tick) l = l.tick(o.tick);
   const f = /** @type {any} */ (F.grammar("fx").bounds({ width: 320, height: 320 }).emitter("pop", { x: 160, y: 160, trigger: "burst" }).rate("(t, live) => 0").spawn(SPAWN));
-  const c = compose("bursts").part(l).part(f).frame(l.frame.cell, f.frame.px, { scale: 10, offset: 5 }).wire(l.out.picked, f.in.burst, o.wire);
+  const c = workbench("bursts").part(l).part(f).edge(l.frame.cell, f.frame.px, { scale: 10, offset: 5 }).wire(l.out.picked, f.in.burst, o.wire).show("state");
   const runtimes = [M.runtime, F.runtime];
-  return { composed: c.build({ runtimes }), runtimes, M, F };
+  return { composed: composedFrom(c), runtimes, M, F };
 }
 
 /** A scripted D-pad: hold right from T on. @param {number} T */
@@ -146,11 +149,11 @@ export function pair(o) {
   const cons = tiny("cons", { state: { got: list("f64", 100000), Ts: list("f64", 100000), biggest: "f64" }, inputs: false, ports: { in: { e: consPort } } },
     { clock: () => o.consClock, init: () => ({ got: [], Ts: [], biggest: 0 }), step: o.consStep ?? ((/** @type {any} */ s, /** @type {any} */ c) => ({ got: [...s.got, ...c.inputs.e.map((/** @type {any} */ r) => r.n)], Ts: [...s.Ts, ...c.inputs.e.map(() => c.T)], biggest: Math.max(s.biggest, c.inputs.e.length) })), events: { in: { e: o.max ?? 8 } } });
   const a = /** @type {any} */ (prod.grammar("a")), b = /** @type {any} */ (cons.grammar("b"));
-  let c = compose("p").part(a).part(b);
+  let c = workbench("p").part(a).part(b);
   for (const x of o.extra ?? []) c = c.part(x.part);
-  c = c.wire(a.out.e, b.in.e, o.wire);
+  c = c.wire(a.out.e, b.in.e, o.wire).show("state");
   const runtimes = [prod.runtime, cons.runtime, ...(o.extra ?? []).map((x) => x.runtime)];
-  return { composed: c.build({ runtimes }), runtimes, prod, cons, built: c };
+  return { composed: composedFrom(c), runtimes, prod, cons, built: c };
 }
 
 /** A part with no ports at a clock: it only makes instants. @param {string} n @param {any} clock */
@@ -160,8 +163,8 @@ export function ticker(n, clock) {
 }
 
 /**
- * The packages a composition reads a part's declared Controls from (declared Controls, 2026-11-27): one entry with a
- * UI declaring `controls` on the tiny part `t`.
+ * Declares `controls` in a UI on the tiny part `t`, which a workbench's check reads (declared Controls, 2026-11-27),
+ * and gives the one package entry that holds the UI.
  * @param {{ grammar: any }} t @param {Record<string, any>} controls
  */
 export const controlsOf = (t, controls) => [{ name: String(t.grammar.dialect.name), ui: defineUI(t.grammar, { controls }) }];

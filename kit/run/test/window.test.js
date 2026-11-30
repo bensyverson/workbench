@@ -6,11 +6,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, createDriver, replay } from "../index.js";
-import { compose } from "../../compose/index.js";
+import { workbench } from "../../workbench/index.js";
 import { list } from "../../define/index.js";
-import { queueProblems } from "../../compose/queues.js";
+import { queueProblems } from "../../workbench/index.js";
 import { parseQ, toNumber, sub } from "../../define/rational.js";
-import { pair, ticker, tiny } from "./helpers.js";
+import { pair, ticker, tiny, composedFrom } from "./helpers.js";
 
 /** tick 1/20 → frame, catchUp 1/10: S116's bound is ceil((1/10) / (1/20)) × 1 = 2, the consumer's max. */
 function tickToFrame() {
@@ -196,7 +196,7 @@ test("a demand producer woken every frame into a frame consumer of max 1 runs un
     { clock: () => ({ frame: true }), init: () => ({ got: [], biggest: 0 }), step: (/** @type {any} */ s, /** @type {any} */ c) => ({ got: [...s.got, ...c.inputs.e.map((/** @type {any} */ r) => r.n)], biggest: Math.max(s.biggest, c.inputs.e.length) }), events: { in: { e: 1 } } });
   const a = /** @type {any} */ (src.grammar("a")), m = /** @type {any} */ (mid.grammar("m")), b = /** @type {any} */ (sink.grammar("b"));
   const runtimes = [src.runtime, mid.runtime, sink.runtime];
-  const composed = compose("c").part(a).part(m).part(b).wire(a.out.v, m.in.v).wire(m.out.e, b.in.e).build({ runtimes });
+  const composed = composedFrom(workbench("c").part(a).part(m).part(b).wire(a.out.v, m.in.v).wire(m.out.e, b.in.e).show("state"));
   const run = createRun(composed, { runtimes, frames: "display", dev: false });
   const driver = createDriver(run);
   for (let i = 0; i < 500; i++) driver.frame([0.001, 0.004, 1 / 60, 0.05, 0.5][i % 5]);

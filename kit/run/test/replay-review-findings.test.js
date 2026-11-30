@@ -5,9 +5,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay } from "../index.js";
-import { compose } from "../../compose/index.js";
+import { workbench } from "../../workbench/index.js";
 import { name, data, run as runProgram } from "../../define/index.js";
-import { tiny } from "./helpers.js";
+import { tiny, composedFrom } from "./helpers.js";
 
 const PARAM = { kind: "decl", args: [name("param"), data({ value: "number", min: "number", max: "number" })], as: "params" };
 const replayOf = (g, run) => replay(g.composed, g.options, JSON.parse(JSON.stringify(run.record())));
@@ -27,7 +27,7 @@ test("a param wire's refused value stays refused in a replay when a later wire s
   };
   const runtimes = [S.runtime, V.runtime];
   const probe = S.grammar("probe"), valve = program({ bore: 2, level: 0 });
-  const composed0 = compose("w").part(probe).part(valve).wire(probe.out.v, valve.param.bore).wire(probe.out.v, valve.param.level).build({ runtimes });
+  const composed0 = composedFrom(workbench("w").part(probe).part(valve).wire(probe.out.v, valve.param.bore).wire(probe.out.v, valve.param.level).show("state"));
   const composed = { ...composed0, parts: composed0.parts.map((p) => (p.name === "valve" ? { ...p, record: build("valve", { bore: 2, level: 0 }) } : p)) };
   const g = { composed, options: { runtimes, build } };
   const run = createRun(g.composed, g.options);
@@ -54,7 +54,7 @@ test("a frame logged by hand at the stamp of an input already applied replays as
   const G = tiny("gauge", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: {} } },
     { clock: (r) => (r.size === 2 ? { tick: 1 / 10 } : { frame: true }), init: () => ({ k: 0 }), step: (s) => ({ k: s.k + 1 }) });
   const runtimes = [G.runtime];
-  const g = { composed: compose("w").part(G.grammar("g").size(1)).build({ runtimes }), options: { runtimes } };
+  const g = { composed: composedFrom(workbench("w").part(G.grammar("g").size(1)).show("state")), options: { runtimes } };
   const run = createRun(g.composed, { ...g.options, frames: "display" });
   run.step();
   run.inputNow({ kind: "rebuild", part: "g", record: G.grammar("g").size(2).build() });

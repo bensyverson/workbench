@@ -6,18 +6,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, createDriver, replay } from "../index.js";
-import { compose } from "../../compose/index.js";
-import { MIN_FRAME } from "../../compose/queues.js";
-import { tiny, ticker } from "./helpers.js";
+import { workbench } from "../../workbench/index.js";
+import { MIN_FRAME } from "../../workbench/index.js";
+import { tiny, ticker, composedFrom } from "./helpers.js";
 
 /** A frame part `fp` (param v) and optionally a 1/8 s ticker. @param {boolean} [tick] */
 function scene(tick = false) {
   const fp = tiny("fp", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: {} } }, { clock: () => ({ frame: true }), init: () => ({ k: 0 }), step: (s) => ({ k: s.k + 1 }) });
   const tk = ticker("tk", { tick: 1 / 8 });
   const runtimes = tick ? [fp.runtime, tk.runtime] : [fp.runtime];
-  let c = compose("c").part(fp.grammar("fp").param("v", { value: 1 }));
+  let c = workbench("c").part(fp.grammar("fp").param("v", { value: 1 }));
   if (tick) c = c.part(tk.part);
-  const composed = c.build({ runtimes });
+  const composed = composedFrom(c.show("state"));
   const run = createRun(composed, { runtimes, frames: "display", dev: false });
   return { composed, runtimes, run, driver: createDriver(run) };
 }
@@ -25,7 +25,7 @@ function scene(tick = false) {
 /** A run whose only part is on demand, so step() has no instant to run. */
 function demandOnly() {
   const d = tiny("d", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: {} } }, { clock: () => ({ demand: true }), init: () => ({ k: 0 }), step: (s) => ({ k: s.k + 1 }) });
-  const composed = compose("c").part(d.grammar("d")).build({ runtimes: [d.runtime] });
+  const composed = composedFrom(workbench("c").part(d.grammar("d")).show("state"));
   return createRun(composed, { runtimes: [d.runtime], frames: "display", dev: false });
 }
 
@@ -120,7 +120,7 @@ test("advance and run.step reset the driver's place as rewind and runUntil do", 
 
 test("a tick-only display run keeps its cadence across a preview each frame", () => {
   const tk = ticker("tk", { tick: 1 / 8 });
-  const composed = compose("c").part(tk.part.param("v", { value: 1 })).build({ runtimes: [tk.runtime] });
+  const composed = composedFrom(workbench("c").part(tk.part.param("v", { value: 1 })).show("state"));
   const run = createRun(composed, { runtimes: [tk.runtime], frames: "display", dev: false });
   const driver = createDriver(run);
   for (let i = 0; i < 120; i++) {
@@ -132,7 +132,7 @@ test("a tick-only display run keeps its cadence across a preview each frame", ()
 
 test("a demand-only display run keeps its cadence across a preview each frame", () => {
   const d = tiny("d", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: {} } }, { clock: () => ({ demand: true }), init: () => ({ k: 0 }), step: (s) => ({ k: s.k + 1 }) });
-  const composed = compose("c").part(d.grammar("d").param("v", { value: 1 })).build({ runtimes: [d.runtime] });
+  const composed = composedFrom(workbench("c").part(d.grammar("d").param("v", { value: 1 })).show("state"));
   const run = createRun(composed, { runtimes: [d.runtime], frames: "display", dev: false });
   const driver = createDriver(run);
   for (let i = 0; i < 120; i++) {
@@ -144,7 +144,7 @@ test("a demand-only display run keeps its cadence across a preview each frame", 
 
 test("a same-record rebuild preview each frame leaves the cadence", () => {
   const fp = tiny("fp", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: {} } }, { clock: () => ({ frame: true }), init: () => ({ k: 0 }), step: (s) => ({ k: s.k + 1 }) });
-  const composed = compose("c").part(fp.grammar("fp").param("v", { value: 1 })).build({ runtimes: [fp.runtime] });
+  const composed = composedFrom(workbench("c").part(fp.grammar("fp").param("v", { value: 1 })).show("state"));
   const run = createRun(composed, { runtimes: [fp.runtime], frames: "display", dev: false });
   const driver = createDriver(run);
   const record = run.composed.parts.find((p) => p.name === "fp").record;

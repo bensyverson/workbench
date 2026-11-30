@@ -11,7 +11,7 @@ import { isEvent } from "./members.js";
 import { RunError } from "./codes.js";
 
 /** @import { Q } from "../define/rational.js" */
-/** @import { Composed } from "../compose/compose.js" */
+/** @import { Composed } from "../workbench/types.js" */
 /** @import { Part } from "./part.js" */
 /** @import { Entry } from "./log.js" */
 /** @import { Place } from "./instants.js" */
@@ -21,7 +21,7 @@ import { RunError } from "./codes.js";
  * @param {object} deps
  * @param {RunState} deps.s @param {Place} deps.at @param {Part[]} deps.parts @param {Map<string, Part>} deps.byName
  * @param {Composed} deps.composed
- * @param {import("../compose/clock.js").ClockSource} deps.clockSource
+ * @param {import("../workbench/clock.js").ClockSource} deps.clockSource
  * @param {{ seed: number, frames: "nominal" | "display", catchUp: Q, params: Record<string, Record<string, unknown>> }} deps.header
  * @param {Entry[]} deps.inputs  the log
  * @param {import("./codes.js").RunDiagnostic[]} deps.diagnostics
@@ -81,7 +81,7 @@ export function createRunApi({ s, at, parts, byName, composed, clockSource, head
     get T() { return s.now; },
     /** The time the run has reached, in seconds. */
     get seconds() { return toNumber(s.now); },
-    /** The run's clock source, the composed record's `clock`: "display" or "none" (kit/compose's CLOCKS). */
+    /** The run's clock source, the composed record's `clock`: "display" or "none" (kit/workbench's CLOCKS). */
     get clock() { return clockSource; },
     /**
      * A count that grows when a runUntil, advance, step or rewind moves the run's place, and never at an input: a

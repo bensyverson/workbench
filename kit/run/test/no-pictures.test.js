@@ -10,8 +10,8 @@ import assert from "node:assert/strict";
 import * as run from "../index.js";
 import { createRun, replay, RunError, RUN_CODES, INPUT_KINDS } from "../index.js";
 import { PART_FIELDS } from "../part.js";
-import { bursts, rightAt, tiny, controlsOf, ticker } from "./helpers.js";
-import { compose, page } from "../../compose/index.js";
+import { bursts, rightAt, tiny, controlsOf, ticker, composedFrom } from "./helpers.js";
+import { workbench, page } from "../../workbench/index.js";
 import { list, name, data } from "../../define/index.js";
 
 /** The input kind that retired, spelled so that a sweep for it does not count this file. */
@@ -40,9 +40,9 @@ test("a composed record with a stacking part entry is refused (N007) with what t
   const e = refusal(() => createRun(/** @type {any} */ (edited), { runtimes }));
   assert.deepEqual(e.diagnostics.map((d) => d.code), ["N007"]);
   assert.match(e.message, /part 'both'/);
-  assert.match(e.message, /kit\/compose builds no such part/);
-  assert.match(e.message, /\.show\(stack\(<part>\.view\.<view>, <part>\.view\.<view>\)\)/);
-  // beside it: the record kit/compose built runs, and replays
+  assert.match(e.message, /the workbench check builds no such part/);
+  assert.match(e.message, /\.show\(\{ stack: \[<part>\.view\.<view>, <part>\.view\.<view>\] \}\)/);
+  // beside it: the record the check built runs, and replays
   const ok = createRun(composed, { runtimes, inputs: [rightAt(0)] }).runUntil(1);
   assert.equal(ok.state("level").score, 2);
   assert.equal(ok.state("fx").seen.length, 2);
@@ -78,7 +78,7 @@ test("N013 is still a control input naming a Control the page lacks, and a decla
     { clock: () => ({ tick: 1 / 4 }), init: () => ({ got: [] }), step: (s, c) => ({ got: [...s.got, ...c.inputs.level.map((x) => x.value)] }), events: { in: { level: 8 } } });
   const p = t.grammar("p");
   const packages = controlsOf(t, { level: { kind: "number", min: 0, max: 9, value: 0 } });
-  const composed = compose("c").part(p).wire(page.out.level, p.in.level).build({ runtimes: [t.runtime], packages });
+  const composed = composedFrom(workbench("c").part(p).wire(page.out.level, p.in.level).show("state"));
   const r = createRun(composed, { runtimes: [t.runtime] });
   const e = refusal(() => r.input({ kind: "control", T: 0.1, part: "page", name: "pick", value: { value: 1 } }));
   assert.deepEqual(e.diagnostics.map((d) => d.code), ["N013"]);
@@ -98,7 +98,7 @@ test("a demand part woken by a param changed between instants wakes the same aft
   { clock: () => ({ demand: true }), init: () => ({ gain: 0, steps: 0 }), step: (st, c) => ({ gain: c.params.gain, steps: st.steps + 1 }) });
   const beat = ticker("beat", { tick: 1 / 4 });
   const runtimes = [meter.runtime, beat.runtime];
-  const composed = compose("wake").part(meter.grammar("m").param("gain", { value: 1, min: 0, max: 8 })).part(beat.part).build({ runtimes });
+  const composed = composedFrom(workbench("wake").part(meter.grammar("m").param("gain", { value: 1, min: 0, max: 8 })).part(beat.part).show("state"));
   const edit = (T, value) => ({ kind: "param", T, part: "m", name: "gain", value });
   const fresh = () => createRun(composed, { runtimes, checkpointEvery: 0.25, inputs: [edit(0.3, 2), edit(0.8, 5)] });
   const straight = fresh().runUntil(1.5);

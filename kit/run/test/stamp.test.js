@@ -4,9 +4,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay } from "../index.js";
-import { compose, page } from "../../compose/index.js";
+import { workbench, page } from "../../workbench/index.js";
 import { list, struct } from "../../define/index.js";
-import { tiny, pair, controlsOf, FOUR } from "./helpers.js";
+import { tiny, pair, controlsOf, FOUR, composedFrom } from "./helpers.js";
 
 const EXPECT = [0, 0.25, 0.5, 0.75, 1];
 const seeing = (/** @type {any} */ s, /** @type {any} */ c) => ({ got: [...s.got, ...c.inputs.e.map((/** @type {any} */ r) => r.$T ?? -1)], Ts: s.Ts, biggest: 0 });
@@ -28,7 +28,7 @@ test("a producer that keeps the record it pushes in its state: $T arrives in dev
     { clock: () => ({ tick: 1 / 4 }), init: () => ({ Ts: [] }), step: (/** @type {any} */ s, /** @type {any} */ c) => ({ Ts:[...s.Ts, ...c.inputs.e.map((/** @type {any} */ r) => r.$T ?? -1)] }), events: { in: { e: 8 } } });
   const runtimes = [prod.runtime, cons.runtime];
   const a = /** @type {any} */ (prod.grammar("a")), b = /** @type {any} */ (cons.grammar("b"));
-  const composed = compose("c").part(a).part(b).wire(a.out.e, b.in.e).build({ runtimes });
+  const composed = composedFrom(workbench("c").part(a).part(b).wire(a.out.e, b.in.e).show("state"));
   for (const dev of [false, true]) {
     const run = createRun(composed, { runtimes, dev });
     run.runUntil(1);
@@ -70,7 +70,8 @@ function walker() {
 test("the host's own pad object is never frozen or stamped, so it can be reused; $T is each input's stamp", () => {
   const W = walker();
   const w = /** @type {any} */ (W.grammar("hero"));
-  const composed = compose("walk").part(w).wire(page.out.pad, w.in.pad).build({ runtimes: [W.runtime], packages: controlsOf(W, { pad: FOUR }) });
+  controlsOf(W, { pad: FOUR });
+  const composed = composedFrom(workbench("walk").part(w).wire(page.out.pad, w.in.pad).show("state"));
   const pad = { up: false, down: false, left: false, right: true };
   const run = createRun(composed, { runtimes: [W.runtime] });
   run.input({ kind: "control", T: 0.1, part: "page", name: "pad", value: pad });
@@ -86,7 +87,8 @@ test("the host's own pad object is never frozen or stamped, so it can be reused;
 test("a frozen host object gets $T too, and a JSON round-tripped log replays", () => {
   const W = walker();
   const w = /** @type {any} */ (W.grammar("hero"));
-  const composed = compose("walk").part(w).wire(page.out.pad, w.in.pad).build({ runtimes: [W.runtime], packages: controlsOf(W, { pad: FOUR }) });
+  controlsOf(W, { pad: FOUR });
+  const composed = composedFrom(workbench("walk").part(w).wire(page.out.pad, w.in.pad).show("state"));
   const pad = Object.freeze({ up: false, down: false, left: false, right: true });
   const run = createRun(composed, { runtimes: [W.runtime] });
   run.input({ kind: "control", T: 0.1, part: "page", name: "pad", value: pad });

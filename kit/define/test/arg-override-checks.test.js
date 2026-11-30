@@ -1,13 +1,13 @@
 // @ts-nocheck: builder chains are generated, which TypeScript cannot see.
-// Leaf 9m3gUi: an argument override (`run(fn, { args })`, a Grip's or a Control's preview, and kit/compose's
-// `callGlue(…, { args })`) goes through the checks the same value written in the text would: the Grammar's bounds,
+// Leaf 9m3gUi: an argument override (`run(fn, { args })`, a Grip's or a Control's preview, in a Program
+// file and in a workbench file) goes through the checks the same value written in the text would: the Grammar's bounds,
 // the slot's own `check`, and a param declaration's fit to itself. The Lens Bench leg's Grammar refused
 // `|radius| < semi` in its surface check, yet a drag previewed (and released) radius 44.4 on a 44.5 semi-diameter.
 // Not a founding example: a lens bench's surfaces.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defineDialect, defineGrammar, name, ref, data, run } from "../index.js";
-import { callGlue, compose } from "../../compose/index.js";
+import { workbench } from "../../workbench/index.js";
 import { lensDecl } from "../fixtures/controls-dialects.js";
 
 const bench = defineGrammar(defineDialect(/** @type {any} */ (lensDecl())), {
@@ -76,9 +76,9 @@ test("bZ1loy: an override of a ref is resolved as the text's is, B003 for a name
   assert.deepEqual(ok.record.fill, ["sf2"]);
 });
 
-test("9m3gUi: callGlue's override goes through the slot's check", () => {
-  const glue = () => compose("w").part(lensFn());
-  const { composition } = callGlue(glue, "workbench.js", { args: { "dg.surface#0:0": 44.4 } });
-  assert.ok(composition.check().some((d) => d.code === "E002"), JSON.stringify(composition.check()));
-  assert.ok(!callGlue(glue, "workbench.js", { args: { "dg.surface#0:0": 60 } }).composition.check().some((d) => d.severity === "error"));
+test("9m3gUi: an override into a workbench file's part goes through the slot's check", () => {
+  const file = () => workbench("w").part(lensFn()).show("state");
+  const { diagnostics } = run(file, { args: { "dg.surface#0:0": 44.4 } });
+  assert.ok(diagnostics.some((d) => d.code === "E002"), JSON.stringify(diagnostics));
+  assert.ok(!run(file, { args: { "dg.surface#0:0": 60 } }).diagnostics.some((d) => d.severity === "error"));
 });

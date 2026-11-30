@@ -196,16 +196,16 @@ test("B016 after an earlier refusal: the refusals in the order the code met them
   assert.deepEqual(codes(built.diagnostics), ["B003", "B016"]);
 });
 
-test("defineUI: a known view handle named like an input port carries no port's seam into a compose diagnostic", async () => {
-  const { compose } = await import("../../compose/index.js");
+test("defineUI: a known view handle named like an input port carries no port's seam into a workbench diagnostic", async () => {
+  const { workbench } = await import("../../workbench/index.js");
   const t = tone();
   const lead = /** @type {any} */ (t("lead")).voice("a", { ratio: 1 });
   const other = /** @type {any} */ (t("other")).voice("a", { ratio: 1 });
   defineUI(t, { views: { gain: { element: "tone-gain", module: "./tone-gain.js" } } });
-  const c = /** @type {any} */ (compose("views-probe")).part(lead).part(other).wire(lead.view.gain, other.in.gain);
-  const ds = c.check({ packages: [] }).filter((/** @type {any} */ d) => d.code === "S102");
+  const c = /** @type {any} */ (workbench("views-probe")).part(lead).part(other).wire(lead.view.gain, other.in.gain).show("state");
+  const ds = c.check().filter((/** @type {any} */ d) => d.code === "B004");
   assert.equal(ds.length, 1, JSON.stringify(ds));
-  assert.equal(ds[0].from?.port, "view.gain");
+  assert.match(ds[0].message, /lead\.view\.gain is a view handle/);
   assert.equal(ds[0].from?.seam, undefined, `a view has no seam; got the in port's: ${ds[0].from?.seam}`);
 });
 

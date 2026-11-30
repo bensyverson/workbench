@@ -1,5 +1,5 @@
 // A page input's edges: every press and release reaches each consumer wired to the control, in order, each at its own
-// stamp (Ben, 2026-11-26, reversing ada0afe's latest-value coalescing); kit/compose sizes a page wire for a press and
+// stamp (Ben, 2026-11-26, reversing ada0afe's latest-value coalescing); the workbench check sizes a page wire for a press and
 // a release per control per frame, and past that the wire's overflow policy trims, or with none the wire folds the
 // excess into the latest held state (Ben, 2026-11-26), counted and noted, never stopping the part; copied and checked
 // when logged; routed only when the composition has the built-in page part. Massaged for declared Controls
@@ -8,9 +8,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay } from "../index.js";
-import { compose, page, pageRuntimeFor } from "../../compose/index.js";
+import { workbench, page, pageRuntimeFor } from "../../workbench/index.js";
 import { defineUI, list } from "../../define/index.js";
-import { tiny } from "./helpers.js";
+import { tiny, composedFrom } from "./helpers.js";
 
 /** A buttons Control's records a display frame (a press and a release), as PER_FRAME was. */
 const PER_FRAME = 2;
@@ -28,14 +28,14 @@ const press = (/** @type {number | string} */ T, right = true) => ({ kind: "cont
 /** @param {any} W @param {Record<string, unknown>} [o]  the wire's options */
 function wired(W, o) {
   const w = /** @type {any} */ (W.grammar("hero"));
-  return compose("walk").part(w).wire(page.out.pad, w.in.pad, o).build({ runtimes: [W.runtime], packages: W.packages });
+  return composedFrom(workbench("walk").part(w).wire(page.out.pad, w.in.pad, o).show("state"));
 }
 
-/** The smallest max compose accepts on a reliable page wire into a consumer on this clock. @param {any} clock */
+/** The smallest max the check accepts on a reliable page wire into a consumer on this clock. @param {any} clock */
 function smallest(clock) {
   for (let m = 1; m < 10000; m++) {
     const W = walker(clock, m), w = /** @type {any} */ (W.grammar("hero"));
-    if (!compose("walk").part(w).wire(page.out.pad, w.in.pad).check({ runtimes: [W.runtime], packages: W.packages }).length) return m;
+    if (!workbench("walk").part(w).wire(page.out.pad, w.in.pad).show("state").check().length) return m;
   }
   throw new Error("no max fits");
 }
@@ -57,8 +57,8 @@ test("a button tap at one stamp reaches the consumer as both records, in the ord
       step: (/** @type {any} */ s, /** @type {any} */ c) => ({ got: [...s.got, ...c.inputs.fire.map((/** @type {any} */ r) => (r.held ? 1 : 0))] }) });
   const b = /** @type {any} */ (W.grammar("hero"));
   // the part's own one-button Control, where PAGE_CONTROLS once gave the A button (declared Controls, 2026-11-27)
-  const ui = defineUI(W.grammar, { controls: { fire: { kind: "buttons", buttons: ["held"] } } });
-  const composed = compose("tap").part(b).wire(page.out.fire, b.in.fire).build({ runtimes: [W.runtime], packages: [{ name: "btn", ui }] });
+  defineUI(W.grammar, { controls: { fire: { kind: "buttons", buttons: ["held"] } } });
+  const composed = composedFrom(workbench("tap").part(b).wire(page.out.fire, b.in.fire).show("state"));
   const tap = (/** @type {boolean} */ held) => ({ kind: "control", T: 0.3, part: "page", name: "fire", value: { held } });
   const run = createRun(composed, { runtimes: [W.runtime], inputs: [tap(true), tap(false)] });
   run.runUntil(1);
@@ -78,16 +78,16 @@ test("two pad changes inside one display frame both reach a frame consumer that 
   assert.equal(replay(composed, { runtimes: [W.runtime] }, JSON.parse(JSON.stringify(run.record()))).ok, true);
 });
 
-test("compose sizes a page wire for a press and a release per Control per frame", () => {
+test("the check sizes a page wire for a press and a release per Control per frame", () => {
   assert.equal(pageRuntimeFor({ pad: { perFrame: PER_FRAME } }).events.out.pad, 2);
   const W = walker({ frame: true }, 1), h = /** @type {any} */ (W.grammar("hero"));
   // a warning since Ben's ruling of 2026-11-26 that a page wire past its size folds; until then an error (3bfd8ee)
-  assert.deepEqual(compose("walk").part(h).wire(page.out.pad, h.in.pad).check({ runtimes: [W.runtime], packages: W.packages }).map((d) => [d.code, d.severity]), [["S116", "warning"]], "a frame consumer taking one");
+  assert.deepEqual(workbench("walk").part(h).wire(page.out.pad, h.in.pad).show("state").check().map((/** @type {any} */ d) => [d.code, d.severity]), [["S116", "warning"]], "a frame consumer taking one");
   assert.equal(smallest({ frame: true }), 2);
   assert.equal(smallest({ tick: 1 / 4 }), 120, "60 frames of at most 1/240 s in a quarter second, two changes each");
 });
 
-test("a burst of page inputs between two steps of the smallest consumer compose accepts arrives whole, in order", () => {
+test("a burst of page inputs between two steps of the smallest consumer the check accepts arrives whole, in order", () => {
   const W = walker({ tick: 1 / 4 }, smallest({ tick: 1 / 4 }));
   const composed = wired(W);
   const inputs = Array.from({ length: 69 }, (_, i) => press(0.01 + i * 0.001, i % 2 === 0));
@@ -131,8 +131,8 @@ test("past the bound on a page wire with no policy, a step takes the first max-1
 
 test("a page consumer that takes one per step gets only the latest held state, so a tap inside one frame leaves the button up", () => {
   const W = walker({ frame: true }, 1), h = /** @type {any} */ (W.grammar("hero"));
-  const ds = compose("walk").part(h).wire(page.out.pad, h.in.pad).check({ runtimes: [W.runtime], packages: W.packages });
-  assert.deepEqual(ds.map((d) => [d.code, d.severity]), [["S116", "warning"]], "a warning naming the fold, not a refusal");
+  const ds = workbench("walk").part(h).wire(page.out.pad, h.in.pad).show("state").check();
+  assert.deepEqual(ds.map((/** @type {any} */ d) => [d.code, d.severity]), [["S116", "warning"]], "a warning naming the fold, not a refusal");
   assert.match(ds[0].message, /fold/);
   const composed = wired(W);
   const inputs = [{ kind: "frame", T: "1/60" }, { kind: "frame", T: "2/60" }, { kind: "frame", T: "3/60" }, press("61/3600", true), press("62/3600", false), press("121/3600", true)];
@@ -247,25 +247,15 @@ function named() {
     { clock: () => ({ tick: 1 / 4 }), init: () => ({ right: 0 }), events: { in: { pad: 8 } }, step: (/** @type {any} */ s, /** @type {any} */ c) => ({ right: c.inputs.pad.at(-1)?.right ? 1 : s.right }) });
 }
 
-test("a user part named page, in a composition with no built-in page, takes `in` inputs like any part; a control input to it is refused (N011)", () => {
-  const P = named();
-  const composed = compose("alone").part(P.grammar("page")).build({ runtimes: [P.runtime] });
-  const run = createRun(composed, { runtimes: [P.runtime], inputs: [{ kind: "in", T: 0.1, part: "page", name: "pad", value: PAD(true) }] });
-  run.runUntil(1);
-  assert.equal(run.state("page").right, 1);
-  assert.throws(() => run.input({ kind: "control", T: 2, part: "page", name: "pad", value: PAD(true) }), (/** @type {any} */ e) => e.diagnostics[0].code === "N011" && /only the built-in page takes control inputs/.test(e.message));
-  assert.equal(run.log.inputs.length, 1, "refused before it is logged");
-});
-
 test("a control input to any part but the built-in page is refused when logged (N011): ctx.controls is retired", () => {
   const P = named();
-  const composed = compose("alone").part(P.grammar("solo")).build({ runtimes: [P.runtime] });
+  const composed = composedFrom(workbench("alone").part(P.grammar("solo")).show("state"));
   assert.throws(() => createRun(composed, { runtimes: [P.runtime], inputs: [{ kind: "control", T: 0.1, part: "solo", name: "pad", value: PAD(true) }] }), /N011.*only the built-in page takes control inputs.*in input/);
 });
 
 test("a page input to a composition with no page part throws, as an input naming an unknown part does", () => {
   const P = named();
-  const composed = compose("alone").part(P.grammar("solo")).build({ runtimes: [P.runtime] });
+  const composed = composedFrom(workbench("alone").part(P.grammar("solo")).show("state"));
   const bad = (/** @type {string} */ part) => () => createRun(composed, { runtimes: [P.runtime], inputs: [{ kind: "control", T: 0.1, part, name: "pad", value: PAD(true) }] }).runUntil(1);
   assert.throws(bad("nope"), /names no part 'nope'/);
   assert.throws(bad("page"), /names no part 'page'/);

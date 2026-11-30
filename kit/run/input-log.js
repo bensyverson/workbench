@@ -2,7 +2,7 @@
 // The checks that read a part's params and builds are the param judge's (param-judge.js).
 
 import { cmp, qText } from "../define/rational.js";
-import { PAGE } from "../compose/page.js";
+import { PAGE } from "../workbench/page.js";
 import { RunError } from "./codes.js";
 import { checkedIn } from "./outside.js";
 import { checkedControl } from "./control-input.js";
@@ -19,7 +19,7 @@ import { takesFrames } from "./clock.js";
  * @param {Entry[]} deps.inputs  the log, which this adds to
  * @param {Set<string>} deps.fed  the inputs a wire feeds, "<part>.<input>"
  * @param {boolean} deps.hasPage @param {Record<string, any>} deps.pageControls @param {Map<string, any>} deps.controlSeams
- * @param {import("../compose/clock.js").ClockSource} deps.clockSource
+ * @param {import("../workbench/clock.js").ClockSource} deps.clockSource
  * @param {import("./frames.js").FrameLog} deps.frameLog
  * @param {ReturnType<typeof import("./param-judge.js").createParamJudge>} deps.judge
  * @param {{ moved: (i: number) => void }} deps.scan  the next-instant scan, which an input logged before it moves back

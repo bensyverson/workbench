@@ -1,6 +1,6 @@
 // A run's codes: N… is something that happened while a composed workbench ran (the clocks draft's table, as ruled
 // 2026-11-26). Each diagnostic carries the part (when it has one), the instant T and the revision. A composition the
-// scheduler refuses to start comes back as a RunError holding its diagnostics (N006, and kit/compose's S116).
+// scheduler refuses to start comes back as a RunError holding its diagnostics (N006, and the workbench check's S116).
 
 /** Each code and what it means; the tests check that every one has a case. */
 export const RUN_CODES = Object.freeze({
@@ -10,7 +10,7 @@ export const RUN_CODES = Object.freeze({
   N004: "A step or init threw: the part stops, and the others run on with its last snapshot",
   N005: "A replay diverged from its record: a state hash differs at an instant, so something is not deterministic",
   N006: "A runtime's clock(record) is not { tick: seconds }, { frame: true } or { demand: true }",
-  N007: "A composed record kit/compose would not have built (a hand-edited record): the record has no `frames` list, its `clock` is missing or is not \"display\" or \"none\", a wire's overflow is neither \"keepLast\" nor \"keepFirst\" (compose's S102 refuses it at the glue), a wire's conversion has no `fromId` and `toId`, or a part entry carries a `layer` field (the part that drew several parts' pictures as one retired on 2026-11-29: the glue stacks views, .show(stack(…))); refused at createRun",
+  N007: "A composed record the workbench check would not have built (a hand-edited record): the record has no `frames` list, its `clock` is missing or is not \"display\" or \"none\", a wire's overflow is neither \"keepLast\" nor \"keepFirst\" (the workbench refuses it at `.wire`, B004), a wire's conversion has no `fromId` and `toId`, or a part entry carries a `layer` field (the part that drew several parts' pictures as one retired on 2026-11-29: the workbench stacks views, .show({ stack: […] })); refused at createRun",
   N008: "A param's value does not fit the param's declaration (its type, finite, min..max, options): a param wire's is not set and the part keeps its build, noted once per value; a param input's is refused when it is logged if it fits no record that can be in force at its stamp (run.input throws a RunError, and the run is unchanged), and otherwise is not applied when the record in force as it applies refuses it (noted)",
   N009: "An input names a part the composition does not have: refused when it is logged (run.input throws a RunError, and the run is unchanged)",
   N011: "An in input addressed to an input the part does not have, to a value input, or to an Event input a wire feeds, or a control input addressed to any part but the built-in page: refused when it is logged (a RunError, and the run is unchanged)",

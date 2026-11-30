@@ -2,7 +2,7 @@
 // runUntil logs when it moves a display run itself, and the one N001 a run of capped frames writes.
 
 import { q, cmp, add, mul, sub, floorDiv, toNumber, qText } from "../define/rational.js";
-import { NOMINAL_FRAME } from "../compose/queues.js";
+import { NOMINAL_FRAME } from "../workbench/queues.js";
 
 /** @import { Q } from "../define/rational.js" */
 /** @import { RunDiagnostic } from "./codes.js" */

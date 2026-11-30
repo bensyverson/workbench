@@ -4,8 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun } from "../index.js";
-import { compose } from "../../compose/index.js";
-import { bursts, rightAt, mazeKit, fxKit, tiny } from "./helpers.js";
+import { workbench } from "../../workbench/index.js";
+import { bursts, rightAt, mazeKit, fxKit, tiny, composedFrom } from "./helpers.js";
 
 test("1/8 and 1/30 meet exactly at 1/2, and the producer steps first", () => {
   const { composed, runtimes } = bursts();
@@ -71,7 +71,7 @@ test("a value input reads the producer's latest snapshot, converted; a demand pa
   const cons = tiny("cons", { state: { got: "v2", len: "f64", steps: "f64" }, ports: { in: { at: { seam: "point2@px", default: [0, 0] }, len: { seam: "f64@px", default: 0 } } } },
     { clock: () => ({ demand: true }), init: () => ({ got: [0, 0], len: 0, steps: 0 }), step: (/** @type {any} */ s, /** @type {any} */ c) => ({ got: c.inputs.at, len: c.inputs.len, steps: s.steps + 1 }) });
   const a = /** @type {any} */ (prod.grammar("a")), b = /** @type {any} */ (cons.grammar("b"));
-  const composed = compose("v").part(a).part(b).frame(a.frame.cell, b.frame.px, { scale: -2, offset: 7 }).wire(a.out.pos, b.in.at).wire(a.out.len, b.in.len).build();
+  const composed = composedFrom(workbench("v").part(a).part(b).edge(a.frame.cell, b.frame.px, { scale: -2, offset: 7 }).wire(a.out.pos, b.in.at).wire(a.out.len, b.in.len).show("state"));
   const run = createRun(composed, { runtimes: [prod.runtime, cons.runtime] });
   run.runUntil(1);
   // steps at 0 (first instant) and 1/2 (x became 1): a point by scale and offset, a quantity by the scale's magnitude
@@ -84,7 +84,7 @@ test("a rename crosses before the conversions: with a swap, the field that is a 
   const cons = tiny("cons", { state: { got: "v2", g2: "v2" }, inputs: false, ports: { in: { e: { seam: "Event<{ dir: point2@px, pos: vec2@px }>" } } } },
     { clock: () => ({ tick: 1 }), init: () => ({ got: [0, 0], g2: [0, 0] }), step: (/** @type {any} */ s, /** @type {any} */ c) => (c.inputs.e.length ? { got: c.inputs.e[0].dir, g2: c.inputs.e[0].pos } : s), events: { in: { e: 1 } } });
   const a = /** @type {any} */ (prod.grammar("a")), b = /** @type {any} */ (cons.grammar("b"));
-  const composed = compose("r").part(a).part(b).frame(a.frame.cell, b.frame.px, { scale: 10, offset: 5 }).wire(a.out.e, b.in.e, { rename: { pos: "dir", dir: "pos" } }).build();
+  const composed = composedFrom(workbench("r").part(a).part(b).edge(a.frame.cell, b.frame.px, { scale: 10, offset: 5 }).wire(a.out.e, b.in.e, { rename: { pos: "dir", dir: "pos" } }).show("state"));
   const run = createRun(composed, { runtimes: [prod.runtime, cons.runtime] });
   run.step();
   // pos [1, 1] became dir, a point: ×10 +5; dir [2, 3] became pos, a vector: ×10, no offset
@@ -135,7 +135,7 @@ test("a nested field the consumer does not take never reaches it (kit/seam lists
   const cons = tiny("cons", { state: { got: "str" }, inputs: false, ports: { in: { e: { seam: "Event<{ inner: { a: f64 } }>" } } } },
     { clock: () => ({ tick: 1 }), init: () => ({ got: "" }), step: (/** @type {any} */ s, /** @type {any} */ c) => (c.inputs.e.length ? { got: JSON.stringify(c.inputs.e[0]) } : s), events: { in: { e: 1 } } });
   const a = /** @type {any} */ (prod.grammar("a")), b = /** @type {any} */ (cons.grammar("b"));
-  const composed = compose("n").part(a).part(b).wire(a.out.e, b.in.e).build();
+  const composed = composedFrom(workbench("n").part(a).part(b).wire(a.out.e, b.in.e).show("state"));
   assert.deepEqual(composed.wires[0].dropped, ["keep", "inner.x"]);
   const run = createRun(composed, { runtimes: [prod.runtime, cons.runtime] });
   run.step();

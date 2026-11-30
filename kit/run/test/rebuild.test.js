@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import { createRun, replay } from "../index.js";
 import { partKey, compositionKey } from "../../build/index.js";
 import { run as runProgram, KIT_VERSION } from "../../define/index.js";
-import { compose } from "../../compose/index.js";
-import { bursts, mazeKit, fxKit, rightAt, CORRIDOR, STEER, tiny } from "./helpers.js";
+import { workbench } from "../../workbench/index.js";
+import { bursts, mazeKit, fxKit, rightAt, CORRIDOR, STEER, tiny, composedFrom } from "./helpers.js";
 
 const LONG = ["#########", "#..cc.cc#", "#########"];
 
@@ -150,7 +150,7 @@ function clocked() {
   const C = tiny("cons", { state: { v: "f64", rev: "f64" }, ports: { in: { v: { seam: "f64", default: 0 } } } },
     { clock: () => ({ tick: 1 / 4 }), init: () => ({ v: 0, rev: 0 }), step: (/** @type {any} */ _s, /** @type {any} */ c) => ({ v: c.inputs.v, rev: c.inputs.$rev.v }) });
   const a = /** @type {any} */ (P.grammar("a").size(1)), b = /** @type {any} */ (C.grammar("b"));
-  const composed = compose("f").part(a).part(b).wire(a.out.v, b.in.v).build();
+  const composed = composedFrom(workbench("f").part(a).part(b).wire(a.out.v, b.in.v).show("state"));
   /** @param {number} n */
   const sized = (n) => /** @type {any} */ (P.grammar("a").size(n)).build();
   return { composed, runtimes: [P.runtime, C.runtime], sized };

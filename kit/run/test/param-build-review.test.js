@@ -6,8 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, RunError, replay } from "../index.js";
 import { run as runProgram, name, data } from "../../define/index.js";
-import { compose } from "../../compose/index.js";
-import { tiny } from "./helpers.js";
+import { workbench } from "../../workbench/index.js";
+import { tiny, composedFrom } from "./helpers.js";
 
 const PARAM = { kind: "decl", args: [name("param"), data({ value: "number", min: "number", max: "number" })], as: "params" };
 const isRefusal = (code) => (e) => e instanceof RunError && e.diagnostics.length === 1 && e.diagnostics[0].code === code;
@@ -26,7 +26,7 @@ function boxed() {
   });
   const g = W.grammar;
   const program = ($) => g("box").param("n", { value: 3, min: 1, max: 9 }).param("speed", { value: 1, min: 0, max: 4 }).size($.n * 2);
-  const c = compose("c").part(g("box").param("speed", { value: 1, min: 0, max: 4 }).size(6)).build({ runtimes: [W.runtime] });
+  const c = composedFrom(workbench("c").part(g("box").param("speed", { value: 1, min: 0, max: 4 }).size(6)).show("state"));
   const composed = { ...c, parts: [{ ...c.parts[0], record: runProgram(program).record }] };
   /** Refuses n = 7 always, and n = 5 unless speed is 2. */
   const build = (_part, values) => {
@@ -90,7 +90,7 @@ function framed() {
   const program = ($) => C.grammar("b").param("level", { value: 0 }).param("other", { value: 1 }).size($.other * 10);
   const a = P.grammar("a"), b = program({ level: 0, other: 1 });
   const runtimes = [P.runtime, C.runtime];
-  const composed0 = compose("w").part(a).part(b).wire(a.out.v, b.param.level).build({ runtimes });
+  const composed0 = composedFrom(workbench("w").part(a).part(b).wire(a.out.v, b.param.level).show("state"));
   const build = (_p, values) => {
     if (values.other === 5 && values.level !== 20) throw new Error("other may be 5 only at level 20");
     return runProgram(program, { values }).record;
@@ -261,7 +261,7 @@ test("review 7: what run.refusal keeps for one param's value does not answer for
   const W = tiny("press", { state: { size: "f64" }, inputs: false, ports: { out: {}, in: {} }, slots: { param: PARAM } },
     { clock: () => ({ tick: 1 / 4 }), init: (r) => ({ size: r.size ?? -1 }), step: (s) => s });
   const program = ($) => W.grammar("ram").param("stroke", { value: 3, min: 1, max: 9 }).param("gap", { value: 2, min: 1, max: 9 }).size($.stroke * 10 + $.gap);
-  const c = compose("c").part(W.grammar("ram").size(32)).build({ runtimes: [W.runtime] });
+  const c = composedFrom(workbench("c").part(W.grammar("ram").size(32)).show("state"));
   const calls = [];
   const build = (_part, values) => { calls.push({ ...values }); if (values.gap === 5) throw new Error("a gap of 5 jams"); return runProgram(program, { values }).record; };
   const composed = { ...c, parts: [{ ...c.parts[0], record: runProgram(program).record }] };
@@ -291,7 +291,7 @@ test("review: after a step, a param wire's input is applied, a host's edit of th
   const program = ($) => C.grammar("b").param("level", { value: 0 }).param("other", { value: 1 }).size($.other * 10);
   const a = P.grammar("a"), b = program({ level: 0, other: 1 });
   const runtimes = [P.runtime, C.runtime];
-  const composed0 = compose("w").part(a).part(b).wire(a.out.v, b.param.level).build({ runtimes });
+  const composed0 = composedFrom(workbench("w").part(a).part(b).wire(a.out.v, b.param.level).show("state"));
   const build = (_p, values) => {
     if (values.other === 7) throw new Error("other may not be 7");
     return runProgram(program, { values }).record;
@@ -351,7 +351,7 @@ test("review: a wire held at a value that does not build asks the build once, an
   const program = ($) => C.grammar("b").param("level", { value: 0 }).param("other", { value: 1 }).size($.level * 10);
   const a = P.grammar("a"), b = program({ level: 0, other: 1 });
   const runtimes = [P.runtime, C.runtime];
-  const composed0 = compose("w").part(a).part(b).wire(a.out.v, b.param.level).build({ runtimes });
+  const composed0 = composedFrom(workbench("w").part(a).part(b).wire(a.out.v, b.param.level).show("state"));
   let asked = 0;
   const build = (_p, values) => {
     if (values.level === 2) { asked++; if (values.other !== 5) throw new Error("level may be 2 only at other 5"); }
@@ -384,7 +384,7 @@ test("review 3: a wire held at a value whose record does not start sets nothing,
   const program = ($) => C.grammar("b").param("level", { value: 0 }).param("other", { value: 1 }).size($.level * 10);
   const a = P.grammar("a"), b = program({ level: 0, other: 1 });
   const runtimes = [P.runtime, C.runtime];
-  const composed0 = compose("w").part(a).part(b).wire(a.out.v, b.param.level).build({ runtimes });
+  const composed0 = composedFrom(workbench("w").part(a).part(b).wire(a.out.v, b.param.level).show("state"));
   let asked = 0;
   const build = (_p, values) => { if (values.level === 2) asked++; return runProgram(program, { values }).record; };
   const composed = { ...composed0, parts: composed0.parts.map((p) => (p.name === "b" ? { ...p, record: build("b", {}) } : p)) };
@@ -428,7 +428,7 @@ test("review: run.refusal keeps the answers of a check that asks about nine full
   const W = tiny("loom", { state: { size: "f64" }, inputs: false, ports: { out: {}, in: {} }, slots: { param: PARAM } },
     { clock: () => ({ tick: 1 / 4 }), init: (r) => ({ size: r.size ?? -1 }), step: (s) => s });
   const program = ($) => W.grammar("frame").param("pitch", { value: 3, min: 0, max: 10000 }).size($.pitch);
-  const c = compose("c").part(W.grammar("frame").size(3)).build({ runtimes: [W.runtime] });
+  const c = composedFrom(workbench("c").part(W.grammar("frame").size(3)).show("state"));
   let calls = 0;
   // one record for every pitch that builds: the test counts the questions the build is asked, not what it builds
   const record = runProgram(program).record;
@@ -458,7 +458,7 @@ test("review 8: a param wire's value is built under what the log applies before 
   const program = ($) => D.grammar("d").param("level", { value: 0 }).param("bore", { value: 0 }).size($.bore * 10);
   const a = G.grammar("a"), b = G.grammar("b"), d = program({ level: 0, bore: 0 });
   const runtimes = [G.runtime, D.runtime];
-  const composed0 = compose("w").part(a).part(b).part(d).wire(a.out.v, d.param.level).wire(b.out.v, d.param.bore).build({ runtimes });
+  const composed0 = composedFrom(workbench("w").part(a).part(b).part(d).wire(a.out.v, d.param.level).wire(b.out.v, d.param.bore).show("state"));
   const build = (_p, values) => { if (values.bore !== values.level) throw new Error("the bore builds only at its own level"); return runProgram(program, { values }).record; };
   const composed = { ...composed0, parts: composed0.parts.map((p) => (p.name === "d" ? { ...p, record: build("d", { level: 0, bore: 0 }) } : p)) };
   const live = createRun(composed, { runtimes, build, checkpointEvery: 0.1 });
@@ -471,7 +471,7 @@ test("review 8: a param wire's value is built under what the log applies before 
   assert.equal(r.ok, true, JSON.stringify(r.diagnostics));
   // what must still be refused: wired the other way round, the bore is made first and is built at the level before
   // it, as the log applies it. It is logged (the level's input may yet come), not applied, and said once per value
-  const other = compose("w").part(a).part(b).part(d).wire(b.out.v, d.param.bore).wire(a.out.v, d.param.level).build({ runtimes });
+  const other = composedFrom(workbench("w").part(a).part(b).part(d).wire(b.out.v, d.param.bore).wire(a.out.v, d.param.level).show("state"));
   const late = createRun({ ...other, parts: other.parts.map((p) => (p.name === "d" ? { ...p, record: build("d", { level: 0, bore: 0 }) } : p)) }, { runtimes, build, checkpointEvery: 0.1 });
   late.runUntil(0.25);
   assert.deepEqual(late.params("d"), { level: 3, bore: 0 }, "no bore was built at the level before it");

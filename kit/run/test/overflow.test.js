@@ -4,31 +4,31 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay, RunError } from "../index.js";
-import { pair } from "./helpers.js";
+import { pair, composedFrom } from "./helpers.js";
 
 /** prod pushes 3 numbered records every 1/4 s; cons steps every 1/2 s and takes at most 2: a bound of 6. */
 const tight = (/** @type {any} */ wire) => pair({ prodClock: { tick: 1 / 4 }, consClock: { tick: 1 / 2 }, per: 3, max: 2, wire });
 
-test("without a policy S116 is an error: compose refuses, its fix offering the policy", () => {
+test("without a policy S116 is an error: the workbench check refuses, its tip offering the policy", () => {
   assert.throws(() => tight(undefined), (/** @type {any} */ e) => {
     assert.deepEqual(e.diagnostics.map((/** @type {any} */ d) => [d.code, d.severity]), [["S116", "error"]]);
-    assert.match(e.diagnostics[0].fix, /overflow: "keepLast"/);
+    assert.match(e.diagnostics[0].tip, /overflow: "keepLast"/);
     return true;
   });
 });
 
 test("with a policy S116 is a warning naming it, and the composition builds", () => {
   for (const overflow of ["keepLast", "keepFirst"]) {
-    const { built, runtimes } = tight({ overflow });
-    const ds = built.check({ runtimes });
-    assert.deepEqual(ds.map((d) => [d.code, d.severity]), [["S116", "warning"]]);
+    const { built } = tight({ overflow });
+    const ds = built.check();
+    assert.deepEqual(ds.map((/** @type {any} */ d) => [d.code, d.severity]), [["S116", "warning"]]);
     assert.match(ds[0].message, new RegExp(`overflow: "${overflow}"`));
-    assert.equal(built.build({ runtimes }).wires[0].overflow, overflow);
+    assert.equal(composedFrom(built).wires[0].overflow, overflow);
   }
 });
 
-test("a policy that is neither keepLast nor keepFirst is S102", () => {
-  assert.throws(() => tight({ overflow: "newest" }), /S102.*overflow is "keepLast"/s);
+test("a policy that is neither keepLast nor keepFirst is B004", () => {
+  assert.throws(() => tight({ overflow: "newest" }), /B004.*'overflow': expected one of "keepLast"/s);
 });
 
 test("keepLast: each step takes the newest records up to the max; the drops are counted and noted once", () => {
@@ -68,7 +68,7 @@ test("a policy run is the same chunked as in one go, and after a rewind", () => 
   assert.deepEqual(chunked.stats().overflow, one.stats().overflow);
 });
 
-test("the run refuses an overflowing wire with no policy (RunError S116), as compose does", () => {
+test("the run refuses an overflowing wire with no policy (RunError S116), as the workbench check does", () => {
   const { composed, runtimes } = tight({ overflow: "keepLast" });
   const bare = { ...composed, wires: composed.wires.map(({ overflow: _, ...w }) => w) };
   assert.throws(() => createRun(bare, { runtimes }), (e) => e instanceof RunError && /S116/.test(e.message));

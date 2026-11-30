@@ -8,8 +8,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, RunError, replay } from "../index.js";
 import { run as runProgram, name, data } from "../../define/index.js";
-import { compose } from "../../compose/index.js";
-import { tiny } from "./helpers.js";
+import { workbench } from "../../workbench/index.js";
+import { tiny, composedFrom } from "./helpers.js";
 
 const PARAM = { kind: "decl", args: [name("param"), data({ value: "number", min: "number", max: "number" })], as: "params" };
 const isRefusal = (code) => (e) => e instanceof RunError && e.diagnostics.length === 1 && e.diagnostics[0].code === code;
@@ -34,7 +34,7 @@ function desk(o = {}) {
   });
   const sheet = ($) => T.grammar("sheet").param("rows", { value: 3, min: 1, max: 99 }).param("gain", { value: 1, min: 0, max: 4 }).size($.rows);
   const pad = ($) => S.grammar("pad").param("voices", { value: 2, min: 1, max: 16 }).size($.voices);
-  const c = compose("desk").part(T.grammar("sheet").param("gain", { value: 1, min: 0, max: 4 }).size(3)).part(S.grammar("pad").size(2)).build({ runtimes: [T.runtime, S.runtime] });
+  const c = composedFrom(workbench("desk").part(T.grammar("sheet").param("gain", { value: 1, min: 0, max: 4 }).size(3)).part(S.grammar("pad").size(2)).show("state"));
   const composed = { ...c, parts: [{ ...c.parts[0], record: runProgram(sheet).record }, { ...c.parts[1], record: runProgram(pad).record }] };
   const calls = [];
   const build = o.build ?? ((part, values) => {
@@ -201,7 +201,7 @@ function wired(first) {
     { clock: () => ({ tick: 1 / 4 }), init: (r) => { if (r.size === 13) throw new Error("13 rows do not start"); return { rows: r.size ?? -1, t: 0 }; }, step: (s) => ({ rows: s.rows, t: s.t + 1 }) });
   const sheet = ($) => T.grammar("sheet").param("rows", { value: 3, min: 1, max: 99 }).size($.rows);
   const a = P.grammar("a"), b = T.grammar("sheet").param("rows", { value: 3, min: 1, max: 99 }).size(3);
-  const c = compose("w").part(a).part(b).wire(a.out.v, b.param.rows).build({ runtimes: [P.runtime, T.runtime] });
+  const c = composedFrom(workbench("w").part(a).part(b).wire(a.out.v, b.param.rows).show("state"));
   const composed = { ...c, parts: c.parts.map((p) => (p.name === "sheet" ? { ...p, record: runProgram(sheet).record } : p)) };
   return { composed, options: { runtimes: [P.runtime, T.runtime], checkpointEvery: 0.25, build: (_p, values) => runProgram(sheet, { values }).record } };
 }

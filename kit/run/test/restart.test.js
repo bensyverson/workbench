@@ -6,15 +6,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay } from "../index.js";
-import { compose } from "../../compose/index.js";
-import { bursts, rightAt, tiny, pair, ticker } from "./helpers.js";
+import { workbench } from "../../workbench/index.js";
+import { bursts, rightAt, tiny, pair, ticker, composedFrom } from "./helpers.js";
 
 /** One tick part (1/4 s) whose step throws once k reaches 3: it stops at T = 3/4, and then no part is due. */
 function lonely() {
   const t = tiny("tk", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: {} } },
     { clock: () => ({ tick: 1 / 4 }), init: () => ({ k: 0 }), step: (/** @type {any} */ s) => { if (s.k >= 3) throw new Error("boom"); return { k: s.k + 1 }; } });
   const runtimes = [t.runtime];
-  const composed = compose("c").part(/** @type {any} */ (t.grammar("tk"))).build({ runtimes });
+  const composed = composedFrom(workbench("c").part(/** @type {any} */ (t.grammar("tk"))).show("state"));
   // at T = 2 the host swaps the package (the same record, a new package key): init reruns, and the part restarts
   const restart = { kind: "rebuild", T: 2, part: "tk", record: composed.parts[0].record, package: { content: "sha256-B" } };
   const opts = { runtimes, packages: [{ name: "tk", content: "sha256-A" }], dev: false };
@@ -53,7 +53,7 @@ test("a fixed init while every other part is demand: the restarted part's instan
     { clock: () => ({ tick: 1 / 4 }), init: () => { if (broken) throw new Error("bad init"); return { k: 0 }; }, step: (/** @type {any} */ s) => ({ k: s.k + 1 }) });
   const d = tiny("dm", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: {} } }, { clock: () => ({ demand: true }), init: () => ({ k: 0 }), step: (/** @type {any} */ s) => ({ k: s.k + 1 }) });
   const runtimes = [t.runtime, d.runtime];
-  const composed = compose("c").part(/** @type {any} */ (t.grammar("tk"))).part(/** @type {any} */ (d.grammar("dm"))).build({ runtimes });
+  const composed = composedFrom(workbench("c").part(/** @type {any} */ (t.grammar("tk"))).part(/** @type {any} */ (d.grammar("dm"))).show("state"));
   const fix = { kind: "rebuild", T: 1.1, part: "tk", record: composed.parts[0].record, package: { content: "sha256-B" } };
   const opts = { runtimes, packages: [{ name: "tk", content: "sha256-A" }], dev: false };
   broken = true;
@@ -185,10 +185,10 @@ function restartWith(/** @type {boolean} */ slow) {
     { clock: () => ({ tick: 1 / 8 }), init: () => ({ k: 0 }), step: (/** @type {any} */ s, /** @type {any} */ c) => { if (s.k >= 3 && c.record.params?.v?.value !== 2) throw new Error("boom"); return { k: s.k + 1 }; } });
   const x = ticker("slow", { tick: 1 });
   const runtimes = [t.runtime, x.runtime];
-  let c = compose("c").part(/** @type {any} */ (t.grammar("tk")));
+  let c = workbench("c").part(/** @type {any} */ (t.grammar("tk")));
   if (slow) c = c.part(x.part);
-  const composed = c.build({ runtimes });
-  const fixed = compose("c").part(/** @type {any} */ (t.grammar("tk")).param("v", { value: 2 })).build({ runtimes }).parts[0].record;
+  const composed = composedFrom(c.show("state"));
+  const fixed = composedFrom(workbench("c").part(/** @type {any} */ (t.grammar("tk")).param("v", { value: 2 })).show("state")).parts[0].record;
   const fix = { kind: "rebuild", T: 1.01, part: "tk", record: fixed };
   return { composed, runtimes, fix };
 }
@@ -223,7 +223,7 @@ test("R2 on a display run whose frame part waits on a frame not yet logged: an i
   const { composed: c0, runtimes: r0, fix } = restartWith(true);
   const fp = tiny("fp", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: {} } }, { clock: () => ({ frame: true }), init: () => ({ k: 0 }), step: (/** @type {any} */ s) => ({ k: s.k + 1 }) });
   const runtimes = [...r0, fp.runtime];
-  const composed = { ...c0, parts: [...c0.parts, compose("x").part(/** @type {any} */ (fp.grammar("fp"))).build({ runtimes: [fp.runtime] }).parts[0]] };
+  const composed = { ...c0, parts: [...c0.parts, composedFrom(workbench("x").part(/** @type {any} */ (fp.grammar("fp"))).show("state")).parts[0]] };
   const run = createRun(composed, { runtimes, frames: "display", dev: false, inputs: [fix] });
   run.advance(2.5); // from the log alone: no frame logged after T = 0, so fp waits; the 1 s ticker still runs
   assert.deepEqual(run.builds[0].boundary, { after: "1", before: "101/100" });
@@ -234,7 +234,7 @@ test("step() with no part due and none restarted applies the whole log and retur
   const t = tiny("tk", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: { x: { seam: "Event<{ v: f64 = 0 }>", note: "n" } } } },
     { clock: () => ({ tick: 1 / 4 }), events: { in: { x: 8 } }, init: () => { throw new Error("bad init"); }, step: (/** @type {any} */ s) => ({ k: s.k + 1 }) });
   const runtimes = [t.runtime];
-  const composed = compose("c").part(/** @type {any} */ (t.grammar("tk"))).build({ runtimes });
+  const composed = composedFrom(workbench("c").part(/** @type {any} */ (t.grammar("tk"))).show("state"));
   const run = createRun(composed, { runtimes, dev: false, inputs: [{ kind: "in", T: 50, part: "tk", name: "x", value: {} }] });
   assert.equal(run.step(), null);
   assert.equal(run.seconds, 50);

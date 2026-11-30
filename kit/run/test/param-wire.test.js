@@ -6,8 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay, RunError } from "../index.js";
 import { run as runProgram } from "../../define/index.js";
-import { compose } from "../../compose/index.js";
-import { tiny } from "./helpers.js";
+import { workbench } from "../../workbench/index.js";
+import { tiny, composedFrom } from "./helpers.js";
 
 /**
  * A producer `a` (every 1/10 s, its output `v` counting up to `top`) and a consumer `b` whose `size` is built from
@@ -25,7 +25,7 @@ function wired(o = {}) {
   const program = (/** @type {any} */ $) => /** @type {any} */ (C.grammar("b").param("level", { value: 0 }).size($.level * 10));
   const a = /** @type {any} */ (P.grammar("a")), b = program({ level: 0 });
   const runtimes = [P.runtime, C.runtime];
-  const composed = compose("w").part(a).part(b).wire(a.out.v, b.param.level).build({ runtimes });
+  const composed = composedFrom(workbench("w").part(a).part(b).wire(a.out.v, b.param.level).show("state"));
   /** b's record as the host builds it, with its build-time reads. @param {Record<string, unknown>} [values] */
   const build = (values = {}) => {
     const r = /** @type {Record<string, any>} */ (runProgram(program, { values }).record);
@@ -226,7 +226,7 @@ test("a rebuild whose record changes a param's default, or adds a param, reaches
     step: (/** @type {any} */ _s, /** @type {any} */ c) => ({ speed: c.params.speed ?? -1, extra: c.params.extra ?? -1, fixed: c.params.fixed ?? -1 }),
   });
   const p0 = /** @type {any} */ (L.grammar("p").param("speed", { value: 1 }).param("fixed", { value: 1 }));
-  const composed = compose("w").part(p0).build({ runtimes: [L.runtime] });
+  const composed = composedFrom(workbench("w").part(p0).show("state"));
   const defaultOnly = /** @type {any} */ (L.grammar("p").param("speed", { value: 5 }).param("fixed", { value: 5 })).build();
   const added = /** @type {any} */ (L.grammar("p").param("speed", { value: 6 }).param("fixed", { value: 6 }).param("extra", { value: 7 })).build();
   const run = createRun(composed, {
@@ -251,7 +251,7 @@ test("a param input keeps its value over a rebuild's default, and a rewind past 
     init: (/** @type {any} */ _r, /** @type {any} */ c) => ({ speed: c.params.speed }),
     step: (/** @type {any} */ _s, /** @type {any} */ c) => ({ speed: c.params.speed }),
   });
-  const composed = compose("w").part(/** @type {any} */ (L.grammar("p").param("speed", { value: 1 }))).build({ runtimes: [L.runtime] });
+  const composed = composedFrom(workbench("w").part(/** @type {any} */ (L.grammar("p").param("speed", { value: 1 }))).show("state"));
   const moved = /** @type {any} */ (L.grammar("p").param("speed", { value: 6 })).build();
   const run = createRun(composed, { runtimes: [L.runtime], checkpointEvery: 0.1, inputs: [{ kind: "param", T: 0.25, part: "p", name: "speed", value: 3 }] });
   run.runUntil(0.3);
@@ -296,7 +296,7 @@ test("a host's build-time edit of a part a wire also sets is refused when it is 
   const program = (/** @type {any} */ $) => /** @type {any} */ (C.grammar("b").param("level", { value: 0 }).param("other", { value: 1 }).size($.other * 10));
   const a = /** @type {any} */ (P.grammar("a")), b = program({ level: 0, other: 1 });
   const runtimes = [P.runtime, C.runtime];
-  const composed0 = compose("w").part(a).part(b).wire(a.out.v, b.param.level).build({ runtimes });
+  const composed0 = composedFrom(workbench("w").part(a).part(b).wire(a.out.v, b.param.level).show("state"));
   const build = (/** @type {string} */ _p, /** @type {Record<string, unknown>} */ values) => {
     if (values.other === 5 && values.level !== 1) throw new Error("other may be 5 only at level 1");
     return /** @type {Record<string, any>} */ (runProgram(program, { values }).record);

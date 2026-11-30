@@ -1,10 +1,10 @@
-// Values crossing a wire, as kit/compose planned them: the producer's record fields renamed (data only; for a list of
+// Values crossing a wire, as the workbench check planned them: the producer's record fields renamed (data only; for a list of
 // records, each item's), the fields the consumer does not take dropped by path (`keep`, `inner.x`, `pts[].x`, a
 // list's `[].k`), then each tagged leaf converted along its frame path. A conversion's `field` and a dropped path
 // name the consumer's fields, after the rename, so the rename comes first. A point converts by scale and offset per
 // axis (a point1 is one number), a vector (or a rate of one) by scale, a quantity by its one magnitude.
 
-/** @import { Conversion } from "../compose/compose.js" */
+/** @import { Conversion } from "../workbench/types.js" */
 
 /**
  * One leaf converted. @param {unknown} v @param {Conversion} c @returns {unknown}
@@ -56,14 +56,14 @@ function dropAt(v, path) {
  * One value or record carried across a wire: renamed, dropped, converted, then filled: each field the producer's
  * record lacks and the consumer declares a default for gets that default (already in the consumer's frame, so after
  * the conversions), in a copy per record. The plan decided statically that the producer's seam lacks the field, so
- * the default replaces whatever a runtime pushed under that name. A wire constant (`set`, the glue's literal for a
+ * the default replaces whatever a runtime pushed under that name. A wire constant (`set`, the workbench's literal for a
  * field the producer's seam lacks) is given the same way. The wire never computes a value.
  * @param {unknown} v @param {{ rename: Record<string, string>, dropped: string[], convert: Conversion[], fill?: Record<string, unknown>, set?: Record<string, unknown> }} wire
  * @returns {unknown}
  */
 export function carry(v, wire) {
   let out = Object.keys(wire.rename).length ? renamed(v, wire.rename) : v;
-  // kit/compose lists dropped fields by their paths after the rename
+  // the plan lists dropped fields by their paths after the rename
   for (const d of wire.dropped) out = dropAt(out, segments(d));
   for (const c of wire.convert) out = convertAt(out, segments(c.field), c);
   if ((wire.fill || wire.set) && out !== null && typeof out === "object" && !Array.isArray(out)) {

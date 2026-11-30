@@ -3,9 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun } from "../index.js";
-import { compose } from "../../compose/index.js";
+import { workbench } from "../../workbench/index.js";
 import { defineRuntime } from "../../define/index.js";
 import { board } from "../../define/fixtures/families.js";
+import { composedFrom } from "./helpers.js";
 
 // A part's key is its record in canonical form, which sorts a by-name slot's keys, so a rebuild that only reorders
 // declarations is "the same build": the run keeps the compiled record, and a declared output (and the members'
@@ -14,7 +15,7 @@ test("a rebuild that reorders declarations leaves a declared output as the recor
   const Board = board();
   const runtimes = [defineRuntime(Board, { clock: () => ({ tick: 1 / 4 }), init: () => ({ t: 0, level: 0 }), step: (/** @type {any} */ s) => s, events: { in: { stomp: 8, reset: 1 } } })];
   const make = (/** @type {string[]} */ names) => names.reduce((b, n) => /** @type {any} */ (b).pedal(n, { travel: 1 }), /** @type {any} */ (Board("feet")));
-  const composed = compose("w").part(make(["a", "b"])).build({ runtimes });
+  const composed = composedFrom(workbench("w").part(make(["a", "b"])).show("state"));
   const run = createRun(composed, { runtimes });
   run.input({ kind: "rebuild", part: "feet", T: 0.25, record: make(["b", "a"]).build() });
   run.runUntil(0.5);

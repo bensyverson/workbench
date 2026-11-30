@@ -1,15 +1,15 @@
 // @ts-nocheck: handles and builder chains are generated, which TypeScript cannot see.
-// The run reads its clock source from the composed record's `clock` (kit/compose's clock.js; the view contract draft,
+// The run reads its clock source from the composed record's `clock` (kit/workbench's clock.js; the view contract draft,
 // "Clocks") and infers nothing: "display" is a run a display's frames may drive, "none" one that steps only when an
 // input arrives, where no frame is ever logged and the real-time driver moves nothing. A record with no clock is one
-// kit/compose would not have built (N007); a part that must tick in a run with no clock is N016. The serve-beyond
-// case is a timeless glue of a lens and a camera, two packages with nothing to animate.
+// the workbench check would not have built (N007); a part that must tick in a run with no clock is N016. The serve-beyond
+// case is a timeless workbench of a lens and a camera, two packages with nothing to animate.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, createDriver, replay, RunError, RUN_CODES } from "../index.js";
-import { compose, CLOCKS } from "../../compose/index.js";
-import { name, data } from "../../define/index.js";
-import { tiny, ticker } from "./helpers.js";
+import { workbench, CLOCKS } from "../../workbench/index.js";
+import { name, data, defineRuntime } from "../../define/index.js";
+import { tiny, ticker, composedFrom } from "./helpers.js";
 
 const D = { demand: true };
 const PARAM = { kind: "decl", args: [name("param"), data({ value: "number", min: "number", max: "number" })], as: "params" };
@@ -23,11 +23,13 @@ function bench(clock, lensClock = (r) => ((r.size ?? 0) > 100 ? { tick: 1 / 30 }
   const C = tiny("camera", { state: { f: "f64", n: "f64" }, ports: { in: { f: { seam: "f64", default: 0 } } } }, { clock: () => D, init: () => ({ f: 0, n: 0 }), step: (s, c) => ({ f: c.inputs.f, n: s.n + 1 }) });
   const mk = (size) => L.grammar("lens").size(size).param("focal", { value: 50, min: 1, max: 500 });
   const lens = mk(35), camera = C.grammar("camera");
-  let c = compose("still").part(lens).part(camera).wire(lens.out.f, camera.in.f);
+  let c = workbench("still").part(lens).part(camera).wire(lens.out.f, camera.in.f);
   if (clock !== undefined) c = c.clock(clock);
   const runtimes = [L.runtime, C.runtime];
-  // built without the runtimes, so a contradiction reaches the run (compose's S123 needs them)
-  const composed = c.build();
+  // the check reads the runtime registered last, so a quiet lens is registered while the record is built, and a
+  // contradiction reaches the run (the check's S123 would stop it first)
+  defineRuntime(L.grammar, { clock: () => D, init: L.runtime.init, step: L.runtime.step });
+  const composed = composedFrom(c.show("state"));
   return { composed, runtimes, mk, make: (o = {}) => createRun(composed, { runtimes, ...o }) };
 }
 const focal = (value, T) => ({ kind: "param", part: "lens", name: "focal", value, ...(T === undefined ? {} : { T }) });
@@ -38,7 +40,7 @@ test("run.clock is the composed record's: display for a glue that declares none,
   assert.equal(bench("none").make().clock, CLOCKS.none);
 });
 
-test("N007: a composed record with no clock, or one that is no clock source, is not one kit/compose built", () => {
+test("N007: a composed record with no clock, or one that is no clock source, is not one the workbench check built", () => {
   const b = bench();
   for (const clock of [undefined, "audio", "frames", null, 60]) {
     const { clock: _, ...rest } = b.composed;
@@ -169,7 +171,7 @@ test("a display run of demand parts is unchanged: runUntil on frames \"display\"
   run.runUntil(0.1);
   assert.ok(run.log.inputs.filter((i) => i.kind === "frame").length >= 5);
   const beat = ticker("beat", { tick: 1 / 4 });
-  const only = createRun(compose("mix").part(beat.part).build({ runtimes: [beat.runtime] }), { runtimes: [beat.runtime] });
+  const only = createRun(composedFrom(workbench("mix").part(beat.part).show("state")), { runtimes: [beat.runtime] });
   only.runUntil(0.5);
   assert.deepEqual(Ts(only), ["0", "1/4", "1/2"]);
 });

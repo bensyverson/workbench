@@ -1,20 +1,20 @@
-// The run's frame plan (kit/compose README, "An anchored edge" ▸ "How kit/run sees a rebuilt extent"; Ben's ruling,
+// The run's frame plan (kit/workbench README, "Edges"; Ben's ruling,
 // 2026-11-27). Each wire's conversions start as the composed record planned them; after a rebuild that changes a
-// part's record, kit/compose's replan plans them again from the composed record's `frames`, with each Dialect's
+// part's record, kit/workbench's replan plans them again from the composed record's `frames`, with each Dialect's
 // edges(record) and each "fit" or anchored edge computed for the records now in force. A trial plan is made before the
 // rebuild commits, so one that fails fails the rebuild; one that succeeds applies to every run wire at once. An Event record already queued was converted when it crossed (delivery.js), so it keeps its conversion.
 // The plan is a function of the records in force, so a checkpoint keeps it and a rewind restores it.
 
-import { replan } from "../compose/replan.js";
+import { replan } from "../workbench/replan.js";
 import { sameEdge } from "../seam/index.js";
 
-/** @import { Composed, Conversion } from "../compose/compose.js" */
+/** @import { Composed, Conversion } from "../workbench/types.js" */
 /** @import { Edge, GraphEdge } from "../seam/frames.js" */
 /** @import { Part } from "./part.js" */
 /** @import { Compiled } from "./compile.js" */
 /** @import { Wire } from "./wires.js" */
 
-/** The conversions of every composed wire, by its index in the record, and the graph edges and glue edges that gave them (null until first needed). @typedef {{ convert: Conversion[][], frames: Edge[] | null, edges: GraphEdge[] | null }} Plan */
+/** The conversions of every composed wire, by its index in the record, and the graph edges and workbench edges that gave them (null until first needed). @typedef {{ convert: Conversion[][], frames: Edge[] | null, edges: GraphEdge[] | null }} Plan */
 /** An edge a re-plan moved: its two frames (`<part>.<frame>`) and its numbers before and after (null: it was not there). @typedef {{ from: string, to: string, before: Edge | null, after: Edge | null }} Moved */
 
 /**
@@ -61,7 +61,7 @@ export function createPlanner(composed, byName, wires) {
     save: () => current,
     /** @param {Plan} plan */
     restore: (plan) => apply(plan),
-    /** The composed record in force: each stepping part's record now, each wire's conversions and each glue edge as last planned. @returns {Composed} */
+    /** The composed record in force: each stepping part's record now, each wire's conversions and each workbench edge as last planned. @returns {Composed} */
     composed() {
       return {
         ...composed,

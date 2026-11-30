@@ -9,9 +9,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay, RunError } from "../index.js";
-import { compose, page } from "../../compose/index.js";
+import { workbench, page } from "../../workbench/index.js";
 import { defineDialect, defineGrammar, defineRuntime, exact, list, vector, name, data, lambda } from "../../define/index.js";
-import { tiny, ticker, controlsOf } from "./helpers.js";
+import { tiny, ticker, controlsOf, composedFrom } from "./helpers.js";
 
 const PARAM = { kind: "decl", args: [name("param"), data({ value: "number", min: "number", max: "number" })], as: "params" };
 const marks = (run) => run.hashes.map((h) => `${h.T} ${h.hash}`);
@@ -86,9 +86,9 @@ function desk(reads) {
   const mix = mixer.grammar("mix").param("gain", { value: 1, min: 0, max: 100 }).k("() => boost(1)");
   const vu = meter.grammar("vu");
   const runtimes = [mixer.runtime, meter.runtime, osc.runtime];
-  let c = compose("desk").part(vu).part(mix);
+  let c = workbench("desk").part(vu).part(mix);
   if (reads === "input") { const lfo = osc.grammar("lfo"); c = c.part(lfo).wire(lfo.out.v, mix.in.drive); }
-  const composed = c.wire(mix.out.level, vu.in.level, { delay: true }).build({ runtimes });
+  const composed = composedFrom(c.wire(mix.out.level, vu.in.level, { delay: true }).show("state"));
   const inputs = reads === "param" ? [{ kind: "param", T: 0.3, part: "mix", name: "gain", value: 2 }, { kind: "param", T: 0.8, part: "mix", name: "gain", value: 5 }] : [];
   return { composed, runtimes, inputs };
 }
@@ -141,7 +141,7 @@ test("a global the runtime sets on ctx.globals in its init or step does not outl
     ports: { in: {}, out: { level: { seam: "f64", from: (s) => tuned(s.x) } } },
   }, { clock: () => ({ tick: 1 / 4 }), init: (r, c) => { c.globals.tuning = { v: 100 }; return { x: 1 }; }, step: (s, c) => { c.globals.tuning = { v: 1000 + s.x }; return { x: s.x + 1 }; } });
   const g = gauge.grammar("g").k("() => tuned(1)");
-  const composed = compose("gauge").part(g).build({ runtimes: [gauge.runtime] });
+  const composed = composedFrom(workbench("gauge").part(g).show("state"));
   const run = createRun(composed, { runtimes: [gauge.runtime] });
   assert.throws(() => run.output("g", "level"), /the global 'tuning' has no value in this step/, "after init");
   run.runUntil(0.5);
@@ -184,7 +184,7 @@ function pianoRoll() {
   const t = transport.grammar("clock").size(16), r = roll.grammar("keys").param("zoom", { value: 1, min: 0, max: 8 });
   const marksPart = (div) => ruler.grammar("marks").param("div", { value: div, min: 1, max: 16 });
   const runtimes = [transport.runtime, roll.runtime, ruler.runtime];
-  const composed = compose("piano-roll").part(t).part(r).part(marksPart(4)).frame(t.frame.beat, r.frame.px, { scale: [10, 96], anchor: "max" }).wire(t.out.head, r.in.head).build({ runtimes });
+  const composed = composedFrom(workbench("piano-roll").part(t).part(r).part(marksPart(4)).edge(t.frame.beat, r.frame.px, { scale: [10, 96], anchor: "max" }).wire(t.out.head, r.in.head).show("state"));
   return { composed, runtimes, longer: transport.grammar("clock").size(24).build(), finer: marksPart(8).build() };
 }
 
@@ -228,9 +228,8 @@ function routed() {
   const b = drone.grammar("pointer").param("pointer", { value: 3, min: 0, max: 8 });
   const runtimes = [router.runtime, voice.runtime, drone.runtime];
   const packages = controlsOf(voice, { pointer: { kind: "number", min: 0, max: 9, value: 0 } });
-  const composed = compose("routed").part(mux).part(a).part(b)
-    .wire(mux.out.note, a.in.note, { delay: true }).wire(mux.out.note, b.in.note, { overflow: "keepLast" }).wire(mux.out.count, b.in.count).wire(page.out.pointer, a.in.pointer)
-    .build({ runtimes, packages });
+  const composed = composedFrom(workbench("routed").part(mux).part(a).part(b)
+    .wire(mux.out.note, a.in.note, { delay: true }).wire(mux.out.note, b.in.note, { overflow: "keepLast" }).wire(mux.out.count, b.in.count).wire(page.out.pointer, a.in.pointer).show("state"));
   return { composed, runtimes, packages };
 }
 const played = (T, value) => ({ kind: "control", T, part: "page", name: "pointer", value: { value } });
@@ -261,7 +260,7 @@ test("a router and two instruments named layer and pointer, with params and a Co
 
 test("a Dialect named layer is a stepping part: only a part entry's `layer` field is refused (the test of this went with the stacking part's)", () => {
   const t = tiny("layer", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: {} } }, { clock: () => ({ tick: 1 / 4 }), init: () => ({ k: 0 }), step: (s) => ({ k: s.k + 1 }) });
-  const composed = compose("named").part(t.grammar("pointer")).build({ runtimes: [t.runtime] });
+  const composed = composedFrom(workbench("named").part(t.grammar("pointer")).show("state"));
   assert.equal(composed.parts[0].dialect, "layer");
   const run = createRun(composed, { runtimes: [t.runtime] }).runUntil(1);
   assert.equal(run.state("pointer").k, 5);
@@ -301,7 +300,7 @@ test("a demand part beside a ticking one is passed over at every tick that chang
   const beat = ticker("beat", { tick: 1 / 8 });
   const a = src.grammar("a"), b = idle.grammar("b").param("trim", { value: 1, min: 0, max: 8 });
   const runtimes = [idle.runtime, src.runtime, beat.runtime];
-  const composed = compose("idle").part(a).part(b).part(beat.part).wire(a.out.v, b.in.level).build({ runtimes });
+  const composed = composedFrom(workbench("idle").part(a).part(b).part(beat.part).wire(a.out.v, b.in.level).show("state"));
   // a param input that sets the value the param already holds changes nothing, and wakes nothing
   const inputs = [{ kind: "param", T: 0.3, part: "b", name: "trim", value: 1 }, { kind: "param", T: 1.6, part: "b", name: "trim", value: 2 }];
   const run = rewindsAgree(composed, { runtimes }, inputs, 2, [0, 0.3, 0.45, 1, 1.1, 1.7]);
@@ -321,7 +320,7 @@ test("a delayed value wire reads its producer's state as the instant began, thou
     { clock: () => ({ tick: 1 / 4 }), init: () => ({ was: [], now: [] }), step: (s, c) => ({ was: [...s.was, c.inputs.was], now: [...s.now, c.inputs.now] }) });
   const a = src.grammar("count"), b = tap.grammar("scope");
   const runtimes = [src.runtime, tap.runtime];
-  const composed = compose("scope").part(a).part(b).wire(a.out.v, b.in.was, { delay: true }).wire(a.out.v, b.in.now).build({ runtimes });
+  const composed = composedFrom(workbench("scope").part(a).part(b).wire(a.out.v, b.in.was, { delay: true }).wire(a.out.v, b.in.now).show("state"));
   const run = rewindsAgree(composed, { runtimes }, [], 1, [0, 0.25, 0.6]);
   assert.deepEqual(run.state("scope"), { was: [0, 1, 2, 3, 4], now: [1, 2, 3, 4, 5] });
 });

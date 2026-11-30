@@ -4,9 +4,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay, RUN_CODES } from "../index.js";
-import { compose, callGlue } from "../../compose/index.js";
-import { defineRuntime, list } from "../../define/index.js";
+import { workbench, composedOf } from "../../workbench/index.js";
+import { defineRuntime, list, run as runFile } from "../../define/index.js";
 import { bell, board, rack, sender, layout, typeface } from "../../define/fixtures/families.js";
+import { composedFrom } from "./helpers.js";
 
 const demand = () => ({ demand: true });
 const tick = (/** @type {number} */ s) => () => ({ tick: s });
@@ -36,11 +37,11 @@ function routed(push, o = {}) {
     const low = /** @type {any} */ (Bell("low"));
     const feet = /** @type {any} */ (Board("feet")).pedal("up", { travel: 1 });
     const r = /** @type {any} */ (Router("r")).instrument(low).instrument(feet).route("one", low.in.ring).route("two", feet.in.stomp.up);
-    return compose("w").part(r).part(low).part(feet).wireEach(r.out.send);
+    return workbench("w").part(r).part(low).part(feet).wireEach(r.out.send).show("state");
   };
-  const { composition, diagnostics } = callGlue(file);
+  const { record, diagnostics } = runFile(file);
   assert.deepEqual(diagnostics, []);
-  const composed = composition.build({ runtimes });
+  const composed = composedOf(/** @type {Record<string, any>} */ (record)).composed;
   return { composed, runtimes, run: (/** @type {any} */ more = {}) => createRun(composed, { runtimes, ...more }) };
 }
 
@@ -136,7 +137,7 @@ function racked(/** @type {{ channels?: string[], wired?: string, slow?: number 
     defineRuntime(Meter, { clock: tick(o.slow ?? 1), init: () => ({ got: [] }), step: (/** @type {any} */ s, /** @type {any} */ ctx) => keep(s, ...ctx.inputs.peak), events: { in: { peak: 100 } } }),
   ];
   const drums = make(o.channels ?? ["kick", "hat"]), meter = /** @type {any} */ (Meter("vu"));
-  const composed = compose("w").part(drums).part(meter).wire(drums.out.peak[o.wired ?? "kick"], meter.in.peak).build({ runtimes });
+  const composed = composedFrom(workbench("w").part(drums).part(meter).wire(drums.out.peak[o.wired ?? "kick"], meter.in.peak).show("state"));
   return { composed, runtimes, rebuild: (/** @type {string[]} */ channels, /** @type {number} */ T) => ({ kind: "rebuild", part: "drums", T, record: make(channels).build() }) };
 }
 
@@ -245,7 +246,7 @@ test("a rebuild that adds a required input member no wire feeds fails with S113"
     defineRuntime(Layout, { clock: tick(1 / 4), init: () => ({ got: [] }), step: (/** @type {any} */ s) => s, events: { in: { glyphs: 4 } } }),
   ];
   const one = sheet(serif);
-  const composed = compose("book").part(serif).part(one).wire(serif.out.height, one.in.height.serif).build({ runtimes });
+  const composed = composedFrom(workbench("book").part(serif).part(one).wire(serif.out.height, one.in.height.serif).show("state"));
   const run = createRun(composed, { runtimes });
   run.input({ kind: "rebuild", part: "sheet", T: 0.5, record: sheet(serif, mono).build() });
   run.runUntil(1);
@@ -262,8 +263,8 @@ test("a declared output reaches a value input with no step of its producer, even
     defineRuntime(Face, { clock: demand, init: () => { throw new Error("never"); }, step: (/** @type {any} */ s) => s, events: { out: { glyph: 1 } } }),
     defineRuntime(Layout, { clock: tick(1 / 4), init: () => ({ got: [] }), step: (/** @type {any} */ s, /** @type {any} */ ctx) => keep(s, { height: ctx.inputs.height, glyphs: ctx.inputs.glyphs }), events: { in: { glyphs: 4 } } }),
   ];
-  const composed = compose("book").part(serif).part(mono).part(sheet)
-    .wire(serif.out.height, sheet.in.height.serif).wire(mono.out.height, sheet.in.height.mono).build({ runtimes });
+  const composed = composedFrom(workbench("book").part(serif).part(mono).part(sheet)
+    .wire(serif.out.height, sheet.in.height.serif).wire(mono.out.height, sheet.in.height.mono).show("state"));
   const run = createRun(composed, { runtimes });
   assert.equal(run.output("serif", "height"), 7);
   run.runUntil(0);
@@ -283,7 +284,7 @@ test("a declared output is read from the record in force after its producer's re
     defineRuntime(Face, { clock: demand, init: () => ({ t: 0, level: 0 }), step: (/** @type {any} */ s) => s, events: { out: { glyph: 1 } } }),
     defineRuntime(Layout, { clock: tick(1 / 4), init: () => ({ got: [] }), step: (/** @type {any} */ s, /** @type {any} */ ctx) => keep(s, ctx.inputs.height), events: { in: { glyphs: 4 } } }),
   ];
-  const composed = compose("book").part(serif).part(sheet).wire(serif.out.height, sheet.in.height.serif).build({ runtimes });
+  const composed = composedFrom(workbench("book").part(serif).part(sheet).wire(serif.out.height, sheet.in.height.serif).show("state"));
   const run = createRun(composed, { runtimes });
   run.input({ kind: "rebuild", part: "serif", T: 0.5, record: /** @type {any} */ (Face("serif")).xheight(9).build() });
   run.runUntil(0.5);
@@ -297,9 +298,9 @@ test("a member of an each output family and a member of an input family are wire
   const sheet = /** @type {any} */ (Layout("sheet")).face(serif).face(mono);
   const glyphs = (/** @type {number} */ code) => defineRuntime(Face, { clock: tick(1 / 8), init: () => ({ t: 0, level: 0 }), step: (/** @type {any} */ s, /** @type {any} */ ctx) => { if (s.t === 0) ctx.events.glyph.push({ code: ctx.part === "serif" ? code : code + 1 }); return { t: 1, level: 0 }; }, events: { out: { glyph: 1 } } });
   const runtimes = [glyphs(65), defineRuntime(Layout, { clock: demand, init: () => ({ got: [] }), step: (/** @type {any} */ s, /** @type {any} */ ctx) => keep(s, ctx.inputs.glyphs), events: { in: { glyphs: 4 } } })];
-  const composed = compose("book").part(serif).part(mono).part(sheet)
+  const composed = composedFrom(workbench("book").part(serif).part(mono).part(sheet)
     .wire(serif.out.height, sheet.in.height.serif).wire(mono.out.height, sheet.in.height.mono)
-    .wire(serif.out.glyph, sheet.in.glyphs.serif).wire(mono.out.glyph, sheet.in.glyphs.mono).build({ runtimes });
+    .wire(serif.out.glyph, sheet.in.glyphs.serif).wire(mono.out.glyph, sheet.in.glyphs.mono).show("state"));
   const run = createRun(composed, { runtimes });
   run.runUntil(0);
   assert.deepEqual(got(run, "sheet").at(-1), { serif: [{ code: 65, advance: 1 }], mono: [{ code: 66, advance: 1 }] });
@@ -313,9 +314,9 @@ test("a half-composed workbench runs: an uncovered or left member is pushed and 
   ];
   const low = /** @type {any} */ (Bell("low")), high = /** @type {any} */ (Bell("high"));
   const r = /** @type {any} */ (Router("r")).instrument(low).instrument(high).route("one", low.in.ring).route("two", high.in.ring);
-  const c = compose("w").part(r).part(low).wire(r.out.send.low.ring, low.in.ring);
-  assert.deepEqual(c.check({ runtimes }).map((/** @type {any} */ d) => d.code), ["S126"]);
-  const run = createRun(c.build({ runtimes }), { runtimes });
+  const c = workbench("w").part(r).part(low).wire(r.out.send.low.ring, low.in.ring).show("state");
+  assert.deepEqual(c.check().map((/** @type {any} */ d) => d.code), ["S126"]);
+  const run = createRun(composedFrom(c), { runtimes });
   run.runUntil(0);
   // the member whose instrument is no part is warned of (N019), once; nothing else is said
   assert.deepEqual(run.diagnostics.map((/** @type {any} */ d) => [d.code, d.severity, d.member]), [["N019", "warning", "high.ring"]]);
@@ -330,7 +331,7 @@ test("a step that replaces a family with some of its members pushes nothing for 
   ];
   const low = /** @type {any} */ (Bell("low")), high = /** @type {any} */ (Bell("high"));
   const r = /** @type {any} */ (Router("r")).instrument(low).instrument(high).route("one", low.in.ring).route("two", high.in.ring);
-  const composed = compose("w").part(r).part(low).part(high).wireEach(r.out.send).build({ runtimes });
+  const composed = composedFrom(workbench("w").part(r).part(low).part(high).wireEach(r.out.send).show("state"));
   const run = createRun(composed, { runtimes });
   run.runUntil(0.5);
   assert.deepEqual(run.diagnostics, []);
@@ -342,7 +343,7 @@ test("an Event input member a rebuild adds reads the same $rev as the members th
   const Rack = rack(KEPT);
   const make = (/** @type {string[]} */ channels) => channels.reduce((b, c) => /** @type {any} */ (b).channel(c), /** @type {any} */ (Rack("drums")));
   const runtimes = [defineRuntime(Rack, { clock: tick(1 / 4), init: () => ({ got: [] }), step: (/** @type {any} */ s, /** @type {any} */ ctx) => keep(s, ctx.inputs.$rev.cue), events: { out: { peak: 1 }, in: { cue: 8 } } })];
-  const composed = compose("w").part(make(["kick"])).build({ runtimes });
+  const composed = composedFrom(workbench("w").part(make(["kick"])).show("state"));
   const run = createRun(composed, { runtimes, checkpointEvery: 0.25 });
   const add = () => run.input({ kind: "rebuild", part: "drums", T: 0.5, record: make(["kick", "tom"]).build() });
   add();

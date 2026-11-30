@@ -6,15 +6,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay } from "../index.js";
-import { compose } from "../../compose/index.js";
-import { mazeKit, CORRIDOR, STEER, rightAt, tiny } from "./helpers.js";
+import { workbench } from "../../workbench/index.js";
+import { mazeKit, CORRIDOR, STEER, rightAt, tiny, composedFrom } from "./helpers.js";
 
 const DEMAND = { demand: true };
 const Ts = (run) => run.hashes.map((h) => h.T);
 
 test("a demand-only display run with its frames logged ahead reads each frame's stamp a bounded number of times", () => {
   const M = mazeKit({ clock: () => DEMAND });
-  const composed = compose("solo").part(M.grammar("level").grid(CORRIDOR).control(STEER)).build({ runtimes: [M.runtime] });
+  const composed = composedFrom(workbench("solo").part(M.grammar("level").grid(CORRIDOR).control(STEER)).show("state"));
   const N = 3000;
   let reads = 0;
   // a frame's stamp as a rational whose every read is counted: the run keeps the object it is given
@@ -36,7 +36,7 @@ function fragile() {
   const t = tiny("frag", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: { e: { seam: "Event<{ n: f64 }>" } } } },
     { clock: () => DEMAND, events: { in: { e: 4 } }, init: () => ({ k: 0 }), step: (s, c) => { if (c.params.ok === 0 && s.k >= 2) throw new Error("boom"); return { k: s.k + c.inputs.e.length }; } });
   const runtimes = [t.runtime];
-  const composed = compose("f").part(t.grammar("fr").param("ok", { value: 0 })).build({ runtimes });
+  const composed = composedFrom(workbench("f").part(t.grammar("fr").param("ok", { value: 0 })).show("state"));
   const at = (T) => ({ kind: "in", T, part: "fr", name: "e", value: { n: 1 } });
   const fix = { kind: "rebuild", T: 0.45, part: "fr", record: { ...composed.parts[0].record, params: { ok: { value: 1 } } }, package: { content: "sha256-B" } };
   return { composed, runtimes, at, fix, opts: { runtimes, packages: [{ name: "frag", content: "sha256-A" }], dev: false, checkpointEvery: 1 / 100 } };
@@ -52,7 +52,7 @@ test("a same-key rebuild of a stopped demand part makes no instant; of a running
   assert.ok(stopped.diagnostics.some((d) => d.code === "N004" && d.T === "3/10"));
   // a running demand part: a same-key rebuild is still where the rebuild lands, as the key-changing one is
   const M = mazeKit({ clock: () => DEMAND });
-  const composed = compose("solo").part(M.grammar("level").grid(CORRIDOR).control(STEER)).build({ runtimes: [M.runtime] });
+  const composed = composedFrom(workbench("solo").part(M.grammar("level").grid(CORRIDOR).control(STEER)).show("state"));
   const running = createRun(composed, { runtimes: [M.runtime] });
   running.input({ kind: "rebuild", T: 0.5, part: "level", record: { ...composed.parts[0].record } });
   running.runUntil(1);

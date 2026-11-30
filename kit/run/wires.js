@@ -8,7 +8,7 @@ import { isEvent, maxPort, portData } from "./members.js";
 import { OUTSIDE } from "./outside.js";
 
 /** @import { Q } from "../define/rational.js" */
-/** @import { Composed } from "../compose/compose.js" */
+/** @import { Composed } from "../workbench/types.js" */
 /** @import { Part } from "./part.js" */
 
 /**
@@ -24,7 +24,7 @@ import { OUTSIDE } from "./outside.js";
 
 /**
  * A wire end's part, side and port. The port is the rest after the side: a part's own page Control is
- * `page.out.<part>.<control>` (kit/compose's part-qualified Controls).
+ * `page.out.<part>.<control>` (kit/workbench's part-qualified Controls).
  * @param {string} h  "level.out.picked", "cave.param.depth", "page.out.lead.ratio"
  */
 export const ends = (h) => { const [part, side, ...port] = h.split("."); return { part, side, port: port.join(".") }; };
@@ -51,7 +51,7 @@ export function makeWires(composed, byName, page) {
 /**
  * The order parts step in within an instant: each producer before its consumers along undelayed wires (a delayed
  * wire reads the previous instant, so it orders nothing, nor does a wire from a declared output, whose value waits on
- * no step, and the page never steps); ties go by the order the glue
+ * no step, and the page never steps); ties go by the order the workbench
  * added the parts.
  * @param {Part[]} parts @param {Wire[]} wires
  * @returns {Part[]}
@@ -67,7 +67,7 @@ export function wireOrder(parts, wires) {
   const left = [...parts];
   while (left.length) {
     const i = left.findIndex((p) => indeg.get(p.name) === 0);
-    // kit/compose refuses an undelayed cycle (S115); if one reached here, keep glue order for the rest
+    // the workbench check refuses an undelayed cycle (S115); if one reached here, keep the written order for the rest
     const p = left.splice(i < 0 ? 0 : i, 1)[0];
     out.push(p);
     for (const w of live) if (w.from.part === p.name) indeg.set(w.to.part, (indeg.get(w.to.part) ?? 0) - 1);

@@ -6,9 +6,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay } from "../index.js";
-import { compose } from "../../compose/index.js";
+import { workbench } from "../../workbench/index.js";
 import { name, data, run as runProgram } from "../../define/index.js";
-import { tiny } from "./helpers.js";
+import { tiny, composedFrom } from "./helpers.js";
 import { greenhouse } from "./param-judge-walk.js";
 import { assertReplays, stampWalk } from "./stamp-order-walk.js";
 
@@ -18,7 +18,7 @@ test("LFvLbI: after a rebuild leaves no clocked part, a second input at the same
   const M = tiny("mover", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: {} } },
     { clock: (r) => (r.size === 2 ? { demand: true } : { tick: 1 / 10 }), init: () => ({ k: 0 }), step: (s) => ({ k: s.k + 1 }) });
   const program = (size) => M.grammar("m").param("gain", { value: 1 }).size(size);
-  const g = { composed: compose("w").part(program(1)).build({ runtimes: [M.runtime] }), options: { runtimes: [M.runtime] } };
+  const g = { composed: composedFrom(workbench("w").part(program(1)).show("state")), options: { runtimes: [M.runtime] } };
   const run = createRun(g.composed, g.options);
   run.runUntil(0.15);
   run.inputNow({ kind: "rebuild", part: "m", record: program(2).build() });
@@ -35,7 +35,7 @@ function wired(consumerClock) {
     { clock: () => consumerClock, init: () => ({ seen: 0 }), step: (s, c) => ({ seen: s.seen * 100 + c.params.level }) });
   const runtimes = [P.runtime, C.runtime];
   const p = P.grammar("p").size(1), c = C.grammar("c").param("level", { value: 0, min: 0, max: 99 });
-  const composed = compose("w").part(p).part(c).wire(p.out.v, c.param.level).build({ runtimes });
+  const composed = composedFrom(workbench("w").part(p).part(c).wire(p.out.v, c.param.level).show("state"));
   return { composed, options: { runtimes, dev: false }, rebuild: { kind: "rebuild", part: "p", record: P.grammar("p").size(2).build() } };
 }
 
@@ -59,7 +59,7 @@ function form() {
     { clock: () => ({ tick: 1 / 10 }), init: (r) => { if (r.size === 4) throw new Error("4 rows do not start"); return { k: 0 }; }, step: (s) => ({ k: s.k + 1 }) });
   const program = ($) => T.grammar("trace").param("rows", { value: 4, min: 1, max: 9 }).size($.rows);
   const runtimes = [F.runtime, T.runtime];
-  const composed0 = compose("w").part(F.grammar("form")).part(program({ rows: 4 })).build({ runtimes });
+  const composed0 = composedFrom(workbench("w").part(F.grammar("form")).part(program({ rows: 4 })).show("state"));
   const build = (_part, values) => runProgram(program, { values }).record;
   // the record `build` gives, which names the params its build read
   const composed = { ...composed0, parts: composed0.parts.map((p) => (p.name === "trace" ? { ...p, record: build("trace", { rows: 4 }) } : p)) };
@@ -81,7 +81,7 @@ test("a display run's step that moves to a stamp applies all of it, though its f
   const M = tiny("mover", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: {} } },
     { clock: (r) => (r.size === 2 ? { frame: true } : { tick: 1 / 10 }), init: () => ({ k: 0 }), step: (s) => ({ k: s.k + 1 }) });
   const program = (size) => M.grammar("m").param("gain", { value: 1 }).size(size);
-  const g = { composed: compose("w").part(program(1)).build({ runtimes: [M.runtime] }), options: { runtimes: [M.runtime] } };
+  const g = { composed: composedFrom(workbench("w").part(program(1)).show("state")), options: { runtimes: [M.runtime] } };
   const run = createRun(g.composed, { ...g.options, frames: "display" });
   run.step();
   run.input({ kind: "rebuild", part: "m", record: program(2).build(), T: 0.05 });
@@ -133,7 +133,7 @@ test("fweVro: what the held instant's wires add applies after the edit, so the q
   };
   const runtimes = [S.runtime, V.runtime];
   const dial = S.grammar("dial"), valve = program({ level: 0, trim: 0, bore: 1 });
-  const composed0 = compose("w").part(dial).part(valve).wire(dial.out.v, valve.param.level).wire(dial.out.v, valve.param.trim).build({ runtimes });
+  const composed0 = composedFrom(workbench("w").part(dial).part(valve).wire(dial.out.v, valve.param.level).wire(dial.out.v, valve.param.trim).show("state"));
   const composed = { ...composed0, parts: composed0.parts.map((p) => (p.name === "valve" ? { ...p, record: build("valve", { level: 0, trim: 0, bore: 1 }) } : p)) };
   const inputs = [{ kind: "param", T: 0, part: "valve", name: "trim", value: 1, wire: "dial.out.v" }];
   for (let value = 1; value <= 9; value++) {

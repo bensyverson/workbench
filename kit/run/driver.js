@@ -1,6 +1,6 @@
 // Run control. The real-time driver advances workbench time by each display frame's wall time, capped: no logged
 // frame covers more than the run's `catchUp` seconds of T since the frame before it (the run starts at a frame at
-// T = 0), which is the window kit/compose's S116 sized each queue for. A machine that cannot keep up runs in slow
+// T = 0), which is the window the workbench check's S116 sized each queue for. A machine that cannot keep up runs in slow
 // motion and drops nothing. Each frame it runs is written to the input log (a capped one with its wall time), so a
 // replay steps frame parts at the same T. The driver's frame times are kept to the millisecond (a capped one lands
 // exactly on the cap past the last frame; run.runUntil logs its own on the nominal grid), and a frame closer than
@@ -8,7 +8,7 @@
 // can, with frame parts at a nominal 60 Hz.
 
 import { q, add, cmp, sub, toNumber } from "../define/rational.js";
-import { MIN_FRAME, NOMINAL_FRAME } from "../compose/queues.js";
+import { MIN_FRAME, NOMINAL_FRAME } from "../workbench/queues.js";
 import { afterMs } from "./log.js";
 import { takesFrames } from "./clock.js";
 

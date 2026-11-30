@@ -16,7 +16,7 @@ test("<part>.param.<name> is a handle of a declared param, with the seam its dec
   assert.ok(isHandle(h));
   assert.deepEqual([h.part, h.side, h.name, h.known, h.seam], ["level", "param", "depth", true, "f64"]);
   assert.equal(h.program, programOf(level));
-  assert.equal(level.param.dpeth.known, false, "a name the part does not declare is a handle compose reports (S111)");
+  assert.equal(level.param.dpeth.known, false, "a name the part does not declare is a handle the workbench language refuses (B003)");
   assert.equal(level.param.depth, h, "one handle per param");
 });
 

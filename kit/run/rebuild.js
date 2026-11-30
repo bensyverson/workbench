@@ -29,8 +29,8 @@ import { memberData, unbacked, unbackedProblem } from "./members.js";
  * @param {RunState} deps.s @param {Place} deps.at @param {Wire[]} deps.wires @param {Map<string, Wire>} deps.wireTo
  * @param {Set<string>} deps.fed  the inputs a wire feeds, "<part>.<input>"
  * @param {import("../build/event.js").BuildEvent[]} deps.builds
- * @param {(to: import("../compose/members.js").To) => any} deps.namedPort
- * @param {import("../compose/clock.js").ClockSource} deps.clockSource
+ * @param {(to: import("../workbench/members.js").To) => any} deps.namedPort
+ * @param {import("../workbench/clock.js").ClockSource} deps.clockSource
  * @param {ReturnType<typeof import("./replan.js").createPlanner>} deps.planner
  * @param {ReturnType<typeof import("./delivery.js").createDelivery>} deps.delivery
  * @param {ReturnType<typeof import("./param-wires.js").createParamFeed>} deps.params
@@ -41,7 +41,7 @@ import { memberData, unbacked, unbackedProblem } from "./members.js";
 export function createRebuild({ s, at, wires, wireTo, fed, builds, namedPort, clockSource, planner, delivery, params, report, commitState, dev }) {
   /**
    * Why a rebuild to `compiled` cannot keep the composition's wires: a wire on a member the new record lacks (S111), or
-   * a new required member of an input family that no wire feeds (S113). kit/compose refuses the same at the glue.
+   * a new required member of an input family that no wire feeds (S113). The workbench check refuses the same.
    * @param {Part} p @param {import("./compile.js").Compiled} compiled
    */
   function memberProblems(p, compiled) {

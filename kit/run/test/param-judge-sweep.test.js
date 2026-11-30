@@ -6,8 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, RunError, replay } from "../index.js";
 import { run as runProgram } from "../../define/index.js";
-import { compose } from "../../compose/index.js";
-import { tiny } from "./helpers.js";
+import { workbench } from "../../workbench/index.js";
+import { tiny, composedFrom } from "./helpers.js";
 import { greenhouse, walk, PARAM } from "./param-judge-walk.js";
 
 test("a build-time edit is judged when it is logged only when the log would apply it under what stands then: a seeded sweep on a tick clock, on display frames and with no param wire", () => {
@@ -58,7 +58,7 @@ test("a rebuild waiting in the log that restarts a stopped producer puts the bui
   const program = ($) => V.grammar("flap").param("level", { value: 0, min: 0, max: 99 }).param("bore", { value: 1, min: 1, max: 9 }).size($.bore * 10);
   const probe = S.grammar("probe").size(13), flap = program({ level: 0, bore: 1 });
   const runtimes = [S.runtime, V.runtime];
-  const composed0 = compose("vents").part(probe).part(flap).wire(probe.out.v, flap.param.level).build({ runtimes });
+  const composed0 = composedFrom(workbench("vents").part(probe).part(flap).wire(probe.out.v, flap.param.level).show("state"));
   const build = (_part, values) => {
     if (values.bore === 4 && values.level < 2) throw new Error("a bore of 4 builds only from level 2");
     return runProgram(program, { values }).record;
@@ -69,7 +69,7 @@ test("a rebuild waiting in the log that restarts a stopped producer puts the bui
   const live = createRun(composed, options);
   live.runUntil(0.5);
   assert.equal(live.snapshot("probe").state, null, "the probe did not start");
-  live.input({ kind: "rebuild", part: "probe", record: compose("one").part(S.grammar("probe").size(1)).build({ runtimes: [S.runtime] }).parts[0].record, T: 0.6 });
+  live.input({ kind: "rebuild", part: "probe", record: composedFrom(workbench("one").part(S.grammar("probe").size(1)).show("state")).parts[0].record, T: 0.6 });
   assert.equal(live.refusal({ ...edit, T: 0.85 }), null, "the probe restarts at 0.6 and the wire sets the level at each of its instants before 0.85");
   assert.doesNotThrow(() => live.input({ ...edit, T: 0.85 }));
   live.runUntil(1);
@@ -94,7 +94,7 @@ test("the trial an edit was started on when it was logged is not committed once 
     events: { in: { batch: 8 } },
   });
   const program = ($) => M.grammar("mixer").param("ratio", { value: 1, min: 1, max: 9 }).size($.ratio * 10);
-  const c = compose("line").part(program({ ratio: 1 })).build({ runtimes: [M.runtime] });
+  const c = composedFrom(workbench("line").part(program({ ratio: 1 })).show("state"));
   const build = (_part, values) => runProgram(program, { values }).record;
   const composed = { ...c, parts: [{ ...c.parts[0], record: build("mixer", {}) }] };
   const options = { runtimes: [M.runtime], build, checkpointEvery: 0.1 };
@@ -115,7 +115,7 @@ test("the trial an edit was started on when it was logged is not committed once 
   const M2 = tiny("mixer", { state: { built: "f64" }, inputs: false, ports: { out: {}, in: {} }, slots: { param: PARAM } },
     { clock: () => ({ tick: 1 / 4 }), init: (r) => { inits++; return { built: r.size ?? -1 }; }, step: (s) => s });
   const program2 = ($) => M2.grammar("mixer").param("ratio", { value: 1, min: 1, max: 9 }).size($.ratio * 10);
-  const c2 = compose("line").part(program2({ ratio: 1 })).build({ runtimes: [M2.runtime] });
+  const c2 = composedFrom(workbench("line").part(program2({ ratio: 1 })).show("state"));
   const build2 = (_part, values) => runProgram(program2, { values }).record;
   const once = createRun({ ...c2, parts: [{ ...c2.parts[0], record: build2("mixer", {}) }] }, { runtimes: [M2.runtime], build: build2 });
   once.runUntil(0.5);

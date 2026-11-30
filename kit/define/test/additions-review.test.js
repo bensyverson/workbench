@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { defineDialect, defineGrammar, exact, name, lambda, run } from "../index.js";
 import { tone, router } from "../fixtures/holders.js";
-import { compose } from "../../compose/index.js";
+import { workbench } from "../../workbench/index.js";
 
 /** @param {Array<{ code: string }>} ds */
 const codes = (ds) => ds.map((d) => d.code);
@@ -57,23 +57,23 @@ test("a holder's check() and run report, not throw, when a held Program's Dialec
   assert.doesNotThrow(() => run(() => /** @type {any} */ (router()("mix")).instrument(boom()("a"))));
 });
 
-// ---- kit/compose: a holder part ----
+// ---- kit/workbench: a holder part ----
 
-test("kit/compose reports a held part's S301 once, though its holder is a part too", () => {
+test("the workbench check reports a held part's S301 once, though its holder is a part too", () => {
   const lead = /** @type {any} */ (tone()("lead"));
   const mix = /** @type {any} */ (router()("mix")).instrument(lead);
   void (lead.out.level + 1);
-  const ds = compose("c").part(mix).part(lead).show(mix).check({ runtimes: [] });
+  const ds = workbench("c").part(mix).part(lead).show(mix).check();
   assert.deepEqual(codes(ds).filter((c) => c === "S301"), ["S301"]);
 });
 
-test("kit/compose reports a held part's lowering error once, though its holder is a part too", () => {
+test("the workbench check reports a held part's lowering error once, though its holder is a part too", () => {
   const picture = defineGrammar(defineDialect(/** @type {any} */ ({
     name: "picture", numberType: "f64", spaces: { plain: { pure: true } }, targets: { js: { accepts: "*", compare: exact() } },
     slots: { shade: { params: ["f64"], returns: "f64", space: "plain" } }, state: { t: "f64" }, text: () => "",
   })), { root: "picture", constructs: { picture: { opens: [name()], slots: { shade: { kind: "decl", args: [lambda("shade")] } } } } });
   const art = /** @type {any} */ (picture("art")).shade((/** @type {any} */ x) => x.nothing);
   const mix = /** @type {any} */ (router()("mix")).instrument(art);
-  const ds = compose("c").part(mix).part(art).show(mix).check({ runtimes: [] });
+  const ds = workbench("c").part(mix).part(art).show(mix).check();
   assert.deepEqual(codes(ds).filter((c) => c.startsWith("L")), ["L002"]);
 });

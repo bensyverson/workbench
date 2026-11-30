@@ -6,7 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay } from "../index.js";
 import { defineDialect, defineGrammar, defineRuntime, exact, list, struct, name, data, lambda } from "../../define/index.js";
-import { compose } from "../../compose/index.js";
+import { workbench } from "../../workbench/index.js";
+import { composedFrom } from "./helpers.js";
 
 /** A Dialect whose items each carry the fields a Program declares, and a runtime that steps them. @param {Function} [step] */
 function swarmKit(step) {
@@ -50,7 +51,7 @@ function swarmKit(step) {
 /** A one-part composition of a swarm Program. @param {ReturnType<typeof swarmKit>} kit @param {(b: any) => any} declare */
 function oneSwarm(kit, declare) {
   const part = declare(/** @type {any} */ (kit.grammar)("flock").k("() => 1"));
-  return compose("solo").part(part).build({ runtimes: [kit.runtime] });
+  return composedFrom(workbench("solo").part(part).show("state"));
 }
 
 test("a Program's two declared fields live in the state, and the runtime reads and writes them across steps", () => {
