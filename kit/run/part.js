@@ -16,12 +16,13 @@ import { seedRng, next } from "./rng.js";
  * A part's live record in the scheduler. `state` is null when init failed; `snapT` the instant of its last commit
  * (null for init's state); `lastValues` the canonical value inputs it last read and `lastParams` its params as its
  * state was last committed (a demand part's wake test: a param input or a same-key rebuild changes `params` with no
- * commit), both of which a checkpoint copies.
- * @typedef {{ name: string, index: number, dialect: string, runtime: Runtime, record: Record<string, any>, compiled: Compiled, clock: Clock, key: string, revision: number, content: string | null, state: any, hash: string, snapT: Q | null, stopped: boolean, rng: RngState, lastFrameT: Q | null, stepped: boolean, rebuilt: boolean, lastValues: string | null, lastParams: Record<string, unknown> | null, params: Record<string, unknown>, files: Readonly<Record<string, unknown>> }} Part
+ * commit), and `lastInputs` the value inputs it was committed under (defaults at an init or a restart): all three
+ * a checkpoint copies, so a rewind can set the Kernel globals back (`restoreGlobals`).
+ * @typedef {{ name: string, index: number, dialect: string, runtime: Runtime, record: Record<string, any>, compiled: Compiled, clock: Clock, key: string, revision: number, content: string | null, state: any, hash: string, snapT: Q | null, stopped: boolean, rng: RngState, lastFrameT: Q | null, stepped: boolean, rebuilt: boolean, lastValues: string | null, lastInputs: Record<string, unknown> | null, lastParams: Record<string, unknown> | null, params: Record<string, unknown>, files: Readonly<Record<string, unknown>> }} Part
  */
 
 /** A part's own fields a checkpoint copies (everything that changes while it runs). */
-export const PART_FIELDS = /** @type {const} */ (["record", "compiled", "clock", "key", "revision", "content", "state", "hash", "snapT", "stopped", "rng", "lastFrameT", "stepped", "rebuilt", "lastValues", "lastParams", "params"]);
+export const PART_FIELDS = /** @type {const} */ (["record", "compiled", "clock", "key", "revision", "content", "state", "hash", "snapT", "stopped", "rng", "lastFrameT", "stepped", "rebuilt", "lastValues", "lastInputs", "lastParams", "params"]);
 
 /** Freezes plain data all the way down, so a step that changes what it was handed throws (N003). @param {any} v */
 export function deepFreeze(v) {
@@ -146,7 +147,21 @@ export function runInit(p, dev) {
   try { s = p.runtime.init(p.record, ctx); } catch (e) { return trapped(p, "init", e) ?? { code: "N004", message: `part '${p.name}' (${p.dialect}): init threw: ${why(e)}` }; }
   const bad = stateProblem(p, s, "init returned");
   if (bad) return bad;
-  return { state: dev ? deepFreeze(s) : s };
+  const state = dev ? deepFreeze(s) : s;
+  // what the runtime set on ctx.globals during the init does not outlive it
+  globalsFor(p, defaults(p.runtime));
+  return { state };
+}
+
+/**
+ * Sets a part's Kernel globals to the value inputs and params its committed state was committed under: after a
+ * rewind restores the state, so a value output's Library function reads what a run stopped at that instant reads. A
+ * part with no state (its init failed) keeps what it has.
+ * @param {Part} p
+ */
+export function restoreGlobals(p) {
+  if (p.state === null) return;
+  globalsFor(p, p.lastInputs ?? defaults(p.runtime), p.lastParams ?? p.params);
 }
 
 /**
@@ -188,6 +203,8 @@ export function runStep(p, { T, dt, inputs, values, dev }) {
     }
     deepFreeze(r.state);
   }
+  // what the runtime set on ctx.globals during the step does not outlive it
+  globalsFor(p, values);
   return r;
 }
 
@@ -217,7 +234,7 @@ export function makePart(o) {
   return {
     name: o.name, index: o.index, dialect: o.dialect, runtime: o.runtime, record: o.record, compiled: o.compiled, clock: c.clock,
     key: o.key, revision: 1, content: o.content, state: null, hash: stateHash(null), snapT: null, stopped: false, rng: seedRng(o.seed, o.name),
-    lastFrameT: null, stepped: false, rebuilt: false, lastValues: null, lastParams: null, params: paramsOf(o.record, o.params),
+    lastFrameT: null, stepped: false, rebuilt: false, lastValues: null, lastInputs: null, lastParams: null, params: paramsOf(o.record, o.params),
     files: o.files ?? NO_FILES,
   };
 }

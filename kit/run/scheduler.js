@@ -14,7 +14,7 @@ import { parseSeam } from "../seam/index.js";
 import { partKey, compositionKey, canonical, stateHash, nextRevision, buildEvent, paramTrigger, packageTrigger, glueTrigger, why as buildWhy } from "../build/index.js";
 import { compilePart } from "./compile.js";
 import { RunError } from "./codes.js";
-import { makePart, filesOf, runInit, runStep, deepFreeze, PART_FIELDS } from "./part.js";
+import { makePart, filesOf, runInit, runStep, deepFreeze, defaults, restoreGlobals, PART_FIELDS } from "./part.js";
 import { slowdowns, inputEntry, afterMs } from "./log.js";
 import { createFrameLog, framesTo, createSlowdown } from "./frames.js";
 import { running, nextInstant as instantAfter, awaitingFrame as waitsOnFrame, due } from "./instants.js";
@@ -288,13 +288,13 @@ export function createRun(composed, options) {
   /**
    * Commits a state, and the params as they stand at it: a param input or a same-key rebuild changes `$` with no
    * commit, which is how a demand part is seen to have a param changed since it last stepped (instant).
-   * @param {Part} p @param {any} s
+   * @param {Part} p @param {any} s @param {Record<string, unknown>} values  the value inputs it was committed under
    */
-  const commitState = (p, s) => { p.state = s; p.hash = stateHash(s); p.lastParams = p.params; };
+  const commitState = (p, s, values) => { p.state = s; p.hash = stateHash(s); p.lastInputs = values; p.lastParams = p.params; };
 
   for (const p of parts) {
     const r = runInit(p, dev);
-    if ("state" in r) commitState(p, r.state); else stop(p, r, null);
+    if ("state" in r) commitState(p, r.state, defaults(p.runtime)); else stop(p, r, null);
   }
 
   for (const e of options.inputs ?? []) insert(inputEntry(e, toQ));
@@ -597,7 +597,7 @@ export function createRun(composed, options) {
     // a drop after a later stop is noted again: once per wire per stop (ruling R3)
     delivery.restarted(p.name);
     revision++;
-    commitState(p, t.init.state);
+    commitState(p, t.init.state, defaults(p.runtime));
     return null;
   }
 
@@ -632,7 +632,7 @@ export function createRun(composed, options) {
       const dt = p.clock.kind === "tick" ? toNumber(p.clock.period) : p.clock.kind === "frame" && p.lastFrameT ? toNumber(sub(T, p.lastFrameT)) : 0;
       const r = runStep(p, { T: toNumber(T), dt, inputs: Object.freeze(inputs), values, dev });
       if ("code" in r) { stop(p, r, T); continue; }
-      commitState(p, r.state);
+      commitState(p, r.state, values);
       Object.assign(p, { rng: r.rng, snapT: T, stepped: true, rebuilt: false, lastValues: shown, ...(p.clock.kind === "frame" ? { lastFrameT: T } : {}) });
       stepped.push(p.name);
       for (const [port, records] of Object.entries(r.events)) {
@@ -882,6 +882,7 @@ export function createRun(composed, options) {
       const cp = checkpoints[i];
       checkpoints.length = i + 1;
       parts.forEach((p, j) => Object.assign(p, cp.parts[j], { rng: [...cp.parts[j].rng] }));
+      parts.forEach(restoreGlobals);
       wires.forEach((w, j) => Object.assign(w, cp.wires[j], { queue: [...cp.wires[j].queue] }));
       hashes.length = cp.lens.hashes; builds.length = cp.lens.builds; diagnostics.length = cp.lens.diagnostics;
       delivery.restore(cp);

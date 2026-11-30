@@ -1,6 +1,6 @@
 // @ts-nocheck: handles and builder chains are generated, which TypeScript cannot see.
 // The review of the second cut of the view-is-the-web deletion (commit 932a60a, leaf 62chBm): probes of what the cut
-// must not have changed in a run, on compositions that never held a picture. The skipped one is a finding's red
+// must not have changed in a run, on compositions that never held a picture. The first two are a finding's red
 // probe: the cut took `redraw` out of `run.rewind`, which was also what set a part's Kernel globals back to the ones
 // its restored state was committed under. The rest hold kept behavior whose tests went with the picture tests, or
 // that no test held. The parts are a mixing desk, a piano roll with its transport and ruler, and a router with two
@@ -51,8 +51,8 @@ function withLibrary(n, d, rt) {
     name: n, numberType: "f64", text: () => "",
     types: { v2: vector(2, "f64") },
     spaces: { s: { pure: true } },
-    objects: { In: { label: "the inputs (inp)", members: {} }, Params: { label: "the params ($)", members: {} } },
-    globals: { inp: "In", $: "Params" },
+    objects: { In: { label: "the inputs (inp)", members: {} }, Params: { label: "the params ($)", members: {} }, ...(d.objects ?? {}) },
+    globals: { inp: "In", $: "Params", ...(d.globals ?? {}) },
     targets: { js: { accepts: "*", compare: exact() } },
     slots: { k: { params: [], returns: "f64", space: "s" } },
     params: { object: "Params", name: "$" },
@@ -102,7 +102,7 @@ function desk(reads) {
 // the branch the rewind abandoned, until the part steps again. Whatever reads the output before that reads the
 // abandoned future: `run.output`, a param wire, and a consumer that steps before the producer (a delayed wire).
 for (const reads of ["param", "input"]) {
-  test(`a value output whose lambda calls a Library function that reads ${reads === "param" ? "the params" : "a value input"} reads after a rewind what the straight run read there, and the rerun matches`, { skip: "finding 1 of the cut2 review: run.rewind no longer sets a part's Kernel globals back (the cut removed redraw, which did)" }, () => {
+  test(`a value output whose lambda calls a Library function that reads ${reads === "param" ? "the params" : "a value input"} reads after a rewind what the straight run read there, and the rerun matches`, () => {
     const { composed, runtimes, inputs } = desk(reads);
     const fresh = () => createRun(composed, { runtimes, checkpointEvery: 0.25, inputs });
     const straight = fresh().runUntil(1.5);
@@ -127,6 +127,45 @@ test("beside finding 1: the same desk's straight run reads its output through th
     assert.equal(replay(composed, { runtimes }, JSON.parse(JSON.stringify(run.record()))).ok, true);
   }
 });
+
+// FINDING 3 (the integrator's decision: the parent's behavior, 5e13053). runInit and runStep ended with a second
+// globalsFor call, which replaced the globals object and dropped what the runtime set on ctx.globals. A Library
+// function that reads such a global then threw a TypeError naming it, when a value output was read after the init or
+// the step: the global is a function of the step, not of the committed state, so it does not outlive the step.
+test("a global the runtime sets on ctx.globals in its init or step does not outlive it: a value output whose Library function reads it throws a TypeError naming the global, as before the cut", () => {
+  const gauge = withLibrary("gauge", {
+    state: { x: "f64" },
+    objects: { Tune: { label: "what the runtime sets in a step", members: { v: "f64" } } },
+    globals: { tuning: "Tune" },
+    library: { tuned: { fn: "(x) => x + tuning.v" } },
+    ports: { in: {}, out: { level: { seam: "f64", from: (s) => tuned(s.x) } } },
+  }, { clock: () => ({ tick: 1 / 4 }), init: (r, c) => { c.globals.tuning = { v: 100 }; return { x: 1 }; }, step: (s, c) => { c.globals.tuning = { v: 1000 + s.x }; return { x: s.x + 1 }; } });
+  const g = gauge.grammar("g").k("() => tuned(1)");
+  const composed = compose("gauge").part(g).build({ runtimes: [gauge.runtime] });
+  const run = createRun(composed, { runtimes: [gauge.runtime] });
+  assert.throws(() => run.output("g", "level"), /the global 'tuning' has no value in this step/, "after init");
+  run.runUntil(0.5);
+  assert.throws(() => run.output("g", "level"), /the global 'tuning' has no value in this step/, "after a step");
+});
+
+for (const reads of ["param", "input"]) {
+  test(`a rewind to each of several instants, including the gap after a param input with no step, then a rerun, matches the straight run: a value output reading ${reads === "param" ? "a param" : "a value input"} through a Library function`, () => {
+    const { composed, runtimes, inputs } = desk(reads);
+    const fresh = () => createRun(composed, { runtimes, checkpointEvery: 0.25, inputs });
+    const straight = fresh().runUntil(1.5);
+    // 0.3 and 0.8 are the param inputs' stamps; 0.35 and 0.85 sit in the gap after each, before the next step
+    for (const t of [0, 0.1, 0.25, 0.3, 0.35, 0.5, 0.8, 0.85, 1, 1.25]) {
+      const run = fresh().runUntil(1.5);
+      run.rewind(t);
+      assert.equal(run.output("mix", "level"), fresh().runUntil(t).output("mix", "level"), `rewound to ${t}: the output right after`);
+      for (const e of inputs) if (e.T > t) run.input(e);
+      run.runUntil(1.5);
+      assert.deepEqual(run.state("vu").seen, straight.state("vu").seen, `rewound to ${t}: what the meter read`);
+      assert.deepEqual(marks(run), marks(straight), `rewound to ${t}: the hashes`);
+      assert.deepEqual(run.diagnostics, straight.diagnostics, `rewound to ${t}: the notes`);
+    }
+  });
+}
 
 /**
  * A piano roll: a transport ticks a playhead along a frame of beats whose extent is the pattern's length; the roll, a
