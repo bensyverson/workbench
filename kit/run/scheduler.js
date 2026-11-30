@@ -270,7 +270,7 @@ export function createRun(composed, options) {
       params.noteSet(p.name, name, e);
     } else if (e.kind === "rebuild") {
       const trigger = e.trigger ?? (e.package ? packageTrigger({ key: p.content }, { key: e.package.content ?? null }) : glueTrigger());
-      rebuild(p, /** @type {Record<string, any>} */ (e.record), trigger, e.package ?? null, before);
+      rebuild(p, /** @type {Record<string, any>} */ (e.record), trigger, e.package ?? null, before, undefined, undefined, e.text);
     }
   }
 

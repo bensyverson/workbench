@@ -15,6 +15,12 @@ import { RunError } from "./codes.js";
 /** The first millisecond after `t`: the driver keeps its frame stamps, and an input's default stamp, to the millisecond. @param {Q} t */
 export const afterMs = (t) => q(Math.floor((t.n * 1000) / t.d) + 1, 1000);
 
+/**
+ * The `text` of a rebuild input whose record is an edited text's: putting it in force drops each set value the record
+ * no longer declares or takes (param-wires.js). Any other rebuild keeps them.
+ */
+export const EDITED_TEXT = "edited";
+
 /** The kinds of input. */
 export const INPUT_KINDS = Object.freeze(["control", "param", "rebuild", "frame", "in"]);
 
@@ -25,7 +31,7 @@ const RETIRED_KINDS = Object.freeze({
 
 /**
  * One input as the scheduler holds it (T a rational; the log prints it as text).
- * @typedef {{ kind: "control" | "param" | "rebuild" | "frame" | "in", T: Q, part?: string, name?: string, value?: unknown, record?: Record<string, any>, trigger?: any, package?: { content?: string | null }, capped?: { wall: number, kept: number }, wire?: string }} Entry
+ * @typedef {{ kind: "control" | "param" | "rebuild" | "frame" | "in", T: Q, part?: string, name?: string, value?: unknown, record?: Record<string, any>, trigger?: any, package?: { content?: string | null }, text?: typeof EDITED_TEXT, capped?: { wall: number, kept: number }, wire?: string }} Entry
  */
 
 /**

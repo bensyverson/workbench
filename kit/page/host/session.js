@@ -6,7 +6,7 @@
 // frame), a view's events, and a new text of the Program put in force (`install`).
 
 import { createPage, sweepRuns } from "../index.js";
-import { RunError } from "../../run/index.js";
+import { RunError, EDITED_TEXT } from "../../run/index.js";
 import { shownTiles, SeriesStore, numberPaths } from "./ui-eval.js";
 import { isPagePart, stackPlan, reachOf } from "../../workbench/index.js";
 import { createElementEvents } from "./element-events.js";
@@ -82,8 +82,10 @@ export function createSession(loaded, options) {
    * record a rebuild makes holds the values the build was handed).
    * @typedef {{ rebuild: import("./load.js").Loaded["rebuild"], composed: any }} Text
    */
-  /** The text in force: `install` swaps it. @type {Text} */
-  let text = { rebuild: loaded.rebuild, composed };
+  /** The text the session loaded. @type {Text} */
+  const first = { rebuild: loaded.rebuild, composed };
+  /** The text in force: `install` swaps it. */
+  let text = first;
   /** The text each record was built from. @type {WeakMap<object, Text>} */
   const textOfRecord = new WeakMap();
   /** @param {unknown} record @param {Text} t */
@@ -98,19 +100,10 @@ export function createSession(loaded, options) {
   let ofText = new WeakSet(composed.parts.map((/** @type {any} */ p) => p.record).filter((/** @type {unknown} */ r) => r !== null && typeof r === "object"));
   /** A part's param declarations in a text. @param {Text} t @param {string} part @returns {Record<string, any>} */
   const paramsIn = (t, part) => t.composed.parts.find((/** @type {any} */ p) => p.name === part)?.record?.params ?? {};
-  /**
-   * The values among `params` that a text takes: those of a param it declares, that the declaration accepts (type,
-   * range, options). The run may hold others from an earlier text, which the Program refuses.
-   * @param {Text} t @param {string} part @param {Record<string, unknown>} params
-   */
-  const taken = (t, part, params) => {
-    const declared = paramsIn(t, part);
-    return Object.fromEntries(Object.entries(params).filter(([name, value]) => Object.hasOwn(declared, name) && !misfit(value, declared[name])));
-  };
   /** @param {Text} t @param {string} part @param {Record<string, unknown>} params @param {{ args?: Record<string, unknown> }} [more] */
   const buildFrom = (t, part, params, more) => {
     // the params as they are: a text's declared values do not show every param it takes (one another param adds or
-    // widens), so only a value carried across texts is judged by them (recordFrom)
+    // widens), so only a param whose declaration differs between two texts is judged by them (recordFrom)
     const record = /** @type {NonNullable<Text["rebuild"]>} */ (t.rebuild)(part, params, more);
     builtFrom(record, t);
     if (t === text && record !== null && typeof record === "object" && !Object.keys(more?.args ?? {}).length) ofText.add(record);
@@ -264,26 +257,36 @@ export function createSession(loaded, options) {
     return !!then && JSON.stringify(paramsIn(then, part)[name]?.value) !== JSON.stringify(paramsIn(t, part)[name]?.value);
   };
   /**
-   * A new record of the text `t` for a part, built with the run's values it takes and has not redeclared: throws when
-   * the Program does not build with them. A text with no rebuild (nothing builds it again) gives its own record.
+   * A new record of the text `t` for a part, built with the run's values: throws when the Program does not build with
+   * them. A param whose declaration differs from the one in the text of the record in force (every param, when that
+   * text is not known) is handed over only when `t` declares it, accepts the value and has not redeclared it. Any other
+   * is handed over as it is, one `t`'s declared values do not show included. A text with no rebuild (nothing builds it
+   * again) gives its own record.
    * @param {Text} t @param {string} part @returns {Record<string, any>}
    */
   const recordFrom = (t, part) => {
     if (!t.rebuild) return t.composed.parts.find((/** @type {any} */ p) => p.name === part)?.record;
     const was = recordOf(part);
-    const params = Object.entries(taken(t, part, page.run.params(part))).filter(([name]) => !redeclared(t, part, was, name));
+    const then = textOfRecord.get(was);
+    const declared = paramsIn(t, part);
+    const params = Object.entries(page.run.params(part)).filter(([name, value]) => {
+      if (then && JSON.stringify(paramsIn(then, part)[name]) === JSON.stringify(declared[name])) return true;
+      return Object.hasOwn(declared, name) && !misfit(value, declared[name]) && !redeclared(t, part, was, name);
+    });
     return buildFrom(t, part, Object.fromEntries(params));
   };
   /**
    * Puts a record of the text in force at once (kit/run's inputNow: no frame shows the text new and the record old),
    * and, for each param whose declared value the text changes from `was`'s text, that value, unless the run already
-   * has it: a value the run was given by hand outlives a rebuild otherwise.
+   * has it: a value the run was given by hand outlives a rebuild otherwise. Once a text has been applied, the rebuild
+   * of a record that came from another text says so (EDITED_TEXT), and the run drops the set values it does not take.
    * @param {string} part @param {Record<string, any>} record @param {Record<string, any>} was
    */
   function putInForce(part, record, was) {
+    const edited = text !== first && textOfRecord.get(was) !== text;
     ofText.add(record);
     builtFrom(record, text);
-    page.run.inputNow({ kind: "rebuild", part, record });
+    page.run.inputNow({ kind: "rebuild", part, record, ...(edited ? { text: EDITED_TEXT } : {}) });
     const now = page.run.params(part);
     for (const [name, decl] of Object.entries(paramsIn(text, part))) {
       if (redeclared(text, part, was, name) && decl?.value !== now[name]) {

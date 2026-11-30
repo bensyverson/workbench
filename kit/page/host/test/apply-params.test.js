@@ -152,6 +152,25 @@ for (const [what, declared, want] of [
   }
 }
 
+test("with no Apply, a rebuild and a scrub drop no set value; an Apply's rebuild says it is an edited text's", async () => {
+  const b = await bench();
+  const rebuilds = () => b.s.page.run.log.inputs.filter((e) => e.kind === "rebuild");
+  // a record with no params, as a build can give: not an edited text's, nor is the scrub's rebuild of the text after it
+  b.s.page.run.inputNow({ kind: "rebuild", part: "bench", record: { ...b.s.recordOf("bench"), params: {} } });
+  assert.deepEqual(b.params(), { focus: 8 });
+  b.s.scrub(b.s.page.run.seconds);
+  assert.ok(b.s.textInForce());
+  assert.equal(rebuilds().length, 2);
+  assert.deepEqual(b.params(), { focus: 8 });
+  assert.deepEqual(rebuilds().map((e) => e.text), [undefined, undefined]);
+
+  await b.apply(decl(b.source, "value: 5, min: 0, max: 6"));
+  assert.equal(rebuilds().at(-1).text, "edited");
+  assert.deepEqual(b.params(), { focus: 5 });
+  b.f.tick(1800);
+  replays(b);
+});
+
 // A param the declared values do not show (one another build-time param adds, or whose range it widens) is built with
 // all the same: only a value carried across texts is judged by a text's declarations.
 const lensBench = (body) => `import { lens } from "../lens.grammar.js";\nexport default ($) => {\n${body}\n};\n`;
@@ -172,4 +191,28 @@ for (const [what, body, first, second, radius] of [
     assert.equal(s.page.run.params("bench")[second[0]], second[1]);
     assert.equal(s.recordOf("bench").lens[0].radius, radius);
   });
+
+  test(`an Apply of an unrelated edit builds with the set value of ${what}`, async () => {
+    const loaded = await reloadText(await preset("lens", "examples/bench.js"), lensBench(body), env);
+    const { s, f } = mount(loaded);
+    s.start(); f.tick(0); f.tick(16); f.tick(600);
+    s.setParam("bench", ...first); s.setParam("bench", ...second);
+    assert.deepEqual(s.install(await reloadText(loaded, lensBench(body).replaceAll("at: [30, 40] })", "at: [31, 40] })"), env)), { ok: true });
+    assert.equal(s.page.run.params("bench")[second[0]], second[1]);
+    assert.equal(s.recordOf("bench").lens[0].radius, radius);
+  });
 }
+
+test("an Apply that removes a conditional param the run holds is not taken as an edit: it needs a new run", async () => {
+  const conditional = (then) => lensBench(`const c = lens("bench").param("mode", { value: 0, min: 0, max: 1 });
+  return $.mode > 0 ? ${then} : c.lens({ radius: 12, at: [30, 40] });`);
+  const before = conditional(`c.param("extra", { value: 3, min: 1, max: 20 }).lens({ radius: 4 + $.extra, at: [30, 40] })`);
+  const loaded = await reloadText(await preset("lens", "examples/bench.js"), before, env);
+  const { s, f } = mount(loaded);
+  s.start(); f.tick(0); f.tick(16); f.tick(600);
+  s.setParam("bench", "mode", 1); s.setParam("bench", "extra", 9);
+  const got = s.install(await reloadText(loaded, conditional(`c.lens({ radius: 5, at: [30, 40] })`), env));
+  assert.equal(got.ok, false);
+  assert.match(got.why, /declares no param 'extra'/);
+  assert.equal(s.recordOf("bench").lens[0].radius, 13);
+});

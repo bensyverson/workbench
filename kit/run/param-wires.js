@@ -112,20 +112,26 @@ export function createParamFeed(composed, byName, report, given = {}, judge = {}
     },
     /**
      * A part's params as `$` reads them after a rebuild to `record`: its declared values, then the values of the
-     * params the outside or the log has set (the part's current ones), then `edit`, the values the rebuild itself sets.
-     * A set value is dropped when the part's record declares the param and `record` no longer does, or when `record`'s
-     * declaration does not take it (its type, range or options).
-     * @param {Part} p @param {Record<string, any>} record @param {Record<string, unknown>} [edit]
+     * params the outside or the log has set (the part's current ones) but those `dropped`, then `edit`, the values the
+     * rebuild itself sets.
+     * @param {Part} p @param {Record<string, any>} record @param {Record<string, unknown>} [edit] @param {string[]} [dropped]
      */
-    after(p, record, edit = {}) {
-      const kept = [...set.get(p.name) ?? []].filter((n) => {
-        if (!Object.hasOwn(p.params, n)) return false;
-        const decl = record.params?.[n];
-        if (decl === undefined) return !Object.hasOwn(p.record.params ?? {}, n);
-        return decl === null || typeof decl !== "object" || !declMisfit(p.params[n], decl);
-      });
+    after(p, record, edit = {}, dropped = []) {
+      const kept = [...set.get(p.name) ?? []].filter((n) => !dropped.includes(n));
       return paramsOf(record, { ...Object.fromEntries(kept.map((n) => [n, p.params[n]])), ...edit });
     },
+    /**
+     * The set params whose values an edited text's `record` does not take: the part's record declares the param and
+     * `record` no longer does, or `record`'s declaration does not take the value (its type, range or options).
+     * @param {Part} p @param {Record<string, any>} record @returns {string[]}
+     */
+    untaken: (p, record) => [...set.get(p.name) ?? []].filter((n) => {
+      const decl = record.params?.[n];
+      if (decl === undefined) return Object.hasOwn(p.record.params ?? {}, n);
+      return decl !== null && typeof decl === "object" && !!declMisfit(p.params[n], decl);
+    }),
+    /** `names` of `part` are no longer set: each takes later records' declared values. @param {string} part @param {string[]} names */
+    unset(part, names) { for (const n of names) set.get(part)?.delete(n); },
     /**
      * A param input the part `c` did not build with as it applied (its build refused the value, or gave a record the
      * run could not put in force): `no` is why. When a wire made it, the wire does not log that value again while the
