@@ -1,5 +1,4 @@
-// The folder run.sh gives a leg, in each mode (leaf twJXv2): the original mode's folder is the 2026-11-29 run's (its
-// task, its rules, its check.sh), and a view leg's has the view task and rules, a check.sh in view mode, and every
+// The folder run.sh gives a leg, in each mode (leaf twJXv2): a view leg's has the view task and rules, a check.sh in view mode, and every
 // page kit/API.md sends an author to for views. A view leg must not be handed a worked view: its folder holds no copy
 // of the kit's view fixture (examples/views) or of the camera trial's frozen Lens view, and its task, rules and brief
 // hold no line of kit code.
@@ -38,18 +37,14 @@ function viewsSection(api) {
   return api.slice(a, api.indexOf("\n## ", a));
 }
 
-test("with no mode, run.sh's folder is the 2026-11-29 run's: its task and rules, and a check.sh in the original mode", () => {
+test("with no mode, run.sh's folder is a render leg's: its task and rules, and a check.sh in render mode", () => {
   setUp([], (dir) => {
-    assert.equal(readFileSync(join(dir, "task.md"), "utf8"), readFileSync(here("../docs/task.md"), "utf8"));
-    assert.equal(readFileSync(join(dir, "rules.md"), "utf8"), readFileSync(here("../docs/rules.md"), "utf8"));
-    assert.doesNotMatch(readFileSync(join(dir, "check.sh"), "utf8"), /--mode view/);
+    assert.equal(readFileSync(join(dir, "task.md"), "utf8"), readFileSync(here("../docs/render/task.md"), "utf8"));
+    assert.equal(readFileSync(join(dir, "rules.md"), "utf8"), readFileSync(here("../docs/render/rules.md"), "utf8"));
+    assert.match(readFileSync(join(dir, "check.sh"), "utf8"), /check\.js --mode render /);
     for (const f of ["hash.sh", "prescriptions/double-gauss.json", "prescriptions/sonnar.json", "prescriptions/glasses.json", "docs/kit/START.md", "docs/kit/API.md", "docs/kit/seam/README.md"]) assert.ok(existsSync(join(dir, f)), f);
-    const check = spawnSync("sh", [join(dir, "check.sh")], { encoding: "utf8" });
-    assert.equal(check.status, 1, check.stdout + check.stderr);
-    assert.match(check.stdout, /T100/);
-    assert.equal(JSON.parse(readFileSync(join(dir, "log.jsonl"), "utf8").trim()).mode, "draw");
+    assert.ok(!existsSync(join(dir, "docs/kit/draw")));
   });
-  setUp(["draw"], (dir) => assert.equal(readFileSync(join(dir, "task.md"), "utf8"), readFileSync(here("../docs/task.md"), "utf8")));
 });
 
 test("a view leg's folder: the view task and rules, a check.sh in view mode, and the kit's documentation", () => {
@@ -69,6 +64,8 @@ test("run.sh refuses a mode that is neither, an existing folder and a relative p
   try {
     assert.equal(spawnSync("sh", [RUN, join(base, "a"), "none", "canvas"], { env }).status, 2);
     assert.ok(!existsSync(join(base, "a")), "nothing is made for a bad mode");
+    assert.equal(spawnSync("sh", [RUN, join(base, "b"), "none", "draw"], { env }).status, 2);
+    assert.ok(!existsSync(join(base, "b")), "the retired draw mode is a bad mode");
     assert.equal(spawnSync("sh", [RUN, base, "none", "view"], { env }).status, 2);
     assert.equal(spawnSync("sh", [RUN, "leg", "none", "view"], { env }).status, 2);
   } finally { rmSync(base, { recursive: true, force: true }); }
@@ -109,18 +106,16 @@ test("a view leg is handed no worked view: no file of examples/views or of the f
 test("the view task and rules name what the view checker reads, ask for the view's report, and teach no syntax by example", () => {
   const task = readFileSync(here("../docs/view/task.md"), "utf8"), rules = readFileSync(here("../docs/view/rules.md"), "utf8"), brief = readFileSync(here("../brief.md"), "utf8");
   assert.match(task, /The picture is a view your package declares/);
-  assert.match(task, /no stage, your Dialect offers no Draw output/);
+  for (const f of ["../docs/view/task.md", "../docs/view/rules.md", "../docs/render/task.md", "../docs/render/rules.md"]) assert.doesNotMatch(readFileSync(here(f), "utf8"), /\bDraw\b|\bstage\b|T114/, f);
   assert.match(task, /It runs no element and cannot see a page/);
   assert.doesNotMatch(task, /on the stage/);
   assert.match(rules, /\*\*R7\. The picture is a declared view\.\*\*/);
-  assert.match(rules, /T114/);
+  assert.match(rules, /T115/);
   for (const section of ["Difficulty", "What I built", "Where the trace lives", "The view", "Where the docs misled me", "What I guessed", "APIs I fought", "Gaps", "Docs I could not reach", "Checker runs"]) assert.ok(rules.includes(`**${section}**`), section);
   assert.match(brief, /the sections R5 lists/);
   for (const text of [task, rules, brief.slice(brief.indexOf("\n---\n"))]) {
     assert.doesNotMatch(text, /defineUI|defineDialect|defineRuntime|\.wire\(|\.part\(|views:|snapshot|wb-grip|customElements/);
   }
-  // the original task and rules are the 2026-11-29 run's, untouched by the view leg
-  assert.match(readFileSync(here("../docs/task.md"), "utf8"), /The package's UI shows it on the stage\./);
   assert.equal(dirname(here("../docs/view/task.md")), here("../docs/view"));
 });
 
@@ -158,7 +153,7 @@ test("a render leg is handed no worked view: no file of the kit's fixtures, none
   assert.match(task, /It runs your views' functions/);
   assert.match(task, /It lays out no page and sees no pixels/);
   assert.match(rules, /\*\*R7\. The picture is a declared view, drawn by a pure function\.\*\*/);
-  for (const code of ["T114", "T116", "T117"]) assert.ok(rules.includes(code), code);
+  for (const code of ["T116", "T117"]) assert.ok(rules.includes(code), code);
   for (const section of ["Difficulty", "What I built", "Where the trace lives", "The view", "Where the docs misled me", "What I guessed", "APIs I fought", "Gaps", "Docs I could not reach", "Checker runs"]) assert.ok(rules.includes(`**${section}**`), section);
   for (const text of [task, rules]) assert.doesNotMatch(text, /defineUI|defineDialect|defineRuntime|\.wire\(|\.part\(|views:|snapshot|wb-(?!package)|customElements|render\(|render:/);
 });

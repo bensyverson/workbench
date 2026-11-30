@@ -22,4 +22,4 @@
 
 **R6. Done** means `./check.sh` exits 0 and `REPORT.md` is written. Don't polish past that.
 
-**R7. The picture is a declared view.** Your UI declares the cross-section as a view, and declares no stage; your Dialect offers no Draw output (`./check.sh` fails either, T114). The view decides nothing: every number it draws comes from the run's state, an output or a value the view declares it reads, and every change a person makes leaves the view as one of the events the documentation lists. If you had to compute something in the element that a test would want to ask for, say so under **The view**.
+**R7. The picture is a declared view.** Your UI declares the cross-section as a view (`./check.sh` fails a UI with none, T115). The view decides nothing: every number it draws comes from the run's state, an output or a value the view declares it reads, and every change a person makes leaves the view as one of the events the documentation lists. If you had to compute something in the element that a test would want to ask for, say so under **The view**.

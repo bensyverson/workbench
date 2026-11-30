@@ -205,6 +205,8 @@ A declared action that makes a file from state on demand (a name, a MIME type, b
 
 ## 2026-11-27: Draw's vocabulary past DMG (paths, real fonts, scaling text, units, several views, x/y charts)
 
+> **Dissolved 2026-11-29, not parked** (Ben's ruling that the view is the web; [the view contract draft](2026-11-29-view-contract-draft.md), Rulings 1). The kit has no picture vocabulary to extend: Draw is deleted (`907449e`). Paths, fonts, scaling text, units and several views are the web's, in a package's view. Nothing here un-parks it; an x/y series readout, the one item that was never Draw's, would be a new entry. The text below is as it was written.
+
 A `path` op with move, line, quadratic and cubic segments, several contours and a fill rule (the GAMEBOY profile refuses it); text drawn from a font's glyph outlines at a size that scales (today one 8-unit `mono` font that never scales); stage units and zoom (today one unit a pixel); more than one shown Draw output; a transform or group op (the draw-list draft parked it); and an x/y series chart component (today `plot` is a time history). Each S–M. Font metrics must be data, never measured by the host (it breaks replay). Evidence: [the sketch feasibility findings](2026-11-27-sketch-feasibility-findings.md), gap 5. **Un-park when** Grotesk, Book or the lens bench is scheduled; the `path` op serves all three and the path tracer's profiles.
 
 ## 2026-11-27: timeless workbenches (a run of demand parts only)
@@ -248,6 +250,8 @@ Ben (2026-11-29): the lens DSL starts with spherical elements and flats, "but ev
 
 ## 2026-11-29: a device package (a Game Boy, an e-ink screen) and its limits in the loop
 
+> **Updated 2026-11-29: the checks named below are now gone.** The profiles' limit checks (S401 in kit/compose, J040 to J042 in kit/draw) were deleted (`932a60a`, `907449e`). Nothing in the kit checks a device's limits today.
+
 A device as a package whose input seam is the hardware's own interface (tile data, a background map, at most 40 sprites, palettes) and whose pure part computes the native framebuffer for its view, with fixed limits as seam types, Program-determined limits as Grammar checks, and run-dependent limits (10 sprites a scanline, e-ink ghosting) as diagnostics stamped with the run's time. The kit would add a derived buffer output (the 2026-11-27 "derived outputs" entry) and a part's own run-time diagnostics. Parked by Ben's ruling of 2026-11-29: it proves device-constrained design, not gluing DSLs, which is the stage's goal. The cost of parking: the Game Boy renderer profile's limit checks (S401, J040 to J042) retire with Draw and nothing replaces them. Design: [the view contract draft](2026-11-29-view-contract-draft.md), "Devices". **Un-park when** a device-constrained workbench (the DMG game on real limits, an e-ink reader) is scheduled.
 
 ## 2026-11-29: a workbench as a part of another workbench (nesting)
@@ -261,3 +265,20 @@ Under `.clock("none")` every input is stamped "now", so T counts a millisecond p
 ## 2026-11-29: paint on demand under clock none
 
 A page whose run has no clock still asks the host for display frames, to paint and to flush previews once a frame; they are not the run's clock. Drawing only when an input arrives would stop the idle frame loop of a static page, at the price of reworking how previews batch. Parked (Ben, 2026-11-29: "Okay sounds good for now"): the record says what drives time, not when the screen repaints. **What would un-park it:** a measured idle cost that matters, on a phone or inside an artifact.
+
+## 2026-11-29: one record holding a pointer's position, phase, wheel and modifiers
+
+**What:** a view that takes the pointer sends a declared Control's record, and a Control is of one kind ([`kit/define/ui/controls.js`](../kit/define/ui/controls.js), `CONTROL_KINDS`: buttons, toggle, number, vector, color, choice, text, pick, points, triggers). No kind is one record of where the pointer is, whether it went down, moved or came up, the wheel and the keys held with it. The `pointer` input kind carried a phase, a position, the wheel and modifiers together, and was deleted (`932a60a`); its `hit`, the drawn thing under the pointer, is now the browser's.
+
+**Why parked:** the deletion gave it up and no living package needs it: a press, a point and a handle drag each have a Control or a Grip. A kit Control kind is a contract agents use, so it wants a client and a dogfood. Not tried: how far a package gets with several Controls sent from one gesture.
+
+**What would un-park it:** a workbench whose part must see one gesture whole (painting with a brush, a lasso, a canvas of its own with wheel zoom that the run replays), or a blind leg that invents the record.
+
+## 2026-11-29: a picture as data an agent can read in Node
+
+**What:** a Draw output was a typed list in the run, so a test or a checker in Node could read what was shown, count it and compare it. Now a `render` view gives a string of markup, which the kit's render check parses and calls well formed ([`kit/view/README.md`](../kit/view/README.md)) but which says nothing of where things land, and a custom element gives nothing outside a browser. No check in Node sees a picture; it is read by eye.
+
+**Why parked:** Ben's ruling that the view is the web (2026-11-29) gives up a kit picture vocabulary on purpose. What a view decides nothing about is already data (state, outputs, reads, Grips), and a picture's looks were never checked by the old lists either. Not measured: how often a clean check passes a broken page (two of four blind pages did in [the view dogfood](2026-11-29-view-contract-dogfood-findings.md), before render views and their check).
+
+**What would un-park it:** blind legs whose pages pass every check and are wrong by eye in a way a reading of the markup (or a headless browser's layout) would have caught; or an agent loop with no browser that must judge its own picture.
+

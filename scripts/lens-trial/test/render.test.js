@@ -36,7 +36,7 @@ async function errors(dir) {
 }
 
 test("the render reference leg checks clean in render mode: its views are render views, one binds native inputs, and the fuzzer finds nothing", async () => {
-  assert.deepEqual(MODES, ["draw", "view", "render"]);
+  assert.deepEqual(MODES, ["view", "render"]);
   const r = await checkLeg(RENDER_LEG, { mode: "render" });
   assert.deepEqual(r.diagnostics.filter((d) => d.severity === "error"), []);
   assert.equal(r.measured.mode, "render");

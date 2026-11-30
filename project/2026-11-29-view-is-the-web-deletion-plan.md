@@ -139,6 +139,18 @@ A frozen harness keeps its README, with one dated line: the last commit at which
 
 ## The figures
 
+> **What happened, 2026-11-29** (leaf `XEmBZJ`, at the close; the table below is the plan's prediction at `aac1c0c`).
+>
+> | Predicted | Happened |
+> |---|---|
+> | 22 code files retire whole, 2,432 lines | 23 files, 2,451 lines: the one more is kit/package/png.js (19) |
+> | 28 test files retire whole, 2,568 lines, 152 tests | 35 files under kit's `test/` folders, 2,986 lines (review probes and helpers written after the count, and files `lists.js` never named). Their tests were not recounted |
+> | Frozen harnesses lose their live-kit tests | 10 test files, 1,357 lines, and one checker leg (121) |
+> | The suite, 3,913 tests | 4,015 at `c215da3`, 0 failures, 9 skipped (`npm test`). Stage 2 work landed between, so the difference is not the deletion's |
+> | 195 files name the path outside records | 33 (`node scripts/picture-path/sweep.js --refs`), none of which teaches it as live: below |
+>
+> The first two rows: `git show --no-renames --diff-filter=D --numstat --format= aaa2f8e 932a60a 907449e -- kit | awk '$3 ~ /\/test\// {tn++; t+=$2; next} $3 ~ /\.js$/ {cn++; c+=$2} END {print cn, c, tn, t}'`; the harnesses', the same with `ef00520 4b2546d -- scripts`. The order held: teach, port, freeze, then the five cuts (`aaa2f8e`, `932a60a`, `907449e`, `4b2546d`, `c215da3`). `KIT_VERSION` stayed `"0.5"` (Ben's ruling above). The draft's own estimates are reconciled in [the draft](2026-11-29-view-contract-draft.md), "What retires".
+
 All at `aac1c0c`, Node 26; the tools and their records are in [scripts/picture-path](../scripts/picture-path/README.md).
 
 | Figure | Value | Command |
@@ -157,6 +169,25 @@ All at `aac1c0c`, Node 26; the tools and their records are in [scripts/picture-p
 The `AGENTS.md` head says 3,786 tests on 2026-11-29; the suite has 3,913 now.
 
 "Retire in part" is not sized. `sweep.js` counts matching lines (238 in code for `draw`), which says where the work is and not how many lines go. The largest files to cut into are `kit/page/page.js` (482 lines), `kit/page/host/main.js` (433), `kit/page/host/session.js` (595), `kit/run/scheduler.js` (728), `kit/compose/analyze.js` (571) and `kit/define/ui/validate.js` (555) (`wc -l`).
+
+## What the sweep still lists
+
+*Added 2026-11-29 at the close (leaf `XEmBZJ`).* `node scripts/picture-path/sweep.js` shows 0 files retiring whole. `--check` exits 1, because the patterns also match these; none is a living use of the older path. The patterns were left as they are, so the plan's figures still reproduce. `scripts/picture-path` is kept, with a dated line in its README, as the way to recheck this.
+
+| Files | Why each is listed |
+|---|---|
+| kit/define/ui/validate.js | the tip for a refused `stage` still reads one that named a Draw output, since frozen records show it |
+| kit/define/codes.js, kit/define/README.md, kit/define/test/define-ui.test.js | say that U014, which judged a stage, is retired and its number not reused |
+| kit/define/test/{cut3-review,no-picture,ui-no-stage,ui-tiles}.test.js, kit/seam/test/{cut3-review,no-picture}.test.js, kit/package/test/view-modules.test.js | pin the refusals of the retired words, or that those words are free as ordinary names |
+| kit/compose/test/{cut2-review,cut3-review}.test.js, kit/run/test/cut2-review.test.js | parts, params and state fields named `layer`, `pointer` or `stage` on purpose, and an old record or log refused |
+| kit/compose/layout.js, kit/compose/README.md, kit/compose/test/layout.test.js, kit/define/port-lower.js, kit/define/test/dialect.test.js, kit/page/host/test/{view-layout,view-stage-events}.test.js, scripts/workbench-trial/docs/dialect/semantics.md | another thing in the same words: a layout tree's view leaf (`kind: "view"`), a lambda's slot kind, a data Dialect's row slot |
+| kit/run/test/{apply-review-3,apply-verify-4}.test.js | a random stream draws |
+| scripts/compose-trial/docs/tiles.md, scripts/lens-trial/docs/view/task.md, scripts/feasibility/K4CaKm-growth.bench.js | the English verb, and an envelope's `stage` |
+| scripts/camera-trial/{README.md,lens/README.md,test/setup.test.js} | how the frozen Lens package was ported from a Draw stage, and a test that it has neither |
+| scripts/lens-trial/README.md, scripts/workbench-trial/README.md | dated history of the harnesses, with what was removed |
+| scripts/holder-dogfood/draft-api.md | the draft a paper dogfood was handed, as it was |
+
+`RECORD` in sweep.js names every frozen harness: draw-trial, m4-trial, ui-trial, controls-dogfood and lens-trial's `fixtures/leg`, besides every `runs/` and `massaged/` folder. The Lens Bench draw mode's code, which this plan froze inside a live checker, was removed at the close; its task, rules and fixture stay.
 
 ## What I swept, and what I did not
 

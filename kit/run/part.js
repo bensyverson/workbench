@@ -219,7 +219,7 @@ const NO_FILES = Object.freeze({});
 export function filesOf(pkg) {
   /** @param {unknown} v @returns {unknown} */
   const freeze = (v) => { if (v !== null && typeof v === "object" && !Object.isFrozen(v)) { for (const x of Object.values(v)) freeze(x); Object.freeze(v); } return v; };
-  const out = Object.fromEntries(Object.values(/** @type {Record<string, any>} */ (pkg?.data ?? {})).filter((d) => typeof d?.from === "string" && d.from.startsWith("files.")).map((d) => [d.from.slice(6), freeze(structuredClone(d.value ?? d.text))]));
+  const out = Object.fromEntries(Object.values(/** @type {Record<string, any>} */ (pkg?.data ?? {})).map((d) => [d.from.slice(6), freeze(structuredClone(d.value ?? d.text))]));
   return Object.keys(out).length ? Object.freeze(out) : NO_FILES;
 }
 

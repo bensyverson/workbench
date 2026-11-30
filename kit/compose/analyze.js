@@ -45,7 +45,7 @@ export function analyze(name, start, given, options) {
   const out = [];
   /** @param {At} at @param {string} code @param {string} message @param {string} fix @param {{ from?: Side, to?: Side }} [sides] */
   const add = (at, code, message, fix, sides = {}, severity = /** @type {"error" | "warning"} */ ("error")) => out.push({ code, severity, message, file: at.file, loc: at.loc, ...sides, fix });
-  if (typeof name !== "string" || !/^[a-z][a-z0-9-]*$/.test(name)) add(start, "S102", `compose(${showValue(name)}): a composition's name is the workbench's, lowercase letters, digits and -`, 'compose("coin-bursts")');
+  if (typeof name !== "string" || !/^[a-z][a-z0-9-]*$/.test(name)) add(start, "S102", `compose(${showValue(name)}): a composition's name is the workbench's, lowercase letters, digits and -`, 'compose("<name>")');
   const versionOf = (/** @type {any} */ dialect) => options.packages?.find((p) => p.dialect === dialect || p.name === dialect.name)?.version;
 
   /** @type {Map<object, Part>} */
@@ -401,7 +401,7 @@ export function analyze(name, start, given, options) {
     const p = program ? parts.get(program) : undefined;
     if (!p && isHandle(c.value) && c.value.side === "out") { add(c.at, "S102", `.show(${describe(c.value)}): an output is not shown; show takes a part, or a layout of views`, `show the part: .show(${c.value.part}), or one of the views its package's UI declares: .show(${c.value.part}.view.<view>)`); continue; }
     if (!p) { add(c.at, "S102", `.show(${describe(c.value)}): show takes a part of the composition`, "pass a builder you passed to .part"); continue; }
-    if (shown) { add(c.at, "S102", `.show(${p.name}) after .show(${shown.name}); the page shows one part's stage`, "call .show once"); continue; }
+    if (shown) { add(c.at, "S102", `.show(${p.name}) after .show(${shown.name}); the page shows one thing: a part, or one layout of views`, "call .show once"); continue; }
     if (laidOut) { add(c.at, "S102", `.show(${p.name}) after .show(<layout>); the page shows one thing: a part, or one layout of views`, "call .show once"); continue; }
     shown = p;
     // a shown part whose UI declares views is shown by them: its own layout, or its views in tabs

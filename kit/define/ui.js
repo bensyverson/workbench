@@ -54,7 +54,6 @@ export function defineUI(builder, decl, options = {}) {
   const globalObjects = Object.fromEntries(Object.entries(def.globals ?? {}).filter(([, o]) => typeof o === "string" && Object.hasOwn(objects, o)).map(([n, o]) => [n, objects[/** @type {string} */ (o)]]));
   const problems = validateUI(decl, {
     pkg: String(dialect.name), state: dialect.stateType ?? null, objects, aliases, free, globalObjects,
-    outputs: Object.fromEntries(Object.entries(/** @type {Record<string, any>} */ (dialect.seams?.out ?? {})).map(([n, o]) => [n, { seam: String(o.seamText) }])),
     inputs: /** @type {Record<string, any>} */ (dialect.seams?.in ?? {}),
     files: def.files ?? {},
     frames: Object.keys(dialect.seams?.frames ?? {}),

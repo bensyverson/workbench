@@ -1,7 +1,7 @@
 import { defineDialect, vector, list, struct, exact } from "kit/define";
 
 // The checker's reference Lens Bench (fixtures only, never a leg's input): a lens as a list of surfaces, traced in the
-// runtime; its picture is a web view (optic-section.js) of the state's surfaces and rays; it has no Draw output.
+// runtime; its picture is a web view (optic-section.js) of the state's surfaces and rays.
 
 export const opticDialect = defineDialect({
   name: "optic",

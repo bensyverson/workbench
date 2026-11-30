@@ -367,3 +367,11 @@ test("formatDiagnostic prints no side lines when both sides name the same part (
   assert.ok(!/\n {2}to: {3}/.test(text), text);
   assert.match(text, /\n {2}fix: draw with image only/);
 });
+
+test("S102's tips teach a composition's name with a placeholder and speak of no stage", () => {
+  const [named] = check(compose("Bad Name"));
+  assert.equal(named.fix, 'compose("<name>")');
+  const l = level(), f = fx();
+  const twice = check(compose("t").part(l).part(f).show(f).show(l)).filter((/** @type {any} */ d) => d.code === "S102");
+  assert.match(twice[0].message, /the page shows one thing: a part, or one layout of views$/);
+});

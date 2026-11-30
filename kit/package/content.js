@@ -8,13 +8,6 @@
 export const bytesOf = (c) => (typeof c === "string" ? new TextEncoder().encode(c) : c);
 
 /**
- * Whether a value is a Uint8Array, tested without `instanceof` so bytes made in another realm (an iframe, a vm
- * context) count: a typed-array view tagged Uint8Array (a Node Buffer is one).
- * @param {unknown} v @returns {v is Uint8Array}
- */
-export const isBytes = (v) => ArrayBuffer.isView(v) && Object.prototype.toString.call(v) === "[object Uint8Array]";
-
-/**
  * A file's text, or null when its bytes are not valid UTF-8. A byte order mark stays as U+FEFF (ignoreBOM), so the
  * text encodes back to the file's own bytes and hashes as they do.
  * @param {FileContent} c @returns {string | null}

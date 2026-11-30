@@ -71,7 +71,6 @@ const MODULE_RE = /^\.\/(?!.*\.\.)[\w./-]+\.js$/;
  * @property {Record<string, Record<string, string>>} aliases  the Dialect's vector component aliases, by vector name
  * @property {Set<string>} free  the free names the Dialect gives a lambda
  * @property {Record<string, any>} globalObjects  the object each of the Dialect's globals names, by global name
- * @property {Record<string, { seam: string }>} outputs  the Dialect's output ports: each one's printed seam
  * @property {Record<string, { seam: any, seamText: string }>} inputs  the Dialect's input ports, each with its parsed seam
  * @property {Record<string, any>} files  the Dialect's data files, by name
  * @property {string[]} [frames]  the Dialect's frames, by name

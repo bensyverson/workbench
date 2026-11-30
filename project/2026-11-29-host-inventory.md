@@ -232,6 +232,8 @@ On the page this is: edit a frame's offset in the editor, press Apply, and nothi
 
 **The three cheapest decisions to move out first.**
 
+> **Corrected 2026-11-29** (leaf `XEmBZJ`): the first of the three is void. The renderer profile retired with Draw instead of moving (`932a60a` in kit/compose, `aaa2f8e` in the host: the menu, the query key and the parameter), so there is nothing to move into the record. Rows elsewhere in this inventory that speak of the profile or the canvas stage describe the host before that day.
+
 1. **The renderer profile (D8), into the record, by a glue verb.** The record already has the field, kit/page already reads it from the record, and `.clock` is the same move made the same day: a host's choice that became a fact of the composition. It deletes a menu, a query key and a parameter that six functions of `load.js` pass along (`loadWorkbench`, `glueFrom`, `finish`, `loadPreset`, `presetFrom`, `reloadText`).
 2. **The param judge (D33), into kit/run.** Eight lines that restate the run's rule beside the run, with a comment saying so and a test that holds the two together (`test/view-judge.test.js`). `controlInputProblem` (`kit/run/control-input.js` :87) is the precedent: a check with no run and no log, exported for a judge.
 3. **The diagnostics merge (D18, D56), into one list the session gives.** Seventeen lines and one shape. It is the first seam the first tool needs (the direction note's stage 5 moves the diagnostics view out first), and it needs no reflective part to build: `session.diagnostics()` returning what `showDiagnostics` assembles is a move, not a design.

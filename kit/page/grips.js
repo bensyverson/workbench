@@ -9,7 +9,7 @@ import { roundNumber } from "./round.js";
  * @typedef {object} Drag
  * @property {"translate" | "length" | "rotate" | "scale"} kind
  * @property {number | number[]} v0  the value at the down (two numbers for translate)
- * @property {number[]} p0  where the drag began, in the stage's frame
+ * @property {number[]} p0  where the drag began, in the view's frame
  * @property {number[]} p  where the pointer is now
  * @property {number[]} [axis]  length: where one unit of the value moves the Grip
  * @property {number[]} [center]  rotate and scale

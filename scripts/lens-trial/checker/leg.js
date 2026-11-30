@@ -3,13 +3,12 @@
 // run; each of the two prescribed examples is played alone as a page preset (the host's loadPreset and createSession)
 // and its `efl` and `bfl` outputs are compared with this checker's own paraxial trace of the published prescription;
 // its Grips are dragged and its Controls played on the page; then the glue is loaded and played. The T1xx codes are
-// the trial's own; every K, S, H, N, J, U and LOAD error is the kit's or the host's.
+// the trial's own; every K, S, H, N, U, W and LOAD error is the kit's or the host's.
 //
-// Two modes (MODES). "draw" is the 2026-11-29 run's: the picture is the Draw list the UI's stage shows, and a Grip is
-// dragged over the canvas. "view" is the view contract's leg: the picture is a declared web view (a stage or a Draw
-// output is T114), what is compared is what the view's element is handed (the part's state and each placed view's
-// snapshot), and a Grip is dragged as a view drags it, by wb-grip events in the view's frame. A checker in Node runs
-// no element: that the view draws is read from a screenshot.
+// The picture is a declared web view: what is compared is what the view's element is handed (the part's state and each
+// placed view's snapshot), and a Grip is dragged as a view drags it, by wb-grip events in the view's frame. A checker
+// in Node runs no element: that the view draws is read from a screenshot. Two modes (MODES): "view", and "render",
+// which also asks for pure render functions and runs them.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -31,11 +30,9 @@ import { trace, surfacesOf } from "./paraxial.js";
 /** The leg folder is missing, or holds no package folder. */
 export class CheckTargetError extends Error {}
 
-/** What the leg's picture is: a Draw list on the stage (the 2026-11-29 run), or a declared web view. */
-export const MODES = Object.freeze(/** @type {const} */ (["draw", "view", "render"]));
-/** @typedef {"draw" | "view" | "render"} Mode */
-/** Whether the leg's picture is a declared view: the view leg's, and the render leg's (a view whose module exports a pure render). @param {Mode} mode */
-const viewish = (mode) => mode !== "draw";
+/** What a leg's views are: any declared view, or views whose modules export a pure render function. */
+export const MODES = Object.freeze(/** @type {const} */ (["view", "render"]));
+/** @typedef {"view" | "render"} Mode */
 /** How many interactions the kit's fuzzer sends each example and the glue in render mode, and its seed: the same on every run, so a failure repeats. */
 const FUZZ = Object.freeze({ seed: 1, steps: 120 });
 
@@ -113,13 +110,6 @@ const runDiagnostics = (pg, file) => [
   ...pg.run.diagnostics.map((/** @type {any} */ d) => fromHost({ ...d, message: `${d.part ? `${d.part}: ` : ""}${d.message} (at T=${d.T})`, fix: d.fix ?? "see kit/run's codes" }, file)),
 ];
 
-/** The shown list as text, and its op count. @param {any} pg */
-function shown(pg) {
-  const view = pg.status().view;
-  const list = view ? pg.run.snapshot(view.part)?.draws?.[view.port] ?? null : null;
-  return { text: JSON.stringify(list), ops: Array.isArray(list) ? list.length : 0 };
-}
-
 /** The views of `part` the page's layout places. @param {any} session @param {string} [part] @returns {Array<{ part: string, view: string }>} */
 const placed = (session, part) => placedViews(session.layout).filter((v) => part === undefined || v.part === part);
 
@@ -138,9 +128,6 @@ function handed(session, part) {
   };
 }
 
-/** The picture as text, by mode: the shown Draw list, or what the part's views are handed. @param {Mode} mode @param {any} session @param {string} part */
-const pictureText = (mode, session, part) => (viewish(mode) ? handed(session, part).text : shown(session.page).text);
-
 /** The one package folder in a leg folder, by name. @param {string} dir */
 function packageFolders(dir) {
   return readdirSync(dir, { withFileTypes: true })
@@ -151,11 +138,11 @@ function packageFolders(dir) {
 /**
  * Checks a leg folder.
  * @param {string} dir
- * @param {{ mode?: Mode }} [options]  `mode` is "draw" unless given
+ * @param {{ mode?: Mode }} [options]  `mode` is "render" unless given
  * @returns {Promise<CheckResult>}
  */
 export async function checkLeg(dir, options = {}) {
-  const mode = options.mode ?? "draw";
+  const mode = options.mode ?? "render";
   if (!MODES.includes(mode)) throw new TypeError(`the mode is one of ${MODES.join(", ")}, not ${JSON.stringify(mode)}`);
   if (!existsSync(dir)) throw new CheckTargetError(`${dir} does not exist`);
   /** @type {Diagnostic[]} */
@@ -190,13 +177,13 @@ export async function checkLeg(dir, options = {}) {
   const examples = loaded.examples ?? [];
   const uiFile = at(manifestEntry(files, "ui"));
   const ui = loaded.ui;
-  if (viewish(mode)) out.push(...viewRule(loaded, uiFile, at(manifestEntry(files, "dialect"))));
+  out.push(...viewRule(loaded, uiFile));
   if (mode === "render") {
     for (const [name, v] of Object.entries(/** @type {Record<string, any>} */ (ui?.views ?? {}))) {
       if (typeof v.render !== "string") out.push(t("T116", `the view '${name}' is a custom element (${JSON.stringify(v.element)}); in this trial a view is a pure render function in the kit's shell`, `declare it with render: "./<file>.js", a package file that exports render(snapshot), and remove element and module (${RENDER_DOC})`, uiFile));
     }
   }
-  if (!Object.keys(ui?.grips ?? {}).length) out.push(t("T106", `the UI declares no Grip, so a person cannot drag a radius ${viewish(mode) ? "in the view" : "on the stage"}`, "declare a Grip in your UI's grips whose target is a surface's radius (docs/kit/API.md, defineUI)", uiFile));
+  if (!Object.keys(ui?.grips ?? {}).length) out.push(t("T106", `the UI declares no Grip, so a person cannot drag a radius in the view`, "declare a Grip in your UI's grips whose target is a surface's radius (docs/kit/API.md, defineUI)", uiFile));
   if (Object.keys(ui?.controls ?? {}).length < 2) out.push(t("T109", `the UI declares ${Object.keys(ui?.controls ?? {}).length} Controls; the task asks for the field and the aperture`, "declare a Control for the field and one for the aperture in your UI's controls (docs/kit/API.md, defineUI, \"Controls\")", uiFile));
   if (!ex.length) {
     for (const { example, file } of PRESCRIBED) {
@@ -212,20 +199,12 @@ export async function checkLeg(dir, options = {}) {
 }
 
 /**
- * The view leg's rule, on the loaded package: the picture is a declared view, so a stage and a Draw output are each
- * T114, and a UI with no view is T115.
- * @param {any} loaded @param {string} uiFile @param {string} dialectFile @returns {Diagnostic[]}
+ * The view rule, on the loaded package: a UI with no view is T115.
+ * @param {any} loaded @param {string} uiFile @returns {Diagnostic[]}
  */
-function viewRule(loaded, uiFile, dialectFile) {
-  /** @type {Diagnostic[]} */
-  const out = [];
-  const ui = loaded.ui;
-  if (ui?.stage !== undefined && ui.stage !== null) out.push(t("T114", `the UI declares a stage (${JSON.stringify(ui.stage)}); in this trial the picture is a declared view, not a stage`, `remove stage, and declare the cross-section in your UI's views: a custom element your package's module defines (${VIEW_DOC})`, uiFile));
-  for (const o of Object.values(/** @type {Record<string, any>} */ (loaded.dialect?.seams?.out ?? {}))) {
-    if (o.seam?.kind === "draw") out.push(t("T114", `the Dialect offers the Draw output '${o.name}'; in this trial the picture is a declared view, not a Draw list`, `remove the output; keep what the picture needs in the state, and draw it in your view's element (${VIEW_DOC})`, dialectFile));
-  }
-  if (!Object.keys(ui?.views ?? {}).length) out.push(t("T115", "the UI declares no view, so the page has no picture of the lens", `declare the cross-section in your UI's views, with the frame it draws in (${VIEW_DOC})`, uiFile));
-  return out;
+function viewRule(loaded, uiFile) {
+  if (Object.keys(loaded.ui?.views ?? {}).length) return [];
+  return [t("T115", "the UI declares no view, so the page has no picture of the lens", `declare the cross-section in your UI's views, with the frame it draws in (${VIEW_DOC})`, uiFile)];
 }
 
 /** @param {Record<string, string | Uint8Array>} files @param {string} which */
@@ -269,46 +248,26 @@ async function playExample(mode, label, files, example, file, notes, measured) {
     m[name] = got.value;
     if (Math.abs(/** @type {number} */ (got.value) - refValue) > TOLERANCE * ref.efl) out.push(t(code, `${example}: ${name} is ${got.value.toFixed(3)} mm; a paraxial trace of the prescription gives ${refValue.toFixed(3)} mm (tolerance ±${(TOLERANCE * ref.efl).toFixed(2)} mm)`, `check the example against prescriptions/${file}, and your trace's ${name}`, where));
   }
+  const now = handed(session, part);
+  m.views = now.views;
   /** What the note says of the picture. */
-  let pictured;
-  /** @type {any[]} */
-  let grips;
-  if (viewish(mode)) {
-    const now = handed(session, part);
-    m.views = now.views;
-    pictured = `${now.views.length} view${now.views.length === 1 ? "" : "s"} placed${now.views.length ? ` (${now.views.join(", ")})` : ""}`;
-    if (!now.views.length) out.push(t("T105", `${example}: the page places no view of the lens`, `declare the cross-section in your UI's views; a package shown alone shows its views in tabs, or by its UI's layout (${VIEW_DOC})`, where));
-    // the Grips a view is handed: each enabled one dragged a little each way in its frame, on a fresh page
-    grips = pg.grips().filter((/** @type {any} */ g) => g.part === part);
-    m.grips = grips.map((/** @type {any} */ g) => `${g.grip}#${g.index} ${g.kind} → ${g.to}${g.disabled ? ` (disabled: ${g.disabled.code})` : ""}`);
-    const enabled = now.grips.filter((/** @type {any} */ g) => !g.disabled);
-    if (!enabled.length) out.push(t("T107", `${example}: no view is handed an enabled Grip (${grips.length} declared for this lens, ${now.grips.length} in a view's frame)`, "give the view the frame the Grips' points are in, and give each surface a Grip whose target is its radius as the Program writes it (a literal)", where));
-    else {
-      const moved = dragViewUntilChange(loaded, enabled, part);
-      m.drag = moved;
-      if (!moved.changed) out.push(t("T108", `${example}: dragging each Grip in its view (wb-grip) changed neither the EFL nor what the view is handed`, "target a surface's radius with the Grip, and trace the lens again when it changes", where));
-    }
-  } else {
-    const before = shown(pg);
-    m.ops = before.ops;
-    pictured = `${before.ops} ops shown`;
-    if (before.ops === 0) out.push(t("T105", `${example}: the shown picture is empty`, "draw the cross-section and the rays in the Draw output your UI's stage shows", where));
-    // the Grips: each enabled one dragged a little each way, on a fresh page, until one changes the EFL
-    grips = session.grips();
-    m.grips = grips.map((/** @type {any} */ g) => `${g.grip}#${g.index} ${g.kind} → ${g.to}${g.disabled ? ` (disabled: ${g.disabled.code})` : ""}`);
-    const enabled = grips.filter((/** @type {any} */ g) => !g.disabled);
-    if (!enabled.length) out.push(t("T107", `${example}: no enabled Grip on the stage (${grips.length} listed)`, "give each surface a Grip whose target is its radius as the Program writes it (a literal)", where));
-    else {
-      const moved = await dragUntilChange(loaded, enabled, part);
-      m.drag = moved;
-      if (!moved.changed) out.push(t("T108", `${example}: dragging each Grip on the stage changed neither the EFL nor the picture`, "target a surface's radius with the Grip, and trace the lens again when it changes", where));
-    }
+  const pictured = `${now.views.length} view${now.views.length === 1 ? "" : "s"} placed${now.views.length ? ` (${now.views.join(", ")})` : ""}`;
+  if (!now.views.length) out.push(t("T105", `${example}: the page places no view of the lens`, `declare the cross-section in your UI's views; a package shown alone shows its views in tabs, or by its UI's layout (${VIEW_DOC})`, where));
+  // the Grips a view is handed: each enabled one dragged a little each way in its frame, on a fresh page
+  const grips = pg.grips().filter((/** @type {any} */ g) => g.part === part);
+  m.grips = grips.map((/** @type {any} */ g) => `${g.grip}#${g.index} ${g.kind} → ${g.to}${g.disabled ? ` (disabled: ${g.disabled.code})` : ""}`);
+  const enabled = now.grips.filter((/** @type {any} */ g) => !g.disabled);
+  if (!enabled.length) out.push(t("T107", `${example}: no view is handed an enabled Grip (${grips.length} declared for this lens, ${now.grips.length} in a view's frame)`, "give the view the frame the Grips' points are in, and give each surface a Grip whose target is its radius as the Program writes it (a literal)", where));
+  else {
+    const moved = dragViewUntilChange(loaded, enabled, part);
+    m.drag = moved;
+    if (!moved.changed) out.push(t("T108", `${example}: dragging each Grip in its view (wb-grip) changed neither the EFL nor what the view is handed`, "target a surface's radius with the Grip, and trace the lens again when it changes", where));
   }
   // the Controls: each playable one, on a fresh page, against the picture
-  const played = playControls(mode, loaded, part);
+  const played = playControls(loaded, part);
   m.controls = played;
   const changed = played.filter((c) => c.changed).length;
-  if (changed < 2) out.push(t("T110", `${example}: ${changed} of the Controls changed ${viewish(mode) ? "what the view is handed" : "the picture"} when played; the field and the aperture each should`, "trace the rays from the field angle and the aperture the Controls set", where));
+  if (changed < 2) out.push(t("T110", `${example}: ${changed} of the Controls changed what the view is handed when played; the field and the aperture each should`, "trace the rays from the field angle and the aperture the Controls set", where));
   out.push(...runDiagnostics(pg, where));
   if (mode === "render") {
     const run = await renderRun(loaded, where, example, notes);
@@ -316,37 +275,12 @@ async function playExample(mode, label, files, example, file, notes, measured) {
     m.render = run.render;
   }
   const drag = /** @type {any} */ (m.drag);
-  notes.push(`${example}: efl ${fmt(m.efl)} (trace ${ref.efl.toFixed(3)}), bfl ${fmt(m.bfl)} (trace ${ref.bfl.toFixed(3)}), ${pictured}, ${grips.length} Grips${drag?.changed ? ` (dragging ${drag.grip} wrote ${drag.to} = ${drag.value}, efl ${fmt(drag.efl[0])} → ${fmt(drag.efl[1])})` : ""}, controls ${played.map((c) => `${c.name}${c.changed ? ` (changed ${viewish(mode) ? "what the view is handed" : "the picture"})` : ""}`).join(", ") || "none"}`);
+  notes.push(`${example}: efl ${fmt(m.efl)} (trace ${ref.efl.toFixed(3)}), bfl ${fmt(m.bfl)} (trace ${ref.bfl.toFixed(3)}), ${pictured}, ${grips.length} Grips${drag?.changed ? ` (dragging ${drag.grip} wrote ${drag.to} = ${drag.value}, efl ${fmt(drag.efl[0])} → ${fmt(drag.efl[1])})` : ""}, controls ${played.map((c) => `${c.name}${c.changed ? " (changed what the view is handed)" : ""}`).join(", ") || "none"}`);
   return out;
 }
 
 /** @param {unknown} v */
 const fmt = (v) => (typeof v === "number" ? v.toFixed(3) : "none");
-
-/**
- * Drags enabled Grips, each on a fresh session, until one changes the EFL or the picture.
- * @param {any} loaded @param {any[]} grips @param {string} part
- */
-async function dragUntilChange(loaded, grips, part) {
-  const tries = [[24, 0], [-24, 0], [0, 24], [0, -24]];
-  for (const g of grips) {
-    for (const [dx, dy] of tries) {
-      const { session, frames } = drivenSession(loaded);
-      frames(FPS);
-      const fresh = session.grips().find((/** @type {any} */ x) => x.grip === g.grip && x.index === g.index);
-      if (!fresh || fresh.disabled) continue;
-      const before = { efl: numberOutput(session.page.run, part, "efl").value, list: shown(session.page).text };
-      const drag = session.grab({ part: fresh.part, grip: fresh.grip, index: fresh.index }, fresh.x, fresh.y);
-      drag.move(fresh.x + dx / 2, fresh.y + dy / 2); frames(2);
-      drag.move(fresh.x + dx, fresh.y + dy); frames(2);
-      const commit = drag.release();
-      frames(FPS / 2);
-      const after = { efl: numberOutput(session.page.run, part, "efl").value, list: shown(session.page).text };
-      if (after.efl !== before.efl || after.list !== before.list) return { changed: true, grip: `${g.grip}#${g.index}`, to: commit.to, value: commit.value, efl: [before.efl, after.efl] };
-    }
-  }
-  return { changed: false };
-}
 
 /**
  * Drags enabled Grips as a view does, each on a fresh session, until one changes the EFL or what the view is handed:
@@ -396,28 +330,25 @@ function recordFor(c) {
 
 /**
  * Plays each Control the page lists, each on a fresh session: its record moved away from the start, then a second.
- * In view mode "changed" is against a page nobody played, at the same instant: what a view is handed holds the part's
- * whole state, which may change by itself (a clock, a counter). The draw mode compares the picture with itself a
- * second earlier, as the 2026-11-29 run did.
- * @param {Mode} mode @param {any} loaded @param {string} part  the part whose picture is compared
+ * "Changed" is against a page nobody played, at the same instant: what a view is handed holds the part's whole state,
+ * which may change by itself (a clock, a counter).
+ * @param {any} loaded @param {string} part  the part whose views are compared
  * @returns {Array<{ name: string, kind: string, changed: boolean, skipped?: string }>}
  */
-function playControls(mode, loaded, part) {
+function playControls(loaded, part) {
   const probe = drivenSession(loaded);
   const list = probe.session.page.controls();
-  /** @type {string | null} */
-  let unplayed = null;
-  if (viewish(mode)) { probe.frames(2 * FPS); unplayed = pictureText(mode, probe.session, part); }
+  probe.frames(2 * FPS);
+  const unplayed = handed(probe.session, part).text;
   probe.session.stop();
   return list.map((/** @type {any} */ c) => {
     const record = recordFor(c);
     if (!record) return { name: c.name, kind: c.kind, changed: false, skipped: "a kind the checker does not play" };
     const { session, frames } = drivenSession(loaded);
     frames(FPS);
-    const before = pictureText(mode, session, part);
     const refused = session.control(c.name, record, c.to ? { phase: "preview" } : {});
     frames(FPS);
-    const changed = pictureText(mode, session, part) !== (unplayed ?? before);
+    const changed = handed(session, part).text !== unplayed;
     session.stop();
     return { name: c.name, kind: c.kind, changed, ...(refused.length ? { skipped: refused.map((/** @type {any} */ r) => r.code).join(" ") } : {}) };
   });
@@ -442,18 +373,11 @@ async function playGlue(mode, dir, label, files, notes, measured) {
   const { session, frames } = drivenSession(w);
   frames(2 * FPS);
   const names = parts.map((/** @type {any} */ p) => /** @type {string} */ (p.name));
-  if (viewish(mode)) {
-    const views = placed(session).filter((v) => names.includes(v.part) && session.viewSnapshot(v.part, v.view)).map((v) => `${v.part}.${v.view}`);
-    if (!views.length) out.push(t("T113", "the glue places no view of your package after two seconds", `show the lens part, or place its view by handle with .show (docs/kit/compose/README.md, "Layout")`, "workbench.js"));
-    const grips = session.page.grips().filter((/** @type {any} */ g) => names.includes(g.part)).length;
-    measured.glue = { parts: names, views, grips, controls: session.page.controls().map((/** @type {any} */ c) => c.name) };
-    notes.push(`workbench.js: parts ${names.join(", ") || "none"}, views placed ${views.join(", ") || "none"}, ${grips} Grips`);
-  } else {
-    const s = shown(session.page);
-    if (s.ops === 0) out.push(t("T113", "the glue's shown picture is empty after two seconds", "show your package's Draw output", "workbench.js"));
-    measured.glue = { parts: names, ops: s.ops, grips: session.grips().length, controls: session.page.controls().map((/** @type {any} */ c) => c.name) };
-    notes.push(`workbench.js: parts ${names.join(", ") || "none"}, ${s.ops} ops shown, ${session.grips().length} Grips`);
-  }
+  const views = placed(session).filter((v) => names.includes(v.part) && session.viewSnapshot(v.part, v.view)).map((v) => `${v.part}.${v.view}`);
+  if (!views.length) out.push(t("T113", "the glue places no view of your package after two seconds", `show the lens part, or place its view by handle with .show (docs/kit/compose/README.md, "Layout")`, "workbench.js"));
+  const grips = session.page.grips().filter((/** @type {any} */ g) => names.includes(g.part)).length;
+  measured.glue = { parts: names, views, grips, controls: session.page.controls().map((/** @type {any} */ c) => c.name) };
+  notes.push(`workbench.js: parts ${names.join(", ") || "none"}, views placed ${views.join(", ") || "none"}, ${grips} Grips`);
   out.push(...runDiagnostics(session.page, "workbench.js"));
   if (mode === "render") {
     const run = await renderRun(w, "workbench.js", "workbench.js", notes);

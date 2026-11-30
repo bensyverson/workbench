@@ -19,7 +19,7 @@ const bench = () => tiny("lens", { state: { glasses: list("str", 8), nd: "f64", 
 test("ctx.files gives init and step the package's data files by name, frozen; a part with none gets {}", () => {
   const t = bench();
   const composed = compose("bench").part(t.grammar("b")).build({ runtimes: [t.runtime] });
-  const packages = [{ name: "lens", content: null, data: { "data/glasses.json": { path: "data/glasses.json", kind: "json", from: "files.glasses", value: GLASSES }, "art/sheet.png": { path: "art/sheet.png", kind: "image", from: "images.sheet" } } }];
+  const packages = [{ name: "lens", content: null, data: { "data/glasses.json": { path: "data/glasses.json", kind: "json", from: "files.glasses", value: GLASSES } } }];
   const run = createRun(composed, { runtimes: [t.runtime], packages });
   run.runUntil(0.5);
   assert.deepEqual(run.diagnostics, []);

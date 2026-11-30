@@ -1,5 +1,7 @@
 # scripts/picture-path: what is left of the older picture path
 
+> **Done 2026-11-29** (leaf `XEmBZJ`): the path is deleted. The tools stay, because the deletion plan's figures name them and `sweep.js` is how the claim is rechecked; they are not maintained past that. `sweep.js` shows 0 files retiring whole and still lists living files that match a pattern: refusal tips and tests that name a retired word, and unrelated uses of the same words. Each is explained in [the plan](../../project/2026-11-29-view-is-the-web-deletion-plan.md) ("What the sweep still lists"), so `--check` exits 1 by design. `lists.js` never named four files that were deleted with the path (a kit/define test and fixture, a kit/package test and its PNG reader).
+
 Counting tools for [the deletion plan](../../project/2026-11-29-view-is-the-web-deletion-plan.md): the kit's older picture path (a Dialect's Draw output, the glue's layers, the host's canvas stage) is being deleted, and each step of that plan checks itself with these. They read the tree and change nothing. Run them from the repo root.
 
 | File | Does |

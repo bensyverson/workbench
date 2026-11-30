@@ -212,6 +212,16 @@ Only display exists, and this stage builds no other: Lens runs correctly on a fr
 
 ## What retires
 
+> **Done 2026-11-29** (container `8ShKwD`; noted at its close, leaf `XEmBZJ`). The list below was deleted, with more. The commits: `aaa2f8e` (the canvas stage, the pointer, the navigator), `932a60a` (draw lists, layers, the `pointer` input), `907449e` (Draw ports, the Draw seam, `kit/draw`), `4b2546d` (a UI's `stage`) and `c215da3` (tiles' `place`, `row`, `col` and the four kinds), after `c15edb1`, `ef00520`, `63f58f7` and `c5d994b` taught, froze and ported.
+>
+> - **Code, predicted 2,287.** Every file in the table was deleted whole, at those 2,287 lines. Three more went with them: kit/page/host/layout.js (80), kit/draw/fixtures/draw-dialects.js (65) and kit/package/png.js (19), so 23 files, 2,451 lines.
+> - **Tests, predicted 1,957.** 35 test files (helpers under `test/` among them), 2,986 lines, were deleted whole from `kit/`. The figure differs because the draft's command named no page or host test, and review probes were added to kit/draw after it was counted. Another 10 test files, 1,357 lines, left the frozen trial harnesses.
+> - Both: `git show --no-renames --diff-filter=D --numstat --format= aaa2f8e 932a60a 907449e -- kit | awk '$3 ~ /\/test\// {tn++; t+=$2; next} $3 ~ /\.js$/ {cn++; c+=$2} END {print cn, c, tn, t}'`; the harnesses', the same with `ef00520 4b2546d -- scripts`.
+> - **In all, in `kit/`, over the five cuts** (whole files included, Markdown not): code 3,653 lines out and 502 in; tests 3,671 out and 1,144 in (`git show --no-renames --numstat --format= aaa2f8e 932a60a 907449e 4b2546d c215da3 -- kit | awk '$3 ~ /\.md$/ {next} $3 ~ /\/test\// {ta+=$1; td+=$2; next} {a+=$1; d+=$2} END {print a, d, ta, td}'`).
+> - **Of "Retires in part", one thing did not:** the host's canvas chart is still there (`chart`, kit/page/host/views.js, drawing the `plot` and `runs` readouts and the traces). It is a chart of the page's own, not part of a package's picture.
+> - kit/page/host/layout.js is not "finally used", as "Layout" below has it: it was deleted, and the host places the layout tree with its own view code.
+> - The vector-as-list rule stayed (kit/define/test/vector-as-list.test.js). The playable demo's replacement is `examples/survey`.
+
 Counted with `wc -l` on main at `6a33336`.
 
 | Retires whole | Lines |

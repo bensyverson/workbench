@@ -6,10 +6,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
 import { defineDialect, defineGrammar, name, data, KIT_VERSION } from "../../define/index.js";
 import { lensDecl } from "../../define/fixtures/controls-dialects.js";
-import { checkPackage, loadPackage, hashText, readBundle, writeBundle, isBytes } from "../index.js";
+import * as api from "../index.js";
+import { checkPackage, loadPackage, hashText, readBundle, writeBundle } from "../index.js";
 
 /** Not UTF-8, as a font file is not. */
 const OTF = new Uint8Array([0x4f, 0x54, 0x54, 0x4f, 0, 1, 0, 0, 0xff, 0xfe, 0x80]);
@@ -74,16 +74,9 @@ test("K017 and K018 for each kind: a file not held, and one that does not decode
   assert.deepEqual(codes(await load(await pkg({ "faces/face.json": "{", "faces/kerning.csv": OTF }))), ["K018", "K018", "K017"]);
 });
 
-// Finding 2 (low, to file): isBytes lost its last caller and its last test with kit/package's PNG reader. It is still
-// exported and the README still calls it "the realm-safe Uint8Array test they use" (textOf and bytesOf do not call
-// it). `export const isBytes = (v) => false` passes all of kit/package, kit/run and kit/page (878 tests). This pins
-// what the README promises; the other fix is to retire the export with its README line.
-test("isBytes is true of a Uint8Array from this realm or another, and of nothing that merely has a length", () => {
-  const foreign = runInNewContext("new Uint8Array([1, 2, 3])");
-  assert.ok(!(foreign instanceof Uint8Array), "the probe is really foreign");
-  assert.equal(isBytes(foreign), true);
-  assert.equal(isBytes(OTF), true);
-  for (const v of ["abc", { length: 3 }, [1, 2, 3], new Uint16Array(2), new DataView(new ArrayBuffer(2)), null, undefined]) assert.equal(isBytes(v), false, String(v));
+// Finding 2: isBytes lost its last caller with kit/package's PNG reader, so it is not part of the surface.
+test("kit/package reads a file's content with textOf and bytesOf, and exports no byte test beside them", () => {
+  assert.deepEqual(["textOf", "bytesOf", "isBytes"].filter((n) => Object.hasOwn(api, n)), ["textOf", "bytesOf"]);
 });
 
 // Finding 1 (low, to file): kit/START.md, which a blind agent reads first, still offers a PNG as a data file "named by

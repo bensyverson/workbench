@@ -1,6 +1,5 @@
 // The Lens Bench trial's checker in view mode (leaf twJXv2, for the view contract's dogfood): the picture is a declared
-// web view, not a Draw stage. On the view-mode reference leg (fixtures/view-leg: the reference package with one view
-// and no Draw output) and copies of it with one thing broken each. The original (draw) mode is frozen: README.md's top block.
+// web view. On the view-mode reference leg (fixtures/view-leg: the reference package with one view) and copies of it with one thing broken each.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -30,16 +29,17 @@ function replace(dir, file, from, to) {
   assert.ok(text.includes(from), `${file} holds ${from}`);
   writeFileSync(p, text.replace(from, to));
 }
-/** The error diagnostics of a view-mode check; a copy is removed afterward. @param {string} dir @param {"draw" | "view"} [mode] */
+/** The error diagnostics of a view-mode check; a copy is removed afterward. @param {string} dir @param {"view"} [mode] */
 async function errors(dir, mode = "view") {
   const kept = dir === VIEW_LEG;
   try { return (await checkLeg(dir, { mode })).diagnostics.filter((d) => d.severity === "error"); } finally { if (!kept) rmSync(dir, { recursive: true, force: true }); }
 }
-/** @param {string} dir @param {"draw" | "view"} [mode] */
+/** @param {string} dir @param {"view"} [mode] */
 const codes = async (dir, mode = "view") => (await errors(dir, mode)).map((d) => d.code);
 
-test("the modes are draw (the original, the default), view, and render (added by leaf X7ckxu: test/render.test.js)", () => {
-  assert.deepEqual(MODES, ["draw", "view", "render"]);
+test("the modes are view and render (render is the default), and the retired draw mode is refused", async () => {
+  assert.deepEqual(MODES, ["view", "render"]);
+  await assert.rejects(checkLeg(VIEW_LEG, { mode: /** @type {any} */ ("draw") }), TypeError);
 });
 
 test("the view reference leg checks clean in view mode: a view of each example is placed, a Grip's drag through wb-grip changes the EFL, both Controls change what the view is handed, the glue places a view", async () => {
@@ -128,6 +128,7 @@ test("the CLI: --mode view checks a view leg, the mode is logged, and a mode tha
   try {
     assert.equal(await main(["--mode", "view", VIEW_LEG]), EXIT.ok);
     assert.equal(await main(["--mode", "canvas", VIEW_LEG]), EXIT.usage);
+    assert.equal(await main(["--mode", "draw", VIEW_LEG]), EXIT.usage);
     assert.equal(await main(["--mode", "view"]), EXIT.usage);
     assert.equal(await main(["--mode", "view", "--help"]), EXIT.ok);
   } finally {
@@ -135,9 +136,9 @@ test("the CLI: --mode view checks a view leg, the mode is logged, and a mode tha
     if (was === undefined) delete process.env.LENS_TRIAL_LOG; else process.env.LENS_TRIAL_LOG = was;
   }
   const lines = readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  assert.deepEqual(lines.map((l) => [l.mode, l.ok]), [["view", true], [null, false], ["view", false], ["view", true]]);
-  // the view primer speaks of a view, not of a Draw stage
+  assert.deepEqual(lines.map((l) => [l.mode, l.ok]), [["view", true], [null, false], [null, false], ["view", false], ["view", true]]);
+  // the view primer speaks of a view, and of nothing the kit dropped
   assert.match(printed.at(-1) ?? "", /declared view/);
-  assert.doesNotMatch(printed.at(-1) ?? "", /J… kit\/draw/);
+  assert.doesNotMatch(printed.at(-1) ?? "", /J… kit\/draw|stage|Draw/);
   rmSync(dir, { recursive: true, force: true });
 });
