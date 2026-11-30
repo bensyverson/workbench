@@ -7,7 +7,7 @@
 
 import { createRun, createDriver, RunError } from "../run/index.js";
 import { qText, toNumber } from "../define/rational.js";
-import { siteOf } from "../define/index.js";
+import { fileSiteOf } from "../define/index.js";
 import { PAGE } from "../compose/page.js";
 import { CLOCKS } from "../compose/clock.js";
 import { uiFor } from "../compose/page.js";
@@ -97,7 +97,7 @@ export function createPage(options) {
   const writeProblem = (part, to) => {
     const record = recordOf(part);
     if (typeof to !== "string" || !/^(param|arg)\./.test(to)) return { code: "H011", message: `the target ${JSON.stringify(to)} is neither "param.<name>" nor "arg.<address>"` };
-    const site = siteOf(record, to);
+    const site = fileSiteOf(record, to);
     if (!site) return { code: "H011", message: `no call of part ${part}'s Program is at ${to}` };
     if (site.calls > 1) return { code: "H011", message: `this call runs ${site.calls} times, so its argument is not one value` };
     const text = options.texts?.[part];
@@ -115,7 +115,7 @@ export function createPage(options) {
    */
   const declaredProblem = (part, to, value) => {
     if (typeof value !== "number") return null;
-    const site = siteOf(recordOf(part), to);
+    const site = fileSiteOf(recordOf(part), to);
     if (!Number.isFinite(value)) return `${value} is not a finite number`;
     if (typeof site?.min === "number" && value < site.min) return `${value} is below the minimum ${site.min}`;
     if (typeof site?.max === "number" && value > site.max) return `${value} is above the maximum ${site.max}`;
@@ -213,7 +213,7 @@ export function createPage(options) {
   }
 
   // ---- Grips (requirements 7 and 8): grip-desk.js ----
-  const gripDesk = createGripDesk({ composed, uiOfPart, compiledOf, state: (part) => run.state(part), params: (part) => run.params(part), composedNow: () => run.composed ?? composed, siteOf: (part, to) => siteOf(recordOf(part), to), writeProblem, preview, restore, report, retract, now });
+  const gripDesk = createGripDesk({ composed, uiOfPart, compiledOf, state: (part) => run.state(part), params: (part) => run.params(part), composedNow: () => run.composed ?? composed, siteOf: (part, to) => fileSiteOf(recordOf(part), to), writeProblem, preview, restore, report, retract, now });
 
   // ---- Controls with `to` (requirements 1, 2 and 8): controls.js ----
   const desk = createControls({ composed, controls, uiOfPart, compiledOf, writeProblem, preview, buildProblem, logInput: (e, event) => logInput(e, event), report, retract, now });

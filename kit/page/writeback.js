@@ -1,12 +1,12 @@
 // Write-back (project/2026-11-27-controls-draft.md, requirement 8): a release, an action's edits or an applied edit,
-// written into the Program's text as literals. kit/define's siteOf names the call (where the builder made it) and the
+// written into the Program's text as literals. kit/define's fileSiteOf names the call (where the builder made it) and the
 // argument's path; the vendored acorn (kit/parse) finds the call at that place and walks the path through object and
 // array literals. Only a literal is written: anything else is refused (H011) with its text, since editing a `const`
 // would move every other use of it, and the preview would not match the commit. A span that no longer holds what the
 // record was built from is H012. Pure: the host owns the text and its history.
 
 import { parseModule, walkNodes } from "../parse/module.js";
-import { siteOf } from "../define/sites.js";
+import { fileSiteOf } from "../define/sites.js";
 import { roundNumber } from "./round.js";
 
 /** The fix every refused argument offers. */
@@ -134,7 +134,7 @@ function locate(text, record, target, value) {
   /** @param {string} message @returns {{ ok: false, code: "H011", message: string, fix: string }} */
   const no = (message) => ({ ok: false, code: "H011", message, fix: LITERAL_FIX });
   if (!finite(value)) return notFinite(value);
-  const site = siteOf(record, target);
+  const site = fileSiteOf(record, target);
   if (!site) return no(target.startsWith("param.") ? `the Program declares no param '${target.slice(6)}'` : `no call of the Program is at ${target}`);
   if (site.calls > 1) return no(`this call runs ${site.calls} times, so its argument is not one value`);
   /** @type {any} */
@@ -186,7 +186,7 @@ function locate(text, record, target, value) {
  * @returns {{ code: "H011" | "H012", message: string, fix: string } | null}
  */
 export function targetProblem(text, record, target) {
-  const site = siteOf(record, target);
+  const site = fileSiteOf(record, target);
   const r = locate(text, record, target, site?.value);
   if ("ok" in r) return { code: r.code, message: r.message, fix: r.fix };
   if ("param" in r) return targetProblem(text, record, `param.${r.param}`);

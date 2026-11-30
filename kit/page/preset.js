@@ -5,6 +5,7 @@
 // new values). No DOM, no Node built-ins: importing the example is the host's.
 
 import { run } from "../define/index.js";
+import { programOf } from "../define/grammar.js";
 import { compose, page, PAGE } from "../compose/index.js";
 
 /** @import { BuildOptions } from "../define/define.js" */
@@ -27,8 +28,11 @@ const messageOf = (e) => (e instanceof Error ? e.message : String(e));
  */
 const controlWires = (ui) => Object.entries(/** @type {Record<string, any>} */ (ui?.controls ?? {})).filter(([, c]) => !c.local).map(([n]) => n);
 
-/** @param {string} message @returns {Preset} */
-const refused = (message) => ({ composition: null, build: null, diagnostics: [{ code: "H005", severity: "error", message }] });
+/** @param {string} message @param {unknown} [error]  what was thrown: `run` puts its place in the file on it, as `site` @returns {Preset} */
+const refused = (message, error) => {
+  const site = /** @type {{ site?: { file: string, loc: import("../parse/ast.js").Loc } } | undefined} */ (error)?.site;
+  return { composition: null, build: null, diagnostics: [{ code: "H005", severity: "error", message, ...(site ? { file: site.file, loc: site.loc } : {}) }] };
+};
 
 /**
  * Composes one example alone, named `name` (kit/compose's composition name: lowercase letters, digits and `-`).
@@ -47,16 +51,20 @@ export function examplePreset(name, programFn, build = {}, { ui = null, wirePage
   let chain = null;
   /** @type {ReturnType<typeof run>} */
   let built;
-  try { built = run(($) => (chain = fn($)), options); } catch (e) { return refused(`the example did not make a Program: ${messageOf(e)}`); }
+  try { built = run(($) => (chain = fn($)), options); } catch (e) { return refused(`the example did not make a Program: ${messageOf(e)}`, e); }
   if (!built.record) return { composition: null, build: null, diagnostics: built.diagnostics };
   const record = built.record;
   const wires = wirePage ? controlWires(ui) : [];
   const base = wires.reduce((c, control) => c.wire(/** @type {any} */ (page.out)[control], chain.in[control]), compose(name).part(chain).show(chain));
   /** @param {Record<string, any>} [o] */
   const own = (o = {}) => ({ ...o, build: options, ...(ui ? { packages: [...(o.packages ?? []), { name: String(ui.package), ui }] } : {}) });
+  /** The composition is made here, so what compose places at its own calls is placed at the Program's opening: the example has no line for them. */
+  const opening = /** @type {NonNullable<ReturnType<typeof programOf>>} */ (programOf(chain)).root;
+  /** @param {any[]} ds */
+  const placed = (ds) => ds.map((d) => (d.file === import.meta.url && opening ? { ...d, file: opening.file, loc: opening.loc } : d));
   return {
     composition: {
-      check: (o) => base.check(own(o)),
+      check: (o) => placed(base.check(own(o))),
       plan: (o) => base.plan(own(o)),
       build: (o) => {
         const composed = base.build(own(o));

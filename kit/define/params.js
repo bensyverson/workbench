@@ -11,7 +11,7 @@ import { setOwn } from "./record.js";
 import { didYouMean } from "./codes.js";
 import { PROBES, OBJECT_PROBES } from "./validate-grammar.js";
 import { BuildError, programOf } from "./grammar.js";
-import { overridesOf, withOverrides, settleOverrides, parseAddress, BUILT_WITH } from "./sites.js";
+import { overridesOf, withOverrides, settleOverrides, parseAddress, BUILT_WITH, HELD } from "./sites.js";
 import { handedOver } from "./strays.js";
 
 /** @import * as T from "./define.js" */
@@ -471,7 +471,10 @@ function runOnce(programFn, options, plan, root, strict) {
   for (const p of all.slice(1)) setOwn(programs, p.heldName(), { dialect: p.g.dialect.name, record: p.built(seen.get(p)?.units ?? []) });
   // one file's code made them all: siteOf counts the calls at a place across every one
   const records = [record, ...Object.values(programs).map((p) => p.record)];
-  if (records.length > 1) for (const r of records) BUILT_WITH.set(r, records);
+  if (records.length > 1) {
+    for (const r of records) BUILT_WITH.set(r, records);
+    HELD.set(record, records.slice(1));
+  }
   return { record, diagnostics, programs };
 }
 

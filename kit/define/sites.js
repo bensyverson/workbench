@@ -28,6 +28,11 @@ export const REPLACED = new WeakMap();
  * @type {WeakMap<object, object[]>}
  */
 export const BUILT_WITH = new WeakMap();
+/**
+ * The records of the Programs each record's Program holds, itself or through one it holds (`run` sets it). A holder's
+ * record holds none of their calls, and a target of the holder's part may be in one. @type {WeakMap<object, object[]>}
+ */
+export const HELD = new WeakMap();
 /** The key of one argument of one call. @param {{ tag: string, slot: string, n: number | null, arg: number }} a */
 const argKey = (a) => `${a.tag}.${a.slot}${a.n === null ? "" : `#${a.n}`}:${a.arg}`;
 
@@ -182,6 +187,21 @@ export function siteOf(record, target) {
   const replaced = REPLACED.get(record);
   const source = replaced?.has(argKey(a)) ? at(replaced.get(argKey(a)), a.path) : value;
   return { file: call.at.file, loc: call.at.loc, ...(call.at.after ? { after: call.at.after } : {}), slot: call.slot, arg: a.arg, path: a.path, value, source, callArgs: call.args.map((/** @type {unknown} */ v, /** @type {number} */ i) => (replaced?.has(argKey({ ...a, arg: i })) ? replaced.get(argKey({ ...a, arg: i })) : v)), calls: count(call.at), ...boundsAt(specAt(s.args, a.arg), a.path, call.args[a.arg], g.def.shapes) };
+}
+
+/**
+ * Where a target of a file's Program is: siteOf on its record, and for an `arg.` address also on the records of the
+ * Programs it holds, as `run`'s `args` place an override, so what a page can name it can preview and write back. An
+ * address that calls of two of the file's Programs take is null, and `<program>/` before it names one.
+ * @param {Record<string, any>} record  the returned Program's, as `run` gave it @param {string} target
+ * @returns {Site | null}
+ */
+export function fileSiteOf(record, target) {
+  const own = siteOf(record, target);
+  const held = typeof target === "string" && target.startsWith("arg.") ? HELD.get(record) : undefined;
+  if (!held) return own;
+  const found = [own, ...held.map((r) => siteOf(/** @type {Record<string, any>} */ (r), target))].filter((s) => s !== null);
+  return found.length === 1 ? found[0] : null;
 }
 
 /**
