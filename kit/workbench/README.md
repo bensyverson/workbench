@@ -135,7 +135,7 @@ It is `.edge`, not `.frame`: every builder has `.frame` already, for its handles
 
 ### A tool's view
 
-A **tool** ([API.md](../API.md#definetool-a-package-that-is-a-tool)) is imported by its export's name and placed as `<tool>.view.<view>`, once, in a split or in tabs. It is no part: not handed to `.part`, nothing wired to or from it. A stack takes no tool's view, and naming the tool where a part goes is S405.
+A **tool** ([API.md](../API.md#definetool-a-package-that-is-a-tool)) is imported by its export's name and placed as `<tool>.view.<view>`, once, in a split or in tabs. It is no part: not handed to `.part`, nothing wired to or from it. A stack takes no tool's view (S405), and a tool handed to `.part` is refused (B004). A placed tool whose name is also a part's is S405.
 
 ### A stacked view and the pointer
 
