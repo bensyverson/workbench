@@ -1,6 +1,6 @@
 # The workbench written in the workbench: a direction
 
-> **Ruled 2026-11-29, session 15 (Ben): the fork goes ahead.** "Okay, let's go ahead on it." The grounds are his own, quoted in [the direction note](2026-11-29-workbench-in-workbench-direction.md), and [the design probe](2026-11-29-workbench-design-probe-findings.md) bore them out. The plan is [the workbench language plan](2026-11-29-workbench-language-plan.md). Questions 2 and 3 at the end are still open.
+> **Ruled 2026-11-29, session 15 (Ben): the fork goes ahead.** "Okay, let's go ahead on it." The grounds are his own, quoted in [the direction note](2026-11-29-workbench-in-workbench-direction.md), and [the design probe](2026-11-29-workbench-design-probe-findings.md) bore them out. The plan is [the workbench language plan](2026-11-29-workbench-language-plan.md). Questions 2 and 3 at the end were ruled in session 25 (2026-11-30).
 
 *2026-11-29, session 14. A discussion note, not a plan and not a ruling. It records what Ben said after [the workbench trial](2026-11-29-workbench-trial-findings.md) found no difference in ease between today's glue and the one-file workbench Program, and the integrator's reading of what it would take. Nothing here is built or filed. The integrator's judgments are marked as such; none was measured.*
 
@@ -58,11 +58,12 @@ Each stage stands alone. The integrator's proposal:
 ## Open with Ben
 
 1. ~~Is the fork ruled: go ahead, on these grounds?~~ **Ruled 2026-11-29, session 15: yes.** "Okay, let's go ahead on it."
-2. Does "defined entirely in the workbench DSL" mean composition, wiring and layout of tools whose pixels are web views (the reading above), or a language for the tools' own interface?
-3. In a workbench for workbench designs, does the design play live inside the page?
+2. ~~Does "defined entirely in the workbench DSL" mean composition, wiring and layout of tools whose pixels are web views (the reading above), or a language for the tools' own interface?~~ **Ruled 2026-11-30: arrangement first, the door left open** (below).
+3. ~~In a workbench for workbench designs, does the design play live inside the page?~~ **Ruled 2026-11-30: no; preview switches the page** (below).
 
 > **2026-11-30, session 24.** Ben asked the integrator's view: "Should we make it necessary for a workbbench client to be dynamically reprogrammable? OR is it enough for the client to allow workbenches to be designed?" Answered, **awaiting Ben's ruling**:
 >
 > - **Question 3:** neither live nesting nor design alone. A client lets a workbench be designed and previews the design by switching the whole page to it, with a way back through the minimal shell stage 5 needs anyway. Live play beside the editor needs nesting, which stays parked; new core code should not assume it owns the document, so it stays possible. Passed over: design only (a slow loop, awkward in one artifact), and live nesting (when watching the design change while editing it matters).
 > - **Question 2:** a tool's own interface is not written in the workbench language. The Program chooses, wires, lays out and themes tools; each draws itself as web code in a package. Passed over: a language for tool interfaces (when pieces inside a tool must be recombined).
-
+>
+> **Ruled 2026-11-30, session 25 (Ben).** On question 3: "Yes, great recommendation". On question 2: "Arranging whole tools works. The other option is a layout and interaction DSL (HStacks, VStacks, etc). [...] The best path might be to arrangement first, but in a way that leaves the door open to full specification, which would clearly be preferable (as long as there are prebuilt components we can leverage or start from, so each workbench doesn't have to reinvent the wheel)." Ben also asked for `.pen` (`../woodcase/`) to be looked at as a candidate for that language.
