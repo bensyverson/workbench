@@ -250,14 +250,19 @@ test("a package's tests run into the core's results, listed in the diagnostics, 
 });
 
 test("tests still running when another workbench is opened are cancelled, and their results land nowhere", async () => {
-  const b = bench();
+  const slow = held();
+  const b = bench({ env: slow.env });
   b.core.add({ packages: { rover: rover([test_("wrong", 99)]) } });
   await b.core.open();
   const progress = [];
+  // the test's example import waits, so the tests are still running when the other workbench is in place
+  slow.hold();
   const running = b.core.runTests(() => progress.push(b.core.tests.running));
+  await settle();
   assert.equal(b.core.tests.running, true);
   await b.core.open();
   const said = progress.length;
+  slow.release();
   await running;
   assert.deepEqual([b.core.tests.running, b.core.tests.packages, b.listed("tests")], [false, [], []]);
   assert.equal(progress.length, said);
@@ -309,4 +314,83 @@ test("the render check the host gives is listed with the load, and with each tex
   assert.deepEqual(findings(), ["finding 1"]);
   await b.core.apply(EDITED);
   assert.deepEqual(findings(), ["finding 2"]);
+});
+
+/** A stopped session is final: starting it throws. */
+const stopped = (session) => assert.throws(() => session.start(), /stopped/);
+
+test("a run is stopped as the next load starts, and as another run replaces it", async () => {
+  const slow = held();
+  const b = await opened(BROKEN, { env: slow.env });
+  await b.core.apply(GOOD);
+  const first = b.core.run;
+  // a text the run cannot take: a new run in its place
+  assert.equal((await b.core.apply(GOOD.replace("    .wire(ground.out.left, log.in.left)\n", ""))).ok, true);
+  const second = b.core.run;
+  assert.notEqual(second, first);
+  stopped(first);
+  // another load, held: the run it will replace is stopped at once
+  slow.hold();
+  const load = b.core.open();
+  await settle();
+  stopped(second);
+  // a run made while that load is held is stopped when the load is put in place
+  assert.equal((await b.core.apply(GOOD)).ok, true);
+  const third = b.core.run;
+  assert.notEqual(third, second);
+  slow.release();
+  await load;
+  stopped(third);
+});
+
+test("an edit refused after another workbench is opened lists nothing", async () => {
+  const slow = held();
+  const b = await opened(GOOD, { env: slow.env });
+  slow.hold();
+  const write = b.core.apply(BROKEN);
+  await settle();
+  b.core.add({ packages: { lens: lensPackage() } });
+  await b.core.openPreset("lens", "examples/bench.js");
+  slow.release();
+  assert.equal((await write).ok, false);
+  assert.deepEqual(b.listed("editor"), []);
+});
+
+/** Makes runs whose `method` throws once `broken.on` is set. */
+function breaking(method) {
+  const broken = { on: false };
+  const create = (loaded, options) => {
+    const session = createSession(loaded, options);
+    if (broken.on) session[method] = () => { throw new Error("injected"); };
+    return session;
+  };
+  return { broken, create };
+}
+/** Whether the run in front is still heard: a step of it is a frame notice. */
+function heard(core) {
+  const seen = [];
+  core.subscribe((change) => seen.push(change));
+  core.run.step();
+  assert.ok(seen.includes("frame"), seen.join());
+}
+
+test("a run whose start threw is still heard", async () => {
+  const { broken, create } = breaking("start");
+  const b = bench({ createSession: create });
+  b.core.add(survey());
+  broken.on = true;
+  await assert.rejects(b.core.open(), /injected/);
+  heard(b.core);
+});
+
+test("a failed test's run whose seek threw is still heard", async () => {
+  const { broken, create } = breaking("seek");
+  const b = bench({ createSession: create });
+  b.core.add({ packages: { rover: rover([test_("wrong", 99)]) } });
+  await b.core.open();
+  await b.core.runTests();
+  const { package: pkg, results: [result] } = b.core.tests.packages[0];
+  broken.on = true;
+  await assert.rejects(b.core.openTest(pkg, result, 1), /injected/);
+  heard(b.core);
 });

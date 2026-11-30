@@ -27,6 +27,7 @@ createCore({ env, requestFrame, createSession })
 
 - **Lifetimes.** Loaded packages, the text, its history and the test results live until another workbench is opened. The run lives until the next text it cannot take as an edit.
 - **Nothing replaced is heard.** A replaced run's commits, frames, problems and refusals, an edit still building, and tests still running when another workbench is opened reach nothing. Of two loads in flight, the one asked last wins. A host needs no guard of its own for these.
+- One exception, within a workbench: a release made while its run was still the one in front, and waiting its turn behind an Apply that then starts a new run, is written onto the text that Apply leaves.
 - A text that does not build keeps the run and the text it had. `unbuilt` is only for a workbench with no run: its text has errors, or it is packages alone.
 - A run starts as it is opened. The run is stopped as the next load starts. A load that throws is a `host` problem and leaves the earlier workbench, its run stopped and `status` still `running`.
 - `text` moves when a write is done, not while it builds (an undo moves the history first).

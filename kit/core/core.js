@@ -127,9 +127,9 @@ export function createCore(o) {
       ...(test ? { run: { inputs: test.inputs, seed: test.seed } } : {}),
     });
     w.run = session;
-    // Open on a failed test: paused at the instant the expectation read, not running on
-    if (test) session.seek(test.at); else session.start();
-    starting = false;
+    // Open on a failed test: paused at the instant the expectation read, not running on. A run that throws here is
+    // the one in front all the same, so it is heard
+    try { if (test) session.seek(test.at); else session.start(); } finally { starting = false; }
   }
 
   // ---- the text ----
