@@ -4,6 +4,7 @@
 import { cmp, qText, toNumber } from "../define/rational.js";
 import { carry } from "./carry.js";
 import { defaults, deepFreeze } from "./part.js";
+import { isEvent, maxPort } from "./members.js";
 
 /** @import { Q } from "../define/rational.js" */
 /** @import { Composed } from "../compose/compose.js" */
@@ -38,7 +39,7 @@ export function makeWires(composed, byName, page) {
   return composed.wires.map((w, source) => ({ w, source })).filter(({ w }) => ends(w.to).side !== "param").map(({ w, source }, index) => {
     const from = ends(w.from), to = ends(w.to);
     const consumer = /** @type {Part} */ (byName.get(to.part));
-    const event = consumer.runtime.dialect.seams.in[to.port].seam.kind === "event";
+    const event = isEvent(consumer.compiled.ports.in[to.port]);
     const keepLast = w.delivery && typeof w.delivery === "object" ? w.delivery.keepLast : null;
     const fromPage = page !== null && from.part === page;
     const control = fromPage ? controls[from.port] : undefined;
@@ -48,14 +49,16 @@ export function makeWires(composed, byName, page) {
 
 /**
  * The order parts step in within an instant: each producer before its consumers along undelayed wires (a delayed
- * wire reads the previous instant, so it orders nothing, and the page never steps); ties go by the order the glue
+ * wire reads the previous instant, so it orders nothing, nor does a wire from a declared output, whose value waits on
+ * no step, and the page never steps); ties go by the order the glue
  * added the parts.
  * @param {Part[]} parts @param {Wire[]} wires
  * @returns {Part[]}
  */
 export function wireOrder(parts, wires) {
   const stepping = new Set(parts.map((p) => p.name));
-  const live = wires.filter((w) => !w.delay && w.from.part !== w.to.part && stepping.has(w.from.part));
+  const declared = new Set(parts.flatMap((p) => [...p.compiled.declared].map((n) => `${p.name}.${n}`)));
+  const live = wires.filter((w) => !w.delay && w.from.part !== w.to.part && stepping.has(w.from.part) && !declared.has(`${w.from.part}.${w.from.port}`));
   const indeg = new Map(parts.map((p) => [p.name, 0]));
   for (const w of live) indeg.set(w.to.part, (indeg.get(w.to.part) ?? 0) + 1);
   /** @type {Part[]} */
@@ -94,18 +97,19 @@ export const ready = (w, T) => w.queue.filter((x) => (w.delay ? cmp(x.T, T) < 0 
  */
 export function readInputs(p, T, wireTo, viewOf) {
   /** @type {Record<string, unknown>} */
-  const values = defaults(p.runtime);
+  const values = defaults(p);
   /** @type {Record<string, number | null>} */
   const rev = {};
   let pending = 0;
-  for (const i of Object.values(/** @type {Record<string, any>} */ (p.runtime.dialect.seams.in))) {
+  for (const i of Object.values(p.compiled.ports.in)) {
     const w = wireTo.get(`${p.name}.${i.name}`);
     if (!w) { rev[i.name] = null; continue; }
     const v = viewOf(w);
     rev[i.name] = v.revision;
     if (w.event) { pending += ready(w, T); continue; }
     // a view with no part is the page's, which holds no value
-    const read = !v.part || v.state === null ? undefined : v.part.compiled.outputs[w.from.port]?.(v.state, v.part.params);
+    // a declared output is the record's, so it is read with no state of its producer
+    const read = !v.part || (v.state === null && !v.part.compiled.declared.has(w.from.port)) ? undefined : v.part.compiled.outputs[w.from.port]?.(v.state, v.part.params);
     if (read !== undefined) values[i.name] = deepFreeze(carry(read, w));
   }
   return { values, rev, pending };
@@ -119,11 +123,11 @@ export function readInputs(p, T, wireTo, viewOf) {
  * @param {Part} p @param {Q} T @param {Map<string, Wire>} wireTo @param {Q} catchUp @returns {string | null}
  */
 export function intake(p, T, wireTo, catchUp) {
-  for (const i of Object.values(/** @type {Record<string, any>} */ (p.runtime.dialect.seams.in))) {
-    if (i.seam.kind !== "event") continue;
+  for (const i of Object.values(p.compiled.ports.in)) {
+    if (!isEvent(i)) continue;
     const w = wireTo.get(`${p.name}.${i.name}`);
-    const n = w ? ready(w, T) : 0, max = p.runtime.events.in[i.name];
-    if (w && !w.overflow && !w.fromPage && w.records === null && max !== undefined && n > max) return `part '${p.name}': in.${i.name}: ${n} records are ready, and the runtime declares at most ${max} per step (events: { in: { ${i.name}: … } }); ${w.text} was sized for steps at most ${qText(catchUp)} s apart (the catch-up cap) or its clocks' own spacing, and this step comes later than that; none were taken`;
+    const n = w ? ready(w, T) : 0, max = p.runtime.events.in[maxPort(i)];
+    if (w && !w.overflow && !w.fromPage && w.records === null && max !== undefined && n > max) return `part '${p.name}': in.${i.name}: ${n} records are ready, and the runtime declares at most ${max} per step (events: { in: { ${maxPort(i)}: … } }); ${w.text} was sized for steps at most ${qText(catchUp)} s apart (the catch-up cap) or its clocks' own spacing, and this step comes later than that; none were taken`;
   }
   return null;
 }

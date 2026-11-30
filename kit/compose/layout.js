@@ -5,7 +5,7 @@
 // a stack's placement from the frames in force (stackPlan), which a host turns into CSS. A stack is layout, not a
 // part: it has no output and cannot be wired, since what crosses a seam between packages is data, never a picture.
 
-import { isHandle, handleText } from "../define/handles.js";
+import { isHandle, handleInfo, handleText } from "../define/handles.js";
 import { didYouMean } from "../define/codes.js";
 import { isLayout, layoutProblems, GENERATED_VIEWS, tabs } from "../define/ui/layout.js";
 import { SHELL_TAG } from "../define/ui/elements.js";
@@ -33,7 +33,7 @@ export const LAYOUT_CODES = Object.freeze({
 /** @typedef {ViewLeaf | { kind: "generated", name: string } | { kind: "tabs", items: PlacedNode[] } | { kind: "split", direction: "row" | "column", fractions: number[], items: PlacedNode[] } | { kind: "stack", items: ViewLeaf[] }} PlacedNode */
 
 /** @param {unknown} h @returns {h is Handle} */
-export const isViewHandle = (h) => isHandle(h) && h.side === "view";
+export const isViewHandle = (h) => isHandle(h) && handleInfo(h).side === "view";
 /** Whether `.show` was given a layout: one made by tabs, split or stack, or one view's handle alone. @param {unknown} v */
 export const isShownLayout = (v) => isLayout(v) || isViewHandle(v);
 
@@ -96,7 +96,7 @@ function glueLeaf(leaf, where, at, ctx, once) {
     return once(leaf, `the generated view '${leaf}'`) ? { kind: "generated", name: leaf } : null;
   }
   if (!isViewHandle(leaf)) {
-    ctx.add(at, "S405", `.show: ${isHandle(leaf) ? `${handleText(leaf)} is ${leaf.side === "frame" ? "a frame" : leaf.side === "param" ? "a param" : `an ${leaf.side}put`}, not a view` : `${describe(leaf)} is not a view`}: a layout's leaf is a part's view handle or a generated view's name`, `write <part>.view.<view>; ${names}`);
+    ctx.add(at, "S405", `.show: ${isHandle(leaf) ? `${handleText(leaf)} is ${kindOfHandle(handleInfo(leaf))}, not a view` : `${describe(leaf)} is not a view`}: a layout's leaf is a part's view handle or a generated view's name`, `write <part>.view.<view>; ${names}`);
     return null;
   }
   const p = ctx.parts.get(leaf.program);
@@ -112,6 +112,9 @@ function glueLeaf(leaf, where, at, ctx, once) {
   }
   return once(handleText(leaf), handleText(leaf)) ? stackable(viewLeaf(p, leaf.name, views[leaf.name]), where, at, ctx) : null;
 }
+
+/** What a handle that is no view's is, in words. @param {Handle} h */
+const kindOfHandle = (h) => (h.family ? `a family of ${h.side}puts` : h.side === "frame" ? "a frame" : h.side === "param" ? "a param" : `an ${h.side}put`);
 
 /** A view leaf, refused when it sits in a stack and declares no frame. @param {ViewLeaf} v @param {{ stack: number | null }} where @param {any} at @param {LayoutContext} ctx */
 function stackable(v, where, at, ctx) {

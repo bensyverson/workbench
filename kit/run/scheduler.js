@@ -21,7 +21,8 @@ import { running, nextInstant as instantAfter, awaitingFrame as waitsOnFrame, du
 import { ends, makeWires, wireOrder, readInputs, intake } from "./wires.js";
 import { createDelivery } from "./delivery.js";
 import { createParamFeed, intoParam } from "./param-wires.js";
-import { outsideWires, checkedIn, delivered, createTaps } from "./outside.js";
+import { outsideWires, outsideWire, checkedIn, delivered, createTaps, OUTSIDE } from "./outside.js";
+import { grouped, isEvent, maxPort } from "./members.js";
 import { checkedControl } from "./control-input.js";
 import { createPlanner } from "./replan.js";
 import { toQ } from "./seconds.js";
@@ -113,6 +114,12 @@ export function createRun(composed, options) {
     if (w.overflow !== undefined && w.overflow !== null && w.overflow !== "keepLast" && w.overflow !== "keepFirst") refused.push({ code: "N007", message: `wire ${w.from} → ${w.to}: overflow is ${JSON.stringify(w.overflow)}, not "keepLast" or "keepFirst"` });
     for (const c of w.convert) if (typeof c.fromId !== "string" || typeof c.toId !== "string") refused.push({ code: "N007", message: `wire ${w.from} → ${w.to}: its conversion of ${c.field || "the value"} has no fromId and toId (the frame ids kit/compose records), so a rebuild could not plan it again` });
   }
+  /** The input a `to` member names, as the Dialect of the part so named declares it. @param {import("../compose/members.js").To} to */
+  const namedPort = (to) => {
+    const dialect = composed.parts.find((x) => x.name === to.part)?.dialect;
+    const seams = options.runtimes.find((r) => r.dialect.name === dialect)?.dialect.seams;
+    return to.member !== undefined ? seams?.families?.in[to.name] : seams?.in[to.name];
+  };
   /** @type {Part[]} */
   const parts = [];
   composed.parts.forEach((cp, index) => {
@@ -121,7 +128,7 @@ export function createRun(composed, options) {
     if (Object.hasOwn(cp, "layer")) { refused.push({ code: "N007", message: `part '${cp.name}' carries a \`layer\` field: the kit has no part that draws other parts' pictures as one, and kit/compose builds no such part, so the record was changed by hand or built by an earlier kit. Show each part's picture as a view its package declares, and stack the views in the glue: .show(stack(<part>.view.<view>, <part>.view.<view>))` }); return; }
     const runtime = options.runtimes.find((r) => r.dialect.name === cp.dialect);
     if (!runtime) throw new Error(`part '${cp.name}' (${cp.dialect}) has no runtime: pass the ${cp.dialect} package's defineRuntime result in runtimes`);
-    const compiled = compilePart(runtime, cp.record);
+    const compiled = compilePart(runtime, cp.record, namedPort);
     if (!compiled.ok) throw new RunError(compiled.diagnostics.map((d) => ({ code: /** @type {any} */ (d).code, message: `part '${cp.name}': ${/** @type {any} */ (d).message}` })));
     const pkg = options.packages?.find((p) => p.name === cp.dialect) ?? null;
     const content = pkg?.content ?? null;
@@ -136,7 +143,7 @@ export function createRun(composed, options) {
   const sized = composed.parts.map((p) => ({ name: p.name, dialect: p.dialect, record: p.record }));
   // a policy trims what a step takes (ruling 7), and a page wire past its size folds (Ben, 2026-11-26): neither is refused
   const sizedWires = composed.wires.filter((w) => !intoParam(w) && w.overflow !== "keepLast" && w.overflow !== "keepFirst" && !(hasPage && ends(w.from).part === PAGE));
-  for (const pr of queueProblems(sized, sizedWires.map((w) => ({ from: { part: ends(w.from).part, name: ends(w.from).port }, to: { part: ends(w.to).part, name: ends(w.to).port }, delivery: w.delivery })), [...options.runtimes, pageRuntimeFor(pageControls)], { catchUp })) {
+  for (const pr of queueProblems(sized, sizedWires.map((w) => ({ from: { part: ends(w.from).part, name: ends(w.from).port, max: w.fromMember?.port }, to: { part: ends(w.to).part, name: ends(w.to).port, max: w.toMember?.port }, delivery: w.delivery })), [...options.runtimes, pageRuntimeFor(pageControls)], { catchUp })) {
     refused.push({ code: "S116", message: `${pr.message}\n  fix: ${pr.fix}` });
   }
   const byName = new Map(parts.map((p) => [p.name, p]));
@@ -294,7 +301,7 @@ export function createRun(composed, options) {
 
   for (const p of parts) {
     const r = runInit(p, dev);
-    if ("state" in r) commitState(p, r.state, defaults(p.runtime)); else stop(p, r, null);
+    if ("state" in r) commitState(p, r.state, defaults(p)); else stop(p, r, null);
   }
 
   for (const e of options.inputs ?? []) insert(inputEntry(e, toQ));
@@ -316,7 +323,8 @@ export function createRun(composed, options) {
     if (e.kind === "frame" && !takesFrames(clockSource)) throw new RunError([{ code: "N016", message: `a frame input at ${qText(e.T)}, and the composed record's clock is "none": no display drives this run, which steps only when a control, in, param or rebuild input arrives, so it is not logged and the run is unchanged` }]);
     if (e.kind === "in" && byName.has(e.part ?? "")) {
       // the log holds its own copy; what does not fit, or has no queue to go to, is refused before it is logged
-      e = checkedIn(e, /** @type {Part} */ (byName.get(/** @type {string} */ (e.part))), fed, qText);
+      const p = /** @type {Part} */ (byName.get(/** @type {string} */ (e.part)));
+      e = checkedIn(e, p, fed, qText, (family, member) => memberLater(p, i, family, member));
     } else if (e.kind === "control" && e.part === PAGE && hasPage) {
       // the log holds its own copy, checked as it is copied (control-input.js): the Control, its seam, its declared range
       e = checkedControl(e, pageControls, controlSeams, qText);
@@ -350,6 +358,49 @@ export function createRun(composed, options) {
       else if (x.kind === "param" && options.build && records.some((r) => needsRebuild(r, [/** @type {string} */ (x.name)]))) return null;
     }
     return records;
+  }
+
+  /**
+   * Whether a member of an input family `p` lacks now can be one when an input logged at position `i` applies: a
+   * rebuild logged before it has the member, or what is in force then is not knowable yet (recordsAt). It is judged
+   * again as it applies.
+   * @param {Part} p @param {number} i @param {string} family @param {string} member
+   */
+  function memberLater(p, i, family, member) {
+    const records = recordsAt(p, i);
+    return !records || records.slice(1).some((record) => {
+      try { return Object.hasOwn(p.runtime.grammar.lower(record).seams?.families.in[family] ?? {}, member); } catch { return false; }
+    });
+  }
+
+  /**
+   * One `in` input applied: delivered on its input's queue, made now for a member a rebuild added. One whose member is
+   * no longer there is not delivered, and noted.
+   * @param {Part} p @param {Entry} e
+   */
+  function applyIn(p, e) {
+    const name = /** @type {string} */ (e.name);
+    const port = p.compiled.ports.in[name];
+    if (!port) { report({ code: "N011", severity: "warning", message: `an in input at ${qText(e.T)} to ${p.name}.in.${name}: the record in force has no such member, so it is not delivered`, part: p.name, T: qText(e.T), revision: p.revision }); return; }
+    let w = wireTo.get(`${p.name}.${name}`);
+    if (!w) { w = outsideWire(p, port, wires.length); wires.push(w); wireTo.set(`${p.name}.${name}`, w); }
+    delivery.deliver(w, [delivered(p, name, e.value)], e.T);
+  }
+
+  /**
+   * Why a rebuild to `compiled` cannot keep the composition's wires: a wire on a member the new record lacks (S111), or
+   * a new required member of an input family that no wire feeds (S113). kit/compose refuses the same at the glue.
+   * @param {Part} p @param {import("./compile.js").Compiled} compiled
+   */
+  function memberProblems(p, compiled) {
+    const out = [];
+    for (const w of wires) {
+      if (w.from.part === OUTSIDE) continue;
+      const gone = w.to.part === p.name && !compiled.ports.in[w.to.port] ? `${p.name} has no input '${w.to.port}'` : w.from.part === p.name && !compiled.ports.out[w.from.port] ? `${p.name} has no output '${w.from.port}'` : null;
+      if (gone) out.push({ code: "S111", message: `${w.text}: with this record ${gone}, and the wire is on it` });
+    }
+    for (const i of Object.values(compiled.ports.in)) if (i.of && i.required && !fed.has(`${p.name}.${i.name}`)) out.push({ code: "S113", message: `with this record the required input ${p.name}.in.${i.name} has no wire` });
+    return out;
   }
 
   /**
@@ -505,7 +556,7 @@ export function createRun(composed, options) {
       if (e.kind === "control" && e.part === PAGE && hasPage) { for (const w of wires) if (w.from.part === PAGE && w.from.port === e.name) delivery.deliver(w, [e.value], e.T); continue; }
       // insert refused an input naming no part (N009)
       const p = /** @type {Part} */ (byName.get(e.part ?? ""));
-      if (e.kind === "in") delivery.deliver(/** @type {Wire} */ (wireTo.get(`${p.name}.${e.name}`)), [delivered(p, /** @type {string} */ (e.name), e.value)], e.T);
+      if (e.kind === "in") applyIn(p, e);
       else if (e.kind === "param") {
         // judged against the record in force now: one logged behind a rebuild or a build-time edit was not knowable
         const no = paramMisfit(p, e, p.record);
@@ -542,7 +593,7 @@ export function createRun(composed, options) {
    * @returns {Started}
    */
   function trialBuild(p, record, pkg, edit) {
-    const compiled = compilePart(p.runtime, record);
+    const compiled = compilePart(p.runtime, record, namedPort);
     const clock = compiled.ok ? clockOf(p.runtime, record) : null;
     const unclocked = clock?.ok ? tickProblem(clockSource, p, clock.clock) : null;
     if (!compiled.ok || !clock?.ok || unclocked) {
@@ -561,6 +612,9 @@ export function createRun(composed, options) {
     // the same key is the same build, but the record is still the one in force: what the key leaves out (its reads,
     // a param's value) is what run.composed and the next param input read
     if (key === p.key) return { ok: true, after, same: true, params: $ };
+    // a wire on a member that is gone, or a required one that is new, fails the rebuild as a failed plan does
+    const broken = memberProblems(p, compiled);
+    if (broken.length) return { ok: false, diagnostics: broken };
     // every wire's conversions planned again for the new record's frames: a plan that fails fails the rebuild
     const planned = planner.trial(p.name, compiled);
     if (!planned.ok) return { ok: false, diagnostics: planned.diagnostics };
@@ -596,8 +650,15 @@ export function createRun(composed, options) {
     planner.apply(t.planned.plan);
     // a drop after a later stop is noted again: once per wire per stop (ruling R3)
     delivery.restarted(p.name);
+    // what waited for a member this record no longer has can never be taken
+    for (const w of wires) {
+      if (w.from.part !== OUTSIDE || w.to.part !== p.name || !w.queue.length || p.compiled.ports.in[w.to.port]) continue;
+      const n = w.queue.splice(0).length;
+      w.drops += n;
+      report({ code: "N001", severity: "warning", message: `${w.text}: the record now in force has no such member, so ${n === 1 ? "1 record that waited for it was" : `${n} records that waited for it were`} dropped`, part: p.name, T: qText(before), revision: p.revision });
+    }
     revision++;
-    commitState(p, t.init.state, defaults(p.runtime));
+    commitState(p, t.init.state, defaults(p));
     return null;
   }
 
@@ -621,14 +682,15 @@ export function createRun(composed, options) {
       // a demand part wakes for an Event, a changed value input, a rebuild, or a param changed since its last commit
       if (p.clock.kind === "demand" && p.stepped && !p.rebuilt && pending === 0 && shown === p.lastValues && canonical(p.params) === canonical(p.lastParams)) continue;
       /** @type {Record<string, unknown>} */
-      const inputs = { ...values, $rev: Object.freeze(rev) };
+      const taken = { ...values };
       const over = intake(p, T, wireTo, catchUp);
       if (over) { stop(p, { code: "N002", message: over }, T); continue; }
-      for (const i of Object.values(/** @type {Record<string, any>} */ (p.runtime.dialect.seams.in))) {
-        if (i.seam.kind !== "event") continue;
+      for (const i of Object.values(p.compiled.ports.in)) {
+        if (!isEvent(i)) continue;
         const w = wireTo.get(`${p.name}.${i.name}`);
-        inputs[i.name] = Object.freeze(w ? delivery.take(w, T, p.runtime.events.in[i.name]) : []);
+        taken[i.name] = Object.freeze(w ? delivery.take(w, T, p.runtime.events.in[maxPort(i)]) : []);
       }
+      const inputs = { ...grouped(p.compiled, taken), $rev: Object.freeze(grouped(p.compiled, rev)) };
       const dt = p.clock.kind === "tick" ? toNumber(p.clock.period) : p.clock.kind === "frame" && p.lastFrameT ? toNumber(sub(T, p.lastFrameT)) : 0;
       const r = runStep(p, { T: toNumber(T), dt, inputs: Object.freeze(inputs), values, dev });
       if ("code" in r) { stop(p, r, T); continue; }
@@ -845,9 +907,9 @@ export function createRun(composed, options) {
      */
     output(part, port) {
       const p = mustPart(part);
-      const values = Object.values(/** @type {Record<string, any>} */ (p.runtime.dialect.seams.out)).filter((o) => o.seam.kind !== "event").map((o) => o.name);
+      const values = Object.values(p.compiled.ports.out).filter((o) => !isEvent(o)).map((o) => o.name);
       if (!values.includes(port)) throw new Error(`run.output: ${part} has no value output '${port}': its value outputs are ${values.join(", ") || "none"}`);
-      if (p.state === null) return null;
+      if (p.state === null && !p.compiled.declared.has(port)) return null;
       return p.compiled.outputs[port]?.(p.state, p.params) ?? null;
     },
     /** A part's state now; null when its init failed. @param {string} part */
@@ -883,6 +945,8 @@ export function createRun(composed, options) {
       checkpoints.length = i + 1;
       parts.forEach((p, j) => Object.assign(p, cp.parts[j], { rng: [...cp.parts[j].rng] }));
       parts.forEach(restoreGlobals);
+      // a queue made since (a member a rebuild added) goes
+      for (const w of wires.splice(cp.wires.length)) wireTo.delete(`${w.to.part}.${w.to.port}`);
       wires.forEach((w, j) => Object.assign(w, cp.wires[j], { queue: [...cp.wires[j].queue] }));
       hashes.length = cp.lens.hashes; builds.length = cp.lens.builds; diagnostics.length = cp.lens.diagnostics;
       delivery.restore(cp);

@@ -8,7 +8,7 @@
 
 import { defineDialect, defineGrammar, exact, name } from "../define/index.js";
 import { programOf } from "../define/grammar.js";
-import { isHandle } from "../define/handles.js";
+import { isHandle, handleInfo } from "../define/handles.js";
 import { isUI } from "../define/ui.js";
 import { parseSeam } from "../seam/index.js";
 import { keyCodesOf } from "../define/ui/controls.js";
@@ -35,7 +35,7 @@ export const page = /** @type {any} */ (pageGrammar(PAGE));
 const pageProgram = programOf(page);
 
 /** Whether a handle is one of the page's. @param {unknown} h */
-export const isPageHandle = (h) => isHandle(h) && h.program === pageProgram;
+export const isPageHandle = (h) => isHandle(h) && handleInfo(h).program === pageProgram;
 
 /**
  * One Control as the composed page records it: what kit/run checks a page input against (its seam), how its records

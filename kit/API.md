@@ -385,7 +385,6 @@ ports: {
 - **`to: "<ns2>"`** names a `program("<ns2>")` namespace with a `handle("in", …)` place; every such place takes `kind: "event"` and one input (D031). You get one Event output per distinct input you name, `<part2>.out.<port2>.<part>.<input>` (`.<part>.<port>.<member>` for a family's input), with that input's seam: write no `seam`. An input with a field tagged with a frame other than `s` cannot be named there (B022). Check what the author wrote against `ctx.programs.<part>.in.<input>.fields`. **Naming an input sends nothing.**
 - **A member's handle exists once the Program has the member.** Take it after the call that declares or names it, or it is B003, as a misspelled member is. Reading it as a value is S301.
 - **`declared`** replaces `from` on a value output: a function of the built record, as `extent(record)` is, needing no `state` and no runtime. What it returns must fit the seam (D027). It is how your language says what another language's check may read of your Program.
-- **Not built yet:** wiring a member, a runtime's events and inputs by member, and a `declared` output's value on a wire.
 
 - **A note is required** on a tagged, Event, family or declared port: it is what a composer reads to decide what to wire (D024).
 - **Pairing.** A port's local type must have its seam's structure: a `point2@<frame>` output's state is a `vector(2, "f64")`, a record a `struct` with the same fields (D027). An output lambda may build a point or vector as an array literal of exactly its dims. A `point1` pairs with a plain `f64`. An input's point or vector reads as your one `vector` type of its dims; with several, say which with `type: "<vec>"` on an input a lambda reads: a value input, or an Event input with a `record`. An Event input with no `record` takes no `type` (D024).
@@ -396,6 +395,38 @@ ports: {
 - **A picture is not a port.** A port carries data: a list of boxes, outlines, a prescription, a point. The package that shows it draws it in its own view (Views, above).
 - **Data files.** A package file whose name does not end in `.js` is data, never imported. Name each one your Dialect reads, by its path in the package, in `files: { <name>: { kind: "<text | json | csv>", path: "<path>", note: "<what it holds>" } }` (D034). List each in the manifest's `files` (`scripts/pkg/hash.js` does). The loader checks each file is there and decodes as its kind (K017, K018): [package/README.md](package/README.md) ▸ Data files.
 - **Composing** packages is a glue program's job, with `kit/compose`: read [compose/README.md](compose/README.md) when you wire parts, relate frames, rename record fields or break a cycle. A workbench with nothing to animate (every part's runtime steps on demand) says so with `.clock("none")`: its run then steps only when an input arrives. Without the call the run is driven by display frames (`.clock("display")`); any other value is S122, and `"none"` beside a part that ticks is S123. A wire's options, each optional and all data: `.wire(<part>.out.<port>, <part>.in.<port>, { rename: { <producerField>: "<consumerField>" }, set: { <consumerField>: <value> }, delay: true, overflow: "keepLast" })`. `set` gives a field the producer does not send (S207, S208). A wire into a param, `.wire(<part>.out.<port>, <part>.param.<param>)`, takes no options: the run sets the param from a value output between instants, and the part rebuilds when its build-time code reads it. To show several packages' pictures as one, stack their views: `.show(stack(<part>.view.<view>, <part>.view.<view>))`, bottom first (Views, above). Each view declares the frame it draws in, so relate the other views' frames to the bottom one's with `.frame`: `.frame(<a>, <b>, { scale, offset })` maps a point `p` in `a` to `p × scale + offset` in `b`, and a picture of text wants scale 1, since a conversion never scales glyphs. To place a picture without computing the offset, anchor it: `.frame(<a>, <b>, { scale: 1, anchor: [<x anchor>, <y anchor>] })`, each `<anchor>` `"min"`, `"center"` or `"max"` (one for every axis, or one per axis), puts that point of `a`'s extent on the same point of `b`'s; in a view's frame `extent.min` is the top left, so `"min"` on y is the top. `anchor: { from: <anchor>, to: <anchor> }` puts `a`'s `from` point on `b`'s `to` point, each an `<anchor>` or an array of one per axis, and an `offset` beside an anchor nudges it, positive toward `max`. The kit computes the edge from the two extents, again whenever a rebuild changes one.
+
+## Wiring and running a port family's members
+
+A family (Seams, "Port families") does nothing until a composing file wires its members (kit/compose; [compose/README.md](compose/README.md), "Port families"). Holding a Program wires nothing, and naming an input sends nothing:
+
+```js
+return compose("<name>")
+  .part(<part>).part(<holder>)                                        // every Program a member names is a part
+  .wire(<holder>.out.<port2>.<part>.<input>, <part>.in.<input>)        // a `to` member, to the input it names or any other that fits
+  .wire(<part>.out.<port>, <holder>.in.<port4>.<name1>)               // into a member of an input family
+  .wireEach(<holder>.out.<port2>, { <wire options> })                 // each remaining member of a `to` family, to the input it names
+  .leave(<holder>.out.<port2>.<part>.<input2>);                       // a member that goes nowhere, on purpose
+```
+
+A member takes the checks any port takes (a required input member no wire feeds is S113). `.wireEach` skips a member that a `.wire` starts from or a `.leave` names, and the order of the three calls does not matter. A `to` member that no line covers is a warning (S126): the composition still runs, and nothing is delivered from that member.
+
+In the runtime, a family is grouped by member ([run/README.md](run/README.md), "Port families"):
+
+```js
+step(state, { record, events, inputs }) {
+  events.<port1>.<name1>.push({ <…> });                              // an `each` family: by the declared name
+  events.<port2>[`${<h>.part}.${<h>.name}`].push({ <…> });            // a `to` family: <h> is a handle's record form, from your record
+  inputs.<port4>.<name1>                                             // an input family: the value, or an Event input's records
+  <…>
+},
+events: { out: { <port1>: <max>, <port2>: <max> }, in: { <port5>: <max> } },   // each max is per member, per step
+```
+
+- `events.<port>` and `inputs.<port>` of a family hold one entry per member of the Program in force and no other key. A push to a name that is no member stops the part (N018), as a push past a member's max does (N002).
+- Into a `to` member, push the fields your Program's author gave: the kit fills a field you left out from the named input's default, and refuses a record that does not fit that input (N002).
+- A lambda cannot read a family's input: hand a Kernel what it needs as an argument.
+- A `declared` output on a wire is read from the Program's record, with no step of its part.
 
 ## A runtime: `defineRuntime`
 

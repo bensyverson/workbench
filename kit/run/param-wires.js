@@ -57,7 +57,8 @@ export function createParamFeed(composed, byName, report, given = {}, judge = {}
     const waits = new Set(logged.filter((e) => e.kind === "param" || e.kind === "rebuild").map((e) => e.part));
     wires.forEach((w, i) => {
       const p = byName.get(w.from.part), c = byName.get(w.to.part);
-      if (!p || !c || p.state === null) return;
+      // a declared output is the record's, so a producer with no state still has it
+      if (!p || !c || (p.state === null && !p.compiled.declared.has(w.from.port))) return;
       const mine = logged.filter((e) => e.kind === "param" && e.part === c.name && e.name === w.to.port);
       if (mine.some((e) => e.wire === w.source)) return; // logged: a run from a log
       const value = p.compiled.outputs[w.from.port]?.(p.state, p.params);

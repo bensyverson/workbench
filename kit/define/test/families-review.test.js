@@ -14,14 +14,14 @@ const drums = () => /** @type {any} */ (rack()("drums")).channel("kick").channel
 
 // ---- kit/compose handed a family Dialect's handles (compose reads h.part, h.side, h.known directly) ----
 
-test.skip("compose: a member handle on .wire is a diagnostic, not a TypeError", () => {
+test("compose: a member handle on .wire is a diagnostic, not a TypeError", () => {
   const r = drums(), b = /** @type {any} */ (bell()("low"));
   // today: TypeError "Cannot read properties of undefined (reading 'seam')"
   assert.doesNotThrow(() => compose("w").part(r).part(b).wire(r.out.peak.kick, b.in.ring).check());
   assert.doesNotThrow(() => compose("w").part(r).part(b).wire(b.out.rang, r.in.cue.kick).check());
 });
 
-test.skip("compose: a family on .wire or .frame is not called a part outside the composition, nor an S301 of the user's", () => {
+test("compose: a family on .wire or .frame is not called a part outside the composition, nor an S301 of the user's", () => {
   const r = drums(), b = /** @type {any} */ (bell()("low"));
   const ds = compose("w").part(r).part(b).wire(r.out.peak, b.in.ring).check();
   // today: S102 "drums.out.peak is a handle of a part not in the composition" and S301 "drums.out.peak.part is read as a value"
@@ -31,7 +31,7 @@ test.skip("compose: a family on .wire or .frame is not called a part outside the
   assert.ok(!frames.some((/** @type {any} */ d) => d.code === "S301"));
 });
 
-test.skip("compose: a family in a layout is named as an output, with no S301 the kit caused", () => {
+test("compose: a family in a layout is named as an output, with no S301 the kit caused", () => {
   const r = drums();
   const ds = compose("w").part(r).show(stack(r.out.peak, r.out.peak.kick)).check();
   // today: "drums.out.peak is an NaNput, not a view" and S301 "drums.out.peak.side is read as a value"
@@ -39,7 +39,7 @@ test.skip("compose: a family in a layout is named as an output, with no S301 the
   assert.ok(!ds.some((/** @type {any} */ d) => d.code === "S301"));
 });
 
-test.skip("compose: a required member of an input family that no wire feeds is S113", () => {
+test("compose: a required member of an input family that no wire feeds is S113", () => {
   const ports = RACK_PORTS();
   ports.in.level = /** @type {any} */ ({ each: "channel", seam: "f64", required: true, note: "this channel's level" });
   const ds = compose("w").part(/** @type {any} */ (rack({ ports })("d")).channel("kick")).check();
@@ -47,9 +47,13 @@ test.skip("compose: a required member of an input family that no wire feeds is S
   assert.deepEqual(codes(ds), ["S113"]);
 });
 
-test.skip("defineRuntime takes a per-step max for an Event family", () => {
+test("defineRuntime takes a per-step max for an Event family", () => {
   // today: D033 "the rack Dialect has no output 'peak'", so no runtime of a family Dialect can push to a member
-  assert.doesNotThrow(() => defineRuntime(rack(), { clock: () => ({ tick: 1 }), init: () => ({ t: 0, level: 0 }), step: (/** @type {any} */ s) => s, events: { out: { peak: 2 }, in: { cue: 2 } } }));
+  const decl = { clock: () => ({ tick: 1 }), init: () => ({ t: 0, level: 0 }), step: (/** @type {any} */ s) => s };
+  // cue keeps the last 4 records, so its max is at least 4, as for a port
+  assert.doesNotThrow(() => defineRuntime(rack(), { ...decl, events: { out: { peak: 2 }, in: { cue: 4 } } }));
+  assert.throws(() => defineRuntime(rack(), { ...decl, events: { out: { peak: 2 }, in: { cue: 2 } } }), /D033[\s\S]*keeps the last 4/);
+  assert.throws(() => defineRuntime(rack(), { ...decl, events: { out: {}, in: { cue: 4 } } }), /D033[\s\S]*'peak' needs its max/);
 });
 
 // ---- kit/define ----

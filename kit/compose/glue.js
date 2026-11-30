@@ -8,38 +8,17 @@
 
 import { scanImports } from "../package/imports.js";
 import { parseModule, walkNodes } from "../parse/module.js";
+import { handleChain } from "../define/handle-reads.js";
 
 /** The specifiers every glue program may import besides its packages. */
 export const GLUE_SPECIFIERS = Object.freeze(["kit/compose", "kit/define"]);
 
 /** @typedef {{ code: "S301", severity: "error", message: string, fix: string, file: string, line: number }} GlueDiagnostic */
 
-const SIDES = ["out", "in", "frame", "param", "view"];
 const EQUALITY = ["===", "!==", "==", "!="];
 /** Binary operators that compare, or ask about membership of, a value: a handle there is never what the author meant. */
 const COMPARISONS = [...EQUALITY, "in", "instanceof"];
 const LOGICAL = ["&&", "||", "??"];
-
-/**
- * A member chain ending `.out.X`, `.in.X`, `.frame.X` or `.param.X` (`level.out.picked`, `a.out?.x`, `a.out["x"]`): its text and node, or null.
- * @param {any} n @returns {{ text: string, node: any } | null}
- */
-function handleChain(n) {
-  const node = n?.type === "ChainExpression" ? n.expression : n;
-  /** @param {any} m @returns {string | null} */
-  const prop = (m) => (m?.type !== "MemberExpression" ? null : !m.computed && m.property.type === "Identifier" ? m.property.name : m.computed && m.property.type === "Literal" && typeof m.property.value === "string" ? m.property.value : null);
-  /** @param {any} m @returns {string | null} */
-  const text = (m) => {
-    if (m?.type === "Identifier") return m.name;
-    if (m?.type === "ThisExpression") return "this";
-    const p = prop(m);
-    const o = p === null ? null : text(m.object);
-    return p === null || o === null ? null : `${o}.${p}`;
-  };
-  const side = prop(node?.object);
-  const t = prop(node) !== null && side !== null && SIDES.includes(side) ? text(node) : null;
-  return t === null ? null : { text: t, node };
-}
 
 /**
  * @param {string} text  the glue program's source @param {string[]} packages  the workbench's package names

@@ -8,7 +8,7 @@ import { tagOk, definesTag, exportsRender, VIEW_FITS, VIEW_TIP } from "./element
 import { controlProblems, controlSeam } from "./controls.js";
 import { parseSeam, printSeam, compareSeams } from "../../seam/index.js";
 import { layoutProblems, GENERATED_VIEWS } from "./layout.js";
-import { isHandle, handleText } from "../handles.js";
+import { isHandle, handleText, handleInfo } from "../handles.js";
 
 /** @import { Type } from "../../ir/ir.js" */
 
@@ -234,7 +234,7 @@ export function validate(decl, env) {
     /** @type {Set<string>} */
     const placed = new Set();
     const { problems } = layoutProblems(decl.layout, ["layout"], (leaf, path, where) => {
-      if (isHandle(leaf)) { add("U022", path, `${handleText(leaf)} is a builder's handle: a package's layout names its own views by name, and a glue places a part's views by handle`, `name the view: "${leaf.name}"`); return null; }
+      if (isHandle(leaf)) { add("U022", path, `${handleText(leaf)} is a builder's handle: a package's layout names its own views by name, and a glue places a part's views by handle`, `name the view: "${handleInfo(leaf).name}"`); return null; }
       if (typeof leaf !== "string") { add("U022", path, `${str(leaf)} is not a view: a layout's leaf is a view's name`, `name one of: ${[...own, ...GENERATED_VIEWS].join(", ")}`); return null; }
       const mine = own.includes(leaf);
       if (!mine && !GENERATED_VIEWS.includes(leaf)) { add("U022", path, `'${leaf}' is no view of this UI and no generated view.${didYouMean(leaf, [...own, ...GENERATED_VIEWS])}`, `name one of: ${[...own, ...GENERATED_VIEWS].join(", ")}`); return null; }

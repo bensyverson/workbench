@@ -6,6 +6,7 @@ import { clockOf } from "../define/runtime.js";
 import { canonical, stateHash } from "../build/index.js";
 import { stateErrorMessage } from "../define/state.js";
 import { seedRng, next } from "./rng.js";
+import { stepEvents, filled, isEvent, maxPort } from "./members.js";
 
 /** @import { Runtime, Clock } from "../define/runtime.js" */
 /** @import { Q } from "../define/rational.js" */
@@ -61,7 +62,8 @@ function globalsFor(p, values, params = p.params) {
   /** @type {Record<string, unknown>} */
   const g = { [paramsName(p)]: Object.freeze({ ...params }) };
   const inputs = p.runtime.dialect.seams.inputs;
-  if (inputs) g[inputs.name] = Object.freeze({ ...values });
+  // a lambda cannot read a family's input, so the inputs object holds none
+  if (inputs) g[inputs.name] = Object.freeze(Object.fromEntries(Object.entries(values).filter(([n]) => !p.compiled.ports.in[n]?.of)));
   p.compiled.globals.current = g;
   return g;
 }
@@ -92,13 +94,13 @@ export function kernelsFor(p) {
 }
 
 /**
- * The value inputs a part gets when nothing is wired: each input's default.
- * @param {Runtime} runtime
+ * The value inputs a part gets when nothing is wired: each input's default, a family member's under `<port>.<member>`.
+ * @param {{ compiled: Compiled }} p
  */
-export function defaults(runtime) {
+export function defaults(p) {
   /** @type {Record<string, unknown>} */
   const out = {};
-  for (const i of Object.values(/** @type {Record<string, any>} */ (runtime.dialect.seams.in))) if (i.seam.kind !== "event") out[i.name] = i.default ?? null;
+  for (const i of Object.values(p.compiled.ports.in)) if (!isEvent(i)) out[i.name] = i.default ?? null;
   return out;
 }
 
@@ -140,7 +142,7 @@ function trapped(p, what, e) {
  * @returns {{ state: any } | { code: string, message: string }}
  */
 export function runInit(p, dev) {
-  const globals = globalsFor(p, defaults(p.runtime));
+  const globals = globalsFor(p, defaults(p));
   const ctx = { part: p.name, revision: p.revision, record: p.record, kernels: kernelsFor(p), rng: () => next(p.rng), params: globals[paramsName(p)], globals, files: p.files };
   /** @type {any} */
   let s;
@@ -149,7 +151,7 @@ export function runInit(p, dev) {
   if (bad) return bad;
   const state = dev ? deepFreeze(s) : s;
   // what the runtime set on ctx.globals during the init does not outlive it
-  globalsFor(p, defaults(p.runtime));
+  globalsFor(p, defaults(p));
   return { state };
 }
 
@@ -161,35 +163,42 @@ export function runInit(p, dev) {
  */
 export function restoreGlobals(p) {
   if (p.state === null) return;
-  globalsFor(p, p.lastInputs ?? defaults(p.runtime), p.lastParams ?? p.params);
+  globalsFor(p, p.lastInputs ?? defaults(p), p.lastParams ?? p.params);
 }
 
 /**
  * One step of a part. Returns the new state and the Events it pushed, or the diagnostic that stops it.
+ * `events` comes back flat, by port name, each `to` member's records filled (members.js).
  * @param {Part} p @param {{ T: number, dt: number, inputs: Record<string, unknown>, values: Record<string, unknown>, dev: boolean }} o
  * @returns {{ state: any, events: Record<string, unknown[]>, rng: RngState } | { code: string, message: string }}
  */
 export function runStep(p, { T, dt, inputs, values, dev }) {
-  const outs = Object.values(/** @type {Record<string, any>} */ (p.runtime.dialect.seams.out)).filter((o) => o.seam.kind === "event").map((o) => o.name);
+  const outs = Object.values(p.compiled.ports.out).filter(isEvent);
+  /** What the last attempt pushed to that is no member, or null. @type {string | null} */
+  let stray = null;
   const attempt = () => {
     /** @type {RngState} */
     const rng = [...p.rng];
     const globals = globalsFor(p, values);
-    /** @type {Record<string, unknown[]>} */
-    const events = Object.fromEntries(outs.map((n) => [n, []]));
-    const ctx = { part: p.name, revision: p.revision, record: p.record, T, dt, inputs, params: globals[paramsName(p)], kernels: kernelsFor(p), rng: () => next(rng), events, globals, files: p.files };
-    const state = p.runtime.step(p.state, ctx);
-    return { state, events, rng };
+    const pushed = stepEvents(p.compiled);
+    const ctx = { part: p.name, revision: p.revision, record: p.record, T, dt, inputs, params: globals[paramsName(p)], kernels: kernelsFor(p), rng: () => next(rng), events: pushed.events, globals, files: p.files };
+    try {
+      const state = p.runtime.step(p.state, ctx);
+      return { state, events: pushed.collect(), rng };
+    } finally { stray = pushed.stray(); }
   };
+  const noMember = () => ({ code: "N018", message: `part '${p.name}' (${p.dialect}): ${stray}` });
   /** @type {{ state: any, events: Record<string, unknown[]>, rng: RngState }} */
   let r;
   try { r = attempt(); } catch (e) {
+    if (stray !== null) return noMember();
     if (dev && isFrozenWrite(e)) return { code: "N003", message: `part '${p.name}' (${p.dialect}): step changed the state it was handed (${why(e)}); return a new state instead` };
     return trapped(p, "step", e) ?? { code: "N004", message: `part '${p.name}' (${p.dialect}): step threw: ${why(e)}` };
   }
-  for (const n of outs) {
-    const max = p.runtime.events.out[n], got = r.events[n].length;
-    if (got > max) return { code: "N002", message: `part '${p.name}': events.${n}: ${got} records, and the runtime declares at most ${max} per step (events: { out: { ${n}: … } })` };
+  if (stray !== null) return noMember();
+  for (const o of outs) {
+    const max = p.runtime.events.out[maxPort(o)], got = r.events[o.name].length;
+    if (got > max) return { code: "N002", message: `part '${p.name}': events.${o.name}: ${got} records, and the runtime declares at most ${max} per step${o.of ? " per member" : ""} (events: { out: { ${maxPort(o)}: … } })` };
   }
   const bad = stateProblem(p, r.state, "step returned");
   if (bad) return bad;
@@ -205,7 +214,9 @@ export function runStep(p, { T, dt, inputs, values, dev }) {
   }
   // what the runtime set on ctx.globals during the step does not outlive it
   globalsFor(p, values);
-  return r;
+  const whole = filled(p.compiled, r.events);
+  if ("why" in whole) return { code: "N002", message: `part '${p.name}' (${p.dialect}): ${whole.why}` };
+  return { ...r, events: whole.events };
 }
 
 /** A part whose package holds no data files. */

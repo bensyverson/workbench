@@ -1,5 +1,5 @@
 // compose(name): a glue program's composition. `.part(builder)`, `.frame(a, b, edge | "fit")`,
-// `.wire(out, in, { rename?, set?, delay?, overflow? })`, `.wire(out, <part>.param.<name>)`, `.clock(<source>)` (the
+// `.wire(out, in, { rename?, set?, delay?, overflow? })`, `.wireEach(<family>, options?)`, `.leave(<member>)`, `.wire(out, <part>.param.<name>)`, `.clock(<source>)` (the
 // run's clock source: clock.js) and `.show(part)` (or `.show(<layout>)`, views in tabs, splits and stacks: layout.js)
 // record calls with the glue's line; `.check(options)` gives every S diagnostic at once, `.build(options)` the composed
 // record (or throws ComposeError), `.plan()` each wire's conversions as text. Each part is a whole Program, built
@@ -22,6 +22,7 @@ import { formatDiagnostic } from "./format.js";
  */
 /** @typedef {{ field: string, kind: "point" | "vector" | "quantity", rate?: true, from: string, to: string, fromId: string, toId: string, scale: number[], offset: number[] }} Conversion */
 // `from` and `to` are the frames as messages print them (<dialect>.<frame>); `fromId` and `toId` are their ids in the frame graph (<part>.<frame>, or s), which replan reads: a printed name may hold dots.
+/** A wire end that is a port family's member: the family's port and the member, which the end's text joins with a dot. @typedef {{ port: string, member: string }} Member */
 /**
  * The composed record: what the scheduler runs. Each wire's conversions, renames, delay, dropped fields, the
  * consumer's defaults it fills (`fill`, only when the producer's record lacks a defaulted field), its constants
@@ -29,7 +30,7 @@ import { formatDiagnostic } from "./format.js";
  * Two decisions a player of the record would otherwise make for itself are data here, which kit/run and a host read:
  * `clock`, the run's clock source (the glue's `.clock`, display when it declares none: clock.js), and `viewControls`,
  * the Controls each view may play (view-controls.js).
- * @typedef {{ name: string, clock: import("./clock.js").ClockSource, viewControls: import("./view-controls.js").ViewControls, parts: Array<{ name: string, dialect: string, version?: string, record: Record<string, any>, controls?: Record<string, import("./page.js").PageControl> }>, wires: Array<{ from: string, to: string, convert: Conversion[], rename: Record<string, string>, delay: boolean, overflow?: "keepLast" | "keepFirst", dropped: string[], fill?: Record<string, unknown>, set?: Record<string, unknown>, delivery?: import("../define/define.js").Delivery }>, frames: GlueFrame[], show: string | null, layout?: import("./layout.js").PlacedNode }} Composed
+ * @typedef {{ name: string, clock: import("./clock.js").ClockSource, viewControls: import("./view-controls.js").ViewControls, parts: Array<{ name: string, dialect: string, version?: string, record: Record<string, any>, controls?: Record<string, import("./page.js").PageControl> }>, wires: Array<{ from: string, to: string, convert: Conversion[], rename: Record<string, string>, delay: boolean, overflow?: "keepLast" | "keepFirst", dropped: string[], fill?: Record<string, unknown>, set?: Record<string, unknown>, delivery?: import("../define/define.js").Delivery, fromMember?: Member, toMember?: Member }>, frames: GlueFrame[], show: string | null, layout?: import("./layout.js").PlacedNode }} Composed
  */
 /**
  * One glue `.frame` call that planned, in glue order: its two frames (`<part>.<frame>`), its line, the edge as written
@@ -45,7 +46,7 @@ import { formatDiagnostic } from "./format.js";
  * default 1/15).
  * @typedef {{ packages?: Array<{ name: string, version?: string, dialect?: unknown, ui?: unknown }>, build?: import("../define/define.js").BuildOptions, runtimes?: import("../define/runtime.js").Runtime[], catchUp?: number }} ComposeOptions
  */
-/** @typedef {{ kind: "part", value: unknown } | { kind: "frame", a: unknown, b: unknown, edge: unknown } | { kind: "wire", from: unknown, to: unknown, options: unknown } | { kind: "show", value: unknown, given: unknown[] } | { kind: "clock", value: unknown }} GlueCall */
+/** @typedef {{ kind: "part", value: unknown } | { kind: "frame", a: unknown, b: unknown, edge: unknown } | { kind: "wire", from: unknown, to: unknown, options: unknown } | { kind: "wireEach", family: unknown, options: unknown } | { kind: "leave", member: unknown } | { kind: "show", value: unknown, given: unknown[] } | { kind: "clock", value: unknown }} GlueCall */
 // A show call keeps every argument it was given (`given`): it takes one, and any other count is refused with the call as written.
 
 /** A composition that does not build: every diagnostic. */
@@ -85,6 +86,10 @@ export function compose(name) {
     frame: (a, b, edge) => push({ kind: "frame", a, b, edge }),
     /** @param {unknown} from @param {unknown} to @param {unknown} [options] */
     wire: (from, to, options) => push({ kind: "wire", from, to, options }),
+    /** One .wire per member of a `to` family that no .wire starts from and no .leave names, to the input it names. @param {unknown} family @param {unknown} [options] */
+    wireEach: (family, options) => push({ kind: "wireEach", family, options }),
+    /** A member of a `to` family that goes nowhere, on purpose. @param {unknown} member */
+    leave: (member) => push({ kind: "leave", member }),
     /** The run's clock source: "display" (the default) or "none" (the run steps only on input). Called at most once. @param {unknown} source */
     clock: (source) => push({ kind: "clock", value: source }),
     /** One thing: a part, or a layout of views (tabs, split, stack, or one `.view` handle). @param {...unknown} shown */

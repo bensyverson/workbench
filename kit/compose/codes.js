@@ -3,7 +3,7 @@
 // and S205 by the 2026-11-26 rulings on cycles and renames; S116 by the queue-bound ruling; S117, S118, S207 and S208
 // by the rulings on a wire constant and a wire into a param; S119 to S121 by
 // declared Controls, 2026-11-27; S119 narrowed to shared Controls by the part-qualified ruling, the same day; S122 and
-// S123 by the clock source, 2026-11-29). The four codes that judged a picture (the S4 numbers
+// S123 by the clock source, 2026-11-29; S124 to S127 by port families' members, the same day). The four codes that judged a picture (the S4 numbers
 // below S405) retired with it on 2026-11-29 and are not used again; S405, a layout's, is in layout.js.
 
 /** Each code and what it means; the tests check that every one has a failing case. */
@@ -25,6 +25,10 @@ export const COMPOSE_CODES = Object.freeze({
   S121: "A warning, not an error: two different Controls of one composition bind one KeyboardEvent code; the first declared takes the key",
   S122: "A clock that is not one: .clock of anything but \"display\" or \"none\" (audio is designed and not built, and is refused by name), or a second .clock call; a composition has one clock source, display when the glue declares none",
   S123: "The glue declares .clock(\"none\") and a part must tick (its runtime's clock is a tick or a frame clock): a run with no clock steps only when an input arrives, so the part would never step on its own; one diagnostic per such part, naming it and its clock (checked when .check or .build is given the runtimes)",
+  S124: "A member both wired and left: a .wire starts from a member of a `to` family that a .leave also names",
+  S125: ".leave of something that is not a member of a `to` family (a port, a member of an `each` family, an input); a family, or a member its family lacks, is B004 or B003",
+  S126: "A warning, not an error: a member of a `to` family that no .wire starts from, no .wireEach covers and no .leave names, so what its Program says is sent is neither delivered nor left (names the three lines that would cover it)",
+  S127: "A warning, not an error: .wireEach of a family with no member, which wires nothing",
   S201: "Seam kinds differ: an Event into a value input, a record into a scalar, a rate into a non-rate",
   S202: "A record field the consumer takes and the producer lacks, or one of another kind (names the field, both sides); a field the producer has and the consumer does not take is dropped on the wire, not an error",
   S203: "An enum the consumer does not accept",

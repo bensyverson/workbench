@@ -8,6 +8,7 @@
 
 import { emitKernel, instantiate } from "../emit/js/index.js";
 import { PAGE_GLOBALS } from "../define/page-globals.js";
+import { familyPorts } from "../compose/members.js";
 
 /** @import { Runtime } from "../define/runtime.js" */
 /** @import { Emitted } from "../emit/js/emit.js" */
@@ -16,16 +17,24 @@ import { PAGE_GLOBALS } from "../define/page-globals.js";
  * A part compiled for one record. `kernels` by lambda id; `sources` their emitted text (what a build event compares);
  * `outputs` a reader per value output, `(state, params) => value`; `globals.current` what the
  * Kernels' global names read now; `aliases` each named call's `<instance>.<slot>.<name>` and the id it names;
- * `frames` each frame's extent and the Dialect's edges(record), for this record.
- * @typedef {{ ok: true, kernels: Record<string, (...args: any[]) => any>, sources: Record<string, string>, aliases: Record<string, string>, outputs: Record<string, (state: any, params: any) => unknown>, globals: { current: Record<string, unknown> }, frames: { extents: Record<string, import("../seam/frames.js").Box>, edges: Array<{ from: string, to: string, edge: import("../seam/frames.js").Edge }> } }} Compiled
+ * `frames` each frame's extent and the Dialect's edges(record), for this record. `ports` is each side's ports for this
+ * record, a port family's members each a port `<port>.<member>`; `families` the families' ports, with or without a
+ * member; `declared` the outputs whose value is the record's, read with no state.
+ * @typedef {{ ok: true, kernels: Record<string, (...args: any[]) => any>, sources: Record<string, string>, aliases: Record<string, string>, outputs: Record<string, (state: any, params: any) => unknown>, globals: { current: Record<string, unknown> }, frames: { extents: Record<string, import("../seam/frames.js").Box>, edges: Array<{ from: string, to: string, edge: import("../seam/frames.js").Edge }> }, ports: { out: Record<string, RunPort>, in: Record<string, RunPort> }, families: { out: string[], in: string[] }, declared: Set<string> }} Compiled
+ */
+/**
+ * A port in a run: the Dialect's, or a family member's (`of`; `to` the input a `to` member names, whose seam it takes,
+ * with no `seam.of` when no part of the run has that input).
+ * @typedef {{ name: string, seam: any, of?: { port: string, member: string }, to?: import("../compose/members.js").To, required?: boolean, default?: unknown, delivery?: any, [key: string]: any }} RunPort
  */
 
 /**
  * Lowers and compiles a part, or gives the lowering's errors.
  * @param {Runtime} runtime @param {Record<string, any>} record
+ * @param {(to: import("../compose/members.js").To) => any} [namedPort]  the input a `to` member names, from the run's parts
  * @returns {Compiled | { ok: false, diagnostics: unknown[] }}
  */
-export function compilePart(runtime, record) {
+export function compilePart(runtime, record, namedPort = () => undefined) {
   const dialect = runtime.dialect;
   /** @type {any} */
   let low;
@@ -57,15 +66,34 @@ export function compilePart(runtime, record) {
   }
   /** @type {Compiled["outputs"]} */
   const outputs = {};
+  /** @type {Set<string>} */
+  const declared = new Set();
   for (const p of Object.values(/** @type {Record<string, any>} */ (dialect.seams.out))) {
     if (p.seam.kind === "event") continue;
+    if (p.declared) { const v = low.seams?.declared?.[p.name]; declared.add(p.name); outputs[p.name] = () => structuredClone(v); continue; }
     if (typeof p.from === "string") { const path = p.from.split("."); outputs[p.name] = (s) => path.reduce((/** @type {any} */ v, /** @type {string} */ k) => v?.[k], s); continue; }
     const k = low.seams?.outputs?.[p.name]?.kernel;
     if (k) outputs[p.name] = /** @type {any} */ (instantiate(emitKernel(k, { intrinsics }), helpers));
   }
   // each frame's box and the Dialect's edges for this record, which the re-plan after a rebuild reads (replan.js)
   const frames = { extents: low.seams?.extents ?? {}, edges: low.seams?.edges ?? [] };
-  return { ok: true, kernels, sources, aliases, outputs, globals, frames };
+  return { ok: true, kernels, sources, aliases, outputs, globals, frames, declared, ...portsOf(dialect, low.seams?.families, namedPort) };
+}
+
+/**
+ * Each side's ports for one record: the Dialect's, then one per member of each family, as lowering counted them.
+ * @param {any} dialect @param {any} members  lowering's `seams.families` @param {(to: import("../compose/members.js").To) => any} namedPort
+ * @returns {{ ports: Compiled["ports"], families: Compiled["families"] }}
+ */
+function portsOf(dialect, members, namedPort) {
+  const families = dialect.seams.families ?? { out: {}, in: {} };
+  const side = (/** @type {"out" | "in"} */ s) => {
+    const of = familyPorts(families[s], members?.[s] ?? {}, namedPort);
+    // a `to` member whose input no part of the run has is still an Event output: nothing is wired from it
+    for (const p of Object.values(of)) p.seam ??= { kind: "event" };
+    return { ...dialect.seams[s], ...of };
+  };
+  return { ports: { out: side("out"), in: side("in") }, families: { out: Object.keys(families.out), in: Object.keys(families.in) } };
 }
 
 /** The names an Event input's record is read by: null in a Kernel called without one. @param {any} dialect @returns {string[]} */

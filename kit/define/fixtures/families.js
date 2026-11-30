@@ -20,10 +20,10 @@ export const RACK_PORTS = () => ({
   },
 });
 
-/** A rack: `.channel("<name>")` declares one port of each family. @param {{ check?: any, ports?: any }} [more] */
+/** A rack: `.channel("<name>")` declares one port of each family. @param {{ check?: any, ports?: any, state?: any }} [more] */
 export const rack = (more = {}) => defineGrammar(dialectOf("rack", {
   objects: { In: { label: "the inputs (inp)", members: {} } }, globals: { inp: "In" }, inputs: { object: "In", name: "inp" },
-  ports: more.ports ?? RACK_PORTS(),
+  ports: more.ports ?? RACK_PORTS(), ...(more.state ? { state: more.state } : {}),
 }), {
   root: "rack",
   constructs: { rack: { opens: [name()], ...(more.check ? { check: more.check } : {}), slots: {
@@ -34,9 +34,9 @@ export const rack = (more = {}) => defineGrammar(dialectOf("rack", {
 /**
  * A pedal board: its Event inputs are one per pedal, and it publishes the pedals it declares as values known when
  * the Program is built. `declared` replaces what it publishes.
- * @param {{ names?: any, count?: any }} [declared]
+ * @param {{ names?: any, count?: any }} [declared] @param {Record<string, any>} [more]  Dialect keys to replace
  */
-export const board = (declared = {}) => defineGrammar(dialectOf("board", {
+export const board = (declared = {}, more = {}) => defineGrammar(dialectOf("board", {
   ports: {
     in: {
       stomp: { each: "pedal", seam: "Event<{ force: f64 = 1, hold: bool = false }>", note: "step on this pedal" },
@@ -47,6 +47,7 @@ export const board = (declared = {}) => defineGrammar(dialectOf("board", {
       size: { seam: "{ count: f64, first: str }", declared: declared.count ?? ((/** @type {any} */ r) => ({ count: Object.keys(r.pedal).length, first: Object.keys(r.pedal)[0] ?? "" })), note: "how many pedals" },
     },
   },
+  ...more,
 }), {
   root: "board",
   constructs: { board: { opens: [name()], slots: {
@@ -54,8 +55,11 @@ export const board = (declared = {}) => defineGrammar(dialectOf("board", {
   } } },
 });
 
-/** An instrument with no frames: an Event input, a value input and an Event output. */
-export const bell = () => defineGrammar(dialectOf("bell", {
+/**
+ * An instrument with no frames: an Event input, a value input and an Event output.
+ * @param {Record<string, any>} [more]  Dialect keys to replace, such as a test's `state`
+ */
+export const bell = (more = {}) => defineGrammar(dialectOf("bell", {
   objects: { In: { label: "the inputs (inp)", members: {} } }, globals: { inp: "In" }, inputs: { object: "In", name: "inp" },
   ports: {
     in: {
@@ -64,6 +68,7 @@ export const bell = () => defineGrammar(dialectOf("bell", {
     },
     out: { rang: { seam: "Event<{ pitch: f64 }>", note: "a strike that sounded" } },
   },
+  ...more,
 }), { root: "bell", constructs: { bell: { opens: [name()], slots: { size: { kind: "decl", args: [data("number")], once: true } } } } });
 
 /** An instrument whose Event input is tagged with a frame of its own, one tagged only with the kit's s. */
@@ -109,3 +114,27 @@ export const bay = (checks = {}) => defineGrammar(dialectOf("bay"), {
     solo: { kind: "decl", args: [ref("unit"), opt(data("string"))] },
   } } },
 });
+
+/**
+ * A typeface: it publishes its x height as a value known when built, and pushes the glyphs it draws.
+ * @param {Record<string, any>} [more]  Dialect keys to replace
+ */
+export const typeface = (more = {}) => defineGrammar(dialectOf("typeface", {
+  ports: { out: {
+    height: { seam: "f64", declared: (/** @type {any} */ r) => r.xheight ?? 5, note: "the x height" },
+    glyph: { seam: "Event<{ code: f64 }>", note: "a glyph drawn" },
+  } },
+  ...more,
+}), { root: "typeface", constructs: { typeface: { opens: [name()], slots: { xheight: { kind: "decl", args: [data("number")], once: true } } } } });
+
+/**
+ * A page layout: it holds typefaces and has one value input and one Event input for each.
+ * @param {Record<string, any>} [more]  Dialect keys to replace
+ */
+export const layout = (more = {}) => defineGrammar(dialectOf("layout", {
+  ports: { in: {
+    height: { each: "face", seam: "f64", required: true, note: "this face's x height" },
+    glyphs: { each: "face", seam: "Event<{ code: f64, advance: f64 = 1 }>", note: "glyphs set in this face" },
+  } },
+  ...more,
+}), { root: "layout", constructs: { layout: { opens: [name()], slots: { face: { kind: "decl", args: [program("face")] } } } } });

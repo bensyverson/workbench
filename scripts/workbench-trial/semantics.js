@@ -22,8 +22,8 @@ export const KEEP = Object.freeze(/** @type {Array<{ section: string, title?: st
   { section: "## An anchored edge", title: "## An anchored edge", starts: ["An anchored edge is an ordinary", "```js\n.frame(", "### The form", "| Key | Takes | Means |", "The kit's offset, per axis"] },
 ]));
 
-/** The codes' rows left out: the glue loader's two (the workbench Program's loader has its own). */
-export const DROPPED_CODES = Object.freeze(["S103", "S104"]);
+/** The codes' rows left out: the glue loader's two (the workbench Program's loader has its own), and those of port families' members, which the workbench Program of the trial has no verbs for. */
+export const DROPPED_CODES = Object.freeze(["S103", "S104", "S124", "S125", "S126", "S127", "B003, B004"]);
 
 /** The respellings, in order: the edge verb, the opening call, and what the file is called. */
 export const WORDS = Object.freeze(/** @type {Array<[RegExp, string]>} */ ([

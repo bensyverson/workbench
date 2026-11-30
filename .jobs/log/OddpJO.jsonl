@@ -3292,3 +3292,11 @@
 {"v":1,"rep":"OddpJO","seq":3292,"ts":1796003718442,"actor":"claude","type":"done","task":"sKaZ3u","data":{"note":"Landed. The S111 item and the vector range are filed separately.","cascade":false,"was_status":"available"}}
 {"v":1,"rep":"OddpJO","seq":3293,"ts":1796003718463,"actor":"claude","type":"labeled","task":"sKaZ3u","data":{"names":["reviewed"],"existing":[]}}
 {"v":1,"rep":"OddpJO","seq":3294,"ts":1796003757329,"actor":"families-run","type":"claimed","task":"CXuRtt","data":{"duration":"2h","expires_at":1796010957}}
+{"v":1,"rep":"OddpJO","seq":3295,"ts":1796003919304,"actor":"claude","type":"labeled","task":"XEmBZJ","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":3296,"ts":1796003919305,"actor":"claude","type":"labeled","task":"kdLrFu","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":3297,"ts":1796003919306,"actor":"claude","type":"labeled","task":"RpiwS4","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":3298,"ts":1796003949619,"actor":"families-run","type":"claimed","task":"7tfJ5N","data":{"duration":"2h","expires_at":1796011149}}
+{"v":1,"rep":"OddpJO","seq":3299,"ts":1796003949641,"actor":"families-run","type":"noted","task":"CXuRtt","data":{"text":"Built in the worktree (members.js, ends.js, analyze.js); new codes S124-S127; npm tests of compose/define green. Uncommitted; moving to 7tfJ5N."}}
+{"v":1,"rep":"OddpJO","seq":3300,"ts":1796004435338,"actor":"families-run","type":"noted","task":"7tfJ5N","data":{"text":"Built in the worktree (uncommitted): kit/run/members.js, N018, per-member queues, default fill at step end. npm test 4,163 / 0 fail; run prerelease 4/4. Gap seen: kit/package tests.js and the page host read dialect.seams only, so package tests cannot address a member."}}
+{"v":1,"rep":"OddpJO","seq":3301,"ts":1796004435395,"actor":"families-run","type":"released","task":"CXuRtt","data":{"was_claimed_by":"families-run","was_expires_at":1796010957}}
+{"v":1,"rep":"OddpJO","seq":3302,"ts":1796004435441,"actor":"families-run","type":"released","task":"7tfJ5N","data":{"was_claimed_by":"families-run","was_expires_at":1796011149}}

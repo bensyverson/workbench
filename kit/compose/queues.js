@@ -89,7 +89,8 @@ export function catchUpOf(v) {
  * Every reliable Event wire whose queue can hold more records at a consumer's step than the consumer takes. Parts
  * with no runtime, or whose clock does not read, are not sized (the scheduler reports a bad clock itself).
  * @param {Array<{ name: string, dialect: string, record: Record<string, any> }>} parts  each part's name, Dialect name and built record
- * @param {Array<{ from: { part: string, name: string }, to: { part: string, name: string }, delivery?: unknown }>} wires
+ * @param {Array<{ from: { part: string, name: string, max?: string }, to: { part: string, name: string, max?: string }, delivery?: unknown }>} wires
+ *   `max` is the port a runtime declares the per-step max under, when it is not `name`: a family member's family
  * @param {Runtime[]} runtimes  matched to parts by Dialect name
  * @param {{ catchUp?: number | Q }} [o]
  * @returns {QueueProblem[]}
@@ -110,7 +111,8 @@ export function queueProblems(parts, wires, runtimes, o = {}) {
   wires.forEach((w, i) => {
     const a = by.get(w.from.part), b = by.get(w.to.part);
     if (!a || !b || w.delivery !== "reliable") return;
-    const per = a.runtime.events.out[w.from.name], max = b.runtime.events.in[w.to.name];
+    const outPort = w.from.max ?? w.from.name, inPort = w.to.max ?? w.to.name;
+    const per = a.runtime.events.out[outPort], max = b.runtime.events.in[inPort];
     if (per === undefined || max === undefined) return;
     const pc = a.clock, cc = b.clock;
     // a demand consumer is woken by the Event, and a frame consumer of a frame producer steps on the same frames: either
@@ -126,7 +128,7 @@ export function queueProblems(parts, wires, runtimes, o = {}) {
     out.push({
       wire: i, bound, max,
       message: `${w.from.part}.out.${w.from.name} → ${w.to.part}.in.${w.to.name} can hold ${bound} records when ${w.to.part} steps (${steps} ${w.from.part} step${steps === 1 ? "" : "s"} of at most ${per} each ${window}: ${rate(pc, w.from.part)}, ${rate(cc, w.to.part)}); ${w.to.part}.in.${w.to.name} takes at most ${max} per step, and its delivery is reliable, so records could not all be delivered`,
-      fix: `raise the max: events: { in: { ${w.to.name}: ${bound} } } in the ${b.runtime.dialect.name} runtime (or push fewer per step from ${w.from.part}); or take only the newest: delivery: { keepLast: ${max} } on the ${b.runtime.dialect.name} Dialect's input ${w.to.name}`,
+      fix: `raise the max: events: { in: { ${inPort}: ${bound} } } in the ${b.runtime.dialect.name} runtime (or push fewer per step from ${w.from.part}); or take only the newest: delivery: { keepLast: ${max} } on the ${b.runtime.dialect.name} Dialect's input ${inPort}`,
     });
   });
   return out;

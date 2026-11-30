@@ -103,6 +103,24 @@ const driver = createDriver(live);   // the page calls driver.frame(wallSeconds)
 - **Run control.** `driver.step()` runs the next instant, paused or not; when a part steps on frames, a step goes at most one nominal frame (1/60 s) past the last frame (when T already stands that far past it, as after a rewind between capped frames, to the cap past the last frame instead) and logs a frame when it gets there, so frame parts advance while paused and the window holds. A jump by anything else (`runUntil`, `advance`, a rewind that moves the place: `run.jumps` changes) resets the driver's place to the run's T at its next frame; an input that moves T (`inputNow`, a millisecond past a frame) does not, so the display keeps its cadence (issue jLEeBY). A call that leaves the place where it was is no jump, so a host's no-op seek or step with nothing due cannot reset the cadence (issue iIwALj). **Corrected 2026-11-27:** until then the driver reset on any move of T, so from `a5a41d8` a preview each frame added 1 ms a frame. `runUntil` on a display run logs frames up to its target on the nominal grid from the last frame (last + k/60 at or before the target; none at a target off the grid: ruling R1), whether or not a frame part runs, as the driver logs every display frame. When T stands past the last frame (after a rewind), the first is never past the catch-up cap from it: if the next grid point is, the first frame is the cap, and the grid goes on from there. So chunking changes nothing (except where a hand-written log already holds frames ahead of T: the grid starts from the last of them at or before the target, so where runUntil is cut decides which), frame parts step through a skip ahead as they would headless, a part restarted mid-run steps within the cap, and the driver's next frame counts from the run's T. When T moved without frames (`advance` from the log alone), the driver's window counts from T, so no frame is capped that wall time did not slow. A rewind logs none: its next frame counts from the last frame at or before T, which is within the cap of it. A frame costs the same at any length of run: frames are found by binary search.
 - **Checkpoints** every `checkpointEvery` seconds of T hold every part's state (shared, since state is immutable), stream, build and queues; rewind restores the nearest and replays. A checkpoint stands at its instant: a rewind restores `run.T` to that instant and replays to its target, where `run.T` then stands ("An input stamped behind `run.T`", above).
 
+## Port families
+
+A port family's member (kit/define; [API.md](../API.md), "Wiring and running a port family's members") is, inside the run, a port of its own named `<port>.<member>`: its own queue, its own max (the runtime declares one per family, applied per member), its own value and `$rev`, its own taps (`"<part>.out.<port>.<member>"`) and `in` inputs (`name: "<port>.<member>"`). The members in force are the lowering's for the record in force, so a rebuild that changes them changes the ports ([`members.js`](members.js); `compiled.ports`, which a checkpoint holds with the build). Only the runtime sees them grouped:
+
+```js
+step(state, { events, inputs }) {
+  events.<port>.<member>.push({ <…> });       // one list per member and no other key
+  inputs.<port2>.<member>                     // the value, or an Event input's records; inputs.$rev.<port2>.<member>
+}
+```
+
+- **A family with no member** is `{}` in `events` and `inputs`.
+- **A push to a name that is no member** is N018, whether the runtime catches the refusal or not; a member past its max is N002. Either way the step is refused whole and the part stops, as for any N002: nothing that step pushed is delivered, and what earlier steps sent stands.
+- **Into a `to` member**, each record is checked against the seam of the input the member names (N002) and filled with that input's defaults **as the step ends**, before it crosses any wire. At the push, not at delivery, because the member's seam is the named input's: kit/compose planned every wire from the member (renames, drops, conversions) for records that are whole, whichever input the wire goes to, and a tap sees them whole too. A member naming a Program that is no part of the run has no wire, so its records are neither checked nor filled.
+- **A `declared` output** is the record's, so a wire (and `run.output`) reads it with no state of its producer, even one whose init failed, and such a wire orders nothing within an instant.
+- **A rebuild that changes a family's members** re-plans as any rebuild does, and fails as a failed re-plan does when a wire is on a member that is gone (S111) or a new required input member has no wire (S113). What waited in an `in` queue of a member that is gone is dropped (N001), and an `in` input that applies to such a member is not delivered (N011, a warning). An `in` input for a member a rebuild adds is taken when that rebuild is logged before it.
+- **Not built:** a new member that no wire covers gets no warning at a rebuild (compose's S126 is at the glue).
+
 ## Codes
 
 N is kit/run's letter, reserved in kit/define (a Dialect's own codes may not use it). The clocks draft named these R001–R006; Ben ruled them N on 2026-11-26 (leaf `p3OBui`), since kit/lir reports R001–R006 and the particles packages use R as their own letter.
@@ -112,7 +130,8 @@ A note that a logged param input was not applied (N008, N010, N017) carries `par
 | Code | When |
 |---|---|
 | N001 | the run fell behind wall time and T slowed (a warning, with how long and how much, while it lasts and when it ends); an input's `keepLast` dropped records (counted); records sent to a stopped part were dropped (counted in `stats().stopped`); a wire's overflow policy, or a page wire's fold into the latest held state, dropped records (counted in `stats().overflow`) |
-| N002 | a step returned a state that does not fit the Dialect's `state` (the paths), pushed more Events than its runtime declares, or would take more than it declares from an Event input; also an init's state |
+| N002 | a step returned a state that does not fit the Dialect's `state` (the paths), pushed more Events than its runtime declares (per member for a family), would take more than it declares from an Event input, or pushed into a `to` member a record that does not fit the input it names; also an init's state |
+| N018 | a step pushed to a name that is no member of a port family (`events.<port>.<name>`): the part stops ("Port families") |
 | N003 | a step or init kept memory outside its state: a field in the extensible struct the Program does not declare (any run), or, in a development run, a step that changed the state it was handed or gave another result the second time |
 | N004 | a step or init threw (also a part whose lowering throws) |
 | N005 | a replay diverged: a state hash differs at an instant, or the build events differ |

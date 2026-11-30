@@ -1,7 +1,7 @@
 // defineRuntime: a package's runtime module (the clocks draft, as ruled 2026-11-26). Plain trusted JavaScript over
 // the package's own state: `clock(record)` says when a part steps, `init(record, ctx)` gives the run's first state,
 // `step(state, ctx)` the state after one step, pushing Event outputs into `ctx.events.<port>`. `events` bounds each
-// Event port per step, which the composition's queue check reads (S116). The scheduler is kit/run; this file only
+// Event port per step (a port family's: per member), which the composition's queue check reads (S116). The scheduler is kit/run; this file only
 // checks the declaration (D033) and reads the clock.
 
 import { refuse, isDialect } from "./dialect.js";
@@ -65,13 +65,15 @@ export function defineRuntime(grammar, decl) {
       for (const k of Object.keys(ev)) if (k !== "out" && k !== "in") add(["events", k], `events takes out and in, not '${k}'`, "events: { out: { picked: 8 }, in: { burst: 8 } }");
       for (const side of /** @type {const} */ (["out", "in"])) {
         const given = ev[side] === undefined ? {} : ev[side];
-        const ports = /** @type {Record<string, any>} */ (seams[side]);
-        const eventPorts = Object.keys(ports).filter((n) => ports[n].seam.kind === "event");
+        // a family is declared under its port's name; a `to` family has no seam of its own and sends records
+        const ports = /** @type {Record<string, any>} */ ({ ...seams[side], ...seams.families?.[side] });
+        const isEvent = (/** @type {string} */ n) => ports[n].family === "to" || ports[n].seam.kind === "event";
+        const eventPorts = Object.keys(ports).filter(isEvent);
         const what = side === "out" ? "output" : "input";
         if (!isPlainObject(given)) { add(["events", side], `events.${side} is { port: max }, not ${describe(given)}`, `events: { ${side}: { ${eventPorts[0] ?? "port"}: 8 } }`); continue; }
         for (const [n, m] of Object.entries(given)) {
           if (!Object.hasOwn(ports, n)) { add(["events", side, n], `the ${grammarName(grammar)} Dialect has no ${what} '${n}'.${didYouMean(n, eventPorts)} Its Event ${what}s: ${eventPorts.join(", ") || "none"}`, `name one of its Event ${what}s`); continue; }
-          if (ports[n].seam.kind !== "event") { add(["events", side, n], `${what} '${n}' is a value (${ports[n].seamText}); only an Event port has a per-step max`, `remove '${n}'`); continue; }
+          if (!isEvent(n)) { add(["events", side, n], `${what} '${n}' is a value (${ports[n].seamText}); only an Event port has a per-step max`, `remove '${n}'`); continue; }
           if (typeof m !== "number" || !Number.isInteger(m) || m < 1) { add(["events", side, n], `the max of ${what} '${n}' is a whole number of records per step, at least 1, not ${describe(m)}`, `${n}: 8`); continue; }
           const keep = side === "in" ? ports[n].delivery?.keepLast : undefined;
           if (keep !== undefined && m < keep) { add(["events", side, n], `input '${n}' keeps the last ${keep} records (its delivery), so a step may take ${keep}, and its max is ${m}`, `${n}: ${keep}, or keep fewer: delivery: { keepLast: ${m} }`); continue; }
