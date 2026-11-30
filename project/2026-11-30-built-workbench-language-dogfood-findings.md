@@ -30,4 +30,7 @@ A pass means the kit built and played it with no input sent. Nothing was seen in
 ## Open for Ben
 
 1. **A composable package's `required` input against playing its example alone.** Recommended: let an example run alone with a required input unfed, as a warning, because a preset is a trial of one part and the requirement is about compositions. Passed over: the page note only, which suits if a package that needs a feed should never be tried alone.
+
+   > **Ruled and built 2026-11-30, session 24 (Ben):** "We can let it play with a warning." An example run alone plays; an unfed required value input reads its seam type's zero (the integrator's choice, passed over: null), with S113 as a warning. A type with no zero still refuses. A workbench file refuses as before (`119da89`).
+
 2. **Tab labels.** A leg's two specimen tabs share a label and the tree has no key for one. Recommended: not yet.
