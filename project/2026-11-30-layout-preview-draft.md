@@ -1,5 +1,7 @@
 # Draft: a layout language the kit solves itself, and its preview
 
+> **Built 2026-11-30, session 26:** the solver, report, picture and pieces are [kit/panel](../kit/panel/README.md); where that differs from this draft, it says what is built. Known differences: `send` has three shapes here (a Grip's is not one); `edit` also takes `param.<name>`; pieces are `ui.piece.<name>`; the diagnostics example below predates the `background` prop and uses a tool's `act` send, which is not built.
+
 *2026-11-30, session 25 (main thread), task `iAhxxo` of [the stage 5 plan](2026-11-30-stage-5-environment-plan.md). **A draft: nothing here is built.** Revised the same day after [five blind legs](2026-11-30-panel-dogfood-findings.md); the revised rules have not been tried. Measurements it rests on are in [the preview spike](2026-11-30-preview-spike-findings.md). Spellings are open until the trials.*
 
 ## The shape
