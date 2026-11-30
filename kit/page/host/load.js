@@ -10,6 +10,7 @@ import { examplePreset, runTests } from "../index.js";
 import { loadPackage, rewriteSpecifiers, checkManifest, textOf, elementModulePath, MANIFEST_PATH } from "../../package/index.js";
 import { isDotPath } from "../../package/paths.js";
 import { renderDiagnostics } from "./view-check.js";
+import { moduleNamed, listedFile } from "./text-file.js";
 
 /**
  * One diagnostic of any source, as the page lists it. `text` is the kit's printed form where it has one.
@@ -85,13 +86,14 @@ export async function loadOnePackage(label, given, env) {
  * @property {any[]} runtimes
  * @property {string} source  the glue's text, or the preset's example's
  * @property {string} sourceName
+ * @property {Set<string>} textUrls  every URL the text's own module has been imported from, one for each text built (shared with the loads `reloadText` makes of this one): a call made in one of them is made in the text
  * @property {Record<string, any>} options  compose's options (packages, build scope, runtimes)
  * @property {{ kind: "glue", path: string } | { kind: "preset", package: string, example: string, wirePage: boolean } | null} program  what the text is, so `reloadText` can build a new one
  * @property {((part: string, params: Record<string, unknown>, more?: { args?: Record<string, unknown> }) => Record<string, any>) | null} rebuild  a preset's rebuild for a build-time param edit (kit/page's examplePreset), which createRun takes as `build`; for a glue, its part built again with argument overrides (callGlue's `args`), a Grip's or a Control's preview; null when nothing built
  */
 
 /** @returns {Loaded} */
-const nothing = () => ({ packages: [], diagnostics: [], plan: [], composition: null, composed: null, runtimes: [], source: "", sourceName: "", options: {}, program: null, rebuild: null });
+const nothing = () => ({ packages: [], diagnostics: [], plan: [], composition: null, composed: null, runtimes: [], source: "", sourceName: "", textUrls: new Set(), options: {}, program: null, rebuild: null });
 
 /**
  * The packages of a workbench, loaded; `all` is false when one did not load.
@@ -110,10 +112,13 @@ async function loadPackages(packages, env) {
 
 /**
  * Compose's checks and build on an imported composition, into `out`.
- * @param {Loaded} out @param {any} composition @param {Record<string, any>} options @param {string} gluePath
+ * @param {Loaded} out @param {any} composition @param {Record<string, any>} options
  */
-function checkAndBuild(out, composition, options, gluePath) {
-  const base = (/** @type {any[]} */ list) => list.map((d) => hostDiagnostic("composition", { ...d, file: gluePath, text: formatDiagnostic({ ...d, file: gluePath }) }));
+function checkAndBuild(out, composition, options) {
+  const base = (/** @type {any[]} */ list) => list.map((d) => {
+    const file = listedFile(out, d.file);
+    return hostDiagnostic("composition", { ...d, file, text: formatDiagnostic({ ...d, file }) });
+  });
   const found = base(composition.check(options));
   out.diagnostics.push(...found);
   out.options = options;
@@ -218,12 +223,14 @@ async function glueFrom(out, glue, env) {
   if (rewritten.text === null) { out.diagnostics.push(...rewritten.diagnostics.map((d) => hostDiagnostic("glue", d))); return out; }
   /** @type {any} */
   let mod;
-  try { mod = await env.importUrl(env.makeUrl(withScope(rewritten.text))); } catch (e) { out.diagnostics.push(loadError("glue", `${path} did not load: ${message(e)}`)); return out; }
+  const url = env.makeUrl(withScope(rewritten.text));
+  out.textUrls.add(url);
+  try { mod = await env.importUrl(url); } catch (e) { out.diagnostics.push(loadError("glue", `${path} did not load: ${message(e)}`)); return out; }
   const called = callGlue(mod.default, path);
   if (!called.composition) { out.diagnostics.push(...called.diagnostics.map((d) => hostDiagnostic("glue", d))); return out; }
   const composition = called.composition;
   const build = scopeOf(out, "glue", text, mod, path);
-  if (build) finish(out, composition, build, path);
+  if (build) finish(out, composition, build);
   // a Grip's or a Control's preview of a glue part's argument: the glue called again with the override
   if (out.composed) out.rebuild = (part, _params, more = {}) => glueRebuild(mod.default, path, out.options, part, more.args);
   return out;
@@ -276,14 +283,14 @@ function scopeOf(out, source, text, mod, path) {
 
 /**
  * Options for compose from the loaded packages and the Program file's scope, then check and build.
- * @param {Loaded} out @param {any} composition @param {import("../../define/define.js").BuildOptions} build @param {string} path
+ * @param {Loaded} out @param {any} composition @param {import("../../define/define.js").BuildOptions} build
  */
-function finish(out, composition, build, path) {
+function finish(out, composition, build) {
   const missing = out.packages.filter((p) => !p.loaded.runtime).map((p) => p.name);
   if (missing.length) out.diagnostics.push(loadError("glue", `package ${missing.join(", ")} has no runtime, so the workbench cannot run`, "name a runtime module in the manifest's entry.runtime"));
   out.runtimes = out.packages.map((p) => p.loaded.runtime).filter(Boolean);
   const options = { packages: out.packages.map((p) => p.loaded), build, ...(missing.length ? {} : { runtimes: out.runtimes }) };
-  checkAndBuild(out, composition, options, path);
+  checkAndBuild(out, composition, options);
 }
 
 /**
@@ -311,6 +318,7 @@ export async function loadPreset(input, env) {
  */
 async function presetFrom(out, pkg, url, example, wirePage, env) {
   const input = { example, wirePage };
+  out.textUrls.add(url);
   /** @type {any} */
   let mod;
   try { mod = await env.importUrl(url); } catch (e) { out.diagnostics.push(loadError("preset", `${input.example} did not load: ${message(e)}`)); return out; }
@@ -319,12 +327,11 @@ async function presetFrom(out, pkg, url, example, wirePage, env) {
   // kit/page composes it alone: built through kit/define's run, so a build-time read of $ is answered and recorded
   // its declared Controls wired by name to the inputs they play (declared Controls, 2026-11-27)
   const preset = examplePreset(pkg.name, mod.default, build, { ui: pkg.loaded.ui ?? null, wirePage: input.wirePage });
-  // a builder's diagnostic carries its fix as `tip`, which is listed as compose lists a part's; one made in another of
-  // the package's modules (a library's function) names that module, whose line its `loc` is
-  const moduleOf = (/** @type {unknown} */ file) => [...pkg.urls].find(([path, u]) => u === file && path !== input.example)?.[0];
-  if (!preset.composition) { out.diagnostics.push(...preset.diagnostics.map((/** @type {any} */ d) => hostDiagnostic("preset", { ...d, fix: d.tip || d.fix, file: moduleOf(d.file) ?? input.example }))); return out; }
+  // a builder's diagnostic carries its fix as `tip`, which is listed as compose lists a part's; one made in another
+  // module (a library's function) names that module, whose line its `loc` is
+  if (!preset.composition) { out.diagnostics.push(...preset.diagnostics.map((/** @type {any} */ d) => hostDiagnostic("preset", { ...d, fix: d.tip || d.fix, file: out.textUrls.has(d.file) ? input.example : moduleNamed(out, d.file) ?? input.example }))); return out; }
   out.rebuild = preset.build;
-  finish(out, preset.composition, build, input.example);
+  finish(out, preset.composition, build);
   return out;
 }
 
@@ -338,7 +345,7 @@ async function presetFrom(out, pkg, url, example, wirePage, env) {
  * @returns {Promise<Loaded>}
  */
 export async function reloadText(loaded, text, env) {
-  const out = { ...nothing(), packages: loaded.packages, source: text, sourceName: loaded.sourceName, program: loaded.program };
+  const out = { ...nothing(), packages: loaded.packages, source: text, sourceName: loaded.sourceName, textUrls: loaded.textUrls, program: loaded.program };
   const program = loaded.program;
   if (!program) { out.diagnostics.push(loadError("editor", "nothing is loaded, so there is no Program to build the text of")); return out; }
   if (program.kind === "glue") return withRenderCheck(await glueFrom(out, { path: program.path, text }, env), env);

@@ -16,8 +16,9 @@
  */
 
 const HERE = new URL(".", import.meta.url).href;
-// a data: URL keeps ( and ) unescaped (encodeURIComponent leaves them), and never a raw ":<n>:<n>" (it escapes ":")
-const FRAME = /((?:file|https?):[^\s()]+?|data:\S+?):(\d+):(\d+)/g;
+// a data: URL keeps ( and ) unescaped (encodeURIComponent leaves them), and never a raw ":<n>:<n>" (it escapes ":").
+// A blob: URL is kept whole: a host compares a site's file with the URL it made
+const FRAME = /((?:blob|file|https?):[^\s()]+?|data:\S+?):(\d+):(\d+)/g;
 const NOWHERE = { file: "", loc: { start: { line: 1, column: 0 }, end: { line: 1, column: 0 } } };
 
 /** Whether a frame's URL is kit/define's own (this folder, not its subfolders) or the engine's. @param {string} url */

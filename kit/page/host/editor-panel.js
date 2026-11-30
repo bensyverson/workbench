@@ -8,6 +8,7 @@
 import { h, fill } from "./dom.js";
 import { createEditor, rebuildWith, rebaseDraft, diagnosticsAfter } from "./editor.js";
 import { codeView } from "./views.js";
+import { textFileOf } from "./text-file.js";
 
 /** What the panel needs of a load: the host's Current, of which it sets `editor`, and on a remount `loaded` and `session`. @typedef {{ loaded: import("./load.js").Loaded, session: any, editor: ReturnType<typeof createEditor> | null }} EditorHolder */
 
@@ -55,6 +56,7 @@ export function createEditorPanel(o) {
     if (!loaded.program || !loaded.source) { fill(o.box(), codeView(loaded.source, loaded.sourceName)); return; }
     const edit = createEditor({
       text: loaded.source,
+      textFile: textFileOf(loaded),
       recordOf: (part) => c.session?.recordOf(part) ?? {},
       inForce: () => c.session?.textInForce() ?? true,
       rebuild: rebuildWith({

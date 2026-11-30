@@ -3,7 +3,8 @@
 // argument's path; the vendored acorn (kit/parse) finds the call at that place and walks the path through object and
 // array literals. Only a literal is written: anything else is refused (H011) with its text, since editing a `const`
 // would move every other use of it, and the preview would not match the commit. A span that no longer holds what the
-// record was built from is H012. Pure: the host owns the text and its history.
+// record was built from is H012. A line and column mean something only in their own file, so a call made in another
+// module (a package's function) is H011 before the text is read. Pure: the host owns the text and its history.
 
 import { parseModule, walkNodes } from "../parse/module.js";
 import { fileSiteOf } from "../define/sites.js";
@@ -14,6 +15,26 @@ export const LITERAL_FIX = "write the literal at the call, or declare a param an
 
 /** @typedef {{ ok: true, text: string, retarget?: string } | { ok: false, code: "H011" | "H012", message: string, fix: string, overlap?: true }} WriteResult */
 /** @typedef {{ start: number, end: number, expect: string, value: unknown }} Edit */
+/**
+ * The file a text is, as its host knows it. `name` is what a person calls it; `urls` every module URL the text was
+ * imported from, as a site's `file` spells it (each text built is a URL of its own); `nameOf` what a person calls
+ * another module's file, where the host knows.
+ * @typedef {{ name: string, urls: ReadonlySet<string>, nameOf?: (url: string) => string | undefined }} TextFile
+ */
+
+/** A host that does not say which file the text is has made a mistake, and nothing is written. @param {TextFile} file */
+function requireTextFile(file) {
+  if (typeof file?.name !== "string" || typeof file.urls?.has !== "function") throw new TypeError("write-back needs the file the text is: { name, urls: the module URLs it was imported from }");
+}
+
+/**
+ * The refusal of a call made in another file than the text's: its line and column are that file's.
+ * @param {{ file: string }} site @param {string} target @param {TextFile} file
+ */
+function otherFile(site, target, file) {
+  const other = file.nameOf?.(site.file) ?? (site.file || "a file the engine's stack did not name");
+  return /** @type {const} */ ({ ok: false, code: "H011", message: `the call at ${target} is made in ${other}, not in ${file.name}, whose text the page writes, so nothing is written`, fix: `change the value in ${other} itself and load it again, or make this call in ${file.name} so that the page can write it` });
+}
 
 /** Whether a value holds no non-finite number: a number, or lists of them, every one finite (anything else is not a number and is refused elsewhere). @param {unknown} v */
 const finite = (v) => (typeof v === "number" ? Number.isFinite(v) : Array.isArray(v) ? v.every(finite) : true);
@@ -127,15 +148,16 @@ function walkPath(node, path) {
 /**
  * Where a target's literal is in the text, or why it cannot be written: `{ edit }`, `{ param }` (the argument is
  * `$.<name>`, a read of a param, so the target is that param), or a refusal.
- * @param {string} text @param {Record<string, any>} record @param {string} target @param {unknown} value
+ * @param {string} text @param {Record<string, any>} record @param {string} target @param {unknown} value @param {TextFile} file
  * @returns {{ edit: { start: number, end: number, expect: string, kind: string } } | { param: string } | { ok: false, code: "H011" | "H012", message: string, fix: string }}
  */
-function locate(text, record, target, value) {
+function locate(text, record, target, value, file) {
   /** @param {string} message @returns {{ ok: false, code: "H011", message: string, fix: string }} */
   const no = (message) => ({ ok: false, code: "H011", message, fix: LITERAL_FIX });
   if (!finite(value)) return notFinite(value);
   const site = fileSiteOf(record, target);
   if (!site) return no(target.startsWith("param.") ? `the Program declares no param '${target.slice(6)}'` : `no call of the Program is at ${target}`);
+  if (!file.urls.has(site.file)) return otherFile(site, target, file);
   if (site.calls > 1) return no(`this call runs ${site.calls} times, so its argument is not one value`);
   /** @type {any} */
   let tree;
@@ -182,14 +204,15 @@ function locate(text, record, target, value) {
 /**
  * Why a target cannot be written into this text, or null: what a Grip or a Control with `to` shows as H011 (or
  * H012, when the text is not the one the record was built from).
- * @param {string} text @param {Record<string, any>} record @param {string} target
+ * @param {string} text @param {Record<string, any>} record @param {string} target @param {TextFile} file  the file `text` is
  * @returns {{ code: "H011" | "H012", message: string, fix: string } | null}
  */
-export function targetProblem(text, record, target) {
+export function targetProblem(text, record, target, file) {
+  requireTextFile(file);
   const site = fileSiteOf(record, target);
-  const r = locate(text, record, target, site?.value);
+  const r = locate(text, record, target, site?.value, file);
   if ("ok" in r) return { code: r.code, message: r.message, fix: r.fix };
-  if ("param" in r) return targetProblem(text, record, `param.${r.param}`);
+  if ("param" in r) return targetProblem(text, record, `param.${r.param}`, file);
   return null;
 }
 
@@ -197,17 +220,19 @@ export function targetProblem(text, record, target) {
  * Several targets written at once, as one edit of the text (an action's edits): every span found in the text as it
  * is, then applied from the end. A `$.<name>` argument writes its param's declared value (`retarget`).
  * @param {string} text @param {Record<string, any>} record @param {Array<{ to: string, value: unknown }>} edits
+ * @param {TextFile} file  the file `text` is: a call made in another is refused
  * @returns {WriteResult}
  */
-export function writeBackAll(text, record, edits) {
+export function writeBackAll(text, record, edits, file) {
+  requireTextFile(file);
   /** @type {Edit[]} */
   const spans = [];
   /** @type {string | undefined} */
   let retarget;
   for (const e of edits) {
     let to = e.to;
-    let r = locate(text, record, to, e.value);
-    if ("param" in r) { to = `param.${r.param}`; retarget = to; r = locate(text, record, to, e.value); }
+    let r = locate(text, record, to, e.value, file);
+    if ("param" in r) { to = `param.${r.param}`; retarget = to; r = locate(text, record, to, e.value, file); }
     if ("ok" in r) return r;
     if ("param" in r) return { ok: false, code: "H011", message: `the param's declared value at ${to} is another param`, fix: LITERAL_FIX };
     spans.push({ start: r.edit.start, end: r.edit.end, expect: r.edit.expect, value: e.value });
@@ -218,10 +243,10 @@ export function writeBackAll(text, record, edits) {
 
 /**
  * One target's value written into the text as a literal.
- * @param {string} text @param {Record<string, any>} record @param {string} target @param {unknown} value
+ * @param {string} text @param {Record<string, any>} record @param {string} target @param {unknown} value @param {TextFile} file
  * @returns {WriteResult}
  */
-export const writeBack = (text, record, target, value) => writeBackAll(text, record, [{ to: target, value }]);
+export const writeBack = (text, record, target, value, file) => writeBackAll(text, record, [{ to: target, value }], file);
 
 /**
  * A number as the text writes it: rounded to the step (with its decimals) or, with none, to the 15 significant digits

@@ -17,8 +17,11 @@ import { HERE as SYNTH, g as synthG } from "../fixtures/synth-program.js";
 import { SYNTH_INPUTS } from "../../define/fixtures/controls-dialects.js";
 import { lens, HERE as LENS } from "../fixtures/lens-program.js";
 import { createSession } from "../host/session.js";
+import { textFile, dataUrl } from "./text-file.js";
 
-const fromText = async (text) => (await import(`data:text/javascript;base64,${Buffer.from(text).toString("base64")}`)).default;
+/** The file these tests' texts are: each text imported is a version of it. */
+const FILE = textFile();
+const fromText = async (text) => { FILE.urls.add(dataUrl(text)); return (await import(dataUrl(text))).default; };
 
 const SYNTH_TEXT = `import { g } from "${SYNTH}";
 export default ($) => g("s")
@@ -42,7 +45,7 @@ async function synth(more = {}) {
   const packages = [{ name: "synth", ui }];
   const composed = preset.composition.build({ runtimes: [rt] });
   const f = frames();
-  const pg = createPage({ composed, runtimes: [rt], packages, requestFrame: f.requestFrame, texts: { s: SYNTH_TEXT }, run: { build: preset.build } });
+  const pg = createPage({ composed, runtimes: [rt], packages, requestFrame: f.requestFrame, texts: { s: SYNTH_TEXT }, textFile: FILE, run: { build: preset.build } });
   pg.start(); f.tick(0); f.tick(16);
   return { pg, f, fn, composed, rt, packages, preset };
 }
@@ -65,7 +68,7 @@ test("UYk5XG. a keyed knob with an input carries the live value through it, and 
   assert.deepEqual(commit, { part: "s", to: "arg.s.op#1:1.ratio", value: 6 });
   assert.deepEqual(pg.run.log.inputs.filter((e) => e.kind === "control").map((e) => [e.name, e.value]), [["s.ratio", { key: "b", value: 5 }], ["s.ratio", { key: "b", value: 6 }]]);
   assert.equal(pg.run.log.inputs.filter((e) => e.kind === "rebuild").length, 0, "the input carries it: no preview rebuild");
-  const w = writeBack(SYNTH_TEXT, pg.run.composed.parts.find((p) => p.name === "s").record, commit.to, commit.value);
+  const w = writeBack(SYNTH_TEXT, pg.run.composed.parts.find((p) => p.name === "s").record, commit.to, commit.value, FILE);
   assert.equal(w.ok, true, w.message);
   assert.ok(w.text.includes(`.op("b", { ratio: 6, level: 1 })`));
   f.tick(32); f.tick(48); f.tick(64);
@@ -82,7 +85,7 @@ test("UYk5XG. a part-local param Control previews a param input at most once a f
   const commit = pg.control("s.detune", { value: 1.5 });
   assert.deepEqual(commit, { part: "s", to: "param.gain", value: 1.5 });
   assert.deepEqual(pg.run.log.inputs.filter((e) => e.kind === "param").map((e) => e.value), [1.4, 1.5], "the release is logged at once");
-  assert.equal(writeBack(SYNTH_TEXT, pg.run.composed.parts.find((p) => p.name === "s").record, commit.to, commit.value).ok, true);
+  assert.equal(writeBack(SYNTH_TEXT, pg.run.composed.parts.find((p) => p.name === "s").record, commit.to, commit.value, FILE).ok, true);
 });
 
 test("UYk5XG. a target that cannot be written back is H011: the instance is listed disabled, its input still plays, and it commits nothing", async () => {
@@ -116,7 +119,7 @@ async function bench(entries) {
   composed.parts = composed.parts.map((p) => (p.name === "b" ? { ...p, record } : p));
   const f = frames();
   const build = (_part, values, more = {}) => run(fn, { values, ...(more.args ? { args: more.args } : {}) }).record;
-  const pg = createPage({ composed, runtimes: [lens.runtime], packages, requestFrame: f.requestFrame, texts: { b: LENS_TEXT }, run: { build } });
+  const pg = createPage({ composed, runtimes: [lens.runtime], packages, requestFrame: f.requestFrame, texts: { b: LENS_TEXT }, textFile: FILE, run: { build } });
   pg.start(); f.tick(0); f.tick(16);
   return { pg, f, composed, packages };
 }
@@ -134,7 +137,7 @@ test("UYk5XG. a part-local keyed Control (one radius per lens) previews by a reb
   assert.deepEqual(rebuilds.map((e) => e.record.lens.map((l) => l.radius)), [[10, 31]], "one rebuild for the frame, built with the override");
   const commit = pg.control("b.radius", { key: "1", value: 32 });
   assert.deepEqual(commit, { part: "b", to: "arg.b.lens#1:0.radius", value: 32 });
-  const w = writeBack(LENS_TEXT, pg.run.composed.parts.find((p) => p.name === "b").record, commit.to, commit.value);
+  const w = writeBack(LENS_TEXT, pg.run.composed.parts.find((p) => p.name === "b").record, commit.to, commit.value, FILE);
   assert.equal(w.ok, true, w.message);
   assert.ok(w.text.includes(".lens({ radius: 32, at: [60, 70] })"));
   // a value the Grammar refuses previews nothing and is reported, as a Grip's (H012)
@@ -186,7 +189,7 @@ test("x3LcAJ. a wired Control's commit is checked by a build: a value the Gramma
   assert.deepEqual(pg.diagnostics.map((d) => d.code), ["H012"]);
   const ok = pg.control("s.ratio", { key: "b", value: 5 });
   assert.deepEqual(ok, { part: "s", to: "arg.s.op#1:1.ratio", value: 5 });
-  const w = writeBack(SYNTH_TEXT, pg.run.composed.parts.find((p) => p.name === "s").record, ok.to, ok.value);
+  const w = writeBack(SYNTH_TEXT, pg.run.composed.parts.find((p) => p.name === "s").record, ok.to, ok.value, FILE);
   assert.equal(w.ok, true, "and the commit writes");
   assert.ok(run(await fromText(w.text)).record, "into a text that builds");
   assert.equal(pg.control("s.ratio", { key: "b", value: 1000 }, { phase: "preview" }), null, "a preview of a wired Control builds nothing and reports nothing new");

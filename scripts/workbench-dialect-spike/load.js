@@ -94,7 +94,7 @@ export async function loadWorkbenchProgram(input, more = {}) {
   diagnostics.push(...e.diagnostics.map((d) => ({ ...d, file: path })));
   out.composed = e.composed;
   out.plan = e.plan;
-  out.loaded = { packages, diagnostics, plan: e.plan, composition: e.composition, composed: e.composed, runtimes, source: input.text, sourceName: path, options, program: { kind: "glue", path }, rebuild: null };
+  out.loaded = { packages, diagnostics, plan: e.plan, composition: e.composition, composed: e.composed, runtimes, source: input.text, sourceName: path, textUrls: new Set([url]), options, program: { kind: "glue", path }, rebuild: null };
   return out;
 }
 

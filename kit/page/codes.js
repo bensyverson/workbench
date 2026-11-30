@@ -10,7 +10,7 @@ export const PAGE_CODES = Object.freeze({
   H006: "A package test's expectation was not met (runTests): the message names the test, the kind of expectation, the instant, the path or output, and the expected and actual values",
   H007: "A package test's run reported an error diagnostic the test did not expect (N002, N003, N004, a J code), or its replay from its own record diverged (N005)",
   H008: "A package test could not run: its example does not build alone, createRun refused it, an in input was refused when logged (N011, N012), or a state path names a Program field the built Program does not declare",
-  H011: "A warning: a Grip, or a Control with to, whose target cannot be written: an address no call reaches, a param the Program lacks, a computed argument (a name, a const, arithmetic, a call, a template), or one call reached several times (a loop, a helper called twice); it is drawn disabled, and the message names the expression",
+  H011: "A warning: a Grip, or a Control with to, whose target cannot be written: an address no call reaches, a param the Program lacks, a computed argument (a name, a const, arithmetic, a call, a template), a call made in another file than the text (a function a package module exports), or one call reached several times (a loop, a helper called twice); it is drawn disabled, and the message names the expression",
   H012: "A write-back that cannot apply: the span no longer holds the text the record was built from, or the edited text does not build; nothing is kept and the text is unchanged. The host also says H012, once, when putting the text in force again after a rewind fails to build",
   H013: "An action threw, or gave the wrong shape: a file action { name, type, bytes } with bytes a Uint8Array, an edits action [{ to, value }]",
   H014: "A warning: a device adapter is absent or refused (MIDI, a gamepad), an unlock hook threw, or a record it made was dropped because the page threw on it; the other adapters still play",
@@ -30,5 +30,5 @@ export const MAX_PAGE_DIAGNOSTICS = 100;
 
 /**
  * One page diagnostic: its code, the instant (rational text) and, when it is about one, the part.
- * @typedef {{ code: keyof typeof PAGE_CODES, severity: "error" | "warning", message: string, T: string, part?: string }} PageDiagnostic
+ * @typedef {{ code: keyof typeof PAGE_CODES, severity: "error" | "warning", message: string, fix?: string, T: string, part?: string }} PageDiagnostic
  */

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { writeBack } from "../index.js";
 import { run, siteOf } from "../../define/index.js";
 import { HERE } from "../fixtures/nested-shape-program.js";
+import { textFile } from "./text-file.js";
 
 const TEXT = `import { g } from "${HERE}";
 export default ($) => g("north")
@@ -30,7 +31,7 @@ test("a number four levels down a nested literal under a named shape is written 
   assert.deepEqual(built.diagnostics, []);
   const site = siteOf(built.record, DEEP);
   assert.deepEqual([site.value, site.min, site.max, site.loc.start.line], [5, 0, 500, 4]);
-  const w = writeBack(TEXT, built.record, DEEP, 9);
+  const w = writeBack(TEXT, built.record, DEEP, 9, textFile(TEXT));
   assert.equal(w.ok, true, w.message);
   assert.equal(w.text, TEXT.replace(`{ weight: 5, label: "fragile" }`, `{ weight: 9, label: "fragile" }`), "nothing else changed");
   const again = run((await import(`data:text/javascript;base64,${Buffer.from(w.text).toString("base64")}`)).default);

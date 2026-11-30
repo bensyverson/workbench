@@ -11,6 +11,7 @@ import { defineUI, defineRuntime } from "../../define/index.js";
 import { frames } from "../fixtures/bench.js";
 import { HERE as SYNTH, g as synthG } from "../fixtures/synth-program.js";
 import { SYNTH_INPUTS } from "../../define/fixtures/controls-dialects.js";
+import { textFile } from "./text-file.js";
 
 const TEXT = `import { g } from "${SYNTH}";
 export default ($) => g("s")
@@ -31,7 +32,7 @@ async function mk(build, text = TEXT) {
   const composed = preset.composition.build({ runtimes: [rt] });
   const f = frames();
   const run = build === "none" ? {} : { run: { build: build === "preset" ? preset.build : build } };
-  const pg = createPage({ composed, runtimes: [rt], packages: [{ name: "synth", ui }], requestFrame: f.requestFrame, texts: { s: text }, ...run });
+  const pg = createPage({ composed, runtimes: [rt], packages: [{ name: "synth", ui }], requestFrame: f.requestFrame, texts: { s: text }, textFile: textFile(text), ...run });
   pg.start(); f.tick(0); f.tick(16);
   return { pg, preset };
 }

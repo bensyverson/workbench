@@ -27,7 +27,7 @@ import { PREVIEW } from "./preview.js";
  * declared key codes, `{ "<code>": "<target>" }`; `texts` each part's Program text, by part, so a Grip whose argument
  * is not a literal shows disabled (H011); `run` more of createRun's options (seed, params, inputs, catchUp,
  * checkpointEvery, build: `build(part, params, { args })` also previews a Grip's argument).
- * @typedef {{ composed: any, runtimes: any[], packages?: any[], requestFrame: (callback: (ms: number) => void) => unknown, keys?: Record<string, string>, texts?: Record<string, string>, run?: Record<string, any> }} PageOptions
+ * @typedef {{ composed: any, runtimes: any[], packages?: any[], requestFrame: (callback: (ms: number) => void) => unknown, keys?: Record<string, string>, texts?: Record<string, string>, textFile?: import("./writeback.js").TextFile, run?: Record<string, any> }} PageOptions
  */
 
 /** @param {unknown} e */
@@ -99,9 +99,10 @@ export function createPage(options) {
     if (typeof to !== "string" || !/^(param|arg)\./.test(to)) return { code: "H011", message: `the target ${JSON.stringify(to)} is neither "param.<name>" nor "arg.<address>"` };
     const site = fileSiteOf(record, to);
     if (!site) return { code: "H011", message: `no call of part ${part}'s Program is at ${to}` };
-    if (site.calls > 1) return { code: "H011", message: `this call runs ${site.calls} times, so its argument is not one value` };
     const text = options.texts?.[part];
-    return text ? targetProblem(text, record, to) : null;
+    // with the text, write-back's own checks, the file the call was made in first
+    if (text) return targetProblem(text, record, to, /** @type {import("./writeback.js").TextFile} */ (options.textFile));
+    return site.calls > 1 ? { code: "H011", message: `this call runs ${site.calls} times, so its argument is not one value` } : null;
   };
   /** The previews that failed and were reported, by part and target, until one builds again. */
   const failing = new Set();

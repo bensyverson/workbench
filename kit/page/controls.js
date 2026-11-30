@@ -21,7 +21,7 @@ import { RunError, controlRangeProblem, controlSeamProblem, controlInputProblem 
  *   controls: Record<string, any>,
  *   uiOfPart: (part: string) => any,
  *   compiledOf: (part: string) => any,
- *   writeProblem: (part: string, to: string) => { code: string, message: string } | null,
+ *   writeProblem: (part: string, to: string) => { code: string, message: string, fix?: string } | null,
  *   preview: (part: string, to: string, value: unknown, what: string, how?: import("./preview.js").PreviewMode) => boolean,
  *   buildProblem?: (to: string) => string | null,
  *   logInput: (e: Record<string, any>, event?: { timeStamp?: number }) => unknown,
@@ -63,7 +63,7 @@ export function createControls(seams) {
       if (was?.text !== text) {
         if (was) retract(was.d);
         /** @type {PageDiagnostic} */
-        const listed = { code: "H011", severity: "warning", message: text, T: now(), part };
+        const listed = { code: "H011", severity: "warning", message: text, ...(d.fix ? { fix: d.fix } : {}), T: now(), part };
         said.set(key, { text, d: listed });
         report(listed);
       }

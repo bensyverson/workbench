@@ -23,7 +23,7 @@ import { PREVIEW } from "./preview.js";
  *   params: (part: string) => Record<string, any>,
  *   composedNow: () => any,
  *   siteOf: (part: string, to: string) => Record<string, any> | null,
- *   writeProblem: (part: string, to: string) => { code: string, message: string } | null,
+ *   writeProblem: (part: string, to: string) => { code: string, message: string, fix?: string } | null,
  *   preview: (part: string, to: string, value: unknown, what: string, how?: import("./preview.js").PreviewMode) => boolean,
  *   restore?: (part: string, to: string, value: unknown, record: unknown) => void,
  *   report: (d: PageDiagnostic) => void,
@@ -77,7 +77,7 @@ export function createGripDesk(seams) {
             if (was?.text !== text) {
               if (was) retract(was.d);
               /** @type {PageDiagnostic} */
-              const d = { code: "H011", severity: "warning", message: text, T: now(), part: cp.name };
+              const d = { code: "H011", severity: "warning", message: text, ...(disabled.fix ? { fix: disabled.fix } : {}), T: now(), part: cp.name };
               said.set(key, { text, d });
               report(d);
             }

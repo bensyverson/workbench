@@ -8,13 +8,16 @@ import assert from "node:assert/strict";
 import { run } from "../../../define/index.js";
 import { HERE as LENS } from "../../fixtures/lens-program.js";
 import { createEditor } from "../editor.js";
+import { dataUrl, textFile } from "../../test/text-file.js";
 
 const HEAD = `import { g } from "${LENS}";\n`;
 const TEXT = HEAD + `export default ($) => g("b")
   .lens({ radius: 10, at: [20, 30] })
   .lens({ radius: 25, at: [60, 70] });
 `;
-const recordOf = async (text) => run((await import(`data:text/javascript;base64,${Buffer.from(text).toString("base64")}`)).default).record;
+/** The file these tests' texts are: each text imported is a version of it. */
+const FILE = textFile();
+const recordOf = async (text) => { FILE.urls.add(dataUrl(text)); return run((await import(dataUrl(text))).default).record; };
 
 /** An editor whose rebuild builds the text and keeps its record in force; `refuse(text)` makes a rebuild fail. */
 async function bench(text = TEXT, refuse = () => null) {
@@ -22,6 +25,7 @@ async function bench(text = TEXT, refuse = () => null) {
   const built = [];
   const editor = createEditor({
     text,
+    textFile: FILE,
     recordOf: () => record,
     rebuild: async (t) => {
       built.push(t);

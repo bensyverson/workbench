@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { gripValue } from "../index.js";
 import { lensPage } from "../fixtures/controls-bench.js";
+import { textFile } from "./text-file.js";
 
 test("40a. page.grips() lists each item's Grip at its point in its part's frame, and a disabled one with its H011", () => {
   const { page: pg } = lensPage();
@@ -95,7 +96,7 @@ async function lensText(build) {
   composed.parts = composed.parts.map((p) => (p.name === "b" ? { ...p, record } : p));
   const f = frames();
   const own = (_part, values, more = {}) => run(fn, { values, ...(more.args ? { args: more.args } : {}) }).record;
-  const pg = createPage({ composed, runtimes: [lens.runtime], packages, requestFrame: f.requestFrame, texts: { b: LENS_TEXT }, run: { build: build ? build(own) : own } });
+  const pg = createPage({ composed, runtimes: [lens.runtime], packages, requestFrame: f.requestFrame, texts: { b: LENS_TEXT }, textFile: textFile(LENS_TEXT), run: { build: build ? build(own) : own } });
   pg.start(); f.tick(0); f.tick(16);
   return { pg, f, record };
 }

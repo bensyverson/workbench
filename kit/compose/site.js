@@ -5,7 +5,8 @@
 
 const KIT = new URL("..", import.meta.url).href;
 const SKIP = ["compose/", "define/"];
-const FRAME = /((?:file|https?|data):[^\s()]+?):(\d+):(\d+)/g;
+// a blob: URL is kept whole: a host compares a site's file with the URL it made
+const FRAME = /((?:blob|file|https?|data):[^\s()]+?):(\d+):(\d+)/g;
 
 /** @returns {{ file: string, loc: Loc }} */
 export function glueSite() {

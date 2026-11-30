@@ -45,8 +45,11 @@ show("1d. a shape named by a string, as the draft proposed (built by leaf jA3o7s
 // 2. The Program side, with the tree unrolled by hand to three levels (grammars.js): everything below already works
 // on a nested value, so a recursive shape has only to tie the knot.
 const HEAD = `import { g, row, column, box } from "${HERE}";\n`;
+const urlOf = (/** @type {string} */ text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`;
+/** The file a probe's text is, for write-back. @param {string} text */
+const textFile = (text) => ({ name: "probe.js", urls: new Set([urlOf(text)]) });
 /** @param {string} body */
-const programOf = async (body) => ({ text: HEAD + body, fn: (await import(`data:text/javascript;base64,${Buffer.from(HEAD + body).toString("base64")}`)).default });
+const programOf = async (body) => ({ text: HEAD + body, fn: (await import(urlOf(HEAD + body))).default });
 
 const LITERAL = `export default ($) => g("d")
   .style("plain", { ink: "black" })
@@ -68,7 +71,7 @@ const DEEP = "arg.d.tree:0.items[1].items[1].items[0].size";
 show(`2b. siteOf(${DEEP})`, () => { const s = siteOf(/** @type {any} */ (built.record), DEEP); return s && { line: s.loc.start.line, path: s.path, value: s.value, min: s.min, max: s.max }; });
 show("2c. an override four levels down, as run({ args }) builds it", () => run(lit.fn, { args: { [DEEP.slice(4)]: 9 } }).record?.tree.items[1].items[1].items[0]);
 show("2d. an override out of the leaf's bounds is refused as the text would be", () => lines(run(lit.fn, { args: { [DEEP.slice(4)]: 900 } }).diagnostics));
-show("2e. write-back four levels down", () => { const w = writeBack(lit.text, /** @type {any} */ (built.record), DEEP, 9); return w.ok ? w.text.split("\n").filter((l) => l.includes("size: 9")).join("") .trim() : `${w.code} ${w.message}`; });
+show("2e. write-back four levels down", () => { const w = writeBack(lit.text, /** @type {any} */ (built.record), DEEP, 9, textFile(lit.text)); return w.ok ? w.text.split("\n").filter((l) => l.includes("size: 9")).join("") .trim() : `${w.code} ${w.message}`; });
 
 const BAD = await programOf(LITERAL.replace('style: "plain", size: 7', 'style: "plian", size: 7').replace("size: 5 }", 'size: "5" }'));
 show("2f. a misspelled ref and a wrong type, each four levels down", () => lines(run(BAD.fn).diagnostics));
@@ -92,7 +95,7 @@ const calls = await programOf(CALLS);
 const builtCalls = run(calls.fn);
 show("3a. nested helper calls build the same record, less the optional size", () => JSON.stringify(builtCalls.record?.tree));
 show("3b. an override four levels down still goes in", () => run(calls.fn, { args: { [DEEP.slice(4)]: 9 } }).record?.tree.items[1].items[1].items[0]);
-show("3c. write-back four levels down", () => { const w = writeBack(calls.text, /** @type {any} */ (builtCalls.record), DEEP, 9); return w.ok ? "written" : `${w.code} ${w.message}`; });
+show("3c. write-back four levels down", () => { const w = writeBack(calls.text, /** @type {any} */ (builtCalls.record), DEEP, 9, textFile(calls.text)); return w.ok ? "written" : `${w.code} ${w.message}`; });
 const BADCALLS = await programOf(CALLS.replace('box("plain", 7)', 'box("plian", 7)'));
 show("3d. a misspelled ref inside a nested call: where the diagnostic points", () => lines(run(BADCALLS.fn).diagnostics));
 
@@ -117,7 +120,7 @@ show("5a. the record of a nested literal under a named shape", () => JSON.string
 show(`5b. siteOf(${DEEP}) under a named shape`, () => { const s = siteOf(/** @type {any} */ (nbuilt.record), DEEP); return s && { line: s.loc.start.line, path: s.path, value: s.value, min: s.min, max: s.max }; });
 show("5c. an override four levels down", () => run(nlit.fn, { args: { [DEEP.slice(4)]: 9 } }).record?.tree.items[1].items[1].items[0]);
 show("5d. an override out of the leaf's bounds", () => lines(run(nlit.fn, { args: { [DEEP.slice(4)]: 900 } }).diagnostics));
-show("5e. write-back four levels down", () => { const w = writeBack(nlit.text, /** @type {any} */ (nbuilt.record), DEEP, 9); return w.ok ? w.text.split("\n").filter((l) => l.includes("size: 9")).join("").trim() : `${w.code} ${w.message}`; });
+show("5e. write-back four levels down", () => { const w = writeBack(nlit.text, /** @type {any} */ (nbuilt.record), DEEP, 9, textFile(nlit.text)); return w.ok ? w.text.split("\n").filter((l) => l.includes("size: 9")).join("").trim() : `${w.code} ${w.message}`; });
 const NBAD = await namedOf(LITERAL.replace('style: "plain", size: 7', 'style: "plian", size: 7').replace("size: 5 }", 'size: "5" }'));
 show("5f. a misspelled ref and a wrong type, each four levels down", () => lines(run(NBAD.fn).diagnostics));
 const NFWD = await namedOf(LITERAL.replace('  .style("plain", { ink: "black" })\n', "").replace("] });\n", '] })\n  .style("plain", { ink: "black" });\n'));

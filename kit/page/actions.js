@@ -15,6 +15,7 @@ export const ACTION_BUDGET = 12;
  * @property {Record<string, unknown>} [files]  the package's decoded data files (kit/package's data)
  * @property {"file" | "edits"} gives
  * @property {ReturnType<typeof import("./history.js").createHistory>} [history]  where edits land (gives: "edits")
+ * @property {import("./writeback.js").TextFile} [textFile]  the file the history's text is, which write-back needs (gives: "edits")
  * @property {AbortSignal} [signal] @property {(fraction: number) => void} [onProgress]
  */
 
@@ -52,7 +53,7 @@ export async function runAction(fn, o) {
   }
   if (!Array.isArray(got) || !got.every((e) => e && typeof e === "object" && typeof e.to === "string" && /^(param|arg)\./.test(e.to) && "value" in e)) return bad(`an edits action gives [{ to: "param.<name>" | "arg.<address>", value }], not ${describe(got)}`);
   if (!o.history) return bad("an edits action needs the text's history to land in");
-  const r = writeBackAll(o.history.text, o.record, /** @type {Array<{ to: string, value: unknown }>} */ (got));
+  const r = writeBackAll(o.history.text, o.record, /** @type {Array<{ to: string, value: unknown }>} */ (got), /** @type {import("./writeback.js").TextFile} */ (o.textFile));
   // edits that overlap are the action's mistake: it gave two values for one place
   if (!r.ok) return r.overlap ? bad(`the action's edits overlap: ${r.message}`) : r;
   o.history.commit(r.text);

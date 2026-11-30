@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { runAction, createHistory } from "../index.js";
 import { run } from "../../define/index.js";
 import { HERE } from "../fixtures/synth-program.js";
+import { textFile } from "./text-file.js";
 
 const TEXT = `import { g } from "${HERE}";\nexport default ($) => g("s").op("a", { ratio: 2, level: 0.5 });\n`;
 const fn = async () => (await import(`data:text/javascript;base64,${Buffer.from(TEXT).toString("base64")}`)).default;
@@ -24,14 +25,14 @@ test("50. runAction: a file's shape is checked, a bad shape or a throw is H013; 
   assert.match(threw.message, /diverged/);
 
   const history = createHistory(TEXT);
-  const edits = await runAction(async () => [{ to: "arg.s.op#0:1.ratio", value: 3 }, { to: "arg.s.op#0:1.level", value: 0.25 }], { ...ctx, gives: "edits", history });
+  const edits = await runAction(async () => [{ to: "arg.s.op#0:1.ratio", value: 3 }, { to: "arg.s.op#0:1.level", value: 0.25 }], { ...ctx, gives: "edits", textFile: textFile(TEXT), history });
   assert.equal(edits.ok, true, edits.message);
   assert.ok(history.text.includes(`{ ratio: 3, level: 0.25 }`));
   assert.equal(history.undo(), TEXT, "one undo step for the whole result");
-  const wrong = await runAction(async () => [{ to: 3 }], { ...ctx, gives: "edits", history: createHistory(TEXT) });
+  const wrong = await runAction(async () => [{ to: 3 }], { ...ctx, gives: "edits", textFile: textFile(TEXT), history: createHistory(TEXT) });
   assert.equal(wrong.code, "H013");
   const kept = createHistory(TEXT);
-  const overlap = await runAction(async () => [{ to: "arg.s.op#0:1.ratio", value: 3 }, { to: "arg.s.op#0:1.ratio", value: 4 }], { ...ctx, gives: "edits", history: kept });
+  const overlap = await runAction(async () => [{ to: "arg.s.op#0:1.ratio", value: 3 }, { to: "arg.s.op#0:1.ratio", value: 4 }], { ...ctx, gives: "edits", textFile: textFile(TEXT), history: kept });
   assert.deepEqual([overlap.ok, overlap.code], [false, "H013"], "an action whose edits overlap gave the wrong shape");
   assert.match(overlap.message, /overlap/);
   assert.equal(kept.text, TEXT, "nothing is kept");
@@ -44,9 +45,9 @@ test("50. runAction: a file's shape is checked, a bad shape or a throw is H013; 
   const long = runAction(async ({ signal, progress, pause }) => {
     for (let i = 0; i < 1000; i++) { if (signal.aborted) return null; progress(i / 1000); slices++; await pause(); }
     return [];
-  }, { ...ctx, gives: "edits", history: createHistory(TEXT), onProgress: (f) => seen.push(f) });
+  }, { ...ctx, gives: "edits", textFile: textFile(TEXT), history: createHistory(TEXT), onProgress: (f) => seen.push(f) });
   void long;
-  const cancelled = runAction(async ({ signal, pause }) => { while (!signal.aborted) await pause(); return []; }, { ...ctx, gives: "edits", history: createHistory(TEXT), signal: abort.signal });
+  const cancelled = runAction(async ({ signal, pause }) => { while (!signal.aborted) await pause(); return []; }, { ...ctx, gives: "edits", textFile: textFile(TEXT), history: createHistory(TEXT), signal: abort.signal });
   await new Promise((r) => setTimeout(r, 5));
   abort.abort();
   const c = await cancelled;

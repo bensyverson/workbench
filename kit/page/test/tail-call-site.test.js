@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { writeBack, targetProblem } from "../index.js";
 import { run, siteOf } from "../../define/index.js";
 import { HERE } from "../fixtures/synth-program.js";
+import { textFile } from "./text-file.js";
 
 const HEAD = `import { g } from "${HERE}";\n`;
 
@@ -59,11 +60,11 @@ test("4x0Ogz: the last call of a chain made in tail position is placed in the Pr
   assert.equal(site.file, b.url, "the tail call is in the Program's file, not its caller's");
   assert.equal(site.calls, 1, "one call at its place: the call before it is another place");
   assert.equal(siteOf(b.record, "arg.s.k#0:0").calls, 1);
-  assert.equal(targetProblem(b.text, b.record, "arg.s.k#1:0"), null);
-  const r = writeBack(b.text, b.record, "arg.s.k#1:0", 5);
+  assert.equal(targetProblem(b.text, b.record, "arg.s.k#1:0", textFile(b.text)), null);
+  const r = writeBack(b.text, b.record, "arg.s.k#1:0", 5, textFile(b.text));
   assert.equal(r.ok, true, r.message);
   assert.equal(r.text, text.replace(".k(2)", ".k(5)"));
-  const first = writeBack(b.text, b.record, "arg.s.k#0:0", 4);
+  const first = writeBack(b.text, b.record, "arg.s.k#0:0", 4, textFile(b.text));
   assert.equal(first.ok, true, first.message);
   assert.equal(first.text, text.replace(".k(1)", ".k(4)"), "the call before the tail call still writes at its own place");
 });
@@ -73,8 +74,8 @@ test("4x0Ogz: a tail call on one line with the call before it, and in a helper's
   const text = HEAD + body;
   // the helper's `.k(4)` and the Program's `two(…)` are both tail calls
   const b = await builtWithTailCalls(body, [at(text, ".k(", 1), at(text, "two(", 1)]);
-  assert.equal(writeBack(b.text, b.record, "arg.s.k#1:0", 9).text, text.replace(".k(2)", ".k(9)"));
-  const r = writeBack(b.text, b.record, "arg.s.k#3:0", 7);
+  assert.equal(writeBack(b.text, b.record, "arg.s.k#1:0", 9, textFile(b.text)).text, text.replace(".k(2)", ".k(9)"));
+  const r = writeBack(b.text, b.record, "arg.s.k#3:0", 7, textFile(b.text));
   assert.equal(r.ok, true, r.message);
   assert.equal(r.text, text.replace(".k(4)", ".k(7)"));
 });
@@ -83,10 +84,10 @@ test("4x0Ogz: a tail call that is not chained on the call before it is refused, 
   const body = `export default ($) => { const b = g("s").k(1); return b.k(2); };\n`;
   const text = HEAD + body;
   const b = await builtWithTailCalls(body, [at(text, ".k(", 1)]);
-  const r = writeBack(b.text, b.record, "arg.s.k#1:0", 5);
+  const r = writeBack(b.text, b.record, "arg.s.k#1:0", 5, textFile(b.text));
   assert.equal(r.ok, false);
   assert.match(r.code, /^H01[12]$/);
-  assert.equal(writeBack(b.text, b.record, "arg.s.k#0:0", 4).text, text.replace(".k(1)", ".k(4)"), "the call before it still writes");
+  assert.equal(writeBack(b.text, b.record, "arg.s.k#0:0", 4, textFile(b.text)).text, text.replace(".k(1)", ".k(4)"), "the call before it still writes");
 });
 
 for (const columns of /** @type {const} */ (["v8", "jsc"])) {
@@ -95,8 +96,8 @@ for (const columns of /** @type {const} */ (["v8", "jsc"])) {
     const body = `export default ($) => g("s").k(2);\n`;
     const text = HEAD + body;
     const b = await builtWithTailCalls(body, [at(text, ".k(")], columns);
-    assert.equal(targetProblem(b.text, b.record, "arg.s.k#0:0"), null);
-    const r = writeBack(b.text, b.record, "arg.s.k#0:0", 5);
+    assert.equal(targetProblem(b.text, b.record, "arg.s.k#0:0", textFile(b.text)), null);
+    const r = writeBack(b.text, b.record, "arg.s.k#0:0", 5, textFile(b.text));
     assert.equal(r.ok, true, r.message);
     assert.equal(r.text, text.replace(".k(2)", ".k(5)"));
   });
@@ -105,7 +106,7 @@ for (const columns of /** @type {const} */ (["v8", "jsc"])) {
     const body = `export default ($) => { const b = g("s"); return b.k(2); };\n`;
     const text = HEAD + body;
     const b = await builtWithTailCalls(body, [at(text, ".k(")], columns);
-    const r = writeBack(b.text, b.record, "arg.s.k#0:0", 5);
+    const r = writeBack(b.text, b.record, "arg.s.k#0:0", 5, textFile(b.text));
     assert.equal(r.ok, false);
     assert.equal(r.code, "H012");
   });
@@ -114,8 +115,8 @@ for (const columns of /** @type {const} */ (["v8", "jsc"])) {
     const body = `export default ($) => g("s").k(1).k(1)\n  .k(1);\n`;
     const text = HEAD + body;
     const b = await builtWithTailCalls(body, [at(text, ".k(", 2)], columns);
-    assert.equal(writeBack(b.text, b.record, "arg.s.k#2:0", 5).text, text.replace("  .k(1)", "  .k(5)"));
-    assert.equal(writeBack(b.text, b.record, "arg.s.k#1:0", 5).text, text.replace(".k(1).k(1)", ".k(1).k(5)"));
-    assert.equal(writeBack(b.text, b.record, "arg.s.k#0:0", 5).text, text.replace(".k(1).k(1)", ".k(5).k(1)"));
+    assert.equal(writeBack(b.text, b.record, "arg.s.k#2:0", 5, textFile(b.text)).text, text.replace("  .k(1)", "  .k(5)"));
+    assert.equal(writeBack(b.text, b.record, "arg.s.k#1:0", 5, textFile(b.text)).text, text.replace(".k(1).k(1)", ".k(1).k(5)"));
+    assert.equal(writeBack(b.text, b.record, "arg.s.k#0:0", 5, textFile(b.text)).text, text.replace(".k(1).k(1)", ".k(5).k(1)"));
   });
 }

@@ -9,6 +9,7 @@ import { createPage, sweepRuns } from "../index.js";
 import { RunError } from "../../run/index.js";
 import { shownTiles, SeriesStore, numberPaths } from "./ui-eval.js";
 import { createElementEvents } from "./element-events.js";
+import { textFileOf } from "./text-file.js";
 import { framesFor } from "../../define/index.js";
 import { stackPlan } from "../../compose/index.js";
 import { reachOf } from "../../compose/view-controls.js";
@@ -96,7 +97,7 @@ export function createSession(loaded, options) {
   const page = createPage({
     composed, runtimes: loaded.runtimes, packages: loaded.packages.map((p) => p.loaded),
     requestFrame: (cb) => frame((ms) => { flushEdits(); cb(ms); notify(); }),
-    texts,
+    texts, textFile: textFileOf(loaded),
     ...(loaded.rebuild || options.run ? { run: { ...(loaded.rebuild ? { build: built } : {}), ...(options.run ?? {}) } } : {}),
   });
   /** The record in force for a part (a rebuild changes it, one that keeps the key included). @param {string} part @returns {Record<string, any>} */

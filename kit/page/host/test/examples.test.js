@@ -12,6 +12,7 @@ import { loadRenders, renderDiagnostics } from "../view-check.js";
 import { fuzzWorkbench, formatFailure, interactionKinds } from "../view-fuzz.js";
 import { placedViews } from "../view-feed.js";
 import { env, survey, surveyPackages, lensPackage, preset, mount, play, errors } from "./examples-fixture.js";
+import { textFileOf } from "../text-file.js";
 
 /** What a package's Dialect and UI declare of the older picture path: an input shaped like the kit's old pointer record, a stage. */
 const olderPath = (p) => {
@@ -55,7 +56,7 @@ test("examples/lens: a Grip's release from the view writes the literal back into
   const m = mount(loaded, { onCommit: (c) => { editor.write(c).then((r) => { if (!r.ok) said.push(...r.diagnostics); }); } });
   current.session = m.s;
   editor = createEditor({
-    text: loaded.source, recordOf: (part) => m.s.recordOf(part), inForce: () => m.s.textInForce(),
+    text: loaded.source, textFile: textFileOf(loaded), recordOf: (part) => m.s.recordOf(part), inForce: () => m.s.textInForce(),
     rebuild: rebuildWith({ reload: (t) => reloadText(current.loaded, t, env), current: () => current, remount: (next) => { current.loaded = next; } }),
   });
   const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };

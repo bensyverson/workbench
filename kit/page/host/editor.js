@@ -22,8 +22,9 @@ const WARNING_CODES = new Set(["H011"]);
 const diagnostic = (d) => ({ code: d.code, severity: WARNING_CODES.has(d.code) ? "warning" : "error", message: d.message, ...(d.fix ? { fix: d.fix } : {}) });
 
 /**
- * @param {{ text: string, recordOf: (part: string) => Record<string, any>, rebuild: (text: string) => Promise<Built>, inForce?: () => boolean }} o
- *   `text` the Program's text as loaded; `recordOf(part)` the record in force for a part, which the text was built
+ * @param {{ text: string, textFile: import("../writeback.js").TextFile, recordOf: (part: string) => Record<string, any>, rebuild: (text: string) => Promise<Built>, inForce?: () => boolean }} o
+ *   `text` the Program's text as loaded; `textFile` the file it is (load.js's `textFileOf`): a call made in another is
+ *   not written; `recordOf(part)` the record in force for a part, which the text was built
  *   from; `rebuild(text)` builds a text and puts it in force (rebuildWith below), or says why it did not build;
  *   `inForce()` whether the record in force was built from the text (the session's `textInForce`), so an Apply of the
  *   unchanged text puts it in force again when it is not
@@ -67,13 +68,13 @@ export function createEditor(o) {
     get busy() { return busy > 0; },
     /** A release's value written back: one step. @param {Commit} c @returns {Promise<Outcome>} */
     write: (c) => inTurn(async () => {
-      const r = writeBack(history.text, o.recordOf(c.part), c.to, c.value);
+      const r = writeBack(history.text, o.recordOf(c.part), c.to, c.value, o.textFile);
       if (!r.ok) return { ok: false, diagnostics: [diagnostic(r)] };
       return keep(r.text, `the write-back of ${c.to} = ${JSON.stringify(c.value)}`);
     }),
     /** An action's edits, written as one edit of the text: one step. @param {string} part @param {Array<{ to: string, value: unknown }>} edits @returns {Promise<Outcome>} */
     writeAll: (part, edits) => inTurn(async () => {
-      const r = writeBackAll(history.text, o.recordOf(part), edits);
+      const r = writeBackAll(history.text, o.recordOf(part), edits, o.textFile);
       if (!r.ok) return { ok: false, diagnostics: [diagnostic(r)] };
       return keep(r.text, `the edits of ${edits.map((e) => e.to).join(", ")}`);
     }),

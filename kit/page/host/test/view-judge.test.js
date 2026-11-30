@@ -20,6 +20,7 @@ import { plant, RENDER_FIXTURE } from "../fixtures/render-fixture.js";
 import { parseMarkup, walkMarkup, gestureOf, sendDetail, bindDetail, inputValue, clampInput, checkRender } from "../../../view/index.js";
 import { createElementEvents } from "../element-events.js";
 import { misfit } from "../../../define/params.js";
+import { textFileOf } from "../text-file.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
 const env = {
@@ -391,7 +392,7 @@ test("a text put in force in place replaces the render check's diagnostics of th
   current.session.start(); h.frames(3);
   const remounts = [], installed = [];
   const editor = createEditor({
-    text: loaded.source, recordOf: (part) => current.session.recordOf(part),
+    text: loaded.source, textFile: textFileOf(loaded), recordOf: (part) => current.session.recordOf(part),
     rebuild: rebuildWith({ reload: (t) => reloadText(current.loaded, t, env), current: () => current, remount: (next, why) => { remounts.push(why); current.loaded = next; }, installed: (next) => { installed.push(next); current.loaded.diagnostics = diagnosticsAfter(current.loaded, next); } }),
   });
   // a diagnostic of the load that is not the render check's stays through every reload

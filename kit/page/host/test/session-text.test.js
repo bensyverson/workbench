@@ -16,6 +16,7 @@ import { createInputDevices, GESTURE_IDLE_MS } from "../input-devices.js";
 import { frames } from "../../fixtures/bench.js";
 import { plant } from "../fixtures/render-fixture.js";
 import { lensPackage } from "./examples-fixture.js";
+import { textFileOf } from "../text-file.js";
 
 // the bench view's own render function, by URL: a package's files are not type-checked (tsconfig.json), and a
 // static import would pull this one in
@@ -42,6 +43,7 @@ async function lensBench(more = {}) {
   });
   editor = createEditor({
     text: loaded.source,
+    textFile: textFileOf(loaded),
     recordOf: (part) => current.session.recordOf(part),
     inForce: () => current.session.textInForce(),
     rebuild: rebuildWith({ reload: (t) => reloadText(current.loaded, t, env), current: () => current, remount: (next, why) => { remounts.push(why); current.loaded = next; } }),
@@ -235,7 +237,7 @@ test("a MIDI knob on a part-local Control with to: its messages preview, and the
   const current = { loaded, session: null };
   let editor = null;
   current.session = createSession(loaded, { requestFrame: f.requestFrame, onCommit: (c) => writes.push(editor.write(c)) });
-  editor = createEditor({ text: loaded.source, recordOf: (p) => current.session.recordOf(p), inForce: () => current.session.textInForce(), rebuild: rebuildWith({ reload: (t) => reloadText(current.loaded, t, env), current: () => current, remount: () => {} }) });
+  editor = createEditor({ text: loaded.source, textFile: textFileOf(loaded), recordOf: (p) => current.session.recordOf(p), inForce: () => current.session.textInForce(), rebuild: rebuildWith({ reload: (t) => reloadText(current.loaded, t, env), current: () => current, remount: () => {} }) });
   const s = current.session;
   s.start(); f.tick(0); f.tick(16);
   if (s.page.locked) s.page.unlock();

@@ -12,6 +12,7 @@ import { frames } from "../../fixtures/bench.js";
 import { hashText } from "../../../package/index.js";
 import { env, errors, mount, play } from "./examples-fixture.js";
 import { routerPackage, layoutPackage, routerWorkbench, layoutWorkbench, ROUTER_EXAMPLE, LAYOUT_EXAMPLE, ROUTER_GLUE, LAYOUT_GLUE } from "./holders-fixture.js";
+import { textFileOf } from "../text-file.js";
 
 /** The line (from 1) of the first line of `text` that holds `part`. */
 const lineOf = (text, part) => {
@@ -125,6 +126,7 @@ async function desk(example = ROUTER_EXAMPLE) {
   });
   editor = createEditor({
     text: loaded.source,
+    textFile: textFileOf(loaded),
     recordOf: (part) => current.session.recordOf(part),
     inForce: () => current.session.textInForce(),
     rebuild: rebuildWith({ reload: (t) => reloadText(current.loaded, t, env), current: () => current, remount: (next, why) => { remounts.push(why); current.loaded = next; } }),
@@ -248,6 +250,7 @@ test("a page edit of a literal in a held part's call writes that call of the com
   current.session = createSession(w, { requestFrame: f.requestFrame, onCommit: (c) => writes.push(editor.write(c)) });
   editor = createEditor({
     text: w.source,
+    textFile: textFileOf(w),
     recordOf: (part) => current.session.recordOf(part),
     rebuild: rebuildWith({ reload: (t) => reloadText(current.loaded, t, env), current: () => current, remount: (next) => { current.loaded = next; } }),
   });
