@@ -3618,3 +3618,4 @@
 {"v":1,"rep":"OddpJO","seq":3618,"ts":1796046591800,"actor":"claude","type":"labeled","task":"rSKmUa","data":{"names":["reviewed"],"existing":[]}}
 {"v":1,"rep":"OddpJO","seq":3619,"ts":1796046591801,"actor":"claude","type":"labeled","task":"sl6gRr","data":{"names":["reviewed"],"existing":[]}}
 {"v":1,"rep":"OddpJO","seq":3620,"ts":1796046591802,"actor":"claude","type":"labeled","task":"47vjUj","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":3621,"ts":1796051244713,"actor":"claude","type":"noted","task":"G6DvDO","data":{"text":"Session 23 roster, both Sonnet (Ben: default to Sonnet implementers and reviewers). tests = WuWzxK (kit/run, kit/define/test). host = KqqQ6G (kit/page, kit/wb, examples/, and whatever else stops loading once the host takes only the new form). retire = im0eJC follows after both are integrated."}}
