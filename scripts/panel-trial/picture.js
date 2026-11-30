@@ -3,7 +3,7 @@
 
 import { canvas } from "../preview-spike/draw.js";
 import { width as measure } from "../preview-spike/estimate.js";
-import { FONT } from "./font.js";
+import { FONT } from "../../kit/panel/font.js";
 import { BUTTON, LINE, METRICS, SIZE, TAB, textWidth } from "./layout.js";
 import { group, hidden } from "./report.js";
 

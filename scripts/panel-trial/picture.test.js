@@ -5,8 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { FONT } from "./font.js";
-import { subset } from "./make-font.js";
 import { COLORS_RGB, MARK, pictures } from "./picture.js";
 import { solve } from "./solve.js";
 import { COLORS, ui } from "./ui.js";
@@ -21,21 +19,6 @@ const draw = (/** @type {import("./ui.js").UiNode} */ node) => {
 };
 const has = (/** @type {import("../preview-spike/png.js").Image} */ image, /** @type {string} */ name) =>
   image.pixels.includes(Object.keys(COLORS_RGB).indexOf(name));
-
-test("the font holds the ranges the picture needs, 10 by 20", () => {
-  assert.equal(FONT.width, 10);
-  assert.equal(FONT.height, 20);
-  for (const ch of "A~éΩЯ…→≤─█") assert.ok(FONT.glyphs.has(/** @type {number} */ (ch.codePointAt(0))), ch);
-  assert.ok(!FONT.glyphs.has(0x6f22));
-});
-
-test("the generator keeps only glyphs in its ranges", () => {
-  const glyph = (/** @type {number} */ cp) => `STARTCHAR c\nENCODING ${cp}\nBBX 10 20 0 -4\nBITMAP\n${"FFC0\n".repeat(20)}ENDCHAR\n`;
-  const module = subset(`FONTBOUNDINGBOX 10 20 0 -4\nCOPYRIGHT "Public domain font."\n${glyph(65)}${glyph(0x6f22)}`);
-  assert.match(module, /Public domain/);
-  assert.match(module, /\[65, 1\]/);
-  assert.doesNotMatch(module, /28450|0x6f22/);
-});
 
 test("every color name has a value in the picture", () => {
   for (const name of COLORS) assert.ok(name in COLORS_RGB, name);

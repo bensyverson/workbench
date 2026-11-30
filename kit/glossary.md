@@ -37,6 +37,7 @@ The kit's terms, as ruled on 2026-11-23 ([nomenclature decision](../project/2026
 - **Grip**: a handle a view draws and a person drags, declared in a package's UI, placed by the Dialect from state, and bound to one Target. It is not a Handle, which names a port.
 - **View**: a picture of one part that a package's UI declares and a layout places. It is handed a snapshot and sends four events, and it decides nothing. It is drawn by a render function or by a custom element.
 - **Render view**: a view whose module exports a pure `render(snapshot)` that returns markup. The kit's Shell puts it on the page, and the kit can run it without a browser.
+- **Panel**: a pure function `layout(snapshot, ui)` that returns a tree of boxes. The kit solves where each box goes, so it can say what does not fit and draw a picture with no browser ([kit/panel](panel/README.md); not yet a kind of view a package declares). A **Piece** is a small component the kit ships for panels, written with the same nodes.
 - **Shell**: the kit's one element for render views, `<wb-view>`. It updates the page in place, applies the frame rule and turns the markup's gesture attributes into the view's events.
 - **Target**: `param.<name>` or `arg.<address>`, what a Grip, a Control with `to`, a custom element's `wb-edit` or an action's edit changes.
 - **Named shape**: a data shape a Grammar declares under a name of its author's (`shapes: { <node>: <shape> }`), written wherever a kit shape name may be. It may hold itself, which is how one argument takes a tree; its depth is counted per name.

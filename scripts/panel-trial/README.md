@@ -16,13 +16,7 @@ Exit 0 when every state is clean, 1 on errors or problems, 2 on a wrong command.
 
 ## The picture's font
 
-`font.js` is generated: a subset (Latin, Greek, Cyrillic, punctuation, currency, arrows, math, box drawing, blocks) of X11 misc-fixed `10x20.bdf`. The font is public domain; its `COPYRIGHT` line reads "Public domain font.  Share and enjoy." It comes from Markus Kuhn's package, <https://www.cl.cam.ac.uk/~mgk25/ucs-fonts.html>. To generate it again, unpack the file into an empty folder, outside the repo:
-
-```sh
-curl -sSfLO https://www.cl.cam.ac.uk/~mgk25/download/ucs-fonts.tar.gz   # sha256 702fd1cdef9123e1871622a897727977c0933a420c50c94198f5bb22de8f0f8a
-tar -xzf ucs-fonts.tar.gz 10x20.bdf                                     # sha256 3c302599929cf4c4ad6a867d11b12d53b2260e02bebb96c8c53f93797f027fa6
-node scripts/panel-trial/make-font.js <folder>/10x20.bdf
-```
+The font moved to [kit/panel](../../kit/panel/README.md); [scripts/panel-font](../panel-font/README.md) generates it. `picture.js` here imports it from there.
 
 ## The recorded legs
 
