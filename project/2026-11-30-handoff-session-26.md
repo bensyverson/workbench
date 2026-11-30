@@ -19,7 +19,7 @@
 
 ## Open, filed as issues
 
-- `cJkPTc`, needs a call: `G` is not a reserved code letter, and the panel codes use it. Recommendation: reserve G.
+- `cJkPTc`, closed: Ben ruled after the handoff ("we can reserve `G`") and `G` is reserved. `scripts/stage2-probes/grammars.js` and some trial records use G codes and would now throw if rerun.
 - Panels: `eN3ghu` (slow on thousands of different problems), `JkqEAl` (a press with no area), `uxRerK` (1 px bar), `VUCICO` (very deep trees; picture count), `cG7iEt` (`line: false`), `37r18W` (`--png` name collision), `7E5pJe` (API.md's `each`), `IthQ6o` (suspected doubled W009).
 - Page: `FEyabd` (a refused Apply loses the draft), `kneUDq` (a load that throws stays on "loading…"; older than this session).
 

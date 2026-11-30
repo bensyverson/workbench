@@ -109,7 +109,7 @@ export const an = (w) => `${(/^[aeiou]/i.test(w) && !/^(uni(?![nm])|us[aeu]|uti|
  * Letters a Dialect's own check codes may not start with. J has no living code: it stays reserved because a retired
  * code's number is never reused and frozen records still print J codes.
  */
-export const RESERVED_LETTERS = Object.freeze(["B", "C", "D", "H", "J", "K", "L", "N", "P", "S", "U", "V", "W"]);
+export const RESERVED_LETTERS = Object.freeze(["B", "C", "D", "G", "H", "J", "K", "L", "N", "P", "S", "U", "V", "W"]);
 
 /**
  * The fields of a Dialect's own refusal, as a check's or a step's `ctx.error` makes it: the message with a
