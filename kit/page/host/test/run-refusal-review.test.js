@@ -154,24 +154,54 @@ test("review 6: with a param input of the part waiting in the log, a wb-param th
   b.session.stop();
 });
 
-// Suspected by the review (session.install's putInForce drops a RunError from the param input it logs for a declared
-// value the text changed), probed here: no load reaches that catch. A glue's declared value outside its own range does
-// not build (B004), and a preset's record is built with the run's params, so its declared values are the run's and no
-// param input is sent at all. What the probe did find is the second half, kept as a test of what the host does today:
-// a preset's text put in force with another declared value leaves the run's value standing, and says nothing.
-test("review: a preset's text put in force with another declared value leaves the run's value standing: its record is built with the run's params, so no param input is sent", async () => {
+// An edited text's declared value wins over the run's, and a run's value of an unchanged declaration is kept where the
+// declaration takes it (issue 09sxTq). The Program may still refuse the two together: three voices need a cutoff of 500
+// or less. The text builds with its own values, so the Apply must not throw: the run cannot take it as an edit.
+const threeVoices = (t) => t.replace(`.param("voices", { value: 2,`, `.param("voices", { value: 3,`);
+
+test("review: a preset's text put in force with another declared value takes it, and keeps the run's other values", async () => {
+  const loaded = await patch();
+  const b = started(loaded);
+  assert.deepEqual(b.session.setParam("lead", "cutoff", 450), []);
+  const next = await reloadText(loaded, threeVoices(loaded.source), env);
+  assert.deepEqual(errors(next), []);
+  assert.deepEqual(b.session.install(next), { ok: true });
+  assert.deepEqual([b.run.params("lead").voices, b.run.params("lead").cutoff], [3, 450]);
+  assert.deepEqual(b.staged, []);
+  b.session.stop();
+});
+
+test("a text that does not build with the run's values and its own new ones is not taken as an edit, and nothing throws", async () => {
   const loaded = await patch();
   const b = started(loaded);
   assert.deepEqual(b.session.setParam("lead", "cutoff", 600), []);
-  const logged = b.run.log.inputs.filter((e) => e.kind === "param").length;
-  // three voices build with the example's own cutoff (440) and not with the run's (600)
-  const next = await reloadText(loaded, loaded.source.replace(`.param("voices", { value: 2,`, `.param("voices", { value: 3,`), env);
+  const logged = b.run.log.inputs.length;
+  const next = await reloadText(loaded, threeVoices(loaded.source), env);
   assert.deepEqual(errors(next), [], "the text builds with its own declared values");
-  assert.equal(next.composed.parts.find((p) => p.name === "lead").record.params.voices.value, 3);
-  assert.deepEqual(b.session.install(next), { ok: true });
-  assert.equal(b.run.params("lead").voices, 2);
-  assert.equal(b.run.log.inputs.filter((e) => e.kind === "param").length, logged, "no param input was sent, so the run refused none");
-  assert.deepEqual(b.staged, []);
+  const r = b.session.install(next);
+  assert.deepEqual([r.ok, r.reload], [false, true]);
+  assert.match(r.why, /three voices need a cutoff of 500 or less/);
+  assert.equal(b.run.log.inputs.length, logged);
+  assert.deepEqual([b.run.params("lead").voices, b.run.params("lead").cutoff], [2, 600]);
+  b.session.stop();
+});
+
+test("a scrub back to values the text in force does not build with says so once, and does not throw", async () => {
+  const loaded = await patch();
+  const b = started(loaded);
+  assert.deepEqual(b.session.setParam("lead", "cutoff", 600), []);
+  b.h.frames(3);
+  const then = b.run.seconds;
+  b.h.frames(3);
+  assert.deepEqual(b.session.setParam("lead", "cutoff", 450), []);
+  b.h.frames(3);
+  assert.deepEqual(b.session.install(await reloadText(loaded, threeVoices(loaded.source), env)), { ok: true });
+  b.h.frames(3);
+  b.session.scrub(then);
+  b.session.scrub(then);
+  assert.deepEqual([b.run.params("lead").voices, b.run.params("lead").cutoff], [2, 600], "what played stands");
+  assert.deepEqual(b.staged.map((d) => d.code), ["H012"]);
+  assert.match(b.staged[0].message, /three voices need a cutoff of 500 or less/);
   b.session.stop();
 });
 

@@ -9,6 +9,7 @@ import { h, fill } from "./dom.js";
 import { createEditor, rebuildWith, rebaseDraft, diagnosticsAfter } from "./editor.js";
 import { codeView } from "./views.js";
 import { textFileOf } from "./text-file.js";
+import { runnable } from "./load.js";
 
 /** What the panel needs of a load: the host's Current, of which it sets `editor`, and on a remount `loaded` and `session`. @typedef {{ loaded: import("./load.js").Loaded, session: any, editor: ReturnType<typeof createEditor> | null }} EditorHolder */
 
@@ -63,7 +64,8 @@ export function createEditorPanel(o) {
         reload: (text) => o.reload(c.loaded, text),
         current: () => c,
         remount: async (next, why) => {
-          o.listed("editor", [{ code: "LOAD", severity: "warning", message: `${why}: the page started a new run on the edited text` }]);
+          // a text that cannot run starts none: its own diagnostics say why
+          if (runnable(next)) o.listed("editor", [{ code: "LOAD", severity: "warning", message: `${why}: the page started a new run on the edited text` }]);
           c.session?.stop();
           c.loaded = next;
           await o.mount(next);

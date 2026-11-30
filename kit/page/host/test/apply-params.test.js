@@ -1,0 +1,153 @@
+// @ts-nocheck: page and run objects are generated, which TypeScript cannot follow here.
+// An Apply that renames or removes a param is put in force on the running session: a value of a param the new text no
+// longer declares is dropped, neither handed to the build (which refuses it) nor kept in `$` (issue 09sxTq). On the
+// lens bench (examples/lens), whose one param build-time code does not read.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { reloadText } from "../load.js";
+import { replay } from "../../../run/index.js";
+import { createEditor, rebuildWith } from "../editor.js";
+import { textFileOf } from "../text-file.js";
+import { env, preset, mount } from "./examples-fixture.js";
+
+/**
+ * The lens bench running, with the editor the page would hold: its focus set to 8 unless `set` is null, its text first
+ * passed through `start`.
+ * @param {{ set?: number | null, start?: (t: string) => string }} [o]
+ */
+async function bench({ set = 8, start = (t) => t } = {}) {
+  const base = await preset("lens", "examples/bench.js");
+  const loaded = start(base.source) === base.source ? base : await reloadText(base, start(base.source), env);
+  const current = { loaded, session: null };
+  const { s, f } = mount(loaded);
+  current.session = s;
+  const remounts = [];
+  const editor = createEditor({
+    text: loaded.source,
+    textFile: textFileOf(loaded),
+    recordOf: (part) => s.recordOf(part),
+    inForce: () => s.textInForce(),
+    rebuild: rebuildWith({ reload: (t) => reloadText(current.loaded, t, env), current: () => current, remount: (next, why) => remounts.push(why) }),
+  });
+  s.start(); f.tick(0); f.tick(16); f.tick(600);
+  if (set !== null) assert.deepEqual(s.setParam("bench", "focus", set), []);
+  f.tick(1200);
+  const params = () => s.page.run.params("bench");
+  const apply = async (text) => {
+    assert.notEqual(text, editor.text);
+    assert.deepEqual(await editor.apply(text), { ok: true, text, changed: true });
+    assert.deepEqual(remounts, []);
+    assert.ok(s.textInForce());
+  };
+  return { s, f, editor, remounts, params, apply, loaded, source: loaded.source };
+}
+const renamed = (t) => t.replace('"focus"', '"zoom"');
+const removed = (t) => t.replace(/\n\s*\.param\("focus"[^\n]*/, "");
+
+for (const [what, change, params] of [["renames", renamed, { zoom: 5 }], ["removes", removed, {}]]) {
+  test(`an Apply that ${what} a param is put in force, and the old param's value is dropped`, async () => {
+    const b = await bench();
+    const text = change(b.source);
+    assert.notEqual(text, b.source);
+    assert.deepEqual(await b.editor.apply(text), { ok: true, text, changed: true });
+    assert.deepEqual(b.remounts, []);
+    assert.deepEqual(b.s.page.run.params("bench"), params);
+    assert.ok(b.s.textInForce());
+    b.f.tick(1800);
+    assert.deepEqual(b.s.viewSnapshot("bench", "bench").params, params);
+
+    // a scrub back past the Apply reaches the old record, with its param; the text is then put in force again
+    b.s.scrub(0.5);
+    assert.deepEqual(b.s.page.run.params("bench"), params);
+    assert.ok(b.s.textInForce());
+
+    // the Undo declares the param again: its declared value, not the one dropped
+    assert.equal((await b.editor.undo()).ok, true);
+    assert.deepEqual(b.s.page.run.params("bench"), { focus: 5 });
+  });
+}
+
+const decl = (t, to) => t.replace("value: 5, min: 0, max: 10", to);
+/** The lens whose first radius build-time code reads from focus. */
+const built = (t) => t.replace("radius: 12,", "radius: 4 + $.focus,");
+/** A replay of the session's log reaches the same state at every instant. */
+function replays(b) {
+  const options = { runtimes: b.loaded.runtimes, packages: b.loaded.packages.map((p) => p.loaded), build: b.loaded.rebuild };
+  assert.deepEqual(replay(b.loaded.composed, options, b.s.page.run.record()).diagnostics, []);
+}
+
+for (const set of [null, 8]) {
+  test(`a declared value the text changes wins over the run's (${set === null ? "never set" : "set by hand"})`, async () => {
+    const b = await bench({ set });
+    await b.apply(decl(b.source, "value: 7, min: 0, max: 10"));
+    assert.deepEqual(b.params(), { focus: 7 });
+    assert.equal(b.s.recordOf("bench").params.focus.value, 7);
+    b.f.tick(1800);
+    assert.deepEqual(b.params(), { focus: 7 });
+    replays(b);
+    assert.equal((await b.editor.undo()).ok, true);
+    assert.deepEqual(b.params(), { focus: 5 });
+    replays(b);
+  });
+}
+
+test("a run's value of an unchanged declared value is kept while the new declaration takes it, else dropped to it", async () => {
+  const kept = await bench();
+  await kept.apply(decl(kept.source, "value: 5, min: 0, max: 9"));
+  assert.deepEqual(kept.params(), { focus: 8 });
+
+  const out = await bench();
+  await out.apply(decl(out.source, "value: 5, min: 0, max: 6"));
+  assert.deepEqual(out.params(), { focus: 5 });
+  out.f.tick(1800);
+  replays(out);
+});
+
+test("a declared value and a range changed together install the new declared value", async () => {
+  const b = await bench({ set: null });
+  await b.apply(decl(b.source, "value: 2, min: 0, max: 3"));
+  assert.deepEqual(b.params(), { focus: 2 });
+});
+
+/** A bench whose focus is set by hand and then played through an Apply, with what it showed on the way. */
+async function played(start, declared) {
+  const b = await bench({ set: null, start });
+  const at = () => ({ params: b.params(), state: b.s.page.run.state("bench"), radius: b.s.recordOf("bench").lens[0].radius });
+  const now = () => ({ T: b.s.page.run.seconds, was: at() });
+  const first = now();
+  b.f.tick(1500);
+  assert.deepEqual(b.s.setParam("bench", "focus", 8), []);
+  b.f.tick(1800); b.f.tick(2400);
+  const set = now();
+  b.f.tick(3000);
+  await b.apply(decl(b.source, declared));
+  b.f.tick(3600); b.f.tick(4200);
+  return { b, at, first, set };
+}
+
+for (const [what, declared, want] of [
+  ["a changed declared value", "value: 7, min: 0, max: 10", 7],
+  ["a narrowed range", "value: 5, min: 0, max: 6", 5],
+  ["a widened range", "value: 5, min: 0, max: 20", 8],
+]) {
+  for (const [kind, start] of [["a run-time", (t) => t], ["a build-time", built]]) {
+    test(`scrubbing back across ${what} of ${kind} param shows what played, then puts the text in force`, async () => {
+      // the run alone, rewound across the Apply: what played
+      const alone = await played(start, declared);
+      assert.equal(alone.b.params().focus, want);
+      if (kind === "a build-time") assert.equal(alone.at().radius, 4 + want);
+      for (const { T, was } of [alone.set, alone.first]) {
+        alone.b.s.page.run.rewind(T);
+        assert.deepEqual(alone.at(), was, `the rewind to ${T}`);
+      }
+
+      // the page's scrub, to where the hand-set value played: the text then in force, by the same rule
+      const { b, at, set } = await played(start, declared);
+      b.s.scrub(set.T);
+      assert.equal(b.params().focus, want);
+      if (kind === "a build-time") assert.equal(at().radius, 4 + want);
+      assert.ok(b.s.textInForce());
+      assert.deepEqual(b.s.page.run.diagnostics.filter((d) => d.severity === "error"), []);
+    });
+  }
+}

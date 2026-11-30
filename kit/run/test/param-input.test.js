@@ -65,6 +65,52 @@ test("run.params(part) after a rebuild input takes the new record's declared val
   assert.deepEqual(run.params("box"), { n: 4, speed: 2 });
 });
 
+test("a rebuild to a record that no longer declares a param drops its value; a value of an undeclared name is kept", () => {
+  const run = start();
+  run.runUntil(0.5);
+  run.input({ kind: "param", part: "box", name: "n", value: 5 });
+  run.input({ kind: "param", part: "box", name: "speed", value: 2 });
+  run.input({ kind: "param", part: "box", name: "extra", value: 7 });
+  const without = runProgram(($) => g("box").param("speed", { value: 1, min: 0, max: 4 }).size(6)).record;
+  run.input({ kind: "rebuild", part: "box", record: without });
+  run.runUntil(1);
+  assert.deepEqual(run.params("box"), { speed: 2, extra: 7 });
+  // a later rebuild brings nothing of it back
+  run.input({ kind: "rebuild", part: "box", record: runProgram(($) => g("box").param("speed", { value: 1, min: 0, max: 4 }).size(8)).record });
+  run.runUntil(1.5);
+  assert.deepEqual(run.params("box"), { speed: 2, extra: 7 });
+  assert.ok(!("n" in run.params("box")));
+  // declared again, it is the declared value
+  run.input({ kind: "rebuild", part: "box", record: runProgram(program).record });
+  run.runUntil(2);
+  assert.deepEqual(run.params("box"), { n: 3, speed: 2, extra: 7 });
+});
+
+test("a rebuild whose declaration no longer takes a set value drops it to the declared one; one it takes is kept", () => {
+  const run = start();
+  run.runUntil(0.5);
+  run.input({ kind: "param", part: "box", name: "speed", value: 3 });
+  const speed = (max) => runProgram(($) => g("box").param("n", { value: 3, min: 1, max: 9 }).param("speed", { value: 1, min: 0, max }).size($.n * 2)).record;
+  const rebuild = (max, until) => { run.input({ kind: "rebuild", part: "box", record: speed(max) }); run.runUntil(until); return run.params("box").speed; };
+  assert.equal(rebuild(3, 1), 3);
+  assert.equal(rebuild(2, 1.5), 1);
+  assert.equal(rebuild(4, 2), 1, "a dropped value does not come back");
+});
+
+test("a set value whose option or type the rebuild's declaration no longer takes is dropped to the declared one", () => {
+  const run = start();
+  const record = runProgram(program).record;
+  // the fixture's params are numbers: these declarations are written into the record by hand
+  const mode = (decl) => ({ ...record, params: { ...record.params, mode: decl } });
+  const rebuild = (decl, until) => { run.input({ kind: "rebuild", part: "box", record: mode(decl) }); run.runUntil(until); return run.params("box").mode; };
+  rebuild({ value: "a", options: ["a", "b", "c"] }, 0.5);
+  run.input({ kind: "param", part: "box", name: "mode", value: "c" });
+  assert.equal(rebuild({ value: "a", options: ["a", "c"] }, 1), "c");
+  assert.equal(rebuild({ value: "a", options: ["a", "b"] }, 1.5), "a");
+  run.input({ kind: "param", part: "box", name: "mode", value: "b" });
+  assert.equal(rebuild({ value: true }, 2), true);
+});
+
 /** The parts of a run a refused input must leave as they were. */
 const shape = (run) => ({ inputs: run.log.inputs.length, params: run.params("box"), T: run.seconds, builds: run.builds.length, diagnostics: run.diagnostics.length });
 

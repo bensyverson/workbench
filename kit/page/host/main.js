@@ -8,9 +8,9 @@ import { createEditorPanel } from "./editor-panel.js";
 import { createInputDevices } from "./input-devices.js";
 import { dataFileOf } from "./pick-data.js";
 import { parseQuery, importedPackages, fetchPackage, fetchGlue, groupUpload, packageFromBundle, contentOf, glueOf } from "./sources.js";
-import { diagnosticsView, componentView, paramEditor, chart, controlForm } from "./views.js";
+import { diagnosticsView, componentView, chart, controlForm } from "./views.js";
 import { createViewStage } from "./view-stage.js";
-import { placedGenerated } from "./view-layout.js";
+import { placeLayout, showNothing, fillParams, fillControls } from "./run-panels.js";
 import { timeLabel } from "./status-time.js";
 
 const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
@@ -50,7 +50,7 @@ export function start({ importModule }) {
   const refused = (ds) => { if (!ds.length) return; hostProblems.push(...ds.map((d) => hostDiagnostic("run", { ...d, severity: "error" }))); showDiagnostics(); if (current?.session) refreshParams(current.session); };
   /** Refusals that keep their own severity (an H011 is a warning): the editor's and a custom element's. @param {string} source @param {Array<{ code: string, message: string, severity?: string, fix?: string }>} ds */
   const listed = (source, ds) => { if (!ds.length) return; hostProblems.push(...ds.map((d) => hostDiagnostic(source, d))); showDiagnostics(); };
-  const editorPanel = createEditorPanel({ box: () => $("code"), listed, reload: (loaded, text) => reloadText(loaded, text, env), mount: (loaded) => mount(loaded), checked: () => showDiagnostics() });
+  const editorPanel = createEditorPanel({ box: () => $("code"), listed, reload: (loaded, text) => reloadText(loaded, text, env), mount: (loaded) => mount(loaded), checked: () => { showDiagnostics(); redrawRun(); } });
   addEventListener("error", (e) => problem(`${e.message} (${e.filename}:${e.lineno})`));
   addEventListener("unhandledrejection", (e) => problem(`unhandled: ${e.reason instanceof Error ? e.reason.message : e.reason}`));
 
@@ -121,8 +121,8 @@ export function start({ importModule }) {
   /** @param {string} pkg @param {string} name */
   const exampleOf = (pkg, name) => (current?.loaded.packages.find((p) => p.name === pkg)?.loaded.tests ?? []).find((/** @type {any} */ t) => t.name === name)?.example ?? null;
 
-  /** Nothing runs: no parts, and why. @param {string} why */
-  const idle = (why) => { fill($("parts")); $("status").textContent = why; };
+  /** Nothing runs: nothing of an earlier run stays, and why. @param {string} why */
+  const idle = (why) => showNothing($, why, () => showDiagnostics());
 
   // ---- the running page ----
   /** @param {import("./load.js").Loaded} loaded  one that built */
@@ -158,8 +158,6 @@ export function start({ importModule }) {
 
   /** The host's own element for a generated view a layout places: the ones that are one element on this page. */
   const GENERATED = /** @type {Record<string, string>} */ ({ controls: "controls", diagnostics: "diag", editor: "code" });
-  /** The heading each of those has in the panes, which says nothing while a layout holds the element. */
-  const HEADINGS = /** @type {Record<string, string>} */ ({ diagnostics: "diag-head", editor: "code-head" });
   /**
    * The layout of views (the composed record's `layout`), when the composition has one: each placed view's custom
    * element in tabs, splits and stacks (view-stage.js), in place of the part's text.
@@ -169,14 +167,7 @@ export function start({ importModule }) {
     c.views?.destroy();
     c.views = null;
     const layout = session.layout;
-    // the layout takes the page's main area and the panes move beside it (host.css, #app.has-views); the lock's one
-    // gesture is asked for over the views, since the bezel it sat in is put away while it holds nothing
-    $("viewcol").hidden = !layout;
-    $("app").classList.toggle("has-views", !!layout);
-    if (layout) $("views").after($("lock")); else $("textstage").before($("lock"));
-    // a generated view the layout places leaves its heading behind in the panes
-    const placed = placedGenerated(layout);
-    for (const [name, head] of Object.entries(HEADINGS)) $(head).hidden = placed.includes(name);
+    placeLayout($, layout);
     if (!layout) return;
     const pkgOf = (/** @type {string} */ part) => { const dialect = c.loaded.composed.parts.find((/** @type {any} */ q) => q.name === part)?.dialect; return c.loaded.packages.find((q) => q.name === dialect); };
     c.views = createViewStage({
@@ -200,40 +191,44 @@ export function start({ importModule }) {
     const snap = session.snapshot();
     fill($("parts"), snap.parts.map((/** @type {any} */ p) => {
       const dialect = loaded.composed.parts.find((/** @type {any} */ q) => q.name === p.part)?.dialect;
-      const record = loaded.composed.parts.find((/** @type {any} */ q) => q.name === p.part).record;
-      const params = Object.entries(record.params ?? {});
-      return h("section", { class: "part", id: `part-${p.part}` },
+      const params = h("div", { "data-params": p.part });
+      const section = h("section", { class: "part", id: `part-${p.part}` },
         h("h3", null, p.part, h("span", { class: "tag" }, dialect)),
         h("div", { class: "tiles", "data-tiles": p.part }),
-        params.length ? h("details", { open: true }, h("summary", null, "Params"), h("div", { "data-params": p.part }, paramEditors(session, p, params))) : null,
+        h("details", { open: true }, h("summary", null, "Params"), params),
         h("details", null, h("summary", null, "Traces"), h("div", { "data-traces": p.part })),
         h("details", null, h("summary", null, "State"), h("pre", { class: "state", "data-state": p.part })));
+      fillPartParams(params, session, p);
+      return section;
     }));
   }
 
-  /**
-   * A part's param editors, showing the run's values (`run.params`, which a rewind changes).
-   * @param {ReturnType<typeof createSession>} session @param {any} p  the part's snapshot @param {Array<[string, unknown]>} params  the declarations
-   */
-  function paramEditors(session, p, params) {
-    return params.map(([name, decl]) => paramEditor(name, /** @type {any} */ (decl), session.paramAnnotation(p.part, name, p.state, p.params), (v) => refused(session.setParam(p.part, name, v)), p.params[name]));
+  /** @param {any} box @param {ReturnType<typeof createSession>} session @param {any} p  the part's snapshot */
+  function fillPartParams(box, session, p) {
+    fillParams(box, session, p, (name, v) => refused(session.setParam(p.part, name, v)));
   }
-  /** After a rewind the run's params may differ from what the editors show: build them again. @param {ReturnType<typeof createSession>} session */
+  /** After a rewind or an edited text the run's params may differ from what the editors show: build them again. @param {ReturnType<typeof createSession>} session */
   function refreshParams(session) {
-    const c = current;
-    if (!c) return;
     for (const p of session.snapshot().parts) {
       const box = document.querySelector(`[data-params="${p.part}"]`);
-      const record = c.loaded.composed?.parts.find((/** @type {any} */ q) => q.name === p.part)?.record;
-      if (box && record) fill(box, paramEditors(session, p, Object.entries(record.params ?? {})));
+      if (box) fillPartParams(box, session, p);
     }
+  }
+
+  /** After an edited text is put in force in place: what a run draws once, from its declarations, again. @returns {void} */
+  function redrawRun() {
+    const session = current?.session;
+    if (!session) return;
+    refreshParams(session);
+    buildControls(session);
   }
 
   /** The generated controls view: an on-screen form per wired Control, in declaration order. @param {ReturnType<typeof createSession>} session */
   function buildControls(session) {
-    const forms = session.forms();
     const data = current ? dataFileOf(current.loaded) : () => null;
-    fill($("controls"), forms.map((f) => controlForm(f, (record, phase) => refused(session.control(f.name, record, phase ? { phase } : {})), (on) => session.page.focus(on ? f.name : null), data)));
+    const drew = fillControls($("controls"), session, (f) => controlForm(f, (record, phase) => refused(session.control(f.name, record, phase ? { phase } : {})), (on) => session.page.focus(on ? f.name : null), data));
+    if (!drew) return;
+    const forms = session.forms();
     $("keys").textContent = forms.map((f) => Object.keys(f.keys ?? {}).length || Array.isArray(f.keys) ? `${f.label ?? f.name}: ${JSON.stringify(f.keys)}` : null).filter(Boolean).join(" · ");
     showLock(session);
   }

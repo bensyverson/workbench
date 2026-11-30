@@ -76,6 +76,22 @@ test("a draft whose edit meets the write is kept, and the panel says the text ch
   assert.doesNotMatch(t.note().textContent, /changed under/);
 });
 
+test("an Apply onto a text that cannot run swaps the load in and does not say a new run started", async () => {
+  const box = new FakeNode("div");
+  const listed = [], mounted = [];
+  // a text whose one part's package has no runtime: it builds, and nothing runs it
+  const next = { composed: { parts: [{ name: "level", dialect: "maze" }] }, runtimes: [], diagnostics: [] };
+  const p = createEditorPanel({ box: () => box, listed: (source, ds) => listed.push([source, ...ds]), reload: async () => next, mount: async (l) => { mounted.push([l, c.loaded]); } });
+  const c = { loaded: { program: {}, source: "a = 1;\n", sourceName: "x.js" }, session: null, editor: null };
+  p.build(c);
+  const area = all(box).find((n) => n.tag === "textarea");
+  area.value = "a = 2;\n";
+  all(box).find((n) => n.tag === "button" && n.children[0].text === "Apply").onclick();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(mounted, [[next, next]]);
+  assert.deepEqual(listed, []);
+});
+
 test("a show or a write from an earlier load's holder does not reach the view a later load built", async () => {
   const t = panel();
   const old = t.holder("old = 1;\n");

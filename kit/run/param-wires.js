@@ -5,6 +5,7 @@
 // instant that made it alone. The log is the record of what was applied, so a run from a log does not log a wire's
 // input twice: one the log already holds from that wire at that stamp is the one this would make.
 
+import { misfit as declMisfit } from "../define/params.js";
 import { qText } from "../define/rational.js";
 import { canonical } from "../build/index.js";
 import { ends } from "./wires.js";
@@ -112,9 +113,19 @@ export function createParamFeed(composed, byName, report, given = {}, judge = {}
     /**
      * A part's params as `$` reads them after a rebuild to `record`: its declared values, then the values of the
      * params the outside or the log has set (the part's current ones), then `edit`, the values the rebuild itself sets.
+     * A set value is dropped when the part's record declares the param and `record` no longer does, or when `record`'s
+     * declaration does not take it (its type, range or options).
      * @param {Part} p @param {Record<string, any>} record @param {Record<string, unknown>} [edit]
      */
-    after(p, record, edit = {}) { return paramsOf(record, { ...Object.fromEntries([...set.get(p.name) ?? []].map((n) => [n, p.params[n]])), ...edit }); },
+    after(p, record, edit = {}) {
+      const kept = [...set.get(p.name) ?? []].filter((n) => {
+        if (!Object.hasOwn(p.params, n)) return false;
+        const decl = record.params?.[n];
+        if (decl === undefined) return !Object.hasOwn(p.record.params ?? {}, n);
+        return decl === null || typeof decl !== "object" || !declMisfit(p.params[n], decl);
+      });
+      return paramsOf(record, { ...Object.fromEntries(kept.map((n) => [n, p.params[n]])), ...edit });
+    },
     /**
      * A param input the part `c` did not build with as it applied (its build refused the value, or gave a record the
      * run could not put in force): `no` is why. When a wire made it, the wire does not log that value again while the
