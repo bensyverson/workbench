@@ -50,6 +50,7 @@ The kit's terms, as ruled on 2026-11-23 ([nomenclature decision](../project/2026
 - **Revision**: which build of a part a snapshot came from, in one run (`level@3`): it starts at 1 and bumps only when the part's content key changes. Consumers see it as `inputs.$rev`.
 - **Content key**: the hash of what determines a part's built record and Kernels (the kit version, its package's key, the canonical record; [kit/build](build/README.md)); a package has its own (kit/package's). What a cache would reuse a result by; comparable across runs, where revisions are not.
 - **Input log**: every outside input of a run (a pad, a param, a rebuild, a display frame), stamped with `T`. A run is a pure function of the composed record, its params and its input log.
+- **Diagnostics slot**: one named part of a workbench's one list of diagnostics (`host`, `tests`, `load`, `halted`, `page`, `run`, in that order), each written in its own way ([kit/core](core/README.md)). It is not a diagnostic's `source`.
 
 ## Programs and compiling them
 

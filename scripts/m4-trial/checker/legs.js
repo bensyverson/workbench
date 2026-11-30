@@ -9,7 +9,8 @@ import { readPackageDir, PackageDirError } from "../../pkg/dir.js";
 import { checkExamples, textOf } from "../../../kit/package/index.js";
 import { runTests } from "../../../kit/page/index.js";
 import { compose, page, PAGE } from "../../../kit/compose/index.js";
-import { loadOnePackage, loadWorkbench, hostDiagnostic } from "../../../kit/page/host/load.js";
+import { listedDiagnostic } from "../../../kit/core/diagnostics.js";
+import { loadOnePackage, loadWorkbench } from "../../../kit/page/host/load.js";
 import { moduleScope } from "../../../kit/define/index.js";
 import { keyMap } from "../../../kit/page/keys.js";
 import { ENV, drivenPage } from "./env.js";
@@ -141,7 +142,7 @@ async function playExample(pkg, example, role, played) {
   for (const name of played) composition = composition.wire(/** @type {any} */ (page.out)[name], builder.in[name]);
   composition = composition.show(builder);
   const options = { packages: [loaded], build: moduleScope(textOf(pkg.files[example]) ?? "", mod), runtimes: [loaded.runtime] };
-  const found = composition.check(options).map((/** @type {any} */ d) => fromHost(hostDiagnostic("composition", d), example));
+  const found = composition.check(options).map((/** @type {any} */ d) => fromHost(listedDiagnostic("composition", d), example));
   out.push(...found);
   if (found.some((/** @type {Diagnostic} */ d) => d.severity === "error")) return out;
   const composed = composition.build(options);

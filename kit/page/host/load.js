@@ -4,6 +4,7 @@
 // resolve), the module scope of a Program file, and turning every diagnostic of the kit's into one shape the page
 // lists. No decision is made here that the kit makes: each check, each build and each refusal is the kit's.
 
+import { listedDiagnostic } from "../../core/diagnostics.js";
 import { KIT_VERSION, run, withScope, moduleScope, fileSiteOf } from "../../define/index.js";
 import { composedOf, isWorkbench, isPagePart, formatDiagnostic } from "../../workbench/index.js";
 import { examplePreset, runTests } from "../index.js";
@@ -13,10 +14,7 @@ import { renderDiagnostics } from "./view-check.js";
 import { listedAt } from "./text-file.js";
 import { rewriteWorkbenchFile, WORKBENCH_SPECIFIER } from "./workbench-file.js";
 
-/**
- * One diagnostic of any source, as the page lists it. `text` is the kit's printed form where it has one.
- * @typedef {{ source: string, code: string, severity: "error" | "warning", message: string, fix?: string, file?: string, line?: number, text: string }} HostDiagnostic
- */
+/** @import { ListedDiagnostic } from "../../core/types.js" */
 
 /**
  * What the host gives the loader.
@@ -31,18 +29,8 @@ import { rewriteWorkbenchFile, WORKBENCH_SPECIFIER } from "./workbench-file.js";
  * @typedef {{ label: string, name: string, files: Record<string, string | Uint8Array>, urls: Map<string, string>, loaded: any }} HostPackage
  */
 
-/**
- * @param {string} source @param {any} d
- * @returns {HostDiagnostic}
- */
-export function hostDiagnostic(source, d) {
-  const line = d.loc?.start?.line ?? d.line;
-  const text = typeof d.text === "string" ? d.text : `${d.code} ${d.message}${d.fix ? `\n  fix: ${d.fix}` : ""}`;
-  return { source, code: String(d.code), severity: d.severity === "warning" ? "warning" : "error", message: String(d.message), ...(d.fix ? { fix: String(d.fix) } : {}), ...(d.file ? { file: String(d.file) } : {}), ...(typeof line === "number" ? { line } : {}), text };
-}
-
-/** @param {string} source @param {string} message @param {string} [fix] @returns {HostDiagnostic} */
-const loadError = (source, message, fix) => hostDiagnostic(source, { code: "LOAD", severity: "error", message, ...(fix ? { fix } : {}) });
+/** @param {string} source @param {string} message @param {string} [fix] @returns {ListedDiagnostic} */
+const loadError = (source, message, fix) => listedDiagnostic(source, { code: "LOAD", severity: "error", message, ...(fix ? { fix } : {}) });
 
 /**
  * Loads one package: its modules become URLs (examples with their module scope's epilogue), then kit/package's
@@ -50,7 +38,7 @@ const loadError = (source, message, fix) => hostDiagnostic(source, { code: "LOAD
  * @param {string} label  where it came from (a folder name), for messages
  * @param {Record<string, string | Uint8Array>} given
  * @param {LoadEnv} env
- * @returns {Promise<{ pkg: HostPackage | null, diagnostics: HostDiagnostic[] }>}
+ * @returns {Promise<{ pkg: HostPackage | null, diagnostics: ListedDiagnostic[] }>}
  */
 export async function loadOnePackage(label, given, env) {
   const source = `package ${label}`;
@@ -61,7 +49,7 @@ export async function loadOnePackage(label, given, env) {
   if (manifest) {
     const examples = new Set(manifest.examples ?? []);
     const rewritten = rewriteSpecifiers(files, (p) => /** @type {string} */ (urls.get(p)), env.urls.define);
-    if (rewritten.diagnostics.length) return { pkg: null, diagnostics: rewritten.diagnostics.map((d) => hostDiagnostic(source, d)) };
+    if (rewritten.diagnostics.length) return { pkg: null, diagnostics: rewritten.diagnostics.map((d) => listedDiagnostic(source, d)) };
     for (const m of rewritten.modules) urls.set(m.path, env.makeUrl(examples.has(m.path) ? withScope(m.text) : m.text));
   }
   const loaded = await loadPackage(files, {
@@ -72,7 +60,7 @@ export async function loadOnePackage(label, given, env) {
       return env.importUrl(url);
     },
   });
-  if (loaded.diagnostics.length) return { pkg: null, diagnostics: loaded.diagnostics.map((d) => hostDiagnostic(source, d)) };
+  if (loaded.diagnostics.length) return { pkg: null, diagnostics: loaded.diagnostics.map((d) => listedDiagnostic(source, d)) };
   return { pkg: { label, name: /** @type {string} */ (loaded.name), files, urls, loaded }, diagnostics: [] };
 }
 
@@ -80,7 +68,7 @@ export async function loadOnePackage(label, given, env) {
  * What loading the workbench file (or a preset) made, whatever it got as far as.
  * @typedef {object} Loaded
  * @property {HostPackage[]} packages
- * @property {HostDiagnostic[]} diagnostics  every diagnostic, errors and warnings, in the order they arose
+ * @property {ListedDiagnostic[]} diagnostics  every diagnostic, errors and warnings, in the order they arose
  * @property {string[]} plan  each wire's plan line
  * @property {any} composed  kit/workbench's composed record, or null
  * @property {any[]} runtimes
@@ -113,12 +101,12 @@ async function loadPackages(packages, env) {
  * A diagnostic of kit/define's `run` or of the workbench's check, as the page lists it: placed (text-file.js), its
  * tip as the fix, and printed with both sides of a wire or an edge (kit/workbench).
  * @param {Loaded} out @param {string} source @param {any} d
- * @returns {HostDiagnostic}
+ * @returns {ListedDiagnostic}
  */
 function listedBuild(out, source, d) {
   const at = listedAt(out, d);
   const tip = at.tip || at.fix;
-  return hostDiagnostic(source, { ...at, fix: tip, text: formatDiagnostic({ ...at, tip }) });
+  return listedDiagnostic(source, { ...at, fix: tip, text: formatDiagnostic({ ...at, tip }) });
 }
 
 /**
@@ -131,10 +119,10 @@ function listedBuild(out, source, d) {
  * lambda that does not lower is not listed here: it is shown where its value would be, as before (a UI serves every
  * Program of its Dialect, and one may lack a param a tile names).
  * @param {Pick<Loaded, "packages" | "composed">} loaded
- * @returns {HostDiagnostic[]}
+ * @returns {ListedDiagnostic[]}
  */
 export function uiDiagnostics(loaded) {
-  /** @type {HostDiagnostic[]} */
+  /** @type {ListedDiagnostic[]} */
   const found = [];
   for (const part of /** @type {any[]} */ (loaded.composed?.parts ?? [])) {
     const pkg = loaded.packages.find((p) => p.name === part.dialect);
@@ -143,10 +131,10 @@ export function uiDiagnostics(loaded) {
     if (!pkg || !ui || !Object.keys(ui.views ?? {}).length || part.record === null || typeof part.record !== "object") continue;
     /** @type {any[]} */
     let diagnostics;
-    try { diagnostics = ui.compile(part.record).diagnostics; } catch (e) { found.push(hostDiagnostic(`package ${pkg.label}`, { code: "LOAD", severity: "error", message: `part ${part.name}: its UI could not be compiled: ${message(e)}`, file: entryUI(pkg) })); continue; }
+    try { diagnostics = ui.compile(part.record).diagnostics; } catch (e) { found.push(listedDiagnostic(`package ${pkg.label}`, { code: "LOAD", severity: "error", message: `part ${part.name}: its UI could not be compiled: ${message(e)}`, file: entryUI(pkg) })); continue; }
     for (const d of diagnostics) {
       if (typeof d.id !== "string" || d.path?.[0] !== "views") continue;
-      found.push(hostDiagnostic(`package ${pkg.label}`, { code: d.code, severity: d.severity === "warning" ? "warning" : "error", message: `part ${part.name}: ${d.id}: ${d.message}`, ...(d.tip ? { fix: d.tip } : {}), file: entryUI(pkg) }));
+      found.push(listedDiagnostic(`package ${pkg.label}`, { code: d.code, severity: d.severity === "warning" ? "warning" : "error", message: `part ${part.name}: ${d.id}: ${d.message}`, ...(d.tip ? { fix: d.tip } : {}), file: entryUI(pkg) }));
     }
   }
   return found;
@@ -164,7 +152,7 @@ export function uiDiagnostics(loaded) {
 async function withRenderCheck(out, env) {
   if (!runnable(out) || out.diagnostics.some((d) => d.severity === "error")) return out;
   try {
-    for (const d of await renderDiagnostics(out, env.importUrl)) out.diagnostics.push(hostDiagnostic(`package ${d.view.pkg.label}`, { code: d.code, severity: d.severity, message: d.message, fix: d.fix, file: d.view.module.replace(/^\.\//, "") }));
+    for (const d of await renderDiagnostics(out, env.importUrl)) out.diagnostics.push(listedDiagnostic(`package ${d.view.pkg.label}`, { code: d.code, severity: d.severity, message: d.message, fix: d.fix, file: d.view.module.replace(/^\.\//, "") }));
   } catch (e) { out.diagnostics.push(renderCheckThrew(e)); }
   return out;
 }
@@ -172,9 +160,9 @@ async function withRenderCheck(out, env) {
 /**
  * The diagnostic of a render check that threw as a whole: W010, kit/view's code for a check that threw, so it is the
  * render check's own and is replaced with it when a text built again is checked again (editor.js's diagnosticsAfter).
- * @param {unknown} e @returns {HostDiagnostic}
+ * @param {unknown} e @returns {ListedDiagnostic}
  */
-export const renderCheckThrew = (e) => hostDiagnostic("composition", { code: "W010", severity: "error", message: `no view could be checked: the render check threw: ${message(e)}`, fix: "this is a fault in the kit or the host, not in a view: report it with this message" });
+export const renderCheckThrew = (e) => listedDiagnostic("composition", { code: "W010", severity: "error", message: `no view could be checked: the render check threw: ${message(e)}`, fix: "this is a fault in the kit or the host, not in a view: report it with this message" });
 
 /** @param {unknown} e */
 const message = (e) => (e instanceof Error ? e.message : String(e));
@@ -210,7 +198,7 @@ async function fileFrom(out, file, env) {
   try { rewritten = rewriteWorkbenchFile(text, urls, path); } catch (e) { out.diagnostics.push(loadError("file", message(e))); return out; }
   if (rewritten.text === null) {
     // an import refused (K007) has its line; a handle tested (S301) its place, printed as the check's diagnostics are
-    out.diagnostics.push(...rewritten.diagnostics.map((/** @type {any} */ d) => hostDiagnostic("file", d.loc ? { ...d, fix: d.tip, text: formatDiagnostic(d) } : d)));
+    out.diagnostics.push(...rewritten.diagnostics.map((/** @type {any} */ d) => listedDiagnostic("file", d.loc ? { ...d, fix: d.tip, text: formatDiagnostic(d) } : d)));
     return out;
   }
   /** @type {any} */
@@ -299,7 +287,7 @@ export const runnable = (loaded) => !!loaded.composed && withoutRuntime(loaded).
 function finish(out) {
   out.runtimes = out.packages.map((p) => p.loaded.runtime).filter(Boolean);
   const missing = withoutRuntime(out);
-  if (missing.length) out.diagnostics.push(hostDiagnostic("composition", { code: "LOAD", severity: "warning", message: `package ${missing.join(", ")} has no runtime, so this is built and not run`, fix: "name a runtime module in the manifest's entry.runtime" }));
+  if (missing.length) out.diagnostics.push(listedDiagnostic("composition", { code: "LOAD", severity: "warning", message: `package ${missing.join(", ")} has no runtime, so this is built and not run`, fix: "name a runtime module in the manifest's entry.runtime" }));
   out.diagnostics.push(...uiDiagnostics(out));
   return out;
 }
@@ -397,7 +385,7 @@ export async function reloadText(loaded, text, env) {
   const pkg = loaded.packages.find((p) => p.name === program.package);
   if (!pkg) { out.diagnostics.push(loadError("editor", `package ${program.package} is not loaded`)); return out; }
   const rewritten = rewriteSpecifiers({ ...pkg.files, [program.example]: text }, (p) => /** @type {string} */ (pkg.urls.get(p)), env.urls.define);
-  if (rewritten.diagnostics.length) { out.diagnostics.push(...rewritten.diagnostics.map((d) => hostDiagnostic(`package ${pkg.label}`, d))); return out; }
+  if (rewritten.diagnostics.length) { out.diagnostics.push(...rewritten.diagnostics.map((d) => listedDiagnostic(`package ${pkg.label}`, d))); return out; }
   const mine = [...rewritten.modules].find((m) => m.path === program.example);
   if (!mine) { out.diagnostics.push(loadError("editor", `${program.example} is not a module of package ${pkg.name}`)); return out; }
   return withRenderCheck(await presetFrom(out, pkg, env.makeUrl(withScope(mine.text)), program.example, program.wirePage, env), env);

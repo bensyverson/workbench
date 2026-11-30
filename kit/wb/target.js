@@ -7,7 +7,7 @@ import { BadRequest } from "./read.js";
 /**
  * What a package target is made of: the folder as diagnostics name it, every file in it, and the example meant when
  * the target is one. `problems`: what the face could not read.
- * @typedef {{ package: { root: string, files: Record<string, string | Uint8Array> }, example?: string, problems?: import("../page/host/load.js").HostDiagnostic[] }} PackageSource
+ * @typedef {{ package: { root: string, files: Record<string, string | Uint8Array> }, example?: string, problems?: import("../core/types.js").ListedDiagnostic[] }} PackageSource
  */
 
 /** @param {PackageSource} source @param {import("../page/host/load.js").LoadEnv} env */

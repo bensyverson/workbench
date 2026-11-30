@@ -50,7 +50,7 @@ export function diagnostic(given, printed) {
  * A loader's file as one that opens from where the face runs: under its package's folder. A package's own diagnostic
  * names a path in the package; one made in a package's module while composing names it `<package>/<path>`, or, in a
  * preset of that package, by the path alone (kit/page/host's text-file.js). The Program's own text keeps its name.
- * @param {import("../page/host/load.js").HostDiagnostic} d @param {Record<string, string>} roots
+ * @param {import("../core/types.js").ListedDiagnostic} d @param {Record<string, string>} roots
  * @param {Pick<import("../page/host/load.js").Loaded, "packages" | "program" | "sourceName">} loaded
  * @returns {string | undefined}
  */
@@ -71,8 +71,8 @@ function fileOf(d, roots, loaded) {
 }
 
 /**
- * A loader's diagnostic (kit/page/host's HostDiagnostic), its file named under its package's folder.
- * @param {import("../page/host/load.js").HostDiagnostic} d @param {Record<string, string>} roots  each package's folder, by name
+ * A loader's diagnostic (kit/core's ListedDiagnostic), its file named under its package's folder.
+ * @param {import("../core/types.js").ListedDiagnostic} d @param {Record<string, string>} roots  each package's folder, by name
  * @param {Parameters<typeof fileOf>[2]} loaded
  * @returns {Diagnostic}
  */

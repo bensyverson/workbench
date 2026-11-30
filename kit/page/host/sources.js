@@ -8,9 +8,9 @@ import { readBundle, textOf, MANIFEST_PATH } from "../../package/index.js";
 import { withoutBom } from "../../package/content.js";
 import { isPackagePath } from "../../package/paths.js";
 import { parseModule } from "../../parse/module.js";
-import { hostDiagnostic } from "./load.js";
+import { listedDiagnostic } from "../../core/diagnostics.js";
 
-/** @typedef {import("./load.js").HostDiagnostic} HostDiagnostic */
+/** @import { ListedDiagnostic } from "../../core/types.js" */
 /** @typedef {Record<string, string | Uint8Array>} Files */
 
 /** A file's content as the host holds it: its bytes. @param {string} _path @param {ArrayBuffer} buffer @returns {Uint8Array} */
@@ -19,11 +19,11 @@ export const contentOf = (_path, buffer) => new Uint8Array(buffer);
 /**
  * A workbench file from its bytes, read as kit/package reads a module (`textOf`): bad UTF-8 is a diagnostic.
  * @param {string} path @param {string | Uint8Array} bytes
- * @returns {{ glue: { path: string, text: string } | null, diagnostics: HostDiagnostic[] }}
+ * @returns {{ glue: { path: string, text: string } | null, diagnostics: ListedDiagnostic[] }}
  */
 export function glueOf(path, bytes) {
   const text = textOf(bytes);
-  if (text === null) return { glue: null, diagnostics: [hostDiagnostic("file", { code: "LOAD", severity: "error", message: `${path} is not UTF-8 text` })] };
+  if (text === null) return { glue: null, diagnostics: [listedDiagnostic("file", { code: "LOAD", severity: "error", message: `${path} is not UTF-8 text` })] };
   return { glue: { path, text }, diagnostics: [] };
 }
 
@@ -56,14 +56,14 @@ export const labelOf = (url) => url.replace(/\/+$/, "").split("/").pop() ?? url;
  * Fetches `<dir>/wb-package.json`, then each file it lists. A file that cannot be had is a diagnostic and the package
  * is still returned, so kit/package then also reports it (K004).
  * @param {string} dir  an absolute URL @param {(url: string) => Promise<Response>} fetchFn
- * @returns {Promise<{ label: string, files: Files, diagnostics: HostDiagnostic[] }>}
+ * @returns {Promise<{ label: string, files: Files, diagnostics: ListedDiagnostic[] }>}
  */
 export async function fetchPackage(dir, fetchFn) {
   const label = labelOf(dir);
   const base = dir.replace(/\/+$/, "") + "/";
   /** @type {Files} */
   const files = {};
-  /** @type {HostDiagnostic[]} */
+  /** @type {ListedDiagnostic[]} */
   const diagnostics = [];
   /** @param {string} path */
   const get = async (path) => {
@@ -71,7 +71,7 @@ export async function fetchPackage(dir, fetchFn) {
       const r = await fetchFn(base + path);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       files[path] = contentOf(path, await r.arrayBuffer());
-    } catch (e) { diagnostics.push(hostDiagnostic(`package ${label}`, { code: "LOAD", severity: "error", message: `could not fetch ${base}${path}: ${e instanceof Error ? e.message : e}` })); }
+    } catch (e) { diagnostics.push(listedDiagnostic(`package ${label}`, { code: "LOAD", severity: "error", message: `could not fetch ${base}${path}: ${e instanceof Error ? e.message : e}` })); }
   };
   await get(MANIFEST_PATH);
   /** @type {string[]} */
@@ -84,21 +84,21 @@ export async function fetchPackage(dir, fetchFn) {
 
 /**
  * Fetches a workbench file's text. @param {string} url @param {(url: string) => Promise<Response>} fetchFn
- * @returns {Promise<{ glue: { path: string, text: string } | null, diagnostics: HostDiagnostic[] }>}
+ * @returns {Promise<{ glue: { path: string, text: string } | null, diagnostics: ListedDiagnostic[] }>}
  */
 export async function fetchGlue(url, fetchFn) {
   try {
     const r = await fetchFn(url);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return glueOf(labelOf(url), new Uint8Array(await r.arrayBuffer()));
-  } catch (e) { return { glue: null, diagnostics: [hostDiagnostic("file", { code: "LOAD", severity: "error", message: `could not fetch ${url}: ${e instanceof Error ? e.message : e}` })] }; }
+  } catch (e) { return { glue: null, diagnostics: [listedDiagnostic("file", { code: "LOAD", severity: "error", message: `could not fetch ${url}: ${e instanceof Error ? e.message : e}` })] }; }
 }
 
 /**
  * An uploaded folder's files grouped into packages (each folder holding a `wb-package.json`) and the workbench file: the
  * `.js` files outside every package, `workbench.js` when there are several.
  * @param {{ path: string, content: string | Uint8Array }[]} entries  paths as a folder picker gives them (`root/maze/wb-package.json`)
- * @returns {{ packages: Record<string, Files>, glue: { path: string, text: string } | null, glues: string[], diagnostics: HostDiagnostic[] }}
+ * @returns {{ packages: Record<string, Files>, glue: { path: string, text: string } | null, glues: string[], diagnostics: ListedDiagnostic[] }}
  */
 export function groupUpload(entries) {
   const live = entries.filter((e) => !e.path.split("/").some((s) => s.startsWith(".")));
@@ -121,11 +121,11 @@ export function groupUpload(entries) {
 /**
  * A bundle file's package: kit/package's `readBundle`, labeled by its manifest's name.
  * @param {string} text
- * @returns {{ label: string, files: Files | null, diagnostics: HostDiagnostic[] }}
+ * @returns {{ label: string, files: Files | null, diagnostics: ListedDiagnostic[] }}
  */
 export function packageFromBundle(text) {
   const r = readBundle(text);
-  if (!r.files) return { label: "bundle", files: null, diagnostics: r.diagnostics.map((d) => hostDiagnostic("bundle", d)) };
+  if (!r.files) return { label: "bundle", files: null, diagnostics: r.diagnostics.map((d) => listedDiagnostic("bundle", d)) };
   let label = "bundle";
   try { label = JSON.parse(textOf(r.files[MANIFEST_PATH] ?? "") ?? "").name ?? label; } catch { /* the load reports it */ }
   return { label, files: r.files, diagnostics: [] };

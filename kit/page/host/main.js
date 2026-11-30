@@ -2,13 +2,15 @@
 // decision is the kit's (kit/package, kit/define, kit/workbench, kit/run, kit/page) or in the modules beside this one.
 
 import { h, fill } from "./dom.js";
-import { loadWorkbench, loadPreset, loadPackagesOnly, hostDiagnostic, elementModuleUrl, runLoadedTests, packagesWithTests, reloadText, runnable } from "./load.js";
+import { loadWorkbench, loadPreset, loadPackagesOnly, elementModuleUrl, runLoadedTests, packagesWithTests, reloadText, runnable } from "./load.js";
 import { createSession } from "./session.js";
 import { createEditorPanel } from "./editor-panel.js";
 import { createInputDevices } from "./input-devices.js";
 import { dataFileOf } from "./pick-data.js";
 import { parseQuery, importedPackages, fetchPackage, fetchGlue, groupUpload, packageFromBundle, contentOf, glueOf } from "./sources.js";
-import { diagnosticsView, componentView, chart, controlForm } from "./views.js";
+import { listedDiagnostic } from "../../core/diagnostics.js";
+import { createDiagnosticsPanel } from "./diagnostics-panel.js";
+import { componentView, chart, controlForm } from "./views.js";
 import { createViewStage } from "./view-stage.js";
 import { placeLayout, showNothing, fillParams, fillControls } from "./run-panels.js";
 import { timeLabel } from "./status-time.js";
@@ -36,21 +38,21 @@ export function start({ importModule }) {
   const input = { packages: {}, glue: null };
   /** @type {Current | null} */
   let current = null;
-  /** @type {import("./load.js").HostDiagnostic[]} */
-  let hostProblems = [];
-  let lastPanels = 0, lastDiag = "";
+  let lastPanels = 0;
   /** The package tests' last run: shown as the Tests row under Presets, and as the "tests" diagnostics group. @type {{ running: boolean, progress: number, abort: AbortController | null, packages: Array<{ package: string, results: any[], diagnostics: any[] }> }} */
   let tests = { running: false, progress: 0, abort: null, packages: [] };
   /** The run a failed test opens: its log and seed, and the instant to pause at. @type {{ inputs: any[], seed: number, at: number } | null} */
   let opening = null;
 
+  const diagnostics = createDiagnosticsPanel({ $, load: () => current?.loaded.diagnostics, tests: () => tests.packages, status: () => current?.session?.page.status() });
+
   /** @param {string} message */
-  const problem = (message) => { hostProblems.push(hostDiagnostic("host", { code: "LOAD", severity: "error", message })); showDiagnostics(); };
+  const problem = (message) => { diagnostics.report([listedDiagnostic("host", { code: "LOAD", severity: "error", message })]); diagnostics.show(); };
   /** An input the run refused (a param edit outside its declaration: N008), listed with the others; the editors go back to the run's values. @param {Array<{ code: string, message: string }>} ds */
-  const refused = (ds) => { if (!ds.length) return; hostProblems.push(...ds.map((d) => hostDiagnostic("run", { ...d, severity: "error" }))); showDiagnostics(); if (current?.session) refreshParams(current.session); };
+  const refused = (ds) => { if (!ds.length) return; diagnostics.report(ds.map((d) => listedDiagnostic("run", { ...d, severity: "error" }))); diagnostics.show(); if (current?.session) refreshParams(current.session); };
   /** Refusals that keep their own severity (an H011 is a warning): the editor's and a custom element's. @param {string} source @param {Array<{ code: string, message: string, severity?: string, fix?: string }>} ds */
-  const listed = (source, ds) => { if (!ds.length) return; hostProblems.push(...ds.map((d) => hostDiagnostic(source, d))); showDiagnostics(); };
-  const editorPanel = createEditorPanel({ box: () => $("code"), listed, reload: (loaded, text) => reloadText(loaded, text, env), mount: (loaded) => mount(loaded), checked: () => { showDiagnostics(); redrawRun(); } });
+  const listed = (source, ds) => { if (!ds.length) return; diagnostics.report(ds.map((d) => listedDiagnostic(source, d))); diagnostics.show(); };
+  const editorPanel = createEditorPanel({ box: () => $("code"), listed, reload: (loaded, text) => reloadText(loaded, text, env), mount: (loaded) => mount(loaded), checked: () => { diagnostics.show(); redrawRun(); } });
   addEventListener("error", (e) => problem(`${e.message} (${e.filename}:${e.lineno})`));
   addEventListener("unhandledrejection", (e) => problem(`unhandled: ${e.reason instanceof Error ? e.reason.message : e.reason}`));
 
@@ -72,7 +74,7 @@ export function start({ importModule }) {
     fillTests(loaded);
     if (loaded.composed) await mount(loaded);
     else idle("did not build: see the diagnostics");
-    showDiagnostics();
+    diagnostics.show();
   }
   const loadGlue = () => input.glue
     ? run(() => loadWorkbench({ packages: input.packages, glue: input.glue ?? { path: "", text: "" } }, env))
@@ -108,7 +110,7 @@ export function start({ importModule }) {
       const r = await runLoadedTests(l, env, { signal: abort.signal, onProgress: (f) => { tests.progress = f; draw(); } });
       tests = { running: false, progress: 1, abort: null, packages: r };
       draw();
-      showDiagnostics();
+      diagnostics.show();
     }
   }
   /** Loads a failed test's example as a preset with the test's log as the run's inputs, paused at the failing instant. @param {import("./load.js").Loaded} _loaded @param {string} pkg @param {any} result @param {number} at */
@@ -122,7 +124,7 @@ export function start({ importModule }) {
   const exampleOf = (pkg, name) => (current?.loaded.packages.find((p) => p.name === pkg)?.loaded.tests ?? []).find((/** @type {any} */ t) => t.name === name)?.example ?? null;
 
   /** Nothing runs: nothing of an earlier run stays, and why. @param {string} why */
-  const idle = (why) => showNothing($, why, () => showDiagnostics());
+  const idle = (why) => showNothing($, why, () => diagnostics.show());
 
   // ---- the running page ----
   /** @param {import("./load.js").Loaded} loaded  one that built */
@@ -273,7 +275,7 @@ export function start({ importModule }) {
       why.textContent = text;
       if (follow) why.scrollTop = why.scrollHeight;
     }
-    showDiagnostics(snap);
+    diagnostics.show(snap.status);
   }
 
   /** A runs component needs its part for the sweep. @param {any} x @param {string} part */
@@ -294,23 +296,6 @@ export function start({ importModule }) {
     const dialect = c.loaded.composed.parts.find((/** @type {any} */ q) => q.name === name)?.dialect;
     const pkg = c.loaded.packages.find((q) => q.name === dialect);
     try { fill(box, h("pre", { class: "textview" }, pkg?.loaded.dialect.text(part.state))); } catch (e) { fill(box, h("pre", { class: "bad" }, `the text view threw: ${e instanceof Error ? e.message : e}`)); }
-  }
-
-  /** @param {import("./session.js").Snapshot} [snap] */
-  function showDiagnostics(snap) {
-    const c = current;
-    const status = snap?.status ?? c?.session?.page.status();
-    const run = (status?.diagnostics ?? []).map((/** @type {any} */ d) => hostDiagnostic("run", { ...d, text: `${d.code} ${d.part ? `${d.part} ` : ""}at T=${d.T}: ${d.message}` }));
-    const page = (status?.page ?? []).map((/** @type {any} */ d) => hostDiagnostic("page", { ...d, text: `${d.code} ${d.message}` }));
-    const halted = status?.halted ? [hostDiagnostic("page", { ...status.halted, text: `${status.halted.code} ${status.halted.message} (the frame loop stopped: press Resume)` })] : [];
-    const testDiagnostics = tests.packages.flatMap((p) => p.diagnostics).map((/** @type {any} */ d) => hostDiagnostic("tests", d));
-    const all = [...hostProblems, ...testDiagnostics, ...(c?.loaded.diagnostics ?? []), ...halted, ...page, ...run];
-    const key = JSON.stringify(all.map((d) => d.text));
-    if (key === lastDiag) return;
-    lastDiag = key;
-    $("diag-count").textContent = String(all.length);
-    $("diag-count").className = all.some((d) => d.severity === "error") ? "tag bad" : "tag";
-    fill($("diag"), diagnosticsView(all));
   }
 
   // ---- controls ----
@@ -335,7 +320,7 @@ export function start({ importModule }) {
     const files = /** @type {File[]} */ ([...e.target.files]);
     const entries = await Promise.all(files.map(async (f) => ({ path: f.webkitRelativePath || f.name, content: contentOf(f.webkitRelativePath || f.name, await f.arrayBuffer()) })));
     const g = groupUpload(entries);
-    hostProblems.push(...g.diagnostics);
+    diagnostics.report(g.diagnostics);
     input.packages = { ...input.packages, ...g.packages };
     if (g.glue) input.glue = g.glue;
     else if (g.glues.length > 1) problem(`the folder holds several workbench files (${g.glues.join(", ")}) and none is workbench.js: pick one with Workbench file`);
@@ -345,7 +330,7 @@ export function start({ importModule }) {
     for (const f of /** @type {File[]} */ ([...e.target.files])) {
       const b = packageFromBundle(await f.text());
       if (b.files) input.packages = { ...input.packages, [b.label]: b.files };
-      else { hostProblems.push(...b.diagnostics); }
+      else diagnostics.report(b.diagnostics);
     }
     await loadGlue();
   };
@@ -353,8 +338,8 @@ export function start({ importModule }) {
     const f = /** @type {File | undefined} */ (e.target.files?.[0]);
     if (!f) return;
     const g = glueOf(f.name, new Uint8Array(await f.arrayBuffer()));
-    hostProblems.push(...g.diagnostics);
-    if (g.glue) { input.glue = g.glue; await loadGlue(); } else showDiagnostics();
+    diagnostics.report(g.diagnostics);
+    if (g.glue) { input.glue = g.glue; await loadGlue(); } else diagnostics.show();
   };
 
   // ---- the URL ----
@@ -363,17 +348,17 @@ export function start({ importModule }) {
     if (q.workbench) {
       const url = new URL(q.workbench, location.href).href;
       const g = await fetchGlue(url, fresh);
-      hostProblems.push(...g.diagnostics);
+      diagnostics.report(g.diagnostics);
       input.glue = g.glue;
       const dirs = q.packages.length ? q.packages.map((p) => new URL(p, location.href).href) : g.glue ? importedPackages(g.glue.text).map((n) => new URL(`${n}/`, url).href) : [];
-      for (const dir of dirs) { const p = await fetchPackage(dir, fresh); hostProblems.push(...p.diagnostics); input.packages[p.label] = p.files; }
+      for (const dir of dirs) { const p = await fetchPackage(dir, fresh); diagnostics.report(p.diagnostics); input.packages[p.label] = p.files; }
     } else if (q.packages.length) {
-      for (const d of q.packages) { const dir = new URL(d, location.href).href; const p = await fetchPackage(dir, fresh); hostProblems.push(...p.diagnostics); input.packages[p.label] = p.files; }
+      for (const d of q.packages) { const dir = new URL(d, location.href).href; const p = await fetchPackage(dir, fresh); diagnostics.report(p.diagnostics); input.packages[p.label] = p.files; }
     }
     if (q.preset && input.packages) {
       const [pkg, ...rest] = q.preset.split("/");
       await run(() => loadPreset({ packages: input.packages, package: pkg, example: rest.join("/") }, env));
     } else if (q.workbench || q.packages.length) await loadGlue();
-    else { $("status").textContent = "load a workbench: ?workbench=<file>&packages=<dirs>, or upload"; showDiagnostics(); }
+    else { $("status").textContent = "load a workbench: ?workbench=<file>&packages=<dirs>, or upload"; diagnostics.show(); }
   })();
 }

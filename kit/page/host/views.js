@@ -3,8 +3,6 @@
 import { h } from "./dom.js";
 import { vectorWidget, pointsWidget, pickWidget } from "./widgets.js";
 
-/** @typedef {import("./load.js").HostDiagnostic} HostDiagnostic */
-
 /**
  * Every diagnostic, grouped by where it came from, errors first within a group.
  * @param {{ source: string, severity: string, code: string, text: string }[]} list
