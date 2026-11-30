@@ -3939,3 +3939,5 @@
 {"v":1,"rep":"OddpJO","seq":3939,"ts":1796070511828,"actor":"claude","type":"found_in_set","task":"7E5pJe","data":{"task_id":"7E5pJe","source_id":"F6ChOu"}}
 {"v":1,"rep":"OddpJO","seq":3940,"ts":1796070511857,"actor":"claude","type":"created","task":"IthQ6o","data":{"short_id":"IthQ6o","parent_id":"tq0SrZ","title":"wb check may list one W009 twice when the message says 'at 2/125'","description":"SUSPECTED. kit/wb/views.js sameFault only normalizes 'T = '. Seen with a panel; not tried with a render view.","sort_key":"V00041"}}
 {"v":1,"rep":"OddpJO","seq":3941,"ts":1796070511867,"actor":"claude","type":"found_in_set","task":"IthQ6o","data":{"task_id":"IthQ6o","source_id":"F6ChOu"}}
+{"v":1,"rep":"OddpJO","seq":3942,"ts":1796070545889,"actor":"claude","type":"labeled","task":"F6ChOu","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":3943,"ts":1796070545894,"actor":"claude","type":"labeled","task":"sUDgPM","data":{"names":["reviewed"],"existing":[]}}
