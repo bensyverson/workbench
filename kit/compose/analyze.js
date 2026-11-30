@@ -75,11 +75,12 @@ export function analyze(name, start, given, options) {
     if (first) { add(c.at, "S101", `two parts are named '${part.name}' (${first.dialectName} at line ${first.at.loc.start.line}, and this ${part.dialectName}); a part's name is its address, unique in the composition`, `rename one: ${part.dialectName}("${part.name}2")`, { from: partSide(first), to: partSide(part) }); broken.add(part); continue; }
     byName.set(part.name, part);
   }
-  buildParts();
+  const { seen, held } = buildParts();
 
   /**
    * Each part, built and lowered by its own Grammar exactly as if it stood alone. A part another part holds is built
-   * once, before its holder, which then takes it as built (kit/define's held.js).
+   * once, before its holder, which then takes it as built (kit/define's held.js). Gives each Program's analysis, and
+   * every Program a part holds.
    */
   function buildParts() {
     /** @type {Map<any, { failed: boolean, units: any[] } | null>} */
@@ -98,6 +99,7 @@ export function analyze(name, start, given, options) {
       if (part && byName.get(part.name) === part) buildPart(part, seen, held.has(program));
     };
     for (const p of parts.values()) visit(p.program);
+    return { seen, held };
   }
 
   /**
@@ -543,9 +545,15 @@ export function analyze(name, start, given, options) {
     show: live ? live.name : null,
     ...(layout ? { layout } : {}),
   };
-  // the parts' records were built together: a call one glue helper makes for two parts is at one place in both
+  // one file's code made the parts and the Programs they hold: a call one helper makes for two of them is at one place
+  // in both. Each Program once: a held one that is a part is counted by its part's record
   const built = record.parts.map((p) => p.record).filter((r) => r && Object.keys(r).length);
-  for (const r of built) BUILT_WITH.set(r, built);
+  const heldOnly = [...held].filter((program) => !parts.has(program)).flatMap((program) => {
+    const analyzed = seen.get(program);
+    return analyzed && !analyzed.failed ? [program.built(analyzed.units)] : [];
+  });
+  const together = [...built, ...heldOnly];
+  for (const r of built) BUILT_WITH.set(r, together);
   /** @param {Record<string, unknown>} o */
   const values = (o) => Object.entries(o).map(([k, v]) => `${k} = ${printValue(/** @type {any} */ (v))}`).join(", ");
   const plan = wires.filter((w) => w.ok).map((w) => `${handleText(w.from)} → ${handleText(w.to)}: ${w.convert.map((c) => c.text).join("; ") || "unchanged"}${w.dropped.length ? `; drops ${w.dropped.join(", ")}` : ""}${Object.keys(w.fill).length ? `; fills ${values(w.fill)}` : ""}${Object.keys(w.set).length ? `; sets ${values(w.set)}` : ""}${w.into === "param" ? "; sets the param between instants" : ""}${w.delay ? "; delayed" : ""}${w.overflow ? `; overflow ${w.overflow}` : ""}`);

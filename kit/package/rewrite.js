@@ -6,6 +6,37 @@ import { diag } from "./codes.js";
 import { scanImports, KIT_SPECIFIER } from "./imports.js";
 import { isModulePath } from "./paths.js";
 import { textOf } from "./content.js";
+import { parseModule } from "../parse/module.js";
+
+/** The characters that end a line, as an engine's stack counts lines. */
+const BREAKS = /[\n\r\u2028\u2029]/g;
+const NOT_BREAKS = /[^\n\r\u2028\u2029]/g;
+
+/**
+ * A module's text with each import's specifier replaced and every other piece of its code at the author's line and
+ * column: a stack names a builder call by its place, and write-back looks for it there in the author's text. Code
+ * after a specifier on its line would be moved along by the URL, so then the imports and re-exports (hoisted: only
+ * their order counts) are each left as `;` and blanks, and made after the text.
+ * @param {string} text  a module that parses
+ * @param {Array<{ start: number, end: number, url: string }>} specifiers  each specifier's offsets inside its quotes
+ */
+export function replaceSpecifiers(text, specifiers) {
+  const last = [...specifiers].sort((a, b) => b.start - a.start);
+  /** The text from `from` to `to` with the specifiers in it replaced. @param {number} from @param {number} to */
+  const replaced = (from, to) => last.filter((s) => s.start >= from && s.end <= to).reduce((out, s) => out.slice(0, s.start - from) + s.url + out.slice(s.end - from), text.slice(from, to));
+  const body = /** @type {any} */ (parseModule(text)).body;
+  const declarations = body.filter((/** @type {any} */ s) => s.source);
+  const code = body.filter((/** @type {any} */ s) => !s.source && s.type !== "EmptyStatement");
+  const moves = declarations.some((/** @type {any} */ d) => {
+    BREAKS.lastIndex = d.source.end;
+    const lineEnd = BREAKS.exec(text)?.index ?? text.length;
+    return code.some((/** @type {any} */ s) => s.start >= d.end && s.start < lineEnd);
+  });
+  if (!moves) return replaced(0, text.length);
+  let out = text;
+  for (const d of [...declarations].reverse()) out = `${out.slice(0, d.start)};${out.slice(d.start + 1, d.end).replace(NOT_BREAKS, " ")}${out.slice(d.end)}`;
+  return `${out}\n;${declarations.map((/** @type {any} */ d) => replaced(d.start, d.end)).join("\n")}`;
+}
 
 /**
  * The package's .js files as modules in dependency order. `modules` is a generator: for each file it calls
@@ -49,13 +80,10 @@ export function rewriteSpecifiers(files, urlFor, kitUrl) {
     diagnostics,
     modules: (function* () {
       for (const path of order) {
-        let text = textOf(files[path]) ?? "";
+        const text = textOf(files[path]) ?? "";
         const imports = /** @type {NonNullable<ReturnType<typeof scans.get>>} */ (scans.get(path)).imports;
-        for (const i of [...imports].sort((a, b) => b.start - a.start)) {
-          const url = i.resolved === KIT_SPECIFIER ? kitUrl : urlFor(/** @type {string} */ (i.resolved));
-          text = text.slice(0, i.start) + url + text.slice(i.end);
-        }
-        yield { path, text };
+        const specifiers = imports.map((i) => ({ start: i.start, end: i.end, url: i.resolved === KIT_SPECIFIER ? kitUrl : urlFor(/** @type {string} */ (i.resolved)) }));
+        yield { path, text: specifiers.length ? replaceSpecifiers(text, specifiers) : text };
       }
     })(),
   };

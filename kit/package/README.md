@@ -93,6 +93,8 @@ const { modules, diagnostics } = rewriteSpecifiers(files, (p) => urls.get(p), ki
 for (const { path, text } of modules) urls.set(path, URL.createObjectURL(new Blob([text], { type: "text/javascript" })));
 ```
 
+**Code keeps its line and column** (`replaceSpecifiers`, which kit/compose's `rewriteGlue` uses too): a stack names a builder call by its place, and write-back looks for it there in the author's text. A URL is longer than its specifier, so when code follows one on its line, the module's imports and re-exports are each left as `;` and blanks and made after the text, in their order (they are hoisted, so only the order counts).
+
 An import cycle is K009 (no order of blobs can resolve it; it names the cycle), and so is any import `scanImports` refuses (K007); `modules` is then empty. Non-`.js` files are the host's. Creating the blobs is the host's too, which keeps this a pure function that Node tests.
 
 ## Tests

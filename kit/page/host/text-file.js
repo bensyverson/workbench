@@ -17,11 +17,26 @@ export function moduleNamed(loaded, url) {
 }
 
 /**
- * A diagnostic's file as the page lists it: the text's name for the text's own module and for a diagnostic with no
- * file, a package module's name (moduleNamed), else the file as it came.
+ * Whether a diagnostic's file is a module of the workbench: the text (by a URL it was imported from, or its name), or
+ * a package's. None given counts as one. The empty file is a stack that gave no place, and any other URL is the
+ * host's or the engine's: WebKit drops the frame of a concise arrow's last call, which then is placed in its caller's.
+ * @param {Pick<Loaded, "packages" | "program" | "sourceName" | "textUrls">} loaded @param {unknown} file
+ */
+const ofWorkbench = (loaded, file) => file === undefined || file === loaded.sourceName || loaded.textUrls.has(String(file)) || moduleNamed(loaded, file) !== undefined;
+
+/**
+ * A diagnostic's file as the page lists it: a package module's name (moduleNamed), else the text's name.
  * @param {Pick<Loaded, "packages" | "program" | "sourceName" | "textUrls">} loaded @param {unknown} file @returns {string}
  */
-export const listedFile = (loaded, file) => (!file || loaded.textUrls.has(String(file)) ? loaded.sourceName : moduleNamed(loaded, file) ?? String(file));
+export const listedFile = (loaded, file) => moduleNamed(loaded, file) ?? loaded.sourceName;
+
+/**
+ * A diagnostic placed as the page lists it: its file named (listedFile), and its line kept only when its file is a
+ * module of the workbench, since another file's line names nothing in the text.
+ * @template {{ file?: unknown, loc?: unknown, line?: unknown }} D
+ * @param {Pick<Loaded, "packages" | "program" | "sourceName" | "textUrls">} loaded @param {D} d
+ */
+export const listedAt = (loaded, d) => ({ ...d, file: listedFile(loaded, d.file), ...(ofWorkbench(loaded, d.file) ? {} : { loc: undefined, line: undefined }) });
 
 /**
  * The file a load's text is: kit/page's write-back writes the calls made in it and no other.

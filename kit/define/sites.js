@@ -23,8 +23,9 @@ export const GRAMMARS = new WeakMap();
  */
 export const REPLACED = new WeakMap();
 /**
- * The records built together with each record, as one composition's parts (kit/compose sets it): a glue helper that
- * makes two parts makes both parts' calls at one place, so siteOf counts the calls at a place across all of them.
+ * The records built together with each record, one for each Program its file made: a composition's parts and the
+ * Programs they hold (kit/compose sets it), or a file's returned Program and the ones it holds (`run`). A helper that
+ * makes two of them makes both's calls at one place, so siteOf counts the calls at a place across all of them.
  * @type {WeakMap<object, object[]>}
  */
 export const BUILT_WITH = new WeakMap();
@@ -56,7 +57,7 @@ export function parseAddress(address) {
  * (`min`, `max`, `above`, `below`, `whole` of a number shape, found through a `oneOf` by the branch the value took and
  * through a shape name), and how many calls the record holds at that one place, with the records
  * of the composition it was built in (more than one: a call in a loop or a helper called twice, also one that makes
- * two parts, whose argument is not one value). A param's site is its declaration's
+ * two parts, or a part and a held Program, whose argument is not one value). A param's site is its declaration's
  * call, with the param's own bounds, its `value` the path. `slot` is the call's slot (the method the text calls), and
  * `source` the value the text held there when the record was built: `value`, unless the record is a preview built
  * with that argument overridden (`run(fn, { args })`) or a param's value (`run(fn, { values })`), whose text still holds the

@@ -22,6 +22,16 @@ test("rewriteGlue puts each import's URL where its specifier was, and leaves the
   assert.equal(r.text, 'import { compose } from "blob:compose";\nimport { maze } from "blob:maze";\nexport default ($) => compose("x");\n');
 });
 
+test("rewriteGlue keeps the line and column of code on an import's line", () => {
+  const text = 'import { compose } from "kit/compose";\nimport { maze } from "maze"; const here = 1;\nexport default ($) => compose("x");\n';
+  const r = rewriteGlue(text, URLS, "workbench.js");
+  const lines = /** @type {string} */ (r.text).split("\n");
+  assert.equal(lines[1].indexOf("const here"), text.split("\n")[1].indexOf("const here"));
+  assert.equal(lines[2], text.split("\n")[2]);
+  assert.match(/** @type {string} */ (r.text), /import \{ maze \} from "blob:maze";/);
+  assert.match(/** @type {string} */ (r.text), /import \{ compose \} from "blob:compose";/);
+});
+
 test("rewriteGlue refuses what scanGlue refuses (an import of anything else: K007; a tested handle: S301), with no text", () => {
   const other = rewriteGlue('import { x } from "./helpers.js";\nexport default () => 0;\n', URLS, "workbench.js");
   assert.equal(other.text, null);

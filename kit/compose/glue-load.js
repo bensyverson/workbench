@@ -5,6 +5,7 @@
 // never `undefined`.
 
 import { scanGlue, GLUE_SPECIFIERS } from "./glue.js";
+import { replaceSpecifiers } from "../package/rewrite.js";
 import { isComposition, partsOf } from "./compose.js";
 import { programOf } from "../define/grammar.js";
 import { overridesOf, withOverrides, settleOverrides } from "../define/sites.js";
@@ -21,7 +22,8 @@ const SHAPE = 'export default ($) => compose("name").part(…)…';
 const KIT_CODE = /^[A-Z]\d{3}$/;
 
 /**
- * A glue's text with each import's specifier replaced by its module's URL: `urls` maps `kit/compose`, `kit/define`
+ * A glue's text with each import's specifier replaced by its module's URL (kit/package's `replaceSpecifiers`: code
+ * keeps its line and column): `urls` maps `kit/compose`, `kit/define`
  * and each package's name to a URL (a package's is its Grammar entry's). What `scanGlue` refuses comes back as
  * diagnostics with no text. Throws when `urls` lacks a name the glue may import: the host's mistake.
  * @param {string} text @param {Record<string, string>} urls @param {string} [path]
@@ -31,14 +33,13 @@ export function rewriteGlue(text, urls, path = "workbench.js") {
   const packages = Object.keys(urls).filter((n) => !GLUE_SPECIFIERS.includes(n));
   const scanned = scanGlue(text, packages, path);
   if (scanned.diagnostics.length) return { text: null, diagnostics: /** @type {GlueLoadDiagnostic[]} */ (scanned.diagnostics) };
-  let out = text;
-  for (const i of [...scanned.imports].sort((a, b) => b.start - a.start)) {
+  const specifiers = scanned.imports.map((i) => {
     const name = i.resolved ?? i.specifier;
     const url = Object.hasOwn(urls, name) ? urls[name] : undefined;
     if (typeof url !== "string") throw new TypeError(`rewriteGlue: no URL for '${name}' (${path}:${i.line}); urls maps kit/compose, kit/define and each package's name to its module`);
-    out = out.slice(0, i.start) + url + out.slice(i.end);
-  }
-  return { text: out, diagnostics: [] };
+    return { start: i.start, end: i.end, url };
+  });
+  return { text: specifiers.length ? replaceSpecifiers(text, specifiers) : text, diagnostics: [] };
 }
 
 /**

@@ -10,7 +10,7 @@ import { examplePreset, runTests } from "../index.js";
 import { loadPackage, rewriteSpecifiers, checkManifest, textOf, elementModulePath, MANIFEST_PATH } from "../../package/index.js";
 import { isDotPath } from "../../package/paths.js";
 import { renderDiagnostics } from "./view-check.js";
-import { moduleNamed, listedFile } from "./text-file.js";
+import { listedAt } from "./text-file.js";
 
 /**
  * One diagnostic of any source, as the page lists it. `text` is the kit's printed form where it has one.
@@ -116,8 +116,8 @@ async function loadPackages(packages, env) {
  */
 function checkAndBuild(out, composition, options) {
   const base = (/** @type {any[]} */ list) => list.map((d) => {
-    const file = listedFile(out, d.file);
-    return hostDiagnostic("composition", { ...d, file, text: formatDiagnostic({ ...d, file }) });
+    const at = listedAt(out, d);
+    return hostDiagnostic("composition", { ...at, text: formatDiagnostic(at) });
   });
   const found = base(composition.check(options));
   out.diagnostics.push(...found);
@@ -328,8 +328,8 @@ async function presetFrom(out, pkg, url, example, wirePage, env) {
   // its declared Controls wired by name to the inputs they play (declared Controls, 2026-11-27)
   const preset = examplePreset(pkg.name, mod.default, build, { ui: pkg.loaded.ui ?? null, wirePage: input.wirePage });
   // a builder's diagnostic carries its fix as `tip`, which is listed as compose lists a part's; one made in another
-  // module (a library's function) names that module, whose line its `loc` is
-  if (!preset.composition) { out.diagnostics.push(...preset.diagnostics.map((/** @type {any} */ d) => hostDiagnostic("preset", { ...d, fix: d.tip || d.fix, file: out.textUrls.has(d.file) ? input.example : moduleNamed(out, d.file) ?? input.example }))); return out; }
+  // module (a library's function) names that module, whose line its `loc` is; one placed in no module has no line
+  if (!preset.composition) { out.diagnostics.push(...preset.diagnostics.map((/** @type {any} */ d) => hostDiagnostic("preset", listedAt(out, { ...d, fix: d.tip || d.fix })))); return out; }
   out.rebuild = preset.build;
   finish(out, preset.composition, build);
   return out;

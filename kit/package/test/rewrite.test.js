@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rewriteSpecifiers } from "../index.js";
+import { parseModule } from "../../parse/module.js";
 
 const KIT = "blob:kit";
 /** Drives the generator the way a host does: creates a "blob" after each module, answers urlFor from them. */
@@ -68,4 +69,29 @@ test("an import the package may not make is K007 and yields no modules", () => {
 test("the order is deterministic: sorted by path among independent files", () => {
   const { out } = run({ "z.js": `export {};`, "a.js": `export {};`, "m.js": `export {};` });
   assert.deepEqual(out.map((m) => m.path), ["a.js", "m.js", "z.js"]);
+});
+
+/** The line and column of `needle` in `text`, as an engine's stack counts them. */
+const placeOf = (/** @type {string} */ text, /** @type {string} */ needle) => {
+  const lines = text.slice(0, text.indexOf(needle)).split(/\r\n|[\n\r\u2028\u2029]/);
+  return [lines.length, /** @type {string} */ (lines.at(-1)).length];
+};
+const LONG = `blob:http://localhost:8000/${"0".repeat(36)}`;
+
+test("code on an import's last line keeps its line and column, and every import is still made, in order", () => {
+  const cases = {
+    "after one import": `import { n } from "./n.js"; const here = n;\n`,
+    "after two on one line": `import "./o.js"; import { n } from "./n.js"; const here = n;\n`,
+    "after a multi-line import": `import "./o.js";\nimport {\n  n,\n} from "./n.js"; const here = n;\n`,
+    "with no semicolons": `const a = 1\nimport { n } from "./n.js"\n;[a].forEach(() => {})\nimport "./o.js"; const here = n // the end`,
+    "after a re-export": `export * from "./o.js"; const here = 1; import { n } from "./n.js";\n`,
+  };
+  for (const [label, source] of Object.entries(cases)) {
+    const r = rewriteSpecifiers({ "a.js": source, "n.js": `export const n = 1;`, "o.js": `export {};` }, () => LONG, KIT);
+    const out = /** @type {string} */ ([...r.modules].find((m) => m.path === "a.js")?.text);
+    assert.deepEqual(placeOf(out, "const here"), placeOf(source, "const here"), label);
+    assert.doesNotMatch(out, /\.\/[no]\.js/, label);
+    const froms = (/** @type {string} */ t) => /** @type {any} */ (parseModule(t)).body.flatMap((/** @type {any} */ s) => (s.source ? [`${s.type} ${s.source.value}`] : []));
+    assert.deepEqual(froms(out), froms(source).map((/** @type {string} */ x) => x.replace(/\.\/[no]\.js/, LONG)), label);
+  }
 });
