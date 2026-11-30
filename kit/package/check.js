@@ -32,7 +32,7 @@ export async function checkPackage(allFiles, { kitVersion }) {
     if (!Object.hasOwn(files, p)) diagnostics.push(diag("K004", `${p} is listed in ${MANIFEST_PATH} but the package does not hold it`, `add the file, or run node scripts/pkg/hash.js <dir> to rewrite "files"`, p));
     else {
       const h = await hashText(files[p]);
-      if (h !== manifest.files[p]) diagnostics.push(diag("K006", `${p} does not match its hash in ${MANIFEST_PATH} (the file is ${h}, the manifest says ${manifest.files[p]})`, `the file changed after the package was hashed: get a fresh copy of the package, or, as its author, rehash it`, p));
+      if (h !== manifest.files[p]) diagnostics.push(diag("K006", `${p} does not match its hash in ${MANIFEST_PATH} (the file is ${h}, the manifest says ${manifest.files[p]})`, `the file changed after the package was hashed: get a fresh copy of the package, or, as its author, rehash it: node scripts/pkg/hash.js <dir>`, p));
     }
   }
   const paths = Object.keys(files).filter((p) => p !== MANIFEST_PATH).sort();

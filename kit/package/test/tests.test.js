@@ -47,6 +47,15 @@ test("a test's example is one of the manifest's examples: not a refusal, not ano
   assert.deepEqual(codes(edited((t) => { t.example = "examples/02.js"; })), []);
 });
 
+test("a name that is there and malformed is not called missing", () => {
+  says(edited((t) => { delete t.name; }), /"name" is required: lowercase words and digits joined by hyphens/);
+  for (const [name, shown] of [["Lists And Clears", '"Lists And Clears"'], ["", '""'], [3, "3"]]) {
+    const found = edited((t) => { t.name = name; });
+    says(found, new RegExp(`"name" ${shown} is not lowercase words and digits joined by hyphens`));
+    assert.doesNotMatch(JSON.stringify(found), /is required/);
+  }
+});
+
 test("a package with tests names a runtime: only a runtime runs", () => {
   const m = good(); delete m.entry.runtime; m.files = Object.fromEntries(Object.entries(m.files).filter(([p]) => p !== "tiles.runtime.js"));
   says(m, /runtime/);

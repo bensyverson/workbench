@@ -48,7 +48,7 @@ export function testsShape(tests, manifest) {
     /** @param {string} message @param {string} [fix] */
     const bad = (message, fix = "see the manifest's Tests section in kit/package/README.md") => out.push({ message: `test ${name}: ${message}`, fix });
     for (const k of Object.keys(t)) if (!TEST_KEYS.includes(k)) bad(`unknown key "${k}"`, `a test has ${TEST_KEYS.join(", ")}`);
-    if (typeof t.name !== "string" || !NAME.test(t.name)) bad(`"name" is required: lowercase words and digits joined by hyphens, such as "<input>-<does-what>"`, `write "name": "<input>-<does-what>"`);
+    if (typeof t.name !== "string" || !NAME.test(t.name)) bad(`"name" ${t.name === undefined ? "is required:" : `${JSON.stringify(t.name)} is not`} lowercase words and digits joined by hyphens, such as "<input>-<does-what>"`, `write "name": "<input>-<does-what>"`);
     else if (seen.has(t.name)) bad(`two tests are named "${t.name}"`, "give each test its own name; every failure names it");
     else seen.add(t.name);
     if (typeof t.example !== "string" || !examples.includes(t.example)) bad(`"example" ${JSON.stringify(t.example)} is not one of the manifest's examples (${examples.join(", ") || "none"})${refusals.includes(t.example) ? "; a refusal is not run" : ""}`, `name one of "examples"`);

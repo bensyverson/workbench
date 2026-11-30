@@ -50,7 +50,9 @@ The types are in [`panel.d.ts`](panel.d.ts). `solve` and `inspect` throw a `Type
 
 **`send`** is one of `{ control: "<input>", value: <record> }`, `{ param: "<param>", value: <value> }`, `{ edit: "arg.<address>" | "param.<name>", value: <value> }`: the targets a view element's `wb-control`, `wb-param` and `wb-edit` take. A slider's leaves the value out (`{ param }`, `{ edit }`, or `{ control, field?, value? }`, `value` holding the record's other fields). Only the shape is checked here.
 
-**Pieces** ([`pieces.js`](pieces.js), which imports nothing, so a copy in a package's file works): `ui.piece.heading(<title>, { note })`, `badge(<word>, { tone })`, `field(<label>, <value or node>, <the row's props>)`, `empty(<message>)`, `list(<items>, <item to node>, { empty, gap })`, `table(<columns>, <items>, <item to { cells, …the gridRow's props }>, { empty })`, a column being `{ label, width, align?, maxLines? }`. `list` and `table` scroll, which takes a height on every box around them.
+**Pieces** ([`pieces.js`](pieces.js), which imports nothing, so a copy in a package's file works): `ui.piece.heading(<title>, { note })`, `badge(<word>, { tone })`, `field(<label>, <value or node>, <the row's props>)`, `empty(<message>)`, `list(<items>, <item to node>, { empty, gap })`, `table(<columns>, <items>, <item to { cells, …the gridRow's props }>, { empty })`, a column being `{ label, width, align?, maxLines? }`. `list` and `table` scroll, which takes a height on every box around them. A heading's `note` that is `""` is no note. A column's `align` and `maxLines` apply to a cell given as a string, a number or a bool: a node is placed as it is.
+
+A `tone` (a button's, a meter's, a badge's) is `accent`, `good`, `warn` or `bad`; leave the prop out for none.
 
 ## What a page must do with a solved box
 

@@ -7,6 +7,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defineUI, DefinitionError, UI_CODES, CONTROL_KINDS } from "../index.js";
 import * as define from "../index.js";
+import { readFileSync } from "node:fs";
+import { controlSeam, KIND_KEYS } from "../ui/controls.js";
 import { synth } from "../fixtures/controls-dialects.js";
 
 /** @param {unknown} decl @param {any} [builder] */
@@ -205,7 +207,19 @@ test("U017's fix for a missing key gives the key's shape in placeholders and poi
   const [d] = refused(one("pads", { kind: "buttons" }));
   assert.equal(d.code, "U017");
   assert.match(d.tip, /buttons: \["<button>", …\]/);
-  assert.match(d.tip, /"The kinds"/);
+  assert.match(d.tip, /kit\/API\.md, "Controls"/);
   const [v] = refused(one("volume", { kind: "number", min: 0, max: 1 }));
   assert.match(v.tip, /value: <value>/);
+});
+
+test("kit/API.md's table of the kinds has each kind's keys and every field of its record", () => {
+  const api = readFileSync(new URL("../../API.md", import.meta.url), "utf8").split("\n");
+  for (const kind of CONTROL_KINDS) {
+    const row = api.find((line) => line.startsWith(`| \`${kind}\` |`));
+    assert.ok(row, `kit/API.md has a row for ${kind}`);
+    const [, keys, record] = row.split(/(?<!\\)\|/).slice(1);
+    for (const key of [...KIND_KEYS[kind].req, ...KIND_KEYS[kind].opt]) assert.match(keys, new RegExp(`\\b${key}\\b`), `${kind}: ${key}`);
+    const decl = { kind, options: ["a"], buttons: ["b"], max: 4, dims: 2, carry: {} };
+    for (const [, field] of controlSeam(decl).matchAll(/(\w+): /g)) if (kind !== "buttons") assert.match(record, new RegExp(`\\b${field}:`), `${kind}: ${field}`);
+  }
 });

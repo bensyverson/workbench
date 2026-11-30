@@ -54,13 +54,14 @@ test("the fixture builds: its layout is the glue's, and the page lists no diagno
   assert.deepEqual(b.session.page.status().page, [], "a layout is something to show");
 });
 
-test("a view's snapshot has the draft's shape: T, state, params, outputs, reads, grips, frame and status, frozen", async () => {
+test("a view's snapshot has the draft's shape: T, state, params, ranges, outputs, reads, grips, frame and status, frozen", async () => {
   const b = await fixture();
   const snap = b.session.viewSnapshot("plot", "field");
-  assert.deepEqual(Object.keys(snap), ["T", "state", "params", "outputs", "reads", "grips", "frame", "status"]);
+  assert.deepEqual(Object.keys(snap), ["T", "state", "params", "ranges", "outputs", "reads", "grips", "frame", "status"]);
   assert.equal(snap.T, b.session.page.run.seconds);
   assert.equal(snap.state, b.session.page.run.state("plot"), "the part's committed state itself");
   assert.deepEqual(snap.params, {});
+  assert.deepEqual(snap.ranges, {});
   assert.deepEqual(snap.outputs, { poked: 0 });
   assert.deepEqual(snap.reads, { count: 2, widest: 10 });
   assert.deepEqual(snap.grips, [

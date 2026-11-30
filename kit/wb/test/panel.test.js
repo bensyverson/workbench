@@ -115,3 +115,11 @@ test("preview says once what is wrong on the first snapshot itself", async () =>
   assert.deepEqual(previewed.states[0].diagnostics.map((d) => d.code), ["G004"]);
   assert.equal(previewExit(previewed), 1);
 });
+
+test("preview of a first snapshot gives the layout the declared ranges", async () => {
+  const text = `export function layout({ ranges }, ui) { return ui.text("tilt " + ranges.tilt.min + " to " + ranges.tilt.max); }\n`;
+  const panel = await board((pins) => withPanel(pins, { ui: "pins.ui.js", text }), (t) => t.replace('board.view.panel, "controls"', 'board.view.panel, board.view.list, "controls"'));
+  const previewed = await preview(panel, { view: "board.view.list" }, ENV);
+  assert.match(formatPreview(previewed), /tilt -40 to 40/);
+  assert.equal(previewExit(previewed), 0);
+});

@@ -121,3 +121,14 @@ test("S405: a panel cannot be stacked, and the fix says where it goes instead", 
   assert.match(d.message, /log\.view\.list is stacked and is a panel/);
   assert.match(d.fix, /beside the stack/);
 });
+
+test("W009 for a Control no wire carries to the part names the wire, in a panel and in a render view", async () => {
+  const button = panel('ui.button("hard", { send: { control: "mode", value: { value: "hard" } } })');
+  const { loaded } = await board(button, (t) => t.replace(".wire(page.out.mode, board.in.mode)\n", ""));
+  const refused = loaded.diagnostics.filter((d) => d.code === "W009");
+  assert.deepEqual(refused.map((d) => d.message.split(/[ :]/)[0]).sort(), ["board.view.list's", "board.view.panel"]);
+  for (const d of refused) {
+    assert.match(d.message, /N013 no wire carries it to board \(\.wire\(page\.out\.mode, <board>\.in\.mode\)\)/);
+    assert.equal(d.fix, "wire it in the workbench file: .wire(page.out.mode, <board>.in.mode)");
+  }
+});

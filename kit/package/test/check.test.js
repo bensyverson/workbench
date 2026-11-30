@@ -127,11 +127,11 @@ test("a manifest that lists a dotfile is K002: it names a file no package holds"
   assert.match(r.diagnostics[0].message, /\.DS_Store/);
 });
 
-test("K006's fix is for any host: no script path, and it says to get a fresh copy or rehash as the author", async () => {
+test("K006's fix says to get a fresh copy or, as the author, to rehash with the kit's tool", async () => {
   const files = { ...(await validFiles()), "lib/noise.js": "export const noise = 2;\n" };
   const r = await checkPackage(files, opts);
   assert.equal(r.diagnostics[0].code, "K006");
-  assert.doesNotMatch(r.diagnostics[0].fix, /scripts\/|\.sh|node /);
+  assert.match(r.diagnostics[0].fix, /node scripts\/pkg\/hash\.js <dir>/);
   assert.match(r.diagnostics[0].fix, /fresh copy/);
   assert.match(r.diagnostics[0].fix, /rehash/);
 });

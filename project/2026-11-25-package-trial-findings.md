@@ -36,6 +36,8 @@ Single mentions:
 - **Calls made by the integrator (two-way doors):**
   - Dotfiles (any path part starting with `.`) are not part of a package, for the hash tool, the folder reader and `checkPackage` alike, and the reference says so.
   - K006's fix is worded for any host.
+
+    > **Changed 2026-11-30 (leaf `zPZpLm`):** K006's fix now also names `node scripts/pkg/hash.js <dir>`, as K004's and K005's did: two blind legs could not tell which tool rehashes ([built panels](2026-11-30-built-panel-dogfood-findings.md)).
   - The content key also covers the manifest text, so a changed `entry` changes the key.
   - The reference stops saying "vouch for": the hashes catch accidental change, and pinning against tampering is the workbench lock's job.
   - The format stays text-only: files are hashed as UTF-8 text, and the reference says so.

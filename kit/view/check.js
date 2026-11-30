@@ -159,7 +159,7 @@ export function checkRender(o) {
     if (!refused.length) return;
     const [{ value, no }] = refused;
     const more = refused.length > 1 ? ` (and ${refused.length - 1} more of the ${total} values it can send)` : "";
-    add("W009", `${where} ${showValue(value)} ${no.code}`, `${where} ${g.kind === "send" ? "sends" : "can send"} ${showValue(value)}, which the host refuses: ${no.code} ${no.message}${more}`, fixFor(g));
+    add("W009", `${where} ${showValue(value)} ${no.code}`, `${where} ${g.kind === "send" ? "sends" : "can send"} ${showValue(value)}, which the host refuses: ${no.code} ${no.message}${more}`, no.fix ?? fixFor(g));
   }
 
   /** W005: says what a gesture names that the part does not declare; whether it names only what is declared. @param {import("./gestures.js").Gesture} g */

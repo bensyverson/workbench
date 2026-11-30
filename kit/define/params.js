@@ -226,6 +226,20 @@ export function misfit(value, decl) {
 }
 
 /**
+ * Each param's declared range, by name, with its `step` where one is declared: what a slider over the param takes. A
+ * param without both `min` and `max` has no range, so it is left out.
+ * @param {Record<string, any> | undefined} decls
+ * @returns {Record<string, { min: number, max: number, step?: number }>}
+ */
+export function declaredRanges(decls) {
+  return Object.fromEntries(Object.entries(decls ?? {}).flatMap(([name, decl]) => {
+    const { min, max, step } = decl ?? {};
+    if (typeof min !== "number" || typeof max !== "number") return [];
+    return [[name, { min, max, ...(typeof step === "number" ? { step } : {}) }]];
+  }));
+}
+
+/**
  * Throws when a host value does not fit its declaration (a host's mistake, not the Program's).
  * @param {string} name @param {unknown} value @param {Record<string, unknown>} decl
  */

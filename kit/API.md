@@ -224,7 +224,26 @@ The UI reads the **run's state your Dialect's `state` declares** (above): a path
 
 `defineUI` checks the lambdas without a Program; `<ui>.lower(record)` types them against one (the record `run` or `.build()` gives), as your Grammar's `lower` does a Program's lambdas. `$` has the params that Program declares (so `$.<param>` is `L002` in a Program without that param), and each key's result must be its type: `badIf` and `expect` a bool; `max` and `y` a number; a stat's or column's `value` a number or string; a text's `value` a string; `badge` a string or `null`; `tone` one of `"good" "warn" "bad" "dim"` or `null`. A lambda may have no effect (`L004`). It returns `kernels` by id (`tiles.<tile>.body[0].value`) and `diagnostics`, each an `L` code carrying the `id`, `tile` and `key` of its lambda. A host runs them with `<ui>.compile(record).evaluate(<state>, <$>)` (every tile and annotation as data).
 
-**Controls.** A Control is named by the Event input it plays: `controls: { <input>: { kind, … } }`, and that name is the only binding. The kinds are a closed list (`buttons`, `toggle`, `number`, `vector`, `color`, `choice`, `text`, `pick`, `points`, `triggers`), each making a record seam that must fit `<input>`'s (`U016`, both seams printed); a name that is no Event input is `U015`, and a malformed Control `U017`. The kind table, each kind's keys and record, and `keys`, `gamepad`, `midi`, `each` (`each: (record) => [{ key: "<key>" }]`, a function of the built record: one keyed instance per entry it returns, the Control's record gaining `key: str`), `to` (`"param.<name>"` or `"arg.<address>"`: a release writes the literal back) and `perFrame` are in [define/README.md](define/README.md#defineui), "Declared Controls" (its table of the kinds). The keys you give are the page's only keys: the kit has none of its own. What a person points at is the view's own listener or gesture attribute, which sends a declared Control's record (Views, below). A Grip drags a target; a view with a frame draws its handle, and its range is the target's own (your Grammar's `data("number", { min, max })`, or the param's).
+**Controls.** A Control is named by the Event input it plays: `controls: { <input>: { kind: "<kind>", label?: "<label>", <the kind's keys> } }`, and that name is the only binding. The kinds are a closed list, each making a record. `<input>`'s seam in your Dialect is `Event<` that record `>` and must fit it (`U016`, both seams printed); a name that is no Event input is `U015`, and a malformed Control `U017`. A send's `value` (a view's gesture, a panel's `send`) is one such record, with every field.
+
+| `kind` | Its keys (`?` optional) | The record |
+|---|---|---|
+| `buttons` | `buttons: ["<button>", …]` (1 to 16 identifiers), `grid?: [["<button>" \| null, …], …]`, `keys?: { <button>: ["<code>", …] }`, `gamepad?: { <button>: <index> }` | `{ <button>: bool, … }`: every button, true while held |
+| `toggle` | `value: <bool>`, `keys?: ["<code>", …]` | `{ value: bool }` |
+| `number` | `min`, `max`, `value`, `step?`, `curve?: "linear" \| "log"`, `look?`, `keys?: { down: ["<code>"], up: ["<code>"] }`, `gamepad?: { axis: <index> }`, `midi?: { cc: <n> }` | `{ value: f64 }` |
+| `vector` | `dims: 2 \| 3`, `min`, `max`, `value: [<n>, …]` | `{ value: vec2 }` (or `vec3`) |
+| `color` | `value: [<r>, <g>, <b>]` (each 0 to 1) | `{ value: vec3 }` |
+| `choice` | `options: ["<option>", …]`, `value`, `look?`, `keys?: { prev: ["<code>"], next: ["<code>"] }` | `{ value: '<option>' \| … }` |
+| `text` | `value?`, `max?` (characters), `lines?` | `{ value: str }` |
+| `pick` | `file: "<data file>"`, `key: "<column>"`, `value`, `show?`, `map?`, `carry?: { <column>: "f64" \| "str" }` | `{ value: str, <column>: f64 \| str, … }` |
+| `points` | `max`, `x: [<min>, <max>]`, `y: [<min>, <max>]`, `value: [[<x>, <y>], …]`, `look?` | `{ value: list<vec2, <max>> }` |
+| `triggers` | `count` (1 to 128), `first?`, `keys?: ["<code>", …]`, `midi?: { notes: true }` | `{ index: f64, on: bool, velocity: f64 }` |
+
+Every kind also takes `label?`, `note?`, `perFrame?`, `latency?`, `each?` (`each: (record) => [{ key: "<key>" }]`, a function of the built record: one keyed instance per entry it returns, the record gaining `key: str`) and `to?` (`"param.<name>"` or `"arg.<address>"`: a release writes the literal back). [define/README.md](define/README.md#defineui), "Declared Controls", says more of each.
+
+**Every record sent is delivered, equal to the last one or not.** A button in a view sends its record once for each press and no release, so a step that acts once a press counts the records that have the button true, not changes from the record before. Past the input's maximum per step (your runtime's `events`), the page keeps the first ones and the latest (a keyed Control's: the latest of each key); a `triggers` Control's records wait for the next step instead.
+
+**The keys you give are the page's only keys:** the kit has none of its own. A wired Control's keys play (after the page's one click to start) whether or not any view shows it, and a layout with no `controls` cell still leaves the on-screen forms in the page's side column. What a person points at is the view's own listener or gesture attribute, which sends a declared Control's record (Views, below). A Grip drags a target; a view with a frame draws its handle, and its range is the target's own (your Grammar's `data("number", { min, max })`, or the param's).
 
 ### Views: a package's web views
 
@@ -272,6 +291,7 @@ snapshot = {
   T: <seconds>,                            // the run's time, for display only
   state: <state>,                          // the part's committed state, frozen
   params: { <param>: <value> },
+  ranges: { <param>: { min: <min>, max: <max>, step: <step> } },   // each param's declared range, step only where declared; a param without both min and max is not in it
   outputs: { <port>: <value> },            // the part's value outputs at this instant
   reads: { <read>: <value> },              // this view's reads; one that failed is { error: "<message>" }
   grips: [{ id: "<grip>", index: <n>, kind: "<grip kind>", label?: "<label>", at: [<x>, <y>], disabled: <bool> }],   // the Grips in this view's frame
@@ -293,7 +313,7 @@ A view sees its own part only: what it needs from another package arrives over a
 <<element> wb-control="<input>" wb-value='{"<field>": <value>}'>…</<element>>   <!-- a click on any element sends the record; with wb-param or wb-edit, the value -->
 ```
 
-A bound input (`<input>`, `<select>`, `<textarea>`) previews while it moves and commits when it changes; a range or number input sends a number, a checkbox a bool, anything else a string. Give it the Control's own `min` and `max` (a text's `maxlength`; a param's declared `min` and `max`), and bind each field to an input that sends its type: the host refuses a value outside the declaration and never clamps it. A handle is dragged by the kit: you only mark it. A click's place is the element's own: draw one element for each thing a person may point at (a cell, a box), each with its own `wb-value`.
+A bound input (`<input>`, `<select>`, `<textarea>`) previews while it moves and commits when it changes; a range or number input sends a number, a checkbox a bool, anything else a string. Give it the Control's own `min` and `max` (a text's `maxlength`; for a param, `snapshot.ranges.<param>`'s, not a copy), and bind each field to an input that sends its type: the host refuses a value outside the declaration and never clamps it. A handle is dragged by the kit: you only mark it. A click's place is the element's own: draw one element for each thing a person may point at (a cell, a box), each with its own `wb-value`.
 
 **To send where a person pointed, declare a `vector` Control** (`kind: "vector"`, `dims: 2` or `3`): its record is `{ value: <point> }`, `<point>` an array of `dims` numbers you choose the meaning of. Only a custom element can fill it from the pointer, by sending `wb-control` from its own pointer events: a gesture attribute sends a click, a bound value or a handle drag and no pointer position. So a view that needs where the pointer is, in a drag that paints, say, is a custom element. The host does not hold a sent vector to the Control's `min` and `max`, so the element clamps it.
 
@@ -310,12 +330,14 @@ For a table, a list, readouts, buttons and sliders, declare `panel: "./<file>.js
 export function layout(snapshot, ui) {
   return ui.col({ <prop>: <value> }, ui.text(<string>), <condition> ? <node> : null, ...<list>.map((<item>) => <node>));
 }
-export const previews = { <state>: { size: [<width>, <height>], snapshot: <snapshot> } };   // sample data; may be left out, as may size
+export const previews = { <state>: { size: [<width>, <height>], snapshot: <snapshot> } };   // sample data, every field the layout reads (ranges too); may be left out, as may size
 ```
 
 `layout` is a pure function of its snapshot (the one above) and returns a node: `ui.row`, `ui.col` (`gap`, `pad`, `justifyContent`, `alignItems`, `background`, `line`, `scroll`), `ui.grid({ columns: [<size>, …] }, ui.gridRow({}, <node>, …), …)`, `ui.tabs({ labels }, …)`, `ui.text(<string>, { color, bold, wrap, maxLines, align })`, `ui.button(<label>, { send })`, `ui.slider({ min, max, value, step, send })`, `ui.meter({ min, max, value, tone })`, `ui.space()`, and the pieces on `ui.piece`. Every node also takes `width` and `height` (pixels, `"fit"`, `"fill"` or `{ fill: <weight> }`), `key` and `send` (a `gridRow` has no size). Colors are names: `paper`, `ink`, `dim`, `hair`, `shade`, `accent`, `good`, `warn`, `bad`. [panel/README.md](panel/README.md) has each prop, the sizes and the pieces.
 
-**`send`** is data, the same targets a view's gestures send: `{ control: "<input>", value: <record> }`, `{ param: "<param>", value: <value> }` or `{ edit: "arg.<address>", value: <value> }`. A slider leaves out the number it is dragged to: `{ param: "<param>" }`, `{ edit: "arg.<address>" }` or `{ control: "<input>", field: "<field>", value: { <the other fields> } }` (`field` is `value` if left out). Give it the target's own `min` and `max`, and `step` where only some numbers are taken: with no step it can send any number in its range.
+**`send`** is data, the same targets a view's gestures send: `{ control: "<input>", value: <record> }`, `{ param: "<param>", value: <value> }` or `{ edit: "arg.<address>", value: <value> }`. A slider leaves out the number it is dragged to: `{ param: "<param>" }`, `{ edit: "arg.<address>" }` or `{ control: "<input>", field: "<field>", value: { <the other fields> } }` (`field` is `value` if left out). Give it the target's own `min` and `max`, and `step` where only some numbers are taken: with no step it can send any number in its range. Over a param, take them from the snapshot: `ui.slider({ ...snapshot.ranges.<param>, value: snapshot.params.<param>, send: { param: "<param>" } })`.
+
+**A panel holds no state.** `layout` keeps nothing between calls, and a press keeps nothing in the panel: only which tab shows, where a box is scrolled and a slider being held are the page's own. A press that changes what the panel draws sends a Control's record that your step keeps in the state, or sets a param. A button's and a meter's `tone` is `"accent"`, `"good"`, `"warn"` or `"bad"`: leave it out for none. In `ui.piece.table`, a column's `align` and `maxLines` apply to a cell given as a string, a number or a bool; a node is placed as it is, with its own props.
 
 **The kit runs your panel** where it runs a `render` view: on the run's first frames when the workbench loads, again on an edited text, and through `wb check`'s play; its previews are laid out too. It lists a throw (`W001`), a result that is no node (`W002`), a layout that is not pure (`W006`), no `layout` export (`W008`), previews it cannot read (`W011`), a mistake in the tree (`G001` to `G009`), a send naming what the part does not declare (`W005`) and a send the host refuses (`W009`). A preview's sends are checked by name only, since sample data is not the run's. The generated fuzz run does not drive panels yet.
 

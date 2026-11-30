@@ -12,7 +12,7 @@ import { isPagePart, stackPlan, reachOf } from "../../workbench/index.js";
 import { createElementEvents } from "./element-events.js";
 import { textFileOf } from "../../core/text-file.js";
 import { framesFor } from "../../define/index.js";
-import { misfit } from "../../define/params.js";
+import { declaredRanges, misfit } from "../../define/params.js";
 
 /** The phases a view's wb-grip takes: a commit is the default. */
 const GRIP_PHASES = Object.freeze(["preview", "commit", "cancel"]);
@@ -402,7 +402,7 @@ export function createSession(loaded, options) {
     layout: composed.layout ?? null,
     /**
      * What a view's custom element is handed, frozen: `T` (the run's time, for display), the part's committed `state`,
-     * its `params`, its value `outputs`, this view's `reads` (a failed one is `{ error }`, listed once: H016), its
+     * its `params`, their declared `ranges` (each `{ min, max, step? }`; none without both ends), its value `outputs`, this view's `reads` (a failed one is `{ error }`, listed once: H016), its
      * `grips` (those in the view's frame, each `{ id, index, kind, label?, at, disabled }`), its `frame` (`{ name,
      * extent }`, null when the view declares none) and `status` (`paused`; `live` false while scrubbed back). Null
      * for a view the part's UI lacks, or a part whose init failed.
@@ -435,7 +435,7 @@ export function createSession(loaded, options) {
       const grips = frame === null ? [] : page.grips().filter((g) => g.part === part && gripFrame(ui, g.decl) === frame)
         .map((g) => ({ id: g.grip, index: g.index, kind: g.kind, ...(g.label ? { label: g.label } : {}), at: g.at, disabled: !!g.disabled }));
       return frozen({
-        T: status.seconds, state, params, outputs, reads, grips,
+        T: status.seconds, state, params, ranges: declaredRanges(recordOf(part).params), outputs, reads, grips,
         frame: frame === null ? null : { name: frame, extent: framesNow(part)?.extents[frame] ?? null },
         status: { paused: !!status.paused, live: status.seconds >= head },
       });

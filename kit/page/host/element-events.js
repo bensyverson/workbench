@@ -159,7 +159,8 @@ export function createElementEvents(s) {
     }
     const control = reach[name];
     if (typeof control === "string") return { control };
-    return { refusal: no("N013", `${sent} for the Control ${name}, which its part's UI declares, and no wire carries it to ${part}: ${has}, and a view plays one of them only once the workbench wires it from the page to its own part`, `wire it in the workbench file: .wire(page.out.${name}, <${part}>.in.${name})`) };
+    const wire = `.wire(page.out.${name}, <${part}>.in.${name})`;
+    return { refusal: no("N013", `no wire carries it to ${part} (${wire}): ${sent} for the Control ${name}, which its part's UI declares: ${has}, and a view plays one of them only once the workbench wires it from the page to its own part`, `wire it in the workbench file: ${wire}`) };
   }
 
   /**

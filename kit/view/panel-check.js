@@ -164,7 +164,7 @@ function checkOne({ view, layout, snapshot, where, declared, judged, add }) {
     const [{ value, no }] = refused;
     const { kind, name } = targetOf(/** @type {Record<string, any>} */ (site.send));
     const more = refused.length > 1 ? ` (and ${refused.length - 1} more of the ${total} values it can send)` : "";
-    add(["W009", `${site.type} ${kind} ${name} ${no.code}`, `${at} ${site.range ? "can send" : "sends"} ${kind} "${name}" the value ${showValue(value)}, which the host refuses: ${no.code} ${no.message}${more}`, sendFix(site)]);
+    add(["W009", `${site.type} ${kind} ${name} ${no.code}`, `${at} ${site.range ? "can send" : "sends"} ${kind} "${name}" the value ${showValue(value)}, which the host refuses: ${no.code} ${no.message}${more}`, no.fix ?? sendFix(site)]);
   }
 }
 

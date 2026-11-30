@@ -39,6 +39,13 @@ test("a heading is a bold title with a line under it, and a note at the end", ()
   assert.deepEqual(texts(clean(ui.piece.heading("Mixer"))), ["Mixer"]);
 });
 
+test("a heading with an empty note has none, not an empty box", () => {
+  const root = clean(ui.col({}, ui.piece.heading("Mixer", { note: "" })));
+  assert.deepEqual(texts(root), ["Mixer"]);
+  assert.deepEqual(ui.piece.heading("Mixer", { note: "" }), ui.piece.heading("Mixer"));
+  assert.deepEqual(texts(clean(ui.piece.heading("Mixer", { note: 0 }))), ["Mixer", "0"]);
+});
+
 test("a title too long for its heading is a problem, not a silent cut", () => {
   assert.deepEqual(inspect(ui.piece.heading("t".repeat(80)), cell).problems.map((p) => p.kind), ["clipped"]);
 });

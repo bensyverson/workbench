@@ -19,7 +19,7 @@
 export function heading(ui, title, { note } = {}) {
   return ui.row({ gap: 8, pad: [2, 0], line: "bottom" },
     ui.text(title, { bold: true, width: "fill" }),
-    note === undefined ? null : ui.text(String(note), { color: "dim" }));
+    note === undefined || note === "" ? null : ui.text(String(note), { color: "dim" }));
 }
 
 /**

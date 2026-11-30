@@ -31,6 +31,8 @@ Against [the trial round](2026-11-30-panel-dogfood-findings.md): every panel was
 | K006 does not name `scripts/pkg/hash.js` | t2, t3 | message |
 | A `ports.in` key written twice in one object silently drops an input; JavaScript gives the kit no way to see it | t2 | none |
 
+> **Followed up 2026-11-30 (leaves `hcW7A0`, `zPZpLm`).** The snapshot now has `ranges`. Two readings above were wrong: the on-screen buttons do not leave with the `controls` cell (the page keeps its forms in its side column; read in `kit/page/host/index.html` and `run-panels.js`, not seen in a browser), and a table column's `align` applies to a bool cell as well as a string or number. A button's second equal record is delivered ([`controls-reach.test.js`](../kit/page/host/test/controls-reach.test.js)), as are the keys of a Control no `controls` view shows.
+
 ## What is not answered
 
 Whether a person can use these boards: nobody pressed or dragged one. Whether a leg would place a panel well in a larger workbench: the task named the cell.

@@ -7,13 +7,14 @@ import { inputStates } from "./input-states.js";
 /**
  * The host's judge of one view event: the refusals the host would answer the event with (`type` and `detail` as the
  * view dispatches them), empty when it would take it. It has no effect: nothing is logged, played or committed.
- * @typedef {(type: import("./gestures.js").SendEvent, detail: Record<string, unknown>) => Array<{ code: string, message: string }>} ViewJudge
+ * A refusal's `fix`, when the host gives one, is what the check says in place of its own.
+ * @typedef {(type: import("./gestures.js").SendEvent, detail: Record<string, unknown>) => Array<{ code: string, message: string, fix?: string }>} ViewJudge
  */
 /** @typedef {Exclude<import("./gestures.js").Gesture, { kind: "grip" }>} Sender  a gesture that sends: a click or a bound input */
 /**
  * What the judge said of every event a gesture can send: `problem` when its values cannot be listed, else each value
  * refused (as sent) with the host's first refusal, of `total` values.
- * @typedef {{ problem: import("./gestures.js").GestureProblem | null, refused: Array<{ value: unknown, no: { code: string, message: string } }>, total: number }} Judged
+ * @typedef {{ problem: import("./gestures.js").GestureProblem | null, refused: Array<{ value: unknown, no: { code: string, message: string, fix?: string } }>, total: number }} Judged
  */
 
 /** The longest text a message prints; a longer one is described. */

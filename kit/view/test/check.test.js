@@ -10,7 +10,7 @@ import { checkRender, declaredOf, VIEW_CODES } from "../index.js";
 const declared = { grips: ["move", "reach"], controls: { gain: ["value"], pads: ["key", "on"] }, params: ["tilt"], judge: () => [] };
 const frame = { name: "u", extent: { min: [0, 0], max: [100, 50] } };
 /** @param {Record<string, any>} [o] */
-const snap = (o = {}) => ({ T: 0, state: { n: 1 }, params: { tilt: 2 }, outputs: {}, reads: {}, grips: [], frame: null, status: { paused: false, live: true }, ...o });
+const snap = (o = {}) => ({ T: 0, state: { n: 1 }, params: { tilt: 2 }, ranges: {}, outputs: {}, reads: {}, grips: [], frame: null, status: { paused: false, live: true }, ...o });
 /** @param {(s: any) => any} render @param {any[]} [snapshots] */
 const check = (render, snapshots = [snap()]) => checkRender({ view: "p.view.v", render, snapshots, declared });
 const codes = (/** @type {any[]} */ ds) => ds.map((d) => d.code);
