@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { compose, COMPOSE_CODES, scanGlue } from "../index.js";
 import { defineRuntime } from "../../define/index.js";
-import { bell, board, rack, sender, layout, typeface, theremin } from "../../define/fixtures/families.js";
+import { bell, board, rack, sender, layout, typeface, theremin, bay } from "../../define/fixtures/families.js";
 
 const demand = () => ({ demand: true });
 const still = (/** @type {any} */ grammar, /** @type {any} */ events, clock = demand) => defineRuntime(grammar, { clock, init: () => ({ t: 0, level: 0 }), step: (/** @type {any} */ s) => s, events });
@@ -218,6 +218,14 @@ test("the S301 scan of a glue catches a tested member handle", () => {
     assert.deepEqual(scanGlue(text, []).diagnostics.map((d) => d.code), ["S301"], text);
   }
   assert.deepEqual(scanGlue("const x = r.out.send.low.ring;", []).diagnostics, []);
+});
+
+test("a handle read by a Program that a held part holds is still S301 when that part's holder is a part too", () => {
+  const q = /** @type {any} */ (bell()("q"));
+  void (q.out.rang * 2);
+  const mid = /** @type {any} */ (bay()("mid")).unit(q), top = /** @type {any} */ (bay()("top")).unit(mid);
+  assert.deepEqual(codes(compose("w").part(mid).check()), ["S301"]);
+  assert.deepEqual(codes(compose("w").part(top).part(mid).check()), ["S301"]);
 });
 
 test("the new codes are listed", () => {

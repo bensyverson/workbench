@@ -64,7 +64,8 @@ export function stepEvents(compiled) {
       const flat = {};
       for (const o of outs) {
         if (!o.of) { flat[o.name] = events[o.name]; continue; }
-        flat[o.name] = events[o.of.port][o.of.member];
+        // a family replaced with some of its members pushed nothing for the others
+        flat[o.name] = events[o.of.port][o.of.member] ?? [];
       }
       // a family replaced whole by the step is held to its members too
       for (const family of compiled.families.out) for (const name of Object.keys(events[family] ?? {})) if (!members[family].includes(name)) stray ??= noMember(family, name);

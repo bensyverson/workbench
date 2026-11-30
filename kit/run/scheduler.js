@@ -21,7 +21,7 @@ import { running, nextInstant as instantAfter, awaitingFrame as waitsOnFrame, du
 import { ends, makeWires, wireOrder, readInputs, intake } from "./wires.js";
 import { createDelivery } from "./delivery.js";
 import { createParamFeed, intoParam } from "./param-wires.js";
-import { outsideWires, outsideWire, checkedIn, delivered, createTaps, OUTSIDE } from "./outside.js";
+import { outsideWires, checkedIn, delivered, createTaps, OUTSIDE } from "./outside.js";
 import { grouped, isEvent, maxPort } from "./members.js";
 import { checkedControl } from "./control-input.js";
 import { createPlanner } from "./replan.js";
@@ -374,17 +374,14 @@ export function createRun(composed, options) {
   }
 
   /**
-   * One `in` input applied: delivered on its input's queue, made now for a member a rebuild added. One whose member is
-   * no longer there is not delivered, and noted.
+   * One `in` input applied: delivered on its input's queue. One whose member is no longer there is not delivered, and
+   * noted.
    * @param {Part} p @param {Entry} e
    */
   function applyIn(p, e) {
     const name = /** @type {string} */ (e.name);
-    const port = p.compiled.ports.in[name];
-    if (!port) { report({ code: "N011", severity: "warning", message: `an in input at ${qText(e.T)} to ${p.name}.in.${name}: the record in force has no such member, so it is not delivered`, part: p.name, T: qText(e.T), revision: p.revision }); return; }
-    let w = wireTo.get(`${p.name}.${name}`);
-    if (!w) { w = outsideWire(p, port, wires.length); wires.push(w); wireTo.set(`${p.name}.${name}`, w); }
-    delivery.deliver(w, [delivered(p, name, e.value)], e.T);
+    if (!p.compiled.ports.in[name]) { report({ code: "N011", severity: "warning", message: `an in input at ${qText(e.T)} to ${p.name}.in.${name}: the record in force has no such member, so it is not delivered`, part: p.name, T: qText(e.T), revision: p.revision }); return; }
+    delivery.deliver(/** @type {Wire} */ (wireTo.get(`${p.name}.${name}`)), [delivered(p, name, e.value)], e.T);
   }
 
   /**
@@ -650,6 +647,8 @@ export function createRun(composed, options) {
     planner.apply(t.planned.plan);
     // a drop after a later stop is noted again: once per wire per stop (ruling R3)
     delivery.restarted(p.name);
+    // a member the record adds gets its queue now, so it reads as one the run started with
+    for (const w of outsideWires([p], wires)) { wires.push(w); wireTo.set(`${p.name}.${w.to.port}`, w); }
     // what waited for a member this record no longer has can never be taken
     for (const w of wires) {
       if (w.from.part !== OUTSIDE || w.to.part !== p.name || !w.queue.length || p.compiled.ports.in[w.to.port]) continue;

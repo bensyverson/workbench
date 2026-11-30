@@ -14,8 +14,9 @@ import { isEvent } from "./members.js";
 export const OUTSIDE = "$in";
 
 /**
- * One queue per Event input of a stepping part that no wire feeds.
- * @param {Part[]} parts @param {Wire[]} wires  the composition's, whose indexes the new ones continue
+ * One queue per Event input of these parts that has none: no wire feeds it. A rebuild can add a member of an input
+ * family, so a run asks again for the part it rebuilt.
+ * @param {Part[]} parts @param {Wire[]} wires  the run's, whose indexes the new ones continue
  * @returns {Wire[]}
  */
 export function outsideWires(parts, wires) {
@@ -30,12 +31,8 @@ export function outsideWires(parts, wires) {
   return out;
 }
 
-/**
- * The queue of one Event input no wire feeds. A rebuild can add a member of an input family, so a run also makes one
- * when the first record for such a member arrives.
- * @param {Part} p @param {import("./compile.js").RunPort} i @param {number} index @returns {Wire}
- */
-export function outsideWire(p, i, index) {
+/** The queue of one Event input no wire feeds. @param {Part} p @param {import("./compile.js").RunPort} i @param {number} index @returns {Wire} */
+function outsideWire(p, i, index) {
   const keepLast = i.delivery && typeof i.delivery === "object" ? i.delivery.keepLast ?? null : null;
   return { index, from: { part: OUTSIDE, port: i.name }, to: { part: p.name, port: i.name }, event: true, delay: false, fromPage: false, records: null, keyed: false, keepLast, overflow: null, convert: [], rename: {}, dropped: [], queue: [], drops: 0, stopDrops: 0, overflowDrops: 0, carried: 0, text: `in → ${p.name}.in.${i.name}` };
 }

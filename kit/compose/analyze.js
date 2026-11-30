@@ -9,6 +9,7 @@ import { BUILT_WITH } from "../define/sites.js";
 import { lowerRecord } from "../define/lower.js";
 import { instanceName } from "../define/record.js";
 import { analyzeHeld } from "../define/held.js";
+import { readDiagnostics } from "../define/handle-reads.js";
 import { didYouMean } from "../define/codes.js";
 import { isHandle, handleInfo, handleText, valueReadsOf } from "../define/handles.js";
 import { familyPorts, portName } from "./members.js";
@@ -99,11 +100,21 @@ export function analyze(name, start, given, options) {
     for (const p of parts.values()) visit(p.program);
   }
 
+  /**
+   * A held part's diagnostics but for its own handles' S301, which analyzeHeld ends with and which are said with every
+   * part's, below. Those of a Program it holds stay: nothing else says them when that one is no part.
+   * @param {any} program @param {Map<any, { failed: boolean, units: any[] } | null>} seen
+   */
+  function heldDiagnostics(program, seen) {
+    const all = analyzeHeld(program, options.build ?? {}, seen);
+    return all.slice(0, all.length - readDiagnostics(program).length);
+  }
+
   /** @param {Part} part @param {Map<any, { failed: boolean, units: any[] } | null>} seen @param {boolean} isHeld */
   function buildPart(part, seen, isHeld) {
     const program = part.program;
-    // a held part's diagnostics include its lowering's, at the file's lines; its S301 are said with every part's, below
-    const built = isHeld ? analyzeHeld(program, options.build ?? {}, seen).filter((/** @type {any} */ d) => d.code !== "S301") : program.analyze(options.build, seen).diagnostics;
+    // a held part's diagnostics include its lowering's, at the file's lines
+    const built = isHeld ? heldDiagnostics(program, seen) : program.analyze(options.build, seen).diagnostics;
     const said = (/** @type {any[]} */ ds) => {
       const errors = ds.filter((d) => d.severity === "error" || d.severity === undefined);
       // a part's warnings are the composition's too, as warnings: a preset's and a glue part's alike (review M1)

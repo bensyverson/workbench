@@ -425,6 +425,7 @@ events: { out: { <port1>: <max>, <port2>: <max> }, in: { <port5>: <max> } },   /
 ```
 
 - `events.<port>` and `inputs.<port>` of a family hold one entry per member of the Program in force and no other key. A push to a name that is no member stops the part (N018), as a push past a member's max does (N002).
+- A `to` member that names a member of an input family has a third part: when `<h>.member` is there, the key is `` `${<h>.part}.${<h>.name}.${<h>.member}` ``.
 - Into a `to` member, push the fields your Program's author gave: the kit fills a field you left out from the named input's default, and refuses a record that does not fit that input (N002).
 - A lambda cannot read a family's input: hand a Kernel what it needs as an argument.
 - A `declared` output on a wire is read from the Program's record, with no step of its part.

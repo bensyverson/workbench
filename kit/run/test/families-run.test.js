@@ -321,6 +321,43 @@ test("a half-composed workbench runs: an uncovered or left member is pushed and 
   assert.equal(got(run, "low").length, 1);
 });
 
+test("a step that replaces a family with some of its members pushes nothing for the others, and the run goes on", () => {
+  const Bell = bell(KEPT), Router = sender();
+  const runtimes = [
+    defineRuntime(Router, { clock: tick(1 / 8), init: () => ({ t: 0, level: 0 }), step: (/** @type {any} */ s, /** @type {any} */ ctx) => { if (s.t === 0) ctx.events.send = { "low.ring": [{ pitch: 1 }] }; return { t: 1, level: 0 }; }, events: { out: { send: 1 } } }),
+    defineRuntime(Bell, { clock: demand, init: () => ({ got: [] }), step: (/** @type {any} */ s, /** @type {any} */ ctx) => keep(s, ...ctx.inputs.ring), events: { out: { rang: 1 }, in: { ring: 8 } } }),
+  ];
+  const low = /** @type {any} */ (Bell("low")), high = /** @type {any} */ (Bell("high"));
+  const r = /** @type {any} */ (Router("r")).instrument(low).instrument(high).route("one", low.in.ring).route("two", high.in.ring);
+  const composed = compose("w").part(r).part(low).part(high).wireEach(r.out.send).build({ runtimes });
+  const run = createRun(composed, { runtimes });
+  run.runUntil(0.5);
+  assert.deepEqual(run.diagnostics, []);
+  assert.deepEqual(got(run, "low"), [{ pitch: 1, velocity: 1 }]);
+  assert.deepEqual(got(run, "high"), []);
+});
+
+test("an Event input member a rebuild adds reads the same $rev as the members the run started with", () => {
+  const Rack = rack(KEPT);
+  const make = (/** @type {string[]} */ channels) => channels.reduce((b, c) => /** @type {any} */ (b).channel(c), /** @type {any} */ (Rack("drums")));
+  const runtimes = [defineRuntime(Rack, { clock: tick(1 / 4), init: () => ({ got: [] }), step: (/** @type {any} */ s, /** @type {any} */ ctx) => keep(s, ctx.inputs.$rev.cue), events: { out: { peak: 1 }, in: { cue: 8 } } })];
+  const composed = compose("w").part(make(["kick"])).build({ runtimes });
+  const run = createRun(composed, { runtimes, checkpointEvery: 0.25 });
+  const add = () => run.input({ kind: "rebuild", part: "drums", T: 0.5, record: make(["kick", "tom"]).build() });
+  add();
+  run.runUntil(0.5);
+  const rev = got(run, "drums").at(-1);
+  assert.equal(rev.tom, rev.kick);
+  const fresh = createRun(run.composed, { runtimes });
+  fresh.runUntil(0);
+  assert.deepEqual(got(fresh, "drums").at(-1), rev);
+  const hashes = [...run.hashes];
+  run.rewind(0.25);
+  add();
+  run.runUntil(0.5);
+  assert.deepEqual(run.hashes, hashes);
+});
+
 test("createRun sizes each member's queue by its family's max (S116)", () => {
   const g = racked({ slow: 1 });
   const small = [g.runtimes[0], defineRuntime(g.runtimes[1].grammar, { clock: tick(1), init: () => ({ got: [] }), step: (/** @type {any} */ s) => s, events: { in: { peak: 2 } } })];

@@ -114,7 +114,8 @@ step(state, { events, inputs }) {
 }
 ```
 
-- **A family with no member** is `{}` in `events` and `inputs`.
+- **A family with no member** is `{}` in `events` and `inputs`. A step that replaces `events.<port>` whole pushes nothing for a member it leaves out.
+- **An Event input member a rebuild adds** gets its queue at that rebuild, so its `$rev` reads as that of any unwired Event input.
 - **A push to a name that is no member** is N018, whether the runtime catches the refusal or not; a member past its max is N002. Either way the step is refused whole and the part stops, as for any N002: nothing that step pushed is delivered, and what earlier steps sent stands.
 - **Into a `to` member**, each record is checked against the seam of the input the member names (N002) and filled with that input's defaults **as the step ends**, before it crosses any wire. At the push, not at delivery, because the member's seam is the named input's: kit/compose planned every wire from the member (renames, drops, conversions) for records that are whole, whichever input the wire goes to, and a tap sees them whole too. A member naming a Program that is no part of the run has no wire, so its records are neither checked nor filled.
 - **A `declared` output** is the record's, so a wire (and `run.output`) reads it with no state of its producer, even one whose init failed, and such a wire orders nothing within an instant.
