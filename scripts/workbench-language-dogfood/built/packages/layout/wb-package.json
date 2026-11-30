@@ -1,0 +1,22 @@
+{
+  "name": "layout",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "entry": {
+    "dialect": "layout.dialect.js",
+    "grammar": "layout.grammar.js",
+    "ui": "layout.ui.js",
+    "runtime": "layout.runtime.js"
+  },
+  "modules": [
+    "pages.js"
+  ],
+  "files": {
+    "README.md": "sha256-hSWQLRsifJYAbzW+GAak6w+zq2V+8pHZdNRB0ewMJkM=",
+    "layout.dialect.js": "sha256-3GMy18B3EV2BaiAxPXtFOBHj3at3Vt65TIcqt5piktk=",
+    "layout.grammar.js": "sha256-kn+/0hhsW4t3dp3hxv7hjuwjdQ7zn7onv9EV3sXqWNQ=",
+    "layout.runtime.js": "sha256-6KjJaMAGBjZlFw4m+6TZTJ3/goobnObnKZDjSrvV3H0=",
+    "layout.ui.js": "sha256-pWIeZ1x0l6U+3nkKv5Y2IVdV+0RodW8ld3FpW2+r/wY=",
+    "pages.js": "sha256-MNJKnCPFskXvdkobZZhMygFiYeQPp5U7aj25MUHr694="
+  }
+}

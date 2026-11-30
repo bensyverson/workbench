@@ -1,6 +1,6 @@
-# Workbench language dogfood: a composing file and a composable package, on paper
+# Workbench language dogfood: a composing file and a composable package, on paper and built
 
-The paper dogfood of [the workbench Dialect draft](../../project/2026-11-29-workbench-dialect-draft.md) (leaf `4Ghw8P`; its rulings, all nine, bind the draft the legs get). A blind `claude -p` agent gets the kit's pages, the draft's "The draft API" section, a task and rules, and writes files it cannot run: `kit/workbench` is not built. **No leg has run yet.**
+The paper dogfood of [the workbench Dialect draft](../../project/2026-11-29-workbench-dialect-draft.md) (leaf `4Ghw8P`; its rulings, all nine, bind the draft the legs get). A blind `claude -p` agent gets the kit's pages, the draft's "The draft API" section, a task and rules, and writes files it cannot run: `kit/workbench` was not built then. The paper legs ran on 2026-11-30 ("Records"). The same three tasks on the built kit are under ["Built legs"](#built-legs); everything above that heading is about the paper legs.
 
 ```sh
 scripts/workbench-language-dogfood/run.sh "$(mktemp -d)/leg" <studio | press | gauge> <sonnet | haiku>   # sandbox off
@@ -65,6 +65,52 @@ A `gauge` hand-in is mostly today's kit, so it can be loaded after the leg to se
 - **The cut's opening paragraph is this packet's** (`cut.sh`), and it says `hits` is not built, so a `gauge` leg is reminded the word exists.
 - **The studio has three instrument Programs of two languages**, one more than the draft's task: with two members there is nothing left for `.wireEach` once one is delayed and one left.
 
+## Built legs
+
+`built/` reruns the three tasks on the built kit (leaf `E58Kx2`), to learn where the kit's own pages and diagnostics mislead an agent. **No built leg has run yet.**
+
+```sh
+scripts/workbench-language-dogfood/built/run.sh "$(mktemp -d)/leg" <studio | press | gauge> <sonnet | haiku>   # sandbox off
+WBBUILT_SETUP_ONLY=1 scripts/workbench-language-dogfood/built/run.sh "$(mktemp -d)/leg" <task> <model>         # set up, start no agent
+node scripts/workbench-language-dogfood/built/record.js <leg dir> <task> <model>                               # after a leg run by hand
+```
+
+`WBBUILT_BUDGET` caps a leg's spending (default $15). Records land in `runs/<date>-built-<task>-<model>/`: the hand-in (a given package only if the leg changed it), `check.txt`, `log.jsonl` (every run of the check, with the leg's files as they were), `observed.json` ([`observe.js`](built/observe.js): `.edge` words, `hits`, `.wireEach`, `.leave`, the clock; for `gauge`, the keys of interest), `metrics.json`, `brief.txt`, `REPLY.md`, the transcript.
+
+### What a built leg is given
+
+[`setup.js`](built/setup.js) writes `task.md`, `rules.md`, `docs/kit/` (the real pages: START.md, API.md, glossary.md, `docs/`, and the define, workbench (README.md and record.md), package, run, seam and view READMEs), `check.sh`, the task's packages as folders, and for `gauge` `hash.sh`. No draft: the built pages replace it. `check.sh` runs from `<dir>.kit`, a copy of the kit and its tools (`wb`, `pkg`, the package checker) with no tests, examples, project documents, reference solutions or other task; the leg may run `wb show`, `run` and `help` from there, as the pages describe them.
+
+| Task | Packages | The check runs |
+|---|---|---|
+| `studio` | `loops`, `tone`, `drums`, `transport` | `wb check workbench.js`, and `wb run` when that exits 0 |
+| `press` | `layout`, `face`, `chart`, `label` | the same |
+| `gauge` | none | `scripts/pkg-trial/check.js gauge` and `wb check gauge` (which plays its example) |
+
+[`check.js`](built/check.js) prints the tools' output as they give it. Its own lines are marked `(check.sh)`: a given package changed (G001), a file missing (G002), an example the manifest does not list (G003), a report heading (G004). The paper check's static rules are not run, so a failure reaches the leg as the kit's diagnostic.
+
+`tone` and `drums` are `scripts/holder-dogfood/built/packages`, unchanged, README included. The rest are in [`built/packages`](built/packages), with real views and Grips. `built/reference/` holds the harness's own solution of each task, never copied to a leg; [`built/test`](built/test/built.test.js) shows that `check.sh` passes each and fails a broken one.
+
+### What changed from the paper legs
+
+- **Task text.** `studio`, `press`: "Their references are in `refs/`, one file each." is now "Each is a folder beside this file, with its reference in its `README.md`." `gauge`: the hand-in is a package folder `gauge/` with a manifest (`wb-package.json`, `./hash.sh gauge`), and `example.js` is `gauge/example.js`, listed under `examples`. Nothing else changed.
+- **Rules.** The draft is gone (the old R2). R1 names the packages' READMEs and `wb show` and forbids reading the kit's source; R2 is "don't change the packages"; R6 says the files are run; R7 also asks for each tool message that misled.
+- **Brief.** No `draft-api.md`; `<kit>`; the check builds and plays.
+- **Package writing.** `loops`: `.mark(…)` takes a fourth argument `{ at: <beat> }`, and a mark plays on that beat (paper: three arguments, the first beat). `transport`: `.bar({ beats })` is `.bar({ beats, at })`, and the playhead wraps at the bar. Each is there so a Grip has an argument to write. `chart`: bars are 1 to 32 numbers from 0 to 100 (a Grip's range).
+- **References.** One README per package, written for this harness, in place of the two-part paper reference. A frame's line says "with an extent" and does not name the edge words, as the generator now does. `tone` and `drums` do not say "no views, no Controls".
+- **Unchanged on purpose:** the `transport` playhead's frame is 1 high over a roll of one row per mark, and neither task nor rules names an edge word.
+
+### What could tilt a built leg
+
+- **The pages describe the tasks' own cases.** [kit/workbench](../../kit/workbench/README.md) offers `"stretch"` for "a cursor, ruler or band drawn in a frame of another aspect", and its `hits` section names a label over a chart and a playhead over a piano roll. A leg that picks them is following a page.
+- **Two pages said, on 2026-11-30, that the page does not act on `hits` yet** (API.md "Views"; define's README), while the page does (`kit/page/host/host.css`). Fix them before the legs run, or count it when reading `press`.
+- **The check teaches**, as on paper: a leg may run it, and `wb`, as often as it likes. Read `log.jsonl`'s first entry for what it wrote on its own. `wb` runs outside `check.sh` are only in the transcript.
+- **A pass says little.** No input is sent and no picture is looked at, so a wrong edge, tree or `hits` passes. A warning (an uncovered member, say) is printed and does not fail.
+- **Nothing composes a `gauge` leg's package.** Whether it can be wired, labeled, played and run with no clock is read by hand; writing a workbench around it is the way to find out.
+- **The `gauge` leg runs two checkers**, so one fault can be printed twice.
+- **`claude -p` still reads the user's own `~/.claude/CLAUDE.md`**, as every harness here does.
+
 ## Traps
 
 - **A check run from a temporary folder prints nothing and exits 0** → macOS links `/var` to `/private/var`; compare a script's real path to decide it is the main module. (confirmed 2026-11-30)
+- **A built leg's package gives K006** → after any edit under `built/packages` or `built/reference/gauge`, run `node scripts/pkg/hash.js <folder>`. (confirmed 2026-11-30)

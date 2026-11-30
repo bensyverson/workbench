@@ -1,0 +1,22 @@
+{
+  "name": "transport",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "entry": {
+    "dialect": "transport.dialect.js",
+    "grammar": "transport.grammar.js",
+    "ui": "transport.ui.js",
+    "runtime": "transport.runtime.js"
+  },
+  "modules": [
+    "playhead.js"
+  ],
+  "files": {
+    "README.md": "sha256-DBA18V4RfoSV+iOx/YQDrQLVcArqKjnjXfSEkhUOlTU=",
+    "playhead.js": "sha256-VFjO2izFj4qE/oIAfYUBuTRqPTRZ+ZKLqjd6zCmEHTE=",
+    "transport.dialect.js": "sha256-/uV9vwo+AAcn37aIAjq5e71XAEHZfGAzqlM1WQmsLXg=",
+    "transport.grammar.js": "sha256-arNr7aSULG1Dw9VM2TgX1hax/u/lSZ+VAHoTKFBvZgA=",
+    "transport.runtime.js": "sha256-CdLtQwAvHenFPqhu9UKZHDDQwZrUF4o8dZkLsZ/d698=",
+    "transport.ui.js": "sha256-QMVJAT+FLJSA8BXSteKuZd5RF3BJTe+IQ3lXkjhLfKo="
+  }
+}

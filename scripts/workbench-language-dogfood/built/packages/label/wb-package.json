@@ -1,0 +1,22 @@
+{
+  "name": "label",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "entry": {
+    "dialect": "label.dialect.js",
+    "grammar": "label.grammar.js",
+    "ui": "label.ui.js",
+    "runtime": "label.runtime.js"
+  },
+  "modules": [
+    "caption.js"
+  ],
+  "files": {
+    "README.md": "sha256-h2OcT+Fx0OzHC09Mrh6TLbgBUX2n3ffRwyBbVm/Hb6Q=",
+    "caption.js": "sha256-2r8uBb+sV7q+IL6RZfkXJpMg5R2YyzKSBg2vPEgIrVg=",
+    "label.dialect.js": "sha256-Do90d3wSxM42LQLqtRa6gYE2FdG9FjUtjkWzslo/dZI=",
+    "label.grammar.js": "sha256-xynbebGCbh6aYdFqOjex7HUMPTsop0RUbKpN3iIWCjk=",
+    "label.runtime.js": "sha256-KtKla47w2S1U4QuZGIB3ITC7e34YQiFFteo0CZ5Ywek=",
+    "label.ui.js": "sha256-WKT4UFDM5CDVPh7UP+kjOty0RV+N1bx+/JpFC0s7CtA="
+  }
+}
