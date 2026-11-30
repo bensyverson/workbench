@@ -1,5 +1,7 @@
 # Piano roll legs: what the kit's pages teach after the deletion
 
+> **2026-11-29, after writing:** Ben played the Sonnet hand-in with real input: add and remove a note by click, drag a handle, the playhead, and a trackpad swipe sideways. All four worked. This covers the native drag and wheel that were untried; touch is still untried.
+
 *2026-11-29, leaf `XEmBZJ` part 2 ([the deletion plan](2026-11-29-view-is-the-web-deletion-plan.md)). Harness and rules: [scripts/roll-trial](../scripts/roll-trial/README.md). Records: `scripts/roll-trial/runs/2026-11-29-{sonnet,haiku}/`, commit `3269380`, with screenshots added by this write-up.*
 
 ## Verdicts

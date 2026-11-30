@@ -5,7 +5,7 @@
 ## Needs Ben's eyes
 
 1. **Carried, still unanswered:** nine questions in [the stage 3 draft](2026-11-29-workbench-dialect-draft.md), six in [the shared values draft](2026-11-29-shared-values-in-a-match-draft.md), five in [the judging-an-edit draft](2026-11-29-judging-an-edit-draft.md), and the integrator decisions listed in the previous handoff.
-2. **The piano roll by hand** ([findings](2026-11-29-piano-roll-leg-findings.md), steps in `scripts/roll-trial/README.md`): drag Sonnet's handle with a real mouse, scroll with a trackpad, try Haiku's range input. The legs were played only in headless WebKit.
+2. **The piano roll by hand: done.** Ben tried the Sonnet hand-in with a real mouse and trackpad and all four worked ([findings](2026-11-29-piano-roll-leg-findings.md), the note at its top). Also Ben, 2026-11-29: Sonnet for review too; otherwise aligned with this session's decisions.
 3. **A design question the legs raise:** should a drag on something that lives only in the run have a checked way in a `render` view? Without one, one leg used a custom element no check runs, and the other shipped a broken control that passes.
 4. **Decisions made this session**, each open to overruling:
    - The first build of a several-Program file judges nothing about `$`; the build that knows the returned Program does. Passed over: judging on the first build and rebuilding on refusal.
@@ -13,7 +13,6 @@
    - `ctx.warn`, not a severity on `ctx.error`.
    - `run` never calls a file's code again to word a message.
    - A frame-tagged `to` member is refused (B022). Passed over: showing it works; pick it when a family must carry frame values.
-   - Opus for first reviews, reading "Sonnet implementers" as covering implementers only.
 
 ## What landed
 
