@@ -120,11 +120,11 @@ export function createRun(composed, options) {
     if (Object.hasOwn(cp, "layer")) { refused.push({ code: "N007", message: `part '${cp.name}' carries a \`layer\` field: the kit has no part that draws other parts' pictures as one, and the workbench check builds no such part, so the record was changed by hand or built by an earlier kit. Show each part's picture as a view its package declares, and stack the views in the workbench: .show({ stack: [<part>.view.<view>, <part>.view.<view>] })` }); return; }
     const runtime = options.runtimes.find((r) => r.dialect.name === cp.dialect);
     if (!runtime) throw new Error(`part '${cp.name}' (${cp.dialect}) has no runtime: pass the ${cp.dialect} package's defineRuntime result in runtimes`);
-    const compiled = compilePart(runtime, cp.record, namedPort);
+    const compiled = compilePart(runtime, cp.record, namedPort, { alone: composed.alone });
     if (!compiled.ok) throw new RunError(compiled.diagnostics.map((d) => ({ code: /** @type {any} */ (d).code, message: `part '${cp.name}': ${/** @type {any} */ (d).message}` })));
     const pkg = options.packages?.find((p) => p.name === cp.dialect) ?? null;
     const content = pkg?.content ?? null;
-    const p = makePart({ name: cp.name, index, dialect: cp.dialect, runtime, record: cp.record, compiled, key: partKey({ package: content, record: cp.record }), content, seed, params: options.params?.[cp.name], files: filesOf(pkg) });
+    const p = makePart({ name: cp.name, program: cp.program, index, dialect: cp.dialect, runtime, record: cp.record, compiled, key: partKey({ package: content, record: cp.record }), content, seed, params: options.params?.[cp.name], files: filesOf(pkg) });
     if (typeof p === "string") { refused.push({ code: "N006", message: `part '${cp.name}' (${cp.dialect}): ${p}` }); return; }
     const unclocked = tickProblem(clockSource, p, p.clock);
     if (unclocked) { refused.push({ code: "N016", message: unclocked }); return; }
@@ -213,7 +213,7 @@ export function createRun(composed, options) {
    */
   const commitState = (p, state, values) => { p.state = state; p.hash = stateHash(state); p.lastInputs = values; p.lastParams = p.params; };
 
-  const { trialBuild, rebuild } = createRebuild({ s, at, wires, wireTo, fed, builds, namedPort, clockSource, planner, delivery, params, report, commitState, dev });
+  const { trialBuild, rebuild } = createRebuild({ s, at, wires, wireTo, fed, builds, namedPort, clockSource, planner, delivery, params, report, commitState, dev, alone: composed.alone });
   const judge = createParamJudge({ s, parts, byName, inputs, frames, options, nextInstant, trialBuild, params });
   const log = createInputLog({ s, at, parts, byName, inputs, fed, hasPage, pageControls, controlSeams, clockSource, frameLog, judge, scan });
   const { insert } = log;

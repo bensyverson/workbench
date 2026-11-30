@@ -163,7 +163,7 @@ It serves a label over a chart (the label has no marked element, so the chart's 
 | `page` | the word `page.out.<control>`, which is `{ control: "<control>" }` |
 | `isWorkbench(record)` | whether a built record is a workbench's (its Grammar, by identity: another Grammar over its Dialect makes none) |
 | `composedOf(record)` | `{ composed, plan }`: what kit/run runs, and each wire's conversions as text. It throws for another record |
-| `presetOf(chain, { name?, wirePage? })` | a package's example alone as a workbench: the part shown, each Control of its UI wired to the input it plays. The check's diagnostics of it are at the example's opening. The part's record in `composed` is the one the build made (`run`'s `programs`) |
+| `presetOf(chain, { name?, wirePage? })` | a package's example alone as a workbench: the part shown, each Control of its UI wired to the input it plays. The check's diagnostics of it are at the example's opening. The part's record in `composed` is the one the build made (`run`'s `programs`). Its check knows the example runs alone: an unfed required value input is a warning (S113) where its seam type has a zero, and the composed record says `alone: true`. A Program whose name no part may have is held under a safe one (the composed part's `program` is its own), which renames the part of the chain handed in |
 | `replan(composed, framesOf)`, `planOf`, `ANCHORS` | conversions planned again after a rebuild |
 | `stackPlan(composed, <stack node>, framesOf)` | where each view of a stack sits in its box, as fractions of it (`flip` per axis where the edge mirrors): `{ ok, box, items }`, or `{ ok: false, message }` |
 | `queueProblems`, `stepsIn`, `catchUpOf`, `CATCH_UP`, `NOMINAL_FRAME`, `MIN_FRAME` | the queue bound, shared with kit/run |
@@ -204,7 +204,7 @@ It serves a label over a chart (the label has no marked element, so the chart's 
 | B017, B020 | the file does not return its workbench; a Program handed to nothing |
 | S102 | a name that is no address; a part named `page` or as a generated view is; a part that is itself a workbench; an option on a param wire; overflow on a value wire; a second `.wireEach` of one family |
 | S111 | a page Control no part declares |
-| S112 to S115 | an input wired twice; a required input unwired; a part wired to itself; a loop with no delayed wire |
+| S112 to S115 | an input wired twice; a required input unwired (a warning for an example run alone, `presetOf`, whose input reads its seam type's zero); a part wired to itself; a loop with no delayed wire |
 | S116, S117, S118 | a queue that can overflow (a warning with a policy or on a page wire); param wires in a loop; a warning: a param wire fed at a rate |
 | S119, S120, S121 | one shared Control declared two ways; warnings: a Control nothing wires, one key bound twice |
 | S122, S123 | `.clock("audio")`; `.clock("none")` beside a part that must tick |

@@ -25,7 +25,7 @@ import { stepEvents, filled, isEvent, maxPort, portData } from "./members.js";
  * state was last committed (a demand part's wake test: a param input or a same-key rebuild changes `params` with no
  * commit), and `lastInputs` the value inputs it was committed under (defaults at an init or a restart): all three
  * a checkpoint copies, so a rewind can set the Kernel globals back (`restoreGlobals`).
- * @typedef {{ name: string, index: number, dialect: string, runtime: Runtime, record: Record<string, any>, compiled: Compiled, clock: Clock, key: string, revision: number, content: string | null, state: any, hash: string, snapT: Q | null, stopped: boolean, stoppedBy: { code: string, T: string | null } | null, rng: RngState, lastFrameT: Q | null, stepped: boolean, rebuilt: boolean, lastValues: string | null, lastInputs: Record<string, unknown> | null, lastParams: Record<string, unknown> | null, params: Record<string, unknown>, files: Readonly<Record<string, unknown>> }} Part
+ * @typedef {{ name: string, index: number, dialect: string, runtime: Runtime, record: Record<string, any>, compiled: Compiled, clock: Clock, key: string, revision: number, content: string | null, state: any, hash: string, snapT: Q | null, stopped: boolean, stoppedBy: { code: string, T: string | null } | null, rng: RngState, lastFrameT: Q | null, stepped: boolean, rebuilt: boolean, lastValues: string | null, lastInputs: Record<string, unknown> | null, lastParams: Record<string, unknown> | null, params: Record<string, unknown>, files: Readonly<Record<string, unknown>>, program?: string }} Part
  */
 
 /** A part's own fields a checkpoint copies (everything that changes while it runs). */
@@ -92,7 +92,8 @@ export function kernelsFor(p) {
   if (hit) return hit;
   /** @type {Record<string, Function>} */
   const out = { ...p.compiled.kernels };
-  const own = `${p.name}.`;
+  // a lambda's id is by its Program's name, which a part run alone may not be named by
+  const own = `${p.program ?? p.name}.`;
   for (const [id, k] of Object.entries(p.compiled.kernels)) {
     if (id.startsWith(own) && !id.slice(own.length).includes(".")) Object.defineProperty(out, id.slice(own.length), { value: k, enumerable: false });
   }
@@ -259,14 +260,14 @@ export function filesOf(pkg) {
 
 /**
  * A fresh part for the run: compiled, clocked, keyed, seeded. Init is the caller's.
- * @param {{ name: string, index: number, dialect: string, runtime: Runtime, record: Record<string, any>, compiled: Compiled, key: string, content: string | null, seed: number, params?: Record<string, unknown>, files?: Readonly<Record<string, unknown>> }} o
+ * @param {{ name: string, program?: string, index: number, dialect: string, runtime: Runtime, record: Record<string, any>, compiled: Compiled, key: string, content: string | null, seed: number, params?: Record<string, unknown>, files?: Readonly<Record<string, unknown>> }} o
  * @returns {Part | string}  the part, or why its clock does not read
  */
 export function makePart(o) {
   const c = clockOf(o.runtime, o.record);
   if (!c.ok) return c.error;
   return {
-    name: o.name, index: o.index, dialect: o.dialect, runtime: o.runtime, record: o.record, compiled: o.compiled, clock: c.clock,
+    name: o.name, program: o.program, index: o.index, dialect: o.dialect, runtime: o.runtime, record: o.record, compiled: o.compiled, clock: c.clock,
     key: o.key, revision: 1, content: o.content, state: null, hash: stateHash(null), snapT: null, stopped: false, stoppedBy: null, rng: seedRng(o.seed, o.name),
     lastFrameT: null, stepped: false, rebuilt: false, lastValues: null, lastInputs: null, lastParams: null, params: paramsOf(o.record, o.params),
     files: o.files ?? NO_FILES,

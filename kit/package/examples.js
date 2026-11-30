@@ -2,7 +2,7 @@
 // host's importer, built with kit/define's run() at the params' declared values and lowered by the Grammar; it
 // must come out clean. Each `refusals` module goes the same way and must be refused with exactly its code.
 
-import { DefinitionError, run } from "../define/index.js";
+import { DefinitionError, run, scanHandleTests } from "../define/index.js";
 import { diag } from "./codes.js";
 
 /** @typedef {{ code: string, severity?: string, message: string }} Found */
@@ -42,7 +42,9 @@ function build(grammar, path, mod, options) {
   try {
     const built = run(/** @type {(params: any) => unknown} */ (fn), options);
     found = built.diagnostics;
-    if (built.record) found = grammar.lower(built.record).diagnostics;
+    // only a Program that holds Programs has handles, and no running code can notice one that is only tested
+    const tested = Object.keys(built.programs).length && typeof options.file === "string" ? scanHandleTests(options.file, path) : [];
+    if (built.record) found = [...tested, ...grammar.lower(built.record).diagnostics];
   } catch (e) {
     // A refusal the Dialect makes while lowering (what environment(program) adds) is thrown as a DefinitionError.
     if (e instanceof DefinitionError) found = /** @type {Found[]} */ (/** @type {unknown} */ (e.diagnostics));

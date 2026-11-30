@@ -161,21 +161,34 @@ export function checkTests(loaded) {
   const add = (code, test, message, fix) => out.push({ ...diag(code, `test ${test}: ${message}`, fix, MANIFEST_PATH), test });
   /** @type {Record<string, any>} */
   const ins = dialect.seams?.in ?? {}, outs = dialect.seams?.out ?? {};
-  const names = (/** @type {Record<string, any>} */ ports, /** @type {(k: string) => boolean} */ pick) => Object.keys(ports).filter((k) => pick(ports[k].seam.kind)).join(", ") || "none";
+  /** @type {Record<string, any>} */
+  const inFamilies = dialect.seams?.families?.in ?? {}, outFamilies = dialect.seams?.families?.out ?? {};
+  // a `to` family has no seam of its own: each member takes the input's it names, and what it sends is Events
+  const isEventFamily = (/** @type {any} */ f) => f.family === "to" || f.seam.kind === "event";
+  const names = (/** @type {Record<string, any>} */ ports, /** @type {(k: string) => boolean} */ pick, /** @type {string[]} */ members = []) => [...Object.keys(ports).filter((k) => pick(ports[k].seam.kind)), ...members].join(", ") || "none";
+  const eventMembers = (/** @type {Record<string, any>} */ families) => Object.keys(families).filter((k) => isEventFamily(families[k])).map((k) => `${k}.<member>`);
+  /** The Event port a test names: a port, or `<port>.<member>` of an Event family (which members there are is the example's). */
+  const eventPort = (/** @type {Record<string, any>} */ ports, /** @type {Record<string, any>} */ families, /** @type {string} */ name) => {
+    if (Object.hasOwn(ports, name)) return ports[name].seam.kind === "event" ? ports[name] : null;
+    const dot = name.indexOf(".");
+    const port = name.slice(0, dot);
+    return dot > 0 && dot < name.length - 1 && Object.hasOwn(families, port) && isEventFamily(families[port]) ? families[port] : null;
+  };
   const isEvent = (/** @type {string} */ k) => k === "event";
   const isValue = (/** @type {string} */ k) => k !== "event";
   const open = dialect.state && dialect.stateType ? extensibleOf(dialect.state, dialect.stateType) : null;
   for (const t of tests) {
     t.inputs?.forEach((/** @type {any} */ x, /** @type {number} */ j) => {
-      if (!Object.hasOwn(ins, x.in) || ins[x.in].seam.kind !== "event") {
-        add("K020", t.name, `inputs[${j}].in is '${x.in}', which is not an Event input of the Dialect (its Event inputs: ${names(ins, isEvent)})`, `name an Event input; a test addresses <part>.in.<input> of the example's one part`);
+      const port = eventPort(ins, inFamilies, x.in);
+      if (!port) {
+        add("K020", t.name, `inputs[${j}].in is '${x.in}', which is not an Event input of the Dialect (its Event inputs: ${names(ins, isEvent, eventMembers(inFamilies))})`, `name an Event input, <input>, or a member of an input family, <port>.<member>; a test addresses it on the example's one part`);
         return;
       }
-      const bad = valueProblem(ins[x.in].seam.of, x.value);
+      const bad = valueProblem(port.seam.of, x.value);
       if (bad) add("K021", t.name, `inputs[${j}].value does not fit the seam of '${x.in}': ${bad}`, `write the record as the input reads it in ctx.inputs.${x.in}: its own fields, in its own frame; a field with a default may be left out`);
     });
     t.expect?.forEach((/** @type {any} */ e, /** @type {number} */ j) => {
-      if (typeof e.events === "string" && (!Object.hasOwn(outs, e.events) || outs[e.events].seam.kind !== "event")) add("K020", t.name, `expect[${j}].events is '${e.events}', which is not an Event output of the Dialect (its Event outputs: ${names(outs, isEvent)})`, `name an Event output`);
+      if (typeof e.events === "string" && !eventPort(outs, outFamilies, e.events)) add("K020", t.name, `expect[${j}].events is '${e.events}', which is not an Event output of the Dialect (its Event outputs: ${names(outs, isEvent, eventMembers(outFamilies))})`, `name an Event output, <output>, or a member of an output family, <port>.<member>`);
       if (typeof e.output === "string" && (!Object.hasOwn(outs, e.output) || !isValue(outs[e.output].seam.kind))) add("K020", t.name, `expect[${j}].output is '${e.output}', which is not a value output of the Dialect (its value outputs: ${names(outs, isValue)})`, `name a value output: an Event output is not read by value`);
       if (isObject(e.state)) for (const path of Object.keys(e.state)) {
         const bad = dialect.stateType ? pathProblem(dialect.stateType, open, path) : `the Dialect declares no state`;
@@ -186,7 +199,7 @@ export function checkTests(loaded) {
   return out;
 }
 
-/** A record as the input will take it: its defaults filled (a record that already fits). @param {any} dialect @param {string} input @param {unknown} value */
+/** A record as the input (not a family's member) will take it: its defaults filled (a record that already fits). @param {any} dialect @param {string} input @param {unknown} value */
 export const recordFor = (dialect, input, value) => fillDefaults(dialect.seams.in[input].seam.of, value);
 
 /** A state path's value, `null` where there is none. Paths are as `checkTests` reads them. @param {any} state @param {string} path */

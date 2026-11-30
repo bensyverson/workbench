@@ -222,6 +222,8 @@ class Program {
      * @type {Array<{ inst: Instance, call: Call, at: CallSite, args: unknown[], record: Record<string, unknown> }>}
      */
     this.waiting = [];
+    /** The name a holder knows it by, where not its opening name (held.js's holdAs). Its record keeps its own. @type {string | undefined} */
+    this.alias = undefined;
     /** What a check kept beside the record (held.js's keepBeside), in this analysis. @type {unknown} */
     this.kept = undefined;
   }
@@ -229,8 +231,8 @@ class Program {
   /** How this Program's code hands a Program over: each slot of its Grammar that takes one, as its call is written. @returns {string[]} */
   takes() { return [...this.g.heldSlots.values()].flat(); }
 
-  /** The Program's opening name, as a holder declares it. */
-  heldName() { return this.root ? instanceName(this.root) : ""; }
+  /** The name a holder declares it under: its opening name, unless the kit holds it under another (held.js's holdAs). */
+  heldName() { return this.alias ?? (this.root ? instanceName(this.root) : ""); }
 
   /**
    * Takes a Program handed to a program() argument: its name is declared in the spec's namespace (B002, B004), and is
@@ -926,7 +928,7 @@ class Program {
       set() { return false; },
       get(_, prop) {
         if (prop === PROGRAM) return program;
-        if (prop === "out" || prop === "in" || prop === "frame") return sideOf(program, prop, program.g.dialect.seams, instanceName(/** @type {Instance} */ (program.root)), program.g.dialect.name);
+        if (prop === "out" || prop === "in" || prop === "frame") return sideOf(program, prop, program.g.dialect.seams, program.heldName(), program.g.dialect.name);
         if (prop === Symbol.toPrimitive) return () => `[${inst.construct.name} builder '${instanceName(inst)}']`;
         if (typeof prop === "symbol" || PROBES.has(prop)) return undefined;
         if (prop === "check") return (/** @type {T.BuildOptions | undefined} */ o) => [...program.analyze(o).diagnostics, ...program.ownReads()];
@@ -938,13 +940,13 @@ class Program {
         const method = member(prop);
         // `.param.<name>` names a declared param for a param wire; where the param slot is itself `param`, its method answers them too
         if (prop === "param") {
-          const part = instanceName(/** @type {Instance} */ (program.root));
+          const part = program.heldName();
           if (!method) return paramSideOf(program, part, program.g.dialect.name);
           if (program.paramSlot() === "param") return paramSideOf(program, part, program.g.dialect.name, method);
         }
         // `.view.<view>` names a view of the package's UI for a workbench's page tree; a Grammar's own `view` method answers them
         // too, and where it has none, calling `.view(…)` is the refusal any missing method gets
-        if (prop === "view" && !Object.hasOwn(inst.construct.rejected, prop)) return viewSideOf(program, instanceName(/** @type {Instance} */ (program.root)), program.g.dialect.name, method ?? (() => noMethod("view")), program.g.lower);
+        if (prop === "view" && !Object.hasOwn(inst.construct.rejected, prop)) return viewSideOf(program, program.heldName(), program.g.dialect.name, method ?? (() => noMethod("view")), program.g.lower);
         if (method) return method;
         const rejected = Object.hasOwn(inst.construct.rejected, prop) ? inst.construct.rejected[prop] : undefined;
         if (rejected) return () => { program.diagnostics.push(diag("B009", `${inst.construct.name} does not offer .${prop}(): ${rejected.message}`, rejected.tip ?? (rejected.fix ? `write ${rejected.fix}` : ""), callSite(), rejected.fix ? { fix: rejected.fix } : {})); return proxy; };

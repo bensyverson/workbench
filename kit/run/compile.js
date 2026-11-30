@@ -9,6 +9,7 @@
 import { emitKernel, instantiate } from "../emit/js/index.js";
 import { PAGE_GLOBALS } from "../define/page-globals.js";
 import { familyPorts } from "../workbench/members.js";
+import { zeroOf } from "../seam/index.js";
 
 /** @import { Runtime } from "../define/runtime.js" */
 /** @import { Emitted } from "../emit/js/emit.js" */
@@ -32,9 +33,11 @@ import { familyPorts } from "../workbench/members.js";
  * Lowers and compiles a part, or gives the lowering's errors.
  * @param {Runtime} runtime @param {Record<string, any>} record
  * @param {(to: import("../workbench/members.js").To) => any} [namedPort]  the input a `to` member names, from the run's parts
+ * @param {{ alone?: boolean }} [options]  `alone`: the composed record is an example run alone, where nothing can wire
+ *   a required value input, so each takes its seam type's zero as its default
  * @returns {Compiled | { ok: false, diagnostics: unknown[] }}
  */
-export function compilePart(runtime, record, namedPort = () => undefined) {
+export function compilePart(runtime, record, namedPort = () => undefined, { alone = false } = {}) {
   const dialect = runtime.dialect;
   /** @type {any} */
   let low;
@@ -77,7 +80,19 @@ export function compilePart(runtime, record, namedPort = () => undefined) {
   }
   // each frame's box and the Dialect's edges for this record, which the re-plan after a rebuild reads (replan.js)
   const frames = { extents: low.seams?.extents ?? {}, edges: low.seams?.edges ?? [] };
-  return { ok: true, kernels, sources, aliases, outputs, globals, frames, declared, ...portsOf(dialect, low.seams?.families, namedPort) };
+  const { ports, families } = portsOf(dialect, low.seams?.families, namedPort);
+  return { ok: true, kernels, sources, aliases, outputs, globals, frames, declared, ports: alone ? { ...ports, in: zeroed(ports.in) } : ports, families };
+}
+
+/**
+ * Each required value input with its seam type's zero as its default; one whose type has none keeps none.
+ * @param {Record<string, RunPort>} ins @returns {Record<string, RunPort>}
+ */
+function zeroed(ins) {
+  return Object.fromEntries(Object.entries(ins).map(([name, p]) => {
+    const zero = p.required && p.seam.kind !== "event" ? zeroOf(p.seam) : undefined;
+    return [name, zero === undefined ? p : { ...p, default: zero }];
+  }));
 }
 
 /**

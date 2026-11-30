@@ -14,6 +14,7 @@ export const PAGE_CODES = Object.freeze({
   H012: "A write-back that cannot apply: the span no longer holds the text the record was built from, or the edited text does not build; nothing is kept and the text is unchanged. The host also says H012, once, when putting the text in force again after a rewind fails to build",
   H013: "An action threw, or gave the wrong shape: a file action { name, type, bytes } with bytes a Uint8Array, an edits action [{ to, value }]",
   H014: "A warning: a device adapter is absent or refused (MIDI, a gamepad), an unlock hook threw, or a record it made was dropped because the page threw on it; the other adapters still play",
+  H017: "A warning: a package example run alone whose Program's name no part may have (page, a generated view's name, or not an identifier), so it plays as a part with a safe name; the fix suggests the rename (examplePreset)",
 });
 
 /**

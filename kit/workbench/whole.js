@@ -8,6 +8,7 @@ import { queueProblems } from "./queues.js";
 import { CLOCKS } from "./clock.js";
 import { PAGE, pageRuntimeFor } from "./page.js";
 import { partSide, sideOfEnd } from "./parts.js";
+import { zeroOf } from "../seam/index.js";
 
 /** @import { Part } from "./parts.js" */
 /** @import { Report } from "./report.js" */
@@ -15,13 +16,19 @@ import { partSide, sideOfEnd } from "./parts.js";
 
 /**
  * @param {Map<string, Part>} parts @param {Set<string>} attempted  the inputs some call wires, `<part>.<input>`, however the wire fared
- * @param {Report} report
+ * @param {Report} report @param {boolean} alone  the workbench is an example run alone (alone.js), where nothing could be wired
  */
-export function requiredInputs(parts, attempted, report) {
+export function requiredInputs(parts, attempted, report, alone) {
   for (const p of parts.values()) {
     for (const i of Object.values(p.ports.in)) {
       if (!i.required || attempted.has(`${p.name}.${i.name}`)) continue;
-      report.error(p.at, "S113", `the required input ${p.name}.in.${i.name} (${i.seamText}) has no wire`, `wire one: .wire(<part>.out.<port>, ${p.name}.in.${i.name})`, { to: { ...partSide(p), port: `in.${i.name}`, seam: i.seamText } });
+      const missing = `the required input ${p.name}.in.${i.name} (${i.seamText}) has no wire`;
+      const wire = `wire one: .wire(<part>.out.<port>, ${p.name}.in.${i.name})`;
+      const sides = { to: { ...partSide(p), port: `in.${i.name}`, seam: i.seamText } };
+      const zero = alone ? zeroOf(i.seam) : undefined;
+      if (zero !== undefined) report.warn(p.at, "S113", `${missing}: an example runs alone, so it reads ${JSON.stringify(zero)}, its seam type's zero`, `in a workbench file ${wire}; if the example should show another value alone, give the input a default instead of required: true`, sides);
+      else if (alone) report.error(p.at, "S113", `${missing}, and an example run alone can give it none: its seam type has no zero (an enum has none, nor a record holding one)`, `give the input a default instead of required: true, or play the Program in a workbench file and ${wire}`, sides);
+      else report.error(p.at, "S113", missing, wire, sides);
     }
   }
   for (const p of parts.values()) {

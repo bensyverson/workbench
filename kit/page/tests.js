@@ -21,7 +21,7 @@ const show = (v) => JSON.stringify(v);
 
 /**
  * One test diagnostic: H006, H007 or H008. `at` is the instant to open the test at (a failed expectation's).
- * @typedef {{ code: "H006" | "H007" | "H008", severity: "error", message: string, test: string, at?: number }} TestDiagnostic
+ * @typedef {{ code: "H006" | "H007" | "H008", severity: "error", message: string, fix: string, test: string, at?: number }} TestDiagnostic
  */
 /**
  * @typedef {{ name: string, ok: boolean, diagnostics: TestDiagnostic[], warnings: Array<{ code: string, message: string, T: string | null }>, log: any, T: number }} TestResult
@@ -99,23 +99,28 @@ async function runOne(loaded, t, { importModule, buildOptions, pause }) {
   const name = t.name;
   /** @type {TestDiagnostic[]} */
   const out = [];
-  /** @param {"H006" | "H007" | "H008"} code @param {string} message @param {number} [at] */
-  const fail = (code, message, at) => out.push({ code, severity: "error", message: `test ${name}: ${message}`, test: name, ...(at !== undefined ? { at } : {}) });
+  /** @param {"H006" | "H007" | "H008"} code @param {string} message @param {string} fix @param {number} [at] */
+  const fail = (code, message, fix, at) => out.push({ code, severity: "error", message: `test ${name}: ${message}`, fix, test: name, ...(at !== undefined ? { at } : {}) });
+  const unmet = `make the package do what test "${name}" expects, or correct the expectation in wb-package.json`;
   /** @param {any} log @param {number} T @param {any[]} [warnings] @returns {TestResult} */
   const result = (log, T, warnings = []) => ({ name, ok: out.length === 0, diagnostics: out, warnings, log, T });
-  const cantRun = (/** @type {string} */ why) => { fail("H008", `could not run: ${why}`); return result(null, 0); };
+  const cantRun = (/** @type {string} */ why, /** @type {string} */ fix) => { fail("H008", `could not run: ${why}`, fix); return result(null, 0); };
   /** @type {any} */
   let mod;
-  try { mod = await importModule(t.example); } catch (e) { return cantRun(`${t.example} failed to import: ${messageOf(e)}`); }
-  const preset = examplePreset(loaded.name, mod?.default, buildOptions?.(t.example, mod) ?? {}, { wirePage: false });
+  try { mod = await importModule(t.example); } catch (e) { return cantRun(`${t.example} failed to import: ${messageOf(e)}`, `fix the error in ${t.example} that the message gives`); }
+  const preset = examplePreset(loaded.name, mod?.default, buildOptions?.(t.example, mod) ?? {}, { wirePage: false, path: t.example });
   const bad = preset.diagnostics.filter((d) => d.severity !== "warning");
-  if (!preset.composed || bad.length) return cantRun(`its example ${t.example} does not build alone: ${bad.map((d) => `${d.code} ${d.message}`).join("; ")}`);
+  if (!preset.composed || bad.length) {
+    const cause = /** @type {{ tip?: string } | undefined} */ (bad[0])?.tip;
+    return cantRun(`its example ${t.example} does not build alone: ${bad.map((d) => `${d.code} ${d.message}`).join("; ")}`, `fix ${t.example} so that it builds alone${cause ? `: ${cause}` : ", as the message says"}`);
+  }
   /** @type {any} */
   let composed, run;
   /** @type {string} */
   let part = "";
   const packages = [{ name: loaded.name, content: loaded.content }];
   const taps = [];
+  const refusedRun = `fix what the message names: in ${t.example} when it is about its Program, or in wb-package.json when the test names what that Program lacks`;
   try {
     composed = preset.composed;
     part = composed.parts.find((/** @type {any} */ p) => p.dialect === loaded.name)?.name ?? "";
@@ -123,13 +128,13 @@ async function runOne(loaded, t, { importModule, buildOptions, pause }) {
     const state = loaded.dialect?.stateTypeFor?.(composed.parts.find((/** @type {any} */ p) => p.name === part)?.record ?? {});
     if (state) {
       const undeclared = t.expect.filter((/** @type {any} */ e) => e.state !== undefined).flatMap((/** @type {any} */ e) => Object.keys(e.state)).filter((/** @type {string} */ path) => pathProblem(state, null, path));
-      if (undeclared.length) return cantRun(`a state path names a field its example's Program does not declare: ${[...new Set(undeclared)].join(", ")}`);
+      if (undeclared.length) return cantRun(`a state path names a field its example's Program does not declare: ${[...new Set(undeclared)].join(", ")}`, `declare the field in ${t.example}, or correct the path in wb-package.json`);
     }
     const inputs = t.inputs.map((/** @type {any} */ i) => ({ kind: "in", T: i.T, part, name: i.in, value: i.value }));
     run = createRun(composed, { runtimes: [loaded.runtime], packages, seed: t.seed ?? 0, inputs, build: preset.build ?? undefined, taps: [...new Set(taps)] });
   } catch (e) {
     const ds = /** @type {any} */ (e)?.diagnostics;
-    return cantRun(Array.isArray(ds) ? ds.map((/** @type {any} */ d) => `${d.code} ${d.message}`).join("; ") : messageOf(e));
+    return cantRun(Array.isArray(ds) ? ds.map((/** @type {any} */ d) => `${d.code} ${d.message}`).join("; ") : messageOf(e), refusedRun);
   }
   const end = endOf(t), endQ = endQOf(t);
   /** @type {Array<{ at: import("../define/rational.js").Q, e: any }>} */
@@ -151,27 +156,27 @@ async function runOne(loaded, t, { importModule, buildOptions, pause }) {
       if (e.state !== undefined) {
         for (const [path, want] of Object.entries(e.state)) {
           const got = readStatePath(run.state(part), path);
-          if (!sameData(got, want, e.within ?? 0)) fail("H006", `state at ${e.at} s: ${path}: expected ${show(want)}, got ${show(got)}`, whenNumber);
+          if (!sameData(got, want, e.within ?? 0)) fail("H006", `state at ${e.at} s: ${path}: expected ${show(want)}, got ${show(got)}`, unmet, whenNumber);
         }
       } else {
         const got = run.output(part, e.output);
-        if (!sameData(got, e.value, e.within ?? 0)) fail("H006", `output at ${e.at} s: ${e.output}: expected ${show(e.value)}, got ${show(got)}`, whenNumber);
+        if (!sameData(got, e.value, e.within ?? 0)) fail("H006", `output at ${e.at} s: ${e.output}: expected ${show(e.value)}, got ${show(got)}`, unmet, whenNumber);
       }
     }
     if (await advance(endQ)) return "cancelled";
-  } catch (e) { return cantRun(`the run threw: ${messageOf(e)}`); }
-  for (const e of t.expect) if (e.events !== undefined) eventsProblem(run, `${part}.out.${e.events}`, e, end, (m) => fail("H006", m, e.to !== undefined ? stampOf(e.to) ?? end : end));
+  } catch (e) { return cantRun(`the run threw: ${messageOf(e)}`, "change the runtime where the message says it failed"); }
+  for (const e of t.expect) if (e.events !== undefined) eventsProblem(run, `${part}.out.${e.events}`, e, end, (m) => fail("H006", m, unmet, e.to !== undefined ? stampOf(e.to) ?? end : end));
   const expected = t.expect.filter((/** @type {any} */ e) => e.diagnostic !== undefined);
   for (const e of expected) {
     const hit = run.diagnostics.some((/** @type {any} */ d) => d.code === e.diagnostic && (e.at === undefined || d.T !== null && toNumber(parseQ(d.T)) === stampOf(e.at)));
-    if (!hit) fail("H006", `expected ${e.diagnostic}${e.at !== undefined ? ` at ${e.at} s` : ""}; the run reported ${run.diagnostics.map((/** @type {any} */ d) => `${d.code} at ${d.T}`).join(", ") || "nothing"}`, e.at !== undefined ? stampOf(e.at) ?? end : end);
+    if (!hit) fail("H006", `expected ${e.diagnostic}${e.at !== undefined ? ` at ${e.at} s` : ""}; the run reported ${run.diagnostics.map((/** @type {any} */ d) => `${d.code} at ${d.T}`).join(", ") || "nothing"}`, unmet, e.at !== undefined ? stampOf(e.at) ?? end : end);
   }
   for (const d of run.diagnostics) {
     if (d.severity !== "error" || expected.some((/** @type {any} */ e) => e.diagnostic === d.code)) continue;
-    fail("H007", `the run reported ${d.code}${d.part ? ` (${d.part})` : ""} at T=${d.T}: ${d.message}`);
+    fail("H007", `the run reported ${d.code}${d.part ? ` (${d.part})` : ""} at T=${d.T}: ${d.message}`, `${d.fix ?? "fix what the message names"}; or, if the test means it, add { "diagnostic": "${d.code}" } to its "expect"`);
   }
   const again = replay(composed, { runtimes: [loaded.runtime], packages, build: preset.build ?? undefined }, run.record());
-  for (const d of again.diagnostics) fail("H007", `its replay from its own record diverged (${d.code}): ${d.message}`);
+  for (const d of again.diagnostics) fail("H007", `its replay from its own record diverged (${d.code}): ${d.message}`, "make init and step depend only on what they are handed, so that a run from the log is the same");
   return result(run.log, run.seconds, run.diagnostics.filter((/** @type {any} */ d) => d.severity === "warning"));
 }
 

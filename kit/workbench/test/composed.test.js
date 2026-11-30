@@ -57,9 +57,11 @@ test("what the check says of a preset is placed at the example's opening", () =>
   const line = here(); const chain = G("one");
   const ds = presetOf(chain).check();
   assert.deepEqual(codes(ds), ["S113"]);
+  // a warning, since the example runs alone (Ben, 2026-11-30)
+  assert.equal(ds[0].severity, "warning");
   assert.equal(ds[0].loc.start.line, line);
   assert.match(ds[0].file, /composed\.test\.js$/);
-  assert.match(formatDiagnostic(ds[0]), /composed\.test\.js:\d+: S113 [\s\S]*\n {2}to: {3}one\.in\.i {2}str {2}\(lone\)\n {2}fix: wire one/);
+  assert.match(formatDiagnostic(ds[0]), /composed\.test\.js:\d+: S113 [\s\S]*\n {2}to: {3}one\.in\.i {2}str {2}\(lone\)\n {2}fix: in a workbench file wire one/);
 });
 
 test("presetOf takes a Program's builder chain", () => {

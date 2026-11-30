@@ -36,12 +36,13 @@ import { memberData, unbacked, unbackedProblem } from "./members.js";
  * @param {ReturnType<typeof import("./param-wires.js").createParamFeed>} deps.params
  * @param {(d: Omit<import("./codes.js").RunDiagnostic, "severity"> & { severity?: "error" | "warning" }) => void} deps.report
  * @param {(p: Part, s: any, values: Record<string, unknown>) => void} deps.commitState
- * @param {boolean} deps.dev
+ * @param {boolean} deps.dev @param {boolean} [deps.alone]  the composed record is an example run alone
  */
-export function createRebuild({ s, at, wires, wireTo, fed, builds, namedPort, clockSource, planner, delivery, params, report, commitState, dev }) {
+export function createRebuild({ s, at, wires, wireTo, fed, builds, namedPort, clockSource, planner, delivery, params, report, commitState, dev, alone }) {
   /**
    * Why a rebuild to `compiled` cannot keep the composition's wires: a wire on a member the new record lacks (S111), or
-   * a new required member of an input family that no wire feeds (S113). The workbench check refuses the same.
+   * a new required member of an input family that no wire feeds (S113). The workbench check refuses the same. In an
+   * example run alone such a member reads its seam type's zero (compile.js), so only one with no zero is refused.
    * @param {Part} p @param {import("./compile.js").Compiled} compiled
    */
   function memberProblems(p, compiled) {
@@ -51,7 +52,7 @@ export function createRebuild({ s, at, wires, wireTo, fed, builds, namedPort, cl
       const gone = w.to.part === p.name && !compiled.ports.in[w.to.port] ? `${p.name} has no input '${w.to.port}'` : w.from.part === p.name && !compiled.ports.out[w.from.port] ? `${p.name} has no output '${w.from.port}'` : null;
       if (gone) out.push({ code: "S111", message: `${w.text}: with this record ${gone}, and the wire is on it` });
     }
-    for (const i of Object.values(compiled.ports.in)) if (i.of && i.required && !fed.has(`${p.name}.${i.name}`)) out.push({ code: "S113", message: `with this record the required input ${p.name}.in.${i.name} has no wire` });
+    for (const i of Object.values(compiled.ports.in)) if (i.of && i.required && i.default === undefined && !fed.has(`${p.name}.${i.name}`)) out.push({ code: "S113", message: `with this record the required input ${p.name}.in.${i.name} has no wire` });
     return out;
   }
 
@@ -64,7 +65,7 @@ export function createRebuild({ s, at, wires, wireTo, fed, builds, namedPort, cl
    * @returns {Started}
    */
   function trialBuild(p, record, pkg, edit) {
-    const compiled = compilePart(p.runtime, record, namedPort);
+    const compiled = compilePart(p.runtime, record, namedPort, { alone });
     const clock = compiled.ok ? clockOf(p.runtime, record) : null;
     const unclocked = clock?.ok ? tickProblem(clockSource, p, clock.clock) : null;
     if (!compiled.ok || !clock?.ok || unclocked) {

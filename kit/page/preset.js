@@ -4,9 +4,10 @@
 // part carries run's record, so kit/run knows which param edits rebuild the part, and `build` is the rebuild it calls
 // (the example run again with the new values). No DOM, no Node built-ins: importing the example is the host's.
 
-import { run, BuildError } from "../define/index.js";
+import { run, BuildError, scanHandleTests } from "../define/index.js";
 import { programOf } from "../define/grammar.js";
 import { presetOf, composedOf, isPagePart } from "../workbench/index.js";
+import { unsafeName } from "../workbench/alone.js";
 
 /** @import { BuildOptions, BuildDiagnostic } from "../define/define.js" */
 /** @import { Composed } from "../workbench/types.js" */
@@ -55,15 +56,30 @@ function wrapped(chain, name, wirePage, options) {
 }
 
 /**
+ * H017 for the part that is not named as its Program is, at the Program's opening.
+ * @param {Composed} composed @param {{ file: string, loc: import("../parse/ast.js").Loc }} at
+ * @returns {BuildDiagnostic[]}
+ */
+function renamedWarnings(composed, at) {
+  return composed.parts.flatMap((p) => (p.program === undefined ? [] : [{
+    code: "H017", severity: /** @type {const} */ ("warning"),
+    message: `the example's Program is named '${p.program}', and ${unsafeName(p.program)}, so it plays alone as the part '${p.name}'`,
+    tip: `rename the Program: ${p.dialect}("${p.name}")`,
+    file: at.file, loc: at.loc, range: /** @type {[number, number]} */ ([0, 0]),
+  }]));
+}
+
+/**
  * Builds one example alone, as the workbench `name`, with each Control of its package's UI that plays an Event input
  * wired to that input by name (kit/workbench's `presetOf`, from the UI the package's defineUI registered).
  * @param {string} name  the workbench's name: the package's, say (lowercase letters, digits and `-`)
  * @param {unknown} programFn  the example's default export
  * @param {BuildOptions} [build]  the example's module scope (kit/define's `moduleScope`)
- * @param {{ wirePage?: boolean }} [options]  `wirePage: false` wires no Control, as a test's run needs (its records go in by `in`)
+ * @param {{ wirePage?: boolean, path?: string }} [options]  `wirePage: false` wires no Control, as a test's run needs
+ *   (its records go in by `in`); `path`: how a diagnostic of the example's text names its file
  * @returns {Preset}
  */
-export function examplePreset(name, programFn, build = {}, { wirePage = true } = {}) {
+export function examplePreset(name, programFn, build = {}, { wirePage = true, path } = {}) {
   if (typeof programFn !== "function") return refused(`the example's default export is ${programFn === undefined ? "missing" : `not a function but ${typeof programFn}`}: an example is export default ($) => <builder chain>`);
   const fn = /** @type {(params: any) => unknown} */ (programFn);
   // the Program's own function is not one of its helpers, though the file may declare it at the top level
@@ -76,6 +92,10 @@ export function examplePreset(name, programFn, build = {}, { wirePage = true } =
   try { built = run(($) => (chain = fn($)), options); } catch (e) { return refused(`the example did not make a Program: ${messageOf(e)}`, e); }
   if (!built.record) return none(built.diagnostics);
   const record = built.record;
+  const opening = /** @type {{ file: string, loc: import("../parse/ast.js").Loc }} */ (programOf(chain)?.root);
+  // only an example that holds Programs has handles, and in any other a chain shaped like one is plain data
+  const tested = Object.keys(built.programs).length && typeof build.file === "string" ? scanHandleTests(build.file, path ?? opening.file) : [];
+  if (tested.length) return none([...built.diagnostics, ...tested]);
   const made = wrapped(chain, name, wirePage, options);
   if (!made.composed) return none(made.diagnostics);
   return {
@@ -83,7 +103,7 @@ export function examplePreset(name, programFn, build = {}, { wirePage = true } =
     // Program, with its build-time reads
     composed: { ...made.composed, parts: made.composed.parts.map((p) => (isPagePart(p) ? p : { ...p, record })) },
     plan: made.plan,
-    diagnostics: made.diagnostics,
+    diagnostics: [...made.diagnostics, ...renamedWarnings(made.composed, opening)],
     build(_part, params, more = {}) {
       const again = run(fn, { ...options, values: params, ...(more.args ? { args: more.args } : {}) });
       if (!again.record) throw new Error(`the example did not build with ${JSON.stringify(params)}: ${again.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}`);

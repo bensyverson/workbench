@@ -75,6 +75,13 @@ const made = new WeakMap();
 /** Where each Program's handles were read as values. @type {WeakMap<object, Array<{ handle: string, file: string, loc: Loc }>>} */
 const reads = new WeakMap();
 
+/** Drops the handles made of a Program, which carry its part name: for a Program about to be held under another. @param {object} program */
+export function forgetHandles(program) {
+  made.delete(program);
+  viewHandles.delete(program);
+  paramHandles.delete(program);
+}
+
 /**
  * Where a Program's handles were read as values at build time, in order.
  * @param {object | undefined} program

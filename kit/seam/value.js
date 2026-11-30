@@ -71,3 +71,24 @@ export function fillDefaults(seam, value) {
   for (const [k, d] of Object.entries(seam.defaults ?? {})) if (!Object.hasOwn(o, k)) out[k] = structuredClone(d);
   return out;
 }
+
+/**
+ * The zero of a seam type: 0, false, "", a vector or point of zeros, an empty list, a record of its fields' zeros.
+ * Undefined for a type with none (an enum, since no string of it is more empty than another; a record holding one;
+ * an Event, which is no value). A fresh value each call.
+ * @param {Seam} seam @returns {unknown}
+ */
+export function zeroOf(seam) {
+  switch (seam.kind) {
+    case "scalar": return seam.of === "f64" ? 0 : seam.of === "bool" ? false : "";
+    case "quantity": return 0;
+    case "point": case "vector": return seam.kind === "point" && seam.dims === 1 ? 0 : Array(seam.dims).fill(0);
+    case "list": return [];
+    case "record": {
+      /** @type {Array<[string, unknown]>} */
+      const fields = Object.entries(seam.fields).map(([k, f]) => [k, zeroOf(f)]);
+      return fields.some(([, v]) => v === undefined) ? undefined : Object.fromEntries(fields);
+    }
+    default: return undefined;
+  }
+}

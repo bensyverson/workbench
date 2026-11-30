@@ -41,9 +41,12 @@ export type PlacedNode =
 /** The composed record. */
 export type Composed = {
   name: string,
+  /** An example run alone (presetOf): its required value inputs have no wire, and a run gives each its seam type's zero. */
+  alone?: true,
   clock: ClockSource,
   viewControls: ViewControls,
-  parts: Array<{ name: string, dialect: string, version?: string, record: Record<string, any>, controls?: Record<string, PageControl> }>,
+  /** `program`: the Program's own name, where the part is named otherwise (an example run alone whose name no part may have). */
+  parts: Array<{ name: string, program?: string, dialect: string, version?: string, record: Record<string, any>, controls?: Record<string, PageControl> }>,
   wires: Array<{ from: string, to: string, convert: Conversion[], rename: Record<string, string>, delay: boolean, overflow?: Overflow, dropped: string[], fill?: Record<string, unknown>, set?: Record<string, unknown>, delivery?: Delivery, fromMember?: Member, toMember?: Member }>,
   frames: Frame[],
   show: string | null,

@@ -11,6 +11,7 @@ import { readDiagnostics } from "./handle-reads.js";
 import { DefinitionError } from "./dialect.js";
 import { registeredFor } from "./registry.js";
 import { setOwn } from "./record.js";
+import { forgetHandles } from "./handles.js";
 
 /** @import * as T from "./define.js" */
 /** @import { Runtime } from "./runtime.js" */
@@ -95,6 +96,16 @@ const BESIDE = new WeakMap();
  * @param {object} ctx  a check's @param {() => any[]} programs  the Programs `ctx.programs` shows that check @param {object} owner  the Program checked
  */
 export const noteReads = (ctx, programs, owner) => { READS.set(ctx, { programs, owner }); };
+
+/**
+ * Holds a Program under another name than its opening one: its holder's handles, `ctx.programs` and `.part` go by it,
+ * while the record built of it keeps its own. Before the Program is handed over.
+ * @param {any} program  grammar.js's @param {string} name
+ */
+export const holdAs = (program, name) => { program.alias = name; forgetHandles(program); };
+
+/** The Program a check is of. @param {object} ctx  a check's */
+export const checkedProgram = (ctx) => of(ctx, "checkedProgram(ctx)").owner;
 
 /** @param {object} ctx @param {string} who */
 function of(ctx, who) {

@@ -3,7 +3,8 @@
 // what the page shows (place.js), says every diagnostic at its call, and keeps the composed record and the plan beside
 // the record that is built (composed.js reads them).
 
-import { keepBeside, isStray } from "../define/held.js";
+import { keepBeside, checkedProgram, isStray } from "../define/held.js";
+import { aloneOf } from "./alone.js";
 import { printValue } from "../seam/index.js";
 import { CLOCK_DEFAULT, isClock } from "./clock.js";
 import { viewControls } from "./view-controls.js";
@@ -110,28 +111,31 @@ export function checkWorkbench(record, ctx, shaped) {
   });
   for (const w of covered) join(w.at, w.from, w.to, w.options);
 
-  requiredInputs(parts, attempted, report);
+  const alone = aloneOf(checkedProgram(ctx));
+  requiredInputs(parts, attempted, report, alone !== undefined);
   loops(parts, wires, report);
   timing(parts, wires, controls, isStill(record.clock), report);
 
   // a tree its shapes refused is B004 already, and holds nothing to read
   const { show, layout } = shaped("cell", record.show) ? shown(record.show, { parts, frames, report }) : { show: null, layout: null };
-  keepBeside(ctx, composedFrom({ name, clock: isClock(record.clock) ? record.clock : CLOCK_DEFAULT, parts, page: hasPage ? ends.page : null, withUI, wires, frames: frames.frames, show, layout }));
+  keepBeside(ctx, composedFrom({ name, clock: isClock(record.clock) ? record.clock : CLOCK_DEFAULT, parts, page: hasPage ? ends.page : null, withUI, wires, frames: frames.frames, show, layout, alone }));
 }
 
 /**
  * The composed record and the plan: each wire that planned, as text.
- * @param {{ name: string, clock: Composed["clock"], parts: Map<string, import("./parts.js").Part>, page: ReturnType<typeof createEnds>["page"] | null, withUI: Array<{ name: string, ui: any }>, wires: Wire[], frames: Composed["frames"], show: string | null, layout: PlacedNode | null }} w
+ * @param {{ name: string, clock: Composed["clock"], parts: Map<string, import("./parts.js").Part>, page: ReturnType<typeof createEnds>["page"] | null, withUI: Array<{ name: string, ui: any }>, wires: Wire[], frames: Composed["frames"], show: string | null, layout: PlacedNode | null, alone: import("./alone.js").Alone | undefined }} w
  * @returns {{ composed: Composed, plan: string[] }}
  */
-function composedFrom({ name, clock, parts, page, withUI, wires, frames, show, layout }) {
+function composedFrom({ name, clock, parts, page, withUI, wires, frames, show, layout, alone }) {
   const live = wires.filter((w) => w.ok);
+  const renamed = alone?.renamed;
   /** @type {Composed["parts"]} */
-  const listed = [...parts.values()].map((p) => ({ name: p.name, dialect: p.dialectName, ...(p.version ? { version: p.version } : {}), record: p.record }));
+  const listed = [...parts.values()].map((p) => ({ name: p.name, ...(renamed?.part === p.name ? { program: renamed.program } : {}), dialect: p.dialectName, ...(p.version ? { version: p.version } : {}), record: p.record }));
   if (page) listed.unshift({ name: PAGE, dialect: PAGE, record: page.record, controls: Object.fromEntries(Object.entries(page.controls).map(([n, { parts: _, ...c }]) => [n, /** @type {any} */ (c)])) });
   /** @type {Composed} */
   const composed = {
     name,
+    ...(alone ? { alone: true } : {}),
     clock,
     // only the page's wires play a Control
     viewControls: viewControls(withUI, page ? live.map((w) => ({ from: w.from.text, to: w.to.text })) : []),

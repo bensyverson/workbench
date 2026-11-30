@@ -369,7 +369,7 @@ async function presetFrom(out, pkg, url, example, wirePage, env) {
   if (!build) return out;
   // kit/page builds it alone, through kit/define's run, so a build-time read of $ is answered and recorded; its
   // declared Controls are wired by name to the inputs they play (declared Controls, 2026-11-27)
-  const made = examplePreset(pkg.name, mod.default, build, { wirePage: input.wirePage });
+  const made = examplePreset(pkg.name, mod.default, build, { wirePage: input.wirePage, path: input.example });
   // a diagnostic made in another module (a library's function) names that module, whose line its `loc` is; one placed
   // in no module has no line
   out.diagnostics.push(...made.diagnostics.map((d) => listedBuild(out, made.composed ? "composition" : "preset", d)));

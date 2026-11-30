@@ -1,7 +1,8 @@
 // What a host reads of a built workbench, and the one-part workbench of a package's example.
 
 import { GRAMMARS } from "../define/sites.js";
-import { keptBeside } from "../define/held.js";
+import { keptBeside, holdAs } from "../define/held.js";
+import { markAlone, unsafeName, safeName } from "./alone.js";
 import { programOf } from "../define/grammar.js";
 import { registeredFor } from "../define/registry.js";
 import { workbench } from "./grammar.js";
@@ -27,9 +28,20 @@ export function composedOf(record) {
 }
 
 /**
+ * The names of the Programs a Program holds, and of those they hold. @param {any} program
+ * @param {Set<string>} [into] @returns {Set<string>}
+ */
+function heldNames(program, into = new Set()) {
+  for (const [n, h] of program.held) if (!into.has(n)) heldNames(h.program, into.add(n));
+  return into;
+}
+
+/**
  * A package's example alone, as a workbench: one part, shown, with each Control of its package's UI that plays an
  * Event input wired from the page to that input. Its diagnostics are placed at the example's opening, since it has no
- * line for the calls made here.
+ * line for the calls made here. The check takes it as an example run alone: a required value input with no wire is a
+ * warning, and reads its seam type's zero (S113). A Program whose name no part may have is held under a safe one
+ * (alone.js's safeName), which the part's `program` says in the composed record.
  * @param {unknown} chain  the example's builder chain
  * @param {{ name?: string, wirePage?: boolean }} [options]  `name`: the workbench's, by default the example's Dialect's;
  *   `wirePage: false` wires no Control, as a test's run needs (its records go in as inputs)
@@ -38,9 +50,14 @@ export function composedOf(record) {
 export function presetOf(chain, { name, wirePage = true } = {}) {
   const part = programOf(chain);
   if (!part) throw new TypeError("presetOf(chain): chain is a Program's builder chain, what an example's function returns");
+  const own = part.heldName();
+  const renamed = unsafeName(own) === null ? null : { part: safeName(own, heldNames(part)), program: own };
+  if (renamed) holdAs(part, renamed.part);
   const ui = wirePage ? registeredFor(part.g.lower).ui : null;
   const controls = Object.entries(/** @type {Record<string, any>} */ (ui?.controls ?? {})).filter(([, c]) => !c.local).map(([n]) => n);
-  let wb = /** @type {any} */ (workbench)(name ?? part.g.dialect.name).part(chain);
+  let wb = /** @type {any} */ (workbench)(name ?? part.g.dialect.name);
+  markAlone(/** @type {object} */ (programOf(wb)), { renamed });
+  wb = wb.part(chain);
   for (const control of controls) wb = wb.wire(page.out[control], /** @type {any} */ (chain).in[control]);
   wb = wb.show(chain);
   // the calls are made here, not in the example: what the check places at one is placed at the example's opening

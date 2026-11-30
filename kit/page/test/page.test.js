@@ -30,7 +30,7 @@ test("the page knows no key of its own: its keys are the declared Controls'", ()
   assert.deepEqual(keyTargets({}), []);
   const controls = /** @type {any} */ (Object.fromEntries(Object.entries(WALKER_CONTROLS).map(([n, decl]) => [n, { kind: decl.kind, decl }])));
   assert.deepEqual(keyTargets(controls), ["pad.up", "pad.down", "pad.left", "pad.right", "fire.held", "jump.held"]);
-  assert.deepEqual(Object.keys(PAGE_CODES), ["H004", "H005", "H006", "H007", "H008", "H011", "H012", "H013", "H014"]);
+  assert.deepEqual(Object.keys(PAGE_CODES), ["H004", "H005", "H006", "H007", "H008", "H011", "H012", "H013", "H014", "H017"]);
   // a retired code's number is never reused: 9 (declared Controls), and 1, 2, 3 and 10 (the page's canvas)
   const every = { ...PAGE_CODES, ...PAGE_VIEW_CODES };
   assert.deepEqual([1, 2, 3, 9, 10].filter((n) => Object.hasOwn(every, `H${String(n).padStart(3, "0")}`)), []);
