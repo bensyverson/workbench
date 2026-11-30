@@ -19,3 +19,5 @@ The 40% line in a brief sends a subagent to `contextfill`, which with no argumen
 ## 2026-11-29: rule: a compound command that names the scratchpad can be refused as naming git
 
 `harness.md`'s worktree isolation section lists loops and heredocs. A compound command whose path contains the scratchpad's `-Users-…-<repo>` segment was also refused, as naming git. A script file run as one plain command gets through.
+
+- 2026-11-29: a worktree-isolated agent cannot run `sleepy eval` (the isolation check reads it as a shell `eval`); `sleepy query`, `console` and `shot` work.
