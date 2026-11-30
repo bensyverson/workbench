@@ -13,7 +13,7 @@
 ## For Ben's eyes
 
 - **"Reveal" is rarely usable** (`wWFMjR`). A refused Apply's errors carry no line, and a workbench that does not build shows no tool. Where tools live when the text is broken is a design question for `1TmpOf` (the core design's shell floor).
-> **Added after the handoff was first written.** Ben tried `examples/drag` with a real mouse in Safari: the book drag, click-to-star, release outside and the truck drag work; book labels were invisible in dark mode (fixed); **Escape does not cancel**, because Safari delivered no keys while the button was held (`3OGUwJ`). Whether a release outside the view should then cancel every drag is open with Ben. Chrome, Firefox and touch are still untried.
+> **Added after the handoff was first written.** Ben tried `examples/drag` with a real mouse in Safari: the book drag, click-to-star, release outside and the truck drag work; book labels were invisible in dark mode (fixed); **Escape does not cancel**, because Safari delivered no keys while the button was held (`3OGUwJ`). Ben then ruled that a release outside the view cancels every drag (see Next). Scrubbing back also deletes later inputs (`GNonB7`, see Next). Chrome, Firefox and touch are still untried.
 
 - **Before that, nobody had dragged anything with a real mouse or a finger.** The drag was checked with synthetic events in headless WebKit. Please try `examples/drag`: a plain drag, a drag in a stacked view, Escape.
 - **Calls made without you, each open to overruling:**
@@ -31,6 +31,11 @@
 - Two suspicions need hardware: a finger tap just beside a button inside a pressable row (panel), and `touch-action` on SVG or inline drag handles (`omR3jH`).
 
 ## Next
+
+> **Added after the handoff was first written: do these two before the list below.** Ben ruled both ("sounds good", 2026-11-30).
+>
+> 1. **Scrubbing keeps history** (`GNonB7`): scrubbing back must not delete later inputs while a person only looks; scrubbing forward or Resume replays them; they are discarded at the first new input or edit from an earlier point. Today `session.scrub` calls `run.rewind`, which drops them. It changes how a run replays: tests red first, then a fresh reviewer.
+> 2. **A release outside the view cancels any drag** (`3OGUwJ`), and `kit/API.md` and `kit/view/README.md` say Escape may not arrive (Safari sends no keys while the button is held). Today a drag with no target commits wherever it is released.
 
 1. **Blind legs on the built tool package** (Sonnet and Haiku, one not the survey): the named import has never been tried by an agent. Not run: the main thread was at its line.
 2. `1TmpOf`: the default environment as a workbench Program, with preview by switching the page. Detail it first; `wWFMjR` and the broken-package question belong in it.
