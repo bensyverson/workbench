@@ -189,6 +189,18 @@ test("12. the UI value is frozen, its controls, grips and actions included", () 
   assert.ok(Object.isFrozen(ui.actions.save));
 });
 
+test("U017's fix for a count or first out of range names the range, with no number to copy", () => {
+  const [c] = refused(one("notes", { kind: "triggers", count: 16384 }));
+  assert.equal(c.code, "U017");
+  assert.match(c.tip, /count: <number of triggers>/);
+  assert.match(c.tip, /1 to 128/);
+  assert.doesNotMatch(c.tip, /count: \d/);
+  const [f] = refused(one("notes", { kind: "triggers", count: 4, first: 200 }));
+  assert.match(f.tip, /first: <first index>/);
+  assert.match(f.tip, /0 to 127/);
+  assert.doesNotMatch(f.tip, /first: \d/);
+});
+
 test("U017's fix for a missing key gives the key's shape in placeholders and points at the kind table (yiU76A)", () => {
   const [d] = refused(one("pads", { kind: "buttons" }));
   assert.equal(d.code, "U017");

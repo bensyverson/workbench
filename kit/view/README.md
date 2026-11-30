@@ -81,7 +81,7 @@ Setting markup again on every snapshot would destroy focus, a caret, typed text 
 ### What the patch does not do
 
 - **No keys, so no moves.** Removing an item from the middle of a list patches every later item to its neighbor's content: correct, and only work, with one exception: if a person is typing in an input of a later item, that input now belongs to another item and still shows their text. A view whose list changes under an input a person is in wants keys; none has needed them yet. If one does, the answer may be to make that view a custom element rather than to grow this.
-- **No view-local state.** Hover, zoom, a selected tab, a scroll position restored: `render` is a function of the snapshot. What matters is a Control or a param; the rest is CSS (`:hover`), or a custom element.
+- **No view-local state.** Hover, zoom, a selected tab, a scroll position set by the view: `render` is a function of the snapshot, so it cannot keep or choose one. What matters is a Control or a param; the rest is CSS (`:hover`), or a custom element. A scroll position the person set is not lost by an update: the patch keeps the elements, so the view's cell (which scrolls what is taller or wider than it, [kit/API.md](../API.md#views-a-packages-web-views)) and any scrolling element of the markup stay where they were, while that element and those around it keep their tags and places.
 - **No Canvas or WebGL.** Markup only. That is what the custom element is for.
 
 ## The render check

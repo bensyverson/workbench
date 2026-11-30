@@ -13,7 +13,7 @@ Read this page, then [API.md](API.md). The pages in [docs/](docs/) cover one top
 | `<lang>.dialect.js` | `export const <name> = defineDialect({...})`: types, the operations a lambda may call, how each kind of lambda is called |
 | `<lang>.grammar.js` | `export const <builder> = defineGrammar(<dialect>, {...})`: the builder methods and their arguments |
 | `<path>.<ext>` | optional data files (a CSV, a JSON file, text): anything not `.js`, named by your Dialect where it reads them (API.md ▸ Seams, "Data files") |
-| `examples/*.js` | Programs, one per file: `export default ($) => <builder>("<name>")…;` |
+| `examples/*.js` | Programs, one per file. Each imports the builder, `import { <builder> } from "../<lang>.grammar.js";`, then `export default ($) => <builder>("<name>")…;` |
 | `<lang>.runtime.js` | optional: `export const <name> = defineRuntime(<builder>, {...})`: how a run steps your state (API.md ▸ A runtime). Data a Program declares (a field per `<item>`) lives in that state too: API.md ▸ `defineDialect`, "Data a Program declares goes in the state" |
 
 Declare each vector or scalar once, in the Dialect's `types: { <vec>: vector(<dims>, "f64") }`, and name it by its key (`"<vec>"`) in `state` and on ports: `vector(…)` written inline there is refused (D023, D027). API.md ▸ `defineDialect`.

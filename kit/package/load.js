@@ -47,7 +47,7 @@ export async function loadPackage(files, { importModule, kitVersion = KIT_VERSIO
     /** @type {Record<string, unknown>} */
     let mod;
     try { mod = await importModule(path); } catch (e) {
-      diagnostics.push(diag("K011", `${path} failed to import: ${/** @type {Error} */ (e)?.message ?? String(e)}`, `fix the error in ${path}; the checker for a package folder (scripts/pkg-trial/check.js) prints it with its line`, path));
+      diagnostics.push(diag("K011", `${path} failed to import: ${/** @type {Error} */ (e)?.message ?? String(e)}`, `fix the error the message gives, in ${path} or in a module it imports`, path));
       return out;
     }
     const k = KINDS[kind];

@@ -18,6 +18,14 @@ test("a render view's file is a trusted module too: uiModules lists it, and the 
   assert.deepEqual(checkModules(["b.js"], ui).map((d) => d.code), ["K015"]);
 });
 
+test("K015 and K016 name a render view's file among the trusted modules", () => {
+  const [missing] = checkModules([], { views: { a: { render: "./a.js" } } });
+  assert.match(missing.message, /render view/);
+  const [extra] = checkModules(["z.js"], { views: {} });
+  assert.match(extra.message, /render view/);
+  assert.match(extra.fix, /render/);
+});
+
 test("uiModules reads a UI's tiles, views and actions: the retired stage key names no module", () => {
   assert.deepEqual(uiModules({ stage: { element: "p-stage", module: "./stage.js" } }), []);
 });

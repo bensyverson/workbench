@@ -40,6 +40,27 @@ test("an example that throws when built is K012, with the error's message", asyn
   assert.match(ds[0].message, /kaboom/);
 });
 
+test("K012's fix for a name that is not defined says to import or declare that name", async () => {
+  for (const make of [() => new ReferenceError("tally is not defined"), () => new ReferenceError("Can't find variable: tally")]) {
+    const [d] = await check(loaded(["examples/01.js"]), { "examples/01.js": { default: () => { throw make(); } } });
+    assert.equal(d.code, "K012");
+    assert.match(d.fix, /import \{ tally \} from "<module>"/);
+    assert.match(d.fix, /declare tally/);
+    assert.doesNotMatch(d.fix, /with no error/);
+  }
+});
+
+test("K012's fix for any other throw points at the error, and at the shape only when the export is not a function", async () => {
+  const [thrown] = await check(loaded(["examples/01.js"]), { "examples/01.js": { default: () => { throw new Error("kaboom"); } } });
+  assert.match(thrown.fix, /fix what examples\/01\.js throws/);
+  assert.doesNotMatch(thrown.fix, /export default/);
+  const [shape] = await check(loaded(["examples/01.js"]), { "examples/01.js": { default: 5 } });
+  assert.match(shape.fix, /export default \(\$\) => <builder>\("<name>"\)/);
+  const [refusal] = await check(loaded([], [{ module: "r.js", code: "B004" }]), { "r.js": { default: () => { throw new Error("kaboom"); } } });
+  assert.match(refusal.fix, /fix what r\.js throws/);
+  assert.match(refusal.fix, /refuse with B004/);
+});
+
 test("an example that fails to import is K011", async () => {
   const ds = await check(loaded(["examples/01.js"]), {});
   assert.deepEqual(codes(ds), ["K011"]);

@@ -6,6 +6,8 @@
 
 Snippets here use placeholders (`<control>`, `<part>`, `<input>`, `<button>`, `<code>`). They are never names the kit knows.
 
+> **Corrected 2026-11-29 (leaf `sKaZ3u`): Controls are current; the stage this draft puts them around is not.** Wherever it speaks of a stage, a Draw output, pointer input on either, picking, a `view` tile component or a tile's `place` (the paragraph below, requirements 5, 6, 7, 9 and 10, the examples, codes and tests), the kit now has something else or nothing: a package shows a picture only in a view its UI declares, and a tile holds readouts. Read [kit/API.md ▸ Views](../kit/API.md#views-a-packages-web-views) and [kit/define/README.md ▸ `defineUI`](../kit/define/README.md#defineui) for what is built.
+
 ## What changes, in one paragraph
 
 The kit stops knowing any control. `PAGE_CONTROLS`, the DMG host's pad and four buttons, retires, and so do the second mechanism beside it (defineUI's `inputs`, its `role` list, `ui.control`, `controlName`) and keys.js's fixed targets. In their place a package's UI declares **Controls**: each one named, of a kind from a closed list of interaction kinds (buttons, a number, a choice, text, a pick from a data file, a point list, triggers, and a few more), and each bound by its name to the Dialect's Event input of that name. defineUI checks that the control's records fit the input's seam, so a misfit is an error before any run. In a composition, the page part's outputs are the Controls of the composed parts' UIs (`page.out.<control>`), wired by the glue as today. A part run alone gets each Control wired to its input by name. Nothing is inferred from seams. Around that core the stage gets pointer input routed to the part whose op is under the pointer, **Grips** (draggable stage objects bound to a param or a builder argument), source **write-back** of literals through the vendored acorn, an editor stage, tabs, view tiles, actions, device adapters (keys, on-screen, gamepad, MIDI) and one "click to start" gesture.
@@ -86,6 +88,8 @@ export const <ui> = defineUI(<builder>, {
 
 ### 5. Pointer input on the stage
 
+> **Corrected 2026-11-29 (leaf `sKaZ3u`): sections 5, 6 and 7 below describe a stage and a Draw picture that the kit no longer has.** A Dialect declares no picture, a UI has no `stage` key, and a package shows a picture only in a view its UI declares ([kit/API.md ▸ Views](../kit/API.md#views-a-packages-web-views); [the view contract draft](2026-11-29-view-contract-draft.md); [the deletion plan](2026-11-29-view-is-the-web-deletion-plan.md)). For section 5: there is no `pointer` input, pointer record or routing; a view takes the pointer itself and sends a declared Control's record. U014 is retired.
+
 **Settled.** A UI names the Event input that takes pointer events on a shown Draw output: `stage: { draw: "<output>", pointer: "<input>" }`, and the same `pointer` key on a `view` component (requirement 9). The kit fixes the seam, in the output's own frame:
 
 ```
@@ -102,11 +106,15 @@ Event<{ phase: 'down' | 'move' | 'up' | 'cancel' | 'wheel' | 'leave', at: point2
 
 ### 6. Picking as a query
 
+> **Corrected 2026-11-29 (leaf `sKaZ3u`): gone with the picture.** There is no draw list, op `id`, `hitTest` or kit/draw. A view's hit tests are the browser's.
+
 **Settled for 2-D, built now.** Every draw op may carry `id?: str`, which a builder sets, which survives `convertOp`, wires and layers, and which J020 refuses when it is not a string. `hitTest(list, point, images)` (kit/draw) returns the topmost op under the point. It is exact per kind: a rect's box (a negative size spans backwards), an ellipse's equation, a line's distance to its points within `width / 2` (and the inside, when it is closed and filled), and the boxes of image, tiles and text. kit/run's `pageView` adds `parts`, the producing part of each op (an array beside `list`), so the page names the hit op's part, its output and its `id`.
 
 **In 3-D the ray is the Dialect's, by design.** The kit delivers `at` in the image's frame. A 3-D Dialect turns it into a ray and asks its own scene Kernel, in its runtime, as the feasibility study proposes. No 3-D Dialect exists, so nothing more is built.
 
 ### 7. Grips (the new term for stage handles)
+
+> **Corrected 2026-11-29 (leaf `sKaZ3u`): do not write a Grip from this section.** A Grip is still a declaration under `grips`, with the same targets, kinds and drag math, but there is no Draw stage and no host layer of handles. It needs a view that declares a frame (U018): `at`, `axis` and `center` are in that frame, the view draws the handle, and when the UI's views draw in more than one frame the Grip names its own with `frame`. Current: [kit/define/README.md ▸ `defineUI`](../kit/define/README.md#defineui), "A Grip and a view", and [kit/API.md ▸ Views](../kit/API.md#views-a-packages-web-views), "Grips".
 
 **The term.** The glossary's **Handle** is `part.out.<port>`, and it stays. A draggable stage object is a **Grip**. The word is short, means "where you take hold", and collides with nothing in the kit.
 

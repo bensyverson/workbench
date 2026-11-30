@@ -1,5 +1,5 @@
-// The modules a UI names: every custom element in its tiles and of its views carries a `module` path, which the
-// package's `modules` must list, no more and no fewer.
+// The modules a UI names: each custom element's `module` (in its tiles and views), each view's `render` file and
+// each action's `module`. The package's `modules` must list them, no more and no fewer.
 
 import { diag } from "./codes.js";
 import { textOf } from "./content.js";
@@ -31,7 +31,7 @@ export function elementModulePath(files, module) {
 }
 
 /**
- * The package paths of the trusted modules a UI names (its custom elements' and its actions'), sorted and without repeats, each relative to the
+ * The package paths of the trusted modules a UI names (its custom elements', render views' and actions'), sorted and without repeats, each relative to the
  * UI module at `uiPath` (`uiModulePath`). The UI value is plain frozen data apart from its lambdas, so this walks
  * it for objects that carry both `element` and `module`.
  * @param {unknown} ui @param {string} [uiPath]  the manifest's `entry.ui` (a module at the root, by default)
@@ -58,8 +58,8 @@ export function uiModules(ui, uiPath = "ui.js") {
 }
 
 /**
- * K015 and K016: the manifest's `modules` and the trusted modules the UI names (its elements' and its actions') must
- * be the same set.
+ * K015 and K016: the manifest's `modules` and the trusted modules the UI names (its elements', its render views' and
+ * its actions') must be the same set.
  * @param {string[]} modules  the manifest's `modules` (empty when it has none)
  * @param {unknown} ui  the loaded UI, or null when the package has none
  * @param {string} [uiPath]  the manifest's `entry.ui`, which the modules are named from
@@ -70,7 +70,7 @@ export function checkModules(modules, ui, uiPath) {
   const listed = new Set(modules);
   /** @type {import("./package.js").PackageDiagnostic[]} */
   const out = [];
-  for (const p of named) if (!listed.has(p)) out.push(diag("K015", `the UI names the module ${p} (a custom element's or an action's), but "modules" in ${MANIFEST_PATH} does not list it`, `add "${p}" to "modules"`, MANIFEST_PATH));
-  for (const p of [...listed].sort()) if (!named.includes(p)) out.push(diag("K016", `"modules" lists ${p}, but no custom element or action in the UI names it as its module`, `remove "${p}" from "modules", or name it as the module of an element or an action in the UI`, MANIFEST_PATH));
+  for (const p of named) if (!listed.has(p)) out.push(diag("K015", `the UI names the module ${p} (a custom element's, a render view's or an action's), but "modules" in ${MANIFEST_PATH} does not list it`, `add "${p}" to "modules"`, MANIFEST_PATH));
+  for (const p of [...listed].sort()) if (!named.includes(p)) out.push(diag("K016", `"modules" lists ${p}, but no custom element, render view or action in the UI names it`, `remove "${p}" from "modules", or name it in the UI: an element's or an action's module, or a view's render`, MANIFEST_PATH));
   return out;
 }

@@ -234,8 +234,8 @@ export function controlProblems(c, at, env) {
       break;
     }
     case "triggers":
-      if ("count" in c && !(whole(c.count) && c.count >= 1 && c.count <= 128)) add(k("count"), `count is ${str(c.count)}; it takes a whole number from 1 to 128`, "write count: 12");
-      if ("first" in c && !(whole(c.first) && c.first >= 0 && c.first <= 127)) add(k("first"), `first is ${str(c.first)}; it takes a whole number from 0 to 127`, "write first: 60");
+      if ("count" in c && !(whole(c.count) && c.count >= 1 && c.count <= 128)) add(k("count"), `count is ${str(c.count)}; it takes a whole number from 1 to 128`, `write count: ${REQ_SHAPE.count}, one for each trigger, from 1 to 128`);
+      if ("first" in c && !(whole(c.first) && c.first >= 0 && c.first <= 127)) add(k("first"), `first is ${str(c.first)}; it takes a whole number from 0 to 127`, "write first: <first index>, the index of the first trigger, from 0 to 127");
       if ("keys" in c) { codes(c.keys, k("keys")); if (Array.isArray(c.keys) && whole(c.count) && c.keys.length > c.count) add(k("keys"), `keys has ${c.keys.length} codes, more than count ${c.count}`, "give at most one code per trigger"); }
       if ("midi" in c) midi(c.midi, "notes");
       break;

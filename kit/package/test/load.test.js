@@ -128,6 +128,13 @@ test("an import that throws is K011, naming the file and the error", async () =>
   assert.equal(r.dialect, null);
 });
 
+test("K011's fix points at the error itself, in the module or one it imports, and at no script of the kit's repo", async () => {
+  const { "alpha.grammar.js": _gone, ...without } = MODULES;
+  const [d] = (await load(await files(), without)).diagnostics;
+  assert.match(d.fix, /alpha\.grammar\.js or in a module it imports/);
+  assert.doesNotMatch(d.fix, /scripts\//);
+});
+
 test("an entry with no definition of its kind is K008", async () => {
   const r = await load(await files(), { ...MODULES, "alpha.dialect.js": { BUILTIN: [] } });
   assert.ok(codes(r).includes("K008"));

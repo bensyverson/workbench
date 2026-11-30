@@ -10,18 +10,33 @@ import { diag } from "./codes.js";
 /** @param {unknown} e */
 const messageOf = (e) => /** @type {Error} */ (e)?.message ?? String(e);
 
+/** The name a ReferenceError says is not defined (each engine words it its own way), or null. @param {unknown} e */
+const undefinedName = (e) => {
+  if (/** @type {Error} */ (e)?.name !== "ReferenceError") return null;
+  const found = /^(?:Can't find variable: )?([A-Za-z_$][\w$]*)(?: is not defined)?$/.exec(messageOf(e));
+  return found?.[1] ?? null;
+};
+
+/** What to do about what a module's Program threw. @param {string} path @param {unknown} e */
+const fixThrow = (path, e) => {
+  const name = undefinedName(e);
+  return name === null
+    ? `fix what ${path} throws while its Program is built (the message gives the error)`
+    : `declare ${name} in ${path} or import it: a Program imports what builds it, import { ${name} } from "<module>"`;
+};
+
 /**
  * What came of building one module's Program: the diagnostics that refuse it (none when it is clean), or why it
- * could not be built at all.
+ * could not be built at all and what to do about it.
  * @param {any} grammar
  * @param {string} path
  * @param {Record<string, unknown>} mod
  * @param {import("../define/define.js").BuildOptions} options
- * @returns {{ refused: Found[] } | { broken: string }}
+ * @returns {{ refused: Found[] } | { broken: string, fix: string }}
  */
 function build(grammar, path, mod, options) {
   const fn = mod?.default;
-  if (typeof fn !== "function") return { broken: `${path}'s default export is ${fn === undefined ? "missing" : "not a function"}; a Program is a function of its params, ($) => program("…")…` };
+  if (typeof fn !== "function") return { broken: `${path}'s default export is ${fn === undefined ? "missing" : "not a function"}; a Program is a function of its params`, fix: `make the default export of ${path} a function that returns its Program: export default ($) => <builder>("<name>")…;` };
   /** @type {Found[]} */
   let found;
   try {
@@ -31,7 +46,7 @@ function build(grammar, path, mod, options) {
   } catch (e) {
     // A refusal the Dialect makes while lowering (what environment(program) adds) is thrown as a DefinitionError.
     if (e instanceof DefinitionError) found = /** @type {Found[]} */ (/** @type {unknown} */ (e.diagnostics));
-    else return { broken: `${path} threw when its Program was built: ${messageOf(e)}` };
+    else return { broken: `${path} threw when its Program was built: ${messageOf(e)}`, fix: fixThrow(path, e) };
   }
   return { refused: found.filter((d) => d.severity === undefined || d.severity === "error") };
 }
@@ -60,19 +75,19 @@ export async function checkExamples(loaded, { importModule, buildOptions }) {
       return null;
     }
     try { return build(grammar, path, mod, buildOptions?.(path, mod) ?? {}); } catch (e) {
-      return { broken: `${path} could not be built: ${messageOf(e)}` };
+      return { broken: `${path} could not be built: ${messageOf(e)}`, fix: `fix the error in ${path} that the message gives` };
     }
   };
   for (const path of loaded.examples) {
     const r = await attempt(path);
     if (r === null) continue;
-    if ("broken" in r) out.push(diag("K012", r.broken, `write ${path} as export default ($) => program("…")…, with no error`, path));
+    if ("broken" in r) out.push(diag("K012", r.broken, r.fix, path));
     else if (r.refused.length) out.push(diag("K012", `the example ${path} is refused: ${r.refused[0].code} ${r.refused[0].message}`, `fix the example, or if it is meant to be refused, move it from "examples" to "refusals" with its code`, path));
   }
   for (const { module: path, code } of loaded.refusals ?? []) {
     const r = await attempt(path);
     if (r === null) continue;
-    if ("broken" in r) out.push(diag("K012", r.broken, `write ${path} as export default ($) => program("…")…, the Program the kit must refuse with ${code}`, path));
+    if ("broken" in r) out.push(diag("K012", r.broken, `${r.fix}; it is the Program the kit must refuse with ${code}`, path));
     else if (!r.refused.length) out.push(diag("K013", `${path} is listed in "refusals" with ${code}, but its Program was accepted`, `make ${path} break the rule that gives ${code}, or remove it from "refusals"`, path));
     else if (r.refused[0].code !== code) out.push(diag("K014", `${path} is listed in "refusals" with ${code}, but the kit refused it with ${r.refused[0].code}: ${r.refused[0].message}`, `write "code": "${r.refused[0].code}" if that is the refusal meant, or change ${path} to break the rule that gives ${code}`, path));
   }
