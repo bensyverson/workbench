@@ -2,7 +2,7 @@
 
 *2026-11-30, session 27 (main thread; every implementer, reviewer and trial leg Sonnet or Haiku, at Ben's word). Picks up after [session 26's handoff](2026-11-30-handoff-session-26.md). This session's commits are `ecaf5ef..` through this file's last change.*
 
-> **Added after the handoff was first written.** Ben tried a scrolling panel with a trackpad: one could scroll past the end, and a table lost its header. The cause was the page's drawn thumb, which sat inside the scrolling box and grew its height after an overshoot (measured in headless WebKit). The thumb is gone: the solver reserves 8 px at the right of every box with `scroll` and the browser's own bar sits there. **Waiting on Ben:** a retry with a real trackpad, and dragging the bar; close `ocMpJ0` once seen. The demo is `local/scroll-demo/` (not in Git). Nobody checked Chromium, Firefox (its thin bar may not be 8 px) or macOS set to overlay bars. That commit is unreviewed (the integrator read its diff) and came after the prerelease run; its `npm test` was 4,791 tests, 4,762 pass, 0 fail.
+> **Added after the handoff was first written.** Ben tried a scrolling panel with a trackpad: one could scroll past the end, and a table lost its header. The cause was the page's drawn thumb, which sat inside the scrolling box and grew its height after an overshoot (measured in headless WebKit). The thumb is gone: the solver reserves 8 px at the right of every box with `scroll` and the browser's own bar sits there. Ben retried with a trackpad: "scrolling works perfectly"; `ocMpJ0` is closed. The demo is `local/scroll-demo/` (not in Git). Nobody checked Chromium, Firefox (its thin bar may not be 8 px) or macOS set to overlay bars. That commit is unreviewed (the integrator read its diff) and came after the prerelease run; its `npm test` was 4,791 tests, 4,762 pass, 0 fail.
 
 ## What landed
 
@@ -24,13 +24,12 @@ Ben, 2026-11-30: a `record` Control kind, whose record is the Event input's own,
 
 ## For Ben's eyes
 
-- **Scrolling a panel** (`ocMpJ0`): retry as above.
 - **A panel's accent color is blue**, because the page's own accent is the red that `bad` uses.
 - **K006 now names `node scripts/pkg/hash.js <dir>`**, reversing the 2026-11-25 integrator's call that it be worded for any host.
 
 ## Open, filed as issues
 
-- Panels: `neoxZP` (many unmeasured lines are quadratic), `PhyDhS` (a flat slider is told to be left out), `TtnUTI` (a slider dies mid-drag when an unkeyed sibling appears or it is disabled), `1R5YRm` (a press can reach another item when unkeyed ones are removed), `ocMpJ0` (fixed, not yet confirmed).
+- Panels: `neoxZP` (many unmeasured lines are quadratic), `PhyDhS` (a flat slider is told to be left out), `TtnUTI` (a slider dies mid-drag when an unkeyed sibling appears or it is disabled), `1R5YRm` (a press can reach another item when unkeyed ones are removed).
 - Older, still open: `FEyabd`, `kneUDq`.
 
 ## Not checked
