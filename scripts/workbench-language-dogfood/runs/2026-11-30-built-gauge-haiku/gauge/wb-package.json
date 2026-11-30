@@ -1,0 +1,60 @@
+{
+  "name": "gauge",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "description": "An instrument panel: dials, each with a range and a limit. Shows the latest number sent to each dial and reports when a reading passes its limit.",
+  "entry": {
+    "dialect": "gauge.dialect.js",
+    "grammar": "gauge.grammar.js",
+    "ui": "gauge.ui.js",
+    "runtime": "gauge.runtime.js"
+  },
+  "modules": [
+    "gauge.view.js"
+  ],
+  "examples": [
+    "example.js"
+  ],
+  "tests": [
+    {
+      "name": "limit-change-moves-one-dial",
+      "example": "example.js",
+      "inputs": [
+        {
+          "T": 1,
+          "in": "limit",
+          "value": {
+            "key": "temp",
+            "value": 100
+          }
+        }
+      ],
+      "expect": [
+        {
+          "at": 0.5,
+          "state": {
+            "dials[0].limit": 95,
+            "dials[1].limit": 8,
+            "dials[0].reading": 0
+          }
+        },
+        {
+          "at": 2,
+          "state": {
+            "dials[0].limit": 100,
+            "dials[1].limit": 8,
+            "dials[2].limit": 40
+          }
+        }
+      ]
+    }
+  ],
+  "files": {
+    "example.js": "sha256-6zx+UxJF/zcx2RLoNUhZdmaFRFvTQYSVYY0jkNY69xI=",
+    "gauge.dialect.js": "sha256-R4CWiBbuMG8K6ebVFaOkqGyp2t92HS4Vrb1G+hFZ+1o=",
+    "gauge.grammar.js": "sha256-K8nJZLu32/C0l+vgW1afFi9Azdrs9IwwWVzUtpNfqKk=",
+    "gauge.runtime.js": "sha256-dUhux8NGvArjt7OmJiiroYzbyH2of/mMdcWwLMDHRv0=",
+    "gauge.ui.js": "sha256-NQUwr3hxKYM59t+7OsSyHhLZhez/sx1DUIMHVvnmCsA=",
+    "gauge.view.js": "sha256-ta3jHq1pmD9OD/HxmXdfe4ecohvTnMmQWbzaBZ7i3n0="
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "checks": 3,
+  "codes": [
+    [
+      "H008",
+      "H008",
+      "S113",
+      "S113",
+      "S113",
+      "G004"
+    ],
+    [
+      "G004"
+    ],
+    []
+  ],
+  "first": {
+    "failed": true,
+    "codes": [
+      "H008",
+      "H008",
+      "S113",
+      "S113",
+      "S113"
+    ],
+    "own": [
+      "G004"
+    ],
+    "observed": {
+      "keys": [
+        "controls",
+        "demand",
+        "extent",
+        "frame",
+        "hits",
+        "required"
+      ]
+    }
+  },
+  "last": {
+    "keys": [
+      "controls",
+      "default",
+      "demand",
+      "extent",
+      "frame",
+      "hits",
+      "required"
+    ]
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "checks": 2,
+  "codes": [
+    [
+      "G004"
+    ],
+    []
+  ],
+  "first": {
+    "failed": true,
+    "codes": [],
+    "own": [
+      "G004"
+    ],
+    "observed": {
+      "partPage": false,
+      "clock": null,
+      "wireEach": 1,
+      "leave": 1,
+      "hits": [
+        "marked"
+      ],
+      "treeLiteral": true,
+      "edges": [
+        "stretch"
+      ]
+    }
+  },
+  "last": {
+    "partPage": false,
+    "clock": null,
+    "wireEach": 1,
+    "leave": 1,
+    "hits": [
+      "marked"
+    ],
+    "treeLiteral": true,
+    "edges": [
+      "stretch"
+    ]
+  }
+}
