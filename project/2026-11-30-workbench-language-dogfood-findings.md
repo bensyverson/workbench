@@ -43,3 +43,5 @@ Made in place in "The draft API", findings 1 to 5. No rerun on paper: each is a 
 
 1. **An edge that stretches each axis.** Recommended: add `"stretch"` beside `"fit"` (a's extent onto b's, one scale per axis), because a playhead, a ruler or a gauge band over a picture of another height is common and a hand-counted scale goes stale without a word. Passed over: leaving `scale: [<x>, <y>]` as the only way, which suits if distorting a view should always be written out in numbers.
 2. **A Control on a family member.** Recommended: not yet; park it until a workbench needs it. You would pick it now if instrument panels or mixers are an early client.
+
+> **Ruled 2026-11-30 (session 23), question 1.** Ben: "Sure, we can add stretch". Question 2 is still open.
