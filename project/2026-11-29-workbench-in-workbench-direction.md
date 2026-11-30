@@ -60,3 +60,9 @@ Each stage stands alone. The integrator's proposal:
 1. ~~Is the fork ruled: go ahead, on these grounds?~~ **Ruled 2026-11-29, session 15: yes.** "Okay, let's go ahead on it."
 2. Does "defined entirely in the workbench DSL" mean composition, wiring and layout of tools whose pixels are web views (the reading above), or a language for the tools' own interface?
 3. In a workbench for workbench designs, does the design play live inside the page?
+
+> **2026-11-30, session 24.** Ben asked the integrator's view: "Should we make it necessary for a workbbench client to be dynamically reprogrammable? OR is it enough for the client to allow workbenches to be designed?" Answered, **awaiting Ben's ruling**:
+>
+> - **Question 3:** neither live nesting nor design alone. A client lets a workbench be designed and previews the design by switching the whole page to it, with a way back through the minimal shell stage 5 needs anyway. Live play beside the editor needs nesting, which stays parked; new core code should not assume it owns the document, so it stays possible. Passed over: design only (a slow loop, awkward in one artifact), and live nesting (when watching the design change while editing it matters).
+> - **Question 2:** a tool's own interface is not written in the workbench language. The Program chooses, wires, lays out and themes tools; each draws itself as web code in a package. Passed over: a language for tool interfaces (when pieces inside a tool must be recombined).
+
