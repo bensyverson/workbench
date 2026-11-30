@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "description": "A kit for building domain-language workbenches that run in the browser.",
+  "bin": {
+    "wb": "scripts/wb/wb.js"
+  },
   "engines": {
     "node": ">=26"
   },

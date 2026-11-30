@@ -1,0 +1,38 @@
+// Loads a target as the page loads it (kit/page/host's loadWorkbench): a glue and the package folders it imports.
+
+import { loadWorkbench, loadPackagesOnly, hostDiagnostic } from "../page/host/load.js";
+import { importedPackages } from "../page/host/sources.js";
+
+/** @typedef {import("../page/host/load.js").LoadEnv} LoadEnv */
+
+/**
+ * What `open` takes: the glue's text and the name diagnostics give it, each package's files by the name the glue
+ * imports, and, when a package's files are to be named otherwise than by that name, its folder.
+ * @typedef {{ glue: { path: string, text: string }, packages: Record<string, Record<string, string | Uint8Array>>, roots?: Record<string, string> }} Source
+ */
+
+/** @typedef {{ target: string, roots: Record<string, string>, loaded: import("../page/host/load.js").Loaded }} Opened */
+
+/**
+ * The package folders beside a glue that it needs: each bare name it imports, once. `kit/…`, a path and a glue that
+ * does not parse name none; loading reports them.
+ * @param {string} glueText @returns {string[]}
+ */
+export function packagesOf(glueText) {
+  return [...new Set(importedPackages(glueText).filter((name) => !name.startsWith(".") && !name.includes("/")))];
+}
+
+/** @param {Source} source @param {LoadEnv} env @returns {Promise<Opened>} */
+export async function open(source, env) {
+  const missing = packagesOf(source.glue.text).filter((name) => !Object.hasOwn(source.packages, name));
+  /** @type {import("../page/host/load.js").Loaded} */
+  let loaded;
+  if (missing.length) {
+    // the glue is not run: its import of a missing package would only say the same again, less plainly
+    loaded = await loadPackagesOnly(source.packages, env);
+    for (const name of missing) {
+      loaded.diagnostics.push(hostDiagnostic("glue", { code: "LOAD", severity: "error", message: `the glue imports "${name}", and there is no package folder ${name} beside it`, fix: `put the package's folder, with its wb-package.json, beside the glue as ${name}/` }));
+    }
+  } else loaded = await loadWorkbench({ packages: source.packages, glue: source.glue }, env);
+  return { target: source.glue.path, roots: source.roots ?? {}, loaded };
+}

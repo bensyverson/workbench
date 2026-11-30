@@ -1,0 +1,56 @@
+# kit/wb: find out what is wrong with a workbench
+
+The one library behind [`wb`](../../scripts/wb/README.md) in a terminal and, later, `window.wb` in the page ([the draft and its rulings](../../project/2026-11-29-lab-api-and-cli-draft.md)). A loader env and a workbench's files go in; plain data comes out. No Node built-ins and no DOM, so it runs in both. Built so far: `open`, `play` and `format`.
+
+## Usage
+
+```js
+import { open, play, format, exitOf, packagesOf } from "./kit/wb/index.js";
+
+// env is kit/page/host's LoadEnv: { urls: { define, compose }, makeUrl, importUrl }
+const names = packagesOf(glueText);                       // the package folders to read: ["voice", "keys"]
+const opened = await open({ glue: { path: "duo.js", text: glueText }, packages }, env);
+const report = await play(opened, { seconds: 4, seed: 0 }, env);
+format(report);   // the rows
+exitOf(report);   // 0, 1, 3 or 4
+envelope(report); // the --json shape
+```
+
+| Call | Gives |
+|---|---|
+| `packagesOf(glueText)` | Each bare name the glue imports, once (`kit/…` and paths are not packages) |
+| `open(source, env)` | `{ target, roots, loaded }`: kit/page/host's `loadWorkbench`. `source.packages` is `{ <name>: { <path>: text \| bytes } }`; `source.roots` names each package's folder, for the files diagnostics point at (the name, by default). An imported name with no package is a `LOAD` diagnostic |
+| `play(opened, { seconds, seed, expired }, env)` | A report. `expired()` is asked before each frame; true cuts the play there |
+| `format(report)` | Rows: each diagnostic, stopped parts, running parts, views not run, what was played |
+| `envelope(report)`, `failure(code, …)`, `errorRows(f)`, `exitOf(report)` | `{ ok, result, warnings }` or `{ ok: false, error: { code, exit, message, remedy }, result?, warnings }`; the codes and their exits are `ERRORS` |
+
+## The report
+
+```
+{ target,
+  played: { seconds, of, seed, inputs, cut: null | "wall_guard" | "halted" } | null,   // null: it does not build
+  diagnostics: [{ code, severity, source, message, fix?, file?, line?, part?, view?, T?, text }],
+  parts: [{ name, state: "running" | "stopped", at: <T> | null, code? }],              // at null: stopped at init
+  views: [{ address: "<part>.view.<view>", kind: "render" | "element", checked, why? }] }
+```
+
+`seconds` and `of` (reached, asked) are null for a workbench with clock `"none"`. `text` is the row `format` prints.
+
+## What a play is
+
+- The page's own session (kit/page/host's `createSession`), unlocked, fed 60 frames a second of workbench time by hand, with no inputs. So the page's `H` codes come out beside the run's `N` codes and the load's.
+- Every declared view of every part, placed in the layout or not, is fed by the page's view feed. A render view is run and judged by kit/view's check on each new snapshot; a custom element needs a DOM, so only its snapshot (and its reads, `H016`) is built, and it is listed as not run.
+- A fault the load reported is not reported again by the play.
+- A part is `stopped` when its last stopping diagnostic (`N002`, `N003`, `N004`, `N015`, `N018`) is of the revision it is still at.
+
+One difference from the page: the page fetches only the files a manifest lists, while `wb` reads the whole package folder, so a file the manifest does not list is kit/package's `K005` (run `scripts/pkg/hash.js` on the folder).
+
+## Invariants
+
+- Every decision about a workbench is here; a face only reads files, passes flags and prints.
+- The same files, seconds and seed give the same rows, except where the wall guard cuts a play.
+- No message holds a module's `data:` or `blob:` URL.
+
+## Traps
+
+- **A run diagnostic has no `file`, `line`, `fix` or `member`** → kit/run does not give them yet; the rows print them when it does, but `member` needs a line here. (confirmed 2026-11-29)

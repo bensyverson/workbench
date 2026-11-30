@@ -180,6 +180,7 @@ L003 '+' takes two vec2s, not a vec2 and f32.
 
 - [kit/glossary.md](kit/glossary.md): the kit's terms
 - [kit/page/host/README.md](kit/page/host/README.md): the workbench page, where you load packages and a glue and play them in the browser
+- [scripts/wb/README.md](scripts/wb/README.md): `wb`, which plays a glue in a terminal and prints every diagnostic ([kit/wb](kit/wb/README.md) is its library)
 - [kit/dialects/fields/README.md](kit/dialects/fields/README.md): the fields language used above
 - [kit/parse/README.md](kit/parse/README.md), [kit/ir/README.md](kit/ir/README.md), [kit/lower/README.md](kit/lower/README.md): parser, IR and lowering
 - [project/](project/): dated plans, findings and decisions; M1 to M4 are done; the latest handoff is the newest `*-handoff-*` file there
