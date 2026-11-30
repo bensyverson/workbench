@@ -1,0 +1,65 @@
+// The ordered input log as a run adds to it: an input's place by its stamp, and what is refused before it is added.
+// The checks that read a part's params and builds are the param judge's (param-judge.js).
+
+import { cmp, qText } from "../define/rational.js";
+import { PAGE } from "../compose/page.js";
+import { RunError } from "./codes.js";
+import { checkedIn } from "./outside.js";
+import { checkedControl } from "./control-input.js";
+import { takesFrames } from "./clock.js";
+
+/** @import { Part } from "./part.js" */
+/** @import { Entry } from "./log.js" */
+/** @import { Place } from "./instants.js" */
+/** @import { RunState } from "./scheduler.js" */
+
+/**
+ * @param {object} deps
+ * @param {RunState} deps.s @param {Place} deps.at @param {Part[]} deps.parts @param {Map<string, Part>} deps.byName
+ * @param {Entry[]} deps.inputs  the log, which this adds to
+ * @param {Set<string>} deps.fed  the inputs a wire feeds, "<part>.<input>"
+ * @param {boolean} deps.hasPage @param {Record<string, any>} deps.pageControls @param {Map<string, any>} deps.controlSeams
+ * @param {import("../compose/clock.js").ClockSource} deps.clockSource
+ * @param {import("./frames.js").FrameLog} deps.frameLog
+ * @param {ReturnType<typeof import("./param-judge.js").createParamJudge>} deps.judge
+ * @param {{ moved: (i: number) => void }} deps.scan  the next-instant scan, which an input logged before it moves back
+ */
+export function createInputLog({ s, at, parts, byName, inputs, fed, hasPage, pageControls, controlSeams, clockSource, frameLog, judge, scan }) {
+  /**
+   * Adds an input to the log, in stamp order (after every entry with the same or an earlier stamp), or throws what it
+   * is refused for. With `dry`, it only judges: every check runs and nothing is added (run.refusal). `atOnce` says the
+   * call moves the run to the stamp as it logs (inputNow), so no frame can be logged before it (paramProblem).
+   * @param {Entry} e @param {boolean} [dry] @param {boolean} [atOnce]
+   */
+  function insert(e, dry = false, atOnce = false) {
+    let i = inputs.length;
+    while (i > 0 && cmp(inputs[i - 1].T, e.T) > 0) i--;
+    if (i < s.cursor) {
+      const { lastT } = at;
+      if (lastT && cmp(e.T, lastT) <= 0) throw new Error(`an input stamped ${qText(e.T)} would change instants already run (the last ran at ${qText(lastT)})`);
+      throw new Error(`an input stamped ${qText(e.T)} comes before one already applied, at ${qText(inputs[s.cursor - 1].T)} (the run is at ${qText(s.now)})`);
+    }
+    if (e.kind === "frame" && !takesFrames(clockSource)) throw new RunError([{ code: "N016", message: `a frame input at ${qText(e.T)}, and the composed record's clock is "none": no display drives this run, which steps only when a control, in, param or rebuild input arrives, so it is not logged and the run is unchanged` }]);
+    if (e.kind === "in" && byName.has(e.part ?? "")) {
+      // the log holds its own copy; what does not fit, or has no queue to go to, is refused before it is logged
+      const p = /** @type {Part} */ (byName.get(/** @type {string} */ (e.part)));
+      e = checkedIn(e, p, fed, qText, (family, member) => judge.memberLater(p, i, family, member));
+    } else if (e.kind === "control" && e.part === PAGE && hasPage) {
+      // the log holds its own copy, checked as it is copied (control-input.js): the Control, its seam, its declared range
+      e = checkedControl(e, pageControls, controlSeams, qText);
+    } else if (e.kind === "control" && byName.has(e.part ?? "")) {
+      throw new RunError([{ code: "N011", part: e.part, message: `a control input at ${qText(e.T)} names the part '${e.part}': only the built-in page takes control inputs, and a part takes a control as an Event input with that control's seam (an in input, or a wire from page.out.${e.name}), so it is not logged and the run is unchanged` }]);
+    } else if (e.kind !== "frame" && !byName.has(e.part ?? "")) {
+      throw new RunError([{ code: "N009", message: `an input names no part '${e.part}': the parts are ${parts.map((x) => x.name).join(", ")}; a ${e.kind} input at ${qText(e.T)}, so it is not logged and the run is unchanged` }]);
+    }
+    if (e.kind === "param") judge.paramProblem(e, i, dry, atOnce);
+    if (dry) return;
+    // whatever a host changed about its build, it put in force by an input: what a question learned no longer stands
+    if (e.kind !== "frame") judge.forget();
+    inputs.splice(i, 0, e);
+    scan.moved(i);
+    if (e.kind === "frame") frameLog.add(e.T);
+  }
+
+  return { insert };
+}

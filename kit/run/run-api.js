@@ -1,0 +1,246 @@
+// The run as a host holds it: what createRun returns. Everything here reads the run or asks the scheduler's own
+// functions to move it; the rules of instants, inputs and rebuilds are theirs.
+
+import { q, cmp, toNumber, qText } from "../define/rational.js";
+import { compositionKey, why as buildWhy } from "../build/index.js";
+import { inputEntry, slowdowns, afterMs } from "./log.js";
+import { toQ } from "./seconds.js";
+import { running } from "./instants.js";
+import { framesTo } from "./frames.js";
+import { isEvent } from "./members.js";
+import { RunError } from "./codes.js";
+
+/** @import { Q } from "../define/rational.js" */
+/** @import { Composed } from "../compose/compose.js" */
+/** @import { Part } from "./part.js" */
+/** @import { Entry } from "./log.js" */
+/** @import { Place } from "./instants.js" */
+/** @import { RunState } from "./scheduler.js" */
+
+/**
+ * @param {object} deps
+ * @param {RunState} deps.s @param {Place} deps.at @param {Part[]} deps.parts @param {Map<string, Part>} deps.byName
+ * @param {Composed} deps.composed
+ * @param {import("../compose/clock.js").ClockSource} deps.clockSource
+ * @param {{ seed: number, frames: "nominal" | "display", catchUp: Q, params: Record<string, Record<string, unknown>> }} deps.header
+ * @param {Entry[]} deps.inputs  the log
+ * @param {import("./codes.js").RunDiagnostic[]} deps.diagnostics
+ * @param {import("../build/event.js").BuildEvent[]} deps.builds
+ * @param {import("./scheduler.js").InstantHash[]} deps.hashes
+ * @param {import("./frames.js").FrameLog} deps.frameLog
+ * @param {ReturnType<typeof import("./replan.js").createPlanner>} deps.planner
+ * @param {ReturnType<typeof import("./delivery.js").createDelivery>} deps.delivery
+ * @param {ReturnType<typeof import("./outside.js").createTaps>} deps.taps
+ * @param {ReturnType<typeof import("./checkpoints.js").createCheckpoints>} deps.checkpoints
+ * @param {ReturnType<typeof import("./next-instant.js").createNextInstant>} deps.scan
+ * @param {ReturnType<typeof import("./param-judge.js").createParamJudge>} deps.judge
+ * @param {(e: Entry, dry?: boolean, atOnce?: boolean) => void} deps.insert
+ * @param {(limit: Q | null) => Q | null} deps.upcoming
+ * @param {(T: Q) => { T: string, stepped: string[] }} deps.instant
+ * @param {(target: Q) => void} deps.advance
+ */
+export function createRunApi({ s, at, parts, byName, composed, clockSource, header, inputs, diagnostics, builds, hashes, frameLog, planner, delivery, taps, checkpoints, scan, judge, insert, upcoming, instant, advance }) {
+  const { catchUp } = header;
+  const { nextInstant } = scan;
+
+  /** A display run moved by runUntil, not by the driver, logs its frames up to `target` first (frames.js). @param {Q} target */
+  function logFrames(target) {
+    if (header.frames !== "display") return;
+    for (const T of framesTo(frameLog, s.now, target, catchUp)) insert({ kind: "frame", T });
+  }
+
+  /** @param {string} name */
+  function mustPart(name) {
+    const p = byName.get(name);
+    if (!p) throw new Error(`the run has no part '${name}': ${parts.map((x) => x.name).join(", ")}`);
+    return p;
+  }
+
+  const run = {
+    /** The time the run has reached, as a rational. */
+    get T() { return s.now; },
+    /** The time the run has reached, in seconds. */
+    get seconds() { return toNumber(s.now); },
+    /** The run's clock source, the composed record's `clock`: "display" or "none" (kit/compose's CLOCKS). */
+    get clock() { return clockSource; },
+    /**
+     * A count that grows when a runUntil, advance, step or rewind moves the run's place, and never at an input: a
+     * move of run.T with the count unchanged is an input's (inputNow's stamp), not a jump. A call that leaves the
+     * place where it was (a step with nothing due, a seek to the place already reached, a refused argument) is no
+     * jump either (issue iIwALj). The real-time driver reads it, so the display keeps its frame cadence across a
+     * host's previews and resets its place only after a move.
+     */
+    get jumps() { return s.jumps; },
+    /** The most workbench time one display frame may cover (the real-time driver reads it), as a rational. */
+    get catchUp() { return catchUp; },
+    /** The last frame at or before the time the run has reached: a display run starts at one at T = 0. */
+    get lastFrame() { return frameLog.lastAt(s.now); },
+    /** Whether a part steps on frames now. */
+    get framed() { return parts.some((p) => p.clock.kind === "frame" && running(p)); },
+    /** The composition's revision: bumps when any part's does. */
+    get revision() { return s.revision; },
+    /** The composition's content key: its parts' keys by identity and its wires (kit/build). */
+    get compositionKey() { return compositionKey(Object.fromEntries(parts.map((p) => [p.name, p.key])), composed.wires, composed.show); },
+    diagnostics, builds, hashes, checkpoints: checkpoints.list,
+    /**
+     * The composed record in force: each part's record now and each wire's conversions as last planned (a rebuild
+     * plans them again). The record createRun was given is never changed.
+     */
+    get composed() { return planner.composed(); },
+    /** The input log as data: the header a replay needs and every outside input, stamped with T. */
+    get log() { return { header: { name: composed.name, seed: header.seed, frames: header.frames, catchUp: qText(catchUp), params: header.params }, inputs: inputs.map((e) => ({ ...e, T: qText(e.T) })) }; },
+    /** What a replay compares: the log, each instant's state hashes, the build events; and the T it reached. */
+    record() { return { log: run.log, hashes: [...hashes], builds: [...builds], T: qText(s.now) }; },
+    /**
+     * Why parts rebuilt, as text an agent reads cold (kit/build/why.js): the builds of `part` (every part's when
+     * omitted) at or after `since` (seconds, a rational or its text), from the run's own build events and input log.
+     * @param {string} [part] @param {number | Q | string} [since]
+     */
+    why(part, since) {
+      if (part !== undefined && !byName.has(part)) throw new Error(`run.why: the composition has no part '${part}': the parts are ${parts.map((x) => x.name).join(", ")}`);
+      return buildWhy(builds, run.log, { part, since: since === undefined ? undefined : qText(toQ(since)) });
+    },
+    /** The next instant a part is due at, not run; null when none is. */
+    nextInstant() { return nextInstant(); },
+    /** The next instant, run; null when no part has a clock. */
+    step() {
+      const was = s.now;
+      const T = upcoming(null);
+      if (!T) return null;
+      const i = instant(T);
+      if (cmp(s.now, was) !== 0) s.jumps++;
+      return i;
+    },
+    /**
+     * Runs every instant at or before `t` (seconds, or a rational), then applies the inputs stamped by it; a display
+     * run with a frame part logs frames up to `t` first. @param {number | Q} t
+     */
+    runUntil(t) {
+      const target = toQ(t);
+      const was = s.now;
+      logFrames(target);
+      advance(target);
+      if (cmp(s.now, was) !== 0) s.jumps++;
+      return run;
+    },
+    /** runUntil from the log alone, logging no frames: what a replay runs. @param {number | Q} t */
+    advance(t) {
+      const was = s.now;
+      advance(toQ(t));
+      if (cmp(s.now, was) !== 0) s.jumps++;
+      return run;
+    },
+    /**
+     * Adds an outside input, stamped with T (by default, the next instant; when none is due yet, T itself or, when T
+     * is the last instant run, the first millisecond after it). One stamped at or before T applies at once, as
+     * runUntil(T) would apply it. @param {Record<string, any>} e
+     */
+    input(e) {
+      const { lastT } = at;
+      const entry = inputEntry({ ...e, T: e.T ?? nextInstant() ?? (lastT && cmp(s.now, lastT) <= 0 ? afterMs(s.now) : s.now) }, toQ);
+      if (lastT && cmp(entry.T, lastT) <= 0) throw new Error(`an input stamped ${qText(entry.T)} is not after the last instant run, ${qText(lastT)}`);
+      insert(entry);
+      if (cmp(entry.T, s.now) <= 0) advance(s.now);
+      return entry;
+    },
+    /**
+     * Adds an outside input that takes effect at once: stamped at the run's T, or the first millisecond after it when
+     * an instant already ran there, and applied there (an instant due by then runs first), so the run stands at that
+     * stamp. A display run waiting on its next frame does not hold it back: what a host puts in force (a rebuild of an
+     * edited text, a preview while paused) is in force before the next frame, and no frame is logged before it. A
+     * replay, a chunked run and a rewind apply it at the same stamp. Refusals are run.input's. @param {Record<string, any>} e
+     */
+    inputNow(e) {
+      if (e && typeof e === "object" && e.T !== undefined) throw new Error("run.inputNow stamps the input itself (run.T, or the first millisecond after it): pass no T, or use run.input");
+      const { lastT } = at;
+      const entry = inputEntry({ ...e, T: lastT && cmp(s.now, lastT) <= 0 ? afterMs(s.now) : s.now }, toQ);
+      insert(entry, false, true);
+      advance(entry.T);
+      return entry;
+    },
+    /**
+     * What an input would be refused for, with no effect: the RunError `inputNow(e)` would throw (no `T`: stamped as
+     * inputNow stamps it), or `input(e)` at `e.T`; null when it would be logged. It is the log's own check, run
+     * without logging: one function answers for both. Nothing of the run changes; a build-time param edit is judged
+     * by calling the host's `build`, as the call would, and a value's answer is kept until the next logged input
+     * (`judged`), so the two differ only for a host whose build changes its answer with no input logged. A stamp
+     * `input` would throw a plain Error for (at or before the last instant run, or before an input already applied)
+     * throws it here too.
+     * @param {Record<string, any>} e @returns {RunError | null}
+     */
+    refusal(e) {
+      const { lastT } = at;
+      /** @type {Entry} */
+      let entry;
+      // a kind the log no longer has is a refusal too (log.js), so it is the answer, not a throw
+      try { entry = inputEntry({ ...e, T: e.T ?? (lastT && cmp(s.now, lastT) <= 0 ? afterMs(s.now) : s.now) }, toQ); } catch (x) {
+        if (x instanceof RunError) return x;
+        throw x;
+      }
+      if (lastT && cmp(entry.T, lastT) <= 0) throw new Error(`an input stamped ${qText(entry.T)} is not after the last instant run, ${qText(lastT)}`);
+      try { insert(entry, true, e.T === undefined); } catch (x) {
+        if (x instanceof RunError) return x;
+        throw x;
+      }
+      return null;
+    },
+    /** The records a tapped Event output (`<part>.out.<output>`, named in createRun's `taps`) pushed, in order, each with its instant in seconds. @param {string} handle */
+    tapped(handle) { return taps.read(handle); },
+    /**
+     * A value output as a wire from it would read it, before any conversion: the part's compiled output on its committed
+     * state and params; null when its init failed. An Event output, or a name the part lacks, throws.
+     * @param {string} part @param {string} port
+     */
+    output(part, port) {
+      const p = mustPart(part);
+      const values = Object.values(p.compiled.ports.out).filter((o) => !isEvent(o)).map((o) => o.name);
+      if (!values.includes(port)) throw new Error(`run.output: ${part} has no value output '${port}': its value outputs are ${values.join(", ") || "none"}`);
+      if (p.state === null && !p.compiled.declared.has(port)) return null;
+      return p.compiled.outputs[port]?.(p.state, p.params) ?? null;
+    },
+    /** A part's state now; null when its init failed. @param {string} part */
+    state(part) { return mustPart(part).state; },
+    /**
+     * A part's snapshot: its state, revision and the instant it was committed at (null: init's).
+     * @param {string} part
+     */
+    snapshot(part) {
+      const p = mustPart(part);
+      return { state: p.state, revision: p.revision, T: p.snapT ? qText(p.snapT) : null };
+    },
+    /**
+     * A part's params as its Kernels read `$` now, frozen: the declared values, then every param input applied; a
+     * rewind, a restore and a rebuild leave what the run holds after them (a host reads this, not its own copy).
+     * @param {string} part
+     */
+    params(part) { return Object.freeze({ ...mustPart(part).params }); },
+    /** A part's content key. @param {string} part */
+    key(part) { return mustPart(part).key; },
+    /** Drops (by a keepLast input; to a stopped part; by a wire's overflow policy) and slowdowns so far. */
+    stats() { return { ...delivery.counts(), slowdowns: slowdowns(inputs.slice(0, s.cursor)) }; },
+    /**
+     * Back to `t`: the nearest checkpoint at or before it restored, then run forward. Inputs stamped after `t` are
+     * dropped: a rewind starts a new branch. @param {number | Q} t
+     */
+    rewind(t) {
+      const target = toQ(t);
+      const was = s.now;
+      const { list } = checkpoints;
+      let i = list.length - 1;
+      while (i > 0 && list[i].T && cmp(list[i].T, target) > 0) i--;
+      const cp = list[i];
+      list.length = i + 1;
+      checkpoints.restore(cp);
+      s.now = cp.T ?? q(0);
+      for (let k = inputs.length - 1; k >= s.cursor; k--) if (cmp(inputs[k].T, target) > 0) inputs.splice(k, 1);
+      scan.reset();
+      judge.forget();
+      s.changes++;
+      frameLog.dropAfter(target);
+      advance(target);
+      if (cmp(s.now, was) !== 0) s.jumps++;
+      return run;
+    },
+  };
+  return run;
+}
