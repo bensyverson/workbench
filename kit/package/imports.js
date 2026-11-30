@@ -26,7 +26,10 @@ const FIX_STATIC = `import the module statically, with a relative path or "${KIT
 export function scanImports(path, text, files, options = {}) {
   const have = new Set(files);
   const bare = options.bare;
-  const allowed = bare ? `${options.who ?? "this module"} imports only ${bare.map((b) => JSON.stringify(b)).join(", ")}` : `a package imports only "${KIT_SPECIFIER}" and its own files`;
+  const who = bare ? options.who ?? "this module" : "a package";
+  const names = bare?.map((b) => JSON.stringify(b)).join(", ");
+  const allowed = bare ? `${who} imports only ${names}` : `a package imports only "${KIT_SPECIFIER}" and its own files`;
+  const fixStatic = bare ? `import the module statically, by one of ${names}` : FIX_STATIC;
   /** @type {import("./package.js").ModuleImport[]} */
   const imports = [];
   /** @type {import("./package.js").PackageDiagnostic[]} */
@@ -44,10 +47,10 @@ export function scanImports(path, text, files, options = {}) {
   walkNodes(tree, (n) => {
     const line = n.loc?.start.line ?? 1;
     if (n.type === "ImportExpression") {
-      diagnostics.push(diag("K007", `${path} uses a dynamic import expression, which a package may not`, FIX_STATIC, path, line));
+      diagnostics.push(diag("K007", `${path} uses a dynamic import expression, which ${who} may not`, fixStatic, path, line));
     } else if (n.type === "MetaProperty") {
       const m = /** @type {import("../vendor/acorn/acorn.mjs").MetaProperty} */ (n);
-      if (m.meta.name === "import" && m.property.name !== "meta") diagnostics.push(diag("K007", `${path} uses import.${m.property.name}, which a package may not; only import.meta is allowed`, FIX_STATIC, path, line));
+      if (m.meta.name === "import" && m.property.name !== "meta") diagnostics.push(diag("K007", `${path} uses import.${m.property.name}, which ${who} may not; only import.meta is allowed`, fixStatic, path, line));
     } else if (n.type === "ImportDeclaration" || n.type === "ExportAllDeclaration" || n.type === "ExportNamedDeclaration") {
       const source = /** @type {{ source?: import("../vendor/acorn/acorn.mjs").Literal | null }} */ (n).source;
       if (!source || typeof source.value !== "string") return;

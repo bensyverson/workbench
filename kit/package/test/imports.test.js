@@ -122,3 +122,12 @@ test("an import of the retired kit/compose is refused with a tip that names kit/
     assert.match(d.fix, /retired/);
   }
 });
+
+test("a workbench file's dynamic import is not told to import kit/define, which it may not", () => {
+  const options = { bare: ["kit/workbench", "maze"], who: "a workbench file" };
+  const [d] = scanImports("workbench.js", 'await import("maze");', [], options).diagnostics;
+  assert.equal(d.code, "K007");
+  assert.doesNotMatch(d.fix, /kit\/define|relative path/);
+  assert.match(d.fix, /statically.*"kit\/workbench", "maze"/);
+  assert.match(d.message, /which a workbench file may not/);
+});

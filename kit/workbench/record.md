@@ -19,7 +19,7 @@
 - **`dropped`** lists the producer's record fields the consumer does not take. **`fill`** (only when there is one) gives each field the producer lacks and the consumer's Event input declares a default for, with that default. **`set`** (only when there is one) is the wire constant. kit/run adds both to every record after the conversions, since they are already in the consumer's frame, and never computes a value.
 - **A param wire's** `to` is `<part>.param.<param>`, with no conversions and no `delivery`.
 - **`delivery`** is the consumer's, `"reliable"` or `{ keepLast: n }`, for an Event wire.
-- **`frames`** holds each `.edge` that planned, in call order: `given` is `"fit"` or the edge as written, normalized per axis (an anchor always as the pair `{ from, to }` of per-axis words), and `edge` the `{ scale, offset }` computed for the records the workbench was built with.
+- **`frames`** holds each `.edge` that planned, in call order: `given` is the word (`"fit"` or `"stretch"`) or the edge as written, normalized per axis (an anchor always as the pair `{ from, to }` of per-axis words), and `edge` the `{ scale, offset }` computed for the records the workbench was built with.
 - **`show`** is the part a bare part names (null otherwise) and **`layout`** the page tree (README.md, "The page tree").
 
 ## Wires in a run
@@ -31,7 +31,7 @@
 
 ## The frame graph, and a rebuild
 
-The graph holds each part's frames as `<part>.<frame>` (two parts' frames never unify by name), the kit's `s` once, each Dialect's own `edges(record)`, then the `.edge` calls in order. A second path between two frames must agree with the first (S253). A `"fit"` or anchored edge is computed from both frames' extents for the built records.
+The graph holds each part's frames as `<part>.<frame>` (two parts' frames never unify by name), the kit's `s` once, each Dialect's own `edges(record)`, then the `.edge` calls in order. A second path between two frames must agree with the first (S253). A `"fit"`, `"stretch"` or anchored edge is computed from both frames' extents for the built records.
 
 **A rebuild inside a run plans again.** When a rebuild changes a part's content key, kit/run plans each wire's conversions again with `replan` (the same graph, from the records in force), and a host plans a stack from the record in force (`stackPlan`). A plan that fails (S251, S253, S254, S256) fails the rebuild: the previous revision runs on and the build event carries the diagnostic. An Event record already queued keeps the conversion it got when it crossed. The build event names each edge that moved.
 
