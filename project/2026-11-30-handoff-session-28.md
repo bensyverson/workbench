@@ -13,7 +13,9 @@
 ## For Ben's eyes
 
 - **"Reveal" is rarely usable** (`wWFMjR`). A refused Apply's errors carry no line, and a workbench that does not build shows no tool. Where tools live when the text is broken is a design question for `1TmpOf` (the core design's shell floor).
-- **Nobody has dragged anything with a real mouse or a finger.** The drag was checked with synthetic events in headless WebKit. Please try `examples/drag`: a plain drag, a drag in a stacked view, Escape.
+> **Added after the handoff was first written.** Ben tried `examples/drag` with a real mouse in Safari: the book drag, click-to-star, release outside and the truck drag work; book labels were invisible in dark mode (fixed); **Escape does not cancel**, because Safari delivered no keys while the button was held (`3OGUwJ`). Whether a release outside the view should then cancel every drag is open with Ben. Chrome, Firefox and touch are still untried.
+
+- **Before that, nobody had dragged anything with a real mouse or a finger.** The drag was checked with synthetic events in headless WebKit. Please try `examples/drag`: a plain drag, a drag in a stacked view, Escape.
 - **Calls made without you, each open to overruling:**
 
 | Call | Passed over | When that would be right |
