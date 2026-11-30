@@ -4,16 +4,17 @@ import { GRAMMARS } from "../define/sites.js";
 import { keptBeside } from "../define/held.js";
 import { programOf } from "../define/grammar.js";
 import { registeredFor } from "../define/registry.js";
-import { workbench, WORKBENCH } from "./grammar.js";
+import { workbench } from "./grammar.js";
 import { page } from "./page.js";
 
 /** @import { Composed } from "./types.js" */
 
 /**
- * Whether a built record is a workbench's: its Program's Dialect is the kit's workbench Dialect, by identity.
+ * Whether a built record is a workbench's: its Program is of the kit's workbench Grammar, by identity. The Dialect
+ * alone would not do, since a builder gives its Dialect away and anyone may write another Grammar over it.
  * @param {unknown} record  what `run` or `.build()` gave
  */
-export const isWorkbench = (record) => record !== null && typeof record === "object" && GRAMMARS.get(record)?.dialect === WORKBENCH;
+export const isWorkbench = (record) => record !== null && typeof record === "object" && GRAMMARS.get(record)?.lower === workbench.lower;
 
 /**
  * The composed record, which kit/run runs, and the plan, each wire's conversions as text: what the workbench's check

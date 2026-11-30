@@ -11,6 +11,9 @@
 ## The recommendation
 
 1. **The workbench language is the kit's own language, in `kit/workbench`, and it is the one language whose Program the run reads.** There is no declared way for another language to say "this slot is a wire". A Program is a workbench Program when its Dialect is the kit's workbench Dialect, by identity, and nothing else makes one. Holding stays not composing for every other language.
+
+> **Corrected 2026-11-30** (review of the built module): a workbench Program is one of the kit's workbench **Grammar**, by identity. The Dialect alone would not do, since anyone may write another Grammar over it.
+
 2. **The composed record is what the workbench Grammar's root check planned.** The analysis runs once, as the root check; it reports each diagnostic with `at`, and keeps the composed record and the plan lines beside the built record. `composedOf(<record>)`, exported by `kit/workbench`, reads them. No new phase, no second place for checks, no lowering hook in the Definition API.
 3. **The check reads `ctx.programs` for everything a language offers another, and the kit's own door for what only the run needs.** Three facts move into `ctx.programs` for every language, because they are a Dialect's own declarations (an input's `required`, `default` and `delivery`; a frame's `extent` for the Program as built; the Dialect's `edges`). Four stay kit-only, read through one function a package cannot import (K007): the part's built record, its package's Controls and view elements, its runtime's clock and per-step maxes, and its package version.
 4. **A package tells its Grammar what it has when its modules load.** `defineUI(<builder>, …)` registers the whole UI (stage 2 registers its views), and `defineRuntime(<builder>, …)` registers the runtime. `options.packages` and `options.runtimes` stop being threaded through the composing call, and "pass the loaded packages" stops being a fix line.

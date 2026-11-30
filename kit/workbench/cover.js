@@ -32,7 +32,9 @@ export function cover(parts, ends, ctx, report, calls) {
       report.error(at, "S125", `.leave(${formText(h)}): ${h.member === undefined ? "that is no member of a family" : `'${h.name}' is a family of ${h.side === "in" ? "inputs" : "outputs"} named by the Program, not a \`to\` family`}: only a member of a \`to\` family is left, since only it names an input that would go without`, "remove the .leave: an output nothing wires goes nowhere already", { from: { ...partSide(p), port: `${h.side}.${h.name}` } });
       return;
     }
-    if (ends.end(v, ["out"], at, ".leave")) left.set(`${p.name}.${portName(h.name, h.member)}`, index);
+    // left however its end fares: a refused member has its own diagnostic, and is not also uncovered
+    ends.end(v, ["out"], at, ".leave");
+    left.set(`${p.name}.${portName(h.name, h.member)}`, index);
   });
 
   /** @type {Array<{ part: string, port: string, index: number, options: Options | null }>} */

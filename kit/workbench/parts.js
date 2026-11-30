@@ -13,6 +13,7 @@ import { parseSeam } from "../seam/index.js";
 import { inputName, portName } from "./members.js";
 import { PAGE, pageControlFor, scopedOf, pagePorts } from "./page.js";
 import { atPart } from "./report.js";
+import { isWorkbench } from "./composed.js";
 
 /** @import { Seam } from "../seam/seam.js" */
 /** @import { Box, Edge } from "../seam/frames.js" */
@@ -54,7 +55,8 @@ function sideOf(side) {
 }
 
 /**
- * Every part, by name, in the order of the `.part` calls. A part named `page` is refused (S102) and left out.
+ * Every part, by name, in the order of the `.part` calls. A part named `page` or as a generated view is, and a part
+ * that is itself a workbench, is refused (S102) and left out.
  * @param {Record<string, any>} record  the workbench's @param {any} ctx @param {Report} report
  * @returns {Map<string, Part>}
  */
@@ -67,8 +69,9 @@ export function readParts(record, ctx, report) {
     if (!Object.hasOwn(kit, name)) continue;
     if (name === PAGE) { report.error(atPart(name), "S102", `.part(${name}): '${PAGE}' is the built-in page's name (page.out.<control>), so no part takes it`, `rename the Program: ${record.part[name].dialect}("<name>")`); continue; }
     if (GENERATED_VIEWS.includes(name)) { report.error(atPart(name), "S102", `.part(${name}): '${name}' is a generated view's name in the page tree, so a part of that name could not be told from it`, `rename the Program: ${record.part[name].dialect}("<name>")`); continue; }
-    const p = plain(offered[name]);
     const mine = kit[name];
+    if (isWorkbench(mine.record)) { report.error(atPart(name), "S102", `.part(${name}): '${name}' is a workbench, and a workbench is no part of another: nesting is not built`, "hand .part each of its parts, and write its wires in this workbench"); continue; }
+    const p = plain(offered[name]);
     const ins = sideOf(p.in), outs = sideOf(p.out);
     parts.set(name, {
       name, dialectName: p.dialect, ...(mine.version ? { version: mine.version } : {}), record: mine.record, ui: mine.ui, runtime: mine.runtime,
