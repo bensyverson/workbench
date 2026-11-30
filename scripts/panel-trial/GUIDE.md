@@ -193,6 +193,7 @@ picture: <file>  (problems <number>, …)
 | `overflow` | content is larger than its box (or the outer node than the cell), with no scroll |
 | `clipped` | a line of text was cut, and no `maxLines` said that was meant |
 | `empty` | a box of zero width or height (a `space` is never listed) |
+| `squeezed` | a meter or a slider narrower than 32 px |
 | `unmeasured` | characters whose width is a guess, or that are not supported (right to left, Indic, Thai) |
 
 ## Pictures

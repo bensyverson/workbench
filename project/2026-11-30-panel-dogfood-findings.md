@@ -40,3 +40,30 @@ Neither a game: a warehouse list and an audio mixer.
 ## Limits
 
 The legs' tasks were small and said what the data was. No leg wrote a component for another to use, used the kit pieces (not built), or placed a panel in a workbench. The revised rules are untried: rerun with the built solver.
+
+## Second round: the revised language, with pictures
+
+Same day, three legs over the revised guide and trial solver. Tasks and panels are in `scripts/panel-trial/runs/round2/`.
+
+| Leg | Model | Task | Check runs | Result |
+|---|---|---|---|---|
+| greenhouse climate | Sonnet | grid with pressable rows, slider, button | 3, none failing | clean first time |
+| fix a panel by its picture | Sonnet | five-line broken panel | not counted | clean, one rewrite |
+| job queue | Haiku | tabs, meters, two-line logs | 2 or 3 | clean |
+
+Check-run counts are the legs' own reports; `check.sh` was rerun in each folder (exit 0). No panel was massaged.
+
+| Finding | Leg | Done |
+|---|---|---|
+| Meters 1 to 15 px wide passed every check; the picture showed it, the text only if the widths were read | fix by picture | **fixed:** `squeezed`, under 32 px (trial solver, draft, guide) |
+| A fix line ("raise width to 137") turned one problem into four; another stopped short of clean, and two rows suggested different widths for one column | fix by picture | draft: a fix is offered only if solving with it adds no problem |
+| The picture is cut below the cell, so a footer was missing from it, and a scrolling box shows no sign that it scrolls | fix by picture | draft: draw all the content, mark what scrolls |
+| A table's header scrolls away with its rows | greenhouse | draft: `ui.gridRow({ header: true })` stays at the top |
+| Names cut to nine characters passed, because `maxLines: 1` says a cut is meant; the leg saw it in the picture | greenhouse | none: this is what the picture is for |
+| `pad` on a `text` was tried; the guide's prop table does not say which nodes take it | job queue | for the built guide |
+
+**Did the picture help?** Yes in both Sonnet legs that report on it: it showed the squeezed bars and the over-cut names, neither of which the text flagged. It never contradicted the text. Haiku looked at one picture and found nothing the text had not said.
+
+Not changed, and open: a color for `line` (an alarm row and a selected row were hard to tell apart); a layout that depends on the cell's width (`layout` is not given it); scrolling a selected row into view.
+
+None of the draft changes from this round is built or tried.

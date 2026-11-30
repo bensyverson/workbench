@@ -10,12 +10,15 @@ import {
 /**
  * `excess` orders repeats of one problem, so the worst of them speaks for all.
  * @typedef {{
- *   kind: "overflow" | "clipped" | "empty" | "unmeasured", axis?: "wide" | "high",
+ *   kind: "overflow" | "clipped" | "empty" | "squeezed" | "unmeasured", axis?: "wide" | "high",
  *   path: string, detail: string, fix: string, box: Box, excess: number,
  * }} Problem
  */
 
 const UNSUPPORTED = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Thai}]/u;
+
+/** A bar narrower than this does not read as a number. */
+const MIN_BAR = 32;
 
 const px = (/** @type {number} */ n) => Math.round(n * 10) / 10;
 const up = (/** @type {number} */ n) => Math.ceil(n - 1e-6);
@@ -176,7 +179,9 @@ function visit(box, add) {
     if (shown.clipped && box.w > 0) add("clipped", box, `${JSON.stringify(whole)} needs ${need} px, has ${px(box.w)}`, cut(box, need), need - box.w);
   }
   if (node.type !== "space" && (box.w <= 0 || box.h <= 0)) add("empty", box, `${px(box.w)}x${px(box.h)}`, empty(box));
-  else {
+  else if ((node.type === "meter" || node.type === "slider") && box.w < MIN_BAR) {
+    add("squeezed", box, `a ${node.type} ${px(box.w)} px wide cannot be read`, `give ${path} at least ${MIN_BAR} px: set its width in pixels, or take room from the other children of ${box.parent?.path}`, MIN_BAR - box.w);
+  } else {
     const need = needs(box);
     if (need.w > box.w + 0.01) add("overflow", box, `content needs ${px(need.w)} px wide, has ${px(box.w)}`, wide(box, need.w - box.w), need.w - box.w, "wide");
     if (need.h > box.h + 0.01 && !node.props.scroll) add("overflow", box, `content needs ${px(need.h)} px high, has ${px(box.h)}`, tall(box, need.h - box.h, need.h), need.h - box.h, "high");

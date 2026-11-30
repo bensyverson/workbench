@@ -85,3 +85,13 @@ test("a col holding only a grid is told to scroll, not to be wrapped", () => {
   const problem = only(solve(ui.col({ height: "fill" }, ui.text("head"), ui.col({}, grid)), cell));
   assert.match(problem.fix, /give col\/col\[1\] scroll: true and height: "fill"/);
 });
+
+test("a meter or a slider too narrow to read is squeezed", () => {
+  const bar = (/** @type {number} */ width) => ui.meter({ min: 0, max: 10, value: 10, width });
+  const problem = only(solve(ui.row({}, bar(8)), cell));
+  assert.equal(problem.kind, "squeezed");
+  assert.match(problem.fix, /at least 32 px/);
+  const slider = ui.slider({ min: 0, max: 10, value: 5, width: 31, send: { param: "p" } });
+  assert.equal(only(solve(ui.row({}, slider), cell)).kind, "squeezed");
+  assert.deepEqual(solve(ui.row({}, bar(32)), cell).problems, []);
+});

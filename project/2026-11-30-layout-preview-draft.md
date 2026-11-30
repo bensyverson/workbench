@@ -36,7 +36,7 @@ Passed over: a literal tree with its own `repeat` and `when` nodes. A page or a 
 | `ui.row(props, …children)` | `gap`, `pad`, `justifyContent`, `alignItems`, `background` (a color), `line` (edges drawn), `scroll` | children left to right |
 | `ui.col(props, …children)` | the same | children top to bottom |
 | `ui.grid({ columns: [<size>, …], gap, pad }, …rows)` | each row a `ui.gridRow` | columns that line up across rows |
-| `ui.gridRow(props, …cells)` | `key`, `send`, `background`, `line` | one row of a grid, which can be pressed and marked whole |
+| `ui.gridRow(props, …cells)` | `key`, `send`, `background`, `line`, `header` | one row of a grid, which can be pressed and marked whole; `header: true` stays at the top while the rows below scroll |
 | `ui.tabs({ labels }, …children)` | | one child at a time |
 | `ui.text(string, props)` | `color`, `bold`, `wrap`, `maxLines`, `align` | one line, cut with `…` if it does not fit; `wrap: true` wraps; `maxLines: <n>` says a cut after that many lines is meant |
 | `ui.button(label, { send })` | `send`, `tone`, `disabled` | a box a person presses; a disabled one needs no `send` |
@@ -76,7 +76,7 @@ send: { edit: "arg.<address>", value: <value> }
 
 A **tool** (diagnostics, the editor) also acts on the run and the text, which no view may today. Those actions, and a tool's own state, are for [the core design](2026-11-30-stage-5-environment-plan.md) (task `J8bvAx`). The shape here is `send: { act: "<action>", with: <data> }`.
 
-**Every problem says how to fix it**, and names the box where the fix goes: content too tall for the cell names the box that could scroll, not only the outer one. **The output stays short**: repeated siblings that differ only in data print once with a count, a problem repeated across them is one line with a count, and a box scrolled out of sight is marked.
+**Every problem says how to fix it**, and names the box where the fix goes: content too tall for the cell names the box that could scroll, not only the outer one. A fix is offered only if solving with it adds no new problem. **The output stays short**: repeated siblings that differ only in data print once with a count, a problem repeated across them is one line with a count, and a box scrolled out of sight is marked.
 
 **A slider sends the value it is dragged to**, so its `send` leaves the value out: `{ param: "<param>" }`, `{ edit: "arg.<address>" }`, or `{ control: "<input>", field: "<field>", value: { <the other fields> } }` (`field` is `value` if left out). It previews while it moves and commits when it is let go, as a range input in a render view does. `value` outside `min` to `max` is a mistake, and so is `max` at or under `min`. A slider and a meter are `fill` wide and 15 px high.
 
@@ -107,11 +107,12 @@ problems:
 | overflow | content past its box, with no scroll |
 | clipped | text was cut and no `maxLines` said that was meant |
 | empty | a box of zero width or height |
+| squeezed | a meter or a slider narrower than 32 px |
 | unmeasured | characters whose width is a guess (CJK, emoji) or unsupported (right-to-left, Indic, Thai) |
 
 A structural mistake (an unknown prop, a color literal, `scroll` on a `fit` box, a `send` naming what the part does not declare) is a diagnostic with a code and a fix, found at load by the render check as markup mistakes are today.
 
-`--png <file>` draws the boxes and text at 2x with a bitmap font, outlining only the problems and numbering them as the text does. The font is X11 misc-fixed 10x20, public domain (Ben, 2026-11-30: "use a readable public domain bitmap (don't go too small of a grid)"). **It is a placeholder:** it shows where things are and what is broken, not how the page looks. A font shared with the page, its letters rendered to bitmaps ahead of time, would be the next step if the picture should look like the page. The text form is complete without a picture. `sleepy shot` of the real page is an optional level above both.
+`--png <file>` draws the boxes and text at 2x with a bitmap font, outlining only the problems and numbering them as the text does. It draws all the content, past the cell and past what a box has scrolled out of sight, and marks where each ends. The font is X11 misc-fixed 10x20, public domain (Ben, 2026-11-30: "use a readable public domain bitmap (don't go too small of a grid)"). **It is a placeholder:** it shows where things are and what is broken, not how the page looks. A font shared with the page, its letters rendered to bitmaps ahead of time, would be the next step if the picture should look like the page. The text form is complete without a picture. `sleepy shot` of the real page is an optional level above both.
 
 ### One solver, and the page obeys it
 
