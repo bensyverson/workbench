@@ -148,13 +148,23 @@ export type Delivery = "reliable" | { keepLast: number };
 export interface FrameDef { dims: 1 | 2 | 3; note: string; extent?: (record: Record<string, any>) => { min: number[]; max: number[] } }
 
 /** One output port, parsed. */
-export interface OutPort { name: string; seam: import("../seam/seam.js").Seam; seamText: string; from?: string | Function; note: string | null }
+export interface OutPort { name: string; seam: import("../seam/seam.js").Seam; seamText: string; from?: string | Function; declared?: Function; note: string | null }
+/**
+ * A port with members, one per name the Program declares in `of` (`each`), or one per input of a Program held in `of`
+ * that it names with a handle (`to`, whose members each take that input's seam, so it has none of its own). A family
+ * of inputs has what an input has.
+ */
+export interface Family { name: string; family: "each" | "to"; of: string; seam: import("../seam/seam.js").Seam | null; seamText: string | null; note: string | null; default?: unknown; required?: boolean; delivery?: Delivery }
+/** One member of a family for a Program: a `to` member has the input it names (`member` too, for one of an input family). */
+export interface FamilyMember { to?: { part: string; side: "in"; name: string; member?: string } }
+/** What lowering hands on of a Program's families: every family the Dialect declares, its members by name. */
+export interface LoweredFamilies { out: Record<string, Record<string, FamilyMember>>; in: Record<string, Record<string, FamilyMember>> }
 /** One input port, parsed. */
 export interface InPort { name: string; seam: import("../seam/seam.js").Seam; seamText: string; note: string | null; default?: unknown; required: boolean; delivery?: Delivery; record?: { name: string; slots: string[] } }
 /** One frame, parsed. */
 export interface Frame { name: string; dims: 1 | 2 | 3; note: string; extent: Function | null }
 /** What a Dialect declares at its seams, parsed. */
-export interface Seams { out: Record<string, OutPort>; in: Record<string, InPort>; frames: Record<string, Frame>; edges: Function | null; inputs: { object: string; name: string } | null }
+export interface Seams { out: Record<string, OutPort>; in: Record<string, InPort>; families: { out: Record<string, Family>; in: Record<string, Family> }; frames: Record<string, Frame>; edges: Function | null; inputs: { object: string; name: string } | null }
 /** An Event input's record as lambdas read it: the global's name, the slot conventions that see it, its fields' local types. */
 export interface EventRecord { input: string; name: string; slots: string[]; members: Record<string, unknown> }
 

@@ -13,15 +13,19 @@ import { callSite } from "./site.js";
 /** @import { Loc } from "../parse/ast.js" */
 
 const HANDLE = Symbol("kit/define handle");
+/** The key a handle answers with what it is. */
+const INFO = Symbol("kit/define handle info");
 /** The sides a builder answers. */
 export const SIDES = Object.freeze(/** @type {const} */ (["out", "in", "frame", "param"]));
 
 /**
  * A handle: the part (its Program and name), its Dialect, which side, which name, and whether the part has it.
+ * A member of a port family carries `member`; a family itself `family`. Kit code reads these through `handleInfo`,
+ * since every other name read from a family is one of its members.
  * A port's carries its seam type's text, a frame's its dims, a param's the seam its declaration's value gives (when it
  * has one: `paramSeam`); `known` is false for a name the part lacks, which kit/compose reports (S111) with what the
  * part does have.
- * @typedef {{ readonly program: object, readonly part: string, readonly dialect: string, readonly side: "out" | "in" | "frame" | "param" | "view", readonly name: string, readonly known: boolean, readonly seam?: string, readonly dims?: number, readonly label?: string, readonly frame?: string | null }} Handle
+ * @typedef {{ readonly program: object, readonly part: string, readonly dialect: string, readonly side: "out" | "in" | "frame" | "param" | "view", readonly name: string, readonly known: boolean, readonly seam?: string, readonly dims?: number, readonly label?: string, readonly frame?: string | null, readonly member?: string, readonly family?: true }} Handle
  */
 
 /** @param {unknown} v @returns {v is Handle} */
@@ -33,8 +37,14 @@ const SIDE_OBJECTS = new WeakSet();
 /** Whether a value is one side of a Program, `<part>.out`: all its handles, not one of them. @param {unknown} v */
 export const isSide = (v) => v !== null && (typeof v === "object" || typeof v === "function") && SIDE_OBJECTS.has(v);
 
-/** A handle as messages write it: `level.out.picked`. @param {Handle} h */
-export const handleText = (h) => `${h.part}.${h.side}.${h.name}`;
+/** What a handle is: its part, side, name, and `member` or `family`. @param {Handle} h @returns {Handle} */
+export const handleInfo = (h) => /** @type {any} */ (h)[INFO] ?? h;
+
+/** A handle as messages write it: `level.out.picked`, `<part>.out.<port>.<member>`. @param {Handle} h */
+export const handleText = (h) => {
+  const i = handleInfo(h);
+  return `${i.part}.${i.side}.${i.name}${i.member !== undefined ? `.${i.member}` : ""}`;
+};
 
 /** Properties a handle may lack (`seam` on a frame, `dims` on a port) and the one promises probe: reading them is not a mistake. */
 const OPTIONAL = new Set(["seam", "dims", "then", "label", "frame"]);
@@ -72,28 +82,78 @@ const reads = new WeakMap();
  */
 export const valueReadsOf = (program) => (program ? reads.get(program) ?? [] : []);
 
+/** Records where a handle was read as a number or a string. @param {object} program @param {string} text */
+function readAsValue(program, text) {
+  const list = reads.get(program) ?? [];
+  reads.set(program, list);
+  list.push({ handle: text, ...callSite() });
+  return Number.NaN;
+}
+
+/** Each Program's family and member handles, by side, family, member and whether it had the member when read. @type {WeakMap<object, Map<string, Handle>>} */
+const familyHandles = new WeakMap();
+
+/**
+ * A port family (`member` undefined), or part of the way to a `to` member (`<part>.out.<port>.<held part>`, before
+ * its input). Every name read from it is a member: one the Program has now is a known member handle, any other is
+ * `known: false` (or, for a `to` family, one more step towards a member), which the check that takes it refuses.
+ * The kit reads what it is through `handleInfo`, so a member may be named like any property of a handle.
+ * @param {any} program @param {string} part @param {string} dialect @param {"out" | "in"} side @param {any} family
+ * @param {string} [member]
+ * @returns {Handle}
+ */
+function familyHandle(program, part, dialect, side, family, member) {
+  const text = `${part}.${side}.${family.name}${member !== undefined ? `.${member}` : ""}`;
+  const info = Object.freeze({ program, part, dialect, side, name: family.name, known: member === undefined, ...(member === undefined ? { family: /** @type {const} */ (true) } : { member }) });
+  const cache = familyHandles.get(program) ?? new Map();
+  familyHandles.set(program, cache);
+  /** @param {string} next @param {boolean} known @param {() => Handle} make */
+  const once = (next, known, make) => {
+    const key = `${side}.${family.name} ${known} ${next}`;
+    let h = cache.get(key);
+    if (!h) cache.set(key, (h = make()));
+    return h;
+  };
+  return /** @type {Handle} */ (new Proxy(/** @type {any} */ ({}), {
+    get(_, prop) {
+      if (prop === HANDLE) return true;
+      if (prop === INFO) return info;
+      if (prop === Symbol.toPrimitive) return () => readAsValue(program, text);
+      if (typeof prop === "symbol") return undefined;
+      const next = member === undefined ? prop : `${member}.${prop}`;
+      const known = program.familyMembers(side, family.name).has(next);
+      if (!known) {
+        if (prop === "then") return undefined;
+        if (prop === "toString" || prop === "toJSON") return () => `[handle ${text}]`;
+        if (family.family === "to") return once(next, false, () => familyHandle(program, part, dialect, side, family, next));
+      }
+      return once(next, known, () => makeHandle(program, part, dialect, side, family.name, known, family.seamText, undefined, undefined, next));
+    },
+    set() { return false; },
+  }));
+}
+
 /**
  * One handle, frozen; reading a property it lacks throws S301, and reading it as a number or string records where.
  * @param {object} program @param {string} part @param {string} dialect @param {Handle["side"]} side @param {string} name
  * @param {boolean} known @param {string | null} seam @param {number} [dims] @param {{ label: string, frame: string | null }} [view]  a declared view's label and frame
+ * @param {string} [member]  of a port family's member
  * @returns {Handle}
  */
-function makeHandle(program, part, dialect, side, name, known, seam, dims, view) {
-  const text = `${part}.${side}.${name}`;
-  const handle = Object.freeze({
+function makeHandle(program, part, dialect, side, name, known, seam, dims, view, member) {
+  const text = `${part}.${side}.${name}${member !== undefined ? `.${member}` : ""}`;
+  const handle = {
     [HANDLE]: true, program, part, dialect, side, name, known,
+    ...(member !== undefined ? { member } : {}),
     ...(seam !== null ? { seam } : {}),
     ...(dims !== undefined ? { dims } : {}),
     ...(view ? { label: view.label, frame: view.frame } : {}),
-    [Symbol.toPrimitive]() {
-      const list = reads.get(program) ?? [];
-      reads.set(program, list);
-      list.push({ handle: text, ...callSite() });
-      return Number.NaN;
-    },
+    [Symbol.toPrimitive]() { return readAsValue(program, text); },
     toString() { return `[handle ${text}]`; },
     toJSON() { return `[handle ${text}]`; },
-  });
+  };
+  Object.defineProperty(handle, INFO, { value: handle });
+  Object.freeze(handle);
   // A property the handle lacks would read as undefined, so `a.out.x.y` in a test takes a branch silently: it throws.
   return new Proxy(handle, {
     get(t, prop, receiver) {
@@ -122,7 +182,11 @@ export function sideOf(program, side, seams, part, dialect) {
     const frame = side === "frame" && known ? seams.frames[name] : undefined;
     return makeHandle(program, part, dialect, side, name, known, port ? /** @type {string} */ (port.seamText) : null, frame ? frame.dims : undefined);
   };
-  const target = Object.freeze(Object.assign(Object.create(null), Object.fromEntries(Object.keys(declared).map((n) => [n, make(n, true)]))));
+  const families = side === "frame" ? {} : seams.families[side];
+  const target = Object.freeze(Object.assign(Object.create(null), Object.fromEntries([
+    ...Object.keys(declared).map((n) => [n, make(n, true)]),
+    ...Object.entries(families).map(([n, f]) => [n, familyHandle(program, part, dialect, /** @type {"out" | "in"} */ (side), f)]),
+  ])));
   /** @type {Map<string, Handle>} */
   const unknown = new Map();
   const proxy = new Proxy(target, {

@@ -10,3 +10,7 @@ Read this when a name must be unique only inside one instance (a flow within an 
 - **`handle(<side>, { of: ns })`** names a member of a Program held in `ns` (`<part>.in.<port>`): the kit checks the Program is held and the member exists (B003, with a did-you-mean), so a member of another Program never needs a text address ([API.md](../API.md) ▸ `defineGrammar`, "Arguments").
 - **`ref` inside a shape** works too: `data({ forces: listOf(ref("force")) })`.
 - **Record keys:** an opening argument's spec takes `{ as: "key" }` last to name its record key; a slot's `as` names the slot's key ([record.md](record.md)).
+
+## Names that make ports
+
+A port declared `each: "<ns>"` has one member per name your Program declares in `<ns>`: `<part>.out.<port>.<name>`. A port declared `to: "<ns>"` has one per input of a held Program you name with a handle: `<part>.out.<port>.<held>.<input>`. A member's handle exists once the declaring call is made, so declare first and take the handle after (API.md ▸ Seams, "Port families").

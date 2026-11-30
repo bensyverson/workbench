@@ -9,6 +9,7 @@ import { lowerProgram } from "../lower/index.js";
 import { closeLists } from "./ui/lower.js";
 import { pairLocal, printType, normalizeEdge } from "../seam/index.js";
 import { parseLambda } from "../parse/index.js";
+import { fits } from "./ports.js";
 
 /** @import { Seams } from "./define.js" */
 /** @import { Type } from "../ir/ir.js" */
@@ -20,8 +21,8 @@ import { parseLambda } from "../parse/index.js";
  * seam, and `lambdaLoc` is where inside an output's lambda a lowering error sits.
  * @typedef {{ code: string, severity: "error", message: string, tip: string, file: string, loc: import("../parse/ast.js").Loc, range: [number, number], port?: string, frame?: string, lambdaLoc?: unknown }} PortDiagnostic
  */
-/** What a Program's seams lowered to: each frame's box, the Dialect's edges, each output lambda's result. */
-/** @typedef {{ extents: Record<string, Box>, edges: Array<{ from: string, to: string, edge: Edge }>, outputs: Record<string, import("../lower/index.js").LowerResult> }} LoweredSeams */
+/** What a Program's seams lowered to: each frame's box, the Dialect's edges, each output lambda's result, each declared output's value. */
+/** @typedef {{ extents: Record<string, Box>, edges: Array<{ from: string, to: string, edge: Edge }>, outputs: Record<string, import("../lower/index.js").LowerResult>, declared: Record<string, unknown> }} LoweredSeams */
 
 const NO_PARAMS = "(no params)";
 
@@ -70,7 +71,29 @@ export function lowerPorts(dialect, record) {
   }
 
   const { extents, edges } = frameFacts(dialect, record, push);
-  return { diagnostics, extents, edges, outputs };
+  return { diagnostics, extents, edges, outputs, declared: declaredValues(dialect, record, push) };
+}
+
+/**
+ * Each declared output's value for this record, called and held to its seam (D027, through `push`).
+ * @param {any} dialect @param {Record<string, any>} record @param {(d: Omit<PortDiagnostic, "file" | "loc" | "range">) => unknown} push
+ * @returns {Record<string, unknown>}
+ */
+function declaredValues(dialect, record, push) {
+  /** @type {Record<string, unknown>} */
+  const values = {};
+  for (const p of Object.values(/** @type {Seams} */ (dialect.seams).out)) {
+    if (!p.declared) continue;
+    const refuse = (/** @type {string} */ why) => push({ code: "D027", severity: "error", message: `the ${dialect.name} Dialect's output '${p.name}': declared(record) ${why}`, tip: `return a ${p.seamText} from what the record always has`, port: p.name });
+    try {
+      const v = p.declared(record);
+      const why = fits(p.seam, v);
+      // a copy: the function may have handed back part of the record itself
+      if (why) refuse(`gave a value that does not fit ${p.seamText}: ${why}`);
+      else values[p.name] = structuredClone(v);
+    } catch (e) { refuse(`threw: ${/** @type {Error} */ (e)?.message ?? String(e)}`); }
+  }
+  return values;
 }
 
 /**

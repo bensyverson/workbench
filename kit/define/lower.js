@@ -8,6 +8,7 @@ import { lowerProgram } from "../lower/index.js";
 import { didYouMean, dialectError } from "./codes.js";
 import { enumOf, opt, list, struct, union, kindOf } from "./tags.js";
 import { rematch, single, nameOf, openKey, setOwn, LOCS } from "./record.js";
+import { lowerFamilies, specsOf } from "./families.js";
 import { bindings } from "./params.js";
 import { lowerPorts } from "./port-lower.js";
 
@@ -28,7 +29,7 @@ import { lowerPorts } from "./port-lower.js";
  * @property {Array<T.BuildDiagnostic | LowerDiagnostic>} diagnostics  state refusals (B003, B010, B011), then each lambda's and helper's, each tied to its call or lambda
  * @property {Record<string, unknown>} states  each stateful construct instance's final state, by name
  * @property {Record<string, import("./params.js").Binding>} params  each declared param's binding time: read at build (by which call) or only in Kernels (which)
- * @property {import("./port-lower.js").LoweredSeams} [seams]  for a Dialect with seams: each frame's box, its edges, each output lambda's lowering
+ * @property {import("./port-lower.js").LoweredSeams & { families: T.LoweredFamilies }} [seams]  for a Dialect with seams: each frame's box, its edges, each output lambda's lowering, each declared output's value and each family's members
  */
 
 /**
@@ -101,6 +102,17 @@ const OPENS = "(opens)";
 const slotText = (call) => (call.slot === OPENS ? "" : `, .${call.slot}`);
 /** A call's argument specs: a slot's, or the construct's opening specs. @param {Construct} c @param {RecCall} call */
 const argSpecs = (c, call) => (call.slot === OPENS ? /** @type {any[]} */ (c.def.opens ?? []) : c.def.slots?.[call.slot]?.kind === "decl" ? c.def.slots[call.slot].args : null);
+
+/**
+ * A record's calls as its families' membership reads them, each with the handles its record forms hold.
+ * @param {import("./grammar.js").Compiled} g @param {RecInstance[]} instances
+ */
+function familyCalls(g, instances) {
+  return instances.flatMap((inst) => [inst.opens, ...inst.calls].map((call) => {
+    const specs = /** @type {any[]} */ (specsOf(inst.construct.def, call.slot));
+    return { construct: inst.construct.name, specs, args: call.args, handles: rematch(specs, call.args, g.def.shapes).handles };
+  }));
+}
 
 /**
  * The instances of a record, by the grammar: each with its calls in order (a by-slot record's calls are
@@ -347,10 +359,11 @@ export function lowerRecord(g, record) {
   });
   for (const h of helperResults) diagnostics.push(...h.result.diagnostics.map((d) => ({ ...d, unit: h.name })));
   const s = g.dialect.seams;
-  const ported = s && (Object.keys(s.out).length || Object.keys(s.frames).length || s.edges) ? lowerPorts(g.dialect, record) : null;
+  const families = s && (Object.keys(s.families.out).length || Object.keys(s.families.in).length);
+  const ported = s && (Object.keys(s.out).length || Object.keys(s.frames).length || s.edges || families) ? lowerPorts(g.dialect, record) : null;
   if (ported) diagnostics.push(.../** @type {any[]} */ (ported.diagnostics));
   return {
-    ...(ported ? { seams: { extents: ported.extents, edges: ported.edges, outputs: ported.outputs } } : {}),
+    ...(ported ? { seams: { extents: ported.extents, edges: ported.edges, outputs: ported.outputs, declared: ported.declared, families: lowerFamilies(s.families, familyCalls(g, instances)) } } : {}),
     environment: env,
     lambdas: live.map((l, i) => ({ ref: l.ref, src: l.src, result: results[i], ...(l.alias ? { alias: l.alias } : {}) })),
     helpers: helperResults,

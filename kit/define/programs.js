@@ -5,7 +5,7 @@
 // check that got `undefined` would take a branch silently.
 
 import { describe } from "./tags.js";
-import { isHandle, isSide, handleText, viewsOf } from "./handles.js";
+import { isHandle, isSide, handleText, handleInfo, viewsOf } from "./handles.js";
 import { callSite } from "./site.js";
 import { didYouMean } from "./codes.js";
 import { printSeam, valueProblem } from "../seam/index.js";
@@ -20,7 +20,7 @@ export const PROGRAM = Symbol("program");
 /**
  * What a held Program tells its holder: its opening name, its Dialect, the params it declares so far, and what
  * lowering it found of its frames (held.js).
- * @typedef {{ heldName(): string, g: { dialect: T.Dialect, lower: Function }, declared(): Map<string, unknown>, facts?: { extents: Record<string, { min: number[], max: number[] }>, edges: Array<{ from: string, to: string, edge: { scale: number[], offset: number[] } }> } }} Held
+ * @typedef {{ heldName(): string, g: { dialect: T.Dialect, lower: Function }, declared(): Map<string, unknown>, held: Map<string, { program: any }>, facts?: { extents: Record<string, { min: number[], max: number[] }>, edges: Array<{ from: string, to: string, edge: { scale: number[], offset: number[] } }>, declared: Record<string, unknown>, families: import("./define.js").LoweredFamilies } }} Held
  */
 
 /**
@@ -38,7 +38,7 @@ export const programOf = (b) => (b !== null && typeof b === "object" ? /** @type
 export function describeValue(v) {
   const p = /** @type {Held | undefined} */ (programOf(v));
   if (p) return `a Program (the builder chain of ${p.g.dialect.name} '${p.heldName()}')`;
-  if (isHandle(v)) return `a handle (${handleText(v)})`;
+  if (isHandle(v)) return `${handleInfo(v).family ? "a port family" : "a handle"} (${handleText(v)})`;
   if (isSide(v)) return "one side of a Program (all its handles, not one of them)";
   return describe(v);
 }
@@ -86,6 +86,28 @@ function declaredBy(dialect) {
     DECLARED.set(dialect, d = { out: side(s.out, portOf), in: side(s.in, inputOf), frame: Object.fromEntries(Object.entries(/** @type {Record<string, any>} */ (s.frames)).map(([n, f]) => [n, { dims: f.dims }])) });
   }
   return d;
+}
+
+/**
+ * A held Program's outputs or inputs as a check reads them: its ports as data, each declared output with its value
+ * for the Program as built, then its families, each member a port. A `to` member is the input it names, as an output.
+ * @param {Held} p @param {"out" | "in"} side @param {Record<string, object>} ports  the Dialect's ports as data
+ */
+function sideData(p, side, ports) {
+  const seams = /** @type {any} */ (p.g.dialect).seams;
+  const facts = /** @type {NonNullable<Held["facts"]>} */ (p.facts);
+  const out = { ...ports };
+  if (side === "out") for (const [n, value] of Object.entries(facts.declared)) out[n] = Object.assign(portOf(seams.out[n]), { value });
+  for (const [n, family] of Object.entries(/** @type {Record<string, any>} */ (seams?.families?.[side] ?? {}))) {
+    const members = Object.fromEntries(Object.entries(facts.families[side][n]).map(([member, { to }]) => {
+      if (!to) return [member, side === "out" ? portOf(family) : inputOf(family)];
+      const target = /** @type {any} */ (p.held.get(to.part)).program.g.dialect.seams;
+      const input = to.member !== undefined ? target.families.in[to.name] : target.in[to.name];
+      return [member, Object.assign(portOf({ seam: input.seam, seamText: input.seamText, note: family.note }), { to: { ...to } })];
+    }));
+    out[n] = { family: family.family, of: family.of, note: family.note ?? "", members };
+  }
+  return out;
 }
 
 /** A refusal of a read by a name that is not there: thrown into the check, which stops. */
@@ -145,7 +167,7 @@ export function programsView(held, push) {
     if (!facts) throw new Error(`ctx.programs: '${p.heldName()}' was not lowered before a check read it`);
     const frame = Object.fromEntries(Object.entries(d.frame).map(([n, f]) => [n, Object.hasOwn(facts.extents, n) ? { ...f, extent: facts.extents[n] } : f]));
     const edges = facts.edges.map(({ from, to, edge }) => ({ from, to, ...edge }));
-    Object.defineProperty(parts, p.heldName(), { value: { name: p.heldName(), dialect: p.g.dialect.name, out: d.out, in: d.in, frame, edges, param: params, view: Object.fromEntries(Object.entries(viewsOf(p.g.lower) ?? {}).map(([n, v]) => [n, { ...v }])) }, enumerable: true, writable: true, configurable: true });
+    Object.defineProperty(parts, p.heldName(), { value: { name: p.heldName(), dialect: p.g.dialect.name, out: sideData(p, "out", d.out), in: sideData(p, "in", d.in), frame, edges, param: params, view: Object.fromEntries(Object.entries(viewsOf(p.g.lower) ?? {}).map(([n, v]) => [n, { ...v }])) }, enumerable: true, writable: true, configurable: true });
   }
   return strict(parts, "ctx.programs", (path, name, names) => {
     const at = callSite();

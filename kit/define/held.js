@@ -1,24 +1,28 @@
 // A held Program, as its holder's analysis takes it: analyzed by its own Grammar, then lowered once, as its host
 // would lower it to run it. One that does not lower has failed like one that did not build, so its holder judges no
-// use of it. What lowering found of its frames is kept for `ctx.programs` (programs.js).
+// use of it. What lowering found of its
+// frames, its declared outputs and its families' members is kept for `ctx.programs` (programs.js).
 
 import { lowerRecord, LAMBDA_AT } from "./lower.js";
 import { readDiagnostics } from "./handle-reads.js";
+import { DefinitionError } from "./dialect.js";
 
 /** @import * as T from "./define.js" */
 
 /**
  * Lowers a Program that built, keeping its frames' boxes and its Dialect's edges on it. A diagnostic comes back at a
  * line of the file: a lambda's, whose own `loc` is inside its source, at the call that holds it, and a helper's or a
- * constant's at the Program's opening, each with that source and `loc` under `lambda`, as B008 gives them.
+ * constant's at the Program's opening, each with that source and `loc` under `lambda`, as B008 gives them. A Dialect's
+ * function that throws while it lowers (`environment`) is reported at the opening too, never thrown to the holder.
  * @param {any} program  the Program (grammar.js) @param {Array<{ name: string, kind: "fn" | "const", src: string }>} units
  * @returns {T.BuildDiagnostic[]}
  */
 function lowerHeld(program, units) {
   const record = program.built(units);
-  const lowered = lowerRecord(program.g, record);
-  program.facts = { extents: lowered.seams?.extents ?? {}, edges: lowered.seams?.edges ?? [] };
   const opening = { file: program.root.file, loc: program.root.loc };
+  let lowered;
+  try { lowered = lowerRecord(program.g, record); } catch (e) { return threw(program, e, opening); }
+  program.facts = { extents: lowered.seams?.extents ?? {}, edges: lowered.seams?.edges ?? [], declared: lowered.seams?.declared ?? {}, families: lowered.seams?.families ?? { out: {}, in: {} } };
   const lambdas = new Map(lowered.lambdas.map((l) => [l.ref.id, l.src]));
   const named = new Map([...program.g.dialect.library, ...(record.units ?? [])].map((u) => [u.name, u.src]));
   return lowered.diagnostics.map((/** @type {any} */ d) => {
@@ -28,6 +32,17 @@ function lowerHeld(program, units) {
     const src = d.unit !== undefined ? named.get(d.unit) : lambdas.get(d.ref.id);
     return { ...d, severity, tip: d.tip ?? "", file: call.file, loc: call.loc, range: [0, 0], lambda: { src: src ?? "", loc: d.loc } };
   });
+}
+
+/**
+ * What a throw while a held Program lowered says: a definition's refusal keeps its own codes; anything else is D030.
+ * @param {any} program @param {unknown} e @param {{ file: string, loc: import("../parse/ast.js").Loc }} at
+ * @returns {T.BuildDiagnostic[]}
+ */
+function threw(program, e, at) {
+  const dialect = program.g.dialect.name;
+  const found = e instanceof DefinitionError ? e.diagnostics : [{ code: "D030", message: `the ${dialect} Dialect threw while '${program.heldName()}' lowered: ${/** @type {Error} */ (e)?.message ?? String(e)}`, tip: "environment(record), like extent(record), reads only what the record always has" }];
+  return found.map((/** @type {any} */ d) => ({ code: d.code, severity: /** @type {const} */ ("error"), message: d.message, tip: d.tip ?? "", file: at.file, loc: at.loc, range: /** @type {[number, number]} */ ([0, 0]) }));
 }
 
 /**

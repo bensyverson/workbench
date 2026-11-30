@@ -93,26 +93,33 @@ test("siteOf counts a call's place across every Program of the file", () => {
 
 // ---- $ in a language with no params ----
 
-test("B003 for a read of $ says the language has no params when its Grammar has no param slot", () => {
+test("B003 for a read of $ says the language has no params when a Program open at the read has no param slot", () => {
   const l = layout();
-  const before = run(($) => /** @type {any} */ (l($.n > 1 ? "a" : "b")));
   const after = run(($) => { const doc = /** @type {any} */ (l("doc")); void $.n; return doc; });
-  const caught = run(($) => { try { void $.n; } catch { /* goes on */ } return /** @type {any} */ (l("doc")); });
+  // a held part is the one open at the read, so it is the one named; the tip allows for a returned Program yet to open
   const holding = run(($) => { const body = face()("body").weight(400); const size = $.n; return /** @type {any} */ (l("doc")).face(body, { size }); });
-  // the second look at the code, made to name the language, answers 0: a loop on the param still ends
-  const looped = run(($) => { let i = 0; while (!(i >= $.n)) i++; return /** @type {any} */ (l("doc")); });
-  for (const built of [before, after, caught, holding, looped]) {
-    assert.deepEqual(codes(built.diagnostics), ["B003"]);
-    assert.match(built.diagnostics[0].message, /'n'.*layout language has no params/, "the language of the returned Program, whatever opened first");
-    assert.doesNotMatch(built.diagnostics[0].tip, /\.param\(/);
-    assert.equal(built.record, null);
+  const part = run(($) => { const body = face()("body").weight(400); void $.n; return /** @type {any} */ (router()("mix")).instrument(body); });
+  for (const [built, language] of [[after, "layout"], [holding, "face"], [part, "face"]]) {
+    const b = /** @type {any} */ (built);
+    assert.deepEqual(codes(b.diagnostics), ["B003"]);
+    assert.match(b.diagnostics[0].message, new RegExp(`'n'.*${language} language has no params`));
+    assert.doesNotMatch(b.diagnostics[0].tip, /\.param\(/);
+    assert.match(b.diagnostics[0].tip, /literal.*if the file returns another Program/);
+    assert.equal(b.record, null);
   }
 });
 
-test("a read of $ before a held part opens is not blamed on the part where the returned language has params", () => {
-  const built = run(($) => { const body = face()("body").weight(400); void $.n; return /** @type {any} */ (router()("mix")).instrument(body); });
-  assert.deepEqual(codes(built.diagnostics), ["B003"]);
-  assert.match(built.diagnostics[0].message, /there is no param 'n' declared before this read/);
+test("a read of $ before any Program opens keeps the ordinary B003, whose tip says a literal does where there are no params", () => {
+  const l = layout();
+  const before = run(($) => /** @type {any} */ (l($.n > 1 ? "a" : "b")));
+  const caught = run(($) => { try { void $.n; } catch { /* goes on */ } return /** @type {any} */ (l("doc")); });
+  const looped = run(($) => { let i = 0; while (!(i >= $.n)) i++; return /** @type {any} */ (l("doc")); });
+  for (const built of [before, caught, looped]) {
+    assert.deepEqual(codes(built.diagnostics), ["B003"]);
+    assert.match(built.diagnostics[0].message, /before the Program declares it/);
+    assert.match(built.diagnostics[0].tip, /a language with no params takes the value as a literal/);
+    assert.equal(built.record, null);
+  }
 });
 
 test("B003 for a read of $ is unchanged where the Grammar has a param slot", () => {

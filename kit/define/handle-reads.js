@@ -34,17 +34,29 @@ function chainText(m) {
   return o === null ? null : `${o}.${p}`;
 }
 
-/** A chain ending `.<side>.<name>`: its text and node, or null. @param {any} n @returns {{ text: string, node: any } | null} */
+/**
+ * The names a handle's chain may go on past `<part>.out` or `<part>.in`: a port, and for a family member the held
+ * part, its input and that input's member.
+ */
+const MOST_PORT_NAMES = 4;
+
+/** A chain ending `.<side>.<name>`, or a longer one through `.out` or `.in` (a family member): its text and node, or null. @param {any} n @returns {{ text: string, node: any } | null} */
 function handleChain(n) {
   const node = n?.type === "ChainExpression" ? n.expression : n;
-  const side = propertyOf(node?.object);
-  const text = propertyOf(node) !== null && side !== null && SIDES.includes(side) ? chainText(node) : null;
-  return text === null ? null : { text, node };
+  let at = node;
+  for (let names = 1; names <= MOST_PORT_NAMES && propertyOf(at) !== null; names++, at = at.object) {
+    const side = propertyOf(at.object);
+    if (side === null || !SIDES.includes(side) || (names > 1 && side !== "out" && side !== "in")) continue;
+    const text = chainText(node);
+    return text === null ? null : { text, node };
+  }
+  return null;
 }
 
 /**
  * S301 for each handle a Program file's text tests or compares, in the order of its lines. It judges the text's shape
- * (a chain ending `.out.<x>`, `.in.<x>`, `.frame.<x>`, `.param.<x>` or `.view.<x>`), so it is for a file whose host
+ * (a chain ending `.out.<x>`, `.in.<x>`, `.frame.<x>`, `.param.<x>` or `.view.<x>`, or going on
+ * past `.out.<x>` or `.in.<x>` as a family member's does), so it is for a file whose host
  * knows it holds handles: on any other file such a chain may be plain data. Text that does not parse throws.
  * @param {string} text  the file's source @param {string} file  how a diagnostic names it
  * @returns {T.BuildDiagnostic[]}

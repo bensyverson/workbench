@@ -34,7 +34,8 @@ function overlap(x, y, shapes, held, inside = []) {
   if (ta === "handle") {
     const sides = (/** @type {any} */ h) => [h.sides].flat();
     const ka = a.opts?.kind, kb = b.opts?.kind;
-    if (!sides(a).some((s) => sides(b).includes(s)) || (ka !== undefined && kb !== undefined && ka !== kb)) return null;
+    // a family handle and a member handle are two values, and no one handle is both
+    if (!sides(a).some((s) => sides(b).includes(s)) || (ka !== undefined && kb !== undefined && ka !== kb) || !a.opts?.family !== !b.opts?.family) return null;
     return { apart: a.opts?.of !== b.opts?.of ? [a.opts?.of, b.opts?.of] : null };
   }
   // a ref of a plain name() namespace is told by its text at the call, as it always was

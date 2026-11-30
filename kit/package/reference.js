@@ -3,7 +3,7 @@
 // with its seam type, note, default or required, and delivery; given the runtime, each Event port's most records
 // per step (so a composer can see S116 coming: ruling 7, 2026-11-26). Constructs and slots are not printed yet.
 
-/** @import { Seams, InPort } from "../define/define.js" */
+/** @import { Seams, InPort, Family } from "../define/define.js" */
 /** @import { Runtime } from "../define/runtime.js" */
 
 /** A sentence's end: the note with a final period. @param {string | null | undefined} note */
@@ -24,6 +24,19 @@ function inputTerms(p, runtime) {
 }
 
 /**
+ * A port family's line: how its members are named, then what each member is, as a port's line says it.
+ * @param {Family} f @param {"out" | "in"} side @param {Runtime | null | undefined} runtime
+ */
+function familyLine(f, side, runtime) {
+  const max = runtime?.events[side][f.name];
+  const pushes = (/** @type {boolean} */ event) => (event ? ` Its runtime pushes the records each step${max === undefined ? "" : `, at most ${max} per member`}.` : "");
+  if (f.family === "to") return `- \`${f.name}.<${f.of}>.<input>\`: Event, one per input of a held \`<${f.of}>\` Program that this Program names, each with that input's record${said(f.note)}${pushes(true)}`;
+  const member = `- \`${f.name}.<${f.of}>\`: \`${f.seamText}\`, one per \`<${f.of}>\` the Program declares`;
+  if (side === "out") return `${member}${said(f.note)}${pushes(true)}`;
+  return `${member}, ${inputTerms(/** @type {InPort} */ (/** @type {unknown} */ (f)), runtime).join(", ")}${said(f.note)}`;
+}
+
+/**
  * The reference of a loaded package (what kit/package's loadPackage returned, or `{ name, version, dialect, runtime? }`),
  * as Markdown.
  * @param {{ name: string, version: string, dialect: { seams?: Seams }, runtime?: Runtime | null }} pkg
@@ -33,20 +46,21 @@ export function packageReference(pkg) {
   const seams = pkg.dialect.seams;
   const lines = [`# ${pkg.name} ${pkg.version}`, ""];
   const out = Object.values(seams?.out ?? {}), inp = Object.values(seams?.in ?? {}), frames = Object.values(seams?.frames ?? {});
-  if (!out.length && !inp.length && !frames.length) return [...lines, "No ports or frames: nothing can be wired to this package.", ""].join("\n");
-  if (out.length) {
+  const outFamilies = Object.values(seams?.families?.out ?? {}), inFamilies = Object.values(seams?.families?.in ?? {});
+  if (!out.length && !inp.length && !frames.length && !outFamilies.length && !inFamilies.length) return [...lines, "No ports or frames: nothing can be wired to this package.", ""].join("\n");
+  if (out.length || outFamilies.length) {
     lines.push("## Outputs", "");
     for (const p of out) {
       const max = pkg.runtime?.events.out[p.name];
       const pushes = p.seam.kind !== "event" ? "" : max === undefined ? " Its runtime pushes the records each step." : ` Its runtime pushes at most ${max} record${max === 1 ? "" : "s"} per step.`;
-      lines.push(`- \`${p.name}\`: \`${p.seamText}\`${said(p.note)}${pushes}`);
+      lines.push(`- \`${p.name}\`: \`${p.seamText}\`${p.declared ? " (known when built)" : ""}${said(p.note)}${pushes}`);
     }
-    lines.push("");
+    lines.push(...outFamilies.map((f) => familyLine(f, "out", pkg.runtime)), "");
   }
-  if (inp.length) {
+  if (inp.length || inFamilies.length) {
     lines.push("## Inputs", "");
     for (const p of inp) lines.push(`- \`${p.name}\`: \`${p.seamText}\`, ${inputTerms(p, pkg.runtime).join(", ")}${said(p.note)}`);
-    lines.push("");
+    lines.push(...inFamilies.map((f) => familyLine(f, "in", pkg.runtime)), "");
   }
   lines.push("## Frames", "");
   for (const f of frames) lines.push(`- \`${f.name}\`: ${f.dims} dims${f.extent ? ", with an extent (\"fit\" can use it)" : ""}${said(f.note)}`);

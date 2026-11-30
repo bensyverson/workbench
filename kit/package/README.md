@@ -285,6 +285,8 @@ Each diagnostic is `{ code, severity: "error", message, fix, file?, line? }`. Ev
 
 Package-to-package imports and dependencies, globs, lock files, identity and revision tracking, import-map loading and the page-side loader UI are not built; the draft's "workbench side" is a later leaf.
 
+**Reference.** `packageReference` prints each port family under Outputs or Inputs as `<port>.<ns>` (a `to` family as `<port>.<ns>.<input>`), and marks a `declared` output "(known when built)".
+
 ## Traps
 
 - **A fixture made of real packages fails `kit/test/browser-safe.test.js` from `kit/<module>/fixtures/`, and a `test/` folder runs it as a test** → put the packages under `examples/`, add the folder to `tsconfig.json` exclude, and rerun `scripts/pkg/hash.js` after every edit. (confirmed 2026-11-29)

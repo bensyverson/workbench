@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { packageReference } from "../index.js";
 import { defineDialect } from "../../define/index.js";
 import { mazeDecl, particlesDecl } from "../../define/fixtures/seams-dialects.js";
+import { rack, board, sender } from "../../define/fixtures/families.js";
 import { mazeKit, fxKit } from "../../run/test/helpers.js";
 
 test("a package's reference prints its outputs, inputs and frames", () => {
@@ -44,4 +45,15 @@ test("with the runtime, each Event port's line gives its max per step and its de
   assert.match(fx, /^- `burst`: `Event<\{ at: point2@px \}>`, delivery \{ keepLast: 2 \}, at most 5 records per step, its record read as `ev`/m);
   const bare = packageReference({ name: "particles", version: "0.3.0", dialect: F.runtime.dialect });
   assert.match(bare, /^- `burst`: .*max per step: its runtime's \(not given here\)/m, "without the runtime it says the max is not known here");
+});
+
+test("a package's reference prints each family and marks a declared output known when built", () => {
+  const r = packageReference({ name: "rack", version: "0.1.0", dialect: rack().dialect });
+  assert.match(r, /^- `peak\.<channel>`: `Event<\{ db: f64 \}>`, one per `<channel>` the Program declares: a peak on this channel\. Its runtime pushes the records each step\.$/m);
+  assert.match(r, /^- `level\.<channel>`: `f64`, one per `<channel>` the Program declares, default 1: this channel's level\.$/m);
+  assert.match(r, /^- `cue\.<channel>`: `Event<\{ gain: f64 = 1 \}>`, one per `<channel>` the Program declares, delivery \{ keepLast: 4 \}/m);
+  const s = packageReference({ name: "sender", version: "0.1.0", dialect: sender().dialect });
+  assert.match(s, /^- `send\.<instrument>\.<input>`: Event, one per input of a held `<instrument>` Program that this Program names, each with that input's record: what one route sends\./m);
+  const b = packageReference({ name: "board", version: "0.1.0", dialect: board().dialect });
+  assert.match(b, /^- `names`: `list<str, 3>` \(known when built\): the pedals, as declared\.$/m);
 });

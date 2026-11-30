@@ -9,6 +9,7 @@ import { TAG, kindOf, enumOf, struct, list } from "./tags.js";
 import { resolvePath } from "./ui/shapes.js";
 import { checkLambda } from "./ui/lambda.js";
 import { VIEW_TIP } from "./ui/elements.js";
+import { familyKeys, familySeam } from "./family-ports.js";
 
 /** @import { Seam } from "../seam/seam.js" */
 /** @import { Type } from "../ir/ir.js" */
@@ -16,8 +17,10 @@ import { VIEW_TIP } from "./ui/elements.js";
 /** @import { InPort, Frame, Seams, EventRecord } from "./define.js" */
 
 export const SEAM_KEYS = Object.freeze(["ports", "frames", "edges", "inputs"]);
-const OUT_KEYS = ["seam", "from", "note"];
-const IN_KEYS = ["seam", "note", "default", "required", "type", "delivery", "record"];
+const OUT_KEYS = ["seam", "from", "note", "each", "to", "declared"];
+const IN_KEYS = ["seam", "note", "default", "required", "type", "delivery", "record", "each"];
+/** What a `to` output may hold; `from` is refused as any Event output's is (D026). */
+const TO_KEYS = ["to", "note", "from"];
 const FRAME_KEYS = ["dims", "note", "extent"];
 const RECORD_KEYS = ["name", "slots"];
 const IDENT = /^[A-Za-z_$][\w$]*$/;
@@ -38,7 +41,7 @@ const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v) &&
 const show = (v) => { try { return typeof v === "function" ? "a function" : JSON.stringify(v) ?? String(v); } catch { return String(v); } };
 
 /** No seams: what a Dialect without ports or frames has. @returns {Seams} */
-export const noSeams = () => ({ out: {}, in: {}, frames: {}, edges: null, inputs: null });
+export const noSeams = () => ({ out: {}, in: {}, families: { out: {}, in: {} }, frames: {}, edges: null, inputs: null });
 
 /**
  * Reads and judges the seams of a declaration.
@@ -134,9 +137,13 @@ export function declareSeams(def) {
         if (UNNAMEABLE.includes(n)) { add("D024", at, `the port name '${n}' ${unnameableWhy(n)}`, "rename the port"); continue; }
         if (!isObj(p)) { add("D024", at, `${what} is { seam, … }, not ${show(p)}`, `${n}: { seam: "f64"${side === "out" ? `, from: "${n}"` : ", default: 0"} }`); continue; }
         if (retiredPicture(p.seam)) { add("D025", [...at, "seam"], `${what}: ${show(p.seam)} is not a seam type: a Dialect declares no picture, and what crosses a seam is data`, `give the port a value or Event seam for the data, and show the picture in a view the package's defineUI declares, ${VIEW_TIP}`); continue; }
+        const malformed = (/** @type {import("./family-ports.js").Malformed | null} */ m) => { if (m) add("D024", [...at, m.key], `${what}${m.message}`, m.tip); return m !== null; };
+        if (malformed(familyKeys(side, p))) continue;
+        if (p.to !== undefined) { toOf(n, p, at, what); continue; }
         keys(p, side === "in" ? IN_KEYS : OUT_KEYS, at, what, "D024");
         const seam = seamOf(p, at, what);
         if (seam === null) continue;
+        if (malformed(familySeam(side, p, seam.kind === "event"))) continue;
         defaultsOf(seam, side, at, what);
         const nt = note(p, seam, at, what);
         if (side === "out") outputOf(n, p, seam, nt, at, what);
@@ -174,15 +181,36 @@ export function declareSeams(def) {
 
   /** @param {string} n @param {any} p @param {Seam} seam @param {string | null} nt @param {Array<string | number>} at @param {string} what */
   function outputOf(n, p, seam, nt, at, what) {
+    if (p.declared !== undefined) {
+      if (typeof p.note !== "string" || p.note.trim() === "") {
+        // a tagged port's missing note is said already
+        if (framesOf(seam).length === 0) add("D024", at, `${what} is declared and has no note: another language's author reads it to learn what the value says`, 'note: "<what it is>"');
+        return;
+      }
+      seams.out[n] = { name: n, seam, seamText: printSeam(seam), declared: p.declared, note: nt };
+      return;
+    }
     if (seam.kind === "event") {
       // ruled 2026-11-26 (the clocks draft, question 3): a runtime pushes an Event output's records in its step
       if (p.from !== undefined) { add("D026", [...at, "from"], `${what} is an Event output, so it has no from: a runtime pushes its records in its step, and the kit reads nothing from the run's state for it`, "remove from"); return; }
-      seams.out[n] = { name: n, seam, seamText: printSeam(seam), note: nt };
+      if (p.each !== undefined) seams.families.out[n] = { name: n, family: "each", of: p.each, seam, seamText: printSeam(seam), note: nt };
+      else seams.out[n] = { name: n, seam, seamText: printSeam(seam), note: nt };
       return;
     }
     if (p.from === undefined) { add("D024", at, `${what} has no from: a path into the run's state, or a value lambda (s) => …`, `from: "${n}"`); return; }
     if (typeof p.from !== "string" && typeof p.from !== "function") { add("D026", [...at, "from"], `${what}: from is a path into the run's state ("player.at") or a value lambda (s) => …, not ${show(p.from)}`, `from: "${n}"`); return; }
     seams.out[n] = { name: n, seam, seamText: printSeam(seam), from: p.from, note: nt };
+  }
+
+  /**
+   * A `to` output: Event records, each member with the seam of the input it names, so it declares none.
+   * @param {string} n @param {any} p @param {Array<string | number>} at @param {string} what
+   */
+  function toOf(n, p, at, what) {
+    keys(Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)), TO_KEYS, at, what, "D024");
+    if (p.from !== undefined) { add("D026", [...at, "from"], `${what} is an Event output, so it has no from: a runtime pushes its records in its step`, "remove from"); return; }
+    if (typeof p.note !== "string" || p.note.trim() === "") { add("D024", at, `${what} has no note; a composer reads it to learn what is sent`, 'note: "<what one record means>"'); return; }
+    seams.families.out[n] = { name: n, family: "to", of: p.to, seam: null, seamText: null, note: p.note };
   }
 
   /** @param {string} n @param {any} p @param {Seam} seam @param {string | null} nt @param {Array<string | number>} at @param {string} what */
@@ -204,10 +232,12 @@ export function declareSeams(def) {
       if (has === req) add("D028", at, has ? `${what} has both a default and required: true; a required input has no default to read` : `${what} has neither a default nor required: true; an unwired value input reads its default`, has ? "remove one of them" : `default: ${sampleDefault(seam)}, or required: true`);
       else if (has) { const why = fits(seam, p.default); if (why) add("D028", [...at, "default"], `${what}: the default ${show(p.default)} does not fit ${printSeam(seam)}: ${why}`, `default: ${sampleDefault(seam)}`); }
       if (has) port.default = p.default;
-      const member = localOf(def, p.type, seam, at, what, add);
+      // a family's inputs are not in the inputs object: no lambda reads them
+      const member = p.each === undefined ? localOf(def, p.type, seam, at, what, add) : undefined;
       if (member !== undefined) members[n] = member;
     }
-    seams.in[n] = port;
+    if (p.each !== undefined) seams.families.in[n] = { ...port, family: "each", of: p.each };
+    else seams.in[n] = port;
   }
 
   /** An Event input's delivery, "reliable" when it declares none. @param {unknown} d @param {Array<string | number>} at @param {string} what @returns {InPort["delivery"]} */

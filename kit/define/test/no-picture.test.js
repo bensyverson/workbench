@@ -58,7 +58,7 @@ test("colors and images are not Dialect keys: each is D001 with a tip that names
   }
   assert.deepEqual(dialect(() => {}), [], "the same Dialect without either key builds");
   const d = defineDialect(lensDecl());
-  assert.deepEqual(Object.keys(d.seams), ["out", "in", "frames", "edges", "inputs"], "a Dialect's seams hold ports, frames, edges and inputs");
+  assert.deepEqual(Object.keys(d.seams), ["out", "in", "families", "frames", "edges", "inputs"], "a Dialect's seams hold ports, port families, frames, edges and inputs");
 });
 
 test("a data file is text, json or csv: no kind names a picture, and a Dialect's data files are its files entries", () => {
@@ -119,5 +119,5 @@ test("a value output's lambda lowers to the same Kernel as before the picture pa
     "  return [s.player.x, s.player.y]",
     "",
   ].join("\n"));
-  assert.deepEqual(Object.keys(low.seams), ["extents", "edges", "outputs"], "what a Program's seams lower to: boxes, edges and each output lambda");
+  assert.deepEqual(Object.keys(low.seams), ["extents", "edges", "outputs", "declared", "families"], "what a Program's seams lower to: boxes, edges, each output lambda, declared values and each family's members");
 });

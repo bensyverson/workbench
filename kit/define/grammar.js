@@ -20,6 +20,7 @@ import { unitOf, PLAIN } from "./scope.js";
 import { noteRoot, noteCall, noteConvention, misfit } from "./params.js";
 import { sideOf, paramSideOf, viewSideOf, viewsOf } from "./handles.js";
 import { INPUTS_NS } from "./validate-grammar.js";
+import { membersOf, programCalls, memberProblem, frameProblem } from "./families.js";
 import { buildTimeShadows } from "../parse/toplevel.js";
 
 /** @import * as T from "./define.js" */
@@ -242,8 +243,11 @@ class Program {
     const seams = /** @type {Record<string, any>} */ (p.g.dialect.seams ?? {});
     if (side === "param") return [...p.declared().keys()];
     if (side === "view") { const views = viewsOf(p.g.lower); return views ? Object.keys(views) : null; }
-    return Object.keys((side === "frame" ? seams.frames : seams[side]) ?? {});
+    return [...Object.keys((side === "frame" ? seams.frames : seams[side]) ?? {}), ...Object.keys(seams.families?.[side] ?? {})];
   }
+
+  /** The members one of this Program's port families has now. @param {"out" | "in"} side @param {string} name */
+  familyMembers(side, name) { return membersOf(this.g.dialect.seams.families[side][name], programCalls(this)); }
 
   /**
    * B003 for each handle and each Program ref of a call that names nothing this Program holds: a Program not handed
@@ -274,18 +278,28 @@ class Program {
       const [one, many] = MEMBER[h.side];
       const members = this.membersOf(p, h.side);
       if (members === null) { out.push(diag("B003", `${head}${where(h.path)}: ${h.part}.${h.side}.${h.name} names a view, and no UI is defined for the ${p.g.dialect.name} Grammar, so its builder knows no view`, `define the package's UI before a Program names its views: defineUI(<builder>, { views: { ${h.name}: { <…> } } })`, at, arg(h.path))); continue; }
-      if (!members.includes(h.name)) {
+      const family = h.family || h.member !== undefined ? p.g.dialect.seams.families[/** @type {"out" | "in"} */ (h.side)][h.name] : undefined;
+      if (!family && !members.includes(h.name)) {
         const none = h.side === "param" ? `'${h.part}' declares no params` : `the ${p.g.dialect.name} Dialect declares no ${many}`;
         out.push(diag("B003", `${head}${where(h.path)}: ${h.part} has no ${one} '${h.name}'.${didYouMean(h.name, members)}`, members.length ? `name one of ${h.part}'s ${many}: ${members.join(", ")}` : none, at, arg(h.path)));
         continue;
       }
-      if (h.kind === undefined) continue;
-      const ports = /** @type {Record<string, any>} */ (/** @type {any} */ (p.g.dialect.seams)[h.side]);
+      if (h.member !== undefined) {
+        const bad = memberProblem(h, /** @type {T.Family} */ (family), p.familyMembers(/** @type {"out" | "in"} */ (h.side), h.name));
+        if (bad) { out.push(diag("B003", `${head}${where(h.path)}: ${bad.message}`, bad.tip, at, arg(h.path))); continue; }
+      }
+      const ports = /** @type {Record<string, any>} */ (/** @type {any} */ (p.g.dialect.seams)[h.side] ?? {});
       const isEvent = (/** @type {string} */ n) => ports[n].seam.kind === "event";
-      const said = (/** @type {boolean} */ event) => `${event ? "an Event" : "a value"} ${one}`;
-      if (isEvent(h.name) === (h.kind === "event")) continue;
-      const fit = members.filter((n) => isEvent(n) === (h.kind === "event"));
-      out.push(diag("B003", `${head}${where(h.path)}: '${h.name}' is ${said(isEvent(h.name))} of ${h.part}; this takes ${said(h.kind === "event")}${fit.length ? `: ${fit.map((n) => `'${n}'`).join(", ")}` : `, and the ${p.g.dialect.name} Dialect declares none`}.`, fit.length ? `name one of ${h.part}'s: ${fit.map((n) => `${h.part}.${h.side}.${n}`).join(", ")}` : `the ${p.g.dialect.name} Dialect declares no ${said(h.kind === "event").replace(/^an? /, "")}s`, at, arg(h.path)));
+      // asked only where the place takes one kind, which is a place for an out or an in
+      const event = h.kind === undefined ? undefined : family ? family.family === "to" || family.seam?.kind === "event" : isEvent(h.name);
+      if (event === undefined || event === (h.kind === "event")) {
+        const framed = frameProblem(this.g.dialect, p.g.dialect, h);
+        if (framed) out.push(diag("B022", `${head}${where(h.path)}: ${framed.message}`, framed.tip, at, arg(h.path)));
+        continue;
+      }
+      const said = (/** @type {boolean} */ e) => `${e ? "an Event" : "a value"} ${one}`;
+      const fit = Object.keys(ports).filter((n) => isEvent(n) === (h.kind === "event"));
+      out.push(diag("B003", `${head}${where(h.path)}: '${h.name}${h.member !== undefined ? `.${h.member}` : ""}' is ${said(event)} of ${h.part}; this takes ${said(h.kind === "event")}${fit.length ? `: ${fit.map((n) => `'${n}'`).join(", ")}` : `, and the ${p.g.dialect.name} Dialect declares none`}.`, fit.length ? `name one of ${h.part}'s: ${fit.map((n) => `${h.part}.${h.side}.${n}`).join(", ")}` : `the ${p.g.dialect.name} Dialect declares no ${said(h.kind === "event").replace(/^an? /, "")}s`, at, arg(h.path)));
     }
     return out;
   }

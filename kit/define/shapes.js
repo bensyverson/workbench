@@ -4,7 +4,7 @@
 import { TAG, tagged, isPlainObject, describe } from "./tags.js";
 import { parseLambda } from "../parse/index.js";
 import { an } from "./codes.js";
-import { isHandle, handleText } from "./handles.js";
+import { matchHandle } from "./match-handle.js";
 import { programOf, describeValue, isKitValue } from "./programs.js";
 
 /** @import { ArrowFunctionExpression, Expression, Loc } from "../parse/ast.js" */
@@ -13,7 +13,7 @@ import { programOf, describeValue, isKitValue } from "./programs.js";
 /**
  * @typedef {object} Found
  * @property {Array<{ code: string, path: Array<string | number>, message: string, lambda?: LambdaAt, severity?: "warning", tip?: string, fix?: string, unquote?: string, finite?: true, value?: number, kind?: true, shape?: string, deep?: true }>} errors  errors, and warnings that do not refuse the call; `finite` marks a number that is not finite (`value`), which still fits its shape's type; `kind` a value of another kind than the shape (a number where an object goes); `shape` the innermost named shape the error was found in; `deep` a value nested past its named shape's depth
- * @property {Array<{ of: string, part: string, side: string, name: string, path: Array<string | number>, kind?: string, program?: any, off?: true }>} handles  each handle() value: the namespace its Program must be held in, its record form, the kind asked for, (at the call, not from a record) the Program it is a handle of, and `off` when its port is of the other kind
+ * @property {Array<{ of: string, part: string, side: string, name: string, path: Array<string | number>, kind?: string, program?: any, off?: true, member?: string, family?: boolean, known?: boolean }>} handles  each handle() value: the namespace its Program must be held in, its record form, the kind asked for, (at the call, not from a record) the Program it is a handle of, and `off` when its port is of the other kind
  * @property {Array<{ ns: string, name: string, dialect: string, program: any, path: Array<string | number> }>} programs  each program() argument a call was handed: the Program, its opening name and its Dialect's
  * @property {Array<{ ns: string, value: string, path: Array<string | number>, kind?: string, use?: string, tip?: string, program?: any }>} refs  `program`: the Program a ref of a program() namespace was handed, whose name `value` is; `kind`: what ref("in", { kind }) asks for; `use`: what ref(ns, { use }) says of how often a name is used; `tip`: the Grammar's own fix line for a use the kit refuses (B018)
  * @property {Array<{ shape: string, path: Array<string | number> }>} nodes  each value of a named shape, parents before children, in the order matched; a value matched under several names at one place (a oneOf's branch, a name that is another) is one node, of the innermost name
@@ -29,7 +29,6 @@ import { programOf, describeValue, isKitValue } from "./programs.js";
 export const found = () => ({ errors: [], refs: [], lambdas: [], nodes: [], handles: [], programs: [] });
 
 /** A member as a file's text writes its handle: `<part>.out.<port>`. */
-const HANDLE_TEXT = /^[A-Za-z_$][\w$]*\.(?:out|in|frame|param|view)\.[A-Za-z_$][\w$]*$/;
 const IDENT = /^[A-Za-z_$][\w$]*$/;
 
 /** How many characters of one form a oneOf's misfit shows, when it lists its forms. */
@@ -442,32 +441,7 @@ export function matchShape(shape, v, path, out, key, env = envOf()) {
         out.refs.push({ ns, value: v, path, ...more });
         return v;
       }
-      case "handle": {
-        const sides = /** @type {string[]} */ (Array.isArray(s.sides) ? s.sides : [s.sides]);
-        const { of, kind } = /** @type {{ of: string, kind?: string }} */ (s.opts);
-        const asked = kind === undefined ? {} : { kind };
-        if (env.held === null) {
-          // a record's form, read again: { part, side, name }
-          const r = /** @type {Record<string, unknown>} */ (v);
-          if (!isPlainObject(v) || isKitValue(v) || typeof r.part !== "string" || typeof r.name !== "string" || !sides.includes(/** @type {string} */ (r.side)) || Object.keys(r).length !== 3) return fail(`expected a handle's record form, { part, side, name } with the side ${sides.join(" or ")}, got ${describeValue(v)}`, "", { kind: true });
-          out.handles.push({ of, part: r.part, side: /** @type {string} */ (r.side), name: r.name, path, ...asked });
-          return { part: r.part, side: r.side, name: r.name };
-        }
-        const member = `<part>.${sides[0]}.<member>`;
-        if (!isHandle(v)) {
-          const text = typeof v === "string" && HANDLE_TEXT.test(v) ? v : undefined;
-          const tip = text ? `write the handle, not text: ${text}, without the quotes`
-            : programOf(v) ? `a Program is not one of its members: name one, ${member}`
-            : `pass a handle of a Program this one holds as ${an(of)}: ${member}`;
-          return fail(`expected a handle (${sides.join(" or ")} of ${an(of)}), got ${describeValue(v)}`, tip, { kind: true, ...(text ? { unquote: text } : {}) });
-        }
-        if (!sides.includes(v.side)) return fail(`${handleText(v)} is ${an(v.side)} handle, and this takes ${sides.join(" or ")}`, `pass ${sides.map((x) => `${v.part}.${x}.<member>`).join(" or ")}`);
-        // known at the call: the port's kind, which picks the form of a oneOf. Refusing it is heldProblems' (B003)
-        const port = kind !== undefined && v.known ? /** @type {any} */ (v.program).g.dialect.seams?.[v.side]?.[v.name] : undefined;
-        const off = port !== undefined && (port.seam.kind === "event") !== (kind === "event");
-        out.handles.push({ of, part: v.part, side: v.side, name: v.name, path, program: v.program, ...asked, ...(off ? { off: /** @type {const} */ (true) } : {}) });
-        return { part: v.part, side: v.side, name: v.name };
-      }
+      case "handle": return matchHandle(s, v, path, out, env.held !== null, fail);
       case "data": {
         // data(shape, { min, max, whole }): the shape, then a number shape's bounds
         const before = refusals(out).length;

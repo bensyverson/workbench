@@ -90,7 +90,7 @@ test("a Program of that Dialect lowers its value outputs to the Kernels the pare
   const g = seq();
   const low = g.lower(g("p").param("pointer", { value: 3, min: 0, max: 8 }).steps(["x...", "..x."]).shape("(v, ck) => { v.gate = ck.image; v.draw = colors.drawn + inp.pointer.x; }").build());
   assert.deepEqual(low.diagnostics, []);
-  assert.deepEqual(Object.keys(low.seams), ["extents", "edges", "outputs"]);
+  assert.deepEqual(Object.keys(low.seams), ["extents", "edges", "outputs", "declared", "families"]);
   assert.deepEqual(Object.keys(low.seams.outputs), ["draw", "tempo"]);
   const S = '{t: f64, playhead: f64, tempo: f64, cursor: roll2, drawn: f64, mode: "Draw"|"rest", notes: [{at: roll2, len: f64, draw: bool}; 64], steps: [str; 16]}';
   assert.equal(printKernel(low.seams.outputs.draw.kernel), `kernel ports.out.draw.from(s: ${S}) -> [f64; 2] ; view\n  ; effects: none\n  return [s.playhead, s.cursor.y]\n`);

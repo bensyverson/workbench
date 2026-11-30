@@ -1,6 +1,7 @@
 // defineGrammar's checks: every problem in a Grammar definition, collected (D001, D009–D011, D014, D015, D036).
 
 import { holderOnly } from "./validate-oneof.js";
+import { checkFamilies } from "./validate-families.js";
 import { didYouMean, an } from "./codes.js";
 import { checkKeys, listed } from "./types.js";
 import { TAG, isPlainObject, kindOf, describe, tagged } from "./tags.js";
@@ -216,7 +217,9 @@ function checkHandle(s, bad) {
   const sides = Array.isArray(s.sides) ? s.sides : [s.sides];
   const o = /** @type {Record<string, unknown>} */ (isPlainObject(s.opts) ? s.opts : {});
   if (s.count !== 1 || !sides.length || !sides.every((x, i) => HANDLE_ARG_SIDES.includes(/** @type {string} */ (x)) && sides.indexOf(x) === i)) bad(`handle() takes one side or a list of sides, each one of ${HANDLE_ARG_SIDES.map((x) => `"${x}"`).join(", ")} and named once, not ${Array.isArray(s.sides) ? `[${s.sides.map(describe).join(", ")}]` : describe(s.sides)}.`, tip);
-  else if (!isPlainObject(s.opts) || !Object.keys(o).every((k) => k === "of" || k === "kind") || typeof o.of !== "string" || o.of === "") bad("handle()'s last argument is { of, kind }: of (required) is the namespace a program() of this Grammar declares, kind (optional) asks for an Event or a value port.", tip);
+  else if (!isPlainObject(s.opts) || !Object.keys(o).every((k) => k === "of" || k === "kind" || k === "family") || typeof o.of !== "string" || o.of === "") bad("handle()'s last argument is { of, kind, family }: of (required) is the namespace a program() of this Grammar declares, kind (optional) asks for an Event or a value port, family (optional) for a whole port family.", tip);
+  else if (o.family !== undefined && o.family !== true) bad(`handle(…, { family }): family is true or left out, not ${describe(o.family)}.`, 'handle("out", { of: "<ns>", family: true })');
+  else if (o.family === true && !sides.every((x) => x === "out" || x === "in")) bad(`handle(…, { family }): only an out or an in has families, and this takes ${sides.map((x) => `"${x}"`).join(" or ")}.`, 'handle("out", { of: "<ns>", family: true })');
   else if (o.kind !== undefined && !INPUT_KINDS.includes(/** @type {string} */ (o.kind))) bad(`handle(…, { kind }): kind is "event" or "value", not ${describe(o.kind)}.`, 'handle("in", { of: "<ns>", kind: "event" })');
   else if (o.kind !== undefined && !sides.every((x) => x === "out" || x === "in")) bad(`handle(…, { kind }): kind narrows an out or an in, and this takes ${sides.map((x) => `"${x}"`).join(" or ")}; a frame, a param and a view have no kind.`, "remove kind, or take only out or in here");
 }
@@ -433,6 +436,7 @@ export function validateGrammar(dialect, def) {
   checkWithin(cs, shapes, out);
   checkSeams(dialect, cs, shapes, programNs, out);
   checkHeld(cs, shapes, out);
+  checkFamilies(dialect, cs, shapes, { declared: programNs, held: heldNamespaces(cs), scoped: scopedNamespaces(cs) }, out);
 
   // The slot that declares the Program's params: a root decl slot whose first argument is the param's name and
   // whose second is its declaration (its `value` the default a build-time read gets).
