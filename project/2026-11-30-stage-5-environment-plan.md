@@ -13,6 +13,7 @@ By Ben; the words are in [the direction note](2026-11-29-workbench-in-workbench-
 - **Preview switches the page** to the designed workbench, with a way back. No live nesting.
 - **Arrangement first.** The Program chooses, wires and lays out whole tools. The door stays open to a layout and interaction language that specifies a tool's insides (rows, columns and so on), which "would clearly be preferable", with prebuilt components so each workbench does not start from nothing.
 - **An agent writes environments** by default. **The agent should easily preview a component**, ideally without a browser engine (2026-11-30: "which I think would be possible with our simplified layout DSL").
+- **The core works on any platform.** Tools such as Woodcase and `sleepy` are optional enhancements (2026-11-30: "Ideally the core of the workbench is usable on any platform, and things like Woodcase & Sleepy are progressive enhancements / optional").
 
 ## The integrator's decisions
 
@@ -22,6 +23,7 @@ Each is open to overruling.
 - **We solve the layout ourselves.** The layout vocabulary is only as large as a small solver in `kit/` (no Node built-ins) can place, and the page draws the same boxes with CSS. A comparison of the two over fixtures guards against drift. Passed over: previewing through a browser engine, which needs a dependency or a host that has one.
 - **The preview is part of the contract from the first component.** A component declares the states it can be previewed in, with their data. A preview says where each box landed and lists problems (overflow, clipped text, a zero-size box). The text form comes first; a picture is added if the spike finds a cheap one. A render view already is a pure function from state to markup that runs in Node; what a preview of one lacks is geometry, so a web-code tool previews as a box of its declared size with its markup.
 - **Four rules keep full specification open.** A tool is a component with declared inputs, events and theme variables, so its insides can change language without changing anything around it. The `.show` tree grows new node kinds and is not replaced. No tool hard-codes a color. Small pieces (list, row, button, field) ship beside whole tools.
+- **Preview has two levels.** The core's, wherever JavaScript runs: boxes and problems from the kit's solver. Optional: `sleepy` (a headless WebKit browser) shots the real page, web-code tools included, and its element geometry checks the solver. No core check or test may need it. A `.pen` export is not a preview path: Woodcase would be a third reading of the layout, showing neither the page nor the solver. It would earn its place if a person wanted to take a layout into Pen.
 
 ## The order, and why
 
