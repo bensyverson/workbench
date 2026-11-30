@@ -40,4 +40,4 @@ At `9a3aaf5`: `npm run test:prerelease` 46 pass of 46, 72 s; `npm test` 4,430 pa
 
 - One worktree remains, `.claude/worktrees/agent-a65a42dd9c4518c14`: the session's shell was inside it, so it was not removed. Its work is on `parked/s301-lambda-scan`; remove it with `git worktree remove --force` and delete branch `worktree-agent-a65a42dd9c4518c14`.
 - The browser checks of the Apply path were headless WebKit; Safari proper, touch and uploads are still unchecked.
-- Not pushed.
+- The session's commits are pushed.
