@@ -119,17 +119,31 @@ So a keyed Control is judged by the instance its `key` names (that instance's ra
 
 A **panel** view returns a tree of boxes ([kit/panel](../panel/README.md)) where a render view returns markup. [`panel-check.js`](panel-check.js) checks it: `checkPanel({ view, layout, snapshot, declared, said? })` on a run's snapshot, `checkPreviews({ view, layout, previews, declared, said? })` on the states its `previews` export names, `readPreviews(view, exported)` for those states (each `{ name, size, snapshot }`, the snapshot frozen), and `laidOut(view, layout, snapshot, where)` for a caller that shows the node. The codes are W001, W002, W006, W008 (as above, for `layout`), W011 (previews that cannot be read), W005, W009, and kit/panel's G codes.
 
-- **Sends are the gestures' events**, built by the same functions and judged by the same judge ([`judge.js`](judge.js), which `check.js` uses too). A press is a click. A slider is a bound range input: `step` left out is `step="any"` (any number in its range). A page that draws sliders must send no number these steps do not cover.
+- **Sends are the gestures' events**, built by the same functions and judged by the same judge ([`judge.js`](judge.js), which `check.js` uses too). A press is a click. A slider is a bound range input: `step` left out is `step="any"` (any number in its range). The page draws a slider as that very input, from the same function ([`panel-gesture.js`](panel-gesture.js)), so it sends no number these steps do not cover.
 - **A disabled box is not judged**, only its names (W005). A box with a G mistake is judged by neither: a prop of it was left out.
 - **A preview's sends are not judged**, only named: sample data holds keys and addresses the run lacks.
 - What does not fit a cell is not a diagnostic: it depends on the size, and `wb preview` says it.
 
+## The panel on the page
+
+A panel view is mounted in the kit's element `<wb-panel>` ([`panel-shell.js`](panel-shell.js), which only a page imports). The host sets `layout` once and `snapshot` as the run plays, and listens for `wb-control`, `wb-param` and `wb-edit` as it does on `<wb-view>`. The element only wires a DOM to [`panel-live.js`](panel-live.js) (layout, solve, draw, what a person does), which draws with [`panel-draw.js`](panel-draw.js) (a solved box as elements and their styles, no DOM) and [`panel-patch.js`](panel-patch.js) (the update in place). What it draws is [kit/panel's contract](../panel/README.md#what-a-page-must-do-with-a-solved-box):
+
+- **Every size and place is the solver's**, for the element's own size; a change of size solves again. A line of text is its own element, in one monospace stack with no ligatures or kerning, and the browser wraps nothing.
+- **The scroll bar lies over the content** (3 px, as the picture draws it), and the browser's own is hidden: it would take width the solver did not leave. It cannot be dragged: a box scrolls by wheel, trackpad or touch.
+- **An element keeps its identity** by its `key`, else its place among the unkeyed boxes of its type, so a scroll position stays with its box. Give the items of a list that changes a `key`. A slider's identity holds what it sends to (its target, its field, a keyed Control's `key`), so a drag never moves to a new target.
+- **A tab choice** is the element's own: kept across snapshots, not logged, not restored by a scrub, and lost when the run is replaced.
+- **A press** is the nearest box's with a `send`; a disabled button or slider sends nothing, nor does the box around it where it is pressed. A pressable box that is not a button has no keyboard.
+- **A slider** is a native range input, so it previews, commits, and takes Escape and a cancelled pointer as one in a render view does. While a person holds or focuses it, snapshots do not move it.
+- **Sends are judged when sent**, by the session, as a render view's are. The load check saw four frames; a send from a later state that the host will not take is refused then.
+- **A failure** (`layout` threw, returned no node, or the tree has a G mistake) is thrown from the `snapshot` setter with a `fix`: H015, and the part's text in the view's place. Impurity (W006) is not looked for on the page.
+
 ## Files
 
-`markup.js` (the parser and printer), `gestures.js` (the attributes, the events' details, the pointer's place in a frame), `input-states.js` (what a bound native input can send, as a browser reads the element), `land.js` (the frame rule), `patch.js` (the update in place), `check.js` and `codes.js` (the render check), `panel-check.js` (the panel check), `judge.js` (what both ask the host), `tag.js` (the shell's tag, `wb-view`, which is kit/define's `SHELL_TAG`), `index.js` (everything above, with no DOM), and `shell.js` (the element: only a page imports it, and it holds no logic the others do not test). `fixtures/fake-dom.js` is the stand-in DOM the patch's tests run on. Tests are in `test/`; the shell itself is checked in a browser, on `examples/render`.
+`markup.js` (the parser and printer), `gestures.js` (the attributes, the events' details, the pointer's place in a frame), `input-states.js` (what a bound native input can send, as a browser reads the element), `land.js` (the frame rule), `patch.js` (the update in place), `check.js` and `codes.js` (the render check), `panel-check.js` (the panel check), `judge.js` (what both ask the host), `tag.js` (the two elements' tags, `wb-view`, which is kit/define's `SHELL_TAG`, and `wb-panel`), `panel-gesture.js` (a panel's send as a gesture, for the check and the page), `panel-draw.js`, `panel-patch.js`, `panel-live.js` and `panel-shell.js` (the panel on the page, above), `index.js` (everything above, with no DOM), and `shell.js` and `panel-shell.js` (the elements: only a page imports them, and they hold no logic the others do not test). `fixtures/fake-dom.js` is the stand-in DOM the two patches' tests run on. Tests are in `test/`; the shell itself is checked in a browser, on `examples/render`.
 
 ## Traps
 
 - **`shell.js` is not tested in Node.** Its parts are. A change to its event wiring (pointer capture, Escape, `focusout`, the document's `pointerup`) needs the browser check in [kit/page/host's README](../page/host/README.md#views), "Try it".
 - **A synthetic pointer cannot be captured** (`setPointerCapture` throws for a pointer that is not active), so a probe that dispatches `PointerEvent`s must send its moves to the `<wb-view>` itself.
-- **A package named `wb`** could declare an element `wb-view`; nothing refuses that yet.
+- **A package named `wb`** could declare an element `wb-view` or `wb-panel`; nothing refuses that yet.
+- **A change to `panel-shell.js` has no Node test** → check it in a browser, on a panel with a scrolling table, tabs and a slider. (confirmed 2026-11-30)

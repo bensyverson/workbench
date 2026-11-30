@@ -85,7 +85,8 @@ export function createViewFeed(o) {
         } catch (e) { fail(v, `could not be handed a snapshot: ${messageOf(e)}`, "see the message: something the snapshot is built from (the part's compiled UI, its Grips, its frames) threw for this Program"); continue; }
         if (!snapshot) continue;
         last.set(k, now);
-        try { deliver(v, snapshot); } catch (e) { fail(v, `threw when it was set a snapshot: ${messageOf(e)}`); }
+        // a throw that says its own fix (a panel's) is listed with it
+        try { deliver(v, snapshot); } catch (e) { fail(v, `threw when it was set a snapshot: ${messageOf(e)}`, /** @type {any} */ (e)?.fix); }
       }
     },
     /** A failure the host found itself: a module that did not load, an element that is not defined. @param {ViewRef} v @param {string} why */

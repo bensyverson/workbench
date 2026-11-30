@@ -9,6 +9,7 @@ import { ui, isPanelNode, sendsOf } from "../panel/ui.js";
 import { solve } from "../panel/solve.js";
 import { didYouMean } from "../define/codes.js";
 import { judgeSends, showValue } from "./judge.js";
+import { gestureOfSend, targetOf } from "./panel-gesture.js";
 
 /** @import { PanelNode, SendSite } from "../panel/panel.js" */
 /** @typedef {import("./check.js").Declared} Declared */
@@ -107,12 +108,6 @@ export function readPreviews(view, exported) {
   return { states, diagnostics };
 }
 
-/** A send's one target. @param {Record<string, any>} send */
-const targetOf = (send) => {
-  const kind = /** @type {"control" | "param" | "edit"} */ ("control" in send ? "control" : "param" in send ? "param" : "edit");
-  return { kind, name: String(send[kind]) };
-};
-
 /**
  * What a send names that the part does not declare: what makes it the same problem, what is wrong and the fix.
  * @param {Declared} declared @param {SendSite} site @returns {Array<[string, string, string]>}
@@ -131,21 +126,6 @@ function unknownNames(declared, site) {
   const param = kind === "param" ? name : name.startsWith("param.") ? name.slice(6) : null;
   if (param === null || declared.params.includes(param)) return [];
   return [[`param ${param}`, `'${name}' names no param of the Program.${didYouMean(param, declared.params)} Its params: ${listed(declared.params)}`, "name a param the Program declares"]];
-}
-
-/**
- * A send as the view element's gesture of the same target: a press sends its value once; a slider is a bound range
- * input, with no step meaning any number in its range.
- * @param {SendSite} site @returns {import("./judge.js").Sender}
- */
-function gestureOf(site) {
-  const send = /** @type {Record<string, any>} */ (site.send);
-  const { kind, name } = targetOf(send);
-  const event = /** @type {const} */ (`wb-${kind}`);
-  const range = site.range;
-  if (!range) return { kind: "send", node: { tag: "div", attrs: {}, children: [] }, event, name, value: send.value };
-  const node = { tag: "input", attrs: { type: "range", min: String(range.min), max: String(range.max), step: range.step === undefined ? "any" : String(range.step) }, children: [] };
-  return { kind: "bind", node, event, name, field: kind === "control" ? send.field ?? "value" : null, value: kind === "control" ? send.value : undefined };
 }
 
 /** What to write instead, by what sends. @param {SendSite} site */
@@ -179,7 +159,7 @@ function checkOne({ view, layout, snapshot, where, declared, judged, add }) {
     const unknown = unknownNames(declared, site);
     for (const [key, message, fix] of unknown) add(["W005", key, `${at} (${where}): ${message}`, fix]);
     if (unknown.length || !judged || site.disabled) continue;
-    const { refused, total } = judgeSends(declared.judge, gestureOf(site));
+    const { refused, total } = judgeSends(declared.judge, gestureOfSend(site));
     if (!refused.length) continue;
     const [{ value, no }] = refused;
     const { kind, name } = targetOf(/** @type {Record<string, any>} */ (site.send));

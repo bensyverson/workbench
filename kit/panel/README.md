@@ -2,7 +2,7 @@
 
 A **panel** is a pure function from data to a tree of boxes. The kit solves it, so a program can say where every box landed and what does not fit, with no browser. The design is [the layout draft](../../project/2026-11-30-layout-preview-draft.md); where this file and the draft differ, this file says what is built. No Node built-ins, so it runs in the page.
 
-A package declares one as a view (`panel: "./<file>.js"`, [kit/API.md](../API.md#a-panel-boxes-and-text)), the load checks it ([kit/view](../view/README.md#the-panel-check)) and [`wb preview`](../wb/README.md#preview) prints it. **Not built yet:** the page does not draw one. A **tool's** send (`{ act }`) is refused.
+A package declares one as a view (`panel: "./<file>.js"`, [kit/API.md](../API.md#a-panel-boxes-and-text)), the load checks it ([kit/view](../view/README.md#the-panel-check)) and [`wb preview`](../wb/README.md#preview) prints it. The page draws it as solved ([kit/view](../view/README.md#the-panel-on-the-page)). A **tool's** send (`{ act }`) is refused.
 
 ```js
 export function layout(snapshot, ui) {
@@ -59,6 +59,7 @@ The types are in [`panel.d.ts`](panel.d.ts). `solve` and `inspect` throw a `Type
 - A `gridRow` with `props.header` stays at the top of the nearest box that scrolls. The rows below pass under it, so paint it `paper` when it names no `background`. With no scrolling box around it, it does not move.
 - A `tabs` box holds every child at one place, below `strip` (each label's pressable area and line); show the first, and keep the person's choice across snapshots.
 - A line (`props.line`) takes no room. A press on a box with `send` is its whole area, except where a child has its own. A change of the cell's size solves again.
+- The solver reserves no room for a scroll bar, so a page must not let one take width: draw it over the content.
 
 ## Invariants
 

@@ -303,7 +303,7 @@ A bound input (`<input>`, `<select>`, `<textarea>`) previews while it moves and 
 
 #### A panel: boxes and text
 
-For a table, a list, readouts, buttons and sliders, declare `panel: "./<file>.js"` in place of `render`, with `label` and `reads` as above. It has no frame, so no `frame`, `fit` or `hits` (`U021`), no Grips, and it is placed in a split or tabs, never a stack. **The page does not draw a panel yet** (a placed one shows its part's text and says so); the kit checks it. Drawings stay `render` views.
+For a table, a list, readouts, buttons and sliders, declare `panel: "./<file>.js"` in place of `render`, with `label` and `reads` as above. It has no frame, so no `frame`, `fit` or `hits` (`U021`), no Grips, and it is placed in a split or tabs, never a stack. The page draws it at the sizes the kit solves for its cell, and the kit checks it. A `layout` that throws, returns no node or has a mistake while running shows the part's text and says why. Give a list's items a `key`: a scroll position stays with its box by it. Drawings stay `render` views.
 
 ```js
 // <file>.js, listed in the manifest's "modules"; it imports nothing

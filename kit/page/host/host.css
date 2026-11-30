@@ -5,6 +5,10 @@
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) { :root { --bg: #1a1a1a; --fill: #222; --ink: #f2f2f2; --ink-2: #9a9a9a; --accent: #ff3b4a; --hair: #3d3d3d; --code-bg: #1d1d1d; color-scheme: dark; } }
+/* a panel's color names (kit/panel's COLORS): the page's own where it has one. A panel's accent is not the page's,
+   which is its red for errors. */
+:root { --panel-paper: var(--bg); --panel-ink: var(--ink); --panel-dim: var(--ink-2); --panel-hair: var(--hair); --panel-shade: var(--fill); --panel-accent: #005cc5; --panel-good: #187a30; --panel-warn: #a86400; --panel-bad: var(--accent); }
+@media (prefers-color-scheme: dark) { :root { --panel-accent: #5aa7ff; --panel-good: #4cc46a; --panel-warn: #e0a030; } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 400 12px/1.45 var(--mono); }
 button, select, input { font: inherit; color: inherit; }

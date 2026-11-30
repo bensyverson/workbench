@@ -1,6 +1,6 @@
 // kit/view: a view as a pure render function (project/2026-11-29-view-contract-draft.md, "The next iteration"). The
 // parts with no DOM: the markup parser, the gesture attributes, the frame rule's landing, the patch (over the few DOM
-// members it uses), the render check and the check of a panel view (kit/panel's trees). The shell element itself is ./shell.js, which only a page imports.
+// members it uses), the render check, the check of a panel view (kit/panel's trees) and a panel's drawing. The two elements, ./shell.js and ./panel-shell.js, only a page imports.
 
 export { parseMarkup, printMarkup, walkMarkup } from "./markup.js";
 export { gesturesOf, gestureOf, sendDetail, bindDetail, gripDetail, inputValue, inputSends, clampInput, framePoint, isNativeInput, atOf, attrName, pageAttrs, normalizeAttrs, GESTURE_ATTRS } from "./gestures.js";
@@ -10,4 +10,8 @@ export { patch } from "./patch.js";
 export { checkRender, declaredOf } from "./check.js";
 export { VIEW_CODES } from "./codes.js";
 export { checkPanel, checkPreviews, readPreviews, laidOut, PREVIEW_SIZE } from "./panel-check.js";
-export { SHELL_TAG } from "./tag.js";
+export { SHELL_TAG, PANEL_TAG } from "./tag.js";
+export { gestureOfSend } from "./panel-gesture.js";
+export { drawPanel } from "./panel-draw.js";
+export { patchPanel, metaOf, follow } from "./panel-patch.js";
+export { createPanelView } from "./panel-live.js";

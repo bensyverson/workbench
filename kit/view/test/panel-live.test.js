@@ -1,0 +1,223 @@
+// A panel on a page, with a stand-in DOM: layout, solve, draw, redraw, and what a person's presses and drags send.
+// The element (panel-shell.js) only wires a real DOM to this. The panels are a diagnostics list and a survey's tally.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { ui, solve } from "../../panel/index.js";
+import { createPanelView } from "../panel-live.js";
+import { fakeDocument } from "../fixtures/fake-dom.js";
+
+/** @param {(snapshot: any, ui: any) => any} layout */
+function mount(layout, { width = 200, height = 120 } = {}) {
+  const doc = fakeDocument();
+  const host = doc.createElementNS("http://www.w3.org/1999/xhtml", "wb-panel");
+  Object.assign(host, { clientWidth: width, clientHeight: height });
+  /** @type {Array<[string, any]>} */
+  const sent = [];
+  /** @type {Array<() => void>} */
+  const later = [];
+  const view = createPanelView({ host, doc, layout, send: (type, detail) => sent.push([type, detail]), later: (fn) => later.push(fn) });
+  return { doc, host, view, sent, settle: () => { later.splice(0).forEach((fn) => fn()); } };
+}
+const all = (/** @type {any} */ el) => [el, ...el.childNodes.flatMap(all)];
+const css = (/** @type {any} */ el) => String(el.getAttribute("style"));
+/** The line element showing `text`. @param {any} host @param {string} text */
+const line = (host, text) => all(host).find((e) => e.localName === "span" && e.textContent === text);
+const input = (/** @type {any} */ host) => all(host).find((e) => e.localName === "input");
+
+const TALLY = (/** @type {any} */ { state }, /** @type {any} */ ui) => ui.col({ pad: 8 }, ui.text(state.title, { bold: true }), ui.piece.field("found", String(state.found)));
+
+test("boxes are drawn at the sizes the solver gives for the cell, and solved again when the cell changes", () => {
+  const { host, view } = mount(TALLY);
+  view.snapshot({ state: { title: "Survey", found: 3 } });
+  const at = (/** @type {number} */ width) => solve(TALLY({ state: { title: "Survey", found: 3 } }, ui), { width, height: 120 }).root;
+  assert.ok(css(host.childNodes[0]).includes(`width:${at(200).w}px`));
+  const title = line(host, "Survey");
+  host.clientWidth = 320;
+  view.resize();
+  assert.ok(css(host.childNodes[0]).includes("width:320px"));
+  assert.equal(line(host, "Survey"), title, "the same element");
+});
+
+test("with no size yet nothing is drawn, and the size's arrival draws the last snapshot", () => {
+  const { host, view } = mount(TALLY, { width: 0, height: 0 });
+  view.snapshot({ state: { title: "Survey", found: 3 } });
+  assert.equal(host.childNodes.length, 0);
+  Object.assign(host, { clientWidth: 200, clientHeight: 100 });
+  view.resize();
+  assert.ok(line(host, "3"));
+});
+
+test("a layout that fails on a snapshot throws what to say and what to do, with or without a size", () => {
+  const bad = /** @type {Array<[(s: any, ui: any) => any, RegExp]>} */ ([
+    [() => { throw new Error("no state"); }, /its layout threw: no state/],
+    [() => "<p/>", /its layout returned a string, not a ui node/],
+    [() => null, /its layout returned null/],
+    [(_, ui) => ui.col({}, ui.text("x", { color: "#fff" })), /col\/text\[0\].*color/],
+    [(_, ui) => ui.button("show", { send: { act: "reveal", with: {} } }), /act is a tool's send/],
+    [(_, ui) => ui.icon("x"), /ui has no icon/],
+  ]);
+  for (const size of [{ width: 100, height: 100 }, { width: 0, height: 0 }]) {
+    for (const [layout, message] of bad) {
+      const { view } = mount(layout, size);
+      assert.throws(() => view.snapshot({}), (/** @type {any} */ e) => message.test(e.message) && typeof e.fix === "string" && e.fix.length > 0);
+    }
+  }
+});
+
+test("a snapshot that fails leaves nothing drawn to press, and a later sound one draws again", () => {
+  const { host, view, sent } = mount((s, ui) => (s.ok ? ui.button("clear", { send: { param: "shown", value: "none" } }) : ui.text("x", { size: 3 })));
+  view.snapshot({ ok: true });
+  const button = line(host, "clear");
+  assert.throws(() => view.snapshot({ ok: false }));
+  view.click(button, 1);
+  view.resize();
+  assert.deepEqual(sent, []);
+  assert.equal(host.childNodes.length, 0);
+  view.snapshot({ ok: true });
+  view.click(line(host, "clear"), 2);
+  assert.equal(sent.length, 1);
+});
+
+const LIST = (/** @type {any} */ s, /** @type {any} */ ui) => ui.col({},
+  ui.row({ key: "r", send: { edit: "arg.site.sample#0.worth", value: s.worth } },
+    ui.text("first finding"),
+    ui.button("mute", { send: { control: "mute", value: { value: [1, 2] } } }),
+    ui.button("gone", { disabled: true, send: { param: "shown", value: "none" } }),
+    ui.slider({ width: 40, min: 0, max: 1, value: 0, disabled: true })),
+  ui.button("all", { send: { param: "shown", value: "all" } }),
+  ui.row({}, ui.text("only words")));
+
+test("a press anywhere in a box sends its send, and a child with its own sends that instead", () => {
+  const { host, view, sent } = mount(LIST);
+  view.snapshot({ worth: 5 });
+  view.click(line(host, "first finding"), 10);
+  view.click(line(host, "mute"), 11);
+  view.click(line(host, "all"), 12);
+  view.click(line(host, "only words"), 13);
+  assert.deepEqual(sent, [
+    ["wb-edit", { to: "arg.site.sample#0.worth", value: 5, phase: "commit" }],
+    ["wb-control", { control: "mute", value: { value: [1, 2] }, phase: "commit", time: 11 }],
+    ["wb-param", { param: "shown", value: "all", phase: "commit" }],
+  ]);
+});
+
+test("a disabled node sends nothing, and neither does the box around it where it is pressed", () => {
+  const { host, view, sent } = mount(LIST);
+  view.snapshot({ worth: 5 });
+  view.click(line(host, "gone"), 1);
+  const slider = input(host);
+  view.click(slider, 2);
+  view.input(slider, "preview", 3);
+  view.input(slider, "commit", 4);
+  assert.deepEqual(sent, []);
+});
+
+test("what is sent is a copy: a host that keeps and changes it changes no later send", () => {
+  const value = Object.freeze([1, 2]);
+  const { host, view, sent } = mount((_, ui) => ui.button("mute", { send: { control: "mute", value: { value } } }));
+  view.snapshot({});
+  view.click(line(host, "mute"), 1);
+  sent[0][1].value.value.push(3);
+  view.click(line(host, "mute"), 2);
+  assert.deepEqual(sent[1][1].value, { value: [1, 2] });
+});
+
+const GAIN = (/** @type {any} */ s, /** @type {any} */ ui) => ui.col({},
+  ui.text(`gain ${s.gain}`),
+  ui.slider({ min: 0, max: 10, step: 1, value: s.gain, send: { control: "gain", field: "level", value: { key: "a" } } }));
+
+test("a slider previews while it moves and commits when let go, held to its own range", () => {
+  const { host, view, sent } = mount(GAIN);
+  view.snapshot({ gain: 2 });
+  const slider = input(host);
+  slider.value = "6";
+  view.input(slider, "preview", 5);
+  slider.value = "99";
+  view.input(slider, "commit", 6);
+  assert.deepEqual(sent, [
+    ["wb-control", { control: "gain", value: { key: "a", level: 6 }, phase: "preview", time: 5 }],
+    ["wb-control", { control: "gain", value: { key: "a", level: 10 }, phase: "commit", time: 6 }],
+  ]);
+});
+
+test("a snapshot during a drag keeps the slider and the hand's value, and redraws the rest", () => {
+  const { host, view, settle } = mount(GAIN);
+  view.snapshot({ gain: 2 });
+  const slider = input(host);
+  slider.value = "6";
+  view.input(slider, "preview", 1);
+  view.snapshot({ gain: 3 });
+  assert.equal(input(host), slider);
+  assert.equal(slider.value, "6");
+  assert.ok(line(host, "gain 3"));
+  // let go with no change (a drag out and back, a cancelled pointer): it shows the snapshot's value again
+  view.release();
+  settle();
+  assert.equal(slider.value, "3");
+});
+
+test("a focused slider keeps its value until the person leaves it", () => {
+  const { host, view, settle, doc } = mount(GAIN);
+  view.snapshot({ gain: 2 });
+  const slider = input(host);
+  /** @type {any} */ (doc).activeElement = slider;
+  slider.value = "6";
+  view.input(slider, "commit", 1);
+  settle();
+  view.snapshot({ gain: 4 });
+  assert.equal(slider.value, "6");
+  /** @type {any} */ (doc).activeElement = null;
+  view.focusout(slider);
+  settle();
+  assert.equal(slider.value, "4");
+});
+
+const TABS = (/** @type {any} */ s, /** @type {any} */ ui) => ui.col({},
+  s.note ? ui.text("a note") : null,
+  ui.tabs({ labels: ["errors", "warnings"], height: "fill", send: { param: "shown", value: "all" } },
+    ui.col({ key: "e", height: "fill", scroll: true }, ...Array.from({ length: 20 }, (_, i) => ui.text(`error ${i}`, { key: i }))),
+    ui.col({ key: "w" }, ui.text("one warning"))));
+
+test("a tab's press shows its child and sends nothing; the choice and each scroll position stay across snapshots", () => {
+  const { host, view, sent } = mount(TABS);
+  view.snapshot({});
+  const scrolling = all(host).find((e) => /overflow-y:auto/.test(css(e)));
+  scrolling.scrollTop = 40;
+  const hidden = (/** @type {string} */ text) => { let e = line(host, text); while (e && e !== host) { if (/visibility:hidden/.test(css(e))) return true; e = e.parentNode; } return false; };
+  assert.deepEqual([hidden("error 0"), hidden("one warning")], [false, true]);
+  view.click(line(host, "warnings"), 1);
+  view.snapshot({ note: true });
+  assert.deepEqual([hidden("error 0"), hidden("one warning")], [true, false]);
+  view.click(line(host, "errors"), 2);
+  assert.deepEqual([hidden("error 0"), hidden("one warning")], [false, true]);
+  assert.equal(all(host).find((e) => /overflow-y:auto/.test(css(e))), scrolling);
+  assert.equal(scrolling.scrollTop, 40);
+  assert.deepEqual(sent, []);
+});
+
+test("the bar follows the scrolling, and a press inside a scrolling box still reaches the box around it", () => {
+  const { host, view, sent } = mount((_, ui) => ui.col({ height: "fill", send: { param: "shown", value: "all" } },
+    ui.col({ height: "fill", scroll: true }, ...Array.from({ length: 20 }, (_, i) => ui.text(`line ${i}`, { key: i })))), { height: 100 });
+  view.snapshot({});
+  const box = all(host).find((e) => /overflow-y:auto/.test(css(e)));
+  const bar = box.childNodes.at(-1);
+  const top = () => Number(css(bar).match(/;top:([\d.]+)px$/)?.[1]);
+  assert.equal(top(), 0);
+  // all the way down (20 lines of 15 px in 100): the bar's foot is at the content's foot
+  box.scrollTop = 200;
+  view.scrolled(box);
+  assert.ok(Math.abs(top() - (300 - (100 * 100) / 300)) < 1e-9, String(top()));
+  view.click(line(host, "line 3"), 1);
+  assert.equal(sent.length, 1);
+});
+
+test("a snapshot that draws the same changes nothing", () => {
+  const { host, view, doc } = mount(TALLY);
+  view.snapshot({ state: { title: "Survey", found: 3 } });
+  const slot = host.childNodes[0];
+  const made = doc.created;
+  slot.setAttribute("style", "touched");
+  view.snapshot({ state: { title: "Survey", found: 3 } });
+  assert.equal(doc.created, made);
+  assert.equal(css(slot), "touched");
+});

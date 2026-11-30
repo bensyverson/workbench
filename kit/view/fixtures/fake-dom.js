@@ -1,4 +1,4 @@
-// A stand-in DOM for the patch's tests: only the members kit/view/patch.js uses. It lives beside test/, not in it,
+// A stand-in DOM for the patches' tests: only the members kit/view's patch.js and panel-patch.js use. It lives beside test/, not in it,
 // since every file under a test/ folder runs as a test.
 
 const XHTML = "http://www.w3.org/1999/xhtml";
@@ -20,6 +20,14 @@ export function fakeDocument() {
         get value() { return value; },
         set value(v) { el.writes++; value = String(v); },
         get type() { return attrs.get("type") ?? (tag === "input" ? "text" : tag); },
+        get min() { return attrs.get("min") ?? ""; },
+        get max() { return attrs.get("max") ?? ""; },
+        insertBefore(/** @type {any} */ c, /** @type {any} */ before) {
+          c.parentNode?.removeChild(c);
+          el.childNodes.splice(before ? el.childNodes.indexOf(before) : el.childNodes.length, 0, c);
+          c.parentNode = el;
+          return c;
+        },
         getAttributeNames: () => [...attrs.keys()],
         getAttribute: (/** @type {string} */ k) => attrs.get(k) ?? null,
         setAttribute: (/** @type {string} */ k, /** @type {string} */ v) => { attrs.set(k, String(v)); },
