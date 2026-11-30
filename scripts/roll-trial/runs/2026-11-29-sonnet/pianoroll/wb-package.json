@@ -1,0 +1,188 @@
+{
+  "name": "pianoroll",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "description": "A piano roll for a step sequencer: one pattern of notes, edited by hand, with a moving playhead.",
+  "entry": {
+    "dialect": "pianoroll.dialect.js",
+    "grammar": "pianoroll.grammar.js",
+    "ui": "pianoroll.ui.js",
+    "runtime": "pianoroll.runtime.js"
+  },
+  "modules": [
+    "grid.js"
+  ],
+  "examples": [
+    "examples/scale.js",
+    "examples/long.js"
+  ],
+  "tests": [
+    {
+      "name": "click-adds-then-removes",
+      "example": "examples/scale.js",
+      "inputs": [
+        {
+          "T": 0.1,
+          "in": "cell",
+          "value": {
+            "value": [
+              12.4,
+              59
+            ]
+          }
+        },
+        {
+          "T": 0.3,
+          "in": "cell",
+          "value": {
+            "value": [
+              12.9,
+              59
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "at": 0.05,
+          "state": {
+            "notes.length": 10
+          }
+        },
+        {
+          "at": 0.2,
+          "state": {
+            "notes.length": 11,
+            "notes[10]": {
+              "pitch": 59,
+              "start": 12,
+              "length": 1
+            }
+          }
+        },
+        {
+          "at": 0.4,
+          "state": {
+            "notes.length": 10
+          }
+        }
+      ]
+    },
+    {
+      "name": "stretch-added-and-written-notes",
+      "example": "examples/scale.js",
+      "inputs": [
+        {
+          "T": 0.1,
+          "in": "cell",
+          "value": {
+            "value": [
+              12,
+              59
+            ]
+          }
+        },
+        {
+          "T": 0.2,
+          "in": "stretch",
+          "value": {
+            "value": [
+              12,
+              59,
+              15
+            ]
+          }
+        },
+        {
+          "T": 0.3,
+          "in": "stretch",
+          "value": {
+            "value": [
+              12,
+              59,
+              99
+            ]
+          }
+        },
+        {
+          "T": 0.4,
+          "in": "stretch",
+          "value": {
+            "value": [
+              0,
+              48,
+              2
+            ]
+          }
+        },
+        {
+          "T": 0.5,
+          "in": "stretch",
+          "value": {
+            "value": [
+              0,
+              48,
+              20
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "at": 0.25,
+          "state": {
+            "notes[10].length": 3
+          }
+        },
+        {
+          "at": 0.35,
+          "state": {
+            "notes[10].length": 4
+          }
+        },
+        {
+          "at": 0.45,
+          "state": {
+            "notes[0].length": 2
+          }
+        },
+        {
+          "at": 0.55,
+          "state": {
+            "notes[0].length": 8
+          }
+        }
+      ]
+    },
+    {
+      "name": "playhead-moves-and-wraps",
+      "example": "examples/scale.js",
+      "inputs": [],
+      "expect": [
+        {
+          "at": 1,
+          "state": {
+            "playhead": 2
+          },
+          "within": 0.001
+        },
+        {
+          "at": 9,
+          "state": {
+            "playhead": 2
+          },
+          "within": 0.001
+        }
+      ]
+    }
+  ],
+  "files": {
+    "examples/long.js": "sha256-U+VMWJBRX0+4FzhQ8MLHa9qbpvgxOAkJl1xyRpItD+4=",
+    "examples/scale.js": "sha256-YMSxMp1OGzdxqhCesbUkqFSUr5XL5yCd7v7uzHsMLfU=",
+    "grid.js": "sha256-/d8k9tZJ1at0TCnc3UPnbds2JtMwfUMBlrhxzwonKmY=",
+    "pianoroll.dialect.js": "sha256-culPieYYLz3MMr6L1p4/cvY044wD9WRIMucK6cMdhzM=",
+    "pianoroll.grammar.js": "sha256-Vga/M0xpXfRJy8UYcAu85fbwh+3up6iU1ogYHjYBrAo=",
+    "pianoroll.runtime.js": "sha256-djCk81qu3n7KZrUqi8mmJJtDUzpFbTONZBRMi7RY0ME=",
+    "pianoroll.ui.js": "sha256-5QLgMAQnYEIvAGyCWhatFL39YHQHl+k2YCloT8VVtE0="
+  }
+}

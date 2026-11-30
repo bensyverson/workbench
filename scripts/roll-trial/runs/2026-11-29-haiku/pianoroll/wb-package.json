@@ -1,0 +1,121 @@
+{
+  "name": "pianoroll",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "description": "A piano roll for a step sequencer: a pattern of notes, edited by hand. It makes no sound.",
+  "entry": {
+    "dialect": "pianoroll.dialect.js",
+    "grammar": "pianoroll.grammar.js",
+    "ui": "pianoroll.ui.js",
+    "runtime": "pianoroll.runtime.js"
+  },
+  "modules": [
+    "grid.view.js"
+  ],
+  "examples": [
+    "examples/verse.js",
+    "examples/long.js"
+  ],
+  "tests": [
+    {
+      "name": "click-adds-and-removes",
+      "example": "examples/verse.js",
+      "inputs": [
+        {
+          "T": 0,
+          "in": "cell",
+          "value": {
+            "index": 8,
+            "on": true,
+            "velocity": 55
+          }
+        },
+        {
+          "T": 1,
+          "in": "cell",
+          "value": {
+            "index": 8,
+            "on": true,
+            "velocity": 55
+          }
+        }
+      ],
+      "expect": [
+        {
+          "at": 0.5,
+          "state": {
+            "notes.length": 3
+          }
+        },
+        {
+          "at": 1.5,
+          "state": {
+            "notes.length": 2
+          }
+        }
+      ]
+    },
+    {
+      "name": "handle-resizes-a-note",
+      "example": "examples/verse.js",
+      "inputs": [
+        {
+          "T": 0,
+          "in": "cell",
+          "value": {
+            "index": 8,
+            "on": true,
+            "velocity": 55
+          }
+        },
+        {
+          "T": 0.5,
+          "in": "handle",
+          "value": {
+            "index": 2,
+            "on": true,
+            "velocity": 3
+          }
+        }
+      ],
+      "expect": [
+        {
+          "at": 1,
+          "state": {
+            "notes[2].length": 3,
+            "notes[2].start": 8,
+            "notes[2].pitch": 55
+          }
+        }
+      ]
+    },
+    {
+      "name": "playhead-moves-and-wraps",
+      "example": "examples/verse.js",
+      "inputs": [],
+      "expect": [
+        {
+          "at": 2,
+          "state": {
+            "playhead": 4
+          }
+        },
+        {
+          "at": 8,
+          "state": {
+            "playhead": 0
+          }
+        }
+      ]
+    }
+  ],
+  "files": {
+    "examples/long.js": "sha256-1fVOFlI6uDw+KsdbjkTtgMxepVucWh04HtmpoLnGyBE=",
+    "examples/verse.js": "sha256-5KM9c7t/nMMLttxMoE+3y9Y8gzNkC0unlhf2Ff+JsaI=",
+    "grid.view.js": "sha256-f6m1cOmyXsQnQqfuVJFny0nvk+BqAzZQbZwIZheybnI=",
+    "pianoroll.dialect.js": "sha256-JttsoVeuuhClZ2ncK2wB0iqBoen/VQHI+0lmUtcUWZg=",
+    "pianoroll.grammar.js": "sha256-6GILAGC0u6ad1lVdAcEeTWPDotJI2A5LpSwxu+qRSr4=",
+    "pianoroll.runtime.js": "sha256-pO89nWKZC1Fj9hJ2J8kVZNtaAZ8M2IrFj2zbif96WdA=",
+    "pianoroll.ui.js": "sha256-2i2/VskIrl16eamnjQozz7MRtDvTfQmclTphGP3QW08="
+  }
+}
