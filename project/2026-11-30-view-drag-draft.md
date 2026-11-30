@@ -126,3 +126,19 @@ An unknown Control, or one that is not a `record` kind, is W005. Attributes that
 ### Left out
 
 Dragging between two views, scrolling while dragging near an edge, two-finger gestures, modifier keys, keyboard dragging, which half of a target the pointer is over.
+
+## What the second legs found, and the amendments
+
+Three more paper legs on the revised draft (board: Sonnet, difficulty 3; piano roll: Haiku, 4; stake map: Haiku, 3). With the `record` kind all three declared their drag's record and wrote it. Nothing ran their markup. These amendments are the integrator's calls and are **not yet dogfooded**; the build follows them, and legs run again on the built gesture.
+
+| Found | Legs | Amendment |
+|---|---|---|
+| Over no target nothing is sent, so a landing mark stays and a followed thing stops, while a release would cancel | board, map | With `wb-phase`, leaving every target sends one fourth phase, `"outside"`, carrying the last record sent; returning sends `preview` again |
+| What the target search looks at | map, board | It looks down through what is painted under the pointer, skipping the dragged thing: the first element with `wb-over` at or around each, in paint order. A card that must be a target of its own needs `wb-over` on a wrapper |
+| When `wb-at` is read | map | At the press, and kept for the drag |
+| A click and a drag on one element | board, roll | One element may have `wb-control` and `wb-drag`: a press and release in place sends the click's record, a drag the drag's. Both read the element's `wb-value`, so where they need different records, put the click on a child |
+| The phase and target fields' types | roll, map | The input declares them: the phase field an enum of the four words; a click on the same input leaves it to its default. The check reports a missing field or default |
+| `wb-at` was read as a pixel position | roll | Say in the docs, where `wb-point` is, that `wb-at` is a frame point, with the note-start case worked |
+| A preview that moves layout can oscillate | board | Docs: mark the landing place without moving targets |
+| Text selection and touch scrolling during a drag | board | The shell prevents selection and sets `touch-action` on drag handles |
+| `perFrame` for a `record` Control | board | No cap that drops: previews are at most one a frame, and records are carried in order |
