@@ -3549,3 +3549,6 @@
 {"v":1,"rep":"OddpJO","seq":3549,"ts":1796043864482,"actor":"replay","type":"released","task":"LFvLbI","data":{"was_claimed_by":"replay","was_expires_at":1796053705}}
 {"v":1,"rep":"OddpJO","seq":3550,"ts":1796043864548,"actor":"replay","type":"released","task":"rORBjT","data":{"was_claimed_by":"replay","was_expires_at":1796053705}}
 {"v":1,"rep":"OddpJO","seq":3551,"ts":1796043864605,"actor":"replay","type":"released","task":"fweVro","data":{"was_claimed_by":"replay","was_expires_at":1796053705}}
+{"v":1,"rep":"OddpJO","seq":3552,"ts":1796043994863,"actor":"claude","type":"done","task":"LFvLbI","data":{"note":"Fixed; see the commit.","cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":3553,"ts":1796043994864,"actor":"claude","type":"done","task":"rORBjT","data":{"note":"Fixed; see the commit.","cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":3554,"ts":1796043994865,"actor":"claude","type":"done","task":"fweVro","data":{"note":"Fixed; see the commit.","cascade":false,"was_status":"available"}}
