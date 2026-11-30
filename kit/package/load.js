@@ -8,6 +8,7 @@
 import { isDialect } from "../define/dialect.js";
 import { isUI } from "../define/ui.js";
 import { isRuntime } from "../define/runtime.js";
+import { register } from "../define/registry.js";
 import { KIT_VERSION } from "../define/version.js";
 import { checkPackage } from "./check.js";
 import { diag } from "./codes.js";
@@ -67,6 +68,8 @@ export async function loadPackage(files, { importModule, kitVersion = KIT_VERSIO
   const read = !diagnostics.length && dialect ? checkData(dialect, manifest, files) : { data: {}, diagnostics: [] };
   diagnostics.push(...read.diagnostics);
   if (diagnostics.length) return out;
+  // a workbench's composed record says which version of each package it was made with
+  if (grammar) register(grammar.lower, { version: manifest.version });
   return { ...out, content: await contentKey(manifest.files, /** @type {string} */ (textOf(files[MANIFEST_PATH]))), dialect, grammar, ui: ui ?? null, runtime: runtime ?? null, examples: manifest.examples ?? [], refusals: manifest.refusals ?? [], tests: manifest.tests ?? [], foreign: manifest.foreign ?? [], data: read.data };
 }
 

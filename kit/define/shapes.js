@@ -4,7 +4,8 @@
 import { TAG, tagged, isPlainObject, describe } from "./tags.js";
 import { parseLambda } from "../parse/index.js";
 import { an } from "./codes.js";
-import { matchHandle } from "./match-handle.js";
+import { matchHandle, HANDLE_TEXT } from "./match-handle.js";
+import { isHandle } from "./handles.js";
 import { programOf, describeValue, isKitValue } from "./programs.js";
 import { spelled, VALUE_CEILING } from "./spelled.js";
 import { DEPTH_CEILING, NESTING_CEILING, limitOf, askSteps, stands, carry } from "./shape-memo.js";
@@ -349,6 +350,9 @@ export function matchShape(shape, v, path, out, key, env = envOf()) {
         // A function can only have meant a lambda branch: keep that branch's B007 and its detail.
         const lambdaTries = typeof v === "function" ? tries.filter((t) => refusals(t.o).some((e) => e.code === "B007")) : [];
         if (lambdaTries.length === 1) { out.errors.push(...lambdaTries[0].o.errors); return v; }
+        // A handle, or text that reads as one, meant the form that takes a handle, where one form alone does.
+        const meant = isHandle(v) || (typeof v === "string" && HANDLE_TEXT.test(v)) ? tries.filter((_, i) => tagged(s.of[i])?.[TAG] === "handle") : [];
+        if (meant.length === 1) { out.errors.push(refusals(meant[0].o)[0]); return v; }
         // Name the nearest form only when it is the unique best; on a tie list the forms (a few, shortened). A form
         // of another kind than the value (an object's, where a number stands) is the nearest only when every form is.
         const offKind = (/** @type {(typeof tries)[number]} */ t) => refusals(t.o).some((e) => e.kind && e.path.length === path.length);
@@ -367,7 +371,7 @@ export function matchShape(shape, v, path, out, key, env = envOf()) {
         const shown = s.of.map((alt) => describeShape(alt)).map((text) => (text.length > FORM_WIDTH ? `${text.slice(0, FORM_WIDTH - 1)}…` : text));
         return fail(`fits none of its ${s.of.length} forms: ${shown.join(" | ")}`, "", tries.every(offKind) ? { kind: true } : {});
       }
-      case "enum": return /** @type {unknown[]} */ (s.values).includes(v) ? v : fail(`expected one of ${/** @type {unknown[]} */ (s.values).map((x) => JSON.stringify(x)).join(", ")}, got ${describeValue(v)}`);
+      case "enum": return /** @type {unknown[]} */ (s.values).includes(v) ? v : fail(`expected one of ${/** @type {unknown[]} */ (s.values).map((x) => JSON.stringify(x)).join(", ")}, got ${describeValue(v)}`, "", v !== null && typeof v === "object" ? { kind: true } : {});
       case "recordOf": {
         if (!isPlainObject(v) || isKitValue(v)) return fail(`expected an object, got ${describeValue(v)}`, "", { kind: true });
         return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, matchShape(s.of, x, [...path, k], out, k, env)]));

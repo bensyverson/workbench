@@ -4,7 +4,7 @@
 
 import { validateGrammar, KIT_METHODS, PROBES as PROBE_LIST, OBJECT_PROBES, scopedNamespaces, usedNamespaces, useTips, heldNamespaces } from "./validate-grammar.js";
 import { PROGRAM, programOf as behind, programsView, StrictRead } from "./programs.js";
-import { analyzeHeld, noteReads } from "./held.js";
+import { analyzeHeld, noteReads, attachKept } from "./held.js";
 import { readDiagnostics } from "./handle-reads.js";
 import { nodesOf, placeIn, judgeUses } from "./tree.js";
 import { refuse, isDialect } from "./dialect.js";
@@ -222,6 +222,8 @@ class Program {
      * @type {Array<{ inst: Instance, call: Call, at: CallSite, args: unknown[], record: Record<string, unknown> }>}
      */
     this.waiting = [];
+    /** What a check kept beside the record (held.js's keepBeside), in this analysis. @type {unknown} */
+    this.kept = undefined;
   }
 
   /** How this Program's code hands a Program over: each slot of its Grammar that takes one, as its call is written. @returns {string[]} */
@@ -643,7 +645,7 @@ class Program {
       /** As `error`: reported with the errors, and stopping nothing. */
       warn: says("warning"),
     };
-    noteReads(ctx, () => self.visible(call));
+    noteReads(ctx, () => self.visible(call), self);
     return { ctx, over: () => { over = true; } };
   }
 
@@ -677,6 +679,7 @@ class Program {
     const failed = new Set();
     const mine = { failed: false, units: /** @type {Array<{ name: string, kind: "fn" | "const", src: string }>} */ ([]) };
     seen.set(this, null);
+    this.kept = undefined;
     try {
       for (const [n, h] of this.held) {
         if (!seen.has(h.program)) theirs.push(...analyzeHeld(h.program, options, seen));
@@ -730,6 +733,7 @@ class Program {
     const record = this.record();
     // first, so a Program constant may read a top-level one (a constant sees only those before it)
     if (units.length) record.units = [...units, .../** @type {unknown[]} */ (record.units ?? [])];
+    attachKept(record, this.kept);
     return record;
   }
 

@@ -133,6 +133,8 @@ A message that cites another call's line ("already wired (line 16)") reads it fr
 | S301 | kit/define's (below); its number is kept, since frozen records print it |
 | "pass the loaded packages" in S111's and a view's fix | gone: a package that loaded has registered its UI |
 
+> **Built 2026-11-30, leaves `sl6gRr` and `47vjUj`** ([kit/workbench](../kit/workbench/README.md) is now the reference). Where the build differs from this page: a malformed edge's key or word is B004 by the shape, so S257 keeps a zero scale, a wrong axis count, other dims and one part; `.wireEach` twice for one family stays S102; a part named like a generated view is S102 too, since the record could not tell the two apart in the tree; a part with no views placed inside a tree is S405; the check sizes queues with the default catch-up cap, since a build takes no options for one; `kit/define`'s `oneOf` says one form's error outright for text where a handle goes and for an object beside a list of words.
+
 **S102 stays** for what needs a part's declarations or is the language's own: the workbench's name (lowercase letters, digits and `-`: it is an address, row 4), `overflow` on a value wire, any option on a param wire, a part named `page`. Everything else keeps its number and meaning: S112 to S121, S123, S201 to S208, S251 to S257, and stage 2's new member codes.
 
 **When Ben would pick another.** New numbers for the narrowed S102, S111 and S405 if a code should never change meaning; I recommend keeping them, since each narrows and none moves.

@@ -66,16 +66,53 @@ export function analyzeHeld(program, options, seen) {
 }
 
 /**
- * One held Program as the kit reads it: its record as built (the one `run` gives under its name), and what its
- * builder's defineUI and defineRuntime registered, null where its package called neither.
- * @typedef {{ record: Record<string, any>, ui: T.UI | null, runtime: Runtime | null }} KitHeld
+ * One held Program as the kit reads it: its record as built (the one `run` gives under its name), what its builder's
+ * defineUI and defineRuntime registered (null where its package called neither), and its package's version when a host
+ * loaded it with loadPackage.
+ * @typedef {{ record: Record<string, any>, ui: T.UI | null, runtime: Runtime | null, version?: string }} KitHeld
  */
 
-/** The Programs each check's `ctx` may read (grammar.js notes them). @type {WeakMap<object, () => any[]>} */
+/** Of each check's `ctx`: the Programs it may read, and the Program the check is of. @type {WeakMap<object, { programs: () => any[], owner: any }>} */
 const READS = new WeakMap();
+/** What a Program's checks kept, beside each record built of it. @type {WeakMap<object, unknown>} */
+const BESIDE = new WeakMap();
 
-/** @param {object} ctx  a check's @param {() => any[]} programs  the Programs `ctx.programs` shows that check */
-export const noteReads = (ctx, programs) => { READS.set(ctx, programs); };
+/**
+ * grammar.js notes each check's `ctx`.
+ * @param {object} ctx  a check's @param {() => any[]} programs  the Programs `ctx.programs` shows that check @param {object} owner  the Program checked
+ */
+export const noteReads = (ctx, programs, owner) => { READS.set(ctx, { programs, owner }); };
+
+/** @param {object} ctx @param {string} who */
+function of(ctx, who) {
+  const noted = READS.get(ctx);
+  if (!noted) throw new TypeError(`${who}: ctx is what a Grammar's check was handed`);
+  return noted;
+}
+
+/**
+ * Keeps a value beside the record that is built of the Program this check is of, for keptBeside: what a check worked
+ * out and a host reads, since the record itself is what the Program's code said. The latest call of one build wins.
+ * @param {object} ctx  a check's `ctx` @param {unknown} value
+ */
+export const keepBeside = (ctx, value) => { of(ctx, "keepBeside(ctx, value)").owner.kept = value; };
+
+/** What a check kept beside a built record, or undefined. @param {object} record  what `run` or `.build()` gave @returns {unknown} */
+export const keptBeside = (record) => BESIDE.get(record);
+
+/** grammar.js attaches what the checks kept to a record it builds. @param {object} record @param {unknown} value */
+export const attachKept = (record, value) => { if (value !== undefined) BESIDE.set(record, value); };
+
+/**
+ * Whether the Program that the held Program `part` holds as `name` is itself one `ctx.programs` shows (the same
+ * value, not another of that name): what a member of a `to` family names.
+ * @param {object} ctx @param {string} part @param {string} name
+ */
+export function holdsSame(ctx, part, name) {
+  const programs = of(ctx, "holdsSame(ctx, part, name)").programs();
+  const program = programs.find((p) => p.heldName() === part)?.held.get(name)?.program;
+  return program !== undefined && programs.includes(program);
+}
 
 /**
  * Each Program a check may read, by name, as the kit alone reads it: the same Programs as `ctx.programs`.
@@ -83,8 +120,7 @@ export const noteReads = (ctx, programs) => { READS.set(ctx, programs); };
  * @returns {Record<string, KitHeld>}
  */
 export function held(ctx) {
-  const programs = READS.get(ctx);
-  if (!programs) throw new TypeError("held(ctx): ctx is what a Grammar's check was handed");
+  const { programs } = of(ctx, "held(ctx)");
   /** @type {Record<string, KitHeld>} */
   const out = {};
   for (const p of programs()) {

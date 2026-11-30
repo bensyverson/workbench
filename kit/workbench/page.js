@@ -1,0 +1,143 @@
+// The page: a word of the workbench language, and the part the composed record lists for it. `page.out.<control>` is
+// plain data, `{ control: "<control>" }`, taken where a wire's producer goes; the workbench check judges the name
+// against the Controls the parts' UIs declare (the kit knows no Control of its own). A wire from it adds the page to
+// the composed record's parts. The page has no step: kit/run delivers a page input in the log (a `control` input
+// addressed to the part "page") to every wire from that Control at the input's own stamp. For queue sizing (S116) it
+// counts as a frame part that sends each Control's `perFrame` records a display frame (`pageRuntimeFor`).
+
+import { PAGE_NAME } from "../define/page-name.js";
+import { parseSeam } from "../seam/index.js";
+import { keyCodesOf } from "../define/ui/controls.js";
+
+/** The page part's name and its Dialect's. */
+export const PAGE = PAGE_NAME;
+
+/**
+ * Whether a composed part is the built-in page. No author's Dialect takes the name (kit/define's D007, a manifest's
+ * K002), and the workbench check refuses a part of that name (S102).
+ * @param {{ name: string, dialect: string }} part
+ */
+export const isPagePart = (part) => part.name === PAGE && part.dialect === PAGE;
+
+/** The names a runtime or a test library probes on any object: they name no Control. */
+const PROBED = new Set(["then", "toJSON", "constructor", "valueOf", "toString"]);
+
+/** The page, as a workbench file names it: `page.out.<control>`, which is `{ control: "<control>" }`. */
+export const page = Object.freeze({
+  out: /** @type {Record<string, { readonly control: string }>} */ (new Proxy(Object.create(null), {
+    get: (_, prop) => (typeof prop === "symbol" || PROBED.has(prop) ? undefined : Object.freeze({ control: prop })),
+    set: () => false,
+  })),
+});
+
+/**
+ * One Control as the composed page records it: what kit/run checks a page input against (its seam), how its records
+ * fold (state) or carry over (delta), and what a host builds its forms and key maps from (its declaration, with no
+ * functions, so the record stays data). A scoped Control (keyed, or with `to`) names the part that owns it and its
+ * declared name there (`part`, `control`); its page name is `<part>.<control>`.
+ * @typedef {{ kind: string, seam: string, records: "state" | "delta", perFrame: number, latency?: string, keyed?: true, part?: string, control?: string, decl: Record<string, any> }} PageControl
+ */
+
+/**
+ * The page Control `page.out.<name>` names when it feeds `consumer`: the consumer's own scoped Control of that name
+ * when it declares one (its own wins over a shared Control of the name, which then reaches only the parts that share
+ * it), else the name itself (a shared Control, or a scoped one spelled out as `page.out["<part>.<control>"]`), else
+ * null.
+ * @param {Record<string, PageControl>} controls @param {string} name @param {string | null} consumer  the part the wire feeds
+ */
+export function pageControlFor(controls, name, consumer) {
+  if (consumer !== null) {
+    const own = scopedName(consumer, name);
+    if (Object.hasOwn(controls, own) && controls[own].control === name) return own;
+  }
+  return Object.hasOwn(controls, name) ? name : null;
+}
+
+/** The scoped Controls declared under one name, by page name. @param {Record<string, PageControl>} controls @param {string} name */
+export const scopedOf = (controls, name) => Object.keys(controls).filter((k) => controls[k].control === name);
+
+/** A declaration as plain data: its functions (an `each`) left out. @param {unknown} decl */
+const dataOf = (decl) => JSON.parse(JSON.stringify(decl, (_k, v) => (typeof v === "function" ? undefined : v)));
+
+/**
+ * The page's runtime, for queue sizing only (kit/run never steps the page): a frame part that sends each Control's
+ * perFrame records a display frame.
+ * @param {Record<string, { perFrame: number }>} controls
+ */
+export const pageRuntimeFor = (controls) => /** @type {any} */ ({
+  dialect: { name: PAGE },
+  clock: () => ({ frame: true }),
+  events: { out: Object.fromEntries(Object.entries(controls).map(([n, c]) => [n, c.perFrame])), in: {} },
+});
+
+/**
+ * Whether a declared Control belongs to its part (Ben's ruling of 2026-11-27, leaf ZNpW0f): a keyed one (`each`),
+ * whose instances come from its own part's record, and one with `to`, whose target is an address in its own part's
+ * Program. Either one means something only for the part that declares it, so two instances of one package each keep
+ * theirs. Any other Control is shared by name across the workbench.
+ * @param {{ each?: unknown, to?: unknown }} decl
+ */
+export const isScoped = (decl) => decl.each !== undefined || decl.to !== undefined;
+
+/** A part's own Control's name on the page: `<part>.<control>`. @param {string} part @param {string} control */
+export const scopedName = (part, control) => `${part}.${control}`;
+
+/**
+ * The page's Controls from the parts' UIs: each Control with an Event input, with the parts that declare it. A scoped
+ * Control (`isScoped`) is its part's alone, named `<part>.<control>`, and never clashes. A shared one is named by its
+ * declared name, and two parts' shared Controls of one name are one Control only when both declarations are equal
+ * data; any other pair is a clash (S119). Keys two different Controls bind are S121's.
+ * @param {Array<{ name: string, dialectName: string, ui: any }>} parts  the parts with a UI, in the order of their `.part` calls
+ */
+export function pageControls(parts) {
+  /** @type {Record<string, PageControl & { parts: Array<{ part: string, input: string }> }>} */
+  const controls = {};
+  /** @type {Array<{ name: string, first: { part: string, dialect: string, decl: unknown }, second: { part: string, dialect: string, decl: unknown } }>} */
+  const clashes = [];
+  /** @type {Map<string, { part: string, dialect: string, decl: unknown }>} */
+  const firstBy = new Map();
+  for (const p of parts) {
+    for (const [n, c] of Object.entries(/** @type {Record<string, any>} */ (p.ui.controls ?? {}))) {
+      if (c.local) continue;
+      const decl = dataOf(c.decl);
+      const scoped = isScoped(c.decl);
+      const key = scoped ? scopedName(p.name, n) : n;
+      const had = controls[key];
+      if (had) {
+        const first = /** @type {{ part: string, dialect: string, decl: unknown }} */ (firstBy.get(key));
+        if (JSON.stringify(canonical(decl)) !== JSON.stringify(canonical(had.decl))) { clashes.push({ name: n, first, second: { part: p.name, dialect: p.dialectName, decl } }); continue; }
+        had.parts.push({ part: p.name, input: n });
+        continue;
+      }
+      firstBy.set(key, { part: p.name, dialect: p.dialectName, decl });
+      controls[key] = /** @type {any} */ ({ kind: c.kind, seam: c.seam, records: c.records, perFrame: c.perFrame, ...(c.latency ? { latency: c.latency } : {}), ...(c.keyed ? { keyed: true } : {}), ...(scoped ? { part: p.name, control: n } : {}), decl, parts: [{ part: p.name, input: n }] });
+    }
+  }
+  /** @type {Array<{ code: string, controls: string[] }>} */
+  const sharedKeys = [];
+  /** @type {Map<string, string>} */
+  const byCode = new Map();
+  for (const [n, c] of Object.entries(controls)) {
+    for (const { code } of keyCodesOf(c.decl)) {
+      const owner = byCode.get(code);
+      if (owner === undefined) byCode.set(code, n);
+      else if (owner !== n && !sharedKeys.some((s) => s.code === code && s.controls.includes(n))) sharedKeys.push({ code, controls: [owner, n] });
+    }
+  }
+  return { controls, clashes, sharedKeys };
+}
+
+/** A value with its object keys sorted, for a canonical comparison. @param {unknown} v @returns {unknown} */
+function canonical(v) {
+  if (Array.isArray(v)) return v.map(canonical);
+  if (v !== null && typeof v === "object") return Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonical(/** @type {any} */ (v)[k])]));
+  return v;
+}
+
+/**
+ * The page's outputs as ports: one Event output per Control.
+ * @param {Record<string, PageControl>} controls
+ */
+export function pagePorts(controls) {
+  return Object.fromEntries(Object.entries(controls).map(([n, c]) => [n, { name: n, seam: /** @type {any} */ (parseSeam(c.seam)).type, seamText: c.seam }]));
+}

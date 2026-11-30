@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defineDialect, defineGrammar, defineUI, exact, struct, list } from "../../define/index.js";
 import { loadPackage, hashText, contentKey } from "../index.js";
+import { registeredFor } from "../../define/registry.js";
 
 /** A one-state Dialect, its Grammar, and a UI, as a package would define them. */
 function defs(name) {
@@ -67,6 +68,14 @@ test("the content key covers the files and the manifest text: the same package g
   const f = await files();
   const { files: hashes } = JSON.parse(f["wb-package.json"]);
   assert.equal(a.content, await contentKey(hashes, f["wb-package.json"]));
+});
+
+test("a loaded package registers its version with its builder, which the kit's own checks read", async () => {
+  const own = defs("alpha");
+  const modules = { ...MODULES, "alpha.dialect.js": { d: own.dialect }, "alpha.grammar.js": { g: own.grammar }, "alpha.ui.js": { u: own.ui } };
+  assert.equal(registeredFor(own.grammar.lower).version, undefined);
+  assert.deepEqual((await load(await files({ version: "2.0.1" }), modules)).diagnostics, []);
+  assert.equal(registeredFor(own.grammar.lower).version, "2.0.1");
 });
 
 test("refusals come back as the manifest wrote them", async () => {

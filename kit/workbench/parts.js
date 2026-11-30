@@ -1,0 +1,168 @@
+// The parts of a workbench as its check reads them: each held Program as plain data, from `ctx.programs` (what a
+// language offers another) and the kit-only read (what only the run needs); and a handle, as the record keeps it, read
+// as the end of a wire or an edge. The kit's own diagnostics have judged a handle that names nothing already (B003,
+// B004), so such an end is null here and nothing more is said of it.
+
+import { held, holdsSame } from "../define/held.js";
+import { isKitValue } from "../define/programs.js";
+import { paramSeam } from "../define/handles.js";
+import { isPlainObject } from "../define/tags.js";
+import { didYouMean } from "../define/codes.js";
+import { GENERATED_VIEWS } from "../define/ui/layout.js";
+import { parseSeam } from "../seam/index.js";
+import { inputName, portName } from "./members.js";
+import { PAGE, pageControlFor, scopedOf, pagePorts } from "./page.js";
+import { atPart } from "./report.js";
+
+/** @import { Seam } from "../seam/seam.js" */
+/** @import { Box, Edge } from "../seam/frames.js" */
+/** @import { Runtime } from "../define/runtime.js" */
+/** @import { Report, At, Sides } from "./report.js" */
+/** @import { Side } from "./types.js" */
+
+/** @typedef {{ name: string, seam: Seam, seamText: string, required?: boolean, default?: unknown, delivery?: any, declared?: true, of?: { port: string, member: string }, to?: import("./members.js").To }} Port */
+/** @typedef {{ family: "each" | "to", members: Record<string, { to?: import("./members.js").To }> }} Family */
+/**
+ * One part: `ports` holds the Dialect's ports and one port per family member, `<port>.<member>`.
+ * @typedef {{ name: string, dialectName: string, version?: string, record: Record<string, any>, ui: any, runtime: Runtime | null, ports: { in: Record<string, Port>, out: Record<string, Port> }, families: { in: Record<string, Family>, out: Record<string, Family> }, frames: Record<string, { dims: number }>, extents: Record<string, Box>, edges: Array<{ from: string, to: string, edge: Edge }>, params: Record<string, unknown>, at: At | undefined }} Part
+ */
+/** A wire's or an edge's end: its part, side and name (a family member's is `<port>.<member>`), and how messages write it. @typedef {{ part: Part, side: "out" | "in" | "param" | "frame", name: string, of?: { port: string, member: string }, text: string }} End */
+
+/** A plain copy of what a check was handed: a read by a name that is not there is refused there, and not here. @param {any} v @returns {any} */
+function plain(v) {
+  if (Array.isArray(v)) return v.map(plain);
+  if (v === null || typeof v !== "object") return v;
+  return Object.fromEntries(Object.keys(v).map((k) => [k, plain(v[k])]));
+}
+
+/** One side's ports and families, a family's members as ports of their own. @param {Record<string, any>} side */
+function sideOf(side) {
+  /** @type {Record<string, Port>} */
+  const ports = {};
+  /** @type {Record<string, Family>} */
+  const families = {};
+  const port = (/** @type {string} */ name, /** @type {any} */ p, /** @type {Record<string, unknown>} */ more = {}) => {
+    const parsed = /** @type {{ ok: true, type: Seam }} */ (parseSeam(p.seam));
+    ports[name] = /** @type {Port} */ ({ name, seam: parsed.type, seamText: p.seam, ...("required" in p ? { required: p.required } : {}), ...("default" in p ? { default: p.default } : {}), ...("delivery" in p ? { delivery: p.delivery } : {}), ...("value" in p ? { declared: true } : {}), ...more });
+  };
+  for (const [n, p] of Object.entries(side)) {
+    if (!("members" in p)) { port(n, p); continue; }
+    families[n] = { family: p.family, members: Object.fromEntries(Object.entries(p.members).map(([m, x]) => [m, /** @type {any} */ (x).to ? { to: /** @type {any} */ (x).to } : {}])) };
+    for (const [m, x] of Object.entries(p.members)) port(portName(n, m), x, { of: { port: n, member: m }, ...(families[n].members[m]) });
+  }
+  return { ports, families };
+}
+
+/**
+ * Every part, by name, in the order of the `.part` calls. A part named `page` is refused (S102) and left out.
+ * @param {Record<string, any>} record  the workbench's @param {any} ctx @param {Report} report
+ * @returns {Map<string, Part>}
+ */
+export function readParts(record, ctx, report) {
+  const offered = ctx.programs;
+  const kit = held(ctx);
+  /** @type {Map<string, Part>} */
+  const parts = new Map();
+  for (const name of Object.keys(record.part ?? {})) {
+    if (!Object.hasOwn(kit, name)) continue;
+    if (name === PAGE) { report.error(atPart(name), "S102", `.part(${name}): '${PAGE}' is the built-in page's name (page.out.<control>), so no part takes it`, `rename the Program: ${record.part[name].dialect}("<name>")`); continue; }
+    if (GENERATED_VIEWS.includes(name)) { report.error(atPart(name), "S102", `.part(${name}): '${name}' is a generated view's name in the page tree, so a part of that name could not be told from it`, `rename the Program: ${record.part[name].dialect}("<name>")`); continue; }
+    const p = plain(offered[name]);
+    const mine = kit[name];
+    const ins = sideOf(p.in), outs = sideOf(p.out);
+    parts.set(name, {
+      name, dialectName: p.dialect, ...(mine.version ? { version: mine.version } : {}), record: mine.record, ui: mine.ui, runtime: mine.runtime,
+      ports: { in: ins.ports, out: outs.ports }, families: { in: ins.families, out: outs.families },
+      frames: Object.fromEntries(Object.entries(p.frame).map(([n, f]) => [n, { dims: /** @type {any} */ (f).dims }])),
+      extents: Object.fromEntries(Object.entries(p.frame).flatMap(([n, f]) => ("extent" in /** @type {any} */ (f) ? [[n, /** @type {any} */ (f).extent]] : []))),
+      edges: p.edges.map((/** @type {any} */ e) => ({ from: e.from, to: e.to, edge: { scale: e.scale, offset: e.offset } })),
+      params: p.param, at: atPart(name),
+    });
+  }
+  return parts;
+}
+
+/** The page as a part, with the Controls the parts declare as its outputs. @param {Record<string, any>} controls @returns {Part & { controls: Record<string, any> }} */
+export const pagePart = (controls) => ({
+  name: PAGE, dialectName: PAGE, record: { name: PAGE }, ui: null, runtime: null, controls,
+  ports: { in: {}, out: /** @type {any} */ (pagePorts(controls)) }, families: { in: {}, out: {} }, frames: {}, extents: {}, edges: [], params: {}, at: undefined,
+});
+
+/** A part's side of a diagnostic, with no port. @param {Part} p @returns {Side} */
+export const partSide = (p) => ({ part: p.name, dialect: p.dialectName, ...(p.version ? { version: p.version } : {}) });
+
+/** An end's side of a diagnostic. @param {End} e @returns {Side} */
+export function sideOfEnd(e) {
+  const p = partSide(e.part);
+  if (e.side === "frame") return { ...p, frame: e.name, dims: e.part.frames[e.name].dims };
+  const seam = e.side === "param" ? paramSeam(e.part.params[e.name]) : e.part.ports[e.side][e.name].seamText;
+  return { ...p, port: `${e.side}.${e.name}`, ...(seam ? { seam } : {}) };
+}
+
+/** A handle as the record keeps it: `{ part, side, name, member?, family? }`; null for anything else. @param {unknown} v @returns {{ part: string, side: string, name: string, member?: string, family?: boolean } | null} */
+export const handleForm = (v) => (!isKitValue(v) && isPlainObject(v) && typeof v.part === "string" && typeof v.side === "string" && typeof v.name === "string" ? /** @type {any} */ (v) : null);
+
+/** A page Control as a wire's producer names it, `{ control }`; null for anything else. @param {unknown} v @returns {string | null} */
+export const controlForm = (v) => (!isKitValue(v) && isPlainObject(v) && typeof v.control === "string" && Object.keys(v).length === 1 ? v.control : null);
+
+/** A handle form as messages write it. @param {{ part: string, side: string, name: string, member?: string }} h */
+export const formText = (h) => `${h.part}.${h.side}.${h.name}${h.member !== undefined ? `.${h.member}` : ""}`;
+
+/**
+ * What reads the ends of a workbench's calls.
+ * @param {Map<string, Part>} parts @param {Record<string, any>} controls  the page's @param {any} ctx @param {Report} report
+ */
+export function createEnds(parts, controls, ctx, report) {
+  const page = pagePart(controls);
+
+  /**
+   * The end a handle form names among the side `want`, or null: nothing of it to judge, since the kit said it already,
+   * or after a diagnostic of this one.
+   * @param {unknown} v @param {string[]} want @param {At} at @param {string} call
+   * @returns {End | null}
+   */
+  function end(v, want, at, call) {
+    const h = handleForm(v);
+    const p = h && parts.get(h.part);
+    if (!h || !p || h.family || !want.includes(h.side)) return null;
+    const side = /** @type {End["side"]} */ (h.side);
+    const name = h.member !== undefined ? portName(h.name, h.member) : h.name;
+    const has = side === "frame" ? p.frames : side === "param" ? p.params : p.ports[side];
+    if (!Object.hasOwn(has, name)) return null;
+    const of = h.member !== undefined ? { port: h.name, member: h.member } : undefined;
+    const to = of && /** @type {Port} */ (/** @type {any} */ (has)[name]).to;
+    if (to && !holdsSame(ctx, p.name, to.part)) {
+      const twin = parts.has(to.part);
+      report.error(at, "B003", `${call}: ${formText(h)} names ${to.part}.in.${inputName(to)}, and '${to.part}' is not a part of this workbench${twin ? ` (the part of that name is another Program than the one '${p.name}' holds)` : ""}: every Program a member names is a part`, twin ? `hand .part and '${p.name}' the same Program: .part(${to.part}) with the value '${p.name}' was given` : `add the Program '${p.name}' holds: .part(${to.part})`);
+      return null;
+    }
+    return { part: p, side, name, ...(of ? { of } : {}), text: formText(h) };
+  }
+
+  /**
+   * A wire's producer: an output, or a page Control. `page.out.<control>` into a part that declares that Control scoped
+   * (keyed, or with `to`) is that part's own, so one workbench that plays one instance plays two.
+   * @param {unknown} v @param {string | null} consumer  the part the wire feeds @param {At} at @param {string} call
+   * @returns {End | null}
+   */
+  function producer(v, consumer, at, call) {
+    const control = controlForm(v);
+    if (control === null) return end(v, ["out"], at, call);
+    const n = pageControlFor(controls, control, consumer);
+    if (n !== null) return { part: page, side: "out", name: n, text: `${PAGE}.out.${n}` };
+    const scoped = scopedOf(controls, control);
+    if (scoped.length) {
+      report.error(at, "S111", `${call}: the page has no Control '${control}' for this wire: ${scoped.map((s) => `'${s}'`).join(" and ")} ${scoped.length === 1 ? "is" : "are"} each one part's own (keyed, or with to), and page.out.${control} names one only in a wire into the part that declares it`, `wire the part's own by its page name: ${scoped.map((s) => `page.out[${JSON.stringify(s)}]`).join(" or ")}`);
+      return null;
+    }
+    const has = Object.keys(controls);
+    const declare = `declare it in the UI of a part's package: controls: { ${control}: { kind: <kind> } }`;
+    report.error(at, "S111", `${call}: the page has no Control '${control}'.${didYouMean(control, has)} Its Controls: ${has.length ? has.join(", ") : "none"}`, has.length ? `use one of: ${has.map((n) => `page.out.${n}`).join(", ")}, or ${declare}` : declare);
+    return null;
+  }
+
+  /** The sides of a diagnostic about two ends, as far as they are known. @param {End | null} a @param {End | null} b @returns {Sides} */
+  const sides = (a, b) => ({ ...(a ? { from: sideOfEnd(a) } : {}), ...(b ? { to: sideOfEnd(b) } : {}) });
+
+  return { end, producer, sides, page };
+}

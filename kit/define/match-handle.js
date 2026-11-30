@@ -7,7 +7,7 @@ import { isPlainObject } from "./tags.js";
 import { an } from "./codes.js";
 
 /** Text that reads as a handle, which a call wrote in quotes. */
-const HANDLE_TEXT = /^[A-Za-z_$][\w$]*\.(out|in|frame|param|view)(\.[A-Za-z_$][\w$]*)+$/;
+export const HANDLE_TEXT = /^[A-Za-z_$][\w$]*\.(out|in|frame|param|view)(\.[A-Za-z_$][\w$]*)+$/;
 
 /**
  * A record form read again: `{ part, side, name }`, with `member` for one member of a family, or `family: true`.
