@@ -1,7 +1,7 @@
 // What makes "if this input were put in force now, would the run take it?" answerable (the judging-an-edit design,
 // project/2026-11-29-judging-an-edit-draft.md). A run is *settled* for an at-once stamp when no logged input stamped at
-// or before it waits and no instant comes before it. The scheduler settles itself where it can (after step's instant,
-// and before inputNow logs an input the judge takes); a question of a run that is not settled answers on a fork: the
+// or before it waits and no instant comes before it. The scheduler settles itself where it can (after step's instant;
+// inputNow runs up to the stamp before it logs an input the judge takes); a question of a run that is not settled answers on a fork: the
 // run settles, answers, and is put back as it was. There is one apply path and one restore: a fork takes a checkpoint
 // and restores it as a rewind does, then puts back what a rewind changes on purpose (the log, run.T, the checkpoints,
 // the next-instant scan) and the Kernel globals exactly. What it applied was applied apart from the judge's kept
@@ -57,20 +57,37 @@ export function createSettler({ s, at, parts, inputs, scan, checkpoints, judge, 
   }
 
   /**
-   * Moves the run as far toward the at-once stamp `S` as an input logged there leaves it before that input applies:
-   * every instant before `S` run, and every logged input that comes before one stamped `S` applied. The instant at `S`
-   * itself is not run: the input applies inside it, before its steps. `S` is where run.inputNow takes the run next.
+   * Runs every instant before the stamp `S` and applies every input stamped before it, and nothing stamped `S`: what a
+   * replay does whatever is logged at `S`, so a run may be left here and moved on. An input at `S` applied from here
+   * could change a clock and lose the instant at `S`, which a replay picks before it applies that stamp's inputs.
    * @param {Q} S
    */
-  function settle(S) {
+  function approach(S) {
     for (;;) {
       const T = nextInstant();
       const e = inputs[s.cursor];
-      if (e && cmp(e.T, S) <= 0 && (!T || cmp(e.T, T) < 0)) { applyAhead(); continue; }
-      if (T && cmp(T, S) < 0) { instant(T); continue; }
-      if (T && cmp(T, S) === 0) applyInputs(S, S);
-      return;
+      if (e && cmp(e.T, S) < 0 && (!T || cmp(e.T, T) < 0)) applyAhead();
+      else if (T && cmp(T, S) < 0) instant(T);
+      else return;
     }
+  }
+
+  /**
+   * For a fork only: the run as an input logged at the at-once stamp `S` finds it, every input that comes before it
+   * applied. The instant at `S` is not run (the input applies inside it, before its steps), and none before `S` is
+   * left to the judge to see, whatever clock an input applied at `S` gave. @param {Q} S
+   */
+  function settle(S) {
+    approach(S);
+    for (;;) {
+      const T = nextInstant();
+      if (T && cmp(T, S) === 0) break;
+      const e = inputs[s.cursor];
+      if (!e || cmp(e.T, S) > 0) return;
+      applyAhead();
+    }
+    applyInputs(S, S);
+    at.floor = S;
   }
 
   /**
@@ -88,7 +105,9 @@ export function createSettler({ s, at, parts, inputs, scan, checkpoints, judge, 
       return judge.apart(() => { settle(S); return fn(); });
     } finally {
       checkpoints.restore(cp);
-      inputs.splice(was.from, inputs.length - was.from, ...was.tail);
+      // one at a time: a run made from a log can have more ahead than a call can take as arguments
+      inputs.length = was.from;
+      for (const e of was.tail) inputs.push(e);
       checkpoints.list.length = was.checkpoints;
       s.now = was.now; s.changes = was.changes;
       scan.restore(was.scan);
@@ -114,5 +133,5 @@ export function createSettler({ s, at, parts, inputs, scan, checkpoints, judge, 
     return answer && new RunError(answer.diagnostics);
   }
 
-  return { settleInstant, settled, settle, fork, ask };
+  return { settleInstant, settled, approach, fork, ask };
 }

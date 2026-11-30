@@ -347,3 +347,54 @@ test("a question leaves a waiting build-time edit's record for the input to appl
   assert.equal(run.params("vent").bore, 3);
   assert.equal(v.builds(), logged + asked, "applying it built nothing more");
 });
+
+// ---- an instant due at the at-once stamp, with inputs waiting there ----
+
+/** A mover whose clock is its record's (a rebuild changes it), beside a vent that starts or not with its bore. */
+function movers() {
+  const M = tiny("mover", { state: { n: "f64" }, inputs: false, ports: { out: {} }, slots: { param: PARAM } },
+    { clock: (r) => ({ tick: r.size === 2 ? 1 / 10 : r.size === 3 ? 1 / 4000 : 1 / 1000 }), init: () => ({ n: 0 }), step: (s) => ({ n: s.n + 1 }) });
+  const V = tiny("starter", { state: { built: "f64" }, inputs: false, ports: { out: {} }, slots: { param: PARAM } },
+    { clock: () => ({ tick: 1 / 1000 }), init: (r) => { if (r.size === 65) throw new Error("a bore of 6.5 does not start"); return { built: r.size ?? -1 }; }, step: (s) => s });
+  const mover = (size) => M.grammar("m").param("gain", { value: 1, min: 0, max: 4 }).size(size);
+  const program = ($) => V.grammar("vent").param("bore", { value: 1, min: 1, max: 9 }).size($.bore * 10);
+  const runtimes = [M.runtime, V.runtime];
+  const build = (_part, values) => runProgram(program, { values }).record;
+  const composed0 = compose("w").part(mover(1)).part(program({ bore: 1 })).build({ runtimes });
+  const composed = { ...composed0, parts: composed0.parts.map((p) => (p.name === "vent" ? { ...p, record: build("vent", { bore: 1 }) } : p)) };
+  const only = { composed: compose("w").part(mover(1)).build({ runtimes: [M.runtime] }), options: { runtimes: [M.runtime] } };
+  return { composed, options: { runtimes, build }, only, record: (size) => mover(size).build() };
+}
+
+for (const [what, size] of [["slower", 2], ["finer", 3]]) {
+  test(`a taken inputNow runs the instant due at its stamp, as a replay does, when a waiting rebuild makes a clock ${what}`, () => {
+    const { only: g, record } = movers();
+    const run = createRun(g.composed, g.options);
+    run.runUntil(0.01);
+    run.input({ kind: "rebuild", part: "m", record: record(size), T: 0.011 });
+    run.inputNow({ kind: "param", part: "m", name: "gain", value: 2 });
+    assert.equal(run.record().hashes.at(-1).T, "11/1000");
+    replaysEqual(g, run, ["m"]);
+  });
+}
+
+test("a question behind a waiting rebuild that makes another part's clock finer still starts the record: it answers what the call does", () => {
+  const g = movers();
+  const run = createRun(g.composed, g.options);
+  run.runUntil(0.01);
+  run.input({ kind: "rebuild", part: "m", record: g.record(3), T: 0.011 });
+  assert.equal(code(run.refusal(bore(6.5))), "N017");
+  assert.equal(run.refusal(bore(2)), null);
+  assert.throws(() => run.inputNow(bore(6.5)), isN017);
+  run.inputNow(bore(2));
+  assert.deepEqual([run.params("vent").bore, run.diagnostics], [2, []]);
+});
+
+// a run made from a recorded session holds its whole log ahead: more entries than one call can take as arguments
+test("a forked question of a run with a very long log ahead answers, and leaves it as it was", () => {
+  const g = greenhouse("alone");
+  const inputs = Array.from({ length: 200000 }, (_, k) => ({ kind: "in", part: "vent", name: "e", value: { n: 1 }, T: { n: k, d: 100000 } }));
+  const run = createRun(g.composed, { ...g.options, inputs });
+  assert.equal(code(run.refusal(bore(7))), "N017");
+  assert.deepEqual([run.log.inputs.length, run.seconds, run.nextInstant()?.n], [200000, 0, 0]);
+});

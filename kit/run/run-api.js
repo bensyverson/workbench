@@ -184,8 +184,9 @@ export function createRunApi({ s, at, parts, byName, composed, clockSource, head
       if (behind(entry)) {
         const refused = settler.fork(entry.T, () => problem(entry, { atOnce: true }));
         if (refused) throw refused;
-        // judged again on the run itself, under what the fork judged it under, so the trial kept is the one committed
-        settler.settle(entry.T);
+        // judged again on the run itself, which a value only a run moved this far takes needs; what is stamped at the
+        // stamp is left for the instant there, which advance runs as a replay does
+        settler.approach(entry.T);
       }
       insert(entry, true);
       advance(entry.T);

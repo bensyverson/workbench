@@ -185,8 +185,8 @@ export function createControls(seams) {
    * input carries the live value. With `to`, a `phase: "preview"` (a drag in flight) commits nothing, and a part-local
    * Control previews its target through the log, at most once a frame, as a Grip does; the release (`phase` "commit",
    * the default) gives the commit `{ part, to, value }` for the host to write back, a part-local one's preview logged
-   * at once and a wired one's value checked before it is returned: a param's against its declared bounds (and by the
-   * page's build, when it has one), an argument's by a build (a page with none throws, before the input is logged); a value
+   * at once and a wired one's value checked before it is returned: a param's against its declared bounds and by the
+   * run's own answer (run.refusal), an argument's by a build (a page with none throws, before the input is logged); a value
    * refused gives null and the page diagnostic H012. A target that cannot be written is H011: a part-local Control's change then throws, and one with an
    * input still plays and commits nothing. Throws for a Control the page lacks or an instance a keyed one lacks.
    * A record outside the Control's declared range (a number's min and max, a text's max in code points) is refused

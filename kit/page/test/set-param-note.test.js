@@ -17,3 +17,12 @@ test("setParam answers with the run's note of an edit it logged and did not appl
   assert.deepEqual(pg.setParam("vent", "bore", 2), [], "a value the part builds with is taken");
   assert.equal(pg.run.params("vent").bore, 2);
 });
+
+// Review finding (rev-judge, 2026-11-29): a wired Control's commit asks only run.refusal, with no note to read, so in
+// the state above it hands the host a value the run would then not apply (C5). The page's own build call, gone with
+// 372f741, refused a value that never builds (a bore of 7).
+test("rev-judge F4: in a run made from a log, before its first move, run.refusal does not answer \"taken\" for a value that never builds", { skip: "to file: rev-judge F4" }, () => {
+  const g = greenhouse("tick");
+  const pg = createPage({ composed: g.composed, runtimes: g.options.runtimes, requestFrame: frames().requestFrame, run: { build: g.options.build, inputs: [{ kind: "param", T: 0, part: "vent", name: "level", value: 1, wire: "sensor.out.v" }] } });
+  assert.notEqual(pg.run.refusal({ kind: "param", part: "vent", name: "bore", value: 7 }), null);
+});
