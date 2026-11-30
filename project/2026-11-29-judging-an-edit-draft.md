@@ -260,3 +260,5 @@ function peek(S, fn) {
 ## Rulings
 
 **Ben, 2026-11-29, session 20.** Asked every open question with the integrator's recommendation: "Yes to all recommendations". So: (1) fork the question, **on the condition the recommendation carried**: P7 is read first and is a pin, not a hole; if it is a hole, come back with it, and answering "pending" is the fallback. (2) `run.step()` may apply its instant's own inputs. (3) Keep the load-time lint and make the reload's check asynchronous. (4) A future-stamped edit stops being built as it is logged, as a later leaf; this reverses the integrator's decision of 2026-11-29 on `8hm9AK` finding 4. (5) The page's own build check goes, once a glue's rebuild is verified.
+
+**Ben, 2026-11-29, session 20, after row P7 was read:** "Yeah, I think 1 works. We can always throw away history as a last resort, right?" Option 1: fork, and `inputNow` asks the judge on the fork first, moving the run only when the answer is "taken". Throwing away history is not part of the design: it is what a host may do if a run and its log are ever found to differ, and it must be said when done, never silent.
