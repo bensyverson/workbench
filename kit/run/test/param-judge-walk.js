@@ -76,7 +76,7 @@ function sendEdit(g, live, entry, how, where) {
   const waiting = before.some((e) => e.part === "vent" && (e.kind === "param" || e.kind === "rebuild") && cmp(parseQ(e.T), stamp) <= 0 && (!l || cmp(parseQ(e.T), l) >= 0));
   const was = live.params("vent");
   const said = live.refusal(entry);
-  const dBefore = live.diagnostics.length, notedBefore = noted(live, T, entry.value).length;
+  const dBefore = live.diagnostics.length;
   let thrown = null;
   try { live[how](entry); } catch (x) { if (!(x instanceof RunError)) throw x; thrown = x; }
   assert.equal(thrown?.message ?? null, said?.message ?? null, `${where}: run.refusal and the call agree`);
@@ -87,8 +87,12 @@ function sendEdit(g, live, entry, how, where) {
     let other = null;
     try { other = createRun(g.composed, { ...g.options, inputs: [...before, { ...entry, T }] }); } catch (x) { if (!(x instanceof RunError)) throw x; assert.equal(x.diagnostics[0].code, "N017", where); }
     if (other) {
-      other.advance(cmp(live.T, stamp) > 0 ? live.T : stamp);
-      assert.equal(noted(other, T, entry.value).length, notedBefore + 1, `${where}: the edit was refused as it was logged (${thrown.message}), and a run restarted from the log with it at ${T} applies it: params ${JSON.stringify(other.params("vent"))}`);
+      const to = cmp(live.T, stamp) > 0 ? live.T : stamp;
+      other.advance(to);
+      // what the log without the edit notes at that stamp: an identical edit already waiting there is not this one
+      const without = createRun(g.composed, { ...g.options, inputs: before });
+      without.advance(to);
+      assert.equal(noted(other, T, entry.value).length, noted(without, T, entry.value).length + 1, `${where}: the edit was refused as it was logged (${thrown.message}), and a run restarted from the log with it at ${T} applies it: params ${JSON.stringify(other.params("vent"))}`);
     }
     return "refused";
   }

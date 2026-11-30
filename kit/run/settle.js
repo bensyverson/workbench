@@ -1,0 +1,118 @@
+// What makes "if this input were put in force now, would the run take it?" answerable (the judging-an-edit design,
+// project/2026-11-29-judging-an-edit-draft.md). A run is *settled* for an at-once stamp when no logged input stamped at
+// or before it waits and no instant comes before it. The scheduler settles itself where it can (after step's instant,
+// and before inputNow logs an input the judge takes); a question of a run that is not settled answers on a fork: the
+// run settles, answers, and is put back as it was. There is one apply path and one restore: a fork takes a checkpoint
+// and restores it as a rewind does, then puts back what a rewind changes on purpose (the log, run.T, the checkpoints,
+// the next-instant scan) and the Kernel globals exactly. What it applied was applied apart from the judge's kept
+// records and answers.
+
+import { cmp, qText } from "../define/rational.js";
+import { canonical } from "../build/index.js";
+import { RunError } from "./codes.js";
+
+/** @import { Q } from "../define/rational.js" */
+/** @import { Part } from "./part.js" */
+/** @import { Entry } from "./log.js" */
+/** @import { Place } from "./instants.js" */
+/** @import { RunState } from "./scheduler.js" */
+
+/** The most forked answers kept before they start over: a bound, not a tuning. */
+const ASKED_MAX = 65536;
+
+/**
+ * @param {object} deps
+ * @param {RunState} deps.s @param {Place} deps.at @param {Part[]} deps.parts @param {Entry[]} deps.inputs  the log
+ * @param {ReturnType<typeof import("./next-instant.js").createNextInstant>} deps.scan
+ * @param {ReturnType<typeof import("./checkpoints.js").createCheckpoints>} deps.checkpoints
+ * @param {ReturnType<typeof import("./param-judge.js").createParamJudge>} deps.judge
+ * @param {(T: Q, before: Q | null) => void} deps.applyInputs
+ * @param {(T: Q) => unknown} deps.instant
+ */
+export function createSettler({ s, at, parts, inputs, scan, checkpoints, judge, applyInputs, instant }) {
+  const { nextInstant } = scan;
+  /** Forked answers, kept while the run and the log stand where they did (`stand`). @type {Map<string, RunError | null>} */
+  const asked = new Map();
+  let stand = "";
+
+  /** Applies the inputs stamped at the next one's stamp, ahead of the next instant, as `upcoming` does. */
+  function applyAhead() {
+    const T = inputs[s.cursor].T;
+    applyInputs(T, null);
+    at.floor = T;
+    if (cmp(s.now, T) < 0) s.now = T;
+  }
+
+  /** After an instant, the inputs it stamped (a param wire's) and any the log still holds at or before it. */
+  function settleInstant() {
+    while (at.lastT && s.cursor < inputs.length && cmp(inputs[s.cursor].T, at.lastT) <= 0) applyAhead();
+  }
+
+  /** @param {Q} S */
+  function settled(S) {
+    const e = inputs[s.cursor];
+    if (e && cmp(e.T, S) <= 0) return false;
+    const T = nextInstant();
+    return !T || cmp(T, S) >= 0;
+  }
+
+  /**
+   * Moves the run as far toward the at-once stamp `S` as an input logged there leaves it before that input applies:
+   * every instant before `S` run, and every logged input that comes before one stamped `S` applied. The instant at `S`
+   * itself is not run: the input applies inside it, before its steps. `S` is where run.inputNow takes the run next.
+   * @param {Q} S
+   */
+  function settle(S) {
+    for (;;) {
+      const T = nextInstant();
+      const e = inputs[s.cursor];
+      if (e && cmp(e.T, S) <= 0 && (!T || cmp(e.T, T) < 0)) { applyAhead(); continue; }
+      if (T && cmp(T, S) < 0) { instant(T); continue; }
+      if (T && cmp(T, S) === 0) applyInputs(S, S);
+      return;
+    }
+  }
+
+  /**
+   * `fn`'s answer on the run settled to `S`, the run then as it was before the call.
+   * @template R @param {Q} S @param {() => R} fn @returns {R}
+   */
+  function fork(S, fn) {
+    const cp = checkpoints.snapshot();
+    // settling adds to the log only at or after the cursor (a param wire's inputs), so what comes before it stands
+    const was = {
+      now: s.now, changes: s.changes, from: s.cursor, tail: inputs.slice(s.cursor), checkpoints: checkpoints.list.length,
+      scan: scan.save(), globals: parts.map((p) => ({ compiled: p.compiled, current: p.compiled.globals.current })),
+    };
+    try {
+      return judge.apart(() => { settle(S); return fn(); });
+    } finally {
+      checkpoints.restore(cp);
+      inputs.splice(was.from, inputs.length - was.from, ...was.tail);
+      checkpoints.list.length = was.checkpoints;
+      s.now = was.now; s.changes = was.changes;
+      scan.restore(was.scan);
+      // a restore sets each part's globals from what its state was committed under; a fork puts back what they were
+      for (const g of was.globals) g.compiled.globals.current = g.current;
+    }
+  }
+
+  /**
+   * A question about the param input `e`, put in force at once on a run that is not settled for it: `fn`'s answer on a
+   * fork, asked once per value while the run and the log stand (a view's check asks about every value at every frame).
+   * @param {Entry} e @param {() => RunError | null} fn @returns {RunError | null}
+   */
+  function ask(e, fn) {
+    const now = `${s.changes} ${s.cursor} ${inputs.length} ${qText(e.T)}`;
+    if (now !== stand || asked.size >= ASKED_MAX) { asked.clear(); stand = now; }
+    /** @type {string} */
+    let key;
+    // a value that is no plain data (a bigint, a cycle) has no key: it is asked every time
+    try { key = `${e.part}\n${e.name}\n${e.wire ?? ""}\n${canonical(e.value)}`; } catch { return fork(e.T, fn); }
+    let answer = asked.get(key);
+    if (answer === undefined) asked.set(key, (answer = fork(e.T, fn)));
+    return answer && new RunError(answer.diagnostics);
+  }
+
+  return { settleInstant, settled, settle, fork, ask };
+}

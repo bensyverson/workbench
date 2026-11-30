@@ -26,12 +26,11 @@ import { takesFrames } from "./clock.js";
  */
 export function createInputLog({ s, at, parts, byName, inputs, fed, hasPage, pageControls, controlSeams, clockSource, frameLog, judge, scan }) {
   /**
-   * Adds an input to the log, in stamp order (after every entry with the same or an earlier stamp), or throws what it
-   * is refused for. With `dry`, it only judges: every check runs and nothing is added (run.refusal). `atOnce` says the
-   * call moves the run to the stamp as it logs (inputNow), so no frame can be logged before it (paramProblem).
-   * @param {Entry} e @param {boolean} [dry] @param {boolean} [atOnce]
+   * An input's place in the log, in stamp order (after every entry with the same or an earlier stamp), and the entry the
+   * log would hold, or throws what it is refused for before the param judge is asked. Nothing changes.
+   * @param {Entry} e @returns {{ entry: Entry, position: number }}
    */
-  function insert(e, dry = false, atOnce = false) {
+  function place(e) {
     let i = inputs.length;
     while (i > 0 && cmp(inputs[i - 1].T, e.T) > 0) i--;
     if (i < s.cursor) {
@@ -52,8 +51,18 @@ export function createInputLog({ s, at, parts, byName, inputs, fed, hasPage, pag
     } else if (e.kind !== "frame" && !byName.has(e.part ?? "")) {
       throw new RunError([{ code: "N009", message: `an input names no part '${e.part}': the parts are ${parts.map((x) => x.name).join(", ")}; a ${e.kind} input at ${qText(e.T)}, so it is not logged and the run is unchanged` }]);
     }
-    if (e.kind === "param") judge.paramProblem(e, i, dry, atOnce);
-    if (dry) return;
+    return { entry: e, position: i };
+  }
+
+  /**
+   * Adds an input to the log, or throws what it is refused for, the param judge's refusal included. `atOnce` says the
+   * call moves the run to the stamp as it logs (inputNow).
+   * @param {Entry} given @param {boolean} [atOnce]
+   */
+  function insert(given, atOnce = false) {
+    const { entry: e, position: i } = place(given);
+    const refused = e.kind === "param" ? judge.refusal(e, i, { atOnce }) : null;
+    if (refused) throw refused;
     // whatever a host changed about its build, it put in force by an input: what a question learned no longer stands
     if (e.kind !== "frame") judge.forget();
     inputs.splice(i, 0, e);
@@ -61,5 +70,5 @@ export function createInputLog({ s, at, parts, byName, inputs, fed, hasPage, pag
     if (e.kind === "frame") frameLog.add(e.T);
   }
 
-  return { insert };
+  return { place, insert };
 }

@@ -177,15 +177,15 @@ test("a wire's input is stamped with the instant that made it and applies before
   const run = createRun(composed, options);
   /** @type {string[]} */
   const instants = [];
-  let n = 0;
   for (let k = 0; k < 12; k++) {
     const s = run.step();
     if (!s) break;
     instants.push(s.T);
-    // b's build follows a's output as it stood after the instant before
-    assert.equal(run.state("b").built, k === 0 ? 0 : 10 * n, `after instant ${s.T}`);
-    n = run.state("a").n;
+    // run.step applies the wire's input its instant made, so b's build follows a's output as it stands now (until
+    // 2026-11-29, judging an edit, it was the output of the instant before: the input waited for the next call)
+    assert.equal(run.state("b").built, 10 * run.state("a").n, `after instant ${s.T}`);
   }
+  for (const e of run.builds) assert.equal(e.boundary.after, e.boundary.before, "applied right after the instant that made it");
   assert.deepEqual(wireStamps(run), ["0", "1/2000", "1/1000", "3/2000"]);
   for (const T of wireStamps(run)) assert.ok(instants.includes(T), `${T} is an instant`);
   const r = replay(composed, options, roundTrip(run));

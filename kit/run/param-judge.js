@@ -1,7 +1,8 @@
 // The one judge of a param input: whether it fits a record that can be in force at its stamp, and whether the part
-// builds and starts with it. The log asks it before it adds an input, run.refusal asks it with nothing added, and the
-// scheduler asks it again as an input applies. It keeps the record and the trial it made for an input being logged,
-// and a question's answers.
+// builds and starts with it (`refusal`). The log asks it before it adds an input and run.refusal asks it with nothing
+// added; the scheduler asks its parts again as an input applies. It keeps the record and the trial it made for an input
+// being logged, and a question's answers. For an input put in force at once its answer is exact on a settled run, which
+// settle.js makes it ask of.
 
 import { cmp, qText } from "../define/rational.js";
 import { needsRebuild, misfit } from "../define/params.js";
@@ -40,7 +41,7 @@ export function createParamJudge({ s, parts, byName, inputs, frames, options, ne
    * again).
    * @type {WeakMap<Entry, { params: Record<string, unknown>, record: Record<string, any>, built: Record<string, any>, trial?: Started, mark?: number }>}
    */
-  const trials = new WeakMap();
+  let trials = new WeakMap();
   /**
    * What run.refusal learned from the host's build, by part: each value's answer under the params and record it was
    * asked under, so a judge that asks about every value an input can send at every frame builds each once. It
@@ -49,7 +50,7 @@ export function createParamJudge({ s, parts, byName, inputs, frames, options, ne
    * only while that does too (startMark).
    * @type {Map<string, { params: Record<string, unknown>, record: Record<string, any>, built: Map<string, { code: string, why: string } | null>, started: Map<string, { code: string, why: string } | null>, mark: string }>}
    */
-  const judged = new Map();
+  let judged = new Map();
 
   /**
    * The records that can be in force for `p` at the log position `i`: its record now, and the record of each rebuild
@@ -141,7 +142,7 @@ export function createParamJudge({ s, parts, byName, inputs, frames, options, ne
   }
 
   /**
-   * Refuses a param input, before it is logged at position `i`, that cannot apply under any record that can be in
+   * Why a param input is refused before it is logged at position `i`, or null. It is refused when it cannot apply under any record that can be in
    * force at its instant (recordsAt). When that record is not knowable yet, or more than one can be in force, it is
    * logged and judged again as it applies, against the record then in force (applyInputs). A build-time edit that
    * fits is built here too, and refused when the part does not build with it (N017), when what it will build under
@@ -153,27 +154,29 @@ export function createParamJudge({ s, parts, byName, inputs, frames, options, ne
    * that does not start is refused here too. A param wire's own input (`wire`) is the exception: it is judged for fit
    * only, and built and started as the live run did it (by its feed, and as it applies), so a log the run wrote is
    * never refused. Only what is logged by now counts: an input a host logs later with an
-   * earlier stamp is not seen, and the edit is judged again as it applies. With `dry` (a question, run.refusal) the
-   * build's answer is kept and read again (`judged`).
-   * @param {Entry} e @param {number} i @param {boolean} [dry] @param {boolean} [atOnce]
+   * earlier stamp is not seen, and the edit is judged again as it applies. For a `question` (run.refusal) the build's
+   * answer is kept and read again (`judged`); `atOnce` says the input is put in force as it is logged (inputNow), so no
+   * frame can be logged before it.
+   * @param {Entry} e @param {number} i @param {{ question?: boolean, atOnce?: boolean }} [how] @returns {RunError | null}
    */
-  function paramProblem(e, i, dry = false, atOnce = false) {
+  function refusal(e, i, { question = false, atOnce = false } = {}) {
     const p = /** @type {Part} */ (byName.get(e.part ?? ""));
     const records = recordsAt(p, i);
-    if (!records) return;
+    if (!records) return null;
     const misfits = records.map((r) => paramMisfit(p, e, r));
     // named by the record the log promises: the last rebuild's
     const last = misfits.at(-1);
-    if (last && misfits.every(Boolean)) throw new RunError([{ code: last.code, part: p.name, message: `a param input at ${qText(e.T)}: ${last.why}, so it is not logged and the run is unchanged` }]);
+    const no = (/** @type {{ code: string, why: string }} */ b) => new RunError([{ code: b.code, part: p.name, message: `a param input at ${qText(e.T)}: ${b.why}, so it is not logged and the run is unchanged` }]);
+    if (last && misfits.every(Boolean)) return no(last);
     // a wire's own input is never built or started here: the feed that made it built it after its instant
     // (param-wires.js), and it is started as it applies, so one whose record does not start is logged and noted. A
     // run from that log hands the entry here before any instant, where a trial would refuse what the live run logged
-    if (last || e.wire) return;
-    for (let k = s.cursor; k < i; k++) if (inputs[k].part === p.name && (inputs[k].kind === "param" || inputs[k].kind === "rebuild")) return;
+    if (last || e.wire) return null;
+    for (let k = s.cursor; k < i; k++) if (inputs[k].part === p.name && (inputs[k].kind === "param" || inputs[k].kind === "rebuild")) return null;
     const quiet = nothingBefore(e, i, atOnce);
-    if (params.sets(p.name) && !quiet) return;
-    const b = dry ? judgedBuild(p, e, quiet) : paramBuild(p, e, quiet);
-    if (b && "code" in b) throw new RunError([{ code: b.code, part: p.name, message: `a param input at ${qText(e.T)}: ${b.why}, so it is not logged and the run is unchanged` }]);
+    if (params.sets(p.name) && !quiet) return null;
+    const b = question ? judgedBuild(p, e, quiet) : paramBuild(p, e, quiet);
+    return b && "code" in b ? no(b) : null;
   }
 
   /**
@@ -219,8 +222,19 @@ export function createParamJudge({ s, parts, byName, inputs, frames, options, ne
    */
   const startMark = (p) => `${p.rng.join()} ${s.revision}`;
 
+  /**
+   * Runs `fn` with no kept record, trial or answer, and puts these back after: what a fork of the run judges and
+   * applies is not the run's, and must neither read what is kept for it nor use it up (settle.js).
+   * @template T @param {() => T} fn @returns {T}
+   */
+  function apart(fn) {
+    const kept = { trials, judged };
+    trials = new WeakMap(); judged = new Map();
+    try { return fn(); } finally { ({ trials, judged } = kept); }
+  }
+
   return {
-    paramProblem, paramMisfit, paramBuild, unstarted, memberLater,
+    refusal, apart, paramMisfit, paramBuild, unstarted, memberLater,
     /** The input's kept record and trial have been read: an input applies once. @param {Entry} e */
     applied(e) { trials.delete(e); },
     /** Drops every question's answer: an input was logged, or a rewind. */

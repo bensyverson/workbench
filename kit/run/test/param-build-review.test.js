@@ -280,10 +280,10 @@ test("review 7: what run.refusal keeps for one param's value does not answer for
   assert.equal(live.state("ram").size, 52);
 });
 
-// Sound, kept as a regression test: after run.step() a param wire's input stands in the log, not yet applied, so a
-// host's build-time edit of that part cannot be judged when it is logged (README's "every input a host logs through
-// inputNow is such a one" does not hold here). It is noted and not applied, the same in a replay and across a rewind.
-test("review: after a step, a host's edit behind a param wire's pending input is judged as it applies, and the replay and a rewind agree", () => {
+// run.step applies the input its instant's param wire made, so a host's build-time edit right after it is judged under
+// the state it applies under and refused by the call, the same in a replay and across a rewind. Until 2026-11-29
+// (judging an edit) the wire's input stood in the log after a step, and the edit was logged and noted as it applied.
+test("review: after a step, a param wire's input is applied, a host's edit of that part is judged when it is logged, and the replay and a rewind agree", () => {
   const P = tiny("prods", { state: { n: "f64" }, inputs: false, ports: { out: { v: { seam: "f64", from: "n" } } } },
     { clock: () => ({ tick: 1 / 10 }), init: () => ({ n: 0 }), step: (s) => ({ n: Math.min(s.n + 1, 3) }) });
   const C = tiny("conss", { state: { built: "f64" }, inputs: false, ports: { out: {}, in: {} } },
@@ -301,12 +301,13 @@ test("review: after a step, a host's edit behind a param wire's pending input is
   const live = createRun(composed, options);
   live.step();
   live.step();
-  assert.equal(live.log.inputs.at(-1).wire, "a.out.v", "the wire's input of the last instant is pending");
+  assert.equal(live.log.inputs.at(-1).wire, "a.out.v");
+  assert.equal(live.params("b").level, live.log.inputs.at(-1).value, "the wire's input of the last instant is applied");
   const edit = { kind: "param", part: "b", name: "other", value: 7 };
-  assert.equal(live.refusal(edit), null, "the question and the call agree: it is logged");
-  assert.doesNotThrow(() => live.inputNow(edit));
-  assert.deepEqual(live.diagnostics.map((d) => d.code), ["N017"]);
-  assert.equal(live.params("b").other, 1);
+  const logged = live.log.inputs.length;
+  assert.equal(live.refusal(edit)?.diagnostics[0].code, "N017");
+  assert.throws(() => live.inputNow(edit), isRefusal("N017"), "the question and the call agree");
+  assert.deepEqual([live.diagnostics, live.log.inputs.length, live.params("b").other], [[], logged, 1]);
   live.runUntil(0.5);
   const r = replay(composed, options, JSON.parse(JSON.stringify(live.record())));
   assert.equal(r.ok, true, JSON.stringify(r.diagnostics));

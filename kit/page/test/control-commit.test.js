@@ -21,17 +21,17 @@ export default ($) => g("s")
 const fromText = async (text) => (await import(`data:text/javascript;base64,${Buffer.from(text).toString("base64")}`)).default;
 
 /** The synth page: a wired `volume` on param.gain (the Control's own max is 100, the param's 2) and a keyed `ratio`. `build`: "preset", "none", or a function. */
-async function mk(build) {
+async function mk(build, text = TEXT) {
   const ui = defineUI(synthG, { controls: {
     volume: { kind: "number", min: 0, max: 100, value: 1, to: "param.gain" },
     ratio: { kind: "number", min: 0.25, max: 16, value: 1, each: () => [{ key: "a", value: 2, to: "arg.s.op#1:1.ratio" }] },
   } });
   const rt = defineRuntime(synthG, { clock: () => ({ tick: 1 / 60 }), init: () => ({ voices: 0, ops: [] }), step: (s) => s, events: { in: Object.fromEntries(Object.keys(SYNTH_INPUTS).map((n) => [n, 8])) } });
-  const preset = examplePreset("synth", await fromText(TEXT), {}, { ui });
+  const preset = examplePreset("synth", await fromText(text), {}, { ui });
   const composed = preset.composition.build({ runtimes: [rt] });
   const f = frames();
   const run = build === "none" ? {} : { run: { build: build === "preset" ? preset.build : build } };
-  const pg = createPage({ composed, runtimes: [rt], packages: [{ name: "synth", ui }], requestFrame: f.requestFrame, texts: { s: TEXT }, ...run });
+  const pg = createPage({ composed, runtimes: [rt], packages: [{ name: "synth", ui }], requestFrame: f.requestFrame, texts: { s: text }, ...run });
   pg.start(); f.tick(0); f.tick(16);
   return { pg, preset };
 }
@@ -59,10 +59,29 @@ test("a param commit is checked against the param's bounds when the build ignore
   assert.deepEqual(pg.control("s.volume", { value: 1.5 }), { part: "s", to: "param.gain", value: 1.5 });
 });
 
-test("a param commit whose build gives no record is refused, H012, as an argument's is", async () => {
-  const { pg } = await mk(() => null);
+// Until 2026-11-29 (judging an edit) the page called the host's build for every param commit and this test pinned a
+// refusal for `gain`, which no build-time code reads. The run is the one judge now, and it asks the build only for a
+// param build-time code reads (as it does to apply one), so only such a param's commit depends on what the build gives.
+test("a build-time param commit whose build gives no record is refused, H012, as an argument's is; a run-time param's asks no build", async () => {
+  const read = TEXT.replace("{ ratio: 2, level: 0.5 }", "{ ratio: $.gain + 1, level: 0.5 }");
+  assert.notEqual(read, TEXT);
+  let calls = 0;
+  const { pg } = await mk(() => { calls++; return null; }, read);
   assert.equal(pg.control("s.volume", { value: 1.5 }), null);
   assert.match(h012(pg)[0].message, /no record/);
+  assert.ok(calls > 0);
+
+  const runtime = await mk(() => { calls++; return null; });
+  calls = 0;
+  assert.deepEqual(runtime.pg.control("s.volume", { value: 1.5 }), { part: "s", to: "param.gain", value: 1.5 });
+  assert.equal(calls, 0, "the page calls the host's build only to build an argument's preview");
+});
+
+test("a build-time param commit on a page with no build is refused, as the run would refuse the param (N010)", async () => {
+  const read = TEXT.replace("{ ratio: 2, level: 0.5 }", "{ ratio: $.gain + 1, level: 0.5 }");
+  const { pg } = await mk("none", read);
+  assert.equal(pg.control("s.volume", { value: 1.5 }), null);
+  assert.match(h012(pg)[0].message, /N010/);
 });
 
 test("a param commit with a build that accepts still commits, and an out-of-bounds value is refused once with a build too", async () => {

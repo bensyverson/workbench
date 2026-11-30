@@ -134,13 +134,14 @@ test("review 6: with a param input of the part waiting in the log, a wb-param th
   const detail = { param: "voices", value: 7, phase: "commit" };
   assert.deepEqual(b.session.viewEvent(part, "wb-param", detail).map((d) => d.code), ["N017"], "the event says what the run noted");
   assert.equal(b.run.params(part).voices, 2, "not applied");
-  assert.equal(b.run.params(part).cutoff, 500, "the input before it was");
+  // a refused call moves nothing (2026-11-29, judging an edit: until then it applied what waited and noted its own)
+  assert.equal(b.run.params(part).cutoff, 440, "the input before it still waits");
   assert.deepEqual(b.commits, [], "a refused value is never handed to the editor's write");
-  assert.deepEqual(b.run.diagnostics.filter((d) => d.code === "N017").map((d) => [d.part, d.param]), [[part, "voices"]], "the run's note names the param");
+  assert.deepEqual(b.run.diagnostics.filter((d) => d.code === "N017"), [], "refused before it was logged: no note");
   // session.setParam, which the generated panel's param editor calls, answers the same way
   waiting(600);
   assert.deepEqual(b.session.setParam(part, "voices", 7).map((d) => d.code), ["N017"]);
-  assert.equal(b.run.params(part).cutoff, 600);
+  assert.equal(b.run.params(part).cutoff, 500, "the step before the second wait applied the first; the second waits");
   // what must still work: a value that builds, behind a waiting input and with nothing waiting, is taken and committed
   waiting(700);
   assert.deepEqual(b.session.viewEvent(part, "wb-param", { param: "voices", value: 4, phase: "commit" }), []);

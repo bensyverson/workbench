@@ -105,14 +105,13 @@ for (const [what, send] of Object.entries(SENDERS)) {
   }
 }
 
-const SKIP_B = "FINDING verify4-B (low): a wired Control's commit of a value whose record builds and does not start, behind a waiting param input of the same part, is handed to onCommit (the editor's write): run.refusal answers null there (it judges only as an input applies, kit/run README), the Control logs no param input for the run to note, and the page's build check passes. Nothing waiting: refused (held below). Not a plain throw and nothing reaches $; the reload of the text would find the part not starting. A fix needs a trial start with the waiting inputs applied first, or a documented limit";
 for (const behind of [false, true]) {
-  test(`verify4 5: a wired Control's commit, with a value whose record builds and does not start, ${behind ? "behind a waiting input of the part" : "with nothing waiting"}: not committed; a value that starts is, after it`, behind ? { skip: SKIP_B } : {}, async () => {
+  test(`verify4 5: a wired Control's commit, with a value whose record builds and does not start, ${behind ? "behind a waiting input of the part" : "with nothing waiting"}: not committed; a value that starts is, after it`, async () => {
     const b = started(await patch({ wired: true }));
     const name = control(b, "depth");
     if (behind) waiting(b, "cutoff", 450);
-    // behind a waiting input of the part the run judges only as it applies, so its question is null there
-    assert.equal(b.run.refusal({ kind: "param", part: b.part, name: "voices", value: 11 })?.diagnostics[0].code ?? null, behind ? null : "N017");
+    // the one judge, asked of the settled run: the same answer with an input waiting (until 2026-11-29, null there)
+    assert.equal(b.run.refusal({ kind: "param", part: b.part, name: "voices", value: 11 })?.diagnostics[0].code ?? null, "N017");
     assert.deepEqual(b.session.control(name, { value: 11 }, { phase: "commit" }), []);
     assert.deepEqual(b.commits, [], `behind: ${behind}`);
     assert.deepEqual(b.session.control(name, { value: 7 }, { phase: "commit" }), []);
@@ -151,3 +150,20 @@ test("verify4 5: setParam reports as applied exactly what the run holds, over a 
   assert.deepEqual(b.commits, [], "setParam commits nothing itself");
   b.session.stop();
 });
+
+// The judging-an-edit draft's H rows: what a view's judge answers, its event does, with an input waiting or not.
+for (const behind of [false, true]) {
+  test(`judge H: session.viewJudge and session.viewEvent agree on a wb-param ${behind ? "behind a waiting input of the part" : "with nothing waiting"}, and the question changes nothing`, async () => {
+    for (const [value, codes] of [[11, ["N017"]], [7, ["N017"]], [5, []]]) {
+      const b = started(await patch());
+      if (behind) waiting(b, "cutoff", 450);
+      const detail = { param: "voices", value, phase: "commit" };
+      const before = JSON.stringify([b.run.record(), b.run.params(b.part), b.run.diagnostics, b.run.jumps]);
+      assert.deepEqual(b.session.viewJudge(b.part, "wb-param", detail).map((d) => d.code), codes, `the judge, ${value}`);
+      assert.equal(JSON.stringify([b.run.record(), b.run.params(b.part), b.run.diagnostics, b.run.jumps]), before, "asked, not moved");
+      assert.deepEqual(b.session.viewEvent(b.part, "wb-param", detail).map((d) => d.code), codes, `the event, ${value}`);
+      assert.deepEqual(b.commits, codes.length ? [] : [{ part: b.part, to: "param.voices", value }]);
+      b.session.stop();
+    }
+  });
+}

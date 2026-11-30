@@ -108,9 +108,8 @@ export function createPage(options) {
   /** Why a target cannot be checked or previewed here, or null: an argument is built, so the host must pass `run.build`. @param {string} to */
   const buildProblem = (to) => (to.startsWith("param.") || typeof options.run?.build === "function" ? null : `a Grip or a Control on an argument is checked by building the part with the argument overridden, and this page has no build: pass run: { build(part, params, { args }) }`);
   /**
-   * Why a value is not one the param declares, or null: a number inside its min and max (whole when it says so), which
-   * a build would also refuse (H012). A page with no build, or a glue's rebuild that ignores params, has nothing else
-   * to check a param commit against, and a refusal reported here is not a throw.
+   * Why a value is not one the param declares, or null: a number inside its min and max (whole when it says so), as
+   * the Program's call site declares them (H012). A refusal reported here is not a throw.
    * @param {string} part @param {string} to @param {unknown} value
    */
   const declaredProblem = (part, to, value) => {
@@ -129,9 +128,8 @@ export function createPage(options) {
    * input the run refused or logged and did not apply (setParam), is skipped and reported once as H012, so the drag
    * goes on and its release gives the last value the run took. True when the run took it, or, with `PREVIEW.CHECK` (a
    * wired Control's commit, which has no preview to show), when the value is accepted: a param's value inside its
-   * declared bounds and, when the page has a build, one the run would not refuse (run.refusal: built, and started
-   * where the run would start it) and the build gives a record for; an argument's built, so the page must have one
-   * (a host mistake, thrown).
+   * declared bounds and one the run would not refuse (run.refusal: built, and started, when build-time code reads
+   * the param); an argument's built, so the page must have a build (a host mistake, thrown).
    * @param {string} part @param {string} to @param {unknown} value @param {string} what @param {import("./preview.js").PreviewMode} [how]
    */
   function preview(part, to, value, what, how = PREVIEW.LOG) {
@@ -143,22 +141,18 @@ export function createPage(options) {
     const key = `${part} ${to}`;
     try {
       if (param !== null) {
-        // a commit with no preview to log is checked against the declaration, then by building the part with the value
+        // a commit with no preview to log is checked against the declaration, then asked of the run, the one judge
         if (log) {
-          // the call returning is not the run taking the value: one logged behind a waiting input is judged as it applies
+          // the call returning is not always the run taking the value: setParam reads the run's note too
           const refused = setParam(part, param, value);
           if (refused.length) throw new Error(refused.map((d) => `${d.code} ${d.message}`).join("\n"));
         } else {
           const why = declaredProblem(part, to, value);
           if (why) throw new Error(why);
-          if (typeof build === "function") {
-            // the run's own answer, with nothing logged: a record that builds and does not start is refused there
-            const refusal = run.refusal({ kind: "param", part, name: param, value });
-            if (refusal) throw refusal;
-            // behind a waiting input of the part the run judges only as the input applies, so the build is still asked
-            const record = build(part, { ...run.params(part), [param]: value }, {});
-            if (record === null || typeof record !== "object") throw new Error("its build gave no record (the Program refused the value)");
-          }
+          // with nothing logged: what the run would refuse the value with, put in force now (a param its declaration
+          // does not take, one the part does not build or start with, one built at build time with no build to do it)
+          const refusal = run.refusal({ kind: "param", part, name: param, value });
+          if (refusal) throw refusal;
         }
       } else {
         const record = /** @type {Function} */ (build)(part, { ...run.params(part) }, { args: { [to.slice(4)]: value } });

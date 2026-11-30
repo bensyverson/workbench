@@ -4,7 +4,8 @@
 // Outside inputs come from the input log, stamped with T; rebuilds land between instants (kit/build keys them and
 // writes their events). A run is a pure function of the composed record, the params and the log. This module sets a
 // run up and moves it; the log is input-log.js, the next instant next-instant.js (and instants.js), the param judge
-// param-judge.js, a rebuild rebuild.js, checkpoints checkpoints.js, what a host calls run-api.js; frame stamps and
+// param-judge.js, a rebuild rebuild.js, checkpoints checkpoints.js, settling and the fork settle.js, what a host
+// calls run-api.js; frame stamps and
 // the slowdown N001 are frames.js, wires, queues and wire order wires.js.
 
 import { q, cmp, sub, toNumber, qText } from "../define/rational.js";
@@ -32,6 +33,7 @@ import { createRebuild } from "./rebuild.js";
 import { createParamJudge } from "./param-judge.js";
 import { createInputLog } from "./input-log.js";
 import { createCheckpoints } from "./checkpoints.js";
+import { createSettler } from "./settle.js";
 import { createRunApi } from "./run-api.js";
 
 /** @import { Q } from "../define/rational.js" */
@@ -211,7 +213,8 @@ export function createRun(composed, options) {
 
   const { trialBuild, rebuild } = createRebuild({ s, at, wires, wireTo, fed, builds, namedPort, clockSource, planner, delivery, params, report, commitState, dev });
   const judge = createParamJudge({ s, parts, byName, inputs, frames, options, nextInstant, trialBuild, params });
-  const { insert } = createInputLog({ s, at, parts, byName, inputs, fed, hasPage, pageControls, controlSeams, clockSource, frameLog, judge, scan });
+  const log = createInputLog({ s, at, parts, byName, inputs, fed, hasPage, pageControls, controlSeams, clockSource, frameLog, judge, scan });
+  const { insert } = log;
 
   for (const p of parts) {
     const r = runInit(p, dev);
@@ -362,6 +365,7 @@ export function createRun(composed, options) {
 
   const checkpoints = createCheckpoints({ s, at, parts, wires, wireTo, hashes, builds, diagnostics, taps, delivery, params, planner, slowdown });
   checkpoints.take();
+  const settler = createSettler({ s, at, parts, inputs, scan, checkpoints, judge, applyInputs, instant });
 
-  return createRunApi({ s, at, parts, byName, composed, clockSource, header: { seed, frames, catchUp, params: options.params ?? {} }, inputs, diagnostics, builds, hashes, frameLog, planner, delivery, taps, checkpoints, scan, judge, insert, upcoming, instant, advance });
+  return createRunApi({ s, at, parts, byName, composed, clockSource, header: { seed, frames, catchUp, params: options.params ?? {} }, inputs, diagnostics, builds, hashes, frameLog, planner, delivery, taps, checkpoints, scan, judge, log, settler, upcoming, instant, advance });
 }

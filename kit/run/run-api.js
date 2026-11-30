@@ -34,14 +34,34 @@ import { RunError } from "./codes.js";
  * @param {ReturnType<typeof import("./checkpoints.js").createCheckpoints>} deps.checkpoints
  * @param {ReturnType<typeof import("./next-instant.js").createNextInstant>} deps.scan
  * @param {ReturnType<typeof import("./param-judge.js").createParamJudge>} deps.judge
- * @param {(e: Entry, dry?: boolean, atOnce?: boolean) => void} deps.insert
+ * @param {ReturnType<typeof import("./input-log.js").createInputLog>} deps.log
+ * @param {ReturnType<typeof import("./settle.js").createSettler>} deps.settler
  * @param {(limit: Q | null) => Q | null} deps.upcoming
  * @param {(T: Q) => { T: string, stepped: string[] }} deps.instant
  * @param {(target: Q) => void} deps.advance
  */
-export function createRunApi({ s, at, parts, byName, composed, clockSource, header, inputs, diagnostics, builds, hashes, frameLog, planner, delivery, taps, checkpoints, scan, judge, insert, upcoming, instant, advance }) {
+export function createRunApi({ s, at, parts, byName, composed, clockSource, header, inputs, diagnostics, builds, hashes, frameLog, planner, delivery, taps, checkpoints, scan, judge, log, settler, upcoming, instant, advance }) {
   const { catchUp } = header;
   const { nextInstant } = scan;
+  const { insert } = log;
+
+  /** Whether `entry`, put in force at once, is a param input of a part of the run and the run is not settled for it. @param {Entry} entry */
+  const behind = (entry) => entry.kind === "param" && byName.has(entry.part ?? "") && !settler.settled(entry.T);
+
+  /**
+   * The log's own checks of an input, nothing added: the RunError it would be refused with, or null. A stamp the log
+   * cannot take is a plain Error, thrown.
+   * @param {Entry} entry @param {{ question?: boolean, atOnce?: boolean }} how @returns {RunError | null}
+   */
+  function problem(entry, how) {
+    try {
+      const { entry: held, position } = log.place(entry);
+      return held.kind === "param" ? judge.refusal(held, position, how) : null;
+    } catch (x) {
+      if (x instanceof RunError) return x;
+      throw x;
+    }
+  }
 
   /** A display run moved by runUntil, not by the driver, logs its frames up to `target` first (frames.js). @param {Q} target */
   function logFrames(target) {
@@ -102,12 +122,16 @@ export function createRunApi({ s, at, parts, byName, composed, clockSource, head
     },
     /** The next instant a part is due at, not run; null when none is. */
     nextInstant() { return nextInstant(); },
-    /** The next instant, run; null when no part has a clock. */
+    /**
+     * The next instant, run, and the inputs stamped at it that it made (a param wire's) applied; null when no part has
+     * a clock.
+     */
     step() {
       const was = s.now;
       const T = upcoming(null);
       if (!T) return null;
       const i = instant(T);
+      settler.settleInstant();
       if (cmp(s.now, was) !== 0) s.jumps++;
       return i;
     },
@@ -148,22 +172,33 @@ export function createRunApi({ s, at, parts, byName, composed, clockSource, head
      * an instant already ran there, and applied there (an instant due by then runs first), so the run stands at that
      * stamp. A display run waiting on its next frame does not hold it back: what a host puts in force (a rebuild of an
      * edited text, a preview while paused) is in force before the next frame, and no frame is logged before it. A
-     * replay, a chunked run and a rewind apply it at the same stamp. Refusals are run.input's. @param {Record<string, any>} e
+     * replay, a chunked run and a rewind apply it at the same stamp. Refusals are run.input's, and a param edit is
+     * judged under the state it applies under: behind a waiting input or an instant before the stamp, it is asked on a
+     * fork first (settle.js), and the run moves only when the answer is that it is taken. A refused call changes
+     * nothing. @param {Record<string, any>} e
      */
     inputNow(e) {
       if (e && typeof e === "object" && e.T !== undefined) throw new Error("run.inputNow stamps the input itself (run.T, or the first millisecond after it): pass no T, or use run.input");
       const { lastT } = at;
       const entry = inputEntry({ ...e, T: lastT && cmp(s.now, lastT) <= 0 ? afterMs(s.now) : s.now }, toQ);
-      insert(entry, false, true);
+      if (behind(entry)) {
+        const refused = settler.fork(entry.T, () => problem(entry, { atOnce: true }));
+        if (refused) throw refused;
+        // judged again on the run itself, under what the fork judged it under, so the trial kept is the one committed
+        settler.settle(entry.T);
+      }
+      insert(entry, true);
       advance(entry.T);
       return entry;
     },
     /**
      * What an input would be refused for, with no effect: the RunError `inputNow(e)` would throw (no `T`: stamped as
      * inputNow stamps it), or `input(e)` at `e.T`; null when it would be logged. It is the log's own check, run
-     * without logging: one function answers for both. Nothing of the run changes; a build-time param edit is judged
+     * without logging: one function answers for both. Nothing of the run changes: a param edit put in force at once on
+     * a run that is not settled is answered on a fork, which is put back (settle.js). A build-time param edit is judged
      * by calling the host's `build`, as the call would, and a value's answer is kept until the next logged input
-     * (`judged`), so the two differ only for a host whose build changes its answer with no input logged. A stamp
+     * (a forked answer, until the run or the log moves), so the two differ only for a host whose build changes its
+     * answer with no input logged. A stamp
      * `input` would throw a plain Error for (at or before the last instant run, or before an input already applied)
      * throws it here too.
      * @param {Record<string, any>} e @returns {RunError | null}
@@ -178,11 +213,9 @@ export function createRunApi({ s, at, parts, byName, composed, clockSource, head
         throw x;
       }
       if (lastT && cmp(entry.T, lastT) <= 0) throw new Error(`an input stamped ${qText(entry.T)} is not after the last instant run, ${qText(lastT)}`);
-      try { insert(entry, true, e.T === undefined); } catch (x) {
-        if (x instanceof RunError) return x;
-        throw x;
-      }
-      return null;
+      const atOnce = e.T === undefined;
+      if (atOnce && behind(entry)) return settler.ask(entry, () => problem(entry, { atOnce }));
+      return problem(entry, { question: true, atOnce });
     },
     /** The records a tapped Event output (`<part>.out.<output>`, named in createRun's `taps`) pushed, in order, each with its instant in seconds. @param {string} handle */
     tapped(handle) { return taps.read(handle); },

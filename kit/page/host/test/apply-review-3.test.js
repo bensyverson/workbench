@@ -75,10 +75,11 @@ test("review 3-9 (held): a param whose record builds and does not start is refus
   assert.deepEqual(b.session.setParam(part, "voices", 11).map((d) => d.code), ["N017"], "setParam");
   assert.equal(b.run.diagnostics.filter((d) => d.code === "N017").length, 0, "refused before it was logged: no note");
   waiting(b, part, "cutoff", 450);
-  assert.deepEqual(b.session.viewEvent(part, "wb-param", detail).map((d) => d.code), ["N017"], "behind a waiting input: the run's note");
+  assert.deepEqual(b.session.viewEvent(part, "wb-param", detail).map((d) => d.code), ["N017"], "behind a waiting input: refused by the question asked of the settled run");
   waiting(b, part, "cutoff", 460);
   assert.deepEqual(b.session.setParam(part, "voices", 11).map((d) => d.code), ["N017"]);
-  assert.deepEqual([b.run.params(part).voices, b.run.params(part).cutoff, b.session.snapshot().parts.find((p) => p.part === part).params.voices], [2, 460, 2], "$ and the snapshot the panels read hold the build's value");
+  // a refused call moves nothing (2026-11-29, judging an edit): the cutoff of 460 still waits, and the 450 before it was applied by the step
+  assert.deepEqual([b.run.params(part).voices, b.run.params(part).cutoff, b.session.snapshot().parts.find((p) => p.part === part).params.voices], [2, 450, 2], "$ and the snapshot the panels read hold the build's value");
   assert.deepEqual(b.commits, []);
   // what must still work: a run-time-free value that builds and starts, an applied one reported as taken, behind a waiting input too
   assert.deepEqual(b.session.setParam(part, "voices", 4), []);
@@ -106,12 +107,13 @@ test("review 3-10: a Control's commit on a param, behind a waiting input of the 
   // with nothing waiting the run refuses before it logs, and the page skips the commit (H012): the sound half
   assert.deepEqual(b.session.control(name, { value: 600 }, { phase: "commit" }), []);
   assert.deepEqual([b.run.params(part).cutoff, b.commits.length], [440, 0], "refused when logged: not committed");
-  // behind a waiting input the run logs it, does not apply it and notes N017
+  // behind a waiting input the run judges it on the state it would apply under, and refuses it before it is logged
+  // (2026-11-29, judging an edit: until then it was logged, not applied and noted)
   waiting(b, part, "voices", 3);
-  const notes = b.run.diagnostics.length;
+  const notes = b.run.diagnostics.length, logged = b.run.log.inputs.length;
   b.session.control(name, { value: 600 }, { phase: "commit" });
   assert.equal(b.run.params(part).cutoff, 440, "the run did not apply it");
-  assert.deepEqual(b.run.diagnostics.slice(notes).map((d) => [d.code, d.param]), [["N017", "cutoff"]], "and noted it");
+  assert.deepEqual([b.run.diagnostics.length, b.run.log.inputs.length], [notes, logged], "nothing logged, nothing noted");
   assert.deepEqual(b.commits, [], "a value the run did not apply is never handed to the editor's write");
   b.session.stop();
 });
@@ -139,9 +141,11 @@ test("17VQjR B: a wired Control's commit on a build-time param whose record buil
   b.session.stop();
 });
 
-// FINDING D. What setParam answers is the run's note of its own input: the one for this part, this param and this
-// stamp. One call can apply other inputs that waited in the log, and each of those is noted too.
-test("17VQjR D: setParam answers with the note of its own input alone: not another param's at the same stamp, and not the same param's at an earlier one", async () => {
+// FINDING D. What setParam answers is about its own input. One call can apply other inputs that waited in the log, and
+// each of those is noted. Since 2026-11-29 (judging an edit) the run refuses an edit it would not apply before it logs
+// it, and the refused call applies nothing, so what waited is noted by the next call that is taken; setParam's reading
+// of the run's note is for a run made from a log (kit/page/test/set-param-note.test.js).
+test("17VQjR D: setParam answers about its own input alone: not another param's note at the same stamp, and not the same param's at an earlier one", async () => {
   const part = "lead";
   /** The stamp the host's next input takes, and one inside the millisecond before it. */
   const stamps = (b) => { const next = (Math.floor(b.run.seconds * 1000) + 1) / 1000; return { next, before: b.run.seconds + (next - b.run.seconds) / 2 }; };
@@ -156,9 +160,11 @@ test("17VQjR D: setParam answers with the note of its own input alone: not anoth
     b.run.input({ kind: "param", part, name: "voices", value: 11, T: next });
     const notes = b.run.diagnostics.length;
     const said = b.session.setParam(part, "cutoff", 600);
-    assert.deepEqual(b.run.diagnostics.slice(notes).map((d) => [d.code, d.param, d.T === b.run.diagnostics.at(-1).T]), [["N017", "voices", true], ["N017", "cutoff", true]], "the call applied both, at one stamp");
-    assert.deepEqual(said.map((d) => [d.code, /does not build with 600/.test(d.message)]), [["N017", true]], "its own note only");
-    assert.deepEqual([b.run.params(part).voices, b.run.params(part).cutoff], [3, 450]);
+    assert.deepEqual(said.map((d) => [d.code, /does not build with 600/.test(d.message)]), [["N017", true]], "its own refusal only");
+    assert.deepEqual([b.run.diagnostics.length, b.run.params(part).voices, b.run.params(part).cutoff], [notes, 3, 440], "the refused call applied nothing");
+    assert.deepEqual(b.session.setParam(part, "cutoff", 460), [], "taken: the note is another param's");
+    assert.deepEqual(b.run.diagnostics.slice(notes).map((d) => [d.code, d.param]), [["N017", "voices"]]);
+    assert.deepEqual([b.run.params(part).voices, b.run.params(part).cutoff], [3, 460]);
     b.session.stop();
   }
   // the same param's note at an earlier stamp: a cutoff of 600, logged behind a waiting input, does not build
@@ -172,11 +178,11 @@ test("17VQjR D: setParam answers with the note of its own input alone: not anoth
     b.run.input({ kind: "param", part, name: "cutoff", value: 600, T: before });
     const notes = b.run.diagnostics.length;
     const said = b.session.setParam(part, "cutoff", 700);
-    const noted = b.run.diagnostics.slice(notes);
-    assert.deepEqual(noted.map((d) => [d.code, d.param]), [["N017", "cutoff"], ["N017", "cutoff"]], "the call applied both");
-    assert.notEqual(noted[0].T, noted[1].T, "at two stamps");
-    assert.deepEqual(said.map((d) => [d.code, /does not build with 700/.test(d.message)]), [["N017", true]], "its own note only");
-    assert.equal(b.run.params(part).cutoff, 450);
+    assert.deepEqual(said.map((d) => [d.code, /does not build with 700/.test(d.message)]), [["N017", true]], "its own refusal only");
+    assert.deepEqual([b.run.diagnostics.length, b.run.params(part).cutoff], [notes, 440], "the refused call applied nothing");
+    assert.deepEqual(b.session.setParam(part, "cutoff", 460), [], "taken: the note is the same param's, at an earlier stamp");
+    assert.deepEqual(b.run.diagnostics.slice(notes).map((d) => [d.code, d.param]), [["N017", "cutoff"]]);
+    assert.equal(b.run.params(part).cutoff, 460);
     b.session.stop();
   }
 });
