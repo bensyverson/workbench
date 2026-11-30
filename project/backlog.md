@@ -298,3 +298,7 @@ A page whose run has no clock still asks the host for display frames, to paint a
 **Why parked:** no living package needs a framed wide picture. Not tried: whether CSS inside a framed view's own markup can get there.
 
 **What would un-park it:** a timeline, waveform or track workbench that needs Grips or a stack on a picture wider than its cell.
+
+## 2026-11-29: The workbench's own agent, in the page
+
+Ben, 2026-11-29: the page will eventually auto-adopt Claude's agent when hosted as an Artifact, and otherwise fall back to an API-key flow (a key pasted into the front end, or drawn from `.env`). Its tool is `window.wb` ([the lab draft](2026-11-29-lab-api-and-cli-draft.md), section 6). Parked: the CLI and the page face come first. To settle then: where a pasted key is held, and that a published page never ships a key from `.env`. Un-park when the page face is built.

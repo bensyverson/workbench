@@ -266,3 +266,11 @@ After leaves 1 and 2, before leaf 3 freezes the names, with the help pages of un
 2. **Does an unrun custom view pass?** Recommended: yes (exit 0), with `1 view not run` in the last line, so a machine without sleepy can finish. Failing it makes "not checked" impossible to miss, and makes element views a macOS privilege for terminal agents.
 3. **Must the chat-beside-an-artifact agent be served?** It costs the artifact a `db` capability and needs the page open. Recommended: park it.
 4. **Does a published workbench carry the lab** for any visitor's agent, or only in a development mode? Recommended: always, read verbs open and `send` gated by the mode.
+
+## Rulings
+
+**Ben, 2026-11-29, session 20:** "Yes to all recommendations." So: `wb` and `window.wb`; an unrun custom view passes, and the last line says so; every published workbench carries the page face, reading open and `send` gated by the mode. (Ben then asked what "the lab" is in question 4: it is this draft's word for the library and its two faces, that is, whether a published page includes `window.wb`.)
+
+On question 3, Ben: "No need to serve the agent chatting beside an artifact yet—we will eventually have this auto-adopt Claude's agent when hosted as an Artifact, or fall back to an API-key based flow (pasted into the front-end or drawn from .env) otherwise." The agent inside the page is that later work.
+
+Integrator's decision, open to overruling: the library is `kit/wb/`, not `kit/lab/`, so one thing has one name. Wherever this draft says `kit/lab` or "the lab", read `kit/wb`.
