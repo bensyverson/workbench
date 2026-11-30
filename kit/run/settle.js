@@ -26,22 +26,16 @@ const ASKED_MAX = 65536;
  * @param {ReturnType<typeof import("./next-instant.js").createNextInstant>} deps.scan
  * @param {ReturnType<typeof import("./checkpoints.js").createCheckpoints>} deps.checkpoints
  * @param {ReturnType<typeof import("./param-judge.js").createParamJudge>} deps.judge
- * @param {(T: Q, before: Q | null) => void} deps.applyInputs
+ * @param {() => Q | null} deps.comingInstant  the next instant as the log through the next input to apply makes it
+ * @param {() => void} deps.applyAhead  applies the next input ahead of the next instant
+ * @param {(T: Q) => void} deps.applyInputs  applies the inputs that go inside the instant `T`
  * @param {(T: Q) => unknown} deps.instant
  */
-export function createSettler({ s, at, parts, inputs, scan, checkpoints, judge, applyInputs, instant }) {
+export function createSettler({ s, at, parts, inputs, scan, checkpoints, judge, comingInstant, applyAhead, applyInputs, instant }) {
   const { nextInstant } = scan;
   /** Forked answers, kept while the run and the log stand where they did (`stand`). @type {Map<string, RunError | null>} */
   const asked = new Map();
   let stand = "";
-
-  /** Applies the inputs stamped at the next one's stamp, ahead of the next instant, as `upcoming` does. */
-  function applyAhead() {
-    const T = inputs[s.cursor].T;
-    applyInputs(T, null);
-    at.floor = T;
-    if (cmp(s.now, T) < 0) s.now = T;
-  }
 
   /** After an instant, the inputs it stamped (a param wire's) and any the log still holds at or before it. */
   function settleInstant() {
@@ -64,7 +58,7 @@ export function createSettler({ s, at, parts, inputs, scan, checkpoints, judge, 
    */
   function approach(S) {
     for (;;) {
-      const T = nextInstant();
+      const T = comingInstant();
       const e = inputs[s.cursor];
       if (e && cmp(e.T, S) < 0 && (!T || cmp(e.T, T) < 0)) applyAhead();
       else if (T && cmp(T, S) < 0) instant(T);
@@ -74,20 +68,37 @@ export function createSettler({ s, at, parts, inputs, scan, checkpoints, judge, 
 
   /**
    * For a fork only: the run as an input logged at the at-once stamp `S` finds it, every input that comes before it
-   * applied. The instant at `S` is not run (the input applies inside it, before its steps), and none before `S` is
-   * left to the judge to see, whatever clock an input applied at `S` gave. @param {Q} S
+   * applied. The instant at `S` is not run (the input applies inside it, before its steps), unless a param wire's input
+   * stamped `S` waits (a run from a log): that one applies only after the instant, and so does an input logged after
+   * it, so the instant is run and what waited behind it is applied. None before `S` is left to the judge to see, whatever
+   * clock an input applied at `S` gave. @param {Q} S
    */
   function settle(S) {
     approach(S);
     for (;;) {
-      const T = nextInstant();
+      const T = comingInstant();
       if (T && cmp(T, S) === 0) break;
       const e = inputs[s.cursor];
       if (!e || cmp(e.T, S) > 0) return;
       applyAhead();
     }
-    applyInputs(S, S);
-    at.floor = S;
+    applyInputs(S);
+    const held = inputs[s.cursor];
+    if (held?.wire && cmp(held.T, S) === 0) applyHeld(S);
+    else at.floor = S;
+  }
+
+  /**
+   * Runs the instant at `S` and applies what the log held behind it. What the instant's own wires add goes after an
+   * input logged now, so it is taken off the log, which the fork puts back. @param {Q} S
+   */
+  function applyHeld(S) {
+    let held = 0;
+    while (s.cursor + held < inputs.length && cmp(inputs[s.cursor + held].T, S) <= 0) held++;
+    const length = inputs.length;
+    instant(S);
+    inputs.splice(s.cursor + held, inputs.length - length);
+    while (held--) applyAhead();
   }
 
   /**

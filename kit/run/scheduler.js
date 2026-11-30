@@ -237,48 +237,68 @@ export function createRun(composed, options) {
   }
 
   /**
-   * Applies the log's inputs stamped at or before `T`, between instants: just before the instant `before` (null: at
-   * their own stamp, ahead of the next instant), which is where a rebuild's event says it landed. A param wire's
-   * input stamped `before` was made by that instant, so it and the log after it wait until the instant has run.
-   * @param {Q} T @param {Q | null} before
+   * One input applied between instants; `before` is the stamp a rebuild's event says it landed before.
+   * @param {Entry} e @param {Q} before
    */
-  function applyInputs(T, before) {
-    while (s.cursor < inputs.length && cmp(inputs[s.cursor].T, T) <= 0) {
-      if (before && inputs[s.cursor].wire && cmp(inputs[s.cursor].T, before) === 0) return;
-      const e = inputs[s.cursor++];
-      if (e.kind === "frame") { slowdown.frame(e); continue; }
-      // a page input is the page part's Event: one record on each wire from that control, at the input's stamp, so
-      // every press and release reaches its consumers in log order (Ben, 2026-11-26; ada0afe kept only the latest)
-      if (e.kind === "control" && e.part === PAGE && hasPage) { for (const w of wires) if (w.from.part === PAGE && w.from.port === e.name) delivery.deliver(w, [e.value], e.T); continue; }
-      // insert refused an input naming no part (N009)
-      const p = /** @type {Part} */ (byName.get(e.part ?? ""));
-      if (e.kind === "in") applyIn(p, e);
-      else if (e.kind === "param") {
-        // judged against the record in force now: one logged behind a rebuild or a build-time edit was not knowable
-        const no = judge.paramMisfit(p, e, p.record);
-        if (no) { report({ code: no.code, message: `a param input at ${qText(e.T)}: ${no.why}, so it is not applied; ${p.name} keeps its build`, part: p.name, param: e.name, T: qText(e.T), revision: p.revision }); continue; }
-        // built before anything is set: a value the part does not build with leaves its params and its build alone
-        const b = judge.paramBuild(p, e);
-        judge.applied(e);
-        // a wire held at a value the part does not build with does not log it again, and says so once per value
-        if (b && "code" in b) { if (!params.notApplied(e, p, b)) report({ code: b.code, message: `a param input at ${qText(e.T)}: ${b.why}, so it is not applied; ${p.name} keeps its build`, part: p.name, param: e.name, T: qText(e.T), revision: p.revision }); continue; }
-        const name = /** @type {string} */ (e.name);
-        if (b) {
-          // the value goes into $ with the build made with it, or not at all: a record that does not start leaves both
-          const failed = rebuild(p, b.record, paramTrigger(p.record, name, p.params[name], e.value), null, before ?? e.T, { [name]: e.value }, b.trial);
-          if (failed) {
-            const no = judge.unstarted(p, e, failed);
-            if (!params.notApplied(e, p, no)) report({ code: no.code, message: `a param input at ${qText(e.T)}: ${no.why}, so it is not applied; ${p.name} keeps its params and its build`, part: p.name, param: name, T: qText(e.T), revision: p.revision });
-            continue;
-          }
-        } else { p.params = { ...p.params, [name]: e.value }; s.changes++; }
-        params.noteSet(p.name, name, e);
-      } else if (e.kind === "rebuild") {
-        const trigger = e.trigger ?? (e.package ? packageTrigger({ key: p.content }, { key: e.package.content ?? null }) : glueTrigger());
-        rebuild(p, /** @type {Record<string, any>} */ (e.record), trigger, e.package ?? null, before ?? e.T);
-      }
+  function applyEntry(e, before) {
+    if (e.kind === "frame") { slowdown.frame(e); return; }
+    // a page input is the page part's Event: one record on each wire from that control, at the input's stamp, so
+    // every press and release reaches its consumers in log order (Ben, 2026-11-26; ada0afe kept only the latest)
+    if (e.kind === "control" && e.part === PAGE && hasPage) { for (const w of wires) if (w.from.part === PAGE && w.from.port === e.name) delivery.deliver(w, [e.value], e.T); return; }
+    // insert refused an input naming no part (N009)
+    const p = /** @type {Part} */ (byName.get(e.part ?? ""));
+    if (e.kind === "in") applyIn(p, e);
+    else if (e.kind === "param") {
+      // judged against the record in force now: one logged behind a rebuild or a build-time edit was not knowable
+      const no = judge.paramMisfit(p, e, p.record);
+      if (no) { report({ code: no.code, message: `a param input at ${qText(e.T)}: ${no.why}, so it is not applied; ${p.name} keeps its build`, part: p.name, param: e.name, T: qText(e.T), revision: p.revision }); return; }
+      // built before anything is set: a value the part does not build with leaves its params and its build alone
+      const b = judge.paramBuild(p, e);
+      judge.applied(e);
+      // a wire held at a value the part does not build with does not log it again, and says so once per value
+      if (b && "code" in b) { if (!params.notApplied(e, p, b)) report({ code: b.code, message: `a param input at ${qText(e.T)}: ${b.why}, so it is not applied; ${p.name} keeps its build`, part: p.name, param: e.name, T: qText(e.T), revision: p.revision }); return; }
+      const name = /** @type {string} */ (e.name);
+      if (b) {
+        // the value goes into $ with the build made with it, or not at all: a record that does not start leaves both
+        const failed = rebuild(p, b.record, paramTrigger(p.record, name, p.params[name], e.value), null, before, { [name]: e.value }, b.trial);
+        if (failed) {
+          const no = judge.unstarted(p, e, failed);
+          if (!params.notApplied(e, p, no)) report({ code: no.code, message: `a param input at ${qText(e.T)}: ${no.why}, so it is not applied; ${p.name} keeps its params and its build`, part: p.name, param: name, T: qText(e.T), revision: p.revision });
+          return;
+        }
+      } else { p.params = { ...p.params, [name]: e.value }; s.changes++; }
+      params.noteSet(p.name, name, e);
+    } else if (e.kind === "rebuild") {
+      const trigger = e.trigger ?? (e.package ? packageTrigger({ key: p.content }, { key: e.package.content ?? null }) : glueTrigger());
+      rebuild(p, /** @type {Record<string, any>} */ (e.record), trigger, e.package ?? null, before);
     }
   }
+
+  /**
+   * Inside the instant `T`, before its steps: the log's inputs stamped at or before it. A param wire's input stamped
+   * `T` was made by that instant, so it and the log after it wait until the instant has run. @param {Q} T
+   */
+  function applyInputs(T) {
+    while (s.cursor < inputs.length && cmp(inputs[s.cursor].T, T) <= 0) {
+      if (inputs[s.cursor].wire && cmp(inputs[s.cursor].T, T) === 0) return;
+      applyEntry(inputs[s.cursor++], T);
+    }
+  }
+
+  /**
+   * The next input, applied at its own stamp, ahead of the next instant. One at a time: whether there is an instant at
+   * its stamp is asked again after each (it can restart a part, or leave no part clocked), so the order is the same
+   * whether the inputs of a stamp were all logged before the first applied or each after the one before it.
+   */
+  function applyAhead() {
+    const e = inputs[s.cursor++];
+    applyEntry(e, e.T);
+    at.floor = e.T;
+    if (cmp(s.now, e.T) < 0) s.now = e.T;
+  }
+
+  /** The next instant as the log through the next input to apply makes it (next-instant.js). */
+  const comingInstant = () => nextInstant(s.cursor + 1);
 
   /** What a wire's consumer reads of its producer: now, or as the instant began. @param {Wire} w @returns {View} */
   const viewOf = (w) => {
@@ -289,7 +309,7 @@ export function createRun(composed, options) {
 
   /** One instant: inputs applied, the due parts stepped in wire order, the state hashes recorded. @param {Q} T */
   function instant(T) {
-    applyInputs(T, T);
+    applyInputs(T);
     startView = new Map(parts.map((p) => [p.name, { state: p.state, revision: p.revision, part: p }]));
     /** @type {string[]} */
     const stepped = [];
@@ -332,10 +352,11 @@ export function createRun(composed, options) {
 
   /**
    * The next instant at or before `limit` (any, when null), or null. The inputs stamped before it are applied first,
-   * a stamp at a time, at their own stamps (ruling R2): a rebuild among them may restart a part, whose clock then
+   * one at a time, at their own stamps (ruling R2): a rebuild among them may restart a part, whose clock then
    * counts from that stamp, whatever other parts are due. A display run whose frame part waits on a frame not yet
    * logged applies none ahead of an instant it will not run now: they wait for that frame, which may come first, and
-   * then take effect at their stamps. That holds only for step(), which has no limit: a run moved to a limit
+   * then take effect at their stamps, except those stamped at or before run.T (the rest of a stamp whose first input
+   * left a part waiting). That holds only for step(), which has no limit: a run moved to a limit
    * (runUntil, advance, a rewind, inputNow) stands there afterward, so it applies every input stamped by it, and no
    * frame can come before them (the driver and runUntil log frames after the run's T only). So whether an input is in
    * force at a T is a function of the log and that T, as a replay and a rewind need.
@@ -343,13 +364,11 @@ export function createRun(composed, options) {
    */
   function upcoming(limit) {
     for (;;) {
-      const T = nextInstant();
+      const T = comingInstant();
       const runs = T && (!limit || cmp(T, limit) <= 0);
       const e = inputs[s.cursor];
-      if (e && (!T || cmp(e.T, T) < 0) && (!limit || cmp(e.T, limit) <= 0) && (runs || limit || !awaitingFrame())) {
-        applyInputs(e.T, null);
-        at.floor = e.T;
-        if (cmp(s.now, e.T) < 0) s.now = e.T;
+      if (e && (!T || cmp(e.T, T) < 0) && (!limit || cmp(e.T, limit) <= 0) && (runs || limit || !awaitingFrame() || cmp(e.T, s.now) <= 0)) {
+        applyAhead();
         continue;
       }
       return runs ? T : null;
@@ -367,7 +386,7 @@ export function createRun(composed, options) {
 
   const checkpoints = createCheckpoints({ s, at, parts, wires, wireTo, hashes, builds, diagnostics, taps, delivery, params, planner, slowdown });
   checkpoints.take();
-  const settler = createSettler({ s, at, parts, inputs, scan, checkpoints, judge, applyInputs, instant });
+  const settler = createSettler({ s, at, parts, inputs, scan, checkpoints, judge, comingInstant, applyAhead, applyInputs, instant });
 
   return createRunApi({ s, at, parts, byName, composed, clockSource, header: { seed, frames, catchUp, params: options.params ?? {} }, inputs, diagnostics, builds, hashes, frameLog, planner, delivery, taps, checkpoints, scan, judge, log, settler, upcoming, instant, advance });
 }

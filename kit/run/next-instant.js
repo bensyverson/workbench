@@ -25,9 +25,12 @@ export function createNextInstant({ s, at, parts, inputs, byName, wires, hasPage
    * played or tested alone), 0 when no instant has run (issue EVZck1), then the stamp of the next logged input that
    * reaches a demand part (Ben, 2026-11-27, issue qsEYlW). Beside a running clocked part an input makes none: its demand parts step at that part's instants, which
    * is what kit/compose's S116 sized their queues by. Read from the log and the parts alone, so a replay and a rewind
-   * make the same instants.
+   * make the same instants. Only the log before position `end` is read: all of it, or, to apply the log, through the
+   * next input (`s.cursor + 1`), so that what one input made of the parts is what the next is asked of, as in a run
+   * that was given each input after the one before it had applied.
+   * @param {number} [end]
    */
-  const nextInstant = () => {
+  const nextInstant = (end = inputs.length) => {
     const T = instantAfter(parts, at);
     if (T || awaitingFrame()) return T;
     // a run that has made no instant and has no clocked part running makes one at 0, at which every running demand
@@ -39,13 +42,14 @@ export function createNextInstant({ s, at, parts, inputs, byName, wires, hasPage
     // what an earlier look passed over it passes over again while the parts and the log before it stand, so a run
     // replaying a long log looks at each input about once (issue AxQH2A: from the cursor every time, it was quadratic)
     let k = scan.mark === mark ? Math.max(scan.pos, s.cursor) : s.cursor;
-    for (; k < inputs.length; k++) {
+    const stop = Math.min(end, inputs.length);
+    for (; k < stop; k++) {
       // one stamped at the last instant (logged behind a param wire's input) is applied ahead of the next
       if (at.lastT && cmp(inputs[k].T, at.lastT) <= 0) continue;
       if (reachesDemand(inputs[k])) break;
     }
     scan = { pos: k, mark };
-    return k < inputs.length ? inputs[k].T : null;
+    return k < stop ? inputs[k].T : null;
   };
   /**
    * Where nextInstant's last look stopped: each input from the cursor to `pos` reaches no demand part while the parts
