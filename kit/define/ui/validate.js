@@ -288,9 +288,12 @@ export function validate(decl, env) {
         if (input) add("U015", at, `'${n}' is a value input of the ${env.pkg} Dialect, not an Event input: a Control with that name would play it`, `rename the Control, or make in.${n} an Event input`);
         return;
       }
+      if (c.kind === "record") return add("U015", at, `the record Control '${n}' ${input ? `names in.${n}, a value input (${input.seamText})` : `names no Event input of the ${env.pkg} Dialect.${didYouMean(n, events)} Its Event inputs: ${events.join(", ") || "none"}`}: its record is an Event input's own`, `declare in.${n} as an Event input, Event<{ … }>, or name the Control after the Event input it plays`);
       if (input) return add("U015", at, `the Control '${n}' names in.${n}, a value input (${input.seamText}); a Control plays an Event input`, `declare in.${n} as an Event input, Event<{ … }>, or give the Control a to ("param.<name>" or "arg.<address>") and another name`);
       return add("U015", at, `the Control '${n}' names no Event input of the ${env.pkg} Dialect.${didYouMean(n, events)} Its Event inputs: ${events.join(", ") || "none"}`, `name an Event input, or give it to: "param.<name>" or "arg.<address>" to make it part-local`);
     }
+    // a record Control sends the input's own record: there is nothing to compare
+    if (c.kind === "record") return;
     const text = controlSeam(c);
     const parsed = /** @type {any} */ (parseSeam(text));
     if (!parsed.ok) return add("U017", at, `the Control '${n}' makes no seam: ${parsed.error}`, "check its buttons, options and carry");

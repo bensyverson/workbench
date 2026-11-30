@@ -27,7 +27,7 @@ import { isWorkbench } from "./composed.js";
  * One part: `ports` holds the Dialect's ports and one port per family member, `<port>.<member>`.
  * @typedef {{ name: string, dialectName: string, version?: string, record: Record<string, any>, ui: any, runtime: Runtime | null, ports: { in: Record<string, Port>, out: Record<string, Port> }, families: { in: Record<string, Family>, out: Record<string, Family> }, frames: Record<string, { dims: number }>, extents: Record<string, Box>, edges: Array<{ from: string, to: string, edge: Edge }>, params: Record<string, unknown>, at: At | undefined }} Part
  */
-/** A wire's or an edge's end: its part, side and name (a family member's is `<port>.<member>`), and how messages write it. @typedef {{ part: Part, side: "out" | "in" | "param" | "frame", name: string, of?: { port: string, member: string }, text: string }} End */
+/** A wire's or an edge's end: its part, side and name (a family member's is `<port>.<member>`), and how messages write it; `framed` is the part whose frames the seam of a page end names, when it is not `part`. @typedef {{ part: Part, side: "out" | "in" | "param" | "frame", name: string, of?: { port: string, member: string }, framed?: Part, text: string }} End */
 
 /** A plain copy of what a check was handed: a read by a name that is not there is refused there, and not here. @param {any} v @returns {any} */
 function plain(v) {
@@ -144,7 +144,7 @@ export function createEnds(parts, controls, ctx, report) {
 
   /**
    * A wire's producer: an output, or a page Control. `page.out.<control>` into a part that declares that Control scoped
-   * (keyed, or with `to`) is that part's own, so one workbench that plays one instance plays two.
+   * (keyed, with `to`, or a record Control) is that part's own, so one workbench that plays one instance plays two.
    * @param {unknown} v @param {string | null} consumer  the part the wire feeds @param {At} at @param {string} call
    * @returns {End | null}
    */
@@ -152,10 +152,14 @@ export function createEnds(parts, controls, ctx, report) {
     const control = controlForm(v);
     if (control === null) return end(v, ["out"], at, call);
     const n = pageControlFor(controls, control, consumer);
-    if (n !== null) return { part: page, side: "out", name: n, text: `${PAGE}.out.${n}` };
+    if (n !== null) {
+      // a record Control's record is its own part's input's, so the frames it names are that part's: the page has none
+      const framed = controls[n].kind === "record" ? parts.get(/** @type {string} */ (controls[n].part)) : undefined;
+      return { part: page, side: "out", name: n, text: `${PAGE}.out.${n}`, ...(framed ? { framed } : {}) };
+    }
     const scoped = scopedOf(controls, control);
     if (scoped.length) {
-      report.error(at, "S111", `${call}: the page has no Control '${control}' for this wire: ${scoped.map((s) => `'${s}'`).join(" and ")} ${scoped.length === 1 ? "is" : "are"} each one part's own (keyed, or with to), and page.out.${control} names one only in a wire into the part that declares it`, `wire the part's own by its page name: ${scoped.map((s) => `page.out[${JSON.stringify(s)}]`).join(" or ")}`);
+      report.error(at, "S111", `${call}: the page has no Control '${control}' for this wire: ${scoped.map((s) => `'${s}'`).join(" and ")} ${scoped.length === 1 ? "is" : "are"} each one part's own (keyed, with to, or a record Control), and page.out.${control} names one only in a wire into the part that declares it`, `wire the part's own by its page name: ${scoped.map((s) => `page.out[${JSON.stringify(s)}]`).join(" or ")}`);
       return null;
     }
     const has = Object.keys(controls);

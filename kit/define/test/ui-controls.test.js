@@ -39,7 +39,7 @@ const EACH_KIND = [
 ];
 
 test("1. each kind of the table, on an input whose seam fits, builds with its kind, seam, class and perFrame", () => {
-  assert.deepEqual([...CONTROL_KINDS].sort(), ["buttons", "choice", "color", "number", "pick", "points", "text", "toggle", "triggers", "vector"]);
+  assert.deepEqual([...CONTROL_KINDS].sort(), ["buttons", "choice", "color", "number", "pick", "points", "record", "text", "toggle", "triggers", "vector"]);
   for (const [name, c, seam, records, perFrame] of EACH_KIND) {
     const ui = defineUI(synth(), one(name, c));
     const got = ui.controls[name];

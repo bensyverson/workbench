@@ -2,7 +2,8 @@
 // view and what to fix, on a throw (W001), a result that is not a string (W002), markup that is not well formed
 // (W003), an enabled Grip with no handle (W004), a gesture attribute naming what the part does not declare (W005), a
 // render that is not pure (W006), gesture attributes or framed markup the shell cannot use (W007), a gesture that
-// can send what the host refuses (W009), and a bound input it cannot judge (W010). What it cannot see: pixels. A view
+// can send what the host refuses (W009), a bound input it cannot judge (W010), a drag that can never send (W012) and
+// a sample of a view's drags (W013, a warning); a drag's records are check-drag.js's. What it cannot see: pixels. A view
 // whose markup is sound and whose picture is wrong passes.
 //
 // W009 is not a rule of this file. For every event a piece of markup can send, the check builds that event as the
@@ -21,14 +22,18 @@ import { gesturesOf, normalizeAttrs, pageAttrs } from "./gestures.js";
 import { judgeSends, showValue } from "./judge.js";
 import { land } from "./land.js";
 import { parseSeam } from "../seam/index.js";
+import { checkDrags } from "./check-drag.js";
+import { recordSchemas } from "./drag.js";
 
-/** @typedef {{ code: string, severity: "error", message: string, fix: string }} ViewDiagnostic */
+export { DRAG_RECORD_CAP } from "./check-drag.js";
+
+/** @typedef {{ code: string, severity: "error" | "warning", message: string, fix: string }} ViewDiagnostic */
 /** @typedef {import("./judge.js").Sender} Sender */
 /** @typedef {import("./judge.js").ViewJudge} ViewJudge */
 /**
- * @typedef {{ grips: string[], controls: Record<string, string[]>, params: string[], judge: ViewJudge }} Declared
- *   what a gesture attribute may name (a part's Grips, each Control's record fields, its params), and the host's judge
- *   of what a gesture sends
+ * @typedef {{ grips: string[], controls: Record<string, string[]>, records?: Record<string, import("./drag.js").RecordSchema>, params: string[], judge: ViewJudge }} Declared
+ *   what a gesture attribute may name (a part's Grips, each Control's record fields, its record Controls', which alone a
+ *   drag sends, and its params), and the host's judge of what a gesture sends
  */
 
 /**
@@ -46,7 +51,7 @@ export function declaredOf(ui, record, judge) {
     const of = seam && seam.ok ? /** @type {any} */ (seam.type).of : null;
     controls[name] = of?.kind === "record" ? Object.keys(of.fields) : [];
   }
-  return { grips: Object.keys(ui?.grips ?? {}), controls, params: Object.keys(record?.params ?? {}), judge };
+  return { grips: Object.keys(ui?.grips ?? {}), controls, records: recordSchemas(ui), params: Object.keys(record?.params ?? {}), judge };
 }
 
 /** The closest of `names` to `name`, as a hint. @param {string} name @param {string[]} names */
@@ -81,8 +86,8 @@ export function checkRender(o) {
   /** @type {ViewDiagnostic[]} */
   const found = [];
   const said = o.said ?? new Set();
-  /** @param {string} code @param {string} key  what makes this problem the same one @param {string} message @param {string} fix */
-  const add = (code, key, message, fix) => { if (said.has(`${view} ${code} ${key}`)) return; said.add(`${view} ${code} ${key}`); found.push({ code, severity: "error", message, fix }); };
+  /** @param {string} code @param {string} key  what makes this problem the same one @param {string} message @param {string} fix @param {"error" | "warning"} [severity] */
+  const add = (code, key, message, fix, severity = "error") => { if (said.has(`${view} ${code} ${key}`)) return; said.add(`${view} ${code} ${key}`); found.push({ code, severity, message, fix }); };
   const render = o.render;
   if (typeof render !== "function") {
     add("W008", "", `${view}'s module has no render export that is a function`, "export function render(snapshot) { return `<markup>`; }");
@@ -118,11 +123,12 @@ export function checkRender(o) {
       const lower = n.tag.toLowerCase();
       if (!svg && n.tag !== "svg" && n.tag !== lower) add("W007", `case ${n.tag}`, `${view}: <${n.tag}> is written in upper case, and the shell makes an element by its name as written: the page gets an unknown element, not <${lower}>`, `write it in lower case: <${lower} …>`);
     });
-    const { gestures, problems } = gesturesOf(parsed.nodes);
+    const { gestures, drags, overs, problems } = gesturesOf(parsed.nodes);
     // the frame rule reads the tree as the shell lands it: a gesture attribute under its one name
     for (const p of [...problems, ...land(normalizeAttrs(parsed.nodes), snapshot?.frame?.extent ?? null).problems]) add("W007", p.message, `${view}: ${p.message}`, p.fix);
     // a gesture that names what the part lacks is said once (W005): the host's refusal of it would only say it again
     for (const g of gestures) if (names(g) && g.kind !== "grip") sends(g);
+    if (drags.length || overs.length) checkDrags({ view, drags, overs, controls: declared.controls, records: declared.records ?? {}, extent: snapshot?.frame?.extent, judge: declared.judge, add, hint: didYouMean });
     for (const grip of /** @type {any[]} */ (snapshot?.grips ?? [])) {
       if (grip.disabled || gestures.some((g) => g.kind === "grip" && g.grip === grip.id && g.index === grip.index)) continue;
       add("W004", `${grip.id} ${grip.index}`, `the Grip ${grip.id} [${grip.index}] is enabled in the snapshot at T = ${snapshot.T}, and no element of ${view}'s markup is its handle`,

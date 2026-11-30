@@ -13,4 +13,6 @@ export const VIEW_CODES = Object.freeze({
   W009: "A gesture or a panel's send can send what the host refuses, judged by the host's own event-time checks on every event it can send (a panel's slider: each step of its range, or any number in it with no step): a click's wb-value; each value a bound input can hold (a select's options, a radio's value, a range's steps, a number input's min and max, a text as long as its maxlength allows), with the record's other fields from wb-value",
   W010: "A bound native input whose values the check cannot list, so it cannot be judged: a type no person changes (hidden, submit, reset, button, image) or a file input, whose value is the browser's; or a check of the view that threw, which a host lists so that a view nobody could check does not read as one that passed",
   W011: "A panel's previews cannot be read: they are an object of states by name, each with its sample snapshot and, if it likes, its size",
+  W012: "A drag that needs a target (wb-drag) in markup where no wb-over completes its record, so it can never send",
+  W013: "A warning: a view's drags can send more records than the check judges (2000), so it judged a sample, and says how many it left",
 });

@@ -15,6 +15,7 @@
 
 import { createSession } from "./session.js";
 import { renderViews, headless, checkView } from "./view-check.js";
+import { recordSends } from "./view-fuzz-drag.js";
 import { replay } from "../../run/index.js";
 import { reachOf } from "../../workbench/index.js";
 import { seedRng, next } from "../../run/rng.js";
@@ -30,7 +31,7 @@ import { seedRng, next } from "../../run/rng.js";
  */
 
 /** The Control kinds a record is generated for. A pick needs its data file's rows and a point list its columns: not generated yet. */
-const CONTROL_KINDS = ["number", "toggle", "choice", "text", "vector", "color", "buttons", "triggers"];
+const CONTROL_KINDS = ["number", "toggle", "choice", "text", "vector", "color", "buttons", "triggers", "record"];
 /** Text that markup must escape, and text outside ASCII. */
 const GLYPHS = ["a", "b", "Z", " ", "<", ">", "&", '"', "'", "é", "日", "😀", "</p>", "&amp;"];
 
@@ -55,7 +56,9 @@ export function interactionKinds(loaded) {
       // whether a view of the part may play it is the composed record's to say (kit/workbench's viewControls)
       const reach = reachOf(loaded.composed?.viewControls, part.name);
       const played = typeof reach?.[name] === "string";
+      const rendered = Object.values(/** @type {Record<string, any>} */ (ui.views ?? {})).some((v) => typeof v.render === "string");
       if (!CONTROL_KINDS.includes(c.kind)) skipped.push(`${what}: no record is generated for a ${c.kind} yet`);
+      else if (c.kind === "record" && !rendered) skipped.push(`${what}: its records come from a render view's markup, and the part declares none`);
       else if (c.keyed) skipped.push(`${what}: a keyed Control's instances are not generated yet`);
       else if (reach === null) skipped.push(`${what}: its part declares no view to send it`);
       else if (!played) skipped.push(`${what}: no wire takes it from the page`);
@@ -116,14 +119,29 @@ function recordFor(kind, c, r) {
 
 /**
  * The next interactions from one source: one event, or a drag's events in order. `session` is read for what only a
- * run knows (which Grips are enabled, and where the view's frame is).
+ * run knows (which Grips are enabled, where the view's frame is, and what a view's markup declares now).
  * @param {ReturnType<typeof interactionKinds>["sources"][number]} s @param {ReturnType<typeof stream>} r @param {boolean} invalid @param {any} session @param {any} loaded
+ * @param {RunOptions["renders"]} renders
  * @returns {Interaction[]}
  */
-function generate(s, r, invalid, session, loaded) {
+function generate(s, r, invalid, session, loaded, renders) {
   const frames = 1 + r.int(3);
   /** @param {Record<string, any>} detail @param {string} what @param {Interaction["expect"]} [expect] @returns {Interaction} */
   const one = (detail, what, expect) => ({ part: s.part, type: s.type, detail, valid: !invalid, expect: expect ?? (invalid ? "refused" : "taken"), what, frames });
+  if (s.type === "wb-control" && s.kind === "record") {
+    const sends = recordSends(loaded, session, renders ?? {}, s.part, s.name, r);
+    if (!sends.length) return [];
+    if (!invalid) return sends.map((x) => one({ control: s.name, value: x.record, phase: x.phase }, x.what));
+    const kind = r.pick(["unknown-control", "unknown-field", "wrong-type", "not-a-record", "control-phase"]);
+    const [{ record }] = sends;
+    // every field given a value no type takes, since which fields the record has is the input's own to say
+    const wrong = Object.fromEntries(Object.keys(record).map((k) => [k, { nope: true }]));
+    return [one(kind === "unknown-control" ? { control: `${s.name}_`, value: record }
+      : kind === "unknown-field" ? { control: s.name, value: { ...record, zz_: 1 } }
+        : kind === "wrong-type" ? { control: s.name, value: Object.keys(record).length ? wrong : { zz_: 1 } }
+          : kind === "not-a-record" ? { control: s.name, value: 7 }
+            : { control: s.name, value: record, phase: "later" }, kind)];
+  }
   if (s.type === "wb-control") {
     const record = recordFor(String(s.kind), s.decl, r);
     if (!invalid) return [one({ control: s.name, value: record, phase: r.u() < 0.3 ? "preview" : "commit" }, `${s.kind} ${s.name}`)];
@@ -211,8 +229,9 @@ export function runInteractions(loaded, given, o = {}, more) {
       try { snapshot = session.viewSnapshot(v.part, v.view); } catch (e) { fail("H015", `${v.key}'s snapshot could not be built: ${e instanceof Error ? e.message : e}`); continue; }
       if (!snapshot) continue;
       checked.renders++;
-      const found = checkView(session, v, /** @type {any} */ (o.renders)[v.key], snapshot);
-      if (found.length) fail(found[0].code, `${found[0].message} (${found[0].fix})`);
+      // a warning (a sampled check, W013) is no failure
+      const [found] = checkView(session, v, /** @type {any} */ (o.renders)[v.key], snapshot).filter((d) => d.severity === "error");
+      if (found) fail(found.code, `${found.message} (${found.fix})`);
     }
   };
 
@@ -268,7 +287,7 @@ export function fuzzWorkbench(loaded, o) {
     if (made >= steps || !sources.length) return [];
     // a source that has nothing to send now (a Grip with no enabled handle) passes its turn to the next draw
     for (let tries = 0; tries < 8; tries++) {
-      const next = generate(r.pick(sources), r, r.u() < share, session, loaded).slice(0, steps - made);
+      const next = generate(r.pick(sources), r, r.u() < share, session, loaded, o.renders).slice(0, steps - made);
       if (next.length) { made += next.length; return next; }
     }
     return [];

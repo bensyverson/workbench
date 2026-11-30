@@ -11,7 +11,7 @@
 import { q, cmp, sub, toNumber, qText } from "../define/rational.js";
 import { PAGE, pageRuntimeFor } from "../workbench/page.js";
 import { queueProblems, catchUpOf } from "../workbench/queues.js";
-import { parseSeam } from "../seam/index.js";
+import { parseSeam, fillDefaults } from "../seam/index.js";
 import { partKey, canonical, stateHash, paramTrigger, packageTrigger, glueTrigger } from "../build/index.js";
 import { compilePart } from "./compile.js";
 import { RunError } from "./codes.js";
@@ -244,7 +244,13 @@ export function createRun(composed, options) {
     if (e.kind === "frame") { slowdown.frame(e); return; }
     // a page input is the page part's Event: one record on each wire from that control, at the input's stamp, so
     // every press and release reaches its consumers in log order (Ben, 2026-11-26; ada0afe kept only the latest)
-    if (e.kind === "control" && e.part === PAGE && hasPage) { for (const w of wires) if (w.from.part === PAGE && w.from.port === e.name) delivery.deliver(w, [e.value], e.T); return; }
+    if (e.kind === "control" && e.part === PAGE && hasPage) {
+      // a record Control's seam is an input's own, defaults and all: the log holds what was sent, and it is filled here
+      const name = /** @type {string} */ (e.name);
+      const value = pageControls[name]?.kind === "record" ? fillDefaults(controlSeams.get(name).of, e.value) : e.value;
+      for (const w of wires) if (w.from.part === PAGE && w.from.port === name) delivery.deliver(w, [value], e.T);
+      return;
+    }
     // insert refused an input naming no part (N009)
     const p = /** @type {Part} */ (byName.get(e.part ?? ""));
     if (e.kind === "in") applyIn(p, e);

@@ -6,10 +6,12 @@
 import { didYouMean } from "../codes.js";
 
 /** The kinds, in the table's order. */
-export const CONTROL_KINDS = Object.freeze(["buttons", "toggle", "number", "vector", "color", "choice", "text", "pick", "points", "triggers"]);
+export const CONTROL_KINDS = Object.freeze(["buttons", "toggle", "number", "vector", "color", "choice", "text", "pick", "points", "triggers", "record"]);
 
 /** The keys every kind takes. */
 const COMMON = ["kind", "label", "note", "perFrame", "latency", "each", "to"];
+/** A `record` Control's keys: its record is the Event input's own, so it has no value, instances, target or device. */
+const RECORD_COMMON = ["kind", "label", "note", "perFrame", "latency"];
 
 /** Each kind's own keys: the required ones, then the optional ones. @type {Record<string, { req: string[], opt: string[] }>} */
 export const KIND_KEYS = {
@@ -23,17 +25,18 @@ export const KIND_KEYS = {
   pick: { req: ["file", "key", "value"], opt: ["show", "map", "carry"] },
   points: { req: ["max", "x", "y", "value"], opt: ["look"] },
   triggers: { req: ["count"], opt: ["first", "keys", "midi"] },
+  record: { req: [], opt: [] },
 };
 
 /** The shape of each required key, as U017's fix writes it, in placeholders. @type {Record<string, string>} */
 const REQ_SHAPE = { buttons: '["<button>", …]', value: "<value>", min: "<number>", max: "<number>", dims: "2", options: '["<option>", …]', file: '"<data file>"', key: '"<column>"', x: '"<column>"', y: '"<column>"', count: "<number of triggers>" };
 
 /** The records one Control sends in a display frame, unless its declaration raises it. */
-export const PER_FRAME = Object.freeze({ buttons: 2, triggers: 32 });
+export const PER_FRAME = Object.freeze({ buttons: 2, triggers: 32, record: 2 });
 /** A kind's default perFrame. @param {string} kind */
 export const perFrameOf = (kind) => /** @type {Record<string, number>} */ (PER_FRAME)[kind] ?? 1;
 /** The kinds whose records are deltas, which carry over and are never folded; every other kind sends state. */
-export const DELTA_KINDS = Object.freeze(["triggers"]);
+export const DELTA_KINDS = Object.freeze(["triggers", "record"]);
 /** @param {string} kind @returns {"state" | "delta"} */
 export const recordsOf = (kind) => (DELTA_KINDS.includes(kind) ? "delta" : "state");
 /** The one latency class a Control may declare: straight to a part at its own rate, past the frame loop. */
@@ -50,7 +53,8 @@ const quoted = (s) => `'${s.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 
 /**
  * The record seam a Control of this declaration makes (`Event<{ … }>`), with `key: str` first when it is keyed.
- * The declaration is taken as checked; a missing piece makes the narrowest seam it can.
+ * The declaration is taken as checked; a missing piece makes the narrowest seam it can. A `record` Control's seam is
+ * its input's, which the declaration does not hold (kit/define's ui.js).
  * @param {Record<string, any>} c
  */
 export function controlSeam(c) {
@@ -99,7 +103,7 @@ export function controlProblems(c, at, env) {
   const kind = c.kind;
   if (typeof kind !== "string" || !CONTROL_KINDS.includes(kind)) { add([...at, "kind"], `${str(kind)} is not a Control kind.${typeof kind === "string" ? didYouMean(kind, [...CONTROL_KINDS]) : ""}`, `use one of: ${CONTROL_KINDS.join(", ")}`); return out; }
   const spec = KIND_KEYS[kind];
-  const allowed = [...COMMON, ...spec.req, ...spec.opt, ...(env.instance ? ["key"] : [])];
+  const allowed = [...(kind === "record" ? RECORD_COMMON : COMMON), ...spec.req, ...spec.opt, ...(env.instance ? ["key"] : [])];
   for (const k of Object.keys(c)) {
     if (allowed.includes(k)) continue;
     add([...at, k], `a ${kind} Control has no key '${k}'.${didYouMean(k, allowed)}`, `use: ${allowed.filter((x) => x !== "kind").join(", ")}`);

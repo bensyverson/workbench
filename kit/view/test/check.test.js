@@ -83,7 +83,7 @@ test("a problem that repeats on every snapshot is said once, and the check goes 
 });
 
 test("every code is in the table", () => {
-  assert.deepEqual(Object.keys(VIEW_CODES), ["W001", "W002", "W003", "W004", "W005", "W006", "W007", "W008", "W009", "W010", "W011"]);
+  assert.deepEqual(Object.keys(VIEW_CODES), ["W001", "W002", "W003", "W004", "W005", "W006", "W007", "W008", "W009", "W010", "W011", "W012", "W013"]);
 });
 
 test("declaredOf reads what a gesture attribute may name (a part's Grips, each Control's record fields, its params) and carries the host's judge", () => {
@@ -91,8 +91,10 @@ test("declaredOf reads what a gesture attribute may name (a part's Grips, each C
   const judge = () => [];
   // (issue wBZMvp) what a gesture sends is no longer judged from a reading of the declarations kept here (limits,
   // judged, paramDecls): those mirrored the host and drifted from it. The host's own judge is handed in instead.
-  assert.deepEqual(declaredOf(ui, { params: { tilt: { value: 1 } } }, judge), { grips: ["move", "reach"], controls: { gain: ["value"], pads: ["key", "on"] }, params: ["tilt"], judge });
-  assert.deepEqual(declaredOf({}, {}, judge), { grips: [], controls: {}, params: [], judge });
+  assert.deepEqual(declaredOf(ui, { params: { tilt: { value: 1 } } }, judge), { grips: ["move", "reach"], controls: { gain: ["value"], pads: ["key", "on"] }, records: {}, params: ["tilt"], judge });
+  assert.deepEqual(declaredOf({}, {}, judge), { grips: [], controls: {}, records: {}, params: [], judge });
+  const record = { controls: { place: { kind: "record", seam: "Event<{ vial: f64, how: str = 'keep' }>" } } };
+  assert.deepEqual(declaredOf(record, {}, judge).records, { place: { fields: ["vial", "how"], required: ["vial"] } });
 });
 
 // Issue wBZMvp: W009 was a second reading of the host's rules and passed seven classes of markup the host refuses on

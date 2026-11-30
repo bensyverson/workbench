@@ -104,7 +104,7 @@ It is `.edge`, not `.frame`: every builder has `.frame` already, for its handles
 `page` is not a part and is not handed to `.part`. `page.out.<control>` names a Control that a part's package declares in its UI, and may be written only as a wire's first argument.
 
 - `page.out.<control>` into a part that declares `<control>` plays that part's Control.
-- `page.out["<part>.<control>"]` names one part's own Control outright, to feed another part from it. A keyed Control (`each`), or one with `to`, is its part's own.
+- `page.out["<part>.<control>"]` names one part's own Control outright, to feed another part from it. A keyed Control (`each`), one with `to`, or a `record` Control is its part's own. A `record` Control's seam names its part's frames, so a wire from it to its own part converts nothing, and one to another part converts from the owner's frames.
 - Other Controls are shared by name: two parts' equal declarations are one Control, differing ones are S119.
 - A name no part's UI declares is refused (S111), with the Controls there are. A Control whose input nothing wires warns (S120): the person cannot play it. It is held back after a wire into an input the part lacks (B003): for that Control when the wire is from `page.out.<control>`, and for all of the part's when it is from a part's output.
 

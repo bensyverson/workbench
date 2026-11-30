@@ -8,6 +8,7 @@
 //     CSS pixels, upright where a stack mirrors the view;
 //   - it turns the gestures the markup declares (gestures.js) into wb-grip, wb-control, wb-param and wb-edit, with the
 //     pointer captured on itself (never on a handle, which the next snapshot may replace) and converted to the frame.
+//     A `wb-drag`'s sends are drag.js's: here it is only told where the pointer is and what is under it.
 //
 // It decides nothing and keeps no state a run could depend on. A render that throws, or markup that is not well
 // formed or cannot land, is thrown from the `snapshot` setter, where the host lists it once (H015) and shows the
@@ -17,6 +18,7 @@ import { parseMarkup } from "./markup.js";
 import { gestureOf, gripDetail, sendDetail, bindDetail, inputValue, clampInput, framePoint, isNativeInput, normalizeAttrs, SEND_ATTRS } from "./gestures.js";
 import { land, isBox } from "./land.js";
 import { patch } from "./patch.js";
+import { createDragger, targetUnder } from "./drag.js";
 import { SHELL_TAG } from "./tag.js";
 
 /** The shell's own style: a framed view's strokes stay in pixels, and what is marked wb-at reads upright under a mirrored stack. */
@@ -25,12 +27,16 @@ ${SHELL_TAG} { display: block; }
 ${SHELL_TAG} svg[wb-layer="frame"] * { vector-effect: non-scaling-stroke; }
 ${SHELL_TAG} .wb-upright { transform: scale(var(--wb-flip-x, 1), var(--wb-flip-y, 1)); }
 ${SHELL_TAG} [wb-grip] { cursor: grab; touch-action: none; }
+${SHELL_TAG} [wb-drag] { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
+${SHELL_TAG}[wb-dragging], ${SHELL_TAG}[wb-dragging] * { cursor: grabbing; user-select: none; -webkit-user-select: none; }
 ${SHELL_TAG} [wb-control]:not(input, select, textarea), ${SHELL_TAG} [wb-param]:not(input, select, textarea), ${SHELL_TAG} [wb-edit]:not(input, select, textarea) { cursor: pointer; }
 `;
 const SENDERS = SEND_ATTRS.map((a) => `[${a}]`).join(",");
 
-/** An element's gesture, read from its attributes as the check reads the markup's. @param {Element} el */
-const gestureAt = (el) => gestureOf({ tag: el.localName, attrs: Object.fromEntries(el.getAttributeNames().map((k) => [k, el.getAttribute(k) ?? ""])), children: [] }).gesture;
+/** An element's gestures, read from its attributes as the check reads the markup's. @param {Element} el */
+const readAt = (el) => gestureOf({ tag: el.localName, attrs: Object.fromEntries(el.getAttributeNames().map((k) => [k, el.getAttribute(k) ?? ""])), children: [] });
+/** @param {Element} el */
+const gestureAt = (el) => readAt(el).gesture;
 
 function defineShell() {
   class ViewShell extends HTMLElement {
@@ -49,6 +55,25 @@ function defineShell() {
     #onKey = null;
     /** @type {(() => void) | null} */
     #onRelease = null;
+    /** The record fields of the part's record Controls, which the host sets. @type {Record<string, import("./drag.js").RecordSchema>} */
+    #records = {};
+    /** The pointer of the record drag held, and how to stop listening for it. @type {{ pointer: number, done: () => void } | null} */
+    #held = null;
+    #dragger = createDragger({
+      send: (detail) => this.#send("wb-control", detail),
+      schema: (control) => this.#records[control],
+      overs: () => [...this.querySelectorAll("[wb-over]")].flatMap((el) => { const over = readAt(el).over; return over ? [over.value] : []; }),
+      target: (x, y, drag) => targetUnder(this.ownerDocument.elementsFromPoint(x, y), this, drag, this.#records[drag.control])?.value ?? null,
+      point: (x, y) => this.#point(x, y),
+      extent: () => (isBox(this.#snapshot?.frame?.extent) ? this.#snapshot.frame.extent : null),
+      later: (fn) => { requestAnimationFrame(fn); },
+    });
+
+    /** The host sets the fields of each record Control once, before the first drag. */
+    set records(records) { this.#records = records ?? {}; }
+    get records() { return this.#records; }
+    /** The run moved under a drag (a scrub, a new text): it is cancelled, so a Program hears that no commit follows. */
+    drop() { this.#dragger.cancel(); this.#unhold(); }
 
     /** The view's pure render function: the host sets it once, from the view's module. */
     set render(fn) { this.#render = typeof fn === "function" ? fn : null; this.#shown = null; this.#draw(); }
@@ -60,7 +85,11 @@ function defineShell() {
       const root = this.ownerDocument;
       if (!root.getElementById("wb-view-style")) root.head.appendChild(Object.assign(root.createElement("style"), { id: "wb-view-style", textContent: STYLE }));
       // Escape drops a drag in flight; the key goes to whatever has focus, so it is heard on the document
-      this.#onKey = (/** @type {KeyboardEvent} */ ev) => { if (ev.key === "Escape" && this.#drag) this.#end("cancel", false); };
+      this.#onKey = (/** @type {KeyboardEvent} */ ev) => {
+        if (ev.key !== "Escape") return;
+        if (this.#drag) this.#end("cancel", false);
+        if (this.#held) { this.#dragger.cancel(ev.timeStamp); this.#unhold(); }
+      };
       root.addEventListener("keydown", this.#onKey);
       // a pointer let go ends what it was moving, wherever it is by then: a range dragged out and back to where it
       // began fires no change, and would stay the person's, never the snapshot's, for good
@@ -73,7 +102,13 @@ function defineShell() {
       this.addEventListener("pointermove", (ev) => this.#move(ev, "preview"));
       this.addEventListener("pointerup", (ev) => this.#move(ev, "commit"));
       this.addEventListener("pointercancel", (ev) => this.#move(ev, "cancel"));
-      this.addEventListener("lostpointercapture", (ev) => this.#move(ev, "cancel"));
+      this.addEventListener("lostpointercapture", (ev) => {
+        this.#move(ev, "cancel");
+        // only the view's own: a touch's first capture is the handle's, and it is lost as the drag takes the pointer
+        if (ev.target === this && this.#held?.pointer === ev.pointerId) { this.#dragger.cancel(ev.timeStamp); this.#unhold(); }
+      });
+      // a link or an image in a handle is dragged by the kit, not by the browser
+      this.addEventListener("dragstart", (ev) => { if (this.#held) ev.preventDefault(); });
       this.addEventListener("click", (ev) => this.#click(ev));
       this.addEventListener("input", (ev) => this.#bound(ev, "preview"));
       this.addEventListener("change", (ev) => this.#bound(ev, "commit"));
@@ -84,6 +119,7 @@ function defineShell() {
 
     disconnectedCallback() {
       if (this.#drag) this.#end("cancel", false);
+      this.drop();
       if (this.#onKey) this.ownerDocument.removeEventListener("keydown", this.#onKey);
       this.#onKey = null;
       if (this.#onRelease) for (const type of ["pointerup", "pointercancel"]) this.ownerDocument.removeEventListener(type, this.#onRelease, true);
@@ -126,13 +162,13 @@ function defineShell() {
       }));
     }
 
-    /** The pointer in the view's frame, or null when the view has no frame with a box. @param {PointerEvent} ev */
-    #point(ev) {
+    /** A client point in the view's frame, or null when the view has no frame with a box. @param {number} x @param {number} y */
+    #point(x, y) {
       const extent = this.#snapshot?.frame?.extent;
       if (!isBox(extent)) return null;
       const style = getComputedStyle(this);
       const flip = ["--wb-flip-x", "--wb-flip-y"].map((v) => style.getPropertyValue(v).trim() === "-1");
-      return framePoint(this.getBoundingClientRect(), extent, flip, ev.clientX, ev.clientY);
+      return framePoint(this.getBoundingClientRect(), extent, flip, x, y);
     }
 
     /** @param {string} type @param {unknown} detail */
@@ -140,11 +176,14 @@ function defineShell() {
 
     /** @param {PointerEvent} ev */
     #down(ev) {
-      const handle = ev.target instanceof Element ? ev.target.closest("[wb-grip]") : null;
-      const g = handle && this.contains(handle) ? gestureAt(handle) : null;
-      if (!g || g.kind !== "grip" || this.#drag || ev.button !== 0) return;
+      this.#dragger.reset();
+      const handle = ev.target instanceof Element ? ev.target.closest("[wb-grip], [wb-drag]") : null;
+      if (!handle || !this.contains(handle) || this.#drag || this.#held || ev.button !== 0) return;
+      const { gesture: g, drag } = readAt(handle);
+      if (drag) { this.#press(ev, drag); return; }
+      if (!g || g.kind !== "grip") return;
       const grip = (this.#snapshot?.grips ?? []).find((/** @type {any} */ x) => x.id === g.grip && x.index === g.index);
-      const at = this.#point(ev);
+      const at = this.#point(ev.clientX, ev.clientY);
       if (!grip || grip.disabled || !at) return;
       ev.preventDefault();
       // captured here, not on the handle: each preview returns as a snapshot, and a handle it replaced would drop the drag
@@ -154,11 +193,49 @@ function defineShell() {
       this.#send("wb-grip", gripDetail(this.#drag.grip, at, "preview", ev.altKey));
     }
 
+    /**
+     * A press on a record drag's handle. The pointer is heard on the document until it is let go, and is captured on
+     * the view only once the drag begins, so a press and release in place is still the handle's click.
+     * @param {PointerEvent} ev @param {import("./gestures.js").DragGesture} drag
+     */
+    #press(ev, drag) {
+      // a native input inside a handle keeps its own pointer
+      const input = /** @type {Element} */ (ev.target).closest("input, select, textarea");
+      if (input && this.contains(input)) return;
+      const at = (/** @type {PointerEvent} */ e) => ({ x: e.clientX, y: e.clientY, time: e.timeStamp });
+      if (!this.#dragger.press(drag, at(ev))) return;
+      ev.preventDefault();
+      const root = this.ownerDocument;
+      /** @type {Array<[string, (e: any) => void]>} */
+      const listeners = [
+        ["pointermove", (e) => {
+          if (e.pointerId !== ev.pointerId || !this.#dragger.move(at(e))) return;
+          // (a synthetic pointer cannot be captured)
+          try { this.setPointerCapture(e.pointerId); } catch { /* not an active pointer */ }
+          this.setAttribute("wb-dragging", "");
+        }],
+        ["pointerup", (e) => { if (e.pointerId === ev.pointerId) { this.#dragger.release(at(e)); this.#unhold(); } }],
+        ["pointercancel", (e) => { if (e.pointerId === ev.pointerId) { this.#dragger.cancel(e.timeStamp); this.#unhold(); } }],
+      ];
+      for (const [type, fn] of listeners) root.addEventListener(type, fn);
+      this.#held = { pointer: ev.pointerId, done: () => { for (const [type, fn] of listeners) root.removeEventListener(type, fn); } };
+    }
+
+    /** Lets go of the record drag's pointer. */
+    #unhold() {
+      const held = this.#held;
+      if (!held) return;
+      this.#held = null;
+      held.done();
+      this.removeAttribute("wb-dragging");
+      if (this.hasPointerCapture(held.pointer)) this.releasePointerCapture(held.pointer);
+    }
+
     /** @param {PointerEvent} ev @param {"preview" | "commit" | "cancel"} phase */
     #move(ev, phase) {
       const drag = this.#drag;
       if (!drag || ev.pointerId !== drag.pointer) return;
-      if (phase !== "cancel") drag.at = this.#point(ev) ?? drag.at;
+      if (phase !== "cancel") drag.at = this.#point(ev.clientX, ev.clientY) ?? drag.at;
       if (phase === "preview") this.#send("wb-grip", gripDetail(drag.grip, drag.at, phase, ev.altKey)); else this.#end(phase, ev.altKey);
     }
 
@@ -173,6 +250,8 @@ function defineShell() {
 
     /** @param {MouseEvent} ev */
     #click(ev) {
+      // no click follows a drag that began
+      if (this.#dragger.swallows(ev.detail)) return;
       const el = ev.target instanceof Element ? ev.target.closest(SENDERS) : null;
       if (!el || !this.contains(el) || isNativeInput(el.localName)) return;
       const g = gestureAt(el);

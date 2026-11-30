@@ -44,13 +44,27 @@ Declared in the markup; [`gestures.js`](gestures.js) reads them (`gesturesOf(nod
 | `wb-value='<JSON>'` | a click element | what the click sends: a record for a Control, a value otherwise |
 | | a bound input, with `wb-control` | the record's other fields (a keyed Control's `key`) |
 | `wb-at="<x> <y>"` | an element of a framed view | the frame point it lands at ([below](#the-frame-rule-done-by-the-shell)) |
+| `wb-drag="<input>"` | any element that is no native input | a drag from it sends the `record` Control ([below](#the-drag)) |
+| `wb-point="<field>"`, `wb-phase="<field>"` | with `wb-drag` | the field that takes the frame point; the field that takes the phase |
+| `wb-over='<JSON>'` | any element | what a drag's record gains while the pointer is over it |
 
 - **A native input** is `<input>`, `<select>` or `<textarea>`. A bound one sends a `preview` on each `input` event and a `commit` on `change`. Its value is a number from `type="range"` and `type="number"`, a bool from `type="checkbox"`, a string from everything else.
 - **The host refuses, it does not clamp** (N012): a number outside a Control's `min..max`, a text over its `max`. So a bound input carries its target's own range: `min` and `max` on a range or number input (a keyed Control's instance's own, when it has one), `maxlength` on a text input or a textarea (W009 otherwise). The shell holds a number to the input's `min` and `max` before it sends, since a person can type past them in a number input. A param is held the same way (N008): an input bound to one carries the `min` and `max` the Program declares for it, which the snapshot gives as `ranges.<param>`.
 - **What a gesture can send must be what the host takes** (W009), since nothing else reads it: the fuzzer's events are made from the declarations, not from the markup. The check sends nothing itself: it lists every event the markup can send and asks the host's own judge about each ([below](#w009-the-hosts-own-judge)). So bind a number to a range or number input, a bool to a checkbox, a choice to a `<select>` or radios whose values are its options, a text to a text input or a textarea with `maxlength`. An input that fills one field of a record with several gives the others in `wb-value` (a keyed Control's `key`).
 - **A gesture attribute's name is read in any letter case** ([`gestures.js`](gestures.js), `pageAttrs`): a browser lower-cases an HTML attribute's name as it is set, so `WB-CONTROL` on a button sends. The check reads it so, the patch writes it in lower case on an SVG element too (where a browser would keep it as written), and the shell finds it. An attribute written twice in two cases (`wb-value` and `WB-VALUE`; on a native input, `min` and `MIN`) is refused (W007): the page keeps one of the two, and which is the browser's to say. Write them in lower case.
 - **A Grip's handle** is any element. The shell captures the pointer on itself, never on the handle, so the drag survives the snapshots its own previews cause; it converts the pointer to the view's frame, sends `preview` at the pointer's down and for each move, `commit` at the release, and `cancel` on Escape, a cancelled pointer or lost capture. A disabled Grip's handle does nothing.
-- **An element takes one** of `wb-grip`, `wb-control`, `wb-param`, `wb-edit`.
+- **An element takes one** of `wb-grip`, `wb-control`, `wb-param`, `wb-edit`. `wb-drag` may join `wb-control` and no other.
+
+## The drag
+
+[`drag.js`](drag.js) (no DOM; [the draft and its amendments](../../project/2026-11-30-view-drag-draft.md)) holds the rules [kit/API.md](../API.md#views-a-packages-web-views) states for an author: the record, the target, the point, when a drag needs a target, and what it sends when (`createDragger`). The shell, the check and the fuzzer read them from there.
+
+- **A record Control only.** `wb-drag` names a Control of kind `record`, whose record is its Event input's own. The host gives the element each one's fields and which have no default (`el.records`, from `session.controlRecords`): a drag needs them to know its targets and whether it can send.
+- **A target fits a drag** when every field its `wb-over` names is a field of the drag's record, so two kinds of drag in one view (cards, and the columns themselves) keep their own targets. A target that does not fit is looked past.
+- **A drag needs a target** when a field it does not fill has no default, or, with no `wb-point`, a fitting `wb-over` in the view gives it.
+- **The handle is read at the press** (`wb-value`, `wb-at`, the fields), and the pointer is heard on the document, so a snapshot that replaces or rewrites the handle changes nothing. The view captures the pointer only once the drag begins (3 px): captured at the press, the browser would give the view the click that belongs to the handle.
+- **The events** are `wb-control` with the record, phase `"preview"` for a preview and an `outside` and `"commit"` for a commit and a cancel. Each one is logged, previews included, so a replay reaches the same state. A record Control is a page input like any other: a paused run applies it when it next runs.
+- **The kit drops a drag** on a scrub, a seek or a new text: the session counts them (`session.drops`), and the stage calls each view's `drop()`, which sends the `cancel` where the run then stands. A rebuild by other means (a param) drops nothing.
 
 ## The frame rule, done by the shell
 
@@ -100,6 +114,10 @@ Setting markup again on every snapshot would destroy focus, a caret, typed text 
 | W008 | the view's module has no `render` export that is a function |
 | W009 | a gesture can send a Control, a param or an argument what the host refuses, by the host's own judge: a click's `wb-value`; any value a bound input can hold (with the record's other fields from `wb-value`) |
 | W010 | a bound native input whose values cannot be listed, so it cannot be judged: a type no person changes (`hidden`, `submit`, `reset`, `button`, `image`), or `type="file"`, whose value is the browser's. A host also lists under it a check that threw (kit/page/host's load check), so a view nobody could check does not read as one that passed |
+| W012 | a drag needs a target and no `wb-over` in the markup completes its record, so it can never send (the message names the fields with no default) |
+| W013 | a warning: a view's drags can send more than 2,000 records, so the check judged a sample spread over them and says how many it left |
+
+**A drag** ([`check-drag.js`](check-drag.js)): `wb-drag` naming no `record` Control, a field its record lacks, and a `wb-over` field no `record` Control has are W005; `wb-point` with no frame, a field named twice and attributes that cannot be read are W007. Every record each handle can send (each fitting target; each phase it can reach; a point at the frame's corners and center) is asked of the host's judge, one W009 for each input and code. It sees no layout, so a target no pointer can reach passes.
 
 ### W009: the host's own judge
 
@@ -140,7 +158,7 @@ A panel view is mounted in the kit's element `<wb-panel>` ([`panel-shell.js`](pa
 
 ## Files
 
-`markup.js` (the parser and printer), `gestures.js` (the attributes, the events' details, the pointer's place in a frame), `input-states.js` (what a bound native input can send, as a browser reads the element), `land.js` (the frame rule), `patch.js` (the update in place), `check.js` and `codes.js` (the render check), `panel-check.js` (the panel check), `judge.js` (what both ask the host), `tag.js` (the two elements' tags, `wb-view`, which is kit/define's `SHELL_TAG`, and `wb-panel`), `panel-gesture.js` (a panel's send as a gesture, for the check and the page), `panel-draw.js`, `panel-patch.js`, `panel-live.js` and `panel-shell.js` (the panel on the page, above), `index.js` (everything above, with no DOM), and `shell.js` and `panel-shell.js` (the elements: only a page imports them, and they hold no logic the others do not test). `fixtures/fake-dom.js` is the stand-in DOM the two patches' tests run on. Tests are in `test/`; the shell itself is checked in a browser, on `examples/render`.
+`markup.js` (the parser and printer), `gestures.js` (the attributes, the events' details, the pointer's place in a frame), `drag.js` (the drag), `check-drag.js` (its check), `input-states.js` (what a bound native input can send, as a browser reads the element), `land.js` (the frame rule), `patch.js` (the update in place), `check.js` and `codes.js` (the render check), `panel-check.js` (the panel check), `judge.js` (what both ask the host), `tag.js` (the two elements' tags, `wb-view`, which is kit/define's `SHELL_TAG`, and `wb-panel`), `panel-gesture.js` (a panel's send as a gesture, for the check and the page), `panel-draw.js`, `panel-patch.js`, `panel-live.js` and `panel-shell.js` (the panel on the page, above), `index.js` (everything above, with no DOM), and `shell.js` and `panel-shell.js` (the elements: only a page imports them, and they hold no logic the others do not test). `fixtures/fake-dom.js` is the stand-in DOM the two patches' tests run on. Tests are in `test/`; the shell itself is checked in a browser, on `examples/render`.
 
 ## Traps
 
@@ -148,4 +166,5 @@ A panel view is mounted in the kit's element `<wb-panel>` ([`panel-shell.js`](pa
 - **A synthetic pointer cannot be captured** (`setPointerCapture` throws for a pointer that is not active), so a probe that dispatches `PointerEvent`s must send its moves to the `<wb-view>` itself.
 - **A package named `wb`** could declare an element `wb-view` or `wb-panel`; nothing refuses that yet.
 - **A change to `panel-shell.js` has no Node test** → check it in a browser, on a panel with a scrolling table, tabs and a slider. (confirmed 2026-11-30)
+- **A drag's pointer wiring is not tested in Node, and `sleepy` has no trusted drag** → synthetic `PointerEvent`s on the page (they cannot be captured), and a person's mouse for capture and touch. (confirmed 2026-11-30)
 - **An element placed from `scrollTop` inside its scroller** → never: a trackpad's overscroll puts it past the content, `scrollHeight` grows for good, and a sticky header scrolls away. (confirmed 2026-11-30)

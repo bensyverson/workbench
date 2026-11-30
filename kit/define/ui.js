@@ -91,7 +91,7 @@ function controlOf(name, c, dialect) {
   const input = /** @type {Record<string, any>} */ (dialect.seams?.in ?? {})[name];
   const plays = input !== undefined && input.seam?.kind === "event";
   return Object.freeze({
-    kind: c.kind, seam: controlSeam(c), records: recordsOf(c.kind), perFrame: c.perFrame ?? perFrameOf(c.kind),
+    kind: c.kind, seam: c.kind === "record" && plays ? input.seamText : controlSeam(c), records: recordsOf(c.kind), perFrame: c.perFrame ?? perFrameOf(c.kind),
     input: plays ? name : null, local: !plays, keyed: c.each !== undefined,
     ...(c.label !== undefined ? { label: c.label } : {}), ...(c.latency !== undefined ? { latency: c.latency } : {}),
     decl: freezeDeep(c),

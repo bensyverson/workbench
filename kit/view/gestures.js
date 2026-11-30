@@ -7,6 +7,9 @@
 //   wb-field="<field>"                    which field of the Control's record a bound input fills ("value" if left out)
 //   wb-value='<JSON>'                     what a click sends; on a bound input, the record's other fields
 //   wb-at="<x> <y>"                       the frame point this element lands at (a label, a handle): land.js
+//   wb-drag="<input>"                     a drag from this element sends the record Control (drag.js), with wb-value's
+//   wb-point="<field>" wb-phase="<field>"  fields, a frame point, and the phase of the drag in the fields named
+//   wb-over='<JSON>'                      what a drag's record gains while the pointer is over this element
 //
 // Read from the parsed tree (markup.js), so the render check in Node and the shell on the page read them by one rule.
 // A gesture attribute is read in any letter case (`pageAttrs`): the browser lower-cases an HTML attribute's name as it
@@ -17,13 +20,15 @@ import { walkMarkup } from "./markup.js";
 /** @typedef {import("./markup.js").MarkupNode} MarkupNode */
 /** @typedef {"wb-control" | "wb-param" | "wb-edit"} SendEvent */
 /**
+ * @typedef {{ kind: "drag", node: MarkupNode, control: string, value: Record<string, unknown>, point: string | null, phase: string | null, at: number[] | null }} DragGesture
+ * @typedef {{ node: MarkupNode, value: Record<string, unknown> }} Over  an element a drag may be over
  * @typedef {{ kind: "grip", node: MarkupNode, grip: string, index: number, at: number[] | null }
  *   | { kind: "send", node: MarkupNode, event: SendEvent, name: string, value: unknown }
  *   | { kind: "bind", node: MarkupNode, event: SendEvent, name: string, field: string | null, value: Record<string, unknown> | undefined }} Gesture
  */
 /** @typedef {{ message: string, fix: string }} GestureProblem */
 
-export const GESTURE_ATTRS = Object.freeze(["wb-grip", "wb-index", "wb-control", "wb-param", "wb-edit", "wb-field", "wb-value", "wb-at"]);
+export const GESTURE_ATTRS = Object.freeze(["wb-grip", "wb-index", "wb-control", "wb-param", "wb-edit", "wb-field", "wb-value", "wb-at", "wb-drag", "wb-point", "wb-phase", "wb-over"]);
 /** The three attributes that send an event of their own name. */
 export const SEND_ATTRS = Object.freeze(/** @type {SendEvent[]} */ (["wb-control", "wb-param", "wb-edit"]));
 /** The attributes the shell adds as it lands a framed view (land.js); an author writes none of them. */
@@ -86,9 +91,52 @@ export function normalizeAttrs(nodes) {
 /** @param {string} tag @param {Record<string, string>} attrs  as the page holds them */
 const show = (tag, attrs) => `<${tag}${Object.entries(attrs).filter(([k]) => k.startsWith("wb-")).map(([k, v]) => ` ${k}=${JSON.stringify(v)}`).join("")}>`;
 
+/** @param {unknown} v @returns {v is Record<string, unknown>} */
+const isRecordValue = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
 /**
- * One element's gesture, or what is wrong with its gesture attributes. Null and no problems: it declares none.
- * @param {MarkupNode} node @returns {{ gesture: Gesture | null, problems: GestureProblem[] }}
+ * An element's drag, and its `wb-over`, or what is wrong with either. A drag may share its element with a click
+ * (wb-control), and both read its wb-value.
+ * @param {MarkupNode} node @param {Record<string, string>} a  as the page holds them @param {(message: string, fix: string) => void} bad
+ * @returns {{ drag: DragGesture | null, over: Over | null }}
+ */
+function dragAttrs(node, a, bad) {
+  /** @type {Over | null} */
+  let over = null;
+  if ("wb-over" in a) {
+    const fix = `write an object in single quotes: wb-over='{"<field>": <value>}'`;
+    try {
+      const value = JSON.parse(a["wb-over"]);
+      if (isRecordValue(value)) over = { node, value };
+      else bad(`wb-over is ${a["wb-over"]}, not an object`, fix);
+    } catch { bad(`wb-over is ${JSON.stringify(a["wb-over"])}, which is not JSON`, fix); }
+  }
+  if (!("wb-drag" in a)) {
+    for (const k of ["wb-point", "wb-phase"]) if (k in a) bad(`${k} without wb-drag`, `add wb-drag="<input>", or remove ${k}`);
+    return { drag: null, over };
+  }
+  const none = { drag: null, over };
+  if (isNativeInput(node.tag)) { bad("wb-drag on a native input, whose own value is what it sends", "put wb-drag on an element that is no native input"); return none; }
+  const others = ["wb-grip", "wb-param", "wb-edit"].filter((k) => k in a);
+  if (others.length) { bad(`wb-drag with ${others.join(" and ")}: an element with a drag takes only a click (wb-control) beside it`, "put the other on an element of its own"); return none; }
+  for (const k of ["wb-drag", "wb-point", "wb-phase"]) if (k in a && a[k] === "") { bad(`${k} is empty`, k === "wb-drag" ? 'name the record Control: wb-drag="<input>"' : `name a field of its record: ${k}="<field>"`); return none; }
+  /** @type {unknown} */
+  let value = {};
+  if ("wb-value" in a) {
+    try { value = JSON.parse(a["wb-value"]); } catch { if (!("wb-control" in a)) bad(`wb-value is ${JSON.stringify(a["wb-value"])}, which is not JSON`, `write JSON in single quotes: wb-value='{"<field>": <value>}'`); return none; }
+  }
+  if (!isRecordValue(value)) { if (!("wb-control" in a)) bad("a drag's wb-value is some of the record's fields, an object, and this is not one", `write wb-value='{"<field>": <value>}'`); return none; }
+  const point = a["wb-point"] ?? null, phase = a["wb-phase"] ?? null;
+  const named = [...Object.keys(value), ...(point === null ? [] : [point]), ...(phase === null ? [] : [phase])];
+  const twice = named.find((f, i) => named.indexOf(f) !== i);
+  if (twice !== undefined) { bad(`the field '${twice}' is named twice, by wb-value, wb-point or wb-phase`, "give each its own field of the record"); return none; }
+  return { drag: { kind: "drag", node, control: a["wb-drag"], value, point, phase, at: atOf(a["wb-at"]) }, over };
+}
+
+/**
+ * One element's gesture, its drag and its `wb-over`, or what is wrong with its gesture attributes. All null and no
+ * problems: it declares none.
+ * @param {MarkupNode} node @returns {{ gesture: Gesture | null, drag: DragGesture | null, over: Over | null, problems: GestureProblem[] }}
  */
 export function gestureOf(node) {
   const { attrs: a, twice } = pageAttrs(node);
@@ -97,11 +145,14 @@ export function gestureOf(node) {
   const bad = (/** @type {string} */ message, /** @type {string} */ fix) => { problems.push({ message: `${show(node.tag, a)}: ${message}`, fix }); };
   for (const [first, second] of twice) bad(`${first} and ${second} are one attribute to the page, which lower-cases its name, and it keeps one of the two values`, "write each attribute once, in lower case");
   // nothing is read from an element whose attributes are ambiguous
-  if (twice.length) return { gesture: null, problems };
+  if (twice.length) return { gesture: null, drag: null, over: null, problems };
   for (const k of Object.keys(a)) {
     if (k.startsWith("wb-") && !GESTURE_ATTRS.includes(k) && !SHELL_ATTRS.includes(k)) bad(`${k} is no gesture attribute: they are ${GESTURE_ATTRS.join(", ")}`, "use one of those, or drop the wb- prefix for an attribute of your own");
   }
   if ("wb-at" in a && !atOf(a["wb-at"])) bad(`wb-at is ${JSON.stringify(a["wb-at"])}, not two numbers`, 'write the frame point: wb-at="<x> <y>"');
+  const { drag, over } = dragAttrs(node, a, bad);
+  /** @param {Gesture | null} gesture */
+  const read = (gesture) => ({ gesture, drag, over, problems });
   const native = isNativeInput(node.tag);
   const named = ["wb-grip", ...SEND_ATTRS].filter((k) => k in a);
   if (named.length > 1) bad(`an element takes one of wb-grip, wb-control, wb-param, wb-edit, and this has ${named.join(" and ")}`, "keep one, and put the other on an element of its own");
@@ -112,42 +163,50 @@ export function gestureOf(node) {
   let value;
   const hasValue = "wb-value" in a;
   if (hasValue) {
-    try { value = JSON.parse(a["wb-value"]); } catch { bad(`wb-value is ${JSON.stringify(a["wb-value"])}, which is not JSON`, `write JSON in single quotes: wb-value='{"<field>": <value>}'`); return { gesture: null, problems }; }
+    // a drag's own wb-value was judged with the drag; with no click beside it there is nothing more to say
+    try { value = JSON.parse(a["wb-value"]); } catch { if (named.length || !("wb-drag" in a)) bad(`wb-value is ${JSON.stringify(a["wb-value"])}, which is not JSON`, `write JSON in single quotes: wb-value='{"<field>": <value>}'`); return read(null); }
   }
-  const isRecord = value !== null && typeof value === "object" && !Array.isArray(value);
-  if (named.length !== 1) return { gesture: null, problems };
+  const isRecord = isRecordValue(value);
+  if (named.length !== 1) return read(null);
   if ("wb-grip" in a) {
     const index = "wb-index" in a ? Number(a["wb-index"]) : 0;
-    if (!Number.isInteger(index) || index < 0 || a["wb-index"]?.trim() === "") { bad(`wb-index is ${JSON.stringify(a["wb-index"])}, not a whole number`, 'write the item\'s index as the snapshot gives it: wb-index="<n>"'); return { gesture: null, problems }; }
-    return { gesture: { kind: "grip", node, grip: a["wb-grip"], index, at: atOf(a["wb-at"]) }, problems };
+    if (!Number.isInteger(index) || index < 0 || a["wb-index"]?.trim() === "") { bad(`wb-index is ${JSON.stringify(a["wb-index"])}, not a whole number`, 'write the item\'s index as the snapshot gives it: wb-index="<n>"'); return read(null); }
+    return read({ kind: "grip", node, grip: a["wb-grip"], index, at: atOf(a["wb-at"]) });
   }
   const event = /** @type {SendEvent} */ (named[0]);
   const name = a[event];
   if (native) {
     if (hasValue && !isRecord) bad("a bound input's wb-value is the record's other fields, an object", `write wb-value='{"<field>": <value>}', or remove it`);
     else if (hasValue && event !== "wb-control") bad(`wb-value on an input bound with ${event}: the input's own value is what it sends`, "remove wb-value");
-    return { gesture: { kind: "bind", node, event, name, field: event === "wb-control" ? a["wb-field"] ?? "value" : null, value: hasValue && isRecord ? /** @type {Record<string, unknown>} */ (value) : undefined }, problems };
+    return read({ kind: "bind", node, event, name, field: event === "wb-control" ? a["wb-field"] ?? "value" : null, value: hasValue && isRecord ? /** @type {Record<string, unknown>} */ (value) : undefined });
   }
-  if (!hasValue) { bad(`${event} on an element that is no native input sends its wb-value on a click (for a Control, the record), and it has none`, event === "wb-control" ? `add the record: wb-value='{"<field>": <value>}'` : "add the value as JSON: wb-value='<value>'"); return { gesture: null, problems }; }
-  if (event === "wb-control" && !isRecord) { bad("a Control is sent a record, an object, and wb-value is not one", `write wb-value='{"<field>": <value>}'`); return { gesture: null, problems }; }
-  return { gesture: { kind: "send", node, event, name, value }, problems };
+  if (!hasValue) { bad(`${event} on an element that is no native input sends its wb-value on a click (for a Control, the record), and it has none`, event === "wb-control" ? `add the record: wb-value='{"<field>": <value>}'` : "add the value as JSON: wb-value='<value>'"); return read(null); }
+  if (event === "wb-control" && !isRecord) { bad("a Control is sent a record, an object, and wb-value is not one", `write wb-value='{"<field>": <value>}'`); return read(null); }
+  return read({ kind: "send", node, event, name, value });
 }
 
 /**
- * Every gesture a tree declares, in document order, and every gesture attribute that cannot be read.
- * @param {Array<MarkupNode | string>} nodes @returns {{ gestures: Gesture[], problems: GestureProblem[] }}
+ * Every gesture a tree declares, in document order, its drags and their targets apart, and every gesture attribute
+ * that cannot be read.
+ * @param {Array<MarkupNode | string>} nodes @returns {{ gestures: Gesture[], drags: DragGesture[], overs: Over[], problems: GestureProblem[] }}
  */
 export function gesturesOf(nodes) {
   /** @type {Gesture[]} */
   const gestures = [];
   /** @type {GestureProblem[]} */
   const problems = [];
+  /** @type {DragGesture[]} */
+  const drags = [];
+  /** @type {Over[]} */
+  const overs = [];
   walkMarkup(nodes, (n) => {
     const r = gestureOf(n);
     if (r.gesture) gestures.push(r.gesture);
+    if (r.drag) drags.push(r.drag);
+    if (r.over) overs.push(r.over);
     problems.push(...r.problems);
   });
-  return { gestures, problems };
+  return { gestures, drags, overs, problems };
 }
 
 /** What each sending attribute calls its target in the event's detail. */

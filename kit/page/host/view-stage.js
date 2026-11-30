@@ -90,7 +90,8 @@ export function createViewStage(o) {
       const tag = leaf.panel ? PANEL_TAG : /** @type {string} */ (leaf.element);
       if (!customElements.get(tag)) { feed.fail(leaf, `has a module, ${leaf.module}, that did not define <${tag}>`); return; }
       const el = /** @type {any} */ (document.createElement(tag));
-      if (leaf.render) el.render = mod.render;
+      // before its render: a drag needs its Control's fields to know its targets
+      if (leaf.render) { el.records = session.controlRecords(leaf.part); el.render = mod.render; }
       if (leaf.panel) el.layout = mod.layout;
       // the view's events, checked against the declarations for the view's own part: logged, or listed with the kit's code
       for (const type of VIEW_EVENTS) {
@@ -165,9 +166,16 @@ export function createViewStage(o) {
     }
   }
 
+  /** The session's drops last seen: past it, a view's own drag is held over a run that moved. */
+  let drops = session.drops;
   /** Sets each view's snapshot when its shown instant changed, and shows a failed view's part as its text. */
   function update() {
     if (!o.live()) return;
+    if (session.drops !== drops) {
+      drops = session.drops;
+      // the view sends its cancel, which is logged where the run now stands
+      for (const m of mounted.values()) m.el?.drop?.();
+    }
     placeStacks();
     // an element is in the page before it is handed a snapshot; one that throws as it connects has failed
     for (const v of views) {

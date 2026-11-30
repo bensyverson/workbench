@@ -12,6 +12,7 @@ import { isPagePart, stackPlan, reachOf } from "../../workbench/index.js";
 import { createElementEvents } from "./element-events.js";
 import { textFileOf } from "../../core/text-file.js";
 import { framesFor } from "../../define/index.js";
+import { recordSchemas } from "../../view/drag.js";
 import { declaredRanges, misfit } from "../../define/params.js";
 
 /** The phases a view's wb-grip takes: a commit is the default. */
@@ -347,8 +348,10 @@ export function createSession(loaded, options) {
   const readsSaid = new Set();
   /** The drags a view's wb-grip events hold, by part, Grip and index. @type {Map<string, ReturnType<typeof page.grab>>} */
   const gripDrags = new Map();
+  /** How many times the run has moved under what is held (`drops`). */
+  let drops = 0;
   /** Drops every held drag, logging nothing: the run moved under them (a scrub, a seek, a new text). */
-  const dropDrags = () => { gripDrags.clear(); page.dropDrags(); };
+  const dropDrags = () => { drops++; gripDrags.clear(); page.dropDrags(); };
   /** @param {string} code @param {string} message @returns {{ code: string, severity: "error" | "warning", message: string }} */
   const no = (code, message) => ({ code, severity: code === "H011" ? "warning" : "error", message });
   /**
@@ -398,6 +401,13 @@ export function createSession(loaded, options) {
 
   return {
     page, series, snapshot, compiledOf, recordOf,
+    /**
+     * Counts each time the run moved under what a person holds (a scrub, a seek, a new text). A Grip's drag is dropped
+     * here; a view holds its own record drag, so the stage that sees this change tells each view to cancel it.
+     */
+    get drops() { return drops; },
+    /** The fields of each record Control a part's UI declares, which its render views' drags need. @param {string} part */
+    controlRecords: (part) => recordSchemas(uiOf(part)),
     /** The layout the page shows (the composed record's `layout`: a workbench's, or the shown part's own UI's), or null. */
     layout: composed.layout ?? null,
     /**
@@ -532,9 +542,10 @@ export function createSession(loaded, options) {
     /**
      * The on-screen forms the generated controls view shows: each wired Control in declaration order, then each part's
      * part-local one, with what a form needs (its kind, label and kind keys, `keyed`, a keyed one's `instances`, and
-     * with `to` its part, target and `disabled`). An unwired Control with an input has no form.
+     * with `to` its part, target and `disabled`). An unwired Control with an input has no form, nor has a record
+     * Control: only a view sends it.
      */
-    forms: () => page.controls().map((c) => {
+    forms: () => page.controls().filter((c) => c.kind !== "record").map((c) => {
       const { each: _, ...decl } = c.decl ?? {};
       return {
         name: c.name, kind: c.kind, records: c.records, ...(decl.label ? { label: decl.label } : {}), ...decl, keyed: !!c.keyed,

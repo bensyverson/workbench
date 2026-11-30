@@ -33,7 +33,7 @@ export const page = Object.freeze({
 /**
  * One Control as the composed page records it: what kit/run checks a page input against (its seam), how its records
  * fold (state) or carry over (delta), and what a host builds its forms and key maps from (its declaration, with no
- * functions, so the record stays data). A scoped Control (keyed, or with `to`) names the part that owns it and its
+ * functions, so the record stays data). A scoped Control (keyed, with `to`, or `record`) names the part that owns it and its
  * declared name there (`part`, `control`); its page name is `<part>.<control>`.
  * @typedef {{ kind: string, seam: string, records: "state" | "delta", perFrame: number, latency?: string, keyed?: true, part?: string, control?: string, decl: Record<string, any> }} PageControl
  */
@@ -72,12 +72,12 @@ export const pageRuntimeFor = (controls) => /** @type {any} */ ({
 
 /**
  * Whether a declared Control belongs to its part (Ben's ruling of 2026-11-27, leaf ZNpW0f): a keyed one (`each`),
- * whose instances come from its own part's record, and one with `to`, whose target is an address in its own part's
- * Program. Either one means something only for the part that declares it, so two instances of one package each keep
+ * whose instances come from its own part's record, one with `to`, whose target is an address in its own part's
+ * Program, and a `record` one, whose record is its own part's input's, in that part's frames. Each means something only for the part that declares it, so two instances of one package each keep
  * theirs. Any other Control is shared by name across the workbench.
- * @param {{ each?: unknown, to?: unknown }} decl
+ * @param {{ each?: unknown, to?: unknown, kind?: unknown }} decl
  */
-export const isScoped = (decl) => decl.each !== undefined || decl.to !== undefined;
+export const isScoped = (decl) => decl.each !== undefined || decl.to !== undefined || decl.kind === "record";
 
 /** A part's own Control's name on the page: `<part>.<control>`. @param {string} part @param {string} control */
 export const scopedName = (part, control) => `${part}.${control}`;

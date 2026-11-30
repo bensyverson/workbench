@@ -62,8 +62,10 @@ export function createWires(frames, report) {
     wire.fill = cmp.filled;
     if (cmp.problems.length) wire.ok = false;
     for (const p of cmp.problems) report.error(at, p.code, `${text}: ${p.message}`, fixFor(p.code, po.seamText, pi.seamText), sides);
+    // whose frames the producer's seam names: its own, but a record Control's are its part's
+    const fp = a.framed ?? pa;
     /** A tagged leaf plans when a frame path joins its frames (and a quantity's path scales its axes alike): the test S251 and S254 apply below. @param {{ from: string, to: string, kind: string }} leaf */
-    const plans = (leaf) => { const path = graph.path(node(pa, leaf.from), node(pb, leaf.to)); return !!path && (leaf.kind !== "quantity" || uniform(path.edge)); };
+    const plans = (leaf) => { const path = graph.path(node(fp, leaf.from), node(pb, leaf.to)); return !!path && (leaf.kind !== "quantity" || uniform(path.edge)); };
     // the wire builds, so say what it will do; a field of the same kind is no evidence of the same meaning (a running
     // total is not a per-event amount, r2GURg), so a constant and a rename are offered alike
     for (const m of maskedRenames(renamed.seam, fixed.seam, cmp, plans)) {
@@ -71,7 +73,9 @@ export function createWires(frames, report) {
       report.warn(at, "S206", `${a.text} → ${b.text}: the wire drops ${m.from}, which ${b.text} does not take, and gives ${m.to} its default (${m.to}: ${m.type} = ${printValue(/** @type {any} */ (cmp.filled[m.to]))}) in every record; ${m.from} is a field of the same kind, which may or may not mean the same`, `if ${m.to} should be a fixed value, set it: ${call}{ set: { ${m.to}: <value> } }); only if ${m.from} means what ${m.to} does, rename it: ${call}{ rename: { ${m.from}: "${m.to}" } }); if the default is intended, say so: ${call}{ set: { ${m.to}: ${printValue(/** @type {any} */ (cmp.filled[m.to]))} } })`, sides);
     }
     for (const leaf of cmp.tagged) {
-      const fromId = node(pa, leaf.from), toId = node(pb, leaf.to);
+      const fromId = node(fp, leaf.from), toId = node(pb, leaf.to);
+      // a record Control wired to its own part: one frame, nothing to convert
+      if (a.framed && fromId === toId) continue;
       const path = graph.path(fromId, toId);
       const field = leaf.field ? `the field '${leaf.field}'` : "the value";
       const kind = leaf.kind === "quantity" ? "a quantity" : `a ${leaf.kind}`;
@@ -83,11 +87,11 @@ export function createWires(frames, report) {
         if (da !== db) report.error(at, "S251", `${said} (${da} dims); ${b.name} takes ${kind} in ${frameName(toId)} (${db} dims), and no edge joins frames of different dims`, `wire an output measured in a frame of ${db} dims, or an input that takes one of ${da}; an .edge cannot join these two`, sides);
         else if (leaf.from === SECONDS || leaf.to === SECONDS) report.error(at, "S251", `${said}; ${b.name} takes ${kind} in ${frameName(toId)}, and no frame path joins them`, `the kit's s relates to no package frame (an .edge cannot name it, nor can a Dialect's edges); wire ports measured in s on both sides, or have ${leaf.from === SECONDS ? pb.name : pa.name} measure its time in s`, sides);
         else {
-          const ea = pa.extents[leaf.from], eb = pb.extents[leaf.to];
+          const ea = fp.extents[leaf.from], eb = pb.extents[leaf.to];
           // one .edge carries every leaf between the two frames, so a quantity among them rules for all
           const quantity = cmp.tagged.some((l) => l.kind === "quantity" && l.from === leaf.from && l.to === leaf.to);
           const stretches = !quantity || !ea || !eb || uniform(stretchEdge(ea, eb));
-          report.error(at, "S251", `${said}; ${b.name} takes ${kind} in ${frameName(toId)}, and no frame path joins them`, noPathFix(`${pa.name}.frame.${leaf.from}`, `${pb.name}.frame.${leaf.to}`, !!(ea && eb), false, stretches), sides);
+          report.error(at, "S251", `${said}; ${b.name} takes ${kind} in ${frameName(toId)}, and no frame path joins them`, noPathFix(`${fp.name}.frame.${leaf.from}`, `${pb.name}.frame.${leaf.to}`, !!(ea && eb), false, stretches), sides);
         }
         continue;
       }
