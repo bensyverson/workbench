@@ -4,6 +4,8 @@
 
 *Rulings relied on, each opened and read as standing on this date. [The spike's](2026-11-29-workbench-as-a-dialect-spike.md) 4 (one file per workbench), 5 (a part's name is an identifier), 6 (nesting parked), 7 (`compose()` retires outright, records stay records), 8 (the Definition API hosts a language whose values are Programs) and 10 (the page is a tree whose leaves name declared things); its 3 is superseded by its 8. [The stage 2 draft's](2026-11-29-programs-and-handles-as-values-draft.md) rulings of session 17: holding is not composing; `$` answers the returned Program's params only; a holder's record keeps a held Program's name and Dialect, not its record; views are known through `defineUI`; the call form is parked. [The holder outputs draft's](2026-11-29-holder-outputs-draft.md) rulings 1 to 5: port families, `.wireEach` with `.leave`, `declared` outputs with `record` out of `ctx.programs`, an uncovered `to` member is a warning. [The deletion plan's](2026-11-29-view-is-the-web-deletion-plan.md) ruling on `KIT_VERSION` ("We're in build mode with no consumers"), which left the version question to this leaf. [The overfit ruling](2026-11-27-founding-example-overfit.md). Ben's words of today on stacked views and the pointer (issue `TarsN5`, its note): pass-through by default, and "we may want a modifier/builder method that makes a view opaque and/or makes it ignore hits"; that one is not ruled and is question 7.*
 
+> **Corrected 2026-11-30, leaf `4Ghw8P`:** stage 2 is built; what that changes is under "What stage 3 needs of stage 2". The paragraph below, and "What the kit does today", are as of `554f3ae`.
+
 *It stands on stage 2 as [`scripts/holder-dogfood/draft-api.md`](../scripts/holder-dogfood/draft-api.md) states it. Stage 2 is being built: its first two leaves are claimed and the rest are not started (`job show 4U1HUR`). Where this design needs something that page does not say, it is listed under "What stage 3 needs of stage 2", which is the part of this draft that can still change what is being built.*
 
 ## The recommendation
@@ -238,7 +240,7 @@ shapes: {
 constructs: { workbench: { opens: [name()], slots: {
   part:     { kind: "decl", args: [program("part")] },
   edge:     { kind: "decl", args: [handle("frame", { of: "part" }), handle("frame", { of: "part" }), data(oneOf(enumOf(["fit"]), edge))] },
-  wire:     { kind: "decl", args: [oneOf(handle("out", { of: "part" }), { control: "string" }), handle(["in", "param"], { of: "part" }), opt(data(wireOptions))] },
+  wire:     { kind: "decl", args: [data(oneOf(handle("out", { of: "part" }), { control: "string" })), handle(["in", "param"], { of: "part" }), opt(data(wireOptions))] },
   wireEach: { kind: "decl", args: [handle("out", { of: "part", family: true }), opt(data(wireOptions))] },
   leave:    { kind: "decl", args: [handle("out", { of: "part" })] },
   clock:    { kind: "decl", args: [data(enumOf(["display", "none", "audio"]))], once: true, check: /* S122 for "audio" */ },
@@ -246,6 +248,8 @@ constructs: { workbench: { opens: [name()], slots: {
 },
   check(record, ctx) { /* the analysis: kit/compose's, reading ctx.programs and held(ctx) */ } } },
 ```
+
+> **Corrected 2026-11-30, leaf `4Ghw8P`:** `wire`'s first argument read `oneOf(…)` bare, which `defineGrammar` refuses (D011, "oneOf() is not an argument spec"). It is `data(oneOf(…))` above.
 
 **A sequencer with two instruments** (Combination Workbench 2; not a game). A playhead stacked on the piano roll, the drum route delayed, one Control wired:
 
@@ -305,7 +309,9 @@ export default ($) => {
 
 ## The draft API
 
-*This section is what a blind agent is given, with `kit/START.md`, `kit/API.md`, `kit/docs` and [the stage 2 page](../scripts/holder-dogfood/draft-api.md). None of it is built. Words in angle brackets are yours to choose, as in those pages.*
+*This section is what a blind agent is given, with `kit/START.md`, `kit/API.md` and `kit/docs`. `kit/workbench` is not built. Words in angle brackets are yours to choose, as in those pages.*
+
+> **Corrected 2026-11-30, leaf `4Ghw8P`, in place, to match the kit as built.** It named the stage 2 page, which `kit/API.md` now covers. `.leave` took `<family>.<member>`, and a `to` member is `<family>.<part>.<input>`. `.wireEach` showed no options. Wire options were said to be in `kit/workbench/README.md`, which does not exist. The checks table gave no code for a stray Program (B020, B017) and none of stage 2's member codes (S124 to S127). A Control "and the input it plays" read as two names; it is one. `scripts/workbench-language-dogfood/cut.sh` leaves this block out of what a leg is given.
 
 ### A workbench is one file
 
@@ -343,8 +349,8 @@ return workbench("<name>")
   .wire(<part1>.out.<output>, <part2>.in.<input>, { rename: { <field1>: "<field2>" }, set: { <field3>: <value> }, delay: true, overflow: "<keepLast | keepFirst>" })
   .wire(<part1>.out.<output>, <part2>.param.<param>)                     // a value output sets a param; no options
   .wire(page.out.<control>, <part2>.in.<input>)                          // a Control the person plays
-  .wireEach(<part1>.out.<family>)                                        // every wire of a `to` family (the stage 2 page)
-  .leave(<part1>.out.<family>.<member>)                                  // this member goes nowhere, on purpose
+  .wireEach(<part1>.out.<family>, { <wire options> })                    // every remaining wire of a `to` family (kit/API.md, "Port families"); the options are optional
+  .leave(<part1>.out.<family>.<part2>.<input>)                           // this member goes nowhere, on purpose
   .edge(<part1>.frame.<frame1>, <part2>.frame.<frame2>, { scale: <n>, offset: [<x>, <y>] })   // or "fit", or { scale: <n>, anchor: <anchor> }
   .clock("<display | none>")                                             // at most once; "display" when left out
   .show(<cell>);                                                         // once, required
@@ -354,7 +360,7 @@ return workbench("<name>")
 - **A wire** is checked field by field against both seams, and both sides are printed when it is refused. An input takes one wire.
 - **An edge** says where one part's frame sits in another's. It is `.edge`, not `.frame`: every builder has `.frame` already, for its handles.
 - **`.clock("none")`** is a workbench with nothing to animate: the run steps only when an input arrives.
-- Wire options, edges and anchors mean what `kit/workbench/README.md` says.
+- Wire options, edges and anchors mean what `kit/API.md`, "Seams", says of them (`rename`, `set`, `delay`, `overflow`; `"fit"`, `scale` with `offset`, and `anchor`).
 
 ### The page
 
@@ -414,7 +420,8 @@ A stack's item is a view, or a view with one setting:
 | Two parts of one name; a Program handed to `.part` twice | B002 |
 | A handle of a Program not handed to `.part`; a port, frame, param or view the part lacks | B003, with a did-you-mean |
 | Text where a handle goes; the wrong kind of handle; a malformed option, edge or tree | B004, naming the place |
-| A Program opened and handed to nothing; a file that does not return its workbench Program | B codes of the kit's |
+| A Program opened and handed to nothing; a file that does not return its workbench Program | B020, B017 |
+| A member of a `to` family both wired and left; `.leave` of something else; a member no line covers (a warning); `.wireEach` of a family with no member (a warning) | S124 to S127 |
 | A Control no part declares | S111 |
 | An input wired twice; a required input with no wire; a part wired to itself; a loop with no delayed wire | S112, S113, S114, S115 |
 | Two seams that do not fit | S201 to S208 |
@@ -433,12 +440,12 @@ You write no workbench code and need none to be composable. A workbench's checks
 |---|---|
 | wire your ports | each port's `seam` and `note`; on an input, `required: true` or a `default`; on an Event input, its `delivery` |
 | relate your frames and stack your views | each frame's `dims` and `extent(record)`; the Dialect's `edges(record)`; each view's `frame` |
-| let a person play your Controls | each Control and the input it plays, in `defineUI` |
+| let a person play your Controls | each Control, named by the Event input it plays, in `defineUI` |
 | size your queues and choose a clock | your runtime's `clock(record)` and its per-step `events` maxes, in `defineRuntime` |
-| read a fact of your Program in its own checks | a `declared` output (the stage 2 page) |
+| read a fact of your Program in its own checks | a `declared` output (`kit/API.md`, "Port families") |
 | reach what is under your view in a stack | nothing, or `hits` on the view |
 
-Another language's check reads these as `ctx.programs.<part>` (the stage 2 page), which also has, for an input, `required`, `default` and `delivery`; for a frame, `extent` (the box for the Program as built, absent when you declare none); and `edges`.
+Another language's check reads these as `ctx.programs.<part>` (`kit/API.md`, "A check that reads a held Program"), which also has, for an input, `required`, `default` and `delivery`; for a frame, `extent` (the box for the Program as built, absent when you declare none); and `edges`.
 
 A check of yours may warn: `ctx.warn("<code>", "<message>", { at, tip })`, as `ctx.error`, and the Program still builds.
 
@@ -447,6 +454,31 @@ A check of yours may warn: `ctx.warn("<code>", "<message>", { at, tip })`, as `c
 Each rule above that made you guess. What you wrote as text because no handle or word fit. Whether you wrote `hits`, and which value. What you wanted to write and could not.
 
 ## What stage 3 needs of stage 2
+
+> **Corrected 2026-11-30, leaf `4Ghw8P`: stage 2 is built.** The text below the rows was written before it was. What the code at `6a78ec8` has, row by row (line numbers are that commit's; paths are under `kit/`):
+>
+> | # | Now | Where, and what differs |
+> |---|---|---|
+> | 1 | **built** | `ctx.warn` on every check: `define/grammar.js` 592 to 622 (`warn` at 622), `define/define.d.ts` 285. Not in a runtime's `step` |
+> | 2 | **not built** | `define/codes.js` 116 and 117 (`dialectError`) refuses every reserved letter for every Grammar (`grammar.js` 594), and a diagnostic carries no `from` or `to` |
+> | 3 | **built** | `define/programs.js` 76 and 77 (`inputOf`): `required` always, `default` on a value input that has one, `delivery` on an Event input |
+> | 4 | **built** | `define/programs.js` 168 and 169, `define/held.js` 25: `extent` (absent when the frame declares none); `edges` as a list of `{ from, to, scale, offset }` |
+> | 5 | **built differently** | `define/held.js` 20 to 59 lowers once and reports. But while any held Program is broken **no check of the holder runs at all** (`define/grammar.js` 671 to 682 and 774), not only no check of its use of that part. For the workbench language this is a change from `compose()`, which judges the sound parts' wires: with one broken part no S diagnostic is reported. Nothing in this design allows for it |
+> | 6 | **not built** | No `held(ctx)`. A held Program's record is in `run`'s `programs` (`define/params.js` 471), not readable from a check |
+> | 7 | **built differently** | `defineUI` registers only each view's `label` and `frame` (`define/ui.js` 66, `define/handles.js` 65), not the whole UI. `defineRuntime` registers nothing (`define/runtime.js` 45) |
+> | 8 | **built** | `define/handle-reads.js` 18, `define/grammar.js` 690 and 905 to 907, `define/held.js` 59, `define/params.js` 465 |
+> | 9 | **built**, with no caller | `scanHandleTests` is exported (`define/index.js` 22, `define/handle-reads.js` 64). No host calls it; `compose`'s own scan still serves a composing file (`page/host/load.js` 222) |
+> | 10 | **built** | `<Program's name>/<address>`, needed only when two Programs have a call at one address (`define/sites.js` 400 to 429) |
+> | 11 | **built** | `define/params.js` 473 to 477 |
+> | 12 | **built** | `define/params.js` 306 to 316 (`sayNoParams`). A read before any Program opens knows no language and gets the ordinary B003, with a tip |
+> | 13 | **not built** | A part named `page` builds. The workbench check can refuse it (S102). Today `compose` treats a person's part of that name as theirs (`compose/page.js` 23) |
+> | 14 | **built differently** | `compose/members.js` (`familyPorts` 20, `coverage` 44) is data only. Resolving a member's end still reads `Handle` objects and `Part.program` (`compose/ends.js` 5, 45, 58), as `analyze.js` does |
+> | 15 | **built** | `define/validate-oneof.js` 38. This design's tree and slots were run: see the next paragraph |
+> | 16 | **built differently** | There is still one composing path (`page/host/load.js` 229, 245), but stage 2's run tests build through `callGlue` (`run/test/families-run.test.js` 41, `run/test/diagnostic-fields.test.js` 37), so they are tests to move |
+>
+> **Run against today's kit** (a throwaway script, not kept: a `workbench` Grammar with the slots and shapes of "The clients, written out", over two one-port parts). The tree's `oneOf`, `program("part")`, `.wireEach`'s and `.leave`'s handles, `page.out.<control>` as `{ control }` data, `ctx.warn` in the root check, B002 for one Program handed over twice, B020, B004 for text where a handle goes and B003 for a read of `$` all behave as designed. One thing does not: a `oneOf` is not an argument spec, so `wire`'s producer is `data(oneOf(…))` (D011 as it was written).
+>
+> **No ruling conflicts with the code.** Rows 2, 6, 7 and 13 are the work left in `kit/define`, and row 5 is a question for the leaf that builds the check.
 
 Stage 2's leaves are in flight. Each row is something this design needs that [the stage 2 page](../scripts/holder-dogfood/draft-api.md) or [its build plan](2026-11-29-stage-2-build-plan.md) does not say, or says otherwise.
 
@@ -623,6 +655,8 @@ tasks:
 ## The dogfood before it is built
 
 Six legs on paper, each given `kit/START.md`, `kit/API.md`, `kit/docs`, [the stage 2 page](../scripts/holder-dogfood/draft-api.md) and "The draft API" above cut to a file, with a task, a rule sheet and a check script (it parses the hand-in and greps for what the rules forbid: `compose(`, `.frame(`, a port named in text, `.part(page)`). Sonnet and Haiku on each task; never Opus.
+
+> **Corrected 2026-11-30, leaf `4Ghw8P`:** the legs are prepared in [`scripts/workbench-language-dogfood/`](../scripts/workbench-language-dogfood/README.md), and not run. They are not given the stage 2 page: `kit/API.md` covers it. `studio` holds three instrument Programs of two languages (two members cannot give one delayed, one left and a rest for `.wireEach`), and its references are made from packages of that folder, since no fixture had a transport, a view to draw over or a Control.
 
 | Task | Who the leg is | What it writes | It is not |
 |---|---|---|---|
