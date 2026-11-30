@@ -11,3 +11,11 @@ Claude Code sends periodic reminders to use TaskCreate/TaskUpdate, and on 2026-1
 ## 2026-11-29: rule: a subagent told to sync with main before it reports cannot, once main touches a file it changed
 
 `subagent.md` forbids a subagent to commit or to stash, and a brief asks it to `git merge --ff-only main` (else `git rebase main`) before reporting. With uncommitted changes to a file main also changed, both refuse ("your local changes would be overwritten"). On leaf `E2Ro1W` three host files overlapped; the way through was `git diff -- <those files> > <scratch>.patch`, `git checkout -- <those files>`, the fast-forward, then `git apply <scratch>.patch` (the hunks were disjoint). The rule should name that route, or leave the sync to the integrator.
+
+## 2026-11-29: rule: a subagent's bare `contextfill` reads the main session's fill
+
+The 40% line in a brief sends a subagent to `contextfill`, which with no arguments prints the main session's figure (39% when a fresh agent was at 12%). `subagent.md` and `harness.md` should say `contextfill --agents`, and to read its own row.
+
+## 2026-11-29: rule: a compound command that names the scratchpad can be refused as naming git
+
+`harness.md`'s worktree isolation section lists loops and heredocs. A compound command whose path contains the scratchpad's `-Users-…-<repo>` segment was also refused, as naming git. A script file run as one plain command gets through.
