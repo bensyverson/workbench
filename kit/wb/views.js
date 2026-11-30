@@ -16,7 +16,7 @@ const messageOf = (e) => (e instanceof Error ? e.message : String(e));
 const sameFault = (d) => `${d.code} ${d.file ?? ""} ${d.message.replace(/T = [\d./]+/g, "T = ?")}`;
 
 /** @param {any} loaded */
-function declaredViews(loaded) {
+export function declaredViews(loaded) {
   return /** @type {any[]} */ (loaded.composed.parts).flatMap((part) => {
     const pkg = loaded.packages.find((/** @type {any} */ p) => p.name === part.dialect);
     const ui = pkg?.loaded.ui;

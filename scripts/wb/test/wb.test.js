@@ -28,7 +28,8 @@ describe("wb", { concurrency: true }, () => {
     assert.match(r.stdout, /^Help\b/m);
     assert.match(r.stdout, /^Act\b/m);
     assert.match(r.stdout, /wb run <glue>\.js/);
-    assert.doesNotMatch(r.stdout, /\bwb (check|show|why|test|fuzz|replay|shot|help|recipes|version)\b/);
+    for (const verb of ["wb show <target>", "wb check <target>", "wb help <topic or CODE>"]) assert.ok(r.stdout.includes(verb), verb);
+    assert.doesNotMatch(r.stdout, /\bwb (why|test|fuzz|replay|shot|recipes|version)\b/);
     assert.equal((await wb(["--help"])).stdout, r.stdout);
   });
 
@@ -36,7 +37,7 @@ describe("wb", { concurrency: true }, () => {
     const r = await wb(["run", "--help"]);
     assert.equal(r.status, 0);
     for (const text of ["--for <seconds>", "--seed <n>", "--json", "--wall-guard <seconds>", "wb run duo.js", "Exit"]) assert.ok(r.stdout.includes(text), text);
-    assert.doesNotMatch(r.stdout, /--browser|--inputs|--state|--tap|--trace|--record/);
+    assert.doesNotMatch(r.stdout, /--browser|--inputs|--trace|--record/);
     assert.equal((await wb(["run", "missing.js", "--help"])).stdout, r.stdout);
   });
 

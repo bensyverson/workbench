@@ -9,6 +9,7 @@ import { isPagePart } from "../compose/page.js";
 import { loadDiagnostic, diagnostic } from "./diagnostic.js";
 import { watchViews } from "./views.js";
 import { placer } from "./place.js";
+import { asking, readRun, tapRefusal, BadRequest } from "./read.js";
 import { PLAY_SECONDS } from "./limits.js";
 
 /** @typedef {import("./diagnostic.js").Diagnostic} Diagnostic */
@@ -19,7 +20,8 @@ const FRAME_RATE = 60;
 /**
  * `seconds`: the workbench time to play; `expired`: asked before each frame, true cuts the play where it is;
  * `uncaught`: asked after the play, the messages of what the face heard thrown outside any call (a rejection, a timer).
- * @typedef {{ seconds?: number, seed?: number, expired?: () => boolean, uncaught?: () => string[] }} PlayOptions
+ * What to read of the run is read.js's `state`, `taps` and `at`; with no `seconds`, an `at` past the default is played to.
+ * @typedef {{ seconds?: number, seed?: number, expired?: () => boolean, uncaught?: () => string[] } & import("./read.js").ReadOptions} PlayOptions
  */
 
 /** @typedef {{ name: string, state: "running" | "stopped", at: string | null, code?: string }} PartState */
@@ -33,6 +35,7 @@ const FRAME_RATE = 60;
  * @property {Diagnostic[]} diagnostics
  * @property {PartState[]} parts
  * @property {import("./views.js").ViewState[]} views
+ * @property {import("./read.js").Read} [read]  only when something was asked to be read
  */
 
 /** The parts a person wrote: every part but the page. @param {any} composed @returns {any[]} */
@@ -56,7 +59,6 @@ const ran = (d, source, place = {}) => diagnostic({ code: d.code, severity: d.se
  */
 export async function play(opened, options, env) {
   const { loaded, roots, target } = opened;
-  const seconds = options.seconds ?? PLAY_SECONDS;
   const seed = options.seed ?? 0;
   const expired = options.expired ?? (() => false);
   const diagnostics = loaded.diagnostics.map((d) => loadDiagnostic(d, roots, loaded));
@@ -65,6 +67,11 @@ export async function play(opened, options, env) {
   const composed = loaded.composed;
   const runnable = composed && userParts(composed).every((p) => loaded.runtimes.some((r) => r.dialect.name === p.dialect));
   if (!runnable) return report;
+  const asked = asking(options, composed, loaded.runtimes);
+  const clocked = takesFrames(composed.clock);
+  if (!clocked && asked?.seconds) throw new BadRequest(`the clock is "none", so the instant at 0 is the only one, and --at ${asked.at} is not it`, "leave --at out, or give --at 0");
+  const seconds = options.seconds ?? Math.max(PLAY_SECONDS, asked?.seconds ?? 0);
+  if (clocked && asked?.seconds && asked.seconds > seconds) throw new BadRequest(`--at ${asked.at} is after the ${seconds} s played`, "raise --for <seconds>, or leave it out: --at past the default is played to");
 
   /** @type {Array<(ms: number) => void>} */
   let waiting = [];
@@ -73,15 +80,14 @@ export async function play(opened, options, env) {
   /** @type {ReturnType<typeof createSession>} */
   let session;
   try {
-    session = createSession(loaded, { requestFrame: (cb) => waiting.push(cb), run: { seed }, onStage: (refusals) => { staged.push(...refusals); } });
+    session = createSession(loaded, { requestFrame: (cb) => waiting.push(cb), run: { seed, ...(asked ? { taps: asked.taps } : {}) }, onStage: (refusals) => { staged.push(...refusals); } });
   } catch (e) {
     // a composition the scheduler refuses to start does not build either
-    if (!(e instanceof RunError)) throw e;
+    if (!(e instanceof RunError)) throw tapRefusal(e, asked, composed, loaded.runtimes) ?? e;
     diagnostics.push(...e.diagnostics.map((d) => ran(d, "run")));
     return report;
   }
   const views = await watchViews(loaded, session, { env, roots, said: diagnostics });
-  const clocked = takesFrames(composed.clock);
   // with no clock one frame of any length runs the instant at 0
   const count = clocked ? Math.max(1, Math.round(seconds * FRAME_RATE)) : 1;
   const frameMs = clocked ? (seconds * 1000) / count : 1000 / FRAME_RATE;
@@ -101,6 +107,8 @@ export async function play(opened, options, env) {
     views.flush();
   }
   const page = session.page;
+  // the frames can end a float short of an instant asked at the end of the play
+  if (!cut && clocked && asked?.seconds && page.run.seconds < asked.seconds) page.run.runUntil(/** @type {number} */ (asked.at));
   if (page.status().halted) cut = "halted";
   report.played = { seconds: clocked ? page.run.seconds : null, of: clocked ? seconds : null, seed, inputs: 0, cut };
   const placeOf = placer(loaded, roots);
@@ -113,6 +121,8 @@ export async function play(opened, options, env) {
   diagnostics.push(...[...new Set(options.uncaught?.() ?? [])].map((message) => diagnostic({ code: "LOAD", severity: "error", source: "page", message })));
   report.parts = userParts(composed).map((p) => partState(page.run, p.name));
   report.views = views.states();
+  // last, since reading at an instant takes the run back to it
+  if (asked) report.read = readRun(session, asked, cut !== null);
   session.stop();
   return report;
 }

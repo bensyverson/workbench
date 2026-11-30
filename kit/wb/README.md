@@ -1,6 +1,6 @@
 # kit/wb: find out what is wrong with a workbench
 
-The one library behind [`wb`](../../scripts/wb/README.md) in a terminal and, later, `window.wb` in the page ([the draft and its rulings](../../project/2026-11-29-lab-api-and-cli-draft.md)). A loader env and a workbench's files go in; plain data comes out. No Node built-ins and no DOM, so it runs in both. Built so far: `open`, `play` and `format`.
+The one library behind [`wb`](../../scripts/wb/README.md) in a terminal and, later, `window.wb` in the page ([the draft and its rulings](../../project/2026-11-29-lab-api-and-cli-draft.md)). A loader env and a workbench's files go in; plain data comes out. No Node built-ins and no DOM, so it runs in both. Built so far: `open`, `play` (with what it reads at an instant), `check`, `show`, `helpFor` and their rows.
 
 ## Usage
 
@@ -12,17 +12,37 @@ const names = packagesOf(glueText);                       // the package folders
 const opened = await open({ glue: { path: "duo.js", text: glueText }, packages }, env);
 const report = await play(opened, { seconds: 4, seed: 0 }, env);
 format(report);   // the rows
+// to see what the run did, ask play for it: report.read
+await play(opened, { state: true, taps: ["<part>.out.<output>"], at: "<n>/<d>" }, env);
 exitOf(report);   // 0, 1, 3 or 4
 envelope(report); // the --json shape
+
+// check and show also take a package folder, every file in it, and maybe one of its examples
+const source = { package: { root: "<folder>", files }, example: "<example file>" };
+const checked = await check(source, { seconds: 4 }, env);   // formatCheck, checkEnvelope, checkExit
+const shown = await show(source, env);                       // formatShow, showEnvelope
+helpFor("<topic or CODE>");                                   // the text, or null
 ```
 
 | Call | Gives |
 |---|---|
 | `packagesOf(glueText)` | Each bare name the glue imports, once (`kit/…` and paths are not packages) |
 | `open(source, env)` | `{ target, roots, loaded }`: kit/page/host's `loadWorkbench`. `source.packages` is `{ <name>: { <path>: text \| bytes } }`; `source.roots` names each package's folder, for the files diagnostics point at (the name, by default). An imported name with no package is a `LOAD` diagnostic |
-| `play(opened, { seconds, seed, expired, uncaught }, env)` | A report. `expired()` is asked before each frame; true cuts the play there. `uncaught()` is asked after the play: the messages of what the face heard thrown outside any call, listed as the page lists them (`LOAD`, source `page`), each once |
+| `play(opened, { seconds, seed, state, taps, at, expired, uncaught }, env)` | A report; `read` only when `state` or `taps` asked. Throws `BadRequest` (with a `remedy`) for what cannot be read. `expired()` is asked before each frame; true cuts the play there. `uncaught()` is asked after the play: the messages of what the face heard thrown outside any call, listed as the page lists them (`LOAD`, source `page`), each once |
 | `format(report)` | Rows: each diagnostic, stopped parts, running parts, views not run, what was played |
 | `envelope(report)`, `failure(code, …)`, `errorRows(f)`, `exitOf(report)` | `{ ok, result, warnings }` or `{ ok: false, error: { code, exit, message, remedy }, result?, warnings }`; the codes and their exits are `ERRORS` |
+
+| Call | Gives |
+|---|---|
+| `check(source, { seconds, seed, expired, uncaught }, env)` | `{ target, packages: [{ name, runtime, examples, refusals, tests: { declared, passed } }], plays: [{ of, played, parts, views }], diagnostics, cut }` |
+| `show(source, env)` | `{ target, built, diagnostics, parts: [{ name, package, version, ports, params, views }], wires, controls, packages }`; `packages` (reference, Controls, views, examples, tests) when there are no parts |
+| `helpFor(what)` | A code's meaning from the module that says it, or a topic; null for neither |
+
+## Check and show
+
+- [`check.js`](check.js): the load's diagnostics, then per package its examples and refusals (kit/package) and tests (kit/page), then a play of the glue and of every example of every package with a runtime (only the one asked for an example target). Each row is said once; one that only an example's play said ends its first line `[playing <package>/<example>]`. A test's diagnostic is placed in the manifest, with a remedy. A package whose examples fail has no tests run, and a refused example is not played. No input is sent.
+- A glue target reads each package as the page does (listed files); a package target is read whole, so an unlisted file is `K005`.
+- [`show.js`](show.js): each thing by the address `--tap`, `--state` and a composing file take; a family member by member. [`target.js`](target.js) opens a package target; an example not in the manifest is a `BadRequest`.
 
 ## The report
 
@@ -31,10 +51,22 @@ envelope(report); // the --json shape
   played: { seconds, of, seed, inputs, cut: null | "wall_guard" | "halted" } | null,   // null: it does not build
   diagnostics: [{ code, severity, source, message, fix?, file?, line?, part?, port?, member?, view?, T?, text }],
   parts: [{ name, state: "running" | "stopped", at: <T> | null, code? }],              // at null: stopped at init
-  views: [{ address: "<part>.view.<view>", kind: "render" | "element", checked, why? }] }
+  views: [{ address: "<part>.view.<view>", kind: "render" | "element", checked, why? }],
+  read?: { at: <T>, asked?: <T>,                                                     // asked: only when the play was cut short of it
+    state?: [{ part, state, text, stopped: { at, code } | null }],                    // state null: its init failed
+    taps?: [{ address, kind: "event", records: [{ T, record }] } | { address, kind: "value", value }] } }
 ```
 
 `seconds` and `of` (reached, asked) are null for a workbench with clock `"none"`. `text` is the row `format` prints. A row about a family member names it by its address, `<part>.<side>.<port>.<member>`, in place of the part.
+
+## What is read
+
+[`read.js`](read.js) judges what is asked and reads it; [`read-rows.js`](read-rows.js) prints it.
+
+- The play and its diagnostics, parts and views are the whole length; then the run is taken back (`run.rewind`) to `at`, after every instant at or before it. With no `at`, it is read where the play ended. With no `seconds`, an `at` past the default is played to; one past a given `seconds` is a `BadRequest`, as is any `at` but 0 for a clock `"none"`.
+- A play cut by the guard is not run on: it is read where it stands, and `asked` says what was asked.
+- State is the run's, as data (a typed array is a list; `NaN` and the infinities are their names), and `text` is the Dialect's `text(state)`. Rows are a field each, under the paths a package test reads; the rows cut long ones and say so, and the data is whole.
+- An Event output is tapped from the start (`createRun`'s `taps`): each record with its producer's instant, not its delivery. A value output is `run.output` at the instant. A family member is `<part>.out.<family>.<member>`.
 
 ## Where a diagnostic is
 
@@ -70,3 +102,4 @@ As the page does, a face gives `open` only the files each manifest lists, so a f
 ## Traps
 
 - **An alias for `defineRuntime`, or `events` built by a function, costs a run diagnostic its line** → place.js reads the text only; the file is still given. (confirmed 2026-11-29)
+- **kit/run has no list of a part's outputs and no coded refusal of a bad tap** → read.js reads the message of its plain Error (`tap '…`, `run.output:`); change both together. (confirmed 2026-11-30)

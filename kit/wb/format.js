@@ -1,5 +1,7 @@
 // A report as the rows both faces print, as the `--json` envelope, and as an exit status.
 
+import { readRows } from "./read-rows.js";
+
 /** @typedef {import("./play.js").Report} Report */
 
 /** Each error code `wb` answers with, and its exit status. */
@@ -51,7 +53,8 @@ function lastRow(report) {
 }
 
 /**
- * The rows: each diagnostic, the stopped parts then the running ones, each view that did not run, and what was played.
+ * The rows: each diagnostic, the stopped parts then the running ones, each view that did not run, what was read when
+ * something was asked (read-rows.js), and what was played.
  * @param {Report} report
  */
 export function format(report) {
@@ -64,6 +67,7 @@ export function format(report) {
     ...report.parts.filter((p) => p.state === "stopped").map((p) => `stopped   ${p.name.padEnd(parts)}   at ${p.at === null ? "init" : `T=${p.at}`}  ${p.code}`),
     ...report.parts.filter((p) => p.state === "running").map((p) => `running   ${p.name}`),
     ...unrun.map((v) => `not run   ${v.address.padEnd(views)}   ${v.why}`),
+    ...(report.read ? readRows(report.read) : []),
     lastRow(report),
   ].map((row) => `${row}\n`).join("");
 }

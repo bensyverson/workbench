@@ -1,0 +1,144 @@
+// What a target is made of, each thing by the address the other verbs and a composing file take: parts, ports with
+// their seams, wires, params, Controls and views. A package, which has no parts yet, shows its reference and what it
+// lists; so does a composing file that does not build, for each package it could load.
+
+import { packageReference } from "../package/index.js";
+import { loadPreset } from "../page/host/load.js";
+import { familyPorts } from "../compose/members.js";
+import { isPagePart } from "../compose/page.js";
+import { open } from "./open.js";
+import { openPackage } from "./target.js";
+import { loadDiagnostic } from "./diagnostic.js";
+import { declaredViews } from "./views.js";
+import { failure } from "./format.js";
+
+/** @typedef {{ address: string, side: "out" | "in", seam: string, note?: string, required?: boolean }} PortShown */
+/** @typedef {{ name: string, package: string, version: string, ports: PortShown[], params: Array<{ address: string, value: unknown, min?: number, max?: number, options?: unknown[] }>, views: Array<{ address: string, kind: "render" | "element" }> }} PartShown */
+/** @typedef {{ part: string, name: string, kind: string, address: string | null }} ControlShown  `address` null: nothing is wired from it */
+/**
+ * @typedef {object} Shown
+ * @property {string} target
+ * @property {boolean} built  false: the composing file or the example did not build
+ * @property {import("./diagnostic.js").Diagnostic[]} diagnostics
+ * @property {PartShown[]} parts
+ * @property {string[]} wires  each wire's plan line, with its conversions
+ * @property {ControlShown[]} controls
+ * @property {Array<{ package: string, reference: string, controls: string[], views: string[], examples: string[], tests: string[] }>} packages
+ *   given when there are no parts to show
+ */
+
+/** @param {any} loaded  @param {any} part  a composed part @returns {PortShown[]} */
+function portsOf(loaded, part) {
+  const pkg = loaded.packages.find((/** @type {any} */ p) => p.name === part.dialect).loaded;
+  const seams = pkg.dialect.seams;
+  /** A `to` member's input, as the part it names declares it. @param {any} to */
+  const named = (to) => {
+    const other = loaded.composed.parts.find((/** @type {any} */ p) => p.name === to.part);
+    const theirs = other && loaded.packages.find((/** @type {any} */ p) => p.name === other.dialect)?.loaded.dialect.seams;
+    return theirs && (to.member === undefined ? theirs.in[to.name] : theirs.families?.in?.[to.name]);
+  };
+  const members = seams.families ? pkg.grammar.lower(part.record).seams?.families : undefined;
+  return /** @type {const} */ (["out", "in"]).flatMap((side) => {
+    const family = familyPorts(seams.families?.[side] ?? {}, members?.[side] ?? {}, named);
+    return Object.entries(/** @type {Record<string, any>} */ ({ ...seams[side], ...family })).map(([name, p]) => ({
+      address: `${part.name}.${side}.${name}`, side,
+      seam: p.seamText ?? "an input no part here has",
+      ...(p.note ? { note: p.note } : {}),
+      ...(side === "in" && p.required ? { required: true } : {}),
+    }));
+  });
+}
+
+/** @param {any} loaded @returns {{ parts: PartShown[], controls: ControlShown[] }} */
+function partsOf(loaded) {
+  const composed = loaded.composed;
+  const page = composed.parts.find(isPagePart)?.controls ?? {};
+  const views = declaredViews(loaded);
+  /** @type {ControlShown[]} */
+  const controls = [];
+  const parts = composed.parts.filter((/** @type {any} */ p) => !isPagePart(p)).map((/** @type {any} */ p) => {
+    const pkg = loaded.packages.find((/** @type {any} */ x) => x.name === p.dialect).loaded;
+    for (const [name, decl] of Object.entries(/** @type {Record<string, any>} */ (pkg.ui?.controls ?? {}))) {
+      const wired = [`${p.name}.${name}`, name].find((n) => Object.hasOwn(page, n));
+      controls.push({ part: p.name, name, kind: decl.kind, address: wired === undefined ? null : `page.out.${wired}` });
+    }
+    return {
+      name: p.name, package: p.dialect, version: pkg.version,
+      ports: portsOf(loaded, p),
+      params: Object.entries(/** @type {Record<string, any>} */ (p.record?.params ?? {})).map(([name, d]) => ({ address: `${p.name}.param.${name}`, value: d.value, ...(d.min === undefined ? {} : { min: d.min }), ...(d.max === undefined ? {} : { max: d.max }), ...(d.options === undefined ? {} : { options: d.options }) })),
+      views: views.filter((v) => v.part === p.name).map((v) => ({ address: v.address, kind: v.module === null ? /** @type {const} */ ("element") : /** @type {const} */ ("render") })),
+    };
+  });
+  return { parts, controls };
+}
+
+/** @param {any} pkg  the loader's HostPackage @param {string} root */
+const packageOf = (pkg, root) => ({
+  package: pkg.name,
+  reference: packageReference(pkg.loaded),
+  controls: Object.entries(/** @type {Record<string, any>} */ (pkg.loaded.ui?.controls ?? {})).map(([name, d]) => `${name} (${d.kind})`),
+  views: Object.entries(/** @type {Record<string, any>} */ (pkg.loaded.ui?.views ?? {})).map(([name, d]) => `${name} (${typeof d.render === "string" ? "render" : "custom element"})`),
+  examples: pkg.loaded.examples.map((/** @type {string} */ e) => `${root}/${e}`),
+  tests: (pkg.loaded.tests ?? []).map((/** @type {any} */ t) => String(t.name)),
+});
+
+/**
+ * @param {import("./open.js").Source | import("./target.js").PackageSource} source
+ * @param {import("../page/host/load.js").LoadEnv} env
+ * @returns {Promise<Shown>}
+ */
+export async function show(source, env) {
+  const glue = "glue" in source;
+  let opened = glue ? await open(source, env) : await openPackage(source, env);
+  const example = glue ? undefined : /** @type {Awaited<ReturnType<typeof openPackage>>} */ (opened).example;
+  const { target, roots } = opened;
+  let loaded = opened.loaded;
+  // an example of a package with no runtime has no composition to show: the package is shown instead
+  if (example !== undefined && loaded.packages[0]?.loaded.runtime) {
+    const pkg = loaded.packages[0];
+    loaded = await loadPreset({ packages: { [pkg.label]: pkg.files }, package: pkg.name, example }, env);
+  }
+  const program = glue || (example !== undefined && Boolean(loaded.packages[0]?.loaded.runtime));
+  const built = program ? Boolean(loaded.composed) : loaded.packages.length > 0 && !loaded.diagnostics.some((d) => d.severity === "error");
+  const { parts, controls } = loaded.composed ? partsOf(loaded) : { parts: [], controls: [] };
+  return {
+    target, built,
+    diagnostics: loaded.diagnostics.map((d) => loadDiagnostic(d, roots, loaded)),
+    parts, controls,
+    wires: loaded.composed ? loaded.plan : [],
+    packages: loaded.composed ? [] : loaded.packages.map((p) => packageOf(p, roots[p.label] ?? p.label)),
+  };
+}
+
+/** @param {Shown} s */
+export function formatShow(s) {
+  /** @type {Array<[string, string, string]>} */
+  const rows = [];
+  const add = (/** @type {string} */ kind, /** @type {string} */ address, what = "") => rows.push([kind, address, what]);
+  for (const p of s.parts) {
+    add("part", p.name, `${p.package} ${p.version}`);
+    for (const x of p.ports) add(`  ${x.side}`, x.address, `${x.seam}${x.required ? " (required)" : ""}`);
+    for (const x of p.params) add("  param", x.address, `${JSON.stringify(x.value)}${x.min === undefined && x.max === undefined ? "" : ` (${x.min ?? ""} to ${x.max ?? ""})`}${x.options ? ` of ${x.options.map((o) => JSON.stringify(o)).join(", ")}` : ""}`);
+    for (const x of p.views) add("  view", x.address, x.kind === "render" ? "render" : "custom element");
+  }
+  for (const c of s.controls) add("control", c.address ?? `(${c.part} declares ${c.name})`, c.address === null ? `${c.kind}, nothing is wired from it` : `${c.kind}, ${c.part}'s ${c.name}`);
+  const width = Math.max(0, ...rows.filter((r) => r[0].startsWith(" ")).map((r) => r[1].length));
+  return [
+    ...s.diagnostics.map((d) => d.text),
+    ...rows.map(([kind, address, what]) => `${kind.padEnd(9)} ${what ? `${address.padEnd(width)}   ${what}` : address}`),
+    ...s.wires.map((w) => `wire      ${w}`),
+    ...s.packages.flatMap((p) => [
+      p.reference.replace(/\n+$/, ""),
+      ...p.controls.map((c) => `control   ${c}`),
+      ...p.views.map((v) => `view      ${v}`),
+      ...p.examples.map((e) => `example   ${e}`),
+      ...p.tests.map((t) => `test      ${t}`),
+    ]),
+  ].map((row) => `${row}\n`).join("");
+}
+
+/** @param {Shown} s @returns {import("./format.js").Envelope} */
+export function showEnvelope(s) {
+  if (!s.built) return failure("does_not_build", `${s.target} does not build, so only what loaded is shown`, "fix the diagnostics listed, then show it again", s);
+  return { ok: true, result: s, warnings: [] };
+}

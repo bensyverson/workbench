@@ -476,10 +476,24 @@ export const <runtime> = defineRuntime(<builder>, {
   - `<path>` names a state value as checkState does (`<field>.<field>`, `<list>[<i>]`) or `<list>.length`, and `at` reads the state after every instant up to it. `output` reads the value a wire would read from a value output.
   - A run error you don't list fails the test (H007); an expectation not met is H006, naming the test, the instant, what was expected and what came.
 
+## Checking and showing: `wb check`, `wb show`, `wb help`
+
+```sh
+node <kit>/scripts/wb/wb.js check <target> [--for <seconds>] [--seed <n>] [--json]
+node <kit>/scripts/wb/wb.js show <target> [--json]
+node <kit>/scripts/wb/wb.js help <topic or CODE>
+```
+
+`<target>` is a composing file `<glue>.js` (its packages in folders beside it), a package folder `<package>`, or one of its examples `<package>/<example file>`.
+
+- `check` loads it, builds each package's examples and refusals, runs its tests, then plays the composing file and each example (a fault can show only in a play), with no inputs and no browser. Exit 0: clean; 1: a finding, a target that does not build included. Its last row says what was not run. A package with no runtime is built and not played.
+- `show` prints what there is by the address a composing file and `--state` and `--tap` take: each part's ports with their seams (`<part>.out.<output>`, `<part>.in.<input>`; a family member `<part>.out.<family>.<member>`), `<part>.param.<param>`, views, Controls and wires with their conversions. For a package folder: its ports, Controls, views, examples and tests.
+- `help <CODE>` says what a diagnostic's code means.
+
 ## Playing a composition: `wb run`
 
 ```sh
-node <kit>/scripts/wb/wb.js run <glue>.js [--for <seconds>] [--seed <n>] [--json]
+node <kit>/scripts/wb/wb.js run <glue>.js [--for <seconds>] [--seed <n>] [--state[=<part>]] [--tap <part>.out.<output>] [--at <T>] [--json]
 ```
 
 Run it from any folder; `<kit>` is the kit's folder. `<glue>.js` is a composing file, with each package it imports in a folder beside it named as it is imported. It loads and composes them as the page does (only the files each manifest lists), plays 4 seconds of workbench time (or `--for <seconds>`) with no inputs and no browser, and writes nothing. A test (above) plays one example alone, so this is the check of what happens between packages. The rows, in order:
@@ -494,6 +508,24 @@ played <seconds> s, seed <n>, no inputs: <count> error, <count2> view not run
 ```
 
 A diagnostic about a family member names it, `<part>.<side>.<port>.<member>` (`<side>` is `out` or `in`), in the place of `<part>` above; a warning's row says `warning`; a place is left out where there is none. `--json` prints one line instead: `{"ok":true,"result":<report>,"warnings":[]}`, the report holding `diagnostics` (each with `code`, `severity`, `message`, and `fix`, `file`, `line`, `part`, `port`, `member`, `T` where it has them), `parts`, `views` and `played`; when the composition does not build or the run takes too long, `ok` is false with an `error`. Exit 0: played with no error; 1: an error was found; 2: bad invocation; 3: gave up after `--wall-guard <seconds>`; 4: the file cannot be read or does not build; 5: `wb` itself failed. Custom element views are not run, so what only they do wrong is not found here.
+
+**To see what the run did** (a clean play does not show that anything arrived or was computed), ask for it. The rows come after the parts and before the last row:
+
+```
+read      at T=<T>: every instant at or before it
+<part>.<field>              <value>
+<part>.<list>[<n>].<field>  <value>
+text      <part>
+  | <the Dialect's text(state)>
+tap       <part>.out.<output>: <count> records by T=<T>
+<part>.out.<output>  T=<T2>  <record>
+<part2>.out.<output2>       <value>
+```
+
+- `--state` gives every part's state, `--state=<part>` one part's: a row per field, as `<part>.` and the path a test's `state` reads (above), then the part's text view. A stopped part's last state is marked.
+- `--tap <part>.out.<output>`, which may be given again: an Event output gives each record the part pushed with the instant it pushed it (not when the other end took it: read that part's state for what arrived); a value output gives its value. A family member is `<part>.out.<family>.<member>`.
+- `--at <T>` (seconds, or `<n>/<d>` as rows print an instant) reads there, after every instant at or before it; without it the read is where the play ends. The diagnostics are still the whole play's, and an `<T>` past it is played to when `--for` is not given.
+- A part or output there is not is exit 2, listing those there are. Long reads are cut in the rows, which say so; `--json` has all of it, under `read`.
 
 ## A Program
 

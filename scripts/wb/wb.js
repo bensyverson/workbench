@@ -12,7 +12,7 @@ const GRACE_MS = 2000;
 
 /** @typedef {import("./answer.js").Answer} Answer */
 
-/** @param {import("./args.js").RunRequest} request @returns {Promise<Answer>} */
+/** @param {import("./args.js").Request} request @returns {Promise<Answer>} */
 function onThread(request) {
   return new Promise((resolve) => {
     const worker = new Worker(new URL("./worker.js", import.meta.url), { workerData: request, stdout: true });
@@ -24,7 +24,7 @@ function onThread(request) {
       // a turn first, so what the thread printed arrives; then it is ended, whatever it left running
       setImmediate(() => { worker.terminate(); resolve(answer); });
     };
-    const timer = setTimeout(() => done(failed(failure("wall_guard", `the play of ${request.target} did not return within its wall-clock guard`, "look for a loop that never ends in an init, a step or a module's top level; or raise --wall-guard <seconds>"), request.json)), request.wallGuard * 1000 + GRACE_MS);
+    const timer = setTimeout(() => done(failed(failure("wall_guard", `${request.verb} of ${request.target} did not return within its wall-clock guard`, "look for a loop that never ends in an init, a step or a module's top level; or raise --wall-guard <seconds>"), request.json)), request.wallGuard * 1000 + GRACE_MS);
     const internal = (/** @type {string} */ why) => done(failed(failure("internal", why, "this is a fault in the kit or in wb: report it with this message"), request.json));
     worker.once("message", done);
     worker.once("error", (e) => internal(e instanceof Error ? e.message : String(e)));
