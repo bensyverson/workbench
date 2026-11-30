@@ -6,7 +6,7 @@
 // frame), a view's events, and a new text of the Program put in force (`install`).
 
 import { createPage, sweepRuns } from "../index.js";
-import { RunError, EDITED_TEXT } from "../../run/index.js";
+import { RunError } from "../../run/index.js";
 import { shownTiles, SeriesStore, numberPaths } from "./ui-eval.js";
 import { isPagePart, stackPlan, reachOf } from "../../workbench/index.js";
 import { createElementEvents } from "./element-events.js";
@@ -82,10 +82,8 @@ export function createSession(loaded, options) {
    * record a rebuild makes holds the values the build was handed).
    * @typedef {{ rebuild: import("./load.js").Loaded["rebuild"], composed: any }} Text
    */
-  /** The text the session loaded. @type {Text} */
-  const first = { rebuild: loaded.rebuild, composed };
-  /** The text in force: `install` swaps it. */
-  let text = first;
+  /** The text in force, at first the one the session loaded: `install` swaps it. @type {Text} */
+  let text = { rebuild: loaded.rebuild, composed };
   /** The text each record was built from. @type {WeakMap<object, Text>} */
   const textOfRecord = new WeakMap();
   /** @param {unknown} record @param {Text} t */
@@ -100,15 +98,6 @@ export function createSession(loaded, options) {
   let ofText = new WeakSet(composed.parts.map((/** @type {any} */ p) => p.record).filter((/** @type {unknown} */ r) => r !== null && typeof r === "object"));
   /** A part's param declarations in a text. @param {Text} t @param {string} part @returns {Record<string, any>} */
   const paramsIn = (t, part) => t.composed.parts.find((/** @type {any} */ p) => p.name === part)?.record?.params ?? {};
-  /** @param {Text} t @param {string} part @param {Record<string, unknown>} params @param {{ args?: Record<string, unknown> }} [more] */
-  const buildFrom = (t, part, params, more) => {
-    // the params as they are: a text's declared values do not show every param it takes (one another param adds or
-    // widens), so only a param whose declaration differs between two texts is judged by them (recordFrom)
-    const record = /** @type {NonNullable<Text["rebuild"]>} */ (t.rebuild)(part, params, more);
-    builtFrom(record, t);
-    if (t === text && record !== null && typeof record === "object" && !Object.keys(more?.args ?? {}).length) ofText.add(record);
-    return record;
-  };
   /** Whether the run is there to be asked for a part's record. */
   let running = false;
   /**
@@ -116,7 +105,13 @@ export function createSession(loaded, options) {
    * rewind that applies an input from before an edited text builds what played.
    * @param {string} part @param {Record<string, unknown>} params @param {{ args?: Record<string, unknown> }} [more]
    */
-  const built = (part, params, more) => buildFrom((running ? textOfRecord.get(recordOf(part)) : undefined) ?? text, part, params, more);
+  const built = (part, params, more) => {
+    const t = (running ? textOfRecord.get(recordOf(part)) : undefined) ?? text;
+    const record = /** @type {NonNullable<Text["rebuild"]>} */ (t.rebuild)(part, params, more);
+    builtFrom(record, t);
+    if (t === text && record !== null && typeof record === "object" && !Object.keys(more?.args ?? {}).length) ofText.add(record);
+    return record;
+  };
   const page = createPage({
     composed, runtimes: loaded.runtimes, packages: loaded.packages.map((p) => p.loaded),
     requestFrame: (cb) => frame((ms) => { flushEdits(); cb(ms); notify(); }),
@@ -247,52 +242,50 @@ export function createSession(loaded, options) {
   const unrestored = new Map();
   /** The parts whose failed restore was said, once per text. */
   const unrestoredSaid = new Set();
+  /** Whether the declarations `decls` declare `name` and take `value`. @param {Record<string, any> | undefined} decls @param {string} name @param {unknown} value */
+  const takes = (decls, name, value) => !!decls?.[name] && !misfit(value, decls[name]);
   /**
-   * Whether the text `t` declares another value for a param than the text the record `was` was built from did. What a
-   * text newly declares wins over what the run holds.
-   * @param {Text} t @param {string} part @param {Record<string, any>} was @param {string} name
-   */
-  const redeclared = (t, part, was, name) => {
-    const then = textOfRecord.get(was);
-    return !!then && JSON.stringify(paramsIn(then, part)[name]?.value) !== JSON.stringify(paramsIn(t, part)[name]?.value);
-  };
-  /**
-   * A new record of the text `t` for a part, built with the run's values: throws when the Program does not build with
-   * them. A param whose declaration differs from the one in the text of the record in force (every param, when that
-   * text is not known) is handed over only when `t` declares it, accepts the value and has not redeclared it. Any other
-   * is handed over as it is, one `t`'s declared values do not show included. A text with no rebuild (nothing builds it
-   * again) gives its own record.
-   * @param {Text} t @param {string} part @returns {Record<string, any>}
+   * A new record of the text `t` for a part, and the set params it is not built with (`unset`): the run puts both in
+   * force together, so `$` and the record agree. The build is handed only values the run holds as set; every other
+   * param takes what `t` declares. A declared value that `t` changes wins over a set one, where both texts' own
+   * declarations show the param (a param only another's value adds keeps its set value). The build decides what `t`
+   * takes. When it refuses, the values the texts' declarations show it cannot take (a param removed, or a value that
+   * misfits) are left out, then tried again one at a time, so one the Program does take is kept. Throws when it does
+   * not build without them either. A text with no rebuild gives its own record, built with none.
+   * @param {Text} t @param {string} part @returns {{ record: Record<string, any>, unset: string[] }}
    */
   const recordFrom = (t, part) => {
-    if (!t.rebuild) return t.composed.parts.find((/** @type {any} */ p) => p.name === part)?.record;
-    const was = recordOf(part);
-    const then = textOfRecord.get(was);
+    const set = page.run.setParams(part);
+    if (!t.rebuild) return { record: t.composed.parts.find((/** @type {any} */ p) => p.name === part)?.record, unset: Object.keys(set) };
+    const then = textOfRecord.get(recordOf(part));
+    const before = then ? paramsIn(then, part) : {};
     const declared = paramsIn(t, part);
-    const params = Object.entries(page.run.params(part)).filter(([name, value]) => {
-      if (then && JSON.stringify(paramsIn(then, part)[name]) === JSON.stringify(declared[name])) return true;
-      return Object.hasOwn(declared, name) && !misfit(value, declared[name]) && !redeclared(t, part, was, name);
-    });
-    return buildFrom(t, part, Object.fromEntries(params));
+    const redeclared = (/** @type {string} */ n) => Object.hasOwn(before, n) && Object.hasOwn(declared, n) && before[n].value !== declared[n].value;
+    const build = (/** @type {string[]} */ names) => /** @type {NonNullable<Text["rebuild"]>} */ (t.rebuild)(part, Object.fromEntries(names.map((n) => [n, set[n]])));
+    let kept = Object.keys(set).filter((n) => !redeclared(n));
+    /** @type {Record<string, any>} */
+    let record;
+    try { record = build(kept); } catch (e) {
+      const suspects = kept.filter((n) => (Object.hasOwn(declared, n) ? !takes(declared, n, set[n]) : Object.hasOwn(before, n)));
+      if (!suspects.length) throw e;
+      kept = kept.filter((n) => !suspects.includes(n));
+      record = build(kept);
+      for (const n of suspects) {
+        try { record = build([...kept, n]); kept = [...kept, n]; } catch { /* the Program does not take it: its declared value */ }
+      }
+    }
+    // a workbench file's rebuild reads no params and so refuses none: its record's declarations say what it takes
+    return { record, unset: Object.keys(set).filter((n) => !kept.includes(n) || !takes(record.params, n, set[n])) };
   };
   /**
    * Puts a record of the text in force at once (kit/run's inputNow: no frame shows the text new and the record old),
-   * and, for each param whose declared value the text changes from `was`'s text, that value, unless the run already
-   * has it: a value the run was given by hand outlives a rebuild otherwise. Once a text has been applied, the rebuild
-   * of a record that came from another text says so (EDITED_TEXT), and the run drops the set values it does not take.
-   * @param {string} part @param {Record<string, any>} record @param {Record<string, any>} was
+   * unsetting the params it was not built with.
+   * @param {string} part @param {ReturnType<typeof recordFrom>} made
    */
-  function putInForce(part, record, was) {
-    const edited = text !== first && textOfRecord.get(was) !== text;
+  function putInForce(part, { record, unset }) {
     ofText.add(record);
     builtFrom(record, text);
-    page.run.inputNow({ kind: "rebuild", part, record, ...(edited ? { text: EDITED_TEXT } : {}) });
-    const now = page.run.params(part);
-    for (const [name, decl] of Object.entries(paramsIn(text, part))) {
-      if (redeclared(text, part, was, name) && decl?.value !== now[name]) {
-        try { page.run.inputNow({ kind: "param", part, name, value: decl.value }); } catch (e) { if (!(e instanceof RunError)) throw e; }
-      }
-    }
+    page.run.inputNow({ kind: "rebuild", part, record, ...(unset.length ? { unset } : {}) });
   }
   /**
    * The text is the source of truth, and a rewind is a branch of the run, not of the text (the integrator's ruling,
@@ -307,13 +300,13 @@ export function createSession(loaded, options) {
       const params = JSON.stringify(page.run.params(part));
       const last = unrestored.get(part);
       if (last && last.was === was && last.params === params) continue;
-      /** @type {Record<string, any> | undefined} */
-      let record;
+      /** @type {ReturnType<typeof recordFrom> | undefined} */
+      let made;
       /** Why the Program did not build with the run's values, when it threw. */
       let threw = "";
-      try { record = recordFrom(text, part); } catch (e) { threw = e instanceof Error ? e.message : String(e); }
-      if (record) {
-        putInForce(part, record, was);
+      try { made = recordFrom(text, part); } catch (e) { threw = e instanceof Error ? e.message : String(e); }
+      if (made?.record) {
+        putInForce(part, made);
         if (ofText.has(recordOf(part))) { unrestored.delete(part); continue; }
       } else if (!threw) continue;
       unrestored.set(part, { was, params });
@@ -586,11 +579,9 @@ export function createSession(loaded, options) {
     /**
      * A new text of the Program put in force (load.js's `reloadText` built it): when the composed record differs only
      * in its parts' records (`shapeOf`: the same parts, wires and their options, written frame edges, layout, shown part
-     * and clock), each part's rebuild is logged (built with the run's params, so the record is the last
-     * preview's and the part does not restart again), but a param whose declared value changed takes the new one, by
-     * the build and as an input, and one whose value the new declaration no longer accepts takes the declared one, and
-     * the texts follow. Otherwise the run cannot take it: `{ ok: false, reload: true, why }`, and the host starts a new
-     * run on it.
+     * and clock), each part's rebuild is logged (built with the run's set params, so the record is the last
+     * preview's and the part does not restart again; `recordFrom` says which are kept), and the texts follow.
+     * Otherwise the run cannot take it: `{ ok: false, reload: true, why }`, and the host starts a new run on it.
      * @param {import("./load.js").Loaded} next
      * @returns {{ ok: true } | { ok: false, reload: true, why: string }}
      */
@@ -602,7 +593,7 @@ export function createSession(loaded, options) {
       const edited = { rebuild: next.rebuild, composed: next.composed };
       // every part's record is built before anything changes: a Program may refuse the run's values together with the
       // text's new ones, and then the run cannot take the text as an edit
-      /** @type {Map<string, Record<string, any>>} */
+      /** @type {Map<string, ReturnType<typeof recordFrom>>} */
       const records = new Map();
       for (const part of userParts) {
         try { records.set(part, recordFrom(edited, part)); } catch (e) {
@@ -615,10 +606,8 @@ export function createSession(loaded, options) {
       unrestored.clear();
       unrestoredSaid.clear();
       for (const part of userParts) {
-        const was = recordOf(part);
-        const record = /** @type {Record<string, any>} */ (records.get(part));
         if (next.source) texts[part] = next.source;
-        putInForce(part, record, was);
+        putInForce(part, /** @type {ReturnType<typeof recordFrom>} */ (records.get(part)));
       }
       notify();
       return { ok: true };

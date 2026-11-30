@@ -5,7 +5,6 @@
 // instant that made it alone. The log is the record of what was applied, so a run from a log does not log a wire's
 // input twice: one the log already holds from that wire at that stamp is the one this would make.
 
-import { misfit as declMisfit } from "../define/params.js";
 import { qText } from "../define/rational.js";
 import { canonical } from "../build/index.js";
 import { ends } from "./wires.js";
@@ -46,6 +45,8 @@ export function createParamFeed(composed, byName, report, given = {}, judge = {}
   const failed = new Map();
   /** The params set by `given` or a param input applied so far, by part. @type {Map<string, Set<string>>} */
   const set = new Map(Object.entries(given).map(([part, v]) => [part, new Set(Object.keys(v))]));
+  /** `p`'s set params with their current values, but those named in `without`. @param {Part} p @param {string[]} [without] */
+  const setValues = (p, without = []) => Object.fromEntries([...set.get(p.name) ?? []].filter((n) => !without.includes(n)).map((n) => [n, p.params[n]]));
 
   /**
    * After the instant `T`: the inputs each param wire adds, stamped `T`. `logged` is what the log holds at `T` not yet
@@ -110,26 +111,14 @@ export function createParamFeed(composed, byName, report, given = {}, judge = {}
       const i = e?.wire ? wires.findIndex((w) => w.source === e.wire && w.to.part === part && w.to.port === name) : -1;
       if (i >= 0) { failed.delete(i); refused.delete(i); }
     },
+    setValues,
     /**
      * A part's params as `$` reads them after a rebuild to `record`: its declared values, then the values of the
-     * params the outside or the log has set (the part's current ones) but those `dropped`, then `edit`, the values the
-     * rebuild itself sets.
-     * @param {Part} p @param {Record<string, any>} record @param {Record<string, unknown>} [edit] @param {string[]} [dropped]
+     * params the outside or the log has set (the part's current ones) but those the rebuild unsets, then `edit`, the
+     * values the rebuild itself sets.
+     * @param {Part} p @param {Record<string, any>} record @param {Record<string, unknown>} [edit] @param {string[]} [unset]
      */
-    after(p, record, edit = {}, dropped = []) {
-      const kept = [...set.get(p.name) ?? []].filter((n) => !dropped.includes(n));
-      return paramsOf(record, { ...Object.fromEntries(kept.map((n) => [n, p.params[n]])), ...edit });
-    },
-    /**
-     * The set params whose values an edited text's `record` does not take: the part's record declares the param and
-     * `record` no longer does, or `record`'s declaration does not take the value (its type, range or options).
-     * @param {Part} p @param {Record<string, any>} record @returns {string[]}
-     */
-    untaken: (p, record) => [...set.get(p.name) ?? []].filter((n) => {
-      const decl = record.params?.[n];
-      if (decl === undefined) return Object.hasOwn(p.record.params ?? {}, n);
-      return decl !== null && typeof decl === "object" && !!declMisfit(p.params[n], decl);
-    }),
+    after: (p, record, edit = {}, unset = []) => paramsOf(record, { ...setValues(p, unset), ...edit }),
     /** `names` of `part` are no longer set: each takes later records' declared values. @param {string} part @param {string[]} names */
     unset(part, names) { for (const n of names) set.get(part)?.delete(n); },
     /**

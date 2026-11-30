@@ -270,7 +270,7 @@ export function createRun(composed, options) {
       params.noteSet(p.name, name, e);
     } else if (e.kind === "rebuild") {
       const trigger = e.trigger ?? (e.package ? packageTrigger({ key: p.content }, { key: e.package.content ?? null }) : glueTrigger());
-      rebuild(p, /** @type {Record<string, any>} */ (e.record), trigger, e.package ?? null, before, undefined, undefined, e.text);
+      rebuild(p, /** @type {Record<string, any>} */ (e.record), trigger, e.package ?? null, before, undefined, undefined, e.unset);
     }
   }
 
@@ -388,5 +388,5 @@ export function createRun(composed, options) {
   checkpoints.take();
   const settler = createSettler({ s, at, parts, inputs, scan, checkpoints, judge, comingInstant, applyAhead, applyInputs, instant });
 
-  return createRunApi({ s, at, parts, byName, composed, clockSource, header: { seed, frames, catchUp, params: options.params ?? {} }, inputs, diagnostics, builds, hashes, frameLog, planner, delivery, taps, checkpoints, scan, judge, log, settler, upcoming, instant, advance });
+  return createRunApi({ s, at, parts, byName, paramFeed: params, composed, clockSource, header: { seed, frames, catchUp, params: options.params ?? {} }, inputs, diagnostics, builds, hashes, frameLog, planner, delivery, taps, checkpoints, scan, judge, log, settler, upcoming, instant, advance });
 }

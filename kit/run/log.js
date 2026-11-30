@@ -15,12 +15,6 @@ import { RunError } from "./codes.js";
 /** The first millisecond after `t`: the driver keeps its frame stamps, and an input's default stamp, to the millisecond. @param {Q} t */
 export const afterMs = (t) => q(Math.floor((t.n * 1000) / t.d) + 1, 1000);
 
-/**
- * The `text` of a rebuild input whose record is an edited text's: putting it in force drops each set value the record
- * no longer declares or takes (param-wires.js). Any other rebuild keeps them.
- */
-export const EDITED_TEXT = "edited";
-
 /** The kinds of input. */
 export const INPUT_KINDS = Object.freeze(["control", "param", "rebuild", "frame", "in"]);
 
@@ -31,7 +25,7 @@ const RETIRED_KINDS = Object.freeze({
 
 /**
  * One input as the scheduler holds it (T a rational; the log prints it as text).
- * @typedef {{ kind: "control" | "param" | "rebuild" | "frame" | "in", T: Q, part?: string, name?: string, value?: unknown, record?: Record<string, any>, trigger?: any, package?: { content?: string | null }, text?: typeof EDITED_TEXT, capped?: { wall: number, kept: number }, wire?: string }} Entry
+ * @typedef {{ kind: "control" | "param" | "rebuild" | "frame" | "in", T: Q, part?: string, name?: string, value?: unknown, record?: Record<string, any>, trigger?: any, package?: { content?: string | null }, unset?: string[], capped?: { wall: number, kept: number }, wire?: string }} Entry
  */
 
 /**
@@ -50,8 +44,8 @@ export function inputEntry(e, toQ) {
   if (e.kind !== "frame" && typeof e.part !== "string") throw new Error(`a ${e.kind} input names its part: ${JSON.stringify(e)}`);
   if ((e.kind === "control" || e.kind === "param" || e.kind === "in") && typeof e.name !== "string") throw new Error(`a ${e.kind} input names what it sets: ${JSON.stringify(e)}`);
   if (e.kind === "rebuild" && (e.record === null || typeof e.record !== "object")) throw new Error("a rebuild input carries the part's new built record");
-  // a misspelled mark would keep the values the edited text drops, in a replay that can still answer ok
-  if (e.kind === "rebuild" && e.text !== undefined && e.text !== EDITED_TEXT) throw new Error(`a rebuild input's text is ${JSON.stringify(EDITED_TEXT)} or left out, not ${JSON.stringify(e.text)}`);
+  // anything else would keep values the record was built without, in a replay that can still answer ok
+  if (e.kind === "rebuild" && e.unset !== undefined && !(Array.isArray(e.unset) && e.unset.every((/** @type {unknown} */ n) => typeof n === "string"))) throw new Error(`a rebuild input's unset is a list of param names or left out, not ${JSON.stringify(e.unset)}`);
   return /** @type {Entry} */ ({ ...e, T });
 }
 

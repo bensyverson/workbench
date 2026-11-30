@@ -9,12 +9,10 @@ import { runInit, defaults } from "./part.js";
 import { outsideWires, OUTSIDE } from "./outside.js";
 import { tickProblem } from "./clock.js";
 import { memberData, unbacked, unbackedProblem } from "./members.js";
-import { EDITED_TEXT } from "./log.js";
 
 /** @import { Q } from "../define/rational.js" */
 /** @import { Part } from "./part.js" */
 /** @import { Wire } from "./wires.js" */
-/** @import { Entry } from "./log.js" */
 /** @import { RunState } from "./scheduler.js" */
 /** @import { Place } from "./instants.js" */
 
@@ -22,8 +20,8 @@ import { EDITED_TEXT } from "./log.js";
  * A trial of a rebuild (trialBuild): why the record cannot be put in force, or what puts it in force: the same build
  * under a new record (`same`), or a new one with its plan and its init's state.
  * @typedef {{ ok: false, diagnostics: Array<{ code?: string, message: string }> }
- *   | { ok: true, same: true, after: { key: string, record: Record<string, any>, kernels: any }, params: Record<string, unknown>, dropped: string[] }
- *   | { ok: true, same: false, after: { key: string, record: Record<string, any>, kernels: any }, next: Pick<Part, "record" | "compiled" | "clock" | "key" | "content" | "revision" | "rng" | "params">, planned: { plan: import("./replan.js").Plan, moved: import("./replan.js").Moved[] }, init: { state: any }, dropped: string[] }} Started
+ *   | { ok: true, same: true, after: { key: string, record: Record<string, any>, kernels: any }, params: Record<string, unknown>, unset: string[] }
+ *   | { ok: true, same: false, after: { key: string, record: Record<string, any>, kernels: any }, next: Pick<Part, "record" | "compiled" | "clock" | "key" | "content" | "revision" | "rng" | "params">, planned: { plan: import("./replan.js").Plan, moved: import("./replan.js").Moved[] }, init: { state: any }, unset: string[] }} Started
  */
 
 /**
@@ -63,11 +61,11 @@ export function createRebuild({ s, at, wires, wireTo, fed, builds, namedPort, cl
    * keyed, and, when its key is not the one in force, every wire's conversions planned again and init run on a trial
    * copy. Not ok when it does not lower, its clock does not read, the plan fails, or init throws or returns a state
    * that does not fit. `edit` is the param values the rebuild sets (a param input's), which `$` holds from it on;
-   * `text` is the rebuild input's, which says whether set values the record does not take are dropped.
-   * @param {Part} p @param {Record<string, any>} record @param {{ content?: string | null } | null} pkg @param {Record<string, unknown>} [edit] @param {Entry["text"]} [text]
+   * `unset` names the params whose values it no longer holds as set (a rebuild input's).
+   * @param {Part} p @param {Record<string, any>} record @param {{ content?: string | null } | null} pkg @param {Record<string, unknown>} [edit] @param {string[]} [unset]
    * @returns {Started}
    */
-  function trialBuild(p, record, pkg, edit, text) {
+  function trialBuild(p, record, pkg, edit, unset = []) {
     const compiled = compilePart(p.runtime, record, namedPort, { alone });
     const clock = compiled.ok ? clockOf(p.runtime, record) : null;
     const unclocked = clock?.ok ? tickProblem(clockSource, p, clock.clock) : null;
@@ -83,11 +81,10 @@ export function createRebuild({ s, at, wires, wireTo, fed, builds, namedPort, cl
     }
     const after = { key, record, kernels: compiled.sources };
     // the record's declared values reach $ for the params nothing has set (a new default, a new param)
-    const dropped = text === EDITED_TEXT ? params.untaken(p, record) : [];
-    const $ = params.after(p, record, edit, dropped);
+    const $ = params.after(p, record, edit, unset);
     // the same key is the same build, but the record is still the one in force: what the key leaves out (its reads,
     // a param's value) is what run.composed and the next param input read
-    if (key === p.key) return { ok: true, after, same: true, params: $, dropped };
+    if (key === p.key) return { ok: true, after, same: true, params: $, unset };
     // a wire on a member that is gone, or a required one that is new, fails the rebuild as a failed plan does
     const broken = memberProblems(p, compiled);
     if (broken.length) return { ok: false, diagnostics: broken };
@@ -98,7 +95,7 @@ export function createRebuild({ s, at, wires, wireTo, fed, builds, namedPort, cl
     const next = { record, compiled, clock: clock.clock, key, content, revision: nextRevision({ key: p.key, revision: p.revision }, key), rng: /** @type {Part["rng"]} */ ([...p.rng]), params: $ };
     const r = runInit({ ...p, ...next }, dev);
     if (!("state" in r)) return { ok: false, diagnostics: [{ code: r.code, message: r.message }] };
-    return { ok: true, after, same: false, next, planned, init: r, dropped };
+    return { ok: true, after, same: false, next, planned, init: r, unset };
   }
 
   /**
@@ -109,20 +106,20 @@ export function createRebuild({ s, at, wires, wireTo, fed, builds, namedPort, cl
    * @param {Part} p @param {Record<string, any>} record @param {any} trigger @param {{ content?: string | null } | null} pkg
    * @param {Q} before  the instant it lands before (when no part is due, its stamp)
    * @param {Record<string, unknown>} [edit]  the param values it sets @param {Started} [kept]  its trial, made when its input was logged and nothing has changed since
-   * @param {Entry["text"]} [text]  the rebuild input's
+   * @param {string[]} [unset]  the rebuild input's
    * @returns {Array<{ code?: string, message: string }> | null}
    */
-  function rebuild(p, record, trigger, pkg, before, edit, kept, text) {
+  function rebuild(p, record, trigger, pkg, before, edit, kept, unset) {
     const boundary = { after: at.lastT ? qText(at.lastT) : null, before: qText(before) };
     const input = s.cursor - 1; // the log position of the input being applied
     const consumers = wires.filter((w) => w.from.part === p.name).map((w) => `${w.to.part}.in.${w.to.port}`);
     const was = { key: p.key, revision: p.revision, record: p.record, kernels: p.compiled.sources };
     const unbackedWas = new Set(unbacked(p.compiled).map((o) => o.name));
-    const t = kept ?? trialBuild(p, record, pkg, edit, text);
+    const t = kept ?? trialBuild(p, record, pkg, edit, unset);
     if (!t.ok) { builds.push(buildEvent({ part: p.name, boundary, trigger, before: was, after: null, consumers, diagnostics: t.diagnostics, input })); return t.diagnostics; }
     s.changes++;
-    // only now that the record is in force is a dropped value no longer a set one
-    params.unset(p.name, t.dropped);
+    // only now that the record is in force is an unset value no longer a set one
+    params.unset(p.name, t.unset);
     if (t.same) { builds.push(buildEvent({ part: p.name, boundary, trigger, before: was, after: t.after, consumers, input })); p.params = t.params; p.record = record; return null; }
     builds.push(buildEvent({ part: p.name, boundary, trigger, before: was, after: t.after, consumers, input, edges: t.planned.moved }));
     Object.assign(p, t.next, { lastFrameT: null, rebuilt: true, snapT: null, stopped: false, stoppedBy: null });

@@ -65,90 +65,58 @@ test("run.params(part) after a rebuild input takes the new record's declared val
   assert.deepEqual(run.params("box"), { n: 4, speed: 2 });
 });
 
-/** A rebuild input whose record is an edited text's, which alone drops set values. */
-const edited = (record) => ({ kind: "rebuild", part: "box", record, text: "edited" });
-
-test("an edited text's record that no longer declares a param drops its value; a value of an undeclared name is kept", () => {
-  const run = start();
-  run.runUntil(0.5);
-  run.input({ kind: "param", part: "box", name: "n", value: 5 });
-  run.input({ kind: "param", part: "box", name: "speed", value: 2 });
-  run.input({ kind: "param", part: "box", name: "extra", value: 7 });
-  const without = runProgram(($) => g("box").param("speed", { value: 1, min: 0, max: 4 }).size(6)).record;
-  run.input(edited(without));
-  run.runUntil(1);
-  assert.deepEqual(run.params("box"), { speed: 2, extra: 7 });
-  // a later rebuild brings nothing of it back
-  run.input(edited(runProgram(($) => g("box").param("speed", { value: 1, min: 0, max: 4 }).size(8)).record));
-  run.runUntil(1.5);
-  assert.deepEqual(run.params("box"), { speed: 2, extra: 7 });
-  assert.ok(!("n" in run.params("box")));
-  // declared again, it is the declared value
-  run.input(edited(runProgram(program).record));
-  run.runUntil(2);
-  assert.deepEqual(run.params("box"), { n: 3, speed: 2, extra: 7 });
-});
-
-test("an edited text's declaration that no longer takes a set value drops it to the declared one; one it takes is kept", () => {
-  const run = start();
-  run.runUntil(0.5);
-  run.input({ kind: "param", part: "box", name: "speed", value: 3 });
-  const speed = (max) => runProgram(($) => g("box").param("n", { value: 3, min: 1, max: 9 }).param("speed", { value: 1, min: 0, max }).size($.n * 2)).record;
-  const rebuild = (max, until) => { run.input(edited(speed(max))); run.runUntil(until); return run.params("box").speed; };
-  assert.equal(rebuild(3, 1), 3);
-  assert.equal(rebuild(2, 1.5), 1);
-  assert.equal(rebuild(4, 2), 1, "a dropped value does not come back");
-});
-
-test("a set value whose option or type an edited text's declaration no longer takes is dropped to the declared one", () => {
-  const run = start();
-  const record = runProgram(program).record;
-  // the fixture's params are numbers: these declarations are written into the record by hand
-  const mode = (decl) => ({ ...record, params: { ...record.params, mode: decl } });
-  const rebuild = (decl, until) => { run.input(edited(mode(decl))); run.runUntil(until); return run.params("box").mode; };
-  rebuild({ value: "a", options: ["a", "b", "c"] }, 0.5);
-  run.input({ kind: "param", part: "box", name: "mode", value: "c" });
-  assert.equal(rebuild({ value: "a", options: ["a", "c"] }, 1), "c");
-  assert.equal(rebuild({ value: "a", options: ["a", "b"] }, 1.5), "a");
-  run.input({ kind: "param", part: "box", name: "mode", value: "b" });
-  assert.equal(rebuild({ value: true }, 2), true);
-});
-
+/** A rebuild input that unsets these params: their values are no longer set ones. */
+const unsetting = (record, ...unset) => ({ kind: "rebuild", part: "box", record, unset });
 /** `speed` declared as given, or no param at all. */
 const declaring = (speed) => runProgram(($) => (speed ? g("box").param("speed", speed) : g("box")).size(6)).record;
 
-test("a dropped value's name is no longer set: the param follows a later record's declared value", () => {
+test("run.setParams(part) is the params the host's values and the inputs applied have set, with their values", () => {
+  const run = start({ params: { box: { speed: 2 } } });
+  assert.deepEqual(run.setParams("box"), { speed: 2 });
+  assert.ok(Object.isFrozen(run.setParams("box")));
+  run.runUntil(0.5);
+  run.input({ kind: "param", part: "box", name: "n", value: 5 });
+  assert.deepEqual(run.setParams("box"), { speed: 2 }, "stamped at the next instant, so not applied yet");
+  run.runUntil(0.75);
+  assert.deepEqual(run.setParams("box"), { speed: 2, n: 5 });
+  run.rewind(0.5);
+  assert.deepEqual(run.setParams("box"), { speed: 2 });
+  assert.deepEqual(start().setParams("box"), {});
+  assert.throws(() => run.setParams("nope"), /no part 'nope'/);
+});
+
+test("a rebuild that unsets a param gives $ the record's declared value, now and after later rebuilds; the others stay set", () => {
   const run = start();
   const composed = run.composed;
   run.runUntil(0.5);
+  run.input({ kind: "param", part: "box", name: "n", value: 5 });
   run.input({ kind: "param", part: "box", name: "speed", value: 3 });
   run.runUntil(0.75);
-  const rebuild = (value, until) => { run.input(edited(declaring({ value, min: 0, max: 2 }))); run.runUntil(until); return run.params("box").speed; };
-  assert.equal(rebuild(1, 1), 1);
-  assert.equal(rebuild(2, 1.5), 2);
-  const record = run.record();
-  assert.deepEqual(replay(composed, { runtimes: [W.runtime], build }, record).diagnostics, []);
-  // a rewind to before the drop has the value set again, and a rebuild from there drops it again
+  const rebuild = (value, until, ...unset) => { run.input(unset.length ? unsetting(declaring({ value, min: 0, max: 4 }), ...unset) : { kind: "rebuild", part: "box", record: declaring({ value, min: 0, max: 4 }) }); run.runUntil(until); return run.params("box").speed; };
+  assert.equal(rebuild(1, 1, "speed", "n"), 1);
+  assert.deepEqual(run.setParams("box"), {});
+  assert.equal(rebuild(2, 1.5), 2, "a dropped value does not come back");
+  assert.deepEqual(replay(composed, { runtimes: [W.runtime], build }, JSON.parse(JSON.stringify(run.record()))).diagnostics, []);
+  // a rewind to before the drop has the values set again, and a rebuild from there drops one again
   run.rewind(0.75);
-  assert.equal(run.params("box").speed, 3);
-  assert.equal(rebuild(1, 1), 1);
-  assert.equal(rebuild(2, 1.5), 2);
+  assert.deepEqual(run.setParams("box"), { n: 5, speed: 3 });
+  assert.equal(rebuild(1, 1, "speed"), 1);
+  assert.equal(run.setParams("box").n, 5);
+  assert.ok(!("speed" in run.setParams("box")));
 });
 
-test("an edited text's rebuild that fails drops nothing", () => {
+test("a rebuild that fails unsets nothing", () => {
   const run = start();
   run.runUntil(0.5);
   run.input({ kind: "param", part: "box", name: "speed", value: 3 });
-  run.input(edited({ ...declaring({ value: 1, min: 0, max: 2 }), size: "no number" }));
+  run.input(unsetting({ ...declaring({ value: 1, min: 0, max: 2 }), size: "no number" }, "speed"));
   run.runUntil(1);
   assert.ok(run.builds.at(-1).diagnostics.length > 0);
-  assert.equal(run.params("box").speed, 3);
-  run.input({ kind: "rebuild", part: "box", record: declaring({ value: 1, min: 0, max: 4 }) });
-  run.runUntil(1.5);
+  assert.deepEqual(run.setParams("box"), { speed: 3 });
   assert.equal(run.params("box").speed, 3);
 });
 
-test("a rebuild that puts no edited text in force keeps set values, whatever its record declares", () => {
+test("a rebuild that unsets nothing keeps set values, whatever its record declares", () => {
   const run = start();
   run.runUntil(0.5);
   run.input({ kind: "param", part: "box", name: "speed", value: 3 });
@@ -158,27 +126,27 @@ test("a rebuild that puts no edited text in force keeps set values, whatever its
   assert.equal(rebuild({ value: 1, min: 0, max: 4 }, 2), 3);
 });
 
-test("a rebuild input whose text is not EDITED_TEXT is refused, logged live or read back; without one it is taken", () => {
+test("a rebuild input whose unset is not a list of param names is refused, logged live or read back; without one it is taken", () => {
   const run = start();
   const composed = run.composed;
   run.runUntil(0.5);
   run.input({ kind: "param", part: "box", name: "speed", value: 3 });
   run.runUntil(0.75);
   const record = declaring({ value: 1, min: 0, max: 2 });
-  for (const text of ["Edited", true, null, ""]) {
-    for (const log of [() => run.input({ kind: "rebuild", part: "box", record, text }), () => run.inputNow({ kind: "rebuild", part: "box", record, text })]) {
-      assert.throws(log, /text is "edited" or left out/, JSON.stringify(text));
+  for (const unset of ["speed", true, null, [1]]) {
+    for (const log of [() => run.input({ kind: "rebuild", part: "box", record, unset }), () => run.inputNow({ kind: "rebuild", part: "box", record, unset })]) {
+      assert.throws(log, /unset is a list of param names or left out/, JSON.stringify(unset));
     }
   }
   assert.equal(run.log.inputs.length, 1);
   assert.equal(run.params("box").speed, 3);
-  run.input(edited(record));
+  run.input(unsetting(record, "speed"));
   run.runUntil(1);
   const read = JSON.parse(JSON.stringify(run.record()));
   assert.deepEqual(replay(composed, { runtimes: [W.runtime], build }, read).diagnostics, []);
-  read.log.inputs.at(-1).text = "edit";
-  assert.throws(() => replay(composed, { runtimes: [W.runtime], build }, read), /text is "edited" or left out/);
-  run.input({ kind: "rebuild", part: "box", record, text: undefined });
+  read.log.inputs.at(-1).unset = "speed";
+  assert.throws(() => replay(composed, { runtimes: [W.runtime], build }, read), /unset is a list of param names or left out/);
+  run.input({ kind: "rebuild", part: "box", record, unset: undefined });
 });
 
 /** The parts of a run a refused input must leave as they were. */

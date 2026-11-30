@@ -39,8 +39,9 @@ import { RunError } from "./codes.js";
  * @param {(limit: Q | null) => Q | null} deps.upcoming
  * @param {(T: Q) => { T: string, stepped: string[] }} deps.instant
  * @param {(target: Q) => void} deps.advance
+ * @param {ReturnType<typeof import("./param-wires.js").createParamFeed>} deps.paramFeed
  */
-export function createRunApi({ s, at, parts, byName, composed, clockSource, header, inputs, diagnostics, builds, hashes, frameLog, planner, delivery, taps, checkpoints, scan, judge, log, settler, upcoming, instant, advance }) {
+export function createRunApi({ s, at, parts, byName, composed, clockSource, header, inputs, diagnostics, builds, hashes, frameLog, planner, delivery, taps, checkpoints, scan, judge, log, settler, upcoming, instant, advance, paramFeed }) {
   const { catchUp } = header;
   const { nextInstant } = scan;
   const { insert } = log;
@@ -253,6 +254,13 @@ export function createRunApi({ s, at, parts, byName, composed, clockSource, head
      * @param {string} part
      */
     params(part) { return Object.freeze({ ...mustPart(part).params }); },
+    /**
+     * The params of `part` that are set, with their values now: those `options.params` gave or an applied param input
+     * (a wire's included) set, less those a rebuild has unset. The others take what their record declares. A host that
+     * builds the part from an edited text hands the build these and no others.
+     * @param {string} part
+     */
+    setParams(part) { return Object.freeze(paramFeed.setValues(mustPart(part))); },
     /** A part's content key. @param {string} part */
     key(part) { return mustPart(part).key; },
     /** Drops (by a keepLast input; to a stopped part; by a wire's overflow policy) and slowdowns so far. */

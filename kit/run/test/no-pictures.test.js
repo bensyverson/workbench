@@ -27,7 +27,7 @@ test("the input log's kinds are control, param, rebuild, frame and in", () => {
 });
 
 test("kit/run exports the run, the driver, the replay, the codes and the input checks, and nothing that builds a picture", () => {
-  assert.deepEqual(Object.keys(run).sort(), ["EDITED_TEXT", "INPUT_KINDS", "RUN_CODES", "RunError", "TEXT_MAX", "carry", "controlInputProblem", "controlRangeProblem", "controlSeamProblem", "createDriver", "createRun", "replay", "slowdowns"]);
+  assert.deepEqual(Object.keys(run).sort(), ["INPUT_KINDS", "RUN_CODES", "RunError", "TEXT_MAX", "carry", "controlInputProblem", "controlRangeProblem", "controlSeamProblem", "createDriver", "createRun", "replay", "slowdowns"]);
 });
 
 test("a checkpoint copies a part's record, build, state, stream and wake test, and nothing built from the state", () => {

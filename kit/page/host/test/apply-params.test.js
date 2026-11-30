@@ -152,7 +152,7 @@ for (const [what, declared, want] of [
   }
 }
 
-test("with no Apply, a rebuild and a scrub drop no set value; an Apply's rebuild says it is an edited text's", async () => {
+test("with no Apply, a rebuild and a scrub drop no set value; an Apply's rebuild names the values it does not take", async () => {
   const b = await bench();
   const rebuilds = () => b.s.page.run.log.inputs.filter((e) => e.kind === "rebuild");
   // a record with no params, as a build can give: not an edited text's, nor is the scrub's rebuild of the text after it
@@ -162,10 +162,10 @@ test("with no Apply, a rebuild and a scrub drop no set value; an Apply's rebuild
   assert.ok(b.s.textInForce());
   assert.equal(rebuilds().length, 2);
   assert.deepEqual(b.params(), { focus: 8 });
-  assert.deepEqual(rebuilds().map((e) => e.text), [undefined, undefined]);
+  assert.deepEqual(rebuilds().map((e) => e.unset), [undefined, undefined]);
 
   await b.apply(decl(b.source, "value: 5, min: 0, max: 6"));
-  assert.equal(rebuilds().at(-1).text, "edited");
+  assert.deepEqual(rebuilds().at(-1).unset, ["focus"]);
   assert.deepEqual(b.params(), { focus: 5 });
   b.f.tick(1800);
   replays(b);
