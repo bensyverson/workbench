@@ -3398,3 +3398,5 @@
 {"v":1,"rep":"OddpJO","seq":3398,"ts":1796007002215,"actor":"judge-build","type":"released","task":"YtEAOT","data":{"was_claimed_by":"judge-build","was_expires_at":1796027297}}
 {"v":1,"rep":"OddpJO","seq":3399,"ts":1796007225476,"actor":"claude","type":"done","task":"YtEAOT","data":{"note":"Landed in 6895e5c (split) and 372f741. Prerelease green. Unreviewed.","cascade":false,"criteria_bulk_state":"passed","was_status":"available"}}
 {"v":1,"rep":"OddpJO","seq":3400,"ts":1796007225477,"actor":"claude","type":"unblocked","task":"3agJf5","data":{"blocked_id":"3agJf5","blocker_id":"YtEAOT","reason":"blocker_done"}}
+{"v":1,"rep":"OddpJO","seq":3401,"ts":1796007441055,"actor":"claude","type":"noted","task":"EtATgS","data":{"text":"Integrator decision, session 21: the host tells write-back which file its text is; an edit to a call made in another file is refused with a diagnostic naming that file. Passed over: editing the other file (if package code should be editable from the page)."}}
+{"v":1,"rep":"OddpJO","seq":3402,"ts":1796007627426,"actor":"fix-writeback","type":"claimed","task":"EtATgS","data":{"duration":"2h","expires_at":1796014827}}

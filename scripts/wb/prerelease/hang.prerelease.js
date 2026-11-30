@@ -23,6 +23,14 @@ test("a step that never returns is ended by the wall guard: exit 3, with no repo
   rmSync(dir, { recursive: true });
 });
 
+test("a module whose await never settles is the wall guard's too, with no source of wb's printed", async () => {
+  const dir = await duoDir({ keys: [["keys.runtime.js", "// Four beats", "await new Promise(() => {});\n// Four beats"]] });
+  const r = wb(dir, ["--wall-guard", "0.5"]);
+  assert.equal(r.status, 3, r.stderr);
+  assert.match(r.stderr, /^wb: wall_guard: .*did not return/);
+  rmSync(dir, { recursive: true });
+});
+
 test("a package that ends the thread is wb's failure, exit 5, not a clean run", async () => {
   const dir = await duoDir({ keys: [["keys.runtime.js", "step: (s, { events }) => {", "step: (s, { events }) => {\n    process.exit(0);"]] });
   const r = wb(dir, []);

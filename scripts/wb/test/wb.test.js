@@ -2,7 +2,7 @@
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -125,6 +125,34 @@ describe("wb", { concurrency: true }, () => {
     assert.equal(r.status, 3, r.stderr);
     assert.match(r.stdout, /\nplayed [\d.]+ s of 100000 s \(cut by the wall guard\)/);
     assert.match(r.stderr, /^wb: wall_guard: .*\nremedy: .*\n$/);
+    rmSync(dir, { recursive: true });
+  });
+
+  for (const [what, thrown, message] of [
+    ["a rejection nothing handles", `Promise.reject(new Error("async boom"));`, "unhandled: async boom"],
+    ["a throw from a microtask", `queueMicrotask(() => { throw new Error("micro boom"); });`, "micro boom"],
+    ["a throw from a timer", `setTimeout(() => { throw new Error("timer boom"); }, 0);`, "timer boom"],
+  ]) {
+    test(`${what} is an error beside the report, exit 1, never a clean run or wb's own fault`, async () => {
+      const dir = await duoDir({ keys: [["keys.runtime.js", "step: (s, { events }) => {", `step: (s, { events }) => {\n    if (s.beat === 0) ${thrown}`]] });
+      const r = await wb(["run", "duo.js", "--for", "0.5"], dir);
+      assert.equal(r.status, 1, r.stdout + r.stderr);
+      assert.match(r.stdout, new RegExp(`^LOAD ${message}$`, "m"));
+      assert.match(r.stdout, /\nplayed 0\.5 s, seed 0, no inputs: 1 error, 3 views not run\n$/);
+      rmSync(dir, { recursive: true });
+    });
+  }
+
+  test("a reader that closes the pipe gets no stack trace, and the status stands", async () => {
+    const dir = await duoDir();
+    const r = await new Promise((resolve) => {
+      const child = spawn(process.execPath, [WB, "run", "duo.js", "--for", "0.5"], { cwd: dir, timeout: 30_000 });
+      let stderr = "";
+      child.stderr.on("data", (chunk) => { stderr += chunk; });
+      child.stdout.destroy();
+      child.on("close", (status) => resolve({ status, stderr }));
+    });
+    assert.deepEqual(r, { status: 0, stderr: "" });
     rmSync(dir, { recursive: true });
   });
 });

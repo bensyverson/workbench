@@ -20,7 +20,7 @@ envelope(report); // the --json shape
 |---|---|
 | `packagesOf(glueText)` | Each bare name the glue imports, once (`kit/…` and paths are not packages) |
 | `open(source, env)` | `{ target, roots, loaded }`: kit/page/host's `loadWorkbench`. `source.packages` is `{ <name>: { <path>: text \| bytes } }`; `source.roots` names each package's folder, for the files diagnostics point at (the name, by default). An imported name with no package is a `LOAD` diagnostic |
-| `play(opened, { seconds, seed, expired }, env)` | A report. `expired()` is asked before each frame; true cuts the play there |
+| `play(opened, { seconds, seed, expired, uncaught }, env)` | A report. `expired()` is asked before each frame; true cuts the play there. `uncaught()` is asked after the play: the messages of what the face heard thrown outside any call, listed as the page lists them (`LOAD`, source `page`), each once |
 | `format(report)` | Rows: each diagnostic, stopped parts, running parts, views not run, what was played |
 | `envelope(report)`, `failure(code, …)`, `errorRows(f)`, `exitOf(report)` | `{ ok, result, warnings }` or `{ ok: false, error: { code, exit, message, remedy }, result?, warnings }`; the codes and their exits are `ERRORS` |
 
@@ -41,6 +41,8 @@ envelope(report); // the --json shape
 - The page's own session (kit/page/host's `createSession`), unlocked, fed 60 frames a second of workbench time by hand, with no inputs. So the page's `H` codes come out beside the run's `N` codes and the load's.
 - Every declared view of every part, placed in the layout or not, is fed by the page's view feed. A render view is run and judged by kit/view's check on each new snapshot; a custom element needs a DOM, so only its snapshot (and its reads, `H016`) is built, and it is listed as not run.
 - A fault the load reported is not reported again by the play.
+- The page's controls are listed as it lists them when it mounts, so a Control that cannot write back is `H011`.
+- The frames are fed without yielding, so a package's timer runs only after the last one; a delayed timer never does.
 - A part is `stopped` when its last stopping diagnostic (`N002`, `N003`, `N004`, `N015`, `N018`) is of the revision it is still at.
 
 One difference from the page: the page fetches only the files a manifest lists, while `wb` reads the whole package folder, so a file the manifest does not list is kit/package's `K005` (run `scripts/pkg/hash.js` on the folder).

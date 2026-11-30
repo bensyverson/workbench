@@ -10,6 +10,14 @@ import { readPackageDir } from "../pkg/dir.js";
 import { failed } from "./answer.js";
 import { ENV } from "./env.js";
 
+/**
+ * What a package threw outside any call, which the page lists and goes on from.
+ * @type {string[]}
+ */
+const heard = [];
+/** @param {unknown} e */
+const messageOf = (e) => (e instanceof Error ? e.message : String(e));
+
 /** @param {string} path */
 const statOf = (path) => { try { return statSync(path); } catch { return null; } };
 
@@ -35,9 +43,14 @@ async function run({ target, seconds, seed, wallGuard, json }) {
   let got;
   try { got = read(target); } catch (e) { got = { unreadable: e instanceof Error ? e.message : String(e) }; }
   if ("unreadable" in got) return failed(failure("source_unreadable", got.unreadable, "give the path of a glue file, with its package folders beside it"), json);
-  const report = await play(await open(got.source, ENV), { seconds, seed, expired: () => Date.now() >= deadline }, ENV);
+  const report = await play(await open(got.source, ENV), { seconds, seed, expired: () => Date.now() >= deadline, uncaught: () => heard }, ENV);
   const result = envelope(report);
   return { stdout: json ? `${JSON.stringify(result)}\n` : format(report), stderr: result.ok ? "" : errorRows(result), status: exitOf(report) };
 }
 
-parentPort?.postMessage(await run(workerData));
+process.on("uncaughtException", (e) => heard.push(messageOf(e)));
+process.on("unhandledRejection", (e) => heard.push(`unhandled: ${messageOf(e)}`));
+// an await that never settles then waits for wb.js's wall guard, where an idle thread would just end
+setInterval(() => {}, 1000);
+// caught here, since the handler above would otherwise hold wb's own failure as a package's
+parentPort?.postMessage(await run(workerData).catch((e) => failed(failure("internal", messageOf(e), "this is a fault in the kit or in wb: report it with this message"), workerData.json)));

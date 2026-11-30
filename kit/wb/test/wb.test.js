@@ -178,3 +178,23 @@ test("the --json envelope: ok when the play ran, whatever it found; an error whe
   assert.equal(cut.error.code, "wall_guard");
   assert.equal(cut.error.exit, 3);
 });
+
+const READS = "reads: { at: (s) => s.at, beat: (s) => s.beat } } },";
+
+test("a Control that cannot write back is H011, as the page lists it when it mounts its controls", async () => {
+  const control = `${READS}\n  controls: { gain: { kind: "number", label: "Gain", to: "param.nothing", value: 1, min: 0, max: 1 } },`;
+  const r = await report({ keys: [["keys.ui.js", READS, control]] });
+  assert.deepEqual(codes(r), ["H011"], format(r));
+  assert.equal(r.diagnostics[0].severity, "warning");
+  assert.equal(exitOf(r), 0);
+});
+
+test("what the face heard thrown outside the run is an error, as the page lists it, and each message once", async () => {
+  /** @type {string[]} */
+  const heard = ["unhandled: async boom", "unhandled: async boom", "late boom at data:text/javascript;base64,AAAA"];
+  const quiet = await report({}, { seconds: 0.5, uncaught: () => [] });
+  assert.deepEqual(codes(quiet), []);
+  const r = await report({}, { seconds: 0.5, uncaught: () => heard });
+  assert.deepEqual(r.diagnostics.map((d) => [d.code, d.source, d.message]), [["LOAD", "page", "unhandled: async boom"], ["LOAD", "page", "late boom at <module>"]]);
+  assert.equal(exitOf(r), 1);
+});

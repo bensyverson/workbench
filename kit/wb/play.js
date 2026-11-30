@@ -17,8 +17,9 @@ const FRAME_RATE = 60;
 const STOPS = new Set(["N002", "N003", "N004", "N015", "N018"]);
 
 /**
- * `seconds`: the workbench time to play; `expired`: asked before each frame, true cuts the play where it is.
- * @typedef {{ seconds?: number, seed?: number, expired?: () => boolean }} PlayOptions
+ * `seconds`: the workbench time to play; `expired`: asked before each frame, true cuts the play where it is;
+ * `uncaught`: asked after the play, the messages of what the face heard thrown outside any call (a rejection, a timer).
+ * @typedef {{ seconds?: number, seed?: number, expired?: () => boolean, uncaught?: () => string[] }} PlayOptions
  */
 
 /** @typedef {{ name: string, state: "running" | "stopped", at: string | null, code?: string }} PartState */
@@ -88,6 +89,8 @@ export async function play(opened, options, env) {
   const frameMs = clocked ? (seconds * 1000) / count : 1000 / FRAME_RATE;
   /** @type {"wall_guard" | "halted" | null} */
   let cut = null;
+  // the page builds its controls panel as it mounts, which lists an H011 for each Control that cannot write back
+  session.forms();
   session.page.unlock();
   session.start();
   for (let i = 0; i <= count; i++) {
@@ -105,6 +108,10 @@ export async function play(opened, options, env) {
   diagnostics.push(...page.run.diagnostics.map((d) => ran(d, "run")));
   diagnostics.push(...[...page.diagnostics, ...staged].map((d) => ran(d, "page")));
   diagnostics.push(...views.diagnostics);
+  // a turn, so a rejection or a zero-delay timer the play left behind is heard
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  // as the page lists them (main.js's error and unhandledrejection)
+  diagnostics.push(...[...new Set(options.uncaught?.() ?? [])].map((message) => diagnostic({ code: "LOAD", severity: "error", source: "page", message })));
   report.parts = userParts(composed).map((p) => partState(page.run, p.name));
   report.views = views.states();
   session.stop();

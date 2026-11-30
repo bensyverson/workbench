@@ -32,6 +32,9 @@ function onThread(request) {
   });
 }
 
+// a reader that stops early (| head) is no fault, and the status still says what was found
+for (const stream of [process.stdout, process.stderr]) stream.on("error", (/** @type {NodeJS.ErrnoException} */ e) => { if (e.code !== "EPIPE") throw e; });
+
 const what = asked(process.argv.slice(2));
 const answer = "help" in what ? { stdout: what.help, stderr: "", status: 0 }
   : "bad" in what ? failed(failure("bad_request", what.bad, what.remedy), what.json)
