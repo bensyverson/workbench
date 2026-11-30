@@ -181,3 +181,13 @@ test("the fuzzer says which record Control it sent nothing for, since its markup
   assert.deepEqual(result.skipped.filter((s) => /record/.test(s)).map((s) => s.split(":")[0]), ["lot wb-control move (record)"]);
   assert.deepEqual(fuzzWorkbench(loaded, { seed: 3, steps: 40, renders }).skipped.filter((s) => /record/.test(s)), []);
 });
+
+test("the fuzzer drops nothing on the dragged thing's own wb-over, as the shell does not, and does on its neighbors'", async () => {
+  // each book a target of its own, with a shelf no column has: the book dragged can land by another, never by itself
+  const loaded = await load({ shelf: ["shelf-list.js", (t) => t.replace(`wb-phase="phase" style=`, `wb-phase="phase" wb-over='{"shelf":\${100 + b.id}}' style=`)] });
+  const { renders } = await loadRenders(loaded, env.importUrl);
+  const dragged = [3, 4, 5].flatMap((seed) => fuzzWorkbench(loaded, { seed, steps: 120, renders }).interactions)
+    .filter((i) => i.part === "list" && i.valid && i.detail.value.phase !== undefined).map((i) => i.detail.value);
+  assert.ok(dragged.some((v) => v.shelf >= 100), "another book is a target");
+  assert.deepEqual(dragged.filter((v) => v.shelf === 100 + v.id), []);
+});

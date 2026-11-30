@@ -11,7 +11,7 @@ import { inputStates } from "../input-states.js";
 const read = (text) => { const r = parseMarkup(text); assert.ok(r.ok); return /** @type {{ gestures: any[], problems: Array<{ message: string }> }} */ (gesturesOf(r.nodes)); };
 
 test("the attribute set is small and regular", () => {
-  assert.deepEqual([...GESTURE_ATTRS], ["wb-grip", "wb-index", "wb-control", "wb-param", "wb-edit", "wb-field", "wb-value", "wb-at", "wb-drag", "wb-point", "wb-phase", "wb-over"]);
+  assert.deepEqual([...GESTURE_ATTRS], ["wb-grip", "wb-index", "wb-control", "wb-param", "wb-edit", "wb-field", "wb-value", "wb-at", "wb-drag", "wb-point", "wb-phase", "wb-over", "wb-from"]);
 });
 
 test("a Grip's handle names its Grip and, for an each Grip, its index", () => {

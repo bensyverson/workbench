@@ -1,6 +1,7 @@
 // @ts-nocheck: a stand-in page, which TypeScript cannot follow here.
-// The shell's hold on a drag's pointer, over the least of a page it needs: a press whose release never reaches the page
-// (a menu or a dialog took it) must not carry into the next press. The case is a card on a board.
+// The shell's wiring of a pointer, over the least of a page it needs: a drag press whose release never reaches the page
+// (a menu or a dialog took it) must not carry into the next press, and a click sends only for what its press began
+// on. The case is a card on a board.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -67,4 +68,64 @@ test("another pointer's press leaves a held drag as it is", () => {
   fire(view, "pointerdown", handle(2), 100, 2);
   fire(view, "pointerup", first, 40);
   assert.deepEqual(view.events.map((d) => d.value), [{ card: 1 }]);
+});
+
+/** An element that sends on a click, and what a press inside it targets. */
+function sender(card) {
+  const attrs = { "wb-control": "star", "wb-value": `{"card":${card}}` };
+  const el = new Element();
+  Object.assign(el, { localName: "div", attrs, getAttributeNames: () => Object.keys(attrs), getAttribute: (k) => attrs[k] ?? null });
+  el.closest = (selector) => (selector.startsWith("[wb-control]") ? el : null);
+  const child = Object.assign(new Element(), { closest: (selector) => el.closest(selector) });
+  return { el, child, attrs };
+}
+const nowhere = () => Object.assign(new Element(), { closest: () => null });
+
+function clicks() {
+  const view = new Shell();
+  view.connectedCallback();
+  const fireOn = (type, target, more = {}) => view.fire({ type, target, pointerId: 1, button: 0, isPrimary: true, detail: 1, clientX: 0, clientY: 0, timeStamp: 5, preventDefault() {}, ...more });
+  return { view, press: (t, more) => fireOn("pointerdown", t, more), click: (t, detail = 1) => fireOn("click", t, { detail }), cancel: (t) => fireOn("pointercancel", t), sent: () => view.events.map((d) => d.value.card) };
+}
+
+test("a click sends for the element its press began on, between its children too, and not for one it moved to", () => {
+  const r = clicks(), a = sender(1), around = sender(9);
+  r.press(a.el); r.click(a.el);
+  // the pointer moved from the child to the element's own ground: the browser clicks the element
+  r.press(a.child); r.click(a.el);
+  assert.deepEqual(r.sent(), [1, 1]);
+  // pressed on a card, released outside it: the browser clicks what holds both, which sends too
+  r.press(a.el); r.click(around.el);
+  // pressed on nothing that sends, and a patch put a sender under the pointer
+  r.press(nowhere()); r.click(a.el);
+  assert.deepEqual(r.sent(), [1, 1]);
+});
+
+test("a click sends what was read at the press: a patch that gave the element another item changes nothing", () => {
+  const r = clicks(), a = sender(1);
+  r.press(a.child);
+  a.attrs["wb-value"] = '{"card":2}';
+  r.click(a.el);
+  assert.deepEqual(r.sent(), [1]);
+});
+
+test("a key's click or el.click() sends the element as it is, and another button's press is not what a click began on", () => {
+  const r = clicks(), a = sender(1), b = sender(2);
+  r.click(a.el, 0);
+  r.press(b.el); r.click(a.el, 0);
+  assert.deepEqual(r.sent(), [1, 1]);
+  r.press(a.el); r.press(b.el, { button: 2 }); r.press(b.el, { isPrimary: false, pointerId: 2 }); r.click(a.el);
+  assert.deepEqual(r.sent(), [1, 1, 1]);
+  r.press(b.el); r.cancel(b.el); r.click(a.el);
+  assert.deepEqual(r.sent(), [1, 1, 1, 1]);
+});
+
+test("a handle with a click and a drag still clicks when pressed and let go in place", () => {
+  const r = clicks(), a = sender(3);
+  Object.assign(a.attrs, { "wb-drag": "move" });
+  a.el.closest = (selector) => (selector.startsWith("[wb-control]") || selector.includes("wb-drag") ? a.el : null);
+  r.press(a.el);
+  fire(r.view, "pointerup", a.el, 0);
+  r.click(a.el);
+  assert.deepEqual(r.sent(), [3]);
 });

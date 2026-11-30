@@ -8,7 +8,8 @@
 //     CSS pixels, upright where a stack mirrors the view;
 //   - it turns the gestures the markup declares (gestures.js) into wb-grip, wb-control, wb-param and wb-edit, with the
 //     pointer captured on itself (never on a handle, which the next snapshot may replace) and converted to the frame.
-//     A `wb-drag`'s sends are drag.js's: here it is only told where the pointer is and what is under it.
+//     A `wb-drag`'s sends are drag.js's: here it is only told where the pointer is and what is under it. What a click
+//     sends, given where its press began, is press.js's.
 //
 // It decides nothing and keeps no state a run could depend on. A render that throws, or markup that is not well
 // formed or cannot land, is thrown from the `snapshot` setter, where the host lists it once (H015) and shows the
@@ -19,6 +20,7 @@ import { gestureOf, gripDetail, sendDetail, bindDetail, inputValue, clampInput, 
 import { land, isBox } from "./land.js";
 import { patch } from "./patch.js";
 import { createDragger, targetUnder } from "./drag.js";
+import { createPresses } from "./press.js";
 import { SHELL_TAG } from "./tag.js";
 
 /** The shell's own style: a framed view's strokes stay in pixels, and what is marked wb-at reads upright under a mirrored stack. */
@@ -59,6 +61,7 @@ function defineShell() {
     #records = {};
     /** The pointer of the record drag held, and how to stop listening for it. @type {{ pointer: number, done: () => void } | null} */
     #held = null;
+    #presses = createPresses();
     #dragger = createDragger({
       send: (detail) => this.#send("wb-control", detail),
       schema: (control) => this.#records[control],
@@ -101,7 +104,7 @@ function defineShell() {
       this.addEventListener("pointerdown", (ev) => this.#down(ev));
       this.addEventListener("pointermove", (ev) => this.#move(ev, "preview"));
       this.addEventListener("pointerup", (ev) => this.#move(ev, "commit"));
-      this.addEventListener("pointercancel", (ev) => this.#move(ev, "cancel"));
+      this.addEventListener("pointercancel", (ev) => { if (ev.isPrimary) this.#presses.cancel(); this.#move(ev, "cancel"); });
       this.addEventListener("lostpointercapture", (ev) => {
         this.#move(ev, "cancel");
         // only the view's own: a touch's first capture is the handle's, and it is lost as the drag takes the pointer
@@ -177,6 +180,7 @@ function defineShell() {
     /** @param {PointerEvent} ev */
     #down(ev) {
       this.#dragger.reset();
+      if (ev.button === 0 && ev.isPrimary) { const { el, send } = this.#sender(ev.target); this.#presses.down(el, send); }
       const handle = ev.target instanceof Element ? ev.target.closest("[wb-grip], [wb-drag]") : null;
       if (!handle || !this.contains(handle) || this.#drag || this.#held || ev.button !== 0) return;
       const { gesture: g, drag } = readAt(handle);
@@ -252,14 +256,21 @@ function defineShell() {
       this.#send("wb-grip", gripDetail(drag.grip, drag.at, phase, alt));
     }
 
+    /** The sending element at or around an event's target, and what a click on it sends now. @param {EventTarget | null} target */
+    #sender(target) {
+      const el = target instanceof Element ? target.closest(SENDERS) : null;
+      if (!el || !this.contains(el) || isNativeInput(el.localName)) return { el: null, send: null };
+      const g = gestureAt(el);
+      return { el, send: g?.kind === "send" ? g : null };
+    }
+
     /** @param {MouseEvent} ev */
     #click(ev) {
       // no click follows a drag that began
       if (this.#dragger.swallows(ev.detail)) return;
-      const el = ev.target instanceof Element ? ev.target.closest(SENDERS) : null;
-      if (!el || !this.contains(el) || isNativeInput(el.localName)) return;
-      const g = gestureAt(el);
-      if (g?.kind === "send") this.#send(g.event, sendDetail(g, ev.timeStamp));
+      const { el, send } = this.#sender(ev.target);
+      const g = this.#presses.click(el, send, ev.detail);
+      if (g) this.#send(g.event, sendDetail(g, ev.timeStamp));
     }
 
     /** @param {Event} ev @param {"preview" | "commit"} phase */

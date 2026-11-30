@@ -9,6 +9,7 @@
 //   wb-at="<x> <y>"                       the frame point this element lands at (a label, a handle): land.js
 //   wb-drag="<input>"                     a drag from this element sends the record Control (drag.js), with wb-value's
 //   wb-point="<field>" wb-phase="<field>"  fields, a frame point, and the phase of the drag in the fields named
+//   wb-from="<x> <y>"                     with wb-point: the frame point that moves with the pointer, drawing nothing
 //   wb-over='<JSON>'                      what a drag's record gains while the pointer is over this element
 //
 // Read from the parsed tree (markup.js), so the render check in Node and the shell on the page read them by one rule.
@@ -20,7 +21,7 @@ import { walkMarkup } from "./markup.js";
 /** @typedef {import("./markup.js").MarkupNode} MarkupNode */
 /** @typedef {"wb-control" | "wb-param" | "wb-edit"} SendEvent */
 /**
- * @typedef {{ kind: "drag", node: MarkupNode, control: string, value: Record<string, unknown>, point: string | null, phase: string | null, at: number[] | null }} DragGesture
+ * @typedef {{ kind: "drag", node: MarkupNode, control: string, value: Record<string, unknown>, point: string | null, phase: string | null, at: number[] | null, from: number[] | null }} DragGesture
  * @typedef {{ node: MarkupNode, value: Record<string, unknown> }} Over  an element a drag may be over
  * @typedef {{ kind: "grip", node: MarkupNode, grip: string, index: number, at: number[] | null }
  *   | { kind: "send", node: MarkupNode, event: SendEvent, name: string, value: unknown }
@@ -28,7 +29,7 @@ import { walkMarkup } from "./markup.js";
  */
 /** @typedef {{ message: string, fix: string }} GestureProblem */
 
-export const GESTURE_ATTRS = Object.freeze(["wb-grip", "wb-index", "wb-control", "wb-param", "wb-edit", "wb-field", "wb-value", "wb-at", "wb-drag", "wb-point", "wb-phase", "wb-over"]);
+export const GESTURE_ATTRS = Object.freeze(["wb-grip", "wb-index", "wb-control", "wb-param", "wb-edit", "wb-field", "wb-value", "wb-at", "wb-drag", "wb-point", "wb-phase", "wb-over", "wb-from"]);
 /** The three attributes that send an event of their own name. */
 export const SEND_ATTRS = Object.freeze(/** @type {SendEvent[]} */ (["wb-control", "wb-param", "wb-edit"]));
 /** The attributes the shell adds as it lands a framed view (land.js); an author writes none of them. */
@@ -40,7 +41,7 @@ const HTML_CONTROLS = Object.freeze([...NATIVE_INPUTS, "option", "optgroup"]);
 /** @param {string} tag */
 export const isNativeInput = (tag) => NATIVE_INPUTS.includes(tag.toLowerCase());
 
-/** `wb-at`'s two numbers, or null. @param {string | undefined} text @returns {number[] | null} */
+/** A frame point's two numbers (`wb-at`, `wb-from`), or null. @param {string | undefined} text @returns {number[] | null} */
 export function atOf(text) {
   if (typeof text !== "string") return null;
   const parts = text.trim().split(/[\s,]+/).map(Number);
@@ -111,6 +112,7 @@ function dragAttrs(node, a, bad) {
       else bad(`wb-over is ${a["wb-over"]}, not an object`, fix);
     } catch { bad(`wb-over is ${JSON.stringify(a["wb-over"])}, which is not JSON`, fix); }
   }
+  if ("wb-from" in a && !("wb-point" in a)) bad("wb-from without wb-point: it is where the point a drag sends starts from", 'add wb-point="<field>" to the element with wb-drag, or remove wb-from');
   if (!("wb-drag" in a)) {
     for (const k of ["wb-point", "wb-phase"]) if (k in a) bad(`${k} without wb-drag`, `add wb-drag="<input>", or remove ${k}`);
     return { drag: null, over };
@@ -130,7 +132,7 @@ function dragAttrs(node, a, bad) {
   const named = [...Object.keys(value), ...(point === null ? [] : [point]), ...(phase === null ? [] : [phase])];
   const twice = named.find((f, i) => named.indexOf(f) !== i);
   if (twice !== undefined) { bad(`the field '${twice}' is named twice, by wb-value, wb-point or wb-phase`, "give each its own field of the record"); return none; }
-  return { drag: { kind: "drag", node, control: a["wb-drag"], value, point, phase, at: atOf(a["wb-at"]) }, over };
+  return { drag: { kind: "drag", node, control: a["wb-drag"], value, point, phase, at: atOf(a["wb-at"]), from: atOf(a["wb-from"]) }, over };
 }
 
 /**
@@ -149,7 +151,7 @@ export function gestureOf(node) {
   for (const k of Object.keys(a)) {
     if (k.startsWith("wb-") && !GESTURE_ATTRS.includes(k) && !SHELL_ATTRS.includes(k)) bad(`${k} is no gesture attribute: they are ${GESTURE_ATTRS.join(", ")}`, "use one of those, or drop the wb- prefix for an attribute of your own");
   }
-  if ("wb-at" in a && !atOf(a["wb-at"])) bad(`wb-at is ${JSON.stringify(a["wb-at"])}, not two numbers`, 'write the frame point: wb-at="<x> <y>"');
+  for (const k of ["wb-at", "wb-from"]) if (k in a && !atOf(a[k])) bad(`${k} is ${JSON.stringify(a[k])}, not two numbers`, `write the frame point: ${k}="<x> <y>"`);
   const { drag, over } = dragAttrs(node, a, bad);
   /** @param {Gesture | null} gesture */
   const read = (gesture) => ({ gesture, drag, over, problems });

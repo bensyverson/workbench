@@ -51,6 +51,11 @@ export function checkDrags(o) {
     const stray = Object.keys(value).filter((f) => !allFields.includes(f));
     if (!names.length) add("W005", "wb-over", `${view}: wb-over names a drag's target, and the part declares no record Control a drag could send`, 'declare one: controls: { <input>: { kind: "record" } }');
     else for (const f of stray) add("W005", `over ${f}`, `${view}: wb-over has the field '${f}', which no record Control's record has.${o.hint(f, allFields)} Their fields: ${listed(allFields)}`, "name only fields of the record a drag sends");
+    // each field is some record's, and a drag takes a target only when its one record has them all
+    if (names.length && !stray.length && !names.some((n) => fits(value, records[n]))) {
+      const fields = Object.keys(value).map((f) => `'${f}'`).join(", ");
+      add("W005", `over mixed ${fields}`, `${view}: wb-over has the fields ${fields}, which no one record Control's record has together, so it fits no drag. ${names.map((n) => `${n}: ${listed(records[n].fields)}`).join("; ")}`, "name only fields of one drag's record, with a wb-over on an element of its own for each kind of drag");
+    }
   }
 
   /** Every record the markup's drags can send, each with its handle. @type {Array<{ g: Drag, value: Record<string, unknown>, phase: "preview" | "commit" }>} */

@@ -211,3 +211,28 @@ test("two presses do not make two drags, and a new press forgets the last one's 
   r.dragger.reset();
   assert.equal(r.dragger.swallows(1), false);
 });
+
+test("wb-from is a drag's start point, read with it, and draws nothing: wb-at stays as it is", () => {
+  const found = read(`<svg><rect wb-drag="move" wb-value='{"desk":1}' wb-point="to" wb-from="1.5 2"/></svg>`);
+  assert.deepEqual(found.problems, []);
+  assert.deepEqual([found.drags[0].from, found.drags[0].at], [[1.5, 2], null]);
+  assert.equal(dragOf(`<g wb-drag="move" wb-point="to"/>`).from, null);
+});
+
+test("wb-from that cannot be read, or without wb-point or wb-drag, is said", () => {
+  assert.match(problems(`<g wb-drag="move" wb-point="to" wb-from="4"/>`), /wb-from.*not two numbers/);
+  assert.match(problems(`<g wb-drag="move" wb-from="4 5"/>`), /wb-from without wb-point/);
+  assert.match(problems(`<g wb-from="4 5"/>`), /wb-from without wb-point/);
+  assert.equal(read(`<g wb-drag="move" wb-from="4 5"/>`).drags.length, 1, "the drag itself is still read");
+});
+
+test("with wb-from the point is it, moved as far as the pointer has traveled and held in the frame; it wins over wb-at", () => {
+  const schema = { fields: ["desk", "to", "stage"], required: ["desk", "to"] };
+  for (const at of ["", ' wb-at="150 90"']) {
+    const r = rig({ markup: `<rect wb-drag="m" wb-value='{"desk":1}' wb-point="to" wb-from="20 30" wb-phase="stage"${at}/>`, schema });
+    r.start(53, 42);
+    r.move(63, 62); r.frame();
+    r.up(900, 0);
+    assert.deepEqual(r.records(), [{ desk: 1, to: [30, 50], stage: "preview" }, { desk: 1, to: [200, 0], stage: "commit" }], at);
+  }
+});

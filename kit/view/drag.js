@@ -3,8 +3,10 @@
 // read one rule. The record is the Control's, which is its Event input's own: the kit knows none of its words.
 
 import { parseSeam } from "../seam/index.js";
+import { pageAttrs } from "./gestures.js";
 
 /** @typedef {import("./gestures.js").DragGesture} Drag */
+/** @typedef {import("./markup.js").MarkupNode} MarkupNode */
 /** @typedef {{ min: number[], max: number[] }} Extent */
 /** @typedef {{ fields: string[], required: string[] }} RecordSchema  a record Control's fields, and those with no default */
 /**
@@ -70,8 +72,9 @@ export function needsTarget(g, schema, overs) {
 export const dragRecord = (g, over, point, phase) => ({ ...g.value, ...over, ...(g.point !== null && point ? { [g.point]: point } : {}), ...(g.phase !== null ? { [g.phase]: phase } : {}) });
 
 /**
- * The frame point a drag sends: the pointer's, or with `at` (the handle's `wb-at`) that point moved as far as the
- * pointer has traveled since the press, so what is dragged does not jump to the pointer. Held inside the frame.
+ * The frame point a drag sends: the pointer's, or with `at` (the handle's `wb-from`, else its `wb-at`) that point
+ * moved as far as the pointer has traveled since the press, so what is dragged does not jump to the pointer. Held
+ * inside the frame.
  * @param {number[] | null} at @param {number[]} from  the pointer at the press @param {number[]} to  the pointer now
  * @param {Extent} extent
  */
@@ -122,6 +125,25 @@ export function targetUnder(hits, host, drag, schema) {
 }
 
 /**
+ * Every `wb-over` of a markup that a drag can find: what `targetUnder` can reach with no layout, which is each one not
+ * on or inside the dragged thing.
+ * @param {Array<MarkupNode | string>} nodes  as the page holds them (land.js), which lifts a `wb-at` element out of what holds it
+ * @param {{ control: string, value: Record<string, unknown> }} drag
+ * @returns {Array<Record<string, unknown>>}
+ */
+export function oversFor(nodes, drag) {
+  const value = canonicalText(drag.value);
+  return nodes.flatMap((node) => {
+    if (typeof node === "string") return [];
+    const { attrs } = pageAttrs(node);
+    const el = { getAttribute: (/** @type {string} */ k) => attrs[k] ?? null };
+    if (isDragged(el, drag.control, value)) return [];
+    const over = overOf(el);
+    return [...(over ? [over] : []), ...oversFor(node.children, drag)];
+  });
+}
+
+/**
  * One view's drags, one at a time: the shell hands it the pointer, and it sends what the draft says.
  * @param {{
  *   send: (detail: { control: string, value: Record<string, unknown>, phase: "preview" | "commit", time?: number }) => void,
@@ -151,7 +173,7 @@ export function createDragger(o) {
     if (d.g.point !== null) {
       const now = o.point(d.to.x, d.to.y), extent = o.extent();
       if (!now || !d.from || !extent) return null;
-      point = framedPoint(d.g.at, d.from, now, extent);
+      point = framedPoint(d.g.from ?? d.g.at, d.from, now, extent);
     }
     return dragRecord(d.g, over, point, phase);
   }

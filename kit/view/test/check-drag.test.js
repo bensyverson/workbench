@@ -118,3 +118,18 @@ test("a click and a drag on one element are each judged", () => {
   assert.ok(r.sent.some(([, d]) => JSON.stringify(d.value) === '{"card":1}'), "the click's record");
   assert.ok(r.sent.some(([, d]) => d.value.stage === "preview"), "the drag's");
 });
+
+test("wb-from on a point drag passes in a frame, and is W007 without wb-point or when it is no point", () => {
+  const desk = (attrs) => run(`<svg><rect wb-drag="place" wb-value='{"unit":1}' wb-phase="stage" ${attrs}/></svg>`, { frame: FRAME });
+  assert.deepEqual(desk('wb-point="to" wb-from="2 3"').codes, []);
+  assert.ok(desk('wb-point="to" wb-from="2"').codes.includes("W007"));
+  assert.ok(run(`<div><div wb-drag="move" wb-value='{"card":1}' wb-phase="stage" wb-from="1 1"/>${column(0)}</div>`).codes.includes("W007"));
+});
+
+test("W005: a wb-over that mixes fields of two record Controls fits no drag", () => {
+  const mixed = run(`<div>${card(1)}${column(0)}<div wb-over='{"column":1,"unit":2}'/></div>`);
+  assert.deepEqual(mixed.codes, ["W005"]);
+  assert.match(mixed.text, /'column', 'unit'.*no one record Control.*fits no drag/s);
+  const each = run(`<div>${card(1)}${column(0)}<div wb-over='{"unit":2}'/><div wb-over='{"stage":"commit","to":[0,0]}'/><div wb-over='{}'/></div>`);
+  assert.deepEqual(each.codes.filter((c) => c === "W005"), [], "each within one record");
+});

@@ -4,12 +4,12 @@
 // (and `outside`) on the way when the handle asks for phases.
 
 import { renderViews } from "./view-check.js";
-import { parseMarkup, gesturesOf, dragRecord, needsTarget, fits, framedPoint, recordSchemas } from "../../view/index.js";
+import { parseMarkup, gesturesOf, normalizeAttrs, land, dragRecord, needsTarget, oversFor, fits, framedPoint, recordSchemas } from "../../view/index.js";
 
 /** @typedef {{ record: Record<string, unknown>, phase: "preview" | "commit", what: string }} Send */
 /**
  * A click's record, or a drag's handle with the targets, frame and record fields it would find.
- * @typedef {{ click?: Record<string, unknown>, g?: import("../../view/gestures.js").DragGesture, overs: Array<Record<string, unknown>>, extent: { min: number[], max: number[] } | null, schema: import("../../view/drag.js").RecordSchema | undefined }} Declared
+ * @typedef {{ click?: Record<string, unknown>, g?: import("../../view/gestures.js").DragGesture, overs: Array<Record<string, unknown>>, nodes: Array<import("../../view/markup.js").MarkupNode | string>, extent: { min: number[], max: number[] } | null, schema: import("../../view/drag.js").RecordSchema | undefined }} Declared
  */
 /** @typedef {{ u: () => number, int: (n: number) => number, pick: <T>(xs: readonly T[]) => T }} Draws */
 
@@ -31,7 +31,9 @@ function declaredNow(loaded, session, renders, part, control) {
     const parsed = typeof text === "string" ? parseMarkup(text) : null;
     if (!parsed?.ok) continue;
     const { gestures, drags, overs } = gesturesOf(parsed.nodes);
-    const here = { overs: overs.map((x) => x.value), extent: snapshot.frame?.extent ?? null, schema: recordSchemas(v.ui)[control] };
+    const extent = snapshot.frame?.extent ?? null;
+    // the tree the page holds, which says what holds what
+    const here = { overs: overs.map((x) => x.value), nodes: land(normalizeAttrs(parsed.nodes), extent).nodes, extent, schema: recordSchemas(v.ui)[control] };
     for (const g of gestures) if (g.kind === "send" && g.event === "wb-control" && g.name === control) found.push({ ...here, click: /** @type {Record<string, unknown>} */ (g.value) });
     for (const g of drags) if (g.control === control) found.push({ ...here, g });
   }
@@ -48,10 +50,10 @@ export function recordSends(loaded, session, renders, part, control, r) {
   if (!found.length) return [];
   // by kind first: a view of many handles would otherwise hardly ever click, or hardly ever drag
   const clicks = found.filter((x) => x.click), drags = found.filter((x) => x.g);
-  const { click, g, overs, extent, schema } = r.pick(clicks.length && (!drags.length || r.u() < 0.25) ? clicks : drags);
+  const { click, g, overs, nodes, extent, schema } = r.pick(clicks.length && (!drags.length || r.u() < 0.25) ? clicks : drags);
   if (click) return [{ record: click, phase: "commit", what: `click ${control}` }];
   if (!g) return [];
-  const fitting = overs.filter((o) => fits(o, schema));
+  const fitting = oversFor(nodes, g).filter((o) => fits(o, schema));
   const need = needsTarget(g, schema, overs);
   const targets = need ? fitting : [null, ...fitting];
   if (!targets.length || (g.point !== null && !extent)) return [];

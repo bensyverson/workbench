@@ -142,3 +142,5 @@ Three more paper legs on the revised draft (board: Sonnet, difficulty 3; piano r
 | A preview that moves layout can oscillate | board | Docs: mark the landing place without moving targets |
 | Text selection and touch scrolling during a drag | board | The shell prevents selection and sets `touch-action` on drag handles |
 | `perFrame` for a `record` Control | board | No cap that drops: previews are at most one a frame, and records are carried in order |
+
+> **Added 2026-11-30, session 28 (the integrator's call, after blind agents built with the gesture):** `wb-from="<x> <y>"`, with `wb-point` on a `wb-drag` element, is the start point that moves with the pointer's travel and wins over `wb-at`. Why: `wb-at` also draws its element in pixels, so a shape drawn in frame units (a desk in meters, a note on a roll) could not be its own handle without jumping to the pointer. Also corrected: "a `cancel` follows every drag that sent a `preview` and did not commit" holds for a drag still held; a scrub into the middle of a finished drag leaves its preview with neither.
