@@ -313,24 +313,24 @@ test("the kit's ceiling: 64 levels of one named shape build, the 65th is B004 sa
   assert.match(ds[0].tip, /a value may not hold itself/);
 });
 
-test("a JavaScript value that holds itself is the ceiling's B004, never a stack overflow, however it branches", { timeout: 5000 }, () => {
+test("a JavaScript value that holds itself is one B004 where it comes round, never a stack overflow, however it branches", { timeout: 5000 }, () => {
   const once = { width: 1, inside: [] };
   once.inside.push(once);
   const a = sheet()("s").body(once).check();
   assert.deepEqual(codes(a), ["B004"]);
-  assert.match(a[0].message, /argument 1, key 'inside', item 1: this panel holds itself, so it has no end \(the kit's limit of 64\)$/);
+  assert.match(a[0].message, /argument 1, key 'inside', item 1: this value is the one at argument 1: it holds itself, so it has no end$/);
   assert.match(a[0].tip, /a value may not hold itself/);
 
   const twice = { width: 1, inside: [] };
   twice.inside.push(twice, { width: 2 }, twice);
-  assert.deepEqual(codes(sheet()("s").body(twice).check()), ["B004", "B004"]);
+  assert.deepEqual(codes(sheet()("s").body(twice).check()), ["B004"], "one diagnostic, however many ways it comes round");
   assert.throws(() => sheet()("s").body(twice).build(), (e) => !(e instanceof RangeError) && /B004/.test(String(e.message)));
 
   const loop = { down: [] };
   loop.down.push({ across: [loop] });
   const c = widgets(screen()).layout(loop).check();
   assert.deepEqual(codes(c), ["B004"]);
-  assert.match(c[0].message, /key 'down', item 1, key 'across', item 1: this cell holds itself/);
+  assert.match(c[0].message, /key 'down', item 1, key 'across', item 1: this value is the one at argument 1: it holds itself/);
 });
 
 test("a deep value under a oneOf whose branches all hold the shape is matched once per place, not once per branch", () => {

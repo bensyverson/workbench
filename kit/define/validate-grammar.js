@@ -6,8 +6,8 @@ import { didYouMean, an } from "./codes.js";
 import { checkKeys, listed } from "./types.js";
 import { TAG, isPlainObject, kindOf, describe, tagged } from "./tags.js";
 import { openKey } from "./record.js";
-import { eachTag, cannotStop } from "./validate-shapes.js";
-import { DEPTH_CEILING } from "./shapes.js";
+import { eachTag, cannotStop, nestsPast } from "./validate-shapes.js";
+import { DEPTH_CEILING, NESTING_CEILING } from "./shapes.js";
 
 /** @import { Problem } from "./types.js" */
 /** @import * as T from "./define.js" */
@@ -343,6 +343,25 @@ function checkWithin(cs, shapes, out) {
 }
 
 /**
+ * D011 for each shapes entry and argument spec that nests more than NESTING_CEILING shapes inline: a shape further in
+ * could match nothing, and the walks over a spec would overflow the stack.
+ * @param {Record<string, any>} cs @param {Record<string, unknown>} shapes
+ * @returns {Problem[]}
+ */
+function tooDeepInline(cs, shapes) {
+  /** @type {Array<[Array<string | number>, string, unknown]>} */
+  const specs = Object.entries(shapes).map(([n, entry]) => [["shapes", n], `shape '${n}'`, entry]);
+  for (const [cn, c] of Object.entries(cs)) {
+    if (Array.isArray(c.opens)) c.opens.forEach((/** @type {unknown} */ spec, /** @type {number} */ i) => specs.push([["constructs", cn, "opens"], `construct '${cn}', opens, argument ${i + 1}`, spec]));
+    for (const [sn, s] of Object.entries(isPlainObject(c.slots) ? c.slots : {})) {
+      const args = /** @type {any} */ (s)?.args;
+      if (Array.isArray(args)) args.forEach((spec, i) => specs.push([["constructs", cn, "slots", sn, "args"], `slot '${cn}.${sn}', args, argument ${i + 1}`, spec]));
+    }
+  }
+  return specs.filter(([, , spec]) => nestsPast(spec, NESTING_CEILING)).map(([path, where]) => ({ code: "D011", path, message: `${where}: this shape nests more than ${NESTING_CEILING} shapes inline, and a value nests at most ${NESTING_CEILING}.`, tip: 'name a part of it in shapes, or flatten it: shapes: { <node>: … }, then listOf("<node>")' }));
+}
+
+/**
  * @param {T.Dialect | null} dialect @param {unknown} def
  * @returns {Problem[]}
  */
@@ -359,6 +378,9 @@ export function validateGrammar(dialect, def) {
   const names = Object.keys(cs);
   /** @type {Record<string, unknown>} */
   const shapes = isPlainObject(def.shapes) ? def.shapes : {};
+  // first, and alone: every check below walks a spec by calling itself
+  const deep = tooDeepInline(cs, shapes);
+  if (deep.length) return [...out, ...deep];
   /** @type {Cx} */
   const cx = { conventions: dialect ? Object.keys(dialect.def.slots ?? {}) : [], names: Object.keys(shapes), inside: new Set() };
   checkShapes(def.shapes, shapes, cx, out);

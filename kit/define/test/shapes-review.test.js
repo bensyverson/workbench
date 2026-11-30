@@ -98,8 +98,11 @@ test("sound: an override through a node's address is matched as the text would b
 // ---- fixed in review ----
 
 test("a named shape with more values than one call takes arguments builds (was a RangeError from push(...))", () => {
-  const g = defineGrammar(plain(), withShapes({ node: listOf("node") }));
-  const wide = Array.from({ length: 140000 }, () => []);
+  // an argument holds at most 100,000 values, which one call takes as arguments on an empty stack: 400 lists above the
+  // wide one leave less of it, as push(...list) would find
+  let shape = "node", wide = Array.from({ length: 99000 }, () => []);
+  for (let i = 0; i < 400; i++) { shape = listOf(shape); wide = [wide]; }
+  const g = defineGrammar(plain(), withShapes({ node: listOf("node") }, data(shape)));
   assert.deepEqual(codes(g("d").body(wide).check()), []);
 });
 
@@ -207,23 +210,26 @@ test("a value past the nesting ceiling is B004 at its place, as the per-name cei
   for (let i = 1; i < 20; i++) shapes[`s${i}`] = { "next?": i === 19 ? "node" : `s${i + 1}` };
   const g = defineGrammar(plain(), withShapes(shapes));
   const chain = (/** @type {number} */ n) => { /** @type {any} */ let tree = {}; for (let i = 1; i < n; i++) tree = { next: tree }; return tree; };
-  // a level is two shapes down here: the name, and its object
+  // a level is two shapes down here, the name and its object, after the data() of the spec
   assert.equal(NESTING_CEILING, 512);
-  assert.deepEqual(codes(g("d").body(chain(256)).check()), []);
-  const ds = g("d").body(chain(257)).check();
+  assert.deepEqual(codes(g("d").body(chain(255)).check()), []);
+  const ds = g("d").body(chain(256)).check();
   assert.deepEqual(codes(ds), ["B004"]);
-  assert.match(ds[0].message, /this s16 is 514 shapes down from its argument, and a value nests at most 512 \(the kit's limit for all shapes together/);
+  assert.match(ds[0].message, /this value is 513 shapes down from its argument, and a value nests at most 512 \(the kit's limit for all shapes together/);
   assert.match(ds[0].tip, /flatten it, or declare a part with a slot and name it/);
   assert.deepEqual(codes(g("d").body(chain(20 * 64)).check()), ["B004"], "said once, however far past it the value goes");
-  // too deep is said only of a value that is otherwise its shape
-  const odd = chain(256);
+  // under one more shape it is a name that stands at 513: it is named, and too deep is said of it only when it is
+  // otherwise its shape
+  const listed = defineGrammar(plain(), withShapes(shapes, data(listOf("node"))));
+  assert.match(listed("d").body([chain(256)]).check()[0].message, /this s\d+ is 513 shapes down from its argument/);
+  const odd = chain(255);
   let last = odd;
   while (last.next) last = last.next;
   last.next = { nest: 1 };
-  assert.match(g("d").body(odd).check()[0].message, /has the key 'nest', which this shape does not take/);
+  assert.match(listed("d").body([odd]).check()[0].message, /has the key 'nest', which this shape does not take/);
 });
 
-test("one object held in two places at every level is refused or matched in bounded time", { skip: "issue I9Hcc8, finding 6: a value that shares one object in many places is walked as the tree it spells, 2^depth values (22 levels: 4 million), and nothing bounds a value's size" }, () => {
+test("one object held in two places at every level is refused or matched in bounded time", () => {
   const g = defineGrammar(plain(), withShapes({ node: { "inside?": listOf("node") } }));
   /** @type {any} */
   let dag = {};

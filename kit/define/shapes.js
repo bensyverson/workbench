@@ -6,6 +6,8 @@ import { parseLambda } from "../parse/index.js";
 import { an } from "./codes.js";
 import { matchHandle } from "./match-handle.js";
 import { programOf, describeValue, isKitValue } from "./programs.js";
+import { spelled, VALUE_CEILING } from "./spelled.js";
+import { DEPTH_CEILING, NESTING_CEILING, limitOf, askSteps, stands, carry } from "./shape-memo.js";
 
 /** @import { ArrowFunctionExpression, Expression, Loc } from "../parse/ast.js" */
 /** @import * as T from "./define.js" */
@@ -31,62 +33,29 @@ export const found = () => ({ errors: [], refs: [], lambdas: [], nodes: [], hand
 /** A member as a file's text writes its handle: `<part>.out.<port>`. */
 const IDENT = /^[A-Za-z_$][\w$]*$/;
 
+export { DEPTH_CEILING, NESTING_CEILING };
+
+/** @import { Asked, Matched } from "./shape-memo.js" */
+
 /** How many characters of one form a oneOf's misfit shows, when it lists its forms. */
 const FORM_WIDTH = 60;
 
-/** How deep one named shape nests at most, whatever its own `depth` says: a JavaScript value can hold itself. */
-export const DEPTH_CEILING = 64;
-
 /**
- * How deep a value nests at most, counted in the shapes on the way down to it from its argument's spec: every shape
- * name, object, list, record, oneOf and data() is one. The per-name ceiling alone lets shapes that hold each other in
- * a ring nest to 64 times their number, and the matcher goes down one call per shape, so this count is what bounds
- * its stack, whatever a Grammar spends per level. V8's default stack overflows from 1,090 shapes down with cold code
- * (kit/define/README.md, "Depth", has the measurement), so this is half of that.
- */
-export const NESTING_CEILING = 512;
-
-/**
- * One named value the match is inside: `at` is its path's length (the trail's values lie on one path, so two of one
- * length are at one place).
- * @typedef {{ name: string, value: unknown, at: number }} Step
- */
-
-/**
- * What matching one named value asked of the trail above it, gathered while it is matched, so that the match can
- * stand under another trail that answers the same. Counts are as the trail it was matched under counts them.
- * @typedef {object} Asked
- * @property {number} at  the path's length at the value
- * @property {Map<string, number>} most  per name, the deepest a value of it inside was found, and passed
- * @property {number} steps  the most shapes down that a value inside was found at, and passed
- * @property {Set<string>} refused  the names a value inside was refused as too deep under
- * @property {boolean} refusedSteps  whether a value inside was refused as past the nesting ceiling
- * @property {number} heldBy  the lowest place in the trail that held a value inside (Infinity when none did)
- * @property {Array<{ name: string, value: unknown }>} here  the values asked about at the value's own place that the trail did not hold
- */
-
-/**
- * A named value matched (`v`): what was found and made of it, and what its match asked of the trail (`Asked`, made relative to it: `most`
- * and `steps` count from the trail's own, `exact` and `step` are the trail's counts that a refusal inside spelled
- * out, `pinned` a value inside that the trail itself held, which only the same trail answers the same).
- * @typedef {{ v: unknown, o: Found, value: unknown, trail: Step[], at: number, most: Map<string, number>, steps: number, exact: Map<string, number>, step: number | undefined, pinned: boolean, heldBy: number, here: Array<{ name: string, value: unknown }> }} Matched
- */
-
-/**
- * What a match carries down: the Grammar's named shapes (`shapes`); the named values the match is inside, outermost
- * first (`trail`), and how many of each name (`counts`); each named value matched so far, by its name, place and the
- * value itself (`memo`: a oneOf whose branches all hold a shape would otherwise match every nested value once per
- * branch, per level); what the named value being matched has asked of the trail so far (`asked`); where each object
- * was met, whether one was met in two places, the matches made since then, by the trail each was made under
- * (`own`), and how many shapes down the match is (`met`, one for the whole match); and `shallow` while only a
- * value's own level is asked about, when a named shape inside it fits whatever it holds. `held` is the Grammar's
+ * What a match carries down: the Grammar's named shapes (`shapes`); how many values of each name the match is inside
+ * (`counts`); the names open on the value at this very place, innermost first (`open`: `at` is the place's path
+ * length, and a name met again there is a shape defineGrammar refuses, D036); each named value matched so far, by its
+ * name, place and the value itself (`memo`: a oneOf whose branches all hold a shape would otherwise match every nested
+ * value once per branch, per level); what the named value being matched has asked so far (`asked`); how many shapes
+ * down the match is, 0 at the start of an argument (`steps`), and the objects it left by a key the measure does not
+ * read (`left`), both one for the whole match (`met`); and `shallow`, 0 but while only a value's own level is asked
+ * about, when it is the last step asked and a named shape inside fits whatever it holds. `held` is the Grammar's
  * program() namespaces while a call's arguments are matched (a ref of one takes a builder chain, a handle() a handle),
  * and null while a record is read again (the name, the handle's record form).
- * @typedef {{ held: Set<string> | null, shapes: Record<string, unknown>, trail: Step[], counts: Map<string, number>, memo: Map<string, Matched[]>, asked: Asked | undefined, met: { places: Map<unknown, string>, twice: boolean, own: Map<Step[], Map<string, Matched[]>>, steps: number }, shallow: boolean }} Env
+ * @typedef {{ held: Set<string> | null, shapes: Record<string, unknown>, counts: Map<string, number>, open: { name: string, at: number, up: any } | undefined, memo: Map<string, Matched[]>, asked: Asked | undefined, met: { steps: number, left: Set<object> }, shallow: number }} Env
  */
 
 /** A match's start, under a Grammar's named shapes. @param {Record<string, unknown>} [shapes] @param {Set<string> | null} [held]  the Grammar's program() namespaces at a call; null for a record @returns {Env} */
-export const envOf = (shapes, held = null) => ({ held, shapes: shapes ?? {}, trail: [], counts: new Map(), memo: new Map(), asked: undefined, met: { places: new Map(), twice: false, own: new Map(), steps: 0 }, shallow: false });
+export const envOf = (shapes, held = null) => ({ held, shapes: shapes ?? {}, counts: new Map(), open: undefined, memo: new Map(), asked: undefined, met: { steps: 0, left: new Set() }, shallow: 0 });
 
 /**
  * Appends `from` to `to` one by one: a tree holds more values than one call takes arguments, which `push(...from)` spends.
@@ -187,142 +156,80 @@ export function branchOf(alts, v, shapes) {
   return fits.reduce((/** @type {(typeof fits)[number] | undefined} */ best, t) => (!best || t.o.lambdas.length > best.o.lambdas.length ? t : best), undefined)?.alt;
 }
 
-/** How deep a named shape nests at most: its `depth`, under the kit's ceiling. @param {unknown} entry @returns {{ limit: number, declared: unknown }} */
-function limitOf(entry) {
-  const declared = /** @type {{ depth?: unknown } | undefined} */ (tagged(entry)?.[TAG] === "data" ? /** @type {T.DataTag} */ (entry).opts : undefined)?.depth;
-  return { limit: typeof declared === "number" ? Math.min(declared, DEPTH_CEILING) : DEPTH_CEILING, declared };
-}
-
 /**
- * Whether a named value matched under one trail would match the same under this one, `steps` shapes down: everything its
- * match asked of its trail is answered the same here. A value that passed its depth still passes; a refusal that
- * spelled a depth out sees the same count; no value it asked about at its own place is held by this trail. A match
- * that its own trail held a value of, or any match once an object has been met in two places (then a value far
- * inside can be one the trail holds), stands only under the same trail, the same number of shapes down as far as a
- * refusal inside spelled that out.
- * @param {Matched} m @param {Env} env @param {number} steps
+ * How many shapes into a value refused as too deep its own level is still asked about, so that inline nesting under the
+ * refusal cannot spend the stack. Counted from the value, so a remembered refusal says the same wherever it stands.
  */
-function stands(m, env, steps) {
-  // how many shapes down is not the trail's to say: one trail reaches one place through a oneOf inside a oneOf, or not
-  if (steps + m.steps > NESTING_CEILING) return false;
-  if (m.step !== undefined && m.step !== steps) return false;
-  if (m.pinned || env.met.twice) return m.trail.length === env.trail.length && m.trail.every((t, i) => t.name === env.trail[i].name && t.value === env.trail[i].value);
-  for (const [name, more] of m.most) if ((env.counts.get(name) ?? 0) + more > limitOf(env.shapes[name]).limit) return false;
-  for (const [name, count] of m.exact) if ((env.counts.get(name) ?? 0) !== count) return false;
-  return !m.here.some((h) => env.trail.some((t) => t.name === h.name && t.value === h.value));
-}
+const OWN_LEVEL = 64;
 
-/**
- * Hands what a matched value asked of its trail on to the named value it was matched inside, counted under this trail.
- * @param {Matched} m @param {Env} env @param {number} steps
- */
-function carry(m, env, steps) {
-  const asked = env.asked;
-  if (!asked) return;
-  for (const [name, more] of m.most) asked.most.set(name, Math.max(asked.most.get(name) ?? 0, (env.counts.get(name) ?? 0) + more));
-  asked.steps = Math.max(asked.steps, steps + m.steps);
-  for (const name of m.exact.keys()) asked.refused.add(name);
-  if (m.step !== undefined) asked.refusedSteps = true;
-  // a pinned match stands only under its own trail, so its place in that trail is a place in this one
-  if (m.pinned) asked.heldBy = Math.min(asked.heldBy, m.heldBy);
-  if (m.at === asked.at) add(asked.here, m.here);
-}
+const HELD_TIP = "a value may not hold itself: write the part it repeats as its own value, or declare it with a slot and name it";
+const NESTING_TIP = `the kit takes at most ${DEPTH_CEILING} levels of one named shape and ${NESTING_CEILING} shapes of any kind on the way down: flatten it, or declare a part with a slot and name it`;
+
+/** What a value past the nesting ceiling is told. @param {string} what  `this <name>` or `this value` @param {number} steps */
+const tooFarDown = (what, steps) => `${what} is ${steps} shapes down from its argument, and a value nests at most ${NESTING_CEILING} (the kit's limit for all shapes together: each name, object, list, record and oneOf on the way is one)`;
 
 /**
  * Matches `v` against a named shape. Depth is counted per name: a value of `name` inside k other values of `name` is
  * k + 1 deep, whatever other shapes lie between. A value past the shape's `depth`, past the kit's ceiling for one name
- * or for all shapes together (`NESTING_CEILING`), or that holds itself is B004 here and is not
- * walked further, so a value that holds itself ends. Every error found inside takes the innermost name it was found
- * under (`shape`).
+ * or past the one for all shapes together (`NESTING_CEILING`) is B004 here and is not walked further. Every error
+ * found inside takes the innermost name it was found under (`shape`). Names that are each other with nothing in between
+ * never begin (defineGrammar's D036), so meeting one is the caller's mistake and throws.
  *
- * A value is matched once per name and place however many trails reach it (`stands`): the match is kept with what it
- * asked of its trail, and stands under any trail that answers the same.
+ * A value is matched once per name and place however many branches reach it (shape-memo.js's `stands`).
  * @param {string} name @param {unknown} v @param {Array<string | number>} path @param {Found} out @param {string | undefined} key @param {Env} env
  * @returns {unknown}
  */
 function matchNamed(name, v, path, out, key, env) {
   if (env.shallow) return v;
+  for (let o = env.open; o && o.at === path.length; o = o.up) if (o.name === name) throw new TypeError(`the shape ${name} is itself with nothing in between, which defineGrammar refuses (D036): these shapes were not checked`);
   const entry = env.shapes[name];
   const { limit, declared } = limitOf(entry);
   const deep = (env.counts.get(name) ?? 0) + 1;
   const steps = env.met.steps;
-  const isObject = v !== null && typeof v === "object";
-  const heldBy = isObject ? env.trail.findLastIndex((t) => t.name === name && t.value === v) : -1;
-  const held = heldBy >= 0;
-  const place = JSON.stringify(path);
-  // a handle and a builder chain are one object however often named, and hold no named value to meet again
-  if (isObject && !isKitValue(v)) {
-    const before = env.met.places.get(v);
-    if (before === undefined) env.met.places.set(v, place);
-    else if (before !== place) env.met.twice = true;
-  }
   const asked = env.asked;
   if (asked) {
-    if (held) asked.heldBy = Math.min(asked.heldBy, heldBy);
+    if (deep > limit) asked.refused.add(name);
     else {
-      if (deep > limit) asked.refused.add(name);
-      else {
-        asked.most.set(name, Math.max(asked.most.get(name) ?? 0, deep));
-        if (steps > NESTING_CEILING) asked.refusedSteps = true;
-        else asked.steps = Math.max(asked.steps, steps);
-      }
-      if (isObject && asked.at === path.length) asked.here.push({ name, value: v });
+      asked.most.set(name, Math.max(asked.most.get(name) ?? 0, deep));
+      askSteps(asked, steps);
     }
   }
   const mark = (/** @type {Found} */ o) => { for (const e of o.errors) if (e.shape === undefined) e.shape = name; };
-  if (held || deep > limit || steps > NESTING_CEILING) {
+  if (deep > limit || steps > NESTING_CEILING) {
     // too deep is said only of a value that is otherwise this shape: its own level is matched, nothing under it
     const o = found();
-    matchShape(entry, v, path, o, key, { ...env, shallow: true });
+    matchShape(entry, v, path, o, key, { ...env, shallow: steps + OWN_LEVEL });
     if (refusals(o).length) { mark(o); add(out.errors, o.errors); return v; }
-    const kit = `the kit's limit of ${DEPTH_CEILING}`;
-    const message = held ? `this ${name} holds itself, so it has no end (${kit})`
-      : deep > limit ? `this ${name} is ${deep} deep, and ${an(name)} nests at most ${limit} (${limit === declared ? `depth: ${limit}` : kit})`
-      : `this ${name} is ${steps} shapes down from its argument, and a value nests at most ${NESTING_CEILING} (the kit's limit for all shapes together: each name, object, list, record and oneOf on the way is one)`;
-    const tip = !held && deep > limit && limit === declared ? "move it up a level, or raise depth in the Grammar's shapes"
-      : held || deep > limit ? `a value may not hold itself, and the kit takes at most ${DEPTH_CEILING} levels of one named shape: flatten it, or declare a part with a slot and name it`
-      : `the kit takes at most ${DEPTH_CEILING} levels of one named shape and ${NESTING_CEILING} shapes of any kind on the way down: flatten it, or declare a part with a slot and name it`;
+    const message = deep > limit ? `this ${name} is ${deep} deep, and ${an(name)} nests at most ${limit} (${limit === declared ? `depth: ${limit}` : `the kit's limit of ${DEPTH_CEILING}`})` : tooFarDown(`this ${name}`, steps);
+    const tip = deep > limit && limit === declared ? "move it up a level, or raise depth in the Grammar's shapes"
+      : deep > limit ? `a value may not hold itself, and the kit takes at most ${DEPTH_CEILING} levels of one named shape: flatten it, or declare a part with a slot and name it`
+      : NESTING_TIP;
     out.errors.push({ code: "B004", path, message: `${where(path)}: ${message}`, tip, deep: true, shape: name });
     return v;
   }
   // a shape name is an identifier and a key is quoted here, so the three parts cannot run together
   // a record's form is read otherwise than a call's (a name where a builder chain stood), so the two are kept apart
-  const id = `${name} ${key === undefined ? "" : JSON.stringify(key)} ${place}${env.held ? "" : " record"}`;
+  const id = `${name} ${key === undefined ? "" : JSON.stringify(key)} ${JSON.stringify(path)}${env.held ? "" : " record"}`;
   let matches = env.memo.get(id);
   if (!matches) env.memo.set(id, matches = []);
   // the value itself is part of what was matched: a record's form is matched at the place of the call's form
   let hit = matches.find((m) => Object.is(m.v, v) && stands(m, env, steps));
-  // Once an object has been met in two places a match stands only under its own trail, and a oneOf of names makes
-  // a trail per branch, per level. Those matches are kept by their trail (the array itself: a trail is made once
-  // and never changed), so that asking for one does not read every other trail's.
-  hit ??= env.met.twice ? env.met.own.get(env.trail)?.get(id)?.find((m) => Object.is(m.v, v) && stands(m, env, steps)) : undefined;
   if (!hit) {
     const o = found();
     /** @type {Asked} */
-    const mine = { at: path.length, most: new Map(), steps, refused: new Set(), refusedSteps: false, heldBy: Infinity, here: [] };
-    const trail = [...env.trail, { name, value: v, at: path.length }];
-    const value = matchShape(entry, v, path, o, key, { ...env, trail, counts: new Map(env.counts).set(name, deep), asked: mine });
-    // this trail was this call's, so nothing asks under it again: what was kept by it is let go
-    env.met.own.delete(trail);
+    const mine = { most: new Map(), steps, refused: new Set(), refusedSteps: false };
+    const value = matchShape(entry, v, path, o, key, { ...env, counts: new Map(env.counts).set(name, deep), asked: mine, open: { name, at: path.length, up: env.open } });
     mark(o);
     // a node is an object or a list: a plain value under a name (a ref a oneOf took, a bounded number) is read from its node
-    if (isObject && !o.nodes.some((n) => n.path.length === path.length)) o.nodes.unshift({ shape: name, path });
+    if (v !== null && typeof v === "object" && !o.nodes.some((n) => n.path.length === path.length)) o.nodes.unshift({ shape: name, path });
     hit = {
-      v, o, value, trail: env.trail, at: path.length,
+      v, o, value,
       most: new Map([...mine.most].map(([n, most]) => [n, most - (env.counts.get(n) ?? 0)])),
       steps: mine.steps - steps,
       exact: new Map([...mine.refused].map((n) => [n, env.counts.get(n) ?? 0])),
       step: mine.refusedSteps ? steps : undefined,
-      // held from this value down is the value's own doing; held from above it is the trail's
-      pinned: mine.heldBy < env.trail.length, heldBy: mine.heldBy, here: mine.here,
     };
-    if (!env.met.twice) matches.push(hit);
-    else {
-      let byId = env.met.own.get(env.trail);
-      if (!byId) env.met.own.set(env.trail, byId = new Map());
-      const kept = byId.get(id);
-      if (kept) kept.push(hit); else byId.set(id, [hit]);
-    }
+    matches.push(hit);
   }
   carry(hit, env, steps);
   // copies: the builder edits the errors it reports
@@ -335,18 +242,58 @@ function matchNamed(name, v, path, out, key, env) {
 }
 
 /**
- * Matches `v` against a shape, collecting into `out`; returns the value with lambdas as source text.
+ * The refusal of a whole argument that cannot be matched, or undefined: a value that holds itself, or one that spells
+ * more than `VALUE_CEILING` values (spelled.js).
+ * @param {unknown} v @param {Array<string | number>} path @returns {Found["errors"][number] | undefined}
+ */
+function unfit(v, path) {
+  const m = spelled(v, path, VALUE_CEILING);
+  if ("held" in m) return { code: "B004", path: m.held, message: `${where(m.held)}: this value is the one at ${where(m.of)}: it holds itself, so it has no end`, tip: HELD_TIP };
+  if (m.count > VALUE_CEILING) return { code: "B004", path, message: `${where(path)}: this value spells more than ${VALUE_CEILING} values, and an argument holds at most ${VALUE_CEILING} (an object used in several places counts once per place)`, tip: "pass less in one argument: declare the parts with a slot and name them" };
+  return undefined;
+}
+
+/**
+ * The measure reads a value's own enumerable keys, so a value read otherwise (a class's getter, a property that is not
+ * enumerable) is the one way the matcher could still go round: an object left that way twice on one path holds itself.
+ * Which objects a path left follows from the path, so a remembered match is unchanged.
+ * @param {unknown} shape @param {object} from  the object left @param {unknown} x  what it gave @param {Array<string | number>} at @param {Found} out @param {Env} env
+ * @returns {unknown}
+ */
+function matchUnmeasured(shape, from, x, at, out, env) {
+  const { left } = env.met;
+  if (left.has(from)) { out.errors.push({ code: "B004", path: at, message: `${where(at)}: this value holds itself through a getter or a property that is not enumerable, so it has no end`, tip: HELD_TIP }); return x; }
+  left.add(from);
+  const made = matchShape(shape, x, at, out, undefined, env);
+  left.delete(from);
+  return made;
+}
+
+/**
+ * Matches `v` against a shape, collecting into `out`; returns the value with lambdas as source text. Where no shape is
+ * above this one, `v` is a whole argument, and it is measured first: one that holds itself or spells too much is one
+ * B004, and nothing of it is matched.
  * @param {unknown} shape @param {unknown} v @param {Array<string | number>} path @param {Found} out @param {string} [key]
  * @param {Env} [env]  the Grammar's named shapes and where the match is among them; none for a shape that names none
  * @returns {unknown}
  */
 export function matchShape(shape, v, path, out, key, env = envOf()) {
+  if (env.met.steps === 0) {
+    const refusal = unfit(v, path);
+    if (refusal) { out.errors.push(refusal); return v; }
+  }
   // one more shape down, for as long as this call lasts (NESTING_CEILING)
   env.met.steps++;
   try {
     const fail = (/** @type {string} */ m, /** @type {string} */ tip = "", /** @type {{ kind?: true, unquote?: string }} */ extra = {}) => { out.errors.push({ code: "B004", path, message: `${where(path)}: ${m}`, ...(tip ? { tip } : {}), ...extra }); return v; };
+    if (typeof shape === "string" && Object.hasOwn(env.shapes, shape)) return matchNamed(shape, v, path, out, key, env);
+    // the nesting ceiling is asked of every shape: a name asks above, to say which name
+    if (!env.shallow) {
+      const { steps } = env.met;
+      if (env.asked) askSteps(env.asked, steps);
+      if (steps > NESTING_CEILING) return fail(tooFarDown("this value", steps), NESTING_TIP);
+    } else if (env.met.steps > env.shallow) return v;
     if (typeof shape === "string") {
-      if (Object.hasOwn(env.shapes, shape)) return matchNamed(shape, v, path, out, key, env);
       const ok = shape === "number" ? typeof v === "number" : shape === "string" ? typeof v === "string" : shape === "boolean" ? typeof v === "boolean"
         : Array.isArray(v) && v.every((x) => typeof x === (shape === "string[]" ? "string" : "number"));
       if (!ok) return fail(`expected ${shape === "string[]" ? "a list of strings" : shape === "number[]" ? "a list of numbers" : `a ${shape}`}, got ${describeValue(v)}`, "", { kind: true });
@@ -362,7 +309,9 @@ export function matchShape(shape, v, path, out, key, env = envOf()) {
       const made = {};
       for (const [k, optional] of /** @type {Array<[string, boolean]>} */ (keys)) {
         if (!(k in v) || (optional && v[k] === undefined)) { if (!optional) fail(`missing the key '${k}'`); continue; }
-        made[k] = matchShape(shape[optional ? `${k}?` : k], v[k], [...path, k], out, undefined, env);
+        const part = shape[optional ? `${k}?` : k], x = v[k], at = [...path, k];
+        // called from here, not through one more function: each frame on the way down is stack (NESTING_CEILING)
+        made[k] = x === null || typeof x !== "object" || Object.prototype.propertyIsEnumerable.call(v, k) ? matchShape(part, x, at, out, undefined, env) : matchUnmeasured(part, v, x, at, out, env);
       }
       for (const k of Object.keys(v)) if (!keys.some(([s]) => s === k)) fail(`has the key '${k}', which this shape does not take (it takes ${keys.map(([s, o]) => `'${s}'${o ? "?" : ""}`).join(", ")})`);
       return made;
@@ -408,7 +357,7 @@ export function matchShape(shape, v, path, out, key, env = envOf()) {
           // A misfit inside a named shape (this oneOf is in one, or its nearest form is one) is said once, at its own
           // place, so a tree's message does not grow with its depth. It is one that refuses the form: a number that is
           // merely not finite would read, to a oneOf around this one, as a form the value fits.
-          if (e.shape !== undefined || env.trail.length) { out.errors.push(refusals(best[0].o).find((x) => !x.finite) ?? e); return v; }
+          if (e.shape !== undefined || env.asked !== undefined) { out.errors.push(refusals(best[0].o).find((x) => !x.finite) ?? e); return v; }
           return fail(`fits none of its ${s.of.length} forms; nearest: ${e.message}`);
         }
         // every form, since the one the author meant may be the last; a long one is cut, not the list

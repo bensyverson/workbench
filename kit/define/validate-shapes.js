@@ -48,6 +48,47 @@ export function eachTag(spec, shapes, visit, named = new Set(), inside = new Set
 }
 
 /**
+ * Whether a spec or shape nests more than `most` shapes inline: the objects on one way into it, a shape name not read
+ * through, and opt() and rest(), which the matcher never sees, not counted. No recursion. Each object is measured
+ * once, and one met inside itself is not entered (D036 is its refusal).
+ * @param {unknown} spec @param {number} most
+ */
+export function nestsPast(spec, most) {
+  const counts = (/** @type {unknown} */ x) => { const kind = tagged(x)?.[TAG]; return kind === "opt" || kind === "rest" ? 0 : 1; };
+  const holds = (/** @type {unknown} */ x) => x !== null && typeof x === "object";
+  if (!holds(spec)) return false;
+  /** @type {Map<unknown, number>} how many shapes a measured object nests, itself among them */
+  const heights = new Map();
+  /** @type {Set<unknown>} */
+  const inside = new Set();
+  /** @type {Array<{ x: unknown, parts: unknown[], i: number, below: number }>} */
+  const stack = [];
+  let above = 0;
+  const open = (/** @type {unknown} */ x) => { inside.add(x); above += counts(x); stack.push({ x, parts: partsOf(x), i: 0, below: 0 }); };
+  open(spec);
+  while (stack.length) {
+    const top = stack[stack.length - 1];
+    if (above + top.below > most || stack.length > 2 * most) return true;
+    if (top.i === top.parts.length) {
+      stack.pop();
+      inside.delete(top.x);
+      above -= counts(top.x);
+      const height = top.below + counts(top.x);
+      heights.set(top.x, height);
+      const under = stack[stack.length - 1];
+      if (under) under.below = Math.max(under.below, height);
+      continue;
+    }
+    const part = top.parts[top.i++];
+    if (!holds(part) || inside.has(part)) continue;
+    const known = heights.get(part);
+    if (known !== undefined) top.below = Math.max(top.below, known);
+    else open(part);
+  }
+  return false;
+}
+
+/**
  * The names a shape holds as written, not read through: all of them, or only those with nothing in between (the
  * shape itself, a oneOf's branch, what a data() wraps), where a value of the shape would be a value of the name.
  * @param {unknown} shape @param {Set<string>} names @param {boolean} bare @param {Set<string>} into @param {Set<object>} [inside]

@@ -41,7 +41,7 @@ test("one object used twice does not make the matcher slower than it was with no
   assert.ok(performance.now() - started < 1000, `matching took ${(performance.now() - started).toFixed(0)} ms`);
 });
 
-test("one object used twice somewhere in a value leaves the rest of it matched once per place", { skip: "to file (rev-shapes, cd5ba90): met.twice is one flag for the whole argument, so a single reused object anywhere turns the memo off everywhere and a oneOf of names that share a key is 3^depth again (11 deep: seconds; 14 deep: out of memory, as before I9Hcc8)" }, () => {
+test("one object used twice somewhere in a value leaves the rest of it matched once per place", () => {
   const leaf = {};
   const g = oneSlot(OUTLINE, data("block"));
   const started = performance.now();
@@ -65,7 +65,7 @@ test("a misfit deep in an outline whose forms share their keys is said at its ow
   assert.match(ds[0].message, /argument 1, key 'body', item 1, key 'body', item 1/);
 });
 
-test("a shape nested inline past the matcher's stack is refused with a code, by defineGrammar or at the call", { skip: "to file (rev-shapes, cd5ba90): NESTING_CEILING is asked only where a named value is met, so 2,000 lists nested inline with no name on the way pass defineGrammar and overflow the stack in .check() (a RangeError; 5,000 overflow defineGrammar itself). shapes.js says the count 'is what bounds its stack'" }, () => {
+test("a shape nested inline past the matcher's stack is refused with a code, by defineGrammar or at the call", () => {
   let shape = "number";
   let value = 1;
   for (let i = 0; i < 2000; i++) { shape = listOf(shape); value = [value]; }
@@ -85,11 +85,11 @@ test("sound: the nesting ceiling counts one path down, whatever the ring's size,
   assert.equal(NESTING_CEILING, 512);
   for (const k of [5, 9, 23]) {
     const g = oneSlot(ringOf(k), data("stage0"));
-    // a level here is two shapes: the name and its object
-    assert.deepEqual(codes(g("d").body(wired(256)).check()), [], `ring of ${k}: 256 levels are 512 shapes`);
-    const ds = g("d").body(wired(257)).check();
+    // a level here is two shapes, the name and its object, after the data() of the spec
+    assert.deepEqual(codes(g("d").body(wired(255)).check()), [], `ring of ${k}: 255 levels are 511 shapes`);
+    const ds = g("d").body(wired(256)).check();
     assert.deepEqual(codes(ds), ["B004"], `ring of ${k}`);
-    assert.match(ds[0].message, /is 514 shapes down from its argument, and a value nests at most 512/);
+    assert.match(ds[0].message, /is 513 shapes down from its argument, and a value nests at most 512/);
     assert.doesNotThrow(() => g("d").body(wired(30000)).check());
   }
   // forty siblings, each at the ceiling, under one list: three shapes before the first stage, so 255 levels each
@@ -106,7 +106,7 @@ test("sound: the nesting ceiling counts one path down, whatever the ring's size,
   assert.deepEqual(codes(gf.call(null, "d").body(fan).check()), ["B004"], "one tap past the ceiling is refused, alone");
 });
 
-test("a value that holds itself under a ring of shapes is refused where it first comes round, not once per way round", { skip: "to file (rev-shapes, cd5ba90; kin to eFQKDz a): a value is held only by a value of the same name, so under a ring of k shapes a value that holds itself twice is met k times before it is found: 2^k matches and 2^k diagnostics (16 shapes: 65,536 B004s, 0.3 s; 18: 262,144, 1.4 s). README says it is found at its second meeting" }, () => {
+test("a value that holds itself under a ring of shapes is refused where it first comes round, not once per way round", () => {
   const ring = Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`stage${i}`, { "a?": `stage${(i + 1) % 16}`, "b?": `stage${(i + 1) % 16}` }]));
   const v = {};
   v.a = v;
