@@ -158,6 +158,29 @@ test("a rebuild that puts no edited text in force keeps set values, whatever its
   assert.equal(rebuild({ value: 1, min: 0, max: 4 }, 2), 3);
 });
 
+test("a rebuild input whose text is not EDITED_TEXT is refused, logged live or read back; without one it is taken", () => {
+  const run = start();
+  const composed = run.composed;
+  run.runUntil(0.5);
+  run.input({ kind: "param", part: "box", name: "speed", value: 3 });
+  run.runUntil(0.75);
+  const record = declaring({ value: 1, min: 0, max: 2 });
+  for (const text of ["Edited", true, null, ""]) {
+    for (const log of [() => run.input({ kind: "rebuild", part: "box", record, text }), () => run.inputNow({ kind: "rebuild", part: "box", record, text })]) {
+      assert.throws(log, /text is "edited" or left out/, JSON.stringify(text));
+    }
+  }
+  assert.equal(run.log.inputs.length, 1);
+  assert.equal(run.params("box").speed, 3);
+  run.input(edited(record));
+  run.runUntil(1);
+  const read = JSON.parse(JSON.stringify(run.record()));
+  assert.deepEqual(replay(composed, { runtimes: [W.runtime], build }, read).diagnostics, []);
+  read.log.inputs.at(-1).text = "edit";
+  assert.throws(() => replay(composed, { runtimes: [W.runtime], build }, read), /text is "edited" or left out/);
+  run.input({ kind: "rebuild", part: "box", record, text: undefined });
+});
+
 /** The parts of a run a refused input must leave as they were. */
 const shape = (run) => ({ inputs: run.log.inputs.length, params: run.params("box"), T: run.seconds, builds: run.builds.length, diagnostics: run.diagnostics.length });
 

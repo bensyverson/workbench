@@ -50,6 +50,8 @@ export function inputEntry(e, toQ) {
   if (e.kind !== "frame" && typeof e.part !== "string") throw new Error(`a ${e.kind} input names its part: ${JSON.stringify(e)}`);
   if ((e.kind === "control" || e.kind === "param" || e.kind === "in") && typeof e.name !== "string") throw new Error(`a ${e.kind} input names what it sets: ${JSON.stringify(e)}`);
   if (e.kind === "rebuild" && (e.record === null || typeof e.record !== "object")) throw new Error("a rebuild input carries the part's new built record");
+  // a misspelled mark would keep the values the edited text drops, in a replay that can still answer ok
+  if (e.kind === "rebuild" && e.text !== undefined && e.text !== EDITED_TEXT) throw new Error(`a rebuild input's text is ${JSON.stringify(EDITED_TEXT)} or left out, not ${JSON.stringify(e.text)}`);
   return /** @type {Entry} */ ({ ...e, T });
 }
 
