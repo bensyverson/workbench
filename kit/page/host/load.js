@@ -4,7 +4,7 @@
 // resolve), the module scope of a Program file, and turning every diagnostic of the kit's into one shape the page
 // lists. No decision is made here that the kit makes: each check, each build and each refusal is the kit's.
 
-import { KIT_VERSION, run, withScope, moduleScope } from "../../define/index.js";
+import { KIT_VERSION, run, withScope, moduleScope, fileSiteOf } from "../../define/index.js";
 import { composedOf, isWorkbench, isPagePart, formatDiagnostic } from "../../workbench/index.js";
 import { examplePreset, runTests } from "../index.js";
 import { loadPackage, rewriteSpecifiers, checkManifest, textOf, elementModulePath, MANIFEST_PATH } from "../../package/index.js";
@@ -226,7 +226,7 @@ async function fileFrom(out, file, env) {
   out.composed = composed;
   out.plan = plan;
   // a Grip's or a Control's preview of a part's argument: the file's function run again with the override
-  out.rebuild = (part, _params, more = {}) => partAgain(mod.default, scope, path, part, more.args);
+  out.rebuild = (part, _params, more = {}) => partAgain(mod.default, scope, path, part, more.args && ofPart(composed, part, more.args));
   return finish(out);
 }
 
@@ -251,6 +251,17 @@ function workbenchOf(out, exported, scope, path) {
   if (!result.record) return null;
   if (!isWorkbench(result.record)) return refused(`${path} returns a Program that is not a workbench: return the workbench, with each Program it runs handed to .part`);
   return result.record;
+}
+
+/**
+ * A part's argument overrides as `run` takes them in a file of several Programs. The page addresses a call within its
+ * part's own record, and another part may have a call at the same address, so each such address says its Program.
+ * @param {any} composed @param {string} part @param {Record<string, unknown>} args
+ */
+function ofPart(composed, part, args) {
+  const record = composed.parts.find((/** @type {any} */ p) => p.name === part)?.record;
+  const own = (/** @type {string} */ a) => !a.startsWith(`${part}/`) && !!record && !!fileSiteOf(record, `arg.${a}`);
+  return Object.fromEntries(Object.entries(args).map(([a, value]) => [own(a) ? `${part}/${a}` : a, value]));
 }
 
 /**

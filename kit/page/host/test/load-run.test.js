@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { createRun } from "../../../run/index.js";
 import { loadWorkbench, loadPreset, reloadText, runnable } from "../load.js";
 import { hashText, textOf, MANIFEST_PATH } from "../../../package/index.js";
-import { env, errors, preset, surveyGlue, surveyPackages } from "./examples-fixture.js";
+import { env, errors, mount, preset, surveyGlue, surveyPackages } from "./examples-fixture.js";
 
 const lineOf = (text, part) => {
   const n = text.split("\n").findIndex((l) => l.includes(part));
@@ -140,4 +140,54 @@ test("a preset of a package with no runtime is built the same way: a warning, no
   assert.deepEqual(w.diagnostics.map((d) => [d.code, d.severity]), [["LOAD", "warning"]]);
   assert.ok(w.composed);
   assert.equal(runnable(w), false);
+});
+
+/** A package whose instances hold child instances, so two parts can each have a call at one address. */
+async function rackPackage() {
+  const files = {
+    "rack.dialect.js": `import { defineDialect, exact } from "kit/define";
+export const rackDialect = defineDialect({ name: "rack", numberType: "f64", spaces: {}, targets: { js: { accepts: "*", compare: exact() } }, slots: {}, frames: {},
+  state: { n: "f64" }, text: (s) => "rack " + s.n, ports: { in: {}, out: {} } });
+`,
+    "rack.grammar.js": `import { defineGrammar, name, data } from "kit/define";
+import { rackDialect } from "./rack.dialect.js";
+export const rack = defineGrammar(rackDialect, { root: "rack", constructs: {
+  rack: { opens: [name()] },
+  row: { parent: "rack", opens: [name()], slots: { at: { kind: "decl", args: [data("number", { min: 0, max: 9 })], once: true } } },
+} });
+`,
+    "rack.runtime.js": `import { defineRuntime } from "kit/define";
+import { rack } from "./rack.grammar.js";
+export const rackRuntime = defineRuntime(rack, { clock: () => ({ demand: true }), init: () => ({ n: 0 }), step: (s) => s });
+`,
+  };
+  const hashes = {};
+  for (const [path, text] of Object.entries(files)) hashes[path] = await hashText(text);
+  const manifest = { name: "rack", version: "0.1.0", kit: "0.5", description: "A rack of rows.", entry: { dialect: "rack.dialect.js", grammar: "rack.grammar.js", runtime: "rack.runtime.js" }, files: hashes };
+  return { ...files, [MANIFEST_PATH]: JSON.stringify(manifest) };
+}
+
+test("an argument preview reaches the part's own call when another part has a call at the same address", async () => {
+  const text = `import { workbench } from "kit/workbench";
+import { rack } from "rack";
+export default () => {
+  const a = rack("a").row("x").at(1);
+  const b = rack("b").row("x").at(2);
+  return workbench("two").part(a).part(b).show(a);
+};
+`;
+  const w = await load(text, { rack: await rackPackage() });
+  assert.deepEqual(errors(w), []);
+  for (const [part, at] of [["a", 1], ["b", 2]]) {
+    assert.equal(w.rebuild(part, {}, { args: { "x.at:0": 5 } }).row[0].at, 5);
+    assert.equal(w.rebuild(part, {}, { args: { [`${part}/x.at:0`]: 5 } }).row[0].at, 5);
+    assert.equal(w.rebuild(part, {}).row[0].at, at);
+  }
+  assert.throws(() => w.rebuild("a", {}, { args: { "y.at:0": 5 } }), /no call of the Program is at 'y\.at:0'/);
+  assert.throws(() => w.rebuild("a", {}, { args: { "x.at:0": 12 } }), /did not build/);
+  const { s, commits } = mount(w);
+  assert.deepEqual(s.viewEvent("a", "wb-edit", { to: "arg.x.at:0", value: 5 }), []);
+  assert.equal(s.recordOf("a").row[0].at, 5);
+  assert.equal(s.recordOf("b").row[0].at, 2);
+  assert.deepEqual(commits, [{ part: "a", to: "arg.x.at:0", value: 5 }]);
 });
