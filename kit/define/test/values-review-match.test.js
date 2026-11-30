@@ -83,7 +83,7 @@ test("one Program named twice by ref() under a named shape is matched once per p
 
 // ---- a handle read as a value in a holder's code ----
 
-test("a handle compared or put in a template in a holder's code is refused (S301), as kit/API.md says", { skip: "filed already as G30fik row 8 (kit/define reports a handle's value read at .check()); until then kit/API.md's 'is refused (S301)' claims more than kit/define does: only kit/compose reads valueReadsOf" }, () => {
+test("a handle compared or put in a template in a holder's code is refused (S301), as kit/API.md says", () => {
   const lead = tone()("lead");
   const compared = errors(router()("mix").instrument(lead).route("r", lead.in.note, { pitch: lead.in.gain > 0 ? 1 : 2 }));
   assert.deepEqual(codes(compared), ["S301"]);

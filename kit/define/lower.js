@@ -37,6 +37,13 @@ import { lowerPorts } from "./port-lower.js";
  * @typedef {import("../parse/ast.js").Diagnostic & { file?: string, ref?: T.DefineSlotRef, unit?: string }} LowerDiagnostic
  */
 
+/**
+ * The call each lambda's diagnostic belongs to, for a holder that reports it at a line of the file (held.js): the
+ * diagnostic's own `loc` is inside the lambda's source.
+ * @type {WeakMap<object, { file: string, loc: Loc }>}
+ */
+export const LAMBDA_AT = new WeakMap();
+
 /** @typedef {{ slot: string, args: unknown[], index: number, once: boolean, at: { file: string, loc: Loc, after?: true } }} RecCall */
 /** @typedef {{ construct: Construct, rec: Record<string, any>, name: string, opens: RecCall, calls: RecCall[], at: { file: string, loc: Loc, after?: true } }} RecInstance */
 
@@ -331,7 +338,13 @@ export function lowerRecord(g, record) {
   // Every lambda, with its state fixed, through one program lowering (helpers inferred across all of them).
   const live = lambdas.filter((l) => !failed.has(l.inst) && (l.inst.construct.def.state ? states.has(l.ref.id) && !refused.has(l) : usable(l)));
   const { results, helpers: helperResults } = lowerProgram(env, live.map((l) => ({ src: l.src, slot: l.ref })), helpers);
-  results.forEach((r, i) => diagnostics.push(...r.diagnostics.map((d) => ({ ...d, file: live[i].call.at.file, ref: live[i].ref }))));
+  results.forEach((r, i) => {
+    for (const d of r.diagnostics) {
+      const placed = { ...d, file: live[i].call.at.file, ref: live[i].ref };
+      LAMBDA_AT.set(placed, live[i].call.at);
+      diagnostics.push(placed);
+    }
+  });
   for (const h of helperResults) diagnostics.push(...h.result.diagnostics.map((d) => ({ ...d, unit: h.name })));
   const s = g.dialect.seams;
   const ported = s && (Object.keys(s.out).length || Object.keys(s.frames).length || s.edges) ? lowerPorts(g.dialect, record) : null;

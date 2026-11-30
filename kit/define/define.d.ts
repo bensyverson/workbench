@@ -271,9 +271,11 @@ export interface CheckContext {
   /** The construct's state before the call; undefined at build, since state needs lowering (see README). */
   state: unknown;
   error(code: string, message: string, options?: ErrorOptions | string): void;
+  /** As `error`, but a warning: reported with the errors, and nothing is stopped by it. */
+  warn(code: string, message: string, options?: ErrorOptions | string): void;
   /**
-   * What the Programs this Program holds declare, by name: `{ name, dialect, out, in, frame, param, view }`, a port as
-   * data (`{ seam, kind, fields?, note }`), never a record. A slot's check sees the Programs handed over before its
+   * What the Programs this Program holds declare, by name: `{ name, dialect, out, in, frame, edges, param, view }`, a port as
+   * data (`{ seam, kind, fields?, note }`, an input also `required`, `default?`, `delivery?`), never a record. A slot's check sees the Programs handed over before its
    * call and those its own arguments name; a construct's sees all. A read by a name that is not there is refused (D037).
    */
   readonly programs: Record<string, HeldProgram>;
@@ -284,12 +286,20 @@ export interface CheckContext {
 /** A field of a port's record seam, as `ctx.programs` gives it: its type as seam text, its default, an enum's values. */
 export interface HeldField { type: string; default?: unknown; options?: readonly string[] }
 /** A port of a held Program, as data: its seam as text, whether it is an Event or a value port, a record seam's fields. */
-export interface HeldPort { seam: string; kind: "event" | "value"; fields?: Record<string, HeldField>; note: string }
+export interface HeldPort {
+  seam: string; kind: "event" | "value"; fields?: Record<string, HeldField>; note: string;
+  /** An input's only. `default`: a value input that has one. `delivery`: an Event input's. */
+  required?: boolean; default?: unknown; delivery?: "reliable" | { keepLast: number };
+}
 /** One held Program in `ctx.programs`: what its language declares, and the params it declares. Never its record. */
 export interface HeldProgram {
   name: string; dialect: string;
   out: Record<string, HeldPort>; in: Record<string, HeldPort>;
-  frame: Record<string, { dims: number }>; param: Record<string, any>; view: Record<string, any>;
+  /** `extent`: the box the frame spans for the Program as built, on a frame that declares one. */
+  frame: Record<string, { dims: number; extent?: { min: number[]; max: number[] } }>;
+  /** The Dialect's own edges between its frames, for the Program as built. */
+  edges: Array<{ from: string; to: string; scale: number[]; offset: number[] }>;
+  param: Record<string, any>; view: Record<string, any>;
 }
 
 /**

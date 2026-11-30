@@ -206,12 +206,12 @@ test("ctx.programs gives a held Program's ports as data and no record", () => {
   const { lead, kit, mix } = three({ check(/** @type {any} */ _r, /** @type {any} */ ctx) { seen = ctx.programs; } });
   assert.deepEqual(mix.instrument(lead).instrument(kit).check(), []);
   assert.deepEqual(Object.keys(seen), ["lead", "kit"]);
-  assert.deepEqual(Object.keys(seen.lead), ["name", "dialect", "out", "in", "frame", "param", "view"]);
+  assert.deepEqual(Object.keys(seen.lead), ["name", "dialect", "out", "in", "frame", "edges", "param", "view"]);
   assert.equal("record" in seen.lead, false);
   assert.equal(seen.lead.name, "lead");
   assert.equal(seen.kit.dialect, "drum");
   assert.deepEqual(JSON.parse(JSON.stringify(seen.lead.in.note)), {
-    seam: "Event<{ pitch: f64, velocity: f64 = 1, at: point1@hz = 440 }>", kind: "event", note: "one note to sound",
+    seam: "Event<{ pitch: f64, velocity: f64 = 1, at: point1@hz = 440 }>", kind: "event", note: "one note to sound", required: false, delivery: "reliable",
     fields: { pitch: { type: "f64" }, velocity: { type: "f64", default: 1 }, at: { type: "point1@hz", default: 440 } },
   });
   assert.deepEqual(JSON.parse(JSON.stringify(seen.kit.in.hit.fields.pad)), { type: "'kick' | 'snare'", options: ["kick", "snare"] });
@@ -228,7 +228,7 @@ test("D037: a check's read of a name ctx.programs does not have is refused with 
   const reads = [
     ["a part", (p) => p.bass, /ctx\.programs has no 'bass'.*lead, kit/],
     ["a side's member", (p) => p.lead.in.noet, /ctx\.programs\.lead\.in has no 'noet'.*Did you mean 'note'.*note, gain, mode/],
-    ["a key", (p) => p.lead.record, /ctx\.programs\.lead has no 'record'.*name, dialect, out, in, frame, param, view/],
+    ["a key", (p) => p.lead.record, /ctx\.programs\.lead has no 'record'.*name, dialect, out, in, frame, edges, param, view/],
     ["a key only some ports have", (p) => p.lead.in.gain.fields, /ctx\.programs\.lead\.in\.gain has no 'fields'/],
     ["a field", (p) => p.lead.in.note.fields.pich, /fields has no 'pich'.*pitch, velocity, at/],
     ["a field's default", (p) => p.lead.in.note.fields.pitch.default, /pitch has no 'default'.*type/],
@@ -300,7 +300,7 @@ test("a handle is still not a JavaScript value: reading, comparing or doing arit
   void (lead.in.gain * 2);
   void (lead.in.gain < 1);
   assert.equal(valueReadsOf(programOf(lead)).length, 2);
-  assert.deepEqual(errors(mix.instrument(lead).route("r", lead.in.note)), [], "and it is taken as an argument");
+  assert.deepEqual(codes(errors(mix.instrument(lead).route("r", lead.in.note))), ["S301", "S301"], "it is taken as an argument, and the holder says each read");
 });
 
 test("D011: a malformed program() or handle(), each beside the form that is taken", () => {

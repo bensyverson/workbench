@@ -4,6 +4,8 @@
 
 import { validateGrammar, KIT_METHODS, PROBES as PROBE_LIST, OBJECT_PROBES, scopedNamespaces, usedNamespaces, useTips, heldNamespaces } from "./validate-grammar.js";
 import { PROGRAM, programOf as behind, programsView, StrictRead } from "./programs.js";
+import { analyzeHeld } from "./held.js";
+import { readDiagnostics } from "./handle-reads.js";
 import { nodesOf, placeIn, judgeUses } from "./tree.js";
 import { refuse, isDialect } from "./dialect.js";
 import { didYouMean, dialectError, an } from "./codes.js";
@@ -572,6 +574,15 @@ class Program {
     let over = false;
     const self = this;
     const made = () => (call ? inst.calls.filter((c) => /** @type {number} */ (this.order.get(c)) <= /** @type {number} */ (this.order.get(call))) : inst.calls);
+    /** One of the check's refusals or warnings, collected at its place. @param {"error" | "warning"} severity */
+    const says = (severity) => (/** @type {string} */ code, /** @type {string} */ message, /** @type {T.ErrorOptions | string} */ o = {}) => {
+      if (over) return;
+      const d = dialectError("check", code, message, typeof o === "string" ? { tip: o } : o, args);
+      const place = typeof o === "object" && o.at !== undefined ? callAt(inst, o.at, code, made()) : at;
+      // a place inside that call (a node's at): said in the message as B004 says it
+      const inside = typeof o === "object" && o.at !== undefined ? placeIn(o.at, code) : null;
+      this.diagnostics.push(/** @type {T.BuildDiagnostic} */ ({ ...d, severity, ...(inside ? { message: `${where(inside)}: ${d.message}`, arg: inside.length === 1 ? /** @type {number} */ (inside[0]) : inside } : {}), loc: place.loc, range: [0, 0], file: place.file }));
+    };
     const ctx = {
       program,
       state: undefined,
@@ -591,15 +602,10 @@ class Program {
         if (!Object.hasOwn(inst.construct.def.slots ?? {}, slot)) throw new Error(`ctx.nodes("${slot}"): ${inst.construct.name} has no slot '${slot}'`);
         return made().filter((c) => c.slot === slot).flatMap((c) => nodesOf(tag, inst, c));
       },
-      /** @param {string} code @param {string} message @param {T.ErrorOptions | string} [o]  options, or a tip */
-      error: (/** @type {string} */ code, /** @type {string} */ message, /** @type {T.ErrorOptions | string} */ o = {}) => {
-        if (over) return;
-        const d = dialectError("check", code, message, typeof o === "string" ? { tip: o } : o, args);
-        const place = typeof o === "object" && o.at !== undefined ? callAt(inst, o.at, code, made()) : at;
-        // a place inside that call (a node's at): said in the message as B004 says it
-        const inside = typeof o === "object" && o.at !== undefined ? placeIn(o.at, code) : null;
-        this.diagnostics.push({ ...d, ...(inside ? { message: `${where(inside)}: ${d.message}`, arg: inside.length === 1 ? /** @type {number} */ (inside[0]) : inside } : {}), loc: place.loc, range: [0, 0], file: place.file });
-      },
+      /** `(code, message, options | tip)`: the check refuses. */
+      error: says("error"),
+      /** As `error`: reported with the errors, and stopping nothing. */
+      warn: says("warning"),
     };
     return { ctx, over: () => { over = true; } };
   }
@@ -636,7 +642,7 @@ class Program {
     seen.set(this, null);
     try {
       for (const [n, h] of this.held) {
-        if (!seen.has(h.program)) theirs.push(...h.program.analyze(options, seen).diagnostics);
+        if (!seen.has(h.program)) theirs.push(...analyzeHeld(h.program, options, seen));
         const result = seen.get(h.program);
         // still being analyzed: it holds this Program, directly or through others
         if (result === null) this.diagnostics.push(diag("B004", `${this.g.root.name} '${this.heldName()}': the Program '${n}' it holds holds it in turn, so it holds itself`, "a Program may hold another, never itself: hand over a Program that does not hold this one", h.at, { arg: 0 }));
@@ -661,6 +667,13 @@ class Program {
       return { diagnostics: [...theirs, ...this.diagnostics], units };
     } finally { this.diagnostics = saved; seen.set(this, mine); }
   }
+
+  /**
+   * S301 for this Program's own handles read as a value, where it holds Programs. Its holder says them for a held
+   * one (held.js), and `.check()`, `.build()` and `run` for the Program itself; `analyze` does not, since kit/compose
+   * reads a part's own.
+   */
+  ownReads() { return this.held.size ? readDiagnostics(this) : []; }
 
   /**
    * The record, with the units the scope resolved under the root's `units`.
@@ -875,8 +888,12 @@ class Program {
         if (prop === "out" || prop === "in" || prop === "frame") return sideOf(program, prop, program.g.dialect.seams, instanceName(/** @type {Instance} */ (program.root)), program.g.dialect.name);
         if (prop === Symbol.toPrimitive) return () => `[${inst.construct.name} builder '${instanceName(inst)}']`;
         if (typeof prop === "symbol" || PROBES.has(prop)) return undefined;
-        if (prop === "check") return (/** @type {T.BuildOptions | undefined} */ o) => program.analyze(o).diagnostics;
-        if (prop === "build") return (/** @type {T.BuildOptions | undefined} */ o) => program.build(o);
+        if (prop === "check") return (/** @type {T.BuildOptions | undefined} */ o) => [...program.analyze(o).diagnostics, ...program.ownReads()];
+        if (prop === "build") return (/** @type {T.BuildOptions | undefined} */ o) => {
+          const own = program.ownReads();
+          if (own.length) throw new BuildError([...program.analyze(o).diagnostics, ...own]);
+          return program.build(o);
+        };
         const method = member(prop);
         // `.param.<name>` names a declared param for a param wire; where the param slot is itself `param`, its method answers them too
         if (prop === "param") {

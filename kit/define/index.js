@@ -19,3 +19,4 @@ export { KIT_VERSION } from "./version.js";
 export { isHandle } from "./handles.js";
 export { dataFiles, DATA_KINDS } from "./data-files.js";
 export { withScope, moduleScope, helperSources, SCOPE_EXPORT, FUNCTIONS_EXPORT } from "./module-scope.js";
+export { scanHandleTests } from "./handle-reads.js";

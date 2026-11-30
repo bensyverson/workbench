@@ -18,8 +18,9 @@ import { printSeam, valueProblem } from "../seam/index.js";
 export const PROGRAM = Symbol("program");
 
 /**
- * What a held Program tells its holder: its opening name, its Dialect, and the params it declares so far.
- * @typedef {{ heldName(): string, g: { dialect: T.Dialect, lower: Function }, declared(): Map<string, unknown> }} Held
+ * What a held Program tells its holder: its opening name, its Dialect, the params it declares so far, and what
+ * lowering it found of its frames (held.js).
+ * @typedef {{ heldName(): string, g: { dialect: T.Dialect, lower: Function }, declared(): Map<string, unknown>, facts?: { extents: Record<string, { min: number[], max: number[] }>, edges: Array<{ from: string, to: string, edge: { scale: number[], offset: number[] } }> } }} Held
  */
 
 /**
@@ -68,13 +69,21 @@ function portOf(p) {
   return port;
 }
 
+/**
+ * An input as data: a port, with whether it is required, a value input's default and an Event input's delivery.
+ * @param {{ seam: Seam, seamText: string, note: string | null, required?: boolean, default?: unknown, delivery?: unknown }} p
+ */
+function inputOf(p) {
+  return Object.assign(portOf(p), { required: p.required === true, ...(p.default !== undefined ? { default: p.default } : {}), ...(p.delivery !== undefined ? { delivery: p.delivery } : {}) });
+}
+
 /** @param {T.Dialect} dialect */
 function declaredBy(dialect) {
   let d = DECLARED.get(dialect);
   if (!d) {
     const s = /** @type {any} */ (dialect.seams ?? { out: {}, in: {}, frames: {} });
-    const side = (/** @type {Record<string, any>} */ ports) => Object.fromEntries(Object.entries(ports).map(([n, p]) => [n, portOf(p)]));
-    DECLARED.set(dialect, d = { out: side(s.out), in: side(s.in), frame: Object.fromEntries(Object.entries(/** @type {Record<string, any>} */ (s.frames)).map(([n, f]) => [n, { dims: f.dims }])) });
+    const side = (/** @type {Record<string, any>} */ ports, /** @type {(p: any) => object} */ as) => Object.fromEntries(Object.entries(ports).map(([n, p]) => [n, as(p)]));
+    DECLARED.set(dialect, d = { out: side(s.out, portOf), in: side(s.in, inputOf), frame: Object.fromEntries(Object.entries(/** @type {Record<string, any>} */ (s.frames)).map(([n, f]) => [n, { dims: f.dims }])) });
   }
   return d;
 }
@@ -121,7 +130,7 @@ function strict(source, path, report, made = new Map()) {
 }
 
 /**
- * `ctx.programs` for one check: each held Program by its name, as `{ name, dialect, out, in, frame, param, view }`.
+ * `ctx.programs` for one check: each held Program by its name, as `{ name, dialect, out, in, frame, edges, param, view }`.
  * @param {Held[]} held  the Programs this check may read
  * @param {(d: { code: string, message: string, tip: string, file: string, loc: Loc }) => void} push  takes the D037 of a read by a missing name
  */
@@ -131,7 +140,12 @@ export function programsView(held, push) {
   for (const p of held) {
     const d = declaredBy(p.g.dialect);
     const params = Object.fromEntries([...p.declared()].map(([n, decl]) => [n, decl !== null && typeof decl === "object" ? structuredClone(decl) : decl]));
-    Object.defineProperty(parts, p.heldName(), { value: { name: p.heldName(), dialect: p.g.dialect.name, out: d.out, in: d.in, frame: d.frame, param: params, view: Object.fromEntries(Object.entries(viewsOf(p.g.lower) ?? {}).map(([n, v]) => [n, { ...v }])) }, enumerable: true, writable: true, configurable: true });
+    // every held Program a check reads was lowered first: a missing fact is the kit's bug, never an empty answer
+    const facts = p.facts;
+    if (!facts) throw new Error(`ctx.programs: '${p.heldName()}' was not lowered before a check read it`);
+    const frame = Object.fromEntries(Object.entries(d.frame).map(([n, f]) => [n, Object.hasOwn(facts.extents, n) ? { ...f, extent: facts.extents[n] } : f]));
+    const edges = facts.edges.map(({ from, to, edge }) => ({ from, to, ...edge }));
+    Object.defineProperty(parts, p.heldName(), { value: { name: p.heldName(), dialect: p.g.dialect.name, out: d.out, in: d.in, frame, edges, param: params, view: Object.fromEntries(Object.entries(viewsOf(p.g.lower) ?? {}).map(([n, v]) => [n, { ...v }])) }, enumerable: true, writable: true, configurable: true });
   }
   return strict(parts, "ctx.programs", (path, name, names) => {
     const at = callSite();
