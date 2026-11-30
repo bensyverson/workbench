@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../pkg/dir.js";
 import { loadPreset, loadWorkbench } from "../../kit/core/load.js";
+import { renderDiagnostics } from "../../kit/page/host/view-check.js";
 
 const root = (/** @type {string} */ p) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
 const kit = (/** @type {string} */ p) => new URL(`../../kit/${p}`, import.meta.url).href;
@@ -14,6 +15,7 @@ const ENV = {
   urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
   importUrl: (url) => import(url),
+  renderCheck: renderDiagnostics,
 };
 
 /** @param {string} dir @param {string[]} names */

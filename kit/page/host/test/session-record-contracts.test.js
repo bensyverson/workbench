@@ -15,12 +15,14 @@ import { createElementEvents } from "../element-events.js";
 import { frames } from "../../fixtures/bench.js";
 import { voicePackage, duoGlue } from "./voice-fixture.js";
 import { stillPackages, stillGlue } from "./still-fixture.js";
+import { renderDiagnostics } from "../view-check.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
 const env = {
   urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
   importUrl: (url) => import(url),
+  renderCheck: renderDiagnostics,
 };
 const load = (packages, glueText) => loadWorkbench({ packages, glue: { path: "workbench.js", text: glueText } }, env);
 function start(loaded) {

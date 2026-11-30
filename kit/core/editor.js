@@ -4,7 +4,7 @@
 // with kit/page's writeBack, then built and put in force by the host's rebuild. A refused write is a listed diagnostic,
 // never silent, and keeps nothing: H011 (the argument is not a literal), H012 (the text changed since the record was
 // built, or the edited text does not build). An undo builds the previous text: an edit, not a rewind. Writes run one
-// at a time, each on the text the one before it left. No DOM: main.js draws the textarea over a <pre>.
+// at a time, each on the text the one before it left. No DOM: the host's editor-panel.js draws the textarea over a <pre>.
 
 import { createHistory, writeBack, writeBackAll } from "../page/index.js";
 

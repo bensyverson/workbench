@@ -10,6 +10,7 @@ import { writeBundle, textOf } from "../../../package/index.js";
 import { hashText } from "../../../package/hash.js";
 import { loadWorkbench } from "../../../core/load.js";
 import { parseQuery, importedPackages, fetchPackage, fetchGlue, groupUpload, packageFromBundle, contentOf, glueOf } from "../../../core/sources.js";
+import { renderDiagnostics } from "../view-check.js";
 
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const SURVEY = "examples/survey";
@@ -20,6 +21,7 @@ const env = {
   urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
   importUrl: (url) => import(url),
+  renderCheck: renderDiagnostics,
 };
 
 /** A fetch over the repo's files, at http://host/<repo path>. @param {string} url */

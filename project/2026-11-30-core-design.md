@@ -10,7 +10,7 @@ Today a session is one composed record and one run. What a person calls "the wor
 
 ## Core
 
-A **Core** is the object that holds a workbench whether or not it runs. `createCore({ env, requestFrame })`, in a new `kit/core/`. No DOM, no Node built-ins, and it does not assume it owns the document, so a page may hold two.
+A **Core** is the object that holds a workbench whether or not it runs. `createCore({ env, requestFrame, createSession })`, in a new `kit/core/`. No DOM, no Node built-ins, and it does not assume it owns the document, so a page may hold two.
 
 | It holds | Lives until |
 |---|---|
@@ -28,6 +28,8 @@ A **Core** is the object that holds a workbench whether or not it runs. `createC
 A Core's status is one named value: `empty`, `loading`, `unbuilt` (the text has errors and nothing ran), `unrunnable` (built, a part has no runtime), `running`. A text that does not build keeps the run it had (today's rule, D52); `unbuilt` is only for a workbench with no run at all.
 
 `kit/run` and `kit/page` give no notice of change (inventory F19). The Core does: `subscribe(listener)`, told which of `status`, `diagnostics`, `text`, `selection` or `frame` changed. It finds out by comparing after each of its own calls and each frame, as the view feed does now.
+
+> **Built 2026-11-30, session 26** ([kit/core](../kit/core/README.md)). The Core does not make runs: `createSession` is handed in, and so is the render check (`env.renderCheck`), because both stay in `kit/page/host`. Selection and what a tool keeps are not built.
 
 ## Diagnostics
 

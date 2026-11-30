@@ -1,15 +1,18 @@
-// The workbench page's wiring: the URL query, the pickers, a session, its layout of views, and the panels. Thin: every
-// decision is the kit's (kit/package, kit/define, kit/workbench, kit/run, kit/page) or in the modules beside this one.
+// The workbench page's wiring: the URL query, the pickers, a Core (kit/core) and the DOM that draws it: its layout of
+// views and its panels. Thin: every decision is the kit's (kit/core, kit/package, kit/define, kit/workbench, kit/run,
+// kit/page) or in the modules beside this one. What a workbench keeps is the Core's; what is kept here is only the DOM's
+// and the devices' side of the run on the page.
 
 import { h, fill } from "./dom.js";
-import { loadWorkbench, loadPreset, loadPackagesOnly, elementModuleUrl, runLoadedTests, packagesWithTests, reloadText, runnable } from "../../core/load.js";
+import { createCore } from "../../core/core.js";
+import { elementModuleUrl, packagesWithTests } from "../../core/load.js";
 import { createSession } from "./session.js";
+import { renderDiagnostics } from "./view-check.js";
 import { createEditorPanel } from "./editor-panel.js";
 import { createInputDevices } from "./input-devices.js";
 import { dataFileOf } from "./pick-data.js";
 import { parseQuery, importedPackages, fetchPackage, fetchGlue, groupUpload, packageFromBundle, contentOf, glueOf } from "../../core/sources.js";
-import { listedDiagnostic } from "../../core/diagnostics.js";
-import { createDiagnosticsPanel } from "./diagnostics-panel.js";
+import { drawDiagnostics } from "./diagnostics-panel.js";
 import { componentView, chart, controlForm } from "./views.js";
 import { createViewStage } from "./view-stage.js";
 import { placeLayout, showNothing, fillParams, fillControls } from "./run-panels.js";
@@ -18,7 +21,8 @@ import { timeLabel } from "./status-time.js";
 const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
 const PANEL_MS = 100;
 
-/** @typedef {{ loaded: import("../../core/load.js").Loaded, session: ReturnType<typeof createSession> | null, editor: import("./editor-panel.js").EditorHolder["editor"], devices: ReturnType<typeof createInputDevices> | null, views: ReturnType<typeof createViewStage> | null }} Current */
+/** @typedef {ReturnType<typeof createSession>} Session */
+/** @typedef {import("../../core/load.js").Loaded} Loaded */
 
 /**
  * @param {{ importModule: (url: string) => Promise<any> }} host  `import(url)`, which the kit's modules may not hold
@@ -33,129 +37,118 @@ export function start({ importModule }) {
     urls: { define: new URL("../../define/index.js", import.meta.url).href, workbench: new URL("../../workbench/index.js", import.meta.url).href },
     makeUrl: (text) => URL.createObjectURL(new Blob([text], { type: "text/javascript" })),
     importUrl: importModule,
+    renderCheck: renderDiagnostics,
   };
-  /** @type {{ packages: Record<string, Record<string, string | Uint8Array>>, glue: { path: string, text: string } | null }} */
-  const input = { packages: {}, glue: null };
-  /** @type {Current | null} */
-  let current = null;
+  /** The run's views and devices on the page. @type {ReturnType<typeof createViewStage> | null} */
+  let views = null;
+  /** @type {ReturnType<typeof createInputDevices> | null} */
+  let devices = null;
+  const core = createCore({
+    env, createSession,
+    // the views are set their snapshots as each display frame ends: at most once a frame
+    requestFrame: (cb) => requestAnimationFrame((ms) => { cb(ms); views?.frame(); }),
+  });
+  /** What the page is drawn for: which workbench, which run, and why none. */
+  const drawn = { opened: 0, run: /** @type {Session | null} */ (null), status: "" };
   let lastPanels = 0;
-  /** The package tests' last run: shown as the Tests row under Presets, and as the "tests" diagnostics group. @type {{ running: boolean, progress: number, abort: AbortController | null, packages: Array<{ package: string, results: any[], diagnostics: any[] }> }} */
-  let tests = { running: false, progress: 0, abort: null, packages: [] };
-  /** The run a failed test opens: its log and seed, and the instant to pause at. @type {{ inputs: any[], seed: number, at: number } | null} */
-  let opening = null;
 
-  const diagnostics = createDiagnosticsPanel({ $, load: () => current?.loaded.diagnostics, tests: () => tests.packages, status: () => current?.session?.page.status() });
-
-  /** @param {string} message */
-  const problem = (message) => { diagnostics.report([listedDiagnostic("host", { code: "LOAD", severity: "error", message })]); diagnostics.show(); };
+  const editorPanel = createEditorPanel({ box: () => $("code"), core });
+  const diagnostics = () => drawDiagnostics($, core.diagnostics());
   /** An input the run refused (a param edit outside its declaration: N008), listed with the others; the editors go back to the run's values. @param {Array<{ code: string, message: string }>} ds */
-  const refused = (ds) => { if (!ds.length) return; diagnostics.report(ds.map((d) => listedDiagnostic("run", { ...d, severity: "error" }))); diagnostics.show(); if (current?.session) refreshParams(current.session); };
-  /** Refusals that keep their own severity (an H011 is a warning): the editor's and a custom element's. @param {string} source @param {Array<{ code: string, message: string, severity?: string, fix?: string }>} ds */
-  const listed = (source, ds) => { if (!ds.length) return; diagnostics.report(ds.map((d) => listedDiagnostic(source, d))); diagnostics.show(); };
-  const editorPanel = createEditorPanel({ box: () => $("code"), listed, reload: (loaded, text) => reloadText(loaded, text, env), mount: (loaded) => mount(loaded), checked: () => { diagnostics.show(); redrawRun(); } });
-  addEventListener("error", (e) => problem(`${e.message} (${e.filename}:${e.lineno})`));
-  addEventListener("unhandledrejection", (e) => problem(`unhandled: ${e.reason instanceof Error ? e.reason.message : e.reason}`));
+  const refused = (ds) => { if (!ds.length) return; core.refused(ds); if (core.run) refreshParams(core.run); };
+  addEventListener("error", (e) => core.problem(`${e.message} (${e.filename}:${e.lineno})`));
+  addEventListener("unhandledrejection", (e) => core.problem(`unhandled: ${e.reason instanceof Error ? e.reason.message : e.reason}`));
+
+  core.subscribe((change) => {
+    if (change === "diagnostics") diagnostics();
+    else if (change === "status") redraw();
+    else if (change === "text") {
+      editorPanel.show();
+      // what a run draws once, from its declarations, again: a text put in force in place may have changed them
+      if (core.run && core.run === drawn.run) { refreshParams(core.run); buildControls(core.run); }
+    } else if (change === "frame") onFrame();
+  });
+
+  /** Another workbench, another run, or none: the page is drawn again for it. */
+  function redraw() {
+    const { status } = core;
+    if (status === "loading") { $("status").textContent = "loading…"; return; }
+    const loaded = core.loaded;
+    if (!loaded) return;
+    const another = core.opened !== drawn.opened;
+    if (!another && core.run === drawn.run && status === drawn.status) return;
+    devices?.stop();
+    devices = null;
+    views?.destroy();
+    views = null;
+    Object.assign(drawn, { opened: core.opened, run: core.run, status });
+    if (another) {
+      $("code-name").textContent = loaded.sourceName || "no workbench file";
+      editorPanel.build();
+      fillPresets(loaded);
+      fillTests(loaded);
+      // an empty list differs from none, so no notice draws it
+      diagnostics();
+    }
+    if (core.run) mount(loaded, core.run);
+    else idle(status === "unrunnable" ? "built, not run: see the diagnostics" : "did not build: see the diagnostics");
+  }
 
   // ---- loading ----
-  /** @param {() => Promise<import("../../core/load.js").Loaded>} make */
-  async function run(make) {
-    current?.session?.stop();
-    $("status").textContent = "loading…";
-    let loaded;
-    try { loaded = await make(); } catch (e) { loaded = null; problem(`loading threw: ${e instanceof Error ? e.stack ?? e.message : e}`); }
-    if (!loaded) return;
-    current?.devices?.stop();
-    current?.views?.destroy();
-    current = { loaded, session: null, editor: null, devices: null, views: null };
-    $("code-name").textContent = loaded.sourceName || "no workbench file";
-    editorPanel.build(current);
-    fillPresets(loaded);
-    if (!opening) tests = { running: false, progress: 0, abort: null, packages: [] };
-    fillTests(loaded);
-    if (loaded.composed) await mount(loaded);
-    else idle("did not build: see the diagnostics");
-    diagnostics.show();
-  }
-  const loadGlue = () => input.glue
-    ? run(() => loadWorkbench({ packages: input.packages, glue: input.glue ?? { path: "", text: "" } }, env))
-    : run(() => loadPackagesOnly(input.packages, env));
+  /** The workbench file on the packages given, or the packages alone. */
+  const loadSources = () => core.open();
 
-  /** @param {import("../../core/load.js").Loaded} loaded */
+  /** @param {Loaded} loaded */
   function fillPresets(loaded) {
     const box = $("presets");
     const items = loaded.packages.flatMap((p) => (p.loaded.examples ?? []).map((/** @type {string} */ ex) => ({ pkg: p.name, ex })));
-    fill(box, items.length ? items.map(({ pkg, ex }) => h("button", { class: "btn sm", title: `load ${pkg}/${ex} alone`, onclick: () => run(() => loadPreset({ packages: input.packages, package: pkg, example: ex }, env)) }, `${pkg}/${ex.replace(/^examples\//, "")}`)) : h("span", { class: "dim" }, "none: load a package"));
+    fill(box, items.length ? items.map(({ pkg, ex }) => h("button", { class: "btn sm", title: `load ${pkg}/${ex} alone`, onclick: () => core.openPreset(pkg, ex) }, `${pkg}/${ex.replace(/^examples\//, "")}`)) : h("span", { class: "dim" }, "none: load a package"));
   }
 
-  /** The Tests row under Presets: a Run button (in slices, with progress and Cancel), then each test, pass or fail, with Open on a failed one. A package with no tests has no row (tests are optional). @param {import("../../core/load.js").Loaded} loaded */
+  /** The Tests row under Presets: a Run button (in slices, with progress and Cancel), then each test, pass or fail, with Open on a failed one. A package with no tests has no row (tests are optional). @param {Loaded} loaded */
   function fillTests(loaded) {
     const box = $("tests");
-    const withTests = packagesWithTests(loaded);
-    box.hidden = withTests.length === 0;
-    if (!withTests.length) return;
-    const draw = () => fill(box,
-      h("button", { class: "btn sm", onclick: tests.running ? () => tests.abort?.abort() : () => runTestsRow(loaded) }, tests.running ? `Cancel (${Math.round(tests.progress * 100)}%)` : "Run tests"),
-      ...tests.packages.flatMap((p) => p.results.map((/** @type {any} */ r) => {
-        const failed = r.diagnostics.find((/** @type {any} */ d) => d.at !== undefined) ?? r.diagnostics[0];
-        return h("span", { class: "testresult" },
-          h("span", { class: r.ok ? "tag" : "tag bad" }, r.ok ? "pass" : "fail"), ` ${p.package}/${r.name} `,
-          r.ok || !r.log ? null : h("button", { class: "btn sm", title: "load the test's example with its inputs, paused where it failed", onclick: () => openTest(loaded, p.package, r, failed?.at ?? r.T) }, "Open"));
-      })));
+    box.hidden = packagesWithTests(loaded).length === 0;
+    if (box.hidden) return;
+    const draw = () => {
+      const tests = core.tests;
+      fill(box,
+        h("button", { class: "btn sm", onclick: tests.running ? () => core.cancelTests() : () => core.runTests(draw) }, tests.running ? `Cancel (${Math.round(tests.progress * 100)}%)` : "Run tests"),
+        ...tests.packages.flatMap((p) => p.results.map((/** @type {any} */ r) => {
+          const failed = r.diagnostics.find((/** @type {any} */ d) => d.at !== undefined) ?? r.diagnostics[0];
+          return h("span", { class: "testresult" },
+            h("span", { class: r.ok ? "tag" : "tag bad" }, r.ok ? "pass" : "fail"), ` ${p.package}/${r.name} `,
+            r.ok || !r.log ? null : h("button", { class: "btn sm", title: "load the test's example with its inputs, paused where it failed", onclick: () => core.openTest(p.package, r, failed?.at ?? r.T) }, "Open"));
+        })));
+    };
     draw();
-    /** @param {import("../../core/load.js").Loaded} l */
-    async function runTestsRow(l) {
-      const abort = new AbortController();
-      tests = { running: true, progress: 0, abort, packages: [] };
-      draw();
-      const r = await runLoadedTests(l, env, { signal: abort.signal, onProgress: (f) => { tests.progress = f; draw(); } });
-      tests = { running: false, progress: 1, abort: null, packages: r };
-      draw();
-      diagnostics.show();
-    }
   }
-  /** Loads a failed test's example as a preset with the test's log as the run's inputs, paused at the failing instant. @param {import("../../core/load.js").Loaded} _loaded @param {string} pkg @param {any} result @param {number} at */
-  function openTest(_loaded, pkg, result, at) {
-    const example = exampleOf(pkg, result.name);
-    if (!example) return problem(`test ${result.name}: its example is not known`);
-    opening = { inputs: result.log.inputs, seed: result.log.header.seed, at };
-    run(() => loadPreset({ packages: input.packages, package: pkg, example, wirePage: false }, env));
-  }
-  /** @param {string} pkg @param {string} name */
-  const exampleOf = (pkg, name) => (current?.loaded.packages.find((p) => p.name === pkg)?.loaded.tests ?? []).find((/** @type {any} */ t) => t.name === name)?.example ?? null;
 
   /** Nothing runs: nothing of an earlier run stays, and why. @param {string} why */
-  const idle = (why) => showNothing($, why, () => diagnostics.show());
+  const idle = (why) => showNothing($, why, diagnostics);
 
   // ---- the running page ----
-  /** @param {import("../../core/load.js").Loaded} loaded  one that built */
-  async function mount(loaded) {
-    const c = /** @type {Current} */ (current);
-    c.devices?.stop();
-    // a part with no runtime: what ran before it is stopped, and nothing new runs
-    if (!runnable(loaded)) { c.session?.stop(); c.session = null; c.views?.destroy(); c.views = null; idle("built, not run: see the diagnostics"); return; }
-    const session = createSession(loaded, {
-      // a release (a Grip, a Control with to, a custom element's commit) is written back into the text: one undo step;
-      // a session a remount or a reload replaced writes nothing
-      onCommit: (commit) => { if (current === c && c.session === session) editorPanel.write(c, commit); },
-      // the views are set their snapshots as each display frame ends: at most once a frame
-      requestFrame: (cb) => requestAnimationFrame((ms) => { cb(ms); if (current === c && c.session === session) c.views?.frame(); }),
-      onFrame: (snap) => { c.views?.mark(); const now = performance.now(); if (now - lastPanels >= PANEL_MS || snap.status.paused) { lastPanels = now; panels(snap); } },
-      onProblem: problem,
-      onStage: (ds) => listed("stage", ds),
-      ...(opening ? { run: { inputs: opening.inputs, seed: opening.seed } } : {}),
-    });
-    c.session = session;
+  /** @param {Loaded} loaded @param {Session} session  the run to draw */
+  function mount(loaded, session) {
     buildParts(loaded, session);
     buildControls(session);
-    mountViews(c, session);
-    // Open on a failed test: paused at the instant the expectation read, not running on
-    if (opening) { session.seek(opening.at); opening = null; } else session.start();
+    mountViews(loaded, session);
+    // a run that is not playing (a failed test's, paused) asks for no frame that would set the views
+    views?.mark();
     // gamepad and MIDI Controls (forms-74's input-devices.js): they listen once the page is unlocked
-    const devices = createInputDevices({ forms: () => session.forms(), control: (n, r, e) => session.control(n, r, e), navigator, requestFrame: (cb) => requestAnimationFrame(cb), report: (d) => refused([d]), locked: () => session.page.locked });
-    c.devices = devices;
-    devices.start();
-    if (session.page.locked) session.page.onUnlock(() => { devices.listen(); }); else devices.listen();
-    panels(session.snapshot());
+    const input = createInputDevices({ forms: () => session.forms(), control: (n, r, e) => session.control(n, r, e), navigator, requestFrame: (cb) => requestAnimationFrame(cb), report: (d) => refused([d]), locked: () => session.page.locked });
+    devices = input;
+    input.start();
+    if (session.page.locked) session.page.onUnlock(() => { input.listen(); }); else input.listen();
+    panels(core.frame ?? session.snapshot());
+  }
+
+  /** The run's frame: the views are marked, and the panels drawn at most every PANEL_MS while it plays. */
+  function onFrame() {
+    if (!core.run || core.run !== drawn.run) return;
+    views?.mark();
+    const snap = core.frame, now = performance.now();
+    if (now - lastPanels >= PANEL_MS || snap.status.paused) { lastPanels = now; panels(snap); }
   }
 
   /** The host's own element for a generated view a layout places: the ones that are one element on this page. */
@@ -163,19 +156,17 @@ export function start({ importModule }) {
   /**
    * The layout of views (the composed record's `layout`), when the composition has one: each placed view's custom
    * element in tabs, splits and stacks (view-stage.js), in place of the part's text.
-   * @param {Current} c @param {ReturnType<typeof createSession>} session
+   * @param {Loaded} loaded @param {Session} session
    */
-  function mountViews(c, session) {
-    c.views?.destroy();
-    c.views = null;
+  function mountViews(loaded, session) {
     const layout = session.layout;
     placeLayout($, layout);
     if (!layout) return;
-    const pkgOf = (/** @type {string} */ part) => { const dialect = c.loaded.composed.parts.find((/** @type {any} */ q) => q.name === part)?.dialect; return c.loaded.packages.find((q) => q.name === dialect); };
-    c.views = createViewStage({
+    const pkgOf = (/** @type {string} */ part) => { const dialect = loaded.composed.parts.find((/** @type {any} */ q) => q.name === part)?.dialect; return loaded.packages.find((q) => q.name === dialect); };
+    views = createViewStage({
       box: $("views"), layout, session, importModule,
-      live: () => current === c && c.session === session,
-      listed: (ds) => listed("view", ds),
+      live: () => core.run === session,
+      listed: (ds) => core.listed("view", ds),
       moduleUrl: (leaf) => {
         const pkg = pkgOf(leaf.part);
         const { url, diagnostics } = pkg ? elementModuleUrl(pkg, leaf.module) : { url: null, diagnostics: [] };
@@ -188,7 +179,7 @@ export function start({ importModule }) {
     });
   }
 
-  /** The per-part panels, built once: inputs and param editors keep their focus while the tiles refresh. @param {import("../../core/load.js").Loaded} loaded @param {ReturnType<typeof createSession>} session */
+  /** The per-part panels, built once: inputs and param editors keep their focus while the tiles refresh. @param {Loaded} loaded @param {Session} session */
   function buildParts(loaded, session) {
     const snap = session.snapshot();
     fill($("parts"), snap.parts.map((/** @type {any} */ p) => {
@@ -205,11 +196,11 @@ export function start({ importModule }) {
     }));
   }
 
-  /** @param {any} box @param {ReturnType<typeof createSession>} session @param {any} p  the part's snapshot */
+  /** @param {any} box @param {Session} session @param {any} p  the part's snapshot */
   function fillPartParams(box, session, p) {
     fillParams(box, session, p, (name, v) => refused(session.setParam(p.part, name, v)));
   }
-  /** After a rewind or an edited text the run's params may differ from what the editors show: build them again. @param {ReturnType<typeof createSession>} session */
+  /** After a rewind or an edited text the run's params may differ from what the editors show: build them again. @param {Session} session */
   function refreshParams(session) {
     for (const p of session.snapshot().parts) {
       const box = document.querySelector(`[data-params="${p.part}"]`);
@@ -217,30 +208,22 @@ export function start({ importModule }) {
     }
   }
 
-  /** After an edited text is put in force in place: what a run draws once, from its declarations, again. @returns {void} */
-  function redrawRun() {
-    const session = current?.session;
-    if (!session) return;
-    refreshParams(session);
-    buildControls(session);
-  }
-
-  /** The generated controls view: an on-screen form per wired Control, in declaration order. @param {ReturnType<typeof createSession>} session */
+  /** The generated controls view: an on-screen form per wired Control, in declaration order. @param {Session} session */
   function buildControls(session) {
-    const data = current ? dataFileOf(current.loaded) : () => null;
+    const data = core.loaded ? dataFileOf(core.loaded) : () => null;
     const drew = fillControls($("controls"), session, (f) => controlForm(f, (record, phase) => refused(session.control(f.name, record, phase ? { phase } : {})), (on) => session.page.focus(on ? f.name : null), data));
     if (!drew) return;
     const forms = session.forms();
     $("keys").textContent = forms.map((f) => Object.keys(f.keys ?? {}).length || Array.isArray(f.keys) ? `${f.label ?? f.name}: ${JSON.stringify(f.keys)}` : null).filter(Boolean).join(" · ");
     showLock(session);
   }
-  /** The lock overlay, shown while the page waits for its one gesture. @param {ReturnType<typeof createSession>} session */
+  /** The lock overlay, shown while the page waits for its one gesture. @param {Session} session */
   function showLock(session) { $("lock").hidden = !session.page.locked; }
 
   /** @param {import("./session.js").Snapshot} snap */
   function panels(snap) {
-    const c = current;
-    if (!c?.session) return;
+    const session = drawn.run, loaded = core.loaded;
+    if (!session || !loaded) return;
     const { status } = snap;
     $("status").textContent = `${timeLabel(status)}${status.paused ? " (paused)" : ""}`;
     const scrub = $("scrub");
@@ -248,34 +231,33 @@ export function start({ importModule }) {
     if (document.activeElement !== scrub) scrub.value = String(status.seconds);
     $("pause").textContent = status.paused ? "Resume" : "Pause";
     const io = {
-      series: (/** @type {string} */ k) => c.session?.series.get(k).map((p) => p) ?? [],
-      sweep: (/** @type {any} */ x) => c.session?.sweepState(x.part, x.spec) ?? null,
+      series: (/** @type {string} */ k) => session.series.get(k).map((p) => p),
+      sweep: (/** @type {any} */ x) => session.sweepState(x.part, x.spec) ?? null,
       // the session notifies as the sweep goes, so the panels show its progress; a throw is one reported problem
-      runSweep: (/** @type {any} */ x) => { c.session?.sweep(x.part, x.spec).catch((e) => problem(`the sweep threw: ${e instanceof Error ? e.message : e}`)); },
-      cancelSweep: (/** @type {any} */ x) => c.session?.cancelSweep(x.part, x.spec),
+      runSweep: (/** @type {any} */ x) => { session.sweep(x.part, x.spec).catch((e) => core.problem(`the sweep threw: ${e instanceof Error ? e.message : e}`)); },
+      cancelSweep: (/** @type {any} */ x) => session.cancelSweep(x.part, x.spec),
       element: () => null,
     };
     for (const p of snap.parts) {
       const tiles = document.querySelector(`[data-tiles="${p.part}"]`);
       if (tiles) fill(tiles, p.tiles.map((t) => h("div", { class: "tile" }, h("h4", null, t.title), t.body.map((x) => componentView(withPart(x, p.part), io)))));
       const tr = document.querySelector(`[data-traces="${p.part}"]`);
-      if (tr) fill(tr, p.traces.map((t) => h("div", { class: "trace" }, h("span", { class: "k" }, t.path, " ", h("b", null, String(Math.round(t.value * 1000) / 1000))), chart(c.session?.series.get(`${p.part}/${t.path}`).map((q) => ({ x: q.T, y: q.y })) ?? [], { h: 28 }))));
+      if (tr) fill(tr, p.traces.map((t) => h("div", { class: "trace" }, h("span", { class: "k" }, t.path, " ", h("b", null, String(Math.round(t.value * 1000) / 1000))), chart(session.series.get(`${p.part}/${t.path}`).map((q) => ({ x: q.T, y: q.y })), { h: 28 }))));
       const st = document.querySelector(`[data-state="${p.part}"]`);
       if (st && st.parentElement?.hasAttribute("open")) st.textContent = JSON.stringify(p.state, null, 1);
     }
-    shownPart(c, snap);
+    shownPart(loaded, snap);
     // the generated text view, when a layout places it: each part's text, under its name when there are several
     const texts = document.getElementById("views-text");
-    if (texts) texts.textContent = snap.parts.map((p) => (snap.parts.length > 1 ? `${p.part}\n` : "") + c.session?.partText(p.part)).join("\n\n");
+    if (texts) texts.textContent = snap.parts.map((p) => (snap.parts.length > 1 ? `${p.part}\n` : "") + session.partText(p.part)).join("\n\n");
     // the log grows with every rebuild (a drag logs one a frame): it scrolls in its own box, and follows its newest
     // entry unless a person has scrolled back to read an older one
-    const why = $("why"), text = c.session.why();
+    const why = $("why"), text = session.why();
     if (why.textContent !== text) {
       const follow = why.scrollHeight - why.scrollTop - why.clientHeight < 8;
       why.textContent = text;
       if (follow) why.scrollTop = why.scrollHeight;
     }
-    diagnostics.show(snap.status);
   }
 
   /** A runs component needs its part for the sweep. @param {any} x @param {string} part */
@@ -283,82 +265,83 @@ export function start({ importModule }) {
 
   /**
    * The shown part when the composition has no layout of views: its Dialect's text(state).
-   * @param {Current} c @param {import("./session.js").Snapshot} snap
+   * @param {Loaded} loaded @param {import("./session.js").Snapshot} snap
    */
-  function shownPart(c, snap) {
+  function shownPart(loaded, snap) {
     const box = $("textstage");
     // a layout of views is what the page shows in the text's place
-    box.hidden = !!c.loaded.composed.layout;
+    box.hidden = !!loaded.composed.layout;
     if (box.hidden) return;
-    const name = c.loaded.composed.show;
+    const name = loaded.composed.show;
     const part = snap.parts.find((p) => p.part === name);
     if (!part?.state) return;
-    const dialect = c.loaded.composed.parts.find((/** @type {any} */ q) => q.name === name)?.dialect;
-    const pkg = c.loaded.packages.find((q) => q.name === dialect);
+    const dialect = loaded.composed.parts.find((/** @type {any} */ q) => q.name === name)?.dialect;
+    const pkg = loaded.packages.find((q) => q.name === dialect);
     try { fill(box, h("pre", { class: "textview" }, pkg?.loaded.dialect.text(part.state))); } catch (e) { fill(box, h("pre", { class: "bad" }, `the text view threw: ${e instanceof Error ? e.message : e}`)); }
   }
 
   // ---- controls ----
-  $("pause").onclick = () => { const s = current?.session; if (!s) return; if (s.page.status().halted) { s.start(); s.resume(); } else if (s.page.driver.paused) s.resume(); else s.pause(); };
-  $("step").onclick = () => { const s = current?.session; if (s) { s.pause(); s.step(); } };
-  $("scrub").oninput = (/** @type {any} */ e) => { const s = current?.session; if (!s) return; s.scrub(Number(e.target.value)); refreshParams(s); };
+  $("pause").onclick = () => { const s = core.run; if (!s) return; if (s.page.status().halted) { s.start(); s.resume(); } else if (s.page.driver.paused) s.resume(); else s.pause(); };
+  $("step").onclick = () => { const s = core.run; if (s) { s.pause(); s.step(); } };
+  $("scrub").oninput = (/** @type {any} */ e) => { const s = core.run; if (!s) return; s.scrub(Number(e.target.value)); refreshParams(s); };
   /** @param {KeyboardEvent} e */
   const onKey = (e) => {
     const t = /** @type {HTMLElement} */ (e.target);
     if (["INPUT", "SELECT", "TEXTAREA"].includes(t.tagName) && t.getAttribute("type") !== "range") return;
-    if (current?.session?.key(e)) e.preventDefault();
+    if (core.run?.key(e)) e.preventDefault();
   };
   addEventListener("keydown", onKey);
   addEventListener("keyup", onKey);
   // focus leaves the page: every held Control is let go, so nothing sticks down (requirement 13)
-  addEventListener("blur", () => { current?.session?.page.blur(); });
+  addEventListener("blur", () => { core.run?.page.blur(); });
   // one gesture unlocks everything: focus, the hooks a Control needs (MIDI), and the run (requirement 13)
-  $("lock").onclick = () => { const s = current?.session; if (!s) return; s.page.unlock(); showLock(s); };
+  $("lock").onclick = () => { const s = core.run; if (!s) return; s.page.unlock(); showLock(s); };
 
   // ---- uploads ----
   $("up-folder").onchange = async (/** @type {any} */ e) => {
     const files = /** @type {File[]} */ ([...e.target.files]);
     const entries = await Promise.all(files.map(async (f) => ({ path: f.webkitRelativePath || f.name, content: contentOf(f.webkitRelativePath || f.name, await f.arrayBuffer()) })));
     const g = groupUpload(entries);
-    diagnostics.report(g.diagnostics);
-    input.packages = { ...input.packages, ...g.packages };
-    if (g.glue) input.glue = g.glue;
-    else if (g.glues.length > 1) problem(`the folder holds several workbench files (${g.glues.join(", ")}) and none is workbench.js: pick one with Workbench file`);
-    await loadGlue();
+    core.report(g.diagnostics);
+    core.add(g);
+    if (!g.glue && g.glues.length > 1) core.problem(`the folder holds several workbench files (${g.glues.join(", ")}) and none is workbench.js: pick one with Workbench file`);
+    await loadSources();
   };
   $("up-bundle").onchange = async (/** @type {any} */ e) => {
     for (const f of /** @type {File[]} */ ([...e.target.files])) {
       const b = packageFromBundle(await f.text());
-      if (b.files) input.packages = { ...input.packages, [b.label]: b.files };
-      else diagnostics.report(b.diagnostics);
+      if (b.files) core.add({ packages: { [b.label]: b.files } });
+      else core.report(b.diagnostics);
     }
-    await loadGlue();
+    await loadSources();
   };
   $("up-glue").onchange = async (/** @type {any} */ e) => {
     const f = /** @type {File | undefined} */ (e.target.files?.[0]);
     if (!f) return;
     const g = glueOf(f.name, new Uint8Array(await f.arrayBuffer()));
-    diagnostics.report(g.diagnostics);
-    if (g.glue) { input.glue = g.glue; await loadGlue(); } else diagnostics.show();
+    core.report(g.diagnostics);
+    if (g.glue) { core.add(g); await loadSources(); }
   };
 
   // ---- the URL ----
   (async () => {
     const q = parseQuery(location.search);
+    /** @param {string} dir */
+    const addPackage = async (dir) => { const p = await fetchPackage(dir, fresh); core.report(p.diagnostics); core.add({ packages: { [p.label]: p.files } }); };
     if (q.workbench) {
       const url = new URL(q.workbench, location.href).href;
       const g = await fetchGlue(url, fresh);
-      diagnostics.report(g.diagnostics);
-      input.glue = g.glue;
+      core.report(g.diagnostics);
+      core.add(g);
       const dirs = q.packages.length ? q.packages.map((p) => new URL(p, location.href).href) : g.glue ? importedPackages(g.glue.text).map((n) => new URL(`${n}/`, url).href) : [];
-      for (const dir of dirs) { const p = await fetchPackage(dir, fresh); diagnostics.report(p.diagnostics); input.packages[p.label] = p.files; }
-    } else if (q.packages.length) {
-      for (const d of q.packages) { const dir = new URL(d, location.href).href; const p = await fetchPackage(dir, fresh); diagnostics.report(p.diagnostics); input.packages[p.label] = p.files; }
+      for (const dir of dirs) await addPackage(dir);
+    } else {
+      for (const d of q.packages) await addPackage(new URL(d, location.href).href);
     }
-    if (q.preset && input.packages) {
+    if (q.preset) {
       const [pkg, ...rest] = q.preset.split("/");
-      await run(() => loadPreset({ packages: input.packages, package: pkg, example: rest.join("/") }, env));
-    } else if (q.workbench || q.packages.length) await loadGlue();
-    else { $("status").textContent = "load a workbench: ?workbench=<file>&packages=<dirs>, or upload"; diagnostics.show(); }
+      await core.openPreset(pkg, rest.join("/"));
+    } else if (q.workbench || q.packages.length) await loadSources();
+    else { $("status").textContent = "load a workbench: ?workbench=<file>&packages=<dirs>, or upload"; diagnostics(); }
   })();
 }

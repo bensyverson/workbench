@@ -17,6 +17,7 @@ import { frames } from "../../fixtures/bench.js";
 import { plant } from "../fixtures/render-fixture.js";
 import { lensPackage } from "./examples-fixture.js";
 import { textFileOf } from "../../../core/text-file.js";
+import { renderDiagnostics } from "../view-check.js";
 
 // the bench view's own render function, by URL: a package's files are not type-checked (tsconfig.json), and a
 // static import would pull this one in
@@ -27,6 +28,7 @@ const env = {
   urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
   importUrl: (url) => import(url),
+  renderCheck: renderDiagnostics,
 };
 const LENS = lensPackage();
 

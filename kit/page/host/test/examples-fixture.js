@@ -10,6 +10,7 @@ import { readPackageDir } from "../../../../scripts/pkg/dir.js";
 import { loadWorkbench, loadPreset } from "../../../core/load.js";
 import { createSession } from "../session.js";
 import { frames } from "../../fixtures/bench.js";
+import { renderDiagnostics } from "../view-check.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
 /** How a Node test loads what the page loads: modules from data: URLs (the page uses blob: URLs). */
@@ -17,6 +18,7 @@ export const env = {
   urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
   importUrl: (url) => import(url),
+  renderCheck: renderDiagnostics,
 };
 /** The repository's root, with a trailing slash. */
 export const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));

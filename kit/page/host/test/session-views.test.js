@@ -16,12 +16,14 @@ import { stackStyle, labelOf } from "../view-layout.js";
 import { ELEMENT_EVENTS } from "../element-events.js";
 import { PAGE_VIEW_CODES, PAGE_CODES } from "../../codes.js";
 import { frames } from "../../fixtures/bench.js";
+import { renderDiagnostics } from "../view-check.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
 const env = {
   urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
   importUrl: (url) => import(url),
+  renderCheck: renderDiagnostics,
 };
 const dir = (p) => fileURLToPath(new URL(`../../../../examples/views/${p}`, import.meta.url));
 const PACKAGES = { dots: readPackageDir(dir("dots")), badge: readPackageDir(dir("badge")) };

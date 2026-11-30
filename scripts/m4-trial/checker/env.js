@@ -3,6 +3,7 @@
 // It decides nothing: loading, checking, building, running and drawing are the kit's and the host's own code.
 
 import { createPage } from "../../../kit/page/index.js";
+import { renderDiagnostics } from "../../../kit/page/host/view-check.js";
 
 const kit = (/** @type {string} */ p) => new URL(`../../../kit/${p}`, import.meta.url).href;
 
@@ -11,6 +12,7 @@ export const ENV = {
   urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
   importUrl: (url) => import(url),
+  renderCheck: renderDiagnostics,
 };
 
 /** The page's frame length in the checker: 60 frames a second. */

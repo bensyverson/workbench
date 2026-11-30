@@ -11,12 +11,14 @@ import { loadWorkbench, loadPreset } from "../../../core/load.js";
 import { loadRenders } from "../view-check.js";
 import { fuzzWorkbench, formatFailure } from "../view-fuzz.js";
 import { RENDER_FIXTURE } from "../fixtures/render-fixture.js";
+import { renderDiagnostics } from "../view-check.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
 const env = {
   urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
   importUrl: (url) => import(url),
+  renderCheck: renderDiagnostics,
 };
 const dir = (p) => fileURLToPath(new URL(`../../../../${RENDER_FIXTURE.dir}/${p}`, import.meta.url));
 const PACKAGES = Object.fromEntries(RENDER_FIXTURE.packages.map((n) => [n, readPackageDir(dir(n))]));

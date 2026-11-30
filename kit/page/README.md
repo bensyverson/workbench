@@ -78,7 +78,7 @@ addEventListener("keyup", (e) => { if (page.key(e)) e.preventDefault(); });
 
 **Not built.** Rebuilding a part from edited text: the page has no editor, and a rebuild here runs the example's imported function again. A workbench file's parts get no param rebuild, and need none: a workbench has no params, so its build-time code cannot read one (B003), and a part's own `$` is read only in its lambdas, at run time. A UI compiled against a record a rebuild replaced is not compiled again by the host.
 
-A workbench file is loaded by kit/page/host's `load.js`, not here: a preset is here because it is a page's way to run one example alone. A param edit is checked by kit/run when it is logged (N008), so a sweep's clamping is its own: an edit is not clamped. **Corrected 2026-11-26:** `sweep.js` said an edit was clamped as a sweep's values are; it never was.
+A workbench file is loaded by [kit/core](../core/README.md)'s `load.js`, not here: a preset is here because it is a page's way to run one example alone. A param edit is checked by kit/run when it is logged (N008), so a sweep's clamping is its own: an edit is not clamped. **Corrected 2026-11-26:** `sweep.js` said an edit was clamped as a sweep's values are; it never was.
 
 ## Package tests: `runTests`
 

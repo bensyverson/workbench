@@ -10,7 +10,6 @@ import { composedOf, isWorkbench, isPagePart, formatDiagnostic } from "../workbe
 import { examplePreset, runTests } from "../page/index.js";
 import { loadPackage, rewriteSpecifiers, checkManifest, textOf, elementModulePath, MANIFEST_PATH } from "../package/index.js";
 import { isDotPath } from "../package/paths.js";
-import { renderDiagnostics } from "../page/host/view-check.js";
 import { listedAt } from "./text-file.js";
 import { rewriteWorkbenchFile, WORKBENCH_SPECIFIER } from "./workbench-file.js";
 
@@ -22,7 +21,10 @@ import { rewriteWorkbenchFile, WORKBENCH_SPECIFIER } from "./workbench-file.js";
  * @property {{ define: string, workbench: string }} urls  the URLs of kit/define and kit/workbench, which a package's `kit/define` and a workbench file's `kit/workbench` become: the same modules the host imports
  * @property {(text: string) => string} makeUrl  a URL a module can be imported from: a blob URL in the page
  * @property {(url: string) => Promise<any>} importUrl  `import(url)`, the host's (the kit's modules hold no dynamic import)
+ * @property {RenderCheck} renderCheck  the check of a built load's render views, which runs them: kit/page/host's `renderDiagnostics`
  */
+
+/** What the render check says of a load: each finding with the view it is of, whose render file it is listed in. @typedef {(loaded: Loaded, importUrl: LoadEnv["importUrl"]) => Promise<Array<{ code: string, severity: "error" | "warning", message: string, fix?: string, view: { pkg: { label: string }, module: string } }>>} RenderCheck */
 
 /**
  * A loaded package as the host keeps it.
@@ -141,7 +143,7 @@ export function uiDiagnostics(loaded) {
 }
 
 /**
- * The render check, when a workbench or a preset loads (view-check.js; kit/view's W codes): each render view's
+ * The render check, when a workbench or a preset loads (`env.renderCheck`; kit/view's W codes): each render view's
  * `render` is called on the snapshots of the run's first frames, in a session with no page behind it, and what fails
  * is listed under the view's package, in its render file. The workbench still loads: a view that fails on the page
  * is H015 there. Run again when an edited text is built again (`reloadText`: an Apply, a write-back, an undo): the
@@ -152,7 +154,7 @@ export function uiDiagnostics(loaded) {
 async function withRenderCheck(out, env) {
   if (!runnable(out) || out.diagnostics.some((d) => d.severity === "error")) return out;
   try {
-    for (const d of await renderDiagnostics(out, env.importUrl)) out.diagnostics.push(listedDiagnostic(`package ${d.view.pkg.label}`, { code: d.code, severity: d.severity, message: d.message, fix: d.fix, file: d.view.module.replace(/^\.\//, "") }));
+    for (const d of await env.renderCheck(out, env.importUrl)) out.diagnostics.push(listedDiagnostic(`package ${d.view.pkg.label}`, { code: d.code, severity: d.severity, message: d.message, fix: d.fix, file: d.view.module.replace(/^\.\//, "") }));
   } catch (e) { out.diagnostics.push(renderCheckThrew(e)); }
   return out;
 }

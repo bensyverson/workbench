@@ -7,7 +7,7 @@ The one library behind [`wb`](../../scripts/wb/README.md) in a terminal and, lat
 ```js
 import { open, play, format, exitOf, packagesOf } from "./kit/wb/index.js";
 
-// env is kit/page/host's LoadEnv: { urls: { define, workbench }, makeUrl, importUrl }
+// env is kit/core's LoadEnv: { urls: { define, workbench }, makeUrl, importUrl, renderCheck }
 const names = packagesOf(glueText);                       // the package folders to read: ["voice", "keys"]
 const opened = await open({ glue: { path: "duo.js", text: glueText }, packages }, env);
 const report = await play(opened, { seconds: 4, seed: 0 }, env);
@@ -27,7 +27,7 @@ helpFor("<topic or CODE>");                                   // the text, or nu
 | Call | Gives |
 |---|---|
 | `packagesOf(glueText)` | Each bare name the workbench file imports, once (`kit/…` and paths are not packages) |
-| `open(source, env)` | `{ target, roots, loaded }`: kit/page/host's `loadWorkbench`. `source.packages` is `{ <name>: { <path>: text \| bytes } }`; `source.roots` names each package's folder, for the files diagnostics point at (the name, by default). An imported name with no package is a `LOAD` diagnostic |
+| `open(source, env)` | `{ target, roots, loaded }`: kit/core's `loadWorkbench`. `source.packages` is `{ <name>: { <path>: text \| bytes } }`; `source.roots` names each package's folder, for the files diagnostics point at (the name, by default). An imported name with no package is a `LOAD` diagnostic |
 | `play(opened, { seconds, seed, state, taps, at, expired, uncaught }, env)` | A report; `read` only when `state` or `taps` asked. Throws `BadRequest` (with a `remedy`) for what cannot be read. `expired()` is asked before each frame; true cuts the play there. `uncaught()` is asked after the play: the messages of what the face heard thrown outside any call, listed as the page lists them (`LOAD`, source `page`), each once |
 | `format(report)` | Rows: each diagnostic, stopped parts, running parts, views not run, what was played |
 | `envelope(report)`, `failure(code, …)`, `errorRows(f)`, `exitOf(report)` | `{ ok, result, warnings }` or `{ ok: false, error: { code, exit, message, remedy }, result?, warnings }`; the codes and their exits are `ERRORS` |

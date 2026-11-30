@@ -12,12 +12,14 @@ import { headless } from "../view-check.js";
 import { createSession } from "../session.js";
 import { hashText, MANIFEST_PATH } from "../../../package/index.js";
 import { voicePackage } from "./voice-fixture.js";
+import { renderDiagnostics } from "../view-check.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
 const env = {
   urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
   importUrl: (url) => import(url),
+  renderCheck: renderDiagnostics,
 };
 const errors = (loaded) => loaded.diagnostics.filter((d) => d.severity === "error").map((d) => `${d.code} ${d.message}`);
 

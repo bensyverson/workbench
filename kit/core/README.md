@@ -1,8 +1,50 @@
 # kit/core: what a workbench keeps, running or not
 
-The part of [the core design](../../project/2026-11-30-core-design.md) that is built: the diagnostics list. No DOM and no Node built-ins, so a page, a tool and a test use the same one. Its first user is [the workbench page](../page/host/README.md)'s diagnostics panel. Tests: `test/diagnostics.test.js`.
+The **Core** of [the core design](../../project/2026-11-30-core-design.md): the loader, the text and its history, the test results, the diagnostics and the run, held whether or not anything runs. No DOM, no Node built-ins, and it owns no document, so a page may hold two, and a test, a teaching page with no editor or `kit/wb` uses the same modules. Its first user is [the workbench page](../page/host/README.md). Not built: the design's tools, selection, tool state, shell floor and preview. Tests: `test/`, and the loader's and the editor's in `../page/host/test/`.
 
-## API (`diagnostics.js`, types in `types.d.ts`)
+## The Core (`core.js`)
+
+```
+createCore({ env, requestFrame, createSession })
+```
+
+`env` is the loader's `LoadEnv` (`urls`, `makeUrl`, `importUrl`, `renderCheck`), `requestFrame` the frame source, and `createSession(loaded, options)` makes a run (`RunOptions` and `CoreRun` in `types.d.ts`; kit/page/host's `createSession` is one). The run and the render check are handed in because they live in kit/page/host, which imports this folder.
+
+| | |
+|---|---|
+| `.add({ packages?, glue? })` | adds packages (by label) and the workbench file to what `open` opens; they stay over later opens |
+| `.open()` | the workbench file on those packages, or the packages alone |
+| `.openPreset(package, example)` | one package's example, run alone |
+| `.openTest(package, result, at)` | a failed test's example with the test's log as the run's inputs, paused at `at`; the test results stay |
+| `.runTests(progress?)`, `.cancelTests()`, `.tests` | the package tests: `{ running, progress, packages }`; `progress()` is called as it changes |
+| `.apply(draft)`, `.write(commit)`, `.undo()`, `.redo()` | the editor's writes (`editor.js`); a refusal is listed under `editor`. A run's release is written by the Core itself |
+| `.status` | `empty`, `loading`, `unbuilt`, `unrunnable` or `running` |
+| `.opened`, `.loaded`, `.run`, `.frame`, `.text`, `.canUndo`, `.canRedo` | the count of workbenches opened; the load in force; the run; its last frame's snapshot; the text and its history |
+| `.diagnostics()`, `.report(listed)`, `.listed(source, ds)`, `.problem(message)`, `.refused(ds)` | the one list, and what appends to its `host` slot |
+| `.subscribe(listener)` | `listener(change)` with `status`, `diagnostics`, `text` or `frame`; returns the unsubscribe |
+
+### Invariants
+
+- **Lifetimes.** Loaded packages, the text, its history and the test results live until another workbench is opened. The run lives until the next text it cannot take as an edit.
+- **Nothing replaced is heard.** A replaced run's commits, frames, problems and refusals, an edit still building, and tests still running when another workbench is opened reach nothing. Of two loads in flight, the one asked last wins. A host needs no guard of its own for these.
+- A text that does not build keeps the run and the text it had. `unbuilt` is only for a workbench with no run: its text has errors, or it is packages alone.
+- A run starts as it is opened. The run is stopped as the next load starts. A load that throws is a `host` problem and leaves the earlier workbench, its run stopped and `status` still `running`.
+- `text` moves when a write is done, not while it builds (an undo moves the history first).
+- The notices compare what the Core holds after each of its calls and each frame. `status` is told when the status, the run or the workbench differs; `text` when the workbench, the text, `canUndo`, `canRedo` or the count of texts put in force in place differs; `frame` for every notice of the run's.
+
+## The loader and the text
+
+| | |
+|---|---|
+| `load.js` | packages, a workbench file, a preset, their diagnostics, `reloadText`, `runLoadedTests`; `env.renderCheck` runs the render views |
+| `sources.js` | the URL query, a fetch, an upload, a bundle |
+| `workbench-file.js` | a workbench file's imports and handle tests |
+| `text-file.js` | which file a module URL is: the text's, or a package's module. A diagnostic placed in neither (a stack that gave no place or, under WebKit, one that lost the file's own frame) is listed on the text with no line |
+| `editor.js` | the editor's text, history and write-back, `rebuildWith` and `rebaseDraft` |
+
+What they load and refuse is described in [the page's README](../page/host/README.md#loading).
+
+## Diagnostics (`diagnostics.js`, types in `types.d.ts`)
 
 | | |
 |---|---|
@@ -18,7 +60,7 @@ The part of [the core design](../../project/2026-11-30-core-design.md) that is b
 
 The slots, in order:
 
-| Slot | Is | Written |
+| Slot | Is | Written by the Core |
 |---|---|---|
 | `host` | problems the host or a tool reported, refusals included | appended to, never emptied |
 | `tests` | the package tests' | by each test run; emptied by another workbench |
@@ -27,17 +69,15 @@ The slots, in order:
 | `page` | the page's | each look |
 | `run` | the run's (a rewind shortens it) | each look |
 
-## Invariants
-
 - Writing a slot tells nobody. A writer writes all it has, then calls `notify` once, so a subscriber never sees half of a change.
-- The first `notify` always tells, an empty list included. After that "differs" means the entries' `text`, in order: a change of only a severity, a source or a line is not told.
+- The first `notify` always tells, an empty list included. After that "differs" means the entries' `text`, in order: a change of only a severity, a source or a line is not told. The Core gives that first notice before anyone subscribes, so a host draws an empty list itself.
 - A slot holds the entries it was given when it was written. A source whose own list changes later is listed again only after another `replace`.
 - A slot is not a `source`. A refused edit is a `run` entry kept in the `host` slot, and a halt is a `page` entry in the `halted` slot.
 - Nothing here groups, sorts or removes duplicates: that is the viewer's. A halt is listed twice, as `halted` and as the page's own H004.
 
 ## Diagnostic codes
 
-None of its own: it lists other modules'.
+None of its own: it lists other modules' (`load.js`'s `LOAD`, `editor.js`'s H011 and H012 are the page's).
 
 ## Traps
 

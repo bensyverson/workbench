@@ -9,6 +9,7 @@ import { sweepRuns } from "../../index.js";
 import { loadPreset } from "../../../core/load.js";
 import { shownTiles, shown, paramValues, SeriesStore, numberPaths, readPath } from "../ui-eval.js";
 import { kilnPackage } from "./tiles-fixture.js";
+import { renderDiagnostics } from "../view-check.js";
 
 const kit = (/** @type {string} */ p) => new URL(`../../../${p}`, import.meta.url).href;
 /** @type {import("../../../core/load.js").LoadEnv} */
@@ -16,6 +17,7 @@ const env = {
   urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
   importUrl: (url) => import(url),
+  renderCheck: renderDiagnostics,
 };
 
 async function firing() {

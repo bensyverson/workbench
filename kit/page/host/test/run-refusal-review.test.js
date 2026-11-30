@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../../../../scripts/pkg/dir.js";
 import { loadWorkbench, loadPreset, reloadText, renderCheckThrew } from "../../../core/load.js";
 import { diagnosticsAfter } from "../../../core/editor.js";
+import { createCore } from "../../../core/core.js";
 import { headless } from "../view-check.js";
 import { createSession } from "../session.js";
 import { plant, RENDER_FIXTURE } from "../fixtures/render-fixture.js";
@@ -17,12 +18,14 @@ import { hashText, MANIFEST_PATH } from "../../../package/index.js";
 import { voicePackage, duoGlue } from "./voice-fixture.js";
 import { stillPackages, stillGlue } from "./still-fixture.js";
 import { fountainPackage } from "./fountain-fixture.js";
+import { renderDiagnostics } from "../view-check.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
 const env = {
   urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
   importUrl: (url) => import(url),
+  renderCheck: renderDiagnostics,
 };
 const errors = (loaded) => loaded.diagnostics.filter((d) => d.severity === "error").map((d) => `${d.code} ${d.message}`);
 const dir = (p) => fileURLToPath(new URL(`../../../../${RENDER_FIXTURE.dir}/${p}`, import.meta.url));
@@ -275,39 +278,26 @@ test("review: a preset's text built again is checked again, as a glue's is", asy
   assert.deepEqual(w(await reloadText(narrow, loaded.source, env)), []);
 });
 
-// Untested until now (the review: the `installed` line of editor-panel.js): the panel's Apply, on a text the session
-// puts in force in place, replaces the load's render-check findings with the new text's and tells the host to show
-// them. Over a stand-in DOM, with a session and a reload that are stubs.
-test("review: the editor panel's Apply, put in force in place, replaces the load's render-check findings with the new text's and tells the host", async () => {
-  class FakeNode {
-    constructor(tag) { this.tag = tag; this.attrs = {}; this.children = []; }
-    setAttribute(k, v) { this.attrs[k] = v; }
-    append(...c) { this.children.push(...c); }
-    replaceChildren() { this.children = []; }
-  }
-  const had = { Node: globalThis.Node, document: globalThis.document };
-  globalThis.Node = FakeNode;
-  globalThis.document = { createElement: (tag) => new FakeNode(tag), createTextNode: (text) => Object.assign(new FakeNode("#text"), { text }) };
-  try {
-    const { createEditorPanel } = await import("../editor-panel.js");
-    const all = (n) => [n, ...(n.children ?? []).flatMap(all)];
-    const kept = { source: "package pins", code: "K000", severity: "warning", message: "a package's own" };
-    const stale = { source: "package pins", code: "W009", severity: "error", message: "board.view.panel: can send 40" };
-    const fresh = { source: "package pins", code: "W009", severity: "error", message: "board.view.panel: can send 12" };
-    const box = new FakeNode("div");
-    let checked = 0;
-    const installs = [];
-    const panel = createEditorPanel({ box: () => box, listed: () => {}, reload: async (_loaded, text) => ({ composed: {}, source: text, diagnostics: [fresh, renderCheckThrew(new Error("boom"))] }), mount: async () => { throw new Error("no new run"); }, checked: () => { checked++; } });
-    const c = { loaded: { program: {}, source: "a = 1;\n", sourceName: "x.js", diagnostics: [kept, stale] }, session: { install: (next) => { installs.push(next.source); return { ok: true }; }, recordOf: () => ({}), textInForce: () => true }, elements: new Map(), editor: null };
-    panel.build(c);
-    const r = await c.editor.apply("a = 2;\n");
-    assert.equal(r.ok, true);
-    assert.deepEqual(installs, ["a = 2;\n"]);
-    assert.deepEqual(c.loaded.diagnostics.map((d) => [d.code, d.message]), [["K000", "a package's own"], ["W009", "board.view.panel: can send 12"], ["W010", "no view could be checked: the render check threw: boom"]]);
-    assert.equal(checked, 1, "the host is told to show them");
-    assert.ok(all(box).some((n) => n.tag === "textarea"));
-  } finally {
-    globalThis.Node = had.Node;
-    globalThis.document = had.document;
-  }
+// Untested until now (the review: the `installed` line, then editor-panel.js's and now core.js's): an Apply of a text
+// the session puts in force in place replaces the load's render-check findings with the new text's, and tells whoever
+// shows them.
+test("review: an Apply put in force in place replaces the load's render-check findings with the new text's and says so", async () => {
+  let checks = 0;
+  const renderCheck = async () => {
+    if (checks++) throw new Error("boom");
+    return [{ code: "W009", severity: "error", message: "board.view.panel: can send 40", fix: "", view: { pkg: { label: "particles" }, module: "./x.js" } }];
+  };
+  const core = createCore({ env: { ...env, renderCheck }, requestFrame: headless().requestFrame, createSession });
+  core.add({ packages: { particles: PARTICLES } });
+  await core.openPreset("particles", "examples/01.js");
+  const w = () => core.diagnostics().filter((d) => /^W/.test(d.code)).map((d) => [d.code, d.message]);
+  assert.deepEqual(w(), [["W009", "board.view.panel: can send 40"]]);
+  const run = core.run, told = [];
+  core.subscribe((change) => told.push(change));
+  // the check passes a text with an error diagnostic by, so the text must build clean
+  const r = await core.apply(core.text.replace("min: -100, max: 100", "min: -100, max: 99"));
+  assert.equal(r.ok, true);
+  assert.equal(core.run, run, "put in force in place");
+  assert.deepEqual(w(), [["W010", "no view could be checked: the render check threw: boom"]]);
+  assert.ok(told.includes("diagnostics") && told.includes("text"), told.join());
 });

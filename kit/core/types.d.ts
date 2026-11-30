@@ -15,6 +15,36 @@ export type DiagnosticSlot = "host" | "tests" | "load" | "halted" | "page" | "ru
 
 export type ReplacedSlot = Exclude<DiagnosticSlot, "host">;
 
+/**
+ * What a Core is doing. `unbuilt`: no run, and nothing built (its text has errors, or there is only packages).
+ * `unrunnable`: built, and a part has no runtime. A text that does not build keeps the run it had, so it is `running`.
+ */
+export type CoreStatus = "empty" | "loading" | "unbuilt" | "unrunnable" | "running";
+
+/** What a Core's subscriber is told differs. */
+export type CoreChange = "status" | "diagnostics" | "text" | "frame";
+
+/** What the Core asks of a run; the host's session is one. */
+export interface CoreRun {
+  start(): void;
+  stop(): void;
+  seek(seconds: number): void;
+  install(next: any): { ok: true } | { ok: false; reload: true; why: string };
+  recordOf(part: string): Record<string, any>;
+  textInForce(): boolean;
+  page: { status(): ListedStatus };
+}
+
+/** What the Core hands whoever makes a run. */
+export interface RunOptions {
+  requestFrame: (callback: (ms: number) => void) => unknown;
+  onFrame: (snapshot: { status: ListedStatus }) => void;
+  onCommit: (commit: { part: string; to: string; value: unknown }) => void;
+  onStage: (refusals: Array<{ code: string; severity: "error" | "warning"; message: string; fix?: string }>) => void;
+  onProblem: (message: string) => void;
+  run?: { inputs: any[]; seed: number };
+}
+
 /** What of a run's status (kit/page's `page.status()`) is listed; each row is the run's or the page's diagnostic. */
 export interface ListedStatus {
   diagnostics?: readonly any[];
