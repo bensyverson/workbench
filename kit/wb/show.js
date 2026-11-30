@@ -4,8 +4,8 @@
 
 import { packageReference } from "../package/index.js";
 import { loadPreset } from "../page/host/load.js";
-import { familyPorts } from "../compose/members.js";
-import { isPagePart } from "../compose/page.js";
+import { familyPorts } from "../workbench/members.js";
+import { isPagePart } from "../workbench/index.js";
 import { open } from "./open.js";
 import { openPackage } from "./target.js";
 import { loadDiagnostic } from "./diagnostic.js";

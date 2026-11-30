@@ -75,16 +75,16 @@ export async function stillPackages(lensClock) {
 }
 
 /** A glue of the lens and the camera, both views shown. `clock` is the glue's `.clock(…)` call as text ("" for none). */
-export const stillGlue = (clock = '.clock("none")') => `import { compose, page, split } from "kit/compose";
+export const stillGlue = (clock = '.clock("none")') => `import { workbench, page } from "kit/workbench";
 import { lens } from "lens";
 import { camera } from "camera";
 export default () => {
   const l = lens("l");
   const c = camera("c");
-  return compose("still").part(l).part(c)
+  return workbench("still").part(l).part(c)
     .wire(page.out.focal, l.in.focal)
     .wire(l.out.focal, c.in.focal)
     ${clock}
-    .show(split("row", [1, 1], l.view.bench, c.view.finder));
+    .show({ dir: "row", items: [{ share: 1, cell: l.view.bench }, { share: 1, cell: c.view.finder }] });
 };
 `;

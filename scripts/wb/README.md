@@ -51,7 +51,7 @@ played    <package>/<example>: 4 s, seed 0, no inputs
 checked <package>: <count> error; no input was sent
 ```
 
-`check` exits 1 for any finding, a target that does not build included; `show` exits 4 for one that does not build, after printing what loaded. A package with no runtime is built and not played (`no runtime: not played`); a composing file that imports one is still refused by the loader (kit/page/host's `load.js`). `check` takes `--for`, `--seed`, `--json` and `--wall-guard`; `show` takes `--json` and `--wall-guard`. No other verb is built yet. Exit codes of `run`: 0 played with no error; 1 an error was found; 2 bad invocation, or a part or output there is not; 3 the wall guard fired; 4 the glue cannot be read or does not build; 5 `wb` itself failed.
+`check` exits 1 for any finding, a target that does not build included; `show` exits 4 for one that does not build, after printing what loaded. A package with no runtime is built and not played (`no runtime: not played`); a composing file with a part of one builds with a `LOAD` warning and is not played either (`not played <file>: package <package> has no runtime`; `run` exits 4), and one that only imports it plays. `check` takes `--for`, `--seed`, `--json` and `--wall-guard`; `show` takes `--json` and `--wall-guard`. No other verb is built yet. Exit codes of `run`: 0 played with no error; 1 an error was found; 2 bad invocation, or a part or output there is not; 3 the wall guard fired; 4 the glue cannot be read or does not build; 5 `wb` itself failed.
 
 | File | Holds |
 |---|---|

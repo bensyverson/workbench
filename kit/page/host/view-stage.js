@@ -14,7 +14,7 @@ import { stackStyle, labelOf, frameSlotStyle, splitCellStyle, flipVars } from ".
 // defines <wb-view>, the kit's shell element, which a view that declares `render` is mounted in
 import "../../view/shell.js";
 
-/** @typedef {import("../../compose/layout.js").ViewLeaf} ViewLeaf */
+/** @typedef {import("../../workbench/types.js").ViewLeaf} ViewLeaf */
 
 /**
  * @param {{
@@ -124,7 +124,8 @@ export function createViewStage(o) {
       return h("div", { class: "view-tabs" }, h("div", { class: "view-tabbar", role: "tablist" }, buttons), panes);
     }
     // a stack: one box, the bottom view's frame; every other view over it, placed when the stack is planned
-    const layers = node.items.map((/** @type {any} */ item, /** @type {number} */ i) => h("div", { class: i === 0 ? "view-layer bottom" : "view-layer" }, render(item, true)));
+    // `data-hits` is the composed record's word for what the view takes of the pointer, which host.css acts on
+    const layers = node.items.map((/** @type {any} */ item, /** @type {number} */ i) => h("div", { class: i === 0 ? "view-layer bottom" : "view-layer", "data-hits": item.hits }, render(item, true)));
     const stackBox = h("div", { class: "view-stack" }, layers);
     stacks.push({ node, box: stackBox, layers, records: null });
     return h("div", { class: "view-fit" }, stackBox);

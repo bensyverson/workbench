@@ -11,7 +11,7 @@
 // A wb-control (the view contract, project/2026-11-29-view-contract-draft.md; issue 0LzVlH) reaches only its own
 // part's Controls: the name must be one its part's UI declares, and a shared one (not keyed, no `to`) must have a wire
 // that carries it to that part. Which those are is the composed record's to say (`viewControls`, computed once by
-// kit/compose's view-controls.js), and this module looks the name up there (`reach`) and derives the answer from no wire and no UI. After the lookup it still requires the page to have the Control (`controls()`, built from the composed wires and the host's UI): a second gate, never a looser one.
+// kit/workbench's view-controls.js), and this module looks the name up there (`reach`) and derives the answer from no wire and no UI. After the lookup it still requires the page to have the Control (`controls()`, built from the composed wires and the host's UI): a second gate, never a looser one.
 //
 // `judge` answers what `handle` would refuse, with no effect (issue wBZMvp): the render check asks it for every event
 // a view's markup can send. The two are built from the same pieces, in the same order (`controlEvent`, `thrown`,
@@ -29,7 +29,7 @@ export const ELEMENT_EVENTS = Object.freeze(["wb-control", "wb-param", "wb-edit"
 /**
  * @typedef {{
  *   controls: () => Array<{ name: string }>,
- *   reach: (part: string, view?: string) => import("../../compose/view-controls.js").Reach | null,
+ *   reach: (part: string, view?: string) => import("../../workbench/view-controls.js").Reach | null,
  *   control: (name: string, record: Record<string, unknown>, event: { phase?: "preview" | "commit", timeStamp?: number }) => Array<{ code: string, message: string }>,
  *   controlProblem?: (name: string, record: Record<string, unknown>, event: { phase?: "preview" | "commit" }) => Error | null,
  *   setParam: (part: string, name: string, value: any) => Array<{ code: string, message: string }>,
@@ -159,7 +159,7 @@ export function createElementEvents(s) {
     }
     const control = reach[name];
     if (typeof control === "string") return { control };
-    return { refusal: no("N013", `${sent} for the Control ${name}, which its part's UI declares, and no wire carries it to ${part}: ${has}, and a view plays one of them only once the glue wires it from the page to its own part`, `wire it in the glue: .wire(page.out.${name}, <${part}>.in.${name})`) };
+    return { refusal: no("N013", `${sent} for the Control ${name}, which its part's UI declares, and no wire carries it to ${part}: ${has}, and a view plays one of them only once the workbench wires it from the page to its own part`, `wire it in the workbench file: .wire(page.out.${name}, <${part}>.in.${name})`) };
   }
 
   /**

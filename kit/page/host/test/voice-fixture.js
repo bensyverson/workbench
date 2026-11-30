@@ -76,13 +76,13 @@ export async function voicePackage() {
  * as text (default: the shared depth goes to `a` only).
  * @param {string[]} [wires]
  */
-export const duoGlue = (wires = [".wire(page.out.depth, a.in.depth)"]) => `import { compose, page, split } from "kit/compose";
+export const duoGlue = (wires = [".wire(page.out.depth, a.in.depth)"]) => `import { workbench, page } from "kit/workbench";
 import { voice } from "voice";
 export default () => {
   const a = voice("a").param("cutoff", { value: 440, min: 20, max: 2000 });
   const b = voice("b").param("cutoff", { value: 880, min: 20, max: 2000 });
-  return compose("duo").part(a).part(b)
+  return workbench("duo").part(a).part(b)
     ${wires.join("\n    ")}
-    .show(split("row", [1, 1], a.view.face, b.view.face));
+    .show({ dir: "row", items: [{ share: 1, cell: a.view.face }, { share: 1, cell: b.view.face }] });
 };
 `;

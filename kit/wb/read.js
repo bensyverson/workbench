@@ -2,7 +2,7 @@
 // a value output's value then. What may be asked is judged here, before the play.
 
 import { parseQ, qText, toNumber } from "../define/rational.js";
-import { isPagePart } from "../compose/page.js";
+import { isPagePart } from "../workbench/index.js";
 
 /** What cannot be asked of this target: the face answers `bad_request` with the remedy. */
 export class BadRequest extends Error {

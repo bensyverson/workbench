@@ -1,4 +1,4 @@
-import { compose, page, split, stack } from "kit/compose";
+import { workbench, page } from "kit/workbench";
 import { site } from "site";
 import { rover } from "rover";
 import { tally } from "tally";
@@ -25,15 +25,18 @@ export default () => {
     .start({ at: [20, 50] });
   const log = tally("log").title("Survey");
 
-  return compose("survey")
+  return workbench("survey")
     .part(ground)
     .part(scout)
     .part(log)
     .wire(page.out.drive, scout.in.drive)
-    .frame(scout.frame.d, ground.frame.m, { scale: 1, offset: [0, 0] })
-    .frame(log.frame.c, ground.frame.m, { scale: 1, offset: [2, 2] })
+    .edge(scout.frame.d, ground.frame.m, { scale: 1, offset: [0, 0] })
+    .edge(log.frame.c, ground.frame.m, { scale: 1, offset: [2, 2] })
     .wire(scout.out.at, ground.in.probe)
     .wire(ground.out.taken, log.in.mark, { rename: { worth: "points" } })
     .wire(ground.out.left, log.in.left)
-    .show(split("row", [3, 1], stack(ground.view.ground, scout.view.rover, log.view.plate), "controls"));
+    .show({ dir: "row", items: [
+      { share: 3, cell: { stack: [ground.view.ground, scout.view.rover, log.view.plate] } },
+      { share: 1, cell: "controls" },
+    ] });
 };

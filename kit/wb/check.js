@@ -14,7 +14,7 @@ import { loadDiagnostic, diagnostic } from "./diagnostic.js";
  * `tests.passed` is null when the tests were not run.
  * @typedef {{ name: string, runtime: boolean, examples: number, refusals: number, tests: { declared: number, passed: number | null } }} PackageSummary
  */
-/** @typedef {{ of: string, played: import("./play.js").Report["played"], parts: import("./play.js").PartState[], views: import("./views.js").ViewState[] }} Played */
+/** @typedef {{ of: string, played: import("./play.js").Report["played"], unrunnable?: string[], parts: import("./play.js").PartState[], views: import("./views.js").ViewState[] }} Played */
 /**
  * `cut`: the wall guard fired, so not everything was run.
  * @typedef {{ target: string, packages: PackageSummary[], plays: Played[], diagnostics: Found[], cut: boolean }} CheckReport
@@ -76,7 +76,7 @@ export async function check(source, options, env) {
   const played = async (of, what, example) => {
     const r = await play(what, { seconds: options.seconds, seed: options.seed, expired, uncaught: options.uncaught }, env);
     say(r.diagnostics, example);
-    report.plays.push({ of, played: r.played, parts: r.parts, views: r.views });
+    report.plays.push({ of, played: r.played, ...(r.unrunnable ? { unrunnable: r.unrunnable } : {}), parts: r.parts, views: r.views });
     if (r.played?.cut === "wall_guard") report.cut = true;
   };
 

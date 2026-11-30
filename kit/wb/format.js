@@ -24,6 +24,7 @@ export const errorRows = (f) => `wb: ${f.error.code}: ${f.error.message}\nremedy
  * @param {Report} report @returns {Envelope}
  */
 export function envelope(report) {
+  if (report.played === null && report.unrunnable) return failure("does_not_build", `${report.target} cannot be played: ${noRuntime(report.unrunnable)}`, "name a runtime module in the manifest's entry.runtime, or check it instead", report);
   if (report.played === null) return failure("does_not_build", `${report.target} does not build, so nothing was played`, "fix the diagnostics listed, then run it again", report);
   if (report.played.cut === "wall_guard") return failure("wall_guard", `the play of ${report.target} reached its wall-clock guard`, "raise --wall-guard <seconds>, or play less with --for <seconds>", report);
   return { ok: true, result: report, warnings: [] };
@@ -39,12 +40,15 @@ export function exitOf(report) {
 /** @param {number} n @param {string} word */
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+/** Why a target that built was not played. @param {string[]} packages */
+export const noRuntime = (packages) => `package ${packages.join(", ")} has no runtime`;
+
 /** The last row, which always says what was played. @param {Report} report */
 function lastRow(report) {
   const errors = report.diagnostics.filter((d) => d.severity === "error").length;
   const warnings = report.diagnostics.length - errors;
   const p = report.played;
-  if (p === null) return `not played: the workbench did not build (${count(errors, "error")})`;
+  if (p === null) return report.unrunnable ? `not played: ${noRuntime(report.unrunnable)}` : `not played: the workbench did not build (${count(errors, "error")})`;
   const short = p.cut === "wall_guard" ? " (cut by the wall guard)" : p.cut === "halted" ? " (the page halted)" : "";
   const time = p.seconds === null ? `the instant at 0 (the clock is "none")` : `${+p.seconds.toFixed(3)} s${p.cut ? ` of ${p.of} s` : ""}`;
   const unrun = report.views.filter((v) => !v.checked).length;

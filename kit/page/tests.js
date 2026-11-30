@@ -109,7 +109,7 @@ async function runOne(loaded, t, { importModule, buildOptions, pause }) {
   try { mod = await importModule(t.example); } catch (e) { return cantRun(`${t.example} failed to import: ${messageOf(e)}`); }
   const preset = examplePreset(loaded.name, mod?.default, buildOptions?.(t.example, mod) ?? {}, { wirePage: false });
   const bad = preset.diagnostics.filter((d) => d.severity !== "warning");
-  if (!preset.composition || bad.length) return cantRun(`its example ${t.example} does not build alone: ${bad.map((d) => `${d.code} ${d.message}`).join("; ")}`);
+  if (!preset.composed || bad.length) return cantRun(`its example ${t.example} does not build alone: ${bad.map((d) => `${d.code} ${d.message}`).join("; ")}`);
   /** @type {any} */
   let composed, run;
   /** @type {string} */
@@ -117,7 +117,7 @@ async function runOne(loaded, t, { importModule, buildOptions, pause }) {
   const packages = [{ name: loaded.name, content: loaded.content }];
   const taps = [];
   try {
-    composed = preset.composition.build({ packages: [loaded], runtimes: [loaded.runtime] });
+    composed = preset.composed;
     part = composed.parts.find((/** @type {any} */ p) => p.dialect === loaded.name)?.name ?? "";
     for (const e of t.expect) if (e.events !== undefined) taps.push(`${part}.out.${e.events}`);
     const state = loaded.dialect?.stateTypeFor?.(composed.parts.find((/** @type {any} */ p) => p.name === part)?.record ?? {});

@@ -1,5 +1,5 @@
 // @ts-nocheck: the fixture Grammar is built at run time, so its builder chains are untyped.
-// A package's example run alone (leaf dXp5WO): examplePreset composes one example as a one-part composition shown on
+// A package's example run alone (leaf dXp5WO): examplePreset makes one example a one-part workbench shown on
 // the page, built through kit/define's run so build-time reads of `$` are answered and recorded, and gives the
 // rebuild kit/run calls when such a param changes. And sweepRuns, a `runs` tile's fresh runs, read through the UI's
 // compiled Kernels. The page host used to call the example with `{}` and the tile's function itself.
@@ -25,12 +25,11 @@ const buildTime = (/** @type {any} */ $) => g("box").param("n", { value: 3, min:
 const runTime = (/** @type {any} */ $) => g("box").param("speed", { value: 1, min: 0, max: 4 }).size(4).k("() => $.speed");
 
 /** @param {any} p */
-const built = (p) => p.composition.build({ runtimes: [W.runtime] });
+const built = (p) => p.composed;
 
 test("an example that reads $ only in lambdas composes alone: one part, shown, no diagnostics", () => {
   const p = examplePreset("w", runTime);
   assert.deepEqual(p.diagnostics, []);
-  assert.deepEqual(p.composition.check({ runtimes: [W.runtime] }), []);
   const composed = built(p);
   assert.deepEqual(composed.parts.map((/** @type {any} */ x) => x.name), ["box"]);
   assert.equal(composed.show, "box");
@@ -55,11 +54,11 @@ test("an example that reads $ at build time is built at the declared values, and
 
 test("an example that does not build is its B diagnostics; one that is not ($) => chain is H005; neither composes", () => {
   const bad = examplePreset("w", (/** @type {any} */ $) => g("box").size($.missing));
-  assert.equal(bad.composition, null);
+  assert.equal(bad.composed, null);
   assert.deepEqual(bad.diagnostics.map((/** @type {any} */ d) => d.code), ["B003"]);
   for (const fn of [42, () => 7, () => { throw new Error("boom"); }]) {
     const p = examplePreset("w", /** @type {any} */ (fn));
-    assert.equal(p.composition, null);
+    assert.equal(p.composed, null);
     assert.deepEqual(p.diagnostics.map((/** @type {any} */ d) => d.code), ["H005"]);
   }
   assert.match(examplePreset("w", () => { throw new Error("boom"); }).diagnostics[0].message, /boom/);

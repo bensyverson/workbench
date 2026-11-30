@@ -29,7 +29,7 @@ async function mk(build, text = TEXT) {
   } });
   const rt = defineRuntime(synthG, { clock: () => ({ tick: 1 / 60 }), init: () => ({ voices: 0, ops: [] }), step: (s) => s, events: { in: Object.fromEntries(Object.keys(SYNTH_INPUTS).map((n) => [n, 8])) } });
   const preset = examplePreset("synth", await fromText(text), {}, { ui });
-  const composed = preset.composition.build({ runtimes: [rt] });
+  const { composed } = preset;
   const f = frames();
   const run = build === "none" ? {} : { run: { build: build === "preset" ? preset.build : build } };
   const pg = createPage({ composed, runtimes: [rt], packages: [{ name: "synth", ui }], requestFrame: f.requestFrame, texts: { s: text }, textFile: textFile(text), ...run });

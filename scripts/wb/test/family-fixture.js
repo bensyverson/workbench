@@ -6,14 +6,14 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { hashText, MANIFEST_PATH } from "../../../kit/package/index.js";
 
-export const GLUE = `import { compose } from "kit/compose";
+export const GLUE = `import { workbench } from "kit/workbench";
 import { bell } from "bell";
 import { ringer } from "ringer";
 
 export default () => {
   const low = bell("low").voice("soft");
   const peal = ringer("peal").instrument(low).hit({ play: low.in.note, pitch: 60 }).hit({ play: low.in.note, pitch: 67 });
-  return compose("chime").part(low).part(peal).wireEach(peal.out.play);
+  return workbench("chime").part(low).part(peal).wireEach(peal.out.play).show(peal);
 };
 `;
 

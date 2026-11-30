@@ -78,7 +78,7 @@ function fileOf(d, roots, loaded) {
  */
 export function loadDiagnostic(d, roots, loaded) {
   const file = fileOf(d, roots, loaded);
-  // compose's own printed form says more than a row, so it is kept, with the file it opens with renamed alike
+  // the workbench check's printed form says more than a row, so it is kept, with the file it opens with renamed alike
   const composed = d.source === "composition" && file !== undefined && d.text.startsWith(`${d.file}:`);
   return diagnostic({ code: d.code, severity: d.severity, source: d.source, message: d.message, fix: d.fix, file, line: d.line }, composed ? `${file}${d.text.slice(String(d.file).length)}` : undefined);
 }

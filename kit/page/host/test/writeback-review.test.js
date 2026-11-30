@@ -6,7 +6,7 @@ import { loadPreset, loadWorkbench, reloadText } from "../load.js";
 import { textFileOf, listedFile } from "../text-file.js";
 import { writeBack } from "../../writeback.js";
 import { env, errors } from "./examples-fixture.js";
-import { compose } from "../../../compose/index.js";
+import { workbench } from "../../../workbench/index.js";
 import { routerPackage, routerWorkbench, ROUTER_GLUE } from "./holders-fixture.js";
 
 const recordOf = (w, part) => w.composed.parts.find((p) => p.name === part).record;
@@ -77,28 +77,28 @@ import { bell } from "bell"; const makeLow = () => bell("low").size(3);
   assert.equal(writeBack(again.source, recordOf(again, "low"), "arg.low.size:0", 8, textFileOf(again)).text, glue.replace(".size(3)", ".size(8)"));
 });
 
-// WebKit drops the frame of a concise arrow's last call (`() => compose("a")….show(x)`), so glueSite names the frame
-// that called the glue: the host's own load.js (seen in jsc, the frames being callGlue's caller)
+// WebKit drops the frame of a concise arrow's last call (`() => workbench("a")….show(x)`), so a diagnostic may name the
+// frame that called the file: the host's own load.js
 test("a composition diagnostic whose file is no module of the workbench is listed on the text", () => {
   const loaded = { packages: [], program: { kind: "glue", path: "workbench.js" }, sourceName: "workbench.js", textUrls: new Set() };
   assert.equal(listedFile(loaded, "http://localhost:8000/kit/page/host/load.js"), "workbench.js");
 });
 
-// the same placing, made to happen here: the glue's calls are made by a function of this file, no module of the workbench
+// the same placing, made to happen here: the file's calls are made by a function of this file, no module of the workbench
 test("and with no line, which is that other file's too; a call of the text's keeps its line", async () => {
   const packages = await routerWorkbench();
   const first = await loadWorkbench({ packages, glue: { path: "workbench.js", text: ROUTER_GLUE } }, env);
   const { bell } = await import(/** @type {string} */ (first.packages.find((p) => p.name === "bell").urls.get("bell.grammar.js")));
-  const stubbed = { ...env, importUrl: (url) => (url.startsWith("data:") && Buffer.from(url.split(",")[1], "base64").toString().includes("stubbed glue") ? { default: () => compose("band").part(bell("low").size(3)).part(bell("low").size(4)) } : env.importUrl(url)) };
-  const w = await loadWorkbench({ packages, glue: { path: "workbench.js", text: 'import { compose } from "kit/compose"; // stubbed glue\nexport default () => compose("band");\n' } }, stubbed);
-  const found = w.diagnostics.find((d) => d.code === "S101");
+  const stubbed = { ...env, importUrl: (url) => (url.startsWith("data:") && Buffer.from(url.split(",")[1], "base64").toString().includes("stubbed glue") ? { default: () => workbench("band").part(bell("low").size(3)).part(bell("low").size(4)) } : env.importUrl(url)) };
+  const w = await loadWorkbench({ packages, glue: { path: "workbench.js", text: 'import { workbench } from "kit/workbench"; // stubbed glue\nexport default () => workbench("band");\n' } }, stubbed);
+  const found = w.diagnostics.find((d) => d.code === "B002");
   assert.equal(found.file, "workbench.js");
   assert.equal(found.line, undefined);
-  assert.match(found.text, /^workbench\.js: S101 /);
+  assert.match(found.text, /^workbench\.js: B002 /);
 
   const own = await loadWorkbench({ packages, glue: { path: "workbench.js", text: edit(ROUTER_GLUE, 'bell("high")', 'bell("low")') } }, env);
-  const kept = own.diagnostics.find((d) => d.code === "S101");
+  const kept = own.diagnostics.find((d) => d.code === "B002");
   assert.equal(kept.file, "workbench.js");
-  assert.match(kept.text, /^workbench\.js:\d+: S101 /);
+  assert.match(kept.text, /^workbench\.js:\d+: B002 /);
   assert.equal(typeof kept.line, "number");
 });

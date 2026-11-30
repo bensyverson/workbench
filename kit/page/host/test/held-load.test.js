@@ -53,11 +53,11 @@ test("a router that holds a bell and a drum loads alone and runs; the held Progr
 test("a layout that holds two typefaces loads alone and runs", async () => {
   const w = await layoutAlone();
   assert.deepEqual(w.diagnostics, []);
-  assert.deepEqual(w.composed.parts.map((p) => p.name), ["page"]);
+  assert.deepEqual(w.composed.parts.map((p) => p.name), ["sheet"]);
   const { s, f } = mount(w);
   s.start();
   play(f, 500);
-  assert.equal(s.page.run.state("page").height, 8, "each face's height is the input's default: nothing is composed");
+  assert.equal(s.page.run.state("sheet").height, 8, "each face's height is the input's default: nothing is composed");
 });
 
 test("a held Program's error is at its own line, and the holder is not built", async () => {
@@ -85,7 +85,7 @@ test("a file that throws as it runs (a misspelled part) is H005 at the line that
 });
 
 test("a Program opened and never handed over is refused at its own line", async () => {
-  const text = edit(LAYOUT_EXAMPLE, 'export default () => layout("page")', 'export default () => (face("spare"), layout("page"))');
+  const text = edit(LAYOUT_EXAMPLE, 'export default () => layout("sheet")', 'export default () => (face("spare"), layout("sheet"))');
   const w = await layoutAlone(text);
   assert.equal(w.composed, null);
   assert.deepEqual(found(w), [["B020", "error", lineOf(text, 'face("spare")')]]);
@@ -211,7 +211,7 @@ test("a router and the instruments it holds compose: an uncovered member is a wa
 });
 
 test(".wireEach covers every member of the composing file's family", async () => {
-  const w = await band(edit(edit(ROUTER_GLUE, "\n    .wire(desk.out.send.high.ring, high.in.ring);", ";"), ".wire(desk.out.send.low.ring, low.in.ring)", ".wireEach(desk.out.send)"));
+  const w = await band(edit(edit(ROUTER_GLUE, "\n    .wire(desk.out.send.high.ring, high.in.ring)", ""), ".wire(desk.out.send.low.ring, low.in.ring)", ".wireEach(desk.out.send)"));
   assert.deepEqual(w.diagnostics, []);
   assert.deepEqual(w.composed.wires.map((x) => x.to), ["low.in.ring", "high.in.ring", "feet.in.hit"]);
 });
@@ -219,12 +219,12 @@ test(".wireEach covers every member of the composing file's family", async () =>
 test("a layout and its typefaces wired member by member compose and run", async () => {
   const w = await book();
   assert.deepEqual(w.diagnostics, []);
-  assert.deepEqual(w.composed.wires.map((x) => x.to), ["page.in.height.serif", "page.in.height.sans", "page.in.glyphs.serif"]);
+  assert.deepEqual(w.composed.wires.map((x) => x.to), ["sheet.in.height.serif", "sheet.in.height.sans", "sheet.in.glyphs.serif"]);
   const { s, f } = mount(w);
   s.start();
   play(f, 600);
-  assert.equal(s.page.run.state("page").height, 11);
-  assert.ok(s.page.run.state("page").set > 0);
+  assert.equal(s.page.run.state("sheet").height, 11);
+  assert.ok(s.page.run.state("sheet").set > 0);
 });
 
 test("a held part's error in a composing file is at its own line, once", async () => {

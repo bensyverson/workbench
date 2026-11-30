@@ -1,5 +1,11 @@
 # Lens Bench trial: a whole workbench on today's kit
 
+> **Frozen 2026-11-30** (leaf `KqqQ6G`): the page's host loads a workbench file (`kit/workbench`) and no `compose()` glue, and a preset refuses an example whose Program's name is not an identifier (`double-gauss`). Its legs have run, and its view and render modes load a leg's glue and examples through the host, so what the block below says of them staying live no longer holds. Its records (`runs/`) are untouched.
+>
+> - **Last commit at which its tests passed:** `05e993b`. To run it again, or to recheck a record: `git checkout 05e993b`, then `npm test` (or `node --test scripts/lens-trial/test/*.test.js`).
+> - **Removed:** `test/render.test.js`, `test/view.test.js` and `test/setup.test.js` (each runs the live kit or copies its documents). `test/paraxial.test.js` and `test/metrics.test.js` stay. `checker/env.js` names kit/workbench's URL in place of kit/compose's, so that it still type-checks.
+> - The checker, `run.sh`, the briefs, docs and fixtures are left as they were, untested. The text below describes the harness as it was.
+
 > **First mode frozen 2026-11-29** by [the view-is-the-web deletion plan](../../project/2026-11-29-view-is-the-web-deletion-plan.md): the original `draw` mode (a Draw stage; `fixtures/leg`) is frozen. The `view` and `render` modes stay live, and `node scripts/lens-trial/check.js --mode render <run>` still rechecks a render record. All records (`runs/`) are untouched.
 >
 > - **Last commit at which the draw mode's tests passed:** `de27674a564442762601535e0c4b15dead7d7158` (the whole suite green, 4,013 tests). To run it again: `git checkout de27674a564442762601535e0c4b15dead7d7158`, then `npm test`.

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
-import { open, play, format, exitOf, envelope, packagesOf } from "../index.js";
+import { open, play, format, exitOf, envelope, packagesOf, check, formatCheck, checkExit } from "../index.js";
 import { ENV } from "../../../scripts/wb/env.js";
 import { readPackageDir } from "../../../scripts/pkg/dir.js";
 import { duo, edit, GLUE, SECOND_PUSH } from "../../../scripts/wb/test/fixture.js";
@@ -21,7 +21,7 @@ const NOT_RUN = ["lead.view.face", "lead.view.patch", "seq.view.roll"].map((addr
 
 test("packagesOf names the package folders a glue imports, and nothing else it imports", () => {
   assert.deepEqual(packagesOf(GLUE), ["voice", "keys"]);
-  assert.deepEqual(packagesOf(`import "./a.js"; import "../b.js"; import "/c.js"; import { compose } from "kit/compose"; import "d"; import "d";`), ["d"]);
+  assert.deepEqual(packagesOf(`import "./a.js"; import "../b.js"; import "/c.js"; import { workbench } from "kit/workbench"; import "d"; import "d";`), ["d"]);
 });
 
 test("a clean composition plays 4 s: every part runs, and the element views are listed as not run", async () => {
@@ -124,7 +124,7 @@ test("a composition that does not build is not played, and each file is named un
   assert.equal(r.played, null);
   assert.deepEqual(r.parts, []);
   assert.equal(exitOf(r), 4);
-  assert.match(format(r), /^duo\.js:\d+: S\d{3} /);
+  assert.match(format(r), /^duo\.js:\d+: B003 /);
   assert.match(format(r), /\nnot played: the workbench did not build \(1 error\)\n$/);
 });
 
@@ -143,7 +143,7 @@ test("a message holds no module URL", async () => {
 
 test("a composition with no clock has no seconds: its instant at 0 is what is played", async () => {
   const demand = (/** @type {string} */ path) => [path, /clock: \(\) => \(\{ tick: 1 \/ \d+ \}\),/, "clock: () => ({ demand: true }),"];
-  const source = await duo({ glue: GLUE.replace('compose("duo")', 'compose("duo").clock("none")') });
+  const source = await duo({ glue: GLUE.replace('workbench("duo")', 'workbench("duo").clock("none")') });
   for (const [name, path] of [["keys", "keys.runtime.js"], ["voice", "voice.runtime.js"]]) {
     const [, pattern, to] = demand(path);
     const from = /** @type {RegExp} */ (pattern).exec(String(source.packages[/** @type {"keys"} */ (name)][path]));
@@ -198,4 +198,32 @@ test("what the face heard thrown outside the run is an error, as the page lists 
   const r = await report({}, { seconds: 0.5, uncaught: () => heard });
   assert.deepEqual(r.diagnostics.map((d) => [d.code, d.source, d.message]), [["LOAD", "page", "unhandled: async boom"], ["LOAD", "page", "late boom at <module>"]]);
   assert.equal(exitOf(r), 1);
+});
+
+/** A duo whose voice package has no runtime. */
+async function mute() {
+  const source = await duo();
+  const files = { ...source.packages.voice };
+  const manifest = JSON.parse(String(files["wb-package.json"]));
+  const runtime = manifest.entry.runtime;
+  delete manifest.entry.runtime;
+  delete manifest.files[runtime];
+  delete manifest.tests;
+  delete files[runtime];
+  files["wb-package.json"] = JSON.stringify(manifest);
+  return { ...source, packages: { ...source.packages, voice: files } };
+}
+
+test("BRMjlB: a composing file with a part whose package has no runtime builds with a warning, and is not played", async () => {
+  const r = await play(await open(await mute(), ENV), {}, ENV);
+  assert.deepEqual(r.diagnostics.map((d) => [d.code, d.severity]), [["LOAD", "warning"]]);
+  assert.equal(r.played, null);
+  assert.deepEqual(r.unrunnable, ["voice"]);
+  assert.match(format(r), /\nnot played: package voice has no runtime\n$/);
+  assert.equal(exitOf(r), 4);
+  assert.match(/** @type {any} */ (envelope(r)).error.message, /package voice has no runtime/);
+  const checked = await check(await mute(), {}, ENV);
+  assert.deepEqual(checked.diagnostics.filter((d) => d.severity === "error"), []);
+  assert.match(formatCheck(checked), /^not played duo\.js: package voice has no runtime$/m);
+  assert.equal(checkExit(checked), 0);
 });

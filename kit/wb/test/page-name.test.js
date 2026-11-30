@@ -1,24 +1,27 @@
-// A part a person named "page" is theirs: only the built-in page part (named so and of the page's Dialect) is left out.
+// A part named "page" is refused (S102): page.out.<control> is a word of the workbench language, so no part takes the
+// name. The built-in page part is still left out of what a host lists.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { open, play } from "../index.js";
+import { open } from "../index.js";
 import { createSession } from "../../page/host/session.js";
 import { ENV } from "../../../scripts/wb/env.js";
-import { duo, GLUE, SECOND_PUSH } from "../../../scripts/wb/test/fixture.js";
+import { duo, GLUE } from "../../../scripts/wb/test/fixture.js";
 
 const NAMED = GLUE.replace('keys("seq")', 'keys("page")')
   .replace("\n    .wire(page.out.depth, lead.in.depth)", "")
   .replace(", seq.view.roll", "");
 
-test("a part named page is played and reported like any other", async () => {
-  const r = await play(await open(await duo({ glue: NAMED, keys: [SECOND_PUSH] }), ENV), {}, ENV);
-  assert.deepEqual(r.parts.map((p) => [p.name, p.state]), [["lead", "running"], ["page", "stopped"]]);
+test("a part named page does not build, and says why at its call", async () => {
+  const { loaded } = await open(await duo({ glue: NAMED }), ENV);
+  assert.equal(loaded.composed, null);
+  const said = loaded.diagnostics.find((d) => d.code === "S102");
+  assert.match(said?.message ?? "", /'page' is the built-in page's name/);
+  assert.equal(typeof said?.line, "number");
 });
 
-test("the page host lists a part named page, and the built-in page part stays unlisted", async () => {
-  const named = await open(await duo({ glue: NAMED }), ENV);
-  const parts = (/** @type {any} */ opened) => createSession(opened.loaded, { requestFrame: () => {} }).snapshot().parts.map((/** @type {any} */ p) => p.part);
-  assert.deepEqual(parts(named), ["lead", "page"]);
-  assert.deepEqual(parts(await open(await duo(), ENV)), ["lead", "seq"]);
+test("the page host leaves the built-in page part unlisted", async () => {
+  const opened = await open(await duo(), ENV);
+  const parts = createSession(opened.loaded, { requestFrame: () => {} }).snapshot().parts.map((/** @type {any} */ p) => p.part);
+  assert.deepEqual(parts, ["lead", "seq"]);
 });

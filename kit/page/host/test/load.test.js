@@ -5,7 +5,6 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../../../../scripts/pkg/dir.js";
 import { createRun } from "../../../run/index.js";
@@ -17,11 +16,44 @@ const env = fixtureEnv;
 const root = (/** @type {string} */ p) => fileURLToPath(new URL(`../../../../${p}`, import.meta.url));
 
 const SEAMS = "scripts/seams-trial/fixtures/valid-3";
+/** The trial's composing file written as a workbench file: its own is the trial's, in the form it was run with. */
+const WALL_GNATS = `import { workbench } from "kit/workbench";
+import { bounce } from "bounce";
+import { swarm } from "swarm";
+
+// Each time a ball meets a wall, the swarm rushes to the point it touched, on a ground twice the box's size.
+export default ($) => {
+  const table = bounce("table")
+    .box({ width: 160, height: 120 })
+    .tick(1 / 30)
+    .prop("hits", { value: 0 })
+    .ball("cue", { x: 40, y: 40, vx: 55, vy: 30, r: 5 })
+    .ball("eight", { x: 120, y: 80, vx: -35, vy: -45, r: 6 })
+    .rebound((b) => { b.hits = b.hits + 1; });
+  const gnats = swarm("gnats")
+    .ground({ width: 320, height: 240 })
+    .tick(1 / 20)
+    .trait("buzz", { value: 0 })
+    .group("cloud", { count: 60, x: 160, y: 120, spread: 90, speed: 40 })
+    .steer("slow", (a, dt) => { a.vx = a.vx * (1 - 0.5 * dt); a.vy = a.vy * (1 - 0.5 * dt); })
+    .update((a, rng, dt) => {
+      if (call != null) { a.buzz = 1; }
+      a.buzz = Math.max(0, a.buzz - dt);
+    });
+
+  return workbench("wall-gnats")
+    .part(table)
+    .part(gnats)
+    .edge(table.frame.box, gnats.frame.ground, "fit")
+    .wire(table.out.wall, gnats.in.lure, { rename: { contact: "spot" }, overflow: "keepLast" })
+    .show(gnats);
+};
+`;
 
 /** The seams trial's fixture: its two packages and its glue. */
 async function wallGnats() {
   const packages = Object.fromEntries(["bounce", "swarm"].map((n) => [n, readPackageDir(root(`${SEAMS}/${n}`))]));
-  return loadWorkbench({ packages, glue: { path: "workbench.js", text: readFileSync(root(`${SEAMS}/compose/workbench.js`), "utf8") } }, env);
+  return loadWorkbench({ packages, glue: { path: "workbench.js", text: WALL_GNATS } }, env);
 }
 /** The survey with its glue's text changed. @param {(text: string) => string} change */
 async function surveyWith(change) {
@@ -59,13 +91,13 @@ test("the seams trial's bounce and swarm load and run", async () => {
   assert.deepEqual(run.diagnostics.filter((d) => d.severity === "error"), []);
 });
 
-test("a glue's rebuild builds one part again with an argument overridden (callGlue's args), a Grip's or a Control's preview (leaf UYk5XG)", async () => {
+test("a workbench file's rebuild builds one part again with an argument overridden (run's args), a Grip's or a Control's preview (leaf UYk5XG)", async () => {
   const w = await wallGnats();
   const rebuild = w.rebuild;
   assert.ok(rebuild);
   const again = rebuild("table", {}, { args: { "table.ball#0:1.x": 50 } });
   assert.deepEqual([again.balls.cue.x, again.balls.eight.x], [50, 120], "the one call overridden");
-  assert.equal(rebuild("table", {}).balls.cue.x, 40, "no override: the glue's own record");
+  assert.equal(rebuild("table", {}).balls.cue.x, 40, "no override: the file's own record");
   assert.throws(() => rebuild("table", {}, { args: { "table.ball#0:1.x": "far" } }), /did not build|B0/, "a value the Grammar refuses");
 });
 
@@ -84,20 +116,22 @@ test("a package that imports a Node built-in is refused before any of it runs", 
   assert.ok(w.diagnostics.length > 0 && w.diagnostics.every((d) => d.code === "K007"), JSON.stringify(w.diagnostics.map((d) => d.code)));
 });
 
-test("a glue that imports something else is S-free K007 and one that is not a composition says so", async () => {
+test("a workbench file that imports something else is K007 and one that makes no workbench is H005", async () => {
   const packages = surveyPackages(["site"]);
   const bad = await loadWorkbench({ packages, glue: { path: "g.js", text: 'import fs from "node:fs";\nexport default () => 1;' } }, env);
   assert.equal(bad.diagnostics[0]?.code, "K007");
-  // kit/compose's callGlue says so now (S103), not a host LOAD entry (review M4.4)
   const notOne = await loadWorkbench({ packages, glue: { path: "g.js", text: "export default () => 1;" } }, env);
-  assert.equal(notOne.diagnostics[0]?.code, "S103");
-  assert.match(notOne.diagnostics[0]?.message ?? "", /not a composition/);
+  assert.equal(notOne.diagnostics[0]?.code, "H005");
+  assert.match(notOne.diagnostics[0]?.message ?? "", /did not make its workbench/);
 });
 
-test("a glue whose build-time code reads $ is S104 at its line, not a part built with undefined (review M2)", async () => {
-  const w = await surveyWith((t) => t.replace("export default () => {", "export default ($) => {").replace(".field({ width: WIDTH, height: HEIGHT })", ".field({ width: $.wide, height: HEIGHT })"));
-  assert.deepEqual(w.diagnostics.map((d) => [d.source, d.code]), [["glue", "S104"]]);
-  assert.match(w.diagnostics[0].message, /\$\.wide/);
+test("a workbench file whose build-time code reads $ is B003 at its line, not a part built with undefined (review M2)", async () => {
+  const text = (/** @type {string} */ g) => g.replace("export default () => {", "export default ($) => {").replace(".field({ width: WIDTH, height: HEIGHT })", ".field({ width: $.wide, height: HEIGHT })");
+  const w = await surveyWith(text);
+  const found = w.diagnostics.find((d) => d.code === "B003");
+  assert.equal(found?.source, "composition", JSON.stringify(w.diagnostics));
+  assert.match(found?.message ?? "", /'wide'/);
+  assert.equal(found?.line, text(surveyGlue()).split("\n").findIndex((l) => l.includes("$.wide")) + 1);
   assert.equal(w.composed, null);
 });
 

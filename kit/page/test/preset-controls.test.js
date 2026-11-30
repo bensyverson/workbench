@@ -25,14 +25,13 @@ function part(ins, max = 120) {
 }
 
 /** @param {any} W @param {Record<string, any>} controls @param {Record<string, unknown>} [o] */
-const preset = (W, controls, o = {}) => examplePreset("p", () => W.grammar("hero"), {}, { ui: defineUI(W.grammar, { controls }), ...o });
+const preset = (W, controls, o = {}) => { defineUI(W.grammar, { controls }); return examplePreset("p", () => W.grammar("hero"), {}, o); };
 
 test("a part whose UI declares a Control on its Event input gets page.out.<control> wired to it, and a page input reaches it", () => {
   const W = part({ steer: PAD });
   const p = preset(W, { steer: FOUR });
   assert.deepEqual(p.diagnostics, []);
-  assert.deepEqual(p.composition.check({ runtimes: [W.runtime] }), []);
-  const composed = p.composition.build({ runtimes: [W.runtime] });
+  const { composed } = p;
   assert.deepEqual(composed.wires.map((w) => [w.from, w.to]), [["page.out.steer", "hero.in.steer"]]);
   const run = createRun(composed, { runtimes: [W.runtime] });
   run.input({ kind: "control", T: 0.1, part: "page", name: "steer", value: { up: false, down: false, left: false, right: true } });
@@ -43,7 +42,7 @@ test("a part whose UI declares a Control on its Event input gets page.out.<contr
 
 test("a press burst past the input's max folds, as every page wire does, and never stops the part", () => {
   const W = part({ steer: PAD }, 2);
-  const composed = preset(W, { steer: FOUR }).composition.build({ runtimes: [W.runtime] });
+  const { composed } = preset(W, { steer: FOUR });
   const run = createRun(composed, { runtimes: [W.runtime], inputs: Array.from({ length: 9 }, (_, i) => ({ kind: "control", T: 0.01 + i * 0.001, part: "page", name: "steer", value: { up: false, down: false, left: false, right: i % 2 === 0 } })) });
   run.runUntil(1);
   assert.deepEqual(run.diagnostics.map((d) => [d.code, d.severity]), [["N001", "warning"]]);
@@ -54,18 +53,18 @@ test("a part whose UI declares no Control gets nothing wired, and says nothing",
   const W = part({ other: "Event<{ n: f64 }>" });
   const p = preset(W, {});
   assert.deepEqual(p.diagnostics, []);
-  assert.deepEqual(p.composition.build({ runtimes: [W.runtime] }).wires, []);
+  assert.deepEqual(p.composed.wires, []);
 });
 
 test("two inputs of one seam are two Controls, each wired by its name", () => {
   const W = part({ one: PAD, two: PAD });
-  const built = preset(W, { one: FOUR, two: FOUR }).composition.build({ runtimes: [W.runtime] });
+  const { composed: built } = preset(W, { one: FOUR, two: FOUR });
   assert.deepEqual(built.wires.map((w) => [w.from, w.to]), [["page.out.one", "hero.in.one"], ["page.out.two", "hero.in.two"]]);
 });
 
-test("wirePage: false (what runTests uses) leaves every input unwired, with no diagnostic", () => {
+test("wirePage: false (what runTests uses) leaves every input unwired, with only the warning that nothing plays it", () => {
   const W = part({ one: PAD, two: PAD });
   const p = preset(W, { one: FOUR, two: FOUR }, { wirePage: false });
-  assert.deepEqual(p.diagnostics, []);
-  assert.deepEqual(p.composition.build({ runtimes: [W.runtime] }).wires, []);
+  assert.deepEqual(p.diagnostics.map((d) => [d.code, d.severity]), [["S120", "warning"], ["S120", "warning"]]);
+  assert.deepEqual(p.composed.wires, []);
 });

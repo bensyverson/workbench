@@ -1,5 +1,11 @@
 # Workbench trial: one task, composed in two forms
 
+> **Frozen 2026-11-30** (leaf `KqqQ6G`): the page's host loads a workbench file (`kit/workbench`) and no `compose()` glue, and a preset refuses an example whose Program's name is not an identifier (`double-gauss`). Its subject was the glue form of `compose()` against a Dialect form, which the kit's workbench language has since decided. Its records (`runs/`) are untouched.
+>
+> - **Last commit at which its tests passed:** `05e993b`. To run it again, or to recheck a record: `git checkout 05e993b`, then `npm test` (or `node --test scripts/workbench-trial/test/*.test.js`).
+> - **Removed:** all of `test/` (`check.test.js`, `record.test.js` and `setup.test.js`: each runs the live kit or makes documents from kit/compose's).
+> - The checker, `run.sh`, the briefs, docs and fixtures are left as they were, untested. The text below describes the harness as it was.
+
 The harness for the blind dogfood Ben ruled on 2026-11-29 ([the workbench-as-a-Dialect spike](../../project/2026-11-29-workbench-as-a-dialect-spike.md), Rulings 2 and 3; leaf `wPQDbH`). A blind `claude -p` agent is given three finished packages and composes them into one finished workbench. Four legs run the same task: Sonnet and Haiku, each once with today's glue (`compose()` from kit/compose) and once with the one-file workbench Program of [scripts/workbench-dialect-spike](../workbench-dialect-spike/README.md). The comparison decides whether the Definition API grows Programs as argument values, so the harness gives both forms the same task, the same rules, the same checker and the same brief, and differs only in the documents a leg reads and the module its file imports.
 
 **No leg has run yet.** This is the harness; the main thread runs the four legs and writes the findings.

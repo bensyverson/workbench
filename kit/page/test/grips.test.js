@@ -68,7 +68,7 @@ test("40c. an arg Grip logs at most one rebuild a frame, built with args; a para
 
 // the lens bench from a Program text (kit/page/fixtures/lens-program.js): a position is a list whose elements the
 // Grammar bounds, 0 to 100
-import { compose } from "../../compose/index.js";
+import { workbench, composedOf } from "../../workbench/index.js";
 import { defineUI, run, siteOf } from "../../define/index.js";
 import { createPage } from "../index.js";
 import { frames } from "../fixtures/bench.js";
@@ -92,7 +92,7 @@ async function lensText(build) {
   const record = run(fn).record;
   const packages = [{ name: "lens", ui }];
   const bp = lens.grammar("b");
-  const composed = compose("bench").part(bp).show(bp).build({ runtimes: [lens.runtime], packages });
+  const { composed } = composedOf(workbench("bench").part(bp).show(bp).build());
   composed.parts = composed.parts.map((p) => (p.name === "b" ? { ...p, record } : p));
   const f = frames();
   const own = (_part, values, more = {}) => run(fn, { values, ...(more.args ? { args: more.args } : {}) }).record;

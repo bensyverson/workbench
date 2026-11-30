@@ -40,7 +40,7 @@ test("52b. the ui-control probe (reviewer-tests-43), rewritten: a UI whose Contr
     clock: () => ({ tick: 1 / 4 }), events: { in: { ship: 8, steer: 8 } }, init: () => ({ n: 0 }), step: (s, c) => ({ n: s.n + c.inputs.ship.length + c.inputs.steer.length }),
   });
   const ui = defineUI(W.grammar, { controls: { ship: { kind: "buttons", buttons: ["fire", "thrust"] }, steer: { kind: "buttons", buttons: ["left", "right"] } } });
-  const composed = examplePreset("p", () => W.grammar("hero"), {}, { ui }).composition.build({ runtimes: [W.runtime] });
+  const { composed } = examplePreset("p", () => W.grammar("hero"));
   const run = createRun(composed, { runtimes: [W.runtime] });
   assert.doesNotThrow(() => run.input({ kind: "control", T: 0.1, part: "page", name: "ship", value: { fire: true, thrust: false } }));
   assert.doesNotThrow(() => run.input({ kind: "control", T: 0.2, part: "page", name: "steer", value: { left: true, right: false } }));

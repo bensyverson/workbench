@@ -16,7 +16,7 @@
 import { createSession } from "./session.js";
 import { renderViews, headless, checkView } from "./view-check.js";
 import { replay } from "../../run/index.js";
-import { reachOf } from "../../compose/view-controls.js";
+import { reachOf } from "../../workbench/index.js";
 import { seedRng, next } from "../../run/rng.js";
 
 /**
@@ -52,7 +52,7 @@ export function interactionKinds(loaded) {
   for (const { part, ui } of userParts(loaded)) {
     for (const [name, c] of Object.entries(/** @type {Record<string, any>} */ (ui.controls ?? {}))) {
       const what = `${part.name} wb-control ${name} (${c.kind})`;
-      // whether a view of the part may play it is the composed record's to say (kit/compose's viewControls)
+      // whether a view of the part may play it is the composed record's to say (kit/workbench's viewControls)
       const reach = reachOf(loaded.composed?.viewControls, part.name);
       const played = typeof reach?.[name] === "string";
       if (!CONTROL_KINDS.includes(c.kind)) skipped.push(`${what}: no record is generated for a ${c.kind} yet`);

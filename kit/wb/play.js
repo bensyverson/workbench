@@ -3,9 +3,10 @@
 // which views ran.
 
 import { createSession } from "../page/host/session.js";
+import { withoutRuntime } from "../page/host/load.js";
 import { RunError } from "../run/index.js";
 import { takesFrames } from "../run/clock.js";
-import { isPagePart } from "../compose/page.js";
+import { isPagePart } from "../workbench/index.js";
 import { loadDiagnostic, diagnostic } from "./diagnostic.js";
 import { watchViews } from "./views.js";
 import { placer } from "./place.js";
@@ -27,13 +28,15 @@ const FRAME_RATE = 60;
 /** @typedef {{ name: string, state: "running" | "stopped", at: string | null, code?: string }} PartState */
 
 /**
- * What a play found. `played` is null when the target did not build, so nothing ran; its `seconds` (reached) and `of`
- * (asked) are null for a workbench with no clock; `cut` says why it ended early.
+ * What a play found. `played` is null when nothing ran: the target did not build, or a part's package has no runtime
+ * (`unrunnable` names those). Its `seconds` (reached) and `of` (asked) are null for a workbench with no clock; `cut`
+ * says why it ended early.
  * @typedef {object} Report
  * @property {string} target
  * @property {{ seconds: number | null, of: number | null, seed: number, inputs: number, cut: "wall_guard" | "halted" | null } | null} played
  * @property {Diagnostic[]} diagnostics
  * @property {PartState[]} parts
+ * @property {string[]} [unrunnable]
  * @property {import("./views.js").ViewState[]} views
  * @property {import("./read.js").Read} [read]  only when something was asked to be read
  */
@@ -75,8 +78,9 @@ export async function play(opened, options, env) {
   /** @type {Report} */
   const report = { target, played: null, diagnostics, parts: [], views: [] };
   const composed = loaded.composed;
-  const runnable = composed && userParts(composed).every((p) => loaded.runtimes.some((r) => r.dialect.name === p.dialect));
-  if (!runnable) return report;
+  if (!composed) return report;
+  const missing = withoutRuntime(loaded);
+  if (missing.length) return { ...report, unrunnable: missing };
   const asked = asking(options, composed, loaded.runtimes);
   const clocked = takesFrames(composed.clock);
   if (!clocked && asked?.seconds) throw new BadRequest(`the clock is "none", so the instant at 0 is the only one, and --at ${asked.at} is not it`, "leave --at out, or give --at 0");

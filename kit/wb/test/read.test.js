@@ -129,7 +129,7 @@ test("what cannot be read is a BadRequest that lists what there is", async () =>
 });
 
 test("a composition with no clock is read at its instant at 0, and has no other", async () => {
-  const source = await duo({ glue: GLUE.replace('compose("duo")', 'compose("duo").clock("none")') });
+  const source = await duo({ glue: GLUE.replace('workbench("duo")', 'workbench("duo").clock("none")') });
   for (const [name, path, from] of /** @type {const} */ ([["keys", "keys.runtime.js", "clock: () => ({ tick: 1 / 4 }),"], ["voice", "voice.runtime.js", "clock: () => ({ tick: 1 / 30 }),"]])) {
     source.packages[name] = await edit(source.packages[name], [[path, from, "clock: () => ({ demand: true }),"]]);
   }

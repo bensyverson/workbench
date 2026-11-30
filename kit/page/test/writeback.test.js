@@ -12,7 +12,7 @@ import { createRun } from "../../run/index.js";
 import { HERE, g } from "../fixtures/synth-program.js";
 import { lens, HERE as LENS } from "../fixtures/lens-program.js";
 import { HERE as OPTIONAL } from "../fixtures/optional-arg-program.js";
-import { callGlue } from "../../compose/index.js";
+import { composedOf } from "../../workbench/index.js";
 import { SYNTH_INPUTS } from "../../define/fixtures/controls-dialects.js";
 import { dataUrl, textFile } from "./text-file.js";
 
@@ -136,7 +136,7 @@ test("49. after a release, the record built from the edited text is the last pre
   const b = await built(BODY);
   const preset = examplePreset("synth", b.fn);
   const rt = defineRuntime(g, { clock: () => ({ tick: 1 }), init: () => ({ voices: 0, ops: [] }), step: (s) => s, events: { in: Object.fromEntries(Object.keys(SYNTH_INPUTS).map((n) => [n, 8])) } });
-  const composed = preset.composition.build({ runtimes: [rt] });
+  const { composed } = preset;
   const r = createRun(composed, { runtimes: [rt] });
   r.runUntil(1);
   const preview = run(b.fn, { args: { "s.op#0:1.ratio": 4 } }).record;
@@ -151,11 +151,11 @@ test("49. after a release, the record built from the edited text is the last pre
   assert.equal(r.snapshot("s").revision, revision, "the commit's record has the preview's content key");
 });
 
-test("45. a glue helper that makes two parts holds one literal for both: either part's write-back is H011; a call of each part's own still writes", async () => {
-  const COMPOSE = new URL("../../compose/index.js", import.meta.url).href;
-  const head = `import { g } from "${LENS}";\nimport { compose } from "${COMPOSE}";\n`;
-  const helper = head + `const mk = (n) => g(n).lens({ radius: 10, at: [1, 2] });\nexport default ($) => { const a = mk("a"), b = mk("b"); return compose("w").part(a).part(b); };\n`;
-  const composed = callGlue(await programFrom(helper), "workbench.js").composition.build({ runtimes: [lens.runtime] });
+test("45. a workbench helper that makes two parts holds one literal for both: either part's write-back is H011; a call of each part's own still writes", async () => {
+  const WORKBENCH = new URL("../../workbench/index.js", import.meta.url).href;
+  const head = `import { g } from "${LENS}";\nimport { workbench } from "${WORKBENCH}";\n`;
+  const helper = head + `const mk = (n) => g(n).lens({ radius: 10, at: [1, 2] });\nexport default ($) => { const a = mk("a"), b = mk("b"); return workbench("w").part(a).part(b).show(a); };\n`;
+  const { composed } = composedOf(run(await programFrom(helper)).record);
   for (const part of ["a", "b"]) {
     const record = composed.parts.find((p) => p.name === part).record;
     const r = writeBack(helper, record, `arg.${part}.lens#0:0.radius`, 20, FILE);
@@ -164,8 +164,8 @@ test("45. a glue helper that makes two parts holds one literal for both: either 
     assert.match(r.message, /runs 2 times/);
     assert.equal(targetProblem(helper, record, `arg.${part}.lens#0:0.radius`, FILE)?.code, "H011");
   }
-  const own = head + `export default ($) => compose("w").part(g("a").lens({ radius: 10, at: [1, 2] })).part(g("b").lens({ radius: 10, at: [1, 2] }));\n`;
-  const each = callGlue(await programFrom(own), "workbench.js").composition.build({ runtimes: [lens.runtime] });
+  const own = head + `export default ($) => { const a = g("a").lens({ radius: 10, at: [1, 2] }), b = g("b").lens({ radius: 10, at: [1, 2] }); return workbench("w").part(a).part(b).show(a); };\n`;
+  const { composed: each } = composedOf(run(await programFrom(own)).record);
   const w = writeBack(own, each.parts.find((p) => p.name === "b").record, "arg.b.lens#0:0.radius", 20, FILE);
   assert.equal(w.ok, true, w.message);
   assert.ok(w.text.includes(`g("a").lens({ radius: 10,`) && w.text.includes(`g("b").lens({ radius: 20,`), w.text);

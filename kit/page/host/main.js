@@ -1,8 +1,8 @@
 // The workbench page's wiring: the URL query, the pickers, a session, its layout of views, and the panels. Thin: every
-// decision is the kit's (kit/package, kit/compose, kit/run, kit/page) or in the modules beside this one.
+// decision is the kit's (kit/package, kit/define, kit/workbench, kit/run, kit/page) or in the modules beside this one.
 
 import { h, fill } from "./dom.js";
-import { loadWorkbench, loadPreset, loadPackagesOnly, hostDiagnostic, elementModuleUrl, runLoadedTests, packagesWithTests, reloadText } from "./load.js";
+import { loadWorkbench, loadPreset, loadPackagesOnly, hostDiagnostic, elementModuleUrl, runLoadedTests, packagesWithTests, reloadText, runnable } from "./load.js";
 import { createSession } from "./session.js";
 import { createEditorPanel } from "./editor-panel.js";
 import { createInputDevices } from "./input-devices.js";
@@ -28,7 +28,7 @@ export function start({ importModule }) {
   const fresh = (/** @type {string} */ url) => fetch(url, { cache: "no-store" });
   /** @type {import("./load.js").LoadEnv} */
   const env = {
-    urls: { define: new URL("../../define/index.js", import.meta.url).href, compose: new URL("../../compose/index.js", import.meta.url).href },
+    urls: { define: new URL("../../define/index.js", import.meta.url).href, workbench: new URL("../../workbench/index.js", import.meta.url).href },
     makeUrl: (text) => URL.createObjectURL(new Blob([text], { type: "text/javascript" })),
     importUrl: importModule,
   };
@@ -71,7 +71,7 @@ export function start({ importModule }) {
     if (!opening) tests = { running: false, progress: 0, abort: null, packages: [] };
     fillTests(loaded);
     if (loaded.composed) await mount(loaded);
-    else { fill($("parts")); $("status").textContent = "did not build: see the diagnostics"; }
+    else idle("did not build: see the diagnostics");
     showDiagnostics();
   }
   const loadGlue = () => input.glue
@@ -121,11 +121,16 @@ export function start({ importModule }) {
   /** @param {string} pkg @param {string} name */
   const exampleOf = (pkg, name) => (current?.loaded.packages.find((p) => p.name === pkg)?.loaded.tests ?? []).find((/** @type {any} */ t) => t.name === name)?.example ?? null;
 
+  /** Nothing runs: no parts, and why. @param {string} why */
+  const idle = (why) => { fill($("parts")); $("status").textContent = why; };
+
   // ---- the running page ----
-  /** @param {import("./load.js").Loaded} loaded */
+  /** @param {import("./load.js").Loaded} loaded  one that built */
   async function mount(loaded) {
     const c = /** @type {Current} */ (current);
     c.devices?.stop();
+    // a part with no runtime: what ran before it is stopped, and nothing new runs
+    if (!runnable(loaded)) { c.session?.stop(); c.session = null; c.views?.destroy(); c.views = null; idle("built, not run: see the diagnostics"); return; }
     const session = createSession(loaded, {
       // a release (a Grip, a Control with to, a custom element's commit) is written back into the text: one undo step;
       // a session a remount or a reload replaced writes nothing
@@ -156,7 +161,7 @@ export function start({ importModule }) {
   /** The heading each of those has in the panes, which says nothing while a layout holds the element. */
   const HEADINGS = /** @type {Record<string, string>} */ ({ diagnostics: "diag-head", editor: "code-head" });
   /**
-   * The layout of views (kit/compose's composed `layout`), when the composition has one: each placed view's custom
+   * The layout of views (the composed record's `layout`), when the composition has one: each placed view's custom
    * element in tabs, splits and stacks (view-stage.js), in place of the part's text.
    * @param {Current} c @param {ReturnType<typeof createSession>} session
    */

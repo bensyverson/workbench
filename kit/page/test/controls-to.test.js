@@ -10,7 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createPage, examplePreset, writeBack } from "../index.js";
 import { defineUI, defineRuntime, run } from "../../define/index.js";
-import { compose } from "../../compose/index.js";
+import { workbench, composedOf } from "../../workbench/index.js";
 import { RunError } from "../../run/index.js";
 import { frames } from "../fixtures/bench.js";
 import { HERE as SYNTH, g as synthG } from "../fixtures/synth-program.js";
@@ -43,7 +43,7 @@ async function synth(more = {}) {
   const rt = defineRuntime(synthG, { clock: () => ({ tick: 1 / 60 }), init: () => ({ voices: 0, ops: [] }), step: (s, c) => ({ ...s, voices: s.voices + c.inputs.ratio.length }), events: { in: Object.fromEntries(Object.keys(SYNTH_INPUTS).map((n) => [n, 8])) } });
   const preset = examplePreset("synth", fn, {}, { ui });
   const packages = [{ name: "synth", ui }];
-  const composed = preset.composition.build({ runtimes: [rt] });
+  const { composed } = preset;
   const f = frames();
   const pg = createPage({ composed, runtimes: [rt], packages, requestFrame: f.requestFrame, texts: { s: SYNTH_TEXT }, textFile: FILE, run: { build: preset.build } });
   pg.start(); f.tick(0); f.tick(16);
@@ -115,7 +115,7 @@ async function bench(entries) {
   const record = run(fn).record;
   const packages = [{ name: "lens", ui }];
   const bp = lens.grammar("b");
-  const composed = compose("bench").part(bp).show(bp).build({ runtimes: [lens.runtime], packages });
+  const { composed } = composedOf(workbench("bench").part(bp).show(bp).build());
   composed.parts = composed.parts.map((p) => (p.name === "b" ? { ...p, record } : p));
   const f = frames();
   const build = (_part, values, more = {}) => run(fn, { values, ...(more.args ? { args: more.args } : {}) }).record;

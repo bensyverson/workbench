@@ -18,7 +18,7 @@ const BUDGET_MS = 12;
 
 /**
  * @typedef {object} SweepOptions
- * @property {any} composed  kit/compose's built record
+ * @property {any} composed  kit/workbench's composed record
  * @property {any[]} runtimes
  * @property {any[]} [packages]  kit/package's loadPackage results, as createRun takes them
  * @property {string} part  the part whose param is swept

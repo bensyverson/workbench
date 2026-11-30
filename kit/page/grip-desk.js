@@ -5,7 +5,7 @@
 // preview) come in as functions, so this block holds no run of its own.
 
 import { gripValue } from "./grips.js";
-import { isPagePart } from "../compose/page.js";
+import { isPagePart } from "../workbench/page.js";
 import { PREVIEW } from "./preview.js";
 
 /** @typedef {import("./codes.js").PageDiagnostic} PageDiagnostic */

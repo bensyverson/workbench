@@ -3,7 +3,7 @@
 // framed view (the frame its Grips are given in, no stage) and whose surfaces are Grips, with an optional keyed zoom
 // Control. Neither is a founding example. They live beside test/, since every file under a test/ folder runs as a test.
 
-import { compose, page } from "../../compose/index.js";
+import { workbench, page, composedOf } from "../../workbench/index.js";
 import { defineUI, list, struct, data, run } from "../../define/index.js";
 import { tiny } from "../../run/test/helpers.js";
 import { createPage } from "../index.js";
@@ -33,10 +33,10 @@ export function synthKit(controls = SYNTH_CONTROLS) {
   }, { clock: () => ({ frame: true }), init: () => ({ n: 0 }), step: (/** @type {any} */ s) => s, events: { in: { pads: 4, notes: 64, tempo: 4, wave: 4, mute: 4, word: 4, spare: 4 } } });
   const ui = defineUI(t.grammar, { controls });
   const p = /** @type {any} */ (t.grammar("fm"));
-  let c = compose("play").part(p);
+  let c = workbench("play").part(p);
   for (const n of Object.keys(controls)) if (n !== "spare") c = c.wire(/** @type {any} */ (page.out)[n], p.in[n]);
   const packages = [{ name: "synth", ui }];
-  const composed = c.build({ runtimes: [t.runtime], packages });
+  const { composed } = composedOf(c.show("controls").build());
   return { ...t, ui, packages, composed, runtimes: [t.runtime] };
 }
 
@@ -81,11 +81,11 @@ export function lensKit(o = {}) {
   // the board's calls are numbered across its slots in declaration order (kit/define's Ref ids): param, then surface
   const program = () => /** @type {any} */ (board.grammar("b")).param("focus", { value: 5 }).surface({ radius: 10 });
   const b = program();
-  let c = compose("bench").part(b).show(b);
+  let c = workbench("bench").part(b).show(b);
   if (o.keyed) c = c.wire(/** @type {any} */ (page.out).zoom, b.in.zoom);
   const packages = [{ name: "lens", ui: boardUI }];
   const runtimes = [board.runtime];
-  const composed = c.build({ runtimes, packages });
+  const { composed } = composedOf(c.build());
   // the board's record is run's, so a rebuild with an argument's override builds the same Program
   const built = run(program).record;
   composed.parts = composed.parts.map((/** @type {any} */ p) => (p.name === "b" ? { ...p, record: built } : p));

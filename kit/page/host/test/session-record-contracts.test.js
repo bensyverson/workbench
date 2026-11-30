@@ -18,7 +18,7 @@ import { stillPackages, stillGlue } from "./still-fixture.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
 const env = {
-  urls: { define: kit("define/index.js"), compose: kit("compose/index.js") },
+  urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
   importUrl: (url) => import(url),
 };
@@ -204,7 +204,7 @@ test("what must still install in place: an edit of a part's own record, and one 
   assert.deepEqual(arg.run.state("board").pins[0].x, 44);
   assert.equal(arg.session.texts.board, arg.text);
   // a comment above the .frame call moves its line, which the composed record keeps for diagnostics
-  const moved = await edited((t) => t.replace("    .frame(", "    // the plate, mirrored\n    .frame("));
+  const moved = await edited((t) => t.replace("    .edge(", "    // the plate, mirrored\n    .edge("));
   assert.notDeepEqual(moved.next.composed.frames.map((f) => f.line), moved.loaded.composed.frames.map((f) => f.line), "the edit moved the edge's line");
   assert.deepEqual(moved.session.install(moved.next), { ok: true });
   // a param's declared value

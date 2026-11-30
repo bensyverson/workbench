@@ -5,7 +5,7 @@
 
 import { keyCodesOf } from "../define/ui/controls.js";
 
-/** @import { PageControl } from "../compose/page.js" */
+/** @import { PageControl } from "../workbench/page.js" */
 
 /**
  * Every key target the page's Controls offer: `<control>.<button>`, `<control>[<i>]` (a trigger), `<control>.down`

@@ -15,7 +15,7 @@ function loadedWith(volume, views = true) {
     clock: () => ({ tick: 1 / 4 }), events: { in: { volume: 8 } }, init: () => ({ volume: 0 }), step: (s) => s,
   });
   const ui = defineUI(W.grammar, { controls: { volume }, ...(views ? { views: { face: { element: "p-face", module: "./face.js" } } } : {}) });
-  const composed = examplePreset("p", () => W.grammar("hero"), {}, { ui }).composition.build({ runtimes: [W.runtime], packages: [{ name: "p", dialect: W.dialect, ui }] });
+  const { composed } = examplePreset("p", () => W.grammar("hero"));
   const dialect = composed.parts.find((x) => x.name === "hero").dialect;
   return { composed, packages: [{ name: dialect, loaded: { ui } }] };
 }

@@ -8,12 +8,10 @@
 import { createPage, sweepRuns } from "../index.js";
 import { RunError } from "../../run/index.js";
 import { shownTiles, SeriesStore, numberPaths } from "./ui-eval.js";
-import { isPagePart } from "../../compose/page.js";
+import { isPagePart, stackPlan, reachOf } from "../../workbench/index.js";
 import { createElementEvents } from "./element-events.js";
 import { textFileOf } from "./text-file.js";
 import { framesFor } from "../../define/index.js";
-import { stackPlan } from "../../compose/index.js";
-import { reachOf } from "../../compose/view-controls.js";
 
 /** The phases a view's wb-grip takes: a commit is the default. */
 const GRIP_PHASES = Object.freeze(["preview", "commit", "cancel"]);
@@ -21,10 +19,10 @@ const GRIP_PHASES = Object.freeze(["preview", "commit", "cancel"]);
 /**
  * What a composed record says that a running session cannot take as an edit, by section, for telling a new text the
  * run can take from one that needs a new run. It is the whole record but what `install` hands the run or the run
- * plans again itself: each part's `record` (a rebuild input carries it), a wire's `convert` and a glue edge's `edge`
- * (planned from the records in force, kit/run's replan.js), and a glue edge's source `line`. So it holds no list of
- * what a composition is made of: a field kit/compose adds is compared, and a difference there is a new run, never an
- * edit accepted and not run (issue 43varg: the list this replaced lacked the glue's frame edges and a wire's options).
+ * plans again itself: each part's `record` (a rebuild input carries it), a wire's `convert` and a written edge's `edge`
+ * (planned from the records in force, kit/run's replan.js), and a written edge's source `line`. So it holds no list of
+ * what a composed record is made of: a field kit/workbench adds is compared, and a difference there is a new run, never an
+ * edit accepted and not run (issue 43varg: the list this replaced lacked the written frame edges and a wire's options).
  * @param {any} c @returns {Record<string, string>}
  */
 function shapeOf(c) {
@@ -76,7 +74,7 @@ export function createSession(loaded, options) {
   let flushEdits = () => {};
   /** The user parts: every part but the page. */
   const userParts = composed.parts.filter((/** @type {any} */ p) => !isPagePart(p)).map((/** @type {any} */ p) => /** @type {string} */ (p.name));
-  /** Each part's Program text now (the glue's, or the preset's example): `install` changes it. @type {Record<string, string>} */
+  /** Each part's Program text now (the workbench file's, or the preset's example): `install` changes it. @type {Record<string, string>} */
   const texts = loaded.source ? Object.fromEntries(userParts.map((/** @type {string} */ n) => [n, loaded.source])) : {};
   /** The build in force: `install` swaps in the new text's, so a preview builds the text the record came from. */
   let rebuild = loaded.rebuild;
@@ -202,7 +200,7 @@ export function createSession(loaded, options) {
   const refuse = (r) => { if (options.onStage) options.onStage([r]); else options.onProblem?.(`${r.code} ${r.message}`); };
   const elements = createElementEvents({
     controls: () => /** @type {Array<{ name: string }>} */ (page.controls()),
-    // the Controls a view may play are the composed record's to say (kit/compose's viewControls): nothing is derived here
+    // the Controls a view may play are the composed record's to say (kit/workbench's viewControls): nothing is derived here
     reach: (part, view) => reachOf(composed.viewControls, part, view),
     control, setParam,
     controlProblem: (name, record, event) => page.controlProblem(name, record, event),
@@ -345,7 +343,7 @@ export function createSession(loaded, options) {
 
   return {
     page, series, snapshot, compiledOf, recordOf,
-    /** The layout the page shows (kit/compose's composed `layout`: a glue's, or the shown part's own UI's), or null. */
+    /** The layout the page shows (the composed record's `layout`: a workbench's, or the shown part's own UI's), or null. */
     layout: composed.layout ?? null,
     /**
      * What a view's custom element is handed, frozen: `T` (the run's time, for display), the part's committed `state`,
@@ -424,7 +422,7 @@ export function createSession(loaded, options) {
       return type === "wb-grip" ? [] : elements.judge(type, detail, part, view);
     },
     /**
-     * A stack of the layout, planned for the records in force (kit/compose's stackPlan): its box and each view's
+     * A stack of the layout, planned for the records in force (kit/workbench's stackPlan): its box and each view's
      * placement in it, or the message of a plan that failed.
      * @param {any} node  a `stack` node of `layout`
      */
@@ -525,7 +523,7 @@ export function createSession(loaded, options) {
 
     /**
      * A new text of the Program put in force (load.js's `reloadText` built it): when the composed record differs only
-     * in its parts' records (`shapeOf`: the same parts, wires and their options, glue frame edges, layout, shown part
+     * in its parts' records (`shapeOf`: the same parts, wires and their options, written frame edges, layout, shown part
      * and clock), each part's rebuild is logged (built with the run's params, so the record is the last
      * preview's and the part does not restart again), a param whose declared value changed gets it as an input, and
      * the texts follow. Otherwise the run cannot take it: `{ ok: false, reload: true, why }`, and the host starts a new

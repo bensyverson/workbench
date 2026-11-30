@@ -4,7 +4,7 @@
 // committed for the host to write back. The page's own seams (its parts' UIs, the compiled records, the write problem,
 // the preview and the log) come in as functions, so this block holds no run of its own.
 
-import { PAGE, isPagePart, scopedName } from "../compose/page.js";
+import { PAGE, isPagePart, scopedName } from "../workbench/page.js";
 import { roundNumber } from "./round.js";
 import { PREVIEW } from "./preview.js";
 import { RunError, controlRangeProblem, controlSeamProblem, controlInputProblem } from "../run/index.js";
@@ -40,7 +40,7 @@ export function createControls(seams) {
    */
   const said = new Map();
   /**
-   * The part whose UI declares a page Control, and that UI: a scoped one's own part (keyed, or with `to`: kit/compose
+   * The part whose UI declares a page Control, and that UI: a scoped one's own part (keyed, or with `to`: kit/workbench
    * names it `<part>.<control>`), else the first part that declares a shared one.
    * @param {string} name @param {Record<string, any>} c
    */

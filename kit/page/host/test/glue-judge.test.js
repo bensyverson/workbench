@@ -23,11 +23,11 @@ async function glued() {
   assert.notEqual(ui, files["voice.ui.js"], "the fixture's depth Control is where this test expects it");
   const manifest = JSON.parse(String(files[MANIFEST_PATH]));
   manifest.files["voice.ui.js"] = await hashText(ui);
-  const text = `import { compose, page } from "kit/compose";
+  const text = `import { workbench, page } from "kit/workbench";
 import { voice } from "voice";
 export default () => {
   const lead = voice("lead").param("voices", { value: 2, min: 1, max: 12 }).param("cutoff", { value: 440, min: 20, max: 2000 });
-  return compose("choir").part(lead).wire(page.out.depth, lead.in.depth).show(lead);
+  return workbench("choir").part(lead).wire(page.out.depth, lead.in.depth).show(lead);
 };
 `;
   const loaded = await loadWorkbench({ packages: { voice: { ...files, "voice.ui.js": ui, [MANIFEST_PATH]: `${JSON.stringify(manifest, null, 2)}\n` } }, glue: { path: "workbench.js", text } }, env);

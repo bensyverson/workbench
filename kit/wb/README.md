@@ -7,7 +7,7 @@ The one library behind [`wb`](../../scripts/wb/README.md) in a terminal and, lat
 ```js
 import { open, play, format, exitOf, packagesOf } from "./kit/wb/index.js";
 
-// env is kit/page/host's LoadEnv: { urls: { define, compose }, makeUrl, importUrl }
+// env is kit/page/host's LoadEnv: { urls: { define, workbench }, makeUrl, importUrl }
 const names = packagesOf(glueText);                       // the package folders to read: ["voice", "keys"]
 const opened = await open({ glue: { path: "duo.js", text: glueText }, packages }, env);
 const report = await play(opened, { seconds: 4, seed: 0 }, env);
@@ -48,7 +48,7 @@ helpFor("<topic or CODE>");                                   // the text, or nu
 
 ```
 { target,
-  played: { seconds, of, seed, inputs, cut: null | "wall_guard" | "halted" } | null,   // null: it does not build
+  played: { seconds, of, seed, inputs, cut: null | "wall_guard" | "halted" } | null,   // null: it does not build, or a part has no runtime (then `unrunnable`: those packages)
   diagnostics: [{ code, severity, source, message, fix?, file?, line?, part?, port?, member?, view?, T?, text }],
   parts: [{ name, state: "running" | "stopped", at: <T> | null, code? }],              // at null: stopped at init
   views: [{ address: "<part>.view.<view>", kind: "render" | "element", checked, why? }],

@@ -1,6 +1,6 @@
 // A check's report (check.js) as rows, the --json envelope and an exit status.
 
-import { failure } from "./format.js";
+import { failure, noRuntime } from "./format.js";
 
 /** @typedef {import("./check.js").CheckReport} CheckReport */
 
@@ -17,7 +17,7 @@ function summary(p) {
 /** @param {import("./check.js").Played} play @returns {string[]} */
 function playRows(play) {
   const p = play.played;
-  if (p === null) return [`not played ${play.of}: it does not build`];
+  if (p === null) return [`not played ${play.of}: ${play.unrunnable ? noRuntime(play.unrunnable) : "it does not build"}`];
   const time = p.seconds === null ? `the instant at 0 (the clock is "none")` : `${+p.seconds.toFixed(3)} s`;
   const cut = p.cut === "wall_guard" ? " (cut by the wall guard)" : p.cut === "halted" ? " (the page halted)" : "";
   return [

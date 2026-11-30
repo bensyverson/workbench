@@ -1,8 +1,7 @@
 // `wb help <topic or CODE>`: a code's meaning, from the table of the module that says it, and the topics.
 
-import { DEFINE_CODES, UI_CODES, BUILD_CODES, UI_VIEW_CODES } from "../define/codes.js";
-import { COMPOSE_CODES } from "../compose/codes.js";
-import { LAYOUT_CODES } from "../compose/layout.js";
+import { DEFINE_CODES, HANDLE_CODES, UI_CODES, BUILD_CODES, UI_VIEW_CODES } from "../define/codes.js";
+import { WORKBENCH_CODES } from "../workbench/index.js";
 import { PACKAGE_CODES } from "../package/codes.js";
 import { LOWER_CODES } from "../lower/codes.js";
 import { PAGE_CODES, PAGE_VIEW_CODES } from "../page/codes.js";
@@ -12,8 +11,8 @@ import { PARSE_CODES } from "../parse/codes.js";
 
 /** @type {ReadonlyArray<readonly [string, Record<string, string>]>} */
 const TABLES = [
-  ["kit/define", DEFINE_CODES], ["kit/define (a UI)", UI_CODES], ["kit/define (a Program's builder)", BUILD_CODES], ["kit/define (a UI's views)", UI_VIEW_CODES],
-  ["kit/parse (a lambda's syntax)", PARSE_CODES], ["kit/lower (a lambda)", LOWER_CODES], ["kit/compose", COMPOSE_CODES], ["kit/compose (a layout)", LAYOUT_CODES], ["kit/package", PACKAGE_CODES],
+  ["kit/define", DEFINE_CODES], ["kit/define (a handle)", HANDLE_CODES], ["kit/define (a UI)", UI_CODES], ["kit/define (a Program's builder)", BUILD_CODES], ["kit/define (a UI's views)", UI_VIEW_CODES],
+  ["kit/parse (a lambda's syntax)", PARSE_CODES], ["kit/lower (a lambda)", LOWER_CODES], ["kit/workbench", WORKBENCH_CODES], ["kit/package", PACKAGE_CODES],
   ["kit/page", PAGE_CODES], ["kit/page (a view)", PAGE_VIEW_CODES], ["kit/view (the render check)", VIEW_CODES], ["kit/run", RUN_CODES],
 ];
 

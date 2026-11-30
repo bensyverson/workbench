@@ -1,14 +1,14 @@
 // @ts-nocheck: page and run objects are generated, which TypeScript cannot follow here.
 // Part-qualified Controls on the page (Ben's ruling of 2026-11-27, leaf ZNpW0f): two FM synths from one package, a
 // lead and a bass, each with keyed operator knobs (`ratio`, one per operator of its own record) and a keyed detune
-// that writes back to its own params (`to: "param.<name>"`). The glue wires each exactly as one played alone. The page
+// that writes back to its own params (`to: "param.<name>"`). The workbench wires each exactly as one played alone. The page
 // lists each instance's Controls by their page names (`<part>.<control>`), and a change to one reaches its own part
 // alone and commits to its own part's Program.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createPage } from "../index.js";
 import { defineUI, defineRuntime } from "../../define/index.js";
-import { compose, page } from "../../compose/index.js";
+import { workbench, page, composedOf } from "../../workbench/index.js";
 import { frames } from "../fixtures/bench.js";
 import { g } from "../fixtures/synth-program.js";
 import { SYNTH_INPUTS } from "../../define/fixtures/controls-dialects.js";
@@ -28,10 +28,10 @@ function duo() {
   });
   const lead = g("lead").param("level", { value: 1, min: 0, max: 2 }).op("a", { ratio: 2, level: 0.5 }).op("b", { ratio: 3, level: 1 });
   const bass = g("bass").param("level", { value: 0.5, min: 0, max: 2 }).op("c", { ratio: 0.5, level: 1 });
-  let c = compose("duo").part(lead).part(bass);
+  let c = workbench("duo").part(lead).part(bass);
   for (const p of [lead, bass]) c = c.wire(page.out.ratio, p.in.ratio).wire(page.out.volume, p.in.volume);
   const packages = [{ name: "synth", ui }];
-  const composed = c.build({ runtimes: [rt], packages });
+  const { composed } = composedOf(c.show("controls").build());
   const f = frames();
   const pg = createPage({ composed, runtimes: [rt], packages, requestFrame: f.requestFrame });
   pg.start(); f.tick(0); f.tick(16);
@@ -67,7 +67,7 @@ test("two instances of one package list each part-local Control as <part>.<contr
   const lead = g("lead").param("level", { value: 1, min: 0, max: 2 }).op("a", { ratio: 2, level: 0.5 });
   const bass = g("bass").param("level", { value: 0.5, min: 0, max: 2 }).op("c", { ratio: 0.5, level: 1 });
   const packages = [{ name: "synth", ui }];
-  const composed = compose("duo").part(lead).part(bass).build({ runtimes: [rt], packages });
+  const { composed } = composedOf(workbench("duo").part(lead).part(bass).show("controls").build());
   const f = frames();
   const pg = createPage({ composed, runtimes: [rt], packages, requestFrame: f.requestFrame });
   pg.start(); f.tick(0); f.tick(16);

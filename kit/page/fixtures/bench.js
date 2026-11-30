@@ -6,7 +6,7 @@
 // a test ticks by hand. They live beside test/, not in it, since every file under a test/ folder runs as a test.
 
 import { defineUI, list } from "../../define/index.js";
-import { compose, page, tabs } from "../../compose/index.js";
+import { workbench, page, composedOf } from "../../workbench/index.js";
 import { tiny } from "../../run/test/helpers.js";
 
 /** The walker's declared Controls: a D-pad on arrows and WASD, a fire button on X and K, and a jump on Z. */
@@ -67,11 +67,12 @@ export async function bench() {
   const seqUI = { name: "seq", ui: defineUI(Q.grammar, { controls: SEQUENCER_CONTROLS }) };
   const packages = [walkerUI, seqUI];
   const runtimes = [W.runtime, Q.runtime];
-  const composed = compose("page-bench").part(hero).part(seq)
+  const built = workbench("page-bench").part(hero).part(seq)
     .wire(page.out.pad, hero.in.pad).wire(page.out.fire, hero.in.fire)
     .wire(page.out.pattern, seq.in.pattern).wire(page.out.tempo, seq.in.tempo)
-    .show(tabs("controls", "state"))
-    .build({ runtimes, packages });
+    .show({ tabs: ["controls", "state"] })
+    .build();
+  const { composed } = composedOf(built);
   return { composed, runtimes, packages };
 }
 

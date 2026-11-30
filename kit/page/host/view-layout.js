@@ -1,5 +1,5 @@
 // A layout as the page draws it (project/2026-11-29-view-contract-draft.md, "Layout"), the parts with no DOM: a
-// stacked view's CSS from its placement (kit/compose's stackPlan), and the label a tab shows for a node.
+// stacked view's CSS from its placement (kit/workbench's stackPlan), and the label a tab shows for a node.
 
 /** A fraction as a CSS percentage, without float noise. @param {number} x */
 const pct = (x) => `${Number((x * 100).toFixed(6))}%`;
@@ -8,7 +8,7 @@ const pct = (x) => `${Number((x * 100).toFixed(6))}%`;
  * A stacked view's CSS in its stack's box: its size as a share of the box, and one transform that moves its corner to
  * its place (a translate in percent of its own size) and mirrors it on an axis its frame edge flips. In percent
  * throughout, so it holds at any box size and any device pixel ratio with nothing measured.
- * @param {import("../../compose/layout.js").Placement} p
+ * @param {import("../../workbench/stack.js").Placement} p
  * @returns {{ width: string, height: string, transform: string }}
  */
 export function stackStyle(p) {

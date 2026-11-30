@@ -77,7 +77,7 @@ describe("wb", { concurrency: true }, () => {
 
   test("a composition that does not build is exit 4: its diagnostics as rows, the error and remedy on stderr", async () => {
     const dir = await duoDir();
-    writeFileSync(join(dir, "bad.js"), `import { compose } from "kit/compose";\nimport { tuba } from "tuba";\nexport default () => compose("x").part(tuba("t"));\n`);
+    writeFileSync(join(dir, "bad.js"), `import { workbench } from "kit/workbench";\nimport { tuba } from "tuba";\nexport default () => { const t = tuba("t"); return workbench("x").part(t).show(t); };\n`);
     const r = await wb(["run", "bad.js"], dir);
     assert.equal(r.status, 4);
     assert.match(r.stdout, /there is no package folder tuba beside it/);

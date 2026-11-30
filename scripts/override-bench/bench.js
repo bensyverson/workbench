@@ -1,6 +1,6 @@
 // Times one argument-override rebuild (a Grip drag's preview: the host's `Loaded.rebuild(part, params, { args })`,
-// which is kit/define's `run(fn, { args })` for a preset and kit/compose's `callGlue(…, { args })` plus the
-// composition's build for a glue) on workbenches of different size, in Node. Usage: README.md.
+// which is kit/define's `run(fn, { args })` for a preset and for a workbench file, whose check runs in it) on
+// workbenches of different size, in Node. Usage: README.md.
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -9,9 +9,9 @@ import { loadPreset, loadWorkbench } from "../../kit/page/host/load.js";
 
 const root = (/** @type {string} */ p) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
 const kit = (/** @type {string} */ p) => new URL(`../../kit/${p}`, import.meta.url).href;
-/** The host loader's Node side: modules from data: URLs, kit/define and kit/compose by file URL. @type {import("../../kit/page/host/load.js").LoadEnv} */
+/** The host loader's Node side: modules from data: URLs, kit/define and kit/workbench by file URL. @type {import("../../kit/page/host/load.js").LoadEnv} */
 const ENV = {
-  urls: { define: kit("define/index.js"), compose: kit("compose/index.js") },
+  urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
   importUrl: (url) => import(url),
 };

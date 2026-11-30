@@ -1,5 +1,11 @@
 # Roll trial: a step sequencer's piano roll, from the kit's pages alone
 
+> **Frozen 2026-11-30** (leaf `KqqQ6G`): the page's host loads a workbench file (`kit/workbench`) and no `compose()` glue, and a preset refuses an example whose Program's name is not an identifier (`double-gauss`). Its legs have run, and a leg writes a glue. Its records (`runs/`) are untouched.
+>
+> - **Last commit at which its tests passed:** `05e993b`. To run it again, or to recheck a record: `git checkout 05e993b`, then `npm test` (or `node --test scripts/roll-trial/test/*.test.js`).
+> - **Removed:** all of `test/` (`check.test.js` and `setup.test.js`, both of the live kit).
+> - The checker, `run.sh`, the briefs, docs and fixtures are left as they were, untested. The text below describes the harness as it was.
+
 The blind dogfood that closes the view-is-the-web deletion (leaf `XEmBZJ`, part 2; [the plan](../../project/2026-11-29-view-is-the-web-deletion-plan.md)): a fresh Sonnet and a fresh Haiku each get kit/START.md, kit/API.md and the pages they link, a task, a rule set and a check script, and build a piano roll. The question is whether the pages alone let an agent show a picture, and whether any page still teaches the retired picture path. The task is not a founding example and not the Lens Bench. Shaped like [scripts/lens-trial](../lens-trial/README.md) (run.sh guards, brief, exit codes, record layout, metrics).
 
 Two legs ran on 2026-11-29 (`runs/`): [what they found](../../project/2026-11-29-piano-roll-leg-findings.md). Both check clean; the Haiku hand-in's clicks do not work in a browser, which the check cannot see. The integrator runs legs.

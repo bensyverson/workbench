@@ -7,10 +7,8 @@
 
 import { createRun, createDriver, RunError } from "../run/index.js";
 import { qText, toNumber } from "../define/rational.js";
-import { fileSiteOf } from "../define/index.js";
-import { PAGE } from "../compose/page.js";
-import { CLOCKS } from "../compose/clock.js";
-import { uiFor } from "../compose/page.js";
+import { fileSiteOf, isUI } from "../define/index.js";
+import { PAGE, CLOCKS } from "../workbench/index.js";
 import { MAX_PAGE_DIAGNOSTICS } from "./codes.js";
 import { keyMap, keyState } from "./keys.js";
 import { createGripDesk } from "./grip-desk.js";
@@ -20,7 +18,7 @@ import { PREVIEW } from "./preview.js";
 
 /** @typedef {import("./codes.js").PageDiagnostic} PageDiagnostic */
 /**
- * What createPage takes. `composed` is kit/compose's built record (its page entry's `controls`, the declared
+ * What createPage takes. `composed` is kit/workbench's composed record (its page entry's `controls`, the declared
  * Controls); `runtimes` kit/define's defineRuntime results; `packages` kit/package's loadPackage results (the content
  * keys kit/run gives the parts, and each part's UI, whose Grips the page lists); `requestFrame(callback)` asks for one
  * display frame, calling back with a time in milliseconds (requestAnimationFrame); `keys` the host's override of the
@@ -32,6 +30,19 @@ import { PREVIEW } from "./preview.js";
 
 /** @param {unknown} e */
 const messageOf = (e) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * A part's UI among the packages a page was given: one whose UI is of the part's Dialect (by value, else by name). A
+ * package entry is kit/package's loadPackage result, or anything with a `ui` (a test's `{ name, ui }`).
+ * @param {any[]} packages @param {any} dialect
+ */
+function uiFor(packages, dialect) {
+  for (const p of packages) {
+    const ui = /** @type {any} */ (isUI(p) ? p : p?.ui);
+    if (isUI(ui) && (/** @type {any} */ (ui).dialect === dialect || p.dialect === dialect || /** @type {any} */ (ui).package === dialect.name)) return /** @type {any} */ (ui);
+  }
+  return null;
+}
 
 /** @param {PageOptions} options */
 export function createPage(options) {

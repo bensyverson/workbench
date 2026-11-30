@@ -42,7 +42,7 @@ describe("wb check", { concurrency: true }, () => {
     writeFileSync(join(dir, "duo.js"), GLUE.replace("lead.in.note", "lead.in.nothing"));
     const unbuilt = await wb(["check", "duo.js"], dir);
     assert.equal(unbuilt.status, 1, unbuilt.stderr);
-    assert.match(unbuilt.stdout, /^duo\.js:\d+: S111 /m);
+    assert.match(unbuilt.stdout, /^duo\.js:\d+: B003 /m);
     assert.match(unbuilt.stdout, /^not played duo\.js: it does not build$/m);
     rmSync(dir, { recursive: true });
   });
@@ -156,7 +156,7 @@ describe("wb show", { concurrency: true }, () => {
     writeFileSync(join(dir, "duo.js"), GLUE.replace("lead.in.note", "lead.in.nothing"));
     const r = await wb(["show", "duo.js"], dir);
     assert.equal(r.status, 4);
-    assert.match(r.stdout, /^duo\.js:\d+: S111 /m);
+    assert.match(r.stdout, /^duo\.js:\d+: B003 /m);
     assert.match(r.stdout, /^# voice 0\.2\.0$/m);
     assert.match(r.stderr, /^wb: does_not_build: /);
     rmSync(dir, { recursive: true });

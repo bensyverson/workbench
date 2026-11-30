@@ -1,5 +1,11 @@
 # Camera trial: a new application glued from two languages
 
+> **Frozen 2026-11-30** (leaf `KqqQ6G`): the page's host loads a workbench file (`kit/workbench`) and no `compose()` glue, and a preset refuses an example whose Program's name is not an identifier (`double-gauss`). Both legs have run, and what a leg is taught and checked on is the glue. Its records (`runs/`) are untouched.
+>
+> - **Last commit at which its tests passed:** `05e993b`. To run it again, or to recheck a record: `git checkout 05e993b`, then `npm test` (or `node --test scripts/camera-trial/test/*.test.js`).
+> - **Removed:** `test/check.test.js` and `test/setup.test.js` (each runs the live kit). `test/trace.test.js` and `test/wavelength.test.js`, which import only the checker's own tracer, stay.
+> - The checker, `run.sh`, the briefs, docs and fixtures are left as they were, untested. The text below describes the harness as it was.
+
 The reduced Virtual Camera leg's harness (leaf `SqEvWV`, for the view contract's dogfood, leaf `AQdd7m`; [the view contract draft](../../project/2026-11-29-view-contract-draft.md), "The dogfood"). One blind `claude -p` agent is given a finished, frozen Lens Bench package and builds a second package of its own (a scene and a camera) and the glue between them: the lens leaves the Lens package as data on a typed wire, the camera traces the scene through it on the CPU to a film image, each source at its own wavelength, both packages' views sit on one page, and a radius changed in the lens changes the film. It is the stage's proof (Ben, 2026-11-29: "an end-to-end working workbench environment which proves we can easily glue DSLs together to create new applications") and the dogfood's non-game leg. The leg measures the kit, not the agent. Modeled on [scripts/lens-trial](../lens-trial/README.md): the same run.sh guards, brief shape, exit codes and record layout.
 
 **No leg has run yet.** This is the harness; the main thread runs the legs.

@@ -15,7 +15,7 @@ import { voicePackage, duoGlue } from "./voice-fixture.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
 const env = {
-  urls: { define: kit("define/index.js"), compose: kit("compose/index.js") },
+  urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
   importUrl: (url) => import(url),
 };
@@ -102,14 +102,14 @@ test("unchanged: the generated controls view reaches a shared Control by its nam
 });
 
 test("the probe's case (P4): two parts of one package, poke wired to a only; b's view cannot poke a", async () => {
-  const glue = `import { compose, page, split } from "kit/compose";
+  const glue = `import { workbench, page } from "kit/workbench";
 import { dots } from "dots";
 export default () => {
   const a = dots("a").dot({ r: 6, at: [40, 50] });
   const b = dots("b").dot({ r: 6, at: [40, 50] });
-  return compose("two").part(a).part(b)
+  return workbench("two").part(a).part(b)
     .wire(page.out.poke, a.in.poke)
-    .show(split("row", [1, 1], a.view.field, b.view.field));
+    .show({ dir: "row", items: [{ share: 1, cell: a.view.field }, { share: 1, cell: b.view.field }] });
 };`;
   const b = await session({ dots: readPackageDir(dir("dots")) }, glue);
   assert.deepEqual(b.session.viewEvent("b", "wb-control", { control: "poke", value: { value: 1 } }).map((d) => d.code), ["N013"]);

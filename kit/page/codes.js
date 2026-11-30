@@ -6,7 +6,7 @@
 /** Each code and what it means. */
 export const PAGE_CODES = Object.freeze({
   H004: "A frame threw (the run's driver: a step, a wire's conversion); the page stopped its frame loop, and page.start() runs it again",
-  H005: "A package example cannot run alone as a preset: its default export is not a function ($) => <builder chain>, or calling it threw or returned no Program (examplePreset)",
+  H005: "A Program file did not make its Program: a package example run alone as a preset whose default export is not a function ($) => <builder chain>, or calling it threw or returned no Program (examplePreset); or a workbench file that exports no function, throws, or returns something other than a workbench (kit/page/host)",
   H006: "A package test's expectation was not met (runTests): the message names the test, the kind of expectation, the instant, the path or output, and the expected and actual values",
   H007: "A package test's run reported an error diagnostic the test did not expect (N002, N003, N004, a J code), or its replay from its own record diverged (N005)",
   H008: "A package test could not run: its example does not build alone, createRun refused it, an in input was refused when logged (N011, N012), or a state path names a Program field the built Program does not declare",

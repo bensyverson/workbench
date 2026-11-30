@@ -18,7 +18,7 @@ const edit = (text, from, to) => {
 
 test("a call on line 1 of a text with a top-level function is written", async () => {
   let glue = edit(ROUTER_GLUE, 'import { bell } from "bell";\n', "");
-  glue = edit(glue, 'import { compose } from "kit/compose";', 'import { bell } from "bell"; const makeLow = () => bell("low").size(3);\nimport { compose } from "kit/compose";');
+  glue = edit(glue, 'import { workbench } from "kit/workbench";', 'import { bell } from "bell"; const makeLow = () => bell("low").size(3);\nimport { workbench } from "kit/workbench";');
   glue = `${edit(glue, 'const low = bell("low")\n    .size(3);', "const low = makeLow();")}\nfunction unused() { return 1; }\n`;
   const w = await loadWorkbench({ packages: await routerWorkbench(), glue: { path: "workbench.js", text: glue } }, env);
   assert.deepEqual(errors(w), []);
@@ -62,7 +62,7 @@ test("a package named page is refused when it loads, with the reason", async () 
 });
 
 test("so a glue cannot make a part of it, to be taken for the built-in page", async () => {
-  const glue = 'import { sheet } from "page";\nimport { compose } from "kit/compose";\nexport default () => compose("x").part(sheet("page"));\n';
+  const glue = 'import { sheet } from "page";\nimport { workbench } from "kit/workbench";\nexport default () => { const home = sheet("home"); return workbench("x").part(home).show(home); };\n';
   const w = await loadWorkbench({ packages: { page: await pagePackage() }, glue: { path: "workbench.js", text: glue } }, env);
   assert.equal(w.composed ?? null, null);
   assert.ok(w.diagnostics.some((d) => d.code === "K002"));

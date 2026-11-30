@@ -8,7 +8,7 @@ const kit = (/** @type {string} */ p) => new URL(`../../../kit/${p}`, import.met
 
 /** @type {import("../../../kit/page/host/load.js").LoadEnv} */
 export const ENV = {
-  urls: { define: kit("define/index.js"), compose: kit("compose/index.js") },
+  urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
   importUrl: (url) => import(url),
 };

@@ -7,6 +7,8 @@ export const dotsUI = defineUI(dots, {
   views: {
     field: {
       element: "dots-field", module: "./dots-field.js", label: "Field", frame: "u",
+      // its dots are dragged and none is a marked element: stacked under another view, it takes every hit it is given
+      hits: "all",
       reads: { count: (s) => s.dots.length, widest: (s) => { let w = 0; for (let i = 0; i < s.dots.length; i++) { const d = s.dots[i]; if (d != null) w = Math.max(w, d.r); } return w; } },
     },
     table: {

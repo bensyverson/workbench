@@ -1,11 +1,11 @@
 // @ts-nocheck: page and run objects are generated, which TypeScript cannot follow here.
-// The page reads the run's clock source from the composed record (kit/compose's clock.js; the view contract draft,
+// The page reads the run's clock source from the composed record (kit/workbench's clock.js; the view contract draft,
 // "Clocks") instead of assuming a display drives it. With clock "none" its display frames still paint and move nothing:
 // no frame is logged, T stands, and a page input steps the run at once, at its own stamp. With clock "display" it is
 // the page it was. The workbench is a lens bench with one focal-length knob: nothing in it animates.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compose, page } from "../../compose/index.js";
+import { workbench, page, composedOf } from "../../workbench/index.js";
 import { defineUI } from "../../define/index.js";
 import { tiny } from "../../run/test/helpers.js";
 import { createPage } from "../index.js";
@@ -17,9 +17,9 @@ function lensPage(clock, keyed) {
     { clock: () => ({ demand: true }), init: () => ({ focal: 50, n: 0 }), events: { in: { focal: 8 } }, step: (s, c) => ({ focal: c.inputs.focal.length ? c.inputs.focal.at(-1).value : s.focal, n: s.n + 1 }) });
   const packages = [{ name: "lens", ui: defineUI(t.grammar, { controls: { focal: { kind: "number", min: 10, max: 300, value: 50, ...(keyed ? { keys: { down: ["Minus"], up: ["Equal"] } } : {}) } } }) }];
   const bench = t.grammar("bench");
-  let c = compose("still").part(bench).wire(page.out.focal, bench.in.focal);
+  let c = workbench("still").part(bench).wire(page.out.focal, bench.in.focal).show("controls");
   if (clock) c = c.clock(clock);
-  const composed = c.build({ runtimes: [t.runtime], packages });
+  const { composed } = composedOf(c.build());
   const f = frames();
   const pg = createPage({ composed, runtimes: [t.runtime], packages, requestFrame: f.requestFrame });
   return { pg, f };

@@ -1,6 +1,6 @@
 # kit/workbench: the workbench language
 
-A workbench runs Programs of several packages together. It is one Program file in the kit's own language: a Dialect with no lambdas (data only) and a Grammar whose root check is the analysis. The check reads each held Program, plans every wire as data, and keeps the composed record beside the record it builds. It runs nothing: [kit/run](../run/README.md) runs the composed record. Design: [the workbench Dialect draft](../../project/2026-11-29-workbench-dialect-draft.md). [kit/compose](../compose/README.md) still exists until the hosts have moved. No Node built-ins.
+A workbench runs Programs of several packages together. It is one Program file in the kit's own language: a Dialect with no lambdas (data only) and a Grammar whose root check is the analysis. The check reads each held Program, plans every wire as data, and keeps the composed record beside the record it builds. It runs nothing: [kit/run](../run/README.md) runs the composed record. Design: [the workbench Dialect draft](../../project/2026-11-29-workbench-dialect-draft.md). The page and `wb` load it ([kit/page/host](../page/host/README.md), "Loading"); [kit/compose](../compose/README.md) is not yet deleted. No Node built-ins.
 
 Words in angle brackets are yours to choose.
 
@@ -142,7 +142,7 @@ A stack's item is a view, or a view with one setting:
 | `"all"` | the view takes every hit in its box |
 | `"none"` | the view takes no hit, its marked elements included |
 
-- **A marked element** carries `wb-grip` or `wb-control`, or is a native control or link (`button`, `input`, `select`, `textarea`, `a` with an `href`, or anything with `tabindex` or `contenteditable`).
+- **A marked element** carries `wb-grip`, `wb-control`, `wb-param` or `wb-edit`, or is a native control or link (`button`, `input`, `select`, `textarea`, `a` with an `href`, or anything with `tabindex` or `contenteditable`).
 - **A package may give a view its own default** in its UI: `views: { <view>: { <…>, hits: "<marked | all | none>" } }`. The workbench's `hits` wins over it.
 - Outside a stack a view takes hits as any element does, and `hits` is refused.
 

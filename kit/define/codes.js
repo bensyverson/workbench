@@ -5,6 +5,11 @@ import { didYouMean } from "../lower/codes.js";
 
 export { didYouMean };
 
+/** The kit's code for a handle used as a value, which kit/define says of any Program that holds Programs. */
+export const HANDLE_CODES = Object.freeze({
+  S301: "A handle read as a value at build time: arithmetic, an ordering comparison or a string (caught as the code runs), or tested or compared (`if (h)`, `h ? a : b`, `!h`, `h !== undefined`; found by scanHandleTests in the file's text)",
+});
+
 /** Each code and what it means; the tests check that every one is exercised. */
 export const DEFINE_CODES = Object.freeze({
   D001: "A key that defineDialect or defineGrammar does not take (`colors` and `images`, whose tip says to declare a view, among them), or a required key missing",

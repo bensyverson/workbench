@@ -17,7 +17,7 @@ const NAMES = ["site", "rover", "tally"];
 const kit = (/** @type {string} */ p) => new URL(`../../../${p}`, import.meta.url).href;
 /** @type {import("../load.js").LoadEnv} */
 const env = {
-  urls: { define: kit("define/index.js"), compose: kit("compose/index.js") },
+  urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
   importUrl: (url) => import(url),
 };

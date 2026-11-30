@@ -1,16 +1,17 @@
-// Loading a workbench in the page: packages (each a `{ path: text | bytes }` map) through kit/package, a glue
-// program through kit/compose, or one package's example as a one-part composition (a preset). The host's own parts
-// are the URLs of the modules (a blob URL in the page: kit/package's `rewriteSpecifiers` makes the specifiers
+// Loading a workbench in the page: packages (each a `{ path: text | bytes }` map) through kit/package, then a Program
+// built by kit/define's `run`: a workbench file, whose composed record is kit/workbench's, or one package's example,
+// which kit/workbench wraps as a one-part workbench (a preset). The host's own parts are the URLs of the modules (a blob URL in the page: kit/package's `rewriteSpecifiers` makes the specifiers
 // resolve), the module scope of a Program file, and turning every diagnostic of the kit's into one shape the page
 // lists. No decision is made here that the kit makes: each check, each build and each refusal is the kit's.
 
-import { KIT_VERSION, withScope, moduleScope } from "../../define/index.js";
-import { rewriteGlue, callGlue, formatDiagnostic } from "../../compose/index.js";
+import { KIT_VERSION, run, withScope, moduleScope } from "../../define/index.js";
+import { composedOf, isWorkbench, isPagePart, formatDiagnostic } from "../../workbench/index.js";
 import { examplePreset, runTests } from "../index.js";
 import { loadPackage, rewriteSpecifiers, checkManifest, textOf, elementModulePath, MANIFEST_PATH } from "../../package/index.js";
 import { isDotPath } from "../../package/paths.js";
 import { renderDiagnostics } from "./view-check.js";
 import { listedAt } from "./text-file.js";
+import { rewriteWorkbenchFile, WORKBENCH_SPECIFIER } from "./workbench-file.js";
 
 /**
  * One diagnostic of any source, as the page lists it. `text` is the kit's printed form where it has one.
@@ -20,7 +21,7 @@ import { listedAt } from "./text-file.js";
 /**
  * What the host gives the loader.
  * @typedef {object} LoadEnv
- * @property {{ define: string, compose: string }} urls  the URLs of kit/define and kit/compose, which a package's `kit/define` and a glue's `kit/compose` become
+ * @property {{ define: string, workbench: string }} urls  the URLs of kit/define and kit/workbench, which a package's `kit/define` and a workbench file's `kit/workbench` become: the same modules the host imports
  * @property {(text: string) => string} makeUrl  a URL a module can be imported from: a blob URL in the page
  * @property {(url: string) => Promise<any>} importUrl  `import(url)`, the host's (the kit's modules hold no dynamic import)
  */
@@ -76,24 +77,22 @@ export async function loadOnePackage(label, given, env) {
 }
 
 /**
- * What loading the glue (or a preset) made, whatever it got as far as.
+ * What loading the workbench file (or a preset) made, whatever it got as far as.
  * @typedef {object} Loaded
  * @property {HostPackage[]} packages
  * @property {HostDiagnostic[]} diagnostics  every diagnostic, errors and warnings, in the order they arose
  * @property {string[]} plan  each wire's plan line
- * @property {any} composition
- * @property {any} composed  kit/compose's built record, or null
+ * @property {any} composed  kit/workbench's composed record, or null
  * @property {any[]} runtimes
- * @property {string} source  the glue's text, or the preset's example's
+ * @property {string} source  the workbench file's text, or the preset's example's
  * @property {string} sourceName
  * @property {Set<string>} textUrls  every URL the text's own module has been imported from, one for each text built (shared with the loads `reloadText` makes of this one): a call made in one of them is made in the text
- * @property {Record<string, any>} options  compose's options (packages, build scope, runtimes)
  * @property {{ kind: "glue", path: string } | { kind: "preset", package: string, example: string, wirePage: boolean } | null} program  what the text is, so `reloadText` can build a new one
- * @property {((part: string, params: Record<string, unknown>, more?: { args?: Record<string, unknown> }) => Record<string, any>) | null} rebuild  a preset's rebuild for a build-time param edit (kit/page's examplePreset), which createRun takes as `build`; for a glue, its part built again with argument overrides (callGlue's `args`), a Grip's or a Control's preview; null when nothing built
+ * @property {((part: string, params: Record<string, unknown>, more?: { args?: Record<string, unknown> }) => Record<string, any>) | null} rebuild  a preset's rebuild for a build-time param edit (kit/page's examplePreset), which createRun takes as `build`; for a workbench file, one part built again with argument overrides (`run`'s `args`), a Grip's or a Control's preview; null when nothing built
  */
 
 /** @returns {Loaded} */
-const nothing = () => ({ packages: [], diagnostics: [], plan: [], composition: null, composed: null, runtimes: [], source: "", sourceName: "", textUrls: new Set(), options: {}, program: null, rebuild: null });
+const nothing = () => ({ packages: [], diagnostics: [], plan: [], composed: null, runtimes: [], source: "", sourceName: "", textUrls: new Set(), program: null, rebuild: null });
 
 /**
  * The packages of a workbench, loaded; `all` is false when one did not load.
@@ -111,25 +110,15 @@ async function loadPackages(packages, env) {
 }
 
 /**
- * Compose's checks and build on an imported composition, into `out`.
- * @param {Loaded} out @param {any} composition @param {Record<string, any>} options
+ * A diagnostic of kit/define's `run` or of the workbench's check, as the page lists it: placed (text-file.js), its
+ * tip as the fix, and printed with both sides of a wire or an edge (kit/workbench).
+ * @param {Loaded} out @param {string} source @param {any} d
+ * @returns {HostDiagnostic}
  */
-function checkAndBuild(out, composition, options) {
-  const base = (/** @type {any[]} */ list) => list.map((d) => {
-    const at = listedAt(out, d);
-    return hostDiagnostic("composition", { ...at, text: formatDiagnostic(at) });
-  });
-  const found = base(composition.check(options));
-  out.diagnostics.push(...found);
-  out.options = options;
-  if (found.some((d) => d.severity === "error")) return;
-  try { out.plan = composition.plan(options); } catch (e) { out.diagnostics.push(loadError("composition", `plan threw: ${message(e)}`)); }
-  try { out.composed = composition.build(options); } catch (e) {
-    const ds = /** @type {any} */ (e)?.diagnostics;
-    if (Array.isArray(ds)) out.diagnostics.push(...base(ds.filter((d) => !found.some((f) => f.code === d.code && f.message === d.message))));
-    else out.diagnostics.push(loadError("composition", `the build threw: ${message(e)}`));
-  }
-  out.diagnostics.push(...uiDiagnostics(out));
+function listedBuild(out, source, d) {
+  const at = listedAt(out, d);
+  const tip = at.tip || at.fix;
+  return hostDiagnostic(source, { ...at, fix: tip, text: formatDiagnostic({ ...at, tip }) });
 }
 
 /**
@@ -173,7 +162,7 @@ export function uiDiagnostics(loaded) {
  * @param {Loaded} out @param {LoadEnv} env @returns {Promise<Loaded>}
  */
 async function withRenderCheck(out, env) {
-  if (!out.composed || out.diagnostics.some((d) => d.severity === "error")) return out;
+  if (!runnable(out) || out.diagnostics.some((d) => d.severity === "error")) return out;
   try {
     for (const d of await renderDiagnostics(out, env.importUrl)) out.diagnostics.push(hostDiagnostic(`package ${d.view.pkg.label}`, { code: d.code, severity: d.severity, message: d.message, fix: d.fix, file: d.view.module.replace(/^\.\//, "") }));
   } catch (e) { out.diagnostics.push(renderCheckThrew(e)); }
@@ -191,9 +180,8 @@ export const renderCheckThrew = (e) => hostDiagnostic("composition", { code: "W0
 const message = (e) => (e instanceof Error ? e.message : String(e));
 
 /**
- * Loads packages and a glue: kit/compose's `rewriteGlue` resolves its imports (each bare name to its package's Grammar
- * module), the module is imported with its scope, kit/compose's `callGlue` calls its default export (a build-time
- * read of the glue's `$` is S104), and the composition is checked and built.
+ * Loads packages and a workbench file: its imports resolve (each bare name to its package's Grammar module), the module
+ * is imported with its scope, and kit/define's `run` builds what its default export returns, which must be a workbench.
  * @param {{ packages: Record<string, Record<string, string | Uint8Array>>, glue: { path: string, text: string } }} input
  * @param {LoadEnv} env
  * @returns {Promise<Loaded>}
@@ -204,49 +192,105 @@ export async function loadWorkbench(input, env) {
   out.sourceName = input.glue.path;
   out.program = { kind: "glue", path: input.glue.path };
   if (!all) return out;
-  return withRenderCheck(await glueFrom(out, input.glue, env), env);
+  return withRenderCheck(await fileFrom(out, input.glue, env), env);
 }
 
 /**
- * The glue's text built on packages already loaded, into `out`.
- * @param {Loaded} out @param {{ path: string, text: string }} glue @param {LoadEnv} env
+ * A workbench file's text built on packages already loaded, into `out`.
+ * @param {Loaded} out @param {{ path: string, text: string }} file @param {LoadEnv} env
  * @returns {Promise<Loaded>}
  */
-async function glueFrom(out, glue, env) {
-  const { path, text } = glue;
+async function fileFrom(out, file, env) {
+  const { path, text } = file;
   /** @type {Record<string, string>} */
-  const urls = { "kit/compose": env.urls.compose, "kit/define": env.urls.define };
+  const urls = { [WORKBENCH_SPECIFIER]: env.urls.workbench };
   for (const p of out.packages) { const url = p.urls.get(entryGrammar(p)); if (url !== undefined) urls[p.name] = url; }
-  /** @type {ReturnType<typeof rewriteGlue>} */
+  /** @type {ReturnType<typeof rewriteWorkbenchFile>} */
   let rewritten;
-  try { rewritten = rewriteGlue(text, urls, path); } catch (e) { out.diagnostics.push(loadError("glue", message(e))); return out; }
-  if (rewritten.text === null) { out.diagnostics.push(...rewritten.diagnostics.map((d) => hostDiagnostic("glue", d))); return out; }
+  try { rewritten = rewriteWorkbenchFile(text, urls, path); } catch (e) { out.diagnostics.push(loadError("glue", message(e))); return out; }
+  if (rewritten.text === null) {
+    // an import refused (K007) has its line; a handle tested (S301) its place, printed as the check's diagnostics are
+    out.diagnostics.push(...rewritten.diagnostics.map((/** @type {any} */ d) => hostDiagnostic("glue", d.loc ? { ...d, fix: d.tip, text: formatDiagnostic(d) } : d)));
+    return out;
+  }
   /** @type {any} */
   let mod;
   const url = env.makeUrl(withScope(rewritten.text));
   out.textUrls.add(url);
   try { mod = await env.importUrl(url); } catch (e) { out.diagnostics.push(loadError("glue", `${path} did not load: ${message(e)}`)); return out; }
-  const called = callGlue(mod.default, path);
-  if (!called.composition) { out.diagnostics.push(...called.diagnostics.map((d) => hostDiagnostic("glue", d))); return out; }
-  const composition = called.composition;
-  const build = scopeOf(out, "glue", text, mod, path);
-  if (build) finish(out, composition, build);
-  // a Grip's or a Control's preview of a glue part's argument: the glue called again with the override
-  if (out.composed) out.rebuild = (part, _params, more = {}) => glueRebuild(mod.default, path, out.options, part, more.args);
-  return out;
+  const scope = scopeOf(out, "glue", text, mod, path);
+  if (!scope) return out;
+  const record = workbenchOf(out, mod.default, scope, path);
+  if (!record) return out;
+  const { composed, plan } = composedOf(record);
+  out.composed = composed;
+  out.plan = plan;
+  // a Grip's or a Control's preview of a part's argument: the file's function run again with the override
+  out.rebuild = (part, _params, more = {}) => partAgain(mod.default, scope, path, part, more.args);
+  return finish(out);
 }
 
 /**
- * One part of a glue built again with argument overrides (kit/compose's `callGlue(…, { args })`), for a preview: the
- * part's record, or a throw naming what refused it. A glue has no params, so `params` is not read.
- * @param {unknown} exported @param {string} path @param {Record<string, any>} options @param {string} part @param {Record<string, unknown>} [args]
+ * The workbench's record, built from a file's default export, or null with why in `out`. What `run` and the
+ * workbench's check say is listed at the file's lines; a file that throws, or does not make a workbench, is H005.
+ * @param {Loaded} out @param {unknown} exported @param {import("../../define/define.js").BuildOptions} scope @param {string} path
+ * @returns {Record<string, any> | null}
  */
-function glueRebuild(exported, path, options, part, args) {
-  const called = callGlue(exported, path, args ? { args } : {});
-  if (!called.composition) throw new Error(`the glue did not build with ${JSON.stringify(args)}: ${called.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}`);
-  const record = called.composition.build(options).parts.find((/** @type {any} */ p) => p.name === part)?.record;
-  if (!record) throw new Error(`the glue has no part ${part}`);
+function workbenchOf(out, exported, scope, path) {
+  /** @param {string} why @param {unknown} [thrown]  what `run` threw, with its place in the file as `site` @returns {null} */
+  const refused = (why, thrown) => {
+    const site = /** @type {{ site?: { file: string, loc: import("../../parse/ast.js").Loc } } | undefined} */ (thrown)?.site;
+    out.diagnostics.push(listedBuild(out, "composition", { code: "H005", severity: "error", message: why, tip: 'export default ($) => workbench("<name>").part(<part>).show(<part>)', file: site?.file ?? path, ...(site ? { loc: site.loc } : {}) }));
+    return null;
+  };
+  if (typeof exported !== "function") return refused(`${path}'s default export is ${exported === undefined ? "missing" : `${typeof exported}, not a function`}: a workbench file exports a function that returns its workbench`);
+  /** @type {ReturnType<typeof run>} */
+  let result;
+  try { result = run(/** @type {(params: any) => unknown} */ (exported), scope); } catch (e) { return refused(`${path} did not make its workbench: ${message(e)}`, e); }
+  out.diagnostics.push(...result.diagnostics.map((d) => listedBuild(out, "composition", d)));
+  if (!result.record) return null;
+  if (!isWorkbench(result.record)) return refused(`${path} returns a Program that is not a workbench: return the workbench, with each Program it runs handed to .part`);
+  return result.record;
+}
+
+/**
+ * One part of a workbench file built again with argument overrides (`run`'s `args`), for a preview: the part's record,
+ * or a throw naming what refused it. A workbench has no params, so a run's params are not read.
+ * @param {any} exported @param {import("../../define/define.js").BuildOptions} scope @param {string} path @param {string} part @param {Record<string, unknown>} [args]
+ */
+function partAgain(exported, scope, path, part, args) {
+  const result = run(exported, { ...scope, ...(args ? { args } : {}) });
+  if (!result.record) throw new Error(`${path} did not build with ${JSON.stringify(args)}: ${result.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}`);
+  const record = result.programs[part]?.record;
+  if (!record) throw new Error(`${path} has no part ${part}`);
   return record;
+}
+
+/**
+ * The packages of a composed record's parts that have no runtime, each once: a run needs one for every part. A package
+ * a workbench file only imports, or whose Program a part holds, needs none.
+ * @param {Pick<Loaded, "composed" | "runtimes">} loaded @returns {string[]}
+ */
+export function withoutRuntime(loaded) {
+  const have = new Set(loaded.runtimes.map((r) => r.dialect.name));
+  const parts = /** @type {any[]} */ (loaded.composed?.parts ?? []).filter((p) => !isPagePart(p));
+  return [...new Set(parts.map((p) => /** @type {string} */ (p.dialect)).filter((d) => !have.has(d)))];
+}
+
+/** Whether what loaded can be run: it built, and every part has a runtime. @param {Pick<Loaded, "composed" | "runtimes">} loaded */
+export const runnable = (loaded) => !!loaded.composed && withoutRuntime(loaded).length === 0;
+
+/**
+ * What a built composed record still needs: the runtimes the run takes, said of the parts that have none (a warning:
+ * the workbench is built and checked, and not run), and the views' reads that do not lower.
+ * @param {Loaded} out @returns {Loaded}
+ */
+function finish(out) {
+  out.runtimes = out.packages.map((p) => p.loaded.runtime).filter(Boolean);
+  const missing = withoutRuntime(out);
+  if (missing.length) out.diagnostics.push(hostDiagnostic("composition", { code: "LOAD", severity: "warning", message: `package ${missing.join(", ")} has no runtime, so this is built and not run`, fix: "name a runtime module in the manifest's entry.runtime" }));
+  out.diagnostics.push(...uiDiagnostics(out));
+  return out;
 }
 
 /** @param {HostPackage} p @returns {string} the manifest's UI path */
@@ -282,19 +326,7 @@ function scopeOf(out, source, text, mod, path) {
 }
 
 /**
- * Options for compose from the loaded packages and the Program file's scope, then check and build.
- * @param {Loaded} out @param {any} composition @param {import("../../define/define.js").BuildOptions} build
- */
-function finish(out, composition, build) {
-  const missing = out.packages.filter((p) => !p.loaded.runtime).map((p) => p.name);
-  if (missing.length) out.diagnostics.push(loadError("glue", `package ${missing.join(", ")} has no runtime, so the workbench cannot run`, "name a runtime module in the manifest's entry.runtime"));
-  out.runtimes = out.packages.map((p) => p.loaded.runtime).filter(Boolean);
-  const options = { packages: out.packages.map((p) => p.loaded), build, ...(missing.length ? {} : { runtimes: out.runtimes }) };
-  checkAndBuild(out, composition, options);
-}
-
-/**
- * Loads packages and one package's example as a one-part composition shown on the page: a preset.
+ * Loads packages and one package's example as a one-part workbench shown on the page: a preset.
  * @param {{ packages: Record<string, Record<string, string | Uint8Array>>, package: string, example: string, wirePage?: boolean }} input  `package` is the package's name; `wirePage: false` leaves the page's controls unwired, as a test's run needs (Open on a failed test)
  * @param {LoadEnv} env
  * @returns {Promise<Loaded>}
@@ -324,20 +356,22 @@ async function presetFrom(out, pkg, url, example, wirePage, env) {
   try { mod = await env.importUrl(url); } catch (e) { out.diagnostics.push(loadError("preset", `${input.example} did not load: ${message(e)}`)); return out; }
   const build = scopeOf(out, "preset", out.source, mod, input.example);
   if (!build) return out;
-  // kit/page composes it alone: built through kit/define's run, so a build-time read of $ is answered and recorded
-  // its declared Controls wired by name to the inputs they play (declared Controls, 2026-11-27)
-  const preset = examplePreset(pkg.name, mod.default, build, { ui: pkg.loaded.ui ?? null, wirePage: input.wirePage });
-  // a builder's diagnostic carries its fix as `tip`, which is listed as compose lists a part's; one made in another
-  // module (a library's function) names that module, whose line its `loc` is; one placed in no module has no line
-  if (!preset.composition) { out.diagnostics.push(...preset.diagnostics.map((/** @type {any} */ d) => hostDiagnostic("preset", listedAt(out, { ...d, fix: d.tip || d.fix })))); return out; }
-  out.rebuild = preset.build;
-  finish(out, preset.composition, build);
-  return out;
+  // kit/page builds it alone, through kit/define's run, so a build-time read of $ is answered and recorded; its
+  // declared Controls are wired by name to the inputs they play (declared Controls, 2026-11-27)
+  const made = examplePreset(pkg.name, mod.default, build, { wirePage: input.wirePage });
+  // a diagnostic made in another module (a library's function) names that module, whose line its `loc` is; one placed
+  // in no module has no line
+  out.diagnostics.push(...made.diagnostics.map((d) => listedBuild(out, made.composed ? "composition" : "preset", d)));
+  if (!made.composed) return out;
+  out.composed = made.composed;
+  out.plan = made.plan;
+  out.rebuild = made.build;
+  return finish(out);
 }
 
 /**
  * A new text of a loaded Program (the editor's Apply, a write-back, an undo) built on the packages already loaded,
- * which are not fetched or imported again: a glue's text through kit/compose's `rewriteGlue` and `callGlue`, a preset's
+ * which are not fetched or imported again: a workbench file's text as `loadWorkbench` builds it, a preset's
  * example with its package's specifiers rewritten (kit/package's `rewriteSpecifiers`, to the modules already loaded)
  * and its module scope. The result is a Loaded whose `composed` is null when the text does not build, with why; one
  * that builds carries the render check of its views on the new records (`withRenderCheck`), as a load's does.
@@ -348,7 +382,7 @@ export async function reloadText(loaded, text, env) {
   const out = { ...nothing(), packages: loaded.packages, source: text, sourceName: loaded.sourceName, textUrls: loaded.textUrls, program: loaded.program };
   const program = loaded.program;
   if (!program) { out.diagnostics.push(loadError("editor", "nothing is loaded, so there is no Program to build the text of")); return out; }
-  if (program.kind === "glue") return withRenderCheck(await glueFrom(out, { path: program.path, text }, env), env);
+  if (program.kind === "glue") return withRenderCheck(await fileFrom(out, { path: program.path, text }, env), env);
   const pkg = loaded.packages.find((p) => p.name === program.package);
   if (!pkg) { out.diagnostics.push(loadError("editor", `package ${program.package} is not loaded`)); return out; }
   const rewritten = rewriteSpecifiers({ ...pkg.files, [program.example]: text }, (p) => /** @type {string} */ (pkg.urls.get(p)), env.urls.define);
@@ -359,7 +393,7 @@ export async function reloadText(loaded, text, env) {
 }
 
 /**
- * Loads packages alone (no glue yet), so the page can list their examples as presets and show their diagnostics.
+ * Loads packages alone (no workbench file yet), so the page can list their examples as presets and show their diagnostics.
  * @param {Record<string, Record<string, string | Uint8Array>>} packages
  * @param {LoadEnv} env
  * @returns {Promise<Loaded>}

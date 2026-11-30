@@ -149,7 +149,7 @@ export const faceRuntime = defineRuntime(face, {
 export const LAYOUT_EXAMPLE = `import { layout } from "../layout.grammar.js";
 import { face } from "../face.grammar.js";
 
-export default () => layout("page")
+export default () => layout("sheet")
   .face(face("serif").xheight(5))
   .face(face("sans").xheight(6));
 `;
@@ -203,7 +203,7 @@ export async function layoutWorkbench() {
 }
 
 /** A composing file of the router: it holds two bells and a drum; the drum's route is left uncovered. */
-export const ROUTER_GLUE = `import { compose } from "kit/compose";
+export const ROUTER_GLUE = `import { workbench } from "kit/workbench";
 import { router } from "router";
 import { bell } from "bell";
 import { drum } from "drum";
@@ -218,26 +218,28 @@ export default () => {
     .route("one", low.in.ring)
     .route("two", high.in.ring)
     .route("three", feet.in.hit);
-  return compose("band")
+  return workbench("band")
     .part(desk).part(low).part(high).part(feet)
     .wire(desk.out.send.low.ring, low.in.ring)
-    .wire(desk.out.send.high.ring, high.in.ring);
+    .wire(desk.out.send.high.ring, high.in.ring)
+    .show(desk);
 };
 `;
 
 /** A composing file of the layout: two typefaces wired member by member. */
-export const LAYOUT_GLUE = `import { compose } from "kit/compose";
+export const LAYOUT_GLUE = `import { workbench } from "kit/workbench";
 import { layout } from "layout";
 import { face } from "face";
 
 export default () => {
   const serif = face("serif").xheight(5);
   const sans = face("sans").xheight(6);
-  const page = layout("page").face(serif).face(sans);
-  return compose("book")
-    .part(serif).part(sans).part(page)
-    .wire(serif.out.height, page.in.height.serif)
-    .wire(sans.out.height, page.in.height.sans)
-    .wire(serif.out.glyph, page.in.glyphs.serif);
+  const sheet = layout("sheet").face(serif).face(sans);
+  return workbench("book")
+    .part(serif).part(sans).part(sheet)
+    .wire(serif.out.height, sheet.in.height.serif)
+    .wire(sans.out.height, sheet.in.height.sans)
+    .wire(serif.out.glyph, sheet.in.glyphs.serif)
+    .show(sheet);
 };
 `;

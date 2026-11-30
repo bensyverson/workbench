@@ -5,7 +5,7 @@ const kit = (/** @type {string} */ path) => new URL(`../../kit/${path}`, import.
 
 /** @type {import("../../kit/page/host/load.js").LoadEnv} */
 export const ENV = Object.freeze({
-  urls: Object.freeze({ define: kit("define/index.js"), compose: kit("compose/index.js") }),
+  urls: Object.freeze({ define: kit("define/index.js"), workbench: kit("workbench/index.js") }),
   makeUrl: (/** @type {string} */ text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
   importUrl: (/** @type {string} */ url) => import(url),
 });

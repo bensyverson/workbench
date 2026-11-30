@@ -24,7 +24,7 @@ import { textFileOf } from "../text-file.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
 const env = {
-  urls: { define: kit("define/index.js"), compose: kit("compose/index.js") },
+  urls: { define: kit("define/index.js"), workbench: kit("workbench/index.js") },
   makeUrl: (text) => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`,
   importUrl: (url) => import(url),
 };
@@ -380,7 +380,7 @@ test("a text built again is checked again: the same view is clean under one decl
   // and back: the text that fits the view again is clean again
   assert.deepEqual(wCodes(await reloadText(narrow, GLUE, env)), []);
   // a text that does not build is not checked (there is nothing to run), and says only why it did not build
-  const broken = await reloadText(loaded, GLUE.replace("compose(", "composeX("), env);
+  const broken = await reloadText(loaded, GLUE.replace("workbench(", "workbenchX("), env);
   assert.equal(broken.composed, null);
   assert.deepEqual(wCodes(broken), []);
 });
