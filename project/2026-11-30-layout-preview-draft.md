@@ -1,6 +1,6 @@
 # Draft: a layout language the kit solves itself, and its preview
 
-*2026-11-30, session 25 (main thread), task `iAhxxo` of [the stage 5 plan](2026-11-30-stage-5-environment-plan.md). **A draft: nothing here is built, and no blind leg has tried it** (task `khFLOh`). Measurements it rests on are in [the preview spike](2026-11-30-preview-spike-findings.md). Spellings are open until the trials.*
+*2026-11-30, session 25 (main thread), task `iAhxxo` of [the stage 5 plan](2026-11-30-stage-5-environment-plan.md). **A draft: nothing here is built.** Revised the same day after [five blind legs](2026-11-30-panel-dogfood-findings.md); the revised rules have not been tried. Measurements it rests on are in [the preview spike](2026-11-30-preview-spike-findings.md). Spellings are open until the trials.*
 
 ## The shape
 
@@ -33,15 +33,16 @@ Passed over: a literal tree with its own `repeat` and `when` nodes. A page or a 
 
 | Node | Takes | Is |
 |---|---|---|
-| `ui.row(props, …children)` | `gap`, `pad`, `justifyContent`, `alignItems`, `fill` (color), `line` (edges drawn), `scroll` | children left to right |
+| `ui.row(props, …children)` | `gap`, `pad`, `justifyContent`, `alignItems`, `background` (a color), `line` (edges drawn), `scroll` | children left to right |
 | `ui.col(props, …children)` | the same | children top to bottom |
-| `ui.grid({ columns: [<size>, …], gap }, …rows)` | each row an array of nodes | columns that line up across rows |
+| `ui.grid({ columns: [<size>, …], gap, pad }, …rows)` | each row a `ui.gridRow` | columns that line up across rows |
+| `ui.gridRow(props, …cells)` | `key`, `send`, `background`, `line` | one row of a grid, which can be pressed and marked whole |
 | `ui.tabs({ labels }, …children)` | | one child at a time |
-| `ui.text(string, props)` | `color`, `bold`, `wrap`, `align` | one line, cut with `…` if it does not fit; `wrap: true` wraps |
-| `ui.button(label, { send })` | `send`, `tone` | a box a person presses |
+| `ui.text(string, props)` | `color`, `bold`, `wrap`, `maxLines`, `align` | one line, cut with `…` if it does not fit; `wrap: true` wraps; `maxLines: <n>` says a cut after that many lines is meant |
+| `ui.button(label, { send })` | `send`, `tone`, `disabled` | a box a person presses; a disabled one needs no `send` |
 | `ui.space(props)` | size only | empty room |
 
-**Every node** also takes `width`, `height`, `key` (names a repeated item) and, to be pressed, `send`.
+**Every node** also takes `width`, `height`, `key` (names a repeated item) and, to be pressed, `send`. A press on a box with `send` is its whole area, gaps included, except where a child has its own. `tabs` shows its first child first, and the host keeps the person's choice across snapshots.
 
 **Sizes** are a number of pixels, `"fit"` (as large as the content) or `"fill"` (what is left; `{ fill: <n> }` weighs it). These are `.pen`'s three, shortened. The defaults: a `col` is `fill` wide and `fit` high; a `row` the same; text is `fit`.
 
@@ -59,7 +60,7 @@ A UI's `tiles` (`stat`, `check`, `table`, `plot`, `runs`, `text`, `row`, `col`) 
 
 ## Theme
 
-Colors are names only, never literals: `paper`, `ink`, `dim`, `hair`, `fill`, `accent`, `good`, `warn`, `bad`. The workbench's theme gives each a value in light and dark (`kit/page/host/host.css` has most of them today). All text is one monospace stack at one size, 11 px, with a 15 px line (Ben, 2026-11-30: monospace "to make our lives easier"). `gap` and `pad` are pixels.
+Colors are names only, never literals: `paper` (the background), `ink` (body text), `dim` (secondary text), `hair` (lines), `shade` (a marked row's background), `accent`, `good`, `warn`, `bad`. The workbench's theme gives each a value in light and dark (`kit/page/host/host.css` has most of them today). All text is one monospace stack at one size, 11 px, with a 15 px line (Ben, 2026-11-30: monospace "to make our lives easier"). `gap` and `pad` are pixels.
 
 ## Sending
 
@@ -72,6 +73,8 @@ send: { edit: "arg.<address>", value: <value> }
 ```
 
 A **tool** (diagnostics, the editor) also acts on the run and the text, which no view may today. Those actions, and a tool's own state, are for [the core design](2026-11-30-stage-5-environment-plan.md) (task `J8bvAx`). The shape here is `send: { act: "<action>", with: <data> }`.
+
+**Every problem says how to fix it**, and names the box where the fix goes: content too tall for the cell names the box that could scroll, not only the outer one. **The output stays short**: repeated siblings that differ only in data print once with a count, a problem repeated across them is one line with a count, and a box scrolled out of sight is marked.
 
 ## Components and pieces
 
@@ -98,7 +101,7 @@ problems:
 | Problem | Meaning |
 |---|---|
 | overflow | content past its box, with no scroll |
-| clipped | a line of text was cut |
+| clipped | text was cut and no `maxLines` said that was meant |
 | empty | a box of zero width or height |
 | unmeasured | characters whose width is a guess (CJK, emoji) or unsupported (right-to-left, Indic, Thai) |
 
