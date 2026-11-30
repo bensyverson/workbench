@@ -383,7 +383,7 @@ export interface UIDef {
   layout?: unknown;
   /** The declared Controls, by the name of the Event input each plays (or, with `to`, part-local): `{ kind, label?, … }`, a kind from the closed table (ui/controls.js). */
   controls?: Record<string, Record<string, unknown>>;
-  /** Draggable stage objects, each bound to a target: `{ each?, kind, at, to, axis?, center?, unit?, step?, label? }`. */
+  /** Draggable handles a view draws, each bound to a target: `{ each?, kind, at, to, axis?, center?, unit?, step?, label? }`. */
   grips?: Record<string, Record<string, unknown>>;
   /** Trusted functions the host runs: `{ label, module: "./<file>.js", export: "<name>", gives: "file" | "edits" }`. */
   actions?: Record<string, Record<string, unknown>>;
