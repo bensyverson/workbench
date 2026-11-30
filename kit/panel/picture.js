@@ -142,7 +142,7 @@ async function draw({ cell, root, problems }, suffix, tabs) {
  * @param {Inspected} inspected
  * @returns {Promise<Picture[]>}
  */
-export function picture(inspected) {
+export async function picture(inspected) {
   const tabbed = every(inspected.root).filter((b) => b.type === "tabs");
   const parents = new Map(every(inspected.root).flatMap((b) => b.children.map((c) => /** @type {[Box, Box]} */ ([c, b]))));
   /** @type {{ suffix: string, tabs: Map<Box, number> }[]} */
@@ -156,5 +156,9 @@ export function picture(inspected) {
       views.push({ suffix: `${tabbed.length > 1 ? `tabs${t + 1}-` : ""}tab${i + 1}`, tabs });
     }
   });
-  return Promise.all(views.map(({ suffix, tabs }) => draw(inspected, suffix, tabs)));
+  // One at a time: a picture's pixels can be 100 MB, free again once it is a PNG.
+  /** @type {Picture[]} */
+  const out = [];
+  for (const { suffix, tabs } of views) out.push(await draw(inspected, suffix, tabs));
+  return out;
 }

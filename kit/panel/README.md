@@ -30,7 +30,7 @@ await picture(inspected);     // [{ suffix, png, width, height, problems, cut }]
 | `sendsOf(node)` | every send of a tree: `{ path, type, send, disabled, range? }`, for a check of the names against what a part declares, and for a fuzzer's events (`range` is a slider's `min`, `max`, `step`) |
 | `pieces`, `PANEL_CODES`, `COLORS`, `PALETTE` | the pieces' source functions, the codes' texts, the color names, the picture's light colors |
 
-The types are in [`panel.d.ts`](panel.d.ts). `solve` and `inspect` throw a `TypeError` for what `ui` did not make; whether `layout` threw, returned no node or is not pure is for its caller to find.
+The types are in [`panel.d.ts`](panel.d.ts). `solve` and `inspect` throw a `TypeError` for what `ui` did not make and for a cell whose sides are not numbers from 0 to 1000000; whether `layout` threw, returned no node or is not pure is for its caller to find.
 
 ## Nodes
 
@@ -70,16 +70,16 @@ The types are in [`panel.d.ts`](panel.d.ts). `solve` and `inspect` throw a `Type
 
 ## Sizes
 
-A size is pixels, `"fit"`, `"fill"` or `{ fill: <weight> }`. `row`, `col`, `grid`, `tabs` default to `fill` wide and `fit` high; `text`, `button`, `space` to `fit`; `slider`, `meter` to `fill` wide and 15 high. The outer node sits in a column the size of the cell. A `fit` node is never wider than the inside of its parent; heights are never cut down. A row's children are not squeezed: it overflows. In a box sized by its content, `fill` along its direction means the content's size.
+A size is pixels, `"fit"`, `"fill"` or `{ fill: <weight> }`; no size, weight, `gap` or `pad` is above 1000000. `row`, `col`, `grid`, `tabs` default to `fill` wide and `fit` high; `text`, `button`, `space` to `fit`; `slider`, `meter` to `fill` wide and 15 high. The outer node sits in a column the size of the cell. A `fit` node is never wider than the inside of its parent; heights are never cut down. A row's children are not squeezed: it overflows. In a box sized by its content, `fill` along its direction means the content's size.
 
 ## Problems
 
 | Problem | Meaning |
 |---|---|
-| `overflow` | content larger than its box, or the outer node than the cell, with no scroll (`axis`: `wide` or `high`) |
+| `overflow` | content larger than its box, or the outer node than the cell, with no scroll; a grid's cell wider than its column; a line wider than its box (`axis`: `wide` or `high`) |
 | `clipped` | a line of text or a button's label was cut, and no `maxLines` said that was meant |
 | `empty` | a box of no width or height (a `space` is never listed) |
-| `squeezed` | a meter or a slider narrower than 32 px |
+| `squeezed` | a meter or a slider narrower than 32 px (`wide`); a box that scrolls and shows less than a 15 px line, under its header rows if it has them (`high`) |
 | `unmeasured` | characters whose width is a guess, or unsupported (right to left, Indic, Thai) |
 
 ## Codes
@@ -102,6 +102,10 @@ The first part is the cell as a person first sees it (a dashed frame at its edge
 ## Files
 
 `ui.js` (the builder), `props.js` and `send.js` (what each node takes), `values.js`, `measure.js` (widths, wrap, cut), `layout.js` (the passes), `solve.js` (plain boxes and problem grouping), `problems.js` (what does not fit), `candidates.js` and `fixes.js` (fix lines), `tree.js` (repeats and what is scrolled away), `report.js`, `pieces.js`, `picture.js`, `paint.js`, `canvas.js`, `png.js`, `font.js` (generated), `codes.js`, `index.js`. Tests are in `test/`.
+
+## Not handled
+
+A tree nested a few thousand deep overflows the stack. Fix lines are tried one solve at a time for each problem, so a thousand different problems take half a minute. Every tab gets a picture, however many there are.
 
 ## Traps
 

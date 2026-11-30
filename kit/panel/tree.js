@@ -10,32 +10,46 @@ export const DATA = ["key", "value", "min", "max", "step"];
 export const LOOKS = ["color", "background", "tone", "bold", "line", "disabled"];
 
 /**
- * A box apart from its data and its place: what two siblings must share to print as one.
- * @param {Box} box
- * @param {string[]} ignore
- * @returns {string}
+ * Numbers each box by its shape, which is the box apart from its data and its place: what two siblings must share to
+ * print as one. A shape names its children by their numbers, not their text, which would double at every level.
+ * @param {string[]} ignore  props that are not part of a shape
+ * @returns {(box: Box) => number}
  */
-function shape(box, ignore) {
-  const props = Object.entries(box.props).filter(([name]) => !ignore.includes(name))
-    .map(([name, value]) => [name, name === "send" ? Object.keys(value).sort() : value])
-    .sort(([a], [b]) => String(a).localeCompare(String(b)));
-  return JSON.stringify([box.type, box.col, props, box.children.map((c) => shape(c, ignore))]);
+export function shapes(ignore) {
+  /** @type {Map<string, number>} */
+  const numbers = new Map();
+  /** @type {Map<Box, number>} */
+  const known = new Map();
+  /** @param {Box} box @returns {number} */
+  const of = (box) => {
+    let number = known.get(box);
+    if (number !== undefined) return number;
+    const props = Object.entries(box.props).filter(([name]) => !ignore.includes(name))
+      .map(([name, value]) => [name, name === "send" ? Object.keys(value).sort() : value])
+      .sort(([a], [b]) => String(a).localeCompare(String(b)));
+    const key = JSON.stringify([box.type, box.col, props, box.children.map(of)]);
+    number = numbers.get(key) ?? numbers.size;
+    numbers.set(key, number);
+    known.set(box, number);
+    return number;
+  };
+  return of;
 }
 
 /**
  * A box's children of one shape, where there are enough to collapse them; tabs keep every child.
  * @param {Box} box
- * @param {string[]} [ignore]
+ * @param {(box: Box) => number} [shape]  one `shapes` for the whole tree, so each box is numbered once
  * @param {number} [least]  how many make a kind
  * @returns {Map<Box, Box[]>} each such child with all of its kind
  */
-export function repeats(box, ignore = DATA, least = COLLAPSE) {
-  /** @type {Map<string, Box[]>} */
+export function repeats(box, shape = shapes(DATA), least = COLLAPSE) {
+  /** @type {Map<number, Box[]>} */
   const alike = new Map();
   if (box.type !== "tabs") {
     for (const c of box.children) {
       // A cell's column is its shape's: cells of one row are never repeats of each other.
-      const key = shape(c, ignore);
+      const key = shape(c);
       alike.set(key, [...(alike.get(key) ?? []), c]);
     }
   }
@@ -52,11 +66,12 @@ export function repeats(box, ignore = DATA, least = COLLAPSE) {
  * @param {number} [least]
  * @returns {Map<Box, string>}
  */
-export function canonical(root, ignore, least) {
+export function canonical(root, ignore = DATA, least) {
+  const shape = shapes(ignore);
   /** @type {Map<Box, string>} */
   const paths = new Map([[root, root.path]]);
   const walk = (/** @type {Box} */ box) => {
-    const same = repeats(box, ignore, least);
+    const same = repeats(box, shape, least);
     for (const c of box.children) {
       const first = same.get(c)?.[0] ?? c;
       paths.set(c, `${paths.get(box)}${first.path.slice(box.path.length)}`);

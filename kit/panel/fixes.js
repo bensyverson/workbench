@@ -45,7 +45,7 @@ function copy(node, path, edits) {
 }
 
 /** What names a fault across a tree and its copies. @param {Found} f */
-const identity = (f) => `${f.kind} ${f.axis ?? ""} ${f.cell ? "cell " : ""}${f.box.node.origin ?? f.box.path}`;
+const identity = (f) => `${f.kind} ${f.axis ?? ""} ${f.cell ? "cell " : ""}${f.column === undefined ? "" : "column "}${f.box.node.origin ?? f.box.path}`;
 
 /** @param {Found[]} found */
 function severity(found) {

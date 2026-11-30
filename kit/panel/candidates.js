@@ -58,6 +58,9 @@ function widen(box, need, excess) {
   let own = null;
   if (typeof node.props.width === "number") {
     own = { id: "own", text: `raise ${path} width to ${need}`, edits: [{ path, set: { width: need } }] };
+    if (grid && grid.columns[box.col] < need) {
+      own = { id: "own-column", text: `${own.text} and widen columns[${box.col}] of ${grid.path} to ${need}`, edits: [...own.edits, { path: grid.path, column: [box.col, need] }] };
+    }
   } else if (grid) {
     const size = grid.node.props.columns?.[box.col];
     const text = typeof size === "number" ? `widen columns[${box.col}] of ${grid.path} to ${need}` : `make columns[${box.col}] of ${grid.path} ${need} wide`;
@@ -91,10 +94,24 @@ function clipped(found, need, excess) {
   return out;
 }
 
-/** @param {Found} found @param {number} excess @returns {Candidate[]} */
-function wide(found, excess) {
-  const { box, cell } = found;
+/** A cell of a grid wider than its column: narrow the cell, or widen the column. @param {Work} box @param {number} column @param {number} excess @returns {Candidate[]} */
+function pastColumn(box, column, excess) {
+  const grid = /** @type {Work} */ (gridOf(box));
+  const need = up(column + excess);
+  const widened = { id: "column", text: `widen columns[${box.col}] of ${grid.path} to ${need}`, edits: [{ path: grid.path, column: /** @type {[number, Size]} */ ([box.col, need]) }] };
+  return [
+    { id: "own", text: `lower ${box.path} width to ${down(column)}`, edits: [{ path: box.path, set: { width: down(column) } }] },
+    widened,
+    ...narrowOthers(box, excess).map((other) => ({ id: `column+${other.id}`, text: `${widened.text} and ${other.text}`, edits: [...widened.edits, ...other.edits] })),
+  ];
+}
+
+/** @param {Found} found @param {number} need @param {number} excess @returns {Candidate[]} */
+function wide(found, need, excess) {
+  const { box, cell, column } = found;
   const { node, path, children } = box;
+  if (column !== undefined) return pastColumn(box, column, excess);
+  if (node.type === "text" || node.type === "button") return widen(box, up(need), excess);
   /** @type {Candidate[]} */
   const out = [];
   /** @param {string} id @param {string} text @param {Edit[]} edits */
@@ -140,7 +157,7 @@ function wide(found, excess) {
     const to = Math.max(0, down(pad.x - excess / 2));
     add("pad", `lower ${path} pad at the sides to ${to}`, [{ path, set: { pad: [pad.y, to] } }]);
   }
-  if (node.type === "tabs" && stripWidth(node) > box.w) {
+  if (node.type === "tabs" && stripWidth(node) > box.w && max(children.map((child) => child.w)) <= box.w) {
     const longest = max((node.props.labels ?? []).map((l) => textWidth(l) + 2 * TAB.padX));
     add("labels", `shorten the labels of ${path}, the longest is ${longest} px with its sides`, []);
   }
@@ -237,6 +254,13 @@ function empty(found) {
   return out;
 }
 
+/** A box that scrolls and shows less than a line. @param {Work} box @param {number} need @returns {Candidate[]} */
+function sliver(box, need) {
+  const { path, node } = box;
+  const { height } = node.props;
+  return typeof height === "number" ? [{ id: "own", text: `raise ${path} height from ${height} to ${up(need)}`, edits: [{ path, set: { height: up(need) } }] }] : [];
+}
+
 /**
  * The changes worth trying for one fault, best first. `need` and `excess` are those of the worst of its repeats.
  * @param {Found} found
@@ -247,8 +271,8 @@ function empty(found) {
 export function candidates(found, need, excess) {
   switch (found.kind) {
     case "clipped": return clipped(found, need, excess);
-    case "squeezed": return widen(found.box, MIN_BAR, excess);
-    case "overflow": return found.axis === "wide" ? wide(found, excess) : tall({ ...found, need }, excess);
+    case "squeezed": return found.axis === "high" ? sliver(found.box, need) : widen(found.box, MIN_BAR, excess);
+    case "overflow": return found.axis === "wide" ? wide(found, need, excess) : tall({ ...found, need }, excess);
     case "empty": return empty(found);
     case "unmeasured": return [];
   }

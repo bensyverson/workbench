@@ -7,6 +7,7 @@ import { LINE, textWidth } from "./measure.js";
 import { find } from "./problems.js";
 import { LOOKS, DATA, canonical, every, hidden } from "./tree.js";
 import { childrenOf, isPanelNode } from "./ui.js";
+import { MOST } from "./values.js";
 
 /** @import { Box, Cell, Diagnostic, Inspected, PanelNode, Problem, Solved, TabLabel } from "./panel.js" */
 /** @import { Work } from "./layout.js" */
@@ -57,8 +58,15 @@ function mistakes(node, path) {
 /** @param {PanelNode} node @param {Cell} cell */
 function solved(node, cell) {
   if (!isPanelNode(node)) throw new TypeError("a panel is solved from the node its layout returned: ui.col, ui.row and the others");
+  if (![cell.width, cell.height].every((side) => side >= 0 && side <= MOST)) {
+    throw new TypeError(`a cell is { width, height }, each from 0 to ${MOST} px; got ${cell.width} x ${cell.height}`);
+  }
   const work = layout(node, cell);
-  return { work, result: { cell: { width: cell.width, height: cell.height }, root: plain(work), diagnostics: mistakes(node, node.type) } };
+  const diagnostics = mistakes(node, node.type);
+  if (node.type === "gridRow") {
+    diagnostics.unshift({ code: "G007", message: "the panel is a gridRow, which only a grid holds", fix: "return ui.grid({ columns: [<size>, …] }, <gridRow>, …), or use ui.row", severity: "error", path: node.type });
+  }
+  return { work, result: { cell: { width: cell.width, height: cell.height }, root: plain(work), diagnostics } };
 }
 
 /**
@@ -86,7 +94,7 @@ function group(root, found) {
   for (const f of found) {
     const at = /** @type {Box} */ (boxes.get(f.box.path));
     const place = /** @type {string} */ (paths.get(at)).replace(/gridRow\[\d+\]\//g, "gridRow[*]/");
-    const key = `${f.kind} ${f.axis ?? ""} ${f.cell ?? ""} ${place}`;
+    const key = `${f.kind} ${f.axis ?? ""} ${f.cell ?? ""} ${f.column !== undefined} ${place}`;
     groups.set(key, [...(groups.get(key) ?? []), f]);
   }
   return { boxes, groups: [...groups.values()] };

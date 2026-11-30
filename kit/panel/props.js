@@ -1,7 +1,7 @@
 // Which node takes which prop, and what each prop may be.
 
 import { SEND_FIX, SLIDER_FIX, sendFault, sliderSendFault } from "./send.js";
-import { isRecord } from "./values.js";
+import { MOST, isRecord } from "./values.js";
 
 /** @import { NodeType, PanelNode, Size } from "./panel.js" */
 
@@ -12,13 +12,13 @@ const JUSTIFY = ["start", "center", "end", "space_between"];
 const ALIGN = ["start", "center", "end"];
 
 const number = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v);
-const pixels = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+const pixels = (/** @type {unknown} */ v) => typeof v === "number" && v >= 0 && v <= MOST;
 const boolean = (/** @type {unknown} */ v) => typeof v === "boolean";
 const oneOf = (/** @type {readonly string[]} */ list) => (/** @type {unknown} */ v) => list.includes(/** @type {string} */ (v));
 /** @param {unknown} v @returns {v is Size} */
-const size = (v) => pixels(v) || v === "fit" || v === "fill" || (isRecord(v) && Object.keys(v).join() === "fill" && number(v.fill) && /** @type {number} */ (v.fill) > 0);
+const size = (v) => pixels(v) || v === "fit" || v === "fill" || (isRecord(v) && Object.keys(v).join() === "fill" && pixels(v.fill) && /** @type {number} */ (v.fill) > 0);
 
-const SIZE_FIX = 'use a number of pixels, "fit", "fill" or { fill: <weight> }';
+const SIZE_FIX = `use a number of pixels, "fit", "fill" or { fill: <weight> }, no number above ${MOST}`;
 const COLOR_FIX = `use one of the color names: ${COLORS.join(", ")}`;
 const BOOL_FIX = "use true or false";
 
@@ -26,7 +26,7 @@ const BOOL_FIX = "use true or false";
 const PROPS = {
   width: [size, SIZE_FIX],
   height: [size, SIZE_FIX],
-  key: [(v) => typeof v === "string" || typeof v === "number", "use a string or a number"],
+  key: [(v) => typeof v === "string" || number(v), "use a string or a finite number"],
   send: [(v) => sendFault(v) === null, SEND_FIX],
   gap: [pixels, "use a number of pixels, 0 or more"],
   pad: [(v) => pixels(v) || (Array.isArray(v) && v.length === 2 && v.every(pixels)), "use <pixels> or [<top and bottom>, <left and right>]"],
@@ -69,7 +69,16 @@ export const TAKES = {
 };
 
 /** A value as a message quotes it. @param {unknown} v */
-export const show = (v) => (v === undefined ? "undefined" : typeof v === "function" ? "a function" : typeof v === "number" ? String(v) : JSON.stringify(v) ?? String(v));
+export function show(v) {
+  if (v === undefined) return "undefined";
+  if (typeof v === "function") return "a function";
+  if (typeof v === "number") return String(v);
+  try {
+    return JSON.stringify(v) ?? String(v);
+  } catch {
+    return "a value that cannot be written as JSON";
+  }
+}
 
 /** @param {PanelNode} node @param {string} code @param {string} message @param {string} fix */
 export const fault = (node, code, message, fix) => node.issues.push({ code, message, fix });

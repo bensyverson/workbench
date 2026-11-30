@@ -84,7 +84,7 @@ export function list(ui, items, item, { empty: message = "Nothing here.", gap = 
  */
 export function table(ui, columns, items, row, { empty: message = "Nothing here." } = {}) {
   if (!items.length) return empty(ui, message);
-  /** @param {Content} value @param {Column} column */
+  /** @param {Content} value @param {Partial<Column>} column */
   const cell = (value, { align, maxLines }) =>
     typeof value === "object" ? value : ui.text(String(value), { width: "fill", align, maxLines, wrap: maxLines !== undefined && maxLines > 1 ? true : undefined });
   return ui.col({ height: "fill", scroll: true },
@@ -93,6 +93,7 @@ export function table(ui, columns, items, row, { empty: message = "Nothing here.
         ...columns.map((c) => ui.text(c.label, { width: "fill", align: c.align, color: "dim" }))),
       ...items.map((each, i) => {
         const { cells, ...props } = row(each, i);
-        return ui.gridRow(props, ...cells.map((value, at) => cell(value, columns[at])));
+        // A cell past the last column is for the grid to refuse.
+        return ui.gridRow(props, ...cells.map((value, at) => cell(value, columns[at] ?? {})));
       })));
 }
