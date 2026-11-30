@@ -2,7 +2,7 @@
 
 The blind dogfood that closes the view-is-the-web deletion (leaf `XEmBZJ`, part 2; [the plan](../../project/2026-11-29-view-is-the-web-deletion-plan.md)): a fresh Sonnet and a fresh Haiku each get kit/START.md, kit/API.md and the pages they link, a task, a rule set and a check script, and build a piano roll. The question is whether the pages alone let an agent show a picture, and whether any page still teaches the retired picture path. The task is not a founding example and not the Lens Bench. Shaped like [scripts/lens-trial](../lens-trial/README.md) (run.sh guards, brief, exit codes, record layout, metrics).
 
-**No leg has run yet.** The integrator runs them.
+Two legs ran on 2026-11-29 (`runs/`): [what they found](../../project/2026-11-29-piano-roll-leg-findings.md). Both check clean; the Haiku hand-in's clicks do not work in a browser, which the check cannot see. The integrator runs legs.
 
 ## What is here
 
@@ -74,6 +74,18 @@ grep -rnE "Draw|layer|stage|place" scripts/roll-trial/runs/<date>-<tier> --inclu
 The last line is the grep the leaf quotes; it also matches ordinary words, so the verdict is the check's T120 to T123, and the log's codes show whether a leg tried one and took it out. Read `metrics.json`'s `outside` for blindness.
 
 Then play each page: `node scripts/serve/serve.js` ([its README](../serve/README.md)), and open `/kit/page/host/index.html?workbench=/scripts/roll-trial/runs/<date>-<tier>/workbench.js` and `?packages=/scripts/roll-trial/runs/<date>-<tier>/<package>/&preset=<package>/examples/<example>.js`. Try: add a note, remove one, drag a handle on a Program note and then on an added one, watch the playhead, scroll the long pattern.
+
+## Probing a leg's page
+
+`probe.js` is injected into the page for what `sleepy` has no verb for (drag, sideways scroll, hit tests). With the server running:
+
+```sh
+sleepy open '<page URL>' --name <session> --size 1400x1000 --inject <repo>/scripts/roll-trial/probe.js --inject-world page --wait-for idle
+sleepy fill --session <session> --selector '#xcmd' --value '{"op":"covered"}'
+sleepy console --session <session> --format text
+```
+
+Ops: `down`, `move`, `up` (`x`, `y` in client px), `escape`, `at` (`x`, `y`), `scroll` (`x` optional), `covered`, `notes`. `covered` and `notes` read the 2026-11-29 hand-ins' own markup. Its pointer events are synthetic (no capture, `isTrusted` false); `sleepy click --at` is real. `sleepy` needs the sandbox off.
 
 ## Records
 

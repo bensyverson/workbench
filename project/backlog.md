@@ -282,3 +282,27 @@ A page whose run has no clock still asks the host for display frames, to paint a
 
 **What would un-park it:** blind legs whose pages pass every check and are wrong by eye in a way a reading of the markup (or a headless browser's layout) would have caught; or an agent loop with no browser that must judge its own picture.
 
+
+## 2026-11-29: an edit that adds or removes a call
+
+**What:** write-back overwrites a literal that is already in the Program's text (a Grip, a bound input, `wb-edit`, an action's edits). Nothing appends or removes a call, so a thing a person adds or deletes by hand (a note on a piano roll) lives only in the run's state: an Apply, or any rebuild, drops it, and a reload loses it ([the piano roll legs](2026-11-29-piano-roll-leg-findings.md), where both legs listed it).
+
+**Why parked:** the deletion's legs were out to test the picture, and building what a leg asks for was out of scope. Writing a new call needs rules write-back does not have (where it goes, how it is formatted, what names it), and is a contract agents use.
+
+**What would un-park it:** an editing workbench whose work is the Program (a sequencer, a layout, a diagram), where losing a hand-made change is a failure and not a limit.
+
+## 2026-11-29: a drag that changes what only the run holds, in a render view
+
+**What:** a `render` view's drag is a Grip, and a Grip's `to` is a param or an argument of the Program. Something that exists only in the run's state (an added note) has neither, and no gesture attribute sends where the pointer is. The two piano roll legs wrote a custom element with its own capture, which no check runs, and a native range input, which covered the grid and broke the clicks ([the findings](2026-11-29-piano-roll-leg-findings.md)). Related: "one record holding a pointer's position" below, and "live arguments through a rebuild" above.
+
+**Why parked:** a new gesture or a Grip that targets a Control is a change to the view contract, which wants a short draft and a blind dogfood with a leg that is not a game.
+
+**What would un-park it:** a second workbench that drags run state (cards on a board, units on a map), or the view contract's next revision.
+
+## 2026-11-29: a framed view that shows part of a wide frame
+
+**What:** a framed view is fitted whole, or with `fit: "width"` fills the width and scrolls down. A long timeline in a frame therefore shrinks, so it cannot keep a readable size and have Grips and the frame rule. An unframed view scrolls sideways and has neither ([the piano roll legs](2026-11-29-piano-roll-leg-findings.md): both read the docs so and went unframed).
+
+**Why parked:** no living package needs a framed wide picture. Not tried: whether CSS inside a framed view's own markup can get there.
+
+**What would un-park it:** a timeline, waveform or track workbench that needs Grips or a stack on a picture wider than its cell.
