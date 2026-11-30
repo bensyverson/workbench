@@ -80,12 +80,22 @@ export function shown(cell, placing) {
 
   /** One item of a stack: a view's handle, or a layer with its `hits`. @param {any} item @param {Path} path */
   function layer(item, path) {
+    if ("tool" in item) { refuse(path, "S405", `${item.tool}.view.${item.view} is a tool's view and cannot be in a stack: a tool has no frame`, "put the tool beside the stack, in a row, a col or tabs"); return null; }
     const written = handleForm(item) ? { view: item } : item;
     const h = handleForm(written.view);
     if (!h || isStray(written.view)) { ok = false; return null; }
     const leaf = view(h.part, h.name, path);
     if (leaf && written.hits !== undefined) leaf.hits = written.hits;
     return leaf;
+  }
+
+  /** A tool's view, placed; null after S405. A tool is no part: it is told from one by its leaf's kind. @param {any} v @param {Path} path @returns {PlacedNode | null} */
+  function tool(v, path) {
+    const address = `${v.tool}.view.${v.view}`;
+    if (v.panel === undefined) { refuse(path, "S405", `the tool '${v.tool}' has no view '${v.view}'; ${address} names none`, `place one of its views: ${(v.has ?? []).join(", ")}`); return null; }
+    if (parts.has(v.tool)) { refuse(path, "S405", `'${v.tool}' is a tool placed here and a part of this workbench, so ${address} could mean either`, "rename the part: a Program's name is yours, a tool's is its package's"); return null; }
+    if (!once(path, `tool ${address}`, address)) return null;
+    return { kind: "tool", tool: v.tool, view: v.view, label: v.label ?? v.view, panel: v.panel };
   }
 
   /** @param {any} v @param {Path} path @returns {PlacedNode | null} */
@@ -100,6 +110,7 @@ export function shown(cell, placing) {
     const h = handleForm(v);
     if (h && isStray(v)) { ok = false; return null; }
     if (h) return view(h.part, h.name, path);
+    if ("tool" in v) return tool(v, path);
     if ("dir" in v) return { kind: "split", direction: v.dir, fractions: v.items.map((/** @type {any} */ i) => i.share), items: v.items.map((/** @type {any} */ i, /** @type {number} */ n) => /** @type {PlacedNode} */ (walk(i.cell, [...path, "items", n, "cell"]))) };
     if ("tabs" in v) return { kind: "tabs", items: v.tabs.map((/** @type {any} */ c, /** @type {number} */ n) => /** @type {PlacedNode} */ (walk(c, [...path, "tabs", n]))) };
     return { kind: "stack", items: v.stack.map((/** @type {any} */ i, /** @type {number} */ n) => /** @type {ViewLeaf} */ (layer(i, [...path, "stack", n]))) };

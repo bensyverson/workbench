@@ -4,12 +4,17 @@
 // mistakes (G), a send naming what the part does not declare (W005) and a send the host refuses (W009). Whether the
 // host refuses is the host's judge's to say, as for a render view (judge.js). What does not fit a cell is not judged
 // here: it depends on the size, and `wb preview` says it.
+//
+// A tool's view (kit/define's defineTool) is checked over its previews alone (`checkTool`): each holds the facts the
+// tool reads and no other (W011), and its only send is an act it declares (W005) with data of that action's shape
+// (W009). A part's view may not act (W005).
 
 import { ui, isPanelNode, sendsOf } from "../panel/ui.js";
 import { solve } from "../panel/solve.js";
 import { didYouMean } from "../define/codes.js";
 import { judgeSends, showValue } from "./judge.js";
 import { gestureOfSend, targetOf } from "./panel-gesture.js";
+import { TOOL_ACTIONS, factProblem, actionProblem } from "../define/tool-contract.js";
 
 /** @import { PanelNode, SendSite } from "../panel/panel.js" */
 /** @typedef {import("./check.js").Declared} Declared */
@@ -114,6 +119,7 @@ export function readPreviews(view, exported) {
  */
 function unknownNames(declared, site) {
   const send = /** @type {Record<string, any>} */ (site.send);
+  if ("act" in send) return [[`act ${send.act}`, `act "${send.act}" is a tool's send, and this view is a part's`, "send { control }, { param } or { edit }; a tool's view alone acts"]];
   const { kind, name } = targetOf(send);
   const listed = (/** @type {string[]} */ names) => (names.length ? names.join(", ") : "none");
   if (kind === "control") {
@@ -140,11 +146,11 @@ function sendFix(site) {
 }
 
 /**
- * Lays a panel out once and says what is wrong with the tree: G codes and names, and, with a judge, what the host
- * refuses. A disabled box sends nothing, so only its names are checked.
- * @param {{ view: string, layout: unknown, snapshot: unknown, where: string, declared: Declared, judged: boolean, add: (said: Said) => void }} o
+ * Lays a panel out once and says what is wrong with the tree (G codes) and, of each send of a sound box, what
+ * `sends` says.
+ * @param {{ view: string, layout: unknown, snapshot: unknown, where: string, add: (said: Said) => void, sends: (site: SendSite, at: string) => void }} o
  */
-function checkOne({ view, layout, snapshot, where, declared, judged, add }) {
+function checkTree({ view, layout, snapshot, where, add, sends }) {
   const { node, problem } = call(view, layout, snapshot, where);
   if (problem) add(problem);
   if (!node) return;
@@ -152,20 +158,31 @@ function checkOne({ view, layout, snapshot, where, declared, judged, add }) {
   // a number or a color in a message is data: the same mistake on every row of a list is one
   for (const d of mistakes) add([d.code, `${d.fix} ${d.message.replace(/: .*$/s, "").replace(/-?\d+(\.\d+)?/g, "#")}`, `${view}'s layout (${where}) at ${d.path}: ${d.message}`, d.fix]);
   const broken = new Set(mistakes.map((d) => d.path));
-  for (const site of sendsOf(node)) {
-    // a box with a mistake had a prop left out, so what it would send is not what was written
-    if (broken.has(site.path)) continue;
-    const at = `${view}'s ${site.type} at ${site.path}`;
-    const unknown = unknownNames(declared, site);
-    for (const [key, message, fix] of unknown) add(["W005", key, `${at} (${where}): ${message}`, fix]);
-    if (unknown.length || !judged || site.disabled) continue;
-    const { refused, total } = judgeSends(declared.judge, gestureOfSend(site));
-    if (!refused.length) continue;
-    const [{ value, no }] = refused;
-    const { kind, name } = targetOf(/** @type {Record<string, any>} */ (site.send));
-    const more = refused.length > 1 ? ` (and ${refused.length - 1} more of the ${total} values it can send)` : "";
-    add(["W009", `${site.type} ${kind} ${name} ${no.code}`, `${at} ${site.range ? "can send" : "sends"} ${kind} "${name}" the value ${showValue(value)}, which the host refuses: ${no.code} ${no.message}${more}`, no.fix ?? sendFix(site)]);
-  }
+  // a box with a mistake had a prop left out, so what it would send is not what was written
+  for (const site of sendsOf(node)) if (!broken.has(site.path)) sends(site, `${view}'s ${site.type} at ${site.path}`);
+}
+
+/**
+ * A part's panel on one snapshot: its sends' names and, with `judged`, what the host refuses. A disabled box sends
+ * nothing, so only its names are checked.
+ * @param {{ view: string, layout: unknown, snapshot: unknown, where: string, declared: Declared, judged: boolean, add: (said: Said) => void }} o
+ */
+function checkOne({ declared, judged, ...o }) {
+  const { where, add } = o;
+  checkTree({
+    ...o,
+    sends(site, at) {
+      const unknown = unknownNames(declared, site);
+      for (const [key, message, fix] of unknown) add(["W005", key, `${at} (${where}): ${message}`, fix]);
+      if (unknown.length || !judged || site.disabled) return;
+      const { refused, total } = judgeSends(declared.judge, gestureOfSend(site));
+      if (!refused.length) return;
+      const [{ value, no }] = refused;
+      const { kind, name } = targetOf(/** @type {Record<string, any>} */ (site.send));
+      const more = refused.length > 1 ? ` (and ${refused.length - 1} more of the ${total} values it can send)` : "";
+      add(["W009", `${site.type} ${kind} ${name} ${no.code}`, `${at} ${site.range ? "can send" : "sends"} ${kind} "${name}" the value ${showValue(value)}, which the host refuses: ${no.code} ${no.message}${more}`, no.fix ?? sendFix(site)]);
+    },
+  });
 }
 
 /** A list of diagnostics that takes each problem once, across calls when the caller keeps `said`. @param {string} view @param {Set<string>} said */
@@ -206,5 +223,53 @@ export function checkPreviews({ view, layout, previews, declared, said = new Set
   const { found, add } = once(view, said);
   for (const d of diagnostics) add([d.code, d.message, d.message, d.fix]);
   for (const state of states) checkOne({ view, layout, snapshot: state.snapshot, where: `for preview ${state.name}`, declared, judged: false, add });
+  return found;
+}
+
+/** Why a preview's snapshot is not the facts a tool reads, or null. @param {readonly string[]} reads @param {Record<string, unknown>} snapshot */
+function factsProblem(reads, snapshot) {
+  const extra = Object.keys(snapshot).find((k) => !reads.includes(k));
+  if (extra !== undefined) return `has '${extra}' in its snapshot, which the tool does not read (it reads ${reads.join(", ") || "nothing"})`;
+  for (const name of reads) {
+    if (!Object.hasOwn(snapshot, name)) return `has no '${name}' in its snapshot, a fact the tool reads`;
+    const problem = factProblem(name, snapshot[name]);
+    if (problem) return `has a snapshot whose ${name}${problem.startsWith("[") ? "" : " "}${problem}`;
+  }
+  return null;
+}
+
+/**
+ * Checks one view of a tool over its previews, which every one must have: there is no run to take a snapshot from.
+ * @param {{ view: string, layout: unknown, previews: unknown, tool: { reads: readonly string[], acts: readonly string[] }, said?: Set<string> }} o  `view` as a diagnostic names it (`<tool>.view.<view>`)
+ * @returns {PanelDiagnostic[]}
+ */
+export function checkTool({ view, layout, previews, tool, said = new Set() }) {
+  const { states, diagnostics } = readPreviews(view, previews);
+  const { found, add } = once(view, said);
+  for (const d of diagnostics) add([d.code, d.message, d.message, d.fix]);
+  const factsFix = `give each preview what the tool is handed: snapshot: { ${tool.reads.map((r) => `${r}: <sample>`).join(", ")} }`;
+  if (!states.length && !diagnostics.length) add(["W011", "none", `${view}'s panel has no previews, and a tool's view needs at least one: they are all that can be checked of it`, "export const previews = { <state>: { size: [<width>, <height>], snapshot: { <fact>: <sample> } } }"]);
+  for (const state of states) {
+    const problem = factsProblem(tool.reads, state.snapshot);
+    if (problem) { add(["W011", `${state.name} ${problem}`, `${view}'s preview '${state.name}' ${problem}`, factsFix]); continue; }
+    const where = `for preview ${state.name}`;
+    checkTree({
+      view, layout, snapshot: state.snapshot, where, add,
+      sends(site, at) {
+        const send = /** @type {Record<string, any>} */ (site.send);
+        const says = (/** @type {string} */ code, /** @type {string} */ key, /** @type {string} */ message, /** @type {string} */ fix) => add([code, key, `${at} (${where}): ${message}`, fix]);
+        if (!("act" in send)) {
+          const { kind, name } = targetOf(send);
+          return says("W005", `${kind} ${name}`, `it sends ${kind} "${name}", and a tool has no part to take it`, 'send { act: "<action>", with: <data> }, or no send');
+        }
+        const name = String(send.act);
+        const actions = Object.keys(TOOL_ACTIONS);
+        if (!actions.includes(name)) return says("W005", `act ${name}`, `"${name}" is no action.${didYouMean(name, actions)} The actions: ${actions.join(", ")}`, `name one of: ${actions.join(", ")}`);
+        if (!tool.acts.includes(name)) return says("W005", `act ${name}`, `it sends act "${name}", which the tool's acts does not name`, `declare it: acts: ["${name}"]`);
+        const problem = site.disabled ? null : actionProblem(name, send.with);
+        if (problem) says("W009", `with ${name} ${problem}`, `act "${name}" ${problem}, and its with is ${showValue(send.with)}`, TOOL_ACTIONS[name].fix);
+      },
+    });
+  }
   return found;
 }

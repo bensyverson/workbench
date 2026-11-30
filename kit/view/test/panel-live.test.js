@@ -53,7 +53,8 @@ test("a layout that fails on a snapshot throws what to say and what to do, with 
     [() => "<p/>", /its layout returned a string, not a ui node/],
     [() => null, /its layout returned null/],
     [(_, ui) => ui.col({}, ui.text("x", { color: "#fff" })), /col\/text\[0\].*color/],
-    [(_, ui) => ui.button("show", { send: { act: "reveal", with: {} } }), /act is a tool's send/],
+    // an act with `with` is a tool's send now and lays out; one without it is still a mistake
+    [(_, ui) => ui.button("show", { send: { act: "reveal" } }), /a tool's act takes with/],
     [(_, ui) => ui.icon("x"), /ui has no icon/],
   ]);
   for (const size of [{ width: 100, height: 100 }, { width: 0, height: 0 }]) {
@@ -266,4 +267,11 @@ test("a snapshot that draws the same changes nothing", () => {
   view.snapshot({ state: { title: "Survey", found: 3 } });
   assert.equal(doc.created, made);
   assert.equal(css(slot), "touched");
+});
+
+test("a press on a box with an act sends wb-act with the action and its data, once a press", () => {
+  const { host, view, sent } = mount((_, ui) => ui.col({ send: { act: "reveal", with: { file: "lesson.js", line: 4 } } }, ui.text("line 4")));
+  view.snapshot({});
+  view.click(line(host, "line 4"), 7);
+  assert.deepEqual(sent, [["wb-act", { act: "reveal", with: { file: "lesson.js", line: 4 } }]]);
 });

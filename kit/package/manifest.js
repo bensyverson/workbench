@@ -8,8 +8,10 @@ import { PAGE_NAME, PAGE_NAME_REASON } from "../define/page-name.js";
 
 export const MANIFEST_PATH = "wb-package.json";
 
-/** The entry modules: dialect and grammar required, ui and runtime optional. */
-const ENTRIES = ["dialect", "grammar", "ui", "runtime"];
+/** The entry modules: dialect and grammar required, ui and runtime optional; or tool alone, a package that is a tool. */
+const ENTRIES = ["dialect", "grammar", "ui", "runtime", "tool"];
+/** What only a Dialect's package has: a tool has no Program to be an example, a refusal or a test of. */
+const NOT_A_TOOLS = ["examples", "refusals", "tests", "foreign"];
 const KEYS = ["name", "version", "kit", "description", "entry", "lib", "foreign", "modules", "examples", "refusals", "tests", "files"];
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
 const DIAGNOSTIC_CODE = /^[A-Z][0-9]{3}$/;
@@ -54,10 +56,15 @@ export function checkManifest(text) {
   const named = [];
   if (!isObject(m.entry)) bad(`"entry" must be an object with "dialect" and "grammar" (and "ui" and "runtime" if the package has them)`, `write "entry": { "dialect": "x.dialect.js", "grammar": "x.grammar.js" }`);
   else {
-    for (const k of Object.keys(m.entry)) if (!ENTRIES.includes(k)) bad(`"entry" has an unknown key "${k}"`, `entry takes dialect, grammar, ui and runtime`);
+    for (const k of Object.keys(m.entry)) if (!ENTRIES.includes(k)) bad(`"entry" has an unknown key "${k}"`, `entry takes dialect, grammar, ui and runtime, or tool alone`);
+    const tool = m.entry.tool !== undefined;
+    if (tool) {
+      for (const k of ENTRIES) if (k !== "tool" && m.entry[k] !== undefined) bad(`"entry" has both tool and ${k}: a tool has no Dialect, Grammar, UI or Runtime`, `keep "entry": { "tool": "<name>.tool.js" } alone, or remove "tool"`);
+      for (const k of NOT_A_TOOLS) if (m[k] !== undefined) bad(`a tool's package has no "${k}": it has no Program, and what is checked of it is its panels' previews`, `remove "${k}"`);
+    }
     for (const k of ENTRIES) {
       const v = m.entry[k];
-      if (v === undefined) { if (k === "dialect" || k === "grammar") bad(`"entry.${k}" is missing`, `name the file that exports the package's ${k}`); } else if (path(v, `"entry.${k}"`)) named.push(/** @type {string} */ (v));
+      if (v === undefined) { if (!tool && (k === "dialect" || k === "grammar")) bad(`"entry.${k}" is missing`, `name the file that exports the package's ${k}`); } else if (path(v, `"entry.${k}"`)) named.push(/** @type {string} */ (v));
     }
   }
   for (const k of ["lib", "modules", "examples"]) {

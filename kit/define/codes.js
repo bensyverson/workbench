@@ -139,4 +139,5 @@ export const UI_VIEW_CODES = Object.freeze({
   U021: "A malformed view: a name that is not an identifier or is a generated view's, a frame the Dialect does not declare, a fit or hits that is none of its words, or a read whose name is not an identifier (a wrong tag or module is U008, a wrong form U012, an unknown key U001)",
   U022: "A malformed layout: not made by tabs, split or stack; a leaf that names no view of this UI and no generated view (with a did-you-mean), or is a builder's handle; empty tabs; a split with fewer than two items, a direction other than row or column, or fractions that are not one positive number per item; a stack of fewer than two views, or one holding a layout, a generated view or a view with no frame; a view placed twice",
   U023: "A read whose result is not a number, a string, a bool, a vector, a struct or a bounded list of those (an optional of one is allowed): a union of kinds, a Dialect object, a list with no max",
+  U024: "A malformed tool (defineTool): a name that is not its package's form, an unknown key, a fact or an action there is none of, no view, or a view that is not a panel file with an optional label",
 });

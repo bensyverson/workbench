@@ -5,6 +5,7 @@
 // check that got `undefined` would take a branch silently.
 
 import { describe } from "./tags.js";
+import { isTool } from "./tool.js";
 import { isHandle, isSide, handleText, handleInfo, viewsOf } from "./handles.js";
 import { callSite } from "./site.js";
 import { didYouMean } from "./codes.js";
@@ -38,6 +39,7 @@ export const programOf = (b) => (b !== null && typeof b === "object" ? /** @type
 export function describeValue(v) {
   const p = /** @type {Held | undefined} */ (programOf(v));
   if (p) return `a Program (the builder chain of ${p.g.dialect.name} '${p.heldName()}')`;
+  if (isTool(v)) return `a tool (${v.name}), which is no Program: a workbench file places its view in .show, ${v.name}.view.<view>`;
   if (isHandle(v)) return `${handleInfo(v).family ? "a port family" : "a handle"} (${handleText(v)})`;
   if (isSide(v)) return "one side of a Program (all its handles, not one of them)";
   return describe(v);

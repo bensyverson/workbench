@@ -41,7 +41,8 @@ export interface Manifest {
   version: string;
   kit: string;
   description?: string;
-  entry: { dialect: string; grammar: string; ui?: string; runtime?: string };
+  /** A Dialect package names dialect and grammar (ui and runtime if it has them); a tool's package names tool alone, and `dialect` and `grammar` are then absent. */
+  entry: { dialect: string; grammar: string; ui?: string; runtime?: string; tool?: string };
   lib?: string[];
   foreign?: ForeignModule[];
   /** every trusted module the UI names: its custom elements' and its actions' (KIT_VERSION 0.5; once `elements`) */
@@ -73,6 +74,8 @@ export interface LoadedPackage {
   grammar: unknown;
   ui: unknown;
   runtime: unknown;
+  /** What `entry.tool` exports (kit/define's Tool); null for a Dialect's package. A tool's package has no dialect, grammar, ui or runtime. */
+  tool: import("../define/define.js").Tool | null;
   /** The manifest's example paths, for the host to import. */
   examples: string[];
   /** The manifest's refusals, for checkExamples. */

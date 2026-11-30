@@ -3,7 +3,7 @@
 
 /** @import { SendSite } from "../panel/panel.js" */
 
-/** A send's one target. @param {Record<string, any>} send */
+/** A part's send's one target (a tool's `act` has none). @param {Record<string, any>} send */
 export const targetOf = (send) => {
   const kind = /** @type {"control" | "param" | "edit"} */ ("control" in send ? "control" : "param" in send ? "param" : "edit");
   return { kind, name: String(send[kind]) };
@@ -16,6 +16,8 @@ export const targetOf = (send) => {
  */
 export function gestureOfSend(site) {
   const send = /** @type {Record<string, any>} */ (site.send);
+  // a tool's: it is sent as it is written, and a slider has none
+  if ("act" in send) return { kind: "send", node: { tag: "div", attrs: {}, children: [] }, event: /** @type {any} */ ("wb-act"), name: String(send.act), value: send.with };
   const { kind, name } = targetOf(send);
   const event = /** @type {const} */ (`wb-${kind}`);
   const range = site.range;

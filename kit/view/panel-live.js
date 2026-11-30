@@ -131,7 +131,11 @@ export function createPanelView(o) {
       if (!el || el.localName === "input" || (count && began !== undefined && began !== el)) return;
       const meta = metaOf(el);
       if (meta?.tab) { tabs.set(meta.tab.id, meta.tab.index); paint(); return; }
-      if (meta?.press?.kind === "send") o.send(meta.press.event, structuredClone(sendDetail(meta.press, time)));
+      if (meta?.press?.kind === "send") {
+        // a tool's act is not an input in the run's log, so it carries no phase or time
+        const { event, name, value } = meta.press;
+        o.send(event, structuredClone(/** @type {string} */ (event) === "wb-act" ? { act: name, with: value } : sendDetail(meta.press, time)));
+      }
     },
     /** A slider's `input` (preview) or `change` (commit). @param {any} el @param {"preview" | "commit"} phase @param {number} time */
     input(el, phase, time) {

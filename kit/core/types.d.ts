@@ -22,7 +22,16 @@ export type ReplacedSlot = Exclude<DiagnosticSlot, "host">;
 export type CoreStatus = "empty" | "loading" | "unbuilt" | "unrunnable" | "running";
 
 /** What a Core's subscriber is told differs. */
-export type CoreChange = "status" | "diagnostics" | "text" | "frame";
+export type CoreChange = "status" | "diagnostics" | "text" | "frame" | "selection";
+
+/** The line a tool asked to have shown: `line` counted from 1 in `file`. */
+export interface Selection { readonly file: string; readonly line: number }
+
+/** What a tool is handed, by the facts it reads (kit/define's TOOL_FACTS). */
+export interface Facts { readonly diagnostics?: readonly ListedDiagnostic[] }
+
+/** Which tool's view asked for an action, and the actions the tool declares. */
+export interface ActingTool { name: string; view: string; acts: readonly string[] }
 
 /** What the Core asks of a run; the host's session is one. */
 export interface CoreRun {

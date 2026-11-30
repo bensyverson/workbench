@@ -446,3 +446,28 @@ export interface UI {
    */
   compile(record: Record<string, any>): import("./ui/compile.js").UICompiled;
 }
+
+/** One view of a tool: a panel file of its package, and what a tab shows. */
+export interface ToolView {
+  readonly panel: string;
+  readonly label?: string;
+}
+
+/** The declaration `defineTool` takes: the facts its views are handed, what they may do, and the views. */
+export interface ToolDef {
+  reads?: string[];
+  acts?: string[];
+  views: Record<string, ToolView>;
+}
+
+/** `<tool>.view.<view>`: what a workbench file places. A view there is none of carries `has`, the views there are. */
+export type ToolViewRef = { tool: string; view: string; panel?: string; label?: string; has?: string[] };
+
+/** What defineTool returns: the checked, frozen tool. */
+export interface Tool {
+  readonly name: string;
+  readonly reads: readonly string[];
+  readonly acts: readonly string[];
+  readonly views: Readonly<Record<string, ToolView>>;
+  readonly view: Readonly<Record<string, ToolViewRef>>;
+}

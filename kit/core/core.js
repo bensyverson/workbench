@@ -2,14 +2,16 @@
 // loaded packages, the text and its history, the test results, the diagnostics and the run (the host's session) are its,
 // with a named status and notices of change. No DOM, and it owns no document, so a page may hold two: the host hands it
 // the loader's env, the frame source and what makes a run. What another workbench or another run replaces reaches
-// nothing afterward: that guard is here, and a host needs none.
+// nothing afterward: that guard is here, and a host needs none. What a tool is handed (`facts`) and what it may ask
+// (`act`) are here too: a tool is outside workbench time, so nothing of it is logged.
 
 import { createDiagnostics, listedDiagnostic, runDiagnostics, testDiagnostics } from "./diagnostics.js";
 import { createEditor, rebuildWith, diagnosticsAfter } from "./editor.js";
 import { loadWorkbench, loadPreset, loadPackagesOnly, reloadText, runLoadedTests, runnable } from "./load.js";
 import { textFileOf } from "./text-file.js";
+import { TOOL_ACTIONS, actionProblem } from "../define/tool-contract.js";
 
-/** @import { ListedDiagnostic, CoreStatus, CoreChange, CoreRun, RunOptions } from "./types.js" */
+/** @import { ListedDiagnostic, CoreStatus, CoreChange, CoreRun, RunOptions, Selection, ActingTool, Facts } from "./types.js" */
 /** @import { Loaded, LoadEnv } from "./load.js" */
 /** @import { Commit, Outcome } from "./editor.js" */
 /** A run a failed test opens: its log and seed, and the instant to pause at. @typedef {{ inputs: any[], seed: number, at: number }} OpenedTest */
@@ -42,6 +44,8 @@ export function createCore(o) {
   let workbench = null;
   /** What has been given to open, kept over uploads. @type {{ packages: Record<string, Record<string, string | Uint8Array>>, glue: { path: string, text: string } | null }} */
   const sources = { packages: {}, glue: null };
+  /** The line a tool asked to have shown, until the text moves. @type {Selection | null} */
+  let selection = null;
   const list = createDiagnostics();
   /** @type {Set<(change: CoreChange) => void>} */
   const listeners = new Set();
@@ -83,7 +87,11 @@ export function createCore(o) {
     // kept before anyone is told, since a listener may call back into the Core
     told = now;
     if (differ(now.status, was.status)) emit("status");
-    if (differ(now.text, was.text)) emit("text");
+    if (differ(now.text, was.text)) {
+      emit("text");
+      // its line may be another's now
+      if (selection) { selection = null; emit("selection"); }
+    }
     list.notify();
   }
 
@@ -93,6 +101,53 @@ export function createCore(o) {
     list.report(reported);
     changed();
   }
+  /** Reports what the list does not already say, so what a tool or a view does again and again is listed once. @param {string} source @param {readonly any[]} ds */
+  function listedOnce(source, ds) {
+    const said = new Set(list.list().filter((d) => d.source === source).map((d) => d.text));
+    report(ds.map((d) => listedDiagnostic(source, d)).filter((d) => !said.has(d.text)));
+  }
+
+  // ---- tools ----
+  /** What reads each fact: every name in TOOL_FACTS has one. @type {Record<string, () => unknown>} */
+  const FACTS = { diagnostics: () => list.list() };
+  /** A value copied and frozen all the way down. @param {any} v @returns {any} */
+  const handed = (v) => (v !== null && typeof v === "object" ? Object.freeze(Array.isArray(v) ? v.map(handed) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, handed(x)]))) : v);
+
+  /**
+   * Why a tool's reveal cannot be done, or null: the editor holds the workbench file (or the preset's example) and no other.
+   * @param {{ file: string, line: number }} at @returns {{ message: string, fix: string } | null}
+   */
+  function unshowable({ file, line }) {
+    const loaded = workbench?.loaded;
+    if (!loaded?.sourceName) return { message: "there is no text to show a line of", fix: "open a workbench" };
+    if (file !== loaded.sourceName) return { message: `the editor holds ${loaded.sourceName}, not ${file}, so line ${line} of it cannot be shown`, fix: `open ${file} in your own editor` };
+    const lines = (workbench?.text.text ?? loaded.source).split("\n").length;
+    return line > lines ? { message: `${file} has ${lines} lines, so line ${line} cannot be shown: the diagnostic is of an earlier text`, fix: "reveal a diagnostic of the text in force" } : null;
+  }
+
+  /**
+   * One action a tool's view asked for. A refusal is listed under `tool`, once.
+   * @param {ActingTool} tool @param {string} action @param {unknown} data @returns {boolean} whether it was done
+   */
+  function act(tool, action, data) {
+    const who = `${tool.name}.view.${tool.view}`;
+    const refuse = (/** @type {"H018" | "H019"} */ code, /** @type {string} */ message, /** @type {string} */ fix) => {
+      listedOnce("tool", [{ code, severity: "error", message: `${who}: ${message}`, fix }]);
+      return false;
+    };
+    if (!Object.hasOwn(TOOL_ACTIONS, action)) return refuse("H018", `"${action}" is no action`, `use one of: ${Object.keys(TOOL_ACTIONS).join(", ")}`);
+    if (!tool.acts.includes(action)) return refuse("H018", `it asked to ${action}, which the tool's acts does not name`, `declare it: acts: ["${action}"]`);
+    const problem = actionProblem(action, data);
+    if (problem) return refuse("H018", `${action} ${problem}`, TOOL_ACTIONS[action].fix);
+    // reveal is the only action there is
+    const at = /** @type {{ file: string, line: number }} */ (data);
+    const no = unshowable(at);
+    if (no) return refuse("H019", no.message, no.fix);
+    selection = Object.freeze({ file: at.file, line: at.line });
+    emit("selection");
+    return true;
+  }
+
   /** Refusals as `source` lists them, each keeping its own severity. @param {string} source @param {readonly any[]} ds */
   const listed = (source, ds) => report(ds.map((d) => listedDiagnostic(source, d)));
   /** @param {string} message */
@@ -253,6 +308,15 @@ export function createCore(o) {
     get text() { return workbench?.text.text ?? null; },
     get canUndo() { return workbench?.text.canUndo ?? false; },
     get canRedo() { return workbench?.text.canRedo ?? false; },
+    /** The line a tool asked to have shown, or null. */
+    get selection() { return selection; },
+    /**
+     * What a tool that reads these facts is handed: plain frozen copies, by name.
+     * @param {readonly string[]} reads @returns {Facts}
+     */
+    facts: (reads) => Object.freeze(Object.fromEntries(reads.map((name) => [name, handed(FACTS[name]())]))),
+    act,
+    listedOnce,
     /** The package tests' last run. */
     get tests() {
       const { running, progress, packages } = workbench?.tests ?? noTests();

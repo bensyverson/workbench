@@ -22,7 +22,7 @@ const record = () => lens()("b").surface({ radius: 10, gap: 1 }).build();
 const STATE = Object.freeze({ t: 4, handles: 2, grips: Object.freeze([Object.freeze({ x: 1, y: 2, dx: 1, dy: 0, target: "arg.b.surface#0:0.radius" })]) });
 
 test("the view codes are their own table, beside UI_CODES, and the generated views have names a layout can place", () => {
-  assert.deepEqual(Object.keys(UI_VIEW_CODES), ["U021", "U022", "U023"]);
+  assert.deepEqual(Object.keys(UI_VIEW_CODES), ["U021", "U022", "U023", "U024"]);
   for (const c of Object.keys(UI_VIEW_CODES)) assert.ok(!Object.hasOwn(UI_CODES, c), c);
   assert.deepEqual(GENERATED_VIEWS, ["editor", "diagnostics", "controls", "params", "readouts", "traces", "state", "text"]);
 });

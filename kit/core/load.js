@@ -194,7 +194,8 @@ async function fileFrom(out, file, env) {
   const { path, text } = file;
   /** @type {Record<string, string>} */
   const urls = { [WORKBENCH_SPECIFIER]: env.urls.workbench };
-  for (const p of out.packages) { const url = p.urls.get(entryGrammar(p)); if (url !== undefined) urls[p.name] = url; }
+  // a package's name is its Grammar's module, or, for a tool, the module that declares it
+  for (const p of out.packages) { const url = p.urls.get(entryImported(p)); if (url !== undefined) urls[p.name] = url; }
   /** @type {ReturnType<typeof rewriteWorkbenchFile>} */
   let rewritten;
   try { rewritten = rewriteWorkbenchFile(text, urls, path); } catch (e) { out.diagnostics.push(loadError("file", message(e))); return out; }
@@ -300,10 +301,10 @@ function entryUI(p) {
   return manifest?.entry.ui ?? "";
 }
 
-/** @param {HostPackage} p @returns {string} the manifest's grammar path */
-function entryGrammar(p) {
+/** @param {HostPackage} p @returns {string} the path a workbench file's import of the package names: its grammar's, or its tool's */
+function entryImported(p) {
   const { manifest } = checkManifest(textOf(p.files[MANIFEST_PATH]) ?? "");
-  return manifest?.entry.grammar ?? "";
+  return manifest?.entry.grammar ?? manifest?.entry.tool ?? "";
 }
 
 /**

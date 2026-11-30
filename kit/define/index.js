@@ -5,6 +5,7 @@
 export { defineDialect, DefinitionError } from "./dialect.js";
 export { defineGrammar, BuildError } from "./grammar.js";
 export { defineUI, isUI } from "./ui.js";
+export { defineTool, isTool } from "./tool.js";
 export { tabs, split, stack, isLayout, GENERATED_VIEWS } from "./ui/layout.js";
 export { SHELL_TAG, VIEW_FITS, VIEW_HITS } from "./ui/elements.js";
 export { CONTROL_KINDS } from "./ui/controls.js";

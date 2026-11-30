@@ -4,7 +4,7 @@ Two calls define a language. `defineDialect` says what it **means**: types, the 
 
 **Reading the snippets.** A word in angle brackets is a name or number you choose, with the rule for choosing it beside it: `<field>`, `<frame>`, `<part>`, `<slot>`, `<max>`. A digit tells two of a kind apart (`<frame1>`, `<frame2>`), and `<…>` stands for text or code you write. Everything outside angle brackets is literal: the kit's keys, handles, functions and seam spellings, and all punctuation. Don't type the angle brackets, and don't reuse a name from a snippet unless your spec says it.
 
-Import only from `"kit/define"` (anything else is D011): `defineDialect defineGrammar defineUI vector scalar exact tolerance list opt struct union enumOf object name ref data lambda rest oneOf recordOf listOf program handle seamProblem defineRuntime didYouMean DefinitionError BuildError`.
+Import only from `"kit/define"` (anything else is D011): `defineDialect defineGrammar defineUI defineTool isTool vector scalar exact tolerance list opt struct union enumOf object name ref data lambda rest oneOf recordOf listOf program handle seamProblem defineRuntime didYouMean DefinitionError BuildError`.
 
 The topic pages in [docs/](docs/) hold the detail; each line below that points to one says when to read it.
 

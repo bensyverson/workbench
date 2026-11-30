@@ -155,7 +155,7 @@ test("wb-grip: the host computes the Grip's value from the point, previews throu
 
 test("the view events are the three a custom element stage has, and wb-grip; the view codes are their own table", () => {
   assert.deepEqual(VIEW_EVENTS, [...ELEMENT_EVENTS, "wb-grip"]);
-  assert.deepEqual(Object.keys(PAGE_VIEW_CODES), ["H015", "H016"]);
+  assert.deepEqual(Object.keys(PAGE_VIEW_CODES), ["H015", "H016", "H018", "H019"]);
   for (const c of Object.keys(PAGE_VIEW_CODES)) assert.ok(!Object.hasOwn(PAGE_CODES, c), c);
 });
 

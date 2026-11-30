@@ -15,6 +15,7 @@ import { parseQuery, importedPackages, fetchPackage, fetchGlue, groupUpload, pac
 import { drawDiagnostics } from "./diagnostics-panel.js";
 import { componentView, chart, controlForm } from "./views.js";
 import { createViewStage } from "./view-stage.js";
+import { createToolViews } from "./tool-views.js";
 import { placeLayout, showNothing, fillParams, fillControls } from "./run-panels.js";
 import { timeLabel } from "./status-time.js";
 
@@ -41,6 +42,8 @@ export function start({ importModule }) {
   };
   /** The run's views and devices on the page. @type {ReturnType<typeof createViewStage> | null} */
   let views = null;
+  /** The placed tools' views, which are no run's: the diagnostics tell them. @type {ReturnType<typeof createToolViews> | null} */
+  let tools = null;
   /** @type {ReturnType<typeof createInputDevices> | null} */
   let devices = null;
   const core = createCore({
@@ -60,7 +63,7 @@ export function start({ importModule }) {
   addEventListener("unhandledrejection", (e) => core.problem(`unhandled: ${e.reason instanceof Error ? e.reason.message : e.reason}`));
 
   core.subscribe((change) => {
-    if (change === "diagnostics") diagnostics();
+    if (change === "diagnostics") { diagnostics(); tools?.update(); }
     else if (change === "status") redraw();
     else if (change === "text") {
       editorPanel.show();
@@ -81,6 +84,7 @@ export function start({ importModule }) {
     devices = null;
     views?.destroy();
     views = null;
+    tools = null;
     Object.assign(drawn, { opened: core.opened, run: core.run, status });
     if (another) {
       $("code-name").textContent = loaded.sourceName || "no workbench file";
@@ -163,15 +167,26 @@ export function start({ importModule }) {
     placeLayout($, layout);
     if (!layout) return;
     const pkgOf = (/** @type {string} */ part) => { const dialect = loaded.composed.parts.find((/** @type {any} */ q) => q.name === part)?.dialect; return loaded.packages.find((q) => q.name === dialect); };
+    const toolPackage = (/** @type {string} */ name) => loaded.packages.find((q) => q.name === name && q.loaded.tool);
+    /** A package's module as a URL the page can import, as a view's leaf names it. @param {Loaded["packages"][number] | undefined} pkg @param {string} module */
+    const urlOf = (pkg, module) => {
+      const { url, diagnostics } = pkg ? elementModuleUrl(pkg, module) : { url: null, diagnostics: [] };
+      return { url, ...(url ? {} : { why: diagnostics.length ? `has a module the package does not hold: ${diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}` : `has no module ${module} in its package` }) };
+    };
+    const mine = createToolViews({
+      facts: (reads) => core.facts(reads), act: core.act, importModule,
+      listed: (ds) => core.listedOnce("tool", ds),
+      toolOf: (leaf) => toolPackage(leaf.tool)?.loaded.tool ?? null,
+      moduleUrl: (leaf) => urlOf(toolPackage(leaf.tool), leaf.panel),
+      frame: (fn) => requestAnimationFrame(fn),
+      live: () => tools === mine,
+    });
+    tools = mine;
     views = createViewStage({
-      box: $("views"), layout, session, importModule,
+      box: $("views"), layout, session, importModule, tool: mine.place,
       live: () => core.run === session,
       listed: (ds) => core.listed("view", ds),
-      moduleUrl: (leaf) => {
-        const pkg = pkgOf(leaf.part);
-        const { url, diagnostics } = pkg ? elementModuleUrl(pkg, leaf.module) : { url: null, diagnostics: [] };
-        return { url, ...(url ? {} : { why: diagnostics.length ? `has a module the package does not hold: ${diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}` : `has no module ${leaf.module} in its package` }) };
-      },
+      moduleUrl: (leaf) => urlOf(pkgOf(leaf.part), leaf.module),
       generated: (name) => {
         if (name === "text") return h("pre", { class: "textview", id: "views-text" });
         return Object.hasOwn(GENERATED, name) ? $(GENERATED[name]) : null;

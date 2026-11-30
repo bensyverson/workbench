@@ -19,11 +19,13 @@ export const PAGE_CODES = Object.freeze({
 
 /**
  * The view contract's page codes (project/2026-11-29-view-contract-draft.md), in a table of their own: a host that
- * mounts views lists them (kit/page/host).
+ * mounts views, a tool's among them, lists them (kit/page/host, kit/core).
  */
 export const PAGE_VIEW_CODES = Object.freeze({
-  H015: "A view failed: its module did not load or did not define its element, its element threw when it was set a snapshot, its snapshot could not be built, or its stack could not be placed; it is listed once, the part is shown by its text until the next rebuild, and the run goes on",
+  H015: "A view failed (a part's or a tool's): its module did not load or did not define its element, its element threw when it was set a snapshot, its snapshot could not be built, or its stack could not be placed; it is listed once, the part is shown by its text until the next rebuild, and the run goes on",
   H016: "A view's read failed: it did not lower (the message carries its code) or it threw; its value in the snapshot is { error }, listed once",
+  H018: "A tool's view asked for an action the host does not do: one there is none of, one the tool's acts does not name, a with that is not the action's shape, or a part's send from a view with no part",
+  H019: "A tool asked to reveal what the editor cannot show: a line of another file than the workbench file it holds, or past the end of its text",
 });
 
 /** How many page diagnostics the list keeps: past it, the oldest go (a refusal that comes and goes must not grow it without bound). */

@@ -36,31 +36,46 @@ function familyLine(f, side, runtime) {
   return `${member}, ${inputTerms(/** @type {InPort} */ (/** @type {unknown} */ (f)), runtime).join(", ")}${said(f.note)}`;
 }
 
+/** @param {{ name: string, version: string }} pkg @param {import("../define/define.js").Tool} tool */
+function toolReference(pkg, tool) {
+  const listed = (/** @type {readonly string[]} */ names) => (names.length ? names.map((n) => `\`${n}\``).join(", ") : "nothing");
+  return [
+    `# ${pkg.name} ${pkg.version}`, "",
+    "A tool: it has no Dialect, so it is no part and nothing is wired to or from it.", "",
+    `- Reads: ${listed(tool.reads)}.`, `- Does: ${listed(tool.acts)}.`, "",
+    "## Views", "",
+    ...Object.entries(tool.views).map(([n, v]) => `- \`${pkg.name}.view.${n}\`: a panel${v.label ? `, labeled ${JSON.stringify(v.label)}` : ""}.`), "",
+  ].join("\n");
+}
+
 /**
  * The reference of a loaded package (what kit/package's loadPackage returned, or `{ name, version, dialect, runtime? }`),
  * as Markdown.
- * @param {{ name: string, version: string, dialect: { seams?: Seams }, runtime?: Runtime | null }} pkg
+ * A tool's says instead what it is handed, what it may do and the views a workbench file places.
+ * @param {{ name: string, version: string, dialect?: { seams?: Seams } | unknown, runtime?: Runtime | null | unknown, tool?: import("../define/define.js").Tool | null }} pkg
  * @returns {string}
  */
 export function packageReference(pkg) {
-  const seams = pkg.dialect.seams;
+  if (pkg.tool) return toolReference(pkg, pkg.tool);
+  const seams = /** @type {{ seams?: Seams }} */ (pkg.dialect).seams;
   const lines = [`# ${pkg.name} ${pkg.version}`, ""];
+  const runtime = /** @type {Runtime | null | undefined} */ (pkg.runtime);
   const out = Object.values(seams?.out ?? {}), inp = Object.values(seams?.in ?? {}), frames = Object.values(seams?.frames ?? {});
   const outFamilies = Object.values(seams?.families?.out ?? {}), inFamilies = Object.values(seams?.families?.in ?? {});
   if (!out.length && !inp.length && !frames.length && !outFamilies.length && !inFamilies.length) return [...lines, "No ports or frames: nothing can be wired to this package.", ""].join("\n");
   if (out.length || outFamilies.length) {
     lines.push("## Outputs", "");
     for (const p of out) {
-      const max = pkg.runtime?.events.out[p.name];
+      const max = runtime?.events.out[p.name];
       const pushes = p.seam.kind !== "event" ? "" : max === undefined ? " Its runtime pushes the records each step." : ` Its runtime pushes at most ${max} record${max === 1 ? "" : "s"} per step.`;
       lines.push(`- \`${p.name}\`: \`${p.seamText}\`${p.declared ? " (known when built)" : ""}${said(p.note)}${pushes}`);
     }
-    lines.push(...outFamilies.map((f) => familyLine(f, "out", pkg.runtime)), "");
+    lines.push(...outFamilies.map((f) => familyLine(f, "out", runtime)), "");
   }
   if (inp.length || inFamilies.length) {
     lines.push("## Inputs", "");
-    for (const p of inp) lines.push(`- \`${p.name}\`: \`${p.seamText}\`, ${inputTerms(p, pkg.runtime).join(", ")}${said(p.note)}`);
-    lines.push(...inFamilies.map((f) => familyLine(f, "in", pkg.runtime)), "");
+    for (const p of inp) lines.push(`- \`${p.name}\`: \`${p.seamText}\`, ${inputTerms(p, runtime).join(", ")}${said(p.note)}`);
+    lines.push(...inFamilies.map((f) => familyLine(f, "in", runtime)), "");
   }
   lines.push("## Frames", "");
   for (const f of frames) lines.push(`- \`${f.name}\`: ${f.dims} dims${f.extent ? ", with an extent (\"fit\" and \"stretch\" can use it)" : ""}${said(f.note)}`);

@@ -5,6 +5,7 @@ import { diag } from "./codes.js";
 import { textOf } from "./content.js";
 import { MANIFEST_PATH, checkManifest } from "./manifest.js";
 import { resolveRelative } from "./paths.js";
+import { isTool } from "../define/tool.js";
 
 /**
  * The package path an element's `module` names: relative to the UI module, as an import in it would be (null when
@@ -14,8 +15,8 @@ import { resolveRelative } from "./paths.js";
 export const uiModulePath = (uiPath, module) => resolveRelative(uiPath, module);
 
 /**
- * `uiModulePath` for a package's files: reads the manifest, takes its `entry.ui` (a UI at the root when it names
- * none) and names the module from it. A manifest that cannot be read is reported as kit/package reports it (K001 and
+ * `uiModulePath` for a package's files: reads the manifest, takes its `entry.ui` or a tool's `entry.tool` (a UI at
+ * the root when it names neither) and names the module from it. A manifest that cannot be read is reported as kit/package reports it (K001 and
  * the manifest's other codes), with a null path; a module that leaves the package is a null path and no diagnostic.
  * @param {Record<string, string | Uint8Array>} files  the package's files by path @param {string} module  as the UI names it
  * @returns {{ path: string | null, diagnostics: import("./package.js").PackageDiagnostic[] }}
@@ -27,7 +28,7 @@ export function elementModulePath(files, module) {
   if (text === null) return { path: null, diagnostics: [diag("K001", `${MANIFEST_PATH} is not UTF-8 text`, `write ${MANIFEST_PATH} as a JSON object in UTF-8`, MANIFEST_PATH)] };
   const { manifest, diagnostics } = checkManifest(text);
   if (!manifest) return { path: null, diagnostics };
-  return { path: uiModulePath(manifest.entry.ui ?? "ui.js", module), diagnostics: [] };
+  return { path: uiModulePath(manifest.entry.ui ?? manifest.entry.tool ?? "ui.js", module), diagnostics: [] };
 }
 
 /**
@@ -70,7 +71,8 @@ export function checkModules(modules, ui, uiPath) {
   const listed = new Set(modules);
   /** @type {import("./package.js").PackageDiagnostic[]} */
   const out = [];
-  for (const p of named) if (!listed.has(p)) out.push(diag("K015", `the UI names the module ${p} (a custom element's, a render view's, a panel's or an action's), but "modules" in ${MANIFEST_PATH} does not list it`, `add "${p}" to "modules"`, MANIFEST_PATH));
-  for (const p of [...listed].sort()) if (!named.includes(p)) out.push(diag("K016", `"modules" lists ${p}, but no custom element, render view, panel or action in the UI names it`, `remove "${p}" from "modules", or name it in the UI: an element's or an action's module, or a view's render or panel`, MANIFEST_PATH));
+  const who = isTool(ui) ? "the tool" : "the UI";
+  for (const p of named) if (!listed.has(p)) out.push(diag("K015", `${who} names the module ${p} (a custom element's, a render view's, a panel's or an action's), but "modules" in ${MANIFEST_PATH} does not list it`, `add "${p}" to "modules"`, MANIFEST_PATH));
+  for (const p of [...listed].sort()) if (!named.includes(p)) out.push(diag("K016", `"modules" lists ${p}, but no custom element, render view, panel or action in ${who} names it`, `remove "${p}" from "modules", or name it in ${who}: an element's or an action's module, or a view's render or panel`, MANIFEST_PATH));
   return out;
 }

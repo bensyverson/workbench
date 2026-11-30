@@ -33,10 +33,14 @@ export type ViewLeaf = { kind: "view", part: string, view: string, element: stri
 
 export type PlacedNode =
   | ViewLeaf
+  | ToolLeaf
   | { kind: "generated", name: string }
   | { kind: "tabs", items: PlacedNode[] }
   | { kind: "split", direction: "row" | "column", fractions: number[], items: PlacedNode[] }
   | { kind: "stack", items: ViewLeaf[] };
+
+/** A placed view of a tool (kit/define's defineTool): no part is behind it, so it is outside workbench time. */
+export type ToolLeaf = { kind: "tool", tool: string, view: string, label: string, panel: string };
 
 /** The composed record. */
 export type Composed = {

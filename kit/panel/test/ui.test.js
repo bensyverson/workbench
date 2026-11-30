@@ -69,12 +69,14 @@ test("scroll needs a height of its own", () => {
   assert.deepEqual(codes(ui.col({ scroll: false })), []);
 });
 
-test("send is one of three shapes, all data", () => {
-  const good = [{ control: "<input>", value: { a: 1 } }, { param: "p", value: 0 }, { edit: "arg.a:0", value: "x" }, { edit: "param.p", value: false }];
+// an act was refused whole until tools existed; it is now a fourth shape, whose view takes it the kit/view check says
+test("send is one of four shapes, all data: a part's three, and a tool's act", () => {
+  const good = [{ control: "<input>", value: { a: 1 } }, { param: "p", value: 0 }, { edit: "arg.a:0", value: "x" }, { edit: "param.p", value: false }, { act: "<action>", with: { a: 1 } }, { act: "<action>", with: {} }];
   for (const s of good) assert.deepEqual(codes(ui.col({ send: s })), [], JSON.stringify(s));
   const bad = [
     {}, { param: "p" }, { control: "c", value: 1 }, { control: "c", value: [1] }, { control: 1, value: {} }, { param: "p", value: 1, extra: 1 },
-    { param: "p", control: "c", value: 1 }, { edit: "a", value: 1 }, { act: "<action>" }, { act: "<action>", with: 1 },
+    { param: "p", control: "c", value: 1 }, { edit: "a", value: 1 }, { act: "<action>" }, { act: "<action>", with: 1 }, { act: "<action>", with: [1] },
+    { act: "", with: {} }, { act: 1, with: {} }, { act: "a", with: {}, value: 1 }, { act: "a", with: {}, param: "p" }, { act: "a", with: { f: () => 1 } },
     { param: "p", value: () => 1 }, { param: "p", value: Number.NaN }, "p", null,
   ];
   for (const s of bad) assert.deepEqual(codes(ui.col({ send: s })), ["G006"], String(JSON.stringify(s)));
@@ -95,7 +97,7 @@ test("a slider's send leaves the value out", () => {
     assert.deepEqual(codes(slider(good)), [], JSON.stringify(good));
   }
   const bad = [
-    { param: "p", value: 1 }, { edit: "arg.a", value: 1 }, { edit: "a" }, { act: "a" },
+    { param: "p", value: 1 }, { edit: "arg.a", value: 1 }, { edit: "a" }, { act: "a" }, { act: "a", with: {} },
     { control: "c", field: "f", value: { f: 1 } }, { control: "c", value: { value: 1 } }, { control: "c", field: 2 },
   ];
   for (const s of bad) assert.deepEqual(codes(slider(s)), ["G006"], JSON.stringify(s));

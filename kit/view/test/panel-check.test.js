@@ -52,11 +52,12 @@ test("kit/panel's G diagnostics are listed with their code and fix, one for a fa
   assert.equal(d.severity, "error");
 });
 
-test("G006: a tool's act send is refused, since no tools are built, and the judge is not asked", () => {
+// since tools were built an act is a send's fourth shape, so it is no longer a G mistake: a part's view may not use it
+test("W005: a part's view may not act, since act is a tool's send, and the judge is not asked", () => {
   let asked = 0;
   const found = check((s, ui) => ui.button("open", { send: { act: "reveal", with: {} } }), { judge: () => { asked++; return []; } });
-  assert.deepEqual(codes(found), ["G006"]);
-  assert.match(found[0].message, /act/);
+  assert.deepEqual(codes(found), ["W005"]);
+  assert.match(found[0].message, /act "reveal".*tool/s);
   assert.equal(asked, 0);
 });
 

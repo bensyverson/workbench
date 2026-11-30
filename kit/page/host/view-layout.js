@@ -31,7 +31,7 @@ export const flipVars = (p) => ({ "--wb-flip-x": p.flip[0] ? "-1" : "1", "--wb-f
  */
 export function labelOf(node) {
   if (!node) return "";
-  if (node.kind === "view") return String(node.label);
+  if (node.kind === "view" || node.kind === "tool") return String(node.label);
   if (node.kind === "generated") return String(node.name);
   if (node.kind === "stack") return node.items.map(labelOf).join(" + ");
   return `${labelOf(node.items[0])}${node.items.length > 1 ? " …" : ""}`;

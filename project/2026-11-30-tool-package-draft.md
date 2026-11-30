@@ -4,6 +4,8 @@
 
 *2026-11-30, session 28 (main thread), task `CwSnJN`. **A draft: nothing here is built.** It spells what [the core design](2026-11-30-core-design.md), "Tools", left open: how a package with no Grammar is declared and how `.show` places it. Every spelling is the integrator's and open to the legs.*
 
+> **Built in part, 2026-11-30, session 28 (leaf `CwSnJN`).** Built: `defineTool` (kit/define; U024), `entry.tool` (kit/package), the import by name and `<tool>.view.<view>` in `.show` (kit/workbench; S405), the `act` send and `checkTool` over previews (kit/panel, kit/view), the Core's `facts`, `act`, `selection` (H018, H019), and the page's tool views (kit/page/host/tool-views.js). **Not built:** the editor showing the selection, the load check running tool previews, `wb preview`, `wb check` and `wb show` on a tool, the diagnostics package and its place in the survey. Differences from the draft: a tool named as a part of the workbench is refused (S405); a part's panel with `act` is W005; a preview must hold exactly the facts the tool reads (W011); `KIT_VERSION` stays `"0.5"`, since no package that loaded before loads differently.
+
 ## The draft API
 
 A **tool** is a package that shows facts about the workbench itself and acts on it. It has no Dialect, no Grammar, no Program and no run. Words in angle brackets are yours to choose.

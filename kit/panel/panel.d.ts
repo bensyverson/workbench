@@ -12,7 +12,9 @@ export type NodeType = "row" | "col" | "grid" | "gridRow" | "tabs" | "text" | "b
 export type Send =
   | { control: string; value?: Record<string, unknown>; field?: string }
   | { param: string; value?: unknown }
-  | { edit: string; value?: unknown };
+  | { edit: string; value?: unknown }
+  /** a tool's view only: an action on the Core, and its data */
+  | { act: string; with: Record<string, unknown> };
 
 export interface Props {
   width?: Size;

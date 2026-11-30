@@ -28,9 +28,11 @@ import { PANEL_TAG } from "../../view/tag.js";
  *   importModule: (url: string) => Promise<any>,
  *   listed: (refusals: Array<{ code: string, severity: "error" | "warning", message: string, fix?: string }>) => void,
  *   generated: (name: string) => any,
+ *   tool?: (leaf: import("../../workbench/types.js").ToolLeaf) => any,
  *   live: () => boolean,
  * }} o  `box` the element the layout fills; `moduleUrl` a view's module as a URL the page can import; `generated` the
- *   host's own element for a generated view's name, or null when it has none to place; `live` false once the session
+ *   host's own element for a generated view's name, or null when it has none to place; `tool` the place of a tool's view
+ *   (tool-views.js), which is handed no snapshot of the run; `live` false once the session
  *   these views were made for is no longer the page's (its events then reach nothing)
  */
 export function createViewStage(o) {
@@ -101,6 +103,8 @@ export function createViewStage(o) {
           try { o.listed(session.viewEvent(leaf.part, type, ev.detail, leaf.view)); } catch (e) { o.listed([{ code: "H015", severity: "error", message: `${keyOf(leaf)}'s ${type} threw in the host, and was dropped: ${e instanceof Error ? e.message : e}` }]); }
         });
       }
+      // the load check refuses it (W005); this is for what only a later snapshot would send
+      if (leaf.panel) el.addEventListener("wb-act", () => { if (o.live()) o.listed([{ code: "H018", severity: "error", message: `${keyOf(leaf)} acts, and it is a part's view: only a tool's view may`, fix: "send { control }, { param } or { edit }" }]); });
       entry.el = el;
       update();
     }).catch((e) => { if (o.live()) { feed.fail(leaf, `has a module, ${leaf.module}, that did not load: ${e instanceof Error ? e.message : e}`); update(); } });
@@ -119,6 +123,7 @@ export function createViewStage(o) {
   function render(node, stacked = false) {
     if (node.kind === "view") return viewSlot(node, stacked);
     if (node.kind === "generated") return generatedSlot(node.name);
+    if (node.kind === "tool") return o.tool ? o.tool(node) : h("div", { class: "view-slot dim" }, `this page places no tool: ${node.tool}.view.${node.view}`);
     if (node.kind === "split") {
       return h("div", { class: `view-split ${node.direction}` }, node.items.map((/** @type {any} */ item, /** @type {number} */ i) => { const cell = h("div", { class: "view-cell" }, render(item)); Object.assign(cell.style, splitCellStyle(node.fractions, i)); return cell; }));
     }

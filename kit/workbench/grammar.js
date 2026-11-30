@@ -25,11 +25,13 @@ const SHAPES = {
   anyEdge: oneOf(enumOf([...EXTENT_EDGES]), "edge"),
   literal: oneOf("number", "boolean", "string", listOf("literal")),
   wireOptions: { "rename?": recordOf("string"), "set?": recordOf("literal"), "delay?": "boolean", "overflow?": enumOf(["keepLast", "keepFirst"]) },
-  // the page tree: a view, a part (its own layout), a generated view, or a split, tabs or a stack of cells
-  cell: oneOf("split", "tabs", "stack", handle("view", { of: "part" }), ref("part"), enumOf([...GENERATED_VIEWS])),
+  // the page tree: a view, a part (its own layout), a generated view, a tool's view, or a split, tabs or a stack of cells
+  cell: oneOf("split", "tabs", "stack", "toolView", handle("view", { of: "part" }), ref("part"), enumOf([...GENERATED_VIEWS])),
+  // a tool's view as `<tool>.view.<view>` gives it (kit/define's defineTool); `has` marks a name that is no view
+  toolView: { tool: "string", view: "string", "panel?": "string", "label?": "string", "has?": listOf("string") },
   split: { dir: enumOf([...DIRECTIONS]), items: listOf({ share: data("number", { above: 0 }), cell: "cell" }, { min: 2 }) },
   tabs: { tabs: listOf("cell", { min: 1 }) },
-  stack: { stack: listOf(oneOf(handle("view", { of: "part" }), "layer"), { min: 2 }) },
+  stack: { stack: listOf(oneOf(handle("view", { of: "part" }), "layer", "toolView"), { min: 2 }) },
   layer: { view: handle("view", { of: "part" }), "hits?": enumOf([...VIEW_HITS]) },
 };
 

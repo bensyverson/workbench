@@ -10,7 +10,7 @@ export { patch } from "./patch.js";
 export { checkRender, declaredOf, DRAG_RECORD_CAP } from "./check.js";
 export { dragRecord, needsTarget, fits, framedPoint, targetUnder, oversFor, createDragger, recordSchemas, DRAG_PHASES, DRAG_SLOP } from "./drag.js";
 export { VIEW_CODES } from "./codes.js";
-export { checkPanel, checkPreviews, readPreviews, laidOut, PREVIEW_SIZE } from "./panel-check.js";
+export { checkPanel, checkPreviews, checkTool, readPreviews, laidOut, PREVIEW_SIZE } from "./panel-check.js";
 export { SHELL_TAG, PANEL_TAG } from "./tag.js";
 export { gestureOfSend } from "./panel-gesture.js";
 export { drawPanel } from "./panel-draw.js";

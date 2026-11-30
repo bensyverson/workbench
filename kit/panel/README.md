@@ -2,7 +2,7 @@
 
 A **panel** is a pure function from data to a tree of boxes. The kit solves it, so a program can say where every box landed and what does not fit, with no browser. The design is [the layout draft](../../project/2026-11-30-layout-preview-draft.md); where this file and the draft differ, this file says what is built. No Node built-ins, so it runs in the page.
 
-A package declares one as a view (`panel: "./<file>.js"`, [kit/API.md](../API.md#a-panel-boxes-and-text)), the load checks it ([kit/view](../view/README.md#the-panel-check)) and [`wb preview`](../wb/README.md#preview) prints it. The page draws it as solved ([kit/view](../view/README.md#the-panel-on-the-page)). A **tool's** send (`{ act }`) is refused.
+A package declares one as a view (`panel: "./<file>.js"`, [kit/API.md](../API.md#a-panel-boxes-and-text)), the load checks it ([kit/view](../view/README.md#the-panel-check)) and [`wb preview`](../wb/README.md#preview) prints it. The page draws it as solved ([kit/view](../view/README.md#the-panel-on-the-page)). A **tool's** send, `{ act: "<action>", with: <data> }`, is a shape of a press's; the [load check](../view/README.md#the-panel-check) refuses it in a part's view (W005).
 
 ```js
 export function layout(snapshot, ui) {
@@ -46,7 +46,7 @@ The types are in [`panel.d.ts`](panel.d.ts). `solve` and `inspect` throw a `Type
 | `meter` | `min`, `max`, `value`, `tone` |
 | `space` | none |
 
-`line` is `true`, an edge or a list of edges; `false` is no line, so `line: <condition>` can be written (the node then keeps no `line`).
+`line` is `true`, an edge (`top`, `right`, `bottom`, `left`) or a list of edges; `false` is no line, so `line: <condition>` can be written (the node then keeps no `line`).
 
 **`send`** is one of `{ control: "<input>", value: <record> }`, `{ param: "<param>", value: <value> }`, `{ edit: "arg.<address>" | "param.<name>", value: <value> }`: the targets a view element's `wb-control`, `wb-param` and `wb-edit` take. A slider's leaves the value out (`{ param }`, `{ edit }`, or `{ control, field?, value? }`, `value` holding the record's other fields). Only the shape is checked here.
 
