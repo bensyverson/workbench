@@ -306,3 +306,7 @@ Ben, 2026-11-29: the page will eventually auto-adopt Claude's agent when hosted 
 ## 2026-11-30: the S301 scan skipping Runtime Lambdas
 
 **What:** the S301 handle-test scan reads text, so a lambda's own two-level field named like a handle's side (`s.view.<field>` tested or compared) is refused, in a workbench file and in an example that holds Programs. A fix was built (branch `parked/s301-lambda-scan`, issue `NmpuY9`): the scan takes what `run` was handed and skips the functions build-time code cannot call. Not merged (integrator's decision, session 24): about 400 lines of heuristics in a guard against silent wrong behavior, one shape that lets a real handle test through, and workbench code that now runs before it is refused. Instead the diagnostic says to rename the field. **What would un-park it:** a package that has to name state or a param that way, or a blind leg that is stopped by it.
+
+## 2026-11-30: Bring the Lens Bench trial's Sonnar back as an example
+
+The 2026-11-29 blind Sonnet leg's Lens Bench (a Sonnar f/2 and a Double Gauss, `scripts/lens-trial/runs/2026-11-29-sonnet/`) draws with the retired Draw, so it is a record only. Bringing it back means rewriting its drawing as a view, with its surface table as a panel, in `examples/`. **Parked** by Ben (2026-11-30): "it can hold. It's enough to know we can do it." **Un-parks** if a showcase example is wanted, or panels need a real, non-game test.
