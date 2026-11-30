@@ -33,8 +33,6 @@ export const PALETTE = /** @type {const} */ ({
 
 /** @typedef {keyof typeof PALETTE} Color */
 
-const INDEX = /** @type {Record<Color, number>} */ (Object.fromEntries(Object.keys(PALETTE).map((k, i) => [k, i])));
-
 /** @typedef {{ x: number, y: number, w: number, h: number }} Rect */
 
 /**
@@ -42,21 +40,29 @@ const INDEX = /** @type {Record<Color, number>} */ (Object.fromEntries(Object.ke
  * @param {number} height
  * @param {number} scale  image pixels per layout px
  * @param {Font} font
+ * @param {Record<string, readonly [number, number, number]>} [palette]  colors by name; must have `paper`
  */
-export function canvas(width, height, scale, font) {
+export function canvas(width, height, scale, font, palette = PALETTE) {
   const W = width * scale, H = height * scale;
-  const pixels = new Uint8Array(W * H).fill(INDEX.paper);
-  /** @param {number} x @param {number} y @param {number} w @param {number} h @param {Color} color  image pixels */
+  const index = Object.fromEntries(Object.keys(palette).map((k, i) => [k, i]));
+  const pixels = new Uint8Array(W * H).fill(index.paper);
+  const whole = { left: 0, top: 0, right: W, bottom: H };
+  let bounds = whole;
+  /** @param {number} x @param {number} y @param {number} w @param {number} h @param {string} color  image pixels */
   const raw = (x, y, w, h, color) => {
-    for (let j = Math.max(0, y); j < Math.min(H, y + h); j++) {
-      for (let i = Math.max(0, x); i < Math.min(W, x + w); i++) pixels[j * W + i] = INDEX[color];
+    for (let j = Math.max(bounds.top, y); j < Math.min(bounds.bottom, y + h); j++) {
+      for (let i = Math.max(bounds.left, x); i < Math.min(bounds.right, x + w); i++) pixels[j * W + i] = index[color];
     }
   };
   const px = (/** @type {number} */ n) => Math.round(n * scale);
-  const fill = (/** @type {Rect} */ r, /** @type {Color} */ color) => raw(px(r.x), px(r.y), px(r.x + r.w) - px(r.x), px(r.y + r.h) - px(r.y), color);
+  const fill = (/** @type {Rect} */ r, /** @type {string} */ color) => raw(px(r.x), px(r.y), px(r.x + r.w) - px(r.x), px(r.y + r.h) - px(r.y), color);
   return {
     fill,
-    /** A one-layout-px outline inside the rect; `dash` draws it broken. @param {Rect} r @param {Color} color @param {boolean} [dash] */
+    /** Keeps later drawing inside a rect; without one, anywhere. @param {Rect} [r] */
+    clip(r) {
+      bounds = r ? { left: Math.max(0, px(r.x)), top: Math.max(0, px(r.y)), right: Math.min(W, px(r.x + r.w)), bottom: Math.min(H, px(r.y + r.h)) } : whole;
+    },
+    /** A one-layout-px outline inside the rect; `dash` draws it broken. @param {Rect} r @param {string} color @param {boolean} [dash] */
     stroke(r, color, dash = false) {
       const sides = [{ x: r.x, y: r.y, w: r.w, h: 1 }, { x: r.x, y: r.y + r.h - 1, w: r.w, h: 1 }, { x: r.x, y: r.y, w: 1, h: r.h }, { x: r.x + r.w - 1, y: r.y, w: 1, h: r.h }];
       for (const s of sides) {
@@ -67,7 +73,7 @@ export function canvas(width, height, scale, font) {
     /**
      * Text whose left edge and top are layout px. Each glyph starts where `advance` (layout px) puts it, so the
      * text covers what the layout says it covers; a glyph the font lacks is a hollow box, two cells for a wide one.
-     * @param {number} x @param {number} y @param {string} text @param {Color} color
+     * @param {number} x @param {number} y @param {string} text @param {string} color
      * @param {(grapheme: string) => number} [advance]
      */
     text(x, y, text, color, advance) {
@@ -89,6 +95,6 @@ export function canvas(width, height, scale, font) {
       }
     },
     /** @returns {Image} */
-    image: () => ({ width: W, height: H, pixels, palette: Object.values(PALETTE).map((c) => /** @type {[number, number, number]} */ ([...c])) }),
+    image: () => ({ width: W, height: H, pixels, palette: Object.values(palette).map((c) => /** @type {[number, number, number]} */ ([...c])) }),
   };
 }

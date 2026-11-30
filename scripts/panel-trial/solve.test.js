@@ -57,13 +57,30 @@ test("fill in a fit parent takes its content", () => {
 
 test("grid columns line up across rows", () => {
   const { root, problems } = solve(ui.grid({ columns: ["fit", "fill"], gap: 4 },
-    [ui.text("a"), ui.text("b")],
-    [ui.text("aaaaaa"), null]), cell);
-  assert.deepEqual(root.children.map((c) => [c.x, c.y, c.w]), [[0, 0, 7], [45, 0, 7], [0, 19, 41]]);
+    ui.gridRow({}, ui.text("a"), ui.text("b")),
+    ui.gridRow({}, ui.text("aaaaaa"), null)), cell);
+  assert.deepEqual(root.children.flatMap((r) => r.children).map((c) => [c.x, c.y, c.w]), [[0, 0, 7], [45, 0, 7], [0, 19, 41]]);
   assert.deepEqual(problems, []);
 });
 
 test("characters with no known width are listed", () => {
   const { problems } = solve(ui.text("漢"), cell);
   assert.deepEqual(problems.map((p) => p.kind), ["unmeasured"]);
+});
+
+test("a grid's pad moves its cells, and a gridRow covers the grid's inner width, gaps included", () => {
+  const { root, problems } = solve(ui.grid({ columns: [20, "fill"], gap: 4, pad: [2, 8] },
+    ui.gridRow({}, ui.text("a"), ui.text("b")),
+    ui.gridRow({}, ui.text("c"), null)), cell);
+  assert.equal(root.h, 38);
+  assert.deepEqual(root.children.map((r) => [r.x, r.y, r.w, r.h]), [[8, 2, 184, 15], [8, 21, 184, 15]]);
+  assert.deepEqual(root.children[0].children.map((c) => [c.x, c.y]), [[8, 2], [32, 2]]);
+  assert.deepEqual(problems, []);
+});
+
+test("a slider and a meter are fill wide and 15 high", () => {
+  const { root, problems } = solve(ui.col({ pad: 8 },
+    ui.slider({ min: 0, max: 1, value: 0, disabled: true }), ui.meter({ min: 0, max: 1, value: 1 })), cell);
+  assert.deepEqual(root.children.map((c) => [c.w, c.h]), [[184, 15], [184, 15]]);
+  assert.deepEqual(problems, []);
 });

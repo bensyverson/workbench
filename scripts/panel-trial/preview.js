@@ -1,16 +1,18 @@
-// Prints a panel file's preview states: errors, the tree with each box's place, then the problems. Trial code.
+// Prints a panel file's preview states: the tree with each box's place, the errors, then the problems; with
+// --png, writes pictures of them too. Trial code.
 // Exit 0 when every state is clean, 1 when there are errors or problems, 2 for a wrong command.
 
+import { writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { deflated, png, scanlines } from "../preview-spike/png.js";
+import { pictures } from "./picture.js";
+import { errorLines, report } from "./report.js";
 import { solve } from "./solve.js";
 import { UiNode, ui } from "./ui.js";
 
-const USAGE = "usage: check.sh <panel file> [--state <name>] [--size <w>x<h>]";
-
-/** @typedef {import("./solve.js").Box} Box */
-/** @typedef {{ code: string, path: string, message: string, fix: string }} Diagnostic */
+const USAGE = "usage: check.sh <panel file> [--state <name>] [--size <w>x<h>] [--png <file>.png]";
 
 /** @returns {never} */
 function usage(/** @type {string} */ why) {
@@ -35,43 +37,6 @@ function freeze(value) {
   return value;
 }
 
-const brief = (/** @type {unknown} */ v) => JSON.stringify(v);
-
-/** @param {Box} box */
-function describe(box) {
-  const { props, text } = box.node;
-  const parts = [`${box.type} ${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.w)}x${Math.round(box.h)}`];
-  if (box.type === "text") parts.push(brief(props.wrap ? text : box.lines?.[0] ?? ""));
-  if (box.type === "button") parts.push(brief(box.lines?.[0] ?? ""));
-  for (const [name, value] of Object.entries(props)) {
-    if (name === "width" || name === "height") continue;
-    parts.push(value === true ? name : `${name}=${typeof value === "string" ? value : brief(value)}`);
-  }
-  if (props.scroll) {
-    const pad = Array.isArray(props.pad) ? props.pad[0] : props.pad ?? 0;
-    const bottom = box.children.reduce((low, c) => Math.max(low, c.y + c.h + pad), box.y);
-    parts.push(`(content ${Math.round(bottom - box.y)} high)`);
-  }
-  return parts.join(" ");
-}
-
-/** @param {Box} box @param {string} indent @returns {string[]} */
-function drawn(box, indent) {
-  const out = [indent + describe(box)];
-  if (box.type === "text" && box.node.props.wrap) out.push(...(box.lines ?? []).map((l) => `${indent}  | ${l}`));
-  box.children.forEach((child, i) => {
-    if (box.type === "tabs") out.push(`${indent}  tab ${brief(box.node.props.labels?.[i] ?? "")}`);
-    out.push(...drawn(child, indent + (box.type === "tabs" ? "    " : "  ")));
-  });
-  return out;
-}
-
-/** @param {Box} box @returns {Diagnostic[]} */
-const mistakes = (box) => [...box.node.issues.map((i) => ({ ...i, path: box.path })), ...box.children.flatMap(mistakes)];
-
-/** @param {Diagnostic[]} list */
-const errorLines = (list) => ["errors:", ...list.flatMap((d) => [`  ${d.code} ${d.path}  ${d.message}`, `    fix: ${d.fix}`])];
-
 /** The place in the panel file an error came from. @param {unknown} error @param {string} file */
 function where(error, file) {
   const stack = error instanceof Error ? error.stack ?? "" : "";
@@ -84,6 +49,7 @@ function where(error, file) {
  * @param {(snapshot: unknown, kit: typeof ui) => unknown} layout
  * @param {unknown} snapshot
  * @param {{ width: number, height: number }} cell
+ * @returns {{ lines: string[], clean: boolean, solved?: { root: import("./solve.js").Box, problems: import("./solve.js").Problem[] } }}
  */
 function state(file, layout, snapshot, cell) {
   const run = () => layout(freeze(structuredClone(snapshot)), ui);
@@ -93,27 +59,51 @@ function state(file, layout, snapshot, cell) {
     second = run();
   } catch (error) {
     const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-    return { lines: errorLines([{ code: "L001", path: where(error, file),message: `layout threw ${message}`, fix: "make layout work on this snapshot, and do not change the snapshot" }]), clean: false };
+    return { lines: errorLines([{ code: "L001", path: where(error, file), message: `layout threw ${message}`, fix: "make layout work on this snapshot, and do not change the snapshot" }]), clean: false };
   }
   if (!(first instanceof UiNode)) {
     return { lines: errorLines([{ code: "L002", path: "layout", message: "layout did not return a ui node", fix: "return one node, such as ui.col({}, …)" }]), clean: false };
   }
   const { root, problems } = solve(first, cell);
-  const errors = mistakes(root);
-  if (brief(first) !== brief(second)) {
-    errors.push({ code: "L003", path: "layout", message: "layout gave two trees for one snapshot", fix: "use only the snapshot: no clock, no random numbers, no variable kept outside layout" });
+  const impure = JSON.stringify(first) === JSON.stringify(second) ? [] : [{ code: "L003", path: "layout", message: "layout gave two trees for one snapshot", fix: "use only the snapshot: no clock, no random numbers, no variable kept outside layout" }];
+  return { ...report(root, problems, impure), solved: { root, problems } };
+}
+
+/** A name for each state that can be part of a file's name, no two alike. @param {string[]} names */
+function safe(names) {
+  /** @type {string[]} */
+  const out = [];
+  for (const name of names) {
+    const base = name.replace(/[^\p{L}\p{N}_-]+/gu, "_");
+    let next = base;
+    for (let i = 2; out.includes(next); i++) next = `${base}-${i}`;
+    out.push(next);
   }
-  const lines = drawn(root, "");
-  if (errors.length) lines.push(...errorLines(errors));
-  lines.push(problems.length ? "problems:" : "problems: none");
-  lines.push(...problems.map((p, i) => `  ${i + 1} ${p.kind}  ${p.path}  ${p.detail}`));
-  return { lines, clean: !errors.length && !problems.length };
+  return out;
+}
+
+/**
+ * Writes a state's pictures beside `file`: <stem>[.<state>][.tab<n>].png.
+ * @param {string} file
+ * @param {string | undefined} state  left out of the name when only one state is drawn
+ * @param {Parameters<typeof pictures>} solved
+ * @returns {Promise<string[]>} a line for each file
+ */
+async function write(file, state, ...solved) {
+  const stem = file.slice(0, -".png".length);
+  const lines = [];
+  for (const { suffix, image, numbers } of pictures(...solved)) {
+    const name = [stem, state, suffix].filter(Boolean).join(".") + ".png";
+    writeFileSync(name, png(image, await deflated(scanlines(image))));
+    lines.push(`picture: ${name}${numbers.length ? `  (problems ${numbers.join(", ")})` : ""}`);
+  }
+  return lines;
 }
 
 async function main() {
   const { values, positionals } = (() => {
     try {
-      return parseArgs({ allowPositionals: true, options: { state: { type: "string" }, size: { type: "string" }, help: { type: "boolean", short: "h" } } });
+      return parseArgs({ allowPositionals: true, options: { state: { type: "string" }, size: { type: "string" }, png: { type: "string" }, help: { type: "boolean", short: "h" } } });
     } catch (error) {
       return usage(error instanceof Error ? error.message : String(error));
     }
@@ -122,6 +112,7 @@ async function main() {
   if (positionals.length !== 1) usage("name one panel file");
   const size = values.size === undefined ? undefined : /^(\d+)x(\d+)$/.exec(values.size);
   if (size === null) usage(`--size is <w>x<h>, not ${values.size}`);
+  if (values.png !== undefined && !values.png.endsWith(".png")) usage(`--png names a .png file, not ${values.png}`);
 
   const file = positionals[0];
   const module = await import(pathToFileURL(resolve(file)).href).catch((error) =>
@@ -134,7 +125,8 @@ async function main() {
   const names = values.state === undefined ? Object.keys(previews) : [values.state];
 
   let clean = true;
-  for (const name of names) {
+  const parts = safe(names);
+  for (const [i, name] of names.entries()) {
     const preview = Object.hasOwn(previews, name) ? previews[name] : undefined;
     if (!preview) usage(`no preview state "${name}"; the file has ${Object.keys(previews).join(", ")}`);
     const given = size ? [Number(size[1]), Number(size[2])] : preview.size;
@@ -143,13 +135,21 @@ async function main() {
     }
     const [width, height] = given;
     console.log(`${file} · state ${name} · ${width}x${height}`);
+    /** @type {ReturnType<typeof state>} */
     let result;
     try {
       result = state(file, layout, preview.snapshot, { width, height });
     } catch (error) {
       result = { lines: errorLines([{ code: "L000", path: "preview", message: `the preview tool failed: ${error instanceof Error ? error.stack : error}`, fix: "this is a fault in the tool; report it" }]), clean: false };
     }
-    console.log(`${result.lines.join("\n")}\n`);
+    const lines = [...result.lines];
+    if (values.png !== undefined && result.solved) {
+      const { root, problems } = result.solved;
+      const written = await write(values.png, names.length > 1 ? parts[i] : undefined, root, problems, { width, height })
+        .catch((error) => usage(`could not write the picture: ${error.message}`));
+      lines.push(...written);
+    }
+    console.log(`${lines.join("\n")}\n`);
     clean &&= result.clean;
   }
   process.exitCode = clean ? 0 : 1;
