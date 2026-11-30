@@ -6,7 +6,7 @@
 
 1. **Carried, still unanswered:** nine questions in [the stage 3 draft](2026-11-29-workbench-dialect-draft.md), six in [the shared values draft](2026-11-29-shared-values-in-a-match-draft.md), five in [the judging-an-edit draft](2026-11-29-judging-an-edit-draft.md), and the integrator decisions listed in the previous handoff.
 2. **The piano roll by hand: done.** Ben tried the Sonnet hand-in with a real mouse and trackpad and all four worked ([findings](2026-11-29-piano-roll-leg-findings.md), the note at its top). Also Ben, 2026-11-29: Sonnet for review too; otherwise aligned with this session's decisions.
-3. **A design question the legs raise:** should a drag on something that lives only in the run have a checked way in a `render` view? Without one, one leg used a custom element no check runs, and the other shipped a broken control that passes.
+3. **Ruled (Ben, 2026-11-29):** a `render` view gets a checked drag gesture for what only the run holds; draft and dogfood it before building. It is a leaf under `IE76tR`.
 4. **Decisions made this session**, each open to overruling:
    - The first build of a several-Program file judges nothing about `$`; the build that knows the returned Program does. Passed over: judging on the first build and rebuilding on refusal.
    - A `oneOf` whose `handle()` forms differ only in `of` is D011. Passed over: deferring the choice to analysis; pick it if one argument must take a handle from either of two namespaces.
