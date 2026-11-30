@@ -26,6 +26,8 @@ Quoted from the reviews. Each option below is shown against these five.
 6. **Split scheduler.js along five seams**, in an order that keeps every commit green, before the judge changes: the log, the next-instant scan, the param judge, the rebuild, and the run's API.
 7. **`scripts/judge-cost/measure.js` does not run at HEAD** and is repaired on the host tests' fountain fixture as part of the cost leaf.
 
+> **Correction (2026-11-29, leaf `YtEAOT`): recommendation 2 has a hole as written.** "`run.inputNow` applies what is logged before its stamp, then judges, then logs" breaks C2 when the judge refuses: the run has already moved. See "Row P7, read" below the probe table.
+
 ## What the kit does today
 
 Every row was run on this worktree at `554f3ae`, Node 26.13.1, an Apple silicon laptop under load (load average 8 to 19 during the runs). The probes are throwaway scripts in the session's scratchpad, named in "The probes" below; `$W` is the worktree, `$S` the scratchpad.
@@ -78,6 +80,12 @@ Every row was run on this worktree at `554f3ae`, Node 26.13.1, an Apple silicon 
 | **P7** | `kit/run/prerelease/param-judge.prerelease.js` in the copy | switches off: 3 of 3. With `step,settle,fork`: **the "600 walks, frame" leg fails**; tick and alone pass. **I did not read the failure**: the session ended there. It is either a real hole in the prototype on display frames (the likeliest place: `settle` and a frame part waiting on a frame not yet logged) or the walk asserting today's "logged, then judged" outcome | `sh $S/judge-prerelease.sh "step,settle,fork"` |
 
 P7 means option A is not shown sound on display runs. Until it is read, treat B as the fallback: it needs no fork, and `step` plus `settle` alone already remove every case a person can reach.
+
+> **Row P7, read (2026-11-29, leaf `YtEAOT`): it is a real hole, not a pin, and B as drafted has it too, since B also settles.** The failure is frame seed 1196, call 17: N005, "the replay's build events differ from the record's". A refused `inputNow` had already run `settle`, whose last branch applies the inputs stamped at the at-once stamp `S` ahead of an instant at `S` that then never runs, leaving `run.T` before `S`. The fork itself is not what fails.
+>
+> Reproduced on the scheduler at `c93a0e8` with the patch in "The probes" ported to it (the port also drops wires added since the snapshot, which port families need). `greenhouse` is from `kit/run/test/param-judge-walk.js`: `createRun` it, `runUntil(0.1)`, `input` a frame at 0.101, `input` `vent.$.gain = 3` at 0.101, then `inputNow` `vent.$.bore = 7`. It throws N017, and then `run.seconds` is 0.1 and `$.gain` is 3, while a replay of `run.record()` has 1 (`replay` still answers ok: it does not compare params; with a rebuild input in place of the gain it answers N005). With `greenhouse("tick")` and no frame, the refused call instead moves `run.T` to 0.101 and applies the gain: replay-equal, but a failed call left a trace. Switches off, both calls are taken.
+>
+> A repair was tried in a scratch copy only, and is **not ruled**: `inputNow` asks the judge on the fork first and settles only when the answer is "taken". The reproduction is then clean, and the three prerelease legs pass (600 walks each) once one oracle line is corrected: the walk counts the restarted run's notes against what the live run had noted, so an identical edit still waiting at the same stamp is counted as the new one's (seed 1536, call 9). It must count against a restarted run without the edit. Nothing else was tried against the repair: no port families, taps, open slowdown note, or the T9 and H walks.
 
 ## One judge
 
