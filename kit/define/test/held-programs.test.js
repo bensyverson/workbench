@@ -255,9 +255,9 @@ test("a slot's check sees the Programs handed over before its call and those its
   const saw = [];
   const { lead, kit, mix } = three({ tap(/** @type {any} */ _c, /** @type {any} */ ctx) { saw.push(Object.keys(ctx.programs)); }, check(/** @type {any} */ _r, /** @type {any} */ ctx) { saw.push(["root", ...Object.keys(ctx.programs)]); } });
   mix.tap(kit.out.beat).instrument(lead).tap(lead.out.done).instrument(kit);
-  assert.deepEqual(saw, [["lead"]], "the first tap names a Program not yet handed over: its check waits");
+  assert.deepEqual(saw, [], "a check with a Program to read waits for the whole Program");
   assert.deepEqual(mix.check(), []);
-  assert.deepEqual(saw, [["lead"], ["kit"], ["root", "lead", "kit"]]);
+  assert.deepEqual(saw, [["kit"], ["lead"], ["root", "lead", "kit"]]);
 });
 
 test("a slot's check reads what its handle names, and is not run for a handle the kit refuses", () => {

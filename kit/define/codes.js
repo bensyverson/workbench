@@ -43,6 +43,7 @@ export const DEFINE_CODES = Object.freeze({
   D035: "A slot convention that declares tier: \"cpu\" in a space a glsl target accepts (the GLSL target cannot run the CPU tier)",
   D036: "A named shape that holds itself with no way to stop (no value of it ends, or it is itself with no key or list in between), or a JavaScript shape object, an opt() or a rest() that holds itself",
   D037: "A check's read of ctx.programs by a name that is not there (a part, a member of a side, a key only some ports have), found when a Program is checked, at the check's line in the Grammar, with the names there are",
+  D038: "A check of a Grammar that holds Programs returned a Promise (an async check), whose later reads and ctx.error calls would be lost; found when a Program is checked, at the Program's call or opening the check was for",
 });
 
 /**
@@ -91,7 +92,7 @@ export const BUILD_CODES = Object.freeze({
   B017: "A Program's code that opens its root but returns something other than that builder chain ({ program: chain }, what .build() returns, nothing)",
   B018: "A declared name used a second time through ref(ns, { use }), which takes each name once",
   B019: "A declared name never used, where ref(ns, { use: \"once\" }) takes each name exactly once",
-  B020: "A Program a file's code opens, besides the one it returns, that is never handed to a program() argument of a Program of the file",
+  B020: "A Program a file's code opens, besides the one it returns, that is never handed to a program() argument of the returned Program, or of a Program handed to it in turn",
   B021: "A param of a held Program read by build-time code: the params ($) are those of the Program the file returns",
 });
 

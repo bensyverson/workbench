@@ -63,8 +63,8 @@ export function defineUI(builder, decl, options = {}) {
   if (!dialect.stateType) problems.unshift({ code: "U013", path: [], message: `the ${dialect.name} Dialect declares no state, so a UI has nothing to read.`, tip: "declare the run's state in defineDialect: state: { score: \"f64\", … }" });
   refuse("defineUI", problems);
   const d = /** @type {Record<string, unknown>} */ (decl);
-  // the builder's Grammar now knows its package's views: `<part>.view.<view>` is known, and handle("view") checks it
-  noteViews(b.grammar, d.views);
+  // the builder now knows its package's views: `<part>.view.<view>` is known, and handle("view") checks it
+  noteViews(b.lower, d.views);
   const ui = Object.freeze({
     package: dialect.name, builder, dialect,
     views: freezeDeep(d.views ?? {}),

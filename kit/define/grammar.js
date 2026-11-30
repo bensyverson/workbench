@@ -77,15 +77,10 @@ export function defineGrammar(dialect, def) {
   for (const c of Object.values(cs)) if (c.def.parent) { c.parent = cs[c.def.parent]; c.parent.children.push(c); }
   for (const c of Object.values(cs)) for (let a = /** @type {Construct | null} */ (c); a; a = a.parent) c.rejected = { ...(a.def.rejected ?? {}), ...c.rejected };
   /** @type {Compiled} */
-  const g = { dialect, def: /** @type {Record<string, any>} */ (def), constructs: cs, root: cs[def.root], scoped: scopedNamespaces(def.constructs), useTips: useTips(def.constructs, def.shapes ?? {}), uses: usedNamespaces(def.constructs, def.shapes ?? {}), held: heldNamespaces(def.constructs), heldSlots: heldSlots(def.constructs) };
+  const g = { dialect, def: /** @type {Record<string, any>} */ (def), constructs: cs, root: cs[def.root], scoped: scopedNamespaces(def.constructs), useTips: useTips(def.constructs, def.shapes ?? {}), uses: usedNamespaces(def.constructs, def.shapes ?? {}), held: heldNamespaces(def.constructs), heldSlots: heldSlots(def.constructs), lower: (record) => lowerRecord(g, record) };
   noteConvention(dialect.def.params);
   const builder = (/** @type {unknown[]} */ ...args) => { const p = new Program(g); return p.open(g.root, null, args, p.site()); };
-  return Object.assign(builder, {
-    dialect,
-    grammar: def,
-    /** Lowers every Runtime Lambda of a record: see lower.js. @param {Record<string, any>} record */
-    lower: (record) => lowerRecord(g, record),
-  });
+  return Object.assign(builder, { dialect, grammar: def, lower: g.lower });
 }
 
 /**
@@ -114,11 +109,12 @@ const MEMBER = /** @type {Record<string, [string, string]>} */ ({ out: ["output"
  * compared as the record keys it: a call the builder refused for its name (a number, nothing) is still under that
  * key in the record, so a check that walks its record's names finds every one of them.
  * @param {Instance} inst @param {{ slot: string, name?: string, index?: number }} at @param {string} code
+ * @param {Call[]} made  the instance's calls the check sees
  * @returns {{ file: string, loc: Loc }}
  */
-function callAt(inst, at, code) {
+function callAt(inst, at, code, made) {
   if (at === null || typeof at !== "object" || typeof at.slot !== "string") throw new Error(`${code}: ctx.error's at must be { slot, name | index }, the slot a string, not ${at !== null && typeof at === "object" ? `one whose slot is ${describe(/** @type {any} */ (at).slot)}` : describe(at)}`);
-  const calls = inst.calls.filter((c) => c.slot === at.slot);
+  const calls = made.filter((c) => c.slot === at.slot);
   const hit = at.name !== undefined ? calls.find((c) => String(c.args[0]) === String(at.name)) : calls[at.index ?? 0];
   if (!hit) throw new Error(`${code}: ctx.error's at names no call: ${instanceName(inst)} has no .${at.slot} call ${at.name !== undefined ? `named '${at.name}'` : `at index ${at.index ?? 0}`}`);
   return hit;
@@ -142,7 +138,7 @@ function checkOptions(o) {
   if (x.buildTimeBindings !== undefined && !(Array.isArray(x.buildTimeBindings) && x.buildTimeBindings.every((n) => typeof n === "string"))) throw new TypeError("build({ buildTimeBindings }): buildTimeBindings is a list of names");
 }
 
-/** @typedef {{ dialect: T.Dialect, def: Record<string, any>, constructs: Record<string, Construct>, root: Construct, scoped: Map<string, string>, uses: Map<string, string>, useTips: Map<string, string>, held: Set<string>, heldSlots: Map<string, string[]> }} Compiled */
+/** @typedef {{ dialect: T.Dialect, def: Record<string, any>, constructs: Record<string, Construct>, root: Construct, scoped: Map<string, string>, uses: Map<string, string>, useTips: Map<string, string>, held: Set<string>, heldSlots: Map<string, string[]>, lower: (record: Record<string, any>) => import("./lower.js").Lowered }} Compiled  `lower` lowers every Runtime Lambda of a record (lower.js), and stands for this builder (handles.js's views) */
 
 /**
  * B004's tip and fix when a lambda of no parameters stands where a value goes: pass its value, which build-time
@@ -195,7 +191,13 @@ class Program {
      * @type {Map<string, { program: Program, ns: Set<string>, order: number, at: { file: string, loc: Loc } }>}
      */
     this.held = new Map();
-    /** Slot checks not run at their call, because an argument named a Program not yet handed over: run when the Program is analyzed. @type {Array<{ inst: Instance, call: Call, at: CallSite }>} */
+    /** Every Program a call was given where program() goes, taken or refused: each was handed over (strays.js). @type {Set<Program>} */
+    this.offered = new Set();
+    /**
+     * Slot checks not run at their call, because they may read a Program and it may not be finished: run when the
+     * Program is analyzed, each with the arguments and the record of its call.
+     * @type {Array<{ inst: Instance, call: Call, at: CallSite, args: unknown[], record: Record<string, unknown> }>}
+     */
     this.waiting = [];
   }
 
@@ -237,7 +239,7 @@ class Program {
   membersOf(p, side) {
     const seams = /** @type {Record<string, any>} */ (p.g.dialect.seams ?? {});
     if (side === "param") return [...p.declared().keys()];
-    if (side === "view") { const views = viewsOf(p.g.def); return views ? Object.keys(views) : null; }
+    if (side === "view") { const views = viewsOf(p.g.lower); return views ? Object.keys(views) : null; }
     return Object.keys((side === "frame" ? seams.frames : seams[side]) ?? {});
   }
 
@@ -288,11 +290,18 @@ class Program {
 
   /**
    * Runs a check. A read of `ctx.programs` by a name that is not there stops it: the refusal (D037) is already among
-   * the diagnostics. Anything else a check throws is its own bug and escapes, as before.
-   * @param {() => void} check
+   * the diagnostics. Anything else a check throws is its own bug and escapes, as before. Where the Grammar holds
+   * Programs, a check that returns a Promise is refused (D038): what it reads or says after an await would be lost.
+   * @param {Instance} inst @param {string | null} slot  null for a construct's check @param {{ file: string, loc: Loc }} at
+   * @param {ReturnType<Program["context"]>} context @param {(ctx: any) => unknown} check
    */
-  runCheck(check) {
-    try { check(); } catch (e) { if (!(e instanceof StrictRead)) throw e; }
+  runCheck(inst, slot, at, context, check) {
+    let out;
+    try { out = check(context.ctx); } catch (e) { if (!(e instanceof StrictRead)) throw e; }
+    if (!this.g.held.size || typeof (/** @type {any} */ (out)?.then) !== "function") return;
+    context.over();
+    /** @type {PromiseLike<unknown>} */ (out).then(undefined, () => {}); // its rejection is this refusal's, not an unhandled one
+    this.diagnostics.push(diag("D038", `the check of ${inst.construct.name} '${instanceName(inst)}'${slot === null ? "" : `, .${slot}`} returned a Promise: a check is synchronous, and what it reads or says after an await is lost`, "remove async and await from the check, in your Grammar", at));
   }
 
   /** Where the builder call being made is, told from the call before it (site.js's chainedSite). @returns {CallSite} */
@@ -467,6 +476,8 @@ class Program {
     const nth = inst.calls.filter((x) => x.slot === slot).length;
     const tag = this.tagOf(inst);
     noteCall(this, `${tag}.${slot}${s.once ? "" : `#${nth}`}`);
+    const offer = kindOf(s.args?.[0]) === "program" ? programOf(given[0]) : undefined;
+    if (offer) this.offered.add(offer);
     if (s.once && inst.calls.some((x) => x.slot === slot)) {
       this.diagnostics.push(diag("B006", `${what} already has ${an(slot)}: .${slot}(…) may be called once`, `remove the second .${slot}(…)`, at));
       return;
@@ -512,65 +523,85 @@ class Program {
   /**
    * The checks a call's arguments meet once they fit the slot's shapes: the slot's own `check`, and a param
    * declaration's fit to itself. Each runs only while nothing since `before` refused the call.
+   *
+   * A slot's check may read the Programs held, and a builder chain handed over may still grow. So while the call has a
+   * Program to read (one held, or one its arguments name), both wait for the whole Program (analyze).
    * @param {Instance} inst @param {Call} call @param {CallSite} at @param {number} before  the diagnostics' length before the call
    */
   checkCall(inst, call, at, before) {
+    if (this.refusedSince(before)) return;
+    if (typeof inst.construct.def.slots[call.slot].check === "function") {
+      if (this.held.size || this.heldProblems(inst, call).length) { this.waiting.push({ inst, call, at, args: call.args, record: this.record() }); return; }
+      this.slotCheck(inst, call, call.args, at, this.record());
+      if (this.refusedSince(before)) return;
+    }
+    this.holdToDeclaration(inst, call.slot, call.args, at);
+  }
+
+  /** Whether an error was collected since the diagnostics were `before` long. @param {number} before */
+  refusedSince(before) { return this.diagnostics.slice(before).some((d) => d.severity === "error"); }
+
+  /** @param {Instance} inst @param {Call} call @param {unknown[]} args @param {CallSite} at @param {Record<string, unknown>} record  the record as of the call */
+  slotCheck(inst, call, args, at, record) {
     const { slot } = call;
-    const s = inst.construct.def.slots[slot];
-    const refused = () => this.diagnostics.slice(before).some((d) => d.severity === "error");
-    if (!refused() && typeof s.check === "function") {
-      // a check reads what its arguments name: while one names a Program not yet handed over, or nothing of it, the
-      // check waits for the whole Program (analyze), where the name is resolved or refused (B003)
-      if (this.heldProblems(inst, call).length) this.waiting.push({ inst, call, at });
-      else this.runCheck(() => s.check({ slot, args: call.args }, this.context(at, call.args, this.record(), inst, call)));
-    }
-    // A param's declared value is held to its own declaration, as run() holds a host value; a Dialect's check
-    // that refused the call already (fields' F001 for a value outside its range) says it more precisely.
-    const [n, decl] = call.args;
-    if (inst === this.root && slot === this.paramSlot() && decl !== null && typeof decl === "object" && !refused()) {
-      const why = misfit(/** @type {Record<string, unknown>} */ (decl).value, /** @type {Record<string, unknown>} */ (decl));
-      if (why) this.diagnostics.push(diag("B004", `${inst.construct.name} '${instanceName(inst)}', .${slot}: '${n}' ${why}, the value its declaration gives it`, "make the declared value fit its own declaration: a finite number, inside min..max, one of options", at, { arg: 1 }));
-    }
+    this.runCheck(inst, slot, at, this.context(at, args, record, inst, call), (ctx) => inst.construct.def.slots[slot].check({ slot, args }, ctx));
   }
 
   /**
-   * The `ctx` a check receives.
+   * A param's declared value is held to its own declaration, as run() holds a host value; a Dialect's check that
+   * refused the call already (fields' F001 for a value outside its range) says it more precisely.
+   * @param {Instance} inst @param {string} slot @param {unknown[]} args @param {{ file: string, loc: Loc }} at
+   */
+  holdToDeclaration(inst, slot, args, at) {
+    const [n, decl] = args;
+    if (inst !== this.root || slot !== this.paramSlot() || decl === null || typeof decl !== "object") return;
+    const why = misfit(/** @type {Record<string, unknown>} */ (decl).value, /** @type {Record<string, unknown>} */ (decl));
+    if (why) this.diagnostics.push(diag("B004", `${inst.construct.name} '${instanceName(inst)}', .${slot}: '${n}' ${why}, the value its declaration gives it`, "make the declared value fit its own declaration: a finite number, inside min..max, one of options", at, { arg: 1 }));
+  }
+
+  /**
+   * The `ctx` a check receives, and `over`, which ends it once its check has returned a Promise: nothing the check says
+   * or reads after that is collected.
    * @param {{ file: string, loc: Loc }} at @param {unknown[]} args @param {Record<string, unknown>} program
    * @param {Instance} inst  the instance the check belongs to, whose calls `ctx.error`'s `at` and `ctx.nodes` name
-   * @param {Call} [call]  a slot's own check: its call
+   * @param {Call} [call]  a slot's own check: its call, and it sees no call made after it
    */
   context(at, args, program, inst, call) {
     /** @type {unknown} */
     let programs;
+    let over = false;
     const self = this;
-    return {
+    const made = () => (call ? inst.calls.filter((c) => /** @type {number} */ (this.order.get(c)) <= /** @type {number} */ (this.order.get(call))) : inst.calls);
+    const ctx = {
       program,
       state: undefined,
       /** What this check may read of the Programs its Program holds (programs.js): made when first read. */
       get programs() {
-        return programs ??= programsView(self.visible(call), (d) => self.diagnostics.push(diag(d.code, d.message, d.tip, d)));
+        return programs ??= programsView(self.visible(call), (d) => { if (!over) self.diagnostics.push(diag(d.code, d.message, d.tip, d)); });
       },
       /**
        * Every value of a named shape in the arguments of a slot's calls (tree.js's nodesOf): in a slot's own check,
        * its call's; in a construct's, those of every call of the slot it names.
        * @param {string} [slot]
        */
-      nodes: (slot) => {
+      nodes: (/** @type {string} */ slot) => {
         const tag = this.tagOf(inst);
         if (slot === undefined && call) return nodesOf(tag, inst, call);
         if (typeof slot !== "string") throw new Error(`ctx.nodes takes the name of a slot of ${inst.construct.name}: ctx.nodes("<slot>")`);
         if (!Object.hasOwn(inst.construct.def.slots ?? {}, slot)) throw new Error(`ctx.nodes("${slot}"): ${inst.construct.name} has no slot '${slot}'`);
-        return inst.calls.filter((c) => c.slot === slot).flatMap((c) => nodesOf(tag, inst, c));
+        return made().filter((c) => c.slot === slot).flatMap((c) => nodesOf(tag, inst, c));
       },
       /** @param {string} code @param {string} message @param {T.ErrorOptions | string} [o]  options, or a tip */
-      error: (code, message, o = {}) => {
+      error: (/** @type {string} */ code, /** @type {string} */ message, /** @type {T.ErrorOptions | string} */ o = {}) => {
+        if (over) return;
         const d = dialectError("check", code, message, typeof o === "string" ? { tip: o } : o, args);
-        const place = typeof o === "object" && o.at !== undefined ? callAt(inst, o.at, code) : at;
+        const place = typeof o === "object" && o.at !== undefined ? callAt(inst, o.at, code, made()) : at;
         // a place inside that call (a node's at): said in the message as B004 says it
         const inside = typeof o === "object" && o.at !== undefined ? placeIn(o.at, code) : null;
         this.diagnostics.push({ ...d, ...(inside ? { message: `${where(inside)}: ${d.message}`, arg: inside.length === 1 ? /** @type {number} */ (inside[0]) : inside } : {}), loc: place.loc, range: [0, 0], file: place.file });
       },
     };
+    return { ctx, over: () => { over = true; } };
   }
 
   /** The record so far. */
@@ -617,9 +648,10 @@ class Program {
       const units = this.checkFreeNames(record, options);
       const free = this.diagnostics.splice(mark);
       const whole = units.length ? { ...record, units: [...units, .../** @type {unknown[]} */ (record.units ?? [])] } : record;
-      if (!failed.size) for (const w of this.waiting) {
-        if (this.heldProblems(w.inst, w.call).length) continue;
-        this.runCheck(() => w.inst.construct.def.slots[w.call.slot].check({ slot: w.call.slot, args: w.call.args }, this.context(w.at, w.call.args, record, w.inst, w.call)));
+      for (const w of this.waiting) {
+        const before = this.diagnostics.length;
+        if (!failed.size && !this.heldProblems(w.inst, w.call).length) this.slotCheck(w.inst, w.call, w.args, w.at, w.record);
+        if (!this.refusedSince(before)) this.holdToDeclaration(w.inst, w.call.slot, w.args, w.at);
       }
       for (const inst of this.instances()) this.checkInstance(inst, record, inst === this.root ? whole : record, failed);
       judgeUses(this, this.g.uses, this.g.useTips, (code, message, tip, at) => this.diagnostics.push(diag(code, message, tip, at)));
@@ -712,7 +744,7 @@ class Program {
         if (!known.includes(r.value)) this.diagnostics.push(diag("B003", `${what}${call.slot === "(opens)" ? "" : `, .${call.slot}`}: ${where(r.path)}: there is no ${r.ns} '${r.value}'${within}.${didYouMean(r.value, known)}`, known.length ? `name one of: ${known.join(", ")}` : `declare ${an(r.ns)} first${within}`, { file: call.file, loc: call.loc }));
       }
     }
-    if (typeof c.def.check === "function" && !failed.size) this.runCheck(() => c.def.check(inst === this.root ? seen : recordOf(inst), this.context(at, [], seen, inst)));
+    if (typeof c.def.check === "function" && !failed.size) this.runCheck(inst, null, at, this.context(at, [], seen, inst), (ctx) => c.def.check(inst === this.root ? seen : recordOf(inst), ctx));
   }
 
   /**
@@ -854,7 +886,7 @@ class Program {
         }
         // `.view.<view>` names a view of the package's UI for a glue's layout; a Grammar's own `view` method answers them
         // too, and where it has none, calling `.view(…)` is the refusal any missing method gets
-        if (prop === "view" && !Object.hasOwn(inst.construct.rejected, prop)) return viewSideOf(program, instanceName(/** @type {Instance} */ (program.root)), program.g.dialect.name, method ?? (() => noMethod("view")), program.g.def);
+        if (prop === "view" && !Object.hasOwn(inst.construct.rejected, prop)) return viewSideOf(program, instanceName(/** @type {Instance} */ (program.root)), program.g.dialect.name, method ?? (() => noMethod("view")), program.g.lower);
         if (method) return method;
         const rejected = Object.hasOwn(inst.construct.rejected, prop) ? inst.construct.rejected[prop] : undefined;
         if (rejected) return () => { program.diagnostics.push(diag("B009", `${inst.construct.name} does not offer .${prop}(): ${rejected.message}`, rejected.tip ?? (rejected.fix ? `write ${rejected.fix}` : ""), callSite(), rejected.fix ? { fix: rejected.fix } : {})); return proxy; };

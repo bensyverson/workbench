@@ -169,6 +169,8 @@ export function siteOf(record, target) {
   const a = parseAddress(target.slice(4));
   if (!a) return null;
   const tags = tagsOf(instances);
+  // run's args may write the Program's name and a slash before the tag: on that Program's record it is the same call
+  if (!tags.includes(a.tag) && a.tag.startsWith(`${tags[0]}/`)) a.tag = a.tag.slice(tags[0].length + 1);
   const inst = instances[tags.indexOf(a.tag)];
   if (!inst) return null;
   const call = inst.calls.find((c) => c.slot === a.slot && (c.once ? a.n === null : c.index === a.n));

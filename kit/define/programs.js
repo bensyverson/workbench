@@ -19,7 +19,7 @@ export const PROGRAM = Symbol("program");
 
 /**
  * What a held Program tells its holder: its opening name, its Dialect, and the params it declares so far.
- * @typedef {{ heldName(): string, g: { dialect: T.Dialect, def: object }, declared(): Map<string, unknown> }} Held
+ * @typedef {{ heldName(): string, g: { dialect: T.Dialect, lower: Function }, declared(): Map<string, unknown> }} Held
  */
 
 /**
@@ -82,36 +82,40 @@ function declaredBy(dialect) {
 /** A refusal of a read by a name that is not there: thrown into the check, which stops. */
 export class StrictRead extends Error {}
 
-/** Names a runtime or a test library probes on any object: answered with nothing, not refused. */
-const QUIET = new Set(["then", "toJSON", "inspect", "asymmetricMatch", "nodeType", "$$typeof", "constructor", "valueOf", "toString"]);
+/** What a runtime probes unasked (a promise, JSON.stringify), beside symbols: answered with nothing, not refused. */
+const QUIET = new Set(["then", "toJSON"]);
+
+/** @param {unknown} v @returns {v is object}  a list or a plain object, which the view copies; a Date and the like stand as they are */
+const isData = (v) => Array.isArray(v) || (v !== null && typeof v === "object" && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null));
 
 /**
- * A read-only view of plain data in which a read by a name that is not there is refused: `report` records the
- * refusal and gives the error to throw. Listing (Object.keys), `in` and JSON.stringify are not reads by name.
- * @param {Record<string, any>} target @param {string} path  how a message names it: `ctx.programs.<part>.in`
+ * A view of plain data in which a read by a name that is not there is refused: `report` records the refusal and gives
+ * the error to throw. It is a proxy over a frozen copy that holds views in turn, so no descriptor or listing reaches
+ * the data it was made from, and nothing takes a write. Listing (Object.keys), `in` and JSON.stringify are not reads
+ * by name, and a list answers what every list has (`length`, `map`).
+ * @param {any} source @param {string} path  how a message names it: `ctx.programs.<part>.in`
  * @param {(path: string, name: string, names: string[]) => Error} report
+ * @param {Map<object, unknown>} [made]  the views made so far, so data met twice (or holding itself) is one view
  * @returns {any}
  */
-function strict(target, path, report) {
-  /** @type {Map<string, unknown>} */
-  const views = new Map();
-  const view = new Proxy(target, {
-    get(t, prop) {
-      if (typeof prop === "symbol") return Reflect.get(t, prop);
-      if (Object.hasOwn(t, prop)) {
-        const v = t[prop];
-        if (v === null || typeof v !== "object" || Array.isArray(v)) return v;
-        if (!views.has(prop)) views.set(prop, strict(v, `${path}.${prop}`, report));
-        return views.get(prop);
-      }
+function strict(source, path, report, made = new Map()) {
+  if (!isData(source)) return source;
+  const done = made.get(source);
+  if (done) return done;
+  const list = Array.isArray(source);
+  /** @type {any} */
+  const copy = list ? [] : {};
+  const view = new Proxy(copy, {
+    get(t, prop, receiver) {
+      if (typeof prop === "symbol" || Object.hasOwn(t, prop) || (list && prop in t)) return Reflect.get(t, prop, receiver);
       if (QUIET.has(prop)) return undefined;
       throw report(path, prop, Object.keys(t));
     },
-    set() { return false; },
-    defineProperty() { return false; },
-    deleteProperty() { return false; },
   });
-  const seam = SEAMS.get(target);
+  made.set(source, view);
+  for (const k of Object.keys(source)) Object.defineProperty(copy, k, { value: strict(/** @type {any} */ (source)[k], `${path}.${k}`, report, made), enumerable: true, writable: true, configurable: true });
+  Object.freeze(copy);
+  const seam = SEAMS.get(source);
   if (seam) SEAMS.set(view, seam);
   return view;
 }
@@ -127,11 +131,13 @@ export function programsView(held, push) {
   for (const p of held) {
     const d = declaredBy(p.g.dialect);
     const params = Object.fromEntries([...p.declared()].map(([n, decl]) => [n, decl !== null && typeof decl === "object" ? structuredClone(decl) : decl]));
-    Object.defineProperty(parts, p.heldName(), { value: { name: p.heldName(), dialect: p.g.dialect.name, out: d.out, in: d.in, frame: d.frame, param: params, view: Object.fromEntries(Object.entries(viewsOf(p.g.def) ?? {}).map(([n, v]) => [n, { ...v }])) }, enumerable: true, writable: true, configurable: true });
+    Object.defineProperty(parts, p.heldName(), { value: { name: p.heldName(), dialect: p.g.dialect.name, out: d.out, in: d.in, frame: d.frame, param: params, view: Object.fromEntries(Object.entries(viewsOf(p.g.lower) ?? {}).map(([n, v]) => [n, { ...v }])) }, enumerable: true, writable: true, configurable: true });
   }
   return strict(parts, "ctx.programs", (path, name, names) => {
     const at = callSite();
-    const message = `a check reads ${path}.${name}, and ${path} has no '${name}'.${didYouMean(name, names)} ${names.length ? `It has: ${names.join(", ")}` : "It has nothing"}.`;
+    // text and arithmetic ask for these: say so, since the check wrote neither name
+    const asValue = name === "toString" || name === "valueOf" ? " It is not a value: it cannot be written into text or compared as a number." : "";
+    const message = `a check reads ${path}.${name}, and ${path} has no '${name}'.${didYouMean(name, names)} ${names.length ? `It has: ${names.join(", ")}` : "It has nothing"}.${asValue}`;
     push({ code: "D037", message, tip: `read only a name that is there: list them with Object.keys(${path}), or test a key that only some have with "${name}" in ${path}`, file: at.file, loc: at.loc });
     return new StrictRead(`D037 ${message}`);
   });

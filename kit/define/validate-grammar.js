@@ -1,5 +1,6 @@
 // defineGrammar's checks: every problem in a Grammar definition, collected (D001, D009–D011, D014, D015, D036).
 
+import { holderOnly } from "./validate-oneof.js";
 import { didYouMean, an } from "./codes.js";
 import { checkKeys, listed } from "./types.js";
 import { TAG, isPlainObject, kindOf, describe, tagged } from "./tags.js";
@@ -189,6 +190,17 @@ function checkHeld(cs, shapes, out) {
     }
   }
   for (const [n, entry] of Object.entries(shapes)) ofs(entry, ["shapes", n]);
+  const oneOfs = (/** @type {unknown} */ specs, /** @type {Array<string | number>} */ path) => eachTag(specs, shapes, (t) => {
+    const apart = t[TAG] === "oneOf" && !seen.has(t) ? holderOnly(/** @type {any} */ (t).of, shapes, held) : null;
+    if (!apart) return;
+    seen.add(t);
+    out.push({ code: "D011", path, message: `oneOf(): two of its forms differ only in which Programs they name a thing of ('${apart[0]}' or '${apart[1]}'), and the first form a value fits is taken at the call, before it is known where its Program is held, so the second could never be.`, tip: "take each in a slot of its own, or tell the forms apart by a key, a side or a kind" });
+  });
+  for (const [cn, c] of Object.entries(cs)) {
+    oneOfs(c.opens, ["constructs", cn, "opens"]);
+    for (const [sn, s] of Object.entries(isPlainObject(c.slots) ? c.slots : {})) oneOfs(/** @type {any} */ (s)?.args, ["constructs", cn, "slots", sn, "args"]);
+  }
+  for (const [n, entry] of Object.entries(shapes)) oneOfs(entry, ["shapes", n]);
   for (const ns of held) {
     if (named.has(ns)) out.push({ code: "D011", path: ["constructs"], message: `the namespace '${ns}' is declared into by both name() and program(): a ref("${ns}") could not tell whether it takes a name as text or a Program by value.`, tip: "use two namespaces" });
     if (ns === INPUTS_NS) out.push({ code: "D011", path: ["constructs"], message: 'a program("in") declares into the namespace the kit fills from the Dialect\'s ports.in.', tip: "use another namespace" });

@@ -40,7 +40,8 @@ export const handleText = (h) => `${h.part}.${h.side}.${h.name}`;
 const OPTIONAL = new Set(["seam", "dims", "then", "label", "frame"]);
 
 /**
- * The views each package declares, by its Grammar's definition: what the latest `defineUI` on its builder said, each
+ * The views each package declares, by its builder's own `lower` (two builders may share a definition, and a wrapper
+ * that copies a builder keeps it): what the latest `defineUI` on that builder said, each
  * view's label (its name when it gives none) and the Dialect frame it draws in (null when none).
  * @type {WeakMap<object, Readonly<Record<string, { label: string, frame: string | null }>>>}
  */
@@ -49,14 +50,14 @@ const VIEWS = new WeakMap();
 /**
  * defineUI tells a builder's Grammar the views its package declares, so `<part>.view.<view>` is known like a port. A
  * second defineUI on one builder replaces the first: a package has one UI, and the latest is the one in force.
- * @param {object} grammar  the Grammar's definition (`<builder>.grammar`) @param {unknown} views  the UI's `views`
+ * @param {object} grammar  the builder's `lower` @param {unknown} views  the UI's `views`
  */
 export function noteViews(grammar, views) {
   const declared = views !== null && typeof views === "object" ? /** @type {Record<string, any>} */ (views) : {};
   VIEWS.set(grammar, Object.freeze(Object.fromEntries(Object.entries(declared).map(([n, v]) => [n, Object.freeze({ label: typeof v?.label === "string" ? v.label : n, frame: typeof v?.frame === "string" ? v.frame : null })]))));
 }
 
-/** The views a Grammar's package declares, or undefined while no UI is defined for it. @param {object} grammar */
+/** The views a builder's package declares, or undefined while no UI is defined for it. @param {object} grammar  the builder's `lower` */
 export const viewsOf = (grammar) => VIEWS.get(grammar);
 
 /** Each Program's sides, made once. @type {WeakMap<object, Partial<Record<"out" | "in" | "frame", object>>>} */
@@ -163,7 +164,7 @@ const viewHandles = new WeakMap();
  * `method` (the Grammar has a slot or a child construct named `view`), the side is that method too: calling it is the
  * Grammar's, and every name answers as a view handle.
  * @param {object} program @param {string} part @param {string} dialect @param {Function} [method]
- * @param {object} [grammar]  the Program's Grammar definition, whose views `defineUI` tells (noteViews): a declared view's handle is `known` and carries its `label` and `frame`
+ * @param {object} [grammar]  the `lower` of the Program's builder, whose views `defineUI` tells (noteViews): a declared view's handle is `known` and carries its `label` and `frame`
  * @returns {object}
  */
 export function viewSideOf(program, part, dialect, method, grammar) {

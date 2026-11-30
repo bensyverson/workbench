@@ -108,7 +108,8 @@ export function analyze(name, start, given, options) {
     if (!isHandle(h)) return null;
     const p = parts.get(h.program);
     if (!p) return null;
-    if (h.known) return side(h);
+    // a view is no port: it has no seam, whatever port shares its name
+    if (h.known) return h.side === "view" ? { ...partSide(p), port: `view.${h.name}` } : side(h);
     return { ...partSide(p), ...(h.side === "frame" ? { frame: h.name } : { port: `${h.side}.${h.name}` }), has: names(p, h.side) };
   };
   /** @param {unknown} a @param {unknown} b */
