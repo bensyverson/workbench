@@ -76,8 +76,12 @@ export function analyzeHeld(program, options, seen) {
 /** The record forms of handles whose Program is not held where they were written (B003, grammar.js). @type {WeakSet<object>} */
 const STRAY = new WeakSet();
 
-/** grammar.js notes a refused handle's record form. @param {object} form */
-export const noteStray = (form) => { STRAY.add(form); };
+/**
+ * grammar.js notes, each time it judges a handle, whether it is refused: a Program may be handed over after an earlier
+ * `.check()` judged the call.
+ * @param {object} form  the handle's record form @param {boolean} stray
+ */
+export const noteStray = (form, stray) => { if (stray) STRAY.add(form); else STRAY.delete(form); };
 
 /**
  * Whether a handle's record form is of a Program its holder does not hold: refused already, so a check that reads

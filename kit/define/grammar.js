@@ -296,7 +296,9 @@ class Program {
     };
     for (const r of call.found.refs) if (this.g.held.has(r.ns) && !holds(r.ns, r.program)) notHeld(r.ns, r.value, r.path);
     for (const h of call.found.handles) {
-      if (!holds(h.of, h.program)) { if (h.form) noteStray(h.form); notHeld(h.of, h.part, h.path); continue; }
+      const stray = !holds(h.of, h.program);
+      if (h.form) noteStray(h.form, stray);
+      if (stray) { notHeld(h.of, h.part, h.path); continue; }
       const p = /** @type {Program} */ (h.program);
       if (failed.has(p)) continue;
       const [one, many] = MEMBER[h.side];

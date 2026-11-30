@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { run, defineUI } from "../../define/index.js";
 import { sender, bell } from "../../define/fixtures/families.js";
-import { page } from "../index.js";
+import { page, composedOf } from "../index.js";
 import { check, codes, errors, here, tiny, port, out, workbench } from "./helpers.js";
 
 const A = tiny("prod", { out: { o: out("f64") } });
@@ -102,6 +102,15 @@ test("a workbench file stopped by a $ read is not also said to open a second Pro
 test("a workbench file's own error before workbench() opens escapes as itself, not as a second Program", () => {
   const Bell = bell();
   assert.throws(() => run(() => { const a = Bell("a"); const b = Bell("b"); misspelled(); return workbench("t").part(a).part(b).show(a); }), /misspelled is not defined/);
+});
+
+test("a wire written before its parts is still a wire after a .check() made before they were handed over", () => {
+  const a = A("a"), b = tiny("cons", { in: { i: port("f64") } })("b");
+  const w = workbench("t").wire(a.out.o, b.in.i);
+  assert.ok(codes(w.check()).includes("B003"), "neither is held yet");
+  const whole = w.part(a).part(b).show(a);
+  assert.deepEqual(codes(check(whole)), []);
+  assert.equal(composedOf(whole.build()).composed.wires.length, 1);
 });
 
 test("an .edge written with a twin's handle is that refusal alone: no wire across it is also said to have no path", () => {
