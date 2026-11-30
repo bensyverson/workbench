@@ -14,9 +14,26 @@ const nameOf = (key, computed) => (key.type === "Literal" ? String(key.value) : 
 /** An object literal's property of this name. @param {any} object @param {string} name @returns {any} */
 const property = (object, name) => (object?.type === "ObjectExpression" ? object.properties.find((/** @type {any} */ p) => p.type === "Property" && nameOf(p.key, p.computed) === name) : undefined);
 
+/** `events`, or `<x>.events`. @param {any} n */
+const isEvents = (n) => (n?.type === "Identifier" && n.name === "events") || (n?.type === "MemberExpression" && nameOf(n.property, n.computed) === "events");
+
 /**
- * What a runtime module's text shows: the object its `defineRuntime` call is given, and each line that names
- * `events.<port>`, by port. Nothing for a text that does not parse.
+ * Whether a node lets a push reach a port without naming `events.<port>`: `events` taken apart, bound to another
+ * name, passed to a call or read by a computed name.
+ * @param {any} n
+ */
+function hides(n) {
+  if (n.type === "VariableDeclarator") return isEvents(n.init) && n.id.name !== "events";
+  if (n.type === "AssignmentExpression") return isEvents(n.right) && n.left.name !== "events";
+  if (n.type === "CallExpression") return n.arguments.some(isEvents);
+  if (n.type === "MemberExpression") return isEvents(n.object) && nameOf(n.property, n.computed) === undefined;
+  return n.type === "ObjectPattern" && n.properties.some((/** @type {any} */ p) => p.type === "Property" && nameOf(p.key, p.computed) === "events" && p.value.type === "ObjectPattern");
+}
+
+/**
+ * What a runtime module's text shows: the object its `defineRuntime` call is given, each line that names
+ * `events.<port>`, by port, and whether a push can be written without naming it. Nothing for a text that does not
+ * parse.
  * @param {string} text
  */
 function read(text) {
@@ -24,23 +41,25 @@ function read(text) {
   let defined;
   /** @type {Map<string, Set<number>>} */
   const events = new Map();
+  let hidden = false;
   /** @type {any} */
   let tree;
-  try { tree = parseModule(text); } catch { return { defined, events }; }
+  try { tree = parseModule(text); } catch { return { defined, events, hidden }; }
   walkNodes(tree, (/** @type {any} */ n) => {
     if (n.type === "CallExpression" && n.callee.type === "Identifier" && n.callee.name === "defineRuntime") defined ??= n.arguments[1];
+    hidden ||= hides(n);
     if (n.type !== "MemberExpression") return;
     const on = n.object.type === "Identifier" ? n.object.name : n.object.type === "MemberExpression" ? nameOf(n.object.property, n.object.computed) : undefined;
     const port = nameOf(n.property, n.computed);
     if (on !== "events" || port === undefined) return;
     events.set(port, (events.get(port) ?? new Set()).add(n.loc.start.line));
   });
-  return { defined, events };
+  return { defined, events, hidden };
 }
 
 /**
  * The line a diagnostic is about. "max": the port's entry in the `events` the runtime declares. "push": the one line
- * that names `events.<port>`, or the `step` when several do or none does. A throw or a bad state ("init", "step") has
+ * that names `events.<port>`, or the `step` when several do, none does, or a push need not name it. A throw or a bad state ("init", "step") has
  * no line: it can come from anywhere the function reaches.
  * @param {ReturnType<typeof read>} source @param {RunDiagnostic} d @returns {number | undefined}
  */
@@ -49,7 +68,7 @@ function lineOf(source, d) {
   if (d.runtime === "max") return property(property(property(source.defined, "events")?.value, side)?.value, port)?.loc.start.line;
   if (d.runtime !== "push") return undefined;
   const lines = [...(source.events.get(port) ?? [])];
-  return lines.length === 1 ? lines[0] : property(source.defined, "step")?.loc.start.line;
+  return lines.length === 1 && !source.hidden ? lines[0] : property(source.defined, "step")?.loc.start.line;
 }
 
 /**

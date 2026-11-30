@@ -4,9 +4,9 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { duoDir } from "./fixture.js";
 
@@ -62,6 +62,19 @@ describe("wb reads what the manifest lists", { concurrency: true }, () => {
     assert.equal(r.status, 4, r.stdout + r.stderr);
     assert.match(r.stdout, /^LOAD could not fetch keys\/keys\.runtime\.js: no such file$/m);
     assert.match(r.stdout, /K004/);
+    rmSync(dir, { recursive: true });
+  });
+
+  test("a path typed in another letter case, where the disk takes it, is no link out of the folder", async (t) => {
+    const dir = await duoDir();
+    const typed = join(dirname(dir), basename(dir).toUpperCase());
+    if (!existsSync(typed)) t.skip("this disk tells letter cases apart");
+    else {
+      const r = await run(typed);
+      const named = await new Promise((resolve) => execFile(process.execPath, [WB, "run", join(typed, "duo.js"), "--for", "0.5"], { timeout: 30_000 }, (_, stdout) => resolve(stdout)));
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.match(String(named), CLEAN);
+    }
     rmSync(dir, { recursive: true });
   });
 

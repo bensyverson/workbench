@@ -43,7 +43,7 @@ export function deepFreeze(v) {
 const isFrozenWrite = (e) => e instanceof TypeError && /read[- ]only|not extensible|Cannot assign|Cannot add property|Cannot delete|Cannot define property|frozen/i.test(e.message);
 
 /** @param {"init" | "step"} what */
-const threwFix = (what) => `make ${what} return for whatever it can be handed: check a value before reading into it`;
+const threwFix = (what) => `change ${what} where the message says it failed, so that it returns for whatever it can be handed`;
 
 /** @param {unknown} e */
 const why = (e) => /** @type {Error} */ (e)?.message ?? String(e);

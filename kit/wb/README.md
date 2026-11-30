@@ -45,7 +45,7 @@ A run holds no files, so [`place.js`](place.js) reads the part's runtime module 
 | About | `line` |
 |---|---|
 | a declared max (N002 past `events.<side>.<port>`) | that entry in the `events` of the `defineRuntime` object |
-| a push (N018; N002 for a record a `to` member's input does not take) | the one line that names `events.<port>`; the `step` when several do or none does |
+| a push (N018; N002 for a record a `to` member's input does not take) | the one line that names `events.<port>`; the `step` when several do, none does, or the module takes `events` apart, passes it on or reads it by a computed name |
 | `init` or `step` (N002 for a state, N003, N004) | none: the file alone |
 
 A line the text does not show (the `events` made elsewhere, a computed key) is left out, never guessed. N015 gets no file: its message names a Kernel's line, in the Program.

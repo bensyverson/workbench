@@ -5,6 +5,7 @@ import { cmp, qText, toNumber } from "../define/rational.js";
 import { carry } from "./carry.js";
 import { defaults, deepFreeze } from "./part.js";
 import { isEvent, maxPort, portData } from "./members.js";
+import { OUTSIDE } from "./outside.js";
 
 /** @import { Q } from "../define/rational.js" */
 /** @import { Composed } from "../compose/compose.js" */
@@ -130,7 +131,7 @@ export function intake(p, T, wireTo, catchUp) {
     const n = w ? ready(w, T) : 0, max = p.runtime.events.in[maxPort(i)];
     if (w && !w.overflow && !w.fromPage && w.records === null && max !== undefined && n > max) return {
       message: `part '${p.name}': in.${i.name}: ${n} records are ready, and the runtime declares at most ${max} per step (events: { in: { ${maxPort(i)}: … } }); ${w.text} was sized for steps at most ${qText(catchUp)} s apart (the catch-up cap) or its clocks' own spacing, and this step comes later than that; none were taken`,
-      ...portData("in", i), runtime: "max", fix: `raise events.in.${maxPort(i)} in the runtime, or give the wire an overflow policy: .wire(<from>, <to>, { overflow: "keepLast" })`,
+      ...portData("in", i), runtime: "max", fix: `raise events.in.${maxPort(i)} in the runtime, or ${w.from.part === OUTSIDE ? `send in.${i.name} at most ${max} records between two steps of ${p.name}` : 'give the wire an overflow policy: .wire(<from>, <to>, { overflow: "keepLast" })'}`,
     };
   }
   return null;

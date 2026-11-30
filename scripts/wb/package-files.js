@@ -17,8 +17,9 @@ const under = (root, path) => path === root || path.startsWith(root.endsWith(sep
  * @param {string} glueDir @returns {string}  a real path
  */
 export function servedRoot(glueDir) {
-  const kit = realpathSync(fileURLToPath(new URL("../../", import.meta.url)));
-  const dir = realpathSync(glueDir);
+  // native, as readListed's realpath is: it gives each name as the disk has it, whatever letter case was typed
+  const kit = realpathSync.native(fileURLToPath(new URL("../../", import.meta.url)));
+  const dir = realpathSync.native(glueDir);
   return under(kit, dir) ? kit : dir;
 }
 

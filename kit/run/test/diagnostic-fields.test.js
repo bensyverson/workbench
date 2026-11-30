@@ -100,6 +100,26 @@ test("N002 for more records ready than an Event input declares: the input, its d
   });
 });
 
+test("N002 for in inputs past the max of an input no wire feeds names no wire to change", () => {
+  const Board = board();
+  const runtimes = [defineRuntime(Board, { clock: tick(1), init: () => ({ t: 0, level: 0 }), step: (/** @type {any} */ s) => s, events: { in: { stomp: 2, reset: 1 } } })];
+  const composed = compose("w").part(/** @type {any} */ (Board("feet")).pedal("up", { travel: 1 })).build({ runtimes });
+  const run = createRun(composed, { runtimes });
+  run.runUntil(0);
+  for (const T of [0.2, 0.3, 0.4]) run.input({ kind: "in", T, part: "feet", name: "stomp.up", value: {} });
+  run.runUntil(1);
+  const d = /** @type {any} */ (run.diagnostics.find((x) => x.code === "N002"));
+  assert.equal(d.fix, "raise events.in.stomp in the runtime, or send in.stomp.up at most 2 records between two steps of feet");
+});
+
+test("the fix for a throw that is no read of a missing value does not tell the author to guard the read", () => {
+  const M = mazeKit({ step: () => { throw new ReferenceError("score is not defined"); } });
+  const { composed } = bursts({ maze: M });
+  const run = createRun(composed, { runtimes: [M.runtime, fxKit().runtime] });
+  run.runUntil(1 / 8);
+  assert.equal(/** @type {any} */ (run.diagnostics[0]).fix, "change step where the message says it failed, so that it returns for whatever it can be handed");
+});
+
 test("a state that does not fit, memory outside it, a throw and a trap each say what ran and a remedy", () => {
   /** @param {(s: any, c: any) => any} step @param {Record<string, any>} [more] */
   const first = (step, more = {}) => {
@@ -181,6 +201,21 @@ test("a router with every instrument a part has no N019", () => {
   const run = routed(() => {}).run();
   run.runUntil(0.5);
   assert.deepEqual(run.diagnostics, []);
+});
+
+test("N019 where another Program of that name is a part does not tell the author to compose a second one", { skip: "to file: rev-diag N019 fix with a part of that name" }, () => {
+  const Board = board(), Bell = bell(), Router = sender();
+  const runtimes = [
+    defineRuntime(Router, { clock: tick(1), init: () => ({ t: 0, level: 0 }), step: (/** @type {any} */ s) => s, events: { out: { send: 1 } } }),
+    defineRuntime(Bell, { clock: demand, init: () => ({ t: 0, level: 0 }), step: (/** @type {any} */ s) => s, events: { out: { rang: 1 }, in: { ring: 8 } } }),
+  ];
+  const feet = /** @type {any} */ (Board("feet")).pedal("up", { travel: 1 });
+  const r = /** @type {any} */ (Router("r")).instrument(feet).route("two", feet.in.stomp.up);
+  const composed = compose("w").part(r).part(Bell("feet")).build({ runtimes });
+  const [d] = /** @type {any[]} */ (createRun(composed, { runtimes }).diagnostics);
+  assert.equal(d.code, "N019");
+  // a part named 'feet' is there already: a second is S101
+  assert.doesNotMatch(d.fix, /^compose the Program named 'feet' as a part/);
 });
 
 test("a rebuild that adds a to member with no part behind it warns of that member alone, and a rewind past it takes it back", () => {

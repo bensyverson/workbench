@@ -70,6 +70,14 @@ test("an N018 where the push is not one place in the runtime is placed at its st
   assert.equal(d.line, lineOf(source.packages.router["router.runtime.js"], "step: (s, ctx)"));
 });
 
+test("a push through `events` taken apart or passed on is placed at the step, never at another push", async () => {
+  for (const hidden of ["const { send } = ctx.events; send.nobody.push({ pitch: 1 });", "const out = ctx.events; out.send.nobody.push({ pitch: 1 });", "((out) => out.send.nobody.push({ pitch: 1 }))(ctx.events);"]) {
+    const source = await band([["    return { ticks: s.ticks + 1 };", `    ${hidden}\n    return { ticks: s.ticks + 1 };`]]);
+    const d = only(await played(source), "N018");
+    assert.equal(d.line, lineOf(source.packages.router["router.runtime.js"], "step: (s, ctx)"), hidden);
+  }
+});
+
 test("a throw and a state that does not fit name the runtime's file and no line", async () => {
   for (const [code, to] of [["N004", "{ throw new Error(\"no\"); "], ["N002", "{ return { beat: \"x\" }; "]]) {
     const report = await played(await duo({ keys: [["keys.runtime.js", "step: (s, { events }) => {", `step: (s, { events }) => ${to}`]] }));
