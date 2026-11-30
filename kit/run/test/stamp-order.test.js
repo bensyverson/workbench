@@ -147,13 +147,15 @@ test("fweVro: what the held instant's wires add applies after the edit, so the q
   }
 });
 
-for (const display of [false, true]) {
-  test(`seeded walks of rebuilds that change clocks under a param wire replay after every call${display ? " (display frames)" : ""}`, () => {
-    const total = { sameStamp: 0, demandOnly: 0, wired: 0 };
-    for (let seed = 1; seed <= 60; seed++) {
-      const c = stampWalk(seed, 24, display);
-      for (const k of /** @type {const} */ (["sameStamp", "demandOnly", "wired"])) total[k] += c[k];
-    }
-    assert.ok(total.sameStamp > 100 && total.demandOnly > 10 && total.wired > 100, JSON.stringify(total));
-  });
+for (const moded of [false, true]) {
+  for (const display of [false, true]) {
+    test(`seeded walks of rebuilds that change clocks under ${moded ? "two param wires, one refused at times," : "a param wire"} replay after every call${display ? " (display frames)" : ""}`, () => {
+      const total = { sameStamp: 0, demandOnly: 0, wired: 0, refused: 0 };
+      for (let seed = 1; seed <= (moded ? 30 : 60); seed++) {
+        const c = stampWalk(seed, 24, display, moded);
+        for (const k of /** @type {const} */ (["sameStamp", "demandOnly", "wired", "refused"])) total[k] += c[k];
+      }
+      assert.ok(total.sameStamp > 100 && total.demandOnly > (moded ? 5 : 10) && total.wired > 100 && (!moded || total.refused > 10), JSON.stringify(total));
+    });
+  }
 }

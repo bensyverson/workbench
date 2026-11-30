@@ -53,14 +53,16 @@ export function createParamFeed(composed, byName, report, given = {}, judge = {}
    */
   function feed(T, logged, insert) {
     // the parts a param or rebuild input stamped `T` still waits for, a wire's own made earlier in this pass included:
-    // the log applies it first, so what a later input builds under is not what stands now
-    const waits = new Set(logged.filter((e) => e.kind === "param" || e.kind === "rebuild").map((e) => e.part));
+    // the log applies it first, so what a later input builds under is not what stands now. A wire's input the log
+    // already holds counts only once the pass reaches its wire: a later wire's was not there when the live run judged
+    // an earlier one, and counted from the start it would log a value the live run refused
+    const waits = new Set(logged.filter((e) => !e.wire && (e.kind === "param" || e.kind === "rebuild")).map((e) => e.part));
     wires.forEach((w, i) => {
       const p = byName.get(w.from.part), c = byName.get(w.to.part);
       // a declared output is the record's, so a producer with no state still has it
       if (!p || !c || (p.state === null && !p.compiled.declared.has(w.from.port))) return;
       const mine = logged.filter((e) => e.kind === "param" && e.part === c.name && e.name === w.to.port);
-      if (mine.some((e) => e.wire === w.source)) return; // logged: a run from a log
+      if (mine.some((e) => e.wire === w.source)) { waits.add(c.name); return; } // logged: a run from a log
       const value = p.compiled.outputs[w.from.port]?.(p.state, p.params);
       if (value === undefined) return;
       // what the param holds right after `T`: the last of those inputs, else its value now

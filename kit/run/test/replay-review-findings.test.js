@@ -15,7 +15,7 @@ const replayOf = (g, run) => replay(g.composed, g.options, JSON.parse(JSON.strin
 // In the live run `waits` (param-wires.js) holds only the wires before the one being fed, so `bore` is built under the
 // old `level`, refused and never logged. A replay's feed finds the later wire's `level` in the log, takes `bore` as
 // waiting behind it, builds nothing, logs it and applies it under the new level.
-test("a param wire's refused value stays refused in a replay when a later wire sets another param of the part", { skip: "Tk4WMZ" }, () => {
+test("a param wire's refused value stays refused in a replay when a later wire sets another param of the part", () => {
   const S = tiny("probe", { state: { n: "f64" }, inputs: false, ports: { out: { v: { seam: "f64", from: "n" } }, in: {} } },
     { clock: () => ({ tick: 1 / 10 }), init: () => ({ n: 0 }), step: () => ({ n: 1 }) });
   const V = tiny("valve", { state: { built: "f64" }, inputs: false, ports: { out: {}, in: {} }, slots: { param: PARAM } },
@@ -32,8 +32,17 @@ test("a param wire's refused value stays refused in a replay when a later wire s
   const g = { composed, options: { runtimes, build } };
   const run = createRun(g.composed, g.options);
   run.runUntil(0);
+  const view = (x) => ({ params: x.params("valve"), state: x.state("valve"), key: x.key("valve"), hashes: x.hashes, builds: x.builds, diagnostics: x.diagnostics, log: x.log.inputs });
+  const live = structuredClone(view(run));
+  assert.deepEqual(live.log.map((e) => e.name), ["level"], "the refused bore is not logged");
+  assert.deepEqual(live.diagnostics.map((d) => d.code), ["N017"]);
   const r = replayOf(g, run);
-  assert.deepEqual(r.run.params("valve"), run.params("valve"));
+  assert.deepEqual(view(r.run), live, "a replay");
+  const restarted = createRun(g.composed, { ...g.options, inputs: JSON.parse(JSON.stringify(run.log.inputs)) });
+  restarted.runUntil(0);
+  assert.deepEqual(view(restarted), live, "a restart from the log");
+  run.rewind(0);
+  assert.deepEqual(view(run), live, "a rewind to the run's T");
   run.runUntil(0.25);
   assert.equal(replayOf(g, run).ok, true);
 });
