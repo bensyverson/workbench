@@ -19,11 +19,14 @@ const GAP = 16;
 /** The most that is drawn along one side, in layout px: a longer list says it is cut. */
 const LIMIT = 4000;
 const TAG = 10;
+/** The most pictures of one panel: each tab past the first takes one, and a picture can be megabytes. */
+const PICTURES = 32;
 
 /**
  * One picture. `suffix` is "" for the first tab of every tabs box, else a name for the tab shown. `problems` are the
- * numbers marked in it, and `cut` says the content was too long to draw whole.
- * @typedef {{ suffix: string, png: Uint8Array, width: number, height: number, problems: number[], cut: boolean }} Picture
+ * numbers marked in it, and `cut` says the content was too long to draw whole. `undrawn`, on the first picture, names
+ * the tabs past the limit of pictures, which have none.
+ * @typedef {{ suffix: string, png: Uint8Array, width: number, height: number, problems: number[], cut: boolean, undrawn: string[] }} Picture
  */
 
 /** The boxes a view shows. @param {Box} box @param {View} view @returns {Box[]} */
@@ -134,11 +137,11 @@ async function draw({ cell, root, problems }, suffix, tabs) {
   const numbers = parts.flatMap((part, i) => mark(c, problems, part, i ? new Map() : gone, taken, width + 2 * MARGIN));
   if (cut) tag(c, "cut here: too long to draw", MARGIN, height + MARGIN - TAG, width + 2 * MARGIN, taken);
   const image = c.image();
-  return { suffix, png: await png(image), width: image.width, height: image.height, problems: [...new Set(numbers)].sort((a, b) => a - b), cut };
+  return { suffix, png: await png(image), width: image.width, height: image.height, problems: [...new Set(numbers)].sort((a, b) => a - b), cut, undrawn: [] };
 }
 
 /**
- * One picture with every tabs box on its first child, then one for each other tab.
+ * One picture with every tabs box on its first child, then one for each other tab, up to the limit.
  * @param {Inspected} inspected
  * @returns {Promise<Picture[]>}
  */
@@ -159,6 +162,7 @@ export async function picture(inspected) {
   // One at a time: a picture's pixels can be 100 MB, free again once it is a PNG.
   /** @type {Picture[]} */
   const out = [];
-  for (const { suffix, tabs } of views) out.push(await draw(inspected, suffix, tabs));
+  for (const { suffix, tabs } of views.slice(0, PICTURES)) out.push(await draw(inspected, suffix, tabs));
+  out[0].undrawn = views.slice(PICTURES).map((v) => v.suffix);
   return out;
 }

@@ -22,7 +22,8 @@ import { BadRequest } from "./read.js";
 /**
  * One state laid out. `name` is null for the run's first snapshot. `root`, `diagnostics` (the tree's mistakes) and
  * `problems` are kit/panel's, absent when the layout returned no node; `lines` is the tree and problems as printed.
- * @typedef {{ name: string | null, size: Cell, clean: boolean, errors: LayoutError[], root?: Box, diagnostics: Mistake[], problems: Problem[], lines: string[], pictures: string[] }} PreviewedState
+ * `undrawn` names the tabs past kit/panel's limit of pictures, when pictures were asked for.
+ * @typedef {{ name: string | null, size: Cell, clean: boolean, errors: LayoutError[], root?: Box, diagnostics: Mistake[], problems: Problem[], lines: string[], pictures: string[], undrawn?: string[] }} PreviewedState
  */
 
 /**
@@ -128,15 +129,31 @@ function saidHere(d, file, laid) {
 
 /**
  * Each state's pictures, named after `file`: it alone when there is one picture, else with the state (where several are
- * previewed) and the tab (past the first) before `.png`.
+ * previewed) and the tab (past the first) before `.png`. A name already given, whatever its case, takes a number.
  * @param {Array<{ shown: PreviewedState, inspected: Inspected | null }>} laid @param {string} file
  */
 async function pictures(laid, file) {
   const drawn = [];
-  for (const { shown, inspected } of laid) if (inspected) for (const p of await picture(inspected)) drawn.push({ shown, p });
+  for (const { shown, inspected } of laid) {
+    if (!inspected) continue;
+    for (const p of await picture(inspected)) {
+      drawn.push({ shown, p });
+      if (p.undrawn.length) shown.undrawn = p.undrawn;
+    }
+  }
   const stem = file.replace(/\.png$/i, "");
+  /** @type {Set<string>} */
+  const taken = new Set();
+  /** @param {string[]} parts */
+  const named = (parts) => {
+    let path = `${parts.join("-")}.png`;
+    // a file system may not tell case apart
+    for (let n = 2; taken.has(path.toLowerCase()); n++) path = `${[...parts, n].join("-")}.png`;
+    taken.add(path.toLowerCase());
+    return path;
+  };
   return drawn.map(({ shown, p }) => {
-    const path = drawn.length === 1 ? file : `${[stem, ...(laid.length > 1 ? [shown.name] : []), ...(p.suffix ? [p.suffix] : [])].join("-")}.png`;
+    const path = drawn.length === 1 ? file : named([stem, ...(laid.length > 1 ? [/** @type {string} */ (shown.name)] : []), ...(p.suffix ? [p.suffix] : [])]);
     shown.pictures.push(path);
     return { path, png: p.png, problems: p.problems, cut: p.cut };
   });
@@ -175,6 +192,13 @@ export async function preview(source, options, env) {
 /** A picture's row. @param {Previewed["files"][number]} f */
 const pictureRow = (f) => `picture   ${f.path}${f.problems.length ? `  (${f.problems.length === 1 ? "problem" : "problems"} ${f.problems.join(", ")})` : ""}${f.cut ? "  (cut: too long to draw)" : ""}`;
 
+/** @param {PreviewedState} s @returns {string[]} */
+function undrawnRows({ undrawn, pictures: drawn }) {
+  if (!undrawn) return [];
+  const named = undrawn.length > 4 ? `${undrawn[0]} to ${undrawn[undrawn.length - 1]}` : undrawn.join(", ");
+  return [`not drawn ${undrawn.length} ${undrawn.length === 1 ? "tab" : "tabs"}: ${named} (a panel gets at most ${drawn.length} pictures; the text above covers every tab)`];
+}
+
 /** @param {Previewed} p */
 export function formatPreview(p) {
   const blocks = p.states.map((s) => [
@@ -182,6 +206,7 @@ export function formatPreview(p) {
     ...s.errors.flatMap((e) => [`${e.code} ${e.message}`, `  fix: ${e.fix}`]),
     ...s.lines,
     ...p.files.filter((f) => s.pictures.includes(f.path)).map(pictureRow),
+    ...undrawnRows(s),
   ].join("\n"));
   const said = p.diagnostics.map((d) => d.text);
   return [...(said.length ? [said.join("\n")] : []), ...blocks].map((b) => `${b}\n`).join("\n");

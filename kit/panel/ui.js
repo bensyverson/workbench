@@ -4,7 +4,7 @@ import * as pieces from "./pieces.js";
 import { SEND_FIX, SLIDER_FIX } from "./send.js";
 import { fault, show, takeProps } from "./props.js";
 
-/** @import { Issue, NodeType, PanelNode, Props, SendSite } from "./panel.js" */
+/** @import { GivenProps, Issue, NodeType, PanelNode, Props, SendSite } from "./panel.js" */
 
 class Node {
   /** @param {NodeType} type */
@@ -20,6 +20,15 @@ class Node {
     /** @type {Issue[]} */
     this.issues = [];
   }
+
+  /**
+   * Each child once: a gridRow's by column, which says where its empty cells are, any other node's in order. Writing
+   * both lists would double the text with each grid inside a grid.
+   */
+  toJSON() {
+    const { children, cells, ...rest } = this;
+    return this.type === "gridRow" ? { ...rest, cells } : { ...rest, children };
+  }
 }
 
 /** @param {unknown} value @returns {value is PanelNode} */
@@ -27,6 +36,28 @@ export const isPanelNode = (value) => value instanceof Node;
 
 /** @param {unknown} v */
 const named = (v) => (v instanceof Node ? `a ${v.type} node` : Array.isArray(v) ? "an array" : show(v));
+
+/**
+ * The most boxes one inside another: far past any panel, and far short of what overflows the stack here or in
+ * `JSON.stringify`. No deeper tree is ever made, so nothing that walks one has to guard itself.
+ */
+const DEEPEST = 200;
+/** How many boxes deep each node is, itself counted; a node not here is 1. @type {WeakMap<PanelNode, number>} */
+const depths = new WeakMap();
+
+/** @param {PanelNode} node @param {PanelNode} child */
+function adopt(node, child) {
+  node.children.push(child);
+  depths.set(node, Math.max(depths.get(node) ?? 1, 1 + (depths.get(child) ?? 1)));
+}
+
+/** What stands where a child would have made the tree too deep, holding the mistake. @param {PanelNode} child */
+function leftOut(child) {
+  const cut = new Node("text");
+  cut.text = "…";
+  fault(cut, "G009", `a ${child.type} that makes the panel more than ${DEEPEST} boxes deep is left out, with all it holds`, `keep a panel to ${DEEPEST} boxes one inside another: give the items of a list to one box (...<array>), not each to a box inside the last`);
+  return cut;
+}
 
 /** @param {PanelNode} node */
 function uniqueKeys(node) {
@@ -39,17 +70,23 @@ function uniqueKeys(node) {
 function box(type, props, children) {
   const node = new Node(type);
   takeProps(node, props);
-  for (const child of children) {
-    if (child === null) continue;
+  // A gridRow has a grid over it yet, so it stops one short.
+  const room = DEEPEST - (type === "gridRow" ? 2 : 1);
+  const placed = children.map((child) => {
+    if (child === null) return null;
     if (!isPanelNode(child)) {
       const fix = Array.isArray(child) ? "spread the array into the arguments: ...<array>" : "a child is a ui node, or null to leave it out: <condition> ? <node> : null";
       fault(node, "G007", `${type} got a child that is ${named(child)}`, fix);
     } else if (child.type === "gridRow") {
       fault(node, "G007", `${type} got a gridRow, which only a grid holds`, "put it in ui.grid({ columns: [<size>, …] }, …), or use ui.row");
     } else {
-      node.children.push(child);
+      const kept = (depths.get(child) ?? 1) > room ? leftOut(child) : child;
+      adopt(node, kept);
+      return kept;
     }
-  }
+    return null;
+  });
+  if (type === "gridRow") node.cells = placed;
   uniqueKeys(node);
   return node;
 }
@@ -72,7 +109,7 @@ function grid(props, rows) {
     } else {
       if (row.props.header && scrolling) fault(node, "G007", "a header row comes after a row that is not one", "put the rows with header: true first");
       scrolling ||= !row.props.header;
-      node.children.push(row);
+      adopt(node, row);
     }
   }
   uniqueKeys(node);
@@ -107,42 +144,38 @@ function leaf(type, string, props) {
 }
 
 const builders = {
-  /** @param {Props} [props] @param {...(PanelNode | null)} children @returns {PanelNode} */
+  /** @param {GivenProps} [props] @param {...(PanelNode | null)} children @returns {PanelNode} */
   row: (props, ...children) => box("row", props, children),
-  /** @param {Props} [props] @param {...(PanelNode | null)} children @returns {PanelNode} */
+  /** @param {GivenProps} [props] @param {...(PanelNode | null)} children @returns {PanelNode} */
   col: (props, ...children) => box("col", props, children),
-  /** @param {Props} props @param {...(PanelNode | null)} rows @returns {PanelNode} */
+  /** @param {GivenProps} props @param {...(PanelNode | null)} rows @returns {PanelNode} */
   grid: (props, ...rows) => grid(props, rows),
-  /** @param {Props} [props] @param {...(PanelNode | null)} cells @returns {PanelNode} */
-  gridRow: (props, ...cells) => {
-    const node = box("gridRow", props, cells);
-    node.cells = cells.map((cell) => (isPanelNode(cell) && node.children.includes(cell) ? cell : null));
-    return node;
-  },
-  /** @param {Props} props @param {...(PanelNode | null)} children @returns {PanelNode} */
+  /** @param {GivenProps} [props] @param {...(PanelNode | null)} cells @returns {PanelNode} */
+  gridRow: (props, ...cells) => box("gridRow", props, cells),
+  /** @param {GivenProps} props @param {...(PanelNode | null)} children @returns {PanelNode} */
   tabs: (props, ...children) => {
     const node = box("tabs", props, children);
     const labels = node.props.labels ?? [];
     if (labels.length !== node.children.length) fault(node, "G001", `tabs has ${labels.length} labels and ${node.children.length} children`, "pass one label for each child that is not null");
     return node;
   },
-  /** @param {string} string @param {Props} [props] @returns {PanelNode} */
+  /** @param {string} string @param {GivenProps} [props] @returns {PanelNode} */
   text: (string, props) => leaf("text", string, props),
-  /** @param {string} label @param {Props} [props] @returns {PanelNode} */
+  /** @param {string} label @param {GivenProps} [props] @returns {PanelNode} */
   button: (label, props) => {
     const node = leaf("button", label, props);
     if (!node.props.send && !node.props.disabled && !node.issues.length) fault(node, "G006", "a button needs send, or disabled: true", SEND_FIX);
     return node;
   },
-  /** @param {Props} [props] @returns {PanelNode} */
+  /** @param {GivenProps} [props] @returns {PanelNode} */
   slider: (props) => {
     const node = bar("slider", props);
     if (!node.props.send && !node.props.disabled && !node.issues.length) fault(node, "G006", "a slider needs send, or disabled: true", SLIDER_FIX);
     return node;
   },
-  /** @param {Props} [props] @returns {PanelNode} */
+  /** @param {GivenProps} [props] @returns {PanelNode} */
   meter: (props) => bar("meter", props),
-  /** @param {Props} [props] @returns {PanelNode} */
+  /** @param {GivenProps} [props] @returns {PanelNode} */
   space: (props) => {
     const node = new Node("space");
     takeProps(node, props);
@@ -156,7 +189,7 @@ const piece = Object.freeze({
   heading: (title, options) => pieces.heading(ui, title, options),
   /** @param {string | number} label @param {{ tone?: import("./panel.js").Tone }} [options] */
   badge: (label, options) => pieces.badge(ui, label, options),
-  /** @param {string} label @param {import("./pieces.js").Content} value @param {Props} [props] */
+  /** @param {string} label @param {import("./pieces.js").Content} value @param {GivenProps} [props] */
   field: (label, value, props) => pieces.field(ui, label, value, props),
   /** @param {string} message */
   empty: (message) => pieces.empty(ui, message),
@@ -171,7 +204,7 @@ const piece = Object.freeze({
    * @template T
    * @param {import("./pieces.js").Column[]} columns
    * @param {T[]} items
-   * @param {(item: T, index: number) => { cells: import("./pieces.js").Content[] } & Props} row
+   * @param {(item: T, index: number) => { cells: import("./pieces.js").Content[] } & GivenProps} row
    * @param {{ empty?: string }} [options]
    */
   table: (columns, items, row, options) => pieces.table(ui, columns, items, row, options),

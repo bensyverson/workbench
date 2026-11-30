@@ -30,8 +30,26 @@ test("content past a box is listed unless the box scrolls", () => {
   assert.deepEqual(problems(ui.col({ height: "fill", scroll: true }, ...lines())), []);
 });
 
-test("a box of no width or height is listed, a space never", () => {
+test("a box of no width or height is listed, a space that sends nothing never", () => {
   assert.deepEqual(kinds(problems(ui.col({}, ui.text("a"), ui.col({ height: "fill" }), ui.space({})))), [["empty", "col/col[1]"]]);
+});
+
+test("a space with a send and no area is a press nobody can make: listed, with a size to give it", () => {
+  const send = { param: "p", value: 1 };
+  const panel = (/** @type {any} */ size) => ui.col({}, ui.text("a"), ui.space({ send, ...size }));
+  const problem = only(panel({}));
+  assert.deepEqual([problem.kind, problem.path, problem.detail], ["empty", "col/space[1]", "0x0"]);
+  assert.equal(problem.fix, 'give col/space[1] width: "fill" and height: 15');
+  assert.deepEqual(problems(panel({ width: "fill", height: 15 })), []);
+  assert.equal(only(panel({ width: 20 })).fix, "give col/space[1] height: 15");
+  assert.equal(only(ui.row({}, ui.text("a"), ui.space({ send, height: 15 }))).fix, 'give row/space[1] width: "fill"');
+});
+
+test("a space that sends is never told to be left out", () => {
+  const full = ui.row({}, ui.space({ width: 200, height: 4 }), ui.space({ send: { param: "p", value: 1 }, height: 15 }));
+  const problem = only(full);
+  assert.equal(problem.kind, "empty");
+  assert.doesNotMatch(problem.fix, /leave/);
 });
 
 test("a meter or a slider too narrow to read is squeezed, from 32 px it is not", () => {
@@ -39,6 +57,27 @@ test("a meter or a slider too narrow to read is squeezed, from 32 px it is not",
   assert.equal(only(ui.row({}, bar(8))).kind, "squeezed");
   assert.equal(only(ui.row({}, ui.slider({ min: 0, max: 10, value: 5, width: 31, send: { param: "p" } }))).kind, "squeezed");
   assert.deepEqual(problems(ui.row({}, bar(32))), []);
+});
+
+test("a slider under 11 px high or a meter under 7 is squeezed, with the height to set", () => {
+  const slider = (/** @type {any} */ height) => ui.col({}, ui.slider({ min: 0, max: 1, value: 0, height, send: { param: "p" } }));
+  const meter = (/** @type {any} */ height) => ui.col({}, ui.meter({ min: 0, max: 1, value: 1, height }));
+  const thin = only(slider(1));
+  assert.deepEqual([thin.kind, thin.axis, thin.detail], ["squeezed", "high", "a slider 1 px high cannot be pressed"]);
+  assert.equal(thin.fix, "raise col/slider[0] height from 1 to 11");
+  assert.deepEqual([only(slider(10)).kind, problems(slider(11))], ["squeezed", []]);
+  const bar = only(meter(6));
+  assert.deepEqual([bar.axis, bar.detail, bar.fix], ["high", "a meter 6 px high cannot be read", "raise col/meter[0] height from 6 to 7"]);
+  assert.deepEqual(problems(meter(7)), []);
+});
+
+test("a bar that takes a height too small to share is told a number, and one both narrow and low is told both", () => {
+  const filled = ui.col({ height: 20 }, ui.space({ height: 15 }), ui.meter({ min: 0, max: 1, value: 1, height: "fill" }));
+  assert.match(only(filled).fix, /is 2 px short in height/);
+  const shared = ui.col({ height: 44 }, ui.space({ height: { fill: 10 } }), ui.meter({ min: 0, max: 1, value: 1, height: "fill" }));
+  assert.equal(only(shared).fix, "set col/meter[1] height to 7");
+  const both = problems(ui.row({}, ui.slider({ min: 0, max: 1, value: 0, width: 8, height: 4, send: { param: "p" } })));
+  assert.deepEqual(both.map((p) => [p.axis, p.fix]), [[undefined, "raise row/slider[0] width to 32"], ["high", "raise row/slider[0] height from 4 to 11"]]);
 });
 
 test("characters with no known width are listed, in a text, a button and tab labels", () => {
@@ -171,4 +210,23 @@ test("two like rows are one problem with one width, though the tree prints both"
   assert.equal(found.length, 1, JSON.stringify(found.map((p) => [p.path, p.fix])));
   assert.equal(found[0].paths.length, 2);
   assert.match(found[0].fix, /from 200 to 180/);
+});
+
+const later = "not tried: only the first 20 problems get a fix; fix those, then preview again";
+
+test("fixes are tried for the first 20 problems only; a later one says how to get its own", () => {
+  const row = (/** @type {number} */ i) => ui.row({ key: i, gap: i }, ui.text("a", { width: 20 }), ui.text("abcdefgh", { width: 20 }));
+  const found = problems(ui.col({ height: "fill", scroll: true }, ...Array.from({ length: 25 }, (_, i) => row(i))));
+  assert.ok(found.length > 20, String(found.length));
+  assert.deepEqual(found.slice(0, 20).filter((p) => p.fix === later), []);
+  assert.match(found[0].fix, /abcdefgh|width|text/);
+  assert.deepEqual([...new Set(found.slice(20).map((p) => p.fix))], [later]);
+});
+
+test("past the first 20, a problem whose fix is only words still gets them", () => {
+  const wide = (/** @type {number} */ i) => ui.col({ key: i, width: 20 + i }, ui.text("abcdefghijk"));
+  const found = problems(ui.col({ height: "fill", scroll: true }, ...Array.from({ length: 20 }, (_, i) => wide(i)), ui.text("漢")));
+  assert.equal(found.length, 21, JSON.stringify(found.map((p) => p.path)));
+  assert.equal(found[20].kind, "unmeasured");
+  assert.match(found[20].fix, /spare room/);
 });

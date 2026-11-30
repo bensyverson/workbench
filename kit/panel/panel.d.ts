@@ -42,6 +42,9 @@ export interface Props {
   labels?: string[];
 }
 
+/** The props as a layout writes them: `line: false` is no line, and a node keeps no `line` for it. */
+export type GivenProps = Omit<Props, "line"> & { line?: boolean | Edge | Edge[] };
+
 /** A structural mistake as it was made, before it has a place. */
 export interface Issue {
   code: string;

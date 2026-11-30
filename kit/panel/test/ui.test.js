@@ -12,7 +12,7 @@ const send = { param: "<param>", value: 1 };
 const row = (/** @type {any} */ props, /** @type {any[]} */ ...cells) => ui.gridRow(props, ...cells);
 
 test("every code the builder gives has a text", () => {
-  for (const code of ["G001", "G002", "G003", "G004", "G005", "G006", "G007", "G008"]) assert.ok(Object.hasOwn(PANEL_CODES, code), code);
+  for (const code of ["G001", "G002", "G003", "G004", "G005", "G006", "G007", "G008", "G009"]) assert.ok(Object.hasOwn(PANEL_CODES, code), code);
 });
 
 test("a node is plain data a program can compare, and is told from a lookalike", () => {
@@ -153,6 +153,15 @@ test("two children of one box may not share a key", () => {
   assert.deepEqual(codes(ui.col({}, ui.text("a", { key: 1 }), ui.text("b", { key: 1 }))), ["G008"]);
   assert.deepEqual(codes(ui.grid({ columns: ["fit"] }, row({ key: 1 }, null), row({ key: 1 }, null))), ["G008"]);
   assert.deepEqual(codes(ui.col({}, ui.text("a", { key: 1 }), ui.text("b", { key: "1" }))), []);
+});
+
+test("line: false says there is no line, so a condition can be written there", () => {
+  for (const node of [ui.col({ line: false }), ui.row({ line: false }), ui.grid({ columns: ["fit"] }, row({ line: false }, null)).children[0]]) {
+    assert.deepEqual(node.issues, []);
+    assert.deepEqual(node.props, {});
+  }
+  assert.deepEqual(codes(ui.col({ line: "false" })), ["G003"]);
+  assert.deepEqual(codes(ui.col({ line: [false] })), ["G003"]);
 });
 
 test("sendsOf lists every send of a tree with its path, and a slider's range", () => {

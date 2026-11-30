@@ -34,7 +34,7 @@ const PROPS = {
   alignItems: [oneOf(ALIGN), `use one of: ${ALIGN.join(", ")}`],
   background: [oneOf(COLORS), COLOR_FIX],
   color: [oneOf(COLORS), COLOR_FIX],
-  line: [(v) => v === true || (Array.isArray(v) ? v : [v]).every((e) => EDGES.includes(e)), `use true, an edge or a list of edges: ${EDGES.join(", ")}`],
+  line: [(v) => v === true || (Array.isArray(v) ? v : [v]).every((e) => EDGES.includes(e)), `use true, false, an edge or a list of edges: ${EDGES.join(", ")}`],
   scroll: [boolean, BOOL_FIX],
   header: [boolean, BOOL_FIX],
   bold: [boolean, BOOL_FIX],
@@ -102,6 +102,8 @@ export function takeProps(node, props) {
       fault(node, "G002", `${node.type} has no prop "${name}"`, `${renamed}${node.type} takes ${TAKES[node.type].join(", ")}`);
       continue;
     }
+    // `line: <condition>` that does not hold: kept off the node, so nothing that draws has to know of it.
+    if (name === "line" && value === false) continue;
     const dragged = name === "send" && node.type === "slider";
     const [ok, fix] = PROPS[name];
     if (dragged ? sliderSendFault(value) === null : ok(value)) {

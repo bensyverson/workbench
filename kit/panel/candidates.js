@@ -2,7 +2,7 @@
 // fixes.js solves with a change and offers it only if that adds no new fault.
 
 import { LINE, textWidth } from "./measure.js";
-import { TAB, heightOf, max, oneLine, pads, stripWidth, weight, widthOf } from "./layout.js";
+import { BUTTON, TAB, heightOf, max, oneLine, pads, stripWidth, weight, widthOf } from "./layout.js";
 import { MIN_BAR, px } from "./problems.js";
 
 /** @import { Size } from "./panel.js" */
@@ -233,6 +233,16 @@ function tall(found, excess) {
   return out.filter((c) => c !== null);
 }
 
+/** A space that sends and has no area: it was written to be pressed, so it is given room, never left out. @param {Work} box @returns {Candidate[]} */
+function pressRoom(box) {
+  const { path, w, h } = box;
+  return /** @type {const} */ (["fill", BUTTON.height]).map((width) => {
+    const set = { ...(w <= 0 ? { width } : {}), ...(h <= 0 ? { height: LINE } : {}) };
+    const words = Object.entries(set).map(([name, value]) => `${name}: ${JSON.stringify(value)}`);
+    return { id: `room-${width}`, text: `give ${path} ${words.join(" and ")}`, edits: [{ path, set }] };
+  });
+}
+
 /** A box with no width or no height. @param {Found} found @returns {Candidate[]} */
 function empty(found) {
   const { node, path, parent, w, defW, defH } = found.box;
@@ -247,18 +257,21 @@ function empty(found) {
       out.push({ id: "fill", text: `${dim} "fill" has nothing to share here: give ${named(outer)} ${dim}: "fill"`, edits: outer.map((b) => ({ path: b.path, set: { [dim]: "fill" } })) });
     }
   }
-  if (parent && parent.node.type !== "tabs" && (node.type === "text" ? !oneLine(node.text) : !found.box.children.length)) {
+  if (node.type === "space") out.push(...pressRoom(found.box));
+  else if (parent && parent.node.type !== "tabs" && (node.type === "text" ? !oneLine(node.text) : !found.box.children.length)) {
     const text = node.type === "text" && !node.text ? `leave ${path} out when its string is empty: <condition> ? <node> : null` : `leave ${path} out: <condition> ? <node> : null`;
     out.push({ id: "remove", text, edits: [{ path, remove: true }] });
   }
   return out;
 }
 
-/** A box that scrolls and shows less than a line. @param {Work} box @param {number} need @returns {Candidate[]} */
+/** A box too low: one that scrolls and shows less than a line, or a bar. @param {Work} box @param {number} need @returns {Candidate[]} */
 function sliver(box, need) {
   const { path, node } = box;
   const { height } = node.props;
-  return typeof height === "number" ? [{ id: "own", text: `raise ${path} height from ${height} to ${up(need)}`, edits: [{ path, set: { height: up(need) } }] }] : [];
+  const edits = [{ path, set: { height: up(need) } }];
+  if (typeof height === "number") return [{ id: "own", text: `raise ${path} height from ${height} to ${up(need)}`, edits }];
+  return node.type === "meter" || node.type === "slider" ? [{ id: "own", text: `set ${path} height to ${up(need)}`, edits }] : [];
 }
 
 /**

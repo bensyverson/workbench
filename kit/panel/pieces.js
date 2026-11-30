@@ -1,7 +1,7 @@
 // The kit's pieces: small components written with the nodes alone. A panel calls them as `ui.piece.<name>(…)`, or
 // copies one into its own file and calls it as `<name>(ui, …)`; this file imports nothing so that a copy works.
 
-/** @import { ColorName, PanelNode, Props, Size, Tone } from "./panel.js" */
+/** @import { ColorName, GivenProps, PanelNode, Size, Tone } from "./panel.js" */
 /** @typedef {import("./ui.js").Ui} Ui */
 /** @typedef {string | number | boolean | PanelNode | null} Content  a node is placed as it is; null leaves its place empty */
 /**
@@ -39,7 +39,7 @@ export function badge(ui, label, { tone } = {}) {
  * @param {Ui} ui
  * @param {string} label
  * @param {Content} value
- * @param {Props} [props]  the row's: `key`, `send`, `background`
+ * @param {GivenProps} [props]  the row's: `key`, `send`, `background`
  * @returns {PanelNode}
  */
 export function field(ui, label, value, props = {}) {
@@ -78,7 +78,7 @@ export function list(ui, items, item, { empty: message = "Nothing here.", gap = 
  * @param {Ui} ui
  * @param {Column[]} columns
  * @param {T[]} items
- * @param {(item: T, index: number) => { cells: Content[] } & Props} row  one cell a column; the rest are the gridRow's props
+ * @param {(item: T, index: number) => { cells: Content[] } & GivenProps} row  one cell a column; the rest are the gridRow's props
  * @param {{ empty?: string }} [options]
  * @returns {PanelNode}
  */

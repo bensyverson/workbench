@@ -100,6 +100,10 @@ function group(root, found) {
   return { boxes, groups: [...groups.values()] };
 }
 
+/** A fix is found by solving the tree again for each candidate, so only the first problem lines get one. */
+const FIXED = 20;
+const NOT_TRIED = `not tried: only the first ${FIXED} problems get a fix; fix those, then preview again`;
+
 /**
  * The solved panel with its problems: what does not fit, one line for each fault and its repeats, with a fix.
  * @param {PanelNode} node
@@ -122,7 +126,8 @@ export function inspect(node, cell) {
       path: worst.box.path,
       paths,
       detail: worst.detail,
-      fix: fixFor(node, cell, found, members, worst),
+      // what to do about unknown widths takes no solve
+      fix: i < FIXED || worst.kind === "unmeasured" ? fixFor(node, cell, found, members, worst) : NOT_TRIED,
       unseen: paths.every((p) => gone.has(/** @type {Box} */ (boxes.get(p)))),
     };
     return problem;

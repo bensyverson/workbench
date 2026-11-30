@@ -1,7 +1,7 @@
 // What of a solved tree does not fit, box by box.
 
 import { LINE, exactWidth, textWidth, unmeasured } from "./measure.js";
-import { BAR, BUTTON, TAB, gaps, max, oneLine, pads, stripWidth, sum } from "./layout.js";
+import { BUTTON, TAB, gaps, max, oneLine, pads, stripWidth, sum } from "./layout.js";
 
 /** @import { Cell, ProblemKind } from "./panel.js" */
 /** @import { Work } from "./layout.js" */
@@ -15,6 +15,12 @@ import { BAR, BUTTON, TAB, gaps, max, oneLine, pads, stripWidth, sum } from "./l
 
 /** A bar narrower than this does not read as a number. */
 export const MIN_BAR = 32;
+/**
+ * The least height of each bar. A meter is a frame 2 px inside its box with the fill 1 px inside that, so under 7 px no
+ * fill shows. A slider is pressed and dragged over its whole box and shows a knob 3 px lower than it on a 3 px track:
+ * 11 px, the type's size, leaves a knob that stands out and a strip a pointer can hit.
+ */
+export const BAR_HIGH = Object.freeze({ meter: 7, slider: 11 });
 
 export const px = (/** @type {number} */ n) => Math.round(n * 10) / 10;
 
@@ -37,8 +43,8 @@ function needs(box) {
     // A line is wider than its box only where the box is narrower than a character or an ellipsis.
     case "text": return { w: max(box.lines.map(exactWidth)), h: box.lines.length * LINE };
     case "button": return { w: max(box.lines.map((line) => (line ? exactWidth(line) + 2 * BUTTON.padX : 0))), h: BUTTON.height };
-    case "slider": case "meter": return { w: 0, h: Math.min(box.h, BAR) };
-    case "gridRow": case "space": return { w: 0, h: 0 };
+    // A bar holds nothing: its least size is judged by itself.
+    case "slider": case "meter": case "gridRow": case "space": return { w: 0, h: 0 };
   }
 }
 
@@ -69,9 +75,12 @@ function visit(box, out) {
     cut = !meant && box.w > 0 && box.lines[0] !== whole;
     if (cut) add("clipped", `${JSON.stringify(whole)} needs ${need} px, has ${px(box.w)}`, { excess: need - box.w, need });
   }
-  if (node.type !== "space" && (box.w <= 0 || box.h <= 0)) add("empty", `${px(box.w)}x${px(box.h)}`);
-  else if ((node.type === "meter" || node.type === "slider") && box.w < MIN_BAR) {
-    add("squeezed", `a ${node.type} ${px(box.w)} px wide cannot be read`, { excess: MIN_BAR - box.w, need: MIN_BAR });
+  // A space is only room, and none is no fault, unless a press is meant to land on it.
+  if ((node.type !== "space" || node.props.send) && (box.w <= 0 || box.h <= 0)) add("empty", `${px(box.w)}x${px(box.h)}`);
+  else if (node.type === "meter" || node.type === "slider") {
+    const high = BAR_HIGH[node.type];
+    if (box.w < MIN_BAR) add("squeezed", `a ${node.type} ${px(box.w)} px wide cannot be read`, { excess: MIN_BAR - box.w, need: MIN_BAR });
+    if (box.h < high) add("squeezed", `a ${node.type} ${px(box.h)} px high cannot be ${node.type === "slider" ? "pressed" : "read"}`, { axis: "high", excess: high - box.h, need: high });
   } else {
     const need = needs(box);
     if (need.w > box.w + 0.01 && !cut) add("overflow", `content needs ${px(need.w)} px wide, has ${px(box.w)}`, { axis: "wide", excess: need.w - box.w, need: need.w });

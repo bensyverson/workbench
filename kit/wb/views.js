@@ -14,8 +14,12 @@ import { diagnostic } from "./diagnostic.js";
 /** @param {unknown} e */
 const messageOf = (e) => (e instanceof Error ? e.message : String(e));
 
-/** A message with its instant left out, so one fault found at two instants is one. @param {Diagnostic} d */
-const sameFault = (d) => `${d.code} ${d.file ?? ""} ${d.message.replace(/T = [\d./]+/g, "T = ?")}`;
+/**
+ * A message with its instant left out, so one fault found at two instants is one. A view check says "T = <instant>", and
+ * the host's refusal of a send, which that message quotes, says "<kind> input at <instant>".
+ * @param {Diagnostic} d
+ */
+const sameFault = (d) => `${d.code} ${d.file ?? ""} ${d.message.replace(/(T = |\binput at )[\d./]+/g, "$1?")}`;
 
 /** @param {any} loaded */
 export function declaredViews(loaded) {

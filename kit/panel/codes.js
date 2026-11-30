@@ -9,4 +9,5 @@ export const PANEL_CODES = Object.freeze({
   G006: "A send that is missing or is not one of the shapes",
   G007: "A child that is not a node or null, a gridRow outside a grid, a grid row of the wrong length, or a header row after a row that is not one",
   G008: "Two children of one box have the same key",
+  G009: "Boxes more than 200 one inside another: the child that would pass that is left out, with all it holds",
 });

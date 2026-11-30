@@ -135,7 +135,8 @@ Sends are checked for a <glue>.js or an example, as the load checks them; a <pac
   --size <w>x<h>           the cell, in pixels (default: the state's size, else 360x240)
   --png <file>             write a picture of the boxes and text, problems outlined and numbered. It is <file> when
                            there is one picture; else <file> with -<state> and, for a tab past the first, -tab<n>
-                           before .png. It shows where things are, not how the page looks. Files there are replaced
+                           before .png, then -2 and up if two would share a name. A panel gets 32 at most, and the
+                           rest are named. It shows where things are, not how the page looks. Files there are replaced
   --json                   one line: {"ok":true,"result":{target,view,built,diagnostics,states},"warnings":[]}
   --wall-guard <seconds>   give up after this much real time (default ${WALL_GUARD_SECONDS}, at most ${MAX_WALL_GUARD_SECONDS})
 
