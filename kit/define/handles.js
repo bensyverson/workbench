@@ -21,17 +21,43 @@ export const SIDES = Object.freeze(/** @type {const} */ (["out", "in", "frame", 
  * A port's carries its seam type's text, a frame's its dims, a param's the seam its declaration's value gives (when it
  * has one: `paramSeam`); `known` is false for a name the part lacks, which kit/compose reports (S111) with what the
  * part does have.
- * @typedef {{ readonly program: object, readonly part: string, readonly dialect: string, readonly side: "out" | "in" | "frame" | "param" | "view", readonly name: string, readonly known: boolean, readonly seam?: string, readonly dims?: number }} Handle
+ * @typedef {{ readonly program: object, readonly part: string, readonly dialect: string, readonly side: "out" | "in" | "frame" | "param" | "view", readonly name: string, readonly known: boolean, readonly seam?: string, readonly dims?: number, readonly label?: string, readonly frame?: string | null }} Handle
  */
 
 /** @param {unknown} v @returns {v is Handle} */
 export const isHandle = (v) => v !== null && typeof v === "object" && /** @type {any} */ (v)[HANDLE] === true;
 
+/** Every side object made (`<part>.out`, `.param`, `.view`): a value that is not a handle, though it holds them. @type {WeakSet<object>} */
+const SIDE_OBJECTS = new WeakSet();
+
+/** Whether a value is one side of a Program, `<part>.out`: all its handles, not one of them. @param {unknown} v */
+export const isSide = (v) => v !== null && (typeof v === "object" || typeof v === "function") && SIDE_OBJECTS.has(v);
+
 /** A handle as messages write it: `level.out.picked`. @param {Handle} h */
 export const handleText = (h) => `${h.part}.${h.side}.${h.name}`;
 
 /** Properties a handle may lack (`seam` on a frame, `dims` on a port) and the one promises probe: reading them is not a mistake. */
-const OPTIONAL = new Set(["seam", "dims", "then"]);
+const OPTIONAL = new Set(["seam", "dims", "then", "label", "frame"]);
+
+/**
+ * The views each package declares, by its Grammar's definition: what the latest `defineUI` on its builder said, each
+ * view's label (its name when it gives none) and the Dialect frame it draws in (null when none).
+ * @type {WeakMap<object, Readonly<Record<string, { label: string, frame: string | null }>>>}
+ */
+const VIEWS = new WeakMap();
+
+/**
+ * defineUI tells a builder's Grammar the views its package declares, so `<part>.view.<view>` is known like a port. A
+ * second defineUI on one builder replaces the first: a package has one UI, and the latest is the one in force.
+ * @param {object} grammar  the Grammar's definition (`<builder>.grammar`) @param {unknown} views  the UI's `views`
+ */
+export function noteViews(grammar, views) {
+  const declared = views !== null && typeof views === "object" ? /** @type {Record<string, any>} */ (views) : {};
+  VIEWS.set(grammar, Object.freeze(Object.fromEntries(Object.entries(declared).map(([n, v]) => [n, Object.freeze({ label: typeof v?.label === "string" ? v.label : n, frame: typeof v?.frame === "string" ? v.frame : null })]))));
+}
+
+/** The views a Grammar's package declares, or undefined while no UI is defined for it. @param {object} grammar */
+export const viewsOf = (grammar) => VIEWS.get(grammar);
 
 /** Each Program's sides, made once. @type {WeakMap<object, Partial<Record<"out" | "in" | "frame", object>>>} */
 const made = new WeakMap();
@@ -48,14 +74,16 @@ export const valueReadsOf = (program) => (program ? reads.get(program) ?? [] : [
 /**
  * One handle, frozen; reading a property it lacks throws S301, and reading it as a number or string records where.
  * @param {object} program @param {string} part @param {string} dialect @param {Handle["side"]} side @param {string} name
- * @param {boolean} known @param {string | null} seam @param {number} [dims] @returns {Handle}
+ * @param {boolean} known @param {string | null} seam @param {number} [dims] @param {{ label: string, frame: string | null }} [view]  a declared view's label and frame
+ * @returns {Handle}
  */
-function makeHandle(program, part, dialect, side, name, known, seam, dims) {
+function makeHandle(program, part, dialect, side, name, known, seam, dims, view) {
   const text = `${part}.${side}.${name}`;
   const handle = Object.freeze({
     [HANDLE]: true, program, part, dialect, side, name, known,
     ...(seam !== null ? { seam } : {}),
     ...(dims !== undefined ? { dims } : {}),
+    ...(view ? { label: view.label, frame: view.frame } : {}),
     [Symbol.toPrimitive]() {
       const list = reads.get(program) ?? [];
       reads.set(program, list);
@@ -107,6 +135,7 @@ export function sideOf(program, side, seams, part, dialect) {
     set() { return false; },
   });
   all[side] = proxy;
+  SIDE_OBJECTS.add(proxy);
   return proxy;
 }
 
@@ -125,7 +154,7 @@ export function paramSeam(decl) {
   return Array.isArray(d.options) && d.options.length && d.options.every((o) => typeof o === "string") ? d.options.map((o) => `'${o}'`).join(" | ") : "str";
 }
 
-/** Each Program's view handles, by name. @type {WeakMap<object, Map<string, Handle>>} */
+/** Each Program's view handles, by name, each with the declared view it was made for. @type {WeakMap<object, Map<string, { view: unknown, handle: Handle }>>} */
 const viewHandles = new WeakMap();
 
 /**
@@ -134,18 +163,22 @@ const viewHandles = new WeakMap();
  * `method` (the Grammar has a slot or a child construct named `view`), the side is that method too: calling it is the
  * Grammar's, and every name answers as a view handle.
  * @param {object} program @param {string} part @param {string} dialect @param {Function} [method]
+ * @param {object} [grammar]  the Program's Grammar definition, whose views `defineUI` tells (noteViews): a declared view's handle is `known` and carries its `label` and `frame`
  * @returns {object}
  */
-export function viewSideOf(program, part, dialect, method) {
+export function viewSideOf(program, part, dialect, method, grammar) {
   const cache = viewHandles.get(program) ?? new Map();
   viewHandles.set(program, cache);
   /** @param {string} name */
   const handle = (name) => {
-    let h = cache.get(name);
-    if (!h) cache.set(name, (h = makeHandle(program, part, dialect, "view", name, false, null)));
-    return h;
+    const views = grammar ? VIEWS.get(grammar) : undefined;
+    const view = views && Object.hasOwn(views, name) ? views[name] : undefined;
+    // one handle per view while the UI stands; a UI defined since (or again) makes it anew
+    let made = cache.get(name);
+    if (!made || made.view !== view) cache.set(name, (made = { view, handle: makeHandle(program, part, dialect, "view", name, view !== undefined, null, undefined, view) }));
+    return made.handle;
   };
-  return new Proxy(method ?? Object.create(null), {
+  const side = new Proxy(method ?? Object.create(null), {
     get(t, prop, receiver) {
       if (typeof prop === "symbol") return method ? Reflect.get(t, prop, receiver) : undefined;
       if (!method && prop === "then") return undefined;
@@ -153,6 +186,8 @@ export function viewSideOf(program, part, dialect, method) {
     },
     set() { return false; },
   });
+  SIDE_OBJECTS.add(side);
+  return side;
 }
 
 /** Each Program's param handles, by name and whether it was declared when first read. @type {WeakMap<object, Map<string, Handle>>} */
@@ -178,7 +213,7 @@ export function paramSideOf(program, part, dialect, method) {
     if (!h) cache.set(k, (h = makeHandle(program, part, dialect, "param", name, known, known ? paramSeam(decl) : null)));
     return h;
   };
-  return new Proxy(method ?? Object.create(null), {
+  const side = new Proxy(method ?? Object.create(null), {
     get(t, prop, receiver) {
       if (typeof prop === "symbol") return method ? Reflect.get(t, prop, receiver) : undefined;
       if (program.declared().has(prop)) return handle(prop);
@@ -187,4 +222,6 @@ export function paramSideOf(program, part, dialect, method) {
     },
     set() { return false; },
   });
+  SIDE_OBJECTS.add(side);
+  return side;
 }

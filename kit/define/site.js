@@ -56,3 +56,15 @@ export function chainedSite(before) {
   const tail = before !== null && !before.site.after && before.trail.length === trail.length + 1 && trail.every((f, i) => f === before.trail[i + 1]);
   return { site: tail ? { file: before.site.file, loc: before.site.loc, after: true } : placeOf(frames[0]), trail };
 }
+
+/**
+ * Where an error was thrown, as its own stack tells it: its first frame outside kit/define, which for an error a
+ * Program file's code throws is in that file. Null for a value with no stack, or a stack with no such frame.
+ * @param {unknown} error
+ * @returns {{ file: string, loc: Loc } | null}
+ */
+export function errorSite(error) {
+  const stack = error !== null && typeof error === "object" && typeof (/** @type {{ stack?: unknown }} */ (error)).stack === "string" ? String(/** @type {{ stack?: unknown }} */ (error).stack) : "";
+  const m = [...stack.matchAll(FRAME)].find((x) => !isKit(x[1]));
+  return m ? placeOf({ url: m[1], line: Number(m[2]), column: Number(m[3]) - 1 }) : null;
+}

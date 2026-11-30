@@ -17,7 +17,9 @@ Read this when you write your own checks, or meet a code you do not know.
 Codes you will meet:
 
 - **D**: D001 an unknown key, D002 an unknown type, D007 a name declared twice (also a member `environment` repeats), D010 a method-name clash, D011 an import from anywhere but `"kit/define"`, or a `ref` outside every instance its `within` names, D015 state without `record: "calls"`, D021 a bad effect declaration, D022 an instance reachable another way.
+- **D037** is the one `D…` found while a Program builds: a check of yours read `ctx.programs` by a name that is not there. It points at the check's line in your Grammar file and lists the names there are ([API.md](../API.md) ▸ "A check that reads a held Program").
 - **B**: B001 no such method, B002 a duplicate name, B003 a ref to nothing, B004 a bad value, B005 a required slot or child missing, B006 a second `once` call, B008 a free name not allowed, B009 a rejected name, B011 a convention's refusal, B012 a helper made by another function, B013 a name a lambda cannot see, B015 a param read by anything but its name, B018 a name used a second time where `ref(ns, { use })` takes each once, B019 a name never used where `ref(ns, { use: "once" })` takes each exactly once, B016 the root opened twice, B017 a run that opens the root and returns something else.
+- **B, in a file of several Programs:** B020 a Program opened and never handed to a slot that takes one, B021 a held Program's param read through `$` at build time ([API.md](../API.md) ▸ A Program).
 - **L**: L002 a rejected member, L003 a type error (including the strictness options), L004 an effect its slot's `may` lacks, L007 a loop the kit cannot bound, or recursion, L012 an expression body where a block is required, L013 a write to a read-only member, L014 a helper parameter given two types, L017 a total changed other than by `+=` or `++`, L018 a handle used as a value.
 
 Every diagnostic carries a tip or a fix: read it before guessing.

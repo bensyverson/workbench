@@ -69,6 +69,26 @@ export function data(...a) {
   const rest = opts ? a.slice(0, -1) : a;
   return { [TAG]: "data", shape: rest[0], count: rest.length, as: /** @type {any} */ (opts)?.as, opts };
 }
+/**
+ * `program(ns, { dialect? })`: another language's Program, as a builder chain; it declares the Program's opening name in
+ * `ns`, and `dialect` takes only a Program of the Dialect of that name.
+ * @param {...unknown} a @returns {T.ProgramTag}
+ */
+export function program(...a) {
+  const opts = a.length > 1 && isOptions(a.at(-1)) ? /** @type {Record<string, unknown>} */ (a.at(-1)) : undefined;
+  const r = opts ? a.slice(0, -1) : a;
+  return { [TAG]: "program", ns: r[0], count: r.length, opts };
+}
+/**
+ * `handle(side or sides, { of, kind? })`: a handle of a Program held in the namespace `of`, on one of the sides;
+ * `kind` asks for an Event or a value port.
+ * @param {...unknown} a @returns {T.HandleTag}
+ */
+export function handle(...a) {
+  const opts = a.length > 1 && isOptions(a.at(-1)) ? /** @type {Record<string, unknown>} */ (a.at(-1)) : undefined;
+  const r = opts ? a.slice(0, -1) : a;
+  return { [TAG]: "handle", sides: r[0], count: r.length, opts };
+}
 /** @param {...unknown} a @returns {T.LambdaTag} */
 export function lambda(...a) {
   const [rest, as, opts] = splitAs(a);

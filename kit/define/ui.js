@@ -9,6 +9,7 @@ import { validate as validateUI } from "./ui/validate.js";
 import { lowerUI } from "./ui/lower.js";
 import { compileUI } from "./ui/compile.js";
 import { isPlainObject, kindOf as tagKind } from "./tags.js";
+import { noteViews } from "./handles.js";
 import { controlSeam, recordsOf, perFrameOf } from "./ui/controls.js";
 
 /** @import * as T from "./define.js" */
@@ -62,6 +63,8 @@ export function defineUI(builder, decl, options = {}) {
   if (!dialect.stateType) problems.unshift({ code: "U013", path: [], message: `the ${dialect.name} Dialect declares no state, so a UI has nothing to read.`, tip: "declare the run's state in defineDialect: state: { score: \"f64\", … }" });
   refuse("defineUI", problems);
   const d = /** @type {Record<string, unknown>} */ (decl);
+  // the builder's Grammar now knows its package's views: `<part>.view.<view>` is known, and handle("view") checks it
+  noteViews(b.grammar, d.views);
   const ui = Object.freeze({
     package: dialect.name, builder, dialect,
     ...(d.stage !== undefined ? { stage: freezeDeep(d.stage) } : {}),

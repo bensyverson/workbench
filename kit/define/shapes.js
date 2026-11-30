@@ -4,14 +4,18 @@
 import { TAG, tagged, isPlainObject, describe } from "./tags.js";
 import { parseLambda } from "../parse/index.js";
 import { an } from "./codes.js";
+import { isHandle, handleText } from "./handles.js";
+import { programOf, describeValue, isKitValue } from "./programs.js";
 
 /** @import { ArrowFunctionExpression, Expression, Loc } from "../parse/ast.js" */
 /** @import * as T from "./define.js" */
 
 /**
  * @typedef {object} Found
- * @property {Array<{ code: string, path: Array<string | number>, message: string, lambda?: LambdaAt, severity?: "warning", tip?: string, finite?: true, value?: number, kind?: true, shape?: string, deep?: true }>} errors  errors, and warnings that do not refuse the call; `finite` marks a number that is not finite (`value`), which still fits its shape's type; `kind` a value of another kind than the shape (a number where an object goes); `shape` the innermost named shape the error was found in; `deep` a value nested past its named shape's depth
- * @property {Array<{ ns: string, value: string, path: Array<string | number>, kind?: string, use?: string, tip?: string }>} refs  `kind`: what ref("in", { kind }) asks for; `use`: what ref(ns, { use }) says of how often a name is used; `tip`: the Grammar's own fix line for a use the kit refuses (B018)
+ * @property {Array<{ code: string, path: Array<string | number>, message: string, lambda?: LambdaAt, severity?: "warning", tip?: string, fix?: string, unquote?: string, finite?: true, value?: number, kind?: true, shape?: string, deep?: true }>} errors  errors, and warnings that do not refuse the call; `finite` marks a number that is not finite (`value`), which still fits its shape's type; `kind` a value of another kind than the shape (a number where an object goes); `shape` the innermost named shape the error was found in; `deep` a value nested past its named shape's depth
+ * @property {Array<{ of: string, part: string, side: string, name: string, path: Array<string | number>, kind?: string, program?: any }>} handles  each handle() value: the namespace its Program must be held in, its record form, the kind asked for, and (at the call, not from a record) the Program it is a handle of
+ * @property {Array<{ ns: string, name: string, dialect: string, program: any, path: Array<string | number> }>} programs  each program() argument a call was handed: the Program, its opening name and its Dialect's
+ * @property {Array<{ ns: string, value: string, path: Array<string | number>, kind?: string, use?: string, tip?: string, program?: any }>} refs  `program`: the Program a ref of a program() namespace was handed, whose name `value` is; `kind`: what ref("in", { kind }) asks for; `use`: what ref(ns, { use }) says of how often a name is used; `tip`: the Grammar's own fix line for a use the kit refuses (B018)
  * @property {Array<{ shape: string, path: Array<string | number> }>} nodes  each value of a named shape, parents before children, in the order matched; a value matched under several names at one place (a oneOf's branch, a name that is another) is one node, of the innermost name
  * @property {Array<{ convention: string, src: string, ast: ArrowFunctionExpression, path: Array<string | number>, key?: string, given: "function" | "text" }>} lambdas  `given`: whether the value was a function or its source text
  */
@@ -22,7 +26,11 @@ import { an } from "./codes.js";
  */
 
 /** @returns {Found} */
-export const found = () => ({ errors: [], refs: [], lambdas: [], nodes: [] });
+export const found = () => ({ errors: [], refs: [], lambdas: [], nodes: [], handles: [], programs: [] });
+
+/** A member as a file's text writes its handle: `<part>.out.<port>`. */
+const HANDLE_TEXT = /^[A-Za-z_$][\w$]*\.(?:out|in|frame|param|view)\.[A-Za-z_$][\w$]*$/;
+const IDENT = /^[A-Za-z_$][\w$]*$/;
 
 /** How many characters of one form a oneOf's misfit shows, when it lists its forms. */
 const FORM_WIDTH = 60;
@@ -72,12 +80,14 @@ export const NESTING_CEILING = 512;
  * branch, per level); what the named value being matched has asked of the trail so far (`asked`); where each object
  * was met, whether one was met in two places, the matches made since then, by the trail each was made under
  * (`own`), and how many shapes down the match is (`met`, one for the whole match); and `shallow` while only a
- * value's own level is asked about, when a named shape inside it fits whatever it holds.
- * @typedef {{ shapes: Record<string, unknown>, trail: Step[], counts: Map<string, number>, memo: Map<string, Matched[]>, asked: Asked | undefined, met: { places: Map<unknown, string>, twice: boolean, own: Map<Step[], Map<string, Matched[]>>, steps: number }, shallow: boolean }} Env
+ * value's own level is asked about, when a named shape inside it fits whatever it holds. `held` is the Grammar's
+ * program() namespaces while a call's arguments are matched (a ref of one takes a builder chain, a handle() a handle),
+ * and null while a record is read again (the name, the handle's record form).
+ * @typedef {{ held: Set<string> | null, shapes: Record<string, unknown>, trail: Step[], counts: Map<string, number>, memo: Map<string, Matched[]>, asked: Asked | undefined, met: { places: Map<unknown, string>, twice: boolean, own: Map<Step[], Map<string, Matched[]>>, steps: number }, shallow: boolean }} Env
  */
 
-/** A match's start, under a Grammar's named shapes. @param {Record<string, unknown>} [shapes] @returns {Env} */
-export const envOf = (shapes) => ({ shapes: shapes ?? {}, trail: [], counts: new Map(), memo: new Map(), asked: undefined, met: { places: new Map(), twice: false, own: new Map(), steps: 0 }, shallow: false });
+/** A match's start, under a Grammar's named shapes. @param {Record<string, unknown>} [shapes] @param {Set<string> | null} [held]  the Grammar's program() namespaces at a call; null for a record @returns {Env} */
+export const envOf = (shapes, held = null) => ({ held, shapes: shapes ?? {}, trail: [], counts: new Map(), memo: new Map(), asked: undefined, met: { places: new Map(), twice: false, own: new Map(), steps: 0 }, shallow: false });
 
 /**
  * Appends `from` to `to` one by one: a tree holds more values than one call takes arguments, which `push(...from)` spends.
@@ -160,7 +170,7 @@ function describeShape(shape) {
  */
 function recordPicksOther(alts, hit, path, key, env) {
   // the record's form is another value at the same place: the memo tells the two apart by the value itself
-  const fits = alts.map((alt) => { const o = found(); matchShape(alt, hit.value, path, o, key, env); return o; }).filter(fitsType);
+  const fits = alts.map((alt) => { const o = found(); matchShape(alt, hit.value, path, o, key, { ...env, held: null }); return o; }).filter(fitsType);
   const best = fits.reduce((/** @type {Found | undefined} */ b, o) => (!b || o.lambdas.length > b.lambdas.length ? o : b), undefined);
   const places = (/** @type {Found} */ o) => JSON.stringify(o.lambdas.map((l) => l.path));
   return best !== undefined && places(best) !== places(hit.o);
@@ -276,7 +286,8 @@ function matchNamed(name, v, path, out, key, env) {
     return v;
   }
   // a shape name is an identifier and a key is quoted here, so the three parts cannot run together
-  const id = `${name} ${key === undefined ? "" : JSON.stringify(key)} ${place}`;
+  // a record's form is read otherwise than a call's (a name where a builder chain stood), so the two are kept apart
+  const id = `${name} ${key === undefined ? "" : JSON.stringify(key)} ${place}${env.held ? "" : " record"}`;
   let matches = env.memo.get(id);
   if (!matches) env.memo.set(id, matches = []);
   // the value itself is part of what was matched: a record's form is matched at the place of the call's form
@@ -317,6 +328,7 @@ function matchNamed(name, v, path, out, key, env) {
   // copies: the builder edits the errors it reports
   add(out.errors, hit.o.errors.map((e) => ({ ...e })));
   add(out.refs, hit.o.refs);
+  add(out.handles, hit.o.handles);
   add(out.lambdas, hit.o.lambdas);
   add(out.nodes, hit.o.nodes);
   return hit.value;
@@ -332,18 +344,19 @@ export function matchShape(shape, v, path, out, key, env = envOf()) {
   // one more shape down, for as long as this call lasts (NESTING_CEILING)
   env.met.steps++;
   try {
-    const fail = (/** @type {string} */ m, /** @type {string} */ tip = "", /** @type {{ kind?: true }} */ extra = {}) => { out.errors.push({ code: "B004", path, message: `${where(path)}: ${m}`, ...(tip ? { tip } : {}), ...extra }); return v; };
+    const fail = (/** @type {string} */ m, /** @type {string} */ tip = "", /** @type {{ kind?: true, unquote?: string }} */ extra = {}) => { out.errors.push({ code: "B004", path, message: `${where(path)}: ${m}`, ...(tip ? { tip } : {}), ...extra }); return v; };
     if (typeof shape === "string") {
       if (Object.hasOwn(env.shapes, shape)) return matchNamed(shape, v, path, out, key, env);
       const ok = shape === "number" ? typeof v === "number" : shape === "string" ? typeof v === "string" : shape === "boolean" ? typeof v === "boolean"
         : Array.isArray(v) && v.every((x) => typeof x === (shape === "string[]" ? "string" : "number"));
-      if (!ok) return fail(`expected ${shape === "string[]" ? "a list of strings" : shape === "number[]" ? "a list of numbers" : `a ${shape}`}, got ${describe(v)}`, "", { kind: true });
+      if (!ok) return fail(`expected ${shape === "string[]" ? "a list of strings" : shape === "number[]" ? "a list of numbers" : `a ${shape}`}, got ${describeValue(v)}`, "", { kind: true });
       // A record holds finite numbers only: no target, nor the IR's JSON form, can hold Infinity or NaN.
       (Array.isArray(v) ? v.map((x, i) => [x, [...path, i]]) : [[v, path]]).forEach(([x, at]) => { if (typeof x === "number" && !Number.isFinite(x)) out.errors.push(nonFinite(x, at)); });
       return Array.isArray(v) ? [...v] : v;
     }
     if (isPlainObject(shape)) {
-      if (!isPlainObject(v) || typeof v === "function") return fail(`expected an object, got ${describe(v)}`, "", { kind: true });
+      // a builder chain, a handle and a side are Proxies over an object: none is the plain object a shape takes
+      if (!isPlainObject(v) || typeof v === "function" || isKitValue(v)) return fail(`expected an object, got ${describeValue(v)}`, "", { kind: true });
       const keys = Object.keys(shape).map((k) => [k.replace(/\?$/, ""), k.endsWith("?")]);
       /** @type {Record<string, unknown>} */
       const made = {};
@@ -369,6 +382,7 @@ export function matchShape(shape, v, path, out, key, env = envOf()) {
         }
         if (hit) {
           add(out.refs, hit.o.refs);
+          add(out.handles, hit.o.handles);
           add(out.lambdas, hit.o.lambdas);
           add(out.nodes, hit.o.nodes);
           add(out.errors, hit.o.errors);
@@ -399,21 +413,55 @@ export function matchShape(shape, v, path, out, key, env = envOf()) {
         const shown = s.of.map((alt) => describeShape(alt)).map((text) => (text.length > FORM_WIDTH ? `${text.slice(0, FORM_WIDTH - 1)}…` : text));
         return fail(`fits none of its ${s.of.length} forms: ${shown.join(" | ")}`, "", tries.every(offKind) ? { kind: true } : {});
       }
-      case "enum": return /** @type {unknown[]} */ (s.values).includes(v) ? v : fail(`expected one of ${/** @type {unknown[]} */ (s.values).map((x) => JSON.stringify(x)).join(", ")}, got ${describe(v)}`);
+      case "enum": return /** @type {unknown[]} */ (s.values).includes(v) ? v : fail(`expected one of ${/** @type {unknown[]} */ (s.values).map((x) => JSON.stringify(x)).join(", ")}, got ${describeValue(v)}`);
       case "recordOf": {
-        if (!isPlainObject(v)) return fail(`expected an object, got ${describe(v)}`, "", { kind: true });
+        if (!isPlainObject(v) || isKitValue(v)) return fail(`expected an object, got ${describeValue(v)}`, "", { kind: true });
         return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, matchShape(s.of, x, [...path, k], out, k, env)]));
       }
       case "listOf": {
-        if (!Array.isArray(v)) return fail(`expected a list, got ${describe(v)}`, "", { kind: true });
+        if (!Array.isArray(v)) return fail(`expected a list, got ${describeValue(v)}`, "", { kind: true });
         const least = /** @type {{ min?: unknown } | undefined} */ (s.opts)?.min;
         if (typeof least === "number" && v.length < least) fail(`this list takes at least ${least} item${least === 1 ? "" : "s"}, got ${v.length}`, `give it at least ${least} item${least === 1 ? "" : "s"}`);
         return v.map((x, i) => matchShape(s.of, x, [...path, i], out, key, env));
       }
-      case "ref":
-        if (typeof v !== "string") return fail(`expected the name of ${an(/** @type {string} */ (s.ns))}, got ${describe(v)}`, "", { kind: true });
-        { const { kind, use, tip } = /** @type {any} */ (s).opts ?? {}; out.refs.push({ ns: /** @type {string} */ (s.ns), value: v, path, ...(typeof kind === "string" ? { kind } : {}), ...(typeof use === "string" ? { use } : {}), ...(typeof tip === "string" ? { tip } : {}) }); }
+      case "ref": {
+        const ns = /** @type {string} */ (s.ns);
+        const { kind, use, tip } = /** @type {any} */ (s).opts ?? {};
+        const more = { ...(typeof kind === "string" ? { kind } : {}), ...(typeof use === "string" ? { use } : {}), ...(typeof tip === "string" ? { tip } : {}) };
+        // a Program is named by its value, never by text: at a call, a ref of a program() namespace takes the builder chain
+        if (env.held?.has(ns)) {
+          const p = programOf(v);
+          if (!p) return fail(`expected ${an(ns)}, a Program this one holds, got ${describeValue(v)}`, typeof v === "string" ? `pass the Program itself, not its name: ${IDENT.test(v) ? v : "<part>"}, the builder chain, without the quotes` : `pass the builder chain of a Program this one holds as ${an(ns)}`, { kind: true });
+          out.refs.push({ ns, value: p.heldName(), path, program: p, ...more });
+          return p.heldName();
+        }
+        if (typeof v !== "string") return fail(`expected the name of ${an(ns)}, got ${describeValue(v)}`, "", { kind: true });
+        out.refs.push({ ns, value: v, path, ...more });
         return v;
+      }
+      case "handle": {
+        const sides = /** @type {string[]} */ (Array.isArray(s.sides) ? s.sides : [s.sides]);
+        const { of, kind } = /** @type {{ of: string, kind?: string }} */ (s.opts);
+        const asked = kind === undefined ? {} : { kind };
+        if (env.held === null) {
+          // a record's form, read again: { part, side, name }
+          const r = /** @type {Record<string, unknown>} */ (v);
+          if (!isPlainObject(v) || isKitValue(v) || typeof r.part !== "string" || typeof r.name !== "string" || !sides.includes(/** @type {string} */ (r.side)) || Object.keys(r).length !== 3) return fail(`expected a handle's record form, { part, side, name } with the side ${sides.join(" or ")}, got ${describeValue(v)}`, "", { kind: true });
+          out.handles.push({ of, part: r.part, side: /** @type {string} */ (r.side), name: r.name, path, ...asked });
+          return { part: r.part, side: r.side, name: r.name };
+        }
+        const member = `<part>.${sides[0]}.<member>`;
+        if (!isHandle(v)) {
+          const text = typeof v === "string" && HANDLE_TEXT.test(v) ? v : undefined;
+          const tip = text ? `write the handle, not text: ${text}, without the quotes`
+            : programOf(v) ? `a Program is not one of its members: name one, ${member}`
+            : `pass a handle of a Program this one holds as ${an(of)}: ${member}`;
+          return fail(`expected a handle (${sides.join(" or ")} of ${an(of)}), got ${describeValue(v)}`, tip, { kind: true, ...(text ? { unquote: text } : {}) });
+        }
+        if (!sides.includes(v.side)) return fail(`${handleText(v)} is ${an(v.side)} handle, and this takes ${sides.join(" or ")}`, `pass ${sides.map((x) => `${v.part}.${x}.<member>`).join(" or ")}`);
+        out.handles.push({ of, part: v.part, side: v.side, name: v.name, path, program: v.program, ...asked });
+        return { part: v.part, side: v.side, name: v.name };
+      }
       case "data": {
         // data(shape, { min, max, whole }): the shape, then a number shape's bounds
         const before = refusals(out).length;
@@ -443,10 +491,33 @@ export function matchShape(shape, v, path, out, key, env = envOf()) {
 /**
  * Matches one argument against its spec (name and opt/rest are handled by the caller).
  * @param {T.Tagged} spec @param {unknown} v @param {number} i @param {Found} out @param {Record<string, unknown>} [shapes]  the Grammar's named shapes
+ * @param {Set<string>} [held]  the Grammar's program() namespaces
  */
-export function matchArg(spec, v, i, out, shapes) {
+export function matchArg(spec, v, i, out, shapes, held = new Set()) {
   switch (spec[TAG]) {
-    case "data": case "ref": case "lambda": return matchShape(spec, v, [i], out, undefined, envOf(shapes));
+    case "data": case "ref": case "lambda": case "handle": return matchShape(spec, v, [i], out, undefined, envOf(shapes, held));
+    case "program": return matchProgram(/** @type {T.ProgramTag} */ (spec), v, i, out);
   }
   return v;
+}
+
+/**
+ * A program() argument at a call: a builder chain, of the spec's Dialect when it names one (B004). The value kept is
+ * the Program's opening name, which the caller declares in the spec's namespace.
+ * @param {T.ProgramTag} spec @param {unknown} v @param {number} i @param {Found} out
+ */
+function matchProgram(spec, v, i, out) {
+  const ns = /** @type {string} */ (spec.ns);
+  const want = /** @type {{ dialect?: string } | undefined} */ (spec.opts)?.dialect;
+  const p = programOf(v);
+  if (!p) {
+    out.errors.push({ code: "B004", path: [i], message: `${where([i])}: expected a Program (${an(ns)}), got ${describeValue(v)}`, tip: "pass a builder chain: what a package's builder returned, <builder>(\"<name>\").<…>, held in a const or written in place", kind: true });
+    return v;
+  }
+  if (want !== undefined && p.g.dialect.name !== want) {
+    out.errors.push({ code: "B004", path: [i], message: `${where([i])}: '${p.heldName()}' is a Program of the ${p.g.dialect.name} language, and this takes only a Program of the ${want} language`, tip: `pass a Program built with the ${want} package's builder` });
+    return p.heldName();
+  }
+  out.programs.push({ ns, name: p.heldName(), dialect: p.g.dialect.name, program: p, path: [i] });
+  return p.heldName();
 }

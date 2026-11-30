@@ -115,14 +115,18 @@ export function recordOf(inst) {
   } else {
     for (const [sn, s] of Object.entries(/** @type {Record<string, any>} */ (c.def.slots ?? {}))) {
       if (s.kind === "unit") rec.units = [];
-      else if (s.args[0]?.[TAG] === "name") rec[s.as ?? sn] = {};
+      else if (s.args[0]?.[TAG] === "name" || s.args[0]?.[TAG] === "program") rec[s.as ?? sn] = {};
       else if (!s.once) rec[s.as ?? sn] = [];
     }
     for (const call of inst.calls) {
       (slotAt[call.slot] ??= []).push(placeOf(call));
       const s = c.def.slots[call.slot];
       if (s.kind === "unit") rec.units.push({ name: call.args[0], kind: s.unit, src: call.args[1] });
-      else if (s.args[0]?.[TAG] === "name") setOwn(rec[s.as ?? call.slot], /** @type {string} */ (call.args[0]), single(s.args.slice(1)) ? call.args[1] : call.args.slice(1));
+      else if (s.args[0]?.[TAG] === "program") {
+        // keyed by the held Program's name, as after name(); its own entry is its Dialect's name, never its record
+        const held = call.found.programs[0];
+        if (held) setOwn(rec[s.as ?? call.slot], held.name, single(s.args) ? { dialect: held.dialect } : [{ dialect: held.dialect }, ...call.args.slice(1)]);
+      } else if (s.args[0]?.[TAG] === "name") setOwn(rec[s.as ?? call.slot], /** @type {string} */ (call.args[0]), single(s.args.slice(1)) ? call.args[1] : call.args.slice(1));
       else if (s.once) rec[s.as ?? call.slot] = single(s.args) ? call.args[0] : [...call.args];
       else rec[s.as ?? call.slot].push(single(s.args) ? call.args[0] : [...call.args]);
     }
@@ -136,9 +140,10 @@ export function recordOf(inst) {
  * Matches a call's arguments against a slot's specs: what they hold, normalized (lambdas as text). The
  * caller handles name() and units; here are ref, data, lambda, opt and rest.
  * @param {T.Tagged[]} specs @param {unknown[]} args @param {Record<string, unknown>} [shapes]  the Grammar's named shapes
+ * @param {Set<string>} [held]  the Grammar's program() namespaces: a ref of one takes a builder chain
  * @returns {{ args: unknown[], found: Found }}
  */
-export function matchArgs(specs, args, shapes) {
+export function matchArgs(specs, args, shapes, held) {
   const out = found();
   /** @type {unknown[]} */
   const made = [];
@@ -147,14 +152,14 @@ export function matchArgs(specs, args, shapes) {
     if (spec[TAG] === "rest") {
       const inner = /** @type {T.Tagged} */ (tagged(/** @type {T.RestTag} */ (spec).spec));
       const first = i;
-      for (; i < args.length; i++) made.push(matchArg(inner, args[i], i, out, shapes));
+      for (; i < args.length; i++) made.push(matchArg(inner, args[i], i, out, shapes, held));
       const least = /** @type {{ min?: unknown }} */ (/** @type {T.RestTag} */ (spec).opts ?? {}).min;
       if (typeof least === "number" && i - first < least) out.errors.push({ code: "B004", path: [first], message: `the last argument takes at least ${least} value${least === 1 ? "" : "s"}, got ${Math.max(0, i - first)}`, tip: `pass at least ${least} value${least === 1 ? "" : "s"} where rest() is` });
       break;
     }
     if (spec[TAG] === "opt") {
       // an absent opt() still holds its place, so the arguments after it keep their positions in the record
-      made.push(i < args.length && args[i] !== undefined ? matchArg(/** @type {T.Tagged} */ (tagged(/** @type {T.OptTag} */ (spec).of)), args[i], i, out, shapes) : undefined);
+      made.push(i < args.length && args[i] !== undefined ? matchArg(/** @type {T.Tagged} */ (tagged(/** @type {T.OptTag} */ (spec).of)), args[i], i, out, shapes, held) : undefined);
       i++;
       continue;
     }
@@ -162,7 +167,7 @@ export function matchArgs(specs, args, shapes) {
     else if (spec[TAG] === "name") made.push(args[i]);
     else {
       const before = out.errors.length;
-      made.push(matchArg(spec, args[i], i, out, shapes));
+      made.push(matchArg(spec, args[i], i, out, shapes, held));
       // a value after a name belongs to that name: say which, so the message does not leave it to the call site
       const owner = specs[0][TAG] === "name" && typeof args[0] === "string" && i > 0 ? args[0] : null;
       if (owner !== null) for (let e = before; e < out.errors.length; e++) out.errors[e].message = `for '${owner}', ${out.errors[e].message}`;
@@ -187,7 +192,7 @@ export function rematch(specs, args, shapes) {
     for (let k = 0; k < n && i < args.length; k++, i++) {
       if (spec[TAG] === "opt" && (args[i] === undefined || args[i] === null)) continue;
       if (s[TAG] === "data") matchShape(/** @type {T.DataTag} */ (s).shape, args[i], [i], out, undefined, envOf(shapes));
-      else if (s[TAG] === "ref" || s[TAG] === "lambda") matchShape(s, args[i], [i], out);
+      else if (s[TAG] === "ref" || s[TAG] === "lambda" || s[TAG] === "handle") matchShape(s, args[i], [i], out);
     }
   }
   return out;

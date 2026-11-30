@@ -6,7 +6,8 @@
 // and `needsRebuild` says whether a change of values needs `run` again. Builds are synchronous, so one open run
 // at a time is safe.
 
-import { callSite } from "./site.js";
+import { callSite, errorSite } from "./site.js";
+import { setOwn } from "./record.js";
 import { didYouMean } from "./codes.js";
 import { PROBES, OBJECT_PROBES } from "./validate-grammar.js";
 import { BuildError, programOf } from "./grammar.js";
@@ -27,11 +28,21 @@ import { overridesOf, withOverrides, settleOverrides, parseAddress } from "./sit
  */
 
 /**
+ * One Program a run's code opened: how a message names it and where its opening call is.
+ * @typedef {{ program: any, label: string, site: { file: string, loc: Loc } }} Opened
+ */
+
+/**
  * One run: the host's values, the reads so far, the Program once it opens, and every refusal the recording `$`
  * made (each is thrown into build-time code and also kept here, so code that catches one does not make the run
  * succeed) and the host's bad value, if one was read (`hostError`: kept for the same reason, and it outranks every refusal). `early` holds reads made before the Program opened of a name some Dialect knows only at run time:
  * whether such a read is B014 or B003 depends on the Program's Dialect, so it is decided when the Program opens.
- * @typedef {{ values: Record<string, unknown>, reads: Read[], pending: Array<Omit<Read, "by">>, program: RunProgram | null, label: string, site: { file: string, loc: Loc } | null, closed: boolean, refusals: T.BuildDiagnostic[], hostError: Error | null, early: Array<{ prop: string, diagnostic: T.BuildDiagnostic }> }} Run
+ *
+ * A file may open several Programs (`opened`, in order): the one its code returns is the file's, and `$` answers that
+ * one's params. Which it is is known only when the code returns, so a first build answers `$` as best it can (`root`
+ * null) and, if `$` was read at all (`touched`) in a file of several, the file is built again with `root` its place
+ * among the openings.
+ * @typedef {{ opened: Opened[], root: number | null, touched: boolean, values: Record<string, unknown>, reads: Read[], pending: Array<Omit<Read, "by">>, program: RunProgram | null, label: string, site: { file: string, loc: Loc } | null, closed: boolean, refusals: T.BuildDiagnostic[], hostError: Error | null, early: Array<{ prop: string, diagnostic: T.BuildDiagnostic }> }} Run
  */
 
 /** The open run, while `programFn` runs. @type {Run | null} */
@@ -40,21 +51,49 @@ let current = null;
 const RUN_KEYS = ["values", "args", "scope", "sources", "buildTime", "buildTimeBindings", "keywords", "shadowed", "file"];
 
 /**
- * A Program opened its root: the first one in a run is the run's Program. A Program file builds one Program, so
- * a second opening in the same run is B016, kept on the run (whichever of the two the code returns).
+ * A Program opened its root. The run's Program, whose params `$` answers, is the one a first build found the code
+ * returns, else the first opened. Whether the others may be there is judged when the code returns (B016, B020).
  * @param {RunProgram} program @param {string} label  how a message names it: `particles 'spare'`
- * @param {{ file: string, loc: Loc }} site  the opening call, where B017 points
+ * @param {{ file: string, loc: Loc }} site  the opening call, where B016, B017 and B020 point
  */
 export function noteRoot(program, label, site) {
   if (!current) return;
-  if (!current.program) {
-    current.program = program;
-    current.label = label;
-    current.site = site;
-    settleEarly(current);
-    return;
-  }
-  current.refusals.push(refusal("B016", `the Program's code opens a second Program, ${label}, after ${current.label}: a Program file builds one Program, so it opens its root once`, "build one Program and return its chain; delete the other, or move it to a file of its own"));
+  current.opened.push({ program, label, site });
+  if (current.opened.length - 1 !== (current.root ?? 0)) return;
+  current.program = program;
+  current.label = label;
+  current.site = site;
+  settleEarly(current);
+}
+
+/**
+ * B016 for each Program opened after the first, where no Program of the file has a slot that takes a Program: a
+ * Program file then builds one Program, whichever of them the code returns.
+ * @param {Run} run
+ * @returns {T.BuildDiagnostic[]}
+ */
+function secondRoots(run) {
+  if (run.opened.length < 2 || run.opened.some((o) => o.program.takes().length)) return [];
+  return run.opened.slice(1).map((o) => ({ code: "B016", severity: /** @type {const} */ ("error"), message: `the Program's code opens a second Program, ${o.label}, after ${run.opened[0].label}: a Program file builds one Program, so it opens its root once`, tip: "build one Program and return its chain; delete the other, or move it to a file of its own", loc: o.site.loc, range: /** @type {[number, number]} */ ([0, 0]), file: o.site.file }));
+}
+
+/**
+ * The Program that answers a read of `$.<prop>`. With one Program opened, that one. In a file of several, the one
+ * the code returns (`run.root`, from a first build): a param only another Program declares is B021, since `$` is not
+ * a held Program's. On a first build of such a file the returned Program is not known, so the last opened that
+ * declares the param answers, and the file is built again once it is.
+ * @param {Run} run @param {string} prop
+ * @returns {RunProgram | null}
+ */
+function answering(run, prop) {
+  const declares = (/** @type {Opened} */ o) => o.program.declared().has(prop);
+  if (run.root === null) return run.opened.length < 2 ? run.program : run.opened.findLast(declares)?.program ?? run.program;
+  const own = run.opened[run.root];
+  if (own && declares(own)) return own.program;
+  const held = run.opened.find((o) => o !== own && declares(o));
+  if (!held) return own?.program ?? null;
+  const via = own?.program.dialectParams()?.name ?? "$";
+  throw refuse(run, refusal("B021", `build-time code reads ${via}.${prop}, a param of ${held.label}, which this file's Program holds: ${via} answers the params of the Program the file returns${own ? `, ${own.label}` : ""}`, `set what ${held.label} needs with a literal, or declare '${prop}' on the Program the file returns and pass its value on`));
 }
 
 /**
@@ -178,7 +217,8 @@ function paramsProxy(run) {
       // a probe is answered with nothing, unless it is Object.prototype's and the Program declares a param of it
       if (PROBES.includes(prop) && !(OBJECT_PROBES.includes(prop) && !run.closed && run.program?.declared().has(prop))) return undefined;
       if (run.closed) throw new Error(`the params were read (.${prop}) after run() returned: read them while the Program is built`);
-      const program = run.program;
+      run.touched = true;
+      const program = answering(run, prop);
       if (!program) {
         const early = refusal("B003", `build-time code reads the param '${prop}' before the Program declares it`, `open the Program and declare it first, .param("${prop}", { value: … }), then read it`);
         // A name some Dialect knows only at run time: B014 or B003 depends on the Program's Dialect, decided when
@@ -205,6 +245,7 @@ function paramsProxy(run) {
     },
     has(_, prop) {
       if (typeof prop === "symbol") return false;
+      run.touched = true;
       // before the Program opens its Dialect is unknown, and B015 holds for any Dialect
       const conv = run.program?.dialectParams();
       if (!run.closed && conv?.runtime?.includes(prop)) throw refuse(run, runtimeOnly(conv, prop));
@@ -222,21 +263,30 @@ function paramsProxy(run) {
  * where they went, and the reads under `reads`.
  * @param {(params: any) => unknown} programFn
  * @param {{ values?: Record<string, unknown>, args?: Record<string, unknown> } & T.BuildOptions} [options]  `values` replace the params' declared values; `args` put a value in at one call's argument, by Argument address (sites.js), as the builder makes the call: the Program is built as if its text held the value
- * @returns {{ record: Record<string, any> | null, diagnostics: T.BuildDiagnostic[] }}
+ * @returns {Built}  `programs`: the Programs the file's Program holds, itself or through one it holds, by name: each its Dialect's name and its own record
  */
 export function run(programFn, options = {}) {
-  const first = runOnce(programFn, options, null);
-  // an override met a call the built Program numbers otherwise (sites.js's settleOverrides): built again, placed by call order
-  return "again" in first ? /** @type {{ record: Record<string, any> | null, diagnostics: T.BuildDiagnostic[] }} */ (runOnce(programFn, options, first.again)) : first;
+  let built = runOnce(programFn, options, null, null);
+  // Built again: an override met a call the built Program numbers otherwise (sites.js's settleOverrides), then placed by
+  // call order; or `$` was read in a file of several Programs before the one it returns was known.
+  for (let n = 0; "again" in built && n < 2; n++) built = runOnce(programFn, options, built.again, built.root);
+  if ("again" in built) throw new TypeError("run(programFn): the Program's code does not open and return the same Programs each time it runs");
+  return built;
 }
 
 /**
- * One build of `run`. `plan` places the overrides by call order, from a first build; `again` asks for that second build.
- * @param {(params: any) => unknown} programFn @param {{ values?: Record<string, unknown>, args?: Record<string, unknown> } & T.BuildOptions} options
- * @param {import("./sites.js").Plan | null} plan
- * @returns {{ record: Record<string, any> | null, diagnostics: T.BuildDiagnostic[] } | { again: import("./sites.js").Plan }}
+ * What `run` gives: the file's Program's record (null when refused), every diagnostic, and the held Programs.
+ * @typedef {{ record: Record<string, any> | null, diagnostics: T.BuildDiagnostic[], programs: Record<string, { dialect: string, record: Record<string, any> }> }} Built
  */
-function runOnce(programFn, options, plan) {
+
+/**
+ * One build of `run`. `plan` places the overrides by call order, and `root` is the returned Program's place among the
+ * openings, each from an earlier build; `again` asks for another build with them.
+ * @param {(params: any) => unknown} programFn @param {{ values?: Record<string, unknown>, args?: Record<string, unknown> } & T.BuildOptions} options
+ * @param {import("./sites.js").Plan | null} plan @param {number | null} root
+ * @returns {Built | { again: import("./sites.js").Plan | null, root: number | null }}
+ */
+function runOnce(programFn, options, plan, root) {
   if (typeof programFn !== "function") throw new TypeError("run(programFn): programFn is the Program file's default export, ($) => program(…)…, not a builder chain");
   if (options === null || typeof options !== "object" || Array.isArray(options)) throw new TypeError(`run(programFn, options): options are { ${RUN_KEYS.join(", ")} }`);
   for (const k of Object.keys(options)) if (!RUN_KEYS.includes(k)) throw new TypeError(`run(programFn, options): unknown key '${k}'; it takes { ${RUN_KEYS.join(", ")} }`);
@@ -248,7 +298,7 @@ function runOnce(programFn, options, plan) {
   if (values === null || typeof values !== "object" || Array.isArray(values)) throw new TypeError("run({ values }): values are the params' values, by name");
   if (current) throw new Error("run() does not nest: a Program's code may not call run");
   /** @type {Run} */
-  const ctx = { values, reads: [], pending: [], program: null, label: "", site: null, closed: false, refusals: [], hostError: null, early: [] };
+  const ctx = { opened: [], root, touched: false, values, reads: [], pending: [], program: null, label: "", site: null, closed: false, refusals: [], hostError: null, early: [] };
   current = ctx;
   /** @type {unknown} */
   let out;
@@ -259,10 +309,12 @@ function runOnce(programFn, options, plan) {
   const stopped = (diagnostics, cause) => {
     // The host's typo is still its own mistake, though the Program stopped before declaring every param (so a
     // param declared after the stop is reported too; the message says where the code stopped).
-    const declared = ctx.program?.declared() ?? new Map();
+    // of the Program whose params the values are: the only one opened, or the returned one once a build has found it
+    const whose = ctx.opened.length === 1 ? ctx.opened[0].program : ctx.root !== null ? ctx.opened[ctx.root]?.program : null;
+    const declared = whose?.declared() ?? new Map();
     const unknown = Object.keys(values).find((k) => !declared.has(k));
-    if (ctx.program && unknown !== undefined) throw new TypeError(`run({ values }): the Program declares no param '${unknown}'.${didYouMean(unknown, [...declared.keys()])} (Its code stopped at ${diagnostics.map((d) => d.code).join(", ")} before declaring any more: ${diagnostics[0]?.message})`, { cause });
-    return { record: null, diagnostics };
+    if (whose && unknown !== undefined) throw new TypeError(`run({ values }): the Program declares no param '${unknown}'.${didYouMean(unknown, [...declared.keys()])} (Its code stopped at ${diagnostics.map((d) => d.code).join(", ")} before declaring any more: ${diagnostics[0]?.message})`, { cause });
+    return { record: null, diagnostics, programs: {} };
   };
   // with no args, none are in force: a run inside a glue's build does not take the glue's
   const overrides = args && Object.keys(args).length ? overridesOf(args, plan) : null;
@@ -271,10 +323,15 @@ function runOnce(programFn, options, plan) {
   } catch (e) {
     settleEarly(ctx);
     if (ctx.hostError) throw ctx.hostError;
-    if (e instanceof BuildError) return stopped([...ctx.refusals, ...e.diagnostics.filter((d) => !ctx.refusals.includes(d))], e);
+    const refusals = [...secondRoots(ctx), ...ctx.refusals];
+    if (e instanceof BuildError) return stopped([...refusals, ...e.diagnostics.filter((d) => !refusals.includes(d))], e);
     // an exception after a refusal (one build-time code caught, or a read before the Program opened, which
     // answered nothing) follows from it: the refusal is what to fix
-    if (ctx.refusals.length) return stopped(ctx.refusals, e);
+    if (refusals.length) return stopped(refusals, e);
+    // the file's own error (a misspelled part is a ReferenceError): it escapes as before, with the place of its
+    // first frame outside the kit, for a host to show it at
+    const site = e instanceof Error && !("site" in e) ? errorSite(e) : null;
+    if (site) try { Object.defineProperty(e, "site", { value: site, writable: true, configurable: true }); } catch { /* an error that takes no property keeps none */ }
     throw e;
   } finally {
     current = null;
@@ -283,17 +340,40 @@ function runOnce(programFn, options, plan) {
   settleEarly(ctx);
   if (ctx.hostError) throw ctx.hostError; // build-time code caught the host's bad value and went on
   // build-time code caught a refusal and went on: the run still fails with it
-  if (ctx.refusals.length) return stopped(ctx.refusals);
+  const refusals = [...secondRoots(ctx), ...ctx.refusals];
+  if (refusals.length) return stopped(refusals);
   const program = programOf(out);
+  const place = ctx.opened.findIndex((o) => o.program === program);
+  const first = ctx.opened[0];
   // The code opened its root and returned something else: the Program author's mistake, at the opening.
-  if ((!program || program !== ctx.program) && ctx.program && ctx.site) {
+  if (place < 0 && first) {
     const promise = out instanceof Promise;
     const what = out === undefined ? "nothing" : typeof out === "function" ? "a function" : promise ? "a Promise" : out === null || typeof out !== "object" ? `${typeof out === "string" ? JSON.stringify(out) : String(out)}` : Array.isArray(out) ? "an array" : "an object";
     if (promise) /** @type {Promise<unknown>} */ (out).catch(() => {}); // its rejection is this mistake's, not an unhandled one
     const tip = promise ? "the export must not be async: build the Program synchronously and return the chain itself" : "return the chain itself, export default ($) => program(…)…, without .build() and not wrapped in an object";
-    return stopped([{ code: "B017", severity: "error", message: `the Program's code opens ${ctx.label} but returns ${what}, not its builder chain`, tip, loc: ctx.site.loc, range: [0, 0], file: ctx.site.file }]);
+    return stopped([{ code: "B017", severity: "error", message: `the Program's code opens ${first.label} but returns ${what}, not its builder chain`, tip, loc: first.site.loc, range: [0, 0], file: first.site.file }]);
   }
-  if (!program || program !== ctx.program) throw new TypeError(`run(programFn): programFn($) must return the Program's builder chain (without .build()), not ${out === null || typeof out !== "object" ? String(out) : "an object"}`);
+  if (!program || place < 0) throw new TypeError(`run(programFn): programFn($) must return the Program's builder chain (without .build()), not ${out === null || typeof out !== "object" ? String(out) : "an object"}`);
+  // Every other Program the code opened is handed to a program() argument of a Program of this file.
+  const handed = new Set(ctx.opened.flatMap((o) => [...o.program.held.values()].map((/** @type {{ program: unknown }} */ h) => h.program)));
+  const strays = ctx.opened.filter((o, i) => i !== place && !handed.has(o.program));
+  if (strays.length) {
+    const takers = [...new Set(ctx.opened.flatMap((o) => o.program.takes()))];
+    return stopped(strays.map((o) => ({ code: "B020", severity: "error", message: `the Program's code opens ${o.label} and never hands it over: a file's Program is the one its code returns, and every other Program it opens is handed to a Program of the file`, tip: `hand it to a slot that takes a Program (${takers.join(", ")}), or delete it`, loc: o.site.loc, range: [0, 0], file: o.site.file })));
+  }
+  // The file's Programs: the returned one, then each one it holds, itself or through one it holds. Each has a name of
+  // its own, since the result, an Argument address and a page name a Program by its name.
+  /** @type {any[]} */
+  const all = [];
+  const gather = (/** @type {any} */ p) => { if (all.includes(p)) return; all.push(p); for (const h of p.held.values()) gather(h.program); };
+  gather(program);
+  const twin = all.find((p, i) => all.findIndex((q) => q.heldName() === p.heldName()) !== i);
+  if (twin) {
+    const o = ctx.opened.find((x) => x.program === twin) ?? first;
+    return stopped([{ code: "B002", severity: "error", message: `two Programs of this file are named '${twin.heldName()}': each Program a file builds has a name of its own, which the build's result and an Argument address name it by`, tip: "rename one of the two Programs", loc: o.site.loc, range: [0, 0], file: o.site.file }]);
+  }
+  // `$` was read before the returned Program was known: built again, answering that Program only
+  if (ctx.opened.length > 1 && ctx.touched && ctx.root !== place) return { again: plan, root: place };
   for (const r of ctx.pending) ctx.reads.push({ ...r, by: null });
   const declared = program.declared();
   for (const [k, v] of Object.entries(values)) {
@@ -302,16 +382,23 @@ function runOnce(programFn, options, plan) {
     if (isObject(decl)) checkValue(k, v, decl); // a malformed declaration is the Program's B004, found below
   }
   if (overrides) {
-    const { missing, plan: again } = settleOverrides(overrides, [program]);
-    if (again) return { again };
+    const { missing, plan: again, shared } = settleOverrides(overrides, all);
+    if (again) return { again, root: ctx.opened.length > 1 ? place : root };
+    if (shared.length) throw new TypeError(`run({ args }): ${shared.map((x) => `'${x.address}' is a call of ${x.names.length} Programs of the file (${x.names.join(", ")}): write the Program's name and a slash before it, '${x.names[0]}/${x.address}'`).join("; ")}`);
     if (missing.length) throw new TypeError(`run({ args }): no call of the Program is at ${missing.map((m) => `'${m}'`).join(", ")}: an address is a call's Ref id, :<i>, then a path into that argument`);
   }
   program.useValues(values);
-  const diagnostics = program.analyze(build).diagnostics;
-  if (diagnostics.some((d) => d.severity === "error")) return { record: null, diagnostics };
-  const record = program.build(build);
+  // one analysis for the whole file: each Program once, however many Programs hold it
+  /** @type {Map<any, { failed: boolean, units: any[] } | null>} */
+  const seen = new Map();
+  const { diagnostics, units } = program.analyze(build, seen);
+  if (diagnostics.some((d) => d.severity === "error")) return { record: null, diagnostics, programs: {} };
+  const record = program.built(units);
   record.reads = ctx.reads;
-  return { record, diagnostics };
+  /** @type {Built["programs"]} */
+  const programs = {};
+  for (const p of all.slice(1)) setOwn(programs, p.heldName(), { dialect: p.g.dialect.name, record: p.built(seen.get(p)?.units ?? []) });
+  return { record, diagnostics, programs };
 }
 
 /**

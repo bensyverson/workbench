@@ -24,6 +24,7 @@ The exported function may branch and loop on params, and a block body may return
 
 - Build-time code reads a param only after its `.param` call, and only by name. `in`, spread or `Object.keys` on `$` is B015.
 - Opening the root twice is B016. Returning anything else once the root is open is B017.
+- In a file of several Programs (a language that takes a Program, [API.md](../API.md) ▸ A Program), `$` is the params of the Program the function returns. A build-time read of a param only a held Program declares is B021; a Program opened and never handed over is B020.
 
 ## A param that bounds a loop
 

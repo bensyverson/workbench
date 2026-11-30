@@ -288,9 +288,10 @@ export function withOverrides(overrides, fn) {
  * @param {string} slot @param {number | null} n  the call's index among its slot's calls, as its Ref id has it; null for a once slot
  * @param {Record<string, any>} s  the slot's definition @param {unknown[]} args  the arguments the text gives
  * @param {Record<string, unknown>} [shapes]  the Grammar's named shapes
+ * @param {Set<string>} [held]  the Grammar's program() namespaces
  * @returns {{ args: unknown[], addresses: string[], made(call: object): void } | null}
  */
-export function overrideCall(program, tag, slot, n, s, args, shapes) {
+export function overrideCall(program, tag, slot, n, s, args, shapes, held) {
   const o = overriding;
   if (!o) return null;
   let met = o.programs.get(program);
@@ -299,7 +300,7 @@ export function overrideCall(program, tag, slot, n, s, args, shapes) {
   const seq = here.calls.length;
   here.calls.push(null);
   const planned = o.plan?.get(here.ordinal)?.get(seq);
-  const hits = o.plan ? o.wanted.filter((w) => planned?.includes(w.address)) : o.wanted.filter((w) => w.a.tag === tag && w.a.slot === slot && w.a.n === n);
+  const hits = o.plan ? o.wanted.filter((w) => planned?.includes(w.address)) : o.wanted.filter((w) => tagIs(w.a.tag, tag, program) && w.a.slot === slot && w.a.n === n);
   /** @type {string[]} */
   const addresses = [];
   /** @type {string[]} */
@@ -308,18 +309,18 @@ export function overrideCall(program, tag, slot, n, s, args, shapes) {
   if (hits.length && s.kind === "decl") {
     // the arguments as the record holds them (lambdas as text): what an address's path is read against, and what
     // the text held, which the record keeps (REPLACED) so a preview's site still says it
-    let held = matchArgs(s.args, args, shapes).args;
+    let was = matchArgs(s.args, args, shapes, held).args;
     for (const w of hits) {
       let next;
       try {
-        if (w.a.arg >= held.length) throw new RangeError("no such argument");
-        next = put(held, [w.a.arg, ...w.a.path], w.value);
+        if (w.a.arg >= was.length) throw new RangeError("no such argument");
+        next = put(was, [w.a.arg, ...w.a.path], w.value);
       } catch { skipped.push(w.address); continue; }
       const replaced = REPLACED.get(program) ?? new Map();
-      const key = argKey({ tag: w.a.tag, slot, n, arg: w.a.arg });
-      if (!replaced.has(key)) replaced.set(key, held[w.a.arg]);
+      const key = argKey({ tag, slot, n, arg: w.a.arg });
+      if (!replaced.has(key)) replaced.set(key, was[w.a.arg]);
       REPLACED.set(program, replaced);
-      held = /** @type {unknown[]} */ (next);
+      was = /** @type {unknown[]} */ (next);
       out = /** @type {unknown[]} */ (putGiven(out, [w.a.arg, ...w.a.path], w.value));
       addresses.push(w.address);
     }
@@ -334,6 +335,13 @@ export function overrideCall(program, tag, slot, n, s, args, shapes) {
     },
   };
 }
+
+/**
+ * Whether an address's tag names an instance of a Program: the instance's own tag, or that tag after the Program's
+ * name and a slash, which tells two Programs of one file apart when both have such a call.
+ * @param {string} wanted  the address's tag @param {string} tag  the instance's tag @param {any} program  the Program (grammar.js)
+ */
+const tagIs = (wanted, tag, program) => wanted === tag || wanted === `${typeof program.heldName === "function" ? program.heldName() : ""}/${tag}`;
 
 /**
  * A copy of the arguments as the text gave them (a lambda still a function) with `value` at `path`. The path was read
@@ -355,19 +363,22 @@ function putGiven(v, path, value) {
  * later took the tag): the caller builds again with `overridesOf(args, plan)`, which places each override by the
  * order of the calls. A second build that still disagrees is refused: its code did not make the same calls twice.
  * @param {Overrides} overrides @param {any[]} programs  the Programs (grammar.js) the build keeps: run's one, a glue's parts
- * @returns {{ missing: string[], plan: Plan | null }}
+ * @returns {{ missing: string[], plan: Plan | null, shared: Array<{ address: string, names: string[] }> }}  `shared`: each address that calls of several of the Programs took, with those Programs' names; `<name>/<address>` names one of them
  */
 export function settleOverrides(overrides, programs) {
   /** @type {Plan} */
   const plan = new Map();
   const reached = new Set();
+  /** The Programs that have a call at each address. @type {Map<string, string[]>} */
+  const owners = new Map();
   let moved = false;
   for (const program of programs) {
     const met = overrides.programs.get(program);
     if (!met || !program.root) continue;
     const calls = numberedCalls(program.root);
     for (const w of overrides.wanted) {
-      const hit = calls.find((c) => c.tag === w.a.tag && c.call.slot === w.a.slot && (c.once ? w.a.n === null : c.index === w.a.n));
+      const hit = calls.find((c) => tagIs(w.a.tag, c.tag, program) && c.call.slot === w.a.slot && (c.once ? w.a.n === null : c.index === w.a.n));
+      if (hit) owners.set(w.address, [...(owners.get(w.address) ?? []), program.heldName()]);
       const seen = met.seen.get(w.address) ?? [];
       if (hit ? seen.length !== 1 || seen[0] !== hit.call : seen.length > 0) moved = true;
       if (!hit) continue;
@@ -379,6 +390,7 @@ export function settleOverrides(overrides, programs) {
     }
   }
   if (moved && overrides.plan) throw new TypeError(`an argument override (${overrides.wanted.map((w) => `'${w.address}'`).join(", ")}) met a call the built Program numbers otherwise, twice: the Program's code does not make the same builder calls each time it runs`);
-  if (moved) return { missing: [], plan };
-  return { missing: overrides.wanted.map((w) => w.address).filter((a) => !reached.has(a)), plan: null };
+  if (moved) return { missing: [], plan, shared: [] };
+  const shared = [...owners].filter(([, names]) => names.length > 1).map(([address, names]) => ({ address, names }));
+  return { missing: overrides.wanted.map((w) => w.address).filter((a) => !reached.has(a)), plan: null, shared };
 }

@@ -132,7 +132,91 @@ function declared(specs, construct, into) {
     for (; (kindOf(s) === "opt" || kindOf(s) === "rest") && !seen.has(s); s = heldBy(s)) seen.add(s);
     const t = tagged(s);
     if (t?.[TAG] === "name") into.add(typeof t.ns === "string" ? t.ns : construct);
+    if (t?.[TAG] === "program" && typeof t.ns === "string") into.add(t.ns);
   }
+}
+
+/** The sides a handle() argument may take: the handles every builder has. */
+export const HANDLE_ARG_SIDES = Object.freeze(["out", "in", "frame", "param", "view"]);
+
+/**
+ * The namespaces a Grammar's program() specs declare into: the ones whose names are Programs it holds. A ref() of
+ * one takes the Program by value, and a handle()'s `of` names one.
+ * @param {Record<string, any>} cs
+ * @returns {Set<string>}
+ */
+export function heldNamespaces(cs) {
+  /** @type {Set<string>} */
+  const out = new Set();
+  for (const c of Object.values(cs)) for (const s of Object.values(isPlainObject(c?.slots) ? c.slots : {})) {
+    for (const spec of Array.isArray(/** @type {any} */ (s)?.args) ? /** @type {any} */ (s).args : []) { const t = tagged(spec); if (t?.[TAG] === "program" && typeof t.ns === "string") out.add(t.ns); }
+  }
+  return out;
+}
+
+/**
+ * program() and handle() against the Grammar around them (D011): a program() is the first argument of a decl slot of
+ * a construct whose record is by slot, in a namespace no name() declares into; a handle()'s `of` names a namespace
+ * some program() declares.
+ * @param {Record<string, any>} cs @param {Record<string, unknown>} shapes @param {Problem[]} out
+ */
+function checkHeld(cs, shapes, out) {
+  const held = heldNamespaces(cs);
+  const named = new Set(nameSpecs(cs).map((n) => n.ns));
+  /** @type {Set<object>} */
+  const seen = new Set();
+  const ofs = (/** @type {unknown} */ specs, /** @type {Array<string | number>} */ path) => eachTag(specs, shapes, (t) => {
+    const of = t[TAG] === "handle" && isPlainObject(t.opts) ? t.opts.of : undefined;
+    if (typeof of !== "string" || held.has(of) || seen.has(t)) return;
+    seen.add(t);
+    out.push({ code: "D011", path, message: `handle(…, { of: "${of}" }): no program("${of}") of this Grammar declares ${an(of)}, so no Program is held there to name a member of.${didYouMean(of, [...held])}`, tip: held.size ? `of: one of ${listed([...held])}` : `take the Program first, with a slot: args: [program("${of}")]` });
+  });
+  for (const [cn, c] of Object.entries(cs)) {
+    const path = ["constructs", cn];
+    if (Array.isArray(c.opens)) c.opens.forEach((/** @type {unknown} */ spec, /** @type {number} */ i) => {
+      if (kindOf(spec) === "program") out.push({ code: "D011", path: [...path, "opens", i], message: `construct '${cn}', opens, argument ${i + 1}: program() in an opening is not built; a Program is taken by a decl slot, whose record key holds it by name.`, tip: `put it in a decl slot of '${cn}' or its parent: args: [program("${String(/** @type {any} */ (spec).ns)}")]` });
+    });
+    ofs(c.opens, [...path, "opens"]);
+    for (const [sn, s] of Object.entries(isPlainObject(c.slots) ? c.slots : {})) {
+      const args = /** @type {any} */ (s)?.args;
+      if (!Array.isArray(args)) continue;
+      args.forEach((/** @type {unknown} */ spec, /** @type {number} */ i) => {
+        if (kindOf(spec) !== "program") return;
+        if (i !== 0) out.push({ code: "D011", path: [...path, "slots", sn, "args"], message: `slot '${cn}.${sn}', args, argument ${i + 1}: program() is the first argument of its slot, since the record keys the slot by the Program's name.`, tip: `move it first, or take a Program already held with ref("${String(/** @type {any} */ (spec).ns)}")` });
+        else if (c.record === "calls") out.push({ code: "D011", path: [...path, "slots", sn, "args"], message: `slot '${cn}.${sn}': program() on a construct with record: "calls" is not built; a record of calls has no key to hold the Program's Dialect under.`, tip: `take the Program in a slot of a construct whose record is by slot, and name it here with ref("${String(/** @type {any} */ (spec).ns)}")` });
+      });
+      ofs(args, [...path, "slots", sn, "args"]);
+    }
+  }
+  for (const [n, entry] of Object.entries(shapes)) ofs(entry, ["shapes", n]);
+  for (const ns of held) {
+    if (named.has(ns)) out.push({ code: "D011", path: ["constructs"], message: `the namespace '${ns}' is declared into by both name() and program(): a ref("${ns}") could not tell whether it takes a name as text or a Program by value.`, tip: "use two namespaces" });
+    if (ns === INPUTS_NS) out.push({ code: "D011", path: ["constructs"], message: 'a program("in") declares into the namespace the kit fills from the Dialect\'s ports.in.', tip: "use another namespace" });
+  }
+}
+
+/**
+ * A handle() spec (D011): one side or a list of them, then { of, kind? }.
+ * @param {T.HandleTag} s @param {(m: string, tip: string) => void} bad
+ */
+function checkHandle(s, bad) {
+  const tip = 'handle("out", { of: "<ns>" }), or handle(["in", "param"], { of: "<ns>" })';
+  const sides = Array.isArray(s.sides) ? s.sides : [s.sides];
+  const o = /** @type {Record<string, unknown>} */ (isPlainObject(s.opts) ? s.opts : {});
+  if (s.count !== 1 || !sides.length || !sides.every((x, i) => HANDLE_ARG_SIDES.includes(/** @type {string} */ (x)) && sides.indexOf(x) === i)) bad(`handle() takes one side or a list of sides, each one of ${HANDLE_ARG_SIDES.map((x) => `"${x}"`).join(", ")} and named once, not ${Array.isArray(s.sides) ? `[${s.sides.map(describe).join(", ")}]` : describe(s.sides)}.`, tip);
+  else if (!isPlainObject(s.opts) || !Object.keys(o).every((k) => k === "of" || k === "kind") || typeof o.of !== "string" || o.of === "") bad("handle()'s last argument is { of, kind }: of (required) is the namespace a program() of this Grammar declares, kind (optional) asks for an Event or a value port.", tip);
+  else if (o.kind !== undefined && !INPUT_KINDS.includes(/** @type {string} */ (o.kind))) bad(`handle(…, { kind }): kind is "event" or "value", not ${describe(o.kind)}.`, 'handle("in", { of: "<ns>", kind: "event" })');
+  else if (o.kind !== undefined && !sides.every((x) => x === "out" || x === "in")) bad(`handle(…, { kind }): kind narrows an out or an in, and this takes ${sides.map((x) => `"${x}"`).join(" or ")}; a frame, a param and a view have no kind.`, "remove kind, or take only out or in here");
+}
+
+/**
+ * A program() spec (D011): one namespace, then { dialect? }. Where it may stand is checkHeld's.
+ * @param {T.ProgramTag} s @param {(m: string, tip: string) => void} bad
+ */
+function checkProgram(s, bad) {
+  const o = /** @type {Record<string, unknown>} */ (isPlainObject(s.opts) ? s.opts : {});
+  if (s.count !== 1 || typeof s.ns !== "string" || !IDENT.test(s.ns)) bad("program() takes the namespace its Programs' names are declared in, as one string.", 'program("<ns>")');
+  else if (s.opts !== undefined && (!isPlainObject(s.opts) || !Object.keys(o).every((k) => k === "dialect") || typeof o.dialect !== "string" || o.dialect === "")) bad("program()'s last argument may only be { dialect }: the name of the one Dialect whose Programs it takes, a string.", `program("${s.ns}", { dialect: "<Dialect name>" })`);
 }
 
 /**
@@ -336,6 +420,7 @@ export function validateGrammar(dialect, def) {
   for (const cn of names) collideKeys(cs, cn, cn === def.root, out);
   checkWithin(cs, shapes, out);
   checkSeams(dialect, cs, shapes, programNs, out);
+  checkHeld(cs, shapes, out);
 
   // The slot that declares the Program's params: a root decl slot whose first argument is the param's name and
   // whose second is its declaration (its `value` the default a build-time read gets).
@@ -467,7 +552,7 @@ function checkSpec(spec, cx, path, where, out, inner) {
   const bad = (/** @type {string} */ m, /** @type {string} */ tip) => out.push({ code: "D011", path, message: `${where}: ${m}`, tip });
   const s = tagged(spec);
   if (s?.[TAG] === "data" && isPlainObject(s.opts) && "depth" in s.opts) { bad(DEPTH_ELSEWHERE, DEPTH_TIP); return; }
-  if (s && "opts" in s && s.opts !== undefined) {
+  if (s && "opts" in s && s.opts !== undefined && s[TAG] !== "program" && s[TAG] !== "handle") {
     const keys = SPEC_OPTIONS[/** @type {string} */ (s[TAG])] ?? ["as"];
     const o = s.opts;
     if (!(isPlainObject(o) && Object.keys(o).every((key) => keys.includes(key)) && (!("as" in o) || typeof /** @type {any} */ (s).as === "string"))) {
@@ -478,6 +563,8 @@ function checkSpec(spec, cx, path, where, out, inner) {
     case "name": if (s.count > 1 || (s.ns !== undefined && typeof s.ns !== "string")) bad("name() takes at most one namespace string.", `name("table") or name()`); return;
     case "ref": if (s.count !== 1 || typeof s.ns !== "string") bad("ref() takes the namespace it refers to, as one string.", `ref("table")`); return;
     case "lambda": checkLambda(s.convention, s.count, cx.conventions, path, where, out); return;
+    case "program": checkProgram(s, bad); return;
+    case "handle": checkHandle(s, bad); return;
     case "data":
       if (s.count !== 1) bad(s.count === 0 ? "data() has no shape." : "data() takes one shape.", `data("number"), data({ value: "number" }) or data(oneOf(…))`);
       else { checkShape(s.shape, cx, path, where, out); checkBounds(s, path, where, out); }
@@ -489,11 +576,12 @@ function checkSpec(spec, cx, path, where, out, inner) {
       else if (s[TAG] === "rest" && /** @type {T.RestTag} */ (s).count !== 1) bad("rest() takes one argument spec.", `rest(data("string"))`);
       else if (s[TAG] === "rest" && isPlainObject(s.opts) && s.opts.min !== undefined && !(typeof s.opts.min === "number" && Number.isInteger(s.opts.min) && s.opts.min >= 1)) bad(`rest()'s min must be a whole number of at least 1, not ${describe(s.opts.min)}.`, `rest(data("string"), { min: 1 })`);
       else if (kindOf(of) === "name") bad(`${s[TAG]}(name()) would declare a name only sometimes.`, "declare names with a required name() argument");
+      else if (kindOf(of) === "program") bad(`${s[TAG]}(program()) would hold a Program only sometimes: program() is the first argument of its slot.`, "take the Program with a required program() argument, first in a slot of its own");
       else checkSpec(of, cx, path, where, out, true);
       return;
     }
   }
-  bad(`${describe(spec)} is not an argument spec.`, "use name(ns), ref(ns), data(shape), lambda(convention), opt(spec) or rest(spec)");
+  bad(`${describe(spec)} is not an argument spec.`, "use name(ns), ref(ns), data(shape), lambda(convention), program(ns), handle(side, { of }), opt(spec) or rest(spec)");
 }
 
 /**
@@ -547,7 +635,7 @@ const DEPTH_TIP = "shapes: { <node>: data(<shape>, { depth: <max> }) }, then dat
  */
 function checkShape(shape, cx, path, where, out, entry = false) {
   const bad = (/** @type {string} */ m, /** @type {string} */ tip) => out.push({ code: "D011", path, message: `${where}: ${m}`, tip });
-  const forms = `use ${listed([...SHAPE_NAMES])}, a name the Grammar's shapes declare, an object of shapes, oneOf, enumOf, recordOf, listOf, ref or lambda`;
+  const forms = `use ${listed([...SHAPE_NAMES])}, a name the Grammar's shapes declare, an object of shapes, oneOf, enumOf, recordOf, listOf, ref, handle or lambda`;
   if (typeof shape === "string") {
     if (!SHAPE_NAMES.includes(shape) && !cx.names.includes(shape)) bad(`'${shape}' is not a shape name.${didYouMean(shape, [...SHAPE_NAMES, ...cx.names])}`, forms);
     return;
@@ -589,6 +677,8 @@ function checkShapeParts(shape, cx, path, where, out, entry, bad, forms) {
     }
     case "ref": if (s.count !== 1 || typeof s.ns !== "string") bad("ref() takes the namespace it refers to, as one string.", `ref("table")`); return;
     case "lambda": checkLambda(s.convention, s.count, cx.conventions, path, where, out); return;
+    case "handle": checkHandle(s, bad); return;
+    case "program": bad("program() declares a name, and a value inside a shape declares none.", `take the Program with a slot, args: [program("${String(s.ns)}")], and name it here with ref("${String(s.ns)}")`); return;
     case "data": {
       // a bounded number inside a shape: data("number", { min: 0 }); a key inside a shape has no record key
       const takes = entry ? [...BOUNDS, "depth"] : BOUNDS;

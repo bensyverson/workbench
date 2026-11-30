@@ -42,6 +42,7 @@ export const DEFINE_CODES = Object.freeze({
   D034: "A malformed files declaration (a Dialect's data files): not { <name>: { kind, path, note } }, a kind other than text, json or csv, a path that is missing or a .js module, no note, or a path two declarations name",
   D035: "A slot convention that declares tier: \"cpu\" in a space a glsl target accepts (the GLSL target cannot run the CPU tier)",
   D036: "A named shape that holds itself with no way to stop (no value of it ends, or it is itself with no key or list in between), or a JavaScript shape object, an opt() or a rest() that holds itself",
+  D037: "A check's read of ctx.programs by a name that is not there (a part, a member of a side, a key only some ports have), found when a Program is checked, at the check's line in the Grammar, with the names there are",
 });
 
 /**
@@ -86,10 +87,12 @@ export const BUILD_CODES = Object.freeze({
   B013: "A free name the file declares only inside build-time code, not at its top level",
   B014: "A member of the params known only at run time (fields' u.t), read by build-time code",
   B015: "The params read by build-time code other than by name ($.name): with in, a spread, Object.keys, JSON.stringify or a rest pattern",
-  B016: "A Program's code that opens its root more than once in one run (a Program file builds one Program)",
+  B016: "A Program's code that opens a second Program in one run, where no Program of the file has a slot that takes a Program (a Program file then builds one Program)",
   B017: "A Program's code that opens its root but returns something other than that builder chain ({ program: chain }, what .build() returns, nothing)",
   B018: "A declared name used a second time through ref(ns, { use }), which takes each name once",
   B019: "A declared name never used, where ref(ns, { use: \"once\" }) takes each name exactly once",
+  B020: "A Program a file's code opens, besides the one it returns, that is never handed to a program() argument of a Program of the file",
+  B021: "A param of a held Program read by build-time code: the params ($) are those of the Program the file returns",
 });
 
 /** A word with its indefinite article, for a message: `an account`, `a flow`. @param {string} w */

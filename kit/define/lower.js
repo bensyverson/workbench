@@ -120,6 +120,9 @@ export function instancesOf(g, record) {
         const here = (/** @type {number} */ n) => (LOCS.get(rec)?.slots?.[sn]?.[n]) ?? at(rec);
         if (kindOf(s.args[0]) === "name") {
           for (const [n, rest] of Object.entries(v)) calls.push({ slot: sn, args: [n, ...list(s.args.slice(1), rest)], index: calls.filter((x) => x.slot === sn).length, once: false, at: here(calls.filter((x) => x.slot === sn).length) });
+        } else if (kindOf(s.args[0]) === "program") {
+          // keyed by the held Program's name; its own entry ({ dialect }) stands where the name does in the call
+          for (const [n, held] of Object.entries(v)) calls.push({ slot: sn, args: [n, ...(single(s.args) ? [] : /** @type {unknown[]} */ (held).slice(1))], index: calls.filter((x) => x.slot === sn).length, once: false, at: here(calls.filter((x) => x.slot === sn).length) });
         } else if (s.once) calls.push({ slot: sn, args: list(s.args, v), index: 0, once: true, at: here(0) });
         else for (const x of v) calls.push({ slot: sn, args: list(s.args, x), index: calls.filter((y) => y.slot === sn).length, once: false, at: here(calls.filter((y) => y.slot === sn).length) });
       }

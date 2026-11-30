@@ -25,12 +25,14 @@ export type RefTag = { [TAG]: "ref"; ns: unknown } & SpecBase;
 export type DataTag = { [TAG]: "data"; shape: unknown } & SpecBase;
 export type LambdaTag = { [TAG]: "lambda"; convention: unknown } & SpecBase;
 export type RestTag = { [TAG]: "rest"; spec: unknown } & SpecBase;
+export type ProgramTag = { [TAG]: "program"; ns: unknown; count: number; opts: unknown };
+export type HandleTag = { [TAG]: "handle"; sides: unknown; count: number; opts: unknown };
 export type OneOfTag = { [TAG]: "oneOf"; of: unknown[] };
 export type RecordOfTag = { [TAG]: "recordOf"; of: unknown };
 /** `opts`: the trailing `{ min }`, kept for validation; `count`: how many shapes it was given. */
 export type ListOfTag = { [TAG]: "listOf"; of: unknown; count: number; opts: unknown };
 export type Tagged = VectorTag | ScalarTag | ExactTag | ToleranceTag | ListTag | OptTag | StructTag | UnionTag | EnumTag | ObjectTag
-  | NameTag | RefTag | DataTag | LambdaTag | RestTag | OneOfTag | RecordOfTag | ListOfTag;
+  | NameTag | RefTag | DataTag | LambdaTag | RestTag | OneOfTag | RecordOfTag | ListOfTag | ProgramTag | HandleTag;
 
 /** A type as a definition writes it: a name, or a helper's value. */
 export type TypeDef = string | Tagged;
@@ -269,8 +271,25 @@ export interface CheckContext {
   /** The construct's state before the call; undefined at build, since state needs lowering (see README). */
   state: unknown;
   error(code: string, message: string, options?: ErrorOptions | string): void;
+  /**
+   * What the Programs this Program holds declare, by name: `{ name, dialect, out, in, frame, param, view }`, a port as
+   * data (`{ seam, kind, fields?, note }`), never a record. A slot's check sees the Programs handed over before its
+   * call and those its own arguments name; a construct's sees all. A read by a name that is not there is refused (D037).
+   */
+  readonly programs: Record<string, HeldProgram>;
   /** Every value of a named shape in the arguments of a slot's calls, parents before children: in a slot's own check, its call's (no argument); in a construct's, those of every call of the slot named. A call whose argument did not fit its shape gives none. */
   nodes(slot?: string): import("./tree.js").Node[];
+}
+
+/** A field of a port's record seam, as `ctx.programs` gives it: its type as seam text, its default, an enum's values. */
+export interface HeldField { type: string; default?: unknown; options?: readonly string[] }
+/** A port of a held Program, as data: its seam as text, whether it is an Event or a value port, a record seam's fields. */
+export interface HeldPort { seam: string; kind: "event" | "value"; fields?: Record<string, HeldField>; note: string }
+/** One held Program in `ctx.programs`: what its language declares, and the params it declares. Never its record. */
+export interface HeldProgram {
+  name: string; dialect: string;
+  out: Record<string, HeldPort>; in: Record<string, HeldPort>;
+  frame: Record<string, { dims: number }>; param: Record<string, any>; view: Record<string, any>;
 }
 
 /**
