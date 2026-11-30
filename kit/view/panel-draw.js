@@ -47,8 +47,8 @@ const spans = (lines, at, name = "line") => lines.map((l, i) => ({
 }));
 
 /**
- * Each child's identity among its siblings: its key, else its place among the unkeyed ones of its type, so what
- * appears above it does not take its elements. A slider's holds what it sends to as well: one that now sends
+ * Each child's identity among its siblings: its key, else its column in a gridRow, else its place among the unkeyed
+ * ones of its type, so what of another type appears above it does not take its elements. A slider's holds what it sends to as well: one that now sends
  * elsewhere is another element, and a drag in flight never moves to a new target. The other fields of a Control's
  * record are left out (but a keyed Control's `key`), since they may change as the run plays.
  * @param {Box[]} children @returns {string[]}
@@ -57,7 +57,8 @@ function identities(children) {
   /** @type {Record<string, number>} */
   const seen = {};
   return children.map((c) => {
-    const own = c.props.key === undefined ? `${c.type}#${(seen[c.type] = (seen[c.type] ?? -1) + 1)}` : `${c.type}:${JSON.stringify(c.props.key)}`;
+    const place = () => (c.col === undefined ? `#${(seen[c.type] = (seen[c.type] ?? -1) + 1)}` : `@${c.col}`);
+    const own = c.props.key === undefined ? `${c.type}${place()}` : `${c.type}:${JSON.stringify(c.props.key)}`;
     const send = /** @type {Record<string, any> | undefined} */ (c.props.send);
     if (c.type !== "slider" || !send) return own;
     const { kind, name } = targetOf(send);

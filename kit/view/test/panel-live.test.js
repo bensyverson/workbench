@@ -211,6 +211,45 @@ test("the bar follows the scrolling, and a press inside a scrolling box still re
   assert.equal(sent.length, 1);
 });
 
+test("a pointer's click sends only for what the press began on", () => {
+  const { host, view, sent } = mount((_, ui) => ui.col({},
+    ui.row({ send: { param: "shown", value: "all" } },
+      ui.slider({ width: 60, min: 0, max: 1, value: 0, send: { param: "gain" } }),
+      ui.button("mute", { send: { param: "shown", value: "none" } }),
+      ui.button("gone", { disabled: true }),
+      ui.text("words"))));
+  view.snapshot({});
+  const row = line(host, "words").parentNode.parentNode;
+  // a press that began on a slider, a button or a disabled box, let go elsewhere in the row: the browser clicks the row
+  for (const began of [input(host), line(host, "mute"), line(host, "gone")]) {
+    view.down(began);
+    view.click(row, 1, 1);
+  }
+  assert.equal(sent.length, 0);
+  // one that began on the row's words is the row's
+  view.down(line(host, "words"));
+  view.click(row, 2, 1);
+  assert.deepEqual(sent.map((s) => s[1].value), ["all"]);
+  // a key's click (no pointer count) is not held to a press that ended with no click
+  view.down(input(host));
+  view.click(line(host, "mute"), 3, 0);
+  assert.deepEqual(sent.map((s) => s[1].value), ["all", "none"]);
+});
+
+test("a gridRow's cell keeps its element by its column, so an emptied cell hands it to no neighbor", () => {
+  const { host, view, sent } = mount((s, ui) => ui.col({}, ui.grid({ columns: [60, 60] },
+    ui.gridRow({},
+      s.drop ? ui.button("drop", { send: { param: "shown", value: "none" } }) : null,
+      ui.button("keep", { send: { param: "shown", value: "all" } })))));
+  view.snapshot({ drop: true });
+  const drop = line(host, "drop").parentNode;
+  const keep = line(host, "keep").parentNode;
+  view.snapshot({ drop: false });
+  assert.equal(line(host, "keep").parentNode, keep);
+  view.click(drop, 1);
+  assert.deepEqual(sent, []);
+});
+
 test("a snapshot that draws the same changes nothing", () => {
   const { host, view, doc } = mount(TALLY);
   view.snapshot({ state: { title: "Survey", found: 3 } });

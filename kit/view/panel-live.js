@@ -36,6 +36,22 @@ export function createPanelView(o) {
   /** The slider a person is moving: from its first input to its change, or to their letting go with none. @type {any} */
   let live = null;
 
+  /** What the pointer's press in flight began on (`actorOf`), or undefined with none. @type {any} */
+  let pressed;
+
+  /**
+   * The nearest element at or around `target` that takes a press: a slider (whose press is nobody else's), a tab's
+   * label, a box with a send or a disabled one. Null for none.
+   * @param {any} target
+   */
+  function actorOf(target) {
+    for (let el = target; el && el !== host; el = el.parentNode) {
+      const meta = metaOf(el);
+      if (el.localName === "input" || meta?.tab || meta?.press || meta?.off) return el;
+    }
+    return null;
+  }
+
   const size = () => ({ width: Math.max(0, host.clientWidth || 0), height: Math.max(0, host.clientHeight || 0) });
 
   /** @param {PanelNode} tree @returns {Solved} */
@@ -95,24 +111,27 @@ export function createPanelView(o) {
     },
     /** The element's size changed. */
     resize: () => paint(),
+    /** The primary pointer went down on `target`. @param {any} target */
+    down(target) { pressed = actorOf(target); },
     /**
-     * A click on `target`: the nearest box around it that does something decides.
+     * A click on `target`: the nearest box around it that does something decides. A pointer's click counts only for
+     * what its press began on: the browser clicks the box around two elements when a press moves from one to the other.
      * @param {any} target @param {number} time  the DOM event's timeStamp
+     * @param {number} [count]  the DOM event's `detail`: 0 for a click no pointer made (a key's)
      */
-    click(target, time) {
+    click(target, time, count = 0) {
+      const began = pressed;
+      pressed = undefined;
       // one no longer on the page does nothing
       let top = target;
       while (top && top !== host) top = top.parentNode;
       if (!top) return;
-      for (let el = target; el !== host; el = el.parentNode) {
-        // a slider sends by its own events, and its press is nobody else's
-        if (el.localName === "input") return;
-        const meta = metaOf(el);
-        if (meta?.tab) { tabs.set(meta.tab.id, meta.tab.index); paint(); return; }
-        if (!meta?.press && !meta?.off) continue;
-        if (meta.press?.kind === "send") o.send(meta.press.event, structuredClone(sendDetail(meta.press, time)));
-        return;
-      }
+      const el = actorOf(target);
+      // a slider sends by its own events
+      if (!el || el.localName === "input" || (count && began !== undefined && began !== el)) return;
+      const meta = metaOf(el);
+      if (meta?.tab) { tabs.set(meta.tab.id, meta.tab.index); paint(); return; }
+      if (meta?.press?.kind === "send") o.send(meta.press.event, structuredClone(sendDetail(meta.press, time)));
     },
     /** A slider's `input` (preview) or `change` (commit). @param {any} el @param {"preview" | "commit"} phase @param {number} time */
     input(el, phase, time) {

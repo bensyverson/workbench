@@ -75,6 +75,12 @@ test("a send from a state no check saw is refused when it is sent, with the host
   session.stop();
 });
 
+test("the panel element is no scroll container: a focus below its foot cannot move what the solver placed", () => {
+  // the element needs a browser; this pins the one declaration the behavior rests on (tried in WebKit)
+  const shell = readFileSync(fileURLToPath(new URL("../../../view/panel-shell.js", import.meta.url)), "utf8");
+  assert.match(shell, /\$\{PANEL_TAG\} \{[^\n]*overflow: clip;/);
+});
+
 test("the page gives every panel color a value, in light and in dark", () => {
   const css = readFileSync(fileURLToPath(new URL("../host.css", import.meta.url)), "utf8");
   const dark = css.match(/@media \(prefers-color-scheme: dark\) \{[^\n]*\}/g).join("\n");

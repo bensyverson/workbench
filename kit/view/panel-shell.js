@@ -9,7 +9,7 @@ import { PANEL_TAG } from "./tag.js";
 
 /** One monospace face at the solver's size, with nothing that would make a line wider than it measured. */
 const STYLE = `
-${PANEL_TAG} { display: block; position: relative; isolation: isolate; width: 100%; height: 100%; overflow: hidden; background: var(--panel-paper); color: var(--panel-ink);
+${PANEL_TAG} { display: block; position: relative; isolation: isolate; width: 100%; height: 100%; overflow: clip; background: var(--panel-paper); color: var(--panel-ink);
   font: 400 ${SIZE}px/${LINE}px ui-monospace, Menlo, Consolas, monospace; font-variant-ligatures: none; font-kerning: none; letter-spacing: normal; text-align: left; -webkit-text-size-adjust: none; text-size-adjust: none; }
 ${PANEL_TAG} * { box-sizing: border-box; margin: 0; padding: 0; scrollbar-width: none; }
 ${PANEL_TAG} *::-webkit-scrollbar { display: none; }
@@ -56,7 +56,8 @@ function definePanel() {
       root.addEventListener("pointerup", this.#onRelease, true);
       root.addEventListener("pointercancel", this.#onRelease, true);
       // listeners on itself are added once: a view that failed and came back is the same element
-      this.onclick = (ev) => this.#view?.click(ev.target, ev.timeStamp);
+      this.onpointerdown = (ev) => { if (ev.isPrimary) this.#view?.down(ev.target); };
+      this.onclick = (ev) => this.#view?.click(ev.target, ev.timeStamp, ev.detail);
       this.oninput = (ev) => this.#view?.input(ev.target, "preview", ev.timeStamp);
       this.onchange = (ev) => this.#view?.input(ev.target, "commit", ev.timeStamp);
       this.onfocusout = (/** @type {FocusEvent} */ ev) => this.#view?.focusout(ev.target);
