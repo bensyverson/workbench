@@ -121,3 +121,8 @@ test("an ordinary file passes: handles as arguments, ordinary tests, other membe
   ];
   for (const f of ok) assert.deepEqual(s301(`\n${f}\n`), [], f);
 });
+
+test("the scan's fix also says what to do when the chain is a field of the author's own", () => {
+  const [d] = scanHandleTests("const f = (s) => s.view.open ? 1 : 0;", "e.js");
+  assert.match(String(d.tip), /a field of your own named in, out, frame, param or view.*rename it/);
+});

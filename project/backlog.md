@@ -302,3 +302,7 @@ A page whose run has no clock still asks the host for display frames, to paint a
 ## 2026-11-29: The workbench's own agent, in the page
 
 Ben, 2026-11-29: the page will eventually auto-adopt Claude's agent when hosted as an Artifact, and otherwise fall back to an API-key flow (a key pasted into the front end, or drawn from `.env`). Its tool is `window.wb` ([the lab draft](2026-11-29-lab-api-and-cli-draft.md), section 6). Parked: the CLI and the page face come first. To settle then: where a pasted key is held, and that a published page never ships a key from `.env`. Un-park when the page face is built.
+
+## 2026-11-30: the S301 scan skipping Runtime Lambdas
+
+**What:** the S301 handle-test scan reads text, so a lambda's own two-level field named like a handle's side (`s.view.<field>` tested or compared) is refused, in a workbench file and in an example that holds Programs. A fix was built (branch `parked/s301-lambda-scan`, issue `NmpuY9`): the scan takes what `run` was handed and skips the functions build-time code cannot call. Not merged (integrator's decision, session 24): about 400 lines of heuristics in a guard against silent wrong behavior, one shape that lets a real handle test through, and workbench code that now runs before it is refused. Instead the diagnostic says to rename the field. **What would un-park it:** a package that has to name state or a param that way, or a blind leg that is stopped by it.

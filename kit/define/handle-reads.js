@@ -11,8 +11,11 @@ import { parseModule, walkNodes } from "../parse/module.js";
 
 const TIP = "pass the handle where a handle goes; values flow only when the Programs run, so build-time code cannot compute with one or branch on one";
 
-/** @param {string} handle @param {string} how @param {{ file: string, loc: Loc }} at @returns {T.BuildDiagnostic} */
-const s301 = (handle, how, at) => ({ code: "S301", severity: "error", message: `${handle} is ${how} at build time; a handle is not a value: it only names a port, a frame, a param or a view`, tip: TIP, loc: at.loc, range: [0, 0], file: at.file });
+// the scan judges a chain's shape, so it also meets plain data shaped like one
+const SCAN_TIP = `${TIP}. If this is no handle but a field of your own named in, out, frame, param or view, rename it`;
+
+/** @param {string} handle @param {string} how @param {{ file: string, loc: Loc }} at @param {string} [tip] @returns {T.BuildDiagnostic} */
+const s301 = (handle, how, at, tip = TIP) => ({ code: "S301", severity: "error", message: `${handle} is ${how} at build time; a handle is not a value: it only names a port, a frame, a param or a view`, tip, loc: at.loc, range: [0, 0], file: at.file });
 
 /** S301 for each place a Program's handles were read as a number or a string. @param {object} program @returns {T.BuildDiagnostic[]} */
 export const readDiagnostics = (program) => valueReadsOf(program).map((r) => s301(r.handle, "read as a value", r));
@@ -70,7 +73,7 @@ export function scanHandleTests(text, file) {
   const hit = (e) => {
     const c = handleChain(e);
     if (c === null) return false;
-    if (!seen.has(c.node)) { seen.add(c.node); out.push(s301(c.text, "tested or compared", { file, loc: c.node.loc })); }
+    if (!seen.has(c.node)) { seen.add(c.node); out.push(s301(c.text, "tested or compared", { file, loc: c.node.loc }, SCAN_TIP)); }
     return true;
   };
   /**
