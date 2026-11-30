@@ -5,6 +5,7 @@
 import { createSession } from "../page/host/session.js";
 import { RunError } from "../run/index.js";
 import { takesFrames } from "../run/clock.js";
+import { isPagePart } from "../compose/page.js";
 import { loadDiagnostic, diagnostic } from "./diagnostic.js";
 import { watchViews } from "./views.js";
 import { placer } from "./place.js";
@@ -35,7 +36,7 @@ const FRAME_RATE = 60;
  */
 
 /** The parts a person wrote: every part but the page. @param {any} composed @returns {any[]} */
-const userParts = (composed) => composed.parts.filter((/** @type {any} */ p) => p.name !== "page");
+const userParts = (composed) => composed.parts.filter((/** @type {any} */ p) => !isPagePart(p));
 
 /** @param {any} run @param {string} name @returns {PartState} */
 function partState(run, name) {

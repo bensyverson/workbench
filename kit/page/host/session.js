@@ -8,6 +8,7 @@
 import { createPage, sweepRuns } from "../index.js";
 import { RunError } from "../../run/index.js";
 import { shownTiles, SeriesStore, numberPaths } from "./ui-eval.js";
+import { isPagePart } from "../../compose/page.js";
 import { createElementEvents } from "./element-events.js";
 import { textFileOf } from "./text-file.js";
 import { framesFor } from "../../define/index.js";
@@ -29,7 +30,7 @@ const GRIP_PHASES = Object.freeze(["preview", "commit", "cancel"]);
 function shapeOf(c) {
   const { parts, wires, frames, ...rest } = c;
   return {
-    parts: JSON.stringify((parts ?? []).map((/** @type {any} */ p) => (p.name === "page" ? p : { ...p, record: null }))),
+    parts: JSON.stringify((parts ?? []).map((/** @type {any} */ p) => (isPagePart(p) ? p : { ...p, record: null }))),
     wires: JSON.stringify((wires ?? []).map((/** @type {any} */ { convert: _, ...w }) => w)),
     "frame edges": JSON.stringify((frames ?? []).map((/** @type {any} */ { edge: _, line: __, ...f }) => f)),
     ...Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, JSON.stringify(v ?? null)])),
@@ -74,7 +75,7 @@ export function createSession(loaded, options) {
   /** Flushes a custom element's argument previews, once a frame (set below). @type {() => void} */
   let flushEdits = () => {};
   /** The user parts: every part but the page. */
-  const userParts = composed.parts.filter((/** @type {any} */ p) => p.name !== "page").map((/** @type {any} */ p) => /** @type {string} */ (p.name));
+  const userParts = composed.parts.filter((/** @type {any} */ p) => !isPagePart(p)).map((/** @type {any} */ p) => /** @type {string} */ (p.name));
   /** Each part's Program text now (the glue's, or the preset's example): `install` changes it. @type {Record<string, string>} */
   const texts = loaded.source ? Object.fromEntries(userParts.map((/** @type {string} */ n) => [n, loaded.source])) : {};
   /** The build in force: `install` swaps in the new text's, so a preview builds the text the record came from. */
@@ -129,7 +130,7 @@ export function createSession(loaded, options) {
     const status = page.status();
     head = Math.max(head, status.seconds);
     // the page has no state, params or UI of its own
-    const parts = composed.parts.filter((/** @type {any} */ p) => p.name !== "page").map((/** @type {any} */ p) => {
+    const parts = composed.parts.filter((/** @type {any} */ p) => !isPagePart(p)).map((/** @type {any} */ p) => {
       const state = page.run.state(p.name);
       // the run's params, which follow a rewind, not a copy of what the person set
       const params = page.run.params(p.name);

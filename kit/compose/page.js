@@ -16,6 +16,12 @@ import { keyCodesOf } from "../define/ui/controls.js";
 /** The page part's name and its Dialect's. */
 export const PAGE = "page";
 
+/**
+ * Whether a composed part is the built-in page: a part a person happens to name "page" is theirs.
+ * @param {{ name: string, dialect: string }} part
+ */
+export const isPagePart = (part) => part.name === PAGE && part.dialect === PAGE;
+
 const pageDialect = defineDialect(/** @type {any} */ ({
   name: PAGE, numberType: "f64", text: () => "",
   types: {}, spaces: { none: { pure: true } },

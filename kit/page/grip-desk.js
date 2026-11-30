@@ -5,7 +5,7 @@
 // preview) come in as functions, so this block holds no run of its own.
 
 import { gripValue } from "./grips.js";
-import { PAGE } from "../compose/page.js";
+import { isPagePart } from "../compose/page.js";
 import { PREVIEW } from "./preview.js";
 
 /** @typedef {import("./codes.js").PageDiagnostic} PageDiagnostic */
@@ -51,7 +51,7 @@ export function createGripDesk(seams) {
     /** The parts whose Grips this look read, and the Grips it found disabled. */
     const looked = new Set(), off = new Set();
     for (const cp of composed.parts) {
-      if (cp.name === PAGE) continue;
+      if (isPagePart(cp)) continue;
       const ui = uiOfPart(cp.name);
       if (!ui || !Object.keys(ui.grips ?? {}).length) continue;
       const c = compiledOf(cp.name);

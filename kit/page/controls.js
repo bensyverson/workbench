@@ -4,7 +4,7 @@
 // committed for the host to write back. The page's own seams (its parts' UIs, the compiled records, the write problem,
 // the preview and the log) come in as functions, so this block holds no run of its own.
 
-import { PAGE, scopedName } from "../compose/page.js";
+import { PAGE, isPagePart, scopedName } from "../compose/page.js";
 import { roundNumber } from "./round.js";
 import { PREVIEW } from "./preview.js";
 import { RunError, controlRangeProblem, controlSeamProblem, controlInputProblem } from "../run/index.js";
@@ -47,7 +47,7 @@ export function createControls(seams) {
   const ownerOf = (name, c) => {
     if (typeof c.part === "string") { const ui = uiOfPart(c.part); return ui ? { part: c.part, ui } : null; }
     for (const cp of composed.parts) {
-      if (cp.name === PAGE) continue;
+      if (isPagePart(cp)) continue;
       const ui = uiOfPart(cp.name);
       if (ui && Object.hasOwn(ui.controls ?? {}, name)) return { part: /** @type {string} */ (cp.name), ui };
     }
@@ -93,7 +93,7 @@ export function createControls(seams) {
     };
     const out = Object.entries(controls).map(([name, c]) => entry(name, c, ownerOf(name, c)));
     for (const cp of composed.parts) {
-      if (cp.name === PAGE) continue;
+      if (isPagePart(cp)) continue;
       const ui = uiOfPart(cp.name);
       for (const [name, c] of Object.entries(/** @type {Record<string, any>} */ (ui?.controls ?? {}))) {
         if (!c.local) continue;

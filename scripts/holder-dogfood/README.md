@@ -21,6 +21,30 @@ scripts/holder-dogfood/cut.sh
 | `rules.md`, `brief.md` | the hand-in, the report's eight sections, the brief |
 | `runs/<date>-<task>-<model>/` | each leg's hand-in, `REPLY.md`, `metrics.json`, `brief.txt`, the transcript. Never edited after it lands. No hand-in was massaged: the findings count what each would have needed |
 
+## The built-kit legs (`built/`)
+
+Leaf `6fLk0v`: the same three needs, run on the built kit, where a leg can run what it wrote. **No leg has run yet.**
+
+```sh
+scripts/holder-dogfood/built/run.sh "$(mktemp -d)/leg" <orbits | sheet | bench> <sonnet | haiku>   # sandbox off
+```
+
+`run.sh` sets up `<dir>` (task, rules, given packages, `check.sh`, `hash.sh`, and under `docs/kit/` START.md, API.md, glossary.md, `docs/` and the define, compose, package, run, seam and view READMEs), runs `claude -p` there, and records the leg under `runs/<date>-built-<task>-<model>/` with `check.txt`, `log.jsonl` (each check the leg ran), `metrics.json` (`outside`: every path outside its folder it touched) and the transcript. `HOLDER_SETUP_ONLY=1` stops after the setup; after a leg run by hand, `node built/record.js <dir> <task> <model>`.
+
+| Task | The leg writes | Given | Workbench? |
+|---|---|---|---|
+| `orbits` | a package that plays held instruments, and three composing files | `tone`, `drums` | no |
+| `sheet` | a package set in held typefaces, and three composing files; may add to `face` | `face` | no |
+| `bench` | three composing files only | `tone`, `drums`, `loops` | yes |
+
+`check.sh` runs `check.js`: given packages unchanged (`face` may change; its lines are listed), every package through `scripts/pkg-trial`'s checker, each of `play1.js` to `play3.js` through `wb run` with every diagnostic as code, part, member and message, and `REPORT.md`'s headings. `./check.sh <file>.js` plays one file. Warnings do not fail it. **It does not judge what a file does**: whether the deliveries are the task's is read by hand.
+
+**Isolation.** `check.sh` runs from `<dir>.kit`, a copy of the kit and the checkers made at setup, with no test, example, project document, task or other task's package in it. The leg is told not to read it; nothing stops it, nor a `ls` of `<dir>`'s parent, so give each leg a parent of its own and read `metrics.json`'s `outside`. Links in the copied pages into `project/` are dead.
+
+`bench` replaces `bench2`: a language that delivers what a held Program sends cannot be built yet (holding is not composing, and the workbench Dialect is stage 3), so the leg writes the composing files that kit/compose offers instead.
+
+The packages under `built/packages/` are fixtures (rehash with `node scripts/pkg/hash.js <folder>`); a leg's copy of `loops` shows how a `to` family is declared, so only `bench` is given it.
+
 ## What could tilt it
 
 - **The draft's snippets show `each`, `to`, `.wireEach` and `declared`** in placeholders, and fixed ports have no snippet in the draft. A leg that copies writes the draft's way. The rules name fixed ports and text as allowed choices to balance this; they cannot remove it.
