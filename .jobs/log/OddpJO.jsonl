@@ -3369,3 +3369,5 @@
 {"v":1,"rep":"OddpJO","seq":3369,"ts":1796005344682,"actor":"claude","type":"blocked","task":"Wluweo","data":{"blocked_id":"Wluweo","blocker_id":"n7MhDc"}}
 {"v":1,"rep":"OddpJO","seq":3370,"ts":1796005344701,"actor":"claude","type":"blocked","task":"rxkUOC","data":{"blocked_id":"rxkUOC","blocker_id":"Wluweo"}}
 {"v":1,"rep":"OddpJO","seq":3371,"ts":1796005344719,"actor":"claude","type":"blocked","task":"pFSFUQ","data":{"blocked_id":"pFSFUQ","blocker_id":"rxkUOC"}}
+{"v":1,"rep":"OddpJO","seq":3372,"ts":1796005394896,"actor":"claude","type":"reopened","task":"JOTT1f","data":{"cascade":false,"reopened_children":null,"from_status":"done"}}
+{"v":1,"rep":"OddpJO","seq":3373,"ts":1796005400775,"actor":"wb-run","type":"claimed","task":"nFI7Xi","data":{"duration":"2h","expires_at":1796012600}}

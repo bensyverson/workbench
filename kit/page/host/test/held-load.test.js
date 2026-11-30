@@ -9,6 +9,7 @@ import { loadPreset, loadWorkbench, reloadText } from "../load.js";
 import { createSession } from "../session.js";
 import { createEditor, rebuildWith } from "../editor.js";
 import { frames } from "../../fixtures/bench.js";
+import { hashText } from "../../../package/index.js";
 import { env, errors, mount, play } from "./examples-fixture.js";
 import { routerPackage, layoutPackage, routerWorkbench, layoutWorkbench, ROUTER_EXAMPLE, LAYOUT_EXAMPLE, ROUTER_GLUE, LAYOUT_GLUE } from "./holders-fixture.js";
 
@@ -87,6 +88,24 @@ test("a Program opened and never handed over is refused at its own line", async 
   const w = await layoutAlone(text);
   assert.equal(w.composed, null);
   assert.deepEqual(found(w), [["B020", "error", lineOf(text, 'face("spare")')]]);
+});
+
+/** The router's package with a library module, `parts.js`, whose function the example makes its low bell with. */
+async function withParts(parts) {
+  const example = edit(edit(ROUTER_EXAMPLE, 'const low = bell("low")\n    .size(3);', "const low = lowBell();"), "import { drum }", 'import { lowBell } from "../parts.js";\nimport { drum }');
+  const files = await routerPackage(example);
+  const manifest = JSON.parse(files["wb-package.json"]);
+  manifest.files["parts.js"] = await hashText(parts);
+  manifest.lib = [...manifest.lib, "parts.js"];
+  return loadPreset({ packages: { router: { ...files, "parts.js": parts, "wb-package.json": JSON.stringify(manifest) } }, package: "router", example: "examples/two.js" }, env);
+}
+
+test("a diagnostic made in a package module names that module, not the example, beside its line", async () => {
+  for (const [code, body] of [["H005", "missing"], ["B004", 'bell("low").size(0)']]) {
+    const parts = `import { bell } from "./bell.grammar.js";\n\n\nexport const lowBell = () => ${body};\n`;
+    const w = await withParts(parts);
+    assert.deepEqual(w.diagnostics.map((d) => [d.code, d.file, d.line]), [[code, "parts.js", 4]]);
+  }
 });
 
 // ---- a page edit of a literal in a held Program's call ----

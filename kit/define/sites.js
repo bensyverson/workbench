@@ -150,6 +150,19 @@ const at = (v, path) => path.reduce((/** @type {any} */ x, k) => (x !== null && 
 const samePlace = (a, b) => a.file === b.file && !a.after === !b.after && a.loc.start.line === b.loc.start.line && a.loc.start.column === b.loc.start.column;
 
 /**
+ * The call an address names among a record's instances, whatever its arguments, with its instance's tag, or null.
+ * @param {ReturnType<typeof instancesOf>} instances @param {NonNullable<ReturnType<typeof parseAddress>>} a
+ */
+function callNamed(instances, a) {
+  const tags = tagsOf(instances);
+  // run's args may write the Program's name and a slash before the tag: on that Program's record it is the same call
+  const tag = !tags.includes(a.tag) && a.tag.startsWith(`${tags[0]}/`) ? a.tag.slice(tags[0].length + 1) : a.tag;
+  const inst = instances[tags.indexOf(tag)];
+  const call = inst?.calls.find((c) => c.slot === a.slot && (c.once ? a.n === null : c.index === a.n));
+  return call ? { tag, inst, call } : null;
+}
+
+/**
  * Where a target is in a built record: `param.<name>` or `arg.<address>`. Null for a target no call reaches.
  * @param {Record<string, any>} record  what a Program's build (or `run`) gave, as it gave it (a copy has lost its Grammar)
  * @param {string} target
@@ -173,13 +186,10 @@ export function siteOf(record, target) {
   if (!target.startsWith("arg.")) return null;
   const a = parseAddress(target.slice(4));
   if (!a) return null;
-  const tags = tagsOf(instances);
-  // run's args may write the Program's name and a slash before the tag: on that Program's record it is the same call
-  if (!tags.includes(a.tag) && a.tag.startsWith(`${tags[0]}/`)) a.tag = a.tag.slice(tags[0].length + 1);
-  const inst = instances[tags.indexOf(a.tag)];
-  if (!inst) return null;
-  const call = inst.calls.find((c) => c.slot === a.slot && (c.once ? a.n === null : c.index === a.n));
-  if (!call || a.arg >= call.args.length) return null;
+  const found = callNamed(instances, a);
+  if (!found || a.arg >= found.call.args.length) return null;
+  const { tag, inst, call } = found;
+  a.tag = tag; // what an override was recorded under (argKey)
   const s = inst.construct.def.slots?.[call.slot];
   if (!s || s.kind !== "decl") return null;
   const value = at(call.args[a.arg], a.path);
@@ -192,16 +202,17 @@ export function siteOf(record, target) {
 /**
  * Where a target of a file's Program is: siteOf on its record, and for an `arg.` address also on the records of the
  * Programs it holds, as `run`'s `args` place an override, so what a page can name it can preview and write back. An
- * address that calls of two of the file's Programs take is null, and `<program>/` before it names one.
+ * address that two of the file's Programs have a call at is null, whether or not both calls have the argument, and
+ * `<program>/` before it names one.
  * @param {Record<string, any>} record  the returned Program's, as `run` gave it @param {string} target
  * @returns {Site | null}
  */
 export function fileSiteOf(record, target) {
-  const own = siteOf(record, target);
   const held = typeof target === "string" && target.startsWith("arg.") ? HELD.get(record) : undefined;
-  if (!held) return own;
-  const found = [own, ...held.map((r) => siteOf(/** @type {Record<string, any>} */ (r), target))].filter((s) => s !== null);
-  return found.length === 1 ? found[0] : null;
+  const a = held ? parseAddress(target.slice(4)) : null;
+  if (!held || !a) return siteOf(record, target);
+  const owners = [record, ...held].filter((r) => GRAMMARS.has(r) && callNamed(instancesOf(GRAMMARS.get(r), r), a));
+  return owners.length === 1 ? siteOf(/** @type {Record<string, any>} */ (owners[0]), target) : null;
 }
 
 /**
