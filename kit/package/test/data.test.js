@@ -1,8 +1,7 @@
 // @ts-nocheck: the definitions here are minimal and cast loosely.
 // Package data files (the package format draft's ruling of 2026-11-26, leaf hca0YM): the file map holds text or
 // bytes; a file's hash is over its bytes; a bundle carries bytes as base64; and loadPackage checks each data file
-// the Dialect names (K017 not listed, K018 not its kind),
-// reading a PNG's width and height from its IHDR chunk.
+// the Dialect names (K017 not listed, K018 not its kind).
 
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";

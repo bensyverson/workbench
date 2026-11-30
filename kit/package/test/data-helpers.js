@@ -1,5 +1,5 @@
 // @ts-nocheck: the definitions here are minimal and cast loosely.
-// Shared by data.test.js and data-images.test.js (no test here): the package files a data test builds, and a loader
+// Used by data.test.js (no test here): the package files a data test builds, and a loader
 // over the one Dialect and Grammar it is given.
 import { hashText, } from "../index.js";
 import { loadPackage } from "../index.js";
