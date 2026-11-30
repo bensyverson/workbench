@@ -147,7 +147,7 @@ A stack's item is a view, or a view with one setting:
 | `"all"` | the view takes every hit in its box |
 | `"none"` | the view takes no hit, its marked elements included |
 
-- **A marked element** carries `wb-grip`, `wb-control`, `wb-param` or `wb-edit`, or is a native control or link (`button`, `input`, `select`, `textarea`, `a` with an `href`, or anything with `tabindex` or `contenteditable`).
+- **A marked element** carries `wb-grip`, `wb-drag`, `wb-control`, `wb-param` or `wb-edit` (and, while its view's drag is held, `wb-over`), or is a native control or link (`button`, `input`, `select`, `textarea`, `a` with an `href`, or anything with `tabindex` or `contenteditable`).
 - **A package may give a view its own default** in its UI: `views: { <view>: { <…>, hits: "<marked | all | none>" } }`. The workbench's `hits` wins over it.
 - Outside a stack a view takes hits as any element does, and `hits` is refused.
 

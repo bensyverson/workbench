@@ -301,7 +301,10 @@ export function fuzzWorkbench(loaded, o) {
       if (shorter) { failure = shorter; break; }
     }
   }
-  return { seed: o.seed, interactions: run.interactions, failure, checked: run.checked, skipped };
+  // whether a record Control sends anything is its markup's to say, as the run found it: one that sent nothing was not tried
+  const unsent = sources.filter((s) => s.kind === "record" && !run.interactions.some((i) => i.part === s.part && i.type === "wb-control" && i.detail.control === s.name))
+    .map((s) => `${s.part} wb-control ${s.name} (record): nothing was sent, since its records come from what a render view's markup declares, and this run found no click or drag there that could send one`);
+  return { seed: o.seed, interactions: run.interactions, failure, checked: run.checked, skipped: [...skipped, ...unsent] };
 }
 
 /**

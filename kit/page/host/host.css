@@ -131,10 +131,12 @@ th, td { text-align: left; border-bottom: 1px solid var(--hair); padding: 1px 6p
 .view-layer { position: absolute; left: 0; top: 0; }
 .view-layer.bottom { inset: 0; }
 /* What a stacked view takes of the pointer (the composed record's `hits`, on its layer; issue TarsN5): "marked" lets it
-   through but at the view's marked elements (a Grip, a Control, a native control or link), "all" takes every hit in the
+   through but at the view's marked elements (a Grip, a drag, a Control, a native control or link), "all" takes every hit in the
    view's box, "none" takes none, whatever the view's own styles say. `pointer-events` is inherited, a shadow root's
    content included, but no selector here reaches inside a shadow root: a view that draws there says "all". */
 .view-layer[data-hits="marked"], .view-layer[data-hits="none"] { pointer-events: none; }
 .view-layer[data-hits="all"] { pointer-events: auto; }
-.view-layer[data-hits="marked"] :is([wb-grip], [wb-control], [wb-param], [wb-edit], button, input, select, textarea, a[href], [tabindex], [contenteditable]) { pointer-events: auto; }
+.view-layer[data-hits="marked"] :is([wb-grip], [wb-drag], [wb-control], [wb-param], [wb-edit], button, input, select, textarea, a[href], [tabindex], [contenteditable]) { pointer-events: auto; }
+/* a drag finds its targets by hit test, so while one is held its view's targets take it too */
+.view-layer[data-hits="marked"] [wb-dragging] [wb-over] { pointer-events: auto; }
 .view-layer[data-hits="none"] * { pointer-events: none !important; }

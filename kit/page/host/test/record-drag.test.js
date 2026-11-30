@@ -155,3 +155,29 @@ test("planted: a step that throws on a drag's cancel is found by the fuzzer", as
   assert.ok(result.failure, "found");
   assert.equal(result.failure.code, "N004");
 });
+
+test("the stage drops only a view the kit draws from markup: a custom element's own drop is not the kit's to call", async () => {
+  globalThis.Node = FakeNode;
+  globalThis.document = { createElement: (tag) => new FakeNode(tag), createTextNode: (text) => Object.assign(new FakeNode("#text"), { text }) };
+  globalThis.customElements = { get: () => true };
+  const { createViewStage } = await import("../view-stage.js");
+  const session = { viewInstant: () => [], viewSnapshot: () => null, recordOf: () => ({}), partText: () => "", viewEvent: () => [], controlRecords: () => ({}), drops: 0 };
+  const box = new FakeNode("div");
+  const leaf = { kind: "view", part: "list", view: "list", label: "List", element: "sample-rack", module: "rack.js" };
+  const stage = createViewStage({ box, layout: leaf, session, moduleUrl: () => ({ url: "x" }), importModule: async () => ({}), listed: () => {}, generated: () => null, live: () => true });
+  await new Promise((r) => setTimeout(r, 0));
+  const el = box.children.flatMap(function find(n) { return n instanceof FakeNode ? [n, ...n.children.flatMap(find)] : []; }).find((n) => n.listeners["wb-control"]);
+  session.drops = 1;
+  stage.frame();
+  assert.equal(el.dropped, 0);
+});
+
+test("the fuzzer says which record Control it sent nothing for, since its markup declared no click or drag", async () => {
+  const loaded = await load();
+  const { renders } = await loadRenders(loaded, env.importUrl);
+  const bare = { ...renders, "lot.view.lot": () => "<svg/>" };
+  const result = fuzzWorkbench(loaded, { seed: 3, steps: 40, renders: bare });
+  assert.equal(result.failure, null, result.failure ? formatFailure(result) : "");
+  assert.deepEqual(result.skipped.filter((s) => /record/.test(s)).map((s) => s.split(":")[0]), ["lot wb-control move (record)"]);
+  assert.deepEqual(fuzzWorkbench(loaded, { seed: 3, steps: 40, renders }).skipped.filter((s) => /record/.test(s)), []);
+});

@@ -37,7 +37,7 @@ export function createViewStage(o) {
   const { box, layout, session } = o;
   const views = placedViews(layout);
   const keyOf = (/** @type {{ part: string, view: string }} */ v) => `${v.part}.view.${v.view}`;
-  /** Each view's place, its element once its module defined it, the text shown in its stead while it has failed, and (outside a stack) the frame extent its slot was last sized from and how it asked to fit its cell. @type {Map<string, { slot: any, el: any, text: any, stacked: boolean, sized: string, fit: string | undefined }>} */
+  /** Each view's place, its element once its module defined it, the text shown in its stead while it has failed, and (outside a stack) the frame extent its slot was last sized from and how it asked to fit its cell; `shell` for one the kit draws from markup. @type {Map<string, { slot: any, el: any, text: any, stacked: boolean, sized: string, fit: string | undefined, shell: boolean }>} */
   const mounted = new Map();
   /** The host's elements this layout borrowed, each with where it came from. @type {Array<{ node: any, parent: any, next: any }>} */
   const borrowed = [];
@@ -75,7 +75,7 @@ export function createViewStage(o) {
    */
   function viewSlot(leaf, stacked) {
     const slot = h("div", { class: "view-slot", "data-view": keyOf(leaf) }, h("span", { class: "dim" }, `loading ${leaf.label}…`));
-    const entry = { slot, el: /** @type {any} */ (null), text: h("pre", { class: "textview" }), stacked, sized: "", fit: leaf.fit };
+    const entry = { slot, el: /** @type {any} */ (null), text: h("pre", { class: "textview" }), stacked, sized: "", fit: leaf.fit, shell: !!leaf.render };
     mounted.set(keyOf(leaf), entry);
     // a framed view that asked for its cell's width scrolls in its box (fit: "width"); every other is fitted whole
     const place = stacked ? slot : h("div", { class: leaf.fit === "width" ? "view-fit scroll" : "view-fit" }, slot);
@@ -174,7 +174,8 @@ export function createViewStage(o) {
     if (session.drops !== drops) {
       drops = session.drops;
       // the view sends its cancel, which is logged where the run now stands
-      for (const m of mounted.values()) m.el?.drop?.();
+      // only the kit's shell has a drag to drop: a custom element's own `drop` is its own
+      for (const m of mounted.values()) if (m.shell) m.el?.drop?.();
     }
     placeStacks();
     // an element is in the page before it is handed a snapshot; one that throws as it connects has failed

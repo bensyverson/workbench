@@ -218,7 +218,11 @@ function defineShell() {
         ["pointercancel", (e) => { if (e.pointerId === ev.pointerId) { this.#dragger.cancel(e.timeStamp); this.#unhold(); } }],
       ];
       for (const [type, fn] of listeners) root.addEventListener(type, fn);
-      this.#held = { pointer: ev.pointerId, done: () => { for (const [type, fn] of listeners) root.removeEventListener(type, fn); } };
+      // this pointer pressing again says its release never came (a menu or a dialog took it). Heard in the capture
+      // phase, which this press has already passed, and before the new press reaches any view
+      const again = (/** @type {PointerEvent} */ e) => { if (e.pointerId === ev.pointerId) { this.#dragger.cancel(e.timeStamp); this.#unhold(); } };
+      root.addEventListener("pointerdown", again, true);
+      this.#held = { pointer: ev.pointerId, done: () => { for (const [type, fn] of listeners) root.removeEventListener(type, fn); root.removeEventListener("pointerdown", again, true); } };
     }
 
     /** Lets go of the record drag's pointer. */

@@ -14,7 +14,7 @@ export const WORKBENCH_CODES = Object.freeze({
   S116: "A reliable Event wire whose queue can hold more records at one consumer step than the consumer's runtime takes (from the two clocks and the producer's per-step max): names both sides and the fixes, raise the max, { keepLast: n } on the input, or { overflow } on the wire; with { overflow: \"keepLast\" | \"keepFirst\" } on the wire it is a warning naming the policy, and on a page wire with no policy a warning naming the fold into the latest held state",
   S117: "A param wire from the part's own output, or a loop of param wires alone: each rebuild would change the output that sets the next (names the loop)",
   S118: "A warning: a param wire fed by a part that steps at a rate (a tick or frame clock): each change of the value rebuilds the param's part if build-time code reads it",
-  S119: "Two parts' UIs declare one shared Control name differently (both parts and both declarations named): one name is one Control on the page. A keyed Control (each) or one with to is its part's own, named <part>.<control> on the page, and never clashes",
+  S119: "Two parts' UIs declare one shared Control name differently (both parts and both declarations named): one name is one Control on the page. A keyed Control (each), one with to or a record Control is its part's own, named <part>.<control> on the page, and never clashes",
   S120: "A warning: a part's UI declares a Control whose Event input nothing wires, so the person cannot play it",
   S121: "A warning: two different Controls of one workbench bind one KeyboardEvent code; the first declared takes the key",
   S122: ".clock(\"audio\"), which is designed and not built",

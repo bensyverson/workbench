@@ -113,10 +113,10 @@ function computed(el) {
 /** One element under another, as the sheet sees it. */
 const element = (tag, attrs, parent) => ({ tag, attrs, parent });
 /** A stage layer's content as a render view lands: slot, shell, svg, and what the markup holds. */
-function content(layer) {
+function content(layer, shellAttrs = {}) {
   const root = element("div", { class: String(layer.attrs.class ?? layer.className), ...(layer.attrs["data-hits"] ? { "data-hits": layer.attrs["data-hits"] } : {}) }, null);
   const slot = element("div", { class: "view-slot" }, root);
-  const shell = element("wb-view", {}, slot);
+  const shell = element("wb-view", shellAttrs, slot);
   const svg = element("svg", {}, shell);
   const marked = (tag, attrs = {}) => element(tag, attrs, svg);
   const grip = marked("circle", { "wb-grip": "g" });
@@ -127,11 +127,13 @@ function content(layer) {
     param: marked("rect", { "wb-param": "p" }), edit: marked("text", { "wb-edit": "arg.a" }), button: marked("button"), input: marked("input"), select: marked("select"), textarea: marked("textarea"),
     link: marked("a", { href: "#x" }), anchor: marked("a"), focusable: marked("g", { tabindex: "0" }), editable: marked("div", { contenteditable: "true" }),
     plain: marked("rect"), text: marked("text"),
+    drag: marked("g", { "wb-drag": "m" }), inDrag: element("path", {}, element("g", { "wb-drag": "m" }, svg)),
+    target: marked("rect", { "wb-over": "{}" }), inTarget: element("text", {}, element("g", { "wb-over": "{}" }, svg)),
   };
 }
 const takes = (el) => computed(el) !== "none";
-const MARKED = ["grip", "inGrip", "control", "param", "edit", "button", "input", "select", "textarea", "link", "focusable", "editable"];
-const UNMARKED = ["root", "slot", "shell", "svg", "anchor", "plain", "text"];
+const MARKED = ["grip", "inGrip", "control", "param", "edit", "button", "input", "select", "textarea", "link", "focusable", "editable", "drag", "inDrag"];
+const UNMARKED = ["root", "slot", "shell", "svg", "anchor", "plain", "text", "target", "inTarget"];
 
 test("the stage writes each stacked view's resolved hits on its layer", () => {
   assert.deepEqual(layers().map((l) => l.attrs["data-hits"]), ["marked", "marked"]);
@@ -140,19 +142,29 @@ test("the stage writes each stacked view's resolved hits on its layer", () => {
 });
 
 test("a Grip of the chart under the label is reachable by default: the label takes no pointer but at its marked elements", () => {
-  const [bottom, top] = layers().map(content);
+  const [bottom, top] = layers().map((l) => content(l));
   for (const name of UNMARKED) assert.equal(takes(top[name]), false, `the label's ${name} lets the pointer through`);
   assert.equal(takes(bottom.grip), true, "the chart's Grip beneath takes it");
   for (const name of MARKED) assert.equal(takes(top[name]), true, `the label's own ${name} takes it`);
 });
 
 test("under hits all the label takes every hit in its box, so the chart's Grip is unreachable", () => {
-  const [, top] = layers("all").map(content);
+  const [, top] = layers("all").map((l) => content(l));
   for (const name of [...UNMARKED, ...MARKED]) assert.equal(takes(top[name]), true, name);
 });
 
 test("under hits none the label's own Grip is unreachable, and so is every other element of it", () => {
-  const [bottom, top] = layers("none").map(content);
+  const [bottom, top] = layers("none").map((l) => content(l));
   for (const name of [...UNMARKED, ...MARKED]) assert.equal(takes(top[name]), false, name);
   assert.equal(takes(bottom.grip), true);
+});
+
+test("while a drag is held, its view's targets take the hit test the drag finds them by, but under hits none", () => {
+  const dragging = { "wb-dragging": "" };
+  const top = content(layers()[1], dragging);
+  assert.equal(takes(top.target), true);
+  assert.equal(takes(top.inTarget), true, "and what a target holds");
+  assert.equal(takes(top.plain), false, "no other element");
+  const none = content(layers("none")[1], dragging);
+  assert.equal(takes(none.target), false);
 });
