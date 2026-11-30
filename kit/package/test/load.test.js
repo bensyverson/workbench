@@ -33,7 +33,7 @@ const SRC = {
   "alpha-field.js": `customElements.define("alpha-field", class extends HTMLElement {});\n`,
   "alpha-pad.js": `customElements.define("alpha-pad", class extends HTMLElement {});\n`,
 };
-const UI_ELEMENTS = defineUI(A.grammar, { stage: { element: "alpha-field", module: "./alpha-field.js" }, tiles: {} });
+const UI_ELEMENTS = defineUI(A.grammar, { views: { field: { element: "alpha-field", module: "./alpha-field.js" } }, tiles: {} });
 async function files(over = {}, ui = true) {
   const src = ui ? SRC : Object.fromEntries(Object.entries(SRC).filter(([k]) => k !== "alpha.ui.js"));
   const hashes = {};
@@ -93,7 +93,7 @@ test("the UI's custom element modules must be exactly the manifest's modules: on
 });
 
 test("the modules check normalizes the UI's ./ paths and counts a module used twice once", async () => {
-  const ui = defineUI(A.grammar, { stage: { element: "alpha-field", module: "./alpha-field.js" }, tiles: {} });
+  const ui = defineUI(A.grammar, { views: { field: { element: "alpha-field", module: "./alpha-field.js" } }, tiles: {} });
   const r = await load(await files({ modules: ["alpha-field.js"] }), { ...MODULES, "alpha.ui.js": { u: ui } });
   assert.deepEqual(r.diagnostics, []);
 });

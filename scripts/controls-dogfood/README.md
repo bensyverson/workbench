@@ -1,5 +1,11 @@
 # controls-dogfood
 
+> **Frozen 2026-11-29** (leaf `RpiwS4`, the view-is-the-web deletion): this paper dogfood's subject is the draft `stage` and tile UI, and `defineUI` now refuses `stage` (a package shows its element as a view). Its records (`runs/`) are untouched.
+>
+> - **Last commit before the freeze:** `bd2a408c7829b031b8e803162d514771a3791839` (the whole suite green, 3,982 tests, 13 skipped).
+> - **Removed:** nothing. `test/` judges paper hand-ins with its own checker and still passes.
+> - The reference, tasks and `checks.js` are left as they were. The text below describes the dogfood as it was.
+
 The blind dogfood of the declared-Controls draft ([project/2026-11-27-controls-draft.md](../../project/2026-11-27-controls-draft.md)), leaf `822dDs`, 2026-11-27. The draft is not built, so each leg writes its declarations on paper against a placeholder reference, as the anchor dogfood's paper leg did ([scripts/m4-trial/anchor-dogfood](../m4-trial/anchor-dogfood)). Findings: [project/2026-11-27-controls-dogfood-findings.md](../../project/2026-11-27-controls-dogfood-findings.md). Records: `runs/2026-11-27/`.
 
 ## The legs

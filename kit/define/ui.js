@@ -1,4 +1,4 @@
-// defineUI: the UI that rides with a package's Dialect and Grammar (stage, views and their layout, Controls, Grips,
+// defineUI: the UI that rides with a package's Dialect and Grammar (views and their layout, Controls, Grips,
 // actions, tiles, annotations), checked like a
 // Dialect: one DefinitionError holding every U problem. The checks are in ui/validate.js; this reads the Dialect
 // (its declared run's state, objects, globals) and builds the frozen UI value, whose lower(record) types its lambdas
@@ -29,7 +29,7 @@ export const isUI = (v) => typeof v === "object" && v !== null && MADE.has(v);
 
 /**
  * @param {T.GrammarBuilder} builder  what the package's defineGrammar returned
- * @param {T.UIDef} decl  the declaration: { stage?, views?, layout?, controls?, grips?, actions?, tiles?, annotate? }; the run's state is the Dialect's
+ * @param {T.UIDef} decl  the declaration: { views?, layout?, controls?, grips?, actions?, tiles?, annotate? }; the run's state is the Dialect's
  * @param {T.UIOptions} [options]  `moduleText(path)`: the text of a package file, for the custom element and action module checks (U008, U019)
  * @returns {T.UI}
  */
@@ -67,7 +67,6 @@ export function defineUI(builder, decl, options = {}) {
   noteViews(b.grammar, d.views);
   const ui = Object.freeze({
     package: dialect.name, builder, dialect,
-    ...(d.stage !== undefined ? { stage: freezeDeep(d.stage) } : {}),
     views: freezeDeep(d.views ?? {}),
     ...(d.layout !== undefined ? { layout: d.layout } : {}),
     controls: Object.freeze(Object.fromEntries(Object.entries(/** @type {Record<string, Record<string, any>>} */ (d.controls ?? {})).map(([n, c]) => [n, controlOf(n, c, dialect)]))),

@@ -72,22 +72,14 @@ test("a data file is text, json or csv: no kind names a picture, and a Dialect's
   assert.deepEqual(dataFiles(built), [{ path: "art/sheet.json", kind: "json", from: "files.sheet" }]);
 });
 
-test("a UI's stage shows no output: stage: { draw } is one U001 with a tip that names a view, and so is its pointer", () => {
-  const draw = ui({ stage: { draw: "power" } });
-  assert.deepEqual(draw.map((d) => d.code), ["U001"], "one diagnostic: not also a missing element");
-  assert.deepEqual(draw[0].path, ["stage", "draw"]);
-  assert.match(draw[0].message, /stage has no key 'draw': a package's picture is a view/);
+test("a UI's stage that named an output is one U001 with a tip that names a render view", () => {
+  const draw = ui({ stage: { draw: "power", pointer: "word" } });
+  assert.deepEqual(draw.map((d) => d.code), ["U001"], "one diagnostic: not also its pointer");
+  assert.deepEqual(draw[0].path, ["stage"]);
   assert.match(draw[0].tip, VIEW);
   assert.doesNotMatch(draw[0].tip, /[.!?] [A-Z]/);
-  const both = ui({ stage: { draw: "power", pointer: "word" } });
-  assert.deepEqual(both.map((d) => [d.code, d.path.join(".")]), [["U001", "stage.draw"], ["U001", "stage.pointer"]]);
-  const element = ui({ stage: { element: "lens-bench", module: "./lens-bench.js", pointer: "word" } });
-  assert.deepEqual(element.map((d) => [d.code, d.path.join(".")]), [["U001", "stage.pointer"]]);
-  assert.match(element[0].message, /stage has no key 'pointer': a view handles its own pointer/);
-  assert.match(element[0].tip, /wb-control/);
-  // the same UI with a view, and the same stage without the pointer, build
+  // the same UI with the view the tip writes builds
   assert.deepEqual(ui({ views: { bench: { render: "./bench.js" } } }), []);
-  assert.deepEqual(ui({ stage: { element: "lens-bench", module: "./lens-bench.js" } }), []);
 });
 
 test("a tile shows readouts: a component of kind \"view\" is U002 with a tip that names a view", () => {

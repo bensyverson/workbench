@@ -1,5 +1,5 @@
-// A custom element stage's events (project/2026-11-27-controls-draft.md, "In a composition"): it speaks the targets the
-// host's own widgets do, `wb-control` ({ control, value }), `wb-param` ({ param, value, phase }) and `wb-edit`
+// A custom element's events (project/2026-11-27-controls-draft.md, "In a composition"; the element is a view's, and
+// the events are its own part's): it speaks the targets the host's own widgets do, `wb-control` ({ control, value }), `wb-param` ({ param, value, phase }) and `wb-edit`
 // ({ to, value, phase }). Each is checked against the declarations, then logged, or refused with the kit's own code:
 // N013 (a Control the page lacks), N012 (a record that does not fit, or is outside the Control's declared range, the
 // run's own check; a wb-control phase that is not one), H011 (a target that cannot be written), N008, N010 and N017
@@ -8,11 +8,10 @@
 // and commits nothing; a `commit` (the default) also hands the session's onCommit what to write back. An argument's
 // previews are built at most once a frame, the latest of each target. The session's seams come in as functions; no DOM.
 //
-// A view's wb-control (the view contract, project/2026-11-29-view-contract-draft.md; issue 0LzVlH) reaches only its own
+// A wb-control (the view contract, project/2026-11-29-view-contract-draft.md; issue 0LzVlH) reaches only its own
 // part's Controls: the name must be one its part's UI declares, and a shared one (not keyed, no `to`) must have a wire
 // that carries it to that part. Which those are is the composed record's to say (`viewControls`, computed once by
 // kit/compose's view-controls.js), and this module looks the name up there (`reach`) and derives the answer from no wire and no UI. After the lookup it still requires the page to have the Control (`controls()`, built from the composed wires and the host's UI): a second gate, never a looser one.
-// A stage's (no `of` part) names a page Control, shared by name (the 2026-11-27 ruling).
 //
 // `judge` answers what `handle` would refuse, with no effect (issue wBZMvp): the render check asks it for every event
 // a view's markup can send. The two are built from the same pieces, in the same order (`controlEvent`, `thrown`,
@@ -24,14 +23,13 @@ import { RunError } from "../../run/index.js";
 
 /** @typedef {{ code: string, severity: "error" | "warning", message: string, fix?: string }} Refusal */
 
-/** The events a custom element stage may dispatch. */
+/** The events a custom element may dispatch to be checked here (a view's `wb-grip` is the session's own). */
 export const ELEMENT_EVENTS = Object.freeze(["wb-control", "wb-param", "wb-edit"]);
 
 /**
  * @typedef {{
- *   shown: () => string,
  *   controls: () => Array<{ name: string }>,
- *   reach?: (part: string, view?: string) => import("../../compose/view-controls.js").Reach | null,
+ *   reach: (part: string, view?: string) => import("../../compose/view-controls.js").Reach | null,
  *   control: (name: string, record: Record<string, unknown>, event: { phase?: "preview" | "commit", timeStamp?: number }) => Array<{ code: string, message: string }>,
  *   controlProblem?: (name: string, record: Record<string, unknown>, event: { phase?: "preview" | "commit" }) => Error | null,
  *   setParam: (part: string, name: string, value: any) => Array<{ code: string, message: string }>,
@@ -149,7 +147,7 @@ export function createElementEvents(s) {
    * @param {string} part @param {unknown} name @param {string} [view] @returns {{ control: string } | { refusal: Refusal }}
    */
   function viewControl(part, name, view) {
-    const reach = s.reach?.(part, view) ?? null;
+    const reach = s.reach(part, view);
     const sent = `a view of part ${part} sent a wb-control`;
     if (reach === null) {
       const lacks = view === undefined ? `the composed record lists no view of part ${part}` : `the composed record lists no view ${part}.view.${view}`;
@@ -166,16 +164,14 @@ export function createElementEvents(s) {
 
   /**
    * A wb-control's detail with its Control named as the page names it, or why it reaches no Control or carries no
-   * record: a view's own reach (`viewControl`, N013), a phase that is not one (N012), a Control the page lacks (N013),
+   * record: the view's own reach (`viewControl`, N013), a phase that is not one (N012), a Control the page lacks (N013),
    * a value that is no record (N012).
-   * @param {any} d @param {string} [of] @param {string} [view] @returns {{ d: any } | { refusals: Refusal[] }}
+   * @param {any} d @param {string} part @param {string} [view] @returns {{ d: any } | { refusals: Refusal[] }}
    */
-  function controlEvent(d, of, view) {
-    if (of !== undefined) {
-      const own = viewControl(of, d.control, view);
-      if ("refusal" in own) return { refusals: [own.refusal] };
-      d = { ...d, control: own.control };
-    }
+  function controlEvent(d, part, view) {
+    const own = viewControl(part, d.control, view);
+    if ("refusal" in own) return { refusals: [own.refusal] };
+    d = { ...d, control: own.control };
     if (!isPhase(d.phase)) return { refusals: [no("N012", `a custom element's wb-control ${JSON.stringify(d.control)} sent the phase ${JSON.stringify(d.phase)}, and a phase is "preview" or "commit" (the default), so it is not logged`)] };
     if (!s.controls().some((c) => c.name === d.control)) return { refusals: [no("N013", `a custom element's wb-control names the Control ${JSON.stringify(d.control)}, which the page lacks: its Controls are ${s.controls().map((c) => c.name).join(", ") || "none"}`)] };
     if (d.value === null || typeof d.value !== "object" || Array.isArray(d.value)) return { refusals: [no("N012", `a custom element's wb-control ${d.control} sent ${JSON.stringify(d.value)}, and a Control's value is its record (an object)`)] };
@@ -184,19 +180,18 @@ export function createElementEvents(s) {
 
   return {
     /**
-     * One event a custom element dispatched (its `type` and `detail`): the refusals, empty when it was taken. `of` is
-     * the part whose view sent it (the view contract); without it the event is the shown part's, as a stage's is. A
+     * One event a view's element dispatched (its `type` and `detail`): the refusals, empty when it was taken. `part` is
+     * the part whose view sent it (the view contract). A
      * view names a Control as its part's UI declares it, and reaches no other (`viewControl`, N013); `view` is its name.
      * A `time` in a wb-control's detail is the DOM time of the gesture that caused it, which the page stamps from; one that
      * is not a finite number is no time (a NaN stamp would stand before every later one), so it is stamped at receipt.
-     * @param {string} type @param {any} detail @param {string} [of] @param {string} [view] @returns {Refusal[]}
+     * @param {string} type @param {any} detail @param {string} part @param {string} [view] @returns {Refusal[]}
      */
-    handle(type, detail, of, view) {
+    handle(type, detail, part, view) {
       const d = detail ?? {};
       const phase = phaseOf(d.phase);
-      const part = of ?? s.shown();
       if (type === "wb-control") {
-        const event = controlEvent(d, of, view);
+        const event = controlEvent(d, part, view);
         if ("refusals" in event) return event.refusals;
         const c = event.d;
         try { return s.control(c.control, c.value, { phase, ...(Number.isFinite(c.time) ? { timeStamp: c.time } : {}) }).map((x) => no(x.code, x.message)); } catch (e) { return thrown(c.control, e); }
@@ -221,14 +216,13 @@ export function createElementEvents(s) {
      * committed, and no preview is left waiting. Empty when the host would take it. The same checks in the same order,
      * with the seams that say what logging would refuse (`controlProblem`, `paramProblem`) where `handle` logs. An
      * argument's commit is built (`built`), as `handle` builds it; its preview is not, as `handle` only queues it.
-     * @param {string} type @param {any} detail @param {string} [of] @param {string} [view] @returns {Refusal[]}
+     * @param {string} type @param {any} detail @param {string} part @param {string} [view] @returns {Refusal[]}
      */
-    judge(type, detail, of, view) {
+    judge(type, detail, part, view) {
       const d = detail ?? {};
       const phase = phaseOf(d.phase);
-      const part = of ?? s.shown();
       if (type === "wb-control") {
-        const event = controlEvent(d, of, view);
+        const event = controlEvent(d, part, view);
         if ("refusals" in event) return event.refusals;
         if (!s.controlProblem) throw new TypeError("judging a view's event needs the controlProblem seam: what control would throw");
         const e = s.controlProblem(event.d.control, event.d.value, { phase });

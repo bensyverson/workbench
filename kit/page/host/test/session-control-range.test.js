@@ -56,28 +56,25 @@ test("a view's wb-control inside the range is taken: exactly min, exactly max, a
   assert.deepEqual(b.log("control").map((e) => e.value.value), [0, 10, 2.5], "logged as sent");
 });
 
-test("the same check on a stage's wb-control, the form's and a device's path (session.control), and run.input", async () => {
+test("the same check on the form's and a device's path (session.control), and run.input", async () => {
   const b = await views();
-  assert.deepEqual(codes(b.session.element("wb-control", { control: "poke", value: { value: 99 } })), ["N012"], "a custom element stage");
   assert.deepEqual(codes(b.session.control("poke", { value: 99 })), ["N012"], "the generated form and the device adapters");
   assert.deepEqual(codes(b.session.control("poke", { value: 99 }, { timeStamp: 30, phase: "preview" })), ["N012"]);
   assert.throws(() => b.session.page.run.input({ kind: "control", part: "page", name: "poke", value: { value: 99 } }), (e) => e instanceof RunError && e.diagnostics[0].code === "N012");
   assert.throws(() => b.session.page.run.inputNow({ kind: "control", part: "page", name: "poke", value: { value: -1 } }), (e) => e instanceof RunError && e.diagnostics[0].code === "N012");
   assert.deepEqual(b.log("control"), []);
   // and each takes the boundary
-  assert.deepEqual(b.session.element("wb-control", { control: "poke", value: { value: 10 } }), []);
   assert.deepEqual(b.session.control("poke", { value: 0 }), []);
   b.session.page.run.input({ kind: "control", part: "page", name: "poke", value: { value: 10 } });
-  assert.equal(b.log("control").length, 3);
+  assert.equal(b.log("control").length, 2);
 });
 
-test("a wb-control whose phase is not one is N012 and logs nothing, from a view and from a stage; preview, commit and none are taken", async () => {
+test("a wb-control whose phase is not one is N012 and logs nothing, from a view; preview, commit and none are taken", async () => {
   const b = await views();
   for (const phase of ["nope", "cancel", "", null, 1, {}]) {
     const r = b.session.viewEvent("plot", "wb-control", { control: "poke", value: { value: 1 }, phase });
     assert.deepEqual(codes(r), ["N012"], JSON.stringify(phase));
     assert.match(r[0].message, /"preview"/);
-    assert.deepEqual(codes(b.session.element("wb-control", { control: "poke", value: { value: 1 }, phase })), ["N012"], `stage ${JSON.stringify(phase)}`);
   }
   assert.deepEqual(b.log("control"), []);
   assert.deepEqual(b.session.viewEvent("plot", "wb-control", { control: "poke", value: { value: 1 }, phase: "preview" }), []);

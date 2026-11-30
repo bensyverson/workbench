@@ -9,7 +9,7 @@ import { h, fill } from "./dom.js";
 import { createEditor, rebuildWith, rebaseDraft, diagnosticsAfter } from "./editor.js";
 import { codeView } from "./views.js";
 
-/** What the panel needs of a load: the host's Current, of which it sets `editor`, and on a remount `loaded`, `elements` and `session`. @typedef {{ loaded: import("./load.js").Loaded, session: any, elements: Map<string, any>, editor: ReturnType<typeof createEditor> | null }} EditorHolder */
+/** What the panel needs of a load: the host's Current, of which it sets `editor`, and on a remount `loaded` and `session`. @typedef {{ loaded: import("./load.js").Loaded, session: any, editor: ReturnType<typeof createEditor> | null }} EditorHolder */
 
 /**
  * @param {{
@@ -64,7 +64,6 @@ export function createEditorPanel(o) {
           o.listed("editor", [{ code: "LOAD", severity: "warning", message: `${why}: the page started a new run on the edited text` }]);
           c.session?.stop();
           c.loaded = next;
-          c.elements = new Map();
           await o.mount(next);
         },
         // the render check read the new text's records: the load lists its findings in place of the old text's

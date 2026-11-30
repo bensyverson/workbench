@@ -12,7 +12,7 @@ const dialect = defineDialect({
   slots: { v: { params: [], returns: "f64", space: "s" } }, state: { t: "f64", rows: list("str", 4) }, text: (s) => String(s.t),
 });
 const grammar = defineGrammar(dialect, { root: "p", constructs: { p: { opens: [], slots: {} } } });
-const ui = defineUI(grammar, { stage: { element: "optics-bench", module: "./optics-bench.js" }, actions: { save: { label: "Save", module: "./export.js", export: "save", gives: "file" }, again: { label: "Again", module: "./export.js", export: "again", gives: "edits" } } });
+const ui = defineUI(grammar, { views: { bench: { element: "optics-bench", module: "./optics-bench.js" } }, actions: { save: { label: "Save", module: "./export.js", export: "save", gives: "file" }, again: { label: "Again", module: "./export.js", export: "again", gives: "edits" } } });
 const MODULES = { "optics.dialect.js": { d: dialect }, "optics.grammar.js": { g: grammar }, "optics.ui.js": { u: ui } };
 const SRC = {
   "optics.dialect.js": `import { defineDialect } from "kit/define";\n`,

@@ -165,7 +165,7 @@ test("11. retired: inputs and emits are U001 with the new tips, controlName is g
   const inputs = refused({ inputs: { object: "Pad", buttons: {} } });
   assert.deepEqual(inputs.map((d) => d.code), ["U001"]);
   assert.match(inputs[0].tip, /controls/);
-  const emits = refused({ stage: { element: "synth-keys", module: "./synth-keys.js", emits: ["pick"] } });
+  const emits = refused({ views: { keys: { element: "synth-keys", module: "./synth-keys.js", emits: ["pick"] } } });
   assert.deepEqual(emits.map((d) => d.code), ["U001"]);
   assert.match(emits[0].tip, /wb-control/);
   assert.equal("controlName" in define, false);

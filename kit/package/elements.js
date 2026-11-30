@@ -1,4 +1,4 @@
-// The modules a UI names: every custom element on its stage, in its tiles and of its views carries a `module` path, which the
+// The modules a UI names: every custom element in its tiles and of its views carries a `module` path, which the
 // package's `modules` must list, no more and no fewer.
 
 import { diag } from "./codes.js";
@@ -49,7 +49,7 @@ export function uiModules(ui, uiPath = "ui.js") {
     for (const k of Object.keys(o)) walk(o[k]);
   };
   const u = /** @type {Record<string, unknown> | null} */ (ui);
-  if (u) for (const k of ["stage", "tiles", "views"]) walk(u[k]);
+  if (u) for (const k of ["tiles", "views"]) walk(u[k]);
   // a view's render file is trusted code the host imports, as an element's module is (kit/view)
   for (const v of Object.values(/** @type {Record<string, any>} */ (u?.views ?? {}))) if (typeof v?.render === "string") found.add(uiModulePath(uiPath, v.render) ?? v.render);
   // an action's module is trusted code the host imports, as an element's is (declared Controls, 2026-11-27)

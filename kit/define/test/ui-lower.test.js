@@ -2,7 +2,8 @@
 // The UI value's lower(record): every UI lambda lowered through kit/lower against one Program, in an implied pure
 // space, with `s` the Dialect's state Type, `$` what environment(program) gives the params, a column's `row` the item
 // Type of its table's list, and each key's result Type (leaf mkPzcU; project/2026-11-25-defineui-build-plan.md).
-// The particles and maze packages' passing fixtures (scripts/ui-trial/fixtures/valid) are lowered as they are.
+// The particles and maze packages' passing UIs (scripts/pkg-trial/fixtures/valid/particles, and the maze's in
+// scripts/ui-trial/fixtures/valid) are lowered as they are.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -12,6 +13,7 @@ import { defineDialect, defineGrammar, defineUI, run, exact, scalar, vector, enu
 const KIT_DEFINE = new URL("../index.js", import.meta.url).href;
 const ROOT = new URL("../../../", import.meta.url);
 const FIXTURES = new URL("scripts/ui-trial/fixtures/valid/", ROOT).href;
+const PARTICLES = new URL("scripts/pkg-trial/fixtures/valid/particles/", ROOT).href;
 /** The fixtures import their package's grammar as a sibling: point each at its package. */
 const GRAMMARS = {
   "./particles.grammar.js": new URL("scripts/particles/reference/particles.grammar.js", ROOT).href,
@@ -20,7 +22,7 @@ const GRAMMARS = {
 registerHooks({
   resolve(specifier, context, next) {
     if (specifier === "kit/define") return { url: KIT_DEFINE, format: "module", shortCircuit: true };
-    if (context.parentURL?.startsWith(FIXTURES) && Object.hasOwn(GRAMMARS, specifier)) return { url: GRAMMARS[specifier], format: "module", shortCircuit: true };
+    if ([FIXTURES, PARTICLES].some((dir) => context.parentURL?.startsWith(dir)) && Object.hasOwn(GRAMMARS, specifier)) return { url: GRAMMARS[specifier], format: "module", shortCircuit: true };
     return next(specifier, context);
   },
 });
@@ -212,7 +214,7 @@ test("UI lambdas run in an implied pure space: an effect is L004", () => {
 });
 
 test("the particles fixture lowers clean against a particles Program", async () => {
-  const { particlesUI } = await import(new URL("particles.ui.js", FIXTURES).href);
+  const { particlesUI } = await import(new URL("particles.ui.js", PARTICLES).href);
   const { particles } = await import(GRAMMARS["./particles.grammar.js"]);
   const { record, diagnostics } = run(($) => particles("f")
     .param("rate", { value: 60, min: 0, max: 400 })

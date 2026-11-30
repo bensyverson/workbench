@@ -52,7 +52,7 @@ export const DEFINE_CODES = Object.freeze({
  * tile that showed one of the Dialect's outputs), which went when a package's picture became a view (2026-11-29).
  */
 export const UI_CODES = Object.freeze({
-  U001: "An unknown key (with a did-you-mean), or a required key missing; a `state` key, which belongs to defineDialect; `inputs`, whose tip says to declare controls, and `emits`, whose tip says to dispatch wb-control; a stage's `draw` or `pointer`, whose tip says to declare a view",
+  U001: "An unknown key (with a did-you-mean), or a required key missing; a `state` key, which belongs to defineDialect; `inputs`, whose tip says to declare controls, and `emits`, whose tip says to dispatch wb-control; `stage`, whose tip writes its element as a view",
   U002: "A component kind that does not exist (`view` among them: its tip says to declare a view)",
   U003: "A place or annotate that names no view or tile (`pad` suggests `controls`), or tiles placed in a cycle",
   U004: "A place without exactly one direction, or a bad size",
@@ -123,7 +123,7 @@ export function dialectError(who, code, message, o, args) {
 
 /**
  * The view contract's codes (project/2026-11-29-view-contract-draft.md), in a table of their own while the contract is
- * a prototype beside the stage and the tiles: U021 and U022 are defineUI's, U023 is found when the UI is lowered
+ * a prototype beside the tiles: U021 and U022 are defineUI's, U023 is found when the UI is lowered
  * against one Program.
  */
 export const UI_VIEW_CODES = Object.freeze({

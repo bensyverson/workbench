@@ -67,7 +67,7 @@ function events(table, controls = ["depth", "a.cutoff"]) {
   const logged = [];
   const never = (what) => () => { throw new Error(`${what} was asked`); };
   const e = createElementEvents({
-    shown: () => "", controls: () => controls.map((name) => ({ name })),
+    controls: () => controls.map((name) => ({ name })),
     reach: (part, view) => table[`${part}.view.${view ?? "face"}`] ?? null,
     control: (name, record) => { logged.push([name, record]); return []; },
     setParam: never("setParam"), writeProblem: never("writeProblem"), declares: never("declares"), build: never("build"), logRebuild: never("logRebuild"), commit: never("commit"), refused: never("refused"),

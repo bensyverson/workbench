@@ -113,21 +113,12 @@ test("the retired picture seam is one D025 at the port's seam in each spelling a
   assert.deepEqual(dialect((d) => { d.ports.out.a = { seam: "Draw<8>@roll" }; d.ports.out.b = { seam: "Draw<9>@roll" }; d.colors = 5; d.images = null; }), ["D001 colors", "D001 images", "D025 ports.out.a.seam", "D025 ports.out.b.seam"]);
 });
 
-test("a UI over that Dialect: views named stage, pointer and draw build; stage: { draw } is one U001 beside anything, and what was beside it is judged once draw is gone", () => {
+test("a UI over that Dialect: views named stage, pointer and draw build; the stage key is one U001 whatever it holds, and what is beside it is still judged", () => {
   const el = { element: "seq-roll", module: "./seq-roll.js" };
   const ui = (decl) => refused(() => defineUI(seq(), decl));
   assert.deepEqual(ui({ views: { stage: { render: "./stage.js", frame: "roll" }, pointer: { render: "./pointer.js" }, draw: { render: "./draw.js", frame: "Draw" } } }), []);
-  for (const beside of [{}, el, { element: "roll" }, { module: "./x.js" }, { zoom: 2, emits: [] }]) assert.deepEqual(ui({ stage: { draw: "draw", ...beside } }), ["U001 stage.draw"], JSON.stringify(beside));
-  assert.deepEqual(ui({ stage: { draw: "draw", ...el, pointer: "hit" } }), ["U001 stage.draw", "U001 stage.pointer"]);
-  assert.deepEqual(ui({ stage: { ...el, pointer: "hit" } }), ["U001 stage.pointer"]);
-  // with draw removed, the element beside it is checked as any stage's
-  assert.deepEqual(ui({ stage: { element: "roll" } }), ["U008 stage.element", "U008 stage.element"]);
-  assert.deepEqual(ui({ stage: { module: "./x.js" } }), ["U001 stage", "U008 stage.module"]);
-  assert.deepEqual(ui({ stage: { zoom: 2 } }), ["U001 stage.zoom", "U001 stage"]);
-  // the stage that is left: kept on the UI as given, frozen; none is no key (the deleted ui-draw-stage.test.js pinned this)
-  const built = defineUI(seq(), { stage: el });
-  assert.deepEqual(built.stage, el);
-  assert.ok(Object.isFrozen(built.stage));
+  for (const held of [el, {}, { draw: "draw" }, { draw: "draw", ...el, pointer: "hit" }, { element: "roll" }, { module: "./x.js" }, { zoom: 2, emits: [] }]) assert.deepEqual(ui({ stage: held }), ["U001 stage"], JSON.stringify(held));
+  assert.deepEqual(ui({ stage: el, zoom: 2 }), ["U001 stage", "U001 zoom"]);
   assert.ok(!("stage" in defineUI(seq(), {})));
 });
 

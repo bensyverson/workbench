@@ -2,7 +2,7 @@
 // declares the Control (N013), the record fits its seam (N012), and it is inside what the Control declares beyond the
 // seam, which a seam cannot say: a number's min and max, a text's length in code points (N012; the view contract
 // draft's seam rule 3). Every sender's record passes here, since the log is the only way in: an on-screen form, a
-// view's or a stage's wb-control, a key, a device adapter, run.input, and a log handed to createRun. A record outside
+// view's wb-control, a key, a device adapter, run.input, and a log handed to createRun. A record outside
 // is refused, never clamped: it is the sender's claim, and a log holds only what was sent.
 
 import { parseSeam, valueProblem } from "../seam/index.js";

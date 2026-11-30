@@ -5,7 +5,6 @@ import { h, fill } from "./dom.js";
 import { loadWorkbench, loadPreset, loadPackagesOnly, hostDiagnostic, elementModuleUrl, runLoadedTests, packagesWithTests, reloadText } from "./load.js";
 import { createSession } from "./session.js";
 import { createEditorPanel } from "./editor-panel.js";
-import { ELEMENT_EVENTS } from "./element-events.js";
 import { createInputDevices } from "./input-devices.js";
 import { dataFileOf } from "./pick-data.js";
 import { parseQuery, importedPackages, fetchPackage, fetchGlue, groupUpload, packageFromBundle, contentOf, glueOf } from "./sources.js";
@@ -17,7 +16,7 @@ import { timeLabel } from "./status-time.js";
 const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
 const PANEL_MS = 100;
 
-/** @typedef {{ loaded: import("./load.js").Loaded, session: ReturnType<typeof createSession> | null, elements: Map<string, any>, editor: import("./editor-panel.js").EditorHolder["editor"], devices: ReturnType<typeof createInputDevices> | null, views: ReturnType<typeof createViewStage> | null }} Current */
+/** @typedef {{ loaded: import("./load.js").Loaded, session: ReturnType<typeof createSession> | null, editor: import("./editor-panel.js").EditorHolder["editor"], devices: ReturnType<typeof createInputDevices> | null, views: ReturnType<typeof createViewStage> | null }} Current */
 
 /**
  * @param {{ importModule: (url: string) => Promise<any> }} host  `import(url)`, which the kit's modules may not hold
@@ -65,7 +64,7 @@ export function start({ importModule }) {
     if (!loaded) return;
     current?.devices?.stop();
     current?.views?.destroy();
-    current = { loaded, session: null, elements: new Map(), editor: null, devices: null, views: null };
+    current = { loaded, session: null, editor: null, devices: null, views: null };
     $("code-name").textContent = loaded.sourceName || "no glue";
     editorPanel.build(current);
     fillPresets(loaded);
@@ -281,45 +280,19 @@ export function start({ importModule }) {
   function withPart(x, part) { x.part = part; if (x.items) x.items.forEach((/** @type {any} */ i) => withPart(i, part)); return x; }
 
   /**
-   * The shown part when the composition has no layout of views: the UI's custom element stage when its module loaded,
-   * else its Dialect's text(state).
+   * The shown part when the composition has no layout of views: its Dialect's text(state).
    * @param {Current} c @param {import("./session.js").Snapshot} snap
    */
   function shownPart(c, snap) {
     const box = $("textstage");
+    // a layout of views is what the page shows in the text's place
+    box.hidden = !!c.loaded.composed.layout;
+    if (box.hidden) return;
     const name = c.loaded.composed.show;
     const part = snap.parts.find((p) => p.part === name);
+    if (!part?.state) return;
     const dialect = c.loaded.composed.parts.find((/** @type {any} */ q) => q.name === name)?.dialect;
     const pkg = c.loaded.packages.find((q) => q.name === dialect);
-    const stage = pkg?.loaded.ui?.stage;
-    // a layout of views is what the page shows in the text's place, unless the part also keeps a custom element stage
-    box.hidden = !!c.loaded.composed.layout && !stage?.element;
-    if (box.hidden) return;
-    if (!part?.state) return;
-    if (stage?.element) {
-      let el = c.elements.get(stage.element);
-      if (el === undefined) {
-        c.elements.set(stage.element, null);
-        const { url, diagnostics } = pkg ? elementModuleUrl(pkg, String(stage.module)) : { url: null, diagnostics: [] };
-        for (const d of diagnostics) problem(`${d.code}: ${d.message}`);
-        // the session this element was made for: after a remount or a reload its events reach nothing
-        const owner = c.session;
-        (url ? importModule(url).then(() => {
-          if (customElements.get(stage.element)) {
-            const made = document.createElement(stage.element);
-            // its wb-control, wb-param and wb-edit, checked against the declarations: logged, or listed with the kit's code
-            for (const type of ELEMENT_EVENTS) made.addEventListener(type, (/** @type {CustomEvent} */ ev) => { if (current === c && c.session === owner && owner) listed("stage", owner.element(type, ev.detail)); });
-            c.elements.set(stage.element, made);
-          } else problem(`${stage.module} did not define <${stage.element}>`); }).catch((e) => problem(`${stage.module} did not load: ${e.message}`)) : Promise.resolve(problem(`no module ${stage.module} in package ${dialect}`)));
-      }
-      el = c.elements.get(stage.element);
-      if (el) {
-        // a throw here propagates to the session, which says it once while it repeats
-        el.state = part.state; el.params = part.params; el.text = pkg?.loaded.dialect.text(part.state);
-        if (el.parentElement !== box) fill(box, el);
-        return;
-      }
-    }
     try { fill(box, h("pre", { class: "textview" }, pkg?.loaded.dialect.text(part.state))); } catch (e) { fill(box, h("pre", { class: "bad" }, `the text view threw: ${e instanceof Error ? e.message : e}`)); }
   }
 

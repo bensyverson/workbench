@@ -21,7 +21,7 @@ const REFS = {
 };
 
 /** Point-in-time records, and the trial harnesses the plan froze (each README.md top block): never rewritten, so never counted. */
-const RECORD = /^(project\/|scripts\/[^/]+\/(runs|massaged)\/|scripts\/picture-path\/|scripts\/(draw-trial|m4-trial)\/|scripts\/lens-trial\/fixtures\/leg\/|scripts\/m0-probe[^/]*\/|node_modules\/|kit\/vendor\/|\.git\/|\.jobs\/|local\/)/;
+const RECORD = /^(project\/|scripts\/[^/]+\/(runs|massaged)\/|scripts\/picture-path\/|scripts\/(draw-trial|m4-trial|ui-trial|controls-dogfood)\/|scripts\/lens-trial\/fixtures\/leg\/|scripts\/m0-probe[^/]*\/|node_modules\/|kit\/vendor\/|\.git\/|\.jobs\/|local\/)/;
 /** Folders that use the same words for their own things (DMG's draw slot, a random draw, the IR's place, the CPU tier's profile): read 2026-11-29. */
 const UNRELATED = /^(kit\/dialects\/(dmg|data)\/|kit\/(lower|emit|interp|ir|parse|debugger)\/|scripts\/(dmg-[^/]+|um-survey|particles|define-trial|api-pilot|h3-[^/]+)\/)/;
 const TEXT = /\.(js|ts|md|html|css|json)$/;

@@ -357,9 +357,7 @@ export type GrammarBuilder = ((...args: unknown[]) => any) & { dialect: Dialect;
 
 /** The UI declaration `defineUI` takes: what is left after the generated views. The run's state is not here; the Dialect declares it. A value is a path into the Dialect's state ("bounds.width") or a lambda `(s, $) => …` (a table column's: `(row, s, $) => …`). */
 export interface UIDef {
-  /** What draws the stage: a custom element, `{ element: "<pkg>-<name>", module: "./<file>.js" }`; none is the text view. */
-  stage?: Record<string, unknown>;
-  /** The package's web views, by name: `{ element: "<pkg>-<tag>", module: "./<file>.js", label?, frame?, reads? }`. A view's element is handed one `snapshot` whenever the shown instant changes; `reads` are lambdas `(s, $) => <value>` whose values it carries. */
+  /** The package's web views, by name (none: the package is shown by its Dialect's `text`): `{ element: "<pkg>-<tag>", module: "./<file>.js", label?, frame?, reads? }`. A view's element is handed one `snapshot` whenever the shown instant changes; `reads` are lambdas `(s, $) => <value>` whose values it carries. */
   views?: Record<string, Record<string, unknown>>;
   /** Where the views go when the package is shown alone: `tabs(...)`, `split(direction, fractions, ...)` or `stack(...)` over the views' names and the generated views' (`GENERATED_VIEWS`). */
   layout?: unknown;
@@ -402,7 +400,6 @@ export interface UI {
   readonly package: string;
   readonly builder: GrammarBuilder;
   readonly dialect: Dialect;
-  readonly stage?: Readonly<Record<string, unknown>>;
   /** The declared views, by name (none: `{}`), each `{ element, module, label?, frame?, reads? }`. */
   readonly views: Readonly<Record<string, Readonly<Record<string, any>>>>;
   /** The declared layout, as `tabs`, `split` or `stack` made it (or one view's name); absent when the UI declares none. */

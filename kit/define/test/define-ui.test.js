@@ -56,7 +56,7 @@ test("every U code is documented in UI_CODES, U006 is retired, and each is exerc
 
 test("a valid UI is frozen, remembers its package, and U-less", () => {
   const ui = defineUI(orbits, {
-    stage: { element: "orbits-sky", module: "./orbits-sky.js" },
+    views: { sky: { element: "orbits-sky", module: "./orbits-sky.js" } },
     tiles: {
       bodies: { title: "Bodies", place: { splitLeft: "stage", size: 0.25 }, body: [
         { kind: "stat", label: "n", value: (s) => s.bodies.length, max: "t", badIf: (s) => Math.abs(s.t) > 1 },
@@ -176,21 +176,21 @@ test("U007: a lambda is checked against the Dialect's state and globals", () => 
 });
 
 test("U008: a custom element's tag, module and definition; the module checks need moduleText", () => {
-  const stage = (/** @type {Record<string, unknown>} */ o) => ({ stage: { element: "orbits-sky", module: "./orbits-sky.js", ...o } });
+  const sky = (/** @type {Record<string, unknown>} */ o) => ({ views: { sky: { element: "orbits-sky", module: "./orbits-sky.js", ...o } } });
   const text = (/** @type {string} */ t) => ({ moduleText: () => t });
   const defines = 'customElements.define("orbits-sky", class extends HTMLElement {});';
-  assert.deepEqual(codes(stage({}), text(defines)), []);
-  assert.deepEqual(codes(stage({ element: "pt-sky" }), text(defines)), ["U008"], "no package prefix");
-  assert.deepEqual(codes(stage({ element: "orbits-Sky" }), text(defines)), ["U008"]);
-  assert.deepEqual(codes({ stage: { element: "orbits-sky" } }, text(defines)), ["U008"], "no module");
-  assert.deepEqual(codes(stage({ module: "https://cdn.example/x.js" }), text(defines)), ["U008"], "not a package file");
-  assert.deepEqual(codes(stage({ module: "../x.js" }), text(defines)), ["U008"]);
-  assert.deepEqual(codes(stage({}), text("export const x = 1;")), ["U008"], "does not define the tag");
-  assert.deepEqual(codes(stage({}), text('// customElements.define("orbits-sky", X)')), ["U008"], "not in a comment");
-  assert.deepEqual(codes(stage({}), { moduleText: () => null }), ["U008"], "not a readable file");
-  assert.deepEqual(codes(stage({})), [], "without moduleText the file checks are skipped");
-  assert.deepEqual(codes(stage({ element: "pt-sky" })), ["U008"], "but the tag is still checked");
-  assert.deepEqual(codes({ stage: { module: "./x.js" } }), ["U001", "U008"], "a module alone: the element is missing, and the module has none");
+  assert.deepEqual(codes(sky({}), text(defines)), []);
+  assert.deepEqual(codes(sky({ element: "pt-sky" }), text(defines)), ["U008"], "no package prefix");
+  assert.deepEqual(codes(sky({ element: "orbits-Sky" }), text(defines)), ["U008"]);
+  assert.deepEqual(codes({ views: { sky: { element: "orbits-sky" } } }, text(defines)), ["U008"], "no module");
+  assert.deepEqual(codes(sky({ module: "https://cdn.example/x.js" }), text(defines)), ["U008"], "not a package file");
+  assert.deepEqual(codes(sky({ module: "../x.js" }), text(defines)), ["U008"]);
+  assert.deepEqual(codes(sky({}), text("export const x = 1;")), ["U008"], "does not define the tag");
+  assert.deepEqual(codes(sky({}), text('// customElements.define("orbits-sky", X)')), ["U008"], "not in a comment");
+  assert.deepEqual(codes(sky({}), { moduleText: () => null }), ["U008"], "not a readable file");
+  assert.deepEqual(codes(sky({})), [], "without moduleText the file checks are skipped");
+  assert.deepEqual(codes(sky({ element: "pt-sky" })), ["U008"], "but the tag is still checked");
+  assert.deepEqual(codes({ views: { sky: { module: "./x.js" } } }), ["U008"], "a module alone: the module has no element");
   const twice = tile({ kind: "stat", label: "a", value: "t", element: "orbits-s", module: "./s.js" }, { kind: "stat", label: "b", value: "t", element: "orbits-s", module: "./s.js" });
   assert.deepEqual(codes(twice, { moduleText: () => 'customElements.define("orbits-s", class extends HTMLElement {});' }), ["U008"], "one tag used twice");
 });
@@ -198,9 +198,9 @@ test("U008: a custom element's tag, module and definition; the module checks nee
 // U009 and U010 retired (2026-11-27, declared Controls): `emits` and `inputs` are now unknown keys, U001, whose tips say
 // what replaced them. These two tests replace the U009 and U010 tests, whose cases no longer exist.
 test("emits, U009 once, is U001 saying a custom element dispatches wb-control", () => {
-  const stage = (/** @type {unknown} */ emits) => ({ stage: { element: "orbits-sky", module: "./orbits-sky.js", emits } });
-  assert.deepEqual(codes(stage(["pick"])), ["U001"]);
-  assert.match(refused(stage(["pick"]))[0].tip, /wb-control/);
+  const sky = (/** @type {unknown} */ emits) => ({ views: { sky: { element: "orbits-sky", module: "./orbits-sky.js", emits } } });
+  assert.deepEqual(codes(sky(["pick"])), ["U001"]);
+  assert.match(refused(sky(["pick"]))[0].tip, /wb-control/);
   assert.deepEqual(codes(stat({ emits: ["pick"] })), ["U001"]);
 });
 

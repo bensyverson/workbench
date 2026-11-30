@@ -43,33 +43,34 @@ test("a Grip whose argument in the loaded text is not a literal is disabled in i
   s.stop();
 });
 
-// session-stage.test.js held a custom element stage's wb-param and wb-edit through `session.element`, where no part is
-// named and the shown one is meant; what is left tests them from a view (a part named) and a stage's wb-control only.
-// A custom element stage is kept until its own leaf, so this path is too. On the lens bench, shown alone.
-test("a custom element stage's wb-param and wb-edit are the shown part's: a preview is logged, a commit goes to onCommit, and each refusal has the kit's code", async () => {
+// An element's events have one route, a view's (`viewEvent`, for the view's own part). The session's other route, for
+// a UI's custom element `stage` with the shown part meant, went with the key (leaf RpiwS4); this case, the last one
+// session-stage.test.js left, now asks the same of a view's events. On the lens bench, shown alone.
+test("a view's wb-param and wb-edit are the one route: a preview is logged, a commit goes to onCommit, each refusal has the kit's code, and there is no second route", async () => {
   const loaded = await loadPreset({ packages: { lens: lensPackage() }, package: "lens", example: "examples/bench.js" }, env);
   const f = frames();
   const commits = [];
   const s = createSession(loaded, { requestFrame: f.requestFrame, onCommit: (c) => commits.push(c) });
   s.start(); play(f, 32);
+  assert.equal("element" in s, false, "the session takes an element's events through viewEvent alone");
   const logged = (kind) => s.page.run.log.inputs.filter((e) => e.kind === kind);
-  assert.deepEqual(s.element("wb-param", { param: "focus", value: 7, phase: "preview" }), []);
-  assert.deepEqual(logged("param").map((e) => [e.part, e.name, e.value]), [["bench", "focus", 7]], "a preview is a logged param input of the shown part");
+  assert.deepEqual(s.viewEvent("bench", "wb-param", { param: "focus", value: 7, phase: "preview" }), []);
+  assert.deepEqual(logged("param").map((e) => [e.part, e.name, e.value]), [["bench", "focus", 7]], "a preview is a logged param input of the view's part");
   assert.deepEqual(commits, [], "a preview commits nothing");
-  assert.deepEqual(s.element("wb-param", { param: "focus", value: 8, phase: "commit" }), []);
+  assert.deepEqual(s.viewEvent("bench", "wb-param", { param: "focus", value: 8, phase: "commit" }), []);
   assert.deepEqual(commits.at(-1), { part: "bench", to: "param.focus", value: 8 });
-  assert.deepEqual(s.element("wb-param", { param: "blur", value: 1 }).map((d) => d.code), ["H011"], "a param the Program does not declare");
-  assert.deepEqual(s.element("wb-param", { param: "focus", value: 99 }).map((d) => d.code), ["N008"], "a value outside the declaration is the run's refusal");
+  assert.deepEqual(s.viewEvent("bench", "wb-param", { param: "blur", value: 1 }).map((d) => d.code), ["H011"], "a param the Program does not declare");
+  assert.deepEqual(s.viewEvent("bench", "wb-param", { param: "focus", value: 99 }).map((d) => d.code), ["N008"], "a value outside the declaration is the run's refusal");
   const n = logged("rebuild").length;
-  assert.deepEqual(s.element("wb-edit", { to: "arg.bench.lens#1:0.radius", value: 30, phase: "preview" }), []);
+  assert.deepEqual(s.viewEvent("bench", "wb-edit", { to: "arg.bench.lens#1:0.radius", value: 30, phase: "preview" }), []);
   play(f, 64, 48);
   assert.equal(logged("rebuild").length, n + 1, "the preview is one logged rebuild");
   assert.equal(logged("rebuild").at(-1).record.lens[1].radius, 30);
-  assert.deepEqual(s.element("wb-edit", { to: "arg.bench.lens#1:0.radius", value: 31, phase: "commit" }), []);
+  assert.deepEqual(s.viewEvent("bench", "wb-edit", { to: "arg.bench.lens#1:0.radius", value: 31, phase: "commit" }), []);
   assert.deepEqual(commits.at(-1), { part: "bench", to: "arg.bench.lens#1:0.radius", value: 31 });
-  assert.deepEqual(s.element("wb-edit", { to: "arg.bench.lens#7:0.radius", value: 3 }).map((d) => d.code), ["H011"], "no call is at that address");
-  assert.deepEqual(s.element("wb-edit", { to: "lens.radius", value: 3 }).map((d) => d.code), ["H011"], "not a target");
-  assert.deepEqual(s.element("wb-edit", { to: "arg.bench.lens#1:0.radius", value: 400, phase: "commit" }).map((d) => d.code), ["H012"], "a value the Grammar refuses does not build");
+  assert.deepEqual(s.viewEvent("bench", "wb-edit", { to: "arg.bench.lens#7:0.radius", value: 3 }).map((d) => d.code), ["H011"], "no call is at that address");
+  assert.deepEqual(s.viewEvent("bench", "wb-edit", { to: "lens.radius", value: 3 }).map((d) => d.code), ["H011"], "not a target");
+  assert.deepEqual(s.viewEvent("bench", "wb-edit", { to: "arg.bench.lens#1:0.radius", value: 400, phase: "commit" }).map((d) => d.code), ["H012"], "a value the Grammar refuses does not build");
   s.stop();
 });
 

@@ -17,7 +17,7 @@ export const VIEWS = ["stage", "text", "params", "traces", "controls", "events",
 export const ANNOTATABLE = ["traces", "params"];
 export const DIRECTIONS = ["splitRight", "splitLeft", "splitAbove", "splitBelow", "tabWith"];
 export const TONES = ["good", "warn", "bad", "dim"];
-const TOP = ["stage", "views", "layout", "controls", "grips", "actions", "tiles", "annotate"];
+const TOP = ["views", "layout", "controls", "grips", "actions", "tiles", "annotate"];
 /** A view's keys: its render file or its custom element, then what a tab shows, the Dialect frame it draws in, how it takes its cell, and its reads. */
 const VIEW_KEYS = ["render", "element", "module", "label", "frame", "fit", "reads"];
 const ELEMENT_KEYS = ["element", "module"];
@@ -84,6 +84,19 @@ function str(/** @type {unknown} */ v) {
 }
 
 /**
+ * What to write in place of the `stage` key: the same element as a view, in the author's own words where it gave them.
+ * A stage that named one of the Dialect's outputs (records still show it) had no element, so it gets a render file.
+ * @param {unknown} held  what the key held
+ */
+function stageTip(held) {
+  const o = isObj(held) ? held : {};
+  if ("draw" in o) return `write ${VIEW_TIP}, a package file that exports render(snapshot)`;
+  const element = typeof o.element === "string" ? str(o.element) : '"<package>-<tag>"';
+  const module = typeof o.module === "string" ? str(o.module) : '"./<file>.js"';
+  return `write views: { <view>: { element: ${element}, module: ${module} } } in its place; the element is handed one \`snapshot\` property (snapshot.state and snapshot.params; it carries no text, so format that from the state), and its wb-control reaches only its own part's Controls, each by the name this UI declares it with`;
+}
+
+/**
  * @param {unknown} decl @param {Env} env @returns {Problem[]}
  */
 export function validate(decl, env) {
@@ -99,6 +112,7 @@ export function validate(decl, env) {
       if (allowed.includes(k)) continue;
       if (k === "state" && at.length === 0) { add("U001", [...at, k], "defineUI's declaration has no key 'state': the run's state is declared in the Dialect", "declare it in defineDialect({ ..., state: { score: \"f64\", ... } }), and read it here by path or lambda"); continue; }
       if (k === "inputs" && at.length === 0) { add("U001", [...at, k], "defineUI's declaration has no key 'inputs': a package declares Controls, each named by the Event input it plays", 'write controls: { <input>: { kind: "buttons", buttons: ["<button>", …] } }'); continue; }
+      if (k === "stage" && at.length === 0) { add("U001", [...at, k], "defineUI's declaration has no key 'stage': a package shows its own element as a view", stageTip(o[k])); continue; }
       if (k === "emits") { add("U001", [...at, k], `${what} has no key 'emits': a custom element dispatches wb-control, wb-param or wb-edit, which the host checks against the declarations`, "remove emits, and dispatch wb-control ({ control, value }), wb-param or wb-edit from the element"); continue; }
       const mean = didYouMean(k, allowed);
       const m = mean.match(/'(.+)'/);
@@ -108,7 +122,7 @@ export function validate(decl, env) {
     for (const k of required) if (!(k in o) && !meant.has(k)) add("U001", at, `${what} needs '${k}'`, `add ${k}: …`);
   }
 
-  if (!isObj(decl)) { add("U001", [], "defineUI's second argument is not an object", "pass { stage?, views?, layout?, controls?, grips?, actions?, tiles?, annotate? }"); return out; }
+  if (!isObj(decl)) { add("U001", [], "defineUI's second argument is not an object", "pass { views?, layout?, controls?, grips?, actions?, tiles?, annotate? }"); return out; }
   keys(decl, [], TOP, [], "defineUI's declaration");
 
   /** @type {Type | null} */
@@ -139,7 +153,7 @@ export function validate(decl, env) {
     }
   }
 
-  // custom elements, on the stage and on components
+  // custom elements, of views and on components
   /** @type {Map<string, string>} */
   const tags = new Map();
   function element(/** @type {Record<string, any>} */ o, /** @type {Array<string | number>} */ at) {
@@ -168,21 +182,7 @@ export function validate(decl, env) {
   /** The Event inputs, by name. */
   const events = Object.entries(env.inputs).filter(([, i]) => i.seam?.kind === "event").map(([n]) => n);
 
-  // stage
-  if ("stage" in decl) {
-    if (!isObj(decl.stage)) add("U012", ["stage"], "stage is not an object", 'write stage: { element: "<pkg>-<name>", module: "./<file>.js" }, or leave it out for the text view');
-    else {
-      // what frozen records still show: a stage that named one of the Dialect's outputs, and the pointer the kit mapped onto it
-      const { draw, pointer, ...stage } = decl.stage;
-      if ("draw" in decl.stage) add("U001", ["stage", "draw"], "stage has no key 'draw': a package's picture is a view, drawn by the package's own file", `write ${VIEW_TIP}, a package file that exports render(snapshot)`);
-      if ("pointer" in decl.stage) add("U001", ["stage", "pointer"], "stage has no key 'pointer': a view handles its own pointer", "remove pointer, and dispatch wb-control ({ control, value }) from the view's element");
-      if (!("draw" in decl.stage)) {
-        keys(stage, ["stage"], ELEMENT_KEYS, ["element"], "stage");
-        element(stage, ["stage"]);
-      }
-    }
-  }
-  // views: each a custom element (U008, as the stage's), with a label, a frame of the Dialect's and checked reads
+  // views: each a custom element (U008) or a render file, with a label, a frame of the Dialect's and checked reads
   const frames = env.frames ?? [];
   /** Each declared view's frame, by view name (null: it declares none). @type {Map<string, string | null>} */
   const viewFrames = new Map();

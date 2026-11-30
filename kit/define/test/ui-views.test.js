@@ -38,12 +38,11 @@ test("defineUI takes several views a package, each a custom element with an opti
   assert.deepEqual(defineUI(lens(), {}).views, {}, "a UI with no views has none, and is shown by its text");
 });
 
-test("a view's element follows the tag rule as today (U008), across views and the stage", () => {
+test("a view's element follows the tag rule as today (U008), across views", () => {
   assert.deepEqual(codes({ views: { bench: { ...bench, element: "bench" } } }), ["U008"], "no package prefix");
   assert.deepEqual(codes({ views: { bench: { element: "lens-bench" } } }), ["U008"], "no module");
   assert.deepEqual(codes({ views: { bench: { ...bench, module: "../other.js" } } }), ["U008"], "a module outside the package");
   assert.deepEqual(codes({ views: { bench, perf: { ...perf, element: "lens-bench" } } }), ["U008"], "one tag twice");
-  assert.deepEqual(codes({ stage: { element: "lens-bench", module: "./lens-bench.js" }, views: { bench } }), ["U008"], "the stage's tag again");
   const text = (/** @type {string} */ p) => (p === "./lens-bench.js" ? 'customElements.define("lens-other", class extends HTMLElement {});' : null);
   assert.deepEqual(codes({ views: { bench } }, lens(), { moduleText: text }), ["U008"], "a module that does not define the tag");
   assert.deepEqual(codes({ views: { perf } }, lens(), { moduleText: text }), ["U008"], "a module that is not a file");

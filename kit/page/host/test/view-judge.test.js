@@ -149,7 +149,7 @@ test("a select with multiple is also judged with nothing chosen: its value is th
 test("finding 3: an input bound to a param with options is held to them", () => {
   const params = { shade: { value: "a", options: ["a", "b"] }, steps: { value: 2, options: [1, 2, 4] } };
   const events = createElementEvents({
-    shown: () => "lens", controls: () => [], control: () => [], setParam: () => [], build: () => ({}), logRebuild: () => {}, commit: () => {}, refused: () => {},
+    controls: () => [], control: () => [], setParam: () => [], build: () => ({}), logRebuild: () => {}, commit: () => {}, refused: () => {},
     writeProblem: () => null,
     declares: (part, name) => Object.hasOwn(params, name),
     paramProblem: (part, name, value) => { const bad = misfit(value, params[name]); return bad ? { code: "N008", message: `${part}.$.${name} ${bad}` } : null; },
@@ -164,7 +164,7 @@ test("finding 3: an input bound to a param with options is held to them", () => 
   assert.match(check(`<input type="radio" value="zz" wb-param="shade"/>`)[0], /^W009 .*can send "zz"/);
   // a param that plays and cannot be written back refuses its commit and takes its preview: the judge says both, as the event does
   const stuck = createElementEvents({
-    shown: () => "lens", controls: () => [], control: () => [], setParam: () => [], build: () => ({}), logRebuild: () => {}, commit: () => {}, refused: () => {},
+    controls: () => [], control: () => [], setParam: () => [], build: () => ({}), logRebuild: () => {}, commit: () => {}, refused: () => {},
     writeProblem: (part, to) => (to === "param.shade" ? { code: "H011", message: "the param is declared in a loop" } : null),
     declares: (part, name) => Object.hasOwn(params, name),
     paramProblem: () => null,
@@ -177,7 +177,7 @@ test("finding 3: an input bound to a param with options is held to them", () => 
   assert.deepEqual(stuck.judge("wb-edit", { to: "param.shade", value: "b", phase: "preview" }, "lens"), []);
   assert.deepEqual(stuck.judge("wb-param", { param: "nope", value: "b" }, "lens").map((d) => d.code), ["H011"], "a param the Program does not declare");
   assert.deepEqual(stuck.judge("wb-param", { param: "shade", value: null }, "lens").map((d) => d.code), ["N008"], "no param value at all");
-  assert.throws(() => createElementEvents({ shown: () => "lens", controls: () => [], declares: () => true, writeProblem: () => null }).judge("wb-param", { param: "shade", value: "b" }, "lens"), /paramProblem/, "a judge with no seam to ask does not pass the event");
+  assert.throws(() => createElementEvents({ controls: () => [], declares: () => true, writeProblem: () => null }).judge("wb-param", { param: "shade", value: "b" }, "lens"), /paramProblem/, "a judge with no seam to ask does not pass the event");
   // a number param with options: a range input sends every step between its ends, and 3 is none of them
   assert.match(check(`<input type="range" min="1" max="4" wb-param="steps"/>`)[0], /^W009 .*<input type="range" wb-param="steps"> can send 3, which the host refuses: N008 .*takes one of 1, 2, 4, not 3$/);
   assert.match(check(`<input type="number" min="1" max="4" wb-param="steps"/>`)[0], /^W009 .*can send 1\.5/, "a number input takes whatever is typed");
@@ -416,7 +416,7 @@ test("a text put in force in place replaces the render check's diagnostics of th
 test("the judge asks about the phase the event has: a Control's commit is not judged as its preview, and an argument's preview is not built", () => {
   const asked = [], built = [];
   const seams = {
-    shown: () => "lens", controls: () => [{ name: "focus" }], declares: () => true, writeProblem: () => null, setParam: () => [], commit: () => {}, refused: () => {}, logRebuild: () => {},
+    reach: () => ({ focus: "focus" }), controls: () => [{ name: "focus" }], declares: () => true, writeProblem: () => null, setParam: () => [], commit: () => {}, refused: () => {}, logRebuild: () => {},
     // a Control whose commit the page refuses and whose preview it takes (one that writes back to an argument, on a page with no build)
     controlProblem: (name, record, event) => { asked.push(event.phase); return event.phase === "commit" ? new Error("H011 a commit no build can check") : null; },
     control: (name, record, event) => { if (event.phase === "commit") throw new Error("H011 a commit no build can check"); return []; },
@@ -426,17 +426,17 @@ test("the judge asks about the phase the event has: a Control's commit is not ju
   const events = createElementEvents(seams);
   for (const phase of ["commit", "preview", undefined]) {
     const detail = { control: "focus", value: { value: 1 }, ...(phase ? { phase } : {}) };
-    assert.deepEqual(events.judge("wb-control", detail).map((d) => d.code), events.handle("wb-control", detail).map((d) => d.code), `the judge answers as the event does: ${phase}`);
+    assert.deepEqual(events.judge("wb-control", detail, "lens").map((d) => d.code), events.handle("wb-control", detail, "lens").map((d) => d.code), `the judge answers as the event does: ${phase}`);
   }
   assert.deepEqual(asked, ["commit", "preview", "commit"], "no phase is a commit");
-  assert.deepEqual(events.judge("wb-control", { control: "focus", value: { value: 1 }, phase: "commit" }).map((d) => d.code), ["H011"]);
-  assert.deepEqual(events.judge("wb-control", { control: "focus", value: { value: 1 }, phase: "preview" }), []);
+  assert.deepEqual(events.judge("wb-control", { control: "focus", value: { value: 1 }, phase: "commit" }, "lens").map((d) => d.code), ["H011"]);
+  assert.deepEqual(events.judge("wb-control", { control: "focus", value: { value: 1 }, phase: "preview" }, "lens"), []);
   // an argument: its commit is built to be judged, as the event builds it; its preview is only queued, so it is not built
-  assert.deepEqual(events.judge("wb-edit", { to: "arg.lens.surface:0", value: "far", phase: "preview" }), []);
+  assert.deepEqual(events.judge("wb-edit", { to: "arg.lens.surface:0", value: "far", phase: "preview" }, "lens"), []);
   assert.deepEqual(built, [], "judging a preview builds nothing");
-  assert.deepEqual(events.handle("wb-edit", { to: "arg.lens.surface:0", value: "far", phase: "preview" }), [], "as the event takes it, and builds it only at the next frame");
+  assert.deepEqual(events.handle("wb-edit", { to: "arg.lens.surface:0", value: "far", phase: "preview" }, "lens"), [], "as the event takes it, and builds it only at the next frame");
   assert.deepEqual(built, []);
-  assert.deepEqual(events.judge("wb-edit", { to: "arg.lens.surface:0", value: "far", phase: "commit" }).map((d) => d.code), ["H012"]);
+  assert.deepEqual(events.judge("wb-edit", { to: "arg.lens.surface:0", value: "far", phase: "commit" }, "lens").map((d) => d.code), ["H012"]);
   assert.equal(built.length, 1);
 });
 

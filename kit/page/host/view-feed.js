@@ -7,7 +7,7 @@
 
 import { ELEMENT_EVENTS } from "./element-events.js";
 
-/** The events a view may dispatch: a custom element stage's three, and a Grip's drag. */
+/** The events a view may dispatch: element-events.js's three, and a Grip's drag. */
 export const VIEW_EVENTS = Object.freeze([...ELEMENT_EVENTS, "wb-grip"]);
 
 /** @typedef {import("../../compose/layout.js").ViewLeaf} ViewLeaf */

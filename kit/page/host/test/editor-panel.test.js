@@ -35,7 +35,7 @@ function panel() {
   const listed = [];
   const p = createEditorPanel({ box: () => box, listed: (source, ds) => listed.push([source, ...ds]), reload: async () => { throw new Error("not built here"); }, mount: async () => {} });
   /** @param {string} source */
-  const holder = (source) => ({ loaded: { program: {}, source, sourceName: "x.js" }, session: null, elements: new Map(), editor: null });
+  const holder = (source) => ({ loaded: { program: {}, source, sourceName: "x.js" }, session: null, editor: null });
   const area = () => all(box).find((n) => n.tag === "textarea");
   const note = () => all(box).find((n) => n.tag === "span" && n.attrs.class === "dim");
   return { p, box, listed, holder, area, note };

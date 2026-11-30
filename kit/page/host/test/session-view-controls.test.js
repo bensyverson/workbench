@@ -2,7 +2,7 @@
 // Which Controls a view's wb-control reaches (issue 0LzVlH, from reviewer-view-97's probe P4): only the ones its own
 // part's UI declares, and a shared one only when a wire carries it to that part. The serve-beyond case is an FM synth
 // voice played twice (voice-fixture.js): each face's knob reaches its own voice. What does not change: the generated
-// controls view, a device and a custom element stage reach a shared Control by its name (the 2026-11-27 ruling).
+// controls view and a device reach a shared Control by its name (the 2026-11-27 ruling).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -91,16 +91,14 @@ test("a shared Control its part declares and no wire takes at all is refused fro
   assert.match(no[0].message, /no wire carries/);
 });
 
-test("unchanged: the generated controls view and a custom element stage reach a shared Control by its name", async () => {
+test("unchanged: the generated controls view reaches a shared Control by its name, whichever part is wired", async () => {
   const b = await duo();
-  // the form's path (session.control) and the stage's (session.element, no `of` part)
-  assert.deepEqual(b.session.control("depth", { value: 2 }), []);
-  assert.deepEqual(b.session.element("wb-control", { control: "depth", value: { value: 5 } }), []);
-  assert.deepEqual(b.session.element("wb-control", { control: "b.cutoff", value: { value: 600 } }), [], "the stage names a Control by its page name, as before");
+  assert.deepEqual(b.session.control("depth", { value: 5 }), []);
+  assert.deepEqual(b.session.control("b.cutoff", { value: 600 }), [], "the form names a Control by its page name");
   b.run();
   assert.equal(state(b, "a").depth, 5);
   assert.equal(b.session.page.run.params("b").cutoff, 600);
-  assert.deepEqual(b.session.element("wb-control", { control: "volume", value: { value: 1 } }).map((d) => d.code), ["N013"]);
+  assert.throws(() => b.session.control("volume", { value: 1 }), /volume/);
 });
 
 test("the probe's case (P4): two parts of one package, poke wired to a only; b's view cannot poke a", async () => {

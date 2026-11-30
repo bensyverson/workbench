@@ -123,7 +123,7 @@ function stackable(v, where, at, ctx) {
 
 /**
  * The layout a shown part's own UI gives the page: its `layout`, its leaves this part's views, or with none its views
- * in tabs; null when the UI declares no views (the part is shown as before).
+ * in tabs; null when the UI declares no views (the part is shown by its Dialect's text).
  * @param {any} p  the shown Part @param {any} at @param {LayoutContext} ctx @returns {PlacedNode | null}
  */
 export function partLayout(p, at, ctx) {

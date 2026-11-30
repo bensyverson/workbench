@@ -3,7 +3,7 @@
 // It takes the frame source from the host and nothing of a canvas, so Node tests drive it by hand. The UI's values,
 // its Controls, its annotations and its sweeps are the kit's (kit/define's ui.compile, kit/page's sweepRuns). It also
 // holds what a view is handed and what a view sends (its snapshot, its events, a Grip's drag in the part's own
-// frame), a custom element stage's events, and a new text of the Program put in force (`install`).
+// frame), a view's events, and a new text of the Program put in force (`install`).
 
 import { createPage, sweepRuns } from "../index.js";
 import { RunError } from "../../run/index.js";
@@ -46,7 +46,7 @@ function shapeDiff(a, b) {
  * @property {(snapshot: Snapshot) => void} [onFrame]  called after each display frame and each step, rewind or input made through the session
  * @property {{ inputs?: Array<Record<string, any>>, seed?: number }} [run]  a run to start from (Open on a failed test: its input log and seed)
  * @property {(message: string) => void} [onProblem]  a snapshot or an `onFrame` that throws, said once while it keeps throwing the same (the frames go on)
- * @property {(refusals: Array<{ code: string, severity: "error" | "warning", message: string, fix?: string }>) => void} [onStage]  a custom element's refusal found after its event (a preview that does not build when the frame builds it, H012), with its own code, for the stage's list; without it, said through onProblem
+ * @property {(refusals: Array<{ code: string, severity: "error" | "warning", message: string, fix?: string }>) => void} [onStage]  a custom element's refusal found after its event (a preview that does not build when the frame builds it, H012), with its own code, for the page's diagnostics under `stage`; without it, said through onProblem
  * @property {(commit: { part: string, to: string, value: unknown }) => void} [onCommit]  a release to write back into the part's text (the editor's write, kit/page's writeBack): a Control with `to`, a Grip, a custom element's commit
  */
 
@@ -200,7 +200,6 @@ export function createSession(loaded, options) {
   /** @param {{ code: string, severity: "error" | "warning", message: string, fix?: string }} r */
   const refuse = (r) => { if (options.onStage) options.onStage([r]); else options.onProblem?.(`${r.code} ${r.message}`); };
   const elements = createElementEvents({
-    shown: () => String(composed.show ?? ""),
     controls: () => /** @type {Array<{ name: string }>} */ (page.controls()),
     // the Controls a view may play are the composed record's to say (kit/compose's viewControls): nothing is derived here
     reach: (part, view) => reachOf(composed.viewControls, part, view),
@@ -398,8 +397,8 @@ export function createSession(loaded, options) {
       return [page.run.state(part), recordOf(part), JSON.stringify(page.run.params(part)), status.seconds, !!status.paused, status.seconds >= head];
     },
     /**
-     * A view's event, for the view's own part: `wb-control`, `wb-param` and `wb-edit` as a custom element stage's are
-     * checked (element-events.js), and `wb-grip` (above). A `wb-control` reaches only the Controls the part's own UI
+     * A view's event, for the view's own part: `wb-control`, `wb-param` and `wb-edit` are checked against the
+     * declarations (element-events.js), and `wb-grip` (above). A `wb-control` reaches only the Controls the part's own UI
      * declares, a shared one only over a wire to the part (N013 otherwise): the composed record's `viewControls` says
      * which, by view, so a sender that knows its view names it (`view`). The refusals with the kit's own codes, empty
      * when it was taken.
@@ -523,12 +522,6 @@ export function createSession(loaded, options) {
     key: (event) => page.key(event),
     why: () => page.why(),
 
-    /**
-     * A custom element stage's event (`wb-control`, `wb-param`, `wb-edit`, element-events.js): the refusals with the
-     * kit's own codes, empty when it was logged.
-     * @param {string} type @param {any} detail
-     */
-    element: (type, detail) => elements.handle(type, detail),
     /**
      * A new text of the Program put in force (load.js's `reloadText` built it): when the composed record differs only
      * in its parts' records (`shapeOf`: the same parts, wires and their options, glue frame edges, layout, shown part
