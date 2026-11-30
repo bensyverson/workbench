@@ -50,6 +50,8 @@ The harness's packages are declarations to generate references from. Their views
 
 ## Records
 
+The findings of the legs of 2026-11-30 are in [project/2026-11-30-workbench-language-dogfood-findings.md](../../project/2026-11-30-workbench-language-dogfood-findings.md).
+
 `runs/<date>-<task>-<model>/`: the hand-in, `check.txt`, `log.jsonl`, `observed.json`, `metrics.json` (its `outside` lists every path outside the leg's folder it touched), `brief.txt`, `REPLY.md`, the transcript. Never edited after it lands. Hand-ins are read by hand; `observed.json` is a count, not a reading.
 
 A `gauge` hand-in is mostly today's kit, so it can be loaded after the leg to see what the kit refuses: give it a `wb-package.json` and run `scripts/pkg-trial/check.js`. Take `hits` out of its views first (`defineUI` refuses it, U001, until the language is built). That is a reading aid, and any change made for it is a massage to count.

@@ -313,6 +313,8 @@ export default ($) => {
 
 > **Corrected 2026-11-30, leaf `4Ghw8P`, in place, to match the kit as built.** It named the stage 2 page, which `kit/API.md` now covers. `.leave` took `<family>.<member>`, and a `to` member is `<family>.<part>.<input>`. `.wireEach` showed no options. Wire options were said to be in `kit/workbench/README.md`, which does not exist. The checks table gave no code for a stray Program (B020, B017) and none of stage 2's member codes (S124 to S127). A Control "and the input it plays" read as two names; it is one. `scripts/workbench-language-dogfood/cut.sh` leaves this block out of what a leg is given.
 
+> **Revised 2026-11-30** from the six paper legs ([findings](2026-11-30-workbench-language-dogfood-findings.md)): the sentences on held Programs, on `.edge` (direction, per-axis `scale`, what `"fit"` does), on a family's member and on `.clock("none")` below. The page the legs were given is `scripts/workbench-language-dogfood/draft-api.md` at commit `7bb403e`. Also decided: a broken held Program still stops the holder's checks, the workbench's included.
+
 ### A workbench is one file
 
 A workbench runs Programs of several packages together. It is one Program file, written in the kit's own workbench language:
@@ -333,7 +335,7 @@ export default ($) => {
 ```
 
 - **The file imports `kit/workbench` and its packages by name**, and nothing else.
-- **The file's Program is the one it returns**, and it must be the workbench Program. Every other Program the code opens must be handed to `.part` (or to a Program that holds it). One that is opened and handed to nothing is refused.
+- **The file's Program is the one it returns**, and it must be the workbench Program. Every other Program the code opens must be handed to `.part`, or held by a Program that is. One that is opened and handed to nothing is refused. A held Program whose ports you wire or whose views you show must be handed to `.part` as well: holding does not run it.
 - **`<name>`** is lowercase letters, digits and `-`.
 - **A part's name is its Program's opening name**: a JavaScript identifier, unique in the file (B002), and not `page`.
 - **A workbench has no params.** `$` belongs to each part: a part's lambdas read their own. Build-time code that reads `$` is refused.
@@ -358,8 +360,9 @@ return workbench("<name>")
 
 - **Every port, frame, param and view is named by the part's own handle**, never by text. A name the part lacks is B003 with a did-you-mean and the names it has. A handle of a Program you did not hand to `.part` is B003.
 - **A wire** is checked field by field against both seams, and both sides are printed when it is refused. An input takes one wire.
-- **An edge** says where one part's frame sits in another's. It is `.edge`, not `.frame`: every builder has `.frame` already, for its handles.
-- **`.clock("none")`** is a workbench with nothing to animate: the run steps only when an input arrives.
+- **An edge** `.edge(<a>, <b>, …)` says where frame `<a>` sits in frame `<b>`: a point `p` in `<a>` is `p × scale + offset` in `<b>`. `scale` and `offset` are each a number for every axis, or one per axis (`[<x>, <y>]`). `"fit"` puts `<a>`'s extent inside `<b>`'s with **one** scale for all axes, centered: it does not stretch. It is `.edge`, not `.frame`: every builder has `.frame` already, for its handles.
+- **A family's member** is named through the family: `<part>.in.<family>.<member>`, `<part>.out.<family>.<member>`.
+- **`.clock("none")`** is a workbench with nothing to animate: the run makes one instant at 0, at which every part steps once (so a value output reaches its consumer), and then steps only when an input arrives.
 - Wire options, edges and anchors mean what `kit/API.md`, "Seams", says of them (`rename`, `set`, `delay`, `overflow`; `"fit"`, `scale` with `offset`, and `anchor`).
 
 ### The page

@@ -1,0 +1,63 @@
+{
+  "task": "press",
+  "model": "sonnet",
+  "turns": 17,
+  "apiMs": 64333,
+  "durationMs": 64916,
+  "cost": 0.35779829999999996,
+  "subtype": "success",
+  "stop": "end_turn",
+  "usage": {
+    "input": 12,
+    "cacheCreation": 61245,
+    "cacheRead": 254143,
+    "output": 8738
+  },
+  "modelUsage": {
+    "claude-sonnet-5-5": {
+      "inputTokens": 12,
+      "outputTokens": 8738,
+      "cacheReadInputTokens": 254143,
+      "cacheCreationInputTokens": 61245,
+      "webSearchRequests": 0,
+      "costUSD": 0.35779829999999996,
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "thinkingTokens": 3418,
+      "cacheCreationEphemeral5mInputTokens": 0,
+      "cacheCreationEphemeral1hInputTokens": 61245,
+      "canonicalModel": "claude-sonnet-5-5",
+      "provider": "firstParty",
+      "costBasis": "list"
+    }
+  },
+  "permissionDenials": [],
+  "reads": [
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.fCrwn6F44W/leg/task.md",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.fCrwn6F44W/leg/rules.md",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.fCrwn6F44W/leg/docs/kit/START.md",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.fCrwn6F44W/leg/draft-api.md",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.fCrwn6F44W/leg/check.sh",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.fCrwn6F44W/leg/docs/kit/API.md",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.fCrwn6F44W/leg/docs/kit/API.md @301",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.fCrwn6F44W/leg/refs/layout.md",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.fCrwn6F44W/leg/refs/face.md",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.fCrwn6F44W/leg/refs/chart.md",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.fCrwn6F44W/leg/refs/label.md"
+  ],
+  "commands": [
+    "cd /private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.fCrwn6F44W/leg; ls -R . | head -80; wc -l task.md rules.md draft-api.md docs/kit/*.md check.sh",
+    "./check.sh",
+    "./check.sh"
+  ],
+  "refused": [
+    {
+      "tool": "Bash",
+      "input": "{\"command\":\"./check.sh\",\"description\":\"Run the file checker\"}",
+      "error": "Exit code 1\nREPORT.md:1: report: there is no REPORT.md\n1 violation. This check only reads your files: it runs none of them."
+    }
+  ],
+  "outside": [
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.fCrwn6F44W/leg"
+  ]
+}

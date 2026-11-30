@@ -1,0 +1,36 @@
+{
+  "checks": 2,
+  "first": {
+    "violations": [
+      {
+        "rule": "report",
+        "file": "REPORT.md",
+        "line": 1,
+        "message": "there is no REPORT.md"
+      }
+    ],
+    "observed": {
+      "keys": [
+        "controls",
+        "delivery",
+        "demand",
+        "extent",
+        "frame",
+        "required"
+      ]
+    }
+  },
+  "last": {
+    "violations": [],
+    "observed": {
+      "keys": [
+        "controls",
+        "delivery",
+        "demand",
+        "extent",
+        "frame",
+        "required"
+      ]
+    }
+  }
+}
