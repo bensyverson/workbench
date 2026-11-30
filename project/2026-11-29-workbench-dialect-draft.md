@@ -665,7 +665,7 @@ What to read in the hand-ins: whether `page` is handed to `.part`; anything name
 
 ## Rulings
 
-*(none yet)*
+**Ben, 2026-11-29, session 20.** Asked every open question with the integrator's recommendation: "Yes to all recommendations". So questions 1 to 9 are answered as each recommends: the kit's own language reads through a kit-only door; `defineUI` and `defineRuntime` register on the Grammar; the page is a word of the language; S102, S111 and S405 keep their numbers; `kit/workbench` and `.edge`; `KIT_VERSION` does not rise; `hits` with all three parts; records that call `compose()` load at their commit only; a part is a leaf of the tree.
 
 ## Appendix: the probes
 

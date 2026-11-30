@@ -131,3 +131,5 @@ Ben would pick C or D if a workbench's checks are per node (a row with no cells)
 ## Rulings
 
 **Ben, 2026-11-29, session 17.** Asked whether to keep all three helpers (`ctx.nodes`, `at` with a path, `ref(ns, { use })`) with both `"once"` and `"atMostOnce"`: "Okay, we can include all 3". The integrator reads that as both questions answered yes; `"atMostOnce"` was named in the question put to him. The helpers are no longer provisional; their revision from the legs' complaints is leaf `oP67kO`.
+
+**Ben, 2026-11-29, session 20.** Asked every open question with the integrator's recommendation: "Yes to all recommendations". So open question 3 is option A (`ctx.nodes` gives nothing while the call has a refusal, as built). Open question 4 had no recommendation in this draft; the integrator recommended leaving a shape's tip unbuilt until another trial asks for it, and that is the answer.

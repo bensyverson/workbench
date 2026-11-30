@@ -153,7 +153,7 @@ tasks:
 
 ## Rulings
 
-(none yet)
+**Ben, 2026-11-29, session 20.** Asked every open question with the integrator's recommendation: "Yes to all recommendations". So: a value is the tree it spells; the budget is 100,000 values per argument; a value that holds itself gets one diagnostic and no other; names that are each other reaching the matcher throw a `TypeError`; ruling 9 stays shapes, 512, asked of every shape; `DEPTH_CEILING` stays 64.
 
 ## Appendix A: shared-today.mjs
 
