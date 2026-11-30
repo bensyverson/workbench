@@ -134,7 +134,7 @@ test("a part with no runtime is refused when the run is created", () => {
   assert.throws(() => createRun(composed, { runtimes: [mazeKit().runtime] }), /part 'fx' \(particles\) has no runtime/);
 });
 
-test("every N code but N001, N005, N008, N009, N010, N011, N012, N013, N014, N016, N017 and N018 has a case here (the driver's, replay's, param-wire.test.js's, input-record.test.js's, controls.test.js's and pointer.test.js's for N013, demand-only.test.js's for N014, clock.test.js's for N016, param-build.test.js's for N017, families-run.test.js's for N018)", () => {
+test("every N code but N001, N005, N008, N009, N010, N011, N012, N013, N014, N016, N017, N018 and N019 has a case here (the driver's, replay's, param-wire.test.js's, input-record.test.js's, controls.test.js's and pointer.test.js's for N013, demand-only.test.js's for N014, clock.test.js's for N016, param-build.test.js's for N017, families-run.test.js's for N018, diagnostic-fields.test.js's for N019)", () => {
   for (const r of runs) for (const c of codes(r)) seen.add(c);
-  for (const c of Object.keys(RUN_CODES)) if (!["N001", "N005", "N008", "N009", "N010", "N011", "N012", "N013", "N014", "N016", "N017", "N018"].includes(c)) assert.ok(seen.has(c), `no case for ${c}`);
+  for (const c of Object.keys(RUN_CODES)) if (!["N001", "N005", "N008", "N009", "N010", "N011", "N012", "N013", "N014", "N016", "N017", "N018", "N019"].includes(c)) assert.ok(seen.has(c), `no case for ${c}`);
 });

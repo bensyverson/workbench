@@ -6,12 +6,18 @@ import { clockOf } from "../define/runtime.js";
 import { canonical, stateHash } from "../build/index.js";
 import { stateErrorMessage } from "../define/state.js";
 import { seedRng, next } from "./rng.js";
-import { stepEvents, filled, isEvent, maxPort } from "./members.js";
+import { stepEvents, filled, isEvent, maxPort, portData } from "./members.js";
 
 /** @import { Runtime, Clock } from "../define/runtime.js" */
 /** @import { Q } from "../define/rational.js" */
 /** @import { Compiled } from "./compile.js" */
+/** @import { RunDiagnostic } from "./codes.js" */
 /** @import { RngState } from "./rng.js" */
+
+/**
+ * Why a part stops: its diagnostic's code and message, and the data beside them.
+ * @typedef {{ code: string, message: string } & Pick<RunDiagnostic, "port" | "member" | "runtime" | "fix">} Problem
+ */
 
 /**
  * A part's live record in the scheduler. `state` is null when init failed; `snapT` the instant of its last commit
@@ -19,11 +25,11 @@ import { stepEvents, filled, isEvent, maxPort } from "./members.js";
  * state was last committed (a demand part's wake test: a param input or a same-key rebuild changes `params` with no
  * commit), and `lastInputs` the value inputs it was committed under (defaults at an init or a restart): all three
  * a checkpoint copies, so a rewind can set the Kernel globals back (`restoreGlobals`).
- * @typedef {{ name: string, index: number, dialect: string, runtime: Runtime, record: Record<string, any>, compiled: Compiled, clock: Clock, key: string, revision: number, content: string | null, state: any, hash: string, snapT: Q | null, stopped: boolean, rng: RngState, lastFrameT: Q | null, stepped: boolean, rebuilt: boolean, lastValues: string | null, lastInputs: Record<string, unknown> | null, lastParams: Record<string, unknown> | null, params: Record<string, unknown>, files: Readonly<Record<string, unknown>> }} Part
+ * @typedef {{ name: string, index: number, dialect: string, runtime: Runtime, record: Record<string, any>, compiled: Compiled, clock: Clock, key: string, revision: number, content: string | null, state: any, hash: string, snapT: Q | null, stopped: boolean, stoppedBy: { code: string, T: string | null } | null, rng: RngState, lastFrameT: Q | null, stepped: boolean, rebuilt: boolean, lastValues: string | null, lastInputs: Record<string, unknown> | null, lastParams: Record<string, unknown> | null, params: Record<string, unknown>, files: Readonly<Record<string, unknown>> }} Part
  */
 
 /** A part's own fields a checkpoint copies (everything that changes while it runs). */
-export const PART_FIELDS = /** @type {const} */ (["record", "compiled", "clock", "key", "revision", "content", "state", "hash", "snapT", "stopped", "rng", "lastFrameT", "stepped", "rebuilt", "lastValues", "lastInputs", "lastParams", "params"]);
+export const PART_FIELDS = /** @type {const} */ (["record", "compiled", "clock", "key", "revision", "content", "state", "hash", "snapT", "stopped", "stoppedBy", "rng", "lastFrameT", "stepped", "rebuilt", "lastValues", "lastInputs", "lastParams", "params"]);
 
 /** Freezes plain data all the way down, so a step that changes what it was handed throws (N003). @param {any} v */
 export function deepFreeze(v) {
@@ -35,6 +41,9 @@ export function deepFreeze(v) {
 
 /** @param {unknown} e */
 const isFrozenWrite = (e) => e instanceof TypeError && /read[- ]only|not extensible|Cannot assign|Cannot add property|Cannot delete|Cannot define property|frozen/i.test(e.message);
+
+/** @param {"init" | "step"} what */
+const threwFix = (what) => `make ${what} return for whatever it can be handed: check a value before reading into it`;
 
 /** @param {unknown} e */
 const why = (e) => /** @type {Error} */ (e)?.message ?? String(e);
@@ -109,7 +118,7 @@ export function defaults(p) {
  * it keeps a field the Program does not declare in the extensible struct (memory outside its state), N002 when it
  * does not fit otherwise, or null.
  * @param {Part} p @param {unknown} s @param {string} what
- * @returns {{ code: "N002" | "N003", message: string } | null}
+ * @returns {Problem | null}
  */
 function stateProblem(p, s, what) {
   const bad = p.runtime.dialect.checkState?.(s, p.record) ?? [];
@@ -118,37 +127,39 @@ function stateProblem(p, s, what) {
   if (outside.length) {
     const misfits = bad.filter((/** @type {{ outside?: true }} */ m) => !m.outside);
     const also = misfits.length ? `\n  and it does not fit otherwise: ${stateErrorMessage(p.dialect, misfits)}` : "";
-    return { code: "N003", message: `part '${p.name}' (${p.dialect}): ${what} a state that kept memory outside its state: ${stateErrorMessage(p.dialect, outside)}${also}` };
+    return { code: "N003", message: `part '${p.name}' (${p.dialect}): ${what} a state that kept memory outside its state: ${stateErrorMessage(p.dialect, outside)}${also}`, fix: "keep only fields the Dialect's state or the Program declares: declare the field there, or leave it out of the state you return" };
   }
-  return { code: "N002", message: `part '${p.name}': ${what} a state that does not fit: ${stateErrorMessage(p.dialect, bad)}` };
+  return { code: "N002", message: `part '${p.name}': ${what} a state that does not fit: ${stateErrorMessage(p.dialect, bad)}`, fix: "return a state that fits the Dialect's state, with the fields the Program declares, each of its type" };
 }
 
 /**
  * N015 when what stopped an init or step was a CPU-tier Kernel's trap (kit/ir's trap.js shape: a budget ran out, an
  * item store fell outside its list, a list overran a boundary), else null for N004.
  * @param {Part} p @param {"init" | "step"} what @param {unknown} e
- * @returns {{ code: string, message: string } | null}
+ * @returns {Problem | null}
  */
 function trapped(p, what, e) {
   const t = /** @type {{ trap?: { kind: string, kernel: string, line: number } } | null} */ (e && typeof e === "object" ? e : null)?.trap;
   if (!t || typeof t.kind !== "string") return null;
-  return { code: "N015", message: `part '${p.name}' (${p.dialect}): the ${what} trapped: ${/** @type {Error} */ (e).message}` };
+  return { code: "N015", message: `part '${p.name}' (${p.dialect}): the ${what} trapped: ${/** @type {Error} */ (e).message}`, fix: "change the Kernel at the line the message names: bound its loop or recursion, keep its index inside the list, or raise the list's max" };
 }
 
 /**
  * Runs a part's init on its record: the state, or an error message (N004 when it threw, N002 or N003 when it does
  * not fit).
  * @param {Part} p @param {boolean} dev
- * @returns {{ state: any } | { code: string, message: string }}
+ * @returns {{ state: any } | Problem}
  */
 export function runInit(p, dev) {
   const globals = globalsFor(p, defaults(p));
   const ctx = { part: p.name, revision: p.revision, record: p.record, kernels: kernelsFor(p), rng: () => next(p.rng), params: globals[paramsName(p)], globals, files: p.files };
   /** @type {any} */
   let s;
-  try { s = p.runtime.init(p.record, ctx); } catch (e) { return trapped(p, "init", e) ?? { code: "N004", message: `part '${p.name}' (${p.dialect}): init threw: ${why(e)}` }; }
+  /** @param {Problem} x @returns {Problem} */
+  const inInit = (x) => ({ ...x, runtime: "init" });
+  try { s = p.runtime.init(p.record, ctx); } catch (e) { return inInit(trapped(p, "init", e) ?? { code: "N004", message: `part '${p.name}' (${p.dialect}): init threw: ${why(e)}`, fix: threwFix("init") }); }
   const bad = stateProblem(p, s, "init returned");
-  if (bad) return bad;
+  if (bad) return inInit(bad);
   const state = dev ? deepFreeze(s) : s;
   // what the runtime set on ctx.globals during the init does not outlive it
   globalsFor(p, defaults(p));
@@ -170,11 +181,11 @@ export function restoreGlobals(p) {
  * One step of a part. Returns the new state and the Events it pushed, or the diagnostic that stops it.
  * `events` comes back flat, by port name, each `to` member's records filled (members.js).
  * @param {Part} p @param {{ T: number, dt: number, inputs: Record<string, unknown>, values: Record<string, unknown>, dev: boolean }} o
- * @returns {{ state: any, events: Record<string, unknown[]>, rng: RngState } | { code: string, message: string }}
+ * @returns {{ state: any, events: Record<string, unknown[]>, rng: RngState } | Problem}
  */
 export function runStep(p, { T, dt, inputs, values, dev }) {
   const outs = Object.values(p.compiled.ports.out).filter(isEvent);
-  /** What the last attempt pushed to that is no member, or null. @type {string | null} */
+  /** What the last attempt pushed to that is no member, or null. @type {ReturnType<ReturnType<typeof stepEvents>["stray"]>} */
   let stray = null;
   const attempt = () => {
     /** @type {RngState} */
@@ -187,35 +198,47 @@ export function runStep(p, { T, dt, inputs, values, dev }) {
       return { state, events: pushed.collect(), rng };
     } finally { stray = pushed.stray(); }
   };
-  const noMember = () => ({ code: "N018", message: `part '${p.name}' (${p.dialect}): ${stray}` });
+  /** @param {Problem} x @returns {Problem} */
+  const inStep = (x) => ({ ...x, runtime: "step" });
+  /** @returns {Problem} */
+  const noMember = () => {
+    const { why, ...where } = /** @type {NonNullable<typeof stray>} */ (stray);
+    return { code: "N018", message: `part '${p.name}' (${p.dialect}): ${why}`, ...where, runtime: "push" };
+  };
   /** @type {{ state: any, events: Record<string, unknown[]>, rng: RngState }} */
   let r;
   try { r = attempt(); } catch (e) {
     if (stray !== null) return noMember();
-    if (dev && isFrozenWrite(e)) return { code: "N003", message: `part '${p.name}' (${p.dialect}): step changed the state it was handed (${why(e)}); return a new state instead` };
-    return trapped(p, "step", e) ?? { code: "N004", message: `part '${p.name}' (${p.dialect}): step threw: ${why(e)}` };
+    if (dev && isFrozenWrite(e)) return inStep({ code: "N003", message: `part '${p.name}' (${p.dialect}): step changed the state it was handed (${why(e)}); return a new state instead`, fix: "return a new state: change a copy, never what the step was handed" });
+    return inStep(trapped(p, "step", e) ?? { code: "N004", message: `part '${p.name}' (${p.dialect}): step threw: ${why(e)}`, fix: threwFix("step") });
   }
   if (stray !== null) return noMember();
   for (const o of outs) {
     const max = p.runtime.events.out[maxPort(o)], got = r.events[o.name].length;
-    if (got > max) return { code: "N002", message: `part '${p.name}': events.${o.name}: ${got} records, and the runtime declares at most ${max} per step${o.of ? " per member" : ""} (events: { out: { ${maxPort(o)}: … } })` };
+    if (got > max) return {
+      code: "N002", message: `part '${p.name}': events.${o.name}: ${got} records, and the runtime declares at most ${max} per step${o.of ? " per member" : ""} (events: { out: { ${maxPort(o)}: … } })`,
+      ...portData("out", o), runtime: "max", fix: `push at most ${max} a step${o.of ? " into each member" : ""}, or raise events.out.${maxPort(o)} in the runtime`,
+    };
   }
   const bad = stateProblem(p, r.state, "step returned");
-  if (bad) return bad;
+  if (bad) return inStep(bad);
   if (dev) {
     // the same step on the same state must give the same result: anything else kept memory outside its state
     /** @type {any} */
     let again;
     try { again = attempt(); } catch (e) { again = { state: `threw: ${why(e)}`, events: {} }; }
     if (stateHash(again.state) !== stateHash(r.state) || canonical(again.events) !== canonical(r.events)) {
-      return { code: "N003", message: `part '${p.name}' (${p.dialect}): step kept memory outside its state: a second step on the same state and inputs gave another result (a module-level variable, Math.random or a clock?)` };
+      return { code: "N003", message: `part '${p.name}' (${p.dialect}): step kept memory outside its state: a second step on the same state and inputs gave another result (a module-level variable, Math.random or a clock?)`, runtime: "step", fix: "keep what a step remembers in the state, draw with ctx.rng, and read time from ctx.T" };
     }
     deepFreeze(r.state);
   }
   // what the runtime set on ctx.globals during the step does not outlive it
   globalsFor(p, values);
   const whole = filled(p.compiled, r.events);
-  if ("why" in whole) return { code: "N002", message: `part '${p.name}' (${p.dialect}): ${whole.why}` };
+  if ("why" in whole) {
+    const { why: misfit, ...where } = whole;
+    return { code: "N002", message: `part '${p.name}' (${p.dialect}): ${misfit}`, ...where, runtime: "push" };
+  }
   return { ...r, events: whole.events };
 }
 
@@ -244,7 +267,7 @@ export function makePart(o) {
   if (!c.ok) return c.error;
   return {
     name: o.name, index: o.index, dialect: o.dialect, runtime: o.runtime, record: o.record, compiled: o.compiled, clock: c.clock,
-    key: o.key, revision: 1, content: o.content, state: null, hash: stateHash(null), snapT: null, stopped: false, rng: seedRng(o.seed, o.name),
+    key: o.key, revision: 1, content: o.content, state: null, hash: stateHash(null), snapT: null, stopped: false, stoppedBy: null, rng: seedRng(o.seed, o.name),
     lastFrameT: null, stepped: false, rebuilt: false, lastValues: null, lastInputs: null, lastParams: null, params: paramsOf(o.record, o.params),
     files: o.files ?? NO_FILES,
   };

@@ -4,7 +4,7 @@
 import { cmp, qText, toNumber } from "../define/rational.js";
 import { carry } from "./carry.js";
 import { defaults, deepFreeze } from "./part.js";
-import { isEvent, maxPort } from "./members.js";
+import { isEvent, maxPort, portData } from "./members.js";
 
 /** @import { Q } from "../define/rational.js" */
 /** @import { Composed } from "../compose/compose.js" */
@@ -120,14 +120,18 @@ export function readInputs(p, T, wireTo, viewOf) {
  * sized each reliable queue for a window this run honors; a step past it is refused rather than handed the excess
  * (a log whose frames are farther apart than the cap, say). A wire with an overflow policy trims instead, and a page
  * wire folds (Ben, 2026-11-26: a person is the one sender no party controls).
- * @param {Part} p @param {Q} T @param {Map<string, Wire>} wireTo @param {Q} catchUp @returns {string | null}
+ * @param {Part} p @param {Q} T @param {Map<string, Wire>} wireTo @param {Q} catchUp
+ * @returns {({ message: string, runtime: "max", fix: string } & ReturnType<typeof portData>) | null}
  */
 export function intake(p, T, wireTo, catchUp) {
   for (const i of Object.values(p.compiled.ports.in)) {
     if (!isEvent(i)) continue;
     const w = wireTo.get(`${p.name}.${i.name}`);
     const n = w ? ready(w, T) : 0, max = p.runtime.events.in[maxPort(i)];
-    if (w && !w.overflow && !w.fromPage && w.records === null && max !== undefined && n > max) return `part '${p.name}': in.${i.name}: ${n} records are ready, and the runtime declares at most ${max} per step (events: { in: { ${maxPort(i)}: … } }); ${w.text} was sized for steps at most ${qText(catchUp)} s apart (the catch-up cap) or its clocks' own spacing, and this step comes later than that; none were taken`;
+    if (w && !w.overflow && !w.fromPage && w.records === null && max !== undefined && n > max) return {
+      message: `part '${p.name}': in.${i.name}: ${n} records are ready, and the runtime declares at most ${max} per step (events: { in: { ${maxPort(i)}: … } }); ${w.text} was sized for steps at most ${qText(catchUp)} s apart (the catch-up cap) or its clocks' own spacing, and this step comes later than that; none were taken`,
+      ...portData("in", i), runtime: "max", fix: `raise events.in.${maxPort(i)} in the runtime, or give the wire an overflow policy: .wire(<from>, <to>, { overflow: "keepLast" })`,
+    };
   }
   return null;
 }

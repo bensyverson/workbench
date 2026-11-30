@@ -476,6 +476,25 @@ export const <runtime> = defineRuntime(<builder>, {
   - `<path>` names a state value as checkState does (`<field>.<field>`, `<list>[<i>]`) or `<list>.length`, and `at` reads the state after every instant up to it. `output` reads the value a wire would read from a value output.
   - A run error you don't list fails the test (H007); an expectation not met is H006, naming the test, the instant, what was expected and what came.
 
+## Playing a composition: `wb run`
+
+```sh
+node <kit>/scripts/wb/wb.js run <glue>.js [--for <seconds>] [--seed <n>] [--json]
+```
+
+Run it from any folder; `<kit>` is the kit's folder. `<glue>.js` is a composing file, with each package it imports in a folder beside it named as it is imported. It loads and composes them as the page does (only the files each manifest lists), plays 4 seconds of workbench time (or `--for <seconds>`) with no inputs and no browser, and writes nothing. A test (above) plays one example alone, so this is the check of what happens between packages. The rows, in order:
+
+```
+<package>/<file>:<line>: <code> <part> at T=<time>: <message>
+  fix: <remedy>
+stopped   <part>   at T=<time>  <code>
+running   <part2>
+not run   <part2>.view.<view>   custom element: only a browser runs it
+played <seconds> s, seed <n>, no inputs: <count> error, <count2> view not run
+```
+
+A diagnostic about a family member names it, `<part>.out.<port>.<member>`, in the place of `<part>` above; a warning's row says `warning`; a place is left out where there is none. `--json` prints one line instead: `{"ok":true,"result":<report>,"warnings":[]}`, the report holding `diagnostics` (each with `code`, `severity`, `message`, and `fix`, `file`, `line`, `part`, `port`, `member`, `T` where it has them), `parts`, `views` and `played`; when the composition does not build or the run takes too long, `ok` is false with an `error`. Exit 0: played with no error; 1: an error was found; 2: bad invocation; 3: gave up after `--wall-guard <seconds>`; 4: the file cannot be read or does not build; 5: `wb` itself failed. Custom element views are not run, so what only they do wrong is not found here.
+
 ## A Program
 
 ```js

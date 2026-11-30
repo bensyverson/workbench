@@ -7,14 +7,13 @@ import { RunError } from "../run/index.js";
 import { takesFrames } from "../run/clock.js";
 import { loadDiagnostic, diagnostic } from "./diagnostic.js";
 import { watchViews } from "./views.js";
+import { placer } from "./place.js";
 import { PLAY_SECONDS } from "./limits.js";
 
 /** @typedef {import("./diagnostic.js").Diagnostic} Diagnostic */
 
 /** Display frames a second of workbench time. */
 const FRAME_RATE = 60;
-/** The run codes that stop their part (kit/run). */
-const STOPS = new Set(["N002", "N003", "N004", "N015", "N018"]);
 
 /**
  * `seconds`: the workbench time to play; `expired`: asked before each frame, true cuts the play where it is;
@@ -38,19 +37,17 @@ const STOPS = new Set(["N002", "N003", "N004", "N015", "N018"]);
 /** The parts a person wrote: every part but the page. @param {any} composed @returns {any[]} */
 const userParts = (composed) => composed.parts.filter((/** @type {any} */ p) => p.name !== "page");
 
-/**
- * A part stopped and not rebuilt since: its last stopping diagnostic is of the revision it is still at.
- * @param {any} run @param {string} name @returns {PartState}
- */
+/** @param {any} run @param {string} name @returns {PartState} */
 function partState(run, name) {
-  const stop = run.diagnostics.findLast((/** @type {any} */ d) => d.part === name && d.severity === "error" && d.param === undefined && STOPS.has(d.code));
-  return stop && stop.revision === run.snapshot(name).revision
-    ? { name, state: "stopped", at: stop.T, code: stop.code }
-    : { name, state: "running", at: null };
+  const stop = run.stopped(name);
+  return stop ? { name, state: "stopped", at: stop.T, code: stop.code } : { name, state: "running", at: null };
 }
 
-/** @param {any} d  a run's or a page's diagnostic @param {string} source */
-const ran = (d, source) => diagnostic({ code: d.code, severity: d.severity === "warning" ? "warning" : "error", source, part: d.part, T: d.T, file: d.file, line: d.line, message: d.message, fix: d.fix });
+/**
+ * @param {any} d  a run's or a page's diagnostic @param {string} source
+ * @param {import("./place.js").Place} [place]  where it is, when it does not say itself
+ */
+const ran = (d, source, place = {}) => diagnostic({ code: d.code, severity: d.severity === "warning" ? "warning" : "error", source, part: d.part, port: d.port, member: d.member, T: d.T, file: d.file ?? place.file, line: d.line ?? place.line, message: d.message, fix: d.fix });
 
 /**
  * @param {import("./open.js").Opened} opened @param {PlayOptions} options @param {import("../page/host/load.js").LoadEnv} env
@@ -61,7 +58,7 @@ export async function play(opened, options, env) {
   const seconds = options.seconds ?? PLAY_SECONDS;
   const seed = options.seed ?? 0;
   const expired = options.expired ?? (() => false);
-  const diagnostics = loaded.diagnostics.map((d) => loadDiagnostic(d, roots));
+  const diagnostics = loaded.diagnostics.map((d) => loadDiagnostic(d, roots, loaded));
   /** @type {Report} */
   const report = { target, played: null, diagnostics, parts: [], views: [] };
   const composed = loaded.composed;
@@ -105,7 +102,8 @@ export async function play(opened, options, env) {
   const page = session.page;
   if (page.status().halted) cut = "halted";
   report.played = { seconds: clocked ? page.run.seconds : null, of: clocked ? seconds : null, seed, inputs: 0, cut };
-  diagnostics.push(...page.run.diagnostics.map((d) => ran(d, "run")));
+  const placeOf = placer(loaded, roots);
+  diagnostics.push(...page.run.diagnostics.map((d) => ran(d, "run", placeOf(d))));
   diagnostics.push(...[...page.diagnostics, ...staged].map((d) => ran(d, "page")));
   diagnostics.push(...views.diagnostics);
   // a turn, so a rejection or a zero-delay timer the play left behind is heard

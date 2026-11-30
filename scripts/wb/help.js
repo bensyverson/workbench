@@ -29,12 +29,13 @@ page's own session with no browser: render views are run, custom elements are no
                            {"ok":false,"error":{code,exit,message,remedy},"result":<report>,"warnings":[]}
   --wall-guard <seconds>   give up after this much real time (default ${WALL_GUARD_SECONDS}, at most ${MAX_WALL_GUARD_SECONDS})
 
-Rows, in order: each diagnostic (its fix under it); each stopped part with its instant and code, then each running
+Rows, in order: each diagnostic (<file>:<line>: first where it has a place; its fix under it); each stopped part with its instant and code, then each running
 part; each view not run, and why; and last, what was played. What a package prints goes to stderr.
 
 Example:
   $ wb run duo.js
-  N002 seq at T=5/4: part 'seq': events.played: 2 records, and the runtime declares at most 1 per step (…)
+  keys/keys.runtime.js:7: N002 seq at T=5/4: part 'seq': events.played: 2 records, and the runtime declares at most 1 per step (…)
+    fix: push at most 1 a step, or raise events.out.played in the runtime
   stopped   seq    at T=5/4  N002
   running   lead
   not run   lead.view.face   custom element: only a browser runs it

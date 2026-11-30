@@ -54,8 +54,9 @@ test("a push past max is N002 with its part and instant, and the part is stopped
   assert.deepEqual(r.parts, [{ name: "lead", state: "running", at: null }, { name: "seq", state: "stopped", at: "5/4", code: "N002" }]);
   assert.equal(exitOf(r), 1);
   const rows = format(r).split("\n");
-  assert.equal(rows[0], `N002 seq at T=5/4: ${d.message}`);
-  assert.deepEqual(rows.slice(1, 3), ["stopped   seq    at T=5/4  N002", "running   lead"]);
+  assert.equal(rows[0], `keys/keys.runtime.js:7: N002 seq at T=5/4: ${d.message}`);
+  assert.match(rows[1], /^  fix: push at most 1 a step/);
+  assert.deepEqual(rows.slice(2, 4), ["stopped   seq    at T=5/4  N002", "running   lead"]);
   assert.equal(rows.at(-2), "played 4 s, seed 0, no inputs: 1 error, 3 views not run");
 });
 
@@ -83,7 +84,7 @@ test("a part whose init throws is stopped at init", async () => {
   const r2 = await report({ keys: [["keys.runtime.js", "init: (record) => ({ beat: 0,", "init: (record) => ({ beat: record.none.at,"]] });
   assert.deepEqual(codes(r2), ["N004"]);
   assert.deepEqual(r2.parts[1], { name: "seq", state: "stopped", at: null, code: "N004" });
-  assert.match(format(r2), /^N004 seq at init: /);
+  assert.match(format(r2), /^keys\/keys\.runtime\.js: N004 seq at init: /);
   assert.match(format(r2), /^stopped {3}seq {4}at init {2}N004$/m);
 });
 

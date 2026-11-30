@@ -14,7 +14,8 @@ An agent anywhere runs it by that path (`node <this repo>/scripts/wb/wb.js`); pa
 
 ```
 $ node scripts/wb/wb.js run duo.js
-N002 seq at T=5/4: part 'seq': events.played: 2 records, and the runtime declares at most 1 per step (events: { out: { played: … } })
+keys/keys.runtime.js:7: N002 seq at T=5/4: part 'seq': events.played: 2 records, and the runtime declares at most 1 per step (events: { out: { played: … } })
+  fix: push at most 1 a step, or raise events.out.played in the runtime
 stopped   seq    at T=5/4  N002
 running   lead
 not run   lead.view.face    custom element: only a browser runs it
@@ -29,10 +30,13 @@ played 4 s, seed 0, no inputs: 1 error, 3 views not run
 |---|---|
 | `wb.js` | prints and exits; runs the play on a thread it can end |
 | `args.js`, `help.js` | argv; the primer and `run`'s help |
-| `worker.js` | reads the glue and package folders, calls kit/wb |
+| `worker.js` | reads the glue and its packages, calls kit/wb |
 | `env.js` | Node's loader env: `data:` URL modules |
+| `package-files.js` | a package folder read as the page fetches it: the manifest and the files it lists |
 
-Tests: `test/wb.test.js` drives the binary on copies of a step sequencer playing a synth voice (`test/fixture.js`); `prerelease/hang.prerelease.js` covers a package that never returns.
+A listed file that is a link is read where [the dev server](../serve/README.md) would serve it: its file is in the kit's repository, for a glue in it, or else under the glue's folder. A link that leaves that, like a file that is not there, is `LOAD could not fetch <package>/<path>` beside `K004`.
+
+Tests: `test/listed-files.test.js` covers what is read; `test/wb.test.js` drives the binary on copies of a step sequencer playing a synth voice (`test/fixture.js`); `prerelease/hang.prerelease.js` covers a package that never returns.
 
 ## Traps
 

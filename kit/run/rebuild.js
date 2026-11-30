@@ -8,6 +8,7 @@ import { compilePart } from "./compile.js";
 import { runInit, defaults } from "./part.js";
 import { outsideWires, OUTSIDE } from "./outside.js";
 import { tickProblem } from "./clock.js";
+import { memberData, unbacked, unbackedProblem } from "./members.js";
 
 /** @import { Q } from "../define/rational.js" */
 /** @import { Part } from "./part.js" */
@@ -110,12 +111,15 @@ export function createRebuild({ s, at, wires, wireTo, fed, builds, namedPort, cl
     const input = s.cursor - 1; // the log position of the input being applied
     const consumers = wires.filter((w) => w.from.part === p.name).map((w) => `${w.to.part}.in.${w.to.port}`);
     const was = { key: p.key, revision: p.revision, record: p.record, kernels: p.compiled.sources };
+    const unbackedWas = new Set(unbacked(p.compiled).map((o) => o.name));
     const t = kept ?? trialBuild(p, record, pkg, edit);
     if (!t.ok) { builds.push(buildEvent({ part: p.name, boundary, trigger, before: was, after: null, consumers, diagnostics: t.diagnostics, input })); return t.diagnostics; }
     s.changes++;
     if (t.same) { builds.push(buildEvent({ part: p.name, boundary, trigger, before: was, after: t.after, consumers, input })); p.params = t.params; p.record = record; return null; }
     builds.push(buildEvent({ part: p.name, boundary, trigger, before: was, after: t.after, consumers, input, edges: t.planned.moved }));
-    Object.assign(p, t.next, { lastFrameT: null, rebuilt: true, snapT: null, stopped: false });
+    Object.assign(p, t.next, { lastFrameT: null, rebuilt: true, snapT: null, stopped: false, stoppedBy: null });
+    // a member the record adds with no part behind it is warned of, as one the run started with is
+    for (const o of unbacked(p.compiled)) if (!unbackedWas.has(o.name)) report({ ...unbackedProblem(p.name, p.dialect, o), severity: "warning", part: p.name, T: qText(before), revision: p.revision });
     // from the rebuild's stamp on, what crosses a wire converts by the new plan; a queued record keeps its own
     planner.apply(t.planned.plan);
     // a drop after a later stop is noted again: once per wire per stop (ruling R3)
@@ -127,7 +131,7 @@ export function createRebuild({ s, at, wires, wireTo, fed, builds, namedPort, cl
       if (w.from.part !== OUTSIDE || w.to.part !== p.name || !w.queue.length || p.compiled.ports.in[w.to.port]) continue;
       const n = w.queue.splice(0).length;
       w.drops += n;
-      report({ code: "N001", severity: "warning", message: `${w.text}: the record now in force has no such member, so ${n === 1 ? "1 record that waited for it was" : `${n} records that waited for it were`} dropped`, part: p.name, T: qText(before), revision: p.revision });
+      report({ ...memberData(p.compiled, w.to.port), code: "N001", severity: "warning", message: `${w.text}: the record now in force has no such member, so ${n === 1 ? "1 record that waited for it was" : `${n} records that waited for it were`} dropped`, part: p.name, T: qText(before), revision: p.revision });
     }
     s.revision++;
     commitState(p, t.init.state, defaults(p));

@@ -23,7 +23,7 @@ import { ends, makeWires, wireOrder, readInputs, intake } from "./wires.js";
 import { createDelivery } from "./delivery.js";
 import { createParamFeed, intoParam } from "./param-wires.js";
 import { outsideWires, delivered, createTaps } from "./outside.js";
-import { grouped, isEvent, maxPort } from "./members.js";
+import { grouped, isEvent, maxPort, memberData, unbacked, unbackedProblem } from "./members.js";
 import { createPlanner } from "./replan.js";
 import { toQ } from "./seconds.js";
 import { clockSourceOf, tickProblem, takesFrames } from "./clock.js";
@@ -173,6 +173,7 @@ export function createRun(composed, options) {
     const late = composed.wires.filter((w) => (w.delay || ends(w.to).side === "param") && byName.has(ends(w.to).part)).map((w) => `${w.from} → ${w.to}${w.delay ? " (delayed)" : ""}`);
     if (late.length) report({ code: "N014", severity: "warning", T: "0", message: `${late.join(", ")}: every part of this run steps on demand (${parts.map((p) => p.name).join(", ")}), so its instants are the instant at 0 and the inputs' stamps (an input makes one for the demand part it reaches), and what crosses ${late.length === 1 ? "this wire" : "these wires"} at an instant is read only at the next, when the next input comes. Give one part a tick or frame clock, or, where no cycle needs the delay, drop it` });
   }
+  for (const p of parts) for (const o of unbacked(p.compiled)) report({ ...unbackedProblem(p.name, p.dialect, o), severity: "warning", part: p.name, T: null, revision: p.revision });
   const delivery = createDelivery(wires, byName, report);
   const { dropStopped } = delivery;
   const params = createParamFeed(composed, byName, report, options.params, {
@@ -197,11 +198,12 @@ export function createRun(composed, options) {
   /**
    * Stops a part: a stopped part takes no Events (Ben, 2026-11-26), so the records waiting for it are dropped and
    * counted, as are those sent to it until a rebuild restarts it with empty queues.
-   * @param {Part} p @param {{ code: string, message: string }} r @param {Q | null} T
+   * @param {Part} p @param {import("./part.js").Problem} r @param {Q | null} T
    */
   const stop = (p, r, T) => {
     p.stopped = true;
-    report({ code: r.code, message: r.message, part: p.name, T: T ? qText(T) : null, revision: p.revision });
+    p.stoppedBy = { code: r.code, T: T ? qText(T) : null };
+    report({ ...r, part: p.name, T: p.stoppedBy.T, revision: p.revision });
     for (const w of wires) if (w.to.part === p.name && w.queue.length) dropStopped(w, w.queue.splice(0).length, T);
   };
   /**
@@ -230,7 +232,7 @@ export function createRun(composed, options) {
    */
   function applyIn(p, e) {
     const name = /** @type {string} */ (e.name);
-    if (!p.compiled.ports.in[name]) { report({ code: "N011", severity: "warning", message: `an in input at ${qText(e.T)} to ${p.name}.in.${name}: the record in force has no such member, so it is not delivered`, part: p.name, T: qText(e.T), revision: p.revision }); return; }
+    if (!p.compiled.ports.in[name]) { report({ ...memberData(p.compiled, name), code: "N011", severity: "warning", message: `an in input at ${qText(e.T)} to ${p.name}.in.${name}: the record in force has no such member, so it is not delivered`, part: p.name, T: qText(e.T), revision: p.revision }); return; }
     delivery.deliver(/** @type {Wire} */ (wireTo.get(`${p.name}.${name}`)), [delivered(p, name, e.value)], e.T);
   }
 
@@ -300,7 +302,7 @@ export function createRun(composed, options) {
       /** @type {Record<string, unknown>} */
       const taken = { ...values };
       const over = intake(p, T, wireTo, catchUp);
-      if (over) { stop(p, { code: "N002", message: over }, T); continue; }
+      if (over) { stop(p, { code: "N002", ...over }, T); continue; }
       for (const i of Object.values(p.compiled.ports.in)) {
         if (!isEvent(i)) continue;
         const w = wireTo.get(`${p.name}.${i.name}`);

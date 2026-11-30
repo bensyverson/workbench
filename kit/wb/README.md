@@ -29,12 +29,26 @@ envelope(report); // the --json shape
 ```
 { target,
   played: { seconds, of, seed, inputs, cut: null | "wall_guard" | "halted" } | null,   // null: it does not build
-  diagnostics: [{ code, severity, source, message, fix?, file?, line?, part?, view?, T?, text }],
+  diagnostics: [{ code, severity, source, message, fix?, file?, line?, part?, port?, member?, view?, T?, text }],
   parts: [{ name, state: "running" | "stopped", at: <T> | null, code? }],              // at null: stopped at init
   views: [{ address: "<part>.view.<view>", kind: "render" | "element", checked, why? }] }
 ```
 
-`seconds` and `of` (reached, asked) are null for a workbench with clock `"none"`. `text` is the row `format` prints.
+`seconds` and `of` (reached, asked) are null for a workbench with clock `"none"`. `text` is the row `format` prints. A row about a family member names it by its address, `<part>.<side>.<port>.<member>`, in place of the part.
+
+## Where a diagnostic is
+
+A `file` is named under its package's folder (`roots`), so it opens from where the face runs; the Program's own text keeps its name. That covers a package's own diagnostics and what composing finds in a package's module.
+
+A run holds no files, so [`place.js`](place.js) reads the part's runtime module (the manifest's `entry.runtime`) for a run diagnostic that says what of the runtime it is about:
+
+| About | `line` |
+|---|---|
+| a declared max (N002 past `events.<side>.<port>`) | that entry in the `events` of the `defineRuntime` object |
+| a push (N018; N002 for a record a `to` member's input does not take) | the one line that names `events.<port>`; the `step` when several do or none does |
+| `init` or `step` (N002 for a state, N003, N004) | none: the file alone |
+
+A line the text does not show (the `events` made elsewhere, a computed key) is left out, never guessed. N015 gets no file: its message names a Kernel's line, in the Program.
 
 ## What a play is
 
@@ -43,9 +57,9 @@ envelope(report); // the --json shape
 - A fault the load reported is not reported again by the play.
 - The page's controls are listed as it lists them when it mounts, so a Control that cannot write back is `H011`.
 - The frames are fed without yielding, so a package's timer runs only after the last one; a delayed timer never does.
-- A part is `stopped` when its last stopping diagnostic (`N002`, `N003`, `N004`, `N015`, `N018`) is of the revision it is still at.
+- A part is `stopped` when the run says so (`run.stopped`).
 
-One difference from the page: the page fetches only the files a manifest lists, while `wb` reads the whole package folder, so a file the manifest does not list is kit/package's `K005` (run `scripts/pkg/hash.js` on the folder).
+As the page does, a face gives `open` only the files each manifest lists, so a file the manifest does not list changes nothing (kit/package's `K005` is for a check of the whole folder, such as `scripts/pkg-trial/check.js`). What it could not read goes in `source.problems`.
 
 ## Invariants
 
@@ -55,4 +69,4 @@ One difference from the page: the page fetches only the files a manifest lists, 
 
 ## Traps
 
-- **A run diagnostic has no `file`, `line`, `fix` or `member`** → kit/run does not give them yet; the rows print them when it does, but `member` needs a line here. (confirmed 2026-11-29)
+- **An alias for `defineRuntime`, or `events` built by a function, costs a run diagnostic its line** → place.js reads the text only; the file is still given. (confirmed 2026-11-29)

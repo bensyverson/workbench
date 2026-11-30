@@ -46,7 +46,7 @@ describe("wb", { concurrency: true }, () => {
     const r = await wb(["run", "duo.js"], dir);
     assert.equal(r.status, 1, r.stderr);
     assert.equal(r.stderr, "");
-    assert.match(r.stdout, /^N002 seq at T=5\/4: part 'seq': events\.played: 2 records/);
+    assert.match(r.stdout, /^keys\/keys\.runtime\.js:7: N002 seq at T=5\/4: part 'seq': events\.played: 2 records.*\n  fix: push at most 1 a step, or raise events\.out\.played in the runtime$/m);
     assert.match(r.stdout, /^stopped {3}seq {4}at T=5\/4 {2}N002$/m);
     assert.match(r.stdout, /\nplayed 4 s, seed 0, no inputs: 1 error, 3 views not run\n$/);
     assert.deepEqual(readdirSync(dir, { recursive: true }), before);

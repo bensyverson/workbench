@@ -31,7 +31,7 @@ test("kit/run exports the run, the driver, the replay, the codes and the input c
 });
 
 test("a checkpoint copies a part's record, build, state, stream and wake test, and nothing built from the state", () => {
-  assert.deepEqual([...PART_FIELDS], ["record", "compiled", "clock", "key", "revision", "content", "state", "hash", "snapT", "stopped", "rng", "lastFrameT", "stepped", "rebuilt", "lastValues", "lastInputs", "lastParams", "params"]);
+  assert.deepEqual([...PART_FIELDS], ["record", "compiled", "clock", "key", "revision", "content", "state", "hash", "snapT", "stopped", "stoppedBy", "rng","lastFrameT", "stepped", "rebuilt", "lastValues", "lastInputs", "lastParams", "params"]);
 });
 
 test("a composed record with a stacking part entry is refused (N007) with what to write instead, and the same record without it runs", () => {

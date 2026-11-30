@@ -232,6 +232,11 @@ export function createRunApi({ s, at, parts, byName, composed, clockSource, head
       if (p.state === null && !p.compiled.declared.has(port)) return null;
       return p.compiled.outputs[port]?.(p.state, p.params) ?? null;
     },
+    /**
+     * What stopped a part, the code and the instant (null: at init), or null while it is not stopped. A rebuild that
+     * changes its build restarts it, and a rewind takes the stop back. @param {string} part
+     */
+    stopped(part) { const by = mustPart(part).stoppedBy; return by && { ...by }; },
     /** A part's state now; null when its init failed. @param {string} part */
     state(part) { return mustPart(part).state; },
     /**

@@ -317,7 +317,8 @@ test("a half-composed workbench runs: an uncovered or left member is pushed and 
   assert.deepEqual(c.check({ runtimes }).map((/** @type {any} */ d) => d.code), ["S126"]);
   const run = createRun(c.build({ runtimes }), { runtimes });
   run.runUntil(0);
-  assert.deepEqual(run.diagnostics, []);
+  // the member whose instrument is no part is warned of (N019), once; nothing else is said
+  assert.deepEqual(run.diagnostics.map((/** @type {any} */ d) => [d.code, d.severity, d.member]), [["N019", "warning", "high.ring"]]);
   assert.equal(got(run, "low").length, 1);
 });
 
