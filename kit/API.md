@@ -245,6 +245,7 @@ export const <ui> = defineUI(<builder>, {
       label: "<label>",                    // optional: what a tab shows (the view's name otherwise)
       frame: "<frame>",                    // optional: the Dialect frame it draws in; needed to stack it and to get Grips
       fit: "width",                        // optional, with a frame: fill the cell's width and scroll down (a tall page); left out, the view is fitted whole
+      hits: "<marked | all | none>",       // optional: what the view takes of the pointer in a stack (`layout`, below)
       reads: { <read>: (s, $) => <value> },   // optional: values computed for this view, checked as every UI lambda is
     },
   },
@@ -341,7 +342,9 @@ A frame point's percent is `(<x> - <min-x>) / <width> * 100` (and the same down)
 
 **`layout`.** `tabs(<view>, …)`, `split("row" | "column", [<fraction>, …], <view>, …)` (one relative size per item) and `stack(<view>, <view>, …)` (one box, the first view at the bottom, every view with a frame), over your views' names and the generated views' names (`GENERATED_VIEWS`: `editor`, `diagnostics`, `controls`, `params`, `readouts`, `traces`, `state`, `text`). With views and no layout, the views are shown in tabs. A malformed one is `U022`. A glue places views of several parts with the same three, by handle ([compose/README.md](compose/README.md#layout-views-in-tabs-splits-and-stacks)).
 
-The codes are `UI_VIEW_CODES` in [define/codes.js](define/codes.js) (`U021` a malformed view: among them one with both `render` and `element` or neither, and a `render` file that does not export `render`; `U022` a malformed layout, `U023` a read's result).
+**`hits`: what a stacked view takes of the pointer.** `"marked"`, what a view has when it says nothing: only its marked elements (a Grip, a Control, a native control or link) take the pointer, and elsewhere it reaches the view beneath. `"all"`: the view takes every hit in its box; write it when a click anywhere on your view means something. `"none"`: it takes no hit, its marked elements included. Anything else is `U021`. The declaration is checked and kept; the page does not act on it yet.
+
+The codes are `UI_VIEW_CODES` in [define/codes.js](define/codes.js) (`U021` a malformed view: among them one with both `render` and `element` or neither, a `render` file that does not export `render`, and a `fit` or `hits` that is none of its words; `U022` a malformed layout, `U023` a read's result).
 ## Seams: ports, frames and inputs
 
 A package that others may compose with declares what it **offers** and **accepts**, in seam types every package shares ([seam/README.md](seam/README.md)): `f64` `bool` `str`, a quantity `f64@<frame>`, a point `point2@<frame>` (or a 1-D position `point1@<frame>`, such as a temperature), a vector `vec2@<frame>` (or untagged `vec2`), a rate per second `vec2@<frame>/s` or `f64@<frame>/s`, an enum `'<value1>' | '<value2>'`, a record `{ <field>: point2@<frame> }`, `list<T, <max>>`, and `Event<{ … }>` (the records one step produced). `<frame>` is one of your own frames, or the kit's `s` (seconds). You never name another package: a composer wires your ports to a stranger's.

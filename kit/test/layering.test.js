@@ -6,6 +6,10 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as define from "../define/index.js";
+import { defineKitGrammar } from "../define/grammar.js";
+import { held } from "../define/held.js";
+import { scanImports } from "../package/index.js";
 
 const KIT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIALECTS = join(KIT, "dialects");
@@ -53,6 +57,17 @@ function productFiles(/** @type {string} */ dir) {
   }
   return out;
 }
+
+// A package imports only "kit/define" (kit/define/index.js) and its own files, so what the index does not export is
+// the kit's alone.
+test("no package can import the kit-only read, or make a Grammar the kit's own", () => {
+  const exported = new Set(/** @type {unknown[]} */ (Object.values(define)));
+  for (const own of [held, defineKitGrammar]) assert.equal(exported.has(own), false, own.name);
+  for (const s of ["kit/define/held.js", "kit/define/grammar.js", "kit/define/held", "../define/held.js", "../kit/define/grammar.js"]) {
+    const refused = scanImports("grammar.js", `import { held, defineKitGrammar } from ${JSON.stringify(s)};`, ["grammar.js"]).diagnostics;
+    assert.deepEqual(refused.map((d) => d.code), ["K007"], s);
+  }
+});
 
 test("the scanner sees every import form that reaches a Dialect", () => {
   const f = join(KIT, "x/y.js");

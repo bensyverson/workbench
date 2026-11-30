@@ -3566,3 +3566,11 @@
 {"v":1,"rep":"OddpJO","seq":3566,"ts":1796044362158,"actor":"claude","type":"found_in_set","task":"oXbX71","data":{"task_id":"oXbX71","source_id":"n7MhDc"}}
 {"v":1,"rep":"OddpJO","seq":3567,"ts":1796044362177,"actor":"claude","type":"created","task":"ENVk6v","data":{"short_id":"ENVk6v","parent_id":"tq0SrZ","title":"A var in a class static block escapes it in kit/parse's name scan","description":"rev-two, low: a var in a class static block is not scoped to the block in freeNames/freeWrites, so function f(){} class C { static { var f; f = 1 } } marks f reassigned (honest module gets B012). Older in freeNames. Skipped probe: kit/parse/test/toplevel-reassigned.test.js. Also: eval?.() is counted as a direct eval (fails closed).","sort_key":"V0003M"}}
 {"v":1,"rep":"OddpJO","seq":3568,"ts":1796044362184,"actor":"claude","type":"found_in_set","task":"ENVk6v","data":{"task_id":"ENVk6v","source_id":"MUg1QY"}}
+{"v":1,"rep":"OddpJO","seq":3569,"ts":1796044433609,"actor":"claude","type":"labeled","task":"c1zhrD","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":3570,"ts":1796044433610,"actor":"claude","type":"labeled","task":"n7MhDc","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":3571,"ts":1796044433611,"actor":"claude","type":"labeled","task":"MUg1QY","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":3572,"ts":1796044433612,"actor":"claude","type":"labeled","task":"INaY4P","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":3573,"ts":1796044437742,"actor":"claude","type":"labeled","task":"6fLk0v","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":3574,"ts":1796044437743,"actor":"claude","type":"heartbeat","task":"6fLk0v","data":{"new_expires_at":1796046237}}
+{"v":1,"rep":"OddpJO","seq":3575,"ts":1796044565041,"actor":"api","type":"noted","task":"rSKmUa","data":{"text":"api: rows 2, 6, 7 and view hits built in the worktree (agent-ac4385c8d24b068d0), uncommitted. Gaps in no row: a check cannot keep composedOf's record beside the built record; no way in for a part's package version."}}
+{"v":1,"rep":"OddpJO","seq":3576,"ts":1796044565079,"actor":"api","type":"released","task":"rSKmUa","data":{"was_claimed_by":"api","was_expires_at":1796054996}}

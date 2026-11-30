@@ -109,12 +109,14 @@ export const RESERVED_LETTERS = Object.freeze(["B", "C", "D", "H", "J", "K", "L"
 /**
  * The fields of a Dialect's own refusal, as a check's or a step's `ctx.error` makes it: the message with a
  * did-you-mean from `suggest` against the argument at `arg`, the tip (else `write <fix>`), `arg` and `fix`.
- * A code that is not one letter and three digits, or starts with a reserved letter, throws.
+ * A code that is not one letter and three digits, or starts with a reserved letter, throws; `kits`, for a Grammar of
+ * the kit's own (grammar.js's defineKitGrammar), takes the reserved letters too.
  * @param {string} who  "check" or "step", for the throw
  * @param {string} code @param {string} message @param {import("./define.js").ErrorOptions} o @param {unknown[]} args
+ * @param {boolean} [kits]
  */
-export function dialectError(who, code, message, o, args) {
-  if (!/^[A-Z]\d{3}$/.test(code) || RESERVED_LETTERS.includes(code[0])) throw new Error(`a ${who}'s code '${code}' must be the Dialect's own letter and three digits, not one of ${RESERVED_LETTERS.join(", ")}`);
+export function dialectError(who, code, message, o, args, kits = false) {
+  if (!/^[A-Z]\d{3}$/.test(code) || (!kits && RESERVED_LETTERS.includes(code[0]))) throw new Error(`a ${who}'s code '${code}' must be ${kits ? "a letter and three digits" : `the Dialect's own letter and three digits, not one of ${RESERVED_LETTERS.join(", ")}`}`);
   const path = o.arg === undefined ? [] : Array.isArray(o.arg) ? o.arg : [o.arg];
   /** @type {any} */
   let v = args;
@@ -129,7 +131,7 @@ export function dialectError(who, code, message, o, args) {
  * against one Program.
  */
 export const UI_VIEW_CODES = Object.freeze({
-  U021: "A malformed view: a name that is not an identifier or is a generated view's, a frame the Dialect does not declare, or a read whose name is not an identifier (a wrong tag or module is U008, a wrong form U012, an unknown key U001)",
+  U021: "A malformed view: a name that is not an identifier or is a generated view's, a frame the Dialect does not declare, a fit or hits that is none of its words, or a read whose name is not an identifier (a wrong tag or module is U008, a wrong form U012, an unknown key U001)",
   U022: "A malformed layout: not made by tabs, split or stack; a leaf that names no view of this UI and no generated view (with a did-you-mean), or is a builder's handle; empty tabs; a split with fewer than two items, a direction other than row or column, or fractions that are not one positive number per item; a stack of fewer than two views, or one holding a layout, a generated view or a view with no frame; a view placed twice",
   U023: "A read whose result is not a number, a string, a bool, a vector, a struct or a bounded list of those (an optional of one is allowed): a union of kinds, a Dialect object, a list with no max",
 });

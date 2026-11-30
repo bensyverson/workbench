@@ -10,6 +10,7 @@ import { lowerUI } from "./ui/lower.js";
 import { compileUI } from "./ui/compile.js";
 import { isPlainObject, kindOf as tagKind } from "./tags.js";
 import { noteViews } from "./handles.js";
+import { register } from "./registry.js";
 import { controlSeam, recordsOf, perFrameOf } from "./ui/controls.js";
 
 /** @import * as T from "./define.js" */
@@ -62,8 +63,6 @@ export function defineUI(builder, decl, options = {}) {
   if (!dialect.stateType) problems.unshift({ code: "U013", path: [], message: `the ${dialect.name} Dialect declares no state, so a UI has nothing to read.`, tip: "declare the run's state in defineDialect: state: { score: \"f64\", … }" });
   refuse("defineUI", problems);
   const d = /** @type {Record<string, unknown>} */ (decl);
-  // the builder now knows its package's views: `<part>.view.<view>` is known, and handle("view") checks it
-  noteViews(b.lower, d.views);
   const ui = Object.freeze({
     package: dialect.name, builder, dialect,
     views: freezeDeep(d.views ?? {}),
@@ -77,6 +76,9 @@ export function defineUI(builder, decl, options = {}) {
     compile: (record) => compileUI(/** @type {T.UI} */ (ui), record),
   });
   MADE.add(ui);
+  // the builder now knows its package's UI: `<part>.view.<view>` is known, and handle("view") checks it
+  noteViews(b.lower, d.views);
+  register(b.lower, { ui: /** @type {T.UI} */ (ui) });
   return /** @type {T.UI} */ (ui);
 }
 

@@ -468,7 +468,7 @@ function runOnce(programFn, options, plan, root, strict) {
   record.reads = ctx.reads;
   /** @type {Built["programs"]} */
   const programs = {};
-  for (const p of all.slice(1)) setOwn(programs, p.heldName(), { dialect: p.g.dialect.name, record: p.built(seen.get(p)?.units ?? []) });
+  for (const p of all.slice(1)) setOwn(programs, p.heldName(), { dialect: p.g.dialect.name, record: /** @type {Record<string, any>} */ (p.facts?.record) });
   // one file's code made them all: siteOf counts the calls at a place across every one
   const records = [record, ...Object.values(programs).map((p) => p.record)];
   if (records.length > 1) {

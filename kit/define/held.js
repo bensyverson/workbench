@@ -2,12 +2,18 @@
 // would lower it to run it. One that does not lower has failed like one that did not build, so its holder judges no
 // use of it. What lowering found of its
 // frames, its declared outputs and its families' members is kept for `ctx.programs` (programs.js).
+//
+// `held(ctx)` is the kit's own read of those Programs: what the run needs of one and no stranger's check may see.
+// kit/define's index does not export it, so no package can import it.
 
 import { lowerRecord, LAMBDA_AT } from "./lower.js";
 import { readDiagnostics } from "./handle-reads.js";
 import { DefinitionError } from "./dialect.js";
+import { registeredFor } from "./registry.js";
+import { setOwn } from "./record.js";
 
 /** @import * as T from "./define.js" */
+/** @import { Runtime } from "./runtime.js" */
 
 /**
  * Lowers a Program that built, keeping its frames' boxes and its Dialect's edges on it. A diagnostic comes back at a
@@ -22,7 +28,7 @@ function lowerHeld(program, units) {
   const opening = { file: program.root.file, loc: program.root.loc };
   let lowered;
   try { lowered = lowerRecord(program.g, record); } catch (e) { return threw(program, e, opening); }
-  program.facts = { extents: lowered.seams?.extents ?? {}, edges: lowered.seams?.edges ?? [], declared: lowered.seams?.declared ?? {}, families: lowered.seams?.families ?? { out: {}, in: {} } };
+  program.facts = { record, extents: lowered.seams?.extents ?? {}, edges: lowered.seams?.edges ?? [], declared: lowered.seams?.declared ?? {}, families: lowered.seams?.families ?? { out: {}, in: {} } };
   const lambdas = new Map(lowered.lambdas.map((l) => [l.ref.id, l.src]));
   const named = new Map([...program.g.dialect.library, ...(record.units ?? [])].map((u) => [u.name, u.src]));
   return lowered.diagnostics.map((/** @type {any} */ d) => {
@@ -57,4 +63,34 @@ export function analyzeHeld(program, options, seen) {
   const lowering = result.failed ? [] : lowerHeld(program, result.units);
   if (lowering.some((d) => d.severity === "error")) result.failed = true;
   return [...diagnostics, ...lowering, ...readDiagnostics(program)];
+}
+
+/**
+ * One held Program as the kit reads it: its record as built (the one `run` gives under its name), and what its
+ * builder's defineUI and defineRuntime registered, null where its package called neither.
+ * @typedef {{ record: Record<string, any>, ui: T.UI | null, runtime: Runtime | null }} KitHeld
+ */
+
+/** The Programs each check's `ctx` may read (grammar.js notes them). @type {WeakMap<object, () => any[]>} */
+const READS = new WeakMap();
+
+/** @param {object} ctx  a check's @param {() => any[]} programs  the Programs `ctx.programs` shows that check */
+export const noteReads = (ctx, programs) => { READS.set(ctx, programs); };
+
+/**
+ * Each Program a check may read, by name, as the kit alone reads it: the same Programs as `ctx.programs`.
+ * @param {object} ctx  a check's `ctx`
+ * @returns {Record<string, KitHeld>}
+ */
+export function held(ctx) {
+  const programs = READS.get(ctx);
+  if (!programs) throw new TypeError("held(ctx): ctx is what a Grammar's check was handed");
+  /** @type {Record<string, KitHeld>} */
+  const out = {};
+  for (const p of programs()) {
+    // as for ctx.programs: a check reads only lowered Programs, so a missing record is the kit's bug
+    if (!p.facts) throw new Error(`held(ctx): '${p.heldName()}' was not lowered before a check read it`);
+    setOwn(out, p.heldName(), { record: p.facts.record, ...registeredFor(p.g.lower) });
+  }
+  return out;
 }

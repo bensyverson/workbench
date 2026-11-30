@@ -56,8 +56,9 @@ export const drum = () => defineGrammar(dialectOf("drum", {
  * A routing language: it holds instruments of any language (`.instrument`), or of the tone language only (`.lead`),
  * and names their members with handles.
  * @param {{ route?: any, tap?: any, check?: any }} [checks]  a slot's or the root's check
+ * @param {typeof defineGrammar} [define]  how the Grammar is made: as a package's, or as the kit's own
  */
-export const router = (checks = {}) => defineGrammar(dialectOf("router"), {
+export const router = (checks = {}, define = defineGrammar) => define(dialectOf("router"), {
   root: "router",
   params: { slot: "param" },
   constructs: { router: { opens: [name()], ...(checks.check ? { check: checks.check } : {}), slots: {
@@ -85,12 +86,13 @@ export const face = () => defineGrammar(dialectOf("face", {
 /**
  * A layout language: it holds typefaces, and a box in its tree names one; it also shows Programs of any language and
  * places one of their views.
- * @param {{ view?: any }} [checks]  the check of the slot that places a view
+ * @param {{ view?: any, check?: any }} [checks]  the check of the slot that places a view, and the root's
+ * @param {typeof defineGrammar} [define]  how the Grammar is made: as a package's, or as the kit's own
  */
-export const layout = (checks = {}) => defineGrammar(dialectOf("layout"), {
+export const layout = (checks = {}, define = defineGrammar) => define(dialectOf("layout"), {
   root: "layout",
   shapes: { box: { "text?": "string", "face?": ref("face"), "inside?": listOf("box") } },
-  constructs: { layout: { opens: [name()], slots: {
+  constructs: { layout: { opens: [name()], ...(checks.check ? { check: checks.check } : {}), slots: {
     face: { kind: "decl", args: [program("face", { dialect: "face" }), data({ size: "number" })] },
     page: { kind: "decl", args: [data("box")], once: true },
     margin: { kind: "decl", args: [data({ "top?": "number", "left?": "number" })], once: true },

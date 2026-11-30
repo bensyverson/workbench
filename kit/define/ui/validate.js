@@ -4,7 +4,7 @@
 import { didYouMean } from "../codes.js";
 import { resolvePath, describe, kindOf } from "./shapes.js";
 import { checkLambda } from "./lambda.js";
-import { tagOk, definesTag, exportsRender, VIEW_FITS, VIEW_TIP } from "./elements.js";
+import { tagOk, definesTag, exportsRender, VIEW_FITS, VIEW_HITS, VIEW_TIP } from "./elements.js";
 import { controlProblems, controlSeam } from "./controls.js";
 import { parseSeam, printSeam, compareSeams } from "../../seam/index.js";
 import { layoutProblems, GENERATED_VIEWS } from "./layout.js";
@@ -16,8 +16,8 @@ import { isHandle, handleText, handleInfo } from "../handles.js";
 export const ANNOTATABLE = ["traces", "params"];
 export const TONES = ["good", "warn", "bad", "dim"];
 const TOP = ["views", "layout", "controls", "grips", "actions", "tiles", "annotate"];
-/** A view's keys: its render file or its custom element, then what a tab shows, the Dialect frame it draws in, how it takes its cell, and its reads. */
-const VIEW_KEYS = ["render", "element", "module", "label", "frame", "fit", "reads"];
+/** A view's keys: its render file or its custom element, then what a tab shows, the Dialect frame it draws in, how it takes its cell, what it takes of the pointer in a stack, and its reads. */
+const VIEW_KEYS = ["render", "element", "module", "label", "frame", "fit", "hits", "reads"];
 const ELEMENT_KEYS = ["element", "module"];
 /** The kinds of a Grip, and what each needs beside at and to. */
 export const GRIP_KINDS = ["translate", "length", "rotate", "scale"];
@@ -213,6 +213,7 @@ export function validate(decl, env) {
     } else if (!("element" in v) && !("module" in v)) add("U021", at, `the view '${n}' has neither render nor element`, `${RENDER_FIX}; or element: "${env.pkg.toLowerCase()}-<name>" and module, for a custom element`);
     else element(v, at);
     if ("fit" in v && !VIEW_FITS.includes(v.fit)) add("U021", [...at, "fit"], `the view '${n}' has fit ${str(v.fit)}, and fit is ${VIEW_FITS.map((f) => `"${f}"`).join(" or ")}`, 'leave fit out to fit the view whole in its cell, or write fit: "width" to fill the width and scroll');
+    if ("hits" in v && !VIEW_HITS.includes(v.hits)) add("U021", [...at, "hits"], `the view '${n}' has hits ${str(v.hits)}, and hits is ${VIEW_HITS.map((h) => `"${h}"`).join(", ")}`, 'leave hits out for "marked" (only its Grips, Controls and native controls take the pointer), or write hits: "all" or "none"');
     if ("label" in v) string(v.label, [...at, "label"]);
     if ("frame" in v && (typeof v.frame !== "string" || !frames.includes(v.frame))) {
       add("U021", [...at, "frame"], `the view '${n}' draws in the frame ${str(v.frame)}, which the ${env.pkg} Dialect does not declare.${typeof v.frame === "string" ? didYouMean(v.frame, frames) : ""}`, frames.length ? `name one of the Dialect's frames: ${frames.join(", ")}` : "declare the frame in defineDialect's frames, or leave frame out (the view then cannot be stacked and takes no Grips)");

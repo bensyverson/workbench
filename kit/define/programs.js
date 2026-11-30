@@ -20,7 +20,7 @@ export const PROGRAM = Symbol("program");
 /**
  * What a held Program tells its holder: its opening name, its Dialect, the params it declares so far, and what
  * lowering it found of its frames (held.js).
- * @typedef {{ heldName(): string, g: { dialect: T.Dialect, lower: Function }, declared(): Map<string, unknown>, held: Map<string, { program: any }>, facts?: { extents: Record<string, { min: number[], max: number[] }>, edges: Array<{ from: string, to: string, edge: { scale: number[], offset: number[] } }>, declared: Record<string, unknown>, families: import("./define.js").LoweredFamilies } }} Held
+ * @typedef {{ heldName(): string, g: { dialect: T.Dialect, lower: Function }, declared(): Map<string, unknown>, held: Map<string, { program: any }>, facts?: { record: Record<string, any>, extents: Record<string, { min: number[], max: number[] }>, edges: Array<{ from: string, to: string, edge: { scale: number[], offset: number[] } }>, declared: Record<string, unknown>, families: import("./define.js").LoweredFamilies } }} Held
  */
 
 /**

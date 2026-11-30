@@ -4,7 +4,7 @@
 
 import { validateGrammar, KIT_METHODS, PROBES as PROBE_LIST, OBJECT_PROBES, scopedNamespaces, usedNamespaces, useTips, heldNamespaces } from "./validate-grammar.js";
 import { PROGRAM, programOf as behind, programsView, StrictRead } from "./programs.js";
-import { analyzeHeld } from "./held.js";
+import { analyzeHeld, noteReads } from "./held.js";
 import { readDiagnostics } from "./handle-reads.js";
 import { nodesOf, placeIn, judgeUses } from "./tree.js";
 import { refuse, isDialect } from "./dialect.js";
@@ -70,9 +70,29 @@ const keyed = (unit, keywords) => (keywords && Object.hasOwn(keywords, unit.name
 
 /**
  * @param {T.Dialect} dialect @param {T.GrammarDef} def
- * @returns {((...args: unknown[]) => any) & { dialect: T.Dialect, grammar: T.GrammarDef, lower: (record: Record<string, any>) => import("./lower.js").Lowered }}
+ * @returns {Builder}
  */
 export function defineGrammar(dialect, def) {
+  return makeGrammar(dialect, def, false);
+}
+
+/**
+ * A Grammar of the kit's own: its checks may report the kit's letters, and give a diagnostic `from` and `to`, the two
+ * sides it is about. kit/define's index does not export it, so no package's Grammar is one.
+ * @param {T.Dialect} dialect @param {T.GrammarDef} def
+ * @returns {Builder}
+ */
+export function defineKitGrammar(dialect, def) {
+  return makeGrammar(dialect, def, true);
+}
+
+/** @typedef {((...args: unknown[]) => any) & { dialect: T.Dialect, grammar: T.GrammarDef, lower: (record: Record<string, any>) => import("./lower.js").Lowered }} Builder */
+
+/**
+ * @param {T.Dialect} dialect @param {T.GrammarDef} def @param {boolean} kits  whether the Grammar is the kit's own
+ * @returns {Builder}
+ */
+function makeGrammar(dialect, def, kits) {
   refuse("defineGrammar", validateGrammar(isDialect(dialect) ? dialect : null, def));
   /** @type {Record<string, Construct>} */
   const cs = {};
@@ -80,7 +100,7 @@ export function defineGrammar(dialect, def) {
   for (const c of Object.values(cs)) if (c.def.parent) { c.parent = cs[c.def.parent]; c.parent.children.push(c); }
   for (const c of Object.values(cs)) for (let a = /** @type {Construct | null} */ (c); a; a = a.parent) c.rejected = { ...(a.def.rejected ?? {}), ...c.rejected };
   /** @type {Compiled} */
-  const g = { dialect, def: /** @type {Record<string, any>} */ (def), constructs: cs, root: cs[def.root], scoped: scopedNamespaces(def.constructs), useTips: useTips(def.constructs, def.shapes ?? {}), uses: usedNamespaces(def.constructs, def.shapes ?? {}), held: heldNamespaces(def.constructs), heldSlots: heldSlots(def.constructs), lower: (record) => lowerRecord(g, record) };
+  const g = { kits, dialect, def: /** @type {Record<string, any>} */ (def), constructs: cs, root: cs[def.root], scoped: scopedNamespaces(def.constructs), useTips: useTips(def.constructs, def.shapes ?? {}), uses: usedNamespaces(def.constructs, def.shapes ?? {}), held: heldNamespaces(def.constructs), heldSlots: heldSlots(def.constructs), lower: (record) => lowerRecord(g, record) };
   noteConvention(dialect.def.params);
   const builder = (/** @type {unknown[]} */ ...args) => { const p = new Program(g); return p.open(g.root, null, args, p.site()); };
   return Object.assign(builder, { dialect, grammar: def, lower: g.lower });
@@ -141,7 +161,7 @@ function checkOptions(o) {
   if (x.buildTimeBindings !== undefined && !(Array.isArray(x.buildTimeBindings) && x.buildTimeBindings.every((n) => typeof n === "string"))) throw new TypeError("build({ buildTimeBindings }): buildTimeBindings is a list of names");
 }
 
-/** @typedef {{ dialect: T.Dialect, def: Record<string, any>, constructs: Record<string, Construct>, root: Construct, scoped: Map<string, string>, uses: Map<string, string>, useTips: Map<string, string>, held: Set<string>, heldSlots: Map<string, string[]>, lower: (record: Record<string, any>) => import("./lower.js").Lowered }} Compiled  `lower` lowers every Runtime Lambda of a record (lower.js), and stands for this builder (handles.js's views) */
+/** @typedef {{ kits: boolean, dialect: T.Dialect, def: Record<string, any>, constructs: Record<string, Construct>, root: Construct, scoped: Map<string, string>, uses: Map<string, string>, useTips: Map<string, string>, held: Set<string>, heldSlots: Map<string, string[]>, lower: (record: Record<string, any>) => import("./lower.js").Lowered }} Compiled  `lower` lowers every Runtime Lambda of a record (lower.js), and stands for this builder (handles.js's views) */
 
 /**
  * B004's tip and fix when a lambda of no parameters stands where a value goes: pass its value, which build-time
@@ -591,11 +611,13 @@ class Program {
     /** One of the check's refusals or warnings, collected at its place. @param {"error" | "warning"} severity */
     const says = (severity) => (/** @type {string} */ code, /** @type {string} */ message, /** @type {T.ErrorOptions | string} */ o = {}) => {
       if (over) return;
-      const d = dialectError("check", code, message, typeof o === "string" ? { tip: o } : o, args);
+      const d = dialectError("check", code, message, typeof o === "string" ? { tip: o } : o, args, this.g.kits);
+      // the two sides a diagnostic of the kit's own is about
+      const { from, to } = /** @type {{ from?: object, to?: object }} */ (this.g.kits && typeof o === "object" ? o : {});
       const place = typeof o === "object" && o.at !== undefined ? callAt(inst, o.at, code, made()) : at;
       // a place inside that call (a node's at): said in the message as B004 says it
       const inside = typeof o === "object" && o.at !== undefined ? placeIn(o.at, code) : null;
-      this.diagnostics.push(/** @type {T.BuildDiagnostic} */ ({ ...d, severity, ...(inside ? { message: `${where(inside)}: ${d.message}`, arg: inside.length === 1 ? /** @type {number} */ (inside[0]) : inside } : {}), loc: place.loc, range: [0, 0], file: place.file }));
+      this.diagnostics.push(/** @type {T.BuildDiagnostic} */ ({ ...d, severity, ...(from ? { from } : {}), ...(to ? { to } : {}), ...(inside ? { message: `${where(inside)}: ${d.message}`, arg: inside.length === 1 ? /** @type {number} */ (inside[0]) : inside } : {}), loc: place.loc, range: [0, 0], file: place.file }));
     };
     const ctx = {
       program,
@@ -621,6 +643,7 @@ class Program {
       /** As `error`: reported with the errors, and stopping nothing. */
       warn: says("warning"),
     };
+    noteReads(ctx, () => self.visible(call));
     return { ctx, over: () => { over = true; } };
   }
 

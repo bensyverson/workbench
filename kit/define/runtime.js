@@ -8,6 +8,7 @@ import { refuse, isDialect } from "./dialect.js";
 import { didYouMean } from "./codes.js";
 import { isPlainObject, describe } from "./tags.js";
 import { fromNumber } from "./rational.js";
+import { register } from "./registry.js";
 
 /** @import { Q } from "./rational.js" */
 /** @import { Problem } from "./types.js" */
@@ -97,6 +98,7 @@ export function defineRuntime(grammar, decl) {
     events: Object.freeze({ out: Object.freeze(events.out), in: Object.freeze(events.in) }),
   });
   MADE.add(runtime);
+  register(g.lower, { runtime });
   return runtime;
 }
 

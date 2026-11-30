@@ -4,7 +4,7 @@
 // and `fit: "width"` asks to fill the width of its cell and scroll. The custom element stays as it was.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { defineUI, DefinitionError, SHELL_TAG, VIEW_FITS } from "../index.js";
+import { defineUI, DefinitionError, SHELL_TAG, VIEW_FITS, VIEW_HITS } from "../index.js";
 import { lens } from "../fixtures/controls-dialects.js";
 
 /** @param {unknown} decl @param {any} [options] */
@@ -50,4 +50,12 @@ test("fit says how a framed view takes its cell: whole (the default) or its widt
   assert.equal(ui.views.a.fit, "width");
   assert.equal(ui.views.c.fit, undefined, "the default is not written in");
   assert.match(said({ views: { a: { render: "./a.js", frame: "px", fit: "scroll" } } }), /^U021 the view 'a' has fit "scroll".*"cell".*"width"/);
+});
+
+test("hits says what a view takes of the pointer in a stack, and is written only where declared", () => {
+  assert.deepEqual(VIEW_HITS, ["marked", "all", "none"]);
+  const ui = defineUI(lens(), { views: { a: { render: "./a.js", frame: "px", hits: "all" }, b: { element: "lens-b", module: "./b.js", frame: "px", hits: "none" }, c: { render: "./c.js", hits: "marked" }, d: { render: "./d.js" } } });
+  assert.deepEqual([ui.views.a.hits, ui.views.b.hits, ui.views.c.hits, "hits" in ui.views.d], ["all", "none", "marked", false]);
+  assert.match(said({ views: { a: { render: "./a.js", hits: "opaque" } } }), /^U021 the view 'a' has hits "opaque".*"marked".*"all".*"none"/);
+  assert.match(said({ views: { a: { render: "./a.js", hits: true } } }), /^U021 the view 'a' has hits true/);
 });

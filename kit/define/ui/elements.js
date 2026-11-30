@@ -28,6 +28,9 @@ export const SHELL_TAG = "wb-view";
 /** How a framed view takes its cell of the layout: fitted whole (the default), or its width, scrolling what is taller. */
 export const VIEW_FITS = Object.freeze(["cell", "width"]);
 
+/** What a view takes of the pointer in a stack of views: its marked elements (the default), its whole box, or nothing. */
+export const VIEW_HITS = Object.freeze(["marked", "all", "none"]);
+
 /**
  * Whether `text` is a module that exports `render`: `export function render`, `export const render` (or let, var,
  * async function), or `render` in an `export { … }` list. A lexical read, as `definesTag` is: a comment or a string
