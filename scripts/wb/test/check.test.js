@@ -175,7 +175,7 @@ describe("wb help", { concurrency: true }, () => {
   test("a topic, a verb, and the list of them", async () => {
     const list = await wb(["help"]);
     assert.equal(list.status, 0);
-    for (const topic of ["targets", "exit-codes", "codes"]) {
+    for (const topic of ["targets", "exit-codes", "workbench", "codes"]) {
       assert.ok(list.stdout.includes(topic), topic);
       assert.equal((await wb(["help", topic])).status, 0, topic);
     }
@@ -186,7 +186,7 @@ describe("wb help", { concurrency: true }, () => {
     for (const what of ["nothing", "Z999"]) {
       const r = await wb(["help", what]);
       assert.equal(r.status, 2, what);
-      assert.match(r.stderr, /targets, exit-codes, codes/);
+      assert.match(r.stderr, /targets, exit-codes, workbench, codes/);
     }
   });
 });

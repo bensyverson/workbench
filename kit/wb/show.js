@@ -1,5 +1,5 @@
 // What a target is made of, each thing by the address the other verbs and a composing file take: parts, ports with
-// their seams, wires, params, Controls and views. A package, which has no parts yet, shows its reference and what it
+// their seams, wires, params, Controls, frames and views, and where they land (placed.js). A package, which has no parts yet, shows its reference and what it
 // lists; so does a composing file that does not build, for each package it could load.
 
 import { packageReference } from "../package/index.js";
@@ -10,10 +10,11 @@ import { open } from "./open.js";
 import { openPackage } from "./target.js";
 import { loadDiagnostic } from "./diagnostic.js";
 import { declaredViews } from "./views.js";
+import { placedOf, frameText, edgeRow, stackText } from "./placed.js";
 import { failure } from "./format.js";
 
 /** @typedef {{ address: string, side: "out" | "in", seam: string, note?: string, required?: boolean }} PortShown */
-/** @typedef {{ name: string, package: string, version: string, ports: PortShown[], params: Array<{ address: string, value: unknown, min?: number, max?: number, options?: unknown[] }>, views: Array<{ address: string, kind: "render" | "element" }> }} PartShown */
+/** @typedef {{ name: string, package: string, version: string, ports: PortShown[], params: Array<{ address: string, value: unknown, min?: number, max?: number, options?: unknown[] }>, frames: import("./placed.js").FrameShown[], views: Array<{ address: string, kind: "render" | "element", frame?: string }> }} PartShown */
 /** @typedef {{ part: string, name: string, kind: string, address: string | null }} ControlShown  `address` null: nothing is wired from it */
 /**
  * @typedef {object} Shown
@@ -23,6 +24,8 @@ import { failure } from "./format.js";
  * @property {PartShown[]} parts
  * @property {string[]} wires  each wire's plan line, with its conversions
  * @property {ControlShown[]} controls
+ * @property {import("./placed.js").EdgeShown[]} edges  each Dialect's own, then each `.edge`
+ * @property {import("./placed.js").StackShown[]} stacks  each view of each stack, where it lands
  * @property {Array<{ package: string, reference: string, controls: string[], views: string[], examples: string[], tests: string[] }>} packages
  *   given when there are no parts to show
  */
@@ -49,8 +52,9 @@ function portsOf(loaded, part) {
   });
 }
 
-/** @param {any} loaded @returns {{ parts: PartShown[], controls: ControlShown[] }} */
+/** @param {any} loaded @returns {Pick<Shown, "parts" | "controls" | "edges" | "stacks">} */
 function partsOf(loaded) {
+  const placed = placedOf(loaded);
   const composed = loaded.composed;
   const page = composed.parts.find(isPagePart)?.controls ?? {};
   const views = declaredViews(loaded);
@@ -66,10 +70,14 @@ function partsOf(loaded) {
       name: p.name, package: p.dialect, version: pkg.version,
       ports: portsOf(loaded, p),
       params: Object.entries(/** @type {Record<string, any>} */ (p.record?.params ?? {})).map(([name, d]) => ({ address: `${p.name}.param.${name}`, value: d.value, ...(d.min === undefined ? {} : { min: d.min }), ...(d.max === undefined ? {} : { max: d.max }), ...(d.options === undefined ? {} : { options: d.options }) })),
-      views: views.filter((v) => v.part === p.name).map((v) => ({ address: v.address, kind: v.module === null ? /** @type {const} */ ("element") : /** @type {const} */ ("render") })),
+      frames: placed.framesOf(p.name),
+      views: views.filter((v) => v.part === p.name).map((v) => {
+        const frame = placed.drawsIn(v.ui, v.part, v.view);
+        return { address: v.address, kind: v.module === null ? /** @type {const} */ ("element") : /** @type {const} */ ("render"), ...(frame ? { frame } : {}) };
+      }),
     };
   });
-  return { parts, controls };
+  return { parts, controls, edges: placed.edges, stacks: placed.stacks };
 }
 
 /** @param {any} pkg  the loader's HostPackage @param {string} root */
@@ -100,11 +108,11 @@ export async function show(source, env) {
   }
   const program = glue || (example !== undefined && Boolean(loaded.packages[0]?.loaded.runtime));
   const built = program ? Boolean(loaded.composed) : loaded.packages.length > 0 && !loaded.diagnostics.some((d) => d.severity === "error");
-  const { parts, controls } = loaded.composed ? partsOf(loaded) : { parts: [], controls: [] };
+  const made = loaded.composed ? partsOf(loaded) : { parts: [], controls: [], edges: [], stacks: [] };
   return {
     target, built,
     diagnostics: loaded.diagnostics.map((d) => loadDiagnostic(d, roots, loaded)),
-    parts, controls,
+    ...made,
     wires: loaded.composed ? loaded.plan : [],
     packages: loaded.composed ? [] : loaded.packages.map((p) => packageOf(p, roots[p.label] ?? p.label)),
   };
@@ -119,14 +127,18 @@ export function formatShow(s) {
     add("part", p.name, `${p.package} ${p.version}`);
     for (const x of p.ports) add(`  ${x.side}`, x.address, `${x.seam}${x.required ? " (required)" : ""}`);
     for (const x of p.params) add("  param", x.address, `${JSON.stringify(x.value)}${x.min === undefined && x.max === undefined ? "" : ` (${x.min ?? ""} to ${x.max ?? ""})`}${x.options ? ` of ${x.options.map((o) => JSON.stringify(o)).join(", ")}` : ""}`);
-    for (const x of p.views) add("  view", x.address, x.kind === "render" ? "render" : "custom element");
+    for (const x of p.frames) add("  frame", x.address, frameText(x));
+    for (const x of p.views) add("  view", x.address, `${x.kind === "render" ? "render" : "custom element"}${x.frame ? `, draws in ${x.frame}` : ""}`);
   }
   for (const c of s.controls) add("control", c.address ?? `(${c.part} declares ${c.name})`, c.address === null ? `${c.kind}, nothing is wired from it` : `${c.kind}, ${c.part}'s ${c.name}`);
   const width = Math.max(0, ...rows.filter((r) => r[0].startsWith(" ")).map((r) => r[1].length));
+  const stackWidth = Math.max(0, ...s.stacks.map((x) => x.view.length));
   return [
     ...s.diagnostics.map((d) => d.text),
     ...rows.map(([kind, address, what]) => `${kind.padEnd(9)} ${what ? `${address.padEnd(width)}   ${what}` : address}`),
     ...s.wires.map((w) => `wire      ${w}`),
+    ...s.edges.map((e) => `edge      ${edgeRow(e)}`),
+    ...s.stacks.map((x) => `stacked   ${x.view.padEnd(stackWidth)}   ${stackText(x)}`),
     ...s.packages.flatMap((p) => [
       p.reference.replace(/\n+$/, ""),
       ...p.controls.map((c) => `control   ${c}`),

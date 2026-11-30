@@ -132,10 +132,12 @@ export function edgeForms(text, dims) {
  * does; for a view stacked over another, an anchor first, which places it at its own size (what a view draws need not
  * scale with its box).
  * @param {string} fa @param {string} fb  the two frame handles @param {boolean} extents  both frames declare one @param {boolean} stacked  the frames are two stacked views
+ * @param {boolean} [stretches]  whether "stretch" would carry what the wire sends: not a quantity across two aspects (S254)
  */
-export function noPathFix(fa, fb, extents, stacked) {
+export function noPathFix(fa, fb, extents, stacked, stretches = true) {
   if (!extents) return `give the edge: .edge(${fa}, ${fb}, { scale: …, offset: … }) (${WORDS.join(", ")} and an anchor need both frames to declare an extent)`;
-  const words = `.edge(${fa}, ${fb}, "fit") (one scale, centered), or .edge(${fa}, ${fb}, "stretch") (a scale per axis, one extent onto the whole of the other)`;
+  const fit = `.edge(${fa}, ${fb}, "fit") (one scale, centered)`;
+  const words = stretches ? `${fit}, or .edge(${fa}, ${fb}, "stretch") (a scale per axis, one extent onto the whole of the other)` : fit;
   if (stacked) return `place it with an anchor: .edge(${fa}, ${fb}, { scale: 1, anchor: "min" }) (at its own size, its top-left on the other's), or write ${words}, or give the edge: .edge(${fa}, ${fb}, { scale: …, offset: … })`;
   return `write ${words}, or give the edge: .edge(${fa}, ${fb}, { scale: …, offset: … })`;
 }

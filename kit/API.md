@@ -509,9 +509,9 @@ node <kit>/scripts/wb/wb.js help <topic or CODE>
 
 `<target>` is a workbench file `<workbench>.js` (its packages in folders beside it), a package folder `<package>`, or one of its examples `<package>/<example file>`.
 
-- `check` loads it, builds each package's examples and refusals, runs its tests, then plays the workbench file and each example (a fault can show only in a play), with no inputs and no browser. Exit 0: clean; 1: a finding, a target that does not build included. Its last row says what was not run. A package with no runtime is built and not played.
-- `show` prints what there is by the address a workbench file and `--state` and `--tap` take: each part's ports with their seams (`<part>.out.<output>`, `<part>.in.<input>`; a family member `<part>.out.<family>.<member>`), `<part>.param.<param>`, views, Controls and wires with their conversions. For a package folder: its ports, Controls, views, examples and tests.
-- `help <CODE>` says what a diagnostic's code means.
+- `check` loads it, builds each package's examples and refusals, runs its tests, then plays the workbench file and each example (a fault can show only in a play), with no inputs and no browser. Exit 0: no error (a warning alone does not fail it); 1: an error, a target that does not build included. Its last row says what was not run. A package with no runtime is built and not played.
+- `show` prints what there is by the address a workbench file and `--state` and `--tap` take: each part's ports with their seams (`<part>.out.<output>`, `<part>.in.<input>`; a family member `<part>.out.<family>.<member>`), `<part>.param.<param>`, views, Controls and wires with their conversions. To check where things land: each part's `<part>.frame.<frame>` with its dims and extent, the frame each view draws in, every edge (`edge <part>.frame.<frame> → <part2>.frame.<frame2>`, with its scale and offset and where it is from), and for each stacked view its box in the bottom view's frame and its `hits` (`stacked <part>.view.<view>`). For a package folder: its ports, Controls, views, examples and tests.
+- `help <CODE>` says what a diagnostic's code means, and `help workbench` where a workbench file's reference is.
 
 ## Playing a workbench: `wb run`
 

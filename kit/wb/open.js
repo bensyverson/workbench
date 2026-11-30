@@ -32,7 +32,7 @@ export async function open(source, env) {
     // the file is not run: its import of a missing package would only say the same again, less plainly
     loaded = await loadPackagesOnly(source.packages, env);
     for (const name of missing) {
-      loaded.diagnostics.push(hostDiagnostic("glue", { code: "LOAD", severity: "error", message: `the workbench file imports "${name}", and there is no package folder ${name} beside it`, fix: `put the package's folder, with its wb-package.json, beside the workbench file as ${name}/` }));
+      loaded.diagnostics.push(hostDiagnostic("file", { code: "LOAD", severity: "error", message: `the workbench file imports "${name}", and there is no package folder ${name} beside it`, fix: `put the package's folder, with its wb-package.json, beside the workbench file as ${name}/` }));
     }
   } else loaded = await loadWorkbench({ packages: source.packages, glue: source.glue }, env);
   loaded.diagnostics.unshift(...(source.problems ?? []));

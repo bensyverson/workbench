@@ -87,7 +87,7 @@ export async function loadOnePackage(label, given, env) {
  * @property {string} source  the workbench file's text, or the preset's example's
  * @property {string} sourceName
  * @property {Set<string>} textUrls  every URL the text's own module has been imported from, one for each text built (shared with the loads `reloadText` makes of this one): a call made in one of them is made in the text
- * @property {{ kind: "glue", path: string } | { kind: "preset", package: string, example: string, wirePage: boolean } | null} program  what the text is, so `reloadText` can build a new one
+ * @property {{ kind: "file", path: string } | { kind: "preset", package: string, example: string, wirePage: boolean } | null} program  what the text is, so `reloadText` can build a new one
  * @property {((part: string, params: Record<string, unknown>, more?: { args?: Record<string, unknown> }) => Record<string, any>) | null} rebuild  a preset's rebuild for a build-time param edit (kit/page's examplePreset), which createRun takes as `build`; for a workbench file, one part built again with argument overrides (`run`'s `args`), a Grip's or a Control's preview; null when nothing built
  */
 
@@ -190,7 +190,7 @@ export async function loadWorkbench(input, env) {
   const { out, all } = await loadPackages(input.packages, env);
   out.source = input.glue.text;
   out.sourceName = input.glue.path;
-  out.program = { kind: "glue", path: input.glue.path };
+  out.program = { kind: "file", path: input.glue.path };
   if (!all) return out;
   return withRenderCheck(await fileFrom(out, input.glue, env), env);
 }
@@ -207,18 +207,18 @@ async function fileFrom(out, file, env) {
   for (const p of out.packages) { const url = p.urls.get(entryGrammar(p)); if (url !== undefined) urls[p.name] = url; }
   /** @type {ReturnType<typeof rewriteWorkbenchFile>} */
   let rewritten;
-  try { rewritten = rewriteWorkbenchFile(text, urls, path); } catch (e) { out.diagnostics.push(loadError("glue", message(e))); return out; }
+  try { rewritten = rewriteWorkbenchFile(text, urls, path); } catch (e) { out.diagnostics.push(loadError("file", message(e))); return out; }
   if (rewritten.text === null) {
     // an import refused (K007) has its line; a handle tested (S301) its place, printed as the check's diagnostics are
-    out.diagnostics.push(...rewritten.diagnostics.map((/** @type {any} */ d) => hostDiagnostic("glue", d.loc ? { ...d, fix: d.tip, text: formatDiagnostic(d) } : d)));
+    out.diagnostics.push(...rewritten.diagnostics.map((/** @type {any} */ d) => hostDiagnostic("file", d.loc ? { ...d, fix: d.tip, text: formatDiagnostic(d) } : d)));
     return out;
   }
   /** @type {any} */
   let mod;
   const url = env.makeUrl(withScope(rewritten.text));
   out.textUrls.add(url);
-  try { mod = await env.importUrl(url); } catch (e) { out.diagnostics.push(loadError("glue", `${path} did not load: ${message(e)}`)); return out; }
-  const scope = scopeOf(out, "glue", text, mod, path);
+  try { mod = await env.importUrl(url); } catch (e) { out.diagnostics.push(loadError("file", `${path} did not load: ${message(e)}`)); return out; }
+  const scope = scopeOf(out, "file", text, mod, path);
   if (!scope) return out;
   const record = workbenchOf(out, mod.default, scope, path);
   if (!record) return out;
@@ -393,7 +393,7 @@ export async function reloadText(loaded, text, env) {
   const out = { ...nothing(), packages: loaded.packages, source: text, sourceName: loaded.sourceName, textUrls: loaded.textUrls, program: loaded.program };
   const program = loaded.program;
   if (!program) { out.diagnostics.push(loadError("editor", "nothing is loaded, so there is no Program to build the text of")); return out; }
-  if (program.kind === "glue") return withRenderCheck(await fileFrom(out, { path: program.path, text }, env), env);
+  if (program.kind === "file") return withRenderCheck(await fileFrom(out, { path: program.path, text }, env), env);
   const pkg = loaded.packages.find((p) => p.name === program.package);
   if (!pkg) { out.diagnostics.push(loadError("editor", `package ${program.package} is not loaded`)); return out; }
   const rewritten = rewriteSpecifiers({ ...pkg.files, [program.example]: text }, (p) => /** @type {string} */ (pkg.urls.get(p)), env.urls.define);

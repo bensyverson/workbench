@@ -7,6 +7,7 @@ import { layoutProblems, tabs, GENERATED_VIEWS } from "../define/ui/layout.js";
 import { SHELL_TAG, VIEW_HITS } from "../define/ui/elements.js";
 import { noPathFix } from "./edges.js";
 import { handleForm } from "./parts.js";
+import { isStray } from "../define/held.js";
 
 /** @import { Part } from "./parts.js" */
 /** @import { Frames } from "./frames.js" */
@@ -79,7 +80,7 @@ export function shown(cell, placing) {
   function layer(item, path) {
     const written = handleForm(item) ? { view: item } : item;
     const h = handleForm(written.view);
-    if (!h) { ok = false; return null; }
+    if (!h || isStray(written.view)) { ok = false; return null; }
     const leaf = view(h.part, h.name, path);
     if (leaf && written.hits !== undefined) leaf.hits = written.hits;
     return leaf;
@@ -95,6 +96,7 @@ export function shown(cell, placing) {
       return own(p, path);
     }
     const h = handleForm(v);
+    if (h && isStray(v)) { ok = false; return null; }
     if (h) return view(h.part, h.name, path);
     if ("dir" in v) return { kind: "split", direction: v.dir, fractions: v.items.map((/** @type {any} */ i) => i.share), items: v.items.map((/** @type {any} */ i, /** @type {number} */ n) => /** @type {PlacedNode} */ (walk(i.cell, [...path, "items", n, "cell"]))) };
     if ("tabs" in v) return { kind: "tabs", items: v.tabs.map((/** @type {any} */ c, /** @type {number} */ n) => /** @type {PlacedNode} */ (walk(c, [...path, "tabs", n]))) };

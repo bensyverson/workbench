@@ -392,7 +392,9 @@ function runOnce(programFn, options, plan, root, strict) {
     if (ctx.guessed) return { again: plan, root: null, strict: true };
     settleEarly(ctx);
     if (ctx.hostError) throw ctx.hostError;
-    const refusals = refusalsOf(ctx);
+    // Not refusalsOf: B016 turns on whether any Program of the file takes one, which code that stopped has not said (a
+    // workbench file stops before it opens the workbench, which takes its parts).
+    const refusals = [...ctx.refusals];
     if (e instanceof BuildError) return stopped([...refusals, ...e.diagnostics.filter((d) => !refusals.includes(d))], e);
     // an exception after a refusal (one build-time code caught, or a read before the Program opened, which
     // answered nothing) follows from it: the refusal is what to fix

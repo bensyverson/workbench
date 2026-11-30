@@ -12,8 +12,8 @@ Help (reads nothing)
   wb help <topic or CODE>   what a code means; \`wb help\` lists the topics
 
 Read (loads the target and prints; writes no file)
-  wb show <target>          parts, ports with their seams, wires, params, Controls and views, by the addresses
-                            --state, --tap and a composing file take
+  wb show <target>          parts, ports with their seams, wires, params, Controls, frames, edges and views, by
+                            the addresses --state, --tap and a composing file take, and where stacked views land
   wb check <target>         everything: load, compose, render views, examples, refusals, tests, then play
 
 Act (loads the target and plays it; writes no file)
@@ -87,8 +87,8 @@ Rows, in order: each diagnostic, its fix under it ([playing <package>/<example>]
 each package's examples, refusals and tests; each play, and its stopped parts; each view not run; what was checked.
 
 Exit codes
-  0  clean (warnings and views not run do not fail it)
-  1  a finding, a target that does not build included
+  0  no error (warnings and views not run do not fail it)
+  1  an error, a target that does not build included
   2  bad invocation
   3  the wall guard fired
   4  the target cannot be read
@@ -98,16 +98,19 @@ Exit codes
 export const SHOW_HELP = `wb show <target> [--json] [--wall-guard <seconds>]
 
 Read verb. <target> is a <glue>.js, a <package> folder or <package>/<example file>. Prints what there is, each by the
-address other verbs and a composing file take. It plays nothing.
+address other verbs and a composing file take. It plays nothing. What a workbench file may say is \`wb help workbench\`.
 
 For a <glue>.js or an example, rows:
   part      <part>   <package> <version>
     out     <part>.out.<output>     <seam>
     in      <part>.in.<input>       <seam> (required)
     param   <part>.param.<param>    <value> (<min> to <max>)
-    view    <part>.view.<view>      render | custom element
+    frame   <part>.frame.<frame>    <n>-D, [<min>] to [<max>] | no extent
+    view    <part>.view.<view>      render | custom element, draws in <part>.frame.<frame>
   control   page.out.<control>      <kind>, <part>'s <control>
   wire      <part>.out.<output> → <part2>.in.<input>  and its conversions
+  edge      <part>.frame.<frame> → <part2>.frame.<frame2> { scale, offset }, from a Dialect's edges or .edge
+  stacked   <part>.view.<view>      the box: its frame and extent | over <view>, at [<min>] to [<max>] of the box; hits
 A member of a port family is <part>.out.<family>.<member>.
 
 For a <package> folder: its reference (ports, with their seams), Controls, views, examples and tests. A composing file

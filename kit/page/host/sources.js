@@ -23,7 +23,7 @@ export const contentOf = (_path, buffer) => new Uint8Array(buffer);
  */
 export function glueOf(path, bytes) {
   const text = textOf(bytes);
-  if (text === null) return { glue: null, diagnostics: [hostDiagnostic("glue", { code: "LOAD", severity: "error", message: `${path} is not UTF-8 text` })] };
+  if (text === null) return { glue: null, diagnostics: [hostDiagnostic("file", { code: "LOAD", severity: "error", message: `${path} is not UTF-8 text` })] };
   return { glue: { path, text }, diagnostics: [] };
 }
 
@@ -91,7 +91,7 @@ export async function fetchGlue(url, fetchFn) {
     const r = await fetchFn(url);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return glueOf(labelOf(url), new Uint8Array(await r.arrayBuffer()));
-  } catch (e) { return { glue: null, diagnostics: [hostDiagnostic("glue", { code: "LOAD", severity: "error", message: `could not fetch ${url}: ${e instanceof Error ? e.message : e}` })] }; }
+  } catch (e) { return { glue: null, diagnostics: [hostDiagnostic("file", { code: "LOAD", severity: "error", message: `could not fetch ${url}: ${e instanceof Error ? e.message : e}` })] }; }
 }
 
 /**

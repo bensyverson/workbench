@@ -71,7 +71,7 @@ test("a wire that does not fit says both its sides, at the .wire call", async ()
 
 test("a workbench file imports kit/workbench and its packages by name, and nothing else", async () => {
   const w = await load(`import { tabs } from "kit/define";\n${surveyGlue()}`);
-  assert.deepEqual(w.diagnostics.map((d) => [d.source, d.code, d.line]), [["glue", "K007", 1]]);
+  assert.deepEqual(w.diagnostics.map((d) => [d.source, d.code, d.line]), [["file", "K007", 1]]);
   assert.match(w.diagnostics[0].message, /a workbench file imports only "kit\/workbench"/);
   assert.equal(w.composed, null);
 });
@@ -79,7 +79,7 @@ test("a workbench file imports kit/workbench and its packages by name, and nothi
 test("a handle tested as a condition is S301 at its line, before the file runs", async () => {
   const text = edit(surveyGlue(), "  return workbench(", "  if (scout.out.at) log.title(\"x\");\n  return workbench(");
   const w = await load(text);
-  assert.deepEqual(w.diagnostics.map((d) => [d.source, d.code, d.line]), [["glue", "S301", lineOf(text, "if (scout.out.at)")]]);
+  assert.deepEqual(w.diagnostics.map((d) => [d.source, d.code, d.line]), [["file", "S301", lineOf(text, "if (scout.out.at)")]]);
   assert.equal(w.composed, null);
 });
 

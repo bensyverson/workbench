@@ -52,7 +52,7 @@ export function checkEnvelope(report) {
   return { ok: true, result: report, warnings: [] };
 }
 
-/** 0: clean. 1: a finding, a target that does not build included. @param {CheckReport} report */
+/** 0: no error. 1: an error, a target that does not build included. @param {CheckReport} report */
 export function checkExit(report) {
   const e = checkEnvelope(report);
   if (!e.ok) return e.error.exit;

@@ -1,7 +1,7 @@
 // One wire between two ends that were read: the checks that need both (S112, S114, S102, the seams field by field
 // after any rename and wire constant, a frame path and a conversion by kind for each tagged leaf), then the wire.
 
-import { compareSeams, printValue, printSeam, convertText, uniform, edgeText, SECONDS } from "../seam/index.js";
+import { compareSeams, printValue, printSeam, convertText, uniform, stretchEdge, edgeText, SECONDS } from "../seam/index.js";
 import { applyRename, applySet } from "./wires.js";
 import { paramWireProblems } from "./param-wires.js";
 import { planOf, notesOf } from "./replan.js";
@@ -82,7 +82,13 @@ export function createWires(frames, report) {
         const said = `${text}: ${field} is ${kind} in ${frameName(fromId)}`;
         if (da !== db) report.error(at, "S251", `${said} (${da} dims); ${b.name} takes ${kind} in ${frameName(toId)} (${db} dims), and no edge joins frames of different dims`, `wire an output measured in a frame of ${db} dims, or an input that takes one of ${da}; an .edge cannot join these two`, sides);
         else if (leaf.from === SECONDS || leaf.to === SECONDS) report.error(at, "S251", `${said}; ${b.name} takes ${kind} in ${frameName(toId)}, and no frame path joins them`, `the kit's s relates to no package frame (an .edge cannot name it, nor can a Dialect's edges); wire ports measured in s on both sides, or have ${leaf.from === SECONDS ? pb.name : pa.name} measure its time in s`, sides);
-        else report.error(at, "S251", `${said}; ${b.name} takes ${kind} in ${frameName(toId)}, and no frame path joins them`, noPathFix(`${pa.name}.frame.${leaf.from}`, `${pb.name}.frame.${leaf.to}`, !!(pa.extents[leaf.from] && pb.extents[leaf.to]), false), sides);
+        else {
+          const ea = pa.extents[leaf.from], eb = pb.extents[leaf.to];
+          // one .edge carries every leaf between the two frames, so a quantity among them rules for all
+          const quantity = cmp.tagged.some((l) => l.kind === "quantity" && l.from === leaf.from && l.to === leaf.to);
+          const stretches = !quantity || !ea || !eb || uniform(stretchEdge(ea, eb));
+          report.error(at, "S251", `${said}; ${b.name} takes ${kind} in ${frameName(toId)}, and no frame path joins them`, noPathFix(`${pa.name}.frame.${leaf.from}`, `${pb.name}.frame.${leaf.to}`, !!(ea && eb), false, stretches), sides);
+        }
         continue;
       }
       if (leaf.kind === "quantity" && !uniform(path.edge)) {

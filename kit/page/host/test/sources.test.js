@@ -69,6 +69,7 @@ test("the host hands kit/package a file's bytes: a BOM is kept and bad UTF-8 is 
   const g = glueOf("w.js", bad);
   assert.equal(g.glue, null);
   assert.match(g.diagnostics[0]?.message ?? "", /UTF-8/);
+  assert.equal(g.diagnostics[0]?.source, "file", "the group the page lists it under, and wb --json's source");
 });
 
 test("a manifest's paths are checked with the kit's path rule before any is fetched (review LOW)", async () => {

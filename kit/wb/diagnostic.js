@@ -4,7 +4,7 @@
  * @typedef {object} Diagnostic
  * @property {string} code
  * @property {"error" | "warning"} severity
- * @property {string} source  who said it: "package <name>", "glue", "composition", "run" or "page"
+ * @property {string} source  who said it: "package <name>", "file" (the workbench file: its imports, its top level and S301), "composition", "run" or "page"
  * @property {string} message
  * @property {string} [fix]
  * @property {string} [file]

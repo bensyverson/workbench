@@ -173,7 +173,7 @@ test("a package's example loads as a one-part preset", async () => {
 test("reloadText builds a new text of the loaded Program on the packages already loaded: a glue, and a preset's example", async () => {
   const w = await wallGnats();
   const { reloadText } = await import("../load.js");
-  assert.equal(w.program?.kind, "glue");
+  assert.equal(w.program?.kind, "file");
   const edited = w.source.replace(/x: 40\b/, "x: 44");
   assert.notEqual(edited, w.source, "the glue holds the literal");
   const again = await reloadText(w, edited, env);

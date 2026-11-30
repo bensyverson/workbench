@@ -106,7 +106,7 @@ It is `.edge`, not `.frame`: every builder has `.frame` already, for its handles
 - `page.out.<control>` into a part that declares `<control>` plays that part's Control.
 - `page.out["<part>.<control>"]` names one part's own Control outright, to feed another part from it. A keyed Control (`each`), or one with `to`, is its part's own.
 - Other Controls are shared by name: two parts' equal declarations are one Control, differing ones are S119.
-- A name no part's UI declares is refused (S111), with the Controls there are. A Control whose input nothing wires warns (S120): the person cannot play it.
+- A name no part's UI declares is refused (S111), with the Controls there are. A Control whose input nothing wires warns (S120): the person cannot play it. It is held back after a wire into an input the part lacks (B003): for that Control when the wire is from `page.out.<control>`, and for all of the part's when it is from a part's output.
 
 ## The page tree
 
@@ -190,7 +190,7 @@ It serves a label over a chart (the label has no marked element, so the chart's 
 | [page.js](page.js), [view-controls.js](view-controls.js), [place.js](place.js), [stack.js](stack.js) | the page's Controls, what a view may play, the tree, a stack's placement |
 
 - **A broken part stops the workbench's checks** (kit/define): fix the parts' own diagnostics first, and the wires are judged then.
-- **The check reads only what its calls accepted.** A value the shapes or handles refused has its B code; the check skips it and says nothing more.
+- **The check reads only what its calls accepted.** A value the shapes or handles refused has its B code; the check skips it and says nothing more. A handle of a same-named Program that is not a part (kit/define's `isStray`) is such a value: its call is not judged against the part of that name.
 - Diagnostics are placed with `ctx.error`'s `at`: a wire's at its `.wire` or `.wireEach`, an edge's at `.edge`, a part's at `.part`, a loop's at its first wire, the clock's at `.clock`, the tree's at `.show` with the place in the tree, the name's and S121 at the opening.
 
 ## Codes

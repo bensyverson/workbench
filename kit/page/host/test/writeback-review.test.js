@@ -80,7 +80,7 @@ import { bell } from "bell"; const makeLow = () => bell("low").size(3);
 // WebKit drops the frame of a concise arrow's last call (`() => workbench("a")….show(x)`), so a diagnostic may name the
 // frame that called the file: the host's own load.js
 test("a composition diagnostic whose file is no module of the workbench is listed on the text", () => {
-  const loaded = { packages: [], program: { kind: "glue", path: "workbench.js" }, sourceName: "workbench.js", textUrls: new Set() };
+  const loaded = { packages: [], program: { kind: "file", path: "workbench.js" }, sourceName: "workbench.js", textUrls: new Set() };
   assert.equal(listedFile(loaded, "http://localhost:8000/kit/page/host/load.js"), "workbench.js");
 });
 

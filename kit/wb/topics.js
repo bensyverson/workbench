@@ -23,12 +23,18 @@ export const TOPICS = Object.freeze({
   <package>/<example file>  one of the examples the package's manifest lists
 check and show take any of the three; run takes a <workbench>.js.
 `,
-  "exit-codes": `0  clean
-1  a finding: an error was found
+  "exit-codes": `0  no error (a warning alone exits 0)
+1  an error was found
 2  bad invocation, or a part or output there is not
 3  the wall guard fired: what there is so far
 4  the target cannot be read; for run and show, one that does not build (check answers 1)
 5  wb itself failed
+`,
+  workbench: `A workbench file puts packages together: parts, wires between their ports, edges between their frames, and what the
+page shows. Read its reference before writing one, where <kit> is the kit's folder:
+  <kit>/kit/workbench/README.md   every call (.part, .edge, .wire, .wireEach, .leave, .clock, .show) and its refusals
+  <kit>/kit/API.md                what a package declares for a workbench file to wire
+\`wb show <workbench>.js\` prints each address, frame, edge and where each stacked view lands.
 `,
   codes: `A diagnostic's code is a letter and three digits. help <CODE> says what one means; the diagnostic's own message and
 fix say what to do here.

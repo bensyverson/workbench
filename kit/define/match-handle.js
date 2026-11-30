@@ -67,6 +67,6 @@ export function matchHandle(s, v, path, out, call, fail) {
   }
   const off = kind !== undefined && event !== undefined && event !== (kind === "event");
   const record = { part: h.part, side: h.side, name: h.name, ...(h.member !== undefined ? { member: h.member } : {}), ...(h.family ? { family: true } : {}) };
-  out.handles.push({ of, ...record, path, program: h.program, known: h.known, ...asked, ...(off ? { off: /** @type {const} */ (true) } : {}) });
+  out.handles.push({ of, ...record, form: record, path, program: h.program, known: h.known, ...asked, ...(off ? { off: /** @type {const} */ (true) } : {}) });
   return record;
 }

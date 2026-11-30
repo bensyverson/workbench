@@ -3,7 +3,7 @@
 // what the page shows (place.js), says every diagnostic at its call, and keeps the composed record and the plan beside
 // the record that is built (composed.js reads them).
 
-import { keepBeside } from "../define/held.js";
+import { keepBeside, isStray } from "../define/held.js";
 import { printValue } from "../seam/index.js";
 import { CLOCK_DEFAULT, isClock } from "./clock.js";
 import { viewControls } from "./view-controls.js";
@@ -34,6 +34,19 @@ function optionsOf(written, shaped) {
 }
 
 /**
+ * A wire into an input the part lacks is B003 already, so S120 must not offer the wire just tried: from a page Control,
+ * of that Control's input; from a part's output, of any, since which input was meant is not known. A Control's input is
+ * an Event, never required, so this says nothing of S113.
+ * @param {import("./parts.js").Part} part @param {string | null} control  the page Control the wire is from
+ * @param {Set<string>} attempted
+ */
+function mistaken(part, control, attempted) {
+  for (const [n, c] of Object.entries(/** @type {Record<string, any>} */ (part.ui?.controls ?? {}))) {
+    if (control === null || control === n || control === `${part.name}.${n}`) attempted.add(`${part.name}.${c.input}`);
+  }
+}
+
+/**
  * @param {Record<string, any>} record  the workbench's @param {any} ctx
  * @param {(shape: string, value: unknown) => boolean} shaped  whether a value fits one of the Grammar's named shapes
  */
@@ -53,7 +66,9 @@ export function checkWorkbench(record, ctx, shaped) {
   const edges = /** @type {unknown[][]} */ (record.edge ?? []).flatMap((args, index) => {
     const at = atCall("edge", index);
     const a = ends.end(args[0], ["frame"], at, ".edge"), b = ends.end(args[1], ["frame"], at, ".edge");
-    return a && b ? [{ a, b, given: shaped("anyEdge", args[2]) ? args[2] : undefined, index }] : [];
+    // an edge written with a stray handle joins nothing, as one that did not fit its shape: no wire across it is S251
+    const sound = !isStray(args[0]) && !isStray(args[1]) && shaped("anyEdge", args[2]);
+    return a && b ? [{ a, b, given: sound ? args[2] : undefined, index }] : [];
   });
   const frames = frameGraph(parts, edges, report);
 
@@ -68,7 +83,14 @@ export function checkWorkbench(record, ctx, shaped) {
     const source = handleForm(args[0]), target = handleForm(args[1]);
     if (controlForm(args[0]) !== null) hasPage = true;
     if (source?.member !== undefined && parts.has(source.part)) wired.add(`${source.part}.${source.name}.${source.member}`);
-    if (target?.side === "in" && !target.family && parts.has(target.part)) attempted.add(`${target.part}.${target.name}${target.member !== undefined ? `.${target.member}` : ""}`);
+    const into = target?.side === "in" && !target.family ? parts.get(target.part) : undefined;
+    if (into) {
+      const input = `${target?.name}${target?.member !== undefined ? `.${target.member}` : ""}`;
+      attempted.add(`${into.name}.${input}`);
+      if (!Object.hasOwn(into.ports.in, input)) mistaken(into, controlForm(args[0]), attempted);
+    }
+    // refused already; what it was meant to wire counts as attempted above
+    if (isStray(args[0]) || isStray(args[1])) return;
     const a = ends.producer(args[0], target?.part ?? null, at, ".wire");
     const b = ends.end(args[1], ["in", "param"], at, ".wire");
     if (target?.side === "param" && args[2] !== undefined) {
@@ -81,14 +103,12 @@ export function checkWorkbench(record, ctx, shaped) {
 
   const covered = cover(parts, ends, ctx, report, {
     wired,
+    attempted,
     each: record.wireEach ?? [],
     left: record.leave ?? [],
     options: (args) => optionsOf(args[1], shaped),
   });
-  for (const w of covered) {
-    attempted.add(`${w.to.part.name}.${w.to.name}`);
-    join(w.at, w.from, w.to, w.options);
-  }
+  for (const w of covered) join(w.at, w.from, w.to, w.options);
 
   requiredInputs(parts, attempted, report);
   loops(parts, wires, report);

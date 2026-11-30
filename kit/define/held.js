@@ -72,6 +72,19 @@ export function analyzeHeld(program, options, seen) {
  * @typedef {{ record: Record<string, any>, ui: T.UI | null, runtime: Runtime | null, version?: string }} KitHeld
  */
 
+/** The record forms of handles whose Program is not held where they were written (B003, grammar.js). @type {WeakSet<object>} */
+const STRAY = new WeakSet();
+
+/** grammar.js notes a refused handle's record form. @param {object} form */
+export const noteStray = (form) => { STRAY.add(form); };
+
+/**
+ * Whether a handle's record form is of a Program its holder does not hold: refused already, so a check that reads
+ * Programs by name must not judge the namesake's in its place.
+ * @param {unknown} form
+ */
+export const isStray = (form) => STRAY.has(/** @type {object} */ (form));
+
 /** Of each check's `ctx`: the Programs it may read, and the Program the check is of. @type {WeakMap<object, { programs: () => any[], owner: any }>} */
 const READS = new WeakMap();
 /** What a Program's checks kept, beside each record built of it. @type {WeakMap<object, unknown>} */

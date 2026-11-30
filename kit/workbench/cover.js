@@ -2,7 +2,7 @@
 // that takes none), and the wires `.wireEach` stands for. The decisions of coverage are members.js's.
 
 import { coverage, inputName, portName } from "./members.js";
-import { holdsSame } from "../define/held.js";
+import { holdsSame, isStray } from "../define/held.js";
 import { handleForm, formText, partSide } from "./parts.js";
 import { atCall, atPart } from "./report.js";
 
@@ -12,9 +12,10 @@ import { atCall, atPart } from "./report.js";
 
 /**
  * @param {Map<string, Part>} parts @param {{ end: (v: unknown, want: string[], at: At, call: string) => End | null }} ends @param {any} ctx @param {Report} report
- * @param {{ wired: Set<string>, each: unknown[][], left: unknown[], options: (args: unknown[], at: number) => Options | null }} calls
+ * @param {{ wired: Set<string>, attempted: Set<string>, each: unknown[][], left: unknown[], options: (args: unknown[], at: number) => Options | null }} calls
  *   `wired`: each member some `.wire` starts from, as `<part>.<port>.<member>`; `options`: a `.wireEach` call's, from its
- *   arguments, or null when they were refused
+ *   arguments, or null when they were refused; `attempted`: each input some call wires, to which each member a
+ *   `.wireEach` covers adds its own, however the wire fares
  * @returns {Array<{ at: At, from: End, to: End, options: Options }>}  the wires `.wireEach` stands for, in the families' member order
  */
 export function cover(parts, ends, ctx, report, calls) {
@@ -27,6 +28,12 @@ export function cover(parts, ends, ctx, report, calls) {
     const h = handleForm(v);
     const p = h && parts.get(h.part);
     if (!h || !p || h.family) return;
+    // refused already: it only keeps the namesake's member from being said to be uncovered too
+    if (isStray(v)) {
+      const member = h.member !== undefined ? `${p.name}.${portName(h.name, h.member)}` : null;
+      if (member && !calls.wired.has(member)) left.set(member, index);
+      return;
+    }
     if (h.member === undefined || !isTo(p, h.side, h.name)) {
       if (!Object.hasOwn(p.ports.out, h.member === undefined ? h.name : portName(h.name, h.member)) && !Object.hasOwn(p.families.out, h.name)) return;
       report.error(at, "S125", `.leave(${formText(h)}): ${h.member === undefined ? "that is no member of a family" : `'${h.name}' is a family of ${h.side === "in" ? "inputs" : "outputs"} named by the Program, not a \`to\` family`}: only a member of a \`to\` family is left, since only it names an input that would go without`, "remove the .leave: an output nothing wires goes nowhere already", { from: { ...partSide(p), port: `${h.side}.${h.name}` } });
@@ -45,9 +52,12 @@ export function cover(parts, ends, ctx, report, calls) {
     const p = h && parts.get(h.part);
     if (!h || !p || !h.family || !p.families.out[h.name]) return;
     const text = `${h.part}.${h.side}.${h.name}`;
+    // a stray handle's call covers the namesake's family, so nothing more is said of it, and wires nothing
+    const stray = isStray(args[0]);
+    if (stray && (!isTo(p, h.side, h.name) || calls.each.some((a, i) => i !== index && !isStray(a[0]) && handleForm(a[0])?.part === h.part && handleForm(a[0])?.name === h.name))) return;
     if (!isTo(p, h.side, h.name)) { report.error(at, "B004", `.wireEach(${text}): ${text} is an each family, whose members name no input, and .wireEach takes a \`to\` family`, "write each wire: .wire(<from>, <to>)", { from: { ...partSide(p), port: `${h.side}.${h.name}` } }); return; }
     if (each.some((e) => e.part === p.name && e.port === h.name)) { report.error(at, "S102", `.wireEach(${text}) is called twice for one family`, "call it once"); return; }
-    each.push({ part: p.name, port: h.name, index, options: calls.options(args, index) });
+    each.push({ part: p.name, port: h.name, index, options: stray ? null : calls.options(args, index) });
   });
 
   const families = [...parts.values()].flatMap((p) => Object.entries(p.families.out).filter(([, f]) => f.family === "to").map(([port, f]) => ({ part: p.name, port, members: Object.entries(f.members).map(([member, m]) => ({ member, to: /** @type {import("./members.js").To} */ (m.to) })) })));
@@ -64,6 +74,7 @@ export function cover(parts, ends, ctx, report, calls) {
   const wires = [];
   for (const x of found.expand) {
     const { index, options } = each[x.call];
+    calls.attempted.add(`${x.to.part}.${x.to.name}${x.to.member !== undefined ? `.${x.to.member}` : ""}`);
     if (options === null) continue;
     const at = atCall("wireEach", index);
     const from = ends.end({ part: x.from.part, side: "out", name: x.from.port, member: x.from.member }, ["out"], at, ".wireEach");
