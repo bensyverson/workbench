@@ -55,7 +55,7 @@ function program(...params) {
   return record;
 }
 /** One tile `t` with `body`. @param {unknown[]} body */
-const tile = (...body) => defineUI(orbits, { tiles: { t: { title: "T", place: { splitBelow: "stage" }, body } } });
+const tile = (...body) => defineUI(orbits, { tiles: { t: { title: "T", body } } });
 
 const STATE = Object.freeze({ t: 4, alive: true, label: "go", mode: "a", bounds: { width: 3, height: 2 }, bodies: [{ name: "x", speed: 8 }, { name: "y", speed: 2 }] });
 
@@ -73,11 +73,11 @@ test("compile(record) evaluates every component from the lowered Kernels, not th
 test("evaluate gives each kind as data, in declaration order: values raw, a host formats them", () => {
   const ui = defineUI(orbits, {
     tiles: {
-      live: { title: "Live", place: { splitRight: "stage" }, body: [
+      live: { title: "Live", body: [
         { kind: "stat", label: "bodies", value: (s) => s.bodies.length, max: (s, $) => $.cap, unit: "n" },
         { kind: "check", label: "alive", expect: (s) => s.alive },
         { kind: "plot", label: "t", y: (s) => s.t / 8, window: 5 },
-        { kind: "row", items: [{ kind: "text", value: (s) => s.label }, { kind: "stat", label: "w", value: "bounds.width" }] },
+        { kind: "text", value: (s) => s.label }, { kind: "stat", label: "w", value: "bounds.width" },
         { kind: "table", label: "Bodies", rows: "bodies", columns: ["name", { label: "rel", value: (row, s) => row.speed / Math.max(1, s.t) }], limit: 1 },
         { kind: "runs", label: "sweep", param: "cap", from: 0, to: 10, steps: 3, seconds: 1, y: (s, $) => s.t + $.cap },
       ] },
@@ -86,14 +86,14 @@ test("evaluate gives each kind as data, in declaration order: values raw, a host
   const c = ui.compile(program("cap"));
   const { tiles } = c.evaluate(STATE, { cap: 2 });
   assert.deepEqual(tiles.map((t) => [t.id, t.title]), [["live", "Live"]]);
-  assert.deepEqual(tiles[0].place, { splitRight: "stage" });
-  const [stat, check, plot, row, table, runs] = tiles[0].body;
+  const [stat, check, plot, text, width, table, runs] = tiles[0].body;
   assert.deepEqual(stat, { kind: "stat", label: "bodies", value: 2, unit: "n", max: 2, bad: true });
   assert.deepEqual(check, { kind: "check", label: "alive", ok: true });
   assert.deepEqual(plot, { kind: "plot", label: "t", window: 5, y: 0.5 });
-  assert.deepEqual(row, { kind: "row", items: [{ kind: "text", value: "go" }, { kind: "stat", label: "w", value: 3, bad: false }] });
+  assert.deepEqual(text, { kind: "text", value: "go" });
+  assert.deepEqual(width, { kind: "stat", label: "w", value: 3, bad: false });
   assert.deepEqual(table, { kind: "table", label: "Bodies", columns: ["name", "rel"], rows: [["x", 2]] });
-  assert.deepEqual(runs, { kind: "runs", label: "sweep", param: "cap", from: 0, to: 10, steps: 3, seconds: 1, y: "tiles.live.body[5].y" });
+  assert.deepEqual(runs, { kind: "runs", label: "sweep", param: "cap", from: 0, to: 10, steps: 3, seconds: 1, y: "tiles.live.body[6].y" });
   assert.equal(c.value(runs.y, STATE, { cap: 7 }), 11, "a runs tile's y is read by its id");
 });
 
@@ -168,7 +168,7 @@ const porbits = defineGrammar(pDialect, { root: "orbits", params: { slot: "param
 
 test("a UI lambda reads the params by the Dialect's params name, not always $ (review of d0b876c, finding 3)", () => {
   const { record } = run(() => porbits("o").param("cap", { value: 1, min: 0, max: 10 }));
-  const ui = defineUI(porbits, { tiles: { t: { title: "T", place: { splitBelow: "stage" }, body: [
+  const ui = defineUI(porbits, { tiles: { t: { title: "T", body: [
     { kind: "stat", label: "free", value: (s) => p.cap * s.t },
     { kind: "stat", label: "named", value: (s, q) => q.cap + s.t },
   ] } } });

@@ -58,7 +58,7 @@ const segment = (seg) => (typeof seg === "number" ? `[${seg}]` : /^[A-Za-z_$][\w
 export const idOf = (path) => path.map(segment).join("").slice(1);
 
 /**
- * Every lambda in a UI, in declaration order: the tiles' components (and their items and columns), then the
+ * Every lambda in a UI, in declaration order: the tiles' components (and their columns), then the
  * annotations.
  * @param {T.UI} ui @param {Type} state @param {Record<string, Record<string, string>>} aliases
  * @returns {Site[]}
@@ -87,7 +87,6 @@ export function sitesOf(ui, state, aliases) {
         const row = t && typeof t === "object" && "list" in t ? t.list : null;
         c.columns.forEach((/** @type {any} */ col, /** @type {number} */ j) => { if (col && typeof col === "object") add([...p, "columns", j, "value"], tile, col.value, "numberOrStr", row); });
       }
-      components(c.items, k("items"), tile);
     });
   };
   for (const [id, t] of Object.entries(ui.tiles)) components(/** @type {any} */ (t).body, ["tiles", id, "body"], id);
@@ -192,7 +191,7 @@ function typeText(t) {
  * @property {Record<string, Kernel>} kernels  each lambda's Kernel by id; a lambda that did not lower has none
  * @property {Array<{ id: string, path: Array<string | number>, tile: string | null, key: string, row: boolean, src: string, result: LowerResult }>} lambdas  in declaration order; `row` when it is a column's (`row, s, $`)
  * @property {HelperResult[]} helpers  the Library units the lambdas use
- * @property {UILowerDiagnostic[]} diagnostics  each lambda's, in declaration order, then the units', then each keyed Control's instances' (U017) and each param component's (U020)
+ * @property {UILowerDiagnostic[]} diagnostics  each lambda's, in declaration order, then the units', then each keyed Control's instances' (U017)
  * @property {Record<string, Array<Record<string, any>>>} instances  each keyed Control's instances, by Control: what its `each` gave for this record, each entry's keys over the declaration's
  */
 
@@ -256,7 +255,6 @@ export function lowerUI(ui, record) {
   });
   for (const h of helperResults) diagnostics.push(...h.result.diagnostics.map((d) => ({ ...d, unit: h.name })));
   const instances = controlInstances(ui, record, diagnostics);
-  paramComponents(ui, record, diagnostics);
   return {
     instances,
     environment: env,
@@ -308,27 +306,4 @@ function controlInstances(ui, record, diagnostics) {
     out[name] = list;
   }
   return out;
-}
-
-/**
- * U020 for a param component naming a param the Program does not declare: params are per Program, so this waits for
- * the record.
- * @param {T.UI} ui @param {Record<string, any>} record @param {UILowerDiagnostic[]} diagnostics
- */
-function paramComponents(ui, record, diagnostics) {
-  // the builder's grammar is the Grammar's declaration
-  const g = /** @type {any} */ (ui.builder).grammar;
-  const slot = g?.params?.slot;
-  const as = slot === undefined ? undefined : g.constructs?.[g.root]?.slots?.[slot]?.as ?? slot;
-  const names = as === undefined ? [] : Object.keys(record[as] ?? {});
-  /** @param {unknown} list @param {Array<string | number>} at @param {string} tile */
-  const walk = (list, at, tile) => {
-    if (!Array.isArray(list)) return;
-    list.forEach((/** @type {any} */ c, i) => {
-      const path = [...at, i];
-      if (c?.kind === "param" && !names.includes(c.param)) diagnostics.push(/** @type {any} */ ({ code: "U020", severity: "error", message: `the param component names '${c.param}', which this Program does not declare${names.length ? ` (its params: ${names.join(", ")})` : ""}`, tip: names.length ? `name one of: ${names.join(", ")}` : "declare the param in the Program", path: [...path, "param"], id: idOf([...path, "param"]), tile, key: "param" }));
-      walk(c?.items, [...path, "items"], tile);
-    });
-  };
-  for (const [id, t] of Object.entries(ui.tiles)) walk(/** @type {any} */ (t).body, ["tiles", id, "body"], id);
 }

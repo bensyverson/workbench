@@ -161,7 +161,7 @@ test("10. annotate.params takes look, curve and step; a bad one is U012", () => 
   }
 });
 
-test("11. retired: inputs and emits are U001 with the new tips, controlName is gone, no ui.control, and pad is now controls", () => {
+test("11. retired: inputs and emits are U001 with the new tips, controlName is gone, no ui.control, and U009 and U010 stay retired", () => {
   const inputs = refused({ inputs: { object: "Pad", buttons: {} } });
   assert.deepEqual(inputs.map((d) => d.code), ["U001"]);
   assert.match(inputs[0].tip, /controls/);
@@ -170,11 +170,8 @@ test("11. retired: inputs and emits are U001 with the new tips, controlName is g
   assert.match(emits[0].tip, /wb-control/);
   assert.equal("controlName" in define, false);
   assert.equal("control" in defineUI(synth(), {}), false);
-  const pad = refused({ tiles: { t: { title: "T", place: { splitBelow: "pad" }, body: [{ kind: "text", value: "x" }] } } });
-  assert.deepEqual(pad.map((d) => d.code), ["U003"]);
-  assert.match(pad[0].message, /Did you mean 'controls'\?/);
   assert.deepEqual(Object.keys(UI_CODES).filter((c) => ["U009", "U010"].includes(c)), [], "U009 and U010 retire");
-  for (const c of ["U015", "U016", "U017", "U018", "U019", "U020"]) assert.ok(Object.hasOwn(UI_CODES, c), c);
+  for (const c of ["U015", "U016", "U017", "U018", "U019"]) assert.ok(Object.hasOwn(UI_CODES, c), c);
 });
 
 test("12. the UI value is frozen, its controls, grips and actions included", () => {

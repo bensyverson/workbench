@@ -2,8 +2,7 @@
 // The UI value's lower(record): every UI lambda lowered through kit/lower against one Program, in an implied pure
 // space, with `s` the Dialect's state Type, `$` what environment(program) gives the params, a column's `row` the item
 // Type of its table's list, and each key's result Type (leaf mkPzcU; project/2026-11-25-defineui-build-plan.md).
-// The particles and maze packages' passing UIs (scripts/pkg-trial/fixtures/valid/particles, and the maze's in
-// scripts/ui-trial/fixtures/valid) are lowered as they are.
+// The particles and maze packages' passing UIs (scripts/pkg-trial/fixtures/valid) are lowered as they are.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -12,17 +11,17 @@ import { defineDialect, defineGrammar, defineUI, run, exact, scalar, vector, enu
 
 const KIT_DEFINE = new URL("../index.js", import.meta.url).href;
 const ROOT = new URL("../../../", import.meta.url);
-const FIXTURES = new URL("scripts/ui-trial/fixtures/valid/", ROOT).href;
+const MAZE = new URL("scripts/pkg-trial/fixtures/valid/maze/", ROOT).href;
 const PARTICLES = new URL("scripts/pkg-trial/fixtures/valid/particles/", ROOT).href;
 /** The fixtures import their package's grammar as a sibling: point each at its package. */
 const GRAMMARS = {
   "./particles.grammar.js": new URL("scripts/particles/reference/particles.grammar.js", ROOT).href,
-  "./maze.grammar.js": new URL("scripts/ui-trial/packages/maze/maze.grammar.js", ROOT).href,
+  "./maze.grammar.js": new URL("maze.grammar.js", MAZE).href,
 };
 registerHooks({
   resolve(specifier, context, next) {
     if (specifier === "kit/define") return { url: KIT_DEFINE, format: "module", shortCircuit: true };
-    if ([FIXTURES, PARTICLES].some((dir) => context.parentURL?.startsWith(dir)) && Object.hasOwn(GRAMMARS, specifier)) return { url: GRAMMARS[specifier], format: "module", shortCircuit: true };
+    if ([MAZE, PARTICLES].some((dir) => context.parentURL?.startsWith(dir)) && Object.hasOwn(GRAMMARS, specifier)) return { url: GRAMMARS[specifier], format: "module", shortCircuit: true };
     return next(specifier, context);
   },
 });
@@ -77,18 +76,18 @@ function program(...params) {
   return record;
 }
 /** One tile `t` with `body`. @param {unknown[]} body */
-const tile = (...body) => defineUI(orbits, { tiles: { t: { title: "T", place: { splitBelow: "stage" }, body } } });
+const tile = (...body) => defineUI(orbits, { tiles: { t: { title: "T", body } } });
 /** The diagnostics, as [id, code] pairs. @param {{ diagnostics: any[] }} r */
 const at = (r) => r.diagnostics.map((d) => [d.id, d.code]);
 
 test("a UI value has lower(record), which lowers every UI lambda against that Program", () => {
   const ui = defineUI(orbits, {
     tiles: {
-      live: { title: "Live", place: { splitRight: "stage" }, body: [
+      live: { title: "Live", body: [
         { kind: "stat", label: "bodies", value: (s) => s.bodies.length, max: (s, $) => $.cap, badIf: (s) => s.bodies.length > 40 },
         { kind: "check", label: "alive", expect: (s) => s.alive },
         { kind: "plot", label: "t", y: (s) => s.t * 2, window: 5 },
-        { kind: "row", items: [{ kind: "text", value: (s) => s.label }] },
+        { kind: "text", value: (s) => s.label },
         { kind: "table", label: "Bodies", rows: "bodies", columns: ["name", { label: "rel", value: (row, s) => row.speed / Math.max(1, s.t) }] },
         { kind: "table", label: "Names", rows: "names", columns: [{ label: "n", value: (row) => row }] },
       ] },
@@ -101,7 +100,7 @@ test("a UI value has lower(record), which lowers every UI lambda against that Pr
   assert.deepEqual(Object.keys(r.kernels).sort(), [
     "annotate.params.cap.badge", "annotate.params.cap.tone",
     "tiles.live.body[0].badIf", "tiles.live.body[0].max", "tiles.live.body[0].value",
-    "tiles.live.body[1].expect", "tiles.live.body[2].y", "tiles.live.body[3].items[0].value",
+    "tiles.live.body[1].expect", "tiles.live.body[2].y", "tiles.live.body[3].value",
     "tiles.live.body[4].columns[1].value", "tiles.live.body[5].columns[0].value",
   ]);
   for (const k of Object.values(r.kernels)) assert.ok(k && typeof k === "object", "every lambda has a Kernel");
@@ -157,12 +156,12 @@ test("value, max, y and runs' y take a number, a nominal scalar included; a stat
 
 test("badge gives a string or null, tone one of the tones or null, a text's value a string", () => {
   const ok = defineUI(orbits, {
-    tiles: { t: { title: "T", place: { splitBelow: "stage" }, body: [{ kind: "text", value: (s) => s.mode }] } },
+    tiles: { t: { title: "T", body: [{ kind: "text", value: (s) => s.mode }] } },
     annotate: { params: { "*": { badge: (s) => s.label, tone: (s) => (s.t > 1 ? "warn" : "good") } }, traces: { t: { tone: (s) => null } } },
   });
   assert.deepEqual(at(ok.lower(program())), []);
   const bad = defineUI(orbits, {
-    tiles: { t: { title: "T", place: { splitBelow: "stage" }, body: [{ kind: "text", value: (s) => s.t }] } },
+    tiles: { t: { title: "T", body: [{ kind: "text", value: (s) => s.t }] } },
     annotate: { params: { "*": { badge: (s) => s.t, tone: (s) => "loud" } } },
   });
   const r = bad.lower(program());
@@ -186,7 +185,7 @@ test("for a Dialect that declares no params, $ is an object with no members", ()
     state: { t: "f64" }, text: () => "",
   }));
   const g = defineGrammar(plain, { root: "p", constructs: { p: { opens: [name()], slots: {} } } });
-  const ui = defineUI(g, { tiles: { t: { title: "T", place: { splitBelow: "stage" }, body: [
+  const ui = defineUI(g, { tiles: { t: { title: "T", body: [
     { kind: "stat", label: "t", value: (s) => s.t }, { kind: "stat", label: "m", value: (s, $) => $.mass },
   ] } } });
   const { record } = run(() => g("x"));
@@ -196,7 +195,7 @@ test("for a Dialect that declares no params, $ is an object with no members", ()
 test("lowering itself refuses a bad state read through a local, a ternary or a pattern (defineUI refuses them first, kQu7xe)", () => {
   const ok = tile({ kind: "check", label: "a", expect: (s) => s.alive });
   const tiles = {
-    t: { title: "T", place: { splitBelow: "stage" }, body: [
+    t: { title: "T", body: [
       { kind: "check", label: "a", expect: (s) => { const b = s.bounds; return b.bogus > 0; } },
       { kind: "check", label: "b", expect: (s) => (s.t > 0 ? s.bounds : s.bounds).bogus > 0 },
       { kind: "check", label: "c", expect: (s) => { const { bogus } = s.bounds; return bogus > 0; } },
@@ -228,15 +227,15 @@ test("the particles fixture lowers clean against a particles Program", async () 
   assert.deepEqual(r.diagnostics, []);
   assert.deepEqual(Object.keys(r.kernels).sort(), [
     "annotate.params.rate.badge",
-    "tiles.health.body[0].items[0].badIf", "tiles.health.body[0].items[0].value",
-    "tiles.health.body[1].expect", "tiles.health.body[2].columns[2].value", "tiles.health.body[3].y",
+    "tiles.health.body[0].badIf", "tiles.health.body[0].value",
+    "tiles.health.body[2].expect", "tiles.health.body[3].columns[2].value", "tiles.health.body[4].y",
     "tiles.sweep.body[1].y",
   ]);
 });
 
 test("the maze fixture lowers clean against the maze example Program", async () => {
-  const { mazeUI } = await import(new URL("maze.ui.js", FIXTURES).href);
-  const example = (await import(new URL("scripts/ui-trial/packages/maze/examples/01.js", ROOT).href)).default;
+  const { mazeUI } = await import(new URL("maze.ui.js", MAZE).href);
+  const example = (await import(new URL("examples/01.js", MAZE).href)).default;
   const { record, diagnostics } = run(example);
   assert.deepEqual(diagnostics, []);
   const r = mazeUI.lower(record);

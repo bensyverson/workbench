@@ -44,21 +44,22 @@ function refused(decl, options, builder = orbits) {
 }
 /** @param {unknown} decl @param {import("../define.js").UIOptions} [options] @param {unknown} [builder] */
 const codes = (decl, options, builder = orbits) => refused(decl, options, builder).map((d) => d.code);
-/** One tile with `body`, placed below the stage. @param {unknown[]} body */
-const tile = (...body) => ({ tiles: { t: { title: "T", place: { splitBelow: "stage" }, body } } });
+/** One tile with `body`. @param {unknown[]} body */
+const tile = (...body) => ({ tiles: { t: { title: "T", body } } });
 const stat = (/** @type {Record<string, unknown>} */ extra) => tile({ kind: "stat", label: "x", value: "t", ...extra });
 
 test("every U code is documented in UI_CODES, U006 is retired, and each is exercised below", () => {
-  // U009 (emits) and U010 (inputs) retired with declared Controls, 2026-11-27; U015 to U020 are theirs. U014 retired
-  // when a package's picture became a view, 2026-11-29 (no-picture.test.js)
-  assert.deepEqual(Object.keys(UI_CODES), ["U001", "U002", "U003", "U004", "U005", "U007", "U008", "U011", "U012", "U013", "U015", "U016", "U017", "U018", "U019", "U020"]);
+  // U009 (emits) and U010 (inputs) retired with declared Controls, 2026-11-27; U015 to U019 are theirs. U014 retired
+  // when a package's picture became a view, and U004 (a tile's placement) and U020 (a form component) when a tile
+  // shrank to readouts, 2026-11-29 (no-picture.test.js, ui-tiles.test.js)
+  assert.deepEqual(Object.keys(UI_CODES), ["U001", "U002", "U003", "U005", "U007", "U008", "U011", "U012", "U013", "U015", "U016", "U017", "U018", "U019"]);
 });
 
 test("a valid UI is frozen, remembers its package, and U-less", () => {
   const ui = defineUI(orbits, {
     views: { sky: { element: "orbits-sky", module: "./orbits-sky.js" } },
     tiles: {
-      bodies: { title: "Bodies", place: { splitLeft: "stage", size: 0.25 }, body: [
+      bodies: { title: "Bodies", body: [
         { kind: "stat", label: "n", value: (s) => s.bodies.length, max: "t", badIf: (s) => Math.abs(s.t) > 1 },
         { kind: "stat", label: "name", value: "label", max: (s, $) => $.mass },
         { kind: "table", label: "B", rows: "bodies", columns: ["name", { label: "km/s", value: (row, s, $) => row.speed / 1000 + s.bounds.width + $.mass }], limit: 20 },
@@ -66,7 +67,7 @@ test("a valid UI is frozen, remembers its package, and U-less", () => {
         { kind: "plot", label: "p", y: (s) => s.center.x + s.center.u + s.bodies.length, window: 10 },
         { kind: "check", label: "c", expect: (s) => s.mode === "a" && s.best !== null },
       ] },
-      drift: { title: "D", place: { splitBelow: "bodies" }, body: [{ kind: "row", items: [{ kind: "text", value: "hello" }, { kind: "runs", label: "r", param: "mass", from: 0, to: 4, steps: 5, seconds: 2, y: "t" }] }] },
+      drift: { title: "D", body: [{ kind: "text", value: "hello" }, { kind: "runs", label: "r", param: "mass", from: 0, to: 4, steps: 5, seconds: 2, y: "t" }] },
     },
     annotate: { traces: { t: { note: "seconds", tone: "warn" } }, params: { mass: { badge: (s, $) => ($.mass < 1 ? "light" : null) }, "*": { tone: "dim" } } },
   }, { moduleText: () => 'customElements.define("orbits-sky", class extends HTMLElement {});' });
@@ -85,7 +86,7 @@ test("U001: unknown key with a did-you-mean, a component's unknown key, a missin
   assert.match(d[0].message, /Did you mean 'tiles'\?/);
   assert.deepEqual(d[0].path, ["titles"]);
   assert.deepEqual(codes(stat({ color: "red" })), ["U001"]);
-  assert.deepEqual(codes({ tiles: { t: { place: { splitBelow: "stage" }, body: [{ kind: "text", value: "x" }] } } }), ["U001"]);
+  assert.deepEqual(codes({ tiles: { t: { body: [{ kind: "text", value: "x" }] } } }), ["U001"]);
   assert.deepEqual(codes(5), ["U001"]);
   assert.deepEqual(codes(tile({ kind: "check", label: "x", expect: "alive", max: 3 })), ["U001"], "max is the stat's");
 });
@@ -98,22 +99,11 @@ test("U001: a `state` key says the state is declared in defineDialect", () => {
   assert.match(d.message, /state/);
 });
 
-test("U002, U003, U004, U011", () => {
+test("U002, U003, U011", () => {
   assert.match(refused(tile({ kind: "chek", label: "x", expect: "t" }))[0].message, /Did you mean 'check'\?/);
   assert.deepEqual(codes(tile({ kind: "chek" })), ["U002"]);
-  const place = (/** @type {unknown} */ p) => ({ tiles: { t: { title: "T", place: p, body: [{ kind: "text", value: "x" }] } } });
-  assert.deepEqual(codes(place({ splitBelow: "stag" })), ["U003"]);
-  assert.match(refused(place({ splitBelow: "stag" }))[0].message, /Did you mean 'stage'\?/);
-  assert.deepEqual(codes(place({ splitBelow: "orbits.stage" })), ["U003"], "a qualified id");
   assert.deepEqual(codes({ annotate: { ir: { t: { note: "x" } } } }), ["U003"]);
-  assert.deepEqual(codes({ tiles: { a: { title: "A", place: { splitBelow: "b" }, body: [{ kind: "text", value: "x" }] }, b: { title: "B", place: { splitBelow: "a" }, body: [{ kind: "text", value: "x" }] } } }), ["U003"], "one cycle, one diagnostic");
-  assert.deepEqual(codes(place({ splitBelow: "stage", splitLeft: "stage" })), ["U004"]);
-  assert.deepEqual(codes(place({})), ["U004"]);
-  assert.deepEqual(codes(place({ splitBelow: "stage", size: 1.5 })), ["U004"]);
-  assert.deepEqual(codes(place({ tabWith: "stage", size: 0.5 })), ["U004"]);
-  assert.deepEqual(codes(place({ below: "stage" })), ["U001"], "a misspelled direction is one U001");
-  assert.deepEqual(codes({ tiles: { stage: { title: "T", place: { splitBelow: "text" }, body: [{ kind: "text", value: "x" }] } } }), ["U011"]);
-  assert.deepEqual(codes({ tiles: { "not ok": { title: "T", place: { splitBelow: "text" }, body: [{ kind: "text", value: "x" }] } } }), ["U011"]);
+  assert.deepEqual(codes({ tiles: { "not ok": { title: "T", body: [{ kind: "text", value: "x" }] } } }), ["U011"]);
 });
 
 test("U005: paths resolve against the Dialect's state: structs, vector components, never into a list", () => {
@@ -222,8 +212,7 @@ test("U012: values of the wrong form", () => {
   assert.deepEqual(codes(tile({ kind: "stat", label: 3, value: "t" })), ["U012"]);
   assert.deepEqual(codes(tile({ kind: "table", label: "x", rows: "bodies", columns: [3] })), ["U012"]);
   assert.deepEqual(codes(tile({ kind: "table", label: "x", rows: "bodies", columns: ["name"], limit: 1001 })), ["U012"]);
-  assert.deepEqual(codes({ tiles: { t: { title: "T", place: { splitBelow: "stage" }, body: [] } } }), ["U012"], "an empty body");
-  assert.deepEqual(codes(tile({ kind: "row", items: [] })), ["U012"]);
+  assert.deepEqual(codes({ tiles: { t: { title: "T", body: [] } } }), ["U012"], "an empty body");
   assert.deepEqual(codes(stat({ value: 7 })), ["U012"], "a value is a path or a lambda");
   assert.deepEqual(codes({ annotate: { params: { mass: { tone: "loud" } } } }), ["U012"]);
 });
@@ -237,19 +226,19 @@ test("U013: not a Grammar builder, or a Dialect that declares no state", () => {
   assert.deepEqual(noState.map((d) => d.code), ["U013"]);
   assert.match(noState[0].message, /declares no state/);
   assert.match(noState[0].tip, /state:/);
-  assert.deepEqual(refused({ tiles: { t: { title: "T", place: { splitBelow: "stage" }, body: [{ kind: "stat", label: "x", value: "t" }] } } }, undefined, bareGrammar).map((d) => d.code), ["U013"], "no state: nothing to resolve a path against, so no U005 too");
+  assert.deepEqual(refused({ tiles: { t: { title: "T", body: [{ kind: "stat", label: "x", value: "t" }] } } }, undefined, bareGrammar).map((d) => d.code), ["U013"], "no state: nothing to resolve a path against, so no U005 too");
 });
 
 test("every problem is collected in one DefinitionError, with its path", () => {
-  const e = (() => { try { defineUI(orbits, /** @type {any} */ ({ nope: 1, tiles: { t: { title: 3, place: { splitBelow: "stag" }, body: [{ kind: "stat", label: "x", value: "tt" }] } } })); } catch (x) { return /** @type {DefinitionError} */ (x); } })();
+  const e = (() => { try { defineUI(orbits, /** @type {any} */ ({ nope: 1, tiles: { t: { title: 3, body: [{ kind: "stat", label: "x", value: "tt" }] } } })); } catch (x) { return /** @type {DefinitionError} */ (x); } })();
   assert.ok(e instanceof DefinitionError);
-  assert.deepEqual(e.diagnostics.map((d) => [d.code, d.path.join(".")]).sort(), [["U001", "nope"], ["U003", "tiles.t.place.splitBelow"], ["U005", "tiles.t.body.0.value"], ["U012", "tiles.t.title"]]);
+  assert.deepEqual(e.diagnostics.map((d) => [d.code, d.path.join(".")]).sort(), [["U001", "nope"], ["U005", "tiles.t.body.0.value"], ["U012", "tiles.t.title"]]);
   assert.match(e.message, /defineUI refused/);
 });
 
 test("every UI code was refused by a test above, and U006 is retired", () => {
   // the declared Controls' codes are exercised in ui-controls.test.js, ui-grips.test.js and ui-actions.test.js
-  const elsewhere = ["U015", "U016", "U017", "U018", "U019", "U020"];
+  const elsewhere = ["U015", "U016", "U017", "U018", "U019"];
   for (const c of Object.keys(UI_CODES)) if (!elsewhere.includes(c)) assert.ok(seen.has(c), `no test triggers ${c}`);
   assert.ok(!("U006" in UI_CODES) && !seen.has("U006"));
 });

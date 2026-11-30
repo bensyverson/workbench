@@ -29,13 +29,13 @@ const dialectSrc = () => ({
 const dialect = defineDialect(dialectSrc());
 const orbits = defineGrammar(dialect, { root: "p", constructs: { p: { opens: [name()], slots: {} } } });
 const codes = (fn) => {
-  try { defineUI(orbits, { tiles: { t: { title: "T", place: { splitBelow: "stage" }, body: [{ kind: "check", label: "x", expect: fn }] } } }); return []; } catch (e) {
+  try { defineUI(orbits, { tiles: { t: { title: "T", body: [{ kind: "check", label: "x", expect: fn }] } } }); return []; } catch (e) {
     assert.ok(e instanceof DefinitionError, String(e));
     return e.diagnostics.map((d) => d.code);
   }
 };
 const message = (fn) => {
-  try { defineUI(orbits, { tiles: { t: { title: "T", place: { splitBelow: "stage" }, body: [{ kind: "check", label: "x", expect: fn }] } } }); return ""; } catch (e) { return e.diagnostics.map((d) => `${d.message} | ${d.tip}`).join("\n"); }
+  try { defineUI(orbits, { tiles: { t: { title: "T", body: [{ kind: "check", label: "x", expect: fn }] } } }); return ""; } catch (e) { return e.diagnostics.map((d) => `${d.message} | ${d.tip}`).join("\n"); }
 };
 
 test("a declared read passes, an undeclared one fails", () => {
@@ -96,7 +96,7 @@ test("a let holding a scalar computed from state is legal; one holding a struct,
 test("a counted loop over a list with a max accumulates a scalar into a let (reviewer probe ui2)", () => {
   const d = defineDialect({ ...dialectSrc(), state: { t: "f64", xs: list("f64", 4), bodies: list(struct({ m: "f64" })) } });
   const g = defineGrammar(d, { root: "p", constructs: { p: { opens: [name()], slots: {} } } });
-  const make = (fn) => defineUI(g, { tiles: { t: { title: "T", place: { splitBelow: "stage" }, body: [{ kind: "stat", label: "x", value: fn }] } } });
+  const make = (fn) => defineUI(g, { tiles: { t: { title: "T", body: [{ kind: "stat", label: "x", value: fn }] } } });
   const ui = make((s) => { let n = 0; for (let i = 0; i < s.xs.length; i++) n += s.xs[i]; return n; });
   assert.ok(ui);
   assert.throws(() => make((s) => { let n = 0; for (let i = 0; i < s.bodies.length; i++) n += 1; return n; }), DefinitionError);

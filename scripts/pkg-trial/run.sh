@@ -34,9 +34,9 @@ cp "$REPO/scripts/pkg-trial/docs/packaging.md" "$REPO/scripts/pkg-trial/docs/rul
 cp "$REPO/scripts/particles/reference/particles.dialect.js" "$REPO/scripts/particles/reference/particles.grammar.js" "$DIR/particles/"
 cp "$REPO/scripts/particles/reference/examples/"* "$DIR/particles/examples/"
 cp "$REPO/scripts/pkg-trial/fixtures/valid/particles/particles.ui.js" "$REPO/scripts/pkg-trial/fixtures/valid/particles/particles-field.js" "$DIR/particles/"
-cp "$REPO/scripts/ui-trial/packages/maze/maze.dialect.js" "$REPO/scripts/ui-trial/packages/maze/maze.grammar.js" "$DIR/maze/"
-cp "$REPO/scripts/ui-trial/packages/maze/examples/"* "$DIR/maze/examples/"
-cp "$REPO/scripts/ui-trial/fixtures/valid/maze.ui.js" "$DIR/maze/"
+MAZE="$REPO/scripts/pkg-trial/fixtures/valid/maze"
+cp "$MAZE/maze.dialect.js" "$MAZE/maze.grammar.js" "$MAZE/maze.ui.js" "$DIR/maze/"
+cp "$MAZE/examples/"* "$DIR/maze/examples/"
 cat > "$DIR/check.sh" <<EOF
 #!/bin/sh
 # Checks both packages in out/; exits 1 if either has a violation.

@@ -208,7 +208,7 @@ export const <ui> = defineUI(<builder>, {      // <builder>: what defineGrammar 
   controls: { <input>: { kind: "<kind>", label: "<label>", <the kind's keys> } },   // one per Event input a person plays, named by it
   grips: { <grip>: { each?: "<state list>", kind: "<grip kind>", at: (<item>, s, $) => [<x>, <y>], to: (<item>, s, $) => "<target>" } },
   actions: { <action>: { label: "<label>", module: "./<file>.js", export: "<name>", gives: "file" } },
-  tiles: { <tile>: { title: "<title>", place: { splitLeft: "stage", size: <fraction> }, body: [   // <fraction>: the share of the width, 0 to 1
+  tiles: { <tile>: { title: "<title>", body: [   // readouts, in order: stat, check, table, plot, runs, text; shown in the part's panel
     { kind: "stat", label: "<label>", value: (s) => s.<list>.length, max: "<state field>" },
     { kind: "table", label: "<label>", rows: "<list>", columns: ["<field>", { label: "<label>", value: (row) => row.<field> }] },
   ] } },

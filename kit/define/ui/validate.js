@@ -12,10 +12,8 @@ import { isHandle, handleText } from "../handles.js";
 
 /** @import { Type } from "../../ir/ir.js" */
 
-/** The generated views, by id (ui-draft.md, "Generated views"). */
-export const VIEWS = ["stage", "text", "params", "traces", "controls", "events", "ir", "graph", "code", "diagnostics", "reference", "presets", "editor", "agent", "book"];
+/** The generated views that take annotations. */
 export const ANNOTATABLE = ["traces", "params"];
-export const DIRECTIONS = ["splitRight", "splitLeft", "splitAbove", "splitBelow", "tabWith"];
 export const TONES = ["good", "warn", "bad", "dim"];
 const TOP = ["views", "layout", "controls", "grips", "actions", "tiles", "annotate"];
 /** A view's keys: its render file or its custom element, then what a tab shows, the Dialect frame it draws in, how it takes its cell, and its reads. */
@@ -31,8 +29,8 @@ const ACTION_KEYS = ["label", "module", "export", "gives"];
 const PARAM_LOOKS = ["slider", "knob", "field"];
 const CURVES = ["linear", "log"];
 
-/** Each component kind: its required and optional keys; a layout takes no element. */
-/** @type {Record<string, { req: string[], opt?: string[], layout?: true }>} */
+/** Each component kind (a readout): its required and optional keys. */
+/** @type {Record<string, { req: string[], opt?: string[] }>} */
 export const KINDS = {
   stat: { req: ["label", "value"], opt: ["unit", "badIf", "max"] },
   check: { req: ["label", "expect"] },
@@ -40,11 +38,17 @@ export const KINDS = {
   plot: { req: ["label", "y", "window"] },
   runs: { req: ["label", "param", "from", "to", "steps", "seconds", "y"] },
   text: { req: ["value"] },
-  row: { req: ["items"], layout: true },
-  col: { req: ["items"], layout: true },
-  control: { req: ["control"], layout: true },
-  param: { req: ["param"], layout: true },
-  action: { req: ["action"], layout: true },
+};
+
+const BODY_TIP = "write its readouts directly in the tile's body, one after another; a layout (tabs, split, stack) places views, not readouts";
+/** The component kinds that are gone, each with what to write instead. @type {Record<string, string>} */
+const RETIRED_KINDS = {
+  view: `declare the picture beside the tiles, as ${VIEW_TIP}`,
+  row: BODY_TIP,
+  col: BODY_TIP,
+  control: 'remove it, and declare the Control under controls: { <input>: { kind: "<kind>", … } }; the generated "controls" view shows it (a layout can place it), or a view of yours sends it',
+  param: 'remove it: the page shows every param of a part, with its editor, in that part\'s panel; to mark one, write annotate: { params: { <param>: { note: "…" } } }',
+  action: 'remove it, and keep the action under actions: { <action>: { label, module: "./<file>.js", export: "<name>", gives: "file" } }',
 };
 
 const IDENT = /^[A-Za-z_$][\w$]*$/;
@@ -245,7 +249,6 @@ export function validate(decl, env) {
   }
 
   // controls
-  const controlNames = isObj(decl.controls) ? Object.keys(decl.controls) : [];
   if ("controls" in decl) {
     if (!isObj(decl.controls)) add("U012", ["controls"], "controls is not an object of Controls by name", 'write controls: { <input>: { kind: "<kind>", … } }');
     else for (const [n, c] of Object.entries(decl.controls)) control(n, c);
@@ -339,62 +342,27 @@ export function validate(decl, env) {
   }
 
   // tiles
-  /** @type {Map<string, string>} tile → the tile it is placed against */
-  const edges = new Map();
-  const tileIds = isObj(decl.tiles) ? Object.keys(decl.tiles) : [];
   if ("tiles" in decl) {
-    if (!isObj(decl.tiles)) add("U012", ["tiles"], "tiles is not an object of tiles by id", "write tiles: { health: { title, place, body } }");
+    if (!isObj(decl.tiles)) add("U012", ["tiles"], "tiles is not an object of tiles by id", "write tiles: { <tile>: { title, body } }");
     else for (const [id, t] of Object.entries(decl.tiles)) tile(id, t);
-    /** Tiles already reported in a cycle, so one cycle is one diagnostic. @type {Set<string>} */
-    const cycled = new Set();
-    for (const id of edges.keys()) {
-      if (cycled.has(id)) continue;
-      const seen = [id];
-      for (let cur = edges.get(id); cur !== undefined; cur = edges.get(cur)) {
-        if (cur === id) { seen.forEach((t) => cycled.add(t)); add("U003", ["tiles", id, "place"], `the tiles are placed in a cycle: ${[...seen, id].join(" → ")}`, "place one of them against a generated view such as stage"); break; }
-        if (seen.includes(cur)) break;
-        seen.push(cur);
-      }
-    }
   }
   function tile(/** @type {string} */ id, /** @type {unknown} */ t) {
     const at = ["tiles", id];
-    if (!IDENT.test(id) || VIEWS.includes(id)) add("U011", at, VIEWS.includes(id) ? `the tile id '${id}' is a generated view's id` : `the tile id '${id}' is not an identifier`, `rename the tile, say '${IDENT.test(id) ? `my${id[0].toUpperCase()}${id.slice(1)}` : "panel"}'`);
-    if (!isObj(t)) return add("U012", at, `the tile '${id}' is not an object`, "write { title, place, body }");
-    keys(t, at, ["title", "place", "body"], ["title", "place", "body"], `the tile '${id}'`);
+    if (!IDENT.test(id)) add("U011", at, `the tile id '${id}' is not an identifier`, "rename the tile, say 'panel'");
+    if (!isObj(t)) return add("U012", at, `the tile '${id}' is not an object`, "write { title, body }");
+    const { place, ...rest } = t;
+    if ("place" in t) add("U001", [...at, "place"], `the tile '${id}' has no key 'place': a tile is { title, body }, and the page shows a part's tiles in that part's panel`, 'remove place; what a layout places is views, with tabs, split and stack: layout: split("row", [<fraction>, <fraction>], "<view>", "<view>")');
+    keys(rest, at, ["title", "body"], ["title", "body"], `the tile '${id}'`);
     if ("title" in t) string(t.title, [...at, "title"]);
-    if ("place" in t) place(id, t.place, [...at, "place"]);
     if ("body" in t) components(t.body, [...at, "body"]);
   }
-  /** A view or tile id named in a place or an annotate key; null (and a U003) when it is qualified: this page holds one package, so every qualified id is an error (ui-draft.md, "Naming"). */
+  /** A view named by an annotate key; null (and a U003) when it is qualified: this page holds one package, so every qualified name is an error (ui-draft.md, "Naming"). */
   function local(/** @type {string} */ name, /** @type {Array<string | number>} */ at) {
     const dot = name.indexOf(".");
     if (dot < 0) return name;
     const own = name.slice(0, dot) === env.pkg;
-    add("U003", at, own ? `'${name}' is qualified; this page holds only '${env.pkg}', so name its views and tiles bare` : `'${name}' names another package's view; this page holds only '${env.pkg}'`, `name your own view or tile: ${name.slice(dot + 1)}`);
+    add("U003", at, own ? `'${name}' is qualified; this page holds only '${env.pkg}', so name its views bare` : `'${name}' names another package's view; this page holds only '${env.pkg}'`, `name your own view: ${name.slice(dot + 1)}`);
     return null;
-  }
-  function place(/** @type {string} */ id, /** @type {unknown} */ p, /** @type {Array<string | number>} */ at) {
-    if (!isObj(p)) return add("U004", at, `place is ${str(p)}, not an object`, 'write place: { splitRight: "stage" }');
-    keys(p, at, [...DIRECTIONS, "size"], [], "place");
-    const dirs = Object.keys(p).filter((k) => DIRECTIONS.includes(k));
-    // An unknown key is most likely the direction misspelled: its U001 says so, so no second "no direction".
-    if (dirs.length === 0 && Object.keys(p).some((k) => k !== "size")) return;
-    if (dirs.length !== 1) return add("U004", at, dirs.length ? `place has ${dirs.length} directions (${dirs.join(", ")})` : "place has no direction", `use exactly one of ${DIRECTIONS.join(", ")}`);
-    const dir = dirs[0];
-    const target = p[dir];
-    if (typeof target !== "string") add("U003", [...at, dir], `${dir} is ${str(target)}; it names a view or a tile`, `write ${dir}: "stage"`);
-    else {
-      const name = local(target, [...at, dir]);
-      if (name !== null) {
-        if (VIEWS.includes(name)) { /* a generated view */ } else if (tileIds.includes(name)) edges.set(id, name);
-        else add("U003", [...at, dir], `'${target}' is no view or tile.${name === "pad" ? " Did you mean 'controls'? The generated view pad is now controls, the page's Controls." : didYouMean(name, [...VIEWS, ...tileIds])}`, `name a generated view (${VIEWS.join(", ")}) or one of your tiles`);
-      }
-    }
-    if ("size" in p) {
-      if (dir === "tabWith") add("U004", [...at, "size"], "size goes with a split, not tabWith (a tab takes the whole of its group)", "remove size");
-      else if (typeof p.size !== "number" || !(p.size >= 0.1 && p.size <= 0.9)) add("U004", [...at, "size"], `size is ${str(p.size)}; it takes 0.1 to 0.9`, "write size: 0.3");
-    }
   }
   function components(/** @type {unknown} */ list, /** @type {Array<string | number>} */ at) {
     if (!Array.isArray(list) || list.length === 0) return add("U012", at, `${at.at(-1)} is ${Array.isArray(list) ? "empty" : str(list)}; it takes a list of one or more components`, `write ${String(at.at(-1))}: [{ kind: "stat", label: "…", value: "…" }]`);
@@ -404,9 +372,9 @@ export function validate(decl, env) {
     if (!isObj(c)) return add("U012", at, `${str(c)} is not a component`, 'write { kind: "stat", label, value }');
     if (!("kind" in c)) return add("U001", at, "a component needs 'kind'", `add kind: one of ${Object.keys(KINDS).join(", ")}`);
     const spec = KINDS[c.kind];
-    if (c.kind === "view") return add("U002", [...at, "kind"], `"view" is not a component kind: a tile shows readouts, and a package's picture is a view`, `declare the picture beside the tiles, as ${VIEW_TIP}`);
+    if (Object.hasOwn(RETIRED_KINDS, c.kind)) return add("U002", [...at, "kind"], `"${c.kind}" is not a component kind: a tile shows readouts${c.kind === "view" ? ", and a package's picture is a view" : ""}`, RETIRED_KINDS[c.kind]);
     if (!spec || !Object.hasOwn(KINDS, c.kind)) return add("U002", [...at, "kind"], `${str(c.kind)} is not a component kind.${typeof c.kind === "string" ? didYouMean(c.kind, Object.keys(KINDS)) : ""}`, `use one of: ${Object.keys(KINDS).join(", ")}`);
-    keys(c, at, ["kind", ...spec.req, ...(spec.opt ?? []), ...(spec.layout ? [] : ELEMENT_KEYS)], spec.req, `a ${c.kind}`);
+    keys(c, at, ["kind", ...spec.req, ...(spec.opt ?? []), ...ELEMENT_KEYS], spec.req, `a ${c.kind}`);
     const k = (/** @type {string} */ key) => [...at, key];
     if ("label" in c) string(c.label, k("label"));
     if ("unit" in c) string(c.unit, k("unit"));
@@ -422,20 +390,13 @@ export function validate(decl, env) {
     if ("steps" in c) number(c.steps, k("steps"), 2, 50, { whole: true });
     if ("seconds" in c) number(c.seconds, k("seconds"), 0, 3600, { open: true });
     if ("param" in c && (typeof c.param !== "string" || !IDENT.test(c.param))) add("U012", k("param"), `param is ${str(c.param)}; it takes a param's name`, 'write param: "rate"');
-    if (c.kind === "control" && "control" in c && !controlNames.includes(c.control)) add("U020", k("control"), `${str(c.control)} names no Control of this UI.${typeof c.control === "string" ? didYouMean(c.control, controlNames) : ""}`, controlNames.length ? `name one of: ${controlNames.join(", ")}` : "declare it under controls");
-    if (c.kind === "action" && "action" in c) {
-      const top = /** @type {Record<string, any>} */ (decl);
-      const actions = isObj(top.actions) ? Object.keys(top.actions) : [];
-      if (!actions.includes(c.action)) add("U020", k("action"), `${str(c.action)} names no action of this UI.${typeof c.action === "string" ? didYouMean(c.action, actions) : ""}`, actions.length ? `name one of: ${actions.join(", ")}` : "declare it under actions");
-    }
     if (c.kind === "runs") {
       if ("from" in c) number(c.from, k("from"), -Infinity, Infinity);
       if ("to" in c) number(c.to, k("to"), -Infinity, Infinity);
       if (typeof c.from === "number" && typeof c.to === "number" && !(c.from < c.to)) add("U012", k("to"), `from ${c.from} is not less than to ${c.to}`, "write from below to");
     }
     if (c.kind === "table") table(c, at);
-    if ("items" in c) components(c.items, k("items"));
-    if (!spec.layout) element(c, at);
+    element(c, at);
   }
   function table(/** @type {Record<string, any>} */ c, /** @type {Array<string | number>} */ at) {
     /** @type {Type | null} */
@@ -476,7 +437,7 @@ export function validate(decl, env) {
     const view = local(viewName, at);
     if (view === null) return;
     if (!ANNOTATABLE.includes(view)) {
-      return add("U003", at, VIEWS.includes(view) ? `the view '${view}' takes no annotations` : `'${viewName}' is no view.${didYouMean(view, ANNOTATABLE)}`, `annotate ${ANNOTATABLE.join(" or ")}`);
+      return add("U003", at, GENERATED_VIEWS.includes(view) ? `the view '${view}' takes no annotations` : `'${viewName}' is no view.${didYouMean(view, ANNOTATABLE)}`, `annotate ${ANNOTATABLE.join(" or ")}`);
     }
     if (!isObj(marks)) return add("U012", at, `annotate.${viewName} is not an object of annotations by key`, `write ${viewName}: { <key>: { note: "…" } }`);
     for (const [key, a] of Object.entries(marks)) {

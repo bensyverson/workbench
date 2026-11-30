@@ -83,7 +83,7 @@ test("a UI's stage that named an output is one U001 with a tip that names a rend
 });
 
 test("a tile shows readouts: a component of kind \"view\" is U002 with a tip that names a view", () => {
-  const tiles = (/** @type {Record<string, unknown>} */ c) => ({ tiles: { t: { title: "T", place: { tabWith: "text" }, body: [c] } } });
+  const tiles = (/** @type {Record<string, unknown>} */ c) => ({ tiles: { t: { title: "T", body: [c] } } });
   const ds = ui(tiles({ kind: "view", draw: "power", pointer: "word" }));
   assert.deepEqual(ds.map((d) => d.code), ["U002"]);
   assert.deepEqual(ds[0].path, ["tiles", "t", "body", 0, "kind"]);

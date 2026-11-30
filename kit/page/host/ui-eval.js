@@ -41,7 +41,6 @@ export function shown(c) {
     case "plot": return { kind: "plot", label: c.label, window: c.window, y: Number(c.y) };
     case "text": return { kind: "text", text: cell(c.value) };
     case "runs": return { kind: "runs", label: c.label, spec: c };
-    case "row": case "col": return { kind: c.kind, items: /** @type {Evaluated[]} */ (c.items).map(shown) };
     default: return { ...c };
   }
 }
@@ -49,9 +48,9 @@ export function shown(c) {
 /**
  * Every tile, its components shown.
  * @param {EvaluatedTile[]} tiles
- * @returns {{ id: string, title: string, place: any, body: Record<string, any>[] }[]}
+ * @returns {{ id: string, title: string, body: Record<string, any>[] }[]}
  */
-export const shownTiles = (tiles) => tiles.map((t) => ({ id: t.id, title: t.title, place: t.place, body: t.body.map(shown) }));
+export const shownTiles = (tiles) => tiles.map((t) => ({ id: t.id, title: t.title, body: t.body.map(shown) }));
 
 /** A plot's history: points by key, trimmed to the window, and dropped past a rewind. */
 export class SeriesStore {

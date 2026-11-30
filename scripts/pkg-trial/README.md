@@ -2,6 +2,8 @@
 
 > **Changed 2026-11-29** (leaf `RpiwS4`): `defineUI` refuses `stage`, so `fixtures/valid/particles` declares its element as a view (`particles.ui.js`; `particles-field.js` reads `snapshot` and no longer dispatches the old `wb-pick`; manifest rehashed), and `run.sh` now takes the particles UI and element from that fixture, not from the frozen `scripts/ui-trial`. No test retired; the records are untouched.
 
+> **Changed 2026-11-29** (leaf `kdLrFu`): a tile is `{ title, body }` (`place` and the `row` kind are refused), so both fixture UIs lost them (manifests rehashed), and `run.sh` takes the whole maze package's loose files from `fixtures/valid/maze`, not from `scripts/ui-trial`. `docs/` is unchanged.
+
 The dogfood trial of the Dialect package format (M4; the format is [the package draft](../../project/2026-11-25-package-format-draft.md), built as [kit/package](../../kit/package/README.md)): fresh agents get the packaging reference, a rule set and a task sheet, turn the loose files of two existing Dialects (particles, maze) into packages, and report where the format failed them. This folder is the checker, the launcher and two hand-made packages the checker is tested against.
 
 ## What is here

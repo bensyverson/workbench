@@ -58,7 +58,6 @@ export function componentView(c, io) {
       return h("div", { class: "comp" }, h("div", { class: "k" }, c.label, " ", button), pts && chart(pts, { bars: true }), pts && h("div", { class: "dim" }, `${c.spec.param}: ${pts.map((p) => `${p.x}→${Math.round(p.y * 100) / 100}`).join("  ")}`), swept?.error && h("div", { class: "comp bad" }, swept.error));
     }
     case "text": return h("p", { class: "comp text" }, c.text);
-    case "row": case "col": return h("div", { class: `comp ${c.kind}` }, c.items.map((/** @type {any} */ i) => componentView(i, io)));
     default: return h("div", { class: "comp bad" }, `unknown component ${c.kind}`);
   }
 }

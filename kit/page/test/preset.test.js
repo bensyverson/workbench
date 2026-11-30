@@ -69,7 +69,7 @@ test("an example that does not build is its B diagnostics; one that is not ($) =
 test("a runs tile sweeps fresh runs, each value clamped to the param's range, y read through the UI's Kernels", async () => {
   const p = examplePreset("w", (/** @type {any} */ $) => g("box").param("speed", { value: 1, min: 0, max: 4 }).size(4));
   const composed = built(p);
-  const ui = defineUI(g, { tiles: { s: { title: "S", place: { splitBelow: "stage" }, body: [
+  const ui = defineUI(g, { tiles: { s: { title: "S", body: [
     { kind: "runs", label: "t by speed", param: "speed", from: 0, to: 8, steps: 3, seconds: 1, y: (/** @type {any} */ s, /** @type {any} */ $) => s.t + $.speed * 0 },
   ] } } });
   const compiled = ui.compile(composed.parts[0].record);
@@ -82,7 +82,7 @@ test("a runs tile sweeps fresh runs, each value clamped to the param's range, y 
 function longSweep(seconds, steps) {
   const p = examplePreset("w", (/** @type {any} */ $) => g("box").param("speed", { value: 1, min: 0, max: 4 }).size(4));
   const composed = built(p);
-  const ui = defineUI(g, { tiles: { s: { title: "S", place: { splitBelow: "stage" }, body: [{ kind: "runs", label: "t", param: "speed", from: 0, to: 4, steps, seconds, y: "t" }] } } });
+  const ui = defineUI(g, { tiles: { s: { title: "S", body: [{ kind: "runs", label: "t", param: "speed", from: 0, to: 4, steps, seconds, y: "t" }] } } });
   const compiled = ui.compile(composed.parts[0].record);
   const spec = /** @type {any} */ (compiled.evaluate({ size: 4, t: 0 }, { speed: 1 }).tiles[0].body[0]);
   let yields = 0;
@@ -116,7 +116,7 @@ test("a sweep stops when its signal aborts: the points so far, cancelled, and no
 test("a sweep of a param the Program lacks, or of a build-time param with no rebuild, says why and has no points", async () => {
   const p = examplePreset("w", buildTime);
   const composed = built(p);
-  const ui = defineUI(g, { tiles: { s: { title: "S", place: { splitBelow: "stage" }, body: [{ kind: "runs", label: "r", param: "n", from: 1, to: 3, steps: 2, seconds: 1, y: "size" }] } } });
+  const ui = defineUI(g, { tiles: { s: { title: "S", body: [{ kind: "runs", label: "r", param: "n", from: 1, to: 3, steps: 2, seconds: 1, y: "size" }] } } });
   const compiled = ui.compile(composed.parts[0].record);
   const spec = /** @type {any} */ (compiled.evaluate({ size: 0, t: 0 }, {}).tiles[0].body[0]);
   assert.deepEqual(await sweepRuns({ composed, runtimes: [W.runtime], part: "box", spec, compiled, build: p.build }), { points: [{ x: 1, y: 2 }, { x: 3, y: 6 }] });

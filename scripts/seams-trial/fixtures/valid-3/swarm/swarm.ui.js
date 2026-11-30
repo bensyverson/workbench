@@ -6,7 +6,6 @@ export const swarmUI = defineUI(swarm, {
   tiles: {
     groups: {
       title: "Groups",
-      place: { splitRight: "stage", size: 0.3 },
       body: [
         { kind: "stat", label: "agents", value: (s) => s.agents.length },
         { kind: "stat", label: "time", value: "t", unit: "s" },

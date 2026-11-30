@@ -18,7 +18,7 @@ const make = (numberType) => {
 };
 const g64 = make("f64");
 const codes = (g, key, fn, extra = {}) => {
-  try { defineUI(g, { tiles: { t: { title: "T", place: { splitBelow: "stage" }, body: [{ kind: key, label: "x", ...extra, ...(key === "check" ? { expect: fn } : { value: fn }) }] } } }); return []; } catch (e) {
+  try { defineUI(g, { tiles: { t: { title: "T", body: [{ kind: key, label: "x", ...extra, ...(key === "check" ? { expect: fn } : { value: fn }) }] } } }); return []; } catch (e) {
     assert.ok(e instanceof DefinitionError, String(e));
     return e.diagnostics.map((d) => d.code);
   }
@@ -36,7 +36,7 @@ test("a vector's index is refused by defineUI, as lowering refuses it; its compo
 
 test("a list's length and an index into it pass; a string row has no length either", () => {
   assert.deepEqual(codes(g64, "stat", (s) => s.bodies.length), []);
-  const col = (fn) => { try { defineUI(g64, { tiles: { t: { title: "T", place: { splitBelow: "stage" }, body: [{ kind: "table", label: "x", rows: "names", columns: [{ label: "c", value: fn }] }] } } }); return []; } catch (e) { return e.diagnostics.map((d) => d.code); } };
+  const col = (fn) => { try { defineUI(g64, { tiles: { t: { title: "T", body: [{ kind: "table", label: "x", rows: "names", columns: [{ label: "c", value: fn }] }] } } }); return []; } catch (e) { return e.diagnostics.map((d) => d.code); } };
   assert.deepEqual(col((row) => row.length), ["U007"]);
   assert.deepEqual(col((row) => row), []);
   assert.deepEqual(codes(g64, "stat", (s) => s.bodies[0].mass), []);
@@ -47,7 +47,7 @@ test("defineUI and ui.lower agree on what each member read is, in an f32 Dialect
     const g = make(nt);
     const { record, diagnostics } = run(() => g("o"));
     assert.deepEqual(diagnostics, []);
-    const ui = defineUI(g, { tiles: { t: { title: "T", place: { splitBelow: "stage" }, body: [
+    const ui = defineUI(g, { tiles: { t: { title: "T", body: [
       { kind: "stat", label: "n", value: (s) => s.bodies.length, max: (s) => s.bodies.length },
       { kind: "stat", label: "c", value: (s) => s.center.x },
     ] } } });
@@ -67,7 +67,7 @@ test("everything defineUI passes of a chain, ui.lower accepts (a sweep of member
     const refusedByDefine = codes(g64, "stat", fn).length > 0;
     if (want === false) { assert.equal(refusedByDefine, true, src); continue; }
     assert.equal(refusedByDefine, false, src);
-    const ui = defineUI(g64, { tiles: { t: { title: "T", place: { splitBelow: "stage" }, body: [{ kind: "stat", label: "x", value: fn }] } } });
+    const ui = defineUI(g64, { tiles: { t: { title: "T", body: [{ kind: "stat", label: "x", value: fn }] } } });
     const got = ui.lower(record).diagnostics.map((d) => d.code);
     assert.deepEqual(got, want === true ? [] : [want], src);
   }

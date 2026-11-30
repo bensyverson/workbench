@@ -36,7 +36,7 @@ function synth(numberType, ports = undefined, max = 8) {
 function stat(numberType, fn) {
   const grammar = synth(numberType);
   const { record } = run(() => grammar("o"));
-  const ui = defineUI(grammar, { tiles: { voices: { title: "Voices", place: { splitBelow: "stage" }, body: [{ kind: "stat", label: "n", value: fn }] } } });
+  const ui = defineUI(grammar, { tiles: { voices: { title: "Voices", body: [{ kind: "stat", label: "n", value: fn }] } } });
   const r = ui.lower(/** @type {any} */ (record));
   return { codes: r.diagnostics.map((d) => `${d.code} ${d.message}`), kernel: /** @type {Kernel | undefined} */ (Object.values(r.kernels)[0]), ui, record };
 }

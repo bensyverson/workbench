@@ -6,7 +6,6 @@ export const bounceUI = defineUI(bounce, {
   tiles: {
     count: {
       title: "Rebounds",
-      place: { splitBelow: "stage" },
       body: [
         { kind: "stat", label: "rebounds", value: "rebounds" },
         { kind: "stat", label: "time", value: "t", unit: "s" },

@@ -47,28 +47,28 @@ export const DEFINE_CODES = Object.freeze({
 });
 
 /**
- * defineUI's codes: U… is a UI declaration refused when defineUI is called, or, for an `each`'s instances and a param
- * component, when the UI is lowered against one Program. Retired, numbers not reused: U006 (its job, a bad state, is
- * D023's), U009 (`emits`) and U010 (`inputs`), which declared Controls replaced (2026-11-27), and U014 (a stage or a
- * tile that showed one of the Dialect's outputs), which went when a package's picture became a view (2026-11-29).
+ * defineUI's codes: U… is a UI declaration refused when defineUI is called, or, for an `each`'s instances, when the
+ * UI is lowered against one Program. Retired, numbers not reused: U006 (its job, a bad state, is
+ * D023's), U009 (`emits`) and U010 (`inputs`), which declared Controls replaced (2026-11-27), U014 (a stage or a
+ * tile that showed one of the Dialect's outputs), which went when a package's picture became a view, and U004 (a
+ * tile's placement) and U020 (a control, param or action component), which went when a tile shrank to readouts
+ * (2026-11-29).
  */
 export const UI_CODES = Object.freeze({
-  U001: "An unknown key (with a did-you-mean), or a required key missing; a `state` key, which belongs to defineDialect; `inputs`, whose tip says to declare controls, and `emits`, whose tip says to dispatch wb-control; `stage`, whose tip writes its element as a view",
-  U002: "A component kind that does not exist (`view` among them: its tip says to declare a view)",
-  U003: "A place or annotate that names no view or tile (`pad` suggests `controls`), or tiles placed in a cycle",
-  U004: "A place without exactly one direction, or a bad size",
+  U001: "An unknown key (with a did-you-mean), or a required key missing; a `state` key, which belongs to defineDialect; `inputs`, whose tip says to declare controls, and `emits`, whose tip says to dispatch wb-control; `stage`, whose tip writes its element as a view; a tile's `place`, whose tip names the layout of views",
+  U002: "A component kind that does not exist (among them `view`, `row`, `col`, `control`, `param` and `action`, each with a tip that says what to write instead)",
+  U003: "An annotate key that names no view, a view that takes no annotations, or a qualified name",
   U005: "A path that names nothing in the Dialect's state, or names the wrong type for its key",
   U007: "A lambda that does not parse, leaves the subset, takes too many parameters or a destructuring pattern as one, assigns anything but its own let locals, reads an undeclared state member or a free name the Dialect does not give, starts a member chain anywhere but at a parameter or a Dialect global (a local that is not a const set to exactly a parameter chain, a conditional, a call, an array), holds state in a local other than that const (a let or const set from a struct, list or optional that is not exactly a parameter chain, a destructuring, a for…of binding), or uses a list with no declared max other than by its length and an index",
   U008: "A custom element without the package prefix or a valid tag, without a module, with a module that is not a package file or does not define the tag, or a tag used twice",
-  U011: "A tile id that is not an identifier or is a generated view's id",
-  U012: "A value of the wrong form: a non-string label, title or note, a number out of range or not whole, a bad columns entry, an empty body or items, a param annotation's look, curve or step",
+  U011: "A tile id that is not an identifier",
+  U012: "A value of the wrong form: a non-string label, title or note, a number out of range or not whole, a bad columns entry, an empty body, a param annotation's look, curve or step",
   U013: "defineUI given something other than the package's Grammar builder, or a Dialect that declares no state",
   U015: "A Control that names no Event input of the Dialect and has no `to` (with a did-you-mean; a value input is named as one)",
   U016: "A Control's record that does not fit its input's seam (both seams printed)",
   U017: "A malformed Control: an unknown kind or key, a missing key, min not below max, a value outside the range or not among the options, a log curve with min at or below 0, buttons that are not identifiers or repeat, a grid naming an unknown button or one twice, a code that is not a KeyboardEvent.code, more keys than count, a MIDI number outside 0..127, a perFrame that is not whole and at least 1, an each that is not a function, keys, gamepad or midi on a keyed Control (each: a device record has no key), an unknown latency; at lower, an each that does not give a list of instances, a repeated key, an instance that misfits its kind, or an instance of a part-local Control with no to",
   U018: "A malformed Grip: a UI with no view that declares a frame, a frame no view draws in or none given when the views draw in several, an each that is not a state list with a max, an unknown kind, a length Grip with no axis, a rotate or scale Grip with no center, or an unknown key",
   U019: "A malformed action: a module that is not \"./<file>.js\", an export that is not an identifier, an unknown gives, an unknown key, or (given moduleText) a module with no export of that name",
-  U020: "A control, param or action component naming nothing declared (a param's is judged at lower, against the Program's params)",
 });
 
 /** The generated builder's codes. */

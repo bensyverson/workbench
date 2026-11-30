@@ -26,4 +26,6 @@ shows the whole change (plus the manifest's `modules` and hashes, rewritten by `
 
 **What is not changed.** The package's Grammar, its two Controls, its radius Grips, its tile, its trace's rays, its examples and its refusals are the hand-in's. Its trace is trusted runtime JS and stays so.
 
+> **Corrected 2026-11-29** (leaf `kdLrFu`), after both camera legs had run against it: the tile's `place` was removed from `lensbench.ui.js` (and the manifest's hash of it), since `defineUI` now refuses it and nothing read it. A leg's own copy of the package, in `runs/`, still has it.
+
 `test/setup.test.js` holds it to this: the Lens Bench trial's own checker passes it in view mode (and no longer as a Draw leg), its `lens` output for the Double Gauss example is the published prescription, surface for surface, with each glass's Abbe number, and its view is handed the frame's extent and a Grip per curved surface. Do not edit it after a leg has run against it: a leg's record is only comparable with another's when both glued to the same package. It is excluded from `tsconfig.json`, and outside `test/`.

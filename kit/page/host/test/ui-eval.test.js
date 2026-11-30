@@ -30,15 +30,15 @@ async function firing() {
   return { w, run, ui, record, compiled, state: run.state("firing"), $: paramValues(record) };
 }
 
-test("tiles evaluate through the kit and show as text: stat, row, check, table, plot, runs and text", async () => {
+test("tiles evaluate through the kit and show as text: stat, check, table, plot, runs and text", async () => {
   const { compiled, state, $ } = await firing();
   const tiles = shownTiles(compiled.evaluate(state, $).tiles);
   assert.deepEqual(tiles.map((t) => t.id), ["health", "sweep"]);
-  const [row, check, table, plot] = tiles[0].body;
-  assert.equal(row.kind, "row");
+  const [temp, time, check, table, plot] = tiles[0].body;
+  assert.equal(temp.kind, "stat");
   assert.ok(state.temp > 50, "a second at 60 degrees a second");
-  assert.equal(Number(row.items[0].text), Number(state.temp.toFixed(3)));
-  assert.equal(row.items[1].unit, "s");
+  assert.equal(Number(temp.text), Number(state.temp.toFixed(3)));
+  assert.equal(time.unit, "s");
   assert.equal(check.ok, state.temp < state.cap);
   assert.deepEqual(table.columns, ["name", "temp", "share"]);
   assert.equal(table.rows.length, state.zones.length);

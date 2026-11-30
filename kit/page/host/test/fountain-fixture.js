@@ -68,7 +68,7 @@ export const particlesRuntime = defineRuntime(particles, {
 import { particles } from "./particles.grammar.js";
 export const particlesUI = defineUI(particles, {
   tiles: {
-    health: { title: "Health", place: { splitRight: "stage", size: 0.3 }, body: [{ kind: "stat", label: "live", value: "live", max: "maxParticles" }] },
+    health: { title: "Health", body: [{ kind: "stat", label: "live", value: "live", max: "maxParticles" }] },
   },
 });
 `,

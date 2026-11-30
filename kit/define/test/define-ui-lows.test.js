@@ -20,7 +20,7 @@ function refused(decl) {
     return e.diagnostics;
   }
 }
-const tile = (...body) => ({ tiles: { t: { title: "T", place: { splitBelow: "stage" }, body } } });
+const tile = (...body) => ({ tiles: { t: { title: "T", body } } });
 const stateCodes = (state) => { try { defineDialect(base(state)); return []; } catch (e) { assert.ok(e instanceof DefinitionError, String(e)); return e.diagnostics.map((d) => d.code); } };
 
 test("a BigInt or a cyclic value in a declaration is refused with U012, not a TypeError", () => {
@@ -55,11 +55,11 @@ test("a destructured parameter is U007 saying a parameter is the whole state", (
 });
 
 test("U001's did-you-mean tip says to remove the typo when the right key is present", () => {
-  const ds = refused({ tiles: { a: { title: "T", titel: "x", place: { splitBelow: "stage" }, body: [{ kind: "text", value: "x" }] } } });
+  const ds = refused({ tiles: { a: { title: "T", titel: "x", body: [{ kind: "text", value: "x" }] } } });
   assert.equal(ds.length, 1);
   assert.match(ds[0].message, /title/);
   assert.match(ds[0].tip, /remove 'titel'/);
   assert.doesNotMatch(ds[0].tip, /write title/);
-  const missing = refused({ tiles: { a: { titel: "T", place: { splitBelow: "stage" }, body: [{ kind: "text", value: "x" }] } } });
+  const missing = refused({ tiles: { a: { titel: "T", body: [{ kind: "text", value: "x" }] } } });
   assert.match(missing[0].tip, /write title/, "when the right key is absent the tip still says to write it");
 });

@@ -107,7 +107,7 @@ test("a Dialect with a state and a text but no slots needs no numberType, spaces
   const d = defineDialect({ name: "sheet", state: { n: "f64" }, text: (/** @type {{ n: number }} */ s) => `n=${s.n}` });
   const g = defineGrammar(d, { root: "doc", constructs: { doc: { opens: [name()], slots: { box: { kind: "decl", args: [name("box")] } } } } });
   const record = g("p").box("a").build();
-  const ui = defineUI(g, { tiles: { t: { title: "T", place: { splitBelow: "stage" }, body: [{ kind: "stat", label: "n", value: (/** @type {{ n: number }} */ s) => s.n * 2 }] } } });
+  const ui = defineUI(g, { tiles: { t: { title: "T", body: [{ kind: "stat", label: "n", value: (/** @type {{ n: number }} */ s) => s.n * 2 }] } } });
   assert.deepEqual(ui.lower(record).diagnostics, []);
   assert.equal(/** @type {any} */ (ui.compile(record).evaluate({ n: 2 }, {})).tiles[0].body[0].value, 4);
   assert.equal(d.text({ n: 2 }), "n=2");

@@ -25,18 +25,21 @@ const INPUTS_TO_PAD = "inputs replaced by the package's declared pad Control";
 const INPUTS_REMOVED = "inputs removed (its Dialect has no Event input for a Control)";
 const EMITS_REMOVED = "emits removed (an element dispatches wb-control)";
 const PAD_DECLARED = "the page's pad, which the kit no longer provides, declared as the package's own pad Control";
+/** The massage a tile of readouts forces (2026-11-29, leaf kdLrFu): a tile's `place`, which nothing read, goes. */
+const PLACE_REMOVED = "a tile's place removed (a tile is { title, body })";
+
 /**
  * The nine recorded legs and the massage each needs, as `file:line: what` (the line in the recorded file).
  * @type {Array<{ leg: string, role: "maze" | "particles" | "compose", massage: string[] }>}
  */
 export const RUNS = [
-  { leg: "r1-maze", role: "maze", massage: ["maze.dialect.js:81: " + EVENT_FROM, "maze.dialect.js:82: " + EVENT_FROM, "maze.dialect.js:83: " + EVENT_FROM, "maze.dialect.js:84: " + EVENT_FROM, "wb-package.json:4: " + KIT_RAISED, "maze.ui.js:6: " + INPUTS_REMOVED] },
+  { leg: "r1-maze", role: "maze", massage: ["maze.dialect.js:81: " + EVENT_FROM, "maze.dialect.js:82: " + EVENT_FROM, "maze.dialect.js:83: " + EVENT_FROM, "maze.dialect.js:84: " + EVENT_FROM, "wb-package.json:4: " + KIT_RAISED, "maze.ui.js:6: " + INPUTS_REMOVED, "maze.ui.js:20: " + PLACE_REMOVED] },
   { leg: "r1-particles", role: "particles", massage: ["wb-package.json:4: " + KIT_RAISED, "wb-package.json:11: " + ELEMENTS_RENAMED, "particles.ui.js:6: " + EMITS_REMOVED] },
   { leg: "r1-compose", role: "compose", massage: ["maze/maze.dialect.js:81: " + EVENT_FROM, "maze/maze.dialect.js:82: " + EVENT_FROM, "maze/maze.dialect.js:83: " + EVENT_FROM, "maze/maze.dialect.js:84: " + EVENT_FROM, "maze/wb-package.json:4: " + KIT_RAISED, "particles/wb-package.json:4: " + KIT_RAISED, "particles/wb-package.json:11: " + ELEMENTS_RENAMED, "maze/maze.ui.js:6: " + INPUTS_REMOVED, "particles/particles.ui.js:6: " + EMITS_REMOVED] },
-  { leg: "r2-maze", role: "maze", massage: ["maze.dialect.js:71: " + EVENT_FROM, "wb-package.json:4: " + KIT_RAISED, "maze.ui.js:6: " + INPUTS_REMOVED] },
+  { leg: "r2-maze", role: "maze", massage: ["maze.dialect.js:71: " + EVENT_FROM, "wb-package.json:4: " + KIT_RAISED, "maze.ui.js:6: " + INPUTS_REMOVED, "maze.ui.js:20: " + PLACE_REMOVED] },
   { leg: "r2-particles", role: "particles", massage: ["wb-package.json:4: " + KIT_RAISED, "wb-package.json:11: " + ELEMENTS_RENAMED, "particles.ui.js:6: " + EMITS_REMOVED] },
   { leg: "r2-compose", role: "compose", massage: ["maze/maze.dialect.js:71: " + EVENT_FROM, "maze/wb-package.json:4: " + KIT_RAISED, "particles/wb-package.json:4: " + KIT_RAISED, "particles/wb-package.json:11: " + ELEMENTS_RENAMED, "maze/maze.ui.js:6: " + INPUTS_REMOVED, "particles/particles.ui.js:6: " + EMITS_REMOVED] },
-  { leg: "r3-maze", role: "maze", massage: ["maze.dialect.js:79: " + EVENT_FROM, "maze.dialect.js:84: " + EVENT_FROM, "maze.dialect.js:89: " + EVENT_FROM, "wb-package.json:4: " + KIT_RAISED, "maze.ui.js:6: " + INPUTS_REMOVED] },
+  { leg: "r3-maze", role: "maze", massage: ["maze.dialect.js:79: " + EVENT_FROM, "maze.dialect.js:84: " + EVENT_FROM, "maze.dialect.js:89: " + EVENT_FROM, "wb-package.json:4: " + KIT_RAISED, "maze.ui.js:6: " + INPUTS_REMOVED, "maze.ui.js:20: " + PLACE_REMOVED] },
   { leg: "r3-particles", role: "particles", massage: ["wb-package.json:4: " + KIT_RAISED, "wb-package.json:11: " + ELEMENTS_RENAMED, "particles.ui.js:6: " + EMITS_REMOVED] },
   { leg: "r3-compose", role: "compose", massage: ["maze/maze.dialect.js:79: " + EVENT_FROM, "maze/maze.dialect.js:84: " + EVENT_FROM, "maze/maze.dialect.js:89: " + EVENT_FROM, "maze/wb-package.json:4: " + KIT_RAISED, "particles/wb-package.json:4: " + KIT_RAISED, "particles/wb-package.json:11: " + ELEMENTS_RENAMED, "maze/maze.ui.js:6: " + INPUTS_REMOVED, "particles/particles.ui.js:6: " + EMITS_REMOVED] },
 ];
@@ -102,7 +105,8 @@ function filesEnding(dir, suffix) {
 
 /**
  * Declared Controls' forced massage, in place: each manifest's kit version and `elements`, each UI's `inputs` block
- * (a pad Control when the package's Dialect takes the four-direction pad, else nothing) and `emits`. Returns each edit
+ * (a pad Control when the package's Dialect takes the four-direction pad, else nothing) and `emits`; and, in the same
+ * pass over a UI so the lines are the recorded ones, each tile's `place`. Returns each edit
  * as `file:line: what`, the line in the recorded file.
  * @param {string} dir
  */
@@ -142,6 +146,7 @@ export function controlsMassage(dir) {
         i = j;
         continue;
       }
+      if (/^\s*place:\s*\{[^{}]*\},?\s*$/.test(lines[i])) { edits.push(`${file}:${i + 1}: ${PLACE_REMOVED}`); continue; }
       if (/,\s*emits:\s*\[[^\]]*\]/.test(lines[i])) { kept.push(lines[i].replace(/,\s*emits:\s*\[[^\]]*\]/, "")); edits.push(`${file}:${i + 1}: ${EMITS_REMOVED}`); continue; }
       kept.push(lines[i]);
     }

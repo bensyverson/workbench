@@ -16,7 +16,7 @@ import { lowerUI, idOf } from "./lower.js";
  * @typedef {{ kind: string, label?: string, error?: string, code?: string, element?: string, [key: string]: unknown }} Evaluated
  */
 
-/** @typedef {{ id: string, title: string, place: unknown, body: Evaluated[] }} EvaluatedTile */
+/** @typedef {{ id: string, title: string, body: Evaluated[] }} EvaluatedTile */
 /** @typedef {{ note?: string, badge?: string | null, tone?: string | null }} Annotation */
 
 /**
@@ -148,7 +148,6 @@ export function compileUI(ui, record) {
         case "plot": return { kind: "plot", label: c.label, window: c.window, y: at(c.y, k("y"), [s, $]), ...element };
         case "text": return { kind: "text", value: at(c.value, k("value"), [s, $]), ...element };
         case "runs": return { kind: "runs", label: c.label, param: c.param, from: c.from, to: c.to, steps: c.steps, seconds: c.seconds, y: idOf(k("y")), ...element };
-        case "row": case "col": return { kind: c.kind, items: c.items.map((/** @type {any} */ item, /** @type {number} */ i) => component(item, [...p, "items", i], s, $)) };
         default: return { kind: String(c.kind), error: `unknown component kind '${c.kind}'` };
       }
     } catch (e) {
@@ -177,7 +176,7 @@ export function compileUI(ui, record) {
     instances: low.instances,
     evaluate(state, $) {
       const tiles = Object.entries(ui.tiles).map(([id, t]) => ({
-        id, title: /** @type {any} */ (t).title, place: /** @type {any} */ (t).place,
+        id, title: /** @type {any} */ (t).title,
         body: /** @type {any[]} */ (t.body).map((c, i) => component(c, ["tiles", id, "body", i], state, $)),
       }));
       /** @type {Record<string, Record<string, Annotation>>} */

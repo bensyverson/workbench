@@ -367,7 +367,7 @@ export interface UIDef {
   grips?: Record<string, Record<string, unknown>>;
   /** Trusted functions the host runs: `{ label, module: "./<file>.js", export: "<name>", gives: "file" | "edits" }`. */
   actions?: Record<string, Record<string, unknown>>;
-  /** Your panels by id: `{ title, place, body: [components] }`. */
+  /** Your panels by id: `{ title, body: [readouts] }`, a readout being a `stat`, `check`, `table`, `plot`, `runs` or `text`. */
   tiles?: Record<string, Record<string, unknown>>;
   /** Marks on the generated `traces` and `params` views. */
   annotate?: Record<string, Record<string, Record<string, unknown>>>;

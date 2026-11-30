@@ -277,7 +277,7 @@ export function start({ importModule }) {
   }
 
   /** A runs component needs its part for the sweep. @param {any} x @param {string} part */
-  function withPart(x, part) { x.part = part; if (x.items) x.items.forEach((/** @type {any} */ i) => withPart(i, part)); return x; }
+  function withPart(x, part) { x.part = part; return x; }
 
   /**
    * The shown part when the composition has no layout of views: its Dialect's text(state).

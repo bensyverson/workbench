@@ -18,7 +18,7 @@ const dialect = defineDialect(base({
 }));
 const grammar = defineGrammar(dialect, { root: "p", constructs: { p: { opens: [name()], slots: { v: { kind: "decl", args: [lambda("v")], once: true } } } } });
 const program = () => { const { record, diagnostics } = run(() => grammar("o")); assert.deepEqual(diagnostics, []); return record; };
-const tile = (...body) => defineUI(grammar, { tiles: { t: { title: "T", place: { splitBelow: "stage" }, body } } });
+const tile = (...body) => defineUI(grammar, { tiles: { t: { title: "T", body } } });
 const uiCodes = (fn) => { try { tile({ kind: "stat", label: "x", value: fn }); return []; } catch (e) { assert.ok(e instanceof DefinitionError, String(e)); return e.diagnostics.map((d) => d.code); } };
 
 test("a state list with no max is accepted and resolves to a list type with no max", () => {
@@ -110,7 +110,7 @@ test("a UI lambda never loops over a max-less list, uses it whole, or queries it
 test("a counted loop to a list that has a max still passes", () => {
   const d = defineDialect(base({ state: { t: "f64", xs: list("f64", 4) } }));
   const g = defineGrammar(d, { root: "p", constructs: { p: { opens: [name()], slots: {} } } });
-  defineUI(g, { tiles: { t: { title: "T", place: { splitBelow: "stage" }, body: [{ kind: "stat", label: "x", value: (s) => { let n = 0; for (let i = 0; i < s.xs.length; i++) n += 1; return n; } }] } } });
+  defineUI(g, { tiles: { t: { title: "T", body: [{ kind: "stat", label: "x", value: (s) => { let n = 0; for (let i = 0; i < s.xs.length; i++) n += 1; return n; } }] } } });
 });
 
 test("the open flag does not depend on the order a let is assigned in (loop-carried values)", () => {

@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defineUI, DefinitionError } from "../index.js";
-import { lens, synth } from "../fixtures/controls-dialects.js";
+import { lens } from "../fixtures/controls-dialects.js";
 /** A view of the lens in its pixel frame: what a Grip stands on. */
 const BENCH = { element: "lens-bench", module: "./lens-bench.js", frame: "px" };
 /** @param {unknown} decl @param {any} [builder] */
@@ -44,18 +44,4 @@ test("7. Grips build with and without each; U018 refuses each malformed one; at 
   const lowered = (/** @type {Record<string, unknown>} */ o) => defineUI(lens(), g(o)).lower(record).diagnostics.map((d) => d.code);
   assert.ok(lowered({ at: (g) => g.x }).includes("L003"), "at gives a number, not a point");
   assert.ok(lowered({ to: (g) => g.x }).includes("L003"), "to gives a number, not a str");
-});
-
-test("9. components: control and action (U020), param (U020 at lower)", () => {
-  const t = (/** @type {Record<string, unknown>} */ c, extra = {}) => ({ ...extra, tiles: { t: { title: "T", place: { tabWith: "stage" }, body: [c] } } });
-  const controls = { controls: { word: { kind: "text", value: "" } } };
-  assert.deepEqual(codes(t({ kind: "control", control: "word" }, controls)), []);
-  assert.deepEqual(codes(t({ kind: "control", control: "wrod" }, controls)), ["U020"]);
-  assert.deepEqual(codes(t({ kind: "action", action: "export" })), ["U020"]);
-  assert.deepEqual(codes(t({ kind: "row", items: [{ kind: "control", control: "word" }, { kind: "param", param: "focus" }] }, controls)), []);
-  const withParam = defineUI(synth(), { tiles: { t: { title: "T", place: { splitBelow: "stage" }, body: [{ kind: "param", param: "gain" }, { kind: "param", param: "detune" }] } } });
-  const record = synth()("s").param("gain", { value: 1 }).build();
-  const ds = withParam.lower(record).diagnostics.filter((d) => d.code === "U020");
-  assert.equal(ds.length, 1);
-  assert.match(ds[0].message, /detune/);
 });

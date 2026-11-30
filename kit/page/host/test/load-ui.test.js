@@ -73,7 +73,7 @@ test("it is listed when a package's example loads alone, and again when its text
 
 test("only a view's reads are listed: a tile's value that does not lower for this Program is shown on its tile, as before", async () => {
   // a param the Program does not declare: defineUI cannot know, lowering against the record does
-  const loaded = await loadWorkbench(fixture("  controls: { poke:", "  tiles: { t: { title: \"T\", place: { splitLeft: \"stage\", size: 0.3 }, body: [{ kind: \"stat\", label: \"n\", value: (s, $) => $.speed }] } },\n  controls: { poke:"), env);
+  const loaded = await loadWorkbench(fixture("  controls: { poke:", "  tiles: { t: { title: \"T\", body: [{ kind: \"stat\", label: \"n\", value: (s, $) => $.speed }] } },\n  controls: { poke:"), env);
   assert.deepEqual(loaded.diagnostics, []);
   const part = loaded.composed.parts.find((p) => p.name === "plot");
   const compiled = loaded.packages.find((p) => p.name === "dots").loaded.ui.compile(part.record);

@@ -14,7 +14,6 @@ export const mazeUI = defineUI(maze, {
   tiles: {
     score: {
       title: "Score",
-      place: { splitBelow: "stage" },
       body: [
         { kind: "stat", label: "score", value: "score" },
         { kind: "stat", label: "coins left", value: "coinsLeft", badIf: (s) => s.coinsLeft > 0 && s.t > 60 },

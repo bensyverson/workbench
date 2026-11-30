@@ -147,7 +147,6 @@ export function createSession(loaded, options) {
   /** Records each plot component's value in the series store, under a key the page draws it from. @param {string} key @param {any} c @param {number} T */
   function plots(key, c, T) {
     if (c.kind === "plot") { series.add(key, T, c.y, c.window); c.key = key; }
-    if (c.items) c.items.forEach((/** @type {any} */ i, /** @type {number} */ n) => plots(`${key}.${n}`, i, T));
   }
   /** The last problem said, so one that repeats every frame is said once. @type {string | null} */
   let said = null;

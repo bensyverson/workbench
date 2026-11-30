@@ -29,7 +29,7 @@ async function lines(body) {
 
 test("two text components with no label: the second's bad value is on its own line", async () => {
   assert.deepEqual(await lines(`export const mazeUI = defineUI(maze, {
-  tiles: { a: { title: "A", place: { splitBelow: "stage" }, body: [
+  tiles: { a: { title: "A", body: [
     { kind: "text", value: "hello" },
     { kind: "text", value: 42 },
   ] } },
@@ -39,7 +39,7 @@ test("two text components with no label: the second's bad value is on its own li
 
 test("two stats with the same label: the second's bad path is on its own line", async () => {
   assert.deepEqual(await lines(`export const mazeUI = defineUI(maze, {
-  tiles: { a: { title: "A", place: { splitBelow: "stage" }, body: [
+  tiles: { a: { title: "A", body: [
     { kind: "stat", label: "s", value: "score" },
     { kind: "stat", label: "s", value: "bogus" },
   ] } },
@@ -51,40 +51,38 @@ test("a comment holding a key name before the real key does not take the line", 
   assert.deepEqual(await lines(`export const mazeUI = defineUI(maze, {
   tiles: { a: {
     title: "A",
-    // place: below the stage
-    place: {},
-    body: [{ kind: "text", value: "x" }],
+    // body: the readouts
+    body: [],
   } },
 });
-`), ["7 U004"]);
+`), ["7 U012"]);
 });
 
 test("a string holding a key name does not take the line", async () => {
   assert.deepEqual(await lines(`export const mazeUI = defineUI(maze, {
   tiles: { a: {
-    title: "the place: here",
-    place: {},
-    body: [{ kind: "text", value: "x" }],
+    title: "the body: here",
+    body: [],
   } },
 });
-`), ["6 U004"]);
+`), ["6 U012"]);
 });
 
-test("row items without distinct labels: the second's bad value is on its own line", async () => {
+test("columns without distinct labels, a list inside a list item: the second's bad value is on its own line", async () => {
   assert.deepEqual(await lines(`export const mazeUI = defineUI(maze, {
-  tiles: { a: { title: "A", place: { splitBelow: "stage" }, body: [
-    { kind: "row", items: [
-      { kind: "plot", label: "p", y: "score", window: 10 },
-      { kind: "plot", label: "p", y: "bogus", window: 10 },
+  tiles: { a: { title: "A", body: [
+    { kind: "table", label: "t", rows: "grid", columns: [
+      { label: "c", value: (row) => row },
+      { label: "c", value: (row) => row.bogus },
     ] },
   ] } },
 });
-`), ["7 U005"]);
+`), ["7 U007"]);
 });
 
 test("a multi-line lambda and two identical bad lambdas keep their lines", async () => {
   assert.deepEqual(await lines(`export const mazeUI = defineUI(maze, {
-  tiles: { a: { title: "A", place: { splitBelow: "stage" }, body: [
+  tiles: { a: { title: "A", body: [
     { kind: "check", label: "c", expect: (s) => {
       const k = 1;
       return s.bogus > k;

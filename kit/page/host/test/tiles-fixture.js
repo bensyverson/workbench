@@ -2,7 +2,7 @@
 // files import "kit/define" bare, which kit/ refuses outside test/).
 // A kiln as a package held in memory, for the tests of the tile panels and their sweeps (ui-eval.js, session.sweep):
 // neither a game nor a founding example. It warms at the param `heat` (degrees a second) up to its cap, and its UI
-// declares one of each tile component (row, stat, check, table, plot, text, runs) and two annotations. It has no
+// declares one of each tile component (stat, check, table, plot, text, runs) and two annotations. It has no
 // picture of any kind: no view and no stage. It goes when the tiles do.
 import { hashText } from "../../../package/index.js";
 
@@ -61,12 +61,9 @@ export const kilnUI = defineUI(kiln, {
   tiles: {
     health: {
       title: "Health",
-      place: { splitRight: "stage", size: 0.3 },
       body: [
-        { kind: "row", items: [
-          { kind: "stat", label: "temp", value: (s) => s.temp, badIf: (s) => s.temp >= s.cap },
-          { kind: "stat", label: "time", value: "t", unit: "s" },
-        ] },
+        { kind: "stat", label: "temp", value: (s) => s.temp, badIf: (s) => s.temp >= s.cap },
+        { kind: "stat", label: "time", value: "t", unit: "s" },
         { kind: "check", label: "under the cap", expect: (s) => s.temp < s.cap },
         { kind: "table", label: "Zones", rows: "zones", limit: 8, columns: ["name", "temp", { label: "share", value: (row, s) => row.temp / Math.max(1, s.temp) }] },
         { kind: "plot", label: "temp", y: (s) => s.temp, window: 10 },
@@ -74,7 +71,6 @@ export const kilnUI = defineUI(kiln, {
     },
     sweep: {
       title: "Heat sweep",
-      place: { tabWith: "health" },
       body: [
         { kind: "text", value: "The temperature after five seconds, by **heat**." },
         { kind: "runs", label: "temp by heat", param: "heat", from: 0, to: 400, steps: 9, seconds: 5, y: (s) => s.temp },
