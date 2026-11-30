@@ -37,7 +37,7 @@ createCore({ env, requestFrame, createSession })
 
 | | |
 |---|---|
-| `load.js` | packages, a workbench file, a preset, their diagnostics, `reloadText`, `runLoadedTests`; `env.renderCheck` runs the render views |
+| `load.js` | packages, a workbench file, a preset, their diagnostics, `reloadText`, `runLoadedTests`; `env.renderCheck` runs the render views and panels |
 | `sources.js` | the URL query, a fetch, an upload, a bundle |
 | `workbench-file.js` | a workbench file's imports and handle tests |
 | `text-file.js` | which file a module URL is: the text's, or a package's module. A diagnostic placed in neither (a stack that gave no place or, under WebKit, one that lost the file's own frame) is listed on the text with no line |

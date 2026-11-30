@@ -4,7 +4,7 @@
 import { didYouMean } from "../codes.js";
 import { resolvePath, describe, kindOf } from "./shapes.js";
 import { checkLambda } from "./lambda.js";
-import { tagOk, definesTag, exportsRender, VIEW_FITS, VIEW_HITS, VIEW_TIP } from "./elements.js";
+import { tagOk, definesTag, exportsFunction, VIEW_FITS, VIEW_HITS, VIEW_TIP } from "./elements.js";
 import { controlProblems, controlSeam } from "./controls.js";
 import { parseSeam, printSeam, compareSeams } from "../../seam/index.js";
 import { layoutProblems, GENERATED_VIEWS } from "./layout.js";
@@ -16,9 +16,13 @@ import { isHandle, handleText, handleInfo } from "../handles.js";
 export const ANNOTATABLE = ["traces", "params"];
 export const TONES = ["good", "warn", "bad", "dim"];
 const TOP = ["views", "layout", "controls", "grips", "actions", "tiles", "annotate"];
-/** A view's keys: its render file or its custom element, then what a tab shows, the Dialect frame it draws in, how it takes its cell, what it takes of the pointer in a stack, and its reads. */
-const VIEW_KEYS = ["render", "element", "module", "label", "frame", "fit", "hits", "reads"];
+/** A view's keys: its render file, its panel file or its custom element, then what a tab shows, the Dialect frame it draws in, how it takes its cell, what it takes of the pointer in a stack, and its reads. */
+const VIEW_KEYS = ["render", "panel", "element", "module", "label", "frame", "fit", "hits", "reads"];
 const ELEMENT_KEYS = ["element", "module"];
+/** What only a drawn view has: a panel is boxes and text the kit lays out, in no frame and under no pointer rule. */
+const DRAWN_KEYS = ["frame", "fit", "hits"];
+const RENDER_FIX = 'write render: "./<file>.js", a package file that exports render(snapshot)';
+const PANEL_FIX = 'write panel: "./<file>.js", a package file that exports layout(snapshot, ui)';
 /** The kinds of a Grip, and what each needs beside at and to. */
 export const GRIP_KINDS = ["translate", "length", "rotate", "scale"];
 const GRIP_KEYS = ["each", "at", "to", "kind", "axis", "center", "unit", "step", "label", "frame"];
@@ -189,6 +193,8 @@ export function validate(decl, env) {
   const frames = env.frames ?? [];
   /** Each declared view's frame, by view name (null: it declares none). @type {Map<string, string | null>} */
   const viewFrames = new Map();
+  /** The views that are panels. @type {Set<string>} */
+  const panels = new Set();
   if ("views" in decl) {
     if (!isObj(decl.views)) add("U012", ["views"], "views is not an object of views by name", 'write views: { <view>: { element: "<package>-<tag>", module: "./<file>.js" } }');
     else for (const [n, v] of Object.entries(decl.views)) view(n, v);
@@ -197,27 +203,43 @@ export function validate(decl, env) {
     const at = ["views", n];
     if (!IDENT.test(n) || GENERATED_VIEWS.includes(n)) add("U021", at, GENERATED_VIEWS.includes(n) ? `the view name '${n}' is a generated view's name` : `the view name '${n}' is not an identifier`, "name the view with an identifier of your own: a workbench file places it as <part>.view.<view>");
     if (!isObj(v)) return add("U012", at, `the view '${n}' is ${str(v)}, not an object`, 'write { element: "<package>-<tag>", module: "./<file>.js" }');
+    if ("panel" in v) { viewFrames.set(n, null); panels.add(n); return panel(n, v, at); }
     viewFrames.set(n, typeof v.frame === "string" && frames.includes(v.frame) ? v.frame : null);
     keys(v, at, VIEW_KEYS, [], `the view '${n}'`);
     // a view is drawn one way: a pure render function in the kit's shell, or a custom element of the package's own
-    const RENDER_FIX = 'write render: "./<file>.js", a package file that exports render(snapshot)';
     if ("render" in v && "element" in v) add("U021", at, `the view '${n}' has both render and element: a view is drawn by a render file or by a custom element, not both`, "keep render (a pure function that returns markup), or keep element and module (a custom element, for Canvas and WebGL)");
     else if ("render" in v && "module" in v) add("U021", [...at, "module"], `the view '${n}' has render and module: render names the file itself`, "remove module");
     else if ("render" in v) {
       if (typeof v.render !== "string" || !MODULE_RE.test(v.render)) add("U021", [...at, "render"], `the view '${n}' has render ${str(v.render)}, which is not one of the package's files`, RENDER_FIX);
-      else if (env.moduleText) {
-        const text = env.moduleText(v.render);
-        if (text === null) add("U021", [...at, "render"], `the render file '${v.render}' is not a readable file in the package`, `write ${v.render}, an ES module that exports render(snapshot)`);
-        else if (!exportsRender(text)) add("U021", [...at, "render"], `'${v.render}' does not export render`, `add to ${v.render}: export function render(snapshot) { return \`<markup>\`; }`);
-      }
-    } else if (!("element" in v) && !("module" in v)) add("U021", at, `the view '${n}' has neither render nor element`, `${RENDER_FIX}; or element: "${env.pkg.toLowerCase()}-<name>" and module, for a custom element`);
+      else exported(v.render, "render", [...at, "render"], "export function render(snapshot) { return `<markup>`; }");
+    } else if (!("element" in v) && !("module" in v)) add("U021", at, `the view '${n}' has neither render nor element`, `${RENDER_FIX}; for boxes and text, panel: "./<file>.js"; or element: "${env.pkg.toLowerCase()}-<name>" and module, for a custom element`);
     else element(v, at);
     if ("fit" in v && !VIEW_FITS.includes(v.fit)) add("U021", [...at, "fit"], `the view '${n}' has fit ${str(v.fit)}, and fit is ${VIEW_FITS.map((f) => `"${f}"`).join(" or ")}`, 'leave fit out to fit the view whole in its cell, or write fit: "width" to fill the width and scroll');
     if ("hits" in v && !VIEW_HITS.includes(v.hits)) add("U021", [...at, "hits"], `the view '${n}' has hits ${str(v.hits)}, and hits is ${VIEW_HITS.map((h) => `"${h}"`).join(", ")}`, 'leave hits out for "marked" (only its Grips, Controls and native controls take the pointer), or write hits: "all" or "none"');
-    if ("label" in v) string(v.label, [...at, "label"]);
     if ("frame" in v && (typeof v.frame !== "string" || !frames.includes(v.frame))) {
       add("U021", [...at, "frame"], `the view '${n}' draws in the frame ${str(v.frame)}, which the ${env.pkg} Dialect does not declare.${typeof v.frame === "string" ? didYouMean(v.frame, frames) : ""}`, frames.length ? `name one of the Dialect's frames: ${frames.join(", ")}` : "declare the frame in defineDialect's frames, or leave frame out (the view then cannot be stacked and takes no Grips)");
     }
+    labelAndReads(v, at);
+  }
+  /** With the package's files at hand: the view's file is there and exports its function. */
+  function exported(/** @type {string} */ file, /** @type {"render" | "layout"} */ name, /** @type {Array<string | number>} */ at, /** @type {string} */ line) {
+    if (!env.moduleText) return;
+    const text = env.moduleText(file);
+    if (text === null) add("U021", at, `the ${name === "layout" ? "panel" : name} file '${file}' is not a readable file in the package`, `write ${file}, an ES module that exports ${name === "layout" ? "layout(snapshot, ui)" : "render(snapshot)"}`);
+    else if (!exportsFunction(text, name)) add("U021", at, `'${file}' does not export ${name}`, `add to ${file}: ${line}`);
+  }
+  /** A panel view: its file, label and reads, and none of what a drawn view has. */
+  function panel(/** @type {string} */ n, /** @type {Record<string, any>} */ v, /** @type {Array<string | number>} */ at) {
+    keys(v, at, VIEW_KEYS, [], `the view '${n}'`);
+    const others = ["render", "element", "module"].filter((k) => k in v);
+    if (others.length) add("U021", at, `the view '${n}' has panel and ${others.join(" and ")}: a view is drawn one way, and panel names the file itself`, `keep panel and remove ${others.join(", ")}, or remove panel`);
+    else if (typeof v.panel !== "string" || !MODULE_RE.test(v.panel)) add("U021", [...at, "panel"], `the view '${n}' has panel ${str(v.panel)}, which is not one of the package's files`, PANEL_FIX);
+    else exported(v.panel, "layout", [...at, "panel"], "export function layout(snapshot, ui) { return ui.col({}, <node>); }");
+    for (const k of DRAWN_KEYS) if (k in v) add("U021", [...at, k], `the view '${n}' is a panel and has ${k}: the kit lays a panel out in its cell, in no frame`, `remove ${k}, or draw the view with render`);
+    labelAndReads(v, at);
+  }
+  function labelAndReads(/** @type {Record<string, any>} */ v, /** @type {Array<string | number>} */ at) {
+    if ("label" in v) string(v.label, [...at, "label"]);
     if ("reads" in v) {
       if (!isObj(v.reads)) add("U012", [...at, "reads"], "reads is not an object of lambdas by name", "write reads: { <read>: (s, $) => <value> }");
       else for (const [r, fn] of Object.entries(v.reads)) {
@@ -242,6 +264,7 @@ export function validate(decl, env) {
       if (placed.has(leaf)) { add("U022", path, `the view '${leaf}' is placed twice: a view is one element, in one place`, "place each view once"); return null; }
       placed.add(leaf);
       if (where.stack !== null && !mine) { add("U022", path, `a stack holds views with frames, and '${leaf}' is a generated view`, "put the generated view beside the stack: split or tabs"); return null; }
+      if (where.stack !== null && panels.has(leaf)) { add("U022", path, `the view '${leaf}' is a panel, which has no frame and cannot be stacked`, "put the panel beside the stack: split or tabs"); return null; }
       if (where.stack !== null && !viewFrames.get(leaf)) { add("U022", path, `the view '${leaf}' is stacked and declares no frame: a stack places each view by its frame`, `give it one: views: { ${leaf}: { …, frame: "<frame>" } }`); return null; }
       return leaf;
     });

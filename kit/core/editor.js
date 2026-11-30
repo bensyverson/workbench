@@ -141,8 +141,8 @@ export function rebaseDraft(base, draft, written) {
   return { ok: true, text: base.slice(0, first.start) + first.text + base.slice(first.end, second.start) + second.text + base.slice(second.end) };
 }
 
-/** Whether a load's diagnostic is the render check's (kit/view's letter). @param {{ code: string }} d */
-const ofRenderCheck = (d) => /^W\d/.test(d.code);
+/** Whether a load's diagnostic is the render check's (kit/view's letter, and a panel's mistakes, kit/panel's). @param {{ code: string }} d */
+const ofRenderCheck = (d) => /^[WG]\d/.test(d.code);
 
 /**
  * A load's diagnostics once a new text of it is in force in place: its own, with the render check's replaced by the

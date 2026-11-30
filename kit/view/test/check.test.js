@@ -83,7 +83,7 @@ test("a problem that repeats on every snapshot is said once, and the check goes 
 });
 
 test("every code is in the table", () => {
-  assert.deepEqual(Object.keys(VIEW_CODES), ["W001", "W002", "W003", "W004", "W005", "W006", "W007", "W008", "W009", "W010"]);
+  assert.deepEqual(Object.keys(VIEW_CODES), ["W001", "W002", "W003", "W004", "W005", "W006", "W007", "W008", "W009", "W010", "W011"]);
 });
 
 test("declaredOf reads what a gesture attribute may name (a part's Grips, each Control's record fields, its params) and carries the host's judge", () => {

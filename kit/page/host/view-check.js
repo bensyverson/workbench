@@ -1,11 +1,12 @@
-// The render check on a loaded workbench (kit/view's checkRender; leaf X7ckxu): each render view's module is imported
-// as the page imports it, a session with no page behind it runs the workbench for a few frames, and every view's
-// `render` is called on the snapshots it would be handed. No DOM: the frames come from a manual source. A workbench
-// with no render view is not run here at all.
+// The view check on a loaded workbench (kit/view's checkRender and checkPanel; leaf X7ckxu): each render view's and
+// panel's module is imported as the page imports it, a session with no page behind it runs the workbench for a few
+// frames, and every view's `render` or `layout` is called on the snapshots it would be handed. No DOM: the frames come
+// from a manual source. A workbench with neither kind of view is not run here at all.
 
 import { createSession } from "./session.js";
 import { checkRender, declaredOf } from "../../view/index.js";
 import { elementModulePath } from "../../package/index.js";
+import { panelViews, loadPanels, checkPanelPreviews, checkPanelView } from "./panel-check.js";
 
 /** @typedef {import("../../view/check.js").ViewDiagnostic} ViewDiagnostic */
 /** @typedef {{ part: string, view: string, key: string, pkg: any, ui: any, module: string }} RenderView */
@@ -82,15 +83,19 @@ export function checkView(session, v, render, snapshot, said) {
 const LOAD_FRAMES = 4;
 
 /**
- * The render check as a workbench loads: W codes for each render view, on the snapshots of the run's first frames.
- * Empty for a workbench with no render view (nothing is imported or run), and for one that did not build.
+ * The view check as a workbench loads: W codes for each render view and panel (and a panel's G codes), on the
+ * snapshots of the run's first frames; a panel's previews are laid out too. Empty for a workbench with neither kind of
+ * view (nothing is imported or run), and for one that did not build.
  * @param {any} loaded @param {(url: string) => Promise<any>} importModule
  * @returns {Promise<Array<ViewDiagnostic & { view: RenderView }>>}
  */
 export async function renderDiagnostics(loaded, importModule) {
   const views = renderViews(loaded);
-  if (!views.length || !loaded.composed) return [];
+  const layouts = panelViews(loaded);
+  if ((!views.length && !layouts.length) || !loaded.composed) return [];
   const { renders, diagnostics } = await loadRenders(loaded, importModule);
+  const { panels, diagnostics: unloaded } = await loadPanels(loaded, importModule);
+  diagnostics.push(...unloaded);
   const h = headless();
   /** @type {any} */
   let session;
@@ -99,21 +104,28 @@ export async function renderDiagnostics(loaded, importModule) {
   // (viewJudge), for the record in force and the state then. One problem on every frame is said once.
   /** @type {Set<string>} */
   const said = new Set();
+  /** Runs one view's check and lists what it finds. @param {any} v @param {() => any[]} check */
+  const list = (v, check) => {
+    // a check that throws is listed, never swallowed: a view nobody could check must not read as one that passed
+    try { for (const d of check()) diagnostics.push({ ...d, view: v }); } catch (e) {
+      const key = `${v.key} threw`;
+      if (!said.has(key)) diagnostics.push({ code: "W010", severity: "error", message: `${v.key} could not be checked: the render check threw: ${e instanceof Error ? e.message : e}`, fix: "this is a fault in the kit or the host, not in the view: report it with this message", view: v });
+      said.add(key);
+    }
+  };
+  for (const v of layouts) if (Object.hasOwn(panels, v.key)) list(v, () => checkPanelPreviews(session, v, panels[v.key], said));
+  const checks = [
+    ...views.filter((v) => Object.hasOwn(renders, v.key)).map((v) => ({ v, run: (/** @type {any} */ s) => checkView(session, v, renders[v.key], s, said) })),
+    ...layouts.filter((v) => Object.hasOwn(panels, v.key)).map((v) => ({ v, run: (/** @type {any} */ s) => checkPanelView(session, v, panels[v.key], s, said) })),
+  ];
   frames: for (let i = 0; i < LOAD_FRAMES; i++) {
     // a run that throws here says so on the page; the views are checked on what was reached
     try { h.frames(1); } catch { break; }
-    for (const v of views) {
-      if (!Object.hasOwn(renders, v.key)) continue;
+    for (const { v, run } of checks) {
       /** @type {any} */
       let s;
       try { s = session.viewSnapshot(v.part, v.view); } catch { break frames; }
-      if (!s) continue;
-      // a check that throws is listed, never swallowed: a view nobody could check must not read as one that passed
-      try { for (const d of checkView(session, v, renders[v.key], s, said)) diagnostics.push({ ...d, view: v }); } catch (e) {
-        const key = `${v.key} threw`;
-        if (!said.has(key)) diagnostics.push({ code: "W010", severity: "error", message: `${v.key} could not be checked: the render check threw: ${e instanceof Error ? e.message : e}`, fix: "this is a fault in the kit or the host, not in the view: report it with this message", view: v });
-        said.add(key);
-      }
+      if (s) list(v, () => run(s));
     }
   }
   try { session.stop(); } catch { /* stopping a session that never started */ }

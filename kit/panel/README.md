@@ -2,7 +2,7 @@
 
 A **panel** is a pure function from data to a tree of boxes. The kit solves it, so a program can say where every box landed and what does not fit, with no browser. The design is [the layout draft](../../project/2026-11-30-layout-preview-draft.md); where this file and the draft differ, this file says what is built. No Node built-ins, so it runs in the page.
 
-**Not built yet:** a package cannot declare a panel view, nothing checks a panel at load, there is no `wb preview`, and the page does not draw one. A **tool's** send (`{ act }`) is refused.
+A package declares one as a view (`panel: "./<file>.js"`, [kit/API.md](../API.md#a-panel-boxes-and-text)), the load checks it ([kit/view](../view/README.md#the-panel-check)) and [`wb preview`](../wb/README.md#preview) prints it. **Not built yet:** the page does not draw one. A **tool's** send (`{ act }`) is refused.
 
 ```js
 export function layout(snapshot, ui) {

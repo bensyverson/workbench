@@ -115,9 +115,18 @@ So a keyed Control is judged by the instance its `key` names (that instance's ra
 
 **What it cannot see: pixels.** A view whose markup is sound and whose picture is wrong passes: colors, overlap, a shape drawn in the wrong place. CSS is not read at all. The check answers "does this view run, and can a person reach every Grip and Control it names"; a screenshot answers the rest. Nor does it see a control with no `value` attribute (the page then shows it empty, whatever the snapshot holds), or a `render` that keeps something between two different snapshots: W006 calls it twice on one.
 
+## The panel check
+
+A **panel** view returns a tree of boxes ([kit/panel](../panel/README.md)) where a render view returns markup. [`panel-check.js`](panel-check.js) checks it: `checkPanel({ view, layout, snapshot, declared, said? })` on a run's snapshot, `checkPreviews({ view, layout, previews, declared, said? })` on the states its `previews` export names, `readPreviews(view, exported)` for those states (each `{ name, size, snapshot }`, the snapshot frozen), and `laidOut(view, layout, snapshot, where)` for a caller that shows the node. The codes are W001, W002, W006, W008 (as above, for `layout`), W011 (previews that cannot be read), W005, W009, and kit/panel's G codes.
+
+- **Sends are the gestures' events**, built by the same functions and judged by the same judge ([`judge.js`](judge.js), which `check.js` uses too). A press is a click. A slider is a bound range input: `step` left out is `step="any"` (any number in its range). A page that draws sliders must send no number these steps do not cover.
+- **A disabled box is not judged**, only its names (W005). A box with a G mistake is judged by neither: a prop of it was left out.
+- **A preview's sends are not judged**, only named: sample data holds keys and addresses the run lacks.
+- What does not fit a cell is not a diagnostic: it depends on the size, and `wb preview` says it.
+
 ## Files
 
-`markup.js` (the parser and printer), `gestures.js` (the attributes, the events' details, the pointer's place in a frame), `input-states.js` (what a bound native input can send, as a browser reads the element), `land.js` (the frame rule), `patch.js` (the update in place), `check.js` and `codes.js` (the render check), `tag.js` (the shell's tag, `wb-view`, which is kit/define's `SHELL_TAG`), `index.js` (everything above, with no DOM), and `shell.js` (the element: only a page imports it, and it holds no logic the others do not test). `fixtures/fake-dom.js` is the stand-in DOM the patch's tests run on. Tests are in `test/`; the shell itself is checked in a browser, on `examples/render`.
+`markup.js` (the parser and printer), `gestures.js` (the attributes, the events' details, the pointer's place in a frame), `input-states.js` (what a bound native input can send, as a browser reads the element), `land.js` (the frame rule), `patch.js` (the update in place), `check.js` and `codes.js` (the render check), `panel-check.js` (the panel check), `judge.js` (what both ask the host), `tag.js` (the shell's tag, `wb-view`, which is kit/define's `SHELL_TAG`), `index.js` (everything above, with no DOM), and `shell.js` (the element: only a page imports it, and it holds no logic the others do not test). `fixtures/fake-dom.js` is the stand-in DOM the patch's tests run on. Tests are in `test/`; the shell itself is checked in a browser, on `examples/render`.
 
 ## Traps
 

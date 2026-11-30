@@ -29,7 +29,7 @@ export type Member = { port: string, member: string };
 export type Frame = { from: string, to: string, line: number, given: Given, edge: Edge };
 
 /** A placed view. In a stack, every view but the bottom one also carries the frame ids its placement runs between. */
-export type ViewLeaf = { kind: "view", part: string, view: string, element: string, module: string, label: string, frame: string | null, render?: string, fit?: "width", from?: string, to?: string, hits?: "marked" | "all" | "none" };
+export type ViewLeaf = { kind: "view", part: string, view: string, element: string | null, module: string, label: string, frame: string | null, render?: string, panel?: string, fit?: "width", from?: string, to?: string, hits?: "marked" | "all" | "none" };
 
 export type PlacedNode =
   | ViewLeaf

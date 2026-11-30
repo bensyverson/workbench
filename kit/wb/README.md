@@ -1,6 +1,6 @@
 # kit/wb: find out what is wrong with a workbench
 
-The one library behind [`wb`](../../scripts/wb/README.md) in a terminal and, later, `window.wb` in the page ([the draft and its rulings](../../project/2026-11-29-lab-api-and-cli-draft.md)). A loader env and a workbench's files go in; plain data comes out. No Node built-ins and no DOM, so it runs in both. Built so far: `open`, `play` (with what it reads at an instant), `check`, `show`, `helpFor` and their rows.
+The one library behind [`wb`](../../scripts/wb/README.md) in a terminal and, later, `window.wb` in the page ([the draft and its rulings](../../project/2026-11-29-lab-api-and-cli-draft.md)). A loader env and a workbench's files go in; plain data comes out. No Node built-ins and no DOM, so it runs in both. Built so far: `open`, `play` (with what it reads at an instant), `check`, `show`, `preview`, `helpFor` and their rows.
 
 ## Usage
 
@@ -37,6 +37,11 @@ helpFor("<topic or CODE>");                                   // the text, or nu
 | `check(source, { seconds, seed, expired, uncaught }, env)` | `{ target, packages: [{ name, runtime, examples, refusals, tests: { declared, passed } }], plays: [{ of, played, parts, views }], diagnostics, cut }` |
 | `show(source, env)` | `{ target, built, diagnostics, parts: [{ name, package, version, ports, params, frames, views }], wires, controls, edges, stacks, packages }`; `packages` (reference, Controls, views, examples, tests) when there are no parts |
 | `helpFor(what)` | A code's meaning from the module that says it, or a topic; null for neither |
+| `preview(source, { view, state, size, png }, env)` | A panel view laid out: `{ target, view, built, diagnostics, states: [{ name, size, clean, errors, root, diagnostics, problems, lines, pictures }], files: [{ path, png, problems, cut }] }`; `formatPreview`, `previewEnvelope` (no bytes), `previewExit`. Throws `BadRequest` for a view or state there is not |
+
+## Preview
+
+[`preview.js`](preview.js). Each state the panel's `previews` names, with its sample data, so no run is needed; `name: null` is the run's first snapshot, taken when there are none (a workbench file or an example; a package folder is then a `BadRequest`). The cell is `size`, else the state's, else 360x240. The load's rows for what a state itself says (its G mistakes, W001, W002, W006, the panel's W008 and W011) are left out; the load's W005 and W009 stay. A package folder has no part, so its sends are not held to a part's declarations. `png` names the files; the face writes them.
 
 ## Check and show
 
@@ -85,7 +90,7 @@ A line the text does not show (the `events` made elsewhere, a computed key) is l
 ## What a play is
 
 - The page's own session (kit/page/host's `createSession`), unlocked, fed 60 frames a second of workbench time by hand, with no inputs. So the page's `H` codes come out beside the run's `N` codes and the load's.
-- Every declared view of every part, placed in the layout or not, is fed by the page's view feed. A render view is run and judged by kit/view's check on each new snapshot; a custom element needs a DOM, so only its snapshot (and its reads, `H016`) is built, and it is listed as not run.
+- Every declared view of every part, placed in the layout or not, is fed by the page's view feed. A render view and a panel are run and judged by kit/view's check on each new snapshot (a panel's previews once, first); a custom element needs a DOM, so only its snapshot (and its reads, `H016`) is built, and it is listed as not run.
 - A fault the load reported is not reported again by the play.
 - The page's controls are listed as it lists them when it mounts, so a Control that cannot write back is `H011`.
 - The frames are fed without yielding, so a package's timer runs only after the last one; a delayed timer never does.

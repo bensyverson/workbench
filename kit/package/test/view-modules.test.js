@@ -26,6 +26,17 @@ test("K015 and K016 name a render view's file among the trusted modules", () => 
   assert.match(extra.fix, /render/);
 });
 
+test("a panel's file is a trusted module too, and K015 and K016 name it", () => {
+  const ui = { views: { a: { panel: "./a.js" }, b: { render: "./b.js" } } };
+  assert.deepEqual(uiModules(ui), ["a.js", "b.js"]);
+  const [missing] = checkModules(["b.js"], ui);
+  assert.equal(missing.code, "K015");
+  assert.match(missing.message, /panel/);
+  const [extra] = checkModules(["z.js"], { views: {} });
+  assert.match(extra.message, /panel/);
+  assert.match(extra.fix, /panel/);
+});
+
 test("uiModules reads a UI's tiles, views and actions: the retired stage key names no module", () => {
   assert.deepEqual(uiModules({ stage: { element: "p-stage", module: "./stage.js" } }), []);
 });

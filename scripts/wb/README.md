@@ -10,6 +10,7 @@ node scripts/wb/wb.js run --help          # flags, rows, exit codes
 node scripts/wb/wb.js run <workbench>.js  # play 4 s; the file's packages are the folders beside it that it imports
 node scripts/wb/wb.js show <target>       # parts, ports, wires, params, Controls and views, by address
 node scripts/wb/wb.js check <target>      # load, build, examples, refusals, tests, then play
+node scripts/wb/wb.js preview <target> <view>  # a panel view's boxes and problems; --png <file> a picture
 node scripts/wb/wb.js help <CODE>         # what a diagnostic's code means; also a verb or a topic
 ```
 
@@ -51,7 +52,7 @@ played    <package>/<example>: 4 s, seed 0, no inputs
 checked <package>: <count> error; no input was sent
 ```
 
-`check` exits 1 for an error, a target that does not build included, and 0 where it found warnings alone; `show` exits 4 for one that does not build, after printing what loaded. A package with no runtime is built and not played (`no runtime: not played`); a workbench file with a part of one builds with a `LOAD` warning and is not played either (`not played <file>: package <package> has no runtime`; `run` exits 4), and one that only imports it plays. `check` takes `--for`, `--seed`, `--json` and `--wall-guard`; `show` takes `--json` and `--wall-guard`. `show` also lists each part's frames with their extents, the frame each view draws in, every edge, and where each stacked view lands in its box with its `hits`. `help workbench` points at the workbench file's reference. No other verb is built yet. Exit codes of `run`: 0 played with no error; 1 an error was found; 2 bad invocation, or a part or output there is not; 3 the wall guard fired; 4 the file cannot be read or does not build; 5 `wb` itself failed.
+`check` exits 1 for an error, a target that does not build included, and 0 where it found warnings alone; `show` exits 4 for one that does not build, after printing what loaded. A package with no runtime is built and not played (`no runtime: not played`); a workbench file with a part of one builds with a `LOAD` warning and is not played either (`not played <file>: package <package> has no runtime`; `run` exits 4), and one that only imports it plays. `check` takes `--for`, `--seed`, `--json` and `--wall-guard`; `show` takes `--json` and `--wall-guard`. `show` also lists each part's frames with their extents, the frame each view draws in, every edge, and where each stacked view lands in its box with its `hits`. `help workbench` points at the workbench file's reference. `preview` takes `--state <name>`, `--size <w>x<h>`, `--png <file>` (the only thing `wb` writes), `--json` and `--wall-guard`; it exits 1 while a state has a problem or a mistake. No other verb is built yet. Exit codes of `run`: 0 played with no error; 1 an error was found; 2 bad invocation, or a part or output there is not; 3 the wall guard fired; 4 the file cannot be read or does not build; 5 `wb` itself failed.
 
 | File | Holds |
 |---|---|
@@ -63,7 +64,7 @@ checked <package>: <count> error; no input was sent
 
 A listed file that is a link is read where [the dev server](../serve/README.md) would serve it: its file is in the kit's repository, for a workbench file in it, or else under that file's folder. A link that leaves that, like a file that is not there, is `LOAD could not fetch <package>/<path>` beside `K004`.
 
-Tests: `test/listed-files.test.js` covers what is read; `test/wb.test.js` drives the binary on copies of a step sequencer playing a synth voice (`test/fixture.js`); `test/state.test.js` does the same for what a run did, also on a holder with a `to` family (`test/family-fixture.js`); `test/check.test.js` drives `check`, `show` and `help`; `prerelease/hang.prerelease.js` covers a package that never returns.
+Tests: `test/listed-files.test.js` covers what is read; `test/wb.test.js` drives the binary on copies of a step sequencer playing a synth voice (`test/fixture.js`); `test/state.test.js` does the same for what a run did, also on a holder with a `to` family (`test/family-fixture.js`); `test/check.test.js` drives `check`, `show` and `help`; `test/preview.test.js` drives `preview` on a panel planted in `examples/survey` (`test/panel-fixture.js`); `prerelease/hang.prerelease.js` covers a package that never returns.
 
 ## Traps
 

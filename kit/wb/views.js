@@ -1,13 +1,15 @@
 // A play's views: each declared view of each part is handed its snapshots by the page's own feed (kit/page/host's
-// view-feed.js) as the instant changes. A render view is run and judged by the render check (kit/view); a custom
-// element needs a DOM, so only what it would be handed is built (its reads, H016).
+// view-feed.js) as the instant changes. A render view and a panel are run and judged by the view check (kit/view); a
+// custom element needs a DOM, so only what it would be handed is built (its reads, H016).
 
 import { createViewFeed } from "../page/host/view-feed.js";
 import { loadRenders, checkView } from "../page/host/view-check.js";
+import { loadPanels, checkPanelPreviews, checkPanelView } from "../page/host/panel-check.js";
 import { diagnostic } from "./diagnostic.js";
 
 /** @typedef {import("./diagnostic.js").Diagnostic} Diagnostic */
-/** @typedef {{ address: string, kind: "render" | "element", checked: boolean, why?: string }} ViewState */
+/** @typedef {"render" | "panel" | "element"} ViewKind */
+/** @typedef {{ address: string, kind: ViewKind, checked: boolean, why?: string }} ViewState */
 
 /** @param {unknown} e */
 const messageOf = (e) => (e instanceof Error ? e.message : String(e));
@@ -22,7 +24,8 @@ export function declaredViews(loaded) {
     const ui = pkg?.loaded.ui;
     return Object.entries(/** @type {Record<string, any>} */ (ui?.views ?? {})).map(([view, decl]) => ({
       part: /** @type {string} */ (part.name), view, address: `${part.name}.view.${view}`, pkg, ui,
-      module: typeof decl.render === "string" ? decl.render : null,
+      kind: /** @type {ViewKind} */ (typeof decl.render === "string" ? "render" : typeof decl.panel === "string" ? "panel" : "element"),
+      module: /** @type {string | null} */ (decl.render ?? decl.panel ?? null),
     }));
   });
 }
@@ -35,7 +38,8 @@ export function declaredViews(loaded) {
  */
 export async function watchViews(loaded, session, { env, roots, said }) {
   const views = declaredViews(loaded);
-  const { renders, diagnostics: unloaded } = await loadRenders(loaded, env.importUrl);
+  const { renders, diagnostics: unrendered } = await loadRenders(loaded, env.importUrl);
+  const { panels, diagnostics: unlaid } = await loadPanels(loaded, env.importUrl);
   const known = new Set(said.map(sameFault));
   /** @type {Diagnostic[]} */
   const found = [];
@@ -46,23 +50,28 @@ export async function watchViews(loaded, session, { env, roots, said }) {
     const root = roots[v.pkg.label] ?? v.pkg.label;
     add(diagnostic({ code: w.code, severity: w.severity, source: `package ${v.pkg.label}`, part: v.part, view: v.address ?? v.key, file: `${root}/${v.module.replace(/^\.\//, "")}`, message: w.message, fix: w.fix }));
   };
-  for (const d of unloaded) addRender(d.view, d);
+  for (const d of [...unrendered, ...unlaid]) addRender(d.view, d);
 
   /** Each view that was handed a snapshot, and each whose snapshot failed. */
   const handed = new Set(), failed = new Set();
-  /** The render check's own record of what it said, so a fault on every frame is said once. @type {Set<string>} */
+  /** The view check's own record of what it said, so a fault on every frame is said once. @type {Set<string>} */
   const checked = new Set();
+  /** Runs one view's check and adds what it finds. @param {ReturnType<typeof declaredViews>[number]} v @param {() => Array<{ code: string, severity: "error" | "warning", message: string, fix?: string }>} check */
+  const list = (v, check) => {
+    try { for (const d of check()) addRender(v, d); } catch (e) {
+      addRender(v, { code: "W010", severity: "error", message: `${v.address} could not be checked: the render check threw: ${messageOf(e)}`, fix: "this is a fault in the kit or the host, not in the view: report it with this message" });
+    }
+  };
+  /** A view's module as the check takes it: the name the page's check gives it, and its file. @param {ReturnType<typeof declaredViews>[number]} v */
+  const named = (v) => ({ ...v, key: v.address, module: /** @type {string} */ (v.module) });
+  for (const v of views) if (v.kind === "panel" && Object.hasOwn(panels, v.address)) list(v, () => checkPanelPreviews(session, named(v), panels[v.address], checked));
   // one feed a view, so a delivery and a failure know whose they are
   const feeds = views.map((v) => createViewFeed({
     session, views: [v],
     deliver: (_view, snapshot) => {
       handed.add(v.address);
-      if (v.module === null || !Object.hasOwn(renders, v.address)) return;
-      try {
-        for (const d of checkView(session, { ...v, key: v.address, module: v.module }, renders[v.address], snapshot, checked)) addRender(v, d);
-      } catch (e) {
-        addRender(v, { code: "W010", severity: "error", message: `${v.address} could not be checked: the render check threw: ${messageOf(e)}`, fix: "this is a fault in the kit or the host, not in the view: report it with this message" });
-      }
+      if (Object.hasOwn(renders, v.address)) list(v, () => checkView(session, named(v), renders[v.address], snapshot, checked));
+      if (Object.hasOwn(panels, v.address)) list(v, () => checkPanelView(session, named(v), panels[v.address], snapshot, checked));
     },
     report: (r) => { failed.add(v.address); add(diagnostic({ ...r, source: "page", part: v.part, view: v.address })); },
   }));
@@ -74,9 +83,9 @@ export async function watchViews(loaded, session, { env, roots, said }) {
     diagnostics: found,
     /** Each view, and whether it ran. @returns {ViewState[]} */
     states: () => views.map((v) => {
-      const head = { address: v.address, kind: /** @type {ViewState["kind"]} */ (v.module === null ? "element" : "render") };
-      const why = v.module === null ? "custom element: only a browser runs it"
-        : !Object.hasOwn(renders, v.address) ? "its render file did not load"
+      const head = { address: v.address, kind: v.kind };
+      const why = v.kind === "element" ? "custom element: only a browser runs it"
+        : !Object.hasOwn(v.kind === "panel" ? panels : renders, v.address) ? `its ${v.kind} file did not load`
         : failed.has(v.address) ? "its snapshot could not be built"
         : !handed.has(v.address) ? "it had no snapshot: its part has no state" : null;
       return why === null ? { ...head, checked: true } : { ...head, checked: false, why };

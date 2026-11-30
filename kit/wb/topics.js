@@ -6,6 +6,7 @@ import { PACKAGE_CODES } from "../package/codes.js";
 import { LOWER_CODES } from "../lower/codes.js";
 import { PAGE_CODES, PAGE_VIEW_CODES } from "../page/codes.js";
 import { VIEW_CODES } from "../view/codes.js";
+import { PANEL_CODES } from "../panel/codes.js";
 import { RUN_CODES } from "../run/codes.js";
 import { PARSE_CODES } from "../parse/codes.js";
 
@@ -13,7 +14,7 @@ import { PARSE_CODES } from "../parse/codes.js";
 const TABLES = [
   ["kit/define", DEFINE_CODES], ["kit/define (a handle)", HANDLE_CODES], ["kit/define (a UI)", UI_CODES], ["kit/define (a Program's builder)", BUILD_CODES], ["kit/define (a UI's views)", UI_VIEW_CODES],
   ["kit/parse (a lambda's syntax)", PARSE_CODES], ["kit/lower (a lambda)", LOWER_CODES], ["kit/workbench", WORKBENCH_CODES], ["kit/package", PACKAGE_CODES],
-  ["kit/page", PAGE_CODES], ["kit/page (a view)", PAGE_VIEW_CODES], ["kit/view (the render check)", VIEW_CODES], ["kit/run", RUN_CODES],
+  ["kit/page", PAGE_CODES], ["kit/page (a view)", PAGE_VIEW_CODES], ["kit/view (the view check)", VIEW_CODES], ["kit/panel", PANEL_CODES], ["kit/run", RUN_CODES],
 ];
 
 export const TOPICS = Object.freeze({
@@ -40,7 +41,7 @@ page shows. Read its reference before writing one, where <kit> is the kit's fold
 fix say what to do here.
   D, B, U   a definition, a Program's builder, a UI       L, P   a lambda
   S         a composing file, or a lambda's syntax        K      a package
-  N         a run                                         H, W   the page, and its views
+  N         a run                                         H, W   the page, and its views          G      a panel's boxes
 A code of any other letter is a Grammar's own check, described in that package.
 `,
 });

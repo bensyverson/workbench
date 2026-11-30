@@ -22,12 +22,14 @@ const HITS_DEFAULT = VIEW_HITS[0];
 
 /** @param {string} part @param {string} name @param {Record<string, any>} v  the view as its package's UI declares it @returns {ViewLeaf} */
 const viewLeaf = (part, name, v) => {
-  // a view that declares render is mounted in the kit's one shell element, and its module is the render file
+  // a view that declares render is mounted in the kit's one shell element, and its module is the render file; a panel
+  // has no element, since the kit lays it out itself
   const render = typeof v.render === "string" ? v.render : null;
+  const panel = typeof v.panel === "string" ? v.panel : null;
   return {
-    kind: "view", part, view: name, element: render === null ? String(v.element) : SHELL_TAG, module: render ?? String(v.module),
+    kind: "view", part, view: name, element: panel !== null ? null : render === null ? String(v.element) : SHELL_TAG, module: panel ?? render ?? String(v.module),
     label: typeof v.label === "string" ? v.label : name, frame: typeof v.frame === "string" ? v.frame : null,
-    ...(render === null ? {} : { render }), ...(v.fit === "width" ? { fit: /** @type {const} */ ("width") } : {}),
+    ...(render === null ? {} : { render }), ...(panel === null ? {} : { panel }), ...(v.fit === "width" ? { fit: /** @type {const} */ ("width") } : {}),
   };
 };
 
@@ -130,7 +132,10 @@ function stacksJoin(tree, at, { parts, frames, report }) {
     if (n.kind === "tabs" || n.kind === "split") { n.items.forEach(walk); return; }
     if (n.kind !== "stack") return;
     const frameless = n.items.filter((v) => v.frame === null);
-    for (const v of frameless) refuse(v, "S405", `${text(v)} is stacked and declares no frame: ${v === n.items[0] ? "the stack's box is its bottom view's frame" : "a stack places each view by its frame"}`, `give the view one in its package's UI: views: { ${v.view}: { …, frame: "<frame>" } }`);
+    for (const v of frameless) {
+      if (v.panel !== undefined) refuse(v, "S405", `${text(v)} is stacked and is a panel, which has no frame`, "put the panel beside the stack, in a row, a col or tabs");
+      else refuse(v, "S405", `${text(v)} is stacked and declares no frame: ${v === n.items[0] ? "the stack's box is its bottom view's frame" : "a stack places each view by its frame"}`, `give the view one in its package's UI: views: { ${v.view}: { …, frame: "<frame>" } }`);
+    }
     if (frameless.length) return;
     const bottom = n.items[0];
     const toId = node(partOf(bottom), /** @type {string} */ (bottom.frame));

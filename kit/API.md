@@ -206,7 +206,7 @@ Three traps: a `once` slot with one argument holds the bare value, not an array;
 
 ```js
 export const <ui> = defineUI(<builder>, {      // <builder>: what defineGrammar returned
-  views: { <view>: { render: "./<file>.js" } },   // how a part is drawn: Views, below; none: your Dialect's text(state)
+  views: { <view>: { render: "./<file>.js" } },   // how a part is drawn, or panel: "./<file>.js" for boxes and text: Views, below; none: your Dialect's text(state)
   controls: { <input>: { kind: "<kind>", label: "<label>", <the kind's keys> } },   // one per Event input a person plays, named by it
   grips: { <grip>: { each?: "<state list>", kind: "<grip kind>", at: (<item>, s, $) => [<x>, <y>], to: (<item>, s, $) => "<target>" } },
   actions: { <action>: { label: "<label>", module: "./<file>.js", export: "<name>", gives: "file" } },
@@ -300,6 +300,30 @@ A bound input (`<input>`, `<select>`, `<textarea>`) previews while it moves and 
 **With a frame, write geometry once in frame units.** Return one `<svg>` with no `viewBox` and no size. Shapes are in the frame's units, with stroke widths in pixels. Mark every label and every handle with its frame point, `wb-at="<x> <y>"`, and write it around the origin in pixels (`<text wb-at="<x> <y>" dx="<pixels>" font-size="<pixels>">`, `<circle wb-at="<x> <y>" r="<pixels>"/>`): the kit lands it there, keeps it in pixels at any size, and keeps text upright in a stack that mirrors the view. With no frame, the markup is the page's as written (HTML or SVG, your own CSS inline), in the view's cell.
 
 **The kit runs your view.** When a workbench loads, each `render` is called on the snapshots of the run's first frames, and what fails is listed with the view's name and a fix: a throw (`W001`), a result that is not a string (`W002`), markup that is not well formed (`W003`), an enabled Grip with no handle (`W004`), a gesture attribute naming a Grip, a Control, a record field or a param the part does not declare (`W005`), a `render` that is not pure (`W006`), a gesture attribute or framed markup the kit cannot use, or an HTML name in upper case (`W007`), no `render` export (`W008`), a gesture that can send what the host refuses, judged by the host's own event checks on every value the markup can send: a click's `wb-value`, each option of a bound `<select>`, a range or number input's `min` and `max`, a text as long as `maxlength` allows (`W009`), a bound input whose values cannot be listed (`type="file"`, `type="hidden"`; `W010`). A fuzz run made from your declarations does the same after every interaction ([page/host/README.md](page/host/README.md#the-generated-fuzzer)). Neither sees pixels: look at the page too.
+
+#### A panel: boxes and text
+
+For a table, a list, readouts, buttons and sliders, declare `panel: "./<file>.js"` in place of `render`, with `label` and `reads` as above. It has no frame, so no `frame`, `fit` or `hits` (`U021`), no Grips, and it is placed in a split or tabs, never a stack. **The page does not draw a panel yet** (a placed one shows its part's text and says so); the kit checks it. Drawings stay `render` views.
+
+```js
+// <file>.js, listed in the manifest's "modules"; it imports nothing
+export function layout(snapshot, ui) {
+  return ui.col({ <prop>: <value> }, ui.text(<string>), <condition> ? <node> : null, ...<list>.map((<item>) => <node>));
+}
+export const previews = { <state>: { size: [<width>, <height>], snapshot: <snapshot> } };   // sample data; may be left out, as may size
+```
+
+`layout` is a pure function of its snapshot (the one above) and returns a node: `ui.row`, `ui.col` (`gap`, `pad`, `justifyContent`, `alignItems`, `background`, `line`, `scroll`), `ui.grid({ columns: [<size>, …] }, ui.gridRow({}, <node>, …), …)`, `ui.tabs({ labels }, …)`, `ui.text(<string>, { color, bold, wrap, maxLines, align })`, `ui.button(<label>, { send })`, `ui.slider({ min, max, value, step, send })`, `ui.meter({ min, max, value, tone })`, `ui.space()`, and the pieces on `ui.piece`. Every node also takes `width` and `height` (pixels, `"fit"`, `"fill"` or `{ fill: <weight> }`), `key` and `send` (a `gridRow` has no size). Colors are names: `paper`, `ink`, `dim`, `hair`, `shade`, `accent`, `good`, `warn`, `bad`. [panel/README.md](panel/README.md) has each prop, the sizes and the pieces.
+
+**`send`** is data, the same targets a view's gestures send: `{ control: "<input>", value: <record> }`, `{ param: "<param>", value: <value> }` or `{ edit: "arg.<address>", value: <value> }`. A slider leaves out the number it is dragged to: `{ param: "<param>" }`, `{ edit: "arg.<address>" }` or `{ control: "<input>", field: "<field>", value: { <the other fields> } }` (`field` is `value` if left out). Give it the target's own `min` and `max`, and `step` where only some numbers are taken: with no step it can send any number in its range.
+
+**The kit runs your panel** where it runs a `render` view: on the run's first frames when the workbench loads, again on an edited text, and through `wb check`'s play; its previews are laid out too. It lists a throw (`W001`), a result that is no node (`W002`), a layout that is not pure (`W006`), no `layout` export (`W008`), previews it cannot read (`W011`), a mistake in the tree (`G001` to `G008`), a send naming what the part does not declare (`W005`) and a send the host refuses (`W009`). A preview's sends are checked by name only, since sample data is not the run's. The generated fuzz run does not drive panels yet.
+
+**Look at it with `wb preview`**, which needs no browser and, for a panel with previews, no run: it prints each box's place and what does not fit (overflow, clipped, empty, squeezed, unmeasured), each with a fix, and exits 1 while there is one.
+
+```sh
+node <kit>/scripts/wb/wb.js preview <target> <view> [--state <name>] [--size <w>x<h>] [--png <file>]
+```
 
 #### A custom element: the escape hatch
 
@@ -506,6 +530,7 @@ export const <runtime> = defineRuntime(<builder>, {
 ```sh
 node <kit>/scripts/wb/wb.js check <target> [--for <seconds>] [--seed <n>] [--json]
 node <kit>/scripts/wb/wb.js show <target> [--json]
+node <kit>/scripts/wb/wb.js preview <target> <view> [--state <name>] [--size <w>x<h>] [--png <file>]   # a panel view: Views ▸ "A panel"
 node <kit>/scripts/wb/wb.js help <topic or CODE>
 ```
 

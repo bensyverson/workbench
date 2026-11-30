@@ -1,10 +1,10 @@
 // The thread a run happens on, so wb.js can end one that never returns and what a package prints stays off wb's own
 // output. It reads the files, hands them to kit/wb and posts back what to print.
 
-import { statSync, readFileSync } from "node:fs";
+import { statSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
-import { open, play, check, show, packagesOf, format, envelope, exitOf, formatCheck, checkEnvelope, checkExit, formatShow, showEnvelope, failure, errorRows, BadRequest } from "../../kit/wb/index.js";
+import { open, play, check, show, packagesOf, format, envelope, exitOf, formatCheck, checkEnvelope, checkExit, formatShow, showEnvelope, preview, formatPreview, previewEnvelope, previewExit, failure, errorRows, BadRequest } from "../../kit/wb/index.js";
 import { MANIFEST_PATH } from "../../kit/package/index.js";
 import { readPackageDir } from "../pkg/dir.js";
 import { glueOf } from "../../kit/core/sources.js";
@@ -68,7 +68,7 @@ async function read(target, verb) {
 }
 
 /** @param {import("./args.js").Request} request @returns {Promise<import("./answer.js").Answer>} */
-async function answer({ verb, target, seconds, seed, wallGuard, json, state, taps, at }) {
+async function answer({ verb, target, view, size, png, seconds, seed, wallGuard, json, state, taps, at }) {
   const deadline = Date.now() + wallGuard * 1000;
   /** @type {Awaited<ReturnType<typeof read>>} */
   let got;
@@ -82,6 +82,14 @@ async function answer({ verb, target, seconds, seed, wallGuard, json, state, tap
       const shown = await show(source, ENV);
       const result = showEnvelope(shown);
       return said(formatShow(shown), result, result.ok ? 0 : result.error.exit);
+    }
+    if (verb === "preview") {
+      const previewed = await preview(source, { view: /** @type {string} */ (view), state: /** @type {string | undefined} */ (state), size, png }, ENV);
+      for (const file of previewed.files) {
+        try { writeFileSync(file.path, file.png); } catch (e) { return failed(failure("bad_request", `could not write ${file.path}: ${messageOf(e)}`, "give --png a file in a folder that is there and can be written"), json); }
+      }
+      const result = previewEnvelope(previewed);
+      return said(formatPreview(previewed), result, previewExit(previewed));
     }
     if (verb === "check") {
       const report = await check(source, options, ENV);

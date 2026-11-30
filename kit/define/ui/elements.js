@@ -32,16 +32,18 @@ export const VIEW_FITS = Object.freeze(["cell", "width"]);
 export const VIEW_HITS = Object.freeze(["marked", "all", "none"]);
 
 /**
- * Whether `text` is a module that exports `render`: `export function render`, `export const render` (or let, var,
- * async function), or `render` in an `export { … }` list. A lexical read, as `definesTag` is: a comment or a string
- * that holds the words does not count, and a re-export from another file (`export * from`) is not found.
- * @param {string} text
+ * Whether `text` is a module that exports the function `name` (a view's `render`, a panel's `layout`): `export
+ * function <name>`, `export const <name>` (or let, var, async function), or the name in an `export { … }` list. A
+ * lexical read, as `definesTag` is: a comment or a string that holds the words does not count, and a re-export from
+ * another file (`export * from`) is not found.
+ * @param {string} text @param {"render" | "layout"} name
  */
-export function exportsRender(text) {
+export function exportsFunction(text, name) {
   const code = blank(text);
-  if (/(?<![\w$.])export\s+(?:async\s+)?(?:function\s*\*?|const|let|var)\s+render(?![\w$])/.test(code)) return true;
+  if (new RegExp(`(?<![\\w$.])export\\s+(?:async\\s+)?(?:function\\s*\\*?|const|let|var)\\s+${name}(?![\\w$])`).test(code)) return true;
+  const listed = new RegExp(`^\\s*(?:[\\w$]+\\s+as\\s+)?${name}\\s*$`);
   for (const m of code.matchAll(/(?<![\w$.])export\s*\{([^}]*)\}/g)) {
-    if (m[1].split(",").some((part) => /^\s*(?:[\w$]+\s+as\s+)?render\s*$/.test(part))) return true;
+    if (m[1].split(",").some((part) => listed.test(part))) return true;
   }
   return false;
 }

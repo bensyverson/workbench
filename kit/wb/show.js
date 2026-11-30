@@ -3,18 +3,16 @@
 // lists; so does a composing file that does not build, for each package it could load.
 
 import { packageReference } from "../package/index.js";
-import { loadPreset } from "../core/load.js";
 import { familyPorts } from "../workbench/members.js";
 import { isPagePart } from "../workbench/index.js";
-import { open } from "./open.js";
-import { openPackage } from "./target.js";
+import { openTarget } from "./target.js";
 import { loadDiagnostic } from "./diagnostic.js";
 import { declaredViews } from "./views.js";
 import { placedOf, frameText, edgeRow, stackText } from "./placed.js";
 import { failure } from "./format.js";
 
 /** @typedef {{ address: string, side: "out" | "in", seam: string, note?: string, required?: boolean }} PortShown */
-/** @typedef {{ name: string, package: string, version: string, ports: PortShown[], params: Array<{ address: string, value: unknown, min?: number, max?: number, options?: unknown[] }>, frames: import("./placed.js").FrameShown[], views: Array<{ address: string, kind: "render" | "element", frame?: string }> }} PartShown */
+/** @typedef {{ name: string, package: string, version: string, ports: PortShown[], params: Array<{ address: string, value: unknown, min?: number, max?: number, options?: unknown[] }>, frames: import("./placed.js").FrameShown[], views: Array<{ address: string, kind: import("./views.js").ViewKind, frame?: string }> }} PartShown */
 /** @typedef {{ part: string, name: string, kind: string, address: string | null }} ControlShown  `address` null: nothing is wired from it */
 /**
  * @typedef {object} Shown
@@ -73,7 +71,7 @@ function partsOf(loaded) {
       frames: placed.framesOf(p.name),
       views: views.filter((v) => v.part === p.name).map((v) => {
         const frame = placed.drawsIn(v.ui, v.part, v.view);
-        return { address: v.address, kind: v.module === null ? /** @type {const} */ ("element") : /** @type {const} */ ("render"), ...(frame ? { frame } : {}) };
+        return { address: v.address, kind: v.kind, ...(frame ? { frame } : {}) };
       }),
     };
   });
@@ -85,7 +83,7 @@ const packageOf = (pkg, root) => ({
   package: pkg.name,
   reference: packageReference(pkg.loaded),
   controls: Object.entries(/** @type {Record<string, any>} */ (pkg.loaded.ui?.controls ?? {})).map(([name, d]) => `${name} (${d.kind})`),
-  views: Object.entries(/** @type {Record<string, any>} */ (pkg.loaded.ui?.views ?? {})).map(([name, d]) => `${name} (${typeof d.render === "string" ? "render" : "custom element"})`),
+  views: Object.entries(/** @type {Record<string, any>} */ (pkg.loaded.ui?.views ?? {})).map(([name, d]) => `${name} (${typeof d.render === "string" ? "render" : typeof d.panel === "string" ? "panel" : "custom element"})`),
   examples: pkg.loaded.examples.map((/** @type {string} */ e) => `${root}/${e}`),
   tests: (pkg.loaded.tests ?? []).map((/** @type {any} */ t) => String(t.name)),
 });
@@ -96,18 +94,7 @@ const packageOf = (pkg, root) => ({
  * @returns {Promise<Shown>}
  */
 export async function show(source, env) {
-  const glue = "glue" in source;
-  let opened = glue ? await open(source, env) : await openPackage(source, env);
-  const example = glue ? undefined : /** @type {Awaited<ReturnType<typeof openPackage>>} */ (opened).example;
-  const { target, roots } = opened;
-  let loaded = opened.loaded;
-  // an example of a package with no runtime has no composition to show: the package is shown instead
-  if (example !== undefined && loaded.packages[0]?.loaded.runtime) {
-    const pkg = loaded.packages[0];
-    loaded = await loadPreset({ packages: { [pkg.label]: pkg.files }, package: pkg.name, example }, env);
-  }
-  const program = glue || (example !== undefined && Boolean(loaded.packages[0]?.loaded.runtime));
-  const built = program ? Boolean(loaded.composed) : loaded.packages.length > 0 && !loaded.diagnostics.some((d) => d.severity === "error");
+  const { target, roots, loaded, built } = await openTarget(source, env);
   const made = loaded.composed ? partsOf(loaded) : { parts: [], controls: [], edges: [], stacks: [] };
   return {
     target, built,
@@ -128,7 +115,7 @@ export function formatShow(s) {
     for (const x of p.ports) add(`  ${x.side}`, x.address, `${x.seam}${x.required ? " (required)" : ""}`);
     for (const x of p.params) add("  param", x.address, `${JSON.stringify(x.value)}${x.min === undefined && x.max === undefined ? "" : ` (${x.min ?? ""} to ${x.max ?? ""})`}${x.options ? ` of ${x.options.map((o) => JSON.stringify(o)).join(", ")}` : ""}`);
     for (const x of p.frames) add("  frame", x.address, frameText(x));
-    for (const x of p.views) add("  view", x.address, `${x.kind === "render" ? "render" : "custom element"}${x.frame ? `, draws in ${x.frame}` : ""}`);
+    for (const x of p.views) add("  view", x.address, `${x.kind === "element" ? "custom element" : x.kind}${x.frame ? `, draws in ${x.frame}` : ""}`);
   }
   for (const c of s.controls) add("control", c.address ?? `(${c.part} declares ${c.name})`, c.address === null ? `${c.kind}, nothing is wired from it` : `${c.kind}, ${c.part}'s ${c.name}`);
   const width = Math.max(0, ...rows.filter((r) => r[0].startsWith(" ")).map((r) => r[1].length));

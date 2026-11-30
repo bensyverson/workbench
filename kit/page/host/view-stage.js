@@ -76,14 +76,17 @@ export function createViewStage(o) {
     mounted.set(keyOf(leaf), entry);
     // a framed view that asked for its cell's width scrolls in its box (fit: "width"); every other is fitted whole
     const place = stacked ? slot : h("div", { class: leaf.fit === "width" ? "view-fit scroll" : "view-fit" }, slot);
+    // a panel is checked as it loads, and not drawn yet: it takes the fallback a view that failed takes
+    if (leaf.element === null) { feed.fail(leaf, "is a panel, which the page does not draw yet", "see it with wb preview; to show it on the page, draw the view with render"); return place; }
     const { url, why } = o.moduleUrl(leaf);
     if (!url) { feed.fail(leaf, why ?? `has no module ${leaf.module} in its package`); return place; }
     o.importModule(url).then((/** @type {any} */ mod) => {
       if (!o.live()) return;
       // a render view: the module's pure render function, in the kit's shell element (which speaks the same protocol)
       if (leaf.render && typeof mod?.render !== "function") { feed.fail(leaf, `has a render file, ${leaf.render}, that exports no render function`, "export function render(snapshot) { return `<markup>`; }"); update(); return; }
-      if (!customElements.get(leaf.element)) { feed.fail(leaf, `has a module, ${leaf.module}, that did not define <${leaf.element}>`); return; }
-      const el = /** @type {any} */ (document.createElement(leaf.element));
+      const tag = /** @type {string} */ (leaf.element);
+      if (!customElements.get(tag)) { feed.fail(leaf, `has a module, ${leaf.module}, that did not define <${tag}>`); return; }
+      const el = /** @type {any} */ (document.createElement(tag));
       if (leaf.render) el.render = mod.render;
       // the view's events, checked against the declarations for the view's own part: logged, or listed with the kit's code
       for (const type of VIEW_EVENTS) {

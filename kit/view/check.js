@@ -6,8 +6,8 @@
 // whose markup is sound and whose picture is wrong passes.
 //
 // W009 is not a rule of this file. For every event a piece of markup can send, the check builds that event as the
-// shell builds it (gestures.js's sendDetail and bindDetail, on inputValue and clampInput of each state input-states.js
-// lists for a bound input) and asks the judge the host asks at event time (`declared.judge`: kit/page/host's
+// shell builds it (judge.js, which panel-check.js shares: gestures.js's sendDetail and bindDetail, on inputValue and
+// clampInput of each state input-states.js lists for a bound input) and asks the judge the host asks at event time (`declared.judge`: kit/page/host's
 // session.viewJudge). So what is refused here is what that judge refuses, for each event the check builds. That is
 // less than "the check and the host cannot disagree", which this header said until issue 04M7fS: the check asks about
 // the states input-states.js lists for an input, a sample and a model of what a browser can leave it at, not every
@@ -17,18 +17,14 @@
 // what. Markup the check cannot judge is refused, never passed.
 
 import { parseMarkup, walkMarkup } from "./markup.js";
-import { gesturesOf, normalizeAttrs, pageAttrs, sendDetail, bindDetail, inputValue, clampInput } from "./gestures.js";
-import { inputStates } from "./input-states.js";
+import { gesturesOf, normalizeAttrs, pageAttrs } from "./gestures.js";
+import { judgeSends, showValue } from "./judge.js";
 import { land } from "./land.js";
 import { parseSeam } from "../seam/index.js";
 
 /** @typedef {{ code: string, severity: "error", message: string, fix: string }} ViewDiagnostic */
-/** @typedef {Exclude<import("./gestures.js").Gesture, { kind: "grip" }>} Sender  a gesture that sends: a click or a bound input */
-/**
- * The host's judge of one view event: the refusals the host would answer the event with (`type` and `detail` as the
- * shell dispatches them), empty when it would take it. It has no effect: nothing is logged, played or committed.
- * @typedef {(type: import("./gestures.js").SendEvent, detail: Record<string, unknown>) => Array<{ code: string, message: string }>} ViewJudge
- */
+/** @typedef {import("./judge.js").Sender} Sender */
+/** @typedef {import("./judge.js").ViewJudge} ViewJudge */
 /**
  * @typedef {{ grips: string[], controls: Record<string, string[]>, params: string[], judge: ViewJudge }} Declared
  *   what a gesture attribute may name (a part's Grips, each Control's record fields, its params), and the host's judge
@@ -70,16 +66,6 @@ function didYouMean(name, names) {
 }
 /** @param {string[]} names */
 const listed = (names) => (names.length ? names.join(", ") : "none");
-
-/** The longest text a message prints; a longer one is described. */
-const SHOWN_TEXT = 64;
-/** A value as a message shows it. @param {unknown} value @returns {string} */
-function showValue(value) {
-  if (typeof value === "string") return value.length > SHOWN_TEXT ? `a text of ${value.length} characters` : JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(showValue).join(",")}]`;
-  if (value !== null && typeof value === "object") return `{${Object.entries(value).map(([k, v]) => `${JSON.stringify(k)}:${showValue(v)}`).join(",")}}`;
-  return JSON.stringify(value) ?? String(value);
-}
 
 /**
  * Checks one view's render against snapshots of a run. A problem that repeats on every snapshot is said once: across
@@ -165,35 +151,15 @@ export function checkRender(o) {
     return `hold the text to what ${takes}: maxlength="<n>"; for a choice bind a <select> of its options, for a number an <input type="range" …/>${other}`;
   }
 
-  /**
-   * W009: every event the gesture can send, built as the shell builds it and judged by the host's own judge. A click
-   * sends its wb-value, as a commit. A bound input sends a preview and a commit of each value a person can leave it
-   * at. One element is one diagnostic: the first value refused, and how many more are.
-   * @param {Sender} g
-   */
+  /** W009: every event the gesture can send, judged (judge.js). One element is one diagnostic: the first value refused, and how many more are. @param {Sender} g */
   function sends(g) {
     const { where } = element(g);
-    /** @param {Record<string, unknown>} detail */
-    const refusal = (detail) => declared.judge(g.event, detail)[0] ?? null;
-    if (g.kind === "send") {
-      const no = refusal(sendDetail(g, 0));
-      // the same refusal is one problem whatever instant the host's message names
-      if (no) add("W009", `${where} ${showValue(g.value)} ${no.code}`, `${where} sends ${showValue(g.value)}, which the host refuses: ${no.code} ${no.message}`, fixFor(g));
-      return;
-    }
-    const { states, problem } = inputStates(g.node);
+    const { problem, refused, total } = judgeSends(declared.judge, g);
     if (problem) { add("W010", `${where} ${problem.message}`, `${where} cannot be judged: ${problem.message}`, problem.fix); return; }
-    /** @type {Array<{ value: unknown, no: { code: string, message: string } }>} */
-    const refused = [];
-    for (const el of states) {
-      const value = clampInput(inputValue(el), el);
-      const no = refusal(bindDetail(g, value, "preview", 0)) ?? refusal(bindDetail(g, value, "commit", 0));
-      if (no) refused.push({ value: bindDetail(g, value, "commit").value, no });
-    }
     if (!refused.length) return;
     const [{ value, no }] = refused;
-    const more = refused.length > 1 ? ` (and ${refused.length - 1} more of the ${states.length} values it can send)` : "";
-    add("W009", `${where} ${showValue(value)} ${no.code}`, `${where} can send ${showValue(value)}, which the host refuses: ${no.code} ${no.message}${more}`, fixFor(g));
+    const more = refused.length > 1 ? ` (and ${refused.length - 1} more of the ${total} values it can send)` : "";
+    add("W009", `${where} ${showValue(value)} ${no.code}`, `${where} ${g.kind === "send" ? "sends" : "can send"} ${showValue(value)}, which the host refuses: ${no.code} ${no.message}${more}`, fixFor(g));
   }
 
   /** W005: says what a gesture names that the part does not declare; whether it names only what is declared. @param {import("./gestures.js").Gesture} g */

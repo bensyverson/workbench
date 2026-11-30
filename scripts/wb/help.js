@@ -14,7 +14,10 @@ Help (reads nothing)
 Read (loads the target and prints; writes no file)
   wb show <target>          parts, ports with their seams, wires, params, Controls, frames, edges and views, by
                             the addresses --state, --tap and a composing file take, and where stacked views land
-  wb check <target>         everything: load, compose, render views, examples, refusals, tests, then play
+  wb check <target>         everything: load, compose, views, examples, refusals, tests, then play
+  wb preview <target> <view>
+                            a panel view's boxes and what does not fit, for each state it names, with no run;
+                            --png also writes a picture of it
 
 Act (loads the target and plays it; writes no file)
   wb run <glue>.js          play ${PLAY_SECONDS} s as the page plays it, and print every diagnostic,
@@ -106,7 +109,7 @@ For a <glue>.js or an example, rows:
     in      <part>.in.<input>       <seam> (required)
     param   <part>.param.<param>    <value> (<min> to <max>)
     frame   <part>.frame.<frame>    <n>-D, [<min>] to [<max>] | no extent
-    view    <part>.view.<view>      render | custom element, draws in <part>.frame.<frame>
+    view    <part>.view.<view>      render | panel | custom element, draws in <part>.frame.<frame>
   control   page.out.<control>      <kind>, <part>'s <control>
   wire      <part>.out.<output> → <part2>.in.<input>  and its conversions
   edge      <part>.frame.<frame> → <part2>.frame.<frame2> { scale, offset }, from a Dialect's edges or .edge
@@ -118,6 +121,35 @@ that does not build prints why, then that for each package it loaded.
 
 Exit codes: 0 shown; 2 bad invocation; 3 the wall guard fired; 4 the target cannot be read, or does not build (what
 loaded is still shown); 5 wb itself failed.
+`;
+
+export const PREVIEW_HELP = `wb preview <target> <view> [--state <name>] [--size <w>x<h>] [--png <file>] [--json] [--wall-guard <seconds>]
+
+Lays out one panel view with no browser. <target> is a <glue>.js, a <package> folder or <package>/<example file>.
+<view> is the panel's address, <part>.view.<view>, or its name where only one has it (a package folder: its name).
+Each state the panel's file names in \`export const previews\` is laid out with its sample data and needs no run. A
+panel with no previews is laid out from the run's first snapshot (a <glue>.js or an example).
+
+  --state <name>           only this preview state
+  --size <w>x<h>           the cell, in pixels (default: the state's size, else 360x240)
+  --png <file>             write a picture of the boxes and text, problems outlined and numbered. It is <file> when
+                           there is one picture; else <file> with -<state> and, for a tab past the first, -tab<n>
+                           before .png. It shows where things are, not how the page looks. Files there are replaced
+  --json                   one line: {"ok":true,"result":{target,view,built,diagnostics,states},"warnings":[]}
+  --wall-guard <seconds>   give up after this much real time (default ${WALL_GUARD_SECONDS}, at most ${MAX_WALL_GUARD_SECONDS})
+
+Rows: the load's diagnostics, each fix under it; then for each state: \`<view> · state <name> · <w>x<h>\` (or
+\`first snapshot\`), each box as \`<type> <x>,<y> <w>x<h>\` with its text and props (siblings alike print once with a
+count), \`errors:\` (mistakes in the tree, with their G codes) and \`problems:\` (what does not fit: overflow, clipped,
+empty, squeezed, unmeasured), each with its path and a fix; and the pictures written.
+
+Exit codes
+  0  every state fits, with no mistake, and the load found no error
+  1  a problem or an error was found
+  2  bad invocation, or a view or state there is not (the message lists those there are)
+  3  the wall guard fired
+  4  the target cannot be read, or does not build
+  5  wb itself failed
 `;
 
 export const HELP_HELP = `wb help <topic or CODE>
