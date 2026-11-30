@@ -1,7 +1,7 @@
 import { defineUI, split } from "kit/define";
 import { rover } from "./rover.grammar.js";
 
-// One render view in the rover's own frame (rover-mark.js): the rover and its trail, on nothing, so a glue can stack
+// One render view in the rover's own frame (rover-mark.js): the rover and its trail, on nothing, so a workbench can stack
 // it over another package's ground. The four drive buttons are one declared Control, named by the Event input it
 // plays; its keys are the page's only keys.
 export const roverUI = defineUI(rover, {

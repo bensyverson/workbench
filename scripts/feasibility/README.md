@@ -1,5 +1,8 @@
 # Feasibility probes
 
+> **Frozen 2026-11-30** (leaf `im0eJC`): `K4CaKm-growth.bench.js` and `K4CaKm-rate.bench.js` build with `compose()`, and `kit/compose` is deleted. They run at `03a9097`, which is also the last commit at which every probe here loaded. The figures stay as the record.
+
+
 Throwaway probes behind [the sketch feasibility findings](../../project/2026-11-27-sketch-feasibility-findings.md) (2026-11-27, container `tXS4wB`). Each script prints its figures; run it with `node scripts/feasibility/<file>` from the repo root. The figures depend on the machine and its load, so a rerun differs from the recorded ones by a few tens of percent. They import the kit by relative path, and they are excluded from `npm run typecheck` (tsconfig.json).
 
 | Script | What it measures | Recorded (2026-11-27, Ben's Mac, Node 26) |

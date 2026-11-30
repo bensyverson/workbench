@@ -1,14 +1,13 @@
 // @ts-nocheck: handles and builder chains are generated, which TypeScript cannot see.
-// Review probes of 907449e (leaf gZxU8R), by rev-cut3: the commit removed a branch of analyze.js that sat between the
-// seam comparison and the frame-path planning (a picture on a wire). A sequencer wired into a page-layout part,
-// neither a founding example, with ports and a frame whose names merely contain the retired words: every tagged kind
-// (a point, a vector, a rate, a quantity) still plans or is refused by its own code, S251 to S256. Green on the first
-// run: these pin what a differential against the parent commit found unchanged (20 glues, checked, built and run).
-import { test } from "node:test";
+// Every tagged kind (a point, a vector, a rate, a quantity) plans across a frame path or is refused by its own code,
+// S251 to S256, and a run converts each as its kind. A sequencer wired into a page-layout part, with ports and a frame
+// whose names say nothing of their kinds.
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { compose } from "../index.js";
 import { defineDialect, defineGrammar, defineRuntime, exact, list, struct, vector, name, data } from "../../define/index.js";
 import { createRun } from "../../run/index.js";
+import { composedOf } from "../index.js";
+import { check, codes, errors, spokenInItsOwnWords, workbench } from "./helpers.js";
 
 const base = (n) => ({
   name: n, numberType: "f64", types: { v2: vector(2, "f64") }, spaces: { s: { pure: true } },
@@ -58,20 +57,21 @@ function kits() {
   ];
   return { p: S("p").steps(8), d: L("d").page({ width: 612, height: 792 }), runtimes };
 }
-/** The error codes of a glue over the two parts. @param {(c: any, k: any) => any} glue */
-function codes(glue) {
+/** The workbench of the two parts with `wires` added, the layout part shown. */
+const over = (k, wires) => wires(workbench("print-shop").part(k.p).part(k.d), k).show(k.d);
+/** The error codes of a workbench over the two parts. */
+function refused(wires) {
   const k = kits();
-  return glue(compose("print-shop").part(k.p).part(k.d), k).show(k.d).check({ runtimes: k.runtimes }).filter((x) => x.severity === "error").map((x) => x.code);
+  return codes(errors(check(over(k, wires))));
 }
-const joined = (c, k, edge = { scale: 10, offset: 5 }) => c.frame(k.p.frame.roll, k.d.frame.pt, edge);
+const joined = (w, k, edge = { scale: 10, offset: 5 }) => w.edge(k.p.frame.roll, k.d.frame.pt, edge);
 
 test("every tagged kind plans across a frame path, a Dialect's own edge included, and a run converts each as its kind", () => {
   const k = kits();
   const { p, d } = k;
-  const built = joined(compose("print-shop").part(p).part(d), k)
-    .wire(p.out.hit, d.in.glyph).wire(p.out.cursor, d.in.pointer).wire(p.out.swing, d.in.nudge).wire(p.out.scroll, d.in.drift).wire(p.out.reach, d.in.gutter).wire(p.out.notes, d.in.image)
-    .show(d).build({ runtimes: k.runtimes });
-  assert.deepEqual(built.wires.map((w) => [w.from.split(".").at(-1), w.convert.map((c) => `${c.field}:${c.kind}${c.rate ? "/s" : ""}`).join(" ")]), [
+  const w = over(k, (x) => joined(x, k).wire(p.out.hit, d.in.glyph).wire(p.out.cursor, d.in.pointer).wire(p.out.swing, d.in.nudge).wire(p.out.scroll, d.in.drift).wire(p.out.reach, d.in.gutter).wire(p.out.notes, d.in.image));
+  const built = composedOf(w.build()).composed;
+  assert.deepEqual(built.wires.map((x) => [x.from.split(".").at(-1), x.convert.map((c) => `${c.field}:${c.kind}${c.rate ? "/s" : ""}`).join(" ")]), [
     ["hit", "at:point"], ["cursor", ":point"], ["swing", ":vector"], ["scroll", ":vector/s"], ["reach", ":quantity"], ["notes", "[].at:point [].len:quantity"],
   ]);
   assert.deepEqual(Object.keys(built), ["name", "clock", "viewControls", "parts", "wires", "frames", "show"]);
@@ -83,18 +83,20 @@ test("every tagged kind plans across a frame path, a Dialect's own edge included
   assert.equal(run.state("d").stage, 15 + 12 + 30 + 10 + 20 + 20);
 });
 
-test("S251 to S256 are each refused as before, for a point, a vector, a rate and a quantity", () => {
-  const all = (c, k) => c.wire(k.p.out.draw, k.d.in.pointer).wire(k.p.out.swing, k.d.in.nudge).wire(k.p.out.scroll, k.d.in.drift).wire(k.p.out.reach, k.d.in.gutter);
-  assert.deepEqual(codes((c, k) => all(joined(c, k), k)), []);
-  assert.deepEqual(codes(all), ["S251", "S251", "S251", "S251"], "no frame path, each kind");
-  assert.deepEqual(codes((c, k) => joined(c, k).wire(k.p.out.span, k.d.in.gutter)), ["S251"], "frames of different dims");
-  assert.deepEqual(codes((c, k) => joined(c, k).wire(k.p.out.image, k.d.in.gutter)), ["S252"], "tagged on one side only");
-  assert.deepEqual(codes((c, k) => joined(c, k).frame(k.p.frame.Draw, k.d.frame.pt, { scale: 3 }).wire(k.p.out.cursor, k.d.in.pointer)), ["S253"], "the glue's edge and the Dialect's disagree");
-  assert.deepEqual(codes((c, k) => all(joined(c, k, { scale: [10, 20] }), k)), ["S254"], "only the quantity minds a non-uniform scale");
-  assert.deepEqual(codes((c, k) => joined(c, k).wire(k.p.out.draw, k.d.in.nudge)), ["S255"], "a point into a vector");
-  assert.deepEqual(codes((c, k) => joined(c, k).wire(k.p.out.swing, k.d.in.pointer)), ["S255"], "a vector into a point");
-  assert.deepEqual(codes((c, k) => c.frame(k.p.frame.Draw, k.d.frame.pt, "fit").wire(k.p.out.cursor, k.d.in.pointer)), ["S256"], "fit with a frame that has no extent");
-  assert.deepEqual(codes((c, k) => joined(c, k, "fit").wire(k.p.out.draw, k.d.in.pointer)), []);
-  assert.deepEqual(codes((c, k) => joined(c, k).wire(k.p.out.scroll, k.d.in.nudge)), ["S201"], "a rate into a vector");
-  assert.deepEqual(codes((c, k) => joined(c, k).wire(k.p.out.image, k.d.in.image)), ["S201"], "ports merely named image are judged by their seams");
+test("S251 to S256 are each refused for a point, a vector, a rate and a quantity", () => {
+  const all = (w, k) => w.wire(k.p.out.draw, k.d.in.pointer).wire(k.p.out.swing, k.d.in.nudge).wire(k.p.out.scroll, k.d.in.drift).wire(k.p.out.reach, k.d.in.gutter);
+  assert.deepEqual(refused((w, k) => all(joined(w, k), k)), []);
+  assert.deepEqual(refused(all), ["S251", "S251", "S251", "S251"], "no frame path, each kind");
+  assert.deepEqual(refused((w, k) => joined(w, k).wire(k.p.out.span, k.d.in.gutter)), ["S251"], "frames of different dims");
+  assert.deepEqual(refused((w, k) => joined(w, k).wire(k.p.out.image, k.d.in.gutter)), ["S252"], "tagged on one side only");
+  assert.deepEqual(refused((w, k) => joined(w, k).edge(k.p.frame.Draw, k.d.frame.pt, { scale: 3 }).wire(k.p.out.cursor, k.d.in.pointer)), ["S253"], "the workbench's edge and the Dialect's disagree");
+  assert.deepEqual(refused((w, k) => all(joined(w, k, { scale: [10, 20] }), k)), ["S254"], "only the quantity minds a non-uniform scale");
+  assert.deepEqual(refused((w, k) => joined(w, k).wire(k.p.out.draw, k.d.in.nudge)), ["S255"], "a point into a vector");
+  assert.deepEqual(refused((w, k) => joined(w, k).wire(k.p.out.swing, k.d.in.pointer)), ["S255"], "a vector into a point");
+  assert.deepEqual(refused((w, k) => w.edge(k.p.frame.Draw, k.d.frame.pt, "fit").wire(k.p.out.cursor, k.d.in.pointer)), ["S256"], "fit with a frame that has no extent");
+  assert.deepEqual(refused((w, k) => joined(w, k, "fit").wire(k.p.out.draw, k.d.in.pointer)), []);
+  assert.deepEqual(refused((w, k) => joined(w, k).wire(k.p.out.scroll, k.d.in.nudge)), ["S201"], "a rate into a vector");
+  assert.deepEqual(refused((w, k) => joined(w, k).wire(k.p.out.image, k.d.in.image)), ["S201"], "ports merely named image are judged by their seams");
 });
+
+after(spokenInItsOwnWords);

@@ -1,7 +1,7 @@
 import { defineDialect, exact } from "kit/define";
 
 // A tag (a render-view fixture, not a founding example): it shows a number another part sends it over a wire. Its
-// frame is in cells, so a glue places its view over another part's by a frame edge.
+// frame is in cells, so a workbench places its view over another part's by a frame edge.
 
 export const tagDialect = defineDialect({
   name: "tag",

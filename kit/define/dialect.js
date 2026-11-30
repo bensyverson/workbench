@@ -75,25 +75,6 @@ export function defineDialect(given) {
   const taken = isPlainObject(given) && /** @type {Record<string, unknown>} */ (given).name === PAGE_NAME
     ? [{ code: "D007", path: ["name"], message: `no Dialect may be named '${PAGE_NAME}'.`, tip: `rename the Dialect: ${PAGE_NAME_REASON}` }]
     : [];
-  return makeDialect(given, taken);
-}
-
-/**
- * The built-in page's Dialect, the one that takes the page's name: kit/compose's alone, so kit/define's index does not
- * export it.
- * @param {T.DialectDef} given
- * @returns {T.Dialect}
- */
-export function definePageDialect(given) {
-  return makeDialect(given, []);
-}
-
-/**
- * @param {T.DialectDef} given
- * @param {Problem[]} taken  what the caller already refuses
- * @returns {T.Dialect}
- */
-function makeDialect(given, taken) {
   // the seams are judged with the rest, so one refusal lists every problem
   const seamed = isPlainObject(given) ? declareSeams(/** @type {Record<string, any>} */ (given)) : null;
   refuse("defineDialect", [...taken, ...validateDialect(given), ...(seamed?.problems ?? [])]);

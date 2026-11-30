@@ -26,7 +26,7 @@ helpFor("<topic or CODE>");                                   // the text, or nu
 
 | Call | Gives |
 |---|---|
-| `packagesOf(glueText)` | Each bare name the glue imports, once (`kit/…` and paths are not packages) |
+| `packagesOf(glueText)` | Each bare name the workbench file imports, once (`kit/…` and paths are not packages) |
 | `open(source, env)` | `{ target, roots, loaded }`: kit/page/host's `loadWorkbench`. `source.packages` is `{ <name>: { <path>: text \| bytes } }`; `source.roots` names each package's folder, for the files diagnostics point at (the name, by default). An imported name with no package is a `LOAD` diagnostic |
 | `play(opened, { seconds, seed, state, taps, at, expired, uncaught }, env)` | A report; `read` only when `state` or `taps` asked. Throws `BadRequest` (with a `remedy`) for what cannot be read. `expired()` is asked before each frame; true cuts the play there. `uncaught()` is asked after the play: the messages of what the face heard thrown outside any call, listed as the page lists them (`LOAD`, source `page`), each once |
 | `format(report)` | Rows: each diagnostic, stopped parts, running parts, views not run, what was played |
@@ -40,9 +40,9 @@ helpFor("<topic or CODE>");                                   // the text, or nu
 
 ## Check and show
 
-- [`check.js`](check.js): the load's diagnostics, then per package its examples and refusals (kit/package) and tests (kit/page), then a play of the glue and of every example of every package with a runtime (only the one asked for an example target). Each row is said once; one that only an example's play said ends its first line `[playing <package>/<example>]`. A test's diagnostic is placed in the manifest, with a remedy. A package whose examples fail has no tests run, and a refused example is not played. Tests that did not run (that, or a check the guard cut) leave `tests.passed` null, and the row says `<n> tests not run`. What was thrown outside any call is listed even when nothing was played. No input is sent.
-- A glue target reads each package as the page does (listed files); a package target is read whole, so an unlisted file is `K005`.
-- [`show.js`](show.js): each thing by the address `--tap`, `--state` and a composing file take; a family member by member. [`target.js`](target.js) opens a package target; an example not in the manifest is a `BadRequest`.
+- [`check.js`](check.js): the load's diagnostics, then per package its examples and refusals (kit/package) and tests (kit/page), then a play of the workbench file and of every example of every package with a runtime (only the one asked for an example target). Each row is said once; one that only an example's play said ends its first line `[playing <package>/<example>]`. A test's diagnostic is placed in the manifest, with a remedy. A package whose examples fail has no tests run, and a refused example is not played. Tests that did not run (that, or a check the guard cut) leave `tests.passed` null, and the row says `<n> tests not run`. What was thrown outside any call is listed even when nothing was played. No input is sent.
+- A workbench file target reads each package as the page does (listed files); a package target is read whole, so an unlisted file is `K005`.
+- [`show.js`](show.js): each thing by the address `--tap`, `--state` and a workbench file take; a family member by member. [`target.js`](target.js) opens a package target; an example not in the manifest is a `BadRequest`.
 
 ## The report
 

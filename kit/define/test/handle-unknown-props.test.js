@@ -15,6 +15,10 @@ test("reading a property a handle does not define throws S301, however it was re
   }
 });
 
+test("the S301 a handle throws names the workbench's calls that take it", () => {
+  assert.throws(() => /** @type {any} */ (level().out.picked).y, (/** @type {any} */ e) => /\.wire and \.edge/.test(e.message) && !/\.frame\b/.test(e.message));
+});
+
 test("the properties the kit reads, and what runtimes probe, still work on a handle", () => {
   const l = level();
   const h = l.out.picked;

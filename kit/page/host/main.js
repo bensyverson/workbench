@@ -24,7 +24,7 @@ const PANEL_MS = 100;
 export function start({ importModule }) {
   // A package's manifest and its modules must come fresh together: a browser that keeps an old manifest and an old
   // module from before a rehash makes a matching old pair, so a fix (a rehashed runtime, say) looks stale until a
-  // hard reload. The host is a development page, so every package and glue fetch bypasses the cache (Ben, 2026-11-28).
+  // hard reload. The host is a development page, so every package and workbench file fetch bypasses the cache (Ben, 2026-11-28).
   const fresh = (/** @type {string} */ url) => fetch(url, { cache: "no-store" });
   /** @type {import("./load.js").LoadEnv} */
   const env = {
@@ -65,7 +65,7 @@ export function start({ importModule }) {
     current?.devices?.stop();
     current?.views?.destroy();
     current = { loaded, session: null, editor: null, devices: null, views: null };
-    $("code-name").textContent = loaded.sourceName || "no glue";
+    $("code-name").textContent = loaded.sourceName || "no workbench file";
     editorPanel.build(current);
     fillPresets(loaded);
     if (!opening) tests = { running: false, progress: 0, abort: null, packages: [] };
@@ -343,7 +343,7 @@ export function start({ importModule }) {
     hostProblems.push(...g.diagnostics);
     input.packages = { ...input.packages, ...g.packages };
     if (g.glue) input.glue = g.glue;
-    else if (g.glues.length > 1) problem(`the folder holds several glue files (${g.glues.join(", ")}) and none is workbench.js: pick one with Glue file`);
+    else if (g.glues.length > 1) problem(`the folder holds several workbench files (${g.glues.join(", ")}) and none is workbench.js: pick one with Workbench file`);
     await loadGlue();
   };
   $("up-bundle").onchange = async (/** @type {any} */ e) => {
@@ -379,6 +379,6 @@ export function start({ importModule }) {
       const [pkg, ...rest] = q.preset.split("/");
       await run(() => loadPreset({ packages: input.packages, package: pkg, example: rest.join("/") }, env));
     } else if (q.workbench || q.packages.length) await loadGlue();
-    else { $("status").textContent = "load a workbench: ?workbench=<glue>&packages=<dirs>, or upload"; showDiagnostics(); }
+    else { $("status").textContent = "load a workbench: ?workbench=<file>&packages=<dirs>, or upload"; showDiagnostics(); }
   })();
 }

@@ -195,7 +195,7 @@ export function validate(decl, env) {
   }
   function view(/** @type {string} */ n, /** @type {unknown} */ v) {
     const at = ["views", n];
-    if (!IDENT.test(n) || GENERATED_VIEWS.includes(n)) add("U021", at, GENERATED_VIEWS.includes(n) ? `the view name '${n}' is a generated view's name` : `the view name '${n}' is not an identifier`, "name the view with an identifier of your own: a glue places it as <part>.view.<view>");
+    if (!IDENT.test(n) || GENERATED_VIEWS.includes(n)) add("U021", at, GENERATED_VIEWS.includes(n) ? `the view name '${n}' is a generated view's name` : `the view name '${n}' is not an identifier`, "name the view with an identifier of your own: a workbench file places it as <part>.view.<view>");
     if (!isObj(v)) return add("U012", at, `the view '${n}' is ${str(v)}, not an object`, 'write { element: "<package>-<tag>", module: "./<file>.js" }');
     viewFrames.set(n, typeof v.frame === "string" && frames.includes(v.frame) ? v.frame : null);
     keys(v, at, VIEW_KEYS, [], `the view '${n}'`);
@@ -235,7 +235,7 @@ export function validate(decl, env) {
     /** @type {Set<string>} */
     const placed = new Set();
     const { problems } = layoutProblems(decl.layout, ["layout"], (leaf, path, where) => {
-      if (isHandle(leaf)) { add("U022", path, `${handleText(leaf)} is a builder's handle: a package's layout names its own views by name, and a glue places a part's views by handle`, `name the view: "${handleInfo(leaf).name}"`); return null; }
+      if (isHandle(leaf)) { add("U022", path, `${handleText(leaf)} is a builder's handle: a package's layout names its own views by name, and a workbench file places a part's views by handle`, `name the view: "${handleInfo(leaf).name}"`); return null; }
       if (typeof leaf !== "string") { add("U022", path, `${str(leaf)} is not a view: a layout's leaf is a view's name`, `name one of: ${[...own, ...GENERATED_VIEWS].join(", ")}`); return null; }
       const mine = own.includes(leaf);
       if (!mine && !GENERATED_VIEWS.includes(leaf)) { add("U022", path, `'${leaf}' is no view of this UI and no generated view.${didYouMean(leaf, [...own, ...GENERATED_VIEWS])}`, `name one of: ${[...own, ...GENERATED_VIEWS].join(", ")}`); return null; }

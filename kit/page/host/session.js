@@ -404,7 +404,7 @@ export function createSession(loaded, options) {
      * @param {string} part @param {string} type @param {any} detail @param {string} [view]
      */
     viewEvent(part, type, detail, view) {
-      if (!userParts.includes(part)) return [no("N013", `a view's ${type} is of part ${JSON.stringify(part)}, which the composition lacks`)];
+      if (!userParts.includes(part)) return [no("N013", `a view's ${type} is of part ${JSON.stringify(part)}, which the workbench lacks`)];
       return type === "wb-grip" ? viewGrip(part, detail ?? {}) : elements.handle(type, detail, part, view);
     },
     /**
@@ -418,7 +418,7 @@ export function createSession(loaded, options) {
      * @returns {Array<{ code: string, severity: "error" | "warning", message: string, fix?: string }>}
      */
     viewJudge(part, type, detail, view) {
-      if (!userParts.includes(part)) return [no("N013", `a view's ${type} is of part ${JSON.stringify(part)}, which the composition lacks`)];
+      if (!userParts.includes(part)) return [no("N013", `a view's ${type} is of part ${JSON.stringify(part)}, which the workbench lacks`)];
       return type === "wb-grip" ? [] : elements.judge(type, detail, part, view);
     },
     /**
@@ -534,7 +534,7 @@ export function createSession(loaded, options) {
     install(next) {
       if (!next.composed) return { ok: false, reload: true, why: "the text did not build" };
       const differs = shapeDiff(next.composed, composed);
-      if (differs.length) return { ok: false, reload: true, why: `the composition changed in more than its parts' records (its ${differs.join(", ")}), which a run cannot take as an edit, so it runs again as a new run` };
+      if (differs.length) return { ok: false, reload: true, why: `the workbench changed in more than its parts' records (its ${differs.join(", ")}), which a run cannot take as an edit, so it runs again as a new run` };
       dropDrags();
       rebuild = next.rebuild;
       textComposed = next.composed;

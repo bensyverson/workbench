@@ -1,6 +1,6 @@
 // A build event: what one rebuild of a part did, as data complete enough to write its "why" later (the build
 // record draft's "Why it rebuilt"; the human-facing text waits on its trial). Triggers come from what is already
-// recorded: a param's build-time reads (`record.reads`), a package's two content keys and file maps, a glue edit.
+// recorded: a param's build-time reads (`record.reads`), a package's two content keys and file maps, a workbench file edit.
 
 import { canonical, keyed } from "./key.js";
 
@@ -52,7 +52,7 @@ export function packageTrigger(from, to) {
   return { kind: "package", from: from.key, to: to.key, files };
 }
 
-/** A glue edit's trigger: the call that changed, when the host knows it. @param {string} [call] @returns {GlueTrigger} */
+/** A workbench file edit's trigger: the call that changed, when the host knows it. @param {string} [call] @returns {GlueTrigger} */
 export const glueTrigger = (call) => ({ kind: "glue", call: call ?? null });
 
 /**

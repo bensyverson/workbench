@@ -1,13 +1,12 @@
-// scanGlue reports S301 for any test or comparison of a handle (a member chain ending .out.X, .in.X or .frame.X),
-// at its line: an object is always truthy and never equal to undefined or null, so the glue's branch would silently
-// take one side. Arithmetic and ordering are caught at run time by the handle's toPrimitive trap.
+// scanHandleTests reports S301 for any test or comparison of a handle (a member chain ending .out.X, .in.X or
+// .frame.X), at its line: an object is always truthy and never equal to undefined or null, so a file's branch would
+// silently take one side. Arithmetic and ordering are caught at run time by the handle's toPrimitive trap.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scanGlue } from "../index.js";
+import { scanHandleTests } from "../index.js";
 
-const HEAD = 'import { compose } from "kit/compose";\nimport { maze } from "maze";\n';
 /** @param {string} body @returns {Array<[string, number]>} */
-const s301 = (body) => scanGlue(`${HEAD}${body}`, ["maze"]).diagnostics.filter((d) => d.code === "S301").map((d) => [d.code, /** @type {any} */ (d).line]);
+const s301 = (body) => scanHandleTests(`\n\n${body}`, "workbench.js").map((d) => [d.code, d.loc.start.line]);
 
 test("S301 for a param handle tested, as for a port's", () => {
   assert.deepEqual(s301("if (level.param.depth) { c.show(level); }"), [["S301", 3]]);
@@ -68,7 +67,7 @@ test("S301 for a handle in a switch, an in or instanceof, a sequence, or inside 
 });
 
 test("a logical's right operand is the result, not a tested value: only a logical in a test position tests it", () => {
-  // `flag && level.out.picked` selects a handle at build time, which is correct glue (the handle is the value of the
+  // `flag && level.out.picked` selects a handle at build time, which is correct (the handle is the value of the
   // expression, never tested); its left operand is always tested.
   const fine = [
     "const h = flag && level.out.picked;",
@@ -98,16 +97,19 @@ test("S301 is reported once, at the handle chain's own line", () => {
   assert.deepEqual(s301("\nconst x = level.frame.cell ===\n  level.frame.px;\n"), [["S301", 4]]);
 });
 
-test("S301 carries file, line, message and fix", () => {
-  const d = scanGlue(`${HEAD}\nif (level.out.picked) {}\n`, ["maze"], "glue.js").diagnostics[0];
-  assert.deepEqual([d.code, d.severity, d.file, /** @type {any} */ (d).line], ["S301", "error", "glue.js", 4]);
+test("S301 carries file, line, message and tip, and a member handle is one", () => {
+  const d = scanHandleTests("\n\n\nif (level.out.picked) {}\n", "w.js")[0];
+  assert.deepEqual([d.code, d.severity, d.file, d.loc.start.line], ["S301", "error", "w.js", 4]);
   assert.match(d.message, /level\.out\.picked is tested or compared at build time; a handle is not a value/);
-  assert.match(d.fix, /\.wire or \.frame/);
+  assert.match(d.tip, /where a handle goes/);
+  for (const text of ["if (r.out.send.low.ring) {}", "const x = a.out.send.feet.stomp.up === 1;", "r.in.cue.kick ? 1 : 2;"]) {
+    assert.deepEqual(s301(text), [["S301", 3]], text);
+  }
 });
 
-test("ordinary glue passes: handles as arguments, ordinary tests, other members named in/out", () => {
+test("an ordinary file passes: handles as arguments, ordinary tests, other members named in/out", () => {
   const ok = [
-    "const c = compose('x').part(level).wire(level.out.picked, fx.in.burst).frame(level.frame.cell, fx.frame.px, 'fit');",
+    "const c = workbench('x').part(level).wire(level.out.picked, fx.in.burst).edge(level.frame.cell, fx.frame.px, 'fit');",
     "const w = true; if (w) { c.show(level); }",
     "const x = w ? level : fx;",
     "const y = a === null || b !== undefined;",
@@ -118,11 +120,4 @@ test("ordinary glue passes: handles as arguments, ordinary tests, other members 
     "const v = `${level.out}` ? 1 : 2;",
   ];
   for (const f of ok) assert.deepEqual(s301(`\n${f}\n`), [], f);
-  assert.deepEqual(scanGlue(`${HEAD}\nconst c = compose('x').wire(level.out.picked, fx.in.burst);\n`, ["maze"]).diagnostics, []);
-});
-
-test("S301 and K007 both report; a glue that does not parse reports only K007", () => {
-  const both = scanGlue('import fs from "node:fs";\nif (a.out.b) {}\n', ["maze"]).diagnostics.map((d) => [d.code, /** @type {any} */ (d).line]);
-  assert.deepEqual(both, [["K007", 1], ["S301", 2]]);
-  assert.deepEqual(scanGlue("if (a.out.b) {", ["maze"]).diagnostics.map((d) => d.code), ["K007"]);
 });

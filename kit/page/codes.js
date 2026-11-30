@@ -1,6 +1,6 @@
 // kit/page's codes. Retired numbers are never reused: 9 went with declared Controls (2026-11-27: names bind, so no
 // Control is ambiguous), and 1, 2, 3 and 10 with the page's canvas (2026-11-29: the page draws nothing, so it has no
-// draw-time check, no empty canvas, no image to decode and no canvas to size). H… is a page diagnostic, something the page cannot show as the composition asks, reported for
+// draw-time check, no empty canvas, no image to decode and no canvas to size). H… is a page diagnostic, something the page cannot show as the workbench asks, reported for
 // the host to show and never dropped silently. H is reserved for the kit (kit/define's RESERVED_LETTERS).
 
 /** Each code and what it means. */

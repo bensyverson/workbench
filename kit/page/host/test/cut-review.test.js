@@ -2,7 +2,7 @@
 // The review of the canvas cut (commit aaa2f8e, leaf E2Ro1W): probes of what the cut kept, on behaviors whose only
 // tests went with the canvas tests, and of what it left unsaid. The first holds kept behavior; the skipped one is a
 // finding's red probe. On examples/lens (one package, no founding example). A third probe, a session over a
-// composition that stacked two parts' pictures in one part, went when kit/compose stopped building that part (leaf
+// composition that stacked two parts' pictures in one part, went when the kit stopped building that part (leaf
 // 62chBm); kit/run refuses such a record now (N007).
 import { test } from "node:test";
 import assert from "node:assert/strict";

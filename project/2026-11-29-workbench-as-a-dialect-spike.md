@@ -16,6 +16,8 @@ node scripts/workbench-dialect-spike/probes/nesting.js      # part 2
 
 All run in Node on main at `e0d0753`; the last two end with `all assertions held`. `npm test` (3,719 pass) and `npm run typecheck` pass with the folder present. No browser was used.
 
+> **Deleted 2026-11-30 (leaf `im0eJC`):** the kit's own workbench language (`kit/workbench`) replaces the spike, and `scripts/workbench-dialect-spike` is removed. It is at commit `03a9097`, where the commands this document gives still name its files; links to the folder no longer resolve.
+
 > **Changed 2026-11-29 (leaf `wPQDbH`):** the folder now holds the one-file form (the last section of this document). `probes/nesting.js` and the file-per-part ports were deleted with the form they depended on; they are at commit `753d6c3`, where the three commands above reproduce parts 1 and 2 as written. Today `run.js` shows the one-file form and `probes/api-limits.js` has three more cases (7 to 9).
 
 ## Part 1: the glue written as a Dialect

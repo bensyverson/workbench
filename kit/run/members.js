@@ -65,7 +65,7 @@ export function unbackedProblem(part, dialect, o) {
   return {
     ...portData("out", o), code: "N019",
     message: `part '${part}' (${dialect}): out.${o.name} names ${input}, and no part of the run has that input, so a record pushed into the member is not checked against its seam, nor filled with its defaults`,
-    fix: `compose the Program named '${to.part}' as a part and wire the member to it; a holder played alone has no such part, so check these records by playing the composing file that has both`,
+    fix: `hand the Program named '${to.part}' to .part in a workbench and wire the member to it; a holder played alone has no such part, so check these records by playing the workbench file that has both`,
   };
 }
 

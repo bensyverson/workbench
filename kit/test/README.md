@@ -1,6 +1,6 @@
 # kit/test
 
-Tests that hold across the whole kit rather than one module: `browser-safe.test.js` (code in `kit/` outside `test/` and `prerelease/` imports no Node built-in, no bare specifier and no dynamic import, because it also runs in the page), `layering.test.js` (which module may import which), and `verify-lowering.js`, which `npm test` preloads to turn on `switches.verify` ([kit/lower](../lower/README.md)).
+Tests that hold across the whole kit rather than one module: `browser-safe.test.js` (code in `kit/` outside `test/` and `prerelease/` imports no Node built-in, no bare specifier and no dynamic import, because it also runs in the page), `layering.test.js` (which module may import which), `retired-words.test.js` (no message or label of the kit says "glue" or calls the retired composing function), and `verify-lowering.js`, which `npm test` preloads to turn on `switches.verify` ([kit/lower](../lower/README.md)).
 
 ## Traps
 

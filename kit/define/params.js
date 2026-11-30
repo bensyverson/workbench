@@ -383,7 +383,7 @@ function runOnce(programFn, options, plan, root, strict) {
     if (whose && unknown !== undefined) throw new TypeError(`run({ values }): the Program declares no param '${unknown}'.${didYouMean(unknown, [...declared.keys()])} (Its code stopped at ${diagnostics.map((d) => d.code).join(", ")} before declaring any more: ${diagnostics[0]?.message})`, { cause });
     return { record: null, diagnostics, programs: {} };
   };
-  // with no args, none are in force: a run inside a glue's build does not take the glue's
+  // with no args, none are in force: a run inside another's build does not take its
   const overrides = args && Object.keys(args).length ? overridesOf(args, plan) : null;
   try {
     out = withOverrides(overrides, () => programFn(paramsProxy(ctx)));

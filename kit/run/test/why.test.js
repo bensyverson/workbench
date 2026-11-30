@@ -23,7 +23,7 @@ test("run.why(part) is the text of that part's builds, from the run's own events
   const text = run.why("level");
   assert.equal(text.split("\n")[0], "why level: 1 rebuild in the run log; level@2 now");
   assert.match(text, /\nbuild level@2 after instant T=1\/6 \(0\.167 s\), at T=1\/5 \(0\.2 s\) \(before the next instant\)\n/);
-  assert.match(text, /because: +glue edit of level\.grid/);
+  assert.match(text, /because: +workbench file edit of level\.grid/);
   assert.match(text, /inputs: +since the run started: T=0 s level pad right; /);
   assert.doesNotMatch(text, /build fx/);
 });

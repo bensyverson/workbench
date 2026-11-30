@@ -14,9 +14,9 @@
   ],
   "files": {
     "badge-label.js": "sha256-/mANwYjhZ7S30n0BHjzBpq6fdrCoPSTvyv4Cdl+GBeY=",
-    "badge.dialect.js": "sha256-Lgb2CEMXoffYhJ4k4ITE8Lf5DzukVWszrLImYM8a9NU=",
+    "badge.dialect.js": "sha256-Qx2AnDBo1RKeKDa7Nr4Z2G4qHvlwAkW7VFFBVxd7fmI=",
     "badge.grammar.js": "sha256-ITRBTdnobximoAfW8dYIa2K6lIhUCMTXYcqQAi2z4jE=",
     "badge.runtime.js": "sha256-iduR1v0XiyhcbFZmd53RGHVcERJGbhEZnNmnWxOqsTs=",
-    "badge.ui.js": "sha256-UC6sM48X+qAV9DdLf/x3nfgMiMR4wK12KSSuvyL1kRI="
+    "badge.ui.js": "sha256-VHsVALANNNlutHztIZCosVdCPG1zC3pn1SxkZwyaxhI="
   }
 }

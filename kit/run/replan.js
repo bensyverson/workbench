@@ -1,7 +1,7 @@
 // The run's frame plan (kit/workbench README, "Edges"; Ben's ruling,
 // 2026-11-27). Each wire's conversions start as the composed record planned them; after a rebuild that changes a
 // part's record, kit/workbench's replan plans them again from the composed record's `frames`, with each Dialect's
-// edges(record) and each "fit" or anchored edge computed for the records now in force. A trial plan is made before the
+// edges(record) and each "fit", "stretch" or anchored edge computed for the records now in force. A trial plan is made before the
 // rebuild commits, so one that fails fails the rebuild; one that succeeds applies to every run wire at once. An Event record already queued was converted when it crossed (delivery.js), so it keeps its conversion.
 // The plan is a function of the records in force, so a checkpoint keeps it and a rewind restores it.
 

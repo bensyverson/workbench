@@ -2,7 +2,7 @@
 // the call's Ref id (kit/define's README, "Ref ids": `<tag>.<slot>`, `#<n>` unless the slot is once), `:<i>` and a path
 // (`.key`, `[i]`). `siteOf(record, target)` finds a target's call in a built record, with where the builder made it
 // and the argument's Grammar bounds; `overrideCall` puts a value in at one call as the builder makes it, for
-// `run(fn, { args })` and a glue's `callGlue(…, { args })`. Every call has an id and a site, a call of literals alone
+// `run(fn, { args })`. Every call has an id and a site, a call of literals alone
 // included: the record keeps each call's place (record.js's LOCS) and lowering numbers every call (lower.js's
 // instancesOf), so nothing here needs a lambda.
 
@@ -24,7 +24,7 @@ export const GRAMMARS = new WeakMap();
 export const REPLACED = new WeakMap();
 /**
  * The records built together with each record, one for each Program its file made: a composition's parts and the
- * Programs they hold (kit/compose sets it), or a file's returned Program and the ones it holds (`run`). A helper that
+ * Programs they hold, or a file's returned Program and the ones it holds (`run`). A helper that
  * makes two of them makes both's calls at one place, so siteOf counts the calls at a place across all of them.
  * @type {WeakMap<object, object[]>}
  */
@@ -282,7 +282,7 @@ function put(v, path, value) {
  */
 
 /**
- * The overrides of one build (`run(fn, { args })`, `callGlue(…, { args })`), in force while the Program's code runs.
+ * The overrides of one build (`run(fn, { args })`), in force while the Program's code runs.
  * @typedef {{ wanted: Wanted[], plan: Plan | null, programs: Map<object, Met> }} Overrides
  */
 
@@ -302,7 +302,7 @@ export function overridesOf(args, plan = null) {
 }
 
 /**
- * Runs a Program's (or a glue's) code with these overrides in force, or with none (null): every builder call it makes
+ * Runs a Program file's code with these overrides in force, or with none (null): every builder call it makes
  * meets them (overrideCall). What was in force before is put back after, so a build inside another does not see its overrides.
  * @template R @param {Overrides | null} overrides @param {() => R} fn @returns {R}
  */
@@ -396,7 +396,7 @@ function putGiven(v, path, value) {
  * set instead when an override met another call than the one the built Program gives its address (an instance made
  * later took the tag): the caller builds again with `overridesOf(args, plan)`, which places each override by the
  * order of the calls. A second build that still disagrees is refused: its code did not make the same calls twice.
- * @param {Overrides} overrides @param {any[]} programs  the Programs (grammar.js) the build keeps: run's one, a glue's parts
+ * @param {Overrides} overrides @param {any[]} programs  the Programs (grammar.js) the build keeps: run's one
  * @returns {{ missing: string[], plan: Plan | null, shared: Array<{ address: string, names: string[] }> }}  `shared`: each address that calls of several of the Programs took, with those Programs' names; `<name>/<address>` names one of them
  */
 export function settleOverrides(overrides, programs) {

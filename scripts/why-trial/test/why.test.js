@@ -63,7 +63,7 @@ test("the no-op: rebuilt, nothing changed, revision kept, and no consumer sees a
   const e = paramBuild({ trigger: { kind: "glue", call: null }, changed: false, key: { before: KEY_B, after: KEY_B }, revision: { before: 3, after: 3 }, record: [], kernels: { changed: [], added: [], removed: [], unchanged: ["cave.shade"] } });
   const text = formatBuild(e, { log: LOG });
   assert.match(text.split("\n")[0], /^build cave@3 after .*: rebuilt, nothing changed; revision kept$/);
-  assert.match(text, /because: +glue edit \(the call was not recorded\)/);
+  assert.match(text, /because: +workbench file edit \(the call was not recorded\)/);
   assert.match(text, /key: +sha256-uYokOU… unchanged/);
   assert.match(text, /consumers: +game\.in\.start, game\.in\.exit keep reading cave@3 \(no new revision\)/);
 });
@@ -82,7 +82,7 @@ test("package and kit triggers name the keys and the files", () => {
   const kit = formatBuild(paramBuild({ trigger: { kind: "kit", from: "0.4.0", to: "0.5.0" } }), {});
   assert.match(kit, /because: +kit upgraded 0\.4\.0 → 0\.5\.0/);
   const glue = formatBuild(paramBuild({ trigger: { kind: "glue", call: "cave.grid" } }), {});
-  assert.match(glue, /because: +glue edit of cave\.grid/);
+  assert.match(glue, /because: +workbench file edit of cave\.grid/);
 });
 
 test("the first boundary has no instant before it", () => {

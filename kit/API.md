@@ -233,7 +233,7 @@ A **view** is a picture of one part that your package declares: the one way a pa
 - **`render`: a pure function that returns markup** (SVG or HTML). The kit's own element puts the markup on the page, keeps it current, applies the frame rule and turns the gestures the markup declares into events. Because it is a function from data to text, the kit runs it for you: when the workbench loads, and after every interaction of a generated fuzz run. **Use this first, for SVG and static markup: a grid of notes, a page of boxes, a cross-section, a chart, a plugin face.** ([view/README.md](view/README.md) has the markup rules.)
 - **A custom element**, the escape hatch, for what markup cannot say: Canvas, WebGL, state of the view's own, a list that changes in its middle under a focused input ([below](#a-custom-element-the-escape-hatch)). Nothing runs it but a browser.
 
-**What a package shows, and what crosses a wire.** What crosses a wire between packages is data, never a picture: a list of boxes, outlines, a prescription, a point (Seams). The package that wants to show it draws it in its own view, from an input it declares. Several packages' pictures become one in the glue, which stacks their views with `stack(…)` ([compose/README.md](compose/README.md#layout-views-in-tabs-splits-and-stacks)); a package never draws another's.
+**What a package shows, and what crosses a wire.** What crosses a wire between packages is data, never a picture: a list of boxes, outlines, a prescription, a point (Seams). The package that wants to show it draws it in its own view, from an input it declares. Several packages' pictures become one in the workbench file, which stacks their views (`.show({ stack: [<part1>.view.<view>, <part2>.view.<view>] })`; [workbench/README.md](workbench/README.md#the-page-tree)); a package never draws another's.
 
 ```js
 import { defineUI, tabs, split, stack } from "kit/define";
@@ -318,7 +318,7 @@ Declare `element: "<package>-<tag>"` (a custom element under the package's prefi
 
 **A `wb-control` preview reaches the Event input**, as a commit does: both are logged as the Control's input and go over the wire that carries the Control, and the record does not say which phase sent it. So a drag that sends previews plays while the pointer is down, and a bound input's last value is sent twice (its last preview, then its commit). Both count toward the Control's `perFrame` ([define/README.md](define/README.md#defineui), "The kinds"). What waits for the commit is the write-back of a Control with `to`. A Control with no input of its name (it must have `to`) reaches no input: its preview previews its target.
 
-**Which Controls a view reaches.** Only its own part's: `control` is a name the part's UI declares under `controls`, as it is declared there. A Control with `to` or `each` is the part's own, so two parts of one package each have theirs and a view reaches only its part's. Any other Control is shared by name, and a view reaches it only when the glue wires it to the view's part (`.wire(page.out.<control>, <part>.in.<input>)`). Anything else is refused with `N013`, which names the view's part and what its UI declares: a name the UI does not declare, a shared Control no wire carries to the part, another part's Control by its page name (`"<part>.<control>"`).
+**Which Controls a view reaches.** Only its own part's: `control` is a name the part's UI declares under `controls`, as it is declared there. A Control with `to` or `each` is the part's own, so two parts of one package each have theirs and a view reaches only its part's. Any other Control is shared by name, and a view reaches it only when the workbench file wires it to the view's part (`.wire(page.out.<control>, <part>.in.<input>)`). Anything else is refused with `N013`, which names the view's part and what its UI declares: a name the UI does not declare, a shared Control no wire carries to the part, another part's Control by its page name (`"<part>.<control>"`).
 
 **A record is checked, never clamped.** A `number` Control's `value` must be inside its declared `min` and `max` (the ends included), and a `text` Control's `value` at most `max` characters, counted in code points (256 when it declares no `max`). A record outside is refused with `N012` and nothing is logged, so clamp in the element before sending. (A Grip is different: the host computes its value and clamps it.)
 
@@ -340,7 +340,7 @@ A frame point's percent is `(<x> - <min-x>) / <width> * 100` (and the same down)
 
 **The host sizes a view.** Make the element fill its place (`display: block; width: 100%; height: 100%`) and set no `aspect-ratio` and no pixel size on it. The place of a view with a frame has the shape of the frame's extent, as large as fits the view's cell of the layout. A view with no frame has its whole cell, whose width and height are both set, so a panel of a fixed shape can fit itself with `max-width: 100%; max-height: 100%`; what is taller or wider than the cell scrolls in it, with nothing to declare. The cell's scroll position stays across snapshots, and so does that of a scrolling element of the view's own for as long as the element is kept (a `render` view: [view/README.md](view/README.md#the-update-in-place)). What scrolls in the cell scrolls whole: a header or a side column that must stay in sight needs the view's own scrolling element or CSS. A view with a frame that is taller than its cell is fitted whole, and so shrinks, unless it declares `fit: "width"`: its place is then the cell's whole width at the extent's shape, and the cell scrolls down (a tall page). No `fit` makes a framed view scroll sideways. `fit` takes `"cell"` (the default) or `"width"`; anything else is `U021`.
 
-**`layout`.** `tabs(<view>, …)`, `split("row" | "column", [<fraction>, …], <view>, …)` (one relative size per item) and `stack(<view>, <view>, …)` (one box, the first view at the bottom, every view with a frame), over your views' names and the generated views' names (`GENERATED_VIEWS`: `editor`, `diagnostics`, `controls`, `params`, `readouts`, `traces`, `state`, `text`). With views and no layout, the views are shown in tabs. A malformed one is `U022`. A glue places views of several parts with the same three, by handle ([compose/README.md](compose/README.md#layout-views-in-tabs-splits-and-stacks)).
+**`layout`.** `tabs(<view>, …)`, `split("row" | "column", [<fraction>, …], <view>, …)` (one relative size per item) and `stack(<view>, <view>, …)` (one box, the first view at the bottom, every view with a frame), over your views' names and the generated views' names (`GENERATED_VIEWS`: `editor`, `diagnostics`, `controls`, `params`, `readouts`, `traces`, `state`, `text`). With views and no layout, the views are shown in tabs. A malformed one is `U022`. A workbench file places views of several parts with a tree of its own, by handle ([workbench/README.md](workbench/README.md#the-page-tree)).
 
 **`hits`: what a stacked view takes of the pointer.** `"marked"`, what a view has when it says nothing: only its marked elements (a Grip, a Control, a native control or link) take the pointer, and elsewhere it reaches the view beneath. `"all"`: the view takes every hit in its box; write it when a click anywhere on your view means something. `"none"`: it takes no hit, its marked elements included. Anything else is `U021`. The declaration is checked and kept; the page does not act on it yet.
 
@@ -394,26 +394,46 @@ ports: {
 - **Pairing.** A port's local type must have its seam's structure: a `point2@<frame>` output's state is a `vector(2, "f64")`, a record a `struct` with the same fields (D027). An output lambda may build a point or vector as an array literal of exactly its dims. A `point1` pairs with a plain `f64`. An input's point or vector reads as your one `vector` type of its dims; with several, say which with `type: "<vec>"` on an input a lambda reads: a value input, or an Event input with a `record`. An Event input with no `record` takes no `type` (D024).
 - **A default for an Event input's field.** Write `<field>: <type> = <value>` in the input's record (a number, `true` or `false`, a `'string'`, or a list such as `[0, 1]` for a vector) when a producer may not have the field. A wire from a producer whose record lacks it fills your default into every record, already in your frame; a producer that has the field gives its own value. A field with no default must come from the producer (S202). Only a top-level field of an Event input's record takes a default; one elsewhere, or one that does not fit its type, is D028.
 - **Triggers.** A Grammar names an input with `ref("in")`, checked by name (B003, with a did-you-mean); `ref("in", { kind: "event" })` takes only Event inputs, `{ kind: "value" }` only value inputs.
-- **Handles.** Every builder has read-only `.out.<port>`, `.in.<port>`, `.frame.<frame>` and `.param.<param>` (a param the Program declares), which a composer passes to kit/compose ([compose/README.md](compose/README.md)). So no slot or child construct may be named `out`, `in` or `frame` (D031). A param slot named `param` stays callable: `.param("<param>", { value: <value> })` declares one, and `.param.<param>` names it.
+- **Handles.** Every builder has read-only `.out.<port>`, `.in.<port>`, `.frame.<frame>` and `.param.<param>` (a param the Program declares), which a workbench file passes to its calls ([workbench/README.md](workbench/README.md)). So no slot or child construct may be named `out`, `in` or `frame` (D031). A param slot named `param` stays callable: `.param("<param>", { value: <value> })` declares one, and `.param.<param>` names it.
 - An output lambda's result, `extent(record)` and `edges(record)` are checked when an example lowers (D027, D030), at your `defineDialect` line.
 - **A picture is not a port.** A port carries data: a list of boxes, outlines, a prescription, a point. The package that shows it draws it in its own view (Views, above).
 - **Data files.** A package file whose name does not end in `.js` is data, never imported. Name each one your Dialect reads, by its path in the package, in `files: { <name>: { kind: "<text | json | csv>", path: "<path>", note: "<what it holds>" } }` (D034). List each in the manifest's `files` (`scripts/pkg/hash.js` does). The loader checks each file is there and decodes as its kind (K017, K018): [package/README.md](package/README.md) ▸ Data files.
-- **Composing** packages is a glue program's job, with `kit/compose`: read [compose/README.md](compose/README.md) when you wire parts, relate frames, rename record fields or break a cycle. A workbench with nothing to animate (every part's runtime steps on demand) says so with `.clock("none")`: its run then steps only when an input arrives. Without the call the run is driven by display frames (`.clock("display")`); any other value is S122, and `"none"` beside a part that ticks is S123. A wire's options, each optional and all data: `.wire(<part>.out.<port>, <part>.in.<port>, { rename: { <producerField>: "<consumerField>" }, set: { <consumerField>: <value> }, delay: true, overflow: "keepLast" })`. `set` gives a field the producer does not send (S207, S208). A wire into a param, `.wire(<part>.out.<port>, <part>.param.<param>)`, takes no options: the run sets the param from a value output between instants, and the part rebuilds when its build-time code reads it. To show several packages' pictures as one, stack their views: `.show(stack(<part>.view.<view>, <part>.view.<view>))`, bottom first (Views, above). Each view declares the frame it draws in, so relate the other views' frames to the bottom one's with `.frame`: `.frame(<a>, <b>, { scale, offset })` maps a point `p` in `a` to `p × scale + offset` in `b`, and a picture of text wants scale 1, since a conversion never scales glyphs. To place a picture without computing the offset, anchor it: `.frame(<a>, <b>, { scale: 1, anchor: [<x anchor>, <y anchor>] })`, each `<anchor>` `"min"`, `"center"` or `"max"` (one for every axis, or one per axis), puts that point of `a`'s extent on the same point of `b`'s; in a view's frame `extent.min` is the top left, so `"min"` on y is the top. `anchor: { from: <anchor>, to: <anchor> }` puts `a`'s `from` point on `b`'s `to` point, each an `<anchor>` or an array of one per axis, and an `offset` beside an anchor nudges it, positive toward `max`. The kit computes the edge from the two extents, again whenever a rebuild changes one.
+- **Putting packages together** is a workbench file's job: read [workbench/README.md](workbench/README.md) when you wire parts, relate frames, rename record fields, stack views or break a cycle. It is one Program file in the kit's own language:
+
+  ```js
+  import { workbench, page } from "kit/workbench";
+  import { <builder1> } from "<package1>";
+  import { <builder2> } from "<package2>";
+
+  export default ($) => {
+    const <part1> = <builder1>("<part1>").<…>;
+    const <part2> = <builder2>("<part2>").<…>;
+    return workbench("<name>")
+      .part(<part1>).part(<part2>)
+      .edge(<part1>.frame.<frame1>, <part2>.frame.<frame2>, { scale: <n>, offset: [<x>, <y>] })
+      .wire(<part1>.out.<output>, <part2>.in.<input>)
+      .wire(page.out.<control>, <part1>.in.<control>)
+      .show(<part2>);
+  };
+  ```
+
+  A wire is checked field by field against both seams. Its options, each optional and all data: `{ rename: { <producerField>: "<consumerField>" }, set: { <consumerField>: <value> }, delay: true, overflow: "<keepLast | keepFirst>" }`. A wire into a param, `.wire(<part1>.out.<output>, <part2>.param.<param>)`, takes none: the run sets the param between instants. `.edge` relates your frames (also an anchor, or one word for a whole extent: `"fit"` keeps the first's aspect, one scale, centered; `"stretch"` takes a scale per axis, so it covers the whole of the second's), `.clock("none")` says nothing animates, and `.show` takes what the page shows.
 
 ## Wiring and running a port family's members
 
-A family (Seams, "Port families") does nothing until a composing file wires its members (kit/compose; [compose/README.md](compose/README.md), "Port families"). Holding a Program wires nothing, and naming an input sends nothing:
+A family (Seams, "Port families") does nothing until a workbench file wires its members ([workbench/README.md](workbench/README.md#port-families)). Holding a Program wires nothing, and naming an input sends nothing:
 
 ```js
-return compose("<name>")
+return workbench("<name>")
   .part(<part>).part(<holder>)                                        // every Program a member names is a part
   .wire(<holder>.out.<port2>.<part>.<input>, <part>.in.<input>)        // a `to` member, to the input it names or any other that fits
   .wire(<part>.out.<port>, <holder>.in.<port4>.<name1>)               // into a member of an input family
   .wireEach(<holder>.out.<port2>, { <wire options> })                 // each remaining member of a `to` family, to the input it names
-  .leave(<holder>.out.<port2>.<part>.<input2>);                       // a member that goes nowhere, on purpose
+  .leave(<holder>.out.<port2>.<part>.<input2>)                        // a member that goes nowhere, on purpose
+  .show(<holder>);
 ```
 
-A member takes the checks any port takes (a required input member no wire feeds is S113). `.wireEach` skips a member that a `.wire` starts from or a `.leave` names, and the order of the three calls does not matter. A `to` member that no line covers is a warning (S126): the composition still runs, and nothing is delivered from that member.
+A member takes the checks any port takes (a required input member no wire feeds is S113). `.wireEach` skips a member that a `.wire` starts from or a `.leave` names, and the order of the three calls does not matter. A `to` member that no line covers is a warning (S126): the workbench still runs, and nothing is delivered from that member.
 
 In the runtime, a family is grouped by member ([run/README.md](run/README.md), "Port families"):
 
@@ -458,8 +478,8 @@ export const <runtime> = defineRuntime(<builder>, {
 - **`step` returns the next state** and keeps no other memory: no module-level variables, no `Math.random` (use `ctx.rng`), no clock. The state must fit your Dialect's `state`, with the fields the Program declares (N002). A field the Program does not declare in the extensible struct is N003, in any run. A development run also freezes the state and runs each step twice to check (N003). Read a Program's declarations from `record` (`record.<decls>`) to carry its fields from step to step.
 - **`ctx.inputs`** holds each value input converted into your frames, and each Event input's records since your last step, in order. Each record carries `<record>.$T`, the instant in seconds its producer sent it at: read-only, and not among its keys. `ctx.globals` is what your lambdas' globals read: set an Event record's name, `ctx.globals.<name> = <record>`, before calling a lambda that reads it, and `ctx.globals.<name> = null` before calling one of those slots without a record (a spawn by rate, say). A lambda in a slot listed in `record.slots` reads the name as possibly null, so it checks first, `if (<name> != null) { … <name>.<field> … }` or `if (<name> == null) return;`; an unchecked read is L008.
 - **`ctx.kernels`** holds each lambda by its id: `<instance>.<slot>`, with `#<n>` unless the slot is `once` (`<n>` counts the calls of that slot, from 0). That id is the stable one. A call whose slot declares a name (`.<slot>("<name>", …)`) is also there as `kernels["<instance>.<slot>.<name>"]`, the same function. The part's own lambdas are there by slot name alone too (`kernels.<slot>`). `Object.keys(ctx.kernels)` lists the ids only.
-- **Every Event port needs its max** in `events` (D033). The composition sizes each queue from the maxes and the clocks, and refuses a reliable wire that could overflow (S116).
-- **A Control is an Event input.** A person plays a part through the Controls its UI declares, each named by the Event input it plays (`defineUI`, Controls): a buttons Control sends a record each time a button's held state changes, a `triggers` Control one per note on and off, a number one per change. There is no other way in, so keep the last record in your state to know what is held now. A glue wires one as `.wire(page.out.<control>, <part>.in.<control>)`, and the same wire into each of two parts from one package gives each its own keyed Control (or one with `to`), which the page names `<part>.<control>`; played alone, the page wires each Control to the input of its name. A runtime reads the package's data files as `ctx.files.<name>`.
+- **Every Event port needs its max** in `events` (D033). The workbench's check sizes each queue from the maxes and the clocks, and refuses a reliable wire that could overflow (S116).
+- **A Control is an Event input.** A person plays a part through the Controls its UI declares, each named by the Event input it plays (`defineUI`, Controls): a buttons Control sends a record each time a button's held state changes, a `triggers` Control one per note on and off, a number one per change. There is no other way in, so keep the last record in your state to know what is held now. A workbench file wires one as `.wire(page.out.<control>, <part>.in.<control>)`, and the same wire into each of two parts from one package gives each its own keyed Control (or one with `to`), which the page names `<part>.<control>`; played alone, the page wires each Control to the input of its name. A runtime reads the package's data files as `ctx.files.<name>`.
 - **Testing it** (optional: [package/README.md](package/README.md) ▸ Tests). A test is data in your manifest, not code: the kit runs one example alone, sends your records, and checks what you expect.
 
   ```json
@@ -487,19 +507,19 @@ node <kit>/scripts/wb/wb.js show <target> [--json]
 node <kit>/scripts/wb/wb.js help <topic or CODE>
 ```
 
-`<target>` is a composing file `<glue>.js` (its packages in folders beside it), a package folder `<package>`, or one of its examples `<package>/<example file>`.
+`<target>` is a workbench file `<workbench>.js` (its packages in folders beside it), a package folder `<package>`, or one of its examples `<package>/<example file>`.
 
-- `check` loads it, builds each package's examples and refusals, runs its tests, then plays the composing file and each example (a fault can show only in a play), with no inputs and no browser. Exit 0: clean; 1: a finding, a target that does not build included. Its last row says what was not run. A package with no runtime is built and not played.
-- `show` prints what there is by the address a composing file and `--state` and `--tap` take: each part's ports with their seams (`<part>.out.<output>`, `<part>.in.<input>`; a family member `<part>.out.<family>.<member>`), `<part>.param.<param>`, views, Controls and wires with their conversions. For a package folder: its ports, Controls, views, examples and tests.
+- `check` loads it, builds each package's examples and refusals, runs its tests, then plays the workbench file and each example (a fault can show only in a play), with no inputs and no browser. Exit 0: clean; 1: a finding, a target that does not build included. Its last row says what was not run. A package with no runtime is built and not played.
+- `show` prints what there is by the address a workbench file and `--state` and `--tap` take: each part's ports with their seams (`<part>.out.<output>`, `<part>.in.<input>`; a family member `<part>.out.<family>.<member>`), `<part>.param.<param>`, views, Controls and wires with their conversions. For a package folder: its ports, Controls, views, examples and tests.
 - `help <CODE>` says what a diagnostic's code means.
 
-## Playing a composition: `wb run`
+## Playing a workbench: `wb run`
 
 ```sh
-node <kit>/scripts/wb/wb.js run <glue>.js [--for <seconds>] [--seed <n>] [--state[=<part>]] [--tap <part>.out.<output>] [--at <T>] [--json]
+node <kit>/scripts/wb/wb.js run <workbench>.js [--for <seconds>] [--seed <n>] [--state[=<part>]] [--tap <part>.out.<output>] [--at <T>] [--json]
 ```
 
-Run it from any folder; `<kit>` is the kit's folder. `<glue>.js` is a composing file, with each package it imports in a folder beside it named as it is imported. It loads and composes them as the page does (only the files each manifest lists), plays 4 seconds of workbench time (or `--for <seconds>`) with no inputs and no browser, and writes nothing. A test (above) plays one example alone, so this is the check of what happens between packages. The rows, in order:
+Run it from any folder; `<kit>` is the kit's folder. `<workbench>.js` is a workbench file, with each package it imports in a folder beside it named as it is imported. It loads and builds them as the page does (only the files each manifest lists), plays 4 seconds of workbench time (or `--for <seconds>`) with no inputs and no browser, and writes nothing. A test (above) plays one example alone, so this is the check of what happens between packages. The rows, in order:
 
 ```
 <package>/<file>:<line>: <code> <part> at T=<time>: <message>
@@ -510,7 +530,7 @@ not run   <part2>.view.<view>   custom element: only a browser runs it
 played <seconds> s, seed <n>, no inputs: <count> error, <count2> view not run
 ```
 
-A diagnostic about a family member names it, `<part>.<side>.<port>.<member>` (`<side>` is `out` or `in`), in the place of `<part>` above; a warning's row says `warning`; a place is left out where there is none. `--json` prints one line instead: `{"ok":true,"result":<report>,"warnings":[]}`, the report holding `diagnostics` (each with `code`, `severity`, `message`, and `fix`, `file`, `line`, `part`, `port`, `member`, `T` where it has them), `parts`, `views` and `played`; when the composition does not build or the run takes too long, `ok` is false with an `error`. Exit 0: played with no error; 1: an error was found; 2: bad invocation; 3: gave up after `--wall-guard <seconds>`; 4: the file cannot be read or does not build; 5: `wb` itself failed. Custom element views are not run, so what only they do wrong is not found here.
+A diagnostic about a family member names it, `<part>.<side>.<port>.<member>` (`<side>` is `out` or `in`), in the place of `<part>` above; a warning's row says `warning`; a place is left out where there is none. `--json` prints one line instead: `{"ok":true,"result":<report>,"warnings":[]}`, the report holding `diagnostics` (each with `code`, `severity`, `message`, and `fix`, `file`, `line`, `part`, `port`, `member`, `T` where it has them), `parts`, `views` and `played`; when the workbench does not build or the run takes too long, `ok` is false with an `error`. Exit 0: played with no error; 1: an error was found; 2: bad invocation; 3: gave up after `--wall-guard <seconds>`; 4: the file cannot be read or does not build; 5: `wb` itself failed. Custom element views are not run, so what only they do wrong is not found here.
 
 **To see what the run did** (a clean play does not show that anything arrived or was computed), ask for it. The rows come after the parts and before the last row:
 

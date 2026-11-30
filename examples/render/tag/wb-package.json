@@ -14,9 +14,9 @@
   ],
   "files": {
     "tag-plate.js": "sha256-+yqog+mlQh7OMwlkho/f796ZYhUBhTAWQ+TKpIKprM0=",
-    "tag.dialect.js": "sha256-a1w10mMgaw2aIPSJ8lcOfdqWvc3M96yMLFDzdj408bA=",
+    "tag.dialect.js": "sha256-FFLqdq3AxeXisYpJWKMBh2GSdN/cXqRBPj7kun4ek8M=",
     "tag.grammar.js": "sha256-5Nxvwk7FtrChRud7oROnmAOeYJtty+QssEjmCfEnI3s=",
     "tag.runtime.js": "sha256-01lAFE1L5opoYWIyWjQTzDnRcVGf8Xcl557SoRyZ4ow=",
-    "tag.ui.js": "sha256-LwbUesoG9VkoEy/omA78z5fgMs98EnoyBhvU0ZRhkww="
+    "tag.ui.js": "sha256-MLLeDH8giJxeTHmAbfINXRLN7QlWI3uyVCtpTrRs65g="
   }
 }

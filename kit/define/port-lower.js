@@ -137,7 +137,7 @@ function frameFacts(dialect, record, push) {
 }
 
 /**
- * A part's frames for one record, as kit/compose's replan and stackPlan take them: each frame's dims, its extent for
+ * A part's frames for one record, as kit/workbench's replan and stackPlan take them: each frame's dims, its extent for
  * this record and the Dialect's own edges. What does not check (D030) is left out; lowering the record says why.
  * @param {any} dialect  the kit's Dialect @param {Record<string, any>} record
  * @returns {{ frames: Record<string, { dims: number }>, extents: Record<string, Box>, edges: Array<{ from: string, to: string, edge: Edge }> }}

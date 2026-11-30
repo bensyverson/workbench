@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { run, defineUI } from "../../define/index.js";
 import { page, composedOf, isWorkbench, presetOf, formatDiagnostic } from "../index.js";
+import * as language from "../index.js";
 import { codes, here, tiny, port, out, event, workbench } from "./helpers.js";
 
 test("a workbench is told by its Dialect: another language's record that holds Programs is none", () => {
@@ -63,4 +64,12 @@ test("what the check says of a preset is placed at the example's opening", () =>
 
 test("presetOf takes a Program's builder chain", () => {
   assert.throws(() => presetOf(page), TypeError);
+});
+
+test("what a workbench file and a host import: workbench and page are the only builders, and nothing stacks pictures", () => {
+  assert.deepEqual(Object.keys(language).sort(), [
+    "ANCHORS", "CATCH_UP", "CLOCKS", "CLOCK_DEFAULT", "MIN_FRAME", "NOMINAL_FRAME", "PAGE", "WORKBENCH", "WORKBENCH_CODES",
+    "catchUpOf", "composedOf", "formatDiagnostic", "isPagePart", "isWorkbench", "page", "pageRuntimeFor", "planOf", "presetOf",
+    "queueProblems", "reachOf", "replan", "stackPlan", "stepsIn", "viewAddress", "workbench",
+  ]);
 });

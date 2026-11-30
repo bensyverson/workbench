@@ -44,7 +44,7 @@ const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
  */
 export async function sweepRuns({ composed, runtimes, packages, part, spec, compiled, build, signal, onProgress, budgetMs = BUDGET_MS, yieldFn = nextTask }) {
   const cp = composed.parts.find((/** @type {any} */ p) => p.name === part);
-  if (!cp) return { points: [], error: `the composition has no part '${part}'` };
+  if (!cp) return { points: [], error: `the workbench has no part '${part}'` };
   const decl = cp.record.params?.[spec.param];
   if (!decl) return { points: [], error: `part '${part}' has no param '${spec.param}' to sweep` };
   const atBuild = needsRebuild(cp.record, [spec.param]);

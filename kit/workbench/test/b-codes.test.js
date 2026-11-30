@@ -1,5 +1,5 @@
 // @ts-nocheck: handles and builder chains are generated, which TypeScript cannot see.
-// What the language's shapes and handles refuse, where kit/compose had an S code for it (S101, S103, S104, most of
+// What the language's shapes and handles refuse, where a retired S code once stood (S101, S103, S104, most of
 // S102, S111 for a part's member, most of S122): the B code, at the author's line, with a fix in this language's words.
 // And a workbench file through kit/define's run.
 import { test, after } from "node:test";
@@ -189,7 +189,7 @@ test("a held Program's override reaches the composed record, which a host rebuil
 test("while a part is broken no check of the workbench runs: its wires are judged once the parts build", () => {
   const broken = B("b").param("gain", { value: Number.NaN }), a = A("a"), spare = B("c");
   const ds = check(workbench("t").part(a).part(broken).part(spare).wire(a.out.o, broken.in.i).wire(a.out.o, spare.in.i).wire(a.out.o, spare.in.i).show(a));
-  assert.deepEqual(codes(ds), ["B004"], "kit/compose would also say S112 of the sound parts' wires");
+  assert.deepEqual(codes(ds), ["B004"], "no S112 of the sound parts' wires either: no check of the workbench runs");
 });
 
 after(spokenInItsOwnWords);

@@ -1,9 +1,9 @@
 // The handles every generated builder has (the seams draft's "Handles"): `.out.<port>`, `.in.<port>`,
 // `.frame.<name>`, `.param.<name>` (a declared param, the target of a param wire) and `.view.<view>` (a view the
-// package's UI declares, for a glue's layout: the view contract), read-only, on any builder of a Program's chain. A handle names a port or a frame of one part
-// for kit/compose's `.wire` and `.frame`; it is not a value. Reading one as a number or a string (arithmetic, a
-// comparison, a template) records where on its Program, which kit/compose reports as S301. A handle tested as a
-// condition cannot be caught this way (an object is always truthy); kit/compose's scanGlue finds it in the glue's text.
+// package's UI declares, for a workbench's page tree: the view contract), read-only, on any builder of a Program's chain. A handle names a port or a frame of one part
+// for a workbench's `.wire` and `.edge`; it is not a value. Reading one as a number or a string (arithmetic, a
+// comparison, a template) records where on its Program, which is reported as S301. A handle tested as a
+// condition cannot be caught this way (an object is always truthy); handle-reads.js's scan finds it in the file's text.
 // The handles live here, inside kit/define, so a builder diagnostic still points at the author's line (site.js
 // skips this folder's frames); a wrapper around the builder would move every one into the wrapper's file.
 
@@ -23,7 +23,7 @@ export const SIDES = Object.freeze(/** @type {const} */ (["out", "in", "frame", 
  * A member of a port family carries `member`; a family itself `family`. Kit code reads these through `handleInfo`,
  * since every other name read from a family is one of its members.
  * A port's carries its seam type's text, a frame's its dims, a param's the seam its declaration's value gives (when it
- * has one: `paramSeam`); `known` is false for a name the part lacks, which kit/compose reports (S111) with what the
+ * has one: `paramSeam`); `known` is false for a name the part lacks, which the workbench's check or a holder's handle shape reports with what the
  * part does have.
  * @typedef {{ readonly program: object, readonly part: string, readonly dialect: string, readonly side: "out" | "in" | "frame" | "param" | "view", readonly name: string, readonly known: boolean, readonly seam?: string, readonly dims?: number, readonly label?: string, readonly frame?: string | null, readonly member?: string, readonly family?: true }} Handle
  */
@@ -159,14 +159,14 @@ function makeHandle(program, part, dialect, side, name, known, seam, dims, view,
     get(t, prop, receiver) {
       if (typeof prop === "symbol" || prop in t || OPTIONAL.has(prop)) return Reflect.get(t, prop, receiver);
       const { file, loc } = callSite();
-      throw Object.assign(new Error(`${text}.${prop} is read at build time; a handle is not a value: it only names a port, a frame or a param, for .wire and .frame (S301 at ${file}:${loc.start.line})`), { code: "S301", file, loc });
+      throw Object.assign(new Error(`${text}.${prop} is read at build time; a handle is not a value: it only names a port, a frame or a param, for .wire and .edge (S301 at ${file}:${loc.start.line})`), { code: "S301", file, loc });
     },
   });
 }
 
 /**
  * One side of a Program: a read-only object of its handles. Its own keys are the names the Dialect declares
- * (so Object.keys lists them); any other name gives a handle with `known: false`, for kit/compose to report.
+ * (so Object.keys lists them); any other name gives a handle with `known: false`, for whoever takes it to report.
  * @param {object} program @param {"out" | "in" | "frame"} side @param {Seams} seams @param {string} part @param {string} dialect
  * @returns {object}
  */
@@ -224,7 +224,7 @@ const viewHandles = new WeakMap();
 
 /**
  * A Program's view side: `<part>.view.<view>` for any name, each `known: false`, since the views are the package's
- * UI's, which a builder does not hold: kit/compose judges the name against the UI when a layout places it (S111). With
+ * UI's, which a builder does not hold: whoever places it judges the name against the UI. With
  * `method` (the Grammar has a slot or a child construct named `view`), the side is that method too: calling it is the
  * Grammar's, and every name answers as a view handle.
  * @param {object} program @param {string} part @param {string} dialect @param {Function} [method]

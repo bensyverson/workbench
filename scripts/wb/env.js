@@ -1,5 +1,5 @@
-// Node's side of the loader (kit/page/host/load.js's LoadEnv): kit/define and kit/compose by file URL, and a
-// package's or a glue's modules from `data:` URLs.
+// Node's side of the loader (kit/page/host/load.js's LoadEnv): kit/define and kit/workbench by file URL, and a
+// package's or a workbench file's modules from `data:` URLs.
 
 const kit = (/** @type {string} */ path) => new URL(`../../kit/${path}`, import.meta.url).href;
 

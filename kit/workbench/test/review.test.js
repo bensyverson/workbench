@@ -1,6 +1,6 @@
 // @ts-nocheck: handles and builder chains are generated, which TypeScript cannot see.
-// Where kit/workbench answered differently from kit/compose for the same parts and wires, and what passed for a
-// workbench that is none.
+// What a review of kit/workbench found: where it said less than it should, and what passed for a workbench that
+// is none.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defineGrammar, name } from "../../define/index.js";
@@ -32,7 +32,8 @@ test("another Grammar over the workbench's Dialect makes no workbench", () => {
   assert.throws(() => composedOf(record), /workbench\(…\) Program/);
 });
 
-// Not fixed (uuskMX A): `page.out.<control>` is plain data, so no read of it as a value is seen. kit/compose says S301.
+// Not fixed (uuskMX A): `page.out.<control>` is plain data, not a handle, so no read of it as a value is seen and
+// no S301 is said. Whether the page word should record its reads is an open design choice.
 test.skip("a page Control read as a value in the file's code is S301", () => {
   const G = tiny("knob", { in: {} });
   const text = `${page.out.volume}`;

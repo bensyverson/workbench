@@ -1,4 +1,4 @@
-// Loads a target as the page loads it (kit/page/host's loadWorkbench): a glue and the package folders it imports.
+// Loads a target as the page loads it (kit/page/host's loadWorkbench): a workbench file and the package folders it imports.
 
 import { loadWorkbench, loadPackagesOnly, hostDiagnostic } from "../page/host/load.js";
 import { importedPackages } from "../page/host/sources.js";
@@ -6,7 +6,7 @@ import { importedPackages } from "../page/host/sources.js";
 /** @typedef {import("../page/host/load.js").LoadEnv} LoadEnv */
 
 /**
- * What `open` takes: the glue's text and the name diagnostics give it, each package's files by the name the glue
+ * What `open` takes: the workbench file's text and the name diagnostics give it, each package's files by the name the glue
  * imports (the files its manifest lists, as the page fetches them), and, when a package's files are to be named
  * otherwise than by that name, its folder. `problems`: what the face could not read, listed as the page lists it.
  * @typedef {{ glue: { path: string, text: string }, packages: Record<string, Record<string, string | Uint8Array>>, roots?: Record<string, string>, problems?: import("../page/host/load.js").HostDiagnostic[] }} Source
@@ -15,7 +15,7 @@ import { importedPackages } from "../page/host/sources.js";
 /** @typedef {{ target: string, roots: Record<string, string>, loaded: import("../page/host/load.js").Loaded }} Opened */
 
 /**
- * The package folders beside a glue that it needs: each bare name it imports, once. `kit/…`, a path and a glue that
+ * The package folders beside a workbench file that it needs: each bare name it imports, once. `kit/…`, a path and a file that
  * does not parse name none; loading reports them.
  * @param {string} glueText @returns {string[]}
  */
@@ -29,10 +29,10 @@ export async function open(source, env) {
   /** @type {import("../page/host/load.js").Loaded} */
   let loaded;
   if (missing.length) {
-    // the glue is not run: its import of a missing package would only say the same again, less plainly
+    // the file is not run: its import of a missing package would only say the same again, less plainly
     loaded = await loadPackagesOnly(source.packages, env);
     for (const name of missing) {
-      loaded.diagnostics.push(hostDiagnostic("glue", { code: "LOAD", severity: "error", message: `the glue imports "${name}", and there is no package folder ${name} beside it`, fix: `put the package's folder, with its wb-package.json, beside the glue as ${name}/` }));
+      loaded.diagnostics.push(hostDiagnostic("glue", { code: "LOAD", severity: "error", message: `the workbench file imports "${name}", and there is no package folder ${name} beside it`, fix: `put the package's folder, with its wb-package.json, beside the workbench file as ${name}/` }));
     }
   } else loaded = await loadWorkbench({ packages: source.packages, glue: source.glue }, env);
   loaded.diagnostics.unshift(...(source.problems ?? []));

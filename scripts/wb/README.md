@@ -7,9 +7,9 @@ Shows, checks and plays a workbench in a terminal, with no browser. A thin face 
 ```sh
 node scripts/wb/wb.js                     # the primer
 node scripts/wb/wb.js run --help          # flags, rows, exit codes
-node scripts/wb/wb.js run <glue>.js       # play 4 s; the glue's packages are the folders beside it that it imports
+node scripts/wb/wb.js run <workbench>.js  # play 4 s; the file's packages are the folders beside it that it imports
 node scripts/wb/wb.js show <target>       # parts, ports, wires, params, Controls and views, by address
-node scripts/wb/wb.js check <target>      # load, compose, examples, refusals, tests, then play
+node scripts/wb/wb.js check <target>      # load, build, examples, refusals, tests, then play
 node scripts/wb/wb.js help <CODE>         # what a diagnostic's code means; also a verb or a topic
 ```
 
@@ -30,7 +30,7 @@ played 4 s, seed 0, no inputs: 1 error, 3 views not run
 `run` takes `--for <seconds>`, `--seed <n>`, `--json` and `--wall-guard <seconds>` (default 60), and, to show what the run did:
 
 ```
-$ node scripts/wb/wb.js run <glue>.js --state[=<part>] --tap <part>.out.<output> --at <T>
+$ node scripts/wb/wb.js run <workbench>.js --state[=<part>] --tap <part>.out.<output> --at <T>
 …
 read      at T=<T>: every instant at or before it
 <part>.<field>  <value>
@@ -40,7 +40,7 @@ tap       <part>.out.<output>: <count> records by T=<T>
 <part>.out.<output>  T=<T2>  <record>
 ```
 
-A `<target>` is a `<glue>.js`, a package folder or `<package>/<example file>`; `run` takes only the first.
+A `<target>` is a `<workbench>.js`, a package folder or `<package>/<example file>`; `run` takes only the first.
 
 ```
 $ node scripts/wb/wb.js check <package>
@@ -51,17 +51,17 @@ played    <package>/<example>: 4 s, seed 0, no inputs
 checked <package>: <count> error; no input was sent
 ```
 
-`check` exits 1 for any finding, a target that does not build included; `show` exits 4 for one that does not build, after printing what loaded. A package with no runtime is built and not played (`no runtime: not played`); a composing file with a part of one builds with a `LOAD` warning and is not played either (`not played <file>: package <package> has no runtime`; `run` exits 4), and one that only imports it plays. `check` takes `--for`, `--seed`, `--json` and `--wall-guard`; `show` takes `--json` and `--wall-guard`. No other verb is built yet. Exit codes of `run`: 0 played with no error; 1 an error was found; 2 bad invocation, or a part or output there is not; 3 the wall guard fired; 4 the glue cannot be read or does not build; 5 `wb` itself failed.
+`check` exits 1 for any finding, a target that does not build included; `show` exits 4 for one that does not build, after printing what loaded. A package with no runtime is built and not played (`no runtime: not played`); a workbench file with a part of one builds with a `LOAD` warning and is not played either (`not played <file>: package <package> has no runtime`; `run` exits 4), and one that only imports it plays. `check` takes `--for`, `--seed`, `--json` and `--wall-guard`; `show` takes `--json` and `--wall-guard`. No other verb is built yet. Exit codes of `run`: 0 played with no error; 1 an error was found; 2 bad invocation, or a part or output there is not; 3 the wall guard fired; 4 the file cannot be read or does not build; 5 `wb` itself failed.
 
 | File | Holds |
 |---|---|
 | `wb.js` | prints and exits; runs the play on a thread it can end |
 | `args.js`, `help.js` | argv; the primer and each verb's help |
-| `worker.js` | reads the target (a glue and its packages, or a package folder whole), calls kit/wb |
+| `worker.js` | reads the target (a workbench file and its packages, or a package folder whole), calls kit/wb |
 | `env.js` | Node's loader env: `data:` URL modules |
 | `package-files.js` | a package folder read as the page fetches it: the manifest and the files it lists |
 
-A listed file that is a link is read where [the dev server](../serve/README.md) would serve it: its file is in the kit's repository, for a glue in it, or else under the glue's folder. A link that leaves that, like a file that is not there, is `LOAD could not fetch <package>/<path>` beside `K004`.
+A listed file that is a link is read where [the dev server](../serve/README.md) would serve it: its file is in the kit's repository, for a workbench file in it, or else under that file's folder. A link that leaves that, like a file that is not there, is `LOAD could not fetch <package>/<path>` beside `K004`.
 
 Tests: `test/listed-files.test.js` covers what is read; `test/wb.test.js` drives the binary on copies of a step sequencer playing a synth voice (`test/fixture.js`); `test/state.test.js` does the same for what a run did, also on a holder with a `to` family (`test/family-fixture.js`); `test/check.test.js` drives `check`, `show` and `help`; `prerelease/hang.prerelease.js` covers a package that never returns.
 

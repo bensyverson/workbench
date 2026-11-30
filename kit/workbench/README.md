@@ -1,6 +1,6 @@
 # kit/workbench: the workbench language
 
-A workbench runs Programs of several packages together. It is one Program file in the kit's own language: a Dialect with no lambdas (data only) and a Grammar whose root check is the analysis. The check reads each held Program, plans every wire as data, and keeps the composed record beside the record it builds. It runs nothing: [kit/run](../run/README.md) runs the composed record. Design: [the workbench Dialect draft](../../project/2026-11-29-workbench-dialect-draft.md). The page and `wb` load it ([kit/page/host](../page/host/README.md), "Loading"); [kit/compose](../compose/README.md) is not yet deleted. No Node built-ins.
+A workbench runs Programs of several packages together. It is one Program file in the kit's own language: a Dialect with no lambdas (data only) and a Grammar whose root check is the analysis. The check reads each held Program, plans every wire as data, and keeps the composed record beside the record it builds. It runs nothing: [kit/run](../run/README.md) runs the composed record. Design: [the workbench Dialect draft](../../project/2026-11-29-workbench-dialect-draft.md). The page and `wb` load it ([kit/page/host](../page/host/README.md), "Loading"); what the check keeps, and what a run does with it, is [record.md](record.md). No Node built-ins.
 
 Words in angle brackets are yours to choose.
 
@@ -172,7 +172,7 @@ It serves a label over a chart (the label has no marked element, so the chart's 
 
 **What a part's package told the kit** is read from what its modules registered: `defineUI` (views, Controls, layout), `defineRuntime` (clock and per-step maxes) and `loadPackage` (its version, which the composed record and a side print). Nothing is passed to the build.
 
-**The composed record** is `{ name, clock, viewControls, parts: [{ name, dialect, version?, record, controls? }], wires: [{ from, to, fromMember?, toMember?, convert, rename, delay, overflow?, dropped, fill?, set?, delivery? }], frames: [{ from, to, line, given, edge }], show, layout? }`. It is the record kit/compose made for the same composition ([its README](../compose/README.md) says each field; `test/same-record.test.js` holds the two together).
+**The composed record**, each of its fields, and the rules a run follows are in [record.md](record.md).
 
 **Queues.** Each reliable Event wire's bound is the producer's per-step max times the most producer steps one consumer step can see (S116; [queues.js](queues.js)). The check uses the default catch-up cap of 1/15 s.
 
@@ -214,7 +214,7 @@ It serves a label over a chart (the label has no marked element, so the chart's 
 | S301 | a handle read as a value (kit/define's) |
 | S405 | a view placed twice; a part with no views inside a tree; a stacked view with no frame, or one that is not 2-D |
 
-S101, S103 and S104 are retired with kit/compose's calls, and their numbers are not used again.
+S101, S103 and S104 are retired, and their numbers are not used again.
 
 ## Traps
 

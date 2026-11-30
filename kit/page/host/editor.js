@@ -1,5 +1,5 @@
 // The editor stage's model (project/2026-11-27-controls-draft.md, requirements 8 and 9; the generated view `editor`):
-// the Program's text (the glue, or a preset's example) and its history (kit/page's createHistory). A release (a Grip,
+// the Program's text (the workbench file, or a preset's example) and its history (kit/page's createHistory). A release (a Grip,
 // a Control with `to`, a custom element's commit), an action's edits and an applied edit are each one step: written
 // with kit/page's writeBack, then built and put in force by the host's rebuild. A refused write is a listed diagnostic,
 // never silent, and keeps nothing: H011 (the argument is not a literal), H012 (the text changed since the record was
@@ -147,7 +147,7 @@ const ofRenderCheck = (d) => /^W\d/.test(d.code);
 /**
  * A load's diagnostics once a new text of it is in force in place: its own, with the render check's replaced by the
  * new text's. The check reads the records (a param's declared range decides what a bound input may send), which the
- * text changed, while the packages' and the glue's other diagnostics are the load's still (`reloadText` builds on the
+ * text changed, while the packages' and the workbench file's other diagnostics are the load's still (`reloadText` builds on the
  * packages already loaded and lists none of theirs again).
  * @template {{ code: string }} D
  * @param {{ diagnostics: D[] }} loaded @param {{ diagnostics: D[] }} next @returns {D[]}

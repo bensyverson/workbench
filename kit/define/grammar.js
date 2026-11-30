@@ -710,8 +710,8 @@ class Program {
 
   /**
    * S301 for this Program's own handles read as a value, where it holds Programs. Its holder says them for a held
-   * one (held.js), and `.check()`, `.build()` and `run` for the Program itself; `analyze` does not, since kit/compose
-   * reads a part's own.
+   * one (held.js), and `.check()`, `.build()` and `run` for the Program itself; `analyze` does not, since a
+   * holder reads a held Program's own.
    */
   ownReads() { return this.held.size ? readDiagnostics(this) : []; }
 
@@ -942,7 +942,7 @@ class Program {
           if (!method) return paramSideOf(program, part, program.g.dialect.name);
           if (program.paramSlot() === "param") return paramSideOf(program, part, program.g.dialect.name, method);
         }
-        // `.view.<view>` names a view of the package's UI for a glue's layout; a Grammar's own `view` method answers them
+        // `.view.<view>` names a view of the package's UI for a workbench's page tree; a Grammar's own `view` method answers them
         // too, and where it has none, calling `.view(…)` is the refusal any missing method gets
         if (prop === "view" && !Object.hasOwn(inst.construct.rejected, prop)) return viewSideOf(program, instanceName(/** @type {Instance} */ (program.root)), program.g.dialect.name, method ?? (() => noMethod("view")), program.g.lower);
         if (method) return method;

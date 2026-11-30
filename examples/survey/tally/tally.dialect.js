@@ -1,7 +1,7 @@
 import { defineDialect, exact } from "kit/define";
 
 // A tally (a stacked-views example, not a founding one): it counts the finds it is told of and adds up their points,
-// and shows how many are left, a number another package sends it. Its frame is a plate measured in cells, so a glue
+// and shows how many are left, a number another package sends it. Its frame is a plate measured in cells, so a workbench
 // places its view over another package's by a frame edge. Its picture is a view (tally.ui.js); nothing here draws.
 
 export const tallyDialect = defineDialect({

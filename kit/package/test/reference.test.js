@@ -15,7 +15,7 @@ test("a package's reference prints its outputs, inputs and frames", () => {
   assert.match(maze, /^- `picked`: `Event<\{ at: point2@cell \}>`: a coin the player picked up during this tick, at its cell; empty most ticks\. Its runtime pushes the records each step\.$/m);
   assert.match(maze, /^- `score`: `f64`: coins picked up so far\.$/m);
   assert.match(maze, /^## Frames$/m);
-  assert.match(maze, /^- `cell`: 2 dims, with an extent \("fit" can use it\): grid cells; x right, y down; \(0, 0\) is the center of the top-left cell\.$/m);
+  assert.match(maze, /^- `cell`: 2 dims, with an extent \("fit" and "stretch" can use it\): grid cells; x right, y down; \(0, 0\) is the center of the top-left cell\.$/m);
   assert.doesNotMatch(maze, /^## Inputs$/m);
 
   const d = particlesDecl();

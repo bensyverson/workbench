@@ -1,4 +1,4 @@
-// Keys and revisions (the build record draft, ruled 2026-11-26). Identity is the part's name in the glue; a
+// Keys and revisions (the build record draft, ruled 2026-11-26). Identity is the part's name in the workbench; a
 // revision numbers one run's builds of a part and bumps only when its content key changes; the content key is what
 // a cache would reuse a result by.
 
@@ -35,7 +35,7 @@ const typeText = (v) => (Array.isArray(v) ? "array" : v === null ? "null" : type
 /**
  * A built record as its content key sees it: without its `reads`, and each param declaration under `params` with
  * its `value` replaced by the value's type (`valueType`). The reads say where build-time code read a param (a file
- * and line, which move when the glue's lines do), and what each read produced is already in the record; a value only
+ * and line, which move when the file's lines do), and what each read produced is already in the record; a value only
  * Kernels read reaches them through `$` each step, never compiled in (ruled 2026-11-26, leaf x3iG6D). A
  * declaration's type comes only from its value, and a Dialect may compile it in (a uniform's type), so the type
  * stays; so do the declaration's other fields.

@@ -117,7 +117,7 @@ export function createRunApi({ s, at, parts, byName, composed, clockSource, head
      * @param {string} [part] @param {number | Q | string} [since]
      */
     why(part, since) {
-      if (part !== undefined && !byName.has(part)) throw new Error(`run.why: the composition has no part '${part}': the parts are ${parts.map((x) => x.name).join(", ")}`);
+      if (part !== undefined && !byName.has(part)) throw new Error(`run.why: the workbench has no part '${part}': the parts are ${parts.map((x) => x.name).join(", ")}`);
       return buildWhy(builds, run.log, { part, since: since === undefined ? undefined : qText(toQ(since)) });
     },
     /** The next instant a part is due at, not run; null when none is. */

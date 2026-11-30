@@ -7,6 +7,9 @@ import { isModulePath, resolveRelative } from "./paths.js";
 
 export const KIT_SPECIFIER = "kit/define";
 
+/** Specifiers the kit no longer has, each with what to write instead: the fix of an import that names one. */
+const RETIRED = new Map([["kit/compose", 'kit/compose is retired: a workbench file writes import { workbench, page } from "kit/workbench"']]);
+
 const FIX_STATIC = `import the module statically, with a relative path or "${KIT_SPECIFIER}"`;
 
 /**
@@ -16,7 +19,7 @@ const FIX_STATIC = `import the module statically, with a relative path or "${KIT
  * @param {string} path  the module's path in the package
  * @param {string} text
  * @param {Iterable<string>} files  the package's file paths, for the existence check
- * @param {{ bare?: string[], who?: string }} [options]  for a module that is not a package's (a glue program):
+ * @param {{ bare?: string[], who?: string }} [options]  for a module that is not a package's (a workbench file):
  *   `bare`, the specifiers it may import by name instead of "kit/define" and relative paths; `who`, how the refusal names it
  * @returns {{ imports: import("./package.js").ModuleImport[], diagnostics: import("./package.js").PackageDiagnostic[] }}
  */
@@ -53,7 +56,7 @@ export function scanImports(path, text, files, options = {}) {
       /** @type {string | null} */
       let resolved = null;
       if (why === null) resolved = bare || specifier === KIT_SPECIFIER ? specifier : /** @type {string} */ (resolveRelative(path, specifier));
-      else diagnostics.push(diag("K007", `${path} imports ${JSON.stringify(specifier)}, which ${why}; ${allowed}`, bare ? "remove the import, or import a package by its name" : `remove the import, or import a file of the package by a relative path ("./x.js")`, path, line));
+      else diagnostics.push(diag("K007", `${path} imports ${JSON.stringify(specifier)}, which ${why}; ${allowed}`, RETIRED.get(specifier) ?? (bare ? "remove the import, or import a package by its name" : `remove the import, or import a file of the package by a relative path ("./x.js")`), path, line));
       imports.push({ specifier, resolved, line, start: source.start + 1, end: source.end - 1 });
     }
   });

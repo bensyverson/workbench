@@ -113,3 +113,12 @@ test("a relative import must name a file ending in .js, exactly", () => {
 test("a specifier with a trailing slash or an empty part is K007, even when it would name a file", () => {
   for (const s of ["./lib/b.js/", "./lib//b.js", ".//a.js", "./lib/"]) assert.deepEqual(codes("a.js", `import "${s}";`), ["K007"], s);
 });
+
+test("an import of the retired kit/compose is refused with a tip that names kit/workbench, in a workbench file and in a package", () => {
+  for (const options of [{ bare: ["kit/workbench", "maze"], who: "a workbench file" }, {}]) {
+    const [d] = scanImports("workbench.js", 'import { compose } from "kit/compose";', [], options).diagnostics;
+    assert.equal(d.code, "K007");
+    assert.match(d.fix, /import \{ workbench, page \} from "kit\/workbench"/);
+    assert.match(d.fix, /retired/);
+  }
+});

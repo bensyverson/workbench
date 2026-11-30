@@ -1,8 +1,8 @@
 // A layout: where views go, as a tree of three shapes over view names (project/2026-11-29-view-contract-draft.md,
 // "Layout"). `tabs(...)` shows one of its items at a time, `split(direction, fractions, ...)` puts them side by side,
 // `stack(...)` puts views in one box, the first at the bottom. A leaf is a view: in a package's UI its own view's name
-// or a generated view's; in a glue a part's `.view.<view>` handle or a generated view's name. The constructors only
-// record; `layoutProblems` judges the shape, and its caller judges each leaf (defineUI: U022; kit/compose: S405).
+// or a generated view's; in a workbench file a part's `.view.<view>` handle or a generated view's name. The constructors only
+// record; `layoutProblems` judges the shape, and its caller judges each leaf (defineUI: U022; kit/workbench: S405).
 
 import { isHandle, handleText } from "../handles.js";
 

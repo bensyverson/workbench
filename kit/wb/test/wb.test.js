@@ -132,7 +132,7 @@ test("an imported package with no folder is a diagnostic naming it", async () =>
   const source = await duo();
   const r = await play(await open({ glue: source.glue, packages: { voice: source.packages.voice } }, ENV), {}, ENV);
   assert.equal(exitOf(r), 4);
-  assert.match(format(r), /^LOAD the glue imports "keys", and there is no package folder keys beside it$/m);
+  assert.match(format(r), /^LOAD the workbench file imports "keys", and there is no package folder keys beside it$/m);
 });
 
 test("a message holds no module URL", async () => {

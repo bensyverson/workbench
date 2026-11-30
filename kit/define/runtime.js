@@ -81,7 +81,7 @@ export function defineRuntime(grammar, decl) {
           events[side][n] = m;
         }
         for (const n of eventPorts) {
-          if (!Object.hasOwn(given, n)) add(["events", side, n], `Event ${what} '${n}' needs its max per step: ${side === "out" ? "how many records one step may push" : "how many records one step may take"}; the composition sizes its queues from it`, `events: { ${side}: { ${n}: 8 } }`);
+          if (!Object.hasOwn(given, n)) add(["events", side, n], `Event ${what} '${n}' needs its max per step: ${side === "out" ? "how many records one step may push" : "how many records one step may take"}; a workbench's check sizes its queues from it`, `events: { ${side}: { ${n}: 8 } }`);
         }
       }
     }

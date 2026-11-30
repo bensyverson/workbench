@@ -1,12 +1,12 @@
 // Frames and edges (the draft's "Frames"): an edge is a diagonal affine map { scale, offset } per axis, a value in
 // `from` becoming value * scale + offset in `to`. The graph holds the frames of every part of a composition and
-// the edges between them (a Dialect's own, from edges(record), and the glue's .frame calls); a path composes
+// the edges between them (a Dialect's own, from edges(record), and the workbench's .edge calls); a path composes
 // edges, running any of them backward, and a second path between two frames must agree with the first.
 
 /** @typedef {{ scale: number[], offset: number[] }} Edge */
 /**
- * One edge in the graph and who gave it: "glue" for a .frame call, else the part whose Dialect's edges() did. `note`
- * says where a derived edge's numbers came from (a "fit" or anchored glue edge: kit/compose's edges.js).
+ * One edge in the graph and who gave it: "workbench" for an .edge call, else the part whose Dialect's edges() did. `note`
+ * says where a derived edge's numbers came from (a "fit", "stretch" or anchored `.edge`: kit/workbench's edges.js).
  */
 /** @typedef {{ from: string, to: string, edge: Edge, by: string, glue?: boolean, line?: number, note?: string }} GraphEdge */
 /** A path: its composed edge and the steps, each an edge as given and whether it was run backward. */

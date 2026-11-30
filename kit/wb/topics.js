@@ -18,10 +18,10 @@ const TABLES = [
 
 export const TOPICS = Object.freeze({
   targets: `A target is what a verb reads:
-  <glue>.js                 a composing file, with each package it imports in a folder beside it
+  <workbench>.js            a workbench file, with each package it imports in a folder beside it
   <package>                 a package folder (it holds wb-package.json)
   <package>/<example file>  one of the examples the package's manifest lists
-check and show take any of the three; run takes a <glue>.js.
+check and show take any of the three; run takes a <workbench>.js.
 `,
   "exit-codes": `0  clean
 1  a finding: an error was found

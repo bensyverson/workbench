@@ -1,5 +1,12 @@
 # Why-text trial
 
+> **Frozen 2026-11-30** (leaf `im0eJC`): `kit/compose` is deleted, and the scenario (`scenario/glue.js`) is a `compose()` glue, which the packet gave a blind agent. The trial has run. Its records are untouched.
+>
+> - **Last commit at which its tests passed:** `03a9097`. To run it again: `git checkout 03a9097`, then `npm test` (or `node --test scripts/why-trial/test/*.test.js`).
+> - **Removed:** `test/scenario.test.js` (3 tests) and `test/wired.test.js` (4), which build the scenario. `test/why.test.js`, the formatter's, stays and runs. `scenario/`, `run-scenario.js`, `verify.js` and `packet.js` are excluded from `npm run typecheck`.
+> - The rest of the folder is left as it was, untested. The text below describes the harness as it was.
+
+
 The dogfood trial of the build record's agent-facing "why" text (leaf `HKNInI`), run before the text is built into
 the kit. The composition trial's double descent is replayed as a real run on kit/compose and kit/run, and a draft
 formatter writes its build events as text. Fresh blind agents get only the bug report, the game's files and that

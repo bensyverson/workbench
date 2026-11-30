@@ -1,5 +1,12 @@
 # Seams relay trial
 
+> **Frozen 2026-11-30** (leaf `im0eJC`): `kit/compose` is deleted, and this harness's subject is its seams: a leg's composer writes a `compose()` glue, which the checker builds. Both relays have run. Its records are untouched.
+>
+> - **Last commit at which its tests passed:** `03a9097`. To run it again: `git checkout 03a9097`, then `npm test` (or `node --test scripts/seams-trial/test/*.test.js`).
+> - **Removed:** all of `test/` (it runs the checker, or builds with `kit/compose`). `checker/` and the scripts import `kit/compose` and are excluded from `npm run typecheck`. `fixtures/` stays: `kit/page/host/test/load.test.js` reads the packages of `fixtures/valid-3`.
+> - The rest of the folder is left as it was, untested. The text below describes the harness as it was.
+
+
 > **Changed 2026-11-29** (leaf `RpiwS4`): `defineUI` refuses `stage`, so the particles package of `fixtures/valid` and `fixtures/valid-2` declares its element as a view (`particles.ui.js`; `particles-field.js` reads `snapshot` and no longer dispatches the old `wb-pick`; both manifests rehashed). The recorded legs in `runs/` are untouched. **Retired:** six tests of `test/real.test.js`, the checks of `r1`, `r2` and `r3`'s `particles` and `compose` legs of 2026-11-25, whose particles UI declares a `stage`; their last passing commit is `bd2a408c7829b031b8e803162d514771a3791839`. The three maze legs are still checked. `real.js` is unchanged, so its `RUNS` still lists all nine.
 
 > **Changed 2026-11-29** (leaf `kdLrFu`): a tile is `{ title, body }`, so the fixtures' UIs lost `place` and `row` (manifests rehashed), and `real.js`'s forced massage also removes a tile's `place`, listed for the three maze legs it checks. The records are untouched.

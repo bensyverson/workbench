@@ -1,5 +1,5 @@
 // kit/seam: the seam types every package's ports are written in, and the frame math a composition converts with.
-// Pure data and functions: no Dialect, no Program. kit/define reads seams at a Dialect's ports; kit/compose
+// Pure data and functions: no Dialect, no Program. kit/define reads seams at a Dialect's ports; kit/workbench
 // compares them across a wire and plans each conversion.
 
 export { valueProblem, fillDefaults } from "./value.js";

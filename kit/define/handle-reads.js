@@ -1,7 +1,7 @@
 // A handle is not a value (handles.js). This says so, as S301: for the reads a Program's handles recorded as its code
 // ran, and for a handle a file's text tests or compares, which no running code can notice (an object is always truthy
-// and never equal to undefined or null, so `if (<part>.out.<port>)` silently takes one side). The meaning and the
-// number are kit/compose's, whose scan of a glue (glue.js) reads the same chains.
+// and never equal to undefined or null, so `if (<part>.out.<port>)` silently takes one side). The number is among the
+// workbench's S codes, and kit/define says it, since any Program file that holds handles may meet it.
 
 import { valueReadsOf } from "./handles.js";
 import { parseModule, walkNodes } from "../parse/module.js";
@@ -40,7 +40,7 @@ function chainText(m) {
  */
 const MOST_PORT_NAMES = 4;
 
-/** A chain ending `.<side>.<name>`, or a longer one through `.out` or `.in` (a family member): its text and node, or null. kit/compose's scan of a glue reads the same chains. @param {any} n @returns {{ text: string, node: any } | null} */
+/** A chain ending `.<side>.<name>`, or a longer one through `.out` or `.in` (a family member): its text and node, or null. @param {any} n @returns {{ text: string, node: any } | null} */
 export function handleChain(n) {
   const node = n?.type === "ChainExpression" ? n.expression : n;
   let at = node;

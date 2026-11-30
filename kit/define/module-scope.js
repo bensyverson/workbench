@@ -1,4 +1,4 @@
-// The module scope of a Program file (an example, a glue): its lambdas read the file's top-level constants and
+// The module scope of a Program file (an example, a workbench file): its lambdas read the file's top-level constants and
 // helpers, and only the module's own code can say what those are. The kit has no module loader, so a host appends an
 // epilogue to the module's text that exports them (`withScope`), imports it its own way, and builds the BuildOptions
 // `.build` takes from that export and the text (`moduleScope`). No Node built-ins: the page host and the define

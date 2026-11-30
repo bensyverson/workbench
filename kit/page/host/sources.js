@@ -17,7 +17,7 @@ import { hostDiagnostic } from "./load.js";
 export const contentOf = (_path, buffer) => new Uint8Array(buffer);
 
 /**
- * A glue file from its bytes, read as kit/package reads a module (`textOf`): bad UTF-8 is a diagnostic.
+ * A workbench file from its bytes, read as kit/package reads a module (`textOf`): bad UTF-8 is a diagnostic.
  * @param {string} path @param {string | Uint8Array} bytes
  * @returns {{ glue: { path: string, text: string } | null, diagnostics: HostDiagnostic[] }}
  */
@@ -28,7 +28,7 @@ export function glueOf(path, bytes) {
 }
 
 /**
- * The workbench the URL asks for: `?workbench=<glue path>&packages=<dir>,<dir>&preset=<package>/<example>`.
+ * The workbench the URL asks for: `?workbench=<file path>&packages=<dir>,<dir>&preset=<package>/<example>`.
  * @param {string} search
  * @returns {{ workbench: string | null, packages: string[], preset: string | null }}
  */
@@ -39,8 +39,8 @@ export function parseQuery(search) {
 }
 
 /**
- * The package names a glue imports (every import that is not `kit/…`), which are folders beside it when the URL
- * lists none. A glue that does not parse names none: loading reports it.
+ * The package names a workbench file imports (every import that is not `kit/…`), which are folders beside it when the URL
+ * lists none. A file that does not parse names none: loading reports it.
  * @param {string} text @returns {string[]}
  */
 export function importedPackages(text) {
@@ -83,7 +83,7 @@ export async function fetchPackage(dir, fetchFn) {
 }
 
 /**
- * Fetches a glue's text. @param {string} url @param {(url: string) => Promise<Response>} fetchFn
+ * Fetches a workbench file's text. @param {string} url @param {(url: string) => Promise<Response>} fetchFn
  * @returns {Promise<{ glue: { path: string, text: string } | null, diagnostics: HostDiagnostic[] }>}
  */
 export async function fetchGlue(url, fetchFn) {
@@ -95,7 +95,7 @@ export async function fetchGlue(url, fetchFn) {
 }
 
 /**
- * An uploaded folder's files grouped into packages (each folder holding a `wb-package.json`) and the glue: the
+ * An uploaded folder's files grouped into packages (each folder holding a `wb-package.json`) and the workbench file: the
  * `.js` files outside every package, `workbench.js` when there are several.
  * @param {{ path: string, content: string | Uint8Array }[]} entries  paths as a folder picker gives them (`root/maze/wb-package.json`)
  * @returns {{ packages: Record<string, Files>, glue: { path: string, text: string } | null, glues: string[], diagnostics: HostDiagnostic[] }}

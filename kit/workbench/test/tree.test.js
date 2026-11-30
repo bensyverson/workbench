@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { run, defineUI, siteOf, stack } from "../../define/index.js";
 import { composedOf, stackPlan } from "../index.js";
 import { codes, check, errors, here, one, tiny, port, out, workbench } from "./helpers.js";
-import { both, split as oldSplit, tabs as oldTabs, stack as oldStack } from "./both.js";
 
 const box = (w, h) => ({ dims: 2, note: "n", extent: () => ({ min: [0, 0], max: [w, h] }) });
 
@@ -29,18 +28,20 @@ const start = (p) => workbench("t").part(p.chart).part(p.label).part(p.head).par
   .edge(p.label.frame.text, p.chart.frame.plot, over).edge(p.head.frame.beats, p.roll.frame.grid, { scale: [1, 48], anchor: "min" });
 const layoutOf = (w) => composedOf(w.build()).composed.layout;
 
-test("a tree of splits, tabs and stacks composes to the layout kit/compose's calls give", () => {
-  const make = () => { const p = parts(); return { parts: [p.chart, p.label, p.head, p.roll], ...p }; };
-  const write = (c, p, way) => {
-    const w = way.edge(way.edge(c, p.label.frame.text, p.chart.frame.plot, over), p.head.frame.beats, p.roll.frame.grid, { scale: [1, 48], anchor: "min" });
-    if (way.old) return w.show(oldSplit("row", [3, 1], oldSplit("column", [1, 1], oldStack(p.chart.view.plot, p.label.view.title), oldStack(p.roll.view.grid, p.head.view.line)), oldTabs(p.chart.view.key, "controls")));
-    return w.show({ dir: "row", items: [
-      { share: 3, cell: { dir: "column", items: [{ share: 1, cell: { stack: [p.chart.view.plot, p.label.view.title] } }, { share: 1, cell: { stack: [p.roll.view.grid, p.head.view.line] } }] } },
-      { share: 1, cell: { tabs: [p.chart.view.key, "controls"] } },
-    ] });
-  };
-  const r = both("t", make, write);
-  assert.equal(r.composed.layout.kind, "split");
+test("a tree of splits, tabs and stacks composes to a layout of the same shape, each leaf placed", () => {
+  const p = parts();
+  const r = composedOf(start(p).show({ dir: "row", items: [
+    { share: 3, cell: { dir: "column", items: [{ share: 1, cell: { stack: [p.chart.view.plot, p.label.view.title] } }, { share: 1, cell: { stack: [p.roll.view.grid, p.head.view.line] } }] } },
+    { share: 1, cell: { tabs: [p.chart.view.key, "controls"] } },
+  ] }).build()).composed;
+  const leaf = (n) => (n.kind === "view" ? `${n.part}.${n.view}${n.from ? ` ${n.from}→${n.to}` : ""}` : n.kind === "generated" ? n.name : { [n.kind]: n.items.map(leaf), ...(n.fractions ? { direction: n.direction, fractions: n.fractions } : {}) });
+  assert.deepEqual(leaf(r.layout), { direction: "row", fractions: [3, 1], split: [
+    { direction: "column", fractions: [1, 1], split: [
+      { stack: ["chart.plot", "label.title label.text→chart.plot"] },
+      { stack: ["roll.grid", "head.line head.beats→roll.grid"] },
+    ] },
+    { tabs: ["chart.key", "controls"] },
+  ] });
 });
 
 test("a part as a leaf is its own layout, in a split or alone", () => {

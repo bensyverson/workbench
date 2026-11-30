@@ -1,7 +1,7 @@
 
 // The why text: a pure formatter from build events and the input log to text an agent reads cold. It says what
 // rebuilt and into which revision, at which instant boundary, triggered by what (a param build-time code read, with
-// the input that set it and where it was read; a package key change; a glue edit; a kit upgrade), what changed (the
+// the input that set it and where it was read; a package key change; a workbench file edit; a kit upgrade), what changed (the
 // content key, the record's fields, each Kernel), and which consumers now see a new revision. A rebuild whose key
 // did not change says so on its first line. No I/O: the text is a function of its arguments, so a replay gives the
 // same text. Format and trial: project/2026-11-26-why-text-trial-findings.md.
@@ -63,7 +63,7 @@ function because(e, o) {
     return reads.length ? [first, `read at build time at ${reads.join(", ")}`] : [first];
   }
   if (t.kind === "package") return [`package changed ${short(t.from)} → ${short(t.to)}${t.files.length ? ` (files: ${t.files.join(", ")})` : ""}`];
-  if (t.kind === "glue") return [t.call ? `glue edit of ${t.call}` : "glue edit (the call was not recorded)"];
+  if (t.kind === "glue") return [t.call ? `workbench file edit of ${t.call}` : "workbench file edit (the call was not recorded)"];
   if (t.kind === "kit") return [`kit upgraded ${t.from} → ${t.to}`];
   return [`${t.kind}`];
 }
