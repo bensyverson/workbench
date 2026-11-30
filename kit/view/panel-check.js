@@ -25,8 +25,8 @@ const LAYOUT_FIX = "export function layout(snapshot, ui) { return ui.col({}, <no
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-/** @param {unknown} e */
-const messageOf = (e) => (e instanceof Error ? e.message : String(e));
+/** A thrown value as text: a package may throw anything, one with no text form too. @param {unknown} e */
+const messageOf = (e) => { try { return e instanceof Error ? String(e.message) : String(e); } catch { return "a value that cannot be written as text"; } };
 /** A value frozen all the way down, as a run's snapshot is. @param {any} v @returns {any} */
 function frozen(v) {
   if (v !== null && typeof v === "object" && !Object.isFrozen(v)) { Object.freeze(v); Object.values(v).forEach(frozen); }
@@ -86,7 +86,11 @@ export function readPreviews(view, exported) {
   const bad = (/** @type {string} */ why) => { diagnostics.push(diagnostic(["W011", "", `${view}'s ${why}`, PREVIEWS_FIX])); };
   if (exported === undefined) return { states, diagnostics };
   if (!isRecord(exported)) { bad("previews is not an object of states by name"); return { states, diagnostics }; }
-  for (const [name, state] of Object.entries(exported)) {
+  /** @type {Array<[string, unknown]>} */
+  let entries;
+  // a state may be a getter, which is the package's code and may throw
+  try { entries = Object.entries(exported); } catch (e) { bad(`previews could not be read: ${messageOf(e)}`); return { states, diagnostics }; }
+  for (const [name, state] of entries) {
     const it = `preview '${name}'`;
     if (!/^[\w-]+$/.test(name)) { bad(`${it} has a name that is not letters, digits, _ and -`); continue; }
     if (!isRecord(state)) { bad(`${it} is not an object`); continue; }

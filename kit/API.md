@@ -319,7 +319,7 @@ export const previews = { <state>: { size: [<width>, <height>], snapshot: <snaps
 
 **The kit runs your panel** where it runs a `render` view: on the run's first frames when the workbench loads, again on an edited text, and through `wb check`'s play; its previews are laid out too. It lists a throw (`W001`), a result that is no node (`W002`), a layout that is not pure (`W006`), no `layout` export (`W008`), previews it cannot read (`W011`), a mistake in the tree (`G001` to `G008`), a send naming what the part does not declare (`W005`) and a send the host refuses (`W009`). A preview's sends are checked by name only, since sample data is not the run's. The generated fuzz run does not drive panels yet.
 
-**Look at it with `wb preview`**, which needs no browser and, for a panel with previews, no run: it prints each box's place and what does not fit (overflow, clipped, empty, squeezed, unmeasured), each with a fix, and exits 1 while there is one.
+**Look at it with `wb preview`**, which needs no browser and, for a panel with previews, no run: it prints each box's place and what does not fit (overflow, clipped, empty, squeezed, unmeasured), each with a fix, and exits 1 while there is one. **A package folder as the target checks no `send`** (there is no part to hold one to): give it a workbench file or an example, or run `wb check`.
 
 ```sh
 node <kit>/scripts/wb/wb.js preview <target> <view> [--state <name>] [--size <w>x<h>] [--png <file>]

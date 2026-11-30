@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { check, formatCheck, checkExit, show, formatShow, helpFor } from "../index.js";
+import { check, formatCheck, checkExit, show, formatShow, helpFor, preview, previewExit } from "../index.js";
 import { ENV } from "../../../scripts/wb/env.js";
 import { surveyWithPanel } from "../../../scripts/wb/test/panel-fixture.js";
 
@@ -38,4 +38,27 @@ test("show names a panel view as a panel", async () => {
 test("help says what a panel's codes mean", () => {
   assert.match(helpFor("G004") ?? "", /color literal[\s\S]*kit\/panel/);
   assert.match(helpFor("w011") ?? "", /previews/);
+});
+
+// sound on the run's first snapshot, which a preview lays out, and wrong on a later one the load check also sees
+const AFTER_FIRST = [
+  ["W001", `ui.text(T > 0 ? state.nothing.x : "a")`],
+  ["W006", `ui.text(T > 0 ? String(Math.random()) : "a")`],
+  ["G004", `ui.text("a", { color: T > 0 ? "#fff" : "ink" })`],
+];
+
+test("preview of a first snapshot keeps what the load found on a later one, and does not exit 0", async () => {
+  for (const [code, body] of AFTER_FIRST) {
+    const previewed = await preview(await surveyWithPanel(`export function layout({ T, state }, ui) { return ${body}; }\n`), { view: "log.view.list" }, ENV);
+    assert.equal(previewed.states[0].clean, true, `${code}: the first snapshot is sound`);
+    assert.deepEqual(previewed.diagnostics.map((d) => d.code), [code]);
+    assert.equal(previewExit(previewed), 1, code);
+  }
+});
+
+test("preview says once what is wrong on the first snapshot itself", async () => {
+  const previewed = await preview(await surveyWithPanel(`export function layout(s, ui) { return ui.text("a", { color: "#fff" }); }\n`), { view: "log.view.list" }, ENV);
+  assert.deepEqual(previewed.diagnostics, []);
+  assert.deepEqual(previewed.states[0].diagnostics.map((d) => d.code), ["G004"]);
+  assert.equal(previewExit(previewed), 1);
 });

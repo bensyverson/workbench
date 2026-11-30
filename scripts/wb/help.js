@@ -129,6 +129,7 @@ Lays out one panel view with no browser. <target> is a <glue>.js, a <package> fo
 <view> is the panel's address, <part>.view.<view>, or its name where only one has it (a package folder: its name).
 Each state the panel's file names in \`export const previews\` is laid out with its sample data and needs no run. A
 panel with no previews is laid out from the run's first snapshot (a <glue>.js or an example).
+Sends are checked for a <glue>.js or an example, as the load checks them; a <package> folder checks none of them.
 
   --state <name>           only this preview state
   --size <w>x<h>           the cell, in pixels (default: the state's size, else 360x240)

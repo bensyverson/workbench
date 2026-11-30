@@ -159,3 +159,36 @@ test("checkPreviews lays each state out: throws, G codes and names, and asks no 
   assert.match(found.find((d) => d.code === "W005").message, /preview empty/);
   assert.equal(asked, 0);
 });
+
+test("W001, W011: a thrown value with no text form, and previews that throw when read, are said and do not throw", () => {
+  assert.equal(one(check(() => { throw Object.create(null); })).code, "W001");
+  const { states, diagnostics } = readPreviews(VIEW, { get a() { throw new Error("no sample"); } });
+  assert.deepEqual(states, []);
+  assert.equal(one(diagnostics).code, "W011");
+  assert.match(diagnostics[0].message, /no sample/);
+});
+
+test("W006: a layout that throws only when called again is not pure", () => {
+  let n = 0;
+  assert.equal(one(check((s, ui) => { if (n++) throw new Error("again"); return ui.col({}); })).code, "W006");
+});
+
+test("W005: a disabled box's names are checked though it sends nothing", () => {
+  assert.equal(one(check((s, ui) => ui.button("x", { disabled: true, send: { param: "reordr", value: 1 } }))).code, "W005");
+});
+
+test("the judge is not asked about a send already refused: a name the part lacks, or a box with a mistake", () => {
+  let asked = 0;
+  const judge = () => { asked++; return [{ code: "N012", message: "refused" }]; };
+  assert.deepEqual(codes(check((s, ui) => ui.button("x", { send: { param: "reordr", value: 1 } }), { judge })), ["W005"]);
+  assert.deepEqual(codes(check((s, ui) => ui.slider({ min: 0, max: 1, value: 2, send: { param: "reorder" } }), { judge })), ["G003"]);
+  assert.equal(asked, 0);
+});
+
+test("a slider that names its field sets that field of the record", () => {
+  /** @type {any[]} */
+  const asked = [];
+  const judge = (type, detail) => { asked.push(detail.value); return []; };
+  assert.deepEqual(check((s, ui) => ui.slider({ min: 0, max: 1, step: 1, value: 0, send: { control: "level", field: "key", value: { value: 5 } } }), { judge }), []);
+  assert.deepEqual(asked.at(-1), { value: 5, key: 1 });
+});

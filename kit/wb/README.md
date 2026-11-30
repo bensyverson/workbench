@@ -41,7 +41,7 @@ helpFor("<topic or CODE>");                                   // the text, or nu
 
 ## Preview
 
-[`preview.js`](preview.js). Each state the panel's `previews` names, with its sample data, so no run is needed; `name: null` is the run's first snapshot, taken when there are none (a workbench file or an example; a package folder is then a `BadRequest`). The cell is `size`, else the state's, else 360x240. The load's rows for what a state itself says (its G mistakes, W001, W002, W006, the panel's W008 and W011) are left out; the load's W005 and W009 stay. A package folder has no part, so its sends are not held to a part's declarations. `png` names the files; the face writes them.
+[`preview.js`](preview.js). Each state the panel's `previews` names, with its sample data, so no run is needed; `name: null` is the run's first snapshot, taken when there are none (a workbench file or an example; a package folder is then a `BadRequest`). The cell is `size`, else the state's, else 360x240. A load row is left out only when a state here says the same code at the same place (that preview, or the first snapshot's T), so what the load found later in the run stays; the panel's W008 and W011, said here again, are left out too. A package folder has no part, so its sends are not held to a part's declarations. `png` names the files; the face writes them.
 
 ## Check and show
 

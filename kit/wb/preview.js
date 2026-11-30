@@ -99,25 +99,31 @@ function chosen(loaded, v, states, runnable, target, wanted) {
   return [{ name: null, size: null, snapshot: firstSnapshot(loaded, v, target) }];
 }
 
-/** @param {string} address @param {unknown} layout @param {{ name: string | null, size: Cell | null, snapshot: any }} state @param {Cell | undefined} size @returns {{ shown: PreviewedState, inspected: Inspected | null }} */
+/** @param {string} address @param {unknown} layout @param {{ name: string | null, size: Cell | null, snapshot: any }} state @param {Cell | undefined} size @returns {{ shown: PreviewedState, inspected: Inspected | null, where: string }} */
 function lay(address, layout, state, size) {
   const cell = size ?? state.size ?? PREVIEW_SIZE;
-  const { node, diagnostics: errors } = laidOut(address, layout, state.snapshot, state.name === null ? `at T = ${state.snapshot.T}` : `for preview ${state.name}`);
+  const where = state.name === null ? `at T = ${state.snapshot.T}` : `for preview ${state.name}`;
+  const { node, diagnostics: errors } = laidOut(address, layout, state.snapshot, where);
   /** @type {PreviewedState} */
   const shown = { name: state.name, size: { width: cell.width, height: cell.height }, clean: !errors.length, errors: errors.map(({ code, message, fix }) => ({ code, message, fix })), diagnostics: [], problems: [], lines: [], pictures: [] };
-  if (!node) return { shown, inspected: null };
+  if (!node) return { shown, inspected: null, where };
   const inspected = inspect(node, cell);
   const { lines, clean } = report(inspected);
   Object.assign(shown, { clean: shown.clean && clean, root: inspected.root, diagnostics: inspected.diagnostics, problems: inspected.problems, lines });
-  return { shown, inspected };
+  return { shown, inspected, where };
 }
 
-/** Whether the load already said what a state laid out here says again. @param {Diagnostic} d @param {string} file @param {PreviewedState[]} states */
-function saidHere(d, file, states) {
+/**
+ * Whether the load already said what a state laid out here says again: the same code, where that state is. The load
+ * looks at more of the run than a first snapshot, so what it found elsewhere is kept.
+ * @param {Diagnostic} d @param {string} file @param {Array<{ shown: PreviewedState, where: string }>} laid
+ */
+function saidHere(d, file, laid) {
   if (d.file !== file) return false;
+  // said of the panel's file itself, and again by readPreviews or by each state
   if (d.code === "W008" || d.code === "W011") return true;
-  if (!/^(G\d|W00[126])/.test(d.code)) return false;
-  return states.some((s) => (s.name === null ? d.message.includes("at T = ") : new RegExp(`for preview ${s.name}(?![\\w-])`).test(d.message)));
+  return laid.some(({ shown, where }) => [...shown.errors, ...shown.diagnostics].some((e) => e.code === d.code)
+    && new RegExp(`${where}(?![\\w/-]|\\.\\d)`).test(d.message));
 }
 
 /**
@@ -163,7 +169,7 @@ export async function preview(source, options, env) {
   const laid = states.map((s) => lay(v.address, imported.panel?.layout, s, options.size));
   const shown = laid.map((l) => l.shown);
   const files = options.png === undefined ? [] : await pictures(laid, options.png);
-  return { target, view: v.address, built, diagnostics: [...diagnostics.filter((d) => !saidHere(d, file, shown)), ...previews.diagnostics.map(ours)], states: shown, files };
+  return { target, view: v.address, built, diagnostics: [...diagnostics.filter((d) => !saidHere(d, file, laid)), ...previews.diagnostics.map(ours)], states: shown, files };
 }
 
 /** A picture's row. @param {Previewed["files"][number]} f */
