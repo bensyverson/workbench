@@ -42,4 +42,4 @@ At `8b3eb50`: `npm run test:prerelease` 46 pass of 46, 74 s; `npm test` 4,338 pa
 
 ## Loose ends
 
-All worktrees and branches are removed. Nothing is pushed.
+All worktrees and branches are removed. The session's commits are pushed.
