@@ -40,7 +40,7 @@ helpFor("<topic or CODE>");                                   // the text, or nu
 
 ## Check and show
 
-- [`check.js`](check.js): the load's diagnostics, then per package its examples and refusals (kit/package) and tests (kit/page), then a play of the glue and of every example of every package with a runtime (only the one asked for an example target). Each row is said once; one that only an example's play said ends its first line `[playing <package>/<example>]`. A test's diagnostic is placed in the manifest, with a remedy. A package whose examples fail has no tests run, and a refused example is not played. No input is sent.
+- [`check.js`](check.js): the load's diagnostics, then per package its examples and refusals (kit/package) and tests (kit/page), then a play of the glue and of every example of every package with a runtime (only the one asked for an example target). Each row is said once; one that only an example's play said ends its first line `[playing <package>/<example>]`. A test's diagnostic is placed in the manifest, with a remedy. A package whose examples fail has no tests run, and a refused example is not played. Tests that did not run (that, or a check the guard cut) leave `tests.passed` null, and the row says `<n> tests not run`. What was thrown outside any call is listed even when nothing was played. No input is sent.
 - A glue target reads each package as the page does (listed files); a package target is read whole, so an unlisted file is `K005`.
 - [`show.js`](show.js): each thing by the address `--tap`, `--state` and a composing file take; a family member by member. [`target.js`](target.js) opens a package target; an example not in the manifest is a `BadRequest`.
 

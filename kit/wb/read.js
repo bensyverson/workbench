@@ -32,24 +32,25 @@ export class BadRequest extends Error {
  * @typedef {{ at: number | string | null, seconds: number | null, states: string[] | null, outputs: Array<{ address: string, part: string, port: string, value: boolean }>, taps: string[] }} Asked
  */
 
-const AT = /^(?:\d+(?:\.\d+)?|\d+\/0*[1-9]\d*)$/;
+const AT = /^(?:\d+(?:\.\d+)?|\d+\/[1-9]\d*)$/;
 
 /** @param {number | string} at @returns {{ at: number | string, seconds: number }} */
 function instantOf(at) {
-  const text = String(at);
-  if (!(typeof at === "number" ? Number.isFinite(at) && at >= 0 : AT.test(at))) {
-    throw new BadRequest(`--at takes an instant, seconds or <n>/<d>, not "${text}"`, "give --at the T a row prints, or seconds");
+  const written = typeof at === "number" ? at >= 0 : AT.test(at);
+  const parts = String(at).split("/").map(Number);
+  const rational = typeof at === "string" && at.includes("/");
+  const seconds = rational ? parts[0] / parts[1] : Number(at);
+  // past these the run cannot hold the instant exactly, or at all
+  if (!written || !(seconds <= Number.MAX_SAFE_INTEGER) || (rational && !parts.every(Number.isSafeInteger))) {
+    throw new BadRequest(`--at takes an instant, seconds or <n>/<d>, not "${at}"`, "give --at the T a row prints, or seconds");
   }
-  if (typeof at === "string" && at.includes("/")) {
-    const [n, d] = at.split("/").map(Number);
-    return { at, seconds: n / d };
-  }
-  return { at: Number(at), seconds: Number(at) };
+  return { at: rational ? at : seconds, seconds };
 }
 
 /** A part's output ports that are values, by name; a family's members are `<family>.<member>`. @param {any} dialect @param {string} port */
 function isValue(dialect, port) {
-  const own = dialect.seams.out[port];
+  // an own port: `constructor` and `__proto__` are no outputs
+  const own = Object.hasOwn(dialect.seams.out, port) ? dialect.seams.out[port] : null;
   if (own) return own.seam.kind !== "event";
   const dot = port.indexOf(".");
   const family = dot < 0 ? null : dialect.seams.families?.out?.[port.slice(0, dot)];

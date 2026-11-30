@@ -31,3 +31,7 @@ for (const [name, code, expected] of /** @type {Array<[string, string, string[]]
 test("topLevelRefs: a parameter default's read is not hidden by the body's declarations", () => {
   assert.deepEqual(topLevelRefs("(a = k) => { const k = 1; return a; }", ["k"]), ["k"]);
 });
+
+test("reassignedFunctions: a var in a class's static block is that block's own", { skip: "ENVk6v: freenames does not scope a static block's var" }, () => {
+  assert.deepEqual(reassignedFunctions(`${HEAD}class C { static { var f; f = 1; } }\n`), []);
+});

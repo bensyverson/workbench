@@ -6,11 +6,14 @@ import { checkExamples, rewriteSpecifiers, textOf } from "../package/index.js";
 import { withScope, moduleScope } from "../define/index.js";
 import { open } from "./open.js";
 import { openPackage } from "./target.js";
-import { play } from "./play.js";
+import { play, heardOutside } from "./play.js";
 import { loadDiagnostic, diagnostic } from "./diagnostic.js";
 
 /** @typedef {import("./diagnostic.js").Diagnostic & { of?: string }} Found  `of`: the example whose play said it */
-/** @typedef {{ name: string, runtime: boolean, examples: number, refusals: number, tests: { declared: number, passed: number } }} PackageSummary */
+/**
+ * `tests.passed` is null when the tests were not run.
+ * @typedef {{ name: string, runtime: boolean, examples: number, refusals: number, tests: { declared: number, passed: number | null } }} PackageSummary
+ */
 /** @typedef {{ of: string, played: import("./play.js").Report["played"], parts: import("./play.js").PartState[], views: import("./views.js").ViewState[] }} Played */
 /**
  * `cut`: the wall guard fired, so not everything was run.
@@ -86,13 +89,15 @@ export async function check(source, options, env) {
     refused.set(pkg.label, examples.refused);
     say(examples.diagnostics);
     const tests = pkg.loaded.tests ?? [];
-    const summary = { name: pkg.name, runtime: Boolean(pkg.loaded.runtime), examples: pkg.loaded.examples.length, refusals: pkg.loaded.refusals.length, tests: { declared: tests.length, passed: 0 } };
+    /** @type {PackageSummary} */
+    const summary = { name: pkg.name, runtime: Boolean(pkg.loaded.runtime), examples: pkg.loaded.examples.length, refusals: pkg.loaded.refusals.length, tests: { declared: tests.length, passed: tests.length ? null : 0 } };
     report.packages.push(summary);
     // a test builds an example, so a package whose examples fail would only be told the same again
-    if (examples.refused.size || !tests.length) continue;
+    if (!tests.length || pkg.loaded.examples.some((/** @type {string} */ e) => examples.refused.has(e))) continue;
     if (expired()) { report.cut = true; continue; }
     const [ran] = await runLoadedTests({ ...loaded, packages: [pkg] }, env);
-    summary.tests.passed = ran.results.filter((r) => r.ok).length;
+    // no result at all: the tests were refused as declared, and none ran
+    if (ran.results.length) summary.tests.passed = ran.results.filter((r) => r.ok).length;
     say(ran.diagnostics.map((d) => testDiagnostic(d, pkg.label, root)));
   }
 
@@ -114,5 +119,7 @@ export async function check(source, options, env) {
   }
   // a package that did not load has no examples to name, and the one asked for was not played
   if (only !== undefined && !loaded.packages.length) report.plays.push({ of: target, played: null, parts: [], views: [] });
+  // what loading threw is otherwise heard only by a play, and there may have been none
+  say(await heardOutside(options.uncaught));
   return report;
 }

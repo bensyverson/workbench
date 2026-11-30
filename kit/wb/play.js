@@ -41,6 +41,16 @@ const FRAME_RATE = 60;
 /** The parts a person wrote: every part but the page. @param {any} composed @returns {any[]} */
 const userParts = (composed) => composed.parts.filter((/** @type {any} */ p) => !isPagePart(p));
 
+/**
+ * What the face heard thrown outside any call, each once, as the page lists it (main.js's error and
+ * unhandledrejection). A turn is given first, so a rejection or a zero-delay timer left behind is heard.
+ * @param {PlayOptions["uncaught"]} uncaught
+ */
+export async function heardOutside(uncaught) {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return [...new Set(uncaught?.() ?? [])].map((message) => diagnostic({ code: "LOAD", severity: "error", source: "page", message }));
+}
+
 /** @param {any} run @param {string} name @returns {PartState} */
 function partState(run, name) {
   const stop = run.stopped(name);
@@ -115,10 +125,7 @@ export async function play(opened, options, env) {
   diagnostics.push(...page.run.diagnostics.map((d) => ran(d, "run", placeOf(d))));
   diagnostics.push(...[...page.diagnostics, ...staged].map((d) => ran(d, "page")));
   diagnostics.push(...views.diagnostics);
-  // a turn, so a rejection or a zero-delay timer the play left behind is heard
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  // as the page lists them (main.js's error and unhandledrejection)
-  diagnostics.push(...[...new Set(options.uncaught?.() ?? [])].map((message) => diagnostic({ code: "LOAD", severity: "error", source: "page", message })));
+  diagnostics.push(...await heardOutside(options.uncaught));
   report.parts = userParts(composed).map((p) => partState(page.run, p.name));
   report.views = views.states();
   // last, since reading at an instant takes the run back to it
