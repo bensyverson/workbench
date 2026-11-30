@@ -97,7 +97,8 @@ test("examples/survey: three packages' views are one stack, none on the older pi
   assert.doesNotMatch(text, /\bstage\b|\btiles\b/);
   const w = await survey();
   assert.deepEqual(w.diagnostics, []);
-  for (const p of w.packages) assert.deepEqual(olderPath(p), { pointer: [], stage: null }, p.name);
+  // the diagnostics tool is no Dialect, so it has no ports and no stage
+  for (const p of w.packages.filter((q) => !q.loaded.tool)) assert.deepEqual(olderPath(p), { pointer: [], stage: null }, p.name);
   const { s, f } = mount(w);
   s.start(); f.tick(0); f.tick(16);
   const stack = s.layout.items[0];

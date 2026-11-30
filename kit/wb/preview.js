@@ -1,13 +1,13 @@
 // `wb preview`: one panel view laid out with no browser. Each state its `previews` export names, with that sample
 // data, needs no run; a panel with no previews is laid out from the run's first snapshot. Where the boxes go and what
 // does not fit is kit/panel's to say, whether the layout is sound kit/view's: this finds the view, picks the states and
-// sizes, and prints.
+// sizes, and prints. A tool's view has no run: its states are its previews' alone, held to what the tool declares.
 
 import { createSession } from "../page/host/session.js";
 import { headless } from "../page/host/view-check.js";
-import { importPanel } from "../page/host/panel-check.js";
+import { importPanel, toolPanels } from "../page/host/panel-check.js";
 import { withoutRuntime } from "../core/load.js";
-import { laidOut, readPreviews, PREVIEW_SIZE } from "../view/index.js";
+import { laidOut, readPreviews, checkTool, PREVIEW_SIZE } from "../view/index.js";
 import { inspect, report, picture } from "../panel/index.js";
 import { openTarget } from "./target.js";
 import { declaredViews } from "./views.js";
@@ -38,13 +38,18 @@ import { BadRequest } from "./read.js";
 
 /** @typedef {{ view: string, state?: string, size?: Cell, png?: string }} PreviewOptions  `png`: the file the picture is named after */
 
-/** A view a target has: its address, and what to import and run it by. */
-/** @typedef {{ address: string, view: string, part: string | null, pkg: any, decl: any }} Found */
+/** A view a target has: its address, and what to import and run it by. `tool`: the tool whose view it is. */
+/** @typedef {{ address: string, view: string, part: string | null, pkg: any, decl: any, tool?: any }} Found */
+
+/** The codes of kit/view's check of a tool that no state laid out here says: a send, an act's data, a preview. */
+const TOOL_ONLY = ["W005", "W009", "W011"];
 
 /** @param {any} loaded @param {boolean} program  whether the target is composed @returns {Found[]} */
 function viewsOf(loaded, program) {
-  if (program) return declaredViews(loaded).map((v) => ({ address: v.address, view: v.view, part: v.part, pkg: v.pkg, decl: v.ui.views[v.view] }));
+  const tools = toolPanels(loaded).map((v) => ({ address: program ? v.key : v.view, view: v.view, part: null, pkg: v.pkg, decl: v.tool.views[v.view], tool: v.tool }));
+  if (program) return [...declaredViews(loaded).map((v) => ({ address: v.address, view: v.view, part: v.part, pkg: v.pkg, decl: v.ui.views[v.view] })), ...tools];
   const pkg = loaded.packages[0];
+  if (pkg.loaded.tool) return tools;
   return Object.entries(/** @type {Record<string, any>} */ (pkg.loaded.ui?.views ?? {})).map(([view, decl]) => ({ address: view, view, part: null, pkg, decl }));
 }
 
@@ -182,11 +187,15 @@ export async function preview(source, options, env) {
   // previews that cannot be read are said, and then no run stands in for the states they meant to name
   const unread = previews.diagnostics.length > 0 && !previews.states.length && options.state === undefined;
   const runnable = program && withoutRuntime(loaded).length === 0;
-  const states = unread ? [] : chosen(loaded, v, previews.states, runnable, target, options.state);
+  const states = unread ? [] : v.tool && options.state === undefined ? previews.states : chosen(loaded, v, previews.states, runnable, target, options.state);
   const laid = states.map((s) => lay(v.address, imported.panel?.layout, s, options.size));
   const shown = laid.map((l) => l.shown);
   const files = options.png === undefined ? [] : await pictures(laid, options.png);
-  return { target, view: v.address, built, diagnostics: [...diagnostics.filter((d) => !saidHere(d, file, laid)), ...previews.diagnostics.map(ours)], states: shown, files };
+  if (!v.tool) return { target, view: v.address, built, diagnostics: [...diagnostics.filter((d) => !saidHere(d, file, laid)), ...previews.diagnostics.map(ours)], states: shown, files };
+  // what the tool's check says that a state's own rows do not: its previews, the facts they hold and what they send.
+  // It replaces what the load said of the file, which is this check and what the states say again
+  const held = checkTool({ view: `${v.tool.name}.view.${v.view}`, layout: imported.panel.layout, previews: imported.panel.previews, tool: v.tool }).filter((d) => TOOL_ONLY.includes(d.code));
+  return { target, view: v.address, built, diagnostics: [...diagnostics.filter((d) => d.file !== file || !/^[WG]\d/.test(d.code)), ...held.map(ours)], states: shown, files };
 }
 
 /** A picture's row. @param {Previewed["files"][number]} f */

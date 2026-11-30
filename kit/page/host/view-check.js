@@ -1,12 +1,13 @@
 // The view check on a loaded workbench (kit/view's checkRender and checkPanel; leaf X7ckxu): each render view's and
 // panel's module is imported as the page imports it, a session with no page behind it runs the workbench for a few
 // frames, and every view's `render` or `layout` is called on the snapshots it would be handed. No DOM: the frames come
-// from a manual source. A workbench with neither kind of view is not run here at all.
+// from a manual source. A workbench with neither kind of view is not run here at all. A tool's views need no run:
+// their previews are checked first (panel-check.js).
 
 import { createSession } from "./session.js";
 import { checkRender, declaredOf } from "../../view/index.js";
 import { elementModulePath } from "../../package/index.js";
-import { panelViews, loadPanels, checkPanelPreviews, checkPanelView } from "./panel-check.js";
+import { panelViews, loadPanels, checkPanelPreviews, checkPanelView, toolDiagnostics } from "./panel-check.js";
 
 /** @typedef {import("../../view/check.js").ViewDiagnostic} ViewDiagnostic */
 /** @typedef {{ part: string, view: string, key: string, pkg: any, ui: any, module: string }} RenderView */
@@ -85,21 +86,24 @@ const LOAD_FRAMES = 4;
 /**
  * The view check as a workbench loads: W codes for each render view and panel (and a panel's G codes), on the
  * snapshots of the run's first frames; a panel's previews are laid out too. Empty for a workbench with neither kind of
- * view (nothing is imported or run), and for one that did not build.
- * @param {any} loaded @param {(url: string) => Promise<any>} importModule
- * @returns {Promise<Array<ViewDiagnostic & { view: RenderView }>>}
+ * view (nothing is imported or run), and for one that did not build. Every loaded tool's previews are checked too,
+ * which needs no run: `"tools"` asks for those alone, for a build that cannot be run.
+ * @param {any} loaded @param {(url: string) => Promise<any>} importModule @param {import("../../core/load.js").CheckScope} [scope]
+ * @returns {Promise<Array<import("../../core/load.js").CheckFinding>>}
  */
-export async function renderDiagnostics(loaded, importModule) {
+export async function renderDiagnostics(loaded, importModule, scope = "all") {
+  if (!loaded.composed) return [];
+  const tools = await toolDiagnostics(loaded, importModule);
   const views = renderViews(loaded);
   const layouts = panelViews(loaded);
-  if ((!views.length && !layouts.length) || !loaded.composed) return [];
+  if (scope === "tools" || (!views.length && !layouts.length)) return tools;
   const { renders, diagnostics } = await loadRenders(loaded, importModule);
   const { panels, diagnostics: unloaded } = await loadPanels(loaded, importModule);
   diagnostics.push(...unloaded);
   const h = headless();
   /** @type {any} */
   let session;
-  try { session = createSession(loaded, { requestFrame: h.requestFrame }); session.page.unlock?.(); session.start(); } catch { return diagnostics; }
+  try { session = createSession(loaded, { requestFrame: h.requestFrame }); session.page.unlock?.(); session.start(); } catch { return [...tools, ...diagnostics]; }
   // each snapshot is checked while the run is where the snapshot is: what a gesture sends is judged by the session
   // (viewJudge), for the record in force and the state then. One problem on every frame is said once.
   /** @type {Set<string>} */
@@ -129,5 +133,5 @@ export async function renderDiagnostics(loaded, importModule) {
     }
   }
   try { session.stop(); } catch { /* stopping a session that never started */ }
-  return diagnostics;
+  return [...tools, ...diagnostics];
 }

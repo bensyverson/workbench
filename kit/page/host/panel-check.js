@@ -1,8 +1,9 @@
 // A loaded workbench's panel views for the load check (view-check.js): each panel's module is imported as the page
 // imports a view's, its previews are laid out, and its layout is checked on a run's snapshots, its sends judged by the
-// session itself. The check is kit/view's (panel-check.js); this only finds the panels and hands it the host's judge.
+// session itself. A loaded tool's views are panels with no run, checked over their previews alone. The check is
+// kit/view's (panel-check.js); this only finds the panels and hands it what they declare.
 
-import { checkPanel, checkPreviews, declaredOf } from "../../view/index.js";
+import { checkPanel, checkPreviews, checkTool, declaredOf } from "../../view/index.js";
 import { elementModulePath } from "../../package/index.js";
 
 /** @typedef {{ code: string, severity: "error", message: string, fix: string }} Finding */
@@ -22,6 +23,40 @@ export function panelViews(loaded) {
     for (const [view, v] of Object.entries(/** @type {Record<string, any>} */ (ui?.views ?? {}))) {
       if (typeof v.panel === "string") found.push({ part: part.name, view, key: `${part.name}.view.${view}`, pkg, ui, module: v.panel });
     }
+  }
+  return found;
+}
+
+/** @typedef {{ view: string, key: string, pkg: any, tool: any, module: string }} ToolPanel */
+
+/**
+ * The views of every loaded tool package, placed or not: a tool's previews are its own.
+ * @param {any} loaded @returns {ToolPanel[]}
+ */
+export function toolPanels(loaded) {
+  return loaded.packages.flatMap((/** @type {any} */ pkg) => {
+    const tool = pkg.loaded?.tool;
+    return Object.entries(/** @type {Record<string, any>} */ (tool?.views ?? {})).map(([view, v]) => ({ view, key: `${tool.name}.view.${view}`, pkg, tool, module: v.panel }));
+  });
+}
+
+/** @param {string} key @param {string} module @param {string} why @returns {Finding} */
+const unloadable = (key, module, why) => ({ code: "W008", severity: "error", message: `${key}'s panel file ${module} ${why}`, fix: "export function layout(snapshot, ui) { return ui.col({}, <node>); }" });
+
+/**
+ * Each tool view's previews, checked (kit/view's checkTool); one whose module does not load is W008.
+ * @param {any} loaded @param {(url: string) => Promise<any>} importModule
+ * @returns {Promise<Array<Finding & { view: ToolPanel }>>}
+ */
+export async function toolDiagnostics(loaded, importModule) {
+  /** @type {Array<Finding & { view: ToolPanel }>} */
+  const found = [];
+  /** @type {Set<string>} */
+  const said = new Set();
+  for (const v of toolPanels(loaded)) {
+    const { panel, why } = await importPanel(v.pkg, v.module, importModule);
+    if (!panel) found.push({ ...unloadable(v.key, v.module, why), view: v });
+    else for (const d of checkTool({ view: v.key, layout: panel.layout, previews: panel.previews, tool: v.tool, said })) found.push({ ...d, view: v });
   }
   return found;
 }
@@ -54,7 +89,7 @@ export async function loadPanels(loaded, importModule) {
   for (const v of panelViews(loaded)) {
     const { panel, why } = await importPanel(v.pkg, v.module, importModule);
     if (panel) panels[v.key] = panel;
-    else diagnostics.push({ code: "W008", severity: "error", message: `${v.key}'s panel file ${v.module} ${why}`, fix: "export function layout(snapshot, ui) { return ui.col({}, <node>); }", view: v });
+    else diagnostics.push({ ...unloadable(v.key, v.module, why), view: v });
   }
   return { panels, diagnostics };
 }

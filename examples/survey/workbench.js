@@ -2,10 +2,12 @@ import { workbench, page } from "kit/workbench";
 import { site } from "site";
 import { rover } from "rover";
 import { tally } from "tally";
+import { diagnostics } from "diagnostics";
 
 // The survey: three packages' pictures shown as one. The ground is at the bottom of the stack, the rover's view over
 // it (their frames are both meters, joined one to one), and the tally's plate in the top left corner (its cells are
-// meters, two in from the corner). No package knows another: the rover's position reaches the site over a wire, each
+// meters, two in from the corner). The list of what is wrong beside them is a tool, no part of the survey.
+// No package knows another: the rover's position reaches the site over a wire, each
 // sample the site takes reaches the tally as a record, and the drive buttons reach the rover from the page's keys.
 const WIDTH = 160;
 const HEIGHT = 100;
@@ -38,5 +40,6 @@ export default () => {
     .show({ dir: "row", items: [
       { share: 3, cell: { stack: [ground.view.ground, scout.view.rover, log.view.plate] } },
       { share: 1, cell: "controls" },
+      { share: 1, cell: diagnostics.view.problems },
     ] });
 };

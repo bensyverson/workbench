@@ -407,6 +407,45 @@ A frame point's percent is `(<x> - <min-x>) / <width> * 100` (and the same down)
 **`hits`: what a stacked view takes of the pointer.** `"marked"`, what a view has when it says nothing: only its marked elements (a Grip, a drag and, while it is held, the view's targets, a Control, a native control or link) take the pointer, and elsewhere it reaches the view beneath. `"all"`: the view takes every hit in its box; write it when a click anywhere on your view means something. `"none"`: it takes no hit, its marked elements included. Anything else is `U021`. The page applies it to each stacked view; a stack item's own `hits` in the workbench file wins over yours.
 
 The codes are `UI_VIEW_CODES` in [define/codes.js](define/codes.js) (`U021` a malformed view: among them one with both `render` and `element` or neither, a `render` file that does not export `render`, and a `fit` or `hits` that is none of its words; `U022` a malformed layout, `U023` a read's result).
+## `defineTool`: a package that is a tool
+
+A **tool** is a package that shows facts about the workbench itself and acts on it: no Dialect, no Grammar, no Program, no run. Its views are always [panels](#a-panel-boxes-and-text).
+
+```js
+import { defineTool } from "kit/define";
+
+export const <tool> = defineTool("<name>", {      // <name>: the package's name; the export's name is free
+  reads: ["<fact>"],                              // what its views are handed; may be left out
+  acts: ["<action>"],                             // what they may do; may be left out
+  views: { <view>: { panel: "./<view-file>.js", label: "<label>" } },   // label may be left out
+});
+```
+
+Its manifest (`wb-package.json`) has `entry: { "tool": "<name>.tool.js" }` in place of `dialect`, `grammar`, `ui` and `runtime`, and `modules` is the panel files. It has no `examples`, `refusals`, `tests`, `foreign` or data files, so **every view needs at least one preview**, and previews are all that is checked of it: each `snapshot` holds exactly the facts the tool reads.
+
+| Fact | Is |
+|---|---|
+| `diagnostics` | a list of `{ source, code, severity, message, fix?, file?, line?, text }`; `severity` is `"error"` or `"warning"`; `source` is a label to group by; `line` counts from 1 in `file`; `[]` when nothing is wrong |
+
+| Action | `with` | Does |
+|---|---|---|
+| `reveal` | `{ file, line }`, both required | the editor shows that line of the workbench file |
+
+`layout(snapshot, ui)` gets the facts as the snapshot's keys: `layout({ <fact> }, ui)`. A node acts with `send: { act: "<action>", with: <data> }`, the only `send` a tool's view takes; a part's view takes no `act`. Give no `send` to what cannot be acted on (a diagnostic with no `file` or no `line`).
+
+A workbench file imports the tool by its export's name and places a view; it is no part, is never called, has no ports and is not stacked:
+
+```js
+import { <tool> } from "<package>";
+// …
+  .show({ dir: "row", items: [
+    { share: <n>, cell: <part>.view.<view> },
+    { share: <n>, cell: <tool>.view.<view> },
+  ] });
+```
+
+`wb preview <package folder> <view>` prints each preview with no run.
+
 ## Seams: ports, frames and inputs
 
 A package that others may compose with declares what it **offers** and **accepts**, in seam types every package shares ([seam/README.md](seam/README.md)): `f64` `bool` `str`, a quantity `f64@<frame>`, a point `point2@<frame>` (or a 1-D position `point1@<frame>`, such as a temperature), a vector `vec2@<frame>` (or untagged `vec2`), a rate per second `vec2@<frame>/s` or `f64@<frame>/s`, an enum `'<value1>' | '<value2>'`, a record `{ <field>: point2@<frame> }`, `list<T, <max>>`, and `Event<{ … }>` (the records one step produced). `<frame>` is one of your own frames, or the kit's `s` (seconds). You never name another package: a composer wires your ports to a stranger's.

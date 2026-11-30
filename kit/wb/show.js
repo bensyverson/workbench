@@ -1,5 +1,5 @@
 // What a target is made of, each thing by the address the other verbs and a composing file take: parts, ports with
-// their seams, wires, params, Controls, frames and views, and where they land (placed.js). A package, which has no parts yet, shows its reference and what it
+// their seams, wires, params, Controls, frames and views, and where they land (placed.js), and each tool with its views. A package, which has no parts yet, shows its reference and what it
 // lists; so does a composing file that does not build, for each package it could load.
 
 import { packageReference } from "../package/index.js";
@@ -20,6 +20,8 @@ import { failure } from "./format.js";
  * @property {boolean} built  false: the composing file or the example did not build
  * @property {import("./diagnostic.js").Diagnostic[]} diagnostics
  * @property {PartShown[]} parts
+ * @property {Array<{ name: string, version: string, reads: readonly string[], acts: readonly string[], views: string[] }>} tools
+ *   each tool a built composing file loaded, with the addresses its views are placed by
  * @property {string[]} wires  each wire's plan line, with its conversions
  * @property {ControlShown[]} controls
  * @property {import("./placed.js").EdgeShown[]} edges  each Dialect's own, then each `.edge`
@@ -78,12 +80,18 @@ function partsOf(loaded) {
   return { parts, controls, edges: placed.edges, stacks: placed.stacks };
 }
 
+/** @param {any} loaded @returns {Shown["tools"]} */
+const toolsOf = (loaded) => loaded.packages.filter((/** @type {any} */ p) => p.loaded.tool).map((/** @type {any} */ p) => {
+  const tool = p.loaded.tool;
+  return { name: tool.name, version: p.loaded.version, reads: tool.reads, acts: tool.acts, views: Object.keys(tool.views).map((v) => `${tool.name}.view.${v}`) };
+});
+
 /** @param {any} pkg  the loader's HostPackage @param {string} root */
 const packageOf = (pkg, root) => ({
   package: pkg.name,
   reference: packageReference(pkg.loaded),
   controls: Object.entries(/** @type {Record<string, any>} */ (pkg.loaded.ui?.controls ?? {})).map(([name, d]) => `${name} (${d.kind})`),
-  views: Object.entries(/** @type {Record<string, any>} */ (pkg.loaded.ui?.views ?? {})).map(([name, d]) => `${name} (${typeof d.render === "string" ? "render" : typeof d.panel === "string" ? "panel" : "custom element"})`),
+  views: Object.entries(/** @type {Record<string, any>} */ (pkg.loaded.ui?.views ?? pkg.loaded.tool?.views ?? {})).map(([name, d]) => `${name} (${typeof d.render === "string" ? "render" : typeof d.panel === "string" ? "panel" : "custom element"})`),
   examples: pkg.loaded.examples.map((/** @type {string} */ e) => `${root}/${e}`),
   tests: (pkg.loaded.tests ?? []).map((/** @type {any} */ t) => String(t.name)),
 });
@@ -100,6 +108,7 @@ export async function show(source, env) {
     target, built,
     diagnostics: loaded.diagnostics.map((d) => loadDiagnostic(d, roots, loaded)),
     ...made,
+    tools: loaded.composed ? toolsOf(loaded) : [],
     wires: loaded.composed ? loaded.plan : [],
     packages: loaded.composed ? [] : loaded.packages.map((p) => packageOf(p, roots[p.label] ?? p.label)),
   };
@@ -116,6 +125,10 @@ export function formatShow(s) {
     for (const x of p.params) add("  param", x.address, `${JSON.stringify(x.value)}${x.min === undefined && x.max === undefined ? "" : ` (${x.min ?? ""} to ${x.max ?? ""})`}${x.options ? ` of ${x.options.map((o) => JSON.stringify(o)).join(", ")}` : ""}`);
     for (const x of p.frames) add("  frame", x.address, frameText(x));
     for (const x of p.views) add("  view", x.address, `${x.kind === "element" ? "custom element" : x.kind}${x.frame ? `, draws in ${x.frame}` : ""}`);
+  }
+  for (const t of s.tools) {
+    add("tool", t.name, `${t.name} ${t.version}: reads ${t.reads.join(", ") || "nothing"}; acts ${t.acts.join(", ") || "none"}`);
+    for (const v of t.views) add("  view", v, "panel");
   }
   for (const c of s.controls) add("control", c.address ?? `(${c.part} declares ${c.name})`, c.address === null ? `${c.kind}, nothing is wired from it` : `${c.kind}, ${c.part}'s ${c.name}`);
   const width = Math.max(0, ...rows.filter((r) => r[0].startsWith(" ")).map((r) => r[1].length));

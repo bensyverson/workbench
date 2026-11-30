@@ -24,7 +24,7 @@ const folder = (example, names) => {
   const dir = (p) => fileURLToPath(new URL(`../../../../examples/${example}/${p}`, import.meta.url));
   return { packages: Object.fromEntries(names.map((n) => [n, readPackageDir(dir(n))])), glue: { path: "workbench.js", text: readFileSync(dir("workbench.js"), "utf8") } };
 };
-const SURVEY = folder("survey", ["rover", "site", "tally"]);
+const SURVEY = folder("survey", ["diagnostics", "rover", "site", "tally"]);
 const BOARD = folder("render", ["pins", "tag"]);
 
 /** The survey with a panel on its tally, placed beside what it shows. */

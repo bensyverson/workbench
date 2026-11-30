@@ -119,7 +119,7 @@ test("BRMjlB: a workbench that imports a package with no runtime and makes no pa
   const manifest = JSON.parse(textOf(packages.spare[MANIFEST_PATH]));
   assert.equal(manifest.entry.runtime, undefined);
   // the spare is a second copy under another label: only its label is imported by the host, not by the file
-  const w = await load(surveyGlue(), { site: packages.site, rover: packages.rover, tally: packages.tally });
+  const w = await load(surveyGlue(), { site: packages.site, rover: packages.rover, tally: packages.tally, diagnostics: packages.diagnostics });
   assert.ok(runnable(w));
   const one = await load('import { workbench } from "kit/workbench";\nimport { rover } from "rover";\nimport { tally } from "tally";\n\nexport default () => {\n  const scout = rover("scout").field({ width: 160, height: 100 }).start({ at: [1, 1] }).param("speed", { value: 30, min: 5, max: 80 });\n  return workbench("alone").part(scout).show(scout);\n};\n', { rover: surveyPackages(["rover"]).rover, tally: await still("tally") });
   assert.deepEqual(one.diagnostics.filter((d) => d.code !== "S120"), []);
@@ -127,7 +127,7 @@ test("BRMjlB: a workbench that imports a package with no runtime and makes no pa
 });
 
 test("BRMjlB: a part whose package has no runtime builds, with a warning, and is not run", async () => {
-  const w = await load(surveyGlue(), { ...surveyPackages(["site", "rover"]), tally: await still("tally") });
+  const w = await load(surveyGlue(), { ...surveyPackages(["site", "rover", "diagnostics"]), tally: await still("tally") });
   assert.deepEqual(errors(w), []);
   assert.deepEqual(w.diagnostics.map((d) => [d.code, d.severity]), [["LOAD", "warning"]]);
   assert.match(w.diagnostics[0].message, /tally has no runtime/);

@@ -42,6 +42,10 @@ Every path is normalized and relative: `/`-separated, no leading `/`, no `.`, `.
 
 **Dotfiles are not part of a package.** A path with any part starting with `.` (`.DS_Store`, `.git/config`) is ignored: `checkPackage` drops such keys from the map (an upload may carry them), `scripts/pkg/dir.js` skips them when it reads a folder, and a manifest that lists one is K002.
 
+## A tool's package
+
+`entry.tool` names the one module that exports a `defineTool` value, found by value as a Dialect is. It stands alone: no `dialect`, `grammar`, `ui` or `runtime`, no `examples`, `refusals`, `tests`, `foreign` or data files; `modules` is exactly the panel files the declaration names. The loaded package has `tool`, and its `dialect`, `grammar`, `ui` and `runtime` are null, so code over every loaded package must allow that. Its reference says what it reads, does and shows.
+
 ## Data files
 
 A file whose name does not end in `.js` is data (the format draft's ruling of 2026-11-26 and its "Data files, as built"). A Dialect names each one it reads, in `defineDialect` ([kit/define](../define/README.md)):

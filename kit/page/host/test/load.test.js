@@ -69,7 +69,8 @@ test("the survey loads, builds and runs", async () => {
   const run = createRun(w.composed, { runtimes: w.runtimes });
   run.runUntil(1);
   assert.deepEqual(run.diagnostics.filter((d) => d.severity === "error"), []);
-  assert.ok(w.packages.every((p) => p.loaded.runtime));
+  // the diagnostics tool is no part of the run: it has no runtime to have
+  assert.ok(w.packages.filter((p) => !p.loaded.tool).every((p) => p.loaded.runtime));
   assert.equal(w.sourceName, "workbench.js");
 });
 

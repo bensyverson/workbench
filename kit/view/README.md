@@ -147,6 +147,8 @@ A **panel** view returns a tree of boxes ([kit/panel](../panel/README.md)) where
 - **A preview's sends are not judged**, only named: sample data holds keys and addresses the run lacks.
 - What does not fit a cell is not a diagnostic: it depends on the size, and `wb preview` says it.
 
+**A tool's view** (kit/define's `defineTool`) has no run, so `checkTool({ view, layout, previews, tool, said? })` checks it over its previews alone: at least one, each snapshot holding exactly the facts the tool reads (W011); the only send an `act` the tool declares (W005), with data of that action's shape (W009); and everything a layout can get wrong (W001, W002, W006, W008, G). The load runs it for every loaded tool package.
+
 ## The panel on the page
 
 A panel view is mounted in the kit's element `<wb-panel>` ([`panel-shell.js`](panel-shell.js), which only a page imports). The host sets `layout` once and `snapshot` as the run plays, and listens for `wb-control`, `wb-param` and `wb-edit` as it does on `<wb-view>`. The element only wires a DOM to [`panel-live.js`](panel-live.js) (layout, solve, draw, what a person does), which draws with [`panel-draw.js`](panel-draw.js) (a solved box as elements and their styles, no DOM) and [`panel-patch.js`](panel-patch.js) (the update in place). What it draws is [kit/panel's contract](../panel/README.md#what-a-page-must-do-with-a-solved-box):

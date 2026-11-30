@@ -79,7 +79,8 @@ Read verb. <target> is a <glue>.js, a <package> folder or <package>/<example fil
 package folder is read whole, so a file its manifest does not list is found), then for each package builds its
 examples and refusals and runs its tests, and plays: the glue, and each example of each package (only the one asked
 for, for <package>/<example file>). A package with no runtime is built and not played. It sends no input, and custom
-element views are not run: the last row says what was not run.
+element views are not run: the last row says what was not run. A tool (a package with no Dialect) has no run: its
+panels' previews are checked, in its folder and in a composing file that places or only imports it.
 
   --for <seconds>          workbench time each play lasts (default ${PLAY_SECONDS})
   --seed <n>               each play's seed (default 0)
@@ -114,6 +115,8 @@ For a <glue>.js or an example, rows:
   wire      <part>.out.<output> → <part2>.in.<input>  and its conversions
   edge      <part>.frame.<frame> → <part2>.frame.<frame2> { scale, offset }, from a Dialect's edges or .edge
   stacked   <part>.view.<view>      the box: its frame and extent | over <view>, at [<min>] to [<max>] of the box; hits
+  tool      <tool>   <package> <version>: reads <facts>; acts <actions>
+    view    <tool>.view.<view>      panel
 A member of a port family is <part>.out.<family>.<member>.
 
 For a <package> folder: its reference (ports, with their seams), Controls, views, examples and tests. A composing file
@@ -130,6 +133,8 @@ Lays out one panel view with no browser. <target> is a <glue>.js, a <package> fo
 Each state the panel's file names in \`export const previews\` is laid out with its sample data and needs no run. A
 panel with no previews is laid out from the run's first snapshot (a <glue>.js or an example).
 Sends are checked for a <glue>.js or an example, as the load checks them; a <package> folder checks none of them.
+A tool's view is <tool>.view.<view> (in its package folder: its name). It has no run: only its previews are laid out
+(none is W011), and they are held to what the tool reads and does, in a folder too.
 
   --state <name>           only this preview state
   --size <w>x<h>           the cell, in pixels (default: the state's size, else 360x240)

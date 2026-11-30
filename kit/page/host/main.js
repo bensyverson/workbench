@@ -65,6 +65,7 @@ export function start({ importModule }) {
   core.subscribe((change) => {
     if (change === "diagnostics") { diagnostics(); tools?.update(); }
     else if (change === "status") redraw();
+    else if (change === "selection") editorPanel.reveal(core.selection);
     else if (change === "text") {
       editorPanel.show();
       // what a run draws once, from its declarations, again: a text put in force in place may have changed them

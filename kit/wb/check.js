@@ -1,9 +1,11 @@
 // A whole check of a target: what loading it says (its packages, the composition, the render check), each package's
 // examples, refusals and tests, then a play of the target and of every example, since a fault can show only in a run.
+// A tool has no run: its previews are checked by the load of a composed target, and here where nothing composed.
 
 import { loadPreset, runLoadedTests } from "../core/load.js";
 import { checkExamples, rewriteSpecifiers, textOf } from "../package/index.js";
 import { withScope, moduleScope } from "../define/index.js";
+import { toolDiagnostics } from "../page/host/panel-check.js";
 import { open } from "./open.js";
 import { openPackage } from "./target.js";
 import { play, heardOutside } from "./play.js";
@@ -11,8 +13,9 @@ import { loadDiagnostic, diagnostic } from "./diagnostic.js";
 
 /** @typedef {import("./diagnostic.js").Diagnostic & { of?: string }} Found  `of`: the example whose play said it */
 /**
- * `tests.passed` is null when the tests were not run.
- * @typedef {{ name: string, runtime: boolean, examples: number, refusals: number, tests: { declared: number, passed: number | null } }} PackageSummary
+ * `tests.passed` is null when the tests were not run. `tool`: given for a package that is a tool, which has none of
+ * the rest.
+ * @typedef {{ name: string, runtime: boolean, examples: number, refusals: number, tests: { declared: number, passed: number | null }, tool?: { views: number } }} PackageSummary
  */
 /** @typedef {{ of: string, played: import("./play.js").Report["played"], unrunnable?: string[], parts: import("./play.js").PartState[], views: import("./views.js").ViewState[] }} Played */
 /**
@@ -81,6 +84,9 @@ export async function check(source, options, env) {
   };
 
   say(loaded.diagnostics.map((d) => loadDiagnostic(d, roots, loaded)));
+  if (!loaded.composed) {
+    say((await toolDiagnostics(loaded, env.importUrl)).map((d) => diagnostic({ code: d.code, severity: d.severity, source: `package ${d.view.pkg.label}`, view: d.view.key, file: `${roots[d.view.pkg.label] ?? d.view.pkg.label}/${d.view.module.replace(/^\.\//, "")}`, message: d.message, fix: d.fix })));
+  }
   /** @type {Map<string, Set<string | undefined>>} */
   const refused = new Map();
   for (const pkg of loaded.packages) {
@@ -90,7 +96,7 @@ export async function check(source, options, env) {
     say(examples.diagnostics);
     const tests = pkg.loaded.tests ?? [];
     /** @type {PackageSummary} */
-    const summary = { name: pkg.name, runtime: Boolean(pkg.loaded.runtime), examples: pkg.loaded.examples.length, refusals: pkg.loaded.refusals.length, tests: { declared: tests.length, passed: tests.length ? null : 0 } };
+    const summary = { name: pkg.name, runtime: Boolean(pkg.loaded.runtime), examples: pkg.loaded.examples.length, refusals: pkg.loaded.refusals.length, tests: { declared: tests.length, passed: tests.length ? null : 0 }, ...(pkg.loaded.tool ? { tool: { views: Object.keys(pkg.loaded.tool.views).length } } : {}) };
     report.packages.push(summary);
     // a test builds an example, so a package whose examples fail would only be told the same again
     if (!tests.length || pkg.loaded.examples.some((/** @type {string} */ e) => examples.refused.has(e))) continue;

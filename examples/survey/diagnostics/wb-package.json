@@ -1,0 +1,16 @@
+{
+  "name": "diagnostics",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "description": "What is wrong with the workbench, grouped by what said it.",
+  "entry": {
+    "tool": "diagnostics.tool.js"
+  },
+  "modules": [
+    "list.js"
+  ],
+  "files": {
+    "diagnostics.tool.js": "sha256-JCik7W/Fs1SumasQD43KEsU35dI23jGj0q5mrzkyBnU=",
+    "list.js": "sha256-aiQ+k+yvI7BqGvopo/nYb7kUYEI7oOaTzRVwbS5E0g4="
+  }
+}

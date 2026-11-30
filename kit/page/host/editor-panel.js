@@ -2,6 +2,8 @@
 // Undo and Redo. A view of a Core: the text, its history and each write are the Core's. A draft held while a write
 // lands is rebased onto the written text when the two do not meet, else kept and said to be under a changed text; the
 // panel answers only the workbench it was built for, so an earlier one's write or show never reaches a later one's view.
+// A line to be shown (`reveal`, the Core's selection) is marked in the <pre> behind the textarea, which is not focused:
+// it would take the run's keys.
 
 import { h, fill } from "./dom.js";
 import { rebaseDraft } from "../../core/editor.js";
@@ -29,6 +31,39 @@ export function createEditorPanel(o) {
    * @type {{ opened: number, area: any, mirror: any, mark: () => void, shown: string, under: boolean } | null}
    */
   let view = null;
+  /** The read-only view and the workbench it was built for, when there is no text to edit. @type {{ opened: number, code: any } | null} */
+  let read = null;
+
+  /**
+   * The <pre> under the textarea holds the same text, and gives it its size; the marked line, if any, is a box of its
+   * own, whose line break stands for the one after the line.
+   * @param {any} mirror @param {string} text @param {number | null} [line]  counted from 1
+   * @returns {any} the mark, or null
+   */
+  function paint(mirror, text, line = null) {
+    const lines = text.split("\n");
+    if (line === null || line > lines.length) { mirror.textContent = text + "\n"; return null; }
+    const mark = h("mark", null, lines[line - 1] || " ");
+    fill(mirror, lines.slice(0, line - 1).map((l) => `${l}\n`).join(""), mark, lines.slice(line).map((l) => `${l}\n`).join(""));
+    return mark;
+  }
+
+  /**
+   * Shows a line: marked and scrolled into view; null takes the mark away. In the textarea's view the line is the
+   * draft's, and typing takes the mark away.
+   * @param {{ line: number } | null} selection  the Core's
+   */
+  function reveal(selection) {
+    const line = selection?.line ?? null;
+    /** @type {any} */
+    let found = null;
+    if (view?.opened === core.opened) found = paint(view.mirror, view.area.value, line);
+    else if (read?.opened === core.opened) {
+      Array.from(read.code.children).forEach((/** @type {any} */ row, i) => row.classList.toggle("revealed", i + 1 === line));
+      found = line === null ? null : read.code.children[line - 1] ?? null;
+    }
+    found?.scrollIntoView({ block: "center", inline: "nearest" });
+  }
 
   /**
    * The textarea after the Core's text moved: an unedited one follows it; an edited one gets the write rebased under
@@ -40,7 +75,7 @@ export function createEditorPanel(o) {
     const e = view, text = core.text;
     if (!e || e.opened !== core.opened || text === null) return;
     /** @param {string} t */
-    const put = (t) => { e.area.value = t; e.mirror.textContent = t + "\n"; };
+    const put = (t) => { e.area.value = t; paint(e.mirror, t); };
     if (force || e.area.value === e.shown) { put(text); e.shown = text; e.under = false; }
     else if (text !== e.shown) {
       const r = rebaseDraft(e.shown, e.area.value, text);
@@ -53,8 +88,13 @@ export function createEditorPanel(o) {
   function build() {
     const { loaded, opened, text } = core;
     view = null;
-    if (text === null) { fill(o.box(), codeView(loaded?.source ?? "", loaded?.sourceName ?? "")); return; }
-    const area = h("textarea", { class: "editor-text", spellcheck: "false", "aria-label": "the Program's text", oninput: () => { mirror.textContent = area.value + "\n"; mark(); } });
+    read = null;
+    if (text === null) {
+      read = { opened, code: codeView(loaded?.source ?? "", loaded?.sourceName ?? "") };
+      fill(o.box(), read.code);
+      return;
+    }
+    const area = h("textarea", { class: "editor-text", spellcheck: "false", "aria-label": "the Program's text", oninput: () => { paint(mirror, area.value); mark(); } });
     const mirror = h("pre", { class: "editor-pre", "aria-hidden": "true" });
     const note = h("span", { class: "dim" });
     /** @param {Promise<unknown>} p */
@@ -73,5 +113,5 @@ export function createEditorPanel(o) {
     show(true);
   }
 
-  return { build, show };
+  return { build, show, reveal };
 }

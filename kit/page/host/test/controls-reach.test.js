@@ -26,7 +26,7 @@ async function survey() {
     t.replace("step(state, { dt, inputs, params }) {", "step(state, { dt, inputs, params }) {\n    return { ...state, driven: state.driven + inputs.drive.length };"));
   const glue = readFileSync(dir("workbench.js"), "utf8").replace('cell: "controls"', 'cell: "diagnostics"');
   assert.doesNotMatch(glue, /"controls"/);
-  const loaded = await loadWorkbench({ packages: { rover, site: readPackageDir(dir("site")), tally: readPackageDir(dir("tally")) }, glue: { path: "workbench.js", text: glue } }, env);
+  const loaded = await loadWorkbench({ packages: { rover, site: readPackageDir(dir("site")), tally: readPackageDir(dir("tally")), diagnostics: readPackageDir(dir("diagnostics")) }, glue: { path: "workbench.js", text: glue } }, env);
   assert.deepEqual(loaded.diagnostics.filter((d) => d.severity === "error"), []);
   const session = createSession(loaded, { frame: () => {} });
   session.page.unlock();

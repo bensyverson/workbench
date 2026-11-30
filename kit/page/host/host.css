@@ -79,10 +79,14 @@ th, td { text-align: left; border-bottom: 1px solid var(--hair); padding: 1px 6p
 .lock { position: absolute; inset: 0; margin: auto; width: max-content; height: max-content; }
 /* the editor stage: a textarea over a <pre>, which a later lexer can color */
 .editor-bar { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
-.editor { position: relative; background: var(--code-bg); border: 1px solid var(--hair); max-height: 70vh; overflow: auto; }
-.editor-pre, .editor-text { font: 400 11px/1.4 var(--code); padding: 6px; margin: 0; white-space: pre; tab-size: 2; }
+.editor { display: grid; grid-template-columns: minmax(max-content, 1fr); background: var(--code-bg); border: 1px solid var(--hair); max-height: 70vh; overflow: auto; }
+/* one grid cell: the textarea is as large as the whole text under it, however far the box scrolls */
+.editor-pre, .editor-text { grid-area: 1 / 1; font: 400 11px/1.4 var(--code); padding: 6px; margin: 0; white-space: pre; tab-size: 2; }
 .editor-pre { visibility: hidden; min-height: 8em; }
-.editor-text { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; border: 0; background: transparent; color: var(--ink); overflow: hidden; outline: none; }
+/* the line a tool asked to have shown: a box behind the textarea, in the hidden <pre> that has its text */
+.editor-pre mark { display: block; margin: 0 -6px; padding: 0 6px; visibility: visible; color: transparent; background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.ln.revealed { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.editor-text { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; resize: none; border: 0; background: transparent; color: var(--ink); overflow: hidden; outline: none; }
 
 /* A workbench with a layout of views (#app.has-views, main.js): the layout takes the page's main area, as tall as the
    window under the header, and the panes (run control, presets, the parts, diagnostics, the editor) are one column

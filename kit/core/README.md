@@ -33,6 +33,10 @@ createCore({ env, requestFrame, createSession })
 - `text` moves when a write is done, not while it builds (an undo moves the history first).
 - The notices compare what the Core holds after each of its calls and each frame. `status` is told when the status, the run or the workbench differs; `text` when the workbench, the text, `canUndo`, `canRedo` or the count of texts put in force in place differs; `frame` for every notice of the run's.
 
+## What a tool is given
+
+`facts(reads)` is the facts a tool reads, as plain frozen copies (`diagnostics`: the one list). `act({ name, view, acts }, action, data)` does one action and returns whether it was done; the only one is `reveal`, which sets `selection` (`{ file, line }`) and tells `"selection"`, every time it is asked. It holds the workbench file (or the preset's example) alone: another file, or a line past the text, is H019; an action the tool does not declare, or data of another shape, is H018. Both are listed once, under `tool`, by `listedOnce`. The selection is dropped when the text moves. Nothing of this is logged.
+
 ## The loader and the text
 
 | | |

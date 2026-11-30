@@ -24,10 +24,10 @@ export const env = {
 export const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 
 /** The survey's folder from the repo root, its packages in the glue's import order, and its glue. */
-export const SURVEY = Object.freeze({ dir: "examples/survey", packages: Object.freeze(["site", "rover", "tally"]), glue: "workbench.js" });
+export const SURVEY = Object.freeze({ dir: "examples/survey", packages: Object.freeze(["site", "rover", "tally", "diagnostics"]), glue: "workbench.js" });
 /** The survey's glue text. */
 export const surveyGlue = () => readFileSync(`${ROOT}${SURVEY.dir}/${SURVEY.glue}`, "utf8");
-/** The survey's packages (these, or all three), each a { path: text | bytes } map. @param {string[]} [names] */
+/** The survey's packages (these, or all of them), each a { path: text | bytes } map. @param {string[]} [names] */
 export const surveyPackages = (names = SURVEY.packages) => Object.fromEntries(names.map((n) => [n, readPackageDir(`${ROOT}${SURVEY.dir}/${n}`)]));
 /** The lens bench's package. */
 export const lensPackage = () => readPackageDir(`${ROOT}examples/lens`);

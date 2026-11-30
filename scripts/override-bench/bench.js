@@ -31,7 +31,7 @@ const glueOf = (dir, names) => loadWorkbench({ packages: packagesOf(dir, names),
 export const WORKBENCHES = [
   {
     name: "survey (glue, 3 parts: site, rover, tally)",
-    load: () => glueOf("examples/survey", ["site", "rover", "tally"]),
+    load: () => glueOf("examples/survey", ["site", "rover", "tally", "diagnostics"]),
     part: "ground", address: "ground.sample#0:0.worth", values: (i) => 1 + (i % 50), read: (r) => r.sample[0].worth,
   },
   {

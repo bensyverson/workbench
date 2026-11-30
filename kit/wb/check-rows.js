@@ -9,6 +9,7 @@ const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** @param {import("./check.js").PackageSummary} p */
 function summary(p) {
+  if (p.tool) return `a tool: ${count(p.tool.views, "view")}, its previews checked`;
   const { declared, passed } = p.tests;
   const tests = !declared ? "no tests" : passed === null ? `${count(declared, "test")} not run` : `${passed} of ${count(declared, "test")} passed`;
   return [count(p.examples, "example"), count(p.refusals, "refusal"), tests, ...(p.runtime ? [] : ["no runtime: not played"])].join(", ");

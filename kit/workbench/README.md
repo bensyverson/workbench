@@ -133,6 +133,10 @@ It is `.edge`, not `.frame`: every builder has `.frame` already, for its handles
 - **A part shown alone with no views** is shown by its Dialect's text; inside a tree it is refused.
 - **Write the tree as a literal at the call.** The page edits a `share` in place (its Argument address is `<name>.show:0.items[<n>].share`); a piece held in a `const` still builds and cannot be edited from the page.
 
+### A tool's view
+
+A **tool** ([API.md](../API.md#definetool-a-package-that-is-a-tool)) is imported by its export's name and placed as `<tool>.view.<view>`, once, in a split or in tabs. It is no part: not handed to `.part`, nothing wired to or from it. A stack takes no tool's view, and naming the tool where a part goes is S405.
+
 ### A stacked view and the pointer
 
 A stack's item is a view, or a view with one setting:
@@ -153,7 +157,7 @@ A stack's item is a view, or a view with one setting:
 
 It serves a label over a chart (the label has no marked element, so the chart's Grips stay reachable with nothing written) and a playhead over a piano roll (the playhead's Grip is marked; a click anywhere else reaches the roll).
 
-**In the composed record** `layout` is the tree as data: `{ kind: "split", direction, fractions, items }`, `{ kind: "tabs", items }`, `{ kind: "stack", items }`, and the leaves `{ kind: "view", part, view, element, module, label, frame, render?, fit? }` and `{ kind: "generated", name }`. Every view of a stack has `hits`, resolved; all but the bottom one also have `from` and `to`, the frame ids its placement runs between. `show` is the part a bare part names, else null.
+**In the composed record** `layout` is the tree as data: `{ kind: "split", direction, fractions, items }`, `{ kind: "tabs", items }`, `{ kind: "stack", items }`, and the leaves `{ kind: "view", part, view, element, module, label, frame, render?, fit? }` and `{ kind: "generated", name }`, and a tool's `{ kind: "tool", tool, view, label, panel }`. Every view of a stack has `hits`, resolved; all but the bottom one also have `from` and `to`, the frame ids its placement runs between. `show` is the part a bare part names, else null.
 
 ## Building one, for a host
 

@@ -14,7 +14,7 @@ import { renderDiagnostics } from "../view-check.js";
 
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const SURVEY = "examples/survey";
-const NAMES = ["site", "rover", "tally"];
+const NAMES = ["site", "rover", "tally", "diagnostics"];
 const kit = (/** @type {string} */ p) => new URL(`../../../${p}`, import.meta.url).href;
 /** @type {import("../../../core/load.js").LoadEnv} */
 const env = {
@@ -100,7 +100,7 @@ test("an uploaded folder splits into packages and a glue", () => {
   const entries = NAMES.flatMap((n) => Object.entries(readPackageDir(`${ROOT}${SURVEY}/${n}`)).map(([p, content]) => ({ path: `top/${n}/${p}`, content })));
   entries.push({ path: "top/workbench.js", content: readFileSync(`${ROOT}${SURVEY}/workbench.js`, "utf8") }, { path: "top/.DS_Store", content: "x" });
   const g = groupUpload(entries);
-  assert.deepEqual(Object.keys(g.packages).sort(), ["rover", "site", "tally"]);
+  assert.deepEqual(Object.keys(g.packages).sort(), ["diagnostics", "rover", "site", "tally"]);
   assert.ok("wb-package.json" in g.packages.site);
   assert.equal(g.glue?.path, "workbench.js");
   assert.deepEqual(groupUpload([...entries, { path: "top/other.js", content: "" }]).glues.sort(), ["top/other.js", "top/workbench.js"]);

@@ -24,7 +24,9 @@ import { rewriteWorkbenchFile, WORKBENCH_SPECIFIER } from "./workbench-file.js";
  * @property {RenderCheck} renderCheck  the check of a built load's render views, which runs them: kit/page/host's `renderDiagnostics`
  */
 
-/** What the render check says of a load: each finding with the view it is of, whose render file it is listed in. @typedef {(loaded: Loaded, importUrl: LoadEnv["importUrl"]) => Promise<Array<{ code: string, severity: "error" | "warning", message: string, fix?: string, view: { pkg: { label: string }, module: string } }>>} RenderCheck */
+/** One thing the render check found, with the view it is of, in whose file it is listed. @typedef {{ code: string, severity: "error" | "warning", message: string, fix?: string, view: { pkg: { label: string }, module: string } }} CheckFinding */
+/** What to check: every view, or only what needs no run (a tool's previews). @typedef {"all" | "tools"} CheckScope */
+/** @typedef {(loaded: Loaded, importUrl: LoadEnv["importUrl"], scope: CheckScope) => Promise<CheckFinding[]>} RenderCheck */
 
 /**
  * A loaded package as the host keeps it.
@@ -149,12 +151,14 @@ export function uiDiagnostics(loaded) {
  * is H015 there. Run again when an edited text is built again (`reloadText`: an Apply, a write-back, an undo): the
  * views' code did not change, but what their gestures may send is judged against the records, which the text did
  * change (a param's declared range, issue 04M7fS). Their later snapshots are the fuzzer's to check (view-fuzz.js).
+ * A tool's views need no run, so a text that built has their previews checked though it cannot be run.
  * @param {Loaded} out @param {LoadEnv} env @returns {Promise<Loaded>}
  */
 async function withRenderCheck(out, env) {
-  if (!runnable(out) || out.diagnostics.some((d) => d.severity === "error")) return out;
+  if (!out.composed) return out;
+  const scope = runnable(out) && !out.diagnostics.some((d) => d.severity === "error") ? "all" : "tools";
   try {
-    for (const d of await env.renderCheck(out, env.importUrl)) out.diagnostics.push(listedDiagnostic(`package ${d.view.pkg.label}`, { code: d.code, severity: d.severity, message: d.message, fix: d.fix, file: d.view.module.replace(/^\.\//, "") }));
+    for (const d of await env.renderCheck(out, env.importUrl, scope)) out.diagnostics.push(listedDiagnostic(`package ${d.view.pkg.label}`, { code: d.code, severity: d.severity, message: d.message, fix: d.fix, file: d.view.module.replace(/^\.\//, "") }));
   } catch (e) { out.diagnostics.push(renderCheckThrew(e)); }
   return out;
 }
