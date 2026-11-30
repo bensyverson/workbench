@@ -21,6 +21,6 @@ All three declared `record` Controls, used `wb-phase` and kept the preview apart
 | A click and a drag on one element need one record; B made a sentinel value instead of putting the click on a child | B | API.md |
 | No headless way to press or drag a view, or to ask which targets a handle resolves to | A | not built; see below |
 
-**`wb-from`** (not in the ruled draft): the frame point that moves with the pointer's travel, on the handle, without moving what is drawn. Passed over: leaving it to the Program, which would take the offset from the first preview. That would be right if the attribute went unused. It has not been tried by a leg.
+**`wb-from`** (not in the ruled draft): the frame point that moves with the pointer's travel, on the handle, without moving what is drawn. Passed over: leaving it to the Program, which would take the offset from the first preview. That would be right if the attribute went unused. A fourth leg (D, Haiku, the floor plan again with each desk dragged by its own rectangle) used it as intended on the first try: difficulty 2, the check clean, no `wb-at` on the rectangle. Its drag was not pressed either. It asked when `outside` is sent in a drag with no targets, and treated it as a preview.
 
 **Wanted and not built:** `wb` pressing and dragging a view. The generated fuzzer already makes clicks and drags from markup (`kit/page/host/view-fuzz-drag.js`), so a `wb` verb that sends one named drag and prints the records and the state would be small. It would be worth it the next time an agent has to debug a drag.
