@@ -3,7 +3,7 @@
 // BuildOptions `.build` takes. The define trial's checker and the page host both used their own copy.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { withScope, moduleScope, SCOPE_EXPORT, FUNCTIONS_EXPORT } from "../index.js";
+import { withScope, moduleScope, SCOPE_EXPORT } from "../index.js";
 import { ScanError } from "../../parse/toplevel.js";
 
 /** @param {string} src */
@@ -12,15 +12,12 @@ const load = (src) => import(`data:text/javascript,${encodeURIComponent(src)}`);
 test("the epilogue exports every top-level binding, keeps each line's number, and shadows none of them", async () => {
   const text = "export const o = 2;\nconst K = 3;\nconst __scope = 4;\nlet n = 5;\nfunction f() { return 1; }\nconst τ = 6.28;\n";
   const out = withScope(text);
-  assert.equal(out.split("\n").slice(0, 6).join("\n").endsWith("const τ = 6.28;"), true);
-  assert.equal(out.split("\n")[1], "const K = 3;", "every line of the file keeps its number");
+  assert.equal(out.slice(0, text.length), text, "the file's own text is where it was");
   const m = await load(out);
   assert.equal(typeof m[SCOPE_EXPORT], "function");
-  assert.equal(typeof m[FUNCTIONS_EXPORT], "function");
   const s = m[SCOPE_EXPORT]();
   assert.deepEqual(Object.keys(s), ["o", "K", "__scope", "n", "f", "τ"]);
   assert.equal(s.__scope, 4);
-  assert.equal(m[FUNCTIONS_EXPORT]().f, s.f);
 });
 
 test("a file the scan cannot read comes back as it is, so the engine reports its own syntax error", () => {
@@ -38,7 +35,7 @@ test("moduleScope gives the build options: scope, sources, keywords and the buil
   assert.ok(options.buildTime.includes("local"));
 });
 
-test("a function declaration reassigned before the epilogue reads it loses its source: its text no longer vouches", async () => {
+test("a function declaration the module reassigns loses its source: its text no longer vouches", async () => {
   const text = "function g(x) { return x; }\ng = (x) => x * 2;\n";
   const options = /** @type {any} */ (moduleScope(text, await load(withScope(text))));
   assert.equal(Object.hasOwn(options.sources, "g"), false);

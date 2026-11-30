@@ -19,7 +19,8 @@ export const viewAddress = (part, view) => `${part}.view.${view}`;
 
 /**
  * @param {Array<{ name: string, ui: any }>} parts  the user parts that have a UI, in composition order
- * @param {Array<{ from: string, to: string }>} wires  the wires that built, as the record writes them
+ * @param {Array<{ from: string, to: string }>} wires  the wires that built, as the record writes them; none when no
+ *   page is composed, since a `page.out.` end is then a part a person named page
  * @returns {ViewControls}
  */
 export function viewControls(parts, wires) {

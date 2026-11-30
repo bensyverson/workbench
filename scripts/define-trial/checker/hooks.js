@@ -54,4 +54,4 @@ export function installHooks() {
 }
 
 /** The epilogue and its exports are kit/define's (module-scope.js): the page host uses the same. */
-export { withScope, SCOPE_EXPORT, FUNCTIONS_EXPORT } from "../../../kit/define/module-scope.js";
+export { withScope, SCOPE_EXPORT } from "../../../kit/define/module-scope.js";

@@ -25,7 +25,7 @@ The manifest (`MANIFEST_PATH = "wb-package.json"`), checked by `checkManifest(te
 
 | Field | |
 |---|---|
-| `name` | required; `^[a-z][a-z0-9]*$`; the Dialect's `name` |
+| `name` | required; `^[a-z][a-z0-9]*$`; the Dialect's `name`. Not `page`, the built-in page's name (K002) |
 | `version` | required; semver |
 | `kit` | required; the Definition API version as `"major.minor"` (`KIT_VERSION` from `kit/define`, now `"0.5"`: since declared Controls, 2026-11-27, a UI with `inputs` and a manifest with `elements` no longer load) |
 | `description` | optional string |
@@ -261,7 +261,7 @@ Value inputs and param edits in `inputs` (the ruling's "later"; the forms are na
 | Code | Meaning |
 |---|---|
 | K001 | No `wb-package.json`, or one that is not a JSON object |
-| K002 | A manifest field missing, unknown or the wrong shape (a glob, a bad path, a dotfile, a module path not ending in `.js`, a bad name, version, kit, hash or refusal code, a module both example and refusal) |
+| K002 | A manifest field missing, unknown or the wrong shape (a glob, a bad path, a dotfile, a module path not ending in `.js`, a bad name (`page` among them), version, kit, hash or refusal code, a module both example and refusal) |
 | K003 | The package's `kit` is not the kit's version |
 | K004 | A file the manifest names that the package does not hold |
 | K005 | A file in the package the manifest does not list |

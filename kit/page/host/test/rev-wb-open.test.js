@@ -1,5 +1,5 @@
 // @ts-nocheck: builder chains and records are generated, which TypeScript cannot follow here.
-// Open findings of the review of 46a0842 and dd88f56, skipped until fixed.
+// Findings of the review of 46a0842 and dd88f56.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadPreset, loadWorkbench } from "../load.js";
@@ -16,7 +16,7 @@ const edit = (text, from, to) => {
   return text.replace(from, to);
 };
 
-test("a call on line 1 of a text with a top-level function is written", { skip: "MUg1QY: kit/define's withScope puts its capture of the functions before line 1's code, which moves that line's columns" }, async () => {
+test("a call on line 1 of a text with a top-level function is written", async () => {
   let glue = edit(ROUTER_GLUE, 'import { bell } from "bell";\n', "");
   glue = edit(glue, 'import { compose } from "kit/compose";', 'import { bell } from "bell"; const makeLow = () => bell("low").size(3);\nimport { compose } from "kit/compose";');
   glue = `${edit(glue, 'const low = bell("low")\n    .size(3);', "const low = makeLow();")}\nfunction unused() { return 1; }\n`;
@@ -55,16 +55,15 @@ export default () => sheet("home");
   return files;
 }
 
-// either fix passes: the name is refused when the package loads, or the package is treated as any other
-test("a package named page keeps its Controls", { skip: "INaY4P: kit/compose's analyze leaves out the UI of every part whose Dialect is named page" }, async () => {
+test("a package named page is refused when it loads, with the reason", async () => {
   const w = await loadPreset({ packages: { page: await pagePackage() }, package: "page", example: "examples/one.js" }, env);
-  if (w.diagnostics.some((d) => d.code.startsWith("K"))) return;
-  assert.deepEqual(errors(w), []);
+  assert.deepEqual(w.diagnostics.map((d) => d.code), ["K002"]);
+  assert.match(w.diagnostics[0].fix, /built-in page/);
 });
 
-test("and its part named page is listed, not taken for the built-in page", { skip: "INaY4P: isPagePart takes a part named page of a Dialect named page for the built-in one, which is neither listed nor stepped" }, async () => {
+test("so a glue cannot make a part of it, to be taken for the built-in page", async () => {
   const glue = 'import { sheet } from "page";\nimport { compose } from "kit/compose";\nexport default () => compose("x").part(sheet("page"));\n';
   const w = await loadWorkbench({ packages: { page: await pagePackage() }, glue: { path: "workbench.js", text: glue } }, env);
-  if (!w.composed || errors(w).length) return;
-  assert.deepEqual(createSession(w, { requestFrame: () => {} }).snapshot().parts.map((p) => p.part), ["page"]);
+  assert.equal(w.composed ?? null, null);
+  assert.ok(w.diagnostics.some((d) => d.code === "K002"));
 });

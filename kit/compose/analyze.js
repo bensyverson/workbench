@@ -18,7 +18,7 @@ import { compareSeams, printValue, printSeam, FrameGraph, edgeText, convertText,
 import { applyRename, applySet, undelayedLoops } from "./wires.js";
 import { paramWireProblems, paramLoops, rateOf } from "./param-wires.js";
 import { queueProblems } from "./queues.js";
-import { withPage, pageRuntimeFor, isPageHandle, pageControls, pageSeams, uiFor, page, pageControlFor, scopedOf } from "./page.js";
+import { withPage, pageRuntimeFor, isPageHandle, pageControls, pageSeams, uiFor, page, pageControlFor, scopedOf, PAGE } from "./page.js";
 import { glueEdge, derived, edgeFor, derivationText, edgeForms, noPathFix } from "./edges.js";
 import { planOf, notesOf } from "./replan.js";
 import { isShownLayout, judgeLayout, partLayout } from "./layout.js";
@@ -143,9 +143,9 @@ export function analyze(name, start, given, options) {
   }
 
   // the page's outputs are the composed parts' declared Controls (declared Controls, 2026-11-27)
-  const withUI = [...parts.values()].filter((p) => !broken.has(p)).map((p) => ({ name: p.name, dialectName: p.dialectName, ui: uiFor(options.packages, p.dialect), part: p })).filter((x) => x.ui && x.dialectName !== "page");
+  const withUI = [...parts.values()].filter((p) => !broken.has(p)).map((p) => ({ name: p.name, dialectName: p.dialectName, ui: uiFor(options.packages, p.dialect), part: p })).filter((x) => x.ui && x.dialectName !== PAGE);
   const { controls, clashes, sharedKeys } = pageControls(withUI);
-  const pagePart = [...parts.values()].find((p) => p.dialectName === "page" && p.name === "page");
+  const pagePart = [...parts.values()].find((p) => p.dialectName === PAGE && p.name === PAGE);
   if (pagePart) pagePart.seams = { ...pagePart.seams, out: pageSeams(controls) };
   for (const c of clashes) {
     const at = withUI.find((x) => x.name === c.second.part)?.part.at ?? start;
@@ -532,7 +532,8 @@ export function analyze(name, start, given, options) {
   const record = {
     name,
     clock,
-    viewControls: viewControls(withUI.map((x) => ({ name: x.name, ui: x.ui })), builtWires),
+    // only the built-in page's wires play a Control: with no page composed, a part named page is a person's own
+    viewControls: viewControls(withUI.map((x) => ({ name: x.name, ui: x.ui })), pagePart ? builtWires : []),
     parts: [...parts.values()].filter((p) => !broken.has(p)).map((p) => (p === pagePart
       ? { name: p.name, dialect: p.dialectName, record: /** @type {Record<string, any>} */ (p.record), controls: Object.fromEntries(Object.entries(controls).map(([n, { parts: _, ...c }]) => [n, c])) }
       : { name: p.name, dialect: p.dialectName, ...(p.version ? { version: p.version } : {}), record: /** @type {Record<string, any>} */ (p.record) })),

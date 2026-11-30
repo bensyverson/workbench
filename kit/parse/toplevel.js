@@ -9,7 +9,7 @@
 // not parse does not load either.
 
 import { parseModule, blank } from "./module.js";
-import { freeNames, children, patternNames } from "./freenames.js";
+import { freeNames, freeWrites, children, patternNames } from "./freenames.js";
 
 /** @typedef {any} N  an acorn node */
 
@@ -196,6 +196,22 @@ export function topLevelBindings(code) {
  */
 export function topLevelFunctions(code) {
   return topStatements(code).filter((s) => s.type === "FunctionDeclaration" && s.id).map((s) => ({ name: s.id.name, init: code.slice(s.start, s.end) }));
+}
+
+/**
+ * The top-level function declarations whose binding the module's own code may change: one it assigns anywhere (a
+ * local of the same name aside), and every one when it calls `eval` directly. Nothing outside a module can rebind
+ * its names, so any other keeps the function its declaration made, and its text vouches for it. Throws a ScanError
+ * as `topLevelFunctions` does.
+ * @param {string} code
+ * @returns {string[]}
+ */
+export function reassignedFunctions(code) {
+  const names = topLevelFunctions(code).map((f) => f.name);
+  /** @type {ReturnType<typeof freeWrites>} */
+  let writes;
+  try { writes = freeWrites(analyze(code).program); } catch (e) { throw scanError(e); }
+  return names.filter((n) => writes.eval || writes.names.has(n));
 }
 
 /**

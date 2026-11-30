@@ -63,10 +63,31 @@ function lexicalNames(stmts) {
  * @returns {Set<string>}
  */
 export function freeNames(root) {
+  return outward(root).reads;
+}
+
+/**
+ * The names `root` assigns (`=`, `op=`, `++`, a destructuring or loop-head target) that no scope inside it declares,
+ * and whether it calls `eval` directly, which may assign any name in sight.
+ * @param {N} root
+ * @returns {{ names: Set<string>, eval: boolean }}
+ */
+export function freeWrites(root) {
+  const { writes, directEval } = outward(root);
+  return { names: writes, eval: directEval };
+}
+
+/** What `root` reaches for outside its own scopes. @param {N} root */
+function outward(root) {
   /** @type {Set<string>} */
-  const free = new Set();
+  const reads = new Set();
+  /** @type {Set<string>} */
+  const writes = new Set();
+  let directEval = false;
   /** @type {Array<Set<string>>} */
   const scopes = [];
+  const free = (/** @type {string} */ name) => !scopes.some((s) => s.has(name));
+  const written = (/** @type {N} */ target) => { for (const n of patternNames(target)) if (free(n)) writes.add(n); };
   const scoped = (/** @type {string[]} */ names, /** @type {() => void} */ body) => { scopes.push(new Set(names)); body(); scopes.pop(); };
 
   /** A binding pattern holds reads only in its defaults and computed keys. @param {N} p */
@@ -85,18 +106,23 @@ export function freeNames(root) {
     const names = f.params.flatMap(patternNames);
     if (f.type !== "ArrowFunctionExpression") names.push("arguments");
     if (f.type === "FunctionExpression" && f.id) names.push(f.id.name);
-    if (f.body.type === "BlockStatement") { varNames(f.body, names); names.push(...lexicalNames(f.body.body)); }
+    /** @type {string[]} */
+    const declared = [];
+    if (f.body.type === "BlockStatement") { varNames(f.body, declared); declared.push(...lexicalNames(f.body.body)); }
+    // a parameter's default is evaluated outside the body's scope, so it does not see what the body declares
     scoped(names, () => {
       for (const p of f.params) binding(p);
-      if (f.body.type === "BlockStatement") for (const s of f.body.body) visit(s);
-      else visit(f.body);
+      scoped(declared, () => {
+        if (f.body.type === "BlockStatement") for (const s of f.body.body) visit(s);
+        else visit(f.body);
+      });
     });
   }
 
   /** @param {N} node */
   function visit(node) {
     switch (node.type) {
-      case "Identifier": if (!scopes.some((s) => s.has(node.name))) free.add(node.name); return;
+      case "Identifier": if (free(node.name)) reads.add(node.name); return;
       case "MetaProperty": case "BreakStatement": case "ContinueStatement": return;
       case "LabeledStatement": visit(node.body); return;
       case "MemberExpression": visit(node.object); if (node.computed) visit(node.property); return;
@@ -115,15 +141,19 @@ export function freeNames(root) {
         return;
       case "ForStatement": case "ForInStatement": case "ForOfStatement": {
         const head = node.type === "ForStatement" ? node.init : node.left;
+        if (node.type !== "ForStatement" && head.type !== "VariableDeclaration") written(head);
         scoped(head?.type === "VariableDeclaration" && head.kind !== "var" ? head.declarations.flatMap((/** @type {N} */ d) => patternNames(d.id)) : [], () => { for (const c of children(node)) visit(c); });
         return;
       }
       case "CatchClause": scoped(patternNames(node.param), () => { binding(node.param); visit(node.body); }); return;
       case "VariableDeclaration": for (const d of node.declarations) { binding(d.id); if (d.init) visit(d.init); } return;
+      case "AssignmentExpression": written(node.left); for (const c of children(node)) visit(c); return;
+      case "UpdateExpression": written(node.argument); visit(node.argument); return;
+      case "CallExpression": if (node.callee.type === "Identifier" && node.callee.name === "eval") directEval = true; for (const c of children(node)) visit(c); return;
       default: for (const c of children(node)) visit(c);
     }
   }
 
   visit(root);
-  return free;
+  return { reads, writes, directEval };
 }

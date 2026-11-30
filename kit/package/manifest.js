@@ -4,6 +4,7 @@ import { diag } from "./codes.js";
 import { withoutBom } from "./content.js";
 import { isDotPath, isModulePath, isPackagePath } from "./paths.js";
 import { testsShape } from "./tests.js";
+import { PAGE_NAME, PAGE_NAME_REASON } from "../define/page-name.js";
 
 export const MANIFEST_PATH = "wb-package.json";
 
@@ -45,6 +46,7 @@ export function checkManifest(text) {
     return true;
   };
   if (typeof m.name !== "string" || !/^[a-z][a-z0-9]*$/.test(m.name)) bad(`"name" must be lowercase letters and digits, starting with a letter${typeof m.name === "string" ? ` (got "${m.name}")` : ""}`, `write "name": "tiles"; it is the Dialect's name and the prefix of the UI's custom elements`);
+  else if (m.name === PAGE_NAME) bad(`"name" is "${PAGE_NAME}", which no package may take`, `rename the package and its Dialect: ${PAGE_NAME_REASON}`);
   if (typeof m.version !== "string" || !SEMVER.test(m.version)) bad(`"version" must be a semantic version such as "0.4.0"${typeof m.version === "string" ? ` (got "${m.version}")` : ""}`, `write "version": "0.1.0"`);
   if (typeof m.kit !== "string" || !/^\d+\.\d+$/.test(m.kit)) bad(`"kit" must be the Definition API version as major.minor, such as "0.4"${typeof m.kit === "string" ? ` (got "${m.kit}")` : ""}`, `write "kit": "0.4" (KIT_VERSION from kit/define)`);
   if (m.description !== undefined && typeof m.description !== "string") bad(`"description" must be a string`, `write a sentence, or remove it`);

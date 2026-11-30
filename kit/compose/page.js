@@ -6,7 +6,9 @@
 // that Control at the input's own stamp. For queue sizing (S116) it counts as a frame part that sends each Control's
 // `perFrame` records a display frame (`pageRuntimeFor`).
 
-import { defineDialect, defineGrammar, exact, name } from "../define/index.js";
+import { defineGrammar, exact, name } from "../define/index.js";
+import { definePageDialect } from "../define/dialect.js";
+import { PAGE_NAME } from "../define/page-name.js";
 import { programOf } from "../define/grammar.js";
 import { isHandle, handleInfo } from "../define/handles.js";
 import { isUI } from "../define/ui.js";
@@ -14,15 +16,16 @@ import { parseSeam } from "../seam/index.js";
 import { keyCodesOf } from "../define/ui/controls.js";
 
 /** The page part's name and its Dialect's. */
-export const PAGE = "page";
+export const PAGE = PAGE_NAME;
 
 /**
- * Whether a composed part is the built-in page: a part a person happens to name "page" is theirs.
+ * Whether a composed part is the built-in page: a part a person happens to name "page" is theirs. No author's Dialect
+ * takes the name (kit/define's D007, a manifest's K002).
  * @param {{ name: string, dialect: string }} part
  */
 export const isPagePart = (part) => part.name === PAGE && part.dialect === PAGE;
 
-const pageDialect = defineDialect(/** @type {any} */ ({
+const pageDialect = definePageDialect(/** @type {any} */ ({
   name: PAGE, numberType: "f64", text: () => "",
   types: {}, spaces: { none: { pure: true } },
   objects: { Params: { label: "the params ($)", members: {} } },
