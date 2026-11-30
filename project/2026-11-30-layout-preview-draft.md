@@ -40,6 +40,8 @@ Passed over: a literal tree with its own `repeat` and `when` nodes. A page or a 
 | `ui.tabs({ labels }, …children)` | | one child at a time |
 | `ui.text(string, props)` | `color`, `bold`, `wrap`, `maxLines`, `align` | one line, cut with `…` if it does not fit; `wrap: true` wraps; `maxLines: <n>` says a cut after that many lines is meant |
 | `ui.button(label, { send })` | `send`, `tone`, `disabled` | a box a person presses; a disabled one needs no `send` |
+| `ui.slider(props)` | `min`, `max`, `value`, `step`, `send`, `disabled` | a bar a person drags to set a number |
+| `ui.meter(props)` | `value`, `min`, `max`, `tone` | a bar that shows a number |
 | `ui.space(props)` | size only | empty room |
 
 **Every node** also takes `width`, `height`, `key` (names a repeated item) and, to be pressed, `send`. A press on a box with `send` is its whole area, gaps included, except where a child has its own. `tabs` shows its first child first, and the host keeps the person's choice across snapshots.
@@ -48,7 +50,7 @@ Passed over: a literal tree with its own `repeat` and `when` nodes. A page or a 
 
 **What does not fit** is not hidden silently. A box with `scroll: true` and a fixed or `fill` height scrolls down. Anything else that overflows is clipped and listed by the preview.
 
-**Left out of this version**: free positioning, wrapping rows, minimum and maximum sizes, scrolling sideways, images, icons, text inputs, sliders, checkboxes, drag, hover, keyboard focus order, and state of a component's own (a folded group, a selected row). The editor stays web code.
+**Left out of this version**: free positioning, wrapping rows, minimum and maximum sizes, scrolling sideways, images, icons, text inputs, checkboxes, free drag, hover, keyboard focus order, and state of a component's own (a folded group, a selected row). The editor stays web code.
 
 ### How the `.show` tree grows
 
@@ -75,6 +77,8 @@ send: { edit: "arg.<address>", value: <value> }
 A **tool** (diagnostics, the editor) also acts on the run and the text, which no view may today. Those actions, and a tool's own state, are for [the core design](2026-11-30-stage-5-environment-plan.md) (task `J8bvAx`). The shape here is `send: { act: "<action>", with: <data> }`.
 
 **Every problem says how to fix it**, and names the box where the fix goes: content too tall for the cell names the box that could scroll, not only the outer one. **The output stays short**: repeated siblings that differ only in data print once with a count, a problem repeated across them is one line with a count, and a box scrolled out of sight is marked.
+
+**A slider sends the value it is dragged to**, so its `send` leaves the value out: `{ param: "<param>" }`, `{ edit: "arg.<address>" }`, or `{ control: "<input>", field: "<field>", value: { <the other fields> } }` (`field` is `value` if left out). It previews while it moves and commits when it is let go, as a range input in a render view does. `value` outside `min` to `max` is a mistake, and so is `max` at or under `min`. A slider and a meter are `fill` wide and 15 px high.
 
 ## Components and pieces
 
@@ -107,7 +111,7 @@ problems:
 
 A structural mistake (an unknown prop, a color literal, `scroll` on a `fit` box, a `send` naming what the part does not declare) is a diagnostic with a code and a fix, found at load by the render check as markup mistakes are today.
 
-`--png` draws the boxes and text with a bitmap font, outlining only the problems. **Adding that font to `kit/` waits on Ben.** The text form is complete without it. `sleepy shot` of the real page is an optional level above both.
+`--png <file>` draws the boxes and text at 2x with a bitmap font, outlining only the problems and numbering them as the text does. The font is X11 misc-fixed 10x20, public domain (Ben, 2026-11-30: "use a readable public domain bitmap (don't go too small of a grid)"). **It is a placeholder:** it shows where things are and what is broken, not how the page looks. A font shared with the page, its letters rendered to bitmaps ahead of time, would be the next step if the picture should look like the page. The text form is complete without a picture. `sleepy shot` of the real page is an optional level above both.
 
 ### One solver, and the page obeys it
 
@@ -158,7 +162,7 @@ Writing them showed:
 
 ## Open
 
-1. **The font in `kit/`** (Ben).
+1. ~~The font in `kit/`~~ Ruled 2026-11-30: a public-domain bitmap font (above).
 2. **Whether `ui` is passed in or imported.** Passed in here, so a package's file imports nothing.
 3. **Snapshot of a tool**: what `diagnostics` is, and where it comes from, is the core design's.
 4. **One text size.** A second size costs the solver little and the picture a second font.
