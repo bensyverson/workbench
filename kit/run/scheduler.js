@@ -218,7 +218,8 @@ export function createRun(composed, options) {
       if (p.clock.kind !== "demand" && !(c.ok && c.clock.kind === "demand")) return false;
       // a new record with the key in force restarts nothing (rebuild's early return), so nothing would step
       const content = e.package && e.package.content !== undefined ? e.package.content : p.content;
-      return partKey({ package: content, record: /** @type {Record<string, any>} */ (e.record) }) !== p.key;
+      // a record no key can be made of (a cycle, a bigint) is a rebuild that fails as it applies (trialBuild), not a throw here
+      try { return partKey({ package: content, record: /** @type {Record<string, any>} */ (e.record) }) !== p.key; } catch { return true; }
     }
     return false;
   }
