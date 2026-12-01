@@ -4,7 +4,7 @@
 
 ## Next
 
-1. **Republish, if Ben says so.** Asked: a reload drops edits made in the page. The live page (https://claude.ai/artifact/QwfbA39PhfUMwaHmD6va6n, private) is `34795c0`, without `9842131` (undo by history step) or `03970b9` (one "fell behind" line). Build with `node scripts/slice-artifact/build.js <new folder> --json`; publish to that URL.
+1. **The live page is current** (https://claude.ai/artifact/QwfbA39PhfUMwaHmD6va6n, private; version 3, at `03970b9`). Ben ruled: republish whenever what an artifact is built from changes. Build with `node scripts/slice-artifact/build.js <new folder> --json`.
 2. **Record Ben's try** in a dated findings doc (`DbO0ak`). So far: "the run fell behind wall time" lines piled up (listing fixed). No request results yet.
 3. **Why does the page stall past 1/15 s so often?** Unmeasured: a throttled frame, or the kit page's own work between frames. Measure before changing anything.
 4. **Composition is untried.** No blind leg or person has asked the agent to add a part or rewire. Offered to Ben: two sites, two rovers, two tallies; take the tally off the map; unwire the points. Unchecked that page buttons feed two rovers or a package is used twice.
@@ -29,7 +29,7 @@
 
 ## Asked of Ben, unanswered
 
-Republish; delete the probe artifact; the Safari Resume and release checks and the `pgJWoG` question from [session 30](2026-12-01-handoff-session-30.md).
+Delete the probe artifact; the Safari Resume and release checks and the `pgJWoG` question from [session 30](2026-12-01-handoff-session-30.md).
 
 ## Open
 
