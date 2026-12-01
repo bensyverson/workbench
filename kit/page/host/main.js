@@ -3,7 +3,7 @@
 // kit/page) or in the modules beside this one. What a workbench keeps is the Core's; what is kept here is only the DOM's
 // and the devices' side of the run on the page.
 
-import { h, fill } from "./dom.js";
+import { h, fill, setText } from "./dom.js";
 import { createCore } from "../../core/core.js";
 import { elementModuleUrl, packagesWithTests } from "../../core/load.js";
 import { createSession } from "./session.js";
@@ -242,11 +242,11 @@ export function start({ importModule }) {
     const session = drawn.run, loaded = core.loaded;
     if (!session || !loaded) return;
     const { status } = snap;
-    $("status").textContent = `${timeLabel(status)}${status.paused ? " (paused)" : ""}`;
+    setText($("status"), `${timeLabel(status)}${status.paused ? " (paused)" : ""}`);
     const scrub = $("scrub");
     scrub.max = String(snap.head);
     if (document.activeElement !== scrub) scrub.value = String(status.seconds);
-    $("pause").textContent = status.paused ? "Resume" : "Pause";
+    setText($("pause"), status.paused ? "Resume" : "Pause");
     const io = {
       series: (/** @type {string} */ k) => session.series.get(k).map((p) => p),
       sweep: (/** @type {any} */ x) => session.sweepState(x.part, x.spec) ?? null,

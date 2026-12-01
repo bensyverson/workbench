@@ -32,3 +32,12 @@ export function fill(el, ...children) {
   for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
   return el;
 }
+
+/**
+ * Sets an element's text, writing nothing when it is already that. A write replaces the text node even when the text is
+ * the same, and Safari makes no click of a press that began on the replaced node: what a panel redraws every frame
+ * must go through here when a person can press it. @param {{ textContent: string | null }} el @param {string} text
+ */
+export function setText(el, text) {
+  if (el.textContent !== text) el.textContent = text;
+}

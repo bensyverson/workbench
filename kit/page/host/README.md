@@ -159,3 +159,4 @@ The host assumed a display drove every run. What moves a run's time is now the c
 
 - **`test/view-fuzz.test.js` runs for minutes and never fails** → the render check is sending, not judging (`checkView` must call `viewJudge`, never `viewEvent`): each step then logs every value a view can send. Run `test/view-judge.test.js`. (confirmed 2026-11-29)
 - **A package added to `examples/survey` fails several tests with K007** → its names are also listed by hand: `test/examples-fixture.js`, `sources`, `panel-view`, `controls-reach`, `load-run`, `scripts/wb/test/panel-fixture.js`, `scripts/override-bench`. (confirmed 2026-11-30)
+- **A button ignores a real click, scripted clicks work** (Safari) → something redraws it between press and release; labels go through `setText` (`dom.js`), which writes only a change. (confirmed 2026-11-30)
