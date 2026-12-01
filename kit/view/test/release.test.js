@@ -15,8 +15,23 @@ function mount(box, ancestors = [], more = {}) {
   };
   let parent = doc.body;
   for (const a of [...ancestors].reverse()) parent = { parentElement: parent, overflow: a.overflow, getBoundingClientRect: () => a.box };
-  return { ownerDocument: doc, parentElement: parent, getBoundingClientRect: () => box, offsetWidth: box.width, offsetHeight: box.height, scrollWidth: box.width, scrollHeight: box.height, ...more };
+  return { ownerDocument: doc, parentElement: parent, getBoundingClientRect: () => box, offsetWidth: box.width, offsetHeight: box.height, scrollWidth: box.width, scrollHeight: box.height, querySelectorAll: () => [], ...more };
 }
+
+test("a view with no frame holds what its elements draw outside it: floats and positioned content give it no height", () => {
+  const view = mount(rect(100, 100, 400, 0), [], { offsetHeight: 0, scrollHeight: 0 });
+  const child = (box, parentElement = view, overflow) => ({ parentElement, overflow, getBoundingClientRect: () => box });
+  const card = child(rect(100, 100, 80, 60));
+  const scroller = child(rect(300, 100, 100, 100), view, "auto");
+  // its content runs far past what the scroller shows of it, and a hidden element has no box
+  const long = child(rect(300, 100, 100, 400), scroller);
+  const none = child(rect(0, 0, 0, 0));
+  view.querySelectorAll = () => [card, scroller, long, none];
+  assert.deepEqual([[110, 110], [250, 190], [399, 199]].map(([x, y]) => out(view, x, y, true)), [false, false, false]);
+  assert.deepEqual([[350, 250], [150, 250], [50, 50]].map(([x, y]) => out(view, x, y, true)), [true, true, true]);
+  // a framed view is its element's box alone
+  assert.equal(out(view, 110, 110, false), true);
+});
 const from = { x: 150, y: 150 };
 const out = (view, x, y, overflow) => releasedOutside(view, from, { x, y }, overflow);
 

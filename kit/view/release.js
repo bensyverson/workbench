@@ -8,13 +8,29 @@ import { DRAG_SLOP } from "./drag.js";
 /** @typedef {{ x: number, y: number }} ClientPoint */
 
 /**
+ * What is left of a box after the scrolling and clipping elements from `from` up to `stop` have cut it.
+ * @param {any} doc @param {{ left: number, top: number, right: number, bottom: number }} box @param {any} from @param {any} stop
+ */
+function clipped(doc, { left, top, right, bottom }, from, stop) {
+  for (let el = from; el && el !== stop && el !== doc.documentElement; el = el.parentElement) {
+    const style = doc.defaultView.getComputedStyle(el);
+    const clipsX = style.overflowX !== "visible", clipsY = style.overflowY !== "visible";
+    if (!clipsX && !clipsY) continue;
+    const clip = el.getBoundingClientRect();
+    if (clipsX) { left = Math.max(left, clip.left); right = Math.min(right, clip.right); }
+    if (clipsY) { top = Math.max(top, clip.top); bottom = Math.min(bottom, clip.bottom); }
+  }
+  return { left, top, right, bottom };
+}
+
+/**
  * Whether a release is outside what a person sees of a view: its element's box, less what the scrolling or clipping
  * elements around it and the window cut off. By geometry, not hit test: a stacked view takes no hits where it lets the
  * pointer through, and a handle that follows the pointer out would hit itself. A release within a click's travel of
  * the press is never outside, so a handle that overhangs its view still clicks.
  * @param {any} view  the view's element @param {ClientPoint} from  the press @param {ClientPoint} to  the release
- * @param {boolean} [overflow]  whether what overflows the element's box is part of the view: so for a view with no
- *   frame, whose markup the page lays out as written
+ * @param {boolean} [overflow]  whether what the view draws outside its element's box is part of it: so for a view
+ *   with no frame, whose markup the page lays out as written
  */
 export function releasedOutside(view, from, to, overflow = false) {
   if (Math.hypot(to.x - from.x, to.y - from.y) < DRAG_SLOP) return false;
@@ -25,15 +41,15 @@ export function releasedOutside(view, from, to, overflow = false) {
     // scroll sizes are layout pixels and the box is as drawn, so their ratio holds under a CSS scale
     if (view.offsetWidth > 0) right = left + box.width * Math.max(1, view.scrollWidth / view.offsetWidth);
     if (view.offsetHeight > 0) bottom = top + box.height * Math.max(1, view.scrollHeight / view.offsetHeight);
+    // floats and positioned content give the element no height or scroll size of their own
+    for (const el of view.querySelectorAll("*")) {
+      const drawn = clipped(doc, el.getBoundingClientRect(), el.parentElement, view);
+      if (drawn.right <= drawn.left || drawn.bottom <= drawn.top) continue;
+      left = Math.min(left, drawn.left); right = Math.max(right, drawn.right);
+      top = Math.min(top, drawn.top); bottom = Math.max(bottom, drawn.bottom);
+    }
   }
-  for (let el = view.parentElement; el && el !== doc.body && el !== doc.documentElement; el = el.parentElement) {
-    const style = doc.defaultView.getComputedStyle(el);
-    const clipsX = style.overflowX !== "visible", clipsY = style.overflowY !== "visible";
-    if (!clipsX && !clipsY) continue;
-    const clip = el.getBoundingClientRect();
-    if (clipsX) { left = Math.max(left, clip.left); right = Math.min(right, clip.right); }
-    if (clipsY) { top = Math.max(top, clip.top); bottom = Math.min(bottom, clip.bottom); }
-  }
+  ({ left, top, right, bottom } = clipped(doc, { left, top, right, bottom }, view.parentElement, doc.body));
   left = Math.max(left, 0);
   top = Math.max(top, 0);
   right = Math.min(right, doc.documentElement.clientWidth);
