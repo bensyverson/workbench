@@ -1,0 +1,70 @@
+{
+  "task": "bench",
+  "model": "haiku",
+  "turns": 40,
+  "apiMs": 177099,
+  "durationMs": 199985,
+  "cost": 0.19723796,
+  "subtype": "success",
+  "stop": "end_turn",
+  "usage": {
+    "input": 58,
+    "cacheCreation": 115171,
+    "cacheRead": 2430074,
+    "output": 31553
+  },
+  "modelUsage": {
+    "claude-haiku-5-5": {
+      "inputTokens": 58,
+      "outputTokens": 31553,
+      "cacheReadInputTokens": 2430074,
+      "cacheCreationInputTokens": 115171,
+      "webSearchRequests": 0,
+      "costUSD": 0.19723796,
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "thinkingTokens": 17568,
+      "cacheCreationEphemeral5mInputTokens": 0,
+      "cacheCreationEphemeral1hInputTokens": 115171,
+      "canonicalModel": "claude-haiku-5-5",
+      "provider": "firstParty",
+      "costBasis": "list"
+    }
+  },
+  "permissionDenials": [],
+  "reads": [
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg/task.md",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg/rules.md",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg/docs/kit/START.md",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg/docs/kit/API.md @1",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg/docs/kit/API.md @405",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg/docs/kit/API.md @600",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg/docs/kit/workbench/README.md @100",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg/docs/kit/define/README.md @180",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg/docs/kit/API.md @340",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg/docs/kit/panel/README.md",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg/docs/kit/view/README.md @95",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg/docs/kit/package/README.md @40",
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg/preview-warnings.png"
+  ],
+  "commands": [
+    "ls -laR | head -100 && wc -l docs/kit/*.md 2>/dev/null; find docs -type f | head -100",
+    "cat workbench.js && echo ---- && cat check.sh && echo ---- && cat hash.sh && echo ---- && ls -la drums tone transport loops && echo ---- && cat /private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg/drums/drums.dialect.js",
+    "./check.sh; echo \"EXIT $?\"",
+    "node /private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg.kit/scripts/wb/wb.js check workbench.js --json | head -c 3000; echo; echo ----; node /private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg.kit/scripts/wb/wb.js help S126 2>&1 | head -40",
+    "cat transport/wb-package.json; echo ----; cat transport/transport.ui.js; echo ----; cat transport/playhead.js; echo ----; cat transport/README.md; echo ----; cat loops/wb-package.json; echo ----; cat loops/loops.ui.js; echo ----; cat loops/README.md",
+    "node /private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg.kit/scripts/wb/wb.js help workbench 2>&1 | head -5; node /private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg.kit/scripts/wb/wb.js show workbench.js 2>&1 | head -60",
+    "./hash.sh problems; echo \"HASH EXIT $?\"; cat problems/wb-package.json; echo ----; node /private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg.kit/scripts/wb/wb.js preview problems worst; echo \"PREVIEW EXIT $?\"",
+    "./hash.sh problems && node /private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg.kit/scripts/wb/wb.js preview problems worst 2>&1 | grep -E \"^worst|^problems|overflow|clipped|squeezed|empty|unmeasured|fix:\" ; echo \"PREVIEW EXIT ${PIPESTATUS[0]}\"",
+    "./check.sh; echo \"EXIT $?\"; echo ----; node /private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg.kit/scripts/wb/wb.js show workbench.js 2>&1 | tail -12",
+    "./hash.sh problems && node /private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg.kit/scripts/wb/wb.js preview problems worst 2>&1 | sed -n '/fileNoLine/,$p'; echo \"---\"; ./check.sh 2>&1 | grep -vE \"^  |^warning|^package\" | head -20",
+    "node /private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg.kit/scripts/wb/wb.js preview problems worst --state warnings --size 320x220 --png /private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg/preview-warnings.png > /dev/null 2>&1; echo \"exit $?\"; ls -la preview-warnings.png 2>/dev/null",
+    "sed -i '' 's/file: \"workbench.js\", line: 18/file: \"workbench.js\", line: 19/g' problems/problems.js && grep -n 'line: 1[89]' problems/problems.js && ./hash.sh problems && ./check.sh 2>&1 | grep -E \"^checked|^== |check.sh:\" ; node /private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg.kit/scripts/wb/wb.js preview problems worst > /tmp/x 2>/dev/null; echo \"preview exit $?\"; rm -f /tmp/x",
+    "./check.sh 2>&1 | grep -E \"^(checked|check\\.sh|G0|no folder|==)\"; echo \"EXIT ${PIPESTATUS[0]}\"; ls"
+  ],
+  "refused": [],
+  "outside": [
+    "/private/var/folders/9b/dbbcl0ps52x69g8vrpfy6jx80000gn/T/tmp.aEhG9XOcds/leg.kit/scripts/wb/wb.js",
+    "/tmp/x"
+  ]
+}

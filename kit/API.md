@@ -427,7 +427,7 @@ Its manifest (`wb-package.json`) has `entry: { "tool": "<name>.tool.js" }` in pl
 
 | Fact | Is |
 |---|---|
-| `diagnostics` | a list of `{ source, code, severity, message, fix?, file?, line?, text }`; `severity` is `"error"` or `"warning"`; `source` is a label to group by; `line` counts from 1 in `file`; `[]` when nothing is wrong |
+| `diagnostics` | a list of `{ source, code, severity, message, fix?, file?, line?, text }`; `severity` is `"error"` or `"warning"`; `source` is a label to group by; `line` counts from 1 in `file`; `[]` when nothing is wrong. The list is in the kit's order: what the page or a tool reported, then the package tests', then the load's, then the run's. `text` is the entry as the kit prints it in one string |
 
 | Action | `with` | Does |
 |---|---|---|

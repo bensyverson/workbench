@@ -1,0 +1,92 @@
+
+== wb check workbench.js
+warning: workbench.js:19: S126 orbits.out.sends.lead.note is sent by 'orbits' and neither delivered nor left: no .wire starts from it, no .wireEach covers it and no .leave names it, so nothing is delivered from it
+  from: orbits.out.sends.lead.note    (loops 0.1.0)
+  fix: write .wire(orbits.out.sends.lead.note, lead.in.note), or .wireEach(orbits.out.sends) for every member, or .leave(orbits.out.sends.lead.note)
+warning: workbench.js:19: S126 orbits.out.sends.bass.note is sent by 'orbits' and neither delivered nor left: no .wire starts from it, no .wireEach covers it and no .leave names it, so nothing is delivered from it
+  from: orbits.out.sends.bass.note    (loops 0.1.0)
+  fix: write .wire(orbits.out.sends.bass.note, bass.in.note), or .wireEach(orbits.out.sends) for every member, or .leave(orbits.out.sends.bass.note)
+warning: workbench.js:19: S120 part 'head' (transport) declares the Control 'tempo', and nothing wires head.in.tempo, so the person cannot play it in this workbench
+  to:   head.in.tempo    (transport 0.1.0)
+  fix: wire it: .wire(page.out.tempo, head.in.tempo), or wire that input from another part
+package   loops       0 examples, 0 refusals, no tests
+package   tone        0 examples, 0 refusals, no tests
+package   drums       0 examples, 0 refusals, no tests
+package   transport   0 examples, 0 refusals, no tests
+package   problems    a tool: 1 view, its previews checked
+played    workbench.js: 4 s, seed 0, no inputs
+checked workbench.js: 0 errors, 3 warnings; no input was sent
+
+== wb check problems
+package   problems   a tool: 1 view, its previews checked
+checked problems: 0 errors; nothing was played
+
+== wb preview problems worst
+worst · state nothing · 320x160
+col 0,0 320x31 pad=8
+  text 8,8 116x15 "Nothing is wrong." color=good bold
+problems: none
+
+worst · state warnings · 320x220
+col 0,0 320x220 gap=8 pad=8 scroll (content 206 high)
+  text 8,8 130x15 "0 errors, 1 warning" bold
+  col 8,31 296x167 gap=4 pad=8 background=shade
+    text 16,39 178x15 "warning S120 · composition" color=warn bold
+    text 16,58 280x60 "part 'head' (transport) declares the Control 'tempo', and nothing wires head.in.tempo, so the person cannot play it in this workbench" wrap
+      | part 'head' (transport) declares the
+      | Control 'tempo', and nothing wires
+      | head.in.tempo, so the person cannot play
+      | it in this workbench
+    text 16,122 280x45 "fix: wire it: .wire(page.out.tempo, head.in.tempo), or wire that input from another part" color=dim wrap
+      | fix: wire it: .wire(page.out.tempo,
+      | head.in.tempo), or wire that input from
+      | another part
+    button 16,171 119x19 "workbench.js:19" send={"act":"reveal","with":{"file":"workbench.js","line":19}}
+problems: none
+
+worst · state errorWins · 320x220
+col 0,0 320x220 gap=8 pad=8 scroll (content 108 high)
+  text 8,8 123x15 "1 error, 1 warning" bold
+  col 8,31 296x69 gap=4 pad=8 background=shade
+    text 16,39 137x15 "error B003 · builder" color=bad bold
+    text 16,58 219x15 "orbits has no port 'out.missing'" wrap
+      | orbits has no port 'out.missing'
+    text 16,77 280x15 "fix: use one of the ports orbits declares" color=dim wrap
+      | fix: use one of the ports orbits declares
+problems: none
+
+worst · state long · 320x260
+col 0,0 320x260 gap=8 pad=8 scroll (content 311 high)
+  text 8,8 130x15 "0 errors, 1 warning" bold
+  col 8,31 296x272 gap=4 pad=8 background=shade
+    text 16,39 178x15 "warning S126 · composition" color=warn bold
+    text 16,58 280x120 "orbits.out.sends.lead.note is sent by 'orbits' and neither delivered nor left: no .wire starts from it, no .wireEach covers it and no .leave names it, so nothing is delivered from it, and the whole of this sentence must wrap onto more lines rather than be cut off anywhere in the view" wrap
+      | orbits.out.sends.lead.note is sent by
+      | 'orbits' and neither delivered nor left:
+      | no .wire starts from it, no .wireEach
+      | covers it and no .leave names it, so
+      | nothing is delivered from it, and the
+      | whole of this sentence must wrap onto
+      | more lines rather than be cut off
+      | anywhere in the view
+    text 16,182 280x90 "fix: write .wire(orbits.out.sends.lead.note, lead.in.note), or .wireEach(orbits.out.sends) for every member, or .leave(orbits.out.sends.lead.note)" color=dim wrap
+      | fix: write
+      | .wire(orbits.out.sends.lead.note,
+      | lead.in.note), or
+      | .wireEach(orbits.out.sends) for every
+      | member, or
+      | .leave(orbits.out.sends.lead.note)
+    button 16,276 119x19 "workbench.js:19" send={"act":"reveal","with":{"file":"workbench.js","line":19}} (scrolled out of sight)
+problems: none
+
+worst · state fileNoLine · 320x160
+col 0,0 320x160 gap=8 pad=8 scroll (content 108 high)
+  text 8,8 130x15 "0 errors, 1 warning" bold
+  col 8,31 296x69 gap=4 pad=8 background=shade
+    text 16,39 178x15 "warning S120 · composition" color=warn bold
+    text 16,58 212x15 "a problem in a file, at no line" wrap
+      | a problem in a file, at no line
+    text 16,77 82x15 "workbench.js" color=dim
+problems: none
+
+check.sh: passed. No input was sent, and what your files are meant to do was not judged.

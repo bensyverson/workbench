@@ -34,3 +34,5 @@ node scripts/tool-dogfood/record.js <leg dir> <sonnet | haiku>                  
 - **A pass says little.** No press is made and no page opened, so a wrong `send`, a wrong "most serious" or a view with no room passes. Read the previews, and open the studio on the workbench page.
 - **Every warning is a warning at one line.** Errors exist only in the leg's own previews.
 - **`claude -p` still reads the user's own `~/.claude/CLAUDE.md`**, as every harness here does.
+
+The findings of the legs of 2026-11-30: [project/2026-11-30-tool-dogfood-findings.md](../../project/2026-11-30-tool-dogfood-findings.md).
