@@ -27,9 +27,10 @@ const PANEL_MS = 100;
 /** @typedef {import("../../core/load.js").Loaded} Loaded */
 
 /**
- * @param {{ importModule: (url: string) => Promise<any> }} host  `import(url)`, which the kit's modules may not hold
+ * @param {{ importModule: (url: string) => Promise<any>, search?: string }} host  `import(url)`, which the kit's modules
+ *   may not hold, and the query naming what to open, for a page whose own URL cannot carry one
  */
-export function start({ importModule }) {
+export function start({ importModule, search = location.search }) {
   // A package's manifest and its modules must come fresh together: a browser that keeps an old manifest and an old
   // module from before a rehash makes a matching old pair, so a fix (a rehashed runtime, say) looks stale until a
   // hard reload. The host is a development page, so every package and workbench file fetch bypasses the cache (Ben, 2026-11-28).
@@ -340,7 +341,7 @@ export function start({ importModule }) {
 
   // ---- the URL ----
   (async () => {
-    const q = parseQuery(location.search);
+    const q = parseQuery(search);
     /** @param {string} dir */
     const addPackage = async (dir) => { const p = await fetchPackage(dir, fresh); core.report(p.diagnostics); core.add({ packages: { [p.label]: p.files } }); };
     if (q.workbench) {

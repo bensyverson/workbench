@@ -28,6 +28,8 @@ That URL is [`examples/render`](../../../examples/render): two packages whose pi
 
 ## Loading
 
+The query is the page's own, unless the page that calls `start` hands it one as `search`, as [the artifact probe's entry page](../../../scripts/slice-probe/README.md) does.
+
 | Way | |
 |---|---|
 | `?workbench=<file>` | the workbench file, fetched; its packages are the folders beside it named by its imports (`import { <builder> } from "<package>"` is `<file's folder>/<package>/`) |
