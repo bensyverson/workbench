@@ -20,7 +20,7 @@ const read = (/** @type {string} */ path) => readFile(join(repo, path), "utf8");
 async function contents() {
   /** @type {Map<string, string | Uint8Array>} */
   const files = new Map();
-  for (const path of [...await importGraph(ROOTS, read), "kit/page/host/host.css"]) files.set(path, await readFile(join(repo, path)));
+  for (const path of [...await importGraph(ROOTS, read), "kit/page/host/host.css", "kit/vendor/acorn/LICENSE"]) files.set(path, await readFile(join(repo, path)));
   files.set("probe.js", await readFile(new URL("probe.js", import.meta.url)));
   const workbench = await read(`${SURVEY}/workbench.js`);
   files.set(`${SURVEY}/workbench.js`, workbench);
@@ -61,7 +61,7 @@ async function main() {
     path,
     size: typeof content === "string" ? Buffer.byteLength(content) : content.byteLength,
     // the publisher infers a type from the extension, and may not know this one
-    ...(path.endsWith(".mjs") ? { contentType: "text/javascript" } : {}),
+    ...(path.endsWith(".mjs") ? { contentType: "text/javascript" } : path.endsWith("/LICENSE") ? { contentType: "text/plain" } : {}),
   }));
   const groups = groupFiles(listed);
   if (args.includes("--json")) {

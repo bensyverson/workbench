@@ -79,12 +79,12 @@ test("the build command writes a folder closed under its imports, and lists it i
   const paths = out.groups.flat().map((/** @type {any} */ f) => f.path);
   assert.equal(new Set(paths).size, paths.length);
   assert.ok(out.groups.every((/** @type {any[]} */ g) => g.length <= 255));
-  for (const p of ["kit/page/host/main.js", "kit/page/host/host.css", "kit/define/index.js", "kit/workbench/index.js", "probe.js", "examples/survey/workbench.js", "examples/survey/site/wb-package.json", "examples/survey/diagnostics/list.js", "examples/survey/rover/rover.runtime.js", "examples/survey/tally/examples/log.js"]) assert.ok(paths.includes(p), p);
+  for (const p of ["kit/page/host/main.js", "kit/page/host/host.css", "kit/vendor/acorn/LICENSE", "kit/define/index.js", "kit/workbench/index.js", "probe.js", "examples/survey/workbench.js", "examples/survey/site/wb-package.json", "examples/survey/diagnostics/list.js", "examples/survey/rover/rover.runtime.js", "examples/survey/tally/examples/log.js"]) assert.ok(paths.includes(p), p);
   assert.ok(!paths.includes("index.html") && !paths.includes("local.html"));
   assert.ok(!paths.some((/** @type {string} */ p) => /\/test\/|README|prerelease|\.d\.ts$/.test(p)));
   for (const f of out.groups.flat()) {
     assert.equal((await stat(join(dir, f.path))).size, f.size, f.path);
-    assert.equal(f.contentType, f.path.endsWith(".mjs") ? "text/javascript" : undefined);
+    assert.equal(f.contentType, f.path.endsWith(".mjs") ? "text/javascript" : f.path.endsWith("/LICENSE") ? "text/plain" : undefined);
     if (f.path.startsWith("kit/") && /\.m?js$/.test(f.path)) {
       for (const spec of staticImports(f.path, await readFile(join(dir, f.path), "utf8"))) assert.ok(paths.includes(posix.join(posix.dirname(f.path), spec)), `${f.path} imports ${spec}`);
     }

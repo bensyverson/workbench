@@ -9,7 +9,7 @@ node scripts/slice-probe/build.js <new folder>          # the file list with siz
 node scripts/slice-probe/build.js <new folder> --json   # {root, page, groups: [[{path, size, contentType?}]]}
 ```
 
-The folder must be new or empty. It holds `index.html` (the page to publish), the modules the page's imports reach, `host.css`, `probe.js`, survey with its packages, and `local.html`. Exit codes: 0 done; 2 bad invocation, or a folder with something in it.
+The folder must be new or empty. It holds `index.html` (the page to publish), the modules the page's imports reach, `host.css`, the vendored parser's `LICENSE`, `probe.js`, survey with its packages, and `local.html`. Exit codes: 0 done; 2 bad invocation, or a folder with something in it.
 
 ## Publish
 
