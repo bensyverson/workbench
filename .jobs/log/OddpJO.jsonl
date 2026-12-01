@@ -4378,3 +4378,7 @@
 {"v":1,"rep":"OddpJO","seq":4378,"ts":1796151317115,"actor":"claude","type":"criterion_state","task":"WKYOcb","data":{"label":"Frame gaps and the page's own main-thread time are measured by a re-runnable script, with framed and unframed apart","state":"passed","prior":"pending","short_id":"NrU"}}
 {"v":1,"rep":"OddpJO","seq":4379,"ts":1796151317124,"actor":"claude","type":"criterion_state","task":"WKYOcb","data":{"label":"A dated findings doc says what was observed, what was not, and recommends a change or none","state":"passed","prior":"pending","short_id":"b2f"}}
 {"v":1,"rep":"OddpJO","seq":4380,"ts":1796151317133,"actor":"claude","type":"done","task":"WKYOcb","data":{"note":"Landed: scripts/stall-probe and the findings doc.","cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":4381,"ts":1796151413386,"actor":"page-s32","type":"claimed","task":"BJBqFL","data":{"duration":"2h","expires_at":1796158613}}
+{"v":1,"rep":"OddpJO","seq":4382,"ts":1796151413449,"actor":"page-s32","type":"claimed","task":"i3JLFj","data":{"duration":"2h","expires_at":1796158613}}
+{"v":1,"rep":"OddpJO","seq":4383,"ts":1796153210115,"actor":"page-s32","type":"released","task":"BJBqFL","data":{"was_claimed_by":"page-s32","was_expires_at":1796158613}}
+{"v":1,"rep":"OddpJO","seq":4384,"ts":1796153210166,"actor":"page-s32","type":"released","task":"i3JLFj","data":{"was_claimed_by":"page-s32","was_expires_at":1796158613}}

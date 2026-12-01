@@ -34,7 +34,7 @@ export const PATCHES = [
   around("kit/page/host/main.js", "views?.frame()", "views"),
   { file: "kit/page/host/main.js", find: "  function panels(snap) {\n", with: `  function panels(snap) { ${span("panels, other", "panelsOnce(snap)")}; }\n  function panelsOnce(snap) {\n` },
   { file: "kit/page/host/main.js", line: "if (tiles) refill(tiles", span: "panels: tiles", off: "tiles" },
-  { file: "kit/page/host/main.js", line: "if (tr) fill(tr, p.traces.map", span: "panels: trace charts", off: "traces" },
+  { file: "kit/page/host/main.js", line: "if (tr) fillTraces(tr, p, session);", span: "panels: trace charts", off: "traces" },
   { file: "kit/page/host/main.js", find: "text = session.why();", with: `text = globalThis.__stall.off("why") ? "" : ${span("panels: why", "session.why()")};` },
 ];
 

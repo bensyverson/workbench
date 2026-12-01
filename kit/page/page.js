@@ -6,7 +6,8 @@
 // mounts, and the frame source and the events are the host's, so Node tests drive it by hand.
 
 import { createRun, createDriver, RunError } from "../run/index.js";
-import { qText, toNumber } from "../define/rational.js";
+import { qText, toNumber, add, cmp } from "../define/rational.js";
+import { msAfter, msFloor } from "./instant.js";
 import { fileSiteOf, isUI } from "../define/index.js";
 import { PAGE, CLOCKS } from "../workbench/index.js";
 import { MAX_PAGE_DIAGNOSTICS } from "./codes.js";
@@ -250,7 +251,7 @@ export function createPage(options) {
   const logged = (t) => run.log.inputs.some((/** @type {{ kind: string, T: unknown }} */ e) => { const [n, d = "1"] = String(e.T).split("/"); return e.kind !== "frame" && Number(n) / Number(d) === t; });
   const latestNow = () => { const t = toNumber(run.T); if (t < latestAt || (latest > t && !logged(latest))) latest = 0; latestAt = t; return latest; };
   /** The first millisecond after the run's T, in seconds. */
-  const afterNow = () => (Math.floor(toNumber(run.T) * 1000) + 1) / 1000;
+  const afterNow = () => msAfter(run.T);
   /**
    * Logs a page input (a Control's record) at the event's device time when it has
    * one, else the first millisecond after T, and never before the latest stamp the page logged: inputs reach the
@@ -289,9 +290,8 @@ export function createPage(options) {
     const after = Math.max(afterNow(), latestNow());
     if (driver.paused || !lastFrame || !driven) return after;
     const t = Math.round((lastFrame.T + (ms - lastFrame.ms) / 1000) * 1000) / 1000;
-    const cap = toNumber(run.catchUp);
-    const open = toNumber(run.lastFrame) + cap > toNumber(run.T);
-    const most = Math.floor(((open ? toNumber(run.lastFrame) : toNumber(run.T)) + cap) * 1000) / 1000;
+    const from = cmp(add(run.lastFrame, run.catchUp), run.T) > 0 ? run.lastFrame : run.T;
+    const most = msFloor(add(from, run.catchUp)) / 1000;
     return Math.max(after, Math.min(t, most));
   }
 

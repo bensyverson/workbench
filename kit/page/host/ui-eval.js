@@ -2,6 +2,8 @@
 // values; here they become the text the panels show (a number to three places), and the plot histories and the
 // generated traces are kept. Every value is the kit's; the host only formats and remembers. No DOM here.
 
+import { Decimator, VIEW_POINTS, decimated } from "./series-decimate.js";
+
 /** @typedef {import("../../define/ui/compile.js").Evaluated} Evaluated */
 /** @typedef {import("../../define/ui/compile.js").EvaluatedTile} EvaluatedTile */
 
@@ -52,21 +54,36 @@ export function shown(c) {
  */
 export const shownTiles = (tiles) => tiles.map((t) => ({ id: t.id, title: t.title, body: t.body.map(shown) }));
 
-/** A plot's history: points by key, trimmed to the window, and dropped past a rewind. */
+/**
+ * A plot's history: points by key, trimmed to the window, and dropped past a rewind. The whole history is stored (its
+ * memory grows with the run's age, about 16 bytes a point plus the object, for each chart); `view` is what a draw reads.
+ */
 export class SeriesStore {
   /** @type {Map<string, { T: number, y: number }[]>} */
   series = new Map();
+  /** The decimation of each series with no window, kept as points arrive. @type {Map<string, Decimator>} */
+  decs = new Map();
   /** @param {string} key @param {number} T @param {number} y @param {number} [window]  seconds kept (the whole history when omitted) */
   add(key, T, y, window) {
     let s = this.series.get(key);
     if (!s) this.series.set(key, (s = []));
-    while (s.length && s[s.length - 1].T > T) s.pop(); // a rewind is a branch: later points are not the run's
-    if (s.length && s[s.length - 1].T === T) s[s.length - 1].y = y; else s.push({ T, y });
-    if (window !== undefined) while (s.length > 1 && s[0].T < T - window) s.shift();
+    let dirty = false, pushed = false;
+    while (s.length && s[s.length - 1].T > T) { s.pop(); dirty = true; } // a rewind is a branch: later points are not the run's
+    if (s.length && s[s.length - 1].T === T) { if (s[s.length - 1].y !== y) { s[s.length - 1].y = y; dirty = true; } } else { s.push({ T, y }); pushed = true; }
+    if (window !== undefined) { while (s.length > 1 && s[0].T < T - window) s.shift(); return; }
+    let d = this.decs.get(key);
+    if (!d) this.decs.set(key, (d = new Decimator()));
+    if (dirty) d.reset(s); else if (pushed) d.add(T, y);
   }
-  /** @param {string} key */
+  /** Every point. @param {string} key */
   get(key) { return this.series.get(key) ?? []; }
-  clear() { this.series.clear(); }
+  /** The points a chart draws: all of a short history, else at most VIEW_POINTS that keep every bucket's peaks. @param {string} key */
+  view(key) {
+    const s = this.get(key);
+    if (s.length <= VIEW_POINTS) return s;
+    return this.decs.get(key)?.points() ?? decimated(s);
+  }
+  clear() { this.series.clear(); this.decs.clear(); }
 }
 
 /**

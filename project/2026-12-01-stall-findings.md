@@ -50,6 +50,8 @@ All 24 were under tests. The differences between columns and rows follow how muc
 
 So WebKit throttles a frame out of view hard. A run of capped frames is one slowdown however long it lasts, so this adds **one** to the count each time the page goes out of view and comes back, not many. The 30-a-second run is consistent with WebKit throttling a cross-origin frame nobody has interacted with; focus and interaction were not separated. The two non-game runs last one minute, too short to show growth. Both ran on the repository's kit and examples copied beside the built page, which publishes only survey.
 
+> **Fixed 2026-12-01 (leaf `BJBqFL`):** `afterNow` now works in exact rationals ([`instant.js`](../kit/page/instant.js)), tested over every millisecond to 600,000. The next section describes the fault as found.
+
 ### A second fault found on the way (not fixed)
 
 One framed `keys` run threw `an input stamped 323/10 is not after the last instant run, 323/10`, listed by the page. [`page.js`](../kit/page/page.js)'s `afterNow` computes `(Math.floor(T * 1000) + 1) / 1000`, and `32.3 * 1000` is `32299.999999999996`, so it returns 32.3, T itself. `node -e 'console.log((Math.floor(32.3*1000)+1)/1000)'` prints `32.3`. The same holds for 5,907 of the first 600,000 millisecond values of T. A key or Control input logged at such a T throws and is lost. It is not a cause of N001.
@@ -76,6 +78,8 @@ One framed `keys` run threw `an input stamped 323/10 is not after the last insta
 | Bursts while the machine or other tabs are busy | load, which the growing work leaves less room for |
 
 ## Recommendation
+
+> **Done 2026-12-01 (leaf `i3JLFj`):** items 2 and 3 as written, and item 1 as a decimation of the whole history rather than a window; the figures are in the leaf's report and [the host README](../kit/page/host/README.md). `Math.min(...xs)` in `chart` does throw on a long series (a RangeError past about 125,000 arguments in Node) and is replaced by a loop.
 
 Make both panel costs independent of the run's age (not done here):
 

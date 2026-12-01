@@ -9,6 +9,7 @@ import { createPage, sweepRuns } from "../index.js";
 import { RunError } from "../../run/index.js";
 import { toNumber } from "../../define/rational.js";
 import { shownTiles, SeriesStore, numberPaths } from "./ui-eval.js";
+import { whyCache } from "./why-cache.js";
 import { isPagePart, stackPlan, reachOf } from "../../workbench/index.js";
 import { createElementEvents } from "./element-events.js";
 import { textFileOf } from "../../core/text-file.js";
@@ -493,7 +494,7 @@ export function createSession(loaded, options) {
     },
     /** The window lost focus: every held Control is let go. Counted as sent, so a paused run says the release waits. */
     blur: () => { page.blur(); sends++; notify(); },
-    why: () => page.why(),
+    why: whyCache({ builds: page.run.builds, why: (part, since) => page.why(part, since) }),
 
     /**
      * A new text of the Program put in force (session-text.js's `install`): each part's rebuild logged, all or none.

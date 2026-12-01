@@ -18,6 +18,7 @@ import { createViewStage } from "./view-stage.js";
 import { createToolViews } from "./tool-views.js";
 import { placeLayout, showNothing, fillParams, fillControls } from "./run-panels.js";
 import { statusText } from "./status-time.js";
+import { traceRows } from "./trace-pane.js";
 import { forRun, runsDefault } from "./key-route.js";
 import { mountAsk } from "./ask-panel.js";
 
@@ -241,7 +242,7 @@ export function start({ importModule, search = location.search, claude }) {
     if (document.activeElement !== scrub) scrub.value = String(status.seconds);
     setText($("pause"), status.paused ? "Resume" : "Pause");
     const io = {
-      series: (/** @type {string} */ k) => session.series.get(k).map((p) => p),
+      series: (/** @type {string} */ k) => session.series.view(k),
       sweep: (/** @type {any} */ x) => session.sweepState(x.part, x.spec) ?? null,
       // the session notifies as the sweep goes, so the panels show its progress; a throw is one reported problem
       runSweep: (/** @type {any} */ x) => { session.sweep(x.part, x.spec).catch((e) => core.problem(`the sweep threw: ${e instanceof Error ? e.message : e}`)); },
@@ -252,7 +253,7 @@ export function start({ importModule, search = location.search, claude }) {
       const tiles = document.querySelector(`[data-tiles="${p.part}"]`);
       if (tiles) refill(tiles, p.tiles.map((t) => h("div", { class: "tile" }, h("h4", null, t.title), t.body.map((x) => componentView(withPart(x, p.part), io)))));
       const tr = document.querySelector(`[data-traces="${p.part}"]`);
-      if (tr) fill(tr, p.traces.map((t) => h("div", { class: "trace" }, h("span", { class: "k" }, t.path, " ", h("b", null, String(Math.round(t.value * 1000) / 1000))), chart(session.series.get(`${p.part}/${t.path}`).map((q) => ({ x: q.T, y: q.y })), { h: 28 }))));
+      if (tr) fillTraces(tr, p, session);
       const st = document.querySelector(`[data-state="${p.part}"]`);
       if (st && st.parentElement?.hasAttribute("open")) st.textContent = JSON.stringify(p.state, null, 1);
     }
@@ -268,6 +269,12 @@ export function start({ importModule, search = location.search, claude }) {
       why.textContent = text;
       if (follow) why.scrollTop = why.scrollHeight;
     }
+  }
+
+  /** A part's trace charts, drawn only while the Traces pane is open (the session keeps the history either way). @param {any} box @param {any} p  the part's snapshot @param {Session} session */
+  function fillTraces(box, p, session) {
+    const rows = traceRows(!!box.parentElement?.hasAttribute("open"), p.part, p.traces, (k) => session.series.view(k));
+    if (rows) fill(box, rows.map((r) => h("div", { class: "trace" }, h("span", { class: "k" }, r.path, " ", h("b", null, String(Math.round(r.value * 1000) / 1000))), chart(r.pts, { h: 28 }))));
   }
 
   /** A runs component needs its part for the sweep. @param {any} x @param {string} part */

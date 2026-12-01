@@ -17,13 +17,19 @@ export function diagnosticsView(list) {
     [...ds].sort((a, b) => Number(b.severity === "error") - Number(a.severity === "error")).map((d) => h("pre", { class: `diag ${d.severity}` }, d.text.startsWith(d.code) ? d.text : `${d.code} ${d.text}`)))));
 }
 
+/** The x range and the y range (which includes 0) of points, by a loop: spreading a long series into `Math.min` throws a RangeError. @param {{ x: number, y: number }[]} pts */
+export function extent(pts) {
+  let x0 = Infinity, x1 = -Infinity, y0 = 0, y1 = -Infinity;
+  for (const { x, y } of pts) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  return { x0, x1, y0, y1 };
+}
+
 /** A line chart on a canvas. @param {{ x: number, y: number }[]} pts @param {{ w?: number, h?: number, bars?: boolean }} [o] */
 export function chart(pts, { w = 220, h: ht = 44, bars = false } = {}) {
   const c = /** @type {HTMLCanvasElement} */ (h("canvas", { width: w, height: ht, class: "chart" }));
   const g = c.getContext("2d");
   if (!g || pts.length === 0) return c;
-  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(0, ...ys), y1 = Math.max(...ys);
+  const { x0, x1, y0, y1 } = extent(pts);
   const sx = (/** @type {number} */ x) => 2 + (x1 === x0 ? 0 : ((x - x0) / (x1 - x0)) * (w - 4));
   const sy = (/** @type {number} */ y) => ht - 2 - (y1 === y0 ? 0 : ((y - y0) / (y1 - y0)) * (ht - 4));
   g.strokeStyle = g.fillStyle = getComputedStyle(c).color;
