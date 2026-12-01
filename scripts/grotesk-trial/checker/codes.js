@@ -35,6 +35,5 @@ export const CODES = Object.freeze({
 
 /** @type {Readonly<Record<string, { what: string }>>} */
 export const GAPS = Object.freeze({
-  KG01: { what: "the page never runs a declared action: a package can declare the export and the checker runs it as the host would (kit/page's runAction), but no button, menu or view of the page offers it to a person, so the font cannot be saved from the page" },
   KG02: { what: "a typed word is lost when a Grip's write-back rebuilds the part (the rebuild reruns init, which kit/define ruled for values a Grip or a view's edit sets), and the word's Control does not write back to the text, so the person's word is reset by the first drag" },
 });

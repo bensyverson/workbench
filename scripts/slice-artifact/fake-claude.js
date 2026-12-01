@@ -5,7 +5,7 @@
 //   limit    rate_limited (usage limit)    refuse   some words, then refused
 //   offline  some words, then upstream     bug      invalid_request
 //   gone     not_granted                   anything else: reads the file and changes examples/survey, twice
-// The page's query: `use=null` (no sample), `tools=no` (limits without tools), `delay=<ms>` between steps.
+// The page's query: `use=null` (no sample), `downloads=null` (no downloads), `tools=no` (limits without tools), `delay=<ms>` between steps.
 
 (function () {
   const query = new URLSearchParams(location.search);
@@ -78,5 +78,19 @@ return await wb.edit(found[0], found[0].replace(found[1], found[1] === "60" ? "3
   };
   sample.limits = async () => ({ maxPromptBytes: 262144, ...(query.get("tools") === "no" ? {} : { tools: { maxCount: 16 } }) });
 
-  window.claude = { use: async (name) => (name === "sample" && query.get("use") !== "null" ? sample : null) };
+  // `downloads`, as the artifact's (downloads.d.ts): refuses a type outside its allowlist, else saves through a Blob link
+  const ALLOWED = "gif png jpg jpeg webp mp4 webm mov txt json md docx pptx epub csv ttf html svg pdf xlsx zip fig".split(" ");
+  const downloads = {
+    save: async ({ filename, data }) => {
+      const ext = (/\.([^.]+)$/.exec(filename) || [])[1];
+      if (!ALLOWED.includes(ext)) throw { code: "rejected_extension", message: "the extension is outside the allowlist" };
+      const url = URL.createObjectURL(new Blob([data]));
+      const a = Object.assign(document.createElement("a"), { href: url, download: filename });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      return { status: "saved" };
+    },
+  };
+
+  window.claude = { use: async (name) => (name === "sample" && query.get("use") !== "null" ? sample : name === "downloads" && query.get("downloads") !== "null" ? downloads : null) };
 })();

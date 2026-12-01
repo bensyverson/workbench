@@ -18,10 +18,10 @@ const exporter = "grotesk/grotesk-export.js";
 const word = "grotesk/grotesk-word.js";
 const specimen = "grotesk/grotesk-specimen.js";
 
-test("the reference leg checks clean, with the page's missing action button as its one kit gap", async () => {
+test("the reference leg checks clean, with no kit gap", async () => {
   const r = await checkLeg(REFERENCE);
   assert.deepEqual(r.violations, []);
-  assert.deepEqual(r.gaps.map((g) => g.code), ["KG01"]);
+  assert.deepEqual(r.gaps.map((g) => g.code), []);
   assert.equal(r.measured.glyphs, 7);
   assert.ok(Number(r.measured.grips) >= 2);
   assert.deepEqual(r.reported.length, 1);
@@ -142,5 +142,5 @@ test("KG02, not a violation: a word kept in state only is lost by a Grip's rebui
     [ui]: [[', to: "arg.sans.word:0"', ""]],
   });
   assert.deepEqual(codes, []);
-  assert.deepEqual(gaps, ["KG01", "KG02"]);
+  assert.deepEqual(gaps, ["KG02"]);
 });

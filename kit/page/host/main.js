@@ -21,6 +21,7 @@ import { statusText } from "./status-time.js";
 import { traceRows } from "./trace-pane.js";
 import { forRun, runsDefault } from "./key-route.js";
 import { mountAsk } from "./ask-panel.js";
+import { createActionPanel } from "./action-panel.js";
 import { createHostDock, askView } from "./host-dock.js";
 
 const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
@@ -64,6 +65,7 @@ export function start({ importModule, search = location.search, claude }) {
   // the page's views are tiles a person arranges (dock.js); each view's element is index.html's and is in the document
   // wherever the dock puts it, so what is looked up by id below does not depend on the arrangement
   const dock = createHostDock({ $, name: () => core.loaded?.composed?.name ?? null });
+  const actions = createActionPanel({ box: $("actions-box"), list: $("actions"), core, importModule, claude });
   const editorPanel = createEditorPanel({ box: () => $("code"), core });
   const diagnostics = () => { drawDiagnostics($, core.diagnostics()); dock.refresh(); };
   /** An input the run refused (a param edit outside its declaration: N008), listed with the others; the editors go back to the run's values. @param {Array<{ code: string, message: string }>} ds */
@@ -105,6 +107,7 @@ export function start({ importModule, search = location.search, claude }) {
       // an empty list differs from none, so no notice draws it
       diagnostics();
     }
+    actions.update();
     if (core.run) mount(loaded, core.run);
     else idle(status === "unrunnable" ? "built, not run: see the diagnostics" : "did not build: see the diagnostics");
   }

@@ -8,7 +8,7 @@ import { parsePlist, PlistError } from "./plist.js";
 import { glyphsOf, flatCoordinates, inkArea } from "./glyphs.js";
 import { CODES, GAPS } from "./codes.js";
 import { drag, exportFile, gripsOf, markupOf, open, outlineKey, pathsOf, textControls, textOf, type } from "./drive.js";
-import { codeFiles, forbiddenIn, mutateStem, pageOffersActions, reportOf, withoutNumbers } from "./scan.js";
+import { codeFiles, forbiddenIn, mutateStem, reportOf, withoutNumbers } from "./scan.js";
 
 /** The glyph definitions the task asks for, at least. */
 export const MIN_GLYPHS = 6;
@@ -158,7 +158,6 @@ export async function checkLeg(dir) {
   return finish();
 
   async function finish() {
-    if (!(await pageOffersActions())) gaps.unshift({ code: "KG01", message: GAPS.KG01.what });
     const reported = (await readReport(dir)).gaps;
     return { violations, gaps, reported, notes, measured };
   }

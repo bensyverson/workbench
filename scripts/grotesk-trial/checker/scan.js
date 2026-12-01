@@ -1,9 +1,8 @@
 // What the checker reads as text: the hand-in's files (network and Node built-ins), REPORT.md's sections, the stem
-// width literal a mutation changes, and whether the page offers actions.
+// width literal a mutation changes.
 
-import { readdir, readFile } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 /** Every file of the hand-in's code: workbench.js and the `.js` files under each package folder. @param {string} dir @param {string[]} packages */
 export async function codeFiles(dir, packages) {
@@ -92,21 +91,4 @@ export function mutateStem(text, factor) {
  * @param {string} text
  */
 export const withoutNumbers = (text) => text.replace(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi, "#");
-
-/**
- * Whether the page's host calls a declared action: `runAction` named in a source file of kit/page/host or kit/core
- * (tests excluded). The kit gap KG01 is open while it does not.
- * @returns {Promise<boolean>}
- */
-export async function pageOffersActions() {
-  const kit = fileURLToPath(new URL("../../../kit/", import.meta.url));
-  for (const folder of ["page/host", "core"]) {
-    const dir = join(kit, folder);
-    for (const e of await readdir(dir, { withFileTypes: true })) {
-      if (!e.isFile() || !e.name.endsWith(".js")) continue;
-      if (/\brunAction\b/.test(await readFile(join(dir, e.name), "utf8"))) return true;
-    }
-  }
-  return false;
-}
 

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { forbiddenIn, mutateStem, pageOffersActions, reportOf, withoutNumbers } from "../checker/scan.js";
+import { forbiddenIn, mutateStem, reportOf, withoutNumbers } from "../checker/scan.js";
 
 test("forbiddenIn finds the network and Node, by line, and leaves comments and the SVG namespace", () => {
   const text = [
@@ -31,11 +31,4 @@ test("reportOf lists the sections a report lacks, and the bullets under Kit gaps
   const ok = "# R\n## 1. What I built\nx\n## Where the documents misled me\n## What I had to guess\n## Kit gaps\n- one thing\n* another\ntext\n## Difficulty\n3\n";
   assert.deepEqual(reportOf(ok), { missing: [], gaps: ["one thing", "another"] });
   assert.deepEqual(reportOf("## What I built\n").missing, ["Where the documents misled me", "What I had to guess", "Kit gaps", "Difficulty"]);
-});
-
-// A tripwire, not a requirement: the page's host does not call runAction today (grep kit/page/host and kit/core,
-// 2026-12-01), which is kit gap KG01. When this test fails, the page offers actions: delete KG01 from checker/codes.js,
-// and read the first legs' reports again.
-test("the page does not offer actions yet (the kit gap KG01 is open)", async () => {
-  assert.equal(await pageOffersActions(), false);
 });

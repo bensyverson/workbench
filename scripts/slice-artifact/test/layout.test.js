@@ -67,7 +67,7 @@ test("the entry page is the kit page on the survey, handed window.claude, with n
   assert.ok(page.includes(`search: ${JSON.stringify(QUERY)}`));
   assert.match(page, /claude: window\.claude\b/);
   assert.doesNotMatch(page, /claude\.sample|fake|probe/);
-  assert.deepEqual(CAPABILITIES, { sample: {} });
+  assert.deepEqual(CAPABILITIES, { sample: {}, downloads: true });
 });
 
 test("entryPage refuses a page whose markup it cannot find", () => {
@@ -91,7 +91,7 @@ test("the build writes a folder closed under its imports, with what the page fet
   t.after(() => rm(dir, { recursive: true, force: true }));
   const { stdout } = await run(process.execPath, [builder, dir, "--json"]);
   const out = JSON.parse(stdout);
-  assert.deepEqual([out.root, out.page, out.capabilities], [dir, "index.html", { sample: {} }]);
+  assert.deepEqual([out.root, out.page, out.capabilities], [dir, "index.html", { sample: {}, downloads: true }]);
   const paths = out.groups.flat().map((/** @type {any} */ f) => f.path);
   assert.equal(new Set(paths).size, paths.length);
   assert.ok(out.groups.every((/** @type {any[]} */ g) => g.length <= GROUP_LIMIT));
@@ -123,7 +123,7 @@ test("the build prints each file with its size, by group", async (t) => {
   const { stdout } = await run(process.execPath, [builder, dir]);
   assert.match(stdout, /^group 1 of \d+: \d+ files, \d+ bytes$/m);
   assert.match(stdout, /^ *\d+ {2}kit\/page\/host\/main\.js$/m);
-  assert.match(stdout, /capabilities \{"sample":\{\}\}/);
+  assert.match(stdout, /capabilities \{"sample":\{\},"downloads":true\}/);
 });
 
 test("the build refuses a folder with something in it, and no folder", async (t) => {

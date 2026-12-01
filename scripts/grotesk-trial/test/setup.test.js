@@ -92,7 +92,7 @@ test("check.sh in a leg's folder runs the checker on the hand-in (the reference,
   try {
     await cp(REFERENCE, dir, { recursive: true });
     const r = await run(join(dir, "check.sh"));
-    assert.match(r.stdout, /checked .*: 0 violations, 1 kit gap/);
+    assert.match(r.stdout, /checked .*: 0 violations, 0 kit gaps/);
     const log = (await readFile(join(dir, "log.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
     assert.equal(log.length, 1);
     assert.equal(log[0].ok, true);

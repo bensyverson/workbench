@@ -15,7 +15,7 @@ test("the reference leg checks clean in every stage, with the kit gaps and the M
   const r = await checkLeg(await legWith());
   assert.deepEqual(r.violations, []);
   assert.ok(r.gaps.some((g) => g.id === "G1"), "live audio is a standing gap");
-  assert.ok(r.gaps.some((g) => g.id === "G2"), "while no host runs a declared action, that is a gap too");
+  assert.ok(!r.gaps.some((g) => g.id === "G2"), "the host runs declared actions now (the Run view's Actions section), so that is no longer a gap");
   assert.ok(r.notes.some((n) => /Math\.sin/.test(n)));
   assert.ok(Number(r.measured.renderMs) < 2000);
   assert.deepEqual(r.measured.knobs, { declared: 9, changedTheSound: 9 });

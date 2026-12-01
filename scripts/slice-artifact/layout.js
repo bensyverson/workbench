@@ -10,8 +10,8 @@ export const GROUP_LIMIT = 254;
 /** What the entry page asks the kit to open. */
 export const QUERY = "?workbench=examples/survey/workbench.js";
 
-/** What the published page declares: the request panel's `sample`, and nothing else. */
-export const CAPABILITIES = Object.freeze({ sample: Object.freeze({}) });
+/** What the published page declares: the request panel's `sample`, and `downloads`, which hands a declared action's file to the viewer. */
+export const CAPABILITIES = Object.freeze({ sample: Object.freeze({}), downloads: true });
 
 /** The specifiers of a module's imports and re-exports, in order. @param {string} path @param {string} text */
 export function staticImports(path, text) {

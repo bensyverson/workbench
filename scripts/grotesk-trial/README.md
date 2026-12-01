@@ -44,7 +44,7 @@ It opens `workbench.js` with its one package folder through kit/core's Core and 
 
 **Kit gaps (KG codes) never fail a leg.** The checker lists them for every leg so the finding does not depend on the leg noticing, and prints each bullet the leg lists under "Kit gaps". Today:
 
-- **KG01: the page never runs a declared action.** A package can declare `actions: { <name>: { gives: "file" } }`, and kit/page's `runAction` works (the checker calls it as the host would), but nothing in kit/page/host or kit/core calls it, so no person can save the font from the page. [The view contract draft](../../project/2026-11-29-view-contract-draft.md) lists "`runAction` wired at last"; it is not. `test/scan.test.js` pins this open and fails when the page starts to offer actions: delete KG01 then.
+- **KG01 (retired, leaf D8M5Go): the page never ran a declared action.** The Run view's Actions section runs them now; the checker no longer lists it. The artifact's `downloads` still refuses a `.glyphs` file (not on its extension list).
 - **KG02: a typed word is reset by a Grip's write-back**, unless the text Control writes its word back to a literal (`to`). A `wb-grip` rebuild reruns `init` (the draft rules that such values are params), so a word held only in state is lost on the first drag. The checker types the word before and after a drag on fresh pages and compares the pictures; it is G125 where the Control has `to`.
 
 ## The reference leg, and what the checker leans on
