@@ -51,3 +51,30 @@ test("with no frame nothing lands: the markup is the page's as written, and a fr
   assert.match(r.problems.map((p) => p.message).join("\n"), /wb-at.*no frame/);
   assert.deepEqual(landed(`<div>plain</div>`, null).problems, []);
 });
+
+/** The wb- attributes of each element around the first `tag`, outermost first, the shell's own left out. */
+const holding = (/** @type {any[]} */ nodes, /** @type {string} */ tag, /** @type {object[]} */ above = []) => {
+  for (const n of nodes) {
+    if (typeof n === "string") continue;
+    if (n.tag === tag) return above;
+    const gesture = Object.keys(n.attrs).some((k) => k.startsWith("wb-") && k !== "wb-layer");
+    const found = /** @type {any} */ (holding(n.children, tag, gesture ? [...above, n.attrs] : above));
+    if (found) return found;
+  }
+  return null;
+};
+
+test("a marked element inside a handle stays inside it once lifted: every gesture element around it still holds it", () => {
+  const r = landed(`<svg><g class="k" wb-over='{"lane":1}'><g wb-drag="move" wb-value='{"card":1}' wb-from="3 4" wb-point="to"><rect/><g><text wb-at="100 0">name</text></g></g></g><g wb-grip="g" wb-index="2"><circle wb-at="0 0" r="4"/></g></svg>`);
+  assert.deepEqual(r.problems, []);
+  const lifted = /** @type {any} */ (r.nodes[0]).children.slice(1);
+  assert.deepEqual(holding([lifted[0]], "text"), [{ "wb-over": '{"lane":1}' }, { "wb-drag": "move", "wb-value": '{"card":1}', "wb-from": "3 4", "wb-point": "to" }]);
+  assert.deepEqual(holding([lifted[1]], "circle"), [{ "wb-grip": "g", "wb-index": "2" }]);
+});
+
+test("what holds a lifted element carries its gesture attributes alone, and an element with none around it lands as before", () => {
+  const plain = printMarkup(landed(`<svg><g class="k" id="a"><text wb-at="100 0">name</text></g></svg>`).nodes);
+  assert.match(plain, /<g class="wb-upright"><text wb-at="100 0">name<\/text><\/g>/);
+  const held = printMarkup(landed(`<svg><g class="k" id="a" wb-drag="m"><text wb-at="100 0">name</text></g></svg>`).nodes);
+  assert.match(held, /<g class="wb-upright"><g wb-drag="m"><text wb-at="100 0">name<\/text><\/g><\/g>/);
+});

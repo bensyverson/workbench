@@ -296,3 +296,16 @@ test("a slider released outside the panel is put back and sends no commit; one r
   gesture(50);
   assert.deepEqual(sent.map(([, d]) => [d.value.level, d.phase]), [[6, "preview"], [6, "commit"]]);
 });
+
+test("a slider whose release was lost is forgotten at the next press: a later release writes nothing", () => {
+  const { host, view, sent } = mount(GAIN, { outside: () => true });
+  view.snapshot({ gain: 2 });
+  const slider = input(host);
+  view.down(slider, { pointerId: 1, button: 0, clientX: 0, clientY: 0 });
+  slider.value = "6";
+  view.input(slider, "preview", 1);
+  view.forget();
+  view.release({ pointerId: 1, clientX: 900, clientY: 0, timeStamp: 3 });
+  assert.deepEqual(sent.map(([, d]) => d.value.level), [6]);
+  assert.equal(slider.value, "6");
+});

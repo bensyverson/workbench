@@ -215,3 +215,85 @@ test("a bound range input released outside the view is put back, and its change 
   assert.deepEqual(view.events.map((d) => [d.value, d.phase]), [[7, "preview"], [2, "preview"]]);
   assert.equal(el.value, "2");
 });
+
+/**
+ * `<div wb-control="star"><label>words <input/></label></div>` and what the browser does on it: a click on the words is
+ * followed by one on the input, with detail 0, and by the input's change.
+ */
+function labeled(boxAttrs = {}, type = "checkbox") {
+  const view = new Shell();
+  view.connectedCallback();
+  const row = sender(7);
+  const box = Object.assign(new Element(), { localName: "input", type, value: "on", checked: true, getAttributeNames: () => Object.keys(boxAttrs), getAttribute: (k) => boxAttrs[k] ?? null, matches: () => false });
+  box.contains = (x) => x === box;
+  const label = Object.assign(new Element(), { localName: "label", control: box });
+  const find = (own) => (selector) => {
+    if (selector.startsWith("[wb-control]")) return own === box && Object.keys(boxAttrs).some((k) => selector.includes(`[${k}]`)) ? box : row.el;
+    if (selector.split(", ").includes("label")) return own === box ? box : label;
+    return null;
+  };
+  label.closest = find(label);
+  box.closest = find(box);
+  const click = (target, detail) => view.fire({ type: "click", target, detail, timeStamp: 5 });
+  const press = (target) => view.fire({ type: "pointerdown", target, pointerId: 1, button: 0, isPrimary: true, clientX: 0, clientY: 0, timeStamp: 5, preventDefault() {} });
+  const change = () => view.fire({ type: "change", target: box, timeStamp: 5 });
+  return {
+    view,
+    words: () => { press(label); click(label, 1); click(box, 0); change(); },
+    itself: () => { press(box); click(box, 1); change(); },
+    key: () => { click(box, 0); change(); },
+  };
+}
+
+test("one click on a label's words sends the element around them once, as a click on the box itself and a key do", () => {
+  for (const gesture of ["words", "itself", "key"]) {
+    const r = labeled();
+    r[gesture]();
+    assert.deepEqual(r.view.events.map((d) => d.value), [{ card: 7 }], gesture);
+  }
+});
+
+test("one click on the words of a bound checkbox sends the checkbox's own change and nothing else", () => {
+  for (const gesture of ["words", "itself", "key"]) {
+    const r = labeled({ "wb-param": "on" });
+    r[gesture]();
+    assert.deepEqual(r.view.events.map((d) => [d.param, d.value]), [["on", true]], gesture);
+  }
+});
+
+test("the words of a bound text input's label still send the element around them, once", () => {
+  const r = labeled({ "wb-param": "name" }, "text");
+  r.words();
+  assert.deepEqual(r.view.events.map((d) => d.param ?? d.value.card), [7, "name"]);
+});
+
+function slid() {
+  const attrs = { "wb-param": "gain" };
+  const view = new Shell();
+  view.connectedCallback();
+  const el = Object.assign(new Element(), { localName: "input", type: "range", value: "2", min: "0", max: "10", getAttributeNames: () => Object.keys(attrs), getAttribute: (k) => attrs[k] ?? null });
+  el.closest = (s) => (s.includes("[wb-param]") || s.startsWith("input") ? el : null);
+  fire(view, "pointerdown", el, 10);
+  el.value = "7";
+  view.fire({ type: "input", target: el, timeStamp: 5 });
+  return { view, el };
+}
+
+test("a slider whose pointerup is lost is forgotten at the next press anywhere: a later release writes nothing", () => {
+  const { view, el } = slid();
+  // a press elsewhere on the page, then let go outside the view
+  const elsewhere = { type: "pointerdown", pointerId: 1, button: 0, isPrimary: true, clientX: 1500, clientY: 0 };
+  page.fire(elsewhere, true);
+  page.fire({ ...elsewhere, type: "pointerup" }, true);
+  assert.deepEqual(view.events.map((d) => d.value), [7]);
+  assert.equal(el.value, "7");
+  view.disconnectedCallback();
+});
+
+test("a second finger's press leaves a held slider held", () => {
+  const { view, el } = slid();
+  page.fire({ type: "pointerdown", pointerId: 2, button: 0, isPrimary: false, clientX: 1500, clientY: 0 }, true);
+  fire(view, "pointerup", el, 1500);
+  assert.deepEqual(view.events.map((d) => d.value), [7, 2]);
+  view.disconnectedCallback();
+});

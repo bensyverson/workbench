@@ -18,6 +18,8 @@ function definePanel() {
     #sizes = null;
     /** @type {((ev: Event) => void) | null} */
     #onRelease = null;
+    /** @type {((ev: Event) => void) | null} */
+    #onPress = null;
 
     /** The view's pure layout function: the host sets it once, from the view's module. */
     set layout(fn) {
@@ -43,6 +45,9 @@ function definePanel() {
       this.#onRelease = (ev) => this.#view?.release(ev.type === "pointerup" ? ev : undefined);
       root.addEventListener("pointerup", this.#onRelease, true);
       root.addEventListener("pointercancel", this.#onRelease, true);
+      // capture phase: before this element takes the press for itself
+      this.#onPress = (/** @type {any} */ ev) => { if (ev.isPrimary) this.#view?.forget(); };
+      root.addEventListener("pointerdown", this.#onPress, true);
       // listeners on itself are added once: a view that failed and came back is the same element
       this.onpointerdown = (ev) => { if (ev.isPrimary) this.#view?.down(ev.target, ev); };
       this.onclick = (ev) => this.#view?.click(ev.target, ev.timeStamp, ev.detail);
@@ -56,6 +61,8 @@ function definePanel() {
       this.#sizes = null;
       if (this.#onRelease) for (const type of ["pointerup", "pointercancel"]) this.ownerDocument.removeEventListener(type, this.#onRelease, true);
       this.#onRelease = null;
+      if (this.#onPress) this.ownerDocument.removeEventListener("pointerdown", this.#onPress, true);
+      this.#onPress = null;
     }
   }
   customElements.define(PANEL_TAG, PanelShell);

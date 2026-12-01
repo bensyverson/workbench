@@ -169,6 +169,8 @@ export function createPanelView(o) {
       sendSlider(putBack, "preview", ev.timeStamp);
       settle();
     },
+    /** The primary pointer went down anywhere on the page: a slider still held lost its release. */
+    forget: () => sliders.cancel(),
     /** Focus left `el`. @param {any} el */
     focusout(el) { left(el); settle(); },
   };

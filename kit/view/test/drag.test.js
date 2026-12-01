@@ -6,7 +6,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseMarkup } from "../markup.js";
 import { gesturesOf } from "../gestures.js";
-import { dragRecord, needsTarget, fits, framedPoint, targetUnder, createDragger, DRAG_SLOP } from "../drag.js";
+import { dragRecord, needsTarget, fits, framedPoint, targetUnder, oversFor, createDragger, DRAG_SLOP } from "../drag.js";
+import { land } from "../land.js";
+
+test("a label of the dragged thing is skipped with it, though the frame rule lifts it out: it is no target of its own drag", () => {
+  const parsed = parseMarkup(`<svg><g wb-drag="m" wb-value='{"card":1}'><text wb-at="1 1" wb-over='{"before":1}'>one</text></g><g wb-drag="m" wb-value='{"card":2}'><text wb-at="2 2" wb-over='{"before":2}'>two</text></g></svg>`);
+  const { nodes } = land(parsed.nodes, { min: [0, 0], max: [10, 10] });
+  assert.deepEqual(oversFor(nodes, { control: "m", value: { card: 1 } }), [{ before: 2 }]);
+});
 
 const read = (markup) => gesturesOf(parseMarkup(markup).nodes);
 const dragOf = (markup) => read(markup).drags[0];

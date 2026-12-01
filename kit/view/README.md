@@ -56,6 +56,7 @@ Declared in the markup; [`gestures.js`](gestures.js) reads them (`gesturesOf(nod
 - **A Grip's handle** is any element. The shell captures the pointer on itself, never on the handle, so the drag survives the snapshots its own previews cause; it converts the pointer to the view's frame, sends `preview` at the pointer's down and for each move, `commit` at the release, and `cancel` on a [release outside the view](#a-release-outside-the-view), Escape, a cancelled pointer or lost capture. A disabled Grip's handle does nothing.
 - **An element takes one** of `wb-grip`, `wb-control`, `wb-param`, `wb-edit`. `wb-drag` may join `wb-control` and no other.
 - **A click is held to its press** ([`press.js`](press.js)). It sends what the sending element at the press said then, and only when the click is for that element: the browser clicks the element around two when a press moves from one to the other, and an update in place may give the pressed element another item while the button is down. A click with no press (`detail` 0: a key's, `el.click()`) sends what the element says now. An element the update replaces under the button (another tag, the text node pressed) may get no click from the browser at all.
+- **One thing a person does sends once** ([`press.js`](press.js)). A click on a label's words is clicked again by the browser on the label's control. Where an element at or around the words sends, the second click sends nothing. The words of a bound checkbox's or radio's label stand for that input: only its own `change` sends. A click on the input itself, and a key's, send as they would with no label.
 
 ## The drag
 
@@ -76,7 +77,7 @@ Declared in the markup; [`gestures.js`](gestures.js) reads them (`gesturesOf(nod
 
 - **Outside** (`releasedOutside`) is outside the view element's box as drawn, less what scrolling or clipping elements around it and the window cut off. A view with no frame also holds what it draws outside its element's box (overflow, floats, positioned content), taken as one box around it all; the empty part of its cell beyond that is outside. Geometry, not a hit test: a stacked view lets hits through.
 - **A click is unaffected**: a release within 3 px of the press is never outside, so a handle that overhangs its view still clicks.
-- **A slider** has no cancel to send (a bound input's events are `preview` and `commit`), and the kit handles no Escape for one. So the element puts back the value the input had before the press, sends it as a `preview`, and drops the `change` the browser says after `pointerup`. A Program hears the old value as one more preview.
+- **A slider** has no cancel to send (a bound input's events are `preview` and `commit`), and the kit handles no Escape for one. So the element puts back the value the input had before the press, sends it as a `preview`, and drops the `change` the browser says after `pointerup`. A Program hears the old value as one more preview. A new press anywhere (the primary pointer's) forgets a slider still held, whose release never reached the page, so a later release writes nothing.
 
 ## The frame rule, done by the shell
 
@@ -91,7 +92,7 @@ The rule ([kit/API.md](../API.md#views-a-packages-web-views)): a frame fixes whe
 ```
 
 - **Geometry** is every element without `wb-at`: its coordinates are frame units, stretched to the view's box. Its strokes stay in pixels (the shell's style sets `vector-effect: non-scaling-stroke`). A `<circle>`'s `r` there is in frame units, so it is round only where the box has the frame's shape (it does, outside a stack whose edge is not uniform).
-- **An element with `wb-at`** is lifted out of the geometry and drawn with its origin at that frame point, in pixels: write it around `0,0` (`dx`, `dy`, `r`, `x`, `y` are pixels). Labels and handles go here. A `<text>` without `wb-at` is refused (W007): it would be sized in frame units.
+- **An element with `wb-at`** is lifted out of the geometry and drawn with its origin at that frame point, in pixels: write it around `0,0` (`dx`, `dy`, `r`, `x`, `y` are pixels). Labels and handles go here. A `<text>` without `wb-at` is refused (W007): it would be sized in frame units. Lifted, it is still part of what held it: every gesture attribute of the elements around it is around it again, so a label inside a handle is pressed, clicked, dragged and skipped with the handle, and one inside a `wb-over` is that target. Nothing else of those elements follows it (a class, a `transform`, an `opacity`).
 - **A stack that mirrors the view** (a frame edge with a negative scale) mirrors the geometry, as it should, and everything with `wb-at` is flipped back, so text reads left to right. The host says which axes are mirrored with two CSS custom properties on the stacked layer, `--wb-flip-x` and `--wb-flip-y` (-1 or 1); a custom element may use them too.
 - **The host sizes the view** ([kit/page/host](../page/host/README.md#views)): nothing here measures, and the author sets no size. A view with no frame is the page's as written: HTML or SVG, laid out by its own CSS in its cell, and `wb-at` there is refused (W007).
 

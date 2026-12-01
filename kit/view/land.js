@@ -8,8 +8,8 @@
 //       …                                                     pixels: the shell's style sets non-scaling-stroke)
 //     </svg>
 //     <svg wb-layer="at" x="<percent>" y="<percent>" …>      one per marked element: its origin is the frame point
-//       <g class="wb-upright"> <the element/> </g>            flipped back where a stack mirrors the view
-//     </svg>
+//       <g class="wb-upright"> <the element/> </g>            flipped back where a stack mirrors the view; around the
+//     </svg>                                                  element, the gesture attributes of what held it
 //   </svg>
 //
 // Nothing is measured. The same author shape lands as the same shape, so the patch (patch.js) updates it in place.
@@ -52,18 +52,24 @@ export function land(nodes, extent) {
   const [x0, y0] = extent.min, w = extent.max[0] - extent.min[0], h = extent.max[1] - extent.min[1];
   /** The marked elements, lifted out of the scaled geometry in document order. @type {MarkupNode[]} */
   const lifted = [];
-  /** @param {Array<MarkupNode | string>} children @returns {Array<MarkupNode | string>} */
-  const geometry = (children) => children.flatMap((/** @returns {Array<MarkupNode | string>} */ (c) => {
+  /**
+   * `around`: the gesture attributes of each element around these that has any, outermost first. A lifted element is
+   * wrapped in them again, so it stays part of a handle or a target: for a press, a click and a drag's search.
+   * @param {Array<MarkupNode | string>} children @param {Array<Record<string, string>>} around @returns {Array<MarkupNode | string>}
+   */
+  const geometry = (children, around) => children.flatMap((/** @returns {Array<MarkupNode | string>} */ (c) => {
     if (typeof c === "string") return [c];
     if ("wb-at" in c.attrs) {
       const at = atOf(c.attrs["wb-at"]);
       if (!at) return [];   // gestures.js says what is wrong with it
-      lifted.push({ tag: "svg", attrs: { "wb-layer": "at", x: `${num((at[0] - x0) / w * 100)}%`, y: `${num((at[1] - y0) / h * 100)}%`, overflow: "visible" }, children: [{ tag: "g", attrs: { class: "wb-upright" }, children: [c] }] });
+      const held = around.reduceRight((/** @type {MarkupNode} */ inner, attrs) => ({ tag: "g", attrs, children: [inner] }), c);
+      lifted.push({ tag: "svg", attrs: { "wb-layer": "at", x: `${num((at[0] - x0) / w * 100)}%`, y: `${num((at[1] - y0) / h * 100)}%`, overflow: "visible" }, children: [{ tag: "g", attrs: { class: "wb-upright" }, children: [held] }] });
       return [];
     }
     if (c.tag === "text") problems.push({ message: "a <text> in the geometry is sized in frame units, a few pixels high in one frame and huge in another: mark it with wb-at", fix: 'mark it with its frame point and write it around the origin in pixels: <text wb-at="<x> <y>" dx="<pixels>" dy="<pixels>">…</text>' });
-    return [{ ...c, children: geometry(c.children) }];
+    const own = Object.entries(c.attrs).filter(([k]) => k.startsWith("wb-"));
+    return [{ ...c, children: geometry(c.children, own.length ? [...around, Object.fromEntries(own)] : around) }];
   }));
-  const frame = { tag: "svg", attrs: { "wb-layer": "frame", viewBox: `${num(x0)} ${num(y0)} ${num(w)} ${num(h)}`, preserveAspectRatio: "none", width: "100%", height: "100%", overflow: "visible" }, children: geometry(root.children) };
+  const frame = { tag: "svg", attrs: { "wb-layer": "frame", viewBox: `${num(x0)} ${num(y0)} ${num(w)} ${num(h)}`, preserveAspectRatio: "none", width: "100%", height: "100%", overflow: "visible" }, children: geometry(root.children, []) };
   return { nodes: [{ tag: "svg", attrs: { ...root.attrs, width: "100%", height: "100%" }, children: [frame, ...lifted] }], problems };
 }
