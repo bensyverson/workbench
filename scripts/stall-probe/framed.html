@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>The page in a sandboxed frame</title>
+<style>html, body { margin: 0; } iframe { border: 0; width: 1280px; height: 800px; display: block; }</style>
+<body>
+<script>
+  // ?src=<the page's URL>&mode=visible|offscreen: the page in a sandboxed frame of another origin, as an artifact is
+  const q = new URLSearchParams(location.search);
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
+  frame.src = q.get("src");
+  if (q.get("mode") === "offscreen") frame.style.marginTop = "5000px";
+  document.body.append(frame);
+  addEventListener("message", (e) => {
+    if (e.source !== frame.contentWindow) return;
+    if (e.data.stallLock) {
+      const i = document.createElement("i");
+      i.id = "stall-lock";
+      i.dataset.at = `${Math.round(e.data.stallLock.x)},${Math.round(e.data.stallLock.y)}`;
+      i.hidden = true;
+      document.body.append(i);
+    }
+    if (e.data.stallReport) {
+      const out = document.createElement("script");
+      out.type = "application/json";
+      out.id = "stall-out";
+      out.textContent = encodeURIComponent(JSON.stringify(e.data.stallReport));
+      document.body.append(out);
+    }
+  });
+</script>
+</body>
