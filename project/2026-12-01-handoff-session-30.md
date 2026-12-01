@@ -9,6 +9,8 @@
 3. **`DbO0ak`**: publish, and Ben tries it. Delete the probe artifact then.
 4. **Review first** (below).
 
+Ben listed [five environments](2026-12-01-environments-and-use-cases.md) a workbench should work in.
+
 ## What landed
 
 - **MIT license**, and the plan for [extending, vendoring and forking packages](2026-12-01-packages-extend-vendor-fork-license.md) (`qcEQ55`). A manifest may declare `license`.
