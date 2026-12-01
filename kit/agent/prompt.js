@@ -61,9 +61,9 @@ A person has a workbench running on a page and asks you for a change. The workbe
 
 All answer \`{ ok, diagnostics }\`. Each diagnostic has \`code\`, \`message\`, often \`fix\` and \`line\`, and \`text\`, which is all of it on one row or two.
 
-- A text that builds is in force at once: \`ok\` is true, and \`diagnostics\` is what the page then lists, which may be nothing. If it lists an error your change made, correct it.
+- A text that is taken is in force at once: \`ok\` is true, and \`diagnostics\` is what the page then lists, which may be nothing. If it lists an error your change made, correct it.
 - A diagnostic with \`notice: true\` is not a fault: it says what the page did, as when your change could not be made to the running workbench and a new run was started on it. Leave it be. It stays listed.
-- A text that does not build changes nothing: \`ok\` is false and \`diagnostics\` says why. Correct it and try again.
+- A text that does not build, or that the running workbench cannot take (a part cannot start by it), changes nothing: \`ok\` is false and \`diagnostics\` says why. Correct it and try again.
 - Always \`await\` them and look at \`ok\`. Edits that only build together must be one write: one list for \`edit\`, or one \`apply\`.
 
 ## How to work

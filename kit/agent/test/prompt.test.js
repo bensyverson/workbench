@@ -46,7 +46,8 @@ test("the instructions keep what the blind legs had to guess", () => {
   assert.match(prompt, /apply the part that can be done/);
   assert.match(prompt, /view modules are not shown/);
   assert.match(prompt, /Runtime source/);
-  assert.match(prompt, /does not build changes nothing/);
+  assert.match(prompt, /A text that is taken is in force at once/);
+  assert.match(prompt, /does not build, or that the running workbench cannot take \(a part cannot start by it\), changes nothing/);
   assert.match(prompt, /<builder>\("<name>"\)/);
   assert.match(prompt, /No input is played/);
 });

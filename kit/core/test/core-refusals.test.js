@@ -5,7 +5,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createSession } from "../../page/host/session.js";
 import { replay } from "../../run/index.js";
-import { GOOD, BROKEN, EDITED, UNWIRED, MOVED, bench, survey, opened, test_, rover, fused, heard, kept, added } from "./core-fixture.js";
+import { workbench } from "../../workbench/index.js";
+import { tiny, composedFrom } from "../../run/test/helpers.js";
+import { GOOD, BROKEN, EDITED, UNWIRED, MOVED, bench, survey, opened, test_, rover, fused, heard, kept, added, settle } from "./core-fixture.js";
 
 /** Makes runs that cannot be made once `broken.on` is set. */
 function unmakeable() {
@@ -172,24 +174,117 @@ test("a refused edit in place leaves the later history a scrub kept, and the log
   assert.equal(replay(composed, { runtimes, packages: packages.map((p) => p.loaded) }, session.page.run.record()).ok, true);
 });
 
-test("an undo and a redo the run cannot rebuild by leave the history where it was", async (t) => {
+// every text of the history was in force before, so an undo or a redo puts it back even when a part cannot start
+test("an undo and a redo put back a text a part cannot start by, that part stopped and listed", async (t) => {
   const b = await fusedOpen(t, -1);
   assert.equal((await b.core.apply(MOVED)).ok, true);
-  const refused = async (step, at) => {
+  const putBack = async (step, at, text) => {
     globalThis.roverFuse = at;
-    const was = kept(b), run = ran(b.core);
     const r = await b.core[step]();
-    assert.equal(r.ok, false, step);
-    assert.deepEqual(kept(b), was, step);
-    assert.deepEqual(ran(b.core), run, step);
-    assert.match(b.listed("editor").at(-1).message, /the fuse blew/, step);
-    globalThis.roverFuse = -1;
-    assert.equal((await b.core[step]()).ok, true, step);
+    assert.equal(r.ok, true, `${step}: ${JSON.stringify(r)}`);
+    assert.deepEqual([b.core.text, b.core.loaded.source], [text, text], step);
+    assert.equal(b.core.run.page.run.stopped("scout").code, "N004", step);
+    said(b, "run", /the fuse blew/);
+    said(b, "editor", /scout.*the fuse blew.*started a new run/s);
   };
-  await refused("undo", 20);
+  await putBack("undo", 20, GOOD);
+  await putBack("redo", 25, MOVED);
+});
+
+test("undo reaches the text the workbench was opened with, a part of which cannot start, and no new text may", async (t) => {
+  const b = await fusedOpen(t, -1);
+  globalThis.roverFuse = 20;
+  await b.core.open();
+  assert.equal((await b.core.apply(MOVED)).ok, true);
+  assert.equal((await b.core.undo()).ok, true);
   assert.equal(b.core.text, GOOD);
-  await refused("redo", 25);
-  assert.equal(b.core.text, MOVED);
+  globalThis.roverFuse = 25;
+  const was = kept(b);
+  assert.equal((await b.core.apply(MOVED)).ok, false, "an apply of it is refused all the same");
+  assert.deepEqual(kept(b), was);
+});
+
+// ---- an edit the run cannot take in place, and a new run judges whole ----
+
+/** Has the run in front refuse its next edit in place, as one whose parts do not rebuild one at a time. */
+function refusingInPlace(core) {
+  core.run.page.run.rebuildNow = () => [{ part: "scout", code: "S253", message: "planned against the other's record" }];
+}
+const NEW_RUN_FOR_S253 = /cannot rebuild part scout by this text in place: planned against the other's record.*started a new run/s;
+
+test("an edit refused in place whose text a new run takes is accepted, and says why", async () => {
+  const b = await opened();
+  const run = b.core.run;
+  refusingInPlace(b.core);
+  const r = await b.core.apply(MOVED);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual([b.core.text, b.core.loaded.source, b.core.canUndo, b.core.run.textInForce()], [MOVED, MOVED, true, true]);
+  assert.notEqual(b.core.run, run);
+  said(b, "editor", NEW_RUN_FOR_S253);
+});
+
+/** A view's release of the rover's start: the preview is logged, then the text is written. */
+async function release(core, x) {
+  assert.deepEqual(core.run.viewEvent("scout", "wb-edit", { to: "arg.scout.start:0.at", value: [x, 50] }), []);
+  await settle();
+}
+
+test("a view's release refused in place goes into a new run too", async () => {
+  const b = await opened();
+  refusingInPlace(b.core);
+  await release(b.core, 25);
+  assert.deepEqual([b.core.text, b.core.run.textInForce()], [MOVED, true]);
+  said(b, "editor", NEW_RUN_FOR_S253);
+});
+
+test("a view's release whose part a new run cannot start either is refused, its preview taken out", async (t) => {
+  const b = await fusedOpen(t, 25);
+  const was = kept(b);
+  await release(b.core, 25);
+  assert.deepEqual(kept(b), was);
+  assert.equal(b.core.run.textInForce(), true);
+  said(b, "editor", /a new run cannot start part scout.*the fuse blew/s);
+});
+
+test("a refused release takes out its own part's preview, and leaves another part's", async () => {
+  const b = await opened();
+  const run = b.core.run;
+  run.install = () => { throw new Error("injected"); };
+  assert.deepEqual(run.viewEvent("ground", "wb-edit", { to: "param.reach", value: 9 }), []);
+  // the scout's preview lands while the ground's release builds
+  assert.deepEqual(run.viewEvent("scout", "wb-edit", { to: "arg.scout.start:0.at", value: [33, 50], phase: "preview" }), []);
+  b.h.frames(1);
+  await settle();
+  assert.deepEqual([b.core.text, run.recordOf("scout").start.at[0]], [GOOD, 33]);
+  said(b, "editor", /injected/);
+});
+
+/** Two parts whose frame edges agree only while a's size times b's is 1, so neither's record goes in alone. */
+function paired() {
+  const runtime = { clock: () => ({ tick: 1 / 4 }), init: () => ({ n: 0 }), step: (s) => ({ n: s.n + 1 }) };
+  const dialect = (name, from, to) => tiny(name, {
+    state: { n: "f64" }, inputs: false, ports: {},
+    frames: { [from]: { dims: 2, note: from }, [to]: { dims: 2, note: to } },
+    edges: (r) => [{ from, to, scale: r.size, offset: 0 }],
+  }, runtime);
+  const A = dialect("pa", "cell", "px"), B = dialect("pb", "q", "r");
+  const composed = (x, y) => {
+    const a = A.grammar("a").size(x), b = B.grammar("b").size(y);
+    return composedFrom(workbench("paired").part(a).part(b).edge(a.frame.px, b.frame.q, { scale: 1 }).edge(a.frame.cell, b.frame.r, { scale: 1 }).show("state"));
+  };
+  const loaded = (x, y) => ({ composed: composed(x, y), runtimes: [A.runtime, B.runtime], packages: [] });
+  return { loaded };
+}
+
+test("a session sends two parts that only change together to a new run, which takes them", () => {
+  const { loaded } = paired();
+  const options = { requestFrame: () => {} };
+  const session = createSession(loaded(1, 1), options);
+  const r = session.install(loaded(2, 0.5));
+  assert.deepEqual([r.ok, r.reload], [false, true], JSON.stringify(r));
+  assert.match(r.why, /cannot rebuild part a by this text in place/);
+  assert.equal(session.textInForce(), true, "nothing of the run moved");
+  assert.deepEqual(createSession(loaded(2, 0.5), options).unstarted(), []);
 });
 
 test("a release written back that the run cannot rebuild by is refused", async (t) => {

@@ -146,7 +146,7 @@ test("report marks the notice and counts it apart", async () => {
 
 test("an edit that builds and cannot be put in force says so, not that it did not build", async () => {
   const b = await opened();
-  /** @type {NonNullable<typeof b.core.run>} */ (b.core.run).install = () => ({ ok: false, reload: false, why: "no", diagnostics: [{ code: "N004", severity: "error", message: "the fuse blew" }] });
+  /** @type {NonNullable<typeof b.core.run>} */ (b.core.run).install = () => { throw new Error("the fuse blew"); };
   const t = toolOn(b);
   const rows = await t.run('return wb.text(await wb.edit(\'"reach", { value: 6\', \'"reach", { value: 7\'));');
   assert.match(rows, /the fuse blew/);

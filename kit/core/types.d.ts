@@ -34,13 +34,12 @@ export interface Facts { readonly diagnostics?: readonly ListedDiagnostic[] }
 export interface ActingTool { name: string; view: string; acts: readonly string[] }
 
 /**
- * What putting a new text's load in a run answers. `reload`: the run cannot take it as an edit, and a new run is to be
- * started on it. Not `reload`: it is refused, nothing of the run having moved.
+ * What putting a new text's load in a run answers. `reload`: the run cannot take it as an edit, nothing of it having
+ * moved, and a new run is to be started on it.
  */
 export type Installed =
   | { ok: true }
-  | { ok: false; reload: true; why: string }
-  | { ok: false; reload: false; why: string; diagnostics: Array<{ code: string; severity: "error"; message: string }> };
+  | { ok: false; reload: true; why: string };
 
 /** What the Core asks of a run; the host's session is one. */
 export interface CoreRun {
@@ -49,8 +48,8 @@ export interface CoreRun {
   seek(seconds: number): void;
   /** `committed` is called as the run takes the text, before anything is told of it; it does not fail. */
   install(next: any, committed?: () => void): Installed;
-  /** Puts the text in force again where a record is not its own. */
-  restore(): void;
+  /** Puts the text in force again where a record is not its own: every part's, or `part`'s alone. */
+  restore(part?: string): void;
   /** The parts stopped because their init failed. */
   unstarted(): Array<{ part: string; key: string; code: string; message: string }>;
   recordOf(part: string): Record<string, any>;

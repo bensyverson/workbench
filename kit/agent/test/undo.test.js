@@ -1,7 +1,8 @@
 // A request's undo takes back its own history steps and no one else's, however alike their texts are.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { opened, toolOn } from "./fixture.js";
+import { opened, toolOn, ENV } from "./fixture.js";
+import { bench, fused } from "../../core/test/core-fixture.js";
 
 const EDIT = `return await wb.edit('"reach", { value: 6', '"reach", { value: 7');`;
 const EDIT2 = `return await wb.edit('"speed", { value: 30', '"speed", { value: 31');`;
@@ -126,4 +127,20 @@ test("a later request step that left the history does not stop the earlier one's
   await t.run(RETITLE);
   assert.deepEqual(await t.undoRequest(), { ok: true });
   assert.equal(core.text, text);
+});
+
+test("a request that fixed a part that could not start is undone, the part stopped again", async (t) => {
+  const b = bench(), page = /** @type {any} */ (globalThis);
+  b.core.add(await fused());
+  t.after(() => { delete page.roverFuse; });
+  page.roverFuse = 20;
+  await b.core.open();
+  const text = b.core.text;
+  assert.equal(b.core.run?.page.run.stopped("scout")?.code, "N004");
+  const tool = toolOn(/** @type {any} */ (b), { env: ENV });
+  await tool.run(`return await wb.edit("at: [20, 50]", "at: [25, 50]");`);
+  assert.equal(b.core.run?.page.run.stopped("scout"), null);
+  assert.deepEqual(await tool.undoRequest(), { ok: true });
+  assert.equal(b.core.text, text);
+  assert.equal(b.core.run?.page.run.stopped("scout")?.code, "N004");
 });

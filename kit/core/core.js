@@ -6,7 +6,7 @@
 // (`act`) are here too: a tool is outside workbench time, so nothing of it is logged.
 
 import { createDiagnostics, listedDiagnostic, runDiagnostics, testDiagnostics } from "./diagnostics.js";
-import { createEditor, rebuildWith } from "./editor.js";
+import { createEditor, rebuildWith, TEXT_FROM } from "./editor.js";
 import { loadWorkbench, loadPreset, loadPackagesOnly, reloadText, runLoadedTests, runnable } from "./load.js";
 import { textFileOf } from "./text-file.js";
 import { createListeners } from "./listeners.js";
@@ -14,7 +14,7 @@ import { createToolActs } from "./tool-acts.js";
 
 /** @import { ListedDiagnostic, CoreStatus, CoreChange, CoreRun, RunOptions, Selection } from "./types.js" */
 /** @import { Loaded, LoadEnv } from "./load.js" */
-/** @import { Commit, Outcome } from "./editor.js" */
+/** @import { Commit, Outcome, TextFrom } from "./editor.js" */
 /** A run a failed test opens: its log and seed, and the instant to pause at. @typedef {{ inputs: any[], seed: number, at: number }} OpenedTest */
 /** The package tests' last run. @typedef {{ running: boolean, progress: number, abort: AbortController | null, packages: Awaited<ReturnType<typeof runLoadedTests>> }} Tests */
 
@@ -159,19 +159,21 @@ export function createCore(o) {
 
   /**
    * A new run of `loaded` in place of the workbench's, or none when a part has no runtime. The run is made first:
-   * when that throws, or an edit's run cannot start a part (the answer says why), the workbench keeps its load and
-   * its run. Then the swap, with `commit`; what throws after it leaves the new run in front and is listed. Answers
+   * when that throws, or the run of a newly written text cannot start a part (the answer says why), the workbench
+   * keeps its load and its run. A text from the history was in force before, so its run is taken with that part
+   * stopped. Then the swap, with `commit`; what throws after it leaves the new run in front and is listed. Answers
    * why the run was refused, empty when it was not.
    * @param {Workbench} w @param {Loaded} loaded  one that built
-   * @param {{ test?: OpenedTest, commit?: () => void, starts?: string }} [o]  `commit`: an edit's, called at the swap
+   * @param {{ test?: OpenedTest, commit?: () => void, from?: TextFrom, starts?: string }} [o]  `commit` and `from`: an
+   *   edit's, `commit` called at the swap
    */
-  function mount(w, loaded, { test, commit, starts = "starting the run" } = {}) {
+  function mount(w, loaded, { test, commit, from, starts = "starting the run" } = {}) {
     // the run's first frame is told once it is started and the status is, not from inside the call that starts it
     let starting = true;
     /** @type {S | null} */
     const session = runnable(loaded) ? sessionOf(w, loaded, () => starting, test) : null;
     const before = w.run;
-    if (commit && session && before) {
+    if (commit && from !== TEXT_FROM.HISTORY && session && before) {
       const drop = () => after("stopping the run that was refused", () => session.stop());
       /** @type {ReturnType<typeof unstartable>} */
       let refused;
@@ -232,8 +234,8 @@ export function createCore(o) {
         reload: (text) => reloadText(w.loaded, text, env),
         current: () => (workbench === w ? { session: w.run } : null),
         // the run cannot take the text, so it runs as a new run; the text and its history stay
-        remount: (next, why, commit) => {
-          const refused = mount(w, { ...next, diagnostics: diagnosticsOf(next) }, { commit, starts: "starting the new run" });
+        remount: (next, why, commit, from) => {
+          const refused = mount(w, { ...next, diagnostics: diagnosticsOf(next) }, { commit, from, starts: "starting the new run" });
           // a text that cannot run starts none: its own diagnostics say why
           if (!refused.length && runnable(next)) listed("editor", [{ code: "LOAD", severity: "warning", message: `${why}: the page started a new run on the edited text` }]);
           return refused;
@@ -250,10 +252,10 @@ export function createCore(o) {
   /**
    * One write of the text: its refusal is listed, and what it leaves is told once it is done.
    * @param {(editor: ReturnType<typeof createEditor>) => Promise<Outcome>} job
-   * @param {boolean} [released]  a release: refused, its preview is taken out of the run too
+   * @param {string} [released]  a release's part: refused, its preview is taken out of the run too
    * @returns {Promise<Outcome>}
    */
-  async function edit(job, released = false) {
+  async function edit(job, released) {
     const w = workbench;
     if (!w?.editor) return { ok: false, diagnostics: [{ code: "LOAD", severity: "error", message: "there is no text to edit" }] };
     const r = await job(w.editor);
@@ -262,13 +264,13 @@ export function createCore(o) {
     if (!r.ok && !r.stale) {
       listed("editor", r.diagnostics);
       const run = w.run;
-      if (released) after("putting the text back in the run", run ? () => run.restore() : undefined);
+      if (released !== undefined) after("putting the text back in the run", run ? () => run.restore(released) : undefined);
     }
     changed();
     return r;
   }
   /** A release's value written back into the text. @param {Commit} commit */
-  const write = (commit) => edit((editor) => editor.write(commit), true);
+  const write = (commit) => edit((editor) => editor.write(commit), commit.part);
 
   // ---- opening ----
   /**

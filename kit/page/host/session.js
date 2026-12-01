@@ -412,9 +412,12 @@ export function createSession(loaded, options) {
     },
     /** Whether every part's record in force was built from the text in force (a rewind past the session can leave one that was not). */
     textInForce: runText.inForce,
-    /** Puts the text in force again where a record is not its own (a preview a refused write left), logged as a scrub's is. */
-    restore() {
-      runText.restore();
+    /**
+     * Puts the text in force again where a record is not its own (a preview a refused write left), logged as a
+     * scrub's is. @param {string} [part]  that part alone: another's preview may be a drag still under way
+     */
+    restore(part) {
+      runText.restore(part === undefined ? undefined : [part]);
       notify();
     },
     /** The parts stopped because their init failed, each with its build's key and why. */

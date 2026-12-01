@@ -136,10 +136,11 @@ export function createSessionText(o) {
   /**
    * The text is the source of truth, and a rewind moves the run, not the text (the integrator's ruling, 2026-11-27):
    * after a scrub or a seek, each part whose record in force is not the text's gets the text's, built with the run's
-   * params, at the new T, as `install` does. It is no edit, so the later history stays.
+   * params, at the new T, as `install` does. It is no edit, so the later history stays. `parts`: those to look at.
+   * @param {readonly string[]} [parts]
    */
-  function restore() {
-    for (const part of userParts) {
+  function restore(parts = userParts) {
+    for (const part of parts) {
       const was = recordOf(part);
       if (ofText.has(was)) continue;
       // the same record in force and params rebuild the same way: a scrub held there does not log the failure again
@@ -175,11 +176,10 @@ export function createSessionText(o) {
    * in its parts' records (`shapeOf`: the same parts, wires and their options, written frame edges, layout, shown part
    * and clock), each part's rebuild is logged (built with the run's set params, so the record is the last
    * preview's and the part does not restart again; `recordFrom` says which are kept), and the texts follow.
-   * Otherwise the run cannot take it: `{ ok: false, reload: true, why }`, and the host starts a new run on it.
-   * A text whose records the run would fail to rebuild by (an init that throws, say) is refused whole, nothing
-   * changed or logged: `reload: false`, with why; a throw on the way leaves the same. `committed` is called once,
-   * as the run takes the text and before anything is told of it; it must not fail. What throws after it is said
-   * through onProblem, the text in force.
+   * Otherwise, and when the run would fail to rebuild by one of its records, nothing is changed or logged and the
+   * answer is `{ ok: false, reload: true, why }`: the host starts a new run on the text, which judges it. A throw
+   * on the way leaves the run as it was too. `committed` is called once, as the run takes the text and before
+   * anything is told of it; it must not fail. What throws after it is said through onProblem, the text in force.
    * @param {import("../../core/load.js").Loaded} next @param {() => void} [committed]
    * @returns {import("../../core/types.js").Installed}
    */
@@ -219,9 +219,11 @@ export function createSessionText(o) {
       throw e;
     }
     if (failed.length) {
+      // the records go in one at a time, each planned against the others' old ones, so this may be a text that runs
+      // whole: a new run is its judge
       back();
-      const diagnostics = failed.map((d) => ({ code: d.code ?? "LOAD", severity: /** @type {const} */ ("error"), message: `the run cannot rebuild part ${d.part} by this text: ${d.message}` }));
-      return { ok: false, reload: false, why: diagnostics.map((d) => d.message).join("; "), diagnostics };
+      const why = failed.map((d) => `the run cannot rebuild part ${d.part} by this text in place: ${d.message}`).join("; ");
+      return { ok: false, reload: true, why: `${why}, so it runs again as a new run` };
     }
     // the commit point: the run holds the text, and nothing from here takes that back
     unrestored.clear();

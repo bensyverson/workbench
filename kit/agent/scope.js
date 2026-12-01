@@ -14,7 +14,7 @@ import { marked } from "./notice.js";
 
 /** @typedef {ReturnType<typeof createCore<any>>} Core */
 /** @import { Marked } from "./notice.js" */
-/** @typedef {{ ok: boolean, diagnostics: Marked[] }} Written  `diagnostics`: when ok, all that is then listed; else why the text did not build */
+/** @typedef {{ ok: boolean, diagnostics: Marked[] }} Written  `diagnostics`: when ok, all that is then listed; else why the text was not taken */
 /**
  * One eval call, as its `wb` knows it. `over`: why it may no longer write, or null. `deadline`: when a play or a check
  * is cut. `ended`: resolves when the call has answered. `pending`: its writes. `applied`: the texts it has put in force.
