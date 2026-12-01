@@ -1,0 +1,28 @@
+{
+  "name": "grotesk",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "description": "A typeface built from stems, bowls and arches.",
+  "license": "MIT",
+  "entry": {
+    "dialect": "grotesk.dialect.js",
+    "grammar": "grotesk.grammar.js",
+    "ui": "grotesk.ui.js",
+    "runtime": "grotesk.runtime.js"
+  },
+  "modules": [
+    "grotesk-specimen.js",
+    "grotesk-word.js",
+    "grotesk-export.js"
+  ],
+  "files": {
+    "LICENSE": "sha256-cmsTcWGV+0mFiCSouOJPAfe1lbQbsCkYEGcMO1vfehk=",
+    "grotesk-export.js": "sha256-TXBxYFBbKUTGbPcJWY27JV3f2wxPR53o8myIWcbDIjE=",
+    "grotesk-specimen.js": "sha256-gelAgLjWVr/+28ai9gGm1NFhhlzoChHnQWvdDWd0nSM=",
+    "grotesk-word.js": "sha256-XLt4EffPBbd5MQxYiv6MoN7+6QBp9n23+krJkGcsZ84=",
+    "grotesk.dialect.js": "sha256-Bd2LnCUw/zjTvwSoJJWlFgamSFWV7+O0MEmQSr/6uBk=",
+    "grotesk.grammar.js": "sha256-hzFiPMdevgwuk0Eb1ft7CczZRM2kzO6CaVco+flKV2I=",
+    "grotesk.runtime.js": "sha256-q33ld2DD7T+3DP7AgOQ6wM3WymOaJVL7C4C/EuqRNYo=",
+    "grotesk.ui.js": "sha256-sFFPizx4Dtb2BHC9NxlWTV1vu+NxgVsVspE2meTfTfg="
+  }
+}
