@@ -1,0 +1,45 @@
+{
+  "name": "synth",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "description": "A phase-modulation synthesizer: the trial's reference leg.",
+  "entry": {
+    "dialect": "synth.dialect.js",
+    "grammar": "synth.grammar.js",
+    "ui": "synth.ui.js",
+    "runtime": "synth.runtime.js"
+  },
+  "lib": [
+    "render.js"
+  ],
+  "modules": [
+    "view.js",
+    "export.js"
+  ],
+  "examples": [
+    "examples/oneOp.js",
+    "examples/feedback.js",
+    "examples/fmPair.js",
+    "examples/fmRewired.js"
+  ],
+  "refusals": [
+    {
+      "module": "refusals/cycle.js",
+      "code": "A004"
+    }
+  ],
+  "files": {
+    "examples/feedback.js": "sha256-P7U6oDo/pSZFBSbd63vyplljR2Z1EP90W2RkV/YGK54=",
+    "examples/fmPair.js": "sha256-yS7Vm/wJXsxkZdbSg1OK93qOXsszItrtq13ad0Qb/4Y=",
+    "examples/fmRewired.js": "sha256-QHP0n95yDMe41Nq6hmpsDcIr/NxqnJLDELbMgwgIDhk=",
+    "examples/oneOp.js": "sha256-8F/DImX2fdqeyyBr/MiXKpFCts5vWlRKMiJ4Qm1nEDk=",
+    "export.js": "sha256-1ZwUceb7cuqlJ1GEX9sq2AxsuocP9ALXZGKCc+YIz5I=",
+    "refusals/cycle.js": "sha256-D7OVX37RQ+d2LbeO9IxhywSpJU+OB/lMujN0WvOZVlc=",
+    "render.js": "sha256-FxtD5N9ow6XHdVOJmt/sT5ek/U2+uEFHoEYjlzl507M=",
+    "synth.dialect.js": "sha256-5ZCpSqoIe/e3CdwYIdEkXxcKoyIlvFK9P7rc/6nQuzM=",
+    "synth.grammar.js": "sha256-geTH+G0Og25AvPbX6oA59YBcO0Hf5Wbg61iDpAq8FYA=",
+    "synth.runtime.js": "sha256-qeORlPr37belRO226FNx5Z+qtC8zI6HzWaw2ZYcP41k=",
+    "synth.ui.js": "sha256-m4XAClGw7Ki72hMDYpyYpvjb2sljPRA7/S2kQ7Brduo=",
+    "view.js": "sha256-9z/0s1w2wY/fRgbrkqlH/gDLjEtl2kwnTGuFV68is2w="
+  }
+}
