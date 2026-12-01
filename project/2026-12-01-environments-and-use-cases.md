@@ -2,6 +2,8 @@
 
 *2026-12-01, session 30. Ben's list, written down so later designs are checked against it. Not all are for the first slice. The notes under each are the integrator's, not rulings. Earlier rulings that bear on 1 to 3 are in [delivery decisions](2026-11-23-delivery-decisions.md).*
 
+**Ben, 2026-12-01:** `bensyverson/wb` will be the bootstrap repo, separate from this one, so it stays tight and focused. The five are captured, not to be worked out yet.
+
 ## 1. Hosted web app (Ben)
 
 The workbench runs at a public address. People add Packages by hand and make their own apps, or enter an API key and use the agent to compose a new DSL, its glue and UI.
@@ -12,7 +14,7 @@ The workbench runs at a public address. People add Packages by hand and make the
 
 ## 2. A Claude.ai conversation (Ben)
 
-The person names a repo (perhaps a separate one such as `bensyverson/wb`) and a task. Claude reads its instructions, takes the HTML template as the base of an Artifact, builds the DSL and runs it there.
+The person names a repo (the bootstrap repo, `bensyverson/wb`) and a task. Claude reads its instructions, takes the HTML template as the base of an Artifact, builds the DSL and runs it there.
 
 - **There today:** the kit runs as an artifact's sibling files (probe); `kit/START.md` and `kit/API.md` teach building a language.
 - **Ruled:** a repo link is the entry; the wrapper is fetched, never read, and published unchanged beside the data files.
