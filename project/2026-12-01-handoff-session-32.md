@@ -8,7 +8,7 @@
 2. **Record Ben's try** in a dated findings doc (`DbO0ak`). Still no request results. N001 piles are fixed twice: one line that counts (`03970b9`), and the cause measured and removed (below). Whether that was the cause Ben saw is **not established**: [the stall findings](2026-12-01-stall-findings.md) end with a no-devtools check (copy the `T` and N001 line at 1, 5, 10 and 15 minutes in the real artifact).
 3. **Composition is untried.** No blind leg or person has asked the agent to add a part or rewire. Offered to Ben: two sites, two rovers, two tallies; take the tally off the map; unwire the points.
 4. **Review the unreviewed code** (below).
-5. **Delete the probe artifact** (https://claude.ai/artifact/547sW6ST8Fd3cCPoigTVLD) once Ben agrees. Asked twice, unanswered.
+5. The probe artifact was deleted at Ben's word (2026-12-01).
 
 ## What landed
 
@@ -31,7 +31,7 @@
 
 ## Asked of Ben, unanswered
 
-Delete the probe artifact; the Safari Resume and release checks and the `pgJWoG` question from [session 30](2026-12-01-handoff-session-30.md).
+The Safari Resume and release checks and the `pgJWoG` question from [session 30](2026-12-01-handoff-session-30.md).
 
 ## Open
 
