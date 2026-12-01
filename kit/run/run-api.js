@@ -304,6 +304,8 @@ export function createRunApi({ later, s, at, parts, byName, composed, clockSourc
       while (i > 0 && list[i].T && cmp(list[i].T, target) > 0) i--;
       const cp = list[i];
       list.length = i + 1;
+      // read before the restore cuts the build events back
+      const failed = new Set(builds.filter((b) => !b.ok && b.input !== undefined).map((b) => inputs[/** @type {number} */ (b.input)]));
       checkpoints.restore(cp);
       s.now = cp.T ?? q(0);
       // a rewind that keeps and has nothing to go back over leaves what waits ahead where it is
@@ -312,7 +314,7 @@ export function createRunApi({ later, s, at, parts, byName, composed, clockSourc
         while (from > s.cursor && cmp(inputs[from - 1].T, target) > 0) from--;
         const tail = inputs.splice(from);
         frameLog.dropAfter(target);
-        if (end) later.keep(tail, end);
+        if (end) later.keep(tail, end, failed);
       }
       scan.reset();
       judge.forget();

@@ -13,15 +13,15 @@ import { cmp } from "../define/rational.js";
  * What of a log's tail is played again: the outside's control, in and param inputs and the frames. Not a param wire's
  * input, which the instants make again. Not a rebuild: its record is the host's, from a text or a build that may no
  * longer be the one in force, so the host puts a record in force itself; and a param a rebuild unset stays unset, so
- * the inputs that set it before that rebuild go too.
- * @param {Entry[]} tail  in log order @returns {Entry[]}
+ * the inputs that set it before that rebuild go too. A rebuild that failed unset nothing.
+ * @param {Entry[]} tail  in log order @param {Set<Entry>} failed @returns {Entry[]}
  */
-function played(tail) {
+function played(tail, failed) {
   /** @type {Entry[]} */
   let out = [];
   for (const e of tail) {
     if (e.kind === "rebuild") {
-      const unset = e.unset;
+      const unset = failed.has(e) ? undefined : e.unset;
       if (unset?.length) out = out.filter((x) => !(x.kind === "param" && x.part === e.part && unset.includes(/** @type {string} */ (x.name))));
     } else if (!e.wire) out.push(e);
   }
@@ -66,11 +66,12 @@ export function createLater({ s, put, take }) {
       held = [...take((e) => mine.has(e) && cmp(e.T, s.now) > 0), ...held];
     },
     /**
-     * Holds the tail a rewind took off the log, with what is held already, up to `end`.
-     * @param {Entry[]} tail @param {Q} end
+     * Holds the tail a rewind took off the log, with what is held already, up to `end`; `failed` are the rebuilds in
+     * it that did not take.
+     * @param {Entry[]} tail @param {Q} end @param {Set<Entry>} failed
      */
-    keep(tail, end) {
-      held = [...played(tail), ...held].sort((a, b) => cmp(a.T, b.T));
+    keep(tail, end, failed) {
+      held = [...played(tail, failed), ...held].sort((a, b) => cmp(a.T, b.T));
       top = end;
     },
     drop() { held = []; top = null; },

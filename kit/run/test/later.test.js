@@ -293,6 +293,27 @@ test("a rebuild is the host's: the history holds none, and the params it unset a
   replays(composed, options, other);
 });
 
+test("a rebuild that did not take unset nothing, so the history keeps the params set before it", () => {
+  const P = tiny("p", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: {} } },
+    { clock: () => ({ tick: 1 / 8 }), init: (r) => { if (r.size === 13) throw new Error("no"); return { k: 0 }; }, step: (s, c) => ({ k: s.k + c.params.v }) });
+  const composed = composedFrom(workbench("c").part(P.grammar("p").param("v", { value: 1 })).show("state"));
+  const options = { runtimes: [P.runtime] };
+  const run = createRun(composed, options);
+  run.runUntil(0.5);
+  run.inputNow(param(5));
+  run.runUntil(1);
+  const record = run.composed.parts.find((p) => p.name === "p").record;
+  run.inputNow({ kind: "rebuild", part: "p", record: { ...record, size: 13 }, unset: ["v"] });
+  run.runUntil(2);
+  assert.equal(run.params("p").v, 5, "the rebuild failed, so v is still set");
+  const was = run.state("p").k;
+  run.rewind(0.25, { keepLater: true });
+  run.runUntil(run.later);
+  assert.equal(run.params("p").v, 5);
+  assert.equal(run.state("p").k, was);
+  replays(composed, options, run);
+});
+
 /** A seeded number in [0, 1). */
 const seeded = (seed) => () => (seed = (seed * 48271) % 2147483647) / 2147483647;
 
