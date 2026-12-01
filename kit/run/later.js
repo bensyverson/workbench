@@ -83,5 +83,9 @@ export function createLater({ s, put, take }) {
       top = end;
     },
     drop() { held = []; top = null; },
+    /** The history as it stands, for a change that may be taken back (settle.js's attempt). */
+    save: () => ({ held: [...held], top }),
+    /** @param {{ held: Entry[], top: Q | null }} was */
+    restore(was) { held = [...was.held]; top = was.top; },
   };
 }

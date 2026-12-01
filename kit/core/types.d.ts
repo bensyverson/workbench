@@ -47,7 +47,12 @@ export interface CoreRun {
   start(): void;
   stop(): void;
   seek(seconds: number): void;
-  install(next: any): Installed;
+  /** `committed` is called as the run takes the text, before anything is told of it; it does not fail. */
+  install(next: any, committed?: () => void): Installed;
+  /** Puts the text in force again where a record is not its own. */
+  restore(): void;
+  /** The parts stopped because their init failed. */
+  unstarted(): Array<{ part: string; key: string; code: string; message: string }>;
   recordOf(part: string): Record<string, any>;
   textInForce(): boolean;
   page: { status(): ListedStatus };

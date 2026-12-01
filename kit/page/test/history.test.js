@@ -61,3 +61,12 @@ test("has says whether a step is still reachable: behind, in force or ahead", ()
   assert.deepEqual([first, one, two, h.step].map((s) => h.has(s)), [true, true, false, true], "a dropped redo is gone");
   assert.equal(h.has(99), false);
 });
+
+test("the text a step would give is read without moving to it", () => {
+  const h = createHistory("a");
+  assert.deepEqual([h.previous, h.next], [null, null]);
+  h.commit("b");
+  assert.deepEqual([h.previous, h.next, h.text], ["a", null, "b"]);
+  h.undo();
+  assert.deepEqual([h.previous, h.next, h.text], [null, "b", "a"]);
+});

@@ -2,7 +2,7 @@
 // functions to move it; the rules of instants, inputs and rebuilds are theirs.
 
 import { q, cmp, toNumber, qText } from "../define/rational.js";
-import { compositionKey, why as buildWhy, glueTrigger } from "../build/index.js";
+import { compositionKey, why as buildWhy } from "../build/index.js";
 import { inputEntry, slowdowns, afterMs } from "./log.js";
 import { toQ } from "./seconds.js";
 import { running } from "./instants.js";
@@ -42,9 +42,8 @@ import { RunError } from "./codes.js";
  * @param {(target: Q) => void} deps.advance
  * @param {ReturnType<typeof import("./param-wires.js").createParamFeed>} deps.paramFeed
  * @param {ReturnType<typeof import("./rebuild.js").createRebuild>["trialBuild"]} deps.trialBuild
- * @param {ReturnType<typeof import("./rebuild.js").createRebuild>["rebuild"]} deps.rebuild
  */
-export function createRunApi({ later, s, at, parts, byName, composed, clockSource, header, inputs, diagnostics, builds, hashes, frameLog, planner, delivery, taps, checkpoints, scan, judge, log, settler, upcoming, instant, advance, paramFeed, trialBuild, rebuild }) {
+export function createRunApi({ later, s, at, parts, byName, composed, clockSource, header, inputs, diagnostics, builds, hashes, frameLog, planner, delivery, taps, checkpoints, scan, judge, log, settler, upcoming, instant, advance, paramFeed, trialBuild }) {
   const { catchUp } = header;
   const { nextInstant } = scan;
   const { insert } = log;
@@ -268,21 +267,21 @@ export function createRunApi({ later, s, at, parts, byName, composed, clockSourc
       return settler.fork(entry.T, () => trialBuild(p, /** @type {Record<string, any>} */ (entry.record), entry.package ?? null, undefined, entry.unset).ok);
     },
     /**
-     * Why rebuild inputs put in force at once (inputNow), in order, would fail: each failed one's diagnostics, with
-     * its part; empty when every one takes. With no effect: they are applied on a fork, which is put back, so each is
-     * tried under the records the ones before it put in force. A failed rebuild is only logged, so a host that must
-     * refuse an edit whole asks this before it logs anything.
-     * @param {Array<Record<string, any>>} es @returns {Array<{ part: string, code?: string, message: string }>}
+     * An edit of records: the later history dropped and each rebuild input put in force at once (inputNow), in order,
+     * all of them or none. When one fails (a failed rebuild is otherwise only logged), or something throws, the run,
+     * its log and its later history are put back as they were. Answers why each that would fail did, with its part;
+     * empty when all are in force. @param {Array<Record<string, any>>} es @returns {Array<{ part: string, code?: string, message: string }>}
      */
-    rebuildProblems(es) {
-      if (!es.length) return [];
-      const T = atOnceStamp();
-      return settler.fork(T, () => es.flatMap((e) => {
-        const entry = inputEntry({ ...e, T }, toQ);
-        const p = mustPart(/** @type {string} */ (entry.part));
-        const failed = rebuild(p, /** @type {Record<string, any>} */ (entry.record), glueTrigger(), entry.package ?? null, T, undefined, undefined, entry.unset);
-        return (failed ?? []).map((d) => ({ ...d, part: p.name }));
-      }));
+    rebuildNow(es) {
+      return settler.attempt(() => {
+        run.dropLater();
+        return es.flatMap((e) => {
+          const before = builds.length;
+          const entry = run.inputNow(e);
+          return builds.slice(before).filter((b) => !b.ok && inputs[/** @type {number} */ (b.input)] === entry)
+            .flatMap((b) => b.diagnostics.map((d) => ({ .../** @type {{ code?: string, message: string }} */ (d), part: b.part })));
+        });
+      }, (failed) => !failed.length);
     },
     /** The records a tapped Event output (`<part>.out.<output>`, named in createRun's `taps`) pushed, in order, each with its instant in seconds. @param {string} handle */
     tapped(handle) { return taps.read(handle); },

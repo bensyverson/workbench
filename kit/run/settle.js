@@ -26,12 +26,13 @@ const ASKED_MAX = 65536;
  * @param {ReturnType<typeof import("./next-instant.js").createNextInstant>} deps.scan
  * @param {ReturnType<typeof import("./checkpoints.js").createCheckpoints>} deps.checkpoints
  * @param {ReturnType<typeof import("./param-judge.js").createParamJudge>} deps.judge
+ * @param {ReturnType<typeof import("./later.js").createLater>} deps.later
  * @param {() => Q | null} deps.comingInstant  the next instant as the log through the next input to apply makes it
  * @param {() => void} deps.applyAhead  applies the next input ahead of the next instant
  * @param {(T: Q) => void} deps.applyInputs  applies the inputs that go inside the instant `T`
  * @param {(T: Q) => unknown} deps.instant
  */
-export function createSettler({ s, at, parts, inputs, scan, checkpoints, judge, comingInstant, applyAhead, applyInputs, instant }) {
+export function createSettler({ s, at, parts, inputs, scan, checkpoints, judge, later, comingInstant, applyAhead, applyInputs, instant }) {
   const { nextInstant } = scan;
   /** Forked answers, kept while the run and the log stand where they did (`stand`). @type {Map<string, RunError | null>} */
   const asked = new Map();
@@ -101,29 +102,63 @@ export function createSettler({ s, at, parts, inputs, scan, checkpoints, judge, 
     while (held--) applyAhead();
   }
 
+  /** What of the run a call that is taken back must put back, as it stands now. */
+  function save() {
+    // settling, and an input put in force at once, add to the log only at or after the cursor (a param wire's inputs
+    // too), so what comes before it stands
+    return {
+      cp: checkpoints.snapshot(), now: s.now, changes: s.changes, from: s.cursor, tail: inputs.slice(s.cursor), checkpoints: checkpoints.list.length,
+      scan: scan.save(), globals: parts.map((p) => ({ compiled: p.compiled, current: p.compiled.globals.current })),
+    };
+  }
+
+  /** @param {ReturnType<typeof save>} was */
+  function restore(was) {
+    checkpoints.restore(was.cp);
+    // one at a time: a run made from a log can have more ahead than a call can take as arguments
+    inputs.length = was.from;
+    for (const e of was.tail) inputs.push(e);
+    checkpoints.list.length = was.checkpoints;
+    s.now = was.now; s.changes = was.changes;
+    scan.restore(was.scan);
+    // a restore sets each part's globals from what its state was committed under; this puts back what they were
+    for (const g of was.globals) g.compiled.globals.current = g.current;
+  }
+
   /**
    * `fn`'s answer on the run settled to `S`, the run then as it was before the call.
    * @template R @param {Q} S @param {() => R} fn @returns {R}
    */
   function fork(S, fn) {
-    const cp = checkpoints.snapshot();
-    // settling adds to the log only at or after the cursor (a param wire's inputs), so what comes before it stands
-    const was = {
-      now: s.now, changes: s.changes, from: s.cursor, tail: inputs.slice(s.cursor), checkpoints: checkpoints.list.length,
-      scan: scan.save(), globals: parts.map((p) => ({ compiled: p.compiled, current: p.compiled.globals.current })),
-    };
+    const was = save();
     try {
       return judge.apart(() => { settle(S); return fn(); });
     } finally {
-      checkpoints.restore(cp);
-      // one at a time: a run made from a log can have more ahead than a call can take as arguments
-      inputs.length = was.from;
-      for (const e of was.tail) inputs.push(e);
-      checkpoints.list.length = was.checkpoints;
-      s.now = was.now; s.changes = was.changes;
-      scan.restore(was.scan);
-      // a restore sets each part's globals from what its state was committed under; a fork puts back what they were
-      for (const g of was.globals) g.compiled.globals.current = g.current;
+      restore(was);
+    }
+  }
+
+  /**
+   * `fn` run on the run itself, and what it did kept only when `took` says so of its answer: otherwise, and when it
+   * throws, the run, its log and its later history are as they were before the call.
+   * @template R @param {() => R} fn @param {(answer: R) => boolean} took @returns {R}
+   */
+  function attempt(fn, took) {
+    const was = save();
+    const ahead = later.save();
+    let kept = false;
+    try {
+      const answer = fn();
+      kept = took(answer);
+      return answer;
+    } finally {
+      if (!kept) {
+        restore(was);
+        later.restore(ahead);
+        // what was learned on the way is of a run that is no more
+        judge.forget();
+        asked.clear();
+      }
     }
   }
 
@@ -144,5 +179,5 @@ export function createSettler({ s, at, parts, inputs, scan, checkpoints, judge, 
     return answer && new RunError(answer.diagnostics);
   }
 
-  return { settleInstant, settled, approach, fork, ask };
+  return { settleInstant, settled, approach, fork, attempt, ask };
 }

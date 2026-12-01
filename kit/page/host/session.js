@@ -14,34 +14,11 @@ import { createElementEvents } from "./element-events.js";
 import { textFileOf } from "../../core/text-file.js";
 import { framesFor } from "../../define/index.js";
 import { recordSchemas } from "../../view/drag.js";
-import { declaredRanges, misfit } from "../../define/params.js";
+import { declaredRanges } from "../../define/params.js";
+import { createSessionText } from "./session-text.js";
 
 /** The phases a view's wb-grip takes: a commit is the default. */
 const GRIP_PHASES = Object.freeze(["preview", "commit", "cancel"]);
-
-/**
- * What a composed record says that a running session cannot take as an edit, by section, for telling a new text the
- * run can take from one that needs a new run. It is the whole record but what `install` hands the run or the run
- * plans again itself: each part's `record` (a rebuild input carries it), a wire's `convert` and a written edge's `edge`
- * (planned from the records in force, kit/run's replan.js), and a written edge's source `line`. So it holds no list of
- * what a composed record is made of: a field kit/workbench adds is compared, and a difference there is a new run, never an
- * edit accepted and not run (issue 43varg: the list this replaced lacked the written frame edges and a wire's options).
- * @param {any} c @returns {Record<string, string>}
- */
-function shapeOf(c) {
-  const { parts, wires, frames, ...rest } = c;
-  return {
-    parts: JSON.stringify((parts ?? []).map((/** @type {any} */ p) => (isPagePart(p) ? p : { ...p, record: null }))),
-    wires: JSON.stringify((wires ?? []).map((/** @type {any} */ { convert: _, ...w }) => w)),
-    "frame edges": JSON.stringify((frames ?? []).map((/** @type {any} */ { edge: _, line: __, ...f }) => f)),
-    ...Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, JSON.stringify(v ?? null)])),
-  };
-}
-/** The sections two composed records differ in (shapeOf's). @param {any} a @param {any} b @returns {string[]} */
-function shapeDiff(a, b) {
-  const x = shapeOf(a), y = shapeOf(b);
-  return [...new Set([...Object.keys(x), ...Object.keys(y)])].filter((k) => x[k] !== y[k]);
-}
 
 /**
  * @typedef {object} SessionOptions
@@ -78,52 +55,21 @@ export function createSession(loaded, options) {
   let flushEdits = () => {};
   /** The user parts: every part but the page. */
   const userParts = composed.parts.filter((/** @type {any} */ p) => !isPagePart(p)).map((/** @type {any} */ p) => /** @type {string} */ (p.name));
-  /** Each part's Program text now (the workbench file's, or the preset's example): `install` changes it. @type {Record<string, string>} */
-  const texts = loaded.source ? Object.fromEntries(userParts.map((/** @type {string} */ n) => [n, loaded.source])) : {};
-  /**
-   * A text as built: its rebuild and the composition it built, whose records hold the text's own param declarations (a
-   * record a rebuild makes holds the values the build was handed).
-   * @typedef {{ rebuild: import("../../core/load.js").Loaded["rebuild"], composed: any }} Text
-   */
-  /** The text in force, at first the one the session loaded: `install` swaps it. @type {Text} */
-  let text = { rebuild: loaded.rebuild, composed };
-  /** The text each record was built from. @type {WeakMap<object, Text>} */
-  const textOfRecord = new WeakMap();
-  /** @param {unknown} record @param {Text} t */
-  const builtFrom = (record, t) => { if (record !== null && typeof record === "object") textOfRecord.set(record, t); };
-  for (const p of composed.parts) builtFrom(p.record, text);
-  /**
-   * The records built from the text in force: its build's, `install`'s, and a build-time param's rebuild of it (a
-   * preview built with an argument overridden is not one). A record in force that is not among them came from another
-   * text (a scrub back past a write-back), and the session puts the text in force again (`restoreText`).
-   * @type {WeakSet<object>}
-   */
-  let ofText = new WeakSet(composed.parts.map((/** @type {any} */ p) => p.record).filter((/** @type {unknown} */ r) => r !== null && typeof r === "object"));
-  /** A part's param declarations in a text. @param {Text} t @param {string} part @returns {Record<string, any>} */
-  const paramsIn = (t, part) => t.composed.parts.find((/** @type {any} */ p) => p.name === part)?.record?.params ?? {};
-  /** Whether the run is there to be asked for a part's record. */
-  let running = false;
-  /**
-   * The run's build (a build-time param's input, a preview): from the text the record in force was built from, so a
-   * rewind that applies an input from before an edited text builds what played.
-   * @param {string} part @param {Record<string, unknown>} params @param {{ args?: Record<string, unknown> }} [more]
-   */
-  const built = (part, params, more) => {
-    const t = (running ? textOfRecord.get(recordOf(part)) : undefined) ?? text;
-    const record = /** @type {NonNullable<Text["rebuild"]>} */ (t.rebuild)(part, params, more);
-    builtFrom(record, t);
-    if (t === text && record !== null && typeof record === "object" && !Object.keys(more?.args ?? {}).length) ofText.add(record);
-    return record;
-  };
+  // the text in force, and which record is its own (session-text.js)
+  const runText = createSessionText({
+    loaded, composed, userParts,
+    // each is made further down, and none is called before the session is
+    refuse: (r) => refuse(r), dropDrags: () => dropDrags(), notify: () => notify(),
+    onProblem: (message) => options.onProblem?.(message),
+  });
+  const { texts, recordOf } = runText;
   const page = createPage({
     composed, runtimes: loaded.runtimes, packages: loaded.packages.map((p) => p.loaded),
     requestFrame: (cb) => frame((ms) => { flushEdits(); cb(ms); notify(); }),
     texts, textFile: textFileOf(loaded),
-    ...(loaded.rebuild || options.run ? { run: { ...(loaded.rebuild ? { build: built } : {}), ...(options.run ?? {}) } } : {}),
+    ...(loaded.rebuild || options.run ? { run: { ...(loaded.rebuild ? { build: runText.build } : {}), ...(options.run ?? {}) } } : {}),
   });
-  running = true;
-  /** The record in force for a part (a rebuild changes it, one that keeps the key included). @param {string} part @returns {Record<string, any>} */
-  const recordOf = (part) => (page.run.composed ?? composed).parts.find((/** @type {any} */ p) => p.name === part)?.record ?? {};
+  runText.attach(page);
   const series = new SeriesStore();
   /** The scrubber's top: where the later history ends (kit/run's `run.later`), else the run's time. */
   const headNow = () => (page.run.later ? toNumber(page.run.later) : page.run.seconds);
@@ -243,8 +189,8 @@ export function createSession(loaded, options) {
     writeProblem: (part, to) => page.writeProblem(part, to),
     declares: (part, name) => Object.hasOwn(recordOf(part).params ?? {}, name),
     build: (part, to, value) => {
-      if (!text.rebuild) throw new Error("this workbench has no build to preview an argument with");
-      return built(part, { ...page.run.params(part) }, { args: { [to.slice(4)]: value } });
+      if (!runText.text.rebuild) throw new Error("this workbench has no build to preview an argument with");
+      return runText.build(part, { ...page.run.params(part) }, { args: { [to.slice(4)]: value } });
     },
     // a preview as a commit, at once: the commit (and the write-back's rebuild after it) is never overtaken by a preview
     logRebuild: (part, record) => { page.logRebuild(part, record); },
@@ -252,87 +198,6 @@ export function createSession(loaded, options) {
     refused: (r) => refuse(r),
   });
   flushEdits = () => elements.flush();
-
-  /** Each part whose text failed to rebuild after a scrub: the record in force it left and the params it was built with. @type {Map<string, { was: object, params: string }>} */
-  const unrestored = new Map();
-  /** The parts whose failed restore was said, once per text. */
-  const unrestoredSaid = new Set();
-  /** Whether the declarations `decls` declare `name` and take `value`. @param {Record<string, any> | undefined} decls @param {string} name @param {unknown} value */
-  const takes = (decls, name, value) => !!decls?.[name] && !misfit(value, decls[name]);
-  /**
-   * A new record of the text `t` for a part, and the set params it is not built with (`unset`): the run puts both in
-   * force together, so `$` and the record agree. The build is handed only values the run holds as set; every other
-   * param takes what `t` declares. A declared value that `t` changes wins over a set one, where both texts' own
-   * declarations show the param (a param only another's value adds keeps its set value). The build decides what `t`
-   * takes. When it refuses, the values the texts' declarations show it cannot take (a param removed, or a value that
-   * misfits) are left out, then tried again one at a time, so one the Program does take is kept. Throws when it does
-   * not build without them either. A text with no rebuild gives its own record, built with none.
-   * @param {Text} t @param {string} part @returns {{ record: Record<string, any>, unset: string[] }}
-   */
-  const recordFrom = (t, part) => {
-    const set = page.run.setParams(part);
-    if (!t.rebuild) return { record: t.composed.parts.find((/** @type {any} */ p) => p.name === part)?.record, unset: Object.keys(set) };
-    const then = textOfRecord.get(recordOf(part));
-    const before = then ? paramsIn(then, part) : {};
-    const declared = paramsIn(t, part);
-    const redeclared = (/** @type {string} */ n) => Object.hasOwn(before, n) && Object.hasOwn(declared, n) && before[n].value !== declared[n].value;
-    const build = (/** @type {string[]} */ names) => /** @type {NonNullable<Text["rebuild"]>} */ (t.rebuild)(part, Object.fromEntries(names.map((n) => [n, set[n]])));
-    let kept = Object.keys(set).filter((n) => !redeclared(n));
-    /** @type {Record<string, any>} */
-    let record;
-    try { record = build(kept); } catch (e) {
-      const suspects = kept.filter((n) => (Object.hasOwn(declared, n) ? !takes(declared, n, set[n]) : Object.hasOwn(before, n)));
-      if (!suspects.length) throw e;
-      kept = kept.filter((n) => !suspects.includes(n));
-      record = build(kept);
-      for (const n of suspects) {
-        try { record = build([...kept, n]); kept = [...kept, n]; } catch { /* the Program does not take it: its declared value */ }
-      }
-    }
-    // a workbench file's rebuild reads no params and so refuses none: its record's declarations say what it takes
-    return { record, unset: Object.keys(set).filter((n) => !kept.includes(n) || !takes(record.params, n, set[n])) };
-  };
-  /** The rebuild input a record of the text is logged as. @param {string} part @param {ReturnType<typeof recordFrom>} made */
-  const rebuildOf = (part, { record, unset }) => ({ kind: "rebuild", part, record, ...(unset.length ? { unset } : {}) });
-  /**
-   * Puts a record of the text in force at once (kit/run's inputNow: no frame shows the text new and the record old),
-   * unsetting the params it was not built with.
-   * @param {string} part @param {ReturnType<typeof recordFrom>} made
-   */
-  function putInForce(part, made) {
-    ofText.add(made.record);
-    builtFrom(made.record, text);
-    page.run.inputNow(rebuildOf(part, made));
-  }
-  /**
-   * The text is the source of truth, and a rewind moves the run, not the text (the integrator's ruling, 2026-11-27):
-   * after a scrub or a seek, each part whose record in force is not the text's gets the text's, built with the run's
-   * params, at the new T, as `install` does. It is no edit, so the later history stays.
-   */
-  function restoreText() {
-    for (const part of userParts) {
-      const was = recordOf(part);
-      if (ofText.has(was)) continue;
-      // the same record in force and params rebuild the same way: a scrub held there does not log the failure again
-      const params = JSON.stringify(page.run.params(part));
-      const last = unrestored.get(part);
-      if (last && last.was === was && last.params === params) continue;
-      /** @type {ReturnType<typeof recordFrom> | undefined} */
-      let made;
-      /** Why the Program did not build with the run's values, when it threw. */
-      let threw = "";
-      try { made = recordFrom(text, part); } catch (e) { threw = e instanceof Error ? e.message : String(e); }
-      if (made?.record) {
-        putInForce(part, made);
-        if (ofText.has(recordOf(part))) { unrestored.delete(part); continue; }
-      } else if (!threw) continue;
-      unrestored.set(part, { was, params });
-      if (unrestoredSaid.has(part)) continue;
-      unrestoredSaid.add(part);
-      const why = threw || (/** @type {Array<{ code: string, message: string }>} */ (page.run.builds.at(-1)?.diagnostics ?? [])).map((d) => `${d.code} ${d.message}`).join("; ");
-      refuse({ code: "H012", severity: "error", message: `the text's record of part ${part} does not rebuild at T = ${page.run.seconds}, so the record in force is not the text's: ${why}`, fix: "edit the text and Apply it" });
-    }
-  }
 
   // ---- views (project/2026-11-29-view-contract-draft.md): a view's snapshot, its events, a stack's placement ----
   /** A part's Dialect, from its package. @param {string} part */
@@ -527,7 +392,7 @@ export function createSession(loaded, options) {
       page.driver.pause();
       page.run.runUntil(seconds);
       dropDrags();
-      restoreText();
+      runText.restore();
       notify();
     },
     /**
@@ -542,11 +407,23 @@ export function createSession(loaded, options) {
       // to the top itself, not the float it was shown as
       else page.run.runUntil(page.run.later && t >= head ? page.run.later : t);
       dropDrags();
-      restoreText();
+      runText.restore();
       notify();
     },
     /** Whether every part's record in force was built from the text in force (a rewind past the session can leave one that was not). */
-    textInForce: () => userParts.every((/** @type {string} */ part) => ofText.has(recordOf(part))),
+    textInForce: runText.inForce,
+    /** Puts the text in force again where a record is not its own (a preview a refused write left), logged as a scrub's is. */
+    restore() {
+      runText.restore();
+      notify();
+    },
+    /** The parts stopped because their init failed, each with its build's key and why. */
+    unstarted: () => userParts.flatMap((/** @type {string} */ part) => {
+      const by = page.run.stopped(part);
+      if (!by || by.T !== null) return [];
+      const said = page.run.diagnostics.findLast((d) => d.part === part && d.T === null && d.severity === "error");
+      return [{ part, key: page.run.key(part), code: by.code, message: said?.message ?? "its init failed" }];
+    }),
     /**
      * A param edit, as a logged input in force at once, running or paused: the diagnostics
      * the run refused it with (N008: a value that does not fit the param's declaration; N010: a build-time param and
@@ -593,7 +470,7 @@ export function createSession(loaded, options) {
       const state = { running: true, progress: 0, result: was?.result ?? null, abort };
       sweeps.set(key, state);
       notify();
-      const r = await sweepRuns({ composed, runtimes: loaded.runtimes, packages: loaded.packages.map((p) => p.loaded), part, spec, compiled: ui, ...(loaded.rebuild ? { build: loaded.rebuild } : {}), signal: abort.signal, onProgress: (f) => { state.progress = f; notify(); } });
+      const r = await sweepRuns({ composed: runText.text.composed, runtimes: loaded.runtimes, packages: loaded.packages.map((p) => p.loaded), part, spec, compiled: ui, ...(runText.text.rebuild ? { build: runText.text.rebuild } : {}), signal: abort.signal, onProgress: (f) => { state.progress = f; notify(); } });
       // a sweep a rerun cancelled leaves the rerun's state alone
       if (sweeps.get(key) === state) { Object.assign(state, { running: false, ...(r.cancelled ? {} : { result: r }) }); notify(); }
       return r;
@@ -616,51 +493,10 @@ export function createSession(loaded, options) {
     why: () => page.why(),
 
     /**
-     * A new text of the Program put in force (load.js's `reloadText` built it): when the composed record differs only
-     * in its parts' records (`shapeOf`: the same parts, wires and their options, written frame edges, layout, shown part
-     * and clock), each part's rebuild is logged (built with the run's set params, so the record is the last
-     * preview's and the part does not restart again; `recordFrom` says which are kept), and the texts follow.
-     * Otherwise the run cannot take it: `{ ok: false, reload: true, why }`, and the host starts a new run on it.
-     * A text whose records the run would fail to rebuild by (an init that throws, say) is refused whole, before
-     * anything changes or is logged: `reload: false`, with why.
-     * @param {import("../../core/load.js").Loaded} next
+     * A new text of the Program put in force (session-text.js's `install`): each part's rebuild logged, all or none.
+     * @param {import("../../core/load.js").Loaded} next @param {() => void} [committed]
      * @returns {import("../../core/types.js").Installed}
      */
-    install(next) {
-      if (!next.composed) return { ok: false, reload: true, why: "the text did not build" };
-      const differs = shapeDiff(next.composed, composed);
-      if (differs.length) return { ok: false, reload: true, why: `the workbench changed in more than its parts' records (its ${differs.join(", ")}), which a run cannot take as an edit, so it runs again as a new run` };
-      /** @type {Text} */
-      const edited = { rebuild: next.rebuild, composed: next.composed };
-      // every part's record is built before anything changes: a Program may refuse the run's values together with the
-      // text's new ones, and then the run cannot take the text as an edit
-      /** @type {Map<string, ReturnType<typeof recordFrom>>} */
-      const records = new Map();
-      for (const part of userParts) {
-        try { records.set(part, recordFrom(edited, part)); } catch (e) {
-          return { ok: false, reload: true, why: `the edited text does not build with the run's param values (${e instanceof Error ? e.message : e}), so it runs again as a new run at its own` };
-        }
-      }
-      // a rebuild that fails is only logged, so each is asked first, and one that would fail refuses the whole text
-      const failed = page.run.rebuildProblems(userParts.map((/** @type {string} */ part) => rebuildOf(part, /** @type {ReturnType<typeof recordFrom>} */ (records.get(part)))));
-      if (failed.length) {
-        const diagnostics = failed.map((d) => ({ code: d.code ?? "LOAD", severity: /** @type {const} */ ("error"), message: `the run cannot rebuild part ${d.part} by this text: ${d.message}` }));
-        return { ok: false, reload: false, why: diagnostics.map((d) => d.message).join("; "), diagnostics };
-      }
-      dropDrags();
-      text = edited;
-      ofText = new WeakSet();
-      unrestored.clear();
-      unrestoredSaid.clear();
-      // an edit from an earlier point discards the later history before any record is logged, so none of it plays on
-      // the way
-      page.run.dropLater();
-      for (const part of userParts) {
-        if (next.source) texts[part] = next.source;
-        putInForce(part, /** @type {ReturnType<typeof recordFrom>} */ (records.get(part)));
-      }
-      notify();
-      return { ok: true };
-    },
+    install: (next, committed) => runText.install(next, committed),
   };
 }

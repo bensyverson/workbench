@@ -28,6 +28,10 @@ export function createHistory(text) {
     get step() { return now.step; },
     get canUndo() { return before.length > 0; },
     get canRedo() { return after.length > 0; },
+    /** The text `undo` would give, or null at the first: read before it is moved to. */
+    get previous() { return before.at(-1)?.text ?? null; },
+    /** The text `redo` would give, or null when there is none. */
+    get next() { return after.at(-1)?.text ?? null; },
     /** Whether a step is still reachable (behind, in force or ahead): a redo that a new text dropped is not. @param {number} step */
     has: (step) => [...before, now, ...after].some((e) => e.step === step),
     /** A new text, one step; the same text is no step. @param {string} next */

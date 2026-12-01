@@ -10,14 +10,13 @@ import { createEditor, rebuildWith } from "./editor.js";
 import { loadWorkbench, loadPreset, loadPackagesOnly, reloadText, runLoadedTests, runnable } from "./load.js";
 import { textFileOf } from "./text-file.js";
 import { createListeners } from "./listeners.js";
-import { TOOL_ACTIONS, actionProblem } from "../define/tool-contract.js";
+import { createToolActs } from "./tool-acts.js";
 
-/** @import { ListedDiagnostic, CoreStatus, CoreChange, CoreRun, RunOptions, Selection, ActingTool, Facts } from "./types.js" */
+/** @import { ListedDiagnostic, CoreStatus, CoreChange, CoreRun, RunOptions, Selection } from "./types.js" */
 /** @import { Loaded, LoadEnv } from "./load.js" */
 /** @import { Commit, Outcome } from "./editor.js" */
 /** A run a failed test opens: its log and seed, and the instant to pause at. @typedef {{ inputs: any[], seed: number, at: number }} OpenedTest */
 /** The package tests' last run. @typedef {{ running: boolean, progress: number, abort: AbortController | null, packages: Awaited<ReturnType<typeof runLoadedTests>> }} Tests */
-/** What a workbench's editor says of its text between writes (`installs` counts texts put in force in place). @typedef {{ text: string | null, canUndo: boolean, canRedo: boolean, installs: number }} TextNow */
 
 /** @returns {Tests} */
 const noTests = () => ({ running: false, progress: 0, abort: null, packages: [] });
@@ -38,8 +37,10 @@ export function createCore(o) {
   const { env } = o;
   /**
    * A workbench opened: everything that lives until another is. What an earlier one is still doing finds that it is
-   * not `workbench` and reaches nothing.
-   * @typedef {{ loaded: Loaded, editor: ReturnType<typeof createEditor> | null, text: TextNow, tests: Tests, run: S | null, frame: any }} Workbench
+   * not `workbench` and reaches nothing. What is in force is held once: the text and its steps by `editor`, whose
+   * history moves only as a text is put in force, with `loaded` (that text's load) and `run` assigned at that same
+   * point. `installs` counts the texts put in force in place.
+   * @typedef {{ loaded: Loaded, editor: ReturnType<typeof createEditor> | null, installs: number, tests: Tests, run: S | null, frame: any }} Workbench
    */
   /** @type {Workbench | null} */
   let workbench = null;
@@ -78,20 +79,30 @@ export function createCore(o) {
 
   /** What was last told, to compare with. @type {{ status: unknown[], text: unknown[] }} */
   let told = { status: ["empty", 0, null], text: [0, null, false, false, 0] };
+  /** Lists under `host` what is not there yet, telling nobody: for what fails while the Core is telling. @param {string} message */
+  function noted(message) {
+    const d = listedDiagnostic("host", { code: "LOAD", severity: "error", message });
+    if (!list.list().some((x) => x.text === d.text)) list.report([d]);
+  }
+
   /**
    * Compares what the Core holds with what it last told, and tells what differs. Called after each of its own calls and
-   * each frame of the run.
+   * each frame of the run. It does not throw: it follows changes already made.
    * @param {any} [shown]  the frame's status, in place of reading the run's
    */
   function changed(shown) {
-    const { halted, page, run } = runDiagnostics(shown ?? workbench?.run?.page.status());
     list.replace("tests", testDiagnostics(workbench?.tests.packages ?? []));
     list.replace("load", workbench?.loaded.diagnostics ?? []);
-    list.replace("halted", halted);
-    list.replace("page", page);
-    list.replace("run", run);
-    const t = workbench?.text;
-    const now = { status: [status(), opened, workbench?.run ?? null], text: [opened, t?.text ?? null, t?.canUndo ?? false, t?.canRedo ?? false, t?.installs ?? 0] };
+    try {
+      const { halted, page, run } = runDiagnostics(shown ?? workbench?.run?.page.status());
+      list.replace("halted", halted);
+      list.replace("page", page);
+      list.replace("run", run);
+    } catch (e) {
+      noted(`the run's status could not be read, so what it lists is as it was last read: ${e instanceof Error ? e.message : e}`);
+    }
+    const editor = workbench?.editor;
+    const now = { status: [status(), opened, workbench?.run ?? null], text: [opened, editor?.text ?? null, editor?.canUndo ?? false, editor?.canRedo ?? false, workbench?.installs ?? 0] };
     const was = told;
     // kept before anyone is told, since a listener may call back into the Core
     told = now;
@@ -116,46 +127,11 @@ export function createCore(o) {
     report(ds.map((d) => listedDiagnostic(source, d)).filter((d) => !said.has(d.text)));
   }
 
-  // ---- tools ----
-  /** What reads each fact: every name in TOOL_FACTS has one. @type {Record<string, () => unknown>} */
-  const FACTS = { diagnostics: () => list.list() };
-  /** A value copied and frozen all the way down. @param {any} v @returns {any} */
-  const handed = (v) => (v !== null && typeof v === "object" ? Object.freeze(Array.isArray(v) ? v.map(handed) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, handed(x)]))) : v);
-
-  /**
-   * Why a tool's reveal cannot be done, or null: the editor holds the workbench file (or the preset's example) and no other.
-   * @param {{ file: string, line: number }} at @returns {{ message: string, fix: string } | null}
-   */
-  function unshowable({ file, line }) {
-    const loaded = workbench?.loaded;
-    if (!loaded?.sourceName) return { message: "there is no text to show a line of", fix: "open a workbench" };
-    if (file !== loaded.sourceName) return { message: `the editor holds ${loaded.sourceName}, not ${file}, so line ${line} of it cannot be shown`, fix: `open ${file} in your own editor` };
-    const lines = (workbench?.text.text ?? loaded.source).split("\n").length;
-    return line > lines ? { message: `${file} has ${lines} lines, so line ${line} cannot be shown: the diagnostic is of an earlier text`, fix: "reveal a diagnostic of the text in force" } : null;
-  }
-
-  /**
-   * One action a tool's view asked for. A refusal is listed under `tool`, once.
-   * @param {ActingTool} tool @param {string} action @param {unknown} data @returns {boolean} whether it was done
-   */
-  function act(tool, action, data) {
-    const who = `${tool.name}.view.${tool.view}`;
-    const refuse = (/** @type {"H018" | "H019"} */ code, /** @type {string} */ message, /** @type {string} */ fix) => {
-      listedOnce("tool", [{ code, severity: "error", message: `${who}: ${message}`, fix }]);
-      return false;
-    };
-    if (!Object.hasOwn(TOOL_ACTIONS, action)) return refuse("H018", `"${action}" is no action`, `use one of: ${Object.keys(TOOL_ACTIONS).join(", ")}`);
-    if (!tool.acts.includes(action)) return refuse("H018", `it asked to ${action}, which the tool's acts does not name`, `declare it: acts: ["${action}"]`);
-    const problem = actionProblem(action, data);
-    if (problem) return refuse("H018", `${action} ${problem}`, TOOL_ACTIONS[action].fix);
-    // reveal is the only action there is
-    const at = /** @type {{ file: string, line: number }} */ (data);
-    const no = unshowable(at);
-    if (no) return refuse("H019", no.message, no.fix);
-    selection = Object.freeze({ file: at.file, line: at.line });
-    emit("selection");
-    return true;
-  }
+  const tools = createToolActs({
+    list: list.list, listedOnce,
+    loaded: () => workbench?.loaded ?? null,
+    select: (at) => { selection = at; emit("selection"); },
+  });
 
   /** Refusals as `source` lists them, each keeping its own severity. @param {string} source @param {readonly any[]} ds */
   const listed = (source, ds) => report(ds.map((d) => listedDiagnostic(source, d)));
@@ -164,23 +140,55 @@ export function createCore(o) {
 
   // ---- the run ----
   /**
-   * A new run of `loaded` in place of the workbench's, or none when a part has no runtime. The run is made first: when
-   * that throws, the workbench keeps its load and its run.
-   * @param {Workbench} w @param {Loaded} loaded  one that built @param {OpenedTest} [test]
+   * One step after a change has been made: it cannot undo that, so its throw is listed and no more.
+   * @param {string} what @param {(() => unknown) | undefined} step
    */
-  function mount(w, loaded, test) {
+  function after(what, step) {
+    try { step?.(); } catch (e) { problem(`${what} threw: ${thrown(e)}`); }
+  }
+
+  /**
+   * Why a new run refuses an edit, as one in place would: the parts it could not start that were not already stopped
+   * so, with the same build, in the run it would replace. @param {S} session @param {S} before
+   */
+  function unstartable(session, before) {
+    const had = new Set(before.unstarted().map((p) => `${p.part} ${p.key}`));
+    return session.unstarted().filter((p) => !had.has(`${p.part} ${p.key}`))
+      .map((p) => ({ code: p.code, severity: /** @type {const} */ ("error"), message: `a new run cannot start part ${p.part} by this text: ${p.message}` }));
+  }
+
+  /**
+   * A new run of `loaded` in place of the workbench's, or none when a part has no runtime. The run is made first:
+   * when that throws, or an edit's run cannot start a part (the answer says why), the workbench keeps its load and
+   * its run. Then the swap, with `commit`; what throws after it leaves the new run in front and is listed. Answers
+   * why the run was refused, empty when it was not.
+   * @param {Workbench} w @param {Loaded} loaded  one that built
+   * @param {{ test?: OpenedTest, commit?: () => void, starts?: string }} [o]  `commit`: an edit's, called at the swap
+   */
+  function mount(w, loaded, { test, commit, starts = "starting the run" } = {}) {
     // the run's first frame is told once it is started and the status is, not from inside the call that starts it
     let starting = true;
     /** @type {S | null} */
     const session = runnable(loaded) ? sessionOf(w, loaded, () => starting, test) : null;
-    w.run?.stop();
+    const before = w.run;
+    if (commit && session && before) {
+      const drop = () => after("stopping the run that was refused", () => session.stop());
+      /** @type {ReturnType<typeof unstartable>} */
+      let refused;
+      try { refused = unstartable(session, before); } catch (e) { drop(); throw e; }
+      if (refused.length) { drop(); return refused; }
+    }
+    // the commit point
     w.loaded = loaded;
     w.run = session;
     w.frame = null;
-    if (!session) return;
+    commit?.();
+    after("stopping the run before", before ? () => before.stop() : undefined);
     // Open on a failed test: paused at the instant the expectation read, not running on. A run that throws here is
     // the one in front all the same, so it is heard
-    try { if (test) session.seek(test.at); else session.start(); } finally { starting = false; }
+    after(starts, session ? () => (test ? session.seek(test.at) : session.start()) : undefined);
+    starting = false;
+    return [];
   }
 
   /** @param {Workbench} w @param {Loaded} loaded @param {() => boolean} starting @param {OpenedTest} [test] @returns {S} */
@@ -222,80 +230,85 @@ export function createCore(o) {
       inForce: () => w.run?.textInForce() ?? true,
       rebuild: rebuildWith({
         reload: (text) => reloadText(w.loaded, text, env),
-        current: () => ({ session: workbench === w ? w.run : null }),
+        current: () => (workbench === w ? { session: w.run } : null),
         // the run cannot take the text, so it runs as a new run; the text and its history stay
-        remount: (next, why) => {
-          if (workbench !== w) return;
-          const edited = { ...next, diagnostics: diagnosticsOf(next) };
-          try { mount(w, edited); } catch (e) {
-            // no run was made, so nothing moved: the text is refused
-            if (w.loaded !== edited) throw e;
-            // the new run is in front, so its text is the one in force
-            problem(`starting the new run threw: ${thrown(e)}`);
-          }
+        remount: (next, why, commit) => {
+          const refused = mount(w, { ...next, diagnostics: diagnosticsOf(next) }, { commit, starts: "starting the new run" });
           // a text that cannot run starts none: its own diagnostics say why
-          if (runnable(next)) listed("editor", [{ code: "LOAD", severity: "warning", message: `${why}: the page started a new run on the edited text` }]);
-          changed();
+          if (!refused.length && runnable(next)) listed("editor", [{ code: "LOAD", severity: "warning", message: `${why}: the page started a new run on the edited text` }]);
+          return refused;
         },
-        // the list describes the text in force: its lines and its records are the new text's
+        // the load of the text in force, so the list's lines and records are the new text's
         installed: (next) => {
-          if (workbench !== w) return;
-          w.loaded = { ...w.loaded, diagnostics: diagnosticsOf(next) };
-          w.text = { ...w.text, installs: w.text.installs + 1 };
+          w.loaded = { ...next, diagnostics: diagnosticsOf(next) };
+          w.installs += 1;
         },
       }),
     });
   }
 
   /**
-   * One write of the text: its refusal is listed, and the text it leaves is told once it is done (an undo moves the
-   * history before its text is built, so the editor is not read while it works).
-   * @param {(editor: ReturnType<typeof createEditor>) => Promise<Outcome>} job @returns {Promise<Outcome>}
+   * One write of the text: its refusal is listed, and what it leaves is told once it is done.
+   * @param {(editor: ReturnType<typeof createEditor>) => Promise<Outcome>} job
+   * @param {boolean} [released]  a release: refused, its preview is taken out of the run too
+   * @returns {Promise<Outcome>}
    */
-  async function edit(job) {
+  async function edit(job, released = false) {
     const w = workbench;
     if (!w?.editor) return { ok: false, diagnostics: [{ code: "LOAD", severity: "error", message: "there is no text to edit" }] };
     const r = await job(w.editor);
     if (workbench !== w) return r;
-    w.text = { text: w.editor.text, canUndo: w.editor.canUndo, canRedo: w.editor.canRedo, installs: w.text.installs };
     // a stale draft is its writer's to make again: nothing is wrong with the workbench
-    if (!r.ok && !r.stale) listed("editor", r.diagnostics);
+    if (!r.ok && !r.stale) {
+      listed("editor", r.diagnostics);
+      const run = w.run;
+      if (released) after("putting the text back in the run", run ? () => run.restore() : undefined);
+    }
     changed();
     return r;
   }
   /** A release's value written back into the text. @param {Commit} commit */
-  const write = (commit) => edit((editor) => editor.write(commit));
+  const write = (commit) => edit((editor) => editor.write(commit), true);
 
   // ---- opening ----
   /**
    * Opens what `make` loads in place of the workbench before it, whose run stops as the load starts. A load that
-   * throws is a reported problem and leaves that workbench, its run stopped. So is a run that cannot be made of what
-   * loaded, which is then opened with no run, or that throws as it starts.
+   * throws is a reported problem and leaves that workbench, its run stopped. The new one is then in front: a run that
+   * cannot be made of what loaded leaves it with none, and one that throws as it starts stays, each listed.
    * @param {() => Promise<Loaded>} make @param {OpenedTest} [test]  for this load's run only, which keeps the test results
    */
   async function open(make, test) {
     const mine = ++asked;
-    workbench?.run?.stop();
+    const running = workbench?.run;
+    after("stopping the run before", running ? () => running.stop() : undefined);
     loading = true;
     changed();
-    /** @type {Loaded | null} */
-    let loaded = null;
+    const now = () => workbench;
+    /** @type {Workbench | null} */
+    let w = null;
     let why = "";
-    try { loaded = await make(); } catch (e) { why = thrown(e); }
-    if (mine !== asked) return;
+    try {
+      const loaded = await make();
+      if (mine !== asked) return;
+      /** @type {Workbench} */
+      const made = { loaded, editor: null, installs: 0, tests: (test && now()?.tests) || noTests(), run: null, frame: null };
+      made.editor = editorOf(made);
+      w = made;
+    } catch (e) {
+      if (mine !== asked) return;
+      why = thrown(e);
+    }
     loading = false;
-    if (!loaded) { problem(`loading threw: ${why}`); return; }
-    const before = workbench;
-    before?.run?.stop();
+    if (!w) { problem(`loading threw: ${why}`); return; }
+    const before = now();
+    // a write since the load started may have given it a new run
+    const since = before?.run;
+    after("stopping the run before", since && since !== running ? () => since.stop() : undefined);
     if (!test) before?.tests.abort?.abort();
-    /** @type {Workbench} */
-    const w = { loaded, editor: null, text: { text: null, canUndo: false, canRedo: false, installs: 0 }, tests: (test && before?.tests) || noTests(), run: null, frame: null };
-    w.editor = editorOf(w);
-    w.text = { ...w.text, text: w.editor?.text ?? null };
     workbench = w;
     opened += 1;
-    try { if (loaded.composed) mount(w, loaded, test); } catch (e) {
-      problem(`${w.run ? "starting the run threw" : "no run could be made, so the workbench does not run"}: ${thrown(e)}`);
+    try { if (w.loaded.composed) mount(w, w.loaded, { test }); } catch (e) {
+      problem(`no run could be made, so the workbench does not run: ${thrown(e)}`);
     }
     changed();
   }
@@ -338,9 +351,9 @@ export function createCore(o) {
     /** The run's last snapshot as a frame gave it, or null before its first. */
     get frame() { return workbench?.frame ?? null; },
     /** The Program's text in force, or null when there is none. */
-    get text() { return workbench?.text.text ?? null; },
-    get canUndo() { return workbench?.text.canUndo ?? false; },
-    get canRedo() { return workbench?.text.canRedo ?? false; },
+    get text() { return workbench?.editor?.text ?? null; },
+    get canUndo() { return workbench?.editor?.canUndo ?? false; },
+    get canRedo() { return workbench?.editor?.canRedo ?? false; },
     /** Whether a history step (an Outcome's `step`) can still be reached by undo or redo, or is in force. @param {number} step */
     hasStep: (step) => workbench?.editor?.has(step) ?? false,
     /** The line a tool asked to have shown, or null. */
@@ -349,8 +362,8 @@ export function createCore(o) {
      * What a tool that reads these facts is handed: plain frozen copies, by name.
      * @param {readonly string[]} reads @returns {Facts}
      */
-    facts: (reads) => Object.freeze(Object.fromEntries(reads.map((name) => [name, handed(FACTS[name]())]))),
-    act,
+    facts: tools.facts,
+    act: tools.act,
     listedOnce,
     /** The package tests' last run. */
     get tests() {

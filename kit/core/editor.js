@@ -3,8 +3,9 @@
 // a Control with `to`, a custom element's commit), an action's edits and an applied edit are each one step: written
 // with kit/page's writeBack, then built and put in force by the host's rebuild. A refused write is a listed diagnostic,
 // never silent, and keeps nothing: H011 (the argument is not a literal), H012 (the text changed since the record was
-// built, or the edited text does not build or cannot be run). A throw as a text is put in force is such a refusal, so
-// nothing is left half done. An undo builds the previous text: an edit, not a rewind. Writes run one
+// built, or the edited text does not build or cannot be run). The history moves at one point, as the host's rebuild
+// puts the text in force (`commit`): before it, whatever fails or throws is such a refusal with nothing moved; after
+// it the write has succeeded. An undo builds the previous text: an edit, not a rewind. Writes run one
 // at a time, each on the text the one before it left, and says which history step it left in force, for a writer that
 // undoes its own. No DOM: the host's editor-panel.js draws the textarea over a <pre>.
 
@@ -30,10 +31,11 @@ const WARNING_CODES = new Set(["H011"]);
 const diagnostic = (d) => ({ code: d.code, severity: WARNING_CODES.has(d.code) ? "warning" : "error", message: d.message, ...(d.fix ? { fix: d.fix } : {}) });
 
 /**
- * @param {{ text: string, textFile: import("../page/writeback.js").TextFile, recordOf: (part: string) => Record<string, any>, rebuild: (text: string, may?: May) => Promise<Built>, inForce?: () => boolean }} o
+ * @param {{ text: string, textFile: import("../page/writeback.js").TextFile, recordOf: (part: string) => Record<string, any>, rebuild: (text: string, may?: May, commit?: () => void) => Promise<Built>, inForce?: () => boolean }} o
  *   `text` the Program's text as loaded; `textFile` the file it is (load.js's `textFileOf`): a call made in another is
  *   not written; `recordOf(part)` the record in force for a part, which the text was built
- *   from; `rebuild(text)` builds a text and puts it in force (rebuildWith below), or says why it did not build;
+ *   from; `rebuild(text, may, commit)` builds a text and puts it in force (rebuildWith below), calling `commit` at
+ *   that point, or says why it did not (one that answers ok without calling it is committed on its answer);
  *   `inForce()` whether the record in force was built from the text (the session's `textInForce`), so an Apply of the
  *   unchanged text puts it in force again when it is not
  */
@@ -45,7 +47,8 @@ export function createEditor(o) {
   /** @template T @param {() => Promise<T>} job @returns {Promise<T>} */
   const inTurn = (job) => {
     busy += 1;
-    const next = queue.then(job).finally(() => { busy -= 1; });
+    // the history moves only inside `put`, which does not throw, so a job that throws has moved nothing
+    const next = queue.then(job).catch((e) => /** @type {T} */ (threw("making the change", e))).finally(() => { busy -= 1; });
     queue = next.catch(() => {});
     return next;
   };
@@ -53,19 +56,24 @@ export function createEditor(o) {
   const same = () => ({ ok: true, text: history.text, changed: false, step: history.step, prior: history.step });
   /** The history moved from the step `prior`. @param {number} prior @returns {Outcome} */
   const moved = (prior) => ({ ok: true, text: history.text, changed: true, step: history.step, prior });
-  /** A new text kept, one step. @param {string} text */
-  const commit = (text) => { const prior = history.step; history.commit(text); return moved(prior); };
+  /** @param {string} what @param {unknown} e @returns {{ ok: false, diagnostics: EditorDiagnostic[] }} */
+  const threw = (what, e) => ({ ok: false, diagnostics: [{ code: "LOAD", severity: "error", message: `${what} threw, so nothing is kept: ${e instanceof Error ? e.message : e}` }] });
   /** @param {string} message @returns {Outcome} */
   const stale = (message) => ({ ok: false, stale: true, diagnostics: [{ code: "H012", severity: "error", message, fix: "make the change to the text in force" }] });
 
   /**
-   * `o.rebuild`, a throw of it being a refusal: a write is then never left half made, and says why.
-   * @param {string} text @param {May} [may] @returns {Promise<Built>}
+   * `o.rebuild`, with `move` (the history's own step, which cannot fail) made as it puts the text in force. A throw
+   * or a refusal before that is the answer, nothing moved; once moved, the write has succeeded whatever followed.
+   * @param {string} text @param {() => unknown} move @param {May} [may] @returns {Promise<Built>}
    */
-  async function rebuild(text, may) {
-    try { return await o.rebuild(text, may); } catch (e) {
-      return { ok: false, diagnostics: [{ code: "LOAD", severity: "error", message: `putting the text in force threw, so nothing is kept: ${e instanceof Error ? e.message : e}` }] };
-    }
+  async function put(text, move, may) {
+    let committed = false;
+    const commit = () => { if (!committed) { committed = true; move(); } };
+    /** @type {Built} */
+    let built;
+    try { built = await o.rebuild(text, may, commit); } catch (e) { built = threw("putting the text in force", e); }
+    if (built.ok) commit();
+    return committed ? { ok: true } : built;
   }
 
   /**
@@ -74,12 +82,12 @@ export function createEditor(o) {
    */
   async function keep(text, what) {
     if (text === history.text) return same();
-    const built = await rebuild(text);
-    if (!built.ok) {
-      const why = built.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ");
-      return { ok: false, diagnostics: [{ code: "H012", severity: "error", message: `${what}: the edited text does not build or cannot be run, so nothing is kept and the text is unchanged: ${why}`, fix: "write a value the Program accepts" }] };
-    }
-    return commit(text);
+    const prior = history.step;
+    const built = await put(text, () => history.commit(text));
+    if (built.ok) return moved(prior);
+    if (built.stale) return built;
+    const why = built.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ");
+    return { ok: false, diagnostics: [{ code: "H012", severity: "error", message: `${what}: the edited text does not build or cannot be run, so nothing is kept and the text is unchanged: ${why}`, fix: "write a value the Program accepts" }] };
   }
 
   return {
@@ -115,11 +123,12 @@ export function createEditor(o) {
       if (from !== undefined && from !== history.text) return stale("the text changed since this draft was made from it, so nothing is kept");
       if (draft === history.text) {
         if (o.inForce?.() ?? true) return same();
-        const built = await rebuild(draft, may);
+        const built = await put(draft, () => {}, may);
         return built.ok ? same() : built;
       }
-      const built = await rebuild(draft, may);
-      return built.ok ? commit(draft) : built;
+      const prior = history.step;
+      const built = await put(draft, () => history.commit(draft), may);
+      return built.ok ? moved(prior) : built;
     }),
     /**
      * The previous text, built and put in force. `from`: the history step the caller means to undo (an Outcome's
@@ -127,22 +136,21 @@ export function createEditor(o) {
      * apply's.
      * @param {number} [from] @param {May} [may] @returns {Promise<Outcome>}
      */
-    undo: (from, may) => inTurn(async () => (from !== undefined && from !== history.step ? stale("another step is in force since, so nothing is undone") : move(history.undo, history.redo, may))),
+    undo: (from, may) => inTurn(async () => (from !== undefined && from !== history.step ? stale("another step is in force since, so nothing is undone") : move(history.previous, history.undo, may))),
     /** The next text, built and put in force. @returns {Promise<Outcome>} */
-    redo: () => inTurn(() => move(history.redo, history.undo)),
+    redo: () => inTurn(() => move(history.next, history.redo)),
   };
 
   /**
-   * Steps the history one way and builds the text there; a text that cannot be put in force there, or a throw, steps back (H012).
-   * @param {() => string | null} go @param {() => string | null} back @param {May} [may] @returns {Promise<Outcome>}
+   * The text one step away, built and put in force, the history stepping there (`go`) as it is; one that cannot be is
+   * H012, the history unmoved.
+   * @param {string | null} text @param {() => unknown} go @param {May} [may] @returns {Promise<Outcome>}
    */
-  async function move(go, back, may) {
-    const prior = history.step;
-    const text = go();
+  async function move(text, go, may) {
     if (text === null) return same();
-    const built = await rebuild(text, may);
+    const prior = history.step;
+    const built = await put(text, go, may);
     if (built.ok) return moved(prior);
-    back();
     if (built.stale) return built;
     const why = built.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ");
     return { ok: false, diagnostics: [{ code: "H012", severity: "error", message: `that text cannot be put in force again, so the history stays where it was: ${why}`, fix: "edit the text and Apply it" }] };
@@ -176,28 +184,38 @@ export function rebaseDraft(base, draft, written) {
 
 /**
  * The host's rebuild for an editor: the text built on the packages already loaded (load.js's `reloadText`), then put
- * in force on the running session (`session.install`: each part's rebuild logged), or, when the composition's parts or
- * wires changed, as a new run (`remount`, told why). A text that does not build is its error diagnostics; so is one
- * the session refuses, and one `remount` throws for, which must each then have changed nothing.
- * `installed(next)` is told each text put in force in place, whose load the host keeps.
- * @param {{ reload: (text: string) => Promise<import("./load.js").Loaded>, current: () => { session: { install: (next: import("./load.js").Loaded) => import("./types.js").Installed } | null }, remount: (next: import("./load.js").Loaded, why: string) => unknown, installed?: (next: import("./load.js").Loaded) => unknown }} o
- * @returns {(text: string, may?: May) => Promise<Built>}
+ * in force on the running session (`session.install`: each part's rebuild logged, all or none), or, when the
+ * composition's parts or wires changed, as a new run (`remount`, told why). A text that does not build is its error
+ * diagnostics; so is one the session refuses, and one `remount` refuses (its answer) or throws for, which must each
+ * then have changed nothing. As the text is put in force `installed(next)` (in place only: the host keeps that load)
+ * and `commit` are called, neither of which may fail; `remount` calls the `commit` it is handed at its own swap.
+ * `current()` is null once what the editor writes to has been replaced, and the text is then `stale`.
+ * @param {{ reload: (text: string) => Promise<import("./load.js").Loaded>, current: () => { session: { install: (next: import("./load.js").Loaded, committed?: () => void) => import("./types.js").Installed } | null } | null, remount: (next: import("./load.js").Loaded, why: string, commit: () => void) => unknown, installed?: (next: import("./load.js").Loaded) => unknown }} o
+ * @returns {(text: string, may?: May, commit?: () => void) => Promise<Built>}
  */
 export function rebuildWith(o) {
-  return async (text, may) => {
+  return async (text, may, commit = () => {}) => {
     const next = await o.reload(text);
-    // nothing awaits from here to the install, so what `may` says holds for it
-    if (may && !may()) return { ok: false, stale: true, diagnostics: [{ code: "H012", severity: "error", message: "the writer was stopped while the text built, so nothing is kept" }] };
+    /** @param {string} why @returns {Built} */
+    const stopped = (why) => ({ ok: false, stale: true, diagnostics: [{ code: "H012", severity: "error", message: `${why} while the text built, so nothing is kept` }] });
+    // nothing awaits from here to the install, so what `may` and `current` say holds for it
+    if (may && !may()) return stopped("the writer was stopped");
+    const now = o.current();
+    if (!now) return stopped("what the text is written to was replaced");
     if (!next.composed) {
       const errors = next.diagnostics.filter((d) => d.severity === "error");
       return { ok: false, diagnostics: (errors.length ? errors : [{ code: "LOAD", severity: /** @type {const} */ ("error"), message: "the text did not build" }]).map((/** @type {any} */ d) => ({ code: d.code, severity: d.severity, message: d.message, ...(d.fix ? { fix: d.fix } : {}) })) };
     }
-    const session = o.current().session;
-    const r = session ? session.install(next) : /** @type {const} */ ({ ok: false, reload: true, why: "nothing is running" });
-    if (r.ok) o.installed?.(next);
+    let taken = false;
+    const installed = () => { if (taken) return; taken = true; o.installed?.(next); commit(); };
+    const r = now.session ? now.session.install(next, installed) : /** @type {const} */ ({ ok: false, reload: true, why: "nothing is running" });
+    if (r.ok) installed();
     else if (!r.reload) return { ok: false, diagnostics: r.diagnostics };
     else {
-      try { await o.remount(next, r.why); } catch (e) {
+      try {
+        const refused = /** @type {EditorDiagnostic[] | undefined} */ (await o.remount(next, r.why, commit));
+        if (refused?.length) return { ok: false, diagnostics: refused };
+      } catch (e) {
         return { ok: false, diagnostics: [{ code: "LOAD", severity: "error", message: `no run could be made of the text, so the one before it stays: ${e instanceof Error ? e.message : e}` }] };
       }
     }

@@ -8,7 +8,7 @@ The **Core** of [the core design](../../project/2026-11-30-core-design.md): the 
 createCore({ env, requestFrame, createSession })
 ```
 
-`env` is the loader's `LoadEnv` (`urls`, `makeUrl`, `importUrl`, `renderCheck`), `requestFrame` the frame source, and `createSession(loaded, options)` makes a run (`RunOptions` and `CoreRun` in `types.d.ts`; kit/page/host's `createSession` is one). The run and the render check are handed in because they live in kit/page/host, which imports this folder.
+`env` is the loader's `LoadEnv` (`urls`, `makeUrl`, `importUrl`, `renderCheck`), `requestFrame` the frame source, and `createSession(loaded, options)` makes a run (`RunOptions` and `CoreRun` in `types.d.ts`, whose `install` calls `committed` as it takes a text; kit/page/host's `createSession` is one). The run and the render check are handed in because they live in kit/page/host, which imports this folder.
 
 | | |
 |---|---|
@@ -29,15 +29,17 @@ createCore({ env, requestFrame, createSession })
 - **Lifetimes.** Loaded packages, the text, its history and the test results live until another workbench is opened. The run lives until the next text it cannot take as an edit.
 - **Nothing replaced is heard.** A replaced run's commits, frames, problems and refusals, an edit still building, and tests still running when another workbench is opened reach nothing. Of two loads in flight, the one asked last wins. A host needs no guard of its own for these.
 - One exception, within a workbench: a release made while its run was still the one in front, and waiting its turn behind an Apply that then starts a new run, is written onto the text that Apply leaves.
-- A write, an undo or a redo either succeeds, with the text, the history, the `load` slot and the run describing the same thing (`ok: true` means the text is in force in the run), or is refused with nothing moved and the refusal listed.
+- **One commit point.** A write, an undo or a redo either succeeds, with the text, the history, `loaded`, the `load` slot and the run describing the same thing (`ok: true` means the text is in force), or is refused with nothing moved and the refusal listed. Everything that can fail comes first; then the run takes the text (all its records or none in place, kit/run's `rebuildNow`; the swap of runs otherwise) and, with no step between that can fail, the history moves and `loaded` follows. `text`, `canUndo` and `canRedo` are read from the history itself, which no write moves before then.
+- A refusal, in place or as a new run: the text does not build; a part's rebuild or init would fail; `createSession` throws; anything throws before the commit point (`editor.js` answers a refusal, never rejects). A write whose workbench was replaced while it built is `stale`.
+- A new run refuses an edit for a part whose init throws, as an edit in place does, except a part already stopped by that in the run it replaces, with the same build (`CoreRun.unstarted`). With no run to replace (`unrunnable`) the new run is made and that part is stopped and listed.
+- A release that is refused also has its preview taken out of the run (`CoreRun.restore`: a logged rebuild of the text).
+- What throws after the commit point leaves one state, the new text in force, and is a `host` problem: the earlier run's `stop`, the new run's `start` (it is in front all the same), a session's dropping of drags and telling of panels. A run's status that cannot be read leaves its slots as last read, said under `host`.
 - A text that does not build keeps the run and the text it had. `unbuilt` is only for a workbench with no run: its text has errors, or it is packages alone.
-- So does a write whose text builds but cannot be run. In place, the run is asked first whether each part's rebuild would take (kit/run's `rebuildProblems`: an init that throws, a state that does not fit), and one that would not refuses the whole text, nothing logged. For a new run, `createSession` throwing refuses it. A throw as a text is put in force is a refusal too (`editor.js`).
-- A new run that is made and then throws as it starts is in front, so its text is kept and the throw is a `host` problem. A new run whose part's init throws is made, with that part stopped and listed under `run`.
-- An open does not reject for its run. When `createSession` throws, the workbench is opened with no run (`unrunnable`) and why is a `host` problem; so is a throw as the run starts, or seeks to a failed test's instant.
+- An open puts the new workbench in front, then makes its run, and does not reject. When `createSession` throws, the workbench is opened with no run (`unrunnable`) and why is a `host` problem; so is a throw as the run starts, or seeks to a failed test's instant. A part whose init throws is shown stopped and listed under `run`. A load that throws opens nothing.
 - A listener's throw changes nothing of what the Core was doing: the others are told, and it is listed under `host`, once for each message (`listeners.js`).
 - Each history step has an identity (`step`), which undo and redo go back to. Texts do not tell steps apart: the same text applied again after another is a new step.
 - A run starts as it is opened. The run is stopped as the next load starts. A load that throws is a `host` problem and leaves the earlier workbench, its run stopped and `status` still `running`.
-- `text` moves when a write is done, not while it builds (an undo moves the history first, and moves it back when refused).
+- `text` moves at the commit point, not while a text builds.
 - The notices compare what the Core holds after each of its calls and each frame. `status` is told when the status, the run or the workbench differs; `text` when the workbench, the text, `canUndo`, `canRedo` or the count of texts put in force in place differs; `frame` for every notice of the run's.
 
 ## What a tool is given
@@ -53,6 +55,7 @@ createCore({ env, requestFrame, createSession })
 | `workbench-file.js` | a workbench file's imports and handle tests |
 | `text-file.js` | which file a module URL is: the text's, or a package's module. A diagnostic placed in neither (a stack that gave no place or, under WebKit, one that lost the file's own frame) is listed on the text with no line |
 | `editor.js` | the editor's text, history and write-back, `rebuildWith` and `rebaseDraft` |
+| `tool-acts.js` | a tool's `facts` and `act`, below |
 | `listeners.js` | the Core's subscribers, one's throw kept from the others and from what is being done |
 
 What they load and refuse is described in [the page's README](../page/host/README.md#loading).
@@ -88,7 +91,7 @@ The slots, in order:
 - A slot is not a `source`. A refused edit is a `run` entry kept in the `host` slot, and a halt is a `page` entry in the `halted` slot.
 - Nothing here groups, sorts or removes duplicates: that is the viewer's. A halt is listed twice, as `halted` and as the page's own H004.
 
-**The `load` slot describes the text in force.** Each text put in force (an Apply, a write-back, an undo or redo; in place or as a new run) lists everything its own build found, lines included, in place of the earlier text's. Only `Loaded.packageDiagnostics`, which no text produced, carries over (`core.js`). A refused text changes nothing of the slot. The build reads the text's declared values, not the run's set params.
+**The `load` slot describes the text in force**, as `loaded` does (its `source`, `composed` and the rest are that text's). Each text put in force (an Apply, a write-back, an undo or redo; in place or as a new run) lists everything its own build found, lines included, in place of the earlier text's. Only `Loaded.packageDiagnostics`, which no text produced, carries over (`core.js`). A refused text changes nothing of the slot. The build reads the text's declared values, not the run's set params.
 
 ## Diagnostic codes
 
