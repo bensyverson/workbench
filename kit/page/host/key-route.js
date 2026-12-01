@@ -2,15 +2,18 @@
 
 /** The host's time scrubber (index.html). */
 const SCRUBBER = "scrub";
+/** The keys that move a slider. */
+const SLIDER_KEYS = Object.freeze(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
 /** The elements a person types in or picks from, which keep their keys; a slider passes them on to the run. */
 const FIELDS = Object.freeze(["INPUT", "SELECT", "TEXTAREA"]);
 
 /**
- * Whether a key event goes to the run. A key pressed on the scrubber moves it, and sent on it would be a new input,
- * which discards the history being looked at. A key let go there still reaches the run: one pressed before the focus
- * moved would otherwise stay held. @param {{ type: string, target: any }} e
+ * Whether a key event goes to the run. A key that moves the scrubber, pressed on it, is the scrubber's: sent on, it
+ * would be a new input, which discards the history being looked at. Every other key goes on, since the scrubber keeps
+ * the focus after a drag. A key let go there still reaches the run: one pressed before the focus moved would otherwise
+ * stay held. @param {{ type: string, code: string, target: any }} e
  */
-export function forRun({ type, target }) {
-  if (type === "keydown" && target.id === SCRUBBER) return false;
+export function forRun({ type, code, target }) {
+  if (type === "keydown" && target.id === SCRUBBER && SLIDER_KEYS.includes(code)) return false;
   return !FIELDS.includes(target.tagName) || target.getAttribute("type") === "range";
 }
