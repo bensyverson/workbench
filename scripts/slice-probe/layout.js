@@ -54,7 +54,7 @@ export function entryPage(indexHtml) {
   return `<title>Workbench slice probe</title>
 <link rel="stylesheet" href="kit/page/host/host.css">
 <style>
-.probe { border-bottom: 1px solid var(--hair, #ccc); padding: 8px 16px; }
+.probe { position: fixed; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 1000; max-width: min(420px, calc(100vw - 24px)); padding: 10px 12px; background: var(--bg, #fff); border: 2px solid var(--ink, #222); box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25); }
 .probe pre { max-height: 30vh; overflow: auto; }
 </style>
 <script>
@@ -73,7 +73,7 @@ window.probeErrors = [];
 </script>
 <section class="probe" aria-label="probe">
   <button id="probe-ask" class="btn sm" disabled>Ask Claude</button> <span id="probe-state" class="dim" role="status">loading…</span>
-  <details open><summary>Probe results</summary><pre id="probe-out"></pre></details>
+  <details><summary>Probe results</summary><pre id="probe-out"></pre></details>
 </section>
 ${app}
 <script type="module">

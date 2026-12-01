@@ -65,6 +65,12 @@ test("entryPage is the kit page's markup without a document skeleton or the page
   assert.ok(page.includes(JSON.stringify(QUERY)));
 });
 
+test("entryPage pins the probe panel in view, so nothing can scroll the button away", async () => {
+  const page = entryPage(await readFile(new URL("../../../kit/page/host/index.html", import.meta.url), "utf8"));
+  assert.match(page, /\.probe \{[^}]*position: fixed/);
+  assert.doesNotMatch(page, /<details open>/);
+});
+
 test("entryPage refuses a page whose markup it cannot find", () => {
   assert.throws(() => entryPage("<html><body></body></html>"), /app/);
 });
