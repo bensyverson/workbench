@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "kit": "0.5",
   "description": "Counts finds and adds up their points, on a plate a workbench can stack over another view.",
+  "license": "MIT",
   "entry": {
     "dialect": "tally.dialect.js",
     "grammar": "tally.grammar.js",
@@ -16,6 +17,7 @@
     "examples/log.js"
   ],
   "files": {
+    "LICENSE": "sha256-cmsTcWGV+0mFiCSouOJPAfe1lbQbsCkYEGcMO1vfehk=",
     "examples/log.js": "sha256-zBdvfyNbpNlLlWJcQXoU6hV9vuaQn+0YA9HS9WQzuMw=",
     "tally-plate.js": "sha256-0eYfTV+eVGGX/JHIyY8MsXwDHy8mi32TJuQfYLCK9yI=",
     "tally.dialect.js": "sha256-8PCPfWwZPc/AurgXGQTlKeu2sUCfq5GO2uisjrGAkw0=",

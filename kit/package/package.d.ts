@@ -41,6 +41,8 @@ export interface Manifest {
   version: string;
   kit: string;
   description?: string;
+  /** An SPDX license expression, whose text is the listed file LICENSE; absent means all rights reserved. */
+  license?: string;
   /** A Dialect package names dialect and grammar (ui and runtime if it has them); a tool's package names tool alone, and `dialect` and `grammar` are then absent. */
   entry: { dialect: string; grammar: string; ui?: string; runtime?: string; tool?: string };
   lib?: string[];
@@ -68,6 +70,8 @@ export interface ModuleImport {
 export interface LoadedPackage {
   name: string | null;
   version: string | null;
+  /** The manifest's `license`; null when it declares none. Like name and version, given even if the load then fails. */
+  license: string | null;
   /** The content key: the hash over the manifest's `files` and the manifest text (see contentKey). */
   content: string | null;
   dialect: unknown;

@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "kit": "0.5",
   "description": "Lenses on a bench: drag a lens's rim or center, and the Program's text follows.",
+  "license": "MIT",
   "entry": {
     "dialect": "lens.dialect.js",
     "grammar": "lens.grammar.js",
@@ -16,6 +17,7 @@
     "examples/bench.js"
   ],
   "files": {
+    "LICENSE": "sha256-cmsTcWGV+0mFiCSouOJPAfe1lbQbsCkYEGcMO1vfehk=",
     "examples/bench.js": "sha256-yrfN3AVTak3LtCVBcvm5n4iibG7lmv8RC/msf5+D5ZE=",
     "lens-bench.js": "sha256-LbNv10IwqOgseZapif919hwLBkKpexByxFqfmF2l19A=",
     "lens.dialect.js": "sha256-Lu/k6VTCorQNK4g9WAXbZV2U/0LDrLavZwMvfKWMJCI=",

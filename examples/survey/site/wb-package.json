@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "kit": "0.5",
   "description": "Samples on a rectangle of ground; one within reach of a probe is taken.",
+  "license": "MIT",
   "entry": {
     "dialect": "site.dialect.js",
     "grammar": "site.grammar.js",
@@ -17,6 +18,7 @@
     "examples/grid.js"
   ],
   "files": {
+    "LICENSE": "sha256-cmsTcWGV+0mFiCSouOJPAfe1lbQbsCkYEGcMO1vfehk=",
     "examples/grid.js": "sha256-L0Wufvh+0EaYMfA9TocvaaRKVgk5ZO0LNQL8RCoDBtA=",
     "examples/scatter.js": "sha256-idtWUvxOX5orR1lUKKEWeUZtYiUGsL9X+XW9MGXB2Fc=",
     "site-ground.js": "sha256-/MLGnJSdudggvgNDfoMvbugZeGK98wVVsdfHgGkZofI=",

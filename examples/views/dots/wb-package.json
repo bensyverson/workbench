@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "kit": "0.5",
   "description": "Dots on a field, shown by two web views: a view-contract fixture.",
+  "license": "MIT",
   "entry": {
     "dialect": "dots.dialect.js",
     "grammar": "dots.grammar.js",
@@ -17,6 +18,7 @@
     "examples/two.js"
   ],
   "files": {
+    "LICENSE": "sha256-cmsTcWGV+0mFiCSouOJPAfe1lbQbsCkYEGcMO1vfehk=",
     "dots-field.js": "sha256-Q7llwHv8BypiEYXSbuh6//hSX62gpH1Ugi14Fl/zrDc=",
     "dots-table.js": "sha256-qehVgD4UpzMmEJH+E+3apbOUDNxv+XG9ZixoZ1Dg1Sc=",
     "dots.dialect.js": "sha256-/rXLHrhvvpc4Di5uqjmA5nT/MiQgslCTxKwoFmzDly0=",

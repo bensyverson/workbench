@@ -423,7 +423,7 @@ export const <tool> = defineTool("<name>", {      // <name>: the package's name;
 });
 ```
 
-Its manifest (`wb-package.json`) has `entry: { "tool": "<name>.tool.js" }` in place of `dialect`, `grammar`, `ui` and `runtime`, and `modules` is the panel files. It has no `examples`, `refusals`, `tests`, `foreign` or data files, so **every view needs at least one preview**, and previews are all that is checked of it: each `snapshot` holds exactly the facts the tool reads.
+Its manifest (`wb-package.json`) has `entry: { "tool": "<name>.tool.js" }` in place of `dialect`, `grammar`, `ui` and `runtime`, and `modules` is the panel files. It has no `examples`, `refusals`, `tests`, `foreign` or data files it reads (it may still have a license), so **every view needs at least one preview**, and previews are all that is checked of it: each `snapshot` holds exactly the facts the tool reads.
 
 | Fact | Is |
 |---|---|
@@ -501,6 +501,7 @@ ports: {
 - An output lambda's result, `extent(record)` and `edges(record)` are checked when an example lowers (D027, D030), at your `defineDialect` line.
 - **A picture is not a port.** A port carries data: a list of boxes, outlines, a prescription, a point. The package that shows it draws it in its own view (Views, above).
 - **Data files.** A package file whose name does not end in `.js` is data, never imported. Name each one your Dialect reads, by its path in the package, in `files: { <name>: { kind: "<text | json | csv>", path: "<path>", note: "<what it holds>" } }` (D034). List each in the manifest's `files` (`scripts/pkg/hash.js` does). The loader checks each file is there and decodes as its kind (K017, K018): [package/README.md](package/README.md) ▸ Data files.
+- **License.** A manifest may declare `"license": "<SPDX expression>"`, and then holds that license's text in a file named `LICENSE` at the package root, listed in `files` (K002, K004). Leaving it out reserves all rights. Which license is its owner's choice, not yours: add one only when asked. [package/README.md](package/README.md) ▸ License.
 - **Putting packages together** is a workbench file's job: read [workbench/README.md](workbench/README.md) when you wire parts, relate frames, rename record fields, stack views or break a cycle. It is one Program file in the kit's own language:
 
   ```js

@@ -2,6 +2,7 @@
 
 import { diag } from "./codes.js";
 import { withoutBom } from "./content.js";
+import { isLicenseExpression, LICENSE_PATH } from "./license.js";
 import { isDotPath, isModulePath, isPackagePath } from "./paths.js";
 import { testsShape } from "./tests.js";
 import { PAGE_NAME, PAGE_NAME_REASON } from "../define/page-name.js";
@@ -12,7 +13,7 @@ export const MANIFEST_PATH = "wb-package.json";
 const ENTRIES = ["dialect", "grammar", "ui", "runtime", "tool"];
 /** What only a Dialect's package has: a tool has no Program to be an example, a refusal or a test of. */
 const NOT_A_TOOLS = ["examples", "refusals", "tests", "foreign"];
-const KEYS = ["name", "version", "kit", "description", "entry", "lib", "foreign", "modules", "examples", "refusals", "tests", "files"];
+const KEYS = ["name", "version", "kit", "description", "license", "entry", "lib", "foreign", "modules", "examples", "refusals", "tests", "files"];
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
 const DIAGNOSTIC_CODE = /^[A-Z][0-9]{3}$/;
 const HASH = /^sha256-[A-Za-z0-9+/]{43}=$/;
@@ -52,6 +53,7 @@ export function checkManifest(text) {
   if (typeof m.version !== "string" || !SEMVER.test(m.version)) bad(`"version" must be a semantic version such as "0.4.0"${typeof m.version === "string" ? ` (got "${m.version}")` : ""}`, `write "version": "0.1.0"`);
   if (typeof m.kit !== "string" || !/^\d+\.\d+$/.test(m.kit)) bad(`"kit" must be the Definition API version as major.minor, such as "0.4"${typeof m.kit === "string" ? ` (got "${m.kit}")` : ""}`, `write "kit": "0.4" (KIT_VERSION from kit/define)`);
   if (m.description !== undefined && typeof m.description !== "string") bad(`"description" must be a string`, `write a sentence, or remove it`);
+  if (m.license !== undefined && (typeof m.license !== "string" || !isLicenseExpression(m.license))) bad(`"license" must be an SPDX license expression${typeof m.license === "string" ? ` (got ${JSON.stringify(m.license)})` : ""}: identifiers (no spaces inside one), joined with AND, OR or WITH in capitals, and parentheses`, `write "license" as the SPDX identifier of the license your LICENSE file holds, "LicenseRef-<name>" for terms of your own, or an expression such as "<id> OR <id>"; remove it to reserve all rights`);
   /** @type {string[]} */
   const named = [];
   if (!isObject(m.entry)) bad(`"entry" must be an object with "dialect" and "grammar" (and "ui" and "runtime" if the package has them)`, `write "entry": { "dialect": "x.dialect.js", "grammar": "x.grammar.js" }`);
@@ -105,6 +107,7 @@ export function checkManifest(text) {
       else if (isDotPath(p)) bad(`"files" lists "${p}", a dotfile: a path with a part starting with "." is not part of a package`, `remove it from "files"`);
       if (typeof h !== "string" || !HASH.test(h)) bad(`"files" gives "${p}" the hash ${JSON.stringify(h)}, not "sha256-<base64>"`, `run node scripts/pkg/hash.js <dir> to write it`);
     }
+    if (m.license !== undefined && !Object.hasOwn(m.files, LICENSE_PATH)) bad(`"license" is declared but ${LICENSE_PATH}, the license's text, is not in "files"`, `put the text in a file named ${LICENSE_PATH} at the package root (one file, with every text the expression names), then run node scripts/pkg/hash.js <dir>; or remove "license"`, "K004");
     if (!ds.length) for (const p of new Set(named)) if (!Object.hasOwn(m.files, p)) bad(`${p} is named in the manifest but is not in "files"`, `run node scripts/pkg/hash.js <dir> after adding the file, or remove the name`, "K004");
   }
   if (ds.length) return { manifest: null, diagnostics: ds };

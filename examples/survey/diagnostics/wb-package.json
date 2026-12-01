@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "kit": "0.5",
   "description": "What is wrong with the workbench, grouped by what said it.",
+  "license": "MIT",
   "entry": {
     "tool": "diagnostics.tool.js"
   },
@@ -10,6 +11,7 @@
     "list.js"
   ],
   "files": {
+    "LICENSE": "sha256-cmsTcWGV+0mFiCSouOJPAfe1lbQbsCkYEGcMO1vfehk=",
     "diagnostics.tool.js": "sha256-JCik7W/Fs1SumasQD43KEsU35dI23jGj0q5mrzkyBnU=",
     "list.js": "sha256-aiQ+k+yvI7BqGvopo/nYb7kUYEI7oOaTzRVwbS5E0g4="
   }

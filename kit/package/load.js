@@ -40,7 +40,7 @@ const KINDS = {
 export async function loadPackage(files, { importModule, kitVersion = KIT_VERSION }) {
   const { manifest, diagnostics } = await checkPackage(files, { kitVersion });
   /** @type {import("./package.js").LoadedPackage} */
-  const out = { name: manifest?.name ?? null, version: manifest?.version ?? null, content: null, dialect: null, grammar: null, ui: null, runtime: null, tool: null, examples: [], refusals: [], tests: [], foreign: [], data: {}, diagnostics };
+  const out = { name: manifest?.name ?? null, version: manifest?.version ?? null, license: manifest?.license ?? null, content: null, dialect: null, grammar: null, ui: null, runtime: null, tool: null, examples: [], refusals: [], tests: [], foreign: [], data: {}, diagnostics };
   if (!manifest || diagnostics.length) return out;
   /** @type {Record<string, unknown>} */
   const found = {};

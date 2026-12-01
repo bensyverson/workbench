@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "kit": "0.5",
   "description": "Trucks in a yard, shown by one framed render view: a fixture of the render view's drag.",
+  "license": "MIT",
   "entry": {
     "dialect": "yard.dialect.js",
     "grammar": "yard.grammar.js",
@@ -13,6 +14,7 @@
     "yard-lot.js"
   ],
   "files": {
+    "LICENSE": "sha256-cmsTcWGV+0mFiCSouOJPAfe1lbQbsCkYEGcMO1vfehk=",
     "yard-lot.js": "sha256-rrp0aaU8WyMz4bYI8SP2B3rBPGxERRf6pv1aLojISag=",
     "yard.dialect.js": "sha256-EYPLlUBkRB9Y9RNZQsN2YGoZbL+G2leTsKGcUatw6xo=",
     "yard.grammar.js": "sha256-Xm1TFIaxHfnkcmyhB4BzR2hUjO3TFE0AFyEBdb1v5qc=",

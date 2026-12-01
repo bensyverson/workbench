@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "kit": "0.5",
   "description": "Pins on a board, shown by two render views: a kit/view fixture.",
+  "license": "MIT",
   "entry": {
     "dialect": "pins.dialect.js",
     "grammar": "pins.grammar.js",
@@ -17,6 +18,7 @@
     "examples/three.js"
   ],
   "files": {
+    "LICENSE": "sha256-cmsTcWGV+0mFiCSouOJPAfe1lbQbsCkYEGcMO1vfehk=",
     "examples/three.js": "sha256-xF2Qd1R80Y/k7R51bMexylO6k7doBHDma/ySjfc0N7A=",
     "pins-board.js": "sha256-YBasuzjwrrTonQGdpBPzbrwu9BHLamUjtU7OINgF+1U=",
     "pins-panel.js": "sha256-OwirWTQr2cB3BObgEcW/BSdCxXyOKM1mUvTisy/siyw=",

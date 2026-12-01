@@ -4,9 +4,9 @@
 /** Each code and what it means; the tests check that every one is exercised. Retired, its number not reused: K019 (a picture file's size), which went with the Dialect's pictures (2026-11-29). */
 export const PACKAGE_CODES = Object.freeze({
   K001: "No wb-package.json, or one that is not a JSON object",
-  K002: "A manifest field that is missing, unknown or the wrong shape (a glob, a path that is not a normalized relative path or names a dotfile, a module path that does not end in .js, a bad name (page, the built-in page's, among them), version, kit, hash or refusal code, a module that is both an example and a refusal)",
+  K002: "A manifest field that is missing, unknown or the wrong shape (a glob, a path that is not a normalized relative path or names a dotfile, a module path that does not end in .js, a bad name (page, the built-in page's, among them), version, kit, license expression, hash or refusal code, a module that is both an example and a refusal)",
   K003: "A package written for another Definition API version than the kit's",
-  K004: "A file the manifest names (in files, entry, lib, foreign, modules, examples or refusals) that the package does not hold",
+  K004: "A file the manifest names (in files, entry, lib, foreign, modules, examples or refusals) that the package does not hold, or a declared license with no LICENSE in files",
   K005: "A file in the package that the manifest's files does not list",
   K006: "A file whose hash is not the one the manifest lists: it changed after the package was hashed",
   K007: "An import other than \"kit/define\" or an existing .js file of the package: a bare name, a built-in, a URL, a missing or outside file, any dynamic import expression, or a module that does not parse",
