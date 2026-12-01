@@ -15,7 +15,7 @@ const SCRIPTS = join(HERE, "../..");
 /** @typedef {import("./tasks.js").Task} Task */
 
 /** @param {string} dir @returns {string[]} every file under dir, relative, dotfiles left out */
-function walk(dir) {
+export function walk(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.name.startsWith(".") ? [] : e.isDirectory() ? walk(join(dir, e.name)).map((f) => join(e.name, f)) : [e.name])).sort();
 }
 
@@ -30,7 +30,7 @@ function handIn(dir, task) {
  * @param {string} dir @param {string} shown  the command as the leg would write it
  * @param {string[]} argv  the tool, under scripts/, and its arguments
  */
-function tool(dir, shown, argv) {
+export function tool(dir, shown, argv) {
   const [script, ...rest] = argv;
   const run = (/** @type {string[]} */ more) => spawnSync(process.execPath, [join(SCRIPTS, script), ...rest, ...more], { cwd: dir, encoding: "utf8", timeout: 90_000 });
   const said = run([]);
@@ -40,7 +40,7 @@ function tool(dir, shown, argv) {
 }
 
 /** The codes in a tool's --json line, for the log. @param {string} out @returns {string[]} */
-function codesOf(out) {
+export function codesOf(out) {
   try {
     const r = JSON.parse(out.trim().split("\n").pop() ?? "");
     const listed = (r.result?.diagnostics ?? r.diagnostics ?? []).map((/** @type {{ code: string }} */ d) => d.code);

@@ -20,6 +20,23 @@ const TOOLS = ["wb", "pkg", "pkg-trial/checker", "pkg-trial/check.js", "ui-trial
 /** Where a given package is in the repository. @param {string} name */
 export const packageDir = (name) => (FROM_HOLDER.includes(name) ? join(REPO, "scripts/holder-dogfood/built/packages", name) : join(HERE, "packages", name));
 
+/** A leg's docs/kit: the named pages, and every page of kit/docs. @param {string} dir  the leg's folder @param {readonly string[]} pages */
+export function copyDocs(dir, pages) {
+  mkdirSync(join(dir, "docs/kit/docs"), { recursive: true });
+  for (const page of pages) {
+    mkdirSync(dirname(join(dir, "docs/kit", page)), { recursive: true });
+    cpSync(join(REPO, "kit", page), join(dir, "docs/kit", page));
+  }
+  for (const f of readdirSync(join(REPO, "kit/docs"))) cpSync(join(REPO, "kit/docs", f), join(dir, "docs/kit/docs", f));
+}
+
+/** The snapshot a leg's check runs from: the kit and its tools, with no tests or examples. @param {string} kit */
+export function copyKit(kit) {
+  cpSync(join(REPO, "kit"), join(kit, "kit"), { recursive: true, filter: noTests });
+  for (const t of TOOLS) cpSync(join(REPO, "scripts", t), join(kit, "scripts", t), { recursive: true, filter: noTests });
+  writeFileSync(join(kit, "package.json"), `{ "type": "module" }\n`);
+}
+
 /** @param {string} at  the leg's folder, which must not exist @param {keyof typeof TASKS} name */
 export function setupLeg(at, name) {
   const task = TASKS[name];
@@ -28,21 +45,14 @@ export function setupLeg(at, name) {
   const kit = `${dir}.kit`;
   for (const d of [dir, kit]) if (existsSync(d)) throw new Error(`${d} exists; give a fresh directory`);
 
-  mkdirSync(join(dir, "docs/kit/docs"), { recursive: true });
-  for (const page of PAGES) {
-    mkdirSync(dirname(join(dir, "docs/kit", page)), { recursive: true });
-    cpSync(join(REPO, "kit", page), join(dir, "docs/kit", page));
-  }
-  for (const f of readdirSync(join(REPO, "kit/docs"))) cpSync(join(REPO, "kit/docs", f), join(dir, "docs/kit/docs", f));
+  copyDocs(dir, PAGES);
 
   const built = join(kit, "scripts/workbench-language-dogfood/built");
   for (const p of task.given) {
     cpSync(packageDir(p), join(dir, p), { recursive: true });
     cpSync(packageDir(p), join(built, "given", p), { recursive: true });
   }
-  cpSync(join(REPO, "kit"), join(kit, "kit"), { recursive: true, filter: noTests });
-  for (const t of TOOLS) cpSync(join(REPO, "scripts", t), join(kit, "scripts", t), { recursive: true, filter: noTests });
-  writeFileSync(join(kit, "package.json"), `{ "type": "module" }\n`);
+  copyKit(kit);
   mkdirSync(built, { recursive: true });
   cpSync(join(HERE, "check.js"), join(built, "check.js"));
   // this leg's task alone, as data: tasks.js would name the others
