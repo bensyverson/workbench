@@ -5,10 +5,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createSession } from "../../page/host/session.js";
-import { env, mount } from "../../page/host/test/examples-fixture.js";
+import { env as real, mount } from "../../page/host/test/examples-fixture.js";
 import { kilnPackage } from "../../page/host/test/tiles-fixture.js";
 import { loadPreset, reloadText } from "../load.js";
 import { GOOD, EDITED, UNWIRED, MOVED, bench, survey, opened, fused, settle } from "./core-fixture.js";
+
+// the contract reads nothing the render check finds, and its throw is injected in front of this: the real check was a
+// quarter of the file's time
+const env = { ...real, renderCheck: async () => [] };
 
 /** A text that changes two parts' records, so its install has more than one part to put in. */
 const BOTH = EDITED.replace("at: [20, 50]", "at: [25, 50]");
@@ -168,7 +172,7 @@ for (const [point, nth = 1] of [["recordOf"], ["importUrl"], ["install"], ["inpu
 
 /** The survey with the fused rover, open, with the fuse set to `at` for the test's length. */
 async function fusedOpen(t, at) {
-  const b = bench();
+  const b = bench({ env });
   b.core.add(await fused());
   t.after(() => { delete globalThis.roverFuse; });
   globalThis.roverFuse = at;
