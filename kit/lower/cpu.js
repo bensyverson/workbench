@@ -3,7 +3,7 @@
 // kit/parse has already refused the loops (S101) and the heap ones are refused here (L012).
 
 import { RUN_TIME } from "../ir/verify-rules.js";
-import { optional, holdsUnknown } from "../ir/types.js";
+import { optional, holdsUnknown, widenLiterals } from "../ir/types.js";
 import { expr, test, check, bad, spanOf, seq, computed } from "./expr.js";
 import { effect, statement } from "./stmt.js";
 import { settle } from "./numeric.js";
@@ -84,6 +84,17 @@ export function isPush(L, node) {
 }
 
 /**
+ * A helper pushes onto the list its parameter `owner` holds: the first item type so pushed is recorded for the callers
+ * (`sigs.methods[…].pushes`), so an empty list a caller hands there takes its item type from this push.
+ * @param {Lowerer} L @param {string} owner @param {AST.Expression} node @param {Expr} [lowered]  the value, when it was lowered already
+ */
+function learnPush(L, owner, node, lowered) {
+  if (L.paramPushes.has(owner)) return;
+  const v = lowered ?? settle(L, expr(L, node));
+  if (v.t !== "unknown" && !holdsUnknown(v.t)) L.paramPushes.set(owner, widenLiterals(v.t));
+}
+
+/**
  * The receiver of a push or pop: an empty list still waiting for its first push is its binding, read without the
  * pending-read refusal; anything else is lowered as usual.
  * @param {Lowerer} L @param {AST.Expression} obj
@@ -104,7 +115,11 @@ export function pushStatement(L, node) {
   const callee = /** @type {AST.MemberExpression} */ (node.callee);
   const args = /** @type {AST.Expression[]} */ (node.arguments);
   const r = receiver(L, callee.object);
-  if ("recv" in r && !(typeof r.recv.t === "object" && "list" in r.recv.t)) { L.emit({ k: "do", value: expr(L, node), span: spanOf(node) }); return; }
+  if ("recv" in r && !(typeof r.recv.t === "object" && "list" in r.recv.t)) {
+    // A parameter nothing has typed yet (pass one, before a caller hands it a list) still tells its callers what it is pushed.
+    const named = r.recv.k === "local" && args.length === 1 && L.locals.find((l) => l.name === /** @type {any} */ (r.recv).name)?.kind === "param" ? /** @type {any} */ (r.recv).name : null;
+    if (named && r.recv.t === "unknown") learnPush(L, named, args[0]);
+    L.emit({ k: "do", value: expr(L, node), span: spanOf(node) }); return; }
   if (args.length !== 1) { L.error("L015", node, `push takes one value here, not ${args.length}.`, "Push one item per call: xs.push(v);"); return; }
   if ("pending" in r) {
     if (!L.cpu) return;
@@ -119,14 +134,17 @@ export function pushStatement(L, node) {
       return;
     }
     // A string literal's own type is an enum of that one literal, which no other literal joins: the list holds str.
-    const item = typeof v.t === "object" && "enum" in v.t && !v.t.declared ? "str" : v.t;
+    const item = widenLiterals(v.t);
     firstPush(L, r.pending, item);
     L.emit({ k: "push", name: r.pending.name, value: v, span: spanOf(node) });
     return;
   }
   const target = listToChange(L, callee.object, r.recv, node, "a push");
-  if (!target) return;
-  L.emit({ k: "push", name: target.name, value: check(L, args[0], target.t.list, "a push onto this list"), span: spanOf(node) });
+  const owner = r.recv.k === "local" && L.locals.find((l) => l.name === /** @type {any} */ (r.recv).name)?.kind === "param" ? /** @type {any} */ (r.recv).name : null;
+  if (!target) { if (owner) learnPush(L, owner, args[0]); return; }
+  const value = check(L, args[0], target.t.list, "a push onto this list");
+  if (owner) learnPush(L, owner, args[0], value);
+  L.emit({ k: "push", name: target.name, value, span: spanOf(node) });
 }
 
 /**

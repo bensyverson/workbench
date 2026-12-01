@@ -11,7 +11,7 @@ import { HELPER_OWNER } from "./codes.js";
 import { verify } from "../ir/verify.js";
 import { showType, assignable } from "../ir/types.js";
 import { own } from "./numeric.js";
-import { paramNeeds, settlePendingLists } from "./needs.js";
+import { paramNeeds, settlePendingLists, changedLater } from "./needs.js";
 
 export { LOWER_CODES, HELPER_OWNER } from "./codes.js";
 
@@ -41,6 +41,9 @@ export const switches = { verify: false };
  * @property {number | null} arity  The parameters it declares after the slot's own; null when it did not parse.
  * @property {import("./environment.js").NeedSite[]} needs  The CPU tier's needs it records (its callees' included); [] in Bench.
  * @property {true} [cpu]  It was lowered under the CPU tier's rules.
+ * @property {Array<Type | null>} [pushes]  A helper: the first item type it pushes onto the list each parameter holds, null for none; absent when none.
+ * @property {Record<number, Type>} [lists]  The item type each empty list literal got, by the literal's start offset: the next pass reads a list before its first push with it.
+ * @property {boolean[]} [changes]  A helper: whether it changes the list each parameter holds (a push, pop, store, or a hand-off to a helper that does); absent when none.
  */
 
 /**
@@ -94,6 +97,8 @@ export function lowerLambda(environment, src, slot, sigs = noSignatures()) {
   settlePendingLists(L, returns);
   const untyped = environment.checkAllHelpers === true && slot.kind === "helper" && params.some((p) => p.t === "unknown");
   const effects = dedupe(collectEffects(body));
+  const changes = slot.kind === "helper" ? ast.params.slice(decl.params.length).map((p) => p.type === "Identifier" && changedLater(L, p.name, false)) : [];
+  const pushes = slot.kind === "helper" ? ast.params.slice(decl.params.length).map((p) => (p.type === "Identifier" ? L.paramPushes.get(p.name) ?? null : null)) : [];
   /** @type {Kernel | null} */
   const made = L.failed || untyped ? null : {
     ir: "kernel", name: slot.id, slot: slot.kind, space: decl.space,
@@ -111,7 +116,7 @@ export function lowerLambda(environment, src, slot, sigs = noSignatures()) {
   const blocked = L.blockedBy.size > 0;
   const kernel = L.failed || blocked ? null : made;
   const diagnostics = [...subset, ...L.diagnostics].sort((a, b) => a.range[0] - b.range[0]);
-  return { ok: !L.failed && !blocked, kernel, diagnostics, ...(blocked ? { blockedBy: [...L.blockedBy] } : {}), ...(untyped && !L.failed ? { untyped: /** @type {const} */ (true) } : {}), emits: L.emits, calls: L.calls, returns, effects, params: params.map((p) => p.t), arity: Math.max(0, ast.params.length - decl.params.length), needs: L.needs, ...(L.cpu ? { cpu: /** @type {const} */ (true) } : {}) };
+  return { ok: !L.failed && !blocked, kernel, diagnostics, ...(blocked ? { blockedBy: [...L.blockedBy] } : {}), ...(untyped && !L.failed ? { untyped: /** @type {const} */ (true) } : {}), emits: L.emits, calls: L.calls, returns, effects, params: params.map((p) => p.t), arity: Math.max(0, ast.params.length - decl.params.length), needs: L.needs, ...(L.cpu ? { cpu: /** @type {const} */ (true) } : {}), ...(changes.some(Boolean) ? { changes } : {}), ...(pushes.some(Boolean) ? { pushes } : {}), ...(L.listTypes.size ? { lists: Object.fromEntries(L.listTypes) } : {}) };
 }
 
 /**
@@ -321,8 +326,10 @@ function infer(lambdas, results, decls) {
   const sigs = noSignatures(decls);
   /** @type {Record<string, CallSite[]>} */
   const callArgs = {};
-  for (const r of results) {
+  for (const [i, r] of results.entries()) {
     for (const e of r.emits) if (!Object.hasOwn(sigs.events, e.name)) sigs.events[e.name] = e.t;
+    // The item types the empty lists got, for the next pass; a lambda kept only on its own account (not a constant's).
+    for (const [at, t] of Object.entries(r.lists ?? {})) (sigs.lists ??= {})[`${lambdas[i]?.slot?.id}@${at}`] = t;
   }
   // A call site counts only when the code it is in is reached from a runtime lambda, so an unreached helper decides nothing.
   const live = liveCalls(lambdas, results);
@@ -337,7 +344,7 @@ function infer(lambdas, results, decls) {
     const calls = [...new Set(r.calls.map((c) => c.key))];
     const arity = r.arity ?? callArgs[key]?.[0]?.args.length ?? 0;
     const { params, conflicts } = joinCallSites(callArgs[key] ?? [], key, arity);
-    sigs.methods[key] = { arity, params, ...(conflicts.length ? { conflicts } : {}), returns: r.returns, effects: r.effects, ...(calls.length ? { calls } : {}), ...(r.needs.length ? { needs: r.needs } : {}) };
+    sigs.methods[key] = { arity, params, ...(conflicts.length ? { conflicts } : {}), returns: r.returns, effects: r.effects, ...(r.changes ? { changes: r.changes } : {}), ...(r.pushes ? { pushes: r.pushes } : {}), ...(calls.length ? { calls } : {}), ...(r.needs.length ? { needs: r.needs } : {}) };
     // Failed on its own account: one only blocked by a callee is judged by that callee, so a cycle never blocks itself.
     failed[key] = !r.ok && !r.blockedBy;
   });

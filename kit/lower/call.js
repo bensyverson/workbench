@@ -7,7 +7,7 @@ import { query } from "./query.js";
 import { expr, check, mismatch, bad, seq, resolveOn, spanOf, computed } from "./expr.js";
 import { HELPER_OWNER, FROM_CODES, UTF16_CODES } from "./codes.js";
 import { numericCall, settle, asScalar, scalarOf, numericBinding, own } from "./numeric.js";
-import { addNeed, calleeNeeds, benchNote } from "./needs.js";
+import { addNeed, calleeNeeds, benchNote, firstPush } from "./needs.js";
 import { popCall, pushAsValue, isPush } from "./cpu.js";
 import { isTextReceiver, codesCall, fromCodesCall } from "./text.js";
 
@@ -278,6 +278,12 @@ function helperCall(L, node, name, args) {
   // A helper that does not lower reported why at the helper; the caller has no code to call, so it has no kernel,
   // but one mistake is one diagnostic, so it reports nothing more (a call inside its own cycle is the L007 above).
   if (sig?.partial) L.blockedBy.add(name);
+  // An empty list handed to a parameter the helper pushes onto takes its item type from that push.
+  args.forEach((a, i) => {
+    const b = a.type === "Identifier" ? /** @type {any} */ (L.lookup(a.name)) : null;
+    const item = sig?.pushes?.[i];
+    if (L.cpu && b?.pendingList && item) firstPush(L, b, item);
+  });
   const vals = seq(L, args.map((a, i) => () => argument(L, a, i, sig, `argument ${i + 1} of ${name}`)));
   L.calls.push({ key, args: vals.map((v) => v.t), sites: args.map((a) => siteOf(L, a)) });
   // A blocked helper's effects were judged at the helper; judging them again here would report its one mistake twice.

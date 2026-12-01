@@ -12,6 +12,20 @@ export const GROWABLE_MAX = 10_000_000;
 export const growable = (item, readOnly = false) => ({ list: item, max: GROWABLE_MAX, grow: true, ...(readOnly ? {} : { mut: true }) });
 
 /**
+ * `t` with a string literal's type widened to `str`, in a record's fields and an optional at any depth: a name that may
+ * later hold another string (a let, an item of a list the lambda grows) is not the literal it starts with. A list's own
+ * item is the list's to widen (a list nothing changes keeps its literals).
+ * @param {Type} t @returns {Type}
+ */
+export function widenLiterals(t) {
+  if (typeof t !== "object") return t;
+  if ("enum" in t) return t.declared ? t : "str";
+  if ("opt" in t) return { ...t, opt: widenLiterals(t.opt) };
+  if ("struct" in t) return { ...t, struct: Object.fromEntries(Object.entries(t.struct).map(([k, v]) => [k, widenLiterals(v)])) };
+  return t;
+}
+
+/**
  * Whether `t` holds a growable list at any depth (a list's item, a struct's field, an optional, a union).
  * @param {Type} t @returns {boolean}
  */

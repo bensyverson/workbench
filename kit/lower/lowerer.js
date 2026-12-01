@@ -49,6 +49,10 @@ export class Lowerer {
     this.needs = [];
     /** Empty list expressions whose item type is not known yet (needs.js). @type {Set<Expr>} */
     this.pendingLists = new Set();
+    /** The item type each empty list literal of this lambda was given, by the literal's start offset (needs.js: it reaches the next pass). @type {Map<number, Type>} */
+    this.listTypes = new Map();
+    /** A helper's parameters: the first item type pushed onto the list each holds, by name (cpu.js). @type {Map<string, Type>} */
+    this.paramPushes = new Map();
     this.lines = new LineTable(src);
     /** @type {Diagnostic[]} */
     this.diagnostics = [];

@@ -152,6 +152,8 @@ export interface Signatures {
   helpers?: Record<string, HelperDecl>;
   /** The CPU tier: the helpers (`$.name`) a `tier: "cpu"` slot's lambda reaches, which are lowered under its rules. */
   cpu?: string[];
+  /** The CPU tier: the item type each empty list literal was given by a push, keyed `<slot id>@<start offset of the literal>`, so the next pass types a read before that push. */
+  lists?: Record<string, Type>;
 }
 
 /** A need as lowering keeps it: the IR's `Need`, with the line of its span in the lambda and how a message says it. */
@@ -212,6 +214,10 @@ export interface MethodSig {
   conflicts?: SiteConflict[];
   returns: Type;
   effects: Effect[];
+  /** A top-level helper that pushes, pops or stores into the list a parameter holds (or hands it to one that does): true at that parameter, so a caller's list literal handed there is growable. Absent when no parameter. */
+  changes?: boolean[];
+  /** A helper that pushes onto the list a parameter holds: the item type of its first such push, null for a parameter with none. An empty list a caller hands there takes it as its item type. */
+  pushes?: Array<Type | null>;
   /** The methods its body calls, keyed `Owner.name`. */
   calls?: string[];
   /** True when it, or a method it calls, failed to lower, so `effects` may be missing some. */

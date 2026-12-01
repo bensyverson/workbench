@@ -2,7 +2,7 @@
 // cannot stay inside one (a store, a query's loop, a lazy branch holding either)
 // spills into statements ahead of it, in evaluation order.
 
-import { assignable, holdsLength, itemAt, join, namedScalar, showType, strictJoin, vectorOf, growable } from "../ir/types.js";
+import { assignable, holdsGrowable, holdsLength, itemAt, join, namedScalar, showType, strictJoin, vectorOf, growable } from "../ir/types.js";
 import { addNeed, benchNote, pendingRead } from "./needs.js";
 import { didYouMean, HELPER_OWNER, FROM_CODES } from "./codes.js";
 import { call, reachable } from "./call.js";
@@ -110,9 +110,39 @@ export function check(L, node, expected, what, fix = null) {
  * @returns {Expr}
  */
 function capacity(L, e, expected) {
-  if (!L.cpu || !(typeof e.t === "object" && "list" in e.t && e.t.grow) || !(typeof expected === "object" && "list" in expected) || expected.grow || expected.len !== undefined) return e;
+  if (!L.cpu || typeof expected !== "object") return e;
+  if ("struct" in expected && typeof e.t === "object" && "struct" in e.t && e.k !== "struct" && holdsGrowable(e.t)) return capFields(L, e, e.t, expected);
+  if (!(typeof e.t === "object" && "list" in e.t && e.t.grow) || !("list" in expected) || expected.grow || expected.len !== undefined) return e;
   if (!assignable({ list: e.t.list, max: expected.max }, expected)) return e;
   return L.ex({ k: "cap", of: e, t: expected, span: e.span });
+}
+
+/**
+ * A record value (a helper's result, a local) holding a growable list where a record with a bounded one is expected: the
+ * record is rebuilt, field by field, with each such field capped, so the boundary is the same as for an inline literal.
+ * A record that does not then fit is `e` unchanged, and the caller's mismatch stands.
+ * @param {Lowerer} L @param {Expr} e @param {{ struct: Record<string, Type> }} have @param {{ struct: Record<string, Type> }} expected
+ * @returns {Expr}
+ */
+function capFields(L, e, have, expected) {
+  const names = Object.keys(expected.struct);
+  if (names.length !== Object.keys(have.struct).length || !names.every((n) => n in have.struct)) return e;
+  let from = e;
+  if (e.k !== "local") {
+    const name = L.temp(e.t);
+    L.emit({ k: "let", name, t: e.t, value: e, span: e.span });
+    from = L.ex({ k: "local", name, t: e.t, span: e.span });
+  }
+  /** @type {Record<string, Expr>} */
+  const fields = {};
+  /** @type {Record<string, Type>} */
+  const struct = {};
+  for (const n of names) {
+    const f = capacity(L, L.ex({ k: "field", of: from, name: n, t: have.struct[n], span: e.span }), expected.struct[n]);
+    fields[n] = f;
+    struct[n] = f.t;
+  }
+  return assignable({ struct }, expected) ? L.ex({ k: "struct", fields, t: expected, span: e.span }) : e;
 }
 
 /**
@@ -786,7 +816,10 @@ function array(L, node, expected) {
     }
     // The CPU tier: a growable list whose item type comes from where it is expected, else from its first push.
     addNeed(L, "heap", node, "makes a list at run time");
-    const want = typeof expected === "object" && "list" in expected ? expected.list : null;
+    // An earlier pass learned its item type from a push this one reads before (a loop, a helper) (needs.js firstPush).
+    const known = L.sigs.lists?.[`${L.slot.id}@${node.range[0]}`] ?? null;
+    const want = typeof expected === "object" && "list" in expected ? expected.list : known;
+    if (known && want === known) L.listTypes.set(node.range[0], known);
     const made = L.ex({ k: "list", t: growable(want ?? "unknown"), span: spanOf(node) });
     if (!want) L.pendingLists.add(made);
     return made;

@@ -3,7 +3,7 @@
 // Bench always had and a message naming the tier (S101 is kit/parse's; L007 and L012 here; L019 for a call chain into
 // a CPU-only helper; L020 for changing a read-only list).
 
-import { growable, holdsGrowable, showType } from "../ir/types.js";
+import { growable, holdsGrowable, holdsUnknown, showType, widenLiterals } from "../ir/types.js";
 import { HELPER_OWNER } from "./codes.js";
 
 /** @import * as AST from "../parse/ast.js" */
@@ -116,9 +116,10 @@ export function undo(L, at) {
 }
 
 /**
- * Whether the lambda changes the list it binds to `name` (a push, pop or item store on it) or, for a `let`, assigns
- * the name again: then a list literal or copy bound to it is growable and mutable. Shadowing is not told apart, which
- * only ever makes a list growable that need not be.
+ * Whether the lambda changes the list it binds to `name` (a push, pop or item store on it, or handing it whole to a
+ * helper parameter that helper changes: `sigs.methods[…].changes`, learned in an earlier pass) or, for a `let`,
+ * assigns the name again: then a list literal or copy bound to it is growable and mutable. Shadowing is not told
+ * apart, which only ever makes a list growable that need not be.
  * @param {Lowerer} L @param {string} name @param {boolean} rebinds  a `let`, which a later `name = …` changes
  */
 export function changedLater(L, name, rebinds) {
@@ -131,6 +132,10 @@ export function changedLater(L, name, rebinds) {
     if (x.type === "CallExpression" && x.callee.type === "MemberExpression" && !x.callee.computed && named(x.callee.object) && ["push", "pop"].includes(x.callee.property.name)) return true;
     if ((x.type === "AssignmentExpression" || x.type === "UpdateExpression") && (x.left ?? x.argument)?.type === "MemberExpression" && (x.left ?? x.argument).computed && named((x.left ?? x.argument).object)) return true;
     if (rebinds && x.type === "AssignmentExpression" && named(x.left)) return true;
+    if (x.type === "CallExpression" && x.callee.type === "Identifier") {
+      const changes = L.sigs.methods[`${HELPER_OWNER}.${x.callee.name}`]?.changes;
+      if (changes && x.arguments.some((/** @type {any} */ a, /** @type {number} */ i) => changes[i] && named(a))) return true;
+    }
     return Object.entries(x).some(([k, v]) => k !== "loc" && k !== "range" && scan(v));
   };
   return scan(L.ast.body);
@@ -145,7 +150,7 @@ export function makeGrowable(L, v, node) {
   if (v.k !== "array" && v.k !== "concat") return;
   // A list the lambda grows takes any string, as a let does (stmt.js): numbers have no literal types, strings do.
   const item = v.t.list;
-  v.t = growable(typeof item === "object" && "enum" in item ? "str" : item);
+  v.t = growable(typeof item === "object" && "enum" in item ? "str" : widenLiterals(item));
   addNeed(L, "heap", node, "changes a list it makes");
 }
 
@@ -196,6 +201,7 @@ export function firstPush(L, b, item) {
   const local = L.locals.find((l) => l.name === b.name);
   if (local) local.t = t;
   L.pendingLists.delete(list);
+  if (list.span && !holdsUnknown(item)) L.listTypes.set(list.span[0], item);
   return t;
 }
 

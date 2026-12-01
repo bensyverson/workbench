@@ -1,7 +1,7 @@
 // Lowering statements: declarations, ifs (with narrowing), bounded for loops,
 // returns, and expressions evaluated for their effects.
 
-import { assignable, exactLimit, join } from "../ir/types.js";
+import { assignable, exactLimit, join, widenLiterals } from "../ir/types.js";
 import { expr, exprMaybeEmpty, keptEmpty, test, facts, check, describe } from "./expr.js";
 import { assign, update } from "./assign.js";
 import { bindPattern, patternNames } from "./pattern.js";
@@ -102,8 +102,8 @@ function declaration(L, node) {
     if (L.cpu && d.id.type === "Identifier" && changedLater(L, d.id.name, kind === "let")) makeGrowable(L, v, d.init);
     const copies = d.init.type === "Identifier" && L.presumed.has(L.lookup(d.init.name)?.name ?? "");
     if (d.id.type === "Identifier") {
-      // A let may later hold any string, so its type is not the literal it starts with.
-      const t = kind === "let" && typeof v.t === "object" && "enum" in v.t ? "str" : v.t;
+      // A let may later hold any string, so its type is not the literal it starts with, nor are its record fields'.
+      const t = kind === "let" ? (typeof v.t === "object" && "enum" in v.t ? "str" : widenLiterals(v.t)) : v.t;
       const name = L.declare(d.id.name, t, kind);
       const made = L.emit({ k: "let", name, t, value: v, span: spanOf(d) });
       if (L.pendingLists.has(v)) pendingList(L, d.id.name, made, v);

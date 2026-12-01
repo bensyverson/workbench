@@ -6,6 +6,15 @@ import { lowerLayout } from "../../define/test/page-layout.js";
 
 const errors = (/** @type {any} */ low) => low.diagnostics.filter((/** @type {any} */ d) => d.severity === "error").map((/** @type {any} */ d) => `${d.code} ${d.message}`);
 
+test("a record field's first string literal does not type the field, in a grown list literal or a let that is assigned again", () => {
+  const list = lowerLayout({ breaks: "(items, width, tol) => { const nodes = [{ name: \"\", k: 1 }]; nodes.push({ name: \"a\" + width, k: 2 }); return [nodes.length]; }" });
+  assert.deepEqual(errors(list), []);
+  const first = lowerLayout({ breaks: "(items, width, tol) => { const nodes = []; nodes.push({ name: \"\", k: 1 }); nodes.push({ name: \"a\" + width, k: 2 }); return [nodes.length]; }" });
+  assert.deepEqual(errors(first), []);
+  const bound = lowerLayout({ breaks: "(items, width, tol) => { let r = { name: \"\", k: 1 }; r = { name: \"a\" + width, k: 2 }; return [r.k]; }" });
+  assert.deepEqual(errors(bound), []);
+});
+
 test("a string list literal the lambda grows takes any string", () => {
   const grown = lowerLayout({ breaks: "(items, width, tol) => { const names = [\"\"]; names.push(\"a\" + width); let t = [\"x\"]; t.push(\"y\"); return [names.length + t.length]; }" });
   assert.deepEqual(errors(grown), []);

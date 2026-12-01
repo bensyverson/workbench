@@ -4,7 +4,7 @@
 // It reads the Kernel alone: no environment, no dialect. Rules are tables keyed by
 // node kind (`EXPR`, `STMT`) and operator (`OPS`), so new kinds add entries.
 
-import { assignable, join, sameType, strictJoin, itemAt, optional, showType, holdsLength, holdsGrowable, growable } from "./types.js";
+import { assignable, join, sameType, strictJoin, itemAt, optional, showType, holdsLength, holdsGrowable, growable, widenLiterals } from "./types.js";
 import { formatJSON, jsonDifference } from "./json.js";
 import { shapeProblems } from "./verify-shape.js";
 import { typeProblem, OPS, EFFECT_VERBS, ownerOf, storeFits, unbounded, countsTo, isSampler, RUN_TIME } from "./verify-rules.js";
@@ -444,7 +444,7 @@ const EXPR = /** @type {{ [K in Expr["k"]]: (x: { c: Checker, e: Extract<Expr, {
     if (item === null) item = declaredItem(e.t, e.items.map((a) => a.t));
     if (n === 0 || item === null) { bad(n === 0 ? "An array literal has at least one item." : "An array literal's items share one type."); return; }
     // The CPU tier: a literal the lambda changes is growable and mutable, and its string literals are `str` (any string may be pushed).
-    const grown = typeof item === "object" && "enum" in item ? "str" : item;
+    const grown = typeof item === "object" && "enum" in item ? "str" : widenLiterals(item);
     if (c.cpu && (sameType(e.t, growable(item)) || sameType(e.t, growable(grown)))) { c.use("heap", "A list literal that changes", path, e.span); return; }
     if (!(typeof e.t === "object" && "list" in e.t) || !sameType(e.t, { list: item, max: n, len: n })) bad(`An array of ${n} ${showSafe(item)} is ${showSafe({ list: item, max: n, len: n })} with len ${n}, not ${showSafe(e.t)}.`);
   },
@@ -510,7 +510,7 @@ const STMT = /** @type {{ [K in Stmt["k"]]: (x: { c: Checker, s: Extract<Stmt, {
     if (s.value) ex(s.value, "value");
     c.type(s.t, `${path}.t`, s.span);
     // A let has its value's type, except that a `let` local may later hold any string, so a string literal's enum widens to str.
-    const widens = s.t === "str" && typeof s.value?.t === "object" && "enum" in s.value.t && c.declared.get(s.name)?.kind === "let";
+    const widens = c.declared.get(s.name)?.kind === "let" && s.value !== null && ((s.t === "str" && typeof s.value.t === "object" && "enum" in s.value.t) || sameType(widenLiterals(s.value.t), s.t));
     if (s.value && !sameType(s.value.t, s.t) && !widens) c.report("V002", `'${s.name}' is ${showSafe(s.t)}, but its value is ${showSafe(s.value.t)}.`, path, s.span);
     c.bind(s.name, s.t, path, s.span);
   },
