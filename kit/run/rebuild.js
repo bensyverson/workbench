@@ -33,12 +33,14 @@ import { memberData, unbacked, unbackedProblem } from "./members.js";
  * @param {import("../workbench/clock.js").ClockSource} deps.clockSource
  * @param {ReturnType<typeof import("./replan.js").createPlanner>} deps.planner
  * @param {ReturnType<typeof import("./delivery.js").createDelivery>} deps.delivery
+ * @param {ReturnType<typeof import("./held.js").createHeld>} deps.held  gives a restarted part its state Controls' last records
+ * @param {import("./log.js").Entry[]} deps.inputs  the log
  * @param {ReturnType<typeof import("./param-wires.js").createParamFeed>} deps.params
  * @param {(d: Omit<import("./codes.js").RunDiagnostic, "severity"> & { severity?: "error" | "warning" }) => void} deps.report
  * @param {(p: Part, s: any, values: Record<string, unknown>) => void} deps.commitState
  * @param {boolean} deps.dev @param {boolean} [deps.alone]  the composed record is an example run alone
  */
-export function createRebuild({ s, at, wires, wireTo, fed, builds, namedPort, clockSource, planner, delivery, params, report, commitState, dev, alone }) {
+export function createRebuild({ s, at, wires, wireTo, fed, builds, namedPort, clockSource, planner, delivery, held, inputs, params, report, commitState, dev, alone }) {
   /**
    * Why a rebuild to `compiled` cannot keep the composition's wires: a wire on a member the new record lacks (S111), or
    * a new required member of an input family that no wire feeds (S113). The workbench check refuses the same. In an
@@ -140,6 +142,8 @@ export function createRebuild({ s, at, wires, wireTo, fed, builds, namedPort, cl
     }
     s.revision++;
     commitState(p, t.init.state, defaults(p));
+    // init reset what the part took from its Controls: each one's last record comes back, as a live record would
+    held.redeliver(p, inputs[input].T, input);
     return null;
   }
 

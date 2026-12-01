@@ -137,10 +137,13 @@ test("G160: a report missing a section", async () => {
   assert.match(v?.message ?? "", /Kit gaps/);
 });
 
-test("KG02, not a violation: a word kept in state only is lost by a Grip's rebuild", async () => {
+// Changed 2026-12-01 (leaf REPtl4): the run now sends a rebuilt part its state Controls' last records again (kit/run/held.js),
+// so a word kept in state only survives a Grip's write-back and KG02 is no longer listed; it stays in the checker as a
+// regression detector, and this case is its guard.
+test("KG02 retired: a word kept in state only survives a Grip's rebuild", async () => {
   const { codes, gaps } = await run({
     [ui]: [[', to: "arg.sans.word:0"', ""]],
   });
   assert.deepEqual(codes, []);
-  assert.deepEqual(gaps, ["KG02"]);
+  assert.deepEqual(gaps, []);
 });

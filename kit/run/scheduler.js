@@ -11,7 +11,7 @@
 import { q, cmp, sub, toNumber, qText } from "../define/rational.js";
 import { PAGE, pageRuntimeFor } from "../workbench/page.js";
 import { queueProblems, catchUpOf } from "../workbench/queues.js";
-import { parseSeam, fillDefaults } from "../seam/index.js";
+import { parseSeam } from "../seam/index.js";
 import { partKey, canonical, stateHash, paramTrigger, packageTrigger, glueTrigger } from "../build/index.js";
 import { compilePart } from "./compile.js";
 import { RunError } from "./codes.js";
@@ -30,6 +30,7 @@ import { clockSourceOf, tickProblem, takesFrames } from "./clock.js";
 import { CLOCK_DEFAULT } from "../workbench/clock.js";
 import { createNextInstant } from "./next-instant.js";
 import { createRebuild } from "./rebuild.js";
+import { createHeld, controlRecord } from "./held.js";
 import { createParamJudge } from "./param-judge.js";
 import { createInputLog } from "./input-log.js";
 import { createCheckpoints } from "./checkpoints.js";
@@ -214,7 +215,8 @@ export function createRun(composed, options) {
    */
   const commitState = (p, state, values) => { p.state = state; p.hash = stateHash(state); p.lastInputs = values; p.lastParams = p.params; };
 
-  const { trialBuild, rebuild } = createRebuild({ s, at, wires, wireTo, fed, builds, namedPort, clockSource, planner, delivery, params, report, commitState, dev, alone: composed.alone });
+  const held = createHeld({ inputs, wires, hasPage, pageControls, controlSeams, delivery });
+  const { trialBuild, rebuild } = createRebuild({ s, at, wires, wireTo, fed, builds, namedPort, clockSource, planner, delivery, held, inputs, params, report, commitState, dev, alone: composed.alone });
   const judge = createParamJudge({ s, parts, byName, inputs, frames, options, nextInstant, trialBuild, params });
   const log = createInputLog({ s, at, parts, byName, inputs, fed, hasPage, pageControls, controlSeams, clockSource, frameLog, judge, scan });
   const { insert } = log;
@@ -246,10 +248,8 @@ export function createRun(composed, options) {
     // a page input is the page part's Event: one record on each wire from that control, at the input's stamp, so
     // every press and release reaches its consumers in log order (Ben, 2026-11-26; ada0afe kept only the latest)
     if (e.kind === "control" && e.part === PAGE && hasPage) {
-      // a record Control's seam is an input's own, defaults and all: the log holds what was sent, and it is filled here
-      const name = /** @type {string} */ (e.name);
-      const value = pageControls[name]?.kind === "record" ? fillDefaults(controlSeams.get(name).of, e.value) : e.value;
-      for (const w of wires) if (w.from.part === PAGE && w.from.port === name) delivery.deliver(w, [value], e.T);
+      const value = controlRecord(e, pageControls, controlSeams);
+      for (const w of wires) if (w.from.part === PAGE && w.from.port === e.name) delivery.deliver(w, [value], e.T);
       return;
     }
     // insert refused an input naming no part (N009)
