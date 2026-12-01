@@ -31,6 +31,16 @@ export const readText = (path) => (isFile(path) ? readFileSync(path, "utf8") : n
  */
 
 /**
+ * The part that holds the leg's Program: the first with params, since a workbench with a Control on an Event input has
+ * a generated page part ahead of it, whose record is only its name. Else the first part.
+ * @param {{ composed?: any }} loaded @returns {any}
+ */
+export const programPart = (loaded) => {
+  const parts = loaded.composed?.parts ?? [];
+  return parts.find((/** @type {any} */ p) => p?.record?.params) ?? parts[0];
+};
+
+/**
  * The loaded package, and a way to build its examples and edit them as a Control's release does.
  * @param {string} dir @param {string} label the package folder's name
  */
@@ -44,9 +54,10 @@ export async function openPackage(dir, label) {
   const cache = new Map();
   /** @param {Loaded} loaded @param {string} path @returns {Example} */
   const exampleOf = (loaded, path) => {
-    const record = loaded.composed?.parts?.[0]?.record ?? null;
+    const part = programPart(loaded);
+    const record = part?.record ?? null;
     const errors = loaded.diagnostics.filter((d) => d.severity === "error").map((d) => `${d.code} ${d.message}`);
-    return { path, loaded, record, text: loaded.source, part: loaded.composed?.parts?.[0]?.name ?? "", errors };
+    return { path, loaded, record, text: loaded.source, part: part?.name ?? "", errors };
   };
   /** @param {string} path */
   const example = (path) => {

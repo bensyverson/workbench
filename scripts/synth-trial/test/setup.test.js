@@ -89,3 +89,13 @@ test("run.sh refuses a relative folder, an existing one and one inside the repos
   const printed = execFileSync(run, [out], { env: { ...process.env, SYNTH_SETUP_ONLY: "1" }, encoding: "utf8" }).trim();
   assert.ok(printed.endsWith("made") && existsSync(join(out, "task.md")) && !existsSync(join(out, "transcript.jsonl")));
 });
+
+test("programPart skips the generated page part a Control on an Event input puts first", async () => {
+  const { programPart } = await import("../checker/load.js");
+  const page = { name: "page", record: { name: "page" } };
+  const synth = { name: "synth", record: { name: "synth", params: { sampleRate: { value: 44100 } } } };
+  assert.equal(programPart({ composed: { parts: [page, synth] } }), synth);
+  assert.equal(programPart({ composed: { parts: [synth] } }), synth);
+  assert.equal(programPart({ composed: { parts: [page] } }), page);
+  assert.equal(programPart({}), undefined);
+});
