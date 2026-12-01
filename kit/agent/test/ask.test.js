@@ -195,6 +195,23 @@ test("Stop before the guide has come sends nothing", async () => {
   assert.equal(requests.state.request?.notice, null);
 });
 
+test("Stop ends a request whose guide never comes, and the next one can be asked", async () => {
+  const s = answered();
+  const b = await opened();
+  let hang = true;
+  const requests = createRequests({ core: b.core, env: ENV, sample: s.sample, readme: () => (hang ? new Promise(() => {}) : Promise.resolve(README)), onChange: () => {} });
+  requests.ask("x");
+  requests.stop();
+  await settle();
+  assert.equal(requests.state.request?.phase, "stopped");
+  assert.equal(requests.state.canAsk, true);
+  assert.equal(s.calls.length, 0);
+  hang = false;
+  await requests.ask("again");
+  assert.equal(requests.state.request?.phase, "done");
+  assert.equal(s.calls.length, 1);
+});
+
 test("a guide that cannot be fetched, and a prompt over the cap, are said and nothing is sent", async () => {
   const s = answered();
   const b = await opened();
@@ -227,6 +244,26 @@ test("every SampleErrorCode is mapped, and an unknown one is an upstream_error",
   for (const [act, codes] of Object.entries(CODES)) for (const code of codes) assert.equal(failureOf({ code, message: "m" }).act, act, code);
   for (const odd of [{ code: "new_code" }, new Error("thrown"), null, "text"]) {
     assert.deepEqual(failureOf(odd), failureOf({ code: "upstream_error" }));
+  }
+});
+
+// the change must not be left with no word of it and no Undo in reach
+test("a code that hides the feature after a change keeps that request, its undo and a notice, and asks no more", async () => {
+  for (const code of CODES.hide) {
+    const s = scripted(async ({ evaluate }) => { await evaluate(EDIT); throw { code, message: "no" }; });
+    const { b, requests, req } = await on(s);
+    await requests.ask("reach 7");
+    assert.deepEqual([requests.state.shown, requests.state.gone, requests.state.canAsk], [true, true, false], code);
+    assert.deepEqual([req().phase, req().canUndo], ["failed", true], code);
+    assert.match(String(req().notice), /Claude is no longer available here\..*changed the text/, code);
+    await requests.ask("again");
+    assert.equal(s.calls.length, 1, code);
+    await requests.undo();
+    assert.equal(b.core.text, b.text, code);
+    assert.deepEqual([requests.state.shown, requests.state.canAsk, req().undone], [true, false, true], code);
+    b.core.add(await sources("views"));
+    await b.core.open();
+    assert.deepEqual([requests.state.shown, requests.state.request], [false, null], code);
   }
 });
 

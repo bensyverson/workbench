@@ -59,15 +59,17 @@ export function createAskPanel({ parent, core, env, sample, readme }) {
   const box = h("textarea", {
     class: "ask-box", rows: 2, "aria-label": "your request", placeholder: "Ask Claude to change this workbench",
     onkeydown: (/** @type {KeyboardEvent} */ e) => {
-      if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+      // 229: Safari's Enter that ends a composition says isComposing false
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
       e.preventDefault();
-      requests.ask(box.value);
+      if (!e.repeat) requests.ask(box.value);
     },
   });
   const go = h("button", { class: "ask-go btn", type: "button", onclick: () => { requests.ask(box.value); } }, "Ask");
   const stop = h("button", { class: "ask-stop btn", type: "button", onclick: () => requests.stop() }, "Stop");
   const thinking = h("span", { class: "ask-state dim", role: "status" }, "Thinking…");
-  const root = h("section", { class: "ask", "aria-label": "Ask Claude", "data-own-keys": "" }, log, h("div", { class: "ask-form" }, box, go, stop, thinking));
+  const form = h("div", { class: "ask-form" }, box, go, stop, thinking);
+  const root = h("section", { class: "ask", "aria-label": "Ask Claude", "data-own-keys": "" }, log, form);
 
   /** What of the request is drawn: which one, how many of its steps, and whether its end has been seen. */
   const drawn = { id: 0, steps: 0, ended: false };
@@ -105,9 +107,10 @@ export function createAskPanel({ parent, core, env, sample, readme }) {
 
   const room = () => document.documentElement.style.setProperty(ROOM, `${root.hidden ? 0 : root.offsetHeight}px`);
   function draw() {
-    const { shown, canAsk, request } = requests.state;
+    const { shown, gone, canAsk, request } = requests.state;
     const running = request?.phase === "running";
     root.hidden = !shown;
+    form.hidden = gone;
     drawLog(request);
     go.disabled = !canAsk;
     stop.hidden = !running;

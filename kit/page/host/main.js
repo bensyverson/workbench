@@ -18,7 +18,7 @@ import { createViewStage } from "./view-stage.js";
 import { createToolViews } from "./tool-views.js";
 import { placeLayout, showNothing, fillParams, fillControls } from "./run-panels.js";
 import { statusText } from "./status-time.js";
-import { forRun } from "./key-route.js";
+import { forRun, runsDefault } from "./key-route.js";
 import { mountAsk } from "./ask-panel.js";
 
 const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
@@ -296,7 +296,7 @@ export function start({ importModule, search = location.search, claude }) {
   $("scrub").oninput = (/** @type {any} */ e) => { const s = core.run; if (!s) return; s.scrub(Number(e.target.value)); refreshParams(s); };
   /** @param {KeyboardEvent} e */
   const onKey = (e) => {
-    if (forRun(e) && core.run?.key(e)) e.preventDefault();
+    if (forRun(e) && core.run?.key(e) && runsDefault(e)) e.preventDefault();
   };
   addEventListener("keydown", onKey);
   addEventListener("keyup", onKey);

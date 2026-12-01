@@ -10,14 +10,15 @@ import { createRequests } from "./kit/agent/index.js";
 // sample: what claude.use("sample") resolved, only where its limits() reports tools
 const requests = createRequests({ core, env, sample, readme, onChange });   // readme: async, kit/workbench/README.md's text
 requests.ask("<what the person wants>");                                   // resolves when the request has ended
-const { shown, canAsk, request } = requests.state;                         // what a page draws, after each onChange
+const { shown, gone, canAsk, request } = requests.state;                   // what a page draws, after each onChange
 requests.stop();
 await requests.undo();
 ```
 
 | `state` | |
 |---|---|
-| `shown` | a workbench file is open (not a preset) and no error has hidden the feature |
+| `shown` | a workbench file is open (not a preset), and either no error has hidden the feature or the request in front changed the text |
+| `gone` | an error hid the feature, for good: a page offers no box and no Ask |
 | `canAsk` | shown, nothing loading, and no request or undo running |
 | `request` | the latest one, or null: `{ id, words, phase, steps, answer, truncated, notice, applied, canUndo, undoing, undone, undoWhy }`; `phase` is `running`, `done`, `stopped` or `failed`, `steps` are the eval tool's |
 
@@ -80,7 +81,7 @@ The prompt says what each function does; `test/prompt.test.js` holds it to namin
 - Nothing is written once the call is over (returned, timed out), the request aborted, or another workbench opened or being opened. Core asks again once its own build is done (`apply`'s `may`). A write the code did not await is done before the call returns.
 - A text whose build never ends does not outlast its call: a stop or the timeout answers, and later writes do not wait for it.
 - A request ends only once its eval calls have: its signal is aborted, so nothing more is written, and a write still being made is counted, so Undo covers it.
-- A code that hides the feature drops the request, its Undo too, even when it had changed the text (`not_granted` can arrive between rounds). The editor's Undo still holds each step.
+- A code that hides the feature drops a request that changed nothing. One that had changed the text (`not_granted` can arrive between rounds) stays, with its Undo and a `notice` that Claude is no longer available here and the text was changed, until another workbench is opened; nothing more can be asked.
 - A result is at most `MAX_RESULT_BYTES` (16 KiB as a JSON string); a longer one is cut, with advice.
 
 ## Running the code

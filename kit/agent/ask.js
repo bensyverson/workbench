@@ -50,6 +50,8 @@ const NOTICES = /** @type {Readonly<Record<string, string>>} */ ({
   upstream_error: "The connection to Claude failed, so the answer may be unfinished. Try again.",
 });
 const USAGE_LIMIT = "You have reached your Claude usage limit. Try again after it resets.";
+/** Said when the feature is taken away from a request that had changed the text. */
+const GONE = "Claude is no longer available here. This request had changed the text.";
 
 /**
  * A rejected `sample`, as the page treats it. Anything that is no error of the contract's is an `upstream_error`.
@@ -87,7 +89,11 @@ const messageOf = (e) => (e instanceof Error ? e.message : String(/** @type {{ m
  * @property {string | null} undoWhy  why the last undo was refused
  */
 
-/** `shown`: whether there is to be a box at all. @typedef {{ shown: boolean, canAsk: boolean, request: (Request & { canUndo: boolean }) | null }} RequestsState */
+/**
+ * `shown`: whether there is to be a panel at all. `gone`: the feature was taken away, so there is nothing to ask with;
+ * the panel is then shown only for a request that changed the text.
+ * @typedef {{ shown: boolean, gone: boolean, canAsk: boolean, request: (Request & { canUndo: boolean }) | null }} RequestsState
+ */
 
 /** @typedef {(input: string, options: { tools: ReturnType<typeof createEvalTool>["tool"][], signal: AbortSignal, onText: (update: { text: string }) => void }) => Promise<{ text: string, truncated: boolean }>} Sample */
 
@@ -128,11 +134,14 @@ export function createRequests({ core, env, sample, readme, onChange = () => {},
 
   /** @returns {RequestsState} */
   function state() {
-    const shown = !hidden && fileOpen();
+    // what the request changed is not left without its word and its Undo
+    const kept = !hidden || (current?.request.applied ?? 0) > 0;
+    const shown = kept && fileOpen();
     return {
       shown,
-      canAsk: shown && core.status !== "loading" && !busy(),
-      request: current && !hidden ? { ...current.request, steps: [...current.request.steps], canUndo: canUndo(current.request) } : null,
+      gone: hidden,
+      canAsk: shown && !hidden && core.status !== "loading" && !busy(),
+      request: current && kept ? { ...current.request, steps: [...current.request.steps], canUndo: canUndo(current.request) } : null,
     };
   }
 
@@ -163,9 +172,11 @@ export function createRequests({ core, env, sample, readme, onChange = () => {},
     /** @type {ReturnType<typeof createEvalTool>["tool"]} */
     let tool;
     try {
-      const guide = await readme();
-      if (!live() || signal.aborted) return end({ phase: "stopped" });
-      prompt = requestPrompt(core, { readme: guide, request: asked });
+      // a fetch that never ends does not outlast Stop
+      const aborted = new Promise((resolve) => { if (signal.aborted) resolve(null); else signal.addEventListener("abort", () => resolve(null), { once: true }); });
+      const guide = await Promise.race([readme(), aborted]);
+      if (!live() || guide === null || signal.aborted) return end({ phase: "stopped" });
+      prompt = requestPrompt(core, { readme: /** @type {string} */ (guide), request: asked });
       const made = createEvalTool({
         core, env, signal,
         onStep: (step) => {
@@ -189,6 +200,7 @@ export function createRequests({ core, env, sample, readme, onChange = () => {},
 
     /** @type {Partial<Request>} */
     let outcome = {};
+    let takenAway = false;
     try {
       const result = await sample(prompt, {
         tools: [tool],
@@ -198,13 +210,19 @@ export function createRequests({ core, env, sample, readme, onChange = () => {},
       outcome = { phase: "done", answer: result.text, truncated: result.truncated };
     } catch (e) {
       const failure = failureOf(e);
-      if (failure.act === "hide" && live()) hidden = true;
+      takenAway = failure.act === "hide" && live();
       if (failure.act === "bug") log(`sample: ${failure.code}: ${messageOf(e)}`);
       outcome = { phase: failure.act === "silent" ? "stopped" : "failed", answer: failure.text, notice: failure.notice };
     }
     // nothing writes once the call is over, and a write still being made is counted before the request is said to be
     controller.abort();
     await Promise.allSettled(running);
+    // only now is every write counted. Said at once, since another workbench may have dropped this request meanwhile
+    if (takenAway) {
+      hidden = true;
+      if (request.applied) outcome.notice = GONE;
+      changed();
+    }
     end(outcome);
   }
 

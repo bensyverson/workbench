@@ -11,12 +11,21 @@ const FIELDS = Object.freeze(["INPUT", "SELECT", "TEXTAREA"]);
 const OWN_KEYS = "[data-own-keys]";
 
 /**
- * Whether a key event goes to the run. A key pressed inside an element marked `data-own-keys` does not. A key that moves the scrubber, pressed on it, is the scrubber's: sent on, it
- * would be a new input, which discards the history being looked at. Every other key goes on, since the scrubber keeps
- * the focus after a drag. A key let go there still reaches the run: one pressed before the focus moved would otherwise
- * stay held. @param {{ type: string, code: string, target: any }} e
+ * Whether the run may prevent the default of a key it took: only where the press would have been its own. A checkbox or
+ * a button acts when Space is let go, which must not be lost to a release the run is only told of.
+ * @param {{ code: string, target: any }} e
+ */
+export const runsDefault = ({ code, target }) => forRun({ type: "keydown", code, target });
+
+/**
+ * Whether a key event goes to the run. A key let go always does, wherever the focus is: one pressed before the focus
+ * moved would otherwise stay held. A key pressed does not inside an element marked `data-own-keys`, nor in a field
+ * other than a slider. A key that moves the scrubber, pressed on it, is the scrubber's: sent on, it would be a new
+ * input, which discards the history being looked at. Every other key goes on, since the scrubber keeps the focus after
+ * a drag. @param {{ type: string, code: string, target: any }} e
  */
 export function forRun({ type, code, target }) {
-  if (type === "keydown" && (target.closest?.(OWN_KEYS) || (target.id === SCRUBBER && SLIDER_KEYS.includes(code)))) return false;
+  if (type === "keyup") return true;
+  if (target.closest?.(OWN_KEYS) || (target.id === SCRUBBER && SLIDER_KEYS.includes(code))) return false;
   return !FIELDS.includes(target.tagName) || target.getAttribute("type") === "range";
 }

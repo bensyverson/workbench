@@ -117,12 +117,30 @@ test("Enter asks; Shift+Enter and a composing Enter are the box's", async () => 
   box.value = "x";
   assert.equal(press("Enter", { shiftKey: true }), false);
   assert.equal(press("Enter", { isComposing: true }), false);
+  // Safari's Enter that ends a composition comes after it, with isComposing false
+  assert.equal(press("Enter", { isComposing: false, keyCode: 229 }), false);
   assert.equal(press("a"), false);
   await settle();
   assert.equal(m.calls.length, 0);
   assert.equal(press("Enter"), true);
   await settle();
   assert.equal(m.calls.length, 1);
+});
+
+// a refused request keeps the words, so an Enter still held down would send them again and again
+test("an Enter that repeats because it is held asks nothing", async () => {
+  const { m, box, press } = await panel();
+  box.value = "x";
+  assert.equal(press("Enter"), true);
+  await settle();
+  m.calls[0].reject({ code: "rate_limited", message: "dev" });
+  await settle();
+  assert.equal(press("Enter", { repeat: true }), true, "and puts no newline in the box");
+  await settle();
+  assert.equal(m.calls.length, 1);
+  press("Enter");
+  await settle();
+  assert.equal(m.calls.length, 2, "a new press asks");
 });
 
 test("the Ask button asks, and Stop stops and says nothing", async () => {
@@ -216,6 +234,24 @@ test("an error the person is told of shows its words", async () => {
   assert.equal(el("ask-note").hidden, false);
   assert.match(el("ask-note").textContent, /Try again later/);
   assert.equal(el("ask-answer").textContent, "Partly");
+});
+
+test("a code that hides the feature after a change leaves the log and its Undo, and no box or Ask", async () => {
+  const { b, m, root, el, type } = await panel();
+  await type("reach 7");
+  assert.equal(el("ask-form").hidden, false);
+  await m.calls[0].evaluate(EDIT);
+  m.calls[0].reject({ code: "not_granted", message: "dev" });
+  await settle();
+  assert.equal(root.hidden, false);
+  assert.equal(el("ask-form").hidden, true);
+  assert.match(el("ask-note").textContent, /no longer available/);
+  assert.equal(el("ask-undo").hidden, false);
+  el("ask-undo-button").onclick();
+  await settle(300);
+  assert.equal(b.core.text, b.text);
+  assert.equal(root.hidden, false);
+  assert.match(shownText(el("ask-undo")), /Undone/);
 });
 
 test("a code that hides the feature takes the box away", async () => {
