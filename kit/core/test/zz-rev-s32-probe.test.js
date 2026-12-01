@@ -29,7 +29,7 @@ async function opened(make = createSession) {
   return core;
 }
 
-test("an edit in place that the run cannot rebuild by is not answered ok over the old record", { todo: "" }, async () => {
+test("an edit in place that the run cannot rebuild by is not answered ok over the old record", { todo: "MQWuh4" }, async () => {
   const core = await opened();
   const text = GOOD.replace('"speed", { value: 30', '"speed", { value: 75');
   assert.notEqual(text, GOOD);
@@ -39,7 +39,7 @@ test("an edit in place that the run cannot rebuild by is not answered ok over th
   assert.ok(r.ok ? run.textInForce() : core.text === GOOD, JSON.stringify({ ok: r.ok, textInForce: run.textInForce(), listed: core.diagnostics() }));
 });
 
-test("a listener that throws after the new run is in front does not leave the old text over it", { todo: "" }, async () => {
+test("a listener that throws after the new run is in front does not leave the old text over it", { todo: "99Lc9C" }, async () => {
   const core = await opened();
   let on = true;
   core.subscribe((change) => { if (on && change === "diagnostics") { on = false; throw new Error("listener"); } });
@@ -50,7 +50,7 @@ test("a listener that throws after the new run is in front does not leave the ol
   assert.equal(core.text, core.loaded?.source);
 });
 
-test("an undo whose install throws leaves the history where it was", { todo: "" }, async () => {
+test("an undo whose install throws leaves the history where it was", { todo: "mWqTeq" }, async () => {
   let fail = false;
   const core = await opened((loaded, options) => {
     const session = createSession(loaded, options);
