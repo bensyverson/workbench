@@ -191,4 +191,4 @@ L003 '+' takes two vec2s, not a vec2 and f32.
 
 ## Authors and license
 
-Ben Syverson. License: not yet chosen.
+Ben Syverson. License: [MIT](LICENSE). The vendored parser in `kit/vendor/acorn` keeps its own MIT license.

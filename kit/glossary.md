@@ -17,7 +17,7 @@ The kit's terms, as ruled on 2026-11-23 ([nomenclature decision](../project/2026
 - **Dream Code**: example Programs written in a Domain Language before it exists (phase 1 of the workflow). It is the input from which a Language Definition is designed. Once the definition exists, Dream Code becomes the first Programs and tests.
 - **Language Definition**: the artifact that defines one Domain Language, written with the Definition API. It contains:
   - **Dialect**: what the language means: types, Iteration Spaces, intrinsics (with how each target spells them), forbidden calls, targets and domain checks. The DMG Dialect is `kit/dialects/dmg/`.
-  - **Grammar**: the constructs (`Game`, `component`, `fragment`) and their slots, each slot a declaration, a Build-time Lambda or a Runtime Lambda. "Grammar" never means a whole Domain Language.
+  - **Grammar**: the constructs (`Game`, `component`) and their slots, each slot a declaration, a Build-time Lambda or a Runtime Lambda. "Grammar" never means a whole Domain Language.
   - **Library** (`lib/`): intrinsics written in the Runtime Subset itself, so they reach every backend.
 - **Workbench**: a Language Definition plus a Workbench Declaration, a Skin, a Book and Programs, running as one page.
 - **Workbench Declaration**: the `Workbench(…)` file. It declares what the tool does (views by role, commands, the lab scope), not how it looks.

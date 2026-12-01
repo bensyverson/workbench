@@ -1,6 +1,7 @@
 {
   "name": "workbench-kit",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "A kit for building domain-language workbenches that run in the browser.",
   "bin": {
