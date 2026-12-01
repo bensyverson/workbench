@@ -6,6 +6,8 @@
 
 ## Method
 
+> **Later, 2026-12-01:** these legs tried an `apply` tool. The prompt now describes one `eval` tool ([kit/agent](../kit/agent/README.md)), which needs its own legs. Both commands below run at `f83a419`; `check.js` has since been removed and `build.js` takes a workbench file.
+
 `node scripts/slice-trial/build.js "<request>" --out <prompt>.md` (30 KB at `e90cc08`), four requests, each to a fresh Sonnet and a fresh Haiku agent that read the prompt and no other file. `apply` was stood in for by `node scripts/slice-trial/check.js <file>`. The integrator diffed every returned file against `examples/survey/workbench.js`.
 
 | Request | Sonnet | Haiku |

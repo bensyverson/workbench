@@ -1,0 +1,118 @@
+// What `wb` reads inside eval: the file, the live report, and kit/wb's show, check and headless play.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { opened, toolOn, sources, ENV } from "./fixture.js";
+import { open, play, format, show, formatShow, check, formatCheck } from "../../wb/index.js";
+
+const lit = (/** @type {unknown} */ v) => JSON.stringify(v);
+
+test("source is the text in force", async () => {
+  const b = await opened();
+  const t = toolOn(b);
+  assert.equal(await t.run("return wb.source();"), b.text.replace(/\n$/, "\n"));
+});
+
+test("report is the diagnostics in force and the live run, as plain data", async () => {
+  const b = await opened("views");
+  const t = toolOn(b);
+  const report = JSON.parse(await t.run("return wb.report();"));
+  assert.equal(report.file, "workbench.js");
+  assert.equal(report.status, "running");
+  assert.deepEqual(report.diagnostics, b.core.diagnostics());
+  assert.deepEqual(report.run.parts, [{ name: "plot", state: "running" }, { name: "note", state: "running" }]);
+  assert.equal(report.run.seconds, 0);
+  assert.equal(report.run.halted, null);
+  assert.equal(await t.run("const r = wb.report(); r.diagnostics.push(1); return wb.report().diagnostics.length;"), String(b.core.diagnostics().length));
+
+  const broken = toolOn(await opened("views", (x) => x.replace(".part(note)", ".part(nope)")));
+  const unbuilt = JSON.parse(await broken.run("return wb.report();"));
+  assert.equal(unbuilt.status, "unbuilt");
+  assert.equal(unbuilt.run, null);
+  assert.ok(unbuilt.diagnostics.length);
+});
+
+for (const name of /** @type {const} */ (["survey", "views"])) {
+  test(`show and its rows are kit/wb's of the text in force (${name})`, async () => {
+    const b = await opened(name);
+    const t = toolOn(b);
+    const given = await sources(name);
+    assert.equal(await t.run("return wb.text(await wb.show());"), formatShow(await show(given, ENV)));
+    const parts = JSON.parse(await t.run("return (await wb.show()).parts.map((p) => p.name);"));
+    assert.deepEqual(parts, (await show(given, ENV)).parts.map((p) => p.name));
+  });
+
+  test(`run plays the text in force headless, and its rows are kit/wb's (${name})`, async () => {
+    const b = await opened(name);
+    const t = toolOn(b);
+    const given = await sources(name);
+    const direct = await play(await open(given, ENV), { seconds: 1, state: true }, ENV);
+    assert.equal(await t.run("return wb.text(await wb.run({ seconds: 1, state: true }));"), format(direct));
+  });
+}
+
+test("check and its rows are kit/wb's", async () => {
+  const b = await opened("views");
+  const t = toolOn(b);
+  assert.equal(await t.run("return wb.text(await wb.check());"), formatCheck(await check(await sources("views"), {}, ENV)));
+});
+
+test("run reads state and taps at an instant, and leaves the person's run alone", async () => {
+  const b = await opened();
+  const t = toolOn(b);
+  const run = b.core.run;
+  const read = JSON.parse(await t.run('const r = await wb.run({ seconds: 2, state: "scout", taps: ["scout.out.at"], at: 1 }); return r.read;'));
+  assert.equal(read.state.length, 1);
+  assert.equal(read.state[0].part, "scout");
+  assert.equal(read.taps[0].address, "scout.out.at");
+  assert.equal(b.core.run, run);
+  assert.equal(run?.page.status().seconds, 0);
+});
+
+test("run of another text plays it without applying it", async () => {
+  const b = await opened();
+  const t = toolOn(b);
+  const next = b.text.replace("start({ at: [20, 50] })", "start({ at: [90, 50] })");
+  assert.equal(await t.run(`const r = await wb.run({ seconds: 1, state: "scout", text: ${lit(next)} }); return r.read.state[0].state.x;`), "90");
+  assert.equal(b.core.text, b.text);
+  assert.equal(b.core.canUndo, false);
+  assert.equal(t.steps[0].changed, false);
+
+  const out = await t.run(`return wb.text(await wb.run({ text: ${lit(b.text.replace(".part(log)", ".part(nope)"))} }));`);
+  assert.match(out, /workbench\.js:\d+: /);
+  assert.match(out, /not played: the workbench did not build/);
+});
+
+test("run refuses what it cannot read, in the options' own names", async () => {
+  const t = toolOn(await opened());
+  for (const [options, wanted] of [
+    ["{ frames: 3 }", /takes \{ seconds, state, taps, at, text \}, not "frames"/],
+    ["{ seconds: -1 }", /seconds/],
+    ["{ taps: 'scout.out.at' }", /taps/],
+    ["{ at: 1 }", /state or taps/],
+    ["{ state: true, at: 'soon' }", /at takes an instant/],
+    ["{ taps: ['scout.at'] }", /taps takes <part>\.out\.<output>/],
+    ["{ seconds: 1, state: true, at: 2 }", /at 2 is after the 1 s played/],
+    ["{ state: 'nobody' }", /there is no part "nobody"/],
+  ]) {
+    const out = await t.run(`await wb.run(${options});`);
+    assert.match(out, /** @type {RegExp} */ (wanted), String(options));
+    assert.doesNotMatch(out, /--(at|tap|for|state)/, String(options));
+  }
+});
+
+test("a run is cut by the call's own time before the call is given up on", async () => {
+  const t = toolOn(await opened(), { timeoutMs: 2000 });
+  const out = await t.run("const r = await wb.run({ seconds: 100000 }); return r.played.cut;");
+  assert.equal(out, "wall_guard");
+});
+
+test("text prints rows of what wb returned, and nothing else", async () => {
+  const b = await opened();
+  const t = toolOn(b);
+  const refused = await t.run('return wb.text(await wb.edit(".part(log)", ".part(nope)"));');
+  assert.match(refused, /workbench\.js:\d+/);
+  assert.match(refused, /did not build: nothing changed/);
+  assert.match(await t.run('return wb.text(await wb.edit(\'"reach", { value: 6\', \'"reach", { value: 7\'));'), /in force/);
+  assert.match(await t.run("return wb.text(wb.report());"), /^running/);
+  assert.match(await t.run("return wb.text({ a: 1 });"), /^Error: wb\.text takes a result of wb\./);
+});

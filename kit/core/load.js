@@ -72,6 +72,7 @@ export async function loadOnePackage(label, given, env) {
  * What loading the workbench file (or a preset) made, whatever it got as far as.
  * @typedef {object} Loaded
  * @property {HostPackage[]} packages
+ * @property {Record<string, Record<string, string | Uint8Array>>} given  the package files the load was given, by label, those of a package that did not load too: what asking kit/wb about the same workbench takes
  * @property {ListedDiagnostic[]} diagnostics  every diagnostic, errors and warnings, in the order they arose
  * @property {ListedDiagnostic[]} packageDiagnostics  those of `diagnostics` that loading the packages found: they come from no text, so they stand over a text built again (`reloadText`, whose own `diagnostics` hold none)
  * @property {string[]} plan  each wire's plan line
@@ -85,7 +86,7 @@ export async function loadOnePackage(label, given, env) {
  */
 
 /** @returns {Loaded} */
-const nothing = () => ({ packages: [], diagnostics: [], packageDiagnostics: [], plan: [], composed: null, runtimes: [], source: "", sourceName: "", textUrls: new Set(), program: null, rebuild: null });
+const nothing = () => ({ packages: [], given: {}, diagnostics: [], packageDiagnostics: [], plan: [], composed: null, runtimes: [], source: "", sourceName: "", textUrls: new Set(), program: null, rebuild: null });
 
 /**
  * The packages of a workbench, loaded; `all` is false when one did not load.
@@ -93,7 +94,7 @@ const nothing = () => ({ packages: [], diagnostics: [], packageDiagnostics: [], 
  * @param {LoadEnv} env
  */
 async function loadPackages(packages, env) {
-  const out = nothing();
+  const out = { ...nothing(), given: packages };
   for (const [label, files] of Object.entries(packages)) {
     const r = await loadOnePackage(label, files, env);
     out.diagnostics.push(...r.diagnostics);
@@ -387,7 +388,7 @@ async function presetFrom(out, pkg, url, example, wirePage, env) {
  * @returns {Promise<Loaded>}
  */
 export async function reloadText(loaded, text, env) {
-  const out = { ...nothing(), packages: loaded.packages, packageDiagnostics: loaded.packageDiagnostics, source: text, sourceName: loaded.sourceName, textUrls: loaded.textUrls, program: loaded.program };
+  const out = { ...nothing(), packages: loaded.packages, given: loaded.given, packageDiagnostics: loaded.packageDiagnostics, source: text, sourceName: loaded.sourceName, textUrls: loaded.textUrls, program: loaded.program };
   const program = loaded.program;
   if (!program) { out.diagnostics.push(loadError("editor", "nothing is loaded, so there is no Program to build the text of")); return out; }
   if (program.kind === "file") return withRenderCheck(await fileFrom(out, { path: program.path, text }, env), env);

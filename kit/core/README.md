@@ -1,6 +1,6 @@
 # kit/core: what a workbench keeps, running or not
 
-The **Core** of [the core design](../../project/2026-11-30-core-design.md): the loader, the text and its history, the test results, the diagnostics and the run, held whether or not anything runs. No DOM, no Node built-ins, and it owns no document, so a page may hold two, and a test, a teaching page with no editor or `kit/wb` uses the same modules. Its first user is [the workbench page](../page/host/README.md). Not built: the design's tools, selection, tool state, shell floor and preview. Tests: `test/`, and the loader's and the editor's in `../page/host/test/`.
+The **Core** of [the core design](../../project/2026-11-30-core-design.md): the loader, the text and its history, the test results, the diagnostics and the run, held whether or not anything runs. No DOM, no Node built-ins, and it owns no document, so a page may hold two, and a test, a teaching page with no editor or `kit/wb` uses the same modules. Its first user is [the workbench page](../page/host/README.md). [kit/agent](../agent/README.md) is the in-page agent's tool over one. Not built: the design's tools, selection, tool state, shell floor and preview. Tests: `test/`, and the loader's and the editor's in `../page/host/test/`.
 
 ## The Core (`core.js`)
 
@@ -17,7 +17,7 @@ createCore({ env, requestFrame, createSession })
 | `.openPreset(package, example)` | one package's example, run alone |
 | `.openTest(package, result, at)` | a failed test's example with the test's log as the run's inputs, paused at `at`; the test results stay |
 | `.runTests(progress?)`, `.cancelTests()`, `.tests` | the package tests: `{ running, progress, packages }`; `progress()` is called as it changes |
-| `.apply(draft)`, `.write(commit)`, `.undo()`, `.redo()` | the editor's writes (`editor.js`); a refusal is listed under `editor`. A run's release is written by the Core itself |
+| `.apply(draft, from?)`, `.write(commit)`, `.undo()`, `.redo()` | the editor's writes (`editor.js`); a refusal is listed under `editor`. A run's release is written by the Core itself. `from`: the text the draft was made from; when another is in force by its turn the answer is `stale` and nothing is listed |
 | `.status` | `empty`, `loading`, `unbuilt`, `unrunnable` or `running` |
 | `.opened`, `.loaded`, `.run`, `.frame`, `.text`, `.canUndo`, `.canRedo` | the count of workbenches opened; the load in force; the run; its last frame's snapshot; the text and its history |
 | `.diagnostics()`, `.report(listed)`, `.listed(source, ds)`, `.problem(message)`, `.refused(ds)` | the one list, and what appends to its `host` slot |
@@ -41,7 +41,7 @@ createCore({ env, requestFrame, createSession })
 
 | | |
 |---|---|
-| `load.js` | packages, a workbench file, a preset, their diagnostics, `reloadText`, `runLoadedTests`; `env.renderCheck` runs the render views and panels |
+| `load.js` | packages, a workbench file, a preset, their diagnostics, `reloadText`, `runLoadedTests`; `env.renderCheck` runs the render views and panels. `Loaded.given` is the package files the load was given, one that did not load included |
 | `sources.js` | the URL query, a fetch, an upload, a bundle |
 | `workbench-file.js` | a workbench file's imports and handle tests |
 | `text-file.js` | which file a module URL is: the text's, or a package's module. A diagnostic placed in neither (a stack that gave no place or, under WebKit, one that lost the file's own frame) is listed on the text with no line |

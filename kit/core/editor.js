@@ -12,7 +12,7 @@ import { createHistory, writeBack, writeBackAll } from "../page/index.js";
 const WARNING_CODES = new Set(["H011"]);
 
 /** @typedef {{ code: string, severity: "error" | "warning", message: string, fix?: string }} EditorDiagnostic */
-/** @typedef {{ ok: true, text: string, changed: boolean } | { ok: false, diagnostics: EditorDiagnostic[] }} Outcome */
+/** `stale`: the draft was made from a text no longer in force by its turn, so it was not built. @typedef {{ ok: true, text: string, changed: boolean } | { ok: false, diagnostics: EditorDiagnostic[], stale?: true }} Outcome */
 /** @typedef {{ ok: true } | { ok: false, diagnostics: EditorDiagnostic[] }} Built */
 /** A commit to write back: a part's target and its value (the caller has already rounded it). @typedef {{ part: string, to: string, value: unknown }} Commit */
 
@@ -81,9 +81,14 @@ export function createEditor(o) {
     /**
      * The person's text, built: one step; a text that does not build is its build's own diagnostics, and the history
      * is unchanged. The unchanged text is no step: it is built and put in force again only when the record in force
-     * is not its own (`inForce`). @param {string} draft @returns {Promise<Outcome>}
+     * is not its own (`inForce`). `from`: the text the draft was made from, for a writer that must not write over
+     * another's: refused (`stale`) when another is in force by its turn.
+     * @param {string} draft @param {string} [from] @returns {Promise<Outcome>}
      */
-    apply: (draft) => inTurn(async () => {
+    apply: (draft, from) => inTurn(async () => {
+      if (from !== undefined && from !== history.text) {
+        return { ok: false, stale: /** @type {const} */ (true), diagnostics: [{ code: "H012", severity: "error", message: "the text changed since this draft was made from it, so nothing is kept", fix: "make the change to the text in force" }] };
+      }
       if (draft === history.text) {
         if (o.inForce?.() ?? true) return same(draft);
         const built = await o.rebuild(draft);

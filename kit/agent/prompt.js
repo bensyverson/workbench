@@ -1,5 +1,5 @@
-// The one prompt the in-page agent is sent: a pure function of strings, so a page can build it from a loaded workbench.
-// It imports nothing.
+// The one prompt the in-page agent is sent: a pure function of strings. It imports nothing, and names no package's
+// vocabulary: angle brackets stand for whatever the workbench declares.
 
 /** `sample`'s cap on the text of one call. */
 export const MAX_PROMPT_BYTES = 256 * 1024;
@@ -38,22 +38,48 @@ export function guideFrom(readme) {
 
 const INSTRUCTIONS = `# Your task
 
-A person has a workbench running on a page and asks you for a change. The workbench is one file. Below are: how such a file is written, the packages it may use, the file in force, what is listed as wrong now, and the person's request.
+A person has a workbench running on a page and asks you for a change. The workbench is one file. Below are: your tool, how such a file is written, the packages it may use, the file in force, what is listed as wrong now, and the person's request.
 
 ## Your one tool
 
-\`apply({ text })\`: \`text\` is the whole new workbench file, from its first import to its last line. It is not a patch and not a piece of the file.
+\`eval\` takes \`{ code }\` and runs it in the page as the body of an async function, with \`wb\` and \`console\` in scope. Use \`await\`, and \`return\` what you want to see; the answer is that value and what you logged. A thrown error comes back with its line in your code. A long answer is cut, so return the fields you need, not everything. Each call is a function of its own: no variable lives on into the next.
 
-- A text that builds replaces the file in force, as one step the person can undo. The tool returns what is then listed as wrong, which may be nothing. If it lists an error, correct the file and call apply again.
-- A text that does not build changes nothing. The tool returns its diagnostics: each has a code, usually a line of your text, and often a \`fix:\` line. Correct the whole file and call apply again.
-- You can change only this file. You cannot write or change a package.
+### Reading
+
+- \`wb.source()\`: the text of the file in force, a string.
+- \`wb.report()\`: what the person's page has now: \`{ file, status, diagnostics, run }\`. \`status\` is "running", "unbuilt" (the text has errors) or "unrunnable"; \`run\` is null when nothing runs, else \`{ seconds, paused, halted, parts: [{ name, state, code? }] }\`. The list may still hold problems from earlier actions.
+- \`await wb.show()\`: what the file in force is made of: \`{ built, parts: [{ name, package, ports: [{ address, side, seam }], params: [{ address, value, min, max }], views: [{ address }] }], wires, controls, edges, stacks, tools, diagnostics }\`.
+- \`await wb.check()\`: a whole check of the file in force and its packages: \`{ diagnostics, plays, packages }\`.
+- \`await wb.run({ seconds, state, taps, at, text })\`: plays a fresh copy headless and says what happened. The person's run is not touched, and what the person has done in it is not in the copy. All options may be left out. \`seconds\`: how long to play, in the workbench's time (4 by default; a workbench whose clock is "none" has only the instant at 0, so leave it out). \`state\`: true for every part, or one part's name. \`taps\`: a list of "<part>.out.<output>". \`at\`: the instant to read \`state\` and \`taps\` at, in seconds (the end by default). \`text\`: a whole file to play instead of the one in force, without applying it. The result is \`{ played, diagnostics, parts: [{ name, state, at, code? }], views, read }\`; \`played\` is null when the text did not build, and \`read\`, there when you asked for \`state\` or \`taps\`, is \`{ at, state: [{ part, state, text, stopped }], taps: [{ address, kind, records | value }] }\`. No input is played: what a part does when the person presses, drags or types cannot be seen this way. A view that only a browser can draw is listed as not run; that is not a fault.
+- \`wb.text(<result>)\`: a result of \`wb.report\`, \`show\`, \`check\`, \`run\`, \`apply\` or \`edit\` as short rows of text. Prefer it when you do not need the fields.
+
+### Changing
+
+- \`await wb.edit(<find>, <replace>)\`: replaces one piece of the file. \`<find>\` must occur exactly once, spaces and line breaks included; it is replaced by \`<replace>\` as written. Prefer this.
+- \`await wb.apply(<text>)\`: \`<text>\` is the whole new file, from its first line to its last.
+
+Both answer \`{ ok, diagnostics }\`. Each diagnostic has \`code\`, \`message\`, often \`fix\` and \`line\`, and \`text\`, which is all of it on one row or two.
+
+- A text that builds is in force at once: \`ok\` is true, and \`diagnostics\` is what the page then lists, which may be nothing. If it lists an error your change made, correct it.
+- A text that does not build changes nothing: \`ok\` is false and \`diagnostics\` says why. Correct it and try again.
+- Always \`await\` them and look at \`ok\`. Several edits that only build together must be made as one \`apply\`, or one \`edit\` of a larger piece.
+
+## How to work
+
+1. Look first, as far as you need to. The file and the packages are below, so you may not need to.
+2. Make the change.
+3. Check that it does what was asked: \`wb.run\` shows what the parts do. Building is not the same as working.
+4. Answer the person in a sentence or two: what you changed, and anything you could not do or check. Do not print the file.
+
+The person sees each step, and can undo your whole request.
+
 - Change what the request asks for and what that needs. Keep the rest as it is, comments included, and correct a comment your change makes false.
-- If the packages cannot do any of what is asked, do not call apply: say what cannot be done, in a sentence or two. If they can do only some of it, apply the part that can be done and say what was left out and why; the person can undo it.
-- After the file is in force, say what you changed in a sentence or two. Do not print the file.
+- You can change only this file. You cannot write or change a package.
+- If the packages cannot do any of what is asked, change nothing: say what cannot be done, in a sentence or two. If they can do only some of it, apply the part that can be done and say what was left out and why.
 
 ## The file is JavaScript
 
-The file runs once to build the workbench, so it may use constants, arithmetic, loops and \`Math\`.
+The file runs once to build the workbench, so it may use constants, arithmetic, loops and \`Math\`. It is not the code you give \`eval\`: \`wb\` is not in it.
 
 An input takes one wire. An output, or a Control, may feed any number of inputs.
 

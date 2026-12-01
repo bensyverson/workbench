@@ -236,7 +236,8 @@ export function createCore(o) {
     const r = await job(w.editor);
     if (workbench !== w) return r;
     w.text = { text: w.editor.text, canUndo: w.editor.canUndo, canRedo: w.editor.canRedo, installs: w.text.installs };
-    if (!r.ok) listed("editor", r.diagnostics);
+    // a stale draft is its writer's to make again: nothing is wrong with the workbench
+    if (!r.ok && !r.stale) listed("editor", r.diagnostics);
     changed();
     return r;
   }
@@ -350,8 +351,8 @@ export function createCore(o) {
     runTests,
     cancelTests: () => { workbench?.tests.abort?.abort(); },
 
-    /** The person's text, built and put in force: one undo step. @param {string} draft */
-    apply: (draft) => edit((editor) => editor.apply(draft)),
+    /** The person's text, built and put in force: one undo step. `from`: refused when it is no longer the text. @param {string} draft @param {string} [from] */
+    apply: (draft, from) => edit((editor) => editor.apply(draft, from)),
     write,
     undo: () => edit((editor) => editor.undo()),
     redo: () => edit((editor) => editor.redo()),

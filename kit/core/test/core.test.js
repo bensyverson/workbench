@@ -103,6 +103,31 @@ test("a text that does not build keeps the run and the text, and its refusal is 
   assert.ok(b.listed("editor").length > 0);
 });
 
+test("a load keeps the package files it was given, those of a package that did not load too", async () => {
+  const packages = { ...surveyPackages(), tally: { "wb-package.json": "{}" } };
+  const b = bench();
+  b.core.add({ packages, glue: { path: SURVEY.glue, text: GOOD } });
+  await b.core.open();
+  assert.equal(b.core.loaded.packages.some((p) => p.label === "tally"), false);
+  assert.deepEqual(b.core.loaded.given, packages);
+  const { core } = await opened();
+  assert.equal((await core.apply(EDITED)).ok, true);
+  assert.deepEqual(Object.keys(core.loaded.given), Object.keys(surveyPackages()));
+});
+
+test("a draft made from a text no longer in force by its turn is refused, and not listed", async () => {
+  const b = await opened();
+  const theirs = GOOD.replace('"reach", { value: 6', '"reach", { value: 8');
+  const first = b.core.apply(theirs);
+  const late = await b.core.apply(EDITED, GOOD);
+  assert.equal((await first).ok, true);
+  assert.deepEqual([late.ok, !late.ok && late.diagnostics[0].code], [false, "H012"]);
+  assert.equal(b.core.text, theirs);
+  assert.deepEqual(b.listed("editor"), []);
+  assert.equal((await b.core.apply(EDITED, theirs)).ok, true);
+  assert.equal(b.core.text, EDITED);
+});
+
 test("a workbench with a part that has no runtime is unrunnable, and packages alone are unbuilt", async () => {
   const b = bench();
   b.core.add({ packages: { rover: rover([], noRuntime) } });
