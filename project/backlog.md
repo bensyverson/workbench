@@ -310,3 +310,9 @@ Ben, 2026-11-29: the page will eventually auto-adopt Claude's agent when hosted 
 ## 2026-11-30: Bring the Lens Bench trial's Sonnar back as an example
 
 The 2026-11-29 blind Sonnet leg's Lens Bench (a Sonnar f/2 and a Double Gauss, `scripts/lens-trial/runs/2026-11-29-sonnet/`) draws with the retired Draw, so it is a record only. Bringing it back means rewriting its drawing as a view, with its surface table as a panel, in `examples/`. **Parked** by Ben (2026-11-30): "it can hold. It's enough to know we can do it." **Un-parks** if a showcase example is wanted, or panels need a real, non-game test.
+
+## 2026-11-30: the default environment as a workbench Program (`1TmpOf`)
+
+The default environment written as a workbench Program shipped with the kit, which a person can copy and change; a design previewed by switching the page to it; the preset chooser; and a second, very different environment (a page showing a text and its output only) over the same core. The design it builds on is [the core design](2026-11-30-core-design.md); the diagnostics tool, `createCore` and `defineTool` are built. Parked by Ben (2026-11-30, session 29) to build a thin end-to-end slice first. **Un-parks it:** someone needs a second environment.
+
+**Next instead** (Ben, same day): a thin end-to-end slice. As the integrator proposed it: in a Claude artifact, a person asks for something, an agent writes a workbench Program from two or three packages, and it runs and can be edited; no book. This lifts the hold on [the delivery flow](#2026-11-29-the-delivery-flow-how-a-workbench-is-fed) as far as that slice needs. It needs a plan before any building.
