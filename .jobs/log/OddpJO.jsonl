@@ -4204,3 +4204,11 @@
 {"v":1,"rep":"OddpJO","seq":4204,"ts":1796130541854,"actor":"slice-93","type":"noted","task":"rVMDCj","data":{"text":"slice-93: scripts/slice-trial build.js (prompt 30126 bytes) and check.js done; no blind legs run (integrator's). Criterion AjI (findings doc) remains."}}
 {"v":1,"rep":"OddpJO","seq":4205,"ts":1796130541899,"actor":"slice-93","type":"released","task":"N9Fk9n","data":{"was_claimed_by":"slice-93","was_expires_at":1796137302}}
 {"v":1,"rep":"OddpJO","seq":4206,"ts":1796130541937,"actor":"slice-93","type":"released","task":"rVMDCj","data":{"was_claimed_by":"slice-93","was_expires_at":1796137517}}
+{"v":1,"rep":"OddpJO","seq":4207,"ts":1796130664905,"actor":"claude","type":"criterion_state","task":"N9Fk9n","data":{"label":"The folder served by scripts/serve runs survey from the entry page with no error diagnostics","state":"passed","prior":"pending","short_id":"evz"}}
+{"v":1,"rep":"OddpJO","seq":4208,"ts":1796130664973,"actor":"claude","type":"criterion_state","task":"rVMDCj","data":{"label":"The prompt is built by a command, with its size in bytes printed, under 256 KiB","state":"passed","prior":"pending","short_id":"KEg"}}
+{"v":1,"rep":"OddpJO","seq":4209,"ts":1796130692833,"actor":"fix-92","type":"noted","task":"bVxXZR","data":{"text":"done: filter and diagnosticsAfter removed (core.js diagnosticsOf), 4 tests moved onto the Core, host README fixed, tool-stale-line asserts list unchanged"}}
+{"v":1,"rep":"OddpJO","seq":4210,"ts":1796130692876,"actor":"fix-92","type":"released","task":"IlRCib","data":{"was_claimed_by":"fix-92","was_expires_at":1796137294}}
+{"v":1,"rep":"OddpJO","seq":4211,"ts":1796130692899,"actor":"fix-92","type":"released","task":"4Yp7oV","data":{"was_claimed_by":"fix-92","was_expires_at":1796137429}}
+{"v":1,"rep":"OddpJO","seq":4212,"ts":1796130692917,"actor":"fix-92","type":"released","task":"SWj8si","data":{"was_claimed_by":"fix-92","was_expires_at":1796137607}}
+{"v":1,"rep":"OddpJO","seq":4213,"ts":1796130692936,"actor":"fix-92","type":"released","task":"Mkmrm7","data":{"was_claimed_by":"fix-92","was_expires_at":1796137657}}
+{"v":1,"rep":"OddpJO","seq":4214,"ts":1796130692955,"actor":"fix-92","type":"released","task":"bVxXZR","data":{"was_claimed_by":"fix-92","was_expires_at":1796137700}}
