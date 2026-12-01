@@ -21,3 +21,7 @@ The 40% line in a brief sends a subagent to `contextfill`, which with no argumen
 `harness.md`'s worktree isolation section lists loops and heredocs. A compound command whose path contains the scratchpad's `-Users-…-<repo>` segment was also refused, as naming git. A script file run as one plain command gets through.
 
 - 2026-11-29: a worktree-isolated agent cannot run `sleepy eval` (the isolation check reads it as a shell `eval`); `sleepy query`, `console` and `shot` work.
+
+## 2026-12-01: rule: a `cd` into an agent's worktree to read its diff moves the main thread's cwd there
+
+The next calls then run in the worktree, and the harness announces it as the primary directory. Read an agent's work with `git -C <worktree>` and absolute paths, never `cd`. If it happens, finish with `git -C /abs/main …` and remove the worktree only once the cwd is back (a later call reset it). `delegation.md` ▸ Traps names a `cd` into the main checkout, not this one.

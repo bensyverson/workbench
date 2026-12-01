@@ -4382,3 +4382,12 @@
 {"v":1,"rep":"OddpJO","seq":4382,"ts":1796151413449,"actor":"page-s32","type":"claimed","task":"i3JLFj","data":{"duration":"2h","expires_at":1796158613}}
 {"v":1,"rep":"OddpJO","seq":4383,"ts":1796153210115,"actor":"page-s32","type":"released","task":"BJBqFL","data":{"was_claimed_by":"page-s32","was_expires_at":1796158613}}
 {"v":1,"rep":"OddpJO","seq":4384,"ts":1796153210166,"actor":"page-s32","type":"released","task":"i3JLFj","data":{"was_claimed_by":"page-s32","was_expires_at":1796158613}}
+{"v":1,"rep":"OddpJO","seq":4385,"ts":1796153284144,"actor":"claude","type":"done","task":"BJBqFL","data":{"note":"Landed.","cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":4386,"ts":1796153284179,"actor":"claude","type":"done","task":"i3JLFj","data":{"note":"Landed.","cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":4387,"ts":1796153381730,"actor":"claude","type":"claim_expired","task":"DbO0ak","data":{"was_claimed_by":"claude","was_expires_at":1796153307}}
+{"v":1,"rep":"OddpJO","seq":4388,"ts":1796153381731,"actor":"claude","type":"labeled","task":"X67rHY","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":4389,"ts":1796153381732,"actor":"claude","type":"labeled","task":"MQWuh4","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":4390,"ts":1796153381733,"actor":"claude","type":"labeled","task":"99Lc9C","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":4391,"ts":1796153381734,"actor":"claude","type":"labeled","task":"mWqTeq","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":4392,"ts":1796153381735,"actor":"claude","type":"labeled","task":"GNiFbL","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":4393,"ts":1796153409005,"actor":"claude","type":"noted","task":"DbO0ak","data":{"text":"Session 32, 2026-12-01: v5 published from 9b4327d (panel work bounded, input stamp exact, commit-point and S128 fixes). Still no request results from Ben. The stall cause was measured (project/2026-12-01-stall-findings.md) but not observed in the real artifact; its no-devtools check is at the end of that doc."}}
