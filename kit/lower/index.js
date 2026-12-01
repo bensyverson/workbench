@@ -81,7 +81,9 @@ export function lowerLambda(environment, src, slot, sigs = noSignatures()) {
   if (typeof decl === "string") throw new Error(`cannot lower ${slot.id}: ${decl}`);
   const cpu = decl.tier === "cpu" || (slot.kind === "helper" && (sigs.cpu ?? []).includes(`${slot.on}.${slot.key}`));
   const subset = checkSubset(parsed.ast, src, undefined, cpu ? { tier: "cpu" } : {});
-  if (subset.some((d) => d.severity === "error")) return failed(subset);
+  // The arity is known from the parse, so a caller is checked against it; a made-up 0 would fail the caller, whose
+  // dropped call then leaves the arity nothing to be inferred from.
+  if (subset.some((d) => d.severity === "error")) return { ...failed(subset), arity: Math.max(0, parsed.ast.params.length - decl.params.length) };
 
   const ast = parsed.ast;
   const L = new Lowerer(environment, src, slot, decl, sigs, ast);

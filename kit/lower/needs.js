@@ -143,7 +143,9 @@ export function changedLater(L, name, rebinds) {
 export function makeGrowable(L, v, node) {
   if (!(typeof v.t === "object" && "list" in v.t) || v.t.mut) return;
   if (v.k !== "array" && v.k !== "concat") return;
-  v.t = growable(v.t.list);
+  // A list the lambda grows takes any string, as a let does (stmt.js): numbers have no literal types, strings do.
+  const item = v.t.list;
+  v.t = growable(typeof item === "object" && "enum" in item ? "str" : item);
   addNeed(L, "heap", node, "changes a list it makes");
 }
 

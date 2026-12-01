@@ -443,8 +443,9 @@ const EXPR = /** @type {{ [K in Expr["k"]]: (x: { c: Checker, e: Extract<Expr, {
     for (const a of e.items) item = item === null ? null : strictJoin(item, a.t);
     if (item === null) item = declaredItem(e.t, e.items.map((a) => a.t));
     if (n === 0 || item === null) { bad(n === 0 ? "An array literal has at least one item." : "An array literal's items share one type."); return; }
-    // The CPU tier: a literal the lambda changes is growable and mutable.
-    if (c.cpu && sameType(e.t, growable(item))) { c.use("heap", "A list literal that changes", path, e.span); return; }
+    // The CPU tier: a literal the lambda changes is growable and mutable, and its string literals are `str` (any string may be pushed).
+    const grown = typeof item === "object" && "enum" in item ? "str" : item;
+    if (c.cpu && (sameType(e.t, growable(item)) || sameType(e.t, growable(grown)))) { c.use("heap", "A list literal that changes", path, e.span); return; }
     if (!(typeof e.t === "object" && "list" in e.t) || !sameType(e.t, { list: item, max: n, len: n })) bad(`An array of ${n} ${showSafe(item)} is ${showSafe({ list: item, max: n, len: n })} with len ${n}, not ${showSafe(e.t)}.`);
   },
   concat: ({ c, e, sub, bad, path }) => {
