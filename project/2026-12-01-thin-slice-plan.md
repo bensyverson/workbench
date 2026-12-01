@@ -8,6 +8,8 @@ Opens one Claude artifact. A workbench is already running: [`examples/survey`](.
 
 ## What runs where
 
+> **Corrected 2026-12-01, same session, after Ben asked whether the agent gets `eval` as the originals do.** The single `apply({ text })` tool below is wrong. It contradicts a standing ruling: the in-page agent gets **one `eval` tool over `wb`**, with auto, ask and read-only modes gating `send` ([the lab API and CLI draft](2026-11-29-lab-api-and-cli-draft.md), section 6, ruled by Ben 2026-11-29; the founding proposal §11.4 says the same). The plan was written without checking it. `apply` becomes one function inside that eval scope, beside reading the text and the diagnostics and playing the workbench to see what it does. The blind legs tried `apply`, so the `eval` prompt needs its own legs. The platform probe stands.
+
 Everything runs in the page. Chat-Claude only publishes the artifact: the kit's modules as sibling files, the packages beside them.
 
 - The page calls `sample` with one prompt and one tool, `apply({ text })`.
