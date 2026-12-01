@@ -69,7 +69,7 @@ The slots, in order:
 |---|---|---|
 | `host` | problems the host or a tool reported, refusals included | appended to, never emptied |
 | `tests` | the package tests' | by each test run; emptied by another workbench |
-| `load` | the load's, with the render check's | by each load or installed text |
+| `load` | what loading the packages found, then the text's: its build's, composition's and render check's | by each load, and each text put in force |
 | `halted` | why the frame loop stopped | each look at the run |
 | `page` | the page's | each look |
 | `run` | the run's (a rewind shortens it) | each look |
@@ -79,6 +79,8 @@ The slots, in order:
 - A slot holds the entries it was given when it was written. A source whose own list changes later is listed again only after another `replace`.
 - A slot is not a `source`. A refused edit is a `run` entry kept in the `host` slot, and a halt is a `page` entry in the `halted` slot.
 - Nothing here groups, sorts or removes duplicates: that is the viewer's. A halt is listed twice, as `halted` and as the page's own H004.
+
+**The `load` slot describes the text in force.** Each text put in force (an Apply, a write-back, an undo or redo; in place or as a new run) lists everything its own build found, lines included, in place of the earlier text's. Only `Loaded.packageDiagnostics`, which no text produced, carries over (`editor.js`'s `diagnosticsAfter`). A refused text changes nothing of the slot. The build reads the text's declared values, not the run's set params.
 
 ## Diagnostic codes
 

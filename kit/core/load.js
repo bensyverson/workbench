@@ -73,6 +73,7 @@ export async function loadOnePackage(label, given, env) {
  * @typedef {object} Loaded
  * @property {HostPackage[]} packages
  * @property {ListedDiagnostic[]} diagnostics  every diagnostic, errors and warnings, in the order they arose
+ * @property {ListedDiagnostic[]} packageDiagnostics  those of `diagnostics` that loading the packages found: they come from no text, so they stand over a text built again (`reloadText`, whose own `diagnostics` hold none)
  * @property {string[]} plan  each wire's plan line
  * @property {any} composed  kit/workbench's composed record, or null
  * @property {any[]} runtimes
@@ -84,7 +85,7 @@ export async function loadOnePackage(label, given, env) {
  */
 
 /** @returns {Loaded} */
-const nothing = () => ({ packages: [], diagnostics: [], plan: [], composed: null, runtimes: [], source: "", sourceName: "", textUrls: new Set(), program: null, rebuild: null });
+const nothing = () => ({ packages: [], diagnostics: [], packageDiagnostics: [], plan: [], composed: null, runtimes: [], source: "", sourceName: "", textUrls: new Set(), program: null, rebuild: null });
 
 /**
  * The packages of a workbench, loaded; `all` is false when one did not load.
@@ -98,6 +99,7 @@ async function loadPackages(packages, env) {
     out.diagnostics.push(...r.diagnostics);
     if (r.pkg) out.packages.push(r.pkg);
   }
+  out.packageDiagnostics = [...out.diagnostics];
   return { out, all: out.diagnostics.length === 0 };
 }
 
@@ -385,7 +387,7 @@ async function presetFrom(out, pkg, url, example, wirePage, env) {
  * @returns {Promise<Loaded>}
  */
 export async function reloadText(loaded, text, env) {
-  const out = { ...nothing(), packages: loaded.packages, source: text, sourceName: loaded.sourceName, textUrls: loaded.textUrls, program: loaded.program };
+  const out = { ...nothing(), packages: loaded.packages, packageDiagnostics: loaded.packageDiagnostics, source: text, sourceName: loaded.sourceName, textUrls: loaded.textUrls, program: loaded.program };
   const program = loaded.program;
   if (!program) { out.diagnostics.push(loadError("editor", "nothing is loaded, so there is no Program to build the text of")); return out; }
   if (program.kind === "file") return withRenderCheck(await fileFrom(out, { path: program.path, text }, env), env);

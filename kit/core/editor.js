@@ -145,23 +145,23 @@ export function rebaseDraft(base, draft, written) {
 const ofRenderCheck = (d) => /^[WG]\d/.test(d.code);
 
 /**
- * A load's diagnostics once a new text of it is in force in place: its own, with the render check's replaced by the
- * new text's. The check reads the records (a param's declared range decides what a bound input may send), which the
- * text changed, while the packages' and the workbench file's other diagnostics are the load's still (`reloadText` builds on the
- * packages already loaded and lists none of theirs again).
+ * The diagnostics of a load once a new text is in force: those of `standing` that no text produced, then all that the
+ * new text's build, composition and render check found (`reloadText` loads no package again, so it finds nothing of
+ * theirs). The caller says what stands by what it passes as `standing`: the Core passes what loading the packages
+ * found (`Loaded.packageDiagnostics`). A render check's finding never stands: the check is run for each text built.
  * @template {{ code: string }} D
- * @param {{ diagnostics: D[] }} loaded @param {{ diagnostics: D[] }} next @returns {D[]}
+ * @param {{ diagnostics: D[] }} standing @param {{ diagnostics: D[] }} next @returns {D[]}
  */
-export function diagnosticsAfter(loaded, next) {
-  return [...loaded.diagnostics.filter((d) => !ofRenderCheck(d)), ...next.diagnostics.filter(ofRenderCheck)];
+export function diagnosticsAfter(standing, next) {
+  return [...standing.diagnostics.filter((d) => !ofRenderCheck(d)), ...next.diagnostics];
 }
 
 /**
  * The host's rebuild for an editor: the text built on the packages already loaded (load.js's `reloadText`), then put
  * in force on the running session (`session.install`: each part's rebuild logged), or, when the composition's parts or
  * wires changed, as a new run (`remount`, told why). A text that does not build is its error diagnostics.
- * `installed(next)` is told each text put in force in place, whose load the host keeps: its render check is the new
- * text's (`diagnosticsAfter`).
+ * `installed(next)` is told each text put in force in place, whose load the host keeps: its diagnostics are then the
+ * new text's (`diagnosticsAfter`).
  * @param {{ reload: (text: string) => Promise<import("./load.js").Loaded>, current: () => { session: { install: (next: import("./load.js").Loaded) => { ok: true } | { ok: false, reload: true, why: string } } | null }, remount: (next: import("./load.js").Loaded, why: string) => unknown, installed?: (next: import("./load.js").Loaded) => unknown }} o
  * @returns {(text: string) => Promise<Built>}
  */

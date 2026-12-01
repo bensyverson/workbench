@@ -188,6 +188,8 @@ export function createCore(o) {
   }
 
   // ---- the text ----
+  /** What a text built again lists: its own, over what loading the packages found. @param {Loaded} next */
+  const diagnosticsOf = (next) => diagnosticsAfter({ diagnostics: next.packageDiagnostics }, next);
   /** @param {Workbench} w @returns {ReturnType<typeof createEditor> | null} */
   function editorOf(w) {
     const loaded = w.loaded;
@@ -205,14 +207,14 @@ export function createCore(o) {
           if (workbench !== w) return;
           // a text that cannot run starts none: its own diagnostics say why
           if (runnable(next)) listed("editor", [{ code: "LOAD", severity: "warning", message: `${why}: the page started a new run on the edited text` }]);
-          w.loaded = next;
+          w.loaded = { ...next, diagnostics: diagnosticsOf(next) };
           mount(w);
           changed();
         },
-        // the render check read the new text's records: the load lists its findings in place of the old text's
+        // the list describes the text in force: its lines and its records are the new text's
         installed: (next) => {
           if (workbench !== w) return;
-          w.loaded = { ...w.loaded, diagnostics: diagnosticsAfter(w.loaded, next) };
+          w.loaded = { ...w.loaded, diagnostics: diagnosticsOf(next) };
           w.text = { ...w.text, installs: w.text.installs + 1 };
         },
       }),
