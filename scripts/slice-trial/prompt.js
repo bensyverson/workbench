@@ -48,8 +48,14 @@ A person has a workbench running on a page and asks you for a change. The workbe
 - A text that does not build changes nothing. The tool returns its diagnostics: each has a code, usually a line of your text, and often a \`fix:\` line. Correct the whole file and call apply again.
 - You can change only this file. You cannot write or change a package.
 - Change what the request asks for and what that needs. Keep the rest as it is, comments included, and correct a comment your change makes false.
-- If the packages cannot do what is asked, do not call apply: say what cannot be done, in a sentence or two.
+- If the packages cannot do any of what is asked, do not call apply: say what cannot be done, in a sentence or two. If they can do only some of it, apply the part that can be done and say what was left out and why; the person can undo it.
 - After the file is in force, say what you changed in a sentence or two. Do not print the file.
+
+## The file is JavaScript
+
+The file runs once to build the workbench, so it may use constants, arithmetic, loops and \`Math\`.
+
+An input takes one wire. An output, or a Control, may feed any number of inputs.
 
 ## Reading a package
 
@@ -59,6 +65,7 @@ Each package below comes as its generated reference and its sources. The referen
 - The Grammar source says which calls the builder has. \`<builder>("<name>")\` opens a Program, and the root construct's \`opens\` lists those arguments. Each entry of the root construct's \`slots\` is a method, and its \`args\` are the method's arguments: \`.<slot>(<argument>)\`. \`data({ <field>: <shape> })\` is an object literal with those fields; \`listOf(<shape>)\` is an array; \`min\` and \`max\` bound a number, and \`whole\` makes it a whole number. A slot with \`once: true\` is called at most once, one with \`required: true\` at least once, and any other any number of times.
 - The slot that \`params.slot\` names declares a param: \`.<slot>("<param>", { value: <v>, min: <min>, max: <max> })\`. \`value\` is what the run starts with.
 - The Dialect source says what the package does as it runs: its state, its ports and its frames, with their units.
+- The Runtime source says how the package moves from step to step, and so what each param changes. A package's view modules are not shown: the file cannot change how a view draws.
 - The UI source names the views a workbench file places (\`<part>.view.<view>\`) and the Controls a person plays (\`page.out.<control>\`).
 - A tool is no part. Its views are placed as \`<tool>.view.<view>\`, \`<tool>\` being the imported name.`;
 

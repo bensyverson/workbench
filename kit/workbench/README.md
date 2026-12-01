@@ -49,7 +49,7 @@ return workbench("<name>")
 
 ## Wires
 
-A wire is checked field by field against both seams, and both sides are printed when it is refused. An input takes one wire.
+A wire is checked field by field against both seams, and both sides are printed when it is refused. An input takes one wire; an output or a Control may feed any number of inputs.
 
 | Option | Means |
 |---|---|

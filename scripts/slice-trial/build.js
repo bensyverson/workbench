@@ -15,8 +15,8 @@ import { buildPrompt, byteLength, guideFrom, MAX_PROMPT_BYTES } from "./prompt.j
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const survey = join(repo, "examples/survey");
-/** The manifest entries a composer reads; the runtime says nothing of how a file is written. */
-const ENTRIES = /** @type {const} */ (["dialect", "grammar", "ui", "tool"]);
+/** The manifest entries a composer reads; the runtime is there for what a param or an input does. */
+const ENTRIES = /** @type {const} */ (["dialect", "grammar", "runtime", "ui", "tool"]);
 
 /** @param {string} request */
 async function surveyPrompt(request) {

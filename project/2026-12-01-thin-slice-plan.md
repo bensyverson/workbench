@@ -12,7 +12,7 @@ Everything runs in the page. Chat-Claude only publishes the artifact: the kit's 
 
 - The page calls `sample` with one prompt and one tool, `apply({ text })`.
 - `apply` hands the text to kit/core's `apply`. A text that does not build changes nothing, and the tool returns its diagnostics, so the model corrects and calls again. A text that builds replaces the one in force, as one undo step, and the tool returns what is then listed.
-- The prompt holds the instructions, the workbench language's guide, each loaded package (its generated reference and its Dialect, Grammar and UI sources, or its tool source), the text in force, the diagnostics in force and the request. `sample` is memoryless and takes at most 256 KiB.
+- The prompt holds the instructions, the workbench language's guide, each loaded package (its generated reference and its Dialect, Grammar, Runtime and UI sources, or its tool source), the text in force, the diagnostics in force and the request. `sample` is memoryless and takes at most 256 KiB.
 
 The package sources are in the prompt because `packageReference` (kit/package) prints seams only, not a Grammar's constructs. If the blind legs read them badly, the fix is a generated construct reference.
 

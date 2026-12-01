@@ -34,6 +34,15 @@ test("the instructions say what apply does, in placeholders and no package's nam
   assert.doesNotMatch(prompt, /\b(rover|scout|tally|ground|sample|reach|speed)\b/);
 });
 
+test("the instructions say what the blind legs had to guess", () => {
+  const prompt = buildPrompt({ ...given(), packages: [] });
+  assert.match(prompt, /may feed any number of inputs/);
+  assert.match(prompt, /loops and `Math`/);
+  assert.match(prompt, /apply the part that can be done/);
+  assert.match(prompt, /view modules are not shown/);
+  assert.match(prompt, /Runtime source/);
+});
+
 test("the diagnostics in force are listed, or said to be none", () => {
   assert.match(buildPrompt(given()), /## What is listed as wrong now\n\nNothing\./);
   const listed = buildPrompt({ ...given(), diagnostics: ["S111 no such control\n  fix: <x>", "LOAD two"] });

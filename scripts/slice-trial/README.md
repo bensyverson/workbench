@@ -16,7 +16,7 @@ The prompt is the page's: it speaks of an `apply({ text })` tool. A blind leg ha
 
 ## What the prompt holds
 
-The instructions; the composer's sections of [the workbench README](../../kit/workbench/README.md) (`GUIDE_SECTIONS`), links left as their words; for each package its generated reference ([kit/package](../../kit/package/README.md)'s `packageReference`) and its Dialect, Grammar, UI or tool source; the file in force; the diagnostics in force; the request. The UI source is there because the reference prints no views and no Controls. No runtime source and no view module is included.
+The instructions; the composer's sections of [the workbench README](../../kit/workbench/README.md) (`GUIDE_SECTIONS`), links left as their words; for each package its generated reference ([kit/package](../../kit/package/README.md)'s `packageReference`) and its Dialect, Grammar, Runtime, UI or tool source; the file in force; the diagnostics in force; the request. The UI source is there because the reference prints no views and no Controls. The runtime source is there because blind legs could not tell what a param did without it. No view module is included.
 
 | File | Holds |
 |---|---|

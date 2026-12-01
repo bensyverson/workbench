@@ -27,9 +27,8 @@ test("the build command makes survey's prompt from the real files and prints its
   assert.ok(bytes < 256 * 1024);
   const text = await readFile(new URL("workbench.js", survey), "utf8");
   assert.ok(prompt.includes(text));
-  for (const file of ["site/site.dialect.js", "site/site.grammar.js", "site/site.ui.js", "rover/rover.grammar.js", "tally/tally.dialect.js", "diagnostics/diagnostics.tool.js"]) assert.ok(prompt.includes(await readFile(new URL(file, survey), "utf8")), file);
+  for (const file of ["site/site.dialect.js", "site/site.grammar.js", "site/site.ui.js", "rover/rover.grammar.js", "tally/tally.dialect.js", "diagnostics/diagnostics.tool.js", "site/site.runtime.js", "rover/rover.runtime.js", "tally/tally.runtime.js"]) assert.ok(prompt.includes(await readFile(new URL(file, survey), "utf8")), file);
   for (const heading of ["# site 0.1.0", "# rover 0.1.0", "# tally 0.1.0", "# diagnostics 0.1.0", "## Outputs", "## Wires"]) assert.ok(prompt.includes(heading), heading);
-  assert.ok(!prompt.includes("defineRuntime("));
   assert.match(prompt, /<the request>/);
 });
 
