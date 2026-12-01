@@ -3,7 +3,7 @@
 // kit/parse has already refused the loops (S101) and the heap ones are refused here (L012).
 
 import { RUN_TIME } from "../ir/verify-rules.js";
-import { optional } from "../ir/types.js";
+import { optional, holdsUnknown } from "../ir/types.js";
 import { expr, test, check, bad, spanOf, seq, computed } from "./expr.js";
 import { effect, statement } from "./stmt.js";
 import { settle } from "./numeric.js";
@@ -109,7 +109,18 @@ export function pushStatement(L, node) {
   if ("pending" in r) {
     if (!L.cpu) return;
     const v = settle(L, expr(L, args[0]));
-    if (v.t !== "unknown") firstPush(L, r.pending, v.t);
+    if (v.t === "unknown") return;
+    if (holdsUnknown(v.t)) {
+      // The empty list inside the value would have to take its type from this list, whose type comes from this value.
+      const [from, to] = spanOf(args[0]);
+      firstPush(L, r.pending, v.t); // only so later reads of the list are not a second report of the same mistake
+      for (const l of L.pendingLists) if (l.span && l.span[0] >= from && l.span[1] <= to) L.pendingLists.delete(l);
+      L.error("L003", args[0], `'${/** @type {AST.Identifier} */ (callee.object).name}' is an empty list whose item type comes from its first push, and this item holds an empty list with no item type either.`, `Give the first item a value in its list: push({ kids: [<first item>] }) or push [<first item>] first; an empty list can follow once the list has its item type.`);
+      return;
+    }
+    // A string literal's own type is an enum of that one literal, which no other literal joins: the list holds str.
+    const item = typeof v.t === "object" && "enum" in v.t && !v.t.declared ? "str" : v.t;
+    firstPush(L, r.pending, item);
     L.emit({ k: "push", name: r.pending.name, value: v, span: spanOf(node) });
     return;
   }

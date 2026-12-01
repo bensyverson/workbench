@@ -25,6 +25,20 @@ export function holdsGrowable(t) {
 }
 
 /**
+ * Whether `t` is, or holds at any depth, the `unknown` item type of an empty list nothing has typed yet.
+ * @param {Type} t @returns {boolean}
+ */
+export function holdsUnknown(t) {
+  if (t === "unknown") return true;
+  if (typeof t !== "object") return false;
+  if ("list" in t) return holdsUnknown(t.list);
+  if ("opt" in t) return holdsUnknown(t.opt);
+  if ("struct" in t) return Object.values(t.struct).some(holdsUnknown);
+  if ("union" in t) return t.union.some(holdsUnknown);
+  return false;
+}
+
+/**
  * Whether `t` holds a mutable list at any depth: a value of it lets whoever is handed it change that list.
  * @param {Type} t @returns {boolean}
  */

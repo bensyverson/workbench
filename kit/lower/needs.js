@@ -149,7 +149,7 @@ export function makeGrowable(L, v, node) {
 
 /**
  * The list local a push, pop or item store changes, after its checks: L012 in Bench, L020 on a read-only list, and the
- * receiver spilled to a temporary when it is not a plain local (a list is a reference, so the temporary is the list).
+ * receiver spilled to a temporary when it is not a plain local (or a local narrowed from an optional) (a list is a reference, so the temporary is the list).
  * @param {Lowerer} L @param {AST.Expression} recvNode @param {Expr} recv @param {AST.Node} node @param {string} verb  push, pop, an item store
  * @returns {{ name: string, t: Type & { list: Type } } | null}
  */
@@ -161,7 +161,10 @@ export function listToChange(L, recvNode, recv, node, verb) {
     L.error("L020", node, `${text} is a read-only list (${showType(recv.t)}): ${verb} would change a list this lambda was handed, or one it never changes elsewhere.`, `copy it first: const mine = [...${text}]; then change mine.`);
     return null;
   }
-  if (recv.k === "local") return { name: recv.name, t: /** @type {any} */ (recv.t) };
+  // A local narrowed from an optional (`const q = xs[0]; if (q != null) q.push(1)`) is read with the list's type, but its
+  // declaration is the optional, which the IR's push cannot name: spill it, so the temporary is the same list.
+  const declared = recv.k === "local" ? L.locals.find((l) => l.name === recv.name) : null;
+  if (recv.k === "local" && !(declared && typeof declared.t === "object" && "opt" in declared.t)) return { name: recv.name, t: /** @type {any} */ (recv.t) };
   const name = L.temp(recv.t);
   L.emit({ k: "let", name, t: recv.t, value: recv, span: recv.span });
   return { name, t: /** @type {any} */ (recv.t) };
