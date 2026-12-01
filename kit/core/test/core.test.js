@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createCore } from "../core.js";
+import { hashText } from "../../package/hash.js";
 import { createSession } from "../../page/host/session.js";
 import { headless } from "../../page/host/view-check.js";
 import { env, surveyPackages, surveyGlue, lensPackage, SURVEY } from "../../page/host/test/examples-fixture.js";
@@ -417,5 +418,101 @@ test("a failed test's run whose seek threw is still heard", async () => {
   const { package: pkg, results: [result] } = b.core.tests.packages[0];
   broken.on = true;
   await assert.rejects(b.core.openTest(pkg, result, 1), /injected/);
+  heard(b.core);
+});
+
+test("apply, write, undo and redo say the step in force and the one before", async () => {
+  const { core } = await opened();
+  const a = await core.apply(EDITED);
+  assert.equal(typeof a.step, "number");
+  assert.notEqual(a.step, a.prior);
+  const same = await core.apply(EDITED);
+  assert.deepEqual([same.step, same.prior], [a.step, a.step]);
+  const w = await core.write({ part: "ground", to: "param.reach", value: 9 });
+  assert.equal(w.ok, true, JSON.stringify(w));
+  assert.equal(w.prior, a.step);
+  const u = await core.undo();
+  assert.deepEqual([u.step, u.prior], [a.step, w.step]);
+  const r = await core.redo();
+  assert.deepEqual([r.step, r.prior], [w.step, a.step]);
+});
+
+test("an undo of one step is refused when another is in force, an equal text included", async () => {
+  const b = await opened();
+  const { core } = b;
+  const mine = await core.apply(EDITED);
+  await core.apply(GOOD);
+  const theirs = await core.apply(EDITED);
+  const late = await core.undo(mine.step);
+  assert.deepEqual([late.ok, !late.ok && late.stale], [false, true]);
+  assert.equal(core.text, EDITED);
+  assert.deepEqual(b.listed("editor"), []);
+  assert.equal((await core.undo(theirs.step)).ok, true);
+  await core.undo();
+  assert.equal((await core.undo(mine.step)).ok, true, "back at the step, it can be undone");
+  assert.equal(core.text, GOOD);
+});
+
+// a shape the run cannot take as an edit, so it needs a new run
+const UNWIRED = GOOD.replace("    .wire(ground.out.left, log.in.left)\n", "");
+
+/** The survey with a rover whose runtime's clock refuses a speed over 70: it composes, and no run of it can be made. */
+async function fussy() {
+  const given = survey();
+  const files = { ...given.packages.rover };
+  const runtime = String(files["rover.runtime.js"]).replace("clock: () => ({ tick: 1 / 30 })", "clock: (record) => ({ tick: record.params.speed.value > 70 ? 0 : 1 / 30 })");
+  const manifest = JSON.parse(String(files["wb-package.json"]));
+  manifest.files["rover.runtime.js"] = await hashText(runtime);
+  return { ...given, packages: { ...given.packages, rover: { ...files, "rover.runtime.js": runtime, "wb-package.json": JSON.stringify(manifest, null, 2) } } };
+}
+
+/** Everything that must not move when no new run can be made. */
+const kept = ({ core }) => ({ text: core.text, canUndo: core.canUndo, canRedo: core.canRedo, run: core.run, source: core.loaded.source, load: core.loaded.diagnostics.map((d) => d.text) });
+/** What `b` lists that it did not at `before`. */
+const added = (b, before) => b.core.diagnostics().filter((d) => !before.some((x) => x.text === d.text)).map((d) => [d.source, d.severity]);
+
+test("a text no run can be made of is refused: text, history, run and the list stay as they were", async () => {
+  const b = bench();
+  b.core.add(await fussy());
+  await b.core.open();
+  assert.equal(b.core.status, "running", JSON.stringify(b.core.diagnostics()));
+  const was = kept(b), listed = b.core.diagnostics();
+  const r = await b.core.apply(UNWIRED.replace('"speed", { value: 30', '"speed", { value: 75'));
+  assert.equal(r.ok, false);
+  assert.match(r.diagnostics[0].message, /N006/);
+  assert.deepEqual(kept(b), was);
+  assert.deepEqual(added(b, listed), [["editor", "error"]]);
+  heard(b.core);
+  assert.equal((await b.core.apply(UNWIRED)).ok, true, "a text a run can be made of still goes in");
+  assert.notEqual(b.core.run, was.run);
+});
+
+test("a new run that cannot be made on an undo or a redo leaves the history where it was", async () => {
+  let fail = false;
+  const b = await opened(GOOD, { createSession: (loaded, options) => { if (fail) throw new Error("injected"); return createSession(loaded, options); } });
+  const refused = async (step) => {
+    const was = kept(b);
+    fail = true;
+    const r = await b.core[step]();
+    fail = false;
+    assert.equal(r.ok, false, step);
+    assert.deepEqual(kept(b), was, step);
+    assert.equal((await b.core[step]()).ok, true, step);
+  };
+  await b.core.apply(UNWIRED);
+  await refused("undo");
+  assert.equal(b.core.text, GOOD);
+  await refused("redo");
+  assert.equal(b.core.text, UNWIRED);
+});
+
+test("a new run whose start threw is in force all the same: its text is kept, and the throw is listed", async () => {
+  const { broken, create } = breaking("start");
+  const b = await opened(GOOD, { createSession: create });
+  broken.on = true;
+  const r = await b.core.apply(UNWIRED);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual([b.core.text, b.core.canUndo, b.core.loaded.source], [UNWIRED, true, UNWIRED]);
+  assert.ok(b.listed("host").some((d) => /starting the new run threw: .*injected/.test(d.message)), JSON.stringify(b.core.diagnostics()));
   heard(b.core);
 });

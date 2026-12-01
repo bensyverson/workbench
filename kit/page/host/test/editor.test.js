@@ -97,7 +97,8 @@ test("undo builds the previous text and redo the next; a new edit after an undo 
   assert.match(b.editor.text, /radius: 14, at: \[20, 30\][\s\S]*radius: 25, at: \[50, 50\]/);
   await b.editor.undo(); await b.editor.undo();
   assert.equal(b.editor.text, TEXT);
-  assert.deepEqual(await b.editor.undo(), { ok: true, text: TEXT, changed: false }, "nothing to undo");
+  // step 0 is the first text's
+  assert.deepEqual(await b.editor.undo(), { ok: true, text: TEXT, changed: false, step: 0, prior: 0 }, "nothing to undo");
 });
 
 test("Apply builds the person's text as one step; a text that does not build is its own diagnostics and keeps the history", async () => {

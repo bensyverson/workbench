@@ -155,24 +155,35 @@ export function createCore(o) {
 
   // ---- the run ----
   /**
-   * A new run of the workbench's load in place of the one before it, or none when a part has no runtime.
-   * @param {Workbench} w  one whose load built @param {OpenedTest} [test]
+   * A new run of `loaded` in place of the workbench's, or none when a part has no runtime. The run is made first: when
+   * that throws, the workbench keeps its load and its run.
+   * @param {Workbench} w @param {Loaded} loaded  one that built @param {OpenedTest} [test]
    */
-  function mount(w, test) {
-    w.run?.stop();
-    w.run = null;
-    w.frame = null;
-    if (!runnable(w.loaded)) return;
-    /** Whether the run is the one in front: an earlier load's, or one replaced, reaches nothing. */
-    const live = () => workbench === w && w.run === session;
+  function mount(w, loaded, test) {
     // the run's first frame is told once it is started and the status is, not from inside the call that starts it
     let starting = true;
-    const session = o.createSession(w.loaded, {
+    /** @type {S | null} */
+    const session = runnable(loaded) ? sessionOf(w, loaded, () => starting, test) : null;
+    w.run?.stop();
+    w.loaded = loaded;
+    w.run = session;
+    w.frame = null;
+    if (!session) return;
+    // Open on a failed test: paused at the instant the expectation read, not running on. A run that throws here is
+    // the one in front all the same, so it is heard
+    try { if (test) session.seek(test.at); else session.start(); } finally { starting = false; }
+  }
+
+  /** @param {Workbench} w @param {Loaded} loaded @param {() => boolean} starting @param {OpenedTest} [test] @returns {S} */
+  function sessionOf(w, loaded, starting, test) {
+    /** Whether the run is the one in front: an earlier load's, or one replaced, reaches nothing. */
+    const live = () => workbench === w && w.run === session;
+    const session = o.createSession(loaded, {
       requestFrame: o.requestFrame,
       // a release (a Grip, a Control with `to`, a view's commit) is written back into the text: one undo step
       onCommit: (commit) => { if (live()) write(commit); },
       onFrame: (snapshot) => {
-        if (!live() || starting) return;
+        if (!live() || starting()) return;
         w.frame = snapshot;
         changed(snapshot.status);
         emit("frame");
@@ -181,10 +192,7 @@ export function createCore(o) {
       onStage: (ds) => { if (live()) listed("stage", ds); },
       ...(test ? { run: { inputs: test.inputs, seed: test.seed } } : {}),
     });
-    w.run = session;
-    // Open on a failed test: paused at the instant the expectation read, not running on. A run that throws here is
-    // the one in front all the same, so it is heard
-    try { if (test) session.seek(test.at); else session.start(); } finally { starting = false; }
+    return session;
   }
 
   // ---- the text ----
@@ -209,10 +217,15 @@ export function createCore(o) {
         // the run cannot take the text, so it runs as a new run; the text and its history stay
         remount: (next, why) => {
           if (workbench !== w) return;
+          const edited = { ...next, diagnostics: diagnosticsOf(next) };
+          try { mount(w, edited); } catch (e) {
+            // no run was made, so nothing moved: the text is refused
+            if (w.loaded !== edited) throw e;
+            // the new run is in front, so its text is the one in force
+            problem(`starting the new run threw: ${thrown(e)}`);
+          }
           // a text that cannot run starts none: its own diagnostics say why
           if (runnable(next)) listed("editor", [{ code: "LOAD", severity: "warning", message: `${why}: the page started a new run on the edited text` }]);
-          w.loaded = { ...next, diagnostics: diagnosticsOf(next) };
-          mount(w);
           changed();
         },
         // the list describes the text in force: its lines and its records are the new text's
@@ -271,7 +284,7 @@ export function createCore(o) {
     w.text = { ...w.text, text: w.editor?.text ?? null };
     workbench = w;
     opened += 1;
-    try { if (loaded.composed) mount(w, test); } finally { changed(); }
+    try { if (loaded.composed) mount(w, loaded, test); } finally { changed(); }
   }
 
   /** The workbench file on the packages given, or the packages alone when there is none. */
@@ -354,7 +367,7 @@ export function createCore(o) {
     /** The person's text, built and put in force: one undo step. `from` and `may`: editor.js's apply. @param {string} draft @param {string} [from] @param {() => boolean} [may] */
     apply: (draft, from, may) => edit((editor) => editor.apply(draft, from, may)),
     write,
-    /** editor.js's undo. @param {string} [from] @param {() => boolean} [may] */
+    /** editor.js's undo. @param {number} [from] @param {() => boolean} [may] */
     undo: (from, may) => edit((editor) => editor.undo(from, may)),
     redo: () => edit((editor) => editor.redo()),
 

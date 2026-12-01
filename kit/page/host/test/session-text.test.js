@@ -195,7 +195,7 @@ test("Apply of the unchanged text rebuilds when the record in force is not the t
   b.f.tick(48);
   const n = b.rebuilds().length;
   const same = await b.editor.apply(b.editor.text);
-  assert.deepEqual(same, { ok: true, text: b.editor.text, changed: false }, "the text is in force: nothing to do");
+  assert.deepEqual([same.ok, same.text, same.changed], [true, b.editor.text, false], "the text is in force: nothing to do");
   assert.equal(b.rebuilds().length, n);
   // a rewind made past the session (the run's own), to before the drag, leaves the record of the text before
   s.page.run.rewind(0.01);

@@ -35,7 +35,8 @@ async function bench({ set = 8, start = (t) => t } = {}) {
   const params = () => s.page.run.params("bench");
   const apply = async (text) => {
     assert.notEqual(text, editor.text);
-    assert.deepEqual(await editor.apply(text), { ok: true, text, changed: true });
+    const { step: _, prior: __, ...said } = await editor.apply(text);
+    assert.deepEqual(said, { ok: true, text, changed: true });
     assert.deepEqual(remounts, []);
     assert.ok(s.textInForce());
   };
@@ -49,7 +50,8 @@ for (const [what, change, params] of [["renames", renamed, { zoom: 5 }], ["remov
     const b = await bench();
     const text = change(b.source);
     assert.notEqual(text, b.source);
-    assert.deepEqual(await b.editor.apply(text), { ok: true, text, changed: true });
+    const { step: _, prior: __, ...said } = await b.editor.apply(text);
+    assert.deepEqual(said, { ok: true, text, changed: true });
     assert.deepEqual(b.remounts, []);
     assert.deepEqual(b.s.page.run.params("bench"), params);
     assert.ok(b.s.textInForce());

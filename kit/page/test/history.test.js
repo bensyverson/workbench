@@ -24,3 +24,26 @@ test("48. one step per release; undo and redo give the texts; a new edit after a
   assert.equal(h.text, "v1", "committing the same text is no step");
   assert.equal(h.undo(), "v0");
 });
+
+test("each step has an identity: undo and redo go back to it, and an equal text committed anew is another", () => {
+  const h = createHistory("v0");
+  const first = h.step;
+  h.commit("v1");
+  const one = h.step;
+  assert.notEqual(one, first);
+  h.commit("v1");
+  assert.equal(h.step, one, "the same text is no step");
+  h.undo();
+  assert.equal(h.step, first);
+  h.redo();
+  assert.equal(h.step, one, "a redo is the same step");
+  h.commit("v2");
+  h.commit("v1");
+  assert.equal(h.text, "v1");
+  assert.notEqual(h.step, one, "an equal text is not the same step");
+  const again = h.step;
+  h.undo();
+  h.undo();
+  h.commit("v3");
+  assert.ok(![first, one, again].includes(h.step), "a dropped redo's identity is not used again");
+});

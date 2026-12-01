@@ -117,8 +117,8 @@ export function createScope({ core, env }) {
   const opened = core.opened;
   /** The writes in turn, so none is made from a text another is replacing. @type {Promise<unknown>} */
   let queue = Promise.resolve();
-  /** What the request has put in force: how many undo steps, the text it left, and whether another's came between them. */
-  const wrote = { steps: 0, left: /** @type {string | null} */ (null), mixed: false };
+  /** The history steps the request has made and not undone, oldest first, each with the one it was made on. @type {Array<{ step: number, prior: number }>} */
+  const wrote = [];
   /** The rows of each result `wb` gave out. @type {WeakMap<object, () => string>} */
   const rows = new WeakMap();
 
@@ -170,9 +170,7 @@ export function createScope({ core, env }) {
       return written(false, done.diagnostics.map((d) => listedDiagnostic("editor", d)));
     }
     if (done.changed) {
-      if (wrote.steps && base !== wrote.left) wrote.mixed = true;
-      wrote.steps += 1;
-      wrote.left = done.text;
+      wrote.push({ step: done.step, prior: done.prior });
       call.applied += 1;
     }
     return written(true, core.diagnostics());
@@ -286,23 +284,23 @@ export function createScope({ core, env }) {
   }
 
   /**
-   * Undoes every text the request put in force, newest first, when those are still the last steps of the history.
+   * Undoes every step the request made, newest first, when those are still the last steps of the history and no other
+   * came between them.
    * @returns {Promise<{ ok: true } | { ok: false, why: string }>}
    */
   function undoRequest() {
     /** @returns {Promise<{ ok: true } | { ok: false, why: string }>} */
     const job = async () => {
-      if (!wrote.steps) return { ok: true };
       const changedSince = "the text was changed since, or between, the request's steps: undo them one at a time";
-      while (wrote.steps) {
+      const apart = wrote.some((made, i) => i > 0 && made.prior !== wrote[i - 1].step);
+      while (wrote.length) {
         const gone = away();
         if (gone) return { ok: false, why: gone };
-        if (wrote.mixed || core.text !== wrote.left) return { ok: false, why: changedSince };
-        // refused in its turn if a write of the person's was waiting before it: that step is theirs
-        const done = await core.undo(/** @type {string} */ (wrote.left), () => away() === null);
+        if (apart) return { ok: false, why: changedSince };
+        // refused in its turn unless the step in force is the request's, a write of the person's waiting before it included
+        const done = await core.undo(wrote[wrote.length - 1].step, () => away() === null);
         if (!done.ok) return { ok: false, why: done.stale ? away() ?? changedSince : done.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ") };
-        wrote.steps -= 1;
-        wrote.left = done.text;
+        wrote.pop();
       }
       return { ok: true };
     };

@@ -52,7 +52,7 @@ Make one tool for each request. `createEvalTool` throws when no workbench file i
 | `onStep(step)` | after each call: `{ code, result, error, changed, applied }`; `applied` is the undo steps the call added |
 | `signal` | the request's; `context.signal` (`sample`'s) counts too |
 | `timeoutMs` | per call, `EVAL_TIMEOUT_MS` (30 s) |
-| `undoRequest()` | undoes everything the request's calls applied: `{ ok: true }`, or `{ ok: false, why }` when the text was changed since, or between its steps, a write of the person's still waiting included |
+| `undoRequest()` | undoes the history steps the request's calls made: `{ ok: true }`, or `{ ok: false, why }` when another step is in force since, or came between them, a write of the person's still waiting included. Steps are told apart by identity (kit/core's `step`), so the person's undo and redo of a request's step leaves it the request's, and an equal text applied anew is theirs |
 | `requestPrompt(core, { readme, request })` | the prompt for the workbench as it is now; throws over `MAX_PROMPT_BYTES` (256 KiB) |
 | `buildPrompt`, `guideFrom`, `byteLength`, `promptPackages` | its parts; `prompt.js` imports nothing |
 
@@ -76,7 +76,7 @@ The prompt says what each function does; `test/prompt.test.js` holds it to namin
 
 ## Invariants
 
-- A text that does not build changes nothing: no text, no history, no run, and nothing added to the person's diagnostics (the agent gets them, with lines). So `apply` builds first, then calls Core's `apply`, which builds again.
+- A text that does not build changes nothing: no text, no history, no run, and nothing added to the person's diagnostics (the agent gets them, with lines). So `apply` builds first, then calls Core's `apply`, which builds again. A text that builds and no run can be made of changes nothing either, but Core lists that refusal for the person too.
 - Writes run one at a time. A write is refused when the text moved while it built, the person's own waiting Apply included.
 - Nothing is written once the call is over (returned, timed out), the request aborted, or another workbench opened or being opened. Core asks again once its own build is done (`apply`'s `may`). A write the code did not await is done before the call returns.
 - A text whose build never ends does not outlast its call: a stop or the timeout answers, and later writes do not wait for it.
@@ -99,4 +99,3 @@ None of its own. A misuse (`edit` text not found, a bad `run` option, a write af
 ## Traps
 
 - **A second `editor` `LOAD` warning in Core would be marked "not a fault"** → give it, or the new-run notice, a code of its own and change `notice.js`. (confirmed 2026-12-01)
-- **`undoRequest` compares texts** → a person who edits and then restores the exact text the request left (a Grip dragged and dragged back) has their steps undone as the agent's, and the answer is `ok`. (confirmed 2026-12-01)
