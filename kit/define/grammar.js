@@ -17,7 +17,7 @@ import { recordOf, matchArgs, openKey, instanceName } from "./record.js";
 import { freeNames, paramNames } from "./free.js";
 import { FROM_CODES } from "../lower/codes.js";
 import { lowerRecord } from "./lower.js";
-import { unitOf, PLAIN } from "./scope.js";
+import { unitOf, inHelper, PLAIN } from "./scope.js";
 import { noteRoot, noteCall, noteConvention, misfit } from "./params.js";
 import { sideOf, paramSideOf, viewSideOf, viewsOf } from "./handles.js";
 import { INPUTS_NS } from "./validate-grammar.js";
@@ -150,9 +150,10 @@ function callAt(inst, at, code, made) {
  */
 function checkOptions(o) {
   const x = /** @type {Record<string, unknown>} */ (o);
-  const keys = "{ scope?, sources?, buildTime?, buildTimeBindings?, keywords?, shadowed?, file? }";
+  const keys = "{ scope?, sources?, places?, buildTime?, buildTimeBindings?, keywords?, shadowed?, file? }";
   if (x === null || typeof x !== "object" || Array.isArray(x)) throw new TypeError(`build(options) and check(options) take ${keys}`);
-  for (const k of Object.keys(x)) if (!["scope", "sources", "buildTime", "buildTimeBindings", "keywords", "shadowed", "file"].includes(k)) throw new TypeError(`build(options): unknown key '${k}'; it takes ${keys}`);
+  for (const k of Object.keys(x)) if (!["scope", "sources", "places", "buildTime", "buildTimeBindings", "keywords", "shadowed", "file"].includes(k)) throw new TypeError(`build(options): unknown key '${k}'; it takes ${keys}`);
+  if (x.places !== undefined && (x.places === null || typeof x.places !== "object" || Array.isArray(x.places) || !Object.values(x.places).every((p) => p !== null && typeof p === "object" && typeof /** @type {any} */ (p).src === "string" && Number.isInteger(/** @type {any} */ (p).line) && Number.isInteger(/** @type {any} */ (p).column)))) throw new TypeError("build({ places }): places is an object of each helper's { src, line, column } in the file, by name (helperPlaces(text))");
   if (x.keywords !== undefined && (x.keywords === null || typeof x.keywords !== "object" || Array.isArray(x.keywords) || !Object.values(x.keywords).every((w) => w === "const" || w === "let" || w === "function"))) throw new TypeError("build({ keywords }): keywords is an object of each top-level binding's keyword, \"const\", \"let\" or \"function\", by name");
   if (x.shadowed !== undefined && !(Array.isArray(x.shadowed) && x.shadowed.every((n) => typeof n === "string"))) throw new TypeError("build({ shadowed }): shadowed is a list of names");
   if (x.file !== undefined && typeof x.file !== "string") throw new TypeError("build({ file }): file is the module's source text, the text moduleScope was given");
@@ -852,7 +853,10 @@ class Program {
     /** Each name looked up in the scope: its unit, or null when it was refused. @type {Map<string, { name: string, kind: "fn" | "const", src: string } | null>} */
     const resolved = new Map();
     // Resolved helpers join the list as it is walked, so their own free names resolve too.
+    /** @type {Array<{ ast: any, src: string, what: string, at: { file: string, loc: Loc }, place?: { src: string, line: number, column: number } }>} */
     const sources = [...this.sources];
+    /** A top-level helper's place in the file, when the host gave one. @param {string} n */
+    const placeOf = (n) => (options.places && Object.hasOwn(options.places, n) ? options.places[n] : undefined);
     // helpers: { check: "all" } lowers every top-level function, reached or not.
     if (scope && d.helpers?.check === "all") {
       for (const [name, v] of Object.entries(scope)) {
@@ -864,51 +868,53 @@ class Program {
           continue;
         }
         resolved.set(name, keyed(r.unit, options.keywords));
-        if (r.ast) sources.push({ ast: r.ast, src: r.unit.src, what: `the top-level helper '${name}'`, at: { file: root.file, loc: root.loc } });
+        if (r.ast) sources.push({ ast: r.ast, src: r.unit.src, what: `the top-level helper '${name}'`, at: { file: root.file, loc: root.loc }, place: placeOf(name) });
       }
     }
     for (const src of sources) {
       for (const { name, member, loc } of freeNames(src.ast)) {
         if (allowed.has(name) || resolved.has(name)) continue;
         const lambdaAt = { lambda: { src: src.src, loc } };
+        // a helper's diagnostic is at its own line of the file when the host said where it is; else at the call that reaches it
+        const here = { file: src.at.file, loc: inHelper(src.place, src.src, loc) ?? src.at.loc };
         const inScope = scope !== undefined && Object.hasOwn(scope, name);
         if (member !== undefined && JS_GLOBALS.has(name) && !inScope) {
           const bare = allowed.has(member) ? `use ${member}` : `${name} is not in the language`;
-          this.diagnostics.push(diag("B008", `${src.what} reads "${name}", which it cannot see: only its text is compiled.`, `${bare}${bare === `use ${member}` ? `, not ${name}.${member}` : ""}`, src.at, lambdaAt));
+          this.diagnostics.push(diag("B008", `${src.what} reads "${name}", which it cannot see: only its text is compiled.`, `${bare}${bare === `use ${member}` ? `, not ${name}.${member}` : ""}`, here, lambdaAt));
           continue;
         }
         if (inScope) {
           const r = unitOf(name, /** @type {Record<string, unknown>} */ (scope)[name], options.sources && Object.hasOwn(options.sources, name) ? options.sources[name] : undefined);
           if ("code" in r) {
             resolved.set(name, null);
-            this.diagnostics.push(diag(r.code, `${src.what} reads the top-level '${name}', which a lambda cannot use: ${r.reason}. A lambda can read ${PLAIN}.`, r.tip, src.at, lambdaAt));
+            this.diagnostics.push(diag(r.code, `${src.what} reads the top-level '${name}', which a lambda cannot use: ${r.reason}. A lambda can read ${PLAIN}.`, r.tip, here, lambdaAt));
             continue;
           }
           // Refused only once the binding itself is usable, so a mistake the binding has gets its own code alone.
           if (shadowed.has(name)) {
             resolved.set(name, null);
-            this.diagnostics.push(diag("B013", `${src.what} reads "${name}", but the file declares "${name}" at its top level and again below it, in build-time code or a helper: a lambda's text cannot say which one it means, and the kit would read the top-level one.`, `rename one of the two "${name}"s`, src.at, lambdaAt));
+            this.diagnostics.push(diag("B013", `${src.what} reads "${name}", but the file declares "${name}" at its top level and again below it, in build-time code or a helper: a lambda's text cannot say which one it means, and the kit would read the top-level one.`, `rename one of the two "${name}"s`, here, lambdaAt));
             continue;
           }
           resolved.set(name, keyed(r.unit, options.keywords));
-          if (r.ast) sources.push({ ast: r.ast, src: r.unit.src, what: `the top-level helper '${name}'`, at: src.at });
+          if (r.ast) sources.push({ ast: r.ast, src: r.unit.src, what: `the top-level helper '${name}'`, at: src.at, place: placeOf(name) });
           continue;
         }
         if (buildTime.has(name) && !bindings.has(name) && sources.some((o) => o.ast !== src.ast && paramNames(o.ast).includes(name))) {
-          this.diagnostics.push(diag("B013", `${src.what} reads "${name}": "${name}" is a parameter of another lambda, not a name this lambda can see.`, `pass it in as an argument (or a parameter of this lambda), or move this use into the lambda whose parameter it is`, src.at, lambdaAt));
+          this.diagnostics.push(diag("B013", `${src.what} reads "${name}": "${name}" is a parameter of another lambda, not a name this lambda can see.`, `pass it in as an argument (or a parameter of this lambda), or move this use into the lambda whose parameter it is`, here, lambdaAt));
           continue;
         }
         if (buildTime.has(name)) {
-          this.diagnostics.push(diag("B013", `${src.what} reads "${name}", which this file declares only inside build-time code, not at its top level: a lambda sees only its own names, the ${d.name} Dialect's, the Program's and the file's top-level bindings.`, `move it to the top level (const ${name} = …), or write its value into the lambda's text: \`(…) => … \${${name}} …\``, src.at, lambdaAt));
+          this.diagnostics.push(diag("B013", `${src.what} reads "${name}", which this file declares only inside build-time code, not at its top level: a lambda sees only its own names, the ${d.name} Dialect's, the Program's and the file's top-level bindings.`, `move it to the top level (const ${name} = …), or write its value into the lambda's text: \`(…) => … \${${name}} …\``, here, lambdaAt));
           continue;
         }
         // A JavaScript value global is no name to declare: a param is finite, and a top-level one would shadow it.
         if (Object.hasOwn(VALUE_GLOBALS, name)) {
-          this.diagnostics.push(diag("B008", `${src.what} reads "${name}", which it cannot see: only its text is compiled.`, `${name} is not in the ${d.name} language: use ${VALUE_GLOBALS[name]} instead`, src.at, lambdaAt));
+          this.diagnostics.push(diag("B008", `${src.what} reads "${name}", which it cannot see: only its text is compiled.`, `${name} is not in the ${d.name} language: use ${VALUE_GLOBALS[name]} instead`, here, lambdaAt));
           continue;
         }
         const ways = [scope ? "define it at the top level of the file" : null, constSlot ? `declare it on the Program, .${constSlot}("${name}", "…")` : null, d.globals && "$" in d.globals ? `make it a parameter and read $.${name}` : null].filter(Boolean);
-        this.diagnostics.push(diag("B008", `${src.what} reads "${name}", which it cannot see: only its text is compiled.`, ways.length ? ways.join(", or ") : `use only its parameters, the ${d.name} Dialect's names and the Program's helpers`, src.at, lambdaAt));
+        this.diagnostics.push(diag("B008", `${src.what} reads "${name}", which it cannot see: only its text is compiled.`, ways.length ? ways.join(", or ") : `use only its parameters, the ${d.name} Dialect's names and the Program's helpers`, here, lambdaAt));
       }
     }
     return /** @type {Array<{ name: string, kind: "fn" | "const", src: string }>} */ ([...resolved.values()].filter(Boolean));

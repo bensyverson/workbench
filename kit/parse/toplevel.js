@@ -160,6 +160,7 @@ export function topLevelNames(code) {
  * @property {"const" | "let"} keyword
  * @property {string} init  The initializer's source text as written, from its first to its last character of code
  *   (comments around it and parens wrapping all of it left out), so an arrow's is what `String(fn)` gives.
+ * @property {{ line: number, column: number }} at  where `init` starts in the file: its line (the first is 1) and column (the first is 0)
  */
 
 /** The statements of the program that declare things, with `export` taken off. @param {string} code @returns {N[]} */
@@ -180,7 +181,7 @@ export function topLevelBindings(code) {
   const out = [];
   for (const s of topStatements(code)) {
     if (s.type !== "VariableDeclaration" || s.kind === "var") continue;
-    for (const d of s.declarations) if (d.id.type === "Identifier" && d.init) out.push({ name: d.id.name, keyword: s.kind, init: code.slice(d.init.start, d.init.end) });
+    for (const d of s.declarations) if (d.id.type === "Identifier" && d.init) out.push({ name: d.id.name, keyword: s.kind, init: code.slice(d.init.start, d.init.end), at: { line: d.init.loc.start.line, column: d.init.loc.start.column } });
   }
   return out;
 }
@@ -192,10 +193,10 @@ export function topLevelBindings(code) {
  * generators are listed too (the Definition API refuses them by name). Throws a ScanError as `topLevelBindings`
  * does.
  * @param {string} code
- * @returns {Array<{ name: string, init: string }>}
+ * @returns {Array<{ name: string, init: string, at: { line: number, column: number } }>}  `at` is where `init` starts, as `Binding`'s
  */
 export function topLevelFunctions(code) {
-  return topStatements(code).filter((s) => s.type === "FunctionDeclaration" && s.id).map((s) => ({ name: s.id.name, init: code.slice(s.start, s.end) }));
+  return topStatements(code).filter((s) => s.type === "FunctionDeclaration" && s.id).map((s) => ({ name: s.id.name, init: code.slice(s.start, s.end), at: { line: s.loc.start.line, column: s.loc.start.column } }));
 }
 
 /**
@@ -222,6 +223,12 @@ export function reassignedFunctions(code) {
  * @returns {{ arrow: string } | { error: string }}
  */
 export function functionAsArrow(text) {
+  const r = arrowParts(text);
+  return "error" in r ? r : { arrow: r.arrow };
+}
+
+/** `functionAsArrow` with the offsets in `text` its arrow is made from. @param {string} text @returns {{ arrow: string, open: number, close: number, body: { start: number, end: number } } | { error: string }} */
+function arrowParts(text) {
   const notOne = { error: "the text is not a function declaration" };
   /** @type {N} */
   let tree;
@@ -241,7 +248,20 @@ export function functionAsArrow(text) {
     if (code[i] === "(") depth++;
     else if (code[i] === ")" && --depth === 0) { close = i; break; }
   }
-  return { arrow: `${text.slice(open, close + 1)} => ${text.slice(only.body.start - 1, only.body.end - 1)}` };
+  const body = { start: only.body.start - 1, end: only.body.end - 1 };
+  return { arrow: `${text.slice(open, close + 1)} => ${text.slice(body.start, body.end)}`, open, close, body };
+}
+
+/**
+ * Where `functionAsArrow(text)`'s arrow takes its two parts from in `text`: the parameter list is `text` from `open`
+ * to `close` (inclusive), the body from `bodyStart`, with ` => ` between them. What turns a place in the arrow back
+ * into one in the declaration. Nothing for a text `functionAsArrow` refuses.
+ * @param {string} text
+ * @returns {{ open: number, close: number, bodyStart: number } | undefined}
+ */
+export function functionArrowParts(text) {
+  const f = arrowParts(text);
+  return "open" in f ? { open: f.open, close: f.close, bodyStart: f.body.start } : undefined;
 }
 
 /** Whether the names in `r` count as build code names of the file: see `buildTimeShadows`. @param {Analysis} a @param {Binding_} r */

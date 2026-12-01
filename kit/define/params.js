@@ -52,7 +52,7 @@ import { handedOver } from "./strays.js";
 /** The open run, while `programFn` runs. @type {Run | null} */
 let current = null;
 
-const RUN_KEYS = ["values", "args", "scope", "sources", "buildTime", "buildTimeBindings", "keywords", "shadowed", "file"];
+const RUN_KEYS = ["values", "args", "scope", "sources", "places", "buildTime", "buildTimeBindings", "keywords", "shadowed", "file"];
 
 /**
  * A Program opened its root. The run's Program, whose params `$` answers, is the one a first build found the code

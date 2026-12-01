@@ -48,6 +48,16 @@ export function helperSources(text) {
 }
 
 /**
+ * Where each helper's text starts in the file, by name (the names `helperSources` gives), with the text itself: a
+ * diagnostic about a helper is reported at its own line, and the text says it is the one that was lowered.
+ * @param {string} text
+ * @returns {Record<string, { src: string, line: number, column: number }>}
+ */
+export function helperPlaces(text) {
+  return Object.fromEntries([...topLevelBindings(text).filter((b) => b.keyword === "const"), ...topLevelFunctions(text)].map((b) => [b.name, { src: b.init, line: b.at.line, column: b.at.column }]));
+}
+
+/**
  * The build options for a module imported from `withScope(text)`: its top-level bindings (from the epilogue's
  * export; none when `mod` lacks it), each helper's source, each binding's keyword, the names its text declares
  * only inside build-time code, and the text itself as `file`, on which the builder runs the shadow scan (it knows
@@ -63,5 +73,5 @@ export function moduleScope(text, mod) {
   // A function declaration is reassignable, so its text vouches only when no code of the module can rebind it.
   for (const name of reassignedFunctions(text)) delete sources[name];
   const keywords = Object.fromEntries([...topLevelBindings(text).map((b) => [b.name, b.keyword]), ...topLevelFunctions(text).map((f) => [f.name, "function"])]);
-  return { scope, sources, buildTime: buildTimeNames(text), buildTimeBindings: buildTimeBindings(text), keywords, file: text };
+  return { scope, sources, places: helperPlaces(text), buildTime: buildTimeNames(text), buildTimeBindings: buildTimeBindings(text), keywords, file: text };
 }

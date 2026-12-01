@@ -263,6 +263,8 @@ export interface BuildDiagnostic extends Diagnostic {
 export interface BuildOptions {
   scope?: Record<string, unknown>;
   sources?: Record<string, string>;
+  /** Where each helper's text starts in the Program file (`helperPlaces(text)`), by name: its line (the first is 1), its column (the first is 0) and the text. A diagnostic about a helper whose own text this is (its `lambda.loc` is inside it) is reported at that place in the file; with no place for it, or another text, it is reported at the call that reaches it (for a lowering's, the Program's opening). */
+  places?: Record<string, { src: string; line: number; column: number }>;
   buildTime?: string[];
   /** The subset of `buildTime` the file binds as a `const`/`let`/`var`, `catch` or loop variable (`buildTimeBindings(text)`): such a name is a build-time local even when another lambda also has a parameter of it, so B013 keeps its build-time wording. Absent, a name that is another lambda's parameter is told so. */
   buildTimeBindings?: string[];

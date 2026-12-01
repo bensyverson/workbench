@@ -4,7 +4,7 @@
 // project/2026-11-24-architecture-synthesis.md §3.2.
 
 import { lambdaSource, constSource } from "./shapes.js";
-import { functionAsArrow } from "../parse/toplevel.js";
+import { functionAsArrow, functionArrowParts } from "../parse/toplevel.js";
 import { describe } from "./tags.js";
 
 /** @import { ArrowFunctionExpression } from "../parse/ast.js" */
@@ -121,4 +121,61 @@ export function unitOf(name, v, source) {
   const c = constSource(b.src);
   if ("error" in c) return { code: "B012", reason: c.error, tip: `declare it on the Program, .const("${name}", "…")` };
   return { unit: { name, kind: "const", src: b.src } };
+}
+
+/** @typedef {{ line: number, column: number }} Pos */
+/** @typedef {{ start: Pos, end: Pos }} Span */
+
+/** A JavaScript line terminator, as the parser counts lines. */
+const LINE_BREAK = new RegExp(String.raw`\r\n|[\n\r  ]`, "g");
+
+/** The offset in `text` of a position (line from 1, column from 0). @param {string} text @param {Pos} p */
+function offsetAt(text, p) {
+  let line = 1, at = 0;
+  for (const m of text.matchAll(LINE_BREAK)) {
+    if (line === p.line) break;
+    line++; at = /** @type {number} */ (m.index) + m[0].length;
+  }
+  return at + p.column;
+}
+
+/** The position in `text` of an offset. @param {string} text @param {number} offset @returns {Pos} */
+function posAt(text, offset) {
+  let line = 1, from = 0;
+  for (const m of text.matchAll(LINE_BREAK)) {
+    const end = /** @type {number} */ (m.index) + m[0].length;
+    if (end > offset) break;
+    line++; from = end;
+  }
+  return { line, column: offset - from };
+}
+
+/**
+ * Where a place inside a helper's lowered text is in the Program file. `place` is the helper's own (BuildOptions
+ * `places`); it is used only when `unitSrc`, the text that was lowered, is that helper's: its text as written, or for
+ * a function declaration the arrow `functionAsArrow` makes of it, which is mapped back offset by offset (the arrow
+ * moves the parameter list and the body, and drops `function name`). Nothing otherwise, so a host that gives no
+ * place, or one for another text, changes nothing.
+ * @param {{ src: string, line: number, column: number } | undefined} place
+ * @param {string} unitSrc
+ * @param {Span | undefined} loc  inside `unitSrc`; the first line is 1
+ * @returns {Span | undefined}
+ */
+export function inHelper(place, unitSrc, loc) {
+  if (!place || !loc) return undefined;
+  /** @type {(offset: number) => number} */
+  let original = (o) => o;
+  if (place.src !== unitSrc) {
+    const f = functionAsArrow(place.src);
+    const parts = functionArrowParts(place.src);
+    if (!("arrow" in f) || f.arrow !== unitSrc || !parts) return undefined;
+    const params = parts.close - parts.open + 1;
+    original = (o) => (o < params ? parts.open + o : o < params + 4 ? parts.close : parts.bodyStart + (o - params - 4));
+  }
+  /** @param {Pos} p @returns {Pos} */
+  const move = (p) => {
+    const q = posAt(place.src, original(offsetAt(unitSrc, p)));
+    return { line: place.line + q.line - 1, column: q.line === 1 ? place.column + q.column : q.column };
+  };
+  return { start: move(loc.start), end: move(loc.end) };
 }

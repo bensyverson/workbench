@@ -12,6 +12,7 @@ import { DefinitionError } from "./dialect.js";
 import { registeredFor } from "./registry.js";
 import { setOwn } from "./record.js";
 import { forgetHandles } from "./handles.js";
+import { inHelper } from "./scope.js";
 
 /** @import * as T from "./define.js" */
 /** @import { Runtime } from "./runtime.js" */
@@ -19,12 +20,13 @@ import { forgetHandles } from "./handles.js";
 /**
  * Lowers a Program that built, keeping its frames' boxes and its Dialect's edges on it. A diagnostic comes back at a
  * line of the file: a lambda's, whose own `loc` is inside its source, at the call that holds it, and a helper's or a
- * constant's at the Program's opening, each with that source and `loc` under `lambda`, as B008 gives them. A Dialect's
+ * constant's at its own line when the host gave its `places` (else at the Program's opening), each with that source
+ * and `loc` under `lambda`, as B008 gives them. A Dialect's
  * function that throws while it lowers (`environment`) is reported at the opening too, never thrown to the holder.
- * @param {any} program  the Program (grammar.js) @param {Array<{ name: string, kind: "fn" | "const", src: string }>} units
+ * @param {any} program  the Program (grammar.js) @param {Array<{ name: string, kind: "fn" | "const", src: string }>} units @param {T.BuildOptions} options
  * @returns {T.BuildDiagnostic[]}
  */
-function lowerHeld(program, units) {
+function lowerHeld(program, units, options) {
   const record = program.built(units);
   const opening = { file: program.root.file, loc: program.root.loc };
   let lowered;
@@ -37,7 +39,9 @@ function lowerHeld(program, units) {
     const call = d.unit !== undefined ? opening : LAMBDA_AT.get(d);
     if (!call) return { ...d, severity }; // already at its call, or at the Dialect's line
     const src = d.unit !== undefined ? named.get(d.unit) : lambdas.get(d.ref.id);
-    return { ...d, severity, tip: d.tip ?? "", file: call.file, loc: call.loc, range: [0, 0], lambda: { src: src ?? "", loc: d.loc } };
+    // a helper's own line of the file, when the host said where its text is
+    const own = d.unit !== undefined && src !== undefined && options.places && Object.hasOwn(options.places, d.unit) ? inHelper(options.places[d.unit], src, d.loc) : undefined;
+    return { ...d, severity, tip: d.tip ?? "", file: call.file, loc: own ?? call.loc, range: [0, 0], lambda: { src: src ?? "", loc: d.loc } };
   });
 }
 
@@ -61,7 +65,7 @@ function threw(program, e, at) {
 export function analyzeHeld(program, options, seen) {
   const { diagnostics } = program.analyze(options, seen);
   const result = /** @type {{ failed: boolean, units: any[] }} */ (seen.get(program));
-  const lowering = result.failed ? [] : lowerHeld(program, result.units);
+  const lowering = result.failed ? [] : lowerHeld(program, result.units, options);
   if (lowering.some((d) => d.severity === "error")) result.failed = true;
   return [...diagnostics, ...lowering, ...readDiagnostics(program)];
 }
