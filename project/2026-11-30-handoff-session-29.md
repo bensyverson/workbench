@@ -2,6 +2,8 @@
 
 *2026-11-30, session 29 (main thread; every implementer and reviewer Sonnet, at Ben's word; blind legs Sonnet and Haiku). Picks up after [session 28's handoff](2026-11-30-handoff-session-28.md). This session's commits are `58f157f..` through this file's last change.*
 
+> **Added after the handoff was first written.** Ben tried `examples/drag` in Safari 27.2: scrubbing both ways, branching and release-outside work; **Resume did nothing**. Cause: the panels rewrote the button's label every frame, and Safari drops a click whose text node is replaced mid-press (fixed, with `setText`; older than this session; Ben has not yet confirmed the fix). Left from the same sitting: a drag made while paused does not show until time moves (`pgJWoG`'s first note), and tile sweep buttons likely have the same click bug (`4Yp7oV`). `local/resume-debug.html` is a temporary probe page to delete.
+
 ## Next
 
 **Plan the thin end-to-end slice** (`unnhEa` ▸ `RgNlZ4`). Ben parked the default environment (`1TmpOf`, [backlog](backlog.md)) to target it. As the integrator proposed it: in a Claude artifact, a person asks for something, an agent writes a workbench Program from two or three packages, and it runs and can be edited; no book. Ben answered "Yes, we can park 1TmpOf for now, and target the thin slice next"; they did not answer the book question separately. Plan before building: what the artifact platform allows is the first thing to probe.
