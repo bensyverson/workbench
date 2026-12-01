@@ -41,8 +41,9 @@ import { RunError } from "./codes.js";
  * @param {(T: Q) => { T: string, stepped: string[] }} deps.instant
  * @param {(target: Q) => void} deps.advance
  * @param {ReturnType<typeof import("./param-wires.js").createParamFeed>} deps.paramFeed
+ * @param {ReturnType<typeof import("./rebuild.js").createRebuild>["trialBuild"]} deps.trialBuild
  */
-export function createRunApi({ later, s, at, parts, byName, composed, clockSource, header, inputs, diagnostics, builds, hashes, frameLog, planner, delivery, taps, checkpoints, scan, judge, log, settler, upcoming, instant, advance, paramFeed }) {
+export function createRunApi({ later, s, at, parts, byName, composed, clockSource, header, inputs, diagnostics, builds, hashes, frameLog, planner, delivery, taps, checkpoints, scan, judge, log, settler, upcoming, instant, advance, paramFeed, trialBuild }) {
   const { catchUp } = header;
   const { nextInstant } = scan;
   const { insert } = log;
@@ -82,6 +83,9 @@ export function createRunApi({ later, s, at, parts, byName, composed, clockSourc
     if (frames && (!end || cmp(target, end) > 0)) logFrames(target);
     advance(target);
   }
+
+  /** The stamp an input put in force at once takes: run.T, or the first millisecond after it when an instant already ran there. */
+  const atOnceStamp = () => (at.lastT && cmp(s.now, at.lastT) <= 0 ? afterMs(s.now) : s.now);
 
   /** @param {string} name */
   function mustPart(name) {
@@ -143,6 +147,16 @@ export function createRunApi({ later, s, at, parts, byName, composed, clockSourc
     /** Discards the later history: what is added from here is the only continuation. */
     dropLater() { later.drop(); },
     /**
+     * Adds an input at the end of the later history, stamped there: it plays when the history does and goes with
+     * dropLater. False, and nothing is added, when no history is ahead. Refusals are run.input's; a param is judged
+     * as it applies. @param {Record<string, any>} e @returns {boolean}
+     */
+    addLater(e) {
+      if (!later.to()) return false;
+      later.add(log.place(inputEntry({ ...e, T: later.end() }, toQ)).entry);
+      return true;
+    },
+    /**
      * The next instant, run, and the inputs stamped at it that it made (a param wire's) applied; null when no part has
      * a clock. Inside a later history it plays that history, and one with no instant left runs to its end.
      */
@@ -201,8 +215,7 @@ export function createRunApi({ later, s, at, parts, byName, composed, clockSourc
      */
     inputNow(e) {
       if (e && typeof e === "object" && e.T !== undefined) throw new Error("run.inputNow stamps the input itself (run.T, or the first millisecond after it): pass no T, or use run.input");
-      const { lastT } = at;
-      const entry = inputEntry({ ...e, T: lastT && cmp(s.now, lastT) <= 0 ? afterMs(s.now) : s.now }, toQ);
+      const entry = inputEntry({ ...e, T: atOnceStamp() }, toQ);
       if (behind(entry)) {
         const refused = settler.fork(entry.T, () => problem(entry, { atOnce: true }));
         if (refused) throw refused;
@@ -232,7 +245,7 @@ export function createRunApi({ later, s, at, parts, byName, composed, clockSourc
       /** @type {Entry} */
       let entry;
       // a kind the log no longer has is a refusal too (log.js), so it is the answer, not a throw
-      try { entry = inputEntry({ ...e, T: e.T ?? (lastT && cmp(s.now, lastT) <= 0 ? afterMs(s.now) : s.now) }, toQ); } catch (x) {
+      try { entry = inputEntry({ ...e, T: e.T ?? atOnceStamp() }, toQ); } catch (x) {
         if (x instanceof RunError) return x;
         throw x;
       }
@@ -240,6 +253,18 @@ export function createRunApi({ later, s, at, parts, byName, composed, clockSourc
       const atOnce = e.T === undefined;
       if (atOnce && behind(entry)) return settler.ask(entry, () => problem(entry, { atOnce }));
       return problem(entry, { question: true, atOnce });
+    },
+    /**
+     * Whether the run would put an input in force, with no effect: false for one `refusal` refuses, and for a rebuild
+     * that would be logged and fail (its record is tried, init and all, on a fork). A host asks before it discards a
+     * later history for an edit. @param {Record<string, any>} e @returns {boolean}
+     */
+    takes(e) {
+      if (run.refusal(e)) return false;
+      if (e.kind !== "rebuild") return true;
+      const entry = inputEntry({ ...e, T: e.T ?? atOnceStamp() }, toQ);
+      const p = mustPart(/** @type {string} */ (entry.part));
+      return settler.fork(entry.T, () => trialBuild(p, /** @type {Record<string, any>} */ (entry.record), entry.package ?? null, undefined, entry.unset).ok);
     },
     /** The records a tapped Event output (`<part>.out.<output>`, named in createRun's `taps`) pushed, in order, each with its instant in seconds. @param {string} handle */
     tapped(handle) { return taps.read(handle); },

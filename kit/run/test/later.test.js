@@ -378,3 +378,42 @@ test("an input logged ahead of the run's T is held with the history, and waits a
   assert.equal(run.params("p").v, 5);
   replays(composed, options, run);
 });
+
+test("run.takes says whether the run would put an input in force, and changes nothing", () => {
+  const P = tiny("p", { state: { k: "f64" }, inputs: false, ports: { out: {}, in: {} } },
+    { clock: () => ({ tick: 1 / 8 }), init: (r) => { if (r.size === 13) throw new Error("no"); return { k: 0 }; }, step: (s) => s });
+  const composed = composedFrom(workbench("c").part(P.grammar("p").param("v", { value: 1 })).show("state"));
+  const run = createRun(composed, { runtimes: [P.runtime] });
+  run.runUntil(0.5);
+  run.inputNow(param(5));
+  run.runUntil(1);
+  run.rewind(0.5, { keepLater: true });
+  const record = run.composed.parts[0].record;
+  const was = sig(run);
+  assert.equal(run.takes({ kind: "rebuild", part: "p", record: { ...record, size: 3 } }), true);
+  assert.equal(run.takes({ kind: "rebuild", part: "p", record: { ...record, size: 13 } }), false);
+  assert.equal(run.takes({ kind: "rebuild", part: "nope", record }), false);
+  assert.equal(run.takes(param(2)), true);
+  assert.equal(run.takes(param("x")), false);
+  assert.equal(sig(run), was);
+  assert.equal(toNumber(run.later), 1);
+});
+
+test("run.addLater puts an input at the end of the later history: it plays there and goes with a drop", () => {
+  const { composed, options, run } = played();
+  assert.equal(run.addLater(inp(1)), false, "with no history there is nothing to add to");
+  run.rewind(0.75, { keepLater: true });
+  assert.equal(run.addLater(inp(1)), true);
+  assert.equal(run.log.inputs.length, 2, "held, not logged");
+  assert.equal(toNumber(run.later), 2);
+  run.runUntil(run.later);
+  assert.deepEqual(run.log.inputs.at(-1).value, { n: 1 });
+  assert.equal(run.log.inputs.at(-1).T, "2");
+  replays(composed, options, run);
+  const other = played().run;
+  other.rewind(0.75, { keepLater: true });
+  other.addLater(inp(1));
+  other.dropLater();
+  other.runUntil(3);
+  assert.equal(other.log.inputs.length, 2);
+});

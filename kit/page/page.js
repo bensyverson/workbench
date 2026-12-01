@@ -227,14 +227,16 @@ export function createPage(options) {
   /** Whether what is logged now is the kit's own, not a person's (`keepingLater`). */
   let keeping = false;
   /**
-   * A person's input made from an earlier point discards the later history a scrub kept (kit/run's `dropLater`), and
-   * only once the run would take it, so a refused one is thrown here and changes nothing. @param {Record<string, any>} e
+   * A person's input or edit made from an earlier point discards the later history a scrub kept (kit/run's
+   * `dropLater`), before it is logged, so none of it is played on the way to the input's stamp. Only one the run would
+   * take does (`run.takes`), so a refused or failed one keeps it all. @param {Record<string, any>} e
    */
-  const branch = (e) => {
-    if (!run.later || keeping) return;
-    const no = run.refusal(e);
-    if (no) throw no;
-    run.dropLater();
+  const branch = (e) => { if (run.later && !keeping && run.takes(e)) run.dropLater(); };
+  /** Runs `fn`, and what it logs discards no later history. @template R @param {() => R} fn @returns {R} */
+  const keepingLater = (fn) => {
+    const was = keeping;
+    keeping = true;
+    try { return fn(); } finally { keeping = was; }
   };
 
   /**
@@ -271,11 +273,8 @@ export function createPage(options) {
    * input is stamped before it. @param {Record<string, any>} e
    */
   const logNow = (e) => {
-    // a record is never refused as it is logged: it discards the history when the run takes it
-    const rebuild = e.kind === "rebuild";
-    if (!rebuild) branch(e);
+    branch(e);
     const entry = run.inputNow(e);
-    if (rebuild && !keeping && recordOf(e.part) === e.record) run.dropLater();
     latest = Math.max(latest, toNumber(entry.T));
     return entry;
   };
@@ -356,13 +355,9 @@ export function createPage(options) {
     logRebuild: (part, record) => { logNow({ kind: "rebuild", part, record }); },
     /**
      * Runs `fn`, and what it logs discards no later history: the kit's own sends, not a person's (a view's drag the
-     * host cancels because the run moved under it). @template R @param {() => R} fn @returns {R}
+     * host cancels because the run moved under it).
      */
-    keepingLater(fn) {
-      const was = keeping;
-      keeping = true;
-      try { return fn(); } finally { keeping = was; }
-    },
+    keepingLater,
     /** Every Grip now, each `at` a point of its part's own frame: what a view's snapshot lists and a view draws. */
     grips: gripDesk.list,
     /** Takes hold of a Grip at a point of its part's frame (grip-desk.js's `grab`). */
@@ -406,9 +401,18 @@ export function createPage(options) {
      * the text is not the one the record was built from (H012). What a Grip or a Control with `to` is disabled by.
      */
     writeProblem,
-    /** The focus left: every held button and trigger is let go; the run goes on. */
+    /**
+     * The focus left: every held button and trigger is let go; the run goes on. The releases are the kit's own, so a
+     * later history stays, and each is put at its end too: the press may be in it, with no release of its own.
+     */
     blur() {
-      for (const change of held.release()) if (Object.hasOwn(controls, change.name)) logInput({ kind: "control", part: PAGE, name: change.name, value: change.value });
+      for (const change of held.release()) {
+        if (!Object.hasOwn(controls, change.name)) continue;
+        const e = { kind: "control", part: PAGE, name: change.name, value: change.value };
+        // the end's first: with no clock the release made now plays the history up to its stamp, which may be its end
+        run.addLater(e);
+        keepingLater(() => logInput(e));
+      }
     },
     /** What a host UI shows next: the instant, the run's N diagnostics and the page's H ones. */
     status() {

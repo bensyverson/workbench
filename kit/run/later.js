@@ -57,8 +57,16 @@ export function createLater({ s, put, take }) {
     return out;
   }
 
+  /** The stamp an input added at the history's end takes: where it ends, or the latest stamp held past that. */
+  const end = () => {
+    const last = held.at(-1)?.T;
+    return /** @type {Q} */ (last && top && cmp(last, top) > 0 ? last : top);
+  };
+
   return {
-    to, release,
+    to, release, end,
+    /** Adds an input at the end of the history, stamped `end()`. @param {Entry} e */
+    add(e) { held.push(e); },
     /** Of what `release` put in the log, takes back what the run has not reached. @param {Entry[]} released */
     retake(released) {
       if (!to()) return;

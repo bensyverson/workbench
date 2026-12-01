@@ -277,15 +277,17 @@ export function createSession(loaded, options) {
     // a workbench file's rebuild reads no params and so refuses none: its record's declarations say what it takes
     return { record, unset: Object.keys(set).filter((n) => !kept.includes(n) || !takes(record.params, n, set[n])) };
   };
+  /** The rebuild input a record of the text is logged as. @param {string} part @param {ReturnType<typeof recordFrom>} made */
+  const rebuildOf = (part, { record, unset }) => ({ kind: "rebuild", part, record, ...(unset.length ? { unset } : {}) });
   /**
    * Puts a record of the text in force at once (kit/run's inputNow: no frame shows the text new and the record old),
    * unsetting the params it was not built with.
    * @param {string} part @param {ReturnType<typeof recordFrom>} made
    */
-  function putInForce(part, { record, unset }) {
-    ofText.add(record);
-    builtFrom(record, text);
-    page.run.inputNow({ kind: "rebuild", part, record, ...(unset.length ? { unset } : {}) });
+  function putInForce(part, made) {
+    ofText.add(made.record);
+    builtFrom(made.record, text);
+    page.run.inputNow(rebuildOf(part, made));
   }
   /**
    * The text is the source of truth, and a rewind moves the run, not the text (the integrator's ruling, 2026-11-27):
@@ -621,12 +623,14 @@ export function createSession(loaded, options) {
       ofText = new WeakSet();
       unrestored.clear();
       unrestoredSaid.clear();
+      // an edit from an earlier point discards the later history before any record is logged, so none of it plays on
+      // the way, unless the run would take none of the records (asking each against the records in force now is enough:
+      // until one is taken, nothing has changed)
+      if (userParts.some((/** @type {string} */ part) => page.run.takes(rebuildOf(part, /** @type {ReturnType<typeof recordFrom>} */ (records.get(part)))))) page.run.dropLater();
       for (const part of userParts) {
         if (next.source) texts[part] = next.source;
         putInForce(part, /** @type {ReturnType<typeof recordFrom>} */ (records.get(part)));
       }
-      // an edit from an earlier point discards the later history, unless the run took none of its records
-      if (userParts.some((/** @type {string} */ part) => recordOf(part) === records.get(part)?.record)) page.run.dropLater();
       notify();
       return { ok: true };
     },

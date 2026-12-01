@@ -161,16 +161,52 @@ const grip = (b, detail) => b.session.viewEvent("plot", "wb-grip", { grip: "move
 test("a Grip's preview while scrubbed back discards the history; a cancel with nothing held does not", async () => {
   const b = await views();
   b.play();
-  assert.deepEqual(b.session.viewEvent("plot", "wb-control", { control: "poke", value: { at: [40, 50] } }, "field").map((d) => d.code).filter((c) => c !== "N012"), []);
+  assert.deepEqual(b.session.viewEvent("plot", "wb-control", { control: "poke", value: { value: 1 } }, "field"), [], "the poke is taken");
   grip(b, { at: [60, 60] });
   b.play();
   b.session.scrub(0.05);
   assert.ok(b.run.later);
   assert.deepEqual(grip(b, { phase: "cancel" }), []);
   assert.ok(b.run.later);
-  assert.deepEqual(grip(b, { at: gripAt(b), phase: "preview" }), []);
+  const [x, y] = gripAt(b);
+  assert.deepEqual(grip(b, { at: [x, y], phase: "preview" }), []);
+  assert.deepEqual(grip(b, { at: [x + 5, y], phase: "preview" }), []);
   b.play(1);
   assert.equal(b.run.later, null);
+});
+
+test("a Grip pressed and let go in place while scrubbed back logs nothing, commits nothing and keeps the history", async () => {
+  const b = await views();
+  b.play();
+  grip(b, { at: [60, 60] });
+  b.play();
+  b.session.scrub(0.05);
+  const head = b.session.snapshot().head, logged = b.run.log.inputs.length, commits = b.commits.length;
+  const at = gripAt(b);
+  assert.deepEqual(grip(b, { at, phase: "preview" }), []);
+  b.play(1);
+  assert.deepEqual(grip(b, { at, phase: "commit" }), []);
+  assert.equal(b.session.snapshot().head, head);
+  assert.ok(b.run.later);
+  assert.equal(b.run.log.inputs.length, logged);
+  assert.equal(b.commits.length, commits);
+});
+
+test("an Apply with the run on an instant discards the history and plays none of it", async () => {
+  const b = await rover();
+  b.session.pause();
+  b.session.step();
+  assert.deepEqual(b.session.setParam("scout", "speed", 12), []);
+  assert.deepEqual(b.session.setParam("scout", "speed", 14), []);
+  b.session.scrub(0);
+  assert.ok(b.run.later);
+  const next = await reloadText(b.loaded, `${b.loaded.source}\n// edited\n`, env);
+  assert.deepEqual(b.session.install(next), { ok: true });
+  assert.equal(b.run.later, null);
+  assert.deepEqual(b.run.log.inputs.filter((e) => e.kind === "param"), []);
+  b.session.resume();
+  b.play(30);
+  assert.deepEqual(b.run.log.inputs.filter((e) => e.kind === "param"), []);
 });
 
 test("an argument's preview still waiting for its frame when the person scrubs is dropped with the drags", async () => {

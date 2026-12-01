@@ -32,6 +32,9 @@ import { PREVIEW } from "./preview.js";
  * }} GripSeams
  */
 
+/** Whether two values of a Grip, each a number or a point, are one. @param {unknown} a @param {unknown} b */
+const same = (a, b) => (Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((x, i) => x === b[i]) : a === b);
+
 /** @param {unknown} e */
 const messageOf = (e) => (e instanceof Error ? e.message : String(e));
 
@@ -100,7 +103,8 @@ export function createGripDesk(seams) {
   /**
    * Takes hold of a Grip at a point of its part's frame. Its moves preview through the log, at most one input a frame
    * (a param input, or a rebuild built with the argument overridden), and its release gives the commit, `{ to, value }`,
-   * for the host to write back. A disabled Grip cannot be taken (its H011).
+   * for the host to write back. A drag that never moved the value off where it began (a Grip held and let go in place)
+   * logs nothing and releases null. A disabled Grip cannot be taken (its H011).
    *
    * A drag ends three ways. `release()` commits. `cancel()` drops it and its preview: when a preview of it was logged,
    * the value and the record it began on are put in force again through the log (`restore`), so a replay reaches the
@@ -123,6 +127,8 @@ export function createGripDesk(seams) {
     let mine = record0;
     /** Whether a preview of this drag is in the log. */
     let shown = false;
+    /** Whether the hand has moved the value off where the drag began, whether or not it built. */
+    let moved = false;
     let live = true;
     /** @type {unknown} */
     let pending;
@@ -136,6 +142,9 @@ export function createGripDesk(seams) {
         if (!drag.holds() || pending === undefined) return;
         const value = pending;
         pending = undefined;
+        // a hand that has not moved the value off where the drag began has put in nothing
+        if (!shown && same(value, v0)) return;
+        moved = true;
         if (preview(g.part, g.to, value, `the Grip ${g.grip} [${g.index}]`, PREVIEW.LOG)) { last = value; shown = true; }
         mine = recordNow(g.part);
       },
@@ -155,7 +164,7 @@ export function createGripDesk(seams) {
         if (!drag.holds()) return null;
         drag.flush();
         drag.drop();
-        return { to: g.to, value: last };
+        return moved ? { to: g.to, value: last } : null;
       },
       /** Drops the drag and its preview; nothing is committed. */
       cancel() {

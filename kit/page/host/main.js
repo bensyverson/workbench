@@ -18,6 +18,7 @@ import { createViewStage } from "./view-stage.js";
 import { createToolViews } from "./tool-views.js";
 import { placeLayout, showNothing, fillParams, fillControls } from "./run-panels.js";
 import { timeLabel } from "./status-time.js";
+import { forRun } from "./key-route.js";
 
 const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
 const PANEL_MS = 100;
@@ -302,9 +303,7 @@ export function start({ importModule }) {
   $("scrub").oninput = (/** @type {any} */ e) => { const s = core.run; if (!s) return; s.scrub(Number(e.target.value)); refreshParams(s); };
   /** @param {KeyboardEvent} e */
   const onKey = (e) => {
-    const t = /** @type {HTMLElement} */ (e.target);
-    if (["INPUT", "SELECT", "TEXTAREA"].includes(t.tagName) && t.getAttribute("type") !== "range") return;
-    if (core.run?.key(e)) e.preventDefault();
+    if (forRun(e) && core.run?.key(e)) e.preventDefault();
   };
   addEventListener("keydown", onKey);
   addEventListener("keyup", onKey);
