@@ -1,0 +1,104 @@
+// @ts-nocheck: a stand-in page, which TypeScript cannot follow here.
+// Whether a drag's release is outside its view (which cancels it), and the slider's half of that cancel.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { releasedOutside, createSliderDrag } from "../release.js";
+
+const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
+
+/** A view in `ancestors` (nearest first, each `{ box, overflow? }`), in a window of 800 by 600. */
+function mount(box, ancestors = [], more = {}) {
+  const doc = {
+    documentElement: { clientWidth: 800, clientHeight: 600 },
+    body: {},
+    defaultView: { getComputedStyle: (el) => ({ overflowX: el.overflow ?? "visible", overflowY: el.overflow ?? "visible" }) },
+  };
+  let parent = doc.body;
+  for (const a of [...ancestors].reverse()) parent = { parentElement: parent, overflow: a.overflow, getBoundingClientRect: () => a.box };
+  return { ownerDocument: doc, parentElement: parent, getBoundingClientRect: () => box, offsetWidth: box.width, offsetHeight: box.height, scrollWidth: box.width, scrollHeight: box.height, ...more };
+}
+const from = { x: 150, y: 150 };
+const out = (view, x, y, overflow) => releasedOutside(view, from, { x, y }, overflow);
+
+test("a release past an edge of the view's box is outside, and one in it is not", () => {
+  const view = mount(rect(100, 100, 200, 100));
+  assert.deepEqual([[100, 100], [299, 199]].map(([x, y]) => out(view, x, y)), [false, false]);
+  assert.deepEqual([[99, 150], [300, 150], [150, 99], [150, 200], [-5, 150]].map(([x, y]) => out(view, x, y)), [true, true, true, true, true]);
+});
+
+test("what a scrolling or clipping ancestor cuts off is outside: a tall view in a cell, a view of a stack", () => {
+  // the view is 100..900 down, its cell shows 100..300 of it; the cell around that clips nothing
+  const view = mount(rect(100, 100, 200, 800), [{ box: rect(100, 100, 200, 800) }, { box: rect(100, 100, 200, 200), overflow: "auto" }]);
+  assert.equal(out(view, 150, 299), false);
+  assert.equal(out(view, 150, 350), true);
+  // a stacked layer larger than its stack's box, which hides the rest
+  const layer = mount(rect(50, 50, 400, 400), [{ box: rect(100, 100, 200, 200), overflow: "hidden" }]);
+  assert.deepEqual([out(layer, 200, 200), out(layer, 60, 200)], [false, true]);
+});
+
+test("a release past the window's edge is outside, whatever the view's box says", () => {
+  const view = mount(rect(100, 100, 900, 900));
+  assert.deepEqual([out(view, 799, 599), out(view, 800, 150), out(view, 150, 600)], [false, true, true]);
+});
+
+test("a view with no frame holds what overflows its element, at the element's scale; a framed one does not", () => {
+  // laid out 200 wide and 500 of content, drawn at half size
+  const view = mount(rect(100, 100, 100, 50), [], { offsetWidth: 200, offsetHeight: 100, scrollWidth: 500, scrollHeight: 100 });
+  assert.equal(out(view, 340, 120, true), false);
+  assert.equal(out(view, 360, 120, true), true);
+  assert.equal(out(view, 340, 120, false), true);
+});
+
+test("a release within a click's travel of the press is never outside: a handle that overhangs its view still clicks", () => {
+  const view = mount(rect(100, 100, 200, 100));
+  const at = { x: 97, y: 150 };
+  assert.equal(releasedOutside(view, at, { x: 99, y: 151 }), false);
+  assert.equal(releasedOutside(view, at, { x: 90, y: 150 }), true);
+});
+
+function sliders(outside = (_from, to) => to.x > 100) {
+  const later = [];
+  const drag = createSliderDrag({ outside, later: (fn) => later.push(fn) });
+  const el = { localName: "input", type: "range", value: "2" };
+  const ev = (x, pointerId = 1, button = 0) => ({ pointerId, button, clientX: x, clientY: 0 });
+  return { drag, el, ev, tick: () => later.splice(0).forEach((fn) => fn()) };
+}
+
+test("a slider released outside goes back to its value at the press, and the gesture's later events are dropped", () => {
+  const { drag, el, ev, tick } = sliders();
+  drag.down(el, ev(10));
+  el.value = "7";
+  assert.equal(drag.drops(el), false);
+  assert.equal(drag.up(ev(500)), el);
+  assert.equal(el.value, "2");
+  // a browser may set the value from the release point after pointerup, and then says input and change
+  assert.deepEqual([drag.drops(el), drag.drops(el), drag.drops({})], [true, true, false]);
+  tick();
+  assert.equal(drag.drops(el), false);
+});
+
+test("a slider released inside, one that sent nothing, another pointer, a cancelled one and another input are left alone", () => {
+  const { drag, el, ev } = sliders();
+  const moved = () => { drag.drops(el); el.value = "7"; };
+  drag.down(el, ev(10)); moved();
+  assert.equal(drag.up(ev(50)), null);
+  drag.down(el, ev(10));
+  assert.equal(drag.up(ev(500)), null);
+  drag.down(el, ev(10)); moved();
+  assert.equal(drag.up(ev(500, 2)), null);
+  drag.cancel();
+  assert.equal(drag.up(ev(500)), null);
+  drag.down(el, ev(10, 1, 2)); moved();
+  assert.equal(drag.up(ev(500)), null);
+  const text = { localName: "input", type: "text", value: "a" };
+  drag.down(text, ev(10)); drag.drops(text);
+  assert.equal(drag.up(ev(500)), null);
+  assert.equal(el.value, "7");
+});
+
+test("a new press forgets a dropped gesture", () => {
+  const { drag, el, ev } = sliders();
+  drag.down(el, ev(10)); drag.drops(el); drag.up(ev(500));
+  drag.down(el, ev(10));
+  assert.equal(drag.drops(el), false);
+});

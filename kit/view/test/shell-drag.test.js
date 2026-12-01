@@ -1,7 +1,7 @@
 // @ts-nocheck: a stand-in page, which TypeScript cannot follow here.
 // The shell's wiring of a pointer, over the least of a page it needs: a drag press whose release never reaches the page
 // (a menu or a dialog took it) must not carry into the next press, and a click sends only for what its press began
-// on. The case is a card on a board.
+// on, and a release outside the view cancels. The case is a card on a board.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -13,13 +13,24 @@ class Target {
   fire(ev, capture) { for (const l of this.listeners.filter((x) => x.type === ev.type && (capture === undefined || x.capture === capture))) l.fn(ev); }
 }
 
-const page = Object.assign(new Target(), { head: { appendChild() {} }, getElementById: () => ({}), elementsFromPoint: () => [] });
+const page = Object.assign(new Target(), { head: { appendChild() {} }, getElementById: () => ({}), elementsFromPoint: () => [], body: {}, documentElement: { clientWidth: 2000, clientHeight: 2000 }, defaultView: { getComputedStyle: () => ({ overflowX: "visible", overflowY: "visible" }) } });
+const frames = [];
+globalThis.requestAnimationFrame = (fn) => frames.push(fn);
+const nextFrame = () => frames.splice(0).forEach((fn) => fn());
+globalThis.getComputedStyle = () => ({ getPropertyValue: () => "" });
 let Shell;
 globalThis.Element = class extends Target {};
 globalThis.HTMLElement = class extends Element {
   ownerDocument = page;
   events = [];
   contains() { return true; }
+  // the view's box on the page: every test releases in it unless it says otherwise
+  parentElement = null;
+  offsetWidth = 1000;
+  offsetHeight = 100;
+  scrollWidth = 1000;
+  scrollHeight = 100;
+  getBoundingClientRect() { return { left: 0, top: 0, width: 1000, height: 100, right: 1000, bottom: 100 }; }
   querySelectorAll() { return []; }
   setPointerCapture() {}
   hasPointerCapture() { return false; }
@@ -128,4 +139,79 @@ test("a handle with a click and a drag still clicks when pressed and let go in p
   fire(r.view, "pointerup", a.el, 0);
   r.click(a.el);
   assert.deepEqual(r.sent(), [3]);
+});
+
+function shown(attrs) {
+  const view = new Shell();
+  view.connectedCallback();
+  const el = new Element();
+  Object.assign(el, { localName: "div", getAttributeNames: () => Object.keys(attrs), getAttribute: (k) => attrs[k] ?? null });
+  el.closest = (selector) => (Object.keys(attrs).some((k) => selector.includes(`[${k}]`)) ? el : null);
+  return { view, el };
+}
+
+test("a drag released outside the view cancels as Escape does: previews go on out there, and no commit follows", () => {
+  const { view, el } = shown({ "wb-drag": "move", "wb-value": '{"card":1}', "wb-phase": "phase" });
+  fire(view, "pointerdown", el, 10);
+  fire(view, "pointermove", el, 40);
+  nextFrame();
+  fire(view, "pointermove", el, 1500);
+  nextFrame();
+  fire(view, "pointerup", el, 1500);
+  assert.deepEqual(view.events.map((d) => [d.value.phase, d.phase]), [["preview", "preview"], ["cancel", "commit"]]);
+});
+
+test("a drag that left the view and came back commits, and one with no phase released outside sends nothing", () => {
+  const back = shown({ "wb-drag": "move", "wb-value": '{"card":1}' });
+  fire(back.view, "pointerdown", back.el, 10);
+  fire(back.view, "pointermove", back.el, 1500);
+  fire(back.view, "pointerup", back.el, 60);
+  assert.deepEqual(back.view.events.map((d) => d.phase), ["commit"]);
+  const out = shown({ "wb-drag": "move", "wb-value": '{"card":1}' });
+  fire(out.view, "pointerdown", out.el, 10);
+  fire(out.view, "pointermove", out.el, 1500);
+  fire(out.view, "pointerup", out.el, 1500);
+  assert.deepEqual(out.view.events, []);
+});
+
+function gripped() {
+  const r = shown({ "wb-grip": "end" });
+  r.view.snapshot = { grips: [{ id: "end", index: 0 }], frame: { extent: { min: [0, 0], max: [100, 10] } } };
+  return r;
+}
+
+test("a Grip released outside the view cancels, and one that came back commits", () => {
+  const out = gripped();
+  fire(out.view, "pointerdown", out.el, 500);
+  fire(out.view, "pointermove", out.el, 1500);
+  fire(out.view, "pointerup", out.el, 1500);
+  assert.deepEqual(out.view.events.map((d) => d.phase), ["preview", "preview", "cancel"]);
+  const back = gripped();
+  fire(back.view, "pointerdown", back.el, 500);
+  fire(back.view, "pointermove", back.el, 1500);
+  fire(back.view, "pointerup", back.el, 600);
+  assert.deepEqual(back.view.events.map((d) => d.phase), ["preview", "preview", "commit"]);
+});
+
+test("a click on a handle that overhangs the view still commits", () => {
+  const { view, el } = gripped();
+  fire(view, "pointerdown", el, 1002);
+  fire(view, "pointerup", el, 1002);
+  assert.deepEqual(view.events.map((d) => d.phase), ["preview", "commit"]);
+});
+
+test("a bound range input released outside the view is put back, and its change is not sent", () => {
+  const attrs = { "wb-param": "gain" };
+  const view = new Shell();
+  view.connectedCallback();
+  const el = Object.assign(new Element(), { localName: "input", type: "range", value: "2", min: "0", max: "10", getAttributeNames: () => Object.keys(attrs), getAttribute: (k) => attrs[k] ?? null });
+  el.closest = (s) => (s.includes("[wb-param]") || s.startsWith("input") ? el : null);
+  const on = (type) => view.fire({ type, target: el, timeStamp: 5 });
+  fire(view, "pointerdown", el, 10);
+  el.value = "7";
+  on("input");
+  fire(view, "pointerup", el, 1500);
+  on("change");
+  assert.deepEqual(view.events.map((d) => [d.value, d.phase]), [[7, "preview"], [2, "preview"]]);
+  assert.equal(el.value, "2");
 });

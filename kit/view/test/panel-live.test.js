@@ -7,7 +7,7 @@ import { createPanelView } from "../panel-live.js";
 import { fakeDocument } from "../fixtures/fake-dom.js";
 
 /** @param {(snapshot: any, ui: any) => any} layout */
-function mount(layout, { width = 200, height = 120 } = {}) {
+function mount(layout, { width = 200, height = 120, outside = /** @type {((from: any, to: { x: number, y: number }) => boolean) | undefined} */ (undefined) } = {}) {
   const doc = fakeDocument();
   const host = doc.createElementNS("http://www.w3.org/1999/xhtml", "wb-panel");
   Object.assign(host, { clientWidth: width, clientHeight: height });
@@ -15,7 +15,7 @@ function mount(layout, { width = 200, height = 120 } = {}) {
   const sent = [];
   /** @type {Array<() => void>} */
   const later = [];
-  const view = createPanelView({ host, doc, layout, send: (type, detail) => sent.push([type, detail]), later: (fn) => later.push(fn) });
+  const view = createPanelView({ host, doc, layout, send: (type, detail) => sent.push([type, detail]), later: (fn) => later.push(fn), ...(outside ? { outside } : {}) });
   return { doc, host, view, sent, settle: () => { later.splice(0).forEach((fn) => fn()); } };
 }
 const all = (/** @type {any} */ el) => [el, ...el.childNodes.flatMap(all)];
@@ -274,4 +274,25 @@ test("a press on a box with an act sends wb-act with the action and its data, on
   view.snapshot({});
   view.click(line(host, "line 4"), 7);
   assert.deepEqual(sent, [["wb-act", { act: "reveal", with: { file: "lesson.js", line: 4 } }]]);
+});
+
+test("a slider released outside the panel is put back and sends no commit; one released inside commits", () => {
+  const { host, view, sent, settle } = mount(GAIN, { outside: (_from, to) => to.x > 200 });
+  view.snapshot({ gain: 2 });
+  const slider = input(host);
+  const at = (/** @type {number} */ x) => ({ pointerId: 1, button: 0, clientX: x, clientY: 0, timeStamp: x });
+  const gesture = (/** @type {number} */ x) => {
+    view.down(slider, at(10));
+    slider.value = "6";
+    view.input(slider, "preview", 5);
+    view.release(at(x));
+    view.input(slider, "commit", x);
+    settle();
+  };
+  gesture(500);
+  assert.deepEqual(sent.map(([, d]) => [d.value.level, d.phase, d.time]), [[6, "preview", 5], [2, "preview", 500]]);
+  assert.equal(slider.value, "2");
+  sent.length = 0;
+  gesture(50);
+  assert.deepEqual(sent.map(([, d]) => [d.value.level, d.phase]), [[6, "preview"], [6, "commit"]]);
 });

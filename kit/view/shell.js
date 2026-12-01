@@ -9,7 +9,8 @@
 //   - it turns the gestures the markup declares (gestures.js) into wb-grip, wb-control, wb-param and wb-edit, with the
 //     pointer captured on itself (never on a handle, which the next snapshot may replace) and converted to the frame.
 //     A `wb-drag`'s sends are drag.js's: here it is only told where the pointer is and what is under it. What a click
-//     sends, given where its press began, is press.js's.
+//     sends, given where its press began, is press.js's. Whether a release cancels, being outside the view, is
+//     release.js's.
 //
 // It decides nothing and keeps no state a run could depend on. A render that throws, or markup that is not well
 // formed or cannot land, is thrown from the `snapshot` setter, where the host lists it once (H015) and shows the
@@ -21,6 +22,7 @@ import { land, isBox } from "./land.js";
 import { patch } from "./patch.js";
 import { createDragger, targetUnder } from "./drag.js";
 import { createPresses } from "./press.js";
+import { releasedOutside, createSliderDrag } from "./release.js";
 import { SHELL_TAG } from "./tag.js";
 
 /** The shell's own style: a framed view's strokes stay in pixels, and what is marked wb-at reads upright under a mirrored stack. */
@@ -48,15 +50,16 @@ function defineShell() {
     #snapshot = null;
     /** What the page was last patched to: the markup and the extent it landed in. @type {string | null} */
     #shown = null;
-    /** The drag in flight: its Grip, its pointer and the last frame point sent. @type {{ grip: { grip: string, index: number }, pointer: number, at: number[] } | null} */
+    /** The drag in flight: its Grip, its pointer, where it was pressed and the last frame point sent. @type {{ grip: { grip: string, index: number }, pointer: number, from: { x: number, y: number }, at: number[] } | null} */
     #drag = null;
     /** The native input a person is moving: from its first input event to its change, or to their letting go of it with none. @type {Element | null} */
     #live = null;
     #wired = false;
     /** @type {((ev: KeyboardEvent) => void) | null} */
     #onKey = null;
-    /** @type {(() => void) | null} */
+    /** @type {((ev: Event) => void) | null} */
     #onRelease = null;
+    #sliders = createSliderDrag({ outside: (from, to) => this.#outside(from, to), later: (fn) => { setTimeout(fn); } });
     /** The record fields of the part's record Controls, which the host sets. @type {Record<string, import("./drag.js").RecordSchema>} */
     #records = {};
     /** The pointer of the record drag held, and how to stop listening for it. @type {{ pointer: number, done: () => void } | null} */
@@ -96,7 +99,14 @@ function defineShell() {
       root.addEventListener("keydown", this.#onKey);
       // a pointer let go ends what it was moving, wherever it is by then: a range dragged out and back to where it
       // began fires no change, and would stay the person's, never the snapshot's, for good
-      this.#onRelease = () => this.#left(this.#live);
+      this.#onRelease = (/** @type {any} */ ev) => {
+        if (ev.type === "pointercancel") this.#sliders.cancel();
+        const putBack = ev.type === "pointerup" ? this.#sliders.up(ev) : null;
+        if (!putBack) { this.#left(this.#live); return; }
+        this.#live = null;
+        this.#sendBound(putBack, "preview", ev.timeStamp);
+        this.#settle();
+      };
       root.addEventListener("pointerup", this.#onRelease, true);
       root.addEventListener("pointercancel", this.#onRelease, true);
       if (this.#wired) return;
@@ -180,6 +190,7 @@ function defineShell() {
     /** @param {PointerEvent} ev */
     #down(ev) {
       this.#dragger.reset();
+      if (ev.isPrimary !== false) this.#sliders.down(ev.target, ev);
       if (ev.button === 0 && ev.isPrimary) { const { el, send } = this.#sender(ev.target); this.#presses.down(el, send); }
       const handle = ev.target instanceof Element ? ev.target.closest("[wb-grip], [wb-drag]") : null;
       if (!handle || !this.contains(handle) || this.#drag || this.#held || ev.button !== 0) return;
@@ -193,7 +204,7 @@ function defineShell() {
       // captured here, not on the handle: each preview returns as a snapshot, and a handle it replaced would drop the drag
       // (a pointer that is not active, a synthetic one, cannot be captured: the drag then lasts while it stays over the view)
       try { this.setPointerCapture(ev.pointerId); } catch { /* not an active pointer */ }
-      this.#drag = { grip: { grip: g.grip, index: g.index }, pointer: ev.pointerId, at };
+      this.#drag = { grip: { grip: g.grip, index: g.index }, pointer: ev.pointerId, from: { x: ev.clientX, y: ev.clientY }, at };
       this.#send("wb-grip", gripDetail(this.#drag.grip, at, "preview", ev.altKey));
     }
 
@@ -218,7 +229,11 @@ function defineShell() {
           try { this.setPointerCapture(e.pointerId); } catch { /* not an active pointer */ }
           this.setAttribute("wb-dragging", "");
         }],
-        ["pointerup", (e) => { if (e.pointerId === ev.pointerId) { this.#dragger.release(at(e)); this.#unhold(); } }],
+        ["pointerup", (e) => {
+          if (e.pointerId !== ev.pointerId) return;
+          if (this.#outside(at(ev), at(e))) this.#dragger.cancel(e.timeStamp); else this.#dragger.release(at(e));
+          this.#unhold();
+        }],
         ["pointercancel", (e) => { if (e.pointerId === ev.pointerId) { this.#dragger.cancel(e.timeStamp); this.#unhold(); } }],
       ];
       for (const [type, fn] of listeners) root.addEventListener(type, fn);
@@ -239,12 +254,16 @@ function defineShell() {
       if (this.hasPointerCapture(held.pointer)) this.releasePointerCapture(held.pointer);
     }
 
-    /** @param {PointerEvent} ev @param {"preview" | "commit" | "cancel"} phase */
-    #move(ev, phase) {
+    /** Whether a release cancels the drag pressed at `from` (release.js). @param {{ x: number, y: number }} from @param {{ x: number, y: number }} to */
+    #outside(from, to) { return releasedOutside(this, from, to, !isBox(this.#snapshot?.frame?.extent)); }
+
+    /** @param {PointerEvent} ev @param {"preview" | "commit" | "cancel"} type  what the event says; a release outside the view is a cancel */
+    #move(ev, type) {
       const drag = this.#drag;
       if (!drag || ev.pointerId !== drag.pointer) return;
+      const phase = type === "commit" && this.#outside(drag.from, { x: ev.clientX, y: ev.clientY }) ? "cancel" : type;
       if (phase !== "cancel") drag.at = this.#point(ev.clientX, ev.clientY) ?? drag.at;
-      if (phase === "preview") this.#send("wb-grip", gripDetail(drag.grip, drag.at, phase, ev.altKey)); else this.#end(phase, ev.altKey);
+      if (phase === "preview") this.#send("wb-grip", gripDetail(drag.grip, drag.at, phase, ev.altKey)); else this.#end(phase, phase === "commit" && ev.altKey);
     }
 
     /** Ends the drag in flight: its commit at the last point, or its cancel. @param {"commit" | "cancel"} phase @param {boolean} alt */
@@ -276,13 +295,19 @@ function defineShell() {
     /** @param {Event} ev @param {"preview" | "commit"} phase */
     #bound(ev, phase) {
       const el = ev.target;
-      if (!(el instanceof Element) || !isNativeInput(el.localName)) return;
-      const g = gestureAt(el);
-      if (g?.kind !== "bind") return;
+      if (!(el instanceof Element) || !isNativeInput(el.localName) || this.#sliders.drops(el)) return;
+      if (!this.#sendBound(el, phase, ev.timeStamp)) return;
       this.#live = phase === "preview" ? el : null;
-      // held to the input's own min and max: the host refuses a number outside the Control's range, it never clamps
-      this.#send(g.event, bindDetail(g, clampInput(inputValue(/** @type {any} */ (el)), /** @type {any} */ (el)), phase, ev.timeStamp));
       if (phase === "commit") this.#settle();
+    }
+
+    /** Sends a bound input's value; false when the element is not bound. @param {Element} el @param {"preview" | "commit"} phase @param {number} time */
+    #sendBound(el, phase, time) {
+      const g = gestureAt(el);
+      if (g?.kind !== "bind") return false;
+      // held to the input's own min and max: the host refuses a number outside the Control's range, it never clamps
+      this.#send(g.event, bindDetail(g, clampInput(inputValue(/** @type {any} */ (el)), /** @type {any} */ (el)), phase, time));
+      return true;
     }
   }
   customElements.define(SHELL_TAG, ViewShell);

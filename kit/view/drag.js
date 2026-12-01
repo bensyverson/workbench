@@ -230,7 +230,7 @@ export function createDragger(o) {
       if (record) send(d, record, "commit", at.time);
       else if (d.last) send(d, phased(d.g, d.last, "cancel"), "commit", at.time);
     },
-    /** Escape, a lost pointer, or the kit dropping the drag: a cancel follows every preview. @param {number} [time] */
+    /** A release outside the view, Escape, a lost pointer, or the kit dropping the drag: a cancel follows every preview. @param {number} [time] */
     cancel(time) {
       const d = drag;
       drag = null;

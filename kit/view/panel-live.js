@@ -7,6 +7,7 @@ import { solve } from "../panel/solve.js";
 import { sendDetail, bindDetail, inputValue, clampInput } from "./gestures.js";
 import { drawPanel } from "./panel-draw.js";
 import { patchPanel, metaOf } from "./panel-patch.js";
+import { createSliderDrag } from "./release.js";
 
 /** @import { PanelNode, Solved } from "../panel/panel.js" */
 
@@ -22,8 +23,10 @@ const failure = (message, fix) => Object.assign(new Error(message), { fix });
  *   layout: (snapshot: any, builder: typeof ui) => unknown,
  *   send: (type: string, detail: Record<string, unknown>) => void,
  *   later: (fn: () => void) => void,
+ *   outside?: (from: { x: number, y: number }, to: { x: number, y: number }) => boolean,
  * }} o  `host` the element drawn into, whose `clientWidth` and `clientHeight` are the cell; `send` dispatches a view
- *   event; `later` runs a function once the snapshot that answers a commit has been set
+ *   event; `later` runs a function once the snapshot that answers a commit has been set; `outside` whether a release
+ *   cancels a slider's drag (release.js's releasedOutside of the element)
  */
 export function createPanelView(o) {
   const { host, doc } = o;
@@ -92,6 +95,16 @@ export function createPanelView(o) {
     settle();
   }
 
+  const sliders = createSliderDrag({ outside: (from, to) => !!o.outside?.(from, to), later: o.later });
+
+  /** Sends a slider's value. @param {any} el @param {"preview" | "commit"} phase @param {number} time */
+  function sendSlider(el, phase, time) {
+    const g = metaOf(el)?.bind;
+    if (g?.kind !== "bind") return false;
+    o.send(g.event, structuredClone(bindDetail(g, clampInput(inputValue(el), el), phase, time)));
+    return true;
+  }
+
   return {
     /**
      * Lays out a snapshot and draws it. Throws (with a `fix`) for a layout that threw, returned no node or has a
@@ -111,8 +124,8 @@ export function createPanelView(o) {
     },
     /** The element's size changed. */
     resize: () => paint(),
-    /** The primary pointer went down on `target`. @param {any} target */
-    down(target) { pressed = actorOf(target); },
+    /** The primary pointer went down on `target`. @param {any} target @param {any} [ev]  the pointerdown */
+    down(target, ev) { pressed = actorOf(target); sliders.down(target, ev); },
     /**
      * A click on `target`: the nearest box around it that does something decides. A pointer's click counts only for
      * what its press began on: the browser clicks the box around two elements when a press moves from one to the other.
@@ -139,14 +152,23 @@ export function createPanelView(o) {
     },
     /** A slider's `input` (preview) or `change` (commit). @param {any} el @param {"preview" | "commit"} phase @param {number} time */
     input(el, phase, time) {
-      const g = metaOf(el)?.bind;
-      if (g?.kind !== "bind") return;
+      if (sliders.drops(el) || !sendSlider(el, phase, time)) return;
       live = phase === "preview" ? el : null;
-      o.send(g.event, structuredClone(bindDetail(g, clampInput(inputValue(el), el), phase, time)));
       if (phase === "commit") settle();
     },
-    /** The pointer was let go or cancelled, wherever it was. */
-    release: () => left(live),
+    /**
+     * The pointer was let go, wherever it was, or with no event, cancelled. Let go outside the view, a slider's drag
+     * is cancelled: its value from before the press is sent as a preview, and no commit follows.
+     * @param {any} [ev]  the pointerup
+     */
+    release(ev) {
+      if (!ev) sliders.cancel();
+      const putBack = ev ? sliders.up(ev) : null;
+      if (!putBack) { left(live); return; }
+      live = null;
+      sendSlider(putBack, "preview", ev.timeStamp);
+      settle();
+    },
     /** Focus left `el`. @param {any} el */
     focusout(el) { left(el); settle(); },
   };

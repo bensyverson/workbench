@@ -4,6 +4,7 @@
 // part's text. Only a page imports this file.
 
 import { createPanelView } from "./panel-live.js";
+import { releasedOutside } from "./release.js";
 import { PANEL_STYLE } from "./panel-draw.js";
 import { PANEL_TAG } from "./tag.js";
 
@@ -15,7 +16,7 @@ function definePanel() {
     #layout = null;
     /** @type {ResizeObserver | null} */
     #sizes = null;
-    /** @type {(() => void) | null} */
+    /** @type {((ev: Event) => void) | null} */
     #onRelease = null;
 
     /** The view's pure layout function: the host sets it once, from the view's module. */
@@ -27,6 +28,7 @@ function definePanel() {
         // two frames on: the snapshot that answers a commit is set at the end of the next frame. A throw here has no
         // caller to list it: the next snapshot's draw throws it to the host
         later: (f) => { requestAnimationFrame(() => requestAnimationFrame(() => { try { f(); } catch { /* said by the next snapshot */ } })); },
+        outside: (from, to) => releasedOutside(this, from, to),
       });
     }
     get layout() { return this.#layout; }
@@ -38,11 +40,11 @@ function definePanel() {
       this.#sizes = new ResizeObserver(() => this.#view?.resize());
       this.#sizes.observe(this);
       // a pointer let go ends what it was moving, wherever it is by then
-      this.#onRelease = () => this.#view?.release();
+      this.#onRelease = (ev) => this.#view?.release(ev.type === "pointerup" ? ev : undefined);
       root.addEventListener("pointerup", this.#onRelease, true);
       root.addEventListener("pointercancel", this.#onRelease, true);
       // listeners on itself are added once: a view that failed and came back is the same element
-      this.onpointerdown = (ev) => { if (ev.isPrimary) this.#view?.down(ev.target); };
+      this.onpointerdown = (ev) => { if (ev.isPrimary) this.#view?.down(ev.target, ev); };
       this.onclick = (ev) => this.#view?.click(ev.target, ev.timeStamp, ev.detail);
       this.oninput = (ev) => this.#view?.input(ev.target, "preview", ev.timeStamp);
       this.onchange = (ev) => this.#view?.input(ev.target, "commit", ev.timeStamp);
