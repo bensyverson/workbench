@@ -25,6 +25,25 @@ export function passesTo(target) {
 }
 
 /**
+ * Which element a click on `target` is for, where a label may pass it on: the sender nearest the click wins. In a
+ * label's words that is a sender between them and the label (or the label), else the label's control where that
+ * sends, since the words stand for it, else `around`.
+ * `control` is the control the browser will also click, or null. `cancel`: the click's default must be prevented, so
+ * that a sender inside a label acts alone and the label's control stays as it was.
+ * @param {any} target  the event's own @param {any} around  the sending element at or around it, or null
+ * @param {(el: any) => boolean} sends  whether an element is itself one that sends on a click
+ * @returns {{ el: any, control: any, cancel: boolean }}
+ */
+export function clickFor(target, around, sends) {
+  const control = passesTo(target);
+  if (!control) return { el: around, control: null, cancel: false };
+  const label = target.closest(TAKES_CLICK);
+  if (around === label) return { el: around, control, cancel: false };
+  if (around && label.contains(around)) return { el: around, control: null, cancel: true };
+  return { el: sends(control) ? control : around, control, cancel: false };
+}
+
+/**
  * One view's presses, one at a time.
  * @param {(fn: () => void) => void} [later]  runs once the browser is done with a click
  */

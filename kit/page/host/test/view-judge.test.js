@@ -13,14 +13,13 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../../../../scripts/pkg/dir.js";
 import { loadWorkbench, loadPreset, reloadText } from "../../../core/load.js";
-import { createEditor, rebuildWith, diagnosticsAfter } from "../../../core/editor.js";
+import { createCore } from "../../../core/core.js";
 import { loadRenders, headless, renderDiagnostics, renderViews, checkView } from "../view-check.js";
 import { createSession } from "../session.js";
 import { plant, RENDER_FIXTURE } from "../fixtures/render-fixture.js";
 import { parseMarkup, walkMarkup, gestureOf, sendDetail, bindDetail, inputValue, clampInput, checkRender } from "../../../view/index.js";
 import { createElementEvents } from "../element-events.js";
 import { misfit } from "../../../define/params.js";
-import { textFileOf } from "../../../core/text-file.js";
 
 const kit = (p) => new URL(`../../../${p}`, import.meta.url).href;
 const env = {
@@ -387,31 +386,37 @@ test("a text built again is checked again: the same view is clean under one decl
 });
 
 test("a text put in force in place replaces the render check's diagnostics of the load: none stays that the new text cured, none is missing that it caused", async () => {
-  const loaded = await loadWorkbench({ packages: PACKAGES, glue: { path: RENDER_FIXTURE.glue, text: GLUE } }, env);
-  const h = headless();
-  const current = { loaded, session: createSession(loaded, { requestFrame: h.requestFrame, onCommit: () => {} }) };
-  current.session.start(); h.frames(3);
-  const remounts = [], installed = [];
-  const editor = createEditor({
-    text: loaded.source, textFile: textFileOf(loaded), recordOf: (part) => current.session.recordOf(part),
-    rebuild: rebuildWith({ reload: (t) => reloadText(current.loaded, t, env), current: () => current, remount: (next, why) => { remounts.push(why); current.loaded = next; }, installed: (next) => { installed.push(next); current.loaded.diagnostics = diagnosticsAfter(current.loaded, next); } }),
-  });
-  // a diagnostic of the load that is not the render check's stays through every reload
-  const kept = { code: "K000", severity: "warning", message: "a package's own" };
-  loaded.diagnostics.push(kept);
-  assert.equal((await editor.apply(NARROW(GLUE))).ok, true);
-  assert.deepEqual([installed.length, remounts.length], [1, 0], "put in force in place");
-  assert.equal(current.session.recordOf("board").params.tilt.max, 10);
-  assert.deepEqual(wCodes(current.loaded).map((m) => m.slice(0, 4)), ["W009"], "the new text's W009 is listed");
-  assert.ok(current.loaded.diagnostics.includes(kept));
-  assert.equal((await editor.undo()).ok, true);
-  assert.deepEqual(wCodes(current.loaded), [], "and gone once the text fits the view again");
-  assert.ok(current.loaded.diagnostics.includes(kept));
-  assert.equal(installed.length, 2);
-  // a text that runs as a new run is the remount's to list: installed is not called for it
-  assert.equal((await editor.apply(GLUE.replace("offset: [195, 62]", "offset: [100, 62]"))).ok, true);
-  assert.deepEqual([installed.length, remounts.length], [2, 1]);
-  current.session.stop();
+  const core = createCore({ env, requestFrame: headless().requestFrame, createSession });
+  // a package that does not load, which the workbench file does without: its diagnostic is no text's, and stands
+  core.add({ packages: { ...PACKAGES, broken: { "wb-package.json": "{" } }, glue: { path: RENDER_FIXTURE.glue, text: GLUE } });
+  await core.open();
+  const own = () => core.diagnostics().filter((d) => d.source === "package broken").map((d) => d.text);
+  const said = own();
+  assert.ok(said.length > 0);
+  assert.equal((await core.apply(`// a note\n${GLUE}`)).ok, true);
+  const run = core.run;
+  const w = () => wCodes({ diagnostics: core.diagnostics() });
+  const standsOnce = () => {
+    assert.deepEqual(own(), said);
+    const texts = core.diagnostics().map((d) => d.text);
+    assert.deepEqual(texts, [...new Set(texts)], "nothing is listed twice");
+  };
+  assert.deepEqual(w(), []);
+  assert.equal((await core.apply(NARROW(GLUE))).ok, true);
+  assert.equal(core.run, run, "put in force in place");
+  assert.equal(core.run.recordOf("board").params.tilt.max, 10);
+  assert.deepEqual(w().map((m) => m.slice(0, 4)), ["W009"], "the new text's W009 is listed");
+  standsOnce();
+  assert.equal((await core.undo()).ok, true);
+  assert.equal(core.run, run);
+  assert.deepEqual(w(), [], "and gone once the text fits the view again");
+  standsOnce();
+  // a text that runs as a new run lists its own too
+  assert.equal((await core.apply(NARROW(GLUE).replace("offset: [195, 62]", "offset: [100, 62]"))).ok, true);
+  assert.notEqual(core.run, run);
+  assert.deepEqual(w().map((m) => m.slice(0, 4)), ["W009"]);
+  standsOnce();
+  core.run.stop();
 });
 
 // issue 04M7fS: three mutations of the judge path survived the suite.

@@ -102,7 +102,10 @@ test("what loading the packages found stands over a text put in force, as a new 
   await inPlace(core, () => core.apply(`${COMMENTS}${UNWIRED}`));
   assert.deepEqual(ofBroken(), said);
   assert.equal(coded(core, "S120")[0].line, UNWIRED.slice(0, UNWIRED.indexOf(".part(scout)")).split("\n").length + 3);
-  // a refused Apply says why the text did not build, and no more
+  // a refused Apply says why the text did not build, and changes nothing else of the list
+  const before = core.diagnostics();
   const r = await core.apply(UNWIRED.replace(".part(log)", ".part(nope)"));
   assert.deepEqual(r.diagnostics.map((d) => d.code), ["H005"]);
+  assert.equal(coded(core, "H005").length, 1);
+  assert.deepEqual(core.diagnostics().filter((d) => d.code !== "H005"), before);
 });

@@ -80,7 +80,7 @@ The slots, in order:
 - A slot is not a `source`. A refused edit is a `run` entry kept in the `host` slot, and a halt is a `page` entry in the `halted` slot.
 - Nothing here groups, sorts or removes duplicates: that is the viewer's. A halt is listed twice, as `halted` and as the page's own H004.
 
-**The `load` slot describes the text in force.** Each text put in force (an Apply, a write-back, an undo or redo; in place or as a new run) lists everything its own build found, lines included, in place of the earlier text's. Only `Loaded.packageDiagnostics`, which no text produced, carries over (`editor.js`'s `diagnosticsAfter`). A refused text changes nothing of the slot. The build reads the text's declared values, not the run's set params.
+**The `load` slot describes the text in force.** Each text put in force (an Apply, a write-back, an undo or redo; in place or as a new run) lists everything its own build found, lines included, in place of the earlier text's. Only `Loaded.packageDiagnostics`, which no text produced, carries over (`core.js`). A refused text changes nothing of the slot. The build reads the text's declared values, not the run's set params.
 
 ## Diagnostic codes
 

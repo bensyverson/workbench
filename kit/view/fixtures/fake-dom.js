@@ -8,7 +8,7 @@ export function fakeDocument() {
   /** @type {any} */
   const doc = {
     created: 0,
-    createTextNode(/** @type {string} */ text) { doc.created++; return { nodeType: 3, nodeValue: text, ownerDocument: doc, parentNode: null, outer() { return this.nodeValue; } }; },
+    createTextNode(/** @type {string} */ text) { doc.created++; return { nodeType: 3, nodeValue: text, ownerDocument: doc, parentNode: null, childNodes: [], outer() { return this.nodeValue; } }; },
     createElementNS(/** @type {string} */ ns, /** @type {string} */ tag) {
       doc.created++;
       /** @type {Map<string, string>} */
@@ -19,6 +19,13 @@ export function fakeDocument() {
         nodeType: 1, namespaceURI: ns, localName: tag, ownerDocument: doc, parentNode: null, childNodes: /** @type {any[]} */ ([]), checked: false, writes: 0,
         get value() { return value; },
         set value(v) { el.writes++; value = String(v); },
+        get textContent() { return el.childNodes.map((/** @type {any} */ c) => (c.nodeType === 3 ? c.nodeValue : c.textContent)).join(""); },
+        // as a browser does it: every child is replaced by one new text node
+        set textContent(v) {
+          for (const c of el.childNodes) c.parentNode = null;
+          el.childNodes.length = 0;
+          if (v !== "") el.appendChild(doc.createTextNode(String(v)));
+        },
         get type() { return attrs.get("type") ?? (tag === "input" ? "text" : tag); },
         get min() { return attrs.get("min") ?? ""; },
         get max() { return attrs.get("max") ?? ""; },

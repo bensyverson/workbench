@@ -8,8 +8,9 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../../../../scripts/pkg/dir.js";
 import { loadWorkbench, reloadText } from "../../../core/load.js";
-import { diagnosticsAfter } from "../../../core/editor.js";
-import { renderDiagnostics } from "../view-check.js";
+import { createCore } from "../../../core/core.js";
+import { headless, renderDiagnostics } from "../view-check.js";
+import { createSession } from "../session.js";
 import { placedViews } from "../view-feed.js";
 import { withPanel, PANEL_FILE } from "../fixtures/panel-fixture.js";
 
@@ -106,13 +107,45 @@ test("an edited text is checked again, and what the old text's check said is rep
   const narrower = loaded.source.replace("min: -40, max: 40", "min: -10, max: 10");
   const next = await reloadText(loaded, narrower, env);
   assert.match(found(next).filter((l) => l.includes("board.view.list")).join("\n"), /^W009 board\.view\.list.*N008/);
-  const back = await reloadText(next, loaded.source, env);
-  assert.deepEqual(diagnosticsAfter(next, back).filter((d) => d.severity === "error"), []);
+  assert.deepEqual(found(await reloadText(next, loaded.source, env)), []);
 });
 
-test("an in-place edit replaces a G diagnostic with the new check's, as it does a W", () => {
-  const was = { diagnostics: [{ code: "G004" }, { code: "W001" }, { code: "K001" }] };
-  assert.deepEqual(diagnosticsAfter(was, { diagnostics: [{ code: "G002" }] }).map((d) => d.code), ["K001", "G002"]);
+test("a panel's text put in force lists its own check, not the earlier text's too", async () => {
+  const { pins, loaded } = await board(panel('ui.col({}, ui.slider({ min: -40, max: 40, value: 0, send: { param: "tilt" } }))'));
+  const core = createCore({ env, requestFrame: headless().requestFrame, createSession });
+  core.add({ packages: { ...BOARD.packages, pins }, glue: { path: "workbench.js", text: loaded.source } });
+  await core.open();
+  const refused = () => core.diagnostics().filter((d) => d.code === "W009" && d.message.startsWith("board.view.list"));
+  assert.deepEqual(refused(), []);
+  assert.equal((await core.apply(loaded.source.replace("min: -40, max: 40", "min: -10, max: 10"))).ok, true);
+  assert.equal(refused().length, 1);
+  assert.equal((await core.undo()).ok, true);
+  assert.deepEqual(refused(), []);
+  core.run.stop();
+});
+
+test("an in-place edit replaces a G diagnostic with the new check's, as it does a W, and a package's own stands", async () => {
+  const codes = ["G004", "W001", "G002"];
+  const renderCheck = async () => [{ code: codes.shift(), severity: "warning", message: "board", fix: "", view: { pkg: { label: "pins" }, module: "./x.js" } }];
+  const core = createCore({ env: { ...env, renderCheck }, requestFrame: headless().requestFrame, createSession });
+  // the planted pins, as every board here: a data: module is cached by its text, so loading the unplanted ones would
+  // give a later test's board their views
+  const { pins, loaded } = await board(panel('ui.text("x")'));
+  // a package that does not load, which the workbench file does without: no run, and no check, until an Apply
+  core.add({ packages: { ...BOARD.packages, pins, broken: { "wb-package.json": "{" } }, glue: { path: "workbench.js", text: loaded.source } });
+  await core.open();
+  const own = () => core.diagnostics().filter((d) => d.source === "package broken").map((d) => d.text);
+  const said = own();
+  assert.ok(said.length > 0);
+  const checked = () => core.diagnostics().filter((d) => /^[WG]\d/.test(d.code)).map((d) => d.code);
+  for (const [n, code] of ["G004", "W001", "G002"].entries()) {
+    const run = core.run;
+    assert.equal((await core.apply(`${"// a note\n".repeat(n + 1)}${loaded.source}`)).ok, true);
+    if (n) assert.equal(core.run, run, "put in force in place");
+    assert.deepEqual(checked(), [code]);
+    assert.deepEqual(own(), said);
+  }
+  core.run.stop();
 });
 
 test("S405: a panel cannot be stacked, and the fix says where it goes instead", async () => {

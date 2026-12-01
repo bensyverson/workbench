@@ -9,7 +9,6 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../../../../scripts/pkg/dir.js";
 import { loadWorkbench, loadPreset, reloadText, renderCheckThrew } from "../../../core/load.js";
-import { diagnosticsAfter } from "../../../core/editor.js";
 import { createCore } from "../../../core/core.js";
 import { headless } from "../view-check.js";
 import { createSession } from "../session.js";
@@ -73,23 +72,36 @@ test("review 1: with an input to the part pending, a view's wb-param the Program
   b.session.stop();
 });
 
-// Finding 5 (fixed): load.js's withRenderCheck listed a check that threw as a whole as a LOAD error, and editor.js's
-// diagnosticsAfter tells the render check's diagnostics by their W code. So when the check of a text put in force in
-// place threw, the earlier text's W findings were dropped and the throw was not listed: the views read as checked and
-// clean. And a load whose own check threw kept that error after a text whose check ran. The throw is listed as W010
-// now (kit/view's code for a check that threw), which is the render check's and so is replaced with it.
-test("review 5: a render check that threw on a text put in force in place is listed, and one that threw at load is replaced", () => {
+// Finding 5 (fixed): load.js's withRenderCheck listed a check that threw as a whole as a LOAD error, and a text put in
+// force in place then replaced the load's render-check findings by their codes. So when the check of such a text threw,
+// the earlier text's W findings were dropped and the throw was not listed: the views read as checked and clean. And a
+// load whose own check threw kept that error after a text whose check ran. The throw is listed as W010 (kit/view's code
+// for a check that threw), and every finding of the earlier text is replaced with the new text's.
+test("review 5: a render check that threw on a text put in force in place is listed, and one that threw at load is replaced", async () => {
   const threw = renderCheckThrew(new Error("boom"));
   assert.equal(threw.code, "W010", "the loader lists the throw under the render check's own code");
   assert.equal(threw.severity, "error");
   assert.match(threw.message, /the render check threw: boom/);
-  const w009 = { source: "package pins", code: "W009", severity: "error", message: "board.view.panel: can send 40" };
-  const kept = { source: "package pins", code: "K000", severity: "warning", message: "a package's own" };
-  const load = { source: "composition", code: "LOAD", severity: "error", message: "the load's own" };
-  assert.deepEqual(diagnosticsAfter({ diagnostics: [kept, w009] }, { diagnostics: [threw] }), [kept, threw], "the new text's check threw: said, not read as clean");
-  assert.deepEqual(diagnosticsAfter({ diagnostics: [kept, threw] }, { diagnostics: [] }), [kept], "the load's check threw and the new text's ran clean");
-  // what must still work: a load's other diagnostics stay, and a W finding replaces a W finding
-  assert.deepEqual(diagnosticsAfter({ diagnostics: [kept, load, threw] }, { diagnostics: [w009] }), [kept, load, w009]);
+  const w009 = { code: "W009", severity: "error", message: "board.view.panel: can send 40", fix: "", view: { pkg: { label: "particles" }, module: "./x.js" } };
+  // what each text's check does, in turn: the load's throws, then finds, throws, runs clean and finds
+  const checks = ["throw", "find", "throw", "clean", "find"];
+  const renderCheck = async () => {
+    const now = checks.shift();
+    if (now === "throw") throw new Error("boom");
+    return now === "find" ? [w009] : [];
+  };
+  const core = createCore({ env: { ...env, renderCheck }, requestFrame: headless().requestFrame, createSession });
+  core.add({ packages: { particles: PARTICLES } });
+  await core.openPreset("particles", "examples/01.js");
+  const w = () => core.diagnostics().filter((d) => /^W/.test(d.code)).map((d) => d.code);
+  assert.deepEqual(w(), ["W010"]);
+  const run = core.run, text = core.text;
+  for (const [n, codes] of [["W009"], ["W010"], [], ["W009"]].entries()) {
+    assert.equal((await core.apply(`${"// a note\n".repeat(n + 1)}${text}`)).ok, true);
+    assert.equal(core.run, run, "put in force in place");
+    assert.deepEqual(w(), codes);
+  }
+  run.stop();
 });
 
 /**

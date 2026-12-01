@@ -167,7 +167,7 @@ async function withRenderCheck(out, env) {
 
 /**
  * The diagnostic of a render check that threw as a whole: W010, kit/view's code for a check that threw, so it is the
- * render check's own and is replaced with it when a text built again is checked again (editor.js's diagnosticsAfter).
+ * render check's own and is replaced with it when a text built again is checked again (core.js).
  * @param {unknown} e @returns {ListedDiagnostic}
  */
 export const renderCheckThrew = (e) => listedDiagnostic("composition", { code: "W010", severity: "error", message: `no view could be checked: the render check threw: ${message(e)}`, fix: "this is a fault in the kit or the host, not in a view: report it with this message" });

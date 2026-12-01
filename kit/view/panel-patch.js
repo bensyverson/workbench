@@ -5,7 +5,7 @@
 /** @import { Item, Meta } from "./panel-draw.js" */
 /**
  * @typedef {{
- *   doc: { createElementNS: (ns: string, tag: string) => any },
+ *   doc: { createElementNS: (ns: string, tag: string) => any, createTextNode: (text: string) => any },
  *   held?: (el: any) => boolean,
  *   still?: boolean,
  * }} PanelPatchOptions  `held`: whether an element is the control a person is in; `still`: move no element (a drag is
@@ -26,7 +26,12 @@ function update(el, item, o) {
   for (const k of Object.keys(was?.attrs ?? {})) if (!Object.hasOwn(item.attrs, k)) el.removeAttribute(k);
   for (const [k, v] of Object.entries(item.attrs)) if (el.getAttribute(k) !== v) el.setAttribute(k, v);
   if (was?.css !== item.css) el.setAttribute("style", item.css);
-  if (item.text !== undefined) { if (was?.text !== item.text) el.textContent = item.text; return; }
+  if (item.text !== undefined) {
+    // into the text node that is there: a press begun on one that is replaced gets no click from Safari
+    const [node] = el.childNodes;
+    if (!node) el.appendChild(o.doc.createTextNode(item.text)); else if (node.nodeValue !== item.text) node.nodeValue = item.text;
+    return;
+  }
   // after the attributes: a range input holds its value to the min, max and step it has
   if (item.value !== undefined && !o.held?.(el) && el.value !== item.value) el.value = item.value;
   patchPanel(el, item.children, o);

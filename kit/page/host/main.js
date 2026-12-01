@@ -3,7 +3,7 @@
 // kit/page) or in the modules beside this one. What a workbench keeps is the Core's; what is kept here is only the DOM's
 // and the devices' side of the run on the page.
 
-import { h, fill, setText } from "./dom.js";
+import { h, fill, refill, setText } from "./dom.js";
 import { createCore } from "../../core/core.js";
 import { elementModuleUrl, packagesWithTests } from "../../core/load.js";
 import { createSession } from "./session.js";
@@ -13,7 +13,7 @@ import { createInputDevices } from "./input-devices.js";
 import { dataFileOf } from "./pick-data.js";
 import { parseQuery, importedPackages, fetchPackage, fetchGlue, groupUpload, packageFromBundle, contentOf, glueOf } from "../../core/sources.js";
 import { drawDiagnostics } from "./diagnostics-panel.js";
-import { componentView, chart, controlForm } from "./views.js";
+import { componentView, chart, controlForm, testRow } from "./views.js";
 import { createViewStage } from "./view-stage.js";
 import { createToolViews } from "./tool-views.js";
 import { placeLayout, showNothing, fillParams, fillControls } from "./run-panels.js";
@@ -117,17 +117,7 @@ export function start({ importModule, search = location.search }) {
     const box = $("tests");
     box.hidden = packagesWithTests(loaded).length === 0;
     if (box.hidden) return;
-    const draw = () => {
-      const tests = core.tests;
-      fill(box,
-        h("button", { class: "btn sm", onclick: tests.running ? () => core.cancelTests() : () => core.runTests(draw) }, tests.running ? `Cancel (${Math.round(tests.progress * 100)}%)` : "Run tests"),
-        ...tests.packages.flatMap((p) => p.results.map((/** @type {any} */ r) => {
-          const failed = r.diagnostics.find((/** @type {any} */ d) => d.at !== undefined) ?? r.diagnostics[0];
-          return h("span", { class: "testresult" },
-            h("span", { class: r.ok ? "tag" : "tag bad" }, r.ok ? "pass" : "fail"), ` ${p.package}/${r.name} `,
-            r.ok || !r.log ? null : h("button", { class: "btn sm", title: "load the test's example with its inputs, paused where it failed", onclick: () => core.openTest(p.package, r, failed?.at ?? r.T) }, "Open"));
-        })));
-    };
+    const draw = () => refill(box, testRow(core.tests, { run: () => core.runTests(draw), cancel: () => core.cancelTests(), open: (pkg, r, at) => core.openTest(pkg, r, at) }));
     draw();
   }
 
@@ -258,7 +248,7 @@ export function start({ importModule, search = location.search }) {
     };
     for (const p of snap.parts) {
       const tiles = document.querySelector(`[data-tiles="${p.part}"]`);
-      if (tiles) fill(tiles, p.tiles.map((t) => h("div", { class: "tile" }, h("h4", null, t.title), t.body.map((x) => componentView(withPart(x, p.part), io)))));
+      if (tiles) refill(tiles, p.tiles.map((t) => h("div", { class: "tile" }, h("h4", null, t.title), t.body.map((x) => componentView(withPart(x, p.part), io)))));
       const tr = document.querySelector(`[data-traces="${p.part}"]`);
       if (tr) fill(tr, p.traces.map((t) => h("div", { class: "trace" }, h("span", { class: "k" }, t.path, " ", h("b", null, String(Math.round(t.value * 1000) / 1000))), chart(session.series.get(`${p.part}/${t.path}`).map((q) => ({ x: q.T, y: q.y })), { h: 28 }))));
       const st = document.querySelector(`[data-state="${p.part}"]`);

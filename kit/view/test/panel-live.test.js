@@ -18,7 +18,8 @@ function mount(layout, { width = 200, height = 120, outside = /** @type {((from:
   const view = createPanelView({ host, doc, layout, send: (type, detail) => sent.push([type, detail]), later: (fn) => later.push(fn), ...(outside ? { outside } : {}) });
   return { doc, host, view, sent, settle: () => { later.splice(0).forEach((fn) => fn()); } };
 }
-const all = (/** @type {any} */ el) => [el, ...el.childNodes.flatMap(all)];
+/** An element and every element under it. */
+const all = (/** @type {any} */ el) => [el, ...el.childNodes.filter((/** @type {any} */ c) => c.nodeType === 1).flatMap(all)];
 const css = (/** @type {any} */ el) => String(el.getAttribute("style"));
 /** The line element showing `text`. @param {any} host @param {string} text */
 const line = (host, text) => all(host).find((e) => e.localName === "span" && e.textContent === text);
@@ -295,6 +296,38 @@ test("a slider released outside the panel is put back and sends no commit; one r
   sent.length = 0;
   gesture(50);
   assert.deepEqual(sent.map(([, d]) => [d.value.level, d.phase]), [[6, "preview"], [6, "commit"]]);
+});
+
+test("a primary pointer of another type leaves a held slider held, and the snapshot does not take it back", () => {
+  const { host, view, sent, settle } = mount(GAIN, { outside: (_from, to) => to.x > 200 });
+  view.snapshot({ gain: 2 });
+  const slider = input(host);
+  view.down(slider, { pointerId: 5, pointerType: "touch", button: 0, clientX: 0, clientY: 0 });
+  slider.value = "6";
+  view.input(slider, "preview", 1);
+  const mouse = { pointerId: 1, pointerType: "mouse", button: 0, clientX: 500, clientY: 0, timeStamp: 2 };
+  view.forget(mouse);
+  view.down(host, mouse);
+  view.release({ ...mouse, type: "pointerup" });
+  view.release({ ...mouse, type: "pointercancel" });
+  settle();
+  view.snapshot({ gain: 3 });
+  assert.equal(slider.value, "6");
+  view.release({ pointerId: 5, pointerType: "touch", type: "pointerup", clientX: 900, clientY: 0, timeStamp: 3 });
+  assert.deepEqual(sent.map(([, d]) => d.value.level), [6, 2]);
+  assert.equal(slider.value, "2");
+});
+
+test("a slider whose pointer was cancelled is not put back by a later release", () => {
+  const { host, view, sent } = mount(GAIN, { outside: () => true });
+  view.snapshot({ gain: 2 });
+  const slider = input(host);
+  view.down(slider, { pointerId: 5, pointerType: "touch", button: 0, clientX: 0, clientY: 0 });
+  slider.value = "6";
+  view.input(slider, "preview", 1);
+  view.release({ pointerId: 5, pointerType: "touch", type: "pointercancel" });
+  view.release({ pointerId: 5, pointerType: "touch", type: "pointerup", clientX: 900, clientY: 0, timeStamp: 3 });
+  assert.deepEqual(sent.map(([, d]) => d.value.level), [6]);
 });
 
 test("a slider whose release was lost is forgotten at the next press: a later release writes nothing", () => {

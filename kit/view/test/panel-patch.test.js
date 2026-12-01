@@ -59,6 +59,23 @@ test("text, attributes and what a box sends follow the new drawing", () => {
   assert.equal(metaOf(el), undefined);
 });
 
+// a text node replaced under a press gets no click from Safari
+test("a changed label is written into the text node that is there", () => {
+  const parent = box();
+  const button = (/** @type {string} */ text) => item("b", { tag: "button", children: [item("l", { tag: "span", text })] });
+  patchPanel(parent, [button("3 left")], { doc });
+  const span = parent.childNodes[0].childNodes[0];
+  const [node] = span.childNodes;
+  const made = doc.created;
+  patchPanel(parent, [button("2 left")], { doc });
+  assert.equal(span.childNodes[0], node);
+  assert.equal(node.nodeValue, "2 left");
+  assert.equal(doc.created, made);
+  patchPanel(parent, [button("")], { doc });
+  patchPanel(parent, [button("none")], { doc });
+  assert.deepEqual([span.childNodes.length, span.textContent], [1, "none"]);
+});
+
 test("a range input follows the drawing's value, except the one a person holds", () => {
   const parent = box();
   patchPanel(parent, [range("2")], { doc });

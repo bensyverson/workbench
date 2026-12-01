@@ -21,7 +21,7 @@ import { gestureOf, gripDetail, sendDetail, bindDetail, inputValue, clampInput, 
 import { land, isBox } from "./land.js";
 import { patch } from "./patch.js";
 import { createDragger, targetUnder } from "./drag.js";
-import { createPresses, passesTo } from "./press.js";
+import { createPresses, clickFor } from "./press.js";
 import { releasedOutside, createSliderDrag } from "./release.js";
 import { SHELL_TAG } from "./tag.js";
 
@@ -102,7 +102,8 @@ function defineShell() {
       // a pointer let go ends what it was moving, wherever it is by then: a range dragged out and back to where it
       // began fires no change, and would stay the person's, never the snapshot's, for good
       this.#onRelease = (/** @type {any} */ ev) => {
-        if (ev.type === "pointercancel") this.#sliders.cancel();
+        if (this.#sliders.heldByOther(ev)) return;
+        if (ev.type === "pointercancel") this.#sliders.cancel(ev);
         const putBack = ev.type === "pointerup" ? this.#sliders.up(ev) : null;
         if (!putBack) { this.#left(this.#live); return; }
         this.#live = null;
@@ -111,9 +112,9 @@ function defineShell() {
       };
       root.addEventListener("pointerup", this.#onRelease, true);
       root.addEventListener("pointercancel", this.#onRelease, true);
-      // a slider still held at a new press anywhere lost its release, and a later one is not its own. Heard in the
-      // capture phase, before the view takes the press
-      this.#onPress = (/** @type {any} */ ev) => { if (ev.isPrimary !== false) this.#sliders.cancel(); };
+      // a slider still held at a new press of its pointer's type lost its release, and a later one is not its own. Heard
+      // in the capture phase, before the view takes the press
+      this.#onPress = (/** @type {any} */ ev) => { if (ev.isPrimary !== false) this.#sliders.again(ev); };
       root.addEventListener("pointerdown", this.#onPress, true);
       if (this.#wired) return;
       this.#wired = true;
@@ -283,20 +284,25 @@ function defineShell() {
       this.#send("wb-grip", gripDetail(drag.grip, drag.at, phase, alt));
     }
 
-    /** The sending element at or around an event's target, and what a click on it sends now. @param {EventTarget | null} target */
-    #sender(target) {
+    /** The sending element at or around `target`, or null. @param {EventTarget | null} target */
+    #around(target) {
       const el = target instanceof Element ? target.closest(SENDERS) : null;
-      if (!el || !this.contains(el) || isNativeInput(el.localName)) return { el: null, send: null };
-      const g = gestureAt(el);
-      return { el, send: g?.kind === "send" ? g : null };
+      return el && this.contains(el) && !isNativeInput(el.localName) ? el : null;
+    }
+
+    /** What a click on `target` is for (press.js), and what that element sends now. @param {EventTarget | null} target */
+    #sender(target) {
+      const found = clickFor(target, this.#around(target), (control) => this.#around(control) === control);
+      const g = found.el ? gestureAt(found.el) : null;
+      return { ...found, send: g?.kind === "send" ? g : null };
     }
 
     /** @param {MouseEvent} ev */
     #click(ev) {
       // no click follows a drag that began
       if (this.#dragger.swallows(ev.detail)) return;
-      const { el, send } = this.#sender(ev.target);
-      const control = passesTo(ev.target);
+      const { el, send, control, cancel } = this.#sender(ev.target);
+      if (cancel) ev.preventDefault();
       // a bound checkbox's or radio's words change it, and its own `change` says so
       const bound = !!control && (control.type === "checkbox" || control.type === "radio") && readAt(control).gesture?.kind === "bind";
       const g = this.#presses.click(el, send, ev.detail, ev.target, control && { control, bound });

@@ -111,6 +111,28 @@ test("a slider released inside, one that sent nothing, another pointer, a cancel
   assert.equal(el.value, "7");
 });
 
+test("a held slider is lost to its own kind of pointer only: another type's press, release or cancel leaves it held", () => {
+  const { drag, el, ev } = sliders();
+  const touch = (x, pointerId = 5) => ({ ...ev(x, pointerId), pointerType: "touch" });
+  const mouse = (x) => ({ ...ev(x, 1), pointerType: "mouse" });
+  const moved = () => { drag.drops(el); el.value = "7"; };
+  drag.down(el, touch(10)); moved();
+  drag.again(mouse(0));
+  drag.down(el, mouse(0));
+  drag.down({}, mouse(0));
+  drag.cancel(mouse(0));
+  assert.deepEqual([drag.heldByOther(mouse(0)), drag.heldByOther(touch(0, 6)), drag.heldByOther(touch(0))], [true, true, false]);
+  assert.equal(drag.up(touch(500)), el);
+  assert.equal(el.value, "2");
+  assert.equal(drag.heldByOther(mouse(0)), false);
+  // a new primary touch says the first one's release was lost, and its own cancel ends it
+  for (const lose of [() => drag.again(touch(0, 6)), () => drag.cancel(touch(0))]) {
+    drag.down(el, touch(10)); moved();
+    lose();
+    assert.equal(drag.up(touch(500)), null);
+  }
+});
+
 test("a new press forgets a dropped gesture", () => {
   const { drag, el, ev } = sliders();
   drag.down(el, ev(10)); drag.drops(el); drag.up(ev(500));

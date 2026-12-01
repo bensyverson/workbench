@@ -141,27 +141,11 @@ export function rebaseDraft(base, draft, written) {
   return { ok: true, text: base.slice(0, first.start) + first.text + base.slice(first.end, second.start) + second.text + base.slice(second.end) };
 }
 
-/** Whether a load's diagnostic is the render check's (kit/view's letter, and a panel's mistakes, kit/panel's). @param {{ code: string }} d */
-const ofRenderCheck = (d) => /^[WG]\d/.test(d.code);
-
-/**
- * The diagnostics of a load once a new text is in force: those of `standing` that no text produced, then all that the
- * new text's build, composition and render check found (`reloadText` loads no package again, so it finds nothing of
- * theirs). The caller says what stands by what it passes as `standing`: the Core passes what loading the packages
- * found (`Loaded.packageDiagnostics`). A render check's finding never stands: the check is run for each text built.
- * @template {{ code: string }} D
- * @param {{ diagnostics: D[] }} standing @param {{ diagnostics: D[] }} next @returns {D[]}
- */
-export function diagnosticsAfter(standing, next) {
-  return [...standing.diagnostics.filter((d) => !ofRenderCheck(d)), ...next.diagnostics];
-}
-
 /**
  * The host's rebuild for an editor: the text built on the packages already loaded (load.js's `reloadText`), then put
  * in force on the running session (`session.install`: each part's rebuild logged), or, when the composition's parts or
  * wires changed, as a new run (`remount`, told why). A text that does not build is its error diagnostics.
- * `installed(next)` is told each text put in force in place, whose load the host keeps: its diagnostics are then the
- * new text's (`diagnosticsAfter`).
+ * `installed(next)` is told each text put in force in place, whose load the host keeps.
  * @param {{ reload: (text: string) => Promise<import("./load.js").Loaded>, current: () => { session: { install: (next: import("./load.js").Loaded) => { ok: true } | { ok: false, reload: true, why: string } } | null }, remount: (next: import("./load.js").Loaded, why: string) => unknown, installed?: (next: import("./load.js").Loaded) => unknown }} o
  * @returns {(text: string) => Promise<Built>}
  */

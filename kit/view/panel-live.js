@@ -157,20 +157,23 @@ export function createPanelView(o) {
       if (phase === "commit") settle();
     },
     /**
-     * The pointer was let go, wherever it was, or with no event, cancelled. Let go outside the view, a slider's drag
-     * is cancelled: its value from before the press is sent as a preview, and no commit follows.
-     * @param {any} [ev]  the pointerup
+     * A pointer was let go, wherever it was, or cancelled (its `pointercancel`, or no event). One that does not hold
+     * a held slider changes nothing. Let go outside the view, a slider's drag is cancelled: its value from before the
+     * press is sent as a preview, and no commit follows.
+     * @param {any} [ev]  the pointerup or pointercancel
      */
     release(ev) {
-      if (!ev) sliders.cancel();
-      const putBack = ev ? sliders.up(ev) : null;
+      if (sliders.heldByOther(ev)) return;
+      const cancelled = !ev || ev.type === "pointercancel";
+      if (cancelled) sliders.cancel(ev);
+      const putBack = cancelled ? null : sliders.up(ev);
       if (!putBack) { left(live); return; }
       live = null;
       sendSlider(putBack, "preview", ev.timeStamp);
       settle();
     },
-    /** The primary pointer went down anywhere on the page: a slider still held lost its release. */
-    forget: () => sliders.cancel(),
+    /** A primary pointer went down anywhere on the page: one of a held slider's type says its release was lost. @param {any} [ev]  the pointerdown */
+    forget: (ev) => sliders.again(ev),
     /** Focus left `el`. @param {any} el */
     focusout(el) { left(el); settle(); },
   };

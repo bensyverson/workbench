@@ -51,13 +51,31 @@ export function componentView(c, io) {
       const swept = state?.result ?? null;
       const pts = swept?.points ?? null;
       const button = state?.running
-        ? h("button", { class: "btn sm", onclick: () => io.cancelSweep(c) }, `Cancel (${Math.round(state.progress * 100)}%)`)
-        : h("button", { class: "btn sm", onclick: () => io.runSweep(c) }, swept ? "Rerun" : "Run sweep");
+        ? h("button", { class: "btn sm", "data-act": "cancel", onclick: () => io.cancelSweep(c) }, `Cancel (${Math.round(state.progress * 100)}%)`)
+        : h("button", { class: "btn sm", "data-act": "run", onclick: () => io.runSweep(c) }, swept ? "Rerun" : "Run sweep");
       return h("div", { class: "comp" }, h("div", { class: "k" }, c.label, " ", button), pts && chart(pts, { bars: true }), pts && h("div", { class: "dim" }, `${c.spec.param}: ${pts.map((p) => `${p.x}→${Math.round(p.y * 100) / 100}`).join("  ")}`), swept?.error && h("div", { class: "comp bad" }, swept.error));
     }
     case "text": return h("p", { class: "comp text" }, c.text);
     default: return h("div", { class: "comp bad" }, `unknown component ${c.kind}`);
   }
+}
+
+/**
+ * The Tests row: a Run button (Cancel, with progress, while they run), then each test, pass or fail, with Open on a
+ * failed one.
+ * @param {{ running: boolean, progress: number, packages: Array<{ package: string, results: any[] }> }} tests
+ * @param {{ run: () => void, cancel: () => void, open: (pkg: string, result: any, at: number) => void }} io
+ */
+export function testRow(tests, io) {
+  return [
+    h("button", { class: "btn sm", "data-act": tests.running ? "cancel" : "run", onclick: tests.running ? () => io.cancel() : () => io.run() }, tests.running ? `Cancel (${Math.round(tests.progress * 100)}%)` : "Run tests"),
+    ...tests.packages.flatMap((p) => p.results.map((r) => {
+      const failed = r.diagnostics.find((/** @type {any} */ d) => d.at !== undefined) ?? r.diagnostics[0];
+      return h("span", { class: "testresult" },
+        h("span", { class: r.ok ? "tag" : "tag bad" }, r.ok ? "pass" : "fail"), ` ${p.package}/${r.name} `,
+        r.ok || !r.log ? null : h("button", { class: "btn sm", title: "load the test's example with its inputs, paused where it failed", onclick: () => io.open(p.package, r, failed?.at ?? r.T) }, "Open"));
+    })),
+  ];
 }
 
 /**

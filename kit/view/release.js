@@ -64,19 +64,29 @@ const clientPoint = (ev) => ({ x: ev.clientX, y: ev.clientY });
  * A slider's half of the cancel. A range input is dragged by the browser, which says `change` after `pointerup`
  * whatever happened: so a release outside puts its value back and drops what the browser still says of the gesture. The
  * caller sends the value put back as a preview, which undoes the previews before it, and no commit follows.
+ *
+ * Only the pointer holding the slider, or a new one of its type, ends the hold: `isPrimary` is per type, so a mouse or
+ * pen beside a finger is primary too.
  * @param {{ outside: (from: ClientPoint, to: ClientPoint) => boolean, later: (fn: () => void) => void }} o
  *   `later` runs once the browser is done with the release
  */
 export function createSliderDrag(o) {
-  /** The slider held by a pointer, with its value before that press. @type {{ el: any, value: string, pointer: number, from: ClientPoint, sent: boolean } | null} */
+  /** The slider held by a pointer, with its value before that press. @type {{ el: any, value: string, pointer: number, type: string, from: ClientPoint, sent: boolean } | null} */
   let held = null;
   /** The slider whose gesture was cancelled. @type {any} */
   let dropped = null;
+  /** @param {any} ev */
+  const otherType = (ev) => !!held && !!ev && ev.pointerType !== held.type;
+  /** @param {any} ev */
+  const heldByOther = (ev) => !!held && !!ev && ev.pointerId !== held.pointer;
   return {
+    /** Whether a slider is held by a pointer other than the event's, which then says nothing of it. */
+    heldByOther,
     /** A pointer went down on `el`, before the browser moved it. @param {any} el @param {any} [ev]  the pointerdown */
     down(el, ev) {
+      if (otherType(ev)) return;
       dropped = null;
-      held = ev?.button === 0 && el?.localName === "input" && el.type === "range" ? { el, value: el.value, pointer: ev.pointerId, from: clientPoint(ev), sent: false } : null;
+      held = ev?.button === 0 && el?.localName === "input" && el.type === "range" ? { el, value: el.value, pointer: ev.pointerId, type: ev.pointerType, from: clientPoint(ev), sent: false } : null;
     },
     /** An input is about to be sent from (its `input` or `change`): true when it must not be. @param {any} el */
     drops(el) {
@@ -97,7 +107,9 @@ export function createSliderDrag(o) {
       o.later(() => { dropped = null; });
       return h.el;
     },
-    /** The pointer was cancelled: no release follows. */
-    cancel() { held = null; },
+    /** A primary pointer went down anywhere: one of the holder's type says the release was lost. @param {any} [ev]  the pointerdown */
+    again(ev) { if (!otherType(ev)) held = null; },
+    /** A pointer was cancelled: no release of it follows. @param {any} [ev]  the pointercancel */
+    cancel(ev) { if (!heldByOther(ev)) held = null; },
   };
 }

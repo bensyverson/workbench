@@ -42,11 +42,11 @@ function definePanel() {
       this.#sizes = new ResizeObserver(() => this.#view?.resize());
       this.#sizes.observe(this);
       // a pointer let go ends what it was moving, wherever it is by then
-      this.#onRelease = (ev) => this.#view?.release(ev.type === "pointerup" ? ev : undefined);
+      this.#onRelease = (ev) => this.#view?.release(ev);
       root.addEventListener("pointerup", this.#onRelease, true);
       root.addEventListener("pointercancel", this.#onRelease, true);
       // capture phase: before this element takes the press for itself
-      this.#onPress = (/** @type {any} */ ev) => { if (ev.isPrimary) this.#view?.forget(); };
+      this.#onPress = (/** @type {any} */ ev) => { if (ev.isPrimary) this.#view?.forget(ev); };
       root.addEventListener("pointerdown", this.#onPress, true);
       // listeners on itself are added once: a view that failed and came back is the same element
       this.onpointerdown = (ev) => { if (ev.isPrimary) this.#view?.down(ev.target, ev); };

@@ -6,7 +6,7 @@
 // (`act`) are here too: a tool is outside workbench time, so nothing of it is logged.
 
 import { createDiagnostics, listedDiagnostic, runDiagnostics, testDiagnostics } from "./diagnostics.js";
-import { createEditor, rebuildWith, diagnosticsAfter } from "./editor.js";
+import { createEditor, rebuildWith } from "./editor.js";
 import { loadWorkbench, loadPreset, loadPackagesOnly, reloadText, runLoadedTests, runnable } from "./load.js";
 import { textFileOf } from "./text-file.js";
 import { TOOL_ACTIONS, actionProblem } from "../define/tool-contract.js";
@@ -188,8 +188,12 @@ export function createCore(o) {
   }
 
   // ---- the text ----
-  /** What a text built again lists: its own, over what loading the packages found. @param {Loaded} next */
-  const diagnosticsOf = (next) => diagnosticsAfter({ diagnostics: next.packageDiagnostics }, next);
+  /**
+   * What a text built again lists: what loading the packages found, which comes from no text, then all that the new
+   * text's build, composition and render check found. Nothing of the earlier text's stands.
+   * @param {Loaded} next
+   */
+  const diagnosticsOf = (next) => [...next.packageDiagnostics, ...next.diagnostics];
   /** @param {Workbench} w @returns {ReturnType<typeof createEditor> | null} */
   function editorOf(w) {
     const loaded = w.loaded;

@@ -226,7 +226,7 @@ function labeled(boxAttrs = {}, type = "checkbox") {
   const row = sender(7);
   const box = Object.assign(new Element(), { localName: "input", type, value: "on", checked: true, getAttributeNames: () => Object.keys(boxAttrs), getAttribute: (k) => boxAttrs[k] ?? null, matches: () => false });
   box.contains = (x) => x === box;
-  const label = Object.assign(new Element(), { localName: "label", control: box });
+  const label = Object.assign(new Element(), { localName: "label", control: box, contains: (x) => x === label || x === box });
   const find = (own) => (selector) => {
     if (selector.startsWith("[wb-control]")) return own === box && Object.keys(boxAttrs).some((k) => selector.includes(`[${k}]`)) ? box : row.el;
     if (selector.split(", ").includes("label")) return own === box ? box : label;
@@ -267,6 +267,97 @@ test("the words of a bound text input's label still send the element around them
   assert.deepEqual(r.view.events.map((d) => d.param ?? d.value.card), [7, "name"]);
 });
 
+/**
+ * A stand-in element tree whose `closest` walks up and matches the selectors the shell asks (tags, `[attr]`,
+ * `tag[attr]`), so a sender can sit inside a label, or be a label's control, as well as around one.
+ */
+function tree(tag, attrs = {}, children = [], more = {}) {
+  const el = Object.assign(new Element(), { localName: tag, parent: null, getAttributeNames: () => Object.keys(attrs), getAttribute: (k) => attrs[k] ?? null, matches: () => false }, more);
+  const is = (node, part) => {
+    const [, name, attr] = /^([a-z]*)(?:\[([a-z-]+)\])?/.exec(part.trim());
+    return (!name || node.localName === name) && (!attr || node.getAttribute(attr) !== null);
+  };
+  el.closest = (selector) => { for (let n = el; n; n = n.parent) if (selector.split(",").some((p) => is(n, p))) return n; return null; };
+  el.contains = (x) => { for (let n = x; n; n = n.parent) if (n === el) return true; return false; };
+  for (const child of children) child.parent = el;
+  return el;
+}
+
+/** A view, and what a person's pointer click does on it in a browser. */
+function pointer() {
+  const view = new Shell();
+  view.connectedCallback();
+  let prevented = false;
+  const press = (target) => view.fire({ type: "pointerdown", target, pointerId: 1, button: 0, isPrimary: true, clientX: 0, clientY: 0, timeStamp: 5, preventDefault() {} });
+  const click = (target, detail) => view.fire({ type: "click", target, detail, timeStamp: 5, preventDefault() { prevented = true; } });
+  /** A click on `target`: unless cancelled, a label then clicks `control`, which changes a checkbox. */
+  const person = (target, control = null) => {
+    prevented = false;
+    press(target);
+    click(target, 1);
+    if (prevented || !control) return { toggled: false };
+    click(control, 0);
+    if (control.type !== "checkbox") return { toggled: false };
+    view.fire({ type: "change", target: control, timeStamp: 5 });
+    return { toggled: true };
+  };
+  return { view, press, click, person, sent: () => view.events.map((d) => d.control ?? d.param) };
+}
+
+for (const [what, bind] of [["a bound", { "wb-control": "done" }], ["an unbound", {}]]) {
+  test(`a sender inside the label of ${what} checkbox sends its own click only, and the box does not toggle`, () => {
+    const box = tree("input", bind, [], { type: "checkbox", value: "on", checked: true });
+    const word = tree("b");
+    const remove = tree("span", { "wb-control": "remove", "wb-value": "{}" }, [word]);
+    const text = tree("em");
+    tree("label", {}, [box, text, remove], { control: box });
+    for (const target of [remove, word]) {
+      const p = pointer();
+      assert.equal(p.person(target, box).toggled, false);
+      assert.deepEqual(p.sent(), ["remove"]);
+    }
+    // the words beside it still change the box
+    const p = pointer();
+    assert.equal(p.person(text, box).toggled, true);
+    assert.deepEqual(p.sent(), bind["wb-control"] ? ["done"] : []);
+  });
+}
+
+/** `<li wb-control=open><label for=d><em>Delete</em></label><button id=d wb-control=del>`, with the label's own attributes. */
+function labelBeside(labelAttrs = {}, buttonAttrs = { "wb-control": "del", "wb-value": '{"card":1}' }) {
+  const button = tree("button", buttonAttrs);
+  const words = tree("em");
+  const label = tree("label", labelAttrs, [words], { control: button });
+  tree("li", { "wb-control": "open", "wb-value": "{}" }, [label, button]);
+  return { button, words, attrs: buttonAttrs };
+}
+
+test("the words of a label whose button sends stand for the button, not for what is around them", () => {
+  const p = pointer(), r = labelBeside();
+  p.person(r.words, r.button);
+  assert.deepEqual(p.sent(), ["del"]);
+  p.person(r.button);
+  assert.deepEqual(p.sent(), ["del", "del"]);
+});
+
+test("a labelled button's click from its words sends what the button said at the press", () => {
+  const p = pointer(), r = labelBeside();
+  p.press(r.words);
+  r.attrs["wb-value"] = '{"card":2}';
+  p.click(r.words, 1);
+  p.click(r.button, 0);
+  assert.deepEqual(p.view.events.map((d) => d.value), [{ card: 1 }]);
+});
+
+test("a label that sends is nearer the click than its button, and a button that sends nothing leaves the click to what is around", () => {
+  const own = pointer(), a = labelBeside({ "wb-control": "help", "wb-value": "{}" });
+  own.person(a.words, a.button);
+  assert.deepEqual(own.sent(), ["help"]);
+  const plain = pointer(), b = labelBeside({}, {});
+  plain.person(b.words, b.button);
+  assert.deepEqual(plain.sent(), ["open"]);
+});
+
 function slid() {
   const attrs = { "wb-param": "gain" };
   const view = new Shell();
@@ -288,6 +379,25 @@ test("a slider whose pointerup is lost is forgotten at the next press anywhere: 
   assert.deepEqual(view.events.map((d) => d.value), [7]);
   assert.equal(el.value, "7");
   view.disconnectedCallback();
+});
+
+// isPrimary is per pointer type: a mouse or pen beside a finger is primary too
+test("a primary pointer of another type, pressing here or elsewhere, leaves a held slider held", () => {
+  for (const target of ["elsewhere on the page", "in the view"]) {
+    const { view, el } = slid();
+    const mouse = { pointerId: 2, pointerType: "mouse", button: 0, isPrimary: true, clientX: 500, clientY: 0, preventDefault() {} };
+    const here = Object.assign(new Element(), { closest: () => null });
+    for (const type of ["pointerdown", "pointerup", "pointercancel"]) {
+      const ev = { ...mouse, type, target: here };
+      page.fire(ev, true);
+      if (target === "in the view") view.fire(ev);
+    }
+    // still the person's: the snapshot does not take it back from under the finger
+    nextFrame(); nextFrame();
+    fire(view, "pointerup", el, 1500);
+    assert.deepEqual(view.events.map((d) => d.value), [7, 2], target);
+    view.disconnectedCallback();
+  }
 });
 
 test("a second finger's press leaves a held slider held", () => {
