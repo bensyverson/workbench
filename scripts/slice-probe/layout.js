@@ -85,6 +85,13 @@ ${app}
     errors: window.probeErrors,
     onErrors: (update) => { window.probeChanged = update; },
     loadStart: async () => (await import("./kit/page/host/main.js")).start,
+    loadKit: async () => ({
+      wb: await import("./kit/wb/index.js"),
+      sources: await import("./kit/core/sources.js"),
+      renderDiagnostics: (await import("./kit/page/host/view-check.js")).renderDiagnostics,
+    }),
+    fetchFn: (url) => fetch(url, { cache: "no-store" }),
+    makeUrl: (text) => URL.createObjectURL(new Blob([text], { type: "text/javascript" })),
     importModule: (url) => import(url),
     now: () => performance.now(),
     sleep: (ms) => new Promise((done) => setTimeout(done, ms)),

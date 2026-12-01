@@ -63,6 +63,7 @@ test("entryPage is the kit page's markup without a document skeleton or the page
   assert.doesNotMatch(page, /from "\.\/main\.js"/);
   assert.match(page, /import\("\.\/kit\/page\/host\/main\.js"\)/);
   assert.ok(page.includes(JSON.stringify(QUERY)));
+  for (const need of ["loadKit:", 'import("./kit/wb/index.js")', 'import("./kit/core/sources.js")', 'import("./kit/page/host/view-check.js")', "makeUrl:", "fetchFn:"]) assert.ok(page.includes(need), need);
 });
 
 test("entryPage pins the probe panel in view, so nothing can scroll the button away", async () => {
@@ -86,18 +87,22 @@ test("the build command writes a folder closed under its imports, and lists it i
   assert.equal(new Set(paths).size, paths.length);
   assert.ok(out.groups.every((/** @type {any[]} */ g) => g.length <= 255));
   assert.equal(await readFile(join(dir, "LICENSE"), "utf8"), await readFile(new URL("LICENSE", root), "utf8"));
-  for (const p of ["LICENSE", "examples/survey/site/LICENSE", "examples/survey/diagnostics/LICENSE", "kit/page/host/main.js", "kit/page/host/host.css", "kit/vendor/acorn/LICENSE","kit/define/index.js", "kit/workbench/index.js", "probe.js", "examples/survey/workbench.js", "examples/survey/site/wb-package.json", "examples/survey/diagnostics/list.js", "examples/survey/rover/rover.runtime.js", "examples/survey/tally/examples/log.js"]) assert.ok(paths.includes(p), p);
+  for (const p of ["LICENSE", "examples/survey/site/LICENSE", "examples/survey/diagnostics/LICENSE", "kit/page/host/main.js", "kit/page/host/host.css", "kit/vendor/acorn/LICENSE","kit/define/index.js", "kit/workbench/index.js", "probe.js", "probe-code.js", "probe-wb.js", "kit/wb/index.js", "kit/core/sources.js", "kit/page/host/view-check.js","examples/survey/workbench.js", "examples/survey/site/wb-package.json", "examples/survey/diagnostics/list.js", "examples/survey/rover/rover.runtime.js", "examples/survey/tally/examples/log.js"]) assert.ok(paths.includes(p), p);
   assert.ok(!paths.includes("index.html") && !paths.includes("local.html"));
   assert.ok(!paths.some((/** @type {string} */ p) => /\/test\/|README|prerelease|\.d\.ts$/.test(p)));
   for (const f of out.groups.flat()) {
     assert.equal((await stat(join(dir, f.path))).size, f.size, f.path);
     assert.equal(f.contentType, f.path.endsWith(".mjs") ? "text/javascript" : /(^|\/)LICENSE$/.test(f.path) ? "text/plain" : undefined);
-    if (f.path.startsWith("kit/") && /\.m?js$/.test(f.path)) {
+    if (/^(kit\/|probe)/.test(f.path) && /\.m?js$/.test(f.path)) {
       for (const spec of staticImports(f.path, await readFile(join(dir, f.path), "utf8"))) assert.ok(paths.includes(posix.join(posix.dirname(f.path), spec)), `${f.path} imports ${spec}`);
     }
   }
   const page = await readFile(join(dir, "index.html"), "utf8");
   const local = await readFile(join(dir, "local.html"), "utf8");
+  // what the entry page imports as it runs is published too
+  const imported = [...page.matchAll(/import\("\.\/([^"]+)"\)/g)].map((m) => m[1]);
+  assert.ok(imported.includes("kit/wb/index.js") && imported.includes("probe.js"));
+  for (const p of imported) assert.ok(paths.includes(p), p);
   assert.match(local, /^<!doctype html>/);
   assert.ok(local.includes(page));
 });

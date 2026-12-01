@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { runStatus, readPage, askClaude, reporter, runProbe, RESULT_DOC } from "../probe.js";
+import { runStatus, readPage, reporter, runProbe, summary, RESULT_DOC } from "../probe.js";
 
 /** An element stand-in. @param {Record<string, any>} [more] */
-const el = (more = {}) => ({ textContent: "", disabled: false, ...more });
+const el = (more = {}) => ({ textContent: "", disabled: false, dataset: {}, ...more });
 
 /** A page with a status line and diagnostics. @param {string} status @param {Array<[string, string, string]>} [diags]  source, severity, text */
 function page(status, diags = []) {
@@ -32,46 +32,14 @@ test("readPage lists the diagnostics with their source and severity", () => {
   assert.deepEqual(got.diagnostics, [{ source: "file", severity: "error", text: "H005 no" }, { source: "composition", severity: "warning", text: "LOAD hm" }]);
 });
 
-/** @param {{ tool?: boolean, reject?: any, limits?: any }} [o] */
-function fakeSample(o = {}) {
-  /** @type {any[]} */
-  const calls = [];
-  const sample = Object.assign(async (/** @type {string} */ prompt, /** @type {any} */ options) => {
-    calls.push({ prompt, options });
-    if (o.tool !== false) options.tools[0].execute({ a: 4321, b: 1234 }, {});
-    if (o.reject) throw o.reject;
-    return { text: "5555", truncated: false, modelTierApplied: "quick" };
-  }, { limits: async () => o.limits ?? { maxPromptBytes: 262144, tools: { maxCount: 8 } } });
-  return { sample, calls };
-}
+/** A sample stand-in that runs the tool once. */
+const fakeSample = () => Object.assign(async (/** @type {string} */ _prompt, /** @type {any} */ options) => {
+  await options.tools[0].execute({ code: "return (await wb.numbers()).length;" }, {});
+  return { text: "34515", truncated: false };
+}, { limits: async () => ({}) });
 
-test("askClaude records the limits, the tool run and the answer, on the quick tier", async () => {
-  const { sample, calls } = fakeSample();
-  const got = await askClaude({ use: async () => sample });
-  assert.equal(got.capability, "present");
-  assert.equal(got.limits.maxPromptBytes, 262144);
-  assert.equal(got.toolRan, true);
-  assert.deepEqual(got.toolCalls, [{ a: 4321, b: 1234 }]);
-  assert.equal(got.answer, "5555");
-  assert.equal(calls[0].options.modelTier, "quick");
-  assert.equal("cache" in calls[0].options, false);
-});
-
-test("askClaude records an error's code, and a tool that did not run", async () => {
-  const { sample } = fakeSample({ tool: false, reject: { code: "not_granted", message: "no" } });
-  const got = await askClaude({ use: async () => sample });
-  assert.deepEqual(got.error, { code: "not_granted", message: "no" });
-  assert.equal(got.toolRan, false);
-  assert.equal("answer" in got, false);
-});
-
-test("askClaude says when there is no claude, or no sample", async () => {
-  assert.equal((await askClaude(undefined)).capability, "no window.claude");
-  assert.equal((await askClaude({ use: async () => null })).capability, "absent");
-});
-
-test("reporter writes one at a time to probe/results, as plain JSON, and records a refused write", async () => {
-  assert.equal(RESULT_DOC, "probe/results");
+test("reporter writes one at a time to probe/code-results, as plain JSON, and records a refused write", async () => {
+  assert.equal(RESULT_DOC, "probe/code-results");
   /** @type {string[]} */
   const log = [];
   let n = 0;
@@ -86,7 +54,7 @@ test("reporter writes one at a time to probe/results, as plain JSON, and records
   const failed = [];
   const write = reporter(db, (why) => failed.push(why));
   await Promise.all([write({ n: 1, gone: undefined }), write({ n: 2 })]);
-  assert.deepEqual(log, ["start probe/results 1", "end 1", "start probe/results 2", "end 2"]);
+  assert.deepEqual(log, ["start probe/code-results 1", "end 1", "start probe/code-results 2", "end 2"]);
   assert.deepEqual(failed, ["invalid_argument: refused"]);
 });
 
@@ -109,6 +77,9 @@ function env(o) {
       now: () => (clock += 10),
       sleep: async () => {},
       styled: () => true,
+      loadKit: async () => { throw new Error("no kit here"); },
+      makeUrl: (/** @type {string} */ text) => `data:text/javascript,${encodeURIComponent(text)}`,
+      fetchFn: async () => /** @type {any} */ ({ ok: false, status: 404 }),
     },
   };
 }
@@ -156,13 +127,44 @@ test("runProbe reports a kit that does not load, and a run that never settles", 
   assert.equal(b.result.run, "timed out");
 });
 
+test("runProbe tries the async evaluation and the wb calls on load, with no click, and writes as it goes", async () => {
+  /** @type {any[]} */
+  const written = [];
+  const claude = { use: async (/** @type {string} */ name) => (name === "db" ? { doc: () => ({ set: async (/** @type {any} */ d) => { written.push(d); } }) } : null) };
+  const t = env({ claude });
+  const { result } = await runProbe(t.env);
+  assert.equal(result.evalAsync.ok, true);
+  assert.equal(result.wb.files.ok, false);
+  assert.match(result.wb.files.error.message, /no kit here/);
+  // the load's result is saved before anything that could stop the page
+  assert.ok(written.some((d) => d.run === "running" && !d.evalAsync), "written before the evaluation");
+  assert.ok(written.some((d) => d.evalAsync && !d.wb), "written before the wb calls");
+  assert.deepEqual(written.at(-1).wb, result.wb);
+  assert.equal("sample" in result, false);
+  assert.match(t.doc.byId["probe-state"].textContent, /^done: run running, async eval ok, wb files failed/);
+  assert.equal(t.doc.byId["probe-state"].dataset.done, "yes");
+});
+
+test("runProbe records a refused evaluation", async () => {
+  const t = env({});
+  const { result } = await runProbe({ ...t.env, makeFunction: () => { throw new EvalError("no eval"); } });
+  assert.equal(result.evalAsync.ok, false);
+  assert.match(t.doc.byId["probe-state"].textContent, /async eval EvalError/);
+});
+
+test("summary says each answer in a line", () => {
+  assert.equal(summary({ run: "running", evalAsync: { ok: true }, wb: { open: { ok: true, ms: 10.4 }, play: { ok: true, ms: 200 } } }), "run running, async eval ok, wb open 10 ms, wb play 200 ms");
+  assert.equal(summary({ run: "failed", evalAsync: { ok: false, value: "7" }, wb: { check: { ok: false, ms: 1 } } }), "run failed, async eval wrong value, wb check failed");
+});
+
 test("the Ask button records one sample call in the result", async () => {
-  const { sample } = fakeSample();
+  const sample = fakeSample();
   const t = env({ claude: { use: async (/** @type {string} */ name) => (name === "sample" ? sample : null) } });
   const probe = await runProbe(t.env);
   assert.equal(probe.result.db, "absent");
   await t.doc.byId["probe-ask"].onclick();
   assert.equal(probe.result.sample.toolRan, true);
-  assert.match(t.doc.byId["probe-out"].textContent, /"answer": "5555"/);
+  assert.equal(probe.result.sample.toolCalls[0].returned, "4");
+  assert.match(t.doc.byId["probe-out"].textContent, /"answer": "34515"/);
   assert.equal(t.doc.byId["probe-ask"].disabled, false);
 });

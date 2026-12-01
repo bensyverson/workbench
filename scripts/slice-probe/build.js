@@ -11,8 +11,10 @@ import { entryPage, groupFiles, importGraph, wrapped } from "./layout.js";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const SURVEY = "examples/survey";
-/** The page's own module, and the two the kit imports by URL (main.js's LoadEnv.urls). */
-const ROOTS = ["kit/page/host/main.js", "kit/define/index.js", "kit/workbench/index.js"];
+/** The page's own module, the two the kit imports by URL (main.js's LoadEnv.urls), and what probe-wb.js is handed. */
+const ROOTS = ["kit/page/host/main.js", "kit/define/index.js", "kit/workbench/index.js", "kit/wb/index.js", "kit/core/sources.js", "kit/page/host/view-check.js"];
+/** The probe's own modules, published at the folder's root. */
+const PROBE = ["probe.js", "probe-code.js", "probe-wb.js"];
 
 const read = (/** @type {string} */ path) => readFile(join(repo, path), "utf8");
 
@@ -21,7 +23,7 @@ async function contents() {
   /** @type {Map<string, string | Uint8Array>} */
   const files = new Map();
   for (const path of [...await importGraph(ROOTS, read), "kit/page/host/host.css", "LICENSE", "kit/vendor/acorn/LICENSE"]) files.set(path, await readFile(join(repo, path)));
-  files.set("probe.js", await readFile(new URL("probe.js", import.meta.url)));
+  for (const name of PROBE) files.set(name, await readFile(new URL(name, import.meta.url)));
   const workbench = await read(`${SURVEY}/workbench.js`);
   files.set(`${SURVEY}/workbench.js`, workbench);
   const root = servedRoot(join(repo, SURVEY));

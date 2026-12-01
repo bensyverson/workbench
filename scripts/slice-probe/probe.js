@@ -1,27 +1,33 @@
-// The entry page's reporter, published beside it. It starts the kit page, reads what the page then shows, and writes
-// that to the artifact's database when there is one. It imports nothing: what it uses of the page is handed to it.
+// The entry page's reporter, published beside it. It starts the kit page, reads what the page then shows, tries what
+// probe-code.js and probe-wb.js try, and writes that to the artifact's database when there is one. It imports nothing
+// of the kit: what it uses of the page is handed to it.
 //
 // The kit page's start() returns nothing, so the run and its diagnostics are read from the DOM it draws (`#status`
 // and `#diag`).
 
-export const RESULT_DOC = "probe/results";
+import { askClaude, tryEval, clip, failure } from "./probe-code.js";
+import { runWb } from "./probe-wb.js";
+
+export const RESULT_DOC = "probe/code-results";
 const LOAD_TIMEOUT_MS = 60_000;
 /** Views draw, and say what is wrong with them, after the status line says the run is there. */
 const SETTLE_MS = 3000;
 const POLL_MS = 100;
-const ADD_PROMPT = "Call the add tool with a = 4321 and b = 1234, then reply with only the number it returns.";
-
-/** @param {unknown} text @param {number} [max] */
-const clip = (text, max = 600) => { const s = String(text); return s.length > max ? `${s.slice(0, max)}…` : s; };
-
-/** @param {any} e  an Error, or a capability's `{ code, message }` */
-const failure = (e) => ({ code: String(e?.code ?? e?.name ?? "unknown"), message: clip(e?.message ?? e) });
 
 /** What the kit page's status line says of the run. @param {string} text @returns {"running" | "failed" | "pending"} */
 export function runStatus(text) {
   if (/^(T |after )/.test(text)) return "running";
   if (/^(did not build|built, not run|load a workbench)/.test(text)) return "failed";
   return "pending";
+}
+
+/** The answers in a line, for the panel. @param {Record<string, any>} result */
+export function summary(result) {
+  const parts = [`run ${result.run}`];
+  const e = result.evalAsync;
+  if (e) parts.push(`async eval ${e.ok ? "ok" : e.error?.code ?? "wrong value"}`);
+  for (const [name, s] of Object.entries(/** @type {Record<string, any>} */ (result.wb ?? {}))) parts.push(`wb ${name} ${s.ok ? `${Math.round(s.ms)} ms${s.exit ? ` (exit ${s.exit})` : ""}` : "failed"}`);
+  return parts.join(", ");
 }
 
 /** @param {any} document */
@@ -33,34 +39,6 @@ export function readPage(document) {
     text: clip(d.textContent),
   }));
   return { run: runStatus(statusText), statusText, diagnostics };
-}
-
-/**
- * One `sample` call with one page tool, and what came of it.
- * @param {any} claude  `window.claude`, or undefined @param {() => number} [now]
- * @returns {Promise<Record<string, any>>}
- */
-export async function askClaude(claude, now = Date.now) {
-  if (!claude) return { capability: "no window.claude" };
-  const sample = await claude.use("sample");
-  if (!sample) return { capability: "absent" };
-  /** @type {Record<string, any>} */
-  const out = { capability: "present" };
-  try { out.limits = await sample.limits(); } catch (e) { out.limitsError = failure(e); }
-  /** @type {any[]} */
-  const calls = [];
-  const add = {
-    name: "add",
-    description: "Adds two numbers and returns the sum.",
-    inputSchema: { type: "object", properties: { a: { type: "number" }, b: { type: "number" } }, required: ["a", "b"] },
-    execute: (/** @type {any} */ input) => { calls.push(input); return Number(input.a) + Number(input.b); },
-  };
-  const before = now();
-  try {
-    const r = await sample(ADD_PROMPT, { modelTier: "quick", tools: [add] });
-    Object.assign(out, { answer: clip(r.text), truncated: r.truncated, modelTierApplied: r.modelTierApplied });
-  } catch (e) { out.error = failure(e); }
-  return Object.assign(out, { toolRan: calls.length > 0, toolCalls: calls.slice(0, 5), ms: Math.round(now() - before) });
 }
 
 /**
@@ -77,7 +55,8 @@ export function reporter(db, failed) {
 }
 
 /**
- * Starts the kit page and keeps the result: on the page, and in the database when this view has one.
+ * Starts the kit page, then tries an async evaluation and kit/wb's calls, and keeps the result: on the page, and in the
+ * database when this view has one, written as it goes so a step that stops the page leaves the earlier ones.
  * @param {object} env
  * @param {any} env.document
  * @param {any} env.claude  `window.claude`, or undefined
@@ -86,6 +65,10 @@ export function reporter(db, failed) {
  * @param {string[]} env.errors  uncaught errors, appended to as they come
  * @param {(update: () => void) => void} [env.onErrors]  told what to call when one comes
  * @param {() => Promise<(host: { importModule: (url: string) => Promise<any>, search: string }) => void>} env.loadStart
+ * @param {Parameters<typeof runWb>[0]["loadKit"]} env.loadKit  kit/wb and what it needs of the page
+ * @param {(url: string) => Promise<Response>} env.fetchFn
+ * @param {(text: string) => string} [env.makeUrl]  see runWb
+ * @param {import("./probe-code.js").MakeFunction} [env.makeFunction]  see tryEval
  * @param {(url: string) => Promise<any>} env.importModule
  * @param {() => number} env.now  milliseconds since the page began to load
  * @param {(ms: number) => Promise<unknown>} env.sleep
@@ -123,11 +106,12 @@ export async function runProbe(env) {
   })();
 
   const ask = $("probe-ask");
-  ask.disabled = !claude;
+  // enabled once the page's own steps are done: kit/wb's calls hold the thread
+  ask.disabled = true;
   ask.onclick = async () => {
     ask.disabled = true;
     $("probe-state").textContent = "asking Claude…";
-    try { result.sample = await askClaude(claude, env.now); } catch (e) { result.sample = { capability: "failed", error: failure(e) }; }
+    try { result.sample = await askClaude(claude, { now: env.now, makeFunction: env.makeFunction }); } catch (e) { result.sample = { capability: "failed", error: failure(e) }; }
     $("probe-state").textContent = `asked: ${result.sample.error?.code ?? result.sample.capability}`;
     ask.disabled = false;
     await update();
@@ -147,8 +131,17 @@ export async function runProbe(env) {
     result.loadError = failure(e).message;
   }
   result.stylesheet = env.styled();
-  $("probe-state").textContent = `${result.run}${claude ? "" : " (not in an artifact: nothing is reported)"}`;
+  const state = $("probe-state");
+  const progress = () => { state.textContent = `trying: ${summary(result)}`; return update(); };
   await stored;
+  await progress();
+  result.evalAsync = await tryEval(env);
+  await progress();
+  result.wb = {};
+  try { await runWb(env, result.wb, progress); } catch (e) { result.wbError = failure(e); }
+  state.textContent = `done: ${summary(result)}${claude ? "" : " (not in an artifact: nothing is reported)"}`;
+  state.dataset.done = "yes";
+  ask.disabled = !claude;
   await update();
   return { result, update };
 }
