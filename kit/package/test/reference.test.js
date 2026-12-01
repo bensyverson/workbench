@@ -57,3 +57,13 @@ test("a package's reference prints each family and marks a declared output known
   const b = packageReference({ name: "board", version: "0.1.0", dialect: board().dialect });
   assert.match(b, /^- `names`: `list<str, 3>` \(known when built\): the pedals, as declared\.$/m);
 });
+
+test("each 2-D frame says which way it runs on screen, or that nothing fixes it", () => {
+  const d = mazeDecl();
+  d.frames.loose = { dims: 2, note: "loose units" };
+  d.frames.line = { dims: 1, note: "a line", extent: () => ({ min: [0], max: [1] }) };
+  const out = packageReference({ name: "maze", version: "0.2.0", dialect: defineDialect(/** @type {any} */ (d)) });
+  assert.match(out, /^- `cell`: .*\n {2}- On screen, a view in `cell` has the extent's min at its top left: x grows to the right and y grows downward, so a smaller y is higher\.$/m);
+  assert.match(out, /^- `loose`: .*\n {2}- No extent, so the kit fixes no direction on screen for `loose`: only its note can say which way y grows\.$/m);
+  assert.match(out, /^- `line`: .*\n(?! {2}-)/m);
+});

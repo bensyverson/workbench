@@ -9,6 +9,15 @@
 /** A sentence's end: the note with a final period. @param {string | null | undefined} note */
 const said = (note) => (note ? `: ${note.trim().replace(/[.;:,]?$/, ".")}` : ".");
 
+/**
+ * Which way a 2-D frame runs on screen. A declaration records no direction: what holds is the kit's frame rule
+ * (a view lands `extent.min` at its top left), which needs an extent.
+ * @param {import("../define/define.js").Frame} f
+ */
+const onScreen = (f) => (f.extent
+  ? `  - On screen, a view in \`${f.name}\` has the extent's min at its top left: x grows to the right and y grows downward, so a smaller y is higher.`
+  : `  - No extent, so the kit fixes no direction on screen for \`${f.name}\`: only its note can say which way y grows.`);
+
 /** @param {InPort} p @param {Runtime | null | undefined} runtime */
 function inputTerms(p, runtime) {
   /** @type {string[]} */
@@ -78,7 +87,10 @@ export function packageReference(pkg) {
     lines.push(...inFamilies.map((f) => familyLine(f, "in", runtime)), "");
   }
   lines.push("## Frames", "");
-  for (const f of frames) lines.push(`- \`${f.name}\`: ${f.dims} dims${f.extent ? ", with an extent (\"fit\" and \"stretch\" can use it)" : ""}${said(f.note)}`);
+  for (const f of frames) {
+    lines.push(`- \`${f.name}\`: ${f.dims} dims${f.extent ? ", with an extent (\"fit\" and \"stretch\" can use it)" : ""}${said(f.note)}`);
+    if (f.dims === 2) lines.push(onScreen(f));
+  }
   lines.push("- the kit's `s`: seconds, the same in every package (`f64@s`, and rates such as `vec2@<frame>/s`).", "");
   return lines.join("\n");
 }

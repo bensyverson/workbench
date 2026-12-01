@@ -26,3 +26,5 @@ The second part of the third request has no direct setting. Both legs shrank the
 | `wb.run` plays no input, so behavior cannot be checked | four | later, with `Wluweo` |
 | No way to see where views land, or a picture | three | later |
 | `state: true` prints every field twice over, unrounded; Haiku never read `read` | two | watch |
+
+> **Later, 2026-12-01:** the three "fix now" rows are fixed in [kit/agent](../kit/agent/README.md) and the package reference, not yet tried blind. No frame declaration records a direction; what the prompt and reference now say is kit/API.md's frame rule (`extent.min` at a view's top left).

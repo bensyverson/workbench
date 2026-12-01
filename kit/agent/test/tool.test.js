@@ -229,6 +229,71 @@ test("a request whose steps have the person's between them is not undone as one"
   assert.match(String(b.core.text), /value: 31/);
 });
 
+const PAIRS = [['"reach", { value: 6', '"reach", { value: 7'], ['"speed", { value: 30', '"speed", { value: 31']];
+
+test("edit takes a list of pairs, applied in order as one write", async () => {
+  const b = await opened();
+  const t = toolOn(b);
+  const out = JSON.parse(await t.run(`return await wb.edit(${lit(PAIRS)});`));
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.equal(b.core.text, b.text.replace(PAIRS[0][0], PAIRS[0][1]).replace(PAIRS[1][0], PAIRS[1][1]));
+  assert.equal(t.steps[0].applied, 1);
+  await b.core.undo();
+  assert.equal(b.core.text, b.text, "one undo step");
+
+  const chained = [['"Survey"', '"First"'], ['"First"', '"$& $1"']];
+  await t.run(`await wb.edit(${lit(chained)});`);
+  assert.match(String(b.core.text), /\.title\("\$& \$1"\)/, "a pair reads the text the pairs before it left");
+});
+
+test("pairs that only build together are one edit", async () => {
+  const b = await opened();
+  const t = toolOn(b);
+  const rename = [["const log = tally", "const book = tally"], [".part(log)", ".part(book)"], ["log.frame.c", "book.frame.c"], ["log.in.mark", "book.in.mark"], ["log.in.left", "book.in.left"], ["log.view.plate", "book.view.plate"]];
+  const out = JSON.parse(await t.run(`return await wb.edit(${lit(rename)});`));
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.equal(t.steps[0].applied, 1);
+});
+
+test("a pair that does not occur exactly once at its turn changes nothing, and is named", async () => {
+  const b = await opened();
+  const t = toolOn(b);
+  for (const [pairs, wanted] of /** @type {Array<[string[][], RegExp]>} */ ([
+    [[PAIRS[0], ["absent text", "x"]], /^Error: wb\.edit: pair 2 of 2: "absent text" occurs 0 times.*after the pairs before it/s],
+    [[[".part(", "x"], PAIRS[0]], /^Error: wb\.edit: pair 1 of 2: .*occurs 3 times/],
+    [[PAIRS[0], PAIRS[0]], /^Error: wb\.edit: pair 2 of 2: .*occurs 0 times/],
+    [[['"Survey"', '"reach", { value: 7'], PAIRS[0], ['"reach", { value: 7', "x"]], /^Error: wb\.edit: pair 3 of 3: .*occurs 2 times/],
+  ])) {
+    assert.match(await t.run(`await wb.edit(${lit(pairs)});`), wanted);
+    assert.equal(b.core.text, b.text);
+  }
+  assert.equal(b.core.canUndo, false);
+});
+
+test("a list that is not pairs is refused, naming the pair", async () => {
+  const b = await opened();
+  const t = toolOn(b);
+  for (const [args, wanted] of /** @type {Array<[string, RegExp]>} */ ([
+    ["[]", /^Error: wb\.edit takes .*\[find, replace\]/],
+    [`[${lit(PAIRS[0])}, ["a"]]`, /^Error: wb\.edit: pair 2 of 2 is not \[find, replace\]/],
+    [`[${lit(PAIRS[0])}, ["", "x"]]`, /^Error: wb\.edit: pair 2 of 2 is not \[find, replace\]/],
+    ["[['a', 1]]", /^Error: wb\.edit: pair 1 of 1 is not \[find, replace\]/],
+    ["['a', 'b']", /^Error: wb\.edit: pair 1 of 2 is not \[find, replace\]/],
+    [`[${lit(PAIRS[0])}], "x"`, /^Error: wb\.edit takes/],
+  ])) {
+    assert.match(await t.run(`await wb.edit(${args});`), wanted, args);
+    assert.equal(b.core.text, b.text);
+  }
+});
+
+test("the pairs are those given at the call, whatever the code does with the list after", async () => {
+  const b = await opened();
+  const t = toolOn(b);
+  await t.run(`const pairs = ${lit(PAIRS)}; const done = wb.edit(pairs); pairs[0][1] = "broken("; pairs.length = 1; await done;`);
+  assert.match(String(b.core.text), /"reach", \{ value: 7/);
+  assert.match(String(b.core.text), /"speed", \{ value: 31/);
+});
+
 test("there is no tool without a workbench file to change", async () => {
   const b = await opened();
   const { createCore } = await import("../../core/core.js");

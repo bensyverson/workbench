@@ -3,6 +3,7 @@
 import { checkManifest, textOf, MANIFEST_PATH } from "../package/index.js";
 import { packageReference } from "../package/reference.js";
 import { buildPrompt, byteLength, guideFrom, MAX_PROMPT_BYTES } from "./prompt.js";
+import { marked } from "./notice.js";
 
 /** @import { Loaded } from "../core/load.js" */
 /** @import { Core } from "./scope.js" */
@@ -35,7 +36,7 @@ export function requestPrompt(core, { readme, request }) {
     guide: guideFrom(readme),
     packages: promptPackages(loaded),
     text: core.text,
-    diagnostics: core.diagnostics().map((d) => d.text),
+    diagnostics: marked(core.diagnostics()).map((d) => d.text),
     request,
   });
   const bytes = byteLength(prompt);

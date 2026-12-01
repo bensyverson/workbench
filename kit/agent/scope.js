@@ -6,13 +6,15 @@ import { listedDiagnostic } from "../core/diagnostics.js";
 import { reloadText } from "../core/load.js";
 import { isPagePart } from "../workbench/index.js";
 import { show, formatShow, check, formatCheck, play, format, BadRequest } from "../wb/index.js";
+import { marked } from "./notice.js";
 
 /** @import { createCore } from "../core/core.js" */
 /** @import { LoadEnv, Loaded } from "../core/load.js" */
 /** @import { ListedDiagnostic } from "../core/types.js" */
 
 /** @typedef {ReturnType<typeof createCore<any>>} Core */
-/** @typedef {{ ok: boolean, diagnostics: ListedDiagnostic[] }} Written  `diagnostics`: when ok, all that is then listed; else why the text did not build */
+/** @import { Marked } from "./notice.js" */
+/** @typedef {{ ok: boolean, diagnostics: Marked[] }} Written  `diagnostics`: when ok, all that is then listed; else why the text did not build */
 /**
  * One eval call, as its `wb` knows it. `over`: why it may no longer write, or null. `deadline`: when a play or a check
  * is cut. `pending`: its writes. `applied`: the texts it has put in force. `placed`: keeps where in the code a call that
@@ -55,10 +57,58 @@ function runOptions(options) {
 }
 
 /** @param {Written} written */
+function listedWhenIn(written) {
+  const notices = written.diagnostics.filter((d) => d.notice).length;
+  if (!written.diagnostics.length) return "nothing is listed";
+  if (notices === written.diagnostics.length) return "nothing is listed as wrong (a notice is not a fault)";
+  return notices ? "what is above and not a notice is listed as wrong" : "the above is listed";
+}
+
+/** @param {Written} written */
 function writtenRows(written) {
   const rows = written.diagnostics.map((d) => d.text);
-  rows.push(written.ok ? `the text is in force${rows.length ? ", and the above is listed" : ", and nothing is listed"}` : "the text did not build: nothing changed");
+  rows.push(written.ok ? `the text is in force, and ${listedWhenIn(written)}` : "the text did not build: nothing changed");
   return rows.map((row) => `${row}\n`).join("");
+}
+
+/** @param {string} s */
+const quoted = (s) => JSON.stringify(s.length > 80 ? `${s.slice(0, 80)}...` : s);
+/** @param {unknown} p @returns {p is [string, string]} */
+const isPair = (p) => Array.isArray(p) && p.length === 2 && typeof p[0] === "string" && p[0] !== "" && typeof p[1] === "string";
+const EDIT_TAKES = "wb.edit takes (find, replace), or one list of [find, replace] pairs: find is the exact text now in the file, not empty, and replace takes its place";
+
+/**
+ * The edits `wb.edit` was given, copied at the call. `where` names a pair in an error, and says nothing of the
+ * two-argument form.
+ * @param {unknown[]} args @returns {Array<{ find: string, replacement: string, where: string }>}
+ */
+function editsOf(args) {
+  const [first, second] = args;
+  if (!Array.isArray(first)) {
+    if (!isPair([first, second])) throw new Error(EDIT_TAKES);
+    return [{ find: /** @type {string} */ (first), replacement: /** @type {string} */ (second), where: "" }];
+  }
+  if (args.length !== 1 || !first.length) throw new Error(EDIT_TAKES);
+  return first.map((pair, i) => {
+    const where = `pair ${i + 1} of ${first.length}`;
+    if (!isPair(pair)) throw new Error(`wb.edit: ${where} is not [find, replace], two strings with find not empty, so nothing was changed`);
+    return { find: pair[0], replacement: pair[1], where };
+  });
+}
+
+/** The text after each edit in turn, or a throw at the first whose text does not occur exactly once. @param {string} text @param {ReturnType<typeof editsOf>} edits */
+function edited(text, edits) {
+  return edits.reduce((now, { find, replacement, where }, i) => {
+    let count = 0;
+    for (let at = now.indexOf(find); at >= 0; at = now.indexOf(find, at + 1)) count += 1;
+    if (count !== 1) {
+      const turn = i ? " after the pairs before it" : "";
+      const remedy = count ? "take more of the text around it" : i ? "take the text as it is at that turn" : "take the text as it is there";
+      throw new Error(`wb.edit: ${where ? `${where}: ` : ""}${quoted(find)} occurs ${count} times in the file${turn}, and it must occur exactly once${where ? ", so nothing was changed" : ""}: read wb.source() and ${remedy}`);
+    }
+    const at = now.indexOf(find);
+    return now.slice(0, at) + replacement + now.slice(at + find.length);
+  }, text);
 }
 
 /** @param {{ core: Core, env: LoadEnv }} given */
@@ -76,7 +126,7 @@ export function createScope({ core, env }) {
   const keptRows = (result, format) => { rows.set(result, format); return result; };
   /** @param {boolean} ok @param {readonly ListedDiagnostic[]} diagnostics @returns {Written} */
   function written(ok, diagnostics) {
-    const result = { ok, diagnostics: /** @type {ListedDiagnostic[]} */ (plain(diagnostics)) };
+    const result = { ok, diagnostics: marked(/** @type {ListedDiagnostic[]} */ (plain(diagnostics))) };
     return keptRows(result, () => writtenRows(result));
   }
 
@@ -153,12 +203,15 @@ export function createScope({ core, env }) {
     const api = {
       source: () => /** @type {string} */ (core.text),
       report() {
-        const result = plain({ file: workbenchFile(core).sourceName, status: core.status, diagnostics: core.diagnostics(), run: live() });
-        return keptRows(result, () => [
-          ...result.diagnostics.map((/** @type {ListedDiagnostic} */ d) => d.text),
-          ...(result.run?.parts ?? []).map((/** @type {any} */ p) => (p.state === "stopped" ? `stopped   ${p.name}  ${p.code}` : `running   ${p.name}`)),
-          `${result.status}: ${result.diagnostics.length} listed`,
-        ].map((row) => `${row}\n`).join(""));
+        const result = plain({ file: workbenchFile(core).sourceName, status: core.status, diagnostics: marked(core.diagnostics()), run: live() });
+        return keptRows(result, () => {
+          const notices = result.diagnostics.filter((/** @type {Marked} */ d) => d.notice).length;
+          return [
+            ...result.diagnostics.map((/** @type {Marked} */ d) => d.text),
+            ...(result.run?.parts ?? []).map((/** @type {any} */ p) => (p.state === "stopped" ? `stopped   ${p.name}  ${p.code}` : `running   ${p.name}`)),
+            `${result.status}: ${result.diagnostics.length} listed${notices ? `, ${notices} of them a notice` : ""}`,
+          ].map((row) => `${row}\n`).join("");
+        });
       },
       async show() {
         const result = await show(asked(), env);
@@ -194,16 +247,10 @@ export function createScope({ core, env }) {
         if (typeof text !== "string") throw new Error("wb.apply takes the whole new text of the file, as a string");
         return write(call, () => text);
       },
-      /** @param {unknown} find @param {unknown} replacement */
-      edit(find, replacement) {
-        if (typeof find !== "string" || !find || typeof replacement !== "string") throw new Error("wb.edit takes (find, replace): the exact text now in the file, not empty, and what takes its place");
-        return write(call, (text) => {
-          let count = 0;
-          for (let i = text.indexOf(find); i >= 0; i = text.indexOf(find, i + 1)) count += 1;
-          if (count !== 1) throw new Error(`wb.edit: ${JSON.stringify(find.length > 80 ? `${find.slice(0, 80)}...` : find)} occurs ${count} times in the file, and it must occur exactly once: read wb.source() and take ${count ? "more of the text around it" : "the text as it is there"}`);
-          const at = text.indexOf(find);
-          return text.slice(0, at) + replacement + text.slice(at + find.length);
-        });
+      /** @param {unknown[]} args */
+      edit(...args) {
+        const edits = editsOf(args);
+        return write(call, (text) => edited(text, edits));
       },
     };
     // where in the code a call was made, for an error thrown after an await has lost it

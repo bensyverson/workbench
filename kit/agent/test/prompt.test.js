@@ -51,6 +51,28 @@ test("the instructions keep what the blind legs had to guess", () => {
   assert.match(prompt, /No input is played/);
 });
 
+test("the instructions say which way a frame runs, how to make edits together, and what a notice is", () => {
+  const prompt = instructions();
+  assert.match(prompt, /y grows downward/);
+  assert.match(prompt, /negative `scale` mirrors/);
+  assert.match(prompt, /wb\.edit\(\[\[<find>, <replace>\]/);
+  assert.match(prompt, /all or none/);
+  assert.match(prompt, /`notice: true`/);
+  assert.match(prompt, /not a fault/);
+});
+
+test("each package's reference in the prompt says which way its frames run", async () => {
+  const b = await opened("views");
+  for (const p of promptPackages(/** @type {any} */ (b.core.loaded))) assert.match(p.reference, /y grows downward/, p.name);
+});
+
+test("a notice listed from an earlier write is not sent as a fault", async () => {
+  const b = await opened("survey");
+  await toolOn(b).run('await wb.edit("{ share: 3,", "{ share: 4,");');
+  const prompt = requestPrompt(b.core, { readme: await readme(), request: "<the request>" });
+  assert.match(prompt, /## What is listed as wrong now\n\n```+\nnotice, not a fault: LOAD /);
+});
+
 test("the instructions name no example package's vocabulary", () => {
   assert.doesNotMatch(instructions(), /\b(rover|scout|tally|ground|survey|probe|reach|speed|dots|badge|plot|poke|poked|lens|drag)\b/i);
 });

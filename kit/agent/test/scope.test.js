@@ -106,6 +106,44 @@ test("a run is cut by the call's own time before the call is given up on", async
   assert.equal(out, "wall_guard");
 });
 
+/** An edit the run cannot take, so the page starts a new one and says so. */
+const LAYOUT = `await wb.edit("{ share: 3,", "{ share: 4,")`;
+
+test("the notice of a new run is marked as no fault, in the result and its rows", async () => {
+  const b = await opened();
+  const t = toolOn(b);
+  const out = JSON.parse(await t.run(`return ${LAYOUT};`));
+  assert.equal(out.ok, true);
+  assert.equal(out.diagnostics.length, 1, "it is still there");
+  assert.equal(out.diagnostics[0].notice, true);
+  assert.match(out.diagnostics[0].text, /^notice, not a fault: LOAD .*new run/);
+  assert.match(b.core.diagnostics()[0].text, /^LOAD /, "the person's list is as it was");
+
+  const rows = await toolOn(await opened()).run(`return wb.text(${LAYOUT});`);
+  assert.match(rows, /^notice, not a fault: LOAD /);
+  assert.match(rows, /\nthe text is in force, and nothing is listed as wrong \(a notice is not a fault\)\n$/);
+});
+
+test("a fault listed beside a notice is not marked", async () => {
+  const b = await opened();
+  const t = toolOn(b);
+  b.core.problem("SOMETHING-WRONG");
+  const out = JSON.parse(await t.run(`return ${LAYOUT};`));
+  assert.deepEqual(out.diagnostics.map((/** @type {any} */ d) => d.notice ?? false), [false, true]);
+  assert.match(out.diagnostics[0].text, /^LOAD SOMETHING-WRONG/);
+  const rows = await t.run("return wb.text(await wb.edit('{ share: 4,', '{ share: 5,'));");
+  assert.match(rows, /^LOAD SOMETHING-WRONG\n/);
+  assert.match(rows, /\nthe text is in force, and what is above and not a notice is listed as wrong\n$/);
+});
+
+test("report marks the notice and counts it apart", async () => {
+  const t = toolOn(await opened());
+  await t.run(`${LAYOUT};`);
+  const report = JSON.parse(await t.run("return wb.report();"));
+  assert.equal(report.diagnostics[0].notice, true);
+  assert.match(await t.run("return wb.text(wb.report());"), /^notice, not a fault: LOAD [\s\S]*\nrunning: 1 listed, 1 of them a notice\n$/);
+});
+
 test("text prints rows of what wb returned, and nothing else", async () => {
   const b = await opened();
   const t = toolOn(b);

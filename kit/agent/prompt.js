@@ -56,13 +56,15 @@ A person has a workbench running on a page and asks you for a change. The workbe
 ### Changing
 
 - \`await wb.edit(<find>, <replace>)\`: replaces one piece of the file. \`<find>\` must occur exactly once, spaces and line breaks included; it is replaced by \`<replace>\` as written. Prefer this.
+- \`await wb.edit([[<find>, <replace>], [<find>, <replace>]])\`: the same for several pieces, as one write and one change to the file. The pairs are applied in order, each \`<find>\` occurring exactly once in the text the pairs before it left. It is all or none: when a pair fails, the error names it and nothing changes. Use this for changes that belong together.
 - \`await wb.apply(<text>)\`: \`<text>\` is the whole new file, from its first line to its last.
 
-Both answer \`{ ok, diagnostics }\`. Each diagnostic has \`code\`, \`message\`, often \`fix\` and \`line\`, and \`text\`, which is all of it on one row or two.
+All answer \`{ ok, diagnostics }\`. Each diagnostic has \`code\`, \`message\`, often \`fix\` and \`line\`, and \`text\`, which is all of it on one row or two.
 
 - A text that builds is in force at once: \`ok\` is true, and \`diagnostics\` is what the page then lists, which may be nothing. If it lists an error your change made, correct it.
+- A diagnostic with \`notice: true\` is not a fault: it says what the page did, as when your change could not be made to the running workbench and a new run was started on it. Leave it be. It stays listed.
 - A text that does not build changes nothing: \`ok\` is false and \`diagnostics\` says why. Correct it and try again.
-- Always \`await\` them and look at \`ok\`. Several edits that only build together must be made as one \`apply\`, or one \`edit\` of a larger piece.
+- Always \`await\` them and look at \`ok\`. Edits that only build together must be one write: one list for \`edit\`, or one \`apply\`.
 
 ## How to work
 
@@ -86,6 +88,8 @@ An input takes one wire. An output, or a Control, may feed any number of inputs.
 ## Reading a package
 
 Each package below comes as its generated reference and its sources. The reference lists its ports and frames; the sources say the rest.
+
+- Which way a frame runs: a view drawn in a frame has the extent's smallest x and y at its top left, so on screen x grows to the right and y grows downward ("higher" is a smaller y). The reference says this under each 2-D frame, or says that nothing fixes it. A stack is drawn in its bottom view's frame; an \`.edge\` with a negative \`scale\` mirrors, on that axis, the view it places.
 
 - The workbench file imports a package by the package's name. What it imports is what the package's Grammar source exports (for a tool, its tool source): \`import { <builder> } from "<package>";\`.
 - The Grammar source says which calls the builder has. \`<builder>("<name>")\` opens a Program, and the root construct's \`opens\` lists those arguments. Each entry of the root construct's \`slots\` is a method, and its \`args\` are the method's arguments: \`.<slot>(<argument>)\`. \`data({ <field>: <shape> })\` is an object literal with those fields; \`listOf(<shape>)\` is an array; \`min\` and \`max\` bound a number, and \`whole\` makes it a whole number. A slot with \`once: true\` is called at most once, one with \`required: true\` at least once, and any other any number of times.

@@ -35,6 +35,9 @@ Make one tool for each request. `createEvalTool` throws when no workbench file i
 | `await wb.run({ seconds, state, taps, at, text })` | kit/wb's `play` of a fresh headless copy, of the file in force or of `text`; the person's run is untouched |
 | `wb.text(result)` | the rows `wb` prints; of `report`, `apply` and `edit`, rows of this module's |
 | `await wb.apply(text)`, `await wb.edit(find, replace)` | `{ ok, diagnostics }`; `find` must occur exactly once |
+| `await wb.edit([[find, replace], …])` | the pairs in order as one write and one undo step, each `find` once at its turn; all or none, the error naming the pair |
+
+**Notices.** Some of what the page lists reports what it did, not a fault: today only Core's "a new run was started on the edited text". `report`, `apply`, `edit` and the prompt give it `notice: true` and a `text` that starts `notice, not a fault:` ([notice.js](notice.js)); the person's list is not changed. It is told by `source: "editor"`, `code: "LOAD"`, `severity: "warning"`, never by its words: Core gives it no code of its own.
 
 `run` builds its text with kit/core's `reloadText` on the packages already loaded, as Apply does, not with kit/wb's `open`, which imports each package again: what plays is what `apply` would put in force. Its play is cut at 80% of the call's time (`played.cut: "wall_guard"`). kit/wb's refusals name command flags; `run` says its options instead.
 
@@ -61,4 +64,5 @@ None of its own. A misuse (`edit` text not found, a bad `run` option, a write af
 
 ## Traps
 
+- **A second `editor` `LOAD` warning in Core would be marked "not a fault"** → give it, or the new-run notice, a code of its own and change `notice.js`. (confirmed 2026-12-01)
 - **`undoRequest` compares texts** → a person who edits and then restores the exact text the request left gets their steps counted as the agent's. (confirmed 2026-12-01)
