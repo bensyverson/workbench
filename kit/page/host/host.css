@@ -10,7 +10,8 @@
 :root { --panel-paper: var(--bg); --panel-ink: var(--ink); --panel-dim: var(--ink-2); --panel-hair: var(--hair); --panel-shade: var(--fill); --panel-accent: #005cc5; --panel-good: #187a30; --panel-warn: #a86400; --panel-bad: var(--accent); }
 @media (prefers-color-scheme: dark) { :root { --panel-accent: #5aa7ff; --panel-good: #4cc46a; --panel-warn: #e0a030; } }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 400 12px/1.45 var(--mono); }
+/* --ask-room: the request panel's height (ask-panel.js), left under the page so the panel covers none of it */
+body { margin: 0; padding-bottom: var(--ask-room, 0px); background: var(--bg); color: var(--ink); font: 400 12px/1.45 var(--mono); }
 button, select, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
 [hidden] { display: none !important; }
@@ -97,7 +98,7 @@ th, td { text-align: left; border-bottom: 1px solid var(--hair); padding: 1px 6p
 /* the bezel holds nothing when a layout is shown */
 #app.has-views .bezel { display: none; }
 @media (min-width: 901px) {
-  #app.has-views { height: 100vh; display: flex; flex-direction: column; }
+  #app.has-views { height: calc(100vh - var(--ask-room, 0px)); display: flex; flex-direction: column; }
   #app.has-views main { flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr) clamp(300px, 26%, 440px); grid-template-rows: minmax(0, 1fr); align-items: stretch; }
   #app.has-views .viewcol { height: auto; border-bottom: 0; }
   #app.has-views .panes { display: block; overflow: auto; min-width: 0; border-left: 1px solid var(--hair); }
@@ -144,3 +145,22 @@ th, td { text-align: left; border-bottom: 1px solid var(--hair); padding: 1px 6p
 /* a drag finds its targets by hit test, so while one is held its view's targets take it too */
 .view-layer[data-hits="marked"] [wb-dragging] [wb-over] { pointer-events: auto; }
 .view-layer[data-hits="none"] * { pointer-events: none !important; }
+
+/* The request panel (ask-panel.js): fixed to the bottom of the window, so no scroll takes it away. What a request did
+   is in the log above the box, which scrolls by itself. */
+.ask { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; flex-direction: column; max-height: 50vh; padding: 0 16px env(safe-area-inset-bottom, 0px); background: var(--bg); border-top: 2px solid var(--ink); }
+.ask-log { min-height: 0; overflow: auto; padding-top: 6px; }
+.ask-log p { margin: 4px 0; }
+.ask-words { color: var(--ink-2); white-space: pre-wrap; }
+.ask-answer { white-space: pre-wrap; margin: 4px 0; font-size: 13px; }
+.ask-step { margin: 2px 0; }
+.ask-step summary { cursor: pointer; color: var(--ink-2); }
+.ask-step pre { background: var(--code-bg); border: 1px solid var(--hair); padding: 4px 6px; max-height: 140px; overflow: auto; }
+.ask-part { color: var(--ink-2); margin-top: 4px; font-size: 10.5px; }
+.ask-note { color: var(--accent); }
+.ask-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.ask-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; flex: none; }
+/* 16px: a smaller field makes iOS zoom the page when it is focused */
+.ask-box { flex: 1 1 220px; min-width: 0; resize: vertical; max-height: 20vh; font: 400 16px/1.35 var(--mono); color: var(--ink); background: var(--bg); border: 1px solid var(--hair); padding: 6px 8px; }
+.ask-state { white-space: nowrap; }
+.ask .btn:disabled { color: var(--ink-2); border-color: var(--hair); cursor: default; }

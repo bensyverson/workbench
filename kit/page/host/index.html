@@ -53,6 +53,6 @@
 <script type="module">
   // The kit's modules hold no dynamic import (they also run where it is not allowed), so the page's one is here.
   import { start } from "./main.js";
-  start({ importModule: (url) => import(url) });
+  start({ importModule: (url) => import(url), claude: window.claude });
 </script>
 </body></html>

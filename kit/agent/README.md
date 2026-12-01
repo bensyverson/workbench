@@ -1,8 +1,38 @@
 # kit/agent: the in-page agent's one tool and its prompt
 
-A person asks for a change to a running workbench and an agent in the page makes it, with one tool, `eval`, over `wb` ([ruled](../../project/2026-11-29-lab-api-and-cli-draft.md), section 6). This is the library half: no DOM, no `claude` object, no Node built-ins. The page that calls `sample` with it is not built. First cut: every write applies and can be undone; there is no `send`, so no Ask or Read-only mode. Terminal trials: [scripts/slice-trial](../../scripts/slice-trial/README.md).
+A person asks for a change to a running workbench and an agent in the page makes it, with one tool, `eval`, over `wb` ([ruled](../../project/2026-11-29-lab-api-and-cli-draft.md), section 6). This is the library: no DOM, no `claude` object, no Node built-ins; `sample` is handed in. The page's box is [kit/page/host](../page/host/README.md#asking-claude). First cut: every write applies and can be undone; there is no `send`, so no Ask or Read-only mode. Terminal trials: [scripts/slice-trial](../../scripts/slice-trial/README.md); the artifact that holds it: [scripts/slice-artifact](../../scripts/slice-artifact/README.md).
 
-## Usage
+## A request, start to end
+
+```js
+import { createRequests } from "./kit/agent/index.js";
+
+// sample: what claude.use("sample") resolved, only where its limits() reports tools
+const requests = createRequests({ core, env, sample, readme, onChange });   // readme: async, kit/workbench/README.md's text
+requests.ask("<what the person wants>");                                   // resolves when the request has ended
+const { shown, canAsk, request } = requests.state;                         // what a page draws, after each onChange
+requests.stop();
+await requests.undo();
+```
+
+| `state` | |
+|---|---|
+| `shown` | a workbench file is open (not a preset) and no error has hidden the feature |
+| `canAsk` | shown, nothing loading, and no request or undo running |
+| `request` | the latest one, or null: `{ id, words, phase, steps, answer, truncated, notice, applied, canUndo, undoing, undone, undoWhy }`; `phase` is `running`, `done`, `stopped` or `failed`, `steps` are the eval tool's |
+
+One request at a time, each on its own: no history is sent, and the next one replaces what is shown, its undo with it. Opening another workbench (or the same again) aborts the request and drops it. `sample` is passed the prompt, the one tool, a signal and `onText`: no `cache`, no tier (the default). `dispose()` aborts and stops listening.
+
+**Errors** (`SAMPLE_FAILURES`, `failureOf`; every `SampleErrorCode`, and an unknown one as `upstream_error`). The answer left on screen is the error's `text`, and none for `refused`.
+
+| The page | Codes |
+|---|---|
+| hides the feature for the view | `not_granted`, `sampling_disabled`, `not_declared`, `capability_disabled`, `capability_removed`, `tools_unavailable` |
+| tells the person and keeps the control | `rate_limited` (a usage limit said as one), `session_expired`, `image_rejected`, `refused`, `empty_completion`, `invalid_json`, `upstream_error` |
+| says nothing (`stopped`) | `cancelled` |
+| says it is the page's bug, and logs the message | `invalid_request`, `prompt_too_large`, `transform_error`, `queue_overflow`, `images_unavailable` |
+
+## The tool and the prompt
 
 ```js
 import { createEvalTool, requestPrompt } from "./kit/agent/index.js";
@@ -49,6 +79,8 @@ The prompt says what each function does; `test/prompt.test.js` holds it to namin
 - Writes run one at a time. A write is refused when the text moved while it built, the person's own waiting Apply included.
 - Nothing is written once the call is over (returned, timed out), the request aborted, or another workbench opened or being opened. Core asks again once its own build is done (`apply`'s `may`). A write the code did not await is done before the call returns.
 - A text whose build never ends does not outlast its call: a stop or the timeout answers, and later writes do not wait for it.
+- A request ends only once its eval calls have: its signal is aborted, so nothing more is written, and a write still being made is counted, so Undo covers it.
+- A code that hides the feature drops the request, its Undo too, even when it had changed the text (`not_granted` can arrive between rounds). The editor's Undo still holds each step.
 - A result is at most `MAX_RESULT_BYTES` (16 KiB as a JSON string); a longer one is cut, with advice.
 
 ## Running the code

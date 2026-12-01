@@ -19,6 +19,7 @@ import { createToolViews } from "./tool-views.js";
 import { placeLayout, showNothing, fillParams, fillControls } from "./run-panels.js";
 import { statusText } from "./status-time.js";
 import { forRun } from "./key-route.js";
+import { mountAsk } from "./ask-panel.js";
 
 const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
 const PANEL_MS = 100;
@@ -27,10 +28,11 @@ const PANEL_MS = 100;
 /** @typedef {import("../../core/load.js").Loaded} Loaded */
 
 /**
- * @param {{ importModule: (url: string) => Promise<any>, search?: string }} host  `import(url)`, which the kit's modules
- *   may not hold, and the query naming what to open, for a page whose own URL cannot carry one
+ * @param {{ importModule: (url: string) => Promise<any>, search?: string, claude?: unknown }} host  `import(url)`, which
+ *   the kit's modules may not hold; the query naming what to open, for a page whose own URL cannot carry one; and an
+ *   artifact's `window.claude`, which brings the request panel (ask-panel.js) where it gives `sample`
  */
-export function start({ importModule, search = location.search }) {
+export function start({ importModule, search = location.search, claude }) {
   // A package's manifest and its modules must come fresh together: a browser that keeps an old manifest and an old
   // module from before a rehash makes a matching old pair, so a fix (a rehashed runtime, say) looks stale until a
   // hard reload. The host is a development page, so every package and workbench file fetch bypasses the cache (Ben, 2026-11-28).
@@ -328,6 +330,14 @@ export function start({ importModule, search = location.search }) {
     core.report(g.diagnostics);
     if (g.glue) { core.add(g); await loadSources(); }
   };
+
+  // ---- the request panel ----
+  const guide = async () => {
+    const response = await fresh(new URL("../../workbench/README.md", import.meta.url).href);
+    if (!response.ok) throw new Error(`the workbench guide did not load (${response.status})`);
+    return response.text();
+  };
+  mountAsk({ claude, parent: document.body, core, env, readme: guide });
 
   // ---- the URL ----
   (async () => {

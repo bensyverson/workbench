@@ -29,6 +29,16 @@ test("another slider, a button and the page pass keys to the run", () => {
   }
 });
 
+// the request panel: Space or Enter on its buttons and its steps is theirs, though they are no form field
+test("a key pressed inside what keeps its own keys is not the run's; one let go on its button still reaches it", () => {
+  const inside = (type, tagName) => ({ ...on(type, tagName, {}, "Space"), target: { tagName, id: "", getAttribute: () => null, closest: (s) => (s === "[data-own-keys]" ? {} : null) } });
+  for (const tag of ["BUTTON", "SUMMARY", "TEXTAREA", "DIV"]) assert.equal(forRun(inside("keydown", tag)), false, tag);
+  assert.equal(forRun(inside("keyup", "BUTTON")), true);
+  assert.equal(forRun(inside("keyup", "TEXTAREA")), false);
+  const outside = { ...on("keydown", "BUTTON"), target: { tagName: "BUTTON", id: "", getAttribute: () => null, closest: () => null } };
+  assert.equal(forRun(outside), true);
+});
+
 test("a text field, a menu and a text area keep their keys", () => {
   for (const e of [on("keydown", "INPUT", { type: "text" }), on("keydown", "INPUT"), on("keyup", "SELECT"), on("keydown", "TEXTAREA")]) assert.equal(forRun(e), false);
 });

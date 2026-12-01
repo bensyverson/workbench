@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { buildPrompt, guideFrom, byteLength, GUIDE_SECTIONS, MAX_PROMPT_BYTES } from "../prompt.js";
 import { promptPackages, requestPrompt } from "../request.js";
 import { opened, toolOn } from "./fixture.js";
-import { staticImports } from "../../../scripts/slice-probe/layout.js";
+import { staticImports } from "../../../scripts/slice-artifact/layout.js";
 
 const readme = () => readFile(new URL("../../workbench/README.md", import.meta.url), "utf8");
 

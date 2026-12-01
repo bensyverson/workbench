@@ -27,6 +27,8 @@ The package sources are in the prompt because `packageReference` (kit/package) p
 
 ## Probes, before building
 
+> **Note 2026-12-01 (leaf `TRGPN9`):** probe 1's `scripts/slice-probe/`, named in the tasks below, is removed now that [it is answered](2026-12-01-slice-platform-findings.md); [scripts/slice-artifact](../scripts/slice-artifact/README.md) builds the artifact.
+
 1. **Platform.** Does the kit page load as sibling files of an artifact, and run survey? Does `sample` run a page tool there? What are `sample.limits()`? [M0](2026-11-23-m0-platform-probe.md) showed each piece alone; nothing has loaded 243 modules (2.5 MB; the import graph of `kit/page/host/main.js`, `kit/define/index.js`, `kit/workbench/index.js`). The Artifact tool takes 255 files a call, so the packages go in a second publish. **If it fails to load:** a build step that bundles the kit, which needs its own decision.
 2. **The prompt, blind.** The dogfood the local ruling requires: fresh agents (Sonnet and at least one Haiku) get exactly the page's prompt with a request and no other file; their text is checked with `wb check`. Requests cover a param change, a layout change, new samples, and a wire. How many take a second try, and what they guessed, changes the prompt before the page is built.
 

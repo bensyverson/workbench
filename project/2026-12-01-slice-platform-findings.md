@@ -4,6 +4,8 @@
 
 ## Method
 
+> **Note 2026-12-01 (leaf `TRGPN9`):** `scripts/slice-probe/` is removed, its questions answered here. [scripts/slice-artifact](../scripts/slice-artifact/README.md) builds the artifact with the request box in its place; the commands below run only at the commits that had the probe.
+
 `node scripts/slice-probe/build.js <dir>` lays out the page and its sibling files (272 beside the page, 2.5 MB), published in two calls (254 files, then 18) as https://claude.ai/artifact/547sW6ST8Fd3cCPoigTVLD (private to Ben, capabilities `db`, `sample`). Ben opened it and pressed Ask Claude; the page wrote `probe/results`, read with `ArtifactData` (`get`, document version 9).
 
 ## Results
