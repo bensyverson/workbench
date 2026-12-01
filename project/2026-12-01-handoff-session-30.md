@@ -45,4 +45,6 @@
 ## Traps met
 
 - `cat` with no input hangs a Bash call: a stray `cat > <file>` before a heredoc waited on stdin.
-- Worktree isolation refuses a direct `sleepy eval` (read as the shell's `eval`); put it in a script file.
+- Worktree isolation refuses a direct `sleepy eval` (read as the shell's `eval`).
+
+> **Corrected 2026-12-01.** This line said to put the command in a script file. That is advice to get around a check, and a later agent went further, disguising the word to pass it. When a command is refused, use another tool (`sleepy query`, `fill`, `click`) or report it; a permission rule is Ben's to add.

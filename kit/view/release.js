@@ -4,6 +4,7 @@
 // out. A custom element's own drag is its own.
 
 import { DRAG_SLOP } from "./drag.js";
+import { AREA_ATTR } from "./tag.js";
 
 /** @typedef {{ x: number, y: number }} ClientPoint */
 
@@ -24,8 +25,9 @@ function clipped(doc, { left, top, right, bottom }, from, stop) {
 }
 
 /**
- * Whether a release is outside what a person sees of a view: its element's box, less what the scrolling or clipping
- * elements around it and the window cut off. By geometry, not hit test: a stacked view takes no hits where it lets the
+ * Whether a release is outside what a person sees of a view: its element's box, and the box of the nearest element a
+ * host marked as holding it (AREA_ATTR: the whole stack for a stacked layer, the whole cell for a view with no frame),
+ * each less what the scrolling or clipping elements around it and the window cut off. By geometry, not hit test: a stacked view takes no hits where it lets the
  * pointer through, and a handle that follows the pointer out would hit itself. A release within a click's travel of
  * the press is never outside, so a handle that overhangs its view still clicks.
  * @param {any} view  the view's element @param {ClientPoint} from  the press @param {ClientPoint} to  the release
@@ -49,12 +51,20 @@ export function releasedOutside(view, from, to, overflow = false) {
       top = Math.min(top, drawn.top); bottom = Math.max(bottom, drawn.bottom);
     }
   }
-  ({ left, top, right, bottom } = clipped(doc, { left, top, right, bottom }, view.parentElement, doc.body));
-  left = Math.max(left, 0);
-  top = Math.max(top, 0);
-  right = Math.min(right, doc.documentElement.clientWidth);
-  bottom = Math.min(bottom, doc.documentElement.clientHeight);
-  return !(to.x >= left && to.x < right && to.y >= top && to.y < bottom);
+  if (shows(doc, { left, top, right, bottom }, view.parentElement, to)) return false;
+  let area = view.parentElement;
+  while (area && !area.hasAttribute?.(AREA_ATTR)) area = area.parentElement;
+  return !(area && shows(doc, area.getBoundingClientRect(), area.parentElement, to));
+}
+
+/**
+ * Whether a point is in what shows of a box: less what the elements from `from` up and the window cut off.
+ * @param {any} doc @param {{ left: number, top: number, right: number, bottom: number }} box @param {any} from @param {ClientPoint} at
+ */
+function shows(doc, box, from, at) {
+  const { left, top, right, bottom } = clipped(doc, box, from, doc.body);
+  return at.x >= Math.max(left, 0) && at.x < Math.min(right, doc.documentElement.clientWidth)
+    && at.y >= Math.max(top, 0) && at.y < Math.min(bottom, doc.documentElement.clientHeight);
 }
 
 /** @param {{ clientX: number, clientY: number }} ev @returns {ClientPoint} */

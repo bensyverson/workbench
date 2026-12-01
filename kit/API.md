@@ -331,7 +331,7 @@ A bound input (`<input>`, `<select>`, `<textarea>`) previews while it moves and 
 - **Declare it on the input:** `<field>: 'preview' | 'commit' | 'cancel' | 'outside'`, with `= 'commit'` if a click sends the same input, and a default for each field only the drag fills.
 - Show where the thing would land without moving the targets under the pointer.
 
-**A release outside the view cancels** a drag: a `wb-drag`'s, a Grip's, or a slider's (a bound range input or a panel's slider, whose value from before the drag is then sent as a preview, with no commit). Previews go on while the pointer is out, and coming back to release commits, so nothing is set by overshooting an edge. Escape cancels a `wb-drag` or a Grip's drag only where keys arrive: Safari sends none while the button is held.
+**A release outside the view cancels** a drag: a `wb-drag`'s, a Grip's, or a slider's (a bound range input or a panel's slider, whose value from before the drag is then sent as a preview, with no commit). A stacked view is its whole stack, and a view with no frame its whole cell. Previews go on while the pointer is out, and coming back to release commits, so nothing is set by overshooting an edge. Escape cancels a `wb-drag` or a Grip's drag only where keys arrive: Safari sends none while the button is held.
 
 **To send where a person clicked, or the pointer's path** (a drag that paints), declare a `vector` Control and write a custom element: a click sends no pointer position. The host does not hold a sent vector to the Control's `min` and `max`, so the element clamps it.
 

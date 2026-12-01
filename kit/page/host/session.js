@@ -58,6 +58,7 @@ function shapeDiff(a, b) {
  * @typedef {object} Snapshot
  * @property {any} status  `page.status()`
  * @property {number} head  the scrubber's top: the end of the later history a scrub back kept, else the run's time
+ * @property {boolean} waiting  the run is paused and a Control's input is logged ahead of it, so what it does is not shown until the run runs
  * @property {{ part: string, tiles: ReturnType<typeof shownTiles>, state: any, params: Record<string, any>, traces: { path: string, value: number }[] }[]} parts
  */
 
@@ -164,7 +165,20 @@ export function createSession(loaded, options) {
       }) : [];
       return { part: p.name, tiles, state, params, traces };
     });
-    return { status, head: headNow(), parts };
+    return { status, head: headNow(), waiting: status.paused && inputWaits(), parts };
+  }
+  /** Counts what a person sent: with the run's place and `drops`, what `inputWaits` is asked again for. */
+  let sends = 0;
+  /** The last answer of `inputWaits`, since reading the log copies all of it, and a paused page asks every frame. @type {{ at: string, waits: boolean }} */
+  let waited = { at: "", waits: false };
+  /** Whether a Control's input is logged ahead of the run: it takes effect when the run reaches it, not at once. */
+  function inputWaits() {
+    const at = `${sends} ${drops} ${page.run.seconds}`;
+    if (waited.at !== at) {
+      const ahead = (/** @type {{ kind: string, T: unknown }} */ e) => { const [n, d = "1"] = String(e.T).split("/"); return e.kind === "control" && Number(n) / Number(d) > page.run.seconds; };
+      waited = { at, waits: page.run.log.inputs.some(ahead) };
+    }
+    return waited.waits;
   }
   /** Records each plot component's value in the series store, under a key the page draws it from. @param {string} key @param {any} c @param {number} T */
   function plots(key, c, T) {
@@ -204,6 +218,7 @@ export function createSession(loaded, options) {
       throw e;
     }
     if (commit) options.onCommit?.(commit);
+    sends++;
     notify();
     return [];
   };
@@ -591,7 +606,11 @@ export function createSession(loaded, options) {
     /** Cancels a component's running sweep. @param {string} part @param {{ y: string }} spec */
     cancelSweep(part, spec) { sweeps.get(sweepKey(part, spec))?.abort.abort(); },
     /** A key as the page's control: true when it was one (the host prevents its default). @param {{ type: string, code: string }} event */
-    key: (event) => page.key(event),
+    key: (event) => {
+      const taken = page.key(event);
+      if (taken) sends++;
+      return taken;
+    },
     why: () => page.why(),
 
     /**

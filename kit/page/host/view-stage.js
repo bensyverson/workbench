@@ -15,7 +15,7 @@ import { stackStyle, labelOf, frameSlotStyle, splitCellStyle, flipVars } from ".
 import "../../view/shell.js";
 // and <wb-panel>, which a view that declares `panel` is mounted in
 import "../../view/panel-shell.js";
-import { PANEL_TAG } from "../../view/tag.js";
+import { PANEL_TAG, AREA_ATTR } from "../../view/tag.js";
 
 /** @typedef {import("../../workbench/types.js").ViewLeaf} ViewLeaf */
 
@@ -76,7 +76,9 @@ export function createViewStage(o) {
    * @param {ViewLeaf} leaf @param {boolean} stacked
    */
   function viewSlot(leaf, stacked) {
-    const slot = h("div", { class: "view-slot", "data-view": keyOf(leaf) }, h("span", { class: "dim" }, `loading ${leaf.label}…`));
+    // a release anywhere in this slot is inside the view (the whole cell, for one with no frame); a stack's views are
+    // held by the whole stack instead
+    const slot = h("div", { class: "view-slot", "data-view": keyOf(leaf), [AREA_ATTR]: !stacked }, h("span", { class: "dim" }, `loading ${leaf.label}…`));
     const entry = { slot, el: /** @type {any} */ (null), text: h("pre", { class: "textview" }), stacked, sized: "", fit: leaf.fit, shell: !!leaf.render };
     mounted.set(keyOf(leaf), entry);
     // a framed view that asked for its cell's width scrolls in its box (fit: "width"); every other is fitted whole
@@ -139,7 +141,7 @@ export function createViewStage(o) {
     // a stack: one box, the bottom view's frame; every other view over it, placed when the stack is planned
     // `data-hits` is the composed record's word for what the view takes of the pointer, which host.css acts on
     const layers = node.items.map((/** @type {any} */ item, /** @type {number} */ i) => h("div", { class: i === 0 ? "view-layer bottom" : "view-layer", "data-hits": item.hits }, render(item, true)));
-    const stackBox = h("div", { class: "view-stack" }, layers);
+    const stackBox = h("div", { class: "view-stack", [AREA_ATTR]: true }, layers);
     stacks.push({ node, box: stackBox, layers, records: null });
     return h("div", { class: "view-fit" }, stackBox);
   }

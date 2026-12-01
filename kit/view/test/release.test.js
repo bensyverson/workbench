@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { releasedOutside, createSliderDrag } from "../release.js";
+import { AREA_ATTR } from "../tag.js";
 
 const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
 
@@ -14,7 +15,7 @@ function mount(box, ancestors = [], more = {}) {
     defaultView: { getComputedStyle: (el) => ({ overflowX: el.overflow ?? "visible", overflowY: el.overflow ?? "visible" }) },
   };
   let parent = doc.body;
-  for (const a of [...ancestors].reverse()) parent = { parentElement: parent, overflow: a.overflow, getBoundingClientRect: () => a.box };
+  for (const a of [...ancestors].reverse()) parent = { parentElement: parent, overflow: a.overflow, getBoundingClientRect: () => a.box, hasAttribute: (name) => !!a.area && name === AREA_ATTR };
   return { ownerDocument: doc, parentElement: parent, getBoundingClientRect: () => box, offsetWidth: box.width, offsetHeight: box.height, scrollWidth: box.width, scrollHeight: box.height, querySelectorAll: () => [], ...more };
 }
 
@@ -62,6 +63,35 @@ test("a view with no frame holds what overflows its element, at the element's sc
   assert.equal(out(view, 340, 120, true), false);
   assert.equal(out(view, 360, 120, true), true);
   assert.equal(out(view, 340, 120, false), true);
+});
+
+test("a stacked layer's release anywhere in the whole stack is inside, and past the stack is outside", () => {
+  // a small layer (170 by 85) in a stack of 560 by 280 that hides what overflows it, in a cell wider than the stack
+  const stack = { box: rect(100, 100, 560, 280), overflow: "hidden", area: true };
+  const view = mount(rect(300, 200, 170, 85), [{ box: rect(300, 200, 170, 85) }, stack, { box: rect(0, 0, 800, 600), overflow: "auto" }]);
+  const at = (x, y) => releasedOutside(view, { x: 350, y: 220 }, { x, y });
+  assert.deepEqual([at(110, 110), at(659, 379), at(400, 150)], [false, false, false]);
+  assert.deepEqual([at(90, 200), at(670, 200), at(400, 390)], [true, true, true]);
+});
+
+test("a view with no frame holds its whole cell: below short content is inside, past the cell is outside", () => {
+  // the content is 60 high in a slot (the area) that is the cell's whole 400 by 500
+  const slot = { box: rect(100, 50, 400, 500), area: true };
+  const cell = { box: rect(100, 50, 400, 500), overflow: "auto" };
+  const view = mount(rect(100, 50, 400, 60), [slot, cell]);
+  assert.deepEqual([[150, 80], [150, 549], [499, 300]].map(([x, y]) => out(view, x, y, true)), [false, false, false]);
+  assert.deepEqual([[99, 300], [500, 300], [150, 550]].map(([x, y]) => out(view, x, y, true)), [true, true, true]);
+  // a panel passes no overflow, and holds its cell the same way
+  assert.equal(out(view, 150, 500, false), false);
+});
+
+test("what content draws past the cell, and a scrolling element around the cell cuts off, is still decided by what shows", () => {
+  // content 900 high in a 200-high slot of a cell that scrolls: below the cell is outside
+  const view = mount(rect(100, 100, 200, 900), [{ box: rect(100, 100, 200, 200), area: true }, { box: rect(100, 100, 200, 200), overflow: "auto" }]);
+  assert.deepEqual([out(view, 150, 299, true), out(view, 150, 350, true)], [false, true]);
+  // a cell partly past what an outer scroller shows holds only the part that shows
+  const cut = mount(rect(100, 100, 200, 50), [{ box: rect(100, 100, 200, 400), area: true }, { box: rect(100, 100, 200, 250), overflow: "auto" }]);
+  assert.deepEqual([out(cut, 150, 340, true), out(cut, 150, 360, true)], [false, true]);
 });
 
 test("a release within a click's travel of the press is never outside: a handle that overhangs its view still clicks", () => {

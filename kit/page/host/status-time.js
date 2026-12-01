@@ -12,3 +12,14 @@ export function timeLabel(status) {
   const inputs = Math.round(status.seconds * 1000);
   return `after ${inputs} ${inputs === 1 ? "input" : "inputs"}`;
 }
+
+/**
+ * The whole status line. A paused run takes a Control's input only when it next runs, so one that waits is said:
+ * without it a drag on a paused page looks like nothing happened.
+ * @param {{ seconds: number, clock: string, paused: boolean }} status  @param {boolean} waiting  the session snapshot's
+ * @returns {string}
+ */
+export function statusText(status, waiting) {
+  const paused = !status.paused ? "" : waiting ? " (paused: an input waits for Resume)" : " (paused)";
+  return `${timeLabel(status)}${paused}`;
+}

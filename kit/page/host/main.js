@@ -17,7 +17,7 @@ import { componentView, chart, controlForm, testRow } from "./views.js";
 import { createViewStage } from "./view-stage.js";
 import { createToolViews } from "./tool-views.js";
 import { placeLayout, showNothing, fillParams, fillControls } from "./run-panels.js";
-import { timeLabel } from "./status-time.js";
+import { statusText } from "./status-time.js";
 import { forRun } from "./key-route.js";
 
 const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
@@ -233,7 +233,7 @@ export function start({ importModule, search = location.search }) {
     const session = drawn.run, loaded = core.loaded;
     if (!session || !loaded) return;
     const { status } = snap;
-    setText($("status"), `${timeLabel(status)}${status.paused ? " (paused)" : ""}`);
+    setText($("status"), statusText(status, snap.waiting));
     const scrub = $("scrub");
     scrub.max = String(snap.head);
     if (document.activeElement !== scrub) scrub.value = String(status.seconds);
