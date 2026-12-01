@@ -4189,3 +4189,18 @@
 {"v":1,"rep":"OddpJO","seq":4189,"ts":1796130031893,"actor":"claude","type":"created","task":"ZCn9yq","data":{"short_id":"ZCn9yq","parent_id":"tq0SrZ","title":"A tool's reveal marks the wrong line when the editor holds an unapplied draft (needs a ruling)","description":"kit/core/core.js unshowable checks the text in force; editor-panel.js marks that line number in the textarea's draft. Documented in editor-panel.js header.","sort_key":"V0004d"}}
 {"v":1,"rep":"OddpJO","seq":4190,"ts":1796130031894,"actor":"claude","type":"labeled","task":"ZCn9yq","data":{"names":["decision"],"existing":[]}}
 {"v":1,"rep":"OddpJO","seq":4191,"ts":1796130031903,"actor":"claude","type":"found_in_set","task":"ZCn9yq","data":{"task_id":"ZCn9yq","source_id":"4Yp7oV"}}
+{"v":1,"rep":"OddpJO","seq":4192,"ts":1796130094304,"actor":"fix-92","type":"claimed","task":"IlRCib","data":{"duration":"2h","expires_at":1796137294}}
+{"v":1,"rep":"OddpJO","seq":4193,"ts":1796130102529,"actor":"slice-93","type":"claimed","task":"N9Fk9n","data":{"duration":"2h","expires_at":1796137302}}
+{"v":1,"rep":"OddpJO","seq":4194,"ts":1796130229598,"actor":"fix-92","type":"noted","task":"IlRCib","data":{"text":"fixed: press.js clickFor; shell.js; verified in headless WebKit. Includes the label-for-button case (sends only the button's)."}}
+{"v":1,"rep":"OddpJO","seq":4195,"ts":1796130229642,"actor":"fix-92","type":"claimed","task":"4Yp7oV","data":{"duration":"2h","expires_at":1796137429}}
+{"v":1,"rep":"OddpJO","seq":4196,"ts":1796130317445,"actor":"slice-93","type":"noted","task":"N9Fk9n","data":{"text":"slice-93: scripts/slice-probe built (271 files, 2.5 MB, groups of 254 and 17); served alone and run in headless WebKit: survey running, no diagnostics, no errors. Publishing and Ben's open remain (criterion 7Fg)."}}
+{"v":1,"rep":"OddpJO","seq":4197,"ts":1796130317465,"actor":"slice-93","type":"claimed","task":"rVMDCj","data":{"duration":"2h","expires_at":1796137517}}
+{"v":1,"rep":"OddpJO","seq":4198,"ts":1796130407207,"actor":"fix-92","type":"noted","task":"4Yp7oV","data":{"text":"fixed: dom.js refill patches tiles and the Tests row in place; testRow moved to views.js; test refill.test.js"}}
+{"v":1,"rep":"OddpJO","seq":4199,"ts":1796130407253,"actor":"fix-92","type":"claimed","task":"SWj8si","data":{"duration":"2h","expires_at":1796137607}}
+{"v":1,"rep":"OddpJO","seq":4200,"ts":1796130457726,"actor":"fix-92","type":"noted","task":"SWj8si","data":{"text":"fixed: panel-patch.js writes the text node's value; fake-dom models textContent"}}
+{"v":1,"rep":"OddpJO","seq":4201,"ts":1796130457801,"actor":"fix-92","type":"claimed","task":"Mkmrm7","data":{"duration":"2h","expires_at":1796137657}}
+{"v":1,"rep":"OddpJO","seq":4202,"ts":1796130500380,"actor":"fix-92","type":"noted","task":"Mkmrm7","data":{"text":"fixed in release.js: only the holder's pointer or a new one of its type ends a held slider; also the view's own pointerdown and another pointer's release/cancel"}}
+{"v":1,"rep":"OddpJO","seq":4203,"ts":1796130500462,"actor":"fix-92","type":"claimed","task":"bVxXZR","data":{"duration":"2h","expires_at":1796137700}}
+{"v":1,"rep":"OddpJO","seq":4204,"ts":1796130541854,"actor":"slice-93","type":"noted","task":"rVMDCj","data":{"text":"slice-93: scripts/slice-trial build.js (prompt 30126 bytes) and check.js done; no blind legs run (integrator's). Criterion AjI (findings doc) remains."}}
+{"v":1,"rep":"OddpJO","seq":4205,"ts":1796130541899,"actor":"slice-93","type":"released","task":"N9Fk9n","data":{"was_claimed_by":"slice-93","was_expires_at":1796137302}}
+{"v":1,"rep":"OddpJO","seq":4206,"ts":1796130541937,"actor":"slice-93","type":"released","task":"rVMDCj","data":{"was_claimed_by":"slice-93","was_expires_at":1796137517}}
