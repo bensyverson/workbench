@@ -105,3 +105,22 @@ test("keepLast drops are counted, per wire, in stats and an N001", () => {
   assert.deepEqual(run.stats().dropped, { "level.out.picked → fx.in.burst": 1 });
   assert.match(run.diagnostics.find((/** @type {any} */ x) => x.code === "N001")?.message ?? "", /keeps the last 1/);
 });
+
+test("however often the run falls behind, it is listed as one N001 that counts the times, a rewind included", () => {
+  const { composed, runtimes } = bursts();
+  const run = createRun(composed, { runtimes, frames: "display", inputs: [rightAt(0)], catchUp: 1 / 15, checkpointEvery: 0.1 });
+  const d = createDriver(run);
+  const listed = () => run.diagnostics.filter((/** @type {any} */ x) => x.code === "N001").map((/** @type {any} */ x) => x.message);
+  const stall = () => { for (let i = 0; i < 12; i++) d.frame(1 / 60); d.frame(0.5); d.frame(1 / 60); };
+  stall();
+  assert.match(listed()[0], /^the run fell behind wall time: it ran at 0\.13× for 0\.5 s/);
+  const once = run.seconds;
+  stall();
+  stall();
+  assert.equal(listed().length, 1);
+  assert.match(listed()[0], /fell behind wall time 3 times, 1\.5 s of wall time in all/);
+  assert.match(listed()[0], /no record was dropped$/);
+  run.rewind(once);
+  assert.equal(listed().length, 1);
+  assert.match(listed()[0], /^the run fell behind wall time: it ran at/);
+});

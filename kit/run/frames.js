@@ -67,42 +67,57 @@ export function framesTo(log, now, target, catchUp) {
 }
 
 /**
- * The N001 of capped frames. A run of capped frames is one N001, written at its first capped frame and rewritten at
- * each one after, so a run that never catches up still says so; the first frame that is not capped closes it.
+ * The N001 of capped frames. A run of capped frames is one slowdown, written at its first capped frame and rewritten at
+ * each one after, so a run that never catches up still says so; the first frame that is not capped closes it. A run
+ * lists one N001 for all its slowdowns, counting them: a page that stalls often would otherwise fill its list.
  * @param {RunDiagnostic[]} diagnostics  the run's, which it writes into
  */
 export function createSlowdown(diagnostics) {
-  /** @typedef {{ from: Q, to: Q, wall: number, index: number }} Slow */
-  /** The run of capped frames under way, and its N001's index in diagnostics. @type {Slow | null} */
+  /** @typedef {{ from: Q, to: Q, wall: number }} Slow */
+  /** The N001: its index in `diagnostics`, how many slowdowns have closed, and their wall time. @typedef {{ index: number, count: number, wall: number }} Note */
+  /** The run of capped frames under way. @type {Slow | null} */
   let slow = null;
+  /** @type {Note | null} */
+  let note = null;
   /** The last frame applied (the run starts at one at T = 0). @type {Q} */
   let lastFrameSeen = q(0);
   return {
     /** A frame entry, applied. @param {Entry} e */
     frame(e) {
       if (!e.capped) {
-        if (slow) diagnostics[slow.index] = slowReport(slow, false);
+        if (slow && note) {
+          diagnostics[note.index] = slowReport(slow, false, note);
+          note = { index: note.index, count: note.count + 1, wall: note.wall + slow.wall };
+        }
         slow = null; lastFrameSeen = e.T; return;
       }
-      if (!slow) { slow = { from: lastFrameSeen, to: e.T, wall: 0, index: diagnostics.length }; diagnostics.push(/** @type {any} */ (null)); }
-      slow = { ...slow, to: e.T, wall: slow.wall + e.capped.wall };
+      if (!note) { note = { index: diagnostics.length, count: 0, wall: 0 }; diagnostics.push(/** @type {any} */ (null)); }
+      slow = { from: slow?.from ?? lastFrameSeen, to: e.T, wall: (slow?.wall ?? 0) + e.capped.wall };
       lastFrameSeen = e.T;
-      diagnostics[slow.index] = slowReport(slow, true);
+      diagnostics[note.index] = slowReport(slow, true, note);
     },
     /** What a checkpoint keeps. */
-    save() { return { slow, lastFrameSeen, slowDiag: slow ? diagnostics[slow.index] : null }; },
-    /** Back to a checkpoint's, after the diagnostics were cut back to its length. @param {{ slow: Slow | null, lastFrameSeen: Q, slowDiag: RunDiagnostic | null }} cp */
+    save() { return { slow, lastFrameSeen, note, slowDiag: note ? diagnostics[note.index] : null }; },
+    /** Back to a checkpoint's, after the diagnostics were cut back to its length. @param {{ slow: Slow | null, lastFrameSeen: Q, note: Note | null, slowDiag: RunDiagnostic | null }} cp */
     restore(cp) {
-      ({ slow, lastFrameSeen } = cp);
-      if (slow) diagnostics[slow.index] = /** @type {RunDiagnostic} */ (cp.slowDiag);
+      ({ slow, lastFrameSeen, note } = cp);
+      if (note) diagnostics[note.index] = /** @type {RunDiagnostic} */ (cp.slowDiag);
     },
   };
 }
 
-/** The N001 for a run of capped frames, open (still behind) or closed. @param {{ from: Q, to: Q, wall: number }} sp @param {boolean} open @returns {RunDiagnostic} */
-function slowReport(sp, open) {
+/**
+ * The N001 for the slowdown `sp`, open (still behind) or closed, after the `before` ones that closed.
+ * @param {{ from: Q, to: Q, wall: number }} sp @param {boolean} open @param {{ count: number, wall: number }} before
+ * @returns {RunDiagnostic}
+ */
+function slowReport(sp, open, before) {
   const r3 = (/** @type {number} */ x) => Math.round(x * 1000) / 1000;
   const wall = r3(sp.wall), work = r3(toNumber(sub(sp.to, sp.from))), ratio = r3(work / sp.wall);
   const span = `for ${wall} s of wall time (T advanced ${work} s, from ${qText(sp.from)} to ${qText(sp.to)})`;
-  return { code: "N001", severity: "warning", T: qText(sp.to), message: open ? `the run is behind wall time: it has run at ${ratio.toFixed(2)}× ${span}, and has not caught up; no record was dropped` : `the run fell behind wall time: it ran at ${ratio.toFixed(2)}× ${span}; no record was dropped` };
+  const times = before.count ? ` ${before.count + 1} times, ${r3(before.wall + sp.wall)} s of wall time in all; the last time` : ":";
+  const message = open
+    ? `the run is behind wall time${before.count ? `, ${before.count + 1} times so far:` : ":"} it has run at ${ratio.toFixed(2)}× ${span}, and has not caught up; no record was dropped`
+    : `the run fell behind wall time${times} it ran at ${ratio.toFixed(2)}× ${span}; no record was dropped`;
+  return { code: "N001", severity: "warning", T: qText(sp.to), message };
 }
