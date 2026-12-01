@@ -21,7 +21,7 @@ Make one tool for each request. `createEvalTool` throws when no workbench file i
 | `onStep(step)` | after each call: `{ code, result, error, changed, applied }`; `applied` is the undo steps the call added |
 | `signal` | the request's; `context.signal` (`sample`'s) counts too |
 | `timeoutMs` | per call, `EVAL_TIMEOUT_MS` (30 s) |
-| `undoRequest()` | undoes everything the request's calls applied: `{ ok: true }`, or `{ ok: false, why }` when the text was changed since, or between its steps |
+| `undoRequest()` | undoes everything the request's calls applied: `{ ok: true }`, or `{ ok: false, why }` when the text was changed since, or between its steps, a write of the person's still waiting included |
 | `requestPrompt(core, { readme, request })` | the prompt for the workbench as it is now; throws over `MAX_PROMPT_BYTES` (256 KiB) |
 | `buildPrompt`, `guideFrom`, `byteLength`, `promptPackages` | its parts; `prompt.js` imports nothing |
 
@@ -47,7 +47,8 @@ The prompt says what each function does; `test/prompt.test.js` holds it to namin
 
 - A text that does not build changes nothing: no text, no history, no run, and nothing added to the person's diagnostics (the agent gets them, with lines). So `apply` builds first, then calls Core's `apply`, which builds again.
 - Writes run one at a time. A write is refused when the text moved while it built, the person's own waiting Apply included.
-- Nothing is written once the call is over (returned, timed out), the request aborted, or another workbench opened. A write the code did not await is done before the call returns.
+- Nothing is written once the call is over (returned, timed out), the request aborted, or another workbench opened or being opened. Core asks again once its own build is done (`apply`'s `may`). A write the code did not await is done before the call returns.
+- A text whose build never ends does not outlast its call: a stop or the timeout answers, and later writes do not wait for it.
 - A result is at most `MAX_RESULT_BYTES` (16 KiB as a JSON string); a longer one is cut, with advice.
 
 ## Running the code
@@ -65,4 +66,4 @@ None of its own. A misuse (`edit` text not found, a bad `run` option, a write af
 ## Traps
 
 - **A second `editor` `LOAD` warning in Core would be marked "not a fault"** → give it, or the new-run notice, a code of its own and change `notice.js`. (confirmed 2026-12-01)
-- **`undoRequest` compares texts** → a person who edits and then restores the exact text the request left gets their steps counted as the agent's. (confirmed 2026-12-01)
+- **`undoRequest` compares texts** → a person who edits and then restores the exact text the request left (a Grip dragged and dragged back) has their steps undone as the agent's, and the answer is `ok`. (confirmed 2026-12-01)

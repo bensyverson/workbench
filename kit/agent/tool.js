@@ -70,12 +70,15 @@ export function createEvalTool({ core, env, onStep, signal, timeoutMs = EVAL_TIM
     /** Where in the code each error thrown by a `wb` call was thrown from. @type {WeakMap<object, string>} */
     const sites = new WeakMap();
     let closed = false;
+    let end = () => {};
+    const ended = /** @type {Promise<void>} */ (new Promise((resolve) => { end = () => resolve(undefined); }));
     const stopped = () => signals.some((s) => s.aborted);
     const stoppedWhy = "the request was stopped";
     /** @type {Call} */
     const call = {
       over: () => (stopped() ? stoppedWhy : closed ? "this eval call is over" : null),
       deadline: Date.now() + timeoutMs * PLAY_SHARE,
+      ended,
       pending: [],
       applied: 0,
       placed: (e, stack) => { if (e !== null && typeof e === "object") sites.set(e, stack); },
@@ -89,10 +92,16 @@ export function createEvalTool({ core, env, onStep, signal, timeoutMs = EVAL_TIM
     });
     /** @param {unknown} e @param {boolean} [ran] */
     const failed = (e, ran = true) => {
-      const error = /** @type {{ name?: string, message?: string, stack?: string }} */ (e instanceof Object ? e : { message: String(e) });
-      const own = frameLine(error.stack ?? "") ?? (e instanceof Object ? frameLine(sites.get(e) ?? "") : null);
+      let said = "Error: what was thrown cannot be read";
+      let own = null;
+      // the code may throw anything, and reading it may throw again
+      try {
+        const error = /** @type {{ name?: string, message?: string, stack?: string }} */ (e instanceof Object ? e : { message: String(e) });
+        said = `${error.name ?? "Error"}: ${error.message}`;
+        own = frameLine(error.stack ?? "") ?? (e instanceof Object ? frameLine(sites.get(e) ?? "") : null);
+      } catch { /* what was said before the read that threw */ }
       return answer([
-        `${error.name ?? "Error"}: ${error.message}`,
+        said,
         ...(own === null ? [] : [`  at line ${own - offset} of your code`]),
         ...(ran ? [] : ["  the code did not run"]),
         ...(call.applied ? ["note: the text in force was changed by this call before the error"] : []),
@@ -122,11 +131,14 @@ export function createEvalTool({ core, env, onStep, signal, timeoutMs = EVAL_TIM
       return answer(logs.length ? "" : `(nothing was returned or logged; the text in force ${call.applied ? "changed" : "did not change"})`, false);
     } catch (e) {
       closed = true;
-      // a write already started is refused before it applies, or is done: either way the count is then right
-      await settled();
+      // A write already started is refused before it applies, or is done: either way the count is then right. Once the
+      // call is stopped or out of time, one past its last check finishes within this turn and no other can write, so
+      // none is waited for longer: its build may never end
+      await Promise.race([settled(), givenUp.catch(() => new Promise((r) => setTimeout(r, 0)))]);
       return failed(e);
     } finally {
       closed = true;
+      end();
       clearTimeout(timer);
       for (const s of signals) s.removeEventListener("abort", abort);
     }

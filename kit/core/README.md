@@ -17,7 +17,7 @@ createCore({ env, requestFrame, createSession })
 | `.openPreset(package, example)` | one package's example, run alone |
 | `.openTest(package, result, at)` | a failed test's example with the test's log as the run's inputs, paused at `at`; the test results stay |
 | `.runTests(progress?)`, `.cancelTests()`, `.tests` | the package tests: `{ running, progress, packages }`; `progress()` is called as it changes |
-| `.apply(draft, from?)`, `.write(commit)`, `.undo()`, `.redo()` | the editor's writes (`editor.js`); a refusal is listed under `editor`. A run's release is written by the Core itself. `from`: the text the draft was made from; when another is in force by its turn the answer is `stale` and nothing is listed |
+| `.apply(draft, from?, may?)`, `.write(commit)`, `.undo(from?)`, `.redo()` | the editor's writes (`editor.js`); a refusal is listed under `editor`. A run's release is written by the Core itself. `from`: the text the draft was made from, or the one to undo; when another is in force by its turn the answer is `stale` and nothing is listed. `may`: asked once the draft is built, before it is put in force; false is `stale` too |
 | `.status` | `empty`, `loading`, `unbuilt`, `unrunnable` or `running` |
 | `.opened`, `.loaded`, `.run`, `.frame`, `.text`, `.canUndo`, `.canRedo` | the count of workbenches opened; the load in force; the run; its last frame's snapshot; the text and its history |
 | `.diagnostics()`, `.report(listed)`, `.listed(source, ds)`, `.problem(message)`, `.refused(ds)` | the one list, and what appends to its `host` slot |

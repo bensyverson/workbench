@@ -351,10 +351,11 @@ export function createCore(o) {
     runTests,
     cancelTests: () => { workbench?.tests.abort?.abort(); },
 
-    /** The person's text, built and put in force: one undo step. `from`: refused when it is no longer the text. @param {string} draft @param {string} [from] */
-    apply: (draft, from) => edit((editor) => editor.apply(draft, from)),
+    /** The person's text, built and put in force: one undo step. `from` and `may`: editor.js's apply. @param {string} draft @param {string} [from] @param {() => boolean} [may] */
+    apply: (draft, from, may) => edit((editor) => editor.apply(draft, from, may)),
     write,
-    undo: () => edit((editor) => editor.undo()),
+    /** editor.js's undo. @param {string} [from] */
+    undo: (from) => edit((editor) => editor.undo(from)),
     redo: () => edit((editor) => editor.redo()),
 
     /** The one list (diagnostics.js's slots). */

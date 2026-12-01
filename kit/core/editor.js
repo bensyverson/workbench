@@ -12,8 +12,9 @@ import { createHistory, writeBack, writeBackAll } from "../page/index.js";
 const WARNING_CODES = new Set(["H011"]);
 
 /** @typedef {{ code: string, severity: "error" | "warning", message: string, fix?: string }} EditorDiagnostic */
-/** `stale`: the draft was made from a text no longer in force by its turn, so it was not built. @typedef {{ ok: true, text: string, changed: boolean } | { ok: false, diagnostics: EditorDiagnostic[], stale?: true }} Outcome */
-/** @typedef {{ ok: true } | { ok: false, diagnostics: EditorDiagnostic[] }} Built */
+/** `stale`: nothing was done because the writer no longer may: its `from` was no longer in force by its turn, or its `may` said so. @typedef {{ ok: true, text: string, changed: boolean } | { ok: false, diagnostics: EditorDiagnostic[], stale?: true }} Outcome */
+/** @typedef {{ ok: true } | { ok: false, diagnostics: EditorDiagnostic[], stale?: true }} Built */
+/** Asked once a text is built, before it is put in force. @typedef {() => boolean} May */
 /** A commit to write back: a part's target and its value (the caller has already rounded it). @typedef {{ part: string, to: string, value: unknown }} Commit */
 
 /**
@@ -22,7 +23,7 @@ const WARNING_CODES = new Set(["H011"]);
 const diagnostic = (d) => ({ code: d.code, severity: WARNING_CODES.has(d.code) ? "warning" : "error", message: d.message, ...(d.fix ? { fix: d.fix } : {}) });
 
 /**
- * @param {{ text: string, textFile: import("../page/writeback.js").TextFile, recordOf: (part: string) => Record<string, any>, rebuild: (text: string) => Promise<Built>, inForce?: () => boolean }} o
+ * @param {{ text: string, textFile: import("../page/writeback.js").TextFile, recordOf: (part: string) => Record<string, any>, rebuild: (text: string, may?: May) => Promise<Built>, inForce?: () => boolean }} o
  *   `text` the Program's text as loaded; `textFile` the file it is (load.js's `textFileOf`): a call made in another is
  *   not written; `recordOf(part)` the record in force for a part, which the text was built
  *   from; `rebuild(text)` builds a text and puts it in force (rebuildWith below), or says why it did not build;
@@ -43,6 +44,8 @@ export function createEditor(o) {
   };
   /** @param {string} text @returns {Outcome} */
   const same = (text) => ({ ok: true, text, changed: false });
+  /** @param {string} message @returns {Outcome} */
+  const stale = (message) => ({ ok: false, stale: true, diagnostics: [{ code: "H012", severity: "error", message, fix: "make the change to the text in force" }] });
 
   /**
    * A text that some write made: built, then kept as one step, or refused as H012 when it does not build.
@@ -82,25 +85,24 @@ export function createEditor(o) {
      * The person's text, built: one step; a text that does not build is its build's own diagnostics, and the history
      * is unchanged. The unchanged text is no step: it is built and put in force again only when the record in force
      * is not its own (`inForce`). `from`: the text the draft was made from, for a writer that must not write over
-     * another's: refused (`stale`) when another is in force by its turn.
-     * @param {string} draft @param {string} [from] @returns {Promise<Outcome>}
+     * another's: refused (`stale`) when another is in force by its turn. `may`: for a writer that can be stopped
+     * while its text builds; false then keeps nothing (`stale`).
+     * @param {string} draft @param {string} [from] @param {May} [may] @returns {Promise<Outcome>}
      */
-    apply: (draft, from) => inTurn(async () => {
-      if (from !== undefined && from !== history.text) {
-        return { ok: false, stale: /** @type {const} */ (true), diagnostics: [{ code: "H012", severity: "error", message: "the text changed since this draft was made from it, so nothing is kept", fix: "make the change to the text in force" }] };
-      }
+    apply: (draft, from, may) => inTurn(async () => {
+      if (from !== undefined && from !== history.text) return stale("the text changed since this draft was made from it, so nothing is kept");
       if (draft === history.text) {
         if (o.inForce?.() ?? true) return same(draft);
-        const built = await o.rebuild(draft);
-        return built.ok ? same(draft) : { ok: false, diagnostics: built.diagnostics };
+        const built = await o.rebuild(draft, may);
+        return built.ok ? same(draft) : built;
       }
-      const built = await o.rebuild(draft);
-      if (!built.ok) return { ok: false, diagnostics: built.diagnostics };
+      const built = await o.rebuild(draft, may);
+      if (!built.ok) return built;
       history.commit(draft);
       return { ok: true, text: draft, changed: true };
     }),
-    /** The previous text, built and put in force. @returns {Promise<Outcome>} */
-    undo: () => inTurn(() => move(history.undo, history.redo)),
+    /** The previous text, built and put in force. `from`: as apply's, the text the caller means to undo. @param {string} [from] @returns {Promise<Outcome>} */
+    undo: (from) => inTurn(async () => (from !== undefined && from !== history.text ? stale("the text changed since, so nothing is undone") : move(history.undo, history.redo))),
     /** The next text, built and put in force. @returns {Promise<Outcome>} */
     redo: () => inTurn(() => move(history.redo, history.undo)),
   };
@@ -152,11 +154,13 @@ export function rebaseDraft(base, draft, written) {
  * wires changed, as a new run (`remount`, told why). A text that does not build is its error diagnostics.
  * `installed(next)` is told each text put in force in place, whose load the host keeps.
  * @param {{ reload: (text: string) => Promise<import("./load.js").Loaded>, current: () => { session: { install: (next: import("./load.js").Loaded) => { ok: true } | { ok: false, reload: true, why: string } } | null }, remount: (next: import("./load.js").Loaded, why: string) => unknown, installed?: (next: import("./load.js").Loaded) => unknown }} o
- * @returns {(text: string) => Promise<Built>}
+ * @returns {(text: string, may?: May) => Promise<Built>}
  */
 export function rebuildWith(o) {
-  return async (text) => {
+  return async (text, may) => {
     const next = await o.reload(text);
+    // nothing awaits from here to the install, so what `may` says holds for it
+    if (may && !may()) return { ok: false, stale: true, diagnostics: [{ code: "H012", severity: "error", message: "the writer was stopped while the text built, so nothing is kept" }] };
     if (!next.composed) {
       const errors = next.diagnostics.filter((d) => d.severity === "error");
       return { ok: false, diagnostics: (errors.length ? errors : [{ code: "LOAD", severity: /** @type {const} */ ("error"), message: "the text did not build" }]).map((/** @type {any} */ d) => ({ code: d.code, severity: d.severity, message: d.message, ...(d.fix ? { fix: d.fix } : {}) })) };

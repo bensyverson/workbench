@@ -17,9 +17,9 @@ import { marked } from "./notice.js";
 /** @typedef {{ ok: boolean, diagnostics: Marked[] }} Written  `diagnostics`: when ok, all that is then listed; else why the text did not build */
 /**
  * One eval call, as its `wb` knows it. `over`: why it may no longer write, or null. `deadline`: when a play or a check
- * is cut. `pending`: its writes. `applied`: the texts it has put in force. `placed`: keeps where in the code a call that
- * threw was made.
- * @typedef {{ over: () => string | null, deadline: number, pending: Promise<unknown>[], applied: number, placed: (error: unknown, stack: string) => void }} Call
+ * is cut. `ended`: resolves when the call has answered. `pending`: its writes. `applied`: the texts it has put in force.
+ * `placed`: keeps where in the code a call that threw was made.
+ * @typedef {{ over: () => string | null, deadline: number, ended: Promise<void>, pending: Promise<unknown>[], applied: number, placed: (error: unknown, stack: string) => void }} Call
  */
 
 const RUN_OPTIONS = ["seconds", "state", "taps", "at", "text"];
@@ -130,9 +130,15 @@ export function createScope({ core, env }) {
     return keptRows(result, () => writtenRows(result));
   }
 
+  /** Why the call may write no more, or null. While another loads, a write would go into the one it replaces. @param {Call} call */
+  function refusal(call) {
+    if (core.opened !== opened) return "another workbench was opened since the request began";
+    return core.status === "loading" ? "another workbench is being opened" : call.over();
+  }
+
   /** @param {Call} call */
   function mayWrite(call) {
-    const why = core.opened !== opened ? "another workbench was opened since the request began" : call.over();
+    const why = refusal(call);
     if (why) throw new Error(`${why}, so nothing was changed`);
     workbenchFile(core);
   }
@@ -151,16 +157,19 @@ export function createScope({ core, env }) {
     const moved = "the text changed while this one was building, so nothing was changed: read wb.source() again";
     if (core.text !== base) throw new Error(moved);
     if (!next.composed) return written(false, next.diagnostics);
-    // refused in its turn if the person's own write was waiting before it
-    const done = await core.apply(draft, base);
+    // refused in its turn if the person's own write was waiting before it, and once built if the call is then over
+    const done = await core.apply(draft, base, () => refusal(call) === null);
     if (!done.ok) {
-      if (done.stale) throw new Error(moved);
+      if (done.stale) {
+        mayWrite(call);
+        throw new Error(moved);
+      }
       return written(false, done.diagnostics.map((d) => listedDiagnostic("editor", d)));
     }
     if (done.changed) {
       if (wrote.steps && base !== wrote.left) wrote.mixed = true;
       wrote.steps += 1;
-      wrote.left = core.text;
+      wrote.left = done.text;
       call.applied += 1;
     }
     return written(true, core.diagnostics());
@@ -169,7 +178,8 @@ export function createScope({ core, env }) {
   /** @param {Call} call @param {(text: string) => string} draftOf @returns {Promise<Written>} */
   function write(call, draftOf) {
     const done = queue.then(() => put(call, draftOf));
-    queue = done.catch(() => {});
+    // one still building when its call has answered can change nothing, so what comes after does not wait for it
+    queue = Promise.race([done.then(() => {}, () => {}), call.ended]);
     call.pending.push(queue);
     return done;
   }
@@ -277,13 +287,15 @@ export function createScope({ core, env }) {
     /** @returns {Promise<{ ok: true } | { ok: false, why: string }>} */
     const job = async () => {
       if (!wrote.steps) return { ok: true };
-      if (core.opened !== opened) return { ok: false, why: "another workbench was opened since the request" };
-      if (wrote.mixed || core.text !== wrote.left) return { ok: false, why: "the text was changed since, or between, the request's steps: undo them one at a time" };
+      const changedSince = "the text was changed since, or between, the request's steps: undo them one at a time";
       while (wrote.steps) {
-        const done = await core.undo();
-        if (!done.ok) return { ok: false, why: done.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ") };
+        if (core.opened !== opened) return { ok: false, why: "another workbench was opened since the request" };
+        if (wrote.mixed || core.text !== wrote.left) return { ok: false, why: changedSince };
+        // refused in its turn if a write of the person's was waiting before it: that step is theirs
+        const done = await core.undo(/** @type {string} */ (wrote.left));
+        if (!done.ok) return { ok: false, why: done.stale ? changedSince : done.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ") };
         wrote.steps -= 1;
-        wrote.left = core.text;
+        wrote.left = done.text;
       }
       return { ok: true };
     };
