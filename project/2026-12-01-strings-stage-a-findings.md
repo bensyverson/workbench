@@ -31,3 +31,17 @@ All four legs passed the checker with no violations and no massage: P (a parser 
 ## What this changes
 
 Stage A stands as built. The next design questions are the L020 and typed-empty-list gap (it is the one that shapes how a parser is written) and the depth budget. Both are filed. CPU stages 3 and 4 stay parked: nothing here needed a function value or a shared package function.
+
+## Round 2: the playground rerun after the kit fixes
+
+Same harness, fresh folders `/private/tmp/78nz2P-p2-{sonnet,haiku}`, run after the arena, record-field and helper-line commits (`run.sh p <dir> <model>`; `check.js p <dir>`). Both pass with no violations: Sonnet in 4 checker runs (was 5; one was the missing `REPORT.md`), difficulty 2 of 5; Haiku in 3 runs (was 8), difficulty 4 of 5. Both again wrote an explicit-stack parser by choice. No L-code stopped Sonnet. What remained:
+
+| Finding | Leg | Disposition |
+|---|---|---|
+| **The docs promise a list takes its type from a push "anywhere", but a helper that reads `names[i]` before its own push still gets L003**, so Haiku seeded the list with a dummy item. The rule as built reaches the next pass for a literal in the lambda; a helper-owned list is not covered | P Haiku | leaf filed: make the code match the docs, or correct the docs |
+| L012 "push is lowered as a statement only" advises "push on its own line, then read `xs.length`", but the push was on its own line; reading the length into a local before the push cleared it | P Haiku | leaf filed (same leaf): the message misleads |
+| `.run(run)` with a `function` declaration is B007; a leg wrapped it in an arrow | P Sonnet | docs: `lambdas.md` should say which forms a slot accepts by name |
+| The step and item budgets have no stated numbers, so a leg could not size its parser | P Haiku | docs: print them beside the 372 depth |
+| No number-from-digits intrinsic | both | standard-library backlog (Ben, 2026-12-01) |
+
+The shared-arena fix worked as built for a lambda-owned arena, and the line-number fix removed the "which helper?" hunt. The remaining friction is a gap between what `lambdas.md` says and what the kit does for a helper-owned list.
