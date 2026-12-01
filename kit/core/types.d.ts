@@ -33,12 +33,21 @@ export interface Facts { readonly diagnostics?: readonly ListedDiagnostic[] }
 /** Which tool's view asked for an action, and the actions the tool declares. */
 export interface ActingTool { name: string; view: string; acts: readonly string[] }
 
+/**
+ * What putting a new text's load in a run answers. `reload`: the run cannot take it as an edit, and a new run is to be
+ * started on it. Not `reload`: it is refused, nothing of the run having moved.
+ */
+export type Installed =
+  | { ok: true }
+  | { ok: false; reload: true; why: string }
+  | { ok: false; reload: false; why: string; diagnostics: Array<{ code: string; severity: "error"; message: string }> };
+
 /** What the Core asks of a run; the host's session is one. */
 export interface CoreRun {
   start(): void;
   stop(): void;
   seek(seconds: number): void;
-  install(next: any): { ok: true } | { ok: false; reload: true; why: string };
+  install(next: any): Installed;
   recordOf(part: string): Record<string, any>;
   textInForce(): boolean;
   page: { status(): ListedStatus };

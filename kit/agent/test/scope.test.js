@@ -144,6 +144,15 @@ test("report marks the notice and counts it apart", async () => {
   assert.match(await t.run("return wb.text(wb.report());"), /^notice, not a fault: LOAD [\s\S]*\nrunning: 1 listed, 1 of them a notice\n$/);
 });
 
+test("an edit that builds and cannot be put in force says so, not that it did not build", async () => {
+  const b = await opened();
+  /** @type {NonNullable<typeof b.core.run>} */ (b.core.run).install = () => ({ ok: false, reload: false, why: "no", diagnostics: [{ code: "N004", severity: "error", message: "the fuse blew" }] });
+  const t = toolOn(b);
+  const rows = await t.run('return wb.text(await wb.edit(\'"reach", { value: 6\', \'"reach", { value: 7\'));');
+  assert.match(rows, /the fuse blew/);
+  assert.match(rows, /\nthe text was not put in force: nothing changed\n$/);
+});
+
 test("text prints rows of what wb returned, and nothing else", async () => {
   const b = await opened();
   const t = toolOn(b);

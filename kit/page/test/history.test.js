@@ -47,3 +47,17 @@ test("each step has an identity: undo and redo go back to it, and an equal text 
   h.commit("v3");
   assert.ok(![first, one, again].includes(h.step), "a dropped redo's identity is not used again");
 });
+
+test("has says whether a step is still reachable: behind, in force or ahead", () => {
+  const h = createHistory("v0");
+  const first = h.step;
+  h.commit("v1");
+  const one = h.step;
+  h.commit("v2");
+  const two = h.step;
+  h.undo();
+  assert.deepEqual([first, one, two].map((s) => h.has(s)), [true, true, true], "behind, in force and ahead");
+  h.commit("v3");
+  assert.deepEqual([first, one, two, h.step].map((s) => h.has(s)), [true, true, false, true], "a dropped redo is gone");
+  assert.equal(h.has(99), false);
+});

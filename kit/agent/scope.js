@@ -64,12 +64,16 @@ function listedWhenIn(written) {
   return notices ? "what is above and not a notice is listed as wrong" : "the above is listed";
 }
 
-/** @param {Written} written */
-function writtenRows(written) {
+/** @param {Written} written @param {string} refused  the last row of one not ok */
+function writtenRows(written, refused) {
   const rows = written.diagnostics.map((d) => d.text);
-  rows.push(written.ok ? `the text is in force, and ${listedWhenIn(written)}` : "the text did not build: nothing changed");
+  rows.push(written.ok ? `the text is in force, and ${listedWhenIn(written)}` : refused);
   return rows.map((row) => `${row}\n`).join("");
 }
+
+const UNBUILT = "the text did not build: nothing changed";
+/** One that built, and that the Core would not put in force. */
+const NOT_IN_FORCE = "the text was not put in force: nothing changed";
 
 /** @param {string} s */
 const quoted = (s) => JSON.stringify(s.length > 80 ? `${s.slice(0, 80)}...` : s);
@@ -125,9 +129,9 @@ export function createScope({ core, env }) {
   /** @template {object} T @param {T} result @param {() => string} format @returns {T} */
   const keptRows = (result, format) => { rows.set(result, format); return result; };
   /** @param {boolean} ok @param {readonly ListedDiagnostic[]} diagnostics @returns {Written} */
-  function written(ok, diagnostics) {
+  function written(ok, diagnostics, refused = UNBUILT) {
     const result = { ok, diagnostics: marked(/** @type {ListedDiagnostic[]} */ (plain(diagnostics))) };
-    return keptRows(result, () => writtenRows(result));
+    return keptRows(result, () => writtenRows(result, refused));
   }
 
   /** Why the request's workbench may be changed no more, or null. While another loads, a change would go into the one it replaces. */
@@ -167,7 +171,7 @@ export function createScope({ core, env }) {
         mayWrite(call);
         throw new Error(moved);
       }
-      return written(false, done.diagnostics.map((d) => listedDiagnostic("editor", d)));
+      return written(false, done.diagnostics.map((d) => listedDiagnostic("editor", d)), NOT_IN_FORCE);
     }
     if (done.changed) {
       wrote.push({ step: done.step, prior: done.prior });
@@ -285,13 +289,16 @@ export function createScope({ core, env }) {
 
   /**
    * Undoes every step the request made, newest first, when those are still the last steps of the history and no other
-   * came between them.
+   * came between them. A step that has left the history (undone, then written over) is not one of them.
    * @returns {Promise<{ ok: true } | { ok: false, why: string }>}
    */
   function undoRequest() {
     /** @returns {Promise<{ ok: true } | { ok: false, why: string }>} */
     const job = async () => {
       const changedSince = "the text was changed since, or between, the request's steps: undo them one at a time";
+      // when none is left, the newest is still asked for below, and refused: nothing of the request is there to undo
+      const reachable = wrote.filter((made) => core.hasStep(made.step));
+      if (reachable.length) wrote.splice(0, wrote.length, ...reachable);
       const apart = wrote.some((made, i) => i > 0 && made.prior !== wrote[i - 1].step);
       while (wrote.length) {
         const gone = away();

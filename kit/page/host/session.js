@@ -621,8 +621,10 @@ export function createSession(loaded, options) {
      * and clock), each part's rebuild is logged (built with the run's set params, so the record is the last
      * preview's and the part does not restart again; `recordFrom` says which are kept), and the texts follow.
      * Otherwise the run cannot take it: `{ ok: false, reload: true, why }`, and the host starts a new run on it.
+     * A text whose records the run would fail to rebuild by (an init that throws, say) is refused whole, before
+     * anything changes or is logged: `reload: false`, with why.
      * @param {import("../../core/load.js").Loaded} next
-     * @returns {{ ok: true } | { ok: false, reload: true, why: string }}
+     * @returns {import("../../core/types.js").Installed}
      */
     install(next) {
       if (!next.composed) return { ok: false, reload: true, why: "the text did not build" };
@@ -639,15 +641,20 @@ export function createSession(loaded, options) {
           return { ok: false, reload: true, why: `the edited text does not build with the run's param values (${e instanceof Error ? e.message : e}), so it runs again as a new run at its own` };
         }
       }
+      // a rebuild that fails is only logged, so each is asked first, and one that would fail refuses the whole text
+      const failed = page.run.rebuildProblems(userParts.map((/** @type {string} */ part) => rebuildOf(part, /** @type {ReturnType<typeof recordFrom>} */ (records.get(part)))));
+      if (failed.length) {
+        const diagnostics = failed.map((d) => ({ code: d.code ?? "LOAD", severity: /** @type {const} */ ("error"), message: `the run cannot rebuild part ${d.part} by this text: ${d.message}` }));
+        return { ok: false, reload: false, why: diagnostics.map((d) => d.message).join("; "), diagnostics };
+      }
       dropDrags();
       text = edited;
       ofText = new WeakSet();
       unrestored.clear();
       unrestoredSaid.clear();
       // an edit from an earlier point discards the later history before any record is logged, so none of it plays on
-      // the way, unless the run would take none of the records (asking each against the records in force now is enough:
-      // until one is taken, nothing has changed)
-      if (userParts.some((/** @type {string} */ part) => page.run.takes(rebuildOf(part, /** @type {ReturnType<typeof recordFrom>} */ (records.get(part)))))) page.run.dropLater();
+      // the way
+      page.run.dropLater();
       for (const part of userParts) {
         if (next.source) texts[part] = next.source;
         putInForce(part, /** @type {ReturnType<typeof recordFrom>} */ (records.get(part)));

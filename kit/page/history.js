@@ -28,6 +28,8 @@ export function createHistory(text) {
     get step() { return now.step; },
     get canUndo() { return before.length > 0; },
     get canRedo() { return after.length > 0; },
+    /** Whether a step is still reachable (behind, in force or ahead): a redo that a new text dropped is not. @param {number} step */
+    has: (step) => [...before, now, ...after].some((e) => e.step === step),
     /** A new text, one step; the same text is no step. @param {string} next */
     commit(next) { if (next === now.text) return; before.push(now); now = { text: next, step: ++made }; after.length = 0; },
     /** The previous text, or null at the first. @returns {string | null} */

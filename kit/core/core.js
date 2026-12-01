@@ -9,6 +9,7 @@ import { createDiagnostics, listedDiagnostic, runDiagnostics, testDiagnostics } 
 import { createEditor, rebuildWith } from "./editor.js";
 import { loadWorkbench, loadPreset, loadPackagesOnly, reloadText, runLoadedTests, runnable } from "./load.js";
 import { textFileOf } from "./text-file.js";
+import { createListeners } from "./listeners.js";
 import { TOOL_ACTIONS, actionProblem } from "../define/tool-contract.js";
 
 /** @import { ListedDiagnostic, CoreStatus, CoreChange, CoreRun, RunOptions, Selection, ActingTool, Facts } from "./types.js" */
@@ -47,10 +48,18 @@ export function createCore(o) {
   /** The line a tool asked to have shown, until the text moves. @type {Selection | null} */
   let selection = null;
   const list = createDiagnostics();
-  /** @type {Set<(change: CoreChange) => void>} */
-  const listeners = new Set();
-  /** @param {CoreChange} change */
-  const emit = (change) => { for (const listener of listeners) listener(change); };
+  /** Whether a listener's throw is being told: one that throws on hearing of it is appended, and told no further. */
+  let listingThrow = false;
+  const listeners = createListeners((change, e) => {
+    const d = listedDiagnostic("host", { code: "LOAD", severity: "error", message: `a listener of the workbench threw when told "${change}" changed: ${e instanceof Error ? e.message : e}` });
+    if (list.list().some((x) => x.text === d.text)) return;
+    list.report([d]);
+    // a throw that reads differently each time would otherwise go round for ever
+    if (listingThrow) return;
+    listingThrow = true;
+    try { changed(); } finally { listingThrow = false; }
+  });
+  const emit = listeners.tell;
   // the list's first notice tells even an empty one: it is given here, while nobody listens
   list.notify();
   list.subscribe(() => emit("diagnostics"));
@@ -260,7 +269,8 @@ export function createCore(o) {
   // ---- opening ----
   /**
    * Opens what `make` loads in place of the workbench before it, whose run stops as the load starts. A load that
-   * throws is a reported problem and leaves that workbench, its run stopped.
+   * throws is a reported problem and leaves that workbench, its run stopped. So is a run that cannot be made of what
+   * loaded, which is then opened with no run, or that throws as it starts.
    * @param {() => Promise<Loaded>} make @param {OpenedTest} [test]  for this load's run only, which keeps the test results
    */
   async function open(make, test) {
@@ -284,7 +294,10 @@ export function createCore(o) {
     w.text = { ...w.text, text: w.editor?.text ?? null };
     workbench = w;
     opened += 1;
-    try { if (loaded.composed) mount(w, loaded, test); } finally { changed(); }
+    try { if (loaded.composed) mount(w, loaded, test); } catch (e) {
+      problem(`${w.run ? "starting the run threw" : "no run could be made, so the workbench does not run"}: ${thrown(e)}`);
+    }
+    changed();
   }
 
   /** The workbench file on the packages given, or the packages alone when there is none. */
@@ -328,6 +341,8 @@ export function createCore(o) {
     get text() { return workbench?.text.text ?? null; },
     get canUndo() { return workbench?.text.canUndo ?? false; },
     get canRedo() { return workbench?.text.canRedo ?? false; },
+    /** Whether a history step (an Outcome's `step`) can still be reached by undo or redo, or is in force. @param {number} step */
+    hasStep: (step) => workbench?.editor?.has(step) ?? false,
     /** The line a tool asked to have shown, or null. */
     get selection() { return selection; },
     /**
@@ -378,10 +393,7 @@ export function createCore(o) {
     problem,
     /** Inputs the run refused (a param edit outside its declaration), listed under `run` as errors. @param {readonly any[]} ds */
     refused: (ds) => listed("run", ds.map((d) => ({ ...d, severity: "error" }))),
-    /** `listener(change)` is told what differs; returns the unsubscribe. @param {(change: CoreChange) => void} listener */
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => { listeners.delete(listener); };
-    },
+    /** `listener(change)` is told what differs; returns the unsubscribe. Its throw is listed under `host`, once. @param {(change: CoreChange) => void} listener */
+    subscribe: (listener) => listeners.add(listener),
   };
 }

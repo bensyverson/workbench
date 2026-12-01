@@ -396,5 +396,5 @@ export function createRun(composed, options) {
   const settler = createSettler({ s, at, parts, inputs, scan, checkpoints, judge, comingInstant, applyAhead, applyInputs, instant });
 
   const later = createLater({ s, put: log.put, take: log.take });
-  return createRunApi({ later, s, at, parts, byName, paramFeed: params, composed, clockSource, header: { seed, frames, catchUp, params: options.params ?? {} }, inputs, diagnostics, builds, hashes, frameLog, planner, delivery, taps, checkpoints, scan, judge, log, settler, upcoming, instant, advance, trialBuild });
+  return createRunApi({ later, s, at, parts, byName, paramFeed: params, composed, clockSource, header: { seed, frames, catchUp, params: options.params ?? {} }, inputs, diagnostics, builds, hashes, frameLog, planner, delivery, taps, checkpoints, scan, judge, log, settler, upcoming, instant, advance, trialBuild, rebuild });
 }

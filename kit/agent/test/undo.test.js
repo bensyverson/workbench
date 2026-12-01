@@ -94,3 +94,36 @@ test("the person's equal text waiting to apply when the undo is asked is not und
   await Promise.all([away, back]);
   assert.equal(core.text, left);
 });
+
+// a step the person undid and the request then wrote over has left the history: there is nothing of it to take back
+
+const RETITLE = `return await wb.edit('title("Survey")', 'title("Again")');`;
+
+test("a request step that left the history does not stop the request's undo", async () => {
+  const { core, t, text } = await edited();
+  await core.undo();
+  await t.run(EDIT2);
+  assert.deepEqual(await t.undoRequest(), { ok: true });
+  assert.equal(core.text, text);
+});
+
+test("with a request step gone from the history, the step the person made is still not taken back", async () => {
+  const { core, t, text } = await edited();
+  await core.undo();
+  const theirs = text.replace('"reach", { value: 6', '"reach", { value: 8');
+  await core.apply(theirs);
+  await t.run(EDIT2);
+  assert.deepEqual(await t.undoRequest(), { ok: true });
+  assert.equal(core.text, theirs);
+  await core.undo();
+  assert.equal(core.text, text, "the person's step was still there");
+});
+
+test("a later request step that left the history does not stop the earlier one's undo", async () => {
+  const { core, t, text } = await edited();
+  await t.run(EDIT2);
+  await core.undo();
+  await t.run(RETITLE);
+  assert.deepEqual(await t.undoRequest(), { ok: true });
+  assert.equal(core.text, text);
+});

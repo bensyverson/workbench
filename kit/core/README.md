@@ -18,21 +18,26 @@ createCore({ env, requestFrame, createSession })
 | `.openTest(package, result, at)` | a failed test's example with the test's log as the run's inputs, paused at `at`; the test results stay |
 | `.runTests(progress?)`, `.cancelTests()`, `.tests` | the package tests: `{ running, progress, packages }`; `progress()` is called as it changes |
 | `.apply(draft, from?, may?)`, `.write(commit)`, `.undo(from?, may?)`, `.redo()` | the editor's writes (`editor.js`); a refusal is listed under `editor`. Each answers `{ ok: true, text, changed, step, prior }`: the history step in force after it and the one before it, equal when nothing changed. `from`: apply's is the text the draft was made from, undo's the `step` to undo; when another is in force by its turn the answer is `stale` and nothing is listed. `may`: asked once the text is built, before it is put in force; false is `stale` too |
+| `.hasStep(step)` | whether a history step can still be reached by undo or redo, or is in force |
 | `.status` | `empty`, `loading`, `unbuilt`, `unrunnable` or `running` |
 | `.opened`, `.loaded`, `.run`, `.frame`, `.text`, `.canUndo`, `.canRedo` | the count of workbenches opened; the load in force; the run; its last frame's snapshot; the text and its history |
 | `.diagnostics()`, `.report(listed)`, `.listed(source, ds)`, `.problem(message)`, `.refused(ds)` | the one list, and what appends to its `host` slot |
-| `.subscribe(listener)` | `listener(change)` with `status`, `diagnostics`, `text` or `frame`; returns the unsubscribe |
+| `.subscribe(listener)` | `listener(change)` with `status`, `diagnostics`, `text`, `frame` or `selection`; returns the unsubscribe |
 
 ### Invariants
 
 - **Lifetimes.** Loaded packages, the text, its history and the test results live until another workbench is opened. The run lives until the next text it cannot take as an edit.
 - **Nothing replaced is heard.** A replaced run's commits, frames, problems and refusals, an edit still building, and tests still running when another workbench is opened reach nothing. Of two loads in flight, the one asked last wins. A host needs no guard of its own for these.
 - One exception, within a workbench: a release made while its run was still the one in front, and waiting its turn behind an Apply that then starts a new run, is written onto the text that Apply leaves.
+- A write, an undo or a redo either succeeds, with the text, the history, the `load` slot and the run describing the same thing (`ok: true` means the text is in force in the run), or is refused with nothing moved and the refusal listed.
 - A text that does not build keeps the run and the text it had. `unbuilt` is only for a workbench with no run: its text has errors, or it is packages alone.
-- So does a write whose text builds but needs a new run that cannot be made (`createSession` throws): the text, its history, the run and the `load` slot stay, and the refusal is listed. A new run that is made and then throws as it starts is in front, so its text is kept and the throw is a `host` problem. An open whose run cannot be made still rejects, with the opened text in force and no run.
+- So does a write whose text builds but cannot be run. In place, the run is asked first whether each part's rebuild would take (kit/run's `rebuildProblems`: an init that throws, a state that does not fit), and one that would not refuses the whole text, nothing logged. For a new run, `createSession` throwing refuses it. A throw as a text is put in force is a refusal too (`editor.js`).
+- A new run that is made and then throws as it starts is in front, so its text is kept and the throw is a `host` problem. A new run whose part's init throws is made, with that part stopped and listed under `run`.
+- An open does not reject for its run. When `createSession` throws, the workbench is opened with no run (`unrunnable`) and why is a `host` problem; so is a throw as the run starts, or seeks to a failed test's instant.
+- A listener's throw changes nothing of what the Core was doing: the others are told, and it is listed under `host`, once for each message (`listeners.js`).
 - Each history step has an identity (`step`), which undo and redo go back to. Texts do not tell steps apart: the same text applied again after another is a new step.
 - A run starts as it is opened. The run is stopped as the next load starts. A load that throws is a `host` problem and leaves the earlier workbench, its run stopped and `status` still `running`.
-- `text` moves when a write is done, not while it builds (an undo moves the history first).
+- `text` moves when a write is done, not while it builds (an undo moves the history first, and moves it back when refused).
 - The notices compare what the Core holds after each of its calls and each frame. `status` is told when the status, the run or the workbench differs; `text` when the workbench, the text, `canUndo`, `canRedo` or the count of texts put in force in place differs; `frame` for every notice of the run's.
 
 ## What a tool is given
@@ -48,6 +53,7 @@ createCore({ env, requestFrame, createSession })
 | `workbench-file.js` | a workbench file's imports and handle tests |
 | `text-file.js` | which file a module URL is: the text's, or a package's module. A diagnostic placed in neither (a stack that gave no place or, under WebKit, one that lost the file's own frame) is listed on the text with no line |
 | `editor.js` | the editor's text, history and write-back, `rebuildWith` and `rebaseDraft` |
+| `listeners.js` | the Core's subscribers, one's throw kept from the others and from what is being done |
 
 What they load and refuse is described in [the page's README](../page/host/README.md#loading).
 
