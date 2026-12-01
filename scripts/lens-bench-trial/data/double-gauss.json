@@ -1,0 +1,26 @@
+{
+  "name": "Double Gauss (Biotar type), f/1.4",
+  "source": {
+    "cite": "W. Merté (Carl Zeiss), US Patent 1,786,916, \"Objective corrected spherically, chromatically, astigmatically, and for coma\", filed 1928-09-07, granted 1930-12-30, Example 2 (Fig. 2)",
+    "url": "https://patents.google.com/patent/US1786916A/en",
+    "published": "radii, thicknesses and air spaces, nd and v of each lens, focal length 100 units, relative aperture 1:1.4"
+  },
+  "units": "mm",
+  "focalLength": 100,
+  "fNumber": 1.4,
+  "fieldHalfAngle": 10,
+  "notes": "Surfaces run from the object side to the image side. radius null is a flat surface; a positive radius has its center of curvature on the image side. thickness is the axial distance from this surface to the next; the last surface's is null, because the patent gives no back focal distance. glass is the medium after the surface: a key of glasses.json, or \"air\". The patent gives no stop position, field or semi-diameters: the stop is placed in the middle of the central air space, fieldHalfAngle is chosen, and each semiDiameter is derived (an axial ray at f/1.4 plus a chief ray at fieldHalfAngle, both paraxial, rounded up to 0.5 mm); neither is published.",
+  "surfaces": [
+    { "radius": 83.6, "thickness": 10.75, "glass": "642480", "semiDiameter": 44.5 },
+    { "radius": 321.0, "thickness": 1.65, "glass": "air", "semiDiameter": 41.0 },
+    { "radius": 44.8, "thickness": 15.55, "glass": "623569", "semiDiameter": 40.5 },
+    { "radius": -1150.0, "thickness": 5.05, "glass": "576412", "semiDiameter": 31.0 },
+    { "radius": 28.3, "thickness": 9.45, "glass": "air", "semiDiameter": 27.5 },
+    { "radius": null, "thickness": 9.45, "glass": "air", "semiDiameter": 23.5, "stop": true },
+    { "radius": -38.5, "thickness": 5.05, "glass": "673322", "semiDiameter": 24.5 },
+    { "radius": 50.5, "thickness": 21.22, "glass": "642480", "semiDiameter": 26.0 },
+    { "radius": -53.2, "thickness": 0.97, "glass": "air", "semiDiameter": 33.0 },
+    { "radius": 106.0, "thickness": 13.9, "glass": "642480", "semiDiameter": 33.5 },
+    { "radius": -120.0, "thickness": null, "glass": "air", "semiDiameter": 33.0 }
+  ]
+}

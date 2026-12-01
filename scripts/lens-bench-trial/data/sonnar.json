@@ -1,0 +1,25 @@
+{
+  "name": "Sonnar, f/2",
+  "source": {
+    "cite": "L. Bertele (Zeiss Ikon), US Patent 1,998,704, \"Photographic objective\", filed 1932-08-31, granted 1935-04-23, Example I",
+    "url": "https://patents.google.com/patent/US1998704A/en",
+    "published": "radii, thicknesses and air spaces, nD and v of each lens, \"1:2, f=100 mm\""
+  },
+  "units": "mm",
+  "focalLength": 100,
+  "fNumber": 2,
+  "fieldHalfAngle": 10,
+  "notes": "Surfaces run from the object side to the image side. radius null is a flat surface; a positive radius has its center of curvature on the image side. thickness is the axial distance from this surface to the next; the last surface's is null, because the patent gives no back focal distance. glass is the medium after the surface: a key of glasses.json, or \"air\". The patent gives no stop position, field or semi-diameters: the stop is placed in the middle of the air space between the cemented triplet and the rear doublet, fieldHalfAngle is chosen, and each semiDiameter is derived (an axial ray at f/2 plus a chief ray at fieldHalfAngle, both paraxial, rounded up to 0.5 mm); none of these is published.",
+  "surfaces": [
+    { "radius": 57.0, "thickness": 8.0, "glass": "619605", "semiDiameter": 34.5 },
+    { "radius": 146.3, "thickness": 0.4, "glass": "air", "semiDiameter": 31.5 },
+    { "radius": 36.2, "thickness": 10.0, "glass": "671473", "semiDiameter": 31.5 },
+    { "radius": 110.0, "thickness": 6.0, "glass": "465657", "semiDiameter": 25.5 },
+    { "radius": -300.0, "thickness": 6.8, "glass": "689312", "semiDiameter": 21.5 },
+    { "radius": 23.7, "thickness": 7.5, "glass": "air", "semiDiameter": 18.0 },
+    { "radius": null, "thickness": 7.5, "glass": "air", "semiDiameter": 15.0, "stop": true },
+    { "radius": 200.0, "thickness": 2.0, "glass": "565558", "semiDiameter": 16.0 },
+    { "radius": 30.7, "thickness": 12.0, "glass": "671473", "semiDiameter": 16.5 },
+    { "radius": -152.64, "thickness": null, "glass": "air", "semiDiameter": 17.0 }
+  ]
+}

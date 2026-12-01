@@ -1,0 +1,32 @@
+{
+  "name": "bench",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "description": "The Lens Bench trial checker's reference package.",
+  "entry": {
+    "dialect": "bench.dialect.js",
+    "grammar": "bench.grammar.js",
+    "ui": "bench.ui.js",
+    "runtime": "bench.runtime.js"
+  },
+  "modules": [
+    "bench-chart.js",
+    "bench-section.js"
+  ],
+  "examples": [
+    "examples/double-gauss.js",
+    "examples/sonnar.js"
+  ],
+  "files": {
+    "bench-chart.js": "sha256-9JHXTSpH8E711cz44fWJxYchnYiiy8DOM73zUtcOC0Q=",
+    "bench-section.js": "sha256-jimzRXqZGOuJKbCF/aVnT4CCbLAj/fqOL3REtiTPmL0=",
+    "bench.dialect.js": "sha256-0Arp0zm4lFW6+8FSW4QY5fZ6Da5QArvfSXaJ9S8Q55Y=",
+    "bench.grammar.js": "sha256-x2/iqclQ5IoFBVNP/98j6PMrhMlBxJxGOJdAlbJwWZU=",
+    "bench.runtime.js": "sha256-QL22RZfAehEwuTKW7mbCBYsFeGXt+Ak9wzblnHrvYpc=",
+    "bench.ui.js": "sha256-0UIey1aFCFn9fXtLNXlSeOJCrTguqSxGUCrMbsUxIHY=",
+    "examples/double-gauss.js": "sha256-PzEjaDUTV/6jg1b1xhBxRTNWccpBx6c3V/V9NYZX5bk=",
+    "examples/sonnar.js": "sha256-IycBDeujH9W0tPlnVPlZOpEkpqG8i8Ux/mrCbHufsV8=",
+    "glasses.json": "sha256-TKnkH4uPj4w6BWuxnQYzdTs0KVHczr2J4A0L12lFgl0=",
+    "trace.js": "sha256-V2dQv7MvAwtoNhWzvqkkSeaiMC1LWsVyPFP+oLw9Uos="
+  }
+}
