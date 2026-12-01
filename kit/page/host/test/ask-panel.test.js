@@ -93,7 +93,7 @@ test("with no claude, or no sample, the page gets no box", async () => {
   }
 });
 
-test("the box is shown with a workbench file open, keeps its keys, and leaves room for itself", async () => {
+test("the box is shown with a workbench file open, keeps its keys, and leaves the page no variable to keep", async () => {
   const { root, el } = await panel();
   assert.equal(root.hidden, false);
   assert.equal(root.attrs["data-own-keys"], "");
@@ -102,14 +102,14 @@ test("the box is shown with a workbench file open, keeps its keys, and leaves ro
   assert.equal(el("ask-stop").hidden, true);
   assert.equal(el("ask-state").hidden, true);
   assert.equal(el("ask-go").disabled, false);
-  assert.equal(room(), "100px");
+  assert.equal(room(), undefined);
 });
 
-test("a preset hides the box and gives its room back", async () => {
+test("a preset hides the box", async () => {
   const { b, root } = await panel();
   await b.core.openPreset("rover", "examples/scout.js");
   assert.equal(root.hidden, true);
-  assert.equal(room(), "0px");
+  assert.equal(room(), undefined);
 });
 
 test("Enter asks; Shift+Enter and a composing Enter are the box's", async () => {
@@ -260,5 +260,5 @@ test("a code that hides the feature takes the box away", async () => {
   m.calls[0].reject({ code: "not_granted", message: "dev" });
   await settle();
   assert.equal(root.hidden, true);
-  assert.equal(room(), "0px");
+  assert.equal(room(), undefined);
 });

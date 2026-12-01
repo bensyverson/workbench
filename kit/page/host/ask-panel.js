@@ -1,6 +1,6 @@
-// The box a person asks Claude for a change in, fixed to the bottom of the window: a view of kit/agent's requests. It
-// is made only where the page was given `sample` with tools, and shown only while a workbench file is open. All the
-// model wrote goes in as text.
+// The box a person asks Claude for a change in, the dock's Ask view: a view of kit/agent's requests. It is made only
+// where the page was given `sample` with tools, and shown only while a workbench file is open. All the model wrote goes
+// in as text. Its element is made once and the dock moves it, so closing the view does not touch a request that runs.
 
 import { h, setText } from "./dom.js";
 import { createRequests } from "../../agent/ask.js";
@@ -8,9 +8,6 @@ import { createRequests } from "../../agent/ask.js";
 /** @import { LoadEnv } from "../../core/load.js" */
 /** @import { Core } from "../../agent/scope.js" */
 /** @import { Sample, RequestsState } from "../../agent/ask.js" */
-
-/** The CSS variable the page leaves room by (host.css): the panel's height. */
-const ROOM = "--ask-room";
 
 /**
  * What `claude.use("sample")` gives, where it can run page tools; else null, and the page has no box. `claude` is the
@@ -105,7 +102,6 @@ export function createAskPanel({ parent, core, env, sample, readme }) {
     }
   }
 
-  const room = () => document.documentElement.style.setProperty(ROOM, `${root.hidden ? 0 : root.offsetHeight}px`);
   function draw() {
     const { shown, gone, canAsk, request } = requests.state;
     const running = request?.phase === "running";
@@ -115,23 +111,17 @@ export function createAskPanel({ parent, core, env, sample, readme }) {
     go.disabled = !canAsk;
     stop.hidden = !running;
     thinking.hidden = !running;
-    room();
   }
 
   const requests = createRequests({ core, env, sample, readme, onChange: draw });
   parent.append(root);
-  // a step opened, the box resized or the window narrowed changes the height with no change of the request's
-  const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(room);
-  watch?.observe(root, { box: "border-box" });
   draw();
 
   return {
     element: root,
     dispose() {
-      watch?.disconnect();
       requests.dispose();
       root.remove();
-      document.documentElement.style.setProperty(ROOM, "0px");
     },
   };
 }

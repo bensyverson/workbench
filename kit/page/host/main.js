@@ -21,6 +21,7 @@ import { statusText } from "./status-time.js";
 import { traceRows } from "./trace-pane.js";
 import { forRun, runsDefault } from "./key-route.js";
 import { mountAsk } from "./ask-panel.js";
+import { createHostDock, askView } from "./host-dock.js";
 
 const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
 const PANEL_MS = 100;
@@ -60,8 +61,11 @@ export function start({ importModule, search = location.search, claude }) {
   const drawn = { opened: 0, run: /** @type {Session | null} */ (null), status: "" };
   let lastPanels = 0;
 
+  // the page's views are tiles a person arranges (dock.js); each view's element is index.html's and is in the document
+  // wherever the dock puts it, so what is looked up by id below does not depend on the arrangement
+  const dock = createHostDock({ $, name: () => core.loaded?.composed?.name ?? null });
   const editorPanel = createEditorPanel({ box: () => $("code"), core });
-  const diagnostics = () => drawDiagnostics($, core.diagnostics());
+  const diagnostics = () => { drawDiagnostics($, core.diagnostics()); dock.refresh(); };
   /** An input the run refused (a param edit outside its declaration: N008), listed with the others; the editors go back to the run's values. @param {Array<{ code: string, message: string }>} ds */
   const refused = (ds) => { if (!ds.length) return; core.refused(ds); if (core.run) refreshParams(core.run); };
   addEventListener("error", (e) => core.problem(`${e.message} (${e.filename}:${e.lineno})`));
@@ -94,6 +98,7 @@ export function start({ importModule, search = location.search, claude }) {
     Object.assign(drawn, { opened: core.opened, run: core.run, status });
     if (another) {
       $("code-name").textContent = loaded.sourceName || "no workbench file";
+      dock.refresh();
       editorPanel.build();
       fillPresets(loaded);
       fillTests(loaded);
@@ -344,7 +349,8 @@ export function start({ importModule, search = location.search, claude }) {
     if (!response.ok) throw new Error(`the workbench guide did not load (${response.status})`);
     return response.text();
   };
-  mountAsk({ claude, parent: document.body, core, env, readme: guide });
+  // the view's element is made once and the dock moves it: closing the view leaves a request running
+  mountAsk({ claude, parent: $("view-ask"), core, env, readme: guide }).then((panel) => { if (panel) dock.addView(askView($)); });
 
   // ---- the URL ----
   (async () => {
