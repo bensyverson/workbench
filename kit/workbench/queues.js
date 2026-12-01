@@ -87,7 +87,8 @@ export function catchUpOf(v) {
 
 /**
  * Every reliable Event wire whose queue can hold more records at a consumer's step than the consumer takes. Parts
- * with no runtime, or whose clock does not read, are not sized (the scheduler reports a bad clock itself).
+ * with no runtime, or whose clock does not read, are not sized (a bad clock is the check's S128 and the scheduler's
+ * N006).
  * @param {Array<{ name: string, dialect: string, record: Record<string, any> }>} parts  each part's name, Dialect name and built record
  * @param {Array<{ from: { part: string, name: string, max?: string }, to: { part: string, name: string, max?: string }, delivery?: unknown }>} wires
  *   `max` is the port a runtime declares the per-step max under, when it is not `name`: a family member's family

@@ -99,6 +99,8 @@ It is `.edge`, not `.frame`: every builder has `.frame` already, for its handles
 
 `.clock("display")` (the default) steps the run on display frames. **`.clock("none")`** is a workbench with nothing to animate: the run makes one instant at 0, at which every part steps once (so a value output reaches its consumer), and then steps only when an input arrives. A part that must tick beside it is S123. `"audio"` is designed and not built (S122).
 
+A part's runtime says when it steps (`clock(record)`, [API.md](../API.md), "A runtime"). One that cannot be read for the record the part built is S128, at the part's `.part`, under either source.
+
 ## The page
 
 `page` is not a part and is not handed to `.part`. `page.out.<control>` names a Control that a part's package declares in its UI, and may be written only as a wire's first argument.
@@ -190,7 +192,7 @@ It serves a label over a chart (the label has no marked element, so the chart's 
 | [frames.js](frames.js), [edges.js](edges.js), [replan.js](replan.js) | the frame graph |
 | [wire-check.js](wire-check.js), [wires.js](wires.js), [param-wires.js](param-wires.js) | one wire |
 | [cover.js](cover.js), [members.js](members.js) | `.wireEach` and `.leave` |
-| [whole.js](whole.js), [queues.js](queues.js), [clock.js](clock.js) | required inputs, loops, queues, the clock |
+| [whole.js](whole.js), [queues.js](queues.js), [clock.js](clock.js) | required inputs, loops, queues, the clocks |
 | [page.js](page.js), [view-controls.js](view-controls.js), [place.js](place.js), [stack.js](stack.js) | the page's Controls, what a view may play, the tree, a stack's placement |
 
 - **A broken part stops the workbench's checks** (kit/define): fix the parts' own diagnostics first, and the wires are judged then.
@@ -213,6 +215,7 @@ It serves a label over a chart (the label has no marked element, so the chart's 
 | S119, S120, S121 | one shared Control declared two ways; warnings: a Control nothing wires, one key bound twice |
 | S122, S123 | `.clock("audio")`; `.clock("none")` beside a part that must tick |
 | S124 to S127 | wired and left; `.leave` of no `to` member; warnings: a member uncovered, `.wireEach` of nothing |
+| S128 | a part's `clock(record)` cannot be read: it throws, is no tick, frame or demand clock, or its tick is no simple fraction |
 | S201 to S208 | seams that do not fit (S206 a warning) |
 | S251 to S257 | frames with no path, two paths that disagree, an edge that cannot be made |
 | S301 | a handle read as a value (kit/define's) |

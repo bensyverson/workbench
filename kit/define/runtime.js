@@ -115,7 +115,7 @@ export function clockOf(runtime, record) {
   /** @type {unknown} */
   let c;
   try { c = runtime.clock(record); } catch (e) { return { ok: false, error: `clock(record) threw: ${/** @type {Error} */ (e)?.message ?? String(e)}` }; }
-  const want = "clock(record) returns { tick: seconds } (a positive number), { frame: true } or { demand: true}";
+  const want = "clock(record) returns { tick: seconds } (a positive number), { frame: true } or { demand: true }";
   if (!isPlainObject(c)) return { ok: false, error: `${want}, not ${describe(c)}` };
   const keys = Object.keys(c);
   if (keys.length !== 1) return { ok: false, error: `${want}, not an object with ${keys.length ? keys.join(", ") : "no keys"}` };
@@ -126,5 +126,5 @@ export function clockOf(runtime, record) {
     if (period) return { ok: true, clock: { kind: "tick", period } };
     return { ok: false, error: `clock(record) gave tick ${c.tick}, which is no simple fraction of a second (a denominator up to a million); tick instants are exact rationals` };
   }
-  return { ok: false, error: `${want}, not ${describe(c)}` };
+  return { ok: false, error: `${want}, not { ${keys[0]}: ${describe(c[keys[0]])} }` };
 }

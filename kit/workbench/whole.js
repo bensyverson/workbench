@@ -1,9 +1,10 @@
 // What is checked of the wires together: the required inputs (S113), the Controls nothing plays (S120), the loops
 // (S115, S117), and, from the parts' runtimes, the param wires that rebuild at a rate (S118), each reliable Event
-// wire's queue (S116) and a part that must tick under `.clock("none")` (S123).
+// wire's queue (S116), a part that must tick under `.clock("none")` (S123) and a clock that cannot be read (S128).
 
 import { undelayedLoops } from "./wires.js";
 import { paramLoops, rateOf } from "./param-wires.js";
+import { clockOf } from "../define/runtime.js";
 import { queueProblems } from "./queues.js";
 import { CLOCKS } from "./clock.js";
 import { PAGE, pageRuntimeFor } from "./page.js";
@@ -69,6 +70,11 @@ export function loops(parts, wires, report) {
  * @param {Report} report
  */
 export function timing(parts, wires, controls, still, report) {
+  // no run can be made of such a record (kit/run reads each clock the same way), and the checks below skip the part
+  for (const p of parts.values()) {
+    const c = p.runtime ? clockOf(p.runtime, p.record) : null;
+    if (c && !c.ok) report.error(p.at, "S128", `part '${p.name}' (${p.dialectName}): ${c.error}; no run of this workbench can be made`, `if the clock reads a value that '${p.name}' states (a param, $.<name>, or an argument), give it one that makes a clock; otherwise fix the ${p.dialectName} runtime so clock(record) returns { tick: <seconds> }, { frame: true } or { demand: true } for every record that builds`, { to: partSide(p) });
+  }
   // a param wire from a part that steps at a rate can change at every step, and each change rebuilds
   for (const w of wires.filter((x) => x.ok && x.into === "param" && !x.from.part.ports.out[x.from.name].declared)) {
     const from = w.from.part;

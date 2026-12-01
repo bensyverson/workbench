@@ -23,6 +23,7 @@ export const WORKBENCH_CODES = Object.freeze({
   S125: ".leave of something that is not a member of a `to` family (a port, a member of an `each` family)",
   S126: "A warning: a member of a `to` family that no .wire starts from, no .wireEach covers and no .leave names, so what its Program says is sent is neither delivered nor left (names the three lines that would cover it)",
   S127: "A warning: .wireEach of a family with no member, which wires nothing",
+  S128: "A part whose runtime's clock(record) cannot be read for the record it built: it throws, returns something other than { tick: seconds }, { frame: true } or { demand: true }, or gives a tick that is no simple fraction of a second. No run of the workbench could be made of it",
   S201: "Seam kinds differ: an Event into a value input, a record into a scalar, a rate into a non-rate",
   S202: "A record field the consumer takes and the producer lacks, or one of another kind (names the field, both sides); a field the producer has and the consumer does not take is dropped on the wire, not an error",
   S203: "An enum the consumer does not accept",

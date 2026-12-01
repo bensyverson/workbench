@@ -64,7 +64,7 @@ A name the entry lacks is not the part's; `null` is declared and not playable he
 | `display` (no `.clock` call) | a display's frames move T; headless, `runUntil` moves it | any clock: tick, frame or demand |
 | `none` | nothing moves T but an input: one instant at 0, then one per input | every part steps on demand; a tick or frame part is S123, and N016 in kit/run for a record built without the runtimes |
 
-S116, S118 and S123 need the parts' runtimes. A package without one builds, and kit/run refuses what it cannot run.
+S116, S118, S123 and S128 need the parts' runtimes. A package without one builds, and kit/run refuses what it cannot run. A part whose `clock(record)` cannot be read is S128, and kit/run's N006 for a record built without that runtime.
 
 ## Queue bounds
 

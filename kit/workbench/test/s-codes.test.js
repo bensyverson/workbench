@@ -256,6 +256,52 @@ test("a still workbench under .clock(\"none\") builds", () => {
   assert.equal(composedOf(w.build()).composed.clock, "none");
 });
 
+// a tide gauge and its ledger: the gauge's clock reads how often its Program says to sample
+const station = (/** @type {(record: any) => unknown} */ clock) => {
+  const G = tiny("gauge", { out: { reading: event("{ n: f64 }") } }, {}), L = tiny("ledger", { in: { entry: event("{ n: f64 }") } }, {});
+  runtimeOf(G, { out: { reading: 1 } }, clock);
+  runtimeOf(L, { in: { entry: 64 } });
+  const everyOf = (/** @type {number} */ every) => G("harbor").param("every", { value: every });
+  return { G, L, everyOf };
+};
+const sampled = (/** @type {any} */ record) => ({ tick: record.params.every.value });
+
+test("S128 at the .part of a part whose clock cannot be read, with what the runtime gave and how to fix it", () => {
+  const { L, everyOf } = station(sampled);
+  const harbor = everyOf(0), book = L("book");
+  const start = workbench("tides").part(book);
+  const line = here(); const w = start.part(harbor).wire(harbor.out.reading, book.in.entry).show(book);
+  const d = one(check(w), "S128", line, /part 'harbor' \(gauge\)/, /\{ tick: 0 \}/, /\{ demand: true \}/, /\$\.<name>|param/, /gauge runtime/);
+  assert.equal(d.severity, "error");
+  assert.deepEqual([d.to.part, d.to.dialect], ["harbor", "gauge"]);
+  assert.throws(() => composedOf(w.build()), "no run is offered a record it would refuse");
+});
+
+test("S128 says each way a clock fails to read: a throw, no object, and a tick that is no simple fraction", () => {
+  const cases = [
+    [() => { throw new Error("no such tide table"); }, /threw: no such tide table/],
+    [() => undefined, /not nothing/],
+    [() => ({ tick: Math.PI * 1e-9 }), /no simple fraction/],
+    [() => ({ frame: true, demand: true }), /frame, demand/],
+  ];
+  for (const [clock, says] of cases) {
+    const { everyOf } = station(clock);
+    const harbor = everyOf(1);
+    const line = here(); const w = workbench("tides").part(harbor).show(harbor);
+    one(check(w), "S128", line, says);
+  }
+});
+
+test("a clock that reads builds, whatever it reads: a tick, a frame or a demand clock", () => {
+  for (const clock of [sampled, () => ({ frame: true }), () => ({ demand: true })]) {
+    const { L, everyOf } = station(clock);
+    const harbor = everyOf(0.5), book = L("book");
+    const w = workbench("tides").part(harbor).part(book).wire(harbor.out.reading, book.in.entry).show(book);
+    assert.deepEqual(errors(check(w)), []);
+    assert.equal(composedOf(w.build()).composed.parts.length, 2);
+  }
+});
+
 // ---- port families ----
 
 const rig = () => {
