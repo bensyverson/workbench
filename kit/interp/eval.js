@@ -3,7 +3,8 @@
 
 import { applyOp, fit, COMPONENTS } from "./values.js";
 import { callIntrinsic, callHost, callHelper, callMethod } from "./calls.js";
-import { report, cells, trap } from "./frame.js";
+import { report, cells, trap, chargeSteps } from "./frame.js";
+import { codeUnits, rangeFits, unitsToString, compareCharge, COMPARE_OPS } from "../ir/text.js";
 
 /** @import { Expr } from "../ir/ir.js" */
 /** @import { Frame } from "./frame.js" */
@@ -30,6 +31,27 @@ export function evalExpr(f, e, path) {
  */
 export function evalAll(f, es, path) {
   return es.map((x, i) => evalExpr(f, x, `${path}[${i}]`));
+}
+
+/**
+ * The CPU tier's text operators. Both count the cells they make before making them (one per code unit), so a budget
+ * trap comes before any allocation; `fromcodes` checks its range first and traps `index` outside it.
+ * @param {Frame} f
+ * @param {Extract<Expr, { k: "op" }>} e
+ * @param {string} path
+ * @returns {Value}
+ */
+function textOp(f, e, path) {
+  const args = evalAll(f, e.args, `${path}.args`);
+  if (e.op === "codes") {
+    const s = /** @type {string} */ (args[0]);
+    cells(f.m, s.length, e.span, f.kernel);
+    return codeUnits(s);
+  }
+  const [xs, a, b] = /** @type {[number[], number, number | undefined]} */ (args);
+  if (!rangeFits(xs, a, b)) throw trap("index", e.span, f.kernel);
+  cells(f.m, (b ?? xs.length) - a, e.span, f.kernel);
+  return unitsToString(xs, a, b);
 }
 
 /**
@@ -61,7 +83,10 @@ function compute(f, e, path) {
         if (e.op === "and" ? !left : !!left) return left;
         return evalExpr(f, r, `${path}.args[1]`);
       }
-      return applyOp(e.op, evalAll(f, e.args, `${path}.args`));
+      if (e.op === "codes" || e.op === "fromcodes") return textOp(f, e, path);
+      const args = evalAll(f, e.args, `${path}.args`);
+      if (f.kernel.tier === "cpu" && COMPARE_OPS.has(e.op) && e.args[0].t === "str" && e.args[1].t === "str") chargeSteps(f.m, compareCharge(/** @type {string} */ (args[0]), /** @type {string} */ (args[1])), e.span, f.kernel);
+      return applyOp(e.op, args);
     }
     case "cond": return evalExpr(f, e.test, `${path}.test`) ? evalExpr(f, e.then, `${path}.then`) : evalExpr(f, e.else, `${path}.else`);
     case "call": {

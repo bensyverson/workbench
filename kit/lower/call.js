@@ -5,10 +5,11 @@ import { assignable, showType, unify, substitute } from "../ir/types.js";
 import { didYouMean } from "./codes.js";
 import { query } from "./query.js";
 import { expr, check, mismatch, bad, seq, resolveOn, spanOf, computed } from "./expr.js";
-import { HELPER_OWNER } from "./codes.js";
+import { HELPER_OWNER, FROM_CODES, UTF16_CODES } from "./codes.js";
 import { numericCall, settle, asScalar, scalarOf, numericBinding, own } from "./numeric.js";
 import { addNeed, calleeNeeds, benchNote } from "./needs.js";
 import { popCall, pushAsValue, isPush } from "./cpu.js";
+import { isTextReceiver, codesCall, fromCodesCall } from "./text.js";
 
 /** @import * as AST from "../parse/ast.js" */
 /** @import { Type, Expr, Effect } from "../ir/ir.js" */
@@ -33,6 +34,7 @@ export function call(L, node) {
     if (!L.lookup(callee.name) && !own(L.sigs.helpers, callee.name)) {
       const made = numericCall(L, node, callee.name, args);
       if (made) { noCallbacks(); return made; }
+      if (callee.name === FROM_CODES && !own(L.environment.globals, callee.name)) { noCallbacks(); return fromCodesCall(L, node); }
     }
     const f = expr(L, callee);
     const o = typeof f.t === "object" && "obj" in f.t ? L.environment.objects[f.t.obj] : undefined;
@@ -51,6 +53,7 @@ export function call(L, node) {
   const recv = expr(L, callee.object);
   if (callee.computed) { computed(L, recv, callee); return bad(node); }
   const name = /** @type {AST.Identifier} */ (callee.property).name;
+  if (name === UTF16_CODES && isTextReceiver(recv.t)) return codesCall(L, node, recv);
   if (typeof recv.t === "object" && "list" in recv.t && /** @type {string[]} */ (L.environment.queries).includes(name)) return query(L, node, recv, /** @type {import("./environment.js").QueryName} */ (name));
   noCallbacks();
   const r = resolveOn(L, recv, name, callee);

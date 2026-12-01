@@ -28,10 +28,12 @@ test("a CPU kernel that uses a loop or the heap it does not record is V013", () 
   assert.ok(verify(heap, { tier: "cpu" }).some((d) => d.code === "V013" && /heap/.test(d.message)));
 });
 
-test("a need the tier does not have yet (text, fnref) is V013 in the CPU profile too", () => {
+test("a need the tier does not have yet (fnref) is V013 in the CPU profile too; text is built (verify-text.test.js)", () => {
   const k = kernelOf("(items, width, tol) => [width]");
-  k.needs = [{ need: "text", span: k.span }];
+  k.needs = [{ need: "fnref", span: k.span }];
   assert.ok(vcodes(k, { tier: "cpu" }).includes("V013"));
+  k.needs = [{ need: "text", span: k.span }];
+  assert.ok(!vcodes(k, { tier: "cpu" }).includes("V013"));
 });
 
 test("growable list types: shown, joined and assigned by the draft's rules", () => {

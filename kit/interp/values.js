@@ -111,6 +111,7 @@ export function applyOp(op, args) {
     case "f32": arity(1); return Math.fround(/** @type {number} */ (a));
     case "f64": arity(1); return a;
     case "and": case "or": throw new Error(`${op} is lazy: the evaluator must handle it`);
+    case "codes": case "fromcodes": throw new Error(`${op} counts cells and traps: the evaluator must handle it`);
   }
   throw new Error(`no such operator '${op}'`);
 }

@@ -135,6 +135,10 @@ function narrow(cx, e) {
 function operator(cx, e) {
   const { span } = e;
   if (e.op === "f32") return narrow(cx, e);
+  if (e.op === "codes" || e.op === "fromcodes") {
+    cx.report("R002", `it reads text (${e.op === "codes" ? "utf16Codes" : "fromUtf16Codes"}), which is CPU-tier only and has no form in the LIR`, span);
+    return null;
+  }
   if (isF64(e.t) || e.args.some((a) => isF64(a.t))) {
     cx.report("R001", `it computes in f64 (${e.op}), so its meaning depends on f64 precision, and GLSL ES 3.00 has no f64; compute in f32`, span);
     return null;

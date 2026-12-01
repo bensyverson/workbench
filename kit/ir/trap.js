@@ -21,7 +21,7 @@ export function trapError(kind, span, kernel, line, limit) {
   const what = kind === "steps" ? `the step budget (${limit}) ran out`
     : kind === "depth" ? `calls nested past the depth budget (${limit})`
       : kind === "cells" ? `the cell budget (${limit}) ran out`
-        : kind === "index" ? "an item store fell outside its list"
+        : kind === "index" ? "an item store or a fromUtf16Codes range fell outside its list"
           : `a list longer than its boundary's max (${limit}) crossed it`;
   const e = new Error(`${what} in ${kernel} at line ${line}`);
   /** @type {any} */ (e).trap = { kind, span: [span[0], span[1]], kernel, line };

@@ -195,7 +195,24 @@ export const OPS = /** @type {Record<Op, OpRule>} */ ({
     if (!args.every((a) => num(a) || str(a)) || !args.some((a) => a !== "unknown" && str(a))) return "takes a string and a string or number";
     return t === "str" ? null : "gives str";
   },
+  codes: (args, t) => {
+    if (args.length !== 1) return `takes 1 operand, not ${args.length}`;
+    if (!str(args[0])) return "takes a str";
+    return typeof t === "object" && "list" in t && t.grow === true && t.mut !== true && scalarOrUnknown(t.list) ? null : "gives a read-only growable list of numbers";
+  },
+  fromcodes: (args, t) => {
+    if (args.length !== 2 && args.length !== 3) return `takes 2 or 3 operands, not ${args.length}`;
+    const [xs, ...bounds] = args;
+    if (xs !== "unknown" && !(typeof xs === "object" && "list" in xs && scalarOrUnknown(xs.list))) return "takes a list of numbers, a start and an optional end";
+    if (!bounds.every(scalarOrUnknown)) return "takes a list of numbers, then numbers for its start and optional end";
+    return t === "str" ? null : "gives str";
+  },
 });
+
+/** An f32 or f64, or `unknown` in a partial kernel: a number of either type, never a vector, nominal scalar or string. @param {Type} t */
+function scalarOrUnknown(t) {
+  return t === "f64" || t === "f32" || t === "unknown";
+}
 
 /** @type {OpRule} */
 function compare(args, t) {

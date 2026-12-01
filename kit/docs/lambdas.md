@@ -27,18 +27,19 @@ The subset is wider than many specs want, and no option narrows it. A local or p
 
 ## What a string can do
 
-A string is a value to pass, compare and return, not a sequence to read. Checked with `node <kit>/scripts/wb/wb.js check` on one-slot packages (a `str` parameter, 2026-12-01), the same in a Bench slot and in a CPU-tier slot (`tier: "cpu"`):
+A string is a value to pass, compare and return. To read its characters you copy them out as numbers, which only a slot that declares `tier: "cpu"` can do; in a Bench slot a read is `L012` (a Bench lambda may still pass, compare, concatenate and return strings).
 
 | Written | Result |
 |---|---|
-| a string literal; `s === 'ab'`, `s !== 'ab'`; `s < 'b'`; `s + 'x'`; a `str` in a list literal, or a ternary's result | accepted (check only: nothing was run) |
-| `s.length`, `s.charCodeAt(0)` (any string method) | `L002`: `str` has no member |
-| `s[0]`, `s[i]` | `L009`: a dynamic property name cannot be checked |
+| a string literal; `<s> === <t>`, `<s> !== <t>`; `<s> < <t>`; `<s> + <t>`; a `str` in a list literal, or a ternary's result | accepted in both tiers |
+| `<s>.utf16Codes()` | CPU tier only: `<s>`'s UTF-16 code units as a read-only list of the Dialect's numbers (`f64` unless it declares `f32`), one item per unit; a character above U+FFFF is two items. Costs one cell per unit |
+| `fromUtf16Codes(<xs>, <a>, <b>)` | CPU tier only: the string of `<xs>[<a>]` up to but not including `<xs>[<b>]`. `<xs>` is any list of the Dialect's numbers; `<b>` may be left out (to the end). Each item is taken as JavaScript's `String.fromCharCode` takes it, to an unsigned 16-bit integer (`65 + 65536` is `65`; `-1` is `65535`; `NaN` is `0`), so it never fails. A range that is not `0 <= <a> <= <b> <= <xs>.length` is a trap, kind `index`. Costs one cell per unit made. Written with no declaration, like `Math`; a Dialect's own function of that name wins |
+| `<s>.length`, `<s>.charCodeAt(<i>)`, `<s>.slice(…)`, any other string method | `L002`: `str` has no member. Copy the codes and read the list: `<codes>.length`, `<codes>[<i>]` |
+| `<s>[<i>]` | `L009`: a dynamic property name cannot be checked |
 
-So a lambda cannot count or read a string's characters, in either tier: a parser over text needs the runtime (plain JavaScript in `defineRuntime`, which reads strings freely) to turn the text into a list of numbers first.
+The codes list is read-only, so it cannot be pushed to (`L020`); copy it first (`[...<codes>]`) to change it. A counted loop `for (let i = 0; i < <codes>.length; i++)` reads `<codes>[i]` with no check, as for any list; any other read of it is possibly empty and needs `?? <default>`. A comparison (`<`, `<=`, `>`, `>=`, `===`, `!==`) of two plain strings costs one extra step per 256 units of the shorter (an enum or a literal as one side costs none), so scanning strings of thousands of units by comparison is metered like any loop. A lone surrogate is a legal value. `===` compares by code unit and does not normalize; `<` orders by code unit, which is not code-point order for characters above U+FFFF. A text file's first unit may be U+FEFF (the decoder keeps a byte-order mark): skip it.
 
-A list that grows is the other half of such code. `const xs = []; xs.push(…)` is `L012` in a Bench slot (an empty array literal has no item type, and a list filled at run time is the CPU tier's) and is accepted in a CPU-tier slot, as is a `while` loop (`S101` in Bench). A literal list (`[1, 2]`) and its `length` are fine in both.
-
+A list that grows is the other half of such code. `const <xs> = []; <xs>.push(<v>)` is `L012` in a Bench slot (an empty array literal has no item type, and a list filled at run time is the CPU tier's) and is accepted in a CPU-tier slot, as is a `while` loop (`S101` in Bench). A literal list (`[1, 2]`) and its `length` are fine in both. **A list of lists, or a list that holds a list, is typed by what is pushed first:** an arena's list (the nodes of a tree held as one list of records, children as indexes) must be typed by a first push of a non-empty value, either a record whose list field has an item (`<g>.push({ kids: [<first item>] })`) or a typed growable list; `<g>.push([])` as the first push is `L003`, because the inner list would take its type from the outer one and the outer from it. Push an empty list only once the outer list has its item type. A first push of a string literal types the list `str` (so a later push of any other string joins).
 ## Top-level helpers and constants
 
 A Program file may declare, at the top level:

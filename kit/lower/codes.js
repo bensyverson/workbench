@@ -30,6 +30,12 @@ export const LOWER_CODES = Object.freeze({
 /** The owner of a program's top-level helpers in a signature key, as `Mole` is of a method: `$.name`. */
 export const HELPER_OWNER = "$";
 
+/** The one free name the language owns for text (string stage A); a Dialect's own global of the same name wins. */
+export const FROM_CODES = "fromUtf16Codes";
+
+/** The member every string has (string stage A). */
+export const UTF16_CODES = "utf16Codes";
+
 /**
  * " Did you mean 'x'?" for the closest of `names` to `name`, or "".
  * @param {string} name

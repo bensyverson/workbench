@@ -151,12 +151,17 @@ export type Expr =
  * for null or undefined: what `x != null` means, so 0, "" and a date at the epoch are
  * present. `truthy` is JavaScript truthiness, for a value tested as a condition (an
  * optional number, bool or string included): 0, NaN, "" and false are false there.
+ * `codes` and `fromcodes` are the CPU tier's text (the `text` need): `codes` takes a string and gives its UTF-16 code
+ * units as a read-only growable list of numbers (one cell per unit); `fromcodes` takes a list of numbers, a start and an
+ * optional end (two or three operands) and gives the string of those items, each taken as `String.fromCharCode` takes
+ * it, trapping `index` when the range is not `0 <= a <= b <= length`.
  */
 export type Op =
   | "add" | "sub" | "mul" | "div" | "rem" | "pow" | "neg" | "pos"
   | "band" | "bor" | "bxor" | "bnot" | "shl" | "shr" | "ushr"
   | "eq" | "ne" | "lt" | "le" | "gt" | "ge"
   | "not" | "and" | "or" | "truthy" | "present" | "concat"
+  | "codes" | "fromcodes"
   | "f32" | "f64";
 
 interface StmtBase { span: Span; effects: Effect[] }
@@ -236,7 +241,7 @@ export interface Need {
   via?: string;
 }
 
-/** What stopped a CPU-tier call: a budget ran out (`steps`, `depth`, `cells`), an item store fell outside its list (`index`), or a growable list was longer than the boundary it crossed (`capacity`). */
+/** What stopped a CPU-tier call: a budget ran out (`steps`, `depth`, `cells`), an item store or a `fromUtf16Codes` range fell outside its list (`index`), or a growable list was longer than the boundary it crossed (`capacity`). */
 export type TrapKind = "steps" | "depth" | "cells" | "index" | "capacity";
 
 /**

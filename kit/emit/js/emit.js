@@ -4,7 +4,7 @@
 
 import { LineTable } from "../../parse/lexer.js";
 import { isVec, isF32Vec, isWide, COMPONENTS, round, vectorOp, intrinsicCall, collidingNames, id } from "./wide.js";
-import { BUDGET_PRELUDE } from "./budget.js";
+import { BUDGET_PRELUDE, TEXT_PRELUDE, CMP_CODES } from "./budget.js";
 
 /** @import { Kernel, Stmt, Expr, Op, Span } from "../../ir/ir.js" */
 /** @import { Position } from "../../parse/ast.js" */
@@ -269,6 +269,11 @@ function opSource(e, cx) {
   const [a, b] = args;
   if (e.op === "f32") return round(cx, "f32", top(e.args[0], cx));
   if (e.op === "f64") return a;
+  if (e.op === "codes" || e.op === "fromcodes") {
+    if (!cx.at) throw new Error(`${e.op} outside a CPU-tier Kernel`);
+    cx.prelude.add(TEXT_PRELUDE);
+    return e.op === "codes" ? `$codes(${a}, ${cx.at(e.span)})` : `$fromCodes(${a}, ${b}, ${args[2] ?? "void 0"}, ${cx.at(e.span)})`;
+  }
   if ([e.t, ...e.args.map((x) => x.t)].some(isWide)) {
     if (e.args.some((x) => isVec(x.t))) {
       const v = vectorOp(cx, e.op, args);
@@ -278,6 +283,8 @@ function opSource(e, cx) {
     // Math.pow, because `**` on a constant may be folded by an engine differently from the call the interpreter makes.
     if (e.op === "pow" && args.length === 2) return `Math.pow(${a}, ${b})`;
   }
+  // Two plain strings compared in the CPU tier cost a step per 256 units of the shorter (kit/ir's compareCharge).
+  if (cx.at && e.op in CMP_CODES && e.args.length === 2 && e.args[0].t === "str" && e.args[1].t === "str") return `$cmp(${a}, ${b}, ${CMP_CODES[e.op]}, ${cx.at(e.span)})`;
   const bin = BINARY[e.op];
   // `-2 ** 2` is a SyntaxError: a negative literal on the left of `**` needs its own parentheses.
   if (e.op === "pow" && bin && e.args.length === 2) return `(${a.startsWith("-") ? `(${a})` : a} ${bin} ${b})`;

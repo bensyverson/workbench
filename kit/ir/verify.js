@@ -25,7 +25,7 @@ export const VERIFY_CODES = Object.freeze({
   V010: "A break or continue outside a loop",
   V011: "A node without a span inside the kernel's source",
   V012: "A kernel whose JSON form does not read back the same",
-  V013: "A kernel that records a need the verifier's tier does not allow (the Bench tier allows none; the CPU tier loop, recursion and heap), a CPU-tier node or growable list type in the Bench profile, or a CPU-profile kernel that uses a loop or the heap it does not record",
+  V013: "A kernel that records a need the verifier's tier does not allow (the Bench tier allows none; the CPU tier loop, recursion, heap and text), a CPU-tier node or growable list type in the Bench profile, or a CPU-profile kernel that uses a loop or the heap it does not record",
 });
 
 /** @typedef {keyof typeof VERIFY_CODES} VerifyCode */
@@ -85,8 +85,8 @@ function roundTrip(kernel, out) {
 /** Kinds of local that a `set` or `push` may change. */
 const MUTABLE = new Set(["let", "temp"]);
 
-/** The needs the CPU tier's stage 1 has (text and fnref are later stages). */
-const CPU_NEEDS = new Set(["loop", "recursion", "heap"]);
+/** The needs the CPU tier has built (fnref is a later stage). */
+const CPU_NEEDS = new Set(["loop", "recursion", "heap", "text"]);
 
 class Checker {
   /**
@@ -151,7 +151,7 @@ class Checker {
 
   /**
    * A CPU-only feature the body uses: V013 in the Bench profile, recorded for the needs check in the CPU profile.
-   * @param {"loop" | "heap"} need @param {string} what @param {string} path @param {unknown} span
+   * @param {"loop" | "heap" | "text"} need @param {string} what @param {string} path @param {unknown} span
    */
   use(need, what, path, span) {
     if (!this.cpu) { this.report(need === "loop" ? "V009" : "V013", `${what} needs the CPU tier.`, path, span); return; }
@@ -369,7 +369,8 @@ const EXPR = /** @type {{ [K in Expr["k"]]: (x: { c: Checker, e: Extract<Expr, {
     // A writable place is state, and reading state is a recorded effect.
     if (e.place.store || e.place.total) does.push(/** @type {Effect} */ (`read ${e.place.owner}.${e.place.name}`));
   },
-  op: ({ e, sub, bad }) => {
+  op: ({ c, e, sub, bad, path }) => {
+    if (e.op === "codes" || e.op === "fromcodes") c.use("text", `Reading text with ${e.op === "codes" ? "utf16Codes" : "fromUtf16Codes"}`, path, e.span);
     e.args.forEach((a, i) => sub(a, `args[${i}]`));
     const rule = OPS[/** @type {Op} */ (e.op)];
     if (!rule) { bad(`'${e.op}' is not an operator.`); return; }

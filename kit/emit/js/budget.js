@@ -8,6 +8,7 @@
 // so the counters are never shared by two calls.
 
 import { TRAP_SOURCE, DEFAULT_BUDGET } from "../../ir/trap.js";
+import { TEXT_SOURCE, COMPARE_CHARGE_SOURCE } from "../../ir/text.js";
 
 /** The registered symbol's key. */
 const KEY = "workbench.kit.cpuBudget";
@@ -51,6 +52,22 @@ export function usage() {
   return { steps: st.s, cells: st.c };
 }
 
+/**
+ * What a Kernel that reads text adds to the budget prelude (the `text` need): kit/ir's own text functions, in a scope of
+ * their own so no Kernel name can shadow them, and the two operators with the interpreter's order of checks (the range,
+ * then the cells, then the work).
+ */
+export const TEXT_PRELUDE = `const $text = (() => {
+${TEXT_SOURCE}
+return { codeUnits, rangeFits, unitsToString };
+})();
+function $codes(s, k, sp, e, line) { $cells(s.length, k, sp, e, line); return $text.codeUnits(s); }
+function $fromCodes(xs, a, b, k, sp, e, line) {
+  if (!$text.rangeFits(xs, a, b)) throw $trapError("index", [sp, e], k, line);
+  $cells((b === undefined ? xs.length : b) - a, k, sp, e, line);
+  return $text.unitsToString(xs, a, b);
+}`;
+
 /** The prelude every CPU-tier Kernel's emitted source needs: the counters and the trap. */
 export const BUDGET_PRELUDE = `const $B = (globalThis[Symbol.for(${JSON.stringify(KEY)})] ??= { s: 0, c: 0, d: 0, limits: ${JSON.stringify(DEFAULT_BUDGET)} });
 const $trapError = ${TRAP_SOURCE};
@@ -65,4 +82,13 @@ function $cells(n, k, s, e, line) { $B.c += n; if ($B.c > $B.limits.cells) throw
 function $arr(xs, k, s, e, line) { $cells(xs.length, k, s, e, line); return xs; }
 function $push(xs, v, k, s, e, line) { $cells(1, k, s, e, line); xs.push(v); }
 function $setItem(xs, i, v, k, s, e, line) { if (!(Number.isInteger(i) && i >= 0 && i < xs.length)) throw $trapError("index", [s, e], k, line); xs[i] = v; }
-function $cap(xs, max, k, s, e, line) { if (xs.length > max) throw $trapError("capacity", [s, e], k, line, max); return xs; }`;
+function $cap(xs, max, k, s, e, line) { if (xs.length > max) throw $trapError("capacity", [s, e], k, line, max); return xs; }
+const $compareCharge = ${COMPARE_CHARGE_SOURCE};
+function $cmp(a, b, o, k, s, e, line) {
+  const n = $compareCharge(a, b);
+  if (n > 0) { $B.s += n; if ($B.s > $B.limits.steps) throw $trapError("steps", [s, e], k, line, $B.limits.steps); }
+  switch (o) { case 0: return a === b; case 1: return a !== b; case 2: return a < b; case 3: return a <= b; case 4: return a > b; default: return a >= b; }
+}`;
+
+/** The operator codes `$cmp` takes, by IR operator. */
+export const CMP_CODES = /** @type {Record<string, number>} */ ({ eq: 0, ne: 1, lt: 2, le: 3, gt: 4, ge: 5 });

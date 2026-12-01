@@ -85,6 +85,20 @@ export function step(m, span, kernel) {
 }
 
 /**
+ * Counts `n` extra steps (work a comparison of long strings does) against the budget: at `span` of `kernel`.
+ * @param {Machine} m
+ * @param {number} n
+ * @param {Span} span
+ * @param {Kernel} kernel
+ */
+export function chargeSteps(m, n, span, kernel) {
+  if (n === 0) return;
+  const limit = m.env.maxSteps ?? DEFAULT_MAX_STEPS;
+  m.steps += n;
+  if (m.steps > limit) throw trap("steps", span, kernel, limit);
+}
+
+/**
  * Counts `n` list items made against the cell budget, at `span` of `kernel`.
  * @param {Machine} m @param {number} n @param {Span} span @param {Kernel} kernel
  */

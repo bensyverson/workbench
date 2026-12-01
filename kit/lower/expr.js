@@ -4,7 +4,7 @@
 
 import { assignable, holdsLength, itemAt, join, namedScalar, showType, strictJoin, vectorOf, growable } from "../ir/types.js";
 import { addNeed, benchNote, pendingRead } from "./needs.js";
-import { didYouMean, HELPER_OWNER } from "./codes.js";
+import { didYouMean, HELPER_OWNER, FROM_CODES } from "./codes.js";
 import { call, reachable } from "./call.js";
 import { assign, update } from "./assign.js";
 import { scalarBinary, scalarTest, refuse as refuseScalar } from "./scalar.js";
@@ -231,7 +231,7 @@ export function identifier(L, node) {
     const t = key && L.narrowed.has(key) ? /** @type {{ opt: any }} */ (g).opt : g;
     return refuseHandle(L, node, g, "global") ? bad(node) : L.ex({ k: "global", name: node.name, t, span });
   }
-  if (isNumericName(L, node.name)) {
+  if (isNumericName(L, node.name) || node.name === FROM_CODES) {
     L.error("L003", node, `'${node.name}' is a function here.`, `Call it: ${node.name}(…).`);
     return bad(node);
   }

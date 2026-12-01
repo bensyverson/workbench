@@ -15,6 +15,7 @@ import { GRAMMARS, REPLACED, overrideCall } from "./sites.js";
 import { lambdaSource, constSource, found, where } from "./shapes.js";
 import { recordOf, matchArgs, openKey, instanceName } from "./record.js";
 import { freeNames, paramNames } from "./free.js";
+import { FROM_CODES } from "../lower/codes.js";
 import { lowerRecord } from "./lower.js";
 import { unitOf, PLAIN } from "./scope.js";
 import { noteRoot, noteCall, noteConvention, misfit } from "./params.js";
@@ -831,7 +832,7 @@ class Program {
   checkFreeNames(record, options) {
     const d = this.g.dialect.def;
     /** @type {Set<string>} */
-    const allowed = new Set([...this.names.get(UNITS) ?? []]);
+    const allowed = new Set([...this.names.get(UNITS) ?? [], FROM_CODES]);
     try {
       for (const n of Object.keys(this.g.dialect.environment(record).globals)) allowed.add(n);
     } catch { /* a hook that cannot run on a refused record adds nothing */ }

@@ -7,6 +7,8 @@ import { spaceModel, helpersMay, programProblems, conventionProblems } from "./e
 import { resolveType, resolveMember, intrinsicSig, checkType } from "./types.js";
 import { isPlainObject, kindOf, struct } from "./tags.js";
 import { callSite } from "./site.js";
+import { parseLambda } from "../parse/index.js";
+import { freeNames } from "./free.js";
 import { checkStateValue, stateErrorMessage, validateState, extensibleOf, extendState } from "./state.js";
 import { dialectVector, dialectScalar } from "../ir/types.js";
 import { declareSeams, checkOutputs, noSeams } from "./ports.js";
@@ -53,14 +55,30 @@ export const isDialect = (v) => typeof v === "object" && v !== null && MADE.has(
 const ALL_EFFECTS = /** @type {EffectVerb[]} */ (["read", "input", "hud", "call", "write", "bump", "rng", "emit", "sfx", "toast", "spawn", "destroy", "end", "log"]);
 
 /**
- * The library units the sources name, then those they name, in declaration order.
+ * The names a source reads and does not bind itself, or null when it does not parse (then the caller scans its text).
+ * A unit's source is an arrow or, for a constant, an expression.
+ * @param {string} src
+ * @returns {Set<string> | null}
+ */
+function readNames(src) {
+  for (const text of [src, `() => (${src})`]) {
+    const r = parseLambda(text);
+    if (r.ok) return new Set(freeNames(r.ast).map((f) => f.name));
+  }
+  return null;
+}
+
+/**
+ * The library units the sources read, then those they read, in declaration order. A name a source binds itself (a
+ * parameter, a local) is not a read of the unit of that name; a source that does not parse is scanned by its text.
  * @param {UnitDecl[]} library @param {string[]} sources
  */
 function libraryFor(library, sources) {
-  const uses = (/** @type {string} */ src, /** @type {string} */ name) => new RegExp(`(?<![\\w.$])${name.replace(/\$/g, "\\$")}(?![\\w$])`).test(src);
+  const textUses = (/** @type {string} */ src, /** @type {string} */ name) => new RegExp(`(?<![\\w.$])${name.replace(/\$/g, "\\$")}(?![\\w$])`).test(src);
   const wanted = new Set();
   const grow = (/** @type {string} */ src) => {
-    for (const u of library) if (!wanted.has(u.name) && uses(src, u.name)) { wanted.add(u.name); grow(u.src); }
+    const free = readNames(src);
+    for (const u of library) if (!wanted.has(u.name) && (free ? free.has(u.name) : textUses(src, u.name))) { wanted.add(u.name); grow(u.src); }
   };
   for (const s of sources) grow(s);
   return library.filter((u) => wanted.has(u.name));
