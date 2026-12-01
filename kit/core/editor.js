@@ -101,23 +101,24 @@ export function createEditor(o) {
       history.commit(draft);
       return { ok: true, text: draft, changed: true };
     }),
-    /** The previous text, built and put in force. `from`: as apply's, the text the caller means to undo. @param {string} [from] @returns {Promise<Outcome>} */
-    undo: (from) => inTurn(async () => (from !== undefined && from !== history.text ? stale("the text changed since, so nothing is undone") : move(history.undo, history.redo))),
+    /** The previous text, built and put in force. `from` and `may`: as apply's, `from` the text the caller means to undo. @param {string} [from] @param {May} [may] @returns {Promise<Outcome>} */
+    undo: (from, may) => inTurn(async () => (from !== undefined && from !== history.text ? stale("the text changed since, so nothing is undone") : move(history.undo, history.redo, may))),
     /** The next text, built and put in force. @returns {Promise<Outcome>} */
     redo: () => inTurn(() => move(history.redo, history.undo)),
   };
 
   /**
    * Steps the history one way and builds the text there; a text that no longer builds steps back (H012).
-   * @param {() => string | null} go @param {() => string | null} back @returns {Promise<Outcome>}
+   * @param {() => string | null} go @param {() => string | null} back @param {May} [may] @returns {Promise<Outcome>}
    */
-  async function move(go, back) {
+  async function move(go, back, may) {
     const was = history.text;
     const text = go();
     if (text === null) return same(was);
-    const built = await o.rebuild(text);
+    const built = await o.rebuild(text, may);
     if (built.ok) return { ok: true, text, changed: true };
     back();
+    if (built.stale) return built;
     const why = built.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ");
     return { ok: false, diagnostics: [{ code: "H012", severity: "error", message: `that text no longer builds, so the history stays where it was: ${why}`, fix: "edit the text and Apply it" }] };
   }

@@ -147,3 +147,53 @@ test("a throw that cannot be read is still answered", async () => {
     assert.match(await t.run(code), /^Error: what was thrown cannot be read/, code);
   }
 });
+
+test("a request is not undone while another workbench is being opened", async () => {
+  const b = await held();
+  const t = toolOn(b);
+  await t.run(EDIT);
+  const left = b.core.text;
+  b.hold();
+  const opening = b.core.open();
+  const undoing = t.undoRequest();
+  await settle();
+  assert.equal(b.core.text, left);
+  await b.free();
+  await opening;
+  const undone = await undoing;
+  assert.equal(undone.ok, false);
+  assert.match(String(!undone.ok && undone.why), /being opened/);
+});
+
+test("an undo step whose workbench is replaced while it builds says so, not that it undid", async () => {
+  const b = await held();
+  const t = toolOn(b);
+  await t.run(EDIT);
+  b.hold();
+  const undoing = t.undoRequest();
+  await settle();
+  b.pass();
+  await b.core.open();
+  await b.free();
+  const undone = await undoing;
+  assert.equal(undone.ok, false);
+  assert.match(String(!undone.ok && undone.why), /another workbench/);
+});
+
+test("a stopped write queued behind another does not let a third run alongside the first", async () => {
+  const b = await held();
+  const t = toolOn(b);
+  b.hold();
+  const first = t.run(EDIT);
+  await settle();
+  const abort = new AbortController();
+  const second = t.run(EDIT2, { signal: abort.signal });
+  await settle();
+  abort.abort();
+  assert.match(await second, /^Error: the request was stopped/);
+  const third = t.run(EDIT2);
+  await settle(200);
+  await b.free();
+  assert.match(await first, /"ok":true/);
+  assert.match(await third, /"ok":true/);
+});

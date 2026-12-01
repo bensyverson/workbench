@@ -354,8 +354,8 @@ export function createCore(o) {
     /** The person's text, built and put in force: one undo step. `from` and `may`: editor.js's apply. @param {string} draft @param {string} [from] @param {() => boolean} [may] */
     apply: (draft, from, may) => edit((editor) => editor.apply(draft, from, may)),
     write,
-    /** editor.js's undo. @param {string} [from] */
-    undo: (from) => edit((editor) => editor.undo(from)),
+    /** editor.js's undo. @param {string} [from] @param {() => boolean} [may] */
+    undo: (from, may) => edit((editor) => editor.undo(from, may)),
     redo: () => edit((editor) => editor.redo()),
 
     /** The one list (diagnostics.js's slots). */
