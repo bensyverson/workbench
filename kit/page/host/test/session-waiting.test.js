@@ -95,3 +95,20 @@ test("a key held while the run pauses and let go there waits too", async () => {
   assert.equal(session.key({ type: "keydown", code: "ArrowRight" }), true);
   assert.equal(session.snapshot().waiting, true);
 });
+
+test("a held key the window's blur lets go while paused waits too, and the panels are told", async () => {
+  const f = frames();
+  let told = 0;
+  const session = createSession(await survey(), { requestFrame: f.requestFrame, onFrame: () => { told++; } });
+  session.page.unlock();
+  session.start();
+  f.tick(0);
+  assert.equal(session.key({ type: "keydown", code: "ArrowRight" }), true);
+  for (let i = 1; i <= 5; i++) f.tick(i * 16);
+  session.pause();
+  assert.equal(session.snapshot().waiting, false);
+  const before = told;
+  session.blur();
+  assert.equal(session.snapshot().waiting, true);
+  assert.ok(told > before);
+});

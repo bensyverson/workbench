@@ -611,6 +611,8 @@ export function createSession(loaded, options) {
       if (taken) sends++;
       return taken;
     },
+    /** The window lost focus: every held Control is let go. Counted as sent, so a paused run says the release waits. */
+    blur: () => { page.blur(); sends++; notify(); },
     why: () => page.why(),
 
     /**

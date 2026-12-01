@@ -301,7 +301,7 @@ export function start({ importModule, search = location.search, claude }) {
   addEventListener("keydown", onKey);
   addEventListener("keyup", onKey);
   // focus leaves the page: every held Control is let go, so nothing sticks down (requirement 13)
-  addEventListener("blur", () => { core.run?.page.blur(); });
+  addEventListener("blur", () => { core.run?.blur(); });
   // one gesture unlocks everything: focus, the hooks a Control needs (MIDI), and the run (requirement 13)
   $("lock").onclick = () => { const s = core.run; if (!s) return; s.page.unlock(); showLock(s); };
 
