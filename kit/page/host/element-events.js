@@ -241,6 +241,8 @@ export function createElementEvents(s) {
       }
       return [];
     },
+    /** Forgets the previews waiting, logging nothing: the run moved under them. */
+    drop() { waiting.clear(); },
     /** Builds what the previews left waiting: the session calls it once a frame. A failure is said once, with its own code (`refused`). */
     flush() {
       const all = [...waiting.values()];

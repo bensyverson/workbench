@@ -117,7 +117,7 @@ test("the stage hands a view its record Controls' fields, and tells it when the 
   globalThis.customElements = { get: () => true };
   const { createViewStage } = await import("../view-stage.js");
   const records = { move: { fields: ["id"], required: ["id"] } };
-  const session = { viewInstant: () => [], viewSnapshot: () => null, recordOf: () => ({}), partText: () => "", viewEvent: () => [], controlRecords: (part) => (part === "list" ? records : {}), drops: 0 };
+  const session = { viewInstant: () => [], viewSnapshot: () => null, recordOf: () => ({}), partText: () => "", viewEvent: () => [], controlRecords: (part) => (part === "list" ? records : {}), drops: 0, keepingLater: (fn) => fn() };
   const box = new FakeNode("div");
   const leaf = { kind: "view", part: "list", view: "list", label: "List", element: "wb-view", module: "view.js", render: "view.js" };
   const stage = createViewStage({ box, layout: leaf, session, moduleUrl: () => ({ url: "x" }), importModule: async () => ({ render: () => "<div/>" }), listed: () => {}, generated: () => null, live: () => true });
@@ -161,7 +161,7 @@ test("the stage drops only a view the kit draws from markup: a custom element's 
   globalThis.document = { createElement: (tag) => new FakeNode(tag), createTextNode: (text) => Object.assign(new FakeNode("#text"), { text }) };
   globalThis.customElements = { get: () => true };
   const { createViewStage } = await import("../view-stage.js");
-  const session = { viewInstant: () => [], viewSnapshot: () => null, recordOf: () => ({}), partText: () => "", viewEvent: () => [], controlRecords: () => ({}), drops: 0 };
+  const session = { viewInstant: () => [], viewSnapshot: () => null, recordOf: () => ({}), partText: () => "", viewEvent: () => [], controlRecords: () => ({}), drops: 0, keepingLater: (fn) => fn() };
   const box = new FakeNode("div");
   const leaf = { kind: "view", part: "list", view: "list", label: "List", element: "sample-rack", module: "rack.js" };
   const stage = createViewStage({ box, layout: leaf, session, moduleUrl: () => ({ url: "x" }), importModule: async () => ({}), listed: () => {}, generated: () => null, live: () => true });

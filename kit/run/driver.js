@@ -57,6 +57,12 @@ export function createDriver(run, o = {}) {
      */
     step() {
       sync();
+      // a later history holds its own frames: stepping plays them, and logs none until it ends
+      if (run.later) {
+        const played = run.step();
+        ideal = toNumber(run.T); mark = run.jumps;
+        if (played) return played;
+      }
       const next = run.nextInstant();
       if (run.framed) {
         let frame = add(run.lastFrame, NOMINAL_FRAME);
@@ -76,9 +82,24 @@ export function createDriver(run, o = {}) {
      */
     frame(wall) {
       if (paused || !(wall > 0)) return null;
-      if (!takesFrames(run.clock)) { run.advance(run.T); return null; }
+      if (!takesFrames(run.clock)) {
+        // T is no time there, so a later history is played at once
+        if (run.later) run.runUntil(run.later);
+        run.advance(run.T);
+        return null;
+      }
       sync();
       ideal += wall;
+      const end = run.later;
+      if (end) {
+        // a later history plays at the display's pace from its own frames, and no frame is logged until it ends
+        let to = roundMs(ideal);
+        const most = add(run.T, run.catchUp);
+        if (cmp(to, most) > 0) { to = most; ideal = toNumber(to); }
+        run.runUntil(cmp(to, end) < 0 ? to : end);
+        mark = run.jumps;
+        if (cmp(to, end) <= 0) return null;
+      }
       pendingWall += wall;
       let target = roundMs(ideal);
       const most = limit();

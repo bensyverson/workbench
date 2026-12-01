@@ -22,7 +22,7 @@ import { takesFrames } from "./clock.js";
  * @param {import("../workbench/clock.js").ClockSource} deps.clockSource
  * @param {import("./frames.js").FrameLog} deps.frameLog
  * @param {ReturnType<typeof import("./param-judge.js").createParamJudge>} deps.judge
- * @param {{ moved: (i: number) => void }} deps.scan  the next-instant scan, which an input logged before it moves back
+ * @param {{ moved: (i: number) => void, reset: () => void }} deps.scan  the next-instant scan, which an input logged before it moves back
  */
 export function createInputLog({ s, at, parts, byName, inputs, fed, hasPage, pageControls, controlSeams, clockSource, frameLog, judge, scan }) {
   /**
@@ -70,5 +70,38 @@ export function createInputLog({ s, at, parts, byName, inputs, fed, hasPage, pag
     if (e.kind === "frame") frameLog.add(e.T);
   }
 
-  return { place, insert };
+  /**
+   * Puts back an input the log held before (the later history, later.js): after every entry with the same or an
+   * earlier stamp, judged again only as it applies.
+   * @param {Entry} e
+   */
+  function put(e) {
+    let i = inputs.length;
+    while (i > 0 && cmp(inputs[i - 1].T, e.T) > 0) i--;
+    if (e.kind !== "frame") judge.forget();
+    inputs.splice(i, 0, e);
+    scan.moved(i);
+    if (e.kind === "frame") frameLog.add(e.T);
+  }
+
+  /**
+   * Takes back out of the log the inputs not yet applied that `which` picks, in log order, in one pass.
+   * @param {(e: Entry) => boolean} which @returns {Entry[]}
+   */
+  function take(which) {
+    /** @type {Entry[]} */
+    const out = [];
+    const rest = inputs.splice(s.cursor);
+    frameLog.dropAfter(s.now);
+    for (const e of rest) {
+      if (which(e)) { out.push(e); continue; }
+      inputs.push(e);
+      if (e.kind === "frame") frameLog.add(e.T);
+    }
+    judge.forget();
+    scan.reset();
+    return out;
+  }
+
+  return { place, insert, put, take };
 }

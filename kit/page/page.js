@@ -224,9 +224,22 @@ export function createPage(options) {
   // ---- Controls with `to` (requirements 1, 2 and 8): controls.js ----
   const desk = createControls({ composed, controls, uiOfPart, compiledOf, writeProblem, preview, buildProblem, logInput: (e, event) => logInput(e, event), report, retract, now });
 
+  /** Whether what is logged now is the kit's own, not a person's (`keepingLater`). */
+  let keeping = false;
   /**
-   * The latest stamp the page has logged a page input at, in seconds: no later page input is stamped before it. A
-   * rewind starts a new branch (kit/run drops the inputs after it), so the run's T going back clears it.
+   * A person's input made from an earlier point discards the later history a scrub kept (kit/run's `dropLater`), and
+   * only once the run would take it, so a refused one is thrown here and changes nothing. @param {Record<string, any>} e
+   */
+  const branch = (e) => {
+    if (!run.later || keeping) return;
+    const no = run.refusal(e);
+    if (no) throw no;
+    run.dropLater();
+  };
+
+  /**
+   * The latest stamp the page has logged a page input at, in seconds: no later page input is stamped before it. The
+   * run's T going back (a rewind takes the inputs after it off the log) clears it.
    */
   let latest = 0;
   /** The run's T when the page last looked (each frame, each input). */
@@ -246,6 +259,7 @@ export function createPage(options) {
     // with no clock nothing maps a device time onto T, and no frame would reach a later stamp: the input makes its instant now
     if (!driven) return logNow(e);
     const T = Math.max(typeof event.timeStamp === "number" ? stampOf(event.timeStamp) : afterNow(), latestNow());
+    branch({ ...e, T });
     latest = T;
     return run.input({ ...e, T });
   };
@@ -257,7 +271,11 @@ export function createPage(options) {
    * input is stamped before it. @param {Record<string, any>} e
    */
   const logNow = (e) => {
+    // a record is never refused as it is logged: it discards the history when the run takes it
+    const rebuild = e.kind === "rebuild";
+    if (!rebuild) branch(e);
     const entry = run.inputNow(e);
+    if (rebuild && !keeping && recordOf(e.part) === e.record) run.dropLater();
     latest = Math.max(latest, toNumber(entry.T));
     return entry;
   };
@@ -334,12 +352,26 @@ export function createPage(options) {
      * the run logged and did not apply is refused by the run's note, as one it threw for is.
      */
     setParam,
+    /** An edit's record for a part, in force at once (logNow): a view's argument edit. @param {string} part @param {Record<string, any>} record */
+    logRebuild: (part, record) => { logNow({ kind: "rebuild", part, record }); },
+    /**
+     * Runs `fn`, and what it logs discards no later history: the kit's own sends, not a person's (a view's drag the
+     * host cancels because the run moved under it). @template R @param {() => R} fn @returns {R}
+     */
+    keepingLater(fn) {
+      const was = keeping;
+      keeping = true;
+      try { return fn(); } finally { keeping = was; }
+    },
     /** Every Grip now, each `at` a point of its part's own frame: what a view's snapshot lists and a view draws. */
     grips: gripDesk.list,
     /** Takes hold of a Grip at a point of its part's frame (grip-desk.js's `grab`). */
     grab: gripDesk.grab,
-    /** Drops every Grip drag in flight, logging nothing: a host calls it after it moved the run (a scrub, a new text). */
-    dropDrags: gripDesk.drop,
+    /**
+     * Drops every Grip drag in flight and every preview waiting for its frame, logging nothing: a host calls it after it
+     * moved the run (a scrub, a new text).
+     */
+    dropDrags: () => { gripDesk.drop(); desk.drop(); },
     /** Registers a hook the gesture calls (MIDI access, an AudioContext's resume). @param {() => unknown} hook */
     onUnlock(hook) { unlockHooks.push(hook); },
     /**

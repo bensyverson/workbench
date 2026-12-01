@@ -112,6 +112,8 @@ export function createControls(seams) {
     waiting.clear();
     for (const w of all) preview(w.part, w.to, w.value, w.what);
   };
+  /** Forgets the previews waiting, logging nothing: the run moved under them. */
+  const drop = () => { waiting.clear(); };
   /**
    * How the page judges a record for one of its Controls before anything is logged or played: the refusal `control`
    * throws, or the Control with its target (a keyed one's instance's) and why that target cannot be written. `control`
@@ -213,5 +215,5 @@ export function createControls(seams) {
     else if (!preview(part, to, value, `the Control ${what}`, PREVIEW.CHECK)) return null;
     return { part, to, value };
   }
-  return { list, control, judge, flush };
+  return { list, control, judge, flush, drop };
 }

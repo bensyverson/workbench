@@ -180,7 +180,7 @@ export function createViewStage(o) {
       drops = session.drops;
       // the view sends its cancel, which is logged where the run now stands
       // only the kit's shell has a drag to drop: a custom element's own `drop` is its own
-      for (const m of mounted.values()) if (m.shell) m.el?.drop?.();
+      for (const m of mounted.values()) if (m.shell) session.keepingLater(() => m.el?.drop?.());
     }
     placeStacks();
     // an element is in the page before it is handed a snapshot; one that throws as it connects has failed

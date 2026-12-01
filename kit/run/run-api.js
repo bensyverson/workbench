@@ -19,6 +19,7 @@ import { RunError } from "./codes.js";
 
 /**
  * @param {object} deps
+ * @param {ReturnType<typeof import("./later.js").createLater>} deps.later  the history a rewind kept
  * @param {RunState} deps.s @param {Place} deps.at @param {Part[]} deps.parts @param {Map<string, Part>} deps.byName
  * @param {Composed} deps.composed
  * @param {import("../workbench/clock.js").ClockSource} deps.clockSource
@@ -41,7 +42,7 @@ import { RunError } from "./codes.js";
  * @param {(target: Q) => void} deps.advance
  * @param {ReturnType<typeof import("./param-wires.js").createParamFeed>} deps.paramFeed
  */
-export function createRunApi({ s, at, parts, byName, composed, clockSource, header, inputs, diagnostics, builds, hashes, frameLog, planner, delivery, taps, checkpoints, scan, judge, log, settler, upcoming, instant, advance, paramFeed }) {
+export function createRunApi({ later, s, at, parts, byName, composed, clockSource, header, inputs, diagnostics, builds, hashes, frameLog, planner, delivery, taps, checkpoints, scan, judge, log, settler, upcoming, instant, advance, paramFeed }) {
   const { catchUp } = header;
   const { nextInstant } = scan;
   const { insert } = log;
@@ -68,6 +69,18 @@ export function createRunApi({ s, at, parts, byName, composed, clockSource, head
   function logFrames(target) {
     if (header.frames !== "display") return;
     for (const T of framesTo(frameLog, s.now, target, catchUp)) insert({ kind: "frame", T });
+  }
+
+  /**
+   * Moves the run to `target`, the later history up to there put in the log first. A display run moved by runUntil
+   * (`frames`) logs frames of its own only past where that history ends. @param {Q} target @param {boolean} [frames]
+   */
+  function moveTo(target, frames = false) {
+    const end = later.to();
+    later.release(target);
+    if (end && cmp(target, end) > 0) advance(end);
+    if (frames && (!end || cmp(target, end) > 0)) logFrames(target);
+    advance(target);
   }
 
   /** @param {string} name */
@@ -124,16 +137,25 @@ export function createRunApi({ s, at, parts, byName, composed, clockSource, head
     /** The next instant a part is due at, not run; null when none is. */
     nextInstant() { return nextInstant(); },
     /**
+     * The T the later history reaches (a rewind with `keepLater`), or null when none is ahead of run.T.
+     */
+    get later() { return later.to(); },
+    /** Discards the later history: what is added from here is the only continuation. */
+    dropLater() { later.drop(); },
+    /**
      * The next instant, run, and the inputs stamped at it that it made (a param wire's) applied; null when no part has
-     * a clock.
+     * a clock. Inside a later history it plays that history, and one with no instant left runs to its end.
      */
     step() {
       const was = s.now;
-      const T = upcoming(null);
-      if (!T) return null;
-      const i = instant(T);
-      settler.settleInstant();
-      if (cmp(s.now, was) !== 0) s.jumps++;
+      const end = later.to();
+      const released = end ? later.release(null) : [];
+      const T = upcoming(end);
+      const i = T ? instant(T) : null;
+      if (i) settler.settleInstant();
+      else if (end && cmp(s.now, end) < 0) s.now = end;
+      later.retake(released);
+      if ((i || end) && cmp(s.now, was) !== 0) s.jumps++;
       return i;
     },
     /**
@@ -143,15 +165,14 @@ export function createRunApi({ s, at, parts, byName, composed, clockSource, head
     runUntil(t) {
       const target = toQ(t);
       const was = s.now;
-      logFrames(target);
-      advance(target);
+      moveTo(target, true);
       if (cmp(s.now, was) !== 0) s.jumps++;
       return run;
     },
     /** runUntil from the log alone, logging no frames: what a replay runs. @param {number | Q} t */
     advance(t) {
       const was = s.now;
-      advance(toQ(t));
+      moveTo(toQ(t));
       if (cmp(s.now, was) !== 0) s.jumps++;
       return run;
     },
@@ -185,12 +206,13 @@ export function createRunApi({ s, at, parts, byName, composed, clockSource, head
       if (behind(entry)) {
         const refused = settler.fork(entry.T, () => problem(entry, { atOnce: true }));
         if (refused) throw refused;
+        later.release(entry.T);
         // judged again on the run itself, which a value only a run moved this far takes needs; what is stamped at the
         // stamp is left for the instant there, which advance runs as a replay does
         settler.approach(entry.T);
       }
       insert(entry, true);
-      advance(entry.T);
+      moveTo(entry.T);
       return entry;
     },
     /**
@@ -267,11 +289,16 @@ export function createRunApi({ s, at, parts, byName, composed, clockSource, head
     stats() { return { ...delivery.counts(), slowdowns: slowdowns(inputs.slice(0, s.cursor)) }; },
     /**
      * Back to `t`: the nearest checkpoint at or before it restored, then run forward. Inputs stamped after `t` are
-     * dropped: a rewind starts a new branch. @param {number | Q} t
+     * dropped: a rewind starts a new branch. With `keepLater` they are held instead (later.js), to be played again
+     * as the run moves forward, until `dropLater`. @param {number | Q} t @param {{ keepLater?: boolean }} [o]
      */
-    rewind(t) {
+    rewind(t, o = {}) {
       const target = toQ(t);
       const was = s.now;
+      const reached = later.to() ?? was;
+      const end = o.keepLater && cmp(reached, target) > 0 ? reached : null;
+      later.release(target);
+      if (!o.keepLater) later.drop();
       const { list } = checkpoints;
       let i = list.length - 1;
       while (i > 0 && list[i].T && cmp(list[i].T, target) > 0) i--;
@@ -279,11 +306,17 @@ export function createRunApi({ s, at, parts, byName, composed, clockSource, head
       list.length = i + 1;
       checkpoints.restore(cp);
       s.now = cp.T ?? q(0);
-      for (let k = inputs.length - 1; k >= s.cursor; k--) if (cmp(inputs[k].T, target) > 0) inputs.splice(k, 1);
+      // a rewind that keeps and has nothing to go back over leaves what waits ahead where it is
+      if (end || !o.keepLater) {
+        let from = inputs.length;
+        while (from > s.cursor && cmp(inputs[from - 1].T, target) > 0) from--;
+        const tail = inputs.splice(from);
+        frameLog.dropAfter(target);
+        if (end) later.keep(tail, end);
+      }
       scan.reset();
       judge.forget();
       s.changes++;
-      frameLog.dropAfter(target);
       advance(target);
       if (cmp(s.now, was) !== 0) s.jumps++;
       return run;

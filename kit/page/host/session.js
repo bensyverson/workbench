@@ -7,6 +7,7 @@
 
 import { createPage, sweepRuns } from "../index.js";
 import { RunError } from "../../run/index.js";
+import { toNumber } from "../../define/rational.js";
 import { shownTiles, SeriesStore, numberPaths } from "./ui-eval.js";
 import { isPagePart, stackPlan, reachOf } from "../../workbench/index.js";
 import { createElementEvents } from "./element-events.js";
@@ -56,7 +57,7 @@ function shapeDiff(a, b) {
  * What the panels show at one moment.
  * @typedef {object} Snapshot
  * @property {any} status  `page.status()`
- * @property {number} head  the furthest time the run has reached, which the scrubber's top is
+ * @property {number} head  the scrubber's top: the end of the later history a scrub back kept, else the run's time
  * @property {{ part: string, tiles: ReturnType<typeof shownTiles>, state: any, params: Record<string, any>, traces: { path: string, value: number }[] }[]} parts
  */
 
@@ -123,7 +124,8 @@ export function createSession(loaded, options) {
   /** The record in force for a part (a rebuild changes it, one that keeps the key included). @param {string} part @returns {Record<string, any>} */
   const recordOf = (part) => (page.run.composed ?? composed).parts.find((/** @type {any} */ p) => p.name === part)?.record ?? {};
   const series = new SeriesStore();
-  let head = 0;
+  /** The scrubber's top: where the later history ends (kit/run's `run.later`), else the run's time. */
+  const headNow = () => (page.run.later ? toNumber(page.run.later) : page.run.seconds);
   const uiOf = (/** @type {string} */ part) => {
     const dialect = composed.parts.find((/** @type {any} */ p) => p.name === part)?.dialect;
     return loaded.packages.find((p) => p.name === dialect)?.loaded.ui ?? null;
@@ -147,7 +149,6 @@ export function createSession(loaded, options) {
   /** @returns {Snapshot} */
   function snapshot() {
     const status = page.status();
-    head = Math.max(head, status.seconds);
     // the page has no state, params or UI of its own
     const parts = composed.parts.filter((/** @type {any} */ p) => !isPagePart(p)).map((/** @type {any} */ p) => {
       const state = page.run.state(p.name);
@@ -163,7 +164,7 @@ export function createSession(loaded, options) {
       }) : [];
       return { part: p.name, tiles, state, params, traces };
     });
-    return { status, head, parts };
+    return { status, head: headNow(), parts };
   }
   /** Records each plot component's value in the series store, under a key the page draws it from. @param {string} key @param {any} c @param {number} T */
   function plots(key, c, T) {
@@ -175,8 +176,6 @@ export function createSession(loaded, options) {
   let stopped = false;
   notify = () => {
     if (stopped) return;
-    // the scrubber's top, whether or not a panel reads the snapshot
-    head = Math.max(head, page.run.seconds);
     try { options.onFrame?.(snapshot()); said = null; } catch (e) {
       const m = `the panels threw: ${e instanceof Error ? e.message : e}`;
       if (m !== said) { said = m; options.onProblem?.(m); }
@@ -233,7 +232,7 @@ export function createSession(loaded, options) {
       return built(part, { ...page.run.params(part) }, { args: { [to.slice(4)]: value } });
     },
     // a preview as a commit, at once: the commit (and the write-back's rebuild after it) is never overtaken by a preview
-    logRebuild: (part, record) => { page.run.inputNow({ kind: "rebuild", part, record }); },
+    logRebuild: (part, record) => { page.logRebuild(part, record); },
     commit: (c) => options.onCommit?.(c),
     refused: (r) => refuse(r),
   });
@@ -289,9 +288,9 @@ export function createSession(loaded, options) {
     page.run.inputNow({ kind: "rebuild", part, record, ...(unset.length ? { unset } : {}) });
   }
   /**
-   * The text is the source of truth, and a rewind is a branch of the run, not of the text (the integrator's ruling,
-   * 2026-11-27): after a scrub or a seek, each part whose record in force is not the text's gets the text's, built with
-   * the run's params, at the new T, as `install` does.
+   * The text is the source of truth, and a rewind moves the run, not the text (the integrator's ruling, 2026-11-27):
+   * after a scrub or a seek, each part whose record in force is not the text's gets the text's, built with the run's
+   * params, at the new T, as `install` does. It is no edit, so the later history stays.
    */
   function restoreText() {
     for (const part of userParts) {
@@ -351,7 +350,7 @@ export function createSession(loaded, options) {
   /** How many times the run has moved under what is held (`drops`). */
   let drops = 0;
   /** Drops every held drag, logging nothing: the run moved under them (a scrub, a seek, a new text). */
-  const dropDrags = () => { drops++; gripDrags.clear(); page.dropDrags(); };
+  const dropDrags = () => { drops++; gripDrags.clear(); elements.drop(); page.dropDrags(); };
   /** @param {string} code @param {string} message @returns {{ code: string, severity: "error" | "warning", message: string }} */
   const no = (code, message) => ({ code, severity: code === "H011" ? "warning" : "error", message });
   /**
@@ -424,7 +423,6 @@ export function createSession(loaded, options) {
       if (!v || state === null || state === undefined) return null;
       const params = page.run.params(part);
       const status = page.status();
-      head = Math.max(head, status.seconds);
       const reads = compiledOf(part)?.reads(view, state, params) ?? {};
       for (const [name, value] of Object.entries(reads)) {
         const error = value !== null && typeof value === "object" && typeof (/** @type {any} */ (value)).error === "string" && Object.keys(value).length === 1 ? /** @type {any} */ (value).error : null;
@@ -447,7 +445,7 @@ export function createSession(loaded, options) {
       return frozen({
         T: status.seconds, state, params, ranges: declaredRanges(recordOf(part).params), outputs, reads, grips,
         frame: frame === null ? null : { name: frame, extent: framesNow(part)?.extents[frame] ?? null },
-        status: { paused: !!status.paused, live: status.seconds >= head },
+        status: { paused: !!status.paused, live: !page.run.later },
       });
     },
     /**
@@ -457,8 +455,7 @@ export function createSession(loaded, options) {
      */
     viewInstant(part) {
       const status = page.status();
-      head = Math.max(head, status.seconds);
-      return [page.run.state(part), recordOf(part), JSON.stringify(page.run.params(part)), status.seconds, !!status.paused, status.seconds >= head];
+      return [page.run.state(part), recordOf(part), JSON.stringify(page.run.params(part)), status.seconds, !!status.paused, !page.run.later];
     },
     /**
      * A view's event, for the view's own part: `wb-control`, `wb-param` and `wb-edit` are checked against the
@@ -504,6 +501,8 @@ export function createSession(loaded, options) {
     stop() { stopped = true; page.stop(); for (const s of sweeps.values()) s.abort.abort(); },
     pause() { page.driver.pause(); notify(); },
     resume() { page.driver.resume(); notify(); },
+    /** Runs `fn`, whose sends are the kit's own and discard no later history (kit/page's `keepingLater`). @template R @param {() => R} fn @returns {R} */
+    keepingLater: (fn) => page.keepingLater(fn),
     /** One instant forward (paused or not). */
     step() { page.driver.step(); notify(); },
     /** Runs to `seconds` and stops there, paused: where Open puts a failed test, at the instant its expectation read (the scrubber's top is then that instant). @param {number} seconds */
@@ -514,11 +513,17 @@ export function createSession(loaded, options) {
       restoreText();
       notify();
     },
-    /** Moves to `seconds`: a rewind below where the run is, a run forward up to the furthest point it reached. Pauses. @param {number} seconds */
+    /**
+     * Moves to `seconds`, at most the scrubber's top: a rewind below where the run is, which keeps what was played after
+     * it, and a run forward that plays it again. Pauses. @param {number} seconds
+     */
     scrub(seconds) {
       page.driver.pause();
+      const head = headNow();
       const t = Math.max(0, Math.min(seconds, head));
-      if (t < page.run.seconds) page.run.rewind(t); else page.run.runUntil(t);
+      if (t < page.run.seconds) page.run.rewind(t, { keepLater: true });
+      // to the top itself, not the float it was shown as
+      else page.run.runUntil(page.run.later && t >= head ? page.run.later : t);
       dropDrags();
       restoreText();
       notify();
@@ -620,6 +625,8 @@ export function createSession(loaded, options) {
         if (next.source) texts[part] = next.source;
         putInForce(part, /** @type {ReturnType<typeof recordFrom>} */ (records.get(part)));
       }
+      // an edit from an earlier point discards the later history, unless the run took none of its records
+      if (userParts.some((/** @type {string} */ part) => recordOf(part) === records.get(part)?.record)) page.run.dropLater();
       notify();
       return { ok: true };
     },

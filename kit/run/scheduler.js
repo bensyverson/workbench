@@ -35,6 +35,7 @@ import { createInputLog } from "./input-log.js";
 import { createCheckpoints } from "./checkpoints.js";
 import { createSettler } from "./settle.js";
 import { createRunApi } from "./run-api.js";
+import { createLater } from "./later.js";
 
 /** @import { Q } from "../define/rational.js" */
 /** @import { Runtime } from "../define/runtime.js" */
@@ -394,5 +395,6 @@ export function createRun(composed, options) {
   checkpoints.take();
   const settler = createSettler({ s, at, parts, inputs, scan, checkpoints, judge, comingInstant, applyAhead, applyInputs, instant });
 
-  return createRunApi({ s, at, parts, byName, paramFeed: params, composed, clockSource, header: { seed, frames, catchUp, params: options.params ?? {} }, inputs, diagnostics, builds, hashes, frameLog, planner, delivery, taps, checkpoints, scan, judge, log, settler, upcoming, instant, advance });
+  const later = createLater({ s, put: log.put, take: log.take });
+  return createRunApi({ later, s, at, parts, byName, paramFeed: params, composed, clockSource, header: { seed, frames, catchUp, params: options.params ?? {} }, inputs, diagnostics, builds, hashes, frameLog, planner, delivery, taps, checkpoints, scan, judge, log, settler, upcoming, instant, advance });
 }
