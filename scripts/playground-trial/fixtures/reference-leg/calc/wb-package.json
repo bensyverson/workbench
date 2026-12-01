@@ -1,0 +1,36 @@
+{
+  "name": "calc",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "description": "A playground for a tiny expression language: a source and a grammar as text Controls.",
+  "entry": {
+    "dialect": "calc.dialect.js",
+    "grammar": "calc.grammar.js",
+    "ui": "calc.ui.js",
+    "runtime": "calc.runtime.js"
+  },
+  "lib": [
+    "defaults.js",
+    "peg.js",
+    "evaluate.js"
+  ],
+  "modules": [
+    "calc-ast.js",
+    "calc-result.js"
+  ],
+  "examples": [
+    "examples/playground.js"
+  ],
+  "files": {
+    "calc-ast.js": "sha256-f3J6NTXxqqY+gd3lsdWx3mGynhl/NkjJH7nqjJHEfX4=",
+    "calc-result.js": "sha256-XcdXUx/z83Lu0VPMa8POEbjTsk+LqRFQUCXk4cr0/ac=",
+    "calc.dialect.js": "sha256-ygiUGQ8WCbEACmnuX8gPEykRCHnc5c3Akng9Vch1n4k=",
+    "calc.grammar.js": "sha256-WWyh8t9lwIF7mBkCr1jLsQzPPAKSpgbzmxA2UWDItUo=",
+    "calc.runtime.js": "sha256-kMA85osTgVMGST8HNwOm6ALXFmLKwBhrAG2EKtg/J0o=",
+    "calc.ui.js": "sha256-RBtgGuC4RltPEEItOojNHMxGF/bseAsGMcDxIlFYObI=",
+    "defaults.js": "sha256-FkHp/xs9Yd7hKeAZmgbz+hzIT43Fz79EL9TmU8yR55A=",
+    "evaluate.js": "sha256-ex+QpCBXZp8pWaL5FgMLlaj/+7MFjXa6poYMkC/oHs4=",
+    "examples/playground.js": "sha256-fyQs3U1RgHFtaVEsF+HnUpGtN6U13mM8cdXMhgCDh2E=",
+    "peg.js": "sha256-8Zbe7+ByNMgZ8u+3L0KXyKCsg69k2O9GSatT8QeMBw8="
+  }
+}
