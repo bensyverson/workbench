@@ -82,6 +82,8 @@ A size is pixels, `"fit"`, `"fill"` or `{ fill: <weight> }`; no size, weight, `g
 
 **The gutter.** A box with `scroll` keeps `SCROLLBAR` (8) px at its right edge for its bar, whether or not its content overflows, so nothing moves when a list grows. Its children get its width less its `pad` and the gutter, and a `fit` box with `scroll` is that much wider than its content. Columns in pixels that add up to the whole width of a scrolling box therefore overflow it.
 
+**A scrolling box needs a height.** `scroll` on a box whose `height` is left out or `"fit"` is G005 (it never scrolls, so the prop is dropped): give it `height: "fill"` or a number of pixels.
+
 ## Problems
 
 | Problem | Meaning |

@@ -152,7 +152,7 @@ export function capacityGap(play) {
   if (sourceMax < 2000) return `the source Control's max is ${sourceMax}, under 2,000`;
   if (grammarMax < 4000) return `the grammar Control's max is ${grammarMax}, under 4,000`;
   const grammar = play.controls.grammar.decl.value;
-  const padded = `${grammar}${"# padding\n".repeat(Math.ceil((4000 - grammar.length) / 10) + 1)}`;
+  const padded = `${grammar}${"\n".repeat(Math.max(0, 4000 - grammar.length))}`;
   if (play.send("grammar", padded).length || !play.read().grammarOk) return "a grammar of 4,000 characters was refused or not taken";
   const src = `1${"+1".repeat(999)}`;
   const started = Date.now();

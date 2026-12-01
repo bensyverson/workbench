@@ -109,6 +109,17 @@ test("controlRangeProblem: the declared range of one record, as text or null (wh
   assert.equal(controlRangeProblem({ kind: "number" }, { value: 5 }), null, "a declaration with no bounds refuses nothing");
 });
 
+test("a text or number Control's refusal says the refused size, the limit and what to change", () => {
+  const long = controlRangeProblem({ kind: "text", max: 4000 }, { value: "x".repeat(4005) }) ?? "";
+  assert.match(long, /4005 characters/);
+  assert.match(long, /maximum of 4000/);
+  assert.match(long, /raise the Control's max to at least 4005, or send at most 4000 characters/);
+  assert.equal(controlRangeProblem({ kind: "text", max: 4000 }, { value: "x".repeat(4000) }), null, "exactly max fits");
+  assert.match(controlRangeProblem({ kind: "text" }, { value: "x".repeat(300) }) ?? "", /declare max: 300 or more on the Control \(it holds 256 when it declares none\), or send at most 256 characters/);
+  assert.match(controlRangeProblem({ kind: "number", min: 0, max: 10 }, { value: 10.5 }) ?? "", /raise the Control's max to at least 10\.5, or send a value from 0 to 10/);
+  assert.match(controlRangeProblem({ kind: "number", min: 0, max: 10 }, { value: -0.5 }) ?? "", /lower the Control's min to at most -0\.5, or send a value from 0 to 10/);
+});
+
 test("a log recorded before the check that holds an out-of-range record is refused when it is handed to createRun, and so a replay of it throws N012", () => {
   const s = synth();
   const good = createRun(s.composed, { runtimes: s.runtimes });

@@ -36,6 +36,8 @@ Nothing in the eight sketches is impossible as a whole. The impossible parts are
 
 **Language playground.** Bench cannot parse a user's text. A probe found that `s[0]` on a string is L009; `s.length` and `s.charCodeAt` are L002; growing a list is L003; and storing into an item is L012 (`node scripts/feasibility/kuwxBq-probe.js`). So the playground's parser is host code generated from the Grammar's data: a packrat PEG interpreter or LL(1) with conflict reports (M, 300–500 lines), with errors reported at the farthest point the parse reached (S). The AST is host data. Translation should target the kit's own core IR, so kit/interp is the oracle and emit/js runs it (M). The wasm encoder is about 300–500 lines from the binary spec (M; it is already M6 on the roadmap), and M0 verified that wasm instantiates in an artifact. Highlighting is a host lexer sending spans to an editor stage made of a transparent textarea over a `<pre>` (S–M). The design should be written as builder text, the kit's premise; a graph view can be derived from the record later.
 
+> **Corrected 2026-12-01 (leaf `QI4mbw`):** "growing a list is L003" is stale. A list filled at run time (`const xs = []; xs.push(…)`) in a Bench slot is L012 today, and a CPU-tier slot accepts it, as it does `while`. Rechecked with `node scripts/wb/wb.js check` on one-slot packages; see [kit/docs/lambdas.md](../kit/docs/lambdas.md), "What a string can do".
+
 ## The General question: what a Bench library is, and QuickJS
 
 **Builder methods call no library.** They record calls into a record (`kit/API.md:131-140`). Functionality lives in four tiers:

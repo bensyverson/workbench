@@ -8,7 +8,7 @@
 
 | Rung | Tier | Turns | Time | Cost | Checker runs | Own difficulty | Outcome |
 |---|---|---|---|---|---|---|---|
-| 2 Grotesk | Sonnet | n/a | ~5 min | n/a | 4 | 3 | clean, 2 kit gaps |
+| 2 Grotesk | Sonnet | 41 | 289 s | $1.21 | 4 | 3 | clean, 2 kit gaps |
 | 2 Grotesk | Haiku | 57 | 454 s | $0.79 | 10 | 4 | clean, 2 kit gaps |
 | 3 Playground | Sonnet | 50 | 513 s | $1.84 | 16 | 3 | clean |
 | 3 Playground | Haiku | 60 | 622 s | $0.92 | 12 | 4 | clean |
@@ -28,9 +28,9 @@ What they drew, seen in a browser: a grotesque set from first principles with la
 | A Grip's or Control's `to` address is composed by hand as `arg.<Program name>.<slot>#<n>:<i>.<path>`; `<tag>` is never defined; a root call has none for some paths; `wb show` lists none | both Grotesk, synth Haiku, synth Sonnet (guessed) | yes | kit leaf `iv5Apm` item 3; raise its priority |
 | The page never offers a declared `gives: "file"` action | both Grotesk and both synth legs, from the checkers' own gap lines | n/a | leaf `D8M5Go` |
 | A typed word (a Control's Event value) is lost when a Grip's write-back rebuilds the part, because the rebuild reruns `init` | both Grotesk | n/a | new leaf: keep each Event input's last record across a rebuild |
-| A `length` Grip's value rule and any scale factor are undocumented; unit-less proportions cannot be dragged by distance | both Grotesk | yes | `iv5Apm` item 1, plus a documented `scale` |
+| A `length` Grip's value rule and any scale factor are undocumented; unit-less proportions cannot be dragged by distance | both Grotesk | yes | docs done in the commit after `58392b9` (`iv5Apm` items 1, 2); a `scale` factor not done |
 | A Control's default cannot come from the Program | rung 1 both, Grotesk, playground Haiku | yes | `iv5Apm` item 5 |
-| A text or number Control's capacity limit is opaque: `max: 4000` fails T190 and 4096 passes, with no message saying why; the checker hides the reason | both playground | n/a | new leaf: name the refused length and limit in the diagnostic |
+| ~~A text or number Control's capacity limit is opaque~~ **Corrected 2026-12-01 (leaf `QI4mbw`): this was the playground checker's bug, not a kit gap.** `capacityGap` padded the grammar to 4001–4010 characters, over the Control's `max: 4000`, so N012 refused it correctly and the checker hid the kit's message as T190; 4096 passed by luck. Fixed to pad to exactly 4000. The kit's N012 now also says what to change. | both playground | n/a | done |
 | The `defineGrammar` snippet `opens: [name("<ns>")]` puts a child's name under the namespace key (N002) | both Grotesk | n/a | docs fix |
 | The generated `controls` view cannot place one Control without the others | playground Haiku (and Sonnet's "controls is not placed") | n/a | new leaf, API |
 | A demand part has no time or key-release visibility, and a button sends a press with no release | both synth | n/a | API, with the audio runner |

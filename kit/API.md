@@ -86,7 +86,7 @@ export const <builder> = defineGrammar(<dialect>, {
   params: { slot: "<param>" },                   // the root slot that declares params
   constructs: {
     <root>: {
-      opens: [name()],                           // <builder>("<name>")
+      opens: [name()],                           // <builder>("<name>"); a bare name() is recorded under `name`: name("<ns>") records it under `<ns>` instead (and declares it in that namespace), name({ as: "<key>" }) under `<key>`
       slots: {
         <param>:  { kind: "decl", args: [name("<param>"), data({ value: "number", "min?": "number", "max?": "number" })], as: "params" },
         <slot1>:  { kind: "decl", args: [name("<ns>"), data({ <field>: recordOf("string") })] },
@@ -100,7 +100,7 @@ export const <builder> = defineGrammar(<dialect>, {
     <child>: {
       parent: "<root>",                          // opened by calling .<child>(…) on the root's builder
       required: true,                            // a program with none is B005
-      opens: [name(), ref("<ns>", { as: "from" })],   // .<child>("<name>", "<ref>")
+      opens: [name(), ref("<ns>", { as: "from" })],   // .<child>("<name>", "<ref>"); the child's name is `name` in its record
       record: "calls",                           // keep its calls as one ordered list; needed for state
       state: {
         init(opened, { program, stateOf }) { return { <members>: { ...program.<ns>[opened.from].<members> } }; },
@@ -170,7 +170,7 @@ check(record, ctx) {
 - A value reached through a `oneOf` that names shapes is one node, with the shape of the branch it took. A plain value (a number, a string, a ref's name) is not a node, whatever names it: read it from its node's `value`. An object or a list under no shape name is not one either.
 - **A call whose argument did not fit its shape gives no nodes** (the kit has already said B004), so the loop needs no guard against a malformed value.
 - `ctx.error(code, message, { at: <node>.at })` places the error at that node: the call's line, and the message opens with the place inside it as B004 says it (`argument 1, key '<rowKey>', item 2: <message>`). `<node>.at` is `{ slot, name | index, arg, path, address }`; you may write `{ slot, name | index, arg, path }` by hand (`arg` the argument's position from 0, `path` the keys and indexes inside it).
-- `<node>.at.address` is the node's Argument address (`arg.<tag>.<slot>#<n>:0.<rowKey>[1]`), for a runtime or a UI that must name it.
+- `<node>.at.address` is the node's Argument address (`arg.<tag>.<slot>#<n>:0.<rowKey>[1]`; the grammar is under [Targets and Grips](#targets-and-grips)), for a runtime or a UI that must name it.
 
 **A check that reads a held Program.** Every check of your Grammar (a slot's, a construct's, the root's) has `ctx.programs`, what the Programs your Program holds declare:
 
@@ -208,7 +208,7 @@ Three traps: a `once` slot with one argument holds the bare value, not an array;
 export const <ui> = defineUI(<builder>, {      // <builder>: what defineGrammar returned
   views: { <view>: { render: "./<file>.js" } },   // how a part is drawn, or panel: "./<file>.js" for boxes and text: Views, below; none: your Dialect's text(state)
   controls: { <input>: { kind: "<kind>", label: "<label>", <the kind's keys> } },   // one per Event input a person plays, named by it
-  grips: { <grip>: { each?: "<state list>", kind: "<grip kind>", at: (<item>, s, $) => [<x>, <y>], to: (<item>, s, $) => "<target>" } },
+  grips: { <grip>: { each?: "<state list>", kind: "<grip kind>", at: (<item>, s, $) => [<x>, <y>], to: (<item>, s, $) => "<target>" } },   // also axis and center, lambdas: Targets and Grips, below
   actions: { <action>: { label: "<label>", module: "./<file>.js", export: "<name>", gives: "file" } },
   tiles: { <tile>: { title: "<title>", body: [   // readouts, in order: stat, check, table, plot, runs, text; shown in the part's panel
     { kind: "stat", label: "<label>", value: (s) => s.<list>.length, max: "<state field>" },
@@ -240,13 +240,40 @@ The UI reads the **run's state your Dialect's `state` declares** (above): a path
 | `triggers` | `count` (1 to 128), `first?`, `keys?: ["<code>", …]`, `midi?: { notes: true }` | `{ index: f64, on: bool, velocity: f64 }` |
 | `record` | none of its own | the Event input's own record, as your Dialect declares it |
 
-Every kind also takes `label?`, `note?`, `perFrame?`, `latency?`, `each?` (`each: (record) => [{ key: "<key>" }]`, a function of the built record: one keyed instance per entry it returns, the record gaining `key: str`) and `to?` (`"param.<name>"` or `"arg.<address>"`: a release writes the literal back); a `record` Control takes only `label?`, `note?`, `perFrame?` and `latency?`. [define/README.md](define/README.md#defineui), "Declared Controls", says more of each.
+Every kind also takes `label?`, `note?`, `perFrame?`, `latency?`, `each?` (`each: (record) => [{ key: "<key>" }]`, a function of the built record: one keyed instance per entry it returns, the record gaining `key: str`) and `to?` (the text `"param.<name>"` or `"arg.<address>"`, not a lambda: a release writes the literal back; the [address grammar](#targets-and-grips) is one place); a `record` Control takes only `label?`, `note?`, `perFrame?` and `latency?`. [define/README.md](define/README.md#defineui), "Declared Controls", says more of each.
 
 **Every record sent is delivered, equal to the last one or not.** A button in a view sends its record once for each press and no release, so a step that acts once a press counts the records that have the button true, not changes from the record before. Past the input's maximum per step (your runtime's `events`), the page keeps the first ones and the latest (a keyed Control's: the latest of each key); a `triggers` or `record` Control's records wait for the next step instead.
 
 **A `record` Control is for what no other kind holds** (which thing, put where): only your view sends it, and the `controls` view draws nothing for it. The kit refuses a record with an unknown field, a missing field with no default or a wrong type (`N012`). A number in it has no declared range, so your step checks it. Each part has its own, wired as `.wire(page.out.<input>, <part>.in.<input>)`.
 
 **The keys you give are the page's only keys:** the kit has none of its own. A wired Control's keys play (after the page's one click to start) whether or not any view shows it, and a layout with no `controls` cell still leaves the on-screen forms in the page's side column. What a person points at is the view's own listener or gesture attribute, which sends a declared Control's record (Views, below). A Grip drags a target; a view with a frame draws its handle, and its range is the target's own (your Grammar's `data("number", { min, max })`, or the param's).
+
+### Targets and Grips
+
+A target is where a Control, Grip, `wb-edit` or `send` writes: `"param.<name>"` or `"arg.<address>"`. **An Argument address** names one argument of one builder call, and is the one grammar every other section links to:
+
+```
+arg.<tag>.<slot>#<n>:<i>.<path>
+```
+
+- `<tag>` is the **name of the instance that made the call**: for a call on the root, the name the Program opens with (`<builder>("<name>")`, so `<name>`); for a call on a child construct, that child's own opening name (`name()`), or, with no name, its construct's name. A second instance with the same name is `<name>~2`, then `~3`.
+- `<slot>` is the slot's method name. `#<n>` is which call of that slot, counted from 0 in the order the Program makes them (`#0` is the first `.<slot>(…)`), and is left out for a `once` slot.
+- `:<i>` is the argument, from 0. An opening argument has none, nor has one the text leaves out.
+- `.<path>` goes into the argument: `.<key>` for an object's key, `[<i>]` for a list's item, as deep as the value goes; empty for a bare argument. The leaf must be a number, string or boolean literal written at the call, or the page cannot write it back (H011).
+- When two Programs of one file make a call at one address, put the Program's name and a slash first: `<part>/<tag>.<slot>#<n>:<i>`.
+
+A Grip's or Control's `to` that is not a param is spelled this way by hand: the kit lists no addresses.
+
+**Grips.** `grips: { <grip>: { kind, at, to, axis?, center?, unit?, step?, label?, each?, frame? } }`. With `each` (a state list) the lambdas are `(<item>, s, $)` and there is one handle per item; without it, `(s, $)`. `at`, `axis` and `center` are lambdas that give a point `[<x>, <y>]` in the view's frame; **a Grip's `to` is a lambda that gives the target as text** (`"param.<name>"` or `"arg.<address>"`), unlike a Control's `to`, which is the text itself. `axis` is required for `length`, `center` for `rotate` and `scale` (`U018`). The value is always worked from the target's value at the pointer's down, `v0`, and where the pointer went since, `p0` to `p`, in frame units:
+
+| `kind` | The target holds | The value a drag gives |
+|---|---|---|
+| `translate` | two numbers (a list `[<x>, <y>]`) | `[v0.x + (p.x - p0.x), v0.y + (p.y - p0.y)]`, each clamped alone |
+| `length` | one number | `v0 + ((p - p0) · axis) / (axis · axis)`: `axis` is the frame vector one unit of the value moves the handle, so its size is the scale (`[100, 0]` is 100 frame units for 1) |
+| `rotate` | one number | `v0 + ` the signed angle at `center` from `p0` to `p`, in `unit` (`"deg"`, the default, or `"rad"`); positive turns the frame's +x toward +y |
+| `scale` | one number | `v0 *` (the distance from `center` to `p`) `/` (the distance from `center` to `p0`); `v0` unchanged when `p0` is at `center` |
+
+Then the value is clamped to the target's own bounds (the Grammar's `data("number", { min, max, whole })`, or the param's `min` and `max`; a Grip has no range of its own), and rounded: to a whole number for a `whole` target, else to `step` (Alt held suspends it), else to the 15 digits a double holds.
 
 ### Views: a package's web views
 
@@ -351,7 +378,7 @@ export function layout(snapshot, ui) {
 export const previews = { <state>: { size: [<width>, <height>], snapshot: <snapshot> } };   // sample data, every field the layout reads (ranges too); may be left out, as may size
 ```
 
-`layout` is a pure function of its snapshot (the one above) and returns a node: `ui.row`, `ui.col` (`gap`, `pad`, `justifyContent`, `alignItems`, `background`, `line`, `scroll`), `ui.grid({ columns: [<size>, …] }, ui.gridRow({}, <node>, …), …)`, `ui.tabs({ labels }, …)`, `ui.text(<string>, { color, bold, wrap, maxLines, align })`, `ui.button(<label>, { send })`, `ui.slider({ min, max, value, step, send })`, `ui.meter({ min, max, value, tone })`, `ui.space()`, and the pieces on `ui.piece`. Every node also takes `width` and `height` (pixels, `"fit"`, `"fill"` or `{ fill: <weight> }`), `key` and `send` (a `gridRow` has no size). Colors are names: `paper`, `ink`, `dim`, `hair`, `shade`, `accent`, `good`, `warn`, `bad`. A box with `scroll` keeps 8 px at its right for its scroll bar, so what is inside it has that much less width (the pieces `list` and `table` scroll). [panel/README.md](panel/README.md) has each prop, the sizes and the pieces.
+`layout` is a pure function of its snapshot (the one above) and returns a node: `ui.row`, `ui.col` (`gap`, `pad`, `justifyContent`, `alignItems`, `background`, `line`, `scroll`: a box with `scroll` and no `height`, or `height: "fit"`, is `G005`, so give it `height: "fill"` or pixels), `ui.grid({ columns: [<size>, …] }, ui.gridRow({}, <node>, …), …)`, `ui.tabs({ labels }, …)`, `ui.text(<string>, { color, bold, wrap, maxLines, align })`, `ui.button(<label>, { send })`, `ui.slider({ min, max, value, step, send })`, `ui.meter({ min, max, value, tone })`, `ui.space()`, and the pieces on `ui.piece`. Every node also takes `width` and `height` (pixels, `"fit"`, `"fill"` or `{ fill: <weight> }`), `key` and `send` (a `gridRow` has no size). Colors are names: `paper`, `ink`, `dim`, `hair`, `shade`, `accent`, `good`, `warn`, `bad`. A box with `scroll` keeps 8 px at its right for its scroll bar, so what is inside it has that much less width (the pieces `list` and `table` scroll). [panel/README.md](panel/README.md) has each prop, the sizes and the pieces.
 
 **`send`** is data, the same targets a view's gestures send: `{ control: "<input>", value: <record> }`, `{ param: "<param>", value: <value> }` or `{ edit: "arg.<address>", value: <value> }`. A slider leaves out the number it is dragged to: `{ param: "<param>" }`, `{ edit: "arg.<address>" }` or `{ control: "<input>", field: "<field>", value: { <the other fields> } }` (`field` is `value` if left out). Give it the target's own `min` and `max`, and `step` where only some numbers are taken: with no step it can send any number in its range. Over a param, take them from the snapshot: `ui.slider({ ...snapshot.ranges.<param>, value: snapshot.params.<param>, send: { param: "<param>" } })`.
 
@@ -568,7 +595,7 @@ import { <builder> } from "./<file>.grammar.js";
 export const <runtime> = defineRuntime(<builder>, {
   clock: (record) => ({ tick: <seconds> }),                 // or { frame: true }, or { demand: true }. <seconds>: the step length your spec wants
   init: (record, ctx) => ({ <field>: <initial>, … }),       // a state that fits your Dialect's state
-  step(state, { T, dt, record, kernels, inputs, events, rng }) {   // init's ctx has no T, dt, inputs or events
+  step(state, { T, dt, record, kernels, inputs, events, rng, files }) {   // init's ctx has no T, dt, inputs or events; it has files
     kernels.<slot>(<instance>, <what inputs.<event-input> gave>);   // the part's own lambda by slot; any by id: kernels["<construct>.<slot>"]
     kernels["<construct>.<slot>.<name>"](<instance>);         // a call that declares a name (.<slot>("<name>", …)), by that name
     // …
@@ -583,6 +610,7 @@ export const <runtime> = defineRuntime(<builder>, {
 - **`step` returns the next state** and keeps no other memory: no module-level variables, no `Math.random` (use `ctx.rng`), no clock. The state must fit your Dialect's `state`, with the fields the Program declares (N002). A field the Program does not declare in the extensible struct is N003, in any run. A development run also freezes the state and runs each step twice to check (N003). Read a Program's declarations from `record` (`record.<decls>`) to carry its fields from step to step.
 - **`ctx.inputs`** holds each value input converted into your frames, and each Event input's records since your last step, in order. Each record carries `<record>.$T`, the instant in seconds its producer sent it at: read-only, and not among its keys. `ctx.globals` is what your lambdas' globals read: set an Event record's name, `ctx.globals.<name> = <record>`, before calling a lambda that reads it, and `ctx.globals.<name> = null` before calling one of those slots without a record (a spawn by rate, say). A lambda in a slot listed in `record.slots` reads the name as possibly null, so it checks first, `if (<name> != null) { … <name>.<field> … }` or `if (<name> == null) return;`; an unchecked read is L008.
 - **`ctx.kernels`** holds each lambda by its id: `<instance>.<slot>`, with `#<n>` unless the slot is `once` (`<n>` counts the calls of that slot, from 0). That id is the stable one. A call whose slot declares a name (`.<slot>("<name>", …)`) is also there as `kernels["<instance>.<slot>.<name>"]`, the same function. The part's own lambdas are there by slot name alone too (`kernels.<slot>`). `Object.keys(ctx.kernels)` lists the ids only.
+- **`ctx.files.<name>`** is a declared data file (Data files, above) by the name your Dialect gives it, in `init` and in `step`, deeply frozen: a `json` file is its parsed value (the object or array itself), a `text` or `csv` file is its text, which your code parses.
 - **Every Event port needs its max** in `events` (D033). The workbench's check sizes each queue from the maxes and the clocks, and refuses a reliable wire that could overflow (S116).
 - **A Control is an Event input.** A person plays a part through the Controls its UI declares, each named by the Event input it plays (`defineUI`, Controls): a buttons Control sends a record each time a button's held state changes, a `triggers` Control one per note on and off, a number one per change. There is no other way in, so keep the last record in your state to know what is held now. A workbench file wires one as `.wire(page.out.<control>, <part>.in.<control>)`, and the same wire into each of two parts from one package gives each its own keyed Control (or one with `to`), which the page names `<part>.<control>`; played alone, the page wires each Control to the input of its name. A runtime reads the package's data files as `ctx.files.<name>`.
 - **An example runs alone** (a preset, a test), so no wire feeds its value inputs. A `required` one reads its seam type's zero there (`0`, `false`, `""`, zeros for a vector or point, an empty list, a record of its fields' declared defaults or else zeros), with the warning S113; an enum has no zero, nor has a record with an enum field that has no default, so give such an input a `default` instead. A workbench file still refuses an unwired required input. A Program whose name no part may have (`page`, a generated view's name, a name that is not an identifier) plays as a part with a safe name, with the warning H017: `ctx.part` is that name, while lambda ids stay `<program>.<slot>`.
@@ -696,7 +724,7 @@ export default ($) => {
 - **`$` is the returned Program's params**, and a lambda reads its own Program's `$`, as before. Build-time code may not read a held Program's param (B021): set what the held Program needs with a literal. A file of several Programs whose build-time code reads `$` runs that code again once it knows which Program is returned, and only that run judges the reads, so keep the code free of side effects.
 - The file's top-level `const`s and helpers are visible to every Program's lambdas.
 - **Holding is not running.** A held Program is built, checked and lowered; your runtime is not handed it and nothing steps it. The build gives each held Program's own record beside yours: `run` returns `{ record, diagnostics, programs: { <part>: { dialect, record } } }`.
-- **An Argument address** of a held Program's call is that call's own (`<tag>.<slot>#<n>:<i>`); when two Programs of the file have a call at one address, write the Program's name and a slash first: `<part>/<tag>.<slot>#<n>:<i>`. `siteOf(<record>, "arg.<address>")` counts a call's place across every Program of the file, so `calls` is above 1 when one line made calls in two of them. On the page, a view, Grip or Control of the returned Program may target such an address, and the edit is written into the held Program's call.
+- **An Argument address** ([grammar](#targets-and-grips)) of a held Program's call is that call's own (`<tag>.<slot>#<n>:<i>`); when two Programs of the file have a call at one address, write the Program's name and a slash first: `<part>/<tag>.<slot>#<n>:<i>`. `siteOf(<record>, "arg.<address>")` counts a call's place across every Program of the file, so `calls` is above 1 when one line made calls in two of them. On the page, a view, Grip or Control of the returned Program may target such an address, and the edit is written into the held Program's call.
 - **A Grammar with no param slot has no `$`:** build-time code that reads `$.<name>` in such a file is B003, saying the language has no params. A read before any Program opens knows no language, so it gets the ordinary B003, whose tip says that such a language takes the value as a literal.
 
 A lambda sees only its parameters and locals, the Dialect's globals, intrinsics and library, `.fn` and `.const` units, `$`, and the file's top-level `const` arrows and plain data. The Runtime Subset has `if`, ternaries, bounded `for` loops, strings, arrays (`[...a, ...b]` concatenates lists, the max being the sum) and `**`, but no `while`, `new`, template literals, `?.` or spread anywhere else. Read [docs/lambdas.md](docs/lambdas.md) when a lambda or helper is refused for a name or construct, or your spec limits what a lambda may write.

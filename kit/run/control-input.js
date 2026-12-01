@@ -24,8 +24,9 @@ export const TEXT_MAX = 256;
 export function controlRangeProblem(decl, record) {
   const v = record?.value;
   if (decl?.kind === "number" && typeof v === "number") {
-    if (typeof decl.min === "number" && !(v >= decl.min)) return `its value ${v} is below the minimum ${decl.min} the Control declares (min ${decl.min}, max ${decl.max})`;
-    if (typeof decl.max === "number" && !(v <= decl.max)) return `its value ${v} is above the maximum ${decl.max} the Control declares (min ${decl.min}, max ${decl.max})`;
+    const sendRange = `send a value from ${decl.min} to ${decl.max}`;
+    if (typeof decl.min === "number" && !(v >= decl.min)) return `its value ${v} is below the minimum ${decl.min} the Control declares (min ${decl.min}, max ${decl.max}): lower the Control's min to at most ${v}, or ${sendRange}`;
+    if (typeof decl.max === "number" && !(v <= decl.max)) return `its value ${v} is above the maximum ${decl.max} the Control declares (min ${decl.min}, max ${decl.max}): raise the Control's max to at least ${v}, or ${sendRange}`;
   }
   if (decl?.kind === "text" && typeof v === "string") {
     const max = typeof decl.max === "number" ? decl.max : TEXT_MAX;
@@ -33,7 +34,10 @@ export function controlRangeProblem(decl, record) {
     if (v.length > max) {
       let n = 0;
       for (const _ of v) n++;
-      if (n > max) return `its value has ${n} characters (code points), more than the maximum of ${max} the Control ${typeof decl.max === "number" ? "declares" : "holds when it declares none"}`;
+      if (n > max) {
+        const change = typeof decl.max === "number" ? `raise the Control's max to at least ${n}` : `declare max: ${n} or more on the Control (it holds ${TEXT_MAX} when it declares none)`;
+        return `its value has ${n} characters (code points), more than the maximum of ${max} the Control ${typeof decl.max === "number" ? "declares" : "holds when it declares none"}: ${change}, or send at most ${max} characters`;
+      }
     }
   }
   return null;
