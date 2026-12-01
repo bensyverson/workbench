@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  tile, split, layoutOf, tilesOf, tileOf, openViews, closedViews, normalize, moveView, splitWith, closeView, activate,
+  tile, split, layoutOf, tilesOf, tileOf, openViews, closedViews, normalize, moveView, splitWith, closeView, activate, viewChoices, toggleView,
   resize, serialize, deserialize, MIN_FRACTION, ZONE_EDGE, zoneOf,
 } from "../dock-model.js";
 
@@ -324,4 +324,30 @@ test("a deeply nested stored layout does not overflow the stack", () => {
   for (let i = 0; i < 5000; i += 1) node = { t: "split", dir: i % 2 ? "row" : "col", kids: [node, { t: "tile", views: ["b"] }], sizes: [1, 1] };
   const l = deserialize(JSON.stringify({ v: 1, root: node }), KNOWN, null);
   sound(l);
+});
+
+test("viewChoices: every known view in order, each with whether it is open, so a menu can check the open ones", () => {
+  const l = normalize(layoutOf(row(tile(["c"]), tile(["a"])), ["b", "d"]), KNOWN);
+  assert.deepEqual(viewChoices(l, KNOWN), [{ id: "a", open: true }, { id: "b", open: false }, { id: "c", open: true }, { id: "d", open: false }]);
+  assert.deepEqual(viewChoices(layoutOf(null, KNOWN), KNOWN).map((c) => c.open), [false, false, false, false]);
+});
+
+test("toggleView: a closed view opens in the tile asked for, an open one closes, an unknown one changes nothing", () => {
+  const l = normalize(layoutOf(row(tile(["a"]), tile(["b"])), ["c", "d"]), KNOWN);
+  const opened = toggleView(l, "c", tilesOf(l)[1].id, KNOWN);
+  assert.deepEqual(names(opened), ["a", "b+c"]);
+  assert.equal(tileOf(opened, "c").active, "c");
+  const closed = toggleView(opened, "b", tilesOf(opened)[0].id, KNOWN);
+  assert.deepEqual(names(closed), ["a", "c"]);
+  assert.ok(closed.closed.includes("b"));
+  assert.equal(toggleView(l, "zzz", tilesOf(l)[0].id, KNOWN), l);
+  sound(opened);
+  sound(closed);
+});
+
+test("toggleView with every view closed opens the view alone, and with a null tile in the first tile", () => {
+  const empty = layoutOf(null, KNOWN);
+  assert.deepEqual(names(toggleView(empty, "b", null, KNOWN)), ["b"]);
+  const l = normalize(layoutOf(row(tile(["a"]), tile(["b"])), ["c", "d"]), KNOWN);
+  assert.deepEqual(names(toggleView(l, "c", null, KNOWN)), ["a+c", "b"]);
 });

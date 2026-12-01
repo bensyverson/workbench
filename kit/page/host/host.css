@@ -189,17 +189,23 @@ body.dock-resizing-y { cursor: row-resize; user-select: none; }
 .dock-x { background: none; border: 0; width: 22px; padding: 0 6px 0 2px; color: var(--ink-2); font-size: 14px; line-height: 1; opacity: .5; }
 .dock-tab:hover .dock-x, .dock-x:focus-visible { opacity: 1; }
 .dock-x:hover { color: var(--accent); }
-.dock-plus-wrap { position: relative; margin-left: auto; flex: none; }
-.dock-plus { background: none; border: 0; border-left: 1px solid var(--hair); height: 100%; width: 30px; font-size: 16px; line-height: 1; color: var(--ink-2); }
-.dock-plus:hover { color: var(--ink); }
-.dock-menu { position: absolute; right: 0; top: 100%; z-index: 20; min-width: 200px; max-width: 80vw; background: var(--bg); border: 1px solid var(--ink); display: flex; flex-direction: column; }
-.dock-item { background: none; border: 0; border-bottom: 1px solid var(--hair); text-align: left; padding: 6px 10px; display: flex; flex-direction: column; gap: 1px; }
+.dock-views-wrap { position: relative; margin-left: auto; flex: none; display: flex; }
+.dock-views { display: flex; align-items: center; gap: 6px; padding: 0 10px; background: var(--fill); border: 0; border-left: 1px solid var(--hair); color: var(--ink); font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+.dock-views:hover, .dock-views[aria-expanded="true"] { background: var(--ink); color: var(--bg); }
+.dock-menu { position: absolute; right: 0; top: 100%; z-index: 20; min-width: 220px; max-width: 80vw; background: var(--bg); border: 1px solid var(--ink); display: flex; flex-direction: column; }
+.dock-item { background: none; border: 0; border-bottom: 1px solid var(--hair); text-align: left; padding: 6px 10px 6px 6px; display: flex; flex-direction: row; align-items: baseline; gap: 4px; }
+.dock-item-text { display: flex; flex-direction: column; gap: 1px; }
 .dock-item:hover, .dock-item:focus-visible { background: var(--fill); }
+.dock-check { flex: none; width: 14px; text-align: center; font-weight: 700; }
 .dock-reset { border-bottom: 0; color: var(--ink-2); }
 .dock-menu-note { margin: 0; padding: 6px 10px; }
+.dock-empty-note { padding: 28px 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-size: 13px; }
+.dock-empty-note p { margin: 0; }
+.dock-empty-note .dock-views-wrap { margin: 10px 0 0; }
+.dock-empty-note .dock-views { border: 1px solid var(--ink); padding: 8px 14px; font-size: 12px; }
+.dock-empty-note .dock-views-wrap.body .dock-menu { left: 0; right: auto; }
 .dock-body { flex: 1; min-height: 0; min-width: 0; overflow: auto; position: relative; }
 .dock-body[data-scroll="self"] { overflow: hidden; }
-.dock-body > .dock-menu-note { padding: 14px; }
 /* a view is a section of its own; one that fills its tile is a column the tile body does not scroll */
 .dockview { padding: 8px 14px 16px; min-width: 0; }
 .dockview.fill { height: 100%; display: flex; flex-direction: column; min-height: 0; padding: 8px 14px; }
@@ -221,6 +227,7 @@ body.dock-dragging { cursor: grabbing; user-select: none; }
 .dock.flat .dock-title { flex: 1; }
 .dock.flat .dock-flat-foot { display: flex; justify-content: flex-end; border-top: 1px solid var(--hair); height: 30px; }
 .dock.flat .dock-x { opacity: 1; }
+.dock.flat .dock-menu { top: auto; bottom: 100%; }
 .dock.flat .viewcol { flex: none; height: 70vh; }
 .dock.flat .dockview.fill { height: auto; }
 .dock.flat .codebox, .dock.flat .editor { flex: none; overflow: visible; }

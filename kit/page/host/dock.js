@@ -1,6 +1,5 @@
 // The dock: the page's views in tiles with tab strips, which a person arranges (drag a tab to another tile's tabs, or to
-// an edge of a tile to split it; drag or arrow a gutter to resize; close a view with its x and open it again from a
-// tile's +). The arrangement is dock-model.js's data; this draws it and writes each change back. A view's element is
+// an edge of a tile to split it; drag or arrow a gutter to resize; close a view with its x, and open it again from the Views button of any tile, which lists them all). The arrangement is dock-model.js's data; this draws it and writes each change back. A view's element is
 // made by the page, lives on as the same element wherever it is put, and is kept in `stash` while closed, so the page
 // can look it up by id at any time.
 //
@@ -9,8 +8,9 @@
 
 import { h } from "./dom.js";
 import {
-  activate, closeView, closedViews, deserialize, moveView, normalize, openViews, resize, splitWith, tilesOf, zoneOf, MIN_FRACTION,
+  activate, closeView, closedViews, deserialize, moveView, normalize, openViews, resize, splitWith, tilesOf, toggleView, viewChoices, zoneOf, MIN_FRACTION,
 } from "./dock-model.js";
+import { viewsButton } from "./dock-menu.js";
 import { clearStored, loadLayout, readStored, writeStored } from "./dock-store.js";
 
 /** @import { DockLayout, DockNode, Tile, Split, Zone } from "./dock-model.js" */
@@ -23,7 +23,7 @@ import { clearStored, loadLayout, readStored, writeStored } from "./dock-store.j
  * @property {string | (() => string)} title
  * @property {any} el  the view's element, which the dock moves and never makes
  * @property {"body" | "self"} [scroll]  "body" (the default): the tile's body scrolls it; "self": it fills the tile
- * @property {string} [about]  one line in the + menu
+ * @property {string} [about]  one line in the Views menu
  * @property {() => { text: string, bad?: boolean } | null} [badge]
  */
 
@@ -92,50 +92,14 @@ export function createDock({ root, stash, views: given, defaults, storage = null
   /** @param {DockNode | null} n @returns {string} */
   const shapeOf = (n) => (!n ? "-" : n.t === "tile" ? `t${n.id}[${n.views.join(",")}]` : `s${n.id}${n.dir}(${n.kids.map(shapeOf).join(" ")})`);
 
-  /**
-   * One + menu, closed views to open in `tileId` (null: the first tile, or a new one) and Reset layout.
-   * @param {string | null} tileId @param {() => void} close
-   */
-  function menu(tileId, close) {
-    const closed = closedViews(layout, ids());
-    const items = closed.map((id) => {
-      const v = /** @type {DockView} */ (byId().get(id));
-      return h("button", { class: "dock-item", role: "menuitem", type: "button", onclick: () => { close(); set(moveView(layout, id, tileId ?? tilesOf(layout)[0]?.id ?? "", null, ids())); } },
-        h("span", { class: "dock-item-title" }, titleOf(v)), v.about ? h("small", { class: "dim" }, v.about) : null);
+  /** The Views button for a tile (null: the first tile, or a new one): what it lists is read when it opens. @param {string | null} tileId @param {"strip" | "body"} [where] */
+  function viewsFor(tileId, where = "strip") {
+    return viewsButton({
+      where,
+      items: () => viewChoices(layout, ids()).map(({ id, open }) => { const v = /** @type {DockView} */ (byId().get(id)); return { id, open, title: titleOf(v), about: v.about }; }),
+      toggle: (id) => set(toggleView(layout, id, tileId, ids())),
+      reset,
     });
-    return h("div", { class: "dock-menu", role: "menu" },
-      items.length ? items : h("p", { class: "dim dock-menu-note" }, "Every view is open."),
-      h("button", { class: "dock-item dock-reset", role: "menuitem", type: "button", onclick: () => { close(); reset(); } }, "Reset layout"));
-  }
-
-  /** A + button and its menu, which closes on a press elsewhere or Escape. @param {string | null} tileId */
-  function plus(tileId) {
-    const wrap = h("div", { class: "dock-plus-wrap" });
-    const button = h("button", { class: "dock-plus", type: "button", title: "Open a view", "aria-label": "Open a view", "aria-haspopup": "menu", "aria-expanded": "false", onclick: () => toggle() });
-    wrap.append(button);
-    /** @type {any} */
-    let open = null;
-    const close = () => {
-      open?.remove();
-      open = null;
-      button.setAttribute("aria-expanded", "false");
-      removeEventListener("pointerdown", away, true);
-      removeEventListener("keydown", esc, true);
-    };
-    /** @param {Event} e */
-    const away = (e) => { if (!wrap.contains(/** @type {Node} */ (e.target))) close(); };
-    /** @param {KeyboardEvent} e */
-    const esc = (e) => { if (e.key === "Escape") { close(); button.focus(); } };
-    function toggle() {
-      if (open) { close(); return; }
-      open = menu(tileId, close);
-      wrap.append(open);
-      button.setAttribute("aria-expanded", "true");
-      addEventListener("pointerdown", away, true);
-      addEventListener("keydown", esc, true);
-      open.querySelector("button")?.focus();
-    }
-    return wrap;
   }
 
   function reset() {
@@ -164,7 +128,7 @@ export function createDock({ root, stash, views: given, defaults, storage = null
     const tabs = h("div", { class: "dock-tabs", role: "tablist" }, t.views.map((id) => tabOf(/** @type {DockView} */ (all.get(id)), t)));
     const body = h("div", { class: "dock-body", role: "tabpanel" });
     for (const id of t.views) put(body, /** @type {DockView} */ (all.get(id)).el);
-    const tile = h("section", { class: "dock-tile", "data-tile": t.id }, h("div", { class: "dock-strip" }, tabs, plus(t.id)), body);
+    const tile = h("section", { class: "dock-tile", "data-tile": t.id }, h("div", { class: "dock-strip" }, tabs, viewsFor(t.id)), body);
     tileEls.set(t.id, { tile, tabs, body });
     return tile;
   }
@@ -271,7 +235,7 @@ export function createDock({ root, stash, views: given, defaults, storage = null
       section.append(v.el);
       return section;
     });
-    return h("div", { class: "dock-flat" }, sections, h("div", { class: "dock-flat-foot" }, plus(null)));
+    return h("div", { class: "dock-flat" }, sections, h("div", { class: "dock-flat-foot" }, viewsFor(null)));
   }
 
   function draw() {
@@ -290,9 +254,10 @@ export function createDock({ root, stash, views: given, defaults, storage = null
     if (!flatNow) paint();
   }
 
-  /** What there is when every view is closed: a strip with the + to bring them back. */
+  /** What there is when every view is closed: a strip with the Views button, and a body that says plainly how to bring them back. */
   function emptyTile() {
-    return h("section", { class: "dock-tile dock-empty" }, h("div", { class: "dock-strip" }, h("div", { class: "dock-tabs" }), plus(null)), h("div", { class: "dock-body" }, h("p", { class: "dim dock-menu-note" }, "No view is open: use + to open one.")));
+    return h("section", { class: "dock-tile dock-empty" }, h("div", { class: "dock-strip" }, h("div", { class: "dock-tabs" }), viewsFor(null)),
+      h("div", { class: "dock-body" }, h("div", { class: "dock-empty-note" }, h("p", null, "Every view is closed."), h("p", { class: "dim" }, "Open the views you want from the Views menu."), viewsFor(null, "body"))));
   }
 
   // ---- dragging a tab ----

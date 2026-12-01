@@ -200,6 +200,23 @@ export function closeView(layout, view, known) {
   return normalize(r, known);
 }
 
+/** @param {DockLayout} layout @param {string[]} known @returns {{ id: string, open: boolean }[]} every known view, in `known`'s order, and whether it is open */
+export function viewChoices(layout, known) {
+  const open = openViews(layout);
+  return known.map((id) => ({ id, open: open.includes(id) }));
+}
+
+/**
+ * What a choice in the views menu does: an open view closes, a closed one opens in `tileId` (null: the first tile, or a
+ * tile of its own when none is open). An unknown view changes nothing.
+ * @param {DockLayout} layout @param {string} view @param {string | null} tileId @param {string[]} known @returns {DockLayout}
+ */
+export function toggleView(layout, view, tileId, known) {
+  if (!known.includes(view)) return layout;
+  if (tileOf(layout, view)) return closeView(layout, view, known);
+  return moveView(layout, view, tileId ?? tilesOf(layout)[0]?.id ?? "", null, known);
+}
+
 /** @param {DockLayout} layout @param {string} tileId @param {string} view @returns {DockLayout} */
 export function activate(layout, tileId, view) {
   const t = tilesOf(layout).find((x) => x.id === tileId);
