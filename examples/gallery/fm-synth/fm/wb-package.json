@@ -1,0 +1,189 @@
+{
+  "name": "fm",
+  "version": "0.2.0",
+  "kit": "0.5",
+  "description": "FM synthesis: operators, per-operator envelopes, an algorithm of modulation cables, voices that steal the oldest, and a renderer that makes samples on demand.",
+  "entry": {
+    "dialect": "fm.dialect.js",
+    "grammar": "fm.grammar.js",
+    "ui": "fm.ui.js",
+    "runtime": "fm.runtime.js"
+  },
+  "modules": [
+    "scope.js",
+    "algo.js",
+    "envpic.js",
+    "panel.js",
+    "wav.js"
+  ],
+  "examples": [
+    "examples/sine.js",
+    "examples/epiano.js",
+    "examples/bell.js",
+    "examples/bass.js",
+    "examples/brass.js",
+    "examples/organ.js",
+    "examples/marimba.js",
+    "examples/clav.js",
+    "examples/gong.js",
+    "examples/lead.js",
+    "examples/pad.js",
+    "examples/chain.js",
+    "examples/hat.js"
+  ],
+  "refusals": [
+    {
+      "module": "refusals/cycle.js",
+      "code": "A001"
+    },
+    {
+      "module": "refusals/silent.js",
+      "code": "A003"
+    }
+  ],
+  "tests": [
+    {
+      "name": "steals-oldest",
+      "example": "examples/sine.js",
+      "inputs": [
+        {
+          "T": 0.1,
+          "in": "key",
+          "value": {
+            "index": 12,
+            "on": true,
+            "velocity": 1
+          }
+        },
+        {
+          "T": 0.2,
+          "in": "key",
+          "value": {
+            "index": 14,
+            "on": true,
+            "velocity": 1
+          }
+        },
+        {
+          "T": 0.3,
+          "in": "key",
+          "value": {
+            "index": 16,
+            "on": true,
+            "velocity": 1
+          }
+        },
+        {
+          "T": 0.4,
+          "in": "key",
+          "value": {
+            "index": 17,
+            "on": true,
+            "velocity": 1
+          }
+        },
+        {
+          "T": 0.5,
+          "in": "key",
+          "value": {
+            "index": 19,
+            "on": true,
+            "velocity": 1
+          }
+        }
+      ],
+      "expect": [
+        {
+          "at": 0.45,
+          "state": {
+            "voices.length": 4,
+            "voices[0].note": 60
+          }
+        },
+        {
+          "at": 0.6,
+          "state": {
+            "voices.length": 4,
+            "voices[0].note": 62,
+            "voices[3].note": 67
+          }
+        }
+      ]
+    },
+    {
+      "name": "key-off-releases",
+      "example": "examples/sine.js",
+      "inputs": [
+        {
+          "T": 0.1,
+          "in": "key",
+          "value": {
+            "index": 12,
+            "on": true,
+            "velocity": 0.5
+          }
+        },
+        {
+          "T": 0.2,
+          "in": "key",
+          "value": {
+            "index": 12,
+            "on": false,
+            "velocity": 0
+          }
+        }
+      ],
+      "expect": [
+        {
+          "at": 0.15,
+          "state": {
+            "voices.length": 1,
+            "voices[0].held": true,
+            "voices[0].velocity": 0.5
+          }
+        },
+        {
+          "at": 0.3,
+          "state": {
+            "voices.length": 1,
+            "voices[0].held": false
+          }
+        }
+      ]
+    }
+  ],
+  "files": {
+    "algo.js": "sha256-XJdDOLXRIKj4Yt5grq5Dw4ZLqBHAEMrA4cHzK27xPb0=",
+    "colors.js": "sha256-7zw7gyo1BIdP4jZg90h4JAbda9dd8UDjt+/6q/aFSYE=",
+    "env.js": "sha256-j9awjkPEEj3VlC57ToMOZ8ln9N2BOyXU4rbq+diaSdo=",
+    "envpic.js": "sha256-5Hv8X7KixeKnvTprsuPDKkfPVHfsR8nvRphAVzW2tUw=",
+    "examples/bass.js": "sha256-RpJZMOvpQNWPBirYUzbVQuHyv26qhE5vJ5nN4esHIkU=",
+    "examples/bell.js": "sha256-uMrUSmJJ0veQjUFg43D2iIZMzQIaeld6EQl8G2RZ7cg=",
+    "examples/brass.js": "sha256-E45hMdOpkzP6UBMUku2Dq75r+iHmHw+TQgcH/wrPuOg=",
+    "examples/chain.js": "sha256-nJBEL6+qmKEm/YS5cKo71dDlEjrn2aHL/FItU1F45FU=",
+    "examples/clav.js": "sha256-OaXYlJbGgM0WoNiQDAljmwjGT5wa5LQ6DQN+ASYUa9M=",
+    "examples/epiano.js": "sha256-Y38W8Ca1h8kboCkQo/5nt3OmCYQUDsIchNxtPuAtIjI=",
+    "examples/gong.js": "sha256-KiiXldP/0g3KDyARdxgyiN+iXpMhfhlSTgOElhpfd9g=",
+    "examples/hat.js": "sha256-Lzg90C3MwBo3DW514jqDJB8or/j5AH7HAf6zh5+z/QU=",
+    "examples/lead.js": "sha256-CMgfgmEnWGbMhoeAOGTVZP8I8lc3c1DMHp1rHe/NjRw=",
+    "examples/marimba.js": "sha256-z8GG9egxGFSEr46JRRzW9Vd+/kBkai23pX/I+B8Tydk=",
+    "examples/organ.js": "sha256-QhwMTdh1yg3APt506/x8jNZ9ypfkjrvOQhAYMQEForA=",
+    "examples/pad.js": "sha256-U6fl924JhVhGLk7kTKd2+emi5cYETn0mkQc9KDsF0Ks=",
+    "examples/sine.js": "sha256-PF/2BDgJdgn64eScp87PJtWywlC5dOFHVKXPrdaNYYw=",
+    "fft.js": "sha256-iB/j9gYoXHssGRnB8f/EGyPQK7yk5NwEw6ZSEtuNExo=",
+    "fm.dialect.js": "sha256-8aS6hMRKnwuaHmVGzrhH7FjRJgJVsDXenBZgfq3ntx0=",
+    "fm.grammar.js": "sha256-3ieq5QzxHY7KM1mNWAm2klpg9HdGKDVJnaL9D6r/5Wo=",
+    "fm.runtime.js": "sha256-XHBTi/k0nu5w0NCZiD8L7y77YvNuYRFyjQvuB+/PPTc=",
+    "fm.ui.js": "sha256-lnkBh98RCMR9ve9rn1t0CBba6x/ZhA0bZeLYiFD4cYg=",
+    "graph.js": "sha256-/M0VVdHw+7Y1Yn3SvH/qFwfLVycRmJ2dcGzOWdKhjOk=",
+    "panel.js": "sha256-Y3IXFKtGZEJgEiQgGateO5Hk1ynzH6Seee2yRp2GskM=",
+    "patch.js": "sha256-PkHsToKrwRwt/p558CzM71eGcF+964/ocC9fdHuNwWk=",
+    "pitch.js": "sha256-CgvFQgM+/YWEK2lSiGEFqUnV4OId5V6lsZOO4lzTgFk=",
+    "refusals/cycle.js": "sha256-LSV5OwdYAdrcYIkN+vgXcX5quw2z8GYmbD7qIVSMPYM=",
+    "refusals/silent.js": "sha256-Wzx1NSvT+uwJdoPJDrlY/qsKHX7SFdts6X/T6KrXHsw=",
+    "render.js": "sha256-RG/2BoWM9LclnjMGKUTNv2/r8MfJ5+IYF6DY+A7CRe8=",
+    "scope.js": "sha256-pixENyIp8eGibPZ/bgIqt/IBo6JLufLGZMn6wYACx3Q=",
+    "synth.js": "sha256-77+CSXKqm3HUenCsQVGzxVtQRBVxwFCeW8B924OGnvo=",
+    "wav.js": "sha256-ixq92LW/7vkS+vMq8XrTqPC7zfCmUAPx+Mwwz3H1KFs="
+  }
+}

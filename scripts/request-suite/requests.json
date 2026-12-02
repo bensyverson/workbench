@@ -75,7 +75,7 @@
   {
     "id": "fm-voices-rate",
     "kind": "param change",
-    "workbench": { "gallery": "fm-synth" },
+    "workbench": { "path": "examples/gallery/fm-synth" },
     "request": "Give the patch 8 voices and set the sample rate to 48000."
   }
 ]

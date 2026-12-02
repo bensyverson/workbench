@@ -1,14 +1,13 @@
-// A radix-2 FFT (the kit has none), with its own sine so the picture is the same everywhere.
-import { sinRad, cosRad } from "./mathk.js";
-
+// A radix-2 FFT (the kit has none).
 const TWO_PI = 6.283185307179586;
 
-// Magnitudes of bins 0 .. n/2 of a Hann-windowed block of n samples (n a power of two).
+// Amplitudes of bins 0 .. n/2 of a Hann-windowed block of n samples (n a power of two): a
+// full-scale sine on a bin's center reads 1.
 export function spectrum(samples) {
   const n = samples.length;
-  const re = new Array(n);
-  const im = new Array(n).fill(0);
-  for (let i = 0; i < n; i++) re[i] = samples[i] * (0.5 - 0.5 * cosRad((TWO_PI * i) / n));
+  const re = new Float64Array(n);
+  const im = new Float64Array(n);
+  for (let i = 0; i < n; i++) re[i] = samples[i] * (0.5 - 0.5 * Math.cos((TWO_PI * i) / n));
   for (let i = 1, j = 0; i < n; i++) {   // bit reversal
     let bit = n >> 1;
     for (; j & bit; bit >>= 1) j ^= bit;
@@ -19,7 +18,7 @@ export function spectrum(samples) {
     const angle = -TWO_PI / len;
     for (let i = 0; i < n; i += len) {
       for (let k = 0; k < len / 2; k++) {
-        const wr = cosRad(angle * k), wi = sinRad(angle * k);
+        const wr = Math.cos(angle * k), wi = Math.sin(angle * k);
         const a = i + k, b = i + k + len / 2;
         const xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
         re[b] = re[a] - xr; im[b] = im[a] - xi;
