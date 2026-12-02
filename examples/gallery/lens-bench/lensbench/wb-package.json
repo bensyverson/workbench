@@ -1,0 +1,84 @@
+{
+  "name": "lensbench",
+  "version": "0.2.0",
+  "kit": "0.5",
+  "description": "A lens bench: declare a lens, trace light through it, drag its radii, read its spots, MTF and aberrations, and optimize it",
+  "entry": {
+    "dialect": "lensbench.dialect.js",
+    "grammar": "lensbench.grammar.js",
+    "ui": "lensbench.ui.js",
+    "runtime": "lensbench.runtime.js"
+  },
+  "modules": [
+    "section.view.js",
+    "prescription.view.js",
+    "spot.view.js",
+    "fan.view.js",
+    "mtf.view.js",
+    "aberr.view.js",
+    "actions.js"
+  ],
+  "lib": [
+    "plot.js",
+    "optics/geometry.js",
+    "optics/paraxial.js",
+    "optics/trace.js",
+    "optics/setup.js",
+    "optics/spots.js",
+    "optics/fans.js",
+    "optics/diagram.js",
+    "optics/optimize.js"
+  ],
+  "examples": [
+    "examples/singlet.js",
+    "examples/achromat.js",
+    "examples/triplet.js",
+    "examples/sonnar.js",
+    "examples/double-gauss.js"
+  ],
+  "refusals": [
+    {
+      "module": "refusals/nostop.js",
+      "code": "E103"
+    },
+    {
+      "module": "refusals/curvedstop.js",
+      "code": "E107"
+    },
+    {
+      "module": "refusals/noparam.js",
+      "code": "E106"
+    }
+  ],
+  "files": {
+    "aberr.view.js": "sha256-hakrlyzvRkO7xWnqQYKsGla2DEzZp+AFubrU0/oT08Y=",
+    "actions.js": "sha256-VF1G01joMFLo5+iRIb2WR0UFoyy59Dj71xmyWUKxXzQ=",
+    "examples/achromat.js": "sha256-2u3JQhD1Yt16qnx2AxoiRKGgRRe/2fZwLwWxSTP3Qpg=",
+    "examples/double-gauss.js": "sha256-DlRlXp2ritocs/eb/OC+yOzgcPKQdy7yqEKEZ4vhZD0=",
+    "examples/singlet.js": "sha256-KH4cDUDZ8kKllItAZ6NomCv82F4/uB3C9+vAda0s5yY=",
+    "examples/sonnar.js": "sha256-45h1Jo/l3GX/WMpY0GzzLMH3sp08tFtH4tNeu5R/C4I=",
+    "examples/triplet.js": "sha256-A2swDXMz6MVp/0bYFLTsS28LcK4j3iw3u7ImWKFmp4U=",
+    "fan.view.js": "sha256-xcR9Ap2xJ4nK+/YDtk9PH7O6GT65nC0gpakQ7E8L3KQ=",
+    "glasses.csv": "sha256-5i51JntzN0NTLGnF2DLlEYClGtmLaqKABXDZ82MdYvA=",
+    "lensbench.dialect.js": "sha256-41jvXd+jCBaaoMvlux5U02cCgq2AlhjFeeguTCyNwfg=",
+    "lensbench.grammar.js": "sha256-/jO4aX9f0/30wQoLHYhmsDeZ/4E3eL5Miy8n3oUUkVU=",
+    "lensbench.runtime.js": "sha256-RNvilS/6/3etbAuW1/P8BqbBMmJ4Qqzi/qiXf3IxYDg=",
+    "lensbench.ui.js": "sha256-wyO4rQIkl87lVd39HdVraDkJCG83Gtwft3OZvPxJFKw=",
+    "mtf.view.js": "sha256-hkr9mjykstmVQHLHtDcBqflfhnqAMQt/zjasFNHqQfQ=",
+    "optics/diagram.js": "sha256-bVJnyIlYQ47rgaXGZ0qPs1B8Yse0WKbJbtOaJmdr3yE=",
+    "optics/fans.js": "sha256-ORTzNcNHHJQB/clOdBRkisKQlH+9GJBV8aP+qK+Vk74=",
+    "optics/geometry.js": "sha256-H684nSz/CZa+6olfG8tDWWEZqwveCSwMFvh4qs3NCIc=",
+    "optics/optimize.js": "sha256-WYubcyspxsFlK+JJOwUzkgUgcuBxr3uXo7B7NhrG9RE=",
+    "optics/paraxial.js": "sha256-mvtDX75v16s8rB8qRF3ClhSPApiMW9Gb9PQRT86hCHU=",
+    "optics/setup.js": "sha256-Nss/18fCX2ABDqJo7FBQpwf/C9flM+G1b19TtlXqr2o=",
+    "optics/spots.js": "sha256-/4BIrovbPQOmn9W9R3GGReSOCQGmF4hHX6vttmaAOj8=",
+    "optics/trace.js": "sha256-HSQKa8K9y32FQWLdadNfhuBN9oywMVZT6DQZzpW/Cbs=",
+    "plot.js": "sha256-n07N/L777/A5t/8cRq/oiZqQLQI3S4VdOFffff9MzBk=",
+    "prescription.view.js": "sha256-7STxjYdXmT62mLRIsfK/wT2hNlmpGprj7SxRaBFwe8s=",
+    "refusals/curvedstop.js": "sha256-KP3ztskA2EAn902GSWK+3OpLG8iGtLixZmCzEPc1p/k=",
+    "refusals/noparam.js": "sha256-y7yN6+drdNlouhnVn8CwkD+nkStXU1JAW2jtjGzvO/Y=",
+    "refusals/nostop.js": "sha256-VLZNErR1sSWnstXiJvMwgWuJhfCqHtxUC3FgnCTmoNI=",
+    "section.view.js": "sha256-vS13JkdtXl26YKaFL5OcnIFPsuy+VNTg9ttYh7j4ZF8=",
+    "spot.view.js": "sha256-huWGDLllwMvgBUIckld9WzlUOLPvOQi7w1S2exNRz+c="
+  }
+}

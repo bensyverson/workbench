@@ -4,7 +4,8 @@ import { lens } from "../lensbench.grammar.js";
 // radius is in mm (0 = flat); t is the distance to the next surface; glass is what follows the surface.
 export default ($) => lens("sonnar")
   .param("sensor", { value: 43.27, min: 5, max: 120 })
-  .param("fnumber", { value: 2, min: 1, max: 16 })
+  .param("fnumber", { value: 2, min: 0.7, max: 22 })
+  .param("objdist", { value: 1000000, min: 150, max: 1000000 })
   .surface({ radius: 57.0, t: 8.0, glass: "619605", size: 34.5 })
   .surface({ radius: 146.3, t: 0.4, glass: "air", size: 31.5 })
   .surface({ radius: 36.2, t: 10.0, glass: "671473", size: 31.5 })
