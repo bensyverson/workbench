@@ -158,7 +158,7 @@ describe("wb preview", { concurrency: true }, () => {
 
   test("a target that does not build is exit 4 with why, and one that cannot be read too", async () => {
     const dir = await written(LAYOUT + PREVIEWS);
-    writeFileSync(join(dir, "workbench.js"), readFileSync(join(dir, "workbench.js"), "utf8").replace("ground.in.probe", "ground.in.nothing"));
+    writeFileSync(join(dir, "workbench.js"), readFileSync(join(dir, "workbench.js"), "utf8").replace("ground.in.probe.scout", "ground.in.nothing"));
     const unbuilt = await wb(["preview", "workbench.js", "list"], dir);
     assert.equal(unbuilt.status, 4, unbuilt.stdout + unbuilt.stderr);
     assert.match(unbuilt.stdout, /B003/);

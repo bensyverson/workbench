@@ -33,8 +33,7 @@
     "id": "survey-two-rovers",
     "kind": "two instances of one part feeding one consumer",
     "workbench": { "path": "examples/survey" },
-    "request": "make two rovers and make them both add to the tally",
-    "expectFail": { "code": "S112", "reason": "both rovers' positions would reach ground.in.probe, and an input takes one wire" }
+    "request": "make two rovers and make them both add to the tally"
   },
   {
     "id": "survey-distance-points",

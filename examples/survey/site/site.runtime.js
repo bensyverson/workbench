@@ -1,7 +1,8 @@
 import { defineRuntime } from "kit/define";
 import { site } from "./site.grammar.js";
 
-// One step: each sample not yet taken that lies within reach of the probe is taken, and one record is pushed for it
+// One step: each sample not yet taken that lies within reach of a probe is taken (by the first probe declared that
+// reaches it, since the probes are read in declaration order), and one record is pushed for it
 // (at most MAX_TAKEN a step; the rest wait for the next). The reach is the param `reach`, in meters, or REACH for a
 // Program that declares none.
 
@@ -26,11 +27,11 @@ export const siteRuntime = defineRuntime(site, {
     return { width: record.size.width, height: record.size.height, left: samples.length, samples };
   },
   step(state, { inputs, events, params }) {
-    const [px, py] = inputs.probe;
+    const probes = Object.values(inputs.probe);
     const reach = params.reach ?? REACH;
     let pushed = 0;
     const samples = state.samples.map((x) => {
-      if (x.taken || pushed === MAX_TAKEN || Math.hypot(x.x - px, x.y - py) > reach) return x;
+      if (x.taken || pushed === MAX_TAKEN || !probes.some(([px, py]) => Math.hypot(x.x - px, x.y - py) <= reach)) return x;
       pushed += 1;
       events.taken.push({ at: [x.x, x.y], worth: x.worth });
       return { ...x, taken: true };

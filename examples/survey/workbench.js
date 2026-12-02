@@ -16,6 +16,7 @@ export default () => {
   const ground = site("ground")
     .param("reach", { value: 6, min: 2, max: 20 })
     .size({ width: WIDTH, height: HEIGHT })
+    .probe("scout")
     .sample({ at: [40, 50], worth: 2 })
     .sample({ at: [70, 20], worth: 5 })
     .sample({ at: [120, 30], worth: 8 })
@@ -34,7 +35,7 @@ export default () => {
     .wire(page.out.drive, scout.in.drive)
     .edge(scout.frame.d, ground.frame.m, { scale: 1, offset: [0, 0] })
     .edge(log.frame.c, ground.frame.m, { scale: 1, offset: [2, 2] })
-    .wire(scout.out.at, ground.in.probe)
+    .wire(scout.out.at, ground.in.probe.scout)
     .wire(ground.out.taken, log.in.mark, { rename: { worth: "points" } })
     .wire(ground.out.left, log.in.left)
     .show({ dir: "row", items: [

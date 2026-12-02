@@ -81,13 +81,21 @@ export const checks = {
     );
   },
 
-  // Ben's request, verbatim. Fails today: S112
+  // Ben's request, verbatim: two rovers, one tally, and each rover's position reaches the site that feeds the tally, on
+  // an input of its own (an input takes one wire, so the site must declare a probe per rover)
   "survey-two-rovers": (ctx) => {
     const rovers = partsOf(ctx, "rover");
-    const reporting = rovers.filter((r) => wires(ctx).some((w) => w.from === `${r.name}.out.at`));
+    const tallies = partsOf(ctx, "tally");
+    const sites = new Set(partsOf(ctx, "site").map((p) => p.name));
+    const all = wires(ctx);
+    const feeding = new Set(all.filter((w) => w.to.endsWith(".in.mark")).map((w) => w.from.split(".")[0]));
+    const reaching = (/** @type {{ name: string }} */ r) => all.some((w) => w.from === `${r.name}.out.at` && sites.has(w.to.split(".")[0]) && feeding.has(w.to.split(".")[0]));
+    const errors = (ctx.check?.diagnostics ?? []).filter((/** @type {any} */ d) => d.severity === "error");
     return unless(
       [rovers.length < 2, `${rovers.length} rover, not 2`],
-      [reporting.length < rovers.length, "a rover's position goes nowhere, so it adds nothing to the tally"],
+      [tallies.length !== 1, `${tallies.length} tallies, not 1`],
+      [!rovers.every(reaching), "a rover's position goes nowhere, or to a site that feeds no tally, so it adds nothing to the tally"],
+      [errors.length > 0, `wb check finds an error: ${String(errors[0]?.text ?? errors[0]?.message ?? errors[0]?.code).split("\n")[0]}`],
     );
   },
 

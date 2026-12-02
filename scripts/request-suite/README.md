@@ -19,9 +19,9 @@ node scripts/request-suite/run.js score <results folder> [--only <id>] [--json]
 $ node scripts/request-suite/run.js score <results folder>
 request                 builds  predicate  evals  expectFail  result
 survey-reach            yes     pass       3      -           ok
-survey-two-rovers       yes     FAIL       5      matched     ok
+survey-distance-points  yes     FAIL       5      matched     ok
 …
-13 requests: 13 scored, 0 missing; builds 13; predicate pass 10; expectFail matched 2 of 2; 0 regressions, 0 unexpected passes
+13 requests: 13 scored, 0 missing; builds 13; predicate pass 11; expectFail matched 1 of 1; 0 regressions, 0 unexpected passes
 ```
 
 `builds` is the final text passing `wb check` and `wb show` (kit/wb). `predicate` is the request's function in `checks.js`. `evals` counts `steps.jsonl` lines. `expectFail` is `matched` when a request marked as failing today failed, and `UNEXPECTED PASS` when it passed: that is good news that needs `expectFail` removed from `requests.json`. `result` is `ok` when the row is what the suite expects, else `REGRESSION` or `MISSING` (no session folder). A `why` block under the table gives each failing row's reason.

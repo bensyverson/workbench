@@ -15,16 +15,18 @@
   ],
   "examples": [
     "examples/scatter.js",
-    "examples/grid.js"
+    "examples/grid.js",
+    "examples/two.js"
   ],
   "files": {
     "LICENSE": "sha256-cmsTcWGV+0mFiCSouOJPAfe1lbQbsCkYEGcMO1vfehk=",
     "examples/grid.js": "sha256-L0Wufvh+0EaYMfA9TocvaaRKVgk5ZO0LNQL8RCoDBtA=",
     "examples/scatter.js": "sha256-idtWUvxOX5orR1lUKKEWeUZtYiUGsL9X+XW9MGXB2Fc=",
+    "examples/two.js": "sha256-u3ARkiep8AlCuUOrz8ovPqyIKruRW2BHW+MG6qUB+7Y=",
     "site-ground.js": "sha256-/MLGnJSdudggvgNDfoMvbugZeGK98wVVsdfHgGkZofI=",
-    "site.dialect.js": "sha256-QcZVlNO2D+hTh1iyeGB89buzqDUBeIujvAV14191+WY=",
-    "site.grammar.js": "sha256-R1YPB86mxKh5Q9iLVIUJgJCoVSAG1BoprJDGEqyNoDo=",
-    "site.runtime.js": "sha256-Uwz+C49tQRDZnjXU76iS+ihifuPaq28znpDF00as4E0=",
+    "site.dialect.js": "sha256-grCWp9RtGjKcTDcZv+Vd4smHHMo67hBt3xoKj3ynQ4U=",
+    "site.grammar.js": "sha256-iG22fpKYilPMv529XpUWX8tX+ek9Bx5rZGAMBun2NS0=",
+    "site.runtime.js": "sha256-D5i4MZ8rLOa0/wMph+WOXlVjz/K8ZwsAtLpTz+x6jj0=",
     "site.ui.js": "sha256-GTxDZ5To2iN/N0Zcir6yW3YfDxrvRxZV7l8miBN88VQ="
   }
 }

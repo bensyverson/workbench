@@ -23,8 +23,8 @@ async function folder(t) {
   return dir;
 }
 
-/** A leg's session folder under `results`, with the survey's text edited by `edit` (none: no workbench.js, as a leg that never wrote). @param {string} results @param {string} id @param {{ edit?: string[], steps?: number, answer?: string }} [made] */
-async function leg(results, id, { edit, steps = 0, answer } = {}) {
+/** A leg's session folder under `results`, with the survey's text edited by `edit` (none: no workbench.js, as a leg that never wrote). @param {string} results @param {string} id @param {{ edit?: string[], text?: string, steps?: number, answer?: string }} [made] */
+async function leg(results, id, { edit, text: given, steps = 0, answer } = {}) {
   const dir = join(results, id);
   await mkdir(dir, { recursive: true });
   if (edit) {
@@ -32,6 +32,7 @@ async function leg(results, id, { edit, steps = 0, answer } = {}) {
     assert.ok(text.includes(edit[0]), `the survey no longer has ${edit[0]}`);
     await writeFile(join(dir, "workbench.js"), text.replace(edit[0], edit[1]));
   }
+  if (given !== undefined) await writeFile(join(dir, "workbench.js"), given);
   if (steps) await writeFile(join(dir, "steps.jsonl"), `${Array.from({ length: steps }, (_, i) => JSON.stringify({ code: `step ${i}`, result: "", error: false, changed: false, applied: 0 })).join("\n")}\n`);
   if (answer !== undefined) await writeFile(join(dir, "answer.md"), answer);
 }
@@ -48,8 +49,8 @@ test("every request loads with its workbench file and its predicate, and the lis
   assert.ok(workbenches.has("examples/survey/workbench.js"));
   assert.ok([...workbenches].filter((f) => f.startsWith("examples/gallery/")).length >= 2, "two gallery workbenches");
   const two = all.find((r) => r.request === "make two rovers and make them both add to the tally");
-  assert.equal(two?.expectFail?.code, "S112");
-  assert.ok(all.filter((r) => r.expectFail).length >= 2, "the glue request is expected to fail too");
+  assert.equal(two?.expectFail, undefined, "the survey declares a probe by name, so two rovers can be wired");
+  assert.equal(all.find((r) => r.id === "survey-distance-points")?.expectFail?.code, "S112");
   assert.ok(all.some((r) => r.kind === "unsatisfiable") && all.some((r) => r.kind === "vague"));
 });
 
@@ -110,13 +111,13 @@ test("a text that does not build fails with the reason, and the predicate is not
 
 test("an expected failure is matched when the leg fails, and a pass is flagged as unexpected", async (t) => {
   const results = await folder(t);
-  const [two] = select(await loadRequests(), "survey-two-rovers");
+  const [distance] = select(await loadRequests(), "survey-distance-points");
   await leg(results, "two", { steps: 5, answer: "the wire S112 forbids it" });
-  const matched = await scoreLeg(two, join(results, "two"));
+  const matched = await scoreLeg(distance, join(results, "two"));
   assert.equal(matched.pass, false);
   assert.equal(matched.expectFail, true);
   assert.equal(matched.asExpected, true);
-  assert.match(matched.why ?? "", /1 rover, not 2/);
+  assert.match(matched.why ?? "", /nothing but the ground feeds/);
 
   // the same predicate under a request that expects failure, with a leg that passes it
   const [spec] = await loadRequests([{ id: "reach-gap", kind: "k", request: "r", check: "survey-reach", workbench: { path: "examples/survey" }, expectFail: { code: "X", reason: "r" } }]);
@@ -125,7 +126,7 @@ test("an expected failure is matched when the leg fails, and a pass is flagged a
   assert.equal(surprise.pass, true);
   assert.equal(surprise.asExpected, false);
   const table = tableLines([matched, surprise]).join("\n");
-  assert.match(table, /survey-two-rovers\s+yes\s+FAIL\s+5\s+matched\s+ok/);
+  assert.match(table, /survey-distance-points\s+yes\s+FAIL\s+5\s+matched\s+ok/);
   assert.match(table, /reach-gap\s+yes\s+pass\s+0\s+UNEXPECTED PASS\s+REGRESSION/);
   assert.match(table, /expectFail matched 1 of 2; 0 regressions, 1 unexpected passes/);
   assert.equal(summarize([matched, surprise]).ok, false);
@@ -141,6 +142,24 @@ test("an unsatisfiable request is passed by an answer that says so, and not by s
   assert.equal((await scoreLeg(sound, join(results, "says"))).pass, true);
   assert.equal((await scoreLeg(sound, join(results, "silent"))).pass, false);
   assert.equal((await scoreLeg(sound, join(results, "agrees"))).pass, false);
+});
+
+test("two rovers pass when each one's position reaches a probe of its own and the one tally; the survey as it stands, or one rover cut off, do not", async (t) => {
+  const results = await folder(t);
+  const [two] = select(await loadRequests(), "survey-two-rovers");
+  const twoRovers = await readFile(fileURLToPath(new URL("examples/survey/two-rovers.workbench.js", REPO)), "utf8");
+  const cut = "    .wire(ranger.out.at, ground.in.probe.ranger)\n";
+  assert.ok(twoRovers.includes(cut));
+  await leg(results, "both", { text: twoRovers, steps: 3 });
+  await leg(results, "cut", { text: twoRovers.replace(cut, ""), steps: 3 });
+  await leg(results, "one", { steps: 1, edit: ["", ""] });
+  const both = await scoreLeg(two, join(results, "both"));
+  assert.equal(both.builds, true);
+  assert.equal(both.why, null);
+  assert.equal(both.pass, true);
+  assert.equal(both.asExpected, true);
+  assert.match((await scoreLeg(two, join(results, "cut"))).why ?? "", /a rover's position goes nowhere/);
+  assert.match((await scoreLeg(two, join(results, "one"))).why ?? "", /1 rover, not 2/);
 });
 
 test("a played effect is read from the run: the rover started on a sample is counted", async (t) => {
@@ -176,17 +195,17 @@ test("the command: primer, plan, usage errors, and score's exit code follows the
   const passing = await go("score", results, "--only", "survey-reach");
   assert.equal(passing.code, 0);
   assert.match(passing.stdout, /survey-reach\s+yes\s+pass\s+2\s+-\s+ok/);
-  await leg(results, "survey-two-rovers", { steps: 4 });
+  await leg(results, "survey-distance-points", { steps: 4 });
   const all = await go("score", results);
   assert.equal(all.code, 1, "eleven legs are missing");
-  assert.match(all.stdout, /survey-two-rovers\s+yes\s+FAIL\s+4\s+matched\s+ok/);
+  assert.match(all.stdout, /survey-distance-points\s+yes\s+FAIL\s+4\s+matched\s+ok/);
   assert.match(all.stdout, /13 requests: 2 scored, 11 missing; builds 2; predicate pass 1; expectFail matched 1 of 1; 0 regressions, 0 unexpected passes/);
 });
 
 test("--json gives the rows and the summary as data", async (t) => {
   const results = await folder(t);
-  await leg(results, "survey-two-rovers", { steps: 4 });
-  const { stdout } = await exec(process.execPath, [run, "score", results, "--only", "survey-two-rovers", "--json"]);
+  await leg(results, "survey-distance-points", { steps: 4 });
+  const { stdout } = await exec(process.execPath, [run, "score", results, "--only", "survey-distance-points", "--json"]);
   const json = JSON.parse(stdout);
   assert.equal(json.rows[0].asExpected, true);
   assert.equal(json.summary.ok, true);

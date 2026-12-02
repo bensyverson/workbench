@@ -1,8 +1,8 @@
 import { defineDialect, exact, list, struct, vector } from "kit/define";
 
 // A survey site (a stacked-views example, not a founding one): samples lying on a rectangle of ground, measured in
-// meters. A probe stands somewhere on it, wherever another package says; a sample within reach of the probe is taken,
-// once, and the site says so with one record. Its picture is a view (site.ui.js); nothing here draws.
+// meters. The site declares any number of named probes, each standing wherever another package says; a sample within reach
+// of a probe is taken, once, by the first probe declared that reaches it, and the site says so with one record. Its picture is a view (site.ui.js); nothing here draws.
 
 export const siteDialect = defineDialect({
   name: "site",
@@ -35,7 +35,7 @@ export const siteDialect = defineDialect({
     },
   },
   ports: {
-    in: { probe: { seam: "point2@m", default: [-1000, -1000], note: "where the probe stands; a sample within reach of it is taken" } },
+    in: { probe: { each: "probes", seam: "point2@m", default: [-1000, -1000], note: "where the probe of that name stands; a sample within reach of one is taken, by the first probe declared that reaches it" } },
     out: {
       taken: { seam: "Event<{ at: point2@m, worth: f64 }>", note: "one record per sample taken: where it lay and what it is worth" },
       left: { seam: "f64", from: "left", note: "how many samples are not yet taken" },
