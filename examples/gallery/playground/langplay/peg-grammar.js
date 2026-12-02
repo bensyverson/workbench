@@ -1,5 +1,6 @@
-// A small PEG interpreter. The grammar is read from text at run time (parseGrammar),
-// then run over a source text (runParse) with memoisation and a step budget.
+// Reads a PEG grammar from text (parseGrammar) into rules and checks it. peg-run.js runs the rules.
+// Notation: Name = expr (or Name <- expr); "lit" 'lit' [class] [^class] . ( ) / * + ? & !
+// A rule's name starting with _ makes it silent: it matches text but leaves no tree node.
 
 const OPS = "=/*+?&!()";
 
@@ -73,6 +74,7 @@ function tokenizeLine(line, lineNo, problems) {
       toks.push({ t: "name", v: line.slice(i, j), col });
       i = j; continue;
     }
+    if (c === "<" && line[i + 1] === "-") { toks.push({ t: "op", v: "=", col }); i += 2; continue; }
     if (OPS.includes(c)) { toks.push({ t: "op", v: c, col }); i++; continue; }
     bad(`unexpected character '${c}' (column ${col})`);
     i++;
@@ -252,121 +254,24 @@ export function parseGrammar(text) {
     problems.push({ line: 1, message: err instanceof RangeError ? "the grammar is nested too deeply to read" : `the grammar could not be read: ${err.message}` });
   }
   problems.sort((a, b) => a.line - b.line);
-  if (problems.length) return { ok: false, problems };
-  return { ok: true, rules, start: [...rules.keys()][0] };
+  if (problems.length) return { ok: false, problems, warnings: [] };
+  const start = [...rules.keys()][0];
+  return { ok: true, rules, start, warnings: unusedRules(rules, start) };
 }
 
-export function describeProblems(problems) {
-  const shown = problems.slice(0, 10).map((p) => `line ${p.line}: ${p.message}`);
-  if (problems.length > 10) shown.push(`… and ${problems.length - 10} more`);
-  return shown.join("\n");
-}
-
-// ---- running a grammar over a text ----
-class Budget extends Error {}
-
-const clsMatch = (e, c) => {
-  let inside = false;
-  for (const [a, b] of e.r) if (c >= a && c <= b) { inside = true; break; }
-  return inside !== e.neg;
-};
-
-export function runParse(g, text, budget = 3000000) {
-  const n = text.length;
-  let far = -1, expected = new Set(), quiet = 0, steps = 0;
-  const memo = new Map();
-  for (const k of g.rules.keys()) memo.set(k, new Map());
-  const fail = (i, d) => {
-    if (quiet) return;
-    if (i > far) { far = i; expected = new Set(); }
-    if (i === far) expected.add(d);
-  };
-  function ev(e, i, kids) {
-    if (++steps > budget) throw new Budget();
-    switch (e.k) {
-      case "lit":
-        if (text.startsWith(e.s, i)) return i + e.s.length;
-        fail(i, `"${escapeShow(e.s)}"`); return -1;
-      case "cls": {
-        if (i < n) {
-          const cp = text.codePointAt(i);
-          const ch = String.fromCodePoint(cp);
-          if (clsMatch(e, ch)) return i + ch.length;
-        }
-        fail(i, e.src); return -1;
-      }
-      case "any":
-        if (i < n) return i + (text.codePointAt(i) > 0xffff ? 2 : 1);
-        fail(i, "any character"); return -1;
-      case "ref": {
-        const m = memo.get(e.n);
-        const key = i * 2 + (quiet ? 1 : 0);
-        let hit = m.get(key);
-        if (hit === undefined) {
-          const k = [];
-          const end = ev(g.rules.get(e.n).body, i, k);
-          hit = { end, node: end >= 0 ? { r: e.n, s: i, e: end, k } : null };
-          m.set(key, hit);
-        }
-        if (hit.end >= 0) kids.push(hit.node);
-        return hit.end;
-      }
-      case "seq": {
-        const kl = kids.length;
-        let j = i;
-        for (const x of e.a) { j = ev(x, j, kids); if (j < 0) { kids.length = kl; return -1; } }
-        return j;
-      }
-      case "alt":
-        for (const x of e.a) {
-          const kl = kids.length;
-          const r = ev(x, i, kids);
-          if (r >= 0) return r;
-          kids.length = kl;
-        }
-        return -1;
-      case "rep": {
-        const kl0 = kids.length;
-        let j = i, count = 0;
-        while (count < e.max) {
-          const kl = kids.length;
-          const r = ev(e.e, j, kids);
-          if (r < 0) { kids.length = kl; break; }
-          count++;
-          if (r === j) break;
-          j = r;
-        }
-        if (count < e.min) { kids.length = kl0; return -1; }
-        return j;
-      }
-      case "and": case "not": {
-        quiet++;
-        const r = ev(e.e, i, []);
-        quiet--;
-        return (r >= 0) === (e.k === "and") ? i : -1;
-      }
-      default: return -1;
-    }
+// A rule the start rule can never reach is dead weight, usually a typo; a warning, not an error.
+function unusedRules(rules, start) {
+  const seen = new Set([start]);
+  const todo = [start];
+  while (todo.length) {
+    const r = rules.get(todo.pop());
+    walk(r.body, (e) => {
+      if (e.k === "ref" && !seen.has(e.n)) { seen.add(e.n); todo.push(e.n); }
+    });
   }
-  const top = [];
-  let end;
-  try {
-    end = ev({ k: "ref", n: g.start }, 0, top);
-  } catch (err) {
-    if (err instanceof Budget) return { gaveUp: "the parse gave up after too much work (a grammar or a source that backtracks without end)" };
-    if (err instanceof RangeError) return { gaveUp: "the source is nested too deeply for this parser" };
-    throw err;
+  const out = [];
+  for (const r of rules.values()) {
+    if (!seen.has(r.name)) out.push({ line: r.line, message: `the rule '${r.name}' is never used by '${start}' or by anything it reaches` });
   }
-  if (end === n) return { parsed: true, tree: top[0] };
-  let idx = Math.max(far, end);
-  let exp = idx === far ? new Set(expected) : new Set();
-  if (end >= 0 && end === idx) exp.add("end of input");
-  if (idx < 0) { idx = 0; }
-  const list = [...exp].sort();
-  const shown = list.slice(0, 8).join(", ") + (list.length > 8 ? ", …" : "");
-  const found = idx < n ? `'${escapeShow(String.fromCodePoint(text.codePointAt(idx)))}'` : "the end of the input";
-  const message = list.length ? `expected ${shown}; found ${found}` : `unexpected ${found}`;
-  let line = 1, last = -1;
-  for (let k = 0; k < idx; k++) if (text.charCodeAt(k) === 10) { line++; last = k; }
-  return { parsed: false, index: idx, line, column: idx - last, message };
+  return out;
 }

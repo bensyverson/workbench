@@ -1,17 +1,22 @@
-// Evaluates the tree a grammar made of a calculator program. It reads nodes by rule name:
-// Program, Stmt, Let, Fn, Params, Expr, Sum, Term, Unary, Power, Exponent, Atom, Parens, Call, Args,
-// AddOp, MulOp, Number, Name.
-class Fail extends Error {}
-const fail = (m) => { throw new Fail(m); };
+// Evaluates the tree a grammar made of a calculator program, and lists its stack code. It reads nodes
+// by rule name: Program, Stmt, Let, Fn, Params, Expr, Sum, Term, Unary, Power, Exponent, Atom, Parens,
+// Call, Args, AddOp, MulOp, Number, Name.
+import { Fail, fail, guarded, line } from "./evalkit.js";
+import { compileCalc } from "./calc-code.js";
 
-export function evaluate(root, text) {
-  try {
-    return { ok: true, value: run(root, text) };
-  } catch (err) {
-    if (err instanceof Fail) return { ok: false, message: err.message };
-    if (err instanceof RangeError) return { ok: false, message: "the program is nested too deeply to evaluate" };
-    throw err;
-  }
+export function evaluateCalc(root, text) {
+  return guarded((lines) => {
+    const value = run(root, text);
+    lines.push(line("value", `value = ${value}`));
+    lines.push(line("head", "stack-machine code the tree compiles to"));
+    try {
+      for (const l of compileCalc(root, text)) lines.push(line("code", l));
+    } catch (err) {
+      if (!(err instanceof Fail) && !(err instanceof RangeError)) throw err;
+      lines.push(line("dim", `(no stack code: ${err instanceof Fail ? err.message : "nested too deeply"})`));
+    }
+    return value;
+  });
 }
 
 function run(root, text) {
