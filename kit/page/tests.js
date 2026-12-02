@@ -118,7 +118,7 @@ async function runOne(loaded, t, { importModule, buildOptions, pause }) {
   let composed, run;
   /** @type {string} */
   let part = "";
-  const packages = [{ name: loaded.name, content: loaded.content }];
+  const packages = [{ name: loaded.name, content: loaded.content, data: loaded.data }];
   const taps = [];
   const refusedRun = `fix what the message names: in ${t.example} when it is about its Program, or in wb-package.json when the test names what that Program lacks`;
   try {

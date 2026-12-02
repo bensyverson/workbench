@@ -20,10 +20,11 @@ export function blobLink(file) {
 /**
  * @param {{
  *   box: any, list: any, core: any, importModule: (url: string) => Promise<any>, claude?: any,
- *   link?: (file: ActionFile) => void,
- * }} o  `box` the section (hidden when there are no actions), `list` its body; `claude` the artifact's `window.claude`
+ *   link?: (file: ActionFile) => void, partBox?: (part: string) => any,
+ * }} o  `box` the section (hidden when there are no actions), `list` its body; `claude` the artifact's `window.claude`;
+ *   `partBox(part)` the part's own panel's box for the same buttons (null where there is none), hidden when the part has no action
  */
-export function createActionPanel({ box, list, core, importModule, claude, link = blobLink }) {
+export function createActionPanel({ box, list, core, importModule, claude, link = blobLink, partBox = () => null }) {
   /** @type {any} the artifact's downloads, once it resolves; null where there is none */
   let downloads = null;
   Promise.resolve(claude?.use?.("downloads")).then((d) => { downloads = d ?? null; }, () => {});
@@ -50,14 +51,23 @@ export function createActionPanel({ box, list, core, importModule, claude, link 
     const all = actionsOf(core.loaded);
     box.hidden = all.length === 0;
     const run = core.run;
-    refill(list, all.map((a) => {
+    /** One action's row: its button, progress and Cancel while it runs, and what it said. @param {import("./action-run.js").ActionEntry} a */
+    const row = (a) => {
       const s = state(a.id);
       return h("div", { class: "action" },
         h("button", { class: "btn sm", disabled: !!s.abort || !run, title: `${a.gives === "edits" ? "edits the text" : "gives a file"}: ${a.module} ${a.export}`, onclick: () => press(a) }, labelOf(a, all)),
         s.abort ? h("progress", { max: "1", value: s.progress ?? undefined, "aria-label": "progress" }) : null,
         s.abort ? h("button", { class: "btn sm", onclick: () => s.abort?.abort() }, "Cancel") : null,
         s.line ? h("span", { class: s.line.kind === "error" ? "bad" : "dim", role: s.line.kind === "error" ? "alert" : "status" }, s.line.text) : null);
-    }));
+    };
+    refill(list, all.map(row));
+    // the same rows in each part's own panel: a person at a part's params finds its actions there (the Parts view)
+    for (const { name: part } of /** @type {Array<{ name: string }>} */ (core.loaded?.composed?.parts ?? [])) {
+      const mine = partBox(part), own = all.filter((a) => a.part === part);
+      if (!mine) continue;
+      refill(mine, own.map(row));
+      mine.hidden = own.length === 0;
+    }
   }
 
   return {

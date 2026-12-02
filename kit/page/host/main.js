@@ -65,7 +65,7 @@ export function start({ importModule, search = location.search, claude }) {
   // the page's views are tiles a person arranges (dock.js); each view's element is index.html's and is in the document
   // wherever the dock puts it, so what is looked up by id below does not depend on the arrangement
   const dock = createHostDock({ $, name: () => core.loaded?.composed?.name ?? null });
-  const actions = createActionPanel({ box: $("actions-box"), list: $("actions"), core, importModule, claude });
+  const actions = createActionPanel({ box: $("actions-box"), list: $("actions"), core, importModule, claude, partBox: (part) => document.querySelector(`[data-actions="${part}"]`) });
   const editorPanel = createEditorPanel({ box: () => $("code"), core });
   const diagnostics = () => { drawDiagnostics($, core.diagnostics()); dock.refresh(); };
   /** An input the run refused (a param edit outside its declaration: N008), listed with the others; the editors go back to the run's values. @param {Array<{ code: string, message: string }>} ds */
@@ -139,6 +139,7 @@ export function start({ importModule, search = location.search, claude }) {
   /** @param {Loaded} loaded @param {Session} session  the run to draw */
   function mount(loaded, session) {
     buildParts(loaded, session);
+    actions.update();
     buildControls(session);
     mountViews(loaded, session);
     // a run that is not playing (a failed test's, paused) asks for no frame that would set the views
@@ -207,6 +208,7 @@ export function start({ importModule, search = location.search, claude }) {
       const section = h("section", { class: "part", id: `part-${p.part}` },
         h("h3", null, p.part, h("span", { class: "tag" }, dialect)),
         h("div", { class: "tiles", "data-tiles": p.part }),
+        h("div", { class: "actions", "data-actions": p.part, hidden: true }),
         h("details", { open: true }, h("summary", null, "Params"), params),
         h("details", null, h("summary", null, "Traces"), h("div", { "data-traces": p.part })),
         h("details", null, h("summary", null, "State"), h("pre", { class: "state", "data-state": p.part })));
