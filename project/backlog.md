@@ -324,3 +324,7 @@ The default environment written as a workbench Program shipped with the kit, whi
 **Why it is parked:** Ben (2026-12-01) ruled that the kit and Bench get primitives first (strings readable in the CPU tier, growable lists of records, item stores, a map; see the strings design draft), and standard library functions are examined afterward. A library needs a shared-library mechanism, and packages cannot import each other yet (the "Dialect imports" gap).
 
 **What would un-park it:** the primitives landed, and a second workbench writing the same helper a first one did (a parser's character classes, a date format), or a ruling on shared libraries.
+
+## 2026-12-01 Examples that showcase impressive use cases
+
+Ben (2026-12-01): we do not need to keep every blind leg, but he eventually wants the examples to highlight impressive use cases. Today's examples are trial sketches (the survey, render and drag folders prove seams; the legs' Lens Bench, Grotesk, playground and synth prove the kit is writable), not showcases. **Why parked:** the pressure ladder and the Ask loop come first, and a showcase needs a person to choose what impresses. **Un-park when** the Ask loop has real use, or Ben picks a use case; then curate `examples/gallery` (a staging area) into a few showcases, each with a short why-it-matters line.
