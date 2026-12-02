@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { importedPackages } from "../../kit/core/sources.js";
 import { readListed, servedRoot } from "../wb/package-files.js";
-import { checkManifest, galleryPage } from "./gallery.js";
+import { builtEntries, checkManifest, galleryPage, sharedFolders, withoutRefusals } from "./gallery.js";
 import { CAPABILITIES, entryPage, groupFiles, importGraph, wrapped } from "./layout.js";
 
 const USAGE = "usage: node scripts/slice-artifact/build.js <new folder> [--gallery] [--json]";
@@ -22,10 +22,10 @@ const read = (/** @type {string} */ path) => readFile(join(repo, path), "utf8");
 
 /**
  * A composition's files by their path under `to`: its workbench file and the packages that file imports, or, with
- * `alone`, the package in `from` and nothing else.
- * @param {string} from  folder from the repository root @param {string} to  folder in the build @param {boolean} [alone]
+ * `alone`, the package in `from` and nothing else; with `lean`, each package without its refusal modules.
+ * @param {string} from  folder from the repository root @param {string} to  folder in the build @param {boolean} [alone] @param {boolean} [lean]
  */
-async function composition(from, to, alone = false) {
+async function composition(from, to, alone = false, lean = false) {
   /** @type {Map<string, string | Uint8Array>} */
   const files = new Map();
   const root = servedRoot(join(repo, from));
@@ -33,7 +33,7 @@ async function composition(from, to, alone = false) {
   const addPackage = async (dir, prefix) => {
     const pkg = await readListed(join(repo, dir), root);
     if (pkg.diagnostics.length) throw new Error(pkg.diagnostics.map((d) => d.message).join("\n"));
-    for (const [path, content] of Object.entries(pkg.files)) files.set(`${prefix}/${path}`, content);
+    for (const [path, content] of Object.entries(lean ? withoutRefusals(pkg.files) : pkg.files)) files.set(`${prefix}/${path}`, content);
   };
   if (alone) {
     await addPackage(from, to);
@@ -46,14 +46,15 @@ async function composition(from, to, alone = false) {
 }
 
 /**
- * Each file of the folder by its path in it, but the pages: the kit, then the survey or, for the gallery, every entry.
- * @param {{ name: string, path: string, preset?: string }[]} [gallery]
+ * Each file of the folder by its path in it, but the pages: the kit, then the survey or, for the gallery, each distinct
+ * package folder once.
+ * @param {{ from: string, to: string, alone: boolean }[]} [gallery]  sharedFolders' copies
  */
 async function contents(gallery) {
   /** @type {Map<string, string | Uint8Array>} */
   const files = new Map();
   for (const path of [...await importGraph(ROOTS, read), ...FETCHED]) files.set(path, await readFile(join(repo, path)));
-  const parts = gallery ? await Promise.all(gallery.map((e) => composition(e.path, `gallery/${e.name}`, Boolean(e.preset)))) : [await composition(SURVEY, SURVEY)];
+  const parts = gallery ? await Promise.all(gallery.map((c) => composition(c.from, c.to, c.alone, true))) : [await composition(SURVEY, SURVEY)];
   for (const part of parts) for (const [path, content] of part) files.set(path, content);
   return files;
 }
@@ -79,12 +80,17 @@ async function main() {
     await mkdir(dirname(join(out, path)), { recursive: true });
     await writeFile(join(out, path), content);
   };
-  const gallery = args.includes("--gallery") ? JSON.parse(await read("examples/gallery/gallery.json")) : undefined;
-  if (gallery) checkManifest(gallery);
-  const files = await contents(gallery);
+  const manifest = args.includes("--gallery") ? JSON.parse(await read("examples/gallery/gallery.json")) : undefined;
+  if (manifest) checkManifest(manifest);
+  const gallery = manifest && builtEntries(manifest);
+  /** @type {Record<string, string[]>} */
+  const imports = {};
+  for (const e of gallery?.filter((/** @type {any} */ x) => !x.preset) ?? []) imports[e.name] = importedPackages(await read(`${e.path}/workbench.js`));
+  const plan = gallery ? sharedFolders(gallery, imports) : undefined;
+  const files = await contents(plan?.copies);
   for (const [path, content] of files) await put(path, content);
   const host = await read("kit/page/host/index.html");
-  const page = gallery ? galleryPage(host, gallery) : entryPage(host);
+  const page = gallery && plan ? galleryPage(host, gallery.map((/** @type {any} */ e) => ({ ...e, folder: plan.folders[e.name] }))) : entryPage(host);
   await put("index.html", page);
   // for a local run only: none of these is listed to be published
   await put("local.html", wrapped(page));
