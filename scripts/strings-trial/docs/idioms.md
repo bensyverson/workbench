@@ -43,6 +43,6 @@ A record is finished before it is pushed: `<xs>[<i>].<field> = <v>` is `L013`. A
 
 **A tree as a list.** A node is a record of numbers; a child is an index into the same list; `<nodes>.length - 1` is the index of the node just pushed. Walking a tree by recursion costs call depth (the budget is 372 nested calls, and each helper in a chain counts); a loop over indices costs none.
 
-**Budgets.** In the CPU tier the lambda runs with budgets in place of Bench's static bounds: steps, call depth, items made. A call that runs one out stops the part with `N015` and the line. `<s>.utf16Codes()` and `fromUtf16Codes(…)` cost one cell per unit. Comparing two long strings costs steps in proportion to their length.
+**Budgets.** In the CPU tier the lambda runs with budgets in place of Bench's static bounds: steps (10,000,000: each loop pass and each call is one), call depth (372 nested calls) and items made (10,000,000: each list item and each code unit a string copy makes is one). A call that runs one out stops the part with `N015` and the line. `<s>.utf16Codes()` and `fromUtf16Codes(…)` cost one cell per unit. Comparing two long strings costs steps in proportion to their length.
 
 **Calls.** A lambda calls a top-level helper, `<s>.utf16Codes()` and `fromUtf16Codes(…)`, and uses the arithmetic of lambdas.md (`**` too). It cannot call a function it was handed, or a method of a string or list other than `length` and the list operations above.

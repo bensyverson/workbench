@@ -103,3 +103,35 @@ test("a parser's shape lowers: one arena made empty in the entry lambda, pushed 
   const { kernel, helpers } = kernelsOf(low);
   for (const k of [kernel, ...Object.values(helpers)]) assert.deepEqual(verify(k, { tier: "cpu" }), []);
 });
+
+// A name table the lambda owns empty: one helper searches it then adds to it, another only hands it on.
+const INTERN = "(names, code) => { for (let i = 0; i < names.length; i++) { if (names[i] === code) { return i; } } names.push(code); return names.length - 1; }";
+const HAND_ON = "(ns, names) => { const a = intern(names, \"x\"); ns.push({ v: a }); return a; }";
+const CHAIN = { scan: "(s) => { const nodes = []; const names = []; const r = handOn(nodes, names); return [r, names.length]; }", fns: { intern: INTERN, handOn: HAND_ON } };
+
+test("an empty list handed through a helper that only hands it on takes its item type from the push further down, whatever the helpers' order", () => {
+  for (const fns of [CHAIN.fns, { handOn: HAND_ON, intern: INTERN }]) {
+    const low = lowerText({ scan: CHAIN.scan, fns });
+    assert.deepEqual(errorsOf(low), []);
+    const { kernel, helpers } = kernelsOf(low);
+    for (const k of [kernel, ...Object.values(helpers)]) assert.deepEqual(verify(k, { tier: "cpu" }), []);
+  }
+});
+
+test("a push onto a parameter nothing has typed is not reported as a value, and a push onto a typed non-list names that", () => {
+  const unknown = lowerText({ scan: "(s) => [0]", fns: { add: "(names, v) => { names.push(v); return 0; }" } });
+  assert.deepEqual(errorsOf(unknown).filter((e) => !e.startsWith("L014")), [], "an uncalled helper is L014, never a push reported as a value");
+  const number = lowerText({ scan: "(s) => { const n = 3; n.push(1); return [n]; }" });
+  assert.deepEqual(errorsOf(number).map((e) => e.slice(0, 4)), ["L003"]);
+  assert.match(errorsOf(number)[0], /push needs a list/);
+});
+
+test("a push used as a value is L012 and says so: an arrow's expression body, a return and a const all use it", () => {
+  const ok = lowerText({ scan: "(s) => { const names = []; return [add(names, \"x\")]; }", fns: { add: "(names, v) => { names.push(v); return names.length - 1; }" } });
+  assert.deepEqual(errorsOf(ok), [], "a length read after a push on its own line is accepted");
+  const bad = lowerText({ scan: "(s) => { const names = []; return [add(names, \"x\")]; }", fns: { add: "(names, v) => names.push(v)" } });
+  assert.deepEqual(errorsOf(bad).map((e) => e.slice(0, 4)), ["L012"]);
+  assert.match(errorsOf(bad)[0], /used as a value/);
+  assert.match(errorsOf(bad)[0], /expression body/);
+});
+

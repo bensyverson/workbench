@@ -3,7 +3,7 @@
 // kit/parse has already refused the loops (S101) and the heap ones are refused here (L012).
 
 import { RUN_TIME } from "../ir/verify-rules.js";
-import { optional, holdsUnknown, widenLiterals } from "../ir/types.js";
+import { optional, holdsUnknown, widenLiterals, showType } from "../ir/types.js";
 import { expr, test, check, bad, spanOf, seq, computed } from "./expr.js";
 import { effect, statement } from "./stmt.js";
 import { settle } from "./numeric.js";
@@ -118,8 +118,15 @@ export function pushStatement(L, node) {
   if ("recv" in r && !(typeof r.recv.t === "object" && "list" in r.recv.t)) {
     // A parameter nothing has typed yet (pass one, before a caller hands it a list) still tells its callers what it is pushed.
     const named = r.recv.k === "local" && args.length === 1 && L.locals.find((l) => l.name === /** @type {any} */ (r.recv).name)?.kind === "param" ? /** @type {any} */ (r.recv).name : null;
-    if (named && r.recv.t === "unknown") learnPush(L, named, args[0]);
-    L.emit({ k: "do", value: expr(L, node), span: spanOf(node) }); return; }
+    if (r.recv.t === "unknown") {
+      // Nothing has typed this receiver yet (a parameter before its caller's list is known, or a list already reported):
+      // lowering it as a value would report the push as a value, which it is not. Say nothing; the cause reports itself.
+      if (named) learnPush(L, named, args[0]);
+      return;
+    }
+    const text = L.src.slice(callee.object.range[0], callee.object.range[1]);
+    L.error("L003", callee.object, `push needs a list, but '${text}' is ${showType(r.recv.t)}.`, "Push onto a list: xs.push(v);");
+    return; }
   if (args.length !== 1) { L.error("L015", node, `push takes one value here, not ${args.length}.`, "Push one item per call: xs.push(v);"); return; }
   if ("pending" in r) {
     if (!L.cpu) return;
@@ -165,7 +172,12 @@ export function popCall(L, node) {
 
 /** `xs.push(v)` used as a value, which the CPU tier does not lower. @param {Lowerer} L @param {AST.Node} node */
 export function pushAsValue(L, node) {
-  L.error("L012", node, "push is lowered as a statement only; its value (the new length) is not.", "Push on its own line, then read xs.length.");
+  // The push still tells a caller what the list holds, so the one mistake is not also reported there as a read before any push.
+  const callee = /** @type {AST.MemberExpression} */ (/** @type {AST.CallExpression} */ (node).callee);
+  const args = /** @type {AST.Expression[]} */ (/** @type {AST.CallExpression} */ (node).arguments);
+  const local = callee.object.type === "Identifier" ? L.locals.find((l) => l.name === /** @type {AST.Identifier} */ (callee.object).name) : null;
+  if (local?.kind === "param" && local.t === "unknown" && args.length === 1) learnPush(L, local.name, args[0]);
+  L.error("L012", node, "This push is used as a value (the new length), which is not lowered: a push is a statement. An arrow with an expression body, a `return`, a `const` or a call argument all use it.", "Push on its own line, then read the length on the next: { xs.push(v); return xs.length; }.");
   return bad(node);
 }
 

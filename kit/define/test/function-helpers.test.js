@@ -43,6 +43,15 @@ test("export and a comment before the declaration change nothing; a helper may c
   assert.deepEqual(g("c").keep((x) => f(x)).build(o).units.map((u) => u.name).sort(), ["f", "sq"]);
 });
 
+test("a slot given a helper by name takes an arrow const, not a function declaration (B007), which kit/docs/lambdas.md says", () => {
+  function half(v) { return v * 0.5; }
+  const twice = (v) => v * 2;
+  assert.deepEqual(g("c").keep(twice).check(host("const twice = (v) => v * 2;\n", { twice })), []);
+  assert.equal(g("c").keep(twice).build(host("const twice = (v) => v * 2;\n", { twice })).keep, "(v) => v * 2");
+  const ds = g("c").keep(half).check(host("function half(v) { return v * 0.5; }\n", { half }));
+  assert.deepEqual(codes(ds), ["B007"]);
+});
+
 test("a recursive declaration behaves as its arrow twin: the caller is blocked with the helper's diagnostic", () => {
   function r(v) { return r(v - 1); }
   const record = g("c").keep((x) => r(x)).build(host("function r(v) { return r(v - 1); }\n", { r }));

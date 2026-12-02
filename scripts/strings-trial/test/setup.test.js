@@ -8,6 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setupLeg } from "../setup.js";
+import { DEFAULT_BUDGET } from "../../../kit/ir/index.js";
 
 /** Every file under a folder, relative. @param {string} dir @param {string} [rel] @returns {string[]} */
 const files = (dir, rel = "") => readdirSync(join(dir, rel)).flatMap((n) => (statSync(join(dir, rel, n)).isDirectory() ? files(dir, `${rel}${n}/`) : [`${rel}${n}`]));
@@ -41,6 +42,12 @@ test("the idioms page is placeholders: every code block names only <placeholders
     const words = b.replace(/\/\/.*$/gm, "").replace(/<[^>]*>/g, "").match(/[A-Za-z_]\w*/g) ?? [];
     for (const w of words) assert.ok(KIT.has(w), `a code block names "${w}", which is neither a placeholder nor the kit's`);
   }
+});
+
+test("the idioms page prints the kit's default budgets: steps, call depth and items made", () => {
+  const text = readFileSync(join(HERE, "..", "docs", "idioms.md"), "utf8");
+  const n = (/** @type {number} */ x) => x.toLocaleString("en-US");
+  for (const [what, v] of Object.entries(DEFAULT_BUDGET)) assert.ok(text.includes(n(v)), `the page does not print the ${what} budget, ${n(v)}`);
 });
 
 test("check.sh runs the checker on the folder it sits in: the scaffold's stub fails with exit 1, and a bad call exits 2", async () => {

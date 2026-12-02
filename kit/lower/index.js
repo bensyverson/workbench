@@ -105,7 +105,8 @@ export function lowerLambda(environment, src, slot, sigs = noSignatures()) {
     params, returns, locals: L.locals.filter((l) => l.kind !== "param"), body, effects,
     needs: L.needs.map((n) => ({ need: n.need, span: n.span, ...(n.via ? { via: n.via } : {}) })), ...(L.cpu ? { tier: /** @type {const} */ ("cpu") } : {}), src, span: [ast.range[0], ast.range[1]],
   };
-  if (made && switches.verify) {
+  // A kernel blocked by a helper that did not lower is not kept, and its call to that helper has an unknown type.
+  if (made && L.blockedBy.size === 0 && switches.verify) {
     // Partial: a lambda lowered alone, or before the program's inference settles, may hold `unknown`. A kernel with
     // needs is held to the CPU tier's profile, Bench's otherwise.
     for (const d of verify(made, { partial: true, ...(L.cpu || made.needs.length ? { tier: /** @type {const} */ ("cpu") } : {}) })) {

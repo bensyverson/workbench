@@ -283,6 +283,8 @@ function helperCall(L, node, name, args) {
     const b = a.type === "Identifier" ? /** @type {any} */ (L.lookup(a.name)) : null;
     const item = sig?.pushes?.[i];
     if (L.cpu && b?.pendingList && item) firstPush(L, b, item);
+    // A helper that only hands its own list parameter on pushes what the callee pushes, for its callers.
+    if (item && a.type === "Identifier" && !L.paramPushes.has(a.name) && L.locals.find((l) => l.name === a.name)?.kind === "param") L.paramPushes.set(a.name, item);
   });
   const vals = seq(L, args.map((a, i) => () => argument(L, a, i, sig, `argument ${i + 1} of ${name}`)));
   L.calls.push({ key, args: vals.map((v) => v.t), sites: args.map((a) => siteOf(L, a)) });
