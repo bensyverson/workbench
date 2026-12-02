@@ -328,3 +328,5 @@ The default environment written as a workbench Program shipped with the kit, whi
 ## 2026-12-01 Examples that showcase impressive use cases
 
 Ben (2026-12-01): we do not need to keep every blind leg, but he eventually wants the examples to highlight impressive use cases. Today's examples are trial sketches (the survey, render and drag folders prove seams; the legs' Lens Bench, Grotesk, playground and synth prove the kit is writable), not showcases. **Why parked:** the pressure ladder and the Ask loop come first, and a showcase needs a person to choose what impresses. **Un-park when** the Ask loop has real use, or Ben picks a use case; then curate `examples/gallery` (a staging area) into a few showcases, each with a short why-it-matters line.
+
+> **Un-parked (Ben, 2026-12-02):** he wants the kept examples reasonably demo-feature-complete, fully functional for people to experiment with (Grotesk: all its parameters and the full alphabet, not a handful). Filed in `job` under `q7rHHO`; completeness is a pass on each rung, after the seam is proven.
