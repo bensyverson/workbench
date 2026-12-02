@@ -37,6 +37,8 @@ Every leg that used it hit the same holes, and three invented three different sh
 - **An example cannot be imported** into a workbench file (T3: the lens Program written twice).
 - **Family syntax already exists:** `in: { probe: { each: "<ns>", seam, default } }` wired as `.wire(scout.out.at, ground.in.probe.scout)` is a port family the kit has today (T1-haiku used it). It needs the site's Grammar to declare probes by name.
 
+> **Superseded 2026-12-02, same day:** this section converged early on glue and one extension shape. [The options doc](2026-12-02-composition-and-friction-options.md) lists the behaviors wanted, every way to enable each, and a staged path, and replaces it. The text below is as it was written.
+
 ## Recommendation (for review before building)
 
 Stage by cost, and say what each buys.
