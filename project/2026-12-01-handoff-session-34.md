@@ -42,3 +42,9 @@ Start with `job orient`, then this doc. Current only if nothing is committed aft
 - The fast suite sits at 28 to 30 s against a 30 s budget (45 s under agent load).
 - A plain `node --test <one file>` skips the verifier; use `node --import ./kit/test/verify-lowering.js --test <file>` to match `npm test`.
 - `job release`: an agent that forgot to release blocks `job done`; the integrator releases with `--as <the agent>`.
+
+## Added after the handoff was first written
+
+- **Gallery artifact** (https://claude.ai/artifact/Lu3sG2GkSNErB35zpQ1HZD, private; built by `node scripts/slice-artifact/build.js <new folder> --gallery`, published in two groups; source `examples/gallery`, committed): 12 compositions, a picker over the repo's examples and seven curated trial legs. Ben tried it: typing a word works; **glyphs are missing** (the Grotesk legs have 6 and 7 glyphs by the task's "at least six"). Filed as a leaf under `q7rHHO` (share face-level numbers across glyph calls, then a full-alphabet blind leg).
+- **Ben's aim** (backlog and memory): the examples should eventually highlight impressive use cases; keep the best leg per task, not all. The gallery is a staging area.
+- The legs in `/private/tmp` that were not kept (Haiku Lens Bench, playground and synth; strings round 1) are gone from the repo by choice; the reasons are in `examples/gallery/README.md`.
