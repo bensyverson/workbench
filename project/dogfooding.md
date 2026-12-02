@@ -1,6 +1,17 @@
-# How we dogfood: reading blind legs as design research
+# Our process: design by dogfooding, and reading blind legs as research
 
-*A standing method, not a dated record. Ben's philosophy, 2026-12-02, with the batching ruling of the same day. The local ruling in AGENTS.md ("Dogfood our own designs") says when; this says how to read what comes back.*
+*A standing method, not a dated record. Ben's philosophy, 2026-12-02, with the batching ruling of the same day. It is the whole loop (below), and its heart is how to read what blind legs return. The local ruling in AGENTS.md ("Dogfood our own designs") says when to run legs.*
+
+## The loop
+
+1. **Aim.** Start from the goal behind a request, and from what a real person tried (the survey artifact's two-rover request, not our guess at one).
+2. **Draft the context.** The instructions and API a blind agent will be given. It is a draft: say what it leaves open.
+3. **Run blind legs** on a set of tasks, with a non-game leg, and no checker where the thing does not exist yet. Gang the changes first (see Cadence).
+4. **Read them as research** (the philosophy and method below): behaviors wanted, then every way to enable each, then the options that cover several, then weigh, then recommend.
+5. **Build the cheap pieces** first: a documentation fix, an example edit, a change using a mechanism the kit already has. Delegate builders to Sonnet in worktrees; the main thread keeps the design call and reads every merged diff.
+6. **Score regressions with the request suite** (`scripts/request-suite`), so a gap shows up before a person meets it, and an expected failure that starts to pass is a tripwire.
+7. **Record it** in a dated findings doc, correcting an earlier doc in place when a finding overturns it. The decisions made without the user go in the report, with the options passed over.
+
 
 ## The philosophy
 
