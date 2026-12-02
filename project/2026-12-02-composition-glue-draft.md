@@ -2,6 +2,8 @@
 
 *2026-12-02, session 35. A draft to dogfood, not a ruling. Input: [the slice try findings](2026-12-02-slice-try-findings.md) and Ben's critique that the original workbench had arbitrary JS lambdas and free rein over its DSLs. Serves: survey (rover, site, tally), Lens Bench (a non-game), and the language playground (a non-game).*
 
+> **Corrected 2026-12-02, same day, after the legs ([findings](2026-12-02-composition-glue-findings.md)):** the recommendation below ("F and G first") was wrong. Fan-in was no fix for any of the five tasks, and three of them reach into a package (a site probe family, a lens fan view, a log). The findings doc has the corrected order. The text is as it was written.
+
 ## What the request needs
 
 Ben asked for two rovers that both add to one tally. Today `wb check` stops at S112 (`an input takes one wire`). Reading the survey shows **two gaps, in two layers**:
