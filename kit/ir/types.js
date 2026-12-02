@@ -12,17 +12,60 @@ export const GROWABLE_MAX = 10_000_000;
 export const growable = (item, readOnly = false) => ({ list: item, max: GROWABLE_MAX, grow: true, ...(readOnly ? {} : { mut: true }) });
 
 /**
- * `t` with a string literal's type widened to `str`, in a record's fields and an optional at any depth: a name that may
- * later hold another string (a let, an item of a list the lambda grows) is not the literal it starts with. A list's own
- * item is the list's to widen (a list nothing changes keeps its literals).
- * @param {Type} t @returns {Type}
+ * The enum types `widenLiterals` made from a record field's or optional's string literal: still the literals they hold
+ * (so a record that holds them fits a declared enum that has them all), but open, which `absorb` widens when the lambda
+ * pushes or assigns another string. A registry, not a field of the type, so no kernel carries the mark.
+ * @type {WeakSet<object>}
  */
-export function widenLiterals(t) {
+const openEnums = new WeakSet();
+
+/** Whether `t` is an open enum (see `absorb`). @param {Type} t @returns {boolean} */
+export const isOpenEnum = (t) => typeof t === "object" && openEnums.has(t);
+
+/**
+ * `t` with a string literal's type widened: a bare literal to `str` (a let, an item of a list the lambda grows), and, in
+ * a record's fields and an optional, to an open enum of the literal that `absorb` widens only when another string
+ * arrives, so a record never given another kind still fits the enum a slot declares for it. A list's own item is the
+ * list's to widen (a list nothing changes keeps its literals).
+ * @param {Type} t @param {boolean} [nested]  inside a record or an optional
+ * @returns {Type}
+ */
+export function widenLiterals(t, nested = false) {
   if (typeof t !== "object") return t;
-  if ("enum" in t) return t.declared ? t : "str";
-  if ("opt" in t) return { ...t, opt: widenLiterals(t.opt) };
-  if ("struct" in t) return { ...t, struct: Object.fromEntries(Object.entries(t.struct).map(([k, v]) => [k, widenLiterals(v)])) };
+  if ("enum" in t) {
+    if (t.declared) return t;
+    if (!nested) return "str";
+    const open = { enum: [...t.enum] };
+    openEnums.add(open);
+    return open;
+  }
+  if ("opt" in t) return { ...t, opt: widenLiterals(t.opt, true) };
+  if ("struct" in t) return { ...t, struct: Object.fromEntries(Object.entries(t.struct).map(([k, v]) => [k, widenLiterals(v, true)])) };
   return t;
+}
+
+/**
+ * Widens the open enums in `want` (the type a lambda's list, let or field holds) so a value of type `got` is assignable
+ * to them: another literal joins the enum, another string makes it `str`. Changes `want` in place, since every use of
+ * that type is of the one list or binding. Only enums `widenLiterals` opened change; a declared enum, or a type that
+ * does not fit for another reason, stays as it is and the caller's mismatch stands.
+ * @param {Type} want @param {Type} got
+ */
+export function absorb(want, got) {
+  if (typeof want !== "object" || typeof got !== "object") return;
+  if ("union" in got) { for (const g of got.union) absorb(want, g); return; }
+  if ("opt" in got) { absorb(want, got.opt); return; }
+  /** @type {(holder: any, key: string, to: Type) => void} */
+  const into = (holder, key, to) => {
+    const w = holder[key];
+    if (typeof w === "object" && "enum" in w && openEnums.has(w)) {
+      if (to === "str") holder[key] = "str";
+      else if (typeof to === "object" && "enum" in to) for (const v of to.enum) if (!w.enum.includes(v)) w.enum.push(v);
+    } else absorb(w, to);
+  };
+  if ("opt" in want) into(want, "opt", got);
+  else if ("struct" in want && "struct" in got) { for (const k of Object.keys(want.struct)) if (k in got.struct) into(want.struct, k, got.struct[k]); }
+  else if ("list" in want && "list" in got && typeof want.list === "object") absorb(want.list, got.list);
 }
 
 /**

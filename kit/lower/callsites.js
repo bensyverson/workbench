@@ -108,3 +108,36 @@ function diff(a, b) {
   }
   return null;
 }
+
+/**
+ * Settles which growable parameters are mutable after every parameter has its join. A growable list joins mutable only
+ * when every call site's is, but a helper that hands its own parameter on (a recursion, or a cycle of helpers) is a site
+ * whose list is whatever the parameter is, so the join cannot start from it: that site would hold the parameter
+ * read-only for as long as it was once. A parameter is mutable if every site passes a mutable list or hands on a
+ * parameter that is, found as the greatest such set; a site that passes a read-only list still holds it read-only
+ * (L020 at the push), and a loop of hand-offs with no mutable list entering it stays read-only.
+ * @param {Record<string, { params: Type[] }>} methods  the signatures, changed in place
+ * @param {Record<string, CallSite[]>} callArgs  the live call sites by callee key
+ */
+export function settleMutable(methods, callArgs) {
+  const readOnly = (/** @type {Type | undefined} */ t) => typeof t === "object" && "list" in t && t.grow === true && !t.mut;
+  const mutable = (/** @type {Type | undefined} */ t) => typeof t === "object" && "list" in t && t.mut === true;
+  /** @type {Set<string>} */
+  const maybe = new Set();
+  for (const [key, sig] of Object.entries(methods)) sig.params.forEach((t, i) => { if (readOnly(t)) maybe.add(`${key}#${i}`); });
+  const sound = (/** @type {string} */ key, /** @type {number} */ i) => (callArgs[key] ?? []).filter((c) => c.args.length === methods[key].params.length).every((c) => {
+    const from = c.via?.[i];
+    return mutable(c.args[i]) || (from !== null && from !== undefined && (maybe.has(`${from.key}#${from.param}`) || mutable(methods[from.key]?.params[from.param])));
+  });
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const id of [...maybe]) {
+      const [key, i] = [id.slice(0, id.lastIndexOf("#")), Number(id.slice(id.lastIndexOf("#") + 1))];
+      if (!sound(key, i)) { maybe.delete(id); changed = true; }
+    }
+  }
+  for (const id of maybe) {
+    const key = id.slice(0, id.lastIndexOf("#")), i = Number(id.slice(id.lastIndexOf("#") + 1));
+    methods[key].params[i] = { .../** @type {any} */ (methods[key].params[i]), mut: true };
+  }
+}

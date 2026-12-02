@@ -165,7 +165,11 @@ export function listToChange(L, recvNode, recv, node, verb) {
   if (!cpuOnly(L, "heap", node, "changes a list", "L012", `${verb === "an item store" ? "Storing into a list element" : `${verb} on a list`} changes it at run time.`, verb === "an item store" ? "Change a field of the item instead, after checking it exists: const m = list[i]; if (m) m.x = 1" : "Build the list you need with a literal or a query")) return null;
   if (!recv.t.mut) {
     const text = L.src.slice(recvNode.range[0], recvNode.range[1]);
-    L.error("L020", node, `${text} is a read-only list (${showType(recv.t)}): ${verb} would change a list this lambda was handed, or one it never changes elsewhere.`, `copy it first: const mine = [...${text}]; then change mine.`);
+    // A helper's parameter is read-only because some call passes it a list that is not mutable there: a list its caller did
+    // not make by a literal or a copy, or made and then handed on under another name (an alias is not followed).
+    const handed = L.slot.kind === "helper" && recv.k === "local" && L.locals.find((l) => l.name === recv.name)?.kind === "param";
+    L.error("L020", node, `${text} is a read-only list (${showType(recv.t)}): ${verb} would change a list this lambda was handed, or one it never changes elsewhere.`,
+      handed ? `Every call must hand ${text} a list its caller made (a literal or a copy) and passes by that list's own name, not through an alias (const b = xs; f(b)), a field or a result; or copy it first here: const mine = [...${text}]; then change mine.` : `copy it first: const mine = [...${text}]; then change mine.`);
     return null;
   }
   // A local narrowed from an optional (`const q = xs[0]; if (q != null) q.push(1)`) is read with the list's type, but its

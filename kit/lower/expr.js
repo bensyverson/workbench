@@ -2,7 +2,7 @@
 // cannot stay inside one (a store, a query's loop, a lazy branch holding either)
 // spills into statements ahead of it, in evaluation order.
 
-import { assignable, holdsGrowable, holdsLength, itemAt, join, namedScalar, showType, strictJoin, vectorOf, growable } from "../ir/types.js";
+import { assignable, holdsGrowable, holdsLength, itemAt, join, namedScalar, showType, strictJoin, vectorOf, growable, absorb, isOpenEnum } from "../ir/types.js";
 import { addNeed, benchNote, pendingRead } from "./needs.js";
 import { didYouMean, HELPER_OWNER, FROM_CODES } from "./codes.js";
 import { call, reachable } from "./call.js";
@@ -99,6 +99,8 @@ export const bad = (n) => ({ k: "null", t: "unknown", span: spanOf(n) });
 export function check(L, node, expected, what, fix = null) {
   if (node.type === "ConditionalExpression") return cond(L, node, (n) => check(L, n, expected, what));
   const e = capacity(L, asScalar(L, expr(L, node, expected), expected), expected);
+  // The lambda's own record types widen to take another string (see `absorb`); a declared type never does.
+  if (!assignable(e.t, expected)) absorb(expected, e.t);
   if (!assignable(e.t, expected)) mismatch(L, node, e.t, expected, what, fix?.(L.src.slice(node.range[0], node.range[1]), e.t) ?? null);
   return e;
 }
@@ -937,14 +939,15 @@ function object(L, node, expected) {
   const shape = tagged ?? structs[0];
   const vals = seq(L, props.map((p, i) => () => {
     const want = shape?.struct[names[i]];
-    return want ? check(L, p.value, want, `field '${names[i]}'`) : L.slot.kind === "const" ? expr(L, p.value) : settle(L, expr(L, p.value));
+    // A field of an open enum is checked with the whole record, which can widen it; here it could only be refused.
+    return want && !isOpenEnum(want) ? check(L, p.value, want, `field '${names[i]}'`) : L.slot.kind === "const" ? expr(L, p.value) : settle(L, expr(L, p.value));
   }));
   /** @type {Record<string, Expr>} */
   const fields = {};
   /** @type {Record<string, Type>} */
   const struct = {};
   // a field already reported as a mismatch takes the type it needed, so the struct adds no second diagnostic
-  names.forEach((n, i) => { const want = shape?.struct[n]; fields[n] = vals[i]; struct[n] = want && !assignable(vals[i].t, want) ? "unknown" : vals[i].t; });
+  names.forEach((n, i) => { const want = shape?.struct[n]; fields[n] = vals[i]; struct[n] = want && !isOpenEnum(want) && !assignable(vals[i].t, want) ? "unknown" : vals[i].t; });
   return L.ex({ k: "struct", fields, t: { struct }, span: spanOf(node) });
 }
 

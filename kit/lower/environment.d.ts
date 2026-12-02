@@ -192,6 +192,8 @@ export interface CallSite {
   args: Type[];
   /** One per argument. */
   sites: ArgSite[];
+  /** One per argument: the calling helper's or method's own parameter it hands on whole, or null. See `settleMutable`. */
+  via?: Array<{ key: string, param: number } | null>;
   /** A call inside a baked constant's value, at the constant's use: it counts for what a lambda reaches, not for a parameter's type. */
   baked?: boolean;
 }

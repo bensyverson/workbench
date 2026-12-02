@@ -6,7 +6,7 @@ import { Lowerer, dedupe } from "./lowerer.js";
 import { statements, statement, effect, inferredReturn, terminates } from "./stmt.js";
 import { check } from "./expr.js";
 import { reachable } from "./call.js";
-import { joinCallSites } from "./callsites.js";
+import { joinCallSites, settleMutable } from "./callsites.js";
 import { HELPER_OWNER } from "./codes.js";
 import { verify } from "../ir/verify.js";
 import { showType, assignable } from "../ir/types.js";
@@ -349,6 +349,7 @@ function infer(lambdas, results, decls) {
     // Failed on its own account: one only blocked by a callee is judged by that callee, so a cycle never blocks itself.
     failed[key] = !r.ok && !r.blockedBy;
   });
+  settleMutable(sigs.methods, callArgs);
   for (const [key, sig] of Object.entries(sigs.methods)) {
     if (reachable(sigs, key).some((k) => failed[k] ?? true)) sig.partial = true;
   }

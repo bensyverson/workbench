@@ -219,6 +219,17 @@ function argument(L, a, i, sig, what) {
 }
 
 /**
+ * The parameter of the lambda being lowered that argument `a` hands on whole, as the callee's call-site join needs it.
+ * @param {Lowerer} L @param {AST.Expression} a
+ * @returns {{ key: string, param: number } | null}
+ */
+function viaOf(L, a) {
+  if (a.type !== "Identifier" || (L.slot.kind !== "method" && L.slot.kind !== "helper") || L.locals.find((l) => l.name === a.name)?.kind !== "param") return null;
+  const param = L.ast.params.findIndex((p) => p.type === "Identifier" && p.name === a.name) - L.decl.params.length;
+  return param < 0 ? null : { key: `${L.slot.on}.${L.slot.key}`, param };
+}
+
+/**
  * A call to a method the program defines; its signature comes from the program's inference.
  * @param {Lowerer} L
  * @param {AST.CallExpression} node
@@ -245,7 +256,7 @@ function methodCall(L, node, r, owner, name, args) {
   }
   const vals = seq(L, [() => r.recv, ...args.map((a, i) => () => argument(L, a, i, sig, `argument ${i + 1} of ${key}`))]);
   const [recv, ...rest] = vals;
-  L.calls.push({ key, args: rest.map((v) => v.t), sites: args.map((a) => siteOf(L, a)) });
+  L.calls.push({ key, args: rest.map((v) => v.t), sites: args.map((a) => siteOf(L, a)), via: args.map((a) => viaOf(L, a)) });
   const effects = /** @type {Effect[]} */ ([`call ${key}`, ...(sig?.effects ?? [])]);
   return L.ex({ k: "method", owner, name, recv, args: rest, effects, t: sig?.returns ?? "unknown", span: spanOf(node) }, effects);
 }
@@ -287,7 +298,7 @@ function helperCall(L, node, name, args) {
     if (item && a.type === "Identifier" && !L.paramPushes.has(a.name) && L.locals.find((l) => l.name === a.name)?.kind === "param") L.paramPushes.set(a.name, item);
   });
   const vals = seq(L, args.map((a, i) => () => argument(L, a, i, sig, `argument ${i + 1} of ${name}`)));
-  L.calls.push({ key, args: vals.map((v) => v.t), sites: args.map((a) => siteOf(L, a)) });
+  L.calls.push({ key, args: vals.map((v) => v.t), sites: args.map((a) => siteOf(L, a)), via: args.map((a) => viaOf(L, a)) });
   // A blocked helper's effects were judged at the helper; judging them again here would report its one mistake twice.
   const effects = /** @type {Effect[]} */ ([`call ${name}`, ...(sig?.partial ? [] : sig?.effects ?? [])]);
   return L.ex({ k: "helper", name, args: vals, effects, t: sig?.returns ?? "unknown", span: spanOf(node) }, effects);
