@@ -193,6 +193,8 @@ export function createSession(loaded, options) {
       if (!runText.text.rebuild) throw new Error("this workbench has no build to preview an argument with");
       return runText.build(part, { ...page.run.params(part) }, { args: { [to.slice(4)]: value } });
     },
+    // what a build reads besides its target and value: the text the record in force was built from, and the part's params
+    buildStamp: (part) => [runText.text, recordOf(part), JSON.stringify(page.run.params(part))],
     // a preview as a commit, at once: the commit (and the write-back's rebuild after it) is never overtaken by a preview
     logRebuild: (part, record) => { page.logRebuild(part, record); },
     commit: (c) => options.onCommit?.(c),

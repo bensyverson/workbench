@@ -37,10 +37,13 @@ export const ELEMENT_EVENTS = Object.freeze(["wb-control", "wb-param", "wb-edit"
  *   writeProblem: (part: string, to: string) => { code: string, message: string, fix?: string } | null,
  *   declares: (part: string, name: string) => boolean,
  *   build: (part: string, to: string, value: unknown) => Record<string, any>,
+ *   buildStamp?: (part: string) => unknown[],
  *   logRebuild: (part: string, record: Record<string, any>) => void,
  *   commit: (c: { part: string, to: string, value: unknown }) => void,
  *   refused: (r: Refusal) => void,
  * }} ElementSeams
+ *   `buildStamp` lists what `build` reads besides its arguments (compared item by item with `===`): `judge` keeps a
+ *   build's answer while it stands; without it nothing is kept.
  *   `controlProblem` and `paramProblem` say what `control` and `setParam` would refuse, with no effect (kit/page's
  *   `controlProblem`; kit/run's `run.refusal` of the param input): `judge` needs both.
  */
@@ -73,6 +76,30 @@ export function createElementEvents(s) {
       if (record === null || typeof record !== "object") throw new Error("its build gave no record (the Program refused the value)");
       return { record };
     } catch (e) { return { refusal: unbuilt(part, to, value, e) }; }
+  };
+  /** The most builds `judgedBuilt` keeps for a part: a bound, not a tuning. */
+  const KEPT_MAX = 4096;
+  /** What `judge` learned by building, by part: each target's and value's answer under the stamp it was built at. @type {Map<string, { stamp: unknown[], answers: Map<string, { record: Record<string, any> } | { refusal: Refusal }> }>} */
+  const kept = new Map();
+  /**
+   * `built` for a judgment: a build is a function of the Program's text, the part's params, the target and the value
+   * (the host's `buildStamp` names the first two), so what it gave is kept while the stamp stands, and a check that
+   * sends the same value again on every frame builds it once. `handle` never reads this: what it builds is logged.
+   * @param {string} part @param {string} to @param {unknown} value
+   */
+  const judgedBuilt = (part, to, value) => {
+    if (!s.buildStamp) return built(part, to, value);
+    const stamp = s.buildStamp(part);
+    let k = kept.get(part);
+    if (!k || k.stamp.length !== stamp.length || k.stamp.some((x, i) => x !== stamp[i])) kept.set(part, k = { stamp, answers: new Map() });
+    const key = `${to}\n${typeof value}\n${JSON.stringify(value) ?? String(value)}`;
+    let answer = k.answers.get(key);
+    if (!answer) {
+      answer = built(part, to, value);
+      if (k.answers.size >= KEPT_MAX) k.answers.clear();
+      k.answers.set(key, answer);
+    }
+    return answer;
   };
   /** Builds and logs a part with an argument overridden; the refusal, or null. @param {string} part @param {string} to @param {unknown} value */
   const rebuild = (part, to, value) => {
@@ -236,7 +263,7 @@ export function createElementEvents(s) {
         const target = editTarget(part, d.to);
         if (target) return [target];
         if (phase === "preview") return [];
-        const b = built(part, to, d.value);
+        const b = judgedBuilt(part, to, d.value);
         return "refusal" in b ? [b.refusal] : [];
       }
       return [];

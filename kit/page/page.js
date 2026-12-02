@@ -105,8 +105,30 @@ export function createPage(options) {
     compiled.set(part, { record, compiled: c });
     return c;
   };
+  /** The most answers `writeProblem` keeps: a bound, not a tuning. */
+  const WRITTEN_MAX = 512;
+  /**
+   * Why a target cannot be written: its answer is a function of the target, the part's record, its text and the file the
+   * text is, and nothing about a value, so it is kept while those stand. A check asks it for every value a view can send,
+   * and every Grip and Control with a `to` asks it on every frame (README, "What a judgment costs").
+   * @type {Map<string, { record: unknown, text: unknown, file: unknown, urls: unknown, answer: { code: string, message: string, fix?: string } | null }>}
+   */
+  const written = new Map();
   /** Why a target cannot be written, or null. @param {string} part @param {string} to */
   const writeProblem = (part, to) => {
+    const record = recordOf(part), text = options.texts?.[part], file = options.textFile;
+    const key = JSON.stringify([part, to]);
+    const kept = written.get(key);
+    // the file's URL set grows as texts are built, under one file object: its size is part of what the answer read
+    const urls = file?.urls?.size;
+    if (kept && kept.record === record && kept.text === text && kept.file === file && kept.urls === urls) return kept.answer;
+    const answer = writeProblemOf(part, to);
+    if (written.size >= WRITTEN_MAX) written.clear();
+    written.set(key, { record, text, file, urls, answer });
+    return answer;
+  };
+  /** @param {string} part @param {string} to */
+  const writeProblemOf = (part, to) => {
     const record = recordOf(part);
     if (typeof to !== "string" || !/^(param|arg)\./.test(to)) return { code: "H011", message: `the target ${JSON.stringify(to)} is neither "param.<name>" nor "arg.<address>"` };
     const site = fileSiteOf(record, to);

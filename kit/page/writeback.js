@@ -10,6 +10,24 @@ import { parseModule, walkNodes } from "../parse/module.js";
 import { fileSiteOf } from "../define/sites.js";
 import { roundNumber } from "./round.js";
 
+/** How many texts `locate` has parsed: a seam for the tests that count what a check costs. */
+export const parseStats = { parses: 0 };
+
+/**
+ * The last text parsed and its tree: a check asks about the same text for every value a view can send, and nothing
+ * here changes a tree (callAt and walkPath only read it). A text that does not parse throws again each time.
+ * @type {{ text: string, tree: any } | null}
+ */
+let parsed = null;
+/** @param {string} text */
+function treeOf(text) {
+  if (parsed?.text === text) return parsed.tree;
+  parseStats.parses++;
+  const tree = parseModule(text);
+  parsed = { text, tree };
+  return tree;
+}
+
 /** The fix every refused argument offers. */
 export const LITERAL_FIX = "write the literal at the call, or declare a param and pass $.<name>";
 
@@ -161,7 +179,7 @@ function locate(text, record, target, value, file) {
   if (site.calls > 1) return no(`this call runs ${site.calls} times, so its argument is not one value`);
   /** @type {any} */
   let tree;
-  try { tree = parseModule(text); } catch (e) { return no(`the text does not parse: ${e instanceof Error ? e.message : e}`); }
+  try { tree = treeOf(text); } catch (e) { return no(`the text does not parse: ${e instanceof Error ? e.message : e}`); }
   /** @param {string} message @returns {{ ok: false, code: "H012", message: string, fix: string }} */
   const stale = (message) => ({ ok: false, code: "H012", message: `${message}: the text changed since the record was built, so nothing is written`, fix: STALE_FIX });
   const where = `${site.after ? "the call chained after " : ""}line ${site.loc.start.line}, column ${site.loc.start.column + 1}`;

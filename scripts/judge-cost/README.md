@@ -16,6 +16,8 @@ node scripts/judge-cost/measure.js --json
 
 A build costs what the Program costs to run again (about 1 ms for this preset), and the check pays one per distinct value an input can send: the run keeps a value's answer while the part's params and record stand and nothing but frames is logged, so the four frames and the two phases (a preview and a commit) share it. How many values an input can send is kit/view's input model (`input-states.js`): every step of a range input, a few probes of a number input, one for a button. Compare medians within one run; the 95th percentile moves with the machine's other work.
 
+Besides the run's kept answer for a param, the host keeps two more (leaf `jol6eF`, 2026-12-02, [host README](../../kit/page/host/README.md#the-render-check-at-load), "What a judgment costs"): whether a target can be written back, and what building an argument gives. The records below are of the build-time param alone and still stand.
+
 ## Records
 
 Node 26.13.1, an Apple silicon laptop with other agents' test runs going on (load average about 20); `--n 20 --warm 5`; medians in ms. 2026-11-29, issues `j1ANbZ` (the run judges a build-time param by building) and `04M7fS` (a text built again is checked again).
