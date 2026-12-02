@@ -20,6 +20,9 @@ export function controlRecord(e, pageControls, controlSeams) {
   return pageControls[name]?.kind === "record" ? fillDefaults(controlSeams.get(name).of, e.value) : e.value;
 }
 
+/** A record's key as a map and a comparison see it. @param {unknown} rec */
+const keyOf = (rec) => JSON.stringify(/** @type {any} */ (rec)?.key ?? null);
+
 /**
  * @param {object} deps
  * @param {Entry[]} deps.inputs @param {Wire[]} deps.wires @param {boolean} deps.hasPage
@@ -31,14 +34,15 @@ export function createHeld({ inputs, wires, hasPage, pageControls, controlSeams,
    * Sends the part its state Controls' last records again, at `T`: one per wire (per key on a keyed Control), in the
    * order they were first sent. Only a state Control holds a value; a press or a release (delta) is a trigger and is
    * not sent again. A wire on an input the new record lacks is skipped (the part has no such input, and what is gone
-   * is gone); a wire with a record waiting already has the newer one coming. A record's type needs no check: the
+   * is gone); a record waiting already is the newer one: an unkeyed wire with any is skipped, a keyed wire skips only the keys it has waiting. A record's type needs no check: the
    * rebuild's plan already carries the Control's seam onto the new input's, or the rebuild would have failed.
    * @param {Part} p @param {import("../define/rational.js").Q} T @param {number} input  the log position of the rebuild, before which an entry was applied
    */
   function redeliver(p, T, input) {
     if (!hasPage) return;
-    const held = wires.filter((w) => w.fromPage && w.records === "state" && w.to.part === p.name && !w.queue.length && p.compiled.ports.in[w.to.port]);
+    const held = wires.filter((w) => w.fromPage && w.records === "state" && w.to.part === p.name && p.compiled.ports.in[w.to.port]);
     if (!held.length) return;
+    const waiting = (/** @type {Wire} */ w, /** @type {string} */ key) => (w.keyed ? w.queue.some((x) => keyOf(x.record) === key) : w.queue.length > 0);
     /** @type {Map<string, { w: Wire, value: unknown }>} */
     const last = new Map();
     // newest first, so the first found for a wire (and key) is its last; a wire is done once found (unkeyed)
@@ -47,8 +51,9 @@ export function createHeld({ inputs, wires, hasPage, pageControls, controlSeams,
       if (e.kind !== "control" || e.part !== PAGE) continue;
       for (const w of held) {
         if (w.from.port !== e.name) continue;
-        const id = `${w.index}:${w.keyed ? JSON.stringify(/** @type {any} */ (e.value)?.key ?? null) : ""}`;
-        if (!last.has(id)) last.set(id, { w, value: controlRecord(e, pageControls, controlSeams) });
+        const key = w.keyed ? keyOf(e.value) : "";
+        const id = `${w.index}:${key}`;
+        if (!last.has(id) && !waiting(w, key)) last.set(id, { w, value: controlRecord(e, pageControls, controlSeams) });
       }
     }
     for (const { w, value } of [...last.values()].reverse()) delivery.deliver(w, [value], T);

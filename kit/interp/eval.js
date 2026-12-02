@@ -4,7 +4,7 @@
 import { applyOp, fit, COMPONENTS } from "./values.js";
 import { callIntrinsic, callHost, callHelper, callMethod } from "./calls.js";
 import { report, cells, trap, chargeSteps } from "./frame.js";
-import { codeUnits, rangeFits, unitsToString, compareCharge, COMPARE_OPS } from "../ir/text.js";
+import { codeUnits, rangeFits, unitsToString, compareCharge, COMPARE_OPS, isStrOperand } from "../ir/text.js";
 
 /** @import { Expr } from "../ir/ir.js" */
 /** @import { Frame } from "./frame.js" */
@@ -85,7 +85,7 @@ function compute(f, e, path) {
       }
       if (e.op === "codes" || e.op === "fromcodes") return textOp(f, e, path);
       const args = evalAll(f, e.args, `${path}.args`);
-      if (f.kernel.tier === "cpu" && COMPARE_OPS.has(e.op) && e.args[0].t === "str" && e.args[1].t === "str") chargeSteps(f.m, compareCharge(/** @type {string} */ (args[0]), /** @type {string} */ (args[1])), e.span, f.kernel);
+      if (f.kernel.tier === "cpu" && COMPARE_OPS.has(e.op) && isStrOperand(e.args[0].t) && isStrOperand(e.args[1].t)) chargeSteps(f.m, compareCharge(/** @type {any} */ (args[0]), /** @type {any} */ (args[1])), e.span, f.kernel);
       return applyOp(e.op, args);
     }
     case "cond": return evalExpr(f, e.test, `${path}.test`) ? evalExpr(f, e.then, `${path}.then`) : evalExpr(f, e.else, `${path}.else`);

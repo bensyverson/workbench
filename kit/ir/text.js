@@ -38,15 +38,15 @@ export function unitsToString(xs, a, b) {
 }
 
 /**
- * The steps a comparison of two plain strings costs beyond its own: one per 256 units of the shorter, rounded down,
+ * The steps a comparison of two strings costs beyond its own: one per 256 units of the shorter, rounded down,
  * since the comparison reads up to that many and the step budget does not otherwise see the work (probe 4 of the strings
  * draft: 35 us per compare of two equal 1 MB strings, so 10^7 such compares would run for minutes). Under 256 units
- * it is free. An enum or a literal operand is O(1) and is never charged.
- * @param {string} a @param {string} b
+ * it is free. An enum or a literal operand is O(1) and is never charged, nor is a null (or missing) optional one.
+ * @param {string | null | undefined} a @param {string | null | undefined} b
  * @returns {number}
  */
 export function compareCharge(a, b) {
-  return Math.floor(Math.min(a.length, b.length) / 256);
+  return typeof a === "string" && typeof b === "string" ? Math.floor(Math.min(a.length, b.length) / 256) : 0;
 }
 
 /** The text functions' source, for code that cannot import them (emitted JS). */
@@ -55,5 +55,8 @@ export const TEXT_SOURCE = [codeUnits, rangeFits, unitsToString].map((f) => f.to
 /** `compareCharge`'s source: every CPU-tier Kernel can compare strings, text need or not. */
 export const COMPARE_CHARGE_SOURCE = compareCharge.toString();
 
-/** The operators that compare two strings by reading them (an operand pair of plain `str`). */
+/** Whether a type is `str` or an optional `str`: the operands a comparison charge covers. @param {import("./ir.js").Type} t */
+export const isStrOperand = (t) => t === "str" || (typeof t === "object" && "opt" in t && t.opt === "str");
+
+/** The operators that compare two strings by reading them (an operand pair that is each `str` or `opt str`). */
 export const COMPARE_OPS = new Set(["eq", "ne", "lt", "le", "gt", "ge"]);

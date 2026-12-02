@@ -5,6 +5,7 @@
 import { LineTable } from "../../parse/lexer.js";
 import { isVec, isF32Vec, isWide, COMPONENTS, round, vectorOp, intrinsicCall, collidingNames, id } from "./wide.js";
 import { BUDGET_PRELUDE, TEXT_PRELUDE, CMP_CODES } from "./budget.js";
+import { isStrOperand } from "../../ir/text.js";
 
 /** @import { Kernel, Stmt, Expr, Op, Span } from "../../ir/ir.js" */
 /** @import { Position } from "../../parse/ast.js" */
@@ -283,8 +284,8 @@ function opSource(e, cx) {
     // Math.pow, because `**` on a constant may be folded by an engine differently from the call the interpreter makes.
     if (e.op === "pow" && args.length === 2) return `Math.pow(${a}, ${b})`;
   }
-  // Two plain strings compared in the CPU tier cost a step per 256 units of the shorter (kit/ir's compareCharge).
-  if (cx.at && e.op in CMP_CODES && e.args.length === 2 && e.args[0].t === "str" && e.args[1].t === "str") return `$cmp(${a}, ${b}, ${CMP_CODES[e.op]}, ${cx.at(e.span)})`;
+  // Two strings (each `str` or `opt str`) compared in the CPU tier cost a step per 256 units of the shorter (kit/ir's compareCharge).
+  if (cx.at && e.op in CMP_CODES && e.args.length === 2 && isStrOperand(e.args[0].t) && isStrOperand(e.args[1].t)) return `$cmp(${a}, ${b}, ${CMP_CODES[e.op]}, ${cx.at(e.span)})`;
   const bin = BINARY[e.op];
   // `-2 ** 2` is a SyntaxError: a negative literal on the left of `**` needs its own parentheses.
   if (e.op === "pow" && bin && e.args.length === 2) return `(${a.startsWith("-") ? `(${a})` : a} ${bin} ${b})`;
