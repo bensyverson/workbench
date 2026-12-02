@@ -1,0 +1,32 @@
+{
+  "name": "grotesk",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "description": "A sans-serif face written as a Program of stems, bars, bowls and arches",
+  "entry": {
+    "dialect": "grotesk.dialect.js",
+    "grammar": "grotesk.grammar.js",
+    "ui": "grotesk.ui.js",
+    "runtime": "grotesk.runtime.js"
+  },
+  "lib": [
+    "geometry.js"
+  ],
+  "modules": [
+    "view.js",
+    "glyphs.js"
+  ],
+  "examples": [
+    "examples/regular.js"
+  ],
+  "files": {
+    "examples/regular.js": "sha256-Etyn4CtoaZc86Suse9ZtBXxy44KuJSJ9w1eTFErKSss=",
+    "geometry.js": "sha256-i+dKU1q7fwi8xrurtq+qfFYkWGl4CSBtbzWheerDmog=",
+    "glyphs.js": "sha256-hwFNwr0eqXuJUeLzT+7gixnaY2Zqnd2VvWcCvs5l6ek=",
+    "grotesk.dialect.js": "sha256-7czx7VS+w6IQsC0EqJJDso2WUWMcyyziIQv825Hc/I8=",
+    "grotesk.grammar.js": "sha256-/C6De4RTy0xpPijuo5tuCSJa4uhX588TjB9rCMZrpsk=",
+    "grotesk.runtime.js": "sha256-HVmIyY6HgZPgz5yv8KPh60AtZsfLBV7mA6RTdiOiV8s=",
+    "grotesk.ui.js": "sha256-rU+ZzqxbA1y91mCJb8lXp88h/+cx1zjlN7J0XCe8lNs=",
+    "view.js": "sha256-DpP/k6ox5XzEXRKGiwjAeifNJjXPaDCbgy/z9OE0fro="
+  }
+}

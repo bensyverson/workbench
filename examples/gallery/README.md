@@ -1,0 +1,38 @@
+# examples/gallery: trial sketches kept beside the examples
+
+Vendored copies of what blind trial legs built, so the gallery artifact (`node scripts/slice-artifact/build.js <folder> --gallery`, see [scripts/slice-artifact](../../scripts/slice-artifact/README.md)) can be rebuilt after the trials' scratch folders are gone. `gallery.json` lists every composition the gallery shows, the repo's own examples and these: `{name, title, about, path, group, preset?}`.
+
+**This is a staging area.** The long-term aim (Ben, 2026-12-01) is for `examples/` to showcase impressive use cases. These are trial products: sketches, not showcases and not oracles. They are excluded from the type check (`tsconfig.json`) and from the tests; their package files are hash-listed by their `wb-package.json`, so leave them as they are. Each folder holds the leg's `workbench.js`, its package folder and its `REPORT.md` (the leg's own account, with its guesses and kit gaps); the transcripts, logs, docs and checkers were not kept.
+
+Findings behind them: [rung 1 Lens Bench](../../project/2026-12-01-rung1-lens-bench-findings.md), [rungs 2, 3 and 6](../../project/2026-12-01-rungs-2-3-6-findings.md) (Grotesk, language playground, FM synth), [strings stage A](../../project/2026-12-01-strings-stage-a-findings.md) and [the strings design draft](../../project/2026-12-01-strings-design-draft.md) (the P and G tasks), [the slice platform findings](../../project/2026-12-01-slice-platform-findings.md).
+
+## Kept
+
+Every kept leg passes `node scripts/wb/wb.js check <workbench.js>` (0 errors) and draws in the built gallery (headless screenshot, 1600x1000, 2026-12-01). Where both models built a task, the leg that does the most was kept.
+
+| Folder | Task, model | Why kept | What would make it a showcase |
+|---|---|---|---|
+| `lens-bench-sonnet` | Lens Bench, Sonnet | Cross-section and ray-fan views, three Controls, EFL, BFL and f-number readout | Grips on the surfaces (drag a radius) and a real prescription catalog |
+| `grotesk-sonnet` | Grotesk, Sonnet | Typed word plus three Grips on the glyphs (stem width, roundness, contrast); `wb check` warns H011 (one Grip drawn disabled at T=0) | All glyphs, kerning, and the Grip warning fixed |
+| `grotesk-haiku` | Grotesk, Haiku | Kept beside Sonnet's because it differs visibly: bigger, labeled Grips (x-height, stem width), no preset | Same as above; pick one and merge |
+| `playground-sonnet` | Language playground, Sonnet | PEG grammar as editable text, syntax tree, errors and result views, all in one layout | Highlighting the source span a tree node covers; more than one starter language |
+| `fm-synth-sonnet` | FM synth, Sonnet | Waveform and spectrum, per-operator Controls, wav action, four presets | Live audio (a kit gap, G1) and a patch graph you can rewire by hand |
+| `strings-parser-sonnet-r2` | Strings trial P (parser), round 2, Sonnet | Iterative parser, smallest working one, difficulty 2 | A syntax-tree view and error marks in the text; the scaffold's views are plain |
+| `strings-layout-sonnet` | Strings trial G (word layout), Sonnet | Short and correct; difficulty 2 | A drawn line of words at their advances, not a table |
+
+## Discarded
+
+Removed from the repo (they were never published). Each also passed `wb check`.
+
+| Leg | Why not kept |
+|---|---|
+| Lens Bench, Haiku (p4oZnc-haiku) | One Control (aperture) and a Performance tab; less than the Sonnet leg's two views and three Controls |
+| Playground, Haiku (DxUdMy-haiku) | Tree view truncated to one row and a one-line grammar box; the Sonnet leg shows the tree, errors and result |
+| FM synth, Haiku (FwL0Rt-haiku) | Waveform and spectrum without labels or a patch line; fewer Controls than the Sonnet leg |
+| Strings P round 1, Sonnet and Haiku (78nz2P-p-*) | Superseded by round 2 (same scaffold, tighter task) |
+| Strings P round 2, Haiku (78nz2P-p2-haiku) | Same pictures as Sonnet's; difficulty 4 of 5 and a larger lambda (11.7 KB against 8.8 KB) |
+| Strings G, Haiku (78nz2P-g-haiku) | Identical output to Sonnet's; longer for no gain |
+
+## Not in the gallery
+
+`examples/rings.js` is a fields-dialect Field (`field("rings")...build()`) shown in the README's Quick Start. It is no workbench file and no package, so the kit page cannot open it; the README's Quick Start lowers it with `lowerField`.

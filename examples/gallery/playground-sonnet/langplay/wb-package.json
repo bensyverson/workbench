@@ -1,0 +1,42 @@
+{
+  "name": "langplay",
+  "version": "0.1.0",
+  "description": "A Language Design Playground: a calculator whose grammar is text the person edits.",
+  "kit": "0.5",
+  "entry": {
+    "dialect": "langplay.dialect.js",
+    "grammar": "langplay.grammar.js",
+    "ui": "langplay.ui.js",
+    "runtime": "langplay.runtime.js"
+  },
+  "lib": [
+    "defaults.js",
+    "peg.js",
+    "calc.js",
+    "analyze.js"
+  ],
+  "modules": [
+    "editors.view.js",
+    "tree.view.js",
+    "result.view.js",
+    "problems.view.js"
+  ],
+  "examples": [
+    "examples/calculator.js"
+  ],
+  "files": {
+    "analyze.js": "sha256-K5yYMDmOCMEz66+PbHxyrNAK+27A3RtgDkgyIbawoIs=",
+    "calc.js": "sha256-D5xFi1o/aSBAG4rY2oGvlmsdHtH3/XiJLOKn/YnhaHM=",
+    "defaults.js": "sha256-zTvADBc+oVFATXEH5VPCOrFBkLa+Lxd0Tb5CpDCQYPM=",
+    "editors.view.js": "sha256-bgYMSG6TPLMjsBYwqfHn6BhnSX++QH5fwiT6+HQyLjw=",
+    "examples/calculator.js": "sha256-vYH+n4MTCR9PsbZHuFbCVjVxiOi7AAsNHnXn8PsxwB0=",
+    "langplay.dialect.js": "sha256-38FdYD8VitUnW8NN30PTqTOXpwTH8C8hfrBhq6ZHOqM=",
+    "langplay.grammar.js": "sha256-KRLTJkrhaLSrMlw0D/rocw35RkMIv2JnYmPoWAkJaOQ=",
+    "langplay.runtime.js": "sha256-ZpPVLSj4fI9HQF1Vvbrylu1PvZo31h7mJa+RVbqFI7Y=",
+    "langplay.ui.js": "sha256-vxZcdSH1teVQZ1Hd3KMALxGis/FObys5U3LV+Uiw/F0=",
+    "peg.js": "sha256-4C4go1puoR8/IjuYo6aqYOOHrdDpUOPTHqB8vSIwAQY=",
+    "problems.view.js": "sha256-hGCc6B8vtWo4pre0QIxESdpOURd78DnlB0qASgjNu9I=",
+    "result.view.js": "sha256-myu1i9AtJn/sgAzrkN5IDpdJ7Ub3vykS5LpU13GXhbA=",
+    "tree.view.js": "sha256-xf6lr5jZyItWpUru/i4Qjqfyp+9FENc0wRrLJFTI9WI="
+  }
+}

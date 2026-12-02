@@ -11,6 +11,14 @@ node scripts/slice-artifact/build.js <new folder> --json   # {root, page, capabi
 
 The folder must be new or empty. It holds `index.html` (the page to publish), every module its imports reach, `host.css`, `kit/workbench/README.md` (the page fetches it for the prompt), the kit's `LICENSE`, the vendored parser's `LICENSE`, survey with its packages, and the local files below. Exit codes: 0 done; 2 bad invocation, or a folder with something in it.
 
+### The gallery
+
+```sh
+node scripts/slice-artifact/build.js <new folder> --gallery   # one page, a picker over every composition in examples/gallery/gallery.json
+```
+
+Same folder as the survey slice, with the kit page once and, for each composition, its workbench file and the packages beside it under `gallery/<name>/` (a manifest entry with a `preset` is one package played alone, opened as `?packages=gallery/<name>/&preset=<preset>`). `index.html` is titled "Workbench Gallery": a select in the kit page's header bar (grouped by the entry's `group`) and the entry's `about` line. The choice is the plain `#name` hash; changing it reloads the page, and an unknown or empty hash opens the first entry. Names are ASCII letters, digits and hyphens, and not `settings`, `sidebar`, `customize`, `upgrade`, `downloads` or `comment-*` (`checkManifest` in `gallery.js`). The capabilities are the slice's. The manifest and what is in it: [examples/gallery](../../examples/gallery/README.md). Locally, serve it as below and open `local-fake.html#<name>`; a CPU-tier workbench (the strings legs) takes several seconds to compile before it draws.
+
 ## Publish
 
 `index.html` is the page: a title, a stylesheet link and body content, since the publisher wraps it in its own document. Every listed file is a sibling file at its listed path, relative to the folder, with its `contentType` where one is given. A call takes at most 255 files, so each group is one publish; the first creates the artifact and the rest add to it. Capabilities: `{ sample: {}, downloads: true }` (`downloads` for the Run view's Actions section; the local stand-in `claude` saves through a Blob link and refuses a type the real one does not allow). The local files are not listed and are not published.
@@ -33,8 +41,11 @@ Neither has the platform's content security policy.
 |---|---|
 | `build.js` | reads and writes; prints the list |
 | `layout.js` | the import graph, the groups, the pages |
+| `gallery.js` | the gallery manifest's rules, each entry's query, the picker page |
 | `fake-claude.js` | the local stand-in for `window.claude` |
 
 ## Traps
+
+- **`sleepy shot --wait-for wb-view` times out on a gallery entry with no custom view (the strings legs)** → wait on the status text instead: `js:!/starting|loading/.test(document.getElementById('status').textContent)` with `--budget 60000`. (confirmed 2026-12-01)
 
 - **A new `import.meta.url`, `fetch` or page-side `import()` of a kit file is not an import** → add it to `ROOTS` or `FETCHED` in `build.js`, and run the built folder alone. (confirmed 2026-12-01)

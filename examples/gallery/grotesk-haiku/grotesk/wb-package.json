@@ -1,0 +1,24 @@
+{
+  "name": "grotesk",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "description": "A Grotesk-style sans: stems, bowls and arches built from a few calls, drawn and saved as .glyphs",
+  "entry": {
+    "dialect": "grotesk.dialect.js",
+    "grammar": "grotesk.grammar.js",
+    "ui": "grotesk.ui.js",
+    "runtime": "grotesk.runtime.js"
+  },
+  "modules": [
+    "view.js",
+    "save.js"
+  ],
+  "files": {
+    "grotesk.dialect.js": "sha256-Lx6VsmwpnROsSNxjQ0/OZI3jL7bV2xRFqSRrgNOczqg=",
+    "grotesk.grammar.js": "sha256-9KHXWVd0WgPRIyX+qI3mSbwM6gcTrutBim8vUePaDtA=",
+    "grotesk.runtime.js": "sha256-1YonFkGA08qdzzpzX37jjwy4ATXVtb4eAiHCdr/g8OQ=",
+    "grotesk.ui.js": "sha256-GT4FTi5ExKJqzhm3mj2QNdHISdfcgjiY86apWqvD/Ks=",
+    "save.js": "sha256-30aQ5iXngghNKiDn5AocAbjHRoJZDXwbwp4+eDXCahE=",
+    "view.js": "sha256-bEK95ep6AfTeKKV9Wf9SbrksTf6mqY0uyEaBc0grqpQ="
+  }
+}
