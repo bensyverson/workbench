@@ -33,14 +33,19 @@ export const isOpenEnum = (t) => typeof t === "object" && openEnums.has(t);
 export function widenLiterals(t, nested = false) {
   if (typeof t !== "object") return t;
   if ("enum" in t) {
-    if (t.declared) return t;
+    if (t.declared || openEnums.has(t)) return t;
     if (!nested) return "str";
     const open = { enum: [...t.enum] };
     openEnums.add(open);
     return open;
   }
-  if ("opt" in t) return { ...t, opt: widenLiterals(t.opt, true) };
-  if ("struct" in t) return { ...t, struct: Object.fromEntries(Object.entries(t.struct).map(([k, v]) => [k, widenLiterals(v, true)])) };
+  // A type with an open enum in it is returned as it is, never copied: `absorb` that makes a field `str` replaces it in
+  // the one struct (or optional) that holds it, so a copy would keep the literal after the original widened.
+  if ("opt" in t) { const opt = widenLiterals(t.opt, true); return opt === t.opt ? t : { ...t, opt }; }
+  if ("struct" in t) {
+    const entries = Object.entries(t.struct).map(([k, v]) => /** @type {const} */ ([k, widenLiterals(v, true)]));
+    return entries.every(([k, v]) => v === /** @type {any} */ (t.struct)[k]) ? t : { ...t, struct: Object.fromEntries(entries) };
+  }
   return t;
 }
 
@@ -152,6 +157,23 @@ function canonical(t) {
  */
 export function sameType(a, b) {
   return a === b || canonical(a) === canonical(b);
+}
+
+/** `t` with every enum (a string literal's type) read as `str`, at any depth. @param {Type} t @returns {Type} */
+function eraseEnums(t) {
+  if (typeof t !== "object") return t;
+  if ("enum" in t) return "str";
+  return /** @type {Type} */ (JSON.parse(JSON.stringify(t, (_, v) => (v && typeof v === "object" && !Array.isArray(v) && "enum" in v ? "str" : v))));
+}
+
+/**
+ * Whether `to` is `from` with some enums widened (a literal's enum to a wider one or to `str`) and nothing else: the one
+ * widening a `let` may make of its value's type. `assignable` is wider than that (a mutable growable list is a plain list,
+ * a value an optional), and a type that differs in any other way is not the value's type.
+ * @param {Type} from @param {Type} to
+ */
+export function widensEnums(from, to) {
+  return from === "unknown" || to === "unknown" || (assignable(from, to) && sameType(eraseEnums(from), eraseEnums(to)));
 }
 
 /**
