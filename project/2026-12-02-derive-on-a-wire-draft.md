@@ -2,6 +2,8 @@
 
 *2026-12-02, session 36. A draft, not a ruling. Stage 3 of [the options doc](2026-12-02-composition-and-friction-options.md): try a pure, stateless derive plus delayed reads before any glue part. Serves: Lens Bench and the language playground (non-games), and the survey. Not built: there is no checker, so legs answer by hand.*
 
+> **Answered the same day:** five blind legs found that derive and readout carry little of these tasks; [the findings](2026-12-02-derive-on-a-wire-findings.md) recommend against building them as drafted. The text below is as it was written.
+
 ## The question
 
 Seven blind legs wrote a "glue part" with state and a step lambda. How much of what they wanted is covered by something far smaller: a pure lambda on a wire, with `delay: true` as it stands?
