@@ -106,7 +106,7 @@ test("the build writes a folder closed under its imports, with what the page fet
   assert.equal(new Set(paths).size, paths.length);
   assert.ok(out.groups.every((/** @type {any[]} */ g) => g.length <= GROUP_LIMIT));
   const needed = ["LICENSE", "kit/vendor/acorn/LICENSE", "examples/survey/site/LICENSE", "examples/survey/diagnostics/LICENSE",
-    "kit/page/host/main.js", "kit/page/host/ask-panel.js", "kit/agent/ask.js", "kit/agent/tool.js", "kit/wb/index.js", "kit/page/host/host.css",
+    "kit/page/host/main.js", "kit/page/host/ask-panel.js", "kit/agent/ask.js", "kit/agent/tool.js", "kit/wb/play.js", "kit/page/host/host.css",
     "kit/define/index.js", "kit/workbench/index.js", "kit/workbench/README.md", "examples/survey/workbench.js", "examples/survey/site/wb-package.json",
     "examples/survey/diagnostics/list.js", "examples/survey/rover/rover.runtime.js", "examples/survey/tally/examples/log.js"];
   for (const p of needed) assert.ok(paths.includes(p), p);

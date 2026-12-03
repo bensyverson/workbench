@@ -35,7 +35,9 @@ export const builtEntries = (entries) => entries.filter((e) => !LEFT_OUT.include
 
 /**
  * A package's files without the modules its manifest lists under `refusals` (the kit's own checks run them; the page
- * does not, kit/page/host README) and without their `files` entries, so no file the manifest lists is missing.
+ * does not, kit/page/host README) and without their `files` entries, so no file the manifest lists is missing. A package
+ * with an `origin` keeps them all: its origin is the record of what arrived, which a package short of files would read
+ * as modified from, and the record is not ours to shorten.
  * @template {string | Uint8Array} T @param {Record<string, T>} files  by path, with `wb-package.json`
  * @returns {Record<string, T>}
  */
@@ -44,7 +46,7 @@ export function withoutRefusals(files) {
   const manifest = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw));
   /** @type {string[]} */
   const modules = (manifest.refusals ?? []).map((/** @type {{ module: string }} */ r) => r.module);
-  if (!modules.length) return files;
+  if (!modules.length || manifest.origin) return files;
   delete manifest.refusals;
   for (const m of modules) delete manifest.files?.[m];
   const text = `${JSON.stringify(manifest, null, 2)}\n`;

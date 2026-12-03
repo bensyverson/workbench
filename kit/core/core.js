@@ -6,7 +6,7 @@
 // (`act`) are here too: a tool is outside workbench time, so nothing of it is logged.
 
 import { createDiagnostics, listedDiagnostic, runDiagnostics, testDiagnostics } from "./diagnostics.js";
-import { createEditor, rebuildWith, STALE_CAUSE, TEXT_FROM } from "./editor.js";
+import { createEditor, rebuildWith, BLAMES, STALE_CAUSE, TEXT_FROM } from "./editor.js";
 import { loadWorkbench, loadPreset, loadPackagesOnly, reloadText, runLoadedTests, runnable } from "./load.js";
 import { textFileOf } from "./text-file.js";
 import { createListeners } from "./listeners.js";
@@ -284,7 +284,7 @@ export function createCore(o) {
           const was = w.loaded.given;
           const versions = next.given !== was;
           // the open in flight has taken the versions it was asked with, so these would be in force here and not in it
-          if (versions && loading) return [{ code: "H012", severity: /** @type {const} */ ("error"), message: "another workbench is being opened, so the packages stay as they are" }];
+          if (versions && loading) return [{ code: "H012", severity: /** @type {const} */ ("error"), message: "another workbench is being opened, so the packages stay as they are and nothing of the change is kept", fix: "try again once the open finishes", blames: BLAMES.MOMENT }];
           const taken = () => { commit(); if (versions) adopt(w, was, next.given); };
           const refused = mount(w, { ...next, diagnostics: diagnosticsOf(next) }, { commit: taken, from, starts: "starting the new run" });
           // a text that cannot run starts none: its own diagnostics say why

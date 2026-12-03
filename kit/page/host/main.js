@@ -16,7 +16,7 @@ import { drawDiagnostics } from "./diagnostics-panel.js";
 import { componentView, chart, controlForm, testRow } from "./views.js";
 import { createViewStage } from "./view-stage.js";
 import { createToolViews } from "./tool-views.js";
-import { placeLayout, showNothing, fillParams, fillControls, keysText } from "./run-panels.js";
+import { placeLayout, showNothing, fillParams, fillControls, keysText, fillPresets, createPackageRows } from "./run-panels.js";
 import { statusText } from "./status-time.js";
 import { traceRows } from "./trace-pane.js";
 import { forRun, runsDefault } from "./key-route.js";
@@ -58,8 +58,8 @@ export function start({ importModule, search = location.search, claude }) {
     // the views are set their snapshots as each display frame ends: at most once a frame
     requestFrame: (cb) => requestAnimationFrame((ms) => { cb(ms); views?.frame(); }),
   });
-  /** What the page is drawn for: which workbench, which run, and why none, and the package versions the Tests row is of. */
-  const drawn = { opened: 0, run: /** @type {Session | null} */ (null), status: "", given: /** @type {Loaded["given"] | null} */ (null) };
+  /** What the page is drawn for: which workbench, which run, and why none. */
+  const drawn = { opened: 0, run: /** @type {Session | null} */ (null), status: "" };
   let lastPanels = 0;
 
   // the page's views are tiles a person arranges (dock.js); each view's element is index.html's and is in the document
@@ -79,8 +79,8 @@ export function start({ importModule, search = location.search, claude }) {
     else if (change === "selection") editorPanel.reveal(core.selection);
     else if (change === "text") {
       editorPanel.show();
-      // an edited package's tests have not run
-      if (core.loaded && core.loaded.given !== drawn.given) fillTests(core.loaded);
+      // an edited package may list other examples, and its tests have not run
+      if (core.loaded) rows.follow(core.loaded);
       // what a run draws once, from its declarations, again: a text put in force in place may have changed them
       if (core.run && core.run === drawn.run) { refreshParams(core.run); buildControls(core.run); }
     } else if (change === "frame") onFrame();
@@ -104,8 +104,7 @@ export function start({ importModule, search = location.search, claude }) {
       $("code-name").textContent = loaded.sourceName || "no workbench file";
       dock.refresh();
       editorPanel.build();
-      fillPresets(loaded);
-      fillTests(loaded);
+      rows.draw(loaded);
       // an empty list differs from none, so no notice draws it
       diagnostics();
     }
@@ -118,16 +117,14 @@ export function start({ importModule, search = location.search, claude }) {
   /** The workbench file on the packages given, or the packages alone. */
   const loadSources = () => core.open();
 
-  /** @param {Loaded} loaded */
-  function fillPresets(loaded) {
-    const box = $("presets");
-    const items = loaded.packages.flatMap((p) => (p.loaded.examples ?? []).map((/** @type {string} */ ex) => ({ pkg: p.name, ex })));
-    fill(box, items.length ? items.map(({ pkg, ex }) => h("button", { class: "btn sm", title: `load ${pkg}/${ex} alone`, onclick: () => core.openPreset(pkg, ex) }, `${pkg}/${ex.replace(/^examples\//, "")}`)) : h("span", { class: "dim" }, "none: load a package"));
-  }
+  /** The rows under Run that are of the packages' versions in force. */
+  const rows = createPackageRows({
+    presets: (/** @type {Loaded} */ loaded) => fillPresets($("presets"), loaded, (pkg, ex) => core.openPreset(pkg, ex)),
+    tests: fillTests,
+  });
 
   /** The Tests row under Presets: a Run button (in slices, with progress and Cancel), then each test, pass or fail, with Open on a failed one. A package with no tests has no row (tests are optional). @param {Loaded} loaded */
   function fillTests(loaded) {
-    drawn.given = loaded.given;
     const box = $("tests");
     box.hidden = packagesWithTests(loaded).length === 0;
     if (box.hidden) return;

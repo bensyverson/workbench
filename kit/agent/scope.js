@@ -6,7 +6,14 @@ import { listedDiagnostic } from "../core/diagnostics.js";
 import { STALE_CAUSE, dropped } from "../core/editor.js";
 import { reloadText } from "../core/load.js";
 import { isPagePart } from "../workbench/index.js";
-import { show, formatShow, check, formatCheck, play, format, BadRequest } from "../wb/index.js";
+// by module, not through kit/wb's index: that would give the page the command line's preview and its painter, which
+// nothing here runs and the published artifact's file limit counts (scripts/slice-artifact)
+import { check } from "../wb/check.js";
+import { formatCheck } from "../wb/check-rows.js";
+import { format } from "../wb/format.js";
+import { play } from "../wb/play.js";
+import { BadRequest } from "../wb/read.js";
+import { show, formatShow } from "../wb/show.js";
 import { marked } from "./notice.js";
 
 /** @import { createCore } from "../core/core.js" */

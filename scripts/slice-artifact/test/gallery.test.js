@@ -7,6 +7,9 @@ import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { GROUP_LIMIT } from "../layout.js";
+import { readPackageDir } from "../../pkg/dir.js";
+import { originChanges, recordArrival, textOf } from "../../../kit/package/index.js";
+import { KIT_VERSION } from "../../../kit/define/version.js";
 import { checkManifest, galleryQuery, galleryPage, sharedFolders, builtEntries, withoutRefusals, LEFT_OUT, RESERVED_NAMES } from "../gallery.js";
 
 const root = new URL("../../../", import.meta.url);
@@ -92,6 +95,21 @@ test("withoutRefusals drops the refusals a manifest lists, and their files, and 
   assert.deepEqual(withoutRefusals(plain), plain, "a package with no refusals is unchanged");
 });
 
+test("a package with an origin is built whole, so what arrived unmodified still reads unmodified", async () => {
+  // lens bench lists refusal modules; as vendored, its origin names them
+  const own = readPackageDir(new URL("examples/gallery/lens-bench/lensbench", root).pathname);
+  const arrived = await recordArrival(own, { source: "lensbench", kitVersion: KIT_VERSION });
+  const files = /** @type {Record<string, string | Uint8Array>} */ (arrived.files);
+  assert.ok(Object.keys(files).some((p) => p.startsWith("refusals/")));
+  const out = withoutRefusals(files);
+  const manifest = JSON.parse(/** @type {string} */ (textOf(out["wb-package.json"])));
+  assert.equal(originChanges(manifest)?.modified, false);
+  assert.deepEqual(manifest.origin, arrived.manifest?.origin, "the record is what arrived");
+  assert.deepEqual(Object.keys(out).sort(), Object.keys(files).sort(), "every file the manifest lists is there");
+  // one with no origin is still built without them
+  assert.ok(!Object.keys(withoutRefusals(own)).some((p) => p.startsWith("refusals/")));
+});
+
 test("the gallery build holds no refusal module and no left-out entry, and a package's manifest lists none", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "gallery-artifact-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -111,6 +129,17 @@ test("the gallery build holds no refusal module and no left-out entry, and a pac
   assert.equal(grammars.length, 6, "the playground's grammars, at the paths its manifest lists");
   for (const f of grammars) assert.equal(f.contentType, "text/plain", f.path);
   for (const f of files.filter((/** @type {any} */ x) => !x.contentType)) assert.match(f.path, /\.(js|json|css|html|csv|txt)$/, `${f.path} has no contentType`);
+});
+
+test("the gallery build publishes nothing of the command line's preview, which the page never runs, and keeps what the agent does", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "gallery-artifact-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { stdout } = await run(process.execPath, [builder, dir, "--gallery", "--json"]);
+  const paths = JSON.parse(stdout).groups.flat().map((/** @type {any} */ f) => f.path);
+  const preview = ["wb/index", "wb/preview", "wb/topics", "panel/index", "panel/report", "panel/picture", "panel/paint", "panel/canvas", "panel/font", "panel/png", "panel/codes"].map((m) => `kit/${m}.js`);
+  assert.deepEqual(paths.filter((/** @type {string} */ p) => preview.includes(p)), []);
+  for (const p of ["kit/wb/play.js", "kit/wb/check.js", "kit/wb/check-rows.js", "kit/wb/show.js", "kit/wb/format.js", "kit/panel/ui.js", "kit/panel/solve.js"]) assert.ok(paths.includes(p), p);
+  assert.ok(paths.length <= 490, `${paths.length} files: little room under the platform's 511 a version`);
 });
 
 test("galleryPage titles the page, lists every composition, reloads on a change and has no document skeleton", async () => {

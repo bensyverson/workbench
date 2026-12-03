@@ -2,7 +2,7 @@
 // takes, and each part's param editors. Tested over a stand-in DOM; main.js only calls it. `$` is the page's element by
 // id (index.html).
 
-import { fill } from "./dom.js";
+import { h, fill } from "./dom.js";
 import { paramEditor } from "./views.js";
 import { placedGenerated } from "./view-layout.js";
 
@@ -58,6 +58,29 @@ export function fillParams(box, session, p, edit) {
   const declared = Object.entries(/** @type {Record<string, any>} */ (session.recordOf(p.part).params ?? {}));
   fill(box, declared.map(([name, decl]) => paramEditor(name, decl, session.paramAnnotation(p.part, name, p.state, p.params), (v) => edit(name, v), p.params[name])));
   box.parentElement.hidden = declared.length === 0;
+}
+
+/**
+ * The presets: a button per example of each loaded package. A package that did not load lists none.
+ * @param {any} box @param {{ packages: Array<{ name: string, loaded: { examples?: string[] } }> }} loaded
+ * @param {(pkg: string, example: string) => unknown} open
+ */
+export function fillPresets(box, loaded, open) {
+  const items = loaded.packages.flatMap((p) => (p.loaded.examples ?? []).map((ex) => ({ pkg: p.name, ex })));
+  fill(box, items.length ? items.map(({ pkg, ex }) => h("button", { class: "btn sm", title: `load ${pkg}/${ex} alone`, onclick: () => open(pkg, ex) }, `${pkg}/${ex.replace(/^examples\//, "")}`)) : h("span", { class: "dim" }, "none: load a package"));
+}
+
+/**
+ * The rows that are of the loaded packages' versions (Presets, Tests): `draw` for another workbench, `follow` after a
+ * change of the text, which draws them again only when a package edit, or its undo, put other versions in force.
+ * @template {{ given: object }} L @param {Record<string, (loaded: L) => void>} rows
+ */
+export function createPackageRows(rows) {
+  /** @type {object | null} */
+  let given = null;
+  /** @param {L} loaded */
+  const draw = (loaded) => { given = loaded.given; for (const row of Object.values(rows)) row(loaded); };
+  return { draw, follow: (/** @type {L} */ loaded) => { if (loaded.given !== given) draw(loaded); } };
 }
 
 /** What was last drawn into each controls box. @type {WeakMap<object, { session: object, forms: string }>} */

@@ -90,14 +90,15 @@ th, td { text-align: left; border-bottom: 1px solid var(--hair); padding: 1px 6p
 .pkgfile > p { margin: 6px; }
 .file-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 4px; }
 .file-head .tag { margin-left: 0; }
-.editor { display: grid; grid-template-columns: minmax(max-content, 1fr); align-content: start; flex: 1; min-height: 0; background: var(--code-bg); border: 1px solid var(--hair); overflow: auto; }
-/* one grid cell: the textarea is as large as the whole text under it, however far the box scrolls */
+.editor { display: grid; grid-template-columns: minmax(max-content, 1fr); grid-template-rows: minmax(max-content, 1fr); align-content: start; flex: 1; min-height: 0; background: var(--code-bg); border: 1px solid var(--hair); overflow: auto; }
+/* one grid cell, in a row the text's height and the box's at least: the textarea, stretched to it, is as large as the whole
+   text under it, however far the box scrolls (a height of 100% would be the box's) */
 .editor-pre, .editor-text { grid-area: 1 / 1; font: 400 11px/1.4 var(--code); padding: 6px; margin: 0; white-space: pre; tab-size: 2; }
 .editor-pre { visibility: hidden; min-height: 8em; }
 /* the line a tool asked to have shown: a box behind the textarea, in the hidden <pre> that has its text */
 .editor-pre mark { display: block; margin: 0 -6px; padding: 0 6px; visibility: visible; color: transparent; background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .ln.revealed { background: color-mix(in srgb, var(--accent) 20%, transparent); }
-.editor-text { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; resize: none; border: 0; background: transparent; color: var(--ink); overflow: hidden; outline: none; }
+.editor-text { position: relative; align-self: stretch; width: 100%; height: auto; min-width: 0; min-height: 0; resize: none; border: 0; background: transparent; color: var(--ink); overflow: hidden; outline: none; }
 
 /* A workbench with a layout of views (#app.has-views, main.js): the layout is the workbench view's whole box, and the bezel
    that holds the text stage and the lock (one gesture) is put away while it holds nothing. */
@@ -111,7 +112,7 @@ th, td { text-align: left; border-bottom: 1px solid var(--hair); padding: 1px 6p
    main area's size, every node fills its parent, and a split's cells share its box by their fractions (the flex set by
    view-layout.js's splitCellStyle), so a column split has a height to share. A cell scrolls what does not fit it. */
 .views { width: 100%; height: 100%; min-width: 0; }
-.view-split { display: flex; gap: 0; width: 100%; height: 100%; min-width: 0; min-height: 0; }
+.view-split { display: flex; flex-wrap: nowrap; gap: 0; width: 100%; height: 100%; min-width: 0; min-height: 0; }
 .view-split.column { flex-direction: column; }
 .view-cell { min-width: 0; min-height: 0; overflow: auto; }
 .view-split.row > .view-cell + .view-cell { border-left: 1px solid var(--hair); }
@@ -179,7 +180,8 @@ wb-view, .view-stack:has(wb-view) { --bg: #fff; --fill: #f6f6f6; --ink: #1a1a1a;
    it names: the editor's text, the Ask log). */
 #app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 .dock { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
-.dock-split { flex: 1; min-width: 0; min-height: 0; display: flex; }
+/* a split in a row is classed `row`, as the utility row above is: one that wrapped would be as tall as its content */
+.dock-split { flex: 1; min-width: 0; min-height: 0; display: flex; flex-wrap: nowrap; }
 .dock-split.row { flex-direction: row; }
 .dock-split.col { flex-direction: column; }
 .dock-cell { min-width: 0; min-height: 0; display: flex; }

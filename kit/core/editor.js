@@ -18,7 +18,7 @@ import { createHistory, writeBack, writeBackAll } from "../page/index.js";
 /** H011 is a warning (the Grip or Control is drawn disabled); every other refusal is an error. */
 const WARNING_CODES = new Set(["H011"]);
 
-/** @typedef {{ code: string, severity: "error" | "warning", message: string, fix?: string }} EditorDiagnostic */
+/** `blames`: what a refusal is of, where it is not the text: `moment`, when it was asked, so its own message and fix are what is said. @typedef {{ code: string, severity: "error" | "warning", message: string, fix?: string, blames?: typeof BLAMES.MOMENT }} EditorDiagnostic */
 /**
  * What a write answers. `step`: the history step in force after it; `prior`: the one in force before it, the same when
  * nothing changed. `stale`: nothing was done because the writer no longer may: what it named (`from`) was no longer in
@@ -27,6 +27,8 @@ const WARNING_CODES = new Set(["H011"]);
  * @typedef {{ ok: true, text: string, changed: boolean, step: number, prior: number } | { ok: false, diagnostics: EditorDiagnostic[], stale?: true, cause?: typeof STALE_CAUSE[keyof typeof STALE_CAUSE] }} Outcome
  */
 /** @typedef {{ ok: true } | { ok: false, diagnostics: EditorDiagnostic[], stale?: true }} Built */
+/** What a refused write may be of other than its text. */
+export const BLAMES = Object.freeze({ MOMENT: "moment" });
 /** Why a write is stale, where its writer is not the one to say so. */
 export const STALE_CAUSE = Object.freeze({ TIMELINE: "timeline" });
 /** Where a text to be put in force is from: a write makes a new one; an undo or a redo puts back one that was in force. */
@@ -113,6 +115,8 @@ export function createEditor(o) {
 
   /** @param {string} message @param {{ diagnostics: EditorDiagnostic[] }} built @param {string} fix @returns {Outcome} */
   const refused = (message, built, fix) => ({ ok: false, diagnostics: [{ code: "H012", severity: "error", message: `${message}: ${built.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}`, fix }] });
+  /** Whether a build's refusal is of the moment alone, so no text is to blame and the writer's wrapping would mislead. @param {{ diagnostics: EditorDiagnostic[] }} built */
+  const ofTheMoment = (built) => built.diagnostics.length > 0 && built.diagnostics.every((d) => d.blames === BLAMES.MOMENT);
 
   return {
     /** The text in force. */
@@ -180,7 +184,7 @@ export function createEditor(o) {
       const prior = history.step;
       const built = await put(history.text, () => history.commit(history.text, made.held), still(), TEXT_FROM.WRITE, made.held);
       if (built.ok) return moved(prior);
-      if (built.stale) return built;
+      if (built.stale || ofTheMoment(built)) return built;
       return refused(`${what}: the Program does not build or cannot be run on the new version, so nothing is kept`, built, "correct the draft and Apply it again");
     }),
     /**
@@ -204,7 +208,7 @@ export function createEditor(o) {
     const prior = history.step;
     const built = await put(text, go, may, TEXT_FROM.HISTORY, held);
     if (built.ok) return moved(prior);
-    if (built.stale) return built;
+    if (built.stale || ofTheMoment(built)) return built;
     return refused("that text cannot be put in force again, so the history stays where it was", built, "edit the text and Apply it");
   }
 }

@@ -118,6 +118,7 @@ test("a version the text does not build against is refused, and nothing moves", 
   assert.equal(done.ok, false);
   same(kept(d), was);
   assert.ok(d.listed("editor").some((x) => /rover\.grammar\.js.*does not build.*field/s.test(x.message)), d.listed("editor").map((x) => x.text).join("\n"));
+  assert.ok(d.listed("editor").some((x) => x.fix === "correct the draft and Apply it again"), "a refusal that is the draft's keeps its advice");
 });
 
 test("a version whose part cannot start, or whose run cannot be made, is refused and nothing moves", async () => {
@@ -415,6 +416,10 @@ for (const [what, ask] of [["Apply", (d, draft) => d.core.applyFile("rover", "ro
     assert.equal(done.ok, false);
     assert.equal(textAt(d, "rover", "rover.runtime.js"), stood);
     assert.ok(d.listed("editor").some((x) => x.code === "H012" && /another workbench is being opened/.test(x.message)), d.listed("editor").map((x) => x.text).join("\n"));
+    // nothing is wrong with the draft: the advice is to wait, and no text is blamed
+    const said = d.listed("editor").find((x) => /another workbench is being opened/.test(x.message));
+    assert.equal(said.fix, "try again once the open finishes");
+    assert.doesNotMatch(said.text, /does not build|cannot be put in force|the draft|edit the text/);
     await d.core.open();
     assert.equal(textAt(d, "rover", "rover.runtime.js"), stood, "nor does a later open take it up");
     assert.equal((await d.core.applyFile("rover", "rover.runtime.js", `${stood}// after\n`)).ok, true, "once it is open, an Apply goes through");
