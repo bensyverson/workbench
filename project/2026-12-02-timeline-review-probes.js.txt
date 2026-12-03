@@ -1,0 +1,153 @@
+// @ts-nocheck
+import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import { createCore } from "../core.js";
+import { createSession } from "../../page/host/session.js";
+import { frames } from "../../page/fixtures/bench.js";
+import { env, lensPackage, ROOT } from "../../page/host/test/examples-fixture.js";
+import { readPackageDir } from "../../../scripts/pkg/dir.js";
+
+class FakeNode {
+  constructor(tag) { this.tag = tag; this.attrs = {}; this.children = []; }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  append(...c) { this.children.push(...c); }
+  replaceChildren() { this.children = []; }
+}
+globalThis.Node = FakeNode;
+globalThis.document = { createElement: (tag) => new FakeNode(tag), createTextNode: (text) => Object.assign(new FakeNode("#text"), { text }) };
+const { createEditorPanel } = await import("../../page/host/editor-panel.js");
+const all = (n) => [n, ...(n.children ?? []).flatMap(all)];
+const wait = () => new Promise((r) => setTimeout(r, 100));
+
+function desk(loading = env) {
+  const f = frames();
+  const core = createCore({ env: loading, requestFrame: f.requestFrame, createSession });
+  let ms = 0;
+  const play = (n = 10) => { for (let i = 0; i < n; i++) f.tick(ms += 16); };
+  return { core, play };
+}
+const run = (d) => d.core.run.page.run;
+async function lens() {
+  const d = desk();
+  d.core.add({ packages: { lens: lensPackage() } });
+  await d.core.openPreset("lens", "examples/bench.js");
+  d.play(2);
+  return d;
+}
+const moveSecond = (t) => t.replace("at: [65, 60]", "at: [70, 55]");
+const grip = (d, at, phase) => d.core.run.viewEvent("bench", "wb-grip", { grip: "radius", index: 0, at, phase }, "bench");
+const radius = (d) => d.core.run.recordOf("bench").lens[0].radius;
+const say = (...a) => console.log(...a);
+
+async function setup() {
+  const d = await lens();
+  d.play();
+  d.core.run.pause();
+  const start = run(d).seconds;
+  d.core.run.resume(); d.play(2);
+  await d.core.apply(moveSecond(d.core.text));
+  d.play(10);
+  return { d, start };
+}
+
+test("P1 grip release then scrub across an edit before the write builds", async () => {
+  const { d, start } = await setup();
+  grip(d, [42, 40], "preview"); grip(d, [47, 40], "preview"); d.play(2);
+  grip(d, [47, 40], "commit");
+  d.core.run.scrub(start);
+  await wait();
+  d.core.run.scrub(d.core.run.snapshot().head);
+  say("P1 radius in force", radius(d), "text radius 17?", d.core.text.includes("radius: 17,"), "textInForce", d.core.run.textInForce());
+  say("P1 diagnostics", d.core.diagnostics().map((x) => x.source + ": " + x.text));
+  d.core.run.resume(); d.play(20);
+  say("P1 after resume radius", radius(d), "textInForce", d.core.run.textInForce());
+});
+
+test("P1b grotesk slider release then scrub across an edit", async () => {
+  const d = desk({ ...env, renderCheck: async () => [] });
+  const G = `${ROOT}examples/gallery/grotesk`;
+  d.core.add({ packages: { grotesk: readPackageDir(`${G}/grotesk`) }, glue: { path: "workbench.js", text: readFileSync(`${G}/workbench.js`, "utf8") } });
+  await d.core.open(); d.play(3);
+  d.core.run.pause(); const start = run(d).seconds; d.core.run.resume(); d.play(2);
+  await d.core.apply(`${d.core.text}\n// a note`);
+  d.play(5);
+  const send = (phase) => d.core.run.viewEvent("regular", "wb-param", { param: "width", value: 1.3, phase }, "panel");
+  send("preview"); d.play(2); send("commit");
+  d.core.run.scrub(start);
+  await wait();
+  d.core.run.scrub(d.core.run.snapshot().head);
+  say("P1b width", run(d).params("regular").width, "written", /\.param\("width", \{ value: ([\d.]+),/.exec(d.core.text)[1], d.core.diagnostics().map((x) => x.text));
+});
+
+function panelOn(d) {
+  const box = new FakeNode("div");
+  const p = createEditorPanel({ box: () => box, core: d.core });
+  d.core.subscribe((c) => { if (c === "text") p.show(); });
+  p.build();
+  const area = () => all(box).find((n) => n.tag === "textarea");
+  const button = (label) => all(box).find((n) => n.tag === "button" && n.children[0].text === label);
+  const note = () => all(box).find((n) => n.tag === "span" && n.attrs.class === "dim");
+  return { p, area, button, note };
+}
+
+test("P2 Apply, then scrub across an edit before it builds: the draft", async () => {
+  const { d, start } = await setup();
+  const t = panelOn(d);
+  const draft = d.core.text.replace("radius: 20", "radius: 33");
+  t.area().value = draft; t.area().oninput();
+  t.button("Apply").onclick();
+  d.core.run.scrub(start);
+  await wait();
+  say("P2 draft kept?", t.area().value.includes("radius: 33"), "note:", JSON.stringify(t.note().textContent), d.core.diagnostics().map((x) => x.text));
+});
+
+test("P2b Apply while Resume plays across an edit", async () => {
+  const { d, start } = await setup();
+  const t = panelOn(d);
+  d.core.run.scrub(start);
+  d.core.run.resume();
+  const draft = d.core.text.replace("radius: 20", "radius: 33");
+  t.area().value = draft; t.area().oninput();
+  t.button("Apply").onclick();
+  d.play(40);
+  await wait();
+  say("P2b draft kept?", t.area().value.includes("radius: 33"), "text has it?", d.core.text.includes("radius: 33"), d.core.diagnostics().map((x) => x.text));
+});
+
+test("P3 pre-existing? an Apply that does not build: the draft", async () => {
+  const { d } = await setup();
+  const t = panelOn(d);
+  const draft = d.core.text + "\nnot javascript (";
+  t.area().value = draft; t.area().oninput();
+  t.button("Apply").onclick();
+  await wait();
+  say("P3 draft kept?", t.area().value.includes("not javascript"));
+});
+
+test("P4 held wb-edit preview, scrub, never released", async () => {
+  const { d } = await setup();
+  d.core.run.viewEvent("bench", "wb-edit", { to: "arg.bench.lens#0:0.radius", value: 18, phase: "preview" }, "bench");
+  d.play(3);
+  say("P4 preview radius", radius(d));
+  d.core.run.scrub(0.016);
+  d.core.run.scrub(d.core.run.snapshot().head);
+  say("P4 head radius", radius(d), "textInForce", d.core.run.textInForce());
+});
+
+test("P5 release then scrub within one text before the write builds", async () => {
+  const { d } = await setup();
+  grip(d, [42, 40], "preview"); grip(d, [47, 40], "preview"); d.play(2);
+  const head = d.core.run.snapshot().head;
+  grip(d, [47, 40], "commit");
+  d.core.run.scrub(head - 0.1);
+  await wait();
+  say("P5 head before", head, "after", d.core.run.snapshot().head, "T", run(d).seconds, "written", d.core.text.includes("radius: 17,"));
+});
+
+test("P6 history snapshot growth", async () => {
+  const d = await lens();
+  d.play();
+  const t0 = performance.now();
+  for (let i = 0; i < 60; i++) { await d.core.apply(d.core.text.replace(/radius: \d+,/, `radius: ${10 + (i % 9)},`)); d.play(1); }
+  say("P6 60 applies ms", Math.round(performance.now() - t0));
+});
