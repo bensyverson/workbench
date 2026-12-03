@@ -36,3 +36,5 @@ Removed from the repo (they were never published). Each also passed `wb check`.
 ## Not in the gallery
 
 `examples/rings.js` is a fields-dialect Field (`field("rings")...build()`) shown in the README's Quick Start. It is no workbench file and no package, so the kit page cannot open it; the README's Quick Start lowers it with `lowerField`.
+
+Pressure-ladder rungs 4, 5 and 7 (session 36, one blind Sonnet build each, unseen in a browser, not yet in `gallery.json`): [page-layout](page-layout/), [virtual-camera](virtual-camera/), [sequencer-studio](sequencer-studio/). Findings: [rungs 4, 5 and 7](../../project/2026-12-02-rungs-4-5-7-findings.md).

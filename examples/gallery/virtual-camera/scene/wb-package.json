@@ -1,0 +1,133 @@
+{
+  "name": "scene",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "description": "A small scene photographed through a lens it is sent",
+  "entry": {
+    "dialect": "scene.dialect.js",
+    "grammar": "scene.grammar.js",
+    "ui": "scene.ui.js",
+    "runtime": "scene.runtime.js"
+  },
+  "lib": [
+    "optics.js"
+  ],
+  "modules": [
+    "picture.js",
+    "map.js",
+    "objects.js"
+  ],
+  "examples": [
+    "examples/studio.js"
+  ],
+  "refusals": [
+    {
+      "module": "refusals/badcolor.js",
+      "code": "E001"
+    }
+  ],
+  "tests": [
+    {
+      "name": "drag",
+      "example": "examples/studio.js",
+      "inputs": [
+        {
+          "T": 0.1,
+          "in": "move",
+          "value": {
+            "id": "ball",
+            "to": [
+              1,
+              5
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "at": 0.2,
+          "state": {
+            "shapes[1].x": 1,
+            "shapes[1].z": 3
+          }
+        }
+      ]
+    },
+    {
+      "name": "cancel",
+      "example": "examples/studio.js",
+      "inputs": [
+        {
+          "T": 0.1,
+          "in": "move",
+          "value": {
+            "id": "ball",
+            "to": [
+              1,
+              5
+            ],
+            "phase": "preview"
+          }
+        },
+        {
+          "T": 0.2,
+          "in": "move",
+          "value": {
+            "id": "ball",
+            "to": [
+              1,
+              5
+            ],
+            "phase": "cancel"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "at": 0.3,
+          "state": {
+            "shapes[1].x": 0.06,
+            "shapes[1].z": 1.5
+          }
+        }
+      ]
+    },
+    {
+      "name": "ask-focus",
+      "example": "examples/studio.js",
+      "inputs": [
+        {
+          "T": 0.1,
+          "in": "ask",
+          "value": {
+            "id": "cone"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "events": "focusRequest",
+          "from": 0,
+          "to": 0.3,
+          "records": [
+            {
+              "distance": 2.4
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "files": {
+    "examples/studio.js": "sha256-YvoPqvVmRAaMm31VPrKTATdvw+gmBAgm2gZjwnNehtQ=",
+    "map.js": "sha256-ZF1lVSae7QfpW7h+Nm+aCmglNtFhTTOCpanx8EE+LZc=",
+    "objects.js": "sha256-8obe32MatpCv6FxuXQElCxX3mXTNwhG3Je8zMvJawTc=",
+    "optics.js": "sha256-AmhH8rcg2v84ZXcF/DDSh8ju5FZ1A59qNC1NNcSv/xU=",
+    "picture.js": "sha256-II5VbJEsxQ0i+Gh7xoO+4usruRSfkYTPYYn+da3s3ak=",
+    "refusals/badcolor.js": "sha256-GISedJrik5/YA8aricSv5E4cq9vZNDj+wDaK3B9oS48=",
+    "scene.dialect.js": "sha256-Bo7oFDlQRWTFuaoBmxB3l4Ww16Irs2qg2dZ1u/jkYQI=",
+    "scene.grammar.js": "sha256-l5WcO5dvhCbMHI8gpBpBAmfxQJ3fz+VpFPtluhvq64s=",
+    "scene.runtime.js": "sha256-tefoSAlfgkytgP+bvxh7K7aJc9bwe7UO7ChaoddKDTE=",
+    "scene.ui.js": "sha256-2jRAUWMGq7POXqxp2J4aUEaI7PSeTj+oxBgzu6Udj5o="
+  }
+}
