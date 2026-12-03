@@ -118,7 +118,9 @@ export function createParamJudge({ s, parts, byName, inputs, frames, options, ne
     /** @type {Record<string, any>} */
     let built;
     try {
-      built = options.build(p.name, { ...p.params, [name]: e.value });
+      const params = { ...p.params, [name]: e.value };
+      // from the text in force now, which a text edit applied before this input moved
+      built = s.edited ? options.build(p.name, params, { text: s.edited.text }) : options.build(p.name, params);
       if (built === null || typeof built !== "object") throw new Error("its build gave no record");
     } catch (x) {
       return { code: "N017", why: `${p.name}.$.${name} is read at build time, and ${p.name} does not build with ${JSON.stringify(e.value)}: ${x instanceof Error ? x.message : String(x)}` };

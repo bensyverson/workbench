@@ -3,9 +3,11 @@
 // an edit, not a rewind); a new edit after an undo drops the redo. Each step has an identity, which undo and redo go
 // back to: two steps may leave equal texts, so a text does not say whose step is in force. Pure.
 
+/** @typedef {{ text: string, step: number }} Entry */
+/** A history as `save` gives it. @typedef {{ before: Entry[], now: Entry, after: Entry[] }} SavedHistory */
+
 /** @param {string} text  the text as it is */
 export function createHistory(text) {
-  /** @typedef {{ text: string, step: number }} Entry */
   /** @type {Entry[]} */
   const before = [];
   /** @type {Entry[]} */
@@ -32,6 +34,10 @@ export function createHistory(text) {
     get previous() { return before.at(-1)?.text ?? null; },
     /** The text `redo` would give, or null when there is none. */
     get next() { return after.at(-1)?.text ?? null; },
+    /** The history as it stands, for a host to put back (`load`): where a timeline moves to an earlier moment. */
+    save: () => ({ before: [...before], now, after: [...after] }),
+    /** Puts back what `save` gave. A step made from here is numbered past every one made before. @param {SavedHistory} was */
+    load(was) { before.splice(0, before.length, ...was.before); after.splice(0, after.length, ...was.after); now = was.now; },
     /** Whether a step is still reachable (behind, in force or ahead): a redo that a new text dropped is not. @param {number} step */
     has: (step) => [...before, now, ...after].some((e) => e.step === step),
     /** A new text, one step; the same text is no step. @param {string} next */

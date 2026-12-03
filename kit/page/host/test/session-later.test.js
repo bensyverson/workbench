@@ -250,28 +250,29 @@ async function widen(b) {
   b.play();
 }
 
-test("scrubbing back past a write-back and forward again shows the text in force, and so does Resume", async () => {
+// Changed with the timeline holding the Program (2026-12-02): a scrub back used to put the text in force again
+test("scrubbing back past a write-back shows the text before it, and forward again, or Resume, the written one", async () => {
   const b = await lensBench();
   b.play();
   const before = b.run.seconds;
-  const was = radius(b);
+  const was = radius(b), first = b.session.texts.bench;
+  b.play(2);
   await widen(b);
-  const wide = radius(b);
+  const wide = radius(b), written = b.session.texts.bench;
   assert.notEqual(wide, was);
+  assert.notEqual(written, first);
   const head = b.session.snapshot().head;
   b.session.scrub(before / 2);
-  assert.equal(radius(b), wide);
-  assert.equal(b.session.snapshot().head, head, "putting the text in force again discards nothing");
+  assert.deepEqual([radius(b), b.session.texts.bench], [was, first]);
+  assert.equal(b.session.snapshot().head, head);
   assert.ok(b.run.later);
   b.session.scrub(head);
-  assert.equal(radius(b), wide);
-  assert.equal(b.session.textInForce(), true);
+  assert.deepEqual([radius(b), b.session.texts.bench], [wide, written]);
   replays(b);
   b.session.scrub(before / 4);
   b.session.resume();
   b.play(90);
-  assert.equal(radius(b), wide);
-  assert.equal(b.session.textInForce(), true);
+  assert.deepEqual([radius(b), b.session.texts.bench], [wide, written]);
   replays(b);
 });
 

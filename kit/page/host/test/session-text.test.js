@@ -2,8 +2,9 @@
 // The Program's text is the source of truth, and the record in force follows it at once (reviewer-79, issues qgtpNs
 // and vXxknp; the integrator's rulings of 2026-11-27 in project/2026-11-27-controls-draft.md, requirement 8): a
 // release, an undo and an Apply are in force before the next frame, running or paused; a drag previews while paused;
-// a Grip disabled for a moment leaves no lasting warning; a scrub, a seek or a rewind is a branch of the run, not of the
-// text, so when the record in force is no longer the text's the session puts the text in force again at the new T.
+// a Grip disabled for a moment leaves no lasting warning. Since 2026-12-02 the run's timeline holds the text (which
+// replaces the ruling that a rewind moves the run and not the text): a scrub, a seek or a rewind moves both, and logs
+// nothing (project/2026-12-02-timeline-holds-the-program-design.md).
 // On the lens bench (examples/lens, no founding example), whose picture is a render view: a Grip is dragged as its view
 // drags it (wb-grip, in the view's frame), an argument and a param are edited as a view edits them (wb-edit, wb-param),
 // and the picture is the view's own render of the snapshot it is handed.
@@ -126,14 +127,15 @@ test("paused: a drag previews at once, its release is in force at once, and an u
 test("a Grip disabled for a moment (the record in force not the text's) leaves no lasting warning once it is enabled again", async () => {
   const b = await lensBench();
   const s = b.session;
+  const old = s.recordOf("bench");
   const drag = grab(s, "radius", 0, 42, 40);
   drag.move(47, 40);
   b.f.tick(32);
   assert.equal(allEnabled(s), true, "a preview's record keeps the text's call: the other Grips stay enabled during a drag");
   drag.release();
   await settle();
-  // the run's own rewind, past the session: the record of the text before, so the call's Grips are disabled (H012)
-  s.page.run.rewind(0.02);
+  // the record of the text before put in force past the session, with no text: the call's Grips are disabled (H012)
+  s.page.logRebuild("bench", old);
   assert.equal(disabledOf(s, "radius", 0)?.code, "H012");
   assert.equal(shown(s).grips.find((g) => g.id === "radius" && g.index === 0).disabled, true, "and the view is told so");
   assert.equal(disabledWarnings(s).length, 2, "said while they are: the rim and the center of the first lens");
@@ -147,7 +149,7 @@ test("a Grip disabled for a moment (the record in force not the text's) leaves n
   assert.equal(disabledWarnings(s).length, 1, "the rim of the second lens (its center is a literal)");
 });
 
-test("a scrub back past a release puts the text in force again at the new T: the record agrees with the text and the Grips stay enabled", async () => {
+test("a scrub back past a release shows the text and record of that moment, logs nothing, and Resume plays the release again", async () => {
   const b = await lensBench();
   const s = b.session;
   let T = 32;
@@ -158,35 +160,29 @@ test("a scrub back past a release puts the text in force again at the new T: the
   drag.release();
   await settle();
   for (let i = 0; i < 4; i++) { b.f.tick(T); T += 16; }
-  // changed with the move onto a view (leaf daJRkn): this read `n - 2 + 1` with n the count before the scrub, which
-  // held while a drag over the canvas logged two rebuilds; a view's wb-grip commit logs three (its commit moves, then
-  // releases), all after the scrub's T, so the count is said outright
-  assert.ok(b.rebuilds().length >= 2 && b.rebuilds().every((e) => e.record.lens[0].radius === 17), "the drag's rebuilds, each with the new radius");
+  const record = s.page.run.record(), written = b.editor.text;
   s.scrub(0.02);
-  assert.equal(radiusIn(b.editor.text), 17, "the text is unchanged: a rewind is a branch of the run");
-  assert.equal(radiusInForce(s), 17, "the text is in force again");
-  assert.equal(b.rebuilds().length, 1, "the branch drops the drag's rebuilds, and logs one rebuild of the text");
-  // the bench is a demand part, whose last instant was at 0, so the rebuild is stamped at the scrub's T itself
-  assert.equal(b.rebuilds().at(-1).T, "1/50", "at the scrub's T");
+  assert.equal(radiusIn(s.texts.bench), 12, "the text of that moment");
+  assert.equal(radiusInForce(s), 12, "and its record");
+  assert.equal(s.textInForce(), true);
   assert.equal(allEnabled(s), true);
+  assert.equal(b.rebuilds().length, 0, "nothing is logged at the moment shown");
+  s.scrub(s.snapshot().head);
+  assert.deepEqual(s.page.run.record(), record, "and nothing was discarded");
+  assert.equal(s.texts.bench, written);
+  s.scrub(0.02);
   s.resume();
-  for (let i = 0; i < 10; i++) { b.f.tick(T); T += 16; }
+  for (let i = 0; i < 20; i++) { b.f.tick(T); T += 16; }
+  assert.equal(s.page.run.later, null);
+  assert.equal(s.texts.bench, written);
   assert.equal(radiusInForce(s), 17);
   assert.equal(allEnabled(s), true);
-  // a scrub with the text in force logs nothing
-  const m = b.rebuilds().length;
-  s.scrub(0.1);
-  assert.equal(b.rebuilds().length, m);
-  assert.equal(radiusInForce(s), 17);
-  // a seek forward on the branch agrees too
-  s.seek(0.3);
-  assert.equal(radiusInForce(s), 17);
-  assert.equal(b.rebuilds().length, m);
 });
 
 test("Apply of the unchanged text rebuilds when the record in force is not the text's, and is a no-op when it is", async () => {
   const b = await lensBench();
   const s = b.session;
+  const old = s.recordOf("bench");
   const drag = grab(s, "radius", 0, 42, 40);
   drag.move(47, 40);
   b.f.tick(32);
@@ -197,8 +193,8 @@ test("Apply of the unchanged text rebuilds when the record in force is not the t
   const same = await b.editor.apply(b.editor.text);
   assert.deepEqual([same.ok, same.text, same.changed], [true, b.editor.text, false], "the text is in force: nothing to do");
   assert.equal(b.rebuilds().length, n);
-  // a rewind made past the session (the run's own), to before the drag, leaves the record of the text before
-  s.page.run.rewind(0.01);
+  // the record of the text before put in force past the session, with no text
+  s.page.logRebuild("bench", old);
   assert.equal(radiusInForce(s), 12);
   assert.equal(s.textInForce(), false);
   const r = await b.editor.apply(b.editor.text);
@@ -324,16 +320,17 @@ test("7HuCx4. a view's preview logged before its commit never lands after it: th
   assert.deepEqual(stamps, [...stamps].sort((x, y) => { const v = (t) => { const [n, d = "1"] = String(t).split("/"); return Number(n) / Number(d); }; return v(x) - v(y); }), "and the log keeps them in the order they were logged");
 });
 
-// issue svaHXA N3 (reviewer-82): the text put in force again after a scrub can fail to rebuild there (its init throws),
-// which leaves the record in force not the text's; each later scrub frame must not log the same failed rebuild again
-test("svaHXA. a text whose rebuild fails after a scrub is tried once and said once, not on every scrub frame", async () => {
+// issue svaHXA N3 (reviewer-82): the text's record put back over a preview can fail to rebuild (its init throws), which
+// leaves the record in force not the text's. Changed with the timeline holding the Program (2026-12-02): a scrub no
+// longer puts anything back, so it builds nothing; what puts the text back is a refused write, said once for a text.
+test("svaHXA. a scrub builds nothing; the text's record that fails to rebuild over a preview is said once", async () => {
   const loaded = await loadPreset({ packages: { lens: LENS }, package: "lens", example: "examples/bench.js" }, env);
   const f = frames();
   const staged = [], problems = [];
   let broken = false, tries = 0;
   const own = loaded.rebuild;
   // the text's own build (no argument overridden) gives a lens with no center, whose init throws
-  loaded.rebuild = (part, params, more) => { const r = own(part, params, more); if (!broken || Object.keys(more?.args ?? {}).length) return r; tries++; return { ...r, lens: [{ radius: 3 }] }; };
+  loaded.rebuild = (part, params, more) => { const r = own(part, params, more); if (!broken || more?.args) return r; tries++; return { ...r, lens: [{ radius: 3 }] }; };
   const s = createSession(loaded, { requestFrame: f.requestFrame, onStage: (ds) => staged.push(...ds), onProblem: (m) => problems.push(m) });
   s.start(); f.tick(0); f.tick(16);
   assert.deepEqual(edit(s, "wb-edit", { to: "arg.bench.lens#0:0.radius", value: 18, phase: "preview" }), []);
@@ -341,20 +338,18 @@ test("svaHXA. a text whose rebuild fails after a scrub is tried once and said on
   assert.equal(radiusInForce(s), 18, "the preview is in force, a record the text did not build");
   broken = true;
   const at = s.page.run.seconds;
-  for (let i = 0; i < 6; i++) s.scrub(at - 0.001 * (i % 2)); // a scrub held near one place, frame after frame
+  for (let i = 0; i < 6; i++) s.scrub(at - 0.001 * (i % 2));
+  assert.equal(tries, 0, "a scrub builds nothing");
+  s.scrub(at);
+  s.restore("bench");
+  s.restore("bench");
   assert.equal(s.textInForce(), false, "the text's record failed to rebuild");
-  assert.equal(tries, 1, "tried once, not on every scrub frame");
-  assert.ok(s.page.run.builds.filter((b) => b.diagnostics?.length).length <= 1, "one failed rebuild at most in the log");
   const said = [...staged.map((d) => `${d.code} ${d.message}`), ...problems];
   assert.equal(said.length, 1, `said once: ${JSON.stringify(said)}`);
   assert.match(said[0], /bench/);
-  // what must still work: another record in force (a new preview) is tried again, and puts the text in force when it builds
   broken = false;
-  assert.deepEqual(edit(s, "wb-edit", { to: "arg.bench.lens#0:0.radius", value: 19, phase: "preview" }), []);
-  f.tick(64);
-  assert.equal(radiusInForce(s), 19);
-  s.scrub(s.page.run.seconds);
-  assert.equal(s.textInForce(), true, "a different record in force is tried again");
+  s.restore("bench");
+  assert.equal(s.textInForce(), true);
   assert.equal(radiusInForce(s), 12);
 });
 

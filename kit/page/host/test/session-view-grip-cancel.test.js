@@ -118,7 +118,9 @@ test("a cancel ends only its own Grip's drag", async () => {
 test("a scrub drops a held drag: the next commit alone is a whole drag from the Grip's own point", async () => {
   const b = await fixture();
   abandoned(b);
-  b.session.scrub(0.016);
+  // changed with the timeline holding the Program (2026-12-02): the preview is stamped at 0.016, and a scrub to there
+  // shows it, where the page used to put the text's record back; the scrub now cancels the drag first, through the log
+  b.session.scrub(0.008);
   assert.deepEqual(at0(b), [40, 50], "the scrub went back before the preview");
   assert.deepEqual(grip(b, { at: [50, 50] }), []);
   assert.deepEqual(b.commits.at(-1), { part: "plot", to: "arg.plot.dot#0:0.at", value: [50, 50] });

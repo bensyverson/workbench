@@ -24,9 +24,12 @@ const RETIRED_KINDS = Object.freeze({
 });
 
 /**
- * One input as the scheduler holds it (T a rational; the log prints it as text).
- * @typedef {{ kind: "control" | "param" | "rebuild" | "frame" | "in", T: Q, part?: string, name?: string, value?: unknown, record?: Record<string, any>, trigger?: any, package?: { content?: string | null }, unset?: string[], capped?: { wall: number, kept: number }, wire?: string }} Entry
+ * One input as the scheduler holds it (T a rational; the log prints it as text). A rebuild that an edit of the
+ * Program's text made carries that `text` whole, and may carry the host's number for the edit (`edit`), which tells
+ * apart two edits that left one text. Neither says anything of which parts the composition has.
+ * @typedef {{ kind: "control" | "param" | "rebuild" | "frame" | "in", T: Q, part?: string, name?: string, value?: unknown, record?: Record<string, any>, trigger?: any, package?: { content?: string | null }, unset?: string[], text?: string, edit?: number, capped?: { wall: number, kept: number }, wire?: string }} Entry
  */
+/** The Program's text an applied rebuild put in force, and the host's number for that edit. @typedef {{ readonly text: string, readonly edit?: number }} Edited */
 
 /**
  * An input as given (T in seconds, a rational or its text), checked and stamped. One of a kind the log no longer has
@@ -46,6 +49,8 @@ export function inputEntry(e, toQ) {
   if (e.kind === "rebuild" && (e.record === null || typeof e.record !== "object")) throw new Error("a rebuild input carries the part's new built record");
   // anything else would keep values the record was built without, in a replay that can still answer ok
   if (e.kind === "rebuild" && e.unset !== undefined && !(Array.isArray(e.unset) && e.unset.every((/** @type {unknown} */ n) => typeof n === "string"))) throw new Error(`a rebuild input's unset is a list of param names or left out, not ${JSON.stringify(e.unset)}`);
+  if (e.kind === "rebuild" && e.text !== undefined && typeof e.text !== "string") throw new Error(`a rebuild input's text is the Program's text, a string, or left out, not ${JSON.stringify(e.text)}`);
+  if (e.kind === "rebuild" && e.edit !== undefined && !Number.isSafeInteger(e.edit)) throw new Error(`a rebuild input's edit is the host's number for the edit, a whole number, or left out, not ${JSON.stringify(e.edit)}`);
   return /** @type {Entry} */ ({ ...e, T });
 }
 

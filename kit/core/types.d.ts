@@ -48,7 +48,7 @@ export interface CoreRun {
   seek(seconds: number): void;
   /** `committed` is called as the run takes the text, before anything is told of it; it does not fail. */
   install(next: any, committed?: () => void): Installed;
-  /** Puts the text in force again where a record is not its own: every part's, or `part`'s alone. */
+  /** Puts the text in force again where a record is not its own (a preview never written): every part's, or `part`'s alone. */
   restore(part?: string): void;
   /** The parts stopped because their init failed. */
   unstarted(): Array<{ part: string; key: string; code: string; message: string }>;
@@ -64,6 +64,8 @@ export interface RunOptions {
   onCommit: (commit: { part: string; to: string; value: unknown }) => void;
   onStage: (refusals: Array<{ code: string; severity: "error" | "warning"; message: string; fix?: string }>) => void;
   onProblem: (message: string) => void;
+  /** The run's timeline moved to another text without an `install`: the load that was installed for it, or the run's first. */
+  onText: (load: any) => void;
   run?: { inputs: any[]; seed: number };
 }
 

@@ -70,3 +70,17 @@ test("the text a step would give is read without moving to it", () => {
   h.undo();
   assert.deepEqual([h.previous, h.next, h.text], [null, "b", "a"]);
 });
+
+test("a history saved is put back whole, and a step made after that is numbered past every one before", () => {
+  const h = createHistory("a");
+  h.commit("b");
+  const was = h.save();
+  h.commit("c");
+  const c = h.step;
+  h.load(was);
+  assert.deepEqual([h.text, h.previous, h.next, h.has(c)], ["b", "a", null, false]);
+  h.commit("d");
+  assert.ok(h.step > c);
+  h.load(was);
+  assert.equal(h.text, "b", "what was saved is not moved by what was made since");
+});

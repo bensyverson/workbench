@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { readPackageDir } from "../../../../scripts/pkg/dir.js";
-import { loadWorkbench } from "../../../core/load.js";
+import { loadWorkbench, reloadText } from "../../../core/load.js";
 import { renderDiagnostics } from "../view-check.js";
 import { createSession } from "../session.js";
 import { parseStats } from "../../writeback.js";
@@ -65,12 +65,16 @@ test("a target's answer is kept while the text and the record stand, and asked a
   const { loaded } = await checked('<span id="x-n"></span>');
   const session = createSession(loaded, { requestFrame: () => 0 });
   const { page } = session;
+  const old = session.recordOf("board");
   const first = page.writeProblem("board", "param.nonsense");
   assert.equal(first?.code, "H011");
   assert.equal(page.writeProblem("board", "param.nonsense"), first, "the same answer, not asked again");
   const written = page.writeProblem("board", "param.tilt");
   assert.equal(written, null, "a param the text declares can be written");
-  session.texts.board = `\n\n${session.texts.board}`;
+  // the text is the run's to move (2026-12-02): an edit put in force, then the record of the text before put back
+  assert.deepEqual(session.install(await reloadText(loaded, `\n\n${loaded.source}`, env)), { ok: true });
+  assert.equal(page.writeProblem("board", "param.tilt"), null, "the new text and its record");
+  page.logRebuild("board", old);
   assert.equal(page.writeProblem("board", "param.tilt")?.code, "H012", "an edited text is asked again: the record was built from another");
 });
 

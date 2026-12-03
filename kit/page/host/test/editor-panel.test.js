@@ -113,3 +113,45 @@ test("an Apply that ends after another workbench is opened does not touch its vi
   t.p.show(true);
   assert.equal(t.area().value, "fresh = 2;\n");
 });
+
+// The timeline holds the Program (2026-12-02): "an unapplied draft survives a scrub", rebased where the changes do not
+// meet, else kept with a note that the text under it changed, and never overwritten by a scrub.
+test("a draft survives moves along the timeline: rebased onto each text, and back on its own text as it was typed", () => {
+  const t = panel();
+  t.open("a = 1;\nb = 2;\nc = 2222;\n");
+  const area = t.area();
+  const draft = "a = 9;\nb = 2;\nc = 2222;\n";
+  area.value = draft;
+  area.oninput();
+  const moves = ["a = 1;\nb = 2;\nc = 22;\n", "a = 1;\nb = 2;\nc = 2;\n", "a = 1;\nb = 2;\nc = 2222;\n"];
+  const read = moves.map((text) => { t.written(text); assert.doesNotMatch(t.note().textContent, /changed under/); return area.value; });
+  assert.deepEqual(read, ["a = 9;\nb = 2;\nc = 22;\n", "a = 9;\nb = 2;\nc = 2;\n", draft]);
+  t.written(moves[1]);
+  assert.equal(area.value, read[1]);
+});
+
+test("a draft that a moment's text meets is kept with a note, and the note goes when the timeline is back", () => {
+  const t = panel();
+  t.open("a = 1;\nb = 2;\n");
+  const area = t.area();
+  area.value = "a = 1;\nb = 7;\n";
+  area.oninput();
+  t.written("a = 1;\nb = 5;\n");
+  assert.equal(area.value, "a = 1;\nb = 7;\n");
+  assert.match(t.note().textContent, /changed under/);
+  t.written("a = 1;\nb = 2;\n");
+  assert.equal(area.value, "a = 1;\nb = 7;\n");
+  assert.doesNotMatch(t.note().textContent, /changed under/);
+});
+
+test("a draft that a move makes equal to the text shown is still the person's draft when the timeline moves on", () => {
+  const t = panel();
+  t.open("a = 1;\n\nb = 2;\n");
+  const area = t.area();
+  area.value = "a = 9;\n\nb = 2;\n";
+  area.oninput();
+  t.written("a = 9;\n\nb = 2;\n");
+  assert.equal(area.value, "a = 9;\n\nb = 2;\n");
+  t.written("a = 1;\n\nb = 2;\n");
+  assert.equal(area.value, "a = 9;\n\nb = 2;\n", "never overwritten");
+});

@@ -10,25 +10,6 @@ import { cmp } from "../define/rational.js";
 /** @import { RunState } from "./scheduler.js" */
 
 /**
- * What of a log's tail is played again: the outside's control, in and param inputs and the frames. Not a param wire's
- * input, which the instants make again. Not a rebuild: its record is the host's, from a text or a build that may no
- * longer be the one in force, so the host puts a record in force itself; and a param a rebuild unset stays unset, so
- * the inputs that set it before that rebuild go too. A rebuild that failed unset nothing.
- * @param {Entry[]} tail  in log order @param {Set<Entry>} failed @returns {Entry[]}
- */
-function played(tail, failed) {
-  /** @type {Entry[]} */
-  let out = [];
-  for (const e of tail) {
-    if (e.kind === "rebuild") {
-      const unset = failed.has(e) ? undefined : e.unset;
-      if (unset?.length) out = out.filter((x) => !(x.kind === "param" && x.part === e.part && unset.includes(/** @type {string} */ (x.name))));
-    } else if (!e.wire) out.push(e);
-  }
-  return out;
-}
-
-/**
  * @param {object} deps
  * @param {RunState} deps.s
  * @param {(e: Entry) => void} deps.put  adds an input the log held before, judging nothing
@@ -74,12 +55,12 @@ export function createLater({ s, put, take }) {
       held = [...take((e) => mine.has(e) && cmp(e.T, s.now) > 0), ...held];
     },
     /**
-     * Holds the tail a rewind took off the log, with what is held already, up to `end`; `failed` are the rebuilds in
-     * it that did not take.
-     * @param {Entry[]} tail @param {Q} end @param {Set<Entry>} failed
+     * Holds the tail a rewind took off the log, with what is held already, up to `end`: all of it is played again,
+     * rebuilds included, but a param wire's inputs, which the instants make again.
+     * @param {Entry[]} tail @param {Q} end
      */
-    keep(tail, end, failed) {
-      held = [...played(tail, failed), ...held].sort((a, b) => cmp(a.T, b.T));
+    keep(tail, end) {
+      held = [...tail.filter((e) => !e.wire), ...held].sort((a, b) => cmp(a.T, b.T));
       top = end;
     },
     drop() { held = []; top = null; },

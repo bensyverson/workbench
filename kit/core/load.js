@@ -402,6 +402,31 @@ export async function reloadText(loaded, text, env) {
 }
 
 /**
+ * What a replay of a run's log takes as `build` when the log holds text edits: a build from whichever text the run
+ * hands it, every text of the log built first on the packages loaded (a replay cannot wait for one). Null when the load
+ * has no rebuild. Throws, naming why, for a text that does not build.
+ * @param {Loaded} loaded  the load the run began on @param {{ inputs: Array<Record<string, any>> }} log @param {LoadEnv} env
+ * @returns {Promise<((part: string, params: Record<string, unknown>, more?: { text?: string, args?: Record<string, unknown> }) => Record<string, any>) | null>}
+ */
+export async function replayBuild(loaded, log, env) {
+  const first = loaded.rebuild;
+  /** @type {Map<string, NonNullable<Loaded["rebuild"]>>} */
+  const builds = new Map();
+  for (const e of log.inputs) {
+    if (e.kind !== "rebuild" || typeof e.text !== "string" || builds.has(e.text)) continue;
+    const next = e.text === loaded.source ? loaded : await reloadText(loaded, e.text, env);
+    if (!next.rebuild) throw new Error(`a text of the log does not build on the packages loaded: ${next.diagnostics.map((d) => d.text).join("; ")}`);
+    builds.set(e.text, next.rebuild);
+  }
+  if (!first) return null;
+  return (part, params, more = {}) => {
+    const build = more.text === undefined ? first : builds.get(more.text);
+    if (!build) throw new Error("the replay was handed a text its log does not hold");
+    return build(part, params, more.args ? { args: more.args } : undefined);
+  };
+}
+
+/**
  * Loads packages alone (no workbench file yet), so the page can list their examples as presets and show their diagnostics.
  * @param {Record<string, Record<string, string | Uint8Array>>} packages
  * @param {LoadEnv} env

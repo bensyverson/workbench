@@ -201,7 +201,9 @@ test("a text that does not build with the run's values and its own new ones is n
   b.session.stop();
 });
 
-test("a scrub back to values the text in force does not build with says so once, and does not throw", async () => {
+// Changed with the timeline holding the Program (2026-12-02): a scrub used to put the text in force again at the new
+// T, which here did not build and was said (H012). The moment now has its own text, so nothing is built and nothing said.
+test("a scrub back past an edit shows the text and values of that moment, though the later text does not build with them", async () => {
   const loaded = await patch();
   const b = started(loaded);
   assert.deepEqual(b.session.setParam("lead", "cutoff", 600), []);
@@ -210,13 +212,18 @@ test("a scrub back to values the text in force does not build with says so once,
   b.h.frames(3);
   assert.deepEqual(b.session.setParam("lead", "cutoff", 450), []);
   b.h.frames(3);
-  assert.deepEqual(b.session.install(await reloadText(loaded, threeVoices(loaded.source), env)), { ok: true });
+  const next = await reloadText(loaded, threeVoices(loaded.source), env);
+  assert.deepEqual(b.session.install(next), { ok: true });
   b.h.frames(3);
+  const logged = b.run.record();
   b.session.scrub(then);
   b.session.scrub(then);
   assert.deepEqual([b.run.params("lead").voices, b.run.params("lead").cutoff], [2, 600], "what played stands");
-  assert.deepEqual(b.staged.map((d) => d.code), ["H012"]);
-  assert.match(b.staged[0].message, /three voices need a cutoff of 500 or less/);
+  assert.equal(b.session.texts.lead, loaded.source, "the text of that moment");
+  assert.deepEqual(b.staged, []);
+  b.session.scrub(b.session.snapshot().head);
+  assert.equal(b.session.texts.lead, next.source);
+  assert.deepEqual(b.run.record(), logged);
   b.session.stop();
 });
 

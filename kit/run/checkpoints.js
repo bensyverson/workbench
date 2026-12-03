@@ -29,7 +29,7 @@ export function createCheckpoints({ s, at, parts, wires, wireTo, hashes, builds,
    * log in one go stands at that instant there, so a rewind restores run.T to it (issue P3fj7k).
    */
   const snapshot = () => ({
-    T: at.lastT, cursor: s.cursor, revision: s.revision,
+    T: at.lastT, cursor: s.cursor, revision: s.revision, edited: s.edited,
     parts: parts.map((p) => Object.fromEntries(PART_FIELDS.map((f) => [f, f === "rng" ? [...p.rng] : p[f]]))),
     wires: wires.map((w) => ({ queue: [...w.queue], drops: w.drops, stopDrops: w.stopDrops, overflowDrops: w.overflowDrops, carried: w.carried })),
     lens: { hashes: hashes.length, builds: builds.length, diagnostics: diagnostics.length }, taps: taps.save(),
@@ -51,7 +51,7 @@ export function createCheckpoints({ s, at, parts, wires, wireTo, hashes, builds,
     planner.restore(cp.plan);
     slowdown.restore(cp);
     at.floor = cp.floor; at.lastT = cp.T;
-    s.cursor = cp.cursor; s.revision = cp.revision;
+    s.cursor = cp.cursor; s.revision = cp.revision; s.edited = cp.edited;
   }
 
   return { list, snapshot, restore, take: () => { list.push(snapshot()); } };

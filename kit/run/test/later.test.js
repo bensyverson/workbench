@@ -265,7 +265,9 @@ test("param wires: the history holds no input a wire made, and playing it back m
   replays(composed, options, run);
 });
 
-test("a rebuild is the host's: the history holds none, and the params it unset are not set again by the history", () => {
+// Changed with the timeline holding the Program (2026-12-02): the history used to hold no rebuild and to drop the params
+// set before one that unset them. It holds rebuilds now, so each plays and unsets again where it did.
+test("the history holds a rebuild: it plays again at its stamp, and unsets its params there", () => {
   const { composed, options } = scene();
   const run = createRun(composed, options);
   const record = run.composed.parts.find((p) => p.name === "p").record;
@@ -275,11 +277,13 @@ test("a rebuild is the host's: the history holds none, and the params it unset a
   run.runUntil(1);
   run.inputNow({ kind: "rebuild", part: "p", record: edited, unset: ["v"] });
   run.runUntil(1.5);
-  run.rewind(0.25, { keepLater: true });
+  const was = sig(run);
+  run.rewind(0.75, { keepLater: true });
+  assert.equal(run.params("p").v, 5, "before the rebuild, the value set by hand");
+  assert.ok(run.log.inputs.every((e) => e.kind !== "rebuild"), "what is held is not in the log");
   run.runUntil(run.later);
-  assert.ok(run.log.inputs.every((e) => e.kind !== "rebuild"));
-  assert.ok(run.log.inputs.every((e) => e.kind !== "param"), "the param the rebuild unset is not set again");
-  assert.equal(run.params("p").v, 1);
+  assert.equal(sig(run), was);
+  assert.equal(run.params("p").v, 20);
   replays(composed, options, run);
   // one set after that rebuild is kept
   const other = createRun(composed, options);

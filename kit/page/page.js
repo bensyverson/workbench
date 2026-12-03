@@ -385,6 +385,12 @@ export function createPage(options) {
     /** Takes hold of a Grip at a point of its part's frame (grip-desk.js's `grab`). */
     grab: gripDesk.grab,
     /**
+     * Cancels every Grip drag in flight, putting back through the log what a preview of it changed: a host calls it
+     * before it moves the run along its timeline, so no preview of a drag that will never be released stays in force.
+     * A drag that has previewed nothing logs nothing.
+     */
+    cancelDrags: () => gripDesk.cancel(),
+    /**
      * Drops every Grip drag in flight and every preview waiting for its frame, logging nothing: a host calls it after it
      * moved the run (a scrub, a new text).
      */

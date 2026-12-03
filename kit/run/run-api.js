@@ -120,6 +120,8 @@ export function createRunApi({ later, s, at, parts, byName, composed, clockSourc
     /** The composition's content key: its parts' keys by identity and its wires (kit/build). */
     get compositionKey() { return compositionKey(Object.fromEntries(parts.map((p) => [p.name, p.key])), composed.wires, composed.show); },
     diagnostics, builds, hashes, checkpoints: checkpoints.list,
+    /** The Program's text in force at run.T, as the last applied rebuild that carried one set it (`{ text, edit? }`, frozen); null before any. */
+    get edited() { return s.edited; },
     /**
      * The composed record in force: each part's record now and each wire's conversions as last planned (a rebuild
      * plans them again). The record createRun was given is never changed.
@@ -267,20 +269,25 @@ export function createRunApi({ later, s, at, parts, byName, composed, clockSourc
       return settler.fork(entry.T, () => trialBuild(p, /** @type {Record<string, any>} */ (entry.record), entry.package ?? null, undefined, entry.unset).ok);
     },
     /**
-     * An edit of records: the later history dropped and each rebuild input put in force at once (inputNow), in order,
-     * all of them or none. When one fails (a failed rebuild is otherwise only logged), or something throws, the run,
+     * An edit of records: the later history dropped and each rebuild input put in force at once, all at one stamp
+     * (the one inputNow would take) and in order, all of them or none, so no scrub falls between two of one edit. When one fails (a failed rebuild is otherwise only logged), or something throws, the run,
      * its log and its later history are put back as they were. Answers why each that would fail did, with its part;
      * empty when all are in force. @param {Array<Record<string, any>>} es @returns {Array<{ part: string, code?: string, message: string }>}
      */
     rebuildNow(es) {
       return settler.attempt(() => {
         run.dropLater();
-        return es.flatMap((e) => {
-          const before = builds.length;
-          const entry = run.inputNow(e);
-          return builds.slice(before).filter((b) => !b.ok && inputs[/** @type {number} */ (b.input)] === entry)
-            .flatMap((b) => b.diagnostics.map((d) => ({ .../** @type {{ code?: string, message: string }} */ (d), part: b.part })));
+        const T = atOnceStamp();
+        const before = builds.length;
+        const entries = es.map((e) => {
+          if (e.T !== undefined) throw new Error("run.rebuildNow stamps its inputs itself, all at one stamp: pass no T");
+          const entry = inputEntry({ ...e, T }, toQ);
+          insert(entry, true);
+          return entry;
         });
+        moveTo(T);
+        return builds.slice(before).filter((b) => !b.ok && b.input !== undefined && entries.includes(inputs[b.input]))
+          .flatMap((b) => b.diagnostics.map((d) => ({ .../** @type {{ code?: string, message: string }} */ (d), part: b.part })));
       }, (failed) => !failed.length);
     },
     /** The records a tapped Event output (`<part>.out.<output>`, named in createRun's `taps`) pushed, in order, each with its instant in seconds. @param {string} handle */
@@ -346,8 +353,6 @@ export function createRunApi({ later, s, at, parts, byName, composed, clockSourc
       while (i > 0 && list[i].T && cmp(list[i].T, target) > 0) i--;
       const cp = list[i];
       list.length = i + 1;
-      // read before the restore cuts the build events back
-      const failed = new Set(builds.filter((b) => !b.ok && b.input !== undefined).map((b) => inputs[/** @type {number} */ (b.input)]));
       checkpoints.restore(cp);
       s.now = cp.T ?? q(0);
       // a rewind that keeps and has nothing to go back over leaves what waits ahead where it is
@@ -356,7 +361,7 @@ export function createRunApi({ later, s, at, parts, byName, composed, clockSourc
         while (from > s.cursor && cmp(inputs[from - 1].T, target) > 0) from--;
         const tail = inputs.splice(from);
         frameLog.dropAfter(target);
-        if (end) later.keep(tail, end, failed);
+        if (end) later.keep(tail, end);
       }
       scan.reset();
       judge.forget();

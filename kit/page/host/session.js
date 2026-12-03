@@ -1,5 +1,5 @@
-// A loaded workbench, running: kit/page's page, plus what the host adds on top of it: the scrubber (a rewind through
-// the run, a step while paused), a param edit and a UI button as run inputs, and a snapshot for the panels each frame.
+// A loaded workbench, running: kit/page's page, plus what the host adds on top of it: the scrubber (a move along the
+// run's timeline, which holds the Program's text; a step while paused), a param edit and a UI button as run inputs, and a snapshot for the panels each frame.
 // It takes the frame source from the host and nothing of a canvas, so Node tests drive it by hand. The UI's values,
 // its Controls, its annotations and its sweeps are the kit's (kit/define's ui.compile, kit/page's sweepRuns). It also
 // holds what a view is handed and what a view sends (its snapshot, its events, a Grip's drag in the part's own
@@ -26,6 +26,7 @@ const GRIP_PHASES = Object.freeze(["preview", "commit", "cancel"]);
  * @property {(callback: (ms: number) => void) => unknown} requestFrame
  * @property {(snapshot: Snapshot) => void} [onFrame]  called after each display frame and each step, rewind or input made through the session
  * @property {{ inputs?: Array<Record<string, any>>, seed?: number }} [run]  a run to start from (Open on a failed test: its input log and seed)
+ * @property {(load: import("../../core/load.js").Loaded) => void} [onText]  the run moved to another text of its timeline (a scrub, a seek, a step or Resume that played an edit again; not an `install`): the load that text was installed from, or the session's own for the first
  * @property {(message: string) => void} [onProblem]  a snapshot or an `onFrame` that throws, said once while it keeps throwing the same (the frames go on)
  * @property {(refusals: Array<{ code: string, severity: "error" | "warning", message: string, fix?: string }>) => void} [onStage]  a custom element's refusal found after its event (a preview that does not build when the frame builds it, H012), with its own code, for the page's diagnostics under `stage`; without it, said through onProblem
  * @property {(commit: { part: string, to: string, value: unknown }) => void} [onCommit]  a release to write back into the part's text (the editor's write, kit/page's writeBack): a Control with `to`, a Grip, a custom element's commit
@@ -135,8 +136,15 @@ export function createSession(loaded, options) {
   let said = null;
   /** Set by `stop()`: a stopped session tells its panels nothing more (a page loaded after it owns them). */
   let stopped = false;
+  /** The load of the text last told to the host: the run's own moves along its timeline change it (`onText`). */
+  let told = loaded;
   notify = () => {
     if (stopped) return;
+    const { load } = runText.text;
+    if (load && load !== told) {
+      told = load;
+      try { options.onText?.(load); } catch (e) { options.onProblem?.(`the host threw on being told the text moved: ${e instanceof Error ? e.message : e}`); }
+    }
     try { options.onFrame?.(snapshot()); said = null; } catch (e) {
       const m = `the panels threw: ${e instanceof Error ? e.message : e}`;
       if (m !== said) { said = m; options.onProblem?.(m); }
@@ -379,7 +387,7 @@ export function createSession(loaded, options) {
       const state = page.run.state(part);
       try { return state === null || state === undefined ? "" : String(dialectOf(part)?.text(state) ?? ""); } catch (e) { return `the text view threw: ${e instanceof Error ? e.message : e}`; }
     },
-    /** Each part's Program text, as the page reads it (`install` changes it). */
+    /** Each part's Program text at the run's T, as the page reads it. */
     texts,
     start() { if (stopped) throw new Error("this session is stopped, and a stopped session is final: create a new one"); page.start(); },
     /** Stops the frames and aborts every running sweep, so nothing of this session reaches the panels afterward. Final: a later sweep runs nothing, and start throws. */
@@ -393,31 +401,33 @@ export function createSession(loaded, options) {
     /** Runs to `seconds` and stops there, paused: where Open puts a failed test, at the instant its expectation read (the scrubber's top is then that instant). @param {number} seconds */
     seek(seconds) {
       page.driver.pause();
+      page.cancelDrags();
       page.run.runUntil(seconds);
       dropDrags();
-      runText.restore();
       notify();
     },
     /**
      * Moves to `seconds`, at most the scrubber's top: a rewind below where the run is, which keeps what was played after
-     * it, and a run forward that plays it again. Pauses. @param {number} seconds
+     * it, and a run forward that plays it again, edits of the text included, so the text, the params and the state are
+     * that moment's. Pauses. It logs nothing and discards nothing, but for a Grip drag still in flight, cancelled first.
+     * @param {number} seconds
      */
     scrub(seconds) {
       page.driver.pause();
+      page.cancelDrags();
       const head = headNow();
       const t = Math.max(0, Math.min(seconds, head));
       if (t < page.run.seconds) page.run.rewind(t, { keepLater: true });
       // to the top itself, not the float it was shown as
       else page.run.runUntil(page.run.later && t >= head ? page.run.later : t);
       dropDrags();
-      runText.restore();
       notify();
     },
-    /** Whether every part's record in force was built from the text in force (a rewind past the session can leave one that was not). */
+    /** Whether every part's record in force was built from the text in force: false while a preview no release has written is. */
     textInForce: runText.inForce,
     /**
-     * Puts the text in force again where a record is not its own (a preview a refused write left), logged as a
-     * scrub's is. @param {string} [part]  that part alone: another's preview may be a drag still under way
+     * Puts the text in force again where a record is not its own (a preview a refused write left), logged at once.
+     * @param {string} [part]  that part alone: another's preview may be a drag still under way
      */
     restore(part) {
       runText.restore(part === undefined ? undefined : [part]);
@@ -503,6 +513,6 @@ export function createSession(loaded, options) {
      * @param {import("../../core/load.js").Loaded} next @param {() => void} [committed]
      * @returns {import("../../core/types.js").Installed}
      */
-    install: (next, committed) => runText.install(next, committed),
+    install: (next, committed) => runText.install(next, () => { told = next; committed?.(); }),
   };
 }

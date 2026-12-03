@@ -8,7 +8,7 @@ The **Core** of [the core design](../../project/2026-11-30-core-design.md): the 
 createCore({ env, requestFrame, createSession })
 ```
 
-`env` is the loader's `LoadEnv` (`urls`, `makeUrl`, `importUrl`, `renderCheck`), `requestFrame` the frame source, and `createSession(loaded, options)` makes a run (`RunOptions` and `CoreRun` in `types.d.ts`, whose `install` calls `committed` as it takes a text; kit/page/host's `createSession` is one). The run and the render check are handed in because they live in kit/page/host, which imports this folder.
+`env` is the loader's `LoadEnv` (`urls`, `makeUrl`, `importUrl`, `renderCheck`), `requestFrame` the frame source, and `createSession(loaded, options)` makes a run (`RunOptions` and `CoreRun` in `types.d.ts`, whose `install` calls `committed` as it takes a text, and whose `onText(load)` says the run moved along its timeline to the text of an earlier `install`, or its first; kit/page/host's `createSession` is one). The run and the render check are handed in because they live in kit/page/host, which imports this folder.
 
 | | |
 |---|---|
@@ -27,6 +27,7 @@ createCore({ env, requestFrame, createSession })
 ### Invariants
 
 - **Lifetimes.** Loaded packages, the text, its history and the test results live until another workbench is opened. The run lives until the next text it cannot take as an edit.
+- **The timeline holds the text** ([the design](../../project/2026-12-02-timeline-holds-the-program-design.md), stage 1). A text put in force in place is an entry of the run's log. When the run moves to a moment with another text (a scrub, a seek, a step or a Resume; a session's `onText`), `text`, `loaded`, the `load` slot, `canUndo`, `canRedo` and `hasStep` are that moment's, told as `text`. So the undo steps at T are the edits at or before T, and an undo is an edit made there, which discards the later history like any other. A write still waiting for its build when the text moves so keeps nothing (`stale`). A text the run cannot take in place starts a new run, which is a new timeline: the page says that the timeline restarted, and the undo steps come across.
 - **Nothing replaced is heard.** A replaced run's commits, frames, problems and refusals, an edit still building, and tests still running when another workbench is opened reach nothing. Of two loads in flight, the one asked last wins. A host needs no guard of its own for these.
 - One exception, within a workbench: a release made while its run was still the one in front, and waiting its turn behind an Apply that then starts a new run, is written onto the text that Apply leaves.
 - **One commit point.** A write, an undo or a redo either succeeds, with the text, the history, `loaded`, the `load` slot and the run describing the same thing (`ok: true` means the text is in force), or is refused with nothing moved and the refusal listed. Everything that can fail comes first; then the run takes the text (all its records or none in place, kit/run's `rebuildNow`; the swap of runs when it cannot take them so) and, with no step between that can fail, the history moves and `loaded` follows. `text`, `canUndo` and `canRedo` are read from the history itself, which no write moves before then.
@@ -51,7 +52,7 @@ createCore({ env, requestFrame, createSession })
 
 | | |
 |---|---|
-| `load.js` | packages, a workbench file, a preset, their diagnostics, `reloadText`, `runLoadedTests`; `env.renderCheck` runs the render views and panels. `Loaded.given` is the package files the load was given, one that did not load included |
+| `load.js` | packages, a workbench file, a preset, their diagnostics, `reloadText`, `replayBuild(loaded, log, env)` (the `build` a replay takes for a log that holds text edits: every text built first), `runLoadedTests`; `env.renderCheck` runs the render views and panels. `Loaded.given` is the package files the load was given, one that did not load included |
 | `sources.js` | the URL query, a fetch, an upload, a bundle |
 | `workbench-file.js` | a workbench file's imports and handle tests |
 | `text-file.js` | which file a module URL is: the text's, or a package's module. A diagnostic placed in neither (a stack that gave no place or, under WebKit, one that lost the file's own frame) is listed on the text with no line |

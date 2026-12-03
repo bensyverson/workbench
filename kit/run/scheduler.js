@@ -52,13 +52,14 @@ import { createLater } from "./later.js";
  * What a run takes besides the composed record. `runtimes` match parts by Dialect name; `packages` give each part's
  * package content key (kit/package's) by name; `params` each part's param values; `inputs` the input log to run
  * (a replay, or a scripted run); `frames` (read only when the composed record's `clock` is "display"; a run with clock "none" has no frames) is "nominal" (frame parts every 1/60 s: headless) or "display" (at the
- * log's frame entries: the real-time driver writes them); `build(part, params)` rebuilds a part whose build-time
- * param changed (the host runs its Program again); `dev` (default true) freezes state and checks each step twice.
- * @typedef {{ runtimes: Runtime[], packages?: Array<{ name: string, content?: string | null }>, params?: Record<string, Record<string, unknown>>, inputs?: Array<Record<string, any>>, seed?: number, dev?: boolean, frames?: "nominal" | "display", catchUp?: number, checkpointEvery?: number, taps?: string[], build?: (part: string, params: Record<string, unknown>) => Record<string, any> }} RunOptions
+ * log's frame entries: the real-time driver writes them); `build(part, params, { text })` rebuilds a part whose
+ * build-time param changed (the host runs its Program again: the text in force, handed to it once a rebuild has
+ * carried one, else the one the composed record was built from); `dev` (default true) freezes state and checks each step twice.
+ * @typedef {{ runtimes: Runtime[], packages?: Array<{ name: string, content?: string | null }>, params?: Record<string, Record<string, unknown>>, inputs?: Array<Record<string, any>>, seed?: number, dev?: boolean, frames?: "nominal" | "display", catchUp?: number, checkpointEvery?: number, taps?: string[], build?: (part: string, params: Record<string, unknown>, more?: { text?: string, args?: Record<string, unknown> }) => Record<string, any> }} RunOptions
  */
 /** @typedef {{ T: string, hash: string, parts: Record<string, string> }} InstantHash */
 
-/** The run's counters and place, which its modules share: the log position applied up to, what `changes` and `revision` count (below), run.T and run.jumps. @typedef {{ cursor: number, changes: number, revision: number, now: Q, jumps: number }} RunState */
+/** The run's counters and place, which its modules share: the log position applied up to, what `changes` and `revision` count (below), run.T, run.jumps and the text in force. @typedef {{ cursor: number, changes: number, revision: number, now: Q, jumps: number, edited: import("./log.js").Edited | null }} RunState */
 
 /** What a consumer of the page reads of it: no state, and one revision. @type {View} */
 const PAGE_VIEW = Object.freeze({ state: null, revision: 1, part: null });
@@ -160,7 +161,7 @@ export function createRun(composed, options) {
    * count.
    * @type {RunState}
    */
-  const s = { cursor: 0, changes: 0, revision: 1, now: q(0), jumps: 0 };
+  const s = { cursor: 0, changes: 0, revision: 1, now: q(0), jumps: 0, edited: null };
   /** The parts' snapshots as the instant began, which a delayed wire reads. @type {Map<string, View>} */
   let startView = new Map();
 
@@ -277,7 +278,9 @@ export function createRun(composed, options) {
       params.noteSet(p.name, name, e);
     } else if (e.kind === "rebuild") {
       const trigger = e.trigger ?? (e.package ? packageTrigger({ key: p.content }, { key: e.package.content ?? null }) : glueTrigger());
-      rebuild(p, /** @type {Record<string, any>} */ (e.record), trigger, e.package ?? null, before, undefined, undefined, e.unset);
+      const failed = rebuild(p, /** @type {Record<string, any>} */ (e.record), trigger, e.package ?? null, before, undefined, undefined, e.unset);
+      // one edit's rebuilds carry one text, which is in force from the first of them that takes
+      if (!failed && e.text !== undefined) s.edited = Object.freeze({ text: e.text, ...(e.edit === undefined ? {} : { edit: e.edit }) });
     }
   }
 

@@ -92,12 +92,14 @@ export function createGripDesk(seams) {
     for (const [key, { d }] of said) if (looked.has(JSON.parse(key)[0]) && !off.has(key)) { retract(d); said.delete(key); }
     return out;
   }
-  /** The drags in flight, each with its latest unflushed value. @type {Set<{ flush: () => void, drop: () => void }>} */
+  /** The drags in flight, each with its latest unflushed value. @type {Set<{ flush: () => void, drop: () => void, cancel: () => void }>} */
   const drags = new Set();
   /** Previews what the drags in flight left waiting: the page calls it once a frame. */
   const flush = () => { for (const d of [...drags]) d.flush(); };
-  /** Drops every drag in flight, logging nothing: a host calls it when the run moved under them (a scrub, a new text). */
+  /** Drops every drag in flight, logging nothing: a host calls it when the run moved under them (a new text). */
   const drop = () => { for (const d of [...drags]) d.drop(); };
+  /** Cancels every drag in flight, a preview of it taken back through the log: a host calls it before it moves the run. */
+  const cancel = () => { for (const d of [...drags]) d.cancel(); };
   /** The record in force for a part, by identity. @param {string} part */
   const recordNow = (part) => composedNow()?.parts?.find((/** @type {any} */ p) => p.name === part)?.record;
   /**
@@ -136,6 +138,11 @@ export function createGripDesk(seams) {
     let last = v0;
     const drag = {
       drop() { live = false; pending = undefined; drags.delete(drag); },
+      cancel() {
+        if (!drag.holds()) return;
+        drag.drop();
+        if (shown) restore(g.part, g.to, v0, record0);
+      },
       /** Whether the drag still holds: the record in force is the one it left there. */
       holds() { if (live && recordNow(g.part) !== mine) drag.drop(); return live; },
       flush() {
@@ -167,12 +174,8 @@ export function createGripDesk(seams) {
         return moved ? { to: g.to, value: last } : null;
       },
       /** Drops the drag and its preview; nothing is committed. */
-      cancel() {
-        if (!drag.holds()) return;
-        drag.drop();
-        if (shown) restore(g.part, g.to, v0, record0);
-      },
+      cancel: () => drag.cancel(),
     };
   }
-  return { list, grab, flush, drop };
+  return { list, grab, flush, drop, cancel };
 }

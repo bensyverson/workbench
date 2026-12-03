@@ -39,8 +39,11 @@ export function createCore(o) {
    * A workbench opened: everything that lives until another is. What an earlier one is still doing finds that it is
    * not `workbench` and reaches nothing. What is in force is held once: the text and its steps by `editor`, whose
    * history moves only as a text is put in force, with `loaded` (that text's load) and `run` assigned at that same
-   * point. `installs` counts the texts put in force in place.
-   * @typedef {{ loaded: Loaded, editor: ReturnType<typeof createEditor> | null, installs: number, tests: Tests, run: S | null, frame: any }} Workbench
+   * point. `installs` counts the texts put in force in place, and those the run's timeline moved to.
+   * The run's timeline holds the text (a text put in force in place is an entry of its log), so each text it can be
+   * scrubbed to is a moment: `at` names the one shown, by the load the run was handed, and `moments` keeps, for each
+   * one left, the load and the history to show again. A new run is a new timeline.
+   * @typedef {{ loaded: Loaded, editor: ReturnType<typeof createEditor> | null, installs: number, tests: Tests, run: S | null, frame: any, at: Loaded, moments: Map<Loaded, { loaded: Loaded, history: ReturnType<ReturnType<typeof createEditor>["snapshot"]> }> }} Workbench
    */
   /** @type {Workbench | null} */
   let workbench = null;
@@ -182,6 +185,8 @@ export function createCore(o) {
     }
     // the commit point
     w.loaded = loaded;
+    w.at = loaded;
+    w.moments = new Map();
     w.run = session;
     w.frame = null;
     commit?.();
@@ -209,12 +214,34 @@ export function createCore(o) {
       },
       onProblem: (message) => { if (live()) problem(message); },
       onStage: (ds) => { if (live()) listed("stage", ds); },
+      onText: (at) => { if (live()) follow(w, at); },
       ...(test ? { run: { inputs: test.inputs, seed: test.seed } } : {}),
     });
     return session;
   }
 
   // ---- the text ----
+  /** Keeps what is shown under the moment it is of, before another takes its place. @param {Workbench} w */
+  function leave(w) {
+    if (w.editor) w.moments.set(w.at, { loaded: w.loaded, history: w.editor.snapshot() });
+  }
+  /**
+   * The run's timeline moved to another text (a scrub, or a Resume that played an edit again): the text, its history
+   * and its load are that moment's, as the run's records already are.
+   * @param {Workbench} w @param {Loaded} at  the load the run was handed for that text
+   */
+  function follow(w, at) {
+    if (!w.editor || at === w.at) return;
+    const moment = w.moments.get(at);
+    if (!moment) { problem("the run moved to a text the page does not hold, so the text shown is not the run's"); return; }
+    leave(w);
+    w.at = at;
+    w.loaded = moment.loaded;
+    w.editor.restore(moment.history);
+    w.installs += 1;
+    changed();
+  }
+
   /**
    * What a text built again lists: what loading the packages found, which comes from no text, then all that the new
    * text's build, composition and render check found. Nothing of the earlier text's stands.
@@ -235,13 +262,20 @@ export function createCore(o) {
         current: () => (workbench === w ? { session: w.run } : null),
         // the run cannot take the text, so it runs as a new run; the text and its history stay
         remount: (next, why, commit, from) => {
+          const ran = !!w.run;
           const refused = mount(w, { ...next, diagnostics: diagnosticsOf(next) }, { commit, from, starts: "starting the new run" });
           // a text that cannot run starts none: its own diagnostics say why
-          if (!refused.length && runnable(next)) listed("editor", [{ code: "LOAD", severity: "warning", message: `${why}: the page started a new run on the edited text` }]);
+          if (!refused.length && (ran || runnable(next))) {
+            const runs = runnable(next) ? "the page started a new run on the edited text" : "the page runs nothing of the edited text";
+            const restarted = ran ? ", so the timeline restarted: the moments before this edit cannot be scrubbed back to" : "";
+            listed("editor", [{ code: "LOAD", severity: "warning", message: `${why}: ${runs}${restarted}` }]);
+          }
           return refused;
         },
         // the load of the text in force, so the list's lines and records are the new text's
         installed: (next) => {
+          leave(w);
+          w.at = next;
           w.loaded = { ...next, diagnostics: diagnosticsOf(next) };
           w.installs += 1;
         },
@@ -293,7 +327,7 @@ export function createCore(o) {
       const loaded = await make();
       if (mine !== asked) return;
       /** @type {Workbench} */
-      const made = { loaded, editor: null, installs: 0, tests: (test && now()?.tests) || noTests(), run: null, frame: null };
+      const made = { loaded, editor: null, installs: 0, tests: (test && now()?.tests) || noTests(), run: null, frame: null, at: loaded, moments: new Map() };
       made.editor = editorOf(made);
       w = made;
     } catch (e) {

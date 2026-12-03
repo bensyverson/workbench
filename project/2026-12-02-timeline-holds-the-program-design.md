@@ -35,3 +35,16 @@ The host's step that puts the current text back in force after a scrub (`session
 ## Serves
 
 Grotesk (a non-game: face params and kern calls), the survey (params a runtime reads while running) and Lens Bench (no clock: each edit is its own instant).
+
+## Stage 1 as built
+
+*2026-12-02, leaf `3FuViC`.* How it works is in [kit/run](../kit/run/README.md) ("Text edits on the timeline"), [kit/core](../kit/core/README.md) and [the page](../kit/page/host/README.md) (Editor). Readings of this design that the build had to choose:
+
+- **An entry** is a `rebuild` input that carries the text whole, one for each part, all at one stamp (`run.rebuildNow` changed to log them so). It names no composition, which leaves stage 3 free to add one.
+- **The later history holds every rebuild**, previews too, since a tick run's state depends on them. A moment in the middle of a drag therefore shows the drag's preview over the text it was dragged on; a Grip there writes that text.
+- **A scrub during a live Grip drag cancels the drag first**, through the log, so no preview of a drag that will never be released stays in force. It is the one thing a scrub can log.
+- **`session.textInForce()` stays** as the question "is a preview that no release wrote in force", which an Apply of the unchanged text still answers by putting the text back. The step this design retires, the one after a scrub or a seek, is gone.
+- **A write waiting for its build when the timeline moves to another text keeps nothing.**
+- **An outside replay** of a log with text edits needs each text built first (kit/core's `replayBuild`).
+- **The report this fixes** (job `VBVcUa`): in Grotesk, scrubbing back kept the old sample text and showed the new width.
+

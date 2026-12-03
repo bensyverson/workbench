@@ -4,7 +4,7 @@
 // lens bench (examples/lens), whose one param build-time code does not read.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { reloadText } from "../../../core/load.js";
+import { reloadText, replayBuild } from "../../../core/load.js";
 import { replay } from "../../../run/index.js";
 import { createEditor, rebuildWith } from "../../../core/editor.js";
 import { textFileOf } from "../../../core/text-file.js";
@@ -58,9 +58,15 @@ for (const [what, change, params] of [["renames", renamed, { zoom: 5 }], ["remov
     b.f.tick(1800);
     assert.deepEqual(b.s.viewSnapshot("bench", "bench").params, params);
 
-    // a scrub back past the Apply reaches the old record, with its param; the text is then put in force again
-    b.s.scrub(0.5);
+    // a scrub back past the Apply reaches that moment's text, record and param (changed 2026-12-02: the text applied
+    // was put in force again there), and the head the applied one
+    const head = b.s.snapshot().head;
+    b.s.scrub(0.05);
+    assert.deepEqual(b.s.page.run.params("bench"), { focus: 5 });
+    assert.equal(b.s.texts.bench, b.source);
+    b.s.scrub(head);
     assert.deepEqual(b.s.page.run.params("bench"), params);
+    assert.equal(b.s.texts.bench, text);
     assert.ok(b.s.textInForce());
 
     // the Undo declares the param again: its declared value, not the one dropped
@@ -72,10 +78,11 @@ for (const [what, change, params] of [["renames", renamed, { zoom: 5 }], ["remov
 const decl = (t, to) => t.replace("value: 5, min: 0, max: 10", to);
 /** The lens whose first radius build-time code reads from focus. */
 const built = (t) => t.replace("radius: 12,", "radius: 4 + $.focus,");
-/** A replay of the session's log reaches the same state at every instant. */
-function replays(b) {
-  const options = { runtimes: b.loaded.runtimes, packages: b.loaded.packages.map((p) => p.loaded), build: b.loaded.rebuild };
-  assert.deepEqual(replay(b.loaded.composed, options, b.s.page.run.record()).diagnostics, []);
+/** A replay of the session's log reaches the same state at every instant, its texts built again for their params. */
+async function replays(b) {
+  const record = b.s.page.run.record();
+  const options = { runtimes: b.loaded.runtimes, packages: b.loaded.packages.map((p) => p.loaded), build: await replayBuild(b.loaded, record.log, env) };
+  assert.deepEqual(replay(b.loaded.composed, options, record).diagnostics, []);
 }
 
 for (const set of [null, 8]) {
@@ -86,10 +93,10 @@ for (const set of [null, 8]) {
     assert.equal(b.s.recordOf("bench").params.focus.value, 7);
     b.f.tick(1800);
     assert.deepEqual(b.params(), { focus: 7 });
-    replays(b);
+    await replays(b);
     assert.equal((await b.editor.undo()).ok, true);
     assert.deepEqual(b.params(), { focus: 5 });
-    replays(b);
+    await replays(b);
   });
 }
 
@@ -133,7 +140,9 @@ for (const [what, declared, want] of [
   ["a widened range", "value: 5, min: 0, max: 20", 8],
 ]) {
   for (const [kind, start] of [["a run-time", (t) => t], ["a build-time", built]]) {
-    test(`scrubbing back across ${what} of ${kind} param shows what played, then puts the text in force`, async () => {
+    // Changed with the timeline holding the Program (2026-12-02): the page's scrub used to put the applied text in
+    // force at the moment reached; it now shows that moment as it played, text included, as the run's rewind does
+    test(`scrubbing back across ${what} of ${kind} param shows what played, its text included, and forward the applied one`, async () => {
       // the run alone, rewound across the Apply: what played
       const alone = await played(start, declared);
       assert.equal(alone.b.params().focus, want);
@@ -143,24 +152,33 @@ for (const [what, declared, want] of [
         assert.deepEqual(alone.at(), was, `the rewind to ${T}`);
       }
 
-      // the page's scrub, to where the hand-set value played: the text then in force, by the same rule
-      const { b, at, set } = await played(start, declared);
-      b.s.scrub(set.T);
-      assert.equal(b.params().focus, want);
-      if (kind === "a build-time") assert.equal(at().radius, 4 + want);
-      assert.ok(b.s.textInForce());
+      const { b, at, set, first } = await played(start, declared);
+      const applied = at(), text = b.s.texts.bench, head = b.s.snapshot().head;
+      for (const { T, was } of [set, first]) {
+        b.s.scrub(T);
+        assert.deepEqual(at(), was, `the scrub to ${T}`);
+        assert.equal(b.s.texts.bench, b.loaded.source);
+        assert.ok(b.s.textInForce());
+      }
+      b.s.scrub(head);
+      assert.deepEqual(at(), applied);
+      assert.equal(b.s.texts.bench, text);
       assert.deepEqual(b.s.page.run.diagnostics.filter((d) => d.severity === "error"), []);
+      await replays(b);
     });
   }
 }
 
-test("with no Apply, a rebuild and a scrub drop no set value; an Apply's rebuild names the values it does not take", async () => {
+// changed with the timeline holding the Program (2026-12-02): the text's record is put back by a restore, no longer a scrub
+test("with no Apply, a rebuild and a restore drop no set value; an Apply's rebuild names the values it does not take", async () => {
   const b = await bench();
   const rebuilds = () => b.s.page.run.log.inputs.filter((e) => e.kind === "rebuild");
   // a record with no params, as a build can give: not an edited text's, nor is the scrub's rebuild of the text after it
   b.s.page.run.inputNow({ kind: "rebuild", part: "bench", record: { ...b.s.recordOf("bench"), params: {} } });
   assert.deepEqual(b.params(), { focus: 8 });
   b.s.scrub(b.s.page.run.seconds);
+  assert.equal(rebuilds().length, 1, "a scrub logs nothing");
+  b.s.restore();
   assert.ok(b.s.textInForce());
   assert.equal(rebuilds().length, 2);
   assert.deepEqual(b.params(), { focus: 8 });
@@ -170,7 +188,7 @@ test("with no Apply, a rebuild and a scrub drop no set value; an Apply's rebuild
   assert.deepEqual(rebuilds().at(-1).unset, ["focus"]);
   assert.deepEqual(b.params(), { focus: 5 });
   b.f.tick(1800);
-  replays(b);
+  await replays(b);
 });
 
 // A param the declared values do not show (one another build-time param adds, or whose range it widens) is built with

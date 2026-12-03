@@ -7,7 +7,9 @@
 // puts the text in force (`commit`): before it, whatever fails or throws is such a refusal with nothing moved; after
 // it the write has succeeded. An undo builds the previous text: an edit, not a rewind. Writes run one
 // at a time, each on the text the one before it left, and says which history step it left in force, for a writer that
-// undoes its own. No DOM: the host's editor-panel.js draws the textarea over a <pre>.
+// undoes its own. The history is that of the moment shown: a host that moves along a timeline of its run puts back the
+// history of the moment it moved to (`restore`), and a write asked for before that keeps nothing. No DOM: the host's
+// editor-panel.js draws the textarea over a <pre>.
 
 import { createHistory, writeBack, writeBackAll } from "../page/index.js";
 
@@ -47,11 +49,18 @@ export function createEditor(o) {
   /** The writes in turn: each starts when the one before it ends. @type {Promise<unknown>} */
   let queue = Promise.resolve();
   let busy = 0;
-  /** @template T @param {() => Promise<T>} job @returns {Promise<T>} */
+  /** How many times the timeline has moved the history under the writes (`restore`). */
+  let moves = 0;
+  /** What a write asked for before the timeline moved is told. */
+  const MOVED = "the timeline moved to another text since this was asked, so nothing is kept";
+  /** @template T @param {(still: (may?: May) => May) => Promise<T>} job @returns {Promise<T>} */
   const inTurn = (job) => {
     busy += 1;
+    const asked = moves;
+    /** Whether the writer still may, once its text is built: the timeline has not moved, and its own `may` allows it. @param {May} [may] @returns {May} */
+    const still = (may) => () => moves === asked && (!may || may());
     // the history moves only inside `put`, which does not throw, so a job that throws has moved nothing
-    const next = queue.then(job).catch((e) => /** @type {T} */ (threw("making the change", e))).finally(() => { busy -= 1; });
+    const next = queue.then(() => (moves === asked ? job(still) : /** @type {Promise<T>} */ (/** @type {unknown} */ (stale(MOVED))))).catch((e) => /** @type {T} */ (threw("making the change", e))).finally(() => { busy -= 1; });
     queue = next.catch(() => {});
     return next;
   };
@@ -81,12 +90,12 @@ export function createEditor(o) {
 
   /**
    * A text that some write made: built, then kept as one step, or refused as H012 when it does not build.
-   * @param {string} text @param {string} what @returns {Promise<Outcome>}
+   * @param {string} text @param {string} what @param {May} may @returns {Promise<Outcome>}
    */
-  async function keep(text, what) {
+  async function keep(text, what, may) {
     if (text === history.text) return same();
     const prior = history.step;
-    const built = await put(text, () => history.commit(text));
+    const built = await put(text, () => history.commit(text), may);
     if (built.ok) return moved(prior);
     if (built.stale) return built;
     const why = built.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ");
@@ -103,17 +112,25 @@ export function createEditor(o) {
     /** Whether a write is in flight. */
     get busy() { return busy > 0; },
     /** A release's value written back: one step. @param {Commit} c @returns {Promise<Outcome>} */
-    write: (c) => inTurn(async () => {
+    write: (c) => inTurn(async (still) => {
       const r = writeBack(history.text, o.recordOf(c.part), c.to, c.value, o.textFile);
       if (!r.ok) return { ok: false, diagnostics: [diagnostic(r)] };
-      return keep(r.text, `the write-back of ${c.to} = ${JSON.stringify(c.value)}`);
+      return keep(r.text, `the write-back of ${c.to} = ${JSON.stringify(c.value)}`, still());
     }),
     /** An action's edits, written as one edit of the text: one step. @param {string} part @param {Array<{ to: string, value: unknown }>} edits @returns {Promise<Outcome>} */
-    writeAll: (part, edits) => inTurn(async () => {
+    writeAll: (part, edits) => inTurn(async (still) => {
       const r = writeBackAll(history.text, o.recordOf(part), edits, o.textFile);
       if (!r.ok) return { ok: false, diagnostics: [diagnostic(r)] };
-      return keep(r.text, `the edits of ${edits.map((e) => e.to).join(", ")}`);
+      return keep(r.text, `the edits of ${edits.map((e) => e.to).join(", ")}`, still());
     }),
+    /** The history as it stands, to be put back by `restore`. */
+    snapshot: () => history.save(),
+    /**
+     * The timeline moved to a moment with another history: it is put in its place. Nothing is built, since the run
+     * holds that moment's records already, and a write still waiting, asked of the text shown before, keeps nothing.
+     * @param {import("../page/history.js").SavedHistory} was
+     */
+    restore(was) { history.load(was); moves += 1; },
     /**
      * The person's text, built: one step; a text that does not build is its build's own diagnostics, and the history
      * is unchanged. The unchanged text is no step: it is built and put in force again only when the record in force
@@ -122,15 +139,15 @@ export function createEditor(o) {
      * while its text builds; false then keeps nothing (`stale`).
      * @param {string} draft @param {string} [from] @param {May} [may] @returns {Promise<Outcome>}
      */
-    apply: (draft, from, may) => inTurn(async () => {
+    apply: (draft, from, may) => inTurn(async (still) => {
       if (from !== undefined && from !== history.text) return stale("the text changed since this draft was made from it, so nothing is kept");
       if (draft === history.text) {
         if (o.inForce?.() ?? true) return same();
-        const built = await put(draft, () => {}, may);
+        const built = await put(draft, () => {}, still(may));
         return built.ok ? same() : built;
       }
       const prior = history.step;
-      const built = await put(draft, () => history.commit(draft), may);
+      const built = await put(draft, () => history.commit(draft), still(may));
       return built.ok ? moved(prior) : built;
     }),
     /**
@@ -139,9 +156,9 @@ export function createEditor(o) {
      * apply's.
      * @param {number} [from] @param {May} [may] @returns {Promise<Outcome>}
      */
-    undo: (from, may) => inTurn(async () => (from !== undefined && from !== history.step ? stale("another step is in force since, so nothing is undone") : move(history.previous, history.undo, may))),
+    undo: (from, may) => inTurn(async (still) => (from !== undefined && from !== history.step ? stale("another step is in force since, so nothing is undone") : move(history.previous, history.undo, still(may)))),
     /** The next text, built and put in force. @returns {Promise<Outcome>} */
-    redo: () => inTurn(() => move(history.next, history.redo)),
+    redo: () => inTurn((still) => move(history.next, history.redo, still())),
   };
 
   /**

@@ -99,7 +99,7 @@ async function holdsContract({ core, f }, act, { to, steps }, point, nth) {
   return true;
 }
 
-const IN_PLACE = [["makeUrl"], ["importUrl"], ["renderCheck"], ["install"], ["rebuildNow"], ["dropLater"], ["inputNow", 1], ["inputNow", 2], ["inputNow", 3], ["dropDrags"], ["status"]];
+const IN_PLACE = [["makeUrl"], ["importUrl"], ["renderCheck"], ["install"], ["rebuildNow"], ["dropLater"], ["dropDrags"], ["status"]];
 const NEW_RUN = [["makeUrl"], ["importUrl"], ["renderCheck"], ["install"], ["createSession"], ["unstarted"], ["stop"], ["start"], ["status"]];
 
 /** The changes, each with how it gets ready, what it does and the text it leaves. */
@@ -110,7 +110,7 @@ const CHANGES = {
 };
 
 /** An undo's and a redo's: where their path differs from an apply's, which is where the history moves. */
-const STEPPED = { "in place": [["renderCheck"], ["install"], ["inputNow", 2], ["status"]], "as a new run": [["createSession"], ["start"], ["status"]] };
+const STEPPED = { "in place": [["renderCheck"], ["install"], ["rebuildNow"], ["status"]], "as a new run": [["createSession"], ["start"], ["status"]] };
 
 for (const [shape, edit, points] of [["in place", BOTH, IN_PLACE], ["as a new run", BOTH_UNWIRED, NEW_RUN]]) {
   for (const [name, change] of Object.entries(CHANGES)) {
@@ -152,11 +152,12 @@ async function release(core, x = 30) {
   await settle();
 }
 
-for (const [point, nth = 1] of [["recordOf"], ["importUrl"], ["install"], ["inputNow", 2], ["status"]]) {
+// an install puts its rebuilds in through rebuildNow, all at one stamp, with no inputNow of its own (kit/run's
+// rebuild-now.test.js throws part way through one)
+for (const [point, nth = 1] of [["recordOf"], ["importUrl"], ["install"], ["rebuildNow"], ["status"]]) {
   test(`a released control with a throw at ${point}${nth > 1 ? ` #${nth}` : ""} keeps the contract`, async () => {
     const b = await rigged();
     b.f.arm(point, nth);
-    // the preview's own inputNow is the first
     await release(b.core);
     b.f.disarm();
     assert.ok(b.f.fired, `${point} is not reached`);
