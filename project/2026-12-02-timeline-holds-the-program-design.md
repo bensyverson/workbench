@@ -1,6 +1,6 @@
 # The timeline holds the Program
 
-*2026-12-02, session 36. Ben: "I don't understand why it wouldn't be the case that the timeline captures 100% of the current state, including the program (storing it as a diff rather than a snapshot to save space)", and "I think structural edits could break history". This replaces the 2026-11-27 ruling in [the controls draft](2026-11-27-controls-draft.md) that a rewind moves the run and not the text (leaf `vXxknp`). Why it came up: in Grotesk, scrubbing back kept the old sample text and showed the new width (job `VBVcUa`).*
+*2026-12-02, session 36. Ben: "I don't understand why it wouldn't be the case that the timeline captures 100% of the current state, including the program (storing it as a diff rather than a snapshot to save space)", and "I think structural edits could break history" and "Don't get me wrong, I would like 3, but it's not necessary" (3: structural edits that stay on the timeline). This replaces the 2026-11-27 ruling in [the controls draft](2026-11-27-controls-draft.md) that a rewind moves the run and not the text (leaf `vXxknp`). Why it came up: in Grotesk, scrubbing back kept the old sample text and showed the new width (job `VBVcUa`).*
 
 ## The rule
 
@@ -13,7 +13,7 @@
 | A released slider, Grip or bound edit; an Apply; an action's edits; Undo, Redo | where the parts can be rebuilt in place, the edit is an entry of the run's log, stamped at T, carrying the new text (whole or as a diff: the log's business) |
 | Scrub or seek back | the editor, panels, handles and params show the text and values of that moment |
 | Scrub forward, Resume | the held text edits play again with the inputs, in order |
-| A structural edit (one that starts a new run today: parts, wires, wire options, a written edge, the layout, the clock) | the timeline ends and a new one starts, and the page says so. This is accepted |
+| A structural edit (one that starts a new run today: parts, wires, wire options, a written edge, the layout, the clock) | the timeline ends and a new one starts, and the page says so. Accepted for stages 1 and 2; stage 3 lifts it |
 | Replay of a log | reproduces text edits, since the log carries the texts (today a build-time param input after an Apply does not replay, N005) |
 | Unapplied typing in the editor | not state: it survives a scrub as a draft and is never overwritten by one |
 | Selected tab, zoom, scroll, dock layout | not state of the thing built: not logged |
@@ -24,6 +24,7 @@ The host's step that puts the current text back in force after a scrub (`session
 
 1. **Text edits on the timeline**, as above. An edit made while scrubbed back still discards the later history, text edits included, as inputs are discarded today.
 2. **Branches:** an edit from the past keeps what it would discard, with one "return to where I was" control. No branch tree.
+3. **Structural edits on the timeline** (wanted, not necessary): the run takes "the composition changed here", surviving parts keep their state and new ones start at that instant. Needs its own scheduler design. Stages 1 and 2 must not close it off: a log entry that carries a text should not assume the composition is the same.
 
 ## Decided here (the builder may push back with a reason)
 
