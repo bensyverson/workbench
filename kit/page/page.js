@@ -457,6 +457,8 @@ export function createPage(options) {
     control: desk.control,
     /** What `control` would throw for a record, or null, with no effect (controls.js's `judge`): the render check's question. */
     controlProblem: desk.judge,
+    /** The target and value a Control's release writes, with no effect, or null for one with no `to` (controls.js's `writes`). */
+    controlWrites: desk.writes,
     /** Gives a text Control focus (it takes every key), or none. @param {string | null} name */
     focus(name) { focused = name; },
     /**

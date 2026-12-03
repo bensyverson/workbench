@@ -1,6 +1,7 @@
 // The manifest, `wb-package.json`: data a host reads before it runs any of the package's code.
 
 import { diag } from "./codes.js";
+import { REHASH } from "./tool.js";
 import { withoutBom } from "./content.js";
 import { isLicenseExpression, LICENSE_PATH } from "./license.js";
 import { isDotPath, isModulePath, isPackagePath } from "./paths.js";
@@ -100,15 +101,15 @@ export function checkManifest(text) {
       if (typeof f.why !== "string" || f.why.trim() === "") bad(`${at}.why must say why the module is foreign`, `write "why": "what it is for"`);
     });
   }
-  if (!isObject(m.files)) bad(`"files" must be an object of path to "sha256-<base64>"`, `run node scripts/pkg/hash.js <dir> to write it`);
+  if (!isObject(m.files)) bad(`"files" must be an object of path to "sha256-<base64>"`, `run ${REHASH} to write it`);
   else {
     for (const [p, h] of Object.entries(m.files)) {
       if (!isPackagePath(p)) bad(`"files" lists "${p}", not a normalized relative path`, `list each file by its path relative to the package folder`);
       else if (isDotPath(p)) bad(`"files" lists "${p}", a dotfile: a path with a part starting with "." is not part of a package`, `remove it from "files"`);
-      if (typeof h !== "string" || !HASH.test(h)) bad(`"files" gives "${p}" the hash ${JSON.stringify(h)}, not "sha256-<base64>"`, `run node scripts/pkg/hash.js <dir> to write it`);
+      if (typeof h !== "string" || !HASH.test(h)) bad(`"files" gives "${p}" the hash ${JSON.stringify(h)}, not "sha256-<base64>"`, `run ${REHASH} to write it`);
     }
-    if (m.license !== undefined && !Object.hasOwn(m.files, LICENSE_PATH)) bad(`"license" is declared but ${LICENSE_PATH}, the license's text, is not in "files"`, `put the text in a file named ${LICENSE_PATH} at the package root (one file, with every text the expression names), then run node scripts/pkg/hash.js <dir>; or remove "license"`, "K004");
-    if (!ds.length) for (const p of new Set(named)) if (!Object.hasOwn(m.files, p)) bad(`${p} is named in the manifest but is not in "files"`, `run node scripts/pkg/hash.js <dir> after adding the file, or remove the name`, "K004");
+    if (m.license !== undefined && !Object.hasOwn(m.files, LICENSE_PATH)) bad(`"license" is declared but ${LICENSE_PATH}, the license's text, is not in "files"`, `put the text in a file named ${LICENSE_PATH} at the package root (one file, with every text the expression names), then run ${REHASH}; or remove "license"`, "K004");
+    if (!ds.length) for (const p of new Set(named)) if (!Object.hasOwn(m.files, p)) bad(`${p} is named in the manifest but is not in "files"`, `run ${REHASH} after adding the file, or remove the name`, "K004");
   }
   if (ds.length) return { manifest: null, diagnostics: ds };
   return { manifest: /** @type {import("./package.js").Manifest} */ (/** @type {unknown} */ (m)), diagnostics: [] };

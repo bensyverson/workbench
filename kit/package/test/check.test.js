@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { checkPackage, hashText } from "../index.js";
 import { validFiles } from "./helpers.js";
 
@@ -131,7 +132,17 @@ test("K006's fix says to get a fresh copy or, as the author, to rehash with the 
   const files = { ...(await validFiles()), "lib/noise.js": "export const noise = 2;\n" };
   const r = await checkPackage(files, opts);
   assert.equal(r.diagnostics[0].code, "K006");
-  assert.match(r.diagnostics[0].fix, /node scripts\/pkg\/hash\.js <dir>/);
+  assert.match(r.diagnostics[0].fix, /node \S*scripts\/pkg\/hash\.js <dir>/);
   assert.match(r.diagnostics[0].fix, /fresh copy/);
   assert.match(r.diagnostics[0].fix, /rehash/);
+});
+
+test("every fix that says to rehash names the kit's tool by a path that works from any folder", async () => {
+  const changed = { ...(await validFiles()), "lib/noise.js": "export const noise = 2;\n" };
+  const unlisted = { ...(await validFiles()), "extra.txt": "x" };
+  for (const files of [changed, unlisted]) {
+    const [d] = (await checkPackage(files, opts)).diagnostics;
+    const path = /node (\/\S+hash\.js) <dir>/.exec(d.fix)?.[1];
+    assert.ok(path && existsSync(path), d.fix);
+  }
 });

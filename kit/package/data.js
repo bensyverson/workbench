@@ -5,6 +5,7 @@
 
 import { dataFiles } from "../define/data-files.js";
 import { diag } from "./codes.js";
+import { REHASH } from "./tool.js";
 import { textOf, withoutBom } from "./content.js";
 import { isDotPath, isModulePath, isPackagePath } from "./paths.js";
 
@@ -28,7 +29,7 @@ export function checkData(dialect, manifest, files) {
       continue;
     }
     if (!Object.hasOwn(manifest.files, f.path) || !Object.hasOwn(files, f.path)) {
-      ds.push(diag("K017", `${named}, which the package does not hold and its manifest's files does not list`, `add ${f.path} to the package and run node scripts/pkg/hash.js <dir>, or fix the path in ${f.from}`, where));
+      ds.push(diag("K017", `${named}, which the package does not hold and its manifest's files does not list`, `add ${f.path} to the package and run ${REHASH}, or fix the path in ${f.from}`, where));
       continue;
     }
     const content = files[f.path];

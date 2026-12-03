@@ -1,0 +1,136 @@
+// A design change a play is sent: a param set (the run's `param` input, as a slider logs it) and an argument edited (the
+// `rebuild` input a Grip's drag or a view's wb-edit logs: the part built with the argument overridden), each by address
+// or as what a Control with `to` writes at its release. Judged by the run's and the page's own checks.
+
+import { writeBack, LITERAL_FIX } from "../page/writeback.js";
+import { textFileOf } from "../core/text-file.js";
+import { fileSiteOf } from "../define/index.js";
+import { misfit } from "../define/params.js";
+import { didYouMean } from "../lower/codes.js";
+import { BadRequest } from "./read.js";
+
+/** @typedef {{ spec: string, T: string, stamp: number | string, seconds: number, address: string, value: unknown }} Parsed */
+/**
+ * How a refusal names what was sent and writes a value out for it: the flag's address, and the JSON that sends `v`
+ * there (a Control sends its record, the value inside it).
+ * @typedef {{ p: Parsed, lead: string, flag: (v: unknown) => string }} Sender
+ */
+/** @typedef {{ edit: { sender: Sender, part: string, address: string, value: unknown } }} PendingEdit */
+/** @typedef {Record<string, any> | PendingEdit} Item  a run log entry, or an argument edit still to be built */
+
+/** How many of a part's Grip targets a refusal of an unknown address names. */
+const TARGETS_NAMED = 4;
+
+/** @param {Parsed} p @param {string} why @param {string} remedy */
+export const bad = (p, why, remedy) => new BadRequest(`--input ${p.spec}: ${why}`, remedy);
+
+/** @param {string[]} names */
+export const list = (names) => names.join(", ") || "none";
+
+/** The sender of a flag that names its target itself. @param {Parsed} p @returns {Sender} */
+export const direct = (p) => ({ p, lead: "", flag: (v) => `--input '${p.T}:${p.address}=${JSON.stringify(v)}'` });
+
+/** @param {unknown} v @returns {unknown} the value of a lone `{ value }` record, sent where a value goes */
+const unwrapped = (v) => (v !== null && typeof v === "object" && !Array.isArray(v) && Object.keys(v).join() === "value" ? /** @type {any} */ (v).value : undefined);
+
+/** What to send instead of a value a param does not take. @param {Sender} s @param {unknown} value @param {Record<string, any>} decl */
+function paramRemedy(s, value, decl) {
+  const inner = unwrapped(value);
+  if (inner !== undefined && !misfit(inner, decl)) return `send the value itself, not a record: ${s.flag(inner)}`;
+  if (Array.isArray(decl.options)) return `send one of ${decl.options.map((/** @type {unknown} */ o) => JSON.stringify(o)).join(", ")}: ${s.flag(decl.value)}`;
+  if (typeof decl.value === "boolean") return `send true or false: ${s.flag(decl.value)}`;
+  if (typeof decl.value !== "number") return `send a ${typeof decl.value}, in double quotes: ${s.flag(decl.value)}`;
+  const { min, max } = decl;
+  const range = typeof min === "number" && typeof max === "number" ? ` from ${min} to ${max}` : typeof min === "number" ? ` of at least ${min}` : typeof max === "number" ? ` of at most ${max}` : "";
+  const near = typeof value === "number" ? Math.min(max ?? Infinity, Math.max(min ?? -Infinity, value)) : decl.value;
+  return `send a number${range}: ${s.flag(near)}`;
+}
+
+/** @param {Sender} s @param {string} part @param {string} name @param {unknown} value @param {any} loaded @param {any} session @returns {Item} the run's param input */
+export function paramItem(s, part, name, value, loaded, session) {
+  const { p } = s;
+  const decls = session.recordOf(part).params ?? {};
+  const names = Object.keys(decls);
+  if (!Object.hasOwn(decls, name)) {
+    throw bad(p, `${s.lead}part ${part} has no param "${name}" (its params: ${list(names)}).${didYouMean(name, names)}`, names.length ? `name one of ${names.map((n) => `${part}.param.${n}`).join(", ")}` : "this part declares no param: wb show <target> lists what it takes");
+  }
+  const wire = loaded.composed.wires.find((/** @type {any} */ w) => w.to === `${part}.param.${name}`);
+  if (wire) throw bad(p, `${s.lead}a wire sets ${part}.param.${name} (from ${wire.from}), and sets it again whenever the two differ, so nothing else can set it`, `leave .wire(${wire.from}, ${part}.param.${name}) out of the workbench file to set it yourself, or send to what feeds ${wire.from}`);
+  const entry = { kind: "param", T: p.stamp, part, name, value };
+  const refusal = session.page.run.refusal(entry);
+  if (refusal) {
+    const why = misfit(value, decls[name]);
+    throw bad(p, `${s.lead}${why ? `${part}.param.${name} ${why}` : refusal.message}`, paramRemedy(s, value, decls[name]));
+  }
+  return entry;
+}
+
+/** @param {number} n @param {{ min?: number, max?: number, above?: number, below?: number, whole?: boolean }} site @returns {{ why: string, near: number | null } | null} */
+function outOfBounds(n, site) {
+  if (site.min !== undefined && n < site.min) return { why: `${n} is below the minimum ${site.min}`, near: site.min };
+  if (site.max !== undefined && n > site.max) return { why: `${n} is above the maximum ${site.max}`, near: site.max };
+  if (site.above !== undefined && n <= site.above) return { why: `${n} is not above ${site.above}`, near: null };
+  if (site.below !== undefined && n >= site.below) return { why: `${n} is not below ${site.below}`, near: null };
+  if (site.whole && !Number.isInteger(n)) return { why: `${n} is not a whole number`, near: Math.round(n) };
+  return null;
+}
+
+/** The addresses a part's Grips write now: the only ones the kit can list. @param {string} part @param {any} session */
+function gripTargets(part, session) {
+  const targets = session.page.grips().filter((/** @type {any} */ g) => g.part === part && !g.disabled && g.to.startsWith("arg.")).map((/** @type {any} */ g) => `${part}.${g.to}`);
+  return [...new Set(targets)].slice(0, TARGETS_NAMED);
+}
+
+/** @param {Sender} s @param {string} part @param {string} address @param {unknown} value @param {any} loaded @param {any} session @returns {PendingEdit} */
+export function argItem(s, part, address, value, loaded, session) {
+  const { p } = s;
+  const to = `arg.${address}`;
+  const record = session.recordOf(part);
+  const site = fileSiteOf(record, to);
+  if (!site) {
+    const grips = gripTargets(part, session);
+    throw bad(p, `${s.lead}no call of part ${part}'s Program is at ${to}`, `write the address as ${part}.arg.<tag>.<slot>#<n>:<i>.<path> (kit/API.md, "Targets and Grips"; a once slot has no #<n>)${grips.length ? `; the part's Grips write, among others, ${grips.join(", ")}` : ""}`);
+  }
+  const literal = `write that argument as a literal at a call of its own in ${loaded.sourceName}`;
+  const unwritable = session.page.writeProblem(part, to);
+  if (unwritable) throw bad(p, `${s.lead}the page cannot write ${to} of part ${part}: ${unwritable.message}`, unwritable.fix && unwritable.fix !== LITERAL_FIX ? unwritable.fix : literal);
+  const written = writeBack(loaded.source, record, to, value, textFileOf(loaded));
+  if (!written.ok) throw bad(p, `${s.lead}${written.message}`, `send a value of the kind the argument holds, such as the one it holds now: ${s.flag(site.value)}`);
+  const numbers = /** @type {unknown[]} */ ([value].flat(Infinity)).filter((n) => typeof n === "number");
+  for (const n of numbers) {
+    const out = outOfBounds(/** @type {number} */ (n), site);
+    if (out) throw bad(p, `${s.lead}${to}: ${out.why}`, out.near !== null && numbers.length === 1 && typeof value === "number" ? `send a value the argument takes: ${s.flag(out.near)}` : "send a value inside the bounds the message gives");
+  }
+  return { edit: { sender: s, part, address, value } };
+}
+
+/**
+ * The items as the run's log entries, in the order given. Each argument edit becomes a rebuild of its part by the
+ * file with every edit of that part up to its stamp, as the text would hold them after each release.
+ * @param {Item[]} items @param {any} loaded @param {any} session @returns {Array<Record<string, any>>}
+ */
+export function entriesOf(items, loaded, session) {
+  const edits = /** @type {PendingEdit[]} */ (items.filter((i) => "edit" in i)).sort((a, b) => a.edit.sender.p.seconds - b.edit.sender.p.seconds);
+  /** Each part's overrides so far. @type {Map<string, Map<string, unknown>>} */
+  const args = new Map();
+  /** @type {Map<Item, Record<string, any>>} */
+  const built = new Map();
+  for (const item of edits) {
+    const { sender: s, part, address, value } = item.edit;
+    const own = args.get(part) ?? new Map();
+    args.set(part, own);
+    // set again, it goes last, as the text's later write would
+    own.delete(address);
+    own.set(address, value);
+    const held = fileSiteOf(session.recordOf(part), `arg.${address}`)?.value;
+    const remedy = `send a value the Program accepts, such as the one it holds now: ${s.flag(held)}`;
+    /** @type {Record<string, any>} */
+    let record;
+    try { record = loaded.rebuild(part, {}, { args: Object.fromEntries(own) }); } catch (e) {
+      throw bad(s.p, `${s.lead}part ${part} does not build with it: ${e instanceof Error ? e.message : e}`, remedy);
+    }
+    if (!session.page.run.takes({ kind: "rebuild", T: 0, part, record })) throw bad(s.p, `${s.lead}part ${part} builds with it and does not start (its init throws, or its wires cannot be planned again)`, remedy);
+    built.set(item, { kind: "rebuild", T: s.p.stamp, part, record });
+  }
+  return items.map((i) => built.get(i) ?? i);
+}

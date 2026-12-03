@@ -186,6 +186,19 @@ export function createControls(seams) {
     if ("refusal" in j) return j.refusal;
     return (j.c.local ? null : controlInputProblem(name, /** @type {any} */ (j.c), record, now)) ?? writeRefusal(j, name, record);
   }
+  /** The value a release writes to a target: a number rounded to the Control's step and held inside its range. @param {Record<string, any>} c @param {Record<string, unknown>} record */
+  const released = (c, record) => (typeof record.value === "number" ? roundNumber(record.value, typeof c.decl?.step === "number" ? c.decl.step : undefined, { min: c.decl?.min, max: c.decl?.max }) : record.value);
+  /**
+   * What the release of a record `judge` accepts writes, with no effect: the target (a keyed one's instance's), the
+   * value it gets, and why it cannot be written (H011, so a release writes nothing), or null for a Control with no `to`.
+   * @param {string} name @param {Record<string, unknown>} record
+   * @returns {{ part: string, to: string, value: unknown, disabled: { code: string, message: string } | null } | null}
+   */
+  function writes(name, record) {
+    const j = judged(name, record, "commit");
+    if ("refusal" in j || typeof j.to !== "string") return null;
+    return { part: /** @type {string} */ (j.c.part), to: j.to, value: released(j.c, record), disabled: j.disabled };
+  }
   /**
    * A Control's change from an on-screen form or a custom element (`record` is the Control's record, a keyed one's
    * with its `key`). A Control with an input logs it as a page input, stamped as a key is (`o.timeStamp`), and its
@@ -210,7 +223,7 @@ export function createControls(seams) {
     const unwritten = writeRefusal(j, name, record);
     if (unwritten) throw unwritten;
     if (typeof to !== "string" || disabled) return null;
-    const part = /** @type {string} */ (c.part), value = typeof record.value === "number" ? roundNumber(record.value, typeof c.decl?.step === "number" ? c.decl.step : undefined, { min: c.decl?.min, max: c.decl?.max }) : record.value;
+    const part = /** @type {string} */ (c.part), value = released(c, record);
     if (c.local) {
       const key = `${part} ${to}`;
       if (phase === "preview") { waiting.set(key, { part, to, value, what: `the Control ${what}` }); return null; }
@@ -220,5 +233,5 @@ export function createControls(seams) {
     else if (!preview(part, to, value, `the Control ${what}`, PREVIEW.CHECK)) return null;
     return { part, to, value };
   }
-  return { list, control, judge, flush, drop };
+  return { list, control, judge, writes, flush, drop };
 }

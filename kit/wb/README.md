@@ -53,7 +53,7 @@ helpFor("<topic or CODE>");                                   // the text, or nu
 
 - [`check.js`](check.js): the load's diagnostics, then per package its examples and refusals (kit/package) and tests (kit/page), then a play of the workbench file and of every example of every package with a runtime (only the one asked for an example target). Each row is said once; one that only an example's play said ends its first line `[playing <package>/<example>]`. A test's diagnostic is placed in the manifest, with a remedy. A package whose examples fail has no tests run, and a refused example is not played. Tests that did not run (that, or a check the guard cut) leave `tests.passed` null, and the row says `<n> tests not run`. What was thrown outside any call is listed even when nothing was played. No input is sent.
 - A workbench file target reads each package as the page does (listed files); a package target is read whole, so an unlisted file is `K005`.
-- [`show.js`](show.js): each thing by the address `--tap`, `--state` and a workbench file take; a family member by member. [`placed.js`](placed.js): each part's frames with the extents of its record, every edge (each Dialect's own, then each `.edge`), and where each stacked view lands in its box (kit/workbench's `stackPlan`). [`target.js`](target.js) opens a package target; an example not in the manifest is a `BadRequest`.
+- [`show.js`](show.js): each thing by the address `--tap`, `--state`, `--input` and a workbench file take; a family member by member; each Control with a `to` with the address it writes. [`placed.js`](placed.js): each part's frames with the extents of its record, every edge (each Dialect's own, then each `.edge`), and where each stacked view lands in its box (kit/workbench's `stackPlan`). [`target.js`](target.js) opens a package target; an example not in the manifest is a `BadRequest`.
 
 ## The report
 
@@ -72,7 +72,13 @@ helpFor("<topic or CODE>");                                   // the text, or nu
 
 ## What is sent
 
-[`inputs.js`](inputs.js) judges each `inputs` text before the play: the address (a part's Event input that no wire feeds, or a wired page Control), then the record, asked of a session that is never started (`run.refusal`, and `page.controlProblem` for a keyed Control). What passes is the run's input log from the start (`createRun`'s `inputs`, as kit/page's `runTests` gives a test's records). With clock `"none"` the play runs the instant at 0 and then to each later stamp, and `--at` reads up to the last.
+[`inputs.js`](inputs.js) judges each `inputs` text before the play: the address (a part's Event input that no wire feeds, a param, an argument or a page Control), then the record or value, asked of a session that is never started (`run.refusal`, and `page.controlProblem` for a keyed or part-local Control). What passes is the run's input log from the start (`createRun`'s `inputs`, as kit/page's `runTests` gives a test's records). With clock `"none"` the play runs the instant at 0 and then to each later stamp, and `--at` reads up to the last.
+
+[`edits.js`](edits.js) holds the design changes:
+
+- **A param** is the run's `param` input, judged by `run.refusal`; one a param wire sets is refused, since the wire sets it back.
+- **An argument** is the `rebuild` input a Grip's drag and a `wb-edit` log: judged by `page.writeProblem` (H011), write-back's own type check on the file's text, the Grammar's bounds, `loaded.rebuild` and `run.takes`. Each edit of a part is built with the part's earlier ones, as the text would hold them after each release. The text itself is not changed. One that fails only as it applies (after a param sent before it) is listed from the run's builds.
+- **A Control with `to`** adds what its release writes (`page.controlWrites`), after its input's record if it has one. One that cannot be written back plays its input alone (the page lists H011); with no input it is refused.
 
 ## What is read
 

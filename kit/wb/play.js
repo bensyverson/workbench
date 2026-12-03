@@ -69,6 +69,16 @@ function partState(run, name) {
 const ran = (d, source, place = {}) => diagnostic({ code: d.code, severity: d.severity === "warning" ? "warning" : "error", source, part: d.part, port: d.port, member: d.member, T: d.T, file: d.file ?? place.file, line: d.line ?? place.line, message: d.message, fix: d.fix });
 
 /**
+ * Why each argument edit sent did not apply: the run only keeps a failed rebuild in its builds. Judging asked whether
+ * it would from the start, so this is one that fails by what was sent before it. @param {any} run @returns {Diagnostic[]}
+ */
+function unapplied(run) {
+  const inputs = run.log.inputs;
+  return run.builds.filter((/** @type {any} */ b) => !b.ok && inputs[b.input]?.kind === "rebuild")
+    .flatMap((/** @type {any} */ b) => b.diagnostics.map((/** @type {any} */ d) => diagnostic({ code: d.code ?? "H012", severity: "error", source: "run", part: b.part, T: inputs[b.input].T, message: `an argument edit did not apply: ${d.message}` })));
+}
+
+/**
  * @param {import("./open.js").Opened} opened @param {PlayOptions} options @param {import("../core/load.js").LoadEnv} env
  * @returns {Promise<Report>}
  */
@@ -134,10 +144,11 @@ export async function play(opened, options, env) {
   if (!cut && !page.status().halted && clocked && sent && page.run.seconds < sent.last) page.run.runUntil(sent.lastStamp);
   if (!cut && clocked && asked?.seconds && page.run.seconds < asked.seconds) page.run.runUntil(/** @type {number} */ (asked.at));
   if (page.status().halted) cut = "halted";
-  report.played = { seconds: clocked ? page.run.seconds : null, of: clocked ? seconds : null, seed, inputs: sent?.entries.length ?? 0, cut };
+  report.played = { seconds: clocked ? page.run.seconds : null, of: clocked ? seconds : null, seed, inputs: sent?.specs.length ?? 0, cut };
   const placeOf = placer(loaded, roots);
   diagnostics.push(...page.run.diagnostics.map((d) => ran(d, "run", placeOf(d))));
   diagnostics.push(...[...page.diagnostics, ...staged].map((d) => ran(d, "page")));
+  if (sent) diagnostics.push(...unapplied(page.run));
   diagnostics.push(...views.diagnostics);
   diagnostics.push(...await heardOutside(options.uncaught));
   report.parts = userParts(composed).map((p) => partState(page.run, p.name));

@@ -34,7 +34,13 @@ played 4 s, seed 0, no inputs: 1 error, 3 views not run
 $ node scripts/wb/wb.js run <workbench>.js --input '<T>:<part>.in.<input>=<json>' --input '<T2>:page.out.<control>=<json>'
 ```
 
-`--input` sends one record, in the seam `wb show` prints, at `<T>` (seconds, or `<n>/<d>`), to an Event input no wire feeds or to a wired page Control. It may be given again; records at one stamp keep the order written. They go into the run's input log as a package test's records do. What cannot be sent (a malformed flag, no such part, input or Control, a value input, an input a wire feeds, a record outside its seam or the Control's range) is exit 2 with a remedy. The last row counts them. A Control with a `to` writes nothing back. `check` takes no `--input`.
+`--input` sends one record, in the seam `wb show` prints, at `<T>` (seconds, or `<n>/<d>`), to an Event input no wire feeds or to a page Control. A design change is sent the same way, its `<value>` the value itself as JSON:
+
+```
+$ node scripts/wb/wb.js run <workbench>.js --input '<T>:<part>.param.<name>=<value>' --input '<T2>:<part>.arg.<address>=<value>'
+```
+
+A param goes into the log as a slider's `param` input; an argument ([kit/API.md](../../kit/API.md), "Targets and Grips") as the `rebuild` a Grip's drag logs, the part built as if the file held the value. A Control with a `to` sets that target as its release does, after its input's record if it has one. No file is written. The flag may be given again; one stamp keeps the order written. All of it goes into the run's input log, so it replays. What cannot be sent (a malformed flag, no such part, input, param, argument or Control, a value input, an input or param a wire feeds, a value of the wrong type or out of range, an argument the page could not write back, an edit the part does not build or start with) is exit 2 with a remedy. The last row counts the flags. `check` takes no `--input`, and a package test has no param or edit.
 
 To show what the run did:
 
@@ -72,7 +78,7 @@ checked <package>: <count> error; no input was sent
 
 A listed file that is a link is read where [the dev server](../serve/README.md) would serve it: its file is in the kit's repository, for a workbench file in it, or else under that file's folder. A link that leaves that, like a file that is not there, is `LOAD could not fetch <package>/<path>` beside `K004`.
 
-Tests: `test/listed-files.test.js` covers what is read; `test/wb.test.js` drives the binary on copies of a step sequencer playing a synth voice (`test/fixture.js`); `test/state.test.js` does the same for what a run did, also on a holder with a `to` family (`test/family-fixture.js`); `test/input.test.js` drives `--input` on a notepad with no clock (`test/input-fixture.js`) and on [the playground](../../examples/gallery/playground); `test/check.test.js` drives `check`, `show` and `help`; `test/preview.test.js` drives `preview` on a panel planted in `examples/survey` (`test/panel-fixture.js`); `prerelease/hang.prerelease.js` covers a package that never returns.
+Tests: `test/listed-files.test.js` covers what is read; `test/wb.test.js` drives the binary on copies of a step sequencer playing a synth voice (`test/fixture.js`); `test/state.test.js` does the same for what a run did, also on a holder with a `to` family (`test/family-fixture.js`); `test/input.test.js` drives `--input` (the binary's side; `kit/wb/test/edits.test.js` params and edits, on `test/kiln-fixture.js`) on a notepad with no clock (`test/input-fixture.js`) and on [the playground](../../examples/gallery/playground); `test/check.test.js` drives `check`, `show` and `help`; `test/preview.test.js` drives `preview` on a panel planted in `examples/survey` (`test/panel-fixture.js`); `prerelease/hang.prerelease.js` covers a package that never returns.
 
 ## Traps
 

@@ -262,7 +262,7 @@ arg.<tag>.<slot>#<n>:<i>.<path>
 - `.<path>` goes into the argument: `.<key>` for an object's key, `[<i>]` for a list's item, as deep as the value goes; empty for a bare argument. The leaf must be a number, string or boolean literal written at the call, or the page cannot write it back (H011).
 - When two Programs of one file make a call at one address, put the Program's name and a slash first: `<part>/<tag>.<slot>#<n>:<i>`.
 
-A Grip's or Control's `to` that is not a param is spelled this way by hand: the kit lists no addresses.
+A Grip's or Control's `to` that is not a param is spelled this way by hand: the kit lists no addresses, apart from what `wb show` prints for each Control with a `to`, and what [`wb run --input`](#playing-a-workbench-wb-run) names from a part's Grips when an address reaches no call.
 
 **Grips.** `grips: { <grip>: { kind, at, to, axis?, center?, unit?, step?, label?, each?, frame? } }`. With `each` (a state list) the lambdas are `(<item>, s, $)` and there is one handle per item; without it, `(s, $)`. `at`, `axis` and `center` are lambdas that give a point `[<x>, <y>]` in the view's frame; **a Grip's `to` is a lambda that gives the target as text** (`"param.<name>"` or `"arg.<address>"`), unlike a Control's `to`, which is the text itself. `axis` is required for `length`, `center` for `rotate` and `scale` (`U018`). The value is always worked from the target's value at the pointer's down, `v0`, and where the pointer went since, `p0` to `p`, in frame units:
 
@@ -529,7 +529,7 @@ ports: {
 - **Handles.** Every builder has read-only `.out.<port>`, `.in.<port>`, `.frame.<frame>` and `.param.<param>` (a param the Program declares), which a workbench file passes to its calls ([workbench/README.md](workbench/README.md)). So no slot or child construct may be named `out`, `in` or `frame` (D031). A param slot named `param` stays callable: `.param("<param>", { value: <value> })` declares one, and `.param.<param>` names it.
 - An output lambda's result, `extent(record)` and `edges(record)` are checked when an example lowers (D027, D030), at your `defineDialect` line.
 - **A picture is not a port.** A port carries data: a list of boxes, outlines, a prescription, a point. The package that shows it draws it in its own view (Views, above).
-- **Data files.** A package file whose name does not end in `.js` is data, never imported. Name each one your Dialect reads, by its path in the package, in `files: { <name>: { kind: "<text | json | csv>", path: "<path>", note: "<what it holds>" } }` (D034). List each in the manifest's `files` (`scripts/pkg/hash.js` does). The loader checks each file is there and decodes as its kind (K017, K018): [package/README.md](package/README.md) ▸ Data files.
+- **Data files.** A package file whose name does not end in `.js` is data, never imported. Name each one your Dialect reads, by its path in the package, in `files: { <name>: { kind: "<text | json | csv>", path: "<path>", note: "<what it holds>" } }` (D034). List each in the manifest's `files` (`node <kit>/scripts/pkg/hash.js <package>` does). The loader checks each file is there and decodes as its kind (K017, K018): [package/README.md](package/README.md) ▸ Data files.
 - **License.** A manifest may declare `"license": "<SPDX expression>"`, and then holds that license's text in a file named `LICENSE` at the package root, listed in `files` (K002, K004). Leaving it out reserves all rights. Which license is its owner's choice, not yours: add one only when asked. [package/README.md](package/README.md) ▸ License.
 - **Putting packages together** is a workbench file's job: read [workbench/README.md](workbench/README.md) when you wire parts, relate frames, rename record fields, stack views or break a cycle. It is one Program file in the kit's own language:
 
@@ -652,6 +652,8 @@ node <kit>/scripts/wb/wb.js help <topic or CODE>
 - `show` prints what there is by the address a workbench file and `--state` and `--tap` take: each part's ports with their seams (`<part>.out.<output>`, `<part>.in.<input>`; a family member `<part>.out.<family>.<member>`), `<part>.param.<param>`, views, Controls and wires with their conversions. To check where things land: each part's `<part>.frame.<frame>` with its dims and extent, the frame each view draws in, every edge (`edge <part>.frame.<frame> → <part2>.frame.<frame2>`, with its scale and offset and where it is from), and for each stacked view its box in the bottom view's frame and its `hits` (`stacked <part>.view.<view>`). For a package folder: its ports, Controls, views, examples and tests.
 - `help <CODE>` says what a diagnostic's code means, and `help workbench` where a workbench file's reference is.
 
+**A package you edit must be hashed again.** Its manifest, `wb-package.json`, lists the hash of every file, and a file changed since is refused (`K006`; a file added, `K005`; one gone, `K004`). After any change to a file of a package, run `node <kit>/scripts/pkg/hash.js <package>`: it rewrites the manifest's `files` from what the folder holds and keeps every other field.
+
 ## Playing a workbench: `wb run`
 
 ```sh
@@ -676,12 +678,17 @@ A diagnostic about a family member names it, `<part>.<side>.<port>.<member>` (`<
 ```sh
 --input '<T>:<part>.in.<input>=<json>'      # to an Event input that no wire feeds
 --input '<T>:page.out.<part>.<control>=<json>'  # to a page Control, as a person plays it (a shared one: page.out.<control>)
+--input '<T>:<part>.param.<name>=<value>'       # a param, as its slider sets it
+--input '<T>:<part>.arg.<address>=<value>'      # one literal argument of a Program's call, as a Grip's drag edits it
 ```
 
-- `<T>` is seconds or `<n>/<d>`; `<json>` is one record in the seam `wb show` prints for that address (an input's fields with a default may be left out; a keyed Control's record has its `key`). Give the flag once per record: they arrive in stamp order, those at one stamp in the order written.
+- `<T>` is seconds or `<n>/<d>`; `<json>` is one record in the seam `wb show` prints for that address (an input's fields with a default may be left out; a keyed Control's record has its `key`). Give the flag once per record, value or edit: they arrive in stamp order, those at one stamp in the order written.
+- `<value>` is the value itself as JSON, not a record: a number, `true` or `false`, a string in double quotes, or an argument's list. Put the whole flag in single quotes. A param is held to its declared type, `min`, `max` and `options`; a param a wire sets is refused.
+- `<address>` is an [Argument address](#targets-and-grips). The argument must be a literal the page could write back (H011 otherwise) and the value one its Grammar takes. The part is built again as if your file held the value, with every earlier edit of that part, so its `init` runs again. This is how to see what a design change does without editing the file.
 - An input a wire feeds takes nothing else: when the wire is from the page (an automatic one too), send to the Control, in the Control's seam; `wb show` prints its name. A value input takes no `--input`.
 - With no `--for`, a `<T>` past 4 s is played to; past a given `--for` it is refused. A workbench with clock `"none"` runs the instant at 0 and one at each `<T>`.
-- A Control with a `to` writes nothing back into your file here.
+- A Control with a `to` sets what it writes, as its release does (`wb show` prints `writes <part>.param.<name>` or `writes <part>.arg.<address>` after it): the param or argument is changed in the run, and your file is not. One that also has an input of its name sends its record there first. One with no input is `page.out.<part>.<control>` too, and its record is `{"value": <value>}` (a keyed one's, with its `key`).
+- A package's tests take records for Event inputs only: no param and no edit.
 - What cannot be sent is exit 2, saying why and what to write instead.
 
 **To see what the run did** (a clean play does not show that anything arrived or was computed), ask for it. The rows come after the parts and before the last row:

@@ -1,6 +1,7 @@
 // checkPackage: every check that needs only the files (no import, no I/O).
 
 import { diag } from "./codes.js";
+import { REHASH } from "./tool.js";
 import { hashText } from "./hash.js";
 import { scanImports } from "./imports.js";
 import { checkManifest, MANIFEST_PATH } from "./manifest.js";
@@ -19,7 +20,7 @@ export async function checkPackage(allFiles, { kitVersion }) {
   // A path with a part starting with "." is never part of a package (an upload may carry .DS_Store and the like).
   const files = Object.fromEntries(Object.entries(allFiles).filter(([p]) => !isDotPath(p)));
   if (!Object.hasOwn(files, MANIFEST_PATH)) {
-    return { manifest: null, diagnostics: [diag("K001", `the package has no ${MANIFEST_PATH}`, `add ${MANIFEST_PATH} (node scripts/pkg/hash.js <dir> rewrites its "files")`)] };
+    return { manifest: null, diagnostics: [diag("K001", `the package has no ${MANIFEST_PATH}`, `add ${MANIFEST_PATH} (${REHASH} rewrites its "files")`)] };
   }
   const manifestText = textOf(files[MANIFEST_PATH]);
   if (manifestText === null) return { manifest: null, diagnostics: [diag("K001", `${MANIFEST_PATH} is not UTF-8 text`, `write ${MANIFEST_PATH} as a JSON object in UTF-8`, MANIFEST_PATH)] };
@@ -29,15 +30,15 @@ export async function checkPackage(allFiles, { kitVersion }) {
     diagnostics.push(diag("K003", `package ${manifest.name} ${manifest.version} was written for kit ${manifest.kit}; this kit is ${kitVersion}, and before 1.0 a kit supports only its own version`, `port the package to kit ${kitVersion} and set "kit": "${kitVersion}", or load it with a kit that is ${manifest.kit}`, MANIFEST_PATH));
   }
   for (const p of Object.keys(manifest.files).sort()) {
-    if (!Object.hasOwn(files, p)) diagnostics.push(diag("K004", `${p} is listed in ${MANIFEST_PATH} but the package does not hold it`, `add the file, or run node scripts/pkg/hash.js <dir> to rewrite "files"`, p));
+    if (!Object.hasOwn(files, p)) diagnostics.push(diag("K004", `${p} is listed in ${MANIFEST_PATH} but the package does not hold it`, `add the file, or run ${REHASH} to rewrite "files"`, p));
     else {
       const h = await hashText(files[p]);
-      if (h !== manifest.files[p]) diagnostics.push(diag("K006", `${p} does not match its hash in ${MANIFEST_PATH} (the file is ${h}, the manifest says ${manifest.files[p]})`, `the file changed after the package was hashed: get a fresh copy of the package, or, as its author, rehash it: node scripts/pkg/hash.js <dir>`, p));
+      if (h !== manifest.files[p]) diagnostics.push(diag("K006", `${p} does not match its hash in ${MANIFEST_PATH} (the file is ${h}, the manifest says ${manifest.files[p]})`, `the file changed after the package was hashed: get a fresh copy of the package, or, as its author, rehash it: ${REHASH}`, p));
     }
   }
   const paths = Object.keys(files).filter((p) => p !== MANIFEST_PATH).sort();
   for (const p of paths) {
-    if (!Object.hasOwn(manifest.files, p)) diagnostics.push(diag("K005", `${p} is in the package but not listed in ${MANIFEST_PATH}`, `run node scripts/pkg/hash.js <dir> to list it, or remove the file`, p));
+    if (!Object.hasOwn(manifest.files, p)) diagnostics.push(diag("K005", `${p} is in the package but not listed in ${MANIFEST_PATH}`, `run ${REHASH} to list it, or remove the file`, p));
   }
   for (const p of paths) {
     if (!isModulePath(p)) continue;

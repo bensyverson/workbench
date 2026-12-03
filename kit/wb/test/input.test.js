@@ -94,7 +94,7 @@ for (const [spec, message, remedy] of /** @type {Array<[string, RegExp, RegExp]>
   ['0:notes.in.pok={"by":1}', /no input "pok".*Did you mean 'poke'\?/, /poke/],
   ['0:notes.in.level={"value":1}', /value input.*Event inputs: say, poke, ratio, flag/, /Event input/],
   ['0:notes.out.said={"value":"a"}', /is an output/, /--tap notes\.out\.said/],
-  ['0:notes.poke={"by":1}', /<part>\.in\.<input> or page\.out\.<control>.*Did you mean 'notes\.in\.poke'\?/, /--input/],
+  ['0:notes.poke={"by":1}', /<part>\.in\.<input>, <part>\.param\.<name>, <part>\.arg\.<address> or page\.out\.<control>.*Did you mean 'notes\.in\.poke'\?/, /--input/],
   ['0:notes.in.say={"value":"a"}', /a wire feeds notes\.in\.say.*page\.out\.notes\.say/, /0:page\.out\.notes\.say=/],
   ['0:page.out.sy={"value":"a"}', /no page Control "sy".*Did you mean 'say'\?/, /say/],
   ['0:page.out.ratio={"key":"a","value":1}', /no page Control "ratio"/, /page\.out\.notes\.ratio/],
@@ -109,10 +109,15 @@ for (const [spec, message, remedy] of /** @type {Array<[string, RegExp, RegExp]>
   });
 }
 
-test("an input fed by another part, and a Control that only writes back, are refused", async () => {
+test("an input fed by another part is refused", async () => {
   await refused(onDuo({ inputs: ['0:lead.in.note={"pitch":1,"level":1}'] }), /a wire feeds lead\.in\.note.*seq\.out\.played/, /./);
   await refused(onDuo({ inputs: ['0:lead.in.depth={"value":1}'] }), /page\.out\.lead\.depth/, /0:page\.out\.lead\.depth=/);
-  await refused(onDuo({ inputs: ['0:page.out.lead.cutoff={"value":100}'] }), /writes straight to param\.cutoff/, /./);
+});
+
+test("a Control that only writes back to a param is played", async () => {
+  const r = await onDuo({ seconds: 0.5, inputs: ['0:page.out.lead.cutoff={"value":100}'] });
+  assert.equal(r.played?.inputs, 1);
+  assert.equal(exitOf(r), 0, format(r));
 });
 
 test("a part with no inputs says so", async () => {

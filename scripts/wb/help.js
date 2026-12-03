@@ -26,6 +26,8 @@ Act (loads the target and plays it; writes no file)
                             also print what the run did: states, and what an output pushed
   wb run <glue>.js --input '<T>:<part>.in.<input>=<json>'
                             send a timed record to an input, or to a Control as page.out.<control>
+  wb run <glue>.js --input '<T>:<part>.param.<name>=<value>'
+                            set a param, or edit an argument as <part>.arg.<address>, to see what a change does
 
 A <target> is a <glue>.js, a <package> folder or <package>/<example file>.
 
@@ -44,10 +46,18 @@ page's own session with no browser: render views are run, custom elements are no
   --input '<T>:<part>.in.<input>=<json>'
   --input '<T>:page.out.<control>=<json>'
                            send one record at <T> (seconds, or <n>/<d>) to an Event input no wire feeds, or to a page
-                           Control that is wired (what a person does with it). The record is in that input's or
-                           Control's seam, as \`wb show\` prints it. May be given again; one stamp keeps the order
-                           written. A Control with a \`to\` writes nothing back here. An <T> past ${PLAY_SECONDS} is played to when
-                           --for is not given; a workbench with clock "none" runs the instants at 0 and at each <T>
+                           Control (what a person does with it). The record is in that input's or Control's seam, as
+                           \`wb show\` prints it. A Control with a \`to\` also sets what it writes (or only that, with no
+                           input of its own), as its release does; your file is not changed
+  --input '<T>:<part>.param.<name>=<value>'
+                           set a param at <T>, as its slider does: <value> is the value itself, as JSON. A param a
+                           wire sets is refused
+  --input '<T>:<part>.arg.<tag>.<slot>#<n>:<i>.<path>=<value>'
+                           edit one literal argument at <T>, as a Grip's drag does: the part is built again as if the
+                           file held <value>, so its init runs again (kit/API.md, "Targets and Grips", has the address)
+                           --input may be given again; one stamp keeps the order written. An <T> past ${PLAY_SECONDS} is
+                           played to when --for is not given; a workbench with clock "none" runs the instants at 0 and
+                           at each <T>
   --state[=<part>]         every part's state, or one's: a row per field, as <part>.<field> (the path a package test
                            reads), then the part's text view. May be given again
   --tap <part>.out.<output>
@@ -122,7 +132,7 @@ For a <glue>.js or an example, rows:
     param   <part>.param.<param>    <value> (<min> to <max>)
     frame   <part>.frame.<frame>    <n>-D, [<min>] to [<max>] | no extent
     view    <part>.view.<view>      render | panel | custom element, draws in <part>.frame.<frame>
-  control   page.out.<control>      <kind>, <part>'s <control>
+  control   page.out.<control>      <kind>, <part>'s <control>[, writes <part>.param.<param> | <part>.arg.<address>]
   wire      <part>.out.<output> → <part2>.in.<input>  and its conversions
   edge      <part>.frame.<frame> → <part2>.frame.<frame2> { scale, offset }, from a Dialect's edges or .edge
   stacked   <part>.view.<view>      the box: its frame and extent | over <view>, at [<min>] to [<max>] of the box; hits
