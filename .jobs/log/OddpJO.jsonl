@@ -4592,3 +4592,6 @@
 {"v":1,"rep":"OddpJO","seq":4592,"ts":1796265636604,"actor":"claude","type":"labeled","task":"jol6eF","data":{"names":["reviewed"],"existing":[]}}
 {"v":1,"rep":"OddpJO","seq":4593,"ts":1796265636605,"actor":"claude","type":"labeled","task":"I60Amu","data":{"names":["reviewed"],"existing":[]}}
 {"v":1,"rep":"OddpJO","seq":4594,"ts":1796265636606,"actor":"claude","type":"labeled","task":"YkqcEG","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":4595,"ts":1796265719062,"actor":"s36-wbinput","type":"noted","task":"vHHRP9","data":{"text":"Built on branch worktree-agent-abe99d0288beda3d1, uncommitted: wb run --input (kit/wb/inputs.js), repeated --state reads every part (OOdtKV), build.js contentTypeOf in layout.js. npm test 5722 pass / 0 fail, typecheck clean. check takes no --input. Unverified: that every publisher accepts a declared contentType; claude-artifacts publish_files has no such field."}}
+{"v":1,"rep":"OddpJO","seq":4596,"ts":1796265719120,"actor":"s36-wbinput","type":"released","task":"vHHRP9","data":{"was_claimed_by":"s36-wbinput","was_expires_at":1796272319}}
+{"v":1,"rep":"OddpJO","seq":4597,"ts":1796265719168,"actor":"s36-wbinput","type":"released","task":"FrA20O","data":{"was_claimed_by":"s36-wbinput","was_expires_at":1796272751}}
