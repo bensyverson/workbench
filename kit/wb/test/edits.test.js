@@ -158,12 +158,51 @@ test("a remedy never writes out a flag a shell or the run cannot take", async ()
   assert.doesNotMatch(bare, /"value":null/);
 });
 
-test("an argument edit the part does not start with is refused, and one that fails only as it applies is listed", async () => {
+test("an argument edit is judged under the params in force at its stamp", async () => {
   const hot = GLUE.replace('value: 2, min: 1', "value: 5, min: 1");
   await refused(fire({ inputs: ["0:k.arg.k.stage#0:0.deg=1200"] }, { glue: hot }), /does not start/, /./);
-  const r = await fire({ inputs: ["1/4:k.param.ramp=6", "1/2:k.arg.k.stage#0:0.deg=1200"] });
-  assert.match(format(r), /too hot to ramp so fast/);
-  assert.equal(exitOf(r), 1);
+  const cooled = await fire({ state: true, inputs: ["1/4:k.param.ramp=2", "1/2:k.arg.k.stage#0:0.deg=1200"] }, { glue: hot });
+  assert.deepEqual([stateOf(cooled).total, exitOf(cooled)], [1400, 0], format(cooled));
+  await refused(fire({ inputs: ["1/4:k.param.ramp=6", "1/2:k.arg.k.stage#0:0.deg=1200"] }), /does not start/, /./);
+  // the stamps, not the order of the flags, say what came before
+  await refused(fire({ inputs: ["1/2:k.arg.k.stage#0:0.deg=1200", "1/4:k.param.ramp=6"] }), /does not start/, /./);
+});
+
+test("a param is judged under the declaration in force at its stamp", async () => {
+  const wider = await fire({ state: true, inputs: ["1/4:k.arg.k.param#0:1.max=20", "1/2:k.param.ramp=15"] });
+  assert.deepEqual([stateOf(wider).ramp, exitOf(wider)], [15, 0], format(wider));
+  const narrower = "1/4:k.arg.k.param#0:1.max=3";
+  const remedy = await refused(fire({ inputs: [narrower, "1/2:k.param.ramp=6"] }), /inside 1\.\.3, not 6/, /from 1 to 3.*1\/2:k\.param\.ramp=3/);
+  assert.equal(exitOf(await fire({ inputs: [narrower, flagIn(remedy)] })), 0, remedy);
+  await refused(fire({ inputs: [narrower, '1/2:page.out.k.rate={"value":6}'] }), /inside 1\.\.3, not 6/, /./);
+  // before the edit, the declaration is the file's own
+  await refused(fire({ inputs: ["1/8:k.param.ramp=15", "1/4:k.arg.k.param#0:1.max=20"] }), /inside 1\.\.8, not 15/, /./);
+});
+
+test("an address an earlier argument edit makes can be edited, and one it removes cannot", async () => {
+  const glue = GLUE.replace(".stage({ deg: 200 })", ".stage({ deg: 200 }).curve([1, 2])");
+  const longer = ["1/4:k.arg.k.curve#0:0=[1,2,3]", "1/2:k.arg.k.curve#0:0[2]=9"];
+  const r = await fire({ state: true, inputs: longer }, { glue });
+  assert.deepEqual([stateOf(r).total, exitOf(r)], [312, 0], format(r));
+  await refused(fire({ inputs: ["1/4:k.arg.k.curve#0:0=[7]", "1/2:k.arg.k.curve#0:0[1]=9"] }, { glue }), /no call of part k's Program is at arg\.k\.curve#0:0\[1\]/, /./);
+  // the whole list written again replaces what was written inside it
+  assert.equal(stateOf(await fire({ state: true, inputs: [...longer, "3/4:k.arg.k.curve#0:0=[7]"] }, { glue })).total, 307);
+  await refused(fire({ inputs: ["1/4:k.arg.k.curve#0:0=[1,2,3]", '1/2:k.arg.k.curve#0:0[2]="x"'] }, { glue }), /./, /./);
+});
+
+test("a param a wire has set by then is what an argument edit is judged under", async () => {
+  const glue = `import { workbench } from "kit/workbench";
+import { kiln } from "kiln";
+
+export default () => {
+  const k = kiln("k").param("ramp", { value: 2, min: 1, max: 8 }).stage({ deg: 3 });
+  const j = kiln("j").stage({ deg: 6 });
+  return workbench("firing").part(k).part(j).wire(j.out.hot, k.param.ramp).show(k);
+};
+`;
+  await refused(fire({ inputs: ["1/2:k.arg.k.stage#0:0.deg=1200"] }, { glue }), /does not start/, /./);
+  const cooled = await fire({ state: "k", inputs: ["1/4:j.arg.j.stage#0:0.deg=3", "1/2:k.arg.k.stage#0:0.deg=1200"] }, { glue });
+  assert.deepEqual([stateOf(cooled).total, exitOf(cooled)], [1200, 0], format(cooled));
 });
 
 test("an argument the page cannot write is refused, by address and by its Control", async () => {
@@ -185,4 +224,20 @@ test("show gives the address of a Control with `to`, and what it writes", async 
   assert.match(text, /^control +page\.out\.k\.rate +number, k's rate, writes k\.param\.ramp$/m);
   assert.match(text, /^control +page\.out\.k\.ramp +number, k's ramp, writes k\.param\.ramp$/m);
   assert.match(text, /^control +page\.out\.k\.first +number, k's first, writes k\.arg\.k\.stage#0:0\.deg$/m);
+});
+
+const DIALS = `    dial: { kind: "number", min: 0, max: 1300, value: 100, each: (record) => record.stage.map((_, i) => ({ key: "s" + i, to: "arg.k.stage#" + i + ":0.deg" })) },
+    mark: { kind: "number", min: 0, max: 1, value: 0, each: () => [{ key: "a" }, { key: "b" }] },
+`;
+
+test("show gives each key of a keyed Control, and what the key's release writes", async () => {
+  const text = formatShow(await show(await kiln({ controls: DIALS }), ENV));
+  assert.match(text, /^control +page\.out\.k\.dial +number, k's dial, keyed\n +key +"s0" +writes k\.arg\.k\.stage#0:0\.deg\n +key +"s1" +writes k\.arg\.k\.stage#1:0\.deg$/m);
+  assert.equal(stateOf(await fire({ state: true, inputs: ['0:page.out.k.dial={"key":"s1","value":5}'] }, { controls: DIALS })).total, 105);
+});
+
+test("a whole object argument refused says which field to write, and the flag it writes out is taken", async () => {
+  const remedy = await refused(fire({ inputs: ['1/4:k.arg.k.stage#0:0={"deg":5}'] }), /stage#0:0/, /one field.*k\.arg\.k\.stage#0:0\.deg/);
+  assert.equal(flagIn(remedy), "1/4:k.arg.k.stage#0:0.deg=5");
+  assert.equal(stateOf(await fire({ state: true, inputs: [flagIn(remedy)] })).total, 205);
 });

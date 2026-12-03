@@ -50,10 +50,7 @@ test("G102: a Node built-in", async () => {
 });
 
 test("G110: no text Control", async () => {
-  const { codes } = await run({
-    [ui]: [['  controls: { word: { kind: "text", label: "Word", max: 24, value: "hand", to: "arg.sans.word:0" } },\n', ""]],
-    "workbench.js": [["    .wire(page.out.word, sans.in.word)\n", ""]],
-  });
+  const { codes } = await run({ [ui]: [['  controls: { word: { kind: "text", label: "Word", max: 24, value: "hand", to: "arg.sans.word:0" } },\n', ""]] });
   assert.ok(codes.includes("G110"));
 });
 

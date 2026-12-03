@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { workbench, page } from "kit/workbench";
+import { workbench } from "kit/workbench";
 import { wordlay } from "wordlay";
 
 // The reference solution of task G: one pass over the UTF-16 code units, a character at a time (a surrogate pair is one
@@ -45,7 +45,6 @@ export default () => {
       return { total: end, words: words };
     });
   return workbench("layout").part(doc)
-    .wire(page.out.text, doc.in.text)
     .clock("none")
     .show({ dir: "row", items: [
       { share: 1, cell: "controls" },

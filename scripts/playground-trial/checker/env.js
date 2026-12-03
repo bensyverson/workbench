@@ -19,6 +19,16 @@ export const ENV = {
 export const FRAME_MS = 1000 / 60;
 
 /**
+ * The page's text Control a task names, however the leg wired it: the shared one of that name (a written wire), else a
+ * part's own, `<part>.<name>` (no wire: the page plays it by itself).
+ * @param {any[]} list  the page's Controls @param {string} name
+ */
+export const textControl = (list, name) => {
+  const texts = list.filter((c) => c.kind === "text");
+  return texts.find((c) => c.name === name) ?? texts.find((c) => c.control === name);
+};
+
+/**
  * A host session on what kit/core's loader made, with its frames under the caller's control, started and unlocked.
  * @param {any} loaded  load.js's Loaded, built
  * @returns {{ session: any, frames: (n: number) => void }}

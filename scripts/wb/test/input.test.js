@@ -48,6 +48,7 @@ describe("wb run --input", { concurrency: true }, () => {
     const bare = await wb(["run", "desk.js", "--input"], dir);
     assert.equal(bare.status, 2);
     assert.match(bare.stderr, /--input takes '<T>:/);
+    for (const form of [/\.in\.<input>/, /\.param\.<name>/, /\.arg\.<address>/, /page\.out\.<control>/]) assert.match(bare.stderr, form);
     const checked = await wb(["check", "desk.js", "--input", "0:notes.in.poke={}"], dir);
     assert.equal(checked.status, 2);
     assert.match(checked.stderr, /check has no flag --input/);

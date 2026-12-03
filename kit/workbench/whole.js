@@ -7,7 +7,7 @@ import { paramLoops, rateOf } from "./param-wires.js";
 import { clockOf } from "../define/runtime.js";
 import { queueProblems } from "./queues.js";
 import { CLOCKS } from "./clock.js";
-import { PAGE, pageRuntimeFor } from "./page.js";
+import { PAGE, pageRuntimeFor, sharesName } from "./page.js";
 import { partSide, sideOfEnd } from "./parts.js";
 import { zeroOf } from "../seam/index.js";
 
@@ -104,7 +104,7 @@ function queues(parts, wires, controls, report) {
         ? `carries over what a step cannot take: the step takes the first ${pr.max} in order and the rest wait for the next, each with its own $T (a ${controls[w.from.name]?.kind} Control's records are never dropped), counted in the run's stats().carried`
         : `folds: ${pr.max === 1 ? "a step takes only the latest of what is waiting" : `a step takes the first ${pr.max - 1} in order, then the latest`} (the Control's state now), counted in the run's stats().overflow`;
       const tip = delta ? `if latency matters, ${pr.fix}; nothing is lost either way` : `if every change matters, ${pr.fix}; if only the latest state matters, ignore this`;
-      const own = w.auto ? `. No call writes this wire; to give it options, write it: .wire(page.out[${JSON.stringify(w.from.name)}], ${w.to.text}, { overflow: "<keepLast | keepFirst>" })` : "";
+      const own = w.auto && !sharesName(controls, w.to.part.name, controls[w.from.name].control) ? `. No call writes this wire; to give it options, write it: .wire(page.out[${JSON.stringify(w.from.name)}], ${w.to.text}, { overflow: "<keepLast | keepFirst>" })` : "";
       report.warn(w.at, "S116", `${pr.message}; a page wire past its size ${how}`, `${tip}${own}`, sides);
       continue;
     }

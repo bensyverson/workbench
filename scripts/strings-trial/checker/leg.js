@@ -56,7 +56,7 @@ export async function checkLeg(dir, task, options = {}) {
   out.push(...diagnostics);
   if (!loaded?.composed) return finish();
   const probe = openRun(loaded, task);
-  if (probe.problem) { out.push(t("ST130", probe.problem, `declare a text Control named ${spec.control} and wire it from the page, as the scaffold does`, "workbench.js")); return finish(); }
+  if (probe.problem) { out.push(t("ST130", probe.problem, `declare a text Control named ${spec.control} in the package's UI, as the scaffold does: the page plays it with no wire`, "workbench.js")); return finish(); }
   const stopped = probe.stopped();
   if (stopped) { out.push(t("ST151", `the part stopped as it started: ${stopped.code} ${stopped.message}`, "its first run, on the starting text, must complete: a loop that never ends, or a recursion past the call budget, traps (N015)")); return finish(); }
   const have = probe.read();

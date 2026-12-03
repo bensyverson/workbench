@@ -1,4 +1,4 @@
-import { workbench, page } from "kit/workbench";
+import { workbench } from "kit/workbench";
 import { bench } from "bench";
 
 // The reference glue: a Sonnar on a docked page, the section and the performance chart as tabs beside the Controls.
@@ -17,7 +17,6 @@ export default ($) => {
     .surface({ radius: -152.64, thickness: 0, glass: "air", semi: 17 })
     .stop({ index: 6 });
   return workbench("lensbench").part(lens)
-    .wire(page.out.aperture, lens.in.aperture)
     .show({ dir: "row", items: [
       { share: 3, cell: { tabs: [lens.view.section, lens.view.performance] } },
       { share: 1, cell: "controls" },

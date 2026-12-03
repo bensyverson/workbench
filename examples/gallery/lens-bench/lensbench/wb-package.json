@@ -34,7 +34,8 @@
     "examples/achromat.js",
     "examples/triplet.js",
     "examples/sonnar.js",
-    "examples/double-gauss.js"
+    "examples/double-gauss.js",
+    "examples/close-up.js"
   ],
   "refusals": [
     {
@@ -68,12 +69,31 @@
           "within": 0.1
         }
       ]
+    },
+    {
+      "name": "camera-focused-close-and-asked-too-wide",
+      "example": "examples/close-up.js",
+      "inputs": [],
+      "expect": [
+        {
+          "at": 0,
+          "output": "camera",
+          "value": {
+            "focal": 99.913,
+            "aperture": 1.596,
+            "focus": 1000,
+            "sensor": 36.003
+          },
+          "within": 0.01
+        }
+      ]
     }
   ],
   "files": {
     "aberr.view.js": "sha256-hakrlyzvRkO7xWnqQYKsGla2DEzZp+AFubrU0/oT08Y=",
     "actions.js": "sha256-VF1G01joMFLo5+iRIb2WR0UFoyy59Dj71xmyWUKxXzQ=",
     "examples/achromat.js": "sha256-2u3JQhD1Yt16qnx2AxoiRKGgRRe/2fZwLwWxSTP3Qpg=",
+    "examples/close-up.js": "sha256-9/3cTczcP3i1Doj+qL4NDKEQznGNB8jr7FID013M3rA=",
     "examples/double-gauss.js": "sha256-DlRlXp2ritocs/eb/OC+yOzgcPKQdy7yqEKEZ4vhZD0=",
     "examples/singlet.js": "sha256-KH4cDUDZ8kKllItAZ6NomCv82F4/uB3C9+vAda0s5yY=",
     "examples/sonnar.js": "sha256-45h1Jo/l3GX/WMpY0GzzLMH3sp08tFtH4tNeu5R/C4I=",

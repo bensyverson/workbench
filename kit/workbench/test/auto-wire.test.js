@@ -478,16 +478,47 @@ test("S119's fix keeps the options of a wire it asks to rewrite, and the rewrite
   assert.deepEqual(errors(check(bench(a, b).wire(page.out.text, a.in.text).wire(page.out["b.text"], b.in.other, options))), []);
 });
 
-test("S116's way to give an automatic wire options keeps the part's share of the name", { skip: "to file (rev-autowire, review of 97b349ef): writing the own wire S116 shows turns k.in.extra from the shared Control into the part's own" }, () => {
-  const a = pane("pane", { controls: { zoom: { kind: "number", min: 0, max: 1, value: 0, perFrame: 8 } }, events: { zoom: 2, text: 1, wrap: 1, other: 8 }, clock: () => ({ frame: true }) });
+/** A mixer whose zoom Control the page steps past what its input takes, so that input's page wire is warned of (S116). */
+function narrow() {
   const t = tiny("twozoom", { state: { got: list("f64", 100) }, inputs: false, ports: { in: { zoom: { seam: NUMBER }, extra: { seam: NUMBER } } } }, { clock: () => ({ frame: true }), init: () => ({ got: [] }), events: { in: { zoom: 2, extra: 8 } }, step: (s) => s });
   defineUI(t.grammar, { controls: { zoom: { kind: "number", min: 0, max: 1, value: 0, perFrame: 8 } } });
-  const k = t.grammar("k");
+  return t.grammar;
+}
+const queued = (w) => of(check(w), "S116").find((d) => d.message.includes("k.in.zoom"));
+
+test("S116 offers no written own wire where naming a part's own would take that part's share of the name", () => {
+  const k = narrow()("k");
   const base = () => workbench("bench").part(k).wire(page.out.zoom, k.in.extra).show("controls");
-  const own = of(check(base()), "S116").find((d) => /k\.in\.zoom/.test(d.tip));
-  const [, spelled] = /\.wire\(page\.out(\[[^\]]+\]|\.\w+), k\.in\.zoom, \{ overflow/.exec(own.tip);
-  const control = spelled.startsWith("[") ? JSON.parse(spelled.slice(1, -1)) : spelled.slice(1);
-  assert.equal(from(built(base().wire(page.out[control], k.in.zoom, { overflow: "keepLast" })), "k.in.extra"), "page.out.zoom");
+  assert.equal(from(built(base()), "k.in.extra"), "page.out.zoom");
+  assert.doesNotMatch(queued(base()).tip, /write it/);
+});
+
+test("S116 still shows how to write an automatic wire where the part shares nothing of the name, and that wire builds", () => {
+  const k = narrow()("k");
+  const base = () => workbench("bench").part(k).show("controls");
+  assert.match(queued(base()).tip, /write it: \.wire\(page\.out\["k\.zoom"\], k\.in\.zoom, \{ overflow/);
+  assert.deepEqual(errors(check(base().wire(page.out["k.zoom"], k.in.zoom, { overflow: "keepLast" }))), []);
+});
+
+test("the wire S111 no longer offers is one that would move the sharing part's own wire", () => {
+  const k = keyed()("k"), r = numbers()("r");
+  assert.equal(from(built(bench(k, r).wire(page.out.zoom, k.in.extra).wire(page.out["k.zoom"], r.in.num)), "k.in.extra"), "page.out.k.zoom");
+});
+
+/** A part with a number input and no UI. */
+const numbers = () => tiny("numbers", { state: { n: "f64" }, inputs: false, ports: { in: { num: { seam: NUMBER } } } }, { clock: () => ({ demand: true }), init: () => ({ n: 0 }), events: { in: { num: 8 } }, step: (s) => s }).grammar;
+
+test("S111 names no part's own Control whose naming would take that part's share of the name", () => {
+  const k = keyed()("k"), r = numbers()("r");
+  const [d] = of(errors(check(bench(k, r).wire(page.out.zoom, k.in.extra).wire(page.out["r.zoom"], r.in.num))), "S111");
+  assert.doesNotMatch(d.tip, /k\.zoom/);
+  assert.match(d.tip, /page\.out\.zoom/);
+});
+
+test("S111 names a part's own Control where the part shares nothing of the name", () => {
+  const k = keyed()("k"), r = numbers()("r");
+  const [d] = of(errors(check(bench(k, r).wire(page.out["r.zoom"], r.in.num))), "S111");
+  assert.match(d.tip, /page\.out\["k\.zoom"\]/);
 });
 
 // ---- what a view may reach after .hide ----

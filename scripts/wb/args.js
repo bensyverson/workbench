@@ -33,7 +33,7 @@ const VALUES = Object.freeze({
 });
 
 /** The flags whose value is text that kit/wb judges, and what each takes. */
-const TEXTS = Object.freeze({ "--tap": "<part>.out.<output>", "--at": "an instant, <T>", "--input": "'<T>:<part>.in.<input>=<json>' or '<T>:page.out.<control>=<json>'" });
+const TEXTS = Object.freeze({ "--tap": "<part>.out.<output>", "--at": "an instant, <T>", "--input": "'<T>:<part>.in.<input>=<json>', '<T>:<part>.param.<name>=<value>', '<T>:<part>.arg.<address>=<value>' or '<T>:page.out.<control>=<json>'" });
 
 /** The flags of preview whose value is text. */
 const PREVIEW_TEXTS = Object.freeze({ "--state": "a preview state's name, <name>", "--png": "a file, <file>.png", "--size": "<width>x<height> in whole pixels from 1 to 4000" });

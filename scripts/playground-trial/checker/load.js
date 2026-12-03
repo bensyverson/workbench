@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readPackageDir, PackageDirError } from "../../pkg/dir.js";
 import { loadWorkbench } from "../../../kit/core/load.js";
-import { ENV, drivenSession } from "./env.js";
+import { ENV, drivenSession, textControl } from "./env.js";
 import { CONTROLS, OUTPUTS } from "./spec.js";
 
 /** @typedef {{ code: string, severity: "error" | "warning", message: string, fix: string, file: string, line: number }} Diagnostic */
@@ -63,13 +63,13 @@ export function openPlay(loaded) {
   let part = "";
   let problem = null;
   for (const [key, name] of Object.entries(CONTROLS)) {
-    const c = list.find((x) => x.name === name && x.kind === "text");
+    const c = textControl(list, name);
     if (!c) { problem ??= `the page has no text Control named ${name}${list.some((x) => x.name === name) ? ` (there is one, of kind ${list.find((x) => x.name === name).kind})` : `; its Controls are ${list.map((x) => `${x.name} (${x.kind})`).join(", ") || "none"}`}`; continue; }
     controls[key] = c;
     part = c.part ?? part;
   }
   const send = (/** @type {string} */ control, /** @type {string} */ text) => {
-    const refused = session.control(control, { value: text });
+    const refused = session.control(controls[control]?.name ?? control, { value: text });
     frames(3);
     return refused;
   };

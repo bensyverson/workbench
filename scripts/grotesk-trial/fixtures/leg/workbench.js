@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { workbench, page } from "kit/workbench";
+import { workbench } from "kit/workbench";
 import { grotesk } from "grotesk";
 
 // A small grotesque: seven glyphs from stems, bowls and one arch, set by the face's proportions.
@@ -15,7 +15,6 @@ export default () => {
     .glyph("b").stem({ x: 70, height: "cap" }).bowl({ x: 70, width: 440, height: "x" })
     .glyph("d").bowl({ x: 70, width: 440, height: "x" }).stem({ x: 510, edge: "right", height: "cap" });
   return workbench("grotesk-sans").part(sans)
-    .wire(page.out.word, sans.in.word)
     .show({ dir: "column", items: [
       { share: 3, cell: sans.view.specimen },
       { share: 2, cell: { tabs: [sans.view.word, "controls"] } },

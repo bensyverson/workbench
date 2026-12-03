@@ -110,3 +110,12 @@ test("the reference leg's pathological inputs finish inside the budget", async (
   const r = await checkLeg(await legWith(), { phases: ["static", "load", "pathological"] });
   assert.deepEqual(r.diagnostics.filter((d) => d.severity === "error"), []);
 });
+
+test("a leg that shares the two Controls by written wires passes too", async () => {
+  const dir = await legWith([
+    { file: "workbench.js", from: 'import { workbench } from "kit/workbench";', to: 'import { workbench, page } from "kit/workbench";' },
+    { file: "workbench.js", from: '.clock("none")', to: '.wire(page.out.source, playground.in.source)\n    .wire(page.out.grammar, playground.in.grammar)\n    .clock("none")' },
+  ]);
+  const codes = codesOf(await checkLeg(dir));
+  assert.ok(!codes.includes("T120"), codes.join(", "));
+});

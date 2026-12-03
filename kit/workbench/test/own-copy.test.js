@@ -113,8 +113,10 @@ test("S111 for a part's copy of a Control the part does not declare names the pa
   const [d] = of(check(base().wire(page.out.text, a.in.text).wire(page.out.text, b.in.text).wire(page.out["c.text"], c.in.line)), "S111");
   assert.match(d.message, /part 'c' \(printer\) declares no Control 'text'/);
   assert.match(d.message, /Its Controls: none/);
-  assert.match(d.tip, /page\.out\["a\.text"\]/);
   assert.match(d.tip, /page\.out\.text/);
+  assert.doesNotMatch(d.tip, /page\.out\["a\.text"\]/, "naming a's own would take a's share of the name");
+  const [alone] = of(check(base().wire(page.out["c.text"], c.in.line)), "S111");
+  assert.match(alone.tip, /page\.out\["a\.text"\]/);
 });
 
 test("S111 for a part-local Control named as a producer says it plays no input", () => {

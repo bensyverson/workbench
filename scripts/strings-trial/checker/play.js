@@ -1,7 +1,7 @@
 // A play session on a loaded leg: the page's session (kit/page/host's own), the task's text Control and its value
 // outputs. Shared pieces (the Node side of the page, loading a leg folder) come from scripts/playground-trial/checker.
 
-import { drivenSession } from "../../playground-trial/checker/env.js";
+import { drivenSession, textControl } from "../../playground-trial/checker/env.js";
 import { TASKS } from "./spec.js";
 
 /**
@@ -14,12 +14,12 @@ export function openRun(loaded, task) {
   frames(3);
   /** @type {any[]} */
   const list = session.page.controls();
-  const control = list.find((c) => c.name === spec.control && c.kind === "text");
+  const control = textControl(list, spec.control);
   const problem = control ? null : `the page has no text Control named ${spec.control}${list.some((c) => c.name === spec.control) ? ` (there is one, of kind ${list.find((c) => c.name === spec.control).kind})` : `; its Controls are ${list.map((c) => `${c.name} (${c.kind})`).join(", ") || "none"}`}`;
   const part = control?.part ?? "";
   return {
     problem, part, session,
-    send: (text) => { session.control(spec.control, { value: text }); frames(3); },
+    send: (text) => { session.control(control?.name ?? spec.control, { value: text }); frames(3); },
     read: () => {
       /** @type {Record<string, any>} */
       const out = {};

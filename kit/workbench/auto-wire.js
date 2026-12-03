@@ -6,7 +6,7 @@
 import { isStray } from "../define/held.js";
 import { keyCodesOf } from "../define/ui/controls.js";
 import { coverage, inputName, portName } from "./members.js";
-import { PAGE, isScoped, scopedName } from "./page.js";
+import { PAGE, isScoped, scopedName, sharesName } from "./page.js";
 import { handleForm, controlForm, formText, partSide } from "./parts.js";
 import { atCall, atPart } from "./report.js";
 
@@ -164,8 +164,7 @@ function keyFixes(pair, auto, controls) {
     fixes.push(`share them, with these in place of any .hide or wire already on those inputs: ${sharing.map((p) => `.wire(page.out.${name}, ${p.part}.in.${p.input})`).join("")}`);
   }
   fixes.push(`hide one: ${loose.map(([, c]) => `.hide(${into(c)})`).join(" or ")}`);
-  // naming a part's own by its page name would turn that part's share of the name into it, so no such fix is offered then
-  const captures = loose.some(([, c]) => c.control !== undefined && controls[c.control]?.parts.some((p) => p.part === c.parts[0].part));
+  const captures = loose.some(([, c]) => c.control !== undefined && sharesName(controls, c.parts[0].part, c.control));
   if (!captures) {
     fixes.push(`or write ${loose.length === 1 ? "its" : "each one's"} own wire, ${loose.map(([n, c]) => `.wire(page.out[${JSON.stringify(n)}], ${into(c)})`).join("")}, which accepts that the part handed to .part first takes the key (S121)`);
   }

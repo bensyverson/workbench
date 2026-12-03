@@ -13,7 +13,7 @@ import { failure } from "./format.js";
 
 /** @typedef {{ address: string, side: "out" | "in", seam: string, note?: string, required?: boolean }} PortShown */
 /** @typedef {{ name: string, package: string, version: string, ports: PortShown[], params: Array<{ address: string, value: unknown, min?: number, max?: number, options?: unknown[] }>, frames: import("./placed.js").FrameShown[], views: Array<{ address: string, kind: import("./views.js").ViewKind, frame?: string }> }} PartShown */
-/** @typedef {{ part: string, name: string, kind: string, address: string | null, to?: string }} ControlShown  `address` null: nothing is wired from it; `to`: the address its release writes */
+/** @typedef {{ part: string, name: string, kind: string, address: string | null, to?: string, keys?: Array<{ key: string, to?: string }> }} ControlShown  `address` null: nothing is wired from it; `to`: the address its release writes; `keys`: a keyed one's instances for the part's record */
 /**
  * @typedef {object} Shown
  * @property {string} target
@@ -52,6 +52,17 @@ export function portsOf(loaded, part) {
   });
 }
 
+/**
+ * A keyed Control's instances for the part's record, each with the address its release writes. None when the UI cannot
+ * be read against the record, which the load reports.
+ * @param {any} ui @param {any} part @param {string} name @returns {Array<{ key: string, to?: string }>}
+ */
+function keysOf(ui, part, name) {
+  try {
+    return (ui.compile(part.record).instances[name] ?? []).map((/** @type {any} */ i) => ({ key: i.key, ...(typeof i.to === "string" ? { to: `${part.name}.${i.to}` } : {}) }));
+  } catch { return []; }
+}
+
 /** @param {any} loaded @returns {Pick<Shown, "parts" | "controls" | "edges" | "stacks">} */
 function partsOf(loaded) {
   const placed = placedOf(loaded);
@@ -67,7 +78,7 @@ function partsOf(loaded) {
       // one with `to` and no input is on the page with no wire
       const wired = Object.hasOwn(page, `${p.name}.${name}`) || decl.local ? `${p.name}.${name}` : shared ? name : undefined;
       const to = decl.decl?.to;
-      controls.push({ part: p.name, name, kind: decl.kind, address: wired === undefined ? null : `page.out.${wired}`, ...(typeof to === "string" ? { to: `${p.name}.${to}` } : {}) });
+      controls.push({ part: p.name, name, kind: decl.kind, address: wired === undefined ? null : `page.out.${wired}`, ...(typeof to === "string" ? { to: `${p.name}.${to}` } : {}), ...(decl.keyed ? { keys: keysOf(pkg.ui, p, name) } : {}) });
     }
     return {
       name: p.name, package: p.dialect, version: pkg.version,
@@ -133,7 +144,10 @@ export function formatShow(s) {
     add("tool", t.name, `${t.name} ${t.version}: reads ${t.reads.join(", ") || "nothing"}; acts ${t.acts.join(", ") || "none"}`);
     for (const v of t.views) add("  view", v, "panel");
   }
-  for (const c of s.controls) add("control", c.address ?? `(${c.part} declares ${c.name})`, c.address === null ? `${c.kind}, nothing is wired from it` : `${c.kind}, ${c.part}'s ${c.name}${c.to ? `, writes ${c.to}` : ""}`);
+  for (const c of s.controls) {
+    add("control", c.address ?? `(${c.part} declares ${c.name})`, c.address === null ? `${c.kind}, nothing is wired from it` : `${c.kind}, ${c.part}'s ${c.name}${c.to ? `, writes ${c.to}` : ""}${c.keys ? ", keyed" : ""}`);
+    for (const k of c.keys ?? []) add("  key", JSON.stringify(k.key), k.to ? `writes ${k.to}` : "");
+  }
   const width = Math.max(0, ...rows.filter((r) => r[0].startsWith(" ")).map((r) => r[1].length));
   const stackWidth = Math.max(0, ...s.stacks.map((x) => x.view.length));
   return [

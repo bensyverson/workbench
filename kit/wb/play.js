@@ -93,7 +93,7 @@ export async function play(opened, options, env) {
   if (!composed) return report;
   const missing = withoutRuntime(loaded);
   if (missing.length) return { ...report, unrunnable: missing };
-  const sent = judgeInputs(options.inputs ?? [], loaded, seed);
+  const sent = await judgeInputs(options.inputs ?? [], loaded, seed, env, expired);
   const asked = asking(options, composed, loaded.runtimes);
   const clocked = takesFrames(composed.clock);
   if (!clocked && asked?.seconds && !sent) throw new BadRequest(`the clock is "none", so the instant at 0 is the only one, and --at ${asked.at} is not it`, "leave --at out, or give --at 0");

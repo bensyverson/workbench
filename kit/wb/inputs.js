@@ -7,10 +7,11 @@ import { RunError } from "../run/index.js";
 import { stampOf } from "../package/index.js";
 import { isPagePart, PAGE, scopedName } from "../workbench/page.js";
 import { didYouMean } from "../lower/codes.js";
-import { parseQ } from "../define/rational.js";
+import { parseQ, q, add, cmp } from "../define/rational.js";
+import { toQ } from "../run/seconds.js";
 import { portsOf } from "./show.js";
 import { isValue } from "./read.js";
-import { bad, list, direct, quoted, paramItem, argItem, entriesOf } from "./edits.js";
+import { bad, list, direct, quoted, paramItem, argItem, applier, refusalOf } from "./edits.js";
 
 const FORM = "<T>:<part>.in.<input>=<json>, <T>:<part>.param.<name>=<value>, <T>:<part>.arg.<address>=<value> or <T>:page.out.<control>=<json>";
 const ADDRESSES = "<part>.in.<input>, <part>.param.<name>, <part>.arg.<address> or page.out.<control>";
@@ -89,7 +90,7 @@ function itemsOf(p, loaded, session) {
       : "leave that wire out of the workbench file to send it yourself, or send an input to what feeds it");
   }
   const entry = { kind: "in", T: p.stamp, part: head, name, value: p.value };
-  const refusal = session.page.run.refusal(entry);
+  const refusal = refusalOf(session, entry);
   if (refusal) throw bad(p, refusal.message, `write the record in the input's seam, ${port.seam}; a field with a default may be left out`);
   return [entry];
 }
@@ -172,7 +173,7 @@ function controlItems(p, name, loaded, session) {
   }
   const entry = { kind: "control", T: p.stamp, part: PAGE, name, value: p.value };
   const remedy = recordRemedy(p, controls[name].seam);
-  const refusal = session.page.run.refusal(entry);
+  const refusal = refusalOf(session, entry);
   if (refusal) throw bad(p, refusal.message, remedy);
   // a keyed Control's instances and their ranges are the page's to judge: the run's check is the seam alone
   if (controls[name].keyed) {
@@ -185,25 +186,58 @@ function controlItems(p, name, loaded, session) {
 }
 
 /**
- * Judges each flag's text against a composition that built. Throws a BadRequest for the first that cannot be sent.
- * Null when there is none, or the composition cannot start a run, which the play then reports.
- * @param {string[]} specs @param {any} loaded @param {number} seed @returns {Sent | null}
+ * The run's log entries for each flag, in the order given. Each is judged in stamp order against what the ones before it
+ * made: their design changes are in force on the session, and where a param wire can move a param, so is the time up to
+ * the stamp.
+ * @param {Parsed[]} parsed @param {any} loaded @param {any} session
+ * @param {import("../core/load.js").LoadEnv} env @param {() => boolean} expired
  */
-export function judgeInputs(specs, loaded, seed) {
+async function entriesFor(parsed, loaded, session, env, expired) {
+  const run = session.page.run;
+  const judge = applier(loaded, session, env);
+  const wired = loaded.composed.wires.some((/** @type {any} */ w) => w.to.split(".")[1] === "param");
+  /** @type {Array<Array<Record<string, any>>>} */
+  const entries = [];
+  for (const [i, p] of [...parsed.entries()].sort(([, a], [, b]) => a.seconds - b.seconds)) {
+    if (wired) advance(run, toQ(asTime(p)), expired);
+    const made = [];
+    for (const item of itemsOf(p, judge.loaded, session)) made.push(wired || "edit" in item || item.kind === "param" ? await judge.apply(item) : item);
+    entries[i] = made;
+  }
+  return entries.flat();
+}
+
+/** Runs to `to`, a second at a time, so the wall guard can stop a long way. @param {any} run @param {import("../define/rational.js").Q} to @param {() => boolean} expired */
+function advance(run, to, expired) {
+  while (cmp(run.T, to) < 0 && !expired()) {
+    const second = add(run.T, q(1));
+    run.runUntil(cmp(second, to) < 0 ? second : to);
+  }
+}
+
+/** A flag's stamp as the run takes it. @param {Parsed} p */
+const asTime = (p) => (typeof p.stamp === "string" ? parseQ(p.stamp) : p.stamp);
+
+/**
+ * Judges each flag's text against a composition that built. Throws a BadRequest for the first, by stamp, that cannot be
+ * sent. Null when there is none, or the composition cannot start a run, which the play then reports.
+ * @param {string[]} specs @param {any} loaded @param {number} seed
+ * @param {import("../core/load.js").LoadEnv} env @param {() => boolean} expired @returns {Promise<Sent | null>}
+ */
+export async function judgeInputs(specs, loaded, seed, env, expired) {
   if (!specs.length) return null;
   const parsed = specs.map(parse);
   /** @type {ReturnType<typeof createSession>} */
   let session;
-  // a session of its own, never started, to ask: nothing it is asked is logged
+  // a session of its own, never started, to ask: what it is sent is no part of the play
   try { session = createSession(loaded, { requestFrame: () => {}, run: { seed } }); } catch (e) {
     if (e instanceof RunError) return null;
     throw e;
   }
   try {
-    const entries = entriesOf(parsed.flatMap((p) => itemsOf(p, loaded, session)), loaded, session);
+    const entries = await entriesFor(parsed, loaded, session, env, expired);
     const sorted = [...parsed].sort((a, b) => a.seconds - b.seconds);
     const end = sorted[sorted.length - 1];
-    const asTime = (/** @type {Parsed} */ p) => (typeof p.stamp === "string" ? parseQ(p.stamp) : p.stamp);
     const later = new Map(sorted.filter((p) => p.seconds > 0).map((p) => [p.seconds, asTime(p)]));
     return { entries, last: end.seconds, lastStamp: asTime(end), later: [...later.values()], specs: parsed.map(({ spec, seconds }) => ({ spec, seconds })) };
   } finally { session.stop(); }

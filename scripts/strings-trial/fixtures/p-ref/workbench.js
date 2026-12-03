@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { workbench, page } from "kit/workbench";
+import { workbench } from "kit/workbench";
 import { exprlang } from "exprlang";
 
 // The reference solution of task P: a tokenizer, a precedence-climbing parser building an arena AST, and a loop that
@@ -269,7 +269,6 @@ export default () => {
       return { parsed: true, ok: r.message === "", value: r.message === "" ? r.value : 0, line: 0, column: 0, message: r.message };
     });
   return workbench("playground").part(lang)
-    .wire(page.out.source, lang.in.source)
     .clock("none")
     .show({ dir: "row", items: [
       { share: 1, cell: "controls" },

@@ -11,7 +11,7 @@ import { didYouMean } from "../define/codes.js";
 import { GENERATED_VIEWS } from "../define/ui/layout.js";
 import { parseSeam } from "../seam/index.js";
 import { inputName, portName } from "./members.js";
-import { PAGE, isScoped, pageControlFor, scopedName, scopedOf, pagePorts } from "./page.js";
+import { PAGE, isScoped, pageControlFor, scopedName, scopedOf, sharesName, pagePorts } from "./page.js";
 import { atPart } from "./report.js";
 import { isWorkbench } from "./composed.js";
 
@@ -159,7 +159,7 @@ export function createEnds(parts, controls, ctx, report) {
       report.error(at, "S111", `${none} declares '${control}', which writes ${declared[control].decl.to} and plays no input, so nothing wires from it`, `remove the wire: the person plays '${control}' without one`);
       return true;
     }
-    const others = [...parts.values()].filter((q) => q.ui?.controls?.[control] && !q.ui.controls[control].local).map((q) => `page.out[${JSON.stringify(scopedName(q.name, control))}]`);
+    const others = [...parts.values()].filter((q) => q.ui?.controls?.[control] && !q.ui.controls[control].local && !sharesName(controls, q.name, control)).map((q) => `page.out[${JSON.stringify(scopedName(q.name, control))}]`);
     if (Object.hasOwn(controls, control)) others.push(`page.out.${control}`);
     const has = Object.keys(declared);
     const declare = `declare it in the UI of ${p.name}'s package: controls: { ${control}: { kind: <kind> } }`;

@@ -1,13 +1,16 @@
 // A design change a play is sent: a param set (the run's `param` input, as a slider logs it) and an argument edited (the
 // `rebuild` input a Grip's drag or a view's wb-edit logs: the part built with the argument overridden), each by address
-// or as what a Control with `to` writes at its release. Judged by the run's and the page's own checks.
+// or as what a Control with `to` writes at its release. Judged by the run's and the page's own checks, on a session
+// that holds what was sent before it, as the page's run does when a person sends it.
 
 import { writeBack, LITERAL_FIX } from "../page/writeback.js";
 import { textFileOf } from "../core/text-file.js";
+import { reloadText } from "../core/load.js";
 import { fileSiteOf } from "../define/index.js";
 import { misfit } from "../define/params.js";
+import { cmp } from "../define/rational.js";
+import { toQ } from "../run/seconds.js";
 import { didYouMean } from "../lower/codes.js";
-import { stampOf } from "../package/index.js";
 import { BadRequest } from "./read.js";
 
 /** @typedef {{ spec: string, T: string, stamp: number | string, seconds: number, address: string, value: unknown }} Parsed */
@@ -16,7 +19,7 @@ import { BadRequest } from "./read.js";
  * there (a Control sends its record, the value inside it).
  * @typedef {{ p: Parsed, lead: string, flag: (v: unknown) => string }} Sender
  */
-/** @typedef {{ edit: { sender: Sender, part: string, address: string, value: unknown } }} PendingEdit */
+/** @typedef {{ edit: { sender: Sender, part: string, address: string, value: unknown, text: string } }} PendingEdit  `text`: the file as its write leaves it */
 /** @typedef {Record<string, any> | PendingEdit} Item  a run log entry, or an argument edit still to be built */
 
 /** How many of a part's Grip targets a refusal of an unknown address names. */
@@ -50,6 +53,16 @@ function paramRemedy(s, value, decl) {
   return `send a number${range}: ${s.flag(Number.isFinite(near) ? near : decl.value)}`;
 }
 
+/**
+ * What the judging session's run would refuse an entry for: at its stamp, or, when the session has reached that stamp,
+ * put in force at once.
+ * @param {any} session @param {Record<string, any>} entry
+ */
+export function refusalOf(session, entry) {
+  const run = session.page.run;
+  return run.refusal(cmp(toQ(entry.T), run.T) > 0 ? entry : { ...entry, T: undefined });
+}
+
 /** @param {Sender} s @param {string} part @param {string} name @param {unknown} value @param {any} loaded @param {any} session @returns {Item} the run's param input */
 export function paramItem(s, part, name, value, loaded, session) {
   const { p } = s;
@@ -61,7 +74,7 @@ export function paramItem(s, part, name, value, loaded, session) {
   const wire = loaded.composed.wires.find((/** @type {any} */ w) => w.to === `${part}.param.${name}`);
   if (wire) throw bad(p, `${s.lead}a wire sets ${part}.param.${name} (from ${wire.from}), and sets it again whenever the two differ, so nothing else can set it`, `leave .wire(${wire.from}, ${part}.param.${name}) out of the workbench file to set it yourself, or send to what feeds ${wire.from}`);
   const entry = { kind: "param", T: p.stamp, part, name, value };
-  const refusal = session.page.run.refusal(entry);
+  const refusal = refusalOf(session, entry);
   if (refusal) {
     const why = misfit(value, decls[name]);
     throw bad(p, `${s.lead}${why ? `${part}.param.${name} ${why}` : refusal.message}`, paramRemedy(s, value, decls[name]));
@@ -85,6 +98,25 @@ function gripTargets(part, session) {
   return [...new Set(targets)].slice(0, TARGETS_NAMED);
 }
 
+/** @param {unknown} v @returns {v is Record<string, unknown>} */
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * What to send instead of a whole object, which is no one literal: one of its fields that can be written, with the
+ * value sent for it where one was. Null for an argument that is no object or has no such field, and for a Control, whose
+ * target its package says.
+ * @param {Sender} s @param {string} part @param {string} to @param {unknown} held @param {unknown} sent @param {any} session
+ * @returns {string | null}
+ */
+function fieldRemedy(s, part, to, held, sent, session) {
+  if (s.lead || !isObject(held)) return null;
+  const fields = Object.keys(held).filter((k) => !isObject(held[k]) && !session.page.writeProblem(part, `${to}.${k}`));
+  if (!fields.length) return null;
+  const field = fields.find((k) => isObject(sent) && Object.hasOwn(sent, k)) ?? fields[0];
+  const value = isObject(sent) && Object.hasOwn(sent, field) ? sent[field] : held[field];
+  return `that argument is an object, so write one field at a time, at ${part}.${to}.<field> (here ${list(fields)}): --input '${s.p.T}:${s.p.address}.${field}=${quoted(value)}'`;
+}
+
 /** @param {Sender} s @param {string} part @param {string} address @param {unknown} value @param {any} loaded @param {any} session @returns {PendingEdit} */
 export function argItem(s, part, address, value, loaded, session) {
   const { p } = s;
@@ -97,7 +129,7 @@ export function argItem(s, part, address, value, loaded, session) {
   }
   const literal = `write that argument as a literal at a call of its own in ${loaded.sourceName}`;
   const unwritable = session.page.writeProblem(part, to);
-  if (unwritable) throw bad(p, `${s.lead}the page cannot write ${to} of part ${part}: ${unwritable.message}`, unwritable.fix && unwritable.fix !== LITERAL_FIX ? unwritable.fix : literal);
+  if (unwritable) throw bad(p, `${s.lead}the page cannot write ${to} of part ${part}: ${unwritable.message}`, fieldRemedy(s, part, to, site.value, value, session) ?? (unwritable.fix && unwritable.fix !== LITERAL_FIX ? unwritable.fix : literal));
   const written = writeBack(loaded.source, record, to, value, textFileOf(loaded));
   if (!written.ok) throw bad(p, `${s.lead}${written.message}`, `send a value of the kind the argument holds, such as the one it holds now: ${s.flag(site.value)}`);
   const numbers = /** @type {unknown[]} */ ([value].flat(Infinity)).filter((n) => typeof n === "number");
@@ -105,61 +137,54 @@ export function argItem(s, part, address, value, loaded, session) {
     const out = outOfBounds(/** @type {number} */ (n), site);
     if (out) throw bad(p, `${s.lead}${to}: ${out.why}`, out.near !== null && numbers.length === 1 && typeof value === "number" ? `send a value the argument takes: ${s.flag(out.near)}` : "send a value inside the bounds the message gives");
   }
-  return { edit: { sender: s, part, address, value } };
+  return { edit: { sender: s, part, address, value, text: written.text } };
 }
 
-/**
- * The params set before an edit that its record no longer holds as set, as the page's write of the text leaves them: a
- * declared value the edit changes wins, and so does a declaration that no longer takes the value set.
- * @param {Map<string, unknown>} set @param {Record<string, any>} before @param {Record<string, any>} after  the part's records
- */
-function unsetBy(set, before, after) {
-  const names = [...set].filter(([n, v]) => {
-    const decl = after.params?.[n];
-    return !decl || decl.value !== before.params?.[n]?.value || misfit(v, decl) !== null;
-  }).map(([n]) => n);
-  for (const n of names) set.delete(n);
-  return names;
-}
-
-/** @param {Item} item  its stamp in seconds */
-const secondsOf = (item) => ("edit" in item ? item.edit.sender.p.seconds : stampOf(/** @type {any} */ (item).T) ?? 0);
+/** Whether an override at `address` lies inside the argument or value at `outer`. @param {string} address @param {string} outer */
+const inside = (address, outer) => address.startsWith(`${outer}.`) || address.startsWith(`${outer}[`);
 
 /**
- * The items as the run's log entries, in the order given. Each argument edit becomes a rebuild of its part by the
- * file with every edit of that part up to its stamp, as the text would hold them after each release.
- * @param {Item[]} items @param {any} loaded @param {any} session @returns {Array<Record<string, any>>}
+ * Puts items in force on the judging session, in stamp order, and gives the run's log entry for each. An argument edit
+ * goes in as the page's release does (the new text, installed), so what comes after is judged against it; its entry in
+ * the play is a rebuild by the file with every edit of the part so far, which unsets the params the page's did.
+ * @param {any} loaded @param {any} session @param {import("../core/load.js").LoadEnv} env
  */
-export function entriesOf(items, loaded, session) {
-  const inOrder = [...items].sort((a, b) => secondsOf(a) - secondsOf(b));
-  /** Each part's overrides so far, its params set so far and its record so far. @type {Map<string, Map<string, unknown>>} */
-  const args = new Map(), params = new Map();
-  /** @type {Map<string, Record<string, any>>} */
-  const records = new Map();
-  /** @type {Map<Item, Record<string, any>>} */
-  const built = new Map();
-  for (const item of inOrder) {
-    if (!("edit" in item)) {
-      if (item.kind === "param") params.set(item.part, (params.get(item.part) ?? new Map()).set(item.name, item.value));
-      continue;
-    }
-    const { sender: s, part, address, value } = item.edit;
-    const own = args.get(part) ?? new Map();
-    args.set(part, own);
-    // set again, it goes last, as the text's later write would
-    own.delete(address);
-    own.set(address, value);
-    const held = fileSiteOf(session.recordOf(part), `arg.${address}`)?.value;
-    const remedy = `send a value the Program accepts, such as the one it holds now: ${s.flag(held)}`;
-    /** @type {Record<string, any>} */
-    let record;
-    try { record = loaded.rebuild(part, {}, { args: Object.fromEntries(own) }); } catch (e) {
-      throw bad(s.p, `${s.lead}part ${part} does not build with it: ${e instanceof Error ? e.message : e}`, remedy);
-    }
-    if (!session.page.run.takes({ kind: "rebuild", T: 0, part, record })) throw bad(s.p, `${s.lead}part ${part} builds with it and does not start (its init throws, or its wires cannot be planned again)`, remedy);
-    const unset = unsetBy(params.get(part) ?? new Map(), records.get(part) ?? session.recordOf(part), record);
-    records.set(part, record);
-    built.set(item, { kind: "rebuild", T: s.p.stamp, part, record, ...(unset.length ? { unset } : {}) });
-  }
-  return items.map((i) => built.get(i) ?? i);
+export function applier(loaded, session, env) {
+  const run = session.page.run;
+  /** The load of the text in force on the session. */
+  let now = loaded;
+  /** Each part's overrides so far. @type {Map<string, Map<string, unknown>>} */
+  const args = new Map();
+  return {
+    get loaded() { return now; },
+    /** @param {Item} item @returns {Promise<Record<string, any>>} */
+    async apply(item) {
+      if (!("edit" in item)) {
+        const { T: _, ...atOnce } = item;
+        run.inputNow(atOnce);
+        return item;
+      }
+      const { sender: s, part, address, value, text } = item.edit;
+      const own = args.get(part) ?? new Map();
+      args.set(part, own);
+      // set again, it goes last, as the text's later write would, and what was written inside it is gone
+      for (const a of own.keys()) if (a === address || inside(a, address)) own.delete(a);
+      own.set(address, value);
+      const remedy = `send a value the Program accepts, such as the one it holds now: ${s.flag(fileSiteOf(session.recordOf(part), `arg.${address}`)?.value)}`;
+      /** @param {unknown} why */
+      const unbuilt = (why) => bad(s.p, `${s.lead}part ${part} does not build with it: ${why}`, remedy);
+      /** @type {Record<string, any>} */
+      let record;
+      try { record = loaded.rebuild(part, {}, { args: Object.fromEntries(own) }); } catch (e) { throw unbuilt(e instanceof Error ? e.message : e); }
+      // no view of this load is shown, and the play checks its own
+      const next = await reloadText(now, text, { ...env, renderCheck: async () => [] });
+      if (!next.composed) throw unbuilt(next.diagnostics.map((d) => d.text).join("; "));
+      const logged = run.log.inputs.length;
+      const installed = session.install(next);
+      if (!installed.ok) throw bad(s.p, `${s.lead}part ${part} builds with it and does not start, or the run cannot take it as an edit: ${installed.why.replace(/, so it runs again.*$/, "")}`, remedy);
+      now = next;
+      const unset = run.log.inputs.slice(logged).find((/** @type {any} */ x) => x.part === part)?.unset;
+      return { kind: "rebuild", T: s.p.stamp, part, record, ...(unset ? { unset } : {}) };
+    },
+  };
 }

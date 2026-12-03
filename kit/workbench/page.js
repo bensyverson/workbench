@@ -58,6 +58,13 @@ export function pageControlFor(controls, name, consumer, input = null) {
   return Object.hasOwn(controls, name) ? name : null;
 }
 
+/**
+ * Whether the part takes the shared Control of this name as well as its own. A message must then offer no wire naming
+ * the part's own by its page name: once it is named, every bare use of the name by that part means the own one.
+ * @param {Record<string, { parts?: Array<{ part: string }> }>} controls  the page's @param {string} part @param {string} control  the declared name
+ */
+export const sharesName = (controls, part, control) => controls[control]?.parts?.some((p) => p.part === part) === true;
+
 /** The scoped Controls declared under one name, by page name. @param {Record<string, PageControl>} controls @param {string} name */
 export const scopedOf = (controls, name) => Object.keys(controls).filter((k) => controls[k].control === name);
 

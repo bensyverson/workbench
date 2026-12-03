@@ -50,6 +50,7 @@ export const kiln = defineGrammar(kilnDialect, {
   constructs: { kiln: { opens: [name()], slots: {
     param: { kind: "decl", args: [name("param"), data({ value: oneOf("number", "string", "boolean"), "min?": "number", "max?": "number", "options?": "string[]" })], as: "params" },
     stage: { kind: "decl", args: [data({ deg: data("number", { min: 0, max: 1300, whole: true }) })] },
+    curve: { kind: "decl", args: [data("number[]")] },
   } } },
 });
 `,
@@ -67,7 +68,7 @@ export const kilnUI = defineUI(kiln, {
   "kiln.runtime.js": `import { defineRuntime } from "kit/define";
 import { kiln } from "./kiln.grammar.js";
 
-const sum = (record) => record.stage.reduce((n, s) => n + s.deg, 0);
+const sum = (record) => record.stage.reduce((n, s) => n + s.deg, 0) + (record.curve ?? []).flat().reduce((n, d) => n + d, 0);
 const read = (s, params, record) => ({ ...s, ramp: params.ramp ?? 0, fuel: params.fuel ?? "", vent: params.vent ?? false, total: sum(record) });
 
 export const kilnRuntime = defineRuntime(kiln, {
@@ -82,10 +83,14 @@ export const kilnRuntime = defineRuntime(kiln, {
 `,
 };
 
-/** The composition's source as `open` takes it. @param {{ glue?: string }} [change] */
+/**
+ * The composition's source as `open` takes it. `controls`: more of the UI's Controls, as its text.
+ * @param {{ glue?: string, controls?: string }} [change]
+ */
 export async function kiln(change = {}) {
   const [dialect, grammar, ui, runtime] = Object.keys(KILN);
-  const files = Object.fromEntries(await Promise.all(Object.entries(KILN).map(async ([path, text]) => [path, await hashText(text)])));
+  const modules = { ...KILN, [ui]: KILN["kiln.ui.js"].replace("  controls: {\n", `  controls: {\n${change.controls ?? ""}`) };
+  const files = Object.fromEntries(await Promise.all(Object.entries(modules).map(async ([path, text]) => [path, await hashText(text)])));
   const manifest = JSON.stringify({ name: "kiln", version: "0.1.0", kit: "0.5", entry: { dialect, grammar, ui, runtime }, files }, null, 2);
-  return { glue: { path: "firing.js", text: change.glue ?? GLUE }, packages: { kiln: { ...KILN, [MANIFEST_PATH]: manifest } } };
+  return { glue: { path: "firing.js", text: change.glue ?? GLUE }, packages: { kiln: { ...modules, [MANIFEST_PATH]: manifest } } };
 }
