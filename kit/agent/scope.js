@@ -3,7 +3,7 @@
 // eval call gets its own `wb`, which stops writing when the call is over.
 
 import { listedDiagnostic } from "../core/diagnostics.js";
-import { STALE_CAUSE } from "../core/editor.js";
+import { STALE_CAUSE, dropped } from "../core/editor.js";
 import { reloadText } from "../core/load.js";
 import { isPagePart } from "../workbench/index.js";
 import { show, formatShow, check, formatCheck, play, format, BadRequest } from "../wb/index.js";
@@ -151,17 +151,30 @@ export function createScope({ core, env }) {
     workbenchFile(core);
   }
 
+  const MOVED_TIMELINE = "the timeline was moved while this one was building, so it was dropped and nothing was changed: read wb.source() again";
+
+  /** Whether the timeline moved since `asked` (the Core's count then): the write is then dropped, and listed as the Core lists its own. @param {number} asked @param {string} what */
+  function overtaken(asked, what) {
+    if (away() || core.timelineMoves === asked) return false;
+    core.listed("editor", dropped(what).diagnostics);
+    return true;
+  }
+
   /**
    * Builds a text as the Core would and, only when it builds, applies it: a refused try is the agent's to read, and is
    * not added to what the person's page lists.
-   * @param {Call} call @param {(text: string) => string} draftOf  from the text in force
+   * @param {Call} call @param {(text: string) => string} draftOf  from the text in force @param {number} asked  the Core's `timelineMoves` as the write was asked for
    */
-  async function put(call, draftOf) {
+  async function put(call, draftOf, asked) {
     mayWrite(call);
+    // before the draft is made: queued behind another, it would else be made of the moment moved to
+    const unmoved = () => { if (overtaken(asked, "the agent's write")) throw new Error(MOVED_TIMELINE); };
+    unmoved();
     const base = /** @type {string} */ (core.text);
     const draft = draftOf(base);
     const next = await reloadText(/** @type {Loaded} */ (core.loaded), draft, env);
     mayWrite(call);
+    unmoved();
     const moved = "the text changed while this one was building, so nothing was changed: read wb.source() again";
     if (core.text !== base) throw new Error(moved);
     if (!next.composed) return written(false, next.diagnostics);
@@ -170,7 +183,7 @@ export function createScope({ core, env }) {
     if (!done.ok) {
       if (done.stale) {
         mayWrite(call);
-        throw new Error(done.cause === STALE_CAUSE.TIMELINE ? "the timeline was moved while this one was building, so it was dropped and nothing was changed: read wb.source() again" : moved);
+        throw new Error(done.cause === STALE_CAUSE.TIMELINE ? MOVED_TIMELINE : moved);
       }
       return written(false, done.diagnostics.map((d) => listedDiagnostic("editor", d)), NOT_IN_FORCE);
     }
@@ -184,7 +197,8 @@ export function createScope({ core, env }) {
   /** @param {Call} call @param {(text: string) => string} draftOf @returns {Promise<Written>} */
   function write(call, draftOf) {
     const before = queue;
-    const done = before.then(() => put(call, draftOf));
+    const asked = core.timelineMoves;
+    const done = before.then(() => put(call, draftOf, asked));
     // one still building when its call has answered can change nothing, so what comes after does not wait for it, but
     // does still wait for what this one was queued behind
     const own = Promise.race([done.then(() => {}, () => {}), call.ended]);
@@ -294,8 +308,12 @@ export function createScope({ core, env }) {
    * @returns {Promise<{ ok: true } | { ok: false, why: string }>}
    */
   function undoRequest() {
+    const asked = core.timelineMoves;
+    const movedTimeline = "the timeline was moved while a step was being undone, so that step was not undone";
     /** @returns {Promise<{ ok: true } | { ok: false, why: string }>} */
     const job = async () => {
+      // before the history is read: it is then another moment's
+      if (overtaken(asked, "the Undo")) return { ok: false, why: movedTimeline };
       const changedSince = "the text was changed since, or between, the request's steps: undo them one at a time";
       // when none is left, the newest is still asked for below, and refused: nothing of the request is there to undo
       const reachable = wrote.filter((made) => core.hasStep(made.step));
@@ -308,7 +326,7 @@ export function createScope({ core, env }) {
         // refused in its turn unless the step in force is the request's, a write of the person's waiting before it included
         const done = await core.undo(wrote[wrote.length - 1].step, () => away() === null);
         if (!done.ok) {
-          const stale = done.cause === STALE_CAUSE.TIMELINE ? "the timeline was moved while a step was being undone, so that step was not undone" : changedSince;
+          const stale = done.cause === STALE_CAUSE.TIMELINE ? movedTimeline : changedSince;
           return { ok: false, why: done.stale ? away() ?? stale : done.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ") };
         }
         wrote.pop();

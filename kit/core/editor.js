@@ -39,6 +39,9 @@ export const TEXT_FROM = Object.freeze({ WRITE: "write", HISTORY: "history" });
  */
 const diagnostic = (d) => ({ code: d.code, severity: WARNING_CODES.has(d.code) ? "warning" : "error", message: d.message, ...(d.fix ? { fix: d.fix } : {}) });
 
+/** What a write asked for before the timeline moved is told. @param {string} what @returns {{ ok: false, stale: true, cause: typeof STALE_CAUSE.TIMELINE, diagnostics: EditorDiagnostic[] }} */
+export const dropped = (what) => ({ ok: false, stale: true, cause: STALE_CAUSE.TIMELINE, diagnostics: [{ code: "H012", severity: "warning", message: `the timeline moved before ${what} was put in force, so it is dropped and nothing of it is kept`, fix: "make the change again at the moment shown" }] });
+
 /**
  * @param {{ text: string, textFile: import("../page/writeback.js").TextFile, recordOf: (part: string) => Record<string, any>, rebuild: (text: string, may?: May, commit?: () => void, from?: TextFrom) => Promise<Built>, inForce?: () => boolean }} o
  *   `text` the Program's text as loaded; `textFile` the file it is (load.js's `textFileOf`): a call made in another is
@@ -55,8 +58,6 @@ export function createEditor(o) {
   let busy = 0;
   /** How many times the timeline has moved under the writes (`restore`, `abandon`). */
   let moves = 0;
-  /** What a write asked for before the timeline moved is told. @param {string} what @returns {Outcome} */
-  const dropped = (what) => ({ ok: false, stale: true, cause: STALE_CAUSE.TIMELINE, diagnostics: [{ code: "H012", severity: "warning", message: `the timeline moved before ${what} was put in force, so it is dropped and nothing of it is kept`, fix: "make the change again at the moment shown" }] });
   /** @param {string} what @param {(still: (may?: May) => May) => Promise<Outcome>} job @returns {Promise<Outcome>} */
   const inTurn = (what, job) => {
     busy += 1;
@@ -115,6 +116,8 @@ export function createEditor(o) {
     get canRedo() { return history.canRedo; },
     /** Whether a history step can still be reached by undo or redo, or is in force. @param {number} step */
     has: (step) => history.has(step),
+    /** How many times the timeline has moved under the writes: for a writer that prepares one before it asks. */
+    get moves() { return moves; },
     /** Whether a write is in flight. */
     get busy() { return busy > 0; },
     /** A release's value written back: one step. @param {Commit} c @returns {Promise<Outcome>} */

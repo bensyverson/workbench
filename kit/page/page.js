@@ -232,11 +232,15 @@ export function createPage(options) {
 
   /** What previews have put in force that no write has taken yet (unwritten.js). */
   const unwritten = createUnwritten();
+  /** Whether the run holds a param as set, not as its record declares it. @param {string} part @param {string} name */
+  const isSet = (part, name) => Object.hasOwn(run.setParams(part), name);
   /**
    * `setParam` as a preview: the run takes it, and the value before is held until a write takes it or it is withdrawn.
    * @param {string} part @param {string} name @param {unknown} value
    */
   function previewParam(part, name, value) {
+    // a param no longer set shows what a text declares, so nothing held of it is a preview still
+    if (!isSet(part, name)) unwritten.forget(part, name);
     const before = run.params(part)[name];
     const refused = setParam(part, name, value);
     if (!refused.length) unwritten.param(part, name, before, value);
@@ -251,7 +255,8 @@ export function createPage(options) {
     const { records, params } = unwritten.take();
     keepingLater(() => {
       for (const p of params) {
-        if (!Object.is(run.params(p.part)[p.name], p.shown) || Object.is(p.shown, p.before)) continue;
+        // an edit of the text that declares the previewed value unsets it: what shows is then the text's
+        if (!isSet(p.part, p.name) || !Object.is(run.params(p.part)[p.name], p.shown) || Object.is(p.shown, p.before)) continue;
         const refused = setParam(p.part, p.name, p.before);
         if (refused.length) report({ code: "H012", severity: "error", message: `the preview of param.${p.name} of part ${p.part} cannot be taken out, so the run keeps ${JSON.stringify(p.shown)}: ${refused.map((d) => `${d.code} ${d.message}`).join("; ")}`, T: now(), part: p.part });
       }

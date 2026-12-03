@@ -178,6 +178,57 @@ test("an undo step the person's scrub drops says the timeline moved, not that th
   assert.equal(b.core.text, b.text);
 });
 
+/** A bench run to `t` seconds, whose tool's own builds wait while held. @param {number} t */
+async function slowTool(t) {
+  const b = await opened();
+  /** @type {Promise<void> | null} */
+  let gate = null;
+  /** @type {Array<() => void>} */
+  const releases = [];
+  const env = { ...ENV, importUrl: async (/** @type {string} */ url) => { await gate; return ENV.importUrl(url); } };
+  const run = /** @type {any} */ (b.core.run);
+  run.page.run.runUntil(t);
+  return {
+    ...b, run, tool: toolOn(b, { env }),
+    hold() { gate = new Promise((r) => { releases.push(r); }); },
+    async free() { gate = null; for (const r of releases.splice(0)) r(); await settle(); },
+    dropped: () => b.core.diagnostics().filter((d) => d.source === "editor" && /the timeline moved before/.test(d.message)),
+  };
+}
+
+test("a write still in the agent's own build, or queued behind it, is dropped by a scrub and discards no later history", async () => {
+  const b = await slowTool(2);
+  b.hold();
+  const out = b.tool.run(`return await Promise.all([wb.edit('"reach", { value: 6', '"reach", { value: 7'), wb.edit('"speed", { value: 30', '"speed", { value: 31')]);`);
+  await settle();
+  b.run.scrub(1);
+  await b.free();
+  assert.match(await out, /^Error: the timeline was moved while this one was building, so it was dropped/);
+  assert.deepEqual([b.core.text, b.run.snapshot().head, b.run.page.run.seconds], [b.text, 2, 1]);
+  assert.ok(b.dropped().length >= 1, "the person is told");
+  assert.match(await b.tool.run(EDIT), /"ok": ?true/, "one made after the move is taken");
+});
+
+test("an undo asked for before a scrub, waiting behind the agent's own write, is dropped", async () => {
+  const b = await slowTool(1);
+  await b.tool.run(EDIT);
+  const left = b.core.text;
+  b.run.page.run.runUntil(3);
+  b.hold();
+  const out = b.tool.run(EDIT2);
+  await settle();
+  const undoing = b.tool.undoRequest();
+  await settle();
+  b.run.scrub(2);
+  await b.free();
+  await out;
+  const undone = await undoing;
+  assert.match(String(!undone.ok && undone.why), /the timeline was moved while a step was being undone/);
+  assert.deepEqual([b.core.text, b.run.snapshot().head], [left, 3]);
+  assert.ok(b.dropped().some((d) => /Undo/.test(d.message)), "the person is told");
+  assert.deepEqual(await b.tool.undoRequest(), { ok: true }, "asked again, it undoes");
+});
+
 test("a throw that cannot be read is still answered", async () => {
   const t = toolOn(await opened());
   for (const code of ["throw Object.create(null);", "throw { get message() { throw 1; } };", "const e = new Error(); e.message = Symbol(); throw e;"]) {

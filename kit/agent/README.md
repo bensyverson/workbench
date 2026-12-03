@@ -77,7 +77,7 @@ The prompt says what each function does; `test/prompt.test.js` holds it to namin
 ## Invariants
 
 - A text that does not build changes nothing: no text, no history, no run, and nothing added to the person's diagnostics (the agent gets them, with lines). So `apply` builds first, then calls Core's `apply`, which builds again. A text that builds and cannot be taken (no run can be made of it, or a part cannot start by it) changes nothing either, but Core lists that refusal for the person too.
-- Writes run one at a time. A write is refused when the text moved while it built, the person's own waiting Apply included. One the person's move along the timeline dropped (a scrub, whether or not the text differs) says that the timeline moved, and so does an undo step dropped that way.
+- Writes run one at a time. A write is refused when the text moved while it built, the person's own waiting Apply included. One the person's move along the timeline dropped (a scrub, whether or not the text differs) says that the timeline moved, and so does an undo step dropped that way. A write counts from the call that asked for it, so one still in this folder's own build, or queued behind another, is dropped too and listed under `editor`.
 - Nothing is written once the call is over (returned, timed out), the request aborted, or another workbench opened or being opened. Core asks again once its own build is done (`apply`'s `may`). A write the code did not await is done before the call returns.
 - A text whose build never ends does not outlast its call: a stop or the timeout answers, and later writes do not wait for it.
 - A request ends only once its eval calls have: its signal is aborted, so nothing more is written, and a write still being made is counted, so Undo covers it.

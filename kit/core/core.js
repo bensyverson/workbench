@@ -393,6 +393,8 @@ export function createCore(o) {
     get text() { return workbench?.editor?.text ?? null; },
     get canUndo() { return workbench?.editor?.canUndo ?? false; },
     get canRedo() { return workbench?.editor?.canRedo ?? false; },
+    /** How many times the run's timeline has moved under this workbench's writes (editor.js's `moves`). */
+    get timelineMoves() { return workbench?.editor?.moves ?? 0; },
     /** Whether a history step (an Outcome's `step`) can still be reached by undo or redo, or is in force. @param {number} step */
     hasStep: (step) => workbench?.editor?.has(step) ?? false,
     /** The line a tool asked to have shown, or null. */

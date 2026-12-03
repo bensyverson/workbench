@@ -21,6 +21,7 @@ createCore({ env, requestFrame, createSession })
 | `.hasStep(step)` | whether a history step can still be reached by undo or redo, or is in force |
 | `.status` | `empty`, `loading`, `unbuilt`, `unrunnable` or `running` |
 | `.opened`, `.loaded`, `.run`, `.frame`, `.text`, `.canUndo`, `.canRedo` | the count of workbenches opened; the load in force; the run; its last frame's snapshot; the text and its history |
+| `.timelineMoves` | how many times the timeline has moved under the writes: a writer that builds before it asks compares it, and drops its own write when it differs |
 | `.diagnostics()`, `.report(listed)`, `.listed(source, ds)`, `.problem(message)`, `.refused(ds)` | the one list, and what appends to its `host` slot |
 | `.subscribe(listener)` | `listener(change)` with `status`, `diagnostics`, `text`, `frame` or `selection`; returns the unsubscribe |
 

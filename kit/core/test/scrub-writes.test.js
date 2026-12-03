@@ -308,6 +308,29 @@ test("a Grip dragged again while its release is still building: a scrub takes bo
   await agrees(d, d.second);
 });
 
+test("Grotesk: an Apply that declares the value a held preview shows is not what a scrub takes out", async () => {
+  const d = await grotesk();
+  slide(d, 1.4, "preview");
+  d.play(2);
+  assert.equal((await d.core.apply(d.core.text.replace('.param("width", { value: 1,', '.param("width", { value: 1.4,'))).ok, true);
+  d.play(2);
+  d.core.run.scrub(0.016);
+  d.core.run.scrub(d.core.run.snapshot().head);
+  assert.deepEqual(face(d), [1.4, 1.4, true]);
+});
+
+test("Grotesk: a preview after that Apply goes back to the value the Apply declared", async () => {
+  const d = await grotesk();
+  slide(d, 1.4, "preview");
+  d.play(2);
+  assert.equal((await d.core.apply(d.core.text.replace('.param("width", { value: 1,', '.param("width", { value: 1.4,'))).ok, true);
+  d.play(2);
+  slide(d, 1.2, "preview");
+  d.play(2);
+  d.core.run.scrub(d.core.run.snapshot().head);
+  assert.deepEqual(face(d), [1.4, 1.4, true]);
+});
+
 // ---- the draft ----
 
 function panelOn(d) {
