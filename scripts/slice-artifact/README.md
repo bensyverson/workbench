@@ -21,7 +21,7 @@ Same folder as the survey slice, with the kit page once and, for each compositio
 
 ## Publish
 
-`index.html` is the page: a title, a stylesheet link and body content, since the publisher wraps it in its own document. Every listed file is a sibling file at its listed path, relative to the folder, with its `contentType` where one is given. A call takes at most 255 files, so each group is one publish; the first creates the artifact and the rest add to it. Capabilities: `{ sample: {}, downloads: true }` (`downloads` for the Run view's Actions section; the local stand-in `claude` saves through a Blob link and refuses a type the real one does not allow). The local files are not listed and are not published.
+`index.html` is the page: a title, a stylesheet link and body content, since the publisher wraps it in its own document. Every listed file is a sibling file at its listed path, relative to the folder, with its `contentType` where one is given. The build gives one to every file whose extension the publisher infers none from (`contentTypeOf` in `layout.js`): `.mjs`, `.md`, and any other text, such as a package's data file of kind `text` under an extension of its own (`.peg`), as `text/plain`; the file keeps its path, which is what the manifest lists and the page fetches. A call takes at most 255 files, so each group is one publish; the first creates the artifact and the rest add to it. Capabilities: `{ sample: {}, downloads: true }` (`downloads` for the Run view's Actions section; the local stand-in `claude` saves through a Blob link and refuses a type the real one does not allow). The local files are not listed and are not published.
 
 ## Serve it locally
 

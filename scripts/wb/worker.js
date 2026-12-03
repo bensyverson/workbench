@@ -68,7 +68,7 @@ async function read(target, verb) {
 }
 
 /** @param {import("./args.js").Request} request @returns {Promise<import("./answer.js").Answer>} */
-async function answer({ verb, target, view, size, png, seconds, seed, wallGuard, json, state, taps, at }) {
+async function answer({ verb, target, view, size, png, seconds, seed, wallGuard, json, state, taps, at, inputs }) {
   const deadline = Date.now() + wallGuard * 1000;
   /** @type {Awaited<ReturnType<typeof read>>} */
   let got;
@@ -95,7 +95,7 @@ async function answer({ verb, target, view, size, png, seconds, seed, wallGuard,
       const report = await check(source, options, ENV);
       return said(formatCheck(report), checkEnvelope(report), checkExit(report));
     }
-    const report = await play(await open(/** @type {import("../../kit/wb/open.js").Source} */ (source), ENV), { ...options, state, taps, at }, ENV);
+    const report = await play(await open(/** @type {import("../../kit/wb/open.js").Source} */ (source), ENV), { ...options, state, taps, at, inputs }, ENV);
     return said(format(report), envelope(report), exitOf(report));
   } catch (e) {
     if (e instanceof BadRequest) return failed(failure("bad_request", e.message, e.remedy), json);

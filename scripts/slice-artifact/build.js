@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { importedPackages } from "../../kit/core/sources.js";
 import { readListed, servedRoot } from "../wb/package-files.js";
 import { builtEntries, checkManifest, galleryPage, sharedFolders, withoutRefusals } from "./gallery.js";
-import { CAPABILITIES, entryPage, groupFiles, importGraph, wrapped } from "./layout.js";
+import { CAPABILITIES, contentTypeOf, entryPage, groupFiles, importGraph, wrapped } from "./layout.js";
 
 const USAGE = "usage: node scripts/slice-artifact/build.js <new folder> [--gallery] [--json]";
 const repo = fileURLToPath(new URL("../../", import.meta.url));
@@ -59,9 +59,6 @@ async function contents(gallery) {
   return files;
 }
 
-/** What the publisher is told of a file whose type it may not infer. @param {string} path */
-const typeOf = (path) => (path.endsWith(".mjs") ? "text/javascript" : path.endsWith(".md") ? "text/markdown" : /(^|\/)LICENSE$/.test(path) ? "text/plain" : null);
-
 async function main() {
   const args = process.argv.slice(2);
   const dirs = args.filter((a) => a !== "--json" && a !== "--gallery");
@@ -97,11 +94,10 @@ async function main() {
   await put("local-fake.html", wrapped(page, { fake: true }));
   await put("fake-claude.js", await readFile(new URL("fake-claude.js", import.meta.url)));
 
-  const listed = [...files].map(([path, content]) => ({
-    path,
-    size: typeof content === "string" ? Buffer.byteLength(content) : content.byteLength,
-    ...(typeOf(path) ? { contentType: /** @type {string} */ (typeOf(path)) } : {}),
-  }));
+  const listed = [...files].map(([path, content]) => {
+    const contentType = contentTypeOf(path, content);
+    return { path, size: typeof content === "string" ? Buffer.byteLength(content) : content.byteLength, ...(contentType ? { contentType } : {}) };
+  });
   const groups = groupFiles(listed);
   if (args.includes("--json")) {
     console.log(JSON.stringify({ root: out, page: "index.html", capabilities: CAPABILITIES, groups }));

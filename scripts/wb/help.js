@@ -24,23 +24,32 @@ Act (loads the target and plays it; writes no file)
                             each part running or stopped, and each view not run
   wb run <glue>.js --state[=<part>] --tap <part>.out.<output> [--at <T>]
                             also print what the run did: states, and what an output pushed
+  wb run <glue>.js --input '<T>:<part>.in.<input>=<json>'
+                            send a timed record to an input, or to a Control as page.out.<control>
 
 A <target> is a <glue>.js, a <package> folder or <package>/<example file>.
 
 Start with: wb check <target>
 `;
 
-export const RUN_HELP = `wb run <glue>.js [--for <seconds>] [--seed <n>] [--state[=<part>]] [--tap <part>.out.<output>] [--at <T>]
-                 [--json] [--wall-guard <seconds>]
+export const RUN_HELP = `wb run <glue>.js [--for <seconds>] [--seed <n>] [--input '<T>:<address>=<json>'] [--state[=<part>]]
+                 [--tap <part>.out.<output>] [--at <T>] [--json] [--wall-guard <seconds>]
 
 Act verb. Loads the glue and the package folders beside it that it imports, as the page does, and plays it in the
-page's own session with no browser: render views are run, custom elements are not. It sends no input.
+page's own session with no browser: render views are run, custom elements are not. It sends only what --input says.
 
   --for <seconds>          workbench time to play (default ${PLAY_SECONDS}); a workbench with clock "none" has no seconds,
                            and plays its instant at 0
   --seed <n>               the run's seed, a whole number (default 0)
+  --input '<T>:<part>.in.<input>=<json>'
+  --input '<T>:page.out.<control>=<json>'
+                           send one record at <T> (seconds, or <n>/<d>) to an Event input no wire feeds, or to a page
+                           Control that is wired (what a person does with it). The record is in that input's or
+                           Control's seam, as \`wb show\` prints it. May be given again; one stamp keeps the order
+                           written. A Control with a \`to\` writes nothing back here. An <T> past ${PLAY_SECONDS} is played to when
+                           --for is not given; a workbench with clock "none" runs the instants at 0 and at each <T>
   --state[=<part>]         every part's state, or one's: a row per field, as <part>.<field> (the path a package test
-                           reads), then the part's text view
+                           reads), then the part's text view. May be given again
   --tap <part>.out.<output>
                            an Event output: each record it pushed, with the instant its part pushed it. A value output:
                            its value. A family member is <part>.out.<family>.<member>. May be given again
@@ -63,11 +72,13 @@ Example:
   running   lead
   not run   lead.view.face   custom element: only a browser runs it
   played 4 s, seed 0, no inputs: 1 error, 1 view not run
+                                     (with --input, <count> inputs in place of no inputs)
 
 Exit codes
   0  played, and no error (warnings and views not run do not fail it)
   1  played, and an error was found
-  2  bad invocation, or a part or output there is not (the message lists those there are)
+  2  bad invocation, a part or output there is not (the message lists those there are), or an --input that
+     cannot be sent (the message says why; its remedy, what to write)
   3  the wall guard fired: the report so far, when there is one
   4  the target cannot be read, or does not build
   5  wb itself failed

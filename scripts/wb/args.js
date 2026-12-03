@@ -8,7 +8,7 @@ import { PRIMER, RUN_HELP, CHECK_HELP, SHOW_HELP, PREVIEW_HELP, HELP_HELP } from
 /**
  * `seconds`, `at` and `state` are as kit/wb's play takes them, and absent when not given. For preview, `view`, `state`
  * (a preview state's name), `size` and `png` are as kit/wb's preview takes them.
- * @typedef {{ verb: "run" | "check" | "show" | "preview", target: string, view?: string, size?: { width: number, height: number }, png?: string, seconds?: number, seed: number, wallGuard: number, json: boolean, state?: boolean | string, taps: string[], at?: string }} Request
+ * @typedef {{ verb: "run" | "check" | "show" | "preview", target: string, view?: string, size?: { width: number, height: number }, png?: string, seconds?: number, seed: number, wallGuard: number, json: boolean, state?: boolean | string | string[], taps: string[], inputs: string[], at?: string }} Request
  */
 /** @typedef {{ help: string } | { bad: string, remedy: string, json: boolean } | { run: Request }} Asked */
 
@@ -16,7 +16,7 @@ const VERBS = Object.freeze({ run: RUN_HELP, check: CHECK_HELP, show: SHOW_HELP,
 
 /** Each flag a verb takes beside --json and --wall-guard. */
 const FLAGS = Object.freeze({
-  run: ["--for", "--seed", "--state", "--tap", "--at"],
+  run: ["--for", "--seed", "--state", "--tap", "--at", "--input"],
   check: ["--for", "--seed"],
   show: [],
   preview: ["--state", "--size", "--png"],
@@ -33,7 +33,7 @@ const VALUES = Object.freeze({
 });
 
 /** The flags whose value is text that kit/wb judges, and what each takes. */
-const TEXTS = Object.freeze({ "--tap": "<part>.out.<output>", "--at": "an instant, <T>" });
+const TEXTS = Object.freeze({ "--tap": "<part>.out.<output>", "--at": "an instant, <T>", "--input": "'<T>:<part>.in.<input>=<json>' or '<T>:page.out.<control>=<json>'" });
 
 /** The flags of preview whose value is text. */
 const PREVIEW_TEXTS = Object.freeze({ "--state": "a preview state's name, <name>", "--png": "a file, <file>.png", "--size": "<width>x<height> in whole pixels from 1 to 4000" });
@@ -57,7 +57,7 @@ export function asked(argv) {
   /** @param {string} why */
   const bad = (why) => ({ bad: why, remedy: `wb ${verb} --help`, json });
   /** @type {Request} */
-  const run = { verb: command, target: "", seed: 0, wallGuard: WALL_GUARD_SECONDS, json: false, taps: [] };
+  const run = { verb: command, target: "", seed: 0, wallGuard: WALL_GUARD_SECONDS, json: false, taps: [], inputs: [] };
   /** @type {string[]} */
   const targets = [];
   for (let i = 0; i < rest.length; i++) {
@@ -84,13 +84,15 @@ export function asked(argv) {
     if (name === "--state") {
       // its part is joined to it, so a bare --state takes nothing of what follows
       if (eq >= 0 && eq === arg.length - 1) return bad("--state=<part> names a part, and none was given");
-      run.state = eq < 0 ? true : arg.slice(eq + 1);
+      // every part named is read; a bare --state asks for them all, whatever else names one
+      run.state = eq < 0 || run.state === true ? true : [...(Array.isArray(run.state) ? run.state : []), arg.slice(eq + 1)];
       continue;
     }
     if (Object.hasOwn(TEXTS, name)) {
       const given = eq < 0 ? rest[++i] : arg.slice(eq + 1);
       if (given === undefined || given === "" || given.startsWith("--")) return bad(`${name} takes ${TEXTS[/** @type {keyof typeof TEXTS} */ (name)]}`);
       if (name === "--tap") run.taps.push(given);
+      else if (name === "--input") run.inputs.push(given);
       else run.at = given;
       continue;
     }

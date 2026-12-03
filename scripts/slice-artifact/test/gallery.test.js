@@ -107,6 +107,10 @@ test("the gallery build holds no refusal module and no left-out entry, and a pac
   const page = await readFile(join(dir, "index.html"), "utf8");
   assert.ok(!/strings-parser-r2|strings-layout|"survey"/.test(page));
   assert.ok(files.length <= 500, `${files.length} files: the platform refuses a version over 511`);
+  const grammars = files.filter((/** @type {any} */ f) => f.path.endsWith(".peg"));
+  assert.equal(grammars.length, 6, "the playground's grammars, at the paths its manifest lists");
+  for (const f of grammars) assert.equal(f.contentType, "text/plain", f.path);
+  for (const f of files.filter((/** @type {any} */ x) => !x.contentType)) assert.match(f.path, /\.(js|json|css|html|csv|txt)$/, `${f.path} has no contentType`);
 });
 
 test("galleryPage titles the page, lists every composition, reloads on a change and has no document skeleton", async () => {

@@ -28,10 +28,18 @@ not run   seq.view.roll     custom element: only a browser runs it
 played 4 s, seed 0, no inputs: 1 error, 3 views not run
 ```
 
-`run` takes `--for <seconds>`, `--seed <n>`, `--json` and `--wall-guard <seconds>` (default 60), and, to show what the run did:
+`run` takes `--for <seconds>`, `--seed <n>`, `--json` and `--wall-guard <seconds>` (default 60), and, to send it what a person or another part would:
 
 ```
-$ node scripts/wb/wb.js run <workbench>.js --state[=<part>] --tap <part>.out.<output> --at <T>
+$ node scripts/wb/wb.js run <workbench>.js --input '<T>:<part>.in.<input>=<json>' --input '<T2>:page.out.<control>=<json>'
+```
+
+`--input` sends one record, in the seam `wb show` prints, at `<T>` (seconds, or `<n>/<d>`), to an Event input no wire feeds or to a wired page Control. It may be given again; records at one stamp keep the order written. They go into the run's input log as a package test's records do. What cannot be sent (a malformed flag, no such part, input or Control, a value input, an input a wire feeds, a record outside its seam or the Control's range) is exit 2 with a remedy. The last row counts them. A Control with a `to` writes nothing back. `check` takes no `--input`.
+
+To show what the run did:
+
+```
+$ node scripts/wb/wb.js run <workbench>.js --state[=<part>] --tap <part>.out.<output> --at <T>   # --state may be given again
 …
 read      at T=<T>: every instant at or before it
 <part>.<field>  <value>
@@ -64,7 +72,7 @@ checked <package>: <count> error; no input was sent
 
 A listed file that is a link is read where [the dev server](../serve/README.md) would serve it: its file is in the kit's repository, for a workbench file in it, or else under that file's folder. A link that leaves that, like a file that is not there, is `LOAD could not fetch <package>/<path>` beside `K004`.
 
-Tests: `test/listed-files.test.js` covers what is read; `test/wb.test.js` drives the binary on copies of a step sequencer playing a synth voice (`test/fixture.js`); `test/state.test.js` does the same for what a run did, also on a holder with a `to` family (`test/family-fixture.js`); `test/check.test.js` drives `check`, `show` and `help`; `test/preview.test.js` drives `preview` on a panel planted in `examples/survey` (`test/panel-fixture.js`); `prerelease/hang.prerelease.js` covers a package that never returns.
+Tests: `test/listed-files.test.js` covers what is read; `test/wb.test.js` drives the binary on copies of a step sequencer playing a synth voice (`test/fixture.js`); `test/state.test.js` does the same for what a run did, also on a holder with a `to` family (`test/family-fixture.js`); `test/input.test.js` drives `--input` on a notepad with no clock (`test/input-fixture.js`) and on [the playground](../../examples/gallery/playground); `test/check.test.js` drives `check`, `show` and `help`; `test/preview.test.js` drives `preview` on a panel planted in `examples/survey` (`test/panel-fixture.js`); `prerelease/hang.prerelease.js` covers a package that never returns.
 
 ## Traps
 

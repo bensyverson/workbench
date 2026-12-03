@@ -11,6 +11,7 @@ import { loadDiagnostic, diagnostic } from "./diagnostic.js";
 import { watchViews } from "./views.js";
 import { placer } from "./place.js";
 import { asking, readRun, tapRefusal, BadRequest } from "./read.js";
+import { judgeInputs } from "./inputs.js";
 import { PLAY_SECONDS } from "./limits.js";
 
 /** @typedef {import("./diagnostic.js").Diagnostic} Diagnostic */
@@ -21,8 +22,9 @@ const FRAME_RATE = 60;
 /**
  * `seconds`: the workbench time to play; `expired`: asked before each frame, true cuts the play where it is;
  * `uncaught`: asked after the play, the messages of what the face heard thrown outside any call (a rejection, a timer).
- * What to read of the run is read.js's `state`, `taps` and `at`; with no `seconds`, an `at` past the default is played to.
- * @typedef {{ seconds?: number, seed?: number, expired?: () => boolean, uncaught?: () => string[] } & import("./read.js").ReadOptions} PlayOptions
+ * `inputs`: what is sent, each as `--input` takes it (inputs.js). What to read of the run is read.js's `state`, `taps`
+ * and `at`; with no `seconds`, an `at` or an input past the default is played to.
+ * @typedef {{ seconds?: number, seed?: number, inputs?: string[], expired?: () => boolean, uncaught?: () => string[] } & import("./read.js").ReadOptions} PlayOptions
  */
 
 /** @typedef {{ name: string, state: "running" | "stopped", at: string | null, code?: string }} PartState */
@@ -81,11 +83,15 @@ export async function play(opened, options, env) {
   if (!composed) return report;
   const missing = withoutRuntime(loaded);
   if (missing.length) return { ...report, unrunnable: missing };
+  const sent = judgeInputs(options.inputs ?? [], loaded, seed);
   const asked = asking(options, composed, loaded.runtimes);
   const clocked = takesFrames(composed.clock);
-  if (!clocked && asked?.seconds) throw new BadRequest(`the clock is "none", so the instant at 0 is the only one, and --at ${asked.at} is not it`, "leave --at out, or give --at 0");
-  const seconds = options.seconds ?? Math.max(PLAY_SECONDS, asked?.seconds ?? 0);
+  if (!clocked && asked?.seconds && !sent) throw new BadRequest(`the clock is "none", so the instant at 0 is the only one, and --at ${asked.at} is not it`, "leave --at out, or give --at 0");
+  if (!clocked && sent && asked?.seconds && asked.seconds > sent.last) throw new BadRequest(`the clock is "none", and --at ${asked.at} is after the last input`, "give --at an instant up to the last --input's <T>");
+  const seconds = options.seconds ?? Math.max(PLAY_SECONDS, asked?.seconds ?? 0, sent?.last ?? 0);
   if (clocked && asked?.seconds && asked.seconds > seconds) throw new BadRequest(`--at ${asked.at} is after the ${seconds} s played`, "raise --for <seconds>, or leave it out: --at past the default is played to");
+  const late = clocked ? sent?.specs.find((s) => s.seconds > seconds) : undefined;
+  if (late) throw new BadRequest(`--input ${late.spec}: it is stamped after the ${seconds} s played`, "raise --for <seconds>, or leave it out: an input past the default is played to");
 
   /** @type {Array<(ms: number) => void>} */
   let waiting = [];
@@ -94,7 +100,7 @@ export async function play(opened, options, env) {
   /** @type {ReturnType<typeof createSession>} */
   let session;
   try {
-    session = createSession(loaded, { requestFrame: (cb) => waiting.push(cb), run: { seed, ...(asked ? { taps: asked.taps } : {}) }, onStage: (refusals) => { staged.push(...refusals); } });
+    session = createSession(loaded, { requestFrame: (cb) => waiting.push(cb), run: { seed, ...(asked ? { taps: asked.taps } : {}), ...(sent ? { inputs: sent.entries } : {}) }, onStage: (refusals) => { staged.push(...refusals); } });
   } catch (e) {
     // a composition the scheduler refuses to start does not build either
     if (!(e instanceof RunError)) throw tapRefusal(e, asked, composed, loaded.runtimes) ?? e;
@@ -102,8 +108,9 @@ export async function play(opened, options, env) {
     return report;
   }
   const views = await watchViews(loaded, session, { env, roots, said: diagnostics });
-  // with no clock one frame of any length runs the instant at 0
-  const count = clocked ? Math.max(1, Math.round(seconds * FRAME_RATE)) : 1;
+  // with no clock one frame of any length runs the instant at 0, and one more follows each input stamped after it
+  const stamps = clocked ? [] : sent?.later ?? [];
+  const count = clocked ? Math.max(1, Math.round(seconds * FRAME_RATE)) : 1 + stamps.length;
   const frameMs = clocked ? (seconds * 1000) / count : 1000 / FRAME_RATE;
   /** @type {"wall_guard" | "halted" | null} */
   let cut = null;
@@ -117,14 +124,17 @@ export async function play(opened, options, env) {
     waiting = [];
     // a page whose frame threw asks for no more of them
     if (!due.length) break;
+    // nothing but an input moves a run with no clock past the instant at 0
+    if (!clocked && i > 1) session.page.run.runUntil(stamps[i - 2]);
     for (const cb of due) cb(i * frameMs);
     views.flush();
   }
   const page = session.page;
-  // the frames can end a float short of an instant asked at the end of the play
+  // the frames can end a float short of an instant asked, or an input stamped, at the end of the play
+  if (!cut && !page.status().halted && clocked && sent && page.run.seconds < sent.last) page.run.runUntil(sent.lastStamp);
   if (!cut && clocked && asked?.seconds && page.run.seconds < asked.seconds) page.run.runUntil(/** @type {number} */ (asked.at));
   if (page.status().halted) cut = "halted";
-  report.played = { seconds: clocked ? page.run.seconds : null, of: clocked ? seconds : null, seed, inputs: 0, cut };
+  report.played = { seconds: clocked ? page.run.seconds : null, of: clocked ? seconds : null, seed, inputs: sent?.entries.length ?? 0, cut };
   const placeOf = placer(loaded, roots);
   diagnostics.push(...page.run.diagnostics.map((d) => ran(d, "run", placeOf(d))));
   diagnostics.push(...[...page.diagnostics, ...staged].map((d) => ran(d, "page")));

@@ -6,12 +6,22 @@ import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { importGraph, staticImports, groupFiles, entryPage, wrapped, GROUP_LIMIT, QUERY, CAPABILITIES } from "../layout.js";
+import { importGraph, staticImports, groupFiles, entryPage, wrapped, contentTypeOf, GROUP_LIMIT, QUERY, CAPABILITIES } from "../layout.js";
 
 const root = new URL("../../../", import.meta.url);
 const run = promisify(execFile);
 const builder = new URL("../build.js", import.meta.url).pathname;
 const hostPage = () => readFile(new URL("kit/page/host/index.html", root), "utf8");
+
+test("contentTypeOf names the type of every file the publisher would not infer one for from its extension", () => {
+  const text = "S <- [0-9]+";
+  for (const path of ["gallery/a/p/data/g.peg", "gallery/a/p/data/words.dict", "gallery/a/p/data/notes", "p/shader.glsl", "kit/vendor/acorn/LICENSE"]) assert.equal(contentTypeOf(path, text), "text/plain", path);
+  assert.equal(contentTypeOf("p/data/g.peg", new TextEncoder().encode(text)), "text/plain", "bytes that are text");
+  assert.equal(contentTypeOf("kit/x.mjs", ""), "text/javascript");
+  assert.equal(contentTypeOf("kit/workbench/README.md", ""), "text/markdown");
+  for (const path of ["a.js", "p/wb-package.json", "kit/page/host/host.css", "index.html", "p/glasses.csv", "p/data/words.txt"]) assert.equal(contentTypeOf(path, text), null, path);
+  assert.equal(contentTypeOf("p/data/blob.bin", new Uint8Array([0, 159, 146, 150])), null, "bytes that are no text are not called text");
+});
 
 test("staticImports finds imports and re-exports, and not comments or strings", () => {
   const text = [

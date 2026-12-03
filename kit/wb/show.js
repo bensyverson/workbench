@@ -31,7 +31,7 @@ import { failure } from "./format.js";
  */
 
 /** @param {any} loaded  @param {any} part  a composed part @returns {PortShown[]} */
-function portsOf(loaded, part) {
+export function portsOf(loaded, part) {
   const pkg = loaded.packages.find((/** @type {any} */ p) => p.name === part.dialect).loaded;
   const seams = pkg.dialect.seams;
   /** A `to` member's input, as the part it names declares it. @param {any} to */

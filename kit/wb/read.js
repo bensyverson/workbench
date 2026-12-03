@@ -15,9 +15,9 @@ export class BadRequest extends Error {
 }
 
 /**
- * What to read. `state`: true for every part, or one part's name; `taps`: outputs, `<part>.out.<output>`; `at`: the
+ * What to read. `state`: true for every part, or one part's name or several; `taps`: outputs, `<part>.out.<output>`; `at`: the
  * instant, seconds or "<n>/<d>" (where the play ends, by default).
- * @typedef {{ state?: boolean | string, taps?: string[], at?: number | string }} ReadOptions
+ * @typedef {{ state?: boolean | string | string[], taps?: string[], at?: number | string }} ReadOptions
  */
 
 /**
@@ -47,13 +47,13 @@ function instantOf(at) {
   return { at: rational ? at : seconds, seconds };
 }
 
-/** A part's output ports that are values, by name; a family's members are `<family>.<member>`. @param {any} dialect @param {string} port */
-function isValue(dialect, port) {
-  // an own port: `constructor` and `__proto__` are no outputs
-  const own = Object.hasOwn(dialect.seams.out, port) ? dialect.seams.out[port] : null;
+/** Whether a port is a value, by name; a family's members are `<family>.<member>`. @param {any} dialect @param {string} port @param {"in" | "out"} [side] */
+export function isValue(dialect, port, side = "out") {
+  // an own port: `constructor` and `__proto__` are no ports
+  const own = Object.hasOwn(dialect.seams[side], port) ? dialect.seams[side][port] : null;
   if (own) return own.seam.kind !== "event";
   const dot = port.indexOf(".");
-  const family = dot < 0 ? null : dialect.seams.families?.out?.[port.slice(0, dot)];
+  const family = dot < 0 ? null : dialect.seams.families?.[side]?.[port.slice(0, dot)];
   return Boolean(family?.seam?.kind && family.seam.kind !== "event");
 }
 
@@ -74,7 +74,9 @@ export function asking(options, composed, runtimes) {
     return part;
   };
   const instant = options.at === undefined ? null : instantOf(options.at);
-  const states = !options.state ? null : options.state === true ? names : [mustPart(options.state).name];
+  const wanted = typeof options.state === "string" ? [options.state] : Array.isArray(options.state) ? options.state : [];
+  const asked = new Set(wanted.map((name) => mustPart(name).name));
+  const states = !options.state ? null : options.state === true ? names : names.filter((/** @type {string} */ name) => asked.has(name));
   const outputs = handles.map((address) => {
     const [part, side, ...rest] = address.split(".");
     if (side !== "out" || !rest.length) throw new BadRequest(`--tap takes <part>.out.<output>, not "${address}"`, "name an output by its part, `out` and its name");

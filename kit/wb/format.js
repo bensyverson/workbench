@@ -50,7 +50,7 @@ function lastRow(report) {
   const p = report.played;
   if (p === null) return report.unrunnable ? `not played: ${noRuntime(report.unrunnable)}` : `not played: the workbench did not build (${count(errors, "error")})`;
   const short = p.cut === "wall_guard" ? " (cut by the wall guard)" : p.cut === "halted" ? " (the page halted)" : "";
-  const time = p.seconds === null ? `the instant at 0 (the clock is "none")` : `${+p.seconds.toFixed(3)} s${p.cut ? ` of ${p.of} s` : ""}`;
+  const time = p.seconds === null ? `${p.inputs ? "the instants at 0 and the inputs' stamps" : "the instant at 0"} (the clock is "none")` : `${+p.seconds.toFixed(3)} s${p.cut ? ` of ${p.of} s` : ""}`;
   const unrun = report.views.filter((v) => !v.checked).length;
   const found = [count(errors, "error"), ...(warnings ? [count(warnings, "warning")] : []), ...(unrun ? [`${count(unrun, "view")} not run`] : [])];
   return `played ${time}${short}, seed ${p.seed}, ${p.inputs ? count(p.inputs, "input") : "no inputs"}: ${found.join(", ")}`;

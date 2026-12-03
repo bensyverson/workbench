@@ -12,6 +12,8 @@ const names = packagesOf(glueText);                       // the package folders
 const opened = await open({ glue: { path: "duo.js", text: glueText }, packages }, env);
 const report = await play(opened, { seconds: 4, seed: 0 }, env);
 format(report);   // the rows
+// to send what a person would, each as --input takes it
+await play(opened, { inputs: ["<T>:page.out.<control>=<json>"], state: true }, env);
 // to see what the run did, ask play for it: report.read
 await play(opened, { state: true, taps: ["<part>.out.<output>"], at: "<n>/<d>" }, env);
 exitOf(report);   // 0, 1, 3 or 4
@@ -28,7 +30,7 @@ helpFor("<topic or CODE>");                                   // the text, or nu
 |---|---|
 | `packagesOf(glueText)` | Each bare name the workbench file imports, once (`kit/…` and paths are not packages) |
 | `open(source, env)` | `{ target, roots, loaded }`: kit/core's `loadWorkbench`. `source.packages` is `{ <name>: { <path>: text \| bytes } }`; `source.roots` names each package's folder, for the files diagnostics point at (the name, by default). An imported name with no package is a `LOAD` diagnostic |
-| `play(opened, { seconds, seed, state, taps, at, expired, uncaught }, env)` | A report; `read` only when `state` or `taps` asked. Throws `BadRequest` (with a `remedy`) for what cannot be read. `expired()` is asked before each frame; true cuts the play there. `uncaught()` is asked after the play: the messages of what the face heard thrown outside any call, listed as the page lists them (`LOAD`, source `page`), each once |
+| `play(opened, { seconds, seed, inputs, state, taps, at, expired, uncaught }, env)` | A report; `read` only when `state` or `taps` asked. `state`: true, a part or a list of parts. Throws `BadRequest` (with a `remedy`) for what cannot be read or sent. `expired()` is asked before each frame; true cuts the play there. `uncaught()` is asked after the play: the messages of what the face heard thrown outside any call, listed as the page lists them (`LOAD`, source `page`), each once |
 | `format(report)` | Rows: each diagnostic, stopped parts, running parts, views not run, what was played |
 | `envelope(report)`, `failure(code, …)`, `errorRows(f)`, `exitOf(report)` | `{ ok, result, warnings }` or `{ ok: false, error: { code, exit, message, remedy }, result?, warnings }`; the codes and their exits are `ERRORS` |
 
@@ -68,6 +70,10 @@ helpFor("<topic or CODE>");                                   // the text, or nu
 
 `seconds` and `of` (reached, asked) are null for a workbench with clock `"none"`. `text` is the row `format` prints. A row about a family member names it by its address, `<part>.<side>.<port>.<member>`, in place of the part.
 
+## What is sent
+
+[`inputs.js`](inputs.js) judges each `inputs` text before the play: the address (a part's Event input that no wire feeds, or a wired page Control), then the record, asked of a session that is never started (`run.refusal`, and `page.controlProblem` for a keyed Control). What passes is the run's input log from the start (`createRun`'s `inputs`, as kit/page's `runTests` gives a test's records). With clock `"none"` the play runs the instant at 0 and then to each later stamp, and `--at` reads up to the last.
+
 ## What is read
 
 [`read.js`](read.js) judges what is asked and reads it; [`read-rows.js`](read-rows.js) prints it.
@@ -93,7 +99,7 @@ A line the text does not show (the `events` made elsewhere, a computed key) is l
 
 ## What a play is
 
-- The page's own session (kit/page/host's `createSession`), unlocked, fed 60 frames a second of workbench time by hand, with no inputs. So the page's `H` codes come out beside the run's `N` codes and the load's.
+- The page's own session (kit/page/host's `createSession`), unlocked, fed 60 frames a second of workbench time by hand, with only the `inputs` asked. So the page's `H` codes come out beside the run's `N` codes and the load's.
 - Every declared view of every part, placed in the layout or not, is fed by the page's view feed. A render view and a panel are run and judged by kit/view's check on each new snapshot (a panel's previews once, first); a custom element needs a DOM, so only its snapshot (and its reads, `H016`) is built, and it is listed as not run.
 - A fault the load reported is not reported again by the play.
 - The page's controls are listed as it lists them when it mounts, so a Control that cannot write back is `H011`.

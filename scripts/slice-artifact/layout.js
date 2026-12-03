@@ -13,6 +13,27 @@ export const QUERY = "?workbench=examples/survey/workbench.js";
 /** What the published page declares: the request panel's `sample`, and `downloads`, which hands a declared action's file to the viewer. */
 export const CAPABILITIES = Object.freeze({ sample: Object.freeze({}), downloads: true });
 
+/** The extensions the publisher infers a served type from. */
+const INFERRED = /\.(js|json|css|html|csv|txt)$/;
+
+/** @param {Uint8Array} bytes */
+const isText = (bytes) => {
+  try { return !new TextDecoder("utf-8", { fatal: true }).decode(bytes).includes("\0"); } catch { return false; }
+};
+
+/**
+ * The type to tell the publisher, or null where it infers one from the extension. A package names its data files as it
+ * likes (a text file may be `.peg`), and the platform refuses a type it does not serve, so any other text is plain text.
+ * @param {string} path @param {string | Uint8Array} content
+ * @returns {string | null}
+ */
+export function contentTypeOf(path, content) {
+  if (path.endsWith(".mjs")) return "text/javascript";
+  if (path.endsWith(".md")) return "text/markdown";
+  if (INFERRED.test(path)) return null;
+  return typeof content === "string" || isText(content) ? "text/plain" : null;
+}
+
 /** The specifiers of a module's imports and re-exports, in order. @param {string} path @param {string} text */
 export function staticImports(path, text) {
   try {

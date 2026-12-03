@@ -654,10 +654,10 @@ node <kit>/scripts/wb/wb.js help <topic or CODE>
 ## Playing a workbench: `wb run`
 
 ```sh
-node <kit>/scripts/wb/wb.js run <workbench>.js [--for <seconds>] [--seed <n>] [--state[=<part>]] [--tap <part>.out.<output>] [--at <T>] [--json]
+node <kit>/scripts/wb/wb.js run <workbench>.js [--for <seconds>] [--seed <n>] [--input '<T>:<address>=<json>'] [--state[=<part>]] [--tap <part>.out.<output>] [--at <T>] [--json]
 ```
 
-Run it from any folder; `<kit>` is the kit's folder. `<workbench>.js` is a workbench file, with each package it imports in a folder beside it named as it is imported. It loads and builds them as the page does (only the files each manifest lists), plays 4 seconds of workbench time (or `--for <seconds>`) with no inputs and no browser, and writes nothing. A test (above) plays one example alone, so this is the check of what happens between packages. The rows, in order:
+Run it from any folder; `<kit>` is the kit's folder. `<workbench>.js` is a workbench file, with each package it imports in a folder beside it named as it is imported. It loads and builds them as the page does (only the files each manifest lists), plays 4 seconds of workbench time (or `--for <seconds>`) with no browser, sending only what `--input` says, and writes nothing. A test (above) plays one example alone, so this is the check of what happens between packages. The rows, in order:
 
 ```
 <package>/<file>:<line>: <code> <part> at T=<time>: <message>
@@ -665,10 +665,23 @@ Run it from any folder; `<kit>` is the kit's folder. `<workbench>.js` is a workb
 stopped   <part>   at T=<time>  <code>
 running   <part2>
 not run   <part2>.view.<view>   custom element: only a browser runs it
-played <seconds> s, seed <n>, no inputs: <count> error, <count2> view not run
+played <seconds> s, seed <n>, no inputs: <count> error, <count2> view not run   # or <count> inputs
 ```
 
-A diagnostic about a family member names it, `<part>.<side>.<port>.<member>` (`<side>` is `out` or `in`), in the place of `<part>` above; a warning's row says `warning`; a place is left out where there is none. `--json` prints one line instead: `{"ok":true,"result":<report>,"warnings":[]}`, the report holding `diagnostics` (each with `code`, `severity`, `message`, and `fix`, `file`, `line`, `part`, `port`, `member`, `T` where it has them), `parts`, `views` and `played`; when the workbench does not build or the run takes too long, `ok` is false with an `error`. Exit 0: played with no error; 1: an error was found; 2: bad invocation; 3: gave up after `--wall-guard <seconds>`; 4: the file cannot be read or does not build; 5: `wb` itself failed. Custom element views are not run, so what only they do wrong is not found here.
+A diagnostic about a family member names it, `<part>.<side>.<port>.<member>` (`<side>` is `out` or `in`), in the place of `<part>` above; a warning's row says `warning`; a place is left out where there is none. `--json` prints one line instead: `{"ok":true,"result":<report>,"warnings":[]}`, the report holding `diagnostics` (each with `code`, `severity`, `message`, and `fix`, `file`, `line`, `part`, `port`, `member`, `T` where it has them), `parts`, `views` and `played`; when the workbench does not build or the run takes too long, `ok` is false with an `error`. Exit 0: played with no error; 1: an error was found; 2: bad invocation, or an `--input` that cannot be sent; 3: gave up after `--wall-guard <seconds>`; 4: the file cannot be read or does not build; 5: `wb` itself failed. Custom element views are not run, so what only they do wrong is not found here.
+
+**To send it something** (without it nothing that waits for a person happens):
+
+```sh
+--input '<T>:<part>.in.<input>=<json>'      # to an Event input that no wire feeds
+--input '<T>:page.out.<control>=<json>'     # to a wired page Control, as a person plays it
+```
+
+- `<T>` is seconds or `<n>/<d>`; `<json>` is one record in the seam `wb show` prints for that address (an input's fields with a default may be left out; a keyed Control's record has its `key`). Give the flag once per record: they arrive in stamp order, those at one stamp in the order written.
+- An input a wire feeds takes nothing else: when the wire is from `page.out.<control>`, send to the Control, in the Control's seam. A value input takes no `--input`.
+- With no `--for`, a `<T>` past 4 s is played to; past a given `--for` it is refused. A workbench with clock `"none"` runs the instant at 0 and one at each `<T>`.
+- A Control with a `to` writes nothing back into your file here.
+- What cannot be sent is exit 2, saying why and what to write instead.
 
 **To see what the run did** (a clean play does not show that anything arrived or was computed), ask for it. The rows come after the parts and before the last row:
 
@@ -683,7 +696,7 @@ tap       <part>.out.<output>: <count> records by T=<T>
 <part2>.out.<output2>       <value>
 ```
 
-- `--state` gives every part's state, `--state=<part>` one part's: a row per field, as `<part>.` and the path a test's `state` reads (above), then the part's text view. A stopped part's last state is marked.
+- `--state` gives every part's state, `--state=<part>` (which may be given again) one part's: a row per field, as `<part>.` and the path a test's `state` reads (above), then the part's text view. A stopped part's last state is marked.
 - `--tap <part>.out.<output>`, which may be given again: an Event output gives each record the part pushed with the instant it pushed it (not when the other end took it: read that part's state for what arrived); a value output gives its value. A family member is `<part>.out.<family>.<member>`.
 - `--at <T>` (seconds, or `<n>/<d>` as rows print an instant) reads there, after every instant at or before it; without it the read is where the play ends. The diagnostics are still the whole play's, and an `<T>` past it is played to when `--for` is not given.
 - A part or output there is not is exit 2, listing those there are. Long reads are cut in the rows, which say so; `--json` has all of it, under `read`.
