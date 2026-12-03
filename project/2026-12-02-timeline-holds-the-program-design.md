@@ -1,0 +1,36 @@
+# The timeline holds the Program
+
+*2026-12-02, session 36. Ben: "I don't understand why it wouldn't be the case that the timeline captures 100% of the current state, including the program (storing it as a diff rather than a snapshot to save space)", and "I think structural edits could break history". This replaces the 2026-11-27 ruling in [the controls draft](2026-11-27-controls-draft.md) that a rewind moves the run and not the text (leaf `vXxknp`). Why it came up: in Grotesk, scrubbing back kept the old sample text and showed the new width (job `VBVcUa`).*
+
+## The rule
+
+**At any moment on the timeline, the page shows what was true then:** Program text, params, inputs and run state. The text is still the source of truth: the text as of that moment.
+
+## What follows
+
+| Event | What happens |
+|---|---|
+| A released slider, Grip or bound edit; an Apply; an action's edits; Undo, Redo | where the parts can be rebuilt in place, the edit is an entry of the run's log, stamped at T, carrying the new text (whole or as a diff: the log's business) |
+| Scrub or seek back | the editor, panels, handles and params show the text and values of that moment |
+| Scrub forward, Resume | the held text edits play again with the inputs, in order |
+| A structural edit (one that starts a new run today: parts, wires, wire options, a written edge, the layout, the clock) | the timeline ends and a new one starts, and the page says so. This is accepted |
+| Replay of a log | reproduces text edits, since the log carries the texts (today a build-time param input after an Apply does not replay, N005) |
+| Unapplied typing in the editor | not state: it survives a scrub as a draft and is never overwritten by one |
+| Selected tab, zoom, scroll, dock layout | not state of the thing built: not logged |
+
+The host's step that puts the current text back in force after a scrub (`session.textInForce`, kit/page/host's Editor bullet) goes away.
+
+## Stages
+
+1. **Text edits on the timeline**, as above. An edit made while scrubbed back still discards the later history, text edits included, as inputs are discarded today.
+2. **Branches:** an edit from the past keeps what it would discard, with one "return to where I was" control. No branch tree.
+
+## Decided here (the builder may push back with a reason)
+
+- **Undo follows the timeline.** The undo steps at T are the text edits at or before T; an undo is itself a new edit at T, so it discards the later history like any other.
+- **A draft made on one moment's text and still unapplied after a scrub** is rebased where the changes do not meet, and otherwise kept with a note that the text under it changed (what a write under a draft already does, `rebaseDraft`).
+- **An edit that cannot be rebuilt in place** (kit/run's `rebuildNow` fails and the host starts a new run) is treated as structural.
+
+## Serves
+
+Grotesk (a non-game: face params and kern calls), the survey (params a runtime reads while running) and Lens Bench (no clock: each edit is its own instant).
