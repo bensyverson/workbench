@@ -4692,3 +4692,5 @@
 {"v":1,"rep":"OddpJO","seq":4692,"ts":1796331232594,"actor":"autofix","type":"claimed","task":"aWBbvP","data":{"duration":"2h","expires_at":1796338432}}
 {"v":1,"rep":"OddpJO","seq":4693,"ts":1796331370008,"actor":"claude","type":"created","task":"KsACYS","data":{"short_id":"KsACYS","parent_id":"tq0SrZ","title":"wb run cannot set a param or make an argument edit, so a design change cannot be driven headless","description":"See project/2026-12-03-composing-rung-packages-findings.md. Two of three builds hit it; also rungs 4 and 7.","sort_key":"V0004y"}}
 {"v":1,"rep":"OddpJO","seq":4694,"ts":1796331370030,"actor":"claude","type":"found_in_set","task":"KsACYS","data":{"task_id":"KsACYS","source_id":"pfhLiH"}}
+{"v":1,"rep":"OddpJO","seq":4695,"ts":1796331917340,"actor":"autofix","type":"released","task":"P60RfW","data":{"was_claimed_by":"autofix","was_expires_at":1796338432}}
+{"v":1,"rep":"OddpJO","seq":4696,"ts":1796331917422,"actor":"autofix","type":"released","task":"aWBbvP","data":{"was_claimed_by":"autofix","was_expires_at":1796338432}}
