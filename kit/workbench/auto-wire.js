@@ -122,7 +122,7 @@ export function automatic(parts, attempted, hidden) {
  */
 export function ownInstead(name, part, inputs) {
   const own = scopedName(part, name);
-  const steps = inputs.map((i) => (i === name ? `delete the wire from ${PAGE}.out.${name} into ${part}.in.${i}` : `in place of the wire from ${PAGE}.out.${name} into ${part}.in.${i}, write .wire(${PAGE}.out[${JSON.stringify(own)}], ${part}.in.${i})`));
+  const steps = inputs.map((i) => (i === name ? `delete the wire from ${PAGE}.out.${name} into ${part}.in.${i}` : `in place of the wire from ${PAGE}.out.${name} into ${part}.in.${i}, write .wire(${PAGE}.out[${JSON.stringify(own)}], ${part}.in.${i}) with the options that wire had`));
   return `${steps.join("; ")} (the Control is then ${own})`;
 }
 
@@ -149,9 +149,9 @@ const canonical = (v) => JSON.stringify(v, (_k, x) => (x !== null && typeof x ==
 /**
  * S129's fixes for two Controls: share them (when one name and equal declarations make that possible), hide an
  * automatic one, or write each automatic one's own wire.
- * @param {Array<[string, Listed]>} pair @param {Set<string>} auto
+ * @param {Array<[string, Listed]>} pair @param {Set<string>} auto @param {Record<string, Listed>} controls  the page's
  */
-function keyFixes(pair, auto) {
+function keyFixes(pair, auto, controls) {
   const [[an, a], [bn, b]] = pair;
   const loose = pair.filter(([n]) => auto.has(n));
   const into = (/** @type {Listed} */ c) => `${c.parts[0].part}.in.${c.parts[0].input}`;
@@ -165,8 +165,8 @@ function keyFixes(pair, auto) {
   }
   fixes.push(`hide one: ${loose.map(([, c]) => `.hide(${into(c)})`).join(" or ")}`);
   // naming a part's own by its page name would turn that part's share of the name into it, so no such fix is offered then
-  const twin = name === declaredName(bn, b) && a.parts.some((p) => b.parts.some((q) => q.part === p.part));
-  if (!twin) {
+  const captures = loose.some(([, c]) => c.control !== undefined && controls[c.control]?.parts.some((p) => p.part === c.parts[0].part));
+  if (!captures) {
     fixes.push(`or write ${loose.length === 1 ? "its" : "each one's"} own wire, ${loose.map(([n, c]) => `.wire(page.out[${JSON.stringify(n)}], ${into(c)})`).join("")}, which accepts that the part handed to .part first takes the key (S121)`);
   }
   return fixes.join("; ");
@@ -194,7 +194,7 @@ export function keyClaims(controls, sharedKeys, auto, report) {
   for (const { names, codes } of asked.values()) {
     const pair = /** @type {Array<[string, Listed]>} */ (names.map((n) => [n, controls[n]]));
     const how = names.every((n) => auto.has(n)) ? "both played from the page automatically" : `'${names.find((n) => auto.has(n))}' played from the page automatically`;
-    report.error(atPart(pair[1][1].parts[0].part), "S129", `the key${codes.length > 1 ? "s" : ""} ${codes.join(", ")} ${codes.length > 1 ? "are" : "is"} claimed by two Controls, '${names[0]}' and '${names[1]}' (${how}): one keyboard has one meaning per key, and the file does not say which`, keyFixes(pair, auto));
+    report.error(atPart(pair[1][1].parts[0].part), "S129", `the key${codes.length > 1 ? "s" : ""} ${codes.join(", ")} ${codes.length > 1 ? "are" : "is"} claimed by two Controls, '${names[0]}' and '${names[1]}' (${how}): one keyboard has one meaning per key, and the file does not say which`, keyFixes(pair, auto, controls));
   }
 }
 

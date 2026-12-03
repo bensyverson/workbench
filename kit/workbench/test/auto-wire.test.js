@@ -445,6 +445,51 @@ test("S129 between a shared Control two parts take and the second's own lists ea
   assert.deepEqual(check(bench(a, b).wire(page.out.zoom, a.in.zoom).wire(page.out.zoom, b.in.extra).wire(page.out.zoom, b.in.zoom)), []);
 });
 
+test("S129 offers no own wire where naming a part's own would take that part's share of the name, and the fixes left keep it", () => {
+  const G = keyed(), a = G("a"), b = G("b");
+  const base = () => bench(a, b).wire(page.out.zoom, a.in.extra);
+  const d = errors(check(base())).find((x) => /'a\.zoom' and 'b\.zoom'/.test(x.message));
+  assert.doesNotMatch(d.tip, /own wire/);
+  assert.match(d.tip, /share them.*hide one: \.hide\(a\.in\.zoom\) or \.hide\(b\.in\.zoom\)/);
+  const shared = base().wire(page.out.zoom, a.in.zoom).wire(page.out.zoom, b.in.zoom);
+  assert.deepEqual(check(shared), []);
+  assert.equal(from(built(shared), "a.in.extra"), "page.out.zoom");
+});
+
+test("S129 against a Control of another name offers no own wire either, where the part shares the first's name", () => {
+  const t = tiny("other", { state: { got: list("f64", 100) }, inputs: false, ports: { in: { wrap: { seam: FLAG } } } }, { clock: () => ({ demand: true }), init: () => ({ got: [] }), events: { in: { wrap: 8 } }, step: (s) => s });
+  defineUI(t.grammar, { controls: { wrap: { kind: "toggle", value: false, keys: ["KeyA"] } } });
+  const a = keyed()("a"), b = t.grammar("b");
+  const pair = (w) => errors(check(w)).find((x) => /'a\.zoom' and 'b\.wrap'/.test(x.message));
+  assert.doesNotMatch(pair(bench(a, b).wire(page.out.zoom, a.in.extra)).tip, /own wire/);
+  assert.match(pair(bench(a, b)).tip, /own wire, \.wire\(page\.out\["a\.zoom"\], a\.in\.zoom\)\.wire\(page\.out\["b\.wrap"\], b\.in\.wrap\)/);
+});
+
+test("S119's fix keeps the options of a wire it asks to rewrite, and the rewrite builds with them", () => {
+  const wide = plain();
+  wide.text.max = 64;
+  const t = tiny("renamed", { state: { got: list("f64", 100) }, inputs: false, ports: { in: { text: { seam: TEXT }, other: { seam: "Event<{ line: str }>" } } } }, { clock: () => ({ demand: true }), init: () => ({ got: [] }), events: { in: { text: 8, other: 8 } }, step: (s) => s });
+  defineUI(t.grammar, { controls: { text: wide.text } });
+  const a = pane("pane", { controls: plain() })("a"), b = t.grammar("b");
+  const options = { rename: { value: "line" } };
+  const [d] = errors(check(bench(a, b).wire(page.out.text, a.in.text).wire(page.out.text, b.in.other, options)));
+  assert.equal(d.code, "S119");
+  assert.match(d.tip, /\.wire\(page\.out\["b\.text"\], b\.in\.other\) with the options that wire had/);
+  assert.deepEqual(errors(check(bench(a, b).wire(page.out.text, a.in.text).wire(page.out["b.text"], b.in.other, options))), []);
+});
+
+test("S116's way to give an automatic wire options keeps the part's share of the name", { skip: "to file (rev-autowire, review of 97b349ef): writing the own wire S116 shows turns k.in.extra from the shared Control into the part's own" }, () => {
+  const a = pane("pane", { controls: { zoom: { kind: "number", min: 0, max: 1, value: 0, perFrame: 8 } }, events: { zoom: 2, text: 1, wrap: 1, other: 8 }, clock: () => ({ frame: true }) });
+  const t = tiny("twozoom", { state: { got: list("f64", 100) }, inputs: false, ports: { in: { zoom: { seam: NUMBER }, extra: { seam: NUMBER } } } }, { clock: () => ({ frame: true }), init: () => ({ got: [] }), events: { in: { zoom: 2, extra: 8 } }, step: (s) => s });
+  defineUI(t.grammar, { controls: { zoom: { kind: "number", min: 0, max: 1, value: 0, perFrame: 8 } } });
+  const k = t.grammar("k");
+  const base = () => workbench("bench").part(k).wire(page.out.zoom, k.in.extra).show("controls");
+  const own = of(check(base()), "S116").find((d) => /k\.in\.zoom/.test(d.tip));
+  const [, spelled] = /\.wire\(page\.out(\[[^\]]+\]|\.\w+), k\.in\.zoom, \{ overflow/.exec(own.tip);
+  const control = spelled.startsWith("[") ? JSON.parse(spelled.slice(1, -1)) : spelled.slice(1);
+  assert.equal(from(built(base().wire(page.out[control], k.in.zoom, { overflow: "keepLast" })), "k.in.extra"), "page.out.zoom");
+});
+
 // ---- what a view may reach after .hide ----
 
 test("a part's own Control that stays on the page for another part is still its view's, its own input being hidden", () => {

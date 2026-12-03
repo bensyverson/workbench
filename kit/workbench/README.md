@@ -134,7 +134,7 @@ A key two Controls of different parts claim is **S129, an error, when either is 
 2. hide one: `.hide(<part2>.in.<control>)`
 3. write each one's own wire, `.wire(page.out["<part>.<control>"], <part>.in.<control>)`: the part handed to `.part` first takes the key (S121, a warning)
 
-One part clashes with itself the same way when `page.out.<control>` goes into another of its inputs: the shared Control and its own claim the same keys. The answers are the first two (writing its own wire would turn the other wire into its own).
+One part clashes with itself the same way when `page.out.<control>` goes into another of its inputs: the shared Control and its own claim the same keys. The answers are the first two (writing its own wire would turn the other wire into its own). So S129 never offers the third where a part it would name takes the shared name into another input, whichever Control the clash is with.
 
 Where every Control that claims a key is taken by a written wire, or both are one part's own (its package's choice), it is S121 alone: the one declared first takes it, and the order of the `.part` calls is the order of declaring; a shared Control is declared by the first part that shares it. A gamepad or MIDI binding plays every Control that declares it. The file cannot change a key: that takes a package that declares another code, or a host's key map. A Control nothing takes holds no key.
 
