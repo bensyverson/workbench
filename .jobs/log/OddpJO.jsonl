@@ -4666,3 +4666,4 @@
 {"v":1,"rep":"OddpJO","seq":4666,"ts":1796328465197,"actor":"scrubfix","type":"released","task":"gN3bUw","data":{"was_claimed_by":"scrubfix","was_expires_at":1796338628}}
 {"v":1,"rep":"OddpJO","seq":4667,"ts":1796328511690,"actor":"scrubfix","type":"claimed","task":"T82LE8","data":{"duration":"1h","expires_at":1796332111}}
 {"v":1,"rep":"OddpJO","seq":4668,"ts":1796328573875,"actor":"claude","type":"noted","task":"PxIbh5","data":{"text":"Dogfood on the auto-wiring draft (3 blind legs, Sonnet x2, Haiku): findings are in project/2026-12-03-auto-wiring-draft.md. Waiting on Ben to see it before building."}}
+{"v":1,"rep":"OddpJO","seq":4669,"ts":1796328646311,"actor":"scrubfix","type":"released","task":"T82LE8","data":{"was_claimed_by":"scrubfix","was_expires_at":1796332111}}
