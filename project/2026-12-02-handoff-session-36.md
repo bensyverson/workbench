@@ -17,6 +17,10 @@ Start with `job orient`, then this doc. Current only if nothing is committed aft
 - **Pressure ladder rungs 4, 5, 7** ([findings](2026-12-02-rungs-4-5-7-findings.md)): three new workbenches in `examples/gallery`, not in `gallery.json` (the 511-file limit).
 - Review of session 35's kit changes: nothing serious (`7aa8434`).
 
+## After the handoff
+
+Ben found the virtual camera taking no input: the page starts locked and **Click to start** was a small button lost in a panel. It now covers the layout (test `kit/page/host/test/start-lock.test.js`). Buttons were checked in a headless browser after the click; sliders and drags were not. Open question: whether a page whose keys are optional should start locked at all, since it also starts paused.
+
 ## Prerelease
 
 `npm run test:prerelease` at wrap-up, on `main` after the review's fix: 61 of 61 pass (72 s).
