@@ -71,8 +71,19 @@ function modified(c) {
   return `yes (${parts.filter(Boolean).join("; ")})`;
 }
 
+const BREAK = /\r\n|[\r\n\v\f\u0085\u2028\u2029]/;
+/** Controls but the tab, line separators and bidi overrides: what could end, overwrite or reorder a line. */
+const UNSEEN = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+
+/** A line with every such character spelled out: file names, folder names and license texts are not the kit's. @param {string} line */
+const visible = (line) => line.replace(UNSEEN, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
 /** A license's text set in from the margin, so no line of it reads as one of the report's. @param {string} text */
-const indented = (text) => text.replace(/(\r\n|\r|\n)+$/, "").split(/\r\n|\r|\n/).map((l) => (l ? `    ${l}` : ""));
+function indented(text) {
+  const lines = text.split(BREAK);
+  while (lines.at(-1) === "") lines.pop();
+  return lines.map((l) => (l ? `    ${l}` : ""));
+}
 
 /** The report as text, ending in a newline: the same packages make the same bytes. @param {import("./package.js").Notices} notices */
 export function formatNotices({ packages }) {
@@ -91,5 +102,5 @@ export function formatNotices({ packages }) {
   const texts = packages.filter((p) => p.licenseText !== null);
   if (texts.length) lines.push("", "License texts");
   for (const p of texts) lines.push("", `${p.name} ${p.version} (folder ${p.label}):`, ...indented(/** @type {string} */ (p.licenseText)));
-  return `${lines.join("\n")}\n`;
+  return `${lines.map(visible).join("\n")}\n`;
 }

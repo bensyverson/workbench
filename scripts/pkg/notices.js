@@ -1,12 +1,10 @@
 // `node scripts/pkg/notices.js <workbench file or folder>`: the notices report of the packages it is made of.
-// A thin CLI over kit/package's noticesOf; which packages a workbench file needs is kit/wb's answer.
+// A thin CLI over kit/package's noticesOf; which packages a workbench file needs is what it imports or re-exports.
 
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve, basename } from "node:path";
 import { pathToFileURL } from "node:url";
-import { formatNotices, noticesOf, textOf, MANIFEST_PATH } from "../../kit/package/index.js";
-import { importedPackages } from "../../kit/core/sources.js";
-import { packagesOf } from "../../kit/wb/open.js";
+import { formatNotices, noticesOf, scanImports, textOf, MANIFEST_PATH } from "../../kit/package/index.js";
 import { parseModule } from "../../kit/parse/module.js";
 import { readPackageFolder, PackageDirError } from "./dir.js";
 import { EXIT, fail, linesOf } from "./exit.js";
@@ -38,10 +36,11 @@ function beside(file) {
   const text = textOf(new Uint8Array(readFileSync(file)));
   if (text === null) throw new Unreadable(`${file} is not UTF-8 text`, "give a workbench file");
   try { parseModule(text); } catch (e) { throw new Unreadable(`${file} does not parse as a module (${/** @type {Error} */ (e).message})`, "give a workbench file that loads"); }
-  const names = packagesOf(text);
-  const odd = importedPackages(text).filter((n) => !names.includes(n));
+  // re-exports too: a page given the package loads one the file only re-exports from
+  const named = [...new Set(scanImports(file, text, [], { bare: [] }).imports.map((i) => i.specifier).filter((s) => !s.startsWith("kit/")))];
+  const odd = named.filter((n) => n.startsWith(".") || n.includes("/"));
   if (odd.length) throw new Unreadable(`${file} imports ${odd.map((n) => `"${n}"`).join(", ")}, which names no package folder`, `a workbench file imports "kit/workbench" and its packages by folder name`);
-  return names.map((label) => ({ label, dir: join(dirname(file), label) }));
+  return named.map((label) => ({ label, dir: join(dirname(file), label) }));
 }
 
 /** @param {string} target @returns {Found[]} */

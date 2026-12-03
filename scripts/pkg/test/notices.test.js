@@ -70,6 +70,14 @@ test("a workbench that imports no package says so", () => {
   assert.match(r.stdout, /no packages/);
 });
 
+test("a package a workbench file only re-exports from is in the report, or the report is refused", () => {
+  for (const [name, line] of [["reexport", `export { a } from "nowhere";`], ["reexportall", `export * from "nowhere";`]]) {
+    const r = run([bench(name, `import { workbench } from "kit/workbench";\n${line}\n`)]);
+    assert.equal(r.status, 4, `${line}: ${r.stdout}`);
+    assert.match(r.stderr, /nowhere/);
+  }
+});
+
 test("bare and --help are the primer, exit 0; a malformed invocation is exit 2", () => {
   for (const args of [[], ["--help"], ["-h"]]) {
     const r = run(args);

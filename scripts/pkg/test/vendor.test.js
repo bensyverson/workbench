@@ -1,7 +1,7 @@
 // scripts/pkg/vendor.js, driven as a binary: it copies a package, records where it came from, and never overwrites.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, realpathSync, cpSync, symlinkSync, lstatSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, realpathSync, cpSync, symlinkSync, lstatSync, existsSync, chmodSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
@@ -156,6 +156,77 @@ test("--mine on a folder with no readable manifest is exit 4", () => {
   writeFileSync(join(scratch, "badmine", MANIFEST_PATH), "{");
   for (const dir of ["badmine", "absent2"]) assert.equal(run(["--mine", dir]).status, 4, dir);
   assert.equal(readFileSync(join(scratch, "badmine", MANIFEST_PATH), "utf8"), "{");
+});
+
+test("a destination spelled with .. after a link is judged where it is written: nothing goes into a taken folder", () => {
+  const base = join(scratch, "dotdot");
+  mkdirSync(join(base, "elsewhere", "dir"), { recursive: true });
+  mkdirSync(join(base, "out"));
+  writeFileSync(join(base, "out", "mine.txt"), "mine");
+  symlinkSync(join(base, "elsewhere", "dir"), join(base, "link"));
+  const r = run([GROTESK, "link/../out"], base);
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.deepEqual(listing(join(base, "out")), ["mine.txt"]);
+  assert.deepEqual(listing(join(base, "elsewhere")), ["dir"]);
+  assert.equal(run([GROTESK, "link/../free"], base).status, 0);
+  assert.ok(existsSync(join(base, "free", MANIFEST_PATH)));
+  assert.ok(!existsSync(join(base, "elsewhere", "free")));
+  const mine = run(["--mine", "link/../free"], base);
+  assert.equal(mine.status, 0, mine.stderr);
+  assert.ok(!manifestAt(join(base, "free")).origin);
+});
+
+test("a link to an empty folder is a link with a trailing slash too", () => {
+  mkdirSync(join(scratch, "slashtarget"));
+  symlinkSync(join(scratch, "slashtarget"), join(scratch, "slashlink"));
+  const r = run([GROTESK, "slashlink/"]);
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.deepEqual(listing(join(scratch, "slashtarget")), []);
+  assert.equal(run([GROTESK, "slashfree/"]).status, 0);
+});
+
+test("an empty argument is exit 2, and never means the current folder", () => {
+  const here = join(scratch, "emptyarg");
+  assert.equal(run([GROTESK, here]).status, 0);
+  const before = readFileSync(join(here, MANIFEST_PATH), "utf8");
+  for (const args of [["--mine", ""], ["", "x"], [GROTESK, ""]]) {
+    const r = run(args, here);
+    assert.equal(r.status, 2, JSON.stringify(args) + r.stderr);
+  }
+  assert.equal(readFileSync(join(here, MANIFEST_PATH), "utf8"), before);
+});
+
+test("--mine does not write through a manifest that is a link: exit 4, with a fix", () => {
+  const dir = join(scratch, "linkedmanifest");
+  run([GROTESK, dir]);
+  const outside = join(scratch, "outside.json");
+  cpSync(join(dir, MANIFEST_PATH), outside);
+  rmSync(join(dir, MANIFEST_PATH));
+  symlinkSync(outside, join(dir, MANIFEST_PATH));
+  const before = readFileSync(outside, "utf8");
+  const r = run(["--mine", dir]);
+  assert.equal(r.status, 4, r.stdout);
+  assert.match(r.stderr, /is a link[\s\S]*fix: /);
+  assert.equal(readFileSync(outside, "utf8"), before);
+});
+
+test("a source folder whose name is no line of text is recorded as a local folder", () => {
+  const from = copy("two\nlines");
+  const to = join(scratch, "twolines-to");
+  const r = run([from, to]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(manifestAt(to).origin[0].source, "a local folder");
+});
+
+test("a source with a file that cannot be read is exit 4, and nothing is written", () => {
+  const from = copy("unreadable");
+  chmodSync(join(from, "consts.js"), 0);
+  const to = join(scratch, "unreadable-to");
+  const r = run([from, to]);
+  chmodSync(join(from, "consts.js"), 0o644);
+  assert.equal(r.status, 4, r.stderr);
+  assert.match(r.stderr, /consts\.js[\s\S]*fix: /);
+  assert.ok(!existsSync(to));
 });
 
 test("bare and --help are the primer, exit 0; a malformed invocation is exit 2", () => {

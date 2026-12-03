@@ -16,8 +16,8 @@ const PRIMER = `usage: node scripts/pkg/vendor.js <from> <to> [--source <text>]
 A package's "origin" records what it was when it arrived from elsewhere. Editing it later is not recorded:
 whether it was modified is derived from the record (scripts/pkg/notices.js).
 
-<from> <to>   copies the package folder <from> to <to>, its files unchanged (links are copied as the files they
-              name), and appends an origin entry to the copy's ${MANIFEST_PATH} unless it already matches its last one.
+<from> <to>   copies the package folder <from> (or a link to one; links inside it are not read) to <to>, its files
+              unchanged, and appends an origin entry to the copy's ${MANIFEST_PATH} unless it already matches its last one.
               <to> must not exist, or be an empty folder. --source <text> is what to record as the source; the
               default is <from>'s folder name, never its path.
 --mine <dir>  marks the package as yours: removes the last origin entry, and only that. Earlier hands' entries stay.
@@ -47,6 +47,8 @@ function asked(argv) {
   }
   const mine = flags.get("--mine");
   const source = flags.get("--source");
+  // an empty one would resolve to the current folder
+  if (mine === "" || rest.includes("")) return "a folder is given as an empty string";
   if (mine !== undefined) return rest.length || source !== undefined ? "--mine takes one folder and nothing else" : { mine };
   if (rest.length !== 2) return "give the folder to copy and where to";
   if (source !== undefined && !isSource(source)) return "--source takes one line that says where the package is from";
@@ -84,16 +86,23 @@ function write(to, files) {
 
 /** @param {string} from @param {string} to @param {string | undefined} source @returns {Promise<number>} */
 async function vendor(from, to, source) {
-  const occupied = taken(to);
+  // one spelling for every check and write: lstat follows `link/..` and `link/`, which join() does not
+  const dest = resolve(to);
+  const occupied = taken(dest);
   if (occupied) return fail(EXIT.conflict, `${to} ${occupied}, and vendor writes over nothing`, "give a folder that does not exist, or an empty one");
-  if (`${real(resolve(to))}${sep}`.startsWith(`${real(resolve(from))}${sep}`)) return fail(EXIT.usage, `${to} is inside ${from}, so the copy would become part of the package it copies`, "give a folder outside it");
-  const r = await recordArrival(readPackageFolder(from), { source: source ?? folderSource(resolve(from), homedir()), kitVersion: KIT_VERSION });
+  if (`${real(dest)}${sep}`.startsWith(`${real(resolve(from))}${sep}`)) return fail(EXIT.usage, `${to} is inside ${from}, so the copy would become part of the package it copies`, "give a folder outside it");
+  let found;
+  try { found = readPackageFolder(from); } catch (e) {
+    if (!(/** @type {NodeJS.ErrnoException} */ (e).code)) throw e;
+    return fail(EXIT.target, `${from} cannot be read, and nothing was written: ${/** @type {Error} */ (e).message}`, "make every file of the package readable");
+  }
+  const r = await recordArrival(found, { source: source ?? folderSource(resolve(from), homedir()), kitVersion: KIT_VERSION });
   if (!r.files || !r.manifest) {
     console.error(`error: ${from} was not copied: its manifest does not describe its files, so no origin could say what arrived`);
     console.error(linesOf(r.diagnostics));
     return EXIT.target;
   }
-  write(to, r.files);
+  write(dest, r.files);
   const { name, version, license, origin } = r.manifest;
   const last = /** @type {import("../../kit/package/package.js").OriginEntry} */ (origin?.at(-1));
   console.log(`${to}: copied ${name} ${version}, ${Object.keys(r.files).length} files`);
@@ -108,9 +117,16 @@ async function vendor(from, to, source) {
   return EXIT.ok;
 }
 
+/** `path`'s own stat, or undefined when it cannot be had: reading it then says why. @param {string} path */
+function statOfLink(path) {
+  try { return lstatSync(path); } catch { return undefined; }
+}
+
 /** @param {string} dir @returns {number} */
 function mine(dir) {
   const path = join(dir, MANIFEST_PATH);
+  // a linked manifest is not part of a package (dir.js), and writing it would change a file elsewhere
+  if (statOfLink(path)?.isSymbolicLink()) return fail(EXIT.target, `${path} is a link, and was not changed`, "give a package's folder with its manifest as a file in it");
   let bytes;
   try { bytes = readFileSync(path); } catch (e) { return fail(EXIT.target, `cannot read ${path} (${/** @type {NodeJS.ErrnoException} */ (e).code})`, "give a package's folder"); }
   const text = textOf(bytes);
@@ -124,7 +140,7 @@ function mine(dir) {
   if (r.text === null || !r.removed) return fail(EXIT.no, `${dir} has no origin, so there is nothing to remove`, "nothing to do: its edits are already just edits");
   writeFileSync(path, r.text);
   console.log(`${path}: removed the last origin entry: ${originLine(r.removed)}`);
-  if (lstatSync(dir).isSymbolicLink()) console.log(`${dir} is a link: the folder it names was changed, ${real(resolve(dir))}`);
+  if (lstatSync(resolve(dir)).isSymbolicLink()) console.log(`${dir} is a link: the folder it names was changed, ${real(resolve(dir))}`);
   console.log(r.remaining ? `${r.remaining} earlier ${r.remaining === 1 ? "entry stays" : "entries stay"}; running this again would remove another hand's record` : "no origin is left: its edits are just edits");
   return EXIT.ok;
 }

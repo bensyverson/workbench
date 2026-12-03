@@ -199,3 +199,9 @@ test("the default source is a folder's own name, never its path, and never the h
   assert.equal(folderSource("/Users/someone/", "/Users/someone"), "a local folder");
   assert.equal(folderSource("/", "/Users/someone"), "a local folder");
 });
+
+test("the default source never gives the home folder's name in another case, and is always a source", () => {
+  assert.equal(folderSource("/users/SomeOne", "/Users/someone"), "a local folder");
+  assert.equal(folderSource("/Users/someone/two\nlines", "/Users/someone"), "a local folder");
+  assert.equal(folderSource("/Users/someone/ ", "/Users/someone"), "a local folder");
+});

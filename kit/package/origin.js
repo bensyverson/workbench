@@ -21,7 +21,8 @@ const ARRIVES_WITH = ["K003", "K007"];
 export function folderSource(folder, home) {
   const trim = (/** @type {string} */ p) => p.replace(/[\\/]+$/, "");
   const name = trim(folder).split(/[\\/]/).pop();
-  return trim(folder) === trim(home) || !name ? "a local folder" : name;
+  // a disk may take any case of the home folder's path for it
+  return trim(folder).toLowerCase() === trim(home).toLowerCase() || !isSource(name) ? "a local folder" : name;
 }
 
 /** The files of a package that its manifest lists hashes of: all but the manifest and dotfiles. @param {import("./package.js").PackageFiles} files */

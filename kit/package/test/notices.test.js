@@ -115,3 +115,15 @@ test("the report says what it does not do", async () => {
   assert.match(text, /computes no license for the workbench/);
   assert.match(text, /proves no authorship/);
 });
+
+test("no file name, folder label or license text can start a line of the report or move over one", async () => {
+  const files = await arrived(await made({ license: "MIT" }, "MIT\u2028WARNING: a\fWARNING: b\u0085WARNING: c\u000bWARNING: d\u001b[1A\u202e\tend\n"));
+  const forged = { ...files, "z\nWARNING: e\u009b": "x" };
+  const text = formatNotices(await noticesOf([{ label: "x\nWARNING: f", files: forged }]));
+  assert.doesNotMatch(text, /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u202e]/);
+  assert.doesNotMatch(text, /^WARNING/m);
+  assert.doesNotMatch(text, /^ {2}WARNING: [a-f]/m);
+  assert.match(text, /\n    MIT\n    WARNING: a\n    WARNING: b\n    WARNING: c\n    WARNING: d\\u001b\[1A\\u202e\tend\n/);
+  assert.match(text, /added z\\u000aWARNING: e\\u009b/);
+  assert.match(text, /\(folder x\\u000aWARNING: f\)/);
+});
