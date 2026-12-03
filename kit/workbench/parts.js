@@ -169,8 +169,7 @@ export function createEnds(parts, controls, ctx, report) {
 
   /**
    * A wire's producer: an output, or a page Control. `page.out.<control>` into a part that has that Control as its own
-   * (keyed, with `to`, a record Control, or its own copy of a shared one) is that part's, so one workbench that plays
-   * one instance plays two.
+   * (keyed, with `to`, a record Control, automatic, or named by its own page name) is that part's.
    * @param {unknown} v @param {string | null} consumer  the part the wire feeds @param {At} at @param {string} call
    * @returns {End | null}
    */
@@ -184,14 +183,21 @@ export function createEnds(parts, controls, ctx, report) {
       return { part: page, side: "out", name: n, text: `${PAGE}.out.${n}`, ...(framed ? { framed } : {}) };
     }
     const scoped = scopedOf(controls, control);
-    if (scoped.length) {
-      report.error(at, "S111", `${call}: the page has no Control '${control}' for this wire: ${scoped.map((s) => `'${s}'`).join(" and ")} ${scoped.length === 1 ? "is" : "are"} each one part's own (keyed, with to, a record Control, or its own copy of a shared one), and page.out.${control} names one only in a wire into the part that declares it`, `wire the part's own by its page name: ${scoped.map((s) => `page.out[${JSON.stringify(s)}]`).join(" or ")}`);
+    // a part whose input is hidden or fed by a part has no Control until a wire takes one by its own name
+    const declarers = [...parts.values()].filter((p) => p.ui?.controls?.[control] && !p.ui.controls[control].local).map((p) => scopedName(p.name, control));
+    const own = scoped.length ? scoped : declarers;
+    if (own.length) {
+      const why = scoped.length ? `${scoped.map((s) => `'${s}'`).join(" and ")} ${scoped.length === 1 ? "is" : "are"} each one part's own (a Control no wire shares, or its own copy of a shared one)` : "every input a Control of that name plays is hidden or fed by a part";
+      report.error(at, "S111", `${call}: the page has no Control '${control}' for this wire: ${why}, and page.out.${control} names one only in a wire into a part that declares it, or once a part shares it`, `wire a part's own by its page name: ${own.map((s) => `page.out[${JSON.stringify(s)}]`).join(" or ")}; or share one, by also wiring page.out.${control} into a declaring part's in.${control}`);
       return null;
     }
     if (saidOfPart(control, at, call)) return null;
-    const has = Object.keys(controls);
+    // listed from the declarations, since which Controls are on the page depends on the wires, this one among them
+    const dotted = control.includes(".");
+    const has = [...new Set([...parts.values()].flatMap((p) => Object.entries(/** @type {Record<string, any>} */ (p.ui?.controls ?? {})).filter(([, c]) => !c.local).map(([n]) => (dotted ? scopedName(p.name, n) : n))))];
     const declare = `declare it in the UI of a part's package: controls: { ${control}: { kind: <kind> } }`;
-    report.error(at, "S111", `${call}: the page has no Control '${control}'.${didYouMean(control, has)} Its Controls: ${has.length ? has.join(", ") : "none"}`, has.length ? `use one of: ${has.map((n) => `page.out.${n}`).join(", ")}, or ${declare}` : declare);
+    const spelled = has.map((n) => (dotted ? `page.out[${JSON.stringify(n)}]` : `page.out.${n}`));
+    report.error(at, "S111", `${call}: the page has no Control '${control}'.${didYouMean(control, has)} Its Controls: ${has.length ? has.join(", ") : "none"}`, has.length ? `use one of: ${spelled.join(", ")}, or ${declare}` : declare);
     return null;
   }
 

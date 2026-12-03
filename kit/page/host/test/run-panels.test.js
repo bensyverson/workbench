@@ -134,3 +134,16 @@ test("the controls view is drawn again when the session's forms differ, and left
   box.replaceChildren();
   assert.equal(fillControls(box, session, draw), true, "an emptied view is drawn");
 });
+
+test("the keys line names the part of a part's own Control, so two parts' Controls of one label read apart", async () => {
+  const { keysText } = await import("../run-panels.js");
+  const forms = [
+    { name: "bells.kick", part: "bells", label: "Kick", keys: { kick: ["Space"] } },
+    { name: "drums.kick", part: "drums", label: "Kick", keys: { kick: ["Enter"] } },
+    { name: "pad", keys: ["KeyA"] },
+    { name: "fm.spare", part: "fm", keys: ["KeyU"] },
+    { name: "tune", label: "Tune" },
+    { name: "hush", label: "Hush", part: "bells", sharedBy: ["bells", "drums"], keys: ["KeyH"] },
+  ];
+  assert.equal(keysText(forms), 'bells Kick: {"kick":["Space"]} · drums Kick: {"kick":["Enter"]} · pad: ["KeyA"] · fm.spare: ["KeyU"] · bells + drums Hush: ["KeyH"]');
+});

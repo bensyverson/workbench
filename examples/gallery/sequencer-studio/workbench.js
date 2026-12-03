@@ -25,22 +25,8 @@ export default ($) => {
     .part(bells).part(drums).part(piano)
     .wire(bells.out.note, piano.in.hit.bells)
     .wire(drums.out.note, piano.in.hit.drums)
-    .wire(page.out.fling, bells.in.fling)
-    .wire(page.out.fling, drums.in.fling)
-    .wire(page.out.pop, bells.in.pop)
-    .wire(page.out.pop, drums.in.pop)
-    .wire(page.out["bells.shape"], bells.in.shape)
-    .wire(page.out["drums.shape"], drums.in.shape)
-    .wire(page.out["bells.pitch"], bells.in.pitch)
-    .wire(page.out["drums.pitch"], drums.in.pitch)
-    .wire(page.out["bells.clear"], bells.in.clear)
-    .wire(page.out["drums.clear"], drums.in.clear)
     .wire(page.out.kick, bells.in.kick)
     .wire(page.out.kick, drums.in.kick)
-    .wire(page.out.scale, piano.in.scale)
-    .wire(page.out.freeze, piano.in.freeze)
-    .wire(page.out.wipe, piano.in.wipe)
-    .wire(page.out.mute, piano.in.mute)
     .show({ dir: "column", items: [
       { share: 5, cell: { dir: "row", items: [{ share: 1, cell: bells.view.box }, { share: 1, cell: drums.view.box }] } },
       { share: 4, cell: piano.view.keys },

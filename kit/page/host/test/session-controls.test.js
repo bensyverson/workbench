@@ -30,7 +30,7 @@ test("52a. the session logs a Control's change with its stamp, lists the forms f
   const [n, d = "1"] = String(e.T).split("/");
   assert.ok(Math.abs(Number(n) / Number(d) - (s.page.run.seconds + 0.004)) < 1e-9, `stamped from the event: ${e.T}`);
   const forms = s.forms();
-  assert.deepEqual(forms.map((x) => x.name), ["pads", "notes", "tempo", "wave", "mute", "word"], "spare is unwired, so hidden");
+  assert.deepEqual(forms.map((x) => x.name), ["pads", "notes", "tempo", "wave", "mute", "word"], "spare's input is hidden");
   assert.deepEqual(forms.find((x) => x.name === "pads").buttons, ["hold", "latch"]);
   assert.throws(() => s.control("spare", { value: 1 }), /spare/);
 });
@@ -42,10 +42,10 @@ test("52b. the ui-control probe (reviewer-tests-43), rewritten: a UI whose Contr
   const ui = defineUI(W.grammar, { controls: { ship: { kind: "buttons", buttons: ["fire", "thrust"] }, steer: { kind: "buttons", buttons: ["left", "right"] } } });
   const { composed } = examplePreset("p", () => W.grammar("hero"));
   const run = createRun(composed, { runtimes: [W.runtime] });
-  assert.doesNotThrow(() => run.input({ kind: "control", T: 0.1, part: "page", name: "ship", value: { fire: true, thrust: false } }));
-  assert.doesNotThrow(() => run.input({ kind: "control", T: 0.2, part: "page", name: "steer", value: { left: true, right: false } }));
+  assert.doesNotThrow(() => run.input({ kind: "control", T: 0.1, part: "page", name: "hero.ship", value: { fire: true, thrust: false } }));
+  assert.doesNotThrow(() => run.input({ kind: "control", T: 0.2, part: "page", name: "hero.steer", value: { left: true, right: false } }));
   run.runUntil(1);
   assert.equal(run.state("hero").n, 2);
   const s = createSession({ composed, runtimes: [W.runtime], packages: [{ name: "p", loaded: { ui } }], rebuild: null, diagnostics: [] }, { requestFrame: frames().requestFrame });
-  assert.doesNotThrow(() => s.control("ship", { fire: true, thrust: true }));
+  assert.doesNotThrow(() => s.control("hero.ship", { fire: true, thrust: true }));
 });

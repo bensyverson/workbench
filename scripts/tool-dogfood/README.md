@@ -12,7 +12,7 @@ node scripts/tool-dogfood/record.js <leg dir> <sonnet | haiku>                  
 
 ## The task, and what a leg is given
 
-`bench` ([task.md](task.md)): a studio (music, no game, not the survey) whose list holds three warnings at a line of its file (two S126, one S120: [given/workbench.js](given/workbench.js)). The leg writes a tool package that shows the most serious one in full with the counts and a press that shows its line, imports it and places it.
+`bench` ([task.md](task.md)): a studio (music, no game, not the survey) whose list holds two warnings at a line of its file (two S126: [given/workbench.js](given/workbench.js); the runs recorded before 2026-12-03 saw an S120 too, a code auto-wiring retired). The leg writes a tool package that shows the most serious one in full with the counts and a press that shows its line, imports it and places it.
 
 [setup.js](setup.js) writes `task.md`, [`rules.md`](rules.md), `workbench.js`, the packages `loops`, `transport`, `tone` and `drums` (the [workbench language dogfood](../workbench-language-dogfood/README.md)'s), `docs/kit/` (that packet's pages, and `panel/README.md`, which API.md links for a panel's props), `check.sh` and `hash.sh`. The brief is that packet's built one. `check.sh` runs from `<dir>.kit`, a copy of the kit and its tools. No example, test, project document or reference is in either; a test holds that nothing there declares a tool.
 

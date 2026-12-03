@@ -74,14 +74,14 @@ test("the survey loads, builds and runs", async () => {
   assert.equal(w.sourceName, "workbench.js");
 });
 
-test("a glue that wires a page Control to a part gives the composed page that Control; one that does not is told so (S120), and still loads", async () => {
+test("the composed page lists the Control a part's input is played by with no wire written, and none for a hidden one", async () => {
   const w = await survey();
-  assert.deepEqual(w.diagnostics.filter((d) => d.code === "S120"), []);
-  const page = /** @type {any} */ (w.composed.parts.find((/** @type {any} */ p) => p.dialect === "page"));
-  assert.ok(page?.controls?.drive, "the composed page lists the rover's drive Control");
-  const unwired = await surveyWith((t) => t.replace("    .wire(page.out.drive, scout.in.drive)\n", ""));
-  assert.deepEqual(unwired.diagnostics.map((d) => [d.code, d.severity]), [["S120", "warning"]]);
-  assert.ok(unwired.composed, "a warning: the workbench runs, and nobody can drive it");
+  assert.deepEqual(w.diagnostics.filter((d) => /^S1(29|30)/.test(d.code)), []);
+  const controlsOf = (/** @type {any} */ x) => Object.keys(x.composed.parts.find((/** @type {any} */ p) => p.dialect === "page")?.controls ?? {});
+  assert.deepEqual(controlsOf(w), ["scout.drive"]);
+  const hidden = await surveyWith((t) => t.replace("    .part(log)\n", "    .part(log)\n    .hide(scout.in.drive)\n"));
+  assert.deepEqual(hidden.diagnostics, []);
+  assert.deepEqual(controlsOf(hidden), []);
 });
 
 test("the seams trial's bounce and swarm load and run", async () => {

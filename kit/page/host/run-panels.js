@@ -79,3 +79,14 @@ export function fillControls(box, session, draw) {
   fill(box, forms.map(draw));
   return true;
 }
+
+/**
+ * The line of keys beside the forms: each keyed Control by its label (else its page name) and its codes, a part's own
+ * with its part named, since two parts' Controls may share a label.
+ * @param {any[]} forms  the session's
+ */
+export const keysText = (forms) => forms.map((f) => {
+  if (!Object.keys(f.keys ?? {}).length && !Array.isArray(f.keys)) return null;
+  const whose = f.sharedBy?.join(" + ") ?? f.part;
+  return `${f.label ? `${whose ? `${whose} ` : ""}${f.label}` : f.name}: ${JSON.stringify(f.keys)}`;
+}).filter(Boolean).join(" · ");

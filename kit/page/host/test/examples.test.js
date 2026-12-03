@@ -123,7 +123,7 @@ test("examples/survey is played with keys through a declared Control: a held key
   assert.equal(s.key({ type: "keydown", code: "ArrowRight" }), true, "the arrow is the drive Control's");
   play(f, 1000, 32);
   const sent = s.page.run.log.inputs.filter((e) => e.kind === "control");
-  assert.deepEqual([sent[0].part, sent[0].name, sent[0].value], ["page", "drive", { up: false, down: false, left: false, right: true }]);
+  assert.deepEqual([sent[0].part, sent[0].name, sent[0].value], ["page", "scout.drive", { up: false, down: false, left: false, right: true }]);
   const at1 = s.viewSnapshot("scout", "rover").state;
   assert.ok(at1.x > at0.x + 20 && at1.y === at0.y, `the rover went east: ${at0.x} to ${at1.x}`);
   assert.equal(s.key({ type: "keyup", code: "ArrowRight" }), true);

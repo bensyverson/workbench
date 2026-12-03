@@ -5,6 +5,7 @@
 // when logged; routed only when the composition has the built-in page part. Massaged for declared Controls
 // (2026-11-27): the walker's UI declares its own `pad` Control, a buttons Control of one button, `right`, where
 // PAGE_CONTROLS once gave the DMG pad; a buttons Control sends two records a frame, as the page's controls did.
+// The Control is the part's own, played automatically (2026-12-03): a wire is written only to give it options.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay } from "../index.js";
@@ -23,19 +24,20 @@ function walker(clock, max) {
   return { ...t, packages: [{ name: "walk", ui }] };
 }
 const PAD = (/** @type {boolean} */ right) => ({ right });
-const press = (/** @type {number | string} */ T, right = true) => ({ kind: "control", T, part: "page", name: "pad", value: PAD(right) });
+const press = (/** @type {number | string} */ T, right = true) => ({ kind: "control", T, part: "page", name: "hero.pad", value: PAD(right) });
 
 /** @param {any} W @param {Record<string, unknown>} [o]  the wire's options */
 function wired(W, o) {
   const w = /** @type {any} */ (W.grammar("hero"));
-  return composedFrom(workbench("walk").part(w).wire(page.out.pad, w.in.pad, o).show("state"));
+  const base = workbench("walk").part(w);
+  return composedFrom((o ? base.wire(page.out["hero.pad"], w.in.pad, o) : base).show("state"));
 }
 
 /** The smallest max the check accepts on a reliable page wire into a consumer on this clock. @param {any} clock */
 function smallest(clock) {
   for (let m = 1; m < 10000; m++) {
     const W = walker(clock, m), w = /** @type {any} */ (W.grammar("hero"));
-    if (!workbench("walk").part(w).wire(page.out.pad, w.in.pad).show("state").check().length) return m;
+    if (!workbench("walk").part(w).show("state").check().length) return m;
   }
   throw new Error("no max fits");
 }
@@ -58,8 +60,8 @@ test("a button tap at one stamp reaches the consumer as both records, in the ord
   const b = /** @type {any} */ (W.grammar("hero"));
   // the part's own one-button Control, where PAGE_CONTROLS once gave the A button (declared Controls, 2026-11-27)
   defineUI(W.grammar, { controls: { fire: { kind: "buttons", buttons: ["held"] } } });
-  const composed = composedFrom(workbench("tap").part(b).wire(page.out.fire, b.in.fire).show("state"));
-  const tap = (/** @type {boolean} */ held) => ({ kind: "control", T: 0.3, part: "page", name: "fire", value: { held } });
+  const composed = composedFrom(workbench("tap").part(b).show("state"));
+  const tap = (/** @type {boolean} */ held) => ({ kind: "control", T: 0.3, part: "page", name: "hero.fire", value: { held } });
   const run = createRun(composed, { runtimes: [W.runtime], inputs: [tap(true), tap(false)] });
   run.runUntil(1);
   assert.deepEqual(run.diagnostics, []);
@@ -82,7 +84,7 @@ test("the check sizes a page wire for a press and a release per Control per fram
   assert.equal(pageRuntimeFor({ pad: { perFrame: PER_FRAME } }).events.out.pad, 2);
   const W = walker({ frame: true }, 1), h = /** @type {any} */ (W.grammar("hero"));
   // a warning since Ben's ruling of 2026-11-26 that a page wire past its size folds; until then an error (3bfd8ee)
-  assert.deepEqual(workbench("walk").part(h).wire(page.out.pad, h.in.pad).show("state").check().map((/** @type {any} */ d) => [d.code, d.severity]), [["S116", "warning"]], "a frame consumer taking one");
+  assert.deepEqual(workbench("walk").part(h).show("state").check().map((/** @type {any} */ d) => [d.code, d.severity]), [["S116", "warning"]], "a frame consumer taking one");
   assert.equal(smallest({ frame: true }), 2);
   assert.equal(smallest({ tick: 1 / 4 }), 120, "60 frames of at most 1/240 s in a quarter second, two changes each");
 });
@@ -106,7 +108,7 @@ test("past the bound, a page wire's overflow policy trims what a step takes, cou
   const run = createRun(composed, { runtimes: [W.runtime], frames: "display", inputs });
   run.runUntil(2 / 60);
   assert.deepEqual(run.state("hero").rights, [0, 1], "the newest two");
-  assert.deepEqual(run.stats().overflow, { "page.out.pad → hero.in.pad": 1 });
+  assert.deepEqual(run.stats().overflow, { "page.out.hero.pad → hero.in.pad": 1 });
   assert.deepEqual(run.diagnostics.map((d) => [d.code, d.severity]), [["N001", "warning"]]);
 });
 
@@ -122,7 +124,7 @@ test("past the bound on a page wire with no policy, a step takes the first max-1
   assert.deepEqual(run.state("hero").rights.slice(0, 2), [1, 1], "the first, then the latest held state (keepLast would give [0, 1], keepFirst [1, 0])");
   assert.deepEqual(run.state("hero").seen.slice(0, 2), [61 / 3600, 65 / 3600], "each keeps its own stamp");
   assert.deepEqual(run.state("hero").rights, [1, 1, 0], "the part keeps running and takes the next frame's record");
-  assert.deepEqual(run.stats().overflow, { "page.out.pad → hero.in.pad": 3 });
+  assert.deepEqual(run.stats().overflow, { "page.out.hero.pad → hero.in.pad": 3 });
   assert.deepEqual(run.stats().stopped, {});
   assert.deepEqual(run.diagnostics.map((d) => [d.code, d.severity]), [["N001", "warning"]]);
   assert.match(run.diagnostics[0].message, /latest/);
@@ -131,7 +133,7 @@ test("past the bound on a page wire with no policy, a step takes the first max-1
 
 test("a page consumer that takes one per step gets only the latest held state, so a tap inside one frame leaves the button up", () => {
   const W = walker({ frame: true }, 1), h = /** @type {any} */ (W.grammar("hero"));
-  const ds = workbench("walk").part(h).wire(page.out.pad, h.in.pad).show("state").check();
+  const ds = workbench("walk").part(h).show("state").check();
   assert.deepEqual(ds.map((/** @type {any} */ d) => [d.code, d.severity]), [["S116", "warning"]], "a warning naming the fold, not a refusal");
   assert.match(ds[0].message, /fold/);
   const composed = wired(W);
@@ -139,7 +141,7 @@ test("a page consumer that takes one per step gets only the latest held state, s
   const run = createRun(composed, { runtimes: [W.runtime], frames: "display", inputs });
   run.runUntil(3 / 60);
   assert.deepEqual(run.state("hero").rights, [0, 1], "the release, then the next frame's press");
-  assert.deepEqual(run.stats().overflow, { "page.out.pad → hero.in.pad": 1 });
+  assert.deepEqual(run.stats().overflow, { "page.out.hero.pad → hero.in.pad": 1 });
   assert.deepEqual(run.diagnostics.map((d) => d.code), ["N001"]);
 });
 
@@ -225,7 +227,7 @@ test("a page input is copied when logged: a later host mutation changes nothing,
   const run = createRun(composed, { runtimes: [W.runtime] });
   run.runUntil(0.25);
   const pad = PAD(true);
-  run.input({ kind: "control", T: 0.3, part: "page", name: "pad", value: pad });
+  run.input({ kind: "control", T: 0.3, part: "page", name: "hero.pad", value: pad });
   pad.right = false;
   run.runUntil(1);
   assert.deepEqual(run.state("hero").rights, [1]);
@@ -237,7 +239,7 @@ test("a page input is checked when it is logged, by run.input too", () => {
   const W = walker({ tick: 1 / 4 }, smallest({ tick: 1 / 4 }));
   const run = createRun(wired(W), { runtimes: [W.runtime] });
   // the value is held to the declared Control's seam (N012), and a name the page lacks is N013 (declared Controls)
-  assert.throws(() => run.input({ kind: "control", T: 0.3, part: "page", name: "pad", value: { right: 1 } }), /N012.*pad/);
+  assert.throws(() => run.input({ kind: "control", T: 0.3, part: "page", name: "hero.pad", value: { right: 1 } }), /N012.*pad/);
   assert.throws(() => run.input({ kind: "control", T: 0.3, part: "page", name: "knob", value: {} }), /N013.*'knob'/);
 });
 

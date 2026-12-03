@@ -208,24 +208,27 @@ test("S111 at the wire: a page Control no part declares, and a scoped one named 
   const start = () => workbench("t").part(a).part(b).wire(page.out.volume, a.in.volume).wire(page.out.key, a.in.key);
   let w = start();
   let line = here(); const x = w.wire(page.out.volum, b.in.i).show(a);
-  one(check(x), "S111", line, /the page has no Control 'volum'/, /volume/);
+  one(errors(check(x)), "S111", line, /the page has no Control 'volum'/, /volume/);
   w = start();
   line = here(); const y = w.wire(page.out.key, b.in.i).show(a);
-  one(check(y), "S111", line, /page\.out\["a\.key"\]/);
+  one(errors(check(y)), "S111", line, /page\.out\["a\.key"\]/);
 });
 
-test("S119 at the second part's .part, S120 at the part, S121 at the opening", () => {
+test("S119 at the second part's .part, S130 at its .wire, S129 at the second part, S121 at the opening", () => {
   const A = knobs("amp", { volume: slider }), B = knobs("mix", { volume: { ...slider, max: 2 } });
   const a = A("a"), b = B("b");
   const w = workbench("t").part(a);
   let line = here(); const x = w.part(b).wire(page.out.volume, a.in.volume).wire(page.out.volume, b.in.volume);
-  one(errors(check(x.show(a))), "S119", line, /declared by part 'a' \(amp\)/);
-  line = here(); const y = workbench("t").part(a).show(a);
-  const d = one(check(y), "S120", line, /\.wire\(page\.out\.volume, a\.in\.volume\)/);
-  assert.equal(d.severity, "warning");
+  one(errors(check(x.show(a))), "S119", line, /part 'a' \(amp\), which declares/);
+  const again = workbench("t").part(a);
+  line = here(); const y = again.wire(page.out.volume, a.in.volume).show(a);
+  assert.equal(one(check(y), "S130", line, /delete it/).severity, "warning");
   const keyed = { ...slider, keys: { down: ["KeyA"], up: ["KeyD"] } };
   const K = knobs("one", { volume: keyed }), L = knobs("two", { pan: keyed }, "pan");
   const k = K("k"), l = L("l");
+  const first = workbench("t").part(k);
+  line = here(); const clash = first.part(l).show(k);
+  one(check(clash), "S129", line, /'k\.volume' and 'l\.pan'/, /\.hide\(l\.in\.pan\)/);
   const opening = here(); const z = workbench("t").part(k).part(l).wire(page.out.volume, k.in.volume).wire(page.out.pan, l.in.pan).show(k);
   const s121 = check(z).filter((e) => e.code === "S121");
   one(s121.slice(0, 1), "S121", opening, /KeyA/);
@@ -351,5 +354,5 @@ after(() => {
 });
 
 test("the codes are the workbench's, and the retired numbers are not among them", () => {
-  for (const c of ["S101", "S103", "S104", "S301"]) assert.equal(c in WORKBENCH_CODES, false, c);
+  for (const c of ["S101", "S103", "S104", "S120", "S301"]) assert.equal(c in WORKBENCH_CODES, false, c);
 });

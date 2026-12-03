@@ -112,10 +112,9 @@ test("finding 2: wb-edit to an argument is judged by the page's own writeProblem
   await refusedBoth({ markup: `<button id="x-a" wb-edit="\${state.pins[0].at}" wb-value='"left"'>q</button>` }, /^W009 .*sends "left", which the host refuses: H012/, /H012/);
 });
 
-// a lens's glass picker: a choice the fixture's part takes as an Event input, wired from the page
+// a lens's glass picker: a choice the fixture's part takes as an Event input, played from the page
 const picker = {
   ui: (t) => t.replace(`mode: { kind: "choice"`, `glass: { kind: "choice", options: ["BK7", "SF11"], value: "BK7", label: "Glass" },\n    mode: { kind: "choice"`),
-  glue: (t) => t.replace(`.wire(page.out.mode, board.in.mode)`, `.wire(page.out.mode, board.in.mode)\n    .wire(page.out.glass, board.in.glass)`),
   files: {
     "pins.dialect.js": (t) => t.replace(`mode: { seam: "Event<{ value: 'soft' | 'hard' }>", note: "the mode" },`, `mode: { seam: "Event<{ value: 'soft' | 'hard' }>", note: "the mode" },\n      glass: { seam: "Event<{ value: 'BK7' | 'SF11' }>", note: "a glass" },`),
     "pins.runtime.js": (t) => t.replace("mode: 8 }", "mode: 8, glass: 8 }"),
@@ -187,7 +186,6 @@ test("finding 3: an input bound to a param with options is held to them", () => 
 // an FM voice's per-operator level: one keyed Control, each operator's instance with its own range
 const operators = {
   ui: (t) => t.replace(`mode: { kind: "choice"`, `level: { kind: "number", min: 0, max: 1, value: 0, label: "Level", each: () => [{ key: "carrier", label: "Carrier", max: 0.5 }, { key: "ratio", label: "Ratio" }, { key: "modulator", label: "Modulator", max: 2 }] },\n    mode: { kind: "choice"`),
-  glue: (t) => t.replace(`.wire(page.out.mode, board.in.mode)`, `.wire(page.out.mode, board.in.mode)\n    .wire(page.out.level, board.in.level)`),
   files: {
     "pins.dialect.js": (t) => t.replace(`mode: { seam: "Event<{ value: 'soft' | 'hard' }>", note: "the mode" },`, `mode: { seam: "Event<{ value: 'soft' | 'hard' }>", note: "the mode" },\n      level: { seam: "Event<{ key: str, value: f64 }>", note: "an operator's level" },`),
     "pins.runtime.js": (t) => t.replace("mode: 8 }", "mode: 8, level: 8 }"),
@@ -230,7 +228,7 @@ test("finding 6: maxlength is read as a browser reads it: empty or negative is n
 });
 
 test("finding 7: a Control the part declares that no wire carries to the part is refused, from the composed record's viewControls", async () => {
-  const unwired = (t) => t.replace(`.wire(page.out.mode, board.in.mode)\n`, "");
+  const unwired = (t) => t.replace(".wire(board.out.gain, plate.in.n)", ".wire(board.out.gain, plate.in.n).hide(board.in.mode)");
   const r = await refusedBoth({ glue: unwired, markup: `<button id="x-a" wb-control="mode" wb-value='{"value": "hard"}'>q</button>` }, /^W009 .*<button wb-control="mode"> sends \{"value":"hard"\}, which the host refuses: N013 .*no wire carries it to board/, /N013 .*no wire carries/);
   assert.ok(r.check.some((d) => /^W009 .*<select wb-control="mode"> can send/.test(d)), "the fixture's own select on it too");
 });

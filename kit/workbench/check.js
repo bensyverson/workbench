@@ -1,18 +1,21 @@
-// The workbench Grammar's root check: the analysis of a workbench. It reads the parts (parts.js), the page's Controls,
-// the frame graph (frames.js), each wire (wire-check.js, cover.js), the wires together and the clock (whole.js) and
-// what the page shows (place.js), says every diagnostic at its call, and keeps the composed record and the plan beside
-// the record that is built (composed.js reads them).
+// The workbench Grammar's root check: the analysis of a workbench. It reads the parts (parts.js), the page's Controls
+// and which of them it plays on its own (page.js, auto-wire.js), the frame graph (frames.js), each wire
+// (wire-check.js, cover.js), the wires together and the clock (whole.js) and what the page shows (place.js), says
+// every diagnostic at its call, and keeps the composed record and the plan beside the record that is built
+// (composed.js reads them).
 
 import { keepBeside, checkedProgram, isStray } from "../define/held.js";
 import { aloneOf } from "./alone.js";
 import { printValue } from "../seam/index.js";
 import { CLOCK_DEFAULT, isClock } from "./clock.js";
 import { viewControls } from "./view-controls.js";
-import { PAGE, isScoped, pageControls, scopedName } from "./page.js";
+import { PAGE, pageControls, scopedName } from "./page.js";
+import { automatic, hiding, keyClaims, readCalls, redundantWires } from "./auto-wire.js";
 import { readParts, createEnds, handleForm, controlForm } from "./parts.js";
 import { frameGraph } from "./frames.js";
 import { createWires } from "./wire-check.js";
 import { cover } from "./cover.js";
+import { portName } from "./members.js";
 import { requiredInputs, loops, timing, isStill } from "./whole.js";
 import { shown } from "./place.js";
 import { reportOf, atCall, atPart } from "./report.js";
@@ -35,19 +38,6 @@ function optionsOf(written, shaped) {
 }
 
 /**
- * A wire into an input the part lacks is B003 already, so S120 must not offer the wire just tried: from a page Control,
- * of that Control's input; from a part's output, of any, since which input was meant is not known. A Control's input is
- * an Event, never required, so this says nothing of S113.
- * @param {import("./parts.js").Part} part @param {string | null} control  the page Control the wire is from
- * @param {Set<string>} attempted
- */
-function mistaken(part, control, attempted) {
-  for (const [n, c] of Object.entries(/** @type {Record<string, any>} */ (part.ui?.controls ?? {}))) {
-    if (control === null || control === n || control === `${part.name}.${n}`) attempted.add(`${part.name}.${c.input}`);
-  }
-}
-
-/**
  * @param {Record<string, any>} record  the workbench's @param {any} ctx
  * @param {(shape: string, value: unknown) => boolean} shaped  whether a value fits one of the Grammar's named shapes
  */
@@ -58,14 +48,13 @@ export function checkWorkbench(record, ctx, shaped) {
 
   const parts = readParts(record, ctx, report);
   const withUI = [...parts.values()].filter((p) => p.ui).map((p) => ({ name: p.name, dialectName: p.dialectName, ui: p.ui }));
-  // read from every wire before any is judged, so the order of the calls decides nothing
-  const named = new Set(/** @type {unknown[][]} */ (record.wire ?? []).flatMap((args) => controlForm(args[0]) ?? []));
-  const { controls, clashes, sharedKeys } = pageControls(withUI, named);
-  for (const c of clashes) report.error(atPart(c.second.part), "S119", `the Control '${c.name}' is declared by part '${c.first.part}' (${c.first.dialect}) as ${JSON.stringify(c.first.decl)} and by part '${c.second.part}' (${c.second.dialect}) as ${JSON.stringify(c.second.decl)}: one name is one Control on the page, so two parts may share it only with equal declarations (a keyed one, or one with to, would be each part's own)`, `give one part its own copy: .wire(page.out[${JSON.stringify(scopedName(c.second.part, c.name))}], ${c.second.part}.in.${c.name}); or rename one part's Control (and its Event input), or make the two declarations equal`);
-  for (const k of sharedKeys) {
-    const copy = k.controls.some((n) => named.has(n) && !isScoped(controls[n].decl));
-    report.warn(undefined, "S121", `the key ${k.code} is bound by two Controls, '${k.controls[0]}' and '${k.controls[1]}': one keyboard has one meaning per key, so '${k.controls[0]}', declared first, takes it`, copy ? "the Control of the part handed to .part first is declared first: reorder the .part calls to give the other the key, or override the key map in the host" : `give '${k.controls[1]}' another code, or override the key map in the host`);
-  }
+  // read from every call before any is judged, so the order of the calls decides nothing
+  const { attempted, named, written } = readCalls(record, parts);
+  const played = automatic(parts, attempted, hiding(record, parts, report));
+  const auto = new Set(played.map((x) => x.name));
+  const { controls, clashes, sharedKeys } = pageControls(withUI, { named, written, auto });
+  for (const c of clashes) report.error(atPart(c.second.part), "S119", `the Control '${c.name}' is shared by part '${c.first.part}' (${c.first.dialect}), which declares it as ${JSON.stringify(c.first.decl)}, and by part '${c.second.part}' (${c.second.dialect}), which declares it as ${JSON.stringify(c.second.decl)}: one name is one Control on the page, so two parts may share it only with equal declarations`, `give ${c.second.part} its own: delete the wire from page.out.${c.name} into ${c.second.part}.in.${c.name} (the Control is then ${scopedName(c.second.part, c.name)}); or rename one part's Control (and its Event input), or make the two declarations equal`);
+  keyClaims(controls, sharedKeys, auto, report);
 
   const ends = createEnds(parts, controls, ctx, report);
 
@@ -79,8 +68,6 @@ export function checkWorkbench(record, ctx, shaped) {
   const frames = frameGraph(parts, edges, report);
 
   const { wires, join } = createWires(frames, report);
-  /** The inputs some call wires, however the wire fared: a wire refused for its producer is that wire's problem, not a missing one. @type {Set<string>} */
-  const attempted = new Set();
   /** Each member some `.wire` starts from. @type {Set<string>} */
   const wired = new Set();
   let hasPage = false;
@@ -89,14 +76,11 @@ export function checkWorkbench(record, ctx, shaped) {
     const source = handleForm(args[0]), target = handleForm(args[1]);
     if (controlForm(args[0]) !== null) hasPage = true;
     if (source?.member !== undefined && parts.has(source.part)) wired.add(`${source.part}.${source.name}.${source.member}`);
-    const into = target?.side === "in" && !target.family ? parts.get(target.part) : undefined;
-    if (into) {
-      const input = `${target?.name}${target?.member !== undefined ? `.${target.member}` : ""}`;
-      attempted.add(`${into.name}.${input}`);
-      if (!Object.hasOwn(into.ports.in, input)) mistaken(into, controlForm(args[0]), attempted);
-    }
-    // refused already; what it was meant to wire counts as attempted above
+    // refused already; what it was meant to wire counts as attempted (auto-wire.js)
     if (isStray(args[0]) || isStray(args[1])) return;
+    // an input the part lacks is B003 already, and has no Control, so its producer is not judged against one
+    const into = target?.side === "in" && !target.family ? parts.get(target.part) : undefined;
+    if (controlForm(args[0]) !== null && into && target && !Object.hasOwn(into.ports.in, target.member === undefined ? target.name : portName(target.name, target.member))) return;
     const a = ends.producer(args[0], target?.part ?? null, at, ".wire");
     const b = ends.end(args[1], ["in", "param"], at, ".wire");
     if (target?.side === "param" && args[2] !== undefined) {
@@ -109,12 +93,18 @@ export function checkWorkbench(record, ctx, shaped) {
 
   const covered = cover(parts, ends, ctx, report, {
     wired,
-    attempted,
     each: record.wireEach ?? [],
     left: record.leave ?? [],
     options: (args) => optionsOf(args[1], shaped),
   });
   for (const w of covered) join(w.at, w.from, w.to, w.options);
+  for (const x of played) {
+    const at = atPart(x.part), input = /** @type {import("./parts.js").Part} */ (parts.get(x.part)).ui.controls[x.control].input;
+    const from = ends.producer({ control: x.name }, x.part, at, ".part");
+    const to = ends.end({ part: x.part, side: "in", name: input }, ["in"], at, ".part");
+    if (from && to) join(at, from, to, { rename: {}, set: {}, delay: false, overflow: null }, true);
+  }
+  redundantWires(wires, controls, report);
 
   const alone = aloneOf(checkedProgram(ctx));
   requiredInputs(parts, attempted, report, alone !== undefined);
@@ -123,7 +113,7 @@ export function checkWorkbench(record, ctx, shaped) {
 
   // a tree its shapes refused is B004 already, and holds nothing to read
   const { show, layout } = shaped("cell", record.show) ? shown(record.show, { parts, frames, report }) : { show: null, layout: null };
-  keepBeside(ctx, composedFrom({ name, clock: isClock(record.clock) ? record.clock : CLOCK_DEFAULT, parts, page: hasPage ? ends.page : null, withUI, wires, frames: frames.frames, show, layout, alone }));
+  keepBeside(ctx, composedFrom({ name, clock: isClock(record.clock) ? record.clock : CLOCK_DEFAULT, parts, page: hasPage || played.length ? ends.page : null, withUI, wires, frames: frames.frames, show, layout, alone }));
 }
 
 /**

@@ -5,8 +5,8 @@
 //
 // For one Control a part's UI declares:
 //   a part-local one (with `to` and no Event input)   plays `<part>.<control>`; it needs no wire
-//   a part's own with an Event input (keyed, or its   plays `<part>.<control>`, once a wire takes it from the page
-//     own copy of a shared one)
+//   a part's own with an Event input (automatic,      plays `<part>.<control>`, once a wire takes it from the page
+//     keyed, or named by its own page name)
 //   a shared one                                      plays `<control>`, once a wire carries it to this part
 // and null otherwise: declared, and not playable in this composition. A name the table lacks is not the part's.
 

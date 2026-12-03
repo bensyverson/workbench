@@ -61,10 +61,9 @@ test("a param edit and a Control's record are logged inputs; a key no Control de
   assert.ok(a.s.page.run.log.inputs.some((i) => i.kind === "param" && i.name === "reach" && i.value === 10));
   assert.equal(a.s.snapshot().parts[0].params.reach, 10);
   const m = mount(await preset("rover", "examples/scout.js"));
-  // the Control's name is its declaration's, the Event input it plays (declared Controls, 2026-11-27; until then the
-  // part's name and the UI's control name derived from its inputs object)
-  m.s.control("drive", { up: false, down: false, left: false, right: true });
-  assert.ok(m.s.page.run.log.inputs.some((i) => i.kind === "control" && i.part === "page" && i.name === "drive" && i.value.right === true));
+  // the Control is the part's own, `<part>.<control>`, the control named as the Event input it plays
+  m.s.control("scout.drive", { up: false, down: false, left: false, right: true });
+  assert.ok(m.s.page.run.log.inputs.some((i) => i.kind === "control" && i.part === "page" && i.name === "scout.drive" && i.value.right === true));
   assert.equal(m.s.key({ type: "keydown", code: "KeyP" }), false);
 });
 

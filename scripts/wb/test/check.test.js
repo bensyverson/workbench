@@ -125,7 +125,7 @@ describe("wb show", { concurrency: true }, () => {
     assert.match(r.stdout, /^ +out +seq\.out\.played +Event</m);
     assert.match(r.stdout, /^ +param +lead\.param\.cutoff +1200 \(20 to 2000\)$/m);
     assert.match(r.stdout, /^ +view +seq\.view\.roll +custom element$/m);
-    assert.match(r.stdout, /^control +page\.out\.depth /m);
+    assert.match(r.stdout, /^control +page\.out\.lead\.depth /m);
     assert.match(r.stdout, /^wire +seq\.out\.played → lead\.in\.note/m);
     rmSync(dir, { recursive: true });
   });

@@ -16,7 +16,7 @@ import { sideOfEnd } from "./parts.js";
 /** @import { Conversion, Overflow } from "./types.js" */
 
 /** A wire's options, each filled in. @typedef {{ rename: Record<string, string>, set: Record<string, unknown>, delay: boolean, overflow: Overflow | null }} Options */
-/** `into` is "param" for a wire into a param (param-wires.js), which kit/run applies between instants. @typedef {{ from: End, to: End, into: "in" | "param", at: At, convert: Array<Conversion & { text: string }>, rename: Record<string, string>, set: Record<string, unknown>, delay: boolean, overflow: Overflow | null, dropped: string[], fill: Record<string, unknown>, ok: boolean }} Wire */
+/** `into` is "param" for a wire into a param (param-wires.js), which kit/run applies between instants; `auto`, a wire no call writes (auto-wire.js), placed at its part. @typedef {{ from: End, to: End, into: "in" | "param", auto?: true, at: At, convert: Array<Conversion & { text: string }>, rename: Record<string, string>, set: Record<string, unknown>, delay: boolean, overflow: Overflow | null, dropped: string[], fill: Record<string, unknown>, ok: boolean }} Wire */
 
 /** @param {Frames} frames @param {Report} report */
 export function createWires(frames, report) {
@@ -26,8 +26,8 @@ export function createWires(frames, report) {
   const wired = new Map();
   const { graph, node, frameName, pathText, refusedPairs } = frames;
 
-  /** @param {At} at @param {End} a @param {End} b @param {Options} opts */
-  function join(at, a, b, opts) {
+  /** @param {At} at @param {End} a @param {End} b @param {Options} opts @param {boolean} [auto]  no call writes the wire */
+  function join(at, a, b, opts, auto = false) {
     const pa = a.part, pb = b.part;
     const into = b.side === "param" ? "param" : "in";
     const text = `${a.text} cannot feed ${b.text}`;
@@ -46,7 +46,7 @@ export function createWires(frames, report) {
     const po = pa.ports.out[a.name], pi = pb.ports.in[b.name];
     if (opts.overflow && pi.seam.kind !== "event") return report.error(at, "S102", `.wire(${a.text}, ${b.text}, { overflow: "${opts.overflow}" }): ${b.text} is a value input, which reads the latest value; overflow is for an Event wire`, "remove overflow", sides);
     /** @type {Wire} */
-    const wire = { from: a, to: b, into, at, convert: [], rename: opts.rename, set: opts.set, delay: opts.delay, overflow: opts.overflow, dropped: [], fill: {}, ok: true };
+    const wire = { from: a, to: b, into, ...(auto ? { auto: /** @type {const} */ (true) } : {}), at, convert: [], rename: opts.rename, set: opts.set, delay: opts.delay, overflow: opts.overflow, dropped: [], fill: {}, ok: true };
     wires.push(wire);
     const refuse = (/** @type {Array<{ code: string, message: string, fix: string }>} */ problems) => {
       for (const p of problems) report.error(at, p.code, `${text}: ${p.message}`, p.fix, sides);

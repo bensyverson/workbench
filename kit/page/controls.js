@@ -4,7 +4,7 @@
 // committed for the host to write back. The page's own seams (its parts' UIs, the compiled records, the write problem,
 // the preview and the log) come in as functions, so this block holds no run of its own.
 
-import { PAGE, isPagePart, isScoped, scopedName } from "../workbench/page.js";
+import { PAGE, isPagePart, scopedName } from "../workbench/page.js";
 import { roundNumber } from "./round.js";
 import { PREVIEW } from "./preview.js";
 import { RunError, controlRangeProblem, controlSeamProblem, controlInputProblem } from "../run/index.js";
@@ -41,20 +41,21 @@ export function createControls(seams) {
   const said = new Map();
   /**
    * The part whose UI declares a page Control, and that UI: a part's own Control's part (kit/workbench names it
-   * `<part>.<control>`), else the first part that shares a shared one: never one whose Control of the name is its own
-   * (its own copy, keyed, with `to`, part-local), whose declaration may differ.
+   * `<part>.<control>`), else the first part that shares a shared one, which a wire takes it into: any other part's
+   * declaration of the name may differ.
    * @param {string} name @param {Record<string, any>} c
    */
   const ownerOf = (name, c) => {
     if (typeof c.part === "string") { const ui = uiOfPart(c.part); return ui ? { part: c.part, ui } : null; }
-    for (const cp of composed.parts) {
-      if (isPagePart(cp) || controls[scopedName(cp.name, name)]?.control === name) continue;
-      const ui = uiOfPart(cp.name);
+    for (const part of sharersOf(name)) {
+      const ui = uiOfPart(part);
       const declared = ui?.controls?.[name];
-      if (ui && declared && !declared.local && !isScoped(declared.decl ?? {})) return { part: /** @type {string} */ (cp.name), ui };
+      if (ui && declared && !declared.local) return { part, ui };
     }
     return null;
   };
+  /** The parts a wire takes a shared Control into, in the order of the parts. @param {string} name @returns {string[]} */
+  const sharersOf = (name) => composed.parts.filter((/** @type {any} */ cp) => !isPagePart(cp) && composed.wires.some((/** @type {{ from: string, to: string }} */ w) => w.from === `${PAGE}.out.${name}` && w.to.startsWith(`${cp.name}.in.`))).map((/** @type {any} */ cp) => cp.name);
   /** Why a Control's target cannot be written, reported once as H011, or null. @param {string} part @param {string} what @param {string} to */
   const controlProblem = (part, what, to) => {
     const d = writeProblem(part, to);
@@ -87,6 +88,8 @@ export function createControls(seams) {
       const to = typeof decl.to === "string" ? decl.to : undefined;
       /** @type {Record<string, any>} */
       const item = { name, ...c, ...(own ? { part: own.part } : {}), ...(to && own ? { to, disabled: controlProblem(own.part, declared, to) } : {}) };
+      const sharers = typeof c.part === "string" || c.local ? [] : sharersOf(name);
+      if (sharers.length > 1) item.sharedBy = sharers;
       if (c.keyed && own) {
         const instances = /** @type {Array<Record<string, any>>} */ (compiledOf(own.part)?.instances?.[declared] ?? []);
         item.instances = instances.map(({ each: _, ...i }) => ({ ...i, ...(typeof i.to === "string" ? { disabled: controlProblem(own.part, `${name} [${i.key}]`, i.to) } : {}) }));

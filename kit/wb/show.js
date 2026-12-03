@@ -63,7 +63,8 @@ function partsOf(loaded) {
   const parts = composed.parts.filter((/** @type {any} */ p) => !isPagePart(p)).map((/** @type {any} */ p) => {
     const pkg = loaded.packages.find((/** @type {any} */ x) => x.name === p.dialect).loaded;
     for (const [name, decl] of Object.entries(/** @type {Record<string, any>} */ (pkg.ui?.controls ?? {}))) {
-      const wired = [`${p.name}.${name}`, name].find((n) => Object.hasOwn(page, n));
+      const shared = composed.wires.some((/** @type {any} */ w) => w.from === `page.out.${name}` && w.to.startsWith(`${p.name}.in.`));
+      const wired = Object.hasOwn(page, `${p.name}.${name}`) ? `${p.name}.${name}` : shared ? name : undefined;
       controls.push({ part: p.name, name, kind: decl.kind, address: wired === undefined ? null : `page.out.${wired}` });
     }
     return {

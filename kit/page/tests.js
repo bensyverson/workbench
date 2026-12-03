@@ -1,5 +1,5 @@
 // runTests: a package's manifest `tests` run (kit/package/README.md, "Tests"). Each test is built alone from its example
-// (examplePreset, with the page's controls unwired: its records go in by `in`), run headless on kit/run with its inputs
+// (examplePreset, with the page's controls hidden: its records go in by `in`), run headless on kit/run with its inputs
 // as `in` records and `taps` on the Event outputs it expects, each `at` read as the run reaches it, and its record
 // replayed. kit/package judges the tests' names and records first (checkTests, K020 and K021) and nothing runs when it
 // reports anything. kit/page does the running because kit/package may not import kit/run. No DOM, no Node built-ins.

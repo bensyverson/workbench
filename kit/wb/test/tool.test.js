@@ -59,7 +59,7 @@ test("preview of a composing file takes the tool's address, and works where the 
     assert.equal(previewEnvelope(p).ok, true);
     assert.equal(p.view, "diagnostics.view.problems");
     assert.deepEqual(p.states.map((s) => s.name), ["mixed"]);
-    assert.match(formatPreview(p), /S120/);
+    assert.match(formatPreview(p), /S130/);
   }
 });
 

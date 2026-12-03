@@ -1,4 +1,4 @@
-import { workbench, page } from "kit/workbench";
+import { workbench } from "kit/workbench";
 import { dots } from "dots";
 import { badge } from "badge";
 
@@ -11,7 +11,6 @@ export default () => {
     .dot({ r: 10, at: [120, 30] });
   const note = badge("note");
   return workbench("views-fixture").part(plot).part(note)
-    .wire(page.out.poke, plot.in.poke)
     .wire(plot.out.poked, note.in.n)
     .edge(note.frame.c, plot.frame.u, { scale: 10, offset: [100, 50] })
     .show({ dir: "row", items: [

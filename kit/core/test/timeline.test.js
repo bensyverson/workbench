@@ -329,7 +329,7 @@ const face = (d) => ({ text: run(d).state("regular").text, width: run(d).params(
 test("Grotesk: type text, then slide the width: a scrub before both, between them and after shows each moment", async () => {
   const d = await gallery("grotesk", "grotesk");
   const start = moment(d, "regular");
-  assert.deepEqual(d.core.run.control("text", { value: "Abc" }), []);
+  assert.deepEqual(d.core.run.control("regular.text", { value: "Abc" }), []);
   d.play();
   const typed = moment(d, "regular");
   await slideWidth(d, 1.3);

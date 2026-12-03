@@ -89,7 +89,7 @@ test("wb-control from a view: checked against the Control, stamped from the DOM 
   const b = await fixture();
   assert.deepEqual(b.session.viewEvent("plot", "wb-control", { control: "poke", value: { value: 1 }, time: 20 }), []);
   const sent = b.log("control").at(-1);
-  assert.deepEqual([sent.name, sent.value], ["poke", { value: 1 }]);
+  assert.deepEqual([sent.name, sent.value], ["plot.poke", { value: 1 }]);
   assert.equal(seconds(sent.T), 0.02, "the frame at 16 ms was T = 0.016, so a DOM time of 20 ms is T = 0.02");
   b.f.tick(100); b.f.tick(300);
   assert.equal(b.session.viewSnapshot("plot", "field").state.poked, 1);

@@ -16,7 +16,7 @@ function desk(o = {}) {
     },
   };
   const c = createControls({
-    composed: { parts: [{ name: "page", dialect: "page" }, { name: "s", dialect: "synth" }] },
+    composed: { parts: [{ name: "page", dialect: "page" }, { name: "s", dialect: "synth" }], wires: [{ from: "page.out.ratio", to: "s.in.ratio" }] },
     controls: { ratio: { kind: "number", keyed: true, records: "state", decl: ui.controls.ratio.decl } },
     uiOfPart: (part) => (part === "s" ? ui : null),
     compiledOf: () => ({ instances: { ratio: [{ key: "a", value: 2, to: "arg.s.a" }, { key: "b", value: 3, to: o.badB ? "arg.s.zz" : "arg.s.b" }] } }),

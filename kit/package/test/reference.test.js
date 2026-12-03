@@ -94,21 +94,21 @@ test("a package's reference lists its views by address, with each one's kind and
   assert.match(out, /^- `<part>\.view\.gauge`: custom element, draws in the frame `line` \(not 2-D, so no stack takes it\)\.$/m);
 });
 
-test("a package's reference lists its Controls: shared by name, the part's own, or part-local", () => {
+test("a package's reference lists its Controls: the part's own, shareable or not, or part-local", () => {
   const out = packageReference(kiln());
   assert.match(out, /^## Controls$/m);
-  assert.match(out, /\.wire\(page\.out\.<control>, <part>\.in\.<control>\).*S120/);
-  assert.match(out, /^- `power`: toggle, labeled "Power", plays the input `power`, shared by name: parts that declare it equally are one Control\. Keys: `KeyP`\.$/m);
+  assert.match(out, /with no wire in the workbench file; `\.hide\(<part>\.in\.<control>\)`/);
+  assert.match(out, /^- `power`: toggle, labeled "Power", plays the input `power`, the part's own \(`<part>\.power` on the page\), or shared between parts by a workbench file's wires\. Keys: `KeyP`\.$/m);
   assert.match(out, /^- `target`: number, plays the input `target`, the part's own \(`<part>\.target` on the page\); it writes `param\.target`\.$/m);
   assert.match(out, /^- `vent`: number, keyed \(one instance per key\), plays the input `vent`, the part's own \(`<part>\.vent` on the page\)\.$/m);
   assert.match(out, /^- `mark`: record, plays the input `mark`, the part's own \(`<part>\.mark` on the page\); only the part's view sends it\.$/m);
   assert.match(out, /^- `zoom`: number, part-local: it plays no input, so it takes no wire; it writes `param\.zoom`\.$/m);
 });
 
-test("a package's reference says how a part takes its own copy of a shared Control, only where it has one", () => {
+test("a package's reference says how parts share a Control, only where it has one that can be shared", () => {
   const out = packageReference(kiln());
-  assert.match(out, /own copy of a shared Control.*`page\.out\["<part>\.<control>"\]`/);
-  assert.doesNotMatch(packageReference(kiln({ ports: false })), /own copy/);
+  assert.match(out, /share one when the workbench file wires `\.wire\(page\.out\.<control>, <part>\.in\.<control>\)`/);
+  assert.doesNotMatch(packageReference(kiln({ ports: false })), /share one/);
 });
 
 test("a package with views and no ports lists them still, and one with no UI lists neither", () => {

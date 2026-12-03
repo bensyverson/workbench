@@ -34,8 +34,8 @@ test("page.out.<control> resolves from a part's UI, and the composed page lists 
   const r = built(workbench("play").part(p).wire(page.out.notes, p.in.notes).show("controls"));
   const pg = r.parts.find((x) => x.name === "page");
   assert.deepEqual({ kind: pg.controls.notes.kind, seam: pg.controls.notes.seam, records: pg.controls.notes.records, perFrame: pg.controls.notes.perFrame }, { kind: "triggers", seam: NOTES, records: "delta", perFrame: 32 });
-  assert.equal(pg.controls.tempo.records, "state");
-  assert.deepEqual(r.wires.map((w) => [w.from, w.to]), [["page.out.notes", "synth.in.notes"]]);
+  assert.equal(pg.controls["synth.tempo"].records, "state");
+  assert.deepEqual(r.wires.map((w) => [w.from, w.to]), [["page.out.notes", "synth.in.notes"], ["page.out.synth.tempo", "synth.in.tempo"]]);
 });
 
 test("S111 for a Control no UI declares, with a did-you-mean and the Controls there are", () => {
@@ -49,23 +49,13 @@ test("two equal declarations are one Control wired to two parts; differing ones 
   const a = keys()("synth"), b = drums()("kit");
   assert.deepEqual(errors(check(workbench("play").part(a).part(b).wire(page.out.notes, a.in.notes).wire(page.out.notes, b.in.notes).show("controls"))), []);
   const other = part("drums", { notes: { kind: "triggers", count: 8 } })("kit");
-  const clash = of(check(workbench("play").part(keys()("synth")).part(other).show("controls")), "S119");
+  const first = keys()("synth");
+  const clash = of(check(workbench("play").part(first).part(other).wire(page.out.notes, first.in.notes).wire(page.out.notes, other.in.notes).show("controls")), "S119");
   assert.equal(clash.length, 1);
   assert.match(clash[0].message, /keys/);
   assert.match(clash[0].message, /drums/);
   const keyed = (n) => part(n, { tempo: { kind: "number", min: 40, max: 240, value: 120, to: "param.bpm" } });
   assert.deepEqual(of(check(workbench("play").part(keyed("keys")("a")).part(keyed("drums")("b")).show("controls")), "S119"), []);
-});
-
-test("S120 warns for a declared Control whose input nothing wires, and not once another part wires it", () => {
-  const p = keys()("synth");
-  const ds = of(check(workbench("play").part(p).wire(page.out.notes, p.in.notes).show("controls")), "S120");
-  assert.equal(ds.length, 1);
-  assert.equal(ds[0].severity, "warning");
-  assert.match(ds[0].message, /tempo/);
-  const q = tiny("seq", { state: { n: "f64" }, inputs: false, ports: { out: { tempo: { seam: "Event<{ value: f64 }>" } } } }, { clock: () => ({ frame: true }), init: () => ({ n: 0 }), step: (s) => s, events: { out: { tempo: 1 } } }).grammar("q");
-  const p2 = keys()("synth");
-  assert.deepEqual(of(check(workbench("play").part(p2).part(q).wire(page.out.notes, p2.in.notes).wire(q.out.tempo, p2.in.tempo).show("controls")), "S120"), []);
 });
 
 test("a page wire into an input of another seam is refused as any wire is", () => {
@@ -164,18 +154,19 @@ test("two instances of one package each keep their keyed Control and their Contr
 test("one instance alone is part-qualified too, so adding a second renames nothing", () => {
   const lead = synth()("lead");
   const r = built(workbench("solo").part(lead).wire(page.out.ratio, lead.in.ratio).show("controls"));
-  assert.deepEqual(Object.keys(r.parts.find((p) => p.name === "page").controls), ["lead.ratio", "lead.gain", "hold"]);
-  assert.deepEqual(r.wires.map((w) => w.from), ["page.out.lead.ratio"]);
+  assert.deepEqual(Object.keys(r.parts.find((p) => p.name === "page").controls), ["lead.ratio", "lead.gain", "lead.hold"]);
+  assert.deepEqual(r.wires.map((w) => w.from), ["page.out.lead.ratio", "page.out.lead.gain", "page.out.lead.hold"]);
 });
 
 test("S119 still refuses two shared declarations of one name that differ, and a scoped one never clashes", () => {
   const a = synth(), b = synth({ hold: { kind: "toggle", value: true }, ratio: { kind: "number", min: 0, max: 1, value: 0, each: () => [{ key: "z" }] } });
   // one package's UI serving both parts: equal declarations
-  assert.deepEqual(of(check(workbench("duo").part(a("lead")).part(a("bass")).show("controls")), "S119"), []);
+  const shared = (x, y) => workbench("duo").part(x).part(y).wire(page.out.hold, x.in.hold).wire(page.out.hold, y.in.hold).show("controls");
+  assert.deepEqual(of(check(shared(a("lead"), a("bass"))), "S119"), []);
   // two packages: the differing shared `hold` is S119; the differing keyed `ratio` is not
   const other = tiny("drone", { state: { got: list("f64", 100) }, inputs: false, ports: { in: { ratio: { seam: RATIO }, hold: { seam: "Event<{ value: bool }>" } } } }, { clock: () => ({ frame: true }), init: () => ({ got: [] }), events: { in: { ratio: 8, hold: 4 } }, step: (s) => s }).grammar;
   defineUI(other, { controls: { hold: { kind: "toggle", value: true }, ratio: { kind: "number", min: 0, max: 1, value: 0, each: () => [{ key: "z" }] } } });
-  const clash = of(check(workbench("duo").part(a("lead")).part(other("pad")).show("controls")), "S119");
+  const clash = of(check(shared(a("lead"), other("pad"))), "S119");
   assert.equal(clash.length, 1, clash.map((d) => d.message).join("\n"));
   assert.match(clash[0].message, /'hold'/);
   void b;
@@ -192,7 +183,7 @@ test("page.out.<control> into a part that does not declare it names no one part:
   assert.match(d.tip, /page\.out\["lead\.ratio"\]/);
   const ok = base().wire(page.out["bass.ratio"], log.in.ratio);
   assert.deepEqual(errors(check(ok)), []);
-  assert.deepEqual(built(ok).wires.map((w) => w.from), ["page.out.lead.ratio", "page.out.bass.ratio", "page.out.bass.ratio"]);
+  assert.deepEqual(built(ok).wires.slice(0, 3).map((w) => w.from), ["page.out.lead.ratio", "page.out.bass.ratio", "page.out.bass.ratio"]);
   void s;
 });
 

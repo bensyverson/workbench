@@ -1,4 +1,4 @@
-import { workbench, page } from "kit/workbench";
+import { workbench } from "kit/workbench";
 import { typeface } from "typeface";
 import { setter } from "setter";
 
@@ -43,15 +43,6 @@ export default ($) => {
     .part(book)
     .edge(font.frame.em, book.frame.fu, { scale: 1 })
     .wire(font.out.metrics, book.in.metrics)
-    .wire(page.out.write, book.in.write)
-    .wire(page.out.choose, font.in.choose)
-    .wire(page.out.widen, font.in.widen)
-    .wire(page.out.tracking, font.in.tracking)
-    .wire(page.out.leading, font.in.leading)
-    .wire(page.out.wordspace, font.in.wordspace)
-    .wire(page.out.glyph, font.in.glyph)
-    .wire(page.out.nudge, font.in.nudge)
-    .wire(page.out.reset, font.in.reset)
     .show({ dir: "row", items: [
       { share: 3, cell: { tabs: [book.view.draft, font.view.specimen] } },
       { share: 5, cell: { tabs: [book.view.proof, book.view.desk] } },

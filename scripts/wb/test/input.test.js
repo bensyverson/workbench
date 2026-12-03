@@ -19,11 +19,11 @@ const wb = (args, cwd) => new Promise((resolve) => {
 describe("wb run --input", { concurrency: true }, () => {
   test("every --input takes effect, in either spelling, and the last row counts them", async () => {
     const dir = await deskDir();
-    const r = await wb(["run", "desk.js", "--input", '0:page.out.say={"value":"hi"}', '--input=0:notes.in.poke={"by":7}', "--state"], dir);
+    const r = await wb(["run", "desk.js", "--input", '0:page.out.notes.say={"value":"hi"}', '--input=0:notes.in.poke={"by":7}', "--state"], dir);
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /^notes\.said +"hi"$/m);
     assert.match(r.stdout, /^notes\.pokes +7$/m);
-    assert.match(r.stdout, /seed 0, 2 inputs: 0 errors, 1 warning\n$/);
+    assert.match(r.stdout, /seed 0, 2 inputs: 0 errors\n$/);
     rmSync(dir, { recursive: true });
   });
 
@@ -55,7 +55,7 @@ describe("wb run --input", { concurrency: true }, () => {
   });
 
   test("the playground's source is typed into and what it computes read back", async () => {
-    const r = await wb(["run", "workbench.js", "--input", '0:page.out.source={"value":"(1+2)*3"}', "--tap", "lp.out.result", "--tap", "lp.out.parsed", "--json"], PLAYGROUND);
+    const r = await wb(["run", "workbench.js", "--input", '0:page.out.lp.source={"value":"(1+2)*3"}', "--tap", "lp.out.result", "--tap", "lp.out.parsed", "--json"], PLAYGROUND);
     assert.equal(r.status, 0, r.stderr);
     const { result } = JSON.parse(r.stdout);
     assert.equal(result.played.inputs, 1);

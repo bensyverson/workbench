@@ -12,10 +12,9 @@ import { atCall, atPart } from "./report.js";
 
 /**
  * @param {Map<string, Part>} parts @param {{ end: (v: unknown, want: string[], at: At, call: string) => End | null }} ends @param {any} ctx @param {Report} report
- * @param {{ wired: Set<string>, attempted: Set<string>, each: unknown[][], left: unknown[], options: (args: unknown[], at: number) => Options | null }} calls
+ * @param {{ wired: Set<string>, each: unknown[][], left: unknown[], options: (args: unknown[], at: number) => Options | null }} calls
  *   `wired`: each member some `.wire` starts from, as `<part>.<port>.<member>`; `options`: a `.wireEach` call's, from its
- *   arguments, or null when they were refused; `attempted`: each input some call wires, to which each member a
- *   `.wireEach` covers adds its own, however the wire fares
+ *   arguments, or null when they were refused
  * @returns {Array<{ at: At, from: End, to: End, options: Options }>}  the wires `.wireEach` stands for, in the families' member order
  */
 export function cover(parts, ends, ctx, report, calls) {
@@ -74,7 +73,6 @@ export function cover(parts, ends, ctx, report, calls) {
   const wires = [];
   for (const x of found.expand) {
     const { index, options } = each[x.call];
-    calls.attempted.add(`${x.to.part}.${x.to.name}${x.to.member !== undefined ? `.${x.to.member}` : ""}`);
     if (options === null) continue;
     const at = atCall("wireEach", index);
     const from = ends.end({ part: x.from.part, side: "out", name: x.from.port, member: x.from.member }, ["out"], at, ".wireEach");

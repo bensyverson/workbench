@@ -1,4 +1,4 @@
-import { workbench, page } from "kit/workbench";
+import { workbench } from "kit/workbench";
 import { lens } from "lens";
 import { scene } from "scene";
 
@@ -28,15 +28,6 @@ export default () => {
     .edge(camera.frame.dist, stage.frame.depth, { scale: 1 })
     .wire(camera.out.lens, stage.in.lens)
     .wire(stage.out.focusRequest, camera.in.focusOn, { delay: true })
-    .wire(page.out.adjust, camera.in.adjust)
-    .wire(page.out.choose, camera.in.choose)
-    .wire(page.out.nudge, camera.in.nudge)
-    .wire(page.out.move, stage.in.move)
-    .wire(page.out.select, stage.in.select)
-    .wire(page.out.edit, stage.in.edit)
-    .wire(page.out.ask, stage.in.ask)
-    .wire(page.out.tap, stage.in.tap)
-    .wire(page.out.reset, stage.in.reset)
     .show({ dir: "row", items: [
       { share: 5, cell: { dir: "column", items: [
         { share: 5, cell: stage.view.picture },

@@ -31,7 +31,7 @@ function knob() {
   return G;
 }
 
-test("presetOf shows the example's part and wires each Control to the input it plays, a keyed one as the part's own", () => {
+test("presetOf shows the example's part, and each Control is played from the page as the part's own", () => {
   const G = knob();
   const built = run(() => presetOf(G("one")));
   assert.deepEqual(built.diagnostics, []);
@@ -39,15 +39,15 @@ test("presetOf shows the example's part and wires each Control to the input it p
   assert.equal(composed.name, "knob");
   assert.equal(composed.show, "one");
   assert.equal(composed.layout.kind, "tabs");
-  assert.deepEqual(composed.wires.map((w) => `${w.from} → ${w.to}`), ["page.out.volume → one.in.volume", "page.out.one.ratio → one.in.ratio"]);
+  assert.deepEqual(composed.wires.map((w) => `${w.from} → ${w.to}`), ["page.out.one.volume → one.in.volume", "page.out.one.ratio → one.in.ratio"]);
   assert.deepEqual(composed.parts.map((p) => p.name), ["page", "one"]);
   assert.equal(built.programs.one.record, composed.parts[1].record);
 });
 
-test("presetOf takes a name, and wires no Control where wirePage is false: each is then S120", () => {
+test("presetOf takes a name, and plays no Control where wirePage is false", () => {
   const G = knob();
   const built = run(() => presetOf(G("one"), { name: "bench", wirePage: false }));
-  assert.deepEqual(codes(built.diagnostics), ["S120", "S120"]);
+  assert.deepEqual(built.diagnostics, []);
   assert.equal(composedOf(built.record).composed.name, "bench");
   assert.deepEqual(composedOf(built.record).composed.wires, []);
 });

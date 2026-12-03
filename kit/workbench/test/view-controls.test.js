@@ -43,10 +43,10 @@ function duo(wire, show = (a) => a) {
 
 test("two voices of one package: each view's Controls are its own voice's, a shared one only where a wire carries it", () => {
   const vc = duo((w, a, b) => w.wire(page.out.depth, a.in.depth).wire(page.out.ratio, a.in.ratio).wire(page.out.ratio, b.in.ratio));
-  const own = (p, depth) => ({ depth, tag: null, ratio: `${p}.ratio`, cutoff: `${p}.cutoff` });
+  const own = (p, depth) => ({ depth, tag: `${p}.tag`, ratio: `${p}.ratio`, cutoff: `${p}.cutoff` });
   assert.deepEqual(vc, {
     "a.view.face": own("a", "depth"), "a.view.scope": own("a", "depth"),
-    "b.view.face": own("b", null), "b.view.scope": own("b", null),
+    "b.view.face": own("b", "b.depth"), "b.view.scope": own("b", "b.depth"),
     "m.view.dial": {},
   });
 });
@@ -57,8 +57,8 @@ test("the shared Control wired to both voices is one Control, reachable from eit
   assert.equal(vc["b.view.face"].depth, "depth");
 });
 
-test("a keyed Control no wire carries is not playable (null); a part-local one (with to) needs no wire", () => {
-  const vc = duo((w, a) => w.wire(page.out.ratio, a.in.ratio));
+test("a Control whose input is hidden is not playable (null); a part-local one (with to) needs no wire", () => {
+  const vc = duo((w, a, b) => w.hide(b.in.ratio));
   assert.deepEqual([vc["a.view.face"].ratio, vc["b.view.face"].ratio], ["a.ratio", null]);
   assert.deepEqual([vc["a.view.face"].cutoff, vc["b.view.face"].cutoff], ["a.cutoff", "b.cutoff"]);
 });

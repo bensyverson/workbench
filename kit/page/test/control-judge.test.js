@@ -22,7 +22,7 @@ function desk({ writeProblem = () => null, buildProblem } = {}) {
     },
   };
   const c = createControls({
-    composed: { parts: [{ name: "page", dialect: "page" }, { name: "voice", dialect: "fm" }] },
+    composed: { parts: [{ name: "page", dialect: "page" }, { name: "voice", dialect: "fm" }], wires: ["level", "glass", "gain", "title"].map((n) => ({ from: `page.out.${n}`, to: `voice.in.${n}` })) },
     controls: {
       level: { kind: "number", keyed: true, seam: "Event<{ key: str, value: f64 }>", decl: ui.controls.level.decl },
       glass: { kind: "choice", seam: "Event<{ value: 'BK7' | 'SF11' }>", decl: { kind: "choice", options: ["BK7", "SF11"], value: "BK7" } },

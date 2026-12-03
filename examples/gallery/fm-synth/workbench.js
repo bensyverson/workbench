@@ -1,4 +1,4 @@
-import { workbench, page } from "kit/workbench";
+import { workbench } from "kit/workbench";
 import { fm } from "fm";
 
 // An electric piano on the page: type the notes on the keyboard (Z..M and Q..I), edit the sliders,
@@ -25,7 +25,6 @@ export default ($) => {
     ]);
   return workbench("fmsynth")
     .part(synth)
-    .wire(page.out.key, synth.in.key)
     .clock("none")
     .show(synth);
 };

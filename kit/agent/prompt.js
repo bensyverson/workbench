@@ -96,7 +96,7 @@ Each package below comes as its generated reference and its sources. The referen
 - The slot that \`params.slot\` names declares a param: \`.<slot>("<param>", { value: <v>, min: <min>, max: <max> })\`. \`value\` is what the run starts with.
 - The Dialect source says what the package does as it runs: its state, its ports and its frames, with their units.
 - The Runtime source says how the package moves from step to step, and so what each param changes. A package's view modules are not shown: the file cannot change how a view draws.
-- The UI source names the views a workbench file places (\`<part>.view.<view>\`) and the Controls a person plays (\`page.out.<control>\`).
+- The UI source names the views a workbench file places (\`<part>.view.<view>\`) and the Controls a person plays, each by the Event input of its name. A workbench file writes no wire for a Control: one is written only to share it between parts (\`page.out.<control>\` into each), and \`.hide(<part>.in.<control>)\` takes it away.
 - A tool is no part. Its views are placed as \`<tool>.view.<view>\`, \`<tool>\` being the imported name.`;
 
 /** A block fenced with more backticks than its text holds. @param {string} text @param {string} [kind] */

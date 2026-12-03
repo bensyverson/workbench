@@ -1,4 +1,4 @@
-import { workbench, page } from "kit/workbench";
+import { workbench } from "kit/workbench";
 import { site } from "site";
 import { rover } from "rover";
 import { tally } from "tally";
@@ -32,7 +32,6 @@ export default () => {
     .part(ground)
     .part(scout)
     .part(log)
-    .wire(page.out.drive, scout.in.drive)
     .edge(scout.frame.d, ground.frame.m, { scale: 1, offset: [0, 0] })
     .edge(log.frame.c, ground.frame.m, { scale: 1, offset: [2, 2] })
     .wire(scout.out.at, ground.in.probe.scout)

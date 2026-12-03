@@ -47,26 +47,12 @@ test("the namesake's own handle is still judged after its twin's was refused", (
 });
 
 // S113 cannot follow: a `to` member is an Event output, and an Event input is never required (D028). A Control can.
-test("a .wireEach with refused options is that refusal alone: its input is not also said to have no wire (S120)", () => {
+test("a .wireEach with refused options is that refusal alone: its input gets no automatic wire either", () => {
   const Bell = bell({ ports: { in: { hold: { seam: "Event<{ value: bool }>", note: "held down" } }, out: {} } });
   defineUI(Bell, { controls: { hold: { kind: "toggle", value: false } } });
   const low = Bell("low"), r = sender()("r").instrument(low).route("one", low.in.hold);
   const x = workbench("t").part(r).part(low).wireEach(r.out.send, { delay: 1 }).show("diagnostics");
   assert.deepEqual(codes(check(x)), ["B004"]);
-});
-
-test("after a B003 for a misspelled input, S120 does not offer the wire the author just tried to write", () => {
-  const B = bell({ ports: { in: { hold: { seam: "Event<{ value: bool }>", note: "held down" }, mute: { seam: "Event<{ value: bool }>", note: "muted" } }, out: { held: { seam: "Event<{ value: bool }>", note: "what was held" } } } });
-  defineUI(B, { controls: { hold: { kind: "toggle", value: false }, mute: { kind: "toggle", value: false } } });
-  const said = (call) => {
-    const low = B("low"), other = B("other");
-    return check(call(workbench("t").part(low).part(other).wire(page.out.hold, other.in.hold).wire(page.out.mute, other.in.mute), low, other).show("diagnostics")).map((d) => `${d.code}${d.code === "S120" ? ` ${/Control '(\w+)'/.exec(d.message)[1]}` : ""}`).sort();
-  };
-  // the page's own Control into a misspelled input: that Control's S120 waits, and another's does not
-  assert.deepEqual(said((w, low) => w.wire(page.out.hold, low.in.hodl)), ["B003", "S120 mute"]);
-  // from another part: which input was meant is not known, and "wire that input from another part" is what was tried
-  assert.deepEqual(said((w, low, other) => w.wire(other.out.held, low.in.hodl)), ["B003"]);
-  assert.deepEqual(said((w) => w), ["S120 hold", "S120 mute"]);
 });
 
 test("S251 offers \"stretch\" for a quantity only where the two extents have one aspect", () => {

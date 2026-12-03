@@ -96,7 +96,7 @@ test("a host may override a target's keys", async () => {
   assert.equal(p.key({ type: "keydown", code: "KeyL" }), true);
   play(f, 0, 250);
   assert.equal(p.run.state("hero").x, 1);
-  assert.throws(() => createPage({ ...p.options, keys: { KeyL: "pad.forward" } }), /pad\.forward is not a target of the page's Controls: the targets are pad\.up, pad\.down, pad\.left, pad\.right, fire\.held, jump\.held/);
+  assert.throws(() => createPage({ ...p.options, keys: { KeyL: "pad.forward" } }), /pad\.forward is not a target of the page's Controls: the targets are pad\.up, pad\.down, pad\.left, pad\.right, fire\.held, pattern\[0\]/);
 });
 
 test("a throw inside a frame is H004, stops the loop, and status says so", async () => {
@@ -147,11 +147,11 @@ test("a throw in the driver's frame is H004 too, and a stop leaves it unhalted",
 });
 
 test("a key is the page's only when the composition wires that control from the page", async () => {
-  const { page: p, f } = await mount();   // the bench wires pad and fire, not jump
+  const { page: p, f } = await mount();   // the bench wires pad and fire, and hides jump
   p.start();
   f.tick(0);
   const n = p.run.log.inputs.length;
-  assert.equal(p.key({ type: "keydown", code: "KeyZ" }), false, "jump is declared, not wired");
+  assert.equal(p.key({ type: "keydown", code: "KeyZ" }), false, "jump is declared, and hidden");
   assert.equal(p.key({ type: "keydown", code: "Enter" }), false, "no Control binds Enter");
   assert.equal(p.key({ type: "keydown", code: "ShiftLeft" }), false, "nor Shift");
   assert.equal(p.run.log.inputs.length, n, "and sends no input");

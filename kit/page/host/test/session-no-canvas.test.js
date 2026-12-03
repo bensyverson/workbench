@@ -51,7 +51,7 @@ test("a session made with no canvas context takes a key", async () => {
   assert.equal(s.key({ type: "keydown", code: "ArrowRight" }), true, "the arrow is the drive Control's");
   play(f, 1000, 32);
   assert.ok(s.viewSnapshot("scout", "rover").state.x > x0 + 20, "the rover went east");
-  assert.deepEqual(s.page.run.log.inputs.filter((e) => e.kind === "control").map((e) => e.name), ["drive"]);
+  assert.deepEqual(s.page.run.log.inputs.filter((e) => e.kind === "control").map((e) => e.name), ["scout.drive"]);
   s.stop();
 });
 

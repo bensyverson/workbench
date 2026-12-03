@@ -82,8 +82,13 @@ test("replay and scrub keep the two values apart", async () => {
 
 test("when the first part takes the copy, the shared Control's form is the sharing part's", async () => {
   const b = await session(['.wire(page.out["a.depth"], a.in.depth)', ".wire(page.out.depth, b.in.depth)"]);
-  assert.deepEqual(b.session.forms().filter((f) => !f.local).map((f) => [f.name, f.part]), [["a.depth", "a"], ["depth", "b"]]);
+  assert.deepEqual(b.session.forms().filter((f) => !f.local).map((f) => [f.name, f.part]), [["a.depth", "a"], ["a.tag", "a"], ["depth", "b"], ["b.tag", "b"]]);
   assert.deepEqual(b.session.viewEvent("a", "wb-control", { control: "depth", value: { value: 6 } }), []);
   b.run();
   assert.deepEqual(read(b).map((r) => r[0]), [6, 0]);
+});
+
+test("a form of a Control two parts share names both; a part's own names none", async () => {
+  const b = await session([".wire(page.out.depth, a.in.depth)", ".wire(page.out.depth, b.in.depth)"]);
+  assert.deepEqual(b.session.forms().filter((f) => !f.local).map((f) => [f.name, f.sharedBy ?? null]), [["depth", ["a", "b"]], ["a.tag", null], ["b.tag", null]]);
 });

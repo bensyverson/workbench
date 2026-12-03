@@ -73,10 +73,10 @@ export async function voicePackage() {
 
 /**
  * A glue that plays the voice twice, as parts `a` and `b`, each face shown. `wires` are the glue's `.wire(…)` calls,
- * as text (default: the shared depth goes to `a` only).
+ * as text (default: the shared depth goes to `a` only; `b`'s depth and both tags are hidden).
  * @param {string[]} [wires]
  */
-export const duoGlue = (wires = [".wire(page.out.depth, a.in.depth)"]) => `import { workbench, page } from "kit/workbench";
+export const duoGlue = (wires = [".wire(page.out.depth, a.in.depth)", ".hide(b.in.depth)", ".hide(a.in.tag)", ".hide(b.in.tag)"]) => `import { workbench, page } from "kit/workbench";
 import { voice } from "voice";
 export default () => {
   const a = voice("a").param("cutoff", { value: 440, min: 20, max: 2000 });

@@ -1,4 +1,4 @@
-import { workbench, page } from "kit/workbench";
+import { workbench } from "kit/workbench";
 import { lens } from "lensbench";
 
 // The Sonnar of lensbench/examples/sonnar.js. A workbench file may import only the kit and the package, so the Program is written out here.
@@ -19,17 +19,6 @@ export default ($) => {
     .surface({ radius: -152.64, glass: "air", size: 17.0 });
   return workbench("lensbench")
     .part(sonnar)
-    .wire(page.out.format, sonnar.in.format)
-    .wire(page.out.row, sonnar.in.row)
-    .wire(page.out.focus, sonnar.in.focus)
-    .wire(page.out.autofocus, sonnar.in.autofocus)
-    .wire(page.out.wave, sonnar.in.wave)
-    .wire(page.out.field, sonnar.in.field)
-    .wire(page.out.rays, sonnar.in.rays)
-    .wire(page.out.mtfmax, sonnar.in.mtfmax)
-    .wire(page.out.wspot, sonnar.in.wspot)
-    .wire(page.out.wfocal, sonnar.in.wfocal)
-    .wire(page.out.wtrack, sonnar.in.wtrack)
     .show({ dir: "row", items: [
       { share: 5, cell: { dir: "column", items: [
         { share: 5, cell: sonnar.view.section },

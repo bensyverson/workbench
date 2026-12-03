@@ -46,7 +46,7 @@ const sources = Object.values(CLOCKS).map((s) => `"${s}"`).join(" or ");
 
 /**
  * `workbench("<name>")`: `.part(<part>)`, `.wire(<out>, <in or param>, <options>?)`, `.wireEach(<family>, <options>?)`,
- * `.leave(<member>)`, `.edge(<frame>, <frame>, <edge>)`, `.clock(<source>)` and `.show(<cell>)`.
+ * `.leave(<member>)`, `.hide(<input>)`, `.edge(<frame>, <frame>, <edge>)`, `.clock(<source>)` and `.show(<cell>)`.
  */
 export const workbench = defineKitGrammar(WORKBENCH, {
   root: "workbench",
@@ -60,6 +60,7 @@ export const workbench = defineKitGrammar(WORKBENCH, {
         wire: { kind: "decl", args: [data(oneOf(handle("out", { of: "part" }), { control: "string" })), handle(["in", "param"], { of: "part" }), opt(data("wireOptions"))] },
         wireEach: { kind: "decl", args: [handle("out", { of: "part", family: true }), opt(data("wireOptions"))] },
         leave: { kind: "decl", args: [handle("out", { of: "part" })] },
+        hide: { kind: "decl", args: [handle("in", { of: "part" })] },
         clock: {
           kind: "decl",
           once: true,

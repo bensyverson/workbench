@@ -12,7 +12,7 @@ import { hashText, textOf, MANIFEST_PATH } from "../../../kit/package/index.js";
 
 const PACKAGES = fileURLToPath(new URL("../../workbench-trial/fixtures/packages", import.meta.url));
 
-export const GLUE = `import { workbench, page } from "kit/workbench";
+export const GLUE = `import { workbench } from "kit/workbench";
 import { voice } from "voice";
 import { keys } from "keys";
 
@@ -21,7 +21,6 @@ export default () => {
   const seq = keys("seq").step(60, 0.9).step(64, 0.6).step(67, 0.8).step(72, 0.5);
   return workbench("duo").part(lead).part(seq)
     .wire(seq.out.played, lead.in.note, { rename: { key: "pitch", velocity: "level" } })
-    .wire(page.out.depth, lead.in.depth)
     .show({ tabs: [lead.view.face, seq.view.roll] });
 };
 `;

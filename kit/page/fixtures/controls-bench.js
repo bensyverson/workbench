@@ -1,5 +1,5 @@
 // Fixtures for declared Controls on the page (project/2026-11-27-controls-draft.md): `synthPage`, a synth whose UI
-// declares one Control of each keyed kind, all wired but `spare`; and `lensPage`, a lens bench whose UI declares one
+// declares one Control of each keyed kind, all wired but `spare`, which is hidden; and `lensPage`, a lens bench whose UI declares one
 // framed view (the frame its Grips are given in, no stage) and whose surfaces are Grips, with an optional keyed zoom
 // Control. Neither is a founding example. They live beside test/, since every file under a test/ folder runs as a test.
 
@@ -11,7 +11,7 @@ import { frames } from "./bench.js";
 
 const NOTES = "Event<{ index: f64, on: bool, velocity: f64 }>";
 
-/** The synth's declared Controls; `spare` has an input that no wire feeds. */
+/** The synth's declared Controls; `spare`'s input is hidden, so it is not on the page. */
 export const SYNTH_CONTROLS = Object.freeze({
   pads: { kind: "buttons", buttons: ["hold", "latch"], keys: { hold: ["KeyH", "Space"], latch: ["KeyL"] } },
   notes: { kind: "triggers", count: 4, first: 60, keys: ["KeyA", "KeyS", "KeyD", "KeyF"] },
@@ -34,7 +34,7 @@ export function synthKit(controls = SYNTH_CONTROLS) {
   const ui = defineUI(t.grammar, { controls });
   const p = /** @type {any} */ (t.grammar("fm"));
   let c = workbench("play").part(p);
-  for (const n of Object.keys(controls)) if (n !== "spare") c = c.wire(/** @type {any} */ (page.out)[n], p.in[n]);
+  for (const n of Object.keys(controls)) c = n === "spare" ? c.hide(p.in[n]) : c.wire(/** @type {any} */ (page.out)[n], p.in[n]);
   const packages = [{ name: "synth", ui }];
   const { composed } = composedOf(c.show("controls").build());
   return { ...t, ui, packages, composed, runtimes: [t.runtime] };

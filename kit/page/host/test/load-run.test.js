@@ -28,7 +28,7 @@ test("a workbench file and a preset give a composed record, a plan and a rebuild
   for (const [w, parts] of [[file, ["page", "ground", "scout", "log"]], [alone, ["page", "scout"]]]) {
     assert.deepEqual(errors(w), []);
     assert.deepEqual(w.composed.parts.map((p) => p.name), parts);
-    assert.ok(w.plan.some((line) => line.startsWith("page.out.drive → scout.in.drive")), w.plan.join("\n"));
+    assert.ok(w.plan.some((line) => line.startsWith("page.out.scout.drive → scout.in.drive")), w.plan.join("\n"));
     assert.equal(w.rebuild("scout", {}).name, "scout");
     assert.ok(runnable(w));
     const run = createRun(w.composed, { runtimes: w.runtimes, build: w.rebuild });
@@ -54,9 +54,9 @@ test("a part's diagnostic is at its own line, in a workbench file and in a prese
 });
 
 test("a warning is listed at its line and the workbench still builds, in a workbench file and in a preset", async () => {
-  const text = edit(surveyGlue(), "    .wire(page.out.drive, scout.in.drive)\n", "");
+  const text = edit(edit(surveyGlue(), "import { workbench }", "import { workbench, page }"), "    .part(log)\n", "    .part(log)\n    .wire(page.out.drive, scout.in.drive)\n");
   const w = await load(text);
-  assert.deepEqual(w.diagnostics.map((d) => [d.code, d.severity]), [["S120", "warning"]]);
+  assert.deepEqual(found(w), [["S130", "warning", lineOf(text, ".wire(page.out.drive")]]);
   assert.ok(w.composed);
 });
 

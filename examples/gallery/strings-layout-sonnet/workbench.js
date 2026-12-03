@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { workbench, page } from "kit/workbench";
+import { workbench } from "kit/workbench";
 import { wordlay } from "wordlay";
 
 // Advance of one code point: table for codes below 128, fallback otherwise.
@@ -60,7 +60,6 @@ export default () => {
   return { total: total, words: words };
 });
   return workbench("layout").part(doc)
-    .wire(page.out.text, doc.in.text)
     .clock("none")
     .show({ dir: "row", items: [
       { share: 1, cell: "controls" },

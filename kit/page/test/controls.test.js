@@ -33,7 +33,7 @@ test("35. keys from declarations: buttons, repeats, triggers, a number, a choice
     ["wave", { value: "sine" }], ["wave", { value: "saw" }],
     ["mute", { value: true }], ["mute", { value: false }],
   ]);
-  assert.equal(down(pg, "KeyU"), false, "spare's input is unwired");
+  assert.equal(down(pg, "KeyU"), false, "spare's input is hidden");
   pg.focus("word");
   assert.equal(down(pg, "KeyL"), false, "a focused text Control takes every key");
   pg.focus(null);
@@ -50,13 +50,13 @@ test("36. DEFAULT_KEYS and KEY_TARGETS are not exported", () => {
   assert.equal("KEY_TARGETS" in pageKit, false);
 });
 
-test("37. examplePreset wires every input Control of the package's UI by name, wires nothing without one, and reports no H009", () => {
+test("37. examplePreset plays every input Control of the package's UI as the part's own, nothing without one, and reports no H009", () => {
   const t = tiny("drum", { state: { got: list("f64", 10) }, inputs: false, ports: { in: { hits: { seam: "Event<{ index: f64, on: bool, velocity: f64 }>" }, tempo: { seam: "Event<{ value: f64 }>" } } } },
     { clock: () => ({ tick: 1 / 4 }), events: { in: { hits: 32, tempo: 2 } }, init: () => ({ got: [] }), step: (s) => s });
   defineUI(t.grammar, { controls: { hits: { kind: "triggers", count: 8 }, tempo: { kind: "number", min: 40, max: 200, value: 90 }, swing: { kind: "number", min: 0, max: 1, value: 0, to: "param.swing" } } });
   const p = examplePreset("drum", () => t.grammar("kit"));
   const built = p.composed;
-  assert.deepEqual(built.wires.map((w) => [w.from, w.to]), [["page.out.hits", "kit.in.hits"], ["page.out.tempo", "kit.in.tempo"]]);
+  assert.deepEqual(built.wires.map((w) => [w.from, w.to]), [["page.out.kit.hits", "kit.in.hits"], ["page.out.kit.tempo", "kit.in.tempo"]]);
   assert.deepEqual(p.diagnostics.filter((d) => d.code === "H009"), []);
   const bare = tiny("bare", { state: { n: "f64" }, inputs: false, ports: { in: {} } }, { clock: () => ({ tick: 1 / 4 }), init: () => ({ n: 0 }), step: (s) => s });
   assert.deepEqual(examplePreset("bare", () => bare.grammar("kit")).composed.wires, []);

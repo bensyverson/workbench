@@ -2,7 +2,7 @@
 
 Checked with `./wb.sh check` and `./wb.sh run` from the task folder. Nothing was looked at in a browser, so anything about pixels, dragging or typing feel is built and declared but unseen.
 
-- [x] Type in a box and watch the lines and pages reflow as I type. (`--input page.out.write`; the textarea itself is unseen)
+- [x] Type in a box and watch the lines and pages reflow as I type. (`--input page.out.book.write`; the textarea itself is unseen)
 - [x] Change the measure and the page height by dragging on a page, or with sliders. (Grips and `wb-param` sliders pass the check; a changed param reaching the layout was shown with a temporary param wire into `size`; the drag is unseen)
 - [x] Switch between faces with visibly different widths, and see the text reflow. (typewriter at width 1.3: 17 lines and 1 page become 31 and 2)
 - [x] Adjust the face: width, tracking, line spacing, word space.

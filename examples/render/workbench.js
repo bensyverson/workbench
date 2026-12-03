@@ -1,4 +1,4 @@
-import { workbench, page } from "kit/workbench";
+import { workbench } from "kit/workbench";
 import { pins } from "pins";
 import { tag } from "tag";
 
@@ -13,10 +13,6 @@ export default () => {
     .pin({ at: [120, 75] });
   const plate = tag("plate");
   return workbench("render-fixture").part(board).part(plate)
-    .wire(page.out.title, board.in.title)
-    .wire(page.out.gain, board.in.gain)
-    .wire(page.out.on, board.in.on)
-    .wire(page.out.mode, board.in.mode)
     .wire(board.out.gain, plate.in.n)
     .edge(plate.frame.c, board.frame.u, { scale: [-6, 6], offset: [195, 62] })
     .show({ dir: "row", items: [

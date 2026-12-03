@@ -93,7 +93,7 @@ test("element events: N013 says which of the three it is: not declared, declared
   const unwired = e.handle("wb-control", { control: "tag", value: { value: "x" } }, "a");
   assert.deepEqual(unwired.map((d) => d.code), ["N013"]);
   assert.match(unwired[0].message, /no wire carries/);
-  assert.match(unwired[0].fix, /\.wire\(page\.out\.tag, <a>\.in\.tag\)/);
+  assert.match(unwired[0].fix, /\.hide\(<a>\.in\.tag\)/);
   const noView = e.handle("wb-control", { control: "depth", value: { value: 1 } }, "z");
   assert.deepEqual(noView.map((d) => d.code), ["N013"]);
   assert.match(noView[0].message, /part z/);

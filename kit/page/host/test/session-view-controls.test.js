@@ -86,7 +86,7 @@ test("a view's wb-control for a Control nobody declares, or a name that is no st
   assert.equal(b.log("control").length, 0);
 });
 
-test("a shared Control its part declares and no wire takes at all is refused from the view too (it is not the page's)", async () => {
+test("a Control its part declares and no wire takes at all, its input hidden, is refused from the view too (it is not the page's)", async () => {
   const b = await duo();
   const no = b.session.viewEvent("a", "wb-control", { control: "tag", value: { value: "ok" } });
   assert.deepEqual(no.map((d) => d.code), ["N013"]);
@@ -110,7 +110,7 @@ export default () => {
   const a = dots("a").dot({ r: 6, at: [40, 50] });
   const b = dots("b").dot({ r: 6, at: [40, 50] });
   return workbench("two").part(a).part(b)
-    .wire(page.out.poke, a.in.poke)
+    .wire(page.out.poke, a.in.poke).hide(b.in.poke)
     .show({ dir: "row", items: [{ share: 1, cell: a.view.field }, { share: 1, cell: b.view.field }] });
 };`;
   const b = await session({ dots: readPackageDir(dir("dots")) }, glue);

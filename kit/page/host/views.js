@@ -114,8 +114,8 @@ export function codeView(text, name) {
   return h("div", { class: "code", "aria-label": `source of ${name}` }, lines.map((l, i) => h("div", { class: "ln" }, h("span", { class: "no" }, String(i + 1)), h("code", null, l || " "))));
 }
 
-/** A scoped Control's part, as a tag. @param {any} form */
-const scope = (form) => (form.part ? h("span", { class: "tag" }, form.part) : null);
+/** Whose a Control is, as a tag: a part's own Control's part, or the parts that share it. @param {any} form */
+const scope = (form) => (form.part ? h("span", { class: "tag" }, form.sharedBy?.join(" + ") ?? form.part) : null);
 /** A Control's shown name: its label, else its own name (a scoped Control is named `<part>.<control>` on the page). @param {any} form */
 const shownName = (form) => form.label ?? (form.part && String(form.name).startsWith(`${form.part}.`) ? String(form.name).slice(form.part.length + 1) : form.name);
 

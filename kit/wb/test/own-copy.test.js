@@ -44,14 +44,14 @@ test("--input sends two texts, one to the shared Control and one to the copy", a
   assert.deepEqual([stateOf(r, "notes").said, stateOf(r, "memo").said], ["one", "two"]);
 });
 
-test("--input to a part's name for a shared Control it shares says the shared name, and how to give it a copy", async () => {
-  await refused(run([".wire(page.out.say, notes.in.say)", ".wire(page.out.say, memo.in.say)"], { inputs: ['0:page.out.memo.say={"value":"a"}'] }), /memo shares the Control say/, /0:page\.out\.say=.*\.wire\(page\.out\["memo\.say"\], memo\.in\.say\)/);
+test("--input to a part's name for a shared Control it shares says the shared name, and how to give it its own", async () => {
+  await refused(run([".wire(page.out.say, notes.in.say)", ".wire(page.out.say, memo.in.say)"], { inputs: ['0:page.out.memo.say={"value":"a"}'] }), /memo shares the Control say/, /0:page\.out\.say=.*deleting its wire from page\.out\.say/);
 });
 
-test("--input to the shared name when every part has its own copy names the copies", async () => {
-  await refused(run(['.wire(page.out["notes.say"], notes.in.say)', '.wire(page.out["memo.say"], memo.in.say)'], { inputs: ['0:page.out.say={"value":"a"}'] }), /no page Control "say"/, /page\.out\.notes\.say or page\.out\.memo\.say/);
+test("--input to the shared name when every part has its own names each part's", async () => {
+  await refused(run([], { inputs: ['0:page.out.say={"value":"a"}'] }), /no page Control "say"/, /page\.out\.notes\.say or page\.out\.memo\.say/);
 });
 
-test("--input to an unwired shared Control beside a copy asks for the wire into the part that shares it", async () => {
-  await refused(run(['.wire(page.out["notes.say"], notes.in.say)'], { inputs: ['0:page.out.say={"value":"a"}'] }), /no wire takes the Control page\.out\.say/, /\.wire\(page\.out\.say, memo\.in\.say\)/);
+test("--input to a Control whose input is hidden says so, and names the input to send to", async () => {
+  await refused(run([".hide(memo.in.say)"], { inputs: ['0:page.out.memo.say={"value":"a"}'] }), /page\.out\.memo\.say is not on the page/, /memo\.in\.say is hidden.*--input '0:memo\.in\.say=/);
 });

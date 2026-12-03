@@ -1,6 +1,6 @@
 // Test fixtures for kit/page. `bench()` is a composed workbench that draws nothing through the kit: a walker (`hero`)
 // whose UI declares its own D-pad and fire button (declared Controls, 2026-11-27: the kit has no pad of its own) and a
-// jump button no wire takes, and a step sequencer (`seq`) whose pattern is a triggers Control and whose tempo is a number
+// jump button is hidden, and a step sequencer (`seq`) whose pattern is a triggers Control and whose tempo is a number
 // Control, shown as a layout of generated views. Neither is a founding example: the walker is the smallest part with
 // keys, and the sequencer a part that is no game, with Controls and no keys. `frames()` is a host's frame source that
 // a test ticks by hand. They live beside test/, not in it, since every file under a test/ folder runs as a test.
@@ -68,7 +68,7 @@ export async function bench() {
   const packages = [walkerUI, seqUI];
   const runtimes = [W.runtime, Q.runtime];
   const built = workbench("page-bench").part(hero).part(seq)
-    .wire(page.out.pad, hero.in.pad).wire(page.out.fire, hero.in.fire)
+    .wire(page.out.pad, hero.in.pad).wire(page.out.fire, hero.in.fire).hide(hero.in.jump)
     .wire(page.out.pattern, seq.in.pattern).wire(page.out.tempo, seq.in.tempo)
     .show({ tabs: ["controls", "state"] })
     .build();

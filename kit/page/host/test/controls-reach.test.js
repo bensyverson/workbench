@@ -40,7 +40,7 @@ const record = { up: true, down: false, left: false, right: false };
 
 test("a wired Control's keys play, and it keeps its on-screen form, with no controls view in the layout", async () => {
   const session = await survey();
-  assert.deepEqual(session.forms().map((f) => f.name), ["drive"]);
+  assert.deepEqual(session.forms().map((f) => f.name), ["scout.drive"]);
   assert.equal(session.key({ type: "keydown", code: "ArrowRight" }), true);
   advance(session);
   assert.equal(taken(session), 1);

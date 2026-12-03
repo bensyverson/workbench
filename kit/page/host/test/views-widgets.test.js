@@ -210,3 +210,9 @@ test("pickRecord refuses an empty or non-numeric f64 cell; a JSON table needs it
   all(el).find((n) => n.tag === "select").onchange({ target: { selectedIndex: 1 } });
   assert.deepEqual(sent, [{ value: "F2", nd: 1.62 }]);
 });
+
+test("a Control two parts share is tagged with both, so it reads apart from a part's own of the same name", () => {
+  const tags = (form) => all(controlForm(form, nop, nop)).filter((n) => n.attrs?.class === "tag").map(text);
+  assert.deepEqual(tags({ name: "kick", part: "bells", sharedBy: ["bells", "drums"], kind: "toggle" }), ["bells + drums"]);
+  assert.deepEqual(tags({ name: "bells.pitch", part: "bells", kind: "toggle" }), ["bells"]);
+});

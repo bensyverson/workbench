@@ -19,7 +19,7 @@ function desk() {
     },
   };
   const c = createControls({
-    composed: { parts: [{ name: "page", dialect: "page" }, { name: "s", dialect: "synth" }] },
+    composed: { parts: [{ name: "page", dialect: "page" }, { name: "s", dialect: "synth" }], wires: [{ from: "page.out.ratio", to: "s.in.ratio" }] },
     controls: { ratio: { kind: "number", keyed: true, records: "state", decl: ui.controls.ratio.decl } },
     uiOfPart: (part) => (part === "s" ? ui : null),
     compiledOf: () => ({ instances: { ratio: [{ key: "a", value: 2, to: "arg.s.a" }, { key: "b", value: 3, max: 32, to: "arg.s.b" }] } }),
@@ -81,7 +81,7 @@ test("a part-local Control with no seam, or one that does not parse, refuses eve
     const logged = [], previews = [];
     const ui = { controls: { gain: { kind: "number", local: true, ...(seam ? { seam } : {}), decl: { kind: "number", min: 0, max: 2, value: 1, to: "param.gain" } } } };
     const c = createControls({
-      composed: { parts: [{ name: "page", dialect: "page" }, { name: "s", dialect: "synth" }] }, controls: {},
+      composed: { parts: [{ name: "page", dialect: "page" }, { name: "s", dialect: "synth" }], wires: [] }, controls: {},
       uiOfPart: (part) => (part === "s" ? ui : null), compiledOf: () => ({}), writeProblem: () => null,
       preview: (...a) => { previews.push(a); return true; }, logInput: (e) => logged.push(e), report: () => {}, now: () => "0",
     });

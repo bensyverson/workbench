@@ -73,6 +73,7 @@ test("ST172: a layout with the table copied into the runtime passes with the shi
   const table = JSON.parse(readFileSync(`${SCAFFOLD("g")}/wordlay/advances.json`, "utf8"));
   const dir = await legWith("g", [{ file: "wordlay/wordlay.runtime.js", from: "kernels.layout(text, files.advances.advances, files.advances.fallback)", to: `kernels.layout(text, ${JSON.stringify(table.advances)}, ${table.fallback})` }]);
   const r = await checkLeg(dir, "g", { phases: ["static", "load", "behavior", "table"] });
-  assert.deepEqual(codesOf(r), ["ST172"]);
-  assert.match(r.diagnostics[0].message, /another advance table/);
+  // the scaffold writes the page wire, which since auto-wiring is the kit's warning S130
+  assert.deepEqual(codesOf(r).filter((c) => c !== "S130"), ["ST172"]);
+  assert.match(r.diagnostics.find((d) => d.code === "ST172")?.message ?? "", /another advance table/);
 });

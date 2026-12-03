@@ -69,7 +69,8 @@ describe("the built legs", { concurrency: true }, () => {
     l.solve();
     const good = await l.check();
     assert.equal(good.status, 0, good.out);
-    assert.match(good.out, /^checked workbench\.js: 0 errors; no input was sent$/m);
+    // the reference writes a page wire, which since auto-wiring is the kit's warning S130
+    assert.match(good.out, /^checked workbench\.js: 0 errors, 1 warning; no input was sent$/m);
     assert.match(good.out, /^running {3}orbits$/m);
 
     l.edit("workbench.js", "head.in.tempo", "head.in.temp");

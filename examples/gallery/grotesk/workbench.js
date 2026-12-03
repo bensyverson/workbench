@@ -1,4 +1,4 @@
-import { workbench, page } from "kit/workbench";
+import { workbench } from "kit/workbench";
 import { face } from "grotesk";
 
 // The Regular of grotesk/examples/regular.js. A workbench file may import only the kit and the package, so the Program
@@ -36,5 +36,5 @@ export default ($) => {
     .glyph("underscore")
       .metrics({ code: 95 })
       .bar({ x0: 0, x1: 500, at: "descender" });
-  return workbench("grotesk").part(sans).wire(page.out.text, sans.in.text).show(sans);
+  return workbench("grotesk").part(sans).show(sans);
 };

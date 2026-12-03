@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { workbench, page } from "kit/workbench";
+import { workbench } from "kit/workbench";
 import { exprlang } from "exprlang";
 
 // Token kinds: 0 end, 1 number, 2 name, 3 let, 4 +, 5 -, 6 *, 7 /, 8 ^, 9 (, 10 ), 11 =, 12 newline, 13 bad char, 14 ;
@@ -318,7 +318,6 @@ function runSrc(src) {
 export default () => {
   const lang = exprlang("sandbox").run((src) => runSrc(src));
   return workbench("playground").part(lang)
-    .wire(page.out.source, lang.in.source)
     .clock("none")
     .show({ dir: "row", items: [
       { share: 1, cell: "controls" },

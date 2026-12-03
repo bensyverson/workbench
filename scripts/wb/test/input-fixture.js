@@ -1,19 +1,18 @@
 // A notepad, which is not a game and has no clock: it holds the last line typed into its text Control, counts the pokes
-// its unwired Event input is sent, takes a ratio from a keyed Control, and has a value input and a Control no wire takes.
+// its unwired Event input is sent, takes a ratio from a keyed Control, and has a value input and a hidden Control.
 
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { hashText, MANIFEST_PATH } from "../../../kit/package/index.js";
 
-export const GLUE = `import { workbench, page } from "kit/workbench";
+export const GLUE = `import { workbench } from "kit/workbench";
 import { pad } from "pad";
 
 export default () => {
   const notes = pad("notes");
   return workbench("desk").part(notes)
-    .wire(page.out.say, notes.in.say)
-    .wire(page.out.ratio, notes.in.ratio)
+    .hide(notes.in.flag)
     .clock("none").show(notes);
 };
 `;

@@ -483,7 +483,7 @@ export function createSession(loaded, options) {
       const { each: _, ...decl } = c.decl ?? {};
       return {
         name: c.name, kind: c.kind, records: c.records, ...(decl.label ? { label: decl.label } : {}), ...decl, keyed: !!c.keyed,
-        ...(c.local ? { local: true } : {}), ...(c.part ? { part: c.part } : {}), ...(c.to ? { to: c.to, disabled: c.disabled } : {}), ...(c.instances ? { instances: c.instances } : {}),
+        ...(c.local ? { local: true } : {}), ...(c.part ? { part: c.part } : {}), ...(c.sharedBy ? { sharedBy: c.sharedBy } : {}), ...(c.to ? { to: c.to, disabled: c.disabled } : {}), ...(c.instances ? { instances: c.instances } : {}),
       };
     }),
     /** A param's annotation in the params view (the compiled UI's `annotation`). @param {string} part @param {string} name @param {any} state @param {Record<string, any>} params */

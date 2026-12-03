@@ -60,14 +60,14 @@ test("a view's wb-control inside the range is taken: exactly min, exactly max, a
 
 test("the same check on the form's and a device's path (session.control), and run.input", async () => {
   const b = await views();
-  assert.deepEqual(codes(b.session.control("poke", { value: 99 })), ["N012"], "the generated form and the device adapters");
-  assert.deepEqual(codes(b.session.control("poke", { value: 99 }, { timeStamp: 30, phase: "preview" })), ["N012"]);
-  assert.throws(() => b.session.page.run.input({ kind: "control", part: "page", name: "poke", value: { value: 99 } }), (e) => e instanceof RunError && e.diagnostics[0].code === "N012");
-  assert.throws(() => b.session.page.run.inputNow({ kind: "control", part: "page", name: "poke", value: { value: -1 } }), (e) => e instanceof RunError && e.diagnostics[0].code === "N012");
+  assert.deepEqual(codes(b.session.control("plot.poke", { value: 99 })), ["N012"], "the generated form and the device adapters");
+  assert.deepEqual(codes(b.session.control("plot.poke", { value: 99 }, { timeStamp: 30, phase: "preview" })), ["N012"]);
+  assert.throws(() => b.session.page.run.input({ kind: "control", part: "page", name: "plot.poke", value: { value: 99 } }), (e) => e instanceof RunError && e.diagnostics[0].code === "N012");
+  assert.throws(() => b.session.page.run.inputNow({ kind: "control", part: "page", name: "plot.poke", value: { value: -1 } }), (e) => e instanceof RunError && e.diagnostics[0].code === "N012");
   assert.deepEqual(b.log("control"), []);
   // and each takes the boundary
-  assert.deepEqual(b.session.control("poke", { value: 0 }), []);
-  b.session.page.run.input({ kind: "control", part: "page", name: "poke", value: { value: 10 } });
+  assert.deepEqual(b.session.control("plot.poke", { value: 0 }), []);
+  b.session.page.run.input({ kind: "control", part: "page", name: "plot.poke", value: { value: 10 } });
   assert.equal(b.log("control").length, 2);
 });
 

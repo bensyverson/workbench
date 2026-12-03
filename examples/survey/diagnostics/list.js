@@ -40,11 +40,11 @@ export function layout({ diagnostics }, ui) {
   return ui.col({ height: "fill", scroll: true, gap: 6 }, ...body);
 }
 
-const unwired = {
-  source: "composition", code: "S120", severity: "warning",
-  message: "part 'scout' declares the Control 'drive', and nothing wires scout.in.drive",
-  fix: "wire it: .wire(page.out.drive, scout.in.drive)", file: "workbench.js", line: 30,
-  text: "S120 part 'scout' declares the Control 'drive', and nothing wires scout.in.drive",
+const repeated = {
+  source: "composition", code: "S130", severity: "warning",
+  message: ".wire(page.out.drive, scout.in.drive) says only what happens without it",
+  fix: "delete it", file: "workbench.js", line: 30,
+  text: "S130 .wire(page.out.drive, scout.in.drive) says only what happens without it",
 };
 const threw = {
   source: "package tally", code: "W001", severity: "error",
@@ -63,7 +63,7 @@ const long = {
 
 export const previews = {
   empty: { snapshot: { diagnostics: [] } },
-  mixed: { size: [360, 320], snapshot: { diagnostics: [unwired, threw, stopped] } },
+  mixed: { size: [360, 320], snapshot: { diagnostics: [repeated, threw, stopped] } },
   long: { size: [360, 420], snapshot: { diagnostics: [long] } },
-  narrow: { size: [180, 480], snapshot: { diagnostics: [long, unwired] } },
+  narrow: { size: [180, 480], snapshot: { diagnostics: [long, repeated] } },
 };

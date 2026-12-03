@@ -33,8 +33,8 @@ export const page = Object.freeze({
 /**
  * One Control as the composed page records it: what kit/run checks a page input against (its seam), how its records
  * fold (state) or carry over (delta), and what a host builds its forms and key maps from (its declaration, with no
- * functions, so the record stays data). A part's own Control (keyed, with `to`, `record`, or its own copy of a shared
- * one) names the part that owns it and its declared name there (`part`, `control`); its page name is `<part>.<control>`.
+ * functions, so the record stays data). A part's own Control (keyed, with `to`, `record`, automatic, or its own copy
+ * of a shared one) names the part that owns it and its declared name there (`part`, `control`); its page name is `<part>.<control>`.
  * @typedef {{ kind: string, seam: string, records: "state" | "delta", perFrame: number, latency?: string, keyed?: true, part?: string, control?: string, decl: Record<string, any> }} PageControl
  */
 
@@ -74,7 +74,7 @@ export const pageRuntimeFor = (controls) => /** @type {any} */ ({
  * Whether a declared Control belongs to its part (Ben's ruling of 2026-11-27, leaf ZNpW0f): a keyed one (`each`),
  * whose instances come from its own part's record, one with `to`, whose target is an address in its own part's
  * Program, and a `record` one, whose record is its own part's input's, in that part's frames. Each means something only for the part that declares it, so two instances of one package each keep
- * theirs. Any other Control is shared by name across the workbench, unless a wire names a part's own copy of it.
+ * theirs. Any other Control is the part's own too unless a written wire shares it by name.
  * @param {{ each?: unknown, to?: unknown, kind?: unknown }} decl
  */
 export const isScoped = (decl) => decl.each !== undefined || decl.to !== undefined || decl.kind === "record";
@@ -83,15 +83,22 @@ export const isScoped = (decl) => decl.each !== undefined || decl.to !== undefin
 export const scopedName = (part, control) => `${part}.${control}`;
 
 /**
- * The page's Controls from the parts' UIs: each Control with an Event input, with the parts that declare it. A scoped
- * Control (`isScoped`) is its part's alone, named `<part>.<control>`, and never clashes. So is a part's own copy of a
- * shared one: a part whose `<part>.<control>` some wire names as its producer. Any other is shared, named by its
- * declared name, and two parts' shared Controls of one name are one Control only when both declarations are equal
- * data; any other pair is a clash (S119). Keys two different Controls bind are S121's.
- * @param {Array<{ name: string, dialectName: string, ui: any }>} parts  the parts with a UI, in the order of their `.part` calls
- * @param {ReadonlySet<string>} [named]  the page names the workbench's wires take as producers
+ * What takes a part's Controls from the page: `named`, the page names the wires take as producers; `written`,
+ * `<control> <part>` for each wire from the page into a real input of the part; `auto`, the page names the page plays
+ * on its own (auto-wire.js).
+ * @typedef {{ named: ReadonlySet<string>, written: ReadonlySet<string>, auto: ReadonlySet<string> }} Taken
  */
-export function pageControls(parts, named = new Set()) {
+
+/**
+ * The page's Controls from the parts' UIs: each Control with an Event input that something takes, with the parts that
+ * declare it. A part's own, named `<part>.<control>`, is a scoped one (`isScoped`), one whose own name a wire takes,
+ * or one played automatically; it never clashes. A Control is shared, named by its declared name, by the parts a
+ * written wire takes it into, and their declarations must be equal data; any other pair is a clash (S119). A Control
+ * nothing takes is not on the page, so it holds no key. Keys two different Controls bind are S121's or S129's.
+ * @param {Array<{ name: string, dialectName: string, ui: any }>} parts  the parts with a UI, in the order of their `.part` calls
+ * @param {Taken} taken
+ */
+export function pageControls(parts, { named, written, auto }) {
   /** @type {Record<string, PageControl & { parts: Array<{ part: string, input: string }> }>} */
   const controls = {};
   /** @type {Array<{ name: string, first: { part: string, dialect: string, decl: unknown }, second: { part: string, dialect: string, decl: unknown } }>} */
@@ -101,9 +108,11 @@ export function pageControls(parts, named = new Set()) {
   for (const p of parts) {
     for (const [n, c] of Object.entries(/** @type {Record<string, any>} */ (p.ui.controls ?? {}))) {
       if (c.local) continue;
+      const own = scopedName(p.name, n);
+      if (!auto.has(own) && !named.has(own) && !written.has(`${n} ${p.name}`)) continue;
       const decl = dataOf(c.decl);
-      const scoped = isScoped(c.decl) || named.has(scopedName(p.name, n));
-      const key = scoped ? scopedName(p.name, n) : n;
+      const scoped = isScoped(c.decl) || auto.has(own) || named.has(own);
+      const key = scoped ? own : n;
       const had = controls[key];
       if (had) {
         const first = /** @type {{ part: string, dialect: string, decl: unknown }} */ (firstBy.get(key));

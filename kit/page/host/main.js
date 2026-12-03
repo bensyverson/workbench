@@ -16,7 +16,7 @@ import { drawDiagnostics } from "./diagnostics-panel.js";
 import { componentView, chart, controlForm, testRow } from "./views.js";
 import { createViewStage } from "./view-stage.js";
 import { createToolViews } from "./tool-views.js";
-import { placeLayout, showNothing, fillParams, fillControls } from "./run-panels.js";
+import { placeLayout, showNothing, fillParams, fillControls, keysText } from "./run-panels.js";
 import { statusText } from "./status-time.js";
 import { traceRows } from "./trace-pane.js";
 import { forRun, runsDefault } from "./key-route.js";
@@ -234,8 +234,7 @@ export function start({ importModule, search = location.search, claude }) {
     const data = core.loaded ? dataFileOf(core.loaded) : () => null;
     const drew = fillControls($("controls"), session, (f) => controlForm(f, (record, phase) => refused(session.control(f.name, record, phase ? { phase } : {})), (on) => session.page.focus(on ? f.name : null), data));
     if (!drew) return;
-    const forms = session.forms();
-    $("keys").textContent = forms.map((f) => Object.keys(f.keys ?? {}).length || Array.isArray(f.keys) ? `${f.label ?? f.name}: ${JSON.stringify(f.keys)}` : null).filter(Boolean).join(" · ");
+    $("keys").textContent = keysText(session.forms());
     showLock(session);
   }
   /** The lock overlay, shown while the page waits for its one gesture. @param {Session} session */

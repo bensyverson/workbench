@@ -36,7 +36,7 @@ test("a page control wired to a part reaches it as an Event in a headless run, a
   const W = walker();
   const w = /** @type {any} */ (W.grammar("hero"));
   const glue = workbench("walk").part(w).wire(page.out.pad, w.in.pad).show("state");
-  assert.deepEqual(glue.check(), []);
+  assert.deepEqual(glue.check().map((/** @type {any} */ d) => d.code), ["S130"]);
   const composed = composedFrom(glue);
   const run = createRun(composed, { runtimes: [W.runtime], inputs: [PRESS(0.1), PRESS(0.3, false), PRESS(0.6)] });
   run.runUntil(1);
@@ -61,7 +61,10 @@ test("a page input added live is logged and delivered the same as a scripted one
 
 // Rewritten for declared Controls (2026-11-27): a Control that misfits its own part's input is U016 at defineUI now,
 // so the seam checks are shown on a page wire into another part's input; the refusals are N013 and N012; and an
-// unwired Control is one a UI declares whose input nothing wires (S120 warns of it).
+// Control no wire takes is not on the page.
+/** A check's diagnostics but S130: these workbenches write the wire that would be made anyway. */
+const judged = (/** @type {any} */ w) => w.check().filter((/** @type {any} */ d) => d.code !== "S130");
+
 /** A second part with one Event input of `seam`, `east`. @param {string} seam */
 const eastward = (seam) => tiny("east", { state: { n: "f64" }, inputs: false, ports: { in: { east: { seam, note: "east" } } } }, { clock: () => ({ tick: 1 / 4 }), init: () => ({ n: 0 }), events: { in: { east: 120 } }, step: (/** @type {any} */ s) => s });
 
@@ -81,22 +84,19 @@ test("a page input naming no Control is N013, and a value that does not fit it N
   assert.throws(() => createRun(composed, { runtimes: [W.runtime], inputs: [{ kind: "control", T: 0, part: "page", name: "pad", value: { right: 1 } }] }), /N012.*right.*bool/);
 });
 
-test("a declared Control nothing is wired to is logged and goes nowhere", () => {
+test("a Control whose input is hidden is not on the page: a record for it is N013", () => {
   const t = tiny("walk", { state: { x: "f64" }, inputs: false, ports: { in: { pad: { seam: "Event<{ right: bool }>", note: "the pad" }, hop: { seam: "Event<{ held: bool }>", note: "a hop" } } } },
     { clock: () => ({ tick: 1 / 4 }), init: () => ({ x: 0 }), events: { in: { pad: 120, hop: 120 } }, step: (/** @type {any} */ s) => s });
   defineUI(t.grammar, { controls: { pad: { kind: "buttons", buttons: ["right"] }, hop: { kind: "buttons", buttons: ["held"] } } });
   const w = /** @type {any} */ (t.grammar("hero"));
-  const composed = composedFrom(workbench("walk").part(w).wire(page.out.pad, w.in.pad).show("state"));
-  const run = createRun(composed, { runtimes: [t.runtime], inputs: [{ kind: "control", T: 0.1, part: "page", name: "hop", value: { held: true } }] });
-  run.runUntil(1);
-  assert.deepEqual(run.diagnostics, []);
-  assert.equal(run.log.inputs.length, 1);
+  const composed = composedFrom(workbench("walk").part(w).wire(page.out.pad, w.in.pad).hide(w.in.hop).show("state"));
+  assert.throws(() => createRun(composed, { runtimes: [t.runtime], inputs: [{ kind: "control", T: 0.1, part: "page", name: "hero.hop", value: { held: true } }] }), /N013.*'hero\.hop'.*its Controls: pad/);
 });
 
 test("a page wire into a consumer whose max is less than the page's bound is S116, which an overflow policy turns into a warning", () => {
   const W = walker(undefined, 1);
   const w = /** @type {any} */ (W.grammar("hero"));
-  assert.deepEqual(workbench("walk").part(w).wire(page.out.pad, w.in.pad).show("state").check().map((/** @type {any} */ d) => d.code), ["S116"]);
+  assert.deepEqual(judged(workbench("walk").part(w).wire(page.out.pad, w.in.pad).show("state")).map((/** @type {any} */ d) => d.code), ["S116"]);
   const ds = workbench("walk").part(w).wire(page.out.pad, w.in.pad, { overflow: "keepLast" }).show("state").check();
   assert.deepEqual(ds.map((/** @type {any} */ d) => [d.code, d.severity]), [["S116", "warning"]]);
 });

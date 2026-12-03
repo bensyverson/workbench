@@ -9,7 +9,6 @@ import { ENV } from "../../../scripts/wb/env.js";
 import { duo, GLUE } from "../../../scripts/wb/test/fixture.js";
 
 const NAMED = GLUE.replace('keys("seq")', 'keys("page")')
-  .replace("\n    .wire(page.out.depth, lead.in.depth)", "")
   .replace(", seq.view.roll", "");
 
 test("a part named page does not build, and says why at its call", async () => {

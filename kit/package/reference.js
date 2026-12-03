@@ -66,7 +66,7 @@ function controlLine(name, c) {
   const what = `- \`${name}\`: ${c.kind}${c.keyed ? ", keyed (one instance per key)" : ""}${label ? `, labeled ${JSON.stringify(label)}` : ""}`;
   const writes = to === undefined ? "" : `; it writes \`${to}\``;
   if (c.local) return `${what}, part-local: it plays no input, so it takes no wire${writes}.`;
-  const owner = isScoped(c.decl) ? `the part's own (\`<part>.${name}\` on the page)` : "shared by name: parts that declare it equally are one Control";
+  const owner = `the part's own (\`<part>.${name}\` on the page)${isScoped(c.decl) ? "" : ", or shared between parts by a workbench file's wires"}`;
   const sent = c.kind === "record" ? "; only the part's view sends it" : "";
   const keys = keyCodesOf(c.decl).map((k) => `\`${k.code}\``);
   return `${what}, plays the input \`${c.input}\`, ${owner}${writes}${sent}.${keys.length ? ` Keys: ${keys.join(", ")}.` : ""}`;
@@ -76,9 +76,9 @@ function controlLine(name, c) {
 function controlLines(ui) {
   const controls = Object.entries(/** @type {Record<string, any>} */ (ui.controls ?? {}));
   if (!controls.length) return [];
-  const wired = controls.some(([, c]) => !c.local) ? ["The person plays a Control that has an input only once a workbench file wires it, `.wire(page.out.<control>, <part>.in.<control>)` (else S120).", ""] : [];
-  const copies = controls.some(([, c]) => !c.local && !isScoped(c.decl)) ? ["A part takes its own copy of a shared Control when the workbench file wires from `page.out[\"<part>.<control>\"]`.", ""] : [];
-  return ["## Controls", "", ...wired, ...copies, ...controls.map(([n, c]) => controlLine(n, c)), ""];
+  const played = controls.some(([, c]) => !c.local) ? ["The person plays a Control that has an input with no wire in the workbench file; `.hide(<part>.in.<control>)` takes it away.", ""] : [];
+  const shared = controls.some(([, c]) => !c.local && !isScoped(c.decl)) ? ["Parts that declare a Control equally share one when the workbench file wires `.wire(page.out.<control>, <part>.in.<control>)` into each.", ""] : [];
+  return ["## Controls", "", ...played, ...shared, ...controls.map(([n, c]) => controlLine(n, c)), ""];
 }
 
 /** @param {{ name: string, version: string }} pkg @param {import("../define/define.js").Tool} tool */

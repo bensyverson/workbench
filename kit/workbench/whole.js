@@ -1,6 +1,6 @@
-// What is checked of the wires together: the required inputs (S113), the Controls nothing plays (S120), the loops
-// (S115, S117), and, from the parts' runtimes, the param wires that rebuild at a rate (S118), each reliable Event
-// wire's queue (S116), a part that must tick under `.clock("none")` (S123) and a clock that cannot be read (S128).
+// What is checked of the wires together: the required inputs (S113), the loops (S115, S117), and, from the parts'
+// runtimes, the param wires that rebuild at a rate (S118), each reliable Event wire's queue (S116), a part that must
+// tick under `.clock("none")` (S123) and a clock that cannot be read (S128).
 
 import { undelayedLoops } from "./wires.js";
 import { paramLoops, rateOf } from "./param-wires.js";
@@ -30,12 +30,6 @@ export function requiredInputs(parts, attempted, report, alone) {
       if (zero !== undefined) report.warn(p.at, "S113", `${missing}: an example runs alone, so it reads ${JSON.stringify(zero)}, its seam type's zero`, `in a workbench file ${wire}; if the example should show another value alone, give the input a default instead of required: true`, sides);
       else if (alone) report.error(p.at, "S113", `${missing}, and an example run alone can give it none: its seam type has no zero (an enum has none, nor a record with an enum field that has no default)`, `give the input a default instead of required: true, or play the Program in a workbench file and ${wire}`, sides);
       else report.error(p.at, "S113", missing, wire, sides);
-    }
-  }
-  for (const p of parts.values()) {
-    for (const [n, c] of Object.entries(/** @type {Record<string, any>} */ (p.ui?.controls ?? {}))) {
-      if (c.local || attempted.has(`${p.name}.${c.input}`)) continue;
-      report.warn(p.at, "S120", `part '${p.name}' (${p.dialectName}) declares the Control '${n}', and nothing wires ${p.name}.in.${c.input}, so the person cannot play it in this workbench`, `wire it: .wire(page.out.${n}, ${p.name}.in.${c.input}), or wire that input from another part`, { to: { ...partSide(p), port: `in.${c.input}` } });
     }
   }
 }
@@ -109,7 +103,9 @@ function queues(parts, wires, controls, report) {
       const how = delta
         ? `carries over what a step cannot take: the step takes the first ${pr.max} in order and the rest wait for the next, each with its own $T (a ${controls[w.from.name]?.kind} Control's records are never dropped), counted in the run's stats().carried`
         : `folds: ${pr.max === 1 ? "a step takes only the latest of what is waiting" : `a step takes the first ${pr.max - 1} in order, then the latest`} (the Control's state now), counted in the run's stats().overflow`;
-      report.warn(w.at, "S116", `${pr.message}; a page wire past its size ${how}`, delta ? `if latency matters, ${pr.fix}; nothing is lost either way` : `if every change matters, ${pr.fix}; if only the latest state matters, ignore this`, sides);
+      const tip = delta ? `if latency matters, ${pr.fix}; nothing is lost either way` : `if every change matters, ${pr.fix}; if only the latest state matters, ignore this`;
+      const own = w.auto ? `. No call writes this wire; to give it options, write it: .wire(page.out[${JSON.stringify(w.from.name)}], ${w.to.text}, { overflow: "<keepLast | keepFirst>" })` : "";
+      report.warn(w.at, "S116", `${pr.message}; a page wire past its size ${how}`, `${tip}${own}`, sides);
       continue;
     }
     if (!w.overflow) { report.error(w.at, "S116", pr.message, `${pr.fix}; or, on this wire, { overflow: "keepLast" } (the newest ${pr.max} at each step) or { overflow: "keepFirst" } (the first ${pr.max})`, sides); continue; }

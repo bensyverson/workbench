@@ -60,7 +60,7 @@ describe("the tool dogfood's bench leg", { concurrency: true }, () => {
     const l = leg(t);
     const wb = spawnSync(process.execPath, [join(l.kit, "scripts/wb/wb.js"), "check", "workbench.js", "--json"], { cwd: l.dir, encoding: "utf8" });
     const { diagnostics } = JSON.parse(wb.stdout.trim().split("\n").pop() ?? "").result;
-    assert.deepEqual(diagnostics.map((/** @type {any} */ d) => [d.code, d.severity]), [["S126", "warning"], ["S126", "warning"], ["S120", "warning"]]);
+    assert.deepEqual(diagnostics.map((/** @type {any} */ d) => [d.code, d.severity]), [["S126", "warning"], ["S126", "warning"]]);
     assert.ok(diagnostics.every((/** @type {any} */ d) => d.file?.endsWith("workbench.js") && d.line > 0), JSON.stringify(diagnostics));
     const none = await l.check();
     assert.equal(none.status, 1, none.out);
@@ -78,7 +78,7 @@ describe("the tool dogfood's bench leg", { concurrency: true }, () => {
     assert.match(good.out, /Show the line/);
     const [entry] = l.log();
     assert.equal(entry.failed, false);
-    assert.ok(entry.codes.includes("S120"), JSON.stringify(entry.codes));
+    assert.ok(entry.codes.includes("S126"), JSON.stringify(entry.codes));
     assert.ok(entry.files["worst/first.js"] && entry.files["workbench.js"] && entry.files["REPORT.md"]);
     assert.ok(!Object.keys(entry.files).some((f) => f.startsWith("loops/") || f.startsWith("docs/")));
   });

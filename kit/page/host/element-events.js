@@ -189,8 +189,8 @@ export function createElementEvents(s) {
     }
     const control = reach[name];
     if (typeof control === "string") return { control };
-    const wire = `.wire(page.out.${name}, <${part}>.in.${name})`;
-    return { refusal: no("N013", `no wire carries it to ${part} (${wire}): ${sent} for the Control ${name}, which its part's UI declares: ${has}, and a view plays one of them only once the workbench wires it from the page to its own part`, `wire it in the workbench file: ${wire}`) };
+    const input = `<${part}>.in.${name}`;
+    return { refusal: no("N013", `no wire carries it to ${part} from the page (${input} is hidden, or fed by another wire): ${sent} for the Control ${name}, which its part's UI declares: ${has}, and a view plays one of them only while the page plays it into its own part`, `to play it, remove from the workbench file what takes it away: .hide(${input}), or the wire into ${input} from a part's output or another part's Control`) };
   }
 
   /**

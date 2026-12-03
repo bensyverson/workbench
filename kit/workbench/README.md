@@ -37,8 +37,9 @@ return workbench("<name>")
   .wire(<part1>.out.<output>, <part2>.in.<input>)                        // an output to an input
   .wire(<part1>.out.<output>, <part2>.in.<input>, { rename: { <field1>: "<field2>" }, set: { <field3>: <value> }, delay: true, overflow: "<keepLast | keepFirst>" })
   .wire(<part1>.out.<output>, <part2>.param.<param>)                     // a value output sets a param; no options
-  .wire(page.out.<control>, <part2>.in.<input>)                          // a Control the person plays
-  .wire(page.out["<part2>.<control>"], <part2>.in.<input>)               // the same, as that part's own: its own copy of a shared one
+  .wire(page.out.<control>, <part1>.in.<control>).wire(page.out.<control>, <part2>.in.<control>)   // one Control shared by two parts; one part's own needs no wire
+  .wire(page.out["<part1>.<control>"], <part2>.in.<input>)               // feed another part from one part's own Control
+  .hide(<part2>.in.<control>)                                            // that input gets no Control
   .wireEach(<part1>.out.<family>, { <wire options> })                    // every remaining wire of a `to` family; the options are optional
   .leave(<part1>.out.<family>.<part2>.<input>)                           // this member goes nowhere, on purpose
   .edge(<part1>.frame.<frame1>, <part2>.frame.<frame2>, { scale: <n>, offset: [<x>, <y>] })   // or "<fit | stretch>", or { scale: <n>, anchor: <anchor> }
@@ -106,18 +107,39 @@ A part's runtime says when it steps (`clock(record)`, [API.md](../API.md), "A ru
 
 ## The page
 
-`page` is not a part and is not handed to `.part`. `page.out.<control>` names a Control that a part's package declares in its UI, and may be written only as a wire's first argument.
+**The person plays every Control without a wire for it.** An Event input that a part's UI declares a Control for, and that no wire feeds, is played from the page by that part's own Control, with its own value, form and range, named `<part>.<control>` on the page. Write a wire only to share a Control, to feed an input from somewhere else, to give a page wire options, or (after `S129`) to say which parts keep a key; `.hide` takes a Control away.
 
-- `page.out.<control>` into a part that declares `<control>` plays that part's Control.
-- `page.out["<part>.<control>"]` names one part's own Control outright, to feed it or another part from it. A keyed Control (`each`), one with `to`, or a `record` Control is its part's own. A `record` Control's seam names its part's frames, so a wire from it to its own part converts nothing, and one to another part converts from the owner's frames.
-- Other Controls are shared by name: two parts' equal declarations are one Control, differing ones are S119.
-- **A part's own copy of a shared Control.** A wire from `page.out["<part>.<control>"]`, where `<part>` declares the shared Control `<control>`, makes that part's a separate Control, `<part>.<control>`: with its own value, form and range, as that part declares it. One such wire is enough, wherever it leads and wherever it is written. Then:
-  - `page.out.<control>` into `<part>` plays its own copy, so both spellings into one input are one input wired twice (S112).
-  - Parts without a copy go on sharing `page.out.<control>`, and S119 compares only their declarations. When each declaring part has a copy, there is no shared Control.
-  - The part's views play its copy by the name its UI declares, once a wire takes it from the page, as with a keyed Control. That holds when the only wire from it feeds another part.
-  - A copy declares the same keys as what it was copied from: see the next point. A gamepad or MIDI binding plays every Control that declares it.
-- **Two parts of one package** have each shared Control in common, keys included: `page.out.<control>` wired into both is played on both at once, and a part left unwired is S120. To move them apart, give one its own copy, or feed one of the two inputs from a part's output. Where two Controls declare one key, the one declared first takes it, and the order of the `.part` calls is the order of declaring (S121, a warning); a shared Control is declared by the first part that shares it, and holds its keys even if nothing wires it. The file cannot change a key: separate keys need two packages that declare different codes (under different names, for a shared Control), or a host's key map.
-- A name no part's UI declares is refused (S111), with the Controls there are. A Control whose input nothing wires warns (S120): the person cannot play it. It is held back after a wire into an input the part lacks (B003): for that Control when the wire is from `page.out.<control>`, and for all of the part's when it is from a part's output.
+`page` is not a part and is not handed to `.part`. `page.out` may be written only as a wire's first argument.
+
+| To | Write | Means |
+|---|---|---|
+| play a part's own Control | nothing | `<part>.<control>` plays `<part>.in.<control>`; the composed record lists the wire |
+| share one between parts | `.wire(page.out.<control>, <part1>.in.<control>).wire(page.out.<control>, <part2>.in.<control>)` | one Control, `<control>`, whose declarations must be equal (S119). A part with no such wire keeps its own |
+| feed an input from another part | `.wire(<part1>.out.<output>, <part2>.in.<control>)` | replaces the automatic wire: that input has no Control. An input takes one wire (S112) |
+| feed another part from one part's own | `.wire(page.out["<part1>.<control>"], <part2>.in.<input>)` | `<part1>.<control>` plays both its owner's input and this one; `<part2>.in.<input>` has no Control of its own |
+| take a Control away | `.hide(<part>.in.<control>)` | no Control and no wire, and its keys are free |
+
+- **A hidden input reads what its Dialect gives an unwired one** (an Event input: no records), which need not be the Control's `value`. Hiding an input a page wire feeds, one no Control plays, or one input twice is S102. A Control with `to` has no input, so it can be neither hidden nor shared.
+- **A view cannot play a hidden input**, nor one fed by a part's output or by another part's Control: its drag or button for it is refused (N013), as for any Control that no wire carries to the part. So feeding `<part1>`'s Control into `<part2>` leaves `<part2>`'s own drag for that input dead, and an id its record carries counts in `<part1>`.
+- **A keyed Control (`each`), one with `to` and a `record` Control are always their part's own**: none of them is shared. A `record` Control's seam names its part's frames, so a wire from it to its own part converts nothing, and one to another part converts from the owner's frames.
+- **`page.out.<control>` names the shared Control, or the part's own in a wire into a part that has its own.** In a wire into a part that declares no `<control>`, with no part sharing the name, it is S111, which lists each part's `page.out["<part>.<control>"]`.
+- **Two parts of one package** each get their own Controls, keys included, so a package with keys, used twice, is S129 until the file says what the keys do.
+
+### Keys
+
+A key two Controls of different parts claim is **S129, an error, when either is automatic**: the kit picks for nobody who has said nothing. Answer it in one of three ways:
+
+1. share them, when they have one name and equal declarations: `.wire(page.out.<control>, <part1>.in.<control>).wire(page.out.<control>, <part2>.in.<control>)`
+2. hide one: `.hide(<part2>.in.<control>)`
+3. write each one's own wire, `.wire(page.out["<part>.<control>"], <part>.in.<control>)`: the part handed to `.part` first takes the key (S121, a warning)
+
+Where every Control that claims a key is taken by a written wire, or both are one part's own (its package's choice), it is S121 alone: the one declared first takes it, and the order of the `.part` calls is the order of declaring; a shared Control is declared by the first part that shares it. A gamepad or MIDI binding plays every Control that declares it. The file cannot change a key: that takes a package that declares another code, or a host's key map. A Control nothing takes holds no key.
+
+### A wire the file need not write
+
+A wire that says only what happens without it is **S130, a warning: delete it**. That is a wire with no option from a part's own Control into its own input, or from a shared name that reaches that one input and nothing else (deleting that one renames the Control from `page.out.<control>` to `page.out.<part>.<control>`, so change what sends to it by name). A wire that answers a key clash (3 above) is not one.
+
+A name no part's UI declares is refused (S111), with the Controls there are.
 
 ## The page tree
 
@@ -178,7 +200,7 @@ It serves a label over a chart (the label has no marked element, so the chart's 
 | `page` | the word `page.out.<control>`, which is `{ control: "<control>" }` |
 | `isWorkbench(record)` | whether a built record is a workbench's (its Grammar, by identity: another Grammar over its Dialect makes none) |
 | `composedOf(record)` | `{ composed, plan }`: what kit/run runs, and each wire's conversions as text. It throws for another record |
-| `presetOf(chain, { name?, wirePage? })` | a package's example alone as a workbench: the part shown, each Control of its UI wired to the input it plays. The check's diagnostics of it are at the example's opening. The part's record in `composed` is the one the build made (`run`'s `programs`). Its check knows the example runs alone: an unfed required value input is a warning (S113) where its seam type has a zero, and the composed record says `alone: true`. A Program whose name no part may have is held under a safe one (the composed part's `program` is its own), which renames the part of the chain handed in |
+| `presetOf(chain, { name?, wirePage? })` | a package's example alone as a workbench: the part shown, its Controls played as in any workbench, with no page wire written; `wirePage: false` hides them all, as a test's run needs. The check's diagnostics of it are at the example's opening. The part's record in `composed` is the one the build made (`run`'s `programs`). Its check knows the example runs alone: an unfed required value input is a warning (S113) where its seam type has a zero, and the composed record says `alone: true`. A Program whose name no part may have is held under a safe one (the composed part's `program` is its own), which renames the part of the chain handed in |
 | `replan(composed, framesOf)`, `planOf`, `ANCHORS` | conversions planned again after a rebuild |
 | `stackPlan(composed, <stack node>, framesOf)` | where each view of a stack sits in its box, as fractions of it (`flip` per axis where the edge mirrors): `{ ok, box, items }`, or `{ ok: false, message }` |
 | `queueProblems`, `stepsIn`, `catchUpOf`, `CATCH_UP`, `NOMINAL_FRAME`, `MIN_FRAME` | the queue bound, shared with kit/run |
@@ -202,11 +224,12 @@ It serves a label over a chart (the label has no marked element, so the chart's 
 | [wire-check.js](wire-check.js), [wires.js](wires.js), [param-wires.js](param-wires.js) | one wire |
 | [cover.js](cover.js), [members.js](members.js) | `.wireEach` and `.leave` |
 | [whole.js](whole.js), [queues.js](queues.js), [clock.js](clock.js) | required inputs, loops, queues, the clocks |
-| [page.js](page.js), [view-controls.js](view-controls.js), [place.js](place.js), [stack.js](stack.js) | the page's Controls, what a view may play, the tree, a stack's placement |
+| [page.js](page.js), [auto-wire.js](auto-wire.js) | the page's Controls; which are automatic, `.hide`, S121, S129, S130 |
+| [view-controls.js](view-controls.js), [place.js](place.js), [stack.js](stack.js) | what a view may play, the tree, a stack's placement |
 
 - **A broken part stops the workbench's checks** (kit/define): fix the parts' own diagnostics first, and the wires are judged then.
 - **The check reads only what its calls accepted.** A value the shapes or handles refused has its B code; the check skips it and says nothing more. A handle of a same-named Program that is not a part (kit/define's `isStray`) is such a value: its call is not judged against the part of that name.
-- Diagnostics are placed with `ctx.error`'s `at`: a wire's at its `.wire` or `.wireEach`, an edge's at `.edge`, a part's at `.part`, a loop's at its first wire, the clock's at `.clock`, the tree's at `.show` with the place in the tree, the name's and S121 at the opening.
+- Diagnostics are placed with `ctx.error`'s `at`: a wire's at its `.wire` or `.wireEach`, an edge's at `.edge`, a part's at `.part`, an automatic wire's and S129 at the (second) part's `.part`, a loop's at its first wire, `.hide`'s at it, the clock's at `.clock`, the tree's at `.show` with the place in the tree, the name's and S121 at the opening.
 
 ## Codes
 
@@ -217,20 +240,21 @@ It serves a label over a chart (the label has no marked element, so the chart's 
 | B004 | text where a handle goes; the wrong kind of handle; a malformed option, edge or tree; `hits` outside a stack; `.wireEach` of an `each` family |
 | B005, B006 | no `.show`; a second `.show` or `.clock` |
 | B017, B020 | the file does not return its workbench; a Program handed to nothing |
-| S102 | a name that is no address; a part named `page` or as a generated view is; a part that is itself a workbench; an option on a param wire; overflow on a value wire; a second `.wireEach` of one family |
-| S111 | a page Control there is none of: no part declares it; `page.out["<part>.<control>"]` for a Control `<part>` does not declare, or declares part-local (no input); `page.out.<control>` into a part without one, when only parts' own have the name |
+| S102 | a name that is no address; a part named `page` or as a generated view is; a part that is itself a workbench; an option on a param wire; overflow on a value wire; a second `.wireEach` of one family; a `.hide` of an input no Control plays or a page wire feeds, or of one input twice |
+| S111 | a page Control there is none of: no part declares it; `page.out["<part>.<control>"]` for a Control `<part>` does not declare, or declares part-local (no input); `page.out.<control>` into a part without one, when no part shares the name |
 | S112 to S115 | an input wired twice; a required input unwired (a warning for an example run alone, `presetOf`, whose input reads its seam type's zero); a part wired to itself; a loop with no delayed wire |
 | S116, S117, S118 | a queue that can overflow (a warning with a policy or on a page wire); param wires in a loop; a warning: a param wire fed at a rate |
-| S119, S120, S121 | one shared Control declared two ways; warnings: a Control nothing wires, one key bound by two Controls (a part's own copy and the shared one included) |
+| S119, S121 | one shared Control declared two ways; a warning: one key bound by two Controls the file's wires take, or by two of one part |
 | S122, S123 | `.clock("audio")`; `.clock("none")` beside a part that must tick |
 | S124 to S127 | wired and left; `.leave` of no `to` member; warnings: a member uncovered, `.wireEach` of nothing |
 | S128 | a part's `clock(record)` cannot be read: it throws, is no tick, frame or demand clock, or its tick is no simple fraction |
+| S129, S130 | one key claimed by two parts' Controls, one of them automatic; a warning: a page wire that only repeats the automatic one |
 | S201 to S208 | seams that do not fit (S206 a warning) |
 | S251 to S257 | frames with no path, two paths that disagree, an edge that cannot be made |
 | S301 | a handle read as a value (kit/define's) |
 | S405 | a view placed twice; a part with no views inside a tree; a stacked view with no frame, or one that is not 2-D |
 
-S101, S103 and S104 are retired, and their numbers are not used again.
+S101, S103, S104 and S120 are retired, and their numbers are not used again.
 
 ## Traps
 

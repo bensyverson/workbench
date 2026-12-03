@@ -70,12 +70,12 @@ function renamedWarnings(composed, at) {
 }
 
 /**
- * Builds one example alone, as the workbench `name`, with each Control of its package's UI that plays an Event input
- * wired to that input by name (kit/workbench's `presetOf`, from the UI the package's defineUI registered).
+ * Builds one example alone, as the workbench `name`: kit/workbench's `presetOf`, so the page plays each Control of its
+ * package's UI that has an Event input.
  * @param {string} name  the workbench's name: the package's, say (lowercase letters, digits and `-`)
  * @param {unknown} programFn  the example's default export
  * @param {BuildOptions} [build]  the example's module scope (kit/define's `moduleScope`)
- * @param {{ wirePage?: boolean, path?: string }} [options]  `wirePage: false` wires no Control, as a test's run needs
+ * @param {{ wirePage?: boolean, path?: string }} [options]  `wirePage: false` hides every Control, as a test's run needs
  *   (its records go in by `in`); `path`: how a diagnostic of the example's text names its file
  * @returns {Preset}
  */

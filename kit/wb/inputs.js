@@ -5,7 +5,7 @@
 import { createSession } from "../page/host/session.js";
 import { RunError } from "../run/index.js";
 import { stampOf } from "../package/index.js";
-import { isPagePart, isScoped, PAGE, scopedName } from "../workbench/page.js";
+import { isPagePart, PAGE, scopedName } from "../workbench/page.js";
 import { didYouMean } from "../lower/codes.js";
 import { parseQ } from "../define/rational.js";
 import { portsOf } from "./show.js";
@@ -89,7 +89,8 @@ function entryOf(p, loaded, session) {
 
 /**
  * The part whose UI declares the Control a page name says, shared or `<part>.<control>`; `shared`: the name is a
- * part's, and the part shares that Control. A bare name is never a part's own copy of a shared Control.
+ * part's, and the part shares that Control, since a wire takes the shared one into it. A bare name is never a part's
+ * own Control.
  * @param {string} name @param {any} loaded @param {Record<string, any>} controls  the page's
  */
 function declarerOf(name, loaded, controls) {
@@ -99,10 +100,10 @@ function declarerOf(name, loaded, controls) {
     const prefixed = name.startsWith(`${part.name}.`);
     const control = prefixed ? name.slice(part.name.length + 1) : name;
     if (!Object.hasOwn(declared, control)) continue;
-    const shared = !isScoped(declared[control].decl);
-    const copied = shared && Object.hasOwn(controls, scopedName(part.name, control));
-    if (!prefixed && copied) continue;
-    return { part: /** @type {string} */ (part.name), control, shared: prefixed && shared && !copied };
+    const own = Object.hasOwn(controls, scopedName(part.name, control));
+    if (!prefixed && own) continue;
+    const shared = loaded.composed.wires.some((/** @type {any} */ w) => w.from === `${PAGE}.out.${control}` && w.to.startsWith(`${part.name}.in.`));
+    return { part: /** @type {string} */ (part.name), control, shared: prefixed && !own && shared };
   }
   return null;
 }
@@ -118,9 +119,16 @@ function controlEntry(p, name, loaded, session) {
     // a name the page has is a Control no wire takes, whatever parts have their own of it
     const scoped = Object.hasOwn(controls, name) ? [] : wired.filter((n) => controls[n].control === name).map((n) => `${PAGE}.out.${n}`);
     const declarer = scoped.length ? null : declarerOf(name, loaded, controls);
-    if (declarer?.shared) throw bad(p.spec, `part ${declarer.part} shares the Control ${declarer.control}, so there is no ${p.address}`, `send it to the shared Control, --input '${p.T}:page.out.${declarer.control}=<json>', or give ${declarer.part} its own copy in the workbench file: .wire(page.out["${name}"], ${declarer.part}.in.${declarer.control})`);
-    if (declarer) throw bad(p.spec, `no wire takes the Control ${p.address}, so a record sent to it reaches nothing`, `add .wire(page.out.${declarer.control}, ${declarer.part}.in.${declarer.control}) to the workbench file`);
-    throw bad(p.spec, `there is no page Control "${name}" (the wired page Controls: ${list(wired)}).${didYouMean(name, wired)}`, scoped.length ? `name it with its part: ${scoped.join(" or ")}` : `name one of ${list(wired)}`);
+    if (declarer?.shared) throw bad(p.spec, `part ${declarer.part} shares the Control ${declarer.control}, so there is no ${p.address}`, `send it to the shared Control, --input '${p.T}:page.out.${declarer.control}=<json>', or give ${declarer.part} its own by deleting its wire from page.out.${declarer.control} in the workbench file`);
+    if (declarer) {
+      const input = `${declarer.part}.in.${declarer.control}`;
+      const fed = composed.wires.find((/** @type {any} */ w) => w.to === input)?.from;
+      throw bad(p.spec, `${p.address} is not on the page: no wire takes it`, fed
+        ? `${input} is fed by ${fed}: ${fed.startsWith(`${PAGE}.out.`) ? `send to that Control, --input '${p.T}:${fed}=<json>'` : "send an input to what feeds it, or delete that wire to play the input from the page"}`
+        : `${input} is hidden: remove .hide(${input}) from the workbench file, or send to the input, --input '${p.T}:${input}=<json>'`);
+    }
+    const near = didYouMean(name, wired) || didYouMean(name, wired.map((n) => controls[n].control ?? n));
+    throw bad(p.spec, `there is no page Control "${name}" (the wired page Controls: ${list(wired)}).${near}`, scoped.length ? `name it with its part: ${scoped.join(" or ")}` : `name one of ${list(wired)}`);
   }
   const entry = { kind: "control", T: p.stamp, part: PAGE, name, value: p.value };
   const remedy = `write the record in the Control's seam, ${controls[name].seam}, inside what the Control declares`;

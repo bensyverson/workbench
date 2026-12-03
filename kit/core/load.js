@@ -336,7 +336,7 @@ function scopeOf(out, source, text, mod, path) {
 
 /**
  * Loads packages and one package's example as a one-part workbench shown on the page: a preset.
- * @param {{ packages: Record<string, Record<string, string | Uint8Array>>, package: string, example: string, wirePage?: boolean }} input  `package` is the package's name; `wirePage: false` leaves the page's controls unwired, as a test's run needs (Open on a failed test)
+ * @param {{ packages: Record<string, Record<string, string | Uint8Array>>, package: string, example: string, wirePage?: boolean }} input  `package` is the package's name; `wirePage: false` hides the page's controls, as a test's run needs (Open on a failed test)
  * @param {LoadEnv} env
  * @returns {Promise<Loaded>}
  */

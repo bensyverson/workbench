@@ -1,6 +1,6 @@
-# Auto-wiring page Controls (draft)
+# Auto-wiring page Controls
 
-*2026-12-03. Draft for leaf `PxIbh5`: dogfooded once (below), not built, not yet seen by Ben. Option A is Ben's lean of 2026-12-02: every unwired Control of a part plays that part's input as its own copy.*
+*2026-12-03. Leaf `PxIbh5`. Status: **built** (2026-12-03), as drafted, with the corrections and readings in "As built" below; dogfooded once as a draft (below); Ben ruled on 2026-12-03 to build it without a separate blind test, the next rungs being its dogfood. Option A is Ben's lean of 2026-12-02: every unwired Control of a part plays that part's input as its own copy.*
 
 ## Why
 
@@ -54,5 +54,35 @@ Three blind legs wrote a workbench file from the kit's docs with this draft's pa
 
 ## To check in the build
 
-- How the controls panel labels two parts' Controls of one name; it needs a browser check on the sequencer studio.
-- Queue sizing (S116) and view reach (N013) both read the wire list, which now holds automatic wires.
+- How the controls panel labels two parts' Controls of one name; it needs a browser check on the sequencer studio. (Done: see "As built".)
+- Queue sizing (S116) and view reach (N013) both read the wire list, which now holds automatic wires. (Done: both do. S116 on an automatic wire adds how to write the wire to give it options.)
+
+## As built
+
+Code: [kit/workbench/auto-wire.js](../kit/workbench/auto-wire.js); the reference is [kit/workbench/README.md](../kit/workbench/README.md#the-page). New codes: **S129** (rule 5's error) and **S130** (rule 6's warning); `.hide` mistakes are S102; S120 is retired. The S130 and S131 the dogfood legs saw were placeholders.
+
+Readings taken where a rule was silent or ambiguous:
+
+| Question | Reading |
+|---|---|
+| Two Controls of **one** part on one key | S121, as before, not S129: it is the package's own declaration, a workbench file has nothing to answer, and a package played alone (rule 7) could not be answered at all. S129 needs two parts |
+| A Control whose input another part feeds, or that is hidden | not on the page at all, so it holds no key and has no value to send to. Before, an unwired shared Control was listed and held its keys |
+| Which parts share `page.out.<control>` | those a written wire takes it into (any input of theirs). A part's declaration counts toward S119 only then. Into a part that declares no such Control, with no part sharing the name, it is S111 listing each part's own |
+| `.hide` of an input another part feeds | allowed and silent: it says what is already so. Hiding the same input twice is S102 |
+| The automatic wires' place in the composed record | after the written ones, in the order of the parts and their declarations |
+| `presetOf(chain, { wirePage: false })`, which package tests and Open on a failed test use | hides every Control, since leaving them unwritten would now play them |
+| S129 when the two Controls have different names or declarations | the fix offers hide and own wires, not sharing |
+| A wire into an input the part lacks (B003) | holds back the automatic wire it would have collided with, as S120 was held back |
+
+### The controls panel
+
+Two parts' own Controls of one name read apart: each form carries its part as a tag before the label. Checked in a real browser engine (a WKWebView snapshot of the sequencer studio served by `scripts/serve`, 1600x1000; no Chrome was available) and by DOM-level tests. The check found one fault, which predates this change: a **shared** Control was tagged with its first part alone, so the studio's one Kick read as `bells`' own. It is now tagged `bells + drums`, in the forms and in the line of keys, which also names each own Control's part.
+
+### Counts at the build
+
+A regex for `.wire(page.out` over the 16 workbench files under `examples/`: 88 page wires before, 26 after, so 62 were unnecessary, as drafted. Left: 22 in `gallery/glue/compare`, 2 in `gallery/sequencer-studio` (`kick`) and 2 in `survey/two-rovers.workbench.js`, all shares. 35 page Controls changed name, from `page.out.<control>` to `page.out.<part>.<control>`; `wb show` on each file before and after lists the same Controls otherwise. Behavior: `wb run <file> --state` prints the same for all 16 before and after; the sequencer studio with 18 `--input` records (with taps) and the lens comparison with 11 end in identical states. `gallery/strings-parser-sonnet-r2` did not build before the change (L003) and does not now.
+
+> **Corrected at the build:** the counts under "Why" are of 15 workbench files; `examples/survey/two-rovers.workbench.js` (2 page wires) was not counted. See "Counts at the build".
+
+> **Corrected at the build:** "A program with an S120 warning gains a playable Control" holds, but a related case was missed: a Control whose input another part feeds was on the page (and held its keys) without S120, and now is not.
+
