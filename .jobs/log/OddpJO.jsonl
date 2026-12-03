@@ -4672,3 +4672,4 @@
 {"v":1,"rep":"OddpJO","seq":4672,"ts":1796328782078,"actor":"claude","type":"done","task":"gN3bUw","data":{"note":"Fixed in 2ad13726: a scrub drops writes not yet in force and takes out unwritten previews; a failed Apply keeps the draft. Tests: kit/core/test/scrub-writes.test.js. Fast suite 5811 pass, 0 fail. Not checked in a browser.","cascade":false,"was_status":"available"}}
 {"v":1,"rep":"OddpJO","seq":4673,"ts":1796328782106,"actor":"claude","type":"noted","task":"PxIbh5","data":{"text":"Ruling (Ben, 2026-12-03): do not blind-test this separately; the next rungs are its dogfood. Build as drafted (project/2026-12-03-auto-wiring-draft.md)."}}
 {"v":1,"rep":"OddpJO","seq":4674,"ts":1796328782131,"actor":"claude","type":"released","task":"PxIbh5","data":{"was_claimed_by":"claude","was_expires_at":1796342219}}
+{"v":1,"rep":"OddpJO","seq":4675,"ts":1796328851086,"actor":"autowire","type":"claimed","task":"PxIbh5","data":{"duration":"3h","expires_at":1796339651}}
