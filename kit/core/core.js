@@ -283,6 +283,8 @@ export function createCore(o) {
           const ran = !!w.run;
           const was = w.loaded.given;
           const versions = next.given !== was;
+          // the open in flight has taken the versions it was asked with, so these would be in force here and not in it
+          if (versions && loading) return [{ code: "H012", severity: /** @type {const} */ ("error"), message: "another workbench is being opened, so the packages stay as they are" }];
           const taken = () => { commit(); if (versions) adopt(w, was, next.given); };
           const refused = mount(w, { ...next, diagnostics: diagnosticsOf(next) }, { commit: taken, from, starts: "starting the new run" });
           // a text that cannot run starts none: its own diagnostics say why

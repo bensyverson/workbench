@@ -311,6 +311,23 @@ for (const [label, file] of [["a package file", LIB], ["the Program", [null, "wo
   });
 }
 
+for (const [label, file] of [["a package file", LIB], ["the Program", [null, "workbench.js"]]]) {
+  for (const [how, typed] of [["takes the change back", (before) => before], ["takes the change back and types elsewhere", (before) => noted(before)]]) {
+    test(`a person who ${how} while their Apply of ${label} builds keeps what they typed`, async () => {
+      const d = await surveyDesk();
+      d.pick(...file);
+      const before = d.area().value;
+      d.type(`// first\n${before}`);
+      d.button("Apply").onclick();
+      d.type(typed(before));
+      await settle();
+      assert.equal(d.area().value, typed(before));
+      assert.match(d.text(), /edited:/);
+      assert.doesNotMatch(d.text(), /changed under/);
+    });
+  }
+}
+
 test("a file with CRLF line endings is not a draft until it is typed in", async () => {
   const files = lensPackage();
   const manifest = JSON.parse(textOf(files["wb-package.json"]));

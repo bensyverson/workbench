@@ -199,7 +199,7 @@ async function entriesFor(parsed, loaded, session, env, expired) {
   /** @type {Array<Array<Record<string, any>>>} */
   const entries = [];
   for (const [i, p] of [...parsed.entries()].sort(([, a], [, b]) => a.seconds - b.seconds)) {
-    if (wired) advance(run, toQ(asTime(p)), expired);
+    if (wired && !advance(run, toQ(asTime(p)), expired)) throw bad(p, "the wall guard fired while the judging run was taken to its stamp, so it was not judged", "send it at an earlier <T>, or give the run more real time (--wall-guard <seconds>)");
     const made = [];
     for (const item of itemsOf(p, judge.loaded, session)) made.push(wired || "edit" in item || item.kind === "param" ? await judge.apply(item) : item);
     entries[i] = made;
@@ -207,12 +207,17 @@ async function entriesFor(parsed, loaded, session, env, expired) {
   return entries.flat();
 }
 
-/** Runs to `to`, a second at a time, so the wall guard can stop a long way. @param {any} run @param {import("../define/rational.js").Q} to @param {() => boolean} expired */
+/**
+ * Runs to `to`, a second at a time, so the wall guard can stop a long way; false when it did, short of `to`.
+ * @param {any} run @param {import("../define/rational.js").Q} to @param {() => boolean} expired
+ */
 function advance(run, to, expired) {
-  while (cmp(run.T, to) < 0 && !expired()) {
+  while (cmp(run.T, to) < 0) {
+    if (expired()) return false;
     const second = add(run.T, q(1));
     run.runUntil(cmp(second, to) < 0 ? second : to);
   }
+  return true;
 }
 
 /** A flag's stamp as the run takes it. @param {Parsed} p */

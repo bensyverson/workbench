@@ -88,11 +88,13 @@ export function createEditorPanel(o) {
     const apply = () => {
       if (area.value !== draft.value) draft.type(area.value);
       const submitted = draft.value;
+      draft.submit(submitted);
       // a write that kept nothing (refused, or stale) leaves the draft as it is: it is the person's only copy
       p.apply(submitted).then((r) => {
         if (!current()) return;
         const text = p.source();
         if (/** @type {{ ok?: boolean } | undefined} */ (r)?.ok === true && text !== null) { draft.applied(submitted, text); write(); }
+        else draft.refused(submitted);
         show();
       });
     };

@@ -236,6 +236,22 @@ test("show gives each key of a keyed Control, and what the key's release writes"
   assert.equal(stateOf(await fire({ state: true, inputs: ['0:page.out.k.dial={"key":"s1","value":5}'] }, { controls: DIALS })).total, 105);
 });
 
+test("a wall guard that fires while the judging run is taken to a stamp says so, and refuses nothing for what had not happened yet", async () => {
+  const glue = `import { workbench } from "kit/workbench";
+import { kiln } from "kiln";
+
+export default () => {
+  const k = kiln("k").param("ramp", { value: 5, min: 1, max: 8 }).stage({ deg: 3 });
+  const j = kiln("j").stage({ deg: 3 });
+  return workbench("firing").part(k).part(j).wire(j.out.hot, k.param.ramp).show(k);
+};
+`;
+  // the wire cools the ramp from 5 to 3 before the stamp, so the edit is one the page takes
+  const inputs = ["1/2:k.arg.k.stage#0:0.deg=1200"];
+  assert.equal(stateOf(await fire({ state: "k", inputs }, { glue })).total, 1200);
+  await refused(fire({ inputs, expired: () => true }, { glue }), /wall guard.*not judged/, /earlier <T>.*--wall-guard/);
+});
+
 test("a whole object argument refused says which field to write, and the flag it writes out is taken", async () => {
   const remedy = await refused(fire({ inputs: ['1/4:k.arg.k.stage#0:0={"deg":5}'] }), /stage#0:0/, /one field.*k\.arg\.k\.stage#0:0\.deg/);
   assert.equal(flagIn(remedy), "1/4:k.arg.k.stage#0:0.deg=5");

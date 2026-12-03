@@ -391,3 +391,32 @@ test("an action still running when a package changes writes nothing", async () =
   assert.match(line.text, /package/);
   assert.equal(d.core.text, before);
 });
+
+for (const [what, ask] of [["Apply", (d, draft) => d.core.applyFile("rover", "rover.runtime.js", draft)], ["Undo", (d) => d.core.undo()]]) {
+  test(`a package ${what} that would land while another workbench loads is refused and listed, and what opens is what stood`, async () => {
+    const g = gated();
+    const d = await survey({ env: g.env });
+    const original = textAt(d, "rover", "rover.runtime.js");
+    const speed = swap(original, "const SPEED = 30", "const SPEED = 60");
+    if (what === "Undo") assert.equal((await d.core.applyFile("rover", "rover.runtime.js", speed)).ok, true);
+    const stood = textAt(d, "rover", "rover.runtime.js");
+    g.held = true;
+    const asked = ask(d, speed);
+    await settle();
+    const first = g.waiting.splice(0);
+    const opening = d.core.open();
+    await settle();
+    const second = g.waiting.splice(0);
+    g.held = false;
+    for (const go of first) go();
+    const done = await asked;
+    for (const go of second) go();
+    await opening;
+    assert.equal(done.ok, false);
+    assert.equal(textAt(d, "rover", "rover.runtime.js"), stood);
+    assert.ok(d.listed("editor").some((x) => x.code === "H012" && /another workbench is being opened/.test(x.message)), d.listed("editor").map((x) => x.text).join("\n"));
+    await d.core.open();
+    assert.equal(textAt(d, "rover", "rover.runtime.js"), stood, "nor does a later open take it up");
+    assert.equal((await d.core.applyFile("rover", "rover.runtime.js", `${stood}// after\n`)).ok, true, "once it is open, an Apply goes through");
+  });
+}

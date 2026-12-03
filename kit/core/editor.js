@@ -248,10 +248,15 @@ export function createDraft(text) {
   let under = false;
   /** How the draft read on each text it left, until the person types again. @type {Map<string, string>} */
   const left = new Map();
+  /** The texts whose Apply is in flight. @type {Set<string>} */
+  const sent = new Set();
   /** The file's text takes the draft's place. @param {string} t */
   const take = (t) => { value = t; shown = t; under = false; left.clear(); };
   /** The file's text is now `t`. @param {string} t */
   const follow = (t) => {
+    // the person's own text landing: what they have typed since is already on it, and a rebase would put back what
+    // they took out of it while it built
+    if (sent.delete(t)) { shown = t; under = false; left.clear(); return; }
     if (value === shown && !left.size) return take(t);
     if (t === shown) { under = false; return; }
     left.set(shown, value);
@@ -267,12 +272,17 @@ export function createDraft(text) {
     type(v) { value = v; left.clear(); },
     follow,
     take,
+    /** The person asked to Apply `submitted`; `applied` or `refused` says how it ended. @param {string} submitted */
+    submit(submitted) { if (submitted !== shown) sent.add(submitted); },
+    /** @param {string} submitted */
+    refused(submitted) { sent.delete(submitted); },
     /**
      * The person's Apply of `submitted` succeeded, the file now `t`: the draft is that text, unless they typed on
      * while it built, and then what they typed stays, a draft made on `submitted`.
      * @param {string} submitted @param {string} t
      */
     applied(submitted, t) {
+      sent.delete(submitted);
       if (value === submitted) return take(t);
       shown = submitted;
       under = false;
