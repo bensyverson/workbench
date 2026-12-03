@@ -68,3 +68,10 @@ test("an unframed render view scrolls what overflows it, so its paper is under a
 test("the dock's close buttons are not faded", () => {
   assert.equal(of(CSS, ".dock-x").opacity, undefined);
 });
+
+test("the pins panel's clock, recolored for the paper, still reads T and the seconds apart", async () => {
+  // by URL, so the example's untyped module stays out of the type check
+  const { render } = await import(new URL("../../../../examples/render/pins/pins-panel.js", import.meta.url).href);
+  const markup = render({ T: 1.5, status: { paused: true }, params: {}, state: { title: "", gain: 0.5, on: false, mode: "soft" } });
+  assert.match(markup, />T 1\.50 s, paused</);
+});

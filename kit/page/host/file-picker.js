@@ -35,9 +35,11 @@ function body(path, r) {
  */
 export function createFilePicker(o) {
   const { program } = o;
+  /** A package as the picker names it: with the label it was given under when another has its name. @param {PackageFiles} pkg */
+  const titled = (pkg) => `package ${pkg.name}${o.packages.some((p) => p !== pkg && p.name === pkg.name) ? ` (${pkg.label})` : ""}`;
   /** @type {Map<string, { pkg: PackageFiles, path: string }>} */
   const files = new Map();
-  const groups = o.packages.map((pkg) => h("optgroup", { label: `package ${pkg.name}` }, pkg.files.map((f) => {
+  const groups = o.packages.map((pkg) => h("optgroup", { label: titled(pkg) }, pkg.files.map((f) => {
     const value = `file${files.size}`;
     files.set(value, { pkg, path: f.path });
     return h("option", { value }, `${f.path}${said(f.role)}`);
@@ -59,7 +61,7 @@ export function createFilePicker(o) {
     if (!picked) { fill(file); return; }
     const { pkg, path } = picked;
     draft.textContent = drafted ? DRAFT : "";
-    fill(file, h("div", { class: "file-head" }, h("span", { class: "tag" }, "read only"), h("span", null, `${path}, package ${pkg.name}`), draft), body(path, o.read(pkg.label, path)));
+    fill(file, h("div", { class: "file-head" }, h("span", { class: "tag" }, "read only"), h("span", null, `${path}, ${titled(pkg)}`), draft), body(path, o.read(pkg.label, path)));
   }
   choose(program ? PROGRAM : files.keys().next().value ?? PROGRAM);
 

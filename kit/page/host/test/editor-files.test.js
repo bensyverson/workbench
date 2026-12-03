@@ -165,3 +165,10 @@ test("packages alone, with no Program, show their files from the start", async (
   assert.ok(d.lines().length > 0);
   assert.equal(d.select().value, d.options()[0].value);
 });
+
+test("two packages of one name are told apart by the label each was given under, in the picker and on the file", async () => {
+  const d = await desk(async (core) => { core.add({ packages: { lens: lensPackage(), "lens-copy": lensPackage() } }); await core.open(); });
+  assert.deepEqual(d.groups().map((g) => g.attrs.label), ["package lens (lens)", "package lens (lens-copy)"]);
+  d.pick("lens (lens-copy)", "lens.dialect.js");
+  assert.match(d.text(), /lens\.dialect\.js, package lens \(lens-copy\)/);
+});
