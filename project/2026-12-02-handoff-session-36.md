@@ -21,6 +21,8 @@ Start with `job orient`, then this doc. Current only if nothing is committed aft
 
 Ben found the virtual camera taking no input: the page starts locked and **Click to start** was a small button lost in a panel. It now covers the layout (test `kit/page/host/test/start-lock.test.js`). Buttons were checked in a headless browser after the click; sliders and drags were not. Open question: whether a page whose keys are optional should start locked at all, since it also starts paused.
 
+**Ben, after the handoff: auto-wiring.** Asked whether so many `.wire(page.out…)` lines are needed; leans to **A: auto-wire page Controls in a workbench file, one copy per part**, with a wire only to share, to feed from another part, or to hide. Filed under `q7rHHO` with the open questions (keys, existing files). Design first; do it after `T82LE8`.
+
 ## Prerelease
 
 `npm run test:prerelease` at wrap-up, on `main` after the review's fix: 61 of 61 pass (72 s).
