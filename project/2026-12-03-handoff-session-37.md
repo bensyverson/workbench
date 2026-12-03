@@ -26,7 +26,7 @@ Dev server on 8765, `http://localhost:8765/kit/page/host/?workbench=/examples/ga
 
 ## Open, in order
 
-- **Editing package files**: design with the fork work (`iaw7uQ`). Ben after the handoff: edits to packages the user created are not forks, and edits must not stack into fork chains; proposal in the note on `iaw7uQ`.
+- **Editing package files**: design with the fork work (`iaw7uQ`). Ben after the handoff: edits to packages the user created are not forks, and edits must not stack into fork chains; ruled the proposal in the notes on `iaw7uQ`; next is its design doc.
 - Rung 8, spectral path tracer: needs Ben's call, WebGL2 or WebGPU.
 - Timeline stage 2; with it `VrH6J1` (branching from a mid-drag moment keeps the preview: recommended, withdraw it).
 - Params in package tests (`{ T, param, value }` recommended).
