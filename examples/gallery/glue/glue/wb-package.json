@@ -1,0 +1,69 @@
+{
+  "name": "glue",
+  "version": "0.1.0",
+  "kit": "0.5",
+  "description": "Holds a workbench author's own small rule between other packages: remembered numbers, fed numbers and one computed number.",
+  "license": "MIT",
+  "entry": {
+    "dialect": "glue.dialect.js",
+    "grammar": "glue.grammar.js",
+    "ui": "glue.ui.js",
+    "runtime": "glue.runtime.js"
+  },
+  "examples": [
+    "examples/latch.js",
+    "examples/difference.js"
+  ],
+  "tests": [
+    {
+      "name": "level-holds",
+      "example": "examples/latch.js",
+      "inputs": [
+        {
+          "T": 1,
+          "in": "event.seen",
+          "value": {
+            "value": 13
+          }
+        },
+        {
+          "T": 2,
+          "in": "event.seen",
+          "value": {
+            "value": 10
+          }
+        }
+      ],
+      "expect": [
+        {
+          "at": 0.5,
+          "output": "result",
+          "value": 8
+        },
+        {
+          "at": 1.5,
+          "output": "result",
+          "value": 4
+        },
+        {
+          "at": 2.5,
+          "output": "result",
+          "value": 8
+        }
+      ]
+    }
+  ],
+  "files": {
+    "LICENSE": "sha256-cmsTcWGV+0mFiCSouOJPAfe1lbQbsCkYEGcMO1vfehk=",
+    "examples/difference.js": "sha256-17EiMiK8g8jScHY9UA95eRB55kNSDhPoMlN2QHPokwM=",
+    "examples/latch.js": "sha256-09RXfg8VW/W/1EqZNoL/+5BurPmZJHzGQhp8mVbM7dY=",
+    "glue.dialect.js": "sha256-IbueQItl/5PL/l1jP8aEkVjrsITH0MrtHiShykA10Bc=",
+    "glue.grammar.js": "sha256-Y7Ucxh8mUJWPw7CJTW2tp1ntEizjiHHzMY8MUIBwmm8=",
+    "glue.runtime.js": "sha256-YtUkwBMHlZs7Nu/J6THYLD4KO3/5u3XEQaGwET2Kj7w=",
+    "glue.ui.js": "sha256-zJm57FOmzYynSyUtAXj4qAFnROD4VKjOhtv7mGrqCTE=",
+    "readings.panel.js": "sha256-Q51gsfHKzRyfMYx35oawG0BdXQ1p5ScjsB4YVUz+wdU="
+  },
+  "modules": [
+    "readings.panel.js"
+  ]
+}

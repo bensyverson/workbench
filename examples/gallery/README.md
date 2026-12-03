@@ -18,6 +18,7 @@ Every kept leg passes `node scripts/wb/wb.js check <workbench.js>` (0 errors) an
 | `fm-synth` | FM synth, Sonnet leg, then completed to the 22-item [COMPLETE.md](fm-synth/COMPLETE.md) checklist (2026-12-02) | Up to 8 operators with per-operator envelopes, detune, fixed Hz and velocity; rewirable cables; 13 presets; keyboard, on-screen and MIDI keys; waveform, spectrum, algorithm and envelope pictures; audio player and .wav download (rendered, not live); every number a slider | Live audio (a kit gap, G1), a button on the page for the declared `.wav` action (G2), and adding or removing operators from the page |
 | `strings-parser-sonnet-r2` | Strings trial P (parser), round 2, Sonnet | Iterative parser, smallest working one, difficulty 2 | A syntax-tree view and error marks in the text; the scaffold's views are plain |
 | `strings-layout-sonnet` | Strings trial G (word layout), Sonnet | Short and correct; difficulty 2 | A drawn line of words at their advances, not a table |
+| `glue` | A probe, not a leg (2026-12-02): can a package built with today's kit hold the composer's own rule? `glue/glue` is the package; `survey/` slows the rover after a heavy sample, `compare/` subtracts two lenses' focal lengths. Their sibling packages are links. Check each with `wb check` on its `workbench.js`; not in `gallery.json` (the build is near its file cap) and no headless screenshot was taken | Shows a rule with memory and a value computed from two parts, with no kit change | Output families, ports whose seam the Program chooses, and Event outputs |
 
 ## Discarded
 
