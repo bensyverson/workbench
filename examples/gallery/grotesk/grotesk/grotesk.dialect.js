@@ -14,6 +14,7 @@ export const grotesk = defineDialect({
     return { objects: { Params: { members } } };
   },
   frames: {
+    em: { dims: 1, note: "font design units: thousandths of the type size" },
     word: {
       dims: 2,
       note: "font units across the typed text, y down (the font's y negated), baseline at 0; the text is scaled to fit and every point here is already scaled",
@@ -26,6 +27,13 @@ export const grotesk = defineDialect({
     },
   },
   ports: {
+    out: {
+      metrics: {
+        seam: "{ advance: list<f64@em, 95>, line: f64@em, ascent: f64@em, fallback: f64@em, family: str }",
+        from: "metrics",
+        note: "the face's metrics table, without kerning: advance[i] is the width of character code 32 + i, tracking included; fallback is the .notdef width; line is baseline to baseline; ascent is line top to baseline; family is a stand-in CSS font-family (the outlines are not sent)",
+      },
+    },
     in: {
       text: { seam: "Event<{ value: str }>", note: "the text typed into the Text control; the face is set in it", delivery: { keepLast: 1 } },
     },
@@ -48,6 +56,7 @@ export const grotesk = defineDialect({
     kerns: list(struct({ pair: "str", value: "f64" }), 120),
     dials: list(struct({ label: "str", to: "str", x: "f64", y: "f64", ax: "f64", ay: "f64" }), 16),
     missing: "str",
+    metrics: struct({ advance: list("f64", 95), line: "f64", ascent: "f64", fallback: "f64", family: "str" }),
   },
   text(state) {
     const miss = state.missing === "" ? "" : `, no glyph for ${state.missing}`;

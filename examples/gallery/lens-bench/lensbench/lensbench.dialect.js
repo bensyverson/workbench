@@ -51,6 +51,8 @@ export const lensbench = defineDialect({
       note: "the cross-section in millimeters: x along the axis from the first vertex toward the image, y across it (down on screen)",
       extent: sectionExtent,
     },
+    mm: { dims: 1, note: "millimeters: focal length and sensor width" },
+    ahead: { dims: 1, note: "millimeters in front of the first vertex, along the axis" },
   },
   state: {
     name: "str",
@@ -83,7 +85,13 @@ export const lensbench = defineDialect({
   },
   ports: {
     out: {
-      efl: { seam: "f64", from: "efl", note: "effective focal length in mm, paraxial, d line" },
+      camera: {
+        seam: "{ focal: f64@mm, aperture: f64, focus: f64@ahead, sensor: f64@mm }",
+        // A lambda cannot read an imported constant: 1000000 is INFINITY_MM, and the state's objDist is 0 at infinity.
+        from: (s) => ({ focal: s.efl, aperture: s.epd > 0 ? s.efl / s.epd : s.fnumReq, focus: s.objDist > 0 ? s.objDist : 1000000, sensor: s.sensorW }),
+        note: "the lens as a camera: focal length (0 while it forms no real image), f-number (focal length over entrance pupil), the object distance it is set for (1000000 for infinity), sensor width",
+      },
+      efl:{ seam: "f64", from: "efl", note: "effective focal length in mm, paraxial, d line" },
       bfl: { seam: "f64", from: "bfl", note: "back focal length in mm: last surface to the focused image plane, d line" },
       ttl: { seam: "f64", from: "ttl", note: "total track in mm: first vertex to the last vertex" },
     },

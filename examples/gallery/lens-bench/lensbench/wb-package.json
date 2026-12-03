@@ -1,6 +1,6 @@
 {
   "name": "lensbench",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "kit": "0.5",
   "description": "A lens bench: declare a lens, trace light through it, drag its radii, read its spots, MTF and aberrations, and optimize it",
   "entry": {
@@ -50,6 +50,26 @@
       "code": "E106"
     }
   ],
+  "tests": [
+    {
+      "name": "camera-of-the-double-gauss",
+      "example": "examples/double-gauss.js",
+      "inputs": [],
+      "expect": [
+        {
+          "at": 0,
+          "output": "camera",
+          "value": {
+            "focal": 100,
+            "aperture": 2,
+            "focus": 1000000,
+            "sensor": 36
+          },
+          "within": 0.1
+        }
+      ]
+    }
+  ],
   "files": {
     "aberr.view.js": "sha256-hakrlyzvRkO7xWnqQYKsGla2DEzZp+AFubrU0/oT08Y=",
     "actions.js": "sha256-VF1G01joMFLo5+iRIb2WR0UFoyy59Dj71xmyWUKxXzQ=",
@@ -60,7 +80,7 @@
     "examples/triplet.js": "sha256-A2swDXMz6MVp/0bYFLTsS28LcK4j3iw3u7ImWKFmp4U=",
     "fan.view.js": "sha256-xcR9Ap2xJ4nK+/YDtk9PH7O6GT65nC0gpakQ7E8L3KQ=",
     "glasses.csv": "sha256-5i51JntzN0NTLGnF2DLlEYClGtmLaqKABXDZ82MdYvA=",
-    "lensbench.dialect.js": "sha256-41jvXd+jCBaaoMvlux5U02cCgq2AlhjFeeguTCyNwfg=",
+    "lensbench.dialect.js": "sha256-GEpc7/f+F8xhvELtkxKsgJaIj6O+K7zE3LPAn1+rxK8=",
     "lensbench.grammar.js": "sha256-/jO4aX9f0/30wQoLHYhmsDeZ/4E3eL5Miy8n3oUUkVU=",
     "lensbench.runtime.js": "sha256-RNvilS/6/3etbAuW1/P8BqbBMmJ4Qqzi/qiXf3IxYDg=",
     "lensbench.ui.js": "sha256-wyO4rQIkl87lVd39HdVraDkJCG83Gtwft3OZvPxJFKw=",

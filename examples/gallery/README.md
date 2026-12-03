@@ -2,7 +2,7 @@
 
 Vendored copies of what blind trial legs built, so the gallery artifact (`node scripts/slice-artifact/build.js <folder> --gallery`, see [scripts/slice-artifact](../../scripts/slice-artifact/README.md)) can be rebuilt after the trials' scratch folders are gone. `gallery.json` lists every composition the gallery shows, the repo's own examples and these: `{name, title, about, path, group, preset?}`.
 
-**This is a staging area.** The long-term aim (Ben, 2026-12-01) is for `examples/` to showcase impressive use cases. These are trial products: sketches, not showcases and not oracles. They are excluded from the type check (`tsconfig.json`) and from the tests; their package files are hash-listed by their `wb-package.json`, so leave them as they are. **`lens-bench` is the exception** (2026-12-02): it was rebuilt past the trial leg to meet its own checklist, [COMPLETE.md](lens-bench/COMPLETE.md), and its folder holds that and a REPORT of what is met. It has its own gallery entry for the workbench and one for each starting lens. Each folder holds the leg's `workbench.js`, its package folder and its `REPORT.md` (the leg's own account, with its guesses and kit gaps); the transcripts, logs, docs and checkers were not kept.
+**This is a staging area.** The long-term aim (Ben, 2026-12-01) is for `examples/` to showcase impressive use cases. These are trial products: sketches, not showcases and not oracles. They are excluded from the type check (`tsconfig.json`) and from the tests; their package files are hash-listed by their `wb-package.json`, so leave them as they are (an edit needs `node scripts/pkg/hash.js <package>`; `lensbench` and `grotesk` gained an output each on 2026-12-03, both now 0.3.0). **`lens-bench` is the exception** (2026-12-02): it was rebuilt past the trial leg to meet its own checklist, [COMPLETE.md](lens-bench/COMPLETE.md), and its folder holds that and a REPORT of what is met. It has its own gallery entry for the workbench and one for each starting lens. Each folder holds the leg's `workbench.js`, its package folder and its `REPORT.md` (the leg's own account, with its guesses and kit gaps); the transcripts, logs, docs and checkers were not kept.
 
 Findings behind them: [rung 1 Lens Bench](../../project/2026-12-01-rung1-lens-bench-findings.md), [rungs 2, 3 and 6](../../project/2026-12-01-rungs-2-3-6-findings.md) (Grotesk, language playground, FM synth), [strings stage A](../../project/2026-12-01-strings-stage-a-findings.md) and [the strings design draft](../../project/2026-12-01-strings-design-draft.md) (the P and G tasks), [the slice platform findings](../../project/2026-12-01-slice-platform-findings.md).
 
@@ -19,6 +19,15 @@ Every kept leg passes `node scripts/wb/wb.js check <workbench.js>` (0 errors) an
 | `strings-parser-sonnet-r2` | Strings trial P (parser), round 2, Sonnet | Iterative parser, smallest working one, difficulty 2 | A syntax-tree view and error marks in the text; the scaffold's views are plain |
 | `strings-layout-sonnet` | Strings trial G (word layout), Sonnet | Short and correct; difficulty 2 | A drawn line of words at their advances, not a table |
 | `glue` | A probe, not a leg (2026-12-02): can a package built with today's kit hold the composer's own rule? `glue/glue` is the package; `survey/` slows the rover after a heavy sample, `compare/` subtracts two lenses' focal lengths. Their sibling packages are links. Check each with `wb check` on its `workbench.js`; not in `gallery.json` (the build is near its file cap) and no headless screenshot was taken | Shows a rule with memory and a value computed from two parts, with no kit change | Output families, ports whose seam the Program chooses, and Event outputs |
+
+## Compositions
+
+Packages put together for a use their authors did not plan, kept from two blind builds (2026-12-03, [findings](../../project/2026-12-03-composing-rung-packages-findings.md)). Each folder holds only a `workbench.js`; its packages are links to the sibling folders. Each passes `wb check` on its `workbench.js` and was looked at in headless WebKit (1600x1000, 2026-12-03). Not in `gallery.json` (the build is near its file cap).
+
+| Folder | What it shows | The one package edit it needed |
+|---|---|---|
+| `designed-camera` | A lens designed in Lens Bench photographs the virtual camera's scene: change a radius, the f-number or the object distance and the picture's blur and framing follow. Tapping the picture to focus does nothing here: the lens takes no focus request | `lensbench` publishes `camera` (focal length, f-number, object distance, sensor width) |
+| `grotesk-page` | A face shaped in Grotesk sets the page-layout setter's text: widen the letters, thicken the stems or loosen the tracking and the lines break again. The page draws a stand-in font at the face's widths, not its outlines | `grotesk` publishes `metrics` (the width table) |
 
 ## Discarded
 

@@ -1,8 +1,30 @@
 // Setting text in the glyphs: positions with kerning and tracking, the scale that fits a line, and the handles
 // (dials) that sit where the number they drive shows: x-height on its guide, stem beside a stem, and so on.
-import { WORD_W, SPEC_W, SPEC_LINES, SPEC_PITCH, SPEC_FIRST } from "./consts.js";
+import { WORD_W, SPEC_W, SPEC_LINES, SPEC_PITCH, SPEC_FIRST, LEADING, STAND_IN_FAMILY } from "./consts.js";
 
 export const kernMap = (record) => new Map(record.kern.map((k) => [k.pair, k.value]));
+
+const r1 = (v) => Math.round(v * 10) / 10;
+
+/** The width table a text setter takes: printable ASCII, each advance tracked as setLine spaces it, kerning left out. */
+export function metricsOf(F, glyphs, vals) {
+  const advances = new Map(glyphs.map((g) => [g.ch, g.adv]));
+  const width = (adv) => r1(Math.max(0, adv + F.track));
+  const fallback = width(glyphs[0].adv);
+  const top = Math.max(vals.ascender, vals.capHeight);
+  const body = top - vals.descender;
+  const line = body * LEADING;
+  return {
+    advance: Array.from({ length: 95 }, (_, i) => {
+      const adv = advances.get(String.fromCharCode(32 + i));
+      return adv === undefined ? fallback : width(adv);
+    }),
+    line: r1(line),
+    ascent: r1(top + (line - body) / 2),
+    fallback,
+    family: STAND_IN_FAMILY,
+  };
+}
 
 /** One line of text: each character's glyph index and origin, a character the face lacks drawn as .notdef (index 0). */
 export function setLine(text, glyphs, kern, track) {

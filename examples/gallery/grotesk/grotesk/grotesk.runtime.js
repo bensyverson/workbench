@@ -2,7 +2,7 @@ import { defineRuntime } from "kit/define";
 import { face } from "./grotesk.grammar.js";
 import { paramValues, faceOf } from "./face.js";
 import { buildFace } from "./build.js";
-import { kernMap, setLine, setSpecimen, dialsFor } from "./layout.js";
+import { kernMap, setLine, setSpecimen, dialsFor, metricsOf } from "./layout.js";
 import { WORD_W, DEFAULT_TEXT } from "./consts.js";
 
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -35,6 +35,7 @@ function build(record, vals, text) {
     kerns: record.kern.map((k) => ({ pair: k.pair, value: k.value })),
     dials: dialsFor(F, all, line, fit),
     missing,
+    metrics: metricsOf(F, all, vals),
   };
 }
 
