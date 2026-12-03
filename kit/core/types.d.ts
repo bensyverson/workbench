@@ -61,7 +61,10 @@ export interface CoreRun {
 export interface RunOptions {
   requestFrame: (callback: (ms: number) => void) => unknown;
   onFrame: (snapshot: { status: ListedStatus }) => void;
-  onCommit: (commit: { part: string; to: string; value: unknown }) => void;
+  /** A release to write. Answers the write's end (a promise of `{ ok }`), or nothing when it will not be written. */
+  onCommit: (commit: { part: string; to: string; value: unknown }) => unknown;
+  /** The run's timeline is about to be moved (a scrub or a seek): no write asked for before it may land after. */
+  onScrub: () => void;
   onStage: (refusals: Array<{ code: string; severity: "error" | "warning"; message: string; fix?: string }>) => void;
   onProblem: (message: string) => void;
   /** The run's timeline moved to another text without an `install`: the load that was installed for it, or the run's first. */

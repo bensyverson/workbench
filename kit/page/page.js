@@ -16,6 +16,7 @@ import { createGripDesk } from "./grip-desk.js";
 import { targetProblem } from "./writeback.js";
 import { createControls } from "./controls.js";
 import { PREVIEW } from "./preview.js";
+import { createUnwritten } from "./unwritten.js";
 
 /** @typedef {import("./codes.js").PageDiagnostic} PageDiagnostic */
 /**
@@ -179,7 +180,7 @@ export function createPage(options) {
         // a commit with no preview to log is checked against the declaration, then asked of the run, the one judge
         if (log) {
           // the call returning is not always the run taking the value: setParam reads the run's note too
-          const refused = setParam(part, param, value);
+          const refused = previewParam(part, param, value);
           if (refused.length) throw new Error(refused.map((d) => `${d.code} ${d.message}`).join("\n"));
         } else {
           const why = declaredProblem(part, to, value);
@@ -192,7 +193,7 @@ export function createPage(options) {
       } else {
         const record = /** @type {Function} */ (build)(part, { ...run.params(part) }, { args: { [to.slice(4)]: value } });
         if (record === null || typeof record !== "object") throw new Error("its build gave no record (the Program refused the value)");
-        if (log) logNow({ kind: "rebuild", part, record });
+        if (log) { logNow({ kind: "rebuild", part, record }); unwritten.record(part); }
       }
       failing.delete(key);
       return true;
@@ -229,6 +230,35 @@ export function createPage(options) {
     return run.diagnostics.slice(noted).filter((d) => d.severity === "error" && d.part === part && d.param === name && d.T === T).map((d) => ({ code: d.code, message: d.message, part }));
   }
 
+  /** What previews have put in force that no write has taken yet (unwritten.js). */
+  const unwritten = createUnwritten();
+  /**
+   * `setParam` as a preview: the run takes it, and the value before is held until a write takes it or it is withdrawn.
+   * @param {string} part @param {string} name @param {unknown} value
+   */
+  function previewParam(part, name, value) {
+    const before = run.params(part)[name];
+    const refused = setParam(part, name, value);
+    if (!refused.length) unwritten.param(part, name, before, value);
+    return refused;
+  }
+  /**
+   * Takes out the previews no write has taken: each held param goes back through the log to the value before it,
+   * unless something else has set it since. Answers the parts whose record a preview changed: the host puts their
+   * text's back.
+   */
+  function withdrawPreviews() {
+    const { records, params } = unwritten.take();
+    keepingLater(() => {
+      for (const p of params) {
+        if (!Object.is(run.params(p.part)[p.name], p.shown) || Object.is(p.shown, p.before)) continue;
+        const refused = setParam(p.part, p.name, p.before);
+        if (refused.length) report({ code: "H012", severity: "error", message: `the preview of param.${p.name} of part ${p.part} cannot be taken out, so the run keeps ${JSON.stringify(p.shown)}: ${refused.map((d) => `${d.code} ${d.message}`).join("; ")}`, T: now(), part: p.part });
+      }
+    });
+    return records;
+  }
+
   /**
    * A cancelled drag's way back, through the log as its previews went (logNow), so a replay reaches the same state: a
    * param's value before the drag, or the record the drag began on, itself (a host that tells its text's records by
@@ -237,7 +267,7 @@ export function createPage(options) {
    */
   function restore(part, to, value, record) {
     failing.delete(`${part} ${to}`);
-    if (to.startsWith("param.")) logNow({ kind: "param", part, name: to.slice(6), value });
+    if (to.startsWith("param.")) previewParam(part, to.slice(6), value);
     else logNow({ kind: "rebuild", part, record });
   }
 
@@ -372,9 +402,26 @@ export function createPage(options) {
      * A param edit, in force at once: what the run refused it with (N008, N010, N017), empty when the run took it. One
      * the run logged and did not apply is refused by the run's note, as one it threw for is.
      */
-    setParam,
-    /** An edit's record for a part, in force at once (logNow): a view's argument edit. @param {string} part @param {Record<string, any>} record */
-    logRebuild: (part, record) => { logNow({ kind: "rebuild", part, record }); },
+    setParam: (/** @type {string} */ part, /** @type {string} */ name, /** @type {unknown} */ value) => {
+      const refused = setParam(part, name, value);
+      if (!refused.length) unwritten.forget(part, name);
+      return refused;
+    },
+    /**
+     * A view's param gesture (a `wb-param`, preview or release): `setParam`, held as a preview until a write takes it
+     * when the param can be written. One that cannot is set for good.
+     * @param {string} part @param {string} name @param {unknown} value
+     */
+    gestureParam: (part, name, value) => (writeProblem(part, `param.${name}`) ? setParam(part, name, value) : previewParam(part, name, value)),
+    /** A view's argument edit, a preview or a release: its record for a part, in force at once (logNow). @param {string} part @param {Record<string, any>} record */
+    logRebuild: (part, record) => { logNow({ kind: "rebuild", part, record }); unwritten.record(part); },
+    withdrawPreviews,
+    /**
+     * A release is handed to the host to write: call what this answers as the write ends, written or refused. Until
+     * then its preview is one `withdrawPreviews` takes out.
+     * @param {{ part: string, to: string, value: unknown }} commit @returns {(written: boolean) => void}
+     */
+    releasing: (commit) => (commit.to.startsWith("param.") ? unwritten.releasing(commit.part, commit.to.slice(6), commit.value) : () => {}),
     /**
      * Runs `fn`, and what it logs discards no later history: the kit's own sends, not a person's (a view's drag the
      * host cancels because the run moved under it).

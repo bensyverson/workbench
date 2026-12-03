@@ -115,7 +115,7 @@ test("examples/render plays with no canvas context, and its render view is hande
 test("the page and the session hold nothing of a canvas: the page's members and its status are these, and no more", async () => {
   const { s } = bare(await survey());
   // no drawing, canvas size, image sources or their promise, no routing of the hand, no hit test, no zoom or pan
-  assert.deepEqual(Object.keys(s.page).sort(), ["blur", "cancelDrags", "control", "controlProblem", "controls", "diagnostics", "driver", "dropDrags", "focus", "grab", "grips", "keepingLater", "key", "locked", "logRebuild", "onUnlock", "options", "run", "setParam", "stampOf", "start", "status", "stop", "unlock", "why", "writeProblem"]);
+  assert.deepEqual(Object.keys(s.page).sort(), ["blur", "cancelDrags", "control", "controlProblem", "controls", "diagnostics", "driver", "dropDrags", "focus", "gestureParam", "grab", "grips", "keepingLater", "key", "locked", "logRebuild", "onUnlock", "options", "releasing", "run", "setParam", "stampOf", "start", "status", "stop", "unlock", "why", "withdrawPreviews", "writeProblem"]);
   assert.deepEqual(Object.keys(s.page.status()).sort(), ["T", "clock", "diagnostics", "halted", "locked", "page", "paused", "seconds"], "status says nothing of a shown list or a canvas size");
   assert.equal("context" in s.page.options, false);
   // the host draws no Grip and has no navigator: a Grip is the view's to draw, from its snapshot, and its drag is a wb-grip

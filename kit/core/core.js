@@ -6,7 +6,7 @@
 // (`act`) are here too: a tool is outside workbench time, so nothing of it is logged.
 
 import { createDiagnostics, listedDiagnostic, runDiagnostics, testDiagnostics } from "./diagnostics.js";
-import { createEditor, rebuildWith, TEXT_FROM } from "./editor.js";
+import { createEditor, rebuildWith, STALE_CAUSE, TEXT_FROM } from "./editor.js";
 import { loadWorkbench, loadPreset, loadPackagesOnly, reloadText, runLoadedTests, runnable } from "./load.js";
 import { textFileOf } from "./text-file.js";
 import { createListeners } from "./listeners.js";
@@ -205,7 +205,8 @@ export function createCore(o) {
     const session = o.createSession(loaded, {
       requestFrame: o.requestFrame,
       // a release (a Grip, a Control with `to`, a view's commit) is written back into the text: one undo step
-      onCommit: (commit) => { if (live()) write(commit); },
+      onCommit: (commit) => (live() ? write(commit) : undefined),
+      onScrub: () => { if (live()) w.editor?.abandon(); },
       onFrame: (snapshot) => {
         if (!live() || starting()) return;
         w.frame = snapshot;
@@ -294,8 +295,10 @@ export function createCore(o) {
     if (!w?.editor) return { ok: false, diagnostics: [{ code: "LOAD", severity: "error", message: "there is no text to edit" }] };
     const r = await job(w.editor);
     if (workbench !== w) return r;
-    // a stale draft is its writer's to make again: nothing is wrong with the workbench
-    if (!r.ok && !r.stale) {
+    // a stale draft is its writer's to make again: nothing is wrong with the workbench. One the timeline dropped is
+    // listed all the same: the person asked for it and then moved, and nothing else says it is gone
+    if (!r.ok && r.cause === STALE_CAUSE.TIMELINE) listed("editor", r.diagnostics);
+    else if (!r.ok && !r.stale) {
       listed("editor", r.diagnostics);
       const run = w.run;
       if (released !== undefined) after("putting the text back in the run", run ? () => run.restore(released) : undefined);

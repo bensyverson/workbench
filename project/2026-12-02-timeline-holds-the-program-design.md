@@ -42,9 +42,24 @@ Grotesk (a non-game: face params and kern calls), the survey (params a runtime r
 
 - **An entry** is a `rebuild` input that carries the text whole, one for each part, all at one stamp (`run.rebuildNow` changed to log them so). It names no composition, which leaves stage 3 free to add one.
 - **The later history holds every rebuild**, previews too, since a tick run's state depends on them. A moment in the middle of a drag therefore shows the drag's preview over the text it was dragged on; a Grip there writes that text.
-- **A scrub during a live Grip drag cancels the drag first**, through the log, so no preview of a drag that will never be released stays in force. It is the one thing a scrub can log.
+- **A scrub during a live Grip drag cancels the drag first**, through the log, so no preview of a drag that will never be released stays in force.
+
+  > **Corrected 2026-12-03** (leaves `T82LE8`, `gN3bUw`): this said the cancel is the one thing a scrub can log. A scrub also takes out every other preview no write has taken ("Writes and a scrub", below).
 - **`session.textInForce()` stays** as the question "is a preview that no release wrote in force", which an Apply of the unchanged text still answers by putting the text back. The step this design retires, the one after a scrub or a seek, is gone.
 - **A write waiting for its build when the timeline moves to another text keeps nothing.**
+
+  > **Corrected 2026-12-03** (leaves `T82LE8`, `TBPtff`): too narrow. It left the preview of a dropped release in force with nothing listed, and let a write that crossed no text edit land at the scrubbed moment and discard the history after it. "Writes and a scrub" below replaces it.
 - **An outside replay** of a log with text edits needs each text built first (kit/core's `replayBuild`).
 - **The report this fixes** (job `VBVcUa`): in Grotesk, scrubbing back kept the old sample text and showed the new width.
 
+## Writes and a scrub
+
+*2026-12-03, leaves `T82LE8`, `TBPtff`, `gN3bUw`.* Tests: `kit/core/test/scrub-writes.test.js`.
+
+- **A scrub (or a seek) makes every write asked for before it and not yet in force stale**, whether or not it crosses a text edit: a release, an action's edits, an Apply, an Undo, a Redo. A Resume that plays the timeline to another text does the same. A write asked for afterward is an edit at the moment shown, as any other.
+- **The scrub first takes out the previews no write has taken**, at the moment it leaves and through the log: live Grip drags, pending releases, and held `wb-edit` and `wb-param` previews that were never released. An argument's preview gives way to the text's record; a param goes back to the value it had before its first preview, which need not be the text's (a param field may have set it). A release that had already landed is not touched. Afterward the records, the text and `textInForce()` agree.
+- **A dropped write is never silent:** an H012 warning under `editor` names it.
+- **A scrub to the top** lands on the top as it is once the previews are out, so it does not show the preview it just removed. The moments between keep what was on screen at them, previews included.
+- **An Apply that does not build keeps the person's draft** in the editor and lists the refusal; only a write that succeeded puts the text in the draft's place.
+
+Passed over: letting a waiting write that crosses no text edit land where it was asked (it would need the run to take an entry in the middle of its history, which is stage 2's ground); waiting for the build before moving (a scrub would stall on it); restoring a param to the text's declared value (it would undo a value set by hand).

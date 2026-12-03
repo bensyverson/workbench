@@ -29,7 +29,8 @@ const GRIP_PHASES = Object.freeze(["preview", "commit", "cancel"]);
  * @property {(load: import("../../core/load.js").Loaded) => void} [onText]  the run moved to another text of its timeline (a scrub, a seek, a step or Resume that played an edit again; not an `install`): the load that text was installed from, or the session's own for the first
  * @property {(message: string) => void} [onProblem]  a snapshot or an `onFrame` that throws, said once while it keeps throwing the same (the frames go on)
  * @property {(refusals: Array<{ code: string, severity: "error" | "warning", message: string, fix?: string }>) => void} [onStage]  a custom element's refusal found after its event (a preview that does not build when the frame builds it, H012), with its own code, for the page's diagnostics under `stage`; without it, said through onProblem
- * @property {(commit: { part: string, to: string, value: unknown }) => void} [onCommit]  a release to write back into the part's text (the editor's write, kit/page's writeBack): a Control with `to`, a Grip, a custom element's commit
+ * @property {(commit: { part: string, to: string, value: unknown }) => unknown} [onCommit]  a release to write back into the part's text (the editor's write, kit/page's writeBack): a Control with `to`, a Grip, a custom element's commit. Answers the write's end (a promise of `{ ok }`); until then, or with no answer, its preview is unwritten, and a scrub or a seek takes it out
+ * @property {() => void} [onScrub]  the host is about to move the run along its timeline (a scrub or a seek), told before anything moves: a write asked for before must not land after it
  */
 
 /**
@@ -164,6 +165,22 @@ export function createSession(loaded, options) {
     notify();
     return refused;
   };
+  /** A release handed to the host to write, whose end settles what its preview held. @param {{ part: string, to: string, value: unknown }} c */
+  const released = (c) => {
+    const ended = page.releasing(c);
+    const end = /** @type {any} */ (options.onCommit?.(c));
+    if (typeof end?.then === "function") end.then((/** @type {any} */ r) => ended(r?.ok === true), () => ended(false));
+  };
+  /**
+   * Before the run moves along its timeline: the host is told, so no write asked for lands after the move, and what no
+   * write has taken is taken out at this moment, through the log: a Grip drag in flight, and every other preview held.
+   */
+  const leaving = () => {
+    page.driver.pause();
+    options.onScrub?.();
+    page.cancelDrags();
+    runText.restore(page.withdrawPreviews());
+  };
   /** @param {string} control @param {Record<string, unknown>} value @param {{ timeStamp?: number, phase?: "preview" | "commit" }} [event] @returns {Array<{ code: string, message: string }>} */
   const control = (control, value, event = {}) => {
     /** @type {{ part: string, to: string, value: unknown } | null} */
@@ -172,7 +189,7 @@ export function createSession(loaded, options) {
       if (e instanceof RunError) { notify(); return /** @type {any[]} */ (e.diagnostics); }
       throw e;
     }
-    if (commit) options.onCommit?.(commit);
+    if (commit) released(commit);
     sends++;
     notify();
     return [];
@@ -192,7 +209,8 @@ export function createSession(loaded, options) {
     controls: () => /** @type {Array<{ name: string }>} */ (page.controls()),
     // the Controls a view may play are the composed record's to say (kit/workbench's viewControls): nothing is derived here
     reach: (part, view) => reachOf(composed.viewControls, part, view),
-    control, setParam,
+    control,
+    setParam: (part, name, value) => { const refused = page.gestureParam(part, name, value); notify(); return refused; },
     controlProblem: (name, record, event) => page.controlProblem(name, record, event),
     paramProblem,
     writeProblem: (part, to) => page.writeProblem(part, to),
@@ -205,7 +223,7 @@ export function createSession(loaded, options) {
     buildStamp: (part) => [runText.text, recordOf(part), JSON.stringify(page.run.params(part))],
     // a preview as a commit, at once: the commit (and the write-back's rebuild after it) is never overtaken by a preview
     logRebuild: (part, record) => { page.logRebuild(part, record); },
-    commit: (c) => options.onCommit?.(c),
+    commit: released,
     refused: (r) => refuse(r),
   });
   flushEdits = () => elements.flush();
@@ -286,7 +304,7 @@ export function createSession(loaded, options) {
     if (phase === "preview") return [];
     gripDrags.delete(key);
     const commit = held.release();
-    if (commit) options.onCommit?.({ part, ...commit });
+    if (commit) released({ part, ...commit });
     notify();
     return [];
   }
@@ -400,8 +418,7 @@ export function createSession(loaded, options) {
     step() { page.driver.step(); notify(); },
     /** Runs to `seconds` and stops there, paused: where Open puts a failed test, at the instant its expectation read (the scrubber's top is then that instant). @param {number} seconds */
     seek(seconds) {
-      page.driver.pause();
-      page.cancelDrags();
+      leaving();
       page.run.runUntil(seconds);
       dropDrags();
       notify();
@@ -409,14 +426,16 @@ export function createSession(loaded, options) {
     /**
      * Moves to `seconds`, at most the scrubber's top: a rewind below where the run is, which keeps what was played after
      * it, and a run forward that plays it again, edits of the text included, so the text, the params and the state are
-     * that moment's. Pauses. It logs nothing and discards nothing, but for a Grip drag still in flight, cancelled first.
+     * that moment's. Pauses. It discards nothing, and logs nothing but what takes out a preview no write has taken (a
+     * drag in flight, a held preview, a release still being written), at the moment it leaves.
      * @param {number} seconds
      */
     scrub(seconds) {
-      page.driver.pause();
-      page.cancelDrags();
+      const top = headNow();
+      leaving();
       const head = headNow();
-      const t = Math.max(0, Math.min(seconds, head));
+      // what is taken out on leaving is logged at the top when the run stands there, so the top asked for is the new one
+      const t = seconds >= top ? head : Math.max(0, Math.min(seconds, head));
       if (t < page.run.seconds) page.run.rewind(t, { keepLater: true });
       // to the top itself, not the float it was shown as
       else page.run.runUntil(page.run.later && t >= head ? page.run.later : t);

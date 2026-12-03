@@ -141,6 +141,43 @@ test("a text whose build never ends holds neither the call past a stop nor the w
   assert.equal(b.core.text, b.text);
 });
 
+/** The person moves along the timeline with no text edit to cross. @param {Awaited<ReturnType<typeof held>>} b */
+const scrubbed = (b) => { const run = /** @type {any} */ (b.core.run); run.scrub(run.snapshot().head); };
+
+test("a write the person's scrub drops while the Core builds it says the timeline moved, not that the text did", async () => {
+  const b = await held();
+  const t = toolOn(b);
+  b.hold();
+  const out = t.run(EDIT);
+  await settle();
+  scrubbed(b);
+  await b.free();
+  assert.match(await out, /^Error: the timeline was moved while this one was building, so it was dropped/);
+  assert.doesNotMatch(await out, /text changed/);
+  assert.equal(b.core.text, b.text);
+  assert.equal(t.steps[0].applied, 0);
+  assert.match(await t.run(EDIT), /"ok": ?true/, "one made after the move is taken");
+  assert.notEqual(b.core.text, b.text);
+});
+
+test("an undo step the person's scrub drops says the timeline moved, not that the text did, and can be asked again", async () => {
+  const b = await held();
+  const t = toolOn(b);
+  await t.run(EDIT);
+  const left = b.core.text;
+  b.hold();
+  const undoing = t.undoRequest();
+  await settle();
+  scrubbed(b);
+  await b.free();
+  const undone = await undoing;
+  assert.match(String(!undone.ok && undone.why), /the timeline was moved while a step was being undone/);
+  assert.doesNotMatch(String(!undone.ok && undone.why), /changed/);
+  assert.equal(b.core.text, left);
+  assert.deepEqual(await t.undoRequest(), { ok: true });
+  assert.equal(b.core.text, b.text);
+});
+
 test("a throw that cannot be read is still answered", async () => {
   const t = toolOn(await opened());
   for (const code of ["throw Object.create(null);", "throw { get message() { throw 1; } };", "const e = new Error(); e.message = Symbol(); throw e;"]) {

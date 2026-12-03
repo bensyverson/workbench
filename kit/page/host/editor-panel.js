@@ -103,9 +103,9 @@ export function createEditorPanel(o) {
     const area = h("textarea", { class: "editor-text", spellcheck: "false", "aria-label": "the Program's text", oninput: () => { view?.drafts.clear(); paint(mirror, area.value); mark(); } });
     const mirror = h("pre", { class: "editor-pre", "aria-hidden": "true" });
     const note = h("span", { class: "dim" });
-    // a stale write kept nothing (the timeline moved while it waited), so the draft stays as any draft does under a move
+    // a write that kept nothing (refused, or stale) leaves the draft as it is: it is the person's only copy
     /** @param {Promise<unknown>} p */
-    const after = (p) => p.then((r) => { if (view?.opened === opened) show(!(/** @type {{ stale?: boolean } | undefined} */ (r)?.stale)); });
+    const after = (p) => p.then((r) => { if (view?.opened === opened) show(/** @type {{ ok?: boolean } | undefined} */ (r)?.ok === true); });
     const buttons = {
       apply: h("button", { class: "btn sm", title: "build the text and run it (one undo step)", onclick: () => after(core.apply(area.value)) }, "Apply"),
       undo: h("button", { class: "btn sm", onclick: () => after(core.undo()) }, "Undo"),

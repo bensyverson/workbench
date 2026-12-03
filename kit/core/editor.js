@@ -8,8 +8,9 @@
 // it the write has succeeded. An undo builds the previous text: an edit, not a rewind. Writes run one
 // at a time, each on the text the one before it left, and says which history step it left in force, for a writer that
 // undoes its own. The history is that of the moment shown: a host that moves along a timeline of its run puts back the
-// history of the moment it moved to (`restore`), and a write asked for before that keeps nothing. No DOM: the host's
-// editor-panel.js draws the textarea over a <pre>.
+// history of the moment it moved to (`restore`), and a write asked for before that, or before a move that changes no
+// text (`abandon`), keeps nothing and says it was dropped. No DOM: the host's editor-panel.js draws the textarea over a
+// <pre>.
 
 import { createHistory, writeBack, writeBackAll } from "../page/index.js";
 
@@ -20,10 +21,13 @@ const WARNING_CODES = new Set(["H011"]);
 /**
  * What a write answers. `step`: the history step in force after it; `prior`: the one in force before it, the same when
  * nothing changed. `stale`: nothing was done because the writer no longer may: what it named (`from`) was no longer in
- * force by its turn, or its `may` said so.
- * @typedef {{ ok: true, text: string, changed: boolean, step: number, prior: number } | { ok: false, diagnostics: EditorDiagnostic[], stale?: true }} Outcome
+ * force by its turn, or its `may` said so. `cause`: the timeline moved while it waited, so what was asked is dropped,
+ * its diagnostic a warning that says what.
+ * @typedef {{ ok: true, text: string, changed: boolean, step: number, prior: number } | { ok: false, diagnostics: EditorDiagnostic[], stale?: true, cause?: typeof STALE_CAUSE[keyof typeof STALE_CAUSE] }} Outcome
  */
 /** @typedef {{ ok: true } | { ok: false, diagnostics: EditorDiagnostic[], stale?: true }} Built */
+/** Why a write is stale, where its writer is not the one to say so. */
+export const STALE_CAUSE = Object.freeze({ TIMELINE: "timeline" });
 /** Where a text to be put in force is from: a write makes a new one; an undo or a redo puts back one that was in force. */
 export const TEXT_FROM = Object.freeze({ WRITE: "write", HISTORY: "history" });
 /** @typedef {typeof TEXT_FROM[keyof typeof TEXT_FROM]} TextFrom */
@@ -49,18 +53,20 @@ export function createEditor(o) {
   /** The writes in turn: each starts when the one before it ends. @type {Promise<unknown>} */
   let queue = Promise.resolve();
   let busy = 0;
-  /** How many times the timeline has moved the history under the writes (`restore`). */
+  /** How many times the timeline has moved under the writes (`restore`, `abandon`). */
   let moves = 0;
-  /** What a write asked for before the timeline moved is told. */
-  const MOVED = "the timeline moved to another text since this was asked, so nothing is kept";
-  /** @template T @param {(still: (may?: May) => May) => Promise<T>} job @returns {Promise<T>} */
-  const inTurn = (job) => {
+  /** What a write asked for before the timeline moved is told. @param {string} what @returns {Outcome} */
+  const dropped = (what) => ({ ok: false, stale: true, cause: STALE_CAUSE.TIMELINE, diagnostics: [{ code: "H012", severity: "warning", message: `the timeline moved before ${what} was put in force, so it is dropped and nothing of it is kept`, fix: "make the change again at the moment shown" }] });
+  /** @param {string} what @param {(still: (may?: May) => May) => Promise<Outcome>} job @returns {Promise<Outcome>} */
+  const inTurn = (what, job) => {
     busy += 1;
     const asked = moves;
     /** Whether the writer still may, once its text is built: the timeline has not moved, and its own `may` allows it. @param {May} [may] @returns {May} */
     const still = (may) => () => moves === asked && (!may || may());
     // the history moves only inside `put`, which does not throw, so a job that throws has moved nothing
-    const next = queue.then(() => (moves === asked ? job(still) : /** @type {Promise<T>} */ (/** @type {unknown} */ (stale(MOVED))))).catch((e) => /** @type {T} */ (threw("making the change", e))).finally(() => { busy -= 1; });
+    // whatever a write the timeline overtook failed with, it is one that was dropped
+    const next = queue.then(() => (moves === asked ? job(still) : dropped(what))).catch((e) => /** @type {Outcome} */ (threw("making the change", e)))
+      .then((r) => (!r.ok && moves !== asked ? dropped(what) : r)).finally(() => { busy -= 1; });
     queue = next.catch(() => {});
     return next;
   };
@@ -112,13 +118,13 @@ export function createEditor(o) {
     /** Whether a write is in flight. */
     get busy() { return busy > 0; },
     /** A release's value written back: one step. @param {Commit} c @returns {Promise<Outcome>} */
-    write: (c) => inTurn(async (still) => {
+    write: (c) => inTurn(`the write-back of ${c.to} = ${JSON.stringify(c.value)}`, async (still) => {
       const r = writeBack(history.text, o.recordOf(c.part), c.to, c.value, o.textFile);
       if (!r.ok) return { ok: false, diagnostics: [diagnostic(r)] };
       return keep(r.text, `the write-back of ${c.to} = ${JSON.stringify(c.value)}`, still());
     }),
     /** An action's edits, written as one edit of the text: one step. @param {string} part @param {Array<{ to: string, value: unknown }>} edits @returns {Promise<Outcome>} */
-    writeAll: (part, edits) => inTurn(async (still) => {
+    writeAll: (part, edits) => inTurn(`the edits of ${edits.map((e) => e.to).join(", ")}`, async (still) => {
       const r = writeBackAll(history.text, o.recordOf(part), edits, o.textFile);
       if (!r.ok) return { ok: false, diagnostics: [diagnostic(r)] };
       return keep(r.text, `the edits of ${edits.map((e) => e.to).join(", ")}`, still());
@@ -131,6 +137,8 @@ export function createEditor(o) {
      * @param {import("../page/history.js").SavedHistory} was
      */
     restore(was) { history.load(was); moves += 1; },
+    /** The timeline is being moved, whether or not the text changes: every write asked for and not yet in force keeps nothing. */
+    abandon() { moves += 1; },
     /**
      * The person's text, built: one step; a text that does not build is its build's own diagnostics, and the history
      * is unchanged. The unchanged text is no step: it is built and put in force again only when the record in force
@@ -139,7 +147,7 @@ export function createEditor(o) {
      * while its text builds; false then keeps nothing (`stale`).
      * @param {string} draft @param {string} [from] @param {May} [may] @returns {Promise<Outcome>}
      */
-    apply: (draft, from, may) => inTurn(async (still) => {
+    apply: (draft, from, may) => inTurn("the Apply", async (still) => {
       if (from !== undefined && from !== history.text) return stale("the text changed since this draft was made from it, so nothing is kept");
       if (draft === history.text) {
         if (o.inForce?.() ?? true) return same();
@@ -156,9 +164,9 @@ export function createEditor(o) {
      * apply's.
      * @param {number} [from] @param {May} [may] @returns {Promise<Outcome>}
      */
-    undo: (from, may) => inTurn(async (still) => (from !== undefined && from !== history.step ? stale("another step is in force since, so nothing is undone") : move(history.previous, history.undo, still(may)))),
+    undo: (from, may) => inTurn("the Undo", async (still) => (from !== undefined && from !== history.step ? stale("another step is in force since, so nothing is undone") : move(history.previous, history.undo, still(may)))),
     /** The next text, built and put in force. @returns {Promise<Outcome>} */
-    redo: () => inTurn((still) => move(history.next, history.redo, still())),
+    redo: () => inTurn("the Redo", (still) => move(history.next, history.redo, still())),
   };
 
   /**

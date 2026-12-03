@@ -3,6 +3,7 @@
 // eval call gets its own `wb`, which stops writing when the call is over.
 
 import { listedDiagnostic } from "../core/diagnostics.js";
+import { STALE_CAUSE } from "../core/editor.js";
 import { reloadText } from "../core/load.js";
 import { isPagePart } from "../workbench/index.js";
 import { show, formatShow, check, formatCheck, play, format, BadRequest } from "../wb/index.js";
@@ -169,7 +170,7 @@ export function createScope({ core, env }) {
     if (!done.ok) {
       if (done.stale) {
         mayWrite(call);
-        throw new Error(moved);
+        throw new Error(done.cause === STALE_CAUSE.TIMELINE ? "the timeline was moved while this one was building, so it was dropped and nothing was changed: read wb.source() again" : moved);
       }
       return written(false, done.diagnostics.map((d) => listedDiagnostic("editor", d)), NOT_IN_FORCE);
     }
@@ -306,7 +307,10 @@ export function createScope({ core, env }) {
         if (apart) return { ok: false, why: changedSince };
         // refused in its turn unless the step in force is the request's, a write of the person's waiting before it included
         const done = await core.undo(wrote[wrote.length - 1].step, () => away() === null);
-        if (!done.ok) return { ok: false, why: done.stale ? away() ?? changedSince : done.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ") };
+        if (!done.ok) {
+          const stale = done.cause === STALE_CAUSE.TIMELINE ? "the timeline was moved while a step was being undone, so that step was not undone" : changedSince;
+          return { ok: false, why: done.stale ? away() ?? stale : done.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ") };
+        }
         wrote.pop();
       }
       return { ok: true };

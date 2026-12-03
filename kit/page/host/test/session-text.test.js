@@ -321,9 +321,9 @@ test("7HuCx4. a view's preview logged before its commit never lands after it: th
 });
 
 // issue svaHXA N3 (reviewer-82): the text's record put back over a preview can fail to rebuild (its init throws), which
-// leaves the record in force not the text's. Changed with the timeline holding the Program (2026-12-02): a scrub no
-// longer puts anything back, so it builds nothing; what puts the text back is a refused write, said once for a text.
-test("svaHXA. a scrub builds nothing; the text's record that fails to rebuild over a preview is said once", async () => {
+// leaves the record in force not the text's. Changed 2026-12-03 (issue gN3bUw's P4): a scrub takes out a preview no
+// write has taken, so the first one over a held preview tries that build; the ones after hold nothing and build nothing.
+test("svaHXA. only the scrub that takes a held preview out builds; the text's record that fails to rebuild is said once", async () => {
   const loaded = await loadPreset({ packages: { lens: LENS }, package: "lens", example: "examples/bench.js" }, env);
   const f = frames();
   const staged = [], problems = [];
@@ -338,8 +338,11 @@ test("svaHXA. a scrub builds nothing; the text's record that fails to rebuild ov
   assert.equal(radiusInForce(s), 18, "the preview is in force, a record the text did not build");
   broken = true;
   const at = s.page.run.seconds;
+  s.scrub(at - 0.001);
+  const first = tries;
+  assert.ok(first > 0, "the scrub that leaves the preview's moment tries to take it out");
   for (let i = 0; i < 6; i++) s.scrub(at - 0.001 * (i % 2));
-  assert.equal(tries, 0, "a scrub builds nothing");
+  assert.equal(tries, first, "a scrub with nothing held builds nothing");
   s.scrub(at);
   s.restore("bench");
   s.restore("bench");
