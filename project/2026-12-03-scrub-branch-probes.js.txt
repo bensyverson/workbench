@@ -1,0 +1,94 @@
+// @ts-nocheck
+import { test } from "node:test";
+const W = "/Users/ben/git/workbench/.claude/worktrees/agent-a77b8e8811fb0aae2";
+const { createCore } = await import(`${W}/kit/core/core.js`);
+const { createSession } = await import(`${W}/kit/page/host/session.js`);
+const { frames } = await import(`${W}/kit/page/fixtures/bench.js`);
+const { env, lensPackage } = await import(`${W}/kit/page/host/test/examples-fixture.js`);
+
+test("C on the lens bench: a branch from mid-drag keeps the preview record", async () => {
+  const f = frames();
+  const core = createCore({ env, requestFrame: f.requestFrame, createSession });
+  let ms = 0; const play = (n) => { for (let i = 0; i < n; i++) f.tick(ms += 16); };
+  core.add({ packages: { lens: lensPackage() } });
+  await core.openPreset("lens", "examples/bench.js");
+  play(10);
+  const radius = () => core.run.recordOf("bench").lens[0].radius;
+  const g = (at, phase) => core.run.viewEvent("bench", "wb-grip", { grip: "radius", index: 0, at, phase }, "bench");
+  g([42, 40], "preview"); g([47, 40], "preview"); play(3);
+  core.run.pause(); const mid = core.run.page.run.seconds; core.run.resume(); play(3);
+  core.run.scrub(mid);
+  console.log("mid", radius(), core.run.textInForce(), core.run.page.run.later);
+  // branch with a non-text input: a param, else step an Apply of nothing
+  console.log(Object.keys(core.run.recordOf("bench").params ?? {}));
+  const p = Object.entries(core.run.recordOf("bench").params ?? {})[0];
+  if (p) core.run.setParam("bench", p[0], p[1].value);
+  console.log("branched", radius(), core.run.textInForce(), core.run.page.run.later);
+  core.run.scrub(core.run.snapshot().head);
+  console.log("after another scrub", radius(), core.run.textInForce(), core.diagnostics().map((d) => d.text));
+});
+// @ts-nocheck
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const W = "/Users/ben/git/workbench/.claude/worktrees/agent-a77b8e8811fb0aae2";
+const { createCore } = await import(`${W}/kit/core/core.js`);
+const { createSession } = await import(`${W}/kit/page/host/session.js`);
+const { frames } = await import(`${W}/kit/page/fixtures/bench.js`);
+const { env, lensPackage, ROOT } = await import(`${W}/kit/page/host/test/examples-fixture.js`);
+const { readPackageDir } = await import(`${W}/scripts/pkg/dir.js`);
+const unchecked = { ...env, renderCheck: async () => [] };
+const sleep = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+function desk(loading, wrap) {
+  const f = frames();
+  const core = createCore({ env: loading, requestFrame: f.requestFrame, createSession: wrap ?? createSession });
+  let ms = 0;
+  return { core, play: (n = 10) => { for (let i = 0; i < n; i++) f.tick(ms += 16); } };
+}
+const run = (d) => d.core.run.page.run;
+const GALLERY = `${W}/examples/gallery`;
+async function grotesk() {
+  const d = desk(unchecked);
+  d.core.add({ packages: { grotesk: readPackageDir(`${GALLERY}/grotesk/grotesk`) }, glue: { path: "workbench.js", text: readFileSync(`${GALLERY}/grotesk/workbench.js`, "utf8") } });
+  await d.core.open();
+  d.play(3);
+  return d;
+}
+const slide = (d, value, phase) => assert.deepEqual(d.core.run.viewEvent("regular", "wb-param", { param: "width", value, phase }, "panel"), []);
+const width = (d) => run(d).params("regular").width;
+const written = (d) => Number(/\.param\("width", \{ value: ([\d.]+),/.exec(d.core.text)[1]);
+const face = (d) => ({ run: width(d), text: written(d), inForce: d.core.run.textInForce() });
+const redeclare = (d, v) => d.core.text.replace(/\.param\("width", \{ value: [\d.]+,/, `.param("width", { value: ${v},`);
+const toTop = (d) => d.core.run.scrub(d.core.run.snapshot().head);
+
+test("A: a held preview, then an Apply that declares the previewed value; scrub", async () => {
+  const d = await grotesk();
+  slide(d, 1.4, "preview"); d.play(2);
+  assert.equal((await d.core.apply(redeclare(d, 1.4))).ok, true);
+  d.play(2);
+  console.log("before scrub", face(d));
+  d.core.run.scrub(0.016); toTop(d);
+  console.log("after scrub", face(d), d.core.diagnostics().map((x) => x.text));
+});
+
+test("B: held preview, Apply declares it, another preview, scrub", async () => {
+  const d = await grotesk();
+  slide(d, 1.4, "preview"); d.play(2);
+  assert.equal((await d.core.apply(redeclare(d, 1.4))).ok, true);
+  d.play(2);
+  slide(d, 1.2, "preview"); d.play(2);
+  d.core.run.scrub(0.016); toTop(d);
+  console.log("B after scrub", face(d));
+});
+
+test("C: branch from a mid-preview moment", async () => {
+  const d = await grotesk();
+  d.play(3);
+  slide(d, 1.4, "preview"); d.play(3);
+  d.core.run.pause(); const mid = run(d).seconds; d.core.run.resume(); d.play(3);
+  d.core.run.scrub(mid);
+  console.log("C at mid", face(d));
+  assert.deepEqual(d.core.run.setParam("regular", "weight", run(d).params("regular").weight), []);
+  toTop(d);
+  console.log("C branched", face(d), run(d).later);
+});
