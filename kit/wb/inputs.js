@@ -10,7 +10,7 @@ import { didYouMean } from "../lower/codes.js";
 import { parseQ } from "../define/rational.js";
 import { portsOf } from "./show.js";
 import { isValue } from "./read.js";
-import { bad, list, direct, paramItem, argItem, entriesOf } from "./edits.js";
+import { bad, list, direct, quoted, paramItem, argItem, entriesOf } from "./edits.js";
 
 const FORM = "<T>:<part>.in.<input>=<json>, <T>:<part>.param.<name>=<value>, <T>:<part>.arg.<address>=<value> or <T>:page.out.<control>=<json>";
 const ADDRESSES = "<part>.in.<input>, <part>.param.<name>, <part>.arg.<address> or page.out.<control>";
@@ -121,14 +121,14 @@ function declarerOf(name, loaded, controls) {
  */
 function written(p, w, loaded, session) {
   /** @type {import("./edits.js").Sender} */
-  const sender = { p, lead: `${p.address} writes ${w.to}, and `, flag: (v) => `--input '${p.T}:${p.address}=${JSON.stringify({ .../** @type {object} */ (p.value), value: v })}'` };
+  const sender = { p, lead: `${p.address} writes ${w.to}, and `, flag: (v) => `--input '${p.T}:${p.address}=${quoted({ .../** @type {object} */ (p.value), value: v })}'` };
   return w.to.startsWith("param.") ? paramItem(sender, w.part, w.to.slice(6), w.value, loaded, session) : argItem(sender, w.part, w.to.slice(4), w.value, loaded, session);
 }
 
 /** What to write for a Control's record the page refused. @param {Parsed} p @param {string} seam */
 function recordRemedy(p, seam) {
-  const bare = p.value === null || typeof p.value !== "object";
-  return `write the record in the Control's seam, ${seam}, inside what the Control declares${bare ? `: --input '${p.T}:${p.address}=${JSON.stringify({ value: p.value })}'` : ""}`;
+  const bare = typeof p.value !== "object";
+  return `write the record in the Control's seam, ${seam}, inside what the Control declares${bare ? `: --input '${p.T}:${p.address}=${quoted({ value: p.value })}'` : ""}`;
 }
 
 /**

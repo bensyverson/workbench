@@ -134,6 +134,30 @@ for (const [spec, message, remedy] of /** @type {Array<[string, RegExp, RegExp]>
   });
 }
 
+test("an argument edit that changes a param's declaration wins over a value set before, as the page's write does", async () => {
+  const ramp = async (/** @type {string[]} */ inputs) => stateOf(await fire({ state: true, inputs })).ramp;
+  // the declared value changed: it is what holds
+  assert.equal(await ramp(["1/4:k.param.ramp=6", "1/2:k.arg.k.param#0:1.value=3"]), 3);
+  // the declared range no longer takes the value set: the declared value holds
+  assert.equal(await ramp(["1/4:k.param.ramp=6", "1/2:k.arg.k.param#0:1.max=3"]), 2);
+  // written in another order, the stamps still say which came first
+  assert.equal(await ramp(["1/2:k.arg.k.param#0:1.value=3", "1/4:k.param.ramp=6"]), 3);
+  // a set value the declaration still takes stays, through an edit elsewhere or of its range; one set after the edit holds
+  assert.equal(await ramp(["1/4:k.param.ramp=6", "1/2:k.arg.k.stage#0:0.deg=50"]), 6);
+  assert.equal(await ramp(["1/4:k.param.ramp=6", "1/2:k.arg.k.param#0:1.max=7"]), 6);
+  assert.equal(await ramp(["1/4:k.arg.k.param#0:1.value=3", "1/2:k.param.ramp=6"]), 6);
+});
+
+test("a remedy never writes out a flag a shell or the run cannot take", async () => {
+  const open = GLUE.replace("value: 2, min: 1, max: 8", "value: 2, min: 1").replace('value: "gas", options: ["gas", "wood"]', 'value: "o\'wood", options: ["o\'wood"]');
+  for (const spec of ["0:k.param.ramp=1e999", "0:k.param.fuel=3"]) {
+    const remedy = await refused(fire({ inputs: [spec] }, { glue: open }), /./, /--input '[^']+'$/);
+    assert.equal(exitOf(await fire({ inputs: [flagIn(remedy)] }, { glue: open })), 0, remedy);
+  }
+  const bare = await refused(fire({ inputs: ["0:page.out.k.rate=null"] }), /page\.out\.k\.rate/, /seam/);
+  assert.doesNotMatch(bare, /"value":null/);
+});
+
 test("an argument edit the part does not start with is refused, and one that fails only as it applies is listed", async () => {
   const hot = GLUE.replace('value: 2, min: 1', "value: 5, min: 1");
   await refused(fire({ inputs: ["0:k.arg.k.stage#0:0.deg=1200"] }, { glue: hot }), /does not start/, /./);

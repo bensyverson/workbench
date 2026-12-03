@@ -77,7 +77,7 @@ helpFor("<topic or CODE>");                                   // the text, or nu
 [`edits.js`](edits.js) holds the design changes:
 
 - **A param** is the run's `param` input, judged by `run.refusal`; one a param wire sets is refused, since the wire sets it back.
-- **An argument** is the `rebuild` input a Grip's drag and a `wb-edit` log: judged by `page.writeProblem` (H011), write-back's own type check on the file's text, the Grammar's bounds, `loaded.rebuild` and `run.takes`. Each edit of a part is built with the part's earlier ones, as the text would hold them after each release. The text itself is not changed. One that fails only as it applies (after a param sent before it) is listed from the run's builds.
+- **An argument** is the `rebuild` input a Grip's drag and a `wb-edit` log: judged by `page.writeProblem` (H011), write-back's own type check on the file's text, the Grammar's bounds, `loaded.rebuild` and `run.takes`. Each edit of a part is built with the part's earlier ones, as the text would hold them after each release: a param set before an edit that changes its declared value, or whose declaration no longer takes the value set, goes back to the declared one (the rebuild's `unset`). The text itself is not changed. One that fails only as it applies (after a param sent before it) is listed from the run's builds.
 - **A Control with `to`** adds what its release writes (`page.controlWrites`), after its input's record if it has one. One that cannot be written back plays its input alone (the page lists H011); with no input it is refused.
 
 ## What is read

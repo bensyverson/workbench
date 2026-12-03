@@ -7,6 +7,7 @@ import { textFileOf } from "../core/text-file.js";
 import { fileSiteOf } from "../define/index.js";
 import { misfit } from "../define/params.js";
 import { didYouMean } from "../lower/codes.js";
+import { stampOf } from "../package/index.js";
 import { BadRequest } from "./read.js";
 
 /** @typedef {{ spec: string, T: string, stamp: number | string, seconds: number, address: string, value: unknown }} Parsed */
@@ -28,7 +29,10 @@ export const bad = (p, why, remedy) => new BadRequest(`--input ${p.spec}: ${why}
 export const list = (names) => names.join(", ") || "none";
 
 /** The sender of a flag that names its target itself. @param {Parsed} p @returns {Sender} */
-export const direct = (p) => ({ p, lead: "", flag: (v) => `--input '${p.T}:${p.address}=${JSON.stringify(v)}'` });
+export const direct = (p) => ({ p, lead: "", flag: (v) => `--input '${p.T}:${p.address}=${quoted(v)}'` });
+
+/** A value as the JSON a flag in single quotes holds: a quote mark in a string is written as its escape. @param {unknown} v */
+export const quoted = (v) => JSON.stringify(v).replaceAll("'", "\\u0027");
 
 /** @param {unknown} v @returns {unknown} the value of a lone `{ value }` record, sent where a value goes */
 const unwrapped = (v) => (v !== null && typeof v === "object" && !Array.isArray(v) && Object.keys(v).join() === "value" ? /** @type {any} */ (v).value : undefined);
@@ -43,7 +47,7 @@ function paramRemedy(s, value, decl) {
   const { min, max } = decl;
   const range = typeof min === "number" && typeof max === "number" ? ` from ${min} to ${max}` : typeof min === "number" ? ` of at least ${min}` : typeof max === "number" ? ` of at most ${max}` : "";
   const near = typeof value === "number" ? Math.min(max ?? Infinity, Math.max(min ?? -Infinity, value)) : decl.value;
-  return `send a number${range}: ${s.flag(near)}`;
+  return `send a number${range}: ${s.flag(Number.isFinite(near) ? near : decl.value)}`;
 }
 
 /** @param {Sender} s @param {string} part @param {string} name @param {unknown} value @param {any} loaded @param {any} session @returns {Item} the run's param input */
@@ -105,17 +109,40 @@ export function argItem(s, part, address, value, loaded, session) {
 }
 
 /**
+ * The params set before an edit that its record no longer holds as set, as the page's write of the text leaves them: a
+ * declared value the edit changes wins, and so does a declaration that no longer takes the value set.
+ * @param {Map<string, unknown>} set @param {Record<string, any>} before @param {Record<string, any>} after  the part's records
+ */
+function unsetBy(set, before, after) {
+  const names = [...set].filter(([n, v]) => {
+    const decl = after.params?.[n];
+    return !decl || decl.value !== before.params?.[n]?.value || misfit(v, decl) !== null;
+  }).map(([n]) => n);
+  for (const n of names) set.delete(n);
+  return names;
+}
+
+/** @param {Item} item  its stamp in seconds */
+const secondsOf = (item) => ("edit" in item ? item.edit.sender.p.seconds : stampOf(/** @type {any} */ (item).T) ?? 0);
+
+/**
  * The items as the run's log entries, in the order given. Each argument edit becomes a rebuild of its part by the
  * file with every edit of that part up to its stamp, as the text would hold them after each release.
  * @param {Item[]} items @param {any} loaded @param {any} session @returns {Array<Record<string, any>>}
  */
 export function entriesOf(items, loaded, session) {
-  const edits = /** @type {PendingEdit[]} */ (items.filter((i) => "edit" in i)).sort((a, b) => a.edit.sender.p.seconds - b.edit.sender.p.seconds);
-  /** Each part's overrides so far. @type {Map<string, Map<string, unknown>>} */
-  const args = new Map();
+  const inOrder = [...items].sort((a, b) => secondsOf(a) - secondsOf(b));
+  /** Each part's overrides so far, its params set so far and its record so far. @type {Map<string, Map<string, unknown>>} */
+  const args = new Map(), params = new Map();
+  /** @type {Map<string, Record<string, any>>} */
+  const records = new Map();
   /** @type {Map<Item, Record<string, any>>} */
   const built = new Map();
-  for (const item of edits) {
+  for (const item of inOrder) {
+    if (!("edit" in item)) {
+      if (item.kind === "param") params.set(item.part, (params.get(item.part) ?? new Map()).set(item.name, item.value));
+      continue;
+    }
     const { sender: s, part, address, value } = item.edit;
     const own = args.get(part) ?? new Map();
     args.set(part, own);
@@ -130,7 +157,9 @@ export function entriesOf(items, loaded, session) {
       throw bad(s.p, `${s.lead}part ${part} does not build with it: ${e instanceof Error ? e.message : e}`, remedy);
     }
     if (!session.page.run.takes({ kind: "rebuild", T: 0, part, record })) throw bad(s.p, `${s.lead}part ${part} builds with it and does not start (its init throws, or its wires cannot be planned again)`, remedy);
-    built.set(item, { kind: "rebuild", T: s.p.stamp, part, record });
+    const unset = unsetBy(params.get(part) ?? new Map(), records.get(part) ?? session.recordOf(part), record);
+    records.set(part, record);
+    built.set(item, { kind: "rebuild", T: s.p.stamp, part, record, ...(unset.length ? { unset } : {}) });
   }
   return items.map((i) => built.get(i) ?? i);
 }
