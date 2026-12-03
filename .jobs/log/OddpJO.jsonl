@@ -4712,3 +4712,4 @@
 {"v":1,"rep":"OddpJO","seq":4712,"ts":1796333394174,"actor":"pagefix","type":"criterion_state","task":"QgZ0fq","data":{"label":"editor shows every listed source of loaded workbench and packages, package files read only","state":"passed","prior":"pending","short_id":"wtC"}}
 {"v":1,"rep":"OddpJO","seq":4713,"ts":1796333394182,"actor":"pagefix","type":"criterion_state","task":"QgZ0fq","data":{"label":"npm test and typecheck pass","state":"passed","prior":"pending","short_id":"LTP"}}
 {"v":1,"rep":"OddpJO","seq":4714,"ts":1796333394222,"actor":"pagefix","type":"released","task":"QgZ0fq","data":{"was_claimed_by":"pagefix","was_expires_at":1796343215}}
+{"v":1,"rep":"OddpJO","seq":4715,"ts":1796333531331,"actor":"claude","type":"done","task":"QgZ0fq","data":{"note":"Done and committed: paper rule (kit/view/paper.js), read-only source picker (kit/core/package-files.js). Unreviewed.","cascade":false,"criteria_bulk_state":"passed","was_status":"available"}}
