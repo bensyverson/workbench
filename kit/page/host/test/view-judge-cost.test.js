@@ -8,6 +8,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { readPackageDir } from "../../../../scripts/pkg/dir.js";
 import { loadWorkbench } from "../../../core/load.js";
 import { renderDiagnostics } from "../view-check.js";
@@ -113,6 +115,25 @@ test("handle builds every time: a build that is logged is never a kept one", () 
   events.judge("wb-edit", { to: "arg.at", value: 1 }, "board");
   events.handle("wb-edit", { to: "arg.at", value: 1 }, "board");
   assert.equal(seen.builds, 2);
+});
+
+test("a judgment keeps its answer and not the record it built: a composition's record is large, and a check sends thousands of values", async () => {
+  setFlagsFromString("--expose-gc");
+  const gc = runInNewContext("gc");
+  const built = [];
+  const events = createElementEvents({
+    controls: () => [], control: () => [], setParam: () => [], logRebuild: () => {}, commit: () => {}, refused: () => {},
+    writeProblem: () => null, declares: () => true, paramProblem: () => null, buildStamp: () => ["t1"],
+    build: (part, to, value) => { const record = { part, to, value }; built.push(new WeakRef(record)); return record; },
+  });
+  for (let v = 0; v < 8; v++) events.judge("wb-edit", { to: "arg.at", value: v }, "board");
+  // a WeakRef holds its target until the job that made it ends
+  await new Promise((r) => setTimeout(r, 0));
+  gc();
+  assert.equal(built.length, 8);
+  assert.equal(built.filter((r) => r.deref()).length, 0);
+  assert.deepEqual(events.judge("wb-edit", { to: "arg.at", value: 3 }, "board"), []);
+  assert.equal(built.length, 8, "still not built again");
 });
 
 test("a host with no stamp keeps nothing", () => {

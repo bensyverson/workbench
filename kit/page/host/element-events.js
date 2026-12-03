@@ -77,25 +77,28 @@ export function createElementEvents(s) {
       return { record };
     } catch (e) { return { refusal: unbuilt(part, to, value, e) }; }
   };
-  /** The most builds `judgedBuilt` keeps for a part: a bound, not a tuning. */
+  /** The most answers `unbuildable` keeps for a part: a bound, not a tuning. */
   const KEPT_MAX = 4096;
-  /** What `judge` learned by building, by part: each target's and value's answer under the stamp it was built at. @type {Map<string, { stamp: unknown[], answers: Map<string, { record: Record<string, any> } | { refusal: Refusal }> }>} */
+  /** What `judge` learned by building, by part: each target's and value's refusal (or null) under the stamp it was built at. @type {Map<string, { stamp: unknown[], answers: Map<string, Refusal | null> }>} */
   const kept = new Map();
+  /** @param {string} part @param {string} to @param {unknown} value @returns {Refusal | null} */
+  const refusalOf = (part, to, value) => { const b = built(part, to, value); return "refusal" in b ? b.refusal : null; };
   /**
-   * `built` for a judgment: a build is a function of the Program's text, the part's params, the target and the value
-   * (the host's `buildStamp` names the first two), so what it gave is kept while the stamp stands, and a check that
-   * sends the same value again on every frame builds it once. `handle` never reads this: what it builds is logged.
-   * @param {string} part @param {string} to @param {unknown} value
+   * Why a value does not build, for a judgment: a build is a function of the Program's text, the part's params, the
+   * target and the value (the host's `buildStamp` names the first two), so its refusal, or that there was none, is
+   * kept while the stamp stands, and a check that sends the same value again on every frame builds it once. The record
+   * is not kept: nothing here reads it. `handle` never reads this: what it builds is logged.
+   * @param {string} part @param {string} to @param {unknown} value @returns {Refusal | null}
    */
-  const judgedBuilt = (part, to, value) => {
-    if (!s.buildStamp) return built(part, to, value);
+  const unbuildable = (part, to, value) => {
+    if (!s.buildStamp) return refusalOf(part, to, value);
     const stamp = s.buildStamp(part);
     let k = kept.get(part);
     if (!k || k.stamp.length !== stamp.length || k.stamp.some((x, i) => x !== stamp[i])) kept.set(part, k = { stamp, answers: new Map() });
     const key = `${to}\n${typeof value}\n${JSON.stringify(value) ?? String(value)}`;
     let answer = k.answers.get(key);
-    if (!answer) {
-      answer = built(part, to, value);
+    if (answer === undefined) {
+      answer = refusalOf(part, to, value);
       if (k.answers.size >= KEPT_MAX) k.answers.clear();
       k.answers.set(key, answer);
     }
@@ -263,8 +266,8 @@ export function createElementEvents(s) {
         const target = editTarget(part, d.to);
         if (target) return [target];
         if (phase === "preview") return [];
-        const b = judgedBuilt(part, to, d.value);
-        return "refusal" in b ? [b.refusal] : [];
+        const refused = unbuildable(part, to, d.value);
+        return refused ? [refused] : [];
       }
       return [];
     },
