@@ -31,6 +31,17 @@ export function readPackageDir(dir) {
   return Object.fromEntries(paths.sort().map((p) => [p, readContent(join(dir, p))]));
 }
 
+/**
+ * readPackageDir of a package's own folder: one with no manifest is refused before it is walked.
+ * @param {string} dir
+ */
+export function readPackageFolder(dir) {
+  if (statSync(dir, { throwIfNoEntry: false })?.isDirectory() && !statSync(join(dir, MANIFEST_PATH), { throwIfNoEntry: false })?.isFile()) {
+    throw new PackageDirError(`${dir} has no ${MANIFEST_PATH}`);
+  }
+  return readPackageDir(dir);
+}
+
 /** A file's text when its bytes are valid UTF-8, else its bytes (a PNG). @param {string} path @returns {string | Uint8Array} */
 function readContent(path) {
   const bytes = new Uint8Array(readFileSync(path));

@@ -25,6 +25,8 @@ A manifest field, written by the kit's tools and not by authors:
 - **Mine** (`vendor.js --mine <dir>`): removes the last entry only, so what earlier hands recorded stays.
 - **Notices** (`scripts/pkg/notices.js <workbench>`): for each package its name, version, license, origin entries and whether it is modified; the license texts; a warning for a package with no license that has an origin (all rights reserved, someone else's). Terms that bear on the use (share-alike, noncommercial, no derivatives) are named by SPDX identifier. The kit computes no license for the workbench.
 
+> **Built 2026-12-03 (stage 1, leaf `iaw7uQ`)**, as above; [kit/package](../kit/package/README.md#origin-and-notices) and [scripts/pkg](../scripts/pkg/README.md) are the record. Decided while building: arrival refuses a package whose manifest does not describe its files (stale hashes among them; the other option, recording the bytes that arrived beside a manifest that disagrees, would show as modified or not depending on a later rehash) but takes one this kit cannot load for another reason (K003, K007); `source` defaults to the folder's own name, never a path; the report derives "modified" from the files as they are, not from the manifest's hashes, and flags terms of every origin entry's license too; `--mine` run again removes another entry.
+
 ## Editing package files in the page
 
 The Editor's file picker becomes editable.

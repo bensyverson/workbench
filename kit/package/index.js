@@ -13,4 +13,7 @@ export { checkExamples } from "./examples.js";
 export { checkTests, pathProblem, readStatePath, sameData, recordFor, stampOf } from "./tests.js";
 export { uiModules, uiModulePath, elementModulePath } from "./elements.js";
 export { packageReference } from "./reference.js";
+export { recordArrival, removeLastOrigin, originChanges, fileHashes, folderSource } from "./origin.js";
+export { isSource } from "./origin-shape.js";
+export { noticesOf, formatNotices, licenseTerms, originLine } from "./notices.js";
 export { textOf, bytesOf } from "./content.js";

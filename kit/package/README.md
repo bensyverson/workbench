@@ -37,6 +37,7 @@ The manifest (`MANIFEST_PATH = "wb-package.json"`), checked by `checkManifest(te
 | `tests` | optional array of `{ name, example, inputs, expect, until?, seed? }`, each a run of one of `examples` alone, with timed records on its named Event inputs and what to expect; it needs `entry.runtime` (K002 otherwise). See [Tests](#tests) |
 | `foreign` | optional array of `{ module, targets, why }`; each is a path in the package |
 | `files` | required: `{ path: "sha256-<base64>" }` for every file but the manifest |
+| `origin` | optional, and written by the kit's tools, not by authors: what the package was each time it arrived from elsewhere (see [Origin](#origin-and-notices)) |
 
 Every path is normalized and relative: `/`-separated, no leading `/`, no `.`, `..` or empty part, no backslash, no `:` (so no drive letter), no `?`, `#` or `%` (a URL import reads them as a query, a fragment or an escape: `import "./x.mjs#.js"` once ran an unscanned file), no control character, no space at the start or end of a part. Every path the manifest names must be in `files` (K004). `scripts/pkg/hash.js <dir>` writes `files`.
 
@@ -49,6 +50,23 @@ Every path is normalized and relative: `/`-separated, no leading `/`, no `.`, `.
 `license` says on what terms the package may be copied. It is an [SPDX license expression](https://spdx.org/licenses/): an identifier (`<id>`), `<id>+` for "or later", `LicenseRef-<name>` for terms of your own, and these joined with `AND`, `OR` or `WITH <exception>`, in capitals, with parentheses. **Only the syntax is checked**: the kit carries no SPDX list, so a misspelled identifier passes. (`DocumentRef-…` is not taken: a package has no SPDX document to refer to.)
 
 The text is a file named exactly `LICENSE` at the package root, listed in `files`, so it is hashed and travels with every copy. An expression of several licenses puts every text it names in that one file. A package with no `license` loads: it means all rights reserved, so omit the field for that rather than writing a word for it. Nothing warns yet. The loaded package's `license` is the expression as written, or null.
+
+## Origin and notices
+
+Editing a package is not forking it ([the design](../../project/2026-12-03-package-edits-origin-reload-draft.md), "Origin"). `origin` records what a package was when it arrived from elsewhere; a package created here has none, and its edits are just edits.
+
+```json
+"origin": [ { "source": "<where it was taken from>", "name": "<name>", "version": "<version>", "license": "<SPDX expression, or null>", "files": { "<path>": "sha256-<base64>" } } ]
+```
+
+- A non-empty list, oldest first, one entry for each pair of hands. Every key of an entry is required and no other is taken; `source` is one line of text. Anything else is K002 (an empty list too: leave `origin` out).
+- **Arrival** (`recordArrival`) leaves the files alone and appends an entry, unless the package already matches its last one. Nothing is recorded per edit.
+- **Modified is derived** (`originChanges`): `name`, `version`, `license` or `files` differ from the last entry. No other manifest field is compared. Reverting makes the package unmodified again.
+- **Mine** (`removeLastOrigin`) removes the last entry only. It is not idempotent: run again, it removes an earlier hand's.
+- The kit records what it saw. It proves no authorship, and nothing stops a person editing `origin` by hand.
+- `loadPackage` does not use `origin`. It is part of the manifest's text, so recording it changes the content key.
+
+`noticesOf([{ label, files }])` → `{ packages, diagnostics }` is the report, and `formatNotices` its text. Each package has its `name`, `version`, `license`, `origin`, `changes` (against the files' hashes as they are now, so an edit nobody rehashed counts; null with no origin), `licenseText`, `terms` and `warnings` (`all-rights-reserved`: no license on a package that has an origin; `no-license-text`; `stale-hashes`). A manifest that cannot be read is a diagnostic under its `label`: such a report is not whole, and a host should not show it as one. `terms` names the license identifiers, of the package and of every origin entry, that carry `share-alike`, `noncommercial` or `no-derivatives`, by a short list of families in `notices.js` (`licenseTerms`): **the kit has no SPDX list, so an unflagged license is not cleared**, and an `OR` expression's identifiers are each named. The kit computes no license for the workbench. A license's text is only the current `LICENSE`; an origin entry keeps hashes, not texts.
 
 ## A tool's package
 
@@ -79,6 +97,8 @@ When the package loads, after the Dialect is imported, `loadPackage` checks each
 - `packageReference(loaded)` → Markdown: the package's generated reference (its seams, and its views and Controls), which a composer reads to decide what to wire without running code: each output (seam type, note; an Event output says its runtime pushes the records), each input (seam type, `default` or `required`, an Event input's `delivery` and the name and slots its record is read by, note), each frame (dims, whether it has an extent for `"fit"` or `"stretch"`, note; under a 2-D frame, which way it runs on screen: by kit/API.md's frame rule a view has `extent.min` at its top left, so y grows downward, and with no extent nothing fixes it, since a declaration records no direction) and the kit's `s`. A package with no port or frame says nothing can be wired to it. Given the UI (`ui`), it then lists each view as `<part>.view.<view>` (`render`, panel or custom element, label, the frame it draws in, and whether that keeps it out of a stack) and each Control (kind, label, the input it plays, `to`, keys): shared by name, the part's own (`<part>.<control>` on the page: keyed, with `to`, or `record`), or part-local (no input, so no wire). Constructs and slots are not printed yet.
 - `rewriteSpecifiers(files, urlFor, kitUrl)` → `{ diagnostics, modules }`, for uploads. See "Uploads".
 - `readBundle(text)` → `{ files, diagnostics }` (`files` null on K010); `writeBundle(files)` → the text, paths sorted. A bundle is `{ "format": "wb-bundle", "files": { path: text | { "base64": "<bytes>" } } }`: a binary file is its bytes in base64 inside the JSON, so a bundle stays one JSON file and one without binary files is as before; `scripts/pkg/bundle.js` writes one.
+- `recordArrival(files, { source, kitVersion })` → `Promise<{ files, manifest, appended, diagnostics, warnings }>`: a package arriving from elsewhere ([Origin](#origin-and-notices)). It runs `checkPackage` and **refuses** (`files` null) a package whose manifest cannot be read or does not describe its files (K001, K002, K004, K005, K006), since an entry could not say what arrived; K003 and K007 are `warnings`, and the package arrives, so one written for another kit version can be brought in and then ported. `files` are the package's (no dotfiles), the manifest rewritten only when an entry was appended (two-space JSON, keys in order, a byte order mark kept). It imports no package code.
+- `removeLastOrigin(manifestText)` → `{ text, removed, remaining, diagnostics }` (`text` null when there is nothing to write); `originChanges(manifest, hashes?)` → `{ modified, fields, changed, added, removed }` or null; `fileHashes(files)`; `folderSource(path, home)` (the default source: a folder's own name, never its path); `isSource(text)`; `noticesOf`, `formatNotices`, `originLine`, `licenseTerms`.
 - `PACKAGE_CODES`; types in [`package.d.ts`](package.d.ts).
 
 ### The entry export rule
@@ -275,7 +295,7 @@ Value inputs and param edits in `inputs` (the ruling's "later"; the forms are na
 | Code | Meaning |
 |---|---|
 | K001 | No `wb-package.json`, or one that is not a JSON object |
-| K002 | A manifest field missing, unknown or the wrong shape (a glob, a bad path, a dotfile, a module path not ending in `.js`, a bad name (`page` among them), version, kit, license expression, hash or refusal code, a module both example and refusal) |
+| K002 | A manifest field missing, unknown or the wrong shape (a glob, a bad path, a dotfile, a module path not ending in `.js`, a bad name (`page` among them), version, kit, license expression, hash, refusal code or `origin` entry, a module both example and refusal) |
 | K003 | The package's `kit` is not the kit's version |
 | K004 | A file the manifest names that the package does not hold, or a `license` declared with no `LICENSE` in `files` |
 | K005 | A file in the package the manifest does not list |

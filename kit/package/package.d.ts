@@ -36,6 +36,74 @@ export interface ManifestTest {
   seed?: number;
 }
 
+/** What a package was when it arrived from elsewhere (README.md, "Origin"). */
+export interface OriginEntry {
+  /** Where it was taken from: one line, for a reader. */
+  source: string;
+  name: string;
+  version: string;
+  /** The manifest's `license` as it arrived; null when it declared none. */
+  license: string | null;
+  /** The manifest's `files` as it arrived. */
+  files: Record<string, string>;
+}
+
+/** How a package differs from its last origin entry. */
+export interface OriginChanges {
+  modified: boolean;
+  /** The manifest fields that differ. */
+  fields: ("name" | "version" | "license")[];
+  /** Paths whose hash differs, that are new, and that are gone, each sorted. */
+  changed: string[];
+  added: string[];
+  removed: string[];
+}
+
+/** What recordArrival returns; `files` is null when the package is refused, and `diagnostics` says why. */
+export interface Arrival {
+  files: Record<string, string | Uint8Array> | null;
+  /** The manifest as it arrives, its new entry included; null when it could not be read. */
+  manifest: Manifest | null;
+  /** The entry appended; null when the package already matches its last one, or is refused. */
+  appended: OriginEntry | null;
+  diagnostics: PackageDiagnostic[];
+  /** Why this kit cannot load the package (K003, K007), though it arrives. */
+  warnings: PackageDiagnostic[];
+}
+
+/** A term of a license that bears on how what carries it may be used. */
+export type LicenseTerm = "noncommercial" | "no-derivatives" | "share-alike";
+
+export interface FlaggedLicense { id: string; terms: LicenseTerm[] }
+
+export interface NoticeWarning {
+  kind: "all-rights-reserved" | "no-license-text" | "stale-hashes";
+  message: string;
+}
+
+/** One package in the notices report. */
+export interface PackageNotice {
+  /** The name the host knows it by: its folder's. */
+  label: string;
+  name: string;
+  version: string;
+  license: string | null;
+  /** Oldest first; empty when none is recorded. */
+  origin: OriginEntry[];
+  /** Against the files as they are now; null when there is no origin. */
+  changes: OriginChanges | null;
+  /** Of the license and of every origin entry's. */
+  terms: FlaggedLicense[];
+  licenseText: string | null;
+  warnings: NoticeWarning[];
+}
+
+export interface Notices {
+  packages: PackageNotice[];
+  /** The packages that could not be read, each under its label. */
+  diagnostics: (PackageDiagnostic & { label: string })[];
+}
+
 export interface Manifest {
   name: string;
   version: string;
@@ -52,6 +120,8 @@ export interface Manifest {
   examples?: string[];
   refusals?: Refusal[];
   tests?: ManifestTest[];
+  /** Written by the kit's tools on arrival, oldest first; absent for a package created here. */
+  origin?: OriginEntry[];
   /** Every file but the manifest: path to `sha256-<base64>`. */
   files: Record<string, string>;
 }
