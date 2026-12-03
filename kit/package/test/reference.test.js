@@ -3,10 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { packageReference } from "../index.js";
-import { defineDialect } from "../../define/index.js";
+import { defineDialect, defineUI } from "../../define/index.js";
 import { mazeDecl, particlesDecl } from "../../define/fixtures/seams-dialects.js";
 import { rack, board, sender } from "../../define/fixtures/families.js";
-import { mazeKit, fxKit } from "../../run/test/helpers.js";
+import { mazeKit, fxKit, tiny } from "../../run/test/helpers.js";
 
 test("a package's reference prints its outputs, inputs and frames", () => {
   const maze = packageReference({ name: "maze", version: "0.2.0", dialect: defineDialect(/** @type {any} */ (mazeDecl())) });
@@ -56,6 +56,63 @@ test("a package's reference prints each family and marks a declared output known
   assert.match(s, /^- `send\.<instrument>\.<input>`: Event, one per input of a held `<instrument>` Program that this Program names, each with that input's record: what one route sends\./m);
   const b = packageReference({ name: "board", version: "0.1.0", dialect: board().dialect });
   assert.match(b, /^- `names`: `list<str, 3>` \(known when built\): the pedals, as declared\.$/m);
+});
+
+/** A kiln controller's package: three views and a Control of each ownership. */
+function kiln({ ports = true } = {}) {
+  const { grammar } = tiny("kiln", {
+    state: { t: "f64" }, inputs: false,
+    ports: { out: {}, in: ports ? {
+      power: { seam: "Event<{ value: bool }>" }, target: { seam: "Event<{ value: f64 }>" },
+      vent: { seam: "Event<{ key: str, value: f64 }>" }, mark: { seam: "Event<{ at: point2@px }>" },
+    } : {} },
+    frames: ports ? { px: { dims: 2, note: "pixels" }, line: { dims: 1, note: "degrees" } } : {},
+  }, { clock: () => ({ demand: true }), init: () => ({ t: 0 }), step: (/** @type {any} */ s) => s, events: ports ? { in: { power: 1, target: 1, vent: 1, mark: 1 } } : {} });
+  const local = { kind: "number", min: 0, max: 1, value: 0, to: "param.zoom" };
+  const ui = defineUI(grammar, ports ? {
+    views: {
+      chart: { render: "./chart.js", label: "Curve", frame: "px" },
+      log: { panel: "./log.js" },
+      gauge: { element: "kiln-gauge", module: "./gauge.js", frame: "line" },
+    },
+    controls: {
+      power: { kind: "toggle", value: false, label: "Power", keys: ["KeyP"] },
+      target: { kind: "number", min: 0, max: 1300, value: 20, to: "param.target" },
+      vent: { kind: "number", min: 0, max: 1, value: 0, each: () => [{ key: "top" }] },
+      mark: { kind: "record" },
+      zoom: local,
+    },
+  } : { views: { log: { panel: "./log.js" } }, controls: { zoom: local } });
+  return { name: "kiln", version: "0.1.0", dialect: grammar.dialect, ui };
+}
+
+test("a package's reference lists its views by address, with each one's kind and frame", () => {
+  const out = packageReference(kiln());
+  assert.match(out, /^## Views$/m);
+  assert.match(out, /^- `<part>\.view\.chart`: render, labeled "Curve", draws in the frame `px`\.$/m);
+  assert.match(out, /^- `<part>\.view\.log`: panel, no frame, so no stack takes it\.$/m);
+  assert.match(out, /^- `<part>\.view\.gauge`: custom element, draws in the frame `line` \(not 2-D, so no stack takes it\)\.$/m);
+});
+
+test("a package's reference lists its Controls: shared by name, the part's own, or part-local", () => {
+  const out = packageReference(kiln());
+  assert.match(out, /^## Controls$/m);
+  assert.match(out, /\.wire\(page\.out\.<control>, <part>\.in\.<control>\).*S120/);
+  assert.match(out, /^- `power`: toggle, labeled "Power", plays the input `power`, shared by name: parts that declare it equally are one Control\. Keys: `KeyP`\.$/m);
+  assert.match(out, /^- `target`: number, plays the input `target`, the part's own \(`<part>\.target` on the page\); it writes `param\.target`\.$/m);
+  assert.match(out, /^- `vent`: number, keyed \(one instance per key\), plays the input `vent`, the part's own \(`<part>\.vent` on the page\)\.$/m);
+  assert.match(out, /^- `mark`: record, plays the input `mark`, the part's own \(`<part>\.mark` on the page\); only the part's view sends it\.$/m);
+  assert.match(out, /^- `zoom`: number, part-local: it plays no input, so it takes no wire; it writes `param\.zoom`\.$/m);
+});
+
+test("a package with views and no ports lists them still, and one with no UI lists neither", () => {
+  const bare = packageReference(kiln({ ports: false }));
+  assert.match(bare, /No ports or frames: nothing can be wired to this package\./);
+  assert.match(bare, /^- `<part>\.view\.log`: panel/m);
+  assert.match(bare, /^- `zoom`: number, part-local/m);
+  assert.doesNotMatch(bare, /page\.out/);
+  const none = packageReference({ ...kiln(), ui: null });
+  assert.doesNotMatch(none, /^## (Views|Controls)$/m);
 });
 
 test("each 2-D frame says which way it runs on screen, or that nothing fixes it", () => {

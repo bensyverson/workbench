@@ -34,6 +34,9 @@ Every leg that used it hit the same holes, and three invented three different sh
 
 - **Views over several parts** (T3): a stack needs a 2-D frame on each view, and the lens `fan` view has none; a view reads only its own part's state.
 - **Keys for two instances** (T1-haiku): two rovers' drive Controls both bind WASD and the arrows (S121); the docs do not say how keys split.
+
+> **Corrected 2026-12-02 (session 36):** the S121 claim in the line above is wrong. Two rovers' equal `drive` declarations are one shared Control, with no diagnostic; S121 is a warning between *different* Controls that bind one key ([workbench/README.md](../kit/workbench/README.md#the-page)). Verified with `node scripts/wb/wb.js` on scratch copies of `examples/survey`.
+
 - **An example cannot be imported** into a workbench file (T3: the lens Program written twice).
 - **Family syntax already exists:** `in: { probe: { each: "<ns>", seam, default } }` wired as `.wire(scout.out.at, ground.in.probe.scout)` is a port family the kit has today (T1-haiku used it). It needs the site's Grammar to declare probes by name.
 

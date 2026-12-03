@@ -23,7 +23,7 @@ node scripts/workbench-language-dogfood/references.js <studio | press> # prints 
 Each reference has two parts, each under its own heading:
 
 - **Written by hand** (`about/<package>.md`): what the package is, how a Program is written, what each frame spans, what its views draw and which parts of them are Grips or links.
-- **Generated from the package**: outputs, inputs and frames by `kit/package`'s `packageReference`; views, Controls and the clock by `references.js`, since the kit's generator prints none of them.
+- **Generated from the package**: outputs, inputs and frames by `kit/package`'s `packageReference`; views, Controls and the clock by `references.js`, in the trial's own words (it hands `packageReference` no UI).
 
 | Package | Where its declarations come from |
 |---|---|

@@ -92,6 +92,14 @@ test("a view its edge mirrors says which way, and lands inside the same box", as
   assert.match(formatShow(shown), /^stacked +title\.view\.face +over plot\.view\.face, at \[20, 8\] to \[180, 32\], mirrored in x; hits none$/m);
 });
 
+test("a package folder's views are listed once, in its reference", async () => {
+  const shown = await show({ package: { root: "chart", files: (await board()).packages.chart } }, ENV);
+  const rows = formatShow(shown);
+  assert.match(rows, /^- `<part>\.view\.face`: custom element, draws in the frame `px`\.$/m);
+  assert.doesNotMatch(rows, /^(view|control) /m);
+  assert.deepEqual(shown.packages[0].views, ["face (custom element)"]);
+});
+
 test("`help workbench` points at the workbench file's reference", () => {
   const text = String(helpFor("workbench"));
   assert.match(text, /<kit>\/kit\/workbench\/README\.md/);

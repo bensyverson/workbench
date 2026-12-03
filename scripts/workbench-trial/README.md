@@ -46,7 +46,7 @@ The page in Node is the Lens Bench trial's `checker/env.js`; a transcript's metr
 
 ## The fixture
 
-The brief for this harness offered the spike's `voice` and `mixer`. They were too thin for a task with a decision in it: no frame (so no edge), no Event between parts (so no rename), two mixer channels. So the trial has its own three packages. `voice` and `mixer` are the spike's and the host tests', grown: a `note` Event input and a `signal` output on the voice, a third channel on the mixer, a frame and a second view on each. `keys` is new: a sequencer whose `played` Event has fields named otherwise than the voice's `note` takes, which is what makes the rename a thing to find. Each package folder has a short `README.md` (how its Program is written, its views and Controls), because kit/package's `packageReference` lists ports and frames only.
+The brief for this harness offered the spike's `voice` and `mixer`. They were too thin for a task with a decision in it: no frame (so no edge), no Event between parts (so no rename), two mixer channels. So the trial has its own three packages. `voice` and `mixer` are the spike's and the host tests', grown: a `note` Event input and a `signal` output on the voice, a third channel on the mixer, a frame and a second view on each. `keys` is new: a sequencer whose `played` Event has fields named otherwise than the voice's `note` takes, which is what makes the rename a thing to find. Each package folder has a short `README.md` (how its Program is written, its views and Controls), because kit/package's `packageReference` listed ports and frames only at the time of the trial.
 
 ## The two document sets
 

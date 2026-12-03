@@ -51,6 +51,8 @@ return workbench("<name>")
 
 A wire is checked field by field against both seams, and both sides are printed when it is refused. An input takes one wire; an output or a Control may feed any number of inputs.
 
+**Two sources into one input are S112**, for an Event input as for a value input, and a workbench file cannot merge wires, compute between parts or add an input. It can be done where the consumer's package declares that input as a [port family](#port-families): declare a member in the consumer's Program for each source and wire each into its own. Where the package declares none, the package has to change.
+
 | Option | Means |
 |---|---|
 | `rename: { <producer field>: "<consumer field>" }` | renames record fields, as data: an Event's record, a record value, a list's items |
@@ -108,6 +110,7 @@ A part's runtime says when it steps (`clock(record)`, [API.md](../API.md), "A ru
 - `page.out.<control>` into a part that declares `<control>` plays that part's Control.
 - `page.out["<part>.<control>"]` names one part's own Control outright, to feed another part from it. A keyed Control (`each`), one with `to`, or a `record` Control is its part's own. A `record` Control's seam names its part's frames, so a wire from it to its own part converts nothing, and one to another part converts from the owner's frames.
 - Other Controls are shared by name: two parts' equal declarations are one Control, differing ones are S119.
+- **Two parts of one package** therefore have each shared Control in common, keys included: `page.out.<control>` wired into both is played on both at once, and a part left unwired is S120. To move them apart, feed one of the two inputs from a part's output instead. Their own Controls are separate on screen but declare the same keys, so where one has `keys` the part handed to `.part` first takes them (S121, a warning, however you wire them). The file cannot split a shared Control or change a key: separate keys need two packages that declare different codes (under different names, for a shared Control).
 - A name no part's UI declares is refused (S111), with the Controls there are. A Control whose input nothing wires warns (S120): the person cannot play it. It is held back after a wire into an input the part lacks (B003): for that Control when the wire is from `page.out.<control>`, and for all of the part's when it is from a part's output.
 
 ## The page tree

@@ -118,5 +118,6 @@ test("show says what a tool is, in a composing file and as a folder", async () =
   assert.match(rows, /^tool +diagnostics +diagnostics 0\.1\.0: reads diagnostics; acts reveal$/m);
   assert.match(rows, /^ {2}view +diagnostics\.view\.problems +panel$/m);
   const alone = await show(await folder(), ENV);
-  assert.match(formatShow(alone), /A tool: it has no Dialect[\s\S]*^view +problems \(panel\)$/m);
+  assert.match(formatShow(alone), /A tool: it has no Dialect[\s\S]*^- `diagnostics\.view\.problems`: a panel/m);
+  assert.doesNotMatch(formatShow(alone), /^view /m, "the reference lists the view, once");
 });

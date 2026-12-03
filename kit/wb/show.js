@@ -141,8 +141,6 @@ export function formatShow(s) {
     ...s.stacks.map((x) => `stacked   ${x.view.padEnd(stackWidth)}   ${stackText(x)}`),
     ...s.packages.flatMap((p) => [
       p.reference.replace(/\n+$/, ""),
-      ...p.controls.map((c) => `control   ${c}`),
-      ...p.views.map((v) => `view      ${v}`),
       ...p.examples.map((e) => `example   ${e}`),
       ...p.tests.map((t) => `test      ${t}`),
     ]),
