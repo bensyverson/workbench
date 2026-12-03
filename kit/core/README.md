@@ -1,6 +1,6 @@
 # kit/core: what a workbench keeps, running or not
 
-The **Core** of [the core design](../../project/2026-11-30-core-design.md): the loader, the text and its history, the test results, the diagnostics and the run, held whether or not anything runs. No DOM, no Node built-ins, and it owns no document, so a page may hold two, and a test, a teaching page with no editor or `kit/wb` uses the same modules. Its first user is [the workbench page](../page/host/README.md). [kit/agent](../agent/README.md) is the in-page agent's tool over one. Not built: the design's tools, selection, tool state, shell floor and preview. Tests: `test/`, and the loader's and the editor's in `../page/host/test/`.
+The **Core** of [the core design](../../project/2026-11-30-core-design.md): the loader, the text and its history (which holds each package's version too), the test results, the diagnostics and the run, held whether or not anything runs. No DOM, no Node built-ins, and it owns no document, so a page may hold two, and a test, a teaching page with no editor or `kit/wb` uses the same modules. Its first user is [the workbench page](../page/host/README.md). [kit/agent](../agent/README.md) is the in-page agent's tool over one. Not built: the design's tools, selection, tool state, shell floor and preview. Tests: `test/`, and the loader's and the editor's in `../page/host/test/`.
 
 ## The Core (`core.js`)
 
@@ -21,20 +21,23 @@ createCore({ env, requestFrame, createSession })
 | `.hasStep(step)` | whether a history step can still be reached by undo or redo, or is in force |
 | `.status` | `empty`, `loading`, `unbuilt`, `unrunnable` or `running` |
 | `.opened`, `.loaded`, `.run`, `.frame`, `.text`, `.canUndo`, `.canRedo` | the count of workbenches opened; the load in force; the run; its last frame's snapshot; the text and its history |
+| `.applyFile(label, path, draft)` | one package file's whole new text: a new version of the package and a new run, one history step (below). Answers as `apply` does |
+| `.packageBundle(label)` | the package, in the version in force, as `{ name, type, bytes }`: the bundle file an upload reads; null for a label that is not loaded |
 | `.timelineMoves` | how many times the timeline has moved under the writes: a writer that builds before it asks compares it, and drops its own write when it differs |
-| `.packageFiles()`, `.readPackageFile(label, path)` | the source files of what is loaded, below |
+| `.packageFiles()`, `.readPackageFile(label, path)` | the source files of what is loaded, in the versions in force, below |
 | `.diagnostics()`, `.report(listed)`, `.listed(source, ds)`, `.problem(message)`, `.refused(ds)` | the one list, and what appends to its `host` slot |
 | `.subscribe(listener)` | `listener(change)` with `status`, `diagnostics`, `text`, `frame` or `selection`; returns the unsubscribe |
 
 ### Invariants
 
-- **Lifetimes.** Loaded packages, the text, its history and the test results live until another workbench is opened. The run lives until the next text it cannot take as an edit.
+- **Lifetimes.** Loaded packages, the text, its history and the test results live until another workbench is opened (a new version of a package drops the test results). The run lives until the next text it cannot take as an edit, or the next change of a package's version.
+- **One history.** A step holds the Program's text and each package's version (its files and what was loaded of them; versions are never changed, so a step that is gone back to has exactly the bytes it had, and the modules). Undo and Redo move both. New package code always takes a new run, an undo's or a redo's too; a step that differs from the one in force only in its text goes in place as before. Within a run's timeline the versions are the same at every moment.
 - **The timeline holds the text** ([the design](../../project/2026-12-02-timeline-holds-the-program-design.md), stage 1). A text put in force in place is an entry of the run's log. When the run moves to a moment with another text (a scrub, a seek, a step or a Resume; a session's `onText`), `text`, `loaded`, the `load` slot, `canUndo`, `canRedo` and `hasStep` are that moment's, told as `text`. So the undo steps at T are the edits at or before T, and an undo is an edit made there, which discards the later history like any other. A text the run cannot take in place starts a new run, which is a new timeline: the page says that the timeline restarted, and the undo steps come across.
 - **A scrub drops the writes still waiting** ([the design](../../project/2026-12-02-timeline-holds-the-program-design.md), "Writes and a scrub"). A scrub or a seek (a session's `onScrub`), and a move to a moment with another text by any means, makes every write asked for before it and not yet in force keep nothing, one that crosses no text edit included, whatever it would have failed with. Each is `stale` with `cause: "timeline"` and listed under `editor` as an H012 warning that names what was dropped. A write asked for after the move is untouched. A release's `onCommit` answers its write, so the session knows its preview is unwritten until then and takes it out before it moves.
 - **Nothing replaced is heard.** A replaced run's commits, frames, problems and refusals, an edit still building, and tests still running when another workbench is opened reach nothing. Of two loads in flight, the one asked last wins. A host needs no guard of its own for these.
 - One exception, within a workbench: a release made while its run was still the one in front, and waiting its turn behind an Apply that then starts a new run, is written onto the text that Apply leaves.
-- **One commit point.** A write, an undo or a redo either succeeds, with the text, the history, `loaded`, the `load` slot and the run describing the same thing (`ok: true` means the text is in force), or is refused with nothing moved and the refusal listed. Everything that can fail comes first; then the run takes the text (all its records or none in place, kit/run's `rebuildNow`; the swap of runs when it cannot take them so) and, with no step between that can fail, the history moves and `loaded` follows. `text`, `canUndo` and `canRedo` are read from the history itself, which no write moves before then.
-- A refusal: the text does not build; a newly written text's part could not start in a new run; `createSession` throws; anything throws before the commit point (`editor.js` answers a refusal, never rejects). A write whose workbench was replaced while it built is `stale`.
+- **One commit point.** A write, an undo or a redo either succeeds, with the text, the history, `loaded`, the `load` slot and the run describing the same thing (`ok: true` means the text and the packages' versions are in force), or is refused with nothing moved and the refusal listed. Everything that can fail comes first; then the run takes the text (all its records or none in place, kit/run's `rebuildNow`; the swap of runs when it cannot take them so) and, with no step between that can fail, the history moves and `loaded` follows. `text`, `canUndo` and `canRedo` are read from the history itself, which no write moves before then.
+- A refusal: a package's new version does not load; the text does not build (on the packages of the step it is for); a newly written text's part could not start in a new run; `createSession` throws; anything throws before the commit point (`editor.js` answers a refusal, never rejects). A write whose workbench was replaced while it built is `stale`.
 - In place is tried first. What the run refuses there (`rebuildNow` takes the records one at a time, each planned against the others' old ones, so two that only change together fail) goes to a new run, which judges the text whole: accepted with the new-run warning saying why, or refused with nothing moved.
 - A new run refuses an apply or a write (`TEXT_FROM.WRITE`) for a part whose init throws, except a part already stopped by that in the run it replaces, with the same build (`CoreRun.unstarted`). An undo or a redo (`TEXT_FROM.HISTORY`) puts back any text that was in force before, one with a part stopped then included: it is accepted, the part stopped and listed. With no run to replace (`unrunnable`) the new run is made and that part is stopped and listed.
 - A release that is refused also has its preview taken out of the run (`CoreRun.restore` of its part: a logged rebuild of the text). Another part's preview, a drag still under way, stays. A refused release of a param leaves the param set.
@@ -45,7 +48,7 @@ createCore({ env, requestFrame, createSession })
 - Each history step has an identity (`step`), which undo and redo go back to. Texts do not tell steps apart: the same text applied again after another is a new step.
 - A run starts as it is opened. The run is stopped as the next load starts. A load that throws is a `host` problem and leaves the earlier workbench, its run stopped and `status` still `running`.
 - `text` moves at the commit point, not while a text builds.
-- The notices compare what the Core holds after each of its calls and each frame. `status` is told when the status, the run or the workbench differs; `text` when the workbench, the text, `canUndo`, `canRedo` or the count of texts put in force in place differs; `frame` for every notice of the run's.
+- The notices compare what the Core holds after each of its calls and each frame. `status` is told when the status, the run or the workbench differs; `text` when the workbench, the text, `canUndo`, `canRedo`, the count of texts put in force in place or a package's version differs; `frame` for every notice of the run's.
 
 ## What a tool is given
 
@@ -59,7 +62,7 @@ createCore({ env, requestFrame, createSession })
 | `sources.js` | the URL query, a fetch, an upload, a bundle |
 | `workbench-file.js` | a workbench file's imports and handle tests |
 | `text-file.js` | which file a module URL is: the text's, or a package's module. A diagnostic placed in neither (a stack that gave no place or, under WebKit, one that lost the file's own frame) is listed on the text with no line |
-| `editor.js` | the editor's text, history and write-back, `rebuildWith` and `rebaseDraft` |
+| `editor.js` | the editor's text, history, write-back and `revise` (a new version of the packages under the same text), `rebuildWith`, `rebaseDraft` and `createDraft` |
 | `tool-acts.js` | a tool's `facts` and `act`, below |
 | `listeners.js` | the Core's subscribers, one's throw kept from the others and from what is being done |
 
@@ -67,7 +70,21 @@ What they load and refuse is described in [the page's README](../page/host/READM
 
 ## Package files (`package-files.js`)
 
-The sources of what is loaded, to be read; nothing is fetched or written. `packageFiles(loaded)` is one `{ label, name, files }` for each package the load was given (`Loaded.given`), one that did not load included. `files` are `{ path, role, bytes }`: every path the manifest's `files` lists, and the manifest, in the order of `FILE_ROLE` (`dialect`, `grammar`, `runtime`, `ui`, `tool`, `module` for the manifest's `modules`, `library`, `other`, `example`, `refusal`, `manifest`). A manifest that is not JSON lists every file given. Dotfiles are never listed. `readPackageFile(loaded, label, path)` is `{ state, bytes, text? }`: `text` (`FILE_STATE.TEXT`), `binary` (not UTF-8, or holding a NUL), `large` (over `MAX_SHOWN_BYTES`, 200,000) or `missing` (not listed, or listed and not given). A file is the package's as given: an edit of the Program's text, a preset's example included, changes none.
+The sources of what is loaded, to be read and edited; nothing is fetched or written to disk. `packageFiles(loaded)` is one `{ label, name, files }` for each package the load was given (`Loaded.given`), one that did not load included. `files` are `{ path, role, bytes }`: every path the manifest's `files` lists, and the manifest, in the order of `FILE_ROLE` (`dialect`, `grammar`, `runtime`, `ui`, `tool`, `module` for the manifest's `modules`, `library`, `other`, `example`, `refusal`, `manifest`). A manifest that is not JSON lists every file given. Dotfiles are never listed. `readPackageFile(loaded, label, path)` is `{ state, bytes, text? }`: `text` (`FILE_STATE.TEXT`), `binary` (not UTF-8, or holding a NUL), `large` (over `MAX_SHOWN_BYTES`, 200,000) or `missing` (not listed, or listed and not given). An edit of the Program's text, a preset's example included, changes no package file, and an edit of the package's copy of that example does not change the Program.
+
+**Editing** ([stage 2 of the design](../../project/2026-12-03-package-edits-origin-reload-draft.md); `test/package-edit.test.js`, `prerelease/package-edit.prerelease.js`). `.applyFile(label, path, draft)` on a Core calls `editPackage`: the file's new bytes, the manifest with that file's hash written in it (every other value, `origin` among them, is kept, and no origin entry is added), and the package loaded and checked as any package is. Then the Program's text is built on it and a new run starts, listed under `editor` as a `LOAD` warning that the timeline restarted. Rules:
+
+- Only the label edited changes; two labels given the same files stay two packages.
+- Read only: the manifest, binary, large and missing files, every file when no Program is open (packages alone), and every file of a package whose manifest is refused. `Core.readPackageFile` says why (`locked`).
+- A draft that equals the file but for line endings is no step. A file whose every line ends in CRLF keeps that; a byte order mark in the draft is kept. An edit that would leave the file over 200,000 bytes, or holding a NUL, is refused.
+- Refused, with nothing moved: a version that does not load (its K diagnostics are listed under `editor`, each naming the package, file and line), a Program that does not build on it, a run that cannot be made, a part it can no longer start.
+- A package that did not load can be fixed this way; its `package <label>` diagnostics go with the version that loads. Only the file edited is rehashed.
+- A version put in force is what the Core opens afterward (`openPreset`, `openTest`, `open`), until the label is given again by `add`. Opening starts a new history.
+- A module whose text, imports included, is one an earlier version had keeps its URL, so it is the same module. A page defines a custom element once: an edit that gives an element's module a text it has not had is listed as an H015 warning, and the page keeps the first definition or shows the part's text. Render and panel views take up their new files with the new run.
+- The package tests' results are dropped by a change of version, a running run's too.
+- The in-page agent has no way to this: `wb` (kit/agent) writes the Program only. A declared action still running when a version changes writes nothing.
+
+`packageBundle(loaded, label)` is the package as kit/package's bundle (`<label>.bundle.json`), dotfiles left out, files that are UTF-8 as text. Unapplied drafts are not in it.
 
 ## Diagnostics (`diagnostics.js`, types in `types.d.ts`)
 
@@ -100,11 +117,11 @@ The slots, in order:
 - A slot is not a `source`. A refused edit is a `run` entry kept in the `host` slot, and a halt is a `page` entry in the `halted` slot.
 - Nothing here groups, sorts or removes duplicates: that is the viewer's. A halt is listed twice, as `halted` and as the page's own H004.
 
-**The `load` slot describes the text in force**, as `loaded` does (its `source`, `composed` and the rest are that text's). Each text put in force (an Apply, a write-back, an undo or redo; in place or as a new run) lists everything its own build found, lines included, in place of the earlier text's. Only `Loaded.packageDiagnostics`, which no text produced, carries over (`core.js`). A refused text changes nothing of the slot. The build reads the text's declared values, not the run's set params.
+**The `load` slot describes the text and the package versions in force**, as `loaded` does (its `source`, `composed` and the rest are theirs). Each text put in force (an Apply, a write-back, an undo or redo; in place or as a new run) lists everything its own build found, lines included, in place of the earlier text's. Only `Loaded.packageDiagnostics`, which no text produced, carries over, and a package's new version replaces its own (`core.js`). A refused text changes nothing of the slot. The build reads the text's declared values, not the run's set params.
 
 ## Diagnostic codes
 
-None of its own: it lists other modules' (`load.js`'s `LOAD`, `editor.js`'s H011 and H012 are the page's).
+None of its own: it lists other modules' (`load.js`'s `LOAD`; `editor.js`'s H011 and H012, `package-files.js`'s H012 for a refused edit and H015 for a changed element module, are the page's).
 
 ## Traps
 

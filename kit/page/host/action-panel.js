@@ -3,7 +3,7 @@
 // run and how a file is delivered are action-run.js's (tested); this only draws and holds each button's state.
 
 import { h, refill } from "./dom.js";
-import { actionsOf, labelOf, runDeclared } from "./action-run.js";
+import { actionsOf, labelOf, runDeclared, deliver } from "./action-run.js";
 
 /** @import { ActionLine, ActionFile } from "./action-run.js" */
 
@@ -17,6 +17,23 @@ export function blobLink(file) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+/** An artifact's `downloads` as `now`, once it resolves; null where there is none. @param {any} claude  the artifact's `window.claude` */
+function downloadsOf(claude) {
+  const held = { now: /** @type {any} */ (null) };
+  Promise.resolve(claude?.use?.("downloads")).then((d) => { held.now = d ?? null; }, () => {});
+  return held;
+}
+
+/**
+ * What hands a file to the viewer, outside an action (action-run.js's `deliver`).
+ * @param {any} claude @param {(file: ActionFile) => void} [link]
+ * @returns {(file: ActionFile) => Promise<ActionLine>}
+ */
+export function fileSaver(claude, link = blobLink) {
+  const downloads = downloadsOf(claude);
+  return (file) => deliver(file, { downloads: downloads.now, link });
+}
+
 /**
  * @param {{
  *   box: any, list: any, core: any, importModule: (url: string) => Promise<any>, claude?: any,
@@ -25,9 +42,7 @@ export function blobLink(file) {
  *   `partBox(part)` the part's own panel's box for the same buttons (null where there is none), hidden when the part has no action
  */
 export function createActionPanel({ box, list, core, importModule, claude, link = blobLink, partBox = () => null }) {
-  /** @type {any} the artifact's downloads, once it resolves; null where there is none */
-  let downloads = null;
-  Promise.resolve(claude?.use?.("downloads")).then((d) => { downloads = d ?? null; }, () => {});
+  const downloads = downloadsOf(claude);
   /** @type {Map<string, { abort: AbortController | null, progress: number | null, line: ActionLine | null }>} */
   let states = new Map();
   let opened = -1;
@@ -40,7 +55,7 @@ export function createActionPanel({ box, list, core, importModule, claude, link 
     const abort = new AbortController();
     Object.assign(s, { abort, progress: null, line: null });
     draw();
-    const line = await runDeclared(a, { core, importModule, downloads, link, signal: abort.signal, onProgress: (f) => { s.progress = f; draw(); } });
+    const line = await runDeclared(a, { core, importModule, downloads: downloads.now, link, signal: abort.signal, onProgress: (f) => { s.progress = f; draw(); } });
     // another workbench opened meanwhile: its panel is not this one's
     if (states.get(a.id) !== s) return;
     Object.assign(s, { abort: null, progress: null, line });

@@ -103,7 +103,7 @@ export async function deliver(file, how) {
  * text's history by the Core's apply (the text runAction wrote, built and put in force, refused if the text moved).
  * @param {ActionEntry} a
  * @param {{
- *   core: { loaded: any, run: any, text: string | null, apply: (draft: string, from?: string) => Promise<any> },
+ *   core: { loaded: any, run: any, text: string | null, apply: (draft: string, from?: string, may?: () => boolean) => Promise<any> },
  *   importModule: (url: string) => Promise<any>,
  *   downloads: Parameters<typeof deliver>[1]["downloads"], link: Parameters<typeof deliver>[1]["link"],
  *   signal?: AbortSignal, onProgress?: (fraction: number) => void,
@@ -126,7 +126,10 @@ export async function runDeclared(a, o) {
   if (!r.ok) return "cancelled" in r ? { kind: "cancelled", text: "cancelled" } : { kind: "error", text: `${r.code} ${r.message}` };
   if ("file" in r) return deliver(r.file, o);
   if (kept === null || kept === text) return { kind: "ok", text: "the edits changed nothing" };
-  const out = await o.core.apply(kept, text ?? undefined);
+  // the edits were worked out by the packages' versions the action began on
+  const same = () => o.core.loaded?.given === loaded.given;
+  const out = await o.core.apply(kept, text ?? undefined, same);
+  if (!out.ok && !same()) return { kind: "error", text: "a package changed while the action ran, so its edits are not written: run it again" };
   if (!out.ok) return { kind: "error", text: out.diagnostics.map((/** @type {any} */ d) => `${d.code} ${d.message}`).join("; ") };
   return { kind: "ok", text: `${r.edits.length} edit${r.edits.length === 1 ? "" : "s"} written to the text: one undo step` };
 }

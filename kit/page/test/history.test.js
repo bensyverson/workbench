@@ -84,3 +84,18 @@ test("a history saved is put back whole, and a step made after that is numbered 
   h.load(was);
   assert.equal(h.text, "b", "what was saved is not moved by what was made since");
 });
+
+test("a step may hold a value beside its text: a new value over the same text is a step, and a text alone keeps the value", () => {
+  const one = {}, two = {};
+  const h = createHistory("a", one);
+  assert.equal(h.held, one);
+  h.commit("a", two);
+  assert.deepEqual([h.text, h.held, h.previousHeld, h.canUndo], ["a", two, one, true]);
+  h.commit("b");
+  assert.equal(h.held, two, "a text alone keeps the value");
+  h.commit("b", two);
+  h.undo();
+  assert.deepEqual([h.text, h.held, h.nextHeld], ["a", two, two]);
+  h.undo();
+  assert.deepEqual([h.text, h.held, h.previousHeld, h.nextHeld], ["a", one, null, two]);
+});

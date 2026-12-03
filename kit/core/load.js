@@ -29,8 +29,9 @@ import { rewriteWorkbenchFile, WORKBENCH_SPECIFIER } from "./workbench-file.js";
 /** @typedef {(loaded: Loaded, importUrl: LoadEnv["importUrl"], scope: CheckScope) => Promise<CheckFinding[]>} RenderCheck */
 
 /**
- * A loaded package as the host keeps it.
- * @typedef {{ label: string, name: string, files: Record<string, string | Uint8Array>, urls: Map<string, string>, loaded: any }} HostPackage
+ * A loaded package as the host keeps it. `urls`: each module's, by path. `modules`: every URL made for the package and
+ * for the versions it was edited from, by path and the module text it was made of.
+ * @typedef {{ label: string, name: string, files: Record<string, string | Uint8Array>, urls: Map<string, string>, modules: Map<string, string>, loaded: any }} HostPackage
  */
 
 /** @param {string} source @param {string} message @param {string} [fix] @returns {ListedDiagnostic} */
@@ -38,23 +39,33 @@ const loadError = (source, message, fix) => listedDiagnostic(source, { code: "LO
 
 /**
  * Loads one package: its modules become URLs (examples with their module scope's epilogue), then kit/package's
- * `loadPackage` checks and imports it.
+ * `loadPackage` checks and imports it. A module whose text is one a URL was made of before (`made`: an earlier
+ * version's) keeps that URL, so it is the same module: a page defines a custom element once, and a module an edit
+ * does not reach must not define it again.
  * @param {string} label  where it came from (a folder name), for messages
  * @param {Record<string, string | Uint8Array>} given
  * @param {LoadEnv} env
+ * @param {HostPackage["modules"]} [made]
  * @returns {Promise<{ pkg: HostPackage | null, diagnostics: ListedDiagnostic[] }>}
  */
-export async function loadOnePackage(label, given, env) {
+export async function loadOnePackage(label, given, env, made) {
   const source = `package ${label}`;
   const files = Object.fromEntries(Object.entries(given).filter(([p]) => !isDotPath(p)));
   /** @type {Map<string, string>} */
   const urls = new Map();
+  const modules = new Map(made);
   const { manifest } = checkManifest(textOf(files[MANIFEST_PATH] ?? "") ?? "");
   if (manifest) {
     const examples = new Set(manifest.examples ?? []);
     const rewritten = rewriteSpecifiers(files, (p) => /** @type {string} */ (urls.get(p)), env.urls.define);
     if (rewritten.diagnostics.length) return { pkg: null, diagnostics: rewritten.diagnostics.map((d) => listedDiagnostic(source, d)) };
-    for (const m of rewritten.modules) urls.set(m.path, env.makeUrl(examples.has(m.path) ? withScope(m.text) : m.text));
+    for (const m of rewritten.modules) {
+      const text = examples.has(m.path) ? withScope(m.text) : m.text;
+      const key = `${m.path}\0${text}`;
+      const url = modules.get(key) ?? env.makeUrl(text);
+      modules.set(key, url);
+      urls.set(m.path, url);
+    }
   }
   const loaded = await loadPackage(files, {
     kitVersion: KIT_VERSION,
@@ -65,7 +76,7 @@ export async function loadOnePackage(label, given, env) {
     },
   });
   if (loaded.diagnostics.length) return { pkg: null, diagnostics: loaded.diagnostics.map((d) => listedDiagnostic(source, d)) };
-  return { pkg: { label, name: /** @type {string} */ (loaded.name), files, urls, loaded }, diagnostics: [] };
+  return { pkg: { label, name: /** @type {string} */ (loaded.name), files, urls, modules, loaded }, diagnostics: [] };
 }
 
 /**

@@ -21,7 +21,7 @@ import { statusText } from "./status-time.js";
 import { traceRows } from "./trace-pane.js";
 import { forRun, runsDefault } from "./key-route.js";
 import { mountAsk } from "./ask-panel.js";
-import { createActionPanel } from "./action-panel.js";
+import { createActionPanel, fileSaver } from "./action-panel.js";
 import { createHostDock, askView } from "./host-dock.js";
 
 const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
@@ -58,15 +58,15 @@ export function start({ importModule, search = location.search, claude }) {
     // the views are set their snapshots as each display frame ends: at most once a frame
     requestFrame: (cb) => requestAnimationFrame((ms) => { cb(ms); views?.frame(); }),
   });
-  /** What the page is drawn for: which workbench, which run, and why none. */
-  const drawn = { opened: 0, run: /** @type {Session | null} */ (null), status: "" };
+  /** What the page is drawn for: which workbench, which run, and why none, and the package versions the Tests row is of. */
+  const drawn = { opened: 0, run: /** @type {Session | null} */ (null), status: "", given: /** @type {Loaded["given"] | null} */ (null) };
   let lastPanels = 0;
 
   // the page's views are tiles a person arranges (dock.js); each view's element is index.html's and is in the document
   // wherever the dock puts it, so what is looked up by id below does not depend on the arrangement
   const dock = createHostDock({ $, name: () => core.loaded?.composed?.name ?? null });
   const actions = createActionPanel({ box: $("actions-box"), list: $("actions"), core, importModule, claude, partBox: (part) => document.querySelector(`[data-actions="${part}"]`) });
-  const editorPanel = createEditorPanel({ box: () => $("code"), core });
+  const editorPanel = createEditorPanel({ box: () => $("code"), core, save: fileSaver(claude) });
   const diagnostics = () => { drawDiagnostics($, core.diagnostics()); dock.refresh(); };
   /** An input the run refused (a param edit outside its declaration: N008), listed with the others; the editors go back to the run's values. @param {Array<{ code: string, message: string }>} ds */
   const refused = (ds) => { if (!ds.length) return; core.refused(ds); if (core.run) refreshParams(core.run); };
@@ -79,6 +79,8 @@ export function start({ importModule, search = location.search, claude }) {
     else if (change === "selection") editorPanel.reveal(core.selection);
     else if (change === "text") {
       editorPanel.show();
+      // an edited package's tests have not run
+      if (core.loaded && core.loaded.given !== drawn.given) fillTests(core.loaded);
       // what a run draws once, from its declarations, again: a text put in force in place may have changed them
       if (core.run && core.run === drawn.run) { refreshParams(core.run); buildControls(core.run); }
     } else if (change === "frame") onFrame();
@@ -125,6 +127,7 @@ export function start({ importModule, search = location.search, claude }) {
 
   /** The Tests row under Presets: a Run button (in slices, with progress and Cancel), then each test, pass or fail, with Open on a failed one. A package with no tests has no row (tests are optional). @param {Loaded} loaded */
   function fillTests(loaded) {
+    drawn.given = loaded.given;
     const box = $("tests");
     box.hidden = packagesWithTests(loaded).length === 0;
     if (box.hidden) return;

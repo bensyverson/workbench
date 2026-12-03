@@ -1,12 +1,19 @@
 // The source files of what is loaded: each package's manifest and the files it lists, read from what the load was
-// given, so a package that did not load can be read too. Nothing is fetched, and nothing is written.
+// given, so a package that did not load can be read too. A text file can be edited: the edit is a new version of the
+// package in memory, with the manifest's hash of it written here, loaded and checked as any package is
+// (project/2026-12-03-package-edits-origin-reload-draft.md, stage 2). A package leaves the page as a bundle. Nothing
+// is fetched, and nothing is written to disk.
 
-import { MANIFEST_PATH, textOf } from "../package/index.js";
+import { MANIFEST_PATH, textOf, checkManifest, hashText, writeBundle } from "../package/index.js";
 import { bytesOf, withoutBom } from "../package/content.js";
-import { isDotPath } from "../package/paths.js";
+import { isDotPath, isPackagePath } from "../package/paths.js";
+import { uiModulePath } from "../package/elements.js";
+import { loadOnePackage } from "./load.js";
 
-/** @import { Loaded } from "./load.js" */
+/** @import { Loaded, LoadEnv, HostPackage } from "./load.js" */
 /** @import { PackageFile, PackageFiles, FileRead } from "./types.js" */
+/** @import { EditorDiagnostic } from "./editor.js" */
+/** The packages of a load, in one version of each: what a history step holds beside the text. @typedef {Pick<Loaded, "packages" | "given" | "packageDiagnostics">} PackageSet */
 
 /** What a manifest makes of a file, in the order the files are listed. `OTHER`: listed in `files` alone (a data file, a license). */
 export const FILE_ROLE = Object.freeze(/** @type {const} */ ({
@@ -84,4 +91,130 @@ export function readPackageFile(loaded, label, path) {
   if (bytes > MAX_SHOWN_BYTES) return { state: FILE_STATE.LARGE, bytes };
   const text = textOf(given[path]);
   return text === null || text.includes("\0") ? { state: FILE_STATE.BINARY, bytes } : { state: FILE_STATE.TEXT, bytes, text };
+}
+
+/** Why a file that reads as text is not edited. */
+export const FILE_LOCK = Object.freeze({
+  NO_PROGRAM: "no Program is open, and an edit starts a run of one: open a workbench file or an example",
+  MANIFEST: "the manifest is read only here: the kit writes its hashes as another file is applied",
+  REFUSED_MANIFEST: "the package's manifest is refused (see the diagnostics), so no hash can be written in it",
+});
+
+/**
+ * Why a text file is read only, or null for one that can be edited.
+ * @param {Pick<Loaded, "given">} loaded @param {string} label @param {string} path @param {boolean} program  whether a Program is open
+ * @returns {string | null}
+ */
+export function lockOf(loaded, label, path, program) {
+  if (!program) return FILE_LOCK.NO_PROGRAM;
+  if (path === MANIFEST_PATH) return FILE_LOCK.MANIFEST;
+  return checkManifest(textOf(loaded.given[label]?.[MANIFEST_PATH] ?? "") ?? "").manifest ? null : FILE_LOCK.REFUSED_MANIFEST;
+}
+
+/** A text with each line ending as a textarea gives it. @param {string} text */
+export const lineFeeds = (text) => text.replace(/\r\n?/g, "\n");
+
+/** `draft` with the line endings of `was`, when every line of that ended in CRLF. @param {string} was @param {string} draft */
+const endedAs = (was, draft) => (was.includes("\r\n") && !/(^|[^\r])\n/.test(was) ? lineFeeds(draft).replace(/\n/g, "\r\n") : draft);
+
+/**
+ * A manifest's text with one file's hash written in it; every other value, `origin` among them, the keys' order and a
+ * byte order mark are kept.
+ * @param {string} text @param {string} path @param {string} hash
+ */
+function rehashed(text, path, hash) {
+  const m = JSON.parse(withoutBom(text));
+  m.files[path] = hash;
+  return `${text.startsWith("\ufeff") ? "\ufeff" : ""}${JSON.stringify(m, null, 2)}\n`;
+}
+
+/** The package paths of a UI's custom elements' modules. @param {HostPackage} pkg @returns {string[]} */
+function elementModules(pkg) {
+  const entry = manifestOf(pkg.files)?.entry?.ui;
+  if (typeof entry !== "string") return [];
+  /** @type {Set<string>} */
+  const found = new Set();
+  /** @param {unknown} v */
+  const walk = (v) => {
+    if (typeof v !== "object" || v === null) return;
+    const o = /** @type {Record<string, unknown>} */ (v);
+    if (typeof o.element === "string" && typeof o.module === "string") { const path = uiModulePath(entry, o.module); if (path !== null) found.add(path); }
+    Object.values(o).forEach(walk);
+  };
+  walk(pkg.loaded.ui?.views);
+  walk(pkg.loaded.ui?.tiles);
+  return [...found];
+}
+
+/**
+ * What an edit changed that this page may not take up: a custom element's module that is a module no earlier version
+ * had. A page defines an element once.
+ * @param {HostPackage | undefined} before @param {HostPackage} after @returns {EditorDiagnostic[]}
+ */
+function redefined(before, after) {
+  if (!before) return [];
+  const had = new Set(before.modules.values());
+  return elementModules(after).filter((path) => !had.has(/** @type {string} */ (after.urls.get(path)))).map((path) => ({
+    code: "H015", severity: "warning",
+    message: `package ${after.label}: ${path}, a custom element's module, changed, and a page defines an element once, so its view keeps the first definition or shows its part's text, however the file now reads`,
+    fix: "download the package and open it in a page loaded afresh",
+  }));
+}
+
+/**
+ * A new version of one package of a set, with one file's text replaced: the file's bytes, the manifest with its hash,
+ * and the package loaded and checked from them. `set` is null when the draft is the file's text as it is (line endings
+ * apart). The other packages, and every other label's files, are the set's own.
+ * @param {PackageSet} from @param {string} label @param {string} path @param {string} draft @param {LoadEnv} env
+ * @returns {Promise<{ ok: true, set: PackageSet | null, warnings: EditorDiagnostic[] } | { ok: false, diagnostics: EditorDiagnostic[] }>}
+ */
+export async function editPackage(from, label, path, draft, env) {
+  const what = `the edit of ${label}/${path}`;
+  /** @param {string} why @returns {EditorDiagnostic} */
+  const nothingKept = (why) => ({ code: "H012", severity: "error", message: `${what}: ${why}, so nothing is kept` });
+  /** @param {string} why */
+  const no = (why) => ({ ok: /** @type {const} */ (false), diagnostics: [nothingKept(why)] });
+  const was = readPackageFile(from, label, path);
+  if (was.state !== FILE_STATE.TEXT) return no(`it is not a text file the page holds (${was.state})`);
+  const locked = lockOf(from, label, path, true);
+  if (locked) return no(locked);
+  if (lineFeeds(draft) === lineFeeds(was.text)) return { ok: true, set: null, warnings: [] };
+  const text = endedAs(was.text, draft);
+  const bytes = new TextEncoder().encode(text);
+  if (bytes.length > MAX_SHOWN_BYTES) return no(`${bytes.length} bytes is more than the ${MAX_SHOWN_BYTES} the page edits`);
+  if (text.includes("\0")) return no("a file that holds a NUL is binary");
+  const given = from.given[label];
+  const manifest = rehashed(/** @type {string} */ (textOf(given[MANIFEST_PATH])), path, await hashText(bytes));
+  const files = { ...given, [path]: bytes, [MANIFEST_PATH]: new TextEncoder().encode(manifest) };
+  const before = from.packages.find((p) => p.label === label);
+  const { pkg, diagnostics } = await loadOnePackage(label, files, env, before?.modules);
+  if (!pkg) {
+    /** @type {EditorDiagnostic[]} */
+    const found = diagnostics.map((d) => ({ code: d.code, severity: d.severity, message: `package ${label}${d.file ? `, ${d.file}${d.line ? `:${d.line}` : ""}` : ""}: ${d.message}`, ...(d.fix ? { fix: d.fix } : {}) }));
+    return { ok: false, diagnostics: [nothingKept("the new version does not load"), ...found] };
+  }
+  const packages = Object.keys(from.given).flatMap((l) => (l === label ? [pkg] : from.packages.filter((p) => p.label === l)));
+  const packageDiagnostics = from.packageDiagnostics.filter((d) => d.source !== `package ${label}`);
+  return { ok: true, set: { packages, given: { ...from.given, [label]: files }, packageDiagnostics }, warnings: redefined(before, pkg) };
+}
+
+/**
+ * The files that differ between two versions of the packages, the manifests apart, as `<label> (<path>, …)`.
+ * @param {Loaded["given"]} was @param {Loaded["given"]} now @returns {string[]}
+ */
+export function changedFiles(was, now) {
+  return Object.keys(now).filter((label) => now[label] !== was[label])
+    .map((label) => `${label} (${Object.keys(now[label]).filter((p) => p !== MANIFEST_PATH && now[label][p] !== was[label]?.[p]).join(", ")})`);
+}
+
+/**
+ * A package as one file, the bundle an upload reads (kit/package's `writeBundle`), dotfiles left out; null for a label
+ * the load was not given.
+ * @param {Pick<Loaded, "given">} loaded @param {string} label
+ * @returns {{ name: string, type: string, bytes: Uint8Array } | null}
+ */
+export function packageBundle(loaded, label) {
+  if (!Object.hasOwn(loaded.given, label)) return null;
+  const files = Object.fromEntries(Object.entries(loaded.given[label]).filter(([p]) => isPackagePath(p) && !isDotPath(p)).map(([p, c]) => [p, textOf(c) ?? c]));
+  return { name: `${label}.bundle.json`, type: "application/json", bytes: new TextEncoder().encode(writeBundle(files)) };
 }

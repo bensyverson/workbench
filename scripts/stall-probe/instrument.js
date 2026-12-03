@@ -29,7 +29,7 @@ export const PATCHES = [
   },
   { file: "kit/page/host/session.js", find: "try { options.onFrame?.(snapshot()); said = null; }", with: `try { const taken = ${span("snapshot (tiles, series)", "snapshot()")}; ${span("on frame, other", "options.onFrame?.(taken)")}; said = null; }` },
   around("kit/core/core.js", "changed(snapshot.status)", "diagnostics list (each frame)"),
-  { file: "kit/core/editor.js", find: "const r = now.session ? now.session.install(next, installed)", with: `const r = now.session ? ${span("apply: put in the run", "now.session.install(next, installed)")}` },
+  { file: "kit/core/editor.js", find: "now.session ? now.session.install(next, installed)", with: `now.session ? ${span("apply: put in the run", "now.session.install(next, installed)")}` },
   { file: "kit/core/load.js", find: "for (const d of await env.renderCheck(out, env.importUrl, scope))", with: `for (const d of await ${span("apply or load: render check (sync start)", "env.renderCheck(out, env.importUrl, scope)")})` },
   around("kit/page/host/main.js", "views?.frame()", "views"),
   { file: "kit/page/host/main.js", find: "  function panels(snap) {\n", with: `  function panels(snap) { ${span("panels, other", "panelsOnce(snap)")}; }\n  function panelsOnce(snap) {\n` },
