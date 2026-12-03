@@ -39,9 +39,9 @@ The graph holds each part's frames as `<part>.<frame>` (two parts' frames never 
 
 ## The page
 
-A Control's record seam, kind and `perFrame` come from the part's UI. The composed page entry has `controls: { <page name>: { kind, seam, records, perFrame, latency?, keyed?, part?, control?, decl } }` (`part` and `control` on a part's own Control only; the declaration as data, its functions left out). kit/run checks a page input against it and delivers it to every wire from that Control at the input's own stamp; a host builds its forms and key maps from it.
+A Control's record seam, kind and `perFrame` come from the part's UI. The composed page entry has `controls: { <page name>: { kind, seam, records, perFrame, latency?, keyed?, part?, control?, decl } }` (`part` and `control` on a part's own Control only, a copy of a shared one included; the declaration as data, its functions left out). kit/run checks a page input against it and delivers it to every wire from that Control at the input's own stamp; a host builds its forms and key maps from it.
 
-A keyed Control (`each`) or one with `to` is its part's own, named `<part>.<control>` on the page, even when only one part declares it, so adding a second renames nothing. `page.out.<control>` into a part that declares it so resolves to that part's own, which wins over a shared Control of the name. Of two Controls binding one key code, the first declared takes the key (S121).
+A keyed Control (`each`) or one with `to` is its part's own, named `<part>.<control>` on the page, even when only one part declares it, so adding a second renames nothing. So is a shared Control's copy for a part, made by a wire from `page.out["<part>.<control>"]`; the shared entry, if any part still shares it, keeps its name. `page.out.<control>` into a part with its own resolves to it, which wins over a shared Control of the name. Of two Controls binding one key code, the first declared takes the key (S121).
 
 For the queue bound the page is a frame part that sends each Control's `perFrame` records a display frame (`pageRuntimeFor`). Past the consumer's max a state Control **folds** (the first max − 1 in order, then the latest) and a delta one (`triggers`) **carries over** to the next steps, none dropped.
 
@@ -52,7 +52,7 @@ For the queue bound the page is a frame part that sends each Control's `perFrame
 | The Control | Its value |
 |---|---|
 | part-local (with `to`, no Event input) | `"<part>.<control>"`: it needs no wire |
-| the part's own with an Event input (keyed) | `"<part>.<control>"` once a wire takes it from the page, else `null` |
+| the part's own with an Event input (keyed, or its copy of a shared one) | `"<part>.<control>"` once a wire takes it from the page, else `null` |
 | shared | `"<control>"` once a wire carries it to this part, else `null` |
 
 A name the entry lacks is not the part's; `null` is declared and not playable here. A host looks a view's `wb-control` up with `reachOf(viewControls, part, view)` and derives nothing itself. A workbench whose packages have no UI has `{}`, never nothing.

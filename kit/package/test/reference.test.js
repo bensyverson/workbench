@@ -105,6 +105,12 @@ test("a package's reference lists its Controls: shared by name, the part's own, 
   assert.match(out, /^- `zoom`: number, part-local: it plays no input, so it takes no wire; it writes `param\.zoom`\.$/m);
 });
 
+test("a package's reference says how a part takes its own copy of a shared Control, only where it has one", () => {
+  const out = packageReference(kiln());
+  assert.match(out, /own copy of a shared Control.*`page\.out\["<part>\.<control>"\]`/);
+  assert.doesNotMatch(packageReference(kiln({ ports: false })), /own copy/);
+});
+
 test("a package with views and no ports lists them still, and one with no UI lists neither", () => {
   const bare = packageReference(kiln({ ports: false }));
   assert.match(bare, /No ports or frames: nothing can be wired to this package\./);

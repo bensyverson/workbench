@@ -33,14 +33,14 @@ export const page = Object.freeze({
 /**
  * One Control as the composed page records it: what kit/run checks a page input against (its seam), how its records
  * fold (state) or carry over (delta), and what a host builds its forms and key maps from (its declaration, with no
- * functions, so the record stays data). A scoped Control (keyed, with `to`, or `record`) names the part that owns it and its
- * declared name there (`part`, `control`); its page name is `<part>.<control>`.
+ * functions, so the record stays data). A part's own Control (keyed, with `to`, `record`, or its own copy of a shared
+ * one) names the part that owns it and its declared name there (`part`, `control`); its page name is `<part>.<control>`.
  * @typedef {{ kind: string, seam: string, records: "state" | "delta", perFrame: number, latency?: string, keyed?: true, part?: string, control?: string, decl: Record<string, any> }} PageControl
  */
 
 /**
- * The page Control `page.out.<name>` names when it feeds `consumer`: the consumer's own scoped Control of that name
- * when it declares one (its own wins over a shared Control of the name, which then reaches only the parts that share
+ * The page Control `page.out.<name>` names when it feeds `consumer`: the consumer's own Control of that name
+ * when it has one (its own wins over a shared Control of the name, which then reaches only the parts that share
  * it), else the name itself (a shared Control, or a scoped one spelled out as `page.out["<part>.<control>"]`), else
  * null.
  * @param {Record<string, PageControl>} controls @param {string} name @param {string | null} consumer  the part the wire feeds
@@ -74,7 +74,7 @@ export const pageRuntimeFor = (controls) => /** @type {any} */ ({
  * Whether a declared Control belongs to its part (Ben's ruling of 2026-11-27, leaf ZNpW0f): a keyed one (`each`),
  * whose instances come from its own part's record, one with `to`, whose target is an address in its own part's
  * Program, and a `record` one, whose record is its own part's input's, in that part's frames. Each means something only for the part that declares it, so two instances of one package each keep
- * theirs. Any other Control is shared by name across the workbench.
+ * theirs. Any other Control is shared by name across the workbench, unless a wire names a part's own copy of it.
  * @param {{ each?: unknown, to?: unknown, kind?: unknown }} decl
  */
 export const isScoped = (decl) => decl.each !== undefined || decl.to !== undefined || decl.kind === "record";
@@ -84,12 +84,14 @@ export const scopedName = (part, control) => `${part}.${control}`;
 
 /**
  * The page's Controls from the parts' UIs: each Control with an Event input, with the parts that declare it. A scoped
- * Control (`isScoped`) is its part's alone, named `<part>.<control>`, and never clashes. A shared one is named by its
+ * Control (`isScoped`) is its part's alone, named `<part>.<control>`, and never clashes. So is a part's own copy of a
+ * shared one: a part whose `<part>.<control>` some wire names as its producer. Any other is shared, named by its
  * declared name, and two parts' shared Controls of one name are one Control only when both declarations are equal
  * data; any other pair is a clash (S119). Keys two different Controls bind are S121's.
  * @param {Array<{ name: string, dialectName: string, ui: any }>} parts  the parts with a UI, in the order of their `.part` calls
+ * @param {ReadonlySet<string>} [named]  the page names the workbench's wires take as producers
  */
-export function pageControls(parts) {
+export function pageControls(parts, named = new Set()) {
   /** @type {Record<string, PageControl & { parts: Array<{ part: string, input: string }> }>} */
   const controls = {};
   /** @type {Array<{ name: string, first: { part: string, dialect: string, decl: unknown }, second: { part: string, dialect: string, decl: unknown } }>} */
@@ -100,7 +102,7 @@ export function pageControls(parts) {
     for (const [n, c] of Object.entries(/** @type {Record<string, any>} */ (p.ui.controls ?? {}))) {
       if (c.local) continue;
       const decl = dataOf(c.decl);
-      const scoped = isScoped(c.decl);
+      const scoped = isScoped(c.decl) || named.has(scopedName(p.name, n));
       const key = scoped ? scopedName(p.name, n) : n;
       const had = controls[key];
       if (had) {

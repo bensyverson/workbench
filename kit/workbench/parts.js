@@ -11,7 +11,7 @@ import { didYouMean } from "../define/codes.js";
 import { GENERATED_VIEWS } from "../define/ui/layout.js";
 import { parseSeam } from "../seam/index.js";
 import { inputName, portName } from "./members.js";
-import { PAGE, pageControlFor, scopedOf, pagePorts } from "./page.js";
+import { PAGE, pageControlFor, scopedName, scopedOf, pagePorts } from "./page.js";
 import { atPart } from "./report.js";
 import { isWorkbench } from "./composed.js";
 
@@ -143,8 +143,34 @@ export function createEnds(parts, controls, ctx, report) {
   }
 
   /**
-   * A wire's producer: an output, or a page Control. `page.out.<control>` into a part that declares that Control scoped
-   * (keyed, with `to`, or a record Control) is that part's own, so one workbench that plays one instance plays two.
+   * Says why `page.out["<part>.<control>"]` names no Control, when `<part>` is a part: it declares none of the name,
+   * or a part-local one, which has no input to wire from. False when this is neither.
+   * @param {string} name @param {At} at @param {string} call
+   */
+  function saidOfPart(name, at, call) {
+    const dot = name.indexOf(".");
+    const p = dot < 0 ? undefined : parts.get(name.slice(0, dot));
+    if (!p) return false;
+    const control = name.slice(dot + 1);
+    const declared = /** @type {Record<string, any>} */ (p.ui?.controls ?? {});
+    const none = `${call}: the page has no Control '${name}': part '${p.name}' (${p.dialectName})`;
+    if (Object.hasOwn(declared, control)) {
+      if (!declared[control].local) return false;
+      report.error(at, "S111", `${none} declares '${control}', which writes ${declared[control].decl.to} and plays no input, so nothing wires from it`, `remove the wire: the person plays '${control}' without one`);
+      return true;
+    }
+    const others = [...parts.values()].filter((q) => q.ui?.controls?.[control] && !q.ui.controls[control].local).map((q) => `page.out[${JSON.stringify(scopedName(q.name, control))}]`);
+    if (Object.hasOwn(controls, control)) others.push(`page.out.${control}`);
+    const has = Object.keys(declared);
+    const declare = `declare it in the UI of ${p.name}'s package: controls: { ${control}: { kind: <kind> } }`;
+    report.error(at, "S111", `${none} declares no Control '${control}'.${didYouMean(control, has)} Its Controls: ${has.length ? has.join(", ") : "none"}`, others.length ? `name a Control there is: ${others.join(" or ")}, or ${declare}` : declare);
+    return true;
+  }
+
+  /**
+   * A wire's producer: an output, or a page Control. `page.out.<control>` into a part that has that Control as its own
+   * (keyed, with `to`, a record Control, or its own copy of a shared one) is that part's, so one workbench that plays
+   * one instance plays two.
    * @param {unknown} v @param {string | null} consumer  the part the wire feeds @param {At} at @param {string} call
    * @returns {End | null}
    */
@@ -159,9 +185,10 @@ export function createEnds(parts, controls, ctx, report) {
     }
     const scoped = scopedOf(controls, control);
     if (scoped.length) {
-      report.error(at, "S111", `${call}: the page has no Control '${control}' for this wire: ${scoped.map((s) => `'${s}'`).join(" and ")} ${scoped.length === 1 ? "is" : "are"} each one part's own (keyed, with to, or a record Control), and page.out.${control} names one only in a wire into the part that declares it`, `wire the part's own by its page name: ${scoped.map((s) => `page.out[${JSON.stringify(s)}]`).join(" or ")}`);
+      report.error(at, "S111", `${call}: the page has no Control '${control}' for this wire: ${scoped.map((s) => `'${s}'`).join(" and ")} ${scoped.length === 1 ? "is" : "are"} each one part's own (keyed, with to, a record Control, or its own copy of a shared one), and page.out.${control} names one only in a wire into the part that declares it`, `wire the part's own by its page name: ${scoped.map((s) => `page.out[${JSON.stringify(s)}]`).join(" or ")}`);
       return null;
     }
+    if (saidOfPart(control, at, call)) return null;
     const has = Object.keys(controls);
     const declare = `declare it in the UI of a part's package: controls: { ${control}: { kind: <kind> } }`;
     report.error(at, "S111", `${call}: the page has no Control '${control}'.${didYouMean(control, has)} Its Controls: ${has.length ? has.join(", ") : "none"}`, has.length ? `use one of: ${has.map((n) => `page.out.${n}`).join(", ")}, or ${declare}` : declare);

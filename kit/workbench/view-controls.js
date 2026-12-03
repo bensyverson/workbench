@@ -5,7 +5,8 @@
 //
 // For one Control a part's UI declares:
 //   a part-local one (with `to` and no Event input)   plays `<part>.<control>`; it needs no wire
-//   a part's own with an Event input (keyed)          plays `<part>.<control>`, once a wire takes it from the page
+//   a part's own with an Event input (keyed, or its   plays `<part>.<control>`, once a wire takes it from the page
+//     own copy of a shared one)
 //   a shared one                                      plays `<control>`, once a wire carries it to this part
 // and null otherwise: declared, and not playable in this composition. A name the table lacks is not the part's.
 
@@ -34,8 +35,9 @@ export function viewControls(parts, wires) {
     const reach = {};
     for (const [n, c] of Object.entries(/** @type {Record<string, any>} */ (p.ui.controls ?? {}))) {
       const own = scopedName(p.name, n);
-      if (c.local) reach[n] = own;
-      else if (isScoped(c.decl ?? {})) reach[n] = wires.some((w) => w.from === out + own) ? own : null;
+      // only a part with that Control as its own has a wire from `<part>.<control>`, a shared one's copy included
+      if (c.local || wires.some((w) => w.from === out + own)) reach[n] = own;
+      else if (isScoped(c.decl ?? {})) reach[n] = null;
       else reach[n] = wires.some((w) => w.from === out + n && w.to.startsWith(`${p.name}.in.`)) ? n : null;
     }
     for (const v of views) table[viewAddress(p.name, v)] = { ...reach };

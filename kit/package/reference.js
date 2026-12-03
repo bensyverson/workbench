@@ -77,7 +77,8 @@ function controlLines(ui) {
   const controls = Object.entries(/** @type {Record<string, any>} */ (ui.controls ?? {}));
   if (!controls.length) return [];
   const wired = controls.some(([, c]) => !c.local) ? ["The person plays a Control that has an input only once a workbench file wires it, `.wire(page.out.<control>, <part>.in.<control>)` (else S120).", ""] : [];
-  return ["## Controls", "", ...wired, ...controls.map(([n, c]) => controlLine(n, c)), ""];
+  const copies = controls.some(([, c]) => !c.local && !isScoped(c.decl)) ? ["A part takes its own copy of a shared Control when the workbench file wires from `page.out[\"<part>.<control>\"]`.", ""] : [];
+  return ["## Controls", "", ...wired, ...copies, ...controls.map(([n, c]) => controlLine(n, c)), ""];
 }
 
 /** @param {{ name: string, version: string }} pkg @param {import("../define/define.js").Tool} tool */

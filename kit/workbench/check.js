@@ -8,7 +8,7 @@ import { aloneOf } from "./alone.js";
 import { printValue } from "../seam/index.js";
 import { CLOCK_DEFAULT, isClock } from "./clock.js";
 import { viewControls } from "./view-controls.js";
-import { PAGE, pageControls } from "./page.js";
+import { PAGE, isScoped, pageControls, scopedName } from "./page.js";
 import { readParts, createEnds, handleForm, controlForm } from "./parts.js";
 import { frameGraph } from "./frames.js";
 import { createWires } from "./wire-check.js";
@@ -58,9 +58,14 @@ export function checkWorkbench(record, ctx, shaped) {
 
   const parts = readParts(record, ctx, report);
   const withUI = [...parts.values()].filter((p) => p.ui).map((p) => ({ name: p.name, dialectName: p.dialectName, ui: p.ui }));
-  const { controls, clashes, sharedKeys } = pageControls(withUI);
-  for (const c of clashes) report.error(atPart(c.second.part), "S119", `the Control '${c.name}' is declared by part '${c.first.part}' (${c.first.dialect}) as ${JSON.stringify(c.first.decl)} and by part '${c.second.part}' (${c.second.dialect}) as ${JSON.stringify(c.second.decl)}: one name is one Control on the page, so two parts may share it only with equal declarations (a keyed one, or one with to, would be each part's own)`, "rename one part's Control (and its Event input), or make the two declarations equal");
-  for (const k of sharedKeys) report.warn(undefined, "S121", `the key ${k.code} is bound by two Controls, '${k.controls[0]}' and '${k.controls[1]}': one keyboard has one meaning per key, so '${k.controls[0]}', declared first, takes it`, `give '${k.controls[1]}' another code, or override the key map in the host`);
+  // read from every wire before any is judged, so the order of the calls decides nothing
+  const named = new Set(/** @type {unknown[][]} */ (record.wire ?? []).flatMap((args) => controlForm(args[0]) ?? []));
+  const { controls, clashes, sharedKeys } = pageControls(withUI, named);
+  for (const c of clashes) report.error(atPart(c.second.part), "S119", `the Control '${c.name}' is declared by part '${c.first.part}' (${c.first.dialect}) as ${JSON.stringify(c.first.decl)} and by part '${c.second.part}' (${c.second.dialect}) as ${JSON.stringify(c.second.decl)}: one name is one Control on the page, so two parts may share it only with equal declarations (a keyed one, or one with to, would be each part's own)`, `give one part its own copy: .wire(page.out[${JSON.stringify(scopedName(c.second.part, c.name))}], ${c.second.part}.in.${c.name}); or rename one part's Control (and its Event input), or make the two declarations equal`);
+  for (const k of sharedKeys) {
+    const copy = k.controls.some((n) => named.has(n) && !isScoped(controls[n].decl));
+    report.warn(undefined, "S121", `the key ${k.code} is bound by two Controls, '${k.controls[0]}' and '${k.controls[1]}': one keyboard has one meaning per key, so '${k.controls[0]}', declared first, takes it`, copy ? "the Control of the part handed to .part first is declared first: reorder the .part calls to give the other the key, or override the key map in the host" : `give '${k.controls[1]}' another code, or override the key map in the host`);
+  }
 
   const ends = createEnds(parts, controls, ctx, report);
 

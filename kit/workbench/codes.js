@@ -6,7 +6,7 @@
 /** Each code and what it means; the tests check that every one has a failing case. */
 export const WORKBENCH_CODES = Object.freeze({
   S102: "A workbench call that fits its shape and is still wrong: a workbench name that is not lowercase letters, digits and -, a part named page or as a generated view is, a part that is itself a workbench, any option on a param wire, overflow on a value wire, or a second .wireEach for one family",
-  S111: "A page Control no part's UI declares (listing the page's Controls); or page.out.<control> into a part that does not declare it when only parts' own (scoped) Controls have that name (listing their page names, page.out[\"<part>.<control>\"])",
+  S111: "A page Control no part's UI declares (listing the page's Controls); page.out[\"<part>.<control>\"] for a Control that part does not declare, or declares part-local (no input); or page.out.<control> into a part that does not declare it when only parts' own Controls have that name (listing their page names, page.out[\"<part>.<control>\"])",
   S112: "An input or a param wired twice",
   S113: "A required input with no wire. For a package example run alone (a preset, a package test) it is a warning, and the input reads its seam type's zero; a type with no zero (an enum, a record holding one) is still refused",
   S114: "A part wired to itself",
