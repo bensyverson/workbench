@@ -34,7 +34,7 @@ function panel() {
   const box = new FakeNode("div");
   const asked = [];
   const core = {
-    opened: 0, loaded: null, text: null, canUndo: false, canRedo: false,
+    opened: 0, loaded: null, text: null, canUndo: false, canRedo: false, packageFiles: () => [],
     apply: (draft) => { asked.push(draft); return Promise.resolve({ ok: true }); },
     undo: () => Promise.resolve({ ok: true }), redo: () => Promise.resolve({ ok: true }),
     /** Another workbench, with this text, or with none to edit. */

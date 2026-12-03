@@ -12,8 +12,8 @@ export const WARN = "#b26a00";
 export const DIM = "opacity:.62";
 
 const HUES = [210, 0, 130, 280, 30, 175, 330, 60, 245, 95, 195, 355];
-// A rule's color index (0 to 11) becomes a color that reads on a light or a dark page; -1 is no color.
-export const ruleColor = (ci) => (ci < 0 ? "inherit" : `hsl(${HUES[ci % HUES.length]} 68% 46%)`);
+// A rule's color index (0 to 11) becomes a color dark enough to read as text on the view's light paper; -1 is no color.
+export const ruleColor = (ci) => (ci < 0 ? "inherit" : `hsl(${HUES[ci % HUES.length]} 68% 30%)`);
 
 // The attribute value of a click that sends a record Control.
 export const sends = (record) => esc(JSON.stringify(record));

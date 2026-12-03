@@ -19,7 +19,8 @@ export function render(snapshot) {
   const rowH = H / rows;
   const yOf = (p) => (s.high - p) * rowH;
   const xOf = (T) => W - ((end - T) / seconds) * (W - KEYS);
-  const out = [`<rect x="0" y="0" width="${W}" height="${H}" fill="#10121a"/>`];
+  // the keyboard's backing is light, so a black key's row shows white beside it and a C's label, taller than its key, is dark on light
+  const out = [`<rect x="0" y="0" width="${W}" height="${H}" fill="#10121a"/>`, `<rect x="0" y="0" width="${KEYS}" height="${H}" fill="#bbb"/>`];
   const lit = new Map();
   for (const t of s.tracks) if (end - t.lastAt < 0.25 && !t.muted) lit.set(t.last, t.hue);
   for (let p = s.low; p <= s.high; p++) {
@@ -46,5 +47,6 @@ export function render(snapshot) {
     out.push(`<text x="${KEYS + 10 + i * 300}" y="18" font-size="14" fill="hsl(${t.hue} 85% 70%)">${esc(t.label)}: ${t.heard}${t.heard ? " · " + NAMES[t.last % 12] + (Math.floor(t.last / 12) - 1) : ""}${t.muted ? " (muted)" : ""}</text>`);
   });
   out.push(`<text x="${W - 8}" y="18" font-size="13" text-anchor="end" fill="#99a">${s.scale}${s.frozen != null ? " · FROZEN" : ""} · no audio</text>`);
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="100%">${out.join("")}</svg>`;
+  // the ground behind the drawing too, so no light paper shows where the box is not the drawing's shape
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="100%" style="display:block;background:#10121a">${out.join("")}</svg>`;
 }

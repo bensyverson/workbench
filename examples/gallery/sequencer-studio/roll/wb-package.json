@@ -77,7 +77,7 @@
   "files": {
     "desk.js": "sha256-k19FuD8cTZEYARxdfB3DYfknHyk7OAWAZxOPc1uo0xk=",
     "examples/duo.js": "sha256-kKGKyYg5K4MrNadhR7PQSmPg/7i3N2AgbFf7O3o8AEc=",
-    "keys.js": "sha256-xZ6DAS2lGisK5ZGUsiDIHyp5vIO86ycq2d121b2+GU0=",
+    "keys.js": "sha256-Tb7LrcIg4XO92kA2CIzweZAmVrat8X3ezFL8Dr4ppVk=",
     "roll.dialect.js": "sha256-mhWvLNJx53NBzURZSijR27R0Kl0B5FtwcaxKXULmgRA=",
     "roll.grammar.js": "sha256-nCRj8bEw1oC/dqcI7VXelsdxrkJyCE7qYEBF8lQd6K4=",
     "roll.runtime.js": "sha256-XDahaFuHhi5fRXBbP9hYJ6xf3qxYiGcombF8tBdJ1Hc=",

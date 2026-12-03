@@ -11,6 +11,7 @@ import { loadWorkbench, loadPreset, loadPackagesOnly, reloadText, runLoadedTests
 import { textFileOf } from "./text-file.js";
 import { createListeners } from "./listeners.js";
 import { createToolActs } from "./tool-acts.js";
+import { packageFiles, readPackageFile } from "./package-files.js";
 
 /** @import { ListedDiagnostic, CoreStatus, CoreChange, CoreRun, RunOptions, Selection } from "./types.js" */
 /** @import { Loaded, LoadEnv } from "./load.js" */
@@ -397,6 +398,10 @@ export function createCore(o) {
     get timelineMoves() { return workbench?.editor?.moves ?? 0; },
     /** Whether a history step (an Outcome's `step`) can still be reached by undo or redo, or is in force. @param {number} step */
     hasStep: (step) => workbench?.editor?.has(step) ?? false,
+    /** The packages of what is loaded, each with the files its manifest lists (package-files.js). */
+    packageFiles: () => (workbench ? packageFiles(workbench.loaded) : []),
+    /** One of those files, to read. @param {string} label @param {string} path */
+    readPackageFile: (label, path) => readPackageFile(workbench?.loaded ?? { given: {}, packages: [] }, label, path),
     /** The line a tool asked to have shown, or null. */
     get selection() { return selection; },
     /**

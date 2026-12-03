@@ -30,5 +30,5 @@ export function render(snapshot) {
   for (const g of snapshot.grips) {
     parts.push(`<circle wb-grip="${g.id}" wb-index="${g.index}" wb-at="${g.at[0]} ${g.at[1]}" r="6" fill="#fff" fill-opacity="0.8" stroke="#000"/>`);
   }
-  return `<svg>${parts.join("")}</svg>`;
+  return `<svg style="display:block;background:#14161f">${parts.join("")}</svg>`;
 }

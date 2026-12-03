@@ -14,6 +14,14 @@ export function render(snapshot) {
 }
 ```
 
+## The paper
+
+**A render view is on light paper in both of the host's themes** ([`paper.js`](paper.js), part of the shell's own style): a white background, dark ink (`#1a1a1a`) for text that names no color, and `color-scheme: light`, so a `<select>`, a range input or a button is drawn light too. A view's author writes for a light page and cannot ask which theme is showing; there is no option to turn the paper off. Do not write a view that reads `prefers-color-scheme`: the paper does not change with it.
+
+- **A view with its own ground** paints it and its own ink, everywhere: text that names no color is dark, so on a dark ground give it a light one. A drawing whose box is not its own shape (an `<svg>` with a `viewBox` in a cell of another shape) shows paper around it: put the ground's color on the root too (`<svg style="background:<color>">`).
+- The rule has no specificity (`:where(wb-view)`), so a host's or the view's own style wins. The [workbench page](../page/host/README.md#views) makes a stack with a render view in it one sheet, whose upper layers are clear, so the layers under them show.
+- A [panel](#the-panel-on-the-page), a generated view and a custom element are not on this paper: the first two follow the theme, and a custom element is the author's to color for both.
+
 ## The markup
 
 **Well formed, XML style** ([`markup.js`](markup.js): `parseMarkup(text)` gives `{ ok: true, nodes }` or `{ ok: false, message, line, column }`). Every tag is closed (`<input …/>`, `<br/>`), every attribute has a quoted value (`disabled="disabled"`), and `<` and `&` in text and in attribute values are written `&lt;` and `&amp;`. The references are `&amp; &lt; &gt; &quot; &apos;` and numbers (`&#160;`). Comments are skipped; a DOCTYPE, a processing instruction and CDATA are refused. This is narrower than what a browser's HTML parser forgives, on purpose: a small parser of the kit's own can then read a view in Node, and the shell builds the page from the same tree, so the check and the page never read one markup two ways. The shell makes elements itself (SVG from an `<svg>` down, HTML again inside a `<foreignObject>`), so markup needs no `xmlns`, and it makes each by its name as written: write HTML's names in lower case (`<input>`, never `<INPUT>`, W007).
@@ -173,7 +181,7 @@ A panel view is mounted in the kit's element `<wb-panel>` ([`panel-shell.js`](pa
 
 ## Files
 
-`markup.js` (the parser and printer), `gestures.js` (the attributes, the events' details, the pointer's place in a frame), `drag.js` (the drag), `press.js` (what a click sends), `release.js` (a release outside the view), `check-drag.js` (its check), `input-states.js` (what a bound native input can send, as a browser reads the element), `land.js` (the frame rule), `patch.js` (the update in place), `check.js` and `codes.js` (the render check), `panel-check.js` (the panel check), `judge.js` (what both ask the host), `tag.js` (the two elements' tags, `wb-view`, which is kit/define's `SHELL_TAG`, and `wb-panel`), `panel-gesture.js` (a panel's send as a gesture, for the check and the page), `panel-draw.js`, `panel-patch.js`, `panel-live.js` and `panel-shell.js` (the panel on the page, above), `index.js` (everything above, with no DOM), and `shell.js` and `panel-shell.js` (the elements: only a page imports them, and they hold no logic the others do not test). `fixtures/fake-dom.js` is the stand-in DOM the two patches' tests run on. Tests are in `test/`; the shell itself is checked in a browser, on `examples/render`.
+`markup.js` (the parser and printer), `gestures.js` (the attributes, the events' details, the pointer's place in a frame), `drag.js` (the drag), `press.js` (what a click sends), `release.js` (a release outside the view), `check-drag.js` (its check), `input-states.js` (what a bound native input can send, as a browser reads the element), `land.js` (the frame rule), `paper.js` (the light paper's style), `patch.js` (the update in place), `check.js` and `codes.js` (the render check), `panel-check.js` (the panel check), `judge.js` (what both ask the host), `tag.js` (the two elements' tags, `wb-view`, which is kit/define's `SHELL_TAG`, and `wb-panel`), `panel-gesture.js` (a panel's send as a gesture, for the check and the page), `panel-draw.js`, `panel-patch.js`, `panel-live.js` and `panel-shell.js` (the panel on the page, above), `index.js` (everything above, with no DOM), and `shell.js` and `panel-shell.js` (the elements: only a page imports them, and they hold no logic the others do not test). `fixtures/fake-dom.js` is the stand-in DOM the two patches' tests run on. Tests are in `test/`; the shell itself is checked in a browser, on `examples/render`.
 
 ## Traps
 

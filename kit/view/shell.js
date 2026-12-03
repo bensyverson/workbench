@@ -24,9 +24,11 @@ import { createDragger, targetUnder } from "./drag.js";
 import { createPresses, clickFor } from "./press.js";
 import { releasedOutside, createSliderDrag } from "./release.js";
 import { SHELL_TAG } from "./tag.js";
+import { PAPER_STYLE } from "./paper.js";
 
-/** The shell's own style: a framed view's strokes stay in pixels, and what is marked wb-at reads upright under a mirrored stack. */
+/** The shell's own style: the view's paper, a framed view's strokes stay in pixels, and what is marked wb-at reads upright under a mirrored stack. */
 const STYLE = `
+${PAPER_STYLE}
 ${SHELL_TAG} { display: block; }
 ${SHELL_TAG} svg[wb-layer="frame"] * { vector-effect: non-scaling-stroke; }
 ${SHELL_TAG} .wb-upright { transform: scale(var(--wb-flip-x, 1), var(--wb-flip-y, 1)); }

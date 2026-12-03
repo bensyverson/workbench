@@ -14,7 +14,7 @@ export function render(snapshot) {
     <label style="${row}">Mode <select id="pins-mode" wb-control="mode" value="${esc(state.mode)}"><option value="soft">soft</option><option value="hard">hard</option></select><span/></label>
     <label><input id="pins-on" type="checkbox" wb-control="on"${state.on ? ' checked="checked"' : ""}/> On</label>
     <div><button id="pins-mute" type="button" wb-control="gain" wb-value='{"value": 0}'>Mute</button> <button id="pins-level" type="button" wb-param="tilt" wb-value="0">Level</button></div>
-    <p id="pins-clock" style="margin: 0; color: #99a">T ${snapshot.T.toFixed(2)} s${snapshot.status.paused ? ", paused" : ""}</p>
+    <p id="pins-clock" style="margin: 0; color: #667">T${snapshot.T.toFixed(2)} s${snapshot.status.paused ? ", paused" : ""}</p>
     <p id="pins-echo" style="margin: 0; color: #556">${esc(state.title || "untitled")}: gain ${state.gain.toFixed(2)}, ${state.on ? "on" : "off"}, ${esc(state.mode)}, tilt ${params.tilt ?? 0}</p>
   </form>`;
 }

@@ -24,6 +24,21 @@ export type CoreStatus = "empty" | "loading" | "unbuilt" | "unrunnable" | "runni
 /** What a Core's subscriber is told differs. */
 export type CoreChange = "status" | "diagnostics" | "text" | "frame" | "selection";
 
+/** A file a package lists (package-files.js's FILE_ROLE): `bytes` is 0 for one the load was not given. */
+export interface PackageFile {
+  path: string;
+  role: "dialect" | "grammar" | "runtime" | "ui" | "tool" | "module" | "library" | "other" | "example" | "refusal" | "manifest";
+  bytes: number;
+}
+
+/** A package of what is loaded, by the label it was given under, with the files its manifest lists. */
+export interface PackageFiles { label: string; name: string; files: PackageFile[] }
+
+/** What reading one of those files found: its text, or why there is none to show. */
+export type FileRead =
+  | { state: "text"; bytes: number; text: string }
+  | { state: "binary" | "large" | "missing"; bytes: number; text?: undefined };
+
 /** The line a tool asked to have shown: `line` counted from 1 in `file`. */
 export interface Selection { readonly file: string; readonly line: number }
 

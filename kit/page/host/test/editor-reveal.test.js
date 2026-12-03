@@ -27,7 +27,7 @@ function panel(text = SOURCE) {
   scrolled.length = 0;
   focused.length = 0;
   const box = new FakeNode("div");
-  const core = { opened: 1, loaded: { source: SOURCE, sourceName: "lesson.js" }, text, canUndo: false, canRedo: false, apply: async () => {}, undo: async () => {}, redo: async () => {} };
+  const core = { opened: 1, loaded: { source: SOURCE, sourceName: "lesson.js" }, text, canUndo: false, canRedo: false, apply: async () => {}, undo: async () => {}, redo: async () => {}, packageFiles: () => [] };
   const p = createEditorPanel({ box: () => box, core });
   p.build();
   const find = (tag) => all(box).find((n) => n.tag === tag);

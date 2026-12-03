@@ -22,6 +22,7 @@ createCore({ env, requestFrame, createSession })
 | `.status` | `empty`, `loading`, `unbuilt`, `unrunnable` or `running` |
 | `.opened`, `.loaded`, `.run`, `.frame`, `.text`, `.canUndo`, `.canRedo` | the count of workbenches opened; the load in force; the run; its last frame's snapshot; the text and its history |
 | `.timelineMoves` | how many times the timeline has moved under the writes: a writer that builds before it asks compares it, and drops its own write when it differs |
+| `.packageFiles()`, `.readPackageFile(label, path)` | the source files of what is loaded, below |
 | `.diagnostics()`, `.report(listed)`, `.listed(source, ds)`, `.problem(message)`, `.refused(ds)` | the one list, and what appends to its `host` slot |
 | `.subscribe(listener)` | `listener(change)` with `status`, `diagnostics`, `text`, `frame` or `selection`; returns the unsubscribe |
 
@@ -63,6 +64,10 @@ createCore({ env, requestFrame, createSession })
 | `listeners.js` | the Core's subscribers, one's throw kept from the others and from what is being done |
 
 What they load and refuse is described in [the page's README](../page/host/README.md#loading).
+
+## Package files (`package-files.js`)
+
+The sources of what is loaded, to be read; nothing is fetched or written. `packageFiles(loaded)` is one `{ label, name, files }` for each package the load was given (`Loaded.given`), one that did not load included. `files` are `{ path, role, bytes }`: every path the manifest's `files` lists, and the manifest, in the order of `FILE_ROLE` (`dialect`, `grammar`, `runtime`, `ui`, `tool`, `module` for the manifest's `modules`, `library`, `other`, `example`, `refusal`, `manifest`). A manifest that is not JSON lists every file given. Dotfiles are never listed. `readPackageFile(loaded, label, path)` is `{ state, bytes, text? }`: `text` (`FILE_STATE.TEXT`), `binary` (not UTF-8, or holding a NUL), `large` (over `MAX_SHOWN_BYTES`, 200,000) or `missing` (not listed, or listed and not given). A file is the package's as given: an edit of the Program's text, a preset's example included, changes none.
 
 ## Diagnostics (`diagnostics.js`, types in `types.d.ts`)
 

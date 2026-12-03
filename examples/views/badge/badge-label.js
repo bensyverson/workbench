@@ -14,7 +14,7 @@ customElements.define("badge-label", class extends HTMLElement {
   #draw() {
     const snap = this.#snap;
     if (!snap || !this.isConnected) return;
-    this.style.background = snap.reads.loud ? "rgba(200, 60, 60, 0.6)" : "rgba(40, 90, 140, 0.6)";
+    this.style.background = snap.reads.loud ? "rgba(170, 40, 40, 0.85)" : "rgba(40, 90, 140, 0.85)";
     this.textContent = `${snap.reads.shown} poked · beat ${snap.state.beats}`;
   }
 });

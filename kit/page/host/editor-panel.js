@@ -4,11 +4,13 @@
 // not meet, else kept and said to be under a changed text, and is never overwritten; back on a text it was shown on, it
 // reads as it did there. The panel answers only the workbench it was built for, so an earlier one's write or show never reaches a later one's view.
 // A line to be shown (`reveal`, the Core's selection) is marked in the <pre> behind the textarea, which is not focused:
-// it would take the run's keys.
+// it would take the run's keys. A picker puts any package file the Core lists in the Program's place, read only; the
+// textarea and its draft stay as they are behind it.
 
 import { h, fill } from "./dom.js";
 import { rebaseDraft } from "../../core/editor.js";
 import { codeView } from "./views.js";
+import { createFilePicker } from "./file-picker.js";
 
 /**
  * What the panel needs of a Core (kit/core/core.js).
@@ -21,6 +23,8 @@ import { codeView } from "./views.js";
  * @property {(draft: string) => Promise<unknown>} apply
  * @property {() => Promise<unknown>} undo
  * @property {() => Promise<unknown>} redo
+ * @property {() => import("../../core/types.js").PackageFiles[]} packageFiles
+ * @property {(label: string, path: string) => import("../../core/types.js").FileRead} readPackageFile
  */
 
 /** @param {{ box: () => any, core: EditorCore }} o  `box()` the panel's element */
@@ -35,6 +39,8 @@ export function createEditorPanel(o) {
   let view = null;
   /** The read-only view and the workbench it was built for, when there is no text to edit. @type {{ opened: number, code: any } | null} */
   let read = null;
+  /** The picker of package files, when what is loaded has packages. @type {ReturnType<typeof createFilePicker> | null} */
+  let picker = null;
 
   /**
    * The <pre> under the textarea holds the same text, and gives it its size; the marked line, if any, is a box of its
@@ -59,6 +65,8 @@ export function createEditorPanel(o) {
     const line = selection?.line ?? null;
     /** @type {any} */
     let found = null;
+    // the line is the Program's, so the Program comes to the front to show it
+    if (line !== null && (view ?? read)?.opened === core.opened) picker?.showProgram();
     if (view?.opened === core.opened) found = paint(view.mirror, view.area.value, line);
     else if (read?.opened === core.opened) {
       Array.from(read.code.children).forEach((/** @type {any} */ row, i) => row.classList.toggle("revealed", i + 1 === line));
@@ -90,14 +98,27 @@ export function createEditorPanel(o) {
     e.mark();
   }
 
-  /** The editor for the workbench now open: its text, Apply, Undo and Redo; one with no text to edit shows it read-only. */
+  /**
+   * The editor for the workbench now open: its text, Apply, Undo and Redo, and the picker of package files. One with no
+   * text to edit shows it read-only, and packages alone show their files.
+   */
   function build() {
     const { loaded, opened, text } = core;
     view = null;
     read = null;
+    picker = null;
+    const packages = core.packageFiles();
+    const name = loaded?.sourceName ?? "";
+    /** @param {{ body: any, actions: any[] } | null} program  the Program's element and what acts on it */
+    const place = (program) => {
+      if (!packages.length) { fill(o.box(), program?.actions.length ? h("div", { class: "editor-bar" }, program.actions) : null, program?.body); return; }
+      const label = `${name} (the Program, ${text === null ? "did not build" : "editable"})`;
+      picker = createFilePicker({ packages, read: (pkg, path) => core.readPackageFile(pkg, path), program: program && { ...program, label } });
+      fill(o.box(), picker.bar, program?.body, picker.file);
+    };
     if (text === null) {
-      read = { opened, code: codeView(loaded?.source ?? "", loaded?.sourceName ?? "") };
-      fill(o.box(), read.code);
+      if (!packages.length || loaded?.source) read = { opened, code: codeView(loaded?.source ?? "", name) };
+      place(read && { body: read.code, actions: [] });
       return;
     }
     const area = h("textarea", { class: "editor-text", spellcheck: "false", "aria-label": "the Program's text", oninput: () => { view?.drafts.clear(); paint(mirror, area.value); mark(); } });
@@ -112,11 +133,13 @@ export function createEditorPanel(o) {
       redo: h("button", { class: "btn sm", onclick: () => after(core.redo()) }, "Redo"),
     };
     const mark = () => {
-      note.textContent = area.value === core.text ? "" : view?.under ? "edited, and the text changed under this draft (a write-back, or a move along the timeline): Apply builds the draft as it is, over that change" : "edited: Apply builds it";
+      const edited = area.value !== core.text;
+      note.textContent = !edited ? "" : view?.under ? "edited, and the text changed under this draft (a write-back, or a move along the timeline): Apply builds the draft as it is, over that change" : "edited: Apply builds it";
+      picker?.drafted(edited);
       buttons.undo.disabled = !core.canUndo; buttons.redo.disabled = !core.canRedo;
     };
     view = { opened, area, mirror, mark, shown: text, under: false, drafts: new Map() };
-    fill(o.box(), h("div", { class: "editor-bar" }, buttons.apply, buttons.undo, buttons.redo, note), h("div", { class: "editor" }, mirror, area));
+    place({ body: h("div", { class: "editor" }, mirror, area), actions: [buttons.apply, buttons.undo, buttons.redo, note] });
     show(true);
   }
 

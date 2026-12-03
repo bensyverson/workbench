@@ -81,7 +81,15 @@ th, td { text-align: left; border-bottom: 1px solid var(--hair); padding: 1px 6p
 .bezel { position: relative; }
 .lock { position: absolute; inset: 0; margin: auto; width: max-content; height: max-content; }
 /* the editor stage: a textarea over a <pre>, which a later lexer can color */
-.editor-bar { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+.editor-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; }
+.editor-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.file-pick { max-width: 100%; background: var(--bg); border: 1px solid var(--hair); padding: 2px 4px; font-size: 10.5px; }
+/* a package file in the Program's place: read only, so it is on the gray of what is not typed in */
+.pkgfile { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.pkgfile > .code { flex: 1; min-height: 0; overflow: auto; background: var(--fill); border: 1px solid var(--hair); }
+.pkgfile > p { margin: 6px; }
+.file-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 4px; }
+.file-head .tag { margin-left: 0; }
 .editor { display: grid; grid-template-columns: minmax(max-content, 1fr); align-content: start; flex: 1; min-height: 0; background: var(--code-bg); border: 1px solid var(--hair); overflow: auto; }
 /* one grid cell: the textarea is as large as the whole text under it, however far the box scrolls */
 .editor-pre, .editor-text { grid-area: 1 / 1; font: 400 11px/1.4 var(--code); padding: 6px; margin: 0; white-space: pre; tab-size: 2; }
@@ -127,6 +135,14 @@ th, td { text-align: left; border-bottom: 1px solid var(--hair); padding: 1px 6p
 .view-stack { position: relative; width: 100%; overflow: hidden; }
 .view-layer { position: absolute; left: 0; top: 0; }
 .view-layer.bottom { inset: 0; }
+/* A package's render view is on light paper in both themes (kit/view's paper.js). The page's color names are the light
+   ones inside it, so a rule here that reaches into a view (an h4, a table's hairline) reads on that paper. A stack with
+   a render view in it is one sheet, which its layers leave clear. An unframed view scrolls what overflows it, so the
+   paper is under all of it. */
+wb-view, .view-stack:has(wb-view) { --bg: #fff; --fill: #f6f6f6; --ink: #1a1a1a; --ink-2: #737373; --accent: #e2001a; --hair: #d6d6d6; --code-bg: #fbfbfb; }
+.view-stack:has(wb-view) { color-scheme: light; background: #fff; color: #1a1a1a; }
+.view-layer wb-view { background: transparent; }
+.view-fit > .view-slot:not(.framed):not(.generated) > wb-view { overflow: auto; }
 /* What a stacked view takes of the pointer (the composed record's `hits`, on its layer; issue TarsN5): "marked" lets it
    through but at the view's marked elements (a Grip, a drag, a Control, a native control or link), "all" takes every hit in the
    view's box, "none" takes none, whatever the view's own styles say. `pointer-events` is inherited, a shadow root's
@@ -187,8 +203,7 @@ body.dock-resizing-y { cursor: row-resize; user-select: none; }
 .dock-tab.on .dock-lbl { font-weight: 700; }
 .dock-count { font-size: 9.5px; border: 1px solid var(--hair); padding: 0 4px; color: var(--ink-2); font-weight: 400; }
 .dock-count.bad { border-color: var(--accent); color: var(--accent); }
-.dock-x { background: none; border: 0; width: 22px; padding: 0 6px 0 2px; color: var(--ink-2); font-size: 14px; line-height: 1; opacity: .5; }
-.dock-tab:hover .dock-x, .dock-x:focus-visible { opacity: 1; }
+.dock-x { background: none; border: 0; width: 22px; padding: 0 6px 0 2px; color: var(--ink-2); font-size: 14px; line-height: 1; }
 .dock-x:hover { color: var(--accent); }
 .dock-views-wrap { position: relative; margin-left: auto; flex: none; display: flex; }
 .dock-views { display: flex; align-items: center; gap: 6px; padding: 0 10px; background: var(--fill); border: 0; border-left: 1px solid var(--hair); color: var(--ink); font-size: 10.5px; font-weight: 700; white-space: nowrap; }
@@ -227,9 +242,10 @@ body.dock-dragging { cursor: grabbing; user-select: none; }
 .dock.flat .dock-flat-head { display: flex; align-items: center; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); padding: 0 4px 0 14px; height: 30px; font-size: 10.5px; font-weight: 700; }
 .dock.flat .dock-title { flex: 1; }
 .dock.flat .dock-flat-foot { display: flex; justify-content: flex-end; border-top: 1px solid var(--hair); height: 30px; }
-.dock.flat .dock-x { opacity: 1; }
 .dock.flat .dock-menu { top: auto; bottom: 100%; }
 .dock.flat .viewcol { flex: none; height: 70vh; }
 .dock.flat .dockview.fill { height: auto; }
-.dock.flat .codebox, .dock.flat .editor { flex: none; overflow: visible; }
+.dock.flat .codebox { flex: none; overflow: visible; }
+/* each as tall as its text; long lines scroll in their own box, so they do not widen the page */
+.dock.flat .editor, .dock.flat .pkgfile, .dock.flat .pkgfile > .code { flex: none; min-width: 0; max-width: 100%; }
 .dock.flat .ask-log { flex: none; max-height: 40vh; overflow: auto; }
