@@ -141,7 +141,7 @@ function keyFixes(pair, auto) {
   const fixes = [];
   const name = declaredName(an, a);
   if (name === declaredName(bn, b) && canonical(a.decl) === canonical(b.decl) && !isScoped(a.decl)) {
-    fixes.push(`share them: ${pair.flatMap(([, c]) => c.parts).map((p) => `.wire(page.out.${name}, ${p.part}.in.${p.input})`).join("")}`);
+    fixes.push(`share them, with these in place of any .hide or wire already on those inputs: ${pair.flatMap(([, c]) => c.parts).map((p) => `.wire(page.out.${name}, ${p.part}.in.${p.input})`).join("")}`);
   }
   fixes.push(`hide one: ${loose.map(([, c]) => `.hide(${into(c)})`).join(" or ")}`);
   fixes.push(`or write ${loose.length === 1 ? "its" : "each one's"} own wire, ${loose.map(([n, c]) => `.wire(page.out[${JSON.stringify(n)}], ${into(c)})`).join("")}, which accepts that the part handed to .part first takes the key (S121)`);

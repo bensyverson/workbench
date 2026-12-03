@@ -339,4 +339,45 @@ test("S120 is retired, and the new codes are listed", () => {
   for (const c of ["S129", "S130"]) assert.ok(Object.hasOwn(WORKBENCH_CODES, c), c);
 });
 
+// ---- fix text a person can follow ----
+
+test("S129's share fix says its wires take the place of any already into those inputs", () => {
+  const G = pane(), a = P(G, "a"), b = P(G, "b"), c = P(G, "c");
+  // a and b already share; the fix lists their wires again, which added beside the first would be S112
+  const [d] = errors(check(bench(a, b, c).wire(page.out.wrap, a.in.wrap).wire(page.out.wrap, b.in.wrap)));
+  assert.match(d.tip, /share them, with these in place of any \.hide or wire already on those inputs: \.wire/);
+});
+
+test("S111 offers no sharing of a Control that is always its part's own", () => {
+  const keyed = { zoom: { kind: "number", min: 0, max: 1, value: 0, each: () => [{ key: "x" }] } };
+  const a = tiny("keyed", { state: { got: list("f64", 100) }, inputs: false, ports: { in: { zoom: { seam: "Event<{ key: str, value: f64 }>" } } } }, { clock: () => ({ demand: true }), init: () => ({ got: [] }), events: { in: { zoom: 8 } }, step: (s) => s }).grammar;
+  defineUI(a, { controls: keyed });
+  const c = tiny("sink", { state: { got: list("f64", 100) }, inputs: false, ports: { in: { zoom: { seam: "Event<{ key: str, value: f64 }>" } } } }, { clock: () => ({ demand: true }), init: () => ({ got: [] }), events: { in: { zoom: 8 } }, step: (s) => s }).grammar;
+  const w = (x, y) => bench(x, y).wire(page.out.zoom, y.in.zoom);
+  const [d] = of(check(w(a("a"), c("c"))), "S111");
+  assert.match(d.tip, /page\.out\["a\.zoom"\]/);
+  assert.doesNotMatch(d.tip, /share/);
+});
+
+test("S111 for a hidden or fed input says sharing takes the place of what holds it", () => {
+  const a = pane("pane", { controls: plain() })("a"), c = printer()("c");
+  const [d] = of(check(bench(a, c).hide(a.in.zoom).wire(page.out.zoom, c.in.line)), "S111");
+  assert.match(d.tip, /share one: also write \.wire\(page\.out\.zoom, a\.in\.zoom\), in place of any \.hide or wire already on that input/);
+});
+
+// ---- filed findings (review of ece628c6) ----
+
+test("a shared page Control wired into another input of a part keeps feeding it, though the part declares the name", { skip: "to file (wirereview, ece628c6): b.in.other silently moves from the shared Control to b's own automatic one" }, () => {
+  const G = pane("pane", { controls: plain() }), a = G("a"), b = G("b");
+  const r = built(bench(a, b).wire(page.out.text, a.in.text).wire(page.out.text, b.in.other));
+  const from = (to) => r.wires.find((w) => w.to === to)?.from;
+  assert.equal(from("b.in.other"), from("a.in.text"));
+});
+
+test("a view cannot play a Control that reaches another part only, its own input being hidden", { skip: "to file (wirereview, ece628c6): kit/workbench/README.md says N013; viewControls gives the view `<part>.<control>`" }, () => {
+  const G = pane("pane", { controls: plain() }), a = G("a"), b = G("b");
+  const r = built(bench(a, b).hide(a.in.zoom).wire(page.out["a.zoom"], b.in.zoom));
+  assert.equal(r.viewControls["a.view.sheet"].zoom, null);
+});
+
 after(spokenInItsOwnWords);

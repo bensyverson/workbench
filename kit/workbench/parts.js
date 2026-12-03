@@ -11,7 +11,7 @@ import { didYouMean } from "../define/codes.js";
 import { GENERATED_VIEWS } from "../define/ui/layout.js";
 import { parseSeam } from "../seam/index.js";
 import { inputName, portName } from "./members.js";
-import { PAGE, pageControlFor, scopedName, scopedOf, pagePorts } from "./page.js";
+import { PAGE, isScoped, pageControlFor, scopedName, scopedOf, pagePorts } from "./page.js";
 import { atPart } from "./report.js";
 import { isWorkbench } from "./composed.js";
 
@@ -184,11 +184,13 @@ export function createEnds(parts, controls, ctx, report) {
     }
     const scoped = scopedOf(controls, control);
     // a part whose input is hidden or fed by a part has no Control until a wire takes one by its own name
-    const declarers = [...parts.values()].filter((p) => p.ui?.controls?.[control] && !p.ui.controls[control].local).map((p) => scopedName(p.name, control));
-    const own = scoped.length ? scoped : declarers;
+    const declaring = [...parts.values()].filter((p) => p.ui?.controls?.[control] && !p.ui.controls[control].local);
+    const own = scoped.length ? scoped : declaring.map((p) => scopedName(p.name, control));
     if (own.length) {
       const why = scoped.length ? `${scoped.map((s) => `'${s}'`).join(" and ")} ${scoped.length === 1 ? "is" : "are"} each one part's own (a Control no wire shares, or its own copy of a shared one)` : "every input a Control of that name plays is hidden or fed by a part";
-      report.error(at, "S111", `${call}: the page has no Control '${control}' for this wire: ${why}, and page.out.${control} names one only in a wire into a part that declares it, or once a part shares it`, `wire a part's own by its page name: ${own.map((s) => `page.out[${JSON.stringify(s)}]`).join(" or ")}; or share one, by also wiring page.out.${control} into a declaring part's in.${control}`);
+      const sharer = declaring.find((p) => !isScoped(p.ui.controls[control].decl));
+      const share = sharer ? `; or share one: also write .wire(page.out.${control}, ${sharer.name}.in.${sharer.ui.controls[control].input}), in place of any .hide or wire already on that input` : "";
+      report.error(at, "S111", `${call}: the page has no Control '${control}' for this wire: ${why}, and page.out.${control} names one only in a wire into a part that declares it, or once a part shares it`, `wire a part's own by its page name: ${own.map((s) => `page.out[${JSON.stringify(s)}]`).join(" or ")}${share}`);
       return null;
     }
     if (saidOfPart(control, at, call)) return null;
