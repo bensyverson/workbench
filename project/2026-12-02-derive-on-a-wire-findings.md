@@ -59,3 +59,20 @@
 |---|---|---|
 | Recommend against building derive and readout | build them as a first step toward a computed node | if adapting records between strangers turns out common in real requests |
 | Probe a stock package before a kit mechanism | draft the computed node now | if the probe's limits are already obvious to Ben |
+
+## The stock-package probe (option e), same day
+
+A Sonnet builder wrote [a glue package](../examples/gallery/glue/) with today's kit and nothing changed under `kit/`: the workbench file's own lambdas hold remembered numbers, fed numbers and one computed number. It slows the survey rover after a rich sample (the rover unchanged) and subtracts two lenses' focal lengths. Reproduce in `examples/gallery/glue/survey` and `.../compare` with `node scripts/wb/wb.js check workbench.js`; the builder's run was `node scripts/wb/wb.js run workbench.js --for 6 --input '1/10:page.out.drive={"up":false,"down":false,"left":false,"right":true}' --tap ground.out.taken --tap pace.out.result --state=scout --at 6` (on moved sample positions). No blind agent has used it, and no browser has shown it.
+
+**So option e works, and the computed node (d) is not needed yet. The limit is types:** one untagged `f64` per output.
+
+| Limit | Smallest kit change (each is refused today, so legal programs keep their meaning) |
+|---|---|
+| One result per part | value output families (D024) |
+| No bool, str, point or quantity | a port's seam, and the frames, as functions of the built record (D025, D030) |
+| A rule over value inputs cannot be tested alone | tests and `--input` set an unwired value input |
+| A param wire overwrites the person's slider (N6) | a package offers a factor input, or a new wire mode |
+
+Strings (T4's texts and log) were not tried and cannot be carried.
+
+**Next:** blind legs on this package (T2 and T3, Sonnet and Haiku) before building either kit change. **For Ben:** whether the kit ships a stock glue package, and under what name.
