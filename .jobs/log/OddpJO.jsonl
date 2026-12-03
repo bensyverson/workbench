@@ -4694,3 +4694,5 @@
 {"v":1,"rep":"OddpJO","seq":4694,"ts":1796331370030,"actor":"claude","type":"found_in_set","task":"KsACYS","data":{"task_id":"KsACYS","source_id":"pfhLiH"}}
 {"v":1,"rep":"OddpJO","seq":4695,"ts":1796331917340,"actor":"autofix","type":"released","task":"P60RfW","data":{"was_claimed_by":"autofix","was_expires_at":1796338432}}
 {"v":1,"rep":"OddpJO","seq":4696,"ts":1796331917422,"actor":"autofix","type":"released","task":"aWBbvP","data":{"was_claimed_by":"autofix","was_expires_at":1796338432}}
+{"v":1,"rep":"OddpJO","seq":4697,"ts":1796332001620,"actor":"claude","type":"done","task":"P60RfW","data":{"note":"Fixed in the session 37 commit after the auto-wiring review; rulings in project/2026-12-03-auto-wiring-draft.md.","cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":4698,"ts":1796332001650,"actor":"claude","type":"done","task":"aWBbvP","data":{"note":"Fixed in the session 37 commit after the auto-wiring review; rulings in project/2026-12-03-auto-wiring-draft.md.","cascade":false,"was_status":"available"}}
