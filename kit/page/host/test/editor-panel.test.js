@@ -144,6 +144,26 @@ test("a draft that a moment's text meets is kept with a note, and the note goes 
   assert.doesNotMatch(t.note().textContent, /changed under/);
 });
 
+// A write waiting for its build when the timeline moves keeps nothing (`stale`), so the textarea has nothing of it to
+// show in the draft's place: the draft is the person's only copy.
+for (const [label, ask] of [["Apply", "apply"], ["Undo", "undo"], ["Redo", "redo"]]) {
+  test(`a draft survives a write by ${label} that kept nothing because the timeline moved while it was waiting`, async () => {
+    const t = panel();
+    t.open("a = 1;\nb = 2;\n");
+    const area = t.area();
+    area.value = "a = 1;\nb = 7;\n";
+    area.oninput();
+    let end;
+    t.core[ask] = () => new Promise((r) => { end = r; });
+    t.button(label).onclick();
+    t.written("a = 1;\nb = 5;\n");
+    end({ ok: false, stale: true, diagnostics: [] });
+    await tick();
+    assert.equal(area.value, "a = 1;\nb = 7;\n", "never overwritten");
+    assert.match(t.note().textContent, /changed under/);
+  });
+}
+
 test("a draft that a move makes equal to the text shown is still the person's draft when the timeline moves on", () => {
   const t = panel();
   t.open("a = 1;\n\nb = 2;\n");
