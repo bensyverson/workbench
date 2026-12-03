@@ -155,13 +155,10 @@ test("S405: a panel cannot be stacked, and the fix says where it goes instead", 
   assert.match(d.fix, /beside the stack/);
 });
 
-test("W009 for a Control no wire carries to the part names the input, in a panel and in a render view", async () => {
+test("no W009 for a Control the workbench file took away, in a panel or a render view; one the part never declared is still said", async () => {
+  const hide = (t) => t.replace(".wire(board.out.gain, plate.in.n)", ".wire(board.out.gain, plate.in.n).hide(board.in.mode)");
   const button = panel('ui.button("hard", { send: { control: "mode", value: { value: "hard" } } })');
-  const { loaded } = await board(button, (t) => t.replace(".wire(board.out.gain, plate.in.n)", ".wire(board.out.gain, plate.in.n).hide(board.in.mode)"));
-  const refused = loaded.diagnostics.filter((d) => d.code === "W009");
-  assert.deepEqual(refused.map((d) => d.message.split(/[ :]/)[0]).sort(), ["board.view.list's", "board.view.panel"]);
-  for (const d of refused) {
-    assert.match(d.message, /N013 no wire carries it to board from the page \(<board>\.in\.mode is hidden, or fed by another wire\)/);
-    assert.match(d.fix, /\.hide\(<board>\.in\.mode\)/);
-  }
+  assert.deepEqual(found((await board(button, hide)).loaded), []);
+  const stranger = panel('ui.button("hard", { send: { control: "plate.mode", value: { value: "hard" } } })');
+  assert.match(found((await board(stranger, hide)).loaded).join("\n"), /^W005 board\.view\.list.*'plate\.mode' names no Control/);
 });

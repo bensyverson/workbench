@@ -120,9 +120,10 @@ A part's runtime says when it steps (`clock(record)`, [API.md](../API.md), "A ru
 | take a Control away | `.hide(<part>.in.<control>)` | no Control and no wire, and its keys are free |
 
 - **A hidden input reads what its Dialect gives an unwired one** (an Event input: no records), which need not be the Control's `value`. Hiding an input a page wire feeds, one no Control plays, or one input twice is S102. A Control with `to` has no input, so it can be neither hidden nor shared.
-- **A view cannot play a hidden input**, nor one fed by a part's output or by another part's Control: its drag or button for it is refused (N013), as for any Control that no wire carries to the part. So feeding `<part1>`'s Control into `<part2>` leaves `<part2>`'s own drag for that input dead, and an id its record carries counts in `<part1>`.
+- **A view's send to a Control the file took away is dropped**: its input is hidden, or fed by a part's output or another part's Control. The drag or button does nothing, with no error, and `wb check` says nothing of it (no W009), since the file's author cannot edit the package's view. So feeding `<part1>`'s Control into `<part2>` leaves `<part2>`'s own drag for that input dead, and an id its record carries counts in `<part1>`. A view that names a Control its package does not declare, or another part's by page name, is still refused (N013).
+- **Hiding a part's own input does not remove a Control another wire still takes.** With `.hide(<part1>.in.<control>)` and `page.out["<part1>.<control>"]` wired into `<part2>`, `<part1>.<control>` stays on the page, and `<part1>`'s view still plays it.
 - **A keyed Control (`each`), one with `to` and a `record` Control are always their part's own**: none of them is shared. A `record` Control's seam names its part's frames, so a wire from it to its own part converts nothing, and one to another part converts from the owner's frames.
-- **`page.out.<control>` names the shared Control, or the part's own in a wire into a part that has its own.** In a wire into a part that declares no `<control>`, with no part sharing the name, it is S111, which lists each part's `page.out["<part>.<control>"]`.
+- **`page.out.<control>` names the shared Control, or the part's own in a wire into a part that has its own** (keyed, with `to`, a `record` Control, one some wire names as `page.out["<part>.<control>"]`, or the automatic one in a wire into its own input). Into **another** input of a part whose own is only automatic, it is the shared Control, and the part's own input keeps its automatic one; the part then counts as sharing the name (S119). In a wire into a part that declares no `<control>`, with no part sharing the name, it is S111, which lists each part's `page.out["<part>.<control>"]`.
 - **Two parts of one package** each get their own Controls, keys included, so a package with keys, used twice, is S129 until the file says what the keys do.
 
 ### Keys
@@ -133,11 +134,13 @@ A key two Controls of different parts claim is **S129, an error, when either is 
 2. hide one: `.hide(<part2>.in.<control>)`
 3. write each one's own wire, `.wire(page.out["<part>.<control>"], <part>.in.<control>)`: the part handed to `.part` first takes the key (S121, a warning)
 
+One part clashes with itself the same way when `page.out.<control>` goes into another of its inputs: the shared Control and its own claim the same keys. The answers are the first two (writing its own wire would turn the other wire into its own).
+
 Where every Control that claims a key is taken by a written wire, or both are one part's own (its package's choice), it is S121 alone: the one declared first takes it, and the order of the `.part` calls is the order of declaring; a shared Control is declared by the first part that shares it. A gamepad or MIDI binding plays every Control that declares it. The file cannot change a key: that takes a package that declares another code, or a host's key map. A Control nothing takes holds no key.
 
 ### A wire the file need not write
 
-A wire that says only what happens without it is **S130, a warning: delete it**. That is a wire with no option from a part's own Control into its own input, or from a shared name that reaches that one input and nothing else (deleting that one renames the Control from `page.out.<control>` to `page.out.<part>.<control>`, so change what sends to it by name). A wire that answers a key clash (3 above) is not one.
+A wire that says only what happens without it is **S130, a warning: delete it**. That is a wire with no option from a part's own Control into its own input, or from a shared name that reaches that one input and nothing else (deleting that one renames the Control from `page.out.<control>` to `page.out.<part>.<control>`, so change what sends to it by name). A wire that answers a key clash (3 above) is not one, nor is the one wire that writes `page.out["<part>.<control>"]` while a `page.out.<control>` into another input of that part means that Control because of it.
 
 A name no part's UI declares is refused (S111), with the Controls there are.
 

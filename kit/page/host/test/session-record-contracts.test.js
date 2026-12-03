@@ -84,21 +84,26 @@ test("element events: a view's Control is looked up in its reach, by the name it
   assert.deepEqual(logged, [["depth", { value: 1 }], ["a.cutoff", { value: 2 }]]);
 });
 
-test("element events: N013 says which of the three it is: not declared, declared and carried by no wire, or a part with no view", () => {
+test("element events: N013 is for a name not declared, or a part with no view", () => {
   const { e, logged } = events({ "a.view.face": { depth: "depth", tag: null } });
   const undeclared = e.handle("wb-control", { control: "volume", value: { value: 1 } }, "a");
   assert.deepEqual(undeclared.map((d) => d.code), ["N013"]);
   assert.match(undeclared[0].message, /does not declare/);
   assert.match(undeclared[0].message, /depth, tag/);
-  const unwired = e.handle("wb-control", { control: "tag", value: { value: "x" } }, "a");
-  assert.deepEqual(unwired.map((d) => d.code), ["N013"]);
-  assert.match(unwired[0].message, /no wire carries/);
-  assert.match(unwired[0].fix, /\.hide\(<a>\.in\.tag\)/);
   const noView = e.handle("wb-control", { control: "depth", value: { value: 1 } }, "z");
   assert.deepEqual(noView.map((d) => d.code), ["N013"]);
   assert.match(noView[0].message, /part z/);
   assert.match(noView[0].message, /none/);
-  for (const control of ["__proto__", "constructor", "toString", 5, null, undefined]) assert.deepEqual(e.handle("wb-control", { control, value: {} }, "a").map((d) => d.code), ["N013"], String(control));
+  for (const control of ["__proto__", "constructor", "toString", "b.depth", 5, null, undefined]) assert.deepEqual(e.handle("wb-control", { control, value: {} }, "a").map((d) => d.code), ["N013"], String(control));
+  assert.deepEqual(logged, []);
+});
+
+test("element events: a send to a Control the part declares and the workbench file took away is dropped: no refusal, nothing logged, whatever it carries", () => {
+  const { e, logged } = events({ "a.view.face": { tag: null } });
+  for (const detail of [{ control: "tag", value: { value: "x" } }, { control: "tag", value: 7 }, { control: "tag", value: { value: "x" }, phase: "preview" }]) {
+    assert.deepEqual(e.handle("wb-control", detail, "a"), [], JSON.stringify(detail));
+    assert.deepEqual(e.judge("wb-control", detail, "a"), [], JSON.stringify(detail));
+  }
   assert.deepEqual(logged, []);
 });
 

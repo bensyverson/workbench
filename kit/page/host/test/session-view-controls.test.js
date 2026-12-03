@@ -35,17 +35,14 @@ async function session(packages, glueText) {
 const duo = async (wires) => session({ voice: await voicePackage() }, duoGlue(wires));
 const state = (b, part) => b.session.page.run.state(part);
 
-test("two voices, the shared depth wired to a only: a's face sends it, and b's is refused with N013 naming b and what b's UI declares", async () => {
+test("two voices, the shared depth wired to a only and hidden on b: a's face sends it, and b's send is dropped, quietly", async () => {
   const b = await duo();
   assert.deepEqual(b.session.viewEvent("a", "wb-control", { control: "depth", value: { value: 3 } }), [], "a shared Control that is wired to the view's part");
-  const no = b.session.viewEvent("b", "wb-control", { control: "depth", value: { value: 7 } });
-  assert.deepEqual(no.map((d) => d.code), ["N013"]);
-  assert.match(no[0].message, /part b/);
-  assert.match(no[0].message, /no wire carries/);
-  assert.match(no[0].message, /cutoff, depth, tag|depth, tag, cutoff/, "what b's UI does declare");
+  assert.deepEqual(b.session.viewEvent("b", "wb-control", { control: "depth", value: { value: 7 } }), [], "the file took b's away");
   b.run();
   assert.deepEqual([state(b, "a").depth, state(b, "a").sent, state(b, "b").sent], [3, 1, 0], "b's knob did not play a's voice");
   assert.equal(b.log("control").length, 1);
+  assert.deepEqual(b.staged, []);
 });
 
 test("two voices, the shared depth wired to both: either face sends it, and it is one Control, shared by name", async () => {
@@ -86,11 +83,21 @@ test("a view's wb-control for a Control nobody declares, or a name that is no st
   assert.equal(b.log("control").length, 0);
 });
 
-test("a Control its part declares and no wire takes at all, its input hidden, is refused from the view too (it is not the page's)", async () => {
+test("a Control its part declares and no wire takes at all, its input hidden, is dropped from the view too: nothing is logged", async () => {
   const b = await duo();
-  const no = b.session.viewEvent("a", "wb-control", { control: "tag", value: { value: "ok" } });
-  assert.deepEqual(no.map((d) => d.code), ["N013"]);
-  assert.match(no[0].message, /no wire carries/);
+  assert.deepEqual(b.session.viewEvent("a", "wb-control", { control: "tag", value: { value: "ok" } }), []);
+  b.run();
+  assert.deepEqual([state(b, "a").tag, b.log("control").length], ["", 0]);
+});
+
+test("a Control whose input another part's Control feeds is dropped from that part's view, and still sent by the owner's", async () => {
+  const b = await duo(['.wire(page.out["b.depth"], a.in.depth)', '.wire(page.out["a.tag"], b.in.tag)']);
+  assert.deepEqual(b.session.viewEvent("a", "wb-control", { control: "depth", value: { value: 3 } }), []);
+  assert.deepEqual(b.session.viewEvent("b", "wb-control", { control: "tag", value: { value: "no" } }), []);
+  assert.equal(b.log("control").length, 0);
+  assert.deepEqual(b.session.viewEvent("a", "wb-control", { control: "tag", value: { value: "ok" } }), []);
+  b.run();
+  assert.deepEqual([state(b, "a").tag, state(b, "b").tag], ["ok", "ok"]);
 });
 
 test("unchanged: the generated controls view reaches a shared Control by its name, whichever part is wired", async () => {
@@ -103,7 +110,7 @@ test("unchanged: the generated controls view reaches a shared Control by its nam
   assert.throws(() => b.session.control("volume", { value: 1 }), /volume/);
 });
 
-test("the probe's case (P4): two parts of one package, poke wired to a only; b's view cannot poke a", async () => {
+test("the probe's case (P4): two parts of one package, poke wired to a and hidden on b; b's view cannot poke a", async () => {
   const glue = `import { workbench, page } from "kit/workbench";
 import { dots } from "dots";
 export default () => {
@@ -114,10 +121,25 @@ export default () => {
     .show({ dir: "row", items: [{ share: 1, cell: a.view.field }, { share: 1, cell: b.view.field }] });
 };`;
   const b = await session({ dots: readPackageDir(dir("dots")) }, glue);
-  assert.deepEqual(b.session.viewEvent("b", "wb-control", { control: "poke", value: { value: 1 } }).map((d) => d.code), ["N013"]);
+  assert.deepEqual(b.session.viewEvent("b", "wb-control", { control: "poke", value: { value: 1 } }), []);
   assert.deepEqual(b.session.viewEvent("a", "wb-control", { control: "poke", value: { value: 1 } }), []);
   b.run();
   assert.deepEqual([state(b, "a").poked, state(b, "b").poked], [1, 0]);
+});
+
+test("three of the sequencer studio's boxes with pop and clear hidden on each: the load check says nothing of their views", async () => {
+  const studio = (p) => fileURLToPath(new URL(`../../../../examples/gallery/sequencer-studio/${p}`, import.meta.url));
+  const names = ["bells", "drums", "extra"];
+  const glue = `import { workbench, page } from "kit/workbench";
+import { bounce } from "bounce";
+export default () => {
+  ${names.map((n) => `const ${n} = bounce("${n}").param("gravity", { value: 90, min: 0, max: 250 }).param("bounce", { value: 1, min: 0.6, max: 1 }).ball("one", { kind: "circle", at: [20, 20], vel: [22, 0], size: 4, pitch: 72 });`).join("\n  ")}
+  return workbench("three")${names.map((n) => `.part(${n})`).join("")}
+    ${names.map((n) => `.wire(page.out.kick, ${n}.in.kick).hide(${n}.in.pop).hide(${n}.in.clear)`).join("\n    ")}
+    .show({ dir: "row", items: [${names.map((n) => `{ share: 1, cell: ${n}.view.box }, { share: 1, cell: ${n}.view.deck }`).join(", ")}] });
+};`;
+  const b = await session({ bounce: readPackageDir(studio("bounce")) }, glue);
+  assert.deepEqual(b.loaded.diagnostics.filter((d) => /^[WS]\d/.test(d.code)).map((d) => `${d.code} ${d.message}`), []);
 });
 
 test("the views fixture: a view of a part whose UI declares no Controls is refused, naming that it declares none", async () => {

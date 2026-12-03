@@ -9,9 +9,11 @@
 // previews are built at most once a frame, the latest of each target. The session's seams come in as functions; no DOM.
 //
 // A wb-control (the view contract, project/2026-11-29-view-contract-draft.md; issue 0LzVlH) reaches only its own
-// part's Controls: the name must be one its part's UI declares, and a shared one (not keyed, no `to`) must have a wire
-// that carries it to that part. Which those are is the composed record's to say (`viewControls`, computed once by
-// kit/workbench's view-controls.js), and this module looks the name up there (`reach`) and derives the answer from no wire and no UI. After the lookup it still requires the page to have the Control (`controls()`, built from the composed wires and the host's UI): a second gate, never a looser one.
+// part's Controls: the name must be one its part's UI declares (N013 otherwise), and one the workbench file took away
+// from the part (no wire carries it there) is dropped. Which those are is the composed record's to say
+// (`viewControls`, computed once by kit/workbench's view-controls.js), and this module looks the name up there
+// (`reach`) and derives the answer from no wire and no UI. After the lookup it still requires the page to have the
+// Control (`controls()`, built from the composed wires and the host's UI): a second gate, never a looser one.
 //
 // `judge` answers what `handle` would refuse, with no effect (issue wBZMvp): the render check asks it for every event
 // a view's markup can send. The two are built from the same pieces, in the same order (`controlEvent`, `thrown`,
@@ -171,37 +173,36 @@ export function createElementEvents(s) {
   }
 
   /**
-   * The page Control a view of `part` names with `name`, or why it reaches none (N013): looked up in the view's reach,
-   * the composed record's `viewControls` (each name its part's UI declares, with the page Control it plays, or null
-   * when no wire carries it). `view` is the view's name when the sender gave it; every view of a part has one reach.
-   * @param {string} part @param {unknown} name @param {string} [view] @returns {{ control: string } | { refusal: Refusal }}
+   * The page Control a view of `part` names with `name`, or what the event ends in instead: looked up in the view's
+   * reach, the composed record's `viewControls` (each name its part's UI declares, with the page Control it plays, or
+   * null when the workbench file took it away: its input hidden, or fed by another wire). A null one drops the event
+   * with nothing to say: that is the file's choice, and its author cannot edit the package's view. A name the view
+   * cannot have is refused (N013). `view` is the view's name when the sender gave it; every view of a part has one reach.
+   * @param {string} part @param {unknown} name @param {string} [view] @returns {{ control: string } | { refusals: Refusal[] }}
    */
   function viewControl(part, name, view) {
     const reach = s.reach(part, view);
     const sent = `a view of part ${part} sent a wb-control`;
     if (reach === null) {
       const lacks = view === undefined ? `the composed record lists no view of part ${part}` : `the composed record lists no view ${part}.view.${view}`;
-      return { refusal: no("N013", `${sent} naming the Control ${JSON.stringify(name)}, and ${lacks}, so it reaches none of the page's Controls`) };
+      return { refusals: [no("N013", `${sent} naming the Control ${JSON.stringify(name)}, and ${lacks}, so it reaches none of the page's Controls`)] };
     }
-    const has = `part ${part}'s UI declares ${Object.keys(reach).join(", ") || "none"}`;
     if (typeof name !== "string" || !Object.hasOwn(reach, name)) {
-      return { refusal: no("N013", `${sent} naming the Control ${JSON.stringify(name)}, which its part's UI does not declare: ${has} (a view reaches only its own part's Controls, each by the name the UI declares it with)`) };
+      return { refusals: [no("N013", `${sent} naming the Control ${JSON.stringify(name)}, which its part's UI does not declare: part ${part}'s UI declares ${Object.keys(reach).join(", ") || "none"} (a view reaches only its own part's Controls, each by the name the UI declares it with)`)] };
     }
     const control = reach[name];
-    if (typeof control === "string") return { control };
-    const input = `<${part}>.in.${name}`;
-    return { refusal: no("N013", `no wire carries it to ${part} from the page (${input} is hidden, or fed by another wire): ${sent} for the Control ${name}, which its part's UI declares: ${has}, and a view plays one of them only while the page plays it into its own part`, `to play it, remove from the workbench file what takes it away: .hide(${input}), or the wire into ${input} from a part's output or another part's Control`) };
+    return typeof control === "string" ? { control } : { refusals: [] };
   }
 
   /**
-   * A wb-control's detail with its Control named as the page names it, or why it reaches no Control or carries no
-   * record: the view's own reach (`viewControl`, N013), a phase that is not one (N012), a Control the page lacks (N013),
-   * a value that is no record (N012).
+   * A wb-control's detail with its Control named as the page names it, or what it ends in instead: dropped, with no
+   * refusal (`viewControl`), a Control the view cannot have (N013), a phase that is not one (N012), a Control the page
+   * lacks (N013), a value that is no record (N012).
    * @param {any} d @param {string} part @param {string} [view] @returns {{ d: any } | { refusals: Refusal[] }}
    */
   function controlEvent(d, part, view) {
     const own = viewControl(part, d.control, view);
-    if ("refusal" in own) return { refusals: [own.refusal] };
+    if ("refusals" in own) return own;
     d = { ...d, control: own.control };
     if (!isPhase(d.phase)) return { refusals: [no("N012", `a custom element's wb-control ${JSON.stringify(d.control)} sent the phase ${JSON.stringify(d.phase)}, and a phase is "preview" or "commit" (the default), so it is not logged`)] };
     if (!s.controls().some((c) => c.name === d.control)) return { refusals: [no("N013", `a custom element's wb-control names the Control ${JSON.stringify(d.control)}, which the page lacks: its Controls are ${s.controls().map((c) => c.name).join(", ") || "none"}`)] };
@@ -211,8 +212,8 @@ export function createElementEvents(s) {
 
   return {
     /**
-     * One event a view's element dispatched (its `type` and `detail`): the refusals, empty when it was taken. `part` is
-     * the part whose view sent it (the view contract). A
+     * One event a view's element dispatched (its `type` and `detail`): the refusals, empty when it was taken or
+     * dropped. `part` is the part whose view sent it (the view contract). A
      * view names a Control as its part's UI declares it, and reaches no other (`viewControl`, N013); `view` is its name.
      * A `time` in a wb-control's detail is the DOM time of the gesture that caused it, which the page stamps from; one that
      * is not a finite number is no time (a NaN stamp would stand before every later one), so it is stamped at receipt.

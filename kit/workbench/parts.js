@@ -27,7 +27,7 @@ import { isWorkbench } from "./composed.js";
  * One part: `ports` holds the Dialect's ports and one port per family member, `<port>.<member>`.
  * @typedef {{ name: string, dialectName: string, version?: string, record: Record<string, any>, ui: any, runtime: Runtime | null, ports: { in: Record<string, Port>, out: Record<string, Port> }, families: { in: Record<string, Family>, out: Record<string, Family> }, frames: Record<string, { dims: number }>, extents: Record<string, Box>, edges: Array<{ from: string, to: string, edge: Edge }>, params: Record<string, unknown>, at: At | undefined }} Part
  */
-/** A wire's or an edge's end: its part, side and name (a family member's is `<port>.<member>`), and how messages write it; `framed` is the part whose frames the seam of a page end names, when it is not `part`. @typedef {{ part: Part, side: "out" | "in" | "param" | "frame", name: string, of?: { port: string, member: string }, framed?: Part, text: string }} End */
+/** A wire's or an edge's end: its part, side and name (a family member's is `<port>.<member>`), and how messages write it; a page end's `spelled` is the Control name the call wrote, and `framed` the part whose frames its seam names, when it is not `part`. @typedef {{ part: Part, side: "out" | "in" | "param" | "frame", name: string, spelled?: string, of?: { port: string, member: string }, framed?: Part, text: string }} End */
 
 /** A plain copy of what a check was handed: a read by a name that is not there is refused there, and not here. @param {any} v @returns {any} */
 function plain(v) {
@@ -169,18 +169,20 @@ export function createEnds(parts, controls, ctx, report) {
 
   /**
    * A wire's producer: an output, or a page Control. `page.out.<control>` into a part that has that Control as its own
-   * (keyed, with `to`, a record Control, automatic, or named by its own page name) is that part's.
+   * (keyed, with `to`, a record Control, automatic, or named by its own page name) is that part's, but for a shared
+   * name wired into another input (`pageControlFor`).
    * @param {unknown} v @param {string | null} consumer  the part the wire feeds @param {At} at @param {string} call
+   * @param {string | null} [input]  the input it feeds
    * @returns {End | null}
    */
-  function producer(v, consumer, at, call) {
+  function producer(v, consumer, at, call, input = null) {
     const control = controlForm(v);
     if (control === null) return end(v, ["out"], at, call);
-    const n = pageControlFor(controls, control, consumer);
+    const n = pageControlFor(controls, control, consumer, input);
     if (n !== null) {
       // a record Control's record is its own part's input's, so the frames it names are that part's: the page has none
       const framed = controls[n].kind === "record" ? parts.get(/** @type {string} */ (controls[n].part)) : undefined;
-      return { part: page, side: "out", name: n, text: `${PAGE}.out.${n}`, ...(framed ? { framed } : {}) };
+      return { part: page, side: "out", name: n, spelled: control, text: `${PAGE}.out.${n}`, ...(framed ? { framed } : {}) };
     }
     const scoped = scopedOf(controls, control);
     // a part whose input is hidden or fed by a part has no Control until a wire takes one by its own name

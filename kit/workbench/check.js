@@ -9,8 +9,8 @@ import { aloneOf } from "./alone.js";
 import { printValue } from "../seam/index.js";
 import { CLOCK_DEFAULT, isClock } from "./clock.js";
 import { viewControls } from "./view-controls.js";
-import { PAGE, pageControls, scopedName } from "./page.js";
-import { automatic, hiding, keyClaims, readCalls, redundantWires } from "./auto-wire.js";
+import { PAGE, pageControls } from "./page.js";
+import { automatic, hiding, keyClaims, ownInstead, readCalls, redundantWires } from "./auto-wire.js";
 import { readParts, createEnds, handleForm, controlForm } from "./parts.js";
 import { frameGraph } from "./frames.js";
 import { createWires } from "./wire-check.js";
@@ -53,7 +53,7 @@ export function checkWorkbench(record, ctx, shaped) {
   const played = automatic(parts, attempted, hiding(record, parts, report));
   const auto = new Set(played.map((x) => x.name));
   const { controls, clashes, sharedKeys } = pageControls(withUI, { named, written, auto });
-  for (const c of clashes) report.error(atPart(c.second.part), "S119", `the Control '${c.name}' is shared by part '${c.first.part}' (${c.first.dialect}), which declares it as ${JSON.stringify(c.first.decl)}, and by part '${c.second.part}' (${c.second.dialect}), which declares it as ${JSON.stringify(c.second.decl)}: one name is one Control on the page, so two parts may share it only with equal declarations`, `give ${c.second.part} its own: delete the wire from page.out.${c.name} into ${c.second.part}.in.${c.name} (the Control is then ${scopedName(c.second.part, c.name)}); or rename one part's Control (and its Event input), or make the two declarations equal`);
+  for (const c of clashes) report.error(atPart(c.second.part), "S119", `the Control '${c.name}' is shared by part '${c.first.part}' (${c.first.dialect}), which declares it as ${JSON.stringify(c.first.decl)}, and by part '${c.second.part}' (${c.second.dialect}), which declares it as ${JSON.stringify(c.second.decl)}: one name is one Control on the page, so two parts may share it only with equal declarations`, `give ${c.second.part} its own: ${ownInstead(c.name, c.second.part, written.get(`${c.name} ${c.second.part}`) ?? [])}; or rename one part's Control (and its Event input), or make the two declarations equal`);
   keyClaims(controls, sharedKeys, auto, report);
 
   const ends = createEnds(parts, controls, ctx, report);
@@ -81,7 +81,8 @@ export function checkWorkbench(record, ctx, shaped) {
     // an input the part lacks is B003 already, and has no Control, so its producer is not judged against one
     const into = target?.side === "in" && !target.family ? parts.get(target.part) : undefined;
     if (controlForm(args[0]) !== null && into && target && !Object.hasOwn(into.ports.in, target.member === undefined ? target.name : portName(target.name, target.member))) return;
-    const a = ends.producer(args[0], target?.part ?? null, at, ".wire");
+    const input = target?.side !== "in" ? null : target.member === undefined ? target.name : portName(target.name, target.member);
+    const a = ends.producer(args[0], target?.part ?? null, at, ".wire", input);
     const b = ends.end(args[1], ["in", "param"], at, ".wire");
     if (target?.side === "param" && args[2] !== undefined) {
       report.error(at, "S102", `.wire(…, ${target.part}.param.${target.name}, …): a param wire takes no options: it sets the param to the output's value, between instants`, "remove the options", ends.sides(a, b));
@@ -100,7 +101,7 @@ export function checkWorkbench(record, ctx, shaped) {
   for (const w of covered) join(w.at, w.from, w.to, w.options);
   for (const x of played) {
     const at = atPart(x.part), input = /** @type {import("./parts.js").Part} */ (parts.get(x.part)).ui.controls[x.control].input;
-    const from = ends.producer({ control: x.name }, x.part, at, ".part");
+    const from = ends.producer({ control: x.name }, x.part, at, ".part", input);
     const to = ends.end({ part: x.part, side: "in", name: input }, ["in"], at, ".part");
     if (from && to) join(at, from, to, { rename: {}, set: {}, delay: false, overflow: null }, true);
   }

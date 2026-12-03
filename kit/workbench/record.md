@@ -41,7 +41,7 @@ The graph holds each part's frames as `<part>.<frame>` (two parts' frames never 
 
 A Control's record seam, kind and `perFrame` come from the part's UI. The composed page entry has `controls: { <page name>: { kind, seam, records, perFrame, latency?, keyed?, part?, control?, decl } }` (`part` and `control` on a part's own Control only, a copy of a shared one included; the declaration as data, its functions left out). kit/run checks a page input against it and delivers it to every wire from that Control at the input's own stamp; a host builds its forms and key maps from it.
 
-The page lists only the Controls some wire takes. A Control no written wire feeds is automatic: its part's own, named `<part>.<control>`, with a wire to its input listed after the written ones, in the order of the parts. A keyed Control (`each`), one with `to`, a `record` one and one a wire names as `page.out["<part>.<control>"]` are their part's own too, even when only one part declares them, so adding a second renames nothing. A shared entry, named `<control>`, is there only where written wires take `page.out.<control>`. `page.out.<control>` into a part with its own resolves to it. Of two Controls binding one key code, the first declared takes the key (S121, or S129 when the file has not said).
+The page lists only the Controls some wire takes. A Control no written wire feeds is automatic: its part's own, named `<part>.<control>`, with a wire to its input listed after the written ones, in the order of the parts. A keyed Control (`each`), one with `to`, a `record` one and one a wire names as `page.out["<part>.<control>"]` are their part's own too, even when only one part declares them, so adding a second renames nothing. A shared entry, named `<control>`, is there only where written wires take `page.out.<control>`. `page.out.<control>` into a part with its own resolves to it, unless the own is only automatic and the wire goes into another input: that wire is the shared Control's. Of two Controls binding one key code, the first declared takes the key (S121, or S129 when the file has not said).
 
 For the queue bound the page is a frame part that sends each Control's `perFrame` records a display frame (`pageRuntimeFor`). Past the consumer's max a state Control **folds** (the first max − 1 in order, then the latest) and a delta one (`triggers`) **carries over** to the next steps, none dropped.
 
@@ -55,7 +55,7 @@ For the queue bound the page is a frame part that sends each Control's `perFrame
 | the part's own with an Event input (keyed, or its copy of a shared one) | `"<part>.<control>"` once a wire takes it from the page, else `null` |
 | shared | `"<control>"` once a wire carries it to this part, else `null` |
 
-A name the entry lacks is not the part's; `null` is declared and not playable here. A host looks a view's `wb-control` up with `reachOf(viewControls, part, view)` and derives nothing itself. A workbench whose packages have no UI has `{}`, never nothing.
+A name the entry lacks is not the part's, and a host refuses it; `null` is declared and taken away by the workbench file (the input hidden, or fed by another wire), and a host drops what the view sends to it, with no error. A part whose own is automatic and that also shares the name into another input has its own here. A host looks a view's `wb-control` up with `reachOf(viewControls, part, view)` and derives nothing itself. A workbench whose packages have no UI has `{}`, never nothing.
 
 ## The clock source
 

@@ -142,7 +142,7 @@ test("page.out.<control> where every input of that name is fed from elsewhere is
 
 // ---- rule 4: hide ----
 
-test(".hide gives an input no Control and no wire, and its view cannot play it", () => {
+test(".hide gives an input no Control and no wire, and its view reaches none", () => {
   const a = P(pane(), "a");
   const w = bench(a).hide(a.in.wrap);
   assert.deepEqual(check(w), []);
@@ -365,19 +365,92 @@ test("S111 for a hidden or fed input says sharing takes the place of what holds 
   assert.match(d.tip, /share one: also write \.wire\(page\.out\.zoom, a\.in\.zoom\), in place of any \.hide or wire already on that input/);
 });
 
-// ---- filed findings (review of ece628c6) ----
+// ---- a shared Control into another input of a part ----
 
-test("a shared page Control wired into another input of a part keeps feeding it, though the part declares the name", { skip: "to file (wirereview, ece628c6): b.in.other silently moves from the shared Control to b's own automatic one" }, () => {
+const from = (r, to) => r.wires.find((w) => w.to === to)?.from;
+
+test("a shared page Control wired into another input of a part keeps feeding it, though the part declares the name; the part's own input still gets its own", () => {
   const G = pane("pane", { controls: plain() }), a = G("a"), b = G("b");
-  const r = built(bench(a, b).wire(page.out.text, a.in.text).wire(page.out.text, b.in.other));
-  const from = (to) => r.wires.find((w) => w.to === to)?.from;
-  assert.equal(from("b.in.other"), from("a.in.text"));
+  const w = bench(a, b).wire(page.out.text, a.in.text).wire(page.out.text, b.in.other);
+  assert.deepEqual(check(w), []);
+  const r = built(w);
+  assert.deepEqual([from(r, "a.in.text"), from(r, "b.in.other"), from(r, "b.in.text")], ["page.out.text", "page.out.text", "page.out.b.text"]);
+  assert.equal(r.viewControls["b.view.sheet"].text, "b.text");
 });
 
-test("a view cannot play a Control that reaches another part only, its own input being hidden", { skip: "to file (wirereview, ece628c6): kit/workbench/README.md says N013; viewControls gives the view `<part>.<control>`" }, () => {
+test("in one part alone, the shared Control into another input stays apart from the part's own, and no S130 asks to delete either", () => {
+  const a = pane("pane", { controls: plain() })("a");
+  const other = bench(a).wire(page.out.text, a.in.other);
+  assert.deepEqual(check(other), []);
+  assert.deepEqual([from(built(other), "a.in.other"), from(built(other), "a.in.text")], ["page.out.text", "page.out.a.text"]);
+  const both = bench(a).wire(page.out.text, a.in.text).wire(page.out.text, a.in.other);
+  assert.deepEqual(check(both), []);
+  assert.deepEqual([from(built(both), "a.in.other"), from(built(both), "a.in.text")], ["page.out.text", "page.out.text"]);
+});
+
+test("a hidden input beside a shared Control in another: the shared one reaches the part, and its view plays it", () => {
+  const a = pane("pane", { controls: plain() })("a");
+  const w = bench(a).wire(page.out.text, a.in.other).hide(a.in.text);
+  assert.deepEqual(check(w), []);
+  assert.equal(built(w).viewControls["a.view.sheet"].text, "text");
+});
+
+test("no S130 for the wire whose page name makes another wire of that part mean its own Control", () => {
+  const a = pane("pane", { controls: plain() })("a");
+  const w = bench(a).wire(page.out["a.text"], a.in.text).wire(page.out.text, a.in.other);
+  assert.deepEqual(check(w), []);
+  assert.deepEqual([from(built(w), "a.in.other"), from(built(w), "a.in.text")], ["page.out.a.text", "page.out.a.text"]);
+});
+
+test("S130 stays where the page name is written elsewhere too, since deleting the wire changes nothing", () => {
+  const G = pane("pane", { controls: plain() }), a = G("a"), b = G("b");
+  const w = bench(a, b).wire(page.out["a.text"], a.in.text).wire(page.out.text, a.in.other).wire(page.out["a.text"], b.in.text);
+  assert.deepEqual(codes(check(w)), ["S130"]);
+});
+
+test("S119 for a differing declaration shared into another input names that wire, and its fix builds", () => {
+  const wide = plain();
+  wide.text.max = 64;
+  const a = pane("pane", { controls: plain() })("a"), b = pane("wide", { controls: wide })("b");
+  const [d] = errors(check(bench(a, b).wire(page.out.text, a.in.text).wire(page.out.text, b.in.other)));
+  assert.equal(d.code, "S119");
+  assert.match(d.tip, /\.wire\(page\.out\["b\.text"\], b\.in\.other\)/);
+  assert.doesNotMatch(d.tip, /into b\.in\.text/);
+  assert.deepEqual(errors(check(bench(a, b).wire(page.out.text, a.in.text).wire(page.out["b.text"], b.in.other))), []);
+});
+
+/** A mixer with two inputs of one seam, the first of which has a keyed Control. */
+function keyed() {
+  const t = tiny("keyed", { state: { got: list("f64", 100) }, inputs: false, ports: { in: { zoom: { seam: NUMBER }, extra: { seam: NUMBER } } } }, { clock: () => ({ demand: true }), init: () => ({ got: [] }), events: { in: { zoom: 8, extra: 8 } }, step: (s) => s });
+  defineUI(t.grammar, { controls: { zoom: { kind: "number", min: 0, max: 1, value: 0, keys: { down: ["KeyA"] } } } });
+  return t.grammar;
+}
+
+test("a keyed shared Control into another input of its only part is S129 against the part's own, and each fix builds", () => {
+  const k = keyed()("k");
+  const [d] = errors(check(bench(k).wire(page.out.zoom, k.in.extra)));
+  assert.equal(d.code, "S129");
+  assert.match(d.message, /'k\.zoom' and 'zoom'|'zoom' and 'k\.zoom'/);
+  assert.equal(d.tip.match(/\.wire\(page\.out\.zoom, k\.in\.zoom\)/g).length, 1);
+  assert.doesNotMatch(d.tip, /own wire/);
+  assert.deepEqual(check(bench(k).wire(page.out.zoom, k.in.extra).wire(page.out.zoom, k.in.zoom)), []);
+  assert.deepEqual(check(bench(k).wire(page.out.zoom, k.in.extra).hide(k.in.zoom)), []);
+});
+
+test("S129 between a shared Control two parts take and the second's own lists each share wire once", () => {
+  const G = keyed(), a = G("a"), b = G("b");
+  const [d] = errors(check(bench(a, b).wire(page.out.zoom, a.in.zoom).wire(page.out.zoom, b.in.extra)));
+  assert.equal(d.code, "S129");
+  assert.equal(d.tip.match(/\.wire\(page\.out\.zoom, b\.in\.zoom\)/g).length, 1);
+  assert.deepEqual(check(bench(a, b).wire(page.out.zoom, a.in.zoom).wire(page.out.zoom, b.in.extra).wire(page.out.zoom, b.in.zoom)), []);
+});
+
+// ---- what a view may reach after .hide ----
+
+test("a part's own Control that stays on the page for another part is still its view's, its own input being hidden", () => {
   const G = pane("pane", { controls: plain() }), a = G("a"), b = G("b");
   const r = built(bench(a, b).hide(a.in.zoom).wire(page.out["a.zoom"], b.in.zoom));
-  assert.equal(r.viewControls["a.view.sheet"].zoom, null);
+  assert.equal(r.viewControls["a.view.sheet"].zoom, "a.zoom");
 });
 
 after(spokenInItsOwnWords);

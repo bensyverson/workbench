@@ -42,13 +42,18 @@ export const page = Object.freeze({
  * The page Control `page.out.<name>` names when it feeds `consumer`: the consumer's own Control of that name
  * when it has one (its own wins over a shared Control of the name, which then reaches only the parts that share
  * it), else the name itself (a shared Control, or a scoped one spelled out as `page.out["<part>.<control>"]`), else
- * null.
- * @param {Record<string, PageControl>} controls @param {string} name @param {string | null} consumer  the part the wire feeds
+ * null. One exception: a wire into another input than the Control's own, from a part that shares the name too, is the
+ * shared one, since the part's own is then only what the page plays into its own input by itself (`pageControls`).
+ * @param {Record<string, PageControl & { parts?: Array<{ part: string }> }>} controls @param {string} name
+ * @param {string | null} consumer  the part the wire feeds @param {string | null} [input]  the input it feeds
  */
-export function pageControlFor(controls, name, consumer) {
+export function pageControlFor(controls, name, consumer, input = null) {
   if (consumer !== null) {
     const own = scopedName(consumer, name);
-    if (Object.hasOwn(controls, own) && controls[own].control === name) return own;
+    if (Object.hasOwn(controls, own) && controls[own].control === name) {
+      const also = input !== null && input !== name && Object.hasOwn(controls, name) && controls[name].parts?.some((p) => p.part === consumer);
+      return also ? name : own;
+    }
   }
   return Object.hasOwn(controls, name) ? name : null;
 }
@@ -86,15 +91,17 @@ export const scopedName = (part, control) => `${part}.${control}`;
  * What takes a part's Controls from the page: `named`, the page names the wires take as producers; `written`,
  * `<control> <part>` for each wire from the page into a real input of the part; `auto`, the page names the page plays
  * on its own (auto-wire.js).
- * @typedef {{ named: ReadonlySet<string>, written: ReadonlySet<string>, auto: ReadonlySet<string> }} Taken
+ * @typedef {{ named: ReadonlySet<string>, written: ReadonlyMap<string, string[]>, auto: ReadonlySet<string> }} Taken
  */
 
 /**
  * The page's Controls from the parts' UIs: each Control with an Event input that something takes, with the parts that
  * declare it. A part's own, named `<part>.<control>`, is a scoped one (`isScoped`), one whose own name a wire takes,
  * or one played automatically; it never clashes. A Control is shared, named by its declared name, by the parts a
- * written wire takes it into, and their declarations must be equal data; any other pair is a clash (S119). A Control
- * nothing takes is not on the page, so it holds no key. Keys two different Controls bind are S121's or S129's.
+ * written wire takes it into, and their declarations must be equal data; any other pair is a clash (S119). A part
+ * whose own is only automatic, and that a written wire takes the name into (so into another input), has both: its
+ * own, and a share. A Control nothing takes is not on the page, so it holds no key. Keys two different Controls bind
+ * are S121's or S129's.
  * @param {Array<{ name: string, dialectName: string, ui: any }>} parts  the parts with a UI, in the order of their `.part` calls
  * @param {Taken} taken
  */
@@ -105,23 +112,28 @@ export function pageControls(parts, { named, written, auto }) {
   const clashes = [];
   /** @type {Map<string, { part: string, dialect: string, decl: unknown }>} */
   const firstBy = new Map();
+  /** One part's Control on the page, as its own or as a share of the name. @param {{ name: string, dialectName: string }} p @param {string} n @param {any} c @param {boolean} scoped */
+  const take = (p, n, c, scoped) => {
+    const decl = dataOf(c.decl);
+    const key = scoped ? scopedName(p.name, n) : n;
+    const had = controls[key];
+    if (had) {
+      const first = /** @type {{ part: string, dialect: string, decl: unknown }} */ (firstBy.get(key));
+      if (JSON.stringify(canonical(decl)) !== JSON.stringify(canonical(had.decl))) clashes.push({ name: n, first, second: { part: p.name, dialect: p.dialectName, decl } });
+      else had.parts.push({ part: p.name, input: n });
+      return;
+    }
+    firstBy.set(key, { part: p.name, dialect: p.dialectName, decl });
+    controls[key] = /** @type {any} */ ({ kind: c.kind, seam: c.seam, records: c.records, perFrame: c.perFrame, ...(c.latency ? { latency: c.latency } : {}), ...(c.keyed ? { keyed: true } : {}), ...(scoped ? { part: p.name, control: n } : {}), decl, parts: [{ part: p.name, input: n }] });
+  };
   for (const p of parts) {
     for (const [n, c] of Object.entries(/** @type {Record<string, any>} */ (p.ui.controls ?? {}))) {
       if (c.local) continue;
       const own = scopedName(p.name, n);
       if (!auto.has(own) && !named.has(own) && !written.has(`${n} ${p.name}`)) continue;
-      const decl = dataOf(c.decl);
       const scoped = isScoped(c.decl) || auto.has(own) || named.has(own);
-      const key = scoped ? own : n;
-      const had = controls[key];
-      if (had) {
-        const first = /** @type {{ part: string, dialect: string, decl: unknown }} */ (firstBy.get(key));
-        if (JSON.stringify(canonical(decl)) !== JSON.stringify(canonical(had.decl))) { clashes.push({ name: n, first, second: { part: p.name, dialect: p.dialectName, decl } }); continue; }
-        had.parts.push({ part: p.name, input: n });
-        continue;
-      }
-      firstBy.set(key, { part: p.name, dialect: p.dialectName, decl });
-      controls[key] = /** @type {any} */ ({ kind: c.kind, seam: c.seam, records: c.records, perFrame: c.perFrame, ...(c.latency ? { latency: c.latency } : {}), ...(c.keyed ? { keyed: true } : {}), ...(scoped ? { part: p.name, control: n } : {}), decl, parts: [{ part: p.name, input: n }] });
+      take(p, n, c, scoped);
+      if (auto.has(own) && !isScoped(c.decl) && !named.has(own) && written.has(`${n} ${p.name}`)) take(p, n, c, false);
     }
   }
   /** @type {Array<{ code: string, controls: string[] }>} */

@@ -371,9 +371,9 @@ export function createSession(loaded, options) {
     /**
      * A view's event, for the view's own part: `wb-control`, `wb-param` and `wb-edit` are checked against the
      * declarations (element-events.js), and `wb-grip` (above). A `wb-control` reaches only the Controls the part's own UI
-     * declares, a shared one only over a wire to the part (N013 otherwise): the composed record's `viewControls` says
-     * which, by view, so a sender that knows its view names it (`view`). The refusals with the kit's own codes, empty
-     * when it was taken.
+     * declares (N013 otherwise), and one the workbench file took away is dropped: the composed record's `viewControls`
+     * says which, by view, so a sender that knows its view names it (`view`). The refusals with the kit's own codes,
+     * empty when it was taken or dropped.
      * @param {string} part @param {string} type @param {any} detail @param {string} [view]
      */
     viewEvent(part, type, detail, view) {

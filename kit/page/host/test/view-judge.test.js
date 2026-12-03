@@ -227,10 +227,11 @@ test("finding 6: maxlength is read as a browser reads it: empty or negative is n
   await takenBoth({ markup: `<textarea id="x-a" maxlength="24" wb-control="title"/>`, person: { "x-a": { value: "b".repeat(24) } } });
 });
 
-test("finding 7: a Control the part declares that no wire carries to the part is refused, from the composed record's viewControls", async () => {
+test("a Control the workbench file took away: the check says nothing of a view that sends to it, and the host drops the send", async () => {
   const unwired = (t) => t.replace(".wire(board.out.gain, plate.in.n)", ".wire(board.out.gain, plate.in.n).hide(board.in.mode)");
-  const r = await refusedBoth({ glue: unwired, markup: `<button id="x-a" wb-control="mode" wb-value='{"value": "hard"}'>q</button>` }, /^W009 .*<button wb-control="mode"> sends \{"value":"hard"\}, which the host refuses: N013 .*no wire carries it to board/, /N013 .*no wire carries/);
-  assert.ok(r.check.some((d) => /^W009 .*<select wb-control="mode"> can send/.test(d)), "the fixture's own select on it too");
+  await takenBoth({ glue: unwired, markup: `<button id="x-a" wb-control="mode" wb-value='{"value": "hard"}'>q</button>` });
+  // a name the part never declared stays refused beside it
+  await refusedBoth({ glue: unwired, markup: `<button id="x-a" wb-control="board.mode" wb-value='{"value": "hard"}'>q</button>` }, /^W005 .*wb-control="board\.mode"/, /N013 .*does not declare/);
 });
 
 test("false refusals no more: a date input needs no maxlength, and a min the browser reads as none is the shell's to hold", async () => {

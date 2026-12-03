@@ -8,7 +8,8 @@
 //   a part's own with an Event input (automatic,      plays `<part>.<control>`, once a wire takes it from the page
 //     keyed, or named by its own page name)
 //   a shared one                                      plays `<control>`, once a wire carries it to this part
-// and null otherwise: declared, and not playable in this composition. A name the table lacks is not the part's.
+// and null otherwise: declared, and taken away by the workbench file (its input hidden, or fed by another wire), so a
+// host drops what a view sends to it. A name the table lacks is not the part's, and is refused.
 
 import { PAGE, isScoped, scopedName } from "./page.js";
 

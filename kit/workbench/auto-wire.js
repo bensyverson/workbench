@@ -45,7 +45,7 @@ function coveredInputs(record, parts, attempted) {
 /**
  * What the workbench's calls say before any is judged, so the order of the calls decides nothing.
  * `attempted`: each input some call wires, `<part>.<input>`, however the wire fares. `named`: the page names the wires
- * take as producers. `written`: `<control name> <part>` for each wire from the page into a real input of the part.
+ * take as producers. `written`: by `<control name> <part>`, the inputs of the part that wires from the page feed.
  * @param {Record<string, any>} record @param {Map<string, Part>} parts
  */
 export function readCalls(record, parts) {
@@ -53,8 +53,8 @@ export function readCalls(record, parts) {
   const attempted = new Set();
   /** @type {Set<string>} */
   const named = new Set();
-  /** @type {Set<string>} */
-  const written = new Set();
+  /** @type {Map<string, string[]>} */
+  const written = new Map();
   for (const args of /** @type {unknown[][]} */ (record.wire ?? [])) {
     const control = controlForm(args[0]);
     if (control !== null) named.add(control);
@@ -64,7 +64,7 @@ export function readCalls(record, parts) {
     const input = target.member !== undefined ? portName(target.name, target.member) : target.name;
     attempted.add(`${into.name}.${input}`);
     if (!Object.hasOwn(into.ports.in, input)) mistaken(into, control, attempted);
-    else if (control !== null && !isStray(args[1])) written.add(`${control} ${into.name}`);
+    else if (control !== null && !isStray(args[1])) written.set(`${control} ${into.name}`, [...(written.get(`${control} ${into.name}`) ?? []), input]);
   }
   coveredInputs(record, parts, attempted);
   return { attempted, named, written };
@@ -116,11 +116,29 @@ export function automatic(parts, attempted, hidden) {
 }
 
 /**
+ * S119's way to give a part its own Control, for the inputs of it that the page's shared `name` is wired into: its
+ * own input needs no wire, and any other takes the own one by its page name.
+ * @param {string} name @param {string} part @param {string[]} inputs
+ */
+export function ownInstead(name, part, inputs) {
+  const own = scopedName(part, name);
+  const steps = inputs.map((i) => (i === name ? `delete the wire from ${PAGE}.out.${name} into ${part}.in.${i}` : `in place of the wire from ${PAGE}.out.${name} into ${part}.in.${i}, write .wire(${PAGE}.out[${JSON.stringify(own)}], ${part}.in.${i})`));
+  return `${steps.join("; ")} (the Control is then ${own})`;
+}
+
+/**
  * Whether a clash of these two Controls is between parts. Two Controls of one part alone on one key are what its
  * package declared, in its order, and nothing a workbench file can be asked about.
  * @param {Listed} a @param {Listed} b
  */
 const betweenParts = (a, b) => new Set([...a.parts, ...b.parts].map((p) => p.part)).size > 1;
+
+/**
+ * Whether the clash is the file's to answer: between parts, or between a part's own Control and its share of the same
+ * name, which the file's wire made two. Two differently named Controls of one part alone are its package's choice.
+ * @param {string} an @param {Listed} a @param {string} bn @param {Listed} b
+ */
+const asksTheFile = (an, a, bn, b) => betweenParts(a, b) || declaredName(an, a) === declaredName(bn, b);
 
 /** @param {string} name @param {Listed} c */
 const declaredName = (name, c) => c.control ?? name;
@@ -137,19 +155,25 @@ function keyFixes(pair, auto) {
   const [[an, a], [bn, b]] = pair;
   const loose = pair.filter(([n]) => auto.has(n));
   const into = (/** @type {Listed} */ c) => `${c.parts[0].part}.in.${c.parts[0].input}`;
+  const both = pair.flatMap(([, c]) => c.parts);
+  const sharing = [...new Map(both.map((p) => [`${p.part}.${p.input}`, p])).values()];
   /** @type {string[]} */
   const fixes = [];
   const name = declaredName(an, a);
   if (name === declaredName(bn, b) && canonical(a.decl) === canonical(b.decl) && !isScoped(a.decl)) {
-    fixes.push(`share them, with these in place of any .hide or wire already on those inputs: ${pair.flatMap(([, c]) => c.parts).map((p) => `.wire(page.out.${name}, ${p.part}.in.${p.input})`).join("")}`);
+    fixes.push(`share them, with these in place of any .hide or wire already on those inputs: ${sharing.map((p) => `.wire(page.out.${name}, ${p.part}.in.${p.input})`).join("")}`);
   }
   fixes.push(`hide one: ${loose.map(([, c]) => `.hide(${into(c)})`).join(" or ")}`);
-  fixes.push(`or write ${loose.length === 1 ? "its" : "each one's"} own wire, ${loose.map(([n, c]) => `.wire(page.out[${JSON.stringify(n)}], ${into(c)})`).join("")}, which accepts that the part handed to .part first takes the key (S121)`);
+  // naming a part's own by its page name would turn that part's share of the name into it, so no such fix is offered then
+  const twin = name === declaredName(bn, b) && a.parts.some((p) => b.parts.some((q) => q.part === p.part));
+  if (!twin) {
+    fixes.push(`or write ${loose.length === 1 ? "its" : "each one's"} own wire, ${loose.map(([n, c]) => `.wire(page.out[${JSON.stringify(n)}], ${into(c)})`).join("")}, which accepts that the part handed to .part first takes the key (S121)`);
+  }
   return fixes.join("; ");
 }
 
 /**
- * Two Controls on one key: S129, an error, when they are of different parts and either is automatic, since the kit
+ * Two Controls on one key: S129, an error, when the clash is the file's to answer and either is automatic, since the kit
  * picks for nobody who has said nothing; else S121, a warning, and the first declared takes it.
  * @param {Record<string, Listed>} controls @param {Array<{ code: string, controls: string[] }>} sharedKeys
  * @param {Set<string>} auto  the page names played automatically @param {Report} report
@@ -159,7 +183,7 @@ export function keyClaims(controls, sharedKeys, auto, report) {
   const asked = new Map();
   for (const k of sharedKeys) {
     const [an, bn] = k.controls, a = controls[an], b = controls[bn];
-    if (betweenParts(a, b) && k.controls.some((n) => auto.has(n))) {
+    if (asksTheFile(an, a, bn, b) && k.controls.some((n) => auto.has(n))) {
       const pair = asked.get(`${an} ${bn}`) ?? { names: k.controls, codes: [] };
       pair.codes.push(k.code);
       asked.set(`${an} ${bn}`, pair);
@@ -175,9 +199,21 @@ export function keyClaims(controls, sharedKeys, auto, report) {
 }
 
 /**
+ * Whether `w` is the one wire that writes its part's own Control's page name, while another wire takes the bare name
+ * into another input of the part and means that Control only because it is named: without `w`, it means the shared one.
+ * @param {Wire} w @param {string} own @param {string} input @param {{ each?: unknown, to?: unknown, kind?: unknown }} control
+ * @param {Wire[]} fromPage
+ */
+function namesForAnother(w, own, input, control, fromPage) {
+  const written = fromPage.filter((x) => !x.auto);
+  if (w.from.spelled !== own || isScoped(control) || written.some((x) => x !== w && x.from.spelled === own)) return false;
+  return written.some((x) => x.from.spelled === input && x.from.name === own && x.to.part === w.to.part && x.to.name !== input);
+}
+
+/**
  * S130 for each written wire that says only what the automatic one would: a part's own Control, or a shared name that
- * reaches this input and nothing else, into that Control's input, with no option. One a key clash asked for is not:
- * without it the Control would be automatic, and S129.
+ * reaches this input and nothing else, into that Control's input, with no option. One a key clash asked for is not,
+ * since without it the Control would be automatic, and S129; nor one that changes what another wire means.
  * @param {Wire[]} wires @param {Record<string, Listed>} controls @param {Report} report
  */
 export function redundantWires(wires, controls, report) {
@@ -192,8 +228,8 @@ export function redundantWires(wires, controls, report) {
     const alone = resolved === input && fromPage.filter((x) => x.from.name === resolved).length === 1;
     if (resolved !== own && !alone) continue;
     const mine = new Set(keyCodesOf(controls[resolved].decl).map((k) => k.code));
-    const clash = Object.entries(controls).some(([n, c]) => n !== resolved && betweenParts(controls[resolved], c) && keyCodesOf(c.decl).some((k) => mine.has(k.code)));
-    if (clash) continue;
+    const clash = Object.entries(controls).some(([n, c]) => n !== resolved && asksTheFile(resolved, controls[resolved], n, c) && keyCodesOf(c.decl).some((k) => mine.has(k.code)));
+    if (clash || namesForAnother(w, own, input, declared[input], fromPage)) continue;
     report.warn(w.at, "S130", `.wire(${w.from.text}, ${w.to.text}) says only what happens without it: an input that has a Control and that no wire feeds is played from the page by its part's own, ${PAGE}.out.${own}`, `delete it${resolved === own ? "" : `; the Control is then named ${PAGE}.out.${own}, not ${PAGE}.out.${resolved}, so change what sends to it by name`}`);
   }
 }

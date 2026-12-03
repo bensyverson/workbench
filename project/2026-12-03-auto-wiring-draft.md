@@ -74,6 +74,16 @@ Readings taken where a rule was silent or ambiguous:
 | S129 when the two Controls have different names or declarations | the fix offers hide and own wires, not sharing |
 | A wire into an input the part lacks (B003) | holds back the automatic wire it would have collided with, as S120 was held back |
 
+### Rulings after the review
+
+Two faults found in review of the build, each decided and fixed.
+
+**A shared name into another input of a part** (leaf `P60RfW`). A part's automatic own Control does not capture `page.out.<control>` wired into a different input of that part: the wire keeps its old meaning, the shared Control `<control>`, and the part's own unfed input still gets `<part>.<control>`. The part then counts as sharing the name (S119, whose fix names the wire to rewrite). An own Control that exists for another reason (keyed, `to`, `record`, or named by its page name) still wins. S130 never asks to delete the one wire whose page name makes such a wire mean the own Control. A part's own and its share of the same name on one key are S129, not S121, since the file made them two; the fix offers sharing or hiding.
+
+**A view whose Control the file took away** (leaf `aWBbvP`). When a view or panel can send to a Control the package declares, and the workbench file took it away (the input is `.hide`'d, or fed by a part's output or another Control), that is the file author's intent, and they cannot edit the package's view: `wb check` reports no W009 for it, and the send is dropped at event time without an error (nothing logged into the run, no stopped part). A name the package does not declare, or another part's by page name, stays refused (N013). Passed over: keeping N013 with a better fix (right if file authors could edit views), and a warning (right if dead buttons turn out to surprise people). The cost: a bad record sent to a taken-away Control goes unreported in that file; the package played alone still checks it. This replaces the dogfood table's "say it in the docs: the view cannot play it (N013)".
+
+With `.hide(<part1>.in.<control>)` and `page.out["<part1>.<control>"]` wired into another part, `<part1>.<control>` stays on the page and `<part1>`'s view still plays it. The docs had claimed a view cannot play a hidden input; that was wrong for this case.
+
 ### The controls panel
 
 Two parts' own Controls of one name read apart: each form carries its part as a tag before the label. Checked in a real browser engine (a WKWebView snapshot of the sequencer studio served by `scripts/serve`, 1600x1000; no Chrome was available) and by DOM-level tests. The check found one fault, which predates this change: a **shared** Control was tagged with its first part alone, so the studio's one Kick read as `bells`' own. It is now tagged `bells + drums`, in the forms and in the line of keys, which also names each own Control's part.
