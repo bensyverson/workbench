@@ -1,0 +1,165 @@
+// FM synth helpers (Bench port): the envelope, the operator graph order and the pitch helpers.
+
+type EnvSpec = { attack: float, decay: float, sustain: float, release: float }
+
+type Stage = "attack" | "decay" | "release"
+
+type Env = { level: float, stage: Stage, spec: EnvSpec, a: float, d: float, r: float }
+
+type Operator = { name: string, ratio: float, detune: float, fixed: float, heard: boolean, env: EnvSpec }
+
+type Cable = { from: string, to: string, amount: float }
+
+type Patch = { ops: Operator[], mods: Cable[] }
+
+const LN_1000: float = 6.907755278982137
+
+function coef(time: float, rate: float): float {
+  return time <= 0 ? 1 : 1 - Math.exp(-LN_1000 / (time * rate))
+}
+
+export function makeEnv(spec: EnvSpec, rate: float): Env {
+  return {
+    level: 0,
+    stage: "attack",
+    spec,
+    a: coef(spec.attack, rate),
+    d: coef(spec.decay, rate),
+    r: coef(spec.release, rate),
+  }
+}
+
+// REWRITE: the original `release(e)` changes the envelope it is given. Bench copies on assignment and passing,
+// so a callee cannot change the caller's value; `release` returns the changed envelope and the caller
+// writes `e = release(e)`.
+export function release(e: Env): Env {
+  let out: Env = e
+  out.stage = "release"
+  return out
+}
+
+// REWRITE: same for `stepEnv`, and its return value changes. The original mutates `e` and returns the new
+// level; here it returns the stepped envelope, whose `level` is the new level, so a caller writes
+// `e = stepEnv(e); use(e.level)`. Every step now copies the record (7 fields), which matters when it runs
+// many thousands of times per second of sound.
+export function stepEnv(e: Env): Env {
+  let out: Env = e
+  if (out.stage == "attack") {
+    // GUESS: compound assignment (`+=`, `-=`) works on a record field of a `let`, not only on a plain name.
+    out.level += (1.001 - out.level) * out.a
+    if (out.level >= 1) {
+      out.level = 1
+      out.stage = "decay"
+    }
+  } else if (out.stage == "decay") {
+    out.level += (out.spec.sustain - out.level) * out.d
+  } else if (out.stage == "release") {
+    out.level -= out.level * out.r
+  }
+  return out
+}
+
+// GUESS: `points` is a count of samples, so it is an `int` (the task text does not say).
+export function shape(spec: EnvSpec, hold: float, tail: float, points: int): float[] {
+  const span: float = hold + tail
+  const rate: float = float(points) / span
+  let e: Env = makeEnv(spec, rate)
+  let out: float[] = []
+  for (let i = 0; i < points; i++) {
+    if (float(i) / rate >= hold && e.stage != "release") {
+      e = release(e)
+    }
+    e = stepEnv(e)
+    out.push(e.level)
+  }
+  return out
+}
+
+// Names in an order where every modulator comes before the operators it feeds, or none when the graph has a cycle.
+export function order(names: string[], edges: [string, string][]): string[]? {
+  let indegree: Map<string, int> = new Map()
+  for (const n of names) {
+    indegree.set(n, 0)
+  }
+  for (const edge of edges) {
+    // DIFFERS (corner case): in the original an edge whose target is not in `names` makes `indegree[to]` NaN, and
+    // the NaN never reaches 0, so such an edge has no effect. Here `get` gives none, and I skip the edge,
+    // which has the same effect. REWRITE: `for (const [, to] of edges)` becomes indexing, since the draft
+    // shows no destructuring in a `for`.
+    const to: string = edge[1]
+    const deg = indegree.get(to)
+    if (deg == none) {
+      continue
+    }
+    indegree.set(to, deg + 1)
+  }
+  let ready: string[] = names.filter((n) => indegree.get(n) == 0)
+  let out: string[] = []
+  while (ready.length > 0) {
+    // REWRITE: `shift()` returns `string?`; read the head first, then drop it, ignoring the result.
+    const n: string = ready[0]
+    ready.shift()
+    out.push(n)
+    for (const edge of edges) {
+      if (edge[0] != n) {
+        continue
+      }
+      const to: string = edge[1]
+      const deg = indegree.get(to)
+      if (deg == none) {
+        continue
+      }
+      indegree.set(to, deg - 1)
+      if (deg - 1 == 0) {
+        ready.push(to)
+      }
+    }
+  }
+  return out.length == names.length ? out : none
+}
+
+// Operators with modulators first; none on a cycle.
+export function orderedOps(patch: Patch): Operator[]? {
+  // GUESS: an arrow `(m) => [m.from, m.to]` passed to `map` makes a tuple `[string, string]`, not a `string[]`,
+  // because `order`'s parameter says `[string, string][]`.
+  const names = order(patch.ops.map((o) => o.name), patch.mods.map((m) => [m.from, m.to]))
+  if (names == none) {
+    return none
+  }
+  // REWRITE: the original `names.map((n) => patch.ops.find((o) => o.name === n))` would put `undefined` in the
+  // list if a name were missing (it cannot be); `find` gives an optional, so the list is built in a loop that
+  // skips a miss.
+  let result: Operator[] = []
+  for (const n of names) {
+    const op = patch.ops.find((o) => o.name == n)
+    if (op != none) {
+      result.push(op)
+    }
+  }
+  return result
+}
+
+const NAMES: string[] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+// Equal temperament: MIDI note number to hertz (A4 = 69 = 440 Hz).
+export function noteHz(note: float): float {
+  return 440 * Math.pow(2, (note - 69) / 12)
+}
+
+export function noteName(note: float): string {
+  const r: float = Math.round(note)
+  // DIFFERS: for a NaN or infinite `note` the original gives "undefinedNaN" (indexing NAMES with NaN); here
+  // `int(<x>)` of a value that is not a whole number traps, since a list index must be an `int`.
+  const idx: int = int(((r % 12) + 12) % 12)
+  return `${NAMES[idx]}${Math.floor(r / 12) - 1}`
+}
+
+// An operator's frequency for a note of `hz`: a fixed frequency wins, else ratio times hz, detuned.
+export function opHz(op: Operator, hz: float): float {
+  return op.fixed > 0 ? op.fixed : op.ratio * hz * Math.pow(2, op.detune / 1200)
+}
+
+// Where a keyboard's first key sits, and how many keys the Control has.
+// GUESS: key positions and counts are `int` (JavaScript had plain numbers; the task does not say).
+export const KEYS_FIRST: int = 48
+export const KEYS_COUNT: int = 25

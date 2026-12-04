@@ -1,0 +1,149 @@
+// ---- env.js: An ADSR envelope, one pole per stage. A stage's time is how long it takes to cover 99.9% of
+// its distance (60 dB), so "release 0.3" means silent to the ear after about 0.3 s.
+
+pub record EnvSpec { attack: f64, decay: f64, sustain: f64, release: f64 }
+
+pub enum Stage { attack, decay, release }
+
+pub record Env { level: f64, stage: Stage, spec: EnvSpec, a: f64, d: f64, r: f64 }
+
+pub record Operator {
+  name: String, ratio: f64, detune: f64, fixed: f64, heard: bool, env: EnvSpec,
+}
+
+pub record Cable { from: String, to: String, amount: f64 }
+
+pub record Patch { ops: [Operator], mods: [Cable] }
+
+let LN_1000: f64 = 6.907755278982137
+
+fn coef(time: f64, rate: f64) -> f64 {
+  return if time <= 0.0 { 1.0 } else { 1.0 - exp(-LN_1000 / (time * rate)) }
+}
+
+pub fn makeEnv(spec: EnvSpec, rate: f64) -> Env {
+  return Env(level: 0.0, stage: .attack, spec: spec, a: coef(spec.attack, rate), d: coef(spec.decay, rate), r: coef(spec.release, rate))
+}
+
+// REWRITE: the original changed the envelope it was given; parameters cannot change the caller's value, so release
+// returns the changed envelope and the caller keeps it: e = release(e)
+pub fn release(e: Env) -> Env {
+  return e.with(stage: .release)
+}
+
+// REWRITE: same reason; stepEnv returns the stepped envelope together with the new level, as a tuple. The caller
+// writes `let r = stepEnv(e)` then `e = r.0` and uses `r.1`. Each step copies the record (the original mutated in place),
+// which costs speed at many thousands of steps per second.
+/// The level after one more sample.
+pub fn stepEnv(e: Env) -> (Env, f64) {
+  var s = e
+  match s.stage {
+    .attack => {
+      // aim a hair high so the stage ends in finite time
+      s.level += (1.001 - s.level) * s.a
+      if s.level >= 1.0 {
+        s.level = 1.0
+        s.stage = .decay
+      }
+    }
+    .decay => {
+      s.level += (s.spec.sustain - s.level) * s.d
+    }
+    .release => {
+      s.level -= s.level * s.r
+    }
+  }
+  return (s, s.level)
+}
+
+// The envelope's shape for a note held `hold` seconds: `points` levels over `hold + tail`
+// seconds, played at a virtual rate so a picture needs no real render.
+// GUESS: `points` is an int (a count), so the loop bound is `0..<points` and rate uses f64(points)
+pub fn shape(spec: EnvSpec, hold: f64, tail: f64, points: int) -> [f64] {
+  let span = hold + tail
+  let rate = f64(points) / span
+  var e = makeEnv(spec, rate)
+  var out: [f64] = []
+  for i in 0..<points {
+    if f64(i) / rate >= hold && e.stage != .release { e = release(e) }
+    let step = stepEnv(e)
+    e = step.0
+    out.push(step.1)
+  }
+  return out
+}
+
+// ---- graph.js: The operator graph: edges are (from, to), "from modulates to". Shared by the Grammar (to
+// refuse a cycle) and the renderer (to compute modulators first).
+
+// Names in an order where every modulator comes before the operators it feeds, or none
+// when the graph has a cycle.
+// REWRITE: the original's object `indegree` indexed by name becomes a [String: int] map; edges are tuples, not arrays,
+// and null becomes none (the return type is [String]?).
+pub fn order(names: [String], edges: [(String, String)]) -> [String]? {
+  // GUESS: `var <m>: [String: int] = [:]` is not listed; I use the draft's `[String: int]()`
+  var indegree = [String: int]()
+  for n in names { indegree[n] = 0 }
+  for edge in edges {
+    // GUESS: an edge into a name not in `names` is ignored here; in the original its count becomes NaN and it can never become ready, which has the same effect
+    if let k = indegree[edge.1] { indegree[edge.1] = k + 1 }
+  }
+  // GUESS: comparing an optional with `==` to an int is refused ("tests and opens nothing" covers none only), so the missing key is given -1
+  var ready = names.filter((n) => (indegree[n] ?? -1) == 0)
+  var out: [String] = []
+  while ready.count > 0 {
+    // GUESS: `if let` with no else is allowed; removeFirst returns an optional and I must open it to use it
+    if let n = ready.removeFirst() {
+      out.push(n)
+      for edge in edges {
+        if edge.0 != n { continue }
+        if let k = indegree[edge.1] {
+          indegree[edge.1] = k - 1
+          if k - 1 == 0 { ready.push(edge.1) }
+        }
+      }
+    }
+  }
+  if out.count == names.count { return out }
+  return none
+}
+
+// ---- pitch.js: Pitch helpers shared by the Grammar's checks, the renderer and the views.
+let NAMES: [String] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+// Equal temperament: MIDI note number to hertz (A4 = 69 = 440 Hz).
+pub fn noteHz(note: f64) -> f64 {
+  return 440.0 * pow(2.0, (note - 69.0) / 12.0)
+}
+
+// GUESS: `%` works on f64 as a floating remainder with the dividend's sign, like JavaScript's
+// GUESS: roundHalfUp(<f64>) is the call form, and a whole f64 prints without ".0" in a string, so the octave prints as "4"
+// DIFFERS: for a NaN or infinite note, int(...) traps where the original printed "undefined"
+pub fn noteName(note: f64) -> String {
+  let r = roundHalfUp(note)
+  let idx = int(((r % 12.0) + 12.0) % 12.0)
+  return "{NAMES[idx]}{floor(r / 12.0) - 1.0}"
+}
+
+// An operator's frequency for a note of `hz`: a fixed frequency wins, else ratio times hz, detuned.
+pub fn opHz(op: Operator, hz: f64) -> f64 {
+  return if op.fixed > 0.0 { op.fixed } else { op.ratio * hz * pow(2.0, op.detune / 1200.0) }
+}
+
+// Where a keyboard's first key sits, and how many keys the Control has (fm.ui.js).
+// GUESS: key counts are ints
+pub let KEYS_FIRST: int = 48
+pub let KEYS_COUNT: int = 25
+
+// ---- patch.js: orderedOps
+// Operators with modulators first; none on a cycle (the Grammar has refused one already).
+// REWRITE: `find` returns an optional that is opened only by binding, so the final map becomes a loop with `if let`.
+// An operator name that is not found is skipped (the original would have put undefined there; names come from ops, so it cannot happen).
+pub fn orderedOps(patch: Patch) -> [Operator]? {
+  guard let names = order(patch.ops.map((o) => o.name), patch.mods.map((m) => (m.from, m.to))) else { return none }
+  var out: [Operator] = []
+  for n in names {
+    if let op = patch.ops.find((o) => o.name == n) { out.push(op) }
+  }
+  return out
+}

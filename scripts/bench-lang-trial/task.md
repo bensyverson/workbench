@@ -7,7 +7,7 @@ Translate one JavaScript module into the draft of Bench you were given. Nothing 
 Read both files in full:
 
 - `examples/gallery/grotesk/grotesk/prims.js`: the whole module (`path`, `poly`, `rect`, `diag`, `ring`, `band`, `shift`, `shear`, `rot180`, `bounds`, `pathData`, `fromPathData`, and the private helpers).
-- `examples/gallery/grotesk/grotesk/build.js`: only `GLYPH_NAMES`, `nameOf` and `shape`. Leave out `CHARSET`, `RECIPES` and `buildFace`.
+- `examples/gallery/grotesk/grotesk/build.js`: port these three, `GLYPH_NAMES`, `nameOf` and `shape`, into the same file. Leave out `CHARSET`, `RECIPES` and `buildFace`.
 
 Grotesk is a type-design tool. A contour is a closed list of nodes, as a font file lists them, and a glyph is a list of contours.
 

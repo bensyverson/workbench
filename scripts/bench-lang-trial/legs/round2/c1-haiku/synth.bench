@@ -1,0 +1,204 @@
+// The FM synth's envelope, operator-graph order and pitch helpers, ported from fm/env.js, fm/graph.js,
+// fm/pitch.js and fm/patch.js (orderedOps). One file, as the brief asks.
+
+// ---- Types -------------------------------------------------------------------------------------
+
+/// Times in seconds; sustain is a level from 0 to 1.
+pub record EnvSpec {
+  attack: f64,
+  decay: f64,
+  sustain: f64,
+  release: f64,
+}
+
+pub enum Stage { attack, decay, release }
+
+/// The live envelope. Its coefficients a, d and r are set once from the spec and the sample rate.
+pub record Env {
+  level: f64,
+  stage: Stage,
+  spec: EnvSpec,
+  a: f64,
+  d: f64,
+  r: f64,
+}
+
+/// An operator. fixed is 0 when the operator follows the note's pitch.
+pub record Op {
+  name: String,
+  ratio: f64,
+  detune: f64,
+  fixed: f64,
+  heard: bool,
+  env: EnvSpec,
+}
+
+/// A modulation edge: `from` modulates `to` by `amount`.
+pub record Cable {
+  from: String,
+  to: String,
+  amount: f64,
+}
+
+/// Only ops and mods are read here; the patch's other fields are not declared.
+pub record Patch {
+  ops: [Op],
+  mods: [Cable],
+}
+
+// ---- Constants ---------------------------------------------------------------------------------
+
+let LN_1000: f64 = 6.907755278982137
+
+let NAMES: [String] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+// Where a keyboard's first key sits, and how many keys the Control has (fm.ui.js).
+pub let KEYS_FIRST: int = 48
+pub let KEYS_COUNT: int = 25
+
+// ---- Envelope (fm/env.js) ----------------------------------------------------------------------
+
+// A stage's time is how long it takes to cover 99.9% of its distance (60 dB).
+fn coef(time: f64, rate: f64) -> f64 {
+  if time <= 0.0 {
+    return 1.0
+  }
+  return 1.0 - exp(-LN_1000 / (time * rate))
+}
+
+pub fn makeEnv(spec: EnvSpec, rate: f64) -> Env {
+  return Env(
+    level: 0.0, stage: .attack, spec: spec,
+    a: coef(spec.attack, rate), d: coef(spec.decay, rate), r: coef(spec.release, rate),
+  )
+}
+
+// REWRITE: the original release(e) assigns e.stage in place. A parameter cannot be changed by the caller's
+// value in Bench, so release returns the envelope with the new stage. shape is the only caller.
+pub fn release(e: Env) -> Env {
+  var n = e
+  n.stage = .release
+  return n
+}
+
+// REWRITE: stepEnv changed its argument in place and returned the level. It now returns the stepped envelope
+// and the level as a pair; the caller carries the envelope forward. Each step copies a record.
+// GUESS: `n.level += ...` compound assignment on a record field of a var is allowed.
+pub fn stepEnv(e: Env) -> (Env, f64) {
+  var n = e
+  if n.stage == .attack {
+    // aim a hair high so the stage ends in finite time
+    n.level += (1.001 - n.level) * n.a
+    if n.level >= 1.0 {
+      n.level = 1.0
+      n.stage = .decay
+    }
+  } else if n.stage == .decay {
+    n.level += (n.spec.sustain - n.level) * n.d
+  } else if n.stage == .release {
+    n.level -= n.level * n.r
+  }
+  return (n, n.level)
+}
+
+// The envelope's shape for a note held `hold` seconds: `points` levels over `hold + tail` seconds,
+// played at a virtual rate so a picture needs no real render.
+// GUESS: points is an int (a count of samples); the original takes it as a plain number.
+pub fn shape(spec: EnvSpec, hold: f64, tail: f64, points: int) -> [f64] {
+  let span = hold + tail
+  let rate = f64(points) / span
+  var e = makeEnv(spec, rate)
+  var out: [f64] = []
+  for i in 0..<points {
+    if f64(i) / rate >= hold && e.stage != .release {
+      e = release(e)
+    }
+    let (next, level) = stepEnv(e)
+    e = next
+    out.push(level)
+  }
+  return out
+}
+
+// ---- Graph order (fm/graph.js) -----------------------------------------------------------------
+
+// Names in an order where every modulator comes before the operators it feeds, or none
+// when the graph has a cycle.
+// GUESS: indegree is a map from name to int; a missing key reads as none, so `?? 0` gives the zero the original's
+// initialization sets. The original's `{}` object has the same keys.
+// DIFFERS: an edge naming an operator that is not in `names` adds an entry here and can later reach zero and be
+// emitted; the original leaves such an entry NaN, so it is never emitted. Callers in this file pass only known
+// names, but the function as written could return a list with an extra name.
+pub fn order(names: [String], edges: [(String, String)]) -> [String]? {
+  var indegree = [String: int]()
+  for n in names {
+    indegree[n] = 0
+  }
+  // GUESS: `_` as a discard in a for pattern; the draft shows only named bindings.
+  for (_, to) in edges {
+    indegree[to] = (indegree[to] ?? 0) + 1
+  }
+  // GUESS: `removeFirst()` stands in for the original's shift(); it returns String? so the loop unwraps it.
+  var ready: [String] = names.filter((n) => (indegree[n] ?? 0) == 0)
+  var out: [String] = []
+  while ready.count > 0 {
+    if let n = ready.removeFirst() {
+      out.push(n)
+      for (from, to) in edges {
+        if from != n {
+          continue
+        }
+        indegree[to] = (indegree[to] ?? 0) - 1
+        if (indegree[to] ?? 0) == 0 {
+          ready.push(to)
+        }
+      }
+    }
+  }
+  if out.count == names.count {
+    return out
+  }
+  return none
+}
+
+// ---- Pitch (fm/pitch.js) -----------------------------------------------------------------------
+
+pub fn noteHz(note: f64) -> f64 {
+  return 440.0 * pow(2.0, (note - 69.0) / 12.0)
+}
+
+// DIFFERS: a non-finite note (nan, inf) or one beyond the int range traps at int(...), where the original prints
+// "undefined" or a long number. Note numbers in use are small whole or fractional values, so this does not arise.
+// GUESS: f64 `%` takes the dividend's sign, as the int `%` does (the draft's rule is stated for int only).
+pub fn noteName(note: f64) -> String {
+  let whole = roundHalfUp(note)
+  let pc = int(((whole % 12.0) + 12.0) % 12.0)
+  let octave = int(floor(whole / 12.0)) - 1
+  return "{NAMES[pc]}{octave}"
+}
+
+// An operator's frequency for a note of `hz`: a fixed frequency wins, else ratio times hz, detuned.
+pub fn opHz(op: Op, hz: f64) -> f64 {
+  if op.fixed > 0.0 {
+    return op.fixed
+  }
+  return op.ratio * hz * pow(2.0, op.detune / 1200.0)
+}
+
+// ---- Patch order (fm/patch.js, orderedOps) -----------------------------------------------------
+
+// Operators with modulators first; none on a cycle (the Grammar has refused one already).
+// GUESS: the original's find(), which may give undefined, becomes if-let; every name here comes from the ops,
+// so nothing is dropped in practice.
+pub fn orderedOps(patch: Patch) -> [Op]? {
+  guard let names = order(patch.ops.map((o) => o.name), patch.mods.map((m) => (m.from, m.to))) else {
+    return none
+  }
+  var out: [Op] = []
+  for n in names {
+    if let o = patch.ops.find((x) => x.name == n) {
+      out.push(o)
+    }
+  }
+  return out
+}

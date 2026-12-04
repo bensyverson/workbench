@@ -1,0 +1,145 @@
+// FM synth helpers, ported from fm/env.js, fm/graph.js, fm/pitch.js and fm/patch.js (orderedOps).
+
+type Stage = "attack" | "decay" | "release"
+
+type EnvSpec = { attack: float, decay: float, sustain: float, release: float }
+
+type Env = { level: float, stage: Stage, spec: EnvSpec, a: float, d: float, r: float }
+
+type Op = { name: string, ratio: float, detune: float, fixed: float, heard: boolean, env: EnvSpec }
+
+type Cable = { from: string, to: string, amount: float }
+
+// Only the two fields this code reads; the original patch has more.
+type Patch = { ops: Op[], mods: Cable[] }
+
+const LN_1000: float = 6.907755278982137
+
+// A stage's time is how long it takes to cover 99.9% of its distance.
+function coef(time: float, rate: float): float {
+  return time <= 0.0 ? 1.0 : 1.0 - Math.exp(-LN_1000 / (time * rate))
+}
+
+export function makeEnv(spec: EnvSpec, rate: float): Env {
+  return { level: 0.0, stage: "attack", spec, a: coef(spec.attack, rate), d: coef(spec.decay, rate), r: coef(spec.release, rate) }
+}
+
+// REWRITE: the original's release mutated the envelope it was given. A parameter cannot change in Bench, so release returns a new Env, and callers write e = release(e).
+export function release(e: Env): Env {
+  return { ...e, stage: "release" }
+}
+
+// The level after one more sample, as a new envelope; the caller keeps the new one.
+// REWRITE: stepEnv mutated its argument and returned the level; here it returns the stepped Env, and the caller reads .level.
+export function stepEnv(e: Env): Env {
+  if (e.stage == "attack") {
+    // aim a hair high so the stage ends in finite time
+    const level = e.level + (1.001 - e.level) * e.a
+    if (level >= 1.0) {
+      return { ...e, level: 1.0, stage: "decay" }
+    }
+    return { ...e, level }
+  }
+  if (e.stage == "decay") {
+    return { ...e, level: e.level + (e.spec.sustain - e.level) * e.d }
+  }
+  if (e.stage == "release") {
+    return { ...e, level: e.level - e.level * e.r }
+  }
+  return e
+}
+
+/** The envelope's shape for a note held `hold` seconds: `points` levels over `hold + tail` seconds. */
+export function shape(spec: EnvSpec, hold: float, tail: float, points: int): float[] {
+  const span = hold + tail
+  const rate = float(points) / span
+  let e = makeEnv(spec, rate)
+  let out: float[] = []
+  for (let i = 0; i < points; i++) {
+    if (float(i) / rate >= hold && e.stage != "release") {
+      e = release(e)
+    }
+    e = stepEnv(e)
+    out.push(e.level)
+  }
+  return out
+}
+
+// REWRITE: the original indegree object is a Map here; indegree[x] += 1 becomes a get and a set.
+// Names in an order where every modulator comes before the operators it feeds, or none when the graph has a cycle.
+export function order(names: string[], edges: [string, string][]): string[]? {
+  let indegree: Map<string, int> = new Map()
+  for (const n of names) {
+    indegree.set(n, 0)
+  }
+  for (const e of edges) {
+    const to = e[1]
+    indegree.set(to, (indegree.get(to) ?? 0) + 1)
+  }
+  // GUESS: comparing an int? with 0 is a content comparison, so a missing name is not 0.
+  let ready: string[] = names.filter((n) => indegree.get(n) == 0)
+  let out: string[] = []
+  while (ready.length > 0) {
+    const n = ready.shift()
+    if (n == none) { break }
+    out.push(n)
+    for (const e of edges) {
+      if (e[0] != n) { continue }
+      const to = e[1]
+      // DIFFERS: an edge naming a name not in `names` is counted here and can enter the order; the original gave it NaN and never did.
+      const left = (indegree.get(to) ?? 0) - 1
+      indegree.set(to, left)
+      if (left == 0) {
+        ready.push(to)
+      }
+    }
+  }
+  if (out.length == names.length) {
+    return out
+  }
+  return none
+}
+
+// REWRITE: the original's helper returned a pair, and an inline [m.from, m.to] inside map would be typed string[][]; a named function makes the tuple explicit.
+function edgeOf(m: Cable): [string, string] {
+  return [m.from, m.to]
+}
+
+// Operators with modulators first; none on a cycle.
+export function orderedOps(patch: Patch): Op[]? {
+  const names = order(patch.ops.map((o) => o.name), patch.mods.map((m) => edgeOf(m)))
+  if (names == none) {
+    return none
+  }
+  let out: Op[] = []
+  for (const n of names) {
+    // The names come from patch.ops, so none here is unreachable; the find result is optional and must be opened.
+    const op = patch.ops.find((o) => o.name == n)
+    if (op == none) { return none }
+    out.push(op)
+  }
+  return out
+}
+
+// The base frequency of the keyboard's first key and its key count (fm.ui.js).
+export const KEYS_FIRST: int = 48
+export const KEYS_COUNT: int = 25
+
+// Equal temperament: MIDI note number to hertz (A4 = 69 = 440 Hz).
+export function noteHz(note: float): float {
+  return 440.0 * Math.pow(2.0, (note - 69.0) / 12.0)
+}
+
+const NAMES: string[] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+// DIFFERS: int(...) traps for a note that is NaN, infinite or outside the 32-bit range; the original printed "undefinedNaN" or similar. Notes from the keyboard are always in range.
+export function noteName(note: float): string {
+  const r = Math.round(note)
+  const pc = ((int(r) % 12) + 12) % 12
+  return `${NAMES[pc]}${Math.floor(r / 12.0) - 1.0}`
+}
+
+// An operator's frequency for a note of `hz`: a fixed frequency wins, else ratio times hz, detuned.
+export function opHz(op: Op, hz: float): float {
+  return op.fixed > 0.0 ? op.fixed : op.ratio * hz * Math.pow(2.0, op.detune / 1200.0)
+}

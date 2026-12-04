@@ -1,0 +1,369 @@
+// Outline primitives, ported from grotesk/prims.js. A contour is a closed list of nodes, y up.
+// Solid contours run counter-clockwise and counters clockwise, so overlapping solids add under the nonzero rule.
+
+/// A point of a contour. `type` is the segment that ends on the node.
+pub record Node {
+  x: f64,
+  y: f64,
+  type: NodeType,
+}
+
+pub enum NodeType { LINE, CURVE, OFFCURVE }
+
+/// The face's settings. The code here reads only s, t, h, tan, w and sb.
+pub record Face {
+  x: f64,
+  C: f64,
+  A: f64,
+  D: f64,
+  s: f64,
+  t: f64,
+  wd: f64,
+  o: f64,
+  w: f64,
+  h: f64,
+  serif: f64,
+  sb: f64,
+  track: f64,
+  tan: f64,
+  a2: bool,
+  g2: bool,
+}
+
+/// A glyph recipe: its contours, its left and right side bearings in units of sb, and an optional advance.
+pub record Recipe {
+  c: [[Node]],
+  l: f64,
+  r: f64,
+  adv: f64?,
+}
+
+pub record Box {
+  x0: f64,
+  y0: f64,
+  x1: f64,
+  y1: f64,
+}
+
+pub record Glyph {
+  ch: String,
+  name: String,
+  custom: bool,
+  adv: f64,
+  lsb: f64,
+  rsb: f64,
+  x0: f64,
+  x1: f64,
+  y0: f64,
+  y1: f64,
+  contours: int,
+  nodes: int,
+  d: String,
+}
+
+let K90: f64 = 0.5523
+
+fn near(a: Node, b: Node) -> bool {
+  return abs(a.x - b.x) < 1e-6 && abs(a.y - b.y) < 1e-6
+}
+
+/// A contour under construction, starting on-curve at (x, y). The builder object of the original
+/// becomes a chain: path(...).arc(...).line(...).done(), each step taking the contour so far.
+pub fn path(x: f64, y: f64) -> [Node] {
+  return [Node(x: x, y: y, type: .LINE)]
+}
+
+fn line(c: [Node], x: f64, y: f64) -> [Node] {
+  var n = c
+  n.push(Node(x: x, y: y, type: .LINE))
+  return n
+}
+
+/// An elliptic arc about (cx, cy) from angle a0 to a1 (radians, either way round); h is the handle ratio of a quarter (0.5523 is a circle).
+fn arc(c: [Node], cx: f64, cy: f64, rx: f64, ry: f64, a0: f64, a1: f64, h: f64) -> [Node] {
+  var n = c
+  // GUESS: `max(1, int(...))`: the literal 1 takes int from the int argument.
+  let pieces = max(1, int(ceil(abs(a1 - a0) / (pi / 2.0) - 1e-9)))
+  // DIFFERS: a span over about 2^31 quarter turns traps in int(...) where the original would keep going.
+  let th = (a1 - a0) / f64(pieces)
+  // GUESS: `4.0 / 3.0` is typed f64 by the parenthesized product with an f64.
+  let k = (4.0 / 3.0) * tan(th / 4.0) * (h / K90)
+  for i in 0..<pieces {
+    let t0 = a0 + f64(i) * th
+    let t1 = t0 + th
+    let px0 = cx + rx * cos(t0)
+    let py0 = cy + ry * sin(t0)
+    let px1 = cx + rx * cos(t1)
+    let py1 = cy + ry * sin(t1)
+    n.push(Node(x: px0 - k * rx * sin(t0), y: py0 + k * ry * cos(t0), type: .OFFCURVE))
+    n.push(Node(x: px1 + k * rx * sin(t1), y: py1 - k * ry * cos(t1), type: .OFFCURVE))
+    n.push(Node(x: px1, y: py1, type: .CURVE))
+  }
+  return n
+}
+
+fn done(c: [Node]) -> [Node] {
+  var n = c
+  let last = n[n.count - 1]
+  if last.type == NodeType.CURVE && near(last, n[0]) {
+    n.pop()
+    n[0].type = NodeType.CURVE
+  }
+  return n
+}
+
+fn signedArea(nodes: [Node]) -> f64 {
+  var a = 0.0
+  let n = nodes.count
+  // REWRITE: the original forEach with a closure becomes an index loop; the sum is the same.
+  for i in 0..<n {
+    let p = nodes[i]
+    let q = nodes[(i + 1) % n]
+    a += p.x * q.y - q.x * p.y
+  }
+  return a
+}
+
+/// A polygon from points, made counter-clockwise whatever order they came in.
+pub fn poly(pts: [(f64, f64)]) -> [Node] {
+  let nodes = pts.map((p) => Node(x: p.0, y: p.1, type: .LINE))
+  // REWRITE: the original's `? :` becomes an if with return (Bench has no ternary); reverse() in place becomes reversed(), which returns a new list.
+  if signedArea(nodes) < 0.0 {
+    return nodes.reversed()
+  }
+  return nodes
+}
+
+pub fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> [Node] {
+  return poly([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+}
+
+/// A stroke between two centre points, with flat horizontal ends of width wd.
+pub fn diag(xa: f64, ya: f64, xb: f64, yb: f64, wd: f64) -> [Node] {
+  return poly([(xa - wd / 2.0, ya), (xa + wd / 2.0, ya), (xb + wd / 2.0, yb), (xb - wd / 2.0, yb)])
+}
+
+/// An elliptic ring: wide stems at the sides, thin strokes top and bottom. Returns the outline then its counter.
+pub fn ring(F: Face, cx: f64, cy: f64, rx: f64, ry: f64) -> [[Node]] {
+  let irx = max(rx - F.s, 2.0)
+  let iry = max(ry - F.t, 2.0)
+  return [
+    path(cx + rx, cy).arc(cx, cy, rx, ry, 0.0, 2.0 * pi, F.h).done(),
+    path(cx + irx, cy).arc(cx, cy, irx, iry, 0.0, -2.0 * pi, F.h).done(),
+  ]
+}
+
+/// A stroke along an ellipse from angle a0 to a1 (radians); it ends square to the curve.
+pub fn band(F: Face, cx: f64, cy: f64, rx: f64, ry: f64, a0: f64, a1: f64) -> [Node] {
+  let irx = max(rx - F.s, 2.0)
+  let iry = max(ry - F.t, 2.0)
+  let at = (r: f64, q: f64, a: f64) -> (f64, f64) => (cx + r * cos(a), cy + q * sin(a))
+  if a1 > a0 {
+    let (ox, oy) = at(rx, ry, a0)
+    let (ix, iy) = at(irx, iry, a1)
+    return path(ox, oy).arc(cx, cy, rx, ry, a0, a1, F.h).line(ix, iy).arc(cx, cy, irx, iry, a1, a0, F.h).done()
+  }
+  let (ix, iy) = at(irx, iry, a0)
+  let (ox, oy) = at(rx, ry, a1)
+  return path(ix, iy).arc(cx, cy, irx, iry, a0, a1, F.h).line(ox, oy).arc(cx, cy, rx, ry, a1, a0, F.h).done()
+}
+
+// REWRITE: the original map helper spread each node and merged f's result. Bench has no spread, so each
+// caller returns p.with(...), which copies the node and changes the named fields: the same result.
+fn mapNodes(contours: [[Node]], f: (Node) -> Node) -> [[Node]] {
+  return contours.map((c) => c.map(f))
+}
+
+/// Slides every contour by (dx, dy).
+pub fn shift(contours: [[Node]], dx: f64, dy: f64 = 0.0) -> [[Node]] {
+  return mapNodes(contours, (p) => p.with(x: p.x + dx, y: p.y + dy))
+}
+
+// GUESS: the draft does not say whether a parameter may share a builtin's name; renamed from `tan` to `slope`.
+/// The slant: x moves by y * tan(angle), about the baseline.
+pub fn shear(contours: [[Node]], slope: f64) -> [[Node]] {
+  return mapNodes(contours, (p) => p.with(x: p.x + p.y * slope))
+}
+
+/// Turns every contour half way round the point (cx, cy): a 6 becomes a 9.
+pub fn rot180(contours: [[Node]], cx: f64, cy: f64) -> [[Node]] {
+  return mapNodes(contours, (p) => p.with(x: 2.0 * cx - p.x, y: 2.0 * cy - p.y))
+}
+
+/// The box of the drawn outline, curves sampled (control points alone would overstate it).
+pub fn bounds(contours: [[Node]]) -> Box {
+  // REWRITE: the original's see() closure assigns four outer variables, which Bench does not allow. Instead the
+  // sampled points are collected in a list and the extremes are taken at the end. The Infinity sentinel becomes
+  // inf, which the draft lists as an f64 constant.
+  var pts: [(f64, f64)] = []
+  for c in contours {
+    let n = c.count
+    for (i, p) in c.indexed() {
+      if p.type == NodeType.OFFCURVE {
+        continue
+      }
+      pts.push((p.x, p.y))
+      if p.type != NodeType.CURVE {
+        continue
+      }
+      let a = c[(i - 3 + n) % n]
+      let b = c[(i - 2 + n) % n]
+      let d = c[(i - 1 + n) % n]
+      for k in 1..<8 {
+        let u = f64(k) / 8.0
+        let v = 1.0 - u
+        let bx = pow(v, 3.0) * a.x + 3.0 * v * v * u * b.x + 3.0 * v * u * u * d.x + pow(u, 3.0) * p.x
+        let by = pow(v, 3.0) * a.y + 3.0 * v * v * u * b.y + 3.0 * v * u * u * d.y + pow(u, 3.0) * p.y
+        pts.push((bx, by))
+      }
+    }
+  }
+  if pts.count == 0 {
+    return Box(x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0)
+  }
+  // GUESS: min and max with a NaN coordinate: the draft does not say; the original's Math.min propagates NaN.
+  let xs = pts.map((q) => q.0)
+  let ys = pts.map((q) => q.1)
+  return Box(
+    x0: xs.reduce(inf, (a, v) => min(a, v)),
+    y0: ys.reduce(inf, (a, v) => min(a, v)),
+    x1: xs.reduce(-inf, (a, v) => max(a, v)),
+    y1: ys.reduce(-inf, (a, v) => max(a, v)),
+  )
+}
+
+fn r1(v: f64) -> f64 {
+  // The original's Math.round rounds halves toward +infinity, which is roundHalfUp.
+  return roundHalfUp(v * 10.0) / 10.0
+}
+
+// GUESS: a non-finite coordinate prints however the draft prints inf or nan (the draft gives no form); JavaScript prints "Infinity" and "NaN".
+// Shortest-decimal output is assumed to match JavaScript's outside the exponent range (below 1e-7, from 1e21).
+fn xy(p: Node) -> String {
+  return "{r1(p.x)} {r1(p.y)}"
+}
+
+/// SVG path data (y up, the glyph's own units) for a list of contours.
+pub fn pathData(contours: [[Node]]) -> String {
+  var d = ""
+  for c in contours {
+    let n = c.count
+    d += "M{xy(c[0])}"
+    // DIFFERS: an empty or malformed contour traps (index out of range) where the original throws a TypeError. Both stop.
+    var off: [Node] = []
+    for i in 1..<n {
+      let p = c[i]
+      if p.type == NodeType.OFFCURVE {
+        off.push(p)
+      } else if p.type == NodeType.CURVE {
+        d += "C{xy(off[0])} {xy(off[1])} {xy(p)}"
+        off = [Node]()
+      } else {
+        d += "L{xy(p)}"
+      }
+    }
+    if c[0].type == NodeType.CURVE {
+      d += "C{xy(off[0])} {xy(off[1])} {xy(c[0])}"
+    }
+    d += "Z"
+  }
+  return d
+}
+
+// REWRITE: the original's regex /([MLCZ])([^MLCZ]*)/g becomes this scanner: each command letter starts a segment,
+// and the text up to the next letter is its body. Text before the first letter is dropped, as the regex drops it.
+fn segments(d: String) -> [(Char, String)] {
+  var out: [(Char, String)] = []
+  var cmd: Char? = none
+  var body = ""
+  for ch in d.chars {
+    if ch == 'M' || ch == 'L' || ch == 'C' || ch == 'Z' {
+      if let c = cmd {
+        out.push((c, body))
+      }
+      cmd = ch
+      body = ""
+    } else {
+      body += String([ch])
+    }
+  }
+  if let c = cmd {
+    out.push((c, body))
+  }
+  return out
+}
+
+/// Contours back from path data (the export reads what the state holds).
+pub fn fromPathData(d: String) -> [[Node]] {
+  var out: [[Node]] = []
+  // REWRITE: the original's cur = null (no path yet) becomes an empty list; push on it is caught by the trap rule below.
+  var cur: [Node] = []
+  for seg in segments(d) {
+    let cmd = seg.0
+    // DIFFERS: toF64 returns none for text it does not read; the original's Number() may accept a few other forms
+    // (such as "0x1A" or " Infinity"). Those become nan here. The draft's own output forms read back the same.
+    let v = seg.1.words().map((w) => w.toF64() ?? nan)
+    // DIFFERS: a missing number traps (index out of range) where the original gives undefined; a leading L or C
+    // with no M also stops (trap) rather than throwing a TypeError. Both stop on malformed input.
+    if cmd == 'M' {
+      cur = [Node(x: v[0], y: v[1], type: .LINE)]
+    } else if cmd == 'L' {
+      cur.push(Node(x: v[0], y: v[1], type: .LINE))
+    } else if cmd == 'C' {
+      cur.push(Node(x: v[0], y: v[1], type: .OFFCURVE))
+      cur.push(Node(x: v[2], y: v[3], type: .OFFCURVE))
+      cur.push(Node(x: v[4], y: v[5], type: .CURVE))
+    } else {
+      let first = cur[0]
+      let last = cur[cur.count - 1]
+      if last.type == NodeType.CURVE && near(last, first) {
+        cur.pop()
+        cur[0].type = NodeType.CURVE
+      }
+      out.push(cur)
+    }
+  }
+  return out
+}
+
+// From build.js: the glyph names the .glyphs export uses, and the face's shapes.
+
+/// Glyphs.app names for the characters the face covers.
+pub let GLYPH_NAMES: [String: String] = [
+  " ": "space", ".": "period", ",": "comma", "-": "hyphen", ":": "colon", "!": "exclam", "'": "quotesingle",
+  "0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "5": "five", "6": "six", "7": "seven", "8": "eight", "9": "nine",
+]
+
+// GUESS: a map lookup returns String?; `?? ch` falls back to the character itself.
+pub fn nameOf(ch: String) -> String {
+  return GLYPH_NAMES[ch] ?? ch
+}
+
+/// One recipe made into a glyph: slanted, then moved so its side bearings are the face's.
+pub fn shape(F: Face, ch: String, name: String, rec: Recipe, custom: bool) -> Glyph {
+  var c = rec.c
+  if F.tan != 0.0 {
+    c = shear(c, F.tan)
+  }
+  var b = Box(x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0)
+  // GUESS: `let` with no value, assigned once on each branch, is the draft's rule for "every path assigns it".
+  let adv: f64
+  let lsb: f64
+  let rsb: f64
+  if c.count == 0 {
+    adv = rec.adv ?? (230.0 * F.w)
+    lsb = 0.0
+    rsb = 0.0
+  } else {
+    b = bounds(c)
+    lsb = F.sb * rec.l
+    rsb = F.sb * rec.r
+    c = shift(c, lsb - b.x0)
+    adv = b.x1 - b.x0 + lsb + rsb
+  }
+  return Glyph(
+    ch: ch, name: name, custom: custom, adv: adv, lsb: lsb, rsb: rsb,
+    x0: lsb, x1: lsb + (b.x1 - b.x0), y0: b.y0, y1: b.y1,
+    contours: c.count, nodes: c.reduce(0, (n, k) => n + k.count), d: pathData(c),
+  )
+}

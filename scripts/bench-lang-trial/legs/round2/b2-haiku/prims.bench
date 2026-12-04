@@ -1,0 +1,322 @@
+// Outline primitives, ported from grotesk/prims.js and the shape part of grotesk/build.js.
+// A contour is a closed list of nodes; the first node's type is the segment that closes it.
+
+type NodeType = "LINE" | "CURVE" | "OFFCURVE"
+
+type Node = { x: float, y: float, type: NodeType }
+
+type Box = { x0: float, y0: float, x1: float, y1: float }
+
+type Face = {
+  x: float, C: float, A: float, D: float, s: float, t: float, wd: float,
+  o: float, w: float, h: float, serif: float, sb: float, track: float,
+  tan: float, a2: boolean, g2: boolean,
+}
+
+type Recipe = { c: Node[][], l: float, r: float, adv: float? }
+
+type Glyph = {
+  ch: string, name: string, custom: boolean, adv: float, lsb: float, rsb: float,
+  x0: float, x1: float, y0: float, y1: float, contours: int, nodes: int, d: string,
+}
+
+const K90: float = 0.5523
+
+// REWRITE: the original's top-level near, rect, diag and shift were arrow consts; a top-level const takes a literal, so each is a function here.
+function nodeOf(x: float, y: float, kind: NodeType): Node {
+  return { x, y, type: kind }
+}
+
+function near(a: Node, b: Node): boolean {
+  return Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6
+}
+
+// REWRITE: path() returned a builder object whose methods mutated a closed-over list. Bench has neither, so the builder is a chain of functions, each taking the contour and returning a new one: path(x, y).arc(...).line(...).done().
+
+/** A contour under construction, starting on-curve at (x, y). */
+export function path(x: float, y: float): Node[] {
+  return [nodeOf(x, y, "LINE")]
+}
+
+export function line(c: Node[], x: float, y: float): Node[] {
+  let out: Node[] = c
+  out.push(nodeOf(x, y, "LINE"))
+  return out
+}
+
+/** An elliptic arc about (cx, cy) from angle a0 to a1 (radians, either way round); h is the handle ratio of a quarter (0.5523 is a circle). */
+export function arc(c: Node[], cx: float, cy: float, rx: float, ry: float, a0: float, a1: float, h: float): Node[] {
+  let out: Node[] = c
+  // GUESS: int(-0) is 0 (ceil of a tiny negative number gives -0, which is whole).
+  const pieces = Math.max(1, int(Math.ceil(Math.abs(a1 - a0) / (Math.PI / 2.0) - 1e-9)))
+  const th = (a1 - a0) / float(pieces)
+  const k = (4.0 / 3.0) * Math.tan(th / 4.0) * (h / K90)
+  for (let i = 0; i < pieces; i++) {
+    const t0 = a0 + float(i) * th
+    const t1 = t0 + th
+    const px0 = cx + rx * Math.cos(t0)
+    const py0 = cy + ry * Math.sin(t0)
+    const px1 = cx + rx * Math.cos(t1)
+    const py1 = cy + ry * Math.sin(t1)
+    out.push(nodeOf(px0 - k * rx * Math.sin(t0), py0 + k * ry * Math.cos(t0), "OFFCURVE"))
+    out.push(nodeOf(px1 + k * rx * Math.sin(t1), py1 - k * ry * Math.cos(t1), "OFFCURVE"))
+    out.push(nodeOf(px1, py1, "CURVE"))
+  }
+  return out
+}
+
+/** Closes the contour: a last curve that ends on the first node becomes the closing segment. */
+export function done(c: Node[]): Node[] {
+  let out: Node[] = c
+  const last = out[out.length - 1]
+  if (last.type == "CURVE" && near(last, out[0])) {
+    out.pop()
+    out[0].type = "CURVE"
+  }
+  return out
+}
+
+function signedArea(nodes: Node[]): float {
+  // REWRITE: the original summed with forEach; Bench has no forEach, so this is a counting loop.
+  let a = 0.0
+  for (let i = 0; i < nodes.length; i++) {
+    const p = nodes[i]
+    const q = nodes[(i + 1) % nodes.length]
+    a += p.x * q.y - q.x * p.y
+  }
+  return a
+}
+
+/** A polygon from points, made counter-clockwise whatever order they came in. */
+export function poly(pts: [float, float][]): Node[] {
+  // REWRITE: the original destructured each pair in the arrow's parameters; Bench takes a tuple's parts by index.
+  let out: Node[] = pts.map((p) => nodeOf(p[0], p[1], "LINE"))
+  if (signedArea(out) < 0.0) {
+    out.reverse()
+  }
+  return out
+}
+
+export function rect(x0: float, y0: float, x1: float, y1: float): Node[] {
+  return poly([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+}
+
+/** A stroke between two centre points, with flat horizontal ends of width wd. */
+export function diag(xa: float, ya: float, xb: float, yb: float, wd: float): Node[] {
+  return poly([[xa - wd / 2.0, ya], [xa + wd / 2.0, ya], [xb + wd / 2.0, yb], [xb - wd / 2.0, yb]])
+}
+
+/** An elliptic ring: wide stems at the sides, thin strokes top and bottom. Returns the outline then its counter. */
+export function ring(F: Face, cx: float, cy: float, rx: float, ry: float): Node[][] {
+  const irx = Math.max(rx - F.s, 2.0)
+  const iry = Math.max(ry - F.t, 2.0)
+  return [
+    path(cx + rx, cy).arc(cx, cy, rx, ry, 0.0, 2.0 * Math.PI, F.h).done(),
+    path(cx + irx, cy).arc(cx, cy, irx, iry, 0.0, -2.0 * Math.PI, F.h).done(),
+  ]
+}
+
+/** A stroke along an ellipse from angle a0 to a1 (radians); it ends square to the curve. */
+export function band(F: Face, cx: float, cy: float, rx: float, ry: float, a0: float, a1: float): Node[] {
+  const irx = Math.max(rx - F.s, 2.0)
+  const iry = Math.max(ry - F.t, 2.0)
+  const at = (r: float, q: float, a: float): [float, float] => [cx + r * Math.cos(a), cy + q * Math.sin(a)]
+  if (a1 > a0) {
+    const [ox, oy] = at(rx, ry, a0)
+    const [ix, iy] = at(irx, iry, a1)
+    return path(ox, oy).arc(cx, cy, rx, ry, a0, a1, F.h).line(ix, iy).arc(cx, cy, irx, iry, a1, a0, F.h).done()
+  }
+  const [ix, iy] = at(irx, iry, a0)
+  const [ox, oy] = at(rx, ry, a1)
+  return path(ix, iy).arc(cx, cy, irx, iry, a0, a1, F.h).line(ox, oy).arc(cx, cy, rx, ry, a1, a0, F.h).done()
+}
+
+// REWRITE: the original map() spread a partial object ({ x } or { x, y }) over each node. Bench has no partial records, so each transform rebuilds the node.
+function moveNode(p: Node, dx: float, dy: float): Node {
+  return { x: p.x + dx, y: p.y + dy, type: p.type }
+}
+
+function shearNode(p: Node, tan: float): Node {
+  return { x: p.x + p.y * tan, y: p.y, type: p.type }
+}
+
+function turnNode(p: Node, cx: float, cy: float): Node {
+  return { x: 2.0 * cx - p.x, y: 2.0 * cy - p.y, type: p.type }
+}
+
+/** Slides every contour by (dx, dy). */
+export function shift(contours: Node[][], dx: float, dy: float = 0.0): Node[][] {
+  return contours.map((c) => c.map((p) => moveNode(p, dx, dy)))
+}
+
+/** The slant: x moves by y * tan(angle), about the baseline. */
+export function shear(contours: Node[][], tan: float): Node[][] {
+  return contours.map((c) => c.map((p) => shearNode(p, tan)))
+}
+
+/** Turns every contour half way round the point (cx, cy): a 6 becomes a 9. */
+export function rot180(contours: Node[][], cx: float, cy: float): Node[][] {
+  return contours.map((c) => c.map((p) => turnNode(p, cx, cy)))
+}
+
+function seeBox(b: Box, x: float, y: float): Box {
+  return { x0: Math.min(b.x0, x), y0: Math.min(b.y0, y), x1: Math.max(b.x1, x), y1: Math.max(b.y1, y) }
+}
+
+// One coordinate of a cubic Bezier at u, in the original's order of operations.
+function cubic(p0: float, p1: float, p2: float, p3: float, u: float): float {
+  const v = 1.0 - u
+  return v ** 3.0 * p0 + 3.0 * v * v * u * p1 + 3.0 * v * u * u * p2 + u ** 3.0 * p3
+}
+
+/** The box of the drawn outline, curves sampled (control points alone would overstate it). */
+export function bounds(contours: Node[][]): Box {
+  // REWRITE: the original's see() closure assigned the four extremes; here each step returns a new Box.
+  let b: Box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }
+  for (const c of contours) {
+    for (let i = 0; i < c.length; i++) {
+      const p = c[i]
+      if (p.type == "OFFCURVE") { continue }
+      b = seeBox(b, p.x, p.y)
+      if (p.type != "CURVE") { continue }
+      const a = c[(i - 3 + c.length) % c.length]
+      const q = c[(i - 2 + c.length) % c.length]
+      const d = c[(i - 1 + c.length) % c.length]
+      for (let k = 1; k < 8; k++) {
+        const u = float(k) / 8.0
+        b = seeBox(b, cubic(a.x, q.x, d.x, p.x, u), cubic(a.y, q.y, d.y, p.y, u))
+      }
+    }
+  }
+  if (b.x0 == Infinity) {
+    return { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 }
+  }
+  return b
+}
+
+// Rounds to a tenth, as the path data prints it.
+function r1(v: float): float {
+  return Math.round(v * 10.0) / 10.0
+}
+
+/** SVG path data (y up, the glyph's own units) for a list of contours. */
+export function pathData(contours: Node[][]): string {
+  let d = ""
+  for (const c of contours) {
+    const n = c.length
+    d += `M${r1(c[0].x)} ${r1(c[0].y)}`
+    let off: Node[] = []
+    for (let i = 1; i < n; i++) {
+      const p = c[i]
+      if (p.type == "OFFCURVE") {
+        off.push(p)
+      } else if (p.type == "CURVE") {
+        d += `C${r1(off[0].x)} ${r1(off[0].y)} ${r1(off[1].x)} ${r1(off[1].y)} ${r1(p.x)} ${r1(p.y)}`
+        off = []
+      } else {
+        d += `L${r1(p.x)} ${r1(p.y)}`
+      }
+    }
+    if (c[0].type == "CURVE") {
+      d += `C${r1(off[0].x)} ${r1(off[0].y)} ${r1(off[1].x)} ${r1(off[1].y)} ${r1(c[0].x)} ${r1(c[0].y)}`
+    }
+    d += "Z"
+  }
+  return d
+}
+
+// Splits path data into its command letters and the text after each, in order. Text before the first letter is dropped, as the original's match loop drops it.
+// REWRITE: the original used /([MLCZ])([^MLCZ]*)/g; Bench has no regular expressions, so this scans the characters.
+function commandsOf(d: string): [string, string][] {
+  const out: [string, string][] = []
+  let letter = ""
+  let body = ""
+  for (const ch of d.chars) {
+    if (ch == "M" || ch == "L" || ch == "C" || ch == "Z") {
+      if (letter != "") { out.push([letter, body]) }
+      letter = ch
+      body = ""
+    } else {
+      body += ch
+    }
+  }
+  if (letter != "") { out.push([letter, body]) }
+  return out
+}
+
+// DIFFERS: the original read an absent number as undefined; here it is NaN. Both print as NaN in path data.
+function coord(v: float[], i: int): float {
+  return v.at(i) ?? NaN
+}
+
+/** Contours back from path data (the export reads what the state holds). */
+export function fromPathData(d: string): Node[][] {
+  const out: Node[][] = []
+  let cur: Node[] = []
+  for (const cmd of commandsOf(d)) {
+    const letter = cmd[0]
+    // DIFFERS: parseFloat rejects hex and binary tokens that Number accepts; pathData never writes them.
+    const v = cmd[1].words().map((t) => parseFloat(t) ?? NaN)
+    if (letter == "M") {
+      cur = [nodeOf(coord(v, 0), coord(v, 1), "LINE")]
+    } else if (letter == "L") {
+      cur.push(nodeOf(coord(v, 0), coord(v, 1), "LINE"))
+    } else if (letter == "C") {
+      cur.push(
+        nodeOf(coord(v, 0), coord(v, 1), "OFFCURVE"),
+        nodeOf(coord(v, 2), coord(v, 3), "OFFCURVE"),
+        nodeOf(coord(v, 4), coord(v, 5), "CURVE"),
+      )
+    } else {
+      // DIFFERS: the original threw on a Z with no nodes, and on an L or C before any M; here the empty-list index traps.
+      const last = cur[cur.length - 1]
+      if (last.type == "CURVE" && near(last, cur[0])) {
+        cur.pop()
+        cur[0].type = "CURVE"
+      }
+      out.push(cur)
+      // DIFFERS: the original kept cur as the pushed contour, so an L or C after a Z without an M changed the output. Here the next contour starts empty.
+      cur = []
+    }
+  }
+  return out
+}
+
+// REWRITE: GLYPH_NAMES had numeric keys (0 to 9) in an object; Bench uses a Map with string keys.
+// GUESS: a top-level const built with new Map([...]) is a map of literals.
+export const GLYPH_NAMES: Map<string, string> = new Map([
+  [" ", "space"], [".", "period"], [",", "comma"], ["-", "hyphen"], [":", "colon"],
+  ["!", "exclam"], ["'", "quotesingle"],
+  ["0", "zero"], ["1", "one"], ["2", "two"], ["3", "three"], ["4", "four"],
+  ["5", "five"], ["6", "six"], ["7", "seven"], ["8", "eight"], ["9", "nine"],
+])
+
+export function nameOf(ch: string): string {
+  return GLYPH_NAMES.get(ch) ?? ch
+}
+
+/** One recipe made into a glyph: slanted, then moved so its side bearings are the face's. */
+export function shape(F: Face, ch: string, name: string, rec: Recipe, custom: boolean): Glyph {
+  let c: Node[][] = rec.c
+  if (F.tan != 0.0) {
+    c = shear(c, F.tan)
+  }
+  let adv: float = 0.0
+  let lsb: float = 0.0
+  let rsb: float = 0.0
+  let b: Box = { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 }
+  if (c.length == 0) {
+    adv = rec.adv ?? (230.0 * F.w)
+  } else {
+    b = bounds(c)
+    lsb = F.sb * rec.l
+    rsb = F.sb * rec.r
+    c = shift(c, lsb - b.x0)
+    adv = b.x1 - b.x0 + lsb + rsb
+  }
+  return {
+    ch, name, custom, adv, lsb, rsb,
+    x0: lsb, x1: lsb + (b.x1 - b.x0), y0: b.y0, y1: b.y1,
+    contours: c.length, nodes: c.reduce((n, k) => n + k.length, 0), d: pathData(c),
+  }
+}

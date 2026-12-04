@@ -1,0 +1,152 @@
+// FM synth helpers, ported from fm/env.js (envelope), fm/graph.js (order), fm/pitch.js (pitch) and fm/patch.js
+// (orderedOps only).
+
+/// The times and sustain level of an envelope. times are in seconds; sustain is a level from 0 to 1.
+pub record EnvSpec { attack: f64, decay: f64, sustain: f64, release: f64 }
+
+// GUESS: the draft sets no case rule for names; stage members keep the source's lower-case spelling.
+pub enum Stage { attack, decay, release }
+
+/// An ADSR envelope. A value: release and stepEnv return a new one.
+pub record Env { level: f64, stage: Stage, spec: EnvSpec, a: f64, d: f64, r: f64 }
+
+/// One operator of a patch.
+pub record Operator { name: String, ratio: f64, detune: f64, fixed: f64, heard: bool, env: EnvSpec }
+
+/// A modulation: the operator named from modulates the one named to.
+pub record Cable { from: String, to: String, amount: f64 }
+
+/// The fields of a patch the synth reads.
+pub record Patch { ops: [Operator], mods: [Cable] }
+
+// ln(1000): a stage's time is how long it takes to cover 99.9% of its distance (60 dB).
+let LN_1000: f64 = 6.907755278982137
+
+/// The per-sample coefficient for a stage of the given time at the given rate (samples per second).
+fn coef(time: f64, rate: f64) -> f64 {
+  if time <= 0 {
+    return 1
+  }
+  return 1 - exp(-LN_1000 / (time * rate))
+}
+
+/// A fresh envelope in the attack stage, at level 0.
+pub fn makeEnv(spec: EnvSpec, rate: f64) -> Env {
+  return Env(level: 0, stage: Stage.attack, spec: spec, a: coef(spec.attack, rate), d: coef(spec.decay, rate), r: coef(spec.release, rate))
+}
+
+// REWRITE: the source changes the envelope it is given. A parameter cannot be changed in Bench, so the function returns the new value.
+/// The same envelope, moved to its release stage.
+pub fn release(e: Env) -> Env {
+  return e.with(stage: Stage.release)
+}
+
+// REWRITE: the source changes the envelope in place and returns its level. Bench returns the new envelope; the caller reads its level.
+/// The envelope one more sample on. The level is e.level of the result.
+pub fn stepEnv(e: Env) -> Env {
+  if e.stage == Stage.attack {
+    // Aims a hair high, so the stage ends in finite time.
+    let level = e.level + (1.001 - e.level) * e.a
+    if level >= 1 {
+      return e.with(level: 1, stage: Stage.decay)
+    }
+    return e.with(level: level)
+  } else if e.stage == Stage.decay {
+    return e.with(level: e.level + (e.spec.sustain - e.level) * e.d)
+  } else if e.stage == Stage.release {
+    return e.with(level: e.level - e.level * e.r)
+  }
+  return e
+}
+
+/// The envelope's shape for a note held `hold` seconds: `points` levels over `hold + tail` seconds, played at a
+/// virtual rate so a picture needs no real render.
+pub fn shape(spec: EnvSpec, hold: f64, tail: f64, points: int) -> [f64] {
+  let span = hold + tail
+  let rate = f64(points) / span
+  var e = makeEnv(spec, rate)
+  var out: [f64] = []
+  for i in 0..<points {
+    if f64(i) / rate >= hold && e.stage != Stage.release {
+      e = release(e)
+    }
+    e = stepEnv(e)
+    out.push(e.level)
+  }
+  return out
+}
+
+/// nan for a name the map does not hold. The source's undefined does the same arithmetic: it is never 0.
+fn deg(m: [String: f64], n: String) -> f64 {
+  return m[n] ?? nan
+}
+
+// REWRITE: the source shifts the head of a queue, which is undefined when the queue is empty. The loop guard means the
+// ?? "" fallback is never used.
+/// Names in an order where every modulator comes before the operators it feeds, or none when the graph has a cycle.
+pub fn order(names: [String], edges: [(String, String)]) -> [String]? {
+  var indegree: [String: f64] = [String: f64]()
+  for n in names {
+    indegree[n] = 0
+  }
+  for e in edges {
+    indegree[e.1] = deg(indegree, e.1) + 1
+  }
+  // GUESS: a lambda may read the variable indegree, which is not assigned inside the lambda.
+  var ready = names.filter((n) => deg(indegree, n) == 0)
+  var out: [String] = []
+  while ready.count > 0 {
+    let n = ready.removeFirst() ?? ""
+    out.push(n)
+    for e in edges {
+      if e.0 != n {
+        continue
+      }
+      indegree[e.1] = deg(indegree, e.1) - 1
+      if deg(indegree, e.1) == 0 {
+        ready.push(e.1)
+      }
+    }
+  }
+  if out.count == names.count {
+    return out
+  }
+  return none
+}
+
+// GUESS: the draft does not say whether a top-level constant may be pub; both are marked pub as the brief asks.
+pub let KEYS_FIRST: int = 48
+pub let KEYS_COUNT: int = 25
+
+// GUESS: the list of note names is a top-level list of literals, which the draft allows.
+let NAMES: [String] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+/// Equal temperament: MIDI note number to hertz (A4 = 69 = 440 Hz).
+pub fn noteHz(note: f64) -> f64 {
+  return 440 * pow(2, (note - 69) / 12)
+}
+
+// DIFFERS: int() traps for a NaN or a note outside the 32-bit range, where the source prints undefined or a large number.
+/// The note's name and octave, e.g. "A4". The note is rounded to a whole number first.
+pub fn noteName(note: f64) -> String {
+  let n = int(roundHalfUp(note))
+  let pc = ((n % 12) + 12) % 12
+  return "{NAMES[pc]}{floor(f64(n) / 12) - 1}"
+}
+
+/// An operator's frequency for a note of `hz`: a fixed frequency wins, else ratio times hz, detuned.
+pub fn opHz(op: Operator, hz: f64) -> f64 {
+  if op.fixed > 0 {
+    return op.fixed
+  }
+  return op.ratio * hz * pow(2, op.detune / 1200)
+}
+
+/// Operators with modulators first; none on a cycle (the Grammar has refused one already).
+pub fn orderedOps(patch: Patch) -> [Operator?]? {
+  let names = order(patch.ops.map((o) => o.name), patch.mods.map((m) => (m.from, m.to)))
+  if names == none {
+    return none
+  }
+  return names.map((n) => patch.ops.find((o) => o.name == n))
+}

@@ -1,0 +1,149 @@
+// The FM synth's envelope, operator graph and pitch helpers, ported from env.js, graph.js, pitch.js
+// and patch.js (orderedOps only).
+
+record EnvSpec { attack: f64, decay: f64, sustain: f64, release: f64 }
+
+enum Stage { attack, decay, release }
+
+record Env { level: f64, stage: Stage, spec: EnvSpec, a: f64, d: f64, r: f64 }
+
+record Operator { name: String, ratio: f64, detune: f64, fixed: f64, heard: bool, env: EnvSpec }
+
+record Cable { from: String, to: String, amount: f64 }
+
+record Patch { ops: [Operator], mods: [Cable] }
+
+// An ADSR envelope, one pole per stage. A stage's time is how long it takes to cover 99.9% of
+// its distance (60 dB), so "release 0.3" means silent to the ear after about 0.3 s.
+let LN_1000: f64 = 6.907755278982137
+
+fn coef(time: f64, rate: f64) -> f64 {
+  return if time <= 0 { 1 } else { 1 - exp(-LN_1000 / (time * rate)) }
+}
+
+// GUESS: `pub` goes before `fn` and `let`
+pub fn makeEnv(spec: EnvSpec, rate: f64) -> Env {
+  return Env(
+    level: 0, stage: .attack, spec: spec,
+    a: coef(spec.attack, rate), d: coef(spec.decay, rate), r: coef(spec.release, rate),
+  )
+}
+
+// REWRITE: the original changed the envelope it was given. A parameter cannot be assigned, so this
+// returns the changed copy and the caller writes `e = release(e)`.
+pub fn release(e: Env) -> Env {
+  return e.with(stage: .release)
+}
+
+// The envelope after one more sample; its `level` is the level.
+// REWRITE: same as release: returns the new Env instead of changing e and returning the level.
+// Every call copies a six-field record (one nested), where the original wrote in place; the
+// draft does not say whether a checker can turn the copy back into an in-place write.
+pub fn stepEnv(e: Env) -> Env {
+  var n = e
+  if e.stage == Stage.attack {
+    // aim a hair high so the stage ends in finite time
+    n.level = e.level + (1.001 - e.level) * e.a
+    if n.level >= 1 {
+      n.level = 1
+      n.stage = .decay
+    }
+  } else if e.stage == Stage.decay {
+    n.level = e.level + (e.spec.sustain - e.level) * e.d
+  } else if e.stage == Stage.release {
+    n.level = e.level - e.level * e.r
+  }
+  return n
+}
+
+// The envelope's shape for a note held `hold` seconds: `points` levels over `hold + tail`
+// seconds, played at a virtual rate so a picture needs no real render.
+// GUESS: `points` is an int (a count); `rate` converts it with f64(points)
+pub fn shape(spec: EnvSpec, hold: f64, tail: f64, points: int) -> [f64] {
+  let span = hold + tail
+  let rate = f64(points) / span
+  var e = makeEnv(spec, rate)
+  var out: [f64] = []
+  for i in 0..<points {
+    if f64(i) / rate >= hold && e.stage != Stage.release {
+      e = release(e)
+    }
+    e = stepEnv(e)
+    out.push(e.level)
+  }
+  return out
+}
+
+// Names in an order where every modulator comes before the operators it feeds, or none
+// when the graph has a cycle. Edges are (from, to): "from modulates to".
+pub fn order(names: [String], edges: [(String, String)]) -> [String]? {
+  var indegree = [String: int]()
+  for n in names {
+    indegree[n] = 0
+  }
+  // REWRITE: `indegree[to] += 1` on a JS object is not possible on a map, whose lookup is optional;
+  // read with `?? 0` and assign
+  // DIFFERS: an edge to a name not in `names` starts from 0 here; the original gets NaN (undefined + 1)
+  for edge in edges {
+    indegree[edge.1] = (indegree[edge.1] ?? 0) + 1
+  }
+  var ready = names.filter((n) => (indegree[n] ?? 0) == 0)
+  var out: [String] = []
+  while ready.count > 0 {
+    // REWRITE: removeFirst returns an optional; test it in a let to open it
+    let head = ready.removeFirst()
+    if head == none { break }
+    out.push(head)
+    for edge in edges {
+      if edge.0 != head { continue }
+      let to = edge.1
+      let left = (indegree[to] ?? 0) - 1
+      indegree[to] = left
+      if left == 0 { ready.push(to) }
+    }
+  }
+  return if out.count == names.count { out } else { none }
+}
+
+// Where a note name's twelve pitch classes sit.
+let NAMES: [String] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+// Equal temperament: MIDI note number to hertz (A4 = 69 = 440 Hz).
+pub fn noteHz(note: f64) -> f64 {
+  return 440 * pow(2.0, (note - 69) / 12)
+}
+
+// DIFFERS: for a NaN or huge note the original gives "undefined" text or a nonsense name;
+// int(<x>) traps here.
+// REWRITE: `%` is used on an int (the rounded note) so the sign rule is the documented one; the
+// octave uses floor on the float, since int `/` truncates and the original floors.
+pub fn noteName(note: f64) -> String {
+  let r = roundHalfUp(note)
+  let i = int(r)
+  let octave = int(floor(r / 12)) - 1
+  return "{NAMES[((i % 12) + 12) % 12]}{octave}"
+}
+
+// An operator's frequency for a note of `hz`: a fixed frequency wins, else ratio times hz, detuned.
+pub fn opHz(op: Operator, hz: f64) -> f64 {
+  return if op.fixed > 0 { op.fixed } else { op.ratio * hz * pow(2.0, op.detune / 1200) }
+}
+
+// Where a keyboard's first key sits, and how many keys the Control has.
+// GUESS: both are int
+pub let KEYS_FIRST: int = 48
+pub let KEYS_COUNT: int = 25
+
+// Operators with modulators first; none on a cycle.
+// REWRITE: the original mapped each name to patch.ops.find(...), which is an optional in Bench; a
+// loop keeps the ones found (always all of them, since the names came from patch.ops).
+pub fn orderedOps(patch: Patch) -> [Operator]? {
+  let names = order(patch.ops.map((o) => o.name), patch.mods.map((m) => (m.from, m.to)))
+  if names == none { return none }
+  var out: [Operator] = []
+  for n in names {
+    let found = patch.ops.find((o) => o.name == n)
+    if found != none { out.push(found) }
+  }
+  return out
+}
