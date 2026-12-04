@@ -128,6 +128,10 @@ th, td { text-align: left; border-bottom: 1px solid var(--hair); padding: 1px 6p
    fills the slot, so a view does not size itself. A view with no frame has its whole cell. */
 .view-fit { container-type: size; width: 100%; height: 100%; display: grid; place-items: center; }
 .view-fit.scroll { overflow: auto; place-items: start center; }
+/* a view holding back its re-fit while a pointer is on it (view-hold.js): what outgrows the box it keeps shows in the
+   room around it. A scrolling box is left alone, since what it gained or lost of a scrollbar would move the view. */
+.view-fit[data-wb-held]:not(.scroll) { overflow: clip; }
+.view-fit[data-wb-held]:not(.scroll) :is(.view-stack, wb-view > svg, wb-view > svg > svg[wb-layer="frame"]) { overflow: visible; }
 .view-slot { min-width: 0; width: 100%; height: 100%; }
 .view-slot.framed { height: auto; }
 .view-slot.framed > :not(pre), .view-slot:not(.framed):not(.generated) > :not(pre), .view-layer > .view-slot > :not(pre) { display: block; width: 100%; height: 100%; }

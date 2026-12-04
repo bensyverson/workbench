@@ -6,11 +6,13 @@
 //
 // Sizes come from the outside in (leaf WWgEfw): the box the layout fills has a size of its own, a split's cells share
 // it by their fractions in either direction, and a framed view's slot (or a stack's box) is its frame's extent, as
-// large as fits its cell. So a view never sizes itself, and nothing here measures.
+// large as fits its cell. So a view never sizes itself, and nothing here measures. While a pointer is held on a view (or
+// a stack) the extents it shows are kept (view-hold.js), so a drag's own previews never move what is under the pointer.
 
 import { h, fill } from "./dom.js";
 import { createViewFeed, placedViews, VIEW_EVENTS } from "./view-feed.js";
 import { stackStyle, labelOf, frameSlotStyle, splitCellStyle, flipVars } from "./view-layout.js";
+import { createPointerHold, inExtent, HELD_ATTR } from "./view-hold.js";
 // defines <wb-view>, the kit's shell element, which a view that declares `render` is mounted in
 import "../../view/shell.js";
 // and <wb-panel>, which a view that declares `panel` is mounted in
@@ -18,6 +20,7 @@ import "../../view/panel-shell.js";
 import { PANEL_TAG, AREA_ATTR } from "../../view/tag.js";
 
 /** @typedef {import("../../workbench/types.js").ViewLeaf} ViewLeaf */
+/** The box a view is fitted in (`fit`) and the element that says a release is still inside it (`marked`). @typedef {{ fit: any, marked: any }} Area */
 
 /**
  * @param {{
@@ -39,19 +42,56 @@ export function createViewStage(o) {
   const { box, layout, session } = o;
   const views = placedViews(layout);
   const keyOf = (/** @type {{ part: string, view: string }} */ v) => `${v.part}.view.${v.view}`;
-  /** Each view's place, its element once its module defined it, the text shown in its stead while it has failed, and (outside a stack) the frame extent its slot was last sized from and how it asked to fit its cell; `shell` for one the kit draws from markup. @type {Map<string, { slot: any, el: any, text: any, stacked: boolean, sized: string, fit: string | undefined, shell: boolean }>} */
+  /** Each view's place, its element once its module defined it, the text shown in its stead while it has failed, and (outside a stack) the frame extent its slot was last sized from and how it asked to fit its cell; `shell` for one the kit draws from markup. `extent` is the one it is shown in, and `waiting` is true while it holds back a re-fit. @type {Map<string, { slot: any, el: any, text: any, stacked: boolean, sized: string, fit: string | undefined, shell: boolean, extent?: unknown, area?: Area, waiting: boolean }>} */
   const mounted = new Map();
   /** The host's elements this layout borrowed, each with where it came from. @type {Array<{ node: any, parent: any, next: any }>} */
   const borrowed = [];
-  /** Each stack's box and layers, with the records its placement was last planned for. @type {Array<{ node: any, box: any, layers: any[], records: unknown[] | null }>} */
+  /** Each stack's box and layers and the box it is fitted in, with the records its placement was last planned for. @type {Array<{ node: any, box: any, fit: any, layers: any[], records: unknown[] | null }>} */
   const stacks = [];
 
   const feed = createViewFeed({
     session, views,
     report: (r) => o.listed([r]),
     ready: (v) => !!mounted.get(keyOf(v))?.el,
-    deliver: (v, snapshot) => { const m = mounted.get(keyOf(v)); if (!m?.el) return; size(m, snapshot.frame?.extent ?? null); m.el.snapshot = snapshot; },
+    deliver: (v, snapshot) => {
+      const m = mounted.get(keyOf(v));
+      if (!m?.el) return;
+      const extent = snapshot.frame?.extent ?? null;
+      const keeps = hold.holds(m.area?.fit) && m.extent !== undefined && JSON.stringify(extent) !== JSON.stringify(m.extent);
+      if (keeps) holdBack(m); else m.extent = extent;
+      size(m, m.extent);
+      m.el.snapshot = keeps ? inExtent(snapshot, m.extent) : snapshot;
+    },
   });
+  const hold = createPointerHold({
+    doc: box.ownerDocument,
+    released: (fit) => {
+      for (const v of views) { const m = mounted.get(keyOf(v)); if (m?.waiting && m.area?.fit === fit) { letGo(m); feed.again(v); } }
+      // a stack held as planned is planned again too
+      mark();
+    },
+  });
+
+  /**
+   * A view kept in the extent the pointer went down on: it may draw past its old box into the box it is fitted in, and
+   * a release anywhere there is inside it (a drag that grows a view ends where the view is about to be).
+   * @param {{ area?: Area, waiting: boolean }} m
+   */
+  function holdBack(m) {
+    if (m.waiting || !m.area) return;
+    m.waiting = true;
+    m.area.marked.removeAttribute(AREA_ATTR);
+    m.area.fit.setAttribute(AREA_ATTR, "");
+    m.area.fit.setAttribute(HELD_ATTR, "");
+  }
+  /** @param {{ area?: Area, waiting: boolean }} m */
+  function letGo(m) {
+    if (!m.waiting || !m.area) return;
+    m.waiting = false;
+    m.area.fit.removeAttribute(AREA_ATTR);
+    m.area.fit.removeAttribute(HELD_ATTR);
+    m.area.marked.setAttribute(AREA_ATTR, "");
+  }
 
   /** The CSS a sized box may carry, cleared when its frame has no extent. */
   const UNSIZED = { aspectRatio: "", width: "" };
@@ -79,10 +119,12 @@ export function createViewStage(o) {
     // a release anywhere in this slot is inside the view (the whole cell, for one with no frame); a stack's views are
     // held by the whole stack instead
     const slot = h("div", { class: "view-slot", "data-view": keyOf(leaf), [AREA_ATTR]: !stacked }, h("span", { class: "dim" }, `loading ${leaf.label}…`));
-    const entry = { slot, el: /** @type {any} */ (null), text: h("pre", { class: "textview" }), stacked, sized: "", fit: leaf.fit, shell: !!leaf.render };
+    const entry = { slot, el: /** @type {any} */ (null), text: h("pre", { class: "textview" }), stacked, sized: "", fit: leaf.fit, shell: !!leaf.render, area: /** @type {Area | undefined} */ (undefined), waiting: false };
     mounted.set(keyOf(leaf), entry);
+    slot.addEventListener("pointerdown", (/** @type {any} */ ev) => { if (entry.area) hold.press(ev, entry.area.fit); }, true);
     // a framed view that asked for its cell's width scrolls in its box (fit: "width"); every other is fitted whole
     const place = stacked ? slot : h("div", { class: leaf.fit === "width" ? "view-fit scroll" : "view-fit" }, slot);
+    if (!stacked) entry.area = { fit: place, marked: slot };
     const { url, why } = o.moduleUrl(leaf);
     if (!url) { feed.fail(leaf, why ?? `has no module ${leaf.module} in its package`); return place; }
     o.importModule(url).then((/** @type {any} */ mod) => {
@@ -142,8 +184,10 @@ export function createViewStage(o) {
     // `data-hits` is the composed record's word for what the view takes of the pointer, which host.css acts on
     const layers = node.items.map((/** @type {any} */ item, /** @type {number} */ i) => h("div", { class: i === 0 ? "view-layer bottom" : "view-layer", "data-hits": item.hits }, render(item, true)));
     const stackBox = h("div", { class: "view-stack", [AREA_ATTR]: true }, layers);
-    stacks.push({ node, box: stackBox, layers, records: null });
-    return h("div", { class: "view-fit" }, stackBox);
+    const fit = h("div", { class: "view-fit" }, stackBox);
+    stacks.push({ node, box: stackBox, fit, layers, records: null });
+    for (const item of node.items) { const m = mounted.get(keyOf(item)); if (m) m.area = { fit, marked: stackBox }; }
+    return fit;
   }
 
   /** The stack failures said, so one that lasts through a drag's rebuilds is one diagnostic. */
@@ -152,7 +196,8 @@ export function createViewStage(o) {
   function placeStacks() {
     for (const s of stacks) {
       const records = s.node.items.map((/** @type {any} */ v) => session.recordOf(v.part));
-      if (s.records && s.records.every((r, i) => r === records[i])) continue;
+      // under a held pointer a stack stays as planned: a layer moved by a new extent or edge would move what is under it
+      if (s.records && (hold.holds(s.fit) || s.records.every((r, i) => r === records[i]))) continue;
       s.records = records;
       const plan = session.stack(s.node);
       if (!plan.ok) {
@@ -180,6 +225,9 @@ export function createViewStage(o) {
     if (!o.live()) return;
     if (session.drops !== drops) {
       drops = session.drops;
+      // not the drag's doing: every view takes the new geometry at once, held pointer or not
+      for (const v of views) { const m = mounted.get(keyOf(v)); if (!m) continue; letGo(m); m.extent = undefined; feed.again(v); }
+      for (const s of stacks) s.records = null;
       // the view sends its cancel, which is logged where the run now stands
       // only the kit's shell has a drag to drop: a custom element's own `drop` is its own
       for (const m of mounted.values()) if (m.shell) session.keepingLater(() => m.el?.drop?.());
@@ -200,17 +248,21 @@ export function createViewStage(o) {
     }
   }
 
-  fill(box, render(layout));
-  box.hidden = false;
   /** Whether a flush is already asked for outside a display frame. */
   let asked = false;
+  /** Something changed outside a frame: one flush on the next display frame. */
+  function mark() { if (asked) return; asked = true; requestAnimationFrame(() => { asked = false; update(); }); }
+
+  fill(box, render(layout));
+  box.hidden = false;
   return {
     /** The display frame ended: at most one snapshot a view a frame. */
     frame: update,
-    /** Something changed outside a frame (a step while paused, a scrub): one flush on the next display frame. */
-    mark() { if (asked) return; asked = true; requestAnimationFrame(() => { asked = false; update(); }); },
+    /** Something changed outside a frame (a step while paused, a scrub). */
+    mark,
     /** Gives the host's borrowed elements back and empties the box. */
     destroy() {
+      hold.destroy();
       for (const b of borrowed.reverse()) b.parent?.insertBefore(b.node, b.next?.parentNode === b.parent ? b.next : null);
       fill(box);
       box.hidden = true;

@@ -89,6 +89,8 @@ export function createViewFeed(o) {
         try { deliver(v, snapshot); } catch (e) { fail(v, `threw when it was set a snapshot: ${messageOf(e)}`, /** @type {any} */ (e)?.fix); }
       }
     },
+    /** Hands a view its snapshot at the next flush, changed or not: the host showed it something else. @param {ViewRef} v */
+    again: (v) => { last.delete(keyOf(v)); },
     /** A failure the host found itself: a module that did not load, an element that is not defined. @param {ViewRef} v @param {string} why */
     fail,
     /** Whether a view failed and its part has not been rebuilt since, or it failed and has no element to try again with. @param {ViewRef} v */
