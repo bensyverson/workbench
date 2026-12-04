@@ -11,7 +11,8 @@ import { setOwn } from "./record.js";
 import { didYouMean } from "./codes.js";
 import { PROBES, OBJECT_PROBES } from "./validate-grammar.js";
 import { BuildError, programOf } from "./grammar.js";
-import { overridesOf, withOverrides, settleOverrides, parseAddress, noteOverridden, BUILT_WITH, HELD } from "./sites.js";
+import { overridesOf, withOverrides, settleOverrides, parseAddress, BUILT_WITH, HELD } from "./sites.js";
+import { noteOverridden } from "./follow.js";
 import { handedOver } from "./strays.js";
 
 /** @import * as T from "./define.js" */

@@ -1,7 +1,7 @@
 // scripts/pkg/hash.js and bundle.js, driven as binaries against a temp copy of a package folder.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync } from "node:fs";
+import { chmodSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, writeFileSync, readFileSync, renameSync, rmSync, realpathSync, statSync, symlinkSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -116,6 +116,45 @@ test("a file with a UTF-8 BOM keeps its three bytes from folder to bundle, and h
   assert.equal(r.status, 0, r.stderr);
   const back = readBundle(r.stdout).files?.["lib/words.txt"] ?? "";
   assert.deepEqual([...(typeof back === "string" ? new TextEncoder().encode(back) : back)], [...raw]);
+});
+
+test("hash.js spells out the hidden characters a manifest that is not JSON puts in its error", () => {
+  const dir = folder("h4");
+  writeFileSync(join(dir, "wb-package.json"), "‮\u009b2Jx");
+  const r = run(HASH, [dir]);
+  assert.equal(r.status, 4);
+  assert.match(r.stderr, /not valid JSON/);
+  assert.match(r.stderr, /\\u202e/);
+  assert.doesNotMatch(r.stderr, /[\u0080-\u009f‪-‮]/);
+});
+
+test("hash.js puts the new manifest in place in one step, keeping its mode, and writes through a link", () => {
+  const dir = folder("h5");
+  const path = join(dir, "wb-package.json");
+  chmodSync(path, 0o640);
+  const before = statSync(path).ino;
+  assert.equal(run(HASH, [dir]).status, 0);
+  assert.notEqual(statSync(path).ino, before, "a new file renamed over the old one");
+  assert.equal(statSync(path).mode & 0o777, 0o640);
+  assert.deepEqual(readdirSync(dir).sort(), [".DS_Store", ".hidden", "lib", "wb-package.json", "x.dialect.js"]);
+  const linked = folder("h6");
+  const kept = join(scratch, "h6-manifest.json");
+  renameSync(join(linked, "wb-package.json"), kept);
+  symlinkSync(kept, join(linked, "wb-package.json"));
+  assert.equal(run(HASH, [linked]).status, 0);
+  assert.ok(lstatSync(join(linked, "wb-package.json")).isSymbolicLink());
+  assert.match(readFileSync(kept, "utf8"), /"x\.dialect\.js": "sha256-/);
+});
+
+test("hash.js leaves a manifest that may not be written as it was, with exit 5", { skip: process.getuid?.() === 0 }, () => {
+  const dir = folder("h7");
+  const path = join(dir, "wb-package.json");
+  const before = readFileSync(path, "utf8");
+  chmodSync(path, 0o444);
+  const r = run(HASH, [dir]);
+  assert.equal(r.status, 5, r.stderr);
+  assert.match(r.stderr, /was not changed/);
+  assert.equal(readFileSync(path, "utf8"), before);
 });
 
 test("cleanup",() => { rmSync(scratch, { recursive: true, force: true }); });

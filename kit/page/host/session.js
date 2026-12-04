@@ -25,7 +25,7 @@ const GRIP_PHASES = Object.freeze(["preview", "commit", "cancel"]);
  * @typedef {object} SessionOptions
  * @property {(callback: (ms: number) => void) => unknown} requestFrame
  * @property {(snapshot: Snapshot) => void} [onFrame]  called after each display frame and each step, rewind or input made through the session
- * @property {{ inputs?: Array<Record<string, any>>, seed?: number }} [run]  a run to start from (Open on a failed test: its input log and seed)
+ * @property {{ inputs?: Array<Record<string, any>>, seed?: number, build?: import("../../run/scheduler.js").RunOptions["build"] }} [run]  a run to start from (Open on a failed test: its input log and seed; `build` knows the texts of a log it holds)
  * @property {(load: import("../../core/load.js").Loaded) => void} [onText]  the run moved to another text of its timeline (a scrub, a seek, a step or Resume that played an edit again; not an `install`): the load that text was installed from, or the session's own for the first
  * @property {(message: string) => void} [onProblem]  a snapshot or an `onFrame` that throws, said once while it keeps throwing the same (the frames go on)
  * @property {(refusals: Array<{ code: string, severity: "error" | "warning", message: string, fix?: string }>) => void} [onStage]  a custom element's refusal found after its event (a preview that does not build when the frame builds it, H012), with its own code, for the page's diagnostics under `stage`; without it, said through onProblem
@@ -60,7 +60,7 @@ export function createSession(loaded, options) {
   const userParts = composed.parts.filter((/** @type {any} */ p) => !isPagePart(p)).map((/** @type {any} */ p) => /** @type {string} */ (p.name));
   // the text in force, and which record is its own (session-text.js)
   const runText = createSessionText({
-    loaded, composed, userParts,
+    loaded, composed, userParts, logBuild: options.run?.build,
     // each is made further down, and none is called before the session is
     refuse: (r) => refuse(r), dropDrags: () => dropDrags(), notify: () => notify(),
     onProblem: (message) => options.onProblem?.(message),

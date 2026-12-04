@@ -3,7 +3,7 @@
 // which views ran.
 
 import { createSession } from "../page/host/session.js";
-import { withoutRuntime } from "../core/load.js";
+import { replayBuild, withoutRuntime } from "../core/load.js";
 import { RunError } from "../run/index.js";
 import { takesFrames } from "../run/clock.js";
 import { isPagePart } from "../workbench/index.js";
@@ -109,8 +109,10 @@ export async function play(opened, options, env) {
   const staged = [];
   /** @type {ReturnType<typeof createSession>} */
   let session;
+  // an argument edit's inputs carry the text they were built from, which a param after them builds from
+  const build = sent ? await replayBuild(loaded, { inputs: sent.entries }, env) : null;
   try {
-    session = createSession(loaded, { requestFrame: (cb) => waiting.push(cb), run: { seed, ...(asked ? { taps: asked.taps } : {}), ...(sent ? { inputs: sent.entries } : {}) }, onStage: (refusals) => { staged.push(...refusals); } });
+    session = createSession(loaded, { requestFrame: (cb) => waiting.push(cb), run: { seed, ...(asked ? { taps: asked.taps } : {}), ...(sent ? { inputs: sent.entries } : {}), ...(build ? { build } : {}) }, onStage: (refusals) => { staged.push(...refusals); } });
   } catch (e) {
     // a composition the scheduler refuses to start does not build either
     if (!(e instanceof RunError)) throw tapRefusal(e, asked, composed, loaded.runtimes) ?? e;

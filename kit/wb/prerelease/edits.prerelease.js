@@ -49,5 +49,7 @@ test("a lens's f-number is set, by param or Control, and a surface's radius edit
   assert.deepEqual(byControl, byParam);
   const bent = await play(opened, { ...options, inputs: ["0:sonnar.arg.sonnar.surface#0:0.radius=70"] }, ENV);
   assert.notEqual(tapped(bent).focal, plain.focal);
+  // the views' check is handed a log of texts its session never installed
+  assert.deepEqual(bent.diagnostics.filter((d) => d.code === "W009"), []);
   await refused(play(opened, { inputs: ["0:sonnar.arg.sonnar.surface#0:0.radus=70"] }, ENV), /no call of part sonnar's Program|no such/, /sonnar\.arg\.sonnar\.surface#\d:0\./);
 });

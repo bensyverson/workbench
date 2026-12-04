@@ -1,7 +1,7 @@
 // Reads a package folder into the { path: text | bytes } map kit/package works on (the Node side of "files the host holds"); a file that is not UTF-8, such as a PNG, is read as bytes.
 
 import { randomUUID } from "node:crypto";
-import { accessSync, chmodSync, constants, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, constants, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { hashText, textOf, MANIFEST_PATH } from "../../kit/package/index.js";
 
@@ -51,6 +51,7 @@ function readContent(path) {
 
 /**
  * Rewrites `<dir>/wb-package.json`'s `files` with every file under `dir`, sorted, each hashed; every other field is kept.
+ * The manifest is replaced in one step (replaceFile), whose errors are the file system's.
  * @param {string} dir
  * @returns {Promise<number>} how many files it hashed
  */
@@ -68,7 +69,8 @@ export async function hashDir(dir) {
   const hashes = {};
   for (const [p, t] of Object.entries(files)) if (p !== MANIFEST_PATH) hashes[p] = await hashText(t);
   manifest.files = hashes;
-  writeFileSync(path, JSON.stringify(manifest, null, 2) + "\n");
+  // a manifest that is a link stays one: the file it names is the one replaced
+  replaceFile(realpathSync(path), JSON.stringify(manifest, null, 2) + "\n");
   return Object.keys(hashes).length;
 }
 

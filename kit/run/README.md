@@ -176,7 +176,7 @@ A note that a logged param input was not applied (N008, N010, N017) carries `par
 | N002 | a step returned a state that does not fit the Dialect's `state` (the paths), pushed more Events than its runtime declares (per member for a family), would take more than it declares from an Event input, or pushed into a `to` member a record that does not fit the input it names; also an init's state |
 | N018 | a step pushed to a name that is no member of a port family (`events.<port>.<name>`): the part stops ("Port families") |
 | N019 | a warning: a member of a `to` family names an input that no part of the run has, so its records are not checked or filled ("Port families") |
-| N020 | a warning: a build-time param rebuilt a part and its Program no longer makes the call an argument edit (a rebuild input's override) was made on, so that edit is dropped; one for each |
+| N020 | a warning: a build-time param rebuilt a part and an argument edit (a rebuild input's override) can no longer be placed, so that edit is dropped; one for each. Its Program no longer makes the call, or the call shares its place in the code with others (a loop, a helper) and another number of calls is made there now |
 | N003 | a step or init kept memory outside its state: a field in the extensible struct the Program does not declare (any run), or, in a development run, a step that changed the state it was handed or gave another result the second time |
 | N004 | a step or init threw (also a part whose lowering throws) |
 | N005 | a replay diverged: a state hash differs at an instant, or the build events differ |

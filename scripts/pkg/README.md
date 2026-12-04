@@ -12,7 +12,7 @@ node scripts/pkg/notices.js <workbench file or folder> [--json] > NOTICES.txt
 
 A package diagnostic that says to rehash (K001, K004, K005, K006, K017) prints this folder's `hash.js` by its whole path, so the line runs from any folder; where the kit is not on disk (a page), it prints `<kit>/scripts/pkg/hash.js`.
 
-`hash.js` keeps every other manifest field as written, and prints how many files it hashed; run it after any change to a package's files. Run it before `bundle.js` so the bundle's manifest is current. A bundle is read in the page by `readBundle` as the same `{ path: text | bytes }` map a set of picked files makes. `dir.js` reads a file as text when it is valid UTF-8, else as bytes (a PNG), and `hash.js` hashes its bytes.
+`hash.js` keeps every other manifest field as written, and prints how many files it hashed; run it after any change to a package's files. It replaces the manifest in one step (a linked manifest stays a link), so a run cut short leaves the old one whole. Run it before `bundle.js` so the bundle's manifest is current. A bundle is read in the page by `readBundle` as the same `{ path: text | bytes }` map a set of picked files makes. `dir.js` reads a file as text when it is valid UTF-8, else as bytes (a PNG), and `hash.js` hashes its bytes.
 
 ## vendor.js
 
@@ -28,8 +28,8 @@ What `origin` is: [kit/package](../../kit/package/README.md#origin-and-notices).
 
 Reads the packages a workbench file imports or re-exports from the folders beside it (a folder given is its `workbench.js`; a package's folder is that package alone) and prints the report to stdout; it writes no file. Links to package folders are followed. It runs no package code. A workbench file that does not parse, or a package that is missing or whose manifest does not check, means **no report** (exit 4), not a shorter one. Warnings (a package from elsewhere with no license, a declared license with no text, stale hashes) are part of a report that exits 0.
 
-What either tool prints of a package or a workbench file (an origin's source, a file or folder name, a diagnostic, `--json`) has its control characters, line separators and bidi overrides and marks spelled `\uXXXX` (kit/package's `visible`); what is recorded or read back from the JSON is unchanged.
+What `hash.js`, `vendor.js` and `notices.js` print of a package or a workbench file (an origin's source, a file or folder name, a diagnostic, `--json`) has its control characters, line separators and bidi overrides and marks spelled `\uXXXX` (kit/package's `visible`); what is recorded or read back from the JSON is unchanged.
 
 ## Exit codes
 
-The house table: 0 done; 1 `vendor.js --mine` on a package with no origin; 2 a bad invocation (`--help` prints the usage and exits 0; so does a bare `vendor.js` or `notices.js`, while a bare `hash.js` or `bundle.js` exits 2); 3 `vendor.js`'s `<to>` is taken; 4 a folder or file is missing or cannot be loaded (`hash.js` leaves a manifest that is not JSON untouched); 5 `vendor.js` could not write. Checking a package is [scripts/pkg-trial/check.js](../pkg-trial/README.md). Tests: `test/` drives the binaries on temp folders.
+The house table: 0 done; 1 `vendor.js --mine` on a package with no origin; 2 a bad invocation (`--help` prints the usage and exits 0; so does a bare `vendor.js` or `notices.js`, while a bare `hash.js` or `bundle.js` exits 2); 3 `vendor.js`'s `<to>` is taken; 4 a folder or file is missing or cannot be loaded (`hash.js` leaves a manifest that is not JSON untouched); 5 `vendor.js` or `hash.js` could not write. Checking a package is [scripts/pkg-trial/check.js](../pkg-trial/README.md). Tests: `test/` drives the binaries on temp folders.

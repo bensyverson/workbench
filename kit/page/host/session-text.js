@@ -42,6 +42,7 @@ function shapeDiff(a, b) {
  * @param {() => void} o.dropDrags  drops what a person holds: the run moved under it
  * @param {() => void} o.notify  tells the panels
  * @param {(message: string) => void} o.onProblem
+ * @param {import("../../run/scheduler.js").RunOptions["build"]} [o.logBuild]  the host's build, which knows the texts of a log the session was handed
  */
 export function createSessionText(o) {
   const { loaded, composed, userParts } = o;
@@ -60,10 +61,13 @@ export function createSessionText(o) {
   let made = 0;
   /** The run's page, once it is made (`attach`). @type {Page} */
   let page;
-  /** The text a source is: one this session built, else one that builds nothing (a log it was handed holds it). @param {string} source @returns {Text} */
+  /** The text a source is: one this session built, else one a log it was handed holds, which only the host's build can build. @param {string} source @returns {Text} */
   const textOf = (source) => bySource.get(source) ?? {
     source, composed, load: null,
-    rebuild: () => { throw new Error("this session has not built the text the log holds, so it cannot build from it"); },
+    rebuild: (/** @type {string} */ part, /** @type {Record<string, unknown>} */ params, /** @type {{ args?: Record<string, unknown> } | undefined} */ more) => {
+      if (!o.logBuild) throw new Error("this session has not built the text the log holds, so it cannot build from it");
+      return o.logBuild(part, params, { ...more, text: source });
+    },
   };
   /** The text in force at the run's T: the last edit's the run has applied, else the one the session loaded. @returns {Text} */
   const current = () => {

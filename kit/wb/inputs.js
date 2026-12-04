@@ -201,7 +201,7 @@ async function entriesFor(parsed, loaded, session, env, expired) {
   for (const [i, p] of [...parsed.entries()].sort(([, a], [, b]) => a.seconds - b.seconds)) {
     if (wired && !advance(run, toQ(asTime(p)), expired)) throw bad(p, "the wall guard fired while the judging run was taken to its stamp, so it was not judged", "send it at an earlier <T>, or give the run more real time (--wall-guard <seconds>)");
     const made = [];
-    for (const item of itemsOf(p, judge.loaded, session)) made.push(wired || "edit" in item || item.kind === "param" ? await judge.apply(item) : item);
+    for (const item of itemsOf(p, judge.loaded, session)) made.push(...(wired || "edit" in item || item.kind === "param" ? await judge.apply(item) : [item]));
     entries[i] = made;
   }
   return entries.flat();

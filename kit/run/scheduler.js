@@ -277,7 +277,7 @@ export function createRun(composed, options) {
           return;
         }
         for (const address of held ? overridesLost(held, overriddenBy(p.record)) : []) {
-          report({ code: "N020", severity: "warning", message: `a param input at ${qText(e.T)}: with ${p.name}.$.${name} = ${JSON.stringify(e.value)} the Program no longer makes the call that the argument edit at ${p.name}.arg.${address} was made on, so that edit (${JSON.stringify(held?.args[address])}) is dropped`, fix: "make the edit again on a call the Program now makes", part: p.name, T: qText(e.T), revision: p.revision });
+          report({ code: "N020", severity: "warning", message: `a param input at ${qText(e.T)}: with ${p.name}.$.${name} = ${JSON.stringify(e.value)} the Program no longer makes the call that the argument edit at ${p.name}.arg.${address} was made on, or makes another number of calls where it did, so which one it was cannot be told: that edit (${JSON.stringify(held?.args[address])}) is dropped`, fix: "make the edit again on a call the Program now makes", part: p.name, T: qText(e.T), revision: p.revision });
         }
       } else { p.params = { ...p.params, [name]: e.value }; s.changes++; }
       params.noteSet(p.name, name, e);
