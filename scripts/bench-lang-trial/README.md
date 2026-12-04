@@ -22,7 +22,7 @@ A dry blind trial of draft designs for the Bench language. Each blind leg reads 
 
 Dispatch one agent per draft and model with the round's brief, writing into an empty `legs/<round>/<draft>-<model>/`, and save its final message there as `REPORT.md`. Blind legs are Sonnet and Haiku, never Opus. Count the marked lines with `grep -c "GUESS:" legs/<round>/*/*.bench` (and `DIFFERS:`, `REWRITE:`).
 
-Findings: [round 1](../../project/2026-12-03-bench-language-trial-findings.md), [round 2](../../project/2026-12-03-bench-language-trial-round2-findings.md), [round 3](../../project/2026-12-04-bench-language-trial-round3-findings.md), [round 4](../../project/2026-12-04-bench-language-trial-round4-findings.md).
+Findings: [round 1](../../project/2026-12-03-bench-language-trial-findings.md), [round 2](../../project/2026-12-03-bench-language-trial-round2-findings.md), [round 3](../../project/2026-12-04-bench-language-trial-round3-findings.md), [round 4](../../project/2026-12-04-bench-language-trial-round4-findings.md), [round 5](../../project/2026-12-04-bench-language-trial-round5-findings.md). The modules probe: [round 1](../../project/2026-12-04-bench-modules-probe-round1-findings.md), [round 2](../../project/2026-12-04-bench-modules-probe-round2-findings.md).
 
 ## Traps
 
