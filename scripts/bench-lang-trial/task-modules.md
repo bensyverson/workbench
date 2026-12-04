@@ -7,7 +7,7 @@ Each module task asks you to define a workbench's language as a Bench module, an
 1. **Use only what `bench.md` and `modules.md` give you.** Where they don't say how to do something, choose the most natural spelling, and mark the line `// GUESS: <what you assumed>`.
 2. **Where they force a shape you find awkward**, write it their way and mark the line `// STRAIN: <what you wanted to write instead, and why>`.
 3. **No string may stand for a type, a name a Program declares, or a field.** A string is for text a person reads, or data that is text.
-4. **Give every top-level declaration full types**, as `bench.md` requires.
+4. **Give every top-level declaration full types**, as `bench.md` requires, except a Program's `let`, which `modules.md` says needs none.
 5. **Library functions your task names exist already** in the files it names, with the signatures it gives. `use` them; don't write them.
 6. Write only the files your brief names. Run `bash /Users/ben/git/workbench/scripts/bench-lang-trial/check-modules.sh <out>` when you finish, and fix what it flags, or say in your report why not.
 

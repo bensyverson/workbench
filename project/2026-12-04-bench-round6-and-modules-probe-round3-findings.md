@@ -72,3 +72,12 @@ Generic functions were used only in the data legs (`sortBy<T>` with a `less` par
 2. **Round 7 of the core adopts the core table.** All of it states what was left unsaid, with no new ruling.
 3. **Rerun the data task on modules5**, together with the next core task, as one run. The data legs' difficulty (4 and 5) is the signal; the optics legs' (2 and 4) came from small gaps that the table closes.
 4. **Probe 3 answers the open question:** Program-dependent types can come from names. A Program wrote its columns as names and read them typed in its lambdas, with no generated fields and no strings. What failed was the module's side, which the two weighted rows address.
+
+## Adopted (same session)
+
+- [Round 7 of the core](../scripts/bench-lang-trial/drafts/round7/bench.md) adopts the core table, including `unwrap`. It also extends narrowing to map reads `<m>[<k>]` whose map and key can't change, as the way to open a cell in a block. Ben asked whether `unwrap` argues for `if let`. The answer: narrowing failed only because it couldn't reach a map read, so round 7 extends it rather than reversing round 3's ruling. `if let` would be the right call if the rerun's legs still stack `let` plus `return none` blocks with both forms available.
+- [modules5](../scripts/bench-lang-trial/drafts/modules5/modules.md) adopts the modules table. The kind lists its types as `name <Name><T in f64, String, bool>`, and an any-typed read is a `<Name>.Value?` that orders, prints and keys a map.
+
+## Open, for a later probe
+
+- **Filters as values, after Vapor's Fluent** (Ben's pointer): `.filter(\.$mass > 5)` builds a predicate from a key path and an operator instead of a closure. A module could then see which columns a filter reads without `reads()`, check it, and lower it to a query. Bench has no operator overloading, so the spelling would be a step such as `.filter(<column>, .atLeast, <value>)`, which reads less plainly than a lambda. Weigh it when key paths (design 2.7) are probed.
