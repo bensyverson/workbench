@@ -2,6 +2,8 @@
 
 A dry blind trial of draft designs for the Bench language. Each blind leg reads one draft and ports the same JavaScript routine into it. Nothing parses or runs: the port and the leg's report are the data. The principles the drafts answer to are in [the Bench language principles](../../project/2026-12-03-bench-language-principles.md).
 
+Drafts after round 9 are edits to [`kit/bench/LANGUAGE.md`](../../kit/bench/LANGUAGE.md), the promoted spec.
+
 ## Files
 
 - `drafts/round1/`: `a.md` strict TypeScript; `b.md` JavaScript with seven tweaks; `c.md` a small language of its own.

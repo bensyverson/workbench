@@ -1,0 +1,460 @@
+# Bench: a small language
+
+**This is the spec.** The parser, checker and interpreter in `kit/bench/` are built to it, and their tests and diagnostics cite its rules by id. A change to the language edits this file and its tests together. Modules (builders, names, language blocks, ports, files, `Param`) are stage 2 and are not in it; their draft is [modules.md](../../scripts/bench-lang-trial/drafts/modules7/modules.md).
+
+**Rule ids.** Every rule starts with an id in bold brackets, `**[area.name]**`, as in `**[lines.edition]**`. An id is stable: reword a rule freely, but keep its id, and never reuse a retired one. The functions in the two function tables are cited as `[str.fn.<name>]` and `[list.fn.<name>]`. The last two sections hold rules the draft this spec came from left unsaid or stated loosely; each is marked.
+
+Bench is a language for computation that must give the same answer in a browser, in C, in wasm and on a GPU. It is a small language of its own, and its few rules are meant to be learned in one sitting.
+
+**[guarantee.runs]** **The guarantee:** if the checker accepts a program, it runs. A function may fail on purpose, as a value its caller handles (Failure, below). The only stops at run time are named traps: an index out of range (which includes taking an item from an empty list), an integer result that does not fit its type, an integer division by zero, a conversion of a value that does not fit (`int(<x>)` of a non-whole or too-large float), a push or `+` past a list's `max` (`capacity`), an integer `**` with a negative exponent (`negative-exponent`), and the host's budget for steps, call depth and memory cells. There are no exceptions. (`capacity`, `negative-exponent` and the cells budget were added at promotion.)
+
+**[guarantee.placeholders]** Syntax shown as `<name>` is a placeholder. Where a placeholder touches an operator or a bracket, this page puts a space between them (`0 ..< <n>`, `Set< <T> >`); the spaces are optional in code (`0..<n`, `Set<String>`). Files end in `.bench`.
+
+## Lines and files
+
+- **[lines.edition]** **The first line of every file is `bench 1`**, the edition the file is written in.
+- **[lines.statements]** **No semicolons.** A newline ends a statement. A statement continues onto the next line only when its line ends with an operator, a comma or an open bracket, or when the next line starts with `.` or `?.` (a chain).
+- **[lines.trailing-commas]** Trailing commas are allowed in lists, maps, calls, records, enums and unions.
+- **[lines.comments]** Comments: `//`. A doc comment is `///` on the line before a declaration.
+- **[lines.imports]** **Imports.** `use "<file>.bench" { <name>, <name> }` after the edition line, or `use "<package>" { … }` for a package. Nothing enters scope bare that the braces don't name. `<name> as <other>` renames one on the way in, a type as well as a function. `use "<package>"` with no braces brings no bare names: every export is reached as `<package>.<name>`. `<package>.<name>` also reaches a name the braces imported.
+- **[lines.core-prelude]** **The core is a prelude.** Its names (`min`, `max`, `abs`, `sqrt`, `pi`, …) are in scope in every file, but your own declarations and the names you import take their place: a file that imports a `min` and calls `min(…)` gets the imported one. `core.<name>` always reaches the core's, so write `core.min(<a>, <b>)` where you have shadowed `min`.
+- **[lines.clash]** **A clash between two of your own sources is refused.** When two `use`d packages, or a `use`d package and your own declaration, give one name, a use of the name is refused until it says which: `<package>.<name>` (or `<file>.<name>`), or rename one with `as`. This holds for types, functions, constants and name kinds alike.
+- **[lines.pub]** Declarations are private to their file unless marked `pub`, which goes first: `pub fn …`, `pub record …`, `pub let …`.
+- **[lines.constants]** **Top-level constants:** `let <NAME>: <T> = <value>`. The value may be any expression that uses no `var` (calls included: `Set([<a>, <b>])`, `<f>(<CONST>)`); it is computed once, before the program runs, and never changes. A constant may not fail. There are no top-level `var`s.
+- **[lines.alias]** **Type aliases:** `type <Name> = <T>`.
+- **[lines.keyword-fields]** Keywords may be field names: `<r>.type` is fine.
+- **[lines.eval-order]** Expressions are evaluated left to right, arguments included.
+- **[lines.decl-order]** Top-level declarations may come in any order, and functions may call each other in a cycle.
+
+## Types at a glance
+
+**[types.table]**
+
+| Type | Values |
+|---|---|
+| `int` | a 32-bit signed integer, the default |
+| `u8`, `u16`, `i16`, `u32` | sized integers, for bytes, hashes and small targets |
+| `f64`, `f32` | 64- and 32-bit floats |
+| `bool` | `true`, `false` |
+| `String` | text |
+| `Char` | one code point, literal `'<c>'` |
+| `[<T>]` | a list |
+| `[<K>: <V>]` | a map |
+| `Set< <T> >` | a set (the outer `<` `>` are literal: `Set<String>`) |
+| `Bytes` | a list of `u8`, packed |
+| `(<T>, <U>)` | a tuple |
+| `vec2`, `vec3`, `vec4` | small vectors of `f64` |
+| `<T>?` | a `<T>` or `none` |
+| `(<T>, <U>) -> <R>` | a function |
+| `record`, `enum`, `union` | declared below |
+
+## Values
+
+- **[values.copy]** **Every value is copied when it is assigned or passed.** `let <b> = <a>` and then changing `<b>` never changes `<a>`, for records, lists, maps, strings and everything else. A copy costs nothing until one of the two is changed. There are no references.
+- **[values.share-by-id]** **To share something, store an id.** Keep the items in one list or map that the state owns, and keep the index or key wherever the item is needed: `<state>.<items>[<id>]`. A missing key gives `none`, never a crash.
+- **[values.recursive-types]** **Types may contain themselves.** A record may hold a list, map or optional of its own type (a tree): `record <Node> { <kids>: [<Node>] }`. A union's case may hold its own union directly, or in a list, map or optional: `union <Expr> { <not>(<e>: <Expr>), <seq>(<items>: [<Expr>]), <lit>(<v>: int) }`. Two declarations may contain each other the same way.
+
+## Numbers
+
+- **[num.literal-place]** **A literal takes the type its place needs.** In `let <x>: f64 = 2`, the `2` is an `f64`. In `<f> * 2` with an `f64` `<f>`, so is the `2`. In `max(1, <f>)` with an `f64` `<f>`, so is the `1`. In `(<f> + 1) * 2` with an `f64` `<f>`, both literals are `f64`. **A place is anywhere the type is known:** an item of a list literal whose type is known, a `return`, an argument, a record's field, and each arm of an `if` or `match` whose type is declared (`let <x>: f64 = if <c> { 0 } else { 1 }`).
+- **[num.literal-default]** With no context, `3` is an `int` and `3.0` is an `f64`.
+- **[num.literal-syntax]** Exponents are written `1e-6`. Hexadecimal is `0x<digits>` (`0xd800`), an integer of whatever integer type its place needs.
+- **[num.no-mix]** **Two types never mix.** `<int> + <f64>` is refused, and so is `<u8> + <int>`.
+- **[num.convert]** Convert by naming the type: `f64(<n>)` is exact, and so is any conversion to an integer type that holds every value of the source (**widening**: `int(<u16>)`, `u32(<u8>)`). Every other conversion (`int(<x>)` of a float, `u8(<n>)` of an `int`) traps unless the value is whole and in range.
+- **[num.compare-types]** Comparisons across types compare true values.
+- **[num.operators]** Operators: `+ - * / % **`, unary `-`, comparisons `== != < <= > >=`, and compound assignment `+= -= *= /= %=`.
+- **[num.div-rem-pow]** `/` on integers truncates toward zero. `%` is the remainder with the dividend's sign, on integers and floats (`-7 % 12` is `-7`; `5.5 % 2.0` is `1.5`), as in JavaScript. `**` is a power (`2 ** 10`; on integers the exponent must be 0 or more).
+- **[num.wrap-sat-bits]** Wrapping on purpose: `+% -% *%`. Stopping at the type's limit: `+| -|`. Bit operations on integers: `& | ^ ~ << >>`.
+- **[num.ieee]** Floats follow IEEE 754, so `-0 == 0` is `true` (print shows `0` for both). `inf` and `nan` are `f64` constants. `<x>.isNan` and `<x>.isFinite` test a float.
+- **[num.math-fns]** Math functions, on either float type: `abs`, `min`, `max`, `floor`, `ceil`, `trunc`, `sqrt`, `exp`, `log`, `sin`, `cos`, `tan`, `atan2`, `hypot` (two or three arguments, as `Math.hypot`), `sign` (-1 or 1, a zero keeping its sign, `nan` for `nan`, as `Math.sign`), `pow`, and the constant `pi`.
+- **[num.math-bits]** **They give the same bits on every backend**, because Bench brings its own.
+- **[num.minmax]** `min` and `max` give `nan` if either side is `nan`, and order `-0` below `0`, as JavaScript's `Math.min` and `Math.max` do.
+- **[num.pow]** `pow` gives the same results as JavaScript's `Math.pow` on the values both get right; Bench's own is used everywhere, so it never differs between backends.
+- **[num.abs-min-max-int]** `abs`, `min` and `max` work on integers too.
+- **[num.round]** **Rounding names its rule**, because languages disagree about halves:
+  - `roundHalfUp`: halves go toward +∞, so `-2.5` gives `-2.0`, as JavaScript's `Math.round`;
+  - `roundHalfAway`: halves go away from zero, so `-2.5` gives `-3.0`, as Swift and C;
+  - `roundHalfEven`: halves go to the even neighbor.
+
+  There is no bare `round`.
+- **[num.parse]** Parsing: `<s>.toF64()` returns `f64?` and `<s>.toInt()` returns `int?`, `none` unless the whole string is a number. `toF64` reads back everything a float prints as, including `inf`, `-inf` and `nan`. It does not trim: `" 1"` and `""` give `none` (JavaScript's `Number` gives 1 and 0, so a port of it marks DIFFERS).
+
+## Calls on a value
+
+- **[call.ufcs]** **`<a>.<f>(<b>, <c>)` means `<f>(<a>, <b>, <c>)`.** It finds the functions named `<f>` in scope, by `use` or in this file, whose first parameter takes `<a>`'s type. So `sqrt(<x>)` and `<x>.sqrt()` are the same call. A function that returns a new value chains, and that is how Bench builds a value step by step:
+
+  ```
+  fn <start>(<args>) -> <T> { … }
+  fn <step>(<v>: <T>, <args>) -> <T> { … }    // returns a new <T>
+  let <result> = <start>(…).<step>(…).<step>(…)
+  ```
+
+- **[call.no-overloading]** There are no methods, no classes and **no overloading**. One name means one function in a scope. When two functions named `<f>` come from two of your sources (two packages, or a package and your own file), a call is refused until it names which (Lines and files: `<package>.<f>(…)`, or `as`); one from the core is simply shadowed, and `core.<f>(…)` reaches it.
+- **[call.local-shadows]** A parameter or local may take a library function's or constant's name (`tan`, `count`, `inf`). Inside its scope the name means the local.
+- **[call.args]** Arguments are passed by position. A parameter with a default may be left off the end. A top-level function can be passed by name as an argument: `<xs>.map(<fnName>)`.
+
+## Changing a value in place: `inout`
+
+**[inout.syntax]** A parameter marked `inout` may be changed, and the change is seen by the caller. It is marked at both ends:
+
+```
+fn <name>(<p>: inout <T>, <q>: <U>) -> <R> { <p>.<field> = … }
+<name>(&<v>, <q>)          // <v> must be a var
+```
+
+- **[inout.lifetime]** An `inout` parameter lasts only for the call. It cannot be stored, returned or assigned by a lambda.
+- **[inout.one-place]** **One place, one name per call.** The checker refuses `<f>(&<a>, &<a>)`, `<f>(&<a>.<x>, <a>)` (a change and a read of overlapping places) and `<f>(&<xs>[<i>], &<xs>[<j>])`. Two different fields of one record are fine: `<f>(&<a>.<x>, &<a>.<y>)`. To swap two items, use `<xs>.swapAt(<i>, <j>)`.
+- **[inout.call-on-value]** A call on a value cannot pass it `inout` to your own function: write `<f>(&<v>)`, not `<v>.<f>()`. The changing functions that lists, maps and sets bring (`push`, `removeFirst`, `truncate`, `insert`, `remove` …) are the exception: call them on the `var`, `<xs>.push(<x>)`.
+- **[inout.pass-on]** An `inout` parameter may be passed on: inside `<f>`, `<g>(&<p>)` hands the same place to `<g>`.
+- **[inout.no-function-type]** A function type cannot carry `inout`. A lambda's parameters are plain.
+- **[inout.in-place]** **A change through `inout` is made at once, in place.** If the callee fails after changing it (Failure, below), the changes it made stay: the caller's `var` holds them whether the call gave a value or a failure. So a failing walk still leaves its counts in `<st>`, and the caller can report them.
+- **[inout.read-vs-change]** **Pass what a call only reads as a plain value, and only what it changes as `inout`.** A copy costs nothing until it is changed, so a large read-only context passed by value is free:
+
+  ```
+  fn <walk>(<n>: <Node>, <ctx>: <Ctx>, <st>: inout <State>) -> <R> { … <walk>(<kid>, <ctx>, &<st>) … }
+  ```
+
+  `<ctx>` holds everything the walk only reads, passed by value; `<st>` is one record holding everything it changes (counters, limits used, output so far), passed `inout`. Two parameters, however much state there is.
+
+## Strings
+
+- **[str.interpolation]** `"<text>{<expr>}<text>"`: braces put the value of any expression in the string.
+  - **[str.fixed]** `{<x>:.<n>}` prints a float with `<n>` decimal places, as JavaScript's `toFixed(<n>)`: it rounds the float's exact value, so `1.005` (stored just below) prints `1.00`, an exact tie goes away from zero, and a negative that rounds to zero keeps its sign (`-0.00`).
+  - **[str.shortest]** A plain `{<x>}` prints the shortest decimal that reads back as the same number: `0.1`, `12`, `-3.5`, `1e+21`. Exponent form is used at 1e21 and above and below 1e-6, as JavaScript's `String(<x>)`. `-0` prints `0`, and a whole float prints without `.0`. `inf`, `-inf` and `nan` print as those words.
+  - **[str.any-expr]** Any expression may go in the braces, string literals included: `"{<xs>.join(", ")}"`.
+  - **[str.commas]** `{<n>:,}` prints a number with a comma every three digits (`3,000,000`); with decimals, `{<x>:,.<n>}`.
+  - **[str.escapes]** Escapes: `\{`, `\}`, `\"`, `\\`, `\n`, `\r`, `\t`. A `Char` literal takes the same escapes, and `\'`: `'\n'`, `'\''`.
+- **[str.compare-join]** Strings are compared with `==` and joined with `+` (and `+=`).
+- **[str.order]** **`<`, `<=`, `>`, `>=` order strings by code point**, and `Char`s by their code. So `<xs>.sorted((<a>, <b>) => <a> < <b>)` sorts strings by code point. (JavaScript's default sort compares UTF-16 units instead; the two orders differ only between a character past U+FFFF and one from U+E000 to U+FFFF. A port that keeps JavaScript's order compares `<s>.units`.)
+- **[str.char]** `<c>.code` is a `Char`'s `int`, and `Char(<n>)` makes one. `<c>.isSpace` and `<c>.isDigit` test a `Char`.
+- **[str.views]** `<s>.chars` is the string's code points, a list of `Char`. `<s>.units` is its UTF-16 code units, a list of `u16`. `<s>.utf8` is its UTF-8 `Bytes`, and `String(utf8: <b>)` returns `String?`. `String(units: <us>)` makes a string from UTF-16 code units (`String?`: `none` for a lone surrogate), so `String(units: <s>.units.slice(<a>, <b>))` slices in UTF-16 units. `<s>.length` is refused: say which unit you mean, `<s>.chars.count` or `<s>.units.count`.
+- **[str.not-included]** No regular expressions, case conversion or locale comparison.
+
+**[str.fn]** The rows of this table are `[str.fn.<name>]`.
+
+| String function | Gives |
+|---|---|
+| `trim()`, `trimStart()`, `trimEnd()` | the string without whitespace at both ends, the start, or the end |
+| `split(<sep>: String)` | `[String]`, empty pieces kept |
+| `words()` | `[String]`, split on runs of whitespace, no empty words |
+| `splitBefore(<test>: (Char) -> bool)` | `[String]`, cut before every `Char` the test accepts |
+| `startsWith`, `endsWith`, `contains` (each `(String) -> bool`) | `bool` |
+| `replace(<old>: String, <new>: String)` | every occurrence replaced |
+| `slice(<a>: int, <b>: int = <count>)` | the code points from `<a>` up to, not including, `<b>` (to the end when `<b>` is left off); each bound is held to 0 ... `count` and `<b>` below `<a>` gives `""` (so a negative bound is 0, not counted from the end as in JavaScript) |
+| `indexOf(<sub>: String)` | `int?`, in code points |
+| `repeat(<n>: int)` | the string `<n>` times |
+| `String(<chars>: [Char])` | a string from code points |
+
+## Absence
+
+- **[absent.optional]** `<T>?` holds a `<T>` or `none`. Any type may be optional, and a record field may have an optional type. A `<T>` is accepted where a `<T>?` is expected. An optional compares with `==` to a plain value (`<int?> == 3`).
+- **[absent.chain-fallback]** `<a>?.<field>` is `none` when `<a>` is. `<a> ?? <fallback>` gives the fallback when `<a>` is `none`. Mixing `??` with arithmetic needs parentheses.
+- **[absent.narrowing]** **An optional is opened by testing it.** After a test that rules `none` out, the name is a plain `<T>` for as long as the test holds:
+  - `if <x> != none { … }`: inside, `<x>` is a `<T>`;
+  - `if <x> == none { return <y> }` (or `break`, `continue`): after it, `<x>` is a `<T>`;
+  - the `else` of `if <x> == none { … } else { … }` sees a `<T>`;
+  - `<x> != none && <x>.<field> > 0`: the right side sees a `<T>`.
+
+  **[absent.returning-block]** A block counts as returning when every path through it ends in `return`, `break`, `continue` or `fail(…)`. (Decided at promotion: a call that never returns is not in the language, so the draft's clause for it is gone.)
+
+  **[absent.narrowing-places]** This works on local names, parameters, field paths (`<r>.<field>`) and **map reads `<m>[<k>]`** whose map and key are such names, paths or constants (`if <r>[<k>] != none { … <r>[<k>] … }`), since nothing else can change them. It stops at the next assignment to that name or path. To test what a call returns, put it in a `let` first.
+- **[absent.unwrap]** **`unwrap` opens optionals inside an expression**, such as a lambda's body: `unwrap(<a>, <b>, (<x>, <y>) => <expr>)` gives `<expr>` with each argument opened, or `none` when any is `none`. It takes one to three optionals. `unwrap(<a>, (<x>) => <expr>, else: <v>)` gives `<v>` instead of `none`, so its result is plain. (It is a built-in; for one optional its shape is `fn unwrap<A, R>(<a>: A?, <f>: (A) -> R) -> R?`. [decide.core-builtins].)
+- **[absent.no-if-let]** There is no `if let` or `guard let`. The checker refuses them, and its fix shows the test above.
+- **[absent.bool-conditions]** Conditions take `bool` only.
+
+## Failure
+
+**[fail.syntax]** A function that can fail says so after its return type, and its caller decides what to do:
+
+```
+fn <name>(<args>) -> <T> fails            // the failure is a String message
+fn <name>(<args>) -> <T> fails <E>        // the failure is an <E>: an enum, union or record you declare
+```
+
+- **[fail.fail]** `fail(<e>)` returns the failure to the caller: a `String` for plain `fails`, an `<E>` for `fails <E>`. **`fail(…)` is also an expression that never gives a value**, so it fits wherever a value of any type is expected: `let <k> = <x> ?? fail("<message>")`, or one arm of an `if` or `match` expression. A block or arm that ends in `fail(…)` needs no `return` after it.
+- **[fail.try]** **`try <call>` gives the call's value, or passes its failure up.** It works only inside a function that fails with the same type, and it may mark a call anywhere an expression goes: `let <v> = try <call>`, `return try <call>`, `<f>(try <g>(<x>), try <h>(<y>))`, `<acc> += try <call>`, `-try <call>`, and a lambda body passed where the parameter's function type fails, `<xs>.map((<x>) => try <f>(<x>))`. Calls run left to right, and the first failure stops the rest.
+- **[fail.data]** **A failure that carries data.** With `fails <E>`, `<E>` may be a record or a union whose cases carry what the caller needs, such as the output made before the failure:
+
+  ```
+  record <Stopped> { message: String, <partial>: [<T>] }
+  fn <run>(<args>) -> <R> fails <Stopped> { … fail(<Stopped>(message: "<text>", <partial>: <so far>)) … }
+  ```
+- **[fail.match]** **Anywhere else, handle it with `match`.** Every case of `<E>` must be covered:
+
+  ```
+  match <call> {
+    .ok(<v>) => …
+    .failed(<e>) => …                      // for fails <E>: match <e> { … } to branch on its cases
+  }
+  ```
+- **[fail.undoes-nothing]** **A failure undoes nothing.** Changes made through an `inout` parameter before the failure stay made (`inout`, above), so a caller that matches `.failed` still sees them.
+- **[fail.no-conversion]** A failure of another type is not passed up by itself. `match` it and `fail` with your own type.
+- **[fail.must-mark]** A call to a failing function must be marked `try` or taken apart with `match`. Using its value plainly is refused.
+- **[fail.no-throw]** There is no `throw`, no `catch` and no `do`. `throw` is refused, and its fix is `fail(…)`. A trap is not a failure: nothing can catch it.
+- **[fail.function-types]** A function type may fail too: `(<T>) -> <R> fails` or `(<T>) -> <R> fails <E>`. A lambda passed for it may use `fail` and `try`. Calling a function value that fails is like any failing call: `try <f>(<x>)`, or `match <f>(<x>) { .ok(<v>) => … .failed(<e>) => … }`.
+- **[fail.prefer-optional]** When the reason does not matter, an optional (`<T>?`) is simpler than failing.
+
+## Records, enums and unions
+
+- **[rec.record]** `record <Name> { <field>: <T>, <field>: <T> = <default> }`. Make one with `<Name>(<field>: <v>, …)`. Fields with a default, and optional fields (which default to `none`), may be left out. Where the type is expected, `.(<field>: <v>, …)` works too.
+- **[rec.change]** A record in a `var` can change: `<r>.<field> = <v>`, `<r>.<field> += <v>`, also through a list: `<xs>[<i>].<field> = <v>`, and into a map in a field: `<r>.<m>[<k>] = <v>` (on a `var` or an `inout` parameter). `<r>.with(<field>: <v>, <field>: <v>)` returns a copy with those fields changed.
+- **[rec.equality]** `==` and `!=` compare contents, for records, lists and every other type. Records, lists and tuples may be map keys and set members.
+- **[rec.enum]** `enum <Name> { <a>, <b>, <c> }`. A member is `<Name>.<a>`, or `.<a>` where the type is expected.
+- **[rec.union]** `union <Name> { <a>(<field>: <T>), <b> }`, made with `.<a>(<field>: <v>)` and taken apart with `match`:
+
+  ```
+  match <u> {
+    .<a>(<field>) => <expr or block>
+    .<b> => <expr or block>
+  }
+  ```
+
+  **[rec.pattern-binding]** A pattern binds a case's fields **by name**, in any order, and may leave some out: `.<c>(<field2>, <field1>)`. `.<c>(<field>: <local>)` binds a field under another name.
+
+  **[rec.match-cover]** A `match` must cover every case, and `_` matches the rest. One arm may take several patterns: `.<a>, .<b> => …` or `"<x>", "<y>" => …`.
+- **[rec.match-expression]** **`match` is also an expression:** `let <x> = match <v> { … }`, `return match <v> { … }`. There, each arm is an expression. In a statement `match`, an arm may be a block, and a `return` in it returns from the function.
+- **[rec.match-ends-function]** A `match` whose every arm returns ends the function: no `return` is needed after it. `match` also works on enums, ints, `Char`s and strings. `<u> is .<a>` tests the case alone.
+- **[rec.tuple]** Tuples: `(<T>, <T>)`, made with `(<a>, <b>)`, read with `let (<a>, <b>) = <t>` (or `let (<a>, _) = <t>` to skip one) or `<t>.0`, `<t>.1`.
+
+## Lists, maps and sets
+
+- **[list.type]** `[<T>]`. Literal `[<a>, <b>]`; `[<T>]()` is an empty list; `<xs> + <ys>` joins two lists. `[<T> max <n>]` is a list that never holds more than `<n>` items, which some targets (a GPU, a small machine) require.
+- **[list.empty-literal]** `[]` is the empty list wherever the type is known, and, where a map's type is known, the empty map: `var <xs>: [<T>] = []`, an argument, a field, a field's default.
+- **[list.change]** A list in a `var` can change, and so can one at any place you could assign (`<r>.<xs>.push(<x>)`, `<m>[<k>, default: []].push(<x>)`): `push(<x>, …)`, `<xs>[<i>] = <v>`, `swapAt(<i>, <j>)`, `truncate(<n>)` (keep the first `<n>` items; nothing happens when there are fewer), and `removeFirst()` and `removeLast()`, which return the item and **trap on an empty list**, as `<xs>[0]` does. Test `count` or `first` first. Draining a queue:
+
+  ```
+  while <q>.count > 0 {
+    let <x> = <q>.removeFirst()
+    …                                  // may push more onto <q>
+  }
+  ```
+- **[list.index]** `<xs>[<i>]` traps when `<i>` is out of range; `<xs>.get(<i>)` returns `<T>?`. `first` and `last` are `<T>?`.
+
+**[list.fn]** The rows of this table are `[list.fn.<name>]`.
+
+| List function | Gives |
+|---|---|
+| `count` | `int` |
+| `map(<f>)`, `filter(<test>)`, `flatMap(<f>)` | a new list |
+| `reduce(<initial>, <f>)` | `<f>` given the running value and each item |
+| `any(<test>)`, `all(<test>)`, `contains(<x>)` | `bool` |
+| `find(<test>)` | `<T>?` |
+| `findIndex(<test>)` | `int?` |
+| `indexOf(<x>)` | `int?` |
+| `slice(<a>: int, <b>: int = <count>)` | the items from `<a>` up to, not including, `<b>` (to the end when left off); bounds held as for a string's `slice` |
+| `startsWith(<ys>: [<T>], <at>: int = 0)` | `bool`: whether the items from `<at>` on begin with `<ys>` (`false` past the end) |
+| `lastIndexOf(<x>)` | `int?` |
+| `reversed()` | a new list |
+| `min()`, `max()` | `<T>?` (`none` when empty), on lists of numbers |
+| `sorted(<less>: (<T>, <T>) -> bool)` | a new list, stable |
+| `join(<sep>: String)` | on a list of strings |
+| `indexed()` | `[(int, <T>)]` |
+| `List(<n>: int, <f>: (int) -> <T>)` | `<n>` items, `<f>` given each index |
+
+- **[map.type]** A map: `[<K>: <V>]`, literal `[<k>: <v>, …]`, empty `[<K>: <V>]()`.
+  - **[map.read-write]** `<m>[<k>]` returns `<V>?`, and `<m>[<k>] = <v>` sets it on a `var`.
+  - **[map.functions]** `remove(<k>)`, `keys` (in insertion order), `values`, `count`, `contains(<k>)`.
+  - **[map.default]** Every read is optional. **To change an entry in place, name its default:** `<m>[<k>, default: <v>]` is a place that holds the entry, set to `<v>` first if the key is missing, so `<m>[<k>, default: 0] += 1` counts and `<m>[<k>, default: <Rec>()].<field> += 1` changes one field of an entry. As a read, `<m>[<k>, default: <v>]` gives a plain `<V>`. `<m>[<k>] += <v>` is refused, with the `default:` form as the fix.
+- **[set.type]** A set: `Set< <T> >`, made from any list, `Set(<xs>)`, empty `Set< <T> >()`. It has `insert(<x>)` and `remove(<x>)` on a `var`, and `contains`, `count` and `items` (in insertion order).
+
+## Vectors
+
+- **[vec.basics]** `vec2(<x>, <y>)`, `vec3(<x>, <y>, <z>)` and `vec4(…)`. Each has the fields `.x .y .z .w`, which `<v>[<i>]` also reads by an `int` index (trapping out of range), and `<v>.with(<field>: <f>)` as a record has and the operators `+ -` between two of the same size, `*` and `/` by an `f64`. The functions are `dot`, `length`, `normalize`, `mix(<a>, <b>, <t>)`, and `cross` on `vec3`.
+- **[vec.order]** **Their order of operations is fixed**, so a vector expression gives the same bits as the same arithmetic written on its parts: `+ - * /` go component by component; `dot(<a>, <b>)` is `<a>.x * <b>.x + <a>.y * <b>.y + <a>.z * <b>.z`, added left to right; `length(<v>)` is `sqrt(dot(<v>, <v>))`; `normalize(<v>)` is `<v> / length(<v>)`; `mix(<a>, <b>, <t>)` is `<a> + (<b> - <a>) * <t>`.
+
+## Variables and functions
+
+- **[var.let-var]** `let` cannot be assigned again; `var` can. Locals take their type from their value. Write one when the value doesn't say: `var <xs>: [<T>] = []`. A `let` or `var` with no value is fine if every path assigns it before it is read, through every branch of an `if` or every arm of a `match`: `let <x>: <T>`.
+- **[fn.declaration]** **A function declares every parameter type and its return type:** `fn <name>(<a>: <T>, <b>: <T> = <default>) -> <R> { … }`. A function that returns nothing omits `-> <R>`. `return` is required. Parameters are like `let`: copy one into a `var` to change it locally, or mark it `inout`.
+- **[fn.function-param]** A parameter that takes a function is typed `(<T>, <U>) -> <R>`.
+- **[fn.lambda]** A lambda is `(<a>, <b>) => <expr>` or `(<a>) => { … return <v> }`, and `() => <expr>` takes no parameters. A block lambda needs `return` when it gives a value. Passed as an argument, a lambda takes its types from the parameter. In a local `let`, write its types: `let <f> = (<a>: <T>) -> <R> => <expr>`. A lambda may read the variables around it but never assign them: return a new value instead, or pass an `inout` parameter to a named function. A function can be passed and kept in a local `let`, but not stored in a record or list, or returned.
+- **[fn.recursion]** Recursion is allowed.
+- **[fn.if]** `if <c> { … } else if <c> { … } else { … }` (no parentheses needed) also works as an expression: `let <x> = if <c> { <a> } else { <b> }`.
+- **[loop.forms]** Loops:
+  - `for <x> in <xs>`;
+  - `for _ in 0 ..< <n>` when the index is not used (an unused loop name is not an error either);
+  - **[loop.range]** `for <i> in 0 ..< <n>`, a range where `..<` leaves the end out (it binds looser than arithmetic: `0 ..< <n> + 1` runs to `<n>`), so `<i>` runs from 0 to `<n>` - 1, and either bound may be any `int` expression;
+  - `for (<i>, <x>) in <xs>.indexed()`, `for (<k>, <v>) in <m>`, and `for (<a>, <b>) in <a list of tuples>`;
+  - `while <c>`, `break`, `continue`.
+
+  **[loop.no-bare-range]** There is no `..` without `<`.
+- **[var.logic]** `&&`, `||` and `!` take `bool`.
+
+## Generic functions
+
+A function may take **type parameters**, written after its name, for a function that works the same on any type:
+
+```
+fn <name><T>(<xs>: [<T>], <test>: (<T>) -> bool) -> <T>? { … }
+fn <name><K, V>(<m>: [<K>: <V>], <f>: (<V>) -> <V>) -> [<K>: <V>] { … }
+```
+
+- **[gen.inference]** **A call never names the types:** they come from the arguments, and from the place for an argument such as `[]` or `none`. A call whose types its arguments don't settle is refused.
+- **[gen.opaque]** **Inside, a `<T>` can only be moved and compared for equality:** copied, passed, returned, stored in a list, map, set, optional, tuple or record field of type `<T>`, and compared with `==` and `!=`. Nothing else: no arithmetic, no `<`, no fields. For more, take a function as a parameter, as `sorted` takes `<less>`: `fn <least><T>(<xs>: [<T>], <less>: (<T>, <T>) -> bool) -> <T>?`.
+- **[gen.functions-only]** Only functions are generic: records, unions and aliases are not. (One exception, in defining a language: a union used as a builder's field may have a case that uses a `<T>` its own fields fix together; `modules.md` says how.)
+- **[gen.monomorphic]** Each type a function is called with gets its own copy, so a generic function costs nothing at run time.
+
+## Coming from JavaScript
+
+**[js.table]**
+
+| JavaScript | Bench |
+|---|---|
+| `const x = …` | `let <x> = …` |
+| `x ? a : b` | `if <x> { <a> } else { <b> }` |
+| `Math.max(a, b)`, `Math.sqrt(x)` | `max(<a>, <b>)`, `sqrt(<x>)` (no `Math.`) |
+| `Math.round(x)` | `roundHalfUp(<x>)` |
+| `Math.pow(a, b)`, `a ** b` | `pow(<a>, <b>)` or `<a> ** <b>` |
+| `Infinity`, `NaN`, `Number.isFinite(x)` | `inf`, `nan`, `<x>.isFinite` |
+| `Number(s)`, `parseFloat(s)` | `<s>.trim().toF64()`, an optional (`toF64` doesn't trim; `""` is `none` where `Number` gives 0) |
+| `arr.findIndex(f)`, `s.slice(1)` | `<xs>.findIndex(<f>)`, `<s>.slice(1)` |
+| `x.toFixed(2)` | `"{<x>:.2}"` (the same digits) |
+| `arr.length`, `str.length` | `<xs>.count`; `<s>.chars.count` or `<s>.units.count` |
+| `arr.shift()`, `arr.pop()` | `<xs>.removeFirst()`, `<xs>.removeLast()` (trap when empty) |
+| `arr.forEach(f)` | `for <x> in <xs>` |
+| `arr.sort(cmp)` | `<xs>.sorted(<less>)` (returns a new list) |
+| `===`, `!==` | `==`, `!=` (compare contents) |
+| `null`, `undefined` | `none` |
+| `{ ...obj, f: v }` | `<r>.with(<f>: <v>)` |
+| `new Map()`, `new Set()` | `[<K>: <V>]()`, `Set< <T> >()` |
+| `throw new Error(m)` | `fail(<m>)`, in a function marked `fails` |
+| `try { … } catch (e) { … }` | `try <call>` to pass a failure up, or `match <call> { .ok(…) … .failed(…) … }` |
+| `new Map(m)`, `[...arr]`, `{ ...obj }` (a copy) | `let <copy> = <m>`: assignment copies |
+| `for (let i = a; i < b; i++)` | `for <i> in <a> ..< <b>`; other steps: `while` |
+| `Math.min(...xs)` | `<xs>.min()` |
+| `0xff`, `"\r"` | the same |
+| `n.toLocaleString()` (thousands) | `"{<n>:,}"` |
+| `arr.length = n` (truncate) | `<xs>.truncate(<n>)` |
+| `m.set(k, (m.get(k) ?? 0) + 1)` | `<m>[<k>, default: 0] += 1` |
+| a closure that assigns an outer variable | a named function with an `inout` parameter |
+| regular expressions | string functions, or a loop over `<s>.chars` |
+
+## Not in the language
+
+**[none.list]** Classes, methods, `this`, references, `null`, `undefined`, exceptions (`throw`, `catch`), inheritance, overloading, implicit conversions, truthiness, regular expressions, mutable globals, `async`, threads, the clock and random numbers (both are passed in), generic records and unions, and constraints on a type parameter (traits, interfaces, protocols).
+
+## Settled at promotion
+
+The draft this spec was made from is silent on each rule below, and its intent is clear. They were added when the spec was promoted; each makes explicit what an implementer would otherwise guess. A later change may overturn one, as for any rule.
+
+### Lexing and layout
+
+- **[settle.lex-brackets]** Newlines are not statement ends inside `( )`, `[ ]`, and the braces of a `record`, `enum` or `union` declaration and of a `use` list: a closing bracket may start a line and a last item needs no trailing comma. Newlines end statements inside blocks and `match` bodies, including a block nested in parentheses (a block lambda in a call).
+- **[settle.lex-continuation]** A line ending in `?` as a type suffix (`let <x>: <T>?`) does not continue. An operator at the start of the next line (`&&`, `+`) is not a continuation: it starts a new statement and is refused, with the tip to end the previous line with the operator. `else` must follow `}` on the same line. `return` with its value starting on the next line returns nothing; a value starts on the same line.
+- **[settle.lex-arms]** `match` arms are separated by newlines, never commas; a comma only separates the patterns of one arm. A line in a `match` body that starts with `.` is a new arm when its pattern (`.<case>` with optional parenthesized binders) is followed by `=>` or `,`; otherwise it continues a chain.
+- **[settle.patterns]** A pattern is one of: a union case with binders, an enum member, an `int`, `Char` or string literal, `_`, or `.ok` and `.failed` on a failing call. Patterns do not nest, and there are no guards, tuple patterns or ranges. `.ok` on a call that returns nothing has no binder. A binder may be `_`.
+- **[settle.lex-numbers]** Number literals have no underscores. A float literal has digits on both sides of the `.` and, like one with an exponent, fits only `f64` and `f32` places. After a `.`, digits are a tuple index, never a float: `<t>.0.1` is `<t>.0` then `.1`. A leading `-` is folded into the literal before its range is checked, so `-2147483648` is an `int`. A literal that does not fit its place, or `int` where it has none, is refused when checked, never a trap.
+- **[settle.lex-misc]** Identifiers are `[A-Za-z_][A-Za-z0-9_]*`, and `_` alone is the wildcard. A line ends with `\n` or `\r\n`. There are no block comments. A `///` not directly before a declaration is an ordinary comment. A string literal does not span lines (use `\n`). A `>>` closing nested type arguments is two closings: `Set<Set<int>>`. `&` marks `inout` only at the start of an argument. In a string, a `:` at bracket depth 0 inside the braces starts the format; inside any bracket it belongs to the expression.
+- **[settle.parse-forms]** A `(` in an expression is a lambda when the matching `)` is followed by `=>` or `->`, and a tuple or a parenthesized expression otherwise; a lambda's body extends as far right as it can. `[<type>]()`, `[<type>: <type>]()` and `Set<<type>>()` are empty-collection constructors; `Set` and `List` are not values.
+- **[settle.keywords]** The reserved words are `bench use as pub fn let var type record enum union if else match for in while break continue return try fail fails inout is none true false core` and the refused `throw catch do guard`. `max` (in `[<T> max <n>]`), `default` and `else` (as argument labels) are words only in those places. The built-in type names (`int`, `f64`, `String`, `Char`, `Bytes`, `Set`, `vec2` …) cannot be redeclared. `core` qualifies the prelude and cannot be declared. After a `.`, a keyword is a field name (`[lines.keyword-fields]`).
+
+### Names and imports
+
+- **[settle.namespace]** Types, functions and constants share one namespace in a file, so a record and a function cannot both be called `<Name>`; `use`s come first, before any other declaration. A string ending in `.bench` in a `use` is a file; any other is a package. `use "<file>.bench"` with no braces is allowed like the package form, and its qualifier is the file's name without `.bench`. A local variable shadows a qualifier of the same name. An unused clash is not an error: only a use of the name is.
+- **[settle.properties]** The computed members written without parentheses in this spec are properties: `count`, `first`, `last`, `keys`, `values`, `items`, `chars`, `units`, `utf8`, `code`, `isSpace`, `isDigit`, `isNan`, `isFinite`, `x y z w`, and a tuple's `0`, `1`. `<xs>.count()` is refused. A function you write is always called with parentheses. `keys`, `values` and `items` give lists.
+- **[settle.aliases]** An alias names the same type, not a new one. An alias that contains itself is refused. A cycle through records and unions is allowed when at least one step passes through a list, a map, an optional or a union case; a record that contains itself directly is refused.
+- **[settle.constant-order]** Constants (`[lines.constants]`) are computed in dependency order, through the functions they call; a cycle is refused; a constant may not call a failing function.
+- **[settle.construct]** A record or union case is made with labels, in any order, each at most once, and `<Union>.<case>(…)` is allowed as `<Enum>.<member>` is. A function you write takes its arguments by position only; a label on one is refused.
+
+### Evaluation
+
+- **[settle.short-circuit]** `&&`, `||` and `??` evaluate the right side only when the left does not decide it, and an `if` or `match` expression evaluates only the arm it picks. This is what lets `[absent.narrowing]` and `<x> ?? fail(…)` work.
+- **[settle.compound]** `<place> <op>= <v>` means `<place> = <place> <op> <v>` with the place evaluated once, for any type that has the operator (`+=` joins lists and strings and adds vectors). Only `+= -= *= /= %=` exist.
+- **[settle.branch-values]** In an `if` or `match` expression, each branch holds exactly one expression, and an `if` expression needs its `else`.
+- **[settle.definite]** A `let` with no value is assigned exactly once on every path, and an assignment inside a loop body to a name declared outside it does not count as one. A function that returns a value must end on a returning path (`[absent.returning-block]`); a `while`, even `while true`, never ends a path.
+- **[settle.for]** `for` evaluates its list, map or range bounds once, before the first pass, and loops over that copy, so changing the list inside the loop does not change the pass. The loop's names are `let`s. A range with its start at or past its end runs zero times, and `..<` is a range only in a `for`.
+- **[settle.collections]** A map keeps keys in insertion order; changing an existing key keeps its place; removing a key and adding it again puts it last. A set orders items the same way. `==` on maps and sets ignores order; on lists and tuples it does not. `remove`, `insert`, `push`, `swapAt` and `truncate` return nothing. The changing functions that `[inout.call-on-value]` calls an exception are exactly those this spec names: `push`, `swapAt`, `truncate`, `removeFirst`, `removeLast`, `insert`, `remove`.
+- **[settle.failure-types]** A function that cannot fail fits a function type that may fail; the other way is refused; `fails <E>` types must match exactly.
+- **[settle.narrowing-ends]** A narrowing ends at an assignment to the name or path, to a place that contains it or is contained in it, at a pass of that place `inout` or a changing call on it, and, for a map read, at any change to the map or its key. A loop whose body does any of these drops the narrowing from the loop's start.
+
+### Numbers and text
+
+- **[settle.int-edges]** `%` by zero on integers traps as division by zero does. A result that does not fit its type traps, so `int`'s lowest value `/ -1`, `abs` of it, and unary `-` of a non-zero unsigned all trap. `>>` on a signed type keeps the sign and on an unsigned type fills with zero; `~` flips the bits within the type's width. The exponent of an integer `**` has the base's type.
+- **[settle.float-edges]** Float `/` and `%` by zero follow IEEE (`inf`, `nan`). `**` on floats is `pow`. On `f32`, every operation rounds its result to `f32`, and `{<x>}` prints the shortest decimal that reads back as the same `f32`. `floor`, `ceil`, `trunc` and the rounding functions give the float type they were given. `sign` gives `-1.0`, `1.0`, a zero with its input's sign, or `nan`. No backend may fuse a multiply and an add: `[num.math-bits]` and `[vec.order]` mean exactly the stated operations. `-<float literal>` of zero is negative zero.
+- **[settle.compare-example]** `[num.compare-types]` holds for `==`, `!=`, `<`, `<=`, `>`, `>=` between any two numeric types, integers of different widths and signs and floats of either size, and compares the exact values: `-1 < <u32>` is true for every `u32`, and `<f64> == <f32>` is true only when the `f32`'s exact value is the `f64` (`0.1` is not equal to `f32(0.1)`, but `0.5` is equal to it). Operands of any other operator still never mix.
+- **[settle.vec-edges]** `dot` on `vec2` and `vec4` is the same sum over two or four terms; `normalize` of a zero vector gives `nan` components.
+- **[settle.print-word]** "Print" in this spec means converting a value to text in an interpolation.
+- **[settle.inference-basic]** A generic call matches an argument's structure first, then widens: an `int?` argument for `<A>?` gives `<A>` = `int`, and a plain `int` there also gives `int`. A call's result place does not settle a type parameter: only arguments do.
+
+## Decided at promotion
+
+Rulings made when the spec was promoted (session 45), each on a gap the draft left open or a rule it stated loosely. Where one changes a sentence above, that sentence says so.
+
+### Operators and layout
+
+- **[decide.precedence]** Operators bind in this order, tightest first. Comparison and range are not associative: `<a> < <b> < <c>` is refused.
+
+  | Level | Operators |
+  |---|---|
+  | 1 | postfix: `.` `?.` call `[ ]` |
+  | 2 | prefix: unary `-`, `!`, `~`, `try` |
+  | 3 | `**` (right-associative) |
+  | 4 | `<<` `>>` |
+  | 5 | `*` `/` `%` `*%` `&` |
+  | 6 | `+` `-` `+%` `-%` `+\|` `-\|` `\|` `^` |
+  | 7 | `??` (right-associative; arithmetic operands are refused unparenthesized) |
+  | 8 | `..<` |
+  | 9 | `==` `!=` `<` `<=` `>` `>=` `is` |
+  | 10 | `&&` |
+  | 11 | `\|\|` |
+
+  `+%`, `-%`, `*%`, `+|` and `-|` sit at their base operator's level. A unary minus directly on a `**` base (`-2 ** 2`) is refused, with the tip to write `-(2 ** 2)` or `(-2) ** 2`; `2 ** -1` is fine. `try` covers the postfix expression to its right, up to the next binary operator: `try <f>(<x>) + 1` is `(try <f>(<x>)) + 1`.
+- **[decide.shift]** A shift count is an `int`, masked to the type's width (a count of 33 on a 32-bit type shifts by 1; a negative count is masked the same way). A shift never traps, and bits shifted out are lost.
+
+### The core
+
+- **[decide.core-builtins]** The core is a built-in table of functions, and a core function may be overloaded by its first argument's type (`contains`, `count`, `slice`, `indexOf`, `abs`, `min`, `max` …). Your code cannot declare overloads, so `[call.no-overloading]` holds for it. A declaration or import of yours shadows a core name for every type (`[lines.core-prelude]`). A core function is passed by name only where the place fixes which type is meant (`<xs>.map(abs)` with `<xs>` known to be `[f64]`). `unwrap` is a core function taking one to three optionals and an optional `else:` label.
+- **[decide.core-signatures]** The higher-order functions, exactly:
+
+  | Function | Signature |
+  |---|---|
+  | `map` | `map<T, R>(<xs>: [T], <f>: (T) -> R) -> [R]` |
+  | `filter` | `filter<T>(<xs>: [T], <test>: (T) -> bool) -> [T]` |
+  | `flatMap` | `flatMap<T, R>(<xs>: [T], <f>: (T) -> [R]) -> [R]` |
+  | `reduce` | `reduce<T, R>(<xs>: [T], <initial>: R, <f>: (R, T) -> R) -> R` |
+  | `sorted` | `sorted<T>(<xs>: [T], <less>: (T, T) -> bool) -> [T]` |
+  | `any`, `all` | `any<T>(<xs>: [T], <test>: (T) -> bool) -> bool` |
+  | `find` | `find<T>(<xs>: [T], <test>: (T) -> bool) -> T?` |
+  | `findIndex` | `findIndex<T>(<xs>: [T], <test>: (T) -> bool) -> int?` |
+  | `List` | `List<T>(<n>: int, <f>: (int) -> T) -> [T]` |
+  | `Set` | `Set<T>(<xs>: [T]) -> Set<T>` |
+  | `Bytes` | `Bytes(<xs>: [u8]) -> Bytes` |
+
+  `Bytes` takes every list function as a `[u8]` does (`count`, `<b>[<i>]`, `get`, `first`, `slice`, `+`, `map`, `for` …); `slice`, `reversed`, `filter`, `sorted` and `+` give `Bytes`.
+- **[decide.failing-lambdas]** `map`, `filter`, `flatMap`, `reduce`, `any`, `all`, `find`, `findIndex`, `sorted`, `List` and `unwrap` accept a lambda that fails. The call then fails with the lambda's failure type and must be marked `try` or taken apart with `match`; the lambdas in one call must fail with one type. A function of yours that takes a function gets no such freedom: its parameter type says `fails` or it does not.
+- **[decide.sort]** `sorted` is a top-down stable merge sort: split at `count / 2` (integer division), sort each half, and merge, taking from the right half only when `<less>(<right>, <left>)` is true. A comparator that is not a strict ordering still gives this algorithm's answer on every backend.
+- **[decide.math]** Bench's own `exp`, `log`, `sin`, `cos`, `tan`, `atan2`, `pow` and `hypot` are an fdlibm-style port, to be pinned by the math leaf. The `f32` versions compute in `f64` and round once.
+
+### Types
+
+- **[decide.no-nested-optional]** An optional never nests: `<T>??` is refused, with a tip. So is anything that would make one: `<xs>.first` on `[<T>?]`, `<m>[<k>]` on `[<K>: <V>?]`, `<a>?.<f>` where `<f>` is optional, an `unwrap` whose function gives an optional, and a generic call that would infer `T?` at `T = <U>?`. A list or map may hold optionals (`[<T>?]`); only the reads that would nest are refused. (`<m>[<k>, default: <v>]` gives a plain `<V>`.)
+- **[decide.capacity]** `[<T> max <n>]`: `<n>` is a literal or a constant. A `push`, or a `+` that makes the list longer than its max, traps `capacity`; `<xs> + <ys>` has the max of `<xs>`. A `[<T> max <n>]` fits where a `[<T>]` or `[<T> max <m>]` with `<m>` at least `<n>` is expected. A `[<T>]` never fits where a `[<T> max <n>]` is expected.
+- **[decide.neg-exponent]** An integer `**` with a negative exponent computed at run time traps `negative-exponent`. A negative literal exponent is refused when checked.
+- **[decide.equality-keys]** Map keys, set members, `contains`, `indexOf`, `lastIndexOf` and `Set(<xs>)` compare as SameValueZero: `nan` equals `nan`, and `-0` equals `0`, inside a record, list or tuple as well. `==` stays IEEE.
+- **[decide.interpolation-types]** `{<x>}` takes numbers, `String`, `Char` (the character), `bool` (`true`, `false`) and enum members (the member's name). Any other type is refused, with a tip.
+- **[decide.inference]** Generic inference runs in two phases. First the non-lambda arguments, left to right; literals wait, and `[]` and `none` take their type from the parameter. Then the lambdas, whose parameter types are now known and whose bodies fix `R`. Last, a literal still unsettled defaults (`int`, or `f64` for a float literal). An `if` or `match` expression with no declared type, and a list literal with no known type, unify through their typed members: a literal takes the type of a typed sibling, and a float literal among integer literals makes them all `f64` (`[1, 2.5]` is `[f64]`); with no typed member, the defaults apply. Two different types are refused.
+
+### Numbers and text
+
+- **[decide.conversions]** `f32(<f64>)` and `f32(<int>)` round once, to nearest even. An integer literal in a float place must be exact (`16777217` as an `f32` is refused). `Char(<n>)` gives `Char?`: `none` for a surrogate or a value past U+10FFFF. `<s>.toF64()` accepts an optional sign, then decimal digits with an optional fraction (`.5` and `1.` are refused) and exponent, or `inf` or `nan`; no whitespace, hex or empty string. `<s>.toInt()` accepts an optional `-` and decimal digits, and gives `none` when the value does not fit an `int`.
+- **[decide.counts]** A negative count clamps to 0 in `List`, `repeat`, `truncate` and `startsWith`'s `<at>`, as `slice`'s bounds do.
+- **[decide.string-edges]** By code points: `<s>.indexOf("")` is 0, `<s>.contains("")` and `<s>.startsWith("")` are true, `<s>.replace("", <x>)` is `<s>`, `<s>.split("")` gives each code point as a `String` (`[]` for `""`), `"".split(",")` is `[""]`, and `<s>.splitBefore(<test>)` never gives a leading empty piece (`""` gives `[""]`).
+- **[decide.whitespace]** `isSpace`, `trim`, `trimStart`, `trimEnd` and `words` use JavaScript's `trim` set (U+0009 to U+000D, U+0020, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF). `isDigit` is ASCII `0` to `9`.
+- **[decide.vectors]** Also allowed: `<f64> * <v>`, unary `-<v>`, and `<v>.<x> = …` on a `var` or `inout` place; `mix(<a>, <b>, <t>)` also works on two floats of one type (`<a> + (<b> - <a>) * <t>`). Vectors stay `f64` only: `f32` vectors wait for the stage 1b design pass.
+
+### Flow and scope
+
+- **[decide.narrowing-forms]** A condition narrows by `<x> != none`, `none != <x>`, `<x> == none` and `none == <x>`, through parentheses, `!`, `&&` and `||`: the true branch of `&&` has both sides' narrowing, and the false branch of `||` has both sides' negations, so `if <x> == none || <y> == none { return … }` opens both afterward. An `else if` chain sees the negation of every earlier condition, and the body of `while <c>` sees `<c>` true.
+- **[decide.capture]** A lambda captures the variables it reads as copies taken when it is created. In a call, a lambda's captured variables count as reads of those places for `[inout.one-place]`.
+- **[decide.optional-chain]** `?.` short-circuits the whole chain after it, as in JavaScript, and may be followed by properties and calls (`<a>?.count`, `<a>?.<f>()`). The result is `<R>?` for the last member's type `<R>`, and is refused when `<R>` is optional.
+- **[decide.assign-order]** In `<place> = <v>` and `<place> <op>= <v>`, the place's index and key expressions run first, then `<v>`, then the bounds check and the store; a compound reads the old value after `<v>` has run.
+- **[decide.none-compare]** `<x> == none` and `<x> != none` on a type that is not optional (including a bare `<T>`) are refused, with a tip.
+- **[decide.defaults]** A default for a parameter or a record field follows `[lines.constants]`'s rule (no `var`, no failing call) and runs at each call or construction. It may not name another parameter or field.
+- **[decide.function-type-unit]** A function type that returns nothing is written `(<T>) -> ()`. `()` is not a value or a type of anything else. (The draft's `-> <R>` omission is for `fn` declarations; in a type it would read as a tuple.)
+- **[decide.discard]** A call whose value is not used may stand as a statement, unless it fails (then `try` or `match`, `[fail.must-mark]`).
+- **[decide.inout-places]** A place passed `inout` is a name, a field path, an element `<xs>[<i>]`, or a map entry with a default, `<m>[<k>, default: <v>]`. `&<m>[<k>]` is refused. Two element places of one list overlap, constant indexes included (`[inout.one-place]`).
+- **[decide.match-arms]** A duplicate arm, and an arm after `_`, are refused.
+- **[decide.for-sources]** `for` over a `Set` or a `String` is refused, with the tip to write `.items` or `.chars`.
+- **[decide.shadowing]** A local cannot be declared twice in one scope; an inner block may shadow an outer local.
+- **[decide.file-imports]** A file in `use` is found relative to the importing file's folder. Files that import each other in a cycle are refused.
+- **[decide.entry-points]** How a host calls a function is the interpreter's API, not the language's.
