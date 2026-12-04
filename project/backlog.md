@@ -78,6 +78,8 @@ The kit has no DMG Grammar: `kit/dialects/dmg` is only the Environment, derived 
 
 Move the Dialects out of `kit/`, define what `kit/` exports, package START.md, API.md and `hello` with the kit as a distribution, and generalize `kit/harness` (which runs only fields Programs) to compare any Dialect's Kernels across targets. Needed for a clean H5 reading ("it had to read kit source" is measurable only against a package) and as H11's differential gate. Parked until the docs exist and the pilot gives a reason; the pilot uses the interpreter alone. Job dLBHp7.
 
+> **Extended 2026-12-04 (Bench as its own repo):** Bench, the language, will want its own repo: it serves exports with no workbench (terminal tools, plugins, Xcode projects), as LoadHigh is its own. Its toolchain is mostly `kit/ir`, `kit/interp`, `kit/emit` and `kit/lir`, which the Dialects also lower into, so the split moves those too and the kit then vendors Bench. Not now, while Bench is a draft with no parser and changing fastest. Meanwhile, give Bench its own folder, and add a test that refuses any import from workbench-only modules (`page`, `run`, `define`, `view`), so the split is a move. **Un-park the split when** a second consumer exists (a C export used outside Workbench, or a Bench CLI), Bench's first edition freezes, or its tests strain the 30-second suite budget.
+
 ## 2026-11-24: SQL as an emit target
 
 Emit a SELECT from a data-Dialect table pipeline, golden-tested, with no engine and no dependency: the proposal's §6 "target plugin" meaning of SQL, and a second backend for the data domain. SQL is not an input language (Ben, 2026-11-24). Parked as optional; un-park when the data Dialect's operators are in place and a second backend is wanted. Job dOwNtu.
