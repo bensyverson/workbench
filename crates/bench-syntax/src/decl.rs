@@ -332,13 +332,17 @@ impl Parser<'_> {
                     p.next();
                     inout = true;
                 }
-                let param_type = p.parse_type()?;
-                p.no_range()?;
-                let mut default = None;
-                if p.is_p("=") {
-                    p.next();
-                    default = Some(p.parse_expr()?);
-                }
+                // The parameter is a tree level between the function and its type and default.
+                let (param_type, default) = p.nested(|p| {
+                    let param_type = p.parse_type()?;
+                    p.no_range()?;
+                    let mut default = None;
+                    if p.is_p("=") {
+                        p.next();
+                        default = Some(p.parse_expr()?);
+                    }
+                    Ok((param_type, default))
+                })?;
                 params.push(Param {
                     span: p.span_from(n.start),
                     name: n.text.to_string(),
@@ -381,13 +385,17 @@ impl Parser<'_> {
     fn parse_field(&mut self) -> R<Field> {
         let n = self.expect_name("a field name")?;
         self.expect_p(":")?;
-        let field_type = self.parse_type()?;
-        self.no_range()?;
-        let mut default = None;
-        if self.is_p("=") {
-            self.next();
-            default = Some(self.parse_expr()?);
-        }
+        // The field is a tree level between its owner and its type and default.
+        let (field_type, default) = self.nested(|p| {
+            let field_type = p.parse_type()?;
+            p.no_range()?;
+            let mut default = None;
+            if p.is_p("=") {
+                p.next();
+                default = Some(p.parse_expr()?);
+            }
+            Ok((field_type, default))
+        })?;
         Ok(Field {
             span: self.span_from(n.start),
             name: n.text.to_string(),
@@ -423,7 +431,8 @@ impl Parser<'_> {
             let mut fields: Vec<Field> = Vec::new();
             if p.is_p("(") {
                 p.next();
-                fields = p.list(")", |q| q.parse_field())?;
+                // The case is a tree level between the union and its fields.
+                fields = p.nested(|p| p.list(")", |q| q.parse_field()))?;
             }
             Ok(UnionCase {
                 span: p.span_from(c.start),

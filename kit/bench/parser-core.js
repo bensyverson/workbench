@@ -10,7 +10,14 @@ import { CODES, diagnostic } from "./codes.js";
 /** Thrown after a diagnostic is recorded, to unwind to a recovery point. */
 export class Bail extends Error {}
 
+// [decide.too-big]: the tree is never more than MAX_DEPTH edges deep from the file. Parse frames
+// (`nested`) count the levels they host; the links of a chain count through `link`.
 const MAX_DEPTH = 150;
+/** Levels that sit below the deepest parse frame without a frame of their own: a literal pattern's string and its text, a tuple pattern's bindings. */
+const TAIL = 3;
+/** The levels above a declaration's contents: the declaration, one edge below the file. */
+const ROOT_LEVELS = 1;
+const TOO_BIG_TIP = "Break this into smaller pieces with `let`.";
 
 /** @param {Token} t */
 export function describe(t) {
@@ -36,7 +43,10 @@ export class Parser {
     this.sig = true;
     /** Whether a line starting `.case =>` is a new match arm here ([settle.lex-arms]). */
     this.arm = false;
-    this.depth = 0;
+    /** The edge count of the node the innermost parse frame hosts. */
+    this.depth = ROOT_LEVELS;
+    /** The deepest level reached since the last `measure` began. */
+    this.peak = ROOT_LEVELS;
     this.lastEnd = tokens.length > 0 ? tokens[0].start : 0;
   }
 
@@ -123,9 +133,36 @@ export class Parser {
 
   /** Runs `fn` one nesting level deeper, refusing runaway depth. @template T @param {() => T} fn @returns {T} */
   nested(fn) {
-    if (this.depth >= MAX_DEPTH) this.fail(CODES.TOO_DEEP, "This is nested too deeply to parse.", "Flatten it with intermediate lets.", this.tok.start, this.tok.end);
+    if (this.depth >= MAX_DEPTH - TAIL) this.fail(CODES.TOO_DEEP, "This is nested too deeply to parse.", TOO_BIG_TIP, this.tok.start, this.tok.end);
     this.depth++;
+    this.peak = Math.max(this.peak, this.depth);
     try { return fn(); } finally { this.depth--; }
+  }
+
+  /** Runs `fn` and says how deep it reached, as frames and chain links count levels. @template T @param {() => T} fn @returns {{ value: T, reached: number }} */
+  measure(fn) {
+    const outer = this.peak;
+    this.peak = this.depth;
+    try {
+      const value = fn();
+      return { value, reached: this.peak };
+    } finally {
+      this.peak = Math.max(outer, this.peak);
+    }
+  }
+
+  /**
+   * Adds one link above a chain (`a + b + c`, `a.b.c()`) of `height` levels and returns the new
+   * height; `below` is the deepest level under the new node. E021 at `start` to the cursor when the
+   * chain is past the cap: the links of a chain are a loop, not nesting, so only the height tells
+   * how deep the tree went.
+   * @param {number} height @param {number} below @param {number} start
+   */
+  link(height, below, start) {
+    const h = Math.max(height + 1, below);
+    if (h > MAX_DEPTH) this.fail(CODES.TOO_DEEP, "This is nested too deeply to parse.", TOO_BIG_TIP, start, Math.max(this.lastEnd, start));
+    this.peak = Math.max(this.peak, h);
+    return h;
   }
 
   /** The state a recovery point restores. */

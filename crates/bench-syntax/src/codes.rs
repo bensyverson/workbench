@@ -69,7 +69,7 @@ pub const CODES: &[Code] = &[
     error(ELSE_NEWLINE, "`else` on a new line"),
     error(RANGE_OUTSIDE_FOR, "`..<` outside a `for`"),
     error(TOP_LEVEL_VAR, "A top-level `var`"),
-    error(TOO_DEEP, "Nested too deeply to parse"),
+    error(TOO_DEEP, "Too big to check"),
 ];
 
 /// A registry holding [`CODES`].

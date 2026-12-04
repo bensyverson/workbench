@@ -56,9 +56,14 @@ impl Parser<'_> {
         }
     }
 
+    /// A binary level has no frame of its own: its operands' frames host the levels, and each
+    /// operator is a link counted in `height`. Only `??`, which recurses on its right, nests.
     fn parse_binary(&mut self, min: u8) -> R<ExprId> {
-        self.nested(|p| {
-            let mut left = p.parse_pow()?;
+        let p = self;
+        {
+            let (left, reached) = p.measure(|p| p.parse_pow());
+            let mut left = left?;
+            let mut height = reached;
             loop {
                 let t = p.tok().clone();
                 if p.brk(&t) {
@@ -113,13 +118,24 @@ impl Parser<'_> {
                 let start = p.expr_start(left);
                 if op == "is" {
                     let pattern = p.parse_pattern()?;
+                    height = p.link(height, p.depth + 2, start)?;
                     left = p.expr(start, ExprKind::Is { operand: left, pattern });
                     continue;
                 }
                 let Some(bop) = BinaryOp::from_text(op) else {
                     return Ok(left);
                 };
-                let right = p.parse_binary(if op == "??" { prec } else { prec + 1 })?;
+                // The right operand sits one level below the new node; `??`'s frame already is that level.
+                let coalesce = op == "??";
+                let (right, reached) = p.measure(|p| {
+                    if coalesce {
+                        p.nested(|p| p.parse_binary(prec))
+                    } else {
+                        p.parse_binary(prec + 1)
+                    }
+                });
+                let right = right?;
+                height = p.link(height, if coalesce { reached } else { reached + 1 }, start)?;
                 let (la, ra) = (p.is_arithmetic(left), p.is_arithmetic(right));
                 left = p.expr(start, ExprKind::Binary { op: bop, left, right });
                 if op == "??" && (la || ra) {
@@ -134,7 +150,7 @@ impl Parser<'_> {
                     );
                 }
             }
-        })
+        }
     }
 
     /// `**` is right-associative and binds looser than the prefix operators.
@@ -231,7 +247,9 @@ impl Parser<'_> {
     }
 
     fn parse_postfix(&mut self) -> R<ExprId> {
-        let mut e = self.parse_primary()?;
+        let (e, reached) = self.measure(|p| p.parse_primary());
+        let mut e = e?;
+        let mut height = reached;
         loop {
             let t = self.tok().clone();
             if t.kind != Kind::Punct {
@@ -249,6 +267,7 @@ impl Parser<'_> {
                 }
                 self.next();
                 let start = self.expr_start(e);
+                height = self.link(height, 0, start)?;
                 e = self.expr(
                     start,
                     ExprKind::Member {
@@ -264,29 +283,35 @@ impl Parser<'_> {
             }
             if text == "(" {
                 self.next();
-                let args = self.parse_args()?;
+                let (args, reached) = self.measure(|p| p.parse_args());
+                let args = args?;
                 let start = self.expr_start(e);
+                height = self.link(height, reached, start)?;
                 e = self.expr(start, ExprKind::Call { callee: e, args });
                 continue;
             }
             if text == "[" {
                 self.next();
-                let (index, default) = self.within(false, false, |p| {
-                    let index = p.parse_expr()?;
-                    let mut default = None;
-                    if p.is_p(",") {
-                        p.next();
-                        if !(p.tok().kind == Kind::Ident && p.tok().text == "default" && p.is_p_at(":", 1)) {
-                            return p.unexpected("`default:`", None);
+                let (parts, reached) = self.measure(|p| {
+                    p.within(false, false, |p| {
+                        let index = p.parse_expr()?;
+                        let mut default = None;
+                        if p.is_p(",") {
+                            p.next();
+                            if !(p.tok().kind == Kind::Ident && p.tok().text == "default" && p.is_p_at(":", 1)) {
+                                return p.unexpected("`default:`", None);
+                            }
+                            p.next();
+                            p.next();
+                            default = Some(p.parse_expr()?);
                         }
-                        p.next();
-                        p.next();
-                        default = Some(p.parse_expr()?);
-                    }
-                    Ok((index, default))
-                })?;
+                        Ok((index, default))
+                    })
+                });
+                let (index, default) = parts?;
                 self.expect_p("]")?;
                 let start = self.expr_start(e);
+                height = self.link(height, reached, start)?;
                 e = self.expr(
                     start,
                     ExprKind::Index {
@@ -319,7 +344,8 @@ impl Parser<'_> {
                     p.next();
                     p.next();
                 }
-                let value = p.parse_expr()?;
+                // The argument is a tree level between the call and its value.
+                let value = p.nested(|p| p.parse_expr())?;
                 args.push(Arg {
                     span: p.span_from(start),
                     label,
@@ -365,7 +391,8 @@ impl Parser<'_> {
                 let mut param_type = None;
                 if p.is_p(":") {
                     p.next();
-                    param_type = Some(p.parse_type()?);
+                    // The parameter is a tree level between the lambda and its type.
+                    param_type = Some(p.nested(|p| p.parse_type())?);
                 }
                 params.push(LambdaParam {
                     span: p.span_from(t.start),
@@ -427,7 +454,8 @@ impl Parser<'_> {
                 self.sig = false;
                 self.arm = false;
                 self.last_end = first_start;
-                let r = self.parse_interp_expr();
+                // The interpolation is a tree level between the string and its expression.
+                let r = self.nested(|p| p.parse_interp_expr());
                 self.tokens = saved_tokens;
                 self.i = si;
                 self.sig = ss;

@@ -38,7 +38,7 @@ Spans are `wb_base::Span`, UTF-8 byte offsets. For UTF-16 offsets and `loc` (wha
 | Test | Compares with kit/bench's `parseBench` | Result (2026-12-04) |
 |---|---|---|
 | `tests/golden.rs` corpus | 61 `.bench` files under `scripts/bench-lang-trial/legs`, by sha256 of the canonical dump | 61/61 |
-| `tests/golden.rs` test strings | 354 strings kit/bench's tests parse, full canonical dump | 354/354 |
+| `tests/golden.rs` test strings | 361 strings kit/bench's tests parse, full canonical dump | 361/361 |
 | `tests/golden.rs` mutants | 4,000 seeded mutants (seed 12345), by sha256; 127 left out (see Invariants) | 3,873/3,873 |
 | `tests/fuzz.rs` | the same 4,000 mutants, plus 1,500 token soups and 2,000 character and byte soups: no panic | pass, 0.1 s |
 | `tests/prerelease.rs` (`--ignored`) | 60,000 more mutants and 40 truncations of every pool source: no panic | pass, 1 s |
@@ -47,7 +47,9 @@ On a mismatch the test writes the Rust dump, indented, under `target/bench-synta
 
 ## Invariants
 
-- **The parser never panics and never overflows a 1 MiB stack.** Types, expressions and statements share a depth cap of 150 (E021); strings nested inside interpolations stop at 200 (the scan gives up as an unterminated string). `tests/ast.rs` feeds 19 shapes of nesting (and the review probes add `else if` chains and mixed shapes), 5,000 deep, to a 1 MiB thread (the deepest needs more than 256 KiB and less than 1 MiB).
+- **No tree is more than 150 levels deep, so every later pass may recurse over it** ([decide.too-big]). The cap bounds the tree, not just the parser's recursion: depth is the edge count from `File` to the deepest node (`1 + 1 + ... ` of 149 terms is 150; 150 terms is E021 with the tip "Break this into smaller pieces with `let`."). Nesting counts through `nested` (types, prefix operators, blocks, match arms, arguments, interpolations, parameters, fields and union cases, each a tree level), and every link of a loop-built chain counts through `link` (each binary operator, each postfix `.name`, call or index, each `??`, each `else if`); `Parser.depth` is the level of the innermost frame and `Parser.peak` the deepest level seen, which is how a chain learns the height of its operands. `nested` stops `TAIL` (3) levels short of the cap for the nodes no frame hosts (a literal pattern's string and text, a tuple pattern's bindings). `tests/depth.rs` walks the dump of the corpus, the test strings, the mutants, 26 shapes of nesting around the cap, templates that grow a chain inside other constructs and 600 seeded random trees, and asserts depth <= 150.
+- **The parser never panics and never overflows a 1 MiB stack.** The same cap bounds recursion; strings nested inside interpolations stop at 200 (the scan gives up as an unterminated string). `tests/ast.rs` feeds 19 shapes of nesting (and the review probes add `else if` chains and mixed shapes), 5,000 deep, to a 1 MiB thread (the deepest needs more than 256 KiB and less than 1 MiB).
+- **A string or char never spans lines** ([settle.lex-misc]): a backslash before a newline is a bad escape (E003, message `\ is not an escape.`) that leaves the newline for the lexer, so the next line's tokens and diagnostics survive.
 - **Offsets are UTF-8 bytes; every diagnostic range lies on character boundaries inside the source,** so `OffsetMap::range16` always answers. A range the JS lexer would end past the source is clamped to the source.
 - **A node's end is the end of the last token consumed** (`last_end`), as in JS; a `>>` closing nested type arguments is split in place, so the first type ends one byte into the token.
 - **Recovery matches JS:** a statement whose ending is refused stays in the tree; a failed statement or declaration is skipped to the next line at its brace depth (`skip_line`, `recover`), and the nodes it abandoned stay in the arena, unreachable from `file`.
@@ -65,7 +67,7 @@ The goldens leave these out, and tests state the Rust behavior:
 
 - **A character the source cannot spell in ASCII is one diagnostic.** JS reports an astral character (an emoji) outside a string as two E003 diagnostics, `"\ud83d"` and `"\ude00"`, each one UTF-16 unit wide; Rust gives one E003 naming the character, `Unexpected character "😀".`, four bytes wide. The same split shows in the "is not an escape" message after a backslash.
 - **A range never passes the end of the source.** JS's lexer can end a range one past the end (a source ending in a backslash inside a string); Rust clamps.
-- **`**` chains and strings nested in interpolations are depth-capped.** JS recurses without a cap: `parseBench` throws `RangeError` on `"{` repeated 100,000 times (the lexer recurses before the parser's own catch), and a very long `1 ** 1 ** ...` is caught only by its `RangeError` fallback (E021 over the whole file).
+- **Strings nested in interpolations are depth-capped.** JS recurses without a cap: `parseBench` throws `RangeError` on `"{` repeated 100,000 times (the lexer recurses before the parser's own catch).
 - **Not covered:** a lone UTF-16 surrogate in source (a Rust `&str` cannot hold one; the boundary turns it into a diagnostic), and JS's `RangeError` fallback.
 
 ## Traps

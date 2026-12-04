@@ -24,6 +24,12 @@ const isIdentPart = (c) => isIdentStart(c) || isDigit(c);
 /** @param {string} c */
 const isHex = (c) => isDigit(c) || (c >= "a" && c <= "f") || (c >= "A" && c <= "F");
 
+/** The index after a backslash at `j` and the character it escapes; a newline is not swallowed, so a string never spans lines ([settle.lex-misc]). @param {string} src @param {number} j */
+const afterEscape = (src, j) => (src[j + 1] === "\n" ? j + 1 : j + 2);
+
+/** The character after the backslash at `j`, for the "not an escape" message; a newline is left out. @param {string} src @param {number} j */
+const escapedText = (src, j) => (src[j + 1] === "\n" ? "" : src[j + 1] ?? "");
+
 /**
  * Lexes `src` (or just the half-open range `[start, end)` of it).
  * @param {string} src
@@ -52,7 +58,7 @@ export function lex(src, opts = {}) {
     j++;
     while (j < end) {
       const c = src[j];
-      if (c === "\\") { j += 2; continue; }
+      if (c === "\\") { j = afterEscape(src, j); continue; }
       if (c === '"') return j + 1;
       if (c === "\n") return -1;
       if (c === "{") {
@@ -69,7 +75,7 @@ export function lex(src, opts = {}) {
   /** Finds the end of a char literal starting at the quote `j`, or -1. @param {number} j */
   function skipChar(j) {
     j++;
-    if (src[j] === "\\") j += 2; else j += (src.codePointAt(j) ?? 0) > 0xffff ? 2 : 1;
+    if (src[j] === "\\") j = afterEscape(src, j); else j += (src.codePointAt(j) ?? 0) > 0xffff ? 2 : 1;
     return src[j] === "'" ? j + 1 : -1;
   }
 
@@ -138,8 +144,9 @@ export function lex(src, opts = {}) {
       if (c === "\\") {
         const e = escape(j, false);
         if (!e) {
-          report(CODES.BAD_CHAR, `\\${src[j + 1] ?? ""} is not an escape.`, "Escapes are \\{ \\} \\\" \\\\ \\n \\r \\t.", j, j + 2);
-          j += 2;
+          const next = afterEscape(src, j);
+          report(CODES.BAD_CHAR, `\\${escapedText(src, j)} is not an escape.`, "Escapes are \\{ \\} \\\" \\\\ \\n \\r \\t.", j, next);
+          j = next;
           continue;
         }
         text += e.text;
@@ -277,7 +284,11 @@ export function lex(src, opts = {}) {
       let ok = true;
       if (src[j] === "\\") {
         const e = escape(j, true);
-        if (e) { value = e.text; j = e.next; } else { report(CODES.BAD_CHAR, `\\${src[j + 1] ?? ""} is not an escape.`, "Escapes are \\{ \\} \\\" \\' \\\\ \\n \\r \\t.", j, j + 2); j += 2; }
+        if (e) { value = e.text; j = e.next; } else {
+          const next = afterEscape(src, j);
+          report(CODES.BAD_CHAR, `\\${escapedText(src, j)} is not an escape.`, "Escapes are \\{ \\} \\\" \\' \\\\ \\n \\r \\t.", j, next);
+          j = next;
+        }
       } else if (j < end && src[j] !== "\n" && src[j] !== "'") {
         const cp = src.codePointAt(j) ?? 0;
         value = String.fromCodePoint(cp);

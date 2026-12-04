@@ -26,7 +26,7 @@ export function parseBench(src) {
   } catch (e) {
     if (!(e instanceof Bail) && !(e instanceof RangeError)) throw e;
     if (e instanceof RangeError) {
-      diagnostics.push(diagnostic(new LineTable(src), CODES.TOO_DEEP, "This is nested too deeply to parse.", "Flatten it with intermediate lets.", 0, src.length));
+      diagnostics.push(diagnostic(new LineTable(src), CODES.TOO_DEEP, "This is nested too deeply to parse.", "Break this into smaller pieces with `let`.", 0, src.length));
     }
     tree = p.node("File", 0, src.length, { edition: null, uses: [], decls: [] });
   }

@@ -51,6 +51,6 @@ Syntax diagnostics use letter `E` (free set at the stage 1 plan: A, E, I, M, O, 
 | E018 | `else` on a new line ([settle.lex-continuation]) | |
 | E019 | `..<` outside a `for` ([settle.for]) | |
 | E020 | A top-level `var` ([lines.constants]) | |
-| E021 | Nested too deeply to parse | |
+| E021 | Too big to check: the tree is more than 150 levels deep, counting each link of a chain ([decide.too-big]) | |
 
 ## Traps

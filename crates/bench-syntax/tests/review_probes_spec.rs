@@ -131,7 +131,6 @@ fn doc_comments_attach_to_the_next_declaration_only() {
 }
 
 #[test]
-#[ignore = "to file: JS lexer has the same j += 2 after a bad escape; fix both (review-syntax46)"]
 fn the_string_that_cannot_span_lines_does_not() {
     // A backslash before the newline is an error, and it must not carry the string onto the next line.
     let src = "bench 1\nlet A: String = \"x\\\nlet B: int = 1\n";
@@ -142,6 +141,13 @@ fn the_string_that_cannot_span_lines_does_not() {
         "the next line's declaration was swallowed: {} decls",
         p.file.decls.len()
     );
+}
+
+#[test]
+fn a_char_that_cannot_span_lines_does_not() {
+    let p = parse("bench 1\nlet A: Char = '\\\nlet B: int = 1\n");
+    assert!(!p.ok());
+    assert_eq!(p.file.decls.len(), 2);
 }
 
 #[test]

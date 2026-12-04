@@ -34,7 +34,12 @@ fn is_leading_operator(op: &str) -> bool {
 }
 
 impl Parser<'_> {
+    /// A block is a tree level of its own, so it counts toward the depth cap.
     pub fn parse_block(&mut self) -> R<BlockId> {
+        self.nested(Self::block)
+    }
+
+    fn block(&mut self) -> R<BlockId> {
         let start = self.expect_p("{")?.start;
         let mut stmts: Vec<StmtId> = Vec::new();
         self.within(true, false, |p| {
@@ -306,7 +311,8 @@ impl Parser<'_> {
         let mut arms: Vec<MatchArm> = Vec::new();
         self.within(true, true, |p| {
             while !p.is_p("}") && p.tok().kind != Kind::Eof {
-                arms.push(p.parse_arm(is_expr)?);
+                // An arm is a tree level of its own, between the match and its body.
+                arms.push(p.nested(|p| p.parse_arm(is_expr))?);
                 let t = p.tok();
                 if !(t.nl || (t.kind == Kind::Punct && t.text == "}") || t.kind == Kind::Eof) {
                     return p.unexpected(

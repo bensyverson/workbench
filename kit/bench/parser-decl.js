@@ -162,10 +162,14 @@ function parseFn(p, start, head) {
       p.expectP(":");
       let inout = false;
       if (p.isKw("inout")) { p.next(); inout = true; }
-      const paramType = parseType(p);
-      noRange(p);
-      let dflt = null;
-      if (p.isP("=")) { p.next(); dflt = parseExpr(p); }
+      // The parameter is a tree level between the function and its type and default.
+      const { paramType, dflt } = p.nested(() => {
+        const paramType = parseType(p);
+        noRange(p);
+        let dflt = null;
+        if (p.isP("=")) { p.next(); dflt = parseExpr(p); }
+        return { paramType, dflt };
+      });
       params.push(p.mk("Param", n.start, { name: n.text, paramType, inout, default: dflt }));
       if (p.isP(",")) p.next(); else break;
     }
@@ -186,10 +190,14 @@ function parseFn(p, start, head) {
 function parseField(p) {
   const n = p.expectName("a field name");
   p.expectP(":");
-  const fieldType = parseType(p);
-  noRange(p);
-  let dflt = null;
-  if (p.isP("=")) { p.next(); dflt = parseExpr(p); }
+  // The field is a tree level between its owner and its type and default.
+  const { fieldType, dflt } = p.nested(() => {
+    const fieldType = parseType(p);
+    noRange(p);
+    let dflt = null;
+    if (p.isP("=")) { p.next(); dflt = parseExpr(p); }
+    return { fieldType, dflt };
+  });
   return p.mk("Field", n.start, { name: n.text, fieldType, default: dflt });
 }
 
@@ -236,7 +244,10 @@ function parseUnion(p, start, head) {
   const cases = list(p, "}", () => {
     const c = p.expectName("a case name");
     let fields = [];
-    if (p.isP("(")) { p.next(); fields = list(p, ")", () => parseField(p)); }
+    if (p.isP("(")) { p.next(); 
+      // The case is a tree level between the union and its fields.
+      fields = p.nested(() => list(p, ")", () => parseField(p)));
+    }
     return p.mk("UnionCase", c.start, { name: c.text, fields });
   });
   return p.mk("UnionDecl", start, { name, ...head, cases });

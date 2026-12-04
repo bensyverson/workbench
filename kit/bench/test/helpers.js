@@ -96,3 +96,15 @@ export function* nodes(n) {
     for (const [k, v] of Object.entries(n)) if (k !== "loc" && k !== "range") yield* nodes(v);
   }
 }
+
+/** Edges from the File node to the deepest node of a parsed tree; the cap on this is [decide.too-big]. */
+export function treeDepth(root) {
+  const levels = (n) => {
+    if (Array.isArray(n)) return Math.max(0, ...n.map(levels));
+    if (!n || typeof n !== "object") return 0;
+    let below = 0;
+    for (const [k, v] of Object.entries(n)) if (k !== "loc" && k !== "range") below = Math.max(below, levels(v));
+    return (typeof n.type === "string" ? 1 : 0) + below;
+  };
+  return levels(root) - 1;
+}

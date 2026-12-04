@@ -6,8 +6,19 @@ use crate::codes::{TOO_DEEP, UNEXPECTED, diagnostic};
 use crate::lexer::{Kind, Token};
 use wb_base::{Diagnostic, Edit, Span};
 
-/// How deep types, expressions and statements may nest before E021.
+/// How deep the tree may be before E021, in edges from the file ([decide.too-big]). Parse frames
+/// (`nested`) count the levels they host; the links of a chain count through `link`.
 const MAX_DEPTH: u32 = 150;
+
+/// Levels that sit below the deepest parse frame without a frame of their own: a literal pattern's
+/// string and its text, a tuple pattern's bindings. Frames stop this far short of the cap.
+const TAIL: u32 = 3;
+
+/// The levels above a declaration's contents: the declaration, one edge below the file.
+const ROOT_LEVELS: u32 = 1;
+
+/// The tip every E021 carries.
+const TOO_BIG_TIP: &str = "Break this into smaller pieces with `let`.";
 
 /// A syntax error was recorded; unwind to the recovery point.
 pub struct Bail;
@@ -39,7 +50,10 @@ pub struct Parser<'a> {
     pub sig: bool,
     /// Whether a line starting `.case =>` is a new match arm here.
     pub arm: bool,
+    /// The edge count of the node the innermost parse frame hosts.
     pub depth: u32,
+    /// The deepest level reached since the last `measure` began.
+    pub peak: u32,
     pub last_end: usize,
 }
 
@@ -54,7 +68,8 @@ impl<'a> Parser<'a> {
             i: 0,
             sig: true,
             arm: false,
-            depth: 0,
+            depth: ROOT_LEVELS,
+            peak: ROOT_LEVELS,
             last_end,
         }
     }
@@ -216,20 +231,50 @@ impl<'a> Parser<'a> {
     }
 
     pub fn nested<T>(&mut self, f: impl FnOnce(&mut Self) -> R<T>) -> R<T> {
-        if self.depth >= MAX_DEPTH {
+        if self.depth >= MAX_DEPTH - TAIL {
             let t = self.tok().clone();
             return self.fail(
                 TOO_DEEP,
                 "This is nested too deeply to parse.".into(),
-                "Flatten it with intermediate lets.",
+                TOO_BIG_TIP,
                 t.start,
                 t.end,
             );
         }
         self.depth += 1;
+        self.peak = self.peak.max(self.depth);
         let r = f(self);
         self.depth -= 1;
         r
+    }
+
+    /// Runs `f` and says how deep it reached, as frames and chain links count levels.
+    pub fn measure<T>(&mut self, f: impl FnOnce(&mut Self) -> R<T>) -> (R<T>, u32) {
+        let outer = self.peak;
+        self.peak = self.depth;
+        let r = f(self);
+        let reached = self.peak;
+        self.peak = outer.max(reached);
+        (r, reached)
+    }
+
+    /// Adds one link above a chain (`a + b + c`, `a.b.c()`) of `height` levels, and returns the new
+    /// height. `below` is the deepest level under the new node. E021 at `start` to the cursor
+    /// when the chain is past the cap: the links of a chain are a loop, not nesting, so only the
+    /// height tells how deep the tree went.
+    pub fn link(&mut self, height: u32, below: u32, start: usize) -> R<u32> {
+        let height = (height + 1).max(below);
+        if height > MAX_DEPTH {
+            return self.fail(
+                TOO_DEEP,
+                "This is nested too deeply to parse.".into(),
+                TOO_BIG_TIP,
+                start,
+                self.last_end.max(start),
+            );
+        }
+        self.peak = self.peak.max(height);
+        Ok(height)
     }
 
     pub fn save(&self) -> Saved {

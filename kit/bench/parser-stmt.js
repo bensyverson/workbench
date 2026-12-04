@@ -13,8 +13,13 @@ const ASSIGN_OPS = new Set(["=", "+=", "-=", "*=", "/=", "%="]);
 /** Operators that cannot start a statement: a line starting with one is a refused continuation. */
 const LEADING_OPERATORS = new Set(["&&", "||", "+", "*", "/", "%", "|", "^", "??", "==", "!=", "<=", ">=", "**", "<<", ">>", "+%", "-%", "*%", "+|", "-|"]);
 
-/** @param {Parser} p @returns {Block} */
+/** A block is a tree level of its own, so it counts toward the depth cap. @param {Parser} p @returns {Block} */
 export function parseBlock(p) {
+  return p.nested(() => block(p));
+}
+
+/** @param {Parser} p @returns {Block} */
+function block(p) {
   const start = p.expectP("{").start;
   /** @type {Stmt[]} */
   const stmts = [];
@@ -187,7 +192,8 @@ export function parseMatchBody(p, isExpr) {
   const arms = [];
   p.within(true, true, () => {
     while (!p.isP("}") && p.tok.kind !== "eof") {
-      arms.push(parseArm(p, isExpr));
+      // An arm is a tree level of its own, between the match and its body.
+      arms.push(p.nested(() => parseArm(p, isExpr)));
       const t = p.tok;
       if (!(t.nl || (t.kind === "punct" && t.text === "}") || t.kind === "eof")) {
         p.unexpected("a new line", "Match arms are separated by newlines, never commas; a comma only separates the patterns of one arm.");

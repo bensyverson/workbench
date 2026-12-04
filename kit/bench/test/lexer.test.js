@@ -128,6 +128,16 @@ test("an unknown character is refused and lexing goes on", () => {
   assert.deepEqual(r.tokens.filter((t) => t.kind === "ident").map((t) => t.text), ["a", "b"]);
 });
 
+test("[settle.lex-misc] a bad escape before a newline does not carry a string or char onto the next line", () => {
+  const s = lex('"x\\\nlet B').tokens;
+  assert.deepEqual(s.map((t) => t.kind), ["string", "kw", "ident", "eof"]);
+  assert.equal(s[1].line, 2);
+  const c = lex("'\\\nlet B").tokens;
+  assert.deepEqual(c.map((t) => t.kind), ["char", "kw", "ident", "eof"]);
+  assert.equal(c[1].line, 2);
+  assert.ok(lex('"x\\\nlet B').diagnostics.some((d) => d.code === "E002"));
+});
+
 test("lexing never throws", () => {
   for (const s of ["", '"', "'", "\\", "\u0000", '"{', '"{"', "0x", '"\\'])
     assert.doesNotThrow(() => lex(s));

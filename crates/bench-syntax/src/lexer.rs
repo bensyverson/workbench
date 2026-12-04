@@ -200,8 +200,12 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// The index after a backslash at `j` and the character it escapes.
+    /// The index after a backslash at `j` and the character it escapes. A newline is not
+    /// swallowed, so a string never spans lines.
     fn after_escape(&self, j: usize) -> usize {
+        if self.at(j + 1) == 10 {
+            return j + 1;
+        }
         (j + 1 + self.char_len(j + 1)).min(self.bytes.len())
     }
 

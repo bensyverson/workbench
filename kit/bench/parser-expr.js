@@ -35,10 +35,12 @@ export function parseAboveRange(p) {
   return parseBinary(p, PREC_RANGE + 1);
 }
 
-/** @param {Parser} p @param {number} min @returns {any} */
+/** A binary level has no frame of its own: its operands' frames host the levels, and each operator is a link counted in `height`. Only `??`, which recurses on its right, nests. @param {Parser} p @param {number} min @returns {any} */
 function parseBinary(p, min) {
-  return p.nested(() => {
-    let left = parsePow(p);
+  {
+    const measured = p.measure(() => parsePow(p));
+    let left = measured.value;
+    let height = measured.reached;
     while (true) {
       const t = p.tok;
       if (p.brk(t)) return left;
@@ -55,16 +57,21 @@ function parseBinary(p, min) {
       const start = left.range[0];
       if (op === "is") {
         const pattern = parsePattern(p);
+        height = p.link(height, p.depth + 2, start);
         left = p.mk("Is", start, { operand: left, pattern });
         continue;
       }
-      const right = parseBinary(p, op === "??" ? prec : prec + 1);
+      // The right operand sits one level below the new node; `??`'s frame already is that level.
+      const coalesce = op === "??";
+      const r = p.measure(() => (coalesce ? p.nested(() => parseBinary(p, prec)) : parseBinary(p, prec + 1)));
+      const right = r.value;
+      height = p.link(height, coalesce ? r.reached : r.reached + 1, start);
       left = p.mk("Binary", start, { op, left, right });
       if (op === "??" && (isArithmetic(left.left) || isArithmetic(right))) {
         p.error(CODES.COALESCE_ARITHMETIC, "`??` next to arithmetic needs parentheses.", "Write `(a ?? b) + c` or `a ?? (b + c)`.", left.range[0], left.range[1]);
       }
     }
-  });
+  }
 }
 
 /** @param {any} n */
@@ -79,7 +86,7 @@ function parsePow(p) {
     p.fail(CODES.NEGATED_POWER, "A minus directly on a `**` base is unclear.", "Write `-(2 ** 2)` or `(-2) ** 2`.", base.range[0], t.end);
   }
   p.next();
-  const right = parsePow(p);
+  const right = p.nested(() => parsePow(p));
   return p.mk("Binary", base.range[0], { op: "**", left: base, right });
 }
 
@@ -127,7 +134,9 @@ function looksLikeArm(p) {
 
 /** @param {Parser} p @returns {any} */
 function parsePostfix(p) {
-  let e = parsePrimary(p);
+  const measured = p.measure(() => parsePrimary(p));
+  let e = measured.value;
+  let height = measured.reached;
   while (true) {
     const t = p.tok;
     if (t.kind !== "punct") return e;
@@ -137,19 +146,21 @@ function parsePostfix(p) {
       const name = p.tok;
       if (name.kind !== "ident" && name.kind !== "kw" && name.kind !== "int") p.unexpected("a field name after `.`");
       p.next();
+      height = p.link(height, 0, e.range[0]);
       e = p.mk("Member", e.range[0], { object: e, name: name.text, optional: t.text === "?." });
       continue;
     }
     if (p.brk(t)) return e;
     if (t.text === "(") {
       p.next();
-      const args = parseArgs(p);
-      e = p.mk("Call", e.range[0], { callee: e, args });
+      const m = p.measure(() => parseArgs(p));
+      height = p.link(height, m.reached, e.range[0]);
+      e = p.mk("Call", e.range[0], { callee: e, args: m.value });
       continue;
     }
     if (t.text === "[") {
       p.next();
-      const parts = p.within(false, false, () => {
+      const m = p.measure(() => p.within(false, false, () => {
         const index = parseExpr(p);
         let dflt = null;
         if (p.isP(",")) {
@@ -160,8 +171,10 @@ function parsePostfix(p) {
           dflt = parseExpr(p);
         }
         return { index, dflt };
-      });
+      }));
+      const parts = m.value;
       p.expectP("]");
+      height = p.link(height, m.reached, e.range[0]);
       e = p.mk("Index", e.range[0], { object: e, index: parts.index, default: parts.dflt });
       continue;
     }
@@ -185,7 +198,8 @@ export function parseArgs(p) {
         p.next();
         p.next();
       }
-      const value = parseExpr(p);
+      // The argument is a tree level between the call and its value.
+      const value = p.nested(() => parseExpr(p));
       args.push(p.mk("Arg", start, { label, inout, value }));
       if (p.isP(",")) p.next(); else break;
     }
@@ -213,7 +227,8 @@ function parseLambda(p) {
     while (!p.isP(")")) {
       const t = p.expectIdent("a parameter name");
       let paramType = null;
-      if (p.isP(":")) { p.next(); paramType = parseType(p); }
+      // The parameter is a tree level between the lambda and its type.
+      if (p.isP(":")) { p.next(); paramType = p.nested(() => parseType(p)); }
       params.push(p.mk("LambdaParam", t.start, { name: t.text, paramType }));
       if (p.isP(",")) p.next(); else break;
     }
@@ -241,9 +256,19 @@ function parseString(p, t) {
     const sp = new Parser(p.src, sub.tokens, p.lines, p.diagnostics);
     sp.sig = false;
     sp.depth = p.depth;
+    sp.peak = p.peak;
     if (sub.tokens[0].kind === "eof") p.fail(CODES.UNEXPECTED, "An interpolation is empty.", "Put an expression between the braces, or write \\{ for a brace.", part.open ?? part.start, (part.close ?? part.end) + 1);
-    const expr = parseExpr(sp);
-    if (sp.tok.kind !== "eof") sp.unexpected("`}` to end the interpolation");
+    let expr;
+    try {
+      // The interpolation is a tree level between the string and its expression.
+      expr = sp.nested(() => {
+        const e = parseExpr(sp);
+        if (sp.tok.kind !== "eof") sp.unexpected("`}` to end the interpolation");
+        return e;
+      });
+    } finally {
+      p.peak = Math.max(p.peak, sp.peak);
+    }
     parts.push(p.node("Interp", part.open ?? part.start, (part.close ?? part.end) + 1, { expr, format: part.format ?? null }));
   }
   return p.node("String", t.start, t.end, { parts });
