@@ -116,3 +116,17 @@ function queues(parts, wires, controls, report) {
 
 /** @param {unknown} clock  the record's `.clock`, if any */
 export const isStill = (clock) => clock === CLOCKS.none;
+
+/**
+ * Whether every part's runtime clock reads `{ demand: true }`, so nothing in the workbench moves on its own: what lets
+ * an example run alone (alone.js), which has no `.clock` call to write, play as clock "none". False for no part, a part
+ * with no runtime, a clock that does not read (S128) or a tick or frame part.
+ * @param {Map<string, Part>} parts
+ */
+export function demandOnly(parts) {
+  const all = [...parts.values()];
+  return all.length > 0 && all.every((p) => {
+    const c = p.runtime ? clockOf(p.runtime, p.record) : null;
+    return c !== null && c.ok && c.clock.kind === "demand";
+  });
+}

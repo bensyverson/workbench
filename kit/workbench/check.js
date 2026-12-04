@@ -7,7 +7,7 @@
 import { keepBeside, checkedProgram, isStray } from "../define/held.js";
 import { aloneOf } from "./alone.js";
 import { printValue } from "../seam/index.js";
-import { CLOCK_DEFAULT, isClock } from "./clock.js";
+import { CLOCK_DEFAULT, CLOCKS, isClock } from "./clock.js";
 import { viewControls } from "./view-controls.js";
 import { PAGE, pageControls } from "./page.js";
 import { automatic, hiding, keyClaims, ownInstead, readCalls, redundantWires } from "./auto-wire.js";
@@ -16,7 +16,7 @@ import { frameGraph } from "./frames.js";
 import { createWires } from "./wire-check.js";
 import { cover } from "./cover.js";
 import { portName } from "./members.js";
-import { requiredInputs, loops, timing, isStill } from "./whole.js";
+import { requiredInputs, loops, timing, isStill, demandOnly } from "./whole.js";
 import { shown } from "./place.js";
 import { reportOf, atCall, atPart } from "./report.js";
 
@@ -114,7 +114,9 @@ export function checkWorkbench(record, ctx, shaped) {
 
   // a tree its shapes refused is B004 already, and holds nothing to read
   const { show, layout } = shaped("cell", record.show) ? shown(record.show, { parts, frames, report }) : { show: null, layout: null };
-  keepBeside(ctx, composedFrom({ name, clock: isClock(record.clock) ? record.clock : CLOCK_DEFAULT, parts, page: hasPage || played.length ? ends.page : null, withUI, wires, frames: frames.frames, show, layout, alone }));
+  // an example run alone writes no .clock call, so its parts' runtimes say: nothing that moves by itself is clock none
+  const fallback = alone !== undefined && demandOnly(parts) ? CLOCKS.none : CLOCK_DEFAULT;
+  keepBeside(ctx, composedFrom({ name, clock: isClock(record.clock) ? record.clock : fallback, parts, page: hasPage || played.length ? ends.page : null, withUI, wires, frames: frames.frames, show, layout, alone }));
 }
 
 /**

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { readPackageDir } from "../../../../scripts/pkg/dir.js";
-import { loadWorkbench, reloadText } from "../../../core/load.js";
+import { loadWorkbench, loadPreset, reloadText } from "../../../core/load.js";
 import { RENDER_FIXTURE } from "../fixtures/render-fixture.js";
 import { createSession } from "../session.js";
 import { createElementEvents } from "../element-events.js";
@@ -160,6 +160,29 @@ test("clock none beside a lens that ticks is refused when the workbench loads: S
   assert.equal(ds[0].line, 10, "the .clock call");
   assert.match(ds[0].fix, /\.clock\("display"\)/);
   assert.equal(loaded.composed, null);
+});
+
+// ---- a package played alone: the clock comes from its runtime (there is no .clock call to read) ----
+
+const unchecked = { ...env, renderCheck: async () => [] };
+const examplePackage = (path) => readPackageDir(fileURLToPath(new URL(`../../../../${path}`, import.meta.url)));
+
+test("a package's example played alone, whose runtime is demand-only, plays as clock none: no timeline, a start checkpoint only", async () => {
+  const loaded = await loadPreset({ packages: { grotesk: examplePackage("examples/gallery/grotesk/grotesk") }, package: "grotesk", example: "examples/light.js" }, unchecked);
+  assert.deepEqual(errors(loaded), []);
+  assert.equal(loaded.composed.clock, "none");
+  const b = start(loaded);
+  assert.equal(b.run.clock, "none");
+  assert.equal(b.session.page.status().clock, "none");
+  assert.equal(b.run.timeline, false);
+  assert.equal(b.run.checkpoints.length, 1);
+  assert.equal(b.session.snapshot().timeline, false, "so the host shows no scrubber");
+});
+
+test("a package's example whose runtime ticks keeps the display clock", async () => {
+  const loaded = await loadPreset({ packages: { lens: examplePackage("examples/lens") }, package: "lens", example: "examples/bench.js" }, unchecked);
+  assert.deepEqual(errors(loaded), []);
+  assert.equal(loaded.composed.clock, "display");
 });
 
 // ---- what a new text may change and still be put in force on the run (issue 43varg) ----

@@ -105,6 +105,8 @@ It is `.edge`, not `.frame`: every builder has `.frame` already, for its handles
 
 A part's runtime says when it steps (`clock(record)`, [API.md](../API.md), "A runtime"). One that cannot be read for the record the part built is S128, at the part's `.part`, under either source.
 
+**An example run alone** (`presetOf`) writes no `.clock` call, so the check reads the clock off the part's runtime (`demandOnly`, [whole.js](whole.js)): a preset whose every part's `clock(record)` is `{ demand: true }` is composed with clock `"none"` (no scrubber, only the start checkpoint), and one with a tick or frame part keeps `"display"`. A workbench file is never marked as alone, so its own `.clock` call, or the default `"display"`, is what it says. `wb check` and `wb run` read the same record, so they agree with the page.
+
 ## The page
 
 **The person plays every Control without a wire for it.** An Event input that a part's UI declares a Control for, and that no wire feeds, is played from the page by that part's own Control, with its own value, form and range, named `<part>.<control>` on the page. Write a wire only to share a Control, to feed an input from somewhere else, to give a page wire options, or (after `S129`) to say which parts keep a key; `.hide` takes a Control away.
