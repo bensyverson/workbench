@@ -1,0 +1,307 @@
+[
+ {
+  "path": "scripts/bench-lang-trial/legs/modules1/fm-haiku/epiano.bench",
+  "source": "sha256-rpPRvR2zc6YfxyQuBFiVZt1GeAIuDHjbe4uDHVa+5T4=",
+  "dump": "sha256-7UCWmYo82A8UuX/cn8IR7aJgF4RRY4egoSVg8QBn9E0="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules1/fm-haiku/fm.bench",
+  "source": "sha256-tj4zv5rEmR2JuybJGD+rrHG/NcXWrXYkV/E/itxkJ+0=",
+  "dump": "sha256-9kA9xuwtJ7rBTobgV2YmDxDMgNoHg7z51x0ZLsPgSqQ="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules1/fm-sonnet/epiano.bench",
+  "source": "sha256-zh8qYz0E6amDhpDDZ2RDEFZj6YHaHI4RBBEZcqVVYrw=",
+  "dump": "sha256-T0CMzvuoYAEk/UiP9aSdLElyZk2Z7+aG4DFKyy1mt1M="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules1/fm-sonnet/fm.bench",
+  "source": "sha256-nUABj7mJHW+1Bo6y1TBKzF5/Yc8zlPKbgs4wflvxdFg=",
+  "dump": "sha256-3QxJYRk14OAodYhbXyBlCOzX9nfLFdwiyqpfGGQET/g="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules1/langplay-haiku/langplay.bench",
+  "source": "sha256-bUKmDTYH1ZUXFWa2i9xiEUG+Ixmhsh5CxJyHtWjpUqI=",
+  "dump": "sha256-US00W0SQtPZr7xTalW58QoO+ph+EjVHdbhsoeZ39gPw="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules1/langplay-haiku/playground.bench",
+  "source": "sha256-nkUVegk1XaAxw98XgLmhNBwDzRogusLuomkRn8KrvlU=",
+  "dump": "sha256-FyaM2Sc9/PxUUNvUsTc2PsbOAvYtsuSiUgfVIsivjyU="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules1/langplay-sonnet/langplay.bench",
+  "source": "sha256-T2phEXCY4Jd/Pwsgu47xRv+t4bd4MCXx4hu/6LKhSg4=",
+  "dump": "sha256-k/ujJb0htK02xxq4SD0wPiiQX5lw7GjYcFlW3pYDG6o="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules1/langplay-sonnet/playground.bench",
+  "source": "sha256-ekN2pDICv6KGAWU1i61wkMUZ572rAnRD8xGo9UWRrdI=",
+  "dump": "sha256-wcDFX7WjqqEJMVK033r428Seymgqbc629U8DKHVhC2I="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules2/fm-haiku/epiano.bench",
+  "source": "sha256-1LT6YZt2/kUwd7jocDixfRxuCChiJPdQMIBUIw3KIXA=",
+  "dump": "sha256-qe+dJfRbAM5fCnl7Z6ndaRmXab9e1n0j7Hm8/i44HDU="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules2/fm-haiku/fm.bench",
+  "source": "sha256-oOt2e4+IxHQMeZo2yQXzGNDfZTMaie3U6NQAf99qFoc=",
+  "dump": "sha256-wKcIoiMdowuuZwIQVuf1wewGSXylSrK+IYgbpG5tdew="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules2/fm-haiku/graph.bench",
+  "source": "sha256-h2CEH6noYh7n01xtRIGrvt1jUbaff/E1pAQKs865nqQ=",
+  "dump": "sha256-56MQS+iKCzPukt3fleAmk1q5ZEcyCLhgAcWqMXoHmPg="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules2/fm-sonnet/epiano.bench",
+  "source": "sha256-XlV2YuBb99RhimhOX2H9Ek2QdSGSkdxF3qkTIXa8fW8=",
+  "dump": "sha256-yoTkhDTcFSBR9jUqPEUMOdfVtTRZ4Ocdok0B+LqsidY="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules2/fm-sonnet/fm.bench",
+  "source": "sha256-THhGTUAyD+qUwePSJSetzoNFbJ+GgcBv4UJ2wvY7xME=",
+  "dump": "sha256-M10i4XckjhkG+jX1j9D436ajOU/cLhViLYEaaJn5Un4="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules2/langplay-haiku/langplay.bench",
+  "source": "sha256-X4BcFw04b4j4hPkQWubf3wUUWP78A6780tkukgDNwL4=",
+  "dump": "sha256-mdwLBsAQskJ1v8NzxNhnDXWL30hKCWs055qBUlGlBbM="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules2/langplay-haiku/playground.bench",
+  "source": "sha256-Wg+ypRLKpPE6OeEpgAWWXyqpGzMJNeRDUW/NCS5vkwo=",
+  "dump": "sha256-OPQqD3vThvHc0fNB/AUC0GvbUdtW1jtqPDZiLD7lpMI="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules2/langplay-sonnet/langplay.bench",
+  "source": "sha256-H9mViNxAGcoTCE+60uXEKx0+TyGs0FbMmsWoADLaEaM=",
+  "dump": "sha256-pVzlwg69QplBpkh00+Jnxyua4Bo1XNvV1mjDWzg/Wzs="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules2/langplay-sonnet/playground.bench",
+  "source": "sha256-1MrHJoidx1RyzXPjeYyKAWdtw2HPKvahSYFYEJ8JkBo=",
+  "dump": "sha256-Dwz3Jp5zBXffGwvSgXoFot4YfLi5n7Ovb7fR8SpDpTc="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules4/data-haiku/data.bench",
+  "source": "sha256-bdW4molQOKyIVJr8uVwjTN6suRbQkpfslNDvRtt6EyM=",
+  "dump": "sha256-DI12r4Bk5yU8rHMzV7xvHzmp1zD5rEVvFNoaazaoB/I="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules4/data-haiku/sales.bench",
+  "source": "sha256-0crcNB3ln4D9FmoR6GfR6CW0+9laZ1oqh0rd9N76I60=",
+  "dump": "sha256-RIalm5qHbucnkHJ7DU3P0vEbIGQoVDa6+4uIVTGNA8A="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules4/data-sonnet/data.bench",
+  "source": "sha256-3Y1SIZtO0oQ7bk4/3yyYf25NhjezhDCvbcGE28/zTFI=",
+  "dump": "sha256-zs7SMxYNf8G+9zFZL+Oxgzs5KDVhbdvDCR+hGTMVixU="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules4/data-sonnet/sales.bench",
+  "source": "sha256-TrmRzny+QIx1Nr+JMEP+t5QWMKP7UOUXtl6z0XHuRyY=",
+  "dump": "sha256-Eg1QHO/mHVx/mTr2LtcDYcQR35aHRZCRIbFhyLzMIoU="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules5/data-haiku/data.bench",
+  "source": "sha256-KXRZurY1jrqgD8MUx4fVnDpoRT3M5TPWD3YYl8kszKY=",
+  "dump": "sha256-csYA3IRaGIa+iFeRV42fsaMwWqvurHlcIX/ts+Im73U="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules5/data-haiku/sales.bench",
+  "source": "sha256-w4VI6p9OH7rOGDIP84P7dxBXJ//z7SqRDtoWEbmVkJI=",
+  "dump": "sha256-yaPeALij4eHH4K6afcZN+MGCO/VUk8i/gP1emmtQLbE="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules5/data-sonnet/data.bench",
+  "source": "sha256-oqBUpiSw7C/dCeRrJzo7FF7TlxaqUU4B6h/LBP21SBU=",
+  "dump": "sha256-rFkUlDXpXqtRtFOZuMxsxmsuMvkZ2yUYrsQwXGMwjww="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules5/data-sonnet/sales.bench",
+  "source": "sha256-aW7TeuZ8z3LBYLva49CKL6vMPujPZK+EpEhKCXQcDWw=",
+  "dump": "sha256-EICc03DaYyVxifacS6kjpujEVw4YZ3NpitEuBndJSjk="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules6/data-haiku/data.bench",
+  "source": "sha256-JMrqBDv2mOSSAwM6XHlbvEtWtf7pnHFjRA6ZodVVNBE=",
+  "dump": "sha256-wG2YDdYSxAwiftGr72MmGU1NM17ecE2YAKrtlNk8Kc0="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules6/data-haiku/sales.bench",
+  "source": "sha256-IKW4Y+9cO2u0giJIjF0aQhl2C5qO+iqpyM6v2SAQxdg=",
+  "dump": "sha256-qkWkrIoPiuVEjEr56ypXw2RWu5GZsTnKmT3DbkZnl5g="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules6/data-sonnet/data.bench",
+  "source": "sha256-bxLZjKN02C/WHjvED8YHo29o+Ys96mvgw/i5cplRTi8=",
+  "dump": "sha256-x5P3RovtuszHUmFb6XmSBTtoOwyo02yLxbExldaM1H4="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules6/data-sonnet/sales.bench",
+  "source": "sha256-8/YkY0VQu73k/Tfzp5a0G+pXeBqie/BhOtEqfQmWPvo=",
+  "dump": "sha256-OKJVJoyD7PA8Cl2oyuUli0xLCBygqiy7qTDwofNAQ6U="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules7/data-haiku/data.bench",
+  "source": "sha256-jzVTt18zzgtzYhyL0PspT+1ohe6YDNxyTz6hkBsgahk=",
+  "dump": "sha256-xKJfAR3fWAhvnBI9Frej+a6AdrtIOWapqgk/u2Qygs4="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules7/data-haiku/sales.bench",
+  "source": "sha256-DORXMrY7yAYOW3gQqF7vQE/KLmCwlSaGmCGWzxEJmS0=",
+  "dump": "sha256-bQPKDSxvHaBZYNTqwqnPVvMsvBkB6dDSdIlu7+BFPF0="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules7/data-sonnet/data.bench",
+  "source": "sha256-BodQpjGbhtujWfCAU35s6P1LuVPlMmYV0N2mNy8KaJw=",
+  "dump": "sha256-2QLAxenMeYafGoZw6e0SdAKjOGlm/hdD5GocWuWe44c="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/modules7/data-sonnet/sales.bench",
+  "source": "sha256-AYNC7eabqvVh+q6S80hGpW/VZoCUDxwZqB8oSVw+zcU=",
+  "dump": "sha256-ezi0Hz0yk7erz1KLZco9oUMsBFSiJK11PMdarKTP+wo="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round1/a-haiku/prims.bench",
+  "source": "sha256-Oxqwa2CnyoBphx9A/K2fCMTXnc7JyKsQQF1Tu88R5RA=",
+  "dump": "sha256-6yZgElfAeUV0dylXmoCVxGnqe0VIDHyqVlzlfLnF6Os="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round1/a-sonnet/prims.bench",
+  "source": "sha256-ZXhXRPrvvgWvzbzMjWQwZTOBfyvAV8hMrXrA5xlTSAw=",
+  "dump": "sha256-IUaC+0rt7xS8ZnjsAf6YS5CBhD5QWxSWhWqATzA76N8="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round1/b-haiku/prims.bench",
+  "source": "sha256-XKGXK5S0iizf6vwgwp+vqEvJqB79KfhD8Xf9C14/Mro=",
+  "dump": "sha256-OpQUzBsJ7Cazlwy80Q8xoFhSfQfz4ivuJLNYD9cBfKI="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round1/b-sonnet/prims.bench",
+  "source": "sha256-lUFoKWnAOEJ/7EkfDXrF8zYFPG+qbgX/IxgJiQFzmKE=",
+  "dump": "sha256-oKK8I7T+420Z0bJDRcEmotOqlRGYNh3Knqnh8ELabD8="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round1/c-haiku/prims.bench",
+  "source": "sha256-exR1Y6vZhcgLp0WGUFVDWATBn6FUzfxbYCy+jfPemWg=",
+  "dump": "sha256-Uixe1FQkJ460eFcsnUd4kimPsuUYzcq0Z1e255G4kw4="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round1/c-sonnet/prims.bench",
+  "source": "sha256-wuN31zdkPQNGzc5vzlkrae0Cx6eatH7atIlVpqiXCq8=",
+  "dump": "sha256-xgvNiFW37eLBInAVVx72+MxccAgZdr43m/LcRzYABJ0="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round2/b2-haiku/prims.bench",
+  "source": "sha256-X+7un+xeSejZ1tfKgkGPYHuhDQfuVhBJOOTraJxLCNs=",
+  "dump": "sha256-mJ9yqT5B1oXWMHxa6hUpvbpns0Yaj4Sy723T0pvxyHM="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round2/b2-haiku/synth.bench",
+  "source": "sha256-nxHsEK7U+CpjsbZdW3oMURgwNw8NsN0rTlqr+/arrXA=",
+  "dump": "sha256-q9WSi5vo+PtP7sQoVT2WzN8UHl7yMKBzuq3bD+t4SwU="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round2/b2-sonnet/prims.bench",
+  "source": "sha256-H0UDGw+QmEN2vb1qdT+wcydmhzIOFyfyuk9RSVTjOIw=",
+  "dump": "sha256-9pQuxtxLvnj1t1ewfo2AV6jlje9Qv0gYIYUxrRKxXTA="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round2/b2-sonnet/synth.bench",
+  "source": "sha256-2iCO4nGNu/FB2kbuUCcqWNipVm/MZYekK1Z1Yq5uoqM=",
+  "dump": "sha256-/JQOXXKFIkjj41kUNof1i9/pcVj0wtk0xd0vNYyFvI4="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round2/c1-haiku/prims.bench",
+  "source": "sha256-cEACTJ7onJs+OpzaP2XhwFqKmyJqBjjDsEkg8l2D6wE=",
+  "dump": "sha256-X33N1BOu/LA7lnXI1s88rYMXFQrJcuWIVtDhFdNtCnI="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round2/c1-haiku/synth.bench",
+  "source": "sha256-j/2xraCEPOstF4cAAjCFhB6rfINcmFbp8tw1I/Q98YU=",
+  "dump": "sha256-pzP9iR8+9zZwWs70VUQkYQXjEls9YE5+dCLQQE6O7bE="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round2/c1-sonnet/prims.bench",
+  "source": "sha256-FuK8Jk/usywOm5HUXJKbUzBDbPlI+jFZc5VV+AQZXoI=",
+  "dump": "sha256-Lry9LfDJhN/udmPOsblisUkeAH0s/c4hvIvjJMY4rCU="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round2/c1-sonnet/synth.bench",
+  "source": "sha256-35GR+0wPSGVMOL8V18jDQTtOUW/71MN4V6xbafC5sKU=",
+  "dump": "sha256-QvJhHFunirGO4yQ6eAX5RF1+4D5QfJSUxetrATSQ7CA="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round2/c3-haiku/prims.bench",
+  "source": "sha256-J0pYLIthm3Uqu1YfpBXqcC+vRj2kRSwb47QRO8antbU=",
+  "dump": "sha256-DTGzlg4ek0sTJqqseYmqpYtNVrufgfTNPOO9J8A4M4E="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round2/c3-haiku/synth.bench",
+  "source": "sha256-AOFn6F/TSKqQEixJOKUfoHo90X8wXxZohIfUQD4SioQ=",
+  "dump": "sha256-w4DRwNvxS/kzNXQXpO7H3o2Zcq77eL5RqBK93MHoGUk="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round2/c3-sonnet/prims.bench",
+  "source": "sha256-oVTHRz1I8+pGDiBCYY27BbkBKl4yzCZcVh/SLLgW+ZM=",
+  "dump": "sha256-aQZ8luvcqdaCt9HgSzkBuH/M25u3lO5o2MpYr4/g44o="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round2/c3-sonnet/synth.bench",
+  "source": "sha256-+l2bPF0+x6czXf1xvTS6Jd3IrVGpacEMUh7M/qGuu7U=",
+  "dump": "sha256-6Tfk/R1B8sAJoMUzGSVLWZH75Q4R8o869iPeuqKYJl4="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round3/bench-haiku/calc.bench",
+  "source": "sha256-R72rUTsHJJVeBgZGarzjYHmA8UQgbWz4y48ry49eoTI=",
+  "dump": "sha256-SflYqf9qonLAwstT3yZW8KgG66wp1AyaDM/0wC0Nhyc="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round3/bench-sonnet/calc.bench",
+  "source": "sha256-U132pKo3ZEJlibJ58Nm6X09AzdNvEXwpdLzFUjjTAgs=",
+  "dump": "sha256-dBC9ki03zag8C8wQQ9iLeYL9Kk5ylzFP0/1/nDQHHjA="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round4/bench-haiku/calc.bench",
+  "source": "sha256-oaAwlwdR6GKvFzhguqJhblD6nySYjA2oN4rA2gb8xvI=",
+  "dump": "sha256-muYEfNR+X2mkNnc+rUzIyAn/zXkL7myt6TyR2nyOL4w="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round4/bench-sonnet/calc.bench",
+  "source": "sha256-RN9WYvna4Jm3FauBznbFkSAxH4RkdC9Mb7C+Q/QGvxs=",
+  "dump": "sha256-rEqGcAnP7xLhDTt6fuTJBOeAikWAggON2dfM7JDQbH0="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round5/bench-haiku/peg.bench",
+  "source": "sha256-+Z/Qs87hBSb2gqR5on7aydWd9HnCugG2Wj6pnkv5z94=",
+  "dump": "sha256-cUfwY1XAhx6TZn2E5yymy4g0eaBPb+2eTzDKP8SkvTg="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round5/bench-sonnet/peg.bench",
+  "source": "sha256-/VE7uj/8Z29b3PhO7T+vEBvaYwD5J/mlaE+Ko+WRR0M=",
+  "dump": "sha256-nCB/uY9zOj4W9c0ob9ourid5D2nyzgHF50fO07VejZk="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round6/optics-haiku/optics.bench",
+  "source": "sha256-IIZlTa+R5tM2EXTx+su5EyistJIABAtULij+vJntNXA=",
+  "dump": "sha256-Bf2f7oA0AJluwnaM5HTmZ+cnVIysdADQaifs2lfD0KE="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round6/optics-sonnet/optics.bench",
+  "source": "sha256-tLdzsmrnwTpQPVk1Ay1FWrjKdP0kI0GcY7YsWDgfUu4=",
+  "dump": "sha256-61pBQ/iCDwcjFPHejw1z8osNwbFXTcmSTB6N2F2wG1o="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round7/optics-haiku/optics.bench",
+  "source": "sha256-mmhye19OYzWWojH+n7K8zdM0jKLXoado9xhGoAhGUKI=",
+  "dump": "sha256-kEv/w6VuHckHljfdJenMrI6BVhrgYSIp4BudqNjoj88="
+ },
+ {
+  "path": "scripts/bench-lang-trial/legs/round7/optics-sonnet/optics.bench",
+  "source": "sha256-vTk0QrYSCHqffyLWW2VQ15jPnTkWQrm/dEZ9hIi1jmc=",
+  "dump": "sha256-p8bYvjyPu9F4s3ux3pJEqKRKryoba80gFuI04QIYsJ4="
+ }
+]

@@ -1,5 +1,6 @@
-// Module-customization hook for parity.mjs: records every source string the JS
-// parser and lexer are called with while the kit's own tests run.
+// Module-customization hook for bench-capture.mjs: wraps kit/bench's `parseBench` and `lex`
+// so each source string they are given is recorded while the kit's own tests run.
+// The hook edits the loaded source text only; kit/bench on disk is untouched.
 
 export async function load(url, context, nextLoad) {
   const r = await nextLoad(url, context);

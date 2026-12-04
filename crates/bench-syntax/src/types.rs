@@ -1,25 +1,26 @@
-// Type syntax, ported from parser-types.js.
+//! Type syntax.
 
+use crate::ast::*;
+use crate::codes::UNEXPECTED;
 use crate::core::*;
 use crate::lexer::{Kind, Val};
-use crate::tree::Node;
 
 enum Bracket {
-    Map(Node, Node),
-    List(Node, Option<Node>),
+    Map(TypeId, TypeId),
+    List(TypeId, Option<ExprId>),
 }
 
-impl<'a> Parser<'a> {
-    pub fn parse_type(&mut self) -> R<Node> {
+impl Parser<'_> {
+    pub fn parse_type(&mut self) -> R<TypeId> {
         self.nested(|p| {
             let start = p.tok().start;
             let mut t = p.parse_type_atom()?;
             // `T??` is two optionals; the checker refuses a nested one.
             while (p.is_p("?") || p.is_p("??")) && !p.tok().nl {
                 let q = p.next();
-                t = p.mk("OptionalType", start, vec![("inner", t.into())]);
-                if &*q.text == "??" {
-                    t = p.mk("OptionalType", start, vec![("inner", t.into())]);
+                t = p.ty(start, TypeKind::Optional(t));
+                if q.text == "??" {
+                    t = p.ty(start, TypeKind::Optional(t));
                 }
             }
             Ok(t)
@@ -29,7 +30,7 @@ impl<'a> Parser<'a> {
     /// True when a type could start at the current token.
     pub fn starts_type(&self) -> bool {
         let t = self.tok();
-        (t.kind == Kind::Ident || (t.kind == Kind::Punct && (&*t.text == "[" || &*t.text == "("))) && !t.nl
+        (t.kind == Kind::Ident || (t.kind == Kind::Punct && (t.text == "[" || t.text == "("))) && !t.nl
     }
 
     /// Consumes one `>`, splitting a `>>` that closes nested type arguments.
@@ -40,24 +41,25 @@ impl<'a> Parser<'a> {
         }
         if self.is_p(">>") {
             let i = self.i;
-            self.tokens[i].text = ">".into();
-            self.tokens[i].start += 1;
-            self.last_end = self.tokens[i].start;
+            let (start, end) = (self.tokens[i].start, self.tokens[i].end);
+            self.tokens[i].text = self.src.get(start + 1..end).unwrap_or(">");
+            self.tokens[i].start = start + 1;
+            self.last_end = start + 1;
             return Ok(());
         }
         self.unexpected("`>`", None)
     }
 
-    fn parse_type_atom(&mut self) -> R<Node> {
+    fn parse_type_atom(&mut self) -> R<TypeId> {
         let t = self.tok().clone();
         let start = t.start;
         if t.kind == Kind::Ident {
-            if &*t.text == "Set" && self.is_p_at("<", 1) {
+            if t.text == "Set" && self.is_p_at("<", 1) {
                 self.next();
                 self.next();
                 let elem = self.parse_type()?;
                 self.expect_close_angle()?;
-                return Ok(self.mk("SetType", start, vec![("elem", elem.into())]));
+                return Ok(self.ty(start, TypeKind::Set(elem)));
             }
             self.next();
             let mut qualifier: Option<String> = None;
@@ -66,22 +68,22 @@ impl<'a> Parser<'a> {
                 self.next();
                 qualifier = Some(match qualifier {
                     None => name.clone(),
-                    Some(q) => format!("{}.{}", q, name),
+                    Some(q) => format!("{q}.{name}"),
                 });
                 name = self.next().text.to_string();
             }
-            return Ok(self.mk("NamedType", start, vec![("name", name.into()), ("qualifier", qualifier.into())]));
+            return Ok(self.ty(start, TypeKind::Named { name, qualifier }));
         }
-        if t.kind == Kind::Punct && &*t.text == "[" {
+        if t.kind == Kind::Punct && t.text == "[" {
             return self.parse_bracket_type();
         }
-        if t.kind == Kind::Punct && &*t.text == "(" {
+        if t.kind == Kind::Punct && t.text == "(" {
             return self.parse_paren_type();
         }
         self.unexpected("a type", Some("Write a type such as int, [String] or (int) -> bool."))
     }
 
-    fn parse_bracket_type(&mut self) -> R<Node> {
+    fn parse_bracket_type(&mut self) -> R<TypeId> {
         let start = self.next().start;
         let inner = self.within(false, false, |p| {
             let first = p.parse_type()?;
@@ -90,18 +92,24 @@ impl<'a> Parser<'a> {
                 let second = p.parse_type()?;
                 return Ok(Bracket::Map(first, second));
             }
-            if p.tok().kind == Kind::Ident && &*p.tok().text == "max" {
+            if p.tok().kind == Kind::Ident && p.tok().text == "max" {
                 p.next();
                 let m = p.tok().clone();
                 if m.kind == Kind::Int {
                     p.next();
-                    let v = match m.value { Val::Num(n) => n, _ => 0.0 };
-                    let max = p.mk("Int", m.start, vec![("value", v.into()), ("raw", m.text.to_string().into())]);
+                    let value = if let Val::Num(n) = m.value { n } else { 0.0 };
+                    let max = p.expr(
+                        m.start,
+                        ExprKind::Int {
+                            value,
+                            raw: m.text.to_string(),
+                        },
+                    );
                     return Ok(Bracket::List(first, Some(max)));
                 }
                 if m.kind == Kind::Ident {
                     p.next();
-                    let max = p.mk("Ident", m.start, vec![("name", m.text.to_string().into())]);
+                    let max = p.expr(m.start, ExprKind::Ident(m.text.to_string()));
                     return Ok(Bracket::List(first, Some(max)));
                 }
                 return p.unexpected("a number or a constant after `max`", None);
@@ -110,15 +118,15 @@ impl<'a> Parser<'a> {
         })?;
         self.expect_p("]")?;
         Ok(match inner {
-            Bracket::Map(k, v) => self.mk("MapType", start, vec![("key", k.into()), ("value", v.into())]),
-            Bracket::List(e, max) => self.mk("ListType", start, vec![("elem", e.into()), ("max", max.into())]),
+            Bracket::Map(key, value) => self.ty(start, TypeKind::Map { key, value }),
+            Bracket::List(elem, max) => self.ty(start, TypeKind::List { elem, max }),
         })
     }
 
     /// `(T, U)` is a tuple; `(T) -> R` is a function.
-    fn parse_paren_type(&mut self) -> R<Node> {
+    fn parse_paren_type(&mut self) -> R<TypeId> {
         let start = self.next().start;
-        let mut items: Vec<Node> = Vec::new();
+        let mut items: Vec<TypeId> = Vec::new();
         self.within(false, false, |p| {
             while !p.is_p(")") {
                 items.push(p.parse_type()?);
@@ -133,9 +141,13 @@ impl<'a> Parser<'a> {
         self.expect_p(")")?;
         if !self.is_p("->") {
             if items.len() >= 2 {
-                return Ok(self.mk("TupleType", start, vec![("items", items.into())]));
+                return Ok(self.ty(start, TypeKind::Tuple(items)));
             }
-            let msg = if items.is_empty() { "`()` is not a type here." } else { "A parenthesized single type is not a type." };
+            let msg = if items.is_empty() {
+                "`()` is not a type here."
+            } else {
+                "A parenthesized single type is not a type."
+            };
             let end = self.last_end;
             return self.fail(
                 UNEXPECTED,
@@ -146,7 +158,7 @@ impl<'a> Parser<'a> {
             );
         }
         self.next();
-        let mut ret: Option<Node> = None;
+        let mut ret: Option<TypeId> = None;
         if self.is_p("(") && self.is_p_at(")", 1) {
             self.next();
             self.next();
@@ -154,7 +166,7 @@ impl<'a> Parser<'a> {
             ret = Some(self.parse_type()?);
         }
         let mut fails = false;
-        let mut fail_type: Option<Node> = None;
+        let mut fail_type: Option<TypeId> = None;
         if self.is_kw("fails") {
             self.next();
             fails = true;
@@ -162,10 +174,14 @@ impl<'a> Parser<'a> {
                 fail_type = Some(self.parse_type()?);
             }
         }
-        Ok(self.mk(
-            "FuncType",
+        Ok(self.ty(
             start,
-            vec![("params", items.into()), ("ret", ret.into()), ("fails", fails.into()), ("failType", fail_type.into())],
+            TypeKind::Func {
+                params: items,
+                ret,
+                fails,
+                fail_type,
+            },
         ))
     }
 }

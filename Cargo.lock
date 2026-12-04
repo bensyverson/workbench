@@ -7,5 +7,12 @@ name = "bench-math"
 version = "0.1.0"
 
 [[package]]
+name = "bench-syntax"
+version = "0.1.0"
+dependencies = [
+ "wb-base",
+]
+
+[[package]]
 name = "wb-base"
 version = "0.1.0"

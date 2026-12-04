@@ -1,0 +1,439 @@
+//! The file and its declarations.
+
+use crate::ast::*;
+use crate::codes::*;
+use crate::core::*;
+use crate::lexer::{Kind, Val};
+use wb_base::{Edit, Span};
+
+const STAGE2_WORDS: [&str; 4] = ["name", "builder", "language", "file"];
+const DECL_STARTS: [&str; 9] = ["fn", "pub", "record", "enum", "union", "type", "let", "var", "use"];
+
+/// What a declaration has before its keyword; its name and span come once it is parsed.
+struct Prefix {
+    start: usize,
+    public: bool,
+    doc: Option<String>,
+}
+
+impl Prefix {
+    fn head(&self, p: &Parser, name: String) -> Head {
+        Head {
+            span: p.span_from(self.start),
+            name,
+            public: self.public,
+            doc: self.doc.clone(),
+        }
+    }
+}
+
+enum Item {
+    Use(Use),
+    Decl(Decl),
+}
+
+impl Parser<'_> {
+    pub fn parse_file(&mut self) -> File {
+        let first = self.tok().clone();
+        let mut edition = None;
+        if self.is_kw("bench") {
+            self.next();
+            let n = self.tok().clone();
+            if n.kind == Kind::Int {
+                self.next();
+                let v = if let Val::Num(v) = n.value { v } else { 0.0 };
+                edition = Some(v);
+                if v != 1.0 {
+                    self.error(
+                        EDITION,
+                        format!("Edition {} is not known.", n.text),
+                        "This parser reads `bench 1`.",
+                        n.start,
+                        n.end,
+                        Vec::new(),
+                    );
+                }
+            } else {
+                self.error(
+                    EDITION,
+                    "The edition line needs a number.".into(),
+                    "The first line is `bench 1`.",
+                    first.start,
+                    n.start,
+                    Vec::new(),
+                );
+            }
+            if self.src.as_bytes()[..first.start].contains(&b'\n') {
+                self.error(
+                    EDITION,
+                    "`bench 1` must be the first line of the file.".into(),
+                    "Move the edition line to the top.",
+                    first.start,
+                    first.end,
+                    Vec::new(),
+                );
+            }
+        } else {
+            self.error(
+                EDITION,
+                "The first line of every file is `bench 1`.".into(),
+                "Add `bench 1` as the first line.",
+                first.start,
+                first.end,
+                vec![Edit {
+                    range: Span::new(0, 0),
+                    text: "bench 1\n".to_string(),
+                }],
+            );
+        }
+        let mut uses: Vec<Use> = Vec::new();
+        let mut decls: Vec<Decl> = Vec::new();
+        while self.tok().kind != Kind::Eof {
+            let before = self.i;
+            let saved = self.save();
+            let r = if self.is_kw("use") {
+                self.parse_use().map(Item::Use)
+            } else {
+                self.parse_decl().map(Item::Decl)
+            };
+            match r {
+                Ok(Item::Use(u)) => {
+                    if !decls.is_empty() {
+                        self.error(
+                            USE_FIRST,
+                            "A `use` comes before every other declaration.".into(),
+                            "Move it up, right after `bench 1`.",
+                            u.span.start,
+                            u.span.end,
+                            Vec::new(),
+                        );
+                    }
+                    uses.push(u);
+                }
+                Ok(Item::Decl(d)) => decls.push(d),
+                Err(Bail) => {
+                    self.restore(saved);
+                    self.recover(before);
+                }
+            }
+        }
+        let end = self.tokens.last().map_or(0, |t| t.end);
+        File {
+            span: Span::new(0, end),
+            edition,
+            uses,
+            decls,
+        }
+    }
+
+    /// Skips to the next line that starts a declaration, past any braces.
+    fn recover(&mut self, before: usize) {
+        let mut depth = self.brace_depth(before);
+        if self.i == before {
+            self.next();
+        }
+        while self.tok().kind != Kind::Eof {
+            let t = self.tok().clone();
+            if depth <= 0 && t.nl && t.kind == Kind::Kw && DECL_STARTS.contains(&t.text) {
+                return;
+            }
+            if t.kind == Kind::Punct && t.text == "{" {
+                depth += 1;
+            } else if t.kind == Kind::Punct && t.text == "}" {
+                depth -= 1;
+            }
+            self.next();
+        }
+    }
+
+    fn parse_use(&mut self) -> R<Use> {
+        let start = self.next().start;
+        let s = self.tok().clone();
+        if s.kind != Kind::Str {
+            return self.unexpected("a quoted file or package name, as `use \"geo.bench\" { f }`", None);
+        }
+        self.next();
+        let parts = s.parts.clone().unwrap_or_default();
+        if parts.iter().any(|x| x.is_expr) {
+            return self.fail(
+                UNEXPECTED,
+                "A use path has no interpolation.".into(),
+                "Write a plain string.",
+                s.start,
+                s.end,
+            );
+        }
+        let path: String = parts.iter().map(|x| x.value.as_str()).collect();
+        let mut names: Option<Vec<UseName>> = None;
+        if self.is_p("{") && !self.tok().nl {
+            self.next();
+            let mut list: Vec<UseName> = Vec::new();
+            self.within(false, false, |p| {
+                while !p.is_p("}") {
+                    let n = p.expect_ident("a name")?;
+                    let mut alias: Option<String> = None;
+                    if p.is_kw("as") {
+                        p.next();
+                        alias = Some(p.expect_ident("a new name after `as`")?.text.to_string());
+                    }
+                    list.push(UseName {
+                        span: p.span_from(n.start),
+                        name: n.text.to_string(),
+                        alias,
+                    });
+                    if p.is_p(",") {
+                        p.next();
+                    } else {
+                        break;
+                    }
+                }
+                Ok(())
+            })?;
+            self.expect_p("}")?;
+            names = Some(list);
+        }
+        let is_file = path.ends_with(".bench");
+        Ok(Use {
+            span: self.span_from(start),
+            path,
+            is_file,
+            names,
+        })
+    }
+
+    fn parse_decl(&mut self) -> R<Decl> {
+        let doc = self.tok().doc.as_ref().map(|d| d.to_string());
+        let start = self.tok().start;
+        let mut public = false;
+        if self.is_kw("pub") {
+            self.next();
+            public = true;
+        }
+        let t = self.tok().clone();
+        if t.kind == Kind::Ident && STAGE2_WORDS.contains(&t.text) {
+            return self.fail(
+                STAGE2,
+                format!("`{}` declarations are module syntax, which is stage 2.", t.text),
+                "Stage 1 parses the core language only (fn, record, enum, union, type, let).",
+                t.start,
+                t.end,
+            );
+        }
+        const WHAT: &str = "a declaration (fn, record, enum, union, type or let)";
+        if t.kind != Kind::Kw {
+            return self.unexpected(WHAT, None);
+        }
+        let prefix = Prefix { start, public, doc };
+        match t.text {
+            "fn" => self.parse_fn(&prefix),
+            "record" => {
+                self.next();
+                let name = self.expect_ident("a record name")?.text.to_string();
+                self.expect_p("{")?;
+                let fields = self.list("}", |p| p.parse_field())?;
+                Ok(Decl::Record {
+                    head: prefix.head(self, name),
+                    fields,
+                })
+            }
+            "enum" => {
+                self.next();
+                let name = self.expect_ident("an enum name")?.text.to_string();
+                self.expect_p("{")?;
+                let members = self.list("}", |p| {
+                    let m = p.expect_name("a member name")?;
+                    Ok(EnumMember {
+                        span: p.span_from(m.start),
+                        name: m.text.to_string(),
+                    })
+                })?;
+                Ok(Decl::Enum {
+                    head: prefix.head(self, name),
+                    members,
+                })
+            }
+            "union" => self.parse_union(&prefix),
+            "type" => {
+                self.next();
+                let name = self.expect_ident("a type name")?.text.to_string();
+                self.expect_p("=")?;
+                let alias_of = self.parse_type()?;
+                Ok(Decl::Alias {
+                    head: prefix.head(self, name),
+                    alias_of,
+                })
+            }
+            "let" => {
+                self.next();
+                let name = self.expect_ident("a constant name")?.text.to_string();
+                let mut decl_type = None;
+                if self.is_p(":") {
+                    self.next();
+                    decl_type = Some(self.parse_type()?);
+                }
+                self.expect_p("=")?;
+                let value = self.parse_expr()?;
+                Ok(Decl::Const {
+                    head: prefix.head(self, name),
+                    decl_type,
+                    value,
+                })
+            }
+            "var" => self.fail(
+                TOP_LEVEL_VAR,
+                "There are no top-level `var`s.".into(),
+                "Use `let NAME: T = value` for a constant, or pass state in as a parameter.",
+                t.start,
+                t.end,
+            ),
+            _ => self.unexpected(WHAT, None),
+        }
+    }
+
+    /// A type followed by `in` is a module range, `f64 in a...b`.
+    fn no_range(&mut self) -> R<()> {
+        if self.is_kw("in") {
+            let t = self.tok().clone();
+            return self.fail(
+                STAGE2,
+                "A range on a field, `f64 in a...b`, is module syntax, which is stage 2.".into(),
+                "Stage 1 parses the core language only.",
+                t.start,
+                t.end,
+            );
+        }
+        Ok(())
+    }
+
+    fn parse_fn(&mut self, prefix: &Prefix) -> R<Decl> {
+        self.next();
+        let name = self.expect_ident("a function name")?.text.to_string();
+        let mut type_params: Vec<String> = Vec::new();
+        if self.is_p("<") {
+            self.next();
+            while !self.is_p(">") {
+                type_params.push(self.expect_ident("a type parameter name")?.text.to_string());
+                if self.is_p(",") {
+                    self.next();
+                } else {
+                    break;
+                }
+            }
+            self.expect_p(">")?;
+        }
+        self.expect_p("(")?;
+        let mut params: Vec<Param> = Vec::new();
+        self.within(false, false, |p| {
+            while !p.is_p(")") {
+                let n = p.expect_ident("a parameter name")?;
+                p.expect_p(":")?;
+                let mut inout = false;
+                if p.is_kw("inout") {
+                    p.next();
+                    inout = true;
+                }
+                let param_type = p.parse_type()?;
+                p.no_range()?;
+                let mut default = None;
+                if p.is_p("=") {
+                    p.next();
+                    default = Some(p.parse_expr()?);
+                }
+                params.push(Param {
+                    span: p.span_from(n.start),
+                    name: n.text.to_string(),
+                    param_type,
+                    inout,
+                    default,
+                });
+                if p.is_p(",") {
+                    p.next();
+                } else {
+                    break;
+                }
+            }
+            Ok(())
+        })?;
+        self.expect_p(")")?;
+        let mut ret = None;
+        if self.is_p("->") {
+            self.next();
+            ret = Some(self.parse_type()?);
+        }
+        let mut fails = None;
+        if self.is_kw("fails") {
+            self.next();
+            fails = Some(if self.is_p("{") { None } else { Some(self.parse_type()?) });
+        }
+        let body = self.parse_block()?;
+        let head = prefix.head(self, name);
+        Ok(Decl::Fn(FnDecl {
+            head,
+            type_params,
+            params,
+            ret,
+            fails,
+            body,
+        }))
+    }
+
+    /// `name: Type [= default]`.
+    fn parse_field(&mut self) -> R<Field> {
+        let n = self.expect_name("a field name")?;
+        self.expect_p(":")?;
+        let field_type = self.parse_type()?;
+        self.no_range()?;
+        let mut default = None;
+        if self.is_p("=") {
+            self.next();
+            default = Some(self.parse_expr()?);
+        }
+        Ok(Field {
+            span: self.span_from(n.start),
+            name: n.text.to_string(),
+            field_type,
+            default,
+        })
+    }
+
+    /// Items up to the closing `}` or `)`, separated by commas.
+    fn list<T>(&mut self, close: &str, mut item: impl FnMut(&mut Self) -> R<T>) -> R<Vec<T>> {
+        let mut out = Vec::new();
+        self.within(false, false, |p| {
+            while !p.is_p(close) {
+                out.push(item(p)?);
+                if p.is_p(",") {
+                    p.next();
+                } else {
+                    break;
+                }
+            }
+            Ok(())
+        })?;
+        self.expect_p(close)?;
+        Ok(out)
+    }
+
+    fn parse_union(&mut self, prefix: &Prefix) -> R<Decl> {
+        self.next();
+        let name = self.expect_ident("a union name")?.text.to_string();
+        self.expect_p("{")?;
+        let cases = self.list("}", |p| {
+            let c = p.expect_name("a case name")?;
+            let mut fields: Vec<Field> = Vec::new();
+            if p.is_p("(") {
+                p.next();
+                fields = p.list(")", |q| q.parse_field())?;
+            }
+            Ok(UnionCase {
+                span: p.span_from(c.start),
+                name: c.text.to_string(),
+                fields,
+            })
+        })?;
+        Ok(Decl::Union {
+            head: prefix.head(self, name),
+            cases,
+        })
+    }
+}

@@ -1,9 +1,11 @@
-// Expressions, ported from parser-expr.js: binary levels by precedence
-// climbing, then `**`, prefix and postfix forms, and the primaries.
+//! Expressions: binary levels by precedence climbing, then `**`, prefix and postfix forms, and
+//! the primaries.
 
+use crate::ast::*;
+use crate::codes::*;
 use crate::core::*;
-use crate::lexer::{lex, Kind, Token, Val};
-use crate::tree::{Node, V};
+use crate::lexer::{Kind, Token, Val, lex};
+use wb_base::Span;
 
 const PREC_CMP: u8 = 3;
 const PREC_RANGE: u8 = 4;
@@ -23,48 +25,38 @@ fn binary_prec(op: &str) -> u8 {
     }
 }
 
-fn is_arithmetic_op(op: &str) -> bool {
-    matches!(op, "+" | "-" | "+%" | "-%" | "+|" | "-|" | "|" | "^" | "*" | "/" | "%" | "*%" | "&" | "<<" | ">>")
-}
-
-fn is_compare_op(op: &str) -> bool {
-    matches!(op, "==" | "!=" | "<" | "<=" | ">" | ">=")
-}
-
-fn is_arithmetic(n: &Node) -> bool {
-    n.ty == "Binary" && n.str_prop("op").is_some_and(is_arithmetic_op)
-}
-
 fn num(t: &Token) -> f64 {
-    match t.value {
-        Val::Num(n) => n,
-        _ => 0.0,
-    }
+    if let Val::Num(n) = t.value { n } else { 0.0 }
 }
 
-fn char_value(t: &Token) -> String {
-    match &t.value {
-        Val::Char(c) => c.clone(),
-        _ => String::new(),
-    }
+fn char_value(t: &Token) -> Option<char> {
+    if let Val::Char(c) = t.value { c } else { None }
 }
 
 enum Paren {
-    One(Node),
-    Many(Vec<Node>),
+    One(ExprId),
+    Many(Vec<ExprId>),
 }
 
-impl<'a> Parser<'a> {
-    pub fn parse_expr(&mut self) -> R<Node> {
+impl Parser<'_> {
+    pub fn parse_expr(&mut self) -> R<ExprId> {
         self.parse_binary(1)
     }
 
     /// The level `..<` is parsed at by `for` itself.
-    pub fn parse_above_range(&mut self) -> R<Node> {
+    pub fn parse_above_range(&mut self) -> R<ExprId> {
         self.parse_binary(PREC_RANGE + 1)
     }
 
-    fn parse_binary(&mut self, min: u8) -> R<Node> {
+    fn is_comparison_or_is(&self, id: ExprId) -> bool {
+        match self.ast[id].kind {
+            ExprKind::Binary { op, .. } => op.is_comparison(),
+            ExprKind::Is { .. } => true,
+            _ => false,
+        }
+    }
+
+    fn parse_binary(&mut self, min: u8) -> R<ExprId> {
         self.nested(|p| {
             let mut left = p.parse_pow()?;
             loop {
@@ -72,80 +64,141 @@ impl<'a> Parser<'a> {
                 if p.brk(&t) {
                     return Ok(left);
                 }
-                if t.kind == Kind::Punct && &*t.text == ".." {
-                    return p.fail(BARE_RANGE, "There is no `..` without `<`.".into(), "Write `a ..< b` for a range that leaves the end out.", t.start, t.end);
+                if t.kind == Kind::Punct && t.text == ".." {
+                    return p.fail(
+                        BARE_RANGE,
+                        "There is no `..` without `<`.".into(),
+                        "Write `a ..< b` for a range that leaves the end out.",
+                        t.start,
+                        t.end,
+                    );
                 }
-                if t.kind == Kind::Punct && &*t.text == "..." {
-                    return p.fail(STAGE2, "`...` ranges are module syntax, which is stage 2.".into(), "Stage 1 parses the core language only; use `..<` in a for loop.", t.start, t.end);
+                if t.kind == Kind::Punct && t.text == "..." {
+                    return p.fail(
+                        STAGE2,
+                        "`...` ranges are module syntax, which is stage 2.".into(),
+                        "Stage 1 parses the core language only; use `..<` in a for loop.",
+                        t.start,
+                        t.end,
+                    );
                 }
-                let op: &str = &t.text;
-                let prec = if t.kind == Kind::Punct || (t.kind == Kind::Kw && op == "is") { binary_prec(op) } else { 0 };
+                let op = t.text;
+                let prec = if t.kind == Kind::Punct || (t.kind == Kind::Kw && op == "is") {
+                    binary_prec(op)
+                } else {
+                    0
+                };
                 if prec == 0 || prec < min {
                     return Ok(left);
                 }
                 if op == "..<" {
-                    return p.fail(RANGE_OUTSIDE_FOR, "`..<` is a range only in a for loop.".into(), "Write `for i in a ..< b { … }`.", t.start, t.end);
+                    return p.fail(
+                        RANGE_OUTSIDE_FOR,
+                        "`..<` is a range only in a for loop.".into(),
+                        "Write `for i in a ..< b { … }`.",
+                        t.start,
+                        t.end,
+                    );
                 }
-                if prec == PREC_CMP && ((left.ty == "Binary" && left.str_prop("op").is_some_and(is_compare_op)) || left.ty == "Is") {
-                    return p.fail(NON_ASSOCIATIVE, "Comparisons do not chain.".into(), "Parenthesize one side, or join two comparisons with && .", t.start, t.end);
+                if prec == PREC_CMP && p.is_comparison_or_is(left) {
+                    return p.fail(
+                        NON_ASSOCIATIVE,
+                        "Comparisons do not chain.".into(),
+                        "Parenthesize one side, or join two comparisons with && .",
+                        t.start,
+                        t.end,
+                    );
                 }
                 p.next();
-                let start = left.start;
+                let start = p.expr_start(left);
                 if op == "is" {
                     let pattern = p.parse_pattern()?;
-                    left = p.mk("Is", start, vec![("operand", left.into()), ("pattern", pattern.into())]);
+                    left = p.expr(start, ExprKind::Is { operand: left, pattern });
                     continue;
                 }
+                let Some(bop) = BinaryOp::from_text(op) else {
+                    return Ok(left);
+                };
                 let right = p.parse_binary(if op == "??" { prec } else { prec + 1 })?;
-                let (la, ra) = (is_arithmetic(&left), is_arithmetic(&right));
-                left = p.mk("Binary", start, vec![("op", op.into()), ("left", left.into()), ("right", right.into())]);
+                let (la, ra) = (p.is_arithmetic(left), p.is_arithmetic(right));
+                left = p.expr(start, ExprKind::Binary { op: bop, left, right });
                 if op == "??" && (la || ra) {
-                    let (s, e) = (left.start, left.end);
-                    p.error(COALESCE_ARITHMETIC, "`??` next to arithmetic needs parentheses.".into(), "Write `(a ?? b) + c` or `a ?? (b + c)`.", s, e, None);
+                    let span = p.ast[left].span;
+                    p.error(
+                        COALESCE_ARITHMETIC,
+                        "`??` next to arithmetic needs parentheses.".into(),
+                        "Write `(a ?? b) + c` or `a ?? (b + c)`.",
+                        span.start,
+                        span.end,
+                        Vec::new(),
+                    );
                 }
             }
         })
     }
 
     /// `**` is right-associative and binds looser than the prefix operators.
-    fn parse_pow(&mut self) -> R<Node> {
+    fn parse_pow(&mut self) -> R<ExprId> {
         let base = self.parse_prefix()?;
         let t = self.tok().clone();
-        if !(t.kind == Kind::Punct && &*t.text == "**") || self.brk(&t) {
+        if !(t.kind == Kind::Punct && t.text == "**") || self.brk(&t) {
             return Ok(base);
         }
-        if base.ty == "Unary" && base.str_prop("op") == Some("-") {
-            return self.fail(NEGATED_POWER, "A minus directly on a `**` base is unclear.".into(), "Write `-(2 ** 2)` or `(-2) ** 2`.", base.start, t.end);
+        let base_start = self.expr_start(base);
+        if matches!(self.ast[base].kind, ExprKind::Unary { op: UnaryOp::Neg, .. }) {
+            return self.fail(
+                NEGATED_POWER,
+                "A minus directly on a `**` base is unclear.".into(),
+                "Write `-(2 ** 2)` or `(-2) ** 2`.",
+                base_start,
+                t.end,
+            );
         }
         self.next();
-        let right = self.parse_pow()?;
-        let start = base.start;
-        Ok(self.mk("Binary", start, vec![("op", "**".into()), ("left", base.into()), ("right", right.into())]))
+        let right = self.nested(|p| p.parse_pow())?;
+        Ok(self.expr(
+            base_start,
+            ExprKind::Binary {
+                op: BinaryOp::Pow,
+                left: base,
+                right,
+            },
+        ))
     }
 
-    fn parse_prefix(&mut self) -> R<Node> {
+    fn parse_prefix(&mut self) -> R<ExprId> {
         self.nested(|p| {
             let t = p.tok().clone();
-            if t.kind == Kind::Kw && &*t.text == "try" {
+            if t.kind == Kind::Kw && t.text == "try" {
                 p.next();
                 let operand = p.parse_prefix()?;
-                return Ok(p.mk("Try", t.start, vec![("operand", operand.into())]));
+                return Ok(p.expr(t.start, ExprKind::Try(operand)));
             }
-            if t.kind == Kind::Punct && matches!(&*t.text, "-" | "!" | "~") {
+            let op = match (t.kind, t.text) {
+                (Kind::Punct, "-") => Some(UnaryOp::Neg),
+                (Kind::Punct, "!") => Some(UnaryOp::Not),
+                (Kind::Punct, "~") => Some(UnaryOp::BitNot),
+                _ => None,
+            };
+            if let Some(op) = op {
                 p.next();
                 let n = p.tok().clone();
-                if &*t.text == "-" && (n.kind == Kind::Int || n.kind == Kind::Float) {
+                if op == UnaryOp::Neg && (n.kind == Kind::Int || n.kind == Kind::Float) {
                     let after = p.peek(1);
-                    let postfix = after.kind == Kind::Punct && matches!(&*after.text, "." | "?." | "[" | "(" | "**");
+                    let postfix = after.kind == Kind::Punct && matches!(after.text, "." | "?." | "[" | "(" | "**");
                     if !postfix {
                         p.next();
-                        let raw = format!("-{}", n.text);
-                        let ty = if n.kind == Kind::Int { "Int" } else { "Float" };
-                        return Ok(p.mk(ty, t.start, vec![("value", (-num(&n)).into()), ("raw", raw.into())]));
+                        let (value, raw) = (-num(&n), format!("-{}", n.text));
+                        let kind = if n.kind == Kind::Int {
+                            ExprKind::Int { value, raw }
+                        } else {
+                            ExprKind::Float { value, raw }
+                        };
+                        return Ok(p.expr(t.start, kind));
                     }
                 }
                 let operand = p.parse_prefix()?;
-                return Ok(p.mk("Unary", t.start, vec![("op", (&*t.text).into()), ("operand", operand.into())]));
+                return Ok(p.expr(t.start, ExprKind::Unary { op, operand }));
             }
             p.parse_postfix()
         })
@@ -177,14 +230,14 @@ impl<'a> Parser<'a> {
         self.is_p_at("=>", k) || self.is_p_at(",", k)
     }
 
-    fn parse_postfix(&mut self) -> R<Node> {
+    fn parse_postfix(&mut self) -> R<ExprId> {
         let mut e = self.parse_primary()?;
         loop {
             let t = self.tok().clone();
             if t.kind != Kind::Punct {
                 return Ok(e);
             }
-            let text: &str = &t.text;
+            let text = t.text;
             if text == "." || text == "?." {
                 if t.nl && self.sig && self.arm && self.looks_like_arm() {
                     return Ok(e);
@@ -195,8 +248,15 @@ impl<'a> Parser<'a> {
                     return self.unexpected("a field name after `.`", None);
                 }
                 self.next();
-                let start = e.start;
-                e = self.mk("Member", start, vec![("object", e.into()), ("name", (&*name.text).into()), ("optional", (text == "?.").into())]);
+                let start = self.expr_start(e);
+                e = self.expr(
+                    start,
+                    ExprKind::Member {
+                        object: e,
+                        name: name.text.to_string(),
+                        optional: text == "?.",
+                    },
+                );
                 continue;
             }
             if self.brk(&t) {
@@ -205,29 +265,36 @@ impl<'a> Parser<'a> {
             if text == "(" {
                 self.next();
                 let args = self.parse_args()?;
-                let start = e.start;
-                e = self.mk("Call", start, vec![("callee", e.into()), ("args", args.into())]);
+                let start = self.expr_start(e);
+                e = self.expr(start, ExprKind::Call { callee: e, args });
                 continue;
             }
             if text == "[" {
                 self.next();
-                let (index, dflt) = self.within(false, false, |p| {
+                let (index, default) = self.within(false, false, |p| {
                     let index = p.parse_expr()?;
-                    let mut dflt = None;
+                    let mut default = None;
                     if p.is_p(",") {
                         p.next();
-                        if !(p.tok().kind == Kind::Ident && &*p.tok().text == "default" && p.is_p_at(":", 1)) {
+                        if !(p.tok().kind == Kind::Ident && p.tok().text == "default" && p.is_p_at(":", 1)) {
                             return p.unexpected("`default:`", None);
                         }
                         p.next();
                         p.next();
-                        dflt = Some(p.parse_expr()?);
+                        default = Some(p.parse_expr()?);
                     }
-                    Ok((index, dflt))
+                    Ok((index, default))
                 })?;
                 self.expect_p("]")?;
-                let start = e.start;
-                e = self.mk("Index", start, vec![("object", e.into()), ("index", index.into()), ("default", dflt.into())]);
+                let start = self.expr_start(e);
+                e = self.expr(
+                    start,
+                    ExprKind::Index {
+                        object: e,
+                        index,
+                        default,
+                    },
+                );
                 continue;
             }
             return Ok(e);
@@ -235,7 +302,7 @@ impl<'a> Parser<'a> {
     }
 
     /// After the `(` of a call: arguments up to and including `)`.
-    pub fn parse_args(&mut self) -> R<Vec<Node>> {
+    pub fn parse_args(&mut self) -> R<Vec<Arg>> {
         let mut args = Vec::new();
         self.within(false, false, |p| {
             while !p.is_p(")") {
@@ -247,13 +314,18 @@ impl<'a> Parser<'a> {
                 }
                 let mut label: Option<String> = None;
                 let t = p.tok().clone();
-                if (t.kind == Kind::Ident || (t.kind == Kind::Kw && &*t.text == "else")) && p.is_p_at(":", 1) {
+                if (t.kind == Kind::Ident || (t.kind == Kind::Kw && t.text == "else")) && p.is_p_at(":", 1) {
                     label = Some(t.text.to_string());
                     p.next();
                     p.next();
                 }
                 let value = p.parse_expr()?;
-                args.push(p.mk("Arg", start, vec![("label", label.into()), ("inout", inout.into()), ("value", value.into())]));
+                args.push(Arg {
+                    span: p.span_from(start),
+                    label,
+                    inout,
+                    value,
+                });
                 if p.is_p(",") {
                     p.next();
                 } else {
@@ -284,7 +356,7 @@ impl<'a> Parser<'a> {
         false
     }
 
-    fn parse_lambda(&mut self) -> R<Node> {
+    fn parse_lambda(&mut self) -> R<ExprId> {
         let start = self.next().start;
         let mut params = Vec::new();
         self.within(false, false, |p| {
@@ -295,7 +367,11 @@ impl<'a> Parser<'a> {
                     p.next();
                     param_type = Some(p.parse_type()?);
                 }
-                params.push(p.mk("LambdaParam", t.start, vec![("name", (&*t.text).into()), ("paramType", param_type.into())]));
+                params.push(LambdaParam {
+                    span: p.span_from(t.start),
+                    name: t.text.to_string(),
+                    param_type,
+                });
                 if p.is_p(",") {
                     p.next();
                 } else {
@@ -311,25 +387,39 @@ impl<'a> Parser<'a> {
             ret = Some(self.parse_type()?);
         }
         self.expect_p("=>")?;
-        let body = if self.is_p("{") { self.parse_block()? } else { self.parse_expr()? };
-        Ok(self.mk("Lambda", start, vec![("params", params.into()), ("ret", ret.into()), ("body", body.into())]))
+        let body = if self.is_p("{") {
+            Body::Block(self.parse_block()?)
+        } else {
+            Body::Expr(self.parse_expr()?)
+        };
+        Ok(self.expr(start, ExprKind::Lambda { params, ret, body }))
     }
 
-    fn parse_string(&mut self, t: &Token) -> R<Node> {
+    fn parse_string(&mut self, t: &Token<'_>) -> R<ExprId> {
         self.next();
-        let mut parts: Vec<Node> = Vec::new();
+        let mut parts: Vec<StringPart> = Vec::new();
         if let Some(src_parts) = &t.parts {
             for part in src_parts.iter() {
                 if !part.is_expr {
-                    parts.push(self.node("Text", part.start, part.end, vec![("value", part.value.as_str().into())]));
+                    parts.push(StringPart::Text {
+                        span: Span::new(part.start, part.end),
+                        value: part.value.clone(),
+                    });
                     continue;
                 }
-                let sub = lex(self.src, self.lines, part.start, part.end);
-                self.diags.extend(sub.diags);
+                let src = self.src;
+                let sub = lex(src, part.start, part.end);
+                self.diags.extend(sub.diagnostics);
                 if sub.tokens[0].kind == Kind::Eof {
-                    return self.fail(UNEXPECTED, "An interpolation is empty.".into(), "Put an expression between the braces, or write \\{ for a brace.", part.open, part.close + 1);
+                    return self.fail(
+                        UNEXPECTED,
+                        "An interpolation is empty.".into(),
+                        "Put an expression between the braces, or write \\{ for a brace.",
+                        part.open,
+                        part.close + 1,
+                    );
                 }
-                // Parse the interpolation with this parser's state swapped for a fresh one.
+                // Parse the interpolation with this parser's cursor swapped for a fresh one.
                 let first_start = sub.tokens[0].start;
                 let saved_tokens = std::mem::replace(&mut self.tokens, sub.tokens);
                 let (si, ss, sa, sl) = (self.i, self.sig, self.arm, self.last_end);
@@ -344,18 +434,17 @@ impl<'a> Parser<'a> {
                 self.arm = sa;
                 self.last_end = sl;
                 let expr = r?;
-                parts.push(self.node(
-                    "Interp",
-                    part.open,
-                    part.close + 1,
-                    vec![("expr", expr.into()), ("format", part.format.clone().into())],
-                ));
+                parts.push(StringPart::Interp {
+                    span: Span::new(part.open, part.close + 1),
+                    expr,
+                    format: part.format.clone(),
+                });
             }
         }
-        Ok(self.node("String", t.start, t.end, vec![("parts", parts.into())]))
+        Ok(self.expr_to(t.start, t.end, ExprKind::String(parts)))
     }
 
-    fn parse_interp_expr(&mut self) -> R<Node> {
+    fn parse_interp_expr(&mut self) -> R<ExprId> {
         let expr = self.parse_expr()?;
         if self.tok().kind != Kind::Eof {
             return self.unexpected("`}` to end the interpolation", None);
@@ -363,32 +452,50 @@ impl<'a> Parser<'a> {
         Ok(expr)
     }
 
-    fn parse_primary(&mut self) -> R<Node> {
+    fn parse_primary(&mut self) -> R<ExprId> {
         let t = self.tok().clone();
         let start = t.start;
         match t.kind {
             Kind::Int => {
                 self.next();
-                Ok(self.mk("Int", start, vec![("value", num(&t).into()), ("raw", (&*t.text).into())]))
+                Ok(self.expr(
+                    start,
+                    ExprKind::Int {
+                        value: num(&t),
+                        raw: t.text.to_string(),
+                    },
+                ))
             }
             Kind::Float => {
                 self.next();
-                Ok(self.mk("Float", start, vec![("value", num(&t).into()), ("raw", (&*t.text).into())]))
+                Ok(self.expr(
+                    start,
+                    ExprKind::Float {
+                        value: num(&t),
+                        raw: t.text.to_string(),
+                    },
+                ))
             }
             Kind::Char => {
                 self.next();
-                Ok(self.mk("Char", start, vec![("value", char_value(&t).into())]))
+                Ok(self.expr(start, ExprKind::Char(char_value(&t))))
             }
             Kind::Str => self.parse_string(&t),
             Kind::Ident => {
-                if &*t.text == "_" {
-                    return self.fail(UNEXPECTED, "`_` is the wildcard, not a value.".into(), "Name the value, or leave it out.", t.start, t.end);
+                if t.text == "_" {
+                    return self.fail(
+                        UNEXPECTED,
+                        "`_` is the wildcard, not a value.".into(),
+                        "Name the value, or leave it out.",
+                        t.start,
+                        t.end,
+                    );
                 }
-                if &*t.text == "Set" && self.is_p_at("<", 1) {
+                if t.text == "Set" && self.is_p_at("<", 1) {
                     return self.parse_collection();
                 }
                 self.next();
-                Ok(self.mk("Ident", start, vec![("name", (&*t.text).into())]))
+                Ok(self.expr(start, ExprKind::Ident(t.text.to_string())))
             }
             Kind::Kw => self.parse_keyword_primary(&t),
             Kind::Punct => self.parse_punct_primary(&t),
@@ -396,42 +503,42 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_keyword_primary(&mut self, t: &Token) -> R<Node> {
+    fn parse_keyword_primary(&mut self, t: &Token<'_>) -> R<ExprId> {
         let start = t.start;
-        match &*t.text {
+        match t.text {
             "true" | "false" => {
                 self.next();
-                Ok(self.mk("Bool", start, vec![("value", (&*t.text == "true").into())]))
+                Ok(self.expr(start, ExprKind::Bool(t.text == "true")))
             }
             "none" => {
                 self.next();
-                Ok(self.mk("None", start, vec![]))
+                Ok(self.expr(start, ExprKind::None))
             }
             "core" => {
                 self.next();
-                Ok(self.mk("Ident", start, vec![("name", "core".into())]))
+                Ok(self.expr(start, ExprKind::Ident("core".into())))
             }
             "fail" => {
                 self.next();
                 self.expect_p("(")?;
                 let arg = self.within(false, false, |p| p.parse_expr())?;
                 self.expect_p(")")?;
-                Ok(self.mk("Fail", start, vec![("arg", arg.into())]))
+                Ok(self.expr(start, ExprKind::Fail(arg)))
             }
             "if" => self.parse_if_expr(),
             "match" => {
                 self.next();
                 let subject = self.parse_expr()?;
                 let arms = self.parse_match_body(true)?;
-                Ok(self.mk("MatchExpr", start, vec![("subject", subject.into()), ("arms", arms.into())]))
+                Ok(self.expr(start, ExprKind::MatchExpr { subject, arms }))
             }
             _ => self.unexpected("an expression", None),
         }
     }
 
-    fn parse_punct_primary(&mut self, t: &Token) -> R<Node> {
+    fn parse_punct_primary(&mut self, t: &Token<'_>) -> R<ExprId> {
         let start = t.start;
-        match &*t.text {
+        match t.text {
             "(" => {
                 if self.is_lambda_ahead() {
                     self.parse_lambda()
@@ -451,7 +558,7 @@ impl<'a> Parser<'a> {
                 if self.is_p("(") {
                     self.next();
                     let args = self.parse_args()?;
-                    return Ok(self.mk("AnonRecord", start, vec![("args", args.into())]));
+                    return Ok(self.expr(start, ExprKind::AnonRecord(args)));
                 }
                 let name = self.expect_name("a case or member name after `.`")?;
                 let mut args = None;
@@ -459,19 +566,37 @@ impl<'a> Parser<'a> {
                     self.next();
                     args = Some(self.parse_args()?);
                 }
-                Ok(self.mk("Dot", start, vec![("name", (&*name.text).into()), ("args", args.into())]))
+                Ok(self.expr(
+                    start,
+                    ExprKind::Dot {
+                        name: name.text.to_string(),
+                        args,
+                    },
+                ))
             }
-            "..." => self.fail(STAGE2, "`...` is module syntax, which is stage 2.".into(), "Stage 1 parses the core language only.", t.start, t.end),
+            "..." => self.fail(
+                STAGE2,
+                "`...` is module syntax, which is stage 2.".into(),
+                "Stage 1 parses the core language only.",
+                t.start,
+                t.end,
+            ),
             _ => self.unexpected("an expression", None),
         }
     }
 
-    fn parse_paren(&mut self) -> R<Node> {
+    fn parse_paren(&mut self) -> R<ExprId> {
         let start = self.next().start;
         let r = self.within(false, false, |p| {
             if p.is_p(")") {
                 let end = p.tok().end;
-                return p.fail(UNEXPECTED, "`()` is not a value.".into(), "Leave it out; a function that returns nothing returns no value.", start, end);
+                return p.fail(
+                    UNEXPECTED,
+                    "`()` is not a value.".into(),
+                    "Leave it out; a function that returns nothing returns no value.",
+                    start,
+                    end,
+                );
             }
             let first = p.parse_expr()?;
             if !p.is_p(",") {
@@ -489,8 +614,8 @@ impl<'a> Parser<'a> {
         })?;
         self.expect_p(")")?;
         Ok(match r {
-            Paren::Many(items) => self.mk("Tuple", start, vec![("items", items.into())]),
-            Paren::One(first) => self.mk("Paren", start, vec![("expr", first.into())]),
+            Paren::Many(items) => self.expr(start, ExprKind::Tuple(items)),
+            Paren::One(first) => self.expr(start, ExprKind::Paren(first)),
         })
     }
 
@@ -513,19 +638,19 @@ impl<'a> Parser<'a> {
     }
 
     /// An empty-collection constructor: `[T]()`, `[K: V]()`, `Set<T>()`.
-    fn parse_collection(&mut self) -> R<Node> {
+    fn parse_collection(&mut self) -> R<ExprId> {
         let start = self.tok().start;
         let collection_type = self.parse_type()?;
         self.expect_p("(")?;
         self.expect_p(")")?;
-        Ok(self.mk("Collection", start, vec![("collectionType", collection_type.into())]))
+        Ok(self.expr(start, ExprKind::Collection(collection_type)))
     }
 
-    fn parse_list_or_map(&mut self) -> R<Node> {
+    fn parse_list_or_map(&mut self) -> R<ExprId> {
         let start = self.next().start;
         let (items, entries) = self.within(false, false, |p| {
-            let mut items: Vec<Node> = Vec::new();
-            let mut entries: Vec<(Node, Node)> = Vec::new();
+            let mut items: Vec<ExprId> = Vec::new();
+            let mut entries: Vec<(ExprId, ExprId)> = Vec::new();
             while !p.is_p("]") {
                 let first = p.parse_expr()?;
                 if p.is_p(":") && items.is_empty() {
@@ -544,33 +669,39 @@ impl<'a> Parser<'a> {
             Ok((items, entries))
         })?;
         self.expect_p("]")?;
-        if !entries.is_empty() {
-            let list = entries
-                .into_iter()
-                .map(|(k, v)| V::Obj(vec![("key", k.into()), ("value", v.into())]))
-                .collect();
-            Ok(self.mk("Map", start, vec![("entries", V::List(list))]))
+        if entries.is_empty() {
+            Ok(self.expr(start, ExprKind::List(items)))
         } else {
-            Ok(self.mk("List", start, vec![("items", items.into())]))
+            Ok(self.expr(start, ExprKind::Map(entries)))
         }
     }
 
     /// `if` as an expression: one expression per branch, and an else.
-    fn parse_if_expr(&mut self) -> R<Node> {
+    fn parse_if_expr(&mut self) -> R<ExprId> {
         let start = self.next().start;
         let cond = self.parse_expr()?;
         let then = self.parse_branch()?;
         if !self.is_kw("else") {
             let t = self.tok().clone();
-            return self.fail(UNEXPECTED, "An if expression needs its else.".into(), "Write `if c { a } else { b }`.", t.start, t.end);
+            return self.fail(
+                UNEXPECTED,
+                "An if expression needs its else.".into(),
+                "Write `if c { a } else { b }`.",
+                t.start,
+                t.end,
+            );
         }
         self.check_else();
         self.next();
-        let other = if self.is_kw("if") { self.parse_if_expr()? } else { self.parse_branch()? };
-        Ok(self.mk("IfExpr", start, vec![("cond", cond.into()), ("then", then.into()), ("else", other.into())]))
+        let otherwise = if self.is_kw("if") {
+            self.parse_if_expr()?
+        } else {
+            self.parse_branch()?
+        };
+        Ok(self.expr(start, ExprKind::IfExpr { cond, then, otherwise }))
     }
 
-    fn parse_branch(&mut self) -> R<Node> {
+    fn parse_branch(&mut self) -> R<ExprId> {
         self.expect_p("{")?;
         let e = self.within(false, false, |p| p.parse_expr())?;
         self.expect_p("}")?;
@@ -581,7 +712,14 @@ impl<'a> Parser<'a> {
     pub fn check_else(&mut self) {
         let t = self.tok().clone();
         if t.nl {
-            self.error(ELSE_NEWLINE, "`else` must follow `}` on the same line.".into(), "Write `} else {` on one line.", t.start, t.end, None);
+            self.error(
+                ELSE_NEWLINE,
+                "`else` must follow `}` on the same line.".into(),
+                "Write `} else {` on one line.",
+                t.start,
+                t.end,
+                Vec::new(),
+            );
         }
     }
 }

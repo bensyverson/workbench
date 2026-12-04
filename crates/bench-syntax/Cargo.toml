@@ -1,0 +1,12 @@
+[package]
+name = "bench-syntax"
+description = "Bench's lexer and parser: UTF-8 source in, a typed arena AST and diagnostics out."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+wb-base = { path = "../wb-base" }
+
+[lints]
+workspace = true

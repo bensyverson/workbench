@@ -1,0 +1,601 @@
+//! The syntax tree: typed nodes in an arena, mirroring `kit/bench/tree.d.ts`.
+//!
+//! A node refers to its children by id (`ExprId`, `TypeId`, ...); the [`Ast`] owns every node
+//! in a `Vec` per kind, and `ast[id]` reads one. Every node carries a [`Span`] of UTF-8 byte
+//! offsets. Small leaf records that no one points at (arguments, parameters, fields) live
+//! inline in their parent. A parenthesized expression is a `Paren` node, so a later pass can
+//! see the parentheses.
+
+use std::ops::Index;
+use wb_base::Span;
+
+macro_rules! ids {
+    ($($(#[$m:meta])* $name:ident),* $(,)?) => {$(
+        $(#[$m])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub struct $name(u32);
+        impl $name {
+            /// The position in the arena's vector.
+            pub fn index(self) -> usize {
+                self.0 as usize
+            }
+        }
+    )*};
+}
+
+ids! {
+    /// A node in [`Ast::types`].
+    TypeId,
+    /// A node in [`Ast::exprs`].
+    ExprId,
+    /// A node in [`Ast::patterns`].
+    PatternId,
+    /// A node in [`Ast::stmts`].
+    StmtId,
+    /// A node in [`Ast::blocks`].
+    BlockId,
+}
+
+// ---- types ----
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Type {
+    pub span: Span,
+    pub kind: TypeKind,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum TypeKind {
+    /// `name` or `qualifier.name`; a qualifier of several parts is dotted (`a.b`).
+    Named {
+        name: String,
+        qualifier: Option<String>,
+    },
+    Optional(TypeId),
+    /// `[T]` or `[T max N]`; `max` is an `Int` or an `Ident`.
+    List {
+        elem: TypeId,
+        max: Option<ExprId>,
+    },
+    Map {
+        key: TypeId,
+        value: TypeId,
+    },
+    Set(TypeId),
+    Tuple(Vec<TypeId>),
+    Func {
+        params: Vec<TypeId>,
+        ret: Option<TypeId>,
+        fails: bool,
+        fail_type: Option<TypeId>,
+    },
+}
+
+// ---- expressions ----
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Expr {
+    pub span: Span,
+    pub kind: ExprKind,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ExprKind {
+    /// `raw` is the source text, with a folded leading `-`.
+    Int {
+        value: f64,
+        raw: String,
+    },
+    Float {
+        value: f64,
+        raw: String,
+    },
+    String(Vec<StringPart>),
+    /// `None` when the literal was malformed (a diagnostic says why).
+    Char(Option<char>),
+    Bool(bool),
+    None,
+    Ident(String),
+    /// `.case` (`args` is `None`) or `.case(label: v, ...)`.
+    Dot {
+        name: String,
+        args: Option<Vec<Arg>>,
+    },
+    /// `.(field: v, ...)`.
+    AnonRecord(Vec<Arg>),
+    List(Vec<ExprId>),
+    Map(Vec<(ExprId, ExprId)>),
+    /// `[T]()`, `[K: V]()`, `Set<T>()`; the type is a list, map or set type.
+    Collection(TypeId),
+    Tuple(Vec<ExprId>),
+    Paren(ExprId),
+    Lambda {
+        params: Vec<LambdaParam>,
+        ret: Option<TypeId>,
+        body: Body,
+    },
+    Unary {
+        op: UnaryOp,
+        operand: ExprId,
+    },
+    Try(ExprId),
+    Binary {
+        op: BinaryOp,
+        left: ExprId,
+        right: ExprId,
+    },
+    Is {
+        operand: ExprId,
+        pattern: PatternId,
+    },
+    Member {
+        object: ExprId,
+        name: String,
+        optional: bool,
+    },
+    Call {
+        callee: ExprId,
+        args: Vec<Arg>,
+    },
+    /// `m[k]` or `m[k, default: v]`.
+    Index {
+        object: ExprId,
+        index: ExprId,
+        default: Option<ExprId>,
+    },
+    Fail(ExprId),
+    IfExpr {
+        cond: ExprId,
+        then: ExprId,
+        otherwise: ExprId,
+    },
+    MatchExpr {
+        subject: ExprId,
+        arms: Vec<MatchArm>,
+    },
+    /// `a ..< b`, only as a `for`'s source.
+    Range {
+        start: ExprId,
+        end: ExprId,
+    },
+}
+
+/// One piece of a string literal.
+#[derive(Clone, Debug, PartialEq)]
+pub enum StringPart {
+    Text {
+        span: Span,
+        value: String,
+    },
+    /// `{expr}` or `{expr:format}`; the span includes both braces.
+    Interp {
+        span: Span,
+        expr: ExprId,
+        format: Option<String>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Arg {
+    pub span: Span,
+    pub label: Option<String>,
+    pub inout: bool,
+    pub value: ExprId,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LambdaParam {
+    pub span: Span,
+    pub name: String,
+    pub param_type: Option<TypeId>,
+}
+
+/// A lambda's or a match arm's body: one expression or a block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Body {
+    Expr(ExprId),
+    Block(BlockId),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnaryOp {
+    Neg,
+    Not,
+    BitNot,
+}
+
+impl UnaryOp {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            UnaryOp::Neg => "-",
+            UnaryOp::Not => "!",
+            UnaryOp::BitNot => "~",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BinaryOp {
+    Or,
+    And,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Coalesce,
+    Add,
+    Sub,
+    AddWrap,
+    SubWrap,
+    AddSat,
+    SubSat,
+    BitOr,
+    BitXor,
+    Mul,
+    Div,
+    Rem,
+    MulWrap,
+    BitAnd,
+    Shl,
+    Shr,
+    Pow,
+}
+
+const BINARY_OPS: [(BinaryOp, &str); 25] = [
+    (BinaryOp::Or, "||"),
+    (BinaryOp::And, "&&"),
+    (BinaryOp::Eq, "=="),
+    (BinaryOp::Ne, "!="),
+    (BinaryOp::Lt, "<"),
+    (BinaryOp::Le, "<="),
+    (BinaryOp::Gt, ">"),
+    (BinaryOp::Ge, ">="),
+    (BinaryOp::Coalesce, "??"),
+    (BinaryOp::Add, "+"),
+    (BinaryOp::Sub, "-"),
+    (BinaryOp::AddWrap, "+%"),
+    (BinaryOp::SubWrap, "-%"),
+    (BinaryOp::AddSat, "+|"),
+    (BinaryOp::SubSat, "-|"),
+    (BinaryOp::BitOr, "|"),
+    (BinaryOp::BitXor, "^"),
+    (BinaryOp::Mul, "*"),
+    (BinaryOp::Div, "/"),
+    (BinaryOp::Rem, "%"),
+    (BinaryOp::MulWrap, "*%"),
+    (BinaryOp::BitAnd, "&"),
+    (BinaryOp::Shl, "<<"),
+    (BinaryOp::Shr, ">>"),
+    (BinaryOp::Pow, "**"),
+];
+
+impl BinaryOp {
+    pub fn as_str(self) -> &'static str {
+        BINARY_OPS.iter().find(|(o, _)| *o == self).map_or("", |(_, s)| s)
+    }
+
+    pub fn from_text(text: &str) -> Option<BinaryOp> {
+        BINARY_OPS.iter().find(|(_, s)| *s == text).map(|(o, _)| *o)
+    }
+
+    /// `+ - * / % & | ^ << >>` and the wrapping and saturating forms; not `**`.
+    pub fn is_arithmetic(self) -> bool {
+        !matches!(
+            self,
+            BinaryOp::Or
+                | BinaryOp::And
+                | BinaryOp::Eq
+                | BinaryOp::Ne
+                | BinaryOp::Lt
+                | BinaryOp::Le
+                | BinaryOp::Gt
+                | BinaryOp::Ge
+                | BinaryOp::Coalesce
+                | BinaryOp::Pow
+        )
+    }
+
+    pub fn is_comparison(self) -> bool {
+        matches!(
+            self,
+            BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
+        )
+    }
+}
+
+// ---- patterns ----
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pattern {
+    pub span: Span,
+    pub kind: PatternKind,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PatternKind {
+    /// `.case`, `.case(a, b: c)`, `Enum.member`; `binders` is `None` without parentheses.
+    Case {
+        qualifier: Option<String>,
+        name: String,
+        binders: Option<Vec<Binder>>,
+    },
+    /// An `Int`, `Char` or `String` expression node.
+    Literal(ExprId),
+    Wildcard,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Binder {
+    pub span: Span,
+    pub field: String,
+    pub local: String,
+}
+
+// ---- statements ----
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    pub span: Span,
+    pub stmts: Vec<StmtId>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stmt {
+    pub span: Span,
+    pub kind: StmtKind,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum StmtKind {
+    Let {
+        mutable: bool,
+        pattern: BindingPattern,
+        decl_type: Option<TypeId>,
+        value: Option<ExprId>,
+    },
+    Assign {
+        op: AssignOp,
+        target: ExprId,
+        value: ExprId,
+    },
+    If {
+        cond: ExprId,
+        then: BlockId,
+        otherwise: Option<Else>,
+    },
+    Match {
+        subject: ExprId,
+        arms: Vec<MatchArm>,
+    },
+    For {
+        binding: BindingPattern,
+        iter: ExprId,
+        body: BlockId,
+    },
+    While {
+        cond: ExprId,
+        body: BlockId,
+    },
+    Break,
+    Continue,
+    Return(Option<ExprId>),
+    Expr(ExprId),
+}
+
+/// What follows an `else`: a block, or a chained `if` statement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Else {
+    Block(BlockId),
+    If(StmtId),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Binding {
+    pub span: Span,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum BindingPattern {
+    Name(Binding),
+    Tuple { span: Span, items: Vec<Binding> },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssignOp {
+    Set,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+}
+
+impl AssignOp {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AssignOp::Set => "=",
+            AssignOp::Add => "+=",
+            AssignOp::Sub => "-=",
+            AssignOp::Mul => "*=",
+            AssignOp::Div => "/=",
+            AssignOp::Rem => "%=",
+        }
+    }
+
+    pub fn from_text(text: &str) -> Option<AssignOp> {
+        [
+            AssignOp::Set,
+            AssignOp::Add,
+            AssignOp::Sub,
+            AssignOp::Mul,
+            AssignOp::Div,
+            AssignOp::Rem,
+        ]
+        .into_iter()
+        .find(|o| o.as_str() == text)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct MatchArm {
+    pub span: Span,
+    pub patterns: Vec<PatternId>,
+    pub body: Body,
+}
+
+// ---- declarations ----
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct UseName {
+    pub span: Span,
+    pub name: String,
+    pub alias: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Use {
+    pub span: Span,
+    pub path: String,
+    /// The path ends in `.bench`.
+    pub is_file: bool,
+    pub names: Option<Vec<UseName>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Param {
+    pub span: Span,
+    pub name: String,
+    pub param_type: TypeId,
+    pub inout: bool,
+    pub default: Option<ExprId>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Field {
+    pub span: Span,
+    pub name: String,
+    pub field_type: TypeId,
+    pub default: Option<ExprId>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct EnumMember {
+    pub span: Span,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnionCase {
+    pub span: Span,
+    pub name: String,
+    pub fields: Vec<Field>,
+}
+
+/// What every declaration has in front of its keyword.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Head {
+    pub span: Span,
+    pub name: String,
+    pub public: bool,
+    /// The `///` lines directly before the declaration, joined with newlines.
+    pub doc: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Decl {
+    Fn(FnDecl),
+    Record {
+        head: Head,
+        fields: Vec<Field>,
+    },
+    Enum {
+        head: Head,
+        members: Vec<EnumMember>,
+    },
+    Union {
+        head: Head,
+        cases: Vec<UnionCase>,
+    },
+    Alias {
+        head: Head,
+        alias_of: TypeId,
+    },
+    Const {
+        head: Head,
+        decl_type: Option<TypeId>,
+        value: ExprId,
+    },
+}
+
+impl Decl {
+    pub fn head(&self) -> &Head {
+        match self {
+            Decl::Fn(f) => &f.head,
+            Decl::Record { head, .. }
+            | Decl::Enum { head, .. }
+            | Decl::Union { head, .. }
+            | Decl::Alias { head, .. }
+            | Decl::Const { head, .. } => head,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FnDecl {
+    pub head: Head,
+    pub type_params: Vec<String>,
+    pub params: Vec<Param>,
+    pub ret: Option<TypeId>,
+    /// `Some(None)` is a bare `fails`; `Some(Some(t))` is `fails t`.
+    pub fails: Option<Option<TypeId>>,
+    pub body: BlockId,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct File {
+    pub span: Span,
+    pub edition: Option<f64>,
+    pub uses: Vec<Use>,
+    pub decls: Vec<Decl>,
+}
+
+// ---- the arena ----
+
+/// Every node of one parse. Nodes a failed parse abandoned stay in the vectors, unreachable
+/// from the root.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Ast {
+    pub types: Vec<Type>,
+    pub exprs: Vec<Expr>,
+    pub patterns: Vec<Pattern>,
+    pub stmts: Vec<Stmt>,
+    pub blocks: Vec<Block>,
+}
+
+macro_rules! arena {
+    ($($add:ident, $id:ident, $node:ident, $field:ident);* $(;)?) => {
+        impl Ast {$(
+            pub(crate) fn $add(&mut self, node: $node) -> $id {
+                self.$field.push(node);
+                $id((self.$field.len() - 1) as u32)
+            }
+        )*}
+        $(impl Index<$id> for Ast {
+            type Output = $node;
+            fn index(&self, id: $id) -> &$node {
+                &self.$field[id.index()]
+            }
+        })*
+    };
+}
+
+arena! {
+    add_type, TypeId, Type, types;
+    add_expr, ExprId, Expr, exprs;
+    add_pattern, PatternId, Pattern, patterns;
+    add_stmt, StmtId, Stmt, stmts;
+    add_block, BlockId, Block, blocks;
+}

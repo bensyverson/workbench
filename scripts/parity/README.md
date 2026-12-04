@@ -7,6 +7,8 @@ node scripts/parity/parity.js            # write every golden
 node scripts/parity/parity.js rng        # one job
 node scripts/parity/parity.js --check    # compare, write nothing, exit 1 if a golden is stale
 cargo test -p wb-base --test parity      # the Rust side
+node scripts/parity/bench-parse.js dump corpus <path>   # one JS parse of kit/bench, indented, to diff (also: string <n>, mutant <n>)
+cargo test -p bench-syntax --test golden               # the Rust side of bench-parse
 ```
 
 ## Jobs
@@ -15,10 +17,13 @@ cargo test -p wb-base --test parity      # the Rust side
 |---|---|---|---|
 | `canonical` | `canonical` and `sha256` from [kit/build](../../kit/build/README.md), over 11 inputs (key sorting by UTF-16 unit, number layouts, escapes, non-finite numbers, nested values) | `crates/wb-base/tests/golden/canonical.json`: `[{ name, input, canonical, sha256 }]` | `crates/wb-base/tests/parity.rs` |
 | `rng` | `random` (mulberry32) from `scripts/bench-port/checker/random.js`, 16 draws for each of 5 seeds | `crates/wb-base/tests/golden/rng.json`: `[{ seed, next: [u32 ...] }]` | `crates/wb-base/tests/parity.rs` |
+| `bench-parse` | `parseBench` from [kit/bench](../../kit/bench/README.md) over (1) every `.bench` file under `scripts/bench-lang-trial/legs`, (2) the source strings kit/bench's own tests give `parseBench` or `lex` (found by running those tests in a child process, `bench-capture.mjs`, under a module hook that wraps both functions in memory), (3) 4,000 mutants of those sources (seed 12345, mulberry32, operations on code points) | `crates/bench-syntax/tests/golden/`: `corpus.json` `[{ path, source: sha256 of the file, dump: sha256 of the canonical dump }]`; `test-strings.json` `[{ source, dump: canonical text }]`; `mutants.json` `{ seed, count, hashes: [sha256 or null] }` | `crates/bench-syntax/tests/golden.rs` |
+
+A *dump* is `canonical(parseBench(src))`: `{ ok, tree, diagnostics }` with every node's `range` and `loc`. The corpus holds only hashes because its full dumps are about 6 MB. A `null` mutant hash, and a test string left out, mean the JS result holds something a Rust string cannot say: a lone surrogate, a range past the end of the source, or an astral character reported as two lone halves (`jsQuirk` in `bench-parse.js`). The job prints how many it left out.
 
 ## Adding a job
 
-1. Add an entry to `JOBS` in `parity.js`: the golden's path and a `make()` that returns plain JSON data from the JS reference.
+1. Add an entry to `JOBS` in `parity.js`: the golden's path and a `make()` that returns plain JSON data from the JS reference (or `files()`, which returns data by path, for a job that writes several goldens).
 2. Write the Rust test first and watch it fail, then generate the golden and commit it with the code.
 3. Keep a golden's inputs as text the Rust side reads itself (a `parse` call on the `input` field, say), so the test checks the reader as well as the writer.
 
@@ -40,6 +45,8 @@ node scripts/parity/math-goldens.mjs --v8-check                            # not
 
 ## Traps
 
+- **`bench-parse` writes a different golden after a kit/bench test edit** → the test strings come from running kit/bench's tests, so adding a test that parses a new string adds it to `test-strings.json` and changes every mutant that draws from the pool. Expected; read the diff. (confirmed 2026-12-04)
+- **The `bench-parse` job fails with `kit/bench's tests exited <n> under the capture hook`** → a kit/bench test is failing; run `node --test kit/bench/test/` and fix that first. (confirmed 2026-12-04)
 - **A golden changes in a diff you did not expect** → the JS reference changed, or the corpus did. Read the diff before committing; the Rust test failing afterward is the signal, not the fix. (confirmed 2026-12-04)
 - **`input` fields are JavaScript literals evaluated with `new Function`** → keep them to JSON plus `NaN`, `Infinity` and `-Infinity`, which both readers accept; the script is trusted input, never point it at outside text. (confirmed 2026-12-04)
 - **`math-goldens.mjs --v8-check` shows 99.x% exact, not 100** → expected: V8 on arm64 fuses multiply-adds, the goldens do not; only a result more than 1 ulp away is a failure. (confirmed 2026-12-04)

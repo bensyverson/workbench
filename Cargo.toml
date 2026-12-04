@@ -4,6 +4,7 @@ resolver = "3"
 members = [
     "crates/bench-math",
     "crates/wb-base",
+    "crates/bench-syntax",
 ]
 
 [workspace.package]
@@ -25,3 +26,10 @@ codegen-units = 1
 inherits = "release"
 lto = false
 codegen-units = 16
+
+# The parity tests parse and dump thousands of trees; unoptimized they dominate the gate's 30 s budget.
+[profile.dev.package.bench-syntax]
+opt-level = 3
+
+[profile.dev.package.wb-base]
+opt-level = 3
