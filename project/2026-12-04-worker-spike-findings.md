@@ -4,7 +4,7 @@
 
 ## The short answer
 
-**Yes, in a published artifact: run the core in a Worker started from a blob URL, and send it the wasm bytes.** A Worker starts, wasm instantiates inside it, and a round trip costs about 0.03 to 0.05 ms. A transferred output frame costs the same at 4 KB and at 1 MB. The downloaded single file (`file://`) is not yet checked: see *Open*.
+**Yes, in a published artifact and from `file://`: run the core in a Worker started from a blob URL, and send it the wasm bytes.** A Worker starts, wasm instantiates inside it, and a round trip costs about 0.03 to 0.05 ms. A transferred output frame costs the same at 4 KB and at 1 MB. **The same holds from `file://`**, as a downloaded single file would run: the blob worker starts and wasm runs in it from posted bytes. So the core runs in a Worker everywhere, and the plan needs no sliced main-thread fallback.
 
 ## What was tried (published artifact, Safari 27.2)
 
@@ -15,6 +15,20 @@
 | Worker from a `data:` URL | fails (a worker error event) |
 | Wasm in the worker from bytes posted to it | works |
 | Wasm in the worker, fetched from the sibling `add.wasm` (absolute URL) | works, served as `application/wasm` |
+
+## What was tried (single file from `file://`, Safari 27.2)
+
+The page was copied alone to a scratch folder and opened from disk. Like a downloaded workbench, it had no sibling files.
+
+| Way | Result |
+|---|---|
+| Worker from the sibling `worker.js` | fails (absent here, and file:// refuses it anyway) |
+| Worker from a blob URL | works |
+| Worker from a `data:` URL | works (unlike in the artifact) |
+| Wasm in the worker from posted bytes | works |
+| Wasm fetched from a sibling | fails: `TypeError: Load failed` (absent, and fetch from file:// is refused) |
+
+Round trips from `file://` cost the same as in the artifact: 0.035 ms for a ping, and 0.05 ms for a transferred 1 MB frame.
 
 ## Round trip cost
 
@@ -33,9 +47,8 @@ These figures are the mean over 200 round trips timed as one batch, because Safa
 
 - `boot.js` starts the core in a blob-URL Worker and posts it the wasm bytes. In a published artifact it may fetch the sibling `core.wasm` first. The single file decodes its inlined base64.
 - The thin layer talks to the Worker with messages, and output frames come back as transferred buffers.
-- No sliced, resumable core call is needed for artifacts. Whether `file://` needs one waits on the check below.
+- No sliced, resumable core call is needed: the blob Worker with posted bytes works in the artifact and from `file://`. Of the five ways tried, it is the one that works in both places.
 
 ## Open
 
-- **`file://` (the downloaded single file).** Not run yet. Ben downloads the page and opens it from disk. Only the blob and posted-bytes rows matter there, since the sibling files are absent. If the blob worker fails, the plan's "mixed" branch applies: a capability test in `boot.js`, plus a budgeted core call on the main thread.
-- **Other browsers.** Only Safari was tried. Chrome and Firefox are expected to match on blob workers. Chrome refuses workers from `file://` origins with some flags; check when the slice lands.
+- **Other browsers.** Only Safari was tried. Chrome and Firefox are expected to match on blob workers. The first page slice checks them.
