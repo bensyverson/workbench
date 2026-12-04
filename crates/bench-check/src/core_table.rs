@@ -1,0 +1,163 @@
+//! The core library: a typed table of built-in functions, written as Bench declarations with
+//! empty bodies and checked like any file (the last file of a program, named `core`). A name may
+//! have several declarations: the core is overloaded by its first argument's type
+//! (`[decide.core-builtins]`), which your code may not do.
+//!
+//! What a signature cannot say lives here as lists of names: which functions take any number of
+//! trailing items, and which accept a lambda that fails (`[decide.failing-lambdas]`). Constructors
+//! (`Set`, `List`, `Bytes`, `String`, `Char`, `vec2`, the number conversions), `unwrap` and
+//! `with` have typing rules of their own and are handled in `ctor.rs` and `call.rs`.
+
+use crate::checked::DeclRef;
+use bench_syntax::ast::Decl;
+use wb_base::OrderedMap;
+
+pub(crate) const CORE_PATH: &str = "core";
+
+const NUMBERS: [&str; 7] = ["int", "u8", "u16", "i16", "u32", "f64", "f32"];
+const FLOATS: [&str; 2] = ["f64", "f32"];
+
+/// Functions that take any number of items after the first argument.
+pub(crate) fn is_variadic(name: &str) -> bool {
+    name == "push"
+}
+
+/// Functions that accept a lambda that fails and then fail with its failure type.
+pub(crate) fn is_passthrough(name: &str) -> bool {
+    matches!(
+        name,
+        "map" | "filter" | "flatMap" | "reduce" | "any" | "all" | "find" | "findIndex" | "sorted" | "List" | "unwrap"
+    )
+}
+
+/// The functions that change their first argument in place on a `var`
+/// (`[settle.collections]`).
+pub(crate) fn is_changing(name: &str) -> bool {
+    matches!(
+        name,
+        "push" | "swapAt" | "truncate" | "removeFirst" | "removeLast" | "insert" | "remove"
+    )
+}
+
+/// The source of the core file.
+pub(crate) fn core_source() -> String {
+    let mut s = String::from("bench 1\n");
+    s.push_str(FIXED);
+    for n in NUMBERS {
+        s.push_str(&format!(
+            "fn abs(x: {n}) -> {n} {{}}\nfn min(a: {n}, b: {n}) -> {n} {{}}\nfn max(a: {n}, b: {n}) -> {n} {{}}\nfn min(xs: [{n}]) -> {n}? {{}}\nfn max(xs: [{n}]) -> {n}? {{}}\n"
+        ));
+    }
+    for f in FLOATS {
+        for name in [
+            "floor",
+            "ceil",
+            "trunc",
+            "sqrt",
+            "exp",
+            "log",
+            "sin",
+            "cos",
+            "tan",
+            "sign",
+            "roundHalfUp",
+            "roundHalfAway",
+            "roundHalfEven",
+        ] {
+            s.push_str(&format!("fn {name}(x: {f}) -> {f} {{}}\n"));
+        }
+        for name in ["atan2", "pow", "hypot"] {
+            s.push_str(&format!("fn {name}(a: {f}, b: {f}) -> {f} {{}}\n"));
+        }
+        s.push_str(&format!(
+            "fn hypot(a: {f}, b: {f}, c: {f}) -> {f} {{}}\nfn mix(a: {f}, b: {f}, t: {f}) -> {f} {{}}\n"
+        ));
+    }
+    s.push_str("fn cross(a: vec3, b: vec3) -> vec3 {}\n");
+    for v in ["vec2", "vec3", "vec4"] {
+        s.push_str(&format!(
+            "fn dot(a: {v}, b: {v}) -> f64 {{}}\nfn length(v: {v}) -> f64 {{}}\nfn normalize(v: {v}) -> {v} {{}}\nfn mix(a: {v}, b: {v}, t: f64) -> {v} {{}}\n"
+        ));
+    }
+    s
+}
+
+const FIXED: &str = "\
+let pi: f64 = 0.0
+let inf: f64 = 0.0
+let nan: f64 = 0.0
+fn trim(s: String) -> String {}
+fn trimStart(s: String) -> String {}
+fn trimEnd(s: String) -> String {}
+fn split(s: String, sep: String) -> [String] {}
+fn words(s: String) -> [String] {}
+fn splitBefore(s: String, test: (Char) -> bool) -> [String] {}
+fn startsWith(s: String, p: String) -> bool {}
+fn endsWith(s: String, p: String) -> bool {}
+fn contains(s: String, sub: String) -> bool {}
+fn replace(s: String, old: String, new: String) -> String {}
+fn slice(s: String, a: int, b: int = 0) -> String {}
+fn indexOf(s: String, sub: String) -> int? {}
+fn repeat(s: String, n: int) -> String {}
+fn toF64(s: String) -> f64? {}
+fn toInt(s: String) -> int? {}
+fn slice(b: Bytes, a: int, c: int = 0) -> Bytes {}
+fn reversed(b: Bytes) -> Bytes {}
+fn filter(b: Bytes, test: (u8) -> bool) -> Bytes {}
+fn sorted(b: Bytes, less: (u8, u8) -> bool) -> Bytes {}
+fn map<T, R>(xs: [T], f: (T) -> R) -> [R] {}
+fn filter<T>(xs: [T], test: (T) -> bool) -> [T] {}
+fn flatMap<T, R>(xs: [T], f: (T) -> [R]) -> [R] {}
+fn reduce<T, R>(xs: [T], initial: R, f: (R, T) -> R) -> R {}
+fn any<T>(xs: [T], test: (T) -> bool) -> bool {}
+fn all<T>(xs: [T], test: (T) -> bool) -> bool {}
+fn find<T>(xs: [T], test: (T) -> bool) -> T? {}
+fn findIndex<T>(xs: [T], test: (T) -> bool) -> int? {}
+fn contains<T>(xs: [T], x: T) -> bool {}
+fn indexOf<T>(xs: [T], x: T) -> int? {}
+fn lastIndexOf<T>(xs: [T], x: T) -> int? {}
+fn slice<T>(xs: [T], a: int, b: int = 0) -> [T] {}
+fn startsWith<T>(xs: [T], ys: [T], at: int = 0) -> bool {}
+fn reversed<T>(xs: [T]) -> [T] {}
+fn sorted<T>(xs: [T], less: (T, T) -> bool) -> [T] {}
+fn join(xs: [String], sep: String) -> String {}
+fn indexed<T>(xs: [T]) -> [(int, T)] {}
+fn get<T>(xs: [T], i: int) -> T? {}
+fn push<T>(xs: inout [T], x: T) {}
+fn swapAt<T>(xs: inout [T], i: int, j: int) {}
+fn truncate<T>(xs: inout [T], n: int) {}
+fn removeFirst<T>(xs: inout [T]) -> T {}
+fn removeLast<T>(xs: inout [T]) -> T {}
+fn contains<K, V>(m: [K: V], k: K) -> bool {}
+fn contains<T>(s: Set<T>, x: T) -> bool {}
+fn remove<K, V>(m: inout [K: V], k: K) {}
+fn remove<T>(s: inout Set<T>, x: T) {}
+fn insert<T>(s: inout Set<T>, x: T) {}
+";
+
+/// Names in the core file, by name: functions (every overload, in declaration order) and
+/// constants.
+#[derive(Default)]
+pub(crate) struct CoreIndex {
+    pub fns: OrderedMap<String, Vec<DeclRef>>,
+    pub consts: OrderedMap<String, DeclRef>,
+}
+
+pub(crate) fn index_core(decls: &[Decl], file: crate::checked::FileId) -> CoreIndex {
+    let mut idx = CoreIndex::default();
+    for (i, d) in decls.iter().enumerate() {
+        let r = DeclRef { file, index: i as u32 };
+        match d {
+            Decl::Fn(f) => {
+                let mut v = idx.fns.get(&f.head.name).cloned().unwrap_or_default();
+                v.push(r);
+                idx.fns.insert(f.head.name.clone(), v);
+            }
+            Decl::Const { head, .. } => {
+                idx.consts.insert(head.name.clone(), r);
+            }
+            _ => {}
+        }
+    }
+    idx
+}

@@ -1,0 +1,688 @@
+//! Checking the arguments of a call against a signature, with generic inference in two phases
+//! (`[call.args]`, `[gen.inference]`, `[decide.inference]`, `[decide.failing-lambdas]`), and
+//! lambdas (`[fn.lambda]`).
+
+use crate::checked::*;
+use crate::codes;
+use crate::cx::{Cx, FnCtx};
+use crate::expr::Out;
+use crate::infer::Subst;
+use crate::ty::*;
+use bench_syntax::ast::*;
+use wb_base::Span;
+
+/// One argument as a call gives it, the receiver of a call on a value first.
+pub(crate) struct ArgIn {
+    pub expr: ExprId,
+    pub span: Span,
+    pub inout: bool,
+    pub label: Option<String>,
+}
+
+pub(crate) struct SigOpts<'n> {
+    pub name: &'n str,
+    pub passthrough: bool,
+    pub variadic: bool,
+    /// The first argument is a receiver already checked, with this type.
+    pub receiver: Option<TyId>,
+    /// Types of arguments already checked (overload selection), by position in `args`.
+    pub pre: Vec<Option<TyId>>,
+}
+
+pub(crate) struct SigResult {
+    pub ret: TyId,
+    pub fails: Fails,
+    pub args: Vec<CallArg>,
+    pub type_args: Vec<TyId>,
+}
+
+impl Cx<'_> {
+    pub(crate) fn is_lambda(&self, e: ExprId) -> bool {
+        matches!(self.ast()[e].kind, ExprKind::Lambda { .. })
+    }
+
+    /// Checks `args` against `sig`. Reports a wrong count, labels, `&` marks and mismatches;
+    /// gives the result type with the type parameters replaced.
+    pub(crate) fn check_sig_call(&mut self, sig: &FnSig, args: &[ArgIn], opts: &SigOpts, span: Span) -> SigResult {
+        let n = args.len();
+        let required = sig.params.iter().filter(|p| !p.has_default).count();
+        let too_few = n < required;
+        let too_many = n > sig.params.len() && !opts.variadic;
+        let arity_bad = too_few || too_many;
+        if arity_bad {
+            let want = if required == sig.params.len() {
+                format!("{required}")
+            } else {
+                format!("{required} to {}", sig.params.len())
+            };
+            self.err(
+                span,
+                codes::ARITY,
+                format!("`{}` takes {want} argument(s), found {n}.", opts.name),
+                "",
+            );
+        }
+        for a in args.iter().skip(usize::from(opts.receiver.is_some())) {
+            if let Some(l) = &a.label {
+                self.err(
+                    a.span,
+                    codes::LABEL,
+                    format!(
+                        "`{}` takes its arguments by position; the label `{l}:` is refused.",
+                        opts.name
+                    ),
+                    "Remove the label.",
+                );
+            }
+        }
+        let ptys: Vec<TyId> = (0..n)
+            .map(|i| sig.params.get(i).or_else(|| sig.params.last()).map_or(ERROR, |p| p.ty))
+            .collect();
+        let mut s = Subst::new(&sig.type_params);
+        let mut done = vec![false; n];
+        let mut tys = vec![ERROR; n];
+        let start = usize::from(opts.receiver.is_some());
+        if let Some(rt) = opts.receiver {
+            if arity_bad && n == 0 {
+                // nothing to match
+            } else if !ptys.is_empty() {
+                let re = args[0].expr;
+                self.unify_arg(re, ptys[0], rt, &mut s);
+                done[0] = true;
+                tys[0] = rt;
+            }
+        }
+        for (k, t) in opts.pre.iter().enumerate() {
+            let i = k + start;
+            if let Some(t) = t
+                && i < n
+            {
+                self.unify_arg(args[i].expr, ptys[i], *t, &mut s);
+                done[i] = true;
+                tys[i] = *t;
+            }
+        }
+        if arity_bad && n > sig.params.len() + 8 {
+            // A runaway argument list: type each for its own diagnostics only.
+        }
+        // Phase 1: arguments that are neither lambdas nor waiting for a place.
+        for i in 0..n {
+            if done[i] || self.is_lambda(args[i].expr) {
+                continue;
+            }
+            let generic = self.sema.types.has_param(ptys[i]);
+            if generic && self.is_waiting(args[i].expr) {
+                continue;
+            }
+            let exp = self.apply_quiet(&s, ptys[i]);
+            let t = self.expr(args[i].expr, Some(exp));
+            self.unify_arg(args[i].expr, ptys[i], t, &mut s);
+            done[i] = true;
+            tys[i] = t;
+        }
+        // Phase 2: lambdas, whose parameter types the others have settled.
+        let mut lambda_fails = Fails::No;
+        for i in 0..n {
+            if done[i] || !self.is_lambda(args[i].expr) {
+                continue;
+            }
+            self.settle_waiting_for(&mut s, args, &ptys, &mut done, &mut tys, i);
+            let exp = self.apply_quiet(&s, ptys[i]);
+            let lt = self.lambda_arg(args[i].expr, exp, opts.passthrough);
+            done[i] = true;
+            tys[i] = lt;
+            let (unify_ty, f) = self.strip_fails(lt, opts.passthrough);
+            if f != Fails::No {
+                if lambda_fails == Fails::No {
+                    lambda_fails = f;
+                } else if lambda_fails != f {
+                    self.err(
+                        args[i].span,
+                        codes::FAILURE_TYPE,
+                        "The lambdas in one call must fail with one type.".to_string(),
+                        "",
+                    );
+                }
+            }
+            self.unify_arg(args[i].expr, ptys[i], unify_ty, &mut s);
+        }
+        // Phase 3: what waited for a place. A float literal among literals makes them `f64`,
+        // so those go first.
+        let mut order: Vec<usize> = (0..n).filter(|&i| self.contains_float_literal(args[i].expr)).collect();
+        order.extend((0..n).filter(|&i| !self.contains_float_literal(args[i].expr)));
+        for i in order {
+            if done[i] {
+                continue;
+            }
+            let exp = self.apply_quiet(&s, ptys[i]);
+            let t = self.expr(args[i].expr, Some(exp));
+            self.unify_arg(args[i].expr, ptys[i], t, &mut s);
+            done[i] = true;
+            tys[i] = t;
+        }
+        // The `&` marks.
+        for (i, a) in args.iter().enumerate() {
+            let Some(p) = sig
+                .params
+                .get(i)
+                .or(if opts.variadic { sig.params.last() } else { None })
+            else {
+                continue;
+            };
+            if i == 0 && opts.receiver.is_some() {
+                continue;
+            }
+            if p.inout && !a.inout {
+                let at = wb_base::Span::new(a.span.start, a.span.start);
+                self.err_edits(
+                    a.span,
+                    codes::INOUT_MARK,
+                    format!("`{}` changes this argument: pass it as `&<name>`.", p.name),
+                    "Mark an `inout` argument with `&` at the call.",
+                    vec![wb_base::Edit {
+                        range: at,
+                        text: "&".to_string(),
+                    }],
+                );
+            } else if !p.inout && a.inout {
+                let amp = wb_base::Span::new(a.span.start, self.span(a.expr).start);
+                self.err_edits(
+                    a.span,
+                    codes::INOUT_MARK,
+                    format!("`{}` takes `{}` by value; remove the `&`.", opts.name, p.name),
+                    "Remove the `&`.",
+                    vec![wb_base::Edit {
+                        range: amp,
+                        text: String::new(),
+                    }],
+                );
+            } else if p.inout && a.inout {
+                self.inout_place(a);
+            }
+        }
+        // Types the arguments did not settle.
+        let mut cannot = false;
+        if let Some(p) = s.first_unbound()
+            && !arity_bad
+            && tys.iter().all(|t| *t != ERROR)
+        {
+            let name = self.show(p);
+            self.err(
+                span,
+                codes::CANNOT_INFER,
+                format!("`{}` cannot tell what `{name}` is from its arguments.", opts.name),
+                "Give the arguments types a place can fix, for example `let <x>: <T> = ...`.",
+            );
+            cannot = true;
+        }
+        let mut nested = false;
+        let ret = self.apply(&s, sig.ret, &mut nested);
+        let ret = if nested {
+            let shown = self.show(sig.ret);
+            self.err(
+                span,
+                codes::NESTED_OPTIONAL,
+                format!("This call would give an optional of an optional (`{shown}` with its types filled in)."),
+                "Items that are themselves optional cannot be found or read this way; use a non-optional item type.",
+            );
+            ERROR
+        } else if cannot || self.sema.types.has_param(ret) {
+            ERROR
+        } else {
+            ret
+        };
+        let fails = if opts.passthrough { lambda_fails } else { sig.fails };
+        if fails != Fails::No && self.ctx == crate::cx::Ctx::Const {
+            self.err(
+                span,
+                codes::CONST_RULE,
+                format!(
+                    "`{}` can fail, and a constant or default may not call a failing function.",
+                    opts.name
+                ),
+                "",
+            );
+        }
+        SigResult {
+            ret,
+            fails,
+            args: args
+                .iter()
+                .map(|a| CallArg {
+                    expr: a.expr,
+                    inout: a.inout,
+                })
+                .collect(),
+            type_args: s.args(),
+        }
+    }
+
+    /// What `&<place>` may name: a `var`, an `inout` parameter, or a field, element or map entry
+    /// of one; a map read needs its default (`[decide.inout-places]`).
+    fn inout_place(&mut self, a: &ArgIn) {
+        let is_map_read = matches!(self.ast()[a.expr].kind, ExprKind::Index { default: None, .. })
+            && matches!(self.info(a.expr).map(|i| &i.res), Some(Res::Index(IndexKind::Map)));
+        if is_map_read {
+            self.err(
+                a.span,
+                codes::INOUT_MARK,
+                "`&<m>[<k>]` is refused: a map read may be `none`.".to_string(),
+                "Name a default: `&<m>[<k>, default: <v>]`.",
+            );
+            return;
+        }
+        let sp = self.span(a.expr);
+        self.require_place(a.expr, sp, "passing it `inout`");
+    }
+
+    /// `p` with what is bound so far substituted (an expectation, so it may still hold
+    /// parameters).
+    fn apply_quiet(&mut self, s: &Subst, p: TyId) -> TyId {
+        let mut nested = false;
+        let t = self.apply(s, p, &mut nested);
+        if nested { ERROR } else { t }
+    }
+
+    /// Matches an argument's type with its parameter's, reporting a mismatch. A narrowable
+    /// optional may be used as its plain type.
+    fn unify_arg(&mut self, arg: ExprId, p: TyId, t: TyId, s: &mut Subst) -> bool {
+        if self.unify(p, t, s) {
+            return true;
+        }
+        if let Some(inner) = self.sema.types.optional_inner(t)
+            && self.narrowable(arg)
+            && self.unify(p, inner, s)
+        {
+            self.note_narrow(arg);
+            return true;
+        }
+        let want = self.apply_quiet(s, p);
+        let span = self.span(arg);
+        if self.sema.types.has_param(want) {
+            let (w, f) = (self.show(want), self.show(t));
+            self.err(
+                span,
+                codes::MISMATCH,
+                format!("Expected something that fits `{w}`, found `{f}`."),
+                "",
+            );
+        } else {
+            self.mismatch(span, want, t);
+        }
+        false
+    }
+
+    /// Checks the waiting arguments (literals, `[]`, `none`) whose parameter types the lambda at
+    /// `at` needs settled, with their defaults.
+    fn settle_waiting_for(
+        &mut self,
+        s: &mut Subst,
+        args: &[ArgIn],
+        ptys: &[TyId],
+        done: &mut [bool],
+        tys: &mut [TyId],
+        at: usize,
+    ) {
+        let TyKind::Func { params, .. } = self.kind(ptys[at]).clone() else {
+            return;
+        };
+        for pt in params {
+            if self.ground(s, pt).is_some() {
+                continue;
+            }
+            for j in 0..args.len() {
+                if done[j] || j == at || !self.is_waiting(args[j].expr) {
+                    continue;
+                }
+                let exp = self.apply_quiet(s, ptys[j]);
+                let t = self.expr(args[j].expr, Some(exp));
+                self.unify_arg(args[j].expr, ptys[j], t, s);
+                done[j] = true;
+                tys[j] = t;
+            }
+        }
+    }
+
+    /// A lambda's function type without its failure (so a lambda that fails matches a
+    /// parameter that does not, for the core's pass-through functions), and what it failed with.
+    fn strip_fails(&mut self, t: TyId, passthrough: bool) -> (TyId, Fails) {
+        if !passthrough {
+            return (t, Fails::No);
+        }
+        match self.kind(t).clone() {
+            TyKind::Func { params, ret, fails } if fails != Fails::No => {
+                (self.sema.types.func(params, ret, Fails::No), fails)
+            }
+            _ => (t, Fails::No),
+        }
+    }
+
+    fn lambda_arg(&mut self, e: ExprId, exp: TyId, passthrough: bool) -> TyId {
+        let ast = self.ast();
+        let ExprKind::Lambda { params, ret, body } = &ast[e].kind else {
+            return self.expr(e, Some(exp));
+        };
+        let span = ast[e].span;
+        let out = self.lambda_expr(e, params, *ret, *body, span, Some(exp), passthrough);
+        self.sema.set_expr(
+            self.file,
+            e,
+            ExprInfo {
+                ty: out.ty,
+                res: out.res,
+                short: false,
+            },
+        );
+        out.ty
+    }
+
+    /// `(<a>, <b>) => <expr>` or a block. Parameter types come from the declared types or the
+    /// place's function type; the return type from the place or the body.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn lambda_expr(
+        &mut self,
+        _e: ExprId,
+        params: &[LambdaParam],
+        ret: Option<TypeId>,
+        body: Body,
+        span: Span,
+        exp: Option<TyId>,
+        passthrough: bool,
+    ) -> Out {
+        let expected = exp.and_then(|t| match self.kind(t).clone() {
+            TyKind::Func { params, ret, fails } => Some((params, ret, fails)),
+            _ => None,
+        });
+        if let Some((ps, _, _)) = &expected
+            && ps.len() != params.len()
+        {
+            self.err(
+                span,
+                codes::ARITY,
+                format!(
+                    "This lambda takes {} parameter(s), but its place expects {}.",
+                    params.len(),
+                    ps.len()
+                ),
+                "",
+            );
+        }
+        let mut ptys = Vec::new();
+        for (i, p) in params.iter().enumerate() {
+            let want = expected.as_ref().and_then(|(ps, _, _)| ps.get(i).copied());
+            let declared = p.param_type.map(|t| self.resolve_type(t));
+            let ty = match (declared, want) {
+                (Some(d), Some(w)) if !self.sema.types.has_param(w) && d != w && d != ERROR => {
+                    self.mismatch(p.span, w, d);
+                    d
+                }
+                (Some(d), _) => d,
+                (None, Some(w)) if !self.sema.types.has_param(w) => w,
+                (None, Some(_)) => {
+                    self.err(
+                        p.span,
+                        codes::CANNOT_INFER,
+                        format!("The type of `{}` is not settled by the other arguments.", p.name),
+                        "Write the lambda's types: `(<a>: <T>) => ...`.",
+                    );
+                    ERROR
+                }
+                (None, None) => {
+                    self.err(
+                        p.span,
+                        codes::NEEDS_TYPE,
+                        format!("The type of `{}` is unknown here.", p.name),
+                        "In a local `let`, write the lambda's types: `let <f> = (<a>: <T>) -> <R> => <expr>`.",
+                    );
+                    ERROR
+                }
+            };
+            ptys.push(ty);
+        }
+        let declared_ret = ret.map(|t| self.resolve_type_ret(t));
+        let want_ret = expected
+            .as_ref()
+            .map(|(_, r, _)| *r)
+            .filter(|r| !self.sema.types.has_param(*r));
+        let ret_known = declared_ret.or(want_ret);
+        let (fails, infer) = match &expected {
+            Some((_, _, f)) if *f != Fails::No => (*f, false),
+            Some(_) => (Fails::No, passthrough),
+            None => (Fails::No, true),
+        };
+        self.fns.push(FnCtx {
+            ret: ret_known,
+            fails,
+            infer_fails: infer,
+            captures: Vec::new(),
+            loop_depth: 0,
+        });
+        self.push_frame();
+        let mut locals = Vec::new();
+        for (p, ty) in params.iter().zip(&ptys) {
+            locals.push(self.declare(&p.name, *ty, LocalKind::LambdaParam, false, p.span));
+        }
+        let body_ret = match body {
+            Body::Expr(x) => match ret_known {
+                Some(r) => {
+                    self.expr_as(x, r);
+                    r
+                }
+                None => self.expr(x, None),
+            },
+            Body::Block(b) => {
+                self.block_stmts(b);
+                self.cur_fn().ret.unwrap_or(UNIT)
+            }
+        };
+        self.pop_frame();
+        let f = self.fns.pop().unwrap_or(FnCtx {
+            ret: None,
+            fails: Fails::No,
+            infer_fails: false,
+            captures: Vec::new(),
+            loop_depth: 0,
+        });
+        if self.is_func(body_ret) {
+            self.func_stored_here(span);
+        }
+        let ret_ty = if body_ret == NEVER && ret_known.is_none() {
+            NEVER
+        } else {
+            body_ret
+        };
+        let ty = if ptys.contains(&ERROR) {
+            ERROR
+        } else {
+            self.sema.types.func(ptys, ret_ty, f.fails)
+        };
+        Out::new(
+            ty,
+            Res::Lambda(Box::new(LambdaInfo {
+                params: locals,
+                ret: ret_ty,
+                fails: f.fails,
+                captures: f.captures,
+            })),
+        )
+    }
+
+    /// A return type written in a lambda: `()` is allowed there as in a function type.
+    fn resolve_type_ret(&mut self, t: TypeId) -> TyId {
+        if let TypeKind::Tuple(items) = &self.ast()[t].kind
+            && items.is_empty()
+        {
+            return UNIT;
+        }
+        self.resolve_type(t)
+    }
+
+    /// `List(<n>, <f>)`.
+    pub(crate) fn list_ctor(&mut self, args: &[Arg], span: Span, exp: Option<TyId>) -> Out {
+        if args.len() != 2 || args.iter().any(|a| a.label.is_some()) {
+            for a in args {
+                self.expr(a.value, None);
+            }
+            self.err(
+                span,
+                codes::ARITY,
+                "`List(<n>, <f>)` takes a count and a function of the index.".to_string(),
+                "",
+            );
+            return Out::plain(ERROR);
+        }
+        self.expr_as(args[0].value, INT);
+        let want_ret = exp
+            .and_then(|t| match self.kind(self.sema.types.optional_inner(t).unwrap_or(t)) {
+                TyKind::List { elem, .. } => Some(*elem),
+                _ => None,
+            })
+            .unwrap_or_else(|| self.sema.types.fresh_param("T"));
+        let fexp = self.sema.types.func(vec![INT], want_ret, Fails::No);
+        let lt = if self.is_lambda(args[1].value) {
+            self.lambda_arg(args[1].value, fexp, true)
+        } else {
+            self.expr(args[1].value, Some(fexp))
+        };
+        let TyKind::Func { params, ret, fails } = self.kind(lt).clone() else {
+            if lt != ERROR {
+                let shown = self.show(lt);
+                self.err(
+                    span,
+                    codes::MISMATCH,
+                    format!("`List` takes a function of the index, found `{shown}`."),
+                    "",
+                );
+            }
+            return Out::plain(ERROR);
+        };
+        if params != [INT] {
+            let shown = self.show(lt);
+            self.err(
+                span,
+                codes::MISMATCH,
+                format!("`List` takes `(int) -> <T>`, found `{shown}`."),
+                "",
+            );
+            return Out::plain(ERROR);
+        }
+        if ret == UNIT || ret == NEVER {
+            self.err(
+                span,
+                codes::MISMATCH,
+                "The function given to `List` must return a value.".to_string(),
+                "",
+            );
+            return Out::plain(ERROR);
+        }
+        let ty = self.sema.types.list(ret);
+        let call = CallInfo {
+            target: CallTarget::ListOf,
+            args: args
+                .iter()
+                .map(|a| CallArg {
+                    expr: a.value,
+                    inout: false,
+                })
+                .collect(),
+            ufcs: false,
+            type_args: vec![ret],
+            fails,
+        };
+        Out::new(ty, Res::Call(Box::new(call)))
+    }
+
+    /// `unwrap(<a>, ..., <f>)` and `unwrap(<a>, <f>, else: <v>)` (`[absent.unwrap]`).
+    pub(crate) fn unwrap_call(&mut self, args: &[Arg], span: Span) -> Out {
+        let else_arg = args.iter().position(|a| a.label.as_deref() == Some("else"));
+        let main: Vec<&Arg> = args
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| Some(*i) != else_arg)
+            .map(|(_, a)| a)
+            .collect();
+        let bad_shape = main.len() < 2
+            || main.len() > 4
+            || main.iter().any(|a| a.label.is_some())
+            || !self.is_lambda(main[main.len() - 1].value);
+        if bad_shape {
+            for a in args {
+                self.expr(a.value, None);
+            }
+            self.err(
+                span,
+                codes::ARITY,
+                "`unwrap` takes one to three optionals and then a lambda: `unwrap(<a>, <b>, (<x>, <y>) => <expr>)`."
+                    .to_string(),
+                "Add `else: <value>` for a plain result.",
+            );
+            return Out::plain(ERROR);
+        }
+        let (opts, lam) = main.split_at(main.len() - 1);
+        let mut inners = Vec::new();
+        for a in opts {
+            let t = self.expr(a.value, None);
+            match self.sema.types.optional_inner(t) {
+                Some(i) => inners.push(i),
+                None => {
+                    if t != ERROR && t != NEVER {
+                        let shown = self.show(t);
+                        let sp = self.span(a.value);
+                        self.err(
+                            sp,
+                            codes::NOT_OPTIONAL,
+                            format!("`unwrap` opens optionals, found `{shown}`."),
+                            "",
+                        );
+                    }
+                    inners.push(ERROR);
+                }
+            }
+        }
+        let r = self.sema.types.fresh_param("R");
+        let fexp = self.sema.types.func(inners.clone(), r, Fails::No);
+        let lt = self.lambda_arg(lam[0].value, fexp, true);
+        let TyKind::Func { ret, fails, .. } = self.kind(lt).clone() else {
+            return Out::plain(ERROR);
+        };
+        if inners.contains(&ERROR) || ret == ERROR {
+            if let Some(i) = else_arg {
+                self.expr(args[i].value, None);
+            }
+            return Out::plain(ERROR);
+        }
+        let ty = match else_arg {
+            Some(i) => {
+                self.expr_as(args[i].value, ret);
+                ret
+            }
+            None => match self.sema.types.optional(ret) {
+                Some(o) => o,
+                None => {
+                    let shown = self.show(ret);
+                    self.err(
+                        span,
+                        codes::NESTED_OPTIONAL,
+                        format!("This `unwrap` would give `{shown}?`, an optional of an optional."),
+                        "Give the function a plain result, or add `else: <value>`.",
+                    );
+                    ERROR
+                }
+            },
+        };
+        let call = CallInfo {
+            target: CallTarget::Unwrap,
+            args: args
+                .iter()
+                .map(|a| CallArg {
+                    expr: a.value,
+                    inout: false,
+                })
+                .collect(),
+            ufcs: false,
+            type_args: vec![ret],
+            fails,
+        };
+        Out::new(ty, Res::Call(Box::new(call)))
+    }
+}

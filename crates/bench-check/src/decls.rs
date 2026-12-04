@@ -1,0 +1,429 @@
+//! Declarations: resolving signatures and fields, refusing records that contain themselves,
+//! checking each body, and ordering the constants (`[lines.decl-order]`, `[settle.aliases]`,
+//! `[settle.constant-order]`, `[decide.defaults]`).
+
+use crate::checked::*;
+use crate::codes;
+use crate::cx::{Ctx, Cx};
+use crate::sema::{Sema, Slot, decl_of};
+use crate::source::Sources;
+use crate::ty::*;
+use crate::typeres::{resolve_alias, resolve_type};
+use bench_syntax::ast::*;
+use wb_base::OrderedMap;
+
+pub(crate) fn resolve_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
+    if !matches!(sema.slot(d), Some(Slot::Pending)) {
+        return;
+    }
+    let file = d.file;
+    let info = match decl_of(src, d) {
+        Decl::Fn(f) => {
+            let mut tps: Vec<(String, TyId)> = Vec::new();
+            for name in &f.type_params {
+                if tps.iter().any(|(n, _)| n == name) {
+                    sema.err(
+                        file,
+                        codes::DUPLICATE_DECL,
+                        f.head.span,
+                        format!("The type parameter `{name}` is declared twice."),
+                        "",
+                    );
+                    continue;
+                }
+                let t = sema.types.fresh_param(name);
+                tps.push((name.clone(), t));
+            }
+            let params: Vec<ParamSig> = f
+                .params
+                .iter()
+                .map(|p| ParamSig {
+                    name: p.name.clone(),
+                    ty: resolve_type(src, sema, file, &tps, p.param_type),
+                    inout: p.inout,
+                    default: p.default,
+                    has_default: p.default.is_some(),
+                })
+                .collect();
+            let ret = match f.ret {
+                Some(t) => {
+                    let r = resolve_type(src, sema, file, &tps, t);
+                    if matches!(sema.types.kind(r), TyKind::Func { .. }) {
+                        let span = src.files[file.0 as usize].parsed.ast[t].span;
+                        crate::typeres::func_stored(sema, file, span)
+                    } else {
+                        r
+                    }
+                }
+                None => UNIT,
+            };
+            let fails = match &f.fails {
+                None => Fails::No,
+                Some(None) => Fails::Message,
+                Some(Some(t)) => {
+                    let e = resolve_type(src, sema, file, &tps, *t);
+                    if !matches!(
+                        sema.types.kind(e),
+                        TyKind::Enum(_) | TyKind::Union(_) | TyKind::Record(_) | TyKind::Error
+                    ) {
+                        let shown = sema.types.show(e);
+                        let span = src.files[file.0 as usize].parsed.ast[*t].span;
+                        sema.err(
+                            file,
+                            codes::FAILURE_TYPE,
+                            span,
+                            format!("A function fails with an enum, union or record, found `{shown}`."),
+                            "Declare the failure type, or use a plain `fails` (a `String` message).",
+                        );
+                        Fails::Of(ERROR)
+                    } else {
+                        Fails::Of(e)
+                    }
+                }
+            };
+            DeclInfo::Fn(FnSig {
+                type_params: tps.iter().map(|(_, t)| *t).collect(),
+                params,
+                ret,
+                fails,
+            })
+        }
+        Decl::Record { head, fields } => {
+            sema.types.name_nominal(d, &head.name);
+            DeclInfo::Record {
+                fields: field_sigs(src, sema, file, fields),
+            }
+        }
+        Decl::Enum { head, members } => {
+            sema.types.name_nominal(d, &head.name);
+            let mut names: Vec<String> = Vec::new();
+            for m in members {
+                if names.contains(&m.name) {
+                    sema.err(
+                        file,
+                        codes::DUPLICATE_DECL,
+                        m.span,
+                        format!("The member `{}` is declared twice.", m.name),
+                        "",
+                    );
+                } else {
+                    names.push(m.name.clone());
+                }
+            }
+            DeclInfo::Enum { members: names }
+        }
+        Decl::Union { head, cases } => {
+            sema.types.name_nominal(d, &head.name);
+            let mut out: Vec<CaseSig> = Vec::new();
+            for c in cases {
+                if out.iter().any(|o| o.name == c.name) {
+                    sema.err(
+                        file,
+                        codes::DUPLICATE_DECL,
+                        c.span,
+                        format!("The case `{}` is declared twice.", c.name),
+                        "",
+                    );
+                    continue;
+                }
+                out.push(CaseSig {
+                    name: c.name.clone(),
+                    fields: field_sigs(src, sema, file, &c.fields),
+                });
+            }
+            DeclInfo::Union { cases: out }
+        }
+        Decl::Alias { .. } => {
+            resolve_alias(src, sema, d);
+            return;
+        }
+        Decl::Const { head, decl_type, .. } => {
+            let ty = match decl_type {
+                Some(t) => resolve_type(src, sema, file, &[], *t),
+                None => {
+                    sema.err(
+                        file,
+                        codes::NEEDS_TYPE,
+                        head.span,
+                        format!("The constant `{}` needs a type.", head.name),
+                        "Write `let NAME: <T> = <value>`.",
+                    );
+                    ERROR
+                }
+            };
+            DeclInfo::Const { ty }
+        }
+    };
+    sema.set_slot(d, Slot::Done(info));
+}
+
+fn field_sigs(src: &Sources, sema: &mut Sema, file: FileId, fields: &[Field]) -> Vec<FieldSig> {
+    let mut out: Vec<FieldSig> = Vec::new();
+    for f in fields {
+        if out.iter().any(|o| o.name == f.name) {
+            sema.err(
+                file,
+                codes::DUPLICATE_DECL,
+                f.span,
+                format!("The field `{}` is declared twice.", f.name),
+                "",
+            );
+            continue;
+        }
+        let mut ty = resolve_type(src, sema, file, &[], f.field_type);
+        if matches!(sema.types.kind(ty), TyKind::Func { .. }) {
+            let span = src.files[file.0 as usize].parsed.ast[f.field_type].span;
+            ty = crate::typeres::func_stored(sema, file, span);
+        }
+        out.push(FieldSig {
+            name: f.name.clone(),
+            ty,
+            default: f.default,
+        });
+    }
+    out
+}
+
+/// A record that contains itself by value (directly or through tuples and other records) can
+/// never be made. A cycle that passes through a list, map, set, optional or union is fine.
+pub(crate) fn check_record_cycles(src: &Sources, sema: &mut Sema) {
+    let mut records: Vec<DeclRef> = Vec::new();
+    for (fi, f) in src.files.iter().enumerate() {
+        for (di, d) in f.parsed.file.decls.iter().enumerate() {
+            if matches!(d, Decl::Record { .. }) {
+                records.push(DeclRef {
+                    file: FileId(fi as u32),
+                    index: di as u32,
+                });
+            }
+        }
+    }
+    for &r in &records {
+        let mut stack = vec![r];
+        let mut seen: Vec<DeclRef> = Vec::new();
+        let mut cyclic = false;
+        while let Some(cur) = stack.pop() {
+            let Some(DeclInfo::Record { fields }) = sema.info(cur).cloned() else {
+                continue;
+            };
+            for f in fields {
+                let mut direct = Vec::new();
+                direct_records(sema, f.ty, &mut direct);
+                for n in direct {
+                    if n == r {
+                        cyclic = true;
+                    } else if !seen.contains(&n) {
+                        seen.push(n);
+                        stack.push(n);
+                    }
+                }
+            }
+        }
+        if cyclic {
+            let head = decl_of(src, r).head();
+            sema.err(r.file, codes::TYPE_CYCLE, head.span, format!("The record `{}` contains itself, so it could never be made.", head.name), "Hold it in a list, a map or an optional (`[<R>]`, `<R>?`), or keep ids instead (`[values.share-by-id]`).");
+        }
+    }
+}
+
+fn direct_records(sema: &Sema, t: TyId, out: &mut Vec<DeclRef>) {
+    match sema.types.kind(t) {
+        TyKind::Record(d) => out.push(*d),
+        TyKind::Tuple(items) => {
+            for i in items.clone() {
+                direct_records(sema, i, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Checks the code of a declaration: a function's defaults and body, a record's field defaults,
+/// a constant's value.
+pub(crate) fn check_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
+    let fi = d.file.0 as usize;
+    if sema.files[fi].checked[d.index as usize] {
+        return;
+    }
+    sema.files[fi].checked[d.index as usize] = true;
+    match decl_of(src, d) {
+        Decl::Fn(f) => {
+            let Some(DeclInfo::Fn(sig)) = sema.info(d).cloned() else {
+                return;
+            };
+            for (p, ps) in f.params.iter().zip(&sig.params) {
+                if let Some(def) = p.default {
+                    with_cx(src, sema, d, Ctx::Const, |cx| {
+                        cx.tparams = names_of(f, &sig);
+                        cx.expr_as(def, ps.ty);
+                    });
+                }
+            }
+            with_cx(src, sema, d, Ctx::Fn, |cx| {
+                cx.tparams = names_of(f, &sig);
+                cx.fns[0].ret = Some(sig.ret);
+                cx.fns[0].fails = sig.fails;
+                for (p, ps) in f.params.iter().zip(&sig.params) {
+                    let kind = if p.inout {
+                        LocalKind::InoutParam
+                    } else {
+                        LocalKind::Param
+                    };
+                    cx.declare(&p.name, ps.ty, kind, p.inout, p.span);
+                }
+                cx.stmts_in_scope(f.body);
+            });
+        }
+        Decl::Record { fields, .. } => {
+            let Some(DeclInfo::Record { fields: sigs }) = sema.info(d).cloned() else {
+                return;
+            };
+            check_field_defaults(src, sema, d, fields, &sigs);
+        }
+        Decl::Union { cases, .. } => {
+            let Some(DeclInfo::Union { cases: sigs }) = sema.info(d).cloned() else {
+                return;
+            };
+            for c in cases {
+                if let Some(s) = sigs.iter().find(|s| s.name == c.name) {
+                    check_field_defaults(src, sema, d, &c.fields, &s.fields);
+                }
+            }
+        }
+        Decl::Const { value, .. } => {
+            let Some(DeclInfo::Const { ty }) = sema.info(d).cloned() else {
+                return;
+            };
+            with_cx(src, sema, d, Ctx::Const, |cx| {
+                cx.expr_as(*value, ty);
+            });
+        }
+        Decl::Enum { .. } | Decl::Alias { .. } => {}
+    }
+}
+
+fn names_of(f: &FnDecl, sig: &FnSig) -> Vec<(String, TyId)> {
+    f.type_params
+        .iter()
+        .cloned()
+        .zip(sig.type_params.iter().copied())
+        .collect()
+}
+
+fn check_field_defaults(src: &Sources, sema: &mut Sema, d: DeclRef, fields: &[Field], sigs: &[FieldSig]) {
+    for f in fields {
+        if let Some(def) = f.default
+            && let Some(sig) = sigs.iter().find(|s| s.name == f.name)
+        {
+            with_cx(src, sema, d, Ctx::Const, |cx| {
+                cx.expr_as(def, sig.ty);
+            });
+        }
+    }
+}
+
+/// Runs `f` in a context that continues the declaration's numbering of locals, then stores them.
+fn with_cx(src: &Sources, sema: &mut Sema, d: DeclRef, ctx: Ctx, f: impl FnOnce(&mut Cx)) {
+    let fi = d.file.0 as usize;
+    let existing = std::mem::take(&mut sema.files[fi].bodies[d.index as usize].locals);
+    let mut cx = Cx::new(src, sema, d, ctx);
+    cx.owners = vec![0; existing.len()];
+    cx.locals = existing;
+    f(&mut cx);
+    let locals = std::mem::take(&mut cx.locals);
+    sema.files[fi].bodies[d.index as usize].locals = locals;
+}
+
+/// Orders the constants so each comes after the ones it needs, through the functions it calls.
+/// A cycle is refused.
+pub(crate) fn const_order(src: &Sources, sema: &mut Sema) -> Vec<DeclRef> {
+    let mut consts: Vec<DeclRef> = Vec::new();
+    for (fi, f) in src.files.iter().enumerate() {
+        if FileId(fi as u32) == sema.core_file {
+            continue;
+        }
+        for (di, d) in f.parsed.file.decls.iter().enumerate() {
+            if matches!(d, Decl::Const { .. }) {
+                consts.push(DeclRef {
+                    file: FileId(fi as u32),
+                    index: di as u32,
+                });
+            }
+        }
+    }
+    let mut needs: OrderedMap<DeclRef, Vec<DeclRef>> = OrderedMap::new();
+    for &c in &consts {
+        let mut found: Vec<DeclRef> = Vec::new();
+        let mut visited: Vec<DeclRef> = vec![c];
+        let mut stack: Vec<DeclRef> = sema.deps.get(&c).cloned().unwrap_or_default();
+        while let Some(x) = stack.pop() {
+            if sema.is_core(x) {
+                continue;
+            }
+            if matches!(decl_of(src, x), Decl::Const { .. }) {
+                if !found.contains(&x) {
+                    found.push(x);
+                }
+                continue;
+            }
+            if visited.contains(&x) {
+                continue;
+            }
+            visited.push(x);
+            stack.extend(sema.deps.get(&x).cloned().unwrap_or_default());
+        }
+        needs.insert(c, found);
+    }
+    let mut order: Vec<DeclRef> = Vec::new();
+    let mut state: OrderedMap<DeclRef, u8> = OrderedMap::new();
+    let mut cyclic = false;
+    for &c in &consts {
+        if state.get(&c).is_some() {
+            continue;
+        }
+        // An explicit stack: a chain of thousands of constants must not recurse that deep.
+        let mut stack: Vec<(DeclRef, usize)> = vec![(c, 0)];
+        state.insert(c, 1);
+        while let Some(&(n, i)) = stack.last() {
+            let next = needs.get(&n).and_then(|v| v.get(i)).copied();
+            match next {
+                Some(m) => {
+                    if let Some(top) = stack.last_mut() {
+                        top.1 += 1;
+                    }
+                    match state.get(&m).copied() {
+                        None => {
+                            state.insert(m, 1);
+                            stack.push((m, 0));
+                        }
+                        Some(1) => {
+                            cyclic = true;
+                            let head = decl_of(src, m).head();
+                            sema.err(
+                                m.file,
+                                codes::CONST_RULE,
+                                head.span,
+                                format!(
+                                    "The constant `{}` depends on itself, so it could never be computed.",
+                                    head.name
+                                ),
+                                "Constants are computed once in dependency order; break the cycle.",
+                            );
+                            state.insert(m, 2);
+                        }
+                        _ => {}
+                    }
+                }
+                None => {
+                    state.insert(n, 2);
+                    order.push(n);
+                    stack.pop();
+                }
+            }
+        }
+    }
+    if cyclic {
+        return Vec::new();
+    }
+    order
+}

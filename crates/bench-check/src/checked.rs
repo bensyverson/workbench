@@ -1,0 +1,398 @@
+//! The checked tree: what the checker hands the interpreter and the flow pass.
+//!
+//! The syntax tree is not copied. Each file keeps its `Parsed` and the checker fills side
+//! tables beside it, keyed by the syntax tree's own ids (`ExprId`, `PatternId`, `StmtId`): one
+//! `ExprInfo { ty, res }` per expression, one `PatInfo` per pattern, one `StmtInfo` per
+//! statement that binds names. A reader walks the syntax tree and looks each node up; nothing
+//! is re-derived. Ids are per file (each file has its own arena), so a cross-file reference is a
+//! [`DeclRef`], never an `ExprId`.
+
+use crate::ty::{Fails, TyId, Types};
+use bench_syntax::{Parsed, ast::*};
+use wb_base::{Diagnostic, Span};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FileId(pub u32);
+
+/// A top-level declaration: the file and its position in `parsed.file.decls`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct DeclRef {
+    pub file: FileId,
+    pub index: u32,
+}
+
+/// A local variable, numbered within the declaration whose body holds it (see [`BodyInfo`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct LocalId(pub u32);
+
+// ---- declarations ----
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParamSig {
+    pub name: String,
+    pub ty: TyId,
+    pub inout: bool,
+    /// The default's expression, in the declaring file; `None` for a core function, where
+    /// `has_default` alone says the parameter may be left off.
+    pub default: Option<ExprId>,
+    pub has_default: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FnSig {
+    /// One fresh `Param` type per type parameter, in the order written.
+    pub type_params: Vec<TyId>,
+    pub params: Vec<ParamSig>,
+    /// `Unit` for a function that returns nothing.
+    pub ret: TyId,
+    pub fails: Fails,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FieldSig {
+    pub name: String,
+    pub ty: TyId,
+    pub default: Option<ExprId>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CaseSig {
+    pub name: String,
+    pub fields: Vec<FieldSig>,
+}
+
+/// What a declaration means once its types are resolved. Parallel to `parsed.file.decls`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DeclInfo {
+    /// The declaration was refused (a duplicate, a bad type); uses of it are silent.
+    Invalid,
+    Fn(FnSig),
+    Record {
+        fields: Vec<FieldSig>,
+    },
+    Enum {
+        members: Vec<String>,
+    },
+    Union {
+        cases: Vec<CaseSig>,
+    },
+    /// An alias names the same type: its `ty` is the type it stands for.
+    Alias {
+        ty: TyId,
+    },
+    Const {
+        ty: TyId,
+    },
+}
+
+// ---- locals ----
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LocalKind {
+    Param,
+    InoutParam,
+    Let,
+    Var,
+    /// A `for` loop's name: a `let`.
+    ForName,
+    LambdaParam,
+    /// A name a `match` pattern binds.
+    PatternBinder,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LocalInfo {
+    pub name: String,
+    pub ty: TyId,
+    pub kind: LocalKind,
+    /// Whether the name may be assigned (`var`, an `inout` parameter).
+    pub mutable: bool,
+    /// A `let` declared with no value (`let x: T`): it is assigned later, and the flow pass
+    /// checks it is assigned exactly once on every path (`[settle.definite]`).
+    pub late_init: bool,
+    pub span: Span,
+}
+
+/// The locals of one declaration: its parameters, `let`s and `var`s, loop names, lambda
+/// parameters and pattern binders, numbered in the order they are declared. Lambdas share the
+/// body of the declaration that holds them; a parameter default or a constant's value has a
+/// body of its own inside the same declaration's.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BodyInfo {
+    pub locals: Vec<LocalInfo>,
+}
+
+// ---- expressions ----
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Prop {
+    Count,
+    First,
+    Last,
+    Keys,
+    Values,
+    Items,
+    Chars,
+    Units,
+    Utf8,
+    Code,
+    IsSpace,
+    IsDigit,
+    IsNan,
+    IsFinite,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IndexKind {
+    List,
+    Bytes,
+    Map,
+    Vec,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MakeKind {
+    Record(DeclRef),
+    Case(DeclRef, u32),
+}
+
+/// A record or union case made with labels. `fields` pairs a field's index with the expression
+/// given, in the order written; the fields left out take their default (or `none`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Make {
+    pub kind: MakeKind,
+    pub fields: Vec<(u32, ExprId)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StringFrom {
+    Chars,
+    Utf8,
+    Units,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum CallTarget {
+    Fn(DeclRef),
+    /// A function of the core file; overloads are separate declarations of one name.
+    Core(DeclRef),
+    /// The callee evaluates to a function value (a parameter, a local, a lambda).
+    Value,
+    /// `<r>.with(<field>: <v>, ...)` on a record or vector; `args[0]` is the receiver.
+    With(Vec<(u32, ExprId)>),
+    /// `int(x)`, `u8(x)`, `f64(x)`, `f32(x)`: the type converted to.
+    Convert(TyId),
+    /// `Char(<n>)`, giving `Char?`.
+    CharOf,
+    StringFrom(StringFrom),
+    BytesOf,
+    SetOf,
+    /// `List(<n>, <f>)`.
+    ListOf,
+    /// `vec2(...)`, `vec3(...)`, `vec4(...)`: the size.
+    Vector(u8),
+    /// `unwrap(<a>, ..., <f>)` with an optional `else:`.
+    Unwrap,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CallArg {
+    pub expr: ExprId,
+    pub inout: bool,
+}
+
+/// A resolved call. `args` is positional, in the order of the parameters: for a call on a value
+/// (`<a>.<f>(<b>)`) the receiver is `args[0]`. A parameter past the end takes its default.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CallInfo {
+    pub target: CallTarget,
+    pub args: Vec<CallArg>,
+    pub ufcs: bool,
+    /// The types the callee's type parameters were inferred as, in the order written.
+    pub type_args: Vec<TyId>,
+    /// What a failure of this call carries; `Fails::No` when it cannot fail. The flow pass
+    /// decides whether the call is marked.
+    pub fails: Fails,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LambdaInfo {
+    pub params: Vec<LocalId>,
+    pub ret: TyId,
+    pub fails: Fails,
+    /// The locals of the enclosing bodies it reads, in order of first use (copied at creation).
+    pub captures: Vec<LocalId>,
+}
+
+/// What kind of subject a `match` has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MatchKind {
+    Union,
+    Enum,
+    Int,
+    Char,
+    String,
+    /// A failing call: arms are `.ok` and `.failed`.
+    Failing,
+}
+
+/// What a name or a member resolved to.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Res {
+    /// Nothing to resolve: a literal, an operator, a tuple, a list ...
+    None,
+    Local(LocalId),
+    Const(DeclRef),
+    /// A top-level function used by name as a value.
+    Func(DeclRef),
+    /// A core function used by name as a value; the overload is fixed by the place. The core
+    /// is the last file (`Checked::core_file`); its constants (`pi`, `inf`, `nan`) are `Const`.
+    CoreFn(DeclRef),
+    /// A file or package qualifier (`<pkg>` in `<pkg>.<name>`): not a value, its `ty` is `Error`.
+    Qualifier(FileId),
+    /// A type name or constructor that is called; `ty` is the type it makes.
+    Ctor,
+    /// The callee of a call on a value or of a qualified call; `ty` is the function's type.
+    Callee,
+    /// A record's field, by its index.
+    Field(u32),
+    TupleItem(u32),
+    Property(Prop),
+    /// `.x .y .z .w` as 0 to 3.
+    VecComponent(u8),
+    EnumMember {
+        decl: DeclRef,
+        index: u32,
+    },
+    Make(Make),
+    Call(Box<CallInfo>),
+    Lambda(Box<LambdaInfo>),
+    Index(IndexKind),
+    Match(MatchKind),
+}
+
+/// The type of one expression and what it resolved to. `ty` is the type the expression has
+/// where it stands: after a literal took its place's type, and `T?` for a local declared `T?`
+/// even where it is used as a `T` (those uses are in [`CheckedFile::narrow_uses`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExprInfo {
+    pub ty: TyId,
+    pub res: Res,
+    /// This link of a `?.` chain gives `none` when the part before it did; `ty` is optional.
+    pub short: bool,
+}
+
+// ---- patterns and statements ----
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PatInfo {
+    Wildcard,
+    Case {
+        decl: DeclRef,
+        index: u32,
+        /// Each field bound: the field's index and the local it binds.
+        binders: Vec<(u32, LocalId)>,
+    },
+    EnumMember {
+        decl: DeclRef,
+        index: u32,
+    },
+    /// An `Int`, `Char` or `String` literal.
+    Literal,
+    /// `.ok` or `.failed` on a failing call, with its binder if there is one.
+    Ok(Option<LocalId>),
+    Failed(Option<LocalId>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForSource {
+    Range,
+    List,
+    Bytes,
+    Map,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum StmtInfo {
+    /// A `let` or `var`: the locals its pattern declares, in order.
+    Let(Vec<LocalId>),
+    For {
+        locals: Vec<LocalId>,
+        source: ForSource,
+    },
+    Match(MatchKind),
+}
+
+// ---- the whole result ----
+
+/// One checked file.
+pub struct CheckedFile {
+    /// The path the caller named it by (a package: its name).
+    pub path: String,
+    pub parsed: Parsed,
+    /// Parallel to `parsed.file.decls`.
+    pub decls: Vec<DeclInfo>,
+    /// Parallel to `decls`: the locals of each function, constant and default.
+    pub bodies: Vec<BodyInfo>,
+    /// Indexed by `ExprId::index()`; `None` for a node the checker never reached (a node a
+    /// failed parse abandoned, or code inside a refused declaration).
+    pub exprs: Vec<Option<ExprInfo>>,
+    pub patterns: Vec<Option<PatInfo>>,
+    pub stmts: Vec<Option<StmtInfo>>,
+    /// Expressions typed `T?` that are used as a `T`: a name, a field path or a map read the
+    /// flow pass must prove narrowed at that point (`[absent.narrowing]`).
+    pub narrow_uses: Vec<ExprId>,
+}
+
+impl CheckedFile {
+    pub fn expr(&self, id: ExprId) -> Option<&ExprInfo> {
+        self.exprs.get(id.index()).and_then(|e| e.as_ref())
+    }
+    pub fn ty(&self, id: ExprId) -> Option<TyId> {
+        self.expr(id).map(|e| e.ty)
+    }
+    pub fn pattern(&self, id: PatternId) -> Option<&PatInfo> {
+        self.patterns.get(id.index()).and_then(|p| p.as_ref())
+    }
+    pub fn stmt(&self, id: StmtId) -> Option<&StmtInfo> {
+        self.stmts.get(id.index()).and_then(|s| s.as_ref())
+    }
+}
+
+/// A finding and the file it is in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileDiagnostic {
+    pub file: FileId,
+    pub diagnostic: Diagnostic,
+}
+
+/// The result of checking a program.
+pub struct Checked {
+    /// Index is the `FileId`; file 0 is the entry file.
+    pub files: Vec<CheckedFile>,
+    pub types: Types,
+    /// The file of the core library: the last one, holding the built-in signatures.
+    pub core_file: FileId,
+    /// Constants of every file in an order that computes each after the constants it needs
+    /// (through the functions it calls); empty when there is a cycle.
+    pub const_order: Vec<DeclRef>,
+    /// Sorted by file, then start offset. Includes the parser's findings for each file.
+    pub diagnostics: Vec<FileDiagnostic>,
+}
+
+impl Checked {
+    /// No diagnostics: the program may be run.
+    pub fn ok(&self) -> bool {
+        self.diagnostics.is_empty()
+    }
+    pub fn file(&self, id: FileId) -> &CheckedFile {
+        &self.files[id.0 as usize]
+    }
+    pub fn decl(&self, d: DeclRef) -> Option<&DeclInfo> {
+        self.files.get(d.file.0 as usize)?.decls.get(d.index as usize)
+    }
+    /// The codes of every diagnostic, in order.
+    pub fn codes(&self) -> Vec<&str> {
+        self.diagnostics.iter().map(|d| d.diagnostic.code.as_str()).collect()
+    }
+}

@@ -1,0 +1,365 @@
+//! The checking context of one declaration's code: local scopes, the enclosing function's
+//! return and failure types, and the helpers every expression rule uses.
+
+use crate::checked::*;
+use crate::codes;
+use crate::sema::Sema;
+use crate::source::Sources;
+use crate::ty::*;
+use bench_syntax::ast::*;
+use wb_base::Span;
+
+/// What the code being checked is part of: a function body, or a constant's value or a default
+/// (which may not fail).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Ctx {
+    Fn,
+    Const,
+}
+
+/// The function or lambda whose body is being checked.
+pub(crate) struct FnCtx {
+    /// The declared or expected return type; `None` while a lambda's is still unknown.
+    pub ret: Option<TyId>,
+    pub fails: Fails,
+    /// A lambda passed to a core function that passes failures through: its failure type is
+    /// whatever its body's `fail` and `try` say.
+    pub infer_fails: bool,
+    pub captures: Vec<LocalId>,
+    pub loop_depth: u32,
+}
+
+struct Frame {
+    names: Vec<(String, LocalId)>,
+}
+
+pub(crate) struct Cx<'a> {
+    pub src: &'a Sources,
+    pub sema: &'a mut Sema,
+    pub file: FileId,
+    pub decl: DeclRef,
+    pub ctx: Ctx,
+    pub tparams: Vec<(String, TyId)>,
+    pub locals: Vec<LocalInfo>,
+    /// For each local, the index into `fns` of the function that declares it.
+    pub(crate) owners: Vec<usize>,
+    frames: Vec<Frame>,
+    pub fns: Vec<FnCtx>,
+    /// How many expressions and statements are being checked inside one another.
+    pub nest: u32,
+}
+
+/// The checker's own limit on nesting, the parser's depth cap: the checker recurses on the
+/// tree, so a deeper one is refused, never run on a small stack.
+pub(crate) const MAX_NEST: u32 = 150;
+
+impl<'a> Cx<'a> {
+    pub fn new(src: &'a Sources, sema: &'a mut Sema, decl: DeclRef, ctx: Ctx) -> Cx<'a> {
+        Cx {
+            src,
+            sema,
+            file: decl.file,
+            decl,
+            ctx,
+            tparams: Vec::new(),
+            locals: Vec::new(),
+            owners: Vec::new(),
+            frames: vec![Frame { names: Vec::new() }],
+            fns: vec![FnCtx {
+                ret: None,
+                fails: Fails::No,
+                infer_fails: false,
+                captures: Vec::new(),
+                loop_depth: 0,
+            }],
+            nest: 0,
+        }
+    }
+
+    pub fn ast(&self) -> &'a Ast {
+        &self.src.files[self.file.0 as usize].parsed.ast
+    }
+
+    pub fn err(&mut self, span: Span, code: &str, message: String, tip: &str) {
+        self.sema.err(self.file, code, span, message, tip);
+    }
+
+    pub fn err_edits(&mut self, span: Span, code: &str, message: String, tip: &str, edits: Vec<wb_base::Edit>) {
+        self.sema.err_edits(self.file, code, span, message, tip, edits);
+    }
+
+    pub fn show(&self, t: TyId) -> String {
+        self.sema.types.show(t)
+    }
+
+    pub fn span(&self, e: ExprId) -> Span {
+        self.ast()[e].span
+    }
+
+    /// Records an expression's type and resolution; gives the type back.
+    pub fn record(&mut self, e: ExprId, ty: TyId, res: Res) -> TyId {
+        self.sema.set_expr(self.file, e, ExprInfo { ty, res, short: false });
+        ty
+    }
+
+    pub fn info(&self, e: ExprId) -> Option<&ExprInfo> {
+        self.sema.files[self.file.0 as usize].exprs.get(e.index())?.as_ref()
+    }
+
+    pub fn cur_fn(&mut self) -> &mut FnCtx {
+        let n = self.fns.len() - 1;
+        &mut self.fns[n]
+    }
+
+    // ---- locals ----
+
+    pub fn push_frame(&mut self) {
+        self.frames.push(Frame { names: Vec::new() });
+    }
+
+    pub fn pop_frame(&mut self) -> Vec<(String, LocalId)> {
+        self.frames.pop().map(|f| f.names).unwrap_or_default()
+    }
+
+    pub fn push_frame_with(&mut self, names: Vec<(String, LocalId)>) {
+        self.frames.push(Frame { names });
+    }
+
+    pub fn declare(&mut self, name: &str, ty: TyId, kind: LocalKind, mutable: bool, span: Span) -> LocalId {
+        let id = LocalId(self.locals.len() as u32);
+        self.locals.push(LocalInfo {
+            name: name.to_string(),
+            ty,
+            kind,
+            mutable,
+            late_init: false,
+            span,
+        });
+        self.owners.push(self.fns.len() - 1);
+        if name != "_" {
+            let dup = self
+                .frames
+                .last()
+                .is_some_and(|f| f.names.iter().any(|(n, _)| n == name));
+            if dup {
+                self.err(
+                    span,
+                    codes::DUPLICATE_LOCAL,
+                    format!("`{name}` is already declared in this scope."),
+                    "Pick another name; an inner block may reuse a name, but one scope may not.",
+                );
+            } else if let Some(f) = self.frames.last_mut() {
+                f.names.push((name.to_string(), id));
+            }
+        }
+        id
+    }
+
+    pub fn find_local(&self, name: &str) -> Option<LocalId> {
+        for f in self.frames.iter().rev() {
+            if let Some((_, id)) = f.names.iter().rev().find(|(n, _)| n == name) {
+                return Some(*id);
+            }
+        }
+        None
+    }
+
+    /// Notes that code in the current function reads `id`; a local of an enclosing function
+    /// becomes a capture of every lambda between.
+    pub fn use_local(&mut self, id: LocalId) {
+        let owner = self.owners.get(id.0 as usize).copied().unwrap_or(0);
+        for i in (owner + 1)..self.fns.len() {
+            if !self.fns[i].captures.contains(&id) {
+                self.fns[i].captures.push(id);
+            }
+        }
+    }
+
+    pub fn local_is_captured(&self, id: LocalId) -> bool {
+        self.owners.get(id.0 as usize).copied().unwrap_or(0) + 1 < self.fns.len()
+    }
+
+    // ---- type helpers ----
+
+    pub fn kind(&self, t: TyId) -> &TyKind {
+        self.sema.types.kind(t)
+    }
+
+    pub fn resolve_type(&mut self, t: TypeId) -> TyId {
+        let tp = self.tparams.clone();
+        crate::typeres::resolve_type(self.src, self.sema, self.file, &tp, t)
+    }
+
+    /// `to` accepts a value of type `from`: the same type, a `T` for a `T?`, a list that is no
+    /// longer than its place's max, a function that fails no more than its place's type does.
+    pub fn assignable(&self, from: TyId, to: TyId) -> bool {
+        let ty = &self.sema.types;
+        if from == to || from == ERROR || to == ERROR || from == NEVER {
+            return true;
+        }
+        match (ty.kind(from), ty.kind(to)) {
+            (_, TyKind::Optional(inner)) => {
+                !matches!(ty.kind(from), TyKind::Optional(_)) && self.assignable(from, *inner)
+            }
+            (TyKind::List { elem: e1, max: m1 }, TyKind::List { elem: e2, max: m2 }) => {
+                e1 == e2
+                    && match (m1, m2) {
+                        (_, None) => true,
+                        (Some(a), Some(b)) => a <= b,
+                        (None, Some(_)) => false,
+                    }
+            }
+            (
+                TyKind::Func {
+                    params: p1,
+                    ret: r1,
+                    fails: f1,
+                },
+                TyKind::Func {
+                    params: p2,
+                    ret: r2,
+                    fails: f2,
+                },
+            ) => p1 == p2 && r1 == r2 && (*f1 == Fails::No || f1 == f2),
+            _ => false,
+        }
+    }
+
+    pub fn mismatch(&mut self, span: Span, expected: TyId, found: TyId) {
+        let (e, f) = (self.show(expected), self.show(found));
+        let tip = self.mismatch_tip(expected, found);
+        self.err(span, codes::MISMATCH, format!("Expected `{e}`, found `{f}`."), &tip);
+    }
+
+    fn mismatch_tip(&self, expected: TyId, found: TyId) -> String {
+        let ty = &self.sema.types;
+        if ty.is_numeric(expected) && ty.is_numeric(found) {
+            return format!(
+                "Numbers never convert by themselves; write `{}(<value>)`.",
+                ty.show(expected)
+            );
+        }
+        if ty.optional_inner(found) == Some(expected) {
+            return "The value may be `none`: test it first (`if <x> != none { ... }`), or give a fallback with `??`."
+                .into();
+        }
+        if matches!(ty.kind(expected), TyKind::List { max: Some(_), .. }) {
+            return "A list without a `max` (or with a larger one) never fits a place with a smaller `max`.".into();
+        }
+        String::new()
+    }
+
+    /// Checks a value of type `from` (the expression `e`) against what its place wants. A
+    /// narrowable `T?` used as a `T` is accepted and noted for the flow pass. Reports
+    /// a mismatch and gives `false` otherwise.
+    pub fn coerce(&mut self, e: ExprId, from: TyId, to: TyId) -> bool {
+        if self.assignable(from, to) {
+            return true;
+        }
+        if let Some(inner) = self.sema.types.optional_inner(from)
+            && self.assignable(inner, to)
+            && self.narrowable(e)
+        {
+            self.note_narrow(e);
+            return true;
+        }
+        let span = self.span(e);
+        self.mismatch(span, to, from);
+        false
+    }
+
+    pub fn note_narrow(&mut self, e: ExprId) {
+        let v = &mut self.sema.files[self.file.0 as usize].narrow_uses;
+        if !v.contains(&e) {
+            v.push(e);
+        }
+    }
+
+    /// Uses `e` (of type `ty`) as a plain value: a narrowable `T?` opens to `T` and is noted for
+    /// the flow pass; any other type stays as it is.
+    pub fn open(&mut self, e: ExprId, ty: TyId) -> TyId {
+        if let Some(inner) = self.sema.types.optional_inner(ty)
+            && self.narrowable(e)
+        {
+            self.note_narrow(e);
+            return inner;
+        }
+        ty
+    }
+
+    /// A name, a field path or a map read of names, paths and constants: what a test can open
+    /// (`[absent.narrowing-places]`).
+    pub fn narrowable(&self, e: ExprId) -> bool {
+        match &self.ast()[e].kind {
+            ExprKind::Ident(_) => matches!(self.info(e).map(|i| &i.res), Some(Res::Local(_)) | Some(Res::Const(_))),
+            ExprKind::Paren(i) => self.narrowable(*i),
+            ExprKind::Member {
+                object,
+                optional: false,
+                ..
+            } => {
+                matches!(self.info(e).map(|i| &i.res), Some(Res::Field(_) | Res::TupleItem(_)))
+                    && self.narrowable(*object)
+            }
+            ExprKind::Index {
+                object,
+                index,
+                default: None,
+            } => self.narrowable(*object) && self.narrow_key(*index),
+            _ => false,
+        }
+    }
+
+    fn narrow_key(&self, e: ExprId) -> bool {
+        matches!(
+            self.ast()[e].kind,
+            ExprKind::Int { .. } | ExprKind::String(_) | ExprKind::Char(_) | ExprKind::Bool(_)
+        ) || self.narrowable(e)
+    }
+
+    /// `e` has type `bool`.
+    pub fn expect_bool(&mut self, e: ExprId) {
+        let t = self.expr(e, Some(BOOL));
+        let t = self.open(e, t);
+        if t != BOOL && t != ERROR && t != NEVER {
+            let span = self.span(e);
+            let shown = self.show(t);
+            self.err(
+                span,
+                codes::NOT_BOOL,
+                format!("A condition must be `bool`, found `{shown}`."),
+                "Compare explicitly: `<x> != none`, `<n> > 0`.",
+            );
+        }
+    }
+
+    /// The expression is a numeric literal, possibly negated, parenthesized or combined with
+    /// other literals: it takes the type its place gives it.
+    pub fn is_literal_tree(&self, e: ExprId) -> bool {
+        match &self.ast()[e].kind {
+            ExprKind::Int { .. } | ExprKind::Float { .. } => true,
+            ExprKind::Paren(i) => self.is_literal_tree(*i),
+            ExprKind::Unary {
+                op: UnaryOp::Neg,
+                operand,
+            } => self.is_literal_tree(*operand),
+            ExprKind::Binary { op, left, right } => {
+                (op.is_arithmetic() || *op == BinaryOp::Pow)
+                    && self.is_literal_tree(*left)
+                    && self.is_literal_tree(*right)
+            }
+            _ => false,
+        }
+    }
+
+    /// An expression whose type only its place can give: `none`, `[]`, `[:]`-like empties.
+    pub fn is_waiting(&self, e: ExprId) -> bool {
+        match &self.ast()[e].kind {
+            ExprKind::None => true,
+            ExprKind::List(items) => items.is_empty(),
+            ExprKind::Map(items) => items.is_empty(),
+            ExprKind::Paren(i) => self.is_waiting(*i),
+            _ => self.is_literal_tree(e),
+        }
+    }
+}

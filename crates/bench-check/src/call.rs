@@ -1,0 +1,597 @@
+//! Calls: which function a call means (`[call.ufcs]`, `[call.no-overloading]`,
+//! `[call.local-shadows]`, `[decide.core-builtins]`, `[lines.core-prelude]`, `[lines.clash]`).
+
+use crate::checked::*;
+use crate::codes;
+use crate::cx::Cx;
+use crate::expr::Out;
+use crate::infer::Subst;
+use crate::member::Named;
+use crate::scope::{Lookup, exported};
+use crate::sema::{decl_name, decl_of};
+use crate::sigcall::{ArgIn, SigOpts, SigResult};
+use crate::ty::*;
+use bench_syntax::ast::*;
+use wb_base::Span;
+
+/// Names that read as properties: calling one with parentheses is refused.
+const PROPERTY_NAMES: &[&str] = &[
+    "count", "first", "last", "keys", "values", "items", "chars", "units", "utf8", "code", "isSpace", "isDigit",
+    "isNan", "isFinite",
+];
+
+pub(crate) struct Receiver {
+    pub(crate) expr: ExprId,
+    /// The type the receiver is used as (opened from a narrowable optional when needed).
+    pub(crate) ty: TyId,
+    pub(crate) short: bool,
+}
+
+impl Cx<'_> {
+    pub(crate) fn call(&mut self, _e: ExprId, callee: ExprId, args: &[Arg], span: Span, exp: Option<TyId>) -> Out {
+        let ast = self.ast();
+        match &ast[callee].kind {
+            ExprKind::Ident(name) => self.call_named(callee, name, args, span, exp),
+            ExprKind::Member { object, name, optional } => {
+                self.call_member(callee, *object, name, *optional, args, span, exp)
+            }
+            _ => {
+                let t = self.expr(callee, None);
+                let t = self.open(callee, t);
+                self.call_function_value(t, args, span)
+            }
+        }
+    }
+
+    pub(crate) fn loose_args(&mut self, args: &[Arg]) {
+        for a in args {
+            self.expr(a.value, None);
+        }
+    }
+
+    pub(crate) fn arg_ins(args: &[Arg]) -> Vec<ArgIn> {
+        args.iter()
+            .map(|a| ArgIn {
+                expr: a.value,
+                span: a.span,
+                inout: a.inout,
+                label: a.label.clone(),
+            })
+            .collect()
+    }
+
+    fn call_named(&mut self, callee: ExprId, name: &str, args: &[Arg], span: Span, exp: Option<TyId>) -> Out {
+        let cspan = self.span(callee);
+        if let Some(id) = self.find_local(name) {
+            self.use_local(id);
+            let t = self.locals[id.0 as usize].ty;
+            self.record(callee, t, Res::Local(id));
+            return self.call_function_value(t, args, span);
+        }
+        match self.src.scopes[self.file.0 as usize].lookup(name) {
+            Lookup::One(d) => return self.call_decl(callee, d, name, args, span, cspan),
+            Lookup::Clash => {
+                self.loose_args(args);
+                self.err(
+                    cspan,
+                    codes::CLASH,
+                    format!("`{name}` comes from more than one source."),
+                    "Write `<package>.<name>(...)`, or rename one with `as` in its `use`.",
+                );
+                return Out::plain(ERROR);
+            }
+            Lookup::None => {}
+        }
+        if let Some(target) = numeric_type(name) {
+            self.record(callee, target, Res::Ctor);
+            return self.convert_call(target, args, span);
+        }
+        if let Some(out) = self.builtin_ctor(name, args, span, exp) {
+            self.record(callee, out.ty, Res::Ctor);
+            return out;
+        }
+        match name {
+            "List" => {
+                let out = self.list_ctor(args, span, exp);
+                self.record(callee, out.ty, Res::Ctor);
+                return out;
+            }
+            "unwrap" => {
+                let out = self.unwrap_call(args, span);
+                self.record(callee, out.ty, Res::Ctor);
+                return out;
+            }
+            _ => {}
+        }
+        if let Some(cands) = self.sema.core.fns.get(name).cloned() {
+            return self.call_core(callee, &cands, name, None, args, span);
+        }
+        self.loose_args(args);
+        let tip = self.unknown_name_tip(name);
+        self.err(
+            cspan,
+            codes::UNKNOWN_NAME,
+            format!("`{name}` is not defined here."),
+            &tip,
+        );
+        Out::plain(ERROR)
+    }
+
+    /// A call of a declaration named by `name` or `<qualifier>.<name>`.
+    fn call_decl(&mut self, callee: ExprId, d: DeclRef, name: &str, args: &[Arg], span: Span, cspan: Span) -> Out {
+        match decl_of(self.src, d) {
+            Decl::Fn(_) => self.call_user_fn(callee, d, None, args, span),
+            Decl::Record { .. } | Decl::Alias { .. } | Decl::Union { .. } | Decl::Enum { .. } => {
+                let t = crate::typeres::decl_type(self.src, self.sema, d, self.file, name, cspan);
+                self.record(callee, t, Res::Ctor);
+                match self.kind(t).clone() {
+                    TyKind::Record(_) => self.record_call(t, args, span),
+                    TyKind::Error => {
+                        self.loose_args(args);
+                        Out::plain(ERROR)
+                    }
+                    _ => {
+                        self.loose_args(args);
+                        self.err(cspan, codes::NO_FUNCTION, format!("`{name}` is not a function or a record."), "Make a union value with its case: `<Union>.<case>(...)`, an enum member with `<Enum>.<member>`.");
+                        Out::plain(ERROR)
+                    }
+                }
+            }
+            Decl::Const { .. } => {
+                let t = self.const_ty(d);
+                self.record(callee, t, Res::Const(d));
+                self.call_function_value(t, args, span)
+            }
+        }
+    }
+
+    fn call_user_fn(&mut self, callee: ExprId, d: DeclRef, recv: Option<Receiver>, args: &[Arg], span: Span) -> Out {
+        let Some(DeclInfo::Fn(sig)) = self.sema.info(d).cloned() else {
+            if let Some(r) = &recv {
+                let _ = r;
+            }
+            self.loose_args(args);
+            return Out::plain(ERROR);
+        };
+        self.sema.note_dep(self.decl, d);
+        let name = decl_name(self.src, d).to_string();
+        let fty = self.fn_type(&sig);
+        self.record(callee, fty, if recv.is_some() { Res::Callee } else { Res::Func(d) });
+        let mut ins = Vec::new();
+        if let Some(r) = &recv {
+            ins.push(ArgIn {
+                expr: r.expr,
+                span: self.span(r.expr),
+                inout: false,
+                label: None,
+            });
+        }
+        ins.extend(Self::arg_ins(args));
+        let opts = SigOpts {
+            name: &name,
+            passthrough: false,
+            variadic: false,
+            receiver: recv.as_ref().map(|r| r.ty),
+            pre: Vec::new(),
+        };
+        let r = self.check_sig_call(&sig, &ins, &opts, span);
+        self.finish_call(CallTarget::Fn(d), r, recv.as_ref(), span)
+    }
+
+    pub(crate) fn fn_type(&mut self, sig: &FnSig) -> TyId {
+        let ps: Vec<TyId> = sig.params.iter().map(|p| p.ty).collect();
+        self.sema.types.func(ps, sig.ret, sig.fails)
+    }
+
+    pub(crate) fn finish_call(&mut self, target: CallTarget, r: SigResult, recv: Option<&Receiver>, span: Span) -> Out {
+        let info = CallInfo {
+            target,
+            args: r.args,
+            ufcs: recv.is_some(),
+            type_args: r.type_args,
+            fails: r.fails,
+        };
+        let out = Out::new(r.ret, Res::Call(Box::new(info)));
+        match recv {
+            Some(Receiver { short: true, .. }) => {
+                let Out { ty, res, .. } = out;
+                self.wrap_chain(ty, res, true, span)
+            }
+            _ => out,
+        }
+    }
+
+    /// A call whose callee is a value of a function type.
+    fn call_function_value(&mut self, ft: TyId, args: &[Arg], span: Span) -> Out {
+        let TyKind::Func { params, ret, fails } = self.kind(ft).clone() else {
+            self.loose_args(args);
+            if ft != ERROR && ft != NEVER {
+                let shown = self.show(ft);
+                self.err(
+                    span,
+                    codes::NO_FUNCTION,
+                    format!("A value of type `{shown}` cannot be called."),
+                    "",
+                );
+            }
+            return Out::plain(ERROR);
+        };
+        if args.len() != params.len() {
+            self.loose_args(args);
+            self.err(
+                span,
+                codes::ARITY,
+                format!(
+                    "This function takes {} argument(s), found {}.",
+                    params.len(),
+                    args.len()
+                ),
+                "",
+            );
+            return Out::plain(ret);
+        }
+        for (a, p) in args.iter().zip(&params) {
+            if a.label.is_some() {
+                self.err(
+                    a.span,
+                    codes::LABEL,
+                    "A function value takes its arguments by position.".to_string(),
+                    "Remove the label.",
+                );
+            }
+            if a.inout {
+                self.err(
+                    a.span,
+                    codes::INOUT_MARK,
+                    "A function type cannot carry `inout`: remove the `&`.".to_string(),
+                    "",
+                );
+            }
+            self.expr_as(a.value, *p);
+        }
+        if fails != Fails::No && self.ctx == crate::cx::Ctx::Const {
+            self.err(
+                span,
+                codes::CONST_RULE,
+                "A constant or default may not call a failing function.".to_string(),
+                "",
+            );
+        }
+        let info = CallInfo {
+            target: CallTarget::Value,
+            args: args
+                .iter()
+                .map(|a| CallArg {
+                    expr: a.value,
+                    inout: false,
+                })
+                .collect(),
+            ufcs: false,
+            type_args: Vec::new(),
+            fails,
+        };
+        Out::new(ret, Res::Call(Box::new(info)))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn call_member(
+        &mut self,
+        callee: ExprId,
+        object: ExprId,
+        name: &str,
+        optional: bool,
+        args: &[Arg],
+        span: Span,
+        exp: Option<TyId>,
+    ) -> Out {
+        let cspan = self.span(callee);
+        match self.named(object) {
+            Some(Named::Type(t)) => {
+                self.record(callee, t, Res::Ctor);
+                return match self.kind(t).clone() {
+                    TyKind::Union(_) => self.make_case(t, name, args, span, true),
+                    TyKind::Error => {
+                        self.loose_args(args);
+                        Out::plain(ERROR)
+                    }
+                    _ => {
+                        self.loose_args(args);
+                        let shown = self.show(t);
+                        self.err(
+                            cspan,
+                            codes::NO_MEMBER,
+                            format!("`{shown}.{name}(...)` is not a function or a union case."),
+                            "",
+                        );
+                        Out::plain(ERROR)
+                    }
+                };
+            }
+            Some(Named::Qualifier(f)) => return self.call_qualified(callee, f, name, args, span, exp),
+            None => {}
+        }
+        // A call on a value.
+        let ot = self.expr(object, None);
+        if ot == ERROR || ot == NEVER {
+            self.loose_args(args);
+            self.record(callee, ERROR, Res::Callee);
+            return Out::plain(ERROR);
+        }
+        let chain_in = self.info(object).is_some_and(|i| i.short);
+        let short = optional || chain_in;
+        let mut recv_tys: Vec<(TyId, bool)> = vec![(ot, false)];
+        if let Some(inner) = self.sema.types.optional_inner(ot) {
+            if short {
+                recv_tys = vec![(inner, false)];
+            } else if self.narrowable(object) {
+                recv_tys.push((inner, true));
+            }
+        } else if optional {
+            let shown = self.show(ot);
+            self.loose_args(args);
+            self.err(
+                cspan,
+                codes::NOT_OPTIONAL,
+                format!("`?.` needs an optional, found `{shown}`."),
+                "A value that is never `none` takes a plain `.`.",
+            );
+            return Out::plain(ERROR);
+        }
+        let base = recv_tys.last().map_or(ot, |x| x.0);
+        // `with` on a record or vector.
+        if name == "with" && matches!(self.kind(base), TyKind::Record(_) | TyKind::Vec(_)) {
+            self.record(callee, base, Res::Callee);
+            if recv_tys.last().is_some_and(|x| x.1) {
+                self.note_narrow(object);
+            }
+            let (ty, target) = self.with_call(object, base, args, span);
+            let info = CallInfo {
+                target,
+                args: vec![CallArg {
+                    expr: object,
+                    inout: false,
+                }],
+                ufcs: true,
+                type_args: Vec::new(),
+                fails: Fails::No,
+            };
+            let out = Out::new(ty, Res::Call(Box::new(info)));
+            return if short {
+                self.wrap_chain(out.ty, out.res, true, span)
+            } else {
+                out
+            };
+        }
+        // Your own function of that name shadows the core's.
+        match self.src.scopes[self.file.0 as usize].lookup(name) {
+            Lookup::One(d) => {
+                if let Decl::Fn(_) = decl_of(self.src, d) {
+                    return self.call_ufcs_user(callee, d, object, &recv_tys, short, args, span);
+                }
+                self.loose_args(args);
+                self.err(cspan, codes::NO_FUNCTION, format!("`{name}` is not a function."), "");
+                return Out::plain(ERROR);
+            }
+            Lookup::Clash => {
+                self.loose_args(args);
+                self.err(
+                    cspan,
+                    codes::CLASH,
+                    format!("`{name}` comes from more than one source."),
+                    "Write `<package>.<name>(...)`, or rename one with `as` in its `use`.",
+                );
+                return Out::plain(ERROR);
+            }
+            Lookup::None => {}
+        }
+        if name == "length" && matches!(self.kind(base), TyKind::String) {
+            self.loose_args(args);
+            self.err(
+                cspan,
+                codes::STRING_LENGTH,
+                "A string has no `length`: say which unit you mean.".to_string(),
+                "Use `<s>.chars.count` for code points or `<s>.units.count` for UTF-16 units.",
+            );
+            return Out::plain(ERROR);
+        }
+        if PROPERTY_NAMES.contains(&name) && self.has_property(base, name) {
+            self.loose_args(args);
+            let edits = if args.is_empty() {
+                vec![wb_base::Edit {
+                    range: wb_base::Span::new(cspan.end, span.end),
+                    text: String::new(),
+                }]
+            } else {
+                Vec::new()
+            };
+            self.err_edits(
+                cspan,
+                codes::PROPERTY_CALLED,
+                format!("`{name}` is a property: write `<x>.{name}` without parentheses."),
+                "Remove the parentheses.",
+                edits,
+            );
+            return Out::plain(ERROR);
+        }
+        if let Some(cands) = self.sema.core.fns.get(name).cloned() {
+            let (rt, opened) = self.pick_receiver(&cands, &recv_tys);
+            if opened {
+                self.note_narrow(object);
+            }
+            let recv = Receiver {
+                expr: object,
+                ty: rt,
+                short,
+            };
+            return self.call_core(callee, &cands, name, Some(recv), args, span);
+        }
+        self.loose_args(args);
+        if name == "length" && matches!(self.kind(base), TyKind::String) {
+            self.err(
+                cspan,
+                codes::STRING_LENGTH,
+                "A string has no `length`: say which unit you mean.".to_string(),
+                "Use `<s>.chars.count` for code points or `<s>.units.count` for UTF-16 units.",
+            );
+        } else {
+            let shown = self.show(base);
+            self.err(
+                cspan,
+                codes::NO_FUNCTION,
+                format!("No function `{name}` takes `{shown}` as its first argument."),
+                "",
+            );
+        }
+        Out::plain(ERROR)
+    }
+
+    fn has_property(&mut self, base: TyId, name: &str) -> bool {
+        let k = self.kind(base).clone();
+        matches!(
+            (&k, name),
+            (
+                TyKind::List { .. } | TyKind::Bytes | TyKind::Map(..) | TyKind::Set(_),
+                "count"
+            ) | (TyKind::List { .. } | TyKind::Bytes, "first" | "last")
+                | (TyKind::String, "chars" | "units" | "utf8")
+                | (TyKind::Map(..), "keys" | "values")
+                | (TyKind::Set(_), "items")
+                | (TyKind::Char, "code" | "isSpace" | "isDigit")
+                | (TyKind::Float(_), "isNan" | "isFinite")
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn call_ufcs_user(
+        &mut self,
+        callee: ExprId,
+        d: DeclRef,
+        object: ExprId,
+        recv_tys: &[(TyId, bool)],
+        short: bool,
+        args: &[Arg],
+        span: Span,
+    ) -> Out {
+        let Some(DeclInfo::Fn(sig)) = self.sema.info(d).cloned() else {
+            self.loose_args(args);
+            return Out::plain(ERROR);
+        };
+        let name = decl_name(self.src, d).to_string();
+        let fits = |cx: &mut Self, t: TyId| -> bool {
+            let Some(p0) = sig.params.first() else { return false };
+            let mut s = Subst::new(&sig.type_params);
+            cx.unify(p0.ty, t, &mut s)
+        };
+        let mut chosen = None;
+        for (t, opened) in recv_tys {
+            if fits(self, *t) {
+                chosen = Some((*t, *opened));
+                break;
+            }
+        }
+        let Some((rt, opened)) = chosen else {
+            self.loose_args(args);
+            let shown = self.show(recv_tys.last().map_or(ERROR, |x| x.0));
+            let first = sig.params.first().map_or("nothing".to_string(), |p| self.show(p.ty));
+            let cspan = self.span(callee);
+            self.err(
+                cspan,
+                codes::NO_FUNCTION,
+                format!("`{name}` takes `{first}` as its first parameter, not `{shown}`."),
+                "A call on a value passes it as the first argument.",
+            );
+            return Out::plain(ERROR);
+        };
+        if opened {
+            self.note_narrow(object);
+        }
+        if sig.params.first().is_some_and(|p| p.inout) {
+            self.loose_args(args);
+            let cspan = self.span(callee);
+            self.err(
+                cspan,
+                codes::INOUT_MARK,
+                format!("`{name}` changes its first parameter, so it cannot be called on a value."),
+                &format!("Write `{name}(&<value>, ...)`; only the changing functions of lists, maps and sets (`push`, `insert`, ...) are called on the `var`."),
+            );
+            return Out::plain(ERROR);
+        }
+        let recv = Receiver {
+            expr: object,
+            ty: rt,
+            short,
+        };
+        self.call_user_fn(callee, d, Some(recv), args, span)
+    }
+
+    fn call_qualified(
+        &mut self,
+        callee: ExprId,
+        f: FileId,
+        name: &str,
+        args: &[Arg],
+        span: Span,
+        exp: Option<TyId>,
+    ) -> Out {
+        let cspan = self.span(callee);
+        if f == self.sema.core_file {
+            if let Some(cands) = self.sema.core.fns.get(name).cloned() {
+                return self.call_core(callee, &cands, name, None, args, span);
+            }
+            if numeric_type(name).is_some() || matches!(name, "List" | "unwrap") {
+                return self.call_named_builtin(callee, name, args, span, exp);
+            }
+            self.loose_args(args);
+            self.err(
+                cspan,
+                codes::UNKNOWN_NAME,
+                format!("The core has no function `{name}`."),
+                "",
+            );
+            return Out::plain(ERROR);
+        }
+        match exported(&self.src.files, &self.src.scopes, f, name) {
+            Some(d) => self.call_decl(callee, d, name, args, span, cspan),
+            None => {
+                self.loose_args(args);
+                let path = self.src.files[f.0 as usize].path.clone();
+                let private = self.src.scopes[f.0 as usize].own.get(name).is_some();
+                let msg = if private {
+                    format!("`{name}` is private to `{path}`.")
+                } else {
+                    format!("`{path}` has no `{name}`.")
+                };
+                self.err(cspan, codes::UNKNOWN_NAME, msg, "Names are exported with `pub`.");
+                Out::plain(ERROR)
+            }
+        }
+    }
+
+    fn call_named_builtin(&mut self, callee: ExprId, name: &str, args: &[Arg], span: Span, exp: Option<TyId>) -> Out {
+        if let Some(t) = numeric_type(name) {
+            self.record(callee, t, Res::Ctor);
+            return self.convert_call(t, args, span);
+        }
+        let out = if name == "List" {
+            self.list_ctor(args, span, exp)
+        } else {
+            self.unwrap_call(args, span)
+        };
+        self.record(callee, out.ty, Res::Ctor);
+        out
+    }
+}
+
+/// `int`, `u8`, ...: a number type written as a conversion.
+fn numeric_type(name: &str) -> Option<TyId> {
+    Some(match name {
+        "int" => INT,
+        "u8" => U8,
+        "u16" => U16,
+        "i16" => I16,
+        "u32" => U32,
+        "f64" => F64,
+        "f32" => F32,
+        _ => return None,
+    })
+}

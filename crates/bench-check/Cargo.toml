@@ -1,0 +1,13 @@
+[package]
+name = "bench-check"
+description = "Bench's type checker, first half: names, declarations and types. Parsed files in, a checked tree and diagnostics out."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+bench-syntax = { path = "../bench-syntax" }
+wb-base = { path = "../wb-base" }
+
+[lints]
+workspace = true

@@ -1,0 +1,155 @@
+//! The checker's mutable state: the type interner, what each declaration resolved to, the
+//! side tables and the findings.
+
+use crate::checked::*;
+use crate::codes;
+use crate::core_table::CoreIndex;
+use crate::source::Sources;
+use crate::ty::Types;
+use bench_syntax::ast::{Decl, ExprId};
+use wb_base::{Diagnostic, OrderedMap, Severity, Span};
+
+pub(crate) fn diagnostic(code: &str, message: String, tip: &str, range: Span) -> Diagnostic {
+    debug_assert!(codes::CODES.iter().any(|c| c.code == code), "unregistered code {code}");
+    Diagnostic {
+        code: code.to_string(),
+        severity: Severity::Error,
+        message,
+        tip: tip.to_string(),
+        range,
+        edits: Vec::new(),
+    }
+}
+
+/// A declaration's state while resolving: aliases and constants resolve on demand, so a use may
+/// meet one half way (a cycle).
+pub(crate) enum Slot {
+    Pending,
+    InProgress,
+    Done(DeclInfo),
+}
+
+pub(crate) struct FileSema {
+    pub decls: Vec<Slot>,
+    /// Whether the body, value or defaults of each declaration were checked.
+    pub checked: Vec<bool>,
+    pub bodies: Vec<BodyInfo>,
+    pub exprs: Vec<Option<ExprInfo>>,
+    pub patterns: Vec<Option<PatInfo>>,
+    pub stmts: Vec<Option<StmtInfo>>,
+    pub narrow_uses: Vec<ExprId>,
+}
+
+pub(crate) struct Sema {
+    pub types: Types,
+    pub files: Vec<FileSema>,
+    pub core_file: FileId,
+    pub core: CoreIndex,
+    pub diags: Vec<FileDiagnostic>,
+    /// The constants and functions each declaration's code mentions, for the constants' order.
+    pub deps: OrderedMap<DeclRef, Vec<DeclRef>>,
+    /// How many aliases are being resolved inside one another.
+    pub alias_depth: u32,
+}
+
+impl Sema {
+    pub fn new(src: &Sources, core_file: FileId) -> Sema {
+        let files = src
+            .files
+            .iter()
+            .map(|f| FileSema {
+                decls: f.parsed.file.decls.iter().map(|_| Slot::Pending).collect(),
+                checked: vec![false; f.parsed.file.decls.len()],
+                bodies: f.parsed.file.decls.iter().map(|_| BodyInfo::default()).collect(),
+                exprs: vec![None; f.parsed.ast.exprs.len()],
+                patterns: vec![None; f.parsed.ast.patterns.len()],
+                stmts: vec![None; f.parsed.ast.stmts.len()],
+                narrow_uses: Vec::new(),
+            })
+            .collect();
+        Sema {
+            types: Types::new(),
+            files,
+            core_file,
+            core: CoreIndex::default(),
+            diags: Vec::new(),
+            deps: OrderedMap::new(),
+            alias_depth: 0,
+        }
+    }
+
+    pub fn err(&mut self, file: FileId, code: &str, span: Span, message: String, tip: &str) {
+        self.diags.push(FileDiagnostic {
+            file,
+            diagnostic: diagnostic(code, message, tip, span),
+        });
+    }
+
+    /// A finding that also says how to fix it mechanically.
+    pub fn err_edits(
+        &mut self,
+        file: FileId,
+        code: &str,
+        span: Span,
+        message: String,
+        tip: &str,
+        edits: Vec<wb_base::Edit>,
+    ) {
+        let mut diagnostic = diagnostic(code, message, tip, span);
+        diagnostic.edits = edits;
+        self.diags.push(FileDiagnostic { file, diagnostic });
+    }
+
+    pub fn slot(&self, d: DeclRef) -> Option<&Slot> {
+        self.files.get(d.file.0 as usize)?.decls.get(d.index as usize)
+    }
+
+    /// A resolved declaration, if it is done and not refused.
+    pub fn info(&self, d: DeclRef) -> Option<&DeclInfo> {
+        match self.slot(d)? {
+            Slot::Done(DeclInfo::Invalid) => None,
+            Slot::Done(i) => Some(i),
+            _ => None,
+        }
+    }
+
+    pub fn set_slot(&mut self, d: DeclRef, slot: Slot) {
+        if let Some(s) = self
+            .files
+            .get_mut(d.file.0 as usize)
+            .and_then(|f| f.decls.get_mut(d.index as usize))
+        {
+            *s = slot;
+        }
+    }
+
+    pub fn note_dep(&mut self, from: DeclRef, to: DeclRef) {
+        let mut v = self.deps.get(&from).cloned().unwrap_or_default();
+        if !v.contains(&to) {
+            v.push(to);
+            self.deps.insert(from, v);
+        }
+    }
+
+    pub fn is_core(&self, d: DeclRef) -> bool {
+        d.file == self.core_file
+    }
+
+    pub fn set_expr(&mut self, file: FileId, e: ExprId, info: ExprInfo) {
+        if let Some(slot) = self.files[file.0 as usize].exprs.get_mut(e.index()) {
+            *slot = Some(info);
+        }
+    }
+}
+
+/// The name and a short description of a declaration, for messages.
+pub(crate) fn decl_name(src: &Sources, d: DeclRef) -> &str {
+    src.files[d.file.0 as usize].parsed.file.decls[d.index as usize]
+        .head()
+        .name
+        .as_str()
+}
+
+pub(crate) fn decl_of(src: &Sources, d: DeclRef) -> &Decl {
+    &src.files[d.file.0 as usize].parsed.file.decls[d.index as usize]
+}

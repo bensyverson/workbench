@@ -1,0 +1,308 @@
+//! Interned types. Equal types have equal `TyId`s, so the checker compares ids; records, enums
+//! and unions are nominal (their identity is the declaration), and a type may contain itself
+//! because a nominal type is only a `DeclRef`, never a copy of its fields.
+
+use crate::DeclRef;
+use wb_base::OrderedMap;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TyId(pub u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum IntTy {
+    Int,
+    U8,
+    U16,
+    I16,
+    U32,
+}
+
+impl IntTy {
+    pub fn name(self) -> &'static str {
+        match self {
+            IntTy::Int => "int",
+            IntTy::U8 => "u8",
+            IntTy::U16 => "u16",
+            IntTy::I16 => "i16",
+            IntTy::U32 => "u32",
+        }
+    }
+    pub fn min(self) -> f64 {
+        match self {
+            IntTy::Int => -2147483648.0,
+            IntTy::I16 => -32768.0,
+            _ => 0.0,
+        }
+    }
+    pub fn max(self) -> f64 {
+        match self {
+            IntTy::Int => 2147483647.0,
+            IntTy::U8 => 255.0,
+            IntTy::U16 => 65535.0,
+            IntTy::I16 => 32767.0,
+            IntTy::U32 => 4294967295.0,
+        }
+    }
+    pub fn signed(self) -> bool {
+        matches!(self, IntTy::Int | IntTy::I16)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FloatTy {
+    F64,
+    F32,
+}
+
+/// How a function (or function type) fails. `Message` is the plain `fails`: a `String`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Fails {
+    No,
+    Message,
+    Of(TyId),
+}
+
+impl Fails {
+    pub fn can_fail(self) -> bool {
+        self != Fails::No
+    }
+    /// The type a `fail(...)` argument or a `.failed` binder has.
+    pub fn payload(self, string: TyId) -> Option<TyId> {
+        match self {
+            Fails::No => None,
+            Fails::Message => Some(string),
+            Fails::Of(t) => Some(t),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum TyKind {
+    /// The type of an expression that already has a diagnostic; compatible with everything.
+    Error,
+    /// The type of `fail(...)`: fits wherever a value of any type is expected.
+    Never,
+    /// What a function that returns nothing returns, written `()`.
+    Unit,
+    Int(IntTy),
+    Float(FloatTy),
+    Bool,
+    String,
+    Char,
+    Bytes,
+    /// `vec2`, `vec3`, `vec4`: the size.
+    Vec(u8),
+    List {
+        elem: TyId,
+        max: Option<u64>,
+    },
+    Map(TyId, TyId),
+    Set(TyId),
+    Tuple(Vec<TyId>),
+    Optional(TyId),
+    Func {
+        params: Vec<TyId>,
+        ret: TyId,
+        fails: Fails,
+    },
+    Record(DeclRef),
+    Enum(DeclRef),
+    Union(DeclRef),
+    /// A type parameter of a generic function, unique across the program.
+    Param(u32),
+}
+
+pub const ERROR: TyId = TyId(0);
+pub const NEVER: TyId = TyId(1);
+pub const UNIT: TyId = TyId(2);
+pub const INT: TyId = TyId(3);
+pub const U8: TyId = TyId(4);
+pub const U16: TyId = TyId(5);
+pub const I16: TyId = TyId(6);
+pub const U32: TyId = TyId(7);
+pub const F64: TyId = TyId(8);
+pub const F32: TyId = TyId(9);
+pub const BOOL: TyId = TyId(10);
+pub const STRING: TyId = TyId(11);
+pub const CHAR: TyId = TyId(12);
+pub const BYTES: TyId = TyId(13);
+pub const VEC2: TyId = TyId(14);
+pub const VEC3: TyId = TyId(15);
+pub const VEC4: TyId = TyId(16);
+
+/// The interner. Ids index `kinds`.
+pub struct Types {
+    kinds: Vec<TyKind>,
+    index: OrderedMap<TyKind, TyId>,
+    names: OrderedMap<DeclRef, String>,
+    param_names: Vec<String>,
+}
+
+impl Default for Types {
+    fn default() -> Self {
+        Types::new()
+    }
+}
+
+impl Types {
+    pub fn new() -> Types {
+        let mut t = Types {
+            kinds: Vec::new(),
+            index: OrderedMap::new(),
+            names: OrderedMap::new(),
+            param_names: Vec::new(),
+        };
+        for k in [
+            TyKind::Error,
+            TyKind::Never,
+            TyKind::Unit,
+            TyKind::Int(IntTy::Int),
+            TyKind::Int(IntTy::U8),
+            TyKind::Int(IntTy::U16),
+            TyKind::Int(IntTy::I16),
+            TyKind::Int(IntTy::U32),
+            TyKind::Float(FloatTy::F64),
+            TyKind::Float(FloatTy::F32),
+            TyKind::Bool,
+            TyKind::String,
+            TyKind::Char,
+            TyKind::Bytes,
+            TyKind::Vec(2),
+            TyKind::Vec(3),
+            TyKind::Vec(4),
+        ] {
+            t.intern(k);
+        }
+        t
+    }
+
+    pub fn intern(&mut self, kind: TyKind) -> TyId {
+        if let Some(&id) = self.index.get(&kind) {
+            return id;
+        }
+        let id = TyId(self.kinds.len() as u32);
+        self.kinds.push(kind.clone());
+        self.index.insert(kind, id);
+        id
+    }
+
+    pub fn kind(&self, id: TyId) -> &TyKind {
+        self.kinds.get(id.0 as usize).unwrap_or(&TyKind::Error)
+    }
+
+    /// `T?`, or `None` when `inner` is already optional (an optional never nests).
+    pub fn optional(&mut self, inner: TyId) -> Option<TyId> {
+        if matches!(self.kind(inner), TyKind::Optional(_)) {
+            return None;
+        }
+        Some(self.intern(TyKind::Optional(inner)))
+    }
+    pub fn list(&mut self, elem: TyId) -> TyId {
+        self.intern(TyKind::List { elem, max: None })
+    }
+    pub fn map(&mut self, k: TyId, v: TyId) -> TyId {
+        self.intern(TyKind::Map(k, v))
+    }
+    pub fn set(&mut self, t: TyId) -> TyId {
+        self.intern(TyKind::Set(t))
+    }
+    pub fn tuple(&mut self, items: Vec<TyId>) -> TyId {
+        self.intern(TyKind::Tuple(items))
+    }
+    pub fn func(&mut self, params: Vec<TyId>, ret: TyId, fails: Fails) -> TyId {
+        self.intern(TyKind::Func { params, ret, fails })
+    }
+    pub fn fresh_param(&mut self, name: &str) -> TyId {
+        let n = self.param_names.len() as u32;
+        self.param_names.push(name.to_string());
+        self.intern(TyKind::Param(n))
+    }
+    pub fn name_nominal(&mut self, decl: DeclRef, name: &str) {
+        self.names.insert(decl, name.to_string());
+    }
+
+    pub fn is_error(&self, t: TyId) -> bool {
+        t == ERROR
+    }
+    pub fn int_ty(&self, t: TyId) -> Option<IntTy> {
+        match self.kind(t) {
+            TyKind::Int(i) => Some(*i),
+            _ => None,
+        }
+    }
+    pub fn float_ty(&self, t: TyId) -> Option<FloatTy> {
+        match self.kind(t) {
+            TyKind::Float(f) => Some(*f),
+            _ => None,
+        }
+    }
+    pub fn is_numeric(&self, t: TyId) -> bool {
+        matches!(self.kind(t), TyKind::Int(_) | TyKind::Float(_))
+    }
+    pub fn is_float(&self, t: TyId) -> bool {
+        matches!(self.kind(t), TyKind::Float(_))
+    }
+    pub fn is_int(&self, t: TyId) -> bool {
+        matches!(self.kind(t), TyKind::Int(_))
+    }
+    pub fn optional_inner(&self, t: TyId) -> Option<TyId> {
+        match self.kind(t) {
+            TyKind::Optional(i) => Some(*i),
+            _ => None,
+        }
+    }
+    /// Whether any type parameter occurs inside `t`.
+    pub fn has_param(&self, t: TyId) -> bool {
+        match self.kind(t) {
+            TyKind::Param(_) => true,
+            TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => self.has_param(*elem),
+            TyKind::Map(k, v) => self.has_param(*k) || self.has_param(*v),
+            TyKind::Tuple(items) => items.iter().any(|i| self.has_param(*i)),
+            TyKind::Func { params, ret, fails } => {
+                params.iter().any(|p| self.has_param(*p))
+                    || self.has_param(*ret)
+                    || matches!(fails, Fails::Of(f) if self.has_param(*f))
+            }
+            _ => false,
+        }
+    }
+
+    /// The type as source writes it.
+    pub fn show(&self, t: TyId) -> String {
+        match self.kind(t) {
+            TyKind::Error => "<error>".into(),
+            TyKind::Never => "<never>".into(),
+            TyKind::Unit => "()".into(),
+            TyKind::Int(i) => i.name().into(),
+            TyKind::Float(FloatTy::F64) => "f64".into(),
+            TyKind::Float(FloatTy::F32) => "f32".into(),
+            TyKind::Bool => "bool".into(),
+            TyKind::String => "String".into(),
+            TyKind::Char => "Char".into(),
+            TyKind::Bytes => "Bytes".into(),
+            TyKind::Vec(n) => format!("vec{n}"),
+            TyKind::List { elem, max: None } => format!("[{}]", self.show(*elem)),
+            TyKind::List { elem, max: Some(m) } => format!("[{} max {m}]", self.show(*elem)),
+            TyKind::Map(k, v) => format!("[{}: {}]", self.show(*k), self.show(*v)),
+            TyKind::Set(e) => format!("Set<{}>", self.show(*e)),
+            TyKind::Tuple(items) => {
+                let parts: Vec<String> = items.iter().map(|i| self.show(*i)).collect();
+                format!("({})", parts.join(", "))
+            }
+            TyKind::Optional(i) => format!("{}?", self.show(*i)),
+            TyKind::Func { params, ret, fails } => {
+                let parts: Vec<String> = params.iter().map(|i| self.show(*i)).collect();
+                let tail = match fails {
+                    Fails::No => String::new(),
+                    Fails::Message => " fails".into(),
+                    Fails::Of(e) => format!(" fails {}", self.show(*e)),
+                };
+                format!("({}) -> {}{tail}", parts.join(", "), self.show(*ret))
+            }
+            TyKind::Record(d) | TyKind::Enum(d) | TyKind::Union(d) => {
+                self.names.get(d).cloned().unwrap_or_else(|| "<type>".into())
+            }
+            TyKind::Param(n) => self.param_names.get(*n as usize).cloned().unwrap_or_else(|| "T".into()),
+        }
+    }
+}

@@ -5,6 +5,7 @@ members = [
     "crates/bench-math",
     "crates/wb-base",
     "crates/bench-syntax",
+    "crates/bench-check",
 ]
 
 [workspace.package]
@@ -32,4 +33,7 @@ codegen-units = 16
 opt-level = 3
 
 [profile.dev.package.wb-base]
+opt-level = 3
+
+[profile.dev.package.bench-check]
 opt-level = 3
