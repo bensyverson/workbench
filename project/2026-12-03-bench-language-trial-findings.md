@@ -152,6 +152,8 @@ C has clear advantages: the fewest rewrites, about 20% fewer tokens, and the bui
    - **C1:** C with the gaps filled, `round` renamed and `..<`.
    - **C2:** C1's rules written with JavaScript's words (`function`, `const`/`let`, `boolean`, `(x) => …`), to test whether C's advantage is its rules or its look.
    - **C3:** C1 with narrowing in place instead of `if let`, decided by the optionals task.
+> **Correction (2026-12-03, round 2): C2 was dropped.** Writing it showed that C3's rules in JavaScript's words converge on B′. JavaScript's words bring JavaScript's declarations with them: object literals rather than `record`, `switch` rather than `match`, and `'a'` as a string, so it cannot be a `Char`. Round 2 runs B′ (`b2.md`), C1 and C3, aligned so that C1 to C3 changes only how an optional is opened, and C3 to B′ changes only the look and the library. Ben agreed to round 2 as recommended ("let's do your version of round 2").
+
 4. **Keep the counting method**, and drop the difficulty score as evidence.
 
 ## The harness

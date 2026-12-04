@@ -35,10 +35,7 @@ These are facts about the data. Spell them in your draft's syntax.
 
 ## What to hand back
 
-Write two files in the output folder your brief names.
-
-- **`prims.bench`**: the whole port, one file.
-- **`REPORT.md`**, with these sections:
+Write **`prims.bench`**, the whole port as one file, in the output folder your brief names. Give your report as your final message, with these sections:
   1. **Difficulty**, 1 (easy) to 5 (very hard), and one paragraph on why.
   2. **Per section of the draft**: for each section you used, what helped, what misled you, and what was missing.
   3. **Guesses**: every `GUESS` line, and what you would have written if the draft had said nothing at all.

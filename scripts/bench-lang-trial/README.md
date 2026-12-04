@@ -4,16 +4,15 @@ A dry blind trial of draft designs for the Bench language. Each blind leg reads 
 
 ## Files
 
-- `drafts/a.md`: strict TypeScript (every program valid TypeScript, meaning what it means as JavaScript).
-- `drafts/b.md`: JavaScript with seven tweaks (values copied, one absence `none`, `int`, named string units …).
-- `drafts/c.md`: a small language of its own (`fn`, `record`, `if let`, calls on a value).
-- `task.md`: the shared task, porting Grotesk's `prims.js` plus `nameOf` and `shape`, with the rules and the report's sections.
-- `LEG-PROMPT.md`: the brief each leg gets.
-- `legs/<draft>-<model>/`: each leg's `prims.bench` and `REPORT.md`.
+- `drafts/round1/`: `a.md` strict TypeScript; `b.md` JavaScript with seven tweaks; `c.md` a small language of its own.
+- `drafts/round2/`: `b2.md` JavaScript with eight tweaks (B with the gaps filled, calls on a value, narrowing); `c1.md` the small language with the gaps filled and `if let`; `c3.md` the same with narrowing instead of `if let`. C1 to C3 changes only how an optional is opened; C3 to B2 changes only the look and the library.
+- `task.md`: task 1, porting Grotesk's `prims.js` plus `nameOf` and `shape`, with the rules and the report's sections. `task-synth.md`: task 2, the FM synth's envelope, graph and pitch helpers.
+- `LEG-PROMPT.md` (round 1, task 1 only) and `LEG-PROMPT-R2.md` (round 2, both tasks): the brief each leg gets.
+- `legs/<round>/<draft>-<model>/`: each leg's ports and `REPORT.md`.
 
 ## Usage
 
-Dispatch one agent per draft and model with the brief in `LEG-PROMPT.md`, writing to an empty folder, then copy the folder to `legs/<draft>-<model>/`. Blind legs are Sonnet and Haiku, never Opus. Count the marked lines with `grep -c -E "(//|#) *GUESS:" legs/*/prims.bench` (and `DIFFERS:`, `REWRITE:`).
+Dispatch one agent per draft and model with the round's brief, writing into an empty `legs/<round>/<draft>-<model>/`, and save its final message there as `REPORT.md`. Blind legs are Sonnet and Haiku, never Opus. Count the marked lines with `grep -c "GUESS:" legs/<round>/*/*.bench` (and `DIFFERS:`, `REWRITE:`).
 
 Findings of the first run: [the trial findings](../../project/2026-12-03-bench-language-trial-findings.md).
 
