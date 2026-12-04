@@ -13,7 +13,7 @@
 - first: `path`, `poly`, `ring`, `band`, `shift`, `shear`, `rot180`, `bounds`, `pathData`, `fromPathData`, `faceOf`;
 - further: `LOWER`, `MARKS`, `notdef`, `customGlyph`, `nameOf`, `buildFace`.
 
-**Some entries have no declared signature** (`params: null` in `signatures.js`): the types cannot say the original's shape. The note gives that shape: what the checker hands in and what result it expects. Propose a signature for each in `proposals.js` ("Proposing a signature", below); `calls` names your function, and `args` and `result` reshape between the note's values and yours. Such an entry passes only through your proposal.
+**Some entries have no declared signature** (`open` in `signatures.js`): the types cannot say the original's shape. The note gives that shape: what the checker hands in and what result it expects. Propose a signature for each in `proposals.js` ("Proposing a signature", below); `calls` names your function, and `args` and `result` reshape between the note's values and yours. Such an entry passes only through your proposal.
 
 Each entry is judged on its own, so a mistake in one function refuses only the entries that reach it. The entries that pass their declared signatures are then also compiled together, as one library would be.
 
@@ -31,7 +31,8 @@ The kit has two tiers (`docs/kit/API.md` ▸ A slot's `tier`, and `docs/kit/docs
 - its tier and needs;
 - for a Bench entry, what a GPU shader target would refuse of it (information, not a failure);
 - how many inputs give the original's answer, in the kit's reference interpreter and in the JavaScript it emits. A number may differ by 1e-9 of its size (of 1, below 1). **A string must be equal, character for character**, so a number written into a string must be exactly the original's. Everything else must be equal; an absent field and `null` are the same;
-- a run-time budget trap, with your line.
+- a run-time budget trap, with your line;
+- for a passing entry, how long the emitted JavaScript takes against the original (information, not a failure). `BENCH_PORT_TIMING=0 ./check.sh …` leaves the timing out, which is quicker.
 
 ## Proposing a signature
 

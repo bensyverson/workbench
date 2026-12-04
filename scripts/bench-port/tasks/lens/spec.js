@@ -137,7 +137,8 @@ export const spec = {
   },
   setup: {
     n: 200,
-    cases: (r, i) => [system(surfaces(r, i)), params(r), r.between(-1, 1)],
+    // a stop opening of its own, which setup replaces for a lens it opens and leaves for one it does not
+    cases: (r, i) => [{ ...system(surfaces(r, i)), rs: r.chance(0.7) ? r.between(0.1, 30) : 0 }, params(r), r.between(-1, 1)],
     oracle: (sys, p, focus) => {
       const S = setup(sys, p, focus);
       const { ok, objDist, half, fnumber, sensor, widest, fMax, fEff, zImg, epd, fo } = S;

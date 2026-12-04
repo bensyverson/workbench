@@ -32,7 +32,7 @@ for (const task of TASKS) {
     assert.deepEqual(files.filter((f) => /\.js$/.test(f) && !f.startsWith("original/")), ["docs/kit/define/codes.js", "signatures.js"]);
     assert.deepEqual(files.filter((f) => /(^|\/)(fixtures|checker|tasks|test)\//.test(f)), []);
     const all = files.map((f) => readFileSync(join(dir, f), "utf8")).join("\n");
-    for (const marker of ["lens-ref", "grotesk-ref", "const LEFT_OUT", "lowerFlat", "counterClockwise", "reference's", "const ended =", "const lost =", "PIXEL_SCENES"]) assert.ok(!all.includes(marker), `${marker} is in a leg's folder`);
+    for (const marker of ["lens-ref", "grotesk-ref", "const LEFT_OUT", "lowerFlat", "counterClockwise", "reference's", "const ended =", "const lost =", "PIXEL_SCENES", "synth reference", "dropOldest", "PRESETS"]) assert.ok(!all.includes(marker), `${marker} is in a leg's folder`);
     assert.match(readFileSync(join(dir, "signatures.js"), "utf8"), /from "kit\/define"/);
   });
 

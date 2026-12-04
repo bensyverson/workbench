@@ -17,9 +17,6 @@ const PREDICATES = ["isFinite", "isInteger", "isNaN"];
 /** What a lambda's free names mean at run time. */
 export const GLOBALS = Object.freeze({ Math, Number, Infinity, NaN });
 
-/** A signature that is lowered is a declared or a proposed one, never an entry's absent one. @param {Signature} s */
-const declared = (s) => /** @type {Array<[string, unknown]>} */ (s.params);
-
 /** @param {Num} n */
 const math = (n) => ({
   label: "Math",
@@ -58,7 +55,7 @@ export function toF32(t) {
 export function environment(entries, num = "f64") {
   const type = (/** @type {unknown} */ t) => (num === "f32" ? toF32(t) : t);
   const slots = Object.fromEntries(Object.entries(entries).map(([name, e]) => [name, {
-    params: declared(e.signature).map(([, t]) => type(t)),
+    params: e.signature.params.map(([, t]) => type(t)),
     returns: type(e.signature.returns),
     space: "pure",
     ...(e.tier === "cpu" ? { tier: "cpu" } : {}),
@@ -83,6 +80,6 @@ export function environment(entries, num = "f64") {
  * @param {string} name @param {Signature} signature @param {string} [calls]  the leg's function, when not the entry's name
  */
 export function wrapper(name, signature, calls = name) {
-  const args = declared(signature).map((_, i) => `wb_a${i}`).join(", ");
+  const args = signature.params.map((_, i) => `wb_a${i}`).join(", ");
   return { src: `(${args}) => ${calls}(${args})`, slot: { id: `entry.${name}`, kind: name, on: "port" } };
 }

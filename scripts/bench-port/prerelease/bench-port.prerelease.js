@@ -1,4 +1,4 @@
-// Both references on every input, the whole picture included (the interpreter takes about ten seconds for one).
+// The references on every input, scene's whole picture included (the interpreter takes about ten seconds for one).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkLeg } from "../checker/leg.js";
@@ -24,7 +24,16 @@ test("the grotesk reference meets every entry on every input, declared or propos
   assert.deepEqual([...new Set(r.together?.map((d) => d.code))], ["L014"]);
 });
 
-test("the lens reference passes the entries it writes on every input", async () => {
+test("the lens reference passes the entries it writes on every input, but the trace the verifier refuses", async () => {
   const r = await checkLeg("lens", fixture("lens-ref"), { only: ["indices", "sag", "firstOrder", "traceRay", "atPlane"] });
-  assert.deepEqual(r.entries.map((e) => e.declared.status), ["pass", "pass", "pass", "pass", "pass"]);
+  assert.deepEqual(r.entries.map((e) => e.declared.status), ["pass", "pass", "pass", "invalid", "pass"]);
+});
+
+test("the synth reference passes every entry on every input, two of them only under a proposal", async () => {
+  const r = await checkLeg("synth", fixture("synth-ref"));
+  const status = (/** @type {(typeof r.entries)[number]} */ e) => [e.name, e.declared.status, e.proposed?.status ?? null];
+  const proposed = ["release", "stepEnv", "patchOfRecord", "exportWav"];
+  assert.deepEqual(r.entries.map(status), r.entries.map((e) => (proposed.includes(e.name) ? [e.name, "open", "pass"] : e.name === "order" || e.name === "orderedOps" ? [e.name, "refused", "pass"] : [e.name, "pass", null])));
+  assert.equal(r.entries.length, 19);
+  assert.deepEqual(r.together, []);
 });

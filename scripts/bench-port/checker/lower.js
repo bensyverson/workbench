@@ -3,6 +3,7 @@
 // GLSL target would refuse of a Bench entry.
 import { lowerProgram } from "../../../kit/lower/index.js";
 import { lowerToLir } from "../../../kit/lir/index.js";
+import { verify } from "../../../kit/ir/index.js";
 import { environment, wrapper } from "./dialect.js";
 import { placeOfDiagnostic, placeOf, reachedBy } from "./source.js";
 
@@ -12,7 +13,7 @@ import { placeOfDiagnostic, placeOf, reachedBy } from "./source.js";
 /** @import { Kernel } from "../../../kit/ir/ir.js" */
 
 /** @typedef {{ code: string, message: string, tip: string, where: string, atEntry: boolean }} Found */
-/** @typedef {{ ok: boolean, found: Found[], kernel: Kernel | null, helpers: Record<string, Kernel>, needs: string[] }} Lowering */
+/** @typedef {{ ok: boolean, found: Found[], unverified: Found[], kernel: Kernel | null, helpers: Record<string, Kernel>, needs: string[] }} Lowering  `unverified`: what the IR verifier refuses of the Kernels that lowered */
 
 /** @param {{ file: string, line: number, column: number }} p */
 const where = (p) => `${p.file}:${p.line}:${p.column}`;
@@ -43,7 +44,25 @@ function lowerTogether(entries, units, num = "f64") {
   }
   const ok = found.length === 0 && r.results.every((x) => x.ok) && r.helpers.every((h) => h.result.ok);
   if (!ok && !found.length) found.push({ code: "-", message: "the kit refused it and gave no diagnostic", tip: "report this: it is a kit bug", atEntry: true, where: names.join(", ") });
-  return { r, ok, found, byName };
+  return { r, ok, found, byName, unverified: ok ? unverified(r, names.map((n) => entries[n].calls ?? n), byName) : [] };
+}
+
+/**
+ * The IR verifier's refusals of every Kernel that lowered: lowering is trusted only as far as it verifies (the test
+ * suite switches the same check on inside lowering).
+ * @param {ReturnType<typeof lowerProgram>} r @param {string[]} calls  the leg's function behind each entry
+ * @param {Map<string, Unit>} byName
+ * @returns {Found[]}
+ */
+function unverified(r, calls, byName) {
+  const kernels = [
+    ...r.results.map((x, i) => ({ kernel: x.kernel, name: calls[i], atEntry: true })),
+    ...r.helpers.flatMap((h) => (h.kind === "fn" ? [{ kernel: h.result.kernel, name: h.name, atEntry: false }] : [])),
+  ];
+  return kernels.flatMap(({ kernel, name, atEntry }) => (kernel ? verify(kernel, { tier: kernel.tier ?? "bench" }) : []).map((d) => {
+    const unit = byName.get(name);
+    return { code: d.code, message: `${name}: ${d.message}`, tip: "lowering made a Kernel the IR verifier refuses: report this, it is a kit bug", atEntry, where: unit ? where(placeOf(unit, !atEntry && d.span ? d.span[0] : 0)) : name };
+  }));
 }
 
 /**
@@ -54,7 +73,7 @@ function lowerTogether(entries, units, num = "f64") {
  */
 export function lowerEntry(name, signature, units, tier, o = {}) {
   const reached = reachedBy(units, o.calls ?? name);
-  const { r, ok, found, byName } = lowerTogether({ [name]: { signature, tier, calls: o.calls } }, reached, o.num);
+  const { r, ok, found, byName, unverified } = lowerTogether({ [name]: { signature, tier, calls: o.calls } }, reached, o.num);
   const helpers = Object.fromEntries(r.helpers.flatMap((h) => (h.kind === "fn" && h.result.kernel ? [[h.name, h.result.kernel]] : [])));
   // each unit's own needs (one it has through a callee is the callee's), at the leg's own line
   const needs = r.helpers.flatMap((h) => (h.result.needs ?? []).filter((n) => !n.via).map((n) => {
@@ -62,7 +81,7 @@ export function lowerEntry(name, signature, units, tier, o = {}) {
     const p = placeOf(unit, n.span[0]);
     return `${n.need} (${h.name} ${n.what}, ${p.file}:${p.line})`;
   }));
-  return { ok, found, kernel: ok ? r.results[0].kernel : null, helpers, needs };
+  return { ok, found, unverified, kernel: ok ? r.results[0].kernel : null, helpers, needs };
 }
 
 /**
@@ -73,7 +92,8 @@ export function lowerEntry(name, signature, units, tier, o = {}) {
  */
 export function together(entries, units) {
   const reached = new Set(Object.entries(entries).flatMap(([n, e]) => reachedBy(units, e.calls ?? n)));
-  return lowerTogether(entries, units.filter((u) => reached.has(u))).found;
+  const both = lowerTogether(entries, units.filter((u) => reached.has(u)));
+  return [...both.found, ...both.unverified];
 }
 
 /** @typedef {{ code: string, count: number, first: string }} Refusal */

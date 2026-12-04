@@ -1,15 +1,23 @@
 // The checker's data: the tasks, the harness's own codes and the report's sections.
-export const TASKS = /** @type {const} */ (["lens", "scene", "grotesk"]);
+export const TASKS = /** @type {const} */ (["lens", "scene", "synth", "grotesk"]);
 
 /** @typedef {typeof TASKS[number]} Task */
 
-/** @typedef {{ n: number, interp?: number, cases: (r: import("./random.js").Random, i: number) => any[], oracle: (...args: any[]) => unknown }} EntrySpec */
-/** @typedef {Record<string, EntrySpec>} TaskSpec */
 /**
- * `params: null` (and `returns: null`) is an entry with no declared signature: kit/define's types cannot say the
- * original's shape, so it passes only a proposed one.
- * @typedef {{ group: "first" | "further", from: string, params: Array<[string, unknown]> | null, returns: unknown, note: string }} Signature
+ * @typedef {object} EntrySpec
+ * @property {number} n  inputs run
+ * @property {number} [interp]  of those, how many also run in the interpreter
+ * @property {(r: import("./random.js").Random, i: number) => any[]} cases
+ * @property {(...args: any[]) => unknown} oracle
+ * @property {{ label?: string, cases?: () => any[][], original?: ((...args: any[]) => unknown) | null, fresh?: boolean }} [timing]
+ *   what is timed: inputs of its own (`label` says what they are; by default the first of `cases`), the function to
+ *   time against (by default `oracle`; null when the original has none), and `fresh` when it changes its arguments
+ * @property {{ label: string, args: () => any[] }} [limit]  one input of the size the original is really run on
  */
+/** @typedef {Record<string, EntrySpec>} TaskSpec */
+/** @typedef {{ group: "first" | "further", from: string, params: Array<[string, unknown]>, returns: unknown, note: string }} Signature */
+/** An entry the kit's types cannot say: `open` says why, `note` gives the original's shape, and a leg proposes one. */
+/** @typedef {{ group: "first" | "further", from: string, open: string, note: string }} OpenSignature */
 
 /** The harness's codes: what is wrong with a leg's folder before and beside the kit's own diagnostics. */
 export const CODES = Object.freeze({

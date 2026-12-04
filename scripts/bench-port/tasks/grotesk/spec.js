@@ -153,5 +153,6 @@ export const spec = {
   nameOf: { n: NAMED.length, cases: (_r, i) => [NAMED[i % NAMED.length]], oracle: nameOf },
   // The original's face holds the capitals and digits too; dropping them leaves what it builds with those two empty,
   // in the same order, as long as no custom draws one of them.
-  buildFace: { n: 20, interp: 4, cases: (r, i) => [face(r, i), customs(r, i)], oracle: (F, c) => buildFace(F, c).filter((/** @type {any} */ g) => !LEFT_OUT.has(g.ch)) },
+  // and it is not timed against: it would also draw the capitals and digits the rewrite leaves out
+  buildFace: { n: 20, interp: 4, cases: (r, i) => [face(r, i), customs(r, i)], oracle: (F, c) => buildFace(F, c).filter((/** @type {any} */ g) => !LEFT_OUT.has(g.ch)), timing: { original: null } },
 };

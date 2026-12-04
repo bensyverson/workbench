@@ -1,6 +1,6 @@
 // The grotesk task's entry signatures: each is what the original function takes and returns, as near as kit/define's
-// types (API.md, "Types") can say it. An entry whose `params` is null has no declared signature: the types cannot say
-// the original's shape, its note gives that shape, and a leg proposes one in proposals.js.
+// types (API.md, "Types") can say it. An entry with `open` has no declared signature, because the types cannot say the
+// original's shape; its note gives that shape, and a leg proposes one in proposals.js.
 import { list, struct, enumOf, opt } from "../../../../kit/define/index.js";
 
 const NODE = struct({ x: "f64", y: "f64", type: enumOf(["LINE", "CURVE", "OFFCURVE"]) });
@@ -33,11 +33,12 @@ const GLYPH = struct({
   contours: "f64", nodes: "f64", d: "str",
 });
 
-/** @type {Record<string, { group: "first" | "further", from: string, params: Array<[string, unknown]> | null, returns: unknown, note: string }>} */
+/** @type {Record<string, import("../../checker/spec.js").Signature | import("../../checker/spec.js").OpenSignature>} */
 export const entries = {
   path: {
-    group: "first", from: "prims.js", params: null, returns: null,
-    note: "No declared signature. The original, path(x, y), returns a builder object whose methods l(px, py) and arc(cx, cy, rx, ry, a0, a1, h) append nodes and return the builder, and whose done() returns the contour (a list of { x, y, type }). The checker's arguments are (x, y, calls): calls is a list of up to 4 { method: \"l\" | \"arc\", args: [numbers, in the method's order] }, and its expected result is what path(x, y), those methods in order and done() return.",
+    group: "first", from: "prims.js",
+    open: "it returns a builder object whose methods change it, and the kit's types cannot say an object of functions",
+    note: "The original, path(x, y), returns a builder object whose methods l(px, py) and arc(cx, cy, rx, ry, a0, a1, h) append nodes and return the builder, and whose done() returns the contour (a list of { x, y, type }). The checker's arguments are (x, y, calls): calls is a list of up to 4 { method: \"l\" | \"arc\", args: [numbers, in the method's order] }, and its expected result is what path(x, y), those methods in order and done() return.",
   },
   poly: { group: "first", from: "prims.js", params: [["pts", list(PAIR, 32)]], returns: CONTOUR, note: "poly(pts): each point is a pair [x, y]." },
   ring: { group: "first", from: "prims.js", params: [["F", FACE], ["cx", "f64"], ["cy", "f64"], ["rx", "f64"], ["ry", "f64"]], returns: CONTOURS, note: "ring(F, cx, cy, rx, ry)." },
@@ -50,12 +51,14 @@ export const entries = {
   fromPathData: { group: "first", from: "prims.js", params: [["d", "str"]], returns: CONTOURS, note: "fromPathData(d). The checker's strings are ones pathData writes." },
   faceOf: { group: "first", from: "face.js", params: [["v", VALUES]], returns: FACE, note: "faceOf(v)." },
   LOWER: {
-    group: "further", from: "lower.js", params: null, returns: null,
-    note: "No declared signature. The original is an object of functions keyed by character, LOWER = { a: (F) => ({ c, l, r }), … , z: … }, selected as LOWER[ch](F). The checker's arguments are (F, ch): F as faceOf returns it, ch one of the 26 lowercase letters; its expected result is LOWER[ch](F): { c: list of contours, l, r }.",
+    group: "further", from: "lower.js",
+    open: "it is an object of functions keyed by character, and the kit's types have neither a dictionary nor a function",
+    note: "The original is an object of functions keyed by character, LOWER = { a: (F) => ({ c, l, r }), … , z: … }, selected as LOWER[ch](F). The checker's arguments are (F, ch): F as faceOf returns it, ch one of the 26 lowercase letters; its expected result is LOWER[ch](F): { c: list of contours, l, r }.",
   },
   MARKS: {
-    group: "further", from: "digits.js", params: null, returns: null,
-    note: "No declared signature. The original is an object of functions keyed by character, MARKS, selected as MARKS[ch](F). The checker's arguments are (F, ch), ch one of \" \" . , - : ! '; its expected result is MARKS[ch](F): { c: list of contours, l, r, adv }, where only the space has an adv.",
+    group: "further", from: "digits.js",
+    open: "it is an object of functions keyed by character, and the kit's types have neither a dictionary nor a function",
+    note: "The original is an object of functions keyed by character, MARKS, selected as MARKS[ch](F). The checker's arguments are (F, ch), ch one of \" \" . , - : ! '; its expected result is MARKS[ch](F): { c: list of contours, l, r, adv }, where only the space has an adv.",
   },
   notdef: { group: "further", from: "digits.js", params: [["F", FACE]], returns: RECIPE, note: "notdef(F)." },
   customGlyph: { group: "further", from: "custom.js", params: [["F", FACE], ["g", CUSTOM]], returns: struct({ ch: "str", c: CONTOURS, l: "f64", r: "f64" }), note: "customGlyph(F, g)." },

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Sets up one leg of the Bench port trial in a fresh directory and runs a fresh `claude -p` there, blind to the repository.
-# Usage: scripts/bench-port/run.sh <lens|scene|grotesk> <dir> <model>
-#   <lens|scene|grotesk>  the computation to rewrite in Bench
+# Usage: scripts/bench-port/run.sh <lens|scene|synth|grotesk> <dir> <model>
+#   <lens|scene|synth|grotesk>  the computation to rewrite in Bench
 #   <dir>         a fresh directory outside the repository and outside ~/.claude (e.g. /private/tmp/i0KTnc-lens-sonnet)
 #   <model>       a model id or alias, e.g. sonnet or haiku (never opus: the dogfood tiers)
 #   BENCH_PORT_BUDGET  the leg's spending cap in dollars (claude's --max-budget-usd; default 25)
@@ -13,12 +13,12 @@
 # run) and <dir>/wall.txt (start and end, epoch seconds). The prompt is LEG-PROMPT.md's text after its "---" line.
 # Adapted from scripts/strings-trial/run.sh (same guards).
 set -eu
-usage() { echo "usage: run.sh <lens|scene|grotesk> <dir> <model>" >&2; exit 2; }
+usage() { echo "usage: run.sh <lens|scene|synth|grotesk> <dir> <model>" >&2; exit 2; }
 [ $# -eq 3 ] || usage
 TASK=$1
 DIR=$2
 MODEL=$3
-case "$TASK" in lens|scene|grotesk) ;; *) usage ;; esac
+case "$TASK" in lens|scene|synth|grotesk) ;; *) usage ;; esac
 REPO=$(cd "$(dirname "$0")/../.." && pwd -P)
 case "$DIR" in
   /*) ;;

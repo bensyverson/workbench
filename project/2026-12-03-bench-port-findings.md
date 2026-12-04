@@ -15,6 +15,8 @@
 
 Wall times are each leg's `wall.txt`; checker runs its `log.jsonl`. Legs ran together beside other agents, so times are loose.
 
+> **Corrected 2026-12-03 (leaf `7jbTk1`):** the checker that scored these legs never ran the IR verifier. With it, lens Haiku's declared `curvature` and lens Sonnet's proposed `spotReport` lower to Kernels holding `unknown` types (V003, a kit bug) and no longer count; their emitted code had matched. On this commit's kit and checker the lens legs read: Sonnet 20 of 23 declared and 2 more with proposals, Haiku 19 of 23 declared and 3 more with proposals (without the verifier, both are 20 of 23 declared and 3 more, the kit having changed since the table). Scene is unchanged. Rerun as below.
+
 **What the score overstates.** The harness's signatures already bent around walls a faithful port would hit: `setup`'s closure became a separate entry, geometry error strings became records, the glass dictionary became a list, `camera`'s closures became two functions, and catalog parsing and the optimizer were left out. The harness also declares all of `Math` and has no package, so nothing here tests how a library ships or is called.
 
 ## Friction, by how many legs hit it

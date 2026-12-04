@@ -32,20 +32,23 @@ export default { MARKS: { why: "a dictionary of functions has no type", calls: "
 `;
 
 test("the entries with no declared signature are the builder and the two dictionaries of recipes", () => {
-  const open = Object.entries(TASK.grotesk.entries).filter(([, s]) => s.params === null);
+  const open = Object.entries(TASK.grotesk.entries).filter(([, s]) => "open" in s);
   assert.deepEqual(open.map(([n]) => n), ["path", "LOWER", "MARKS"]);
-  for (const [name, s] of open) assert.match(s.note, /^No declared signature\./, name);
+  for (const [name, s] of /** @type {Array<[string, any]>} */ (open)) {
+    assert.ok(s.open.length > 20 && s.note.length > 20, name);
+    assert.deepEqual([s.params, s.returns], [undefined, undefined], name);
+  }
 });
 
 test("an entry with no declared signature asks for a proposal", async () => {
   const r = await check(leg({ "bench/a.js": SPACE }), ["MARKS"]);
   assert.equal(entry(r, "MARKS").declared.status, "open");
   assert.equal(entry(r, "MARKS").proposed, null);
-  assert.match(format(r), /MARKS \[further\] {2}NO DECLARED SIGNATURE\n.*propose one in proposals\.js/);
+  assert.match(format(r), /MARKS \[further\] {2}NO DECLARED SIGNATURE[\s\S]*propose one in proposals\.js/);
   assert.equal(summary(r).clean, false);
 });
 
-test("its passing proposal is counted as proposed, and leaves a folder clean", async () => {
+test("its passing proposal is counted apart, and leaves a folder clean", async () => {
   // the original, `path(x, y)` with no calls, is the one start node
   const start = leg({ "bench/a.js": "export const start = (x, y) => [{ x, y, type: \"LINE\" }];\n", "REPORT.md": REPORT, "proposals.js": `import { list, struct, enumOf } from "kit/define";
 export default { path: { why: "a builder object has no type", calls: "start", params: [["x", "f64"], ["y", "f64"]], returns: list(struct({ x: "f64", y: "f64", type: enumOf(["LINE", "CURVE", "OFFCURVE"]) }), 4),
@@ -57,7 +60,7 @@ export default { path: { why: "a builder object has no type", calls: "start", pa
   const ref = await check(REF, ["path"]);
   assert.equal(entry(ref, "path").declared.status, "open");
   assert.equal(entry(ref, "path").proposed.status, "pass");
-  assert.deepEqual([summary(ref).pass, summary(ref).proposed], [0, 1]);
+  assert.deepEqual([summary(ref).total, summary(ref).proposed, summary(ref).open], [0, 0, { pass: 1, total: 1 }]);
   assert.equal(summary({ ...ref, report: null }).clean, true);
 });
 
@@ -87,4 +90,8 @@ test("the reference passes its cheap entries", async () => {
   const r = await check(REF, names);
   assert.deepEqual(r.problems, []);
   assert.deepEqual(r.entries.filter((e) => e.declared.status !== "pass" && e.proposed?.status !== "pass").map((e) => e.name), []);
+});
+
+test("the face build is not timed against the original, which draws the capitals and digits the task leaves out", () => {
+  assert.equal(TASK.grotesk.spec.buildFace.timing?.original, null);
 });

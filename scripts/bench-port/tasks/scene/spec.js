@@ -64,6 +64,7 @@ export const spec = {
     interp: 24,
     cases: (r, i) => { const s = scene(random(1000 + (i % PIXEL_SCENES)), i % PIXEL_SCENES); return [s.shapes, s.lens, s.eye, s.backdrop, r.int(0, WIDE - 1), r.int(0, HIGH - 1)]; },
     oracle: (shapes, l, eye, backdrop, i, j) => { const row = String(picture(shapes, l, eye, backdrop)[j]); return [0, 1, 2].map((k) => parseInt(row.slice(i * 6 + 2 * k, i * 6 + 2 * k + 2), 16)); },
+    timing: { original: null }, // the original draws no single pixel: the oracle looks one up in a remembered picture
   },
-  photograph: { n: 3, interp: 1, cases: (r, i) => { const s = scene(r, i); return [s.shapes, s.lens, s.eye, s.backdrop]; }, oracle: (...a) => picture(...a) },
+  photograph: { n: 3, interp: 1, cases: (r, i) => { const s = scene(r, i); return [s.shapes, s.lens, s.eye, s.backdrop]; }, oracle: (...a) => picture(...a), timing: { original: photograph } },
 };

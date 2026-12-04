@@ -4,6 +4,7 @@ import { run } from "../../../kit/interp/index.js";
 import { emitKernel, emitHelpers, instantiate } from "../../../kit/emit/js/index.js";
 import { GLOBALS } from "./dialect.js";
 import { random } from "./random.js";
+import { seed } from "./seed.js";
 import { TOLERANCE, GIVE_UP } from "./spec.js";
 import { placeOf } from "./source.js";
 
@@ -49,6 +50,22 @@ export function brief(v) {
   return t.length > 600 ? `${t.slice(0, 600)}… (${t.length} characters)` : t;
 }
 
+/** The entry's emitted JavaScript, its helpers in scope. @param {Lowering} lowered @returns {(...a: any[]) => unknown} */
+export function emit(lowered) {
+  const emitted = emitKernel(/** @type {import("../../../kit/ir/ir.js").Kernel} */ (lowered.kernel));
+  const scope = emitHelpers(Object.values(lowered.helpers).map((k) => emitKernel(k)));
+  return instantiate(emitted, scope);
+}
+
+/** A thrown error in words, a trap's with the leg's line. @param {unknown} e @param {Unit[]} units */
+export function thrown(e, units) {
+  const err = /** @type {Error & { trap?: { kind: string, kernel: string, line: number, span: [number, number] } }} */ (e);
+  if (!err.trap) return { trap: false, text: `threw ${err.name}: ${err.message}` };
+  const unit = units.find((u) => u.name === err.trap?.kernel);
+  const p = unit ? placeOf(unit, err.trap.span[0]) : null;
+  return { trap: true, text: `trap ${err.trap.kind}: ${err.message}${p ? ` (${p.file}:${p.line})` : ""}` };
+}
+
 /**
  * @typedef {object} Outcome
  * @property {number} cases  inputs run in the emitted JavaScript
@@ -79,23 +96,13 @@ export function differential(name, entry, lowered, units, o = {}) {
   /** @type {Outcome} */
   const out = { cases: 0, interpreted: 0, agreed: 0, wrong: 0, trapped: 0, threw: 0, apart: 0, most: 0, worst: 0, steps: 0, cells: 0, ms: 0, first: [] };
   const kernel = /** @type {import("../../../kit/ir/ir.js").Kernel} */ (lowered.kernel);
-  const emitted = emitKernel(kernel);
-  const scope = emitHelpers(Object.values(lowered.helpers).map((k) => emitKernel(k)));
-  const js = instantiate(emitted, scope);
+  const js = emit(lowered);
   const told = new Set();
   const tell = (/** @type {string} */ kind, /** @type {() => string} */ text) => { if (!told.has(kind)) { told.add(kind); out.first.push(text()); } };
-  /** @param {unknown} e */
-  const describe = (e) => {
-    const err = /** @type {Error & { trap?: { kind: string, kernel: string, line: number, span: [number, number] } }} */ (e);
-    if (!err.trap) return { trap: false, text: `threw ${err.name}: ${err.message}` };
-    const unit = units.find((u) => u.name === err.trap?.kernel);
-    const p = unit ? placeOf(unit, err.trap.span[0]) : null;
-    return { trap: true, text: `trap ${err.trap.kind}: ${err.message}${p ? ` (${p.file}:${p.line})` : ""}` };
-  };
   /** @param {() => unknown} f @returns {{ value: unknown } | { failed: { trap: boolean, text: string } }} */
-  const attempt = (f) => { try { return { value: f() }; } catch (e) { return { failed: describe(e) }; } };
+  const attempt = (f) => { try { return { value: f() }; } catch (e) { return { failed: thrown(e, units) }; } };
   let interpreting = true;
-  const r = random(hash(name));
+  const r = random(seed(name));
   for (let i = 0; i < n && out.trapped + out.threw < GIVE_UP; i++) {
     const original = entry.cases(r, i);
     const want = entry.oracle(...structuredClone(original));
@@ -132,11 +139,4 @@ export function differential(name, entry, lowered, units, o = {}) {
     tell("wrong", () => `${d.path} is ${brief(d.got)}, the original's is ${brief(d.want)}, for the arguments ${brief(original)}`);
   }
   return out;
-}
-
-/** @param {string} s */
-function hash(s) {
-  let h = 2166136261;
-  for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-  return h >>> 0;
 }
