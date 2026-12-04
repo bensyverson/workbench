@@ -234,7 +234,7 @@ Passed over: a terminal tool first. It is the cheapest to build, but it shows le
 
 ## Calls for Ben
 
-> **Ruled 2026-12-04 (Ben, on calls 1 to 4: "Those all sound reasonable!").** Calls 1, 3 and 4 as recommended. Call 2 had no recommendation; it is read as **narrowing in place (C3)**, since the principles rank easy to guess (2) above one way to say each thing (11), and LoadHigh's third reason, fields changed during a `wait`, does not apply. `if let` and `guard let` are then refusals whose fix shows the narrowing form. Ben may reverse this reading.
+> **Ruled 2026-12-04 (Ben, on calls 1 to 4: "Those all sound reasonable!").** Calls 1, 3 and 4 as recommended. Call 2 had no recommendation; it is read as **narrowing in place (C3)**, since the principles rank easy to guess (2) above one way to say each thing (11), and LoadHigh's third reason, fields changed during a `wait`, does not apply. `if let` and `guard let` are then refusals whose fix shows the narrowing form. **Confirmed (Ben, 2026-12-04):** "I personally prefer the guard form, because I come from Swift, but if != none is easier to guess, I think we should not fight City Hall."
 
 | # | Question | Recommended | Passed over | When the other would be right |
 |---|---|---|---|---|
