@@ -52,7 +52,7 @@ export function importedSpecifiers(text) {
  * its specifiers that are a name. A path or a URL (anything `new URL` could take elsewhere) names none.
  * @param {string} text @returns {string[]}
  */
-export const importedPackages = (text) => importedSpecifiers(text).filter((s) => !s.startsWith(".") && !/[/\\:]/.test(s));
+export const importedPackages = (text) => importedSpecifiers(text).filter((s) => isPackagePath(s) && !s.startsWith(".") && !s.includes("/"));
 
 /** `dir`'s last segment: a package's label. @param {string} url */
 export const labelOf = (url) => url.replace(/\/+$/, "").split("/").pop() ?? url;

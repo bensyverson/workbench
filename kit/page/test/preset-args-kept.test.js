@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRun, replay } from "../../run/index.js";
-import { data, name, run as build } from "../../define/index.js";
+import { data, name, opt, run as build } from "../../define/index.js";
 import { tiny } from "../../run/test/helpers.js";
 import { examplePreset } from "../index.js";
 
@@ -115,6 +115,52 @@ test("putting back the record from before the edit takes the edit with it", () =
   run.runUntil(1);
   assert.equal(held(run), "spare:1 spare:1 brass:10 lead:20");
   assert.deepEqual(run.diagnostics, []);
+});
+
+/** A shelf whose weights may take a tag, an argument most calls leave out. */
+const tagged = tiny("tagged", {
+  state: { held: "str" }, inputs: false, ports: { out: {}, in: {} },
+  slots: {
+    param: { kind: "decl", args: [name("param"), data({ value: "number", min: "number", max: "number" })], as: "params" },
+    weight: { kind: "decl", args: [data({ grams: data("number", { min: 1, max: 99 }), label: "string" }), opt(data({ code: "number" }))] },
+  },
+}, {
+  clock: () => ({ tick: 1 / 4 }),
+  init: (record) => ({ held: record.weight.map((w) => [w].flat()).map(([w, tag]) => `${w.label}:${w.grams}${tag ? `#${tag.code}` : ""}`).join(" ") }),
+  step: (s) => s,
+});
+
+/** The state after `args` are edited in and the param `n` goes from 1 to `to`, with what the run said. */
+function after(dialect, program, args, to) {
+  const p = examplePreset(dialect.runtime.dialect.name, program);
+  assert.ok(p.composed);
+  const run = createRun(p.composed, { runtimes: [dialect.runtime], build: p.build });
+  run.input({ kind: "rebuild", T: 0.25, part: "s", record: p.build("s", {}, { args }) });
+  run.input({ kind: "param", T: 0.5, part: "s", name: "n", value: to });
+  run.runUntil(1);
+  return { held: held(run), said: run.diagnostics.map((d) => d.code) };
+}
+
+test("an edit on an optional argument follows its call past one that leaves the argument out", () => {
+  const optional = ($) => {
+    let c = tagged.grammar("s").param("n", { value: 1, min: 0, max: 5 }).weight({ grams: 1, label: "plain" });
+    if ($.n > 1) c = c.weight({ grams: 2, label: "new" });
+    return c.weight({ grams: 10, label: "brass" }, { code: 1 });
+  };
+  const r = after(tagged, optional, { "s.weight#1:1.code": 55 }, 2);
+  assert.equal(r.held, "plain:1 new:2 brass:10#55");
+  assert.deepEqual(r.said, []);
+});
+
+test("where the program builds only with an edit, another edit still goes to its own call", () => {
+  const needs = ($) => {
+    let c = shelf.grammar("s").param("n", { value: 1, min: 0, max: 5 }).weight({ grams: $.n === 3 ? 500 : 5, label: "heavy" });
+    if ($.n === 3) c = c.weight({ grams: 2, label: "new" });
+    return c.weight({ grams: 10, label: "brass" });
+  };
+  const r = after(shelf, needs, { "s.weight#0:0.grams": 7, "s.weight#1:0.grams": 55 }, 3);
+  assert.equal(r.held, "heavy:7 new:2 brass:55");
+  assert.deepEqual(r.said, []);
 });
 
 test("a record built with no override carries none", () => {

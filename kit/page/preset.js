@@ -68,7 +68,9 @@ function carried(attempt, from) {
   try { same = attempt(from.args); } catch { /* followed below */ }
   if (same?.record && !overridesLost(from, overriddenBy(same.record)).length) return same;
   const plain = attempt();
-  return plain.record ? attempt(followOverrides(plain.record, from)) : attempt(from.args);
+  // a Program that builds only with an edit shows its calls in the build with them at their old addresses
+  const calls = plain.record ?? same?.record;
+  return calls ? attempt(followOverrides(calls, from)) : attempt(from.args);
 }
 
 /**

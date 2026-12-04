@@ -1,0 +1,137 @@
+// Probes for the session 39 review of 39225b28 (findings: shared text places, and wb run against the page). The import paths name the review worktree: point them at the repo.
+// ---- p1
+const W = "/Users/ben/git/workbench/.claude/worktrees/agent-a73c1ef698b4d8982/kit";
+const { createRun, replay } = await import(`${W}/run/index.js`);
+const { data, name, opt } = await import(`${W}/define/index.js`);
+const { tiny } = await import(`${W}/run/test/helpers.js`);
+const { examplePreset } = await import(`${W}/page/index.js`);
+
+const shelf = tiny("shelf", {
+  state: { held: "str" }, inputs: false, ports: { out: {}, in: {} },
+  slots: {
+    param: { kind: "decl", args: [name("param"), data({ value: "number", min: "number", max: "number" })], as: "params" },
+    weight: { kind: "decl", args: [data({ grams: data("number", { min: 1, max: 99 }), label: "string" }), opt(data({ extra: "number" }))] },
+  },
+}, {
+  clock: () => ({ tick: 1 / 4 }),
+  init: (record) => ({ held: (record.weight ?? []).map((w) => `${w.label ?? w[0]?.label}:${w.grams ?? w[0]?.grams}${w[1] ? "+" + w[1].extra : ""}`).join(" ") }),
+  step: (s) => s,
+});
+
+function go(title, program, args, sets) {
+  const p = examplePreset("shelf", program);
+  if (!p.composed) return console.log(title, p.diagnostics.map((d) => d.message));
+  const run = createRun(p.composed, { runtimes: [shelf.runtime], build: p.build });
+  console.log("==", title);
+  console.log(" init  ", run.state("s").held);
+  run.input({ kind: "rebuild", T: 0.25, part: "s", record: p.build("s", {}, { args }) });
+  run.runUntil(0.3);
+  console.log(" edited", run.state("s").held);
+  let T = 0.5;
+  for (const n of sets) {
+    try { run.input({ kind: "param", T, part: "s", name: "n", value: n }); } catch (e) { console.log(" refused", e.message); }
+    run.runUntil(T + 0.1);
+    console.log(` n=${n}  `, run.state("s").held);
+    T += 0.25;
+  }
+  console.log(" said", run.diagnostics.map((d) => `${d.code} ${d.message.slice(0, 220)}`));
+  const rec = JSON.parse(JSON.stringify(run.record()));
+  console.log(" replay", replay(p.composed, { runtimes: [shelf.runtime], build: p.build }, rec).ok);
+}
+
+const base = ($) => shelf.grammar("s").param("n", { value: 2, min: 0, max: 5 });
+
+// A: two edits on two iterations of a loop; shrink to one iteration
+go("loop shrinks 2 -> 1 with an edit on each", ($) => { let c = base($); for (let i = 0; i < $.n; i++) c = c.weight({ grams: 1, label: `w${i}` }); return c; },
+  { "s.weight#0:0.grams": 11, "s.weight#1:0.grams": 22 }, [1]);
+
+// B: one edit on the 2nd iteration; the loop shrinks to the first only
+go("loop shrinks, edit on the removed iteration", ($) => { let c = base($); for (let i = 0; i < $.n; i++) c = c.weight({ grams: 1, label: `w${i}` }); return c; },
+  { "s.weight#1:0.grams": 22 }, [1]);
+
+// C: filtered list: edit on 'b', a param drops 'a'
+go("filtered loop drops an earlier item", ($) => { let c = base($); for (const l of ["a", "b", "c"].filter((x) => !($.n === 1 && x === "a"))) c = c.weight({ grams: 1, label: l }); return c; },
+  { "s.weight#1:0.grams": 22 }, [1]);
+
+// D: optional argument: an earlier call of the slot omits it; the edit's call moves
+go("edit on an optional argument whose call moves, an earlier call omitting it", ($) => {
+  let c = base($).weight({ grams: 1, label: "plain" });
+  if ($.n < 2) c = c.weight({ grams: 2, label: "gone" });
+  return c.weight({ grams: 10, label: "brass" }, { extra: 1 });
+}, { "s.weight#1:1.extra": 55 }, [1]);
+
+// E: plain build refuses (only builds with an edit), and another edit's call moves
+go("plain build fails; a second edit's address now names another call", ($) => {
+  let c = base($).weight({ grams: $.n === 3 ? 500 : 5, label: "heavy" });
+  if ($.n === 3) c = c.weight({ grams: 2, label: "new" });
+  return c.weight({ grams: 10, label: "brass" });
+}, { "s.weight#0:0.grams": 7, "s.weight#1:0.grams": 55 }, [3]);
+
+// ---- p2
+const W = "/Users/ben/git/workbench/.claude/worktrees/agent-a73c1ef698b4d8982";
+const { loadPreset } = await import(`${W}/kit/core/load.js`);
+const { hashText, textOf, MANIFEST_PATH } = await import(`${W}/kit/package/index.js`);
+const { play } = await import(`${W}/kit/wb/index.js`);
+const { ENV } = await import(`${W}/scripts/wb/env.js`);
+const { readPackageDir } = await import(`${W}/scripts/pkg/dir.js`);
+const { createSession } = await import(`${W}/kit/page/host/session.js`);
+const { writeBack } = await import(`${W}/kit/page/writeback.js`);
+const { textFileOf } = await import(`${W}/kit/core/text-file.js`);
+const { reloadText } = await import(`${W}/kit/core/load.js`);
+const { fileSiteOf } = await import(`${W}/kit/define/index.js`);
+
+const EXAMPLE = "examples/bench.js";
+async function bench(text) {
+  const files = readPackageDir(`${W}/examples/lens`);
+  const manifest = JSON.parse(String(textOf(files[MANIFEST_PATH])));
+  manifest.files[EXAMPLE] = await hashText(text);
+  const loaded = await loadPreset({ packages: { lens: { ...files, [EXAMPLE]: text, [MANIFEST_PATH]: JSON.stringify(manifest) } }, package: "lens", example: EXAMPLE }, ENV);
+  if (!loaded.composed) throw new Error(loaded.diagnostics.map((d) => d.text).join());
+  return loaded;
+}
+const radii = (s) => JSON.stringify(s.lenses.map((l) => l.r));
+
+/** the page's own way: each argument edit written into the text and installed, each param sent */
+async function page(text, steps) {
+  const loaded = await bench(text);
+  const session = createSession(loaded, { requestFrame: () => {}, run: { seed: 0 } });
+  let now = loaded;
+  for (const s of steps) {
+    if (s.param !== undefined) session.page.run.inputNow({ kind: "param", part: "bench", name: "focus", value: s.param });
+    else {
+      const w = writeBack(now.source, session.recordOf("bench"), `arg.${s.arg}`, s.value, textFileOf(now));
+      if (!w.ok) return console.log(" page writeBack refused", w.message);
+      now = await reloadText(now, w.text, { ...ENV, renderCheck: async () => [] });
+      const r = session.install(now);
+      if (!r.ok) return console.log(" install refused", r.why);
+    }
+  }
+  session.page.run.runUntil(session.page.run.seconds + 0.5);
+  console.log(" page radii", radii(session.page.run.state("bench")));
+  session.stop();
+}
+async function wb(text, steps) {
+  const inputs = steps.map((s, i) => `${(i + 1) / 10}:${s.param !== undefined ? `bench.param.focus=${s.param}` : `bench.arg.${s.arg}=${s.value}`}`);
+  try {
+    const r = await play({ target: "bench", roots: {}, loaded: await bench(text) }, { inputs, seconds: 1, state: ["bench"] }, ENV);
+    console.log(" wb   radii", radii(r.read.state[0].state), r.diagnostics.filter((d) => d.code !== "H011").map((d) => `${d.code} T=${d.T} ${d.message.slice(0, 160)}`));
+  } catch (e) { console.log(" wb threw", e.message); }
+}
+const head = `import { lens } from "../lens.grammar.js";\n\nexport default ($) => {\n  let c = lens("bench").param("focus", { value: 5, min: 0, max: 10 });\n`;
+async function both(title, body, steps) {
+  console.log("==", title);
+  await page(head + body + "\n};\n", steps);
+  await wb(head + body + "\n};\n", steps);
+}
+
+// 1: a param takes the edited call away and brings it back
+await both("edit, call removed, call back", `  if ($.focus < 8) c = c.lens({ radius: 12, at: [30, 40] });\n  return c.lens({ radius: 20, at: [65, 60] });`,
+  [{ arg: "bench.lens#0:0.radius", value: 7 }, { param: 9 }, { param: 5 }]);
+
+// 2: as 1, then a second edit of another call
+await both("edit, call removed, call back, another edit", `  c = c.lens({ radius: 20, at: [65, 60] });\n  if ($.focus < 8) c = c.lens({ radius: 12, at: [30, 40] });\n  return c;`,
+  [{ arg: "bench.lens#1:0.radius", value: 7 }, { param: 9 }, { param: 5 }, { arg: "bench.lens#0:0.radius", value: 9 }]);
+
+// 3: loop with one iteration at edit time, more later
+await both("a loop of one iteration edited, then grown", `  for (let i = 4; i < $.focus; i++) c = c.lens({ radius: 12, at: [30, 40] });\n  return c;`,
+  [{ arg: "bench.lens#0:0.radius", value: 7 }, { param: 7 }]);

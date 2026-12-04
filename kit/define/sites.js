@@ -66,9 +66,11 @@ function addressAt(record, address, place) {
   const a = parseAddress(address);
   if (!a || a.n === null) return null;
   const from = `.${a.slot}#${a.n}:`;
+  const programs = [record, ...(HELD.get(record) ?? [])].filter((r) => GRAMMARS.has(r)).map((r) => instancesOf(GRAMMARS.get(r), /** @type {Record<string, any>} */ (r)));
   /** @type {string[]} */
   const found = [];
-  for (let n = 0; fileSiteOf(/** @type {Record<string, any>} */ (record), `arg.${a.tag}.${a.slot}#${n}:${a.arg}`); n++) {
+  // every call of the slot is asked, one that lacks the argument included: a later one may have it
+  for (let n = 0; programs.some((instances) => callNamed(instances, { ...a, n })); n++) {
     const other = address.replace(from, `.${a.slot}#${n}:`);
     if (placeOf(record, other) === place) found.push(other);
   }
