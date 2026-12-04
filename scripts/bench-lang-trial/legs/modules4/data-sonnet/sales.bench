@@ -1,0 +1,24 @@
+bench 1
+use "data.bench" { DataB, total, average, size }
+
+let minUnits = param(50, in: 0...500)  // GUESS: a top-level param gives Param<f64>, and the page finds it without a builder field
+
+pub let sales = DataB()
+  .source(orders, csv: sales,
+    text: [date: .(), region: .()],
+    number: [units: .(), price: .()],
+    flag: [returned: .()])
+  .table(big, start: .source(orders))
+  .filter(keep: (r) => (r[units] ?? 0) >= minUnits.value)
+  .filter(keep: (r) => !(r[returned] ?? false))
+  .derive(revenue, f: (r) => (r[units] ?? 0) * (r[price] ?? 0))
+  .derive(month, f: (r) => (r[date] ?? "").slice(0, 7))
+  .table(monthly, start: .table(big))
+  .group(by: [month, region], make: [
+    revenue: (g) => g.total(revenue),  // GUESS: a Program's lambda may call functions it imported with `use`
+    orders: (g) => f64(g.size()),
+    avgPrice: (g) => g.average(price)
+  ])
+  .sortNum(by: revenue, descending: true)
+  .limit(n: 24)
+  .chart(trend, table: monthly, mark: .line, x: month, y: revenue, color: region)

@@ -1,0 +1,343 @@
+bench 1
+
+// The prescription as numbers: glass indices at three wavelengths, surface positions, the geometry checks,
+// first-order optics, and an exact ray trace with the aiming of rays through the stop.
+
+// ---- types ----
+
+/// A surface as written.
+pub record Surface { radius: f64, size: f64, glass: String, t: f64?, stop: bool? }
+
+/// nd and vd of a glass.
+pub record Dispersion { nd: f64, vd: f64 }
+
+/// A catalog entry.
+pub record Glass { name: String, nd: f64, vd: f64 }
+
+/// A surface as the tracer reads it; n holds the index at F, d and C.
+pub record Surf { z: f64, r: f64, c: f64, semi: f64, n: [f64], nd: f64, vd: f64, stop: bool, glass: String, t: f64 }
+
+pub record System { surf: [Surf], stopI: int, errors: [String], rs: f64 }
+
+pub record Problem { index: int, message: String }
+
+/// A ray: where it is and which way it goes.
+pub record Ray { pos: vec3, dir: vec3 }
+
+/// A trace's result. pts are the [z, y] points so far.
+// REWRITE: the original's one object with optional ok/blocked/at/x.. fields becomes four cases.
+pub union Trace {
+  miss(pts: [vec2]),
+  tir(at: int, pts: [vec2]),
+  clipped(at: int, pts: [vec2]),
+  through(ray: Ray, pts: [vec2]),
+}
+
+/// A field point.
+// REWRITE: the original tells the two kinds apart by cfg.dist === 0; a union says it outright.
+// DIFFERS: a "near" point with dist 0 would have been read as at infinity by the original; here it divides by zero in the float sense (no trap).
+pub union Field { infinity(theta: f64), near(dist: f64, height: f64) }
+
+pub record FirstOrder { ok: bool, efl: f64, imgZ: [f64], infZ: [f64], ys: f64, mag: f64, lastZ: f64 }
+
+record Run { u: f64, yLast: f64, yStop: f64 }
+
+record Sample { qx: f64, qy: f64, x: f64, y: f64 }
+
+// ---- constants ----
+
+pub let WAVES: [String] = ["F", "d", "C"]
+pub let FALLBACK: Dispersion = Dispersion(nd: 1.5168, vd: 64.17)
+
+// nF - nC = (nd - 1) / vd; d sits SPLIT of the way up from C to F (the normal-glass line).
+let SPLIT: f64 = 0.69
+
+// where a ray's drawn path begins: this many mm before the first vertex
+let ZL: f64 = -12
+
+// ---- geometry ----
+
+/// The glass index at F, d and C.
+pub fn indices(nd: f64, vd: f64) -> [f64] {
+  let delta = (nd - 1) / vd
+  return [nd + SPLIT * delta, nd, nd - (1 - SPLIT) * delta]
+}
+
+/// Number(<text>) for a catalog cell; a missing cell is nan.
+// REWRITE: Bench has no Number(); this helper stands in for it.
+// DIFFERS: JavaScript's Number also reads "0x10", "Infinity", "1_000"-less forms like ".5e3"; toF64's accepted forms are only "everything a float prints as", so those cells can give nan here.
+fn number(text: String?) -> f64 {
+  if text == none { return nan }
+  let s = text.trim()
+  // GUESS: trim() removes "\r" and spaces as JavaScript's Number does; Number("") is 0, which toF64 would call none.
+  if s == "" { return 0 }
+  return s.toF64() ?? nan
+}
+
+/// The catalog from glasses.csv's text.
+pub fn parseCatalog(text: String) -> [String: Glass] {
+  var out = [String: Glass]()
+  let rows = text.split("\n")
+  // GUESS: slice's second bound has no default, so rows.count is given; a bound past the end is held to count.
+  for line in rows.slice(1, rows.count) {
+    let cells = line.split(",")
+    // GUESS: get(i) on a list is the safe read where JavaScript's destructuring gives undefined.
+    let code = cells.get(0) ?? ""
+    if code != "" {
+      // DIFFERS: a missing name cell is "" here, undefined in the original.
+      let name = cells.get(1) ?? ""
+      out[code] = Glass(name: name, nd: number(cells.get(2)), vd: number(cells.get(3)))
+    }
+  }
+  return out
+}
+
+/// nd and vd as a six-digit code carries them.
+pub fn codeIndex(code: String) -> Dispersion {
+  // GUESS: String.slice counts code points; the original's counts UTF-16 units, the same for digits.
+  let head = code.slice(0, 3)
+  let tail = code.slice(3, code.chars.count)
+  return Dispersion(nd: 1 + number(head) / 1000, vd: number(tail) / 10)
+}
+
+/// How far a sphere of radius r (0 is flat) lies behind its vertex at height y.
+pub fn sag(r: f64, y: f64) -> f64 {
+  if r == 0 { return 0 }
+  // GUESS: sign(r) is -1, 0 or 1 for a number, as JavaScript's Math.sign; only r != 0 reaches it here.
+  return r - sign(r) * sqrt(max(0, r * r - y * y))
+}
+
+/// Problems a person can see in the numbers alone.
+pub fn geometryProblems(surface: [Surface]) -> [Problem] {
+  var out: [Problem] = []
+  let n = surface.count
+  for i in 0 ..< n {
+    let s = surface[i]
+    if s.radius != 0 && abs(s.radius) < s.size {
+      out.push(Problem(index: i, message: "surface {i + 1}: radius {s.radius} is smaller than its semi-diameter {s.size}, so the sphere does not reach the edge"))
+    }
+    if i < n - 1 {
+      let next = surface[i + 1]
+      let y = min(s.size, next.size)
+      let edge = (s.t ?? 0) + sag(next.radius, y) - sag(s.radius, y)
+      if edge < 0.05 {
+        let what = if s.glass == "air" { "the air gap" } else { "the element" }
+        // DIFFERS: {edge:.2} rounds halves away from zero on the decimal digits; toFixed(2) rounds the exact binary value, so a few edges like 1.005 print 1.01 here and 1.00 there. A tiny negative edge prints "-0.00" in JavaScript; the draft does not say what {x:.2} gives, GUESS "0.00".
+        out.push(Problem(index: i, message: "surfaces {i + 1} and {i + 2}: {what} has an edge thickness of {edge:.2} mm at height {y}, so the surfaces cross"))
+      }
+    }
+  }
+  return out
+}
+
+/// The lens as the tracer reads it. A code the catalog lacks becomes a stand-in crown and an error.
+pub fn buildSystem(surface: [Surface], catalog: [String: Glass]) -> System {
+  var surf: [Surf] = []
+  var errors: [String] = []
+  var stopI: int = -1
+  var z: f64 = 0
+  // REWRITE: forEach with a closure that assigns z (and pushes) becomes a for loop over indexed(), since a lambda may not assign.
+  for (i, s) in surface.indexed() {
+    var nd: f64 = 1
+    var vd: f64 = 0
+    var n: [f64] = [1.0, 1.0, 1.0]
+    if s.glass != "air" {
+      let g = catalog[s.glass]
+      if g != none {
+        nd = g.nd
+        vd = g.vd
+      } else {
+        errors.push("surface {i + 1}: glass {s.glass} is not in the catalog (a stand-in crown is used)")
+        nd = FALLBACK.nd
+        vd = FALLBACK.vd
+      }
+      n = indices(nd, vd)
+    }
+    let t = s.t ?? 0
+    let isStop = s.stop == true
+    // REWRITE: Bench has no findIndex, so the first stop's index is recorded while building.
+    if isStop && stopI < 0 { stopI = i }
+    surf.push(Surf(z: z, r: s.radius, c: if s.radius == 0 { 0 } else { 1 / s.radius }, semi: s.size, n: n, nd: nd, vd: vd, stop: isStop, glass: s.glass, t: t))
+    z += t
+  }
+  return System(surf: surf, stopI: stopI, errors: errors, rs: 0)
+}
+
+// ---- first-order optics ----
+
+fn run(surf: [Surf], w: int, y1: f64, u1: f64) -> Run {
+  var y = y1
+  var u = u1
+  var n: f64 = 1
+  var yStop: f64 = 0
+  var yLast: f64 = 0
+  for i in 0 ..< surf.count {
+    let s = surf[i]
+    if s.stop { yStop = y }
+    yLast = y
+    u = (n * u - y * (s.n[w] - n) * s.c) / s.n[w]
+    n = s.n[w]
+    if i < surf.count - 1 { y += s.t * u }
+  }
+  return Run(u: u, yLast: yLast, yStop: yStop)
+}
+
+/// The first-order facts for an object at objDist mm (0 is infinity).
+pub fn firstOrder(sys: System, objDist: f64) -> FirstOrder {
+  let surf = sys.surf
+  let lastZ = surf[surf.count - 1].z
+  // REWRITE: the original's local is named inf; here that would hide the constant inf used below, so it is atInf.
+  let atInf = [0, 1, 2].map((w) => run(surf, w, 1, 0))
+  let d = atInf[1]
+  if abs(d.u) < 1e-9 {
+    return FirstOrder(ok: false, efl: inf, imgZ: [0.0, 0.0, 0.0], infZ: [0.0, 0.0, 0.0], ys: 0, mag: 0, lastZ: lastZ)
+  }
+  let efl = -1 / d.u
+  let infZ = atInf.map((r) => lastZ - r.yLast / r.u)
+  let near = if objDist == 0 { atInf } else { [0, 1, 2].map((w) => run(surf, w, 1, 1 / objDist)) }
+  let imgZ = near.map((r) => if abs(r.u) < 1e-9 { 1e6 } else { lastZ - r.yLast / r.u })
+  let mag = if objDist == 0 { 0.0 } else { (1 / objDist) / near[1].u }
+  return FirstOrder(ok: efl > 0 && imgZ[1] < 1e5, efl: efl, imgZ: imgZ, infZ: infZ, ys: d.yStop, mag: mag, lastZ: lastZ)
+}
+
+// ---- the exact trace ----
+
+/// Traces one ray through surfaces 0..upTo (all when upTo is -1). A ray outside a surface's semi-diameter
+/// (the stop's opening for the stop) is clipped there, unless noClip. miss and tir are the original's ok: false.
+pub fn traceRay(sys: System, w: int, ray: Ray, upTo: int = -1, noClip: bool = false) -> Trace {
+  var x = ray.pos.x
+  var y = ray.pos.y
+  var z = ray.pos.z
+  var dx = ray.dir.x
+  var dy = ray.dir.y
+  var dz = ray.dir.z
+  var pts: [vec2] = [vec2(z, y)]
+  let last = if upTo < 0 { sys.surf.count - 1 } else { upTo }
+  var n: f64 = 1
+  // REWRITE: scalar locals are kept instead of vec3 operations, so the order of every float operation is the original's.
+  for i in 0 ..< last + 1 {
+    let s = sys.surf[i]
+    let lz = z - s.z
+    let t: f64
+    if s.c == 0 {
+      if dz < 1e-9 { return .miss(pts: pts) }
+      t = -lz / dz
+    } else {
+      let b = x * dx + y * dy + lz * dz - s.r * dz
+      let c = x * x + y * y + lz * lz - 2 * s.r * lz
+      let disc = b * b - c
+      if disc < 0 { return .miss(pts: pts) }
+      t = -b - sign(s.r) * sqrt(disc)
+    }
+    if t < -1e-6 { return .miss(pts: pts) }
+    x += t * dx
+    y += t * dy
+    z += t * dz
+    pts.push(vec2(z, y))
+    let lim = if s.stop { sys.rs } else { s.semi }
+    if !noClip && x * x + y * y > lim * lim * 1.000001 { return .clipped(at: i, pts: pts) }
+    let n2 = s.n[w]
+    if n2 != n {
+      var nx: f64 = 0
+      var ny: f64 = 0
+      var nz: f64 = -1
+      if s.c != 0 {
+        nx = x / s.r
+        ny = y / s.r
+        nz = (z - s.z - s.r) / s.r
+      }
+      let cosi = -(dx * nx + dy * ny + dz * nz)
+      let eta = n / n2
+      let k = 1 - eta * eta * (1 - cosi * cosi)
+      if k < 0 { return .tir(at: i, pts: pts) }
+      let f = eta * cosi - sqrt(k)
+      dx = eta * dx + f * nx
+      dy = eta * dy + f * ny
+      dz = eta * dz + f * nz
+      n = n2
+    }
+  }
+  return .through(ray: Ray(pos: vec3(x, y, z), dir: vec3(dx, dy, dz)), pts: pts)
+}
+
+/// Where a traced ray meets the plane z = zPlane: [x, y].
+pub fn atPlane(r: Ray, zPlane: f64) -> vec2 {
+  let t = (zPlane - r.pos.z) / r.dir.z
+  return vec2(r.pos.x + t * r.dir.x, r.pos.y + t * r.dir.y)
+}
+
+/// The ray through (qx, qy) on the first vertex plane, for a field point.
+fn launch(cfg: Field, qx: f64, qy: f64) -> Ray {
+  let dx: f64
+  let dy: f64
+  let dz: f64
+  // GUESS: a let with no value may be assigned in each arm of a statement match, as in each branch of an if.
+  match cfg {
+    .infinity(theta) => {
+      dx = 0
+      dy = -sin(theta)
+      dz = cos(theta)
+    }
+    .near(dist, height) => {
+      let vy = qy - height
+      // GUESS: hypot takes three arguments. The draft lists hypot only; length(vec3(..)) may not match hypot's bits.
+      let len = hypot(qx, vy, dist)
+      dx = qx / len
+      dy = vy / len
+      dz = dist / len
+    }
+  }
+  let t = -ZL / dz
+  return Ray(pos: vec3(qx - t * dx, qy - t * dy, ZL), dir: vec3(dx, dy, dz))
+}
+
+/// The traced ray's final ray, when it came through.
+fn arrived(r: Trace) -> Ray? {
+  match r {
+    .through(ray) => { return ray }
+    _ => { return none }
+  }
+}
+
+/// Finds the ray that crosses the stop plane at (px * rs, py * rs) for a field point and wavelength, and traces it in full.
+/// Secant steps on the launch point, x and y apart. none when no ray gets there.
+pub fn aimedRay(sys: System, w: int, cfg: Field, px: f64, py: f64) -> Trace? {
+  let tx = px * sys.rs
+  let ty = py * sys.rs
+  let zs = sys.surf[sys.stopI].z
+  var qx = tx
+  var qy = ty
+  match cfg {
+    .infinity(theta) => {
+      qy -= (-sin(theta) / cos(theta)) * zs
+    }
+    .near(dist, height) => {
+      let u = dist / (zs + dist)
+      qx = tx * u
+      qy = height + (ty - height) * u
+    }
+  }
+  var sx: f64 = 1
+  var sy: f64 = 1
+  var prev: Sample? = none
+  // GUESS: a loop variable that is never read is allowed (no "_" form for loops is listed).
+  for k in 0 ..< 12 {
+    let r = traceRay(sys, w, launch(cfg, qx, qy), sys.stopI, true)
+    // REWRITE: the original reads r.ok then r.x; with a union the through case is opened by a helper and a none test.
+    let hit = arrived(r)
+    if hit == none { return none }
+    let ex = tx - hit.pos.x
+    let ey = ty - hit.pos.y
+    if abs(ex) < 1e-6 && abs(ey) < 1e-6 { return traceRay(sys, w, launch(cfg, qx, qy)) }
+    if prev != none {
+      let gx = if abs(qx - prev.qx) > 1e-12 { (hit.pos.x - prev.x) / (qx - prev.qx) } else { sx }
+      let gy = if abs(qy - prev.qy) > 1e-12 { (hit.pos.y - prev.y) / (qy - prev.qy) } else { sy }
+      if gx > 0.05 && gx < 20 { sx = gx }
+      if gy > 0.05 && gy < 20 { sy = gy }
+    }
+    prev = Sample(qx: qx, qy: qy, x: hit.pos.x, y: hit.pos.y)
+    qx += ex / sx
+    qy += ey / sy
+  }
+  return none
+}

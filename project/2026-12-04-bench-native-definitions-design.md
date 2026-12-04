@@ -21,8 +21,6 @@
 
 ## The short version
 
-## The short version
-
 - **A package is Bench modules.** One `language` declaration names the root builder and holds the hooks (`check`, `describe`, `clock`, `init`, `step`, `text`). Everything `defineDialect`, `defineGrammar` and `defineRuntime` held becomes a type, a builder field, a function or a `file` constant. Views stay JavaScript: the declared UI exception.
 - **A builder is a record whose fields are chain steps.** The field's type says how the step is called. A map field keyed by a `name` kind (`[OpName: Op]`) makes the step's first argument a new identifier, so `.op(a, …)` declares `a` and `.heard(a)` names it. That one rule replaces `name()`, `ref()`, namespaces and every string reference.
 - **Two binding times, one rule.** Every top-level `let` is computed once, at build time, by the interpreter. A lambda in a Program is a run-time function: it may capture build-time values (folded in as constants) and `Param` values (read live), and nothing else. A builder value is the one record that may hold a function, and it is frozen once built.
