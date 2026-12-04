@@ -9,14 +9,15 @@ Start with `job orient`, then this doc. Current only if nothing is committed aft
 - **Package files are editable in the page** (stage 2, `twwNv3`): Apply starts a new run, Undo and Redo move text and package versions together, a package downloads as a bundle. The in-page agent cannot edit packages. Review fixed a half-landed Apply during an open, and lost typing during a slow Apply.
 - **`wb run` judges inputs in stamp order** on a session holding the earlier ones, installing argument edits as the page does.
 - Trial checkers and scaffolds work with auto-wiring; `wb show` lists a keyed Control's keys.
+- **Fixes for a browser pass** (`f3f3af10`, `8b996563`, read at integration, **not independently reviewed**): long files scroll inside the Editor tile (a `.row` class collision; row splits in layouts now scroll their cells too); presets refresh after a package edit; a package edit no longer reuses modules that held state from the old files (custom element modules and their imports still keep theirs, so a module shared with a runtime keeps its state); the gallery build copies a package with an `origin` whole.
 
 ## Prerelease and artifacts
 
-`npm run test:prerelease` at `59dc920d`: 64 of 64 pass (69 s). Fast suite: 6,079 tests, about 24 s.
+`npm run test:prerelease` at `8b996563`: 64 of 64 pass (75 s). Fast suite: 6,089 tests, about 29 s, close to its 30 s budget.
 
-Republished from `59dc920d`: [gallery](https://claude.ai/artifact/Lu3sG2GkSNErB35zpQ1HZD) `1796341234-45f6`, [survey](https://claude.ai/artifact/QwfbA39PhfUMwaHmD6va6n) `1796341263-b33b`. Checked headless through `local-fake.html` only; **never opened on claude.ai** (`A9jSbi` stays open for that, and `FrA20O`'s playground criterion).
+Republished from `8b996563`: [gallery](https://claude.ai/artifact/Lu3sG2GkSNErB35zpQ1HZD) `1796342680-86fa` (486 files), [survey](https://claude.ai/artifact/QwfbA39PhfUMwaHmD6va6n) `1796342684-9d03` (331). Checked headless through `local-fake.html` only; **never opened on claude.ai** (`A9jSbi` stays open for that, and `FrA20O`'s playground criterion). Neither gets an automatic card picture.
 
-**The gallery build is at its cap:** 497 listed files, the test allows 500, the platform 511. Fix that before adding anything to the gallery.
+The gallery build lists 485 files; the test holds it to 490, the platform to 511. Nearly everything left is fetched by some entry.
 
 ## What needs Ben's eyes
 
@@ -32,9 +33,8 @@ Browser, by hand: open the gallery, check dark mode, edit a package file and App
 
 1. Stage 3, reload package code in place (`9fvyzh`). A custom element cannot be redefined in a page, so view-only swaps can cover only `render` and `panel` views unless element tags change.
 2. `mlVMDJ`: a package edit is accepted only if the Program builds on it, so two broken packages cannot be fixed in the page. Needs a decision (apply several drafts as one step, or accept a version while the Program is unbuilt).
-3. `4j56rI`: the gallery build makes a vendored, unmodified package read as modified.
-4. Other issues filed this session: `Fh4vro`, `JB2icv`, `CUBVNP` (latent preset item only), `Nl8wou`, `mAcB26`, `EiqVIo`. `Zi0KLB` (Apply or Undo overwrites typing) is probably fixed by stage 2: verify, then close.
-5. From earlier: `iv5Apm` items 3-7, `UiS8P9` (zip downloads), timeline stage 2, params in package tests.
+3. Other issues filed this session: `JB2icv`, `CUBVNP` (latent preset item only), `Nl8wou`. `Zi0KLB` (Apply or Undo overwrites typing) is probably fixed by stage 2: verify, then close.
+4. From earlier: `iv5Apm` items 3-7, `UiS8P9` (zip downloads), timeline stage 2, params in package tests.
 
 ## Decisions made without Ben (options passed over)
 
@@ -50,4 +50,5 @@ Browser, by hand: open the gallery, check dark mode, edit a package file and App
 ## Traps and cautions
 
 - `core.js` is about 520 lines, past the ceiling.
+- A short Editor text with long lines shows a 17px vertical scroll in headless WebKit; real Safari and Chrome unchecked.
 - Fourteen stale `.claude/worktrees` folders from earlier sessions remain.
