@@ -1,0 +1,27 @@
+bench 1
+use "fm.bench" { Patch }
+
+// The power the velocity curve raises velocity to, set by a slider.
+let curvePower: Param<f64> = param(2, in: 0.5...3)
+
+pub let epiano: Patch = Patch()
+  .title("epiano")  // STRAIN: repeats the name of this `let`; I wanted the Program's name to come from the `let` itself.
+  // GUESS: bits has no usual value in the task, so 16 is my choice.
+  .settings(voices: 6, bits: 16, gain: 0.4)
+  .envelope(body, attack: 0.003, decay: 1.4, sustain: 0.1, release: 0.35)
+  .envelope(tine, attack: 0.001, decay: 0.25, sustain: 0.05, release: 0.2)
+  .operator(a, ratio: 1, level: 1, velocitySensitivity: 0.6, envelope: body)
+  .operator(m, ratio: 14, level: 1, velocitySensitivity: 0.8, envelope: tine)
+  .operator(b, ratio: 1, level: 0.7, detune: 4, velocitySensitivity: 0.6, envelope: body)
+  .operator(n, ratio: 1, level: 0.9, velocitySensitivity: 0.4, envelope: body)
+  .cable(from: m, to: a, amount: 1)
+  .cable(from: n, to: b, amount: 1)
+  .carrier(a)
+  .carrier(b)
+  .note(note: 60, velocity: 0.8, start: 0, duration: 0.5)
+  .note(note: 64, velocity: 0.7, start: 0.5, duration: 0.5)
+  .note(note: 67, velocity: 0.75, start: 1, duration: 0.5)
+  .note(note: 72, velocity: 0.9, start: 1.5, duration: 1.5)
+  // GUESS: `clamped()` takes its bounds from the context (the curve's return type).
+  .curve((v) => (v ** curvePower.value).clamped())
+  .brightness(param(1, in: 0...2))

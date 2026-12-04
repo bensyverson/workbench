@@ -11,7 +11,8 @@ A dry blind trial of draft designs for the Bench language. Each blind leg reads 
 - `drafts/modules1/modules.md`: defining a language in Bench (types, names, builders, the `language` block, ports, files, params), on round 4's core; the reference [the native definitions design](../../project/2026-12-04-bench-native-definitions-design.md) is probed with.
 - `task.md`: task 1, porting Grotesk's `prims.js` plus `nameOf` and `shape`, with the rules and the report's sections. `task-synth.md`: task 2, the FM synth's envelope, graph and pitch helpers. `task-calc.md`: task 3, the playground's calculator evaluator (recursion, failure, a closure's counter).
 - `task-modules.md`: the rules and report sections of a module task; `task-fm-module.md` (the FM synth, with a lambda and params added) and `task-langplay-module.md` (the playground, the non-game leg): each describes a workbench in words, for a leg to define as a module plus one Program. `check-modules.sh <out>`: the edition line, leftovers of the JavaScript Definition API, types in strings, quoted step arguments, and the GUESS and STRAIN counts.
-- `LEG-PROMPT-M1.md`: the brief of a module leg.
+- `drafts/modules2/modules.md`: round 1's reference revised from [its findings](../../project/2026-12-04-bench-modules-probe-round1-findings.md) (the Program's name, names from data files, hooks' bodies, `text` and views get `p`, order across inputs).
+- `LEG-PROMPT-M1.md`, `LEG-PROMPT-M2.md`: the brief of a module leg, rounds 1 and 2.
 - `LEG-PROMPT.md` (round 1, task 1 only) `LEG-PROMPT-R2.md` (round 2, both tasks) `LEG-PROMPT-R3.md` (round 3, task 3) and `LEG-PROMPT-R4.md` (round 4, task 3 again): the brief each leg gets.
 - `legs/<round>/<draft>-<model>/`: each leg's ports and `REPORT.md`.
 

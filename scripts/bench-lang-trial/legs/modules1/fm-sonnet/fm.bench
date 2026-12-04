@@ -1,0 +1,214 @@
+bench 1
+use "pitch.bench" { noteHz, noteName, opHz }
+// GUESS: graph.bench's `order` is declared against a Cable that it cannot know; I assume it was adjusted to take this file's [Cable] (a record with from, to, amount) and reads from/to only.
+use "graph.bench" { order }
+
+name EnvName
+name OpName
+
+record Settings {
+  sampleRate: int in 8000...96000 = 44100,
+  voices: int in 1...16,
+  // GUESS: the task gives no usual value for bits, so it is required here and the Program states it.
+  bits: int in 4...24,
+  gain: f64 in 0...1 = 0.45,
+  // GUESS: transpose is a f64 so it adds to a note number without a conversion.
+  transpose: f64 in -24...24 = 0,
+  stretch: f64 in 0.25...4 = 1,
+}
+
+record Env {
+  attack: f64 in 0...10,
+  decay: f64 in 0...10,
+  sustain: f64 in 0...1,
+  release: f64 in 0...10,
+}
+
+record Operator {
+  ratio: f64 in 0...24,
+  level: f64 in 0...8,
+  feedback: f64 in 0...4 = 0,
+  detune: f64 in -100...100 = 0,
+  velocitySensitivity: f64 in 0...1 = 0.5,
+  envelope: EnvName,
+}
+
+record Cable {
+  from: OpName,
+  to: OpName,
+  amount: f64 in 0...8,
+}
+
+record Note {
+  note: int in 0...127,
+  velocity: f64 in 0...1,
+  start: f64 in 0...60,
+  duration: f64 in 0...60,
+}
+
+record Key {
+  index: int,
+  on: bool,
+  velocity: f64 in 0...1,
+}
+
+record Voice {
+  note: int,
+  velocity: f64 in 0...1,
+  held: bool,
+  age: int,
+}
+
+record State {
+  title: String,
+  voiceLimit: int,
+  voices: [Voice] max 16,
+  played: int,
+  operator: [OpName: Operator],
+  envelope: [EnvName: Env],
+  cable: [Cable],
+  carrier: [OpName],
+  phrase: [Note],
+  out sounding: int,
+  out anyHeld: bool,
+}
+
+// STRAIN: I wanted the Program's own name (the name of its `let`) for `text`, but nothing hands it to a hook, so the patch carries a `title` that the Program must repeat.
+// GUESS: a field of function type that is optional is written `((<P>) -> <R>)?`; and a ranged number type may appear in a function type.
+// GUESS: an optional param field is written `Param<f64>?`.
+pub builder Patch {
+  title: String,
+  settings: Settings,
+  envelope: [EnvName: Env],
+  operator: [OpName: Operator] max 8,
+  cable: [Cable],
+  carrier: [OpName] min 1,
+  note: [Note] min 1,
+  curve: ((f64 in 0...1) -> f64 in 0...1)?,
+  brightness: Param<f64>?,
+}
+
+union Problem {
+  selfCable(op: OpName, at: Site),
+  cableCycle,
+  silent,
+  aliasing(op: OpName, hz: f64, note: String, at: Site),
+}
+
+// GUESS: the hook bodies go inside the language block (the page shows only signatures there, and says only these six functions may go in it).
+pub language Patch {
+  fn check(p: Patch) -> [Problem] {
+    var found: [Problem] = []
+    for (i, c) in p.cable.indexed() {
+      if c.from == c.to {
+        found.push(.selfCable(op: c.from, at: site(p.cable[i])))
+      }
+    }
+    // Self cables are reported above, so the cycle test leaves them out.
+    let others = p.cable.filter((c) => c.from != c.to)
+    // GUESS: `order` takes its arguments by position, in the order the task lists them.
+    if order(p.operator.keys, others) == none {
+      found.push(.cableCycle)
+    }
+    if p.carrier.all((n) => p.operator[n].level == 0) {
+      found.push(.silent)
+    }
+    let topNote = p.note.map((n) => n.note).max()
+    if topNote != none {
+      let top = f64(topNote) + p.settings.transpose
+      let hz = noteHz(top)
+      let name = noteName(top)
+      let nyquist = f64(p.settings.sampleRate) / 2.0
+      for (n, op) in p.operator {
+        let f = opHz(op.ratio, op.detune, hz)
+        if f > nyquist {
+          found.push(.aliasing(op: n, hz: f, note: name, at: site(p.operator[n])))
+        }
+      }
+    }
+    return found
+  }
+
+  fn describe(e: Problem) -> Report {
+    return match e {
+      // GUESS: a union pattern binds every field, `at` included, by position.
+      .selfCable(op, at) => Report(
+        message: "Operator {op} modulates itself through a cable.",
+        tip: "Use its feedback instead.",
+        at: at,
+      )
+      .cableCycle => Report(message: "The cables form a cycle, so no operator order has every cable going forward.")
+      .silent => Report(
+        level: .warning,
+        message: "Every carrier has level 0, so the patch is silent.",
+      )
+      // GUESS: a name (OpName) can be written in a string's braces and prints as its identifier.
+      .aliasing(op, hz, note, at) => Report(
+        level: .warning,
+        message: "Operator {op} sounds at {hz:.1} Hz on the highest note ({note}), above half the sample rate, so it will alias.",
+        at: at,
+      )
+    }
+  }
+
+  fn clock(p: Patch) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Patch) -> State {
+    return State(
+      title: p.title,
+      voiceLimit: p.settings.voices,
+      voices: [],
+      played: 0,
+      operator: p.operator,
+      envelope: p.envelope,
+      cable: p.cable,
+      carrier: p.carrier,
+      phrase: p.note,
+      sounding: 0,
+      anyHeld: false,
+    )
+  }
+
+  fn step(st: inout State, p: Patch, key: [Key] max 32) {
+    for k in key {
+      let note = 48 + k.index
+      if k.on {
+        // The curve is optional: without one, loudness is the velocity.
+        // GUESS: an optional lambda field is tested with `!= none` and then called as `p.curve(<v>)`.
+        var loudness: f64 in 0...1 = k.velocity
+        if p.curve != none {
+          loudness = p.curve(k.velocity)
+        }
+        // The oldest voice is the first in the list.
+        // GUESS: a list function that returns an item may be called as a statement and its result dropped.
+        if st.voices.count >= st.voiceLimit {
+          st.voices.removeFirst()
+        }
+        st.voices.push(Voice(note: note, velocity: loudness, held: true, age: st.played))
+        st.played += 1
+      } else {
+        for (i, v) in st.voices.indexed() {
+          if v.held && v.note == note {
+            st.voices[i].held = false
+            break
+          }
+        }
+      }
+    }
+    st.sounding = st.voices.count
+    st.anyHeld = st.voices.any((v) => v.held)
+  }
+
+  fn text(st: State) -> String {
+    var ops: [String] = []
+    for (n, op) in st.operator {
+      let mark = if st.carrier.contains(n) { "*" } else { "" }
+      ops.push("{n}{mark}={op.ratio}")
+    }
+    let cables = st.cable.map((c) => "{c.from}>{c.to}")
+    let notes = st.voices.map((v) => if v.held { "{v.note}" } else { "~{v.note}" })
+    return "{st.title}: ops {ops.join(" ")}; cables {cables.join(" ")}; voices {notes.join(" ")}"
+  }
+}

@@ -1,0 +1,288 @@
+bench 1
+use "analyze.bench" { analyze, Analysis, Problem }   // GUESS: a module file can use a library file by bare name, and Analysis/Problem import like functions (the task says so)
+
+// ---- data files ----
+
+record Sample { title: String, note: String, source: String, grammar: String? = none }
+record Language { id: String, title: String, blurb: String, evaluates: bool, samples: [Sample] }
+record LanguagesFile { languages: [Language] }
+
+file LANGUAGES: LanguagesFile = "data/languages.json"
+file GRAMMARS: [String: String] = "data/*.peg"   // keyed by file name without extension, which is the language id
+
+// ---- the library's query ----
+
+record Query {
+  language: String,
+  source: String,
+  grammar: String,
+  depth: int,
+  simplify: bool,
+  selected: int,
+}
+
+// ---- the builder ----
+
+// STRAIN: the language id is a String and the check compares it to the data file's ids. I wanted a `name`-like kind
+// filled from languages.json, so a typo would be a type error. A `name` is declared by the Program, not read from a file.
+pub builder Playground {
+  language: String = "calc",
+  example: int = 0,
+  depth: int in 1...24 = 24,   // GUESS: a ranged type may take a default after it
+  simplify: bool = true,
+}
+
+// ---- problems ----
+
+union ProgramProblem {
+  unknownLanguage(id: String, known: [String], at: Site),
+  exampleOutOfRange(language: String, example: int, count: int, at: Site),
+}
+
+fn checkProgram(p: Playground) -> [ProgramProblem] {
+  var found: [ProgramProblem] = []
+  let lang = LANGUAGES.languages.find((l) => l.id == p.language)
+  if lang != none {
+    if p.example < 0 || p.example >= lang.samples.count {
+      found.push(.exampleOutOfRange(language: p.language, example: p.example, count: lang.samples.count, at: site(p.example)))
+    }
+  } else {
+    found.push(.unknownLanguage(id: p.language, known: LANGUAGES.languages.map((l) => l.id), at: site(p.language)))
+  }
+  return found
+}
+
+fn describeProblem(e: ProgramProblem) -> Report {
+  return match e {
+    .unknownLanguage(id, known, at) => Report(
+      message: "There is no language with the id \"{id}\".",
+      tip: "The languages are: {known.join(", ")}.",
+      at: at,
+    )
+    .exampleOutOfRange(language, example, count, at) => Report(
+      message: "The language \"{language}\" has {count} example(s), so example {example} does not exist.",
+      tip: "Examples are numbered from 0.",
+      at: at,
+    )
+  }
+}
+
+// ---- state ----
+
+record LanguageInfo { id: String, title: String, blurb: String }
+
+record State {
+  out language: String,
+  out grammarOk: bool,
+  out parsed: bool,
+  out evalOk: bool,
+  out result: String,
+  out errorLine: int,
+  out errorColumn: int,
+  out nodeCount: int,
+  languages: [LanguageInfo],
+  exampleTitles: [String],
+  exampleNotes: [String],
+  example: int,
+  source: String,
+  grammar: String,
+  depth: int,
+  simplify: bool,
+  selected: int,
+  analysis: Analysis,
+}
+
+// What the person can send, in one list so the order across kinds is kept.
+union Input {
+  source(text: String),
+  grammar(text: String),
+  pick(language: String, example: int),
+  select(node: int),
+  depth(levels: f64),
+  simplify(on: bool),
+}
+
+fn runAnalysis(st: State) -> Analysis {
+  return analyze(Query(
+    language: st.language,
+    source: st.source,
+    grammar: st.grammar,
+    depth: st.depth,
+    simplify: st.simplify,
+    selected: st.selected,
+  ))
+}
+
+fn refresh(st: inout State) {
+  st.analysis = runAnalysis(st)
+  let a = st.analysis
+  st.grammarOk = a.grammarOk
+  st.parsed = a.parsed
+  st.evalOk = a.evalOk
+  st.result = a.result
+  st.errorLine = if a.parsed { 0 } else { a.errorLine }
+  st.errorColumn = if a.parsed { 0 } else { a.errorColumn }
+  st.nodeCount = a.nodeCount
+}
+
+fn blankState(p: Playground) -> State {
+  // GUESS: analyze accepts empty strings; State needs an Analysis before init's real run (no optional field wanted)
+  let first = analyze(Query(language: "", source: "", grammar: "", depth: p.depth, simplify: p.simplify, selected: -1))
+  return State(
+    language: "",
+    grammarOk: false,
+    parsed: false,
+    evalOk: false,
+    result: "",
+    errorLine: 0,
+    errorColumn: 0,
+    nodeCount: 0,
+    languages: LANGUAGES.languages.map((l) => LanguageInfo(id: l.id, title: l.title, blurb: l.blurb)),
+    exampleTitles: [String](),
+    exampleNotes: [String](),
+    example: 0,
+    source: "",
+    grammar: "",
+    depth: p.depth,   // GUESS: a ranged int is accepted where an int is expected
+    simplify: p.simplify,
+    selected: -1,
+    analysis: first,
+  )
+}
+
+/// Loads an example. An unknown language changes nothing; an example out of range loads example 0.
+fn applyPick(st: inout State, language: String, example: int) {
+  let found = LANGUAGES.languages.find((l) => l.id == language)
+  if found == none {
+    return
+  }
+  let index = if example >= 0 && example < found.samples.count { example } else { 0 }
+  let sample = found.samples.get(index)
+  if sample == none {
+    return
+  }
+  let newGrammar = sample.grammar ?? (GRAMMARS[found.id] ?? "")
+  if found.id != st.language || sample.source != st.source || newGrammar != st.grammar {
+    st.selected = -1
+  }
+  st.language = found.id
+  st.example = index
+  st.source = sample.source
+  st.grammar = newGrammar
+  st.exampleTitles = found.samples.map((s) => s.title)
+  st.exampleNotes = found.samples.map((s) => s.note)
+}
+
+fn applyInputs(st: inout State, input: [Input]) {
+  if input.count == 0 {
+    return
+  }
+  for ev in input {
+    match ev {
+      .source(text) => {
+        if text != st.source {
+          st.source = text
+          st.selected = -1
+        }
+      }
+      .grammar(text) => {
+        if text != st.grammar {
+          st.grammar = text
+          st.selected = -1
+        }
+      }
+      .pick(language, example) => {
+        applyPick(&st, language, example)
+      }
+      .select(node) => {
+        st.selected = max(node, -1)
+      }
+      .depth(levels) => {
+        let r = roundHalfUp(levels)   // GUESS: "round it" means half up, as JavaScript's Math.round
+        if !r.isNan {                 // GUESS: a nan depth is ignored (the task does not say)
+          st.depth = int(min(max(r, 1.0), 24.0))
+        }
+      }
+      .simplify(on) => {
+        st.simplify = on
+      }
+    }
+  }
+  refresh(&st)
+}
+
+fn describeState(st: State) -> String {
+  let a = st.analysis
+  var lines: [String] = []
+  lines.push("{st.language}: example {st.example + 1} of {st.exampleTitles.count}")
+  if !a.grammarOk {
+    lines.push("grammar: not usable")
+    for pr in a.problems {
+      if pr.severity == "error" {   // STRAIN: severity is a String in the library's Problem; I wanted a Level-like enum to match on
+        lines.push("  line {pr.line}: {pr.message}")
+      }
+    }
+  } else {
+    let warnings = a.problems.filter((pr) => pr.severity == "warning").count
+    lines.push(if warnings > 0 { "grammar: ok ({warnings} warning(s))" } else { "grammar: ok" })
+  }
+  if a.gaveUp != "" {
+    lines.push("parse: {a.gaveUp}")
+  } else if a.parsed {
+    lines.push("parse: ok, {a.nodeCount} nodes, {a.steps} steps")
+  } else {
+    lines.push("parse error at line {a.errorLine}, column {a.errorColumn}: {a.errorMessage}")
+  }
+  match a.evalState {   // STRAIN: evalState is a String of four values; I wanted an enum, but the library fixed it
+    "ok" => { lines.push("result: {a.result}") }
+    "error" => { lines.push("cannot evaluate: {a.evalMessage}") }
+    _ => { lines.push(a.evalMessage) }
+  }
+  if st.selected >= 0 {
+    lines.push("selected: {a.selInfo}")
+  }
+  return lines.join("\n")
+}
+
+fn startState(p: Playground) -> State {
+  var st = blankState(p)
+  applyPick(&st, p.language, p.example)
+  refresh(&st)
+  return st
+}
+
+// ---- the language ----
+
+pub language Playground {
+  // GUESS: the six hooks are defined here with bodies (the page shows only signatures); each calls a helper above
+  fn check(p: Playground) -> [ProgramProblem] {
+    return checkProgram(p)
+  }
+
+  fn describe(e: ProgramProblem) -> Report {
+    return describeProblem(e)
+  }
+
+  fn clock(p: Playground) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Playground) -> State {
+    return startState(p)
+  }
+
+  // STRAIN: I wanted six separate event inputs (each with its own max: 8, 8, 4, 8, 8, 4) that are still ordered
+  // across all six. Separate ports lose the cross-order, so one union port is used, with a single max (their sum, 40).
+  fn step(
+    st: inout State,
+    p: Playground,
+    /// Everything the person sends: source, grammar, pick, select, depth, simplify, in the order sent.
+    input: [Input] max 40,   // GUESS: one union port; its cases are the six inputs, named source, grammar, pick, select, depth, simplify
+  ) {
+    applyInputs(&st, input)
+  }
+
+  fn text(st: State) -> String {
+    return describeState(st)
+  }
+}

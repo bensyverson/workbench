@@ -2,6 +2,16 @@
 
 *2026-12-04, session 43, leaf `0bsBsX`. Follows [the sketch](2026-12-04-bench-native-definitions-sketch.md), and Ben's direction recorded there: one language; the Dialect/Grammar split dissolves into one module; no stringly typed definitions; no inertia. The core language is [round 4's draft](../scripts/bench-lang-trial/drafts/round4/bench.md). The blind probe of this design: [the module reference](../scripts/bench-lang-trial/drafts/modules1/modules.md) and its findings (to come).*
 
+> **Revised after round 1 of the probe** (same day, [findings](2026-12-04-bench-modules-probe-round1-findings.md)). These override the sections below where they differ:
+> - Every builder value has `name: String`, its `let`'s name (2.4).
+> - `text` and the views get the Program `p` as well as the state, so the state holds only what running changes (2.11).
+> - **Names a data file declares:** `name <Name> from <file constant>.<path>` (2.2, 2.9). A Program picks a listed item by a bare name, so a data id is no longer a string.
+> - Every field form applies to every type, so a lambda field may be optional or take a default lambda (2.4).
+> - A name prints as its identifier, and `String(<n>)` converts it.
+> - A ranged number is a subtype of its base type (2.6).
+> - Separate event inputs share no order; a merged union input does, with one max for all its cases (2.10).
+> - The kit's names in scope without `use` are listed: `Report`, `Level`, `Site`, `Clock`, `Time`, `Rng`, `Param`, `site`, `param`.
+
 ## The short version
 
 - **A package is Bench modules.** One `language` declaration names the root builder and holds the hooks (`check`, `describe`, `clock`, `init`, `step`, `text`). Everything `defineDialect`, `defineGrammar` and `defineRuntime` held becomes a type, a builder field, a function or a `file` constant. Views stay JavaScript: the declared UI exception.
