@@ -44,7 +44,7 @@ It opens `workbench.js` with its one package folder through kit/core's Core and 
 
 **Kit gaps (KG codes) never fail a leg.** The checker lists them for every leg so the finding does not depend on the leg noticing, and prints each bullet the leg lists under "Kit gaps". Today:
 
-- **KG01 (retired, leaf D8M5Go): the page never ran a declared action.** The Run view's Actions section runs them now; the checker no longer lists it. The artifact's `downloads` still refuses a `.glyphs` file (not on its extension list).
+- **KG01 (retired, leaf D8M5Go): the page never ran a declared action.** The Run view's Actions section runs them now; the checker no longer lists it. The artifact's `downloads` refuses a `.glyphs` file (not on its extension list), which the page then saves inside a zip (leaf UiS8P9).
 - **KG02 (retired, leaf REPtl4): a typed word was reset by a Grip's write-back.** A `wb-grip` rebuild reruns `init`; the run now sends the rebuilt part each state Control's last record again ([kit/run's README](../../kit/run/README.md)), so a word held only in state survives. The checker still types the word before and after a drag on fresh pages and compares the pictures: it lists KG02 again if they differ without a `to` (a regression), and fails G125 where the Control has `to`.
 
 ## The reference leg, and what the checker leans on

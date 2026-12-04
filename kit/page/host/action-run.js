@@ -4,6 +4,7 @@
 
 import { elementModulePath } from "../../package/index.js";
 import { textFileOf } from "../../core/text-file.js";
+import { zipStored } from "../../zip/index.js";
 import { runAction } from "../actions.js";
 
 /** @typedef {{ id: string, part: string, pkg: string, name: string, gives: "file" | "edits", module: string, export: string }} ActionEntry */
@@ -82,8 +83,29 @@ export function saveFailure(file, e) {
 }
 
 /**
- * Hands a file to the viewer: an artifact's `downloads` where there is one (its sandbox blocks a plain link), else a
- * Blob link (`link`, the DOM's: a local page).
+ * Saves a file whose extension the artifact's `downloads` refused as the one entry of a zip, which it takes. The
+ * platform's refusal decides, so the kit holds no copy of its list.
+ * @param {ActionFile} file @param {unknown} refusal  what saving the file itself rejected with
+ * @param {NonNullable<Parameters<typeof deliver>[1]["downloads"]>} downloads
+ * @returns {Promise<ActionLine>}
+ */
+async function deliverZipped(file, refusal, downloads) {
+  const name = `${file.name}.zip`;
+  let bytes;
+  try { bytes = zipStored([{ name: file.name.slice(file.name.search(/[^/\\]*$/)), bytes: file.bytes }]); } catch (e) {
+    return { kind: "error", text: `${saveFailure(file, refusal)}; it could not be put in a .zip: ${e instanceof Error ? e.message : e}` };
+  }
+  const size = bytesText(bytes.length);
+  try { await downloads.save({ filename: name, data: bytes }); } catch (e) {
+    if (/** @type {any} */ (e)?.code === "rejected_extension") return { kind: "error", text: `${saveFailure(file, refusal)}; a .zip holding it was refused too` };
+    return { kind: "error", text: saveFailure({ name, type: "application/zip", bytes }, e) };
+  }
+  return { kind: "ok", text: `saved as ${name} (${size}): this page cannot save ${file.name} by itself, so it is inside the zip` };
+}
+
+/**
+ * Hands a file to the viewer: an artifact's `downloads` where there is one (its sandbox blocks a plain link), inside a
+ * zip if it refuses the file's extension; else a Blob link (`link`, the DOM's: a local page).
  * @param {ActionFile} file
  * @param {{ downloads: { save: (r: { filename: string, data: Uint8Array }) => Promise<unknown> } | null, link: (file: ActionFile) => void }} how
  * @returns {Promise<ActionLine>}
@@ -91,7 +113,10 @@ export function saveFailure(file, e) {
 export async function deliver(file, how) {
   const size = bytesText(file.bytes.length);
   if (how.downloads) {
-    try { await how.downloads.save({ filename: file.name, data: file.bytes.slice() }); } catch (e) { return { kind: "error", text: saveFailure(file, e) }; }
+    try { await how.downloads.save({ filename: file.name, data: file.bytes.slice() }); } catch (e) {
+      if (/** @type {any} */ (e)?.code === "rejected_extension" && !/\.zip$/i.test(file.name)) return deliverZipped(file, e, how.downloads);
+      return { kind: "error", text: saveFailure(file, e) };
+    }
     return { kind: "ok", text: `saved ${file.name} (${size})` };
   }
   try { how.link(file); } catch (e) { return { kind: "error", text: `${file.name} was not downloaded: ${e instanceof Error ? e.message : e}` }; }

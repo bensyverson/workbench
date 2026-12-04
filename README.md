@@ -185,6 +185,7 @@ L003 '+' takes two vec2s, not a vec2 and f32.
 - [kit/panel/README.md](kit/panel/README.md): panels, boxes and text the kit lays out itself and previews with no browser
 - [kit/core/README.md](kit/core/README.md): what a workbench keeps whether or not it is running
 - [kit/agent/README.md](kit/agent/README.md): the `eval` tool and the prompt an in-page agent is given to change a workbench
+- [kit/zip/README.md](kit/zip/README.md): a store-only zip writer, which the page saves a file with where an artifact refuses its type
 - [kit/dialects/fields/README.md](kit/dialects/fields/README.md): the fields language used above
 - [kit/parse/README.md](kit/parse/README.md), [kit/ir/README.md](kit/ir/README.md), [kit/lower/README.md](kit/lower/README.md): parser, IR and lowering
 - [project/](project/): dated plans, findings and decisions; M1 to M4 are done; the latest handoff is the newest `*-handoff-*` file there

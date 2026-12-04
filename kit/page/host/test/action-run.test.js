@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { actionsOf, labelOf, contextOf, functionOf, deliver, runDeclared, saveFailure } from "../action-run.js";
+import { zipStored } from "../../../zip/index.js";
 import { run } from "../../../define/index.js";
 import { HERE } from "../../fixtures/synth-program.js";
 import { dataUrl } from "../../test/text-file.js";
@@ -84,6 +85,69 @@ test("deliver says why a save did not happen: declined, a type the artifact does
   assert.match(saveFailure(f, { code: "weird", message: "boom" }), /\(weird\): boom/);
   const threw = await deliver(f, { downloads: null, link: () => { throw new Error("blocked"); } });
   assert.match(threw.text, /not downloaded: blocked/);
+});
+
+/** An artifact's `downloads` that allows only these extensions, as the platform's does, and keeps what it saved. */
+const allowing = (extensions, saved = [], asked = []) => ({
+  downloads: {
+    save: async (r) => {
+      asked.push(r.filename);
+      if (!extensions.includes(r.filename.split(".").pop())) throw { code: "rejected_extension", message: "the extension is outside the allowlist" };
+      saved.push(r);
+    },
+  },
+  link: () => assert.fail("no link"),
+});
+
+test("a file whose type the artifact refuses is saved inside a zip, under its own name there, and the line says so", async () => {
+  for (const name of ["face.glyphs", "voice.wav", "table.parquet", "Makefile"]) {
+    const saved = [], asked = [];
+    const line = await deliver({ name, type: "x", bytes }, allowing(["zip", "txt"], saved, asked));
+    assert.deepEqual(asked, [name, `${name}.zip`], "the file is offered as itself first");
+    assert.equal(line.kind, "ok");
+    assert.ok(line.text.startsWith(`saved as ${name}.zip (`), line.text);
+    assert.ok(line.text.endsWith(`: this page cannot save ${name} by itself, so it is inside the zip`), line.text);
+    assert.deepEqual(saved[0].data, zipStored([{ name, bytes }]));
+  }
+});
+
+test("a file the artifact allows is not wrapped", async () => {
+  const saved = [], asked = [];
+  const line = await deliver({ name: "t.csv", type: "text/csv", bytes }, allowing(["csv", "zip"], saved, asked));
+  assert.deepEqual([line, asked, [...saved[0].data]], [{ kind: "ok", text: "saved t.csv (3 bytes)" }, ["t.csv"], [1, 2, 3]]);
+});
+
+test("only a refused extension leads to a zip", async () => {
+  for (const code of ["declined", "rate_limited", "too_large", "extension_not_enabled", "host_unavailable"]) {
+    const asked = [];
+    const line = await deliver({ name: "a.wav", type: "x", bytes }, { downloads: { save: async (r) => { asked.push(r.filename); throw { code, message: "m" }; } }, link: () => {} });
+    assert.deepEqual([line.kind, asked], ["error", ["a.wav"]], code);
+  }
+});
+
+test("a zip that is not saved either is said by the zip's name; a refused .zip is not wrapped again", async () => {
+  const second = (code) => {
+    const asked = [];
+    return { asked, how: { downloads: { save: async (r) => { asked.push(r.filename); throw { code: asked.length === 1 ? "rejected_extension" : code, message: "m" }; } }, link: () => {} } };
+  };
+  const declined = second("declined");
+  assert.deepEqual(await deliver({ name: "a.wav", type: "x", bytes }, declined.how), { kind: "error", text: "a.wav.zip was not saved: the save was declined" });
+  const both = second("rejected_extension");
+  const line = await deliver({ name: "a.wav", type: "x", bytes }, both.how);
+  assert.equal(line.kind, "error");
+  assert.match(line.text, /^a\.wav was not saved: .*\.wav is not one of them; a \.zip holding it was refused too$/);
+  const zip = second("rejected_extension");
+  assert.match((await deliver({ name: "a.ZIP", type: "x", bytes }, zip.how)).text, /^a\.ZIP was not saved/);
+  assert.deepEqual(zip.asked, ["a.ZIP"]);
+});
+
+test("the zip's entry is the file's base name, so a name with folders in it unzips beside the zip", async () => {
+  const saved = [];
+  await deliver({ name: "../out/v.wav", type: "x", bytes }, allowing(["zip"], saved));
+  assert.deepEqual(saved[0].data, zipStored([{ name: "v.wav", bytes }]));
+  const line = await deliver({ name: "out/..", type: "x", bytes }, allowing(["zip"]));
+  assert.equal(line.kind, "error");
+  assert.match(line.text, /^out\/\.\. was not saved/);
 });
 
 const fixture = (fns, { text = null, apply } = {}) => {
