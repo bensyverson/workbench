@@ -36,3 +36,10 @@ Reviewed: `fcfcb14a`, `2961c47a`, `b587fbce`, `0b522378`, `14c7cdb5`, `322d792a`
 | Bugs found in review were fixed, Bench friction was not | file everything and fix nothing | no kit change was wanted before the discussion |
 | The lens reference's `traceRay` is expected refused (it passed only through a bug) | carry a list's maximum through a union return now | the CPU-tier reference matters more than waiting for the priorities |
 | A union is kept where one is expected; a record chosen earlier is refused | revert the optional-key join | the new refusal shows up in real code |
+
+## Direction after the report (Ben, 2026-12-03)
+
+- The proposal's two questions are reopened by a larger one: **should Bench be a JavaScript subset at all?** If it looks like JavaScript, adopt as many JavaScript idioms as possible. JSDoc types feel opt-in for types that are enforced.
+- Ben liked: a new explicit front end onto the existing typed IR (types required on library functions, value records, bounded lists as values, no typing from callers). Prior art: Typed ([typed-compiler.md](https://github.com/wesen/2026-10-20--ds-js-os/blob/main/docs/typed-compiler.md); type annotations, `value record`) and LoadHigh (`../loadhigh`, a small language of its own for agents; see its notation bake-off findings).
+- **Undecided (Ben): "the JavaScript you know with a few tweaks" or "a simple, easy to learn language".** Next session: write both as short drafts with no implementation, and have Sonnet and Haiku port the Grotesk outlines against each.
+- Hold the standard library (proposal item 4) until this is settled. Bugs and false messages (`V1hPrP`) can still go.
