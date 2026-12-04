@@ -10,6 +10,12 @@ import { check, expr, test, bad, seq } from "./expr.js";
 /** @import { QueryName } from "./environment.js" */
 /** @import { Lowerer } from "./lowerer.js" */
 
+/** L005: where a callback may stand in this language. @param {Lowerer} L */
+export function callbackTip(L) {
+  const { queries } = L.environment;
+  return queries.length ? `Callbacks are allowed only in ${queries.join(", ")}.` : "This language has no list operation that takes a callback: loop with for (const x of <list>) { … } instead.";
+}
+
 /**
  * Lowers `list.name(callback[, init])`, emitting the loop and returning its result.
  * @param {Lowerer} L

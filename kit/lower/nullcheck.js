@@ -1,20 +1,22 @@
-// Lowering an explicit null check: an optional on one side of `==`, `!=`, `===` or `!==` and `null` or
-// `undefined` on the other. It tests emptiness only, so an optional number holding 0 or a date at the epoch
-// (stored as 0) is present, and a loose one narrows a `const` local as truthiness does (see `nullFacts`).
+// Lowering an explicit null check (an optional on one side of `==`, `!=`, `===` or `!==` and `null` or
+// `undefined` on the other), and the tips that get past a possibly-empty value. A check tests emptiness only,
+// so an optional number holding 0 or a date at the epoch (stored as 0) is present, and a loose one narrows a
+// `const` local as truthiness does (see `nullFacts`).
 //
 // Each form keeps its JavaScript meaning, since emitted code must do what the source does:
 // - `x != null` (or `undefined`) matches both empty values; it lowers to `present`, `x == null` to `not(present)`,
 //   and it is the null check that narrows.
 // - `x !== null` lowers to `ne(x, null)` as before, and narrows nothing: the core itself gives undefined for an
-//   empty value (`find` with no match, an index past a known length, an optional struct key read by
-//   destructuring), for which `!== null` is true. (62bec66 narrowed an optional primitive by it, trusting the
+//   empty value (`find` with no match, an index past a known length, an an absent optional struct
+//   key), for which `!== null` is true. (62bec66 narrowed an optional primitive by it, trusting the
 //   Dialect to give null; that premise was wrong, since the empty values above come from the core, not the Dialect.)
 // - `x !== undefined` is refused: the kit's empty value is null, for which it is true.
 
+import { assignable } from "../ir/types.js";
 import { binary, describe, exprMaybeEmpty, spanOf } from "./expr.js";
 
 /** @import * as AST from "../parse/ast.js" */
-/** @import { Expr } from "../ir/ir.js" */
+/** @import { Expr, Type } from "../ir/ir.js" */
 /** @import { Lowerer } from "./lowerer.js" */
 
 /** @typedef {{ value: AST.Expression, emptyNode: AST.Expression, present: boolean, loose: boolean, undef: boolean }} NullCheck */
@@ -99,4 +101,84 @@ export function nullFacts(L, check) {
 export function optionalGlobal(L, name) {
   const g = Object.hasOwn(L.environment.globals, name) ? L.environment.globals[name] : undefined;
   return g && typeof g === "object" && "opt" in g ? `global ${name}` : null;
+}
+
+// The tips. Each names a fix that lowers: only a `const` local (or an optional global) narrows, so a check of any
+// other expression (a member, an item, a parameter, a `let`) must bind it to a const first.
+
+/** @param {Lowerer} L @param {AST.Node | { span: [number, number] }} at */
+const textOf = (L, at) => L.src.slice(...("range" in at ? at.range : at.span));
+
+/**
+ * Whether a null check of the name `text` narrows it.
+ * @param {Lowerer} L @param {string} text
+ */
+function narrows(L, text) {
+  if (!/^[A-Za-z_$][\w$]*$/.test(text)) return false;
+  const b = L.lookup(text);
+  return b ? b.kind === "const" : optionalGlobal(L, text) !== null;
+}
+
+/** A check of `text` that narrows, and the name that is present after it. @param {Lowerer} L @param {string} text */
+const checked = (L, text) => (narrows(L, text) ? { name: text, check: `if (${text} != null)` } : { name: "found", check: `const found = ${text}; if (found != null)` });
+
+/**
+ * L008: a possibly-empty value whose member is read.
+ * @param {Lowerer} L @param {AST.Node} node  the possibly-empty expression
+ */
+export function presentTip(L, node) {
+  const text = textOf(L, node);
+  if (narrows(L, text)) {
+    const returns = L.decl.returns;
+    if (returns === "void" || (returns === "infer" && L.slot.kind === "method")) return `Check it first: if (${text} == null) return;`;
+    if (returns !== "infer") return `Check it first: if (${text} == null) return <value>;`;
+    return `Check it first, and use it inside: if (${text} != null) { … }`;
+  }
+  return `Only a const narrows, so bind it and check that: const found = ${text}; if (found != null) { … read found … }`;
+}
+
+/**
+ * An operand that may be empty: the check is the loose `!= null`, the one that narrows, since the core gives undefined
+ * for some empty values (`find` with no match, an index past the end, an absent key) and `!== null` is true for it.
+ * @param {Lowerer} L @param {AST.Node} node
+ */
+export function emptyOperandTip(L, node) {
+  const text = textOf(L, node);
+  const to = /^(Identifier|MemberExpression|CallExpression)$/.test(node.type) ? text : `(${text})`;
+  const { name, check } = checked(L, text);
+  return `${text} may be empty: give a default, ${to} ?? <default>, or check it first, ${check} { … use ${name} … }, which matches null and undefined both.`;
+}
+
+/**
+ * L003 where a possibly-empty value stands and the value it may hold would fit; null for any other mismatch.
+ * @param {Lowerer} L @param {AST.Node} node @param {Type} got @param {Type} expected
+ */
+export function orDefault(L, node, got, expected) {
+  return typeof got === "object" && "opt" in got && assignable(got.opt, expected) ? emptyOperandTip(L, node) : null;
+}
+
+/**
+ * L003 where a record that may leave keys out stands for one that has them; null for any other mismatch.
+ * @param {string} text @param {Type} got @param {Type} expected
+ */
+export function recordTip(text, got, expected) {
+  if (typeof got !== "object" || !("struct" in got) || typeof expected !== "object" || !("struct" in expected)) return null;
+  const needed = (got.optional ?? []).filter((k) => !expected.optional?.includes(k) && Object.hasOwn(expected.struct, k) && !assignable("null", expected.struct[k]));
+  if (!needed.length || !assignable({ ...got, optional: got.optional?.filter((k) => !needed.includes(k)) }, expected)) return null;
+  const given = needed.map((k) => `${k}: ${text}.${k} ?? <default>`).join(", ");
+  return `${needed.map((k) => `'${k}'`).join(", ")} may be absent from this value: write the record out with each key given, as { …, ${given} }.`;
+}
+
+/**
+ * L003 where a list or struct is taken apart (a pattern, a for…of) and the value may be empty; null otherwise.
+ * @param {Lowerer} L @param {Expr} value @param {"list" | "struct"} wanted
+ * @param {AST.Node} [pattern]  the pattern taking it apart; one inside the value's span is part of an outer pattern,
+ *   so the value has no expression of its own to name
+ */
+export function takenEmptyTip(L, value, wanted, pattern) {
+  const t = value.t;
+  if (typeof t !== "object" || !("opt" in t) || typeof t.opt !== "object" || !(wanted in t.opt)) return null;
+  if (pattern && pattern.range[0] >= value.span[0] && pattern.range[1] <= value.span[1]) return "It may be empty, so bind that part to a name first, const { <key>: found } = …; then check it: if (found != null) { … take found apart … }";
+  const { name, check } = checked(L, textOf(L, value));
+  return `It may be empty, so check it first: ${check} { … take ${name} apart … }`;
 }

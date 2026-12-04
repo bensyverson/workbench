@@ -204,9 +204,11 @@ export function assignable(from, to) {
   if ("obj" in to) return "obj" in from && from.obj === to.obj;
   if ("struct" in to) {
     if (!("struct" in from)) return false;
-    const optional = new Set(to.optional ?? []);
-    for (const [k, v] of Object.entries(from.struct)) if (!(k in to.struct) || !assignable(v, to.struct[k])) return false;
-    return Object.keys(to.struct).every((k) => k in from.struct || optional.has(k));
+    const may = new Set(to.optional ?? []);
+    // A key `from` may leave out reads as empty, so where `to` always has the key, only a type that takes empty fits.
+    const absent = new Set(from.optional ?? []);
+    for (const [k, v] of Object.entries(from.struct)) if (!(k in to.struct) || !assignable(absent.has(k) && !may.has(k) ? optional(v) : v, to.struct[k])) return false;
+    return Object.keys(to.struct).every((k) => k in from.struct || may.has(k));
   }
   return false;
 }

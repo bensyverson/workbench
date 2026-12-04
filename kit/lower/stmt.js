@@ -5,6 +5,7 @@ import { assignable, exactLimit, join, widenLiterals } from "../ir/types.js";
 import { expr, exprMaybeEmpty, keptEmpty, test, facts, check, describe } from "./expr.js";
 import { assign, update } from "./assign.js";
 import { bindPattern, patternNames } from "./pattern.js";
+import { takenEmptyTip } from "./nullcheck.js";
 import { settle, clash } from "./numeric.js";
 import { attempt, changedLater, makeGrowable, pendingList, mark, undo } from "./needs.js";
 import { mayShorten } from "../ir/verify-rules.js";
@@ -97,7 +98,9 @@ function declaration(L, node) {
       continue;
     }
     const kind = node.kind === "const" ? "const" : "let";
-    const v = settle(L, exprMaybeEmpty(L, d.init, kind === "const"));
+    // A pattern takes the value apart, so it reads it as present wherever a check or a loop proved it so; a name keeps
+    // the type it had before that proof (see `exprMaybeEmpty`).
+    const v = settle(L, d.id.type === "Identifier" ? exprMaybeEmpty(L, d.init, kind === "const") : expr(L, d.init));
     // The CPU tier: a list literal or copy the lambda changes (or, bound by a let, binds again) is growable and mutable.
     if (L.cpu && d.id.type === "Identifier" && changedLater(L, d.id.name, kind === "let")) makeGrowable(L, v, d.init);
     const copies = d.init.type === "Identifier" && L.presumed.has(L.lookup(d.init.name)?.name ?? "");
@@ -128,7 +131,7 @@ function forOf(L, node) {
   let item = "unknown";
   let max = 0;
   if (typeof list.t === "object" && "list" in list.t) { item = list.t.list; max = list.t.max; }
-  else if (list.t !== "unknown") L.error("L003", node.right, `for…of needs a list, not ${describe(list.t)}.`, "Loop over a declared list (w.board, w.pool(name)), a filter result, or use a counted for loop.");
+  else if (list.t !== "unknown") L.error("L003", node.right, `for…of needs a list, not ${describe(list.t)}.`, takenEmptyTip(L, list, "list") ?? "Loop over a declared list (w.board, w.pool(name)), a filter result, or use a counted for loop.");
   if (!target || !decl) {
     L.error("L012", node.left, "A for…of needs its own binding.", "Declare it: for (const x of list).");
   } else if (decl.kind !== "const") {

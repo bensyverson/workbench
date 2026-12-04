@@ -3,7 +3,7 @@
 
 import { assignable, showType, unify, substitute } from "../ir/types.js";
 import { didYouMean } from "./codes.js";
-import { query } from "./query.js";
+import { callbackTip, query } from "./query.js";
 import { expr, check, mismatch, bad, seq, resolveOn, spanOf, computed } from "./expr.js";
 import { HELPER_OWNER, FROM_CODES, UTF16_CODES } from "./codes.js";
 import { numericCall, settle, asScalar, scalarOf, numericBinding, own } from "./numeric.js";
@@ -27,7 +27,7 @@ export function call(L, node) {
   const callee = node.callee;
   const args = /** @type {AST.Expression[]} */ (node.arguments);
   const noCallbacks = () => {
-    for (const a of args) if (a.type === "ArrowFunctionExpression") L.error("L005", a, "A callback is allowed only as the argument of a declared query.", `Callbacks are allowed only in ${L.environment.queries.join(", ")}.`);
+    for (const a of args) if (a.type === "ArrowFunctionExpression") L.error("L005", a, "A callback is allowed only as the argument of a declared query.", callbackTip(L));
   };
   if (callee.type === "Identifier") {
     if (!L.lookup(callee.name) && own(L.sigs.helpers, callee.name)?.kind === "fn") { noCallbacks(); return helperCall(L, node, callee.name, args); }

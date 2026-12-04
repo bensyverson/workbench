@@ -4,6 +4,7 @@
 import { itemAt, optional, showType } from "../ir/types.js";
 import { didYouMean } from "./codes.js";
 import { spanOf, describe } from "./expr.js";
+import { takenEmptyTip } from "./nullcheck.js";
 
 /** @import * as AST from "../parse/ast.js" */
 /** @import { Expr } from "../ir/ir.js" */
@@ -77,7 +78,7 @@ function objectPattern(L, pattern, value, kind) {
   const t = value.t;
   if (t === "unknown") return declareAll(L, pattern, kind);
   if (typeof t !== "object" || !("struct" in t)) {
-    L.error("L003", pattern, `This is ${describe(t)}, but { … } takes the fields of a struct.`, typeof t === "object" && "list" in t ? "Use [a, b] to take a list's items." : "Read each field on its own: const x = p.x;");
+    L.error("L003", pattern, `This is ${describe(t)}, but { … } takes the fields of a struct.`, takenEmptyTip(L, value, "struct", pattern) ?? (typeof t === "object" && "list" in t ? "Use [a, b] to take a list's items." : "Read each field on its own: const x = p.x;"));
     return declareAll(L, pattern, kind);
   }
   const base = once(L, value);
@@ -106,7 +107,7 @@ function arrayPattern(L, pattern, value, kind) {
   const t = value.t;
   if (t === "unknown") return declareAll(L, pattern, kind);
   if (typeof t !== "object" || !("list" in t)) {
-    L.error("L003", pattern, `This is ${describe(t)}, but [ … ] takes the items of a list.`, typeof t === "object" && "struct" in t ? "Use { a, b } to take a struct's fields." : "Read the items with list[0], list[1].");
+    L.error("L003", pattern, `This is ${describe(t)}, but [ … ] takes the items of a list.`, takenEmptyTip(L, value, "list", pattern) ?? (typeof t === "object" && "struct" in t ? "Use { a, b } to take a struct's fields." : "Read the items with list[0], list[1]."));
     return declareAll(L, pattern, kind);
   }
   const base = once(L, value);

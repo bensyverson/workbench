@@ -46,6 +46,8 @@ Neither has the platform's content security policy.
 
 ## Traps
 
+- **A new module under `kit/` fails the gallery test's 490-file headroom (the tree stood at 490)** → put the code in an existing module, or make room in the build first. (confirmed 2026-12-03)
+
 - **The platform refuses a version over 511 files ("manifest exceeds 512 entries"): the gallery build was 1,001** → a new entry or package file adds to the count; check `build.js --gallery --json`, and add to `LEFT_OUT` rather than copying a package twice. An import through a module's `index.js` publishes everything it re-exports: import the module (`kit/agent/scope.js` does). (confirmed 2026-12-03)
 
 - **`sleepy shot --wait-for wb-view` times out on a gallery entry with no custom view (the strings legs)** → wait on the status text instead: `js:!/starting|loading/.test(document.getElementById('status').textContent)` with `--budget 60000`. (confirmed 2026-12-01)

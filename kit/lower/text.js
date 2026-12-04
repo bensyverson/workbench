@@ -3,6 +3,7 @@
 // characters are read as a list of code units and built back from one, so the language stays small: every other read
 // is list code the tier already has.
 
+import { presentTip } from "./nullcheck.js";
 import { growable, assignable } from "../ir/types.js";
 import { expr, check, seq, bad, spanOf, describe } from "./expr.js";
 import { settle } from "./numeric.js";
@@ -32,7 +33,7 @@ export function codesCall(L, node, recv) {
   let of = recv;
   if (typeof recv.t === "object" && "opt" in recv.t) {
     const what = L.src.slice(callee.object.range[0], callee.object.range[1]);
-    L.error("L008", callee.object, `'${what}' may be empty here.`, `Check it first: if (${what} == null) return;`);
+    L.error("L008", callee.object, `'${what}' may be empty here.`, presentTip(L, callee.object));
     of = { ...recv, t: recv.t.opt };
   }
   return L.ex({ k: "op", op: "codes", args: [of], t: growable(L.environment.numberType ?? "f64", true), span: spanOf(node) });

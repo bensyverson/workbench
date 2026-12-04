@@ -2,13 +2,14 @@
 // cannot stay inside one (a store, a query's loop, a lazy branch holding either)
 // spills into statements ahead of it, in evaluation order.
 
-import { assignable, holdsGrowable, holdsLength, itemAt, join, namedScalar, showType, strictJoin, vectorOf, growable, absorb, isOpenEnum } from "../ir/types.js";
+import { assignable, holdsGrowable, holdsLength, itemAt, join, namedScalar, optional, showType, strictJoin, vectorOf, growable, absorb, isOpenEnum } from "../ir/types.js";
 import { addNeed, benchNote, pendingRead } from "./needs.js";
 import { didYouMean, HELPER_OWNER, FROM_CODES } from "./codes.js";
 import { call, reachable } from "./call.js";
 import { assign, update } from "./assign.js";
 import { scalarBinary, scalarTest, refuse as refuseScalar } from "./scalar.js";
-import { nullCheck, nullCheckOf, nullFacts, optionalGlobal } from "./nullcheck.js";
+import { emptyOperandTip, nullCheck, nullCheckOf, nullFacts, optionalGlobal, orDefault, presentTip, recordTip } from "./nullcheck.js";
+import { callbackTip } from "./query.js";
 import { refuseHandle, refuseSampler } from "./handles.js";
 import { wide, infinite, asScalar, settle, isUntyped, scalarOf, clash, mixTip, typedBinary, components, componentOf, isNumericName, vectorTip, own } from "./numeric.js";
 
@@ -159,7 +160,7 @@ export function mismatch(L, node, got, expected, what, override = null) {
   const members = typeof expected === "object" && "union" in expected ? expected.union : [expected];
   const enums = members.flatMap((m) => (typeof m === "object" && "enum" in m ? m.enum : []));
   const here = { t: got, text: L.src.slice(node.range[0], node.range[1]) };
-  const tip = override ?? (enums.length ? `Use one of: ${enums.join(", ")}.` : mixTip(L, here, { t: expected, text: null }) ?? vectorTip(L, expected) ?? `Give it a ${showType(expected)} value.`);
+  const tip = override ?? orDefault(L, node, got, expected) ?? recordTip(here.text, got, expected) ?? (enums.length ? `Use one of: ${enums.join(", ")}.` : mixTip(L, here, { t: expected, text: null }) ?? vectorTip(L, expected) ?? `Give it a ${showType(expected)} value.`);
   L.error("L003", node, `This is ${describe(got)}, but ${what} needs ${showType(expected)}.`, tip);
 }
 
@@ -213,7 +214,7 @@ export function expr(L, node, expected) {
     case "UpdateExpression": return update(L, node, true);
     case "ObjectExpression": return object(L, node, expected);
     case "ArrowFunctionExpression":
-      L.error("L005", node, "A callback is allowed only as the argument of a declared query.", `Callbacks are allowed only in ${L.environment.queries.join(", ")}.`);
+      L.error("L005", node, "A callback is allowed only as the argument of a declared query.", callbackTip(L));
       return bad(node);
     case "ArrayExpression": return array(L, node, expected);
     default:
@@ -388,7 +389,7 @@ function index(L, node) {
   let t = recv.t;
   if (typeof t === "object" && "opt" in t) {
     const what = L.src.slice(node.object.range[0], node.object.range[1]);
-    L.error("L008", node.object, `'${what}' may be empty here.`, `Check it first: if (${what} == null) return;`);
+    L.error("L008", node.object, `'${what}' may be empty here.`, presentTip(L, node.object));
     t = t.opt;
   }
   if (typeof t === "object" && "list" in t) {
@@ -431,7 +432,7 @@ export function resolveOn(L, recv, name, node) {
   if (t === "unknown") return null;
   if (typeof t === "object" && "opt" in t) {
     const what = L.src.slice(node.object.range[0], node.object.range[1]);
-    L.error("L008", node.object, `'${what}' may be empty here.`, `Check it first: if (${what} == null) return;`);
+    L.error("L008", node.object, `'${what}' may be empty here.`, presentTip(L, node.object));
     t = t.opt;
     recv = { ...recv, t };
   }
@@ -451,7 +452,9 @@ export function resolveOn(L, recv, name, node) {
     label = t.with ? L.environment.objects[t.with]?.label ?? t.with : "a list";
   } else if (typeof t === "object" && "struct" in t) {
     owner = "struct";
-    members = Object.fromEntries(Object.entries(t.struct).map(([k, v]) => [k, /** @type {Member} */ ({ kind: "value", t: v })]));
+    const absent = new Set(t.optional ?? []);
+    // A key the record may leave out reads as possibly empty, as it does by destructuring.
+    members = Object.fromEntries(Object.entries(t.struct).map(([k, v]) => [k, /** @type {Member} */ ({ kind: "value", t: absent.has(k) ? optional(v) : v })]));
   } else if (typeof t === "object" && "vec" in t) {
     owner = "vector";
     members = components(L, t);
@@ -534,9 +537,7 @@ export function seq(L, thunks) {
 }
 
 /**
- * The tip for an operand that may be empty, where the operation needs a value: check it with the loose
- * `!= null`, the one null check that narrows, since the core gives undefined for some empty values (`find`
- * with no match, an index past the end) and `!== null` is true for undefined. Null when neither side may be empty.
+ * The tip for the first operand that may be empty, where the operation needs a value; null when neither may be.
  * @param {Lowerer} L
  * @param {Expr} a
  * @param {Expr} b
@@ -546,9 +547,7 @@ export function seq(L, thunks) {
 function emptyTip(L, a, b, node) {
   const sides = "left" in node && "right" in node ? /** @type {Array<[Expr, AST.Node]>} */ ([[a, node.left], [b, node.right]]) : [];
   const side = sides.find(([e]) => typeof e.t === "object" && "opt" in e.t);
-  if (!side) return null;
-  const text = L.src.slice(side[1].range[0], side[1].range[1]);
-  return `${text} may be empty: check it in a const first, if (${text} != null), which matches null and undefined both.`;
+  return side ? emptyOperandTip(L, side[1]) : null;
 }
 
 /**
@@ -742,11 +741,11 @@ function nullish(L, node) {
     L.error("L003", node.left, `'??' needs a possibly-empty value on its left, and ${describe(left.t)} is never empty.`, `Drop the '?? …': ${x} is always there.`);
     return bad(node);
   }
-  const optional = left.t;
-  const name = L.temp(optional);
-  L.emit({ k: "let", name, t: optional, value: left, span: left.span });
-  const t0 = L.ex({ k: "local", name, t: optional.opt, span: left.span });
-  const c = L.ex({ k: "op", op: "present", args: [L.ex({ k: "local", name, t: optional, span: left.span })], t: "bool", span: left.span });
+  const maybe = left.t;
+  const name = L.temp(maybe);
+  L.emit({ k: "let", name, t: maybe, value: left, span: left.span });
+  const t0 = L.ex({ k: "local", name, t: maybe.opt, span: left.span });
+  const c = L.ex({ k: "op", op: "present", args: [L.ex({ k: "local", name, t: maybe, span: left.span })], t: "bool", span: left.span });
   const a = { stmts: /** @type {import("../ir/ir.js").Stmt[]} */ ([]), value: t0 };
   const b = L.capture(() => expr(L, node.right));
   return choose(L, node, c, a, b, "The two sides of this '??' are");

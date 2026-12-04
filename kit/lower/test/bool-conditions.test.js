@@ -83,6 +83,10 @@ test("the tip parenthesizes source text that is not a name or member chain", () 
 test("L008's tip is a check the kit accepts: x == null, never a truthiness test", () => {
   const r = lowerLambda(environment, "(n, m, s, e, b) => { e.kill(); }", { id: "t.keep", kind: "keep", on: "t" });
   const tip = r.diagnostics.find((d) => d.code === "L008")?.tip ?? "";
-  assert.match(tip, /if \(e == null\) return;/);
-  assert.doesNotMatch(tip, /if \(!e\)/);
+  // `e` is a parameter, which a check does not narrow, so the tip binds it to a const first (job ge1VBn; until then it
+  // said `if (e == null) return;`, after which `e.kill()` was still L008).
+  assert.match(tip, /const found = e; if \(found != null\)/);
+  assert.doesNotMatch(tip, /if \(!/);
+  const fixed = lowerLambda(environment, "(n, m, s, e, b) => { const found = e; if (found != null) { found.kill(); } }", { id: "t.keep", kind: "keep", on: "t" });
+  assert.ok(!fixed.diagnostics.some((d) => d.code === "L008"), fixed.diagnostics.map((d) => d.message).join(" / "));
 });
