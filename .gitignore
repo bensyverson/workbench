@@ -35,3 +35,6 @@ scripts/**/out/
 
 # Rust
 target/
+
+# Spike build output, rebuilt from spike/editor/core
+spike/editor/editor.wasm

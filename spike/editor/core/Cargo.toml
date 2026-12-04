@@ -1,0 +1,22 @@
+[package]
+name = "editor-core"
+description = "Spike: the editor's text model, history and highlighting in wasm. Throwaway."
+edition = "2024"
+license = "MIT"
+version = "0.0.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+bench-syntax = { path = "../../../crates/bench-syntax" }
+wb-base = { path = "../../../crates/wb-base" }
+
+# Outside the product workspace on purpose.
+[workspace]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
