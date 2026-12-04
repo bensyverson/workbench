@@ -45,6 +45,10 @@ pub const RESERVED_NAME: &str = "A040";
 pub const FAILURE_TYPE: &str = "A041";
 pub const ASSIGN_CAPTURED: &str = "A042";
 pub const TOO_DEEP: &str = "A043";
+pub const POLY_RECURSION: &str = "A044";
+pub const INOUT_DEFAULT: &str = "A045";
+pub const NOT_A_CALL: &str = "A046";
+pub const DUPLICATE_KEY: &str = "A047";
 
 const fn error(code: &'static str, title: &'static str) -> Code {
     Code {
@@ -87,7 +91,10 @@ pub const CODES: &[Code] = &[
         INTERP_TYPE,
         "A value of a type `{...}` cannot print, or a bad format for it",
     ),
-    error(MAP_COMPOUND, "`<m>[<k>] += <v>` on a map read: use `default:`"),
+    error(
+        MAP_COMPOUND,
+        "`<m>[<k>] += <v>` or a changing call on a map read: use `default:`",
+    ),
     error(NOT_BOOL, "A condition that is not `bool`"),
     error(NOT_EXHAUSTIVE, "A `match` that leaves a case uncovered"),
     error(MATCH_ARMS, "A duplicate `match` arm, or an arm after `_`"),
@@ -129,6 +136,13 @@ pub const CODES: &[Code] = &[
     ),
     error(ASSIGN_CAPTURED, "A lambda assigning a variable from around it"),
     error(TOO_DEEP, "Expressions and statements nested more than 150 levels deep"),
+    error(
+        POLY_RECURSION,
+        "A generic function that calls itself, directly or through others, at a growing type",
+    ),
+    error(INOUT_DEFAULT, "An `inout` parameter with a default"),
+    error(NOT_A_CALL, "An expression statement that is not a call"),
+    error(DUPLICATE_KEY, "The same constant key twice in a map literal"),
 ];
 
 pub fn registry() -> Registry {

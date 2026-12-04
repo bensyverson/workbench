@@ -188,3 +188,68 @@ macro_rules! bad_files {
         }
     };
 }
+
+/// Applies every edit to `text`, last first so earlier byte offsets stay true. Panics on edits
+/// that overlap or lie outside the text.
+pub fn apply_edits(text: &str, edits: &[wb_base::Edit]) -> String {
+    let mut sorted: Vec<&wb_base::Edit> = edits.iter().collect();
+    sorted.sort_by_key(|e| (e.range.start, e.range.end));
+    for w in sorted.windows(2) {
+        assert!(
+            w[0].range.end <= w[1].range.start,
+            "edits overlap: {:?} and {:?}",
+            w[0],
+            w[1]
+        );
+    }
+    let mut out = text.to_string();
+    for e in sorted.iter().rev() {
+        let (a, b) = (e.range.start, e.range.end);
+        assert!(
+            b <= out.len() && out.is_char_boundary(a) && out.is_char_boundary(b),
+            "edit {e:?} is outside the text"
+        );
+        out.replace_range(a..b, &e.text);
+    }
+    out
+}
+
+/// The program is refused with `code`; that code's edits are applied to the source and it is
+/// checked again. The code must be gone and exactly `remaining` must be left (empty: the
+/// program checks). Gives the fixed source, edition line included.
+pub fn fixes(body: &str, code: &str, remaining: &[&str]) -> String {
+    let source = src(body);
+    let c = check_source(&source);
+    assert!(
+        c.codes().contains(&code),
+        "expected {code}, got {:?}\n{}\n--- source ---\n{body}",
+        c.codes(),
+        describe(&c)
+    );
+    let edits: Vec<wb_base::Edit> = c
+        .diagnostics
+        .iter()
+        .filter(|d| d.diagnostic.code == code)
+        .flat_map(|d| d.diagnostic.edits.clone())
+        .collect();
+    assert!(!edits.is_empty(), "{code} carries no edit:\n{}", describe(&c));
+    let fixed = apply_edits(&source, &edits);
+    let again = check_source(&fixed);
+    assert!(
+        !again.codes().contains(&code),
+        "{code} is still there after the edits:\n{}\n--- fixed source ---\n{fixed}",
+        describe(&again)
+    );
+    let mut left: Vec<&str> = again.codes();
+    left.sort();
+    left.dedup();
+    let mut want: Vec<&str> = remaining.to_vec();
+    want.sort();
+    assert_eq!(
+        left,
+        want,
+        "after the edits:\n{}\n--- fixed source ---\n{fixed}",
+        describe(&again)
+    );
+    fixed
+}

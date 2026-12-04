@@ -180,12 +180,12 @@ bad!(
     codes::MISMATCH,
     "fn same<T>(a: T, b: T) -> T { return a }\nfn f() { let a = same(1, \"a\") }"
 );
-bad!(
-    reduce_zero_is_int_bad,
+// Was a refusal (the `0` defaulted to `int` before the lambda was seen); `[decide.reduce-literal]`
+// (main thread, 2026-12-04) lets the lambda settle it.
+ok!(
+    reduce_zero_settles_from_the_lambda_ok,
     "decide.inference",
-    codes::NUM_MIX,
-    "fn f(xs: [f64]) -> f64 { return xs.reduce(0, (acc, v) => acc + v) }",
-    "f64("
+    "fn f(xs: [f64]) -> f64 { return xs.reduce(0, (acc, v) => acc + v) }"
 );
 ok!(
     reduce_float_initial_ok,

@@ -103,6 +103,8 @@ fn toF64(s: String) -> f64? {}
 fn toInt(s: String) -> int? {}
 fn slice(b: Bytes, a: int, c: int = 0) -> Bytes {}
 fn reversed(b: Bytes) -> Bytes {}
+fn min(b: Bytes) -> u8? {}
+fn max(b: Bytes) -> u8? {}
 fn filter(b: Bytes, test: (u8) -> bool) -> Bytes {}
 fn sorted(b: Bytes, less: (u8, u8) -> bool) -> Bytes {}
 fn map<T, R>(xs: [T], f: (T) -> R) -> [R] {}

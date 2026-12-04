@@ -165,7 +165,22 @@ impl Cx<'_> {
             let opened = self.open(object, ot);
             if opened == ot {
                 let shown = self.show(ot);
-                self.err(span, codes::MISMATCH, format!("`{shown}` may be `none`, so it has no members until it is opened."), "Test it first (`if <x> != none { ... }`), put the call in a `let` and test that, or chain with `?.`.");
+                let is_list_element = matches!(self.ast()[object].kind, ExprKind::Index { .. })
+                    && matches!(
+                        self.info(object).map(|i| &i.res),
+                        Some(Res::Index(IndexKind::List | IndexKind::Bytes))
+                    );
+                let tip = if is_list_element {
+                    "A list element is no place a test can open: put the element in a `let` first (`let item = <xs>[<i>]`), then test and use `item`."
+                } else {
+                    "Test it first (`if <x> != none { ... }`), put the call in a `let` and test that, or chain with `?.`."
+                };
+                self.err(
+                    span,
+                    codes::MISMATCH,
+                    format!("`{shown}` may be `none`, so it has no members until it is opened."),
+                    tip,
+                );
                 return None;
             }
             return Some((opened, false));
@@ -350,8 +365,34 @@ impl Cx<'_> {
             return None;
         }
         let shown = self.show(base);
-        self.err(span, codes::NO_MEMBER, format!("`{shown}` has no member `{name}`."), "");
+        if self.core_call_needs_nothing_more(base, name) {
+            let edit = wb_base::Edit {
+                range: Span::new(span.end, span.end),
+                text: "()".to_string(),
+            };
+            self.err_edits(
+                span,
+                codes::NO_MEMBER,
+                format!("`{shown}` has no member `{name}`, but a function `{name}` takes it."),
+                "Call it: write `()` after the name.",
+                vec![edit],
+            );
+        } else {
+            self.err(span, codes::NO_MEMBER, format!("`{shown}` has no member `{name}`."), "");
+        }
         None
+    }
+
+    /// Whether a core function `name` takes a `base` and nothing else, so `<x>.<name>()` is the
+    /// call a bare `<x>.<name>` was meant to be.
+    fn core_call_needs_nothing_more(&mut self, base: TyId, name: &str) -> bool {
+        let Some(cands) = self.sema.core.fns.get(name).cloned() else {
+            return false;
+        };
+        cands.into_iter().any(|d| {
+            self.core_first_fits(d, base)
+                && matches!(self.sema.info(d), Some(DeclInfo::Fn(sig)) if crate::sigcall::required_args(sig) <= 1)
+        })
     }
 
     /// `[settle.properties]`. `None` when `name` is not a property of the type; a refused

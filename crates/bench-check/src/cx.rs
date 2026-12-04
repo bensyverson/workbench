@@ -47,6 +47,16 @@ pub(crate) struct Cx<'a> {
     pub fns: Vec<FnCtx>,
     /// How many expressions and statements are being checked inside one another.
     pub nest: u32,
+    /// How many more times a lambda may be checked a second time (`[decide.reduce-literal]`):
+    /// nested ones would otherwise double each other's work.
+    pub spec_budget: u32,
+}
+
+/// What a lambda's first try changed, to be put back before the second.
+pub(crate) struct Snapshot {
+    pub diags: usize,
+    locals: usize,
+    narrow_uses: usize,
 }
 
 /// The checker's own limit on nesting, the parser's depth cap: the checker recurses on the
@@ -73,7 +83,26 @@ impl<'a> Cx<'a> {
                 loop_depth: 0,
             }],
             nest: 0,
+            spec_budget: 32,
         }
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            diags: self.sema.diags.len(),
+            locals: self.locals.len(),
+            narrow_uses: self.sema.files[self.file.0 as usize].narrow_uses.len(),
+        }
+    }
+
+    /// Forgets the findings, locals and narrowing uses made since `snap`.
+    pub fn restore(&mut self, snap: &Snapshot) {
+        self.sema.diags.truncate(snap.diags);
+        self.locals.truncate(snap.locals);
+        self.owners.truncate(snap.locals);
+        self.sema.files[self.file.0 as usize]
+            .narrow_uses
+            .truncate(snap.narrow_uses);
     }
 
     pub fn ast(&self) -> &'a Ast {

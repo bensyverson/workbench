@@ -13,6 +13,7 @@ mod infer;
 mod member;
 mod ops;
 mod pat;
+mod recur;
 mod scope;
 mod sema;
 mod sigcall;
@@ -42,6 +43,7 @@ pub fn check(entry_path: &str, entry_text: &str, provider: &dyn SourceProvider) 
     let core_file = FileId(src.files.len() as u32);
     src.files.push(SourceFile {
         path: CORE_PATH.to_string(),
+        text: String::new(),
         parsed: parse(&core_table::core_source()),
         uses: Vec::new(),
     });
@@ -84,6 +86,7 @@ pub fn check(entry_path: &str, entry_text: &str, provider: &dyn SourceProvider) 
             decls::check_decl(&src, &mut sema, d);
         }
     }
+    recur::check_polymorphic_recursion(&mut sema);
     let const_order = decls::const_order(&src, &mut sema);
     assemble(src, sema, diags, core_file, const_order)
 }

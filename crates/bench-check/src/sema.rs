@@ -50,6 +50,8 @@ pub(crate) struct Sema {
     pub deps: OrderedMap<DeclRef, Vec<DeclRef>>,
     /// How many aliases are being resolved inside one another.
     pub alias_depth: u32,
+    /// Calls of one generic function of yours from another, for `recur`.
+    pub generic_calls: Vec<crate::recur::GenericCall>,
 }
 
 impl Sema {
@@ -75,6 +77,7 @@ impl Sema {
             diags: Vec::new(),
             deps: OrderedMap::new(),
             alias_depth: 0,
+            generic_calls: Vec::new(),
         }
     }
 

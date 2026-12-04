@@ -195,7 +195,7 @@ impl Cx<'_> {
 
     fn comparable(&self, a: TyId, b: TyId) -> bool {
         let ty = &self.sema.types;
-        if a == b {
+        if a == b || self.same_shape(a, b, true) {
             return true;
         }
         if ty.is_numeric(a) && ty.is_numeric(b) {

@@ -21,6 +21,15 @@ pub(crate) fn resolve_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
         Decl::Fn(f) => {
             let mut tps: Vec<(String, TyId)> = Vec::new();
             for name in &f.type_params {
+                if crate::scope::BUILTIN_TYPE_NAMES.contains(&name.as_str()) || name == "core" {
+                    sema.err(
+                        file,
+                        codes::RESERVED_NAME,
+                        f.head.span,
+                        format!("`{name}` is a built-in type name; a type parameter cannot take it."),
+                        "Name the type parameter `T`, or after what it holds.",
+                    );
+                }
                 if tps.iter().any(|(n, _)| n == name) {
                     sema.err(
                         file,
@@ -33,6 +42,23 @@ pub(crate) fn resolve_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
                 }
                 let t = sema.types.fresh_param(name);
                 tps.push((name.clone(), t));
+            }
+            for p in &f.params {
+                if let (true, Some(d)) = (p.inout, p.default) {
+                    let ast = &src.files[file.0 as usize].parsed.ast;
+                    let edit = wb_base::Edit {
+                        range: wb_base::Span::new(ast[p.param_type].span.end, ast[d].span.end),
+                        text: String::new(),
+                    };
+                    sema.err_edits(
+                        file,
+                        codes::INOUT_DEFAULT,
+                        p.span,
+                        format!("`{}` is `inout`, so it cannot have a default.", p.name),
+                        "An `inout` parameter is a place the caller names: remove the default.",
+                        vec![edit],
+                    );
+                }
             }
             let params: Vec<ParamSig> = f
                 .params

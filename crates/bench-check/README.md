@@ -68,11 +68,11 @@ A file's names: its own declarations, what `use "<file>.bench" { a, b as c }` im
 
 **The core is a typed table written as Bench declarations** (`src/core_table.rs`): empty-bodied `fn` signatures and three constants, parsed and resolved like any file as the last file of the program (`Checked::core_file`). A name may have several declarations: the core is overloaded by its first argument's type (`[decide.core-builtins]`), your code is not (`A003`). A call picks the first overload whose first parameter takes the first argument, checking the first argument that is not waiting for a place (a literal, `[]`, `none`, a lambda). What a signature cannot say is a list of names in the same file: `push` takes any number of items; `map`, `filter`, `flatMap`, `reduce`, `any`, `all`, `find`, `findIndex`, `sorted`, `List` and `unwrap` accept a lambda that fails and then fail with its failure type, all lambdas in a call with one type (`[decide.failing-lambdas]`). Constructors (`Set`, `Bytes`, `String`, `Char`, `vec2`, the number conversions, `List`), `unwrap` and `with` have typing rules of their own (`src/ctor.rs`, `src/sigcall.rs`).
 
-**Generic calls are inferred in two phases** (`[decide.inference]`, `src/sigcall.rs`): the arguments that are not lambdas and not waiting for a place, left to right, unify with the parameter types; then the lambdas, whose parameter types are now known and whose bodies fix the rest; then what waited (a literal takes its parameter's type, `[]` and `none` the place's; float literals go first so `same(1, 2.5)` is `f64`); a type still unsettled is `A024`. A call's result place never settles a parameter.
+**Generic calls are inferred in two phases** (`[decide.inference]`, `src/sigcall.rs`): the arguments that are not lambdas and not waiting for a place, left to right, unify with the parameter types; then the lambdas, whose parameter types are now known and whose bodies fix the rest; then what waited (a literal takes its parameter's type, `[]` and `none` the place's; float literals go first so `same(1, 2.5)` is `f64`); a type still unsettled is `A024`. A call's result place never settles a parameter. **A literal that waits for a lambda may be a float** (`[decide.reduce-literal]`): when a lambda needs a type parameter only an integer literal would settle (`xs.reduce(0, (a, b) => a + b)`), the lambda is checked with the literal as `int`; if that is refused it is checked again with the literal as `f64` (findings, locals and narrowing uses of the first try are forgotten first), and the second is kept only if it is clean. The second try is bounded by a budget per declaration, so nested ones cannot double each other's work. A named function that fails goes to the core's pass-through functions as a failing lambda does.
 
 ## Codes
 
-Letter `A` (the parser's are `E`; `J` is reserved). `codes::CODES` holds each with a title; every refusal has a message, and a tip where a fix is obvious. Two carry machine-applicable edits: a missing or stray `&` (`A013`) and a property called with parentheses (`A018`).
+Letter `A` (the parser's are `E`; `J` is reserved). `codes::CODES` holds each with a title; every refusal has a message, and a tip where a fix is obvious. Six carry machine-applicable edits (`[decide.fix-its]`; `tests/fixits.rs` applies each to the source, checks again and asserts the code is gone and the program checks): a missing or stray `&` (`A013`), a property called with parentheses (`A018`), a `try` on a call that cannot fail (`A014`, remove `try`), a function used as a property (`A033`, add `()`: only a core function that takes nothing more), an `inout` default (`A045`, remove it) and an expression statement that is no call (`A046`, remove its line).
 
 | Code | Meaning |
 |---|---|
@@ -95,11 +95,11 @@ Letter `A` (the parser's are `E`; `J` is reserved). `codes::CODES` holds each wi
 | A017 | `<s>.length` |
 | A018 | a property called with parentheses (edit) |
 | A019 | `{...}` of a type it cannot print, or a format for a non-number |
-| A020 | `<m>[<k>] += <v>` |
+| A020 | `<m>[<k>] += <v>`, or a changing call (`m["a"].push(2)`) on a map read: both need `default:` |
 | A021 | a condition that is not `bool` |
 | A022 | a `match` that leaves a case uncovered |
 | A023 | a duplicate arm, or an arm after `_` |
-| A024 | a generic call whose arguments do not settle its types |
+| A024 | a generic call whose arguments do not settle its types, or a lambda parameter they leave untyped |
 | A025 | an operation on a type parameter that only allows moving and `==` |
 | A026 | assignment to something that is not a `var` place |
 | A027 | `for` over a set, a string or a non-collection |
@@ -115,19 +115,25 @@ Letter `A` (the parser's are `E`; `J` is reserved). `codes::CODES` holds each wi
 | A037 | a pattern that does not fit what is matched |
 | A038 | a local declared twice in one scope |
 | A039 | `break` or `continue` outside a loop |
-| A040 | a declaration of a built-in type name or `core` |
+| A040 | a declaration, or a type parameter, named like a built-in type or `core` |
 | A041 | failure types that differ, or a failure type that is not an enum, union or record |
 | A042 | a lambda assigning a variable from around it |
 | A043 | nesting deeper than 150 |
+| A044 | a generic function that leads back to itself at a growing type (polymorphic recursion, `[decide.polymorphic-recursion]`) |
+| A045 | an `inout` parameter with a default (edit) |
+| A046 | an expression statement that is not a call (edit) |
+| A047 | the same constant key twice in a map literal |
 
 ## Tests
 
-`cargo test -p bench-check` (630 tests, one of them this page's example; about 1.5 s, most of it `tests/fuzz.rs`).
+`cargo test -p bench-check` (709 tests, one of them this page's example; about 1.5 s, most of it `tests/fuzz.rs`).
 
 | File | Holds |
 |---|---|
 | `tests/names.rs`, `numbers.rs`, `values.rs`, `calls.rs`, `quarry.rs` | one passing (`ok!`) and one refusing (`bad!`, with its code) test per typing rule, the rule id in the macro (`ok!(name, "num.no-mix", src)`); multi-file cases use `ok_files!`/`bad_files!` over an in-memory provider |
-| `tests/coverage.rs` | reads LANGUAGE.md's ids and the tests' macros: every id is tested both ways or listed with the phase that owns it (parser, check-flow, bench-eval, or no rule at all). **145 rules tested ok and bad; 66 ids belong to other phases** (211 ids, counting each `[str.fn.<name>]` and `[list.fn.<name>]` row) |
+| `tests/coverage.rs` | reads LANGUAGE.md's ids and the tests' macros: every id is tested both ways or listed with the phase that owns it (parser, check-flow, bench-eval, or no rule at all). **162 rules tested ok and bad; 65 ids belong to other phases** (227 ids, counting each `[str.fn.<name>]` and `[list.fn.<name>]` row). `decide.inout-places` and `settle.keywords` are tested here (the flow pass owns only the overlap rules) |
+| `tests/rulings.rs`, `review_probes.rs` | the main thread's rulings added after the checker landed, and the independent review's probes: the same `ok!`/`bad!` pairs, plus tests that the second try of a lambda leaves one set of locals |
+| `tests/fixits.rs` | each fix-it applied to its source (`common::fixes`: apply the code's edits, check again, the code is gone and the program checks or exactly the named codes are left) |
 | `tests/tree.rs` | the shape of the checked tree: every expression typed, locals numbered, patterns by field, make order, `short` links, imports to the declaring file, type arguments |
 | `tests/corpus.rs` | the trial legs (below) |
 | `tests/fuzz.rs` | 4,000 character mutants of bench-syntax's own generator (`#[path]` to its `tests/common/mutate.rs`), 6,000 word mutants (a word of a program swapped for another: most still parse, and are ill-typed in a new way), 4,000 token soups, odd bytes; deep nesting of 8 shapes and chains of 3,000 aliases and constants on a 1 MiB stack; a 400-record program |
@@ -164,12 +170,16 @@ Each is also reported to the integrator; a later ruling can overturn one.
 - **`let x: T` assigned later** is allowed (`late_init`); the exactly-once rule is flow's.
 - **The `inout` marks are checked here**, as the call is resolved: `&` present where the parameter is `inout` and absent where it is not, a `&` argument naming a `var` place (`&m[k]` needs `default:`), and a call on a value passing it `inout` to your own function (`[inout.call-on-value]`). One-place overlap, lifetime and pass-on are flow's.
 - **`fail` and `try` are checked against the function's failure type here** (`A014`, `A041`); a lambda with no expected function type, or passed to a pass-through core function, takes the failure type its body says. `try` on a call that cannot fail is refused.
-- **A float literal among literals makes them `f64`** in a call as it does in a list (`[1, 2.5]`): `min(1, 2.5)`, `same(1, 2.5)`; a bare integer literal where only float overloads exist is a float: `sqrt(2)`.
+- **A float literal among literals makes them `f64`** in a call as it does in a list (`[1, 2.5]`): `min(1, 2.5)`, `same(1, 2.5)`; a bare integer literal where only float overloads exist is a float: `sqrt(2)`, and as a receiver `4.sqrt()` (`[decide.literal-operands]`).
 - **A parameter and a `let` in the function's top scope clash** (`[fn.declaration]`: parameters are like `let`); a lambda's parameters are one scope with its block.
 - **A function is passed and kept in a local, never stored or returned** (`[fn.lambda]`): refused when a function type is an element, field or optional payload, or a return type (`A032`).
 - **A failing call in a constant or default is refused even when `match`ed** (`[settle.constant-order]`, `[decide.defaults]`: "may not call a failing function").
 - **A unary `-` on an unsigned integer is allowed** (`[settle.int-edges]` makes it trap at run time).
 - **`count` is a property only**, though `[list.fn]` lists it as a function row: `<xs>.count()` is `A018` (`[settle.properties]`).
+- **Polymorphic recursion is found after all bodies are checked** (`src/recur.rs`): each call of one generic function of yours from another is kept with its type arguments, and a call whose argument is a type that holds a type parameter without being one (`[T]`, `(T, int)`) is refused when its callee leads back to its caller. Bare parameters in any order and concrete types make finitely many copies and pass.
+- **A named failing function in a pass-through call fails the call; in your own function's parameter it is an `A007`** (a lambda there is `A014`): the function types differ by `fails`.
+- **An expression statement is a call, a `try` of one, or `fail(...)`**, parentheses allowed; an `if` or `match` is a statement, not an expression statement. A key counts as constant in a map literal when it is a number, string without `{}`, Char, `bool`, enum member (`.red`) or a named constant.
+- **`Bytes` takes the list functions through the core table** (`min`, `max` have their own `Bytes` rows; the generic ones unify `[T]` with it); `==` treats `Bytes` as `[u8]` and ignores a list's `max`, nothing else does (`inout` stays invariant).
 - **A package is one source**, named by `use "<name>"`, whose qualifier is the name's last segment; a package's own `use "<file>.bench"` is found relative to a folder named for the package (none).
 
 ## Traps

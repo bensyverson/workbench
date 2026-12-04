@@ -501,6 +501,7 @@ impl Cx<'_> {
         let vals: Vec<ExprId> = items.iter().map(|(_, v)| *v).collect();
         let k = self.join_exprs(&keys, kexp);
         let v = self.join_exprs(&vals, vexp);
+        self.refuse_duplicate_keys(&keys);
         if k == ERROR || v == ERROR {
             return Out::plain(ERROR);
         }
@@ -511,6 +512,56 @@ impl Cx<'_> {
         match (target, kexp, vexp) {
             (Some(t), Some(ke), Some(ve)) if ke == k && ve == v => Out::plain(t),
             _ => Out::plain(self.sema.types.map(k, v)),
+        }
+    }
+
+    /// The same constant key twice in one map literal (`[decide.map-duplicate-keys]`): literals,
+    /// enum members and constants by name.
+    fn refuse_duplicate_keys(&mut self, keys: &[ExprId]) {
+        let mut seen: Vec<String> = Vec::new();
+        for &k in keys {
+            let Some(id) = self.constant_key(k) else { continue };
+            if seen.contains(&id) {
+                let span = self.span(k);
+                self.err(
+                    span,
+                    codes::DUPLICATE_KEY,
+                    "This key is already in the map literal.".to_string(),
+                    "Remove one of the entries, or give it another key.",
+                );
+            } else {
+                seen.push(id);
+            }
+        }
+    }
+
+    /// An identity for a key that is a constant, so two equal ones can be told apart from two
+    /// that merely look alike.
+    fn constant_key(&self, k: ExprId) -> Option<String> {
+        match &self.ast()[k].kind {
+            ExprKind::Int { value, .. } | ExprKind::Float { value, .. } => {
+                let v = if *value == 0.0 { 0.0 } else { *value };
+                Some(format!("n{}", v.to_bits()))
+            }
+            ExprKind::String(parts) => {
+                let mut text = String::new();
+                for p in parts {
+                    match p {
+                        StringPart::Text { value, .. } => text.push_str(value),
+                        _ => return None,
+                    }
+                }
+                Some(format!("s{text}"))
+            }
+            ExprKind::Char(Some(c)) => Some(format!("c{c}")),
+            ExprKind::Bool(b) => Some(format!("b{b}")),
+            ExprKind::Dot { name, args: None } => Some(format!("d{name}")),
+            ExprKind::Paren(inner) => self.constant_key(*inner),
+            ExprKind::Ident(_) => match self.info(k).map(|i| &i.res) {
+                Some(Res::Const(d)) => Some(format!("k{}:{}", d.file.0, d.index)),
+                _ => None,
+            },
+            _ => None,
         }
     }
 
@@ -675,11 +726,16 @@ impl Cx<'_> {
         };
         if call_fails == Fails::No {
             if t != ERROR {
-                self.err(
+                let edit = wb_base::Edit {
+                    range: wb_base::Span::new(span.start, self.span(inner).start),
+                    text: String::new(),
+                };
+                self.err_edits(
                     span,
                     codes::FAIL_CONTEXT,
                     "`try` marks a call to a failing function; this cannot fail.".to_string(),
                     "Remove `try`.",
+                    vec![edit],
                 );
             }
             return Out::plain(t);

@@ -106,8 +106,52 @@ impl Cx<'_> {
             StmtKind::Return(v) => self.return_stmt(*v, span),
             StmtKind::Expr(e) => {
                 self.expr(*e, None);
+                if !self.is_call_statement(*e) {
+                    self.not_a_call(*e, span);
+                }
             }
         }
+    }
+
+    /// A call, a `try` of one, `fail(...)`, or those in parentheses (`[decide.expression-statements]`).
+    fn is_call_statement(&self, e: ExprId) -> bool {
+        match &self.ast()[e].kind {
+            ExprKind::Call { .. } | ExprKind::Fail(_) => true,
+            ExprKind::Try(inner) | ExprKind::Paren(inner) => self.is_call_statement(*inner),
+            _ => false,
+        }
+    }
+
+    /// Refuses an expression statement that is no call, with an edit that removes it: its whole
+    /// line when it has the line to itself, else just the expression.
+    fn not_a_call(&mut self, e: ExprId, stmt_span: Span) {
+        let text = &self.src.files[self.file.0 as usize].text;
+        let (start, end) = (stmt_span.start, stmt_span.end);
+        let range = match (text.get(..start), text.get(end..)) {
+            (Some(before), Some(after)) => {
+                let line_start = before.rfind('\n').map_or(0, |i| i + 1);
+                let lead_blank = before[line_start..].chars().all(|c| c == ' ' || c == '\t');
+                let line_end = after.find('\n').map_or(text.len(), |i| end + i + 1);
+                let trail_blank = after.split('\n').next().is_some_and(|t| t.trim().is_empty());
+                if lead_blank && trail_blank && line_end <= text.len() {
+                    Span::new(line_start, line_end)
+                } else {
+                    stmt_span
+                }
+            }
+            _ => stmt_span,
+        };
+        let span = self.span(e);
+        self.err_edits(
+            span,
+            codes::NOT_A_CALL,
+            "This expression stands alone and its value is thrown away.".to_string(),
+            "Only a call may stand as a statement; remove this line, or use its value.",
+            vec![wb_base::Edit {
+                range,
+                text: String::new(),
+            }],
+        );
     }
 
     fn let_stmt(

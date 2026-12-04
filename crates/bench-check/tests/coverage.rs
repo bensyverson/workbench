@@ -12,6 +12,7 @@ const TEST_FILES: &[(&str, &str)] = &[
     ("calls.rs", include_str!("calls.rs")),
     ("rulings.rs", include_str!("rulings.rs")),
     ("review_probes.rs", include_str!("review_probes.rs")),
+    ("fixits.rs", include_str!("fixits.rs")),
 ];
 
 /// Rules this crate does not test, by owner: the parser (bench-syntax's tests), the flow pass
@@ -43,10 +44,6 @@ const EXEMPT: &[(&str, &str)] = &[
     ("decide.too-big", "parser: E021 depth cap (leaf ov4De3)"),
     ("settle.parse-forms", "parser"),
     ("settle.parser-choices", "parser"),
-    (
-        "settle.keywords",
-        "parser refuses reserved words; this crate refuses redeclaring a built-in type name (tested as settle.keywords)",
-    ),
     ("loop.no-bare-range", "parser: E014"),
     ("absent.no-if-let", "parser: E007, with the narrowing form as its tip"),
     ("fail.no-throw", "parser: E007, with `fail(...)` as its tip"),
@@ -74,7 +71,6 @@ const EXEMPT: &[(&str, &str)] = &[
     ("inout.pass-on", "check-flow"),
     ("inout.in-place", "bench-eval"),
     ("inout.read-vs-change", "advice"),
-    ("decide.inout-places", "check-flow"),
     (
         "decide.capture",
         "check-flow reads the lambda's capture list (tested: lambda_tree_lists_captures); copy semantics are bench-eval's",
@@ -119,7 +115,7 @@ const EXEMPT: &[(&str, &str)] = &[
     ("gen.monomorphic", "lowering and bench-eval: a copy per type"),
     (
         "decide.discard",
-        "the refusal (an unmarked failing call) is fail.must-mark, check-flow's",
+        "the refusal (an unmarked failing call) is fail.must-mark, check-flow's; a statement that is no call is decide.expression-statements, tested here",
     ),
 ];
 

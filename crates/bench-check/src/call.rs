@@ -175,6 +175,17 @@ impl Cx<'_> {
             pre: Vec::new(),
         };
         let r = self.check_sig_call(&sig, &ins, &opts, span);
+        if !self.tparams.is_empty() && !r.type_args.is_empty() {
+            let at = self.span(callee);
+            self.sema.generic_calls.push(crate::recur::GenericCall {
+                caller: self.decl,
+                callee: d,
+                type_args: r.type_args.clone(),
+                file: self.file,
+                span: at,
+                name: name.clone(),
+            });
+        }
         self.finish_call(CallTarget::Fn(d), r, recv.as_ref(), span)
     }
 
@@ -273,6 +284,18 @@ impl Cx<'_> {
         Out::new(ret, Res::Call(Box::new(info)))
     }
 
+    /// A core function `name` that takes a float as its first argument and no integer.
+    fn only_float_receivers(&mut self, name: &str) -> bool {
+        if !matches!(self.src.scopes[self.file.0 as usize].lookup(name), Lookup::None) {
+            return false;
+        }
+        let Some(cands) = self.sema.core.fns.get(name).cloned() else {
+            return false;
+        };
+        let takes_int = cands.iter().any(|&d| self.core_first_fits(d, INT));
+        !takes_int && cands.iter().any(|&d| self.core_first_fits(d, F64))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn call_member(
         &mut self,
@@ -311,7 +334,11 @@ impl Cx<'_> {
             None => {}
         }
         // A call on a value.
-        let ot = self.expr(object, None);
+        let mut ot = self.expr(object, None);
+        if ot == INT && self.is_literal_tree(object) && self.only_float_receivers(name) {
+            // `[decide.literal-operands]`: `4.sqrt()` has the receiver a float place needs.
+            ot = self.expr(object, Some(F64));
+        }
         if ot == ERROR || ot == NEVER {
             self.loose_args(args);
             self.record(callee, ERROR, Res::Callee);

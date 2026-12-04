@@ -29,6 +29,15 @@ pub(crate) struct SigOpts<'n> {
     pub pre: Vec<Option<TyId>>,
 }
 
+/// What inference has settled so far, kept apart so a lambda can be tried twice.
+#[derive(Clone)]
+struct LambdaState {
+    s: Subst,
+    done: Vec<bool>,
+    tys: Vec<TyId>,
+    fails: Fails,
+}
+
 pub(crate) struct SigResult {
     pub ret: TyId,
     pub fails: Fails,
@@ -148,6 +157,7 @@ impl Cx<'_> {
         if arity_bad && n > sig.params.len() + 8 {
             // A runaway argument list: type each for its own diagnostics only.
         }
+        let mut lambda_fails = Fails::No;
         // Phase 1: arguments that are neither lambdas nor waiting for a place.
         for i in 0..n {
             if done[i] || self.is_lambda(args[i].expr) {
@@ -159,35 +169,57 @@ impl Cx<'_> {
             }
             let exp = self.apply_quiet(&s, ptys[i]);
             let t = self.expr(args[i].expr, Some(exp));
-            self.unify_arg(args[i].expr, ptys[i], t, &mut s);
+            // A named function that fails goes where a failing lambda does
+            // (`[decide.failing-function-values]`).
+            let (unify_ty, f) = if matches!(self.kind(ptys[i]), TyKind::Func { .. }) {
+                self.strip_fails(t, opts.passthrough)
+            } else {
+                (t, Fails::No)
+            };
+            self.merge_fails(&mut lambda_fails, f, args[i].span);
+            self.unify_arg(args[i].expr, ptys[i], unify_ty, &mut s);
             done[i] = true;
             tys[i] = t;
         }
         // Phase 2: lambdas, whose parameter types the others have settled.
-        let mut lambda_fails = Fails::No;
         for i in 0..n {
             if done[i] || !self.is_lambda(args[i].expr) {
                 continue;
             }
-            self.settle_waiting_for(&mut s, args, &ptys, &mut done, &mut tys, i);
-            let exp = self.apply_quiet(&s, ptys[i]);
-            let lt = self.lambda_arg(args[i].expr, exp, opts.passthrough);
-            done[i] = true;
-            tys[i] = lt;
-            let (unify_ty, f) = self.strip_fails(lt, opts.passthrough);
-            if f != Fails::No {
-                if lambda_fails == Fails::No {
-                    lambda_fails = f;
-                } else if lambda_fails != f {
-                    self.err(
-                        args[i].span,
-                        codes::FAILURE_TYPE,
-                        "The lambdas in one call must fail with one type.".to_string(),
-                        "",
-                    );
+            let mut st = LambdaState {
+                s: s.clone(),
+                done: done.clone(),
+                tys: tys.clone(),
+                fails: lambda_fails,
+            };
+            if self.literal_may_be_float(&s, args, &ptys, &done, i) && self.spec_budget > 0 {
+                self.spec_budget -= 1;
+                // `[decide.reduce-literal]`: the literal waits for the lambda. Try the integer
+                // it defaults to; if the lambda is refused, try a float, and keep the float only
+                // if that is clean (else the integer's findings are the ones to show).
+                let snap = self.snapshot();
+                let mut first = st.clone();
+                self.lambda_step(&mut first, args, &ptys, i, opts.passthrough, false);
+                if self.sema.diags.len() > snap.diags {
+                    self.restore(&snap);
+                    let mut second = st.clone();
+                    self.lambda_step(&mut second, args, &ptys, i, opts.passthrough, true);
+                    if self.sema.diags.len() > snap.diags {
+                        self.restore(&snap);
+                        self.lambda_step(&mut st, args, &ptys, i, opts.passthrough, false);
+                    } else {
+                        st = second;
+                    }
+                } else {
+                    st = first;
                 }
+            } else {
+                self.lambda_step(&mut st, args, &ptys, i, opts.passthrough, false);
             }
-            self.unify_arg(args[i].expr, ptys[i], unify_ty, &mut s);
+            s = st.s;
+            done = st.done;
+            tys = st.tys;
+            lambda_fails = st.fails;
         }
         // Phase 3: what waited for a place. A float literal among literals makes them `f64`,
         // so those go first.
@@ -317,20 +349,29 @@ impl Cx<'_> {
 
     /// The same type, not counting a list's `max` (a push past it traps, it does not mistype).
     fn same_modulo_max(&self, a: TyId, b: TyId) -> bool {
+        self.same_shape(a, b, false)
+    }
+
+    /// `same_modulo_max`, and with `bytes` a `Bytes` is also a `[u8]` (`==` compares them,
+    /// `[decide.bytes-lists]`; `inout` does not).
+    pub(crate) fn same_shape(&self, a: TyId, b: TyId, bytes: bool) -> bool {
         if a == b {
             return true;
         }
         let ty = &self.sema.types;
         match (ty.kind(a), ty.kind(b)) {
-            (TyKind::List { elem: x, .. }, TyKind::List { elem: y, .. }) => self.same_modulo_max(*x, *y),
+            (TyKind::List { elem: x, .. }, TyKind::List { elem: y, .. }) => self.same_shape(*x, *y, bytes),
+            (TyKind::List { elem, .. }, TyKind::Bytes) | (TyKind::Bytes, TyKind::List { elem, .. }) => {
+                bytes && *elem == U8
+            }
             (TyKind::Optional(x), TyKind::Optional(y)) | (TyKind::Set(x), TyKind::Set(y)) => {
-                self.same_modulo_max(*x, *y)
+                self.same_shape(*x, *y, bytes)
             }
             (TyKind::Map(k1, v1), TyKind::Map(k2, v2)) => {
-                self.same_modulo_max(*k1, *k2) && self.same_modulo_max(*v1, *v2)
+                self.same_shape(*k1, *k2, bytes) && self.same_shape(*v1, *v2, bytes)
             }
             (TyKind::Tuple(xs), TyKind::Tuple(ys)) => {
-                xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| self.same_modulo_max(*x, *y))
+                xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| self.same_shape(*x, *y, bytes))
             }
             _ => false,
         }
@@ -352,6 +393,64 @@ impl Cx<'_> {
         }
         let sp = self.span(a.expr);
         self.require_place(a.expr, sp, "passing it `inout`");
+    }
+
+    /// Merges one failing function value's failure type into the call's; the functions of one
+    /// call must fail with one type (`[decide.failing-lambdas]`).
+    fn merge_fails(&mut self, into: &mut Fails, f: Fails, span: Span) {
+        if f == Fails::No {
+            return;
+        }
+        if *into == Fails::No {
+            *into = f;
+        } else if *into != f {
+            self.err(
+                span,
+                codes::FAILURE_TYPE,
+                "The lambdas in one call must fail with one type.".to_string(),
+                "",
+            );
+        }
+    }
+
+    /// Checks the lambda argument `i`: settles what it waits for, checks its body against the
+    /// parameter types known now, and matches its type. With `float_literal` an integer literal
+    /// that waits for a bare type parameter is settled as `f64`, not the default `int`.
+    fn lambda_step(
+        &mut self,
+        st: &mut LambdaState,
+        args: &[ArgIn],
+        ptys: &[TyId],
+        i: usize,
+        passthrough: bool,
+        float_literal: bool,
+    ) {
+        self.settle_waiting_for(&mut st.s, args, ptys, &mut st.done, &mut st.tys, i, float_literal);
+        let exp = self.apply_quiet(&st.s, ptys[i]);
+        let lt = self.lambda_arg(args[i].expr, exp, passthrough);
+        st.done[i] = true;
+        st.tys[i] = lt;
+        let (unify_ty, f) = self.strip_fails(lt, passthrough);
+        self.merge_fails(&mut st.fails, f, args[i].span);
+        self.unify_arg(args[i].expr, ptys[i], unify_ty, &mut st.s);
+    }
+
+    /// Whether lambda `at` still waits for a type parameter that only an integer literal argument
+    /// would settle, which could as well be a float.
+    fn literal_may_be_float(&mut self, s: &Subst, args: &[ArgIn], ptys: &[TyId], done: &[bool], at: usize) -> bool {
+        let TyKind::Func { params, .. } = self.kind(ptys[at]).clone() else {
+            return false;
+        };
+        if params.iter().all(|pt| self.ground(s, *pt).is_some()) {
+            return false;
+        }
+        (0..args.len()).any(|j| {
+            !done[j]
+                && j != at
+                && self.is_literal_tree(args[j].expr)
+                && !self.contains_float_literal(args[j].expr)
+                && matches!(self.kind(ptys[j]), TyKind::Param(_))
+        })
     }
 
     /// `p` with what is bound so far substituted (an expectation, so it may still hold
@@ -394,6 +493,7 @@ impl Cx<'_> {
 
     /// Checks the waiting arguments (literals, `[]`, `none`) whose parameter types the lambda at
     /// `at` needs settled, with their defaults.
+    #[allow(clippy::too_many_arguments)]
     fn settle_waiting_for(
         &mut self,
         s: &mut Subst,
@@ -402,6 +502,7 @@ impl Cx<'_> {
         done: &mut [bool],
         tys: &mut [TyId],
         at: usize,
+        float_literal: bool,
     ) {
         let TyKind::Func { params, .. } = self.kind(ptys[at]).clone() else {
             return;
@@ -414,7 +515,10 @@ impl Cx<'_> {
                 if done[j] || j == at || !self.is_waiting(args[j].expr) {
                     continue;
                 }
-                let exp = self.apply_quiet(s, ptys[j]);
+                let as_float = float_literal
+                    && self.is_literal_tree(args[j].expr)
+                    && matches!(self.kind(ptys[j]), TyKind::Param(_));
+                let exp = if as_float { F64 } else { self.apply_quiet(s, ptys[j]) };
                 let t = self.expr(args[j].expr, Some(exp));
                 self.unify_arg(args[j].expr, ptys[j], t, s);
                 done[j] = true;

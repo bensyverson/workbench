@@ -27,7 +27,7 @@ impl Cx<'_> {
         recv_tys.last().copied().unwrap_or((ERROR, false))
     }
 
-    fn core_first_fits(&mut self, d: DeclRef, t: TyId) -> bool {
+    pub(crate) fn core_first_fits(&mut self, d: DeclRef, t: TyId) -> bool {
         let Some(DeclInfo::Fn(sig)) = self.sema.info(d).cloned() else {
             return false;
         };
@@ -180,6 +180,16 @@ impl Cx<'_> {
             if is_changing(name) {
                 let sp = self.span(r.expr);
                 self.require_place(r.expr, sp, &format!("`{name}` changes the list, map or set in place"));
+                let is_map_read = matches!(self.ast()[r.expr].kind, ExprKind::Index { default: None, .. })
+                    && matches!(self.info(r.expr).map(|i| &i.res), Some(Res::Index(IndexKind::Map)));
+                if is_map_read {
+                    self.err(
+                        sp,
+                        codes::MAP_COMPOUND,
+                        format!("A map read is optional, so `{name}` cannot change it in place."),
+                        "Name a default: `<m>[<k>, default: <v>].{name}(...)`.",
+                    );
+                }
             }
         }
         ins.extend(Self::arg_ins(args));
