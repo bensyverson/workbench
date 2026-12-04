@@ -694,7 +694,7 @@ impl Parser<'_> {
         self.check_else();
         self.next();
         let otherwise = if self.is_kw("if") {
-            self.parse_if_expr()?
+            self.nested(|p| p.parse_if_expr())?
         } else {
             self.parse_branch()?
         };

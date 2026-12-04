@@ -47,7 +47,7 @@ On a mismatch the test writes the Rust dump, indented, under `target/bench-synta
 
 ## Invariants
 
-- **The parser never panics and never overflows a 1 MiB stack.** Types, expressions and statements share a depth cap of 150 (E021); strings nested inside interpolations stop at 200 (the scan gives up as an unterminated string). `tests/ast.rs` feeds 19 shapes of nesting, 5,000 deep, to a 1 MiB thread (the deepest needs more than 256 KiB and less than 1 MiB).
+- **The parser never panics and never overflows a 1 MiB stack.** Types, expressions and statements share a depth cap of 150 (E021); strings nested inside interpolations stop at 200 (the scan gives up as an unterminated string). `tests/ast.rs` feeds 19 shapes of nesting (and the review probes add `else if` chains and mixed shapes), 5,000 deep, to a 1 MiB thread (the deepest needs more than 256 KiB and less than 1 MiB).
 - **Offsets are UTF-8 bytes; every diagnostic range lies on character boundaries inside the source,** so `OffsetMap::range16` always answers. A range the JS lexer would end past the source is clamped to the source.
 - **A node's end is the end of the last token consumed** (`last_end`), as in JS; a `>>` closing nested type arguments is split in place, so the first type ends one byte into the token.
 - **Recovery matches JS:** a statement whose ending is refused stays in the tree; a failed statement or declaration is skipped to the next line at its brace depth (`skip_line`, `recover`), and the nodes it abandoned stay in the arena, unreachable from `file`.

@@ -270,7 +270,7 @@ impl Parser<'_> {
             self.check_else();
             self.next();
             otherwise = Some(if self.is_kw("if") {
-                Else::If(self.parse_if()?)
+                Else::If(self.nested(|p| p.parse_if())?)
             } else {
                 Else::Block(self.parse_block()?)
             });
