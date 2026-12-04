@@ -71,3 +71,7 @@ From writing them (2026-12-03). Reproduce a pass with `node scripts/bench-port/c
 - **A leg's entry emits as a function that calls itself (a depth trap at once)** → a slot id equal to a helper's name collides in emitted JavaScript; keep the wrapper's id `entry.<name>`. (confirmed 2026-12-03)
 - **`npm run typecheck` pulls the untyped example originals in** → `tasks/<task>/spec.js` imports them by URL at run time; don't make that a static import. (confirmed 2026-12-03)
 - **`npm run typecheck` reports errors in a reference** → each fixture file starts `// @ts-nocheck`; keep it. (confirmed 2026-12-03)
+
+## Legs
+
+`legs/<task>-<model>/` keeps the four blind legs of 2026-12-03 as they handed in (their code, report and checker log). Results: [the findings](../../project/2026-12-03-bench-port-findings.md).
