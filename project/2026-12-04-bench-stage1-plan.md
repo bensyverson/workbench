@@ -2,6 +2,8 @@
 
 *2026-12-04, session 45, for leaf `5bzbgD`.*
 
+> **Superseded the same day by [the Rust core plan](2026-12-04-rust-core-migration-plan.md):** Ben ruled that everything moves to one Rust core (see *One Rust core* in the [delivery decisions](2026-11-23-delivery-decisions.md)). The checker, interpreter, ports, blind leg and math library below are rebuilt in Rust under `Osq4lu`. Their JS leaves are canceled, each naming its successor, and the JS parser stays only as the parity oracle. Read this doc for the stage's criteria and corpus rules, which carry over.
+
 > **Corrected the same session by [the lowering spike](2026-12-04-bench-lowering-spike.md):** kit/ir cannot take Bench with small changes, because its nodes mean JavaScript (`index` gives `undefined`, lists are references, `==` on records is identity, sized stores wrap). The spike recommends Bench's own core IR below the checked tree, with kit/ir retiring alongside the JavaScript path. That is stage 1b, a design pass with Ben first (`decision` leaf under `8DjqPl`). Stage 1 as planned here is unchanged.
 
 *Stage 1 of [the native-definitions design](2026-12-04-bench-native-definitions-design.md), section 6. The language is the core draft the trials converged on, [round 9](../scripts/bench-lang-trial/drafts/round9/bench.md); modules (builders, names, `language`, ports, files, `Param`) are stage 2 and not in this plan.*
