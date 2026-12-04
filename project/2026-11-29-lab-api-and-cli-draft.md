@@ -189,6 +189,8 @@ stopped <part> at T=5/4: this is its last state
 
 ## 6. The browser face
 
+> **Superseded 2026-12-04 (Ben):** with the kit moving to one Rust core, the in-page agent's one tool takes a Bench snippet that calls the `wb` verbs as functions, and the core checks and runs it, not JS `eval` over a `wb` object. See *the in-page agent keeps one tool* in the [delivery decisions](2026-11-23-delivery-decisions.md).
+
 "Browser-bound" means three different agents.
 
 | Agent | Reaches the lab by | Verdict |
