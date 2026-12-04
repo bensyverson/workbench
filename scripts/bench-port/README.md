@@ -142,4 +142,4 @@ From the grotesk reference (reproduce with `node scripts/bench-port/check.js gro
 
 ## Legs
 
-`legs/<task>-<model>/` keeps the four blind legs of 2026-12-03 as they handed in (their code, report and checker log). Results: [the findings](../../project/2026-12-03-bench-port-findings.md).
+`legs/<task>-<model>/` keeps the eight blind legs of 2026-12-03 as they handed in (their code, proposals, report and checker log). Lens and scene results: [the findings](../../project/2026-12-03-bench-port-findings.md). Synth and grotesk results, and all legs' feedback: [the inventory](../../project/2026-12-03-bench-feedback-inventory.md); their four logs end with one rescore made after the leg ended.

@@ -1,0 +1,519 @@
+// Probes behind project/2026-12-03-bench-feedback-inventory.md. Run from the repository root (the sandbox may be on):
+//   node --input-type=module - <mode> [args] < project/2026-12-03-bench-feedback-probes.js.txt
+// Modes:
+//   lower [<id> ...]                 lowers the repro snippets (all, or those named) through scripts/bench-port's
+//                                    harness, Bench first and then the CPU tier, and runs those that give inputs
+//   queries                          list methods with and without a Dialect's `queries` option
+//   consts                           constant tables with and without `constants: { calls: "pure" }`
+//   speed <synth|grotesk> <entry> [<samples>]   original, plain-JS rewrite, emitted and counters-stubbed times;
+//                                    env DIR=<leg folder> (no plain side), STUB=enter,step,cells, CLOCK=wall
+//   wav                              plain-JavaScript variants of encodeWav's sample loop
+//   lines <file> [<name> ...]        non-blank, non-comment lines of top-level declarations
+// env ROOT=<tree> runs against another copy of kit/ and scripts/bench-port/checker/ (an older commit's kit).
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+const ROOT = resolve(process.env.ROOT ?? process.cwd());
+const imp = (p) => import(pathToFileURL(join(ROOT, p)).href);
+const [mode, ...rest] = process.argv.slice(2).filter((a) => a !== "-");
+const args = mode === undefined ? [] : rest;
+const chosen = mode ?? process.argv[1];
+
+// ---- repro snippets
+const cases1 = ({ list, struct, opt, enumOf }) => {
+  const OPT = struct({ r: "f64", t: "f64" }, { optional: ["t"] });
+  return {
+    // returns with different keys
+    retkeys: { src: `function f(ok) { if (ok) return { ok: true, v: 1 }; return { ok: false }; }`, params: [["ok", "bool"]], returns: struct({ ok: "bool", v: "f64" }, { optional: ["v"] }) },
+    retunion: { src: `function g(k) { if (k > 0) return { ok: true, v: 1 }; return { ok: false }; }
+function f(k) { const r = g(k); return r.ok; }`, params: [["k", "f64"]], returns: "bool" },
+    retnull: { src: `function f(ok) { if (ok) return { v: 1 }; return { v: null }; }`, params: [["ok", "bool"]], returns: struct({ v: "f64" }, { optional: ["v"] }) },
+    retoptfield: { src: `function g(ok) { return { v: ok ? 1 : null }; }
+function f(ok) { return g(ok); }`, params: [["ok", "bool"]], returns: struct({ v: "f64" }, { optional: ["v"] }) },
+    optread: { src: `function f(s) { return s.t ?? 7; }`, params: [["s", OPT]], returns: "f64", args: [[{ r: 1 }]] },
+    optreadne: { src: `function f(s) { return s.t != null ? s.t : 7; }`, params: [["s", OPT]], returns: "f64", args: [[{ r: 1 }]] },
+    optreadbare: { src: `function f(s) { const t = s.t; return t; }`, params: [["s", OPT]], returns: "f64" },
+    destrAfterIndex: { src: `function f(xs) { const s = xs[0]; if (s == null) return 0; const { t } = s; return t ?? 1; }`, params: [["xs", list(OPT, 4)]], returns: "f64", args: [[[{ r: 1 }]]] },
+    // growable crossings
+    growItem: { src: `function f(n) { const out = []; for (const x of n) { const p = []; p.push(x); out.push({ pts: p }); } return out; }`, params: [["n", list("f64", 4)]], returns: list(struct({ pts: list("f64", 4) }), 4), args: [[[1, 2]]] },
+    growListList: { src: `function f(n) { const out = []; for (const x of n) { const p = []; p.push(x); out.push(p); } return out; }`, params: [["n", list("f64", 4)]], returns: list(list("f64", 4), 4) },
+    growOpt: { src: `function f(n) { if (n.length === 0) return null; const p = []; for (const x of n) p.push(x); return p; }`, params: [["n", list("f64", 4)]], returns: opt(list("f64", 4)) },
+    growOptRec: { src: `function f(n) { if (n.length === 0) return null; const p = []; for (const x of n) p.push(x); return { pts: p }; }`, params: [["n", list("f64", 4)]], returns: opt(struct({ pts: list("f64", 4) })) },
+    growRec: { src: `function f(n) { const p = []; for (const x of n) p.push(x); return { pts: p }; }`, params: [["n", list("f64", 4)]], returns: struct({ pts: list("f64", 4) }), args: [[[1, 2]]] },
+    copyTrick: { src: `function emptied(c) { const out = [...c]; while (out.length > 0) out.pop(); return out; }
+function f(c) { const out = emptied(c); for (const x of c) { const p = []; for (const y of x) p.push(y + 1); out.push(p); } return out; }`, params: [["c", list(list("f64", 4), 4)]], returns: list(list("f64", 4), 4), args: [[[[1, 2], [3]]], [[[1, 2, 3, 4]]]] },
+    literalTrick: { src: `function f(c) { const seed = [0, 0, 0, 0]; const out = [seed]; out.pop(); for (const x of c) { const p = []; for (const y of x) p.push(y + 1); out.push(p); } return out; }`, params: [["c", list(list("f64", 4), 4)]], returns: list(list("f64", 4), 4) },
+    shortLiteral: { src: `function f(c) { const out = [...c]; out.push([1, 2]); return out; }`, params: [["c", list(list("f64", 4), 4)]], returns: list(list("f64", 4), 8) },
+    // enum/literals
+    enumOrder: { src: `function f(n) { const out = []; out.push({ type: "LINE" }); if (n > 0) out.push({ type: "CURVE" }); return out; }`, params: [["n", "f64"]], returns: list(struct({ type: enumOf(["LINE", "CURVE"]) }), 4), args: [[1]] },
+    enumOrderHelper: { src: `function a() { return { type: "LINE" }; }
+function b() { return { type: "CURVE" }; }
+function f(n) { const out = []; out.push(a()); out.push(b()); return out; }`, params: [["n", "f64"]], returns: list(struct({ type: enumOf(["LINE", "CURVE"]) }), 4) },
+    enumTwoLists: { src: `function a(n) { const out = []; out.push({ type: n > 0 ? "x" : "y" }); return out; }
+function b(n) { const out = []; out.push({ type: n > 0 ? "y" : "x" }); return out; }
+function use(xs) { return xs.length; }
+function f(n) { return use(a(n)) + use(b(n)); }`, params: [["n", "f64"]], returns: "f64", args: [[1]] },
+    enumWiden: { src: `function advance(e) { let stage = e.stage; if (e.level >= 1) stage = "decay"; return { level: e.level, stage: stage }; }
+function f(e) { let x = advance(e); x = advance(x); return x; }`, params: [["e", struct({ level: "f64", stage: enumOf(["attack", "decay"]) })]], returns: struct({ level: "f64", stage: enumOf(["attack", "decay"]) }), args: [[{ level: 2, stage: "attack" }]] },
+    enumThree: { src: `function g(k) { if (k > 1) return { level: 1, stage: "attack" }; if (k > 0) return { level: 2, stage: "decay" }; return { level: 3, stage: "release" }; }
+function f(k) { return g(k).level; }`, params: [["k", "f64"]], returns: "f64" },
+    enumLet: { src: `function f(e) { let stage = e.stage; if (e.level >= 1) stage = "decay"; return { level: e.level, stage: stage }; }`, params: [["e", struct({ level: "f64", stage: enumOf(["attack", "decay"]) })]], returns: struct({ level: "f64", stage: enumOf(["attack", "decay"]) }) },
+    // record holding built lists handed to a helper
+    recBuilt: { src: `function make(xs) { const out = []; for (const x of xs) out.push({ n: x.n }); return { ops: out }; }
+function use(p) { const names = []; for (const o of p.ops) names.push(o.n); return names.length; }
+function f(xs) { return use(make(xs)); }`, params: [["xs", list(struct({ n: "str" }), 4)]], returns: "f64", max: 8, args: [[[{ n: "a" }]]] },
+    // number to text
+    numStr: { src: `function f(x) { return "" + x; }`, params: [["x", "f64"]], returns: "str", args: [[0.1 + 0.2], [-0], [1e21]] },
+    numStr2: { src: `function f(x) { return x + "px"; }`, params: [["x", "f64"]], returns: "str", args: [[3]] },
+    stringCall: { src: `function f(x) { return String(x); }`, params: [["x", "f64"]], returns: "str" },
+    toFixed: { src: `function f(x) { return x.toFixed(2); }`, params: [["x", "f64"]], returns: "str" },
+    toString16: { src: `function f(x) { return x.toString(16); }`, params: [["x", "f64"]], returns: "str" },
+    parseIntC: { src: `function f(s) { return parseInt(s, 16); }`, params: [["s", "str"]], returns: "f64" },
+    numberC: { src: `function f(s) { return Number(s); }`, params: [["s", "str"]], returns: "f64" },
+    template: { src: "function f(x) { return `a ${x}`; }", params: [["x", "f64"]], returns: "str" },
+    strIncludes: { src: `function f(s) { return s.includes("f"); }`, params: [["s", "str"]], returns: "bool" },
+    strLen: { src: `function f(s) { return s.length; }`, params: [["s", "str"]], returns: "f64" },
+    strSplit: { src: `function f(s) { return s.split(" ").length; }`, params: [["s", "str"]], returns: "f64" },
+    fromCodePoint: { src: `function f(x) { return String.fromCodePoint(x); }`, params: [["x", "f64"]], returns: "str" },
+    fromCodes: { src: `function f(x) { return fromUtf16Codes([x]); }`, params: [["x", "f64"]], returns: "str" },
+    codes: { src: `function f(s) { return s.utf16Codes().length; }`, params: [["s", "str"]], returns: "f64", args: [["ab"]] },
+  };
+};
+const cases2 = ({ list, struct, opt, enumOf }) => {
+  const P = struct({ a: "f64" });
+  const OPT = struct({ r: "f64", t: "f64" }, { optional: ["t"] });
+  const grown = `function g(k) { if (k < 0) return null; const o = []; o.push(k); return o; }\n`;
+  const xs4 = list("f64", 4);
+  return {
+    strictOptGrown: { src: grown + `function f(k) { const ops = g(k); if (ops === null) { return 0; } let t = 0; for (const o of ops) t += o; return t; }`, params: [["k", "f64"]], returns: "f64", args: [[1], [-1]] },
+    looseOptGrown: { src: grown + `function f(k) { const ops = g(k); if (ops == null) { return 0; } let t = 0; for (const o of ops) t += o; return t; }`, params: [["k", "f64"]], returns: "f64" },
+    strictOptGrownNe: { src: grown + `function f(k) { const ops = g(k); if (ops !== null) { let t = 0; for (const o of ops) t += o; return t; } return 0; }`, params: [["k", "f64"]], returns: "f64" },
+    strictOptParam: { src: `function f(v) { if (v === null) return 0; return v + 1; }`, params: [["v", opt("f64")]], returns: "f64", args: [[null], [undefined]] },
+    looseOptParam: { src: `function f(v) { if (v == null) return 0; return v + 1; }`, params: [["v", opt("f64")]], returns: "f64" },
+    strictIndex: { src: `function f(xs) { const a = xs[0]; if (a === null) return 0; return a + 1; }`, params: [["xs", xs4]], returns: "f64" },
+    strictIndexU: { src: `function f(xs) { const a = xs[0]; if (a === undefined) return 0; return a + 1; }`, params: [["xs", xs4]], returns: "f64" },
+    ternStrict: { src: grown + `function f(k) { const ref = g(k); return ref === null ? 0 : ref[0] ?? 0; }`, params: [["k", "f64"]], returns: "f64" },
+    ternStrictRec: { src: `function f(v) { return v === null ? 0 : v.a; }`, params: [["v", opt(P)]], returns: "f64" },
+    ternLooseRec: { src: `function f(v) { return v == null ? 0 : v.a; }`, params: [["v", opt(P)]], returns: "f64" },
+    ternLooseMember: { src: `function f(s) { return s.t == null ? 0 : s.t; }`, params: [["s", OPT]], returns: "f64" },
+    ifLooseMember: { src: `function f(s) { if (s.t != null) return s.t; return 0; }`, params: [["s", OPT]], returns: "f64" },
+    constLooseMember: { src: `function f(s) { const t = s.t; return t == null ? 0 : t; }`, params: [["s", OPT]], returns: "f64" },
+    optListIdx: { src: `function f(v) { if (v == null) return 0; return v[0] ?? 0; }`, params: [["v", opt(xs4)]], returns: "f64" },
+    optListIdxGrown: { src: grown + `function f(k) { const v = g(k); if (v == null) return 0; return v[0] ?? 0; }`, params: [["k", "f64"]], returns: "f64" },
+    optListIdxHelper: { src: grown + `function f(k) { const ref = g(k); if (ref === null) return 0; return ref[0] ?? 0; }`, params: [["k", "f64"]], returns: "f64" },
+    loopPlain: { src: `function f(xs) { let t = 0; for (let i = 0; i < xs.length; i++) t += xs[i].a; return t; }`, params: [["xs", list(P, 4)]], returns: "f64" },
+    loopAlias: { src: `function f(xs) { const n = xs.length; let t = 0; for (let i = 0; i < n; i++) t += xs[i].a; return t; }`, params: [["xs", list(P, 4)]], returns: "f64" },
+    loopMember: { src: `function f(s) { let t = 0; for (let i = 0; i < s.surf.length; i++) t += s.surf[i].a; return t; }`, params: [["s", struct({ surf: list(P, 4) })]], returns: "f64" },
+    loopOtherList: { src: `function f(xs, ys) { let t = 0; for (let i = 0; i < xs.length; i++) { const y = ys[i]; t += y.a; } return t; }`, params: [["xs", list(P, 4)], ["ys", list(P, 4)]], returns: "f64" },
+    loopHandsGrown: { src: `function size(l) { return l.length; }
+function f(xs) { const out = []; out.push(1); let t = 0; for (let i = 0; i < xs.length; i++) { t += size(out); t += xs[i].a; } return t; }`, params: [["xs", list(P, 4)]], returns: "f64" },
+    constIdxLit: { src: `function f(x) { const g = [x, 2]; return g[0] ?? 0; }`, params: [["x", "f64"]], returns: "f64" },
+    constIdxParam: { src: `function f(g) { return g[0]; }`, params: [["g", list("f64", 2)]], returns: "f64" },
+    callerDep: { src: `function head(p) { return p[0] ?? 0; }
+function f(x, p) { return head(p) + head([x, 2]); }`, params: [["x", "f64"], ["p", list("f64", 2)]], returns: "f64" },
+    callerDepLit: { src: `function head(p) { return p[0] ?? 0; }
+function f(x) { return head([x, 2]); }`, params: [["x", "f64"]], returns: "f64" },
+    optParamNull: { src: `function slide(dy) { return dy ?? 0; }
+function f(x) { return slide(null) + x; }`, params: [["x", "f64"]], returns: "f64" },
+    optParamNum: { src: `function slide(dy) { return dy ?? 0; }
+function f(x) { return slide(x); }`, params: [["x", "f64"]], returns: "f64" },
+    optParamDeclNull: { src: `function slide(dy) { return dy ?? 0; }
+function f(dy) { return slide(dy) + slide(null); }`, params: [["dy", opt("f64")]], returns: "f64" },
+    optParamNumNull: { src: `function slide(dy) { return dy ?? 0; }
+function f(x) { return slide(x) + slide(null); }`, params: [["x", "f64"]], returns: "f64" },
+    litLengths: { src: `function head(p) { return p[0] ?? 0; }
+function f(x) { return head([x, 2]) + head([x, 2, 3]); }`, params: [["x", "f64"]], returns: "f64" },
+    pushReturned: { src: `function start() { return [0]; }
+function add(p) { p.push(1); }
+function f() { const p = start(); add(p); return p.length; }`, params: [], returns: "f64", args: [[]] },
+    pushCallResult: { src: `function start() { return [0]; }
+function add(p) { p.push(1); return p; }
+function f() { return add(start()).length; }`, params: [], returns: "f64" },
+    emptyReassign: { src: `function f(n) { let a = []; for (const x of n) a = []; return a.length; }`, params: [["n", xs4]], returns: "f64" },
+    emptyReturn: { src: `function f() { return []; }`, params: [], returns: list("f64", 4) },
+    emptyNoPush: { src: `function g() { return []; }
+function f(n) { const a = g(); for (const x of n) a.push(x); return a; }`, params: [["n", xs4]], returns: xs4 },
+    letNullLater: { src: `function f(n) { let prev = null; let t = 0; for (const x of n) { if (prev != null) t += prev.a; prev = { a: x }; } return t; }`, params: [["n", xs4]], returns: "f64", args: [[[1, 2, 3]]] },
+    letNoInit: { src: `function f(x) { let t; if (x > 0) t = 1; else t = 2; return t; }`, params: [["x", "f64"]], returns: "f64" },
+    swap: { src: `function f(a, b) { if (a > b) [a, b] = [b, a]; return a; }`, params: [["a", "f64"], ["b", "f64"]], returns: "f64" },
+    paramAssign: { src: `function f(a) { a = a + 1; return a; }`, params: [["a", "f64"]], returns: "f64" },
+    fieldAssignLocal: { src: `function f(x) { const r = { a: x }; r.a = 2; return r.a; }`, params: [["x", "f64"]], returns: "f64" },
+    fieldAssignList: { src: `function f(x) { const vs = []; vs.push({ released: false }); const v = vs[0]; if (v != null) v.released = true; return vs.length; }`, params: [["x", "f64"]], returns: "f64" },
+    listStore: { src: `function f(x) { const vs = [1, 2]; vs[0] = x; return vs[0] ?? 0; }`, params: [["x", "f64"]], returns: "f64" },
+    objSpread: { src: `function f(r) { return { ...r, a: 1 }; }`, params: [["r", P]], returns: P },
+    localArrow: { src: `function f(x) { const g = (y) => y + x; return g(1); }`, params: [["x", "f64"]], returns: "f64" },
+    returnArrow: { src: `function f(x) { return { g: (y) => y + x }; }`, params: [["x", "f64"]], returns: "f64" },
+    defaultParam: { src: `function g(a, b = 2) { return a + b; }
+function f(x) { return g(x); }`, params: [["x", "f64"]], returns: "f64" },
+    spreadArgs: { src: `function g(a, b) { return a + b; }
+function f(x) { const p = [x, x]; return g(...p); }`, params: [["x", "f64"]], returns: "f64" },
+    pushSpread: { src: `function f(n) { const a = []; a.push(...n); return a; }`, params: [["n", xs4]], returns: xs4 },
+    dict: { src: `const H = { a: 1, b: 2 };
+function f(s) { return H[s] ?? 0; }`, params: [["s", "str"]], returns: "f64" },
+    fnValue: { src: `function one(x) { return x; }
+function apply(g, x) { return g(x); }
+function f(x) { return apply(one, x); }`, params: [["x", "f64"]], returns: "f64" },
+    newArr: { src: `function f(n) { const a = new Float64Array(n); return a.length; }`, params: [["n", "f64"]], returns: "f64" },
+    arrayFrom: { src: `function f() { return Array.from({ length: 4 }, (_, i) => i); }`, params: [], returns: xs4 },
+    whileQQ: { src: `function f(xs, n) { let i = 0; while (i < xs.length && (xs[i] ?? 0) === n) i++; return i; }`, params: [["xs", xs4], ["n", "f64"]], returns: "f64" },
+    whileCall: { src: `function big(u) { return u > 1; }
+function f(u) { let i = 0; while (i < u.length && !big(u[i] ?? 0)) i++; return i; }`, params: [["u", xs4]], returns: "f64" },
+    forNoInit: { src: `function f(n) { let i = 0; for (; i < n; i++) {} return i; }`, params: [["n", "f64"]], returns: "f64" },
+    forParamLe: { src: `function f(K) { let t = 0; for (let k = 1; k <= K; k++) t += k; return t; }`, params: [["K", "f64"]], returns: "f64", args: [[3]] },
+    forParamLt: { src: `function f(K) { let t = 0; for (let k = 0; k < K; k++) t += k; return t; }`, params: [["K", "f64"]], returns: "f64" },
+    forParamHelper: { src: `function g(K) { let t = 0; for (let k = 0; k < K; k++) t += k; return t; }
+function f(K) { return g(K); }`, params: [["K", "f64"]], returns: "f64" },
+    forTimes: { src: `function f(K) { let t = 0; for (let k = 0; k < 6 * K; k++) t += k; return t; }`, params: [["K", "f64"]], returns: "f64" },
+    pushCounted: { src: `function f(x) { const p = []; for (let i = 0; i < 4; i++) p.push(x + i); return p; }`, params: [["x", "f64"]], returns: xs4 },
+    sortedWhile: { src: `function f(n) { const a = [...n]; for (let i = 1; i < a.length; i++) { for (let j = i; j > 0; j--) { const p = a[j - 1] ?? 0; const q = a[j] ?? 0; if (p <= q) break; a[j - 1] = q; a[j] = p; } } return a; }`, params: [["n", xs4]], returns: xs4, args: [[[3, 1, 2]]] },
+    constCall: { src: `function twice(x) { return x * 2; }
+const A = twice(2);
+function f() { return A; }`, params: [], returns: "f64" },
+    constMath: { src: `const G = Math.PI * (3 - Math.sqrt(5));
+function f() { return G; }`, params: [], returns: "f64", args: [[]] },
+    constTable: { src: `function offs() { const a = []; for (let i = 0; i < 4; i++) a.push(i); return a; }
+const A = offs();
+function f() { return A.length; }`, params: [], returns: "f64" },
+    recursion: { src: `function f(n) { return n <= 0 ? 0 : 1 + f(n - 1); }`, params: [["n", "f64"]], returns: "f64" },
+    dupNames: { src: { a: `export function g(x) { return x; }\nexport const N = 1;`, b: `import { g } from "./a.js";\nconst N = 2;\nexport function f(x) { return g(x) + N; }` }, params: [["x", "f64"]], returns: "f64" },
+    protoKey: { src: `function f(r) { return r.constructor ?? 1; }`, params: [["r", struct({ constructor: "f64" }, { optional: ["constructor"] })]], returns: "f64", args: [[{}]] },
+    undeclared: { src: `function f(x) { return numberText(x); }`, params: [["x", "f64"]], returns: "str" },
+    l008helper: { src: `function project(shape) { return shape.a; }
+function f(xs, ys) { let t = 0; for (let i = 0; i < xs.length; i++) t += project(ys[i]); return t; }`, params: [["xs", list(P, 4)], ["ys", list(P, 4)]], returns: "f64" },
+    unionBounded: { src: `function pick(k) { if (k > 0) return { n: [1, 2] }; return { n: [1, 2, 3] }; }
+function f(k) { return pick(k).n.length; }`, params: [["k", "f64"]], returns: "f64" },
+  };
+};
+const cases3 = ({ list, struct, opt }) => {
+  const P = struct({ a: "f64" });
+  const S = struct({ m: opt(P) }, {});
+  const O = struct({ r: "f64", t: "f64" }, { optional: ["t"] });
+  const cases = {};
+  const subjects = {
+    param: { pre: "", v: "v", params: [["v", opt(P)]] },
+    constParam: { pre: "const w = v; ", v: "w", params: [["v", opt(P)]] },
+    constIndex: { pre: "const w = v[0]; ", v: "w", params: [["v", list(P, 2)]] },
+    constHelper: { pre: "const w = g(v); ", v: "w", params: [["v", "f64"]], helper: "function g(k) { if (k < 0) return null; return { a: k }; }\n" },
+    member: { pre: "", v: "v.m", params: [["v", S]] },
+    constMember: { pre: "const w = v.m; ", v: "w", params: [["v", S]] },
+  };
+  for (const [sn, s] of Object.entries(subjects)) {
+    for (const [on, op] of [["==", "=="], ["===", "==="], ["===u", "=== U"]]) {
+      const o = op === "=== U" ? "=== undefined" : `${op} null`;
+      for (const form of ["early", "ternary"]) {
+        const body = form === "early" ? `if (${s.v} ${o}) return 0; return ${s.v}.a;` : `return ${s.v} ${o} ? 0 : ${s.v}.a;`;
+        cases[`${sn}|${on}|${form}`] = { src: `${s.helper ?? ""}function f(v) { ${s.pre}${body} }`, params: s.params, returns: "f64", max: 1 };
+      }
+    }
+  }
+  // negated forms
+  for (const [on, op] of [["!=", "!="], ["!==", "!=="]]) {
+    cases[`constParam|${on}|block`] = { src: `function f(v) { const w = v; if (w ${op} null) { return w.a; } return 0; }`, params: [["v", opt(P)]], returns: "f64", max: 1 };
+    cases[`param|${on}|block`] = { src: `function f(v) { if (v ${op} null) { return v.a; } return 0; }`, params: [["v", opt(P)]], returns: "f64", max: 1 };
+  }
+  cases["optkey|const|ternary"] = { src: `function f(s) { const t = s.t; return t == null ? 0 : t; }`, params: [["s", O]], returns: "f64", max: 1 };
+  cases["optkey|member|early"] = { src: `function f(s) { if (s.t == null) return 0; return s.t; }`, params: [["s", O]], returns: "f64", max: 1 };
+  cases["optkey|member|??"] = { src: `function f(s) { return s.t ?? 0; }`, params: [["s", O]], returns: "f64", max: 1 };
+  return cases;
+};
+const cases4 = ({ list, struct, opt, enumOf }) => {
+  const P = struct({ a: "f64" });
+  const xs4 = list("f64", 4);
+  const nest = list(list("f64", 4), 8);
+  return {
+    loopHandsGrownSame: { src: `function size(l) { return l.length; }
+function f(xs) { const a = [...xs]; const out = []; out.push(1); let t = 0; for (let i = 0; i < a.length; i++) { t += size(out); t += a[i]; } return t; }`, params: [["xs", xs4]], returns: "f64" },
+    pushShortOntoShort: { src: `function f() { const o = []; o.push([1, 2]); o.push([1]); return o.length; }`, params: [], returns: "f64" },
+    pushLongOntoShort: { src: `function f() { const o = []; o.push([1]); o.push([1, 2]); return o.length; }`, params: [], returns: "f64" },
+    pushTern: { src: `function f(x) { const o = []; o.push([1, 2, 3, 4]); o.push(x > 0 ? [1, 2, 3, 4] : [1, 2]); return o.length; }`, params: [["x", "f64"]], returns: "f64" },
+    pushShortOntoParamItems: { src: `function f(c) { const o = [...c]; o.push([1]); return o.length; }`, params: [["c", list(list("f64", 64), 8)]], returns: "f64" },
+    firstPushParam: { src: `function f(c) { const o = []; o.push(c); o.push([1, 2]); return o.length; }`, params: [["c", list("f64", 64)]], returns: "f64" },
+    sharedBoundGrown: {
+      src: `export function size(c) { let t = 0; for (const v of c) t += v; return t; }
+export function build(n) { const o = []; for (const v of n) o.push(v); return size(o); }`,
+      entries: { size: { params: [["c", xs4]], returns: "f64" }, build: { params: [["n", xs4]], returns: "f64" } }, together: true },
+    sharedBoundGrownRec: {
+      src: `export function size(c) { let t = 0; for (const p of c) for (const v of p) t += v; return t; }
+export function build(n) { const o = []; for (const v of n) { const p = []; p.push(v); o.push(p); } return size(o); }`,
+      entries: { size: { params: [["c", list(xs4, 4)]], returns: "f64" }, build: { params: [["n", xs4]], returns: "f64" } }, together: true },
+    sharedLens: {
+      src: `export function a(p) { return p[0] ?? 0; }
+export function b(x) { return a([x, 1, 2]); }`,
+      entries: { a: { params: [["p", list("f64", 2)]], returns: "f64" }, b: { params: [["x", "f64"]], returns: "f64" } }, together: true },
+    readBeforeOwnPush: { src: `function g(names, n) { let t = ""; if (n > 0) t = names[0] ?? ""; names.push("a"); return t; }
+function f(n) { const names = []; g(names, n); return names.length; }`, params: [["n", "f64"]], returns: "f64" },
+    pushValue: { src: `function f(x) { const a = []; const n = a.push(x); return n; }`, params: [["x", "f64"]], returns: "f64" },
+    mapDmg: { src: `function f(xs) { return xs.map((x) => x + 1); }`, params: [["xs", xs4]], returns: xs4, max: 8 },
+    v002: { src: `function release(e) { return { level: e.level, stage: "release" }; }
+function advance(e) { let stage = e.stage; if (e.level >= 1) stage = "decay"; return { level: e.level + 0.5, stage: stage }; }
+function make() { return { level: 0, stage: "attack" }; }
+function f(n) { let e = make(); for (let i = 0; i < 3; i++) { e = advance(e); } e = release(e); e = advance(e); return e.level; }`, params: [["n", "f64"]], returns: "f64", max: 8 },
+    v002b: { src: `function advance(e) { let stage = e.stage; if (e.level >= 1) stage = "decay"; return { level: e.level + 0.5, stage: stage }; }
+function release(e) { return { level: e.level, stage: "release" }; }
+function f(s) { let e = { level: s, stage: "attack" }; e = release(e); e = advance(e); return e.level; }`, params: [["s", "f64"]], returns: "f64", max: 8 },
+    arithOnOptList: { src: `function f(v) { const w = v; if (w == null) return 0; return w[0] ?? 0; }`, params: [["v", opt(xs4)]], returns: "f64" },
+    emptyIntoDeclared: { src: `function f() { const o = []; return { items: o, n: 0 }; }`, params: [], returns: struct({ items: xs4, n: "f64" }) },
+    seedPop: { src: `function f(n) { const live = [0]; live.pop(); for (const x of n) live.push(x); return live; }`, params: [["n", xs4]], returns: xs4 },
+    boundedResultTooLong: { src: `function f(n) { const o = []; for (let i = 0; i < 10; i++) o.push(i); return o; }`, params: [["n", xs4]], returns: xs4, args: [[[1]]] },
+  };
+};
+const cases5 = ({ list, struct, opt }) => {
+  const R = struct({ ok: "bool", v: "f64" }, { optional: ["v"] });
+  const T = struct({ ok: "bool", pts: list("f64", 4), x: "f64" }, { optional: ["x"] });
+  return {
+    keysViaHelper: { src: `function g(k) { if (k > 0) return { ok: true, v: 1 }; return { ok: false }; }
+function f(k) { return g(k); }`, params: [["k", "f64"]], returns: R, args: [[1], [0]] },
+    keysViaHelperRead: { src: `function g(k) { if (k > 0) return { ok: true, v: 1 }; return { ok: false }; }
+function f(k) { const r = g(k); return r.v ?? 0; }`, params: [["k", "f64"]], returns: "f64" },
+    keysGrown: { src: `function f(n) { const pts = []; for (const x of n) { if (x < 0) return { ok: false, pts }; pts.push(x); } return { ok: true, pts, x: 1 }; }`, params: [["n", list("f64", 4)]], returns: T, args: [[[1]], [[-1]]] },
+    keysThree: { src: `function f(n) { const pts = []; for (const x of n) { if (x < 0) return { ok: false, pts }; if (x > 9) return { ok: false, pts, x: 2 }; pts.push(x); } return { ok: true, pts, x: 1 }; }`, params: [["n", list("f64", 4)]], returns: T },
+    keysThreeFlat: { src: `function f(n) { const pts = []; for (const x of n) { if (x < 0) return { ok: false, at: x, pts }; pts.push(x); } return { ok: true, pts, x: 1 }; }`, params: [["n", list("f64", 4)]], returns: struct({ ok: "bool", pts: list("f64", 4), x: "f64", at: "f64" }, { optional: ["x", "at"] }) },
+    ternKeys: { src: `function f(k) { return k > 0 ? { ok: true, v: 1 } : { ok: false }; }`, params: [["k", "f64"]], returns: R },
+  };
+};
+const cases6 = ({ list, struct, enumOf }) => {
+  const xs4 = list("f64", 4);
+  return {
+    loopGrownLoopedList: { src: `function size(l) { return l.length; }
+function f(xs) { const a = []; for (const x of xs) a.push(x); const out = []; out.push(1); let t = 0; for (let i = 0; i < a.length; i++) { t += size(out); t += a[i]; } return t; }`, params: [["xs", xs4]], returns: "f64" },
+    loopGrownParam: { src: `function size(l) { return l.length; }
+function use(a) { const out = []; out.push(1); let t = 0; for (let i = 0; i < a.length; i++) { t += size(out); t += a[i]; } return t; }
+function f(xs) { const a = []; for (const x of xs) a.push(x); return use(a); }`, params: [["xs", xs4]], returns: "f64" },
+    loopPlainParam: { src: `function size(l) { return l.length; }
+function f(xs) { const out = []; out.push(1); let t = 0; for (let i = 0; i < xs.length; i++) { t += size(out); t += xs[i]; } return t; }`, params: [["xs", xs4]], returns: "f64" },
+    popAny: { src: `function f(xs) { const out = [1]; let t = 0; for (let i = 0; i < xs.length; i++) { out.pop(); t += xs[i]; } return t; }`, params: [["xs", xs4]], returns: "f64" },
+    stageRelease: { src: `function stageOf(k) { return k === 0 ? "attack" : "decay"; }
+function f(k) { return { level: k, stage: stageOf(k) }; }`, params: [["k", "f64"]], returns: struct({ level: "f64", stage: enumOf(["attack", "decay"]) }) },
+  };
+};
+const cases7 = () => ({
+  depth: { src: `function down(n) { return n <= 0 ? 0 : 1 + down(n - 1); }
+function f(n) { return down(n); }`, params: [["n", "f64"]], returns: "f64", args: [[300], [400]] },
+  recTwo: { src: `function down(n) { return n <= 0 ? 0 : 1 + down(n - 1); }
+function f(n) { return down(n) + 0; }`, params: [["n", "f64"]], returns: "f64", max: 8 },
+});
+const cases8 = ({ list, struct }) => {
+  const O = struct({ r: "f64", t: "f64" }, { optional: ["t"] });
+  return {
+    destrInLoop: { src: `function f(xs) { let n = 0; for (let i = 0; i < xs.length; i++) { const s = xs[i]; if (s == null) continue; const { t } = s; n += t ?? 0; } return n; }`, params: [["xs", list(O, 4)]], returns: "f64" },
+  };
+};
+
+// ---- modes
+async function lower(only) {
+const { readBench } = await imp("scripts/bench-port/checker/source.js");
+const { lowerEntry, together } = await imp("scripts/bench-port/checker/lower.js");
+const { emit } = await imp("scripts/bench-port/checker/differential.js");
+const D = await imp("kit/define/index.js");
+
+const work = mkdtempSync(join(tmpdir(), "bench-probes-"));
+for (const [id, c] of Object.entries(Object.assign({}, cases1(D), cases2(D), cases3(D), cases4(D), cases5(D), cases6(D), cases7(D), cases8(D)))) {
+  if (only.length && !only.includes(id)) continue;
+  const dir = join(work, id.replace(/[^\w-]/g, "_"));
+  mkdirSync(join(dir, "bench"), { recursive: true });
+  for (const [n, text] of Object.entries(typeof c.src === "string" ? { a: c.src } : c.src)) writeFileSync(join(dir, "bench", `${n}.js`), text);
+  console.log(`=== ${id}`);
+  try {
+    const { units, problems } = readBench(dir);
+    for (const p of problems) console.log("  problem", p.code, p.message);
+    const entries = c.entries ?? { f: { params: c.params ?? [], returns: c.returns } };
+    const passed = {};
+    for (const [name, sig] of Object.entries(entries)) {
+      for (const tier of ["bench", "cpu"]) {
+        const r = lowerEntry(name, sig, units, tier);
+        const all = [...r.found, ...r.unverified];
+        console.log(`  ${name} ${tier}: ${all.length ? "REFUSED" : "ok"}`);
+        for (const d of all.slice(0, c.max ?? 4)) console.log(`     ${d.code} ${d.where} ${d.message}\n       fix: ${d.tip}`);
+        if (!all.length) {
+          passed[name] = { signature: sig, tier };
+          if (c.args) for (const a of c.args) {
+            try { console.log("     run", JSON.stringify(a), "->", JSON.stringify(emit(r)(...structuredClone(a)))); }
+            catch (e) { console.log("     run threw", e.message.slice(0, 200)); }
+          }
+          break;
+        }
+      }
+    }
+    if (c.together && Object.keys(passed).length > 1) {
+      const t = together(passed, units);
+      console.log("  together:", t.length ? "REFUSED" : "ok");
+      for (const d of t.slice(0, 4)) console.log(`     ${d.code} ${d.where} ${d.message}\n       fix: ${d.tip}`);
+    }
+  } catch (e) { console.log("  CRASH", e.message.slice(0, 400)); }
+}
+}
+
+async function queries() {
+const { defineDialect, exact, list, struct } = await imp("kit/define/index.js");
+const { lowerProgram } = await imp("kit/lower/index.js");
+const { emitKernel, emitHelpers, instantiate } = await imp("kit/emit/js/index.js");
+
+const P = struct({ a: "f64" });
+const cases = {
+  filter: ["(xs) => xs.filter((x) => x > 1)", [list("f64", 4)], list("f64", 4), [[1, 2, 3]]],
+  find: ["(xs) => xs.find((x) => x > 1) ?? 0", [list("f64", 4)], "f64", [[1, 2, 3]]],
+  some: ["(xs) => xs.some((x) => x > 1)", [list("f64", 4)], "bool", [[1, 2, 3]]],
+  every: ["(xs) => xs.every((x) => x > 1)", [list("f64", 4)], "bool", [[1, 2, 3]]],
+  reduce: ["(xs) => xs.reduce((s, x) => s + x, 0)", [list("f64", 4)], "f64", [[1, 2, 3]]],
+  filterRec: ["(xs) => xs.filter((p) => p.a > 1)", [list(P, 4)], list(P, 4), [[{ a: 2 }]]],
+  map: ["(xs) => xs.map((x) => x + 1)", [list("f64", 4)], list("f64", 4), [[1]]],
+  sort: ["(xs) => xs.sort()", [list("f64", 4)], list("f64", 4), [[1]]],
+  includes: ["(xs) => xs.includes(1)", [list("f64", 4)], "bool", [[1]]],
+  findIndex: ["(xs) => xs.findIndex((x) => x > 1)", [list("f64", 4)], "f64", [[1]]],
+  indexOf: ["(xs) => xs.indexOf(1)", [list("f64", 4)], "f64", [[1]]],
+  slice: ["(xs) => xs.slice(0, 1)", [list("f64", 4)], list("f64", 4), [[1]]],
+  join: ["(xs) => xs.join(\",\")", [list("f64", 4)], "str", [[1]]],
+  reverse: ["(xs) => xs.reverse()", [list("f64", 4)], list("f64", 4), [[1]]],
+  flatMap: ["(xs) => xs.flatMap((x) => [x])", [list("f64", 4)], list("f64", 4), [[1]]],
+  concat: ["(xs) => xs.concat(xs)", [list("f64", 4)], list("f64", 8), [[1]]],
+  forEach: ["(xs) => { xs.forEach((x) => x); return 1; }", [list("f64", 4)], "f64", [[1]]],
+  shift: ["(xs) => { const a = [...xs]; return a.shift() ?? 0; }", [list("f64", 4)], "f64", [[1]], "cpu"],
+  splice: ["(xs) => { const a = [...xs]; a.splice(0, 1); return a.length; }", [list("f64", 4)], "f64", [[1]], "cpu"],
+  unshift: ["(xs) => { const a = [...xs]; a.unshift(0); return a.length; }", [list("f64", 4)], "f64", [[1]], "cpu"],
+  popCpu: ["(xs) => { const a = [...xs]; return a.pop() ?? 0; }", [list("f64", 4)], "f64", [[1]], "cpu"],
+  spreadBench: ["(xs) => [...xs, 1]", [list("f64", 4)], list("f64", 5), [[1]]],
+};
+for (const queries of [[], ["filter", "find", "some", "every", "reduce"]]) {
+  console.log(`--- queries: [${queries}]`);
+  for (const [n, [src, params, returns, arg, tier]] of Object.entries(cases)) {
+    const d = defineDialect({ name: "p", numberType: "f64", text: () => "", spaces: { pure: { pure: true } }, targets: { js: { accepts: "*", compare: exact() } }, queries, slots: { s: { params, returns, space: "pure", ...(tier ? { tier } : {}) } } });
+    const r = lowerProgram(d.environment({ name: "port" }), [{ src, slot: { id: "x", kind: "s", on: "port" } }], []);
+    const x = r.results[0];
+    const bad = x.diagnostics.filter((y) => y.severity === "error");
+    if (bad.length) console.log(n, "REFUSED", bad[0].code, bad[0].message, "| fix:", bad[0].tip);
+    else console.log(n, "ok", x.kernel.tier ?? "bench", JSON.stringify(instantiate(emitKernel(x.kernel), emitHelpers([]))(...arg)));
+  }
+}
+}
+
+async function consts() {
+const { defineDialect, exact, list } = await imp("kit/define/index.js");
+const { lowerProgram } = await imp("kit/lower/index.js");
+
+const cases = {
+  scalar: { units: [["twice", "fn", "(x) => x * 2"], ["A", "const", "twice(2)"]], src: "() => A", returns: "f64" },
+  literalTable: { units: [["row", "fn", "(i) => [i, i * 2]"], ["A", "const", "[row(0), row(1)]"]], src: "() => A.length", returns: "f64" },
+  pushedTable: { units: [["offs", "fn", "() => { const a = []; for (let i = 0; i < 4; i++) a.push(i); return a; }"], ["A", "const", "offs()"]], src: "() => A.length", returns: "f64", tier: "cpu" },
+};
+for (const calls of ["none", "pure"]) {
+  console.log(`--- constants.calls: ${calls}`);
+  for (const [n, c] of Object.entries(cases)) {
+    const d = defineDialect({ name: "p", numberType: "f64", text: () => "", spaces: { pure: { pure: true } }, targets: { js: { accepts: "*", compare: exact() } }, constants: { calls }, slots: { s: { params: [], returns: c.returns, space: "pure", ...(c.tier ? { tier: c.tier } : {}) } } });
+    const r = lowerProgram(d.environment({ name: "port" }), [{ src: c.src, slot: { id: "x", kind: "s", on: "port" } }], c.units.map(([name, kind, src]) => ({ name, kind, src })));
+    const bad = [...r.results[0].diagnostics, ...r.helpers.flatMap((h) => h.result.diagnostics)].filter((y) => y.severity === "error");
+    console.log(n, bad.length ? `REFUSED ${bad.map((b) => `${b.code} ${b.message}`).join(" / ").slice(0, 400)}` : "ok");
+  }
+}
+}
+
+async function speed(argv) {
+const { TASK } = await imp("scripts/bench-port/checker/leg.js");
+const { readBench } = await imp("scripts/bench-port/checker/source.js");
+const { lowerEntry } = await imp("scripts/bench-port/checker/lower.js");
+const { random } = await imp("scripts/bench-port/checker/random.js");
+const { seed } = await imp("scripts/bench-port/checker/seed.js");
+const { emitKernel, emitHelpers, instantiate } = await imp("kit/emit/js/index.js");
+
+const [task, name, samples = "15"] = argv;
+const dir = process.env.DIR ?? `scripts/bench-port/fixtures/${task}-ref`;
+const spec = TASK[task].spec[name] ?? TASK[task].spec.entries?.[name];
+const sig = TASK[task].entries[name];
+const { units } = readBench(join(ROOT, dir));
+const lowered = lowerEntry(name, sig, units, "cpu");
+if (!lowered.ok) throw new Error(JSON.stringify(lowered.found));
+
+String.prototype.utf16Codes = function () { return Array.from({ length: this.length }, (_, i) => this.charCodeAt(i)); };
+globalThis.fromUtf16Codes = (xs, a, b = xs.length) => { let s = ""; for (let i = a; i < b; i++) s += String.fromCharCode(xs[i]); return s; };
+const files = { synth: { encodeWav: "wav", shape: "env", base64: "wav" }, grotesk: { poly: "prims", pathData: "prims", ring: "prims", band: "prims" } };
+const plain = process.env.DIR ? null : (await imp(`${dir}/bench/${files[task][name]}.js`))[name];
+
+const on = (n) => !process.env.STUB || process.env.STUB.split(",").includes(n);
+const stub = (p) => {
+  let q = p.replace(/const \$B = .*\n/, "const $B = { s: 0, c: 0, d: 0, limits: { steps: Infinity, depth: Infinity, cells: Infinity } };\n");
+  if (on("enter")) q = q.replace(/function \$enter\(k, s, e, line\) \{[\s\S]*?\n\}/, "function $enter() {}");
+  if (on("step")) q = q.replace(/function \$step\(.*\n/, "function $step() {}\n");
+  if (on("cells")) q = q.replace(/function \$cells\(.*\n/, "function $cells() {}\n").replace(/function \$arr\(.*\n/, "function $arr(xs) { return xs; }\n").replace(/function \$push\(.*\n/, "function $push(xs, v) { xs.push(v); }\n");
+  return q;
+};
+const build = (strip) => {
+  const fix = (e) => (strip ? { ...e, prelude: e.prelude.map(stub) } : e);
+  const main = fix(emitKernel(lowered.kernel));
+  return instantiate(main, emitHelpers(Object.values(lowered.helpers).map((k) => fix(emitKernel(k)))));
+};
+const emitted = build(false);
+const nobudget = build(true);
+if (process.env.PRINT) {
+  const e = emitKernel(lowered.kernel);
+  console.log(e.source);
+  for (const k of Object.values(lowered.helpers)) console.log(emitKernel(k).source);
+  return;
+}
+const declared = spec.timing;
+const r = random(seed(name));
+const tuples = declared?.cases ? declared.cases() : Array.from({ length: Math.min(spec.n, 32) }, (_, i) => spec.cases(r, i));
+const original = declared?.original ?? spec.oracle;
+const sides = { original, ...(plain ? { plain } : {}), emitted, nobudget };
+let keep;
+const cpu = () => { if (process.env.CLOCK === "wall") return performance.now(); const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
+const once = (f, passes) => { const own = tuples.map((t) => structuredClone(t)); const b = cpu(); for (let p = 0; p < passes; p++) for (const t of own) keep = f(...t); return cpu() - b; };
+const one = process.env.SIDE;
+const res = {};
+for (const [k, f] of Object.entries(sides)) {
+  if (one && k !== one) continue;
+  let passes = 1; while (once(f, passes) < 60 && passes < 1 << 20) passes *= 2;
+  res[k] = { f, passes, t: [] };
+}
+for (let i = 0; i < Number(samples); i++) for (const s of Object.values(res)) s.t.push(once(s.f, s.passes) / (s.passes * tuples.length));
+const base = [...(res.original?.t ?? [])].sort((a, b) => a - b);
+for (const [k, s] of Object.entries(res)) {
+  const t = [...s.t].sort((a, b) => a - b);
+  const med = t[t.length >> 1];
+  console.log(k.padEnd(9), "min", t[0].toPrecision(3), "ms  median", med.toPrecision(3), "ms CPU a call", base.length ? `ratio(min) ${(t[0] / base[0]).toFixed(2)} ratio(median) ${(med / base[base.length >> 1]).toFixed(2)}` : "");
+}
+}
+
+async function wav() {
+const N = 132300;
+const samples = Array.from({ length: N }, (_, i) => Math.sin(i / 17) * 0.8);
+const top = 32767;
+function modWrite(bytes, value, count) {
+  let rest = value;
+  for (let i = 0; i < count; i++) { const low = ((rest % 256) + 256) % 256; bytes.push(low); rest = (rest - low) / 256; }
+}
+function bitWrite(bytes, value, count) {
+  const v = value >>> 0;
+  for (let i = 0; i < count; i++) bytes.push((v >>> (8 * i)) & 255);
+}
+const v = {
+  "typed array + DataView (the original's way)": () => { const b = new Uint8Array(2 * N); const view = new DataView(b.buffer); for (let i = 0; i < N; i++) view.setInt16(2 * i, Math.round(samples[i] * top), true); return b; },
+  "growable array, two bit-op pushes": () => { const b = []; for (const s of samples) { const x = Math.round(s * top); b.push(x & 255); b.push((x >> 8) & 255); } return b; },
+  "growable array, bit-op write loop": () => { const b = []; for (const s of samples) bitWrite(b, Math.round(s * top), 2); return b; },
+  "growable array, % write loop (reference, synth-haiku)": () => { const b = []; for (const s of samples) modWrite(b, Math.round(s * top), 2); return b; },
+  "typed array, % write loop": () => { const b = new Uint8Array(2 * N); let k = 0; for (const s of samples) { let r = Math.round(s * top); for (let i = 0; i < 2; i++) { const low = ((r % 256) + 256) % 256; b[k++] = low; r = (r - low) / 256; } } return b; },
+};
+let keep;
+const base = {};
+for (const [n, f] of Object.entries(v)) { for (let i = 0; i < 30; i++) keep = f(); base[n] = []; }
+for (let r = 0; r < 21; r++) for (const [n, f] of Object.entries(v)) { const a = performance.now(); for (let i = 0; i < 8; i++) keep = f(); base[n].push((performance.now() - a) / 8); }
+const first = [...Object.values(base)[0]].sort((a, b) => a - b)[0];
+for (const [n, t] of Object.entries(base)) { t.sort((a, b) => a - b); console.log(t[0].toFixed(3), "ms min", t[10].toFixed(3), "ms median", (t[0] / first).toFixed(2) + "x", n); }
+}
+
+async function lines(argv) {
+const { parseModule } = await import(pathToFileURL(join(ROOT, "kit/parse/module.js")).href);
+const [file, ...names] = argv;
+const text = readFileSync(join(ROOT, file), "utf8");
+for (const s of parseModule(text).body) {
+  const d = s.type.startsWith("Export") ? s.declaration : s;
+  if (!d) continue;
+  const n = d.id?.name ?? d.declarations?.[0]?.id.name;
+  if (names.length && !names.includes(n)) continue;
+  const lines = text.slice(d.start, d.end).split("\n").filter((l) => l.trim() && !l.trim().startsWith("//") && !l.trim().startsWith("/*") && !l.trim().startsWith("*"));
+  console.log(file.replace(/.*(legs|gallery)\//, ""), n, lines.length);
+}
+}
+
+const modes = { lower: () => lower(args), queries, consts, speed: () => speed(args), wav, lines: () => lines(args) };
+if (!Object.hasOwn(modes, chosen)) { console.error(`modes: ${Object.keys(modes).join(", ")}`); process.exit(2); }
+await modes[chosen]();
