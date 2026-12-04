@@ -59,6 +59,29 @@ The page's own code path, run in node against a fake DOM (`node spike/editor/fak
 
 What each answer changes, per the leaf: under a frame on 10,000 lines (headless: yes) means the slice builds it this way; IME broken is not known yet and, if it is, is a decision for Ben (a contenteditable host, or the browser's undo kept).
 
+## Ben's run (2026-12-04, Safari 27.2 over VNC)
+
+Ben opened the published page (https://claude.ai/artifact/VKBnYyHHkErEEDzg8diVqc), ran the automatic checks and tried it by hand. His verdict: "basically I think we're good on the text editor." The figures below are the page's own, in ms, and Safari rounds its timer to 1 ms.
+
+| Setup | Key to DOM, median / p95 | Wasm call | Worker trip | Decode and paint |
+|---|---|---|---|---|
+| Optics (347 lines), worker, visible spans | 3 / 6 | 1 | 1 | 2 |
+| Optics, main thread | 3 / 4 | 0 | n/a | 2 |
+| 10,000 lines, worker, visible spans | 38 / 39 | 8 | 37 | 1 |
+| 10,000 lines, main thread | 16 / 17 | 8 | n/a | 8 |
+| 10,000 lines, worker, all spans | 105 / 107 | 8 | 38 | 66 |
+| 10,000 lines, worker, debounce policy | 40 / 41 | 1 | 38 | 2 |
+
+- **Emoji input works.** The Japanese IME was not tried (VNC). That check moves to the first page slice (`96pzxU`).
+- **Pasting 1 MB:** 55 to 200 ms in total, with 23 to 50 ms of that in the wasm. Undoing the paste takes 5 to 26 ms.
+- **The text matched after every automatic paste and undo.** One manual check failed: after an undo, the core held 418,424 characters and the box 14,151. It came right after switching from the large file back to optics, so it is probably a history that survived a file switch. The slice clears history when the document is replaced, and tests that.
+- **Visible-window spans are required.** Sending every span costs 66 ms to decode and paint per key on 10,000 lines. With the visible window only, that falls to 1 to 2 ms.
+- **The open problem: the worker trip on the large file.** It is 37 to 38 ms against an 8 ms wasm call. The debounce policy, with a 1 ms wasm call, shows the same 38 ms, so the cost is not parsing. Small messages cost 0.03 ms ([worker spike](2026-12-04-worker-spike-findings.md)), so something document-sized is crossing the boundary or being copied per key, or keys are queuing. The slice must find it and keep the per-key message flat. It keeps a per-key trace (post, worker start, wasm, post back) to show where the time goes.
+
+## Recommendation, after Ben's run
+
+Build the slice this way: DOM textarea, with text, history, highlighting and diagnostics owned by the core in a worker. Spans go out for the visible window only. Parse returns its tokens, so the second lex goes. Fix the large-document worker trip before claiming the latency. On a typical file (optics) a key reaches the DOM in 3 ms. The 10,000-line case is acceptable at 16 ms on the main thread, and the worker figure (38 ms) is a bug to fix, not a limit of the design.
+
 ## To be filled from Ben's run
 
 Open `index.html` (published privately as https://claude.ai/artifact/VKBnYyHHkErEEDzg8diVqc, or served from the folder with `editor.wasm` and `optics.bench` beside it). Press "Run all automatic checks" first (about 30 seconds; it types 50 keys, pastes 1 MB, undoes, and checks text for six configurations), then the person checks listed on the page. Press "Copy results" and paste the block back.
