@@ -19,7 +19,9 @@
 > - Ranges may stand in function types; a lambda's result is checked as any return.
 > - A Program's lambdas are limited (2.8 rule 3); a module's own lambdas read whatever is in scope.
 
-> **Namespacing, agreed with Ben** (session 44): any declaration (type, function, name kind, builder) is qualified by its package's name, `<package>.<X>`; `use "<package>" { <X> as <Y> }` renames on import; a clash is refused until it is settled one of those two ways, never by import order. Names a Program declares stay per Program and per kind (a kind is its module's type), names of different kinds may share a spelling, and ports stay structural. A workbench file names another package's Program as `<package>.<program>` (stage 4). It goes into the reference after the rerun of round 7 and modules5, and a two-package leg probes it.
+> **Namespacing, agreed with Ben** (session 44): any declaration (type, function, name kind, builder) is qualified by its package's name, `<package>.<X>`; `use "<package>" { <X> as <Y> }` renames on import; a clash is refused until it is settled one of those two ways, never by import order. Names a Program declares stay per Program and per kind (a kind is its module's type), names of different kinds may share a spelling, and ports stay structural. A workbench file names another package's Program as `<package>.<program>` (stage 4). It went into modules6 and was probed by two legs (session 44).
+>
+> **Ruled by Ben** (session 44): **the core is a prelude**, so your own declarations and imports shadow its names and `core.<name>` reaches the core's. A clash between two packages, or between a package and your own declaration, stays refused. **`if let` stays out:** optionals open by narrowing, which now reaches map reads, and by `unwrap`.
 
 ## The short version
 

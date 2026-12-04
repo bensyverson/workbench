@@ -29,6 +29,8 @@ Start with `job orient`, then this doc. It is current only if nothing has been c
 
 ## For Ben
 
+> **Ruled after this handoff was written** (Ben, same session): the core is a prelude, and `if let` stays out. Both are recorded at the top of the design doc. modules7 adopts the prelude rule; nothing below is still open for Ben.
+
 - **The core as a prelude** (recommended, not yet adopted). Under the agreed rule, a package's `min` clashes with the core's `min`, so a module author renames their own exports (`minOf`). Rust and Swift let your imports shadow the prelude. Clashes between two packages stay refused. Say if you'd rather keep refusing every clash.
 - **A kind that lists its types**, `name Col<T in f64, String, bool>`. It is a closed list, not a trait, so the core still has no constraints. The alternative was a `match` on the type in every module.
 - **`if let` stays out.** Round 7 extended narrowing to map reads and added `unwrap`. In the rerun neither data leg reached for `if let`; Sonnet said it "never wrote `if let`".
