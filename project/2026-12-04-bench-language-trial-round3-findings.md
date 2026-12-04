@@ -68,6 +68,8 @@ JavaScript again, in both: `throw`/`try`/`catch`, `instanceof`, rest parameters,
 
 ## Recommendation
 
+> **Ruled 2026-12-04 (Ben), and recommendation 1 revised before the ruling.** Ben asked whether a message alone lets a caller know how to handle a failure ("The typed errors in Swift allow branching"). It does not: branching on a message means comparing strings, and an outcome kept as a union got no `try`. So the failure carries a value of a type the function names, with a message as the default: `fails` (a `String`) or `fails <E>` (an enum, union or record), `fail(<e>)`, and `try <call>` only where the enclosing function fails with the same type. To pass on a failure of another type, the code converts it explicitly, with `match`. There is no hierarchy, no `any Error` and no `do`/`catch`. Ben: "Yep, that sounds pretty good." Built into [round 4's draft](../scripts/bench-lang-trial/drafts/round4/bench.md).
+
 1. **Ben's call: a small built-in way to fail.** The smallest form that serves the evaluator:
 
    ```

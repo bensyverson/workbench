@@ -7,8 +7,9 @@ A dry blind trial of draft designs for the Bench language. Each blind leg reads 
 - `drafts/round1/`: `a.md` strict TypeScript; `b.md` JavaScript with seven tweaks; `c.md` a small language of its own.
 - `drafts/round2/`: `b2.md` JavaScript with eight tweaks (B with the gaps filled, calls on a value, narrowing); `c1.md` the small language with the gaps filled and `if let`; `c3.md` the same with narrowing instead of `if let`. C1 to C3 changes only how an optional is opened; C3 to B2 changes only the look and the library.
 - `drafts/round3/bench.md`: C3 revised with [the foundations rulings](../../project/2026-12-04-bench-language-foundations.md) (values and ids, `inout`, failure as a value, sized integers, sets, vectors, no overloading, editions) and round 2's gaps.
+- `drafts/round4/bench.md`: round 3 with failure as `fails` / `fails <E>`, `fail` and `try` (Ben, 2026-12-04), the `inout` pattern, `match` as an expression, any declaration order, and round 3's gaps.
 - `task.md`: task 1, porting Grotesk's `prims.js` plus `nameOf` and `shape`, with the rules and the report's sections. `task-synth.md`: task 2, the FM synth's envelope, graph and pitch helpers. `task-calc.md`: task 3, the playground's calculator evaluator (recursion, failure, a closure's counter).
-- `LEG-PROMPT.md` (round 1, task 1 only) `LEG-PROMPT-R2.md` (round 2, both tasks) and `LEG-PROMPT-R3.md` (round 3, task 3): the brief each leg gets.
+- `LEG-PROMPT.md` (round 1, task 1 only) `LEG-PROMPT-R2.md` (round 2, both tasks) `LEG-PROMPT-R3.md` (round 3, task 3) and `LEG-PROMPT-R4.md` (round 4, task 3 again): the brief each leg gets.
 - `legs/<round>/<draft>-<model>/`: each leg's ports and `REPORT.md`.
 
 ## Usage

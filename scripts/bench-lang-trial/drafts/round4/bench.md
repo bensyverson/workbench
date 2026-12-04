@@ -1,0 +1,271 @@
+# Bench: a small language
+
+Bench is a language for computation that must give the same answer in a browser, in C, in wasm and on a GPU. It is a small language of its own, and its few rules are meant to be learned in one sitting.
+
+**The guarantee:** if the checker accepts a program, it runs. A function may fail on purpose, as a value its caller handles (Failure, below). The only stops at run time are named traps: an index out of range (which includes taking an item from an empty list), an integer result that does not fit its type, an integer division by zero, a conversion of a value that does not fit (`int(<x>)` of a non-whole or too-large float), and the host's budget for steps and call depth. There are no exceptions.
+
+Syntax shown as `<name>` is a placeholder. Files end in `.bench`.
+
+## Lines and files
+
+- **The first line of every file is `bench 1`**, the edition the file is written in.
+- **No semicolons.** A newline ends a statement. A statement continues onto the next line only when its line ends with an operator, a comma or an open bracket, or when the next line starts with `.` or `?.` (a chain).
+- Trailing commas are allowed in lists, maps, calls and records.
+- Comments: `//`. A doc comment is `///` on the line before a declaration.
+- `use "<file>.bench" { <name>, <name> }` after the edition line. Declarations are private to their file unless marked `pub`, which goes first: `pub fn …`, `pub record …`, `pub let …`.
+- **Top-level constants:** `let <NAME>: <T> = <value>`, where the value is a literal, a list, map or record of literals, or arithmetic on other constants. They never change. There are no top-level `var`s.
+- **Type aliases:** `type <Name> = <T>`.
+- Keywords may be field names: `<r>.type` is fine.
+- Expressions are evaluated left to right, arguments included.
+- Top-level declarations may come in any order, and functions may call each other in a cycle.
+
+## Types at a glance
+
+| Type | Values |
+|---|---|
+| `int` | a 32-bit signed integer, the default |
+| `u8`, `u16`, `i16`, `u32` | sized integers, for bytes, hashes and small targets |
+| `f64`, `f32` | 64- and 32-bit floats |
+| `bool` | `true`, `false` |
+| `String` | text |
+| `Char` | one code point, literal `'<c>'` |
+| `[<T>]` | a list |
+| `[<K>: <V>]` | a map |
+| `Set<<T>>` | a set (the outer `<` `>` are literal: `Set<String>`) |
+| `Bytes` | a list of `u8`, packed |
+| `(<T>, <U>)` | a tuple |
+| `vec2`, `vec3`, `vec4` | small vectors of `f64` |
+| `<T>?` | a `<T>` or `none` |
+| `(<T>, <U>) -> <R>` | a function |
+| `record`, `enum`, `union` | declared below |
+
+## Values
+
+**Every value is copied when it is assigned or passed.** `let <b> = <a>` and then changing `<b>` never changes `<a>`, for records, lists, maps, strings and everything else. A copy costs nothing until one of the two is changed. There are no references.
+
+**To share something, store an id.** Keep the items in one list or map that the state owns, and keep the index or key wherever the item is needed: `<state>.<items>[<id>]`. A missing key gives `none`, never a crash.
+
+A record may contain a list, map or optional of its own type (a tree): `record <Node> { <kids>: [<Node>] }`.
+
+## Numbers
+
+- **A literal takes the type its place needs.** In `let <x>: f64 = 2`, the `2` is an `f64`. In `<f> * 2` with an `f64` `<f>`, so is the `2`. In `max(1, <f>)` with an `f64` `<f>`, so is the `1`. In `(<f> + 1) * 2` with an `f64` `<f>`, both literals are `f64`. With no context, `3` is an `int` and `3.0` is an `f64`. Exponents are written `1e-6`.
+- **Two types never mix.** `<int> + <f64>` is refused, and so is `<u8> + <int>`. Convert with `f64(<n>)` (exact) or `int(<x>)`, `u8(<n>)` and so on (each traps unless whole and in range). Comparisons across types compare true values.
+- Operators: `+ - * / % **`, unary `-`, comparisons `== != < <= > >=`, and compound assignment `+= -= *= /= %=`.
+- `/` on integers truncates toward zero. `%` is the remainder with the dividend's sign, on integers and floats (`-7 % 12` is `-7`; `5.5 % 2.0` is `1.5`), as in JavaScript. `**` is a power (`2 ** 10`; on integers the exponent must be 0 or more).
+- Wrapping on purpose: `+% -% *%`. Stopping at the type's limit: `+| -|`. Bit operations on integers: `& | ^ ~ << >>`.
+- Floats follow IEEE 754. `inf` and `nan` are `f64` constants. `<x>.isNan` and `<x>.isFinite` test a float.
+- Math functions, on either float type: `abs`, `min`, `max`, `floor`, `ceil`, `trunc`, `sqrt`, `exp`, `log`, `sin`, `cos`, `tan`, `atan2`, `hypot`, `sign`, `pow`, and the constant `pi`. **They give the same bits on every backend**, because Bench brings its own. `min` and `max` give `nan` if either side is `nan`, and order `-0` below `0`, as JavaScript's `Math.min` and `Math.max` do. `pow` gives the same results as JavaScript's `Math.pow` on the values both get right; Bench's own is used everywhere, so it never differs between backends. `abs`, `min` and `max` work on integers too.
+- **Rounding names its rule**, because languages disagree about halves:
+  - `roundHalfUp`: halves go toward +∞, so `-2.5` gives `-2.0`, as JavaScript's `Math.round`;
+  - `roundHalfAway`: halves go away from zero, so `-2.5` gives `-3.0`, as Swift and C;
+  - `roundHalfEven`: halves go to the even neighbor.
+
+  There is no bare `round`.
+- Parsing: `<s>.toF64()` returns `f64?` and `<s>.toInt()` returns `int?`, `none` unless the whole string is a number. `toF64` reads back everything a float prints as, including `inf`, `-inf` and `nan`.
+
+## Calls on a value
+
+**`<a>.<f>(<b>, <c>)` means `<f>(<a>, <b>, <c>)`.** It finds the functions named `<f>` in scope, by `use` or in this file, whose first parameter takes `<a>`'s type. So `sqrt(<x>)` and `<x>.sqrt()` are the same call. A function that returns a new value chains, and that is how Bench builds a value step by step:
+
+```
+fn <start>(<args>) -> <T> { … }
+fn <step>(<v>: <T>, <args>) -> <T> { … }    // returns a new <T>
+let <result> = <start>(…).<step>(…).<step>(…)
+```
+
+There are no methods, no classes and **no overloading**. One name means one function in a scope. When two functions named `<f>` are both in scope (yours and a `use`d one), a call is refused until it names which: `<file>.<f>(…)`. A parameter or local may take a library function's name (`tan`, `count`). Inside its scope the name means the local.
+
+Arguments are passed by position. A parameter with a default may be left off the end. A top-level function can be passed by name as an argument: `<xs>.map(<fnName>)`.
+
+## Changing a value in place: `inout`
+
+A parameter marked `inout` may be changed, and the change is seen by the caller. It is marked at both ends:
+
+```
+fn <name>(<p>: inout <T>, <q>: <U>) -> <R> { <p>.<field> = … }
+<name>(&<v>, <q>)          // <v> must be a var
+```
+
+- An `inout` parameter lasts only for the call. It cannot be stored, returned or assigned by a lambda.
+- **One place, one name per call.** The checker refuses `<f>(&<a>, &<a>)`, `<f>(&<a>.<x>, <a>)` (a change and a read of overlapping places) and `<f>(&<xs>[<i>], &<xs>[<j>])`. Two different fields of one record are fine: `<f>(&<a>.<x>, &<a>.<y>)`. To swap two items, use `<xs>.swapAt(<i>, <j>)`.
+- A call on a value cannot pass it `inout`. Write `<f>(&<v>)`, not `<v>.<f>()`.
+- An `inout` parameter may be passed on: inside `<f>`, `<g>(&<p>)` hands the same place to `<g>`.
+- A function type cannot carry `inout`. A lambda's parameters are plain.
+- **Pass what a call only reads as a plain value, and only what it changes as `inout`.** A copy costs nothing until it is changed, so a large read-only context passed by value is free:
+
+  ```
+  fn <walk>(<n>: <Node>, <ctx>: <Ctx>, <count>: inout int) -> <R> { … <walk>(<kid>, <ctx>, &<count>) … }
+  ```
+
+## Strings
+
+- `"<text>{<expr>}<text>"`: braces put the value of any expression in the string.
+  - `{<x>:.<n>}` prints a float with `<n>` decimal places, rounding halves away from zero.
+  - A plain `{<x>}` prints the shortest decimal that reads back as the same number: `0.1`, `12`, `-3.5`, `1e+21`. Exponent form is used at 1e21 and above and below 1e-6, as JavaScript's `String(<x>)`. `-0` prints `0`, and a whole float prints without `.0`. `inf`, `-inf` and `nan` print as those words.
+  - Any expression may go in the braces, string literals included: `"{<xs>.join(", ")}"`.
+  - Escapes: `\{`, `\}`, `\"`, `\\`, `\n`, `\t`.
+- Strings are compared with `==` and joined with `+` (and `+=`).
+- `<c>.code` is a `Char`'s `int`, and `Char(<n>)` makes one. `<c>.isSpace` and `<c>.isDigit` test a `Char`.
+- `<s>.chars` is the string's code points, a list of `Char`. `<s>.units` is its UTF-16 code units, a list of `u16`. `<s>.utf8` is its UTF-8 `Bytes`, and `String(utf8: <b>)` returns `String?`. `String(units: <us>)` makes a string from UTF-16 code units (`String?`: `none` for a lone surrogate), so `String(units: <s>.units.slice(<a>, <b>))` slices in UTF-16 units. `<s>.length` is refused: say which unit you mean, `<s>.chars.count` or `<s>.units.count`.
+- No regular expressions, case conversion or locale comparison.
+
+| String function | Gives |
+|---|---|
+| `trim()`, `trimStart()`, `trimEnd()` | the string without whitespace at both ends, the start, or the end |
+| `split(<sep>: String)` | `[String]`, empty pieces kept |
+| `words()` | `[String]`, split on runs of whitespace, no empty words |
+| `splitBefore(<test>: (Char) -> bool)` | `[String]`, cut before every `Char` the test accepts |
+| `startsWith`, `endsWith`, `contains` (each `(String) -> bool`) | `bool` |
+| `replace(<old>: String, <new>: String)` | every occurrence replaced |
+| `slice(<a>: int, <b>: int)` | the code points from `<a>` up to, not including, `<b>` |
+| `indexOf(<sub>: String)` | `int?`, in code points |
+| `repeat(<n>: int)` | the string `<n>` times |
+| `String(<chars>: [Char])` | a string from code points |
+
+## Absence
+
+- `<T>?` holds a `<T>` or `none`. Any type may be optional, and a record field may have an optional type. A `<T>` is accepted where a `<T>?` is expected. An optional compares with `==` to a plain value (`<int?> == 3`).
+- `<a>?.<field>` is `none` when `<a>` is. `<a> ?? <fallback>` gives the fallback when `<a>` is `none`. Mixing `??` with arithmetic needs parentheses.
+- **An optional is opened by testing it.** After a test that rules `none` out, the name is a plain `<T>` for as long as the test holds:
+  - `if <x> != none { … }`: inside, `<x>` is a `<T>`;
+  - `if <x> == none { return <y> }` (or `break`, `continue`): after it, `<x>` is a `<T>`;
+  - `<x> != none && <x>.<field> > 0`: the right side sees a `<T>`.
+
+  A block counts as returning when every path through it ends in `return`, `break`, `continue` or `fail`.
+
+  This works on local names, parameters and field paths (`<r>.<field>`), since nothing else can change them. It stops at the next assignment to that name or path. To test what a call returns, put it in a `let` first.
+- There is no `if let` or `guard let`. The checker refuses them, and its fix shows the test above.
+- Conditions take `bool` only.
+
+## Failure
+
+A function that can fail says so after its return type, and its caller decides what to do:
+
+```
+fn <name>(<args>) -> <T> fails            // the failure is a String message
+fn <name>(<args>) -> <T> fails <E>        // the failure is an <E>: an enum, union or record you declare
+```
+
+- `fail(<e>)` returns the failure to the caller: a `String` for plain `fails`, an `<E>` for `fails <E>`.
+- **`try <call>` gives the call's value, or passes its failure up.** It works only inside a function that fails with the same type: `let <v> = try <call>`.
+- **Anywhere else, handle it with `match`.** Every case of `<E>` must be covered:
+
+  ```
+  match <call> {
+    .ok(<v>) => …
+    .failed(<e>) => …                      // for fails <E>: match <e> { … } to branch on its cases
+  }
+  ```
+- A failure of another type is not passed up by itself. `match` it and `fail` with your own type.
+- A call to a failing function must be marked `try` or taken apart with `match`. Using its value plainly is refused.
+- There is no `throw`, no `catch` and no `do`. `throw` is refused, and its fix is `fail(…)`. A trap is not a failure: nothing can catch it.
+- A function type may fail too: `(<T>) -> <R> fails` or `(<T>) -> <R> fails <E>`. A lambda passed for it may use `fail` and `try`.
+- When the reason does not matter, an optional (`<T>?`) is simpler than failing.
+
+## Records, enums and unions
+
+- `record <Name> { <field>: <T>, <field>: <T> = <default> }`. Make one with `<Name>(<field>: <v>, …)`. Fields with a default, and optional fields (which default to `none`), may be left out. Where the type is expected, `.(<field>: <v>, …)` works too.
+- A record in a `var` can change: `<r>.<field> = <v>`, `<r>.<field> += <v>`, also through a list: `<xs>[<i>].<field> = <v>`, and into a map in a field: `<r>.<m>[<k>] = <v>` (on a `var` or an `inout` parameter). `<r>.with(<field>: <v>, <field>: <v>)` returns a copy with those fields changed.
+- `==` and `!=` compare contents, for records, lists and every other type. Records, lists and tuples may be map keys and set members.
+- `enum <Name> { <a>, <b>, <c> }`. A member is `<Name>.<a>`, or `.<a>` where the type is expected.
+- `union <Name> { <a>(<field>: <T>), <b> }`, made with `.<a>(<field>: <v>)` and taken apart with `match`:
+
+  ```
+  match <u> {
+    .<a>(<field>) => <expr or block>
+    .<b> => <expr or block>
+  }
+  ```
+
+  A `match` must cover every case, and `_` matches the rest. One arm may take several patterns: `.<a>, .<b> => …` or `"<x>", "<y>" => …`.
+- **`match` is also an expression:** `let <x> = match <v> { … }`, `return match <v> { … }`. There, each arm is an expression. In a statement `match`, an arm may be a block, and a `return` in it returns from the function.
+- A `match` whose every arm returns ends the function: no `return` is needed after it. `match` also works on enums, ints, `Char`s and strings. `<u> is .<a>` tests the case alone.
+- Tuples: `(<T>, <T>)`, made with `(<a>, <b>)`, read with `let (<a>, <b>) = <t>` (or `let (<a>, _) = <t>` to skip one) or `<t>.0`, `<t>.1`.
+
+## Lists, maps and sets
+
+- `[<T>]`. Literal `[<a>, <b>]`; `[<T>]()` is an empty list; `<xs> + <ys>` joins two lists. `[<T> max <n>]` is a list that never holds more than `<n>` items, which some targets (a GPU, a small machine) require.
+- A list in a `var` can change: `push(<x>, …)`, `<xs>[<i>] = <v>`, `swapAt(<i>, <j>)`, and `removeFirst()` and `removeLast()`, which return the item and **trap on an empty list**, as `<xs>[0]` does. Test `count` or `first` first. Draining a queue:
+
+  ```
+  while <q>.count > 0 {
+    let <x> = <q>.removeFirst()
+    …                                  // may push more onto <q>
+  }
+  ```
+- `<xs>[<i>]` traps when `<i>` is out of range; `<xs>.get(<i>)` returns `<T>?`. `first` and `last` are `<T>?`.
+
+| List function | Gives |
+|---|---|
+| `count` | `int` |
+| `map(<f>)`, `filter(<test>)`, `flatMap(<f>)` | a new list |
+| `reduce(<initial>, <f>)` | `<f>` given the running value and each item |
+| `any(<test>)`, `all(<test>)`, `contains(<x>)` | `bool` |
+| `find(<test>)` | `<T>?` |
+| `indexOf(<x>)` | `int?` |
+| `slice(<a>: int, <b>: int)` | the items from `<a>` up to, not including, `<b>` |
+| `reversed()` | a new list |
+| `min()`, `max()` | `<T>?` (`none` when empty), on lists of numbers |
+| `sorted(<less>: (<T>, <T>) -> bool)` | a new list, stable |
+| `join(<sep>: String)` | on a list of strings |
+| `indexed()` | `[(int, <T>)]` |
+| `List(<n>: int, <f>: (int) -> <T>)` | `<n>` items, `<f>` given each index |
+
+- A map: `[<K>: <V>]`, literal `[<k>: <v>, …]`, empty `[<K>: <V>]()`.
+  - `<m>[<k>]` returns `<V>?`, and `<m>[<k>] = <v>` sets it on a `var`.
+  - `remove(<k>)`, `keys` (in insertion order), `values`, `count`, `contains(<k>)`.
+  - Every read is optional, so changing an entry spells out its default: `<m>[<k>] = (<m>[<k>] ?? <default>) + <v>`. `<m>[<k>] += <v>` is refused with that fix.
+- A set: `Set<<T>>`, made from any list, `Set(<xs>)`, empty `Set<<T>>()`. It has `insert(<x>)` and `remove(<x>)` on a `var`, and `contains`, `count` and `items` (in insertion order).
+
+## Vectors
+
+`vec2(<x>, <y>)`, `vec3(<x>, <y>, <z>)` and `vec4(…)`. Each has the fields `.x .y .z .w` and the operators `+ -` between two of the same size, `*` and `/` by an `f64`. The functions are `dot`, `length`, `normalize`, `mix(<a>, <b>, <t>)`, and `cross` on `vec3`.
+
+## Variables and functions
+
+- `let` cannot be assigned again; `var` can. Locals take their type from their value. Write one when the value doesn't say: `var <xs>: [<T>] = []`. A `let` or `var` with no value is fine if every path assigns it before it is read: `let <x>: <T>`.
+- **A function declares every parameter type and its return type:** `fn <name>(<a>: <T>, <b>: <T> = <default>) -> <R> { … }`. A function that returns nothing omits `-> <R>`. `return` is required. Parameters are like `let`: copy one into a `var` to change it locally, or mark it `inout`.
+- A parameter that takes a function is typed `(<T>, <U>) -> <R>`.
+- A lambda is `(<a>, <b>) => <expr>` or `(<a>) => { … return <v> }`. A block lambda needs `return` when it gives a value. Passed as an argument, a lambda takes its types from the parameter. In a local `let`, write its types: `let <f> = (<a>: <T>) -> <R> => <expr>`. A lambda may read the variables around it but never assign them: return a new value instead, or pass an `inout` parameter to a named function. A function can be passed and kept in a local `let`, but not stored in a record or list, or returned.
+- Recursion is allowed.
+- `if <c> { … } else if <c> { … } else { … }` (no parentheses needed) also works as an expression: `let <x> = if <c> { <a> } else { <b> }`.
+- Loops:
+  - `for <x> in <xs>`;
+  - `for <i> in 0..<<n>`, a range where `..<` leaves the end out, so `<i>` runs from 0 to `<n>` - 1, and either bound may be any `int` expression;
+  - `for (<i>, <x>) in <xs>.indexed()`, and `for (<k>, <v>) in <m>`;
+  - `while <c>`, `break`, `continue`.
+
+  There is no `..` without `<`.
+- `&&`, `||` and `!` take `bool`.
+
+## Coming from JavaScript
+
+| JavaScript | Bench |
+|---|---|
+| `const x = …` | `let <x> = …` |
+| `x ? a : b` | `if <x> { <a> } else { <b> }` |
+| `Math.max(a, b)`, `Math.sqrt(x)` | `max(<a>, <b>)`, `sqrt(<x>)` (no `Math.`) |
+| `Math.round(x)` | `roundHalfUp(<x>)` |
+| `Math.pow(a, b)`, `a ** b` | `pow(<a>, <b>)` or `<a> ** <b>` |
+| `Infinity`, `NaN`, `Number.isFinite(x)` | `inf`, `nan`, `<x>.isFinite` |
+| `Number(s)`, `parseFloat(s)` | `<s>.toF64()`, an optional |
+| `arr.length`, `str.length` | `<xs>.count`; `<s>.chars.count` or `<s>.units.count` |
+| `arr.shift()`, `arr.pop()` | `<xs>.removeFirst()`, `<xs>.removeLast()` (trap when empty) |
+| `arr.forEach(f)` | `for <x> in <xs>` |
+| `arr.sort(cmp)` | `<xs>.sorted(<less>)` (returns a new list) |
+| `===`, `!==` | `==`, `!=` (compare contents) |
+| `null`, `undefined` | `none` |
+| `{ ...obj, f: v }` | `<r>.with(<f>: <v>)` |
+| `new Map()`, `new Set()` | `[<K>: <V>]()`, `Set<<T>>()` |
+| `throw new Error(m)` | `fail(<m>)`, in a function marked `fails` |
+| `try { … } catch (e) { … }` | `try <call>` to pass a failure up, or `match <call> { .ok(…) … .failed(…) … }` |
+| `new Map(m)`, `[...arr]`, `{ ...obj }` (a copy) | `let <copy> = <m>`: assignment copies |
+| `for (let i = a; i < b; i++)` | `for <i> in <a>..<<b>`; other steps: `while` |
+| `Math.min(...xs)` | `<xs>.min()` |
+| a closure that assigns an outer variable | a named function with an `inout` parameter |
+| regular expressions | string functions, or a loop over `<s>.chars` |
+
+## Not in the language
+
+Classes, methods, `this`, references, `null`, `undefined`, exceptions (`throw`, `catch`), inheritance, overloading, implicit conversions, truthiness, regular expressions, mutable globals, `async`, threads, the clock and random numbers (both are passed in), and user generics (planned: they come when a program needs one).
