@@ -146,7 +146,8 @@ export function emptyOperandTip(L, node) {
   const text = textOf(L, node);
   const to = /^(Identifier|MemberExpression|CallExpression)$/.test(node.type) ? text : `(${text})`;
   const { name, check } = checked(L, text);
-  return `${text} may be empty: give a default, ${to} ?? <default>, or check it first, ${check} { … use ${name} … }, which matches null and undefined both.`;
+  // parenthesized, since the tip stands where an operand did: pasted bare, `a ?? <default> + 1` adds to the default
+  return `${text} may be empty: give a default, (${to} ?? <default>), or check it first, ${check} { … use ${name} … }, which matches null and undefined both.`;
 }
 
 /**
@@ -178,7 +179,11 @@ export function recordTip(text, got, expected) {
 export function takenEmptyTip(L, value, wanted, pattern) {
   const t = value.t;
   if (typeof t !== "object" || !("opt" in t) || typeof t.opt !== "object" || !(wanted in t.opt)) return null;
-  if (pattern && pattern.range[0] >= value.span[0] && pattern.range[1] <= value.span[1]) return "It may be empty, so bind that part to a name first, const { <key>: found } = …; then check it: if (found != null) { … take found apart … }";
+  if (pattern && pattern.range[0] >= value.span[0] && pattern.range[1] <= value.span[1]) {
+    // a field of an outer { … } is named by its key; a list pattern's item and a loop's binding have no key
+    const how = value.k === "field" ? "bind that part to a name first, const { <key>: found } = …;" : "put a name where this part stands, found, in the list pattern or loop binding;";
+    return `It may be empty, so ${how} then check it: if (found != null) { … take found apart … }`;
+  }
   const { name, check } = checked(L, textOf(L, value));
   return `It may be empty, so check it first: ${check} { … take ${name} apart … }`;
 }

@@ -28,6 +28,8 @@ const SLOTS = {
   one: pure([SURF], "f64"),
   flag: pure([SURF], "bool"),
   many: pure([{ list: SURF, max: 4 }], "f64"),
+  holes: pure([{ list: { opt: GLASS }, max: 4 }], "f64"),
+  panes: pure([{ list: GLASS, max: 4 }], "f64"),
   maybe: pure([{ opt: SURF }], "f64"),
   held: pure([{ struct: { s: SURF, all: { list: SURF, max: 2 } } }], "f64"),
   whole: pure([THIN], FULL),
@@ -191,6 +193,19 @@ test("an item read by index can be destructured once checked, and an unchecked o
 test("a pattern nested in a pattern over an absent key is told to name that part first", () => {
   refused("one", "(s) => { const { glass: { v } } = s; return v; }", "L003", /^It may be empty.*bind that part to a name.*const \{ <key>: found \}/);
   runs("one", "(s) => { const { glass: found } = s; if (found != null) { const { v } = found; return v; } return 0; }", [[[FILLED], 2], [[BARE], 0]]);
+});
+
+test("a pattern in a loop binding or in a list pattern is told to put a name where it stands, not a key", () => {
+  const tip = /^It may be empty.*put a name where this part stands.*if \(found != null\) \{ … take found apart/;
+  refused("holes", "(xs) => { for (const { v } of xs) return v; return 0; }", "L003", tip);
+  refused("panes", "(xs) => { const [{ v }] = xs; return v; }", "L003", tip);
+  runs("holes", "(xs) => { for (const found of xs) { if (found != null) { const { v } = found; return v; } } return 0; }", [[[[null, { v: 3 }]], 3]]);
+  runs("panes", "(xs) => { const [found] = xs; if (found != null) { const { v } = found; return v; } return 0; }", [[[[{ v: 3 }]], 3], [[[]], 0]]);
+});
+
+test("the default a tip offers is parenthesized, so pasted into the expression it keeps its meaning", () => {
+  refused("one", "(s) => s.t + 1", "L003", /give a default, \(s\.t \?\? <default>\)/);
+  runs("one", "(s) => (s.t ?? 0) + 1", [[[{ radius: 1, t: 5 }], 6], [[BARE], 1]]);
 });
 
 test("for…of over a possibly-empty list is told to check it", () => {
