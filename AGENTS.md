@@ -26,6 +26,8 @@ Review baseline: 2026-11-23T15:00:00-06:00
 
 **Serve more than the founding examples.** The kit hardcodes no workbench's vocabulary (a control set, a frame size, a HUD): a workbench declares it. Every kit contract names a workbench it must serve other than the founding ones (DMG, fields, data), and each brief says which; a review checks the change against it, not only against the brief; each design stage's dogfood includes a non-game leg. Never write a founding example's set into a brief as a floor ("at least DMG's …"): an agent builds the floor as the whole. This adds to the shared rules and overrides none; why: [the overfit finding](project/2026-11-27-founding-example-overfit.md) (Ben, 2026-11-27).
 
+**No lasting JavaScript escape hatch.** Package code must end up able to lower to any backend (C, wasm, GPU): either JavaScript is lowered or runtime JS is retired for Bench or another checked language. Don't add a new way for a package to run unlowered code, and treat each existing one as temporary. Why: agents take an escape hatch every time, and then the kit is only a complicated web app builder (Ben, 2026-12-03; [the pressure test plan](project/2026-12-03-bench-port-pressure-test-plan.md)).
+
 <!-- agents:begin core@2a7a02 -->
 ## Working rules
 

@@ -6,6 +6,8 @@
 
 Ben (2026-12-03): "Let's move Lens and Scene to bench as a pressure test. If the DX is horrible, and the agent struggles with the friction, that tells us that Bench is either not the right language for Libraries, or we need to improve the DX." The wider question is whether the kit can stop relying on trusted runtime JavaScript, which has no path to a GPU or wasm, no budgets and no oracle.
 
+> **Ruled (Ben, 2026-12-03):** "eventually we will either: 1. Lower JS using QuickJS or some other method. 2. Retire runtime JS in favor of Bench or some other language. The entire reason for our DSL composition system to exist is to allow agents to write code that looks very high level and is quite token efficient, but can lower down to any backend including C, wasm or GPU. If there's a JS escape hatch, the agent will take it every time, and then all we have is an overly complicated web app builder." So the pressure test does not ask whether to keep the escape hatch, only what has to be true to remove it.
+
 ## Reading
 
 "Lens" is the `lensbench` package's computation (`examples/gallery/lens-bench/lensbench/optics/`) and "Scene" the `scene` package of the `designed-camera` composition. Passed over: the virtual camera's small thin-lens `lens` package, which would test little.
