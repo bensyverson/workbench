@@ -2,6 +2,8 @@
 
 *2026-12-02, session 36. Ben: "I don't understand why it wouldn't be the case that the timeline captures 100% of the current state, including the program (storing it as a diff rather than a snapshot to save space)", and "I think structural edits could break history" and "Don't get me wrong, I would like 3, but it's not necessary" (3: structural edits that stay on the timeline). This replaces the 2026-11-27 ruling in [the controls draft](2026-11-27-controls-draft.md) that a rewind moves the run and not the text (leaf `vXxknp`). Why it came up: in Grotesk, scrubbing back kept the old sample text and showed the new width (job `VBVcUa`).*
 
+> **Narrowed 2026-12-04 (Ben: "Yes, B seems right"):** the timeline follows the workbench's clock source. A workbench whose clock is `none` (it changes only when edited: Grotesk, Lens, a parser) has no timeline, no scrubber and no checkpoints; undo is its history. A workbench that runs in time keeps the rule below whole: scrubbing shows that moment's text, values and run state. Tools never rewind in either kind. Why: nobody decided every workbench has a time machine; it accreted (LoadHigh's web vision, the architecture synthesis's snapshots and replay, the UI survey's "generic" transport), and this design's founding bug was a scrub in Grotesk, which has no time to scrub. Determinism, the input log and replay hashes stay for every workbench: they are the oracle. See [the Bench foundations](2026-12-04-bench-language-foundations.md), call 5.
+
 ## The rule
 
 **At any moment on the timeline, the page shows what was true then:** Program text, params, inputs and run state. The text is still the source of truth: the text as of that moment.
