@@ -34,6 +34,66 @@ export const BUILT_WITH = new WeakMap();
  * record holds none of their calls, and a target of the holder's part may be in one. @type {WeakMap<object, object[]>}
  */
 export const HELD = new WeakMap();
+/**
+ * The argument overrides a record was built with (`run`'s `args`): the values by Argument address, and `at`, the place
+ * in the text of the call each address reached. Plain data, so a run's log carries it and a replay builds as the live
+ * run did.
+ * @typedef {{ args: Record<string, unknown>, at: Record<string, string> }} Overridden
+ */
+/** @type {WeakMap<object, { args: Record<string, unknown>, at?: Record<string, string> }>} */
+const OVERRIDDEN = new WeakMap();
+
+/** Says what a record was built with. @param {object} record @param {{ args: Record<string, unknown>, at?: Record<string, string> }} held */
+export const noteOverridden = (record, held) => { OVERRIDDEN.set(record, held); };
+
+/** What a record was built with, or undefined for one built with no override. @param {object} record @returns {Overridden | undefined} */
+export function overriddenBy(record) {
+  const held = OVERRIDDEN.get(record);
+  // the places are found when first asked for: a preview nothing asks of costs no search
+  if (held && !held.at) held.at = Object.fromEntries(Object.keys(held.args).map((a) => [a, placeOf(record, a) ?? ""]));
+  return /** @type {Overridden | undefined} */ (held);
+}
+
+/** Where the text makes the call an address reaches in a record: its slot, line and column. @param {object} record @param {string} address */
+function placeOf(record, address) {
+  const s = fileSiteOf(/** @type {Record<string, any>} */ (record), `arg.${address}`);
+  return s ? `${s.slot}@${s.loc.start.line}:${s.loc.start.column}${s.after ? "+" : ""}` : null;
+}
+
+/** The address under which `record` has the call the text makes at `place`, or null when it has none, or several and none is `address`. @param {object} record @param {string} address @param {string} place */
+function addressAt(record, address, place) {
+  if (placeOf(record, address) === place) return address;
+  const a = parseAddress(address);
+  if (!a || a.n === null) return null;
+  const from = `.${a.slot}#${a.n}:`;
+  /** @type {string[]} */
+  const found = [];
+  for (let n = 0; fileSiteOf(/** @type {Record<string, any>} */ (record), `arg.${a.tag}.${a.slot}#${n}:${a.arg}`); n++) {
+    const other = address.replace(from, `.${a.slot}#${n}:`);
+    if (placeOf(record, other) === place) found.push(other);
+  }
+  return found.length === 1 ? found[0] : null;
+}
+
+/**
+ * Overrides as the same Program built again takes them: each at the address `record` has its call under (a param that
+ * adds or removes calls before it moves its `#<n>`), with those whose call `record` does not make left out.
+ * @param {object} record @param {Overridden} held @returns {Record<string, unknown>}
+ */
+export function followOverrides(record, held) {
+  return Object.fromEntries(Object.entries(held.args).flatMap(([address, value]) => {
+    const to = addressAt(record, address, held.at[address]);
+    return to === null ? [] : [[to, value]];
+  }));
+}
+
+/** The addresses of `before` whose edit `after` does not hold: the same call's same argument, by whatever address. @param {Overridden} before @param {Overridden | undefined} after */
+export function overridesLost(before, after) {
+  const edit = (/** @type {Overridden} */ o, /** @type {string} */ a) => `${o.at[a]}${a.slice(a.lastIndexOf(":"))}`;
+  const kept = new Set(Object.keys(after?.args ?? {}).map((a) => edit(/** @type {Overridden} */ (after), a)));
+  return Object.keys(before.args).filter((a) => !kept.has(edit(before, a)));
+}
+
 /** The key of one argument of one call. @param {{ tag: string, slot: string, n: number | null, arg: number }} a */
 const argKey = (a) => `${a.tag}.${a.slot}${a.n === null ? "" : `#${a.n}`}:${a.arg}`;
 

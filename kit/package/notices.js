@@ -61,8 +61,8 @@ export async function noticesOf(packages) {
 
 const declared = (/** @type {string | null} */ license) => license ?? "none declared";
 
-/** One origin entry in a line. @param {import("./package.js").OriginEntry} e */
-export const originLine = (e) => `${e.name} ${e.version}, license ${declared(e.license)}, from ${JSON.stringify(e.source)}`;
+/** One origin entry in a line, what could end or reorder it spelled out: its source is not the kit's. @param {import("./package.js").OriginEntry} e */
+export const originLine = (e) => visible(`${e.name} ${e.version}, license ${declared(e.license)}, from ${JSON.stringify(e.source)}`);
 
 /** @param {import("./package.js").OriginChanges} c */
 function modified(c) {
@@ -72,11 +72,11 @@ function modified(c) {
 }
 
 const BREAK = /\r\n|[\r\n\v\f\u0085\u2028\u2029]/;
-/** Controls but the tab, line separators and bidi overrides: what could end, overwrite or reorder a line. */
-const UNSEEN = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+/** Controls but the tab, line separators, bidi overrides and marks: what could end, overwrite or reorder a line. */
+const UNSEEN = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
 
-/** A line with every such character spelled out: file names, folder names and license texts are not the kit's. @param {string} line */
-const visible = (line) => line.replace(UNSEEN, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+/** A line with every such character spelled out: file names, folder names, sources and license texts are not the kit's. @param {string} line */
+export const visible = (line) => line.replace(UNSEEN, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 
 /** A license's text set in from the margin, so no line of it reads as one of the report's. @param {string} text */
 function indented(text) {
@@ -104,3 +104,6 @@ export function formatNotices({ packages }) {
   for (const p of texts) lines.push("", `${p.name} ${p.version} (folder ${p.label}):`, ...indented(/** @type {string} */ (p.licenseText)));
   return `${lines.map(visible).join("\n")}\n`;
 }
+
+/** The report as JSON, ending in a newline: such a character in a string is escaped, so it reads back as it was. @param {import("./package.js").Notices} notices */
+export const noticesJson = (notices) => `${JSON.stringify(notices, null, 2).split("\n").map(visible).join("\n")}\n`;

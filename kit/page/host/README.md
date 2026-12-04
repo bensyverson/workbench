@@ -32,7 +32,7 @@ The query is the page's own, unless the page that calls `start` hands it one as 
 
 | Way | |
 |---|---|
-| `?workbench=<file>` | the workbench file, fetched; its packages are the folders beside it named by its imports (`import { <builder> } from "<package>"` is `<file's folder>/<package>/`) |
+| `?workbench=<file>` | the workbench file, fetched; its packages are the folders beside it named by its imports and re-exports (kit/core's `importedPackages`: a path or a URL names none; `import { <builder> } from "<package>"` is `<file's folder>/<package>/`) |
 | `&packages=<dir>,<dir>` | the package folders instead; each one's `wb-package.json` is fetched, then each file it lists whose path kit/package's path rule accepts (`isPackagePath`: one that climbs out of the folder or names another host is never fetched; kit/package reports it, K002). Every file is held as its bytes, as fetched: kit/package's `textOf` decides what is text, keeping a BOM and refusing bad UTF-8, so a file's hash is over its bytes (**corrected 2026-11-26**, review M4.3, leaf `sr8Yp1`: the host decoded each `.js` file and the manifest with a default `TextDecoder`, which strips a BOM and replaces bad bytes, and fetched every listed path before kit/package checked it) |
 | `&preset=<package>/<example>` | one package's example, run alone as a one-part workbench |
 | Folder | a picker: every folder holding a `wb-package.json` is a package; the `.js` file outside them (`workbench.js` when there are several) is the workbench file |

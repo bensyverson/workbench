@@ -16,13 +16,10 @@ import { importedPackages } from "../core/sources.js";
 /** @typedef {{ target: string, roots: Record<string, string>, loaded: import("../core/load.js").Loaded }} Opened */
 
 /**
- * The package folders beside a workbench file that it needs: each bare name it imports, once. `kit/…`, a path and a file that
- * does not parse name none; loading reports them.
+ * The package folders beside a workbench file that it needs: kit/core's importedPackages, which the page fetches by.
  * @param {string} glueText @returns {string[]}
  */
-export function packagesOf(glueText) {
-  return [...new Set(importedPackages(glueText).filter((name) => !name.startsWith(".") && !name.includes("/")))];
-}
+export const packagesOf = importedPackages;
 
 /** @param {Source} source @param {LoadEnv} env @returns {Promise<Opened>} */
 export async function open(source, env) {

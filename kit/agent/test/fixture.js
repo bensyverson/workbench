@@ -19,7 +19,7 @@ const examples = fileURLToPath(new URL("../../../examples/", import.meta.url));
 export async function sources(name) {
   const dir = join(examples, name);
   const text = await readFile(join(dir, "workbench.js"), "utf8");
-  const names = importedPackages(text).filter((n) => !n.startsWith("kit/"));
+  const names = importedPackages(text);
   const read = await Promise.all(names.map((n) => readListed(join(dir, n), servedRoot(dir))));
   return { glue: { path: "workbench.js", text }, packages: Object.fromEntries(names.map((n, i) => [n, read[i].files])) };
 }

@@ -59,7 +59,7 @@ createCore({ env, requestFrame, createSession })
 | | |
 |---|---|
 | `load.js` | packages, a workbench file, a preset, their diagnostics, `reloadText`, `replayBuild(loaded, log, env)` (the `build` a replay takes for a log that holds text edits: every text built first), `runLoadedTests`; `env.renderCheck` runs the render views and panels. `Loaded.given` is the package files the load was given, one that did not load included |
-| `sources.js` | the URL query, a fetch, an upload, a bundle |
+| `sources.js` | the URL query, a fetch, an upload, a bundle, and which package folders a workbench file needs (`importedPackages`: the names it imports or re-exports from, never a path or URL) |
 | `workbench-file.js` | a workbench file's imports and handle tests |
 | `text-file.js` | which file a module URL is: the text's, or a package's module. A diagnostic placed in neither (a stack that gave no place or, under WebKit, one that lost the file's own frame) is listed on the text with no line |
 | `editor.js` | the editor's text, history, write-back and `revise` (a new version of the packages under the same text), `rebuildWith`, `rebaseDraft` and `createDraft` |

@@ -1,7 +1,7 @@
 // scripts/pkg/vendor.js, driven as a binary: it copies a package, records where it came from, and never overwrites.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, realpathSync, cpSync, symlinkSync, lstatSync, existsSync, chmodSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, realpathSync, cpSync, symlinkSync, linkSync, lstatSync, existsSync, chmodSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
@@ -241,4 +241,75 @@ test("bare and --help are the primer, exit 0; a malformed invocation is exit 2",
     assert.equal(r.status, 2, args.join(" "));
     assert.match(r.stderr, /usage|error/);
   }
+});
+
+/** A character that could end, overwrite or reorder a terminal's line, the newline aside. */
+const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+const SLY = "theirs\u009b2J\u202egpj\u200f";
+
+test("a source's C1 and bidi characters are spelled out when vendor and --mine print it, and recorded as given", () => {
+  const to = join(scratch, "sly");
+  const first = run([GROTESK, to, "--source", SLY]);
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(manifestAt(to).origin[0].source, SLY);
+  const again = run([to, join(scratch, "sly-again")]);
+  const mine = run(["--mine", join(scratch, "sly-again")]);
+  for (const r of [first, again, mine]) {
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stdout, HIDDEN);
+    assert.match(r.stdout, /theirs\\u009b2J\\u202egpj\\u200f/);
+  }
+});
+
+test("a refusal that names a package's file spells out what is in its name", () => {
+  const from = copy("slyfile");
+  writeFileSync(join(from, "z\u001b[2J\u009b\u202e.txt"), "x");
+  const r = run([from, join(scratch, "slyfile-to")]);
+  assert.equal(r.status, 4, r.stdout);
+  assert.doesNotMatch(r.stderr, HIDDEN);
+  assert.match(r.stderr, /z\\u001b\[2J\\u009b\\u202e\.txt/);
+  assert.match(r.stderr, /\n {2}fix: /);
+});
+
+test("--mine replaces the manifest in one step: the old file is not written into, its mode is kept and nothing is left beside it", () => {
+  const dir = join(scratch, "atomic");
+  run([GROTESK, dir]);
+  const path = join(dir, MANIFEST_PATH);
+  chmodSync(path, 0o660);
+  const before = readFileSync(path, "utf8");
+  const held = join(scratch, "atomic-held.json");
+  linkSync(path, held);
+  const names = listing(dir);
+  const r = run(["--mine", dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(held, "utf8"), before);
+  assert.ok(!manifestAt(dir).origin);
+  assert.equal(lstatSync(path).mode & 0o777, 0o660);
+  assert.deepEqual(listing(dir), names);
+});
+
+test("--mine that cannot put a new manifest beside the old one leaves it as it was: exit 5", () => {
+  const dir = join(scratch, "shut");
+  run([GROTESK, dir]);
+  const before = readFileSync(join(dir, MANIFEST_PATH), "utf8");
+  const names = listing(dir);
+  chmodSync(dir, 0o555);
+  const r = run(["--mine", dir]);
+  chmodSync(dir, 0o755);
+  assert.equal(r.status, 5, r.stdout + r.stderr);
+  assert.match(r.stderr, /fix: /);
+  assert.equal(readFileSync(join(dir, MANIFEST_PATH), "utf8"), before);
+  assert.deepEqual(listing(dir), names);
+});
+
+test("--mine leaves a manifest that may not be written as it was: exit 5", () => {
+  const dir = join(scratch, "readonly");
+  run([GROTESK, dir]);
+  const path = join(dir, MANIFEST_PATH);
+  const before = readFileSync(path, "utf8");
+  chmodSync(path, 0o444);
+  const r = run(["--mine", dir]);
+  chmodSync(path, 0o644);
+  assert.equal(r.status, 5, r.stdout + r.stderr);
+  assert.equal(readFileSync(path, "utf8"), before);
 });

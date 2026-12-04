@@ -6,7 +6,7 @@
 import { writeBack, LITERAL_FIX } from "../page/writeback.js";
 import { textFileOf } from "../core/text-file.js";
 import { reloadText } from "../core/load.js";
-import { fileSiteOf } from "../define/index.js";
+import { fileSiteOf, overriddenBy } from "../define/index.js";
 import { misfit } from "../define/params.js";
 import { cmp } from "../define/rational.js";
 import { toQ } from "../run/seconds.js";
@@ -146,7 +146,8 @@ const inside = (address, outer) => address.startsWith(`${outer}.`) || address.st
 /**
  * Puts items in force on the judging session, in stamp order, and gives the run's log entry for each. An argument edit
  * goes in as the page's release does (the new text, installed), so what comes after is judged against it; its entry in
- * the play is a rebuild by the file with every edit of the part so far, which unsets the params the page's did.
+ * the play is a rebuild by the file with every edit of the part so far and the params set by then, which unsets the
+ * params the page's did.
  * @param {any} loaded @param {any} session @param {import("../core/load.js").LoadEnv} env
  */
 export function applier(loaded, session, env) {
@@ -155,6 +156,8 @@ export function applier(loaded, session, env) {
   let now = loaded;
   /** Each part's overrides so far. @type {Map<string, Map<string, unknown>>} */
   const args = new Map();
+  /** Each part's last record built with them. @type {Map<string, Record<string, any>>} */
+  const last = new Map();
   return {
     get loaded() { return now; },
     /** @param {Item} item @returns {Promise<Record<string, any>>} */
@@ -165,17 +168,24 @@ export function applier(loaded, session, env) {
         return item;
       }
       const { sender: s, part, address, value, text } = item.edit;
-      const own = args.get(part) ?? new Map();
+      const remedy = `send a value the Program accepts, such as the one it holds now: ${s.flag(fileSiteOf(session.recordOf(part), `arg.${address}`)?.value)}`;
+      /** @param {unknown} why */
+      const unbuilt = (why) => bad(s.p, `${s.lead}part ${part} does not build with it: ${why}`, remedy);
+      /** @param {Record<string, unknown>} values @param {Parameters<NonNullable<typeof loaded.rebuild>>[2]} more */
+      const rebuilt = (values, more) => {
+        try { return loaded.rebuild(part, values, more); } catch (e) { throw unbuilt(e instanceof Error ? e.message : e); }
+      };
+      let own = args.get(part) ?? new Map();
+      // a param sent since the last edit may have moved or taken away the calls the earlier edits are on
+      const before = last.get(part);
+      const held = before && overriddenBy(before);
+      if (held) own = new Map(Object.entries(overriddenBy(rebuilt(run.setParams(part), { args: held.args, from: held }))?.args ?? {}));
       args.set(part, own);
       // set again, it goes last, as the text's later write would, and what was written inside it is gone
       for (const a of own.keys()) if (a === address || inside(a, address)) own.delete(a);
       own.set(address, value);
-      const remedy = `send a value the Program accepts, such as the one it holds now: ${s.flag(fileSiteOf(session.recordOf(part), `arg.${address}`)?.value)}`;
-      /** @param {unknown} why */
-      const unbuilt = (why) => bad(s.p, `${s.lead}part ${part} does not build with it: ${why}`, remedy);
-      /** @type {Record<string, any>} */
-      let record;
-      try { record = loaded.rebuild(part, {}, { args: Object.fromEntries(own) }); } catch (e) { throw unbuilt(e instanceof Error ? e.message : e); }
+      const set = run.setParams(part);
+      let record = rebuilt(set, { args: Object.fromEntries(own) });
       // no view of this load is shown, and the play checks its own
       const next = await reloadText(now, text, { ...env, renderCheck: async () => [] });
       if (!next.composed) throw unbuilt(next.diagnostics.map((d) => d.text).join("; "));
@@ -184,6 +194,9 @@ export function applier(loaded, session, env) {
       if (!installed.ok) throw bad(s.p, `${s.lead}part ${part} builds with it and does not start, or the run cannot take it as an edit: ${installed.why.replace(/, so it runs again.*$/, "")}`, remedy);
       now = next;
       const unset = run.log.inputs.slice(logged).find((/** @type {any} */ x) => x.part === part)?.unset;
+      // an edit of a param's declaration unsets it, and the record is then built with what the new one declares
+      if (unset?.some((/** @type {string} */ n) => Object.hasOwn(set, n))) record = rebuilt(run.setParams(part), { args: Object.fromEntries(own) });
+      last.set(part, record);
       return { kind: "rebuild", T: s.p.stamp, part, record, ...(unset ? { unset } : {}) };
     },
   };

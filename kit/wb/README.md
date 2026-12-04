@@ -28,7 +28,7 @@ helpFor("<topic or CODE>");                                   // the text, or nu
 
 | Call | Gives |
 |---|---|
-| `packagesOf(glueText)` | Each bare name the workbench file imports, once (`kit/…` and paths are not packages) |
+| `packagesOf(glueText)` | Each package name the workbench file imports or re-exports from, once (`kit/…`, paths and URLs are not packages): kit/core's `importedPackages`, which the page fetches by |
 | `open(source, env)` | `{ target, roots, loaded }`: kit/core's `loadWorkbench`. `source.packages` is `{ <name>: { <path>: text \| bytes } }`; `source.roots` names each package's folder, for the files diagnostics point at (the name, by default). An imported name with no package is a `LOAD` diagnostic |
 | `play(opened, { seconds, seed, inputs, state, taps, at, expired, uncaught }, env)` | A report; `read` only when `state` or `taps` asked. `state`: true, a part or a list of parts. Throws `BadRequest` (with a `remedy`) for what cannot be read or sent. `expired()` is asked before each frame; true cuts the play there. `uncaught()` is asked after the play: the messages of what the face heard thrown outside any call, listed as the page lists them (`LOAD`, source `page`), each once |
 | `format(report)` | Rows: each diagnostic, stopped parts, running parts, views not run, what was played |
@@ -77,7 +77,7 @@ helpFor("<topic or CODE>");                                   // the text, or nu
 [`edits.js`](edits.js) holds the design changes:
 
 - **A param** is the run's `param` input, judged by `run.refusal`; one a param wire sets is refused, since the wire sets it back.
-- **An argument** is the `rebuild` input a Grip's drag and a `wb-edit` log: judged by `page.writeProblem` (H011), write-back's own type check on the text in force, the Grammar's bounds, `loaded.rebuild`, the written text's own load and `session.install`. Each edit of a part is built with the part's earlier ones, as the text would hold them after each release: a param set before an edit that changes its declared value, or whose declaration no longer takes the value set, goes back to the declared one (the rebuild's `unset`, as the page's install gave it). The file itself is not changed. One that fails only as it applies is listed from the run's builds. An edit the page could take only as a new run is refused.
+- **An argument** is the `rebuild` input a Grip's drag and a `wb-edit` log: judged by `page.writeProblem` (H011), write-back's own type check on the text in force, the Grammar's bounds, `loaded.rebuild`, the written text's own load and `session.install`. Each edit of a part is built with the part's earlier ones and the params set by then, as the text would hold them after each release, and a later build-time param keeps them (N020 for one whose call it takes away): a param set before an edit that changes its declared value, or whose declaration no longer takes the value set, goes back to the declared one (the rebuild's `unset`, as the page's install gave it). The file itself is not changed. One that fails only as it applies is listed from the run's builds. An edit the page could take only as a new run is refused.
 - **A Control with `to`** adds what its release writes (`page.controlWrites`), after its input's record if it has one. One that cannot be written back plays its input alone (the page lists H011); with no input it is refused.
 
 ## What is read

@@ -1,7 +1,7 @@
 // scripts/pkg/notices.js, driven as a binary on a workbench file, a workbench folder and a package folder.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, cpSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
@@ -85,4 +85,28 @@ test("bare and --help are the primer, exit 0; a malformed invocation is exit 2",
     assert.match(r.stdout, /notices\.js <workbench file or folder>/);
   }
   for (const args of [["a", "b"], ["--wat"], ["--json"]]) assert.equal(run(args).status, 2, args.join(" "));
+});
+
+/** A character that could end, overwrite or reorder a terminal's line, the newline aside. */
+const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+
+test("a refused report spells out what a workbench file and a manifest put in its lines", () => {
+  const dir = bench("sly", `import { a } from "no\u009b\u202ewhere";\nimport { b } from "odd";\n`);
+  mkdirSync(join(dir, "odd"));
+  writeFileSync(join(dir, "odd", "wb-package.json"), JSON.stringify({ "k\u009b\u2066": 1 }));
+  const r = run([dir]);
+  assert.equal(r.status, 4, r.stdout);
+  assert.doesNotMatch(r.stderr, HIDDEN);
+  assert.match(r.stderr, /no\\u009b\\u202ewhere/);
+  assert.match(r.stderr, /k\\u009b\\u2066/);
+});
+
+test("--json holds no C1 or bidi character of a package's license text, and reads back as it was", () => {
+  const dir = join(scratch, "slyjson");
+  cpSync(GROTESK, dir, { recursive: true });
+  writeFileSync(join(dir, "LICENSE"), "terms\u009b\u202e\n");
+  const r = run([dir, "--json"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, HIDDEN);
+  assert.equal(JSON.parse(r.stdout).packages[0].licenseText, "terms\u009b\u202e\n");
 });

@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { folderSource, isSource, originLine, recordArrival, removeLastOrigin, textOf, MANIFEST_PATH } from "../../kit/package/index.js";
 import { KIT_VERSION } from "../../kit/define/version.js";
-import { readPackageFolder, PackageDirError } from "./dir.js";
+import { readPackageFolder, replaceFile, PackageDirError } from "./dir.js";
 import { EXIT, fail, linesOf } from "./exit.js";
 
 const PRIMER = `usage: node scripts/pkg/vendor.js <from> <to> [--source <text>]
@@ -138,7 +138,10 @@ function mine(dir) {
     return EXIT.target;
   }
   if (r.text === null || !r.removed) return fail(EXIT.no, `${dir} has no origin, so there is nothing to remove`, "nothing to do: its edits are already just edits");
-  writeFileSync(path, r.text);
+  try { replaceFile(path, r.text); } catch (e) {
+    if (!(/** @type {NodeJS.ErrnoException} */ (e).code)) throw e;
+    return fail(EXIT.environment, `${path} was not changed: ${/** @type {Error} */ (e).message}`, "make the manifest and its folder writable, then run this again");
+  }
   console.log(`${path}: removed the last origin entry: ${originLine(r.removed)}`);
   if (lstatSync(resolve(dir)).isSymbolicLink()) console.log(`${dir} is a link: the folder it names was changed, ${real(resolve(dir))}`);
   console.log(r.remaining ? `${r.remaining} earlier ${r.remaining === 1 ? "entry stays" : "entries stay"}; running this again would remove another hand's record` : "no origin is left: its edits are just edits");

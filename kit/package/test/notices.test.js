@@ -1,7 +1,7 @@
 // The notices report: each package's name, version, license, origin, whether it is modified, and the license texts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { noticesOf, formatNotices, licenseTerms, recordArrival, hashText, MANIFEST_PATH } from "../index.js";
+import { noticesOf, formatNotices, noticesJson, originLine, licenseTerms, recordArrival, hashText, MANIFEST_PATH } from "../index.js";
 import { KIT_VERSION } from "../../define/version.js";
 import { readPackageDir } from "../../../scripts/pkg/dir.js";
 import { validFiles } from "./helpers.js";
@@ -126,4 +126,21 @@ test("no file name, folder label or license text can start a line of the report 
   assert.match(text, /\n    MIT\n    WARNING: a\n    WARNING: b\n    WARNING: c\n    WARNING: d\\u001b\[1A\\u202e\tend\n/);
   assert.match(text, /added z\\u000aWARNING: e\\u009b/);
   assert.match(text, /\(folder x\\u000aWARNING: f\)/);
+});
+
+const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+
+test("an origin's line spells out the C1 and bidi characters of its source, the marks too", () => {
+  const line = originLine({ source: "a\u009b1\u061c\u200e\u200f\u202eb", name: "x", version: "0.1.0", license: null, files: {} });
+  assert.doesNotMatch(line, HIDDEN);
+  assert.ok(line.endsWith(`from "a\\u009b1\\u061c\\u200e\\u200f\\u202eb"`), line);
+});
+
+test("the report as JSON holds no such character, and reads back as the same data", async () => {
+  const files = await arrived(await made({ license: "MIT" }, "MIT\u009b\u202e\u200f\n"));
+  const n = await noticesOf([{ label: "x\u009b\u2066", files }]);
+  const text = noticesJson(n);
+  assert.doesNotMatch(text, HIDDEN);
+  assert.ok(text.endsWith("}\n"));
+  assert.deepEqual(JSON.parse(text), JSON.parse(JSON.stringify(n)));
 });

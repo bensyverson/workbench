@@ -11,7 +11,7 @@ import { setOwn } from "./record.js";
 import { didYouMean } from "./codes.js";
 import { PROBES, OBJECT_PROBES } from "./validate-grammar.js";
 import { BuildError, programOf } from "./grammar.js";
-import { overridesOf, withOverrides, settleOverrides, parseAddress, BUILT_WITH, HELD } from "./sites.js";
+import { overridesOf, withOverrides, settleOverrides, parseAddress, noteOverridden, BUILT_WITH, HELD } from "./sites.js";
 import { handedOver } from "./strays.js";
 
 /** @import * as T from "./define.js" */
@@ -491,6 +491,7 @@ function runOnce(programFn, options, plan, root, strict) {
     for (const r of records) BUILT_WITH.set(r, records);
     HELD.set(record, records.slice(1));
   }
+  if (overrides) noteOverridden(record, { args: { ...args } });
   return { record, diagnostics, programs };
 }
 

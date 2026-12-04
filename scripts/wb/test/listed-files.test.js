@@ -4,11 +4,11 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { duoDir } from "./fixture.js";
+import { duoDir, GLUE } from "./fixture.js";
 
 const WB = fileURLToPath(new URL("../wb.js", import.meta.url));
 
@@ -20,6 +20,15 @@ const run = (cwd) => new Promise((resolve) => {
 const CLEAN = /played 0\.5 s, seed 0, no inputs: 0 errors, 3 views not run\n$/;
 
 describe("wb reads what the manifest lists", { concurrency: true }, () => {
+  test("a package folder the file only re-exports is read, as one it imports is", async () => {
+    const dir = await duoDir({ glue: `${GLUE}export * as tallied from "tally";\n` });
+    cpSync(fileURLToPath(new URL("../../../examples/survey/tally", import.meta.url)), join(dir, "tally"), { recursive: true });
+    const r = await run(dir);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, CLEAN);
+    rmSync(dir, { recursive: true });
+  });
+
   test("a file the manifest does not list is not read, whatever it is", async () => {
     const dir = await duoDir();
     writeFileSync(join(dir, "keys", "NOTES.md"), "notes\n");

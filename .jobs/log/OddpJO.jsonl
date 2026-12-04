@@ -4876,3 +4876,6 @@
 {"v":1,"rep":"OddpJO","seq":4876,"ts":1796345116841,"actor":"claude","type":"labeled","task":"SnzOaH","data":{"names":["reviewed"],"existing":[]}}
 {"v":1,"rep":"OddpJO","seq":4877,"ts":1796345116842,"actor":"claude","type":"labeled","task":"Eemyxh","data":{"names":["reviewed"],"existing":[]}}
 {"v":1,"rep":"OddpJO","seq":4878,"ts":1796345116843,"actor":"claude","type":"labeled","task":"86EJ5l","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":4879,"ts":1796345346338,"actor":"small39","type":"noted","task":"CUBVNP","data":{"text":"Latent preset item fixed in worktree agent-a1c03b645f851ac4e. It WAS reachable from wb run, both orders. Decision: a rebuild's log entry carries overrides {args, at}; a later build-time param keeps each edit on its call (by the call's slot/line/column); one whose call is gone is dropped with warning N020. Open: kit/page preview builds with only the newest argument, so without a text write-back a second edit drops the first."}}
+{"v":1,"rep":"OddpJO","seq":4880,"ts":1796345346375,"actor":"small39","type":"released","task":"CUBVNP","data":{"was_claimed_by":"small39","was_expires_at":1796352021}}
+{"v":1,"rep":"OddpJO","seq":4881,"ts":1796345346402,"actor":"small39","type":"released","task":"Nl8wou","data":{"was_claimed_by":"small39","was_expires_at":1796351807}}

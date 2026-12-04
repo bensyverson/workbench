@@ -1,7 +1,8 @@
 // Reads a package folder into the { path: text | bytes } map kit/package works on (the Node side of "files the host holds"); a file that is not UTF-8, such as a PNG, is read as bytes.
 
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { accessSync, chmodSync, constants, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { hashText, textOf, MANIFEST_PATH } from "../../kit/package/index.js";
 
 /** A folder that is missing, or has no readable manifest. */
@@ -69,4 +70,23 @@ export async function hashDir(dir) {
   manifest.files = hashes;
   writeFileSync(path, JSON.stringify(manifest, null, 2) + "\n");
   return Object.keys(hashes).length;
+}
+
+/**
+ * Puts `text` in the file at `path` in one step, keeping its mode: it is written beside it, as a dotfile (no part of a
+ * package), and renamed over it, so a run cut short leaves the old file whole. A file that may not be written is not.
+ * @param {string} path @param {string} text
+ */
+export function replaceFile(path, text) {
+  accessSync(path, constants.W_OK);
+  const next = join(dirname(path), `.${basename(path)}.${randomUUID()}`);
+  const mode = statSync(path).mode & 0o7777;
+  try {
+    writeFileSync(next, text, { flag: "wx", mode });
+    // the mode given at creation is cut by the umask
+    chmodSync(next, mode);
+    renameSync(next, path);
+  } finally {
+    rmSync(next, { force: true });
+  }
 }

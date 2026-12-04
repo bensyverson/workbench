@@ -127,7 +127,7 @@ export function elementModules(files, ui) {
  * @property {string} sourceName
  * @property {Set<string>} textUrls  every URL the text's own module has been imported from, one for each text built (shared with the loads `reloadText` makes of this one): a call made in one of them is made in the text
  * @property {{ kind: "file", path: string } | { kind: "preset", package: string, example: string, wirePage: boolean } | null} program  what the text is, so `reloadText` can build a new one
- * @property {((part: string, params: Record<string, unknown>, more?: { args?: Record<string, unknown> }) => Record<string, any>) | null} rebuild  a preset's rebuild for a build-time param edit (kit/page's examplePreset), which createRun takes as `build`; for a workbench file, one part built again with argument overrides (`run`'s `args`), a Grip's or a Control's preview; null when nothing built
+ * @property {((part: string, params: Record<string, unknown>, more?: { args?: Record<string, unknown>, from?: import("../define/sites.js").Overridden }) => Record<string, any>) | null} rebuild  a preset's rebuild for a build-time param edit (kit/page's examplePreset), which createRun takes as `build`; for a workbench file, one part built again with argument overrides (`run`'s `args`), a Grip's or a Control's preview; null when nothing built
  */
 
 /** @returns {Loaded} */
@@ -451,7 +451,7 @@ export async function reloadText(loaded, text, env) {
  * hands it, every text of the log built first on the packages loaded (a replay cannot wait for one). Null when the load
  * has no rebuild. Throws, naming why, for a text that does not build.
  * @param {Loaded} loaded  the load the run began on @param {{ inputs: Array<Record<string, any>> }} log @param {LoadEnv} env
- * @returns {Promise<((part: string, params: Record<string, unknown>, more?: { text?: string, args?: Record<string, unknown> }) => Record<string, any>) | null>}
+ * @returns {Promise<((part: string, params: Record<string, unknown>, more?: { text?: string, args?: Record<string, unknown>, from?: import("../define/sites.js").Overridden }) => Record<string, any>) | null>}
  */
 export async function replayBuild(loaded, log, env) {
   const first = loaded.rebuild;
@@ -465,9 +465,10 @@ export async function replayBuild(loaded, log, env) {
   }
   if (!first) return null;
   return (part, params, more = {}) => {
-    const build = more.text === undefined ? first : builds.get(more.text);
+    const { text, ...rest } = more;
+    const build = text === undefined ? first : builds.get(text);
     if (!build) throw new Error("the replay was handed a text its log does not hold");
-    return build(part, params, more.args ? { args: more.args } : undefined);
+    return build(part, params, rest.args ? rest : undefined);
   };
 }
 

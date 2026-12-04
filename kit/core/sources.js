@@ -4,10 +4,9 @@
 // what is text (it keeps a BOM, and refuses bad UTF-8 where a default TextDecoder would replace it), and a file's
 // hash is over those bytes.
 
-import { readBundle, textOf, MANIFEST_PATH } from "../package/index.js";
+import { readBundle, scanImports, textOf, MANIFEST_PATH } from "../package/index.js";
 import { withoutBom } from "../package/content.js";
 import { isPackagePath } from "../package/paths.js";
-import { parseModule } from "../parse/module.js";
 import { listedDiagnostic } from "./diagnostics.js";
 
 /** @import { ListedDiagnostic } from "./types.js" */
@@ -39,15 +38,21 @@ export function parseQuery(search) {
 }
 
 /**
- * The package names a workbench file imports (every import that is not `kit/…`), which are folders beside it when the URL
- * lists none. A file that does not parse names none: loading reports it.
+ * What a workbench file imports or re-exports from, each specifier once in the order first named, `kit/…` aside. A file
+ * that does not parse names none: loading reports it.
  * @param {string} text @returns {string[]}
  */
-export function importedPackages(text) {
-  try {
-    return /** @type {any} */ (parseModule(text)).body.flatMap((/** @type {any} */ n) => (n.type === "ImportDeclaration" && !String(n.source.value).startsWith("kit/") ? [String(n.source.value)] : []));
-  } catch { return []; }
+export function importedSpecifiers(text) {
+  const { imports } = scanImports("workbench.js", text, [], { bare: [] });
+  return [...new Set(imports.map((i) => i.specifier).filter((s) => !s.startsWith("kit/")))];
 }
+
+/**
+ * The package folders beside a workbench file that it needs, which are the ones read or fetched when none are listed:
+ * its specifiers that are a name. A path or a URL (anything `new URL` could take elsewhere) names none.
+ * @param {string} text @returns {string[]}
+ */
+export const importedPackages = (text) => importedSpecifiers(text).filter((s) => !s.startsWith(".") && !/[/\\:]/.test(s));
 
 /** `dir`'s last segment: a package's label. @param {string} url */
 export const labelOf = (url) => url.replace(/\/+$/, "").split("/").pop() ?? url;

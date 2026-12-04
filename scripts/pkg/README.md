@@ -22,11 +22,13 @@ What `origin` is: [kit/package](../../kit/package/README.md#origin-and-notices).
 - `<to>` must not exist, or be an empty folder: anything else there (a dotfile counts, as does a link) is refused and nothing is written. It may not be inside `<from>`. Its `..` and trailing `/` are resolved as text first (`link/../x` is `x` beside the link). An empty argument is exit 2. The manifest is written last, so a copy cut short is not a package.
 - **A `<from>` whose manifest does not describe its files** (stale hashes among them) is refused, with the diagnostics and their fixes: its author rehashes it, or you get a fresh copy. One this kit cannot load for another reason (K003, another kit version; K007, an import) is copied with a warning.
 - `--source <text>` is what the entry records as where the package came from. The default is `<from>`'s folder name, never its path (`a local folder` when that is the home folder, in any case, or when the name is not one line of text), so nothing about this machine travels with a copy unless you write it.
-- `--mine <dir>` rewrites `<dir>/wb-package.json` alone (through a link to `<dir>`, the folder it names; a manifest that is itself a link is refused, exit 4). **Each run removes one more entry.**
+- `--mine <dir>` rewrites `<dir>/wb-package.json` alone (through a link to `<dir>`, the folder it names; a manifest that is itself a link is refused, exit 4), in one step: the new text is written beside it as a dotfile and renamed over it, so its folder must be writable too (exit 5 when it or the manifest is not, and nothing is changed). **Each run removes one more entry.**
 
 ## notices.js
 
 Reads the packages a workbench file imports or re-exports from the folders beside it (a folder given is its `workbench.js`; a package's folder is that package alone) and prints the report to stdout; it writes no file. Links to package folders are followed. It runs no package code. A workbench file that does not parse, or a package that is missing or whose manifest does not check, means **no report** (exit 4), not a shorter one. Warnings (a package from elsewhere with no license, a declared license with no text, stale hashes) are part of a report that exits 0.
+
+What either tool prints of a package or a workbench file (an origin's source, a file or folder name, a diagnostic, `--json`) has its control characters, line separators and bidi overrides and marks spelled `\uXXXX` (kit/package's `visible`); what is recorded or read back from the JSON is unchanged.
 
 ## Exit codes
 

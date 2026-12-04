@@ -4,20 +4,21 @@
 // part carries run's record, so kit/run knows which param edits rebuild the part, and `build` is the rebuild it calls
 // (the example run again with the new values). No DOM, no Node built-ins: importing the example is the host's.
 
-import { run, BuildError, scanHandleTests } from "../define/index.js";
+import { run, BuildError, scanHandleTests, followOverrides, overriddenBy, overridesLost } from "../define/index.js";
 import { programOf } from "../define/grammar.js";
 import { presetOf, composedOf, isPagePart } from "../workbench/index.js";
 import { unsafeName } from "../workbench/alone.js";
 
 /** @import { BuildOptions, BuildDiagnostic } from "../define/define.js" */
+/** @import { Overridden } from "../define/sites.js" */
 /** @import { Composed } from "../workbench/types.js" */
 
 /**
  * A preset, or why there is none. `composed` is kit/workbench's composed record, null when it did not build, and
  * `plan` its wires as text. `build(part, params, { args })` is createRun's rebuild, and a Grip's preview (kit/define's
- * run, `args`). `diagnostics` are the check's, the example's own warnings among them; the example's B codes when its
+ * run, `args`); with `from`, what the record in force was built with, it keeps those edits (`carried`). `diagnostics` are the check's, the example's own warnings among them; the example's B codes when its
  * Program does not build; or H005.
- * @typedef {{ composed: Composed | null, plan: string[], build: ((part: string, params: Record<string, unknown>, more?: { args?: Record<string, unknown> }) => Record<string, any>) | null, diagnostics: Array<{ code: string, severity?: string, message: string }> }} Preset
+ * @typedef {{ composed: Composed | null, plan: string[], build: ((part: string, params: Record<string, unknown>, more?: { args?: Record<string, unknown>, from?: Overridden }) => Record<string, any>) | null, diagnostics: Array<{ code: string, severity?: string, message: string }> }} Preset
  */
 
 /** @param {unknown} e */
@@ -53,6 +54,21 @@ function wrapped(chain, name, wirePage, options) {
     if (e instanceof BuildError) return { composed: null, plan: [], diagnostics: placed(e.diagnostics) };
     throw e;
   }
+}
+
+/**
+ * A rebuild that keeps the argument edits of the record in force, `from`: each stays on the call it was made on, at the
+ * address these params give that call, and one whose call they take away is left out (the run says so, N020).
+ * @param {(args?: Record<string, unknown>) => ReturnType<typeof run>} attempt  the example built with these params @param {Overridden} from
+ */
+function carried(attempt, from) {
+  /** @type {ReturnType<typeof run> | null} */
+  let same = null;
+  // an address no call is at any more is thrown
+  try { same = attempt(from.args); } catch { /* followed below */ }
+  if (same?.record && !overridesLost(from, overriddenBy(same.record)).length) return same;
+  const plain = attempt();
+  return plain.record ? attempt(followOverrides(plain.record, from)) : attempt(from.args);
 }
 
 /**
@@ -105,7 +121,8 @@ export function examplePreset(name, programFn, build = {}, { wirePage = true, pa
     plan: made.plan,
     diagnostics: [...made.diagnostics, ...renamedWarnings(made.composed, opening)],
     build(_part, params, more = {}) {
-      const again = run(fn, { ...options, values: params, ...(more.args ? { args: more.args } : {}) });
+      const attempt = (/** @type {Record<string, unknown> | undefined} */ args) => run(fn, { ...options, values: params, ...(args ? { args } : {}) });
+      const again = more.from ? carried(attempt, more.from) : attempt(more.args);
       if (!again.record) throw new Error(`the example did not build with ${JSON.stringify(params)}: ${again.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}`);
       return again.record;
     },

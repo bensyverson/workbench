@@ -8,6 +8,7 @@
 // calls run-api.js; frame stamps and
 // the slowdown N001 are frames.js, wires, queues and wire order wires.js.
 
+import { overriddenBy, overridesLost } from "../define/index.js";
 import { q, cmp, sub, toNumber, qText } from "../define/rational.js";
 import { PAGE, pageRuntimeFor } from "../workbench/page.js";
 import { queueProblems, catchUpOf } from "../workbench/queues.js";
@@ -55,7 +56,7 @@ import { createLater } from "./later.js";
  * log's frame entries: the real-time driver writes them); `build(part, params, { text })` rebuilds a part whose
  * build-time param changed (the host runs its Program again: the text in force, handed to it once a rebuild has
  * carried one, else the one the composed record was built from); `dev` (default true) freezes state and checks each step twice.
- * @typedef {{ runtimes: Runtime[], packages?: Array<{ name: string, content?: string | null }>, params?: Record<string, Record<string, unknown>>, inputs?: Array<Record<string, any>>, seed?: number, dev?: boolean, frames?: "nominal" | "display", catchUp?: number, checkpointEvery?: number, taps?: string[], build?: (part: string, params: Record<string, unknown>, more?: { text?: string, args?: Record<string, unknown> }) => Record<string, any> }} RunOptions
+ * @typedef {{ runtimes: Runtime[], packages?: Array<{ name: string, content?: string | null }>, params?: Record<string, Record<string, unknown>>, inputs?: Array<Record<string, any>>, seed?: number, dev?: boolean, frames?: "nominal" | "display", catchUp?: number, checkpointEvery?: number, taps?: string[], build?: (part: string, params: Record<string, unknown>, more?: { text?: string, args?: Record<string, unknown>, from?: import("../define/sites.js").Overridden }) => Record<string, any> }} RunOptions
  */
 /** @typedef {{ T: string, hash: string, parts: Record<string, string> }} InstantHash */
 
@@ -268,11 +269,15 @@ export function createRun(composed, options) {
       const name = /** @type {string} */ (e.name);
       if (b) {
         // the value goes into $ with the build made with it, or not at all: a record that does not start leaves both
+        const held = overriddenBy(p.record);
         const failed = rebuild(p, b.record, paramTrigger(p.record, name, p.params[name], e.value), null, before, { [name]: e.value }, b.trial);
         if (failed) {
           const no = judge.unstarted(p, e, failed);
           if (!params.notApplied(e, p, no)) report({ code: no.code, message: `a param input at ${qText(e.T)}: ${no.why}, so it is not applied; ${p.name} keeps its params and its build`, part: p.name, param: name, T: qText(e.T), revision: p.revision });
           return;
+        }
+        for (const address of held ? overridesLost(held, overriddenBy(p.record)) : []) {
+          report({ code: "N020", severity: "warning", message: `a param input at ${qText(e.T)}: with ${p.name}.$.${name} = ${JSON.stringify(e.value)} the Program no longer makes the call that the argument edit at ${p.name}.arg.${address} was made on, so that edit (${JSON.stringify(held?.args[address])}) is dropped`, fix: "make the edit again on a call the Program now makes", part: p.name, T: qText(e.T), revision: p.revision });
         }
       } else { p.params = { ...p.params, [name]: e.value }; s.changes++; }
       params.noteSet(p.name, name, e);

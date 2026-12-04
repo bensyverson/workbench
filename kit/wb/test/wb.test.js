@@ -24,6 +24,14 @@ test("packagesOf names the package folders a glue imports, and nothing else it i
   assert.deepEqual(packagesOf(`import "./a.js"; import "../b.js"; import "/c.js"; import { workbench } from "kit/workbench"; import "d"; import "d";`), ["d"]);
 });
 
+test("a package folder the glue only re-exports is one it needs, and a missing one is said", async () => {
+  const source = await duo();
+  source.glue.text += `export * as spare from "spare";\n`;
+  assert.deepEqual(packagesOf(source.glue.text), ["voice", "keys", "spare"]);
+  const opened = await open(source, ENV);
+  assert.ok(opened.loaded.diagnostics.some((d) => /imports "spare", and there is no package folder spare beside it/.test(d.message)));
+});
+
 test("a clean composition plays 4 s: every part runs, and the element views are listed as not run", async () => {
   const r = await report();
   assert.deepEqual(r.diagnostics, []);

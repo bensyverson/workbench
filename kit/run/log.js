@@ -8,6 +8,7 @@
 // it, and an input of the kind it had until 2026-11-29 is refused, N013.
 
 import { q, qText, sub, toNumber } from "../define/rational.js";
+import { overriddenBy, noteOverridden } from "../define/index.js";
 import { RunError } from "./codes.js";
 
 /** @import { Q } from "../define/rational.js" */
@@ -26,8 +27,9 @@ const RETIRED_KINDS = Object.freeze({
 /**
  * One input as the scheduler holds it (T a rational; the log prints it as text). A rebuild that an edit of the
  * Program's text made carries that `text` whole, and may carry the host's number for the edit (`edit`), which tells
- * apart two edits that left one text. Neither says anything of which parts the composition has.
- * @typedef {{ kind: "control" | "param" | "rebuild" | "frame" | "in", T: Q, part?: string, name?: string, value?: unknown, record?: Record<string, any>, trigger?: any, package?: { content?: string | null }, unset?: string[], text?: string, edit?: number, capped?: { wall: number, kept: number }, wire?: string }} Entry
+ * apart two edits that left one text. Neither says anything of which parts the composition has. `overrides` is what
+ * the rebuild's record was built with (kit/define's `overriddenBy`), so a later build-time param keeps those edits.
+ * @typedef {{ kind: "control" | "param" | "rebuild" | "frame" | "in", T: Q, part?: string, name?: string, value?: unknown, record?: Record<string, any>, trigger?: any, package?: { content?: string | null }, unset?: string[], overrides?: import("../define/sites.js").Overridden, text?: string, edit?: number, capped?: { wall: number, kept: number }, wire?: string }} Entry
  */
 /** The Program's text an applied rebuild put in force, and the host's number for that edit. @typedef {{ readonly text: string, readonly edit?: number }} Edited */
 
@@ -51,7 +53,14 @@ export function inputEntry(e, toQ) {
   if (e.kind === "rebuild" && e.unset !== undefined && !(Array.isArray(e.unset) && e.unset.every((/** @type {unknown} */ n) => typeof n === "string"))) throw new Error(`a rebuild input's unset is a list of param names or left out, not ${JSON.stringify(e.unset)}`);
   if (e.kind === "rebuild" && e.text !== undefined && typeof e.text !== "string") throw new Error(`a rebuild input's text is the Program's text, a string, or left out, not ${JSON.stringify(e.text)}`);
   if (e.kind === "rebuild" && e.edit !== undefined && !Number.isSafeInteger(e.edit)) throw new Error(`a rebuild input's edit is the host's number for the edit, a whole number, or left out, not ${JSON.stringify(e.edit)}`);
-  return /** @type {Entry} */ ({ ...e, T });
+  if (e.kind !== "rebuild") return /** @type {Entry} */ ({ ...e, T });
+  const plain = (/** @type {unknown} */ v) => v !== null && typeof v === "object" && !Array.isArray(v);
+  if (e.overrides !== undefined && !(plain(e.overrides) && plain(e.overrides.args) && plain(e.overrides.at))) throw new Error(`a rebuild input's overrides are { args, at } or left out, not ${JSON.stringify(e.overrides)}`);
+  const overrides = e.overrides ?? overriddenBy(e.record);
+  if (!overrides) return /** @type {Entry} */ ({ ...e, T });
+  // a log read back from text holds a copy of the record, which says what it was built with only through this
+  noteOverridden(e.record, overrides);
+  return /** @type {Entry} */ ({ ...e, T, overrides });
 }
 
 /** @param {number} x */

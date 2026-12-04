@@ -4,7 +4,8 @@
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve, basename } from "node:path";
 import { pathToFileURL } from "node:url";
-import { formatNotices, noticesOf, scanImports, textOf, MANIFEST_PATH } from "../../kit/package/index.js";
+import { importedPackages, importedSpecifiers } from "../../kit/core/sources.js";
+import { formatNotices, noticesJson, noticesOf, textOf, visible, MANIFEST_PATH } from "../../kit/package/index.js";
 import { parseModule } from "../../kit/parse/module.js";
 import { readPackageFolder, PackageDirError } from "./dir.js";
 import { EXIT, fail, linesOf } from "./exit.js";
@@ -36,9 +37,8 @@ function beside(file) {
   const text = textOf(new Uint8Array(readFileSync(file)));
   if (text === null) throw new Unreadable(`${file} is not UTF-8 text`, "give a workbench file");
   try { parseModule(text); } catch (e) { throw new Unreadable(`${file} does not parse as a module (${/** @type {Error} */ (e).message})`, "give a workbench file that loads"); }
-  // re-exports too: a page given the package loads one the file only re-exports from
-  const named = [...new Set(scanImports(file, text, [], { bare: [] }).imports.map((i) => i.specifier).filter((s) => !s.startsWith("kit/")))];
-  const odd = named.filter((n) => n.startsWith(".") || n.includes("/"));
+  const named = importedPackages(text);
+  const odd = importedSpecifiers(text).filter((s) => !named.includes(s));
   if (odd.length) throw new Unreadable(`${file} imports ${odd.map((n) => `"${n}"`).join(", ")}, which names no package folder`, `a workbench file imports "kit/workbench" and its packages by folder name`);
   return named.map((label) => ({ label, dir: join(dirname(file), label) }));
 }
@@ -63,7 +63,7 @@ async function report(target, json) {
   for (const { label, dir } of packagesAt(target)) {
     try { packages.push({ label, files: readPackageFolder(dir) }); } catch (e) {
       if (!(e instanceof PackageDirError)) throw e;
-      unread.push(`${label}: ${e.message}\n  fix: put the package's folder, with its ${MANIFEST_PATH}, beside the workbench file as ${label}/`);
+      unread.push(`${visible(`${label}: ${e.message}`)}\n  fix: ${visible(`put the package's folder, with its ${MANIFEST_PATH}, beside the workbench file as ${label}/`)}`);
     }
   }
   const notices = await noticesOf(packages);
@@ -72,7 +72,7 @@ async function report(target, json) {
     console.error(`error: no report, as it would leave a package out\n${unread.join("\n")}`);
     return EXIT.target;
   }
-  process.stdout.write(json ? `${JSON.stringify(notices, null, 2)}\n` : formatNotices(notices));
+  process.stdout.write(json ? noticesJson(notices) : formatNotices(notices));
   return EXIT.ok;
 }
 
