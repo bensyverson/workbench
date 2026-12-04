@@ -39,6 +39,7 @@ const EXEMPT: &[(&str, &str)] = &[
     ("settle.lex-continuation", "parser"),
     ("settle.lex-arms", "parser"),
     ("settle.lex-misc", "parser"),
+    ("decide.too-big", "parser: E021 depth cap (leaf ov4De3)"),
     ("settle.parse-forms", "parser"),
     ("settle.parser-choices", "parser"),
     (

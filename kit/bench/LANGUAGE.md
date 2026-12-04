@@ -448,6 +448,7 @@ Rulings made when the spec was promoted (session 45), each on a gap the draft le
 - **[decide.inference-arguments]** *(Main thread, 2026-12-04, from the Rust checker.)* The float-literal rule in `[decide.inference]` covers call arguments as well: with no typed argument, a float literal among integer literals makes them all `f64`. So `min(1, 2.5)` is `f64`, and `sqrt(2)` picks the `f64` overload.
 - **[decide.try-needs-failure]** *(Main thread, 2026-12-04.)* `try` on a call that cannot fail is refused, with an edit that removes it. A `try` that can never pass anything up misleads the reader.
 - **[decide.count-is-a-property]** *(Main thread, 2026-12-04.)* `count` is a property only (`[settle.properties]`). Its `[list.fn.count]` row describes the property, and `<xs>.count()` is refused with an edit.
+- **[decide.too-big]** *(Ben, 2026-12-04.)* **An expression or nesting too big to check is refused, and the fix is to break it up,** as Swift does with an expression too complex to type-check. A file's tree is never more than 150 levels deep. Nesting counts toward that limit, and so does every link of a chain the parser builds as a loop: each operator in `a + b + c + …`, each `.name`, call or index in a postfix chain, each `??`, each `else if`. Past the limit the parser reports E021 at the expression with the tip "Break this into smaller pieces with `let`." So every later pass (checker, interpreter, lowering, the page core) may recurse over the tree without a stack overflow.
 
 ### Numbers and text
 
