@@ -38,7 +38,7 @@ Two library packages exist already; `use` them, and don't write them. Their expo
 - **package `csv`:** `pub type Row = [String]`; `pub fn parseCsv(text: String) -> [Row]` (the rows of a CSV text, the header row first); `pub fn count(rows: [Row]) -> int`.
 - **package `stats`:** `pub fn sum(xs: [f64]) -> f64` (0 when empty); `pub fn mean(xs: [f64]) -> f64?`, `pub fn min(xs: [f64]) -> f64?` and `pub fn max(xs: [f64]) -> f64?` (`none` when empty); `pub fn count(xs: [f64]) -> int`.
 
-Use `stats` for a group's sum, mean, min and max. Your module may well declare names these clash with (a row type of your own, say), and `min` and `max` clash with the core's.
+Use `stats` for a group's sum, mean, min and max. Your module may well declare names these clash with (a row type of your own, say), and `min` and `max` share their names with the core's.
 
 ## What runs
 
