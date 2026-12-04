@@ -71,6 +71,16 @@ Grotesk (a non-game: change the outline code and see the face), Lens Bench (a da
 
 > **Ruled (Ben, 2026-12-03, session 39):** agent edits to package files can wait. The in-page agent keeps writing the workbench file only.
 
+> **Fixed after stage 2 (2026-12-03, session 39; leaves `lQobIq`, `HCAKiu`, `mlVMDJ`, `Zi0KLB`, `TCd6Qs`, `JB2icv`)**, as [kit/core](../kit/core/README.md#package-files-package-filesjs) and [the page](../kit/page/host/README.md) record. Decisions:
+>
+> | Question | Decided | Passed over, and when to pick it |
+> |---|---|---|
+> | An element module that reaches the grammar, UI or runtime leaked registrations between versions | refused, K022; the Dialect may be imported, since it registers nothing | registering again whenever a version is put in force: if a real element needs its grammar |
+> | A second open defined custom elements again | one URL for each element module text per loader; a changed one is said, with the fix to load the page afresh | renaming tags per version: if elements must be edited live |
+> | Edits that only build together | several drafts applied as one step (`applyDrafts`), offered once two drafts exist | accepting a version while the Program stays unbuilt: ruled out, since the page would hold a state it cannot run or undo into |
+> | Another open dropped drafts silently, so the "try again" advice could not be followed | the editor sets drafts aside and gives each back wherever its file reads as it last did | advice to copy the draft first: a race the person cannot win |
+> | A manifest that is not JSON | lists the files a package could hold, read only | an editable manifest: when hand-mending a manifest in the page is wanted |
+
 ```yaml
 tasks:
   - title: Edit package files in the page, applied as a new run

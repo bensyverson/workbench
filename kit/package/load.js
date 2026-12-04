@@ -13,7 +13,7 @@ import { register } from "../define/registry.js";
 import { KIT_VERSION } from "../define/version.js";
 import { checkPackage } from "./check.js";
 import { diag } from "./codes.js";
-import { checkModules } from "./elements.js";
+import { checkModules, checkElementImports } from "./elements.js";
 import { contentKey } from "./hash.js";
 import { MANIFEST_PATH } from "./manifest.js";
 import { checkData } from "./data.js";
@@ -69,6 +69,7 @@ export async function loadPackage(files, { importModule, kitVersion = KIT_VERSIO
   const tool = /** @type {any} */ (found.tool);
   if (tool && tool.name !== manifest.name) diagnostics.push(diag("K008", `the tool in ${manifest.entry.tool} is named "${tool.name}", but the manifest names the package "${manifest.name}"`, `make defineTool's name and the manifest's "name" the same`, manifest.entry.tool));
   if (!diagnostics.length) diagnostics.push(...checkModules(manifest.modules ?? [], ui ?? tool ?? null, manifest.entry.ui ?? manifest.entry.tool));
+  if (!diagnostics.length) diagnostics.push(...checkElementImports(files, manifest, ui ?? null));
   const read = !diagnostics.length && dialect ? checkData(dialect, manifest, files) : { data: {}, diagnostics: [] };
   diagnostics.push(...read.diagnostics);
   if (diagnostics.length) return out;

@@ -36,7 +36,7 @@ export const TEXT_FROM = Object.freeze({ WRITE: "write", HISTORY: "history" });
 /** @typedef {typeof TEXT_FROM[keyof typeof TEXT_FROM]} TextFrom */
 /** Asked once a text is built, before it is put in force. @typedef {() => boolean} May */
 /** A commit to write back: a part's target and its value (the caller has already rounded it). @typedef {{ part: string, to: string, value: unknown }} Commit */
-/** What `revise`'s maker answers: what the step is to hold, what it holds now when nothing changes, or why not. @typedef {{ ok: true, held: any } | { ok: false, diagnostics: EditorDiagnostic[] }} Revision */
+/** What `revise`'s maker answers: what the step is to hold (what it holds now when that does not change), the text when it changes too and what to advise if the two do not build; or why not. @typedef {{ ok: true, held: any, text?: string, fix?: string } | { ok: false, diagnostics: EditorDiagnostic[] }} Revision */
 
 /**
  * @param {{ code: string, message: string, fix?: string }} d @returns {EditorDiagnostic}
@@ -173,19 +173,20 @@ export function createEditor(o) {
       return built.ok ? moved(prior) : built;
     }),
     /**
-     * The same text on another version of what the step holds, one step: `make` builds it from the one in force at
-     * its turn, and the text is built on it and put in force. Refused, nothing moves.
+     * Another version of what the step holds, with the same text or another, one step: `make` builds it from the one
+     * in force at its turn, and the text is built on it and put in force. Refused, nothing moves.
      * @param {string} what @param {(held: any) => Promise<Revision>} make @returns {Promise<Outcome>}
      */
     revise: (what, make) => inTurn(what, async (still) => {
       const made = await make(history.held);
       if (!made.ok) return made;
-      if (made.held === history.held) return same();
+      const text = made.text ?? history.text;
+      if (made.held === history.held && text === history.text) return same();
       const prior = history.step;
-      const built = await put(history.text, () => history.commit(history.text, made.held), still(), TEXT_FROM.WRITE, made.held);
+      const built = await put(text, () => history.commit(text, made.held), still(), TEXT_FROM.WRITE, made.held);
       if (built.ok) return moved(prior);
       if (built.stale || ofTheMoment(built)) return built;
-      return refused(`${what}: the Program does not build or cannot be run on the new version, so nothing is kept`, built, "correct the draft and Apply it again");
+      return refused(`${what}: the Program does not build or cannot be run on the new version, so nothing is kept`, built, made.fix ?? "correct the draft and Apply it again");
     }),
     /**
      * The previous text, built and put in force. `from`: the history step the caller means to undo (an Outcome's
@@ -271,7 +272,11 @@ export function createDraft(text) {
   };
   return {
     get value() { return value; },
+    /** The text the draft was typed on: the draft is the file's own while `value` is this. */
+    get base() { return shown; },
     get under() { return under; },
+    /** The file the draft was typed on is shown again, in another view of it: an Apply asked from the last is not waited for. */
+    resume() { sent.clear(); under = false; },
     /** The person typed. @param {string} v */
     type(v) { value = v; left.clear(); },
     follow,

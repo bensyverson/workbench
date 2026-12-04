@@ -7,6 +7,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
+import { compositions, exitCode } from "./compositions.js";
 
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -22,22 +23,10 @@ const { values } = parseArgs({
   },
 });
 
-/** One composition per folder of views: the gallery's entries (a package's later presets add no view), then the folders with a workbench file that the gallery does not list. */
-function compositions() {
-  /** @type {{ name: string, query: string }[]} */
-  const found = [];
-  const seen = new Set();
-  for (const e of JSON.parse(readFileSync(join(root, "examples/gallery/gallery.json"), "utf8"))) {
-    if (seen.has(e.path)) continue;
-    seen.add(e.path);
-    found.push({ name: e.name, query: e.preset ? `?packages=/${e.path}/&preset=${e.preset}` : `?workbench=/${e.path}/workbench.js` });
-  }
-  for (const folder of readdirSync(join(root, "examples/gallery"), { withFileTypes: true })) {
-    const path = `examples/gallery/${folder.name}`;
-    if (folder.isDirectory() && !seen.has(path) && !seen.has(`${path}/fm`) && existsSync(join(root, path, "workbench.js"))) found.push({ name: folder.name, query: `?workbench=/${path}/workbench.js` });
-  }
-  return values.only ? found.filter((c) => values.only?.split(",").includes(c.name)) : found;
-}
+const entries = JSON.parse(readFileSync(join(root, "examples/gallery/gallery.json"), "utf8"));
+const folders = readdirSync(join(root, "examples/gallery"), { withFileTypes: true }).filter((f) => f.isDirectory()).map((f) => f.name);
+const all = compositions(entries, folders, (path) => existsSync(join(root, path, "workbench.js")));
+const measured = values.only ? all.filter((c) => values.only?.split(",").includes(c.name)) : all;
 
 const READY = "js:!/starting|loading/.test(document.getElementById('status').textContent) && !document.querySelector('.view-slot > span.dim')";
 
@@ -57,7 +46,7 @@ async function measure(c, theme) {
   return { name: c.name, theme, checked: report.checked, views: views.length, host: report.failures.length - views.length, unmeasured: report.unmeasured.length, failures: report.failures };
 }
 
-const todo = values.theme.flatMap((theme) => compositions().map((c) => ({ c, theme })));
+const todo = values.theme.flatMap((theme) => measured.map((c) => ({ c, theme })));
 /** @type {Awaited<ReturnType<typeof measure>>[]} */
 const results = new Array(todo.length);
 let next = 0;
@@ -75,3 +64,4 @@ for (const theme of values.theme) {
   const mine = results.filter((r) => r.theme === theme && !("error" in r));
   console.log(`total ${theme}: ${mine.reduce((n, r) => n + /** @type {any} */ (r).views, 0)} in views, ${mine.reduce((n, r) => n + /** @type {any} */ (r).host, 0)} in host chrome, over ${mine.length} compositions`);
 }
+process.exitCode = exitCode(results);

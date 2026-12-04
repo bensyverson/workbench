@@ -3,6 +3,7 @@
 
 import { diag } from "./codes.js";
 import { textOf } from "./content.js";
+import { scanImports } from "./imports.js";
 import { MANIFEST_PATH, checkManifest } from "./manifest.js";
 import { resolveRelative } from "./paths.js";
 import { isTool } from "../define/tool.js";
@@ -29,6 +30,64 @@ export function elementModulePath(files, module) {
   const { manifest, diagnostics } = checkManifest(text);
   if (!manifest) return { path: null, diagnostics };
   return { path: uiModulePath(manifest.entry.ui ?? manifest.entry.tool ?? "ui.js", module), diagnostics: [] };
+}
+
+/**
+ * The package paths of a UI's custom elements' modules (those its views and tiles name), without repeats.
+ * @param {unknown} ui @param {string} uiPath  the manifest's `entry.ui`
+ * @returns {string[]}
+ */
+export function customElementModules(ui, uiPath) {
+  /** @type {Set<string>} */
+  const found = new Set();
+  /** @param {unknown} v */
+  const walk = (v) => {
+    if (typeof v !== "object" || v === null) return;
+    const o = /** @type {Record<string, unknown>} */ (v);
+    if (typeof o.element === "string" && typeof o.module === "string") { const path = uiModulePath(uiPath, o.module); if (path !== null) found.add(path); }
+    Object.values(o).forEach(walk);
+  };
+  const u = /** @type {Record<string, unknown> | null} */ (ui);
+  if (u) for (const k of ["tiles", "views"]) walk(u[k]);
+  return [...found];
+}
+
+/**
+ * K022: a custom element's module that reaches the package's Grammar, UI or runtime module. A page defines an element
+ * once, so a host keeps that module, and what it imports, from one version of a package to the next; a Grammar kept so
+ * would gather the UI and the runtime of every version, the latest in force whichever version is.
+ * @param {import("./package.js").PackageFiles} files  ones checkPackage passed
+ * @param {import("./package.js").Manifest} manifest @param {unknown} ui  the loaded UI, or null
+ * @returns {import("./package.js").PackageDiagnostic[]}
+ */
+export function checkElementImports(files, manifest, ui) {
+  const uiPath = manifest.entry.ui;
+  if (uiPath === undefined) return [];
+  const barred = new Set([manifest.entry.grammar, uiPath, manifest.entry.runtime]);
+  const paths = Object.keys(files);
+  /** @param {string} p */
+  const importsOf = (p) => scanImports(p, textOf(files[p]) ?? "", paths).imports;
+  /** @type {import("./package.js").PackageDiagnostic[]} */
+  const out = [];
+  for (const element of customElementModules(ui, uiPath).sort()) {
+    /** The shortest chain of imports to each module reached, with the line of the element's own import that starts it. */
+    const reached = [{ chain: [element], line: 1 }];
+    const seen = new Set([element]);
+    // the list grows as it is walked
+    for (const { chain, line } of reached) {
+      const at = chain[chain.length - 1];
+      if (barred.has(at)) {
+        out.push(diag("K022", `${chain.join(" imports ")}: a custom element's module may not reach the package's grammar, UI or runtime module, since a page keeps an element's module, and what it imports, while the package's other modules are made anew`, `take what the element draws from its snapshot (the part's state, or a read the view declares), and move what ${element} and ${at} both need into a module of its own that imports neither`, element, line));
+        break;
+      }
+      for (const i of importsOf(at)) {
+        if (i.resolved === null || !paths.includes(i.resolved) || seen.has(i.resolved)) continue;
+        seen.add(i.resolved);
+        reached.push({ chain: [...chain, i.resolved], line: chain.length === 1 ? i.line : line });
+      }
+    }
+  }
+  return out;
 }
 
 /**

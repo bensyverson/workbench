@@ -54,6 +54,15 @@ test("the page's own color names are the light ones on that paper, so its rules 
   }
 });
 
+test("a panel's color names are declared again on a render view, with their light values, so one that uses them reads on its paper", () => {
+  // a name set on :root as var(--ink) is resolved there, dark in the dark theme, and inherited so: the view declares it anew
+  const light = Object.fromEntries(CSS.replace(/@media[\s\S]*?\n/g, "\n").split("}").flatMap((r) => [...r.matchAll(/(--panel-[\w-]+):\s*([^;}]+)/g)].map(([, k, v]) => [k, v.trim()])));
+  assert.equal(Object.keys(light).length, 9, "the test reads a panel's nine color names");
+  const view = of(CSS.replace(/@media[\s\S]*?\n/g, "\n"), "wb-view");
+  for (const [name, value] of Object.entries(light)) assert.equal(view[name], value, name);
+  for (const [, block] of CSS.matchAll(/@media \(prefers-color-scheme: dark\) \{(.*)\}\n/g)) assert.doesNotMatch(block, /wb-view/, "no dark value is the view's");
+});
+
 test("a stack with a render view is one sheet of paper, and no layer's own paper hides the layers under it", () => {
   const stack = of(CSS, ".view-stack:has(wb-view)");
   assert.deepEqual([stack.background, stack.color, stack["color-scheme"]], [LIGHT["--bg"], LIGHT["--ink"], "light"]);

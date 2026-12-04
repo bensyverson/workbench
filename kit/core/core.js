@@ -6,22 +6,19 @@
 // (`act`) are here too: a tool is outside workbench time, so nothing of it is logged.
 
 import { createDiagnostics, listedDiagnostic, runDiagnostics, testDiagnostics } from "./diagnostics.js";
-import { createEditor, rebuildWith, BLAMES, STALE_CAUSE, TEXT_FROM } from "./editor.js";
-import { loadWorkbench, loadPreset, loadPackagesOnly, reloadText, runLoadedTests, runnable } from "./load.js";
-import { textFileOf } from "./text-file.js";
+import { STALE_CAUSE, TEXT_FROM } from "./editor.js";
+import { loadWorkbench, loadPreset, loadPackagesOnly, runnable } from "./load.js";
 import { createListeners } from "./listeners.js";
 import { createToolActs } from "./tool-acts.js";
-import { packageFiles, readPackageFile, editPackage, lockOf, changedFiles, packageBundle } from "./package-files.js";
+import { packageFiles, readPackageFile, editPackages, lockOf, packageBundle } from "./package-files.js";
+import { createTexts } from "./core-texts.js";
+import { noTests, runInto } from "./core-tests.js";
 
 /** @import { ListedDiagnostic, CoreStatus, CoreChange, CoreRun, RunOptions, Selection } from "./types.js" */
 /** @import { Loaded, LoadEnv } from "./load.js" */
-/** @import { Commit, Outcome, TextFrom, EditorDiagnostic } from "./editor.js" */
-/** @import { PackageSet } from "./package-files.js" */
+/** @import { createEditor, Commit, Outcome, TextFrom, EditorDiagnostic } from "./editor.js" */
+/** @import { PackageDraft } from "./package-files.js" */
 /** A run a failed test opens: its log and seed, and the instant to pause at. @typedef {{ inputs: any[], seed: number, at: number }} OpenedTest */
-/** The package tests' last run. @typedef {{ running: boolean, progress: number, abort: AbortController | null, packages: Awaited<ReturnType<typeof runLoadedTests>> }} Tests */
-
-/** @returns {Tests} */
-const noTests = () => ({ running: false, progress: 0, abort: null, packages: [] });
 /** @param {unknown} e */
 const thrown = (e) => (e instanceof Error ? e.stack ?? e.message : String(e));
 /** Whether two keys differ, part by part, by identity. @param {unknown[]} a @param {unknown[]} b */
@@ -37,16 +34,7 @@ const differ = (a, b) => a.some((x, i) => x !== b[i]);
  */
 export function createCore(o) {
   const { env } = o;
-  /**
-   * A workbench opened: everything that lives until another is. What an earlier one is still doing finds that it is
-   * not `workbench` and reaches nothing. What is in force is held once: the text and its steps by `editor`, whose
-   * history moves only as a text is put in force, with `loaded` (that text's load) and `run` assigned at that same
-   * point. `installs` counts the texts put in force in place, and those the run's timeline moved to.
-   * The run's timeline holds the text (a text put in force in place is an entry of its log), so each text it can be
-   * scrubbed to is a moment: `at` names the one shown, by the load the run was handed, and `moments` keeps, for each
-   * one left, the load and the history to show again. A new run is a new timeline.
-   * @typedef {{ loaded: Loaded, editor: ReturnType<typeof createEditor> | null, installs: number, tests: Tests, run: S | null, frame: any, at: Loaded, moments: Map<Loaded, { loaded: Loaded, history: ReturnType<ReturnType<typeof createEditor>["snapshot"]> }> }} Workbench
-   */
+  /** @typedef {import("./core-texts.js").Workbench<S>} Workbench */
   /** @type {Workbench | null} */
   let workbench = null;
   /** What has been given to open, kept over uploads. @type {{ packages: Record<string, Record<string, string | Uint8Array>>, glue: { path: string, text: string } | null }} */
@@ -217,15 +205,13 @@ export function createCore(o) {
       },
       onProblem: (message) => { if (live()) problem(message); },
       onStage: (ds) => { if (live()) listed("stage", ds); },
-      onText: (at) => { if (live()) follow(w, at); },
+      onText: (at) => { if (live()) texts.follow(w, at); },
       ...(test ? { run: { inputs: test.inputs, seed: test.seed } } : {}),
     });
     return session;
   }
 
   // ---- the text ----
-  /** The packages' versions a load was made of. @param {Loaded} loaded @returns {PackageSet} */
-  const versionsOf = ({ packages, given, packageDiagnostics }) => ({ packages, given, packageDiagnostics });
   /**
    * Other versions of the packages are now in force: the page opens presets and workbenches on them too, until a
    * package is given again, and the tests run before are not of them.
@@ -236,76 +222,8 @@ export function createCore(o) {
     w.tests.abort?.abort();
     w.tests = noTests();
   }
-  /** Keeps what is shown under the moment it is of, before another takes its place. @param {Workbench} w */
-  function leave(w) {
-    if (w.editor) w.moments.set(w.at, { loaded: w.loaded, history: w.editor.snapshot() });
-  }
-  /**
-   * The run's timeline moved to another text (a scrub, or a Resume that played an edit again): the text, its history
-   * and its load are that moment's, as the run's records already are.
-   * @param {Workbench} w @param {Loaded} at  the load the run was handed for that text
-   */
-  function follow(w, at) {
-    if (!w.editor || at === w.at) return;
-    const moment = w.moments.get(at);
-    if (!moment) { problem("the run moved to a text the page does not hold, so the text shown is not the run's"); return; }
-    leave(w);
-    w.at = at;
-    w.loaded = moment.loaded;
-    w.editor.restore(moment.history);
-    w.installs += 1;
-    changed();
-  }
-
-  /**
-   * What a text built again lists: what loading the packages found, which comes from no text, then all that the new
-   * text's build, composition and render check found. Nothing of the earlier text's stands.
-   * @param {Loaded} next
-   */
-  const diagnosticsOf = (next) => [...next.packageDiagnostics, ...next.diagnostics];
-  /** @param {Workbench} w @returns {ReturnType<typeof createEditor> | null} */
-  function editorOf(w) {
-    const loaded = w.loaded;
-    if (!loaded.program || !loaded.source) return null;
-    return createEditor({
-      text: loaded.source,
-      held: versionsOf(loaded),
-      // a package's modules are those of the version in force
-      textFile: textFileOf({ get packages() { return w.loaded.packages; }, program: loaded.program, sourceName: loaded.sourceName, textUrls: loaded.textUrls }),
-      recordOf: (part) => w.run?.recordOf(part) ?? {},
-      inForce: () => w.run?.textInForce() ?? true,
-      rebuild: rebuildWith({
-        reload: (text, held) => reloadText({ ...w.loaded, ...held }, text, env),
-        restarts: (next) => (next.given === w.loaded.given ? null : `package ${changedFiles(w.loaded.given, next.given).join(", ")} changed, and new package code takes a new run`),
-        current: () => (workbench === w ? { session: w.run } : null),
-        // the run cannot take the text, so it runs as a new run; the text and its history stay
-        remount: (next, why, commit, from) => {
-          const ran = !!w.run;
-          const was = w.loaded.given;
-          const versions = next.given !== was;
-          // the open in flight has taken the versions it was asked with, so these would be in force here and not in it
-          if (versions && loading) return [{ code: "H012", severity: /** @type {const} */ ("error"), message: "another workbench is being opened, so the packages stay as they are and nothing of the change is kept", fix: "try again once the open finishes", blames: BLAMES.MOMENT }];
-          const taken = () => { commit(); if (versions) adopt(w, was, next.given); };
-          const refused = mount(w, { ...next, diagnostics: diagnosticsOf(next) }, { commit: taken, from, starts: "starting the new run" });
-          // a text that cannot run starts none: its own diagnostics say why
-          if (!refused.length && (ran || runnable(next))) {
-            const on = versions ? "that version" : "the edited text";
-            const runs = runnable(next) ? `the page started a new run on ${on}` : `the page runs nothing of ${on}`;
-            const restarted = ran ? ", so the timeline restarted: the moments before this edit cannot be scrubbed back to" : "";
-            listed("editor", [{ code: "LOAD", severity: "warning", message: `${why}: ${runs}${restarted}` }]);
-          }
-          return refused;
-        },
-        // the load of the text in force, so the list's lines and records are the new text's
-        installed: (next) => {
-          leave(w);
-          w.at = next;
-          w.loaded = { ...next, diagnostics: diagnosticsOf(next) };
-          w.installs += 1;
-        },
-      }),
-    });
-  }
+  /** @type {ReturnType<typeof createTexts<S>>} */
+  const texts = createTexts({ env, current: () => workbench, loading: () => loading, mount, adopt, listed: (source, ds) => listed(source, ds), problem: (message) => problem(message), changed: () => changed() });
 
   /**
    * One write of the text: its refusal is listed, and what it leaves is told once it is done.
@@ -332,19 +250,22 @@ export function createCore(o) {
   /** A release's value written back into the text. @param {Commit} commit */
   const write = (commit) => edit((editor) => editor.write(commit), commit.part);
   /**
-   * The person's text of one package file, as a new version of the package (package-files.js's `editPackage`), put in
-   * force under the Program's text as a new run: one undo step.
-   * @param {string} label @param {string} path @param {string} draft
+   * The person's drafts of package files, and of the Program's text if given, put in force together: each package that
+   * has a draft loaded as a new version (package-files.js's `editPackages`), the Program built on them all, a new run
+   * when a package changed. One undo step; refused, nothing is taken.
+   * @param {{ program?: string, files?: readonly PackageDraft[] }} drafts
    */
-  async function applyFile(label, path, draft) {
+  async function applyDrafts({ program, files = [] }) {
     const w = workbench;
+    const names = [...(program === undefined ? [] : [w?.loaded.sourceName ?? "the Program"]), ...files.map((f) => `${f.label}/${f.path}`)];
+    const what = names.length === 1 ? `the edit of ${names[0]}` : `the edit of ${names.join(", ")} in one step`;
     /** @type {EditorDiagnostic[]} */
     let warnings = [];
-    const done = await edit((editor) => editor.revise(`the edit of ${label}/${path}`, async (held) => {
-      const made = await editPackage(held, label, path, draft, env);
+    const done = await edit((editor) => editor.revise(what, async (held) => {
+      const made = await editPackages(held, files, env);
       if (!made.ok) return made;
       warnings = made.warnings;
-      return { ok: true, held: made.set ?? held };
+      return { ok: true, held: made.set ?? held, text: program, fix: made.fix };
     }));
     if (done.ok && done.changed && workbench === w) listed("editor", warnings);
     return done;
@@ -372,7 +293,7 @@ export function createCore(o) {
       if (mine !== asked) return;
       /** @type {Workbench} */
       const made = { loaded, editor: null, installs: 0, tests: (test && now()?.tests) || noTests(), run: null, frame: null, at: loaded, moments: new Map() };
-      made.editor = editorOf(made);
+      made.editor = texts.editorOf(made);
       w = made;
     } catch (e) {
       if (mine !== asked) return;
@@ -405,19 +326,7 @@ export function createCore(o) {
     const w = workbench;
     if (!w) return;
     const tests = w.tests;
-    tests.abort?.abort();
-    const abort = new AbortController();
-    Object.assign(tests, { running: true, progress: 0, abort, packages: [] });
-    // an abandoned run says nothing: another run's, or another workbench's, owns the row
-    const mine = () => workbench?.tests === tests && tests.abort === abort;
-    const said = () => { if (mine()) { changed(); progress?.(); } };
-    said();
-    try {
-      const packages = await runLoadedTests(w.loaded, env, { signal: abort.signal, onProgress: (f) => { if (mine()) { tests.progress = f; progress?.(); } } });
-      if (mine()) Object.assign(tests, { progress: 1, packages });
-    } finally {
-      if (mine()) { Object.assign(tests, { running: false, abort: null }); changed(); progress?.(); }
-    }
+    await runInto(tests, w.loaded, env, { still: () => workbench?.tests === tests, said: () => { changed(); progress?.(); }, progressed: () => progress?.() });
   }
 
   return {
@@ -452,7 +361,9 @@ export function createCore(o) {
     },
     /** A package as a bundle file, in the version in force, or null for a label that is not loaded. @param {string} label */
     packageBundle: (label) => (workbench ? packageBundle(workbench.loaded, label) : null),
-    applyFile,
+    /** One package file's whole new text: `applyDrafts` of it alone. @param {string} label @param {string} path @param {string} draft */
+    applyFile: (label, path, draft) => applyDrafts({ files: [{ label, path, draft }] }),
+    applyDrafts,
     /** The line a tool asked to have shown, or null. */
     get selection() { return selection; },
     /**

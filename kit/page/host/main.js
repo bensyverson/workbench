@@ -66,7 +66,7 @@ export function start({ importModule, search = location.search, claude }) {
   // wherever the dock puts it, so what is looked up by id below does not depend on the arrangement
   const dock = createHostDock({ $, name: () => core.loaded?.composed?.name ?? null });
   const actions = createActionPanel({ box: $("actions-box"), list: $("actions"), core, importModule, claude, partBox: (part) => document.querySelector(`[data-actions="${part}"]`) });
-  const editorPanel = createEditorPanel({ box: () => $("code"), core, save: fileSaver(claude) });
+  const editorPanel = createEditorPanel({ box: () => $("code"), core, save: fileSaver(claude), heading: (name) => { $("code-name").textContent = name; } });
   const diagnostics = () => { drawDiagnostics($, core.diagnostics()); dock.refresh(); };
   /** An input the run refused (a param edit outside its declaration: N008), listed with the others; the editors go back to the run's values. @param {Array<{ code: string, message: string }>} ds */
   const refused = (ds) => { if (!ds.length) return; core.refused(ds); if (core.run) refreshParams(core.run); };
@@ -101,7 +101,6 @@ export function start({ importModule, search = location.search, claude }) {
     tools = null;
     Object.assign(drawn, { opened: core.opened, run: core.run, status });
     if (another) {
-      $("code-name").textContent = loaded.sourceName || "no workbench file";
       dock.refresh();
       editorPanel.build();
       rows.draw(loaded);

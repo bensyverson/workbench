@@ -8,7 +8,7 @@ import { listedDiagnostic } from "./diagnostics.js";
 import { KIT_VERSION, run, withScope, moduleScope, fileSiteOf } from "../define/index.js";
 import { composedOf, isWorkbench, isPagePart, formatDiagnostic } from "../workbench/index.js";
 import { examplePreset, runTests } from "../page/index.js";
-import { loadPackage, rewriteSpecifiers, checkManifest, textOf, elementModulePath, uiModulePath, MANIFEST_PATH } from "../package/index.js";
+import { loadPackage, rewriteSpecifiers, checkManifest, textOf, elementModulePath, customElementModules, MANIFEST_PATH } from "../package/index.js";
 import { isDotPath } from "../package/paths.js";
 import { listedAt } from "./text-file.js";
 import { rewriteWorkbenchFile, WORKBENCH_SPECIFIER } from "./workbench-file.js";
@@ -31,7 +31,7 @@ import { rewriteWorkbenchFile, WORKBENCH_SPECIFIER } from "./workbench-file.js";
 /**
  * A loaded package as the host keeps it. `urls`: each module's, by path. `modules`: the URL of each custom element's
  * module, and of what it imports, in this version and those it was edited from, by path and the module text it was
- * made of.
+ * made of: what tells an edit that gives an element a module no earlier version had.
  * @typedef {{ label: string, name: string, files: Record<string, string | Uint8Array>, urls: Map<string, string>, modules: Map<string, string>, loaded: any }} HostPackage
  */
 
@@ -39,22 +39,31 @@ import { rewriteWorkbenchFile, WORKBENCH_SPECIFIER } from "./workbench-file.js";
 const loadError = (source, message, fix) => listedDiagnostic(source, { code: "LOAD", severity: "error", message, ...(fix ? { fix } : {}) });
 
 /**
+ * What each page's loader (its env) has made of custom elements' modules and of what they import, by path and module
+ * text. A page defines an element once, so such a module is the same one for every load that gives it the same text.
+ * @type {WeakMap<LoadEnv, Map<string, string>>}
+ */
+const ELEMENT_URLS = new WeakMap();
+
+/**
  * Loads one package: its modules become URLs (examples with their module scope's epilogue), then kit/package's
  * `loadPackage` checks and imports it. Every module gets a new URL, so no state it holds outlives the files it was
- * made from, but one of `made` (an earlier version's `modules`) whose text, imports included, has not changed: a page
- * defines a custom element once, and a module an edit does not reach must not define it again.
+ * made from, but a custom element's module, or one it imports, that this env has made of the same text, imports
+ * included: another load must not define the element again.
  * @param {string} label  where it came from (a folder name), for messages
  * @param {Record<string, string | Uint8Array>} given
  * @param {LoadEnv} env
- * @param {HostPackage["modules"]} [made]
+ * @param {HostPackage["modules"]} [earlier]  the `modules` of the version this one is edited from
  * @returns {Promise<{ pkg: HostPackage | null, diagnostics: ListedDiagnostic[] }>}
  */
-export async function loadOnePackage(label, given, env, made) {
+export async function loadOnePackage(label, given, env, earlier) {
+  const page = ELEMENT_URLS.get(env) ?? new Map();
+  ELEMENT_URLS.set(env, page);
   const source = `package ${label}`;
   const files = Object.fromEntries(Object.entries(given).filter(([p]) => !isDotPath(p)));
   /** @type {Map<string, string>} */
   const urls = new Map();
-  /** @type {Map<string, string>} each module's key in `made` */
+  /** @type {Map<string, string>} each module's path and text, as `page` keys it */
   const keys = new Map();
   /** @type {Map<string, string[]>} */
   const imports = new Map();
@@ -68,7 +77,7 @@ export async function loadOnePackage(label, given, env, made) {
     for (const m of rewritten.modules) {
       const text = examples.has(m.path) ? withScope(m.text) : m.text;
       const key = `${m.path}\0${text}`;
-      urls.set(m.path, made?.get(key) ?? env.makeUrl(text));
+      urls.set(m.path, page.get(key) ?? env.makeUrl(text));
       keys.set(m.path, key);
       imports.set(m.path, asked);
       asked = [];
@@ -83,11 +92,14 @@ export async function loadOnePackage(label, given, env, made) {
     },
   });
   if (loaded.diagnostics.length) return { pkg: null, diagnostics: loaded.diagnostics.map((d) => listedDiagnostic(source, d)) };
-  const modules = new Map(made);
+  const modules = new Map(earlier);
   const kept = new Set(elementModules(files, loaded.ui));
   // a set's iteration reaches what is added during it
   for (const path of kept) for (const p of imports.get(path) ?? []) kept.add(p);
-  for (const path of kept) { const key = keys.get(path); if (key !== undefined) modules.set(key, /** @type {string} */ (urls.get(path))); }
+  for (const path of kept) {
+    const key = keys.get(path), url = /** @type {string} */ (urls.get(path));
+    if (key !== undefined) { modules.set(key, url); page.set(key, url); }
+  }
   return { pkg: { label, name: /** @type {string} */ (loaded.name), files, urls, modules, loaded }, diagnostics: [] };
 }
 
@@ -98,19 +110,7 @@ export async function loadOnePackage(label, given, env, made) {
  */
 export function elementModules(files, ui) {
   const entry = checkManifest(textOf(files[MANIFEST_PATH] ?? "") ?? "").manifest?.entry.ui;
-  if (entry === undefined) return [];
-  /** @type {Set<string>} */
-  const found = new Set();
-  /** @param {unknown} v */
-  const walk = (v) => {
-    if (typeof v !== "object" || v === null) return;
-    const o = /** @type {Record<string, unknown>} */ (v);
-    if (typeof o.element === "string" && typeof o.module === "string") { const path = uiModulePath(entry, o.module); if (path !== null) found.add(path); }
-    Object.values(o).forEach(walk);
-  };
-  walk(ui?.views);
-  walk(ui?.tiles);
-  return [...found];
+  return entry === undefined ? [] : customElementModules(ui, entry);
 }
 
 /**

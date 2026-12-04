@@ -110,6 +110,23 @@ test("only listed files are read; a manifest that is not JSON lists the files gi
   assert.equal(readPackageFile(loaded, "nowhere", "a.js").state, FILE_STATE.MISSING);
 });
 
+test("a manifest that is not JSON: the manifest and every file a package could hold can be opened, nothing else, all read only with what to do", async () => {
+  const core = desk();
+  core.add({ packages: { bad: { "wb-package.json": bytes("{ nope"), "b.js": bytes("3"), "lib/c.js": bytes("4"), "a//d.js": bytes("5"), "../e.js": bytes("6"), "f?.js": bytes("7") } }, glue: { path: "workbench.js", text: "export default () => 0;\n" } });
+  await core.open();
+  const [bad] = core.packageFiles();
+  assert.deepEqual(bad.files.map((f) => f.path), ["b.js", "lib/c.js", "wb-package.json"]);
+  assert.equal(core.readPackageFile("bad", "wb-package.json").text, "{ nope");
+  assert.match(core.readPackageFile("bad", "b.js").locked, /download the package.*manifest.*upload it again/);
+  assert.equal(core.readPackageFile("bad", "../e.js").state, FILE_STATE.MISSING);
+});
+
+test("a module the manifest lists in files alone is listed as a library, which it is; any other such file as other", async () => {
+  const loaded = await loadPackagesOnly({ p: planted({ "a.js": bytes("1"), "data.csv": bytes("2") }, ["a.js", "data.csv"]) }, env);
+  const role = Object.fromEntries(packageFiles(loaded)[0].files.map((f) => [f.path, f.role]));
+  assert.deepEqual([role["a.js"], role["data.csv"]], [FILE_ROLE.LIBRARY, FILE_ROLE.OTHER]);
+});
+
 test("a Core with nothing opened lists nothing", () => {
   assert.deepEqual(desk().packageFiles(), []);
   assert.equal(desk().readPackageFile("p", "a.js").state, FILE_STATE.MISSING);

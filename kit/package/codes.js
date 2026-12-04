@@ -23,6 +23,7 @@ export const PACKAGE_CODES = Object.freeze({
   K018: "A data file that does not decode as its kind: a text, csv or json file that is not UTF-8, a json file that does not parse",
   K020: "A manifest test (checkTests) that names what the Dialect lacks or has of another kind: an in that is not an Event input, an events that is not an Event output, an output that is not a value output, a state path whose fields the state lacks",
   K021: "A manifest test's input record that does not fit its input's seam: a field missing that has no default, an unknown field, a value of the wrong type, a point not of its frame's dimensions",
+  K022: "A custom element's module that imports, itself or through what it imports, the package's grammar, UI or runtime module",
 });
 
 /**

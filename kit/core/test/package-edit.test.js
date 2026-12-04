@@ -118,7 +118,7 @@ test("a version the text does not build against is refused, and nothing moves", 
   assert.equal(done.ok, false);
   same(kept(d), was);
   assert.ok(d.listed("editor").some((x) => /rover\.grammar\.js.*does not build.*field/s.test(x.message)), d.listed("editor").map((x) => x.text).join("\n"));
-  assert.ok(d.listed("editor").some((x) => x.fix === "correct the draft and Apply it again"), "a refusal that is the draft's keeps its advice");
+  assert.ok(d.listed("editor").some((x) => /^correct the draft and Apply it again; .*Apply all/.test(x.fix)), "a refusal that is the draft's keeps its advice");
 });
 
 test("a version whose part cannot start, or whose run cannot be made, is refused and nothing moves", async () => {
@@ -432,6 +432,66 @@ test("custom elements: a module the edit does not reach keeps its URL, and an ed
   assert.equal(d.listed("editor").filter((x) => x.code === "H015").length, 1);
 });
 
+test("custom elements: an edit that makes an element's module reach the grammar is refused, and later UI edits and Undo leave each version's own UI in force", async () => {
+  const d = await desk(views(), { env: blobEnv() });
+  const was = kept(d);
+  const done = await d.core.applyFile("dots", "dots-table.js", `import "./dots.grammar.js";\n${textAt(d, "dots", "dots-table.js")}`);
+  assert.equal(done.ok, false);
+  same(kept(d), was);
+  assert.ok(d.listed("editor").some((x) => /K022/.test(x.text) && /dots-table\.js imports dots\.grammar\.js/.test(x.message)), d.listed("editor").map((x) => x.text).join("\n"));
+  const ui = textAt(d, "dots", "dots.ui.js");
+  const renamed = swap(swap(ui, "    table: {", "    grid: {"), '"field", "table"', '"field", "grid"');
+  assert.equal((await d.core.applyFile("dots", "dots.ui.js", renamed)).ok, false, "the workbench file places the view by its old name");
+  assert.equal((await d.core.apply(`${d.core.text}// a note\n`)).ok, true, JSON.stringify(d.listed("editor")));
+  const labels = () => JSON.stringify(d.core.loaded.composed.layout).match(/"label":"[^"]*"/g).join(" ");
+  const first = labels();
+  assert.equal((await d.core.applyFile("dots", "dots.ui.js", swap(ui, 'label: "Table"', 'label: "Rows"'))).ok, true);
+  assert.notEqual(labels(), first);
+  assert.equal((await d.core.undo()).ok, true);
+  assert.equal((await d.core.apply(`${d.core.text}// another\n`)).ok, true);
+  assert.equal(labels(), first);
+});
+
+const urlsOf = (d, name) => d.core.loaded.packages.find((x) => x.name === name).urls;
+/** Whether two loads gave a module one URL: a bare equal would print both modules. */
+const kin = (a, b, path) => a.get(path) === b.get(path);
+
+test("custom elements: another open on the same page gives an unchanged element's module its URL again, a preset's too, and every other module a new one", async () => {
+  const d = await desk(views(), { env: blobEnv() });
+  const first = urlsOf(d, "dots"), badge = urlsOf(d, "badge");
+  for (const reopen of [() => d.core.open(), () => d.core.openPreset("dots", "examples/two.js")]) {
+    await reopen();
+    assert.equal(d.core.status, "running", d.core.diagnostics().map((x) => x.text).join("\n"));
+    for (const path of ["dots-field.js", "dots-table.js"]) assert.ok(kin(urlsOf(d, "dots"), first, path), path);
+    for (const path of ["dots.grammar.js", "dots.ui.js", "dots.runtime.js"]) assert.ok(!kin(urlsOf(d, "dots"), first, path), path);
+  }
+  await d.core.open();
+  assert.ok(kin(urlsOf(d, "badge"), badge, "badge-label.js"));
+});
+
+test("custom elements: a package given again with a changed element module gets a new URL for that one alone, and the earlier files their earlier URL", async () => {
+  const given = views();
+  const env = blobEnv();
+  const d = await desk(given, { env });
+  const first = urlsOf(d, "dots");
+  const { dots } = given.packages;
+  const table = `${textOf(dots["dots-table.js"])}\n// another\n`;
+  const m = JSON.parse(textOf(dots[MANIFEST_PATH]));
+  m.files["dots-table.js"] = await hashText(table);
+  d.core.add({ packages: { dots: { ...dots, "dots-table.js": table, [MANIFEST_PATH]: JSON.stringify(m) } } });
+  await d.core.open();
+  const second = urlsOf(d, "dots");
+  assert.ok(!kin(second, first, "dots-table.js"));
+  assert.ok(kin(second, first, "dots-field.js"));
+  d.core.add({ packages: { dots } });
+  await d.core.open();
+  assert.ok(kin(urlsOf(d, "dots"), first, "dots-table.js"));
+  // another page's loader has defined nothing
+  const another = blobEnv();
+  const other = await desk(views(), { env: { ...another, makeUrl: (text) => another.makeUrl(`${text}\n//another page`) } });
+  assert.ok(!kin(urlsOf(other, "dots"), first, "dots-table.js"));
+});
+
 test("an action still running when a package changes writes nothing", async () => {
   const d = await lensbench();
   let edit;
@@ -473,8 +533,9 @@ for (const [what, ask] of [["Apply", (d, draft) => d.core.applyFile("rover", "ro
     assert.ok(d.listed("editor").some((x) => x.code === "H012" && /another workbench is being opened/.test(x.message)), d.listed("editor").map((x) => x.text).join("\n"));
     // nothing is wrong with the draft: the advice is to wait, and no text is blamed
     const said = d.listed("editor").find((x) => /another workbench is being opened/.test(x.message));
-    assert.equal(said.fix, "try again once the open finishes");
-    assert.doesNotMatch(said.text, /does not build|cannot be put in force|the draft|edit the text/);
+    // the advice is one a person can follow after an open that succeeds, which starts a new history, or one that fails
+    assert.match(said.fix, what === "Apply" ? /^once the open finishes, Apply again: the editor keeps the draft/ : /^if the open fails, try again.*new history/);
+    assert.doesNotMatch(said.text, /does not build|cannot be put in force|edit the text/);
     await d.core.open();
     assert.equal(textAt(d, "rover", "rover.runtime.js"), stood, "nor does a later open take it up");
     assert.equal((await d.core.applyFile("rover", "rover.runtime.js", `${stood}// after\n`)).ok, true, "once it is open, an Apply goes through");

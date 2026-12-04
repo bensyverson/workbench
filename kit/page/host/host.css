@@ -6,8 +6,9 @@
 }
 @media (prefers-color-scheme: dark) { :root { --bg: #1a1a1a; --fill: #222; --ink: #f2f2f2; --ink-2: #9a9a9a; --accent: #ff3b4a; --hair: #3d3d3d; --code-bg: #1d1d1d; color-scheme: dark; } }
 /* a panel's color names (kit/panel's COLORS): the page's own where it has one. A panel's accent is not the page's,
-   which is its red for errors. */
-:root { --panel-paper: var(--bg); --panel-ink: var(--ink); --panel-dim: var(--ink-2); --panel-hair: var(--hair); --panel-shade: var(--fill); --panel-accent: #005cc5; --panel-good: #187a30; --panel-warn: #a86400; --panel-bad: var(--accent); }
+   which is its red for errors. Declared on a render view too, which is on light paper in both themes: a name set on
+   :root alone is resolved there, and reaches the view dark in the dark theme. */
+:root, wb-view { --panel-paper: var(--bg); --panel-ink: var(--ink); --panel-dim: var(--ink-2); --panel-hair: var(--hair); --panel-shade: var(--fill); --panel-accent: #005cc5; --panel-good: #187a30; --panel-warn: #a86400; --panel-bad: var(--accent); }
 @media (prefers-color-scheme: dark) { :root { --panel-accent: #5aa7ff; --panel-good: #4cc46a; --panel-warn: #e0a030; } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 400 12px/1.45 var(--mono); }
@@ -55,7 +56,6 @@ pre { margin: 0; white-space: pre-wrap; }
 .comp { margin: 4px 0; }
 .comp .k, .param .k, .trace .k { color: var(--ink-2); }
 .stat, .check { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--hair); }
-.row { display: flex; gap: 12px; flex-wrap: wrap; }
 table { border-collapse: collapse; width: 100%; font-size: 11px; }
 th, td { text-align: left; border-bottom: 1px solid var(--hair); padding: 1px 6px 1px 0; }
 .chart { display: block; color: var(--ink); border: 1px solid var(--hair); max-width: 100%; }
@@ -184,7 +184,6 @@ wb-view, .view-stack:has(wb-view) { --bg: #fff; --fill: #f6f6f6; --ink: #1a1a1a;
    it names: the editor's text, the Ask log). */
 #app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 .dock { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
-/* a split in a row is classed `row`, as the utility row above is: one that wrapped would be as tall as its content */
 .dock-split { flex: 1; min-width: 0; min-height: 0; display: flex; flex-wrap: nowrap; }
 .dock-split.row { flex-direction: row; }
 .dock-split.col { flex-direction: column; }

@@ -1,5 +1,5 @@
-// Issue Fh4vro: a long text in a dock tile grew the whole page. The sheet's utility class `.row` wraps, and a split in a
-// row is classed `row` too; a wrapping flex line is as tall as its content, so its cells grew past the split instead of
+// Issue Fh4vro: a long text in a dock tile grew the whole page. A utility class `.row` of the sheet wrapped, and a split in a
+// row is classed `row`; a wrapping flex line is as tall as its content, so its cells grew past the split instead of
 // scrolling inside it. A browser lays this out; here the cascade of `flex-wrap` is read from the sheet.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -26,8 +26,12 @@ test("a split of a workbench's layout in a row does not wrap, so a cell scrolls 
   assert.equal(wrapOf(["view-split", "row"]), "nowrap");
 });
 
-test("the rows that are meant to wrap still do: the utility row, the header bar and a tab bar", () => {
-  for (const name of ["row", "bar", "view-tabbar", "controls"]) assert.equal(wrapOf([name]), "wrap", name);
+test("the rows that are meant to wrap still do: the header bar, a tab bar and the controls", () => {
+  for (const name of ["bar", "view-tabbar", "controls"]) assert.equal(wrapOf([name]), "wrap", name);
+});
+
+test("no rule styles every element classed `row`: a split in a row, and a package's own element, take nothing from the sheet by that name", () => {
+  assert.doesNotMatch(CSS, /(^|[{},])\s*\.row\s*[,{]/);
 });
 
 /** The declarations of the rules with exactly this selector. @param {string} selector */

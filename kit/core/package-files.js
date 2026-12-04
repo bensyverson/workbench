@@ -1,12 +1,12 @@
 // The source files of what is loaded: each package's manifest and the files it lists, read from what the load was
 // given, so a package that did not load can be read too. A text file can be edited: the edit is a new version of the
-// package in memory, with the manifest's hash of it written here, loaded and checked as any package is
+// package in memory (one for each package that has edits), with the manifest's hashes written here, loaded and checked as any package is
 // (project/2026-12-03-package-edits-origin-reload-draft.md, stage 2). A package leaves the page as a bundle. Nothing
 // is fetched, and nothing is written to disk.
 
 import { MANIFEST_PATH, textOf, checkManifest, hashText, writeBundle } from "../package/index.js";
 import { bytesOf, withoutBom } from "../package/content.js";
-import { isDotPath, isPackagePath } from "../package/paths.js";
+import { isDotPath, isModulePath, isPackagePath } from "../package/paths.js";
 import { loadOnePackage, elementModules } from "./load.js";
 
 /** @import { Loaded, LoadEnv, HostPackage } from "./load.js" */
@@ -14,7 +14,7 @@ import { loadOnePackage, elementModules } from "./load.js";
 /** @import { EditorDiagnostic } from "./editor.js" */
 /** The packages of a load, in one version of each: what a history step holds beside the text. @typedef {Pick<Loaded, "packages" | "given" | "packageDiagnostics">} PackageSet */
 
-/** What a manifest makes of a file, in the order the files are listed. `OTHER`: listed in `files` alone (a data file, a license). */
+/** What a manifest makes of a file, in the order the files are listed. `LIBRARY`: one in `lib`, or a module listed in `files` alone, which the others import. `OTHER`: any other file listed in `files` alone (a data file, a license). */
 export const FILE_ROLE = Object.freeze(/** @type {const} */ ({
   DIALECT: "dialect", GRAMMAR: "grammar", RUNTIME: "runtime", UI: "ui", TOOL: "tool", MODULE: "module", LIBRARY: "library",
   OTHER: "other", EXAMPLE: "example", REFUSAL: "refusal", MANIFEST: "manifest",
@@ -43,21 +43,24 @@ function manifestOf(given) {
 
 /**
  * The paths a package lists, its manifest included, each with its role. A manifest that is not JSON lists nothing, so
- * every file given is listed.
+ * every file given that a package could hold (what its download holds) is listed, for a person to find the fault.
  * @param {Record<string, string | Uint8Array>} given @param {Record<string, any> | null} manifest
  * @returns {Map<string, PackageFile["role"]>}
  */
 function listedIn(given, manifest) {
-  const paths = manifest ? Object.keys(object(manifest.files)) : Object.keys(given);
+  const paths = manifest ? Object.keys(object(manifest.files)) : Object.keys(given).filter(isPackagePath);
   /** @type {Map<string, PackageFile["role"]>} */
   const roles = new Map(paths.filter((p) => !isDotPath(p)).map((p) => [p, FILE_ROLE.OTHER]));
-  /** @param {unknown} path @param {PackageFile["role"]} role */
-  const mark = (path, role) => { if (typeof path === "string" && roles.get(path) === FILE_ROLE.OTHER) roles.set(path, role); };
+  /** The paths a field of the manifest has named. @type {Set<string>} */
+  const named = new Set();
+  /** @param {unknown} path @param {PackageFile["role"]} role  the first to name a path says what it is */
+  const mark = (path, role) => { if (typeof path === "string" && roles.has(path) && !named.has(path)) { named.add(path); roles.set(path, role); } };
   for (const [key, role] of ENTRIES) mark(object(manifest?.entry)[key], role);
   for (const p of array(manifest?.modules)) mark(p, FILE_ROLE.MODULE);
   for (const p of array(manifest?.lib)) mark(p, FILE_ROLE.LIBRARY);
   for (const p of array(manifest?.examples)) mark(p, FILE_ROLE.EXAMPLE);
   for (const r of array(manifest?.refusals)) mark(object(r).module, FILE_ROLE.REFUSAL);
+  if (manifest) for (const p of roles.keys()) if (isModulePath(p)) mark(p, FILE_ROLE.LIBRARY);
   if (Object.hasOwn(given, MANIFEST_PATH)) roles.set(MANIFEST_PATH, FILE_ROLE.MANIFEST);
   return roles;
 }
@@ -96,7 +99,7 @@ export function readPackageFile(loaded, label, path) {
 export const FILE_LOCK = Object.freeze({
   NO_PROGRAM: "no Program is open, and an edit starts a run of one: open a workbench file or an example",
   MANIFEST: "the manifest is read only here: the kit writes its hashes as another file is applied",
-  REFUSED_MANIFEST: "the package's manifest is refused (see the diagnostics), so no hash can be written in it",
+  REFUSED_MANIFEST: "the package's manifest is refused (see the diagnostics), so no hash can be written in it: download the package, mend its manifest and upload it again",
 });
 
 /**
@@ -142,31 +145,40 @@ function redefined(before, after) {
   }));
 }
 
+/** A person's new text of one package file. @typedef {{ label: string, path: string, draft: string }} PackageDraft */
+
 /**
- * A new version of one package of a set, with one file's text replaced: the file's bytes, the manifest with its hash,
- * and the package loaded and checked from them. `set` is null when the draft is the file's text as it is (line endings
- * apart). The other packages, and every other label's files, are the set's own.
- * @param {PackageSet} from @param {string} label @param {string} path @param {string} draft @param {LoadEnv} env
+ * A new version of one package of a set, with some files' texts replaced: their bytes, the manifest with their hashes,
+ * and the package loaded and checked from them. `set` is null when every draft is its file's text as it is (line
+ * endings apart). The other packages, and every other label's files, are the set's own.
+ * @param {PackageSet} from @param {string} label @param {ReadonlyArray<Omit<PackageDraft, "label">>} drafts @param {LoadEnv} env
  * @returns {Promise<{ ok: true, set: PackageSet | null, warnings: EditorDiagnostic[] } | { ok: false, diagnostics: EditorDiagnostic[] }>}
  */
-export async function editPackage(from, label, path, draft, env) {
-  const what = `the edit of ${label}/${path}`;
+async function editPackage(from, label, drafts, env) {
+  const what = `the edit of ${label}/${drafts.map((d) => d.path).join(", ")}`;
   /** @param {string} why @returns {EditorDiagnostic} */
   const nothingKept = (why) => ({ code: "H012", severity: "error", message: `${what}: ${why}, so nothing is kept` });
   /** @param {string} why */
   const no = (why) => ({ ok: /** @type {const} */ (false), diagnostics: [nothingKept(why)] });
-  const was = readPackageFile(from, label, path);
-  if (was.state !== FILE_STATE.TEXT) return no(`it is not a text file the page holds (${was.state})`);
-  const locked = lockOf(from, label, path, true);
-  if (locked) return no(locked);
-  if (lineFeeds(draft) === lineFeeds(was.text)) return { ok: true, set: null, warnings: [] };
-  const text = endedAs(was.text, draft);
-  const bytes = new TextEncoder().encode(text);
-  if (bytes.length > MAX_SHOWN_BYTES) return no(`${bytes.length} bytes is more than the ${MAX_SHOWN_BYTES} the page edits`);
-  if (text.includes("\0")) return no("a file that holds a NUL is binary");
+  /** @type {Record<string, Uint8Array>} the new bytes of each file that changes */
+  const changed = {};
+  for (const { path, draft } of drafts) {
+    const was = readPackageFile(from, label, path);
+    if (was.state !== FILE_STATE.TEXT) return no(`${path} is not a text file the page holds (${was.state})`);
+    const locked = lockOf(from, label, path, true);
+    if (locked) return no(locked);
+    if (lineFeeds(draft) === lineFeeds(was.text)) continue;
+    const text = endedAs(was.text, draft);
+    const bytes = new TextEncoder().encode(text);
+    if (bytes.length > MAX_SHOWN_BYTES) return no(`${path}: ${bytes.length} bytes is more than the ${MAX_SHOWN_BYTES} the page edits`);
+    if (text.includes("\0")) return no(`${path}: a file that holds a NUL is binary`);
+    changed[path] = bytes;
+  }
+  if (!Object.keys(changed).length) return { ok: true, set: null, warnings: [] };
   const given = from.given[label];
-  const manifest = rehashed(/** @type {string} */ (textOf(given[MANIFEST_PATH])), path, await hashText(bytes));
-  const files = { ...given, [path]: bytes, [MANIFEST_PATH]: new TextEncoder().encode(manifest) };
+  let manifest = /** @type {string} */ (textOf(given[MANIFEST_PATH]));
+  for (const [path, bytes] of Object.entries(changed)) manifest = rehashed(manifest, path, await hashText(bytes));
+  const files = { ...given, ...changed, [MANIFEST_PATH]: new TextEncoder().encode(manifest) };
   const before = from.packages.find((p) => p.label === label);
   const { pkg, diagnostics } = await loadOnePackage(label, files, env, before?.modules);
   if (!pkg) {
@@ -177,6 +189,32 @@ export async function editPackage(from, label, path, draft, env) {
   const packages = Object.keys(from.given).flatMap((l) => (l === label ? [pkg] : from.packages.filter((p) => p.label === l)));
   const packageDiagnostics = from.packageDiagnostics.filter((d) => d.source !== `package ${label}`);
   return { ok: true, set: { packages, given: { ...from.given, [label]: files }, packageDiagnostics }, warnings: redefined(before, pkg) };
+}
+
+/**
+ * New versions of the packages of a set that have drafts, all or none: refused, every package that does not load is
+ * said. `set` is null when no draft changes a file. `fix` is what to advise if the Program does not build on the set,
+ * naming the packages that still do not load.
+ * @param {PackageSet} from @param {readonly PackageDraft[]} drafts @param {LoadEnv} env
+ * @returns {Promise<{ ok: true, set: PackageSet | null, warnings: EditorDiagnostic[], fix: string } | { ok: false, diagnostics: EditorDiagnostic[] }>}
+ */
+export async function editPackages(from, drafts, env) {
+  let set = from;
+  /** @type {EditorDiagnostic[]} */
+  const warnings = [];
+  /** @type {EditorDiagnostic[]} */
+  const refused = [];
+  for (const label of new Set(drafts.map((d) => d.label))) {
+    const made = await editPackage(set, label, drafts.filter((d) => d.label === label), env);
+    if (!made.ok) refused.push(...made.diagnostics);
+    else { warnings.push(...made.warnings); set = made.set ?? set; }
+  }
+  if (refused.length) return { ok: false, diagnostics: refused };
+  const unloaded = Object.keys(set.given).filter((l) => !set.packages.some((p) => p.label === l));
+  const fix = unloaded.length
+    ? `package ${unloaded.join(", ")} does not load either: draft its fix too, and put every draft in force in one step (Apply all)`
+    : "correct the draft and Apply it again; a change that needs another file's can be drafted there too and applied with it in one step (Apply all)";
+  return { ok: true, set: set === from ? null : set, warnings, fix };
 }
 
 /**

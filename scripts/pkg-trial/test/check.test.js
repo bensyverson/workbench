@@ -185,6 +185,13 @@ test("K016: a modules entry no UI element names", async () => {
   assert.match(r.diagnostics[0].message, /examples\/01\.js/);
 });
 
+test("K022: a custom element's module that imports the package's grammar", async () => {
+  const r = await check("particles", (d) => sub(d, "particles-field.js", "customElements.define", `import "./particles.grammar.js";\ncustomElements.define`));
+  assert.deepEqual(codes(r), ["K022"]);
+  assert.equal(r.diagnostics[0].file, "particles-field.js");
+  assert.match(r.diagnostics[0].message, /particles-field\.js imports particles\.grammar\.js/);
+});
+
 // K017 and K018: the data files a Dialect names (leaf hca0YM); kit/package/test/data.test.js has the rest
 /** The maze fixture with a data file declared at data/table.json, and `content` written there (none when null). @param {string} d @param {string | Uint8Array | null} content */
 function withTable(d, content) {

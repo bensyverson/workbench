@@ -15,7 +15,7 @@ node scripts/theme-contrast/run.js --base http://127.0.0.1:<port> --theme dark -
 | `--list` | print each finding |
 | `--jobs <n>` | pages measured at once (`3`) |
 
-**What is measured.** One composition per folder of views: `examples/gallery/gallery.json`'s entries (a package's later presets add no view), then each other folder of `examples/gallery` with a `workbench.js`. The page is 1600 by 1000; `unhide-panes.js` shows every tab pane, since hidden text is skipped. A finding is counted as host chrome (a dock strip, a layout's tab bar) or as in views (everything else).
+**What is measured.** One composition per folder of views: `examples/gallery/gallery.json`'s entries (a package's later presets add no view), then each other folder of `examples/gallery` with a `workbench.js`, unless an entry already shows something inside it (a package shown alone by a preset, whose folder's workbench file is then not measured). Exit 0: every composition was measured, whatever was found; 1: one could not be, or `--only` named none. The page is 1600 by 1000; `unhide-panes.js` shows every tab pane, since hidden text is skipped. A finding is counted as host chrome (a dock strip, a layout's tab bar) or as in views (everything else).
 
 ## Traps
 

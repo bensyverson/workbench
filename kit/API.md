@@ -394,7 +394,7 @@ node <kit>/scripts/wb/wb.js preview <target> <view> [--state <name>] [--size <w>
 
 #### A custom element: the escape hatch
 
-Declare `element: "<package>-<tag>"` (a custom element under the package's prefix, `U008`) and `module: "./<file>.js"` (the package file that defines it, in the manifest's `"modules"`) in place of `render`; `label`, `frame`, `fit` and `reads` are the same. The host creates the element once and sets its `snapshot` property; write the setter so it never throws. Everything the kit does for a `render` view is then yours to write: drawing, keeping the page current without losing a drag, the frame rule, and the events. The kit's own element is built on this same protocol.
+Declare `element: "<package>-<tag>"` (a custom element under the package's prefix, `U008`) and `module: "./<file>.js"` (the package file that defines it, in the manifest's `"modules"`) in place of `render`; `label`, `frame`, `fit` and `reads` are the same. That module imports, itself or through its imports, none of the package's grammar, UI or runtime module (`K022`): what it draws comes in its snapshot, and what it shares with them goes in a module of its own. The host creates the element once and sets its `snapshot` property; write the setter so it never throws. Everything the kit does for a `render` view is then yours to write: drawing, keeping the page current without losing a drag, the frame rule, and the events. The kit's own element is built on this same protocol.
 
 **What the element sends.** Four `CustomEvent`s, bubbling from the element. The host checks each against the declarations of the view's own part, and stamps it (a `render` view's gestures become these same events, under the same checks):
 

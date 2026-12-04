@@ -22,6 +22,43 @@ import { PANEL_TAG, AREA_ATTR } from "../../view/tag.js";
 /** @typedef {import("../../workbench/types.js").ViewLeaf} ViewLeaf */
 /** The box a view is fitted in (`fit`) and the element that says a release is still inside it (`marked`). @typedef {{ fit: any, marked: any }} Area */
 
+// A page defines a custom element once, for as long as it lives. A workbench opened again gives an unchanged element's
+// module its URL again (kit/core's load.js), so it runs once; a changed one is another module for a tag already
+// defined, which the engine refuses, or which leaves the first definition if the module asks before it defines. What
+// follows keeps which module defined each tag the page's views asked for, so either is said with what to do.
+
+/** @type {WeakMap<object, { by: Map<string, string>, told: Set<string> }>} each element registry's */
+const PAGES = new WeakMap();
+
+const ONCE = "a page defines an element once";
+const FIX = "load the page afresh to see this module's element (download the package first, if it was edited here)";
+
+/**
+ * One view's import of its element's module, watched: made before the import.
+ * @param {{ get: (tag: string) => unknown }} registry  the page's `customElements`
+ * @param {string} tag @param {string} url  the module's
+ */
+function watchElement(registry, tag, url) {
+  const page = PAGES.get(registry) ?? { by: new Map(), told: new Set() };
+  PAGES.set(registry, page);
+  const free = !registry.get(tag);
+  return {
+    /**
+     * The import succeeded: the warning to list when another module's definition of the tag is the one in force, once
+     * for each such module. @param {string} what  the view and its module
+     */
+    loaded(what) {
+      if (free && !page.by.has(tag) && registry.get(tag)) page.by.set(tag, url);
+      const by = page.by.get(tag);
+      if (by === undefined || by === url || page.told.has(`${tag} ${url}`)) return null;
+      page.told.add(`${tag} ${url}`);
+      return { code: "H015", severity: /** @type {const} */ ("warning"), message: `${what} is not the one this page defined <${tag}> from, and ${ONCE}, so the view keeps the first definition, however the module now reads`, fix: FIX };
+    },
+    /** The import failed: why and what to do, when the tag is defined from another module; else null. */
+    taken: () => (registry.get(tag) && page.by.get(tag) !== url ? { why: `this page already defined <${tag}> from another module, and ${ONCE}`, fix: FIX } : null),
+  };
+}
+
 /**
  * @param {{
  *   box: any,
@@ -127,8 +164,12 @@ export function createViewStage(o) {
     if (!stacked) entry.area = { fit: place, marked: slot };
     const { url, why } = o.moduleUrl(leaf);
     if (!url) { feed.fail(leaf, why ?? `has no module ${leaf.module} in its package`); return place; }
+    // asked before the import: the page's own definition of the element may be another module's
+    const element = !leaf.render && !leaf.panel && leaf.element ? watchElement(customElements, leaf.element, url) : null;
     o.importModule(url).then((/** @type {any} */ mod) => {
+      const kept = element?.loaded(`${keyOf(leaf)}'s module, ${leaf.module},`);
       if (!o.live()) return;
+      if (kept) o.listed([kept]);
       // a render view: the module's pure render function, in the kit's shell element (which speaks the same protocol)
       if (leaf.render && typeof mod?.render !== "function") { feed.fail(leaf, `has a render file, ${leaf.render}, that exports no render function`, "export function render(snapshot) { return `<markup>`; }"); update(); return; }
       // a panel view: the module's layout, in the kit's panel element (which speaks the same protocol)
@@ -151,7 +192,13 @@ export function createViewStage(o) {
       if (leaf.panel) el.addEventListener("wb-act", () => { if (o.live()) o.listed([{ code: "H018", severity: "error", message: `${keyOf(leaf)} acts, and it is a part's view: only a tool's view may`, fix: "send { control }, { param } or { edit }" }]); });
       entry.el = el;
       update();
-    }).catch((e) => { if (o.live()) { feed.fail(leaf, `has a module, ${leaf.module}, that did not load: ${e instanceof Error ? e.message : e}`); update(); } });
+    }).catch((e) => {
+      if (!o.live()) return;
+      const said = `has a module, ${leaf.module}, that did not load: ${e instanceof Error ? e.message : e}`;
+      const taken = element?.taken();
+      feed.fail(leaf, taken ? `${said} (${taken.why})` : said, taken?.fix);
+      update();
+    });
     return place;
   }
 

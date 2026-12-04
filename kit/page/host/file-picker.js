@@ -7,6 +7,7 @@ import { h, fill } from "./dom.js";
 
 /** @import { PackageFile, PackageFiles, FileRead } from "../../core/types.js" */
 /** How a file is shown: `tag` whether it can be edited, `said` what else its head says, its element and what acts on it. @typedef {{ tag: string, said: string | null, body: any, actions: any[] }} FileView */
+/** What shows a file; `drafted` marks its option. @typedef {(pkg: PackageFiles, path: string, drafted: (is: boolean) => void) => FileView} FileViewer */
 
 /** The picker's value for the Program. */
 const PROGRAM = "program";
@@ -29,11 +30,13 @@ export function unshown(r) {
 /**
  * @param {{
  *   packages: PackageFiles[],
- *   view: (pkg: PackageFiles, path: string, drafted: (is: boolean) => void) => FileView,
+ *   view: FileViewer,
  *   program: { label: string, body: any, actions: any[] } | null,
+ *   chosen: (file: { path: string, title: string } | null) => void,
  * }} o  `view` how a file is shown, asked as it is picked and on each `refresh`; `drafted` marks its option; `program`
  *   the Program's option, its element, and what acts on it (Apply and the rest), hidden with it; null for packages
- *   alone, which show their first file
+ *   alone, which show their first file; `chosen` is told what is put in front, null the Program, `title` naming the
+ *   file's package as the picker does
  */
 export function createFilePicker(o) {
   const { program } = o;
@@ -59,12 +62,15 @@ export function createFilePicker(o) {
   /** The element of the file shown, so a refresh that changes nothing leaves it (and a cursor in it) where it is. @type {unknown} */
   let body = null;
 
+  /** Marks a file's option while it holds a draft. @param {{ option: any, label: string }} file */
+  const marking = ({ option, label }) => (/** @type {boolean} */ is) => { const text = is ? `${label}${DRAFTED}` : label; if (option.textContent !== text) option.textContent = text; };
+
   /** @param {string} value */
   function put(value) {
     const picked = files.get(value);
     if (!picked) return;
-    const { pkg, path, option, label } = picked;
-    const view = o.view(pkg, path, (is) => { const text = is ? `${label}${DRAFTED}` : label; if (option.textContent !== text) option.textContent = text; });
+    const { pkg, path } = picked;
+    const view = o.view(pkg, path, marking(picked));
     if (view.body === body) return;
     body = view.body;
     fill(file, h("div", { class: "file-head" }, h("span", { class: "tag" }, view.tag), h("span", null, `${path}, ${titled(pkg)}`), view.said ? h("span", { class: "dim" }, view.said) : null, draft), view.body);
@@ -80,6 +86,8 @@ export function createFilePicker(o) {
     fileActions.hidden = !picked;
     file.hidden = !picked;
     body = null;
+    const front = files.get(value);
+    o.chosen(front ? { path: front.path, title: titled(front.pkg) } : null);
     if (!picked) { fill(file); fill(fileActions); return; }
     draft.textContent = programDrafted ? DRAFT : "";
     put(value);
@@ -90,6 +98,8 @@ export function createFilePicker(o) {
     bar: h("div", { class: "editor-bar" }, select, actions, fileActions),
     file,
     showProgram() { if (program && select.value !== PROGRAM) choose(PROGRAM); },
+    /** What marks a listed file's option, for a draft of a file not picked yet. @param {string} label @param {string} path */
+    drafted(label, path) { const found = [...files.values()].find((f) => f.pkg.label === label && f.path === path); return found ? marking(found) : () => {}; },
     /** The file in front may be another version's. */
     refresh() { put(select.value); },
     /** Whether the Program holds an unapplied draft, which its option and a file in front say. @param {boolean} is */

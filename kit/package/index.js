@@ -11,7 +11,7 @@ export { rewriteSpecifiers } from "./rewrite.js";
 export { readBundle, writeBundle, BUNDLE_FORMAT } from "./bundle.js";
 export { checkExamples } from "./examples.js";
 export { checkTests, pathProblem, readStatePath, sameData, recordFor, stampOf } from "./tests.js";
-export { uiModules, uiModulePath, elementModulePath } from "./elements.js";
+export { uiModules, uiModulePath, elementModulePath, customElementModules } from "./elements.js";
 export { packageReference } from "./reference.js";
 export { recordArrival, removeLastOrigin, originChanges, fileHashes, folderSource } from "./origin.js";
 export { isSource } from "./origin-shape.js";
