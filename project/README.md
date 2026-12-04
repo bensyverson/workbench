@@ -18,3 +18,4 @@ An agent works in its own git worktree under `.claude/worktrees/<name>`. A workt
 - **A harness-made worktree is deleted on hand-back when only gitignored files changed, so probes kept under `local/` vanish** → save kept probes to the session scratchpad (an absolute path in the brief), or return their text in the report. (confirmed 2026-11-29)
 - **`git merge --squash` of an agent's snapshot refuses while `.jobs/log` is modified on main** → commit the log before each squash, and delete no branch until the merge has succeeded. (confirmed 2026-11-30)
 - **Every `.js` under any folder named `test/` runs as a test, not only `*.test.js`** → keep fixtures, helpers and candidate code beside `test/`, never in it. (confirmed 2026-11-24)
+- **An agent dispatched while the shell sits in a worktree branches from that worktree's HEAD** → return the main thread's shell to the main checkout (or use `git -C`) before dispatching. (confirmed 2026-12-03)
