@@ -1,0 +1,433 @@
+bench 1
+
+// Port of evalkit.js and eval-calc.js (without the stack code). Failure is a value here: where the
+// original throws a Fail, a function returns the `failed` case of a union and its callers pass it up.
+
+// ---- evalkit ----
+
+/// One node of the tree a grammar made: rule name, text span (UTF-16 units) and children.
+pub record Node { r: String, s: int, e: int, k: [Node] }
+
+/// What kind of line an evaluator reports.
+pub enum LineKind { head, value, text, dim, warn, bad, code }
+
+pub record Line { kind: LineKind, text: String }
+
+/// What an evaluator hands back.
+pub record Result { ok: bool, message: String?, lines: [Line], value: String? }
+
+/// How a run ended: a printed value, or the message of a failure.
+pub union Outcome { ok(value: String), failed(message: String) }
+
+/// A run's lines so far, and how it ended.
+pub record Ran { lines: [Line], outcome: Outcome }
+
+/// A number, or a failure with its message.
+pub union Eval { num(value: f64), failed(message: String) }
+
+/// A node, or a failure with its message.
+pub union KidResult { found(node: Node), failed(message: String) }
+
+// REWRITE: `Fail` (an Error subclass) and `fail` (a throw) become the `failed` case of a union, because
+// Bench has no throw; `fail` builds that case. It is typed for numbers, as Bench has no user generics.
+pub fn fail(message: String) -> Eval {
+  return .failed(message: message)
+}
+
+// REWRITE: `...names` (a rest parameter) becomes a list parameter, as Bench has no variadic functions;
+// callers write `["Term", "Unary"]`.
+pub fn kidsOf(n: Node, names: [String]) -> [Node] {
+  return n.k.filter((x) => names.contains(x.r))
+}
+
+pub fn kidOf(n: Node, names: [String]) -> Node? {
+  return n.k.find((x) => names.contains(x.r))
+}
+
+/// The text of the failure for a node that lacks a kid.
+fn noKid(n: Node, names: [String]) -> String {
+  let joined = names.join(" or ")
+  return "a '{n.r}' node has no {joined} inside it"
+}
+
+// REWRITE: `kidOf(...) ?? fail(...)` cannot work, as `fail` does not throw; the result is a union.
+pub fn needKid(n: Node, names: [String]) -> KidResult {
+  let k = kidOf(n, names)
+  if k == none {
+    return .failed(message: noKid(n, names))
+  }
+  return .found(node: k)
+}
+
+pub fn line(kind: LineKind, text: String) -> Line {
+  return Line(kind: kind, text: text)
+}
+
+// REWRITE: the original takes a closure `run(lines)` that pushes onto an outer `lines`; a lambda may not
+// assign, so `body` takes the lines so far and returns the lines it made together with how it ended.
+// DIFFERS: the original also turns a stack overflow (RangeError) into the message "the program is nested
+// too deeply to evaluate". Bench has no catch: a call-depth overrun is a trap of the host, so a very
+// deeply nested tree stops the run instead of giving that result. Nothing the draft offers is closer.
+pub fn guarded(body: ([Line]) -> Ran) -> Result {
+  let ran = body([Line]())
+  // GUESS: `match` works as an expression after `return`, each arm a single expression on its own line.
+  return match ran.outcome {
+    .ok(value) => Result(ok: true, lines: ran.lines, value: value)
+    .failed(message) => Result(ok: false, message: message, lines: ran.lines)
+  }
+}
+
+// DIFFERS: the original counts length and cuts by UTF-16 units; Bench's `slice` and `chars` use code
+// points, and the draft gives no way to cut a String by units, so a string with a character beyond
+// U+FFFF measures and cuts differently. `words().join(" ")` stands for `replace(/\s+/g, " ").trim()`.
+// GUESS: `words()` splits on the same whitespace as the regular expression `\s`.
+pub fn oneLine(s: String, max: int) -> String {
+  let t = s.words().join(" ")
+  if t.chars.count > max {
+    return t.slice(0, max - 1) + "…"
+  }
+  return t
+}
+
+// ---- eval-calc ----
+
+let STEP_LIMIT: int = 200000
+let DEPTH_LIMIT: int = 120
+
+// A list, not a set: a top-level constant may hold a list of literals, and the draft does not say a
+// `Set` literal is allowed there.
+let BUILTIN: [String] = ["sqrt", "min", "max"]
+
+/// A user function: its parameter names and its body node.
+record Func { params: [String], body: Node }
+
+/// What the evaluator reads but does not change while it walks: the text, and the lets and fns so far.
+record Ctx { text: String, vars: [String: f64], funcs: [String: Func] }
+
+/// The number inside an Eval already known not to have failed (0 on a failure, which callers never reach).
+fn valueOf(e: Eval) -> f64 {
+  // GUESS: `_` as an arm of `match` on a union, giving the rest of the cases.
+  return match e {
+    .num(v) => v
+    _ => 0.0
+  }
+}
+
+fn failMessage(e: Eval) -> String {
+  return match e {
+    .failed(m) => m
+    _ => ""
+  }
+}
+
+/// -e, passing a failure through.
+fn negated(e: Eval) -> Eval {
+  return match e {
+    .num(v) => .num(value: -v)
+    _ => e
+  }
+}
+
+// REWRITE: `text.slice(n.s, n.e)` counts UTF-16 units; Bench's `slice` counts code points. This turns a
+// unit index into the code point index that is the same place, so the text read back is the same.
+fn charIndex(text: String, unit: int) -> int {
+  var units = 0
+  var i = 0
+  for c in text.chars {
+    if units >= unit {
+      break
+    }
+    units += if c.code >= 65536 { 2 } else { 1 }
+    i += 1
+  }
+  return i
+}
+
+// GUESS: `slice` with a start past the end gives an empty string (JavaScript's does); a real tree never has one.
+fn src(text: String, n: Node) -> String {
+  return text.slice(charIndex(text, n.s), charIndex(text, n.e))
+}
+
+// GUESS: functions may be used before they are declared, and may call each other in a cycle (ev, evChain,
+// evCall, evKid); the draft says "Recursion is allowed" but does not mention mutual recursion.
+
+/// Walks one node, evaluating by rule name. `steps` counts every node visited, across the whole run.
+fn ev(n: Node, scope: [String: f64], depth: int, ctx: Ctx, steps: inout int) -> Eval {
+  steps += 1
+  if steps > STEP_LIMIT {
+    return fail("the program needs too much work to evaluate")
+  }
+  if depth > DEPTH_LIMIT {
+    return fail("function calls nest too deeply (a function that calls itself never ends)")
+  }
+  // GUESS: an arm written as a block may `return` from the whole function, and a `match` used as a
+  // statement whose every arm returns needs nothing after it.
+  match n.r {
+    "Expr" => {
+      return evKid(n, ["Sum"], scope, depth, ctx, &steps)
+    }
+    "Sum" => {
+      return evChain(n, true, scope, depth, ctx, &steps)
+    }
+    "Term" => {
+      return evChain(n, false, scope, depth, ctx, &steps)
+    }
+    "Unary" => {
+      // trim() instead of trimStart(): only the front of the text matters to startsWith.
+      if src(ctx.text, n).trim().startsWith("-") {
+        return negated(evKid(n, ["Unary"], scope, depth, ctx, &steps))
+      }
+      return evKid(n, ["Power"], scope, depth, ctx, &steps)
+    }
+    "Power" => {
+      let base = evKid(n, ["Atom"], scope, depth, ctx, &steps)
+      if base is .failed {
+        return base
+      }
+      let ex = kidOf(n, ["Exponent"])
+      if ex == none {
+        return base
+      }
+      let power = ev(ex, scope, depth, ctx, &steps)
+      if power is .failed {
+        return power
+      }
+      // GUESS: Bench's `pow` gives the same bits as JavaScript's Math.pow (the draft promises one answer
+      // on every backend, not that it is V8's).
+      return .num(value: pow(valueOf(base), valueOf(power)))
+    }
+    "Exponent" => {
+      if src(ctx.text, n).trim().startsWith("-") {
+        return negated(evKid(n, ["Exponent"], scope, depth, ctx, &steps))
+      }
+      return evKid(n, ["Power"], scope, depth, ctx, &steps)
+    }
+    "Atom" => {
+      return evKid(n, ["Number", "Call", "Name", "Parens"], scope, depth, ctx, &steps)
+    }
+    "Parens" => {
+      return evKid(n, ["Expr"], scope, depth, ctx, &steps)
+    }
+    "Number" => {
+      // DIFFERS: JavaScript's Number("") is 0 and Number("0x10") is 16; toF64 gives none for both, which
+      // becomes nan here (JavaScript's Number gives NaN for other bad text). trim() because Number ignores
+      // surrounding whitespace. A grammar's Number rule never matches those texts, so it is moot in practice.
+      return .num(value: src(ctx.text, n).trim().toF64() ?? nan)
+    }
+    "Name" => {
+      let name = src(ctx.text, n)
+      let v = scope[name]
+      if v != none {
+        return .num(value: v)
+      }
+      if ctx.funcs.contains(name) || BUILTIN.contains(name) {
+        return fail("'{name}' is a function, not a number")
+      }
+      return fail("undefined name '{name}'")
+    }
+    "Call" => {
+      return evCall(n, scope, depth, ctx, &steps)
+    }
+    _ => {
+      return fail("the evaluator does not know what to do with a '{n.r}' node")
+    }
+  }
+}
+
+/// Evaluates the first kid named one of `names`, or fails if there is none.
+fn evKid(n: Node, names: [String], scope: [String: f64], depth: int, ctx: Ctx, steps: inout int) -> Eval {
+  match needKid(n, names) {
+    .found(k) => {
+      return ev(k, scope, depth, ctx, &steps)
+    }
+    .failed(m) => {
+      return fail(m)
+    }
+  }
+}
+
+/// A Sum (Term AddOp Term ...) or a Term (Unary MulOp Unary ...), left to right.
+fn evChain(n: Node, isSum: bool, scope: [String: f64], depth: int, ctx: Ctx, steps: inout int) -> Eval {
+  // GUESS: `if` as an expression can give a list literal whose type comes from the other branch.
+  let names = if isSum { ["Term", "AddOp"] } else { ["Unary", "MulOp"] }
+  let parts = kidsOf(n, names)
+  // DIFFERS: with no kids the original throws a TypeError (ev of undefined), which is a crash, not a
+  // Fail; here `parts[0]` is an index trap. Both stop the run; the grammar never produces this tree.
+  let first = ev(parts[0], scope, depth, ctx, &steps)
+  if first is .failed {
+    return first
+  }
+  var acc = valueOf(first)
+  var i = 1
+  while i + 1 < parts.count {
+    let op = src(ctx.text, parts[i])
+    let r = ev(parts[i + 1], scope, depth, ctx, &steps)
+    if r is .failed {
+      return r
+    }
+    let x = valueOf(r)
+    if op == "+" {
+      acc += x
+    } else if op == "-" {
+      acc -= x
+    } else if op == "*" {
+      acc *= x
+    } else {
+      if x == 0.0 {
+        return fail("division by zero")
+      }
+      acc /= x
+    }
+    i += 2
+  }
+  return .num(value: acc)
+}
+
+/// A call: a user function, else a built-in, with the argument count checked.
+fn evCall(n: Node, scope: [String: f64], depth: int, ctx: Ctx, steps: inout int) -> Eval {
+  let nameNode = kidOf(n, ["Name"])
+  if nameNode == none {
+    return fail(noKid(n, ["Name"]))
+  }
+  let name = src(ctx.text, nameNode)
+  let argsNode = kidOf(n, ["Args"])
+  var args: [f64] = []
+  if argsNode != none {
+    for a in kidsOf(argsNode, ["Expr"]) {
+      let r = ev(a, scope, depth, ctx, &steps)
+      if r is .failed {
+        return r
+      }
+      args.push(valueOf(r))
+    }
+  }
+  let f = ctx.funcs[name]
+  if f != none {
+    if args.count != f.params.count {
+      let plural = if f.params.count == 1 { "" } else { "s" }
+      return fail("'{name}' takes {f.params.count} argument{plural}, but was called with {args.count}")
+    }
+    var inner = ctx.vars
+    for (i, p) in f.params.indexed() {
+      inner[p] = args[i]
+    }
+    return ev(f.body, inner, depth + 1, ctx, &steps)
+  }
+  if scope[name] != none {
+    return fail("'{name}' is a number, not a function")
+  }
+  if name == "sqrt" {
+    if args.count != 1 {
+      return fail("'sqrt' takes 1 argument, but was called with {args.count}")
+    }
+    return .num(value: sqrt(args[0]))
+  }
+  if name == "min" || name == "max" {
+    if args.count < 2 {
+      return fail("'{name}' takes at least 2 arguments, but was called with {args.count}")
+    }
+    // GUESS: min and max on f64 order -0 below +0 and give nan if any argument is nan, as Math.min and
+    // Math.max do; the draft says only that nan wins. Folding over the list stands for Math.min(...args).
+    let folded = if name == "min" {
+      args.reduce(args[0], (a, b) => min(a, b))
+    } else {
+      args.reduce(args[0], (a, b) => max(a, b))
+    }
+    return .num(value: folded)
+  }
+  return fail("undefined function '{name}'")
+}
+
+/// Runs a whole program: lets and fns in order, the last statement an expression. Gives its number.
+fn run(root: Node, text: String) -> Eval {
+  if root.r != "Program" {
+    return fail("the evaluator reads trees whose start rule is named Program; this grammar starts at '{root.r}'")
+  }
+  let stmts = kidsOf(root, ["Stmt"])
+  if stmts.count == 0 {
+    return fail("the program has no statements")
+  }
+  var ctx = Ctx(text: text, vars: [String: f64](), funcs: [String: Func]())
+  var steps = 0
+  var value = 0.0
+  // REWRITE: `stmts.forEach((st, i) => ...)` assigned `value`, `vars` and `funcs` from a closure; a lambda
+  // may not assign, so it is a `for` over `indexed()` and the three are local vars.
+  for (i, st) in stmts.indexed() {
+    let innerNames = ["Let", "Fn", "Expr"]
+    let inner = kidOf(st, innerNames)
+    if inner == none {
+      return fail(noKid(st, innerNames))
+    }
+    let last = i == stmts.count - 1
+    if inner.r == "Let" {
+      let nameNode = kidOf(inner, ["Name"])
+      if nameNode == none {
+        return fail(noKid(inner, ["Name"]))
+      }
+      let name = src(ctx.text, nameNode)
+      let r = evKid(inner, ["Expr"], ctx.vars, 0, ctx, &steps)
+      if r is .failed {
+        return r
+      }
+      var vars = ctx.vars
+      vars[name] = valueOf(r)
+      ctx = ctx.with(vars: vars)
+      if last {
+        return fail("the last statement must be an expression, not a let")
+      }
+    } else if inner.r == "Fn" {
+      let nameNode = kidOf(inner, ["Name"])
+      if nameNode == none {
+        return fail(noKid(inner, ["Name"]))
+      }
+      let name = src(ctx.text, nameNode)
+      let paramsNode = kidOf(inner, ["Params"])
+      if paramsNode == none {
+        return fail(noKid(inner, ["Params"]))
+      }
+      let params = kidsOf(paramsNode, ["Name"]).map((p) => src(ctx.text, p))
+      // GUESS: `Set(<list variable>)` builds a set from any list expression, not only a literal.
+      if Set(params).count != params.count {
+        return fail("the function '{name}' has two parameters with one name")
+      }
+      let bodyNode = kidOf(inner, ["Expr"])
+      if bodyNode == none {
+        return fail(noKid(inner, ["Expr"]))
+      }
+      var funcs = ctx.funcs
+      funcs[name] = Func(params: params, body: bodyNode)
+      ctx = ctx.with(funcs: funcs)
+      if last {
+        return fail("the last statement must be an expression, not a function definition")
+      }
+    } else {
+      let r = ev(inner, ctx.vars, 0, ctx, &steps)
+      if r is .failed {
+        return r
+      }
+      value = valueOf(r)
+    }
+  }
+  if !value.isFinite {
+    return fail("the result is not a finite number")
+  }
+  // The original turns -0 into 0 here; `{value}` already prints -0 as 0, but the returned number is kept the same.
+  return .num(value: if value == 0.0 { 0.0 } else { value })
+}
+
+/// The lines and result of one run. The `value` line comes first, as in the original.
+fn calcBody(root: Node, text: String, lines: [Line]) -> Ran {
+  let r = run(root, text)
+  if r is .failed {
+    return Ran(lines: lines, outcome: .failed(message: failMessage(r)))
+  }
+  let v = valueOf(r)
+  var out = lines
+  out.push(line(.value, "value = {v}"))
+  return Ran(lines: out, outcome: .ok(value: "{v}"))
+}
+
+pub fn evaluateCalc(root: Node, text: String) -> Result {
+  // GUESS: a lambda may be passed where a named `([Line]) -> Ran` is wanted, and may read `root` and `text` around it.
+  return guarded((lines) => calcBody(root, text, lines))
+}

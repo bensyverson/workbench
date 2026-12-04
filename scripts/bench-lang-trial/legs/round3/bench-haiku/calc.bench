@@ -1,0 +1,341 @@
+bench 1
+
+// Evaluates a calculator program's parse tree, walking it by rule name.
+// Ported from langplay's evalkit.js and eval-calc.js, without the stack-code part.
+
+// Line kinds. head, dim and code were for the stack-code listing; they stay so the shape matches evalkit.js.
+enum LineKind { head, value, text, dim, warn, bad, code }
+
+// A parse-tree node: its rule name, the span of text it covers, and its children.
+record Node { r: String, s: int, e: int, k: [Node] }
+
+record Line { kind: LineKind, text: String }
+
+// ok is always present. message is present only when ok is false; value only when ok is true.
+// GUESS: an absent optional field reads as none on the host side.
+record EvalResult { ok: bool, message: String?, lines: [Line], value: String? }
+
+record FuncDef { params: [String], body: Node }
+
+// Everything the evaluator changes while it runs. Passed inout through the walk.
+record State { text: String, steps: int, vars: [String: f64], funcs: [String: FuncDef] }
+
+// REWRITE: the JS fail() threw a Fail, and guarded() caught it. Bench has no exceptions, so every step that can fail returns NumOr and its caller passes the failure up.
+union NumOr { number(n: f64), failed(message: String) }
+
+let BUILTINS: [String] = ["sqrt", "min", "max"]
+let STEP_LIMIT: int = 200000
+let DEPTH_LIMIT: int = 120
+
+// REWRITE: the JS version took the names as rest parameters. Bench has none, so the names come as a list.
+fn kidsOf(n: Node, names: [String]) -> [Node] {
+  return n.k.filter((x) => names.contains(x.r))
+}
+
+fn kidOf(n: Node, names: [String]) -> Node? {
+  return n.k.find((x) => names.contains(x.r))
+}
+
+// REWRITE: needKid threw when the child was missing. Here kidOf gives none, the caller returns this message.
+fn missingKid(n: Node, names: [String]) -> String {
+  let choices = names.join(" or ")
+  return "a '{n.r}' node has no {choices} inside it"
+}
+
+fn line(kind: LineKind, text: String) -> Line {
+  return Line(kind: kind, text: text)
+}
+
+// DIFFERS: indexes count code points, where the original's count UTF-16 code units. They agree for text inside the Basic Multilingual Plane.
+fn src(text: String, n: Node) -> String {
+  return text.slice(n.s, n.e)
+}
+
+// REWRITE: the regex collapse becomes words(), which splits on whitespace runs and drops empty words.
+// GUESS: words() counts the same characters as whitespace that JavaScript's \s does.
+// DIFFERS: the length test counts code points (chars), not UTF-16 units (t.length), so a cut can land differently near astral characters.
+fn oneLine(s: String, max: int) -> String {
+  let t = s.words().join(" ")
+  if t.chars.count > max {
+    return t.slice(0, max - 1) + "…"
+  }
+  return t
+}
+
+// The argument count word: "argument" for one, "arguments" otherwise.
+fn argWord(count: int) -> String {
+  if count == 1 {
+    return "argument"
+  }
+  return "arguments"
+}
+
+// GUESS: a Number token is a plain decimal, so toF64 reads it. A token it cannot read is NaN, as Number() gives.
+fn numberOf(text: String, n: Node) -> NumOr {
+  return .number(n: src(text, n).toF64() ?? nan)
+}
+
+fn evName(text: String, funcs: [String: FuncDef], scope: [String: f64], n: Node) -> NumOr {
+  let name = src(text, n)
+  let known = scope[name]
+  if known == none {
+    if funcs[name] != none || BUILTINS.contains(name) {
+      return .failed(message: "'{name}' is a function, not a number")
+    }
+    return .failed(message: "undefined name '{name}'")
+  }
+  return .number(n: known)
+}
+
+// Evaluates one node. depth counts nested function calls; st carries the step count and the definitions.
+// GUESS: `return match` with arms that are calls is accepted as an expression.
+fn ev(st: inout State, scope: [String: f64], n: Node, depth: int) -> NumOr {
+  st.steps += 1
+  if st.steps > STEP_LIMIT {
+    return .failed(message: "the program needs too much work to evaluate")
+  }
+  if depth > DEPTH_LIMIT {
+    return .failed(message: "function calls nest too deeply (a function that calls itself never ends)")
+  }
+  return match n.r {
+    "Expr" => evKid(&st, scope, n, ["Sum"], depth),
+    "Sum" => evChain(&st, scope, n, depth),
+    "Term" => evChain(&st, scope, n, depth),
+    "Unary" => evSigned(&st, scope, n, depth, "Unary", "Power"),
+    "Power" => evPower(&st, scope, n, depth),
+    "Exponent" => evSigned(&st, scope, n, depth, "Exponent", "Power"),
+    "Atom" => evKid(&st, scope, n, ["Number", "Call", "Name", "Parens"], depth),
+    "Parens" => evKid(&st, scope, n, ["Expr"], depth),
+    "Number" => numberOf(st.text, n),
+    "Name" => evName(st.text, st.funcs, scope, n),
+    "Call" => evCall(&st, scope, n, depth),
+    _ => .failed(message: "the evaluator does not know what to do with a '{n.r}' node"),
+  }
+}
+
+// GUESS: functions at top level may call each other (ev, evKid and evCall are mutually recursive).
+fn evKid(st: inout State, scope: [String: f64], n: Node, names: [String], depth: int) -> NumOr {
+  let k = kidOf(n, names)
+  if k == none {
+    return .failed(message: missingKid(n, names))
+  }
+  return ev(&st, scope, k, depth)
+}
+
+// Sum chains Terms with + and -. Term chains Unaries with * and /.
+fn evChain(st: inout State, scope: [String: f64], n: Node, depth: int) -> NumOr {
+  let isSum = n.r == "Sum"
+  let operandRule = if isSum { "Term" } else { "Unary" }
+  let operatorRule = if isSum { "AddOp" } else { "MulOp" }
+  let parts = kidsOf(n, [operandRule, operatorRule])
+  // GUESS: the grammar always gives at least one operand; the JS would throw on an empty node.
+  var acc: f64 = 0
+  match ev(&st, scope, parts[0], depth) {
+    .failed(message) => { return .failed(message: message) }
+    .number(v) => { acc = v }
+  }
+  // REWRITE: the JS C-style for loop becomes a while loop over the operator and operand pairs.
+  var i = 1
+  while i + 1 < parts.count {
+    let op = src(st.text, parts[i])
+    var r: f64 = 0
+    match ev(&st, scope, parts[i + 1], depth) {
+      .failed(message) => { return .failed(message: message) }
+      .number(v) => { r = v }
+    }
+    if op == "+" {
+      acc += r
+    } else if op == "-" {
+      acc -= r
+    } else if op == "*" {
+      acc *= r
+    } else {
+      if r == 0 {
+        return .failed(message: "division by zero")
+      }
+      acc /= r
+    }
+    i += 2
+  }
+  return .number(n: acc)
+}
+
+// Unary and Exponent: a leading - negates the signed rule, otherwise the plain rule applies.
+fn evSigned(st: inout State, scope: [String: f64], n: Node, depth: int, signedRule: String, plainRule: String) -> NumOr {
+  if src(st.text, n).trim().startsWith("-") {
+    let k = kidOf(n, [signedRule])
+    if k == none {
+      return .failed(message: missingKid(n, [signedRule]))
+    }
+    match ev(&st, scope, k, depth) {
+      .failed(message) => { return .failed(message: message) }
+      .number(v) => { return .number(n: -v) }
+    }
+  }
+  return evKid(&st, scope, n, [plainRule], depth)
+}
+
+// A power: an atom, then an optional exponent.
+fn evPower(st: inout State, scope: [String: f64], n: Node, depth: int) -> NumOr {
+  let atom = kidOf(n, ["Atom"])
+  if atom == none {
+    return .failed(message: missingKid(n, ["Atom"]))
+  }
+  var base: f64 = 0
+  match ev(&st, scope, atom, depth) {
+    .failed(message) => { return .failed(message: message) }
+    .number(v) => { base = v }
+  }
+  let exponent = kidOf(n, ["Exponent"])
+  if exponent == none {
+    return .number(n: base)
+  }
+  match ev(&st, scope, exponent, depth) {
+    .failed(message) => { return .failed(message: message) }
+    .number(v) => { return .number(n: pow(base, v)) }
+  }
+}
+
+fn evCall(st: inout State, scope: [String: f64], n: Node, depth: int) -> NumOr {
+  let nameNode = kidOf(n, ["Name"])
+  if nameNode == none {
+    return .failed(message: missingKid(n, ["Name"]))
+  }
+  let name = src(st.text, nameNode)
+  // The arguments are evaluated first, left to right, before the call is checked.
+  var args: [f64] = []
+  let argsNode = kidOf(n, ["Args"])
+  if argsNode != none {
+    for argNode in kidsOf(argsNode, ["Expr"]) {
+      match ev(&st, scope, argNode, depth) {
+        .failed(message) => { return .failed(message: message) }
+        .number(v) => { args.push(v) }
+      }
+    }
+  }
+  let def = st.funcs[name]
+  if def != none {
+    if args.count != def.params.count {
+      return .failed(message: "'{name}' takes {def.params.count} {argWord(def.params.count)}, but was called with {args.count}")
+    }
+    // A call sees the global variables, copied, with the parameters bound on top.
+    var inner = st.vars
+    for (i, p) in def.params.indexed() {
+      inner[p] = args[i]
+    }
+    return ev(&st, inner, def.body, depth + 1)
+  }
+  if scope[name] != none {
+    return .failed(message: "'{name}' is a number, not a function")
+  }
+  if name == "sqrt" {
+    if args.count != 1 {
+      return .failed(message: "'sqrt' takes 1 argument, but was called with {args.count}")
+    }
+    return .number(n: sqrt(args[0]))
+  }
+  if name == "min" || name == "max" {
+    if args.count < 2 {
+      return .failed(message: "'{name}' takes at least 2 arguments, but was called with {args.count}")
+    }
+    // REWRITE: Math.min(...args) becomes a reduce from the first argument. args[0] is safe: the count is at least 2.
+    // GUESS: min and max order -0 against 0 as Math.min and Math.max do.
+    if name == "min" {
+      return .number(n: args.reduce(args[0], (a, x) => min(a, x)))
+    }
+    return .number(n: args.reduce(args[0], (a, x) => max(a, x)))
+  }
+  return .failed(message: "undefined function '{name}'")
+}
+
+// The program: a list of statements, the last one an expression. Its value is the result.
+// DIFFERS: the JS guarded() also caught a RangeError from a stack overflow and returned "the program is nested too deeply to evaluate". Bench has no such catch: a tree nested past the host's call-depth budget traps instead.
+fn run(root: Node, text: String) -> NumOr {
+  if root.r != "Program" {
+    return .failed(message: "the evaluator reads trees whose start rule is named Program; this grammar starts at '{root.r}'")
+  }
+  let stmts = kidsOf(root, ["Stmt"])
+  if stmts.count == 0 {
+    return .failed(message: "the program has no statements")
+  }
+  var st = State(text: text, steps: 0, vars: [String: f64](), funcs: [String: FuncDef]())
+  var value: f64 = 0
+  for (i, stmt) in stmts.indexed() {
+    let last = i == stmts.count - 1
+    let inner = kidOf(stmt, ["Let", "Fn", "Expr"])
+    if inner == none {
+      return .failed(message: missingKid(stmt, ["Let", "Fn", "Expr"]))
+    }
+    if inner.r == "Let" {
+      let nameNode = kidOf(inner, ["Name"])
+      if nameNode == none {
+        return .failed(message: missingKid(inner, ["Name"]))
+      }
+      let name = src(text, nameNode)
+      let expr = kidOf(inner, ["Expr"])
+      if expr == none {
+        return .failed(message: missingKid(inner, ["Expr"]))
+      }
+      // The scope is copied before the call, since the call takes st inout and the scope is read from st.
+      let scope = st.vars
+      match ev(&st, scope, expr, 0) {
+        .failed(message) => { return .failed(message: message) }
+        .number(v) => { st.vars[name] = v }
+      }
+      if last {
+        return .failed(message: "the last statement must be an expression, not a let")
+      }
+    } else if inner.r == "Fn" {
+      let nameNode = kidOf(inner, ["Name"])
+      if nameNode == none {
+        return .failed(message: missingKid(inner, ["Name"]))
+      }
+      let name = src(text, nameNode)
+      let paramsNode = kidOf(inner, ["Params"])
+      if paramsNode == none {
+        return .failed(message: missingKid(inner, ["Params"]))
+      }
+      let params = kidsOf(paramsNode, ["Name"]).map((p) => src(text, p))
+      // GUESS: Set() takes a list, and .count gives its size.
+      if Set(params).count != params.count {
+        return .failed(message: "the function '{name}' has two parameters with one name")
+      }
+      let body = kidOf(inner, ["Expr"])
+      if body == none {
+        return .failed(message: missingKid(inner, ["Expr"]))
+      }
+      // GUESS: a field of an inout record can be assigned through a map index: st.funcs[name] = ...
+      st.funcs[name] = FuncDef(params: params, body: body)
+      if last {
+        return .failed(message: "the last statement must be an expression, not a function definition")
+      }
+    } else {
+      let scope = st.vars
+      match ev(&st, scope, inner, 0) {
+        .failed(message) => { return .failed(message: message) }
+        .number(v) => { value = v }
+      }
+    }
+  }
+  if !value.isFinite {
+    return .failed(message: "the result is not a finite number")
+  }
+  // A printed -0 already reads 0; this makes the number itself 0.
+  if value == 0 {
+    return .number(n: 0)
+  }
+  return .number(n: value)
+}
+
+// The entry point. Builds the result shape the JS guarded() built.
+pub fn evaluateCalc(root: Node, text: String) -> EvalResult {
+  match run(root, text) {
+    .number(value) => {
+      let shown = "{value}"
+      return EvalResult(ok: true, lines: [line(LineKind.value, "value = {shown}")], value: shown)
+    }
+    .failed(message) => {
+      return EvalResult(ok: false, message: message, lines: [Line]())
+    }
+  }
+}
