@@ -1,0 +1,68 @@
+[
+ {
+  "name": "empty object",
+  "input": "{}",
+  "canonical": "{}",
+  "sha256": "sha256-RBNvo1WzZ4oRRq0W9+hknpT7T8If536DEMBg9hyq/4o="
+ },
+ {
+  "name": "empty array",
+  "input": "[]",
+  "canonical": "[]",
+  "sha256": "sha256-T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU="
+ },
+ {
+  "name": "scalars",
+  "input": "[null,true,false,0,-0,1,-1,\"\",\"\"]",
+  "canonical": "[null,true,false,0,-0,1,-1,\"\",\"\"]",
+  "sha256": "sha256-oDcmvQIWtfGbgzrrL/8V76t769u2SVqihME2d2AfgDI="
+ },
+ {
+  "name": "keys sort",
+  "input": "{\"b\":1,\"a\":{\"z\":[{\"y\":2,\"x\":1}],\"c\":null}}",
+  "canonical": "{\"a\":{\"c\":null,\"z\":[{\"x\":1,\"y\":2}]},\"b\":1}",
+  "sha256": "sha256-vP24bXQeZWuoPB2cfeA52C9RrUpccLIk/eLLlScSZgA="
+ },
+ {
+  "name": "keys sort by UTF-16 unit",
+  "input": "{\"\\uffff\":1,\"\\ud800\\udc00\":2,\"a\":3,\"B\":4,\"\":5}",
+  "canonical": "{\"\":5,\"B\":4,\"a\":3,\"𐀀\":2,\"￿\":1}",
+  "sha256": "sha256-WQ5zs0ajGkSXxvLI4526sOkfD7qpeCe21JpEAJID/yw="
+ },
+ {
+  "name": "key order is not insertion order",
+  "input": "{\"zeta\":1,\"alpha\":2,\"Mid\":3,\"10\":4,\"9\":5}",
+  "canonical": "{\"10\":4,\"9\":5,\"Mid\":3,\"alpha\":2,\"zeta\":1}",
+  "sha256": "sha256-yfQwzAccY85gce1v8DyRkGvB6sTjDnjvFOh/9zSVvLI="
+ },
+ {
+  "name": "non-finite and negative zero",
+  "input": "[NaN,Infinity,-Infinity,-0,0]",
+  "canonical": "[NaN,Infinity,-Infinity,-0,0]",
+  "sha256": "sha256-NO3R/SIf+At6S7hX5Pk6j2QHzZe9mNrkCvBZ/7rjWEM="
+ },
+ {
+  "name": "number layouts",
+  "input": "[0.1,100,123456789012345680000,1e21,1.5e300,0.000001,1e-7,1.2345e-7,5e-324,1.7976931348623157e308,9007199254740993,0.30000000000000004,-12.5,1e0,1E5,2.5e-3]",
+  "canonical": "[0.1,100,123456789012345680000,1e+21,1.5e+300,0.000001,1e-7,1.2345e-7,5e-324,1.7976931348623157e+308,9007199254740992,0.30000000000000004,-12.5,1,100000,0.0025]",
+  "sha256": "sha256-I0cjIgI2DYcNmOWeNRaZ+QvWW0RyglmiFBdOEIc8E9o="
+ },
+ {
+  "name": "string escapes",
+  "input": "\"a\\\"b\\\\c\\n\\r\\t\\b\\f\\u0001\\u001f/\\u007fé\\u2028\\ud83d\\ude00\"",
+  "canonical": "\"a\\\"b\\\\c\\n\\r\\t\\b\\f\\u0001\\u001f/é 😀\"",
+  "sha256": "sha256-P/Wr20+Mrd6s7ttQu56WcpewKwo4TTjYHUt/oBWQDfg="
+ },
+ {
+  "name": "nested",
+  "input": "{\"a\":[[],{},[[1,2],{\"k\":[true,null]}]],\"b\":{\"c\":{\"d\":{\"e\":[]}}}}",
+  "canonical": "{\"a\":[[],{},[[1,2],{\"k\":[true,null]}]],\"b\":{\"c\":{\"d\":{\"e\":[]}}}}",
+  "sha256": "sha256-aF/k5AE+LXU4WGJkzEMpvY5Xo5g3ukjVQWTYsFewoLw="
+ },
+ {
+  "name": "a build record",
+  "input": "{\"params\":{\"depth\":{\"type\":\"number\",\"min\":0,\"max\":9,\"valueType\":\"number\"}},\"wires\":[],\"name\":\"cave\",\"reads\":[{\"file\":\"a.js\",\"line\":3}]}",
+  "canonical": "{\"name\":\"cave\",\"params\":{\"depth\":{\"max\":9,\"min\":0,\"type\":\"number\",\"valueType\":\"number\"}},\"reads\":[{\"file\":\"a.js\",\"line\":3}],\"wires\":[]}",
+  "sha256": "sha256-tG1210Ug5fkZc0cKh3K32cIPKmSVRzRa2G7ILh80A+w="
+ }
+]

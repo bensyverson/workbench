@@ -1,0 +1,9 @@
+[package]
+name = "wb-base"
+description = "Spans, diagnostics, ordered maps, canonical JSON, sha256 and a seeded RNG."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true

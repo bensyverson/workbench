@@ -1,0 +1,49 @@
+# wb-base: the Rust core's shared base
+
+Spans and the UTF-16 offset map, the diagnostic shape and its code registry, an insertion-ordered map, canonical JSON, sha256 and a seeded RNG. Every other crate in the workspace builds on it ([the migration plan](../../project/2026-12-04-rust-core-migration-plan.md), "Architecture"). No dependencies, no I/O, no workbench vocabulary; it builds for `wasm32-unknown-unknown`.
+
+```rust
+use wb_base::{canonical, parse, sha256_sri, OffsetMap, Registry, Span, Code, Severity};
+
+let v = parse(r#"{"b":1,"a":[NaN,-0]}"#)?;
+assert_eq!(canonical(&v), r#"{"a":[NaN,-0],"b":1}"#);       // kit/build's canonical form
+let key = sha256_sri(canonical(&v).as_bytes());              // "sha256-<base64>", as kit/build's sha256
+
+let map = OffsetMap::new("aé\nvar x");
+assert_eq!(map.range16(Span::new(3, 6)), Some([2, 5]));      // bytes in, UTF-16 out
+```
+
+## API
+
+| Item | Does |
+|---|---|
+| `Span { start, end }` | half-open range of UTF-8 byte offsets: `new`, `len`, `is_empty`, `contains`, `join` |
+| `OffsetMap::new(text)` | byte to UTF-16 map and line table, one entry per non-ASCII character and per line: `utf16(byte)`, `byte(utf16)`, `position(byte)` (line from 1, column in UTF-16 units from 0), `loc(span)`, `range16(span)`; each is `None` for an offset off a character boundary or past the end |
+| `Diagnostic { code, severity, message, tip, range, edits }` | one finding, the JS kit's shape (kit/parse `ast.d.ts`, kit/bench `tree.d.ts`) with the same field meanings; `range` is in bytes inside the core |
+| `Diagnostic::to_json(&OffsetMap)` | the JS shape as a `Value`: `code, severity, message, tip, loc, range` and `edits` when there are some, with UTF-16 `range`s and `loc` computed from the text; `None` if a range does not fit it |
+| `Edit { range, text }`, `Severity` | a machine-applicable replacement; `Error` or `Warning` (`"error"`, `"warning"`) |
+| `Code { code, severity, title }` | a crate declares its codes as a `const` slice |
+| `Registry` | `add`, `add_all`, `get`, `iter` (registration order), `diagnostic(code, message, tip, range)` which takes the severity the registry holds |
+| `OrderedMap<K, V>` | iterates in insertion order; `insert` (an existing key keeps its place), `get`, `get_mut`, `remove` (keeps order), `get_index`, `iter`, `keys`, `values`; `FromIterator`; `PartialEq` compares entries in order |
+| `Value`, `parse(text)`, `canonical(&value)`, `number_text(f64)` | JSON with ordered objects; the reader and the canonical writer below |
+| `sha256(bytes)`, `Sha256`, `sha256_hex`, `sha256_sri` | FIPS 180-4; one shot or incremental; hex, or `sha256-<base64>` as kit/build and kit/package write keys |
+| `Rng::new(seed)` | `next_u32`, `next_f64`, `between`, `int` (both ends inclusive), `chance`, `pick` |
+
+## Invariants
+
+- **Canonical JSON equals kit/build's `canonical`, byte for byte.** Object keys sort by UTF-16 code unit (JavaScript's default `sort`; UTF-8 byte order differs above U+FFFF). Numbers use ECMAScript's `Number::toString` layout (`1e+21`, `1e-7`, `123456789012345680000`); `NaN`, `Infinity`, `-Infinity` and `-0` are spelled out. Strings escape as `JSON.stringify` does (`\b \t \n \f \r`, other controls as `\u00xx`, nothing else). The reader accepts those four tokens so canonical text reads back and writes the same. Proven by the golden in `tests/golden/canonical.json` ([scripts/parity](../../scripts/parity/README.md)).
+- **The reader keeps source order and takes the last of a duplicate key** (in the first key's place), as a JS object does. Nesting past `MAX_DEPTH` (256) is an error with the bracket's offset. A `\u` escape that is a lone surrogate is an error, because a Rust `String` cannot hold one; the page decodes UTF-16 once at the edge ([the plan](../../project/2026-12-04-rust-core-migration-plan.md), "The boundary"), where a lone surrogate becomes a diagnostic.
+- **No observable behavior depends on `HashMap` order.** `OrderedMap` keeps a hash index only to look keys up and never iterates it. Any new code that needs an order says which.
+- **Offsets are UTF-8 bytes inside the core and UTF-16 at the edge.** `Span` is bytes. Only `\n` ends a line (a `\r` is a column), as in the JS lexers.
+- **The RNG is mulberry32**, the stream the JS tests already use (`scripts/bench-port/checker/random.js`, `kit/run/test/*-walk.js`), so a Rust test and a JS test given one seed draw the same numbers, which parity goldens rely on (`tests/golden/rng.json`). It has a 32-bit state: fine for fuzz and test inputs, not for anything that must not repeat or resist guessing. `int(lo, hi)` is `lo + floor(next * (hi - lo + 1))`, the JS formula, so it carries the same slight bias for ranges that do not divide 2^32.
+- **sha256 is tested against published vectors:** FIPS 180-2 / NIST's "abc", the 448-bit and 896-bit messages and one million `a`, plus the empty string; and against `node:crypto` for lengths on the 55/56/64-byte padding edges.
+- **Zero crates, dev-dependencies included.**
+
+## Codes
+
+wb-base defines no diagnostic codes; it holds the registry other crates fill. A code is one or more capital letters then three or more digits (`E001`, `P012`); `Registry::add` refuses a duplicate or a malformed one. Each crate lists its own codes in its README and registers them in one `const` slice.
+
+## Traps
+
+- **A test that builds a `Value::Object` and compares it with `==` fails when only the key order differs** → `OrderedMap` equality is order-sensitive on purpose; compare `canonical(&v)` when order is not the point. (confirmed 2026-12-04)
+- **`canonical` of a value read from text with a repeated key shows the last value, in the first key's place** → that is the JS object rule, not a bug. (confirmed 2026-12-04)

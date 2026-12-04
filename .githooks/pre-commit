@@ -2,6 +2,8 @@
 # Type-check and test before every commit. Skips nothing: a red suite blocks the commit.
 # The fast suite has a 30 s budget; past it this warns (it does not block), and
 # slow tests belong in the prerelease suite (AGENTS.md, Stack).
+# The Rust gate follows: fmt, clippy, tests and a wasm build of the libraries. Its test run
+# has its own 30 s warning, and build time is reported apart from it.
 set -e
 budget=30
 npm run --silent typecheck
@@ -11,3 +13,25 @@ elapsed=$(( $(date +%s) - start ))
 if [ "$elapsed" -gt "$budget" ]; then
   echo "warning: npm test took ${elapsed}s, over the ${budget}s budget. Move slow tests to a prerelease/ folder as *.prerelease.js (npm run test:prerelease)." >&2
 fi
+
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "error: cargo is not on PATH; the Rust gate needs rustup's toolchain (rust-toolchain.toml pins it)." >&2
+  exit 1
+fi
+cargo fmt --check
+cargo clippy --workspace --all-targets --quiet -- -D warnings
+# Build the tests first so the run below times the tests, not the compiler.
+start=$(date +%s)
+cargo test --workspace --no-run --quiet
+built=$(( $(date +%s) - start ))
+start=$(date +%s)
+cargo test --workspace --quiet
+elapsed=$(( $(date +%s) - start ))
+echo "rust: tests built in ${built}s, ran in ${elapsed}s"
+if [ "$elapsed" -gt "$budget" ]; then
+  echo "warning: cargo test ran ${elapsed}s, over the ${budget}s budget. Mark slow tests #[ignore = \"prerelease\"] (npm run test:prerelease)." >&2
+fi
+# The libraries must build for wasm. The wasm-dev profile is release without LTO, so this stays quick.
+cargo build --workspace --lib --target wasm32-unknown-unknown --profile wasm-dev --quiet
+# TODO(wb-wasm leaf): once crates/wb-wasm exists, build it with --release, gzip the .wasm and fail when
+# it is more than 10% over crates/wb-wasm/SIZE (plan: project/2026-12-04-rust-core-migration-plan.md, "Testing and tooling").

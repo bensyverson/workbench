@@ -32,3 +32,6 @@ scripts/**/out/
 
 # local tool state
 .timetattle-project.json
+
+# Rust
+target/

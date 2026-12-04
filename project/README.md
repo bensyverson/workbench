@@ -6,6 +6,8 @@ Dated plans, findings, designs and decisions, the written history of the workben
 
 An agent works in its own git worktree under `.claude/worktrees/<name>`. A worktree has no gitignored files, so it has no `node_modules`: link the main checkout's with `ln -sfn /Users/ben/git/workbench/node_modules <worktree>/node_modules` and remove the link before handing back. `npm test` needs no packages and runs without it. `.gitignore` names `node_modules` without a trailing slash so that the link, a file, is ignored too.
 
+Rust: each worktree builds into its own `target/` (gitignored, so a fresh worktree starts cold; see the build times in the notes of leaf `aiHaM4`). Do not share one `CARGO_TARGET_DIR` between worktrees: cargo locks the directory for a whole build, so parallel agents would queue on each other. Stale worktrees each keep a `target/`; delete them at integration. When more than three agents may build at once, the dispatcher sets `CARGO_BUILD_JOBS` (cores divided by the number of building agents, at least 2) so they do not starve each other. `rust-toolchain.toml` makes the first `cargo` call in a worktree install the pinned toolchain if the machine lacks it, which needs the network.
+
 `.jobs/log/*.jsonl` is tracked, and it is `job`'s source of truth: every `job` write appends to it, uncommitted. `.jobs.db` is a disposable cache that the next write rebuilds from the log.
 
 ## Traps
