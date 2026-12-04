@@ -151,3 +151,19 @@ test("a play's log written to text replays on a load of its own, building from t
   assert.equal(again.ok, true, JSON.stringify(again.diagnostics));
   assert.deepEqual(radii(again.run.state("bench")), [7, 20]);
 });
+
+test("a session handed a log and its build still takes an edit of its own, and a param after it builds from that text", async () => {
+  const loaded = await focused(REMOVABLE);
+  const sent = /** @type {any} */ (await judgeInputs(flags([{ arg: "bench.lens#0:0.radius", value: 7 }]), loaded, 0, ENV, () => false));
+  const build = /** @type {any} */ (await replayBuild(loaded, { inputs: sent.entries }, ENV));
+  const session = createSession(loaded, { requestFrame: () => {}, run: { seed: 0, inputs: sent.entries, build } });
+  session.page.run.runUntil(0.5);
+  const logged = sent.entries.find((/** @type {any} */ e) => e.kind === "rebuild").text;
+  const w = writeBack(logged, session.recordOf("bench"), "arg.bench.lens#1:0.radius", 11, textFileOf(loaded));
+  assert.ok(w.ok, JSON.stringify(w));
+  assert.deepEqual(session.install(await reloadText(loaded, w.text, { ...ENV, renderCheck: async () => [] })), { ok: true });
+  assert.deepEqual(session.setParam("bench", "focus", 6), []);
+  session.page.run.runUntil(1);
+  assert.deepEqual(radii(session.page.run.state("bench")), [7, 11]);
+  session.stop();
+});

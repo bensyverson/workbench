@@ -58,9 +58,10 @@ export function createSession(loaded, options) {
   let flushEdits = () => {};
   /** The user parts: every part but the page. */
   const userParts = composed.parts.filter((/** @type {any} */ p) => !isPagePart(p)).map((/** @type {any} */ p) => /** @type {string} */ (p.name));
+  const logBuild = options.run?.build;
   // the text in force, and which record is its own (session-text.js)
   const runText = createSessionText({
-    loaded, composed, userParts, logBuild: options.run?.build,
+    loaded, composed, userParts, logBuild,
     // each is made further down, and none is called before the session is
     refuse: (r) => refuse(r), dropDrags: () => dropDrags(), notify: () => notify(),
     onProblem: (message) => options.onProblem?.(message),
@@ -70,7 +71,9 @@ export function createSession(loaded, options) {
     composed, runtimes: loaded.runtimes, packages: loaded.packages.map((p) => p.loaded),
     requestFrame: (cb) => frame((ms) => { flushEdits(); cb(ms); notify(); }),
     texts, textFile: textFileOf(loaded),
-    ...(loaded.rebuild || options.run ? { run: { ...(loaded.rebuild ? { build: runText.build } : {}), ...(options.run ?? {}) } } : {}),
+    // a handed log's build knows that log's texts alone, so beside a rebuild the run asks the session's, which turns to it
+    // for those; `build: undefined` still means none
+    ...(loaded.rebuild || options.run ? { run: { ...(loaded.rebuild ? { build: runText.build } : {}), ...(options.run ?? {}), ...(loaded.rebuild && logBuild ? { build: runText.build } : {}) } } : {}),
   });
   runText.attach(page);
   const series = new SeriesStore();

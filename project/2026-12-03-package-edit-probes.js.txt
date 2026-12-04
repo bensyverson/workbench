@@ -1,0 +1,186 @@
+// Probes from the session 39 review of 5401a9ae and 43619c9a. Run with node --test; import paths name the removed review worktree: point them at the repo.
+
+// ---- k022
+// probe: K022 reached through a grammar facade; and two opens at once
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const W = "/Users/ben/git/workbench/.claude/worktrees/agent-ac090d09d49aea70e";
+const { createCore } = await import(`${W}/kit/core/core.js`);
+const { createSession } = await import(`${W}/kit/page/host/session.js`);
+const { frames } = await import(`${W}/kit/page/fixtures/bench.js`);
+const { hashText, textOf, MANIFEST_PATH } = await import(`${W}/kit/package/index.js`);
+const { blobEnv, ROOT } = await import(`${W}/kit/page/host/test/examples-fixture.js`);
+const { readPackageDir } = await import(`${W}/scripts/pkg/dir.js`);
+
+const views = () => ({ packages: { dots: readPackageDir(`${ROOT}examples/views/dots`), badge: readPackageDir(`${ROOT}examples/views/badge`) }, glue: { path: "workbench.js", text: readFileSync(`${ROOT}examples/views/workbench.js`, "utf8") } });
+
+async function desk(given, env) {
+  const core = createCore({ env, requestFrame: frames().requestFrame, createSession });
+  core.add(given);
+  await core.open();
+  return { core, listed: () => core.diagnostics().map((x) => x.text).join("\n") };
+}
+const textAt = (d, p) => d.core.readPackageFile("dots", p).text;
+const labels = (d) => JSON.stringify(d.core.loaded.composed.layout).match(/"label":"[^"]*"/g).join(" ");
+
+test("K022 facade: an element reaching the grammar's definition through a module that is not entry.grammar", async () => {
+  const g = views();
+  const { dots } = g.packages;
+  const core_ = textOf(dots["dots.grammar.js"]);
+  const facade = `export { dots } from "./dots-core.js";\n`;
+  const table = `import "./dots-core.js";\n${textOf(dots["dots-table.js"])}`;
+  const m = JSON.parse(textOf(dots[MANIFEST_PATH]));
+  m.files["dots-core.js"] = await hashText(core_);
+  m.files["dots.grammar.js"] = await hashText(facade);
+  m.files["dots-table.js"] = await hashText(table);
+  m.lib = ["dots-core.js"];
+  g.packages.dots = { ...dots, "dots-core.js": core_, "dots.grammar.js": facade, "dots-table.js": table, [MANIFEST_PATH]: JSON.stringify(m, null, 2) };
+  const d = await desk(g, blobEnv());
+  console.log("status", d.core.status, d.listed().slice(0, 400));
+  const url = () => d.core.loaded.packages.find((x) => x.name === "dots").urls.get("dots-core.js");
+  const u1 = url();
+  const ui = textAt(d, "dots.ui.js");
+  const first = labels(d);
+  const a = await d.core.applyFile("dots", "dots.ui.js", ui.replace('label: "Table"', 'label: "Rows"'));
+  console.log("apply", a.ok, "core module shared:", url() === u1);
+  assert.notEqual(labels(d), first);
+  assert.equal((await d.core.undo()).ok, true);
+  assert.equal((await d.core.apply(`${d.core.text}// another\n`)).ok, true);
+  console.log("first   ", first);
+  console.log("after   ", labels(d));
+  assert.equal(labels(d), first, "after Undo, a Program edit must build with the first UI");
+});
+
+test("two opens at once give one page two URLs for one element module", async () => {
+  const d = await desk(views(), blobEnv());
+  const env = blobEnv();
+  const core = createCore({ env, requestFrame: frames().requestFrame, createSession });
+  core.add(views());
+  const u = () => core.loaded.packages.find((x) => x.name === "dots").urls.get("dots-field.js");
+  const a = core.open();
+  const b = core.open();
+  await Promise.all([a, b]);
+  const first = u();
+  await core.open();
+  console.log("same after concurrent opens:", u() === first);
+  assert.ok(u() === first);
+});
+
+// ---- load
+import { test } from "node:test";
+const W = "/Users/ben/git/workbench/.claude/worktrees/agent-ac090d09d49aea70e";
+const { surveyPackages, surveyGlue, SURVEY } = await import(`${W}/kit/page/host/test/examples-fixture.js`);
+const { desk, settle } = await import(`${W}/kit/page/host/test/editor-desk-fixture.js`);
+const openSurvey = async (core) => { core.add({ packages: surveyPackages(), glue: { path: SURVEY.glue, text: surveyGlue() } }); await core.open(); };
+
+test("D: a Program Apply made while another open is loading: what is answered", async () => {
+  const d = await desk(openSurvey);
+  const D = `${d.core.text}// typed during a slow open\n`;
+  const opening = d.core.open();
+  const r = await d.core.apply(D);
+  console.log("status at answer:", d.core.status, "ok:", r.ok, "changed:", r.changed);
+  await opening; await settle();
+  console.log("after open the text holds it:", d.core.text === D, "canUndo", d.core.canUndo, "editor diagnostics:", d.core.diagnostics().filter((x) => x.source === "editor").length);
+});
+
+// ---- drafts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+const W = "/Users/ben/git/workbench/.claude/worktrees/agent-ac090d09d49aea70e";
+const { textOf } = await import(`${W}/kit/package/index.js`);
+const { surveyPackages, surveyGlue, SURVEY } = await import(`${W}/kit/page/host/test/examples-fixture.js`);
+const { desk, marked, settle } = await import(`${W}/kit/page/host/test/editor-desk-fixture.js`);
+
+const openSurvey = async (core) => { core.add({ packages: surveyPackages(), glue: { path: SURVEY.glue, text: surveyGlue() } }); await core.open(); };
+const LIB = ["rover", "rover.runtime.js"];
+const PROGRAM = [null, "workbench.js"];
+const original = ([l, p]) => textOf(surveyPackages([l])[l][p]);
+const draft = (d, f, change) => { d.pick(...f); d.type(change(d.area().value)); return d.area().value; };
+
+test("A: Apply all puts an 'under' draft of an unseen file over a change", async () => {
+  const d = await desk(openSurvey);
+  draft(d, LIB, (t) => t.replace("const SPEED = 30", "const SPEED = 60"));
+  // the file moves under it, overlapping
+  assert.equal((await d.core.applyFile(...LIB, original(LIB).replace("const SPEED = 30", "const SPEED = 45"))).ok, true);
+  await settle();
+  assert.match(d.text(), /changed under this draft/);
+  draft(d, PROGRAM, (t) => `${t}// a note\n`);
+  console.log("shown with the Program:", /changed under this draft/.test(d.text()), d.options().filter((o) => /draft/.test(o.textContent)).map((o) => o.textContent));
+  await d.press("Apply all 2 drafts");
+  console.log("LIB now:", /SPEED = \d+/.exec(d.core.readPackageFile(...LIB).text)[0]);
+});
+
+test("B: a draft set aside is overwritten by a later one of the same file and text", async () => {
+  const d = await desk(openSurvey);
+  const D1 = draft(d, LIB, (t) => `${t}// D1\n`);
+  // another version of the package is given: D1 waits
+  const other = surveyPackages(["rover"]).rover;
+  const v2 = `${original(LIB)}// v2\n`;
+  const { hashText, MANIFEST_PATH } = await import(`${W}/kit/package/index.js`);
+  const m = JSON.parse(textOf(other[MANIFEST_PATH])); m.files[LIB[1]] = await hashText(v2);
+  d.core.add({ packages: { rover: { ...other, [LIB[1]]: v2, [MANIFEST_PATH]: JSON.stringify(m) } } });
+  await d.core.open(); d.panel.build(); await settle();
+  d.pick(...LIB);
+  assert.equal(d.area().value, v2);
+  // the person puts the old text back, then drafts again
+  d.type(original(LIB)); await d.press("Apply");
+  console.log("after putting old text back, D1 offered:", d.area().value === D1);
+  draft(d, LIB, (t) => `${t}// D3\n`);
+  await d.core.open(); d.panel.build(); await settle();
+  d.core.add({ packages: { rover: surveyPackages(["rover"]).rover } });
+  await d.core.open(); d.panel.build(); await settle();
+  d.pick(...LIB);
+  console.log("shown:", d.area().value.slice(-8));
+});
+
+test("C: a draft typed back to its old base while under is lost to another open", async () => {
+  const d = await desk(openSurvey);
+  draft(d, LIB, (t) => t.replace("const SPEED = 30", "const SPEED = 60"));
+  assert.equal((await d.core.applyFile(...LIB, original(LIB).replace("const SPEED = 30", "const SPEED = 45"))).ok, true);
+  await settle();
+  d.pick(...LIB);
+  d.type(original(LIB));
+  console.log("marked before open:", marked(d));
+  await d.core.open(); d.panel.build(); await settle();
+  console.log("marked after open:", marked(d));
+});
+
+test("D: a Program Apply made while another open is loading", async () => {
+  const d = await desk(openSurvey);
+  const D = draft(d, PROGRAM, (t) => `${t}// typed during a slow open\n`);
+  const opening = d.core.open();
+  d.button("Apply").onclick();
+  await opening; await settle(); d.panel.build(); await settle();
+  d.pick(...PROGRAM);
+  console.log("kept:", d.area().value === D, d.core.text === D, d.core.diagnostics().filter((x) => x.source === "editor").map((x) => x.text.slice(0, 160)));
+});
+
+// ---- race
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const W = "/Users/ben/git/workbench/.claude/worktrees/agent-ac090d09d49aea70e";
+const { createCore } = await import(`${W}/kit/core/core.js`);
+const { createSession } = await import(`${W}/kit/page/host/session.js`);
+const { frames } = await import(`${W}/kit/page/fixtures/bench.js`);
+const { blobEnv, ROOT } = await import(`${W}/kit/page/host/test/examples-fixture.js`);
+const { readPackageDir } = await import(`${W}/scripts/pkg/dir.js`);
+const views = () => ({ packages: { dots: readPackageDir(`${ROOT}examples/views/dots`), badge: readPackageDir(`${ROOT}examples/views/badge`) }, glue: { path: "workbench.js", text: readFileSync(`${ROOT}examples/views/workbench.js`, "utf8") } });
+test("an earlier open that finishes last leaves the loader with another URL than the one in front", async () => {
+  const base = blobEnv();
+  let slow = true, release;
+  const gate = new Promise((r) => { release = r; });
+  const env = { ...base, importUrl: async (u) => { const mine = slow; if (mine) await gate; return base.importUrl(u); } };
+  const core = createCore({ env, requestFrame: frames().requestFrame, createSession });
+  core.add(views());
+  const u = () => core.loaded.packages.find((x) => x.name === "dots").urls.get("dots-field.js");
+  const a = core.open();
+  await new Promise((r) => setTimeout(r, 5));
+  slow = false;
+  await core.open();
+  const front = u();
+  release(); await a;
+  await core.open();
+  assert.ok(u() === front, "the element module's URL moved under an unchanged file");
+});
