@@ -1,0 +1,212 @@
+bench 1
+use "analyze.bench" { analyze, Analysis }
+
+/// The shapes of data/languages.json.
+record Sample { title: String, note: String, source: String, grammar: String? }
+record LanguageInfo { id: String, title: String, blurb: String, evaluates: bool, samples: [Sample] }
+record Catalog { languages: [LanguageInfo] }
+
+file languagesFile: Catalog = "data/languages.json"
+file grammarFiles: [String: String] = "data/*.peg" // STRAIN: keyed by a String stem, and read with String(<language>); I wanted to key by Language, but the pages key a glob by file-name text only
+
+name Language from languagesFile.languages[].id // GUESS: `from <constant>.<path>` accepts `languages[].id` where the file record's id is a String
+
+pub builder Playground {
+  language: Language = .calc, // GUESS: a name from a data file may be written `.calc` as a default, as an enum member is
+  example: int = 0,
+  depth: int in 1...24 = 24,
+  simplify: bool = true,
+}
+
+/// What the person sends, in one order. One case per input.
+union Edit {
+  source(text: String),
+  grammar(text: String),
+  pick(language: Language, example: int), // STRAIN: the task wants a language id string that may be unknown ("changes nothing"); a Language name cannot be unknown, so that case is gone and the wire record carries a name, not text
+  select(node: int),
+  depth(levels: f64), // GUESS: "a number of levels" arrives as f64 so it can be rounded
+  simplify(on: bool),
+}
+
+record Query {
+  language: String, // STRAIN: analyze wants the id as text, so I convert with String(<language>) at the call
+  source: String,
+  grammar: String,
+  depth: int,
+  simplify: bool,
+  selected: int,
+}
+
+record Loaded { example: int, grammar: String, source: String }
+
+record State {
+  out language: Language,
+  example: int,
+  source: String,
+  grammar: String,
+  depth: int in 1...24,
+  simplify: bool,
+  selected: int = -1,
+  analysis: Analysis = Analysis(), // GUESS: Analysis() is allowed as a default because every field has one
+  out grammarOk: bool = false,
+  out parsed: bool = false,
+  out evaluated: bool = false,
+  out result: String = "",
+  out errorLine: int = 0,
+  out errorColumn: int = 0,
+  out nodeCount: int = 0,
+}
+
+union PlayProblem {
+  exampleOutOfRange(language: Language, example: int, count: int, at: Site),
+}
+
+// The list of languages and each example's title and note are not copied into the state:
+// they never change, and the views may read languagesFile. // GUESS: views can read a file constant
+
+fn loadExample(lang: Language, example: int) -> Loaded {
+  let samples = lang.entry.samples
+  let index = if example >= 0 && example < samples.count { example } else { 0 }
+  let sample = samples.get(index)
+  if sample == none { return Loaded(example: 0, grammar: "", source: "") }
+  let own = grammarFiles[String(lang)] ?? ""
+  return Loaded(example: index, grammar: sample.grammar ?? own, source: sample.source)
+}
+
+fn refresh(st: inout State) {
+  let a = analyze(Query(
+    language: String(st.language),
+    source: st.source,
+    grammar: st.grammar,
+    depth: st.depth,
+    simplify: st.simplify,
+    selected: st.selected,
+  ))
+  st.analysis = a
+  st.grammarOk = a.grammarOk
+  st.parsed = a.parsed
+  st.evaluated = a.evalOk
+  st.result = a.result
+  st.errorLine = if a.parsed { 0 } else { a.errorLine }
+  st.errorColumn = if a.parsed { 0 } else { a.errorColumn }
+  st.nodeCount = a.nodeCount
+}
+
+pub language Playground {
+  fn check(p: Playground) -> [PlayProblem] {
+    var found: [PlayProblem] = []
+    let count = p.language.entry.samples.count
+    if p.example < 0 || p.example >= count {
+      found.push(.exampleOutOfRange(language: p.language, example: p.example, count: count, at: site(p.example)))
+    }
+    return found
+  }
+
+  fn describe(e: PlayProblem) -> Report {
+    return match e {
+      .exampleOutOfRange(language, example, count) => Report(
+        message: "The {language} language has {count} examples, so example {example} does not exist.",
+        tip: if count > 0 { "Use an example number from 0 to {count - 1}." } else { none },
+      )
+    }
+  }
+
+  fn clock(p: Playground) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Playground) -> State {
+    let loaded = loadExample(p.language, p.example)
+    var st = State(
+      language: p.language,
+      example: loaded.example,
+      source: loaded.source,
+      grammar: loaded.grammar,
+      depth: p.depth,
+      simplify: p.simplify,
+    )
+    refresh(&st)
+    return st
+  }
+
+  fn step(st: inout State, p: Playground, edits: [Edit] max 40) { // GUESS: one list for six inputs; max is 8+8+4+8+8+4 = 40 since per-case limits cannot be written // STRAIN: I wanted max 8 / 8 / 4 / 8 / 8 / 4 per input
+    if edits.count > 0 {
+      for e in edits {
+        match e {
+          .source(text) => {
+            if text != st.source {
+              st.source = text
+              st.selected = -1
+            }
+          }
+          .grammar(text) => {
+            if text != st.grammar {
+              st.grammar = text
+              st.selected = -1
+            }
+          }
+          .pick(language, example) => {
+            let loaded = loadExample(language, example)
+            st.language = language
+            st.example = loaded.example
+            st.grammar = loaded.grammar
+            st.source = loaded.source
+            st.selected = -1
+          }
+          .select(node) => {
+            st.selected = node
+          }
+          .depth(levels) => {
+            if !levels.isNan {
+              let held = max(1.0, min(24.0, roundHalfUp(levels))) // GUESS: "round it" means roundHalfUp
+              st.depth = int(held).clamped() // GUESS: clamped() works on an int going into an `int in` place
+            }
+          }
+          .simplify(on) => {
+            st.simplify = on
+          }
+        }
+      }
+      refresh(&st)
+    }
+  }
+
+  fn text(st: State, p: Playground) -> String {
+    let a = st.analysis
+    let info = st.language.entry
+    var lines: [String] = ["{info.title}, example {st.example + 1} of {info.samples.count}"]
+    if !a.grammarOk {
+      lines.push("grammar: not usable")
+      for pr in a.problems {
+        if pr.severity == "error" {
+          lines.push("  line {pr.line}: {pr.message}")
+        }
+      }
+    } else {
+      let warnings = a.problems.filter((x) => x.severity == "warning").count
+      if warnings > 0 {
+        lines.push("grammar: ok ({warnings} warning(s))")
+      } else {
+        lines.push("grammar: ok")
+      }
+    }
+    if a.gaveUp != "" {
+      lines.push("parse: {a.gaveUp}")
+    } else if a.parsed {
+      lines.push("parse: ok, {a.nodeCount} nodes, {a.steps} steps")
+    } else {
+      lines.push("parse error at line {a.errorLine}, column {a.errorColumn}: {a.errorMessage}")
+    }
+    if a.evalState == "ok" {
+      lines.push("result: {a.result}")
+    } else if a.evalState == "error" {
+      lines.push("cannot evaluate: {a.evalMessage}")
+    } else if a.evalMessage != "" {
+      lines.push(a.evalMessage)
+    }
+    if st.selected >= 0 {
+      lines.push("selected: {a.selInfo}")
+    }
+    return lines.join("\n")
+  }
+}

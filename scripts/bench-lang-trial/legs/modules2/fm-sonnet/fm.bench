@@ -1,0 +1,176 @@
+bench 1
+use "pitch.bench" { noteHz, noteName, opHz }
+use "graph.bench" { order }
+
+// A Program declares envelope names and operator names as bare identifiers.
+name EnvName
+name OpName
+
+record Settings {
+  sampleRate: int in 8000...96000 = 44100,
+  voices: int in 1...16,
+  bits: int in 4...24 = 16,
+  gain: f64 in 0...1 = 0.45,
+  transpose: f64 in -24...24 = 0,
+  stretch: f64 in 0.25...4 = 1,
+}
+
+record Envelope {
+  attack: f64 in 0...10,
+  decay: f64 in 0...10,
+  sustain: f64 in 0...1,
+  release: f64 in 0...10,
+}
+
+record Operator {
+  ratio: f64 in 0...24,
+  level: f64 in 0...8,
+  feedback: f64 in 0...4 = 0,
+  detune: f64 in -100...100 = 0,
+  velocitySensitivity: f64 in 0...1 = 0.5,
+  envelope: EnvName,
+}
+
+record Cable {
+  from: OpName,
+  to: OpName,
+  amount: f64 in 0...8,
+}
+
+record Note {
+  note: int in 0...127,
+  velocity: f64 in 0...1,
+  start: f64 in 0...60,
+  duration: f64 in 0...60,
+}
+
+pub builder FM {
+  settings: Settings,
+  envelope: [EnvName: Envelope],
+  operator: [OpName: Operator] max 8,
+  cable: [Cable],
+  carrier: [OpName] min 1,
+  note: [Note] min 1,
+  velocityCurve: ((f64 in 0...1) -> f64 in 0...1)?, // GUESS: a range type is allowed inside a function type
+  brightness: Param<f64>?,
+}
+
+union Problem {
+  selfCable(op: OpName, at: Site),
+  cycle,
+  silent,
+  alias(op: OpName, hz: f64, note: String, at: Site),
+}
+
+record KeyEvent {
+  index: int,
+  on: bool,
+  velocity: f64,
+}
+
+record Voice {
+  note: int,
+  velocity: f64,
+  held: bool,
+  age: int,
+}
+
+// STRAIN: the task asks the state to keep a copy of the operators, envelopes, cables and phrase for the
+// views; modules.md says the views get `p`, so no copy is kept here. Unsure the task's view is meant.
+record State {
+  voices: [Voice max 16] = [], // GUESS: `[]` fills a capped list default
+  played: int = 0,
+  out sounding: int = 0,
+  out anyHeld: bool = false,
+}
+
+pub language FM {
+  fn check(p: FM) -> [Problem] {
+    var found: [Problem] = []
+    for (i, c) in p.cable.indexed() {
+      if c.from == c.to {
+        found.push(.selfCable(op: c.from, at: site(p.cable[i])))
+      }
+    }
+
+    // A self-cable is reported above; leave it out so it is not also reported as a cycle.
+    let real = p.cable.filter((c) => c.from != c.to)
+    let ordering = order(p.operator.keys, real)
+    if ordering == none {
+      found.push(.cycle)
+    }
+
+    if p.carrier.all((c) => p.operator[c].level == 0) {
+      found.push(.silent)
+    }
+
+    let top = p.note.map((n) => n.note).max()
+    if top != none {
+      let tn = f64(top) + p.settings.transpose
+      let nyquist = f64(p.settings.sampleRate) / 2
+      for (name, op) in p.operator {
+        let hz = opHz(op.ratio, op.detune, noteHz(tn))
+        if hz > nyquist {
+          found.push(.alias(op: name, hz: hz, note: noteName(tn), at: site(p.operator[name])))
+        }
+      }
+    }
+    return found
+  }
+
+  fn describe(e: Problem) -> Report {
+    return match e {
+      .selfCable(op) => Report(
+        message: "operator {op} modulates itself through a cable",
+        tip: "set its feedback instead",
+      )
+      .cycle => Report(message: "the cables form a cycle", tip: "remove a cable so every cable goes forward")
+      .silent => Report(level: .warning, message: "every carrier has level 0, so the patch is silent")
+      .alias(op, hz, note) => Report(
+        level: .warning,
+        message: "operator {op} sounds at {hz:.1} Hz on note {note}, above half the sample rate, so it will alias",
+      )
+    }
+  }
+
+  fn clock(p: FM) -> Clock {
+    return .demand
+  }
+
+  fn init(p: FM) -> State {
+    return State()
+  }
+
+  fn step(st: inout State, p: FM, key: [KeyEvent] max 32) {
+    for ev in key {
+      let note = 48 + ev.index
+      if ev.on {
+        var loudness = ev.velocity
+        if p.velocityCurve != none {
+          loudness = p.velocityCurve(ev.velocity.clamped())
+        }
+        while st.voices.count >= p.settings.voices {
+          st.voices.removeFirst() // oldest first: voices are pushed in order
+        }
+        st.voices.push(Voice(note: note, velocity: loudness, held: true, age: st.played))
+        st.played += 1
+      } else {
+        for i in 0..<st.voices.count {
+          if st.voices[i].note == note && st.voices[i].held {
+            st.voices[i].held = false
+            break
+          }
+        }
+      }
+    }
+    st.sounding = st.voices.count
+    st.anyHeld = st.voices.any((v) => v.held)
+  }
+
+  fn text(st: State, p: FM) -> String {
+    let ops = p.operator.keys.map((k) => "{k}{if p.carrier.contains(k) { "*" } else { "" }}={p.operator[k].ratio}").join(" ")
+    let cables = p.cable.map((c) => "{c.from}>{c.to}").join(" ")
+    let voices = st.voices.map((v) => "{v.note}{if v.held { "" } else { "~" }}").join(" ")
+    return "{p.name}: ops {ops}; cables {cables}; voices {voices}"
+  }
+}
