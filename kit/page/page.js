@@ -499,7 +499,7 @@ export function createPage(options) {
     /** What a host UI shows next: the instant, the run's N diagnostics and the page's H ones. */
     status() {
       return {
-        T: now(), seconds: run.seconds, clock: run.clock, paused: driver.paused, halted, locked,
+        T: now(), seconds: run.seconds, clock: run.clock, timeline: run.timeline, paused: driver.paused, halted, locked,
         diagnostics: run.diagnostics, page: diagnostics,
       };
     },

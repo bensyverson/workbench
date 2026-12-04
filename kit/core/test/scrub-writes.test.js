@@ -172,9 +172,10 @@ test("a write that failed for another reason after a scrub is still dropped, so 
 
 const GALLERY = `${ROOT}examples/gallery`;
 const unchecked = { ...env, renderCheck: async () => [] };
+/** On a display clock: the gallery's Grotesk declares "none" (no timeline), and these tests are of scrubbing a face. */
 async function grotesk() {
   const d = desk(unchecked);
-  d.core.add({ packages: { grotesk: readPackageDir(`${GALLERY}/grotesk/grotesk`) }, glue: { path: "workbench.js", text: readFileSync(`${GALLERY}/grotesk/workbench.js`, "utf8") } });
+  d.core.add({ packages: { grotesk: readPackageDir(`${GALLERY}/grotesk/grotesk`) }, glue: { path: "workbench.js", text: readFileSync(`${GALLERY}/grotesk/workbench.js`, "utf8").replace('.clock("none")', '.clock("display")') } });
   await d.core.open();
   d.play(3);
   return { ...d, initial: d.core.loaded };

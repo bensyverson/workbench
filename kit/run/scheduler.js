@@ -27,7 +27,7 @@ import { outsideWires, delivered, createTaps } from "./outside.js";
 import { grouped, isEvent, maxPort, memberData, unbacked, unbackedProblem } from "./members.js";
 import { createPlanner } from "./replan.js";
 import { toQ } from "./seconds.js";
-import { clockSourceOf, tickProblem, takesFrames } from "./clock.js";
+import { clockSourceOf, tickProblem, takesFrames, keepsTimeline } from "./clock.js";
 import { CLOCK_DEFAULT } from "../workbench/clock.js";
 import { createNextInstant } from "./next-instant.js";
 import { createRebuild } from "./rebuild.js";
@@ -361,6 +361,7 @@ export function createRun(composed, options) {
     hashes.push({ T: qText(T), hash: stateHash(parts.map((p) => [p.name, p.revision, p.stopped, p.hash])), parts: Object.fromEntries(parts.map((p) => [p.name, p.hash])) });
     feedParams(T);
     const lastCp = checkpoints.list.at(-1);
+    if (!keepsTimeline(clockSource)) return { T: qText(T), stepped };
     if (!lastCp.T || cmp(sub(T, lastCp.T), every) >= 0) checkpoints.take();
     return { T: qText(T), stepped };
   }

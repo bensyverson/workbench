@@ -20,6 +20,8 @@ Every kept leg passes `node scripts/wb/wb.js check <workbench.js>` (0 errors) an
 | `strings-layout-sonnet` | Strings trial G (word layout), Sonnet | Short and correct; difficulty 2 | A drawn line of words at their advances, not a table |
 | `glue` | A probe, not a leg (2026-12-02): can a package built with today's kit hold the composer's own rule? `glue/glue` is the package; `survey/` slows the rover after a heavy sample, `compare/` subtracts two lenses' focal lengths. Their sibling packages are links. Check each with `wb check` on its `workbench.js`; not in `gallery.json` (the build is near its file cap) and no headless screenshot was taken | Shows a rule with memory and a value computed from two parts, with no kit change | Output families, ports whose seam the Program chooses, and Event outputs |
 
+**Clocks (2026-12-04).** The timeline follows the clock source, so a workbench whose parts all step on demand and that only changes when edited declares `.clock("none")` and has no scrubber: `grotesk`, `lens-bench`, `glue/compare`, `fm-synth`, `playground` and the two strings sketches do. The package-alone presets (`grotesk-light`, `lens-bench-singlet` and the rest) have no workbench file to declare it in and still run on a display clock, with a scrubber.
+
 ## Compositions
 
 Packages put together for a use their authors did not plan, kept from two blind builds (2026-12-03, [findings](../../project/2026-12-03-composing-rung-packages-findings.md)). Each folder holds only a `workbench.js`; its packages are links to the sibling folders. Each passes `wb check` on its `workbench.js` and was looked at in headless WebKit (1600x1000, 2026-12-03). Not in `gallery.json` (the build is near its file cap).

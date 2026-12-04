@@ -23,3 +23,14 @@ export function statusText(status, waiting) {
   const paused = !status.paused ? "" : waiting ? " (paused: an input waits for Resume)" : " (paused)";
   return `${timeLabel(status)}${paused}`;
 }
+
+/**
+ * What the transport row shows. The timeline follows the clock source (Ben, 2026-12-04): a run with clock "none" moves
+ * only at an input, so Pause, Step and the scrubber have nothing to act on and are hidden. A halted page (its frame loop
+ * threw) keeps the row, since Resume is what starts the loop again.
+ * @param {{ timeline: boolean, status: { halted: unknown } }} snap  a session's snapshot
+ * @returns {{ transport: boolean, scrub: boolean }}
+ */
+export function transportShown(snap) {
+  return { transport: snap.timeline || !!snap.status.halted, scrub: snap.timeline };
+}

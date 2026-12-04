@@ -9,7 +9,9 @@
 //   the one shown)"
 //   "an edit that fails to apply leaves run, log, later history and text as they were"
 // Through a Core over the page's own sessions, as the page runs them, on the lens bench (a tick part), the gallery's
-// Grotesk (where it was reported: job VBVcUa), its Lens Bench with no clock, and the survey. None is a founding one.
+// Grotesk (where it was reported: job VBVcUa; the gallery's Grotesk declares clock "none" since 2026-12-04, so the
+// scrub tests read it on a display clock), its Lens Bench with no clock (which has no timeline), and the survey. None
+// is a founding one.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -309,6 +311,8 @@ test("a scrub during a drag cancels it first, so no preview is left in force at 
 const GALLERY = `${ROOT}examples/gallery`;
 /** The gallery's packages draw much more than a fixture: their views are not checked here at each text built. */
 const unchecked = { ...env, renderCheck: async () => [] };
+/** The gallery's workbench file on a display clock, for a scrub test of a workbench whose own clock is "none". */
+const display = (t) => t.replace('.clock("none")', '.clock("display")');
 async function gallery(folder, pkg, edit = (t) => t) {
   const d = desk(unchecked);
   d.core.add({ packages: { [pkg]: readPackageDir(`${GALLERY}/${folder}/${pkg}`) }, glue: { path: "workbench.js", text: edit(readFileSync(`${GALLERY}/${folder}/workbench.js`, "utf8")) } });
@@ -327,7 +331,7 @@ async function slideWidth(d, value) {
 const face = (d) => ({ text: run(d).state("regular").text, width: run(d).params("regular").width, written: /\.param\("width", \{ value: ([\d.]+),/.exec(d.core.text)[1] });
 
 test("Grotesk: type text, then slide the width: a scrub before both, between them and after shows each moment", async () => {
-  const d = await gallery("grotesk", "grotesk");
+  const d = await gallery("grotesk", "grotesk", display);
   const start = moment(d, "regular");
   assert.deepEqual(d.core.run.control("regular.text", { value: "Abc" }), []);
   d.play();
@@ -356,7 +360,7 @@ test("Grotesk: a param field in the Parts view and the panel's slider behave the
   };
   const seen = {};
   for (const [name, act] of Object.entries(set)) {
-    const d = await gallery("grotesk", "grotesk");
+    const d = await gallery("grotesk", "grotesk", display);
     const start = moment(d, "regular");
     await act(d);
     d.play();
@@ -368,12 +372,10 @@ test("Grotesk: a param field in the Parts view and the panel's slider behave the
   assert.deepEqual(seen.field.map((x) => x[0]), [1, 1.3, 1, 1.3]);
 });
 
-// ---- the gallery's Lens Bench with no clock: each input is its own instant, a millisecond on ----
+// ---- the gallery's Lens Bench and Grotesk with no clock: each input is its own instant, and there is no timeline ----
 
-const noClock = (t) => t.replace("    .show({", '    .clock("none")\n    .show({');
-
-test("Lens Bench with no clock: a bound slider, a param field, an Apply and an undo each have their moment", async () => {
-  const d = await gallery("lens-bench", "lensbench", noClock);
+test("Lens Bench with no clock: a bound slider, a param field, an Apply and an undo each have their moment, and a scrub moves nothing", async () => {
+  const d = await gallery("lens-bench", "lensbench");
   assert.equal(run(d).clock, "none");
   const moments = [moment(d, "sonnar")];
   const note = () => { d.play(2); moments.push(moment(d, "sonnar")); };
@@ -388,18 +390,30 @@ test("Lens Bench with no clock: a bound slider, a param field, an Apply and an u
   assert.deepEqual(moments.map((m) => [m.was.params.fnumber, m.was.params.sensor, m.was.record.surface[0].radius]), [[2, 43.27, 57], [4, 43.27, 57], [4, 36, 57], [4, 36, 60], [4, 36, 57]]);
   assert.equal(new Set(moments.map((m) => qText({ n: Math.round(m.T * 1000), d: 1000 }))).size, 5, "a moment of its own each");
   d.core.run.pause();
-  const head = d.core.run.snapshot().head, before = whole(d);
-  for (const i of [0, 3, 1, 4, 2, 0]) {
-    d.core.run.scrub(moments[i].T);
-    same(shown(d, "sonnar"), moments[i].was, `moment ${i}`);
-  }
-  d.core.run.scrub(head);
-  assert.deepEqual(whole(d), before);
+  assert.equal(d.core.run.snapshot().timeline, false, "no scrubber for it");
+  const before = whole(d), now = shown(d, "sonnar");
+  for (const i of [0, 3, 1, 4, 2, 0]) d.core.run.scrub(moments[i].T);
+  assert.deepEqual(whole(d), before, "a scrub is refused: the log, the later history and T stand");
+  same(shown(d, "sonnar"), now, "after the scrubs");
+  assert.equal(run(d).checkpoints.length, 1, "no checkpoint was kept for a rewind");
+  await replays(d, d.initial, unchecked);
+});
+
+test("Grotesk as shipped has clock none: the same inputs leave it with no timeline, and it replays", async () => {
+  const d = await gallery("grotesk", "grotesk");
+  assert.equal(run(d).clock, "none");
+  assert.deepEqual(d.core.run.control("regular.text", { value: "Abc" }), []);
+  d.play();
+  await slideWidth(d, 1.3);
+  d.play();
+  assert.deepEqual(face(d), { text: "Abc", width: 1.3, written: "1.3" });
+  assert.equal(d.core.run.snapshot().timeline, false);
+  const before = whole(d);
   d.core.run.scrub(0);
-  d.core.run.resume();
-  d.play(2);
-  assert.equal(run(d).later, null);
-  same(shown(d, "sonnar"), moments[4].was, "after Resume");
+  assert.deepEqual(whole(d), before);
+  assert.deepEqual(face(d), { text: "Abc", width: 1.3, written: "1.3" });
+  assert.equal((await d.core.undo()).ok, true, "undo is its history");
+  assert.equal(face(d).written, "1");
   await replays(d, d.initial, unchecked);
 });
 

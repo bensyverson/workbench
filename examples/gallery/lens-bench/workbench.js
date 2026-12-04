@@ -19,6 +19,7 @@ export default ($) => {
     .surface({ radius: -152.64, glass: "air", size: 17.0 });
   return workbench("lensbench")
     .part(sonnar)
+    .clock("none")
     .show({ dir: "row", items: [
       { share: 5, cell: { dir: "column", items: [
         { share: 5, cell: sonnar.view.section },

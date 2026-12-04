@@ -4,6 +4,7 @@
 import { q, cmp, toNumber, qText } from "../define/rational.js";
 import { compositionKey, why as buildWhy } from "../build/index.js";
 import { inputEntry, slowdowns, afterMs } from "./log.js";
+import { keepsTimeline } from "./clock.js";
 import { toQ } from "./seconds.js";
 import { running } from "./instants.js";
 import { framesTo } from "./frames.js";
@@ -101,6 +102,8 @@ export function createRunApi({ later, s, at, parts, byName, composed, clockSourc
     get seconds() { return toNumber(s.now); },
     /** The run's clock source, the composed record's `clock`: "display" or "none" (kit/workbench's CLOCKS). */
     get clock() { return clockSource; },
+    /** Whether the run has a timeline: it keeps checkpoints for a rewind, and a host shows a scrubber. False with clock "none" (clock.js's keepsTimeline). */
+    get timeline() { return keepsTimeline(clockSource); },
     /**
      * A count that grows when a runUntil, advance, step or rewind moves the run's place, and never at an input: a
      * move of run.T with the count unchanged is an input's (inputNow's stamp), not a jump. A call that leaves the

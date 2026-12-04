@@ -36,5 +36,5 @@ export default ($) => {
     .glyph("underscore")
       .metrics({ code: 95 })
       .bar({ x0: 0, x1: 500, at: "descender" });
-  return workbench("grotesk").part(sans).show(sans);
+  return workbench("grotesk").part(sans).clock("none").show(sans);
 };

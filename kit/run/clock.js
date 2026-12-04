@@ -30,3 +30,11 @@ export function tickProblem(source, part, clock) {
 
 /** Whether a run with this clock source logs and takes display frames. @param {ClockSource} source */
 export const takesFrames = (source) => source !== CLOCKS.none;
+
+/**
+ * Whether a run with this clock source keeps checkpoints past the start, for a rewind. Only a run that moves in time has
+ * a timeline to go back along (Ben, 2026-12-04); a run with no clock changes only at an input, its history is the input
+ * log (replay is the oracle), and a rewind of it, which only a test or a reader makes, runs from the start checkpoint.
+ * @param {ClockSource} source
+ */
+export const keepsTimeline = (source) => source !== CLOCKS.none;

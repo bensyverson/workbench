@@ -38,7 +38,8 @@ const GRIP_PHASES = Object.freeze(["preview", "commit", "cancel"]);
  * @typedef {object} Snapshot
  * @property {any} status  `page.status()`
  * @property {number} head  the scrubber's top: the end of the later history a scrub back kept, else the run's time
- * @property {boolean} waiting  the run is paused and a Control's input is logged ahead of it, so what it does is not shown until the run runs
+ * @property {boolean} timeline  whether the run has a timeline to scrub: false when its clock is "none", whose only history is the text's undo and the input log
+ * @property {boolean} waiting the run is paused and a Control's input is logged ahead of it, so what it does is not shown until the run runs
  * @property {{ part: string, tiles: ReturnType<typeof shownTiles>, state: any, params: Record<string, any>, traces: { path: string, value: number }[] }[]} parts
  */
 
@@ -117,7 +118,7 @@ export function createSession(loaded, options) {
       }) : [];
       return { part: p.name, tiles, state, params, traces };
     });
-    return { status, head: headNow(), waiting: status.paused && inputWaits(), parts };
+    return { status, head: headNow(), timeline: status.timeline, waiting: status.paused && inputWaits(), parts };
   }
   /** Counts what a person sent: with the run's place and `drops`, what `inputWaits` is asked again for. */
   let sends = 0;
@@ -434,6 +435,8 @@ export function createSession(loaded, options) {
      * @param {number} seconds
      */
     scrub(seconds) {
+      // a run with no clock has no timeline: nothing moves its time but an input, and undo is its history
+      if (!page.run.timeline) return;
       const top = headNow();
       leaving();
       const head = headNow();

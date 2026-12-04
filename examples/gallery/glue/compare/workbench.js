@@ -36,6 +36,7 @@ export default ($) => {
     .part(gap)
     .wire(sonnar.out.efl, gap.in.value.sonnar)
     .wire(singlet.out.efl, gap.in.value.singlet)
+    .clock("none")
     .wire(page.out.format, sonnar.in.format)
     .wire(page.out.format, singlet.in.format)
     .wire(page.out.row, sonnar.in.row)

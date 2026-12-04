@@ -28,6 +28,8 @@ The host's step that puts the current text back in force after a scrub (`session
 2. **Branches:** an edit from the past keeps what it would discard, with one "return to where I was" control. No branch tree.
 3. **Structural edits on the timeline** (wanted, not necessary): the run takes "the composition changed here", surviving parts keep their state and new ones start at that instant. Needs its own scheduler design. Stages 1 and 2 must not close it off: a log entry that carries a text should not assume the composition is the same.
 
+> **Built 2026-12-04 (leaf `0KRUH2`), for the narrowing above:** the run reads the composed record's clock source. With `"none"`, `createRun` takes no checkpoint after the one at its start (`run.timeline` false; the settler's forks take their own snapshots, so judging an input and an all-or-none rebuild are untouched), `page.status().timeline` and the session snapshot say so, `session.scrub` does nothing, and the host hides the transport row and scrubber. Replay, the input log and the state hashes are unchanged (`kit/run/test/no-timeline.test.js`, `kit/page/host/test/no-timeline.test.js`). The "Undo follows the timeline" decision below holds only where there is a timeline; in a clock-`none` workbench undo is the text's plain undo. The package-alone presets of Grotesk and Lens Bench have no workbench file to declare a clock in and still run on a display clock with a scrubber; giving a preset of an all-demand package clock `none` is open (`presetOf` has no clock).
+
 ## Decided here (the builder may push back with a reason)
 
 - **Undo follows the timeline.** The undo steps at T are the text edits at or before T; an undo is itself a new edit at T, so it discards the later history like any other.
