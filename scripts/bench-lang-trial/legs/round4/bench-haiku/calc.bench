@@ -1,0 +1,287 @@
+bench 1
+
+// Port of evalkit.js and eval-calc.js (evaluateCalc and run), without the stack code.
+
+pub record Node { r: String, s: int, e: int, k: [Node] }
+
+pub enum LineKind { head, value, text, dim, warn, bad, code }
+
+pub record Line { kind: LineKind, text: String }
+
+pub record Result { ok: bool, message: String?, lines: [Line], value: String? }
+
+// REWRITE: evalkit's Fail class and fail() helper are gone. A failure is part of a function's type
+// (`fails String`), and `fail(...)` is the statement that returns it. Nothing can be named `fail`.
+// The JS message-carrying Fail class becomes the String of `fails String`.
+
+record FuncDef { params: [String], body: Node }
+
+// REWRITE: the JS closure state (vars, funcs, the step count) becomes one record. Its maps are
+// changed in place by run(), and functions read it by value, which costs nothing until changed.
+record Ctx { units: [u16], funcs: [String: FuncDef], globals: [String: f64] }
+
+// REWRITE: a Set cannot be a top-level constant in the draft, so the built-in names are a list.
+let BUILTINS: [String] = ["sqrt", "min", "max"]
+
+// REWRITE: JS variadic (...names) becomes a list parameter; the draft has no rest parameters.
+fn kidsOf(n: Node, names: [String]) -> [Node] {
+  return n.k.filter((x) => names.contains(x.r))
+}
+
+fn kidOf(n: Node, names: [String]) -> Node? {
+  return n.k.find((x) => names.contains(x.r))
+}
+
+fn needKid(n: Node, names: [String]) -> Node fails String {
+  let k = kidOf(n, names)
+  if k == none {
+    fail("a '{n.r}' node has no {names.join(" or ")} inside it")
+  }
+  return k
+}
+
+fn line(kind: LineKind, text: String) -> Line {
+  return Line(kind: kind, text: text)
+}
+
+// The JS slice of the program text counts UTF-16 units, so the text is kept as units.
+fn src(ctx: Ctx, n: Node) -> String {
+  // DIFFERS: String(units:) gives none for a lone surrogate, where JS keeps the half; this gives "".
+  return String(units: ctx.units.slice(n.s, n.e)) ?? ""
+}
+
+// REWRITE: guarded() took a closure that pushed onto a lines list, and a closure may not
+// assign (or take an inout list). Its two outcomes are now two functions, called from evaluateCalc.
+fn okResult(value: f64, lines: [Line]) -> Result {
+  return Result(ok: true, lines: lines, value: "{value}")
+}
+
+fn failedResult(message: String, lines: [Line]) -> Result {
+  return Result(ok: false, message: message, lines: lines)
+}
+
+// GUESS: JS \s is replaced by Bench's whitespace, which the draft does not define exactly.
+// REWRITE: no regular expression; words() collapses runs of whitespace and trims both ends.
+fn oneLine(s: String, max: int) -> String {
+  let t = s.words().join(" ")
+  let units = t.units
+  // DIFFERS: the length is counted in UTF-16 units as JS does; a lone surrogate from the cut gives "".
+  if units.count > max {
+    return (String(units: units.slice(0, max - 1)) ?? "") + "…"
+  }
+  return t
+}
+
+fn ev(n: Node, ctx: Ctx, scope: [String: f64], depth: int, steps: inout int) -> f64 fails String {
+  // GUESS: compound assignment (+=) is allowed on an inout int parameter.
+  steps += 1
+  if steps > 200000 {
+    fail("the program needs too much work to evaluate")
+  }
+  // DIFFERS: JS's RangeError catch (a host stack overflow from deep parens or unary nesting) has no Bench form; a deep nesting is a host call-depth trap, not this message.
+  if depth > 120 {
+    fail("function calls nest too deeply (a function that calls itself never ends)")
+  }
+  // REWRITE: the JS switch on n.r becomes a match on the rule-name string.
+  match n.r {
+    "Expr" => {
+      let s = try needKid(n, ["Sum"])
+      let v = try ev(s, ctx, scope, depth, &steps)
+      return v
+    }
+    "Sum", "Term" => {
+      let operand = if n.r == "Sum" { "Term" } else { "Unary" }
+      let opName = if n.r == "Sum" { "AddOp" } else { "MulOp" }
+      let parts = kidsOf(n, [operand, opName])
+      var acc = try ev(parts[0], ctx, scope, depth, &steps)
+      // Pairs of (operator, operand) after the first operand; a trailing odd node is dropped, as JS does.
+      let pairs = (parts.count - 1) / 2
+      for k in 0..<<pairs {
+        let op = src(ctx, parts[1 + 2 * k])
+        let rhs = try ev(parts[2 + 2 * k], ctx, scope, depth, &steps)
+        if op == "+" {
+          acc += rhs
+        } else if op == "-" {
+          acc -= rhs
+        } else if op == "*" {
+          acc *= rhs
+        } else {
+          if rhs == 0 {
+            fail("division by zero")
+          }
+          acc /= rhs
+        }
+      }
+      return acc
+    }
+    "Unary" => {
+      if src(ctx, n).trimStart().startsWith("-") {
+        let inner = try needKid(n, ["Unary"])
+        let v = try ev(inner, ctx, scope, depth, &steps)
+        return -v
+      }
+      let p = try needKid(n, ["Power"])
+      let v = try ev(p, ctx, scope, depth, &steps)
+      return v
+    }
+    "Power" => {
+      let atom = try needKid(n, ["Atom"])
+      let base = try ev(atom, ctx, scope, depth, &steps)
+      let ex = kidOf(n, ["Exponent"])
+      if ex == none {
+        return base
+      }
+      let e = try ev(ex, ctx, scope, depth, &steps)
+      return pow(base, e)
+    }
+    "Exponent" => {
+      if src(ctx, n).trimStart().startsWith("-") {
+        let inner = try needKid(n, ["Exponent"])
+        let v = try ev(inner, ctx, scope, depth, &steps)
+        return -v
+      }
+      let p = try needKid(n, ["Power"])
+      let v = try ev(p, ctx, scope, depth, &steps)
+      return v
+    }
+    "Atom" => {
+      let k = try needKid(n, ["Number", "Call", "Name", "Parens"])
+      let v = try ev(k, ctx, scope, depth, &steps)
+      return v
+    }
+    "Parens" => {
+      let k = try needKid(n, ["Expr"])
+      let v = try ev(k, ctx, scope, depth, &steps)
+      return v
+    }
+    "Number" => {
+      // GUESS: a Number token always reads back with toF64(); the nan fallback mirrors JS Number() and is not reached for a well-formed number.
+      let v = src(ctx, n).toF64()
+      return v ?? nan
+    }
+    "Name" => {
+      let name = src(ctx, n)
+      let found = scope[name]
+      if found != none {
+        return found
+      }
+      if ctx.funcs.contains(name) || BUILTINS.contains(name) {
+        fail("'{name}' is a function, not a number")
+      }
+      fail("undefined name '{name}'")
+    }
+    "Call" => {
+      let nameNode = try needKid(n, ["Name"])
+      let name = src(ctx, nameNode)
+      var args: [f64] = []
+      let argsNode = kidOf(n, ["Args"])
+      if argsNode != none {
+        for a in kidsOf(argsNode, ["Expr"]) {
+          let v = try ev(a, ctx, scope, depth, &steps)
+          args.push(v)
+        }
+      }
+      let f = ctx.funcs[name]
+      if f != none {
+        let plural = if f.params.count == 1 { "" } else { "s" }
+        if args.count != f.params.count {
+          fail("'{name}' takes {f.params.count} argument{plural}, but was called with {args.count}")
+        }
+        var inner = ctx.globals
+        for (i, p) in f.params.indexed() {
+          inner[p] = args[i]
+        }
+        let v = try ev(f.body, ctx, inner, depth + 1, &steps)
+        return v
+      }
+      if scope.contains(name) {
+        fail("'{name}' is a number, not a function")
+      }
+      if name == "sqrt" {
+        if args.count != 1 {
+          fail("'sqrt' takes 1 argument, but was called with {args.count}")
+        }
+        return sqrt(args[0])
+      }
+      if name == "min" || name == "max" {
+        if args.count < 2 {
+          fail("'{name}' takes at least 2 arguments, but was called with {args.count}")
+        }
+        // GUESS: reduce with the two-argument min/max gives Math.min(...args) for every list of two or more numbers.
+        let best = if name == "min" {
+          args.reduce(args[0], (acc, x) => min(acc, x))
+        } else {
+          args.reduce(args[0], (acc, x) => max(acc, x))
+        }
+        return best
+      }
+      fail("undefined function '{name}'")
+    }
+    _ => {
+      // DIFFERS: a node with no children would be a JS TypeError here; in Bench a bad index is a trap.
+      fail("the evaluator does not know what to do with a '{n.r}' node")
+    }
+  }
+}
+
+// evaluateCalc: the value line only; the head line and stack-code lines are left out.
+pub fn evaluateCalc(root: Node, text: String) -> Result {
+  match run(root, text) {
+    .ok(value) => {
+      let lines = [line(.value, "value = {value}")]
+      return okResult(value, lines)
+    }
+    .failed(message) => {
+      return failedResult(message, [Line]())
+    }
+  }
+}
+
+fn run(root: Node, text: String) -> f64 fails String {
+  var ctx = Ctx(units: text.units, funcs: [String: FuncDef](), globals: [String: f64]())
+  var steps = 0
+  if root.r != "Program" {
+    fail("the evaluator reads trees whose start rule is named Program; this grammar starts at '{root.r}'")
+  }
+  let stmts = kidsOf(root, ["Stmt"])
+  if stmts.count == 0 {
+    fail("the program has no statements")
+  }
+  var value: f64 = 0
+  for (i, st) in stmts.indexed() {
+    let inner = try needKid(st, ["Let", "Fn", "Expr"])
+    let last = i == stmts.count - 1
+    if inner.r == "Let" {
+      let nameNode = try needKid(inner, ["Name"])
+      let name = src(ctx, nameNode)
+      let valueNode = try needKid(inner, ["Expr"])
+      let v = try ev(valueNode, ctx, ctx.globals, 0, &steps)
+      ctx.globals[name] = v
+      if last {
+        fail("the last statement must be an expression, not a let")
+      }
+    } else if inner.r == "Fn" {
+      let nameNode = try needKid(inner, ["Name"])
+      let name = src(ctx, nameNode)
+      let paramsNode = try needKid(inner, ["Params"])
+      let params = kidsOf(paramsNode, ["Name"]).map((p) => src(ctx, p))
+      if Set(params).count != params.count {
+        fail("the function '{name}' has two parameters with one name")
+      }
+      let body = try needKid(inner, ["Expr"])
+      ctx.funcs[name] = FuncDef(params: params, body: body)
+      if last {
+        fail("the last statement must be an expression, not a function definition")
+      }
+    } else {
+      value = try ev(inner, ctx, ctx.globals, 0, &steps)
+    }
+  }
+  if !value.isFinite {
+    fail("the result is not a finite number")
+  }
+  if value == 0 {
+    return 0
+  }
+  return value
+}

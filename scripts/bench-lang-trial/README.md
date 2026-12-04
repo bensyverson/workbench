@@ -16,9 +16,11 @@ A dry blind trial of draft designs for the Bench language. Each blind leg reads 
 
 Dispatch one agent per draft and model with the round's brief, writing into an empty `legs/<round>/<draft>-<model>/`, and save its final message there as `REPORT.md`. Blind legs are Sonnet and Haiku, never Opus. Count the marked lines with `grep -c "GUESS:" legs/<round>/*/*.bench` (and `DIFFERS:`, `REWRITE:`).
 
-Findings: [round 1](../../project/2026-12-03-bench-language-trial-findings.md), [round 2](../../project/2026-12-03-bench-language-trial-round2-findings.md), [round 3](../../project/2026-12-04-bench-language-trial-round3-findings.md).
+Findings: [round 1](../../project/2026-12-03-bench-language-trial-findings.md), [round 2](../../project/2026-12-03-bench-language-trial-round2-findings.md), [round 3](../../project/2026-12-04-bench-language-trial-round3-findings.md), [round 4](../../project/2026-12-04-bench-language-trial-round4-findings.md).
 
 ## Traps
+
+- **A placeholder's `<` runs into an operator** (`0..<<n>`, `Set<<T>>`): a leg copied `0..<<pairs`. → Space such placeholders (`0 ..< <n>`) and say the spaces are optional. (confirmed 2026-12-04)
 
 - **A leg's `REPORT.md` write is refused ("Subagents should return findings as text")** → ask for the report as the final message and save it yourself. (confirmed 2026-12-03)
 - **Difficulty scores track the model, not the draft** (Sonnet gave 2, Haiku 4, on every draft) → compare marked-line counts and correctness instead. (confirmed 2026-12-03)
