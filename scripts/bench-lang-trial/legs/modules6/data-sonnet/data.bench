@@ -1,0 +1,416 @@
+bench 1
+use "csv" { Row as CsvRow, parseCsv }
+use "stats" { sum, mean, min, max }  // min and max clash with the core's, so they are written stats.min, stats.max
+
+// ---- names ----
+file csvFiles: [String: String] = "data/*.csv"
+name Csv from csvFiles
+name Source
+name Table
+name Chart
+name Column<T in f64, String, bool> shared
+
+// A table's row: each column's cell has that column's own type.
+type Row = [Column<T>: T]
+
+pub enum Mark { line, bar, point }
+
+union Ref { source(n: Source), table(n: Table) }
+
+pub record Group { rows: [Row] }
+
+pub union Step {
+  derive(c: new Column<T>, value: (Row) -> T?),
+  filter(keep: (Row) -> bool),
+  group(by: [Column], make: [Column<T>: (Group) -> T?]),  // GUESS: a case's [Name<T>: ...] field with a per-entry T, declaring one typed name per key
+  sort(by: Column, descending: bool = false),  // GUESS: a case field may have a default
+  limit(n: int),
+}
+
+pub builder SourceB {
+  file: Csv,
+  number: [new Column<f64>],
+  text: [new Column<String>],
+  flag: [new Column<bool>],
+}
+
+pub builder TableB {
+  from: Ref,
+  step: [Step],
+}
+
+pub builder ChartB {
+  table: Table,
+  mark: Mark,
+  x: Column,
+  y: Column<f64>,
+  color: Column?,
+}
+
+pub builder Data {
+  source: [Source: SourceB min 1],  // GUESS: min goes after the type, as max does
+  table: [Table: TableB],
+  chart: [Chart: ChartB],
+}
+
+// ---- group functions the Program's lambdas call ----
+// STRAIN: I wanted g.sum(c), g.mean(c), g.min(c), g.max(c), as the task words them. A Program that uses my min or max could not call them bare (the core has min and max), and sum would clash with stats.sum here, so all are suffixed.
+fn numbers(g: Group, c: Column<f64>) -> [f64] {
+  var xs: [f64] = []
+  for r in g.rows {
+    let v = r[c]
+    if v != none { xs.push(v) }
+  }
+  return xs
+}
+
+pub fn sumOf(g: Group, c: Column<f64>) -> f64 { return sum(numbers(g, c)) }
+pub fn meanOf(g: Group, c: Column<f64>) -> f64? { return mean(numbers(g, c)) }
+pub fn minOf(g: Group, c: Column<f64>) -> f64? { return stats.min(numbers(g, c)) }  // GUESS: after use "stats" { min }, stats.min names it
+pub fn maxOf(g: Group, c: Column<f64>) -> f64? { return stats.max(numbers(g, c)) }
+// STRAIN: a count is an int, but a number column is f64 (my kind list has no int), so I return f64 and the Program does not convert.
+pub fn rowCount(g: Group) -> f64 { return f64(g.rows.count) }
+
+// ---- cells and rows ----
+fn setCell<T>(r: Row, c: Column<T>, v: T?) -> Row {
+  var out = r
+  if v != none { out[c] = v }
+  return out
+}
+
+fn cellText(r: Row, c: Column) -> String {
+  let v = r[c]
+  if v == none { return "-" }
+  return "{v}"
+}
+
+fn rowText(fr: Frame, r: Row) -> String {
+  var cells: [String] = []
+  for c in fr.columns { cells.push(cellText(r, c)) }
+  return cells.join(" | ")
+}
+
+record Frame { columns: [Column], rows: [Row] }
+
+fn addColumn(cols: [Column], c: Column) -> [Column] {
+  if cols.contains(c) { return cols }
+  var out = cols
+  out.push(c)
+  return out
+}
+
+// ---- reading a source ----
+// STRAIN: the columns come in three fields, so their written order across kinds is lost; I wanted one ordered list of typed columns.
+fn sourceColumns(s: SourceB) -> [Column] {
+  var cols: [Column] = []
+  for c in s.number { cols.push(c) }
+  for c in s.text { cols.push(c) }
+  for c in s.flag { cols.push(c) }
+  return cols
+}
+
+fn headerOf(s: SourceB) -> [String] {
+  let all = parseCsv(s.file.entry)
+  return all.first ?? []
+}
+
+fn cellAt(header: [String], cells: CsvRow, name: String) -> String? {
+  let idx = header.indexOf(name)
+  if idx == none { return none }
+  let cell = cells.get(idx)
+  if cell == none { return none }
+  let t = cell.trim()
+  if t == "" { return none }
+  return t
+}
+
+fn readRow(s: SourceB, header: [String], cells: CsvRow) -> Row {
+  var row: Row = []
+  for c in s.number {
+    let v = cellAt(header, cells, String(c))
+    if v != none {
+      let x = v.toF64()
+      if x != none { row[c] = x }
+    }
+  }
+  for c in s.text {
+    let v = cellAt(header, cells, String(c))
+    if v != none { row[c] = v }
+  }
+  for c in s.flag {
+    let v = cellAt(header, cells, String(c))
+    if v == "true" { row[c] = true }
+    if v == "false" { row[c] = false }
+  }
+  return row
+}
+
+fn sourceFrame(s: SourceB) -> Frame {
+  let all = parseCsv(s.file.entry)
+  let header: [String] = all.first ?? []
+  var rows: [Row] = []
+  for (i, cells) in all.indexed() {
+    if i > 0 { rows.push(readRow(s, header, cells)) }
+  }
+  return Frame(columns: sourceColumns(s), rows: rows)
+}
+
+// ---- steps ----
+fn rowLess(a: Row, b: Row, by: Column, descending: bool) -> bool {
+  let x = a[by]
+  let y = b[by]
+  if x == none { return false }
+  if y == none { return true }
+  if descending { return y < x }
+  return x < y
+}
+
+fn groupBy(fr: Frame, by: [Column], make: [Column<T>: (Group) -> T?]) -> Frame {
+  var groups: [[Column.Value?]: [Row]] = []  // GUESS: Column.Value is writable as a type, and a list of optionals may key a map
+  for r in fr.rows {
+    var key: [Column.Value?] = []
+    for c in by { key.push(r[c]) }
+    groups[key, default: []].push(r)
+  }
+  var rows: [Row] = []
+  for members in groups.values {
+    let head = members[0]
+    var out: Row = []
+    for c in by {
+      if head[c] != none { out[c] = head[c] }
+    }
+    let g = Group(rows: members)
+    for (c, calc) in make { out = setCell(out, c, calc(g)) }  // GUESS: c and calc keep their shared T in a function outside the case
+    rows.push(out)
+  }
+  var cols: [Column] = []
+  for c in by { cols.push(c) }
+  for c in make.keys {  // GUESS: keys of such a map is a [Column]
+    if !cols.contains(c) { cols.push(c) }
+  }
+  return Frame(columns: cols, rows: rows)
+}
+
+fn applyStep(fr: Frame, s: Step) -> Frame {
+  match s {
+    .derive(c, value: calc) => {
+      var rows: [Row] = []
+      for r in fr.rows { rows.push(setCell(r, c, calc(r))) }  // GUESS: c and calc, bound from a pattern, share one T
+      return Frame(columns: addColumn(fr.columns, c), rows: rows)
+    }
+    .filter(keep) => { return Frame(columns: fr.columns, rows: fr.rows.filter(keep)) }
+    .group(by, make) => { return groupBy(fr, by, make) }
+    .sort(by, descending) => { return Frame(columns: fr.columns, rows: fr.rows.sorted((a, b) => rowLess(a, b, by, descending))) }
+    .limit(n) => { return Frame(columns: fr.columns, rows: fr.rows.slice(0, n)) }
+  }
+}
+
+fn computeTable(p: Data, t: Table) -> Frame {
+  let tb = p.table[t]
+  var cur: Frame
+  match tb.from {
+    .source(n) => { cur = sourceFrame(p.source[n]) }
+    .table(n) => { cur = computeTable(p, n) }
+  }
+  for s in tb.step { cur = applyStep(cur, s) }
+  return cur
+}
+
+fn computeTables(p: Data) -> [Table: Frame] {
+  var out: [Table: Frame] = []
+  for t in p.table.keys { out[t] = computeTable(p, t) }
+  return out
+}
+
+// ---- state ----
+record Pick { table: Table, row: int }
+
+record State {
+  tables: [Table: Frame],
+  choice: Pick?,
+  out picked: String = "",
+}
+
+fn pickedText(st: State) -> String {
+  let ch = st.choice
+  if ch == none { return "" }
+  let fr = st.tables[ch.table]
+  if fr == none { return "" }
+  let r = fr.rows.get(ch.row)
+  if r == none { return "" }
+  return rowText(fr, r)  // GUESS: an empty cell is "-" here too; the task gives that only for text
+}
+
+// ---- check ----
+union Problem {
+  missingInCsv(column: Column, header: [String], at: Site),
+  noSuchColumn(column: Column, have: [Column], at: Site),
+  chartColumn(column: Column, have: [Column], at: Site),
+  cycle(table: Table, at: Site),
+  unused(table: Table, at: Site),
+}
+
+fn names(cs: [Column]) -> String { return cs.map((c) => String(c)).join(", ") }
+
+fn tableColumns(p: Data, t: Table, seen: [Table]) -> [Column] {
+  if seen.contains(t) { return [] }
+  return stepColumns(p, t, p.table[t].step.count, seen + [t])
+}
+
+fn columnsAfter(cols: [Column], s: Step) -> [Column] {
+  match s {
+    .derive(c) => { return addColumn(cols, c) }
+    .group(by, make) => {
+      var out: [Column] = []
+      for c in by { out.push(c) }
+      for c in make.keys {
+        if !out.contains(c) { out.push(c) }
+      }
+      return out
+    }
+    _ => { return cols }
+  }
+}
+
+fn stepColumns(p: Data, t: Table, upto: int, seen: [Table]) -> [Column] {
+  var cols: [Column] = []
+  match p.table[t].from {
+    .source(n) => { cols = sourceColumns(p.source[n]) }
+    .table(n) => { cols = tableColumns(p, n, seen) }
+  }
+  for i in 0 ..< upto { cols = columnsAfter(cols, p.table[t].step[i]) }
+  return cols
+}
+
+fn stepReads(s: Step) -> [Column] {
+  match s {
+    .derive(value: calc) => { return reads(calc, Column) }  // GUESS: reads accepts a lambda whose result type is the case's T
+    .filter(keep) => { return reads(keep, Column) }
+    .group(by, make) => {
+      var out: [Column] = []
+      for c in by { out.push(c) }
+      for (c, calc) in make { out = out + reads(calc, Column) }
+      return out
+    }
+    .sort(by) => { return [by] }
+    .limit(n) => { return [] }
+  }
+}
+
+fn inCycle(p: Data, t: Table) -> bool {
+  var cur = t
+  for _ in 0 ..< p.table.count {
+    match p.table[cur].from {
+      .table(n) => {
+        cur = n
+        if cur == t { return true }
+      }
+      _ => { return false }
+    }
+  }
+  return false
+}
+
+fn startsFrom(tb: TableB, t: Table) -> bool {
+  match tb.from {
+    .table(n) => { return n == t }
+    _ => { return false }
+  }
+}
+
+fn csvProblems(p: Data, sn: Source) -> [Problem] {
+  var found: [Problem] = []
+  let s = p.source[sn]
+  let header = headerOf(s)
+  // STRAIN: three near-identical loops, one per column kind; I wanted to loop over one list of typed columns and have site() point into it.
+  for (i, c) in s.number.indexed() {
+    if !header.contains(String(c)) { found.push(.missingInCsv(column: c, header: header, at: site(p.source[sn].number[i]))) }  // GUESS: site takes an index path into a list of names
+  }
+  for (i, c) in s.text.indexed() {
+    if !header.contains(String(c)) { found.push(.missingInCsv(column: c, header: header, at: site(p.source[sn].text[i]))) }
+  }
+  for (i, c) in s.flag.indexed() {
+    if !header.contains(String(c)) { found.push(.missingInCsv(column: c, header: header, at: site(p.source[sn].flag[i]))) }
+  }
+  return found
+}
+
+fn chartProblems(p: Data, ch: Chart) -> [Problem] {
+  var found: [Problem] = []
+  let c = p.chart[ch]
+  let have = tableColumns(p, c.table, [])
+  if !have.contains(c.x) { found.push(.chartColumn(column: c.x, have: have, at: site(p.chart[ch].x))) }
+  if !have.contains(c.y) { found.push(.chartColumn(column: c.y, have: have, at: site(p.chart[ch].y))) }
+  if c.color != none && !have.contains(c.color) { found.push(.chartColumn(column: c.color, have: have, at: site(p.chart[ch].color))) }
+  return found
+}
+
+fn tableProblems(p: Data, t: Table) -> [Problem] {
+  var found: [Problem] = []
+  let tb = p.table[t]
+  if inCycle(p, t) { found.push(.cycle(table: t, at: site(p.table[t].from))) }
+  for (i, s) in tb.step.indexed() {
+    let have = stepColumns(p, t, i, [])
+    for c in stepReads(s) {
+      if !have.contains(c) { found.push(.noSuchColumn(column: c, have: have, at: site(p.table[t].step[i]))) }
+    }
+  }
+  let drawn = p.chart.values.any((c) => c.table == t)
+  let used = p.table.values.any((other) => startsFrom(other, t))
+  if !drawn && !used { found.push(.unused(table: t, at: site(p.table[t]))) }
+  return found
+}
+
+pub language Data {
+  fn check(p: Data) -> [Problem] {
+    var found: [Problem] = []
+    for sn in p.source.keys { found = found + csvProblems(p, sn) }
+    for t in p.table.keys { found = found + tableProblems(p, t) }
+    for ch in p.chart.keys { found = found + chartProblems(p, ch) }
+    return found
+  }
+
+  fn describe(e: Problem) -> Report {
+    match e {
+      .missingInCsv(column, header, at) => {
+        return Report(message: "The CSV file has no column {column}.", tip: "Its header has: {header.join(", ")}", at: at)
+      }
+      .noSuchColumn(column, have, at) => {
+        return Report(message: "The table has no column {column} at this step.", tip: "Here it has: {names(have)}", at: at)
+      }
+      .chartColumn(column, have, at) => {
+        return Report(message: "The chart's table has no column {column}.", tip: "It ends with: {names(have)}", at: at)
+      }
+      .cycle(table, at) => {
+        return Report(message: "Table {table} starts from itself through other tables.", at: at)
+      }
+      .unused(table, at) => {
+        return Report(level: .warning, message: "Table {table} is drawn by no chart and no table starts from it.", at: at)
+      }
+    }
+  }
+
+  fn clock(p: Data) -> Clock { return .demand }
+
+  fn init(p: Data) -> State { return State(tables: computeTables(p)) }
+
+  fn step(st: inout State, p: Data, /// the row a person clicked: which table, and its index
+          pick: [Pick max 4]) {
+    st.tables = computeTables(p)
+    let latest = pick.last
+    if latest != none { st.choice = latest }
+    st.picked = pickedText(st)
+  }
+
+  fn text(st: State, p: Data) -> String {
+    var lines: [String] = []
+    for t in p.table.keys {
+      let fr = st.tables[t]
+      if fr != none {
+        lines.push("{t}: {fr.rows.count} rows")
+        for r in fr.rows.slice(0, 5) { lines.push(rowText(fr, r)) }
+      }
+    }
+    return lines.join("\n")
+  }
+}

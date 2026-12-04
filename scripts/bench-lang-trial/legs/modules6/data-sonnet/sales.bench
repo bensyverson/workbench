@@ -1,0 +1,36 @@
+bench 1
+use "data.bench" { Data, SourceB, TableB, ChartB, sumOf, meanOf, rowCount }
+
+let minUnits = param(50.0, in: 0.0...500.0)  // GUESS: f64 literals make this a Param<f64>
+
+pub let sales = Data()
+  .source(orders, SourceB()
+    .file(sales)
+    .text(date)
+    .text(region)
+    .number(units)
+    .number(price)
+    .flag(returned))
+  .table(big, TableB()
+    .from(orders)
+    .filter((r) => unwrap(r[units], (u) => u >= minUnits.value, else: false))
+    .filter((r) => r[returned] != true)
+    .derive(revenue, value: (r) => unwrap(r[units], r[price], (u, pr) => u * pr))
+    .derive(month, value: (r) => unwrap(r[date], (d) => d.slice(0, 7))))
+  .table(monthly, TableB()
+    .from(big)
+    .group(
+      by: [month, region],
+      make: [
+        revenue: (g) => g.sumOf(revenue),
+        orders: (g) => g.rowCount(),
+        avgPrice: (g) => g.meanOf(price),
+      ])
+    .sort(by: revenue, descending: true)
+    .limit(24))
+  .chart(trend, ChartB()
+    .table(monthly)
+    .mark(.line)
+    .x(month)
+    .y(revenue)
+    .color(region))

@@ -114,6 +114,26 @@ Neither Program has a string for a column, and the modules shrank by a fifth and
 
 **Probe 3 is answered, and the module side converged on the rerun.** Program-dependent types come from names: the Program names its columns, and its lambdas read them typed. A module can handle columns whose types it doesn't know through `<Name>.Value`, ordered and usable as keys. What is left is notation, listed above, plus namespacing (agreed with Ben, top of the design doc), which needs a two-package leg. The core's round 7 left Sonnet's optics port at 3 guesses, and every one of those is a point to state, not to rule on.
 
+## Modules round 6: two packages (round 8, modules6)
+
+Two fresh data legs on `task-data-module2.md`: the same task, with library packages `csv` and `stats` whose exports clash with each other (`count`), with the core (`min`, `max`) and with a leg's own row type (`Row`). Brief: `LEG-PROMPT-M6.md`. Files: `legs/modules6/`. Marks from `check-modules.sh`, which flagged nothing.
+
+| Leg | Difficulty | GUESS / STRAIN | Lines | How it settled the clashes |
+|---|---|---|---|---|
+| Sonnet | 4 | 12 / 4 | 416 + 36 | `Row as CsvRow`; didn't import `count`; `stats.min` and `stats.max` qualified (one guess: qualifying a name the braces imported) |
+| Haiku | 5 | 6 / 3 | 440 + 32 | `Row as CsvRow` (one guess: `as` on a type); `min as minOf`, `max as maxOf` |
+
+**The namespacing rules worked as agreed.** Each leg settled every clash, one by qualifying and one by renaming. Neither guessed at the rule itself: both guesses were about its reach. The Programs lost their one-field labels (`.filter((r) => …)`, `.limit(24)`), and both read in a sentence each. The difficulty rose against the rerun (3 and 4). The legs are fresh and the task is larger, and every guess they marked is about writing the module's internals. Both asked for one worked example of a case with a typed-name map, read back by a pattern, `for (c, f)`, `.keys` and `reads`.
+
+| Finding | Legs | Recommendation for modules7 |
+|---|---|---|
+| **The core's names force a module to rename.** Sonnet exported `sumOf` and `minOf`, not `sum` and `min`, because a Program calling the module's `min` would hit the core's: "A language author ends up bending names to avoid the core." | Sonnet | **The core is a prelude:** your own declarations and the names you import shadow its names, and `core.<name>` reaches the core's. A clash between two packages, or between a package and your own declaration, stays refused, as agreed. Rust and Swift resolve their preludes the same way. Passed over: keep refusing (today's draft), or let a call on a value choose by the first argument's type, which is overloading and is ruled out |
+| **A package by its name alone.** Sonnet wanted `use "stats"` to import nothing but make `stats.<name>` available; Haiku wanted a prefix for a whole package | 2 | `use "<package>"` with no braces: every export is reached as `<package>.<name>`, and nothing enters scope bare |
+| **`as` on a type**, and qualifying a name the braces imported | 2 | Both allowed; say so |
+| **`reads` on a stored function value**, not only a lambda written in place | Haiku | Allowed: a builder's function value is a lambda the Program wrote |
+| **A worked example** of a case with a typed-name map and a shared `<T>`, read back | 2 | Add one, written with placeholders |
+| **Every cell read is optional**, even for a column known to exist at that step | Haiku | No change: cells may be empty by the task's own rule, and `unwrap` was the leg's own answer |
+
 ## Open, for a later probe
 
 - **Filters as values, after Vapor's Fluent** (Ben's pointer): `.filter(\.$mass > 5)` builds a predicate from a key path and an operator instead of a closure. A module could then see which columns a filter reads without `reads()`, check it, and lower it to a query. Bench has no operator overloading, so the spelling would be a step such as `.filter(<column>, .atLeast, <value>)`, which reads less plainly than a lambda. Weigh it when key paths (design 2.7) are probed.
