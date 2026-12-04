@@ -3,7 +3,7 @@
 // Evaluation order is JavaScript's: the receiver once, then (for a compound
 // assignment or update) the target's old value, then the right-hand side.
 
-import { assignable, showType, vectorOf, eitherOmits, optional, sameType } from "../ir/types.js";
+import { assignable, showType, vectorOf, eitherOmits, optional, sameType, absorb } from "../ir/types.js";
 import { components, componentOf, componentNames, isUntyped, own } from "./numeric.js";
 import { expr, check, mismatch, bad, seq, binary, resolveMember, placeOf, identifier, spanOf } from "./expr.js";
 import { setItem } from "./cpu.js";
@@ -77,7 +77,7 @@ function writableLocal(L, target) {
 /**
  * A `let` assigned a record that differs from its own only in which keys may be left out: the type it must have from
  * its declaration on is noted, and the lambda is lowered again with it (index.js), so every read agrees.
- * @param {Lowerer} L @param {Binding} b @param {Type} got
+ * @param {Lowerer} L @param {Pick<Binding, "t" | "site">} b @param {Type} got
  */
 function widenLet(L, b, got) {
   if (b.site === undefined) return;
@@ -87,6 +87,25 @@ function widenLet(L, b, got) {
   if (!either) return;
   const t = maybe ? optional(either) : either;
   if (!sameType(t, b.t)) L.wider.set(b.site, t);
+}
+
+/**
+ * The type a `let` is declared with: its value's own (`own`), or the wider one an earlier lowering learned from an
+ * assignment. The value may have widened since then too (it reads another widened `let`), so it is checked against that
+ * type: more keys left out widen it again, and anything else is L003 here.
+ * @param {Lowerer} L @param {number} site  the name's offset @param {Type} own @param {Expr} value
+ * @param {AST.Node} node  where a mismatch is reported @param {string} name @param {string | null} tip  null for the usual one
+ * @returns {Type}
+ */
+export function declaredType(L, site, own, value, node, name, tip = null) {
+  const prior = L.widened.get(site);
+  if (!prior) return own;
+  if (!assignable(value.t, prior)) absorb(prior, value.t);
+  if (!assignable(value.t, prior)) {
+    widenLet(L, { t: prior, site }, own);
+    if (!L.wider.has(site)) mismatch(L, node, value.t, prior, `'${name}'`, tip);
+  }
+  return prior;
 }
 
 /**

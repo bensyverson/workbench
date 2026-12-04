@@ -5,6 +5,7 @@ import { itemAt, optional, showType } from "../ir/types.js";
 import { didYouMean } from "./codes.js";
 import { spanOf, describe } from "./expr.js";
 import { takenEmptyTip } from "./nullcheck.js";
+import { declaredType } from "./assign.js";
 
 /** @import * as AST from "../parse/ast.js" */
 /** @import { Expr } from "../ir/ir.js" */
@@ -36,7 +37,8 @@ export function bindPattern(L, pattern, value, kind) {
   if (pattern.type === "Identifier") {
     // A let may later hold any string, so its type is not the literal it starts with.
     const site = pattern.range[0];
-    const t = kind === "let" ? L.widened.get(site) ?? (typeof value.t === "object" && "enum" in value.t ? "str" : value.t) : value.t;
+    const t = kind === "let" ? declaredType(L, site, typeof value.t === "object" && "enum" in value.t ? "str" : value.t, value, pattern, pattern.name,
+      `'${pattern.name}' takes the type of what it is later assigned, which this part of the pattern does not fit: take it out on its own line, let ${pattern.name} = <this value> ?? <default>;`) : value.t;
     const name = L.declare(pattern.name, t, kind, kind === "let" ? { site } : {});
     L.emit({ k: "let", name, t, value, span });
     return;

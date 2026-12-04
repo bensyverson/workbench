@@ -8,7 +8,7 @@ import { didYouMean, HELPER_OWNER, FROM_CODES } from "./codes.js";
 import { call, reachable } from "./call.js";
 import { assign, update } from "./assign.js";
 import { scalarBinary, scalarTest, refuse as refuseScalar } from "./scalar.js";
-import { emptyOperandTip, nullCheck, nullCheckOf, nullFacts, optionalGlobal, orDefault, presentTip, recordTip } from "./nullcheck.js";
+import { emptyOperandTip, nullCheck, nullCheckOf, nullFacts, optionalGlobal, orDefault, presentTip, recordTip, chosenTip, chosenBetween } from "./nullcheck.js";
 import { callbackTip } from "./query.js";
 import { refuseHandle, refuseSampler } from "./handles.js";
 import { wide, infinite, asScalar, settle, isUntyped, scalarOf, clash, mixTip, typedBinary, components, componentOf, isNumericName, vectorTip, own } from "./numeric.js";
@@ -98,7 +98,7 @@ export const bad = (n) => ({ k: "null", t: "unknown", span: spanOf(n) });
  * @returns {Expr}
  */
 export function check(L, node, expected, what, fix = null) {
-  if (node.type === "ConditionalExpression") return cond(L, node, (n) => check(L, n, expected, what));
+  if (node.type === "ConditionalExpression") return cond(L, node, (n) => check(L, n, expected, what), expected);
   const e = capacity(L, asScalar(L, expr(L, node, expected), expected), expected);
   // The lambda's own record types widen to take another string (see `absorb`); a declared type never does.
   if (!assignable(e.t, expected)) absorb(expected, e.t);
@@ -162,7 +162,7 @@ export function mismatch(L, node, got, expected, what, override = null) {
   const members = typeof expected === "object" && "union" in expected ? expected.union : [expected];
   const enums = members.flatMap((m) => (typeof m === "object" && "enum" in m ? m.enum : []));
   const here = { t: got, text: L.src.slice(node.range[0], node.range[1]) };
-  const tip = override ?? orDefault(L, node, got, expected) ?? recordTip(here.text, got, expected) ?? (enums.length ? `Use one of: ${enums.join(", ")}.` : mixTip(L, here, { t: expected, text: null }) ?? vectorTip(L, expected) ?? `Give it a ${showType(expected)} value.`);
+  const tip = override ?? orDefault(L, node, got, expected) ?? recordTip(here.text, got, expected) ?? chosenTip(got, expected) ?? (enums.length ? `Use one of: ${enums.join(", ")}.` : mixTip(L, here, { t: expected, text: null }) ?? vectorTip(L, expected) ?? `Give it a ${showType(expected)} value.`);
   L.error("L003", node, `This is ${describe(got)}, but ${what} needs ${showType(expected)}.`, tip);
 }
 
@@ -216,8 +216,8 @@ export function expr(L, node, expected) {
       const [a, b] = seq(L, [() => expr(L, node.left), () => expr(L, node.right)]);
       return binary(L, node.operator, a, b, node);
     }
-    case "LogicalExpression": return logical(L, node, "value");
-    case "ConditionalExpression": return cond(L, node, (n) => expr(L, n, expected));
+    case "LogicalExpression": return logical(L, node, "value", expected);
+    case "ConditionalExpression": return cond(L, node, (n) => expr(L, n, expected), expected);
     case "AssignmentExpression": return assign(L, node, true);
     case "UpdateExpression": return update(L, node, true);
     case "ObjectExpression": return object(L, node, expected);
@@ -678,11 +678,12 @@ const refusedChains = new WeakSet();
  * @param {Lowerer} L
  * @param {AST.LogicalExpression} node
  * @param {"value" | "test"} mode
+ * @param {Type} [expected]  as for `cond`, for a `??`
  * @returns {Expr}
  */
-function logical(L, node, mode) {
+function logical(L, node, mode, expected) {
   const span = spanOf(node);
-  if (node.operator === "??") return nullish(L, node);
+  if (node.operator === "??") return nullish(L, node, expected);
   /** @type {{ node: AST.Expression, e: Expr } | null} */
   let refused = null;
   let covered = false; // an operand that is itself a refused chain link has already said it
@@ -725,15 +726,16 @@ export const keptEmpty = new WeakSet();
  * @param {boolean} [presumed]  Whether a name bound to such a read is read as the optional it was too: true for the
  *   subject of a check (a null check, `??`) and a `const` that copies it, which is presumed in turn; a `let` copy
  *   takes the present type.
+ * @param {Type} [expected]  a hint, as for `expr`
  * @returns {Expr}
  */
-export function exprMaybeEmpty(L, node, presumed = true) {
+export function exprMaybeEmpty(L, node, presumed = true, expected = undefined) {
   const saved = L.keepEmpty;
   L.keepEmpty = node;
   // A name bound to such a read is present only by that proof; as the subject of a check it is the optional it was.
   const bound = presumed && node.type === "Identifier" ? L.lookup(node.name)?.name : undefined;
   const lift = bound !== undefined && L.presumed.has(bound) && L.narrowed.delete(bound);
-  try { return expr(L, node); } finally { L.keepEmpty = saved; if (lift) L.narrowed.add(/** @type {string} */ (bound)); }
+  try { return expr(L, node, expected); } finally { L.keepEmpty = saved; if (lift) L.narrowed.add(/** @type {string} */ (bound)); }
 }
 
 /**
@@ -742,10 +744,12 @@ export function exprMaybeEmpty(L, node, presumed = true) {
  * A left side that is never empty is L003, as a null check of one is.
  * @param {Lowerer} L
  * @param {AST.LogicalExpression} node
+ * @param {Type} [expected]  as for `cond`
  * @returns {Expr}
  */
-function nullish(L, node) {
-  const left = exprMaybeEmpty(L, node.left);
+function nullish(L, node, expected) {
+  const union = unionIn(expected);
+  const left = exprMaybeEmpty(L, node.left, true, union && optional(union));
   if (left.t === "unknown") { L.capture(() => expr(L, node.right)); return bad(node); }
   if (!(typeof left.t === "object" && "opt" in left.t)) {
     const x = L.src.slice(node.left.range[0], node.left.range[1]);
@@ -758,8 +762,8 @@ function nullish(L, node) {
   const t0 = L.ex({ k: "local", name, t: maybe.opt, span: left.span });
   const c = L.ex({ k: "op", op: "present", args: [L.ex({ k: "local", name, t: maybe, span: left.span })], t: "bool", span: left.span });
   const a = { stmts: /** @type {import("../ir/ir.js").Stmt[]} */ ([]), value: t0 };
-  const b = L.capture(() => expr(L, node.right));
-  return choose(L, node, c, a, b, "The two sides of this '??' are");
+  const b = L.capture(() => expr(L, node.right, union));
+  return choose(L, node, c, a, b, "The two sides of this '??' are", expected);
 }
 
 /**
@@ -767,42 +771,68 @@ function nullish(L, node) {
  * @param {Lowerer} L
  * @param {AST.ConditionalExpression} node
  * @param {(n: AST.Expression) => Expr} branch
+ * @param {Type} [expected]  What the value is needed as: a union keeps arms that are its members (see `choose`).
  * @returns {Expr}
  */
-export function cond(L, node, branch) {
+export function cond(L, node, branch, expected) {
   const f = facts(L, node.test);
   const c = test(L, node.test);
   const a = L.capture(() => branch(node.consequent), f.yes);
   const b = L.capture(() => branch(node.alternate), f.no);
-  return choose(L, node, c, a, b, "The arms of this ternary are");
+  return choose(L, node, c, a, b, "The arms of this ternary are", expected);
 }
 
 /**
  * The value of `c ? a : b` once both arms are lowered: a `cond` when neither arm needs statements, else a temporary
- * set in an `if`. The arms' types must join; `who` opens the message when they do not.
+ * set in an `if`. The arms' types must join; `who` opens the message when they do not. Records that differ only in
+ * optional keys join into one record, which is no member of a union of the two: where `expected` takes each arm but not
+ * their join, the value is a temporary of the expected type instead.
  * @param {Lowerer} L
  * @param {AST.Expression} node
  * @param {Expr} c
  * @param {{ stmts: import("../ir/ir.js").Stmt[], value: Expr }} a
  * @param {{ stmts: import("../ir/ir.js").Stmt[], value: Expr }} b
  * @param {string} who
+ * @param {Type} [expected]
  * @returns {Expr}
  */
-function choose(L, node, c, a, b, who) {
+function choose(L, node, c, a, b, who, expected) {
   const span = spanOf(node);
   // Two untyped arms have no type yet: the default gives it. A literal beside a typed arm takes that arm's type.
   if (isUntyped(a.value) && isUntyped(b.value)) { a.value = settle(L, a.value); b.value = settle(L, b.value); }
   else { a.value = asScalar(L, a.value, scalarOf(b.value.t)); b.value = asScalar(L, b.value, scalarOf(a.value.t)); }
   const [x, y] = [a.value, b.value].map((v) => L.src.slice(v.span[0], v.span[1]));
   if (clash(L, node, a.value.t, b.value.t, who, x, y)) return bad(node);
-  const t = join(a.value.t, b.value.t);
-  if (!a.stmts.length && !b.stmts.length) return L.ex({ k: "cond", test: c, then: a.value, else: b.value, t, span });
+  const joined = join(a.value.t, b.value.t);
+  const takes = (/** @type {Type | undefined} */ w) => w !== undefined && !assignable(joined, w) && assignable(a.value.t, w) && assignable(b.value.t, w);
+  const union = unionIn(expected);
+  const kept = [union, union && optional(union)].find(takes);
+  const t = kept ?? joined;
+  // A `cond` node is typed as the join of its arms, so a kept union is set arm by arm.
+  if (!kept && !a.stmts.length && !b.stmts.length) return L.ex({ k: "cond", test: c, then: a.value, else: b.value, t, span });
   const name = L.temp(t);
   L.emit({ k: "let", name, t, value: null, span });
   /** @param {{ stmts: import("../ir/ir.js").Stmt[], value: Expr }} arm */
   const arm = (arm) => [...arm.stmts, /** @type {import("../ir/ir.js").Stmt} */ ({ k: "set", name, value: arm.value, span: arm.value.span, effects: L.effectsOf(arm.value) })];
   L.emit({ k: "if", test: c, then: arm(a), else: arm(b), span });
   return L.ex({ k: "local", name, t, span });
+}
+
+/**
+ * L003 at the first item of a list wanted as a union's that was chosen between its records elsewhere (`chosenBetween`),
+ * since the items then neither fit the union nor join each other; whether it reported.
+ * @param {Lowerer} L @param {AST.Node[]} nodes @param {Expr[]} items @param {Type | undefined} want
+ */
+function refuseChosen(L, nodes, items, want) {
+  const i = want === undefined ? -1 : items.findIndex((e) => chosenBetween(e.t, want));
+  if (i >= 0) mismatch(L, nodes[i], items[i].t, /** @type {Type} */ (want), "an item of this list");
+  return i >= 0;
+}
+
+/** The union `t` is, possibly empty or not, without the empty; undefined for any other type. @param {Type | undefined} t @returns {Type | undefined} */
+function unionIn(t) {
+  const held = typeof t === "object" && "opt" in t ? t.opt : t;
+  return typeof held === "object" && "union" in held ? held : undefined;
 }
 
 /**
@@ -844,6 +874,7 @@ function array(L, node, expected) {
   const items = seq(L, elements.map((el) => () => (keep ? expr(L, el, want) : settle(L, expr(L, el, want)))));
   /** @type {Type} */
   let item = fitsWanted(want, items.map((e) => e.t)) ?? "unknown";
+  if (item === "unknown" && refuseChosen(L, elements, items, want)) return bad(node);
   if (item === "unknown") items.forEach((e, i) => {
     const joined = strictJoin(item, e.t);
     if (joined === null) {
@@ -890,6 +921,7 @@ function concat(L, node, elements, expected) {
       const items = seq(L, run.map((x) => () => settle(L, expr(L, x, want))));
       /** @type {Type | null} */
       let item = fitsWanted(want, items.map((e) => e.t)) ?? "unknown";
+      if (item === "unknown" && refuseChosen(L, run, items, want)) return bad(node);
       if (item === "unknown") for (const [j, e] of items.entries()) {
         const joined = strictJoin(item, e.t);
         if (joined === null) {

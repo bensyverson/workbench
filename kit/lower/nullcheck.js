@@ -12,7 +12,7 @@
 //   Dialect to give null; that premise was wrong, since the empty values above come from the core, not the Dialect.)
 // - `x !== undefined` is refused: the kit's empty value is null, for which it is true.
 
-import { assignable, showType } from "../ir/types.js";
+import { assignable, showType, eitherOmits } from "../ir/types.js";
 import { binary, describe, exprMaybeEmpty, spanOf } from "./expr.js";
 
 /** @import * as AST from "../parse/ast.js" */
@@ -184,6 +184,32 @@ export function recordTip(text, got, expected) {
   if (!needed.length || !assignable({ ...got, optional: got.optional?.filter((k) => !needed.includes(k)) }, expected)) return null;
   const given = needed.map((k) => `${k}: ${text}.${k} ?? <default>`).join(", ");
   return `${needed.map((k) => `'${k}'`).join(", ")} may be absent from this value: write the record out with each key given, as { …, ${given} }.`;
+}
+
+/**
+ * Whether `t` is a record two or more of the union's records join into: each fits it, and they differ from it only in
+ * which keys may be left out.
+ * @param {Type} t @param {Type} union
+ */
+export function chosenBetween(t, union) {
+  if (typeof t !== "object" || !("struct" in t) || typeof union !== "object" || !("union" in union)) return false;
+  return union.union.filter((m) => assignable(m, t) && eitherOmits(m, t) !== null).length >= 2;
+}
+
+/**
+ * L003 where a record joined from two of a union's records (possibly empty, or in a list) stands for the union; null
+ * for any other mismatch.
+ * @param {Type} got @param {Type} expected @returns {string | null}
+ */
+export function chosenTip(got, expected) {
+  if (typeof got === "object" && "opt" in got) return chosenTip(got.opt, expected);
+  if (typeof expected !== "object") return null;
+  if ("opt" in expected) return chosenTip(got, expected.opt);
+  if (typeof got !== "object") return null;
+  if ("list" in expected) return "list" in got ? chosenTip(got.list, expected.list) : null;
+  if (!("union" in expected) || !("struct" in got)) return null;
+  if (!chosenBetween(got, expected)) return null;
+  return "This record was chosen between records of the union where nothing asked for the union (a const or let, or a helper's returns), so it became one record that may leave out either's keys, which is neither. Choose where the union is needed: write <test> ? <first record> : <second record> right there, or in the slot, if (<test>) { return <first record>; } return <second record>;";
 }
 
 /**

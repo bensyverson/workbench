@@ -3,7 +3,7 @@
 
 import { assignable, exactLimit, join, widenLiterals } from "../ir/types.js";
 import { expr, exprMaybeEmpty, keptEmpty, test, facts, check, describe } from "./expr.js";
-import { assign, update } from "./assign.js";
+import { assign, update, declaredType } from "./assign.js";
 import { bindPattern, patternNames } from "./pattern.js";
 import { takenEmptyTip } from "./nullcheck.js";
 import { settle, clash } from "./numeric.js";
@@ -107,7 +107,7 @@ function declaration(L, node) {
     if (d.id.type === "Identifier") {
       // A let may later hold any string, so its type is not the literal it starts with, nor are its record fields'.
       const site = d.id.range[0];
-      const t = kind === "let" ? L.widened.get(site) ?? (typeof v.t === "object" && "enum" in v.t ? "str" : widenLiterals(v.t)) : v.t;
+      const t = kind === "let" ? declaredType(L, site, typeof v.t === "object" && "enum" in v.t ? "str" : widenLiterals(v.t), v, d.init, d.id.name) : v.t;
       const name = L.declare(d.id.name, t, kind, kind === "let" ? { site } : {});
       const made = L.emit({ k: "let", name, t, value: v, span: spanOf(d) });
       if (L.pendingLists.has(v)) pendingList(L, d.id.name, made, v);

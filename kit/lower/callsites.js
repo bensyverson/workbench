@@ -5,6 +5,7 @@
 import { strictJoin, sameType, showType } from "../ir/types.js";
 import { HELPER_OWNER } from "./codes.js";
 import { describe } from "./expr.js";
+import { chosenBetween } from "./nullcheck.js";
 
 /** @import { Type } from "../ir/ir.js" */
 /** @import { CallSite, ArgSite, SiteConflict } from "./environment.js" */
@@ -29,7 +30,9 @@ export function joinCallSites(calls, key, arity) {
   for (let i = 0; i < arity; i++) { params[i] = "unknown"; seen[i] = []; }
   for (const c of matching) {
     c.args.forEach((t, i) => {
-      const joined = strictJoin(params[i], t);
+      // A record chosen between a union's records, at a site where nothing yet asked for the union, joins it: the next
+      // pass lowers that argument with the union expected.
+      const joined = strictJoin(params[i], t) ?? (chosenBetween(t, params[i]) ? params[i] : chosenBetween(params[i], t) ? t : null);
       if (joined !== null) {
         params[i] = joined;
         seen[i].push({ t, site: c.sites[i] });
