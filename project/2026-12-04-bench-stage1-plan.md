@@ -1,6 +1,10 @@
 # Plan: Bench stage 1, the core language's parser, checker and interpreter
 
-*2026-12-04, session 45, for leaf `5bzbgD`. Stage 1 of [the native-definitions design](2026-12-04-bench-native-definitions-design.md), section 6. The language is the core draft the trials converged on, [round 9](../scripts/bench-lang-trial/drafts/round9/bench.md); modules (builders, names, `language`, ports, files, `Param`) are stage 2 and not in this plan.*
+*2026-12-04, session 45, for leaf `5bzbgD`.*
+
+> **Corrected the same session by [the lowering spike](2026-12-04-bench-lowering-spike.md):** kit/ir cannot take Bench with small changes, because its nodes mean JavaScript (`index` gives `undefined`, lists are references, `==` on records is identity, sized stores wrap). The spike recommends Bench's own core IR below the checked tree, with kit/ir retiring alongside the JavaScript path. That is stage 1b, a design pass with Ben first (`decision` leaf under `8DjqPl`). Stage 1 as planned here is unchanged.
+
+*Stage 1 of [the native-definitions design](2026-12-04-bench-native-definitions-design.md), section 6. The language is the core draft the trials converged on, [round 9](../scripts/bench-lang-trial/drafts/round9/bench.md); modules (builders, names, `language`, ports, files, `Param`) are stage 2 and not in this plan.*
 
 ## The goal
 
@@ -16,7 +20,7 @@ What it unblocks: stage 2 (modules) builds on this checker and interpreter. Buil
 - **The spec is a document in the kit, `kit/bench/LANGUAGE.md`**, promoted from round 9 with whatever the modules7 rerun changes in the core. Each rule gets a stable section anchor that tests cite. From then on the trial drafts stop: a language change edits LANGUAGE.md and its tests together.
 - **The checker produces a checked tree:** every expression typed, every name resolved to its declaration, every call resolved to one function (a call on a value, `<a>.<f>(…)`, resolved to its `<f>`), and every generic call to its type arguments. The interpreter and any later lowering read the checked tree, never the raw one.
 - **The reference interpreter walks the checked tree.** It is small and slow on purpose ("obviously correct beats fast", as kit/interp), and it is the oracle the later backends are compared against. Values are copied on assignment (copy-on-write is an optimization it may skip). Traps are kit/ir's `trapError` shape with a span, and budgets for steps and call depth match kit/interp's.
-- **Diagnostics** use the kit's `{ code, severity, message, tip, loc, range, edits? }` shape (kit/parse's). Free letters for new codes as of this plan: A, E, I, J, M, O, Q, X, Y, Z. The builder picks one per phase, and every code goes in `kit/bench/README.md`'s table. Every fix the spec names ("its fix shows the test above", `if let`, `throw`, `<s>.length`, `<m>[<k>] += <v>`) is a diagnostic whose tip shows it, with `edits` where the rewrite is mechanical.
+- **Diagnostics** use the kit's `{ code, severity, message, tip, loc, range, edits? }` shape (kit/parse's). Free letters for new codes as of this plan: A, E, I, M, O, Q, X, Y, Z. The builder picks one per phase, and every code goes in `kit/bench/README.md`'s table. Every fix the spec names ("its fix shows the test above", `if let`, `throw`, `<s>.length`, `<m>[<k>] += <v>`) is a diagnostic whose tip shows it, with `edits` where the rewrite is mechanical.
 - **Library + thin executable:** `kit/bench` is the library. `wb bench check <file>` and `wb bench run <file> [<fn> <args>]` are the thin face, so a blind leg's `check.sh` can call the real checker.
 
 ## Order, and why
@@ -72,7 +76,7 @@ tasks:
 
           Tests: one per grammar rule, red first (AGENTS.md TDD). A corpus test over scripts/bench-lang-trial/legs/round3 to round7 (*.bench): each file parses, or each failure is listed as expected, by file and line, with its reason: a line the leg marked GUESS, or a form that changed after the round the file was written to (round 7's optics files are nearest the spec). Module syntax (builder, language, name, file, ranges) is stage 2: refuse it with a code that says so.
 
-          Already decided: own parser, no dependency, no Node built-ins (kit/ rule). Diagnostics shape as kit/parse's. Free code letters: A, E, I, J, M, O, Q, X, Y, Z (pick one for syntax; name it in the README).
+          Already decided: own parser, no dependency, no Node built-ins (kit/ rule). Diagnostics shape as kit/parse's. Free code letters: A, E, I, M, O, Q, X, Y, Z (pick one for syntax; name it in the README).
 
           Seams: kit/bench only. Do not touch kit/parse.
         criteria:
