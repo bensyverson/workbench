@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { TASK } from "../checker/leg.js";
 import { TASKS, REPORT_SECTIONS } from "../checker/spec.js";
+import { ORIGINALS } from "../setup.js";
 
 const HERE = new URL("../", import.meta.url).pathname;
 
@@ -26,12 +27,12 @@ for (const task of TASKS) {
     const dir = setUp(task);
     const files = filesUnder(dir);
     for (const f of ["task.md", "rules.md", "signatures.js", "check.sh", "docs/kit/START.md", "docs/kit/API.md", "docs/kit/docs/lambdas.md", "docs/kit/lower/README.md"]) assert.ok(files.includes(f), `${f} is not in ${files.join(", ")}`);
-    assert.ok(files.some((f) => f.startsWith("original/") && f.endsWith("optics.js")) || files.includes("original/optics/trace.js"));
+    assert.deepEqual(ORIGINALS[task].map(([, to]) => `original/${to}`).filter((f) => !files.includes(f)), []);
     assert.ok(statSync(join(dir, "bench")).isDirectory());
     assert.deepEqual(files.filter((f) => /\.js$/.test(f) && !f.startsWith("original/")), ["docs/kit/define/codes.js", "signatures.js"]);
     assert.deepEqual(files.filter((f) => /(^|\/)(fixtures|checker|tasks|test)\//.test(f)), []);
     const all = files.map((f) => readFileSync(join(dir, f), "utf8")).join("\n");
-    for (const marker of ["lens-ref", "reference's", "const ended =", "const lost =", "PIXEL_SCENES"]) assert.ok(!all.includes(marker), `${marker} is in a leg's folder`);
+    for (const marker of ["lens-ref", "grotesk-ref", "const LEFT_OUT", "lowerFlat", "counterClockwise", "reference's", "const ended =", "const lost =", "PIXEL_SCENES"]) assert.ok(!all.includes(marker), `${marker} is in a leg's folder`);
     assert.match(readFileSync(join(dir, "signatures.js"), "utf8"), /from "kit\/define"/);
   });
 

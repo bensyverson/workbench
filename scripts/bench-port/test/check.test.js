@@ -155,13 +155,14 @@ function misfit(v, t, path) {
   return Object.entries(h.fields).map(([k, f]) => (/** @type {any} */ (v)[k] === undefined && optional.includes(k) ? null : misfit(/** @type {any} */ (v)[k], f, `${path}.${k}`))).find((x) => x !== null) ?? null;
 }
 
-test("every declared entry of both tasks has inputs the original takes, and they and its answers fit the signature", () => {
+test("every entry of every task has inputs the original takes, and a declared signature fits them and its answers", () => {
   for (const [task, { entries, spec }] of Object.entries(TASK)) {
     assert.deepEqual(Object.keys(spec).sort(), Object.keys(entries).sort(), task);
     for (const [name, signature] of Object.entries(entries)) {
       const r = random(7);
       for (let i = 0; i < Math.min(spec[name].n, name === "photograph" ? 1 : 12); i++) {
         const args = spec[name].cases(r, i);
+        if (signature.params === null) { assert.notEqual(spec[name].oracle(...structuredClone(args)), undefined, name); continue; }
         assert.equal(args.length, signature.params.length, name);
         signature.params.forEach(([p, t], k) => assert.equal(misfit(args[k], t, p), null, `${task} ${name} case ${i}`));
         assert.equal(misfit(spec[name].oracle(...structuredClone(args)), signature.returns, "result"), null, `${task} ${name} case ${i}`);

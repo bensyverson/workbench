@@ -1,11 +1,15 @@
 // The checker's data: the tasks, the harness's own codes and the report's sections.
-export const TASKS = /** @type {const} */ (["lens", "scene"]);
+export const TASKS = /** @type {const} */ (["lens", "scene", "grotesk"]);
 
 /** @typedef {typeof TASKS[number]} Task */
 
 /** @typedef {{ n: number, interp?: number, cases: (r: import("./random.js").Random, i: number) => any[], oracle: (...args: any[]) => unknown }} EntrySpec */
 /** @typedef {Record<string, EntrySpec>} TaskSpec */
-/** @typedef {{ group: "first" | "further", from: string, params: Array<[string, unknown]>, returns: unknown, note: string }} Signature */
+/**
+ * `params: null` (and `returns: null`) is an entry with no declared signature: kit/define's types cannot say the
+ * original's shape, so it passes only a proposed one.
+ * @typedef {{ group: "first" | "further", from: string, params: Array<[string, unknown]> | null, returns: unknown, note: string }} Signature
+ */
 
 /** The harness's codes: what is wrong with a leg's folder before and beside the kit's own diagnostics. */
 export const CODES = Object.freeze({

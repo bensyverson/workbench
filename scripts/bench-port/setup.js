@@ -14,6 +14,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 
 const LENS = "examples/gallery/lens-bench/lensbench";
 const SCENE = "examples/gallery/designed-camera/scene";
+const GROTESK = "examples/gallery/grotesk/grotesk";
 
 /** The original JavaScript each task replaces, with an example of its data: [from, to under original/]. */
 export const ORIGINALS = Object.freeze({
@@ -23,6 +24,10 @@ export const ORIGINALS = Object.freeze({
     [`${LENS}/glasses.csv`, "glasses.csv"],
   ],
   scene: [[`${SCENE}/optics.js`, "optics.js"], [`${SCENE}/examples/studio.js`, "examples/studio.js"]],
+  grotesk: [
+    ...["prims", "parts", "face", "lower", "upper", "digits", "custom", "build", "grotesk.dialect", "grotesk.grammar"].map((n) => [`${GROTESK}/${n}.js`, `${n}.js`]),
+    ...["regular", "black", "slab", "geometric"].map((n) => [`${GROTESK}/examples/${n}.js`, `examples/${n}.js`]),
+  ],
 });
 
 /**
@@ -51,7 +56,7 @@ BENCH_PORT_LOG=${dir}/log.jsonl exec node ${join(HERE, "check.js")} ${task} ${di
   await chmod(join(dir, "check.sh"), 0o755);
 }
 
-// `node scripts/bench-port/setup.js <lens|scene> <dir>`: for run.sh
+// `node scripts/bench-port/setup.js <lens|scene|grotesk> <dir>`: for run.sh
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [task, dir] = process.argv.slice(2);
   if (!dir || !TASKS.includes(/** @type {any} */ (task))) { console.error(`usage: setup.js <${TASKS.join("|")}> <dir>`); process.exit(2); }

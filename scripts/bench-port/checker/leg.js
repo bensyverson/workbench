@@ -11,6 +11,8 @@ import { entries as lensEntries } from "../tasks/lens/signatures.js";
 import { spec as lensSpec } from "../tasks/lens/spec.js";
 import { entries as sceneEntries } from "../tasks/scene/signatures.js";
 import { spec as sceneSpec } from "../tasks/scene/spec.js";
+import { entries as groteskEntries } from "../tasks/grotesk/signatures.js";
+import { spec as groteskSpec } from "../tasks/grotesk/spec.js";
 
 /** @import { Task, Signature, TaskSpec, EntrySpec } from "./spec.js" */
 /** @import { Unit, Problem } from "./source.js" */
@@ -19,9 +21,9 @@ import { spec as sceneSpec } from "../tasks/scene/spec.js";
 /** @import { Tier } from "./dialect.js" */
 
 /** @type {Record<Task, { entries: Record<string, Signature>, spec: TaskSpec }>} */
-export const TASK = { lens: { entries: lensEntries, spec: lensSpec }, scene: { entries: sceneEntries, spec: sceneSpec } };
+export const TASK = { lens: { entries: lensEntries, spec: lensSpec }, scene: { entries: sceneEntries, spec: sceneSpec }, grotesk: { entries: groteskEntries, spec: groteskSpec } };
 
-/** @typedef {"pass" | "wrong" | "near" | "trap" | "threw" | "apart" | "refused" | "missing" | "crash"} Status */
+/** @typedef {"pass" | "wrong" | "near" | "trap" | "threw" | "apart" | "refused" | "missing" | "crash" | "open"} Status */
 
 /**
  * One signature of one entry, judged.
@@ -95,7 +97,7 @@ export async function checkLeg(task, dir, o = {}) {
   const names = Object.keys(entries).filter((n) => !o.only?.length || o.only.includes(n));
   /** @type {EntryResult[]} */
   const results = names.map((name) => {
-    const declared = judge(name, entries[name], spec[name], units, { scale: o.scale });
+    const declared = entries[name].params === null ? judged("open") : judge(name, entries[name], spec[name], units, { scale: o.scale });
     const p = declared.status === "pass" ? undefined : read.proposals[name];
     const proposed = p ? { ...judge(name, { ...entries[name], params: p.params, returns: p.returns }, spec[name], units, { calls: p.calls, args: p.args, result: p.result, scale: o.scale }), why: p.why, calls: p.calls ?? name } : null;
     return { name, group: entries[name].group, declared, proposed };

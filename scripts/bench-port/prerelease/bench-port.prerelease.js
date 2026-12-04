@@ -11,6 +11,19 @@ test("the scene reference passes every entry, and the whole picture fits the bud
   assert.deepEqual(r.together, []);
 });
 
+test("the grotesk reference meets every entry on every input, declared or proposed", async () => {
+  const r = await checkLeg("grotesk", fixture("grotesk-ref"));
+  assert.deepEqual(r.problems, []);
+  const how = (/** @type {(typeof r.entries)[number]} */ e) => (e.declared.status === "pass" ? "declared" : e.proposed?.status === "pass" ? "proposed" : `${e.declared.status}, ${e.proposed?.status}`);
+  assert.deepEqual(Object.fromEntries(r.entries.map((e) => [e.name, how(e)])), {
+    path: "proposed", poly: "declared", ring: "proposed", band: "declared", shift: "proposed", shear: "proposed",
+    rot180: "proposed", bounds: "declared", pathData: "declared", fromPathData: "proposed", faceOf: "declared",
+    LOWER: "proposed", MARKS: "proposed", notdef: "proposed", customGlyph: "proposed", nameOf: "declared", buildFace: "declared",
+  });
+  // one library cannot hold both: bounds and pathData take a bounded list as entries and a growable one from buildFace
+  assert.deepEqual([...new Set(r.together?.map((d) => d.code))], ["L014"]);
+});
+
 test("the lens reference passes the entries it writes on every input", async () => {
   const r = await checkLeg("lens", fixture("lens-ref"), { only: ["indices", "sag", "firstOrder", "traceRay", "atPlane"] });
   assert.deepEqual(r.entries.map((e) => e.declared.status), ["pass", "pass", "pass", "pass", "pass"]);

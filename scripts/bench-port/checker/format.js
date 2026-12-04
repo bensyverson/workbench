@@ -4,7 +4,7 @@ import { CODES, TOLERANCE } from "./spec.js";
 /** @import { LegResult, Judged, EntryResult } from "./leg.js" */
 /** @import { Found, Refusal } from "./lower.js" */
 
-const LABEL = { pass: "PASS", wrong: "WRONG", near: "NEAR (fails)", trap: "TRAP", threw: "THREW", apart: "BACKENDS DISAGREE", refused: "REFUSED", missing: "MISSING", crash: "KIT CRASH" };
+const LABEL = { pass: "PASS", wrong: "WRONG", near: "NEAR (fails)", trap: "TRAP", threw: "THREW", apart: "BACKENDS DISAGREE", refused: "REFUSED", missing: "MISSING", crash: "KIT CRASH", open: "NO DECLARED SIGNATURE" };
 const SHOWN = 8;
 
 /** @param {Refusal[] | string} r */
@@ -18,6 +18,7 @@ function lines(j, name, shown) {
   /** @type {string[]} */
   const out = [];
   if (j.status === "missing") return [`no top-level function \`${name}\` in bench/`];
+  if (j.status === "open") return ["signatures.js declares none (its note gives the original's shape): propose one in proposals.js"];
   if (j.crash) return [j.crash, "this is a kit bug: report it"];
   const found = (/** @type {Found[]} */ list) => {
     let printed = 0;
@@ -60,7 +61,8 @@ export function summary(r) {
     proposed: proposed.length,
     first: group("first"),
     further: group("further"),
-    clean: passed.length === r.entries.length && !r.problems.length && !r.together?.length && r.report === null,
+    // an entry with no declared signature can only be met by a proposed one
+    clean: passed.length + proposed.filter((e) => e.declared.status === "open").length === r.entries.length && !r.problems.length && !r.together?.length && r.report === null,
   };
 }
 

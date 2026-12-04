@@ -1,5 +1,5 @@
 // Checks a leg of the Bench port trial.
-// Usage: node scripts/bench-port/check.js <lens|scene> <dir> [<entry> …]
+// Usage: node scripts/bench-port/check.js <lens|scene|grotesk> <dir> [<entry> …]
 // Exit 0 clean, 1 something fails, 2 bad invocation, 3 the checker failed, 4 the folder is missing.
 // BENCH_PORT_LOG=<file> appends one JSON line per run; BENCH_PORT_SCALE=<0..1> runs that fraction of the inputs.
 import { appendFileSync, existsSync, statSync } from "node:fs";
