@@ -445,6 +445,9 @@ Rulings made when the spec was promoted (session 45), each on a gap the draft le
 - **[decide.equality-keys]** Map keys, set members, `contains`, `indexOf`, `lastIndexOf` and `Set(<xs>)` compare as SameValueZero: `nan` equals `nan`, and `-0` equals `0`, inside a record, list or tuple as well. `==` stays IEEE.
 - **[decide.interpolation-types]** `{<x>}` takes numbers, `String`, `Char` (the character), `bool` (`true`, `false`) and enum members (the member's name). Any other type is refused, with a tip.
 - **[decide.inference]** Generic inference runs in two phases. First the non-lambda arguments, left to right; literals wait, and `[]` and `none` take their type from the parameter. Then the lambdas, whose parameter types are now known and whose bodies fix `R`. Last, a literal still unsettled defaults (`int`, or `f64` for a float literal). An `if` or `match` expression with no declared type, and a list literal with no known type, unify through their typed members: a literal takes the type of a typed sibling, and a float literal among integer literals makes them all `f64` (`[1, 2.5]` is `[f64]`); with no typed member, the defaults apply. Two different types are refused.
+- **[decide.inference-arguments]** *(Main thread, 2026-12-04, from the Rust checker.)* The float-literal rule in `[decide.inference]` covers call arguments as well: with no typed argument, a float literal among integer literals makes them all `f64`. So `min(1, 2.5)` is `f64`, and `sqrt(2)` picks the `f64` overload.
+- **[decide.try-needs-failure]** *(Main thread, 2026-12-04.)* `try` on a call that cannot fail is refused, with an edit that removes it. A `try` that can never pass anything up misleads the reader.
+- **[decide.count-is-a-property]** *(Main thread, 2026-12-04.)* `count` is a property only (`[settle.properties]`). Its `[list.fn.count]` row describes the property, and `<xs>.count()` is refused with an edit.
 
 ### Numbers and text
 
