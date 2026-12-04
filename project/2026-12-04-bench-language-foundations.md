@@ -163,6 +163,41 @@ Things a new language must decide early that the ten questions don't cover:
 9. **Help:** progressive disclosure (`ldh help`'s model, a bare primer of at most 40 lines), recipes that go from goal to code, and traps written as symptom and fix. LoadHigh's DX reports found that agents fail on missing help, silent drops, reserved words (`on`, `row`, `line`, `start`) and messages that name the wrong cause, far more than on the language itself.
 10. **A formatter**, so there is one way to lay code out (principle 11).
 
+## 11. Lowering to other targets (added in discussion, same day)
+
+**The runtime is compiled away, not ported.** A composition is fixed at export, since structural edits already start a new run, so every scheduling decision can be made at build time:
+
+- **Wire order** becomes straight-line calls: `step_<a>(&<a>, …); step_<b>(&<b>, <a>.out)`. Snapshots cost nothing, because a producer steps first. Only a `delay` wire keeps a copy of the previous state.
+- **Exact rational time** becomes integer counters.
+- **Event queues get fixed capacities.** The clocks draft already ruled that a queue's length depends only on rates and per-step maximums.
+- **Params fixed at export become constants**, which partial evaluation then folds.
+- **Budgets, history, replay and the timeline stay in the IDE.** Determinism is what lets an export be checked against the interpreter, step by step.
+
+**Each kind of target is a platform**, Roc's word. It is written once per target, never per workbench. It supplies:
+
+- the clock;
+- inputs: Controls mapped to a joypad, MIDI, automation, keys or arguments;
+- outputs: ports mapped to a screen, an audio buffer or stdout;
+- a display model.
+
+A workbench's export is refused when it needs something its platform lacks, naming what's missing. The UI (views, panels, Grips) either stays in a webview, the sanctioned UI exception, or has no form on that target. Computation never stays in JavaScript.
+
+| Target | Route | Notes |
+|---|---|---|
+| **Game Boy** | **emit LoadHigh** (Ben, 2026-12-04: "I like the idea of emitting LoadHigh for GB") | reuses `ldh`'s SM83 backend, its oracle and `ldh measure`. Takes the `bench` tier with 8- and 16-bit integers, no floats and lists with capacities. Fixed point is the Dialect's type, not Bench's. The picture comes from the Dialect's display model, which is why renderers must be Bench |
+| **Audio plugin** (CLAP, VST3, AU) | C export plus a plugin platform | `process(buffer)` steps the audio part per sample or per block. Kit params map to plugin parameters, and automation arrives as stamped inputs, as the input log already models. **The `bench` tier is the real-time-safe subset** (no heap, bounded loops). A trap can't stop the host, so the platform outputs silence and reports. The editor is the kit's UI in the plugin's webview |
+| **macOS app** | first, the page in a `WKWebView` (wasm or JavaScript inside); later, C export called from a Swift host | Swift imports C headers directly. A native UI means lowering the kit's UI language to SwiftUI, a large step to take only when a workbench needs it |
+| **Terminal tool** | C export (or wasm under a runtime) | a command-line tool is the clock-`none` case: arguments and stdin are inputs, stdout is an output port, one run per call. An interactive TUI is a frame clock with a text-grid display model a Dialect declares |
+
+**What Bench must settle for these:**
+
+- **Sized integers** (`u8`, `u16`, `i16`) beside `int`. A 32-bit operation the SM83 platform can't narrow is refused (principle 9).
+- **A spelling for a list's capacity.**
+- **A clock whose rate the host gives:** an audio rate of 44.1, 48 or 96 kHz, not a literal.
+- **Trap policy per platform:** stop, halt screen, or silence.
+- **No composition changes at run time**, written down as a rule.
+- **One generated C interface** per exported part: a state struct, `init` and `step`, and a header.
+
 ## Calls for Ben
 
 | # | Question | Recommended | Passed over | When the other would be right |
