@@ -214,6 +214,13 @@ The Swift layer is thin because Bench's model is Swift's model:
 
 **Delivery.** Artifact downloads allow `.zip`, so the page can offer "Download Xcode project" through the store-only zip writer of leaf `UiS8P9`. The CLI writes the same folder.
 
+**Templated downloads: start with one or two** (Ben: "Eventually we will want other templated download types, but we can start with 1-2").
+
+1. **An Xcode SwiftUI app.** It is what Ben asked about, and it exercises the Swift layer.
+2. **A CLAP plugin of the FM synth**, opened in Xcode too. It is the clearest case where a native export beats the page: the audio clock, params and the real-time-safe `bench` tier.
+
+Passed over: a terminal tool first. It is the cheapest to build, but it shows least, and it can ride along once the C export exists. Each later template (VST3 or AU, a Linux CLI, a Windows project) is one more platform, never a change to Bench.
+
 **Passed over: emitting Swift instead of C.** It would read better, but C stays the one portable core. The same C serves plugins, terminal tools, Linux and Windows, and it is what is compiled with `-ffp-contract=off` for bit-exact floats. Waits on the C export.
 
 **What Bench must settle for these:**
