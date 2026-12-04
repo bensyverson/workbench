@@ -15,6 +15,9 @@ A dry blind trial of draft designs for the Bench language. Each blind leg reads 
 
 Dispatch one agent per draft and model with the brief in `LEG-PROMPT.md`, writing to an empty folder, then copy the folder to `legs/<draft>-<model>/`. Blind legs are Sonnet and Haiku, never Opus. Count the marked lines with `grep -c -E "(//|#) *GUESS:" legs/*/prims.bench` (and `DIFFERS:`, `REWRITE:`).
 
+Findings of the first run: [the trial findings](../../project/2026-12-03-bench-language-trial-findings.md).
+
 ## Traps
 
-None yet.
+- **A leg's `REPORT.md` write is refused ("Subagents should return findings as text")** → ask for the report as the final message and save it yourself. (confirmed 2026-12-03)
+- **Difficulty scores track the model, not the draft** (Sonnet gave 2, Haiku 4, on every draft) → compare marked-line counts and correctness instead. (confirmed 2026-12-03)

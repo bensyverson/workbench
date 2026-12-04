@@ -1,0 +1,330 @@
+// Outline primitives, ported from prims.js, plus GLYPH_NAMES, nameOf and shape from build.js.
+// A contour is a closed list of nodes, y up. A node's type is that of the segment that ends on it.
+
+// GUESS: a type alias to a list (`type <Name> = <T>[]`) is assumed to be allowed; the draft shows only record and union aliases.
+type NodeType = "LINE" | "CURVE" | "OFFCURVE"
+type PathNode = { x: number, y: number, type: NodeType }
+type Contour = PathNode[]
+type Pt = { x: number, y: number }
+type Box = { x0: number, y0: number, x1: number, y1: number }
+
+export const K90: number = 0.5523
+
+// REWRITE: a top-level arrow has no call site to take its parameter types from, so it is a declaration with full types.
+function near(a: PathNode, b: PathNode): boolean {
+  return Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6
+}
+
+// REWRITE: path() returned a builder whose methods mutate a list they close over. Bench has no assigning closures, so each step takes the contour so far and returns the next one. Callers thread it: `let n = pathStart(...)`, then `n = pathLine(n, ...)`.
+export function pathStart(x: number, y: number): PathNode[] {
+  return [{ x, y, type: "LINE" }]
+}
+
+// REWRITE: builder step, see pathStart.
+export function pathLine(n: PathNode[], x: number, y: number): PathNode[] {
+  return [...n, { x, y, type: "LINE" }]
+}
+
+// REWRITE: builder step, see pathStart. h is the handle ratio of a quarter (0.5523 is a circle).
+// GUESS: a spread copy of a list counts as made in this function, so it may be pushed to.
+export function pathArc(n: PathNode[], cx: number, cy: number, rx: number, ry: number, a0: number, a1: number, h: number): PathNode[] {
+  const out: PathNode[] = [...n]
+  const pieces = Math.max(1, Math.ceil(Math.abs(a1 - a0) / (Math.PI / 2) - 1e-9))
+  const th = (a1 - a0) / pieces
+  const k = (4 / 3) * Math.tan(th / 4) * (h / K90)
+  for (let i = 0; i < pieces; i++) {
+    const t0 = a0 + i * th
+    const t1 = t0 + th
+    const px0 = cx + rx * Math.cos(t0)
+    const py0 = cy + ry * Math.sin(t0)
+    const px1 = cx + rx * Math.cos(t1)
+    const py1 = cy + ry * Math.sin(t1)
+    out.push({ x: px0 - k * rx * Math.sin(t0), y: py0 + k * ry * Math.cos(t0), type: "OFFCURVE" })
+    out.push({ x: px1 + k * rx * Math.sin(t1), y: py1 - k * ry * Math.cos(t1), type: "OFFCURVE" })
+    out.push({ x: px1, y: py1, type: "CURVE" })
+  }
+  return out
+}
+
+// REWRITE: done() set the first node's type in place. Records cannot change, so the first node is replaced by a copy.
+export function pathDone(n: PathNode[]): Contour {
+  const last = n[n.length - 1]
+  if (last.type === "CURVE" && near(last, n[0])) {
+    const out = n.slice(0, n.length - 1)
+    out[0] = { ...n[0], type: "CURVE" }
+    return out
+  }
+  return n
+}
+
+// GUESS: a tuple list is written `[number, number][]`, and a tuple is destructured inside a block lambda.
+export function poly(pts: [number, number][]): Contour {
+  // GUESS: the string "LINE" in a lambda's returned record takes the NodeType tag from the annotation on `nodes`.
+  const nodes: PathNode[] = pts.map((p) => {
+    const [x, y] = p
+    return { x, y, type: "LINE" }
+  })
+  // REWRITE: `reverse()` sorts in place and is refused; `toReversed()` gives the same order as a new list.
+  return signedArea(nodes) < 0 ? nodes.toReversed() : nodes
+}
+
+// REWRITE: forEach is refused; an index loop makes the same sum. `+=` is not in the draft, so plain assignment is used.
+function signedArea(nodes: PathNode[]): number {
+  let a = 0
+  for (let i = 0; i < nodes.length; i++) {
+    const p = nodes[i]
+    const q = nodes[(i + 1) % nodes.length]
+    a = a + (p.x * q.y - q.x * p.y)
+  }
+  return a
+}
+
+// REWRITE: top-level arrow const, now a declaration with full types (see near).
+export function rect(x0: number, y0: number, x1: number, y1: number): Contour {
+  return poly([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+}
+
+// REWRITE: top-level arrow const, now a declaration with full types (see near).
+export function diag(xa: number, ya: number, xb: number, yb: number, wd: number): Contour {
+  return poly([[xa - wd / 2, ya], [xa + wd / 2, ya], [xb + wd / 2, yb], [xb - wd / 2, yb]])
+}
+
+// The face fields. The ring, band and shape code reads only s, t, h, tan, w and sb; the rest are declared as the face has them.
+export type Face = {
+  x: number, C: number, A: number, D: number, s: number, t: number, wd: number, o: number,
+  w: number, h: number, serif: number, sb: number, track: number, tan: number, a2: boolean, g2: boolean
+}
+
+// An elliptic ring: wide stems at the sides, thin strokes top and bottom. Returns the outline then its counter.
+export function ring(F: Face, cx: number, cy: number, rx: number, ry: number): Contour[] {
+  const irx = Math.max(rx - F.s, 2)
+  const iry = Math.max(ry - F.t, 2)
+  let outer = pathStart(cx + rx, cy)
+  outer = pathArc(outer, cx, cy, rx, ry, 0, 2 * Math.PI, F.h)
+  let inner = pathStart(cx + irx, cy)
+  inner = pathArc(inner, cx, cy, irx, iry, 0, -2 * Math.PI, F.h)
+  return [pathDone(outer), pathDone(inner)]
+}
+
+// REWRITE: `at` closed over cx and cy; it is a top-level function that takes them.
+function ellipseAt(cx: number, cy: number, r: number, q: number, a: number): [number, number] {
+  return [cx + r * Math.cos(a), cy + q * Math.sin(a)]
+}
+
+// A stroke along an ellipse from angle a0 to a1 (radians); it ends square to the curve.
+export function band(F: Face, cx: number, cy: number, rx: number, ry: number, a0: number, a1: number): Contour {
+  const irx = Math.max(rx - F.s, 2)
+  const iry = Math.max(ry - F.t, 2)
+  if (a1 > a0) {
+    const [ox, oy] = ellipseAt(cx, cy, rx, ry, a0)
+    const [ix, iy] = ellipseAt(cx, cy, irx, iry, a1)
+    let n = pathStart(ox, oy)
+    n = pathArc(n, cx, cy, rx, ry, a0, a1, F.h)
+    n = pathLine(n, ix, iy)
+    n = pathArc(n, cx, cy, irx, iry, a1, a0, F.h)
+    return pathDone(n)
+  }
+  const [ix, iy] = ellipseAt(cx, cy, irx, iry, a0)
+  const [ox, oy] = ellipseAt(cx, cy, rx, ry, a1)
+  let n = pathStart(ix, iy)
+  n = pathArc(n, cx, cy, irx, iry, a0, a1, F.h)
+  n = pathLine(n, ox, oy)
+  n = pathArc(n, cx, cy, rx, ry, a1, a0, F.h)
+  return pathDone(n)
+}
+
+// Slides every contour by (dx, dy). REWRITE: the original's private map helper is inlined in each of the three functions below, since a function cannot be passed as a value here without a function type.
+export function shift(contours: Contour[], dx: number, dy: number = 0): Contour[] {
+  return contours.map((c) => c.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy })))
+}
+
+// The slant: x moves by y * tan(angle), about the baseline.
+export function shear(contours: Contour[], tan: number): Contour[] {
+  return contours.map((c) => c.map((p) => ({ ...p, x: p.x + p.y * tan })))
+}
+
+// Turns every contour half way round the point (cx, cy): a 6 becomes a 9.
+export function rot180(contours: Contour[], cx: number, cy: number): Contour[] {
+  return contours.map((c) => c.map((p) => ({ ...p, x: 2 * cx - p.x, y: 2 * cy - p.y })))
+}
+
+// The box of the drawn outline, curves sampled (control points alone would overstate it).
+// REWRITE: the original updated four variables from inside a closure. Here every point is collected into a list, and the box is read off with reduce.
+export function bounds(contours: Contour[]): Box {
+  const pts: Pt[] = []
+  for (const c of contours) {
+    for (let i = 0; i < c.length; i++) {
+      const p = c[i]
+      if (p.type === "OFFCURVE") continue
+      pts.push({ x: p.x, y: p.y })
+      if (p.type !== "CURVE") continue
+      const a = c[(i - 3 + c.length) % c.length]
+      const b = c[(i - 2 + c.length) % c.length]
+      const d = c[(i - 1 + c.length) % c.length]
+      for (let k = 1; k < 8; k++) {
+        const u = k / 8
+        const v = 1 - u
+        pts.push({
+          x: v ** 3 * a.x + 3 * v * v * u * b.x + 3 * v * u * u * d.x + u ** 3 * p.x,
+          y: v ** 3 * a.y + 3 * v * v * u * b.y + 3 * v * u * u * d.y + u ** 3 * p.y,
+        })
+      }
+    }
+  }
+  const x0 = pts.reduce((m, p) => Math.min(m, p.x), Infinity)
+  const y0 = pts.reduce((m, p) => Math.min(m, p.y), Infinity)
+  const x1 = pts.reduce((m, p) => Math.max(m, p.x), -Infinity)
+  const y1 = pts.reduce((m, p) => Math.max(m, p.y), -Infinity)
+  if (x0 === Infinity) return { x0: 0, y0: 0, x1: 0, y1: 0 }
+  return { x0, y0, x1, y1 }
+}
+
+// Rounds to one decimal place, as the path data always has.
+function r1(v: number): number {
+  return Math.round(v * 10) / 10
+}
+
+// SVG path data (y up, the glyph's own units) for a list of contours.
+// REWRITE: `d +=` is compound assignment, which the draft does not list, so each is written `d = d + ...`.
+export function pathData(contours: Contour[]): string {
+  let d = ""
+  for (const c of contours) {
+    const n = c.length
+    d = d + `M${r1(c[0].x)} ${r1(c[0].y)}`
+    let off: PathNode[] = []
+    for (let i = 1; i < n; i++) {
+      const p = c[i]
+      if (p.type === "OFFCURVE") {
+        off.push(p)
+      } else if (p.type === "CURVE") {
+        d = d + `C${r1(off[0].x)} ${r1(off[0].y)} ${r1(off[1].x)} ${r1(off[1].y)} ${r1(p.x)} ${r1(p.y)}`
+        off = []
+      } else {
+        d = d + `L${r1(p.x)} ${r1(p.y)}`
+      }
+    }
+    if (c[0].type === "CURVE") {
+      d = d + `C${r1(off[0].x)} ${r1(off[0].y)} ${r1(off[1].x)} ${r1(off[1].y)} ${r1(c[0].x)} ${r1(c[0].y)}`
+    }
+    d = d + "Z"
+  }
+  return d
+}
+
+type Seg = { cmd: string, body: string }
+
+function isCommand(ch: string): boolean {
+  return ch === "M" || ch === "L" || ch === "C" || ch === "Z"
+}
+
+// REWRITE: the regex /([MLCZ])([^MLCZ]*)/g has no equivalent (regular expressions are refused). This scanner reads each command letter with the text after it up to the next letter; text before the first letter is dropped, as matchAll dropped it.
+function segments(d: string): Seg[] {
+  const out: Seg[] = []
+  let cmd = ""
+  let body = ""
+  for (const ch of d) {
+    if (isCommand(ch)) {
+      if (cmd !== "") out.push({ cmd, body })
+      cmd = ch
+      body = ""
+    } else {
+      body = body + ch
+    }
+  }
+  if (cmd !== "") out.push({ cmd, body })
+  return out
+}
+
+// DIFFERS: split(/\s+/) also splits on tabs and newlines; this splits only on spaces (empty tokens dropped). Path data from pathData has single spaces only.
+function numbers(body: string): number[] {
+  const t = body.trim()
+  if (t === "") return []
+  // DIFFERS: Number() reads "Infinity" and "NaN"; parseNumber does not, so those tokens become NaN. pathData writes Infinity as that word when a coordinate is infinite.
+  return t.split(" ").filter((s) => s !== "").map((s) => parseNumber(s) ?? NaN)
+}
+
+// DIFFERS: a missing coordinate was undefined in the original; here it is NaN (a read past the end traps, so .at is used).
+function coord(v: number[], i: number): number {
+  return v.at(i) ?? NaN
+}
+
+// REWRITE: first and last nodes are read, then the closing node is removed and the first replaced, all on new lists (no pop, no in-place type change).
+function closeContour(cur: PathNode[]): Contour {
+  const first = cur[0]
+  const last = cur[cur.length - 1]
+  if (last.type === "CURVE" && near(last, first)) {
+    const out = cur.slice(0, cur.length - 1)
+    out[0] = { ...first, type: "CURVE" }
+    return out
+  }
+  return cur
+}
+
+// Contours back from path data (the export reads what the state holds).
+export function fromPathData(d: string): Contour[] {
+  const out: Contour[] = []
+  let cur: PathNode[] = []
+  for (const s of segments(d)) {
+    const v = numbers(s.body)
+    if (s.cmd === "M") {
+      cur = [{ x: coord(v, 0), y: coord(v, 1), type: "LINE" }]
+    } else if (s.cmd === "L") {
+      // REWRITE: a list that has been passed to out cannot be pushed to, so a new list is made.
+      cur = [...cur, { x: coord(v, 0), y: coord(v, 1), type: "LINE" }]
+    } else if (s.cmd === "C") {
+      // REWRITE: as for L, a new list is made instead of pushing.
+      cur = [
+        ...cur,
+        { x: coord(v, 0), y: coord(v, 1), type: "OFFCURVE" },
+        { x: coord(v, 2), y: coord(v, 3), type: "OFFCURVE" },
+        { x: coord(v, 4), y: coord(v, 5), type: "CURVE" },
+      ]
+    } else {
+      out.push(closeContour(cur))
+      // DIFFERS: the original kept the closed list as the current one, so a stray L or C after Z changed the closed contour. Here a stray segment starts an empty contour instead (malformed input only).
+      cur = []
+    }
+  }
+  return out
+}
+
+// ---- build.js: GLYPH_NAMES, nameOf and shape ----
+
+// REWRITE: a record indexed by a computed key is refused, so the table is a Map. Keys are the characters as strings, so "0" is the digit zero.
+export const GLYPH_NAMES: Map<string, string> = new Map([
+  [" ", "space"], [".", "period"], [",", "comma"], ["-", "hyphen"], [":", "colon"], ["!", "exclam"], ["'", "quotesingle"],
+  ["0", "zero"], ["1", "one"], ["2", "two"], ["3", "three"], ["4", "four"], ["5", "five"], ["6", "six"], ["7", "seven"],
+  ["8", "eight"], ["9", "nine"],
+])
+
+// REWRITE: lookup is Map.get, and `??` gives the character itself when there is no name.
+export function nameOf(ch: string): string {
+  return GLYPH_NAMES.get(ch) ?? ch
+}
+
+export type Recipe = { c: Contour[], l: number, r: number, adv: number | undefined }
+
+export type GlyphInfo = {
+  ch: string, name: string, custom: boolean, adv: number, lsb: number, rsb: number,
+  x0: number, x1: number, y0: number, y1: number, contours: number, nodes: number, d: string
+}
+
+// One recipe made into a glyph: slanted, then moved so its side bearings are the face's.
+// REWRITE: the original set adv, lsb, rsb and b in two branches of an if; here each value is one const with a ternary on the empty case.
+export function shape(F: Face, ch: string, name: string, rec: Recipe, custom: boolean): GlyphInfo {
+  const c: Contour[] = F.tan !== 0 ? shear(rec.c, F.tan) : rec.c
+  const empty = c.length === 0
+  const b: Box = empty ? { x0: 0, y0: 0, x1: 0, y1: 0 } : bounds(c)
+  const lsb = empty ? 0 : F.sb * rec.l
+  const rsb = empty ? 0 : F.sb * rec.r
+  const placed: Contour[] = empty ? c : shift(c, lsb - b.x0)
+  // The ?? right side is parenthesized, since the draft requires it when arithmetic is mixed in.
+  const adv = empty ? (rec.adv ?? (230 * F.w)) : b.x1 - b.x0 + lsb + rsb
+  return {
+    ch, name, custom, adv, lsb, rsb,
+    x0: lsb, x1: lsb + (b.x1 - b.x0), y0: b.y0, y1: b.y1,
+    contours: placed.length,
+    nodes: placed.reduce((n, k) => n + k.length, 0),
+    d: pathData(placed),
+  }
+}

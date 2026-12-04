@@ -1,0 +1,350 @@
+// Outline primitives. A contour is a closed list of nodes { x, y, type }, y up, as a .glyphs file lists them: a node's
+// type is that of the segment that ends on it (LINE, or CURVE preceded by two OFFCURVE). The first node's type is the
+// segment that closes the contour. Every solid contour runs counter-clockwise and every counter clockwise-reversed, so
+// overlapping solids add under the nonzero rule instead of cancelling.
+
+pub enum NodeType { LINE, CURVE, OFFCURVE }
+
+pub record Node { x: f64, y: f64, type: NodeType }
+
+// GUESS: `Bool` is the boolean type's name; the draft never names it.
+pub record Face {
+  x: f64, C: f64, A: f64, D: f64, s: f64, t: f64, wd: f64, o: f64, w: f64, h: f64,
+  serif: f64, sb: f64, track: f64, tan: f64, a2: Bool, g2: Bool
+}
+
+// GUESS: an optional field with no default must still be given when making a record (or may be left out); the draft only says fields with a default may be left out.
+pub record Recipe { c: [[Node]], l: f64, r: f64, adv: f64? }
+
+pub record Box { x0: f64, y0: f64, x1: f64, y1: f64 }
+
+pub record Shape {
+  ch: String, name: String, custom: Bool,
+  adv: f64, lsb: f64, rsb: f64, x0: f64, x1: f64, y0: f64, y1: f64,
+  contours: int, nodes: int, d: String
+}
+
+// GUESS: a top-level `let` constant is allowed (the draft bans "globals" but does not say what that covers).
+let K90: f64 = 0.5523
+
+fn near(a: Node, b: Node) -> Bool {
+  // 1e-6 is spelled out: the draft shows no exponent literals.
+  return abs(a.x - b.x) < 0.000001 && abs(a.y - b.y) < 0.000001
+}
+
+// REWRITE: `path` returned a builder object whose methods mutate captured state. Bench has no methods and lists are
+// values, so each step is a function from a node list to a new node list, and the chain is `start(x, y).lineTo(...).arcTo(...).finish()`.
+
+/// A contour under construction, starting on-curve at (x, y).
+pub fn start(x: f64, y: f64) -> [Node] {
+  return [Node(x: x, y: y, type: .LINE)]
+}
+
+pub fn lineTo(n: [Node], px: f64, py: f64) -> [Node] {
+  return n + [Node(x: px, y: py, type: .LINE)]
+}
+
+/// An elliptic arc about (cx, cy) from angle a0 to a1 (radians, either way round); h is the handle ratio of a quarter (0.5523 is a circle).
+pub fn arcTo(n: [Node], cx: f64, cy: f64, rx: f64, ry: f64, a0: f64, a1: f64, h: f64) -> [Node] {
+  // The ceil is whole by construction, so int() cannot trap here.
+  let pieces = max(1, int(ceil(abs(a1 - a0) / (pi / 2.0) - 0.000000001)))
+  let th = (a1 - a0) / f64(pieces)
+  let k = (4.0 / 3.0) * tan(th / 4.0) * (h / K90)
+  var out = n
+  for i in 0..<pieces {
+    let t0 = a0 + f64(i) * th
+    let t1 = t0 + th
+    let px0 = cx + rx * cos(t0)
+    let py0 = cy + ry * sin(t0)
+    let px1 = cx + rx * cos(t1)
+    let py1 = cy + ry * sin(t1)
+    out.push(Node(x: px0 - k * rx * sin(t0), y: py0 + k * ry * cos(t0), type: .OFFCURVE))
+    out.push(Node(x: px1 + k * rx * sin(t1), y: py1 - k * ry * cos(t1), type: .OFFCURVE))
+    out.push(Node(x: px1, y: py1, type: .CURVE))
+  }
+  return out
+}
+
+/// Ends the contour: a closing arc that lands on the first node becomes that node's own segment.
+pub fn finish(n: [Node]) -> [Node] {
+  guard let last = n.last else { return n }
+  if last.type == .CURVE && near(last, n[0]) {
+    var m = n.slice(0, n.count - 1)
+    m[0] = m[0].with(type: .CURVE)
+    return m
+  }
+  return n
+}
+
+fn signedArea(nodes: [Node]) -> f64 {
+  var a = 0.0
+  for (i, p) in nodes.indexed() {
+    let q = nodes[(i + 1) % nodes.count]
+    a = a + (p.x * q.y - q.x * p.y)
+  }
+  return a
+}
+
+/// A polygon from points, made counter-clockwise whatever order they came in.
+pub fn poly(pts: [(f64, f64)]) -> [Node] {
+  let nodes = pts.map((p) => Node(x: p.0, y: p.1, type: .LINE))
+  if signedArea(nodes) < 0.0 {
+    return nodes.reversed()
+  }
+  return nodes
+}
+
+pub fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> [Node] {
+  return poly([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+}
+
+/// A stroke between two centre points, with flat horizontal ends of width wd.
+pub fn diag(xa: f64, ya: f64, xb: f64, yb: f64, wd: f64) -> [Node] {
+  return poly([(xa - wd / 2.0, ya), (xa + wd / 2.0, ya), (xb + wd / 2.0, yb), (xb - wd / 2.0, yb)])
+}
+
+/// An elliptic ring: wide stems at the sides, thin strokes top and bottom. Returns the outline then its counter.
+pub fn ring(F: Face, cx: f64, cy: f64, rx: f64, ry: f64) -> [[Node]] {
+  let irx = max(rx - F.s, 2.0)
+  let iry = max(ry - F.t, 2.0)
+  return [
+    start(cx + rx, cy).arcTo(cx, cy, rx, ry, 0.0, 2.0 * pi, F.h).finish(),
+    start(cx + irx, cy).arcTo(cx, cy, irx, iry, 0.0, -2.0 * pi, F.h).finish()
+  ]
+}
+
+// REWRITE: `at` was a local lambda; the draft types a lambda only "by where it is passed", so it is a top-level function taking cx and cy.
+fn onEllipse(cx: f64, cy: f64, r: f64, q: f64, a: f64) -> (f64, f64) {
+  return (cx + r * cos(a), cy + q * sin(a))
+}
+
+/// A stroke along an ellipse from angle a0 to a1 (radians); it ends square to the curve.
+pub fn band(F: Face, cx: f64, cy: f64, rx: f64, ry: f64, a0: f64, a1: f64) -> [Node] {
+  let irx = max(rx - F.s, 2.0)
+  let iry = max(ry - F.t, 2.0)
+  if a1 > a0 {
+    let (ox, oy) = onEllipse(cx, cy, rx, ry, a0)
+    let (ix, iy) = onEllipse(cx, cy, irx, iry, a1)
+    return start(ox, oy)
+      .arcTo(cx, cy, rx, ry, a0, a1, F.h)
+      .lineTo(ix, iy)
+      .arcTo(cx, cy, irx, iry, a1, a0, F.h)
+      .finish()
+  }
+  let (ix, iy) = onEllipse(cx, cy, irx, iry, a0)
+  let (ox, oy) = onEllipse(cx, cy, rx, ry, a1)
+  return start(ix, iy)
+    .arcTo(cx, cy, irx, iry, a0, a1, F.h)
+    .lineTo(ox, oy)
+    .arcTo(cx, cy, rx, ry, a1, a0, F.h)
+    .finish()
+}
+
+// REWRITE: the shared `map(contours, f)` merged a partial object `{...p, ...f(p)}`. Bench has no object spread and the
+// draft has no function-type syntax for a parameter, so each transform maps the nodes itself with `.with`.
+
+/// Slides every contour by (dx, dy).
+pub fn shift(contours: [[Node]], dx: f64, dy: f64 = 0.0) -> [[Node]] {
+  return contours.map((c) => c.map((p) => p.with(x: p.x + dx, y: p.y + dy)))
+}
+
+/// The slant: x moves by y * tan(angle), about the baseline.
+pub fn shear(contours: [[Node]], slope: f64) -> [[Node]] {
+  return contours.map((c) => c.map((p) => p.with(x: p.x + p.y * slope)))
+}
+
+/// Turns every contour half way round the point (cx, cy): a 6 becomes a 9.
+pub fn rot180(contours: [[Node]], cx: f64, cy: f64) -> [[Node]] {
+  return contours.map((c) => c.map((p) => p.with(x: 2.0 * cx - p.x, y: 2.0 * cy - p.y)))
+}
+
+// REWRITE: `see` was a closure assigning four outer variables, which a lambda may not do. It is a function from a box to a grown box.
+fn grow(b: Box, x: f64, y: f64) -> Box {
+  return Box(x0: min(b.x0, x), y0: min(b.y0, y), x1: max(b.x1, x), y1: max(b.y1, y))
+}
+
+// One coordinate of a cubic Bezier at u. `pow` is kept (not v*v*v) so the last bit matches `**`.
+fn cubic(p0: f64, p1: f64, p2: f64, p3: f64, u: f64) -> f64 {
+  let v = 1.0 - u
+  return pow(v, 3.0) * p0 + 3.0 * v * v * u * p1 + 3.0 * v * u * u * p2 + pow(u, 3.0) * p3
+}
+
+/// The box of the drawn outline, curves sampled (control points alone would overstate it).
+pub fn bounds(contours: [[Node]]) -> Box {
+  // GUESS: `inf` is an f64 and `-inf` negates it, so `var x: f64 = inf` is a valid sentinel start.
+  var b = Box(x0: inf, y0: inf, x1: -inf, y1: -inf)
+  for c in contours {
+    let n = c.count
+    for (i, p) in c.indexed() {
+      if p.type == .OFFCURVE {
+        continue
+      }
+      b = grow(b, p.x, p.y)
+      if p.type != .CURVE {
+        continue
+      }
+      let a = c[(i - 3 + n) % n]
+      let m = c[(i - 2 + n) % n]
+      let e = c[(i - 1 + n) % n]
+      for k in 1..<8 {
+        let u = f64(k) / 8.0
+        b = grow(b, cubic(a.x, m.x, e.x, p.x, u), cubic(a.y, m.y, e.y, p.y, u))
+      }
+    }
+  }
+  if b.x0 == inf {
+    return Box(x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0)
+  }
+  return b
+}
+
+// REWRITE: JavaScript's Math.round sends halves toward +infinity (-2.5 -> -2); the draft's round sends them away from
+// zero (-2.5 -> -3). floor(v + 0.5) is JavaScript's rule, so the path data keeps its characters.
+fn r1(v: f64) -> f64 {
+  return floor(v * 10.0 + 0.5) / 10.0
+}
+
+// GUESS: a `{<expr>}` may hold a call, an index and a field access, not only a name.
+fn pt(p: Node) -> String {
+  return "{r1(p.x)} {r1(p.y)}"
+}
+
+/// SVG path data (y up, the glyph's own units) for a list of contours.
+pub fn pathData(contours: [[Node]]) -> String {
+  var d = ""
+  for c in contours {
+    let n = c.count
+    d = d + "M" + pt(c[0])
+    var off: [Node] = []
+    for i in 1..<n {
+      let p = c[i]
+      if p.type == .OFFCURVE {
+        off.push(p)
+      } else if p.type == .CURVE {
+        d = d + "C" + pt(off[0]) + " " + pt(off[1]) + " " + pt(p)
+        off = []
+      } else {
+        d = d + "L" + pt(p)
+      }
+    }
+    if c[0].type == .CURVE {
+      d = d + "C" + pt(off[0]) + " " + pt(off[1]) + " " + pt(c[0])
+    }
+    d = d + "Z"
+  }
+  return d
+}
+
+// REWRITE: the regular expression /([MLCZ])([^MLCZ]*)/g has no counterpart, and no regex is allowed, so a character
+// scan cuts the string into (command, text up to the next command) pairs. Text before the first command is dropped, as the regex drops it.
+fn segments(d: String) -> [(Char, String)] {
+  var out: [(Char, String)] = []
+  // GUESS: assigning a `Char` to a `Char?` variable wraps it without a conversion.
+  var cmd: Char? = none
+  var body: [Char] = []
+  for ch in d.chars {
+    if ch == 'M' || ch == 'L' || ch == 'C' || ch == 'Z' {
+      if let c = cmd {
+        out.push((c, String(body)))
+      }
+      cmd = ch
+      body = []
+    } else {
+      body.push(ch)
+    }
+  }
+  if let c = cmd {
+    out.push((c, String(body)))
+  }
+  return out
+}
+
+// REWRITE: stands in for `.trim().split(/\s+/)`: runs of whitespace separate words, none are empty.
+fn words(s: String) -> [String] {
+  var out: [String] = []
+  var cur: [Char] = []
+  for ch in s.chars {
+    if ch.isSpace {
+      if cur.count > 0 {
+        out.push(String(cur))
+        cur = []
+      }
+    } else {
+      cur.push(ch)
+    }
+  }
+  if cur.count > 0 {
+    out.push(String(cur))
+  }
+  return out
+}
+
+// DIFFERS: JavaScript's Number("") is 0 (not reached, since words() has no empty word) and its Number accepts forms such as "0x10" or " 5 " that `toF64` may refuse; a word `toF64` refuses becomes nan, as Number would give NaN.
+fn numbers(s: String) -> [f64] {
+  return words(s).map((w) => w.toF64() ?? nan)
+}
+
+// DIFFERS: where the original reads past the end of `v` it gets `undefined` (a node with NaN-like fields) or throws on a
+// null `cur`; here `v[<i>]` traps out of range, and a "Z" with no open contour pushes an empty contour instead of throwing.
+/// Contours back from path data (the export reads what the state holds).
+pub fn fromPathData(d: String) -> [[Node]] {
+  var out: [[Node]] = []
+  var cur: [Node] = []
+  for seg in segments(d) {
+    let v = numbers(seg.1)
+    if seg.0 == 'M' {
+      cur = [Node(x: v[0], y: v[1], type: .LINE)]
+    } else if seg.0 == 'L' {
+      cur.push(Node(x: v[0], y: v[1], type: .LINE))
+    } else if seg.0 == 'C' {
+      cur.push(Node(x: v[0], y: v[1], type: .OFFCURVE))
+      cur.push(Node(x: v[2], y: v[3], type: .OFFCURVE))
+      cur.push(Node(x: v[4], y: v[5], type: .CURVE))
+    } else {
+      if let last = cur.last, last.type == .CURVE && near(last, cur[0]) {
+        cur = cur.slice(0, cur.count - 1)
+        cur[0] = cur[0].with(type: .CURVE)
+      }
+      out.push(cur)
+    }
+  }
+  return out
+}
+
+/// Glyphs.app names for the characters the face covers (the .glyphs export uses them).
+// REWRITE: the original keys were numbers 0..9 turned to strings by the object; Bench maps have typed keys, so they are strings.
+pub let GLYPH_NAMES: [String: String] = [
+  " ": "space", ".": "period", ",": "comma", "-": "hyphen", ":": "colon", "!": "exclam", "'": "quotesingle",
+  "0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "5": "five", "6": "six", "7": "seven", "8": "eight", "9": "nine"
+]
+
+pub fn nameOf(ch: String) -> String {
+  return GLYPH_NAMES[ch] ?? ch
+}
+
+/// One recipe made into a glyph: slanted, then moved so its side bearings are the face's.
+// GUESS: a call passes its arguments by position, in order, with no labels (the draft shows labels only for records).
+pub fn shape(F: Face, ch: String, name: String, rec: Recipe, custom: Bool) -> Shape {
+  var c = rec.c
+  if F.tan != 0.0 {
+    c = shear(c, F.tan)
+  }
+  var adv = 0.0
+  var lsb = 0.0
+  var rsb = 0.0
+  var b = Box(x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0)
+  if c.count == 0 {
+    adv = rec.adv ?? (230.0 * F.w)
+  } else {
+    b = bounds(c)
+    lsb = F.sb * rec.l
+    rsb = F.sb * rec.r
+    c = shift(c, lsb - b.x0)
+    adv = b.x1 - b.x0 + lsb + rsb
+  }
+  return Shape(
+    ch: ch, name: name, custom: custom, adv: adv, lsb: lsb, rsb: rsb,
+    x0: lsb, x1: lsb + (b.x1 - b.x0), y0: b.y0, y1: b.y1,
+    contours: c.count, nodes: c.reduce(0, (n, k) => n + k.count), d: pathData(c)
+  )
+}

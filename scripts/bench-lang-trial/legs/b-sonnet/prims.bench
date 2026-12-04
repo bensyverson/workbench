@@ -1,0 +1,378 @@
+// Outline primitives. A contour is a closed list of nodes { x, y, type }, y up, as a .glyphs file lists them: a node's
+// type is that of the segment that ends on it (LINE, or CURVE preceded by two OFFCURVE). The first node's type is the
+// segment that closes the contour. Every solid contour runs counter-clockwise and every counter clockwise-reversed, so
+// overlapping solids add under the nonzero rule instead of cancelling.
+
+export type NodeType = "LINE" | "CURVE" | "OFFCURVE"
+export type Node = { x: float, y: float, type: NodeType }
+export type Contour = Node[]
+export type Box = { x0: float, y0: float, x1: float, y1: float }
+
+export type Face = {
+  x: float, C: float, A: float, D: float, s: float, t: float, wd: float, o: float, w: float, h: float,
+  serif: float, sb: float, track: float, tan: float,
+  // GUESS: the boolean type is spelled `boolean` (the draft says "booleans" but never names the type)
+  a2: boolean, g2: boolean,
+}
+
+export type Recipe = { c: Node[][], l: float, r: float, adv: float? }
+
+export type Shape = {
+  ch: string, name: string,
+  // GUESS: `boolean` again
+  custom: boolean,
+  adv: float, lsb: float, rsb: float, x0: float, x1: float, y0: float, y1: float,
+  // GUESS: the counts are `int` (task says "counts"; the draft gives list lengths as int)
+  contours: int, nodes: int,
+  d: string,
+}
+
+// GUESS: a top-level `const` with a type annotation and a literal float is allowed (the draft only shows functions at top level)
+const K90: float = 0.5523
+
+// REWRITE: a top-level arrow const becomes a declared function (draft: top-level functions declare every type)
+function near(a: Node, b: Node): boolean {
+  // GUESS: `1e-6` exponent notation is a float literal
+  return Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6
+}
+
+// REWRITE: the builder object `path` returned (closure over `n`, methods chained) cannot exist: no assigning closures,
+// REWRITE: and functions cannot be stored in records. Each step is now a function that takes the node list and returns the longer list.
+/** A contour under construction, starting on-curve at (x, y). */
+export function path(x: float, y: float): Node[] {
+  return [{ x, y, type: "LINE" }]
+}
+
+export function lineTo(n: Node[], px: float, py: float): Node[] {
+  // GUESS: a parameter is read-only, so I copy it into a `let` before pushing (the draft only says a list "in a `let`" can change)
+  let out = n
+  out.push({ x: px, y: py, type: "LINE" })
+  return out
+}
+
+/** An elliptic arc about (cx, cy) from angle a0 to a1 (radians, either way round); h is the handle ratio of a quarter (0.5523 is a circle). */
+export function arcTo(n: Node[], cx: float, cy: float, rx: float, ry: float, a0: float, a1: float, h: float): Node[] {
+  let out = n
+  // DIFFERS: int() traps if a0 or a1 is NaN or infinite (the original silently made a NaN piece count and drew nothing)
+  const pieces = int(Math.max(1.0, Math.ceil(Math.abs(a1 - a0) / (Math.PI / 2) - 1e-9)))
+  const th = (a1 - a0) / float(pieces)
+  const k = (4.0 / 3.0) * Math.tan(th / 4.0) * (h / K90)
+  for (let i = 0; i < pieces; i++) {
+    const t0 = a0 + float(i) * th
+    const t1 = t0 + th
+    // REWRITE: the original declared two names per `const` with a comma; the draft shows one binding per `const`
+    const px0 = cx + rx * Math.cos(t0)
+    const py0 = cy + ry * Math.sin(t0)
+    const px1 = cx + rx * Math.cos(t1)
+    const py1 = cy + ry * Math.sin(t1)
+    out.push({ x: px0 - k * rx * Math.sin(t0), y: py0 + k * ry * Math.cos(t0), type: "OFFCURVE" })
+    out.push({ x: px1 + k * rx * Math.sin(t1), y: py1 - k * ry * Math.cos(t1), type: "OFFCURVE" })
+    out.push({ x: px1, y: py1, type: "CURVE" })
+  }
+  return out
+}
+
+export function done(n: Node[]): Node[] {
+  let out = n
+  const last = out[out.length - 1]
+  if (last.type == "CURVE" && near(last, out[0])) {
+    // GUESS: `pop()` may be called as a statement and its `Node?` result dropped
+    out.pop()
+    // GUESS: assigning a field through an index, `out[0].type = ...`, is allowed on a `let` list
+    out[0].type = "CURVE"
+  }
+  return out
+}
+
+// REWRITE: forEach is refused, so this is a counting loop
+function signedArea(nodes: Node[]): float {
+  let a = 0.0
+  for (let i = 0; i < nodes.length; i++) {
+    const p = nodes[i]
+    const q = nodes[(i + 1) % nodes.length]
+    // GUESS: I avoid `+=` because only `=` and `++` are shown; I write the long form
+    a = a + (p.x * q.y - q.x * p.y)
+  }
+  return a
+}
+
+/** A polygon from points, made counter-clockwise whatever order they came in. */
+export function poly(pts: [float, float][]): Node[] {
+  // GUESS: a tuple pattern in a lambda parameter is not shown, so I destructure inside the body
+  const nodes: Node[] = pts.map((pt) => {
+    const [x, y] = pt
+    return { x, y, type: "LINE" }
+  })
+  // REWRITE: `nodes.reverse()` would change a `const`; `toReversed()` gives the same order without changing it
+  return signedArea(nodes) < 0 ? nodes.toReversed() : nodes
+}
+
+export function rect(x0: float, y0: float, x1: float, y1: float): Node[] {
+  return poly([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+}
+
+/** A stroke between two centre points, with flat horizontal ends of width wd. */
+export function diag(xa: float, ya: float, xb: float, yb: float, wd: float): Node[] {
+  return poly([[xa - wd / 2, ya], [xa + wd / 2, ya], [xb + wd / 2, yb], [xb - wd / 2, yb]])
+}
+
+/** An elliptic ring: wide stems at the sides, thin strokes top and bottom. Returns the outline then its counter. */
+export function ring(F: Face, cx: float, cy: float, rx: float, ry: float): Node[][] {
+  const irx = Math.max(rx - F.s, 2)
+  const iry = Math.max(ry - F.t, 2)
+  return [
+    done(arcTo(path(cx + rx, cy), cx, cy, rx, ry, 0, 2 * Math.PI, F.h)),
+    done(arcTo(path(cx + irx, cy), cx, cy, irx, iry, 0, -2 * Math.PI, F.h)),
+  ]
+}
+
+// REWRITE: `at` was a local arrow returning an array and reading cx and cy; the draft does not say a local lambda
+// REWRITE: needs types or how its return is typed, so it is a top-level function with every type declared
+function at(cx: float, cy: float, r: float, q: float, a: float): [float, float] {
+  return [cx + r * Math.cos(a), cy + q * Math.sin(a)]
+}
+
+/** A stroke along an ellipse from angle a0 to a1 (radians); it ends square to the curve. */
+export function band(F: Face, cx: float, cy: float, rx: float, ry: float, a0: float, a1: float): Node[] {
+  const irx = Math.max(rx - F.s, 2)
+  const iry = Math.max(ry - F.t, 2)
+  if (a1 > a0) {
+    const [ox, oy] = at(cx, cy, rx, ry, a0)
+    const [ix, iy] = at(cx, cy, irx, iry, a1)
+    const outer = arcTo(path(ox, oy), cx, cy, rx, ry, a0, a1, F.h)
+    return done(arcTo(lineTo(outer, ix, iy), cx, cy, irx, iry, a1, a0, F.h))
+  }
+  const [ix, iy] = at(cx, cy, irx, iry, a0)
+  const [ox, oy] = at(cx, cy, rx, ry, a1)
+  const inner = arcTo(path(ix, iy), cx, cy, irx, iry, a0, a1, F.h)
+  return done(arcTo(lineTo(inner, ox, oy), cx, cy, rx, ry, a1, a0, F.h))
+}
+
+// REWRITE: the shared `map(contours, f)` took a function that returns a partial node, and the draft has no syntax
+// REWRITE: for a function-typed parameter, so each of shift, shear and rot180 now spells out its own nested map
+/** Slides every contour by (dx, dy). */
+export function shift(contours: Node[][], dx: float, dy: float = 0): Node[][] {
+  // GUESS: the expected type Node[][] flows through two `map`s into the spread-record literal
+  return contours.map((c) => c.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy })))
+}
+
+/** The slant: x moves by y * tan(angle), about the baseline. */
+export function shear(contours: Node[][], tan: float): Node[][] {
+  return contours.map((c) => c.map((p) => ({ ...p, x: p.x + p.y * tan })))
+}
+
+/** Turns every contour half way round the point (cx, cy): a 6 becomes a 9. */
+export function rot180(contours: Node[][], cx: float, cy: float): Node[][] {
+  return contours.map((c) => c.map((p) => ({ ...p, x: 2 * cx - p.x, y: 2 * cy - p.y })))
+}
+
+/** The box of the drawn outline, curves sampled (control points alone would overstate it). */
+export function bounds(contours: Node[][]): Box {
+  // REWRITE: the original grew x0..y1 from Infinity inside an assigning closure `see`, which the draft forbids.
+  // REWRITE: I collect every seen point in two lists, then take min and max, so no Infinity sentinel is needed.
+  // DIFFERS: a point whose coordinate is itself Infinity no longer counts as "nothing seen"; the original returned the zero box for it
+  let xs: float[] = []
+  let ys: float[] = []
+  for (const c of contours) {
+    for (let i = 0; i < c.length; i++) {
+      const p = c[i]
+      if (p.type == "OFFCURVE") {
+        continue
+      }
+      xs.push(p.x)
+      ys.push(p.y)
+      if (p.type == "LINE") {
+        continue
+      }
+      const a = c[(i - 3 + c.length) % c.length]
+      const b = c[(i - 2 + c.length) % c.length]
+      const d = c[(i - 1 + c.length) % c.length]
+      for (let k = 1; k < 8; k++) {
+        // REWRITE: `k / 8` is int / int, which is refused; convert k first
+        const u = float(k) / 8.0
+        const v = 1.0 - u
+        // GUESS: `**` with an int literal exponent on a float is allowed and gives the same bits as JavaScript's `**`
+        xs.push(v ** 3 * a.x + 3 * v * v * u * b.x + 3 * v * u * u * d.x + u ** 3 * p.x)
+        ys.push(v ** 3 * a.y + 3 * v * v * u * b.y + 3 * v * u * u * d.y + u ** 3 * p.y)
+      }
+    }
+  }
+  if (xs.length == 0) {
+    return { x0: 0, y0: 0, x1: 0, y1: 0 }
+  }
+  let x0 = xs[0]
+  let x1 = xs[0]
+  let y0 = ys[0]
+  let y1 = ys[0]
+  for (const x of xs) {
+    x0 = Math.min(x0, x)
+    x1 = Math.max(x1, x)
+  }
+  for (const y of ys) {
+    y0 = Math.min(y0, y)
+    y1 = Math.max(y1, y)
+  }
+  return { x0, y0, x1, y1 }
+}
+
+function r1(v: float): float {
+  return Math.round(v * 10) / 10
+}
+
+/** SVG path data (y up, the glyph's own units) for a list of contours. */
+export function pathData(contours: Node[][]): string {
+  let d = ""
+  for (const c of contours) {
+    const n = c.length
+    d = d + `M${r1(c[0].x)} ${r1(c[0].y)}`
+    let off: Node[] = []
+    for (let i = 1; i < n; i++) {
+      const p = c[i]
+      if (p.type == "OFFCURVE") {
+        off.push(p)
+      } else if (p.type == "CURVE") {
+        d = d + `C${r1(off[0].x)} ${r1(off[0].y)} ${r1(off[1].x)} ${r1(off[1].y)} ${r1(p.x)} ${r1(p.y)}`
+        off = []
+      } else {
+        d = d + `L${r1(p.x)} ${r1(p.y)}`
+      }
+    }
+    if (c[0].type == "CURVE") {
+      d = d + `C${r1(off[0].x)} ${r1(off[0].y)} ${r1(off[1].x)} ${r1(off[1].y)} ${r1(c[0].x)} ${r1(c[0].y)}`
+    }
+    d = d + "Z"
+  }
+  return d
+}
+
+// REWRITE: fromPathData used the regular expression /([MLCZ])([^MLCZ]*)/g, /\s+/ and Number(); regular expressions are refused.
+// REWRITE: The three helpers below do the same scan by hand over `chars`.
+export type Seg = { cmd: string, body: string }
+
+/** The command letters M, L, C, Z, each with the text up to the next letter; text before the first letter is dropped. */
+function segments(d: string): Seg[] {
+  let out: Seg[] = []
+  let cmd = ""
+  let body = ""
+  for (const ch of d.chars) {
+    if (ch == "M" || ch == "L" || ch == "C" || ch == "Z") {
+      // GUESS: `!=` exists (the draft lists `==` and refuses `===` but never shows `!=`); `||` and `&&` likewise
+      if (cmd != "") {
+        out.push({ cmd, body })
+      }
+      cmd = ch
+      body = ""
+    } else if (cmd != "") {
+      body = body + ch
+    }
+  }
+  // GUESS: `!=` as above
+  if (cmd != "") {
+    out.push({ cmd, body })
+  }
+  return out
+}
+
+function isSpace(ch: string): boolean {
+  // DIFFERS: JavaScript's \s also matches form feed, vertical tab, no-break space and other Unicode spaces; I list only four
+  // GUESS: string escapes "\t", "\n", "\r" work in a string literal
+  return ch == " " || ch == "\t" || ch == "\n" || ch == "\r"
+}
+
+/** The numbers in a segment body, split on runs of whitespace. */
+function numbers(body: string): float[] {
+  let out: float[] = []
+  let tok = ""
+  for (const ch of body.chars) {
+    if (isSpace(ch)) {
+      // GUESS: `!=` as above
+      if (tok != "") {
+        // DIFFERS: Number("0x10") is 16 and Number("1e3") is 1000 in the original; parseFloat gives none for hex-style text, so it becomes NaN
+        // GUESS: parseFloat accepts "-3.5", "1e3" and "+5" and returns none for anything else
+        out.push(parseFloat(tok) ?? NaN)
+        tok = ""
+      }
+    } else {
+      tok = tok + ch
+    }
+  }
+  if (tok != "") {
+    out.push(parseFloat(tok) ?? NaN)
+  }
+  return out
+}
+
+/** Contours back from path data (the export reads what the state holds). */
+export function fromPathData(d: string): Node[][] {
+  let out: Node[][] = []
+  // DIFFERS: the original held `cur` as null until the first M, so an L, C or Z before any M threw; here `cur` starts as an empty list,
+  // DIFFERS: so L and C quietly start a contour and Z traps on `cur[0]`
+  let cur: Node[] = []
+  for (const seg of segments(d)) {
+    const v = numbers(seg.body)
+    // DIFFERS: a segment with too few numbers traps on `v[i]`; the original read undefined and went on (NaN coordinates)
+    if (seg.cmd == "M") {
+      cur = [{ x: v[0], y: v[1], type: "LINE" }]
+    } else if (seg.cmd == "L") {
+      cur.push({ x: v[0], y: v[1], type: "LINE" })
+    } else if (seg.cmd == "C") {
+      // REWRITE: the original pushed three nodes in one call; the draft shows `push` with one value
+      cur.push({ x: v[0], y: v[1], type: "OFFCURVE" })
+      cur.push({ x: v[2], y: v[3], type: "OFFCURVE" })
+      cur.push({ x: v[4], y: v[5], type: "CURVE" })
+    } else {
+      const last = cur[cur.length - 1]
+      if (last.type == "CURVE" && near(last, cur[0])) {
+        // GUESS: `pop()` as a statement, as in done()
+        cur.pop()
+        // REWRITE: the original set `first.type` through an alias of cur[0]; values are copied, so I assign through cur[0]
+        // GUESS: field assignment through an index, as in done()
+        cur[0].type = "CURVE"
+      }
+      out.push(cur)
+    }
+  }
+  return out
+}
+
+// ---- from build.js ----
+
+// REWRITE: a record with arbitrary character keys (and number keys 0..9) becomes a Map<string, string>; the draft has no keyed-record type
+/** Glyphs.app names for the characters the face covers (the .glyphs export uses them). */
+export const GLYPH_NAMES: Map<string, string> = new Map([
+  [" ", "space"], [".", "period"], [",", "comma"], ["-", "hyphen"], [":", "colon"], ["!", "exclam"], ["'", "quotesingle"],
+  ["0", "zero"], ["1", "one"], ["2", "two"], ["3", "three"], ["4", "four"],
+  ["5", "five"], ["6", "six"], ["7", "seven"], ["8", "eight"], ["9", "nine"],
+])
+
+export function nameOf(ch: string): string {
+  return GLYPH_NAMES.get(ch) ?? ch
+}
+
+/** One recipe made into a glyph: slanted, then moved so its side bearings are the face's. */
+export function shape(F: Face, ch: string, name: string, rec: Recipe, custom: boolean): Shape {
+  let c = rec.c
+  // GUESS: `!=` as above
+  if (F.tan != 0) {
+    c = shear(c, F.tan)
+  }
+  // REWRITE: the original left `adv` unassigned; I start it at 0.0 because the draft says nothing about a `let` with no value
+  let adv = 0.0
+  let lsb = 0.0
+  let rsb = 0.0
+  let b: Box = { x0: 0, y0: 0, x1: 0, y1: 0 }
+  if (c.length == 0) {
+    adv = rec.adv ?? (230 * F.w)
+  } else {
+    b = bounds(c)
+    lsb = F.sb * rec.l
+    rsb = F.sb * rec.r
+    c = shift(c, lsb - b.x0)
+    adv = b.x1 - b.x0 + lsb + rsb
+  }
+  return {
+    ch, name, custom, adv, lsb, rsb,
+    x0: lsb, x1: lsb + (b.x1 - b.x0), y0: b.y0, y1: b.y1,
+    contours: c.length, nodes: c.reduce((n, k) => n + k.length, 0), d: pathData(c),
+  }
+}

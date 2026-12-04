@@ -13,8 +13,10 @@ Read exactly these files, and no others in the repository:
 - /Users/ben/git/workbench/examples/gallery/grotesk/grotesk/build.js    (only GLYPH_NAMES, nameOf and shape)
 
 Don't read other drafts, project/ documents, other scripts or the kit. Don't search the web. There is no parser:
-don't try to run anything. Write only these two files: <out>/prims.bench and <out>/REPORT.md. Don't modify any other
-file. Follow task.md's rules exactly, especially marking every GUESS, DIFFERS and REWRITE line.
+don't try to run anything. Write only one file: <out>/prims.bench. Don't modify any other file. Follow task.md's
+rules exactly, especially marking every GUESS, DIFFERS and REWRITE line.
 
-When you finish, reply with your difficulty score and the three changes to the draft you would make first.
+When you finish, reply with the whole report task.md describes (all eight sections) as your final message.
 ```
+
+The harness refuses a subagent's write of a report file, so the main thread saves each leg's final message as `legs/<draft>-<model>/REPORT.md`.
