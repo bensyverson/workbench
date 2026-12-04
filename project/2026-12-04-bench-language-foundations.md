@@ -189,6 +189,33 @@ A workbench's export is refused when it needs something its platform lacks, nami
 | **macOS app** | first, the page in a `WKWebView` (wasm or JavaScript inside); later, C export called from a Swift host | Swift imports C headers directly. A native UI means lowering the kit's UI language to SwiftUI, a large step to take only when a workbench needs it |
 | **Terminal tool** | C export (or wasm under a runtime) | a command-line tool is the clock-`none` case: arguments and stdin are inputs, stdout is an output port, one run per call. An interactive TUI is a frame clock with a text-grid display model a Dialect declares |
 
+**An Xcode project from the page** (discussed with Ben, same day). The C export can be wrapped in a folder a person opens in Xcode and runs:
+
+- a C target with each exported part's generated `.c` and `.h`;
+- a generated Swift layer over it, so app code reads `var <part> = <Part>(); <part>.step(&<input>)`;
+- an app target from the platform's template: a minimal SwiftUI window, or an audio unit or CLAP host for a synth.
+
+The Swift layer is thin because Bench's model is Swift's model:
+
+| Bench | Swift |
+|---|---|
+| records | structs, value types on both sides |
+| unions | `enum`s with associated values |
+| optionals | optionals |
+| `inout` | `inout` |
+| `int`'s overflow trap | Swift's default |
+| `+%` | `&+` |
+
+**Packaging.**
+
+- A `Package.swift` opens directly in Xcode, which is enough for a library or a command-line tool.
+- An app needs a project for its bundle, Info.plist and entitlements. That comes from a fixed template, or XcodeGen on the user's machine.
+- "Sign to Run Locally" needs no developer account.
+
+**Delivery.** Artifact downloads allow `.zip`, so the page can offer "Download Xcode project" through the store-only zip writer of leaf `UiS8P9`. The CLI writes the same folder.
+
+**Passed over: emitting Swift instead of C.** It would read better, but C stays the one portable core. The same C serves plugins, terminal tools, Linux and Windows, and it is what is compiled with `-ffp-contract=off` for bit-exact floats. Waits on the C export.
+
 **What Bench must settle for these:**
 
 - **Sized integers** (`u8`, `u16`, `i16`) beside `int`. A 32-bit operation the SM83 platform can't narrow is refused (principle 9).
