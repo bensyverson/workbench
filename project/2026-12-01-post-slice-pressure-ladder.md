@@ -31,7 +31,7 @@ The slice proved one loop: ask, an agent writes a workbench file, it runs, a per
 | 5 | Virtual Camera | composition (Lens Bench plus scene) | lens as data on a wire (trialed once), a derived image (gap 3 in CPU form) | scene and lens in, a small image out |
 | 6 | FM synth | game-free, audio | audio blocks, runner, live-argument rebuild | render N samples to an array on demand, show a waveform, download a WAV |
 | 7 | Sequencer studio | composition (synth plus physics) | nesting two copies (S101 today), cross-part Events | shapes and physics firing notes, silent |
-| 8 | Spectral path tracer | GPU | image seam proven at rung 5; accumulation and multi-pass on top of the existing GLSL emitter | last; first slice a single-pass GLSL tracer, one sample per frame; WebGL2 versus WebGPU still open |
+| 8 | Spectral path tracer | GPU | image seam proven at rung 5; accumulation and multi-pass on top of the existing GLSL emitter | last; first slice a single-pass GLSL tracer, one sample per frame; WebGL2 first (Ben, 2026-12-03); declare passes and buffers so WGSL can be a second target |
 
 Each rung runs the local ruling: fresh blind agents (Sonnet plus at least one Haiku) build the sketch from the kit's docs under a strict check, with a non-game leg at every design stage; their difficulty is feedback on the kit. Rung 8 can precede 6 if the GPU matters more than audio.
 

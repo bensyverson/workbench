@@ -69,6 +69,8 @@ Grotesk (a non-game: change the outline code and see the face), Lens Bench (a da
 | May the in-page agent edit package files? | not yet; a person only | the agent is the main way people change a workbench: then behind a per-package yes |
 | Does a code edit restart the part, or keep its state? | restart (B) | live tuning of a long simulation matters more than predictability: then C as a per-edit "keep state" button |
 
+> **Ruled (Ben, 2026-12-03, session 39):** agent edits to package files can wait. The in-page agent keeps writing the workbench file only.
+
 ```yaml
 tasks:
   - title: Edit package files in the page, applied as a new run
