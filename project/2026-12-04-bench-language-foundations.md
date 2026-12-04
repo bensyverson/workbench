@@ -11,7 +11,7 @@ Bench can stay small because it is not a general-purpose language. It computes v
 3. **No concurrency in the language.** The kit's run is already the scheduler. Parallelism, when it comes, is a data-parallel `map` that is deterministic by construction.
 4. **One front end, one typed core, the interpreter as the spec.** This is LoadHigh's hardest-won lesson, applied from the start.
 
-**Four calls are Ben's** (end of this document): values only; how an optional is opened, where LoadHigh's own ruling and round 2 disagree; a weaker guarantee on the GPU; and when user generics arrive. A fifth, that the timeline follows the clock source, was ruled this session.
+**Five calls, all ruled 2026-12-04** (end of this document): values only; optionals opened by narrowing in place; the GPU agrees within a stated tolerance; user generics designed now and shipped at the first port that needs one; and the timeline follows the clock source.
 
 ## 1. Language designers' regrets: which traps do we avoid?
 
@@ -233,6 +233,8 @@ Passed over: a terminal tool first. It is the cheapest to build, but it shows le
 - **One generated C interface** per exported part: a state struct, `init` and `step`, and a header.
 
 ## Calls for Ben
+
+> **Ruled 2026-12-04 (Ben, on calls 1 to 4: "Those all sound reasonable!").** Calls 1, 3 and 4 as recommended. Call 2 had no recommendation; it is read as **narrowing in place (C3)**, since the principles rank easy to guess (2) above one way to say each thing (11), and LoadHigh's third reason, fields changed during a `wait`, does not apply. `if let` and `guard let` are then refusals whose fix shows the narrowing form. Ben may reverse this reading.
 
 | # | Question | Recommended | Passed over | When the other would be right |
 |---|---|---|---|---|
