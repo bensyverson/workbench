@@ -98,20 +98,23 @@ impl Cx<'_> {
 
     /// Both operands of a binary operator, with a literal taking the other side's type.
     /// `place` is the type the whole expression is wanted as, when it is the operands' type.
-    fn operands(&mut self, l: ExprId, r: ExprId, place: Option<TyId>) -> (TyId, TyId) {
+    /// `keep_optionals`: `==` takes an optional as it is (`[absent.optional]`), so it is not a use
+    /// of the value that flow must find narrowed.
+    fn operands(&mut self, l: ExprId, r: ExprId, place: Option<TyId>, keep_optionals: bool) -> (TyId, TyId) {
         let (ll, rl) = (self.is_literal_tree(l), self.is_literal_tree(r));
+        let side = |cx: &mut Self, e: ExprId, want: Option<TyId>| {
+            let t = cx.expr(e, want);
+            if keep_optionals { t } else { cx.open(e, t) }
+        };
         if ll && !rl {
-            let rt = self.expr(r, place);
-            let rt = self.open(r, rt);
+            let rt = side(self, r, place);
             let want = self.literal_place(l, rt);
             let lt = self.expr(l, want);
             (lt, rt)
         } else {
-            let lt = self.expr(l, place);
-            let lt = self.open(l, lt);
+            let lt = side(self, l, place);
             let want = if rl { self.literal_place(r, lt) } else { Some(lt) };
-            let rt = self.expr(r, want);
-            let rt = self.open(r, rt);
+            let rt = side(self, r, want);
             (lt, rt)
         }
     }
@@ -162,7 +165,7 @@ impl Cx<'_> {
             self.expr(none, Some(t));
             return Out::plain(BOOL);
         }
-        let (lt, rt) = self.operands(l, r, None);
+        let (lt, rt) = self.operands(l, r, None, true);
         if lt == ERROR || rt == ERROR || lt == NEVER || rt == NEVER {
             return Out::plain(BOOL);
         }
@@ -208,7 +211,7 @@ impl Cx<'_> {
     }
 
     fn ordering(&mut self, op: BinaryOp, l: ExprId, r: ExprId, span: Span) -> Out {
-        let (lt, rt) = self.operands(l, r, None);
+        let (lt, rt) = self.operands(l, r, None, false);
         if [lt, rt].iter().any(|t| *t == ERROR || *t == NEVER) {
             return Out::plain(BOOL);
         }
@@ -270,7 +273,7 @@ impl Cx<'_> {
             let rt = self.open(r, rt);
             (lt, rt)
         } else {
-            self.operands(l, r, place)
+            self.operands(l, r, place, false)
         };
         if lt == ERROR || rt == ERROR {
             return Out::plain(if lt == ERROR { rt } else { lt });

@@ -253,15 +253,20 @@ impl Types {
     }
     /// Whether any type parameter occurs inside `t`.
     pub fn has_param(&self, t: TyId) -> bool {
+        self.any_param(t, &|_| true)
+    }
+
+    /// Whether a type parameter that `which` accepts occurs inside `t`.
+    pub fn any_param(&self, t: TyId, which: &dyn Fn(TyId) -> bool) -> bool {
         match self.kind(t) {
-            TyKind::Param(_) => true,
-            TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => self.has_param(*elem),
-            TyKind::Map(k, v) => self.has_param(*k) || self.has_param(*v),
-            TyKind::Tuple(items) => items.iter().any(|i| self.has_param(*i)),
+            TyKind::Param(_) => which(t),
+            TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => self.any_param(*elem, which),
+            TyKind::Map(k, v) => self.any_param(*k, which) || self.any_param(*v, which),
+            TyKind::Tuple(items) => items.iter().any(|i| self.any_param(*i, which)),
             TyKind::Func { params, ret, fails } => {
-                params.iter().any(|p| self.has_param(*p))
-                    || self.has_param(*ret)
-                    || matches!(fails, Fails::Of(f) if self.has_param(*f))
+                params.iter().any(|p| self.any_param(*p, which))
+                    || self.any_param(*ret, which)
+                    || matches!(fails, Fails::Of(f) if self.any_param(*f, which))
             }
             _ => false,
         }

@@ -185,6 +185,14 @@ impl<'a> Cx<'a> {
         self.sema.types.kind(t)
     }
 
+    /// Whether `t` holds a type parameter that is not one of the enclosing function's own: one a
+    /// generic call is still inferring. The enclosing function's parameters are concrete here
+    /// (opaque, but known).
+    pub fn has_free_param(&self, t: TyId) -> bool {
+        let tparams = &self.tparams;
+        self.sema.types.any_param(t, &|p| !tparams.iter().any(|(_, q)| *q == p))
+    }
+
     pub fn resolve_type(&mut self, t: TypeId) -> TyId {
         let tp = self.tparams.clone();
         crate::typeres::resolve_type(self.src, self.sema, self.file, &tp, t)
@@ -301,11 +309,17 @@ impl<'a> Cx<'a> {
                 matches!(self.info(e).map(|i| &i.res), Some(Res::Field(_) | Res::TupleItem(_)))
                     && self.narrowable(*object)
             }
+            // A map read only: nothing but a change to the map or key can alter it, which a list
+            // element does not promise.
             ExprKind::Index {
                 object,
                 index,
                 default: None,
-            } => self.narrowable(*object) && self.narrow_key(*index),
+            } => {
+                matches!(self.info(e).map(|i| &i.res), Some(Res::Index(IndexKind::Map)))
+                    && self.narrowable(*object)
+                    && self.narrow_key(*index)
+            }
             _ => false,
         }
     }

@@ -52,7 +52,7 @@ impl Cx<'_> {
         let mut fits: Vec<DeclRef> = Vec::new();
         for &d in cands {
             if let Some(DeclInfo::Fn(sig)) = self.sema.info(d) {
-                let required = sig.params.iter().filter(|p| !p.has_default).count();
+                let required = crate::sigcall::required_args(sig);
                 if n >= required && (n <= sig.params.len() || variadic) {
                     fits.push(d);
                 }

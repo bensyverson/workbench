@@ -121,6 +121,8 @@ impl Cx<'_> {
             );
             return Out::plain(ERROR);
         };
+        // A field left out takes its default, which may name a constant.
+        self.sema.note_dep(self.decl, d);
         let fields = self.make_fields(&cases[i].fields, args, &format!("The case `{name}`"), span);
         Out::new(
             t,
@@ -141,6 +143,7 @@ impl Cx<'_> {
                 return Out::plain(ERROR);
             };
             let name = self.show(t);
+            self.sema.note_dep(self.decl, d);
             let made = self.make_fields(&fields, args, &format!("`{name}`"), span);
             return Out::new(
                 t,
@@ -184,6 +187,7 @@ impl Cx<'_> {
             return Out::plain(t);
         };
         let name = self.show(t);
+        self.sema.note_dep(self.decl, d);
         let made = self.make_fields(&fields, args, &format!("`{name}`"), span);
         Out::new(
             t,

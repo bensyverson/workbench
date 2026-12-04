@@ -36,7 +36,41 @@ pub(crate) struct SigResult {
     pub type_args: Vec<TyId>,
 }
 
+/// How many arguments a call must give: up to the last parameter with no default (a default
+/// before a required parameter cannot be left off, since arguments are by position).
+pub(crate) fn required_args(sig: &FnSig) -> usize {
+    sig.params.iter().rposition(|p| !p.has_default).map_or(0, |i| i + 1)
+}
+
 impl Cx<'_> {
+    /// `sig` with a fresh type parameter for each of its own.
+    fn fresh_sig(&mut self, sig: &FnSig) -> FnSig {
+        let mut s = Subst::new(&sig.type_params);
+        let mut fresh = Vec::new();
+        for &p in &sig.type_params {
+            let name = self.show(p);
+            let f = self.sema.types.fresh_param(&name);
+            s.set(p, f);
+            fresh.push(f);
+        }
+        let mut nested = false;
+        let params = sig
+            .params
+            .iter()
+            .map(|p| ParamSig {
+                ty: self.apply(&s, p.ty, &mut nested),
+                ..p.clone()
+            })
+            .collect();
+        let ret = self.apply(&s, sig.ret, &mut nested);
+        FnSig {
+            type_params: fresh,
+            params,
+            ret,
+            fails: sig.fails,
+        }
+    }
+
     pub(crate) fn is_lambda(&self, e: ExprId) -> bool {
         matches!(self.ast()[e].kind, ExprKind::Lambda { .. })
     }
@@ -44,8 +78,17 @@ impl Cx<'_> {
     /// Checks `args` against `sig`. Reports a wrong count, labels, `&` marks and mismatches;
     /// gives the result type with the type parameters replaced.
     pub(crate) fn check_sig_call(&mut self, sig: &FnSig, args: &[ArgIn], opts: &SigOpts, span: Span) -> SigResult {
+        // A generic function calling itself: its type parameters are also the enclosing ones,
+        // which are concrete here, so this call infers its own copies.
+        let renamed;
+        let sig = if sig.type_params.iter().any(|p| self.tparams.iter().any(|(_, q)| q == p)) {
+            renamed = self.fresh_sig(sig);
+            &renamed
+        } else {
+            sig
+        };
         let n = args.len();
-        let required = sig.params.iter().filter(|p| !p.has_default).count();
+        let required = required_args(sig);
         let too_few = n < required;
         let too_many = n > sig.params.len() && !opts.variadic;
         let arity_bad = too_few || too_many;
@@ -198,12 +241,27 @@ impl Cx<'_> {
                 );
             } else if p.inout && a.inout {
                 self.inout_place(a);
+                // The callee may store any value of the parameter's type, so the variable must
+                // have exactly that type (a narrowable optional may stand for its plain type).
+                let want = self.apply_quiet(&s, ptys[i]);
+                let got = tys[i];
+                let plain_of_optional = self.sema.types.optional_inner(got) == Some(want);
+                if got != ERROR
+                    && want != ERROR
+                    && !self.has_free_param(want)
+                    && !plain_of_optional
+                    && !self.same_modulo_max(got, want)
+                {
+                    let span = self.span(a.expr);
+                    self.mismatch(span, want, got);
+                }
             }
         }
         // Types the arguments did not settle.
         let mut cannot = false;
         if let Some(p) = s.first_unbound()
             && !arity_bad
+            && !s.mismatched
             && tys.iter().all(|t| *t != ERROR)
         {
             let name = self.show(p);
@@ -226,7 +284,7 @@ impl Cx<'_> {
                 "Items that are themselves optional cannot be found or read this way; use a non-optional item type.",
             );
             ERROR
-        } else if cannot || self.sema.types.has_param(ret) {
+        } else if cannot || self.has_free_param(ret) {
             ERROR
         } else {
             ret
@@ -254,6 +312,27 @@ impl Cx<'_> {
                 })
                 .collect(),
             type_args: s.args(),
+        }
+    }
+
+    /// The same type, not counting a list's `max` (a push past it traps, it does not mistype).
+    fn same_modulo_max(&self, a: TyId, b: TyId) -> bool {
+        if a == b {
+            return true;
+        }
+        let ty = &self.sema.types;
+        match (ty.kind(a), ty.kind(b)) {
+            (TyKind::List { elem: x, .. }, TyKind::List { elem: y, .. }) => self.same_modulo_max(*x, *y),
+            (TyKind::Optional(x), TyKind::Optional(y)) | (TyKind::Set(x), TyKind::Set(y)) => {
+                self.same_modulo_max(*x, *y)
+            }
+            (TyKind::Map(k1, v1), TyKind::Map(k2, v2)) => {
+                self.same_modulo_max(*k1, *k2) && self.same_modulo_max(*v1, *v2)
+            }
+            (TyKind::Tuple(xs), TyKind::Tuple(ys)) => {
+                xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| self.same_modulo_max(*x, *y))
+            }
+            _ => false,
         }
     }
 
@@ -296,6 +375,7 @@ impl Cx<'_> {
             self.note_narrow(arg);
             return true;
         }
+        s.mismatched = true;
         let want = self.apply_quiet(s, p);
         let span = self.span(arg);
         if self.sema.types.has_param(want) {
@@ -412,12 +492,12 @@ impl Cx<'_> {
             let want = expected.as_ref().and_then(|(ps, _, _)| ps.get(i).copied());
             let declared = p.param_type.map(|t| self.resolve_type(t));
             let ty = match (declared, want) {
-                (Some(d), Some(w)) if !self.sema.types.has_param(w) && d != w && d != ERROR => {
+                (Some(d), Some(w)) if !self.has_free_param(w) && d != w && d != ERROR => {
                     self.mismatch(p.span, w, d);
                     d
                 }
                 (Some(d), _) => d,
-                (None, Some(w)) if !self.sema.types.has_param(w) => w,
+                (None, Some(w)) if !self.has_free_param(w) => w,
                 (None, Some(_)) => {
                     self.err(
                         p.span,
@@ -443,7 +523,7 @@ impl Cx<'_> {
         let want_ret = expected
             .as_ref()
             .map(|(_, r, _)| *r)
-            .filter(|r| !self.sema.types.has_param(*r));
+            .filter(|r| !self.has_free_param(*r));
         let ret_known = declared_ret.or(want_ret);
         let (fails, infer) = match &expected {
             Some((_, _, f)) if *f != Fails::No => (*f, false),

@@ -7,12 +7,15 @@ use crate::ty::*;
 #[derive(Default, Clone)]
 pub(crate) struct Subst {
     binds: Vec<(TyId, Option<TyId>)>,
+    /// An argument did not match: what is still unbound is that mistake's doing, not a second one.
+    pub mismatched: bool,
 }
 
 impl Subst {
     pub fn new(params: &[TyId]) -> Subst {
         Subst {
             binds: params.iter().map(|p| (*p, None)).collect(),
+            mismatched: false,
         }
     }
     pub fn get(&self, p: TyId) -> Option<TyId> {
@@ -88,7 +91,7 @@ impl Cx<'_> {
     pub fn ground(&mut self, s: &Subst, p: TyId) -> Option<TyId> {
         let mut nested = false;
         let t = self.apply(s, p, &mut nested);
-        if nested || self.sema.types.has_param(t) {
+        if nested || self.has_free_param(t) {
             None
         } else {
             Some(t)
@@ -96,13 +99,19 @@ impl Cx<'_> {
     }
 
     /// Matches a parameter type `p` (which may mention the call's type parameters) with an
-    /// argument's type `a`, binding the parameters. `false` when they cannot match.
+    /// argument's type `a`, binding the parameters. `false` when they cannot match. Only the
+    /// argument itself may widen (a `T` for a bound `T?`); inside a list, map, set, tuple or a
+    /// function type the types must be the same, as `assignable` holds them.
     pub fn unify(&mut self, p: TyId, a: TyId, s: &mut Subst) -> bool {
+        self.unify_in(p, a, s, false)
+    }
+
+    fn unify_in(&mut self, p: TyId, a: TyId, s: &mut Subst, strict: bool) -> bool {
         if p == a || a == ERROR || a == NEVER || p == ERROR {
             return true;
         }
         if !self.sema.types.has_param(p) {
-            return self.assignable(a, p);
+            return if strict { false } else { self.assignable(a, p) };
         }
         let pk = self.sema.types.kind(p).clone();
         let ak = self.sema.types.kind(a).clone();
@@ -112,21 +121,33 @@ impl Cx<'_> {
                     return false;
                 }
                 match s.get(p) {
+                    Some(b) if strict => a == b,
                     Some(b) => self.assignable(a, b),
+                    // `()` is no value, so no type parameter stands for it.
+                    None if a == UNIT => false,
                     None => {
                         s.set(p, a);
                         true
                     }
                 }
             }
-            (TyKind::Optional(q), TyKind::Optional(r)) => self.unify(q, r, s),
-            (TyKind::Optional(q), _) => self.unify(q, a, s),
-            (TyKind::List { elem: pe, max: _ }, TyKind::List { elem: ae, .. }) => self.unify(pe, ae, s),
-            (TyKind::List { elem: pe, .. }, TyKind::Bytes) => self.unify(pe, U8, s),
-            (TyKind::Set(pe), TyKind::Set(ae)) => self.unify(pe, ae, s),
-            (TyKind::Map(pk, pv), TyKind::Map(ak, av)) => self.unify(pk, ak, s) && self.unify(pv, av, s),
+            (TyKind::Optional(q), TyKind::Optional(r)) => self.unify_in(q, r, s, strict),
+            (TyKind::Optional(q), _) => !strict && self.unify_in(q, a, s, strict),
+            (TyKind::List { elem: pe, max: pm }, TyKind::List { elem: ae, max: am }) => {
+                let fits = match (pm, am) {
+                    (None, _) => true,
+                    (Some(k), Some(m)) => m <= k,
+                    (Some(_), None) => false,
+                };
+                fits && self.unify_in(pe, ae, s, true)
+            }
+            (TyKind::List { elem: pe, max: None }, TyKind::Bytes) => self.unify_in(pe, U8, s, true),
+            (TyKind::Set(pe), TyKind::Set(ae)) => self.unify_in(pe, ae, s, true),
+            (TyKind::Map(pk, pv), TyKind::Map(ak, av)) => {
+                self.unify_in(pk, ak, s, true) && self.unify_in(pv, av, s, true)
+            }
             (TyKind::Tuple(ps), TyKind::Tuple(as_)) => {
-                ps.len() == as_.len() && ps.iter().zip(as_.iter()).all(|(x, y)| self.unify(*x, *y, s))
+                ps.len() == as_.len() && ps.iter().zip(as_.iter()).all(|(x, y)| self.unify_in(*x, *y, s, true))
             }
             (
                 TyKind::Func {
@@ -140,9 +161,11 @@ impl Cx<'_> {
                     fails: af,
                 },
             ) => {
+                // A function takes what its type says: its parameters match exactly, its result
+                // may be narrower.
                 pp.len() == ap.len()
-                    && pp.iter().zip(ap.iter()).all(|(x, y)| self.unify(*x, *y, s))
-                    && self.unify(pr, ar, s)
+                    && pp.iter().zip(ap.iter()).all(|(x, y)| self.unify_in(*x, *y, s, true))
+                    && self.unify_in(pr, ar, s, false)
                     && (af == Fails::No || af == pf)
             }
             _ => false,
