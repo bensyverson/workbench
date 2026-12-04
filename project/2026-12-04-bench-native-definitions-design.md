@@ -19,6 +19,8 @@
 > - Ranges may stand in function types; a lambda's result is checked as any return.
 > - A Program's lambdas are limited (2.8 rule 3); a module's own lambdas read whatever is in scope.
 
+> **Namespacing, agreed with Ben** (session 44): any declaration (type, function, name kind, builder) is qualified by its package's name, `<package>.<X>`; `use "<package>" { <X> as <Y> }` renames on import; a clash is refused until it is settled one of those two ways, never by import order. Names a Program declares stay per Program and per kind (a kind is its module's type), names of different kinds may share a spelling, and ports stay structural. A workbench file names another package's Program as `<package>.<program>` (stage 4). It goes into the reference after the rerun of round 7 and modules5, and a two-package leg probes it.
+
 ## The short version
 
 - **A package is Bench modules.** One `language` declaration names the root builder and holds the hooks (`check`, `describe`, `clock`, `init`, `step`, `text`). Everything `defineDialect`, `defineGrammar` and `defineRuntime` held becomes a type, a builder field, a function or a `file` constant. Views stay JavaScript: the declared UI exception.

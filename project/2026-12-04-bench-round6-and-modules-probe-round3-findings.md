@@ -1,4 +1,4 @@
-# Findings: Bench core round 6 and modules probe round 3 (one combined run)
+# Findings: Bench core round 6 and modules probe round 3 (one combined run), and their rerun on round 7 and modules5
 
 *2026-12-04, session 44, leaves `t00CMi` and `0bsBsX`. One blind run of four legs, with Sonnet and Haiku on each task:*
 - *the core's [round 6](../scripts/bench-lang-trial/drafts/round6/bench.md), which is [round 5's table](2026-12-04-bench-language-trial-round5-findings.md) plus unconstrained generic functions, on task 5, a port of Lens Bench's ray tracer (`task-optics.md`);*
@@ -77,6 +77,42 @@ Generic functions were used only in the data legs (`sortBy<T>` with a `less` par
 
 - [Round 7 of the core](../scripts/bench-lang-trial/drafts/round7/bench.md) adopts the core table, including `unwrap`. It also extends narrowing to map reads `<m>[<k>]` whose map and key can't change, as the way to open a cell in a block. Ben asked whether `unwrap` argues for `if let`. The answer: narrowing failed only because it couldn't reach a map read, so round 7 extends it rather than reversing round 3's ruling. `if let` would be the right call if the rerun's legs still stack `let` plus `return none` blocks with both forms available.
 - [modules5](../scripts/bench-lang-trial/drafts/modules5/modules.md) adopts the modules table. The kind lists its types as `name <Name><T in f64, String, bool>`, and an any-typed read is a `<Name>.Value?` that orders, prints and keys a map.
+
+## The rerun: round 7 and modules5
+
+Fresh legs on the same two tasks (`LEG-PROMPT-R7M5.md`; `legs/round7/`, `legs/modules5/`). Marks are counted the same way as above.
+
+| Leg | Difficulty r6 → r7 | Guesses | Other marks | Lines |
+|---|---|---|---|---|
+| optics, Sonnet | 2 → 2 | 9 → 3 | DIFFERS 4 → 3, REWRITE 8 → 7 | 343 → 354 |
+| optics, Haiku | 4 → 3 | 10 → 4 | DIFFERS 5 → 4, REWRITE 10 → 6 | 347 → 285 |
+| data, Sonnet | 4 → 3 | 10 → 10 | STRAIN 4 → 7 | 503 + 24 → 389 + 33 |
+| data, Haiku | 5 → 4 | 7 → 8 | STRAIN 3 → 2 | 623 + 42 → 421 + 31 |
+
+**Optics: both legs now trace with `vec3`, with the same bits.** Sonnet's `b` is `dot(vec3(p.x, p.y, lz), d) - s.r * d.z`, and its refraction is `d = d * eta + normal * f`. I checked by hand that each matches the original's operations in order; the multiplications only swap their operands, which is exact. Both used `findIndex`, `slice(1)` and the stated `hypot` and `sign` without a guess.
+
+**Data: both Programs became what the design aimed at.** Each table is a chain of its own, and `.from(orders)` chooses its case by the name's kind. One `sort` takes a column of any type. `unwrap` opens the cells:
+
+```
+.derive(revenue, f: (r) => unwrap(r[units], r[price], (u, p) => u * p))
+```
+
+Neither Program has a string for a column, and the modules shrank by a fifth and by a third. The guess counts held level because the guesses moved: none is about the row type, ordering or scope any more. Every remaining guess is about notation:
+
+| Finding | Legs | Recommendation for modules6 |
+|---|---|---|
+| **May a union case take `<T>`?** modules5 says a case may write `<T>`, but the core says unions are not generic. Haiku believed the core and wrote three derive cases | Haiku | The core says it: unions are not generic, **except** that a builder union's case may use a `<T>` its own fields fix together (modules). Show one being matched |
+| **`[new <Name><f64>]`**, and a `Col<f64>` going where a `Col` is expected (into a `[Col]`) | 2 | Both allowed: a typed name is a name of its kind. Say so |
+| **Labels on a case with one field** (`.filter(keep: …)`, `.limit(n: 24)`) | Sonnet | A case or record with one field takes its value with no label |
+| **A Program's param must be named twice** (`.param(minUnits, minUnits)`) | Sonnet | A top-level `param(…)` in a Program file is the slider; no builder field lists it. Say so (Haiku assumed it) |
+| **The empty map of an alias** (`Row()` or `[]`) | 2 | `[]` where the type is known, as for lists; say it covers maps |
+| **`push` on a `default:` place** (`groups[key, default: []].push(r)`) | 2 | Allowed; a list's own changing functions work on any place |
+| **A count in a column** (`f64(g.rowCount())`); Haiku added `int` to the kind's list | 2 | The module's choice: a kind may list `int` |
+| **A derived cell that may be empty** (Haiku wrote `?? 0.0`) | Haiku | The task's own rule (a lambda may give nothing) was in modules5; the leg missed it. No change |
+
+## Where it stands
+
+**Probe 3 is answered, and the module side converged on the rerun.** Program-dependent types come from names: the Program names its columns, and its lambdas read them typed. A module can handle columns whose types it doesn't know through `<Name>.Value`, ordered and usable as keys. What is left is notation, listed above, plus namespacing (agreed with Ben, top of the design doc), which needs a two-package leg. The core's round 7 left Sonnet's optics port at 3 guesses, and every one of those is a point to state, not to rule on.
 
 ## Open, for a later probe
 

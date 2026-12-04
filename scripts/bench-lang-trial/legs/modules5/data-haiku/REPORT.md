@@ -1,0 +1,14 @@
+# Report: data workbench, Haiku (modules round 5), condensed by the main thread from the leg's final message
+
+`check-modules.sh`: no flags; GUESS 8, STRAIN 2 (the leg lists four more guesses and three strains it left unmarked). Lines: 421 + 31 (`wc -l`).
+
+1. **Difficulty 4/5.** The builder and typed-name rules were clear once read; the steps union, the typed derive cases and the group case (a map of lambdas in a case, read by a loop) took the work.
+2. **Guesses (8).** `[new Column<f64>]` in a list field; `Row = []` as an empty map of an alias; a map of lambdas in a function parameter; `groups[key, default: []].push(r)`; `cells.get(-1)` gives none; `Column<f64>` where `Column` is expected; `if r[c] != none { total += r[c] }` opens a map read. Unmarked: `.filter` bare in a pattern; `[]` as an `else` arm; `for (c, f) in numbers` over lambdas; `.keys`/`.values` on builder maps.
+3. **Strains (2, plus unmarked).** Three derive cases (`deriveNumber` …) because "bench.md says unions are not generic" while modules.md says a case may write `<T>`; a derived cell must be plain, so `revenue` takes a made-up `?? 0.0`. Unmarked: every read optional needs `unwrap(…, else:)`; three loops over number/text/flag lists because `[Column<f64>]` and `[Column]` don't mix.
+4. **Misled.** Expected `p.source[s]` optional and wrote `none` checks ("reads by a name never fails" is builder maps only); `[<Name><T>: <T>]` against a case's `[<Name>: <T>]` easy to confuse; whether empty cells go last in descending order too.
+5. **Reached for first.** a `Map`-style constructor, `!` (non-null), `{}`, `Object.keys` (none accepted); the empty-map literal for an alias was the one gap it couldn't fill.
+6. **The builder.** Clear; `[Union]` steps read well. Confusing: the field is named `step` but never called (the Program calls case names); labels on a case were a guess.
+7. **Build and run time.** Unsure whether `reads` works on a lambda bound by `match`; whether a parameter may hold a map of lambdas; whether `g.sum(…)` finds `sum` through `use`.
+8. **Ports and state.** `pick: [Pick max 4]` with `Pick.table: Table` and `out picked` natural.
+9. **Would change.** (1) whether a union case may take `<T>` and what it means for `match`; (2) `Column<f64>` where `Column` is, and whether such lists mix; (3) the empty-map literal for an alias; (4) `push` and `+` on lists of typed names; (5) what a derive lambda gives when its input is empty; (6) a lambda in a map held by a parameter.
+10. **Types the Program decides.** `name Column<T in f64, int, String, bool> shared` with the type fixed by the declaring field worked well (it added `int`). `Row = [Column<T>: T]` with `withCell<T>` gave a typed write; `Column.Value?` as a group key and in `cellLess` worked. Short: no generic union case, so a case per cell type; every typed read optional; mixed `[Column]` lists need an assumed conversion; `let sales` and the CSV `sales` share a spelling, "allowed but reads badly".

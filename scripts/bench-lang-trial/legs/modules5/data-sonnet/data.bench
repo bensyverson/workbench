@@ -1,0 +1,389 @@
+bench 1
+use "csv.bench" { parseCsv }
+
+file csvs: [String: String] = "data/*.csv"
+
+name CsvFile from csvs
+name Src
+name Tbl
+name Prm
+name ChartName
+pub name Col<T in f64, String, bool> shared
+
+/// One row: each column's cell, of that column's type. A missing key is an empty cell.
+pub type Row = [Col<T>: T]
+pub record Group { rows: [Row] }
+record Table { cols: [Col], rows: [Row] }
+
+enum Mark { line, bar, point }
+
+pub builder SourceB {
+  file: CsvFile,
+  number: [new Col<f64>], // GUESS: a typed name is declared with [new Col<f64>]; the pages show [new Name] and new Name<T> only in a case
+  text: [new Col<String>],
+  flag: [new Col<bool>],
+}
+
+union Start { source(s: Src), table(t: Tbl) }
+
+union Step {
+  derive(col: new Col<T>, f: (Row) -> T?),
+  filter(keep: (Row) -> bool), // STRAIN: I wanted .filter((r) => ...) with no label; a union case is called with labels
+  group(by: [Col min 1], make: [Col<T>: (Group) -> T?]), // GUESS: a case field may take [Col min 1] (a list of existing names, with a limit)
+  sort(by: Col, descending: bool = false), // GUESS: a union case's field may have a default
+  limit(n: int in 0...1000000),
+}
+
+pub builder TableB { from: Start, step: [Step] } // STRAIN: I wanted one field per kind of step (filter, derive ...), but order across kinds matters, so one union list
+pub builder ChartB { table: Tbl, mark: Mark, x: Col, y: Col<f64>, color: Col? }
+
+pub builder Analysis {
+  source: [Src: SourceB min 1], // GUESS: min on a named map field
+  param: [Prm: Param<f64>], // STRAIN: a lambda can capture a param only through a top-level let, so the Program names it twice (.param(minUnits, minUnits))
+  table: [Tbl: TableB],
+  chart: [ChartName: ChartB],
+}
+
+union Problem {
+  notInHeader(col: Col, header: [String], at: Site),
+  missingColumn(col: Col, have: [Col], at: Site),
+  chartColumn(col: Col, have: [Col], at: Site),
+  cycle(table: Tbl, at: Site),
+  unusedTable(table: Tbl, at: Site),
+}
+
+record Pick { table: Tbl, row: int }
+
+record State {
+  tables: [Tbl: Table],
+  pickedTable: Tbl?,
+  pickedRow: int?,
+  /// The picked row's cells, joined with " | "; empty when nothing is picked.
+  out picked: String = "",
+}
+
+// ---- group functions the Program's lambdas call ----
+
+pub fn rowCount(g: Group) -> int { return g.rows.count }
+
+fn numbers(g: Group, c: Col<f64>) -> [f64] {
+  var found: [f64] = []
+  for r in g.rows {
+    let v = r[c]
+    if v != none { found.push(v) }
+  }
+  return found
+}
+
+pub fn sumOf(g: Group, c: Col<f64>) -> f64 {
+  return numbers(g, c).reduce(0.0, (a, b) => a + b)
+}
+
+pub fn meanOf(g: Group, c: Col<f64>) -> f64? {
+  let xs = numbers(g, c)
+  if xs.count == 0 { return none }
+  return sumOf(g, c) / f64(xs.count)
+}
+
+pub fn minOf(g: Group, c: Col<f64>) -> f64? { return numbers(g, c).min() }
+pub fn maxOf(g: Group, c: Col<f64>) -> f64? { return numbers(g, c).max() }
+
+// ---- columns a table has, step by step ----
+
+fn sourceCols(p: Analysis, s: Src) -> [Col] {
+  let src = p.source[s]
+  var cols: [Col] = []
+  for c in src.number { cols.push(c) } // GUESS: a Col<f64> goes into a [Col] without conversion
+  for c in src.text { cols.push(c) }
+  for c in src.flag { cols.push(c) }
+  return cols
+}
+
+fn colsAfter(cols: [Col], st: Step) -> [Col] {
+  match st {
+    .derive(col) => {
+      var next = cols
+      if !next.contains(col) { next.push(col) }
+      return next
+    }
+    .group(by, make) => {
+      var next = by
+      for c in make.keys { next.push(c) }
+      return next
+    }
+    _ => { return cols }
+  }
+}
+
+fn startCols(p: Analysis, t: Tbl, seen: [Tbl]) -> [Col] {
+  if seen.contains(t) { return [] }
+  return match p.table[t].from {
+    .source(s) => sourceCols(p, s)
+    .table(u) => endCols(p, u, seen + [t])
+  }
+}
+
+fn endCols(p: Analysis, t: Tbl, seen: [Tbl]) -> [Col] {
+  var cols = startCols(p, t, seen)
+  for st in p.table[t].step { cols = colsAfter(cols, st) }
+  return cols
+}
+
+fn stepReads(st: Step) -> [Col] {
+  match st {
+    .derive(f) => { return reads(f, Col) }
+    .filter(keep) => { return reads(keep, Col) }
+    .group(by, make) => {
+      var found = by
+      for (_, f) in make {
+        for c in reads(f, Col) { found.push(c) }
+      }
+      return found
+    }
+    .sort(by) => { return [by] }
+    .limit => { return [] }
+  }
+}
+
+fn startsFromTable(tb: TableB, t: Tbl) -> bool {
+  return match tb.from {
+    .table(u) => u == t
+    _ => false
+  }
+}
+
+fn inCycle(p: Analysis, t: Tbl) -> bool {
+  var cur = t
+  var seen: [Tbl] = []
+  while true {
+    let from = p.table[cur].from
+    match from {
+      .source(s) => { return false }
+      .table(u) => {
+        if u == t { return true }
+        if seen.contains(u) { return false }
+        seen.push(u)
+        cur = u
+      }
+    }
+  }
+  return false // STRAIN: the checker cannot see that `while true` never ends, so a dead return is needed
+}
+
+fn headerOf(f: CsvFile) -> [String] {
+  let rows = parseCsv(f.entry)
+  return rows.first ?? []
+}
+
+fn missingFrom(c: Col, header: [String]) -> bool { return !header.contains(String(c)) }
+
+fn namesText(cs: [Col]) -> String { return cs.map((c) => String(c)).join(", ") }
+
+// ---- running ----
+
+fn cellText(v: Col.Value?) -> String { // GUESS: the type of a cell of any column is spelled Col.Value?
+  if v == none { return "-" }
+  return "{v}"
+}
+
+fn rowText(cols: [Col], row: Row) -> String {
+  return cols.map((c) => cellText(row[c])).join(" | ")
+}
+
+fn cellOf(line: [String], header: [String], c: Col) -> String? {
+  let i = header.indexOf(String(c))
+  if i == none { return none }
+  return line.get(i)
+}
+
+fn sourceTable(p: Analysis, s: Src) -> Table {
+  let src = p.source[s]
+  let lines = parseCsv(src.file.entry)
+  let header = lines.first ?? []
+  var rows: [Row] = []
+  for line in lines.slice(1) {
+    var r = Row() // GUESS: an alias of a map type is made empty with Row()
+    for c in src.number {
+      let cell = cellOf(line, header, c)
+      if cell != none {
+        let v = cell.toF64()
+        if v != none { r[c] = v }
+      }
+    }
+    for c in src.text {
+      let cell = cellOf(line, header, c)
+      if cell != none {
+        if cell != "" { r[c] = cell }
+      }
+    }
+    for c in src.flag {
+      let cell = cellOf(line, header, c)
+      if cell == "true" { r[c] = true } else if cell == "false" { r[c] = false }
+    }
+    rows.push(r)
+  }
+  return Table(cols: sourceCols(p, s), rows: rows)
+}
+
+fn lessRow(a: Row, b: Row, c: Col, descending: bool) -> bool {
+  let x = a[c]
+  let y = b[c]
+  if x == none { return false }
+  if y == none { return true }
+  if descending { return y < x }
+  return x < y
+}
+
+fn deriveStep<T>(table: Table, col: Col<T>, f: (Row) -> T?) -> Table {
+  var rows: [Row] = []
+  for r in table.rows {
+    var nr = r
+    let v = f(r)
+    if v != none { nr[col] = v }
+    rows.push(nr)
+  }
+  var cols = table.cols
+  if !cols.contains(col) { cols.push(col) }
+  return Table(cols: cols, rows: rows)
+}
+
+fn groupStep(table: Table, by: [Col], make: [Col<T>: (Group) -> T?]) -> Table {
+  var groups = [[Col.Value?]: [Row]]() // GUESS: a list of optional cell values is a map key
+  for r in table.rows {
+    let key = by.map((c) => r[c])
+    groups[key, default: []].push(r) // GUESS: a changing function (push) may be called on a default: place
+  }
+  var rows: [Row] = []
+  for (key, members) in groups {
+    var nr = Row()
+    for (i, c) in by.indexed() {
+      let v = key[i]
+      if v != none { nr[c] = v }
+    }
+    let g = Group(rows: members)
+    for (c, f) in make {
+      let v = f(g)
+      if v != none { nr[c] = v }
+    }
+    rows.push(nr)
+  }
+  var cols = by
+  for c in make.keys { cols.push(c) }
+  return Table(cols: cols, rows: rows)
+}
+
+fn applyStep(table: Table, st: Step) -> Table {
+  return match st {
+    .derive(col, f) => deriveStep(table, col, f)
+    .filter(keep) => table.with(rows: table.rows.filter(keep))
+    .group(by, make) => groupStep(table, by, make)
+    .sort(by, descending) => table.with(rows: table.rows.sorted((a, b) => lessRow(a, b, by, descending)))
+    .limit(n) => table.with(rows: table.rows.slice(0, n))
+  }
+}
+
+fn compute(p: Analysis, t: Tbl) -> Table {
+  let tb = p.table[t]
+  var table = match tb.from {
+    .source(s) => sourceTable(p, s)
+    .table(u) => compute(p, u)
+  }
+  for st in tb.step { table = applyStep(table, st) }
+  return table
+}
+
+fn computeAll(p: Analysis) -> [Tbl: Table] {
+  var tables = [Tbl: Table]()
+  for t in p.table.keys { tables[t] = compute(p, t) }
+  return tables
+}
+
+fn pickedText(st: State) -> String {
+  let t = st.pickedTable
+  let i = st.pickedRow
+  if t == none { return "" }
+  if i == none { return "" }
+  let table = st.tables[t]
+  if table == none { return "" }
+  let row = table.rows.get(i)
+  if row == none { return "" }
+  return rowText(table.cols, row)
+}
+
+pub language Analysis {
+  fn check(p: Analysis) -> [Problem] {
+    var found: [Problem] = []
+    for (s, src) in p.source {
+      let header = headerOf(src.file)
+      for (i, c) in src.number.indexed() {
+        if missingFrom(c, header) { found.push(.notInHeader(col: c, header: header, at: site(p.source[s].number[i]))) }
+      }
+      for (i, c) in src.text.indexed() {
+        if missingFrom(c, header) { found.push(.notInHeader(col: c, header: header, at: site(p.source[s].text[i]))) }
+      }
+      for (i, c) in src.flag.indexed() {
+        if missingFrom(c, header) { found.push(.notInHeader(col: c, header: header, at: site(p.source[s].flag[i]))) }
+      }
+    }
+    for (t, tb) in p.table {
+      if inCycle(p, t) { found.push(.cycle(table: t, at: site(p.table[t].from))) }
+      var cols = startCols(p, t, [])
+      for (i, st) in tb.step.indexed() {
+        let have = cols
+        for c in stepReads(st).filter((c) => !have.contains(c)) {
+          found.push(.missingColumn(col: c, have: have, at: site(p.table[t].step[i])))
+        }
+        cols = colsAfter(cols, st)
+      }
+      let drawn = p.chart.values.any((cb) => cb.table == t)
+      let started = p.table.values.any((other) => startsFromTable(other, t))
+      if !drawn && !started { found.push(.unusedTable(table: t, at: site(p.table[t].from))) }
+    }
+    for (ch, cb) in p.chart {
+      let have = endCols(p, cb.table, [])
+      if !have.contains(cb.x) { found.push(.chartColumn(col: cb.x, have: have, at: site(p.chart[ch].x))) }
+      if !have.contains(cb.y) { found.push(.chartColumn(col: cb.y, have: have, at: site(p.chart[ch].y))) }
+      if cb.color != none && !have.contains(cb.color) {
+        found.push(.chartColumn(col: cb.color, have: have, at: site(p.chart[ch].color)))
+      }
+    }
+    return found
+  }
+
+  fn describe(e: Problem) -> Report {
+    return match e {
+      .notInHeader(col, header, at) => Report(message: "column {col} is not in the file's header", tip: "the header has: {header.join(", ")}", at: at)
+      .missingColumn(col, have, at) => Report(message: "this step reads column {col}, which the table does not have here", tip: "the table has: {namesText(have)}", at: at)
+      .chartColumn(col, have, at) => Report(message: "the chart uses column {col}, which its table does not have", tip: "the table has: {namesText(have)}", at: at)
+      .cycle(table, at) => Report(message: "table {table} starts from itself through other tables", at: at)
+      .unusedTable(table, at) => Report(level: .warning, message: "table {table} is not drawn and nothing starts from it", at: at)
+    }
+  }
+
+  fn clock(p: Analysis) -> Clock { return .demand }
+
+  fn init(p: Analysis) -> State {
+    return State(tables: computeAll(p))
+  }
+
+  fn step(st: inout State, p: Analysis, pick: [Pick max 4]) {
+    st.tables = computeAll(p)
+    let latest = pick.last
+    if latest != none {
+      st.pickedTable = latest.table
+      st.pickedRow = latest.row
+    }
+    st.picked = pickedText(st)
+  }
+
+  fn text(st: State, p: Analysis) -> String {
+    var lines: [String] = []
+    for t in p.table.keys {
+      let table = st.tables[t]
+      if table == none { continue }
+      lines.push("{t}: {table.rows.count} rows")
+      for r in table.rows.slice(0, 5) { lines.push(rowText(table.cols, r)) }
+    }
+    return lines.join("\n")
+  }
+}

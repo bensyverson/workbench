@@ -1,0 +1,12 @@
+# Report: optics, Sonnet (round 7), condensed by the main thread from the leg's final message
+
+1. **Difficulty 2/5.** Records, unions, vec3, `match`, `if` expressions, exact math and `{x:.2}` covered it. Hard spots: `Number(<text>)` and the assigning `forEach`, both with clear fixes.
+2. **Per section.** The literal rule and exact `sign`/`hypot` helped; unsaid whether a literal in a list, a `return` or a `vec3(…)` argument counts as "a place" (wrote `0.0`, `[1.0, 1.0, 1.0]`). `{x:.2}` and `{x}` matched JS exactly. Narrowing on a loop `var` clear. Unsaid whether a statement `match` whose arms all `return` may end a function. The fixed `dot` order made the vector trace checkable bit for bit. `let dir: vec3` assigned in each arm clear.
+3. **Guesses (3).** Missing name cell gives `""`; parentheses in `z += (s.t ?? 0)`; `vec3(…) / hypot(…)` divides each component.
+4. **DIFFERS (3).** `number()`: JS `Number` reads `"Infinity"`, hex, binary, octal (Bench nan) and Bench reads `"inf"` (JS NaN); trims and maps `""` to 0 itself. JS objects order integer-like keys, Bench maps keep insertion order. No stop: JS TypeError, Bench index trap. (`Field.finite(dist: 0)` differs, noted as REWRITE.)
+5. **REWRITE (7).** `number()` and `cell()`; `forEach` to an `indexed()` loop; local `inf` to `infRuns`; `Field` union; four-case `Trace` union; `landed()` for `r.ok` then `r.x`; `Number(undefined)` in `cell()`. About 15% of lines changed shape.
+6. **Refusals expected.** an optional `s.t > 0`; `if … { 0 } else { 1 / x }` unannotated may infer `int`; `0 ..< last + 1` precedence.
+7. **Would change.** say a literal in a list, `return`, argument or field takes that place's type, and `if`/`match` arms unify with the declared type; statement `match` ending a function; a trimming parse, or say a port trims; precedence of `..<` against `+`; `.case(…)` returned as `Trace?`; an example of a record holding a vec3.
+8. **Counts.** 354 lines; 3 GUESS, 3 DIFFERS, 7 REWRITE.
+9. **Reached for first.** `Number(x)`, assigning `forEach` (JS, refused with fixes); `Math.*`, `toFixed`, `Infinity`, `null` (replaced by the draft's forms); `if let`, `guard let` (Swift, refused); trailing closures (Swift), `[0.0; 3]` (Rust), `Array(repeating:)` (not offered); tuples, `?.`, `??`, `match` (accepted).
+10. **Numbers and vectors.** A `Ray` of two vec3s replaced six variables with the same bits through `dot` and `vec3 * f64`; the fixed order made it checkable. Wants indexing a vec3 or small fixed list by an int (`s.n[w]` had to be `[f64]`).

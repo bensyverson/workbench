@@ -1,0 +1,421 @@
+bench 1
+use "csv.bench" { parseCsv }
+
+/// The package's CSV files, keyed by file name without the extension.
+file csvs: [String: String] = "data/*.csv"
+
+pub name Csv from csvs
+pub name Source
+pub name Table
+pub name Chart
+/// A column: each carries the type of its cells.
+pub name Column<T in f64, int, String, bool> shared
+
+pub enum Order { ascending, descending }
+pub enum Mark { line, bar, point }
+
+/// A row: each column's cell, absent when the cell is empty.
+pub type Row = [Column<T>: T]
+pub type Group = [Row]
+
+pub record Pick { table: Table, row: int }
+
+pub record State {
+  rows: [Table: [Row]]
+  shown: Pick? = none
+  out picked: String = ""
+}
+
+pub builder Analysis {
+  source: [Source: Reads]
+  table: [Table: Pipe]
+  chart: [Chart: Plot]
+}
+
+pub builder Reads {
+  file: Csv
+  number: [new Column<f64>]        // GUESS: a typed `new` name in a list field
+  text: [new Column<String>]
+  flag: [new Column<bool>]
+}
+
+pub builder Pipe {
+  from: Origin
+  step: [Step]
+}
+
+pub union Origin {
+  fromSource(source: Source)
+  fromTable(table: Table)
+}
+
+pub union Step {
+  deriveNumber(column: new Column<f64>, value: (Row) -> f64)   // STRAIN: one case per cell type; a case cannot be generic over T
+  deriveText(column: new Column<String>, value: (Row) -> String)
+  deriveFlag(column: new Column<bool>, value: (Row) -> bool)
+  filter(keep: (Row) -> bool)
+  group(by: [Column], numbers: [Column<f64>: (Group) -> f64?], counts: [Column<int>: (Group) -> int])
+  sort(by: Column, order: Order)
+  limit(n: int)
+}
+
+pub builder Plot {
+  draws: Table
+  mark: Mark
+  x: Column
+  y: Column<f64>
+  color: Column?
+}
+
+pub union Problem {
+  missingColumn(column: Column, header: [String], at: Site)
+  unknownColumn(column: Column, have: [Column], at: Site)
+  cycle(table: Table, at: Site)
+  unused(table: Table, at: Site)
+}
+
+/// Sum, mean, least and most of one number column, over a group's rows.
+pub fn sum(g: Group, c: Column<f64>) -> f64 {
+  var total = 0.0
+  for r in g {
+    if r[c] != none { total += r[c] }      // GUESS: testing a map read `r[c]` opens it
+  }
+  return total
+}
+
+pub fn mean(g: Group, c: Column<f64>) -> f64? {
+  var total = 0.0
+  var n = 0
+  for r in g {
+    if r[c] != none {
+      total += r[c]
+      n += 1
+    }
+  }
+  if n == 0 { return none }
+  return total / f64(n)
+}
+
+pub fn least(g: Group, c: Column<f64>) -> f64? {
+  var best: f64? = none
+  for r in g {
+    let v = r[c]
+    if v == none { continue }
+    if best == none { best = v } else if v < best { best = v }
+  }
+  return best
+}
+
+pub fn most(g: Group, c: Column<f64>) -> f64? {
+  var best: f64? = none
+  for r in g {
+    let v = r[c]
+    if v == none { continue }
+    if best == none { best = v } else if v > best { best = v }
+  }
+  return best
+}
+
+fn cellText(r: Row, c: Column) -> String {
+  return unwrap(r[c], (v) => "{v}", else: "-")
+}
+
+fn rowText(r: Row, cols: [Column]) -> String {
+  return cols.map((c) => cellText(r, c)).join(" | ")
+}
+
+fn withCell<T>(r: Row, c: Column<T>, v: T) -> Row {
+  var out = r
+  out[c] = v
+  return out
+}
+
+fn cellLess(a: Row, b: Row, by: Column, descending: bool) -> bool {
+  let x = a[by]
+  let y = b[by]
+  if x == none { return false }      // empty cells go last, both ways
+  if y == none { return true }
+  if descending { return y < x }
+  return x < y
+}
+
+fn cellNamed(cells: [String], header: [String], name: String) -> String? {
+  let i = header.indexOf(name) ?? -1
+  return cells.get(i)                // GUESS: get(-1) gives none
+}
+
+fn sourceColumns(p: Analysis, s: Source) -> [Column] {
+  var cols: [Column] = []
+  let spec = p.source[s]
+  for c in spec.number { cols.push(c) }   // GUESS: a Column<f64> is accepted where Column is
+  for c in spec.text { cols.push(c) }
+  for c in spec.flag { cols.push(c) }
+  return cols
+}
+
+fn sourceRows(p: Analysis, s: Source) -> [Row] {
+  var out: [Row] = []
+  let spec = p.source[s]
+  let text = csvs[String(spec.file)]
+  if text == none { return out }
+  let table = parseCsv(text)
+  if table.count == 0 { return out }
+  let header = table[0]
+  for cells in table.slice(1) {
+    var row: Row = []                 // GUESS: [] is the empty map of an alias
+    for c in spec.number {
+      let v = (cellNamed(cells, header, String(c)) ?? "").toF64()
+      if v != none { row[c] = v }
+    }
+    for c in spec.text {
+      let v = cellNamed(cells, header, String(c)) ?? ""
+      if v != "" { row[c] = v }
+    }
+    for c in spec.flag {
+      let v = cellNamed(cells, header, String(c)) ?? ""
+      if v == "true" { row[c] = true } else if v == "false" { row[c] = false }
+    }
+    out.push(row)
+  }
+  return out
+}
+
+fn groupRows(rows: [Row], by: [Column], numbers: [Column<f64>: (Group) -> f64?], counts: [Column<int>: (Group) -> int]) -> [Row] {
+  var groups = [[Column.Value?]: Group]()
+  for r in rows {
+    let key = by.map((c) => r[c])
+    groups[key, default: []].push(r)  // GUESS: push through a default: place
+  }
+  var out: [Row] = []
+  for (key, g) in groups {
+    var row: Row = []
+    for (i, c) in by.indexed() {
+      let v = key[i]
+      if v != none { row[c] = v }     // GUESS: assigning a Column.Value into a map keyed by Column
+    }
+    for (c, f) in numbers {
+      let v = f(g)
+      if v != none { row[c] = v }
+    }
+    for (c, f) in counts { row[c] = f(g) }
+    out.push(row)
+  }
+  return out
+}
+
+fn applyStep(rows: [Row], st: Step) -> [Row] {
+  return match st {
+    .deriveNumber(column, value) => rows.map((r) => withCell(r, column, value(r)))
+    .deriveText(column, value) => rows.map((r) => withCell(r, column, value(r)))
+    .deriveFlag(column, value) => rows.map((r) => withCell(r, column, value(r)))
+    .filter(keep) => rows.filter(keep)
+    .group(by, numbers, counts) => groupRows(rows, by, numbers, counts)
+    .sort(by, order) => rows.sorted((a, b) => cellLess(a, b, by, order == Order.descending))
+    .limit(n) => rows.slice(0, n)
+  }
+}
+
+fn rowsOf(p: Analysis, t: Table) -> [Row] {
+  let pipe = p.table[t]
+  var rows: [Row] = []
+  match pipe.from {
+    .fromSource(s) => rows = sourceRows(p, s)
+    .fromTable(u) => rows = rowsOf(p, u)
+  }
+  for st in pipe.step { rows = applyStep(rows, st) }
+  return rows
+}
+
+fn computeAll(p: Analysis) -> [Table: [Row]] {
+  var out = [Table: [Row]]()
+  for t in p.table.keys { out[t] = rowsOf(p, t) }
+  return out
+}
+
+fn addColumn(cols: [Column], c: Column) -> [Column] {
+  var out = cols
+  out.push(c)
+  return out
+}
+
+fn groupColumns(by: [Column], numbers: [Column<f64>: (Group) -> f64?], counts: [Column<int>: (Group) -> int]) -> [Column] {
+  var out = by
+  for c in numbers.keys { out.push(c) }   // GUESS: as above, a typed name into [Column]
+  for c in counts.keys { out.push(c) }
+  return out
+}
+
+fn stepColumns(cols: [Column], st: Step) -> [Column] {
+  return match st {
+    .deriveNumber(column, value) => addColumn(cols, column)
+    .deriveText(column, value) => addColumn(cols, column)
+    .deriveFlag(column, value) => addColumn(cols, column)
+    .filter(keep) => cols
+    .group(by, numbers, counts) => groupColumns(by, numbers, counts)
+    .sort(by, order) => cols
+    .limit(n) => cols
+  }
+}
+
+fn columnsOf(p: Analysis, t: Table) -> [Column] {
+  let pipe = p.table[t]
+  var cols: [Column] = []
+  match pipe.from {
+    .fromSource(s) => cols = sourceColumns(p, s)
+    .fromTable(u) => cols = columnsOf(p, u)
+  }
+  for st in pipe.step { cols = stepColumns(cols, st) }
+  return cols
+}
+
+/// The names a step's lambdas read, which the columns before it must have.
+fn stepReads(st: Step) -> [Column] {
+  var out: [Column] = []
+  match st {
+    .deriveNumber(column, value) => out = reads(value, Column)
+    .deriveText(column, value) => out = reads(value, Column)
+    .deriveFlag(column, value) => out = reads(value, Column)
+    .filter(keep) => out = reads(keep, Column)
+    .group(by, numbers, counts) => {
+      out = by
+      for f in numbers.values { for c in reads(f, Column) { out.push(c) } }
+      for f in counts.values { for c in reads(f, Column) { out.push(c) } }
+    }
+    .sort(by, order) => out = [by]
+    .limit(n) => out = []
+  }
+  return out
+}
+
+fn stepProblems(names: [Column], have: [Column], at: Site) -> [Problem] {
+  var out: [Problem] = []
+  for c in names {
+    if have.contains(c) == false { out.push(.unknownColumn(column: c, have: have, at: at)) }
+  }
+  return out
+}
+
+fn originTable(p: Analysis, t: Table) -> Table? {
+  return match p.table[t].from {
+    .fromTable(u) => u
+    _ => none
+  }
+}
+
+fn inCycle(p: Analysis, t: Table) -> bool {
+  var cur = originTable(p, t)
+  var hops = 0
+  while hops <= p.table.count {
+    if cur == none { return false }
+    if cur == t { return true }
+    cur = originTable(p, cur)
+    hops += 1
+  }
+  return false
+}
+
+fn pickedText(p: Analysis, shown: Pick?, rows: [Table: [Row]]) -> String {
+  if shown == none { return "" }
+  let rs = rows[shown.table] ?? []
+  let row = rs.get(shown.row)
+  if row == none { return "" }
+  return rowText(row, columnsOf(p, shown.table))
+}
+
+pub language Analysis {
+  fn check(p: Analysis) -> [Problem] {
+    var found: [Problem] = []
+    for t in p.table.keys {
+      if inCycle(p, t) { found.push(.cycle(table: t, at: site(p.table[t]))) }
+    }
+    if found.count > 0 { return found }
+    for (s, spec) in p.source {
+      let table = parseCsv(csvs[String(spec.file)] ?? "")
+      let header = if table.count > 0 { table[0] } else { [] }
+      for c in spec.number {
+        if header.contains(String(c)) == false {
+          found.push(.missingColumn(column: c, header: header, at: site(p.source[s])))
+        }
+      }
+      for c in spec.text {
+        if header.contains(String(c)) == false {
+          found.push(.missingColumn(column: c, header: header, at: site(p.source[s])))
+        }
+      }
+      for c in spec.flag {
+        if header.contains(String(c)) == false {
+          found.push(.missingColumn(column: c, header: header, at: site(p.source[s])))
+        }
+      }
+    }
+    for t in p.table.keys {
+      let pipe = p.table[t]
+      var have: [Column] = []
+      match pipe.from {
+        .fromSource(s) => have = sourceColumns(p, s)
+        .fromTable(u) => have = columnsOf(p, u)
+      }
+      for (i, st) in pipe.step.indexed() {
+        let at = site(p.table[t].step[i])
+        for pr in stepProblems(stepReads(st), have, at) { found.push(pr) }
+        have = stepColumns(have, st)
+      }
+    }
+    for (label, plot) in p.chart {
+      let cols = columnsOf(p, plot.draws)
+      if cols.contains(plot.x) == false {
+        found.push(.unknownColumn(column: plot.x, have: cols, at: site(p.chart[label])))
+      }
+      if cols.contains(plot.y) == false {
+        found.push(.unknownColumn(column: plot.y, have: cols, at: site(p.chart[label])))
+      }
+      if plot.color != none && cols.contains(plot.color) == false {
+        found.push(.unknownColumn(column: plot.color, have: cols, at: site(p.chart[label])))
+      }
+    }
+    var used: [Table] = []
+    for label in p.chart.keys { used.push(p.chart[label].draws) }
+    for t in p.table.keys {
+      let origin = originTable(p, t)
+      if origin != none { used.push(origin) }
+    }
+    for t in p.table.keys {
+      if used.contains(t) == false { found.push(.unused(table: t, at: site(p.table[t]))) }
+    }
+    return found
+  }
+
+  fn describe(e: Problem) -> Report {
+    match e {
+      .missingColumn(column, header, at) => return Report(message: "{column} is not in the CSV file's header, which is {header.join(", ")}", at: at)
+      .unknownColumn(column, have, at) => return Report(message: "{column} is not a column here; the table has {have.map((c) => "{c}").join(", ")}", at: at)
+      .cycle(table, at) => return Report(message: "{table} starts from itself through a cycle of tables", at: at)
+      .unused(table, at) => return Report(level: .warning, message: "{table} is drawn by no chart and started from by no table", at: at)
+    }
+  }
+
+  fn clock(p: Analysis) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Analysis) -> State {
+    return State(rows: computeAll(p))
+  }
+
+  fn step(st: inout State, p: Analysis, pick: [Pick max 4]) {
+    for q in pick { st.shown = q }
+    st.rows = computeAll(p)
+    st.picked = pickedText(p, st.shown, st.rows)
+  }
+
+  fn text(st: State, p: Analysis) -> String {
+    var lines: [String] = []
+    for t in p.table.keys {
+      let rs = st.rows[t] ?? []
+      lines.push("{t}: {rs.count} rows")
+      let cols = columnsOf(p, t)
+      for r in rs.slice(0, 5) { lines.push(rowText(r, cols)) }
+    }
+    return lines.join("\n")
+  }
+}

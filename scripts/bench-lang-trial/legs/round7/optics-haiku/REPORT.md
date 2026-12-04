@@ -1,0 +1,12 @@
+# Report: optics, Haiku (round 7), condensed by the main thread from the leg's final message
+
+The leg read task.md's hand-back as six sections (it has eight, indented) and left out 7 and 8. Counts by the main thread: 285 lines (`wc -l`); GUESS 4, DIFFERS 4, REWRITE 6 (`grep -c`).
+
+1. **Difficulty 3/5.** The arithmetic ported directly; friction from the assigning `forEach`, a local named `inf`, and the union-shaped trace result.
+2. **Per section.** Constants and deferred `let` clear. Wrote `0.0` everywhere rather than rely on literal inference. The no-assigning-lambda rule forced the `buildSystem` loop. `if g == none { … } else { g.nd }`, `?? -1`, `?? nan` clear. A union with per-case `pts` was the cleanest fit; a helper `throughRay` returns `Ray?`. `dot`, `vec3`, `*` and `+` made the order-of-operations argument simple: "the section's guarantee covers this". `{edge:.2}` covers the messages. `slice(1)` and `findIndex` clear. No inclusive range (`last + 1`).
+3. **Guesses (4).** Missing name cell `""`; three-argument `hypot` has `Math.hypot`'s bits; `sin`/`cos` have `Math.sin`/`Math.cos`'s bits (the draft promises agreement across backends, not with JS); a `none` arm in a `match` takes `Ray?` from the return type.
+4. **DIFFERS (4).** `Number("")` 0 and `Number(" 1")` 1 in JS, nan here (twice: `parseCatalog`, `codeIndex`). Total internal reflection is `reflected`, not `blocked`. No stop: TypeError against a trap.
+5. **REWRITE (6).** `Ray` of two `vec3`s (`p + d * t` gives the same bits); `Field` union; four-case `Trace`; `atPlane` takes the through `Ray`; `forEach` to a loop; local `inf` to `infRuns`: "in a function that also needs the constant `inf`, the local shadows it and the early return breaks: the rule is right, but a trap". About a third of the code changed shape.
+6. **Refusals expected.** the assigning `forEach`; a local `inf` where the constant is needed; a trailing comma after a union's last case (trailing commas listed for lists, maps, calls and records only).
+9. **Reached for first.** `const inf` (the one real hit), `?:`, `Math.max`, `Number(s)`, assigning `forEach`, `i <= last` (JS; all replaced by the draft's forms).
+10. **Numbers and vectors.** `0.0` everywhere removed doubt. `toF64 ?? nan` the one choice against `Number`. `hypot` with three arguments and `sin`/`cos` bits are guesses. `vec3` covered the tracer; a `vec3.with(z:)` would shorten `vec3(p.x, p.y, lz)`.
