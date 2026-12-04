@@ -1,0 +1,401 @@
+// Blocks, statements, `match` bodies and patterns, ported from parser-stmt.js.
+
+use crate::core::*;
+use crate::lexer::{Kind, Token, Val};
+use crate::tree::Node;
+
+fn is_assign_op(op: &str) -> bool {
+    matches!(op, "=" | "+=" | "-=" | "*=" | "/=" | "%=")
+}
+
+/// Operators that cannot start a statement: a line starting with one is a refused continuation.
+fn is_leading_operator(op: &str) -> bool {
+    matches!(
+        op,
+        "&&" | "||" | "+" | "*" | "/" | "%" | "|" | "^" | "??" | "==" | "!=" | "<=" | ">=" | "**" | "<<" | ">>" | "+%" | "-%" | "*%" | "+|" | "-|"
+    )
+}
+
+impl<'a> Parser<'a> {
+    pub fn parse_block(&mut self) -> R<Node> {
+        let start = self.expect_p("{")?.start;
+        let mut stmts: Vec<Node> = Vec::new();
+        self.within(true, false, |p| {
+            while !p.is_p("}") && p.tok().kind != Kind::Eof {
+                let before = p.i;
+                let saved = p.save();
+                // The statement is kept even when its ending is refused, as in the JS parser.
+                let r = p.parse_statement().and_then(|s| {
+                    stmts.push(s);
+                    p.end_of_statement()
+                });
+                match r {
+                    Ok(()) => {}
+                    Err(Bail) => {
+                        p.restore(saved);
+                        p.skip_line(before);
+                        if p.i == before {
+                            p.next();
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        self.expect_p("}")?;
+        Ok(self.mk("Block", start, vec![("stmts", stmts.into())]))
+    }
+
+    /// A statement ends at a newline, a `}` or the end.
+    fn end_of_statement(&mut self) -> R<()> {
+        let t = self.tok().clone();
+        if t.kind == Kind::Punct && &*t.text == ";" {
+            self.error(
+                SEMICOLON,
+                "Bench has no semicolons.".into(),
+                "Delete the `;`; a newline ends a statement.",
+                t.start,
+                t.end,
+                Some(vec![(t.start, t.end, String::new())]),
+            );
+            self.next();
+            return Ok(());
+        }
+        if t.nl || t.kind == Kind::Eof || (t.kind == Kind::Punct && &*t.text == "}") {
+            return Ok(());
+        }
+        if t.kind == Kind::Kw && &*t.text == "catch" {
+            return self.refuse(&t, "`catch` does not exist.".into(), "A failure is passed up with `try <call>`, or handled with `match <call> { .ok(v) => … .failed(e) => … }`.");
+        }
+        self.unexpected("the end of the line", Some("Start the next statement on a new line; a comma only separates patterns in a match arm."))
+    }
+
+    fn refuse<T>(&mut self, t: &Token, message: String, tip: &str) -> R<T> {
+        self.fail(REFUSED_WORD, message, tip, t.start, t.end)
+    }
+
+    pub fn parse_statement(&mut self) -> R<Node> {
+        self.nested(|p| {
+            let t = p.tok().clone();
+            if t.kind == Kind::Kw {
+                match &*t.text {
+                    "let" | "var" => return p.parse_let(),
+                    "if" => return p.parse_if(),
+                    "match" => return p.parse_match(),
+                    "for" => return p.parse_for(),
+                    "while" => {
+                        p.next();
+                        let cond = p.parse_expr()?;
+                        let body = p.parse_block()?;
+                        return Ok(p.mk("While", t.start, vec![("cond", cond.into()), ("body", body.into())]));
+                    }
+                    "break" => {
+                        p.next();
+                        return Ok(p.mk("Break", t.start, vec![]));
+                    }
+                    "continue" => {
+                        p.next();
+                        return Ok(p.mk("Continue", t.start, vec![]));
+                    }
+                    "return" => return p.parse_return(),
+                    "throw" => return p.refuse(&t, "`throw` does not exist.".into(), "Return the failure with `fail(<message>)`, in a function marked `fails`."),
+                    "catch" | "do" => {
+                        return p.refuse(&t, format!("`{}` does not exist.", t.text), "Pass a failure up with `try <call>`, or handle it with `match <call> { .ok(v) => … .failed(e) => … }`.")
+                    }
+                    "guard" => return p.refuse(&t, "`guard` does not exist.".into(), "Test with `if <x> == none { return … }`; after it `<x>` is plain."),
+                    "else" => {
+                        return p.fail(ELSE_NEWLINE, "`else` must follow `}` on the same line.".into(), "Write `} else {` on one line.", t.start, t.end)
+                    }
+                    _ => {}
+                }
+            }
+            if t.kind == Kind::Punct && is_leading_operator(&t.text) {
+                return p.fail(
+                    LEADING_OPERATOR,
+                    format!("A line cannot start with `{}`.", t.text),
+                    "End the previous line with the operator to continue the expression.",
+                    t.start,
+                    t.end,
+                );
+            }
+            let expr = p.parse_expr()?;
+            let op = p.tok().clone();
+            if op.kind == Kind::Punct && is_assign_op(&op.text) && !p.brk(&op) {
+                p.next();
+                let value = p.parse_expr()?;
+                let start = expr.start;
+                return Ok(p.mk("Assign", start, vec![("op", (&*op.text).into()), ("target", expr.into()), ("value", value.into())]));
+            }
+            let start = expr.start;
+            Ok(p.mk("ExprStmt", start, vec![("expr", expr.into())]))
+        })
+    }
+
+    fn parse_binding(&mut self) -> R<Node> {
+        let t = self.tok().clone();
+        if t.kind == Kind::Ident {
+            self.next();
+            return Ok(self.mk("Binding", t.start, vec![("name", (&*t.text).into())]));
+        }
+        if self.is_p("(") {
+            self.next();
+            let mut items: Vec<Node> = Vec::new();
+            self.within(false, false, |p| {
+                while !p.is_p(")") {
+                    let n = p.expect_ident("a name or `_`")?;
+                    items.push(p.mk("Binding", n.start, vec![("name", (&*n.text).into())]));
+                    if p.is_p(",") {
+                        p.next();
+                    } else {
+                        break;
+                    }
+                }
+                Ok(())
+            })?;
+            self.expect_p(")")?;
+            return Ok(self.mk("TuplePattern", t.start, vec![("items", items.into())]));
+        }
+        self.unexpected("a name, `_` or a tuple of names", None)
+    }
+
+    fn parse_let(&mut self) -> R<Node> {
+        let kw = self.next();
+        let pattern = self.parse_binding()?;
+        let mut decl_type = None;
+        if self.is_p(":") {
+            self.next();
+            decl_type = Some(self.parse_type()?);
+        }
+        let mut value = None;
+        if self.is_p("=") && !self.brk_here() {
+            self.next();
+            value = Some(self.parse_expr()?);
+        }
+        Ok(self.mk(
+            "Let",
+            kw.start,
+            vec![("mutable", (&*kw.text == "var").into()), ("pattern", pattern.into()), ("declType", decl_type.into()), ("value", value.into())],
+        ))
+    }
+
+    fn parse_return(&mut self) -> R<Node> {
+        let kw = self.next();
+        let t = self.tok().clone();
+        let none = t.nl || t.kind == Kind::Eof || (t.kind == Kind::Punct && matches!(&*t.text, "}" | ")" | ";"));
+        let value = if none { None } else { Some(self.parse_expr()?) };
+        Ok(self.mk("Return", kw.start, vec![("value", value.into())]))
+    }
+
+    fn parse_if(&mut self) -> R<Node> {
+        let kw = self.next();
+        if self.is_kw("let") {
+            let end = self.tok().end;
+            return self.fail(REFUSED_WORD, "`if let` does not exist.".into(), "Test the optional, then use it: `if <x> != none { … }`; inside, `<x>` is plain.", kw.start, end);
+        }
+        let cond = self.parse_expr()?;
+        let then = self.parse_block()?;
+        let mut other = None;
+        if self.is_kw("else") {
+            self.check_else();
+            self.next();
+            other = Some(if self.is_kw("if") { self.parse_if()? } else { self.parse_block()? });
+        }
+        Ok(self.mk("If", kw.start, vec![("cond", cond.into()), ("then", then.into()), ("else", other.into())]))
+    }
+
+    fn parse_match(&mut self) -> R<Node> {
+        let kw = self.next();
+        let subject = self.parse_expr()?;
+        let arms = self.parse_match_body(false)?;
+        Ok(self.mk("Match", kw.start, vec![("subject", subject.into()), ("arms", arms.into())]))
+    }
+
+    fn parse_for(&mut self) -> R<Node> {
+        let kw = self.next();
+        let binding = self.parse_binding()?;
+        self.expect_kw("in")?;
+        let mut iter = self.parse_above_range()?;
+        if self.is_p("..<") {
+            let start = iter.start;
+            self.next();
+            let end = self.parse_above_range()?;
+            iter = self.mk("Range", start, vec![("start", iter.into()), ("end", end.into())]);
+        }
+        let body = self.parse_block()?;
+        Ok(self.mk("For", kw.start, vec![("binding", binding.into()), ("iter", iter.into()), ("body", body.into())]))
+    }
+
+    /// The `{ arms }` of a match. In an expression an arm is an expression; in a
+    /// statement it may be a block.
+    pub fn parse_match_body(&mut self, is_expr: bool) -> R<Vec<Node>> {
+        self.expect_p("{")?;
+        let mut arms: Vec<Node> = Vec::new();
+        self.within(true, true, |p| {
+            while !p.is_p("}") && p.tok().kind != Kind::Eof {
+                arms.push(p.parse_arm(is_expr)?);
+                let t = p.tok();
+                if !(t.nl || (t.kind == Kind::Punct && &*t.text == "}") || t.kind == Kind::Eof) {
+                    return p.unexpected("a new line", Some("Match arms are separated by newlines, never commas; a comma only separates the patterns of one arm."));
+                }
+            }
+            Ok(())
+        })?;
+        self.expect_p("}")?;
+        Ok(arms)
+    }
+
+    fn parse_arm(&mut self, is_expr: bool) -> R<Node> {
+        let start = self.tok().start;
+        let mut patterns = vec![self.parse_pattern()?];
+        while self.is_p(",") {
+            self.next();
+            patterns.push(self.parse_pattern()?);
+        }
+        if self.is_kw("if") {
+            let t = self.tok().clone();
+            return self.fail(BAD_PATTERN, "A match arm has no guard.".into(), "Test inside the arm: `.a(x) => if x > 0 { … } else { … }`, or in its block.", t.start, t.end);
+        }
+        self.expect_p("=>")?;
+        if self.is_p("{") {
+            if is_expr {
+                let t = self.tok().clone();
+                return self.fail(UNEXPECTED, "An arm of a match expression is an expression, not a block.".into(), "Write one expression, or use a match statement.", t.start, t.end);
+            }
+            let body = self.parse_block()?;
+            return Ok(self.mk("MatchArm", start, vec![("patterns", patterns.into()), ("body", body.into())]));
+        }
+        let body = self.parse_expr()?;
+        Ok(self.mk("MatchArm", start, vec![("patterns", patterns.into()), ("body", body.into())]))
+    }
+
+    fn bad_pattern<T>(&mut self, what: &str) -> R<T> {
+        let t = self.tok().clone();
+        self.fail(
+            BAD_PATTERN,
+            format!("{} is not a pattern.", what),
+            "A pattern is `.case(binders)`, `Enum.member`, an int, Char or string literal, or `_`; patterns do not nest.",
+            t.start,
+            t.end,
+        )
+    }
+
+    pub fn parse_pattern(&mut self) -> R<Node> {
+        let t = self.tok().clone();
+        let start = t.start;
+        if t.kind == Kind::Ident && &*t.text == "_" {
+            self.next();
+            return Ok(self.mk("WildcardPattern", start, vec![]));
+        }
+        if t.kind == Kind::Punct && &*t.text == "." {
+            self.next();
+            return self.finish_case(start, None);
+        }
+        if t.kind == Kind::Ident && self.is_p_at(".", 1) {
+            let mut qualifier = t.text.to_string();
+            self.next();
+            while self.is_p(".") && self.peek(1).kind == Kind::Ident && self.is_p_at(".", 2) {
+                self.next();
+                qualifier.push('.');
+                qualifier.push_str(&self.next().text);
+            }
+            self.next();
+            return self.finish_case(start, Some(qualifier));
+        }
+        if let Some(lit) = self.literal_pattern()? {
+            if self.is_p("..<") || self.is_p("...") || self.is_p("..") {
+                return self.bad_pattern("A range");
+            }
+            return Ok(lit);
+        }
+        if t.kind == Kind::Punct && &*t.text == "(" {
+            return self.bad_pattern("A tuple pattern");
+        }
+        let what = if t.kind == Kind::Ident {
+            format!("A bare name `{}`", t.text)
+        } else if t.kind == Kind::Eof {
+            "The end of the file".to_string()
+        } else {
+            format!("`{}`", t.text)
+        };
+        self.bad_pattern(&what)
+    }
+
+    fn literal_pattern(&mut self) -> R<Option<Node>> {
+        let t = self.tok().clone();
+        let start = t.start;
+        let num = |t: &Token| match t.value {
+            Val::Num(n) => n,
+            _ => 0.0,
+        };
+        if t.kind == Kind::Int {
+            self.next();
+            let v = self.mk("Int", start, vec![("value", num(&t).into()), ("raw", (&*t.text).into())]);
+            return Ok(Some(self.mk("LiteralPattern", start, vec![("value", v.into())])));
+        }
+        if t.kind == Kind::Char {
+            self.next();
+            let c = match &t.value {
+                Val::Char(c) => c.clone(),
+                _ => String::new(),
+            };
+            let v = self.mk("Char", start, vec![("value", c.into())]);
+            return Ok(Some(self.mk("LiteralPattern", start, vec![("value", v.into())])));
+        }
+        if t.kind == Kind::Str {
+            self.next();
+            let parts = t.parts.clone().unwrap_or_default();
+            if parts.iter().any(|x| x.is_expr) {
+                return self.fail(BAD_PATTERN, "A string pattern has no interpolation.".into(), "Write a plain string literal.", t.start, t.end);
+            }
+            let texts: Vec<Node> = parts.iter().map(|x| self.node("Text", x.start, x.end, vec![("value", x.value.as_str().into())])).collect();
+            let s = self.node("String", t.start, t.end, vec![("parts", texts.into())]);
+            return Ok(Some(self.mk("LiteralPattern", start, vec![("value", s.into())])));
+        }
+        if t.kind == Kind::Punct && &*t.text == "-" && self.peek(1).kind == Kind::Int {
+            self.next();
+            let n = self.next();
+            let v = self.mk("Int", start, vec![("value", (-num(&n)).into()), ("raw", format!("-{}", n.text).into())]);
+            return Ok(Some(self.mk("LiteralPattern", start, vec![("value", v.into())])));
+        }
+        Ok(None)
+    }
+
+    /// After the `.` of a case pattern.
+    fn finish_case(&mut self, start: usize, qualifier: Option<String>) -> R<Node> {
+        let name = self.expect_name("a case name after `.`")?;
+        let mut binders = None;
+        if self.is_p("(") {
+            self.next();
+            let mut list: Vec<Node> = Vec::new();
+            self.within(false, false, |p| {
+                while !p.is_p(")") {
+                    let b = p.tok().clone();
+                    if b.kind != Kind::Ident {
+                        let what = if p.is_p(".") { "A nested pattern".to_string() } else { format!("`{}`", b.text) };
+                        return p.bad_pattern(&what);
+                    }
+                    p.next();
+                    let mut local = b.text.to_string();
+                    if p.is_p(":") {
+                        p.next();
+                        if p.tok().kind != Kind::Ident {
+                            let what = if p.is_p(".") { "A nested pattern".to_string() } else { format!("`{}`", p.tok().text) };
+                            return p.bad_pattern(&what);
+                        }
+                        local = p.next().text.to_string();
+                    }
+                    list.push(p.mk("Binder", b.start, vec![("field", (&*b.text).into()), ("local", local.into())]));
+                    if p.is_p(",") {
+                        p.next();
+                    } else {
+                        break;
+                    }
+                }
+                Ok(())
+            })?;
+            self.expect_p(")")?;
+            binders = Some(list);
+        }
+        Ok(self.mk("CasePattern", start, vec![("qualifier", qualifier.into()), ("name", (&*name.text).into()), ("binders", binders.into())]))
+    }
+}
