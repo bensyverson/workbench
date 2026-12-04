@@ -137,3 +137,30 @@ Two fresh data legs on `task-data-module2.md`: the same task, with library packa
 ## Open, for a later probe
 
 - **Filters as values, after Vapor's Fluent** (Ben's pointer): `.filter(\.$mass > 5)` builds a predicate from a key path and an operator instead of a closure. A module could then see which columns a filter reads without `reads()`, check it, and lower it to a query. Bench has no operator overloading, so the spelling would be a step such as `.filter(<column>, .atLeast, <value>)`, which reads less plainly than a lambda. Weigh it when key paths (design 2.7) are probed.
+
+## Modules round 7: the prelude and qualified-only imports (round 9, modules7)
+
+Two fresh data legs on `task-data-module2.md` again, with round 9 (the core as a prelude, by Ben's ruling; `use "<package>"` with no braces; `as` on types) and modules7 (`reads` on a stored function value; a worked example of typed names read back). Brief: `LEG-PROMPT-M7.md`. Files: `legs/modules7/`. Marks from `check-modules.sh`, which flagged nothing.
+
+| Leg | Difficulty | GUESS / STRAIN | Lines | Round 6 |
+|---|---|---|---|---|
+| Sonnet | 3 | 13 / 2 | 403 + 31 | 4; 12 / 4; 416 + 36 |
+| Haiku | 4 | 8 / 2 | 427 + 35 | 5; 6 / 3; 440 + 32 |
+
+**The import rules are settled.** Neither leg guessed at a clash. Both wrote `use "stats"` with no braces and called `stats.sum`, `stats.mean`. Sonnet exported its own `sum`, `mean`, `min` and `max` from the module, where round 6's Sonnet had renamed them `sumOf` and `minOf` to dodge the core's: the prelude rule removed exactly the strain it was for. Both Programs import only the builders and functions they use.
+
+**What is left is the module's internals, and both legs converged on the same answers.** Each grouped rows by a `[Col.Value?]` key and wrote a group column back into a row with `<row>[<c>] = <v>` for an untyped `<c>: Col`, and each marked both as guesses. Each wanted `int` among a column's listed types for a row count. The worked example was followed: both bound case fields by name, used `for (<k>, <f>) in <made>`, `.keys` and `reads(<f>, Col)`.
+
+| Finding | Legs | Recommendation for the stage 2 spec |
+|---|---|---|
+| `<Name>.Value` assigned into a map by an untyped name, `<Name>.Value?` in a list, and a list of them as a map key | 2 | State all three as allowed: the value carries its type, as `m2[c] = m[c]` already does |
+| `int` (or any type) in a kind's `T in` list | 2 | Say the list is the module's choice, and show one with `int` |
+| A case field of existing names, `by: [Col]`, written `by: [<a>, <b>]` | Sonnet | Add the `[<Name>]` row to the Builders table (the design's 2.4 had it) |
+| A generic function's `<T>` against an alias's per-entry `<T>` (`fn put<T>(<row>: inout Row, <c>: Col<T>, <v>: T)`) | Sonnet | Say they are the same `<T>` once a typed name fixes it, with one worked function |
+| A union case field with a default; what an unlabeled one-field case binds | Sonnet | Defaults as a record's; a pattern binds it under any name: `.<case>(<local>)` |
+| The paths `site(…)` takes, and who fills `Report.at` | Sonnet | List the path shapes; `describe` copies `at` itself (it is a plain record) |
+| Two optionals with `unwrap(…, else:)`; `_` in a `for` pattern | Haiku | Allow both and say so |
+| `[]` as the empty map in a field default | Sonnet | Already stated in bench.md; the legs missed it in a long line. Move it to its own line |
+| Every cell read is optional | Haiku | No change (round 6's ruling) |
+
+**Decision (main thread): the probe series stops here.** Seven rounds took difficulty from 5 to 3 (Sonnet) and the guesses are now about edge rules inside one module, each with one obvious answer that both legs chose alike. A further dry round would test wording, not design. The table above goes into the stage 2 spec when modules move into the kit, as stage 1's spec leaf does for the core ([the stage 1 plan](2026-12-04-bench-stage1-plan.md)). Passed over: a modules8 draft and a third data run; that would be right if the stage 2 spec work finds a rule with two plausible answers.

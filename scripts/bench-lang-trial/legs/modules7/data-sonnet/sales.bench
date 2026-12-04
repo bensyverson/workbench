@@ -1,0 +1,31 @@
+bench 1
+use "data.bench" { Analysis, SourceB, TableB, sum, mean, size }
+
+let minUnits = param(50, in: 0...500)   // GUESS: an int literal gives a Param<int> slider; comparing its value with an f64 is fine (comparisons across types compare true values)
+
+pub let sales = Analysis()
+  .source(orders, SourceB()
+    .input(sales)
+    .text(date)
+    .text(region)
+    .number(units)
+    .number(price)
+    .flag(returned))
+  .table(big, TableB()
+    .start(orders)
+    .filter((r) => unwrap(r[units], (u) => u >= minUnits.value, else: false))
+    .filter((r) => r[returned] != true)
+    .derive(revenue, make: (r) => unwrap(r[units], r[price], (u, pr) => u * pr))
+    .derive(month, make: (r) => unwrap(r[date], (d) => d.slice(0, 7))))
+  .table(monthly, TableB()
+    .start(big)
+    .group(
+      by: [month, region],
+      made: [
+        revenue: (g) => g.sum(revenue),
+        orders: (g) => g.size(),
+        avgPrice: (g) => g.mean(price),
+      ])
+    .sort(by: revenue, descending: true)
+    .limit(24))
+  .chart(trend, table: monthly, mark: .line, x: month, y: revenue, color: region)
