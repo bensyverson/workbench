@@ -2,6 +2,8 @@
 
 *2026-12-04, session 45, container `Gu9g76`. Ben asked whether the parser and the rest of the kit should move to Rust for performance, and liked the idea of a single wasm block with a thin JS layer for the DOM. Four legs measured it. Every figure was taken on a machine loaded by other agents (load average 7 to 25): trust ratios and counts, not absolute milliseconds.*
 
+> **Decided 2026-12-04 (Ben), overriding part of the recommendation below:** everything the system needs moves to one Rust core (one wasm module, one native CLI), and the JS DSL and its kit retire instead of staying. "No to porting the existing kit" was about speed, and the measurements still stand. Ben's reason is the system's shape: one implementation in one checked language. Fixing the two JS hot spots is parked, because the code they sit in retires ([backlog](backlog.md)). Ruling: [delivery decisions](2026-11-23-delivery-decisions.md), *One Rust core*.
+
 ## The short answer
 
 **Yes to the architecture, for new code first; no to porting the existing kit now; and fix two JS hot spots first, because they are where people wait.**
