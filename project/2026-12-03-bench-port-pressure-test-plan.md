@@ -8,6 +8,8 @@ Ben (2026-12-03): "Let's move Lens and Scene to bench as a pressure test. If the
 
 > **Ruled (Ben, 2026-12-03):** "eventually we will either: 1. Lower JS using QuickJS or some other method. 2. Retire runtime JS in favor of Bench or some other language. The entire reason for our DSL composition system to exist is to allow agents to write code that looks very high level and is quite token efficient, but can lower down to any backend including C, wasm or GPU. If there's a JS escape hatch, the agent will take it every time, and then all we have is an overly complicated web app builder." So the pressure test does not ask whether to keep the escape hatch, only what has to be true to remove it.
 
+> **Ruled further (Ben, 2026-12-03):** "it's reasonable for the UI portion to use JS, because we have decided that Packages *may* use JS for drawing custom elements. But that should not be the default. To the greatest extent possible, we should dogfood our own UI DSL, and call out exceptions clearly and loudly. The reason is that our own UI can lower. Packages should not be shipping renderers in JS, because that's not view code." Read as: a renderer that computes a picture (the `scene` package's, a path tracer) is computation and belongs in Bench. Of the kit's UI today, UI lambdas (tiles, Grips, reads) lower; a Panel's `layout` and a view's `render` are still JavaScript functions, so they are not yet "our own UI that can lower".
+
 ## Reading
 
 "Lens" is the `lensbench` package's computation (`examples/gallery/lens-bench/lensbench/optics/`) and "Scene" the `scene` package of the `designed-camera` composition. Passed over: the virtual camera's small thin-lens `lens` package, which would test little.
