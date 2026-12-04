@@ -3,5 +3,9 @@
 version = 4
 
 [[package]]
+name = "bench-math"
+version = "0.1.0"
+
+[[package]]
 name = "wb-base"
 version = "0.1.0"

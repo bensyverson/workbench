@@ -2,6 +2,7 @@
 resolver = "3"
 # Add a crate by listing it here; every member is a library under crates/.
 members = [
+    "crates/bench-math",
     "crates/wb-base",
 ]
 

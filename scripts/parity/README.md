@@ -22,7 +22,25 @@ cargo test -p wb-base --test parity      # the Rust side
 2. Write the Rust test first and watch it fail, then generate the golden and commit it with the code.
 3. Keep a golden's inputs as text the Rust side reads itself (a `parse` call on the `input` field, say), so the test checks the reader as well as the writer.
 
+## bench-math: an exact oracle, with V8 as a cross-check
+
+`crates/bench-math`'s goldens do not come from a JS reference (V8's own bits depend on the CPU) but from [`math-oracle/`](math-oracle/README.md): V8 14.6.202.34's `ieee754.cc`, unchanged, compiled with `-ffp-contract=off`. `math-goldens.mjs` writes the seeded sample, replays the goldens through a wasm build, and cross-checks V8 itself.
+
+```sh
+S=$(mktemp -d)
+node scripts/parity/math-goldens.mjs --sample $S/args                      # the seeded sample
+scripts/parity/math-oracle/build.sh $S/oracle                              # clang++ the oracle
+$S/oracle $S/args crates/bench-math/tests/golden                           # write the goldens
+cargo build -p bench-math --example wasm_eval --target wasm32-unknown-unknown --profile wasm-dev
+node scripts/parity/math-goldens.mjs --wasm target/wasm32-unknown-unknown/wasm-dev/examples/wasm_eval.wasm
+node scripts/parity/math-goldens.mjs --v8-check                            # not a gate: V8 within 1 ulp, exact fraction printed
+```
+
+- `--wasm` exits 1 on any mismatch; `--v8-check` exits 1 only if V8 is more than 1 ulp from a golden. On Apple silicon about 99.9% of cases are exact (the rest are the fused multiply-adds clang puts into V8 there); `pow` is compared against V8 with `--no-use-std-math-pow` set from inside the script.
+
 ## Traps
 
 - **A golden changes in a diff you did not expect** → the JS reference changed, or the corpus did. Read the diff before committing; the Rust test failing afterward is the signal, not the fix. (confirmed 2026-12-04)
 - **`input` fields are JavaScript literals evaluated with `new Function`** → keep them to JSON plus `NaN`, `Infinity` and `-Infinity`, which both readers accept; the script is trusted input, never point it at outside text. (confirmed 2026-12-04)
+- **`math-goldens.mjs --v8-check` shows 99.x% exact, not 100** → expected: V8 on arm64 fuses multiply-adds, the goldens do not; only a result more than 1 ulp away is a failure. (confirmed 2026-12-04)
+- **`2 ** -0.5` in a stock V8 differs from bench-math's `pow`** → V8's default pow is the platform's `std::pow`; the goldens are V8's fdlibm pow (`--no-use-std-math-pow`). (confirmed 2026-12-04)
