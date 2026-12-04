@@ -7,8 +7,7 @@
 import { MANIFEST_PATH, textOf, checkManifest, hashText, writeBundle } from "../package/index.js";
 import { bytesOf, withoutBom } from "../package/content.js";
 import { isDotPath, isPackagePath } from "../package/paths.js";
-import { uiModulePath } from "../package/elements.js";
-import { loadOnePackage } from "./load.js";
+import { loadOnePackage, elementModules } from "./load.js";
 
 /** @import { Loaded, LoadEnv, HostPackage } from "./load.js" */
 /** @import { PackageFile, PackageFiles, FileRead } from "./types.js" */
@@ -128,24 +127,6 @@ function rehashed(text, path, hash) {
   return `${text.startsWith("\ufeff") ? "\ufeff" : ""}${JSON.stringify(m, null, 2)}\n`;
 }
 
-/** The package paths of a UI's custom elements' modules. @param {HostPackage} pkg @returns {string[]} */
-function elementModules(pkg) {
-  const entry = manifestOf(pkg.files)?.entry?.ui;
-  if (typeof entry !== "string") return [];
-  /** @type {Set<string>} */
-  const found = new Set();
-  /** @param {unknown} v */
-  const walk = (v) => {
-    if (typeof v !== "object" || v === null) return;
-    const o = /** @type {Record<string, unknown>} */ (v);
-    if (typeof o.element === "string" && typeof o.module === "string") { const path = uiModulePath(entry, o.module); if (path !== null) found.add(path); }
-    Object.values(o).forEach(walk);
-  };
-  walk(pkg.loaded.ui?.views);
-  walk(pkg.loaded.ui?.tiles);
-  return [...found];
-}
-
 /**
  * What an edit changed that this page may not take up: a custom element's module that is a module no earlier version
  * had. A page defines an element once.
@@ -154,7 +135,7 @@ function elementModules(pkg) {
 function redefined(before, after) {
   if (!before) return [];
   const had = new Set(before.modules.values());
-  return elementModules(after).filter((path) => !had.has(/** @type {string} */ (after.urls.get(path)))).map((path) => ({
+  return elementModules(after.files, after.loaded.ui).filter((path) => !had.has(/** @type {string} */ (after.urls.get(path)))).map((path) => ({
     code: "H015", severity: "warning",
     message: `package ${after.label}: ${path}, a custom element's module, changed, and a page defines an element once, so its view keeps the first definition or shows its part's text, however the file now reads`,
     fix: "download the package and open it in a page loaded afresh",

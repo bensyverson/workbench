@@ -20,6 +20,11 @@ export const env = {
   importUrl: (url) => import(url),
   renderCheck: renderDiagnostics,
 };
+/** `env` with a new URL for every module made, as a blob URL is: in Node, data: URLs of equal text name one module. */
+export function blobEnv() {
+  let made = 0;
+  return { ...env, makeUrl: (text) => env.makeUrl(`${text}\n//${++made}`) };
+}
 /** The repository's root, with a trailing slash. */
 export const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 

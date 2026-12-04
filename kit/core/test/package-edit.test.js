@@ -14,7 +14,7 @@ import { frames } from "../../page/fixtures/bench.js";
 import { hashText, textOf, bytesOf, readBundle, loadPackage, MANIFEST_PATH } from "../../package/index.js";
 import { replayBuild } from "../load.js";
 import { replay } from "../../run/index.js";
-import { env, lensPackage, surveyPackages, surveyGlue, SURVEY, ROOT } from "../../page/host/test/examples-fixture.js";
+import { env, blobEnv, lensPackage, surveyPackages, surveyGlue, SURVEY, ROOT } from "../../page/host/test/examples-fixture.js";
 import { readPackageDir } from "../../../scripts/pkg/dir.js";
 
 const GALLERY = `${ROOT}examples/gallery`;
@@ -357,8 +357,63 @@ test("a package is downloaded as the bundle an upload reads, with the versions i
   assert.equal(d.core.packageBundle("nowhere"), null);
 });
 
+/** The lens bench with a runtime that parses its glass catalog once and keeps it for as long as its module lives. */
+async function memoBench(env) {
+  const g = gallery("lens-bench", "lensbench");
+  const files = g.packages.lensbench;
+  const runtime = `${swap(textOf(files["lensbench.runtime.js"]), "const catalog = parseCatalog(ctx.files.glasses);", "const catalog = (parsed ??= parseCatalog(ctx.files.glasses));")}\nlet parsed;\n`;
+  const m = JSON.parse(textOf(files[MANIFEST_PATH]));
+  m.files["lensbench.runtime.js"] = await hashText(runtime);
+  g.packages.lensbench = { ...files, "lensbench.runtime.js": runtime, [MANIFEST_PATH]: JSON.stringify(m, null, 2) };
+  return desk(g, { env });
+}
+const sonnar = (d) => JSON.parse(JSON.stringify(d.core.run.page.run.state("sonnar")));
+
+test("a data file edit leaves no module state of the old file: the new run is a fresh load's, and Undo goes back to the earlier version's modules", async () => {
+  const env = blobEnv();
+  const d = await memoBench(env);
+  const first = sonnar(d), firstUrls = d.core.loaded.packages[0].urls;
+  assert.equal((await d.core.applyFile("lensbench", "glasses.csv", denser(d))).ok, true);
+  const edited = sonnar(d), editedUrls = d.core.loaded.packages[0].urls;
+  const fresh = await desk({ packages: { lensbench: given(d, "lensbench") }, glue: gallery("lens-bench", "lensbench").glue }, { env });
+  assert.deepEqual(edited, sonnar(fresh));
+  assert.notEqual(edited.efl, first.efl);
+  assert.equal((await d.core.undo()).ok, true);
+  assert.equal(d.core.loaded.packages[0].urls, firstUrls);
+  assert.deepEqual(sonnar(d), first);
+  assert.equal((await d.core.redo()).ok, true);
+  assert.equal(d.core.loaded.packages[0].urls, editedUrls);
+  assert.deepEqual(sonnar(d), edited);
+});
+
+const views = () => ({ packages: { dots: readPackageDir(`${ROOT}examples/views/dots`), badge: readPackageDir(`${ROOT}examples/views/badge`) }, glue: { path: "workbench.js", text: readFileSync(`${ROOT}examples/views/workbench.js`, "utf8") } });
+
+test("custom elements: what an element's module imports keeps its URL with it, and every other module gets a new one", async () => {
+  const g = views();
+  const { dots } = g.packages;
+  const field = `import { INK } from "./dots-ink.js";\n${textOf(dots["dots-field.js"])}\nexport const ink = INK;\n`;
+  const ink = 'export const INK = "#000";\n';
+  const m = JSON.parse(textOf(dots[MANIFEST_PATH]));
+  m.files["dots-field.js"] = await hashText(field);
+  m.files["dots-ink.js"] = await hashText(ink);
+  m.lib = [...(m.lib ?? []), "dots-ink.js"];
+  g.packages.dots = { ...dots, "dots-field.js": field, "dots-ink.js": ink, [MANIFEST_PATH]: JSON.stringify(m, null, 2) };
+  const d = await desk(g, { env: blobEnv() });
+  assert.equal(d.core.status, "running", d.core.diagnostics().map((x) => x.text).join("\n"));
+  const urls = () => d.core.loaded.packages.find((x) => x.name === "dots").urls;
+  const was = urls();
+  assert.equal((await d.core.applyFile("dots", "dots.runtime.js", `${textAt(d, "dots", "dots.runtime.js")}\n// edited\n`)).ok, true, JSON.stringify(d.listed("editor")));
+  for (const path of ["dots-field.js", "dots-table.js", "dots-ink.js"]) assert.equal(urls().get(path), was.get(path), path);
+  for (const path of ["dots.dialect.js", "dots.grammar.js", "dots.runtime.js", "dots.ui.js"]) assert.notEqual(urls().get(path), was.get(path), path);
+  assert.deepEqual(d.listed("editor").filter((x) => x.code === "H015"), []);
+  assert.equal((await d.core.applyFile("dots", "dots-ink.js", 'export const INK = "#111";\n')).ok, true);
+  assert.notEqual(urls().get("dots-field.js"), was.get("dots-field.js"));
+  assert.equal(urls().get("dots-table.js"), was.get("dots-table.js"));
+  assert.equal(d.listed("editor").filter((x) => x.code === "H015").length, 1);
+});
+
 test("custom elements: a module the edit does not reach keeps its URL, and an edit of an element's module says the page keeps the first", async () => {
-  const d = await desk({ packages: { dots: readPackageDir(`${ROOT}examples/views/dots`), badge: readPackageDir(`${ROOT}examples/views/badge`) }, glue: { path: "workbench.js", text: readFileSync(`${ROOT}examples/views/workbench.js`, "utf8") } });
+  const d = await desk(views(), { env: blobEnv() });
   const url = (p) => d.core.loaded.packages.find((x) => x.name === "dots").urls.get(p);
   const first = url("dots-field.js");
   const runtime = `${textAt(d, "dots", "dots.runtime.js")}\n// edited\n`;
