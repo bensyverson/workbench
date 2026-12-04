@@ -16,6 +16,7 @@ import { handleRoles } from "./handles.js";
  * @property {Local["kind"]} kind
  * @property {true} [dead]  In its temporal dead zone: declared, but its initializer is still running.
  * @property {{ code: LowerCode, message: string, tip: string }} [pending]  Reported at the first use: a type lowering could not infer.
+ * @property {number} [site]  A `let`'s: where its name is declared, by offset.
  */
 
 /** Effects a query callback may have: reads only. */
@@ -25,7 +26,7 @@ const PURE = new Set(["read", "input"]);
 const CONSTANT_KINDS = new Set(["num", "str", "bool", "null", "undef", "global"]);
 
 /** Expression fields that hold child expressions. */
-const CHILD_KEYS = ["args", "test", "then", "else", "recv", "of", "value", "init", "list", "index", "items"];
+const CHILD_KEYS = ["args", "test", "then", "else", "recv", "of", "value", "init", "list", "index", "items", "parts"];
 
 export class Lowerer {
   /**
@@ -47,6 +48,10 @@ export class Lowerer {
     this.cpu = decl.tier === "cpu" || (slot.kind === "helper" && (sigs.cpu ?? []).includes(`${slot.on}.${slot.key}`));
     /** The CPU-only features it uses, the first of each kind (needs.js). @type {import("./environment.js").NeedSite[]} */
     this.needs = [];
+    /** The record type a `let` takes from its declaration on, since a later assignment widens it, by the name's offset: what an earlier lowering of this lambda learned (index.js). @type {ReadonlyMap<number, Type>} */
+    this.widened = new Map();
+    /** What this lowering learned of the same, beyond `widened`. @type {Map<number, Type>} */
+    this.wider = new Map();
     /** Empty list expressions whose item type is not known yet (needs.js). @type {Set<Expr>} */
     this.pendingLists = new Set();
     /** The item type each empty list literal of this lambda was given, by the literal's start offset (needs.js: it reaches the next pass). @type {Map<number, Type>} */
@@ -121,7 +126,7 @@ export class Lowerer {
    * @param {string} source
    * @param {Type} t
    * @param {Local["kind"]} kind
-   * @param {{ callback?: boolean, pending?: Binding["pending"] }} [opts]
+   * @param {{ callback?: boolean, pending?: Binding["pending"], site?: number }} [opts]
    */
   declare(source, t, kind, opts = {}) {
     let name = source;
@@ -132,7 +137,7 @@ export class Lowerer {
       name = `${source}_${n}`;
     }
     this.locals.push({ name, t, kind, ...(name !== source ? { source } : {}) });
-    this.scopes[this.scopes.length - 1].set(source, { name, t, kind, ...(opts.pending ? { pending: opts.pending } : {}) });
+    this.scopes[this.scopes.length - 1].set(source, { name, t, kind, ...(opts.pending ? { pending: opts.pending } : {}), ...(opts.site === undefined ? {} : { site: opts.site }) });
     return name;
   }
 
@@ -343,7 +348,7 @@ function childEffects(node, fx) {
   /** @type {Effect[]} */
   const out = [];
   const o = /** @type {Record<string, unknown>} */ (node);
-  if (o.k === "load" || o.k === "store") out.push(...(fx.get(/** @type {{ place: { recv: object } }} */ (o).place.recv) ?? []));
+  if (o.k === "load" || o.k === "store" || o.k === "bump") out.push(...(fx.get(/** @type {{ place: { recv: object } }} */ (o).place.recv) ?? []));
   if (o.k === "struct") for (const v of Object.values(/** @type {Record<string, object>} */ (o.fields))) out.push(...(fx.get(v) ?? []));
   for (const key of CHILD_KEYS) {
     const v = o[key];

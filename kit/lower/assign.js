@@ -3,10 +3,11 @@
 // Evaluation order is JavaScript's: the receiver once, then (for a compound
 // assignment or update) the target's old value, then the right-hand side.
 
-import { assignable, showType, vectorOf } from "../ir/types.js";
+import { assignable, showType, vectorOf, eitherOmits, optional, sameType } from "../ir/types.js";
 import { components, componentOf, componentNames, isUntyped, own } from "./numeric.js";
 import { expr, check, mismatch, bad, seq, binary, resolveMember, placeOf, identifier, spanOf } from "./expr.js";
 import { setItem } from "./cpu.js";
+import { emptyTarget } from "./nullcheck.js";
 
 /** @import * as AST from "../parse/ast.js" */
 /** @import { Expr, Effect, Place, Span, Type } from "../ir/ir.js" */
@@ -74,6 +75,32 @@ function writableLocal(L, target) {
 }
 
 /**
+ * A `let` assigned a record that differs from its own only in which keys may be left out: the type it must have from
+ * its declaration on is noted, and the lambda is lowered again with it (index.js), so every read agrees.
+ * @param {Lowerer} L @param {Binding} b @param {Type} got
+ */
+function widenLet(L, b, got) {
+  if (b.site === undefined) return;
+  const held = (/** @type {Type} */ t) => (typeof t === "object" && "opt" in t ? t.opt : t);
+  const maybe = held(b.t) !== b.t;
+  const either = eitherOmits(held(L.wider.get(b.site) ?? b.t), maybe ? held(got) : got);
+  if (!either) return;
+  const t = maybe ? optional(either) : either;
+  if (!sameType(t, b.t)) L.wider.set(b.site, t);
+}
+
+/**
+ * The value a compound assignment stores: `old <binop> r`, refused where the target's old value may be empty.
+ * @param {Lowerer} L @param {AST.AssignmentExpression} node @param {string} binop @param {Expr} old @param {Expr} r
+ * @returns {Expr}
+ */
+function combine(L, node, binop, old, r) {
+  if (!(typeof old.t === "object" && "opt" in old.t)) return binary(L, binop, old, r, node);
+  emptyTarget(L, node, node.left, node.operator, old.t, node.right);
+  return bad(node);
+}
+
+/**
  * `target = value` and compound assignments. As a value, it yields the right-hand side unwrapped.
  * @param {Lowerer} L
  * @param {AST.AssignmentExpression} node
@@ -91,10 +118,12 @@ export function assign(L, node, wantValue) {
     if (!b) return bad(node);
     const cur = () => L.ex({ k: "local", name: b.name, t: b.t, span: spanOf(target) });
     let v;
-    if (op === "=") v = check(L, node.right, b.t, `'${target.name}'`);
-    else {
+    if (op === "=") {
+      v = check(L, node.right, b.t, `'${target.name}'`);
+      if (!assignable(v.t, b.t)) widenLet(L, b, v.t);
+    } else {
       const [old, r] = seq(L, [cur, () => expr(L, node.right)]);
-      v = binary(L, binop, old, r, node);
+      v = combine(L, node, binop, old, r);
       if (!assignable(v.t, b.t)) mismatch(L, node, v.t, b.t, `'${target.name}'`);
     }
     L.emit({ k: "set", name: b.name, value: v, span });
@@ -122,7 +151,7 @@ export function assign(L, node, wantValue) {
     v = value;
   } else {
     const [old, r] = seq(L, [p.load, () => expr(L, node.right)]);
-    v = binary(L, binop, old, r, node);
+    v = combine(L, node, binop, old, r);
     if (!assignable(v.t, p.place.t)) mismatch(L, node, v.t, p.place.t, what);
   }
   // An untyped literal is spilled too: the value of an assignment has its place's type, not a literal's.
@@ -212,6 +241,7 @@ export function update(L, node, wantValue) {
   let nt = /** @type {"f32" | "f64"} */ ("f64");
   const one = () => L.ex({ k: "num", v: 1, t: nt, span });
   const numeric = (/** @type {import("../ir/ir.js").Type} */ t) => {
+    if (typeof t === "object" && "opt" in t && (t.opt === "f64" || t.opt === "f32")) { nt = t.opt; emptyTarget(L, node, target, node.operator, t, null); return; }
     if (t === "f32") { nt = "f32"; return; }
     if (typeof t === "object" && "vec" in t) { L.error("L003", target, `'${node.operator}' counts a number, not ${showType(t)}.`, `Change a component instead: ${L.src.slice(target.range[0], target.range[1])}.x${node.operator}.`); return; }
     if (!assignable(t, "f64")) mismatch(L, target, t, "f64", `'${node.operator}'`);

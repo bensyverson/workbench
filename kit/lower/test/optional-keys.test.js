@@ -92,7 +92,7 @@ test("a member read of an optional key is not a value: it is refused, with the f
   refused("one", "(s) => s.t + 1", "L003", /s\.t \?\? <default>.*const found = s\.t/);
   refused("one", "(s) => -s.t", "L003", /s\.t \?\? <default>/);
   refused("flag", "(s) => s.lit", "L003", /s\.lit \?\? <default>/);
-  refused("flag", "(s) => { if (s.lit) return true; return false; }", "L003", /s\.lit == null/);
+  refused("flag", "(s) => { if (s.lit) return true; return false; }", "L003", /\(s\.lit \?\? false\)/);
   runs("one", "(s) => s.radius", [[[BARE], 5]]);
 });
 

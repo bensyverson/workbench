@@ -54,7 +54,7 @@ function lowerTogether(entries, units, num = "f64") {
  * @param {Map<string, Unit>} byName
  * @returns {Found[]}
  */
-function unverified(r, calls, byName) {
+export function unverified(r, calls, byName) {
   const kernels = [
     ...r.results.map((x, i) => ({ kernel: x.kernel, name: calls[i], atEntry: true })),
     ...r.helpers.flatMap((h) => (h.kind === "fn" ? [{ kernel: h.result.kernel, name: h.name, atEntry: false }] : [])),

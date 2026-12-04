@@ -4,7 +4,7 @@
 // It reads the Kernel alone: no environment, no dialect. Rules are tables keyed by
 // node kind (`EXPR`, `STMT`) and operator (`OPS`), so new kinds add entries.
 
-import { assignable, widensEnums, join, sameType, strictJoin, itemAt, optional, showType, holdsLength, holdsGrowable, growable } from "./types.js";
+import { assignable, widensEnums, widensLet, join, sameType, strictJoin, itemAt, optional, showType, holdsLength, holdsGrowable, growable } from "./types.js";
 import { formatJSON, jsonDifference } from "./json.js";
 import { shapeProblems } from "./verify-shape.js";
 import { typeProblem, OPS, EFFECT_VERBS, ownerOf, storeFits, unbounded, countsTo, isSampler, RUN_TIME } from "./verify-rules.js";
@@ -509,8 +509,8 @@ const STMT = /** @type {{ [K in Stmt["k"]]: (x: { c: Checker, s: Extract<Stmt, {
   let: ({ c, s, path, ex }) => {
     if (s.value) ex(s.value, "value");
     c.type(s.t, `${path}.t`, s.span);
-    // A let has its value's type, except that a `let` local may later hold any string, so its type is a widening of its value's (a string literal's enum is str, or a record field's literal a wider enum or str).
-    const widens = c.declared.get(s.name)?.kind === "let" && s.value !== null && widensEnums(s.value.t, s.t);
+    // A let has its value's type, except that a `let` local may later hold any string, or a record that leaves out more keys, so its type is a widening of its value's (a string literal's enum is str, or a record field's literal a wider enum or str).
+    const widens = c.declared.get(s.name)?.kind === "let" && s.value !== null && widensLet(s.value.t, s.t);
     if (s.value && !sameType(s.value.t, s.t) && !widens) c.report("V002", `'${s.name}' is ${showSafe(s.t)}, but its value is ${showSafe(s.value.t)}.`, path, s.span);
     c.bind(s.name, s.t, path, s.span);
   },

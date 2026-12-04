@@ -177,6 +177,45 @@ export function widensEnums(from, to) {
 }
 
 /**
+ * Whether `to` is a type a `let` may have over a value of type `from`: its value's, with enums widened (`widensEnums`),
+ * or with more of its records' keys possibly left out, as a `let` later assigned such a record has.
+ * @param {Type} from @param {Type} to
+ */
+export function widensLet(from, to) {
+  return widensEnums(from, to) || (assignable(from, to) && sameType(everyKey(eraseEnums(from)), everyKey(eraseEnums(to))));
+}
+
+/** `t` with every record, at any depth, read as having all its keys. @param {Type} t @returns {Type} */
+function everyKey(t) {
+  if (typeof t !== "object") return t;
+  // Only a struct type's `optional` is a list; a record with a key of that name holds a type there.
+  return /** @type {Type} */ (JSON.parse(JSON.stringify(t, (_, v) => (v && typeof v === "object" && "struct" in v && Array.isArray(v.optional) ? { ...v, optional: undefined } : v))));
+}
+
+/**
+ * The record that stands for either of two with the same keys and key types (records among them compared the same way)
+ * that differ in which keys may be left out: it may leave out whatever either may. Null for any other pair.
+ * @param {Type} a @param {Type} b
+ * @returns {Type | null}
+ */
+export function eitherOmits(a, b) {
+  if (!(typeof a === "object" && typeof b === "object" && "struct" in a && "struct" in b)) return null;
+  const keys = Object.keys(a.struct);
+  if (keys.length !== Object.keys(b.struct).length) return null;
+  /** @type {Record<string, Type>} */
+  const struct = {};
+  for (const k of keys) {
+    if (!Object.hasOwn(b.struct, k)) return null;
+    const t = sameType(a.struct[k], b.struct[k]) ? a.struct[k] : eitherOmits(a.struct[k], b.struct[k]);
+    if (t === null) return null;
+    struct[k] = t;
+  }
+  const optional = keys.filter((k) => a.optional?.includes(k) || b.optional?.includes(k));
+  // Fields that are all `a`'s stay in `a`'s own object, which `absorb` widens in place.
+  return { struct: keys.every((k) => struct[k] === a.struct[k]) ? a.struct : struct, ...(optional.length ? { optional } : {}) };
+}
+
+/**
  * Whether a value of type `from` may be used where `to` is expected.
  * `unknown` on either side is accepted: it marks an error already reported.
  * @param {Type} from
@@ -230,6 +269,8 @@ export function join(a, b) {
   if (typeof a === "object" && typeof b === "object" && "enum" in a && "enum" in b) return { enum: [...new Set([...a.enum, ...b.enum])] };
   if (assignable(a, b)) return b;
   if (assignable(b, a)) return a;
+  const either = eitherOmits(a, b);
+  if (either) return either;
   const members = [a, b].flatMap((t) => (typeof t === "object" && "union" in t ? t.union : [t]));
   return { union: members.filter((t, i) => members.findIndex((u) => sameType(t, u)) === i) };
 }

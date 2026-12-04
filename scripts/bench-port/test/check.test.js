@@ -36,12 +36,12 @@ const check = (dir, only) => checkLeg("lens", dir, { only, scale: SCALE });
 /** @param {Awaited<ReturnType<typeof check>>} r @param {string} name */
 const entry = (r, name) => /** @type {any} */ (r.entries.find((e) => e.name === name));
 
-test("the reference passes each entry it writes, in its tier, and together, but the trace the verifier refuses", async () => {
+test("the reference passes each entry it writes, in its tier, and together, but the trace the kit refuses", async () => {
   const r = await check(REF, REFERENCED);
   assert.deepEqual(r.problems, []);
-  // the trace's result lowers to Kernels whose list type never settled (a kit fault; it ran and matched all the same)
-  assert.deepEqual(r.entries.map((e) => [e.name, e.declared.status, e.declared.tier]), [["indices", "pass", "bench"], ["sag", "pass", "bench"], ["firstOrder", "pass", "bench"], ["traceRay", "invalid", "cpu"], ["atPlane", "pass", "bench"]]);
-  assert.ok(entry(r, "traceRay").declared.found.every((/** @type {any} */ f) => f.code === "V003"));
+  // the trace returns a union of records holding a built list, and a list's maximum does not cross a union
+  assert.deepEqual(r.entries.map((e) => [e.name, e.declared.status, e.declared.tier]), [["indices", "pass", "bench"], ["sag", "pass", "bench"], ["firstOrder", "pass", "bench"], ["traceRay", "refused", null], ["atPlane", "pass", "bench"]]);
+  assert.ok(entry(r, "traceRay").declared.found.some((/** @type {any} */ f) => f.code === "L003"));
   assert.deepEqual(r.together, []);
   // a Bench entry says what GLSL would refuse of it: f64 as written, and what is left in f32
   assert.ok(entry(r, "indices").declared.gpu.written.some((/** @type {any} */ x) => x.code === "R001"));

@@ -35,8 +35,9 @@ export function bindPattern(L, pattern, value, kind) {
   const span = spanOf(pattern);
   if (pattern.type === "Identifier") {
     // A let may later hold any string, so its type is not the literal it starts with.
-    const t = kind === "let" && typeof value.t === "object" && "enum" in value.t ? "str" : value.t;
-    const name = L.declare(pattern.name, t, kind);
+    const site = pattern.range[0];
+    const t = kind === "let" ? L.widened.get(site) ?? (typeof value.t === "object" && "enum" in value.t ? "str" : value.t) : value.t;
+    const name = L.declare(pattern.name, t, kind, kind === "let" ? { site } : {});
     L.emit({ k: "let", name, t, value, span });
     return;
   }

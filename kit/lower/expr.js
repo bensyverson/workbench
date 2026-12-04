@@ -2,7 +2,7 @@
 // cannot stay inside one (a store, a query's loop, a lazy branch holding either)
 // spills into statements ahead of it, in evaluation order.
 
-import { assignable, holdsGrowable, holdsLength, itemAt, join, namedScalar, optional, showType, strictJoin, vectorOf, growable, absorb, isOpenEnum } from "../ir/types.js";
+import { assignable, holdsGrowable, holdsLength, itemAt, join, namedScalar, optional, showType, strictJoin, vectorOf, growable, absorb, isOpenEnum, holdsUnknown } from "../ir/types.js";
 import { addNeed, benchNote, pendingRead } from "./needs.js";
 import { didYouMean, HELPER_OWNER, FROM_CODES } from "./codes.js";
 import { call, reachable } from "./call.js";
@@ -113,7 +113,9 @@ export function check(L, node, expected, what, fix = null) {
  * @returns {Expr}
  */
 function capacity(L, e, expected) {
-  if (!L.cpu || typeof expected !== "object") return e;
+  // A type with `unknown` in it is one inference has not settled (a parameter's from an earlier pass): the value keeps its
+  // own type, since retyping it as that would hand the `unknown` back to the next pass forever.
+  if (!L.cpu || typeof expected !== "object" || holdsUnknown(expected)) return e;
   if ("struct" in expected && typeof e.t === "object" && "struct" in e.t && e.k !== "struct" && holdsGrowable(e.t)) return capFields(L, e, e.t, expected);
   if (!(typeof e.t === "object" && "list" in e.t && e.t.grow) || !("list" in expected) || expected.grow || expected.len !== undefined) return e;
   if (!assignable({ list: e.t.list, max: expected.max }, expected)) return e;
@@ -199,6 +201,12 @@ export function expr(L, node, expected) {
       const named = namedScalar(arg.t);
       if (named) return refuseScalar(L, `'${node.operator}'`, named, node);
       if (op !== "bnot" && wide(arg.t)) return L.ex({ k: "op", op, args: [arg], t: arg.t, span });
+      // A possibly-empty operand whose value would fit: refused as needing that value, so the tip is its default.
+      const held = typeof arg.t === "object" && "opt" in arg.t ? arg.t.opt : null;
+      if (held !== null && op !== "bnot" && wide(held)) {
+        mismatch(L, node.argument, arg.t, held, `'${node.operator}'`);
+        return L.ex({ k: "op", op, args: [arg], t: held, span });
+      }
       if (!assignable(arg.t, "f64")) mismatch(L, node.argument, arg.t, "f64", `'${node.operator}'`);
       return L.ex({ k: "op", op, args: [arg], t: "f64", span });
     }
@@ -627,6 +635,8 @@ export function test(L, node) {
 function conditionTip(t, text) {
   // A compound expression is wrapped, so the suggested comparison binds to all of it.
   const x = /^[\w$]+(\.[\w$]+)*$/.test(text) ? text : `(${text})`;
+  // An optional bool holds a false of its own, which a null check would read as present; nor does a check narrow a member.
+  if (typeof t === "object" && "opt" in t && t.opt === "bool") return `It may be empty: say what an absent value counts as, (${x} ?? false), which leaves a present true or false as it is.`;
   if (typeof t === "object" && "opt" in t) return `Test for absence explicitly: ${x} == null (absent) or ${x} != null (present); it also narrows a const.`;
   if (typeof t === "object" && "vec" in t) return `Test a component: ${x}.x !== 0.`;
   if (typeof t === "object" && "list" in t) return `Test its length: ${x}.length !== 0 (not empty).`;
@@ -690,7 +700,8 @@ function logical(L, node, mode) {
     refusedChains.add(node);
     if (covered) return bad(node); // one diagnostic per chain: `a && b && c` is two nodes, one mistake
     const r = /** @type {{ node: AST.Expression, e: Expr }} */ (refused);
-    L.error("L003", r.node, `'${node.operator}' in a value needs bools on both sides, not ${describe(r.e.t)}.`, "Use a ternary, or compare explicitly (x !== 0).");
+    const maybeBool = typeof r.e.t === "object" && "opt" in r.e.t && r.e.t.opt === "bool";
+    L.error("L003", r.node, `'${node.operator}' in a value needs bools on both sides, not ${describe(r.e.t)}.`, maybeBool ? conditionTip(r.e.t, L.src.slice(r.node.range[0], r.node.range[1])) : "Use a ternary, or compare explicitly (x !== 0).");
     return bad(node);
   }
   const op = node.operator === "&&" ? "and" : "or";
@@ -819,7 +830,8 @@ function array(L, node, expected) {
     addNeed(L, "heap", node, "makes a list at run time");
     // An earlier pass learned its item type from a push this one reads before (a loop, a helper) (needs.js firstPush).
     const known = L.sigs.lists?.[`${L.slot.id}@${node.range[0]}`] ?? null;
-    const want = typeof expected === "object" && "list" in expected ? expected.list : known;
+    // An item type holding `unknown` (a parameter nothing has typed) is no hint: the list waits for its push, or is refused.
+    const want = typeof expected === "object" && "list" in expected && !holdsUnknown(expected.list) ? expected.list : known;
     if (known && want === known) L.listTypes.set(node.range[0], known);
     const made = L.ex({ k: "list", t: growable(want ?? "unknown"), span: spanOf(node) });
     if (!want) L.pendingLists.add(made);

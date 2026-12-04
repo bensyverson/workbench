@@ -106,8 +106,9 @@ function declaration(L, node) {
     const copies = d.init.type === "Identifier" && L.presumed.has(L.lookup(d.init.name)?.name ?? "");
     if (d.id.type === "Identifier") {
       // A let may later hold any string, so its type is not the literal it starts with, nor are its record fields'.
-      const t = kind === "let" ? (typeof v.t === "object" && "enum" in v.t ? "str" : widenLiterals(v.t)) : v.t;
-      const name = L.declare(d.id.name, t, kind);
+      const site = d.id.range[0];
+      const t = kind === "let" ? L.widened.get(site) ?? (typeof v.t === "object" && "enum" in v.t ? "str" : widenLiterals(v.t)) : v.t;
+      const name = L.declare(d.id.name, t, kind, kind === "let" ? { site } : {});
       const made = L.emit({ k: "let", name, t, value: v, span: spanOf(d) });
       if (L.pendingLists.has(v)) pendingList(L, d.id.name, made, v);
       // A const bound to a loop-index read, or to a const so bound, is possibly empty by type, as before, but is known

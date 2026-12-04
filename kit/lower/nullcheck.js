@@ -12,7 +12,7 @@
 //   Dialect to give null; that premise was wrong, since the empty values above come from the core, not the Dialect.)
 // - `x !== undefined` is refused: the kit's empty value is null, for which it is true.
 
-import { assignable } from "../ir/types.js";
+import { assignable, showType } from "../ir/types.js";
 import { binary, describe, exprMaybeEmpty, spanOf } from "./expr.js";
 
 /** @import * as AST from "../parse/ast.js" */
@@ -148,6 +148,22 @@ export function emptyOperandTip(L, node) {
   const { name, check } = checked(L, text);
   // parenthesized, since the tip stands where an operand did: pasted bare, `a ?? <default> + 1` adds to the default
   return `${text} may be empty: give a default, (${to} ?? <default>), or check it first, ${check} { … use ${name} … }, which matches null and undefined both.`;
+}
+
+/**
+ * L003 where `++`, `--` or a compound assignment changes a possibly-empty target. A default cannot be written on the
+ * target itself, so the tip writes the update out as a plain assignment.
+ * @param {Lowerer} L @param {AST.Node} node @param {AST.Node} target @param {string} op  as written: `++`, `+=`
+ * @param {Type} t  the target's possibly-empty type @param {AST.Node | null} right  what is combined, null for a step of one
+ */
+export function emptyTarget(L, node, target, op, t, right) {
+  const x = textOf(L, target);
+  const by = right ? textOf(L, right) : "1";
+  const rhs = /^[\w$.]+$/.test(by) ? by : `(${by})`;
+  const inner = typeof t === "object" && "opt" in t ? t.opt : t;
+  const needs = right ? "a value" : showType(inner);
+  L.error("L003", right ? node : target, `This is ${showType(t)}, but '${op}' needs ${needs}.`,
+    `${x} may be empty, and its default cannot be written on the target of '${op}'; write the update out as its own statement: ${x} = (${x} ?? <default>) ${op.slice(0, right ? -1 : 1)} ${rhs};`);
 }
 
 /**

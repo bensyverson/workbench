@@ -74,9 +74,11 @@ function paramName(g) {
  * @param {string} src
  * @param {SlotRef} slot
  * @param {Signatures} [sigs]  What the program inferred; `lowerProgram` supplies it.
+ * @param {ReadonlyMap<number, Type>} [widened]  This function's own, when it lowers the lambda again: the types its
+ *   `let`s take from their declarations on (`Lowerer.widened`).
  * @returns {LowerResult}
  */
-export function lowerLambda(environment, src, slot, sigs = noSignatures()) {
+export function lowerLambda(environment, src, slot, sigs = noSignatures(), widened = new Map()) {
   const failed = (/** @type {Diagnostic[]} */ diagnostics) => ({ ok: false, kernel: null, diagnostics, emits: [], calls: [], returns: /** @type {Type} */ ("unknown"), effects: [], params: [], arity: null, needs: [] });
   const parsed = parseLambda(src);
   if (!parsed.ok) return failed(parsed.diagnostics);
@@ -90,8 +92,12 @@ export function lowerLambda(environment, src, slot, sigs = noSignatures()) {
 
   const ast = parsed.ast;
   const L = new Lowerer(environment, src, slot, decl, sigs, ast);
+  L.widened = widened;
   const params = bindParams(L, ast, decl);
   const body = L.capture(() => lowerBody(L, ast, decl)).stmts;
+  // A `let` was assigned a record that leaves out other keys than its own: its type is wider from the declaration on,
+  // so lower the whole lambda again, from a fresh parse. Each round only adds optional keys, so this ends.
+  if (L.wider.size) return lowerLambda(environment, src, slot, sigs, new Map([...widened, ...L.wider]));
   const open = bareReturnInValueHelper(L, decl) || endsOpen(L, ast, decl, body);
   const returns = decl.returns === "infer" ? inferredReturn(L, body, open) : decl.returns;
   settlePendingLists(L, returns);

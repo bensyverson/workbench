@@ -79,7 +79,7 @@ Package library files and runtimes in Bench are not built ([the CPU tier draft](
 
 The grotesk rows are from `check.js grotesk scripts/bench-port/fixtures/grotesk-ref`.
 
-The sub-microsecond rows mostly time the loop that calls them. `traceRay` is refused by the verifier, so the checker does not time it; timed by hand (`timing.js`'s `timeEntry` on the lowered entry) it was 42 ns against 66 ns, 1.6 times. The interpreter takes 4.5 s for scene's frame and 6.5 s for the epiano render (one run of `kit/interp` on that input).
+The sub-microsecond rows mostly time the loop that calls them. `traceRay` is refused, so the checker does not time it; timed by hand while the kit still lowered it, unsoundly, it was 42 ns against 66 ns, 1.6 times. The interpreter takes 4.5 s for scene's frame and 6.5 s for the epiano render (one run of `kit/interp` on that input).
 
 ## What is here
 
@@ -123,7 +123,7 @@ From writing them (2026-12-03). Reproduce a pass with `node scripts/bench-port/c
 
 ### What the checker's own faults hid
 
-Fixed 2026-12-03 (leaf `7jbTk1`): the checker never ran the IR verifier, so Kernels holding `unknown` types passed. With it, `fixtures/lens-ref`'s `traceRay`, `legs/lens-haiku`'s `curvature` and `legs/lens-sonnet`'s proposed `spotReport` are VERIFIER REFUSES (V003) though their emitted code matched the original: a kit bug in lowering. `proposals.js` also ran in the checker's own process before the declared signatures were judged.
+Fixed 2026-12-03 (leaf `7jbTk1`): the checker never ran the IR verifier, so Kernels holding `unknown` types passed. With it, `fixtures/lens-ref`'s `traceRay`, `legs/lens-haiku`'s `curvature` and `legs/lens-sonnet`'s proposed `spotReport` were VERIFIER REFUSES (V003) though their emitted code matched the original: a kit bug in lowering, since fixed. With correct types `traceRay` is refused (L003): it returns a union of records holding a built list, and a list's maximum does not cross a union. `proposals.js` also ran in the checker's own process before the declared signatures were judged.
 
 From the grotesk reference (reproduce with `node scripts/bench-port/check.js grotesk scripts/bench-port/fixtures/grotesk-ref`):
 
@@ -131,7 +131,7 @@ From the grotesk reference (reproduce with `node scripts/bench-port/check.js gro
 - **Strings are exact.** `"" + <number>` writes what the original's template literal writes (`r1` rounding, `-0` as `0`): `pathData` and every glyph's `d` match character for character. `fromPathData` parses digits by hand from `utf16Codes()` (no `Number`, no regex); `String.fromCodePoint` is two units by arithmetic.
 - **A list's item type depends on the order its strings were first met**: `{ t: "x"|"y" }` and `{ t: "y"|"x" }` lists are two types (L003, L014). The reference makes every node's `type` through one ternary. This looks like a kit bug.
 - **Also met**: literals of different lengths at one helper are L014; a list a helper returns cannot be pushed by another (L020), so the caller writes the start node; the space's empty contour list is a list made and popped (a bare `[]` has no type); `pt[0] ?? 0` is required for a declared pair and refused for a literal one.
-- **A list spread of a call's result records no effect** (a kit bug): `[...<fn>(x)]` is V007 under the IR verifier, which `check.js` now runs too (VERIFIER REFUSES). The reference joins contour lists with a function.
+- **A list spread of a call's result recorded no effect** (a kit bug, fixed 2026-12-03): `[...<fn>(x)]` was V007 under the IR verifier. The reference, written before the fix, joins contour lists with a function.
 - **The passing entries do not lower together** (L014): `bounds` and `pathData` take a bounded list as entries and a growable one from `buildFace`.
 
 ## Traps

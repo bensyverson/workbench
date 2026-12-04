@@ -3,12 +3,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkLeg, TASK } from "../checker/leg.js";
 import { format, summary } from "../checker/format.js";
 import { random } from "../checker/random.js";
+import { readBench } from "../checker/source.js";
+import { lowerEntry, unverified } from "../checker/lower.js";
 
 const HERE = new URL("../", import.meta.url).pathname;
 
@@ -23,13 +25,16 @@ function leg(files) {
 /** check.js run as a leg runs it: without the test suite's own verifier switch. @param {string[]} args @param {Record<string, string>} [env] */
 const cli = (args, env = {}) => spawnSync(process.execPath, [join(HERE, "check.js"), ...args], { encoding: "utf8", env: { ...process.env, NODE_OPTIONS: "", BENCH_PORT_TIMING: "0", ...env } });
 
-test("an entry whose Kernel the IR verifier refuses is not a pass", () => {
-  const dir = mkdtempSync(join(tmpdir(), "bench-port-verify-"));
-  cpSync(join(HERE, "legs", "lens-haiku"), dir, { recursive: true });
-  const r = cli(["lens", dir, "curvature"], { BENCH_PORT_SCALE: "0.2" });
-  assert.equal(r.status, 1, r.stdout + r.stderr);
-  assert.match(r.stdout, /curvature \[further\] {2}VERIFIER REFUSES[\s\S]*V003[\s\S]*focusT/);
-  assert.match(r.stdout, /0 of 1 entries pass/);
+// The kit bugs that made such Kernels are fixed, so one is made here: a lowered Kernel with a type left unsettled.
+test("a Kernel the IR verifier refuses is reported at the leg's function", () => {
+  const units = readBench(join(HERE, "fixtures", "lens-ref")).units;
+  const lowered = lowerEntry("atPlane", /** @type {any} */ (TASK.lens.entries.atPlane), units, "bench");
+  assert.deepEqual(lowered.unverified, []);
+  const kernel = { .../** @type {any} */ (lowered.kernel), returns: "unknown" };
+  const found = unverified(/** @type {any} */ ({ results: [{ kernel }], helpers: [] }), ["atPlane"], new Map(units.map((u) => [u.name, u])));
+  assert.ok(found.length > 0);
+  assert.match(found[0].message, /^atPlane: /);
+  assert.match(found[0].where, /\.js:\d+/);
 });
 
 const WRONG_PLANE = "export const atPlane = (ray, zPlane) => { const t = (zPlane - ray.z) / ray.dz; return [ray.x + t * ray.dx, ray.y + t * ray.dy + 1]; };\n";

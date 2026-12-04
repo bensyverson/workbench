@@ -1,7 +1,7 @@
 // Lowering calls: dialect functions, keyed functions (`w.param("x")`), emits, the
 // program's own methods, and callable handles like the HUD's `at`.
 
-import { assignable, showType, unify, substitute } from "../ir/types.js";
+import { assignable, showType, unify, substitute, holdsUnknown, growable } from "../ir/types.js";
 import { didYouMean } from "./codes.js";
 import { callbackTip, query } from "./query.js";
 import { expr, check, mismatch, bad, seq, resolveOn, spanOf, computed } from "./expr.js";
@@ -205,9 +205,11 @@ function siteOf(L, a) {
  * @param {number} i
  * @param {import("./environment.js").MethodSig | undefined} sig
  * @param {string} what
+ * @param {Type | null} [pushed]  What the callee pushes onto this parameter: the item type of a `[]` written here, while
+ *   nothing else has typed the parameter.
  * @returns {Expr}
  */
-function argument(L, a, i, sig, what) {
+function argument(L, a, i, sig, what, pushed) {
   const conflict = sig?.conflicts?.find((c) => c.param === i && c.slot === L.slot.id && c.on === L.slot.on && c.range[0] === a.range[0] && c.range[1] === a.range[1]);
   if (conflict) {
     const e = expr(L, a);
@@ -215,7 +217,9 @@ function argument(L, a, i, sig, what) {
     return e;
   }
   // A callee nothing live calls has no typed parameters (callsites.js): its argument is settled, not checked.
-  return sig?.params[i] !== undefined ? check(L, a, sig.params[i], what) : settle(L, expr(L, a));
+  const p = sig?.params[i];
+  if (p === undefined) return settle(L, expr(L, a));
+  return check(L, a, pushed && a.type === "ArrayExpression" && a.elements.length === 0 && holdsUnknown(p) ? growable(pushed) : p, what);
 }
 
 /**
@@ -297,7 +301,7 @@ function helperCall(L, node, name, args) {
     // A helper that only hands its own list parameter on pushes what the callee pushes, for its callers.
     if (item && a.type === "Identifier" && !L.paramPushes.has(a.name) && L.locals.find((l) => l.name === a.name)?.kind === "param") L.paramPushes.set(a.name, item);
   });
-  const vals = seq(L, args.map((a, i) => () => argument(L, a, i, sig, `argument ${i + 1} of ${name}`)));
+  const vals = seq(L, args.map((a, i) => () => argument(L, a, i, sig, `argument ${i + 1} of ${name}`, sig?.pushes?.[i])));
   L.calls.push({ key, args: vals.map((v) => v.t), sites: args.map((a) => siteOf(L, a)), via: args.map((a) => viaOf(L, a)) });
   // A blocked helper's effects were judged at the helper; judging them again here would report its one mistake twice.
   const effects = /** @type {Effect[]} */ ([`call ${name}`, ...(sig?.partial ? [] : sig?.effects ?? [])]);

@@ -24,9 +24,9 @@ test("the grotesk reference meets every entry on every input, declared or propos
   assert.deepEqual([...new Set(r.together?.map((d) => d.code))], ["L014"]);
 });
 
-test("the lens reference passes the entries it writes on every input, but the trace the verifier refuses", async () => {
+test("the lens reference passes the entries it writes on every input, but the trace the kit refuses", async () => {
   const r = await checkLeg("lens", fixture("lens-ref"), { only: ["indices", "sag", "firstOrder", "traceRay", "atPlane"] });
-  assert.deepEqual(r.entries.map((e) => e.declared.status), ["pass", "pass", "pass", "invalid", "pass"]);
+  assert.deepEqual(r.entries.map((e) => e.declared.status), ["pass", "pass", "pass", "refused", "pass"]);
 });
 
 test("the synth reference passes every entry on every input, two of them only under a proposal", async () => {

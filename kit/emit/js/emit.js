@@ -3,7 +3,7 @@
 // Every emitted line records the source span it came from.
 
 import { LineTable } from "../../parse/lexer.js";
-import { isVec, isF32Vec, isWide, COMPONENTS, round, vectorOp, intrinsicCall, collidingNames, id } from "./wide.js";
+import { isVec, isRounded, isWide, COMPONENTS, round, vectorOp, intrinsicCall, collidingNames, id } from "./wide.js";
 import { BUDGET_PRELUDE, TEXT_PRELUDE, CMP_CODES } from "./budget.js";
 import { isStrOperand } from "../../ir/text.js";
 
@@ -64,7 +64,7 @@ export function emitKernel(k, options = {}) {
   const params = k.params.map((p) => id(cx, p.name));
   out(`function ${name}(${params.join(", ")}) {`, k.span);
   // A caller may pass a double where a parameter is an f32: round it on the way in, as the interpreter does.
-  for (const p of k.params) if (p.t === "f32" || isF32Vec(p.t)) out(`  ${id(cx, p.name)} = ${round(cx, p.t, id(cx, p.name))};`, k.span);
+  for (const p of k.params) if (isRounded(p.t)) out(`  ${id(cx, p.name)} = ${round(cx, p.t, id(cx, p.name))};`, k.span);
   if (cx.at) {
     out(`  $enter(${cx.at(k.span)});`, k.span);
     out("  try {", k.span);
@@ -141,8 +141,10 @@ function block(stmts, depth, out, cx) {
         break;
       }
       case "each":
-        out(`${pad}for (const ${id(cx, s.name)} of ${expr(s.list, cx)}) {`, s.span);
+        out(`${pad}for (${isRounded(s.t) ? "let" : "const"} ${id(cx, s.name)} of ${expr(s.list, cx)}) {`, s.span);
         if (cx.at) out(`${pad}  $step(${cx.at(s.span)});`, s.span);
+        // The item is read from a list the host may have given: round it here, so every read of the binding is rounded.
+        if (isRounded(s.t)) out(`${pad}  ${id(cx, s.name)} = ${round(cx, s.t, id(cx, s.name))};`, s.span);
         block(s.body, depth + 1, out, cx);
         out(`${pad}}`, s.span);
         break;
@@ -197,22 +199,22 @@ function member(e, cx) {
 const mayNeedRounding = (e) => {
   switch (e.k) {
     case "op": return e.op !== "f32";
-    case "global": case "load": case "call": case "helper": case "method": case "index": return true;
+    case "global": case "load": case "call": case "helper": case "method": case "index": case "pop": return true;
     case "field": return !isVec(e.of.t);
     default: return false;
   }
 };
 
 /**
- * Every compound expression is parenthesized, so precedence never needs reasoning about. An f32 (or
- * a vector of them) that an operation or a read may have left unrounded is rounded here.
+ * Every compound expression is parenthesized, so precedence never needs reasoning about. An f32 or
+ * a vector of them, possibly empty or not, that an operation or a read may have left unrounded is rounded here.
  * @param {Expr} e
  * @param {Cx} cx
  * @returns {string}
  */
 function expr(e, cx) {
   const s = raw(e, cx);
-  if (!mayNeedRounding(e) || !(e.t === "f32" || isF32Vec(e.t))) return s;
+  if (!mayNeedRounding(e) || !isRounded(e.t)) return s;
   return round(cx, e.t, wrapped(e, s) ? s.slice(1, -1) : s);
 }
 

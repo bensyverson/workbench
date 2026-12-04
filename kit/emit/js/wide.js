@@ -32,6 +32,8 @@ export const isVec = (t) => typeof t === "object" && "vec" in t;
 export const isF32 = (t) => t === "f32";
 /** A vector of f32s, which every operation must round componentwise. @param {Type} t */
 export const isF32Vec = (t) => typeof t === "object" && "vec" in t && t.of === "f32";
+/** Whether a value of `t` from outside the kernel may be a double to round: an f32, a vector of them, or either made possibly empty. @param {Type} t @returns {boolean} */
+export const isRounded = (t) => isF32(t) || isF32Vec(t) || (typeof t === "object" && "opt" in t && isRounded(t.opt));
 /** Whether a value of `t` needs more than JavaScript's operators: an f32 or any vector. @param {Type} t */
 export const isWide = (t) => isF32(t) || isVec(t);
 
@@ -46,6 +48,9 @@ export const COMPONENTS = "xyzw";
  */
 const RUNTIME = {
   $fv: "const $fv = (v) => v.map(Math.fround);",
+  // The possibly-empty forms: an empty value stays as it is, null or undefined, as the interpreter leaves it.
+  $fo: "const $fo = (v) => (v == null ? v : Math.fround(v));",
+  $fvo: "const $fvo = (v) => (v == null ? v : v.map(Math.fround));",
   $vadd: "const $vadd = (a, b) => a.map((x, i) => x + b[i]);",
   $vsub: "const $vsub = (a, b) => a.map((x, i) => x - b[i]);",
   $vmul: "const $vmul = (a, b) => (Array.isArray(a) ? (Array.isArray(b) ? a.map((x, i) => x * b[i]) : a.map((x) => x * b)) : b.map((y) => a * y));",
@@ -71,7 +76,7 @@ export function need(cx, name) {
 
 /**
  * `s`, the source of a value of type `t`, rounded to that type: `Math.fround` for an f32, `$fv`
- * for a vector of f32s. Anything else is as it was.
+ * for a vector of f32s, `$fo` and `$fvo` for either made possibly empty. Anything else is as it was.
  * @param {Cx} cx
  * @param {Type} t
  * @param {string} s
@@ -79,6 +84,7 @@ export function need(cx, name) {
 export function round(cx, t, s) {
   if (isF32(t)) return `Math.fround(${s})`;
   if (isF32Vec(t)) return `${need(cx, "$fv")}(${s})`;
+  if (typeof t === "object" && "opt" in t && isRounded(t.opt)) return `${need(cx, isF32(t.opt) ? "$fo" : "$fvo")}(${s})`;
   return s;
 }
 
