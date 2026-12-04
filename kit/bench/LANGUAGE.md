@@ -348,6 +348,18 @@ The draft this spec was made from is silent on each rule below, and its intent i
 - **[settle.parse-forms]** A `(` in an expression is a lambda when the matching `)` is followed by `=>` or `->`, and a tuple or a parenthesized expression otherwise; a lambda's body extends as far right as it can. `[<type>]()`, `[<type>: <type>]()` and `Set<<type>>()` are empty-collection constructors; `Set` and `List` are not values.
 - **[settle.keywords]** The reserved words are `bench use as pub fn let var type record enum union if else match for in while break continue return try fail fails inout is none true false core` and the refused `throw catch do guard`. `max` (in `[<T> max <n>]`), `default` and `else` (as argument labels) are words only in those places. The built-in type names (`int`, `f64`, `String`, `Char`, `Bytes`, `Set`, `vec2` …) cannot be redeclared. `core` qualifies the prelude and cannot be declared. After a `.`, a keyword is a field name (`[lines.keyword-fields]`).
 
+- **[settle.parser-choices]** Decided when the parser was built (session 45):
+  - `bench 1` is the first token, on line 1: no comment or blank line before it.
+  - A `///` block reaches the declaration through `//` lines between them, but not through a blank line.
+  - Fields of a `record` and cases of an `enum` or `union` are separated by commas, newlines or not.
+  - In a string, a lone `}` is refused, as a lone `{` would open braces: write `\}` and `\{`.
+  - A leading `-` folds into a number literal only when no `.`, `?.`, `[`, `(` or `**` follows, so `-2.abs()` is `-(2.abs())`. A unary minus on any `**` base is refused, `-<x> ** 2` as well as `-2 ** 2`.
+  - `try` binds as a prefix, tighter than `**`: `try <f>() ** 2` is `(try <f>()) ** 2`.
+  - A pattern may be qualified (`<pkg>.<Enum>.<member>`) and may be a negative integer (`-1`); `true`, `false` and `none` are not patterns (test with `if`).
+  - In a function type, `fails <E>` takes `<E>` only when a type starts on the same line.
+  - `[<T>]` directly followed by `()` is always an empty-collection constructor.
+  - `<T>??` parses as a nested optional, which the checker refuses (`[decide.no-nested-optional]`).
+
 ### Names and imports
 
 - **[settle.namespace]** Types, functions and constants share one namespace in a file, so a record and a function cannot both be called `<Name>`; `use`s come first, before any other declaration. A string ending in `.bench` in a `use` is a file; any other is a package. `use "<file>.bench"` with no braces is allowed like the package form, and its qualifier is the file's name without `.bench`. A local variable shadows a qualifier of the same name. An unused clash is not an error: only a use of the name is.
