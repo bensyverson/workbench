@@ -1,0 +1,16 @@
+bench 1
+use "fm.bench" { OpName, Cable } // GUESS: the task's wording makes graph.bench mine, so I wrote order here as well as the library-style signature
+
+// The operators in an order where every cable goes forward, or none when the cables form a cycle.
+pub fn order(ops: [OpName], cables: [Cable]) -> [OpName]? {
+  var placed: [OpName] = []
+  while placed.count < ops.count {
+    // An operator is ready when every cable into it comes from an operator already placed.
+    let next = ops.find((o) => !(placed.contains(o)) && cables.all((c) => c.to != o || placed.contains(c.from)))
+    if next == none {
+      return none
+    }
+    placed.push(next)
+  }
+  return placed
+}

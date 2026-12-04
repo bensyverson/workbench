@@ -30,7 +30,7 @@ The library functions are in `pitch.bench` (`noteHz`, `noteName`, `opHz`) and `g
 ## What runs
 
 - **The clock:** it steps only when an input arrives.
-- **The state** holds the voices a person is playing: each voice's note, velocity, whether its key is still held, and its age (a count that never repeats). It holds at most 16 voices. It also counts the notes played so far, and keeps a copy of the patch's operators, envelopes, cables and phrase for the views, which draw them. (The views are written separately in JavaScript; you don't write them.)
+- **The state** holds the voices a person is playing: each voice's note, velocity, whether its key is still held, and its age (a count that never repeats). It holds at most 16 voices. It also counts the notes played so far. The views draw the voices and the patch. (The views are written separately in JavaScript; you don't write them.)
 - **One event input, `key`:** a key going on or off, as `{ index, on, velocity }`. The note is 48 plus the index. At most 32 arrive per step.
 - **A key on** adds a voice. When the voices are full (the settings' voice count, at most 16), the oldest voice is dropped first. Its velocity is the velocity curve applied to the key's velocity.
 - **A key off** marks the first held voice with that note as no longer held.

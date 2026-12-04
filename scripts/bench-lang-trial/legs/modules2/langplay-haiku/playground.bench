@@ -1,0 +1,10 @@
+bench 1
+use "langplay.bench" { Playground }
+
+// GUESS: the let is typed, as rule 4 asks; the Program form in modules.md shows no type.
+// GUESS: the let is named lisp and the language lisp is also written as .language(lisp) inside its own initializer; the LangId field's type should pick the name, not the let.
+pub let lisp: Playground = Playground()
+  .language(lisp)
+  .example(1)
+  .depth(12)
+  .folding(false)

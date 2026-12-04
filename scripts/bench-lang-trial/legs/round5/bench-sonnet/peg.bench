@@ -1,0 +1,451 @@
+bench 1
+
+// Port of peg-run.js and the parse-error half of analyze.js.
+
+// ---------------------------------------------------------------- types
+
+/// One expression of a grammar. A union case may hold a list of its own type.
+// GUESS: a union case may hold a list of the union itself (the draft allows this only for a record); single children are a one-item list
+// REWRITE: the original's single child `e.e` is a one-item list `sub`, because only list/map/optional may nest the own type
+// GUESS: case names `any`, `ref`, `and`, `not` are fine though they look like keywords or words; commas separate cases as in enum
+pub union Expr {
+  lit(s: String),
+  cls(r: [(Char, Char)], neg: bool, src: String),
+  any,
+  ref(n: String),
+  seq(a: [Expr]),
+  alt(a: [Expr]),
+  // REWRITE: the original's `max` may be Infinity; a sentinel is not in the draft, so `hi` is `none` for "no limit"
+  rep(sub: [Expr], lo: int, hi: int?),
+  and(sub: [Expr]),
+  not(sub: [Expr]),
+}
+
+// GUESS: the field is `body` as runParse reads it, though the brief names it `e`
+pub record Rule { line: int, body: Expr }
+
+pub record Grammar { start: String, rules: [String: Rule] }
+
+pub record Node { r: String, s: int, e: int, k: [Node] }
+
+pub record Stat { rule: String, line: int, calls: int, hits: int, matches: int }
+
+/// What every kind of result carries.
+pub record Run { steps: int, memoHits: int, stats: [Stat] }
+
+pub record Parsed { info: Run, tree: Node }
+
+/// The two failing kinds of runParse.
+pub union Failure {
+  syntax(info: Run, index: int, message: String, expected: [String], found: String),
+  gaveUp(info: Run, message: String),
+}
+
+pub record LineCol { line: int, column: int }
+
+pub record Analysis {
+  grammarOk: bool = false,
+  parsed: bool = false,
+  gaveUp: String = "",
+  errorIndex: int = -1,
+  errorLine: int = 0,
+  errorColumn: int = 0,
+  errorMessage: String = "",
+  errorFound: String = "",
+  expected: [String] = [],
+  errorLineText: String = "",
+  errorCaret: String = "",
+  steps: int = 0,
+  memoHits: int = 0,
+  ruleStats: [Stat] = [],
+}
+
+record Hit { end: int, node: Node? }
+
+type MemoKey = (String, int)
+
+/// Everything a parse changes; the read-only side (grammar, text, budget) is Ctx.
+record State {
+  far: int,
+  expected: Set<String>,
+  quiet: int,
+  steps: int,
+  depth: int,
+  memo: [MemoKey: Hit],
+  stats: [String: Stat],
+}
+
+record Ctx { g: Grammar, us: [u16], budget: int }
+
+enum StatKind { calls, hits, matches }
+
+// ---------------------------------------------------------------- constants
+
+pub let STEP_BUDGET: int = 3000000
+
+// DIFFERS: the original catches a stack overflow (RangeError); a trap cannot be caught, so a depth counter stands in with this guessed limit
+// GUESS: 4000 nested evaluations is safely under the host's call depth (each evaluation is two calls)
+let MAX_DEPTH: int = 4000
+
+// ---------------------------------------------------------------- small helpers
+
+pub fn escapeShow(s: String) -> String {
+  // REWRITE: no `\r` escape and no regular expressions, so the carriage return is Char(13) and the chain is replace() calls
+  let cr = String([Char(13)])
+  return s.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t").replace(cr, "\\r").replace("\"", "\\\"")
+}
+
+fn isSilent(name: String) -> bool {
+  return name.startsWith("_")
+}
+
+/// The name without its leading underscores, or "blank" when nothing is left.
+fn bareName(name: String) -> String {
+  let cs = name.chars
+  var k = 0
+  while k < cs.count && cs[k] == '_' { k += 1 }
+  let rest = name.slice(k, cs.count)
+  if rest == "" { return "blank" }
+  return rest
+}
+
+// REWRITE: toLocaleString("en-US") does not exist; a loop over the digits puts the commas in
+fn thousands(n: int) -> String {
+  let ds = "{n}".chars
+  var out = ""
+  for (i, c) in ds.indexed() {
+    if i > 0 && (ds.count - i) % 3 == 0 { out += "," }
+    out += String([c])
+  }
+  return out
+}
+
+/// UTF-16 order, as JavaScript's default sort compares strings.
+// REWRITE: the draft does not say how `<` orders strings, so the order is spelled out over UTF-16 units
+fn lessUnits(a: String, b: String) -> bool {
+  let x = a.units
+  let y = b.units
+  let m = min(x.count, y.count)
+  for i in 0 ..< m {
+    if x[i] != y[i] { return x[i] < y[i] }
+  }
+  return x.count < y.count
+}
+
+fn startsAt(us: [u16], pat: [u16], i: int) -> bool {
+  if i + pat.count > us.count { return false }
+  for j in 0 ..< pat.count {
+    if us[i + j] != pat[j] { return false }
+  }
+  return true
+}
+
+/// The code point at UTF-16 index i (i must be in range).
+// GUESS: hex literals are not listed, so surrogate bounds are decimal (55296 = 0xd800, 56319 = 0xdbff, 56320 = 0xdc00, 57343 = 0xdfff)
+fn cpAt(us: [u16], i: int) -> int {
+  let hi = int(us[i])
+  if hi >= 55296 && hi <= 56319 && i + 1 < us.count {
+    let lo = int(us[i + 1])
+    if lo >= 56320 && lo <= 57343 { return (hi - 55296) * 1024 + (lo - 56320) + 65536 }
+  }
+  return hi
+}
+
+/// How many UTF-16 units a code point takes.
+fn unitsOf(cp: int) -> int {
+  if cp > 65535 { return 2 }
+  return 1
+}
+
+fn clsMatch(r: [(Char, Char)], neg: bool, c: int) -> bool {
+  var inside = false
+  // GUESS: a tuple pattern works in `for ... in <list of tuples>`, not only after indexed() and over a map
+  for (a, b) in r {
+    // DIFFERS: the original compares one-character strings (UTF-16 order); this compares code points, which differs only for ranges that mix astral and high BMP characters
+    if c >= a.code && c <= b.code { inside = true; break }
+  }
+  return inside != neg
+}
+
+fn noteFail(st: inout State, i: int, d: String) {
+  if st.quiet > 0 { return }
+  if i > st.far { st.far = i; st.expected = Set<String>() }
+  // GUESS: `insert` works on a Set that is a field of an inout parameter
+  if i == st.far { st.expected.insert(d) }
+}
+
+fn bump(st: inout State, name: String, which: StatKind) {
+  let row = st.stats[name]
+  if row == none { return }
+  match which {
+    .calls => { st.stats[name] = row.with(calls: row.calls + 1) }
+    .hits => { st.stats[name] = row.with(hits: row.hits + 1) }
+    .matches => { st.stats[name] = row.with(matches: row.matches + 1) }
+  }
+}
+
+fn runInfo(st: State, budget: int) -> Run {
+  let stats = st.stats.values
+  return Run(steps: min(st.steps, budget), memoHits: stats.reduce(0, (a, s) => a + s.hits), stats: stats)
+}
+
+// ---------------------------------------------------------------- the evaluator
+
+/// The step count and depth are kept here; the real work is evInner.
+// REWRITE: the original throws Budget and unwinds; here a failing function carries the "gave up" message up through `try`
+fn ev(e: Expr, i: int, kids: inout [Node], ctx: Ctx, st: inout State) -> int fails {
+  st.steps += 1
+  if st.steps > ctx.budget {
+    fail("gave up after {thousands(ctx.budget)} steps: a grammar or a source that backtracks without end")
+  }
+  st.depth += 1
+  if st.depth > MAX_DEPTH { fail("the source is nested too deeply for this parser") }
+  let r = try evInner(e, i, &kids, ctx, &st)
+  st.depth -= 1
+  return r
+}
+
+/// `and` and `not`: run the piece quietly, then keep or give back the position.
+fn look(sub: Expr, i: int, positive: bool, ctx: Ctx, st: inout State) -> int fails {
+  st.quiet += 1
+  var scratch: [Node] = []
+  let r = try ev(sub, i, &scratch, ctx, &st)
+  st.quiet -= 1
+  let ok = (r >= 0) == positive
+  // `!.` is the idiom for "the end of the input"; when it fails, the end is what was expected here.
+  if !ok && !positive && (sub is .any) { noteFail(&st, i, "end of input") }
+  if ok { return i }
+  return -1
+}
+
+fn underMax(count: int, hi: int?) -> bool {
+  if hi == none { return true }
+  return count < hi
+}
+
+fn evInner(e: Expr, i: int, kids: inout [Node], ctx: Ctx, st: inout State) -> int fails {
+  match e {
+    .lit(s) => {
+      let pat = s.units
+      if startsAt(ctx.us, pat, i) { return i + pat.count }
+      noteFail(&st, i, "\"{escapeShow(s)}\"")
+      return -1
+    }
+    .cls(r, neg, src) => {
+      if i < ctx.us.count {
+        let cp = cpAt(ctx.us, i)
+        if clsMatch(r, neg, cp) { return i + unitsOf(cp) }
+      }
+      noteFail(&st, i, src)
+      return -1
+    }
+    .any => {
+      if i < ctx.us.count { return i + unitsOf(cpAt(ctx.us, i)) }
+      noteFail(&st, i, "any character")
+      return -1
+    }
+    .ref(n) => {
+      // GUESS: a name missing from the grammar is a failure here; the original would crash with a TypeError that analyze reports as "the parser failed"
+      let rule = ctx.g.rules[n] ?? fail("the parser failed: unknown rule {n}")
+      bump(&st, n, .calls)
+      let silent = isSilent(n)
+      let key = i * 2 + (if st.quiet > 0 { 1 } else { 0 })
+      let cached = st.memo[(n, key)]
+      let hit: Hit
+      if cached != none {
+        hit = cached
+        bump(&st, n, .hits)
+      } else {
+        var k: [Node] = []
+        // What a silent rule could not match is told as the rule's own name, not as its pieces
+        // ("expected Hex", not a character class), and a blank it merely could have taken is not told at all.
+        if silent { st.quiet += 1 }
+        let end = try ev(rule.body, i, &k, ctx, &st)
+        if silent { st.quiet -= 1 }
+        if end >= 0 { bump(&st, n, .matches) }
+        hit = Hit(end: end, node: if end >= 0 { Node(r: n, s: i, e: end, k: k) } else { none })
+        st.memo[(n, key)] = hit
+      }
+      if hit.end < 0 && silent { noteFail(&st, i, bareName(n)) }
+      if hit.end >= 0 && !silent {
+        let nd = hit.node ?? fail("the parser failed: a match without a node")
+        kids.push(nd)
+      }
+      return hit.end
+    }
+    .seq(a) => {
+      let kl = kids.count
+      var j = i
+      for x in a {
+        j = try ev(x, j, &kids, ctx, &st)
+        // GUESS: an inout list parameter can be assigned a whole new list; this stands in for `kids.length = kl`, which has no equivalent
+        if j < 0 { kids = kids.slice(0, kl); return -1 }
+      }
+      return j
+    }
+    .alt(a) => {
+      for x in a {
+        let kl = kids.count
+        let r = try ev(x, i, &kids, ctx, &st)
+        if r >= 0 { return r }
+        kids = kids.slice(0, kl)
+      }
+      return -1
+    }
+    .rep(sub, lo, hi) => {
+      let inner = sub[0]
+      let kl0 = kids.count
+      var j = i
+      var count = 0
+      while underMax(count, hi) {
+        let kl = kids.count
+        let r = try ev(inner, j, &kids, ctx, &st)
+        if r < 0 { kids = kids.slice(0, kl); break }
+        count += 1
+        if r == j { break }
+        j = r
+      }
+      if count < lo { kids = kids.slice(0, kl0); return -1 }
+      return j
+    }
+    .and(sub) => { return try look(sub[0], i, true, ctx, &st) }
+    .not(sub) => { return try look(sub[0], i, false, ctx, &st) }
+  }
+}
+
+// ---------------------------------------------------------------- runParse
+
+/// Runs the grammar on the text. A syntax error and giving up are both failures of type Failure.
+pub fn runParse(g: Grammar, text: String, budget: int = STEP_BUDGET) -> Parsed fails Failure {
+  let us = text.units
+  let n = us.count
+  var st = State(far: -1, expected: Set<String>(), quiet: 0, steps: 0, depth: 0, memo: [MemoKey: Hit](), stats: [String: Stat]())
+  for (name, rule) in g.rules {
+    st.stats[name] = Stat(rule: name, line: rule.line, calls: 0, hits: 0, matches: 0)
+  }
+  let ctx = Ctx(g: g, us: us, budget: budget)
+  var top: [Node] = []
+  var end = -1
+  // the start rule is called as a ref so it is counted; a silent start rule has no tree, so wrap it
+  // GUESS: after a callee fails, the caller still sees the changes it made through inout (steps, stats), so the report carries them
+  // GUESS: `fail(.gaveUp(...))` takes the case from the declared failure type, without writing `Failure.`
+  match ev(.ref(n: g.start), 0, &top, ctx, &st) {
+    .ok(v) => { end = v }
+    .failed(msg) => { fail(.gaveUp(info: runInfo(st, budget), message: msg)) }
+  }
+  if end == n {
+    if top.count == 0 { top.push(Node(r: g.start, s: 0, e: n, k: [])) }
+    return Parsed(info: runInfo(st, budget), tree: top[0])
+  }
+  var idx = max(st.far, end)
+  var exp = Set<String>()
+  if idx == st.far { exp = st.expected }
+  if end >= 0 && end == idx { exp.insert("end of input") }
+  if idx < 0 { idx = 0 }
+  let list = exp.items.sorted(lessUnits)
+  // DIFFERS: String(...) of a lone surrogate is not defined in the draft (Char is a code point), so `found` may differ for ill-formed text
+  let found = if idx < n { "'{escapeShow(String([Char(cpAt(us, idx))]))}'" } else { "the end of the input" }
+  let more = if list.count > 8 { ", …" } else { "" }
+  let shown = list.slice(0, 8).join(", ") + more
+  let message = if list.count > 0 { "expected {shown}; found {found}" } else { "unexpected {found}" }
+  fail(.syntax(info: runInfo(st, budget), index: idx, message: message, expected: list, found: found))
+}
+
+// ---------------------------------------------------------------- lineCol
+
+/// Line and column (both from 1) of a UTF-16 offset. Only \n ends a line (a CRLF text keeps its \r at
+/// each line's end); the column counts characters, so a character beyond U+FFFF is one column, not two.
+pub fn lineCol(text: String, idx: int) -> LineCol {
+  let us = text.units
+  var line = 1
+  var last = -1
+  var k = 0
+  while k < idx && k < us.count {
+    if us[k] == 10 { line += 1; last = k }
+    k += 1
+  }
+  var column = 1
+  k = last + 1
+  // REWRITE: the original skips the low surrogate by changing the loop variable; a for loop cannot, so this is a while
+  while k < idx && k < us.count {
+    let c = int(us[k])
+    if c >= 55296 && c <= 56319 { k += 1 }
+    column += 1
+    k += 1
+  }
+  return LineCol(line: line, column: column)
+}
+
+// ---------------------------------------------------------------- parseInto
+
+/// Index just after the last \n before idx, or 0.
+fn lineStartOf(us: [u16], idx: int) -> int {
+  var k = min(idx, us.count) - 1
+  while k >= 0 {
+    if us[k] == 10 { return k + 1 }
+    k -= 1
+  }
+  return 0
+}
+
+fn unitsSlice(us: [u16], a: int, b: int) -> String {
+  // DIFFERS: a slice that cuts a surrogate pair gives "" instead of the lone half the original keeps
+  return String(units: us.slice(a, b)) ?? ""
+}
+
+/// Every character before the caret except a tab becomes a space, then the caret.
+// GUESS: the original's /[^\t]/g works on UTF-16 units, so a character beyond U+FFFF gives two spaces; kept
+fn caretLine(before: String) -> String {
+  var out = ""
+  for u in before.units {
+    let ch = if u == 9 { "\t" } else { " " }
+    out += ch
+  }
+  return out + "^"
+}
+
+fn noteRun(out: inout Analysis, info: Run) {
+  out.steps = info.steps
+  out.memoHits = info.memoHits
+  out.ruleStats = info.stats
+}
+
+/// analyze, from `out.grammarOk = true` to the return after a parse error.
+// REWRITE: `analyze` returns early; here the three outcomes are the arms of one match
+// DIFFERS: the original wraps runParse in try/catch and reports "the parser failed: ..." for any other thrown error; Bench has no exceptions, so that branch is gone
+pub fn parseInto(g: Grammar, text: String, out: inout Analysis) {
+  out.grammarOk = true
+  match runParse(g, text) {
+    .ok(p) => {
+      noteRun(&out, p.info)
+      out.parsed = true
+    }
+    .failed(f) => {
+      match f {
+        .gaveUp(info, message) => {
+          noteRun(&out, info)
+          out.gaveUp = message
+        }
+        .syntax(info, index, message, expected, found) => {
+          noteRun(&out, info)
+          let at = lineCol(text, index)
+          let us = text.units
+          let lineStart = lineStartOf(us, index)
+          let lineText = text.split("\n").get(at.line - 1) ?? ""
+          let before = unitsSlice(us, lineStart, index)
+          out.errorIndex = index
+          out.errorLine = at.line
+          out.errorColumn = at.column
+          out.errorMessage = message
+          out.errorFound = found
+          out.expected = expected
+          // REWRITE: the regular expression /\r$/ becomes an endsWith test and a slice
+          let cr = String([Char(13)])
+          out.errorLineText = if lineText.endsWith(cr) { lineText.slice(0, lineText.chars.count - 1) } else { lineText }
+          out.errorCaret = caretLine(before)
+          // out.segments = segmentsOf(text, [], new Array(text.length).fill(-1), new Map(), -1, res.index)
+        }
+      }
+    }
+  }
+}

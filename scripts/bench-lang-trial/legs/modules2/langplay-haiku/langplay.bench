@@ -1,0 +1,230 @@
+bench 1
+use "analyze.bench" { analyze, Analysis }
+
+/// The languages and their examples, from data/languages.json.
+file catalog: Catalog = "data/languages.json"
+/// Each language's grammar, keyed by its id (data/<id>.peg).
+file grammarFiles: [String: String] = "data/*.peg"
+
+record Catalog { languages: [Language] }
+record Language { id: String, title: String, blurb: String, evaluates: bool, samples: [Sample] }
+record Sample { title: String, note: String, source: String, grammar: String? }
+
+// A language is named by the data file, so the Program writes `.language(lisp)` and a typo is refused.
+name LangId from catalog.languages[].id
+
+pub builder Playground {
+  language: LangId?,
+  example: int = 0,
+  depth: int in 1...24 = 24,
+  folding: bool = true,
+}
+
+// The record analyze takes.
+// GUESS: analyze accepts this Query by its fields; the page does not say whether it must be the library's own type.
+record Query { language: String, source: String, grammar: String, depth: int, simplify: bool, selected: int }
+
+record LanguageInfo { id: String, title: String, blurb: String }
+record ExampleInfo { title: String, note: String }
+
+// STRAIN: the task keeps the language and example lists in the state, though no step changes them; modules.md says keep only what running changes.
+// STRAIN: each out field repeats a field of analysis, because an out must be a field of the state.
+record State {
+  languages: [LanguageInfo],
+  out language: String = "",
+  examples: [ExampleInfo] = [],
+  example: int = 0,
+  source: String = "",
+  grammar: String = "",
+  depth: int = 24,
+  folding: bool = true,
+  selected: int = -1,
+  analysis: Analysis,
+  out grammarOk: bool = false,
+  out parsed: bool = false,
+  out evalOk: bool = false,
+  out result: String = "",
+  out errorLine: int = 0,
+  out errorColumn: int = 0,
+  out nodeCount: int = 0,
+}
+
+// STRAIN: the six inputs must share one order, so they are one union; the per-case caps (8, 8, 4, 8, 8, 4) cannot be written, only one cap for all cases.
+union Edit {
+  source(code: String),
+  grammar(rules: String),
+  // STRAIN: a page's id is runtime text, and no runtime text can become a LangId name, so pick takes a String.
+  pick(language: String, example: int),
+  select(node: int),
+  depth(levels: f64),
+  simplify(on: bool),
+}
+
+// STRAIN: the language check the task asks for is not written: LangId already refuses an unknown id at build time, with the nearest name, not the list of ids.
+union Trouble {
+  exampleOutOfRange(example: int, count: int, at: Site),
+}
+
+fn languageNamed(id: String) -> Language? {
+  return catalog.languages.find((l) => l.id == id)
+}
+
+// The id the playground opens on: the Program's language, else calc.
+fn startId(p: Playground) -> String {
+  if p.language != none { return String(p.language) }
+  // STRAIN: a default name cannot be written in a field, so the default is the id's text.
+  return "calc"
+}
+
+fn queryOf(st: State) -> Query {
+  return Query(language: st.language, source: st.source, grammar: st.grammar, depth: st.depth, simplify: st.folding, selected: st.selected)
+}
+
+// Runs analyze and copies what it returns into the state's outputs.
+fn refresh(st: State) -> State {
+  let a: Analysis = analyze(queryOf(st))
+  return st.with(
+    analysis: a,
+    grammarOk: a.grammarOk,
+    parsed: a.parsed,
+    evalOk: a.evalOk,
+    result: a.result,
+    // GUESS: analyze may not return 0 for the error place when the text parsed, so it is set here.
+    errorLine: if a.parsed { 0 } else { a.errorLine },
+    errorColumn: if a.parsed { 0 } else { a.errorColumn },
+    nodeCount: a.nodeCount,
+  )
+}
+
+fn applySource(s: State, code: String) -> State {
+  if code == s.source { return s }
+  return s.with(source: code, selected: -1)
+}
+
+fn applyGrammar(s: State, rules: String) -> State {
+  if rules == s.grammar { return s }
+  return s.with(grammar: rules, selected: -1)
+}
+
+fn applyPick(s: State, id: String, example: int) -> State {
+  let lang: Language? = languageNamed(id)
+  if lang == none { return s }
+  // GUESS: a language with no examples changes nothing.
+  if lang.samples.count == 0 { return s }
+  let k: int = if example >= 0 && example < lang.samples.count { example } else { 0 }
+  let sample: Sample = lang.samples[k]
+  return s.with(
+    language: id,
+    examples: lang.samples.map((x) => ExampleInfo(title: x.title, note: x.note)),
+    example: k,
+    source: sample.source,
+    grammar: sample.grammar ?? (grammarFiles[id] ?? ""),
+    selected: -1,
+  )
+}
+
+fn applyDepth(s: State, levels: f64) -> State {
+  // GUESS: a NaN level is ignored rather than held somewhere.
+  if levels.isNan { return s }
+  let held: f64 = min(max(roundHalfUp(levels), 1.0), 24.0)
+  return s.with(depth: int(held))
+}
+
+fn applyEdit(s: State, e: Edit) -> State {
+  return match e {
+    .source(code) => applySource(s, code)
+    .grammar(rules) => applyGrammar(s, rules)
+    .pick(language, example) => applyPick(s, language, example)
+    .select(node) => s.with(selected: node)
+    .depth(levels) => applyDepth(s, levels)
+    .simplify(on) => s.with(folding: on)
+  }
+}
+
+pub language Playground {
+  fn check(p: Playground) -> [Trouble] {
+    var found: [Trouble] = []
+    let lang: Language? = languageNamed(startId(p))
+    if lang != none {
+      let count: int = lang.samples.count
+      if p.example < 0 || p.example >= count {
+        // GUESS: a negative example counts as out of range too.
+        // GUESS: site of a field the Program may not have written.
+        found.push(.exampleOutOfRange(example: p.example, count: count, at: site(p.example)))
+      }
+    }
+    return found
+  }
+
+  fn describe(e: Trouble) -> Report {
+    return match e {
+      .exampleOutOfRange(example, count) => Report(level: .error, message: "there is no example {example}; this language has {count}, numbered from 0")
+    }
+  }
+
+  fn clock(p: Playground) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Playground) -> State {
+    let fresh: State = State(
+      languages: catalog.languages.map((l) => LanguageInfo(id: l.id, title: l.title, blurb: l.blurb)),
+      analysis: Analysis(),
+      depth: p.depth,
+      folding: p.folding,
+    )
+    return refresh(applyPick(fresh, startId(p), p.example))
+  }
+
+  fn step(
+    st: inout State,
+    p: Playground,
+    /// The person's edits since the last step, in the order they were made.
+    edits: [Edit] max 40,
+  ) {
+    if edits.count > 0 {
+      var s: State = st
+      for e in edits { s = applyEdit(s, e) }
+      // GUESS: a whole inout parameter may be assigned with st = ….
+      st = refresh(s)
+    }
+  }
+
+  fn text(st: State, p: Playground) -> String {
+    var lines: [String] = []
+    let title: String = st.languages.find((l) => l.id == st.language)?.title ?? st.language
+    lines.push("{title}, example {st.example + 1} of {st.examples.count}")
+    let warnings: int = st.analysis.problems.filter((x) => x.severity == "warning").count
+    if st.grammarOk {
+      if warnings > 0 {
+        lines.push("grammar: ok, {warnings} warning(s)")
+      } else {
+        lines.push("grammar: ok")
+      }
+    } else {
+      lines.push("grammar: not usable")
+      for x in st.analysis.problems {
+        if x.severity == "error" { lines.push("  line {x.line}: {x.message}") }
+      }
+    }
+    if st.analysis.gaveUp != "" {
+      lines.push("parse: {st.analysis.gaveUp}")
+    } else if st.parsed {
+      lines.push("parse: ok, {st.nodeCount} nodes, {st.analysis.steps} steps")
+    } else {
+      lines.push("parse error at line {st.errorLine}, column {st.errorColumn}: {st.analysis.errorMessage}")
+    }
+    // GUESS: when the evaluator has not run (evalState ""), no result line is written.
+    if st.analysis.evalState == "ok" {
+      lines.push("result: {st.result}")
+    } else if st.analysis.evalState == "error" {
+      lines.push("cannot evaluate: {st.analysis.evalMessage}")
+    } else if st.analysis.evalState == "none" {
+      lines.push("{st.analysis.evalMessage}")
+    }
+    if st.selected >= 0 {
+      lines.push("selected: {st.analysis.selInfo}")
+    }
+    return lines.join("\n")
+  }
+}

@@ -11,6 +11,15 @@
 > - A ranged number is a subtype of its base type (2.6).
 > - Separate event inputs share no order; a merged union input does, with one max for all its cases (2.10).
 > - The kit's names in scope without `use` are listed: `Report`, `Level`, `Site`, `Clock`, `Time`, `Rng`, `Param`, `site`, `param`.
+>
+> **Revised after round 2** ([findings](2026-12-04-bench-modules-probe-round2-findings.md)); the current reference is [modules3](../scripts/bench-lang-trial/drafts/modules3/modules.md):
+> - **Limits go inside the brackets**, as in the core: `[<T> min <n>]`, `[<Name>: <T> max <n>]`, `[<Rec> max <n>]` on a port. The `] max <n>` spellings below are the old form.
+> - A data file's name in module code is `<Name>.<id>` (or `.<id>`); `<Name>(<text>)` gives a `<Name>?`; a name-typed field of an Event record is checked on arrival.
+> - `out <port> = <path>` is a value output that reads a path in the state, with no copy.
+> - Ranges may stand in function types; a lambda's result is checked as any return.
+> - A Program's lambdas are limited (2.8 rule 3); a module's own lambdas read whatever is in scope.
+
+## The short version
 
 ## The short version
 

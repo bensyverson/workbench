@@ -1,0 +1,13 @@
+# Report: langplay module, Haiku (modules round 2)
+
+Saved by the main thread from the leg's final message (condensed). check-modules.sh: no flags; GUESS 10, STRAIN 6.
+
+1. **Difficulty: 4.** The state, the six-case event union and the refresh-after-step rule fit; the default name, per-case caps and the language check had no clean spelling.
+2. **Guesses:** analyze takes the caller's Query by shape or by name?; whole-parameter assignment `st = refresh(s)` on an inout; narrowing through `p.language`; `site(p.example)` for a field never written; negative example is an error; a language with no examples changes nothing; NaN depth ignored; evalState "" writes no line; errorLine/Column set to 0 explicitly; `result` as the one-line result; `Analysis()` in init; the Program's `let` typed `Playground` (rule 4 vs the Program form with no type); `let lisp` writing `.language(lisp)`; lambdas in a hook reading `catalog` and `st`; a `///` doc comment on a parameter in a multi-line signature; a unit function with no `return`.
+3. **Strains:** the state holds the language and example lists the task asks for though no run changes them (vs "keep only what running changes"); each out field repeats a field of `analysis`; one union with a total max of 40 (wanted 8, 8, 4, 8, 8, 4); the `pick` record carries the id as a String, since page text cannot become a LangId; a default name can't be written in a field, so the default language is the text `"calc"`; the task's language check is not written, since LangId refuses an unknown id with the nearest name, not the full list.
+4. **Misled:** whether a from-file name needs a builder field keyed by it or goes in any field of its type (used `language: LangId?`); describe in the block vs "separate"; full types on top-level declarations vs the untyped Program form.
+5. **Reached for first:** `.push`, `?? ""` map reads, `.map/.filter/.find/.join` (all accepted); ternary (used `if`).
+6. **The builder:** easy; reads as expected. Doubt: `let lisp` also naming a language.
+7. **Build time and run time:** unsure whether a lambda in a hook may read a top-level file constant and the inout `st`.
+8. **Ports and state:** one `[Edit] max 40` port, eight `out` fields; the union made one order natural; output duplication felt forced.
+9. **Change:** how a `name … from` value gets into a field; a field default that names a name (or converting run-time text to one); per-case caps or "the cap is the sum"; whether the state may copy file data; whether a hook's lambda may read a file constant; whether a Program's `let` may be typed and may share a data name; derived `out` fields.
