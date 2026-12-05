@@ -71,7 +71,13 @@ impl Fx<'_, '_> {
         let c = self.cfile();
         let info = self.info(id)?;
         let sp = self.espan(id);
-        let ty = self.ty(info.ty, sp).ok();
+        // `unit?` (a unit call in a `?.` chain) has no IR type; the chain lowers it as statements.
+        let ck: &bench_check::Checked = self.lw.c;
+        let unit_chain = ck
+            .types
+            .optional_inner(info.ty)
+            .is_some_and(|i| matches!(ck.types.kind(i), bench_check::TyKind::Unit));
+        let ty = if unit_chain { None } else { self.ty(info.ty, sp).ok() };
         let node = &c.parsed.ast[id].kind;
         // The checker's resolutions that stand for a whole expression.
         match &info.res {
@@ -653,7 +659,18 @@ impl Fx<'_, '_> {
     /// `try <call>`: the call's value, or the function fails with the call's failure.
     pub fn try_expr(&mut self, inner: AExpr, sp: Span) -> R<ExprId> {
         let call = self.expr(inner)?;
+        if self.try_done == Some(call) {
+            // A chain call that already put its failing call in a `TryCall`.
+            self.try_done = None;
+            return Ok(call);
+        }
         let ty = self.ety(call);
+        self.hoist_try(call, ty, sp)
+    }
+
+    /// Puts the failing `call` (of value type `ty`) in a `TryCall` that passes its failure up,
+    /// and gives the value.
+    pub fn hoist_try(&mut self, call: ExprId, ty: TypeId, sp: Span) -> R<ExprId> {
         let Some(ft) = self.fails else {
             return Err(self.internal(sp, "`try` in a function that cannot fail"));
         };

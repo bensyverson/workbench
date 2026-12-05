@@ -6,7 +6,7 @@ use crate::core::CoreHost;
 use crate::num::{self, f32r};
 use crate::trap::R;
 use crate::value::Val;
-use bench_check::{DeclRef, FloatTy, TyKind};
+use bench_check::{FloatTy, TyId, TyKind};
 use bench_math as m;
 use std::rc::Rc;
 
@@ -30,8 +30,7 @@ fn dot(n: u8, a: &[f64; 4], b: &[f64; 4]) -> f64 {
 
 pub(crate) trait MathOps: CoreHost {
     #[inline(never)]
-    fn core_math(&mut self, name: &str, d: DeclRef, args: &mut [Val], cx: &CoreCx) -> Option<R> {
-        let pty = self.first_param_ty(d);
+    fn core_math(&mut self, name: &str, pty: Option<TyId>, args: &mut [Val], cx: &CoreCx) -> Option<R> {
         let kind = pty.map(|t| self.kind(t));
         let f32_ty = matches!(kind, Some(TyKind::Float(FloatTy::F32)));
         let round = |x: f64| if f32_ty { f32r(x) } else { x };

@@ -535,7 +535,10 @@ fn v204_an_index_and_a_key_are_locals_of_the_right_type() {
         let k = b.param("k", c.str_, ByValue);
         let d = b.param("d", if default_ok { c.i32 } else { c.str_ }, ByValue);
         let v = lit_i32(&mut b, c.i32, 1);
-        let step = Step::Entry { key: k, default: d };
+        let step = Step::Entry {
+            key: k,
+            default: Some(d),
+        };
         let set = b.stmt(StmtKind::Set(Place::local(m).with(step), v));
         b.body(vec![set]);
         c.add(b);

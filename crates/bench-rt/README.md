@@ -1,6 +1,6 @@
 # bench-rt: the run-time under every Bench interpreter
 
-The values, traps, budgets, core primitives and value encodings that [bench-eval](../bench-eval/README.md) (the tree walker) and the IR interpreter (later, with heap frames and no host recursion) share. Two independent copies of `split` would test `split` twice; one copy means a difference between the engines is a lowering bug, not a hunt for whose `split` is wrong ([the IR design](../../project/2026-12-04-bench-ir-design.md), "The two interpreters, and parity"). It holds no interpreter: no tree walking, no control flow beyond what a primitive needs. Math comes from `bench-math`. No I/O, no crate beyond the workspace's, builds for `wasm32-unknown-unknown`.
+The values, traps, budgets, core primitives and value encodings that [bench-eval](../bench-eval/README.md) (the tree walker) and the IR interpreter ([bench-ir](../bench-ir/README.md), heap frames, no host recursion) share. Two independent copies of `split` would test `split` twice; one copy means a difference between the engines is a lowering bug, not a hunt for whose `split` is wrong ([the IR design](../../project/2026-12-04-bench-ir-design.md), "The two interpreters, and parity"). It holds no interpreter: no tree walking, no control flow beyond what a primitive needs. Math comes from `bench-math`. No I/O, no crate beyond the workspace's, builds for `wasm32-unknown-unknown`.
 
 ```rust
 use bench_rt::{Budget, Meter, TrapKind};
@@ -20,7 +20,7 @@ assert_eq!(meter.tick(), Err(TrapKind::Steps));
 | `Engine::execute(entry, args, budget) -> Execution` | what an interpreter offers: the outcome or error (`Execution::result`) and the counts, also for a run that trapped. A call owns its stack |
 | `Budget::stack_bytes`, `default_stack_bytes`, `NATIVE_STACK_CAP`, `WASM_STACK_BYTES` | the stack a call needs for its depth budget; a native engine runs the call on a thread of `default_stack_bytes` (the budget's, up to the cap), a wasm build on its link-time stack |
 | `Outcome`, `RunError`, `Internal`, `Flow`, `R` | a value or a failure; why a run gave neither (a trap, an internal error, a bad call); the interpreters' control flow |
-| `CoreHost`, `CoreCx` | what the primitives ask of an engine (`charge`, `guard`, `trap_at`, `call_value`, type kinds); `core_call`, `core_by_value` and `property` are its provided methods: every string, list, map, set, math and parsing primitive with its traps and cell charge |
+| `CoreHost`, `CoreCx` | what the primitives ask of an engine (`charge`, `guard`, `trap_at`, `call_value`, type kinds); `core_call` (by `DeclRef`), `core_call_named` (by name and first parameter type, for an engine with no `DeclRef`, as the IR interpreter), `core_by_value` and `property` are its provided methods: every string, list, map, set, math and parsing primitive with its traps and cell charge |
 | `num`, `fmt` | integer and float arithmetic per type with its trap kinds; `String(x)`, `toFixed` and the rest as JavaScript prints them, with Bench's words |
 | `binary::{encode, decode, decode_within, state_hash, schema}` | the canonical binary form (below); `decode` takes a cell limit (default `Budget::default().cells`, 10,000,000), `decode_within` another |
 | `json::{val_to_json, json_to_val}` | the JSON form (below); a field's default is run by a callback the host gives |

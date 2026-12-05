@@ -225,6 +225,69 @@ fn run_reports_a_trap_with_its_code_and_place() {
     assert!(e.contains("division-by-zero") && e.contains("traps.bench:2:"), "{e}");
 }
 
+// ---- --engine ----
+
+/// The same run on the tree walker and on the IR interpreter: stdout, stderr and the exit code.
+fn both_engines(f: &str, func: &str, args: &[&str]) -> (Output, Output) {
+    let mut tree = vec!["bench", "run", f, func];
+    tree.extend_from_slice(args);
+    let mut ir = tree.clone();
+    ir.extend_from_slice(&["--engine", "ir"]);
+    tree.extend_from_slice(&["--engine", "tree"]);
+    (wb(&tree), wb(&ir))
+}
+
+#[test]
+fn run_engine_ir_gives_the_tree_engines_answers() {
+    let f = temp(
+        "engines.bench",
+        "bench 1\nfn half(x: int) -> int fails { if x % 2 != 0 { fail(\"odd\") }\nreturn x / 2 }\nfn bad(z: int) -> int { return 10 / z }\nfn spin() { while true { } }\nrecord P { x: int, tag: String }\nfn mk(n: int) -> P { return P(x: n * 2, tag: \"t{n}\") }\n",
+    );
+    for (func, args) in [
+        ("half", &["[4]"][..]),
+        ("half", &["[3]"][..]),
+        ("bad", &["[0]"][..]),
+        ("bad", &["[5]"][..]),
+        ("spin", &[][..]),
+        ("mk", &["[21]"][..]),
+    ] {
+        let (t, i) = both_engines(&f, func, args);
+        assert_eq!(out(&t), out(&i), "{func} {args:?}");
+        assert_eq!(err(&t), err(&i), "{func} {args:?}");
+        assert_eq!(code(&t), code(&i), "{func} {args:?}");
+    }
+    let (t, i) = both_engines(&f, "mk", &["[21]"]);
+    assert_eq!(out(&i).trim(), "{\"tag\":\"t21\",\"x\":42}");
+    assert_eq!(code(&t), 0);
+}
+
+#[test]
+fn the_default_engine_is_the_tree_walker_and_a_bad_engine_is_a_usage_error() {
+    let f = temp("engine_default.bench", "bench 1\nfn main() -> int { return 6 * 7 }\n");
+    let o = wb(&["bench", "run", &f, "main", "--engine", "tree"]);
+    assert_eq!((code(&o), out(&o).trim()), (0, "42"));
+    let o = wb(&["bench", "run", &f, "main", "--engine", "wasm"]);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("--engine"), "{}", err(&o));
+    let o = wb(&["bench", "run", &f, "main", "--engine"]);
+    assert_eq!(code(&o), 2);
+    let o = wb(&["bench", "check", &f, "--engine", "ir"]);
+    assert_eq!(code(&o), 2);
+}
+
+#[test]
+fn run_engine_ir_says_so_for_a_form_it_does_not_lower_yet() {
+    let f = temp(
+        "engine_lambda.bench",
+        "bench 1\nfn main() -> [int] { return [1, 2].map((x) => x + 1) }\n",
+    );
+    let o = wb(&["bench", "run", &f, "main", "--engine", "ir"]);
+    assert_eq!(code(&o), 5, "{}", err(&o));
+    assert!(err(&o).contains("--engine tree"), "{}", err(&o));
+    // The tree walker still runs it.
+    assert_eq!(out(&wb(&["bench", "run", &f, "main"])).trim(), "[2,3]");
+}
+
 #[test]
 fn run_stops_at_the_step_budget_with_exit_3() {
     let f = temp("spins.bench", "bench 1\nfn spin() { while true { } }\n");

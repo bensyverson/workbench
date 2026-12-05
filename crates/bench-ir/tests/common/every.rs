@@ -327,7 +327,10 @@ pub fn every_node() -> Program {
         key,
     });
     let five = li(&mut b, 5);
-    let entry = Step::Entry { key, default: dflt };
+    let entry = Step::Entry {
+        key,
+        default: Some(dflt),
+    };
     s.push(b.stmt(S::Set(Place::local(m).with(entry), five)));
 
     let cond = rd(&mut b, bool_, lt);

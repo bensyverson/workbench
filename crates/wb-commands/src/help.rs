@@ -16,7 +16,7 @@ wb bench: check, run, format and fix Bench programs.
 
 Read verbs
   wb bench check <file> [--json] [--deny-warnings]       the findings, or `ok`; exit 1 when there are findings
-  wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N]
+  wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir]
                                                          call a function; the result is JSON on stdout
 
 Write verbs
@@ -46,7 +46,7 @@ example
 ";
 
 pub(crate) const RUN_HELP: &str = "\
-wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N]
+wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir]
 
 Checks the file, then calls one of its functions. <json args> is a JSON array of the
 arguments, in order (omit it for a function that takes none). Records are objects, enums
@@ -54,6 +54,8 @@ are member names, union cases are {\"case\": \"name\", ...}, optionals are null 
 The result is JSON on stdout (exit 0). A function that fails prints {\"failed\": ...} (exit 1);
 a trap prints its code and place on stderr (exit 1, or 3 when a budget ran out).
 Budgets default to 10000000 steps, 372 calls deep and 10000000 list cells.
+--engine picks the interpreter: tree (the default, the reference) or ir (lowers the function and runs
+the IR on heap frames; same answers and counts; exit 5 for a form it does not lower yet).
 
 example
   wb bench run optics.bench sag '[50.0, 10.0]'

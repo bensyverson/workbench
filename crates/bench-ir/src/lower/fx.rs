@@ -28,6 +28,9 @@ pub(crate) struct Fx<'l, 'a> {
     /// A call in a `?.` chain lowers its receiver once, opened; the call's own argument
     /// lowering takes that expression where it reaches the receiver's syntax.
     pub receiver: Option<(AExpr, ExprId)>,
+    /// The result of a `?.` chain call whose failing call was already hoisted into a `TryCall`
+    /// (in the arm that holds it); `try` must not hoist it again.
+    pub try_done: Option<ExprId>,
     pub result: TypeId,
     pub fails: Option<TypeId>,
 }
@@ -76,6 +79,7 @@ impl<'l, 'a> Fx<'l, 'a> {
             loops: Vec::new(),
             next_label: 0,
             receiver: None,
+            try_done: None,
             result,
             fails,
         };
@@ -309,82 +313,6 @@ impl<'l, 'a> Fx<'l, 'a> {
             Some(i) => Ok(*i),
             None => Err(self.internal(at, "a local used before it was declared")),
         }
-    }
-
-    // ---- values the IR needs a placeholder for ----
-
-    /// A value of `ty` to bind a local that is assigned later (`let x: T`, an `if` result). Not
-    /// every type has one (a record only another record can fill); then lowering says so.
-    pub fn placeholder(&mut self, ty: TypeId, at: Span) -> R<ExprId> {
-        self.placeholder_depth(ty, at, 0)
-    }
-
-    fn placeholder_depth(&mut self, ty: TypeId, at: Span, depth: u32) -> R<ExprId> {
-        use crate::ir::Value as V;
-        let none = self.unsupported(
-            at,
-            "no placeholder value for this type (a `let` or `if` result of a recursive type)",
-        );
-        if depth > 6 {
-            return Err(none);
-        }
-        let k = self.kind(ty);
-        let lit = |fx: &mut Self, v: V| fx.e(ty, ExprKind::Lit(v));
-        Ok(match k {
-            Ty::Int(_) => lit(self, V::Int(0)),
-            Ty::Float(crate::types::FloatTy::F64) => lit(self, V::F64(0.0)),
-            Ty::Float(crate::types::FloatTy::F32) => lit(self, V::F32(0.0)),
-            Ty::Bool => lit(self, V::Bool(false)),
-            Ty::Char => lit(self, V::Char('\0')),
-            Ty::Str => lit(self, V::Str(String::new())),
-            Ty::Bytes => lit(self, V::Bytes(Vec::new())),
-            Ty::Vec(v) => lit(self, V::Vec(vec![0.0; v.n as usize])),
-            Ty::List { .. } => lit(self, V::List(Vec::new())),
-            Ty::Map { .. } => lit(self, V::Map(Vec::new())),
-            Ty::Set { .. } => lit(self, V::Set(Vec::new())),
-            Ty::Opt(_) => self.e(ty, ExprKind::None),
-            Ty::Enum { .. } => self.e(ty, ExprKind::Member(0)),
-            Ty::Tuple(items) => {
-                let mut xs = Vec::new();
-                for t in items {
-                    xs.push(self.placeholder_depth(t, at, depth + 1)?);
-                }
-                self.e(ty, ExprKind::MakeTuple(xs))
-            }
-            Ty::Record { fields, .. } => {
-                let mut xs = Vec::new();
-                for f in fields {
-                    xs.push(self.placeholder_depth(f.ty, at, depth + 1)?);
-                }
-                self.e(ty, ExprKind::Make { fields: xs })
-            }
-            Ty::Union { cases, .. } => {
-                for (i, case) in cases.iter().enumerate() {
-                    let mut xs = Vec::new();
-                    let mut ok = true;
-                    for f in &case.fields {
-                        match self.placeholder_depth(f.ty, at, depth + 1) {
-                            Ok(x) => xs.push(x),
-                            Err(_) => {
-                                ok = false;
-                                break;
-                            }
-                        }
-                    }
-                    if ok {
-                        return Ok(self.e(
-                            ty,
-                            ExprKind::MakeCase {
-                                case: i as u32,
-                                fields: xs,
-                            },
-                        ));
-                    }
-                }
-                return Err(none);
-            }
-            Ty::Unit | Ty::Closures { .. } => return Err(none),
-        })
     }
 
     // ---- coercions the checker allows implicitly ----

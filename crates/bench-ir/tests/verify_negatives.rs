@@ -243,7 +243,10 @@ fn a_map_entry_names_a_key_of_the_maps_key_type() {
                 let de = lit_i32(b, c.i32, 0);
                 let dl = let_(b, d, de);
                 let v = lit_i32(b, c.i32, 1);
-                let set = b.stmt(StmtKind::Set(Place::local(mp).with(Step::Entry { key, default: d }), v));
+                let set = b.stmt(StmtKind::Set(
+                    Place::local(mp).with(Step::Entry { key, default: Some(d) }),
+                    v,
+                ));
                 vec![s, kl, dl, set]
             })
         },
@@ -658,5 +661,56 @@ fn a_literal_has_the_counts_and_indexes_its_type_asks_for() {
     for which in 0..7 {
         assert_passes(&build(which, false));
         assert_finds(&build(which, true), Rule::BadLiteral);
+    }
+}
+
+/// A map entry with no default is a plain store's last step and nothing else: a read, a changing
+/// call and a store through it all read the entry first, where a missing key means the default.
+#[test]
+fn an_entry_with_no_default_is_only_the_last_step_of_a_plain_store() {
+    let build = |use_: u8| {
+        let mut c = Ctx::new();
+        let ints = c.p.types.list(c.i32, None);
+        let map = c.p.types.map(c.str_, ints);
+        let mut b = c.builder("f", c.unit);
+        let m = b.param("m", map, ParamMode::Value);
+        let k = b.param("k", c.str_, ParamMode::Value);
+        let i = b.param("i", c.i32, ParamMode::Value);
+        let step = Step::Entry { key: k, default: None };
+        let stmt = match use_ {
+            // m[k] = []: a plain store.
+            0 => {
+                let v = b.expr(ints, ExprKind::Lit(Value::List(vec![])));
+                b.stmt(StmtKind::Set(Place::local(m).with(step), v))
+            }
+            // let r = m[k]: a read.
+            1 => {
+                let r = b.local("r", ints);
+                let e = b.expr(ints, ExprKind::Read(Place::local(m).with(step)));
+                b.stmt(StmtKind::Let(r, e))
+            }
+            // m[k].push(1): a change.
+            2 => {
+                let one = lit_i32(&mut b, c.i32, 1);
+                b.stmt(StmtKind::Change {
+                    place: Place::local(m).with(step),
+                    op: ChangeOp::Push,
+                    args: vec![one],
+                    dst: None,
+                })
+            }
+            // m[k][i] = 1: a store through the entry.
+            _ => {
+                let one = lit_i32(&mut b, c.i32, 1);
+                b.stmt(StmtKind::Set(Place::local(m).with(step).with(Step::Index(i)), one))
+            }
+        };
+        b.body(vec![stmt]);
+        c.add(b);
+        c.p
+    };
+    assert_passes(&build(0));
+    for broken in 1..=3 {
+        assert_finds(&build(broken), Rule::BadPlace);
     }
 }

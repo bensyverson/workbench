@@ -133,12 +133,18 @@ impl Fx<'_, '_> {
                 let l = locals[0];
                 let ir = self.declare(l, sp)?;
                 let ty = self.fb.local_ty(ir);
-                let init = match value {
-                    Some(v) => self.expr_as(v, ty)?,
-                    None => self.placeholder(ty, sp)?,
-                };
-                self.at(sp);
-                self.emit(StmtKind::Let(ir, init));
+                match value {
+                    Some(v) => {
+                        let init = self.expr_as(v, ty)?;
+                        self.at(sp);
+                        self.emit(StmtKind::Let(ir, init));
+                    }
+                    // Assigned later on every path (the flow pass proves it): no value yet.
+                    None => {
+                        self.at(sp);
+                        self.emit(StmtKind::Declare(ir));
+                    }
+                }
                 Ok(())
             }
             BindingPattern::Tuple { items, .. } => {

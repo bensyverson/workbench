@@ -8,6 +8,8 @@ version.workspace = true
 [dependencies]
 bench-check = { path = "../bench-check" }
 bench-eval = { path = "../bench-eval" }
+bench-ir = { path = "../bench-ir" }
+bench-rt = { path = "../bench-rt" }
 bench-syntax = { path = "../bench-syntax" }
 wb-base = { path = "../wb-base" }
 wb-bundle = { path = "../wb-bundle" }

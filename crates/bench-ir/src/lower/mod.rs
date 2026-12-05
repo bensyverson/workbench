@@ -81,6 +81,8 @@ pub(crate) struct Lowerer<'a> {
     narrow: Vec<HashSet<bench_syntax::ast::ExprId>>,
     /// [`stack_mark`] at the entry of [`lower`].
     stack_top: usize,
+    /// How far below `stack_top` lowering may go.
+    stack_budget: usize,
     /// bench-eval's program, built the first time a constant is used: it computes each
     /// constant once, and the IR holds those values.
     eval: Option<bench_eval::Program<'a>>,
@@ -91,8 +93,16 @@ pub(crate) struct Lowerer<'a> {
 /// Lowers the program's entry points: each name is a non-generic function of the entry file.
 /// The verifier is the caller's to run (the tests do, after every lowering).
 pub fn lower(c: &Checked, entries: &[&str]) -> Result<Program, LowerError> {
+    lower_in(c, entries, STACK_BUDGET)
+}
+
+/// Like [`lower`], for a host that knows its stack: lowering refuses (a `LowerError` that is not
+/// internal) once it has used `stack_budget` bytes below this call. A worker thread or a test
+/// with a small stack passes less than its stack; [`STACK_BUDGET`] assumes the host has more.
+pub fn lower_in(c: &Checked, entries: &[&str], stack_budget: usize) -> Result<Program, LowerError> {
     let mut lw = Lowerer {
         stack_top: stack_mark(),
+        stack_budget,
         eval: None,
         const_ids: HashMap::new(),
         c,
@@ -160,7 +170,7 @@ impl<'a> Lowerer<'a> {
     /// Refuses to go deeper once lowering has used its stack budget ([`STACK_BUDGET`]); the
     /// recursions are expressions and the type of a record that holds a record that holds one.
     pub fn check_stack(&self, at: SrcSpan) -> R<()> {
-        if self.stack_top.saturating_sub(stack_mark()) > STACK_BUDGET {
+        if self.stack_top.saturating_sub(stack_mark()) > self.stack_budget {
             return Err(LowerError {
                 internal: false,
                 message: "this nests too deeply to lower (a long chain of records, field defaults or constants inside one another?)"

@@ -71,9 +71,8 @@ impl Fx<'_, '_> {
         };
         let dl = match default {
             None => {
-                // A plain store: the default is never read, it only has to be a `V`.
-                let ph = self.placeholder(val, sp)?;
-                self.spill_local("d", ph)
+                // A plain store: the entry is overwritten, never read, so it has no default.
+                return Ok(p.with(Step::Entry { key, default: None }));
             }
             Some(d) => {
                 // The default is a key expression: bench-eval runs it, when the key is missing,
@@ -105,7 +104,7 @@ impl Fx<'_, '_> {
                 self.spill_local("d", v)
             }
         };
-        Ok(p.with(Step::Entry { key, default: dl }))
+        Ok(p.with(Step::Entry { key, default: Some(dl) }))
     }
 
     /// The type of the value a place names, walked from its local's type.

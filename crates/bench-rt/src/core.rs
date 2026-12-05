@@ -55,10 +55,16 @@ pub trait CoreHost: Sized {
 
     /// Calls the core function `d` (one overload of a name). A changing function mutates
     /// `args[0]`, which the caller stores back in its place.
-    #[inline(never)]
     fn core_call(&mut self, d: DeclRef, args: &mut [Val], cx: &CoreCx) -> R {
         let name = self.core_name(d);
-        let name = name.as_str();
+        let pty = self.first_param_ty(d);
+        self.core_call_named(&name, pty, args, cx)
+    }
+
+    /// Calls the core function `name` whose first parameter has type `pty` (what an engine that
+    /// has no `DeclRef` for a primitive, such as the IR interpreter, calls).
+    #[inline(never)]
+    fn core_call_named(&mut self, name: &str, pty: Option<TyId>, args: &mut [Val], cx: &CoreCx) -> R {
         // No clone of the first argument: a changing function needs its list unshared.
         let r = match args.first() {
             Some(Val::Str(_)) => match self.core_str(name, args, cx) {
@@ -74,7 +80,7 @@ pub trait CoreHost: Sized {
         };
         match r {
             Some(r) => r,
-            None => match self.core_math(name, d, args, cx) {
+            None => match self.core_math(name, pty, args, cx) {
                 Some(r) => r,
                 None => Err(self.internal(cx.fid, cx.span)),
             },

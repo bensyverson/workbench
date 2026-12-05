@@ -49,9 +49,24 @@ impl Fx<'_, '_> {
     /// the call runs on the opened receiver or the whole chain is `none`. The call's own type is
     /// the chain's inner type (the checker refuses a chain that would be `T??`).
     fn chain_call(&mut self, ci: &CallInfo, info: &ExprInfo, sp: Span) -> R<ExprId> {
-        let t = self.ty(info.ty, sp)?;
-        let Ty::Opt(own) = self.kind(t) else {
-            return Err(self.internal(sp, "a call in a `?.` chain whose type is not optional"));
+        // A unit call's chain is `unit?`, which the IR cannot hold: it never gets a type here.
+        let ck: &bench_check::Checked = self.lw.c;
+        let unit_inner = ck
+            .types
+            .optional_inner(info.ty)
+            .filter(|i| matches!(ck.types.kind(*i), bench_check::TyKind::Unit));
+        let (t, own) = match unit_inner {
+            Some(i) => {
+                let u = self.ty(i, sp)?;
+                (u, u)
+            }
+            None => {
+                let t = self.ty(info.ty, sp)?;
+                let Ty::Opt(own) = self.kind(t) else {
+                    return Err(self.internal(sp, "a call in a `?.` chain whose type is not optional"));
+                };
+                (t, own)
+            }
         };
         let Some(recv) = ci.args.first().map(|a| a.expr) else {
             return Err(self.internal(sp, "a call in a `?.` chain with no receiver"));
@@ -62,12 +77,73 @@ impl Fx<'_, '_> {
             return Err(self.unsupported(sp, "a changing call inside a `?.` chain"));
         }
         let obj = self.expr(recv)?;
-        self.short_link(obj, true, t, sp, |fx, opened| {
+        let fails = match &ci.target {
+            CallTarget::Fn(d) => matches!(self.lw.c.decl(*d), Some(DeclInfo::Fn(sig)) if sig.fails.can_fail()),
+            _ => false,
+        };
+        if matches!(self.kind(own), Ty::Unit) {
+            return self.unit_chain_call(ci, recv, obj, own, fails, t, sp);
+        }
+        let hoisted = self.short_link(obj, true, t, sp, |fx, opened| {
             fx.receiver = Some((recv, opened));
             let r = fx.call_to(ci, own, sp);
             fx.receiver = None;
-            r
-        })
+            // A failing call stands in a `TryCall` statement, in this arm (`try o?.g()`).
+            if fails { fx.hoist_try(r?, own, sp) } else { r }
+        })?;
+        if fails {
+            self.try_done = Some(hoisted);
+        }
+        Ok(hoisted)
+    }
+
+    /// A unit call in a `?.` chain (`o?.log()`): it runs as a statement in the arm where the
+    /// receiver is present, and gives no value (the chain's `unit?` cannot be held).
+    #[allow(clippy::too_many_arguments)]
+    fn unit_chain_call(
+        &mut self,
+        ci: &CallInfo,
+        recv: AExpr,
+        obj: ExprId,
+        own: TypeId,
+        fails: bool,
+        t: TypeId,
+        sp: Span,
+    ) -> R<ExprId> {
+        let ot = self.ety(obj);
+        let Ty::Opt(inner) = self.kind(ot) else {
+            return Err(self.internal(sp, "`?.` on a value that is not optional"));
+        };
+        let l = self.spill_local("o", obj);
+        self.at(sp);
+        let read = self.e(ot, ExprKind::Local(l));
+        let cond = self.is_none(read);
+        let ((), stmts) = self.capture(|fx| {
+            let o = fx.e(ot, ExprKind::Local(l));
+            let opened = fx.e(inner, ExprKind::Unwrap(o));
+            fx.receiver = Some((recv, opened));
+            let call = fx.call_to(ci, own, sp);
+            fx.receiver = None;
+            let call = call?;
+            if fails {
+                fx.hoist_try(call, own, sp)?;
+            } else {
+                fx.at(sp);
+                fx.emit(StmtKind::Eval(call));
+            }
+            Ok(())
+        })?;
+        let els = self.fb.block(stmts);
+        let then = self.fb.block(vec![]);
+        self.at(sp);
+        self.emit(StmtKind::If { cond, then, els });
+        let _ = t;
+        // The value is the unit marker a change gives: never read.
+        let marker = self.e(own, ExprKind::None);
+        if fails {
+            self.try_done = Some(marker);
+        }
+        Ok(marker)
     }
 
     fn call_to(&mut self, ci: &CallInfo, t: TypeId, sp: Span) -> R<ExprId> {

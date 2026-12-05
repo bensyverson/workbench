@@ -191,8 +191,10 @@ pub enum Step {
     Comp(u32),
     /// A list (or `Bytes`) index held in a local of an integer type.
     Index(LocalId),
-    /// A map entry, set to `default` first if the key is missing.
-    Entry { key: LocalId, default: LocalId },
+    /// A map entry, set to `default` first if the key is missing. `None` is only for the last step
+    /// of a plain store (`m[k] = v`), which overwrites the entry and never reads it; the verifier
+    /// refuses it anywhere else.
+    Entry { key: LocalId, default: Option<LocalId> },
     /// Into the payload of an optional that flow proved present (as `ExprKind::Unwrap` does for
     /// a value); an engine treats `none` here as a kit bug.
     Unwrap,
@@ -224,7 +226,7 @@ impl Place {
                 Step::Index(l) => out.push(*l),
                 Step::Entry { key, default } => {
                     out.push(*key);
-                    out.push(*default);
+                    out.extend(*default);
                 }
                 _ => {}
             }

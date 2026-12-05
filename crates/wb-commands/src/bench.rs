@@ -16,6 +16,16 @@ struct Parsed<'a> {
     steps: Option<u64>,
     depth: Option<u32>,
     cells: Option<u64>,
+    engine: Engine,
+}
+
+/// Which interpreter `wb bench run` uses.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Engine {
+    /// bench-eval, the tree walker and the reference.
+    Tree,
+    /// The IR interpreter (lowering, then bench-ir's heap-frame interpreter).
+    Ir,
 }
 
 fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>, Output> {
@@ -27,6 +37,7 @@ fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>, Output> {
         steps: None,
         depth: None,
         cells: None,
+        engine: Engine::Tree,
     };
     let mut it = args.iter().copied();
     while let Some(a) = it.next() {
@@ -47,6 +58,18 @@ fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>, Output> {
             "--steps" if verb == "run" => p.steps = Some(number("--steps")?),
             "--depth" if verb == "run" => p.depth = Some(number("--depth")?.min(u32::MAX as u64) as u32),
             "--cells" if verb == "run" => p.cells = Some(number("--cells")?),
+            "--engine" if verb == "run" => {
+                p.engine = match it.next() {
+                    Some("tree") => Engine::Tree,
+                    Some("ir") => Engine::Ir,
+                    other => {
+                        return Err(Output::usage(format!(
+                            "`--engine {}`: expected `tree` or `ir`. See `wb bench run --help`.\n",
+                            other.unwrap_or("")
+                        )));
+                    }
+                }
+            }
             f if f.starts_with("--") && f.len() > 2 => {
                 return Err(Output::usage(format!(
                     "`{f}` is not a flag of `wb bench {verb}`. See `wb bench {verb} --help`.\n"
@@ -201,6 +224,36 @@ fn no_json(why: &str) -> Output {
     Output::fail(Exit::Conflict, format!("the result has no JSON form: {why}.\n"))
 }
 
+/// One call on the IR interpreter: lowers `func` and what it reaches, then runs it. A form
+/// lowering does not lower yet is answered here (exit 5), not as a Bench result.
+fn run_ir(
+    c: &Checked,
+    func: &str,
+    vals: Vec<bench_eval::Val>,
+    budget: Budget,
+) -> Result<Result<Outcome, RunError>, Output> {
+    use bench_rt::Engine as _;
+    let refuse = |why: String| {
+        Output::fail(
+            Exit::Env,
+            format!("`--engine ir` cannot run `{func}`: {why}. Run it with `--engine tree`.\n"),
+        )
+    };
+    let prog = bench_ir::lower(c, &[func]).map_err(|e| refuse(e.to_string()))?;
+    if let Some(f) = bench_ir::verify(&prog).first() {
+        return Err(Output::fail(
+            Exit::Env,
+            format!(
+                "internal error: the lowered program fails its own verifier ({f}). This is a kit bug; please report it.\n"
+            ),
+        ));
+    }
+    let mut it = bench_ir::interp::Interp::new(&prog)
+        .map_err(|_| refuse("a literal does not fit its type".to_string()))?
+        .with_checked(c);
+    Ok(it.execute(func, vals, budget).result)
+}
+
 pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
     let p = match parse_args(args, "run") {
         Ok(p) => p,
@@ -275,7 +328,14 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
             Err(e) => return Output::usage(format!("argument `{name}`: {e}.\n")),
         }
     }
-    match program.call(func, vals) {
+    let ran = match p.engine {
+        Engine::Tree => program.call(func, vals),
+        Engine::Ir => match run_ir(&c, func, vals, budget) {
+            Ok(r) => r,
+            Err(o) => return o,
+        },
+    };
+    match ran {
         Ok(Outcome::Value(v)) => match val_to_json(&c, sig.ret, &v) {
             Ok(j) => Output::ok(canonical(&j) + "\n"),
             Err(e) => no_json(&e),

@@ -367,12 +367,12 @@ fn recursive_types_are_one_entry() {
     assert_eq!(trees, 1, "{t}");
 }
 
-/// A `let` with no value is bound to a placeholder, then assigned.
+/// A `let` with no value is a `Declare` (no placeholder), assigned on every path.
 #[test]
-fn a_late_initialized_let_gets_a_placeholder() {
+fn a_late_initialized_let_is_declared() {
     let (_, t) = lowered(
         "fn f(c: bool) -> int {\n let x: int\n if c { x = 1 } else { x = 2 }\n return x\n}",
         &["f"],
     );
-    assert!(t.contains("let l1 = 0:i32"), "{t}");
+    assert!(t.contains("declare l1") && !t.contains("let l1"), "{t}");
 }

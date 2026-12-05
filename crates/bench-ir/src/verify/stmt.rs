@@ -36,7 +36,7 @@ impl<'a> Walk<'a> {
                 {
                     *a = true;
                 }
-                let pt = self.place_ty(place, at);
+                let pt = self.place_ty_of(place, at, true);
                 if let (Some(t), Some(pt)) = (t, pt) {
                     self.same(at, "the stored expression", t, pt);
                 }
