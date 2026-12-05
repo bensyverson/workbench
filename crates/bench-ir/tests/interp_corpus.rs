@@ -30,7 +30,7 @@ fn every_lowered_rt_program_runs_as_bench_eval_runs_it() {
             continue;
         }
         match both(&src, "main", Budget::default()) {
-            Some((a, b)) => match agree(&a, &b) {
+            Some((a, b)) => match agree(&full, &a, &b) {
                 Some(widened) => {
                     compared += 1;
                     widened_n += usize::from(widened);
@@ -59,14 +59,11 @@ fn has_main(c: &Checked) -> bool {
 fn a_budget_one_short_traps_where_bench_eval_traps() {
     let mut bad = Vec::new();
     let mut trapped = 0;
+    let mut widened_cut = 0;
     for (name, src) in corpus() {
         let full = format!("bench 1\n{src}\n");
         let c = bench_check::check_source(&full);
         if !c.ok() || !has_main(&c) {
-            continue;
-        }
-        // A constant is computed once, at lowering: a cut budget cannot trap inside it.
-        if src.lines().any(|l| l.starts_with("let ")) {
             continue;
         }
         let Ok(p) = lowered(&c, "main") else { continue };
@@ -96,7 +93,12 @@ fn a_budget_one_short_traps_where_bench_eval_traps() {
             if account(&a).starts_with("trap") {
                 trapped += 1;
             }
-            if agree(&a, &r).is_none() {
+            let widened = agree(&full, &a, &r);
+            widened_cut += usize::from(widened == Some(true));
+            if widened == Some(true) {
+                println!("WIDENED {name} cut {i}");
+            }
+            if widened.is_none() {
                 bad.push(format!(
                     "{name} cut {i}\n  tree {}\n  ir   {}",
                     account(&a),
@@ -105,7 +107,9 @@ fn a_budget_one_short_traps_where_bench_eval_traps() {
             }
         }
     }
-    println!("trapped {trapped}");
+    println!("trapped {trapped}, place span widened {widened_cut}");
+    // Cells traps of a store whose place has no span of its own (parity leaf 2Dcv8Q).
+    assert!(widened_cut <= 5, "{widened_cut}");
     assert!(bad.is_empty(), "{} differ:\n{}", bad.len(), bad.join("\n"));
     assert!(trapped >= 100, "{trapped}");
 }

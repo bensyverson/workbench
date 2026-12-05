@@ -143,6 +143,10 @@ pub struct Function {
     /// Whether entering it charges a step and a depth level (true for the author's functions and
     /// lifted lambdas; false for core-library bodies and the helpers lowering makes).
     pub counted: bool,
+    /// A core body or a closure union's `apply`: it has no source of its own, so a trap inside it, and
+    /// the charge of each call it makes, are reported at the call that entered it, and a push in it
+    /// charges no cells (the body ends in the charge of the primitive it stands for).
+    pub core: bool,
     pub exprs: Vec<Expr>,
     pub stmts: Vec<Stmt>,
     pub blocks: Vec<Vec<StmtId>>,
@@ -173,6 +177,10 @@ pub struct Program {
     pub funcs: Vec<Function>,
     /// Source name to function.
     pub entries: Vec<(String, FuncId)>,
+    /// How each constant is computed, in the order bench-eval computes them: an engine runs these
+    /// first under the run's budget (a constant that traps stops the program), then resets its
+    /// counts. `consts` keeps the values lowering computed, for a backend that does not run them.
+    pub inits: Vec<(ConstId, FuncId)>,
     /// File names, indexed by `FileId`.
     pub files: Vec<String>,
 }

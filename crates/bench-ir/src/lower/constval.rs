@@ -4,7 +4,8 @@
 //! cells, as in bench-eval. A constant that traps stops bench-eval's program, so it is a
 //! lowering error here.
 
-use super::{LowerError, Lowerer, R};
+use super::fx::Fx;
+use super::{LowerError, Lowerer, R, Src, Subst, src_span};
 use crate::ir::*;
 use crate::span::SrcSpan;
 use crate::types::{FloatTy, Ty, TypeId};
@@ -121,5 +122,44 @@ fn run_error_text(e: &bench_eval::RunError) -> String {
     match e {
         bench_eval::RunError::Trap(t) => format!("it traps `{}` in {}", t.kind.code(), t.function),
         other => format!("{other:?}"),
+    }
+}
+
+impl<'a> Lowerer<'a> {
+    /// Every constant of the program as an initializer function, in the order bench-eval
+    /// computes them (`Checked::const_order`): an engine runs these first under the run's
+    /// budget, so a constant that traps stops the program as it does in bench-eval. The values
+    /// lowering computed stay in `consts` for a backend that does not run them.
+    pub fn lower_const_inits(&mut self) -> R<()> {
+        let c = self.c;
+        for d in c.const_order.clone() {
+            if d.file == c.core_file {
+                continue;
+            }
+            let Some(bench_check::DeclInfo::Const { ty }) = c.decl(d) else {
+                continue;
+            };
+            let Some(bench_syntax::ast::Decl::Const { head, value, .. }) =
+                c.file(d.file).parsed.file.decls.get(d.index as usize)
+            else {
+                continue;
+            };
+            let span = src_span(d.file, head.span);
+            let want = self.ir_ty(*ty, &Subst::new(), span)?;
+            let cid = self.const_id(d, want, span)?;
+            let name = format!("init {}", head.name);
+            let mut fx = Fx::new(self, Src::User, d, Vec::new(), Subst::new(), &name, want, None, span);
+            fx.fb.counted(false);
+            let v = fx.expr_as(*value, want)?;
+            fx.at(fx.espan(*value));
+            fx.emit(StmtKind::Return(Some(v)));
+            let stmts = fx.cur.pop().unwrap_or_default();
+            fx.fb.body(stmts);
+            let f = fx.fb.finish();
+            let id = FuncId(self.prog.funcs.len() as u32);
+            self.prog.funcs.push(f);
+            self.prog.inits.push((cid, id));
+        }
+        Ok(())
     }
 }

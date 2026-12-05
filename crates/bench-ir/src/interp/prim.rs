@@ -34,7 +34,8 @@ fn property_of(name: &str) -> Option<Prop> {
 
 impl<T: Tracer> Interp<'_, T> {
     pub(super) fn prim(&mut self, name: &str, result: TypeId, first: Option<TypeId>, mut args: Vec<Val>) -> R {
-        let (fid, span) = (self.here.file, self.here.range);
+        let here = self.spot();
+        let (fid, span) = (here.file, here.range);
         if let (Some(p), [o]) = (property_of(name), args.as_slice()) {
             return self.property(fid, span, p, o);
         }

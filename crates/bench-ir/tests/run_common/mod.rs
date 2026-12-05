@@ -78,7 +78,7 @@ pub fn both(src: &str, entry: &str, budget: Budget) -> Option<(Execution, Execut
 /// through a place may carry the whole assignment's span in the IR where bench-eval has the
 /// place's own (a `Place` holds no span of its own; a finding for the parity leaf). `Some(true)`
 /// is that widening.
-pub fn agree(tree: &Execution, ir: &Execution) -> Option<bool> {
+pub fn agree(src: &str, tree: &Execution, ir: &Execution) -> Option<bool> {
     let (a, b) = (account(tree), account(ir));
     if a == b {
         return Some(false);
@@ -91,6 +91,7 @@ pub fn agree(tree: &Execution, ir: &Execution) -> Option<bool> {
         && y.span.start <= x.span.start
         && x.span.end <= y.span.end
         && tree.counts == ir.counts
+        && store_through_a_place(src, y.span)
     {
         return Some(true);
     }
@@ -209,4 +210,31 @@ pub fn corpus() -> Vec<(String, String)> {
         }
     }
     all
+}
+
+/// Whether the source at `span` is a store through a place or a changing call (an assignment, or
+/// a call of `push`, `insert`, `remove`, `swapAt`, `truncate`, `removeFirst`, `removeLast`, or a call
+/// that passes a place `&<place>` to an `inout` parameter): the
+/// only nodes whose place the IR does not give a span of its own.
+pub fn store_through_a_place(src: &str, span: wb_base::Span) -> bool {
+    let text = src.get(span.start..span.end).unwrap_or("");
+    let plain = text
+        .replace("==", "")
+        .replace("!=", "")
+        .replace("<=", "")
+        .replace(">=", "")
+        .replace("=>", "");
+    plain.contains('=')
+        || text.contains('&')
+        || [
+            "push(",
+            "insert(",
+            "remove(",
+            "swapAt(",
+            "truncate(",
+            "removeFirst(",
+            "removeLast(",
+        ]
+        .iter()
+        .any(|c| text.contains(c))
 }

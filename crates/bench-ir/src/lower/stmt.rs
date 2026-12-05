@@ -131,6 +131,12 @@ impl Fx<'_, '_> {
         match pattern {
             BindingPattern::Name(_) => {
                 let l = locals[0];
+                if self.lw.is_func(self.src, self.local_info(l, sp)?.ty) {
+                    let Some(v) = value else {
+                        return Err(self.unsupported(sp, "a function-typed `let` assigned later"));
+                    };
+                    return self.bind_fnval(l, v);
+                }
                 let ir = self.declare(l, sp)?;
                 let ty = self.fb.local_ty(ir);
                 match value {

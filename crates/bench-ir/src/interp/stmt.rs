@@ -407,12 +407,23 @@ impl<T: Tracer> Interp<'_, T> {
         if matches!(op, ChangeOp::Insert | ChangeOp::Remove) && on_list {
             return Err(self.internal_here());
         }
+        let here = self.spot();
         let cx = CoreCx {
-            fid: self.here.file,
-            span: self.here.range,
+            fid: here.file,
+            span: here.range,
             recv_ty,
         };
-        let got = self.core_call_named(op.name(), None, &mut full, &cx)?;
+        // A push in an uncounted function (a core body) is free: the body ends in the charge of
+        // the primitive it stands for (`lower/core_bodies.bench`).
+        self.cells_free = self.frame()?.site.is_some() && matches!(op, ChangeOp::Push);
+        let got = self.core_call_named(op.name(), None, &mut full, &cx);
+        self.cells_free = false;
+        let got = got?;
+        if self.frame()?.guard_pushes
+            && let Val::List(l) = &full[0]
+        {
+            self.meter.guard(l.len()).map_err(|k| self.trap(k))?;
+        }
         let list = full.swap_remove(0);
         self.place_put(place, list)?;
         if let Some(d) = dst {

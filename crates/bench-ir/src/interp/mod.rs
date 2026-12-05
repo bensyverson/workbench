@@ -81,6 +81,12 @@ struct Frame {
     counted: bool,
     /// The call stands in a `TryCall`, so it may end in a failure.
     try_call: bool,
+    /// Where an uncounted function (a core body, an `apply`) stands: the call that entered it, or the
+    /// site of the uncounted function that called it. Traps inside are reported there.
+    site: Option<SrcSpan>,
+    /// `flatMap`'s body: a push is checked against the cells budget without being counted, as
+    /// bench-rt's `flatMap` guards a batch before it builds it.
+    guard_pushes: bool,
 }
 
 /// An interpreter over one IR [`Program`]. `T` is the trace hook; the default [`NoTrace`] compiles
@@ -102,6 +108,8 @@ pub struct Interp<'p, T: Tracer = NoTrace> {
     /// Where the running node stands: the span of a trap or an internal error.
     here: SrcSpan,
     scratch: Vec<place::Seg>,
+    /// Set while a push in an uncounted function runs: it charges no cells.
+    cells_free: bool,
     tracer: T,
 }
 
@@ -152,6 +160,7 @@ impl<'p, T: Tracer> Interp<'p, T> {
             outcome: None,
             here: none,
             scratch: Vec::new(),
+            cells_free: false,
             tracer,
         })
     }
@@ -171,13 +180,22 @@ impl<'p, T: Tracer> Interp<'p, T> {
     // ---- errors ----
 
     pub(crate) fn trap(&self, kind: TrapKind) -> Flow {
-        Flow::Trap(Box::new(Trap::new(kind, self.here.file, self.here.range)))
+        let here = self.spot();
+        Flow::Trap(Box::new(Trap::new(kind, here.file, here.range)))
+    }
+
+    /// Where a trap or an internal error is reported: the node that is running, or, inside a core
+    /// body or an `apply` (an uncounted function, which has no source of its own), the call that
+    /// entered it, as the design says: the core is opaque, as a primitive is.
+    pub(crate) fn spot(&self) -> SrcSpan {
+        self.frames.last().and_then(|f| f.site).unwrap_or(self.here)
     }
 
     pub(crate) fn internal_here(&self) -> Flow {
+        let here = self.spot();
         Flow::Internal(Internal {
-            file: self.here.file,
-            span: self.here.range,
+            file: here.file,
+            span: here.range,
         })
     }
 
@@ -268,6 +286,8 @@ impl<'p, T: Tracer> Interp<'p, T> {
             *locals.get_mut(p.local.index()).ok_or_else(|| self.internal_here())? = a;
         }
         let try_call = matches!(self.tasks.last(), Some(Task::TryFin(_)));
+        let site = if f.core { Some(self.spot()) } else { None };
+        let guard_pushes = f.core && f.name.starts_with("hof_flatMap");
         self.frames.push(Frame {
             func: callee,
             locals,
@@ -276,6 +296,8 @@ impl<'p, T: Tracer> Interp<'p, T> {
             call,
             counted: f.counted,
             try_call,
+            site,
+            guard_pushes,
         });
         self.tasks.push(Task::Block(f.body, 0));
         Ok(())
@@ -327,7 +349,7 @@ impl<'p, T: Tracer> Interp<'p, T> {
         Ok(())
     }
 
-    fn run_entry(&mut self, entry: &str, args: Vec<Val>) -> Result<Outcome, RunError> {
+    fn run_entry(&mut self, entry: &str, args: Vec<Val>, budget: Budget) -> Result<Outcome, RunError> {
         let Some((_, id)) = self.prog.entries.iter().find(|(n, _)| n == entry) else {
             return Err(RunError::NoSuchFunction(entry.to_string()));
         };
@@ -341,6 +363,35 @@ impl<'p, T: Tracer> Interp<'p, T> {
                 got: args.len(),
             });
         }
+        // The constants first, in bench-eval's order and under the budget: one that traps stops
+        // the program (with no counts, as bench-eval's `Program::new` gives none); the counts
+        // start over for the run.
+        for (cid, init) in &self.prog.inits {
+            self.here = SrcSpan::new(0, 0, 0);
+            let ran = self.push_frame(*init, Vec::new(), None).and_then(|()| self.run());
+            let value = match (ran, self.outcome.take()) {
+                (Ok(()), Some(Ok(v))) => v,
+                (Err(Flow::Trap(t)), _) => {
+                    let t = self.named(*t);
+                    self.meter.reset(budget);
+                    return Err(RunError::Trap(t));
+                }
+                _ => {
+                    self.meter.reset(budget);
+                    return Err(RunError::Internal(Internal {
+                        file: self.here.file,
+                        span: self.here.range,
+                    }));
+                }
+            };
+            if let Some(slot) = self.consts.get_mut(cid.index()) {
+                *slot = value;
+            }
+            self.tasks.clear();
+            self.vals.clear();
+            self.frames.clear();
+        }
+        self.meter.reset(budget);
         // The entry call's own step and depth are charged at the host's site, as bench-eval does.
         self.here = SrcSpan::new(0, 0, 0);
         let ran = self.push_frame(id, args, None).and_then(|()| self.run());
@@ -390,7 +441,7 @@ impl<T: Tracer> Engine for Interp<'_, T> {
         self.frames.clear();
         self.failed = false;
         self.outcome = None;
-        let result = self.run_entry(entry, args);
+        let result = self.run_entry(entry, args, budget);
         let counts: Counts = self.meter.counts();
         // The frames of a run that stopped are dropped here, not on the next call.
         self.tasks.clear();
@@ -402,6 +453,9 @@ impl<T: Tracer> Engine for Interp<'_, T> {
 
 impl<T: Tracer> CoreHost for Interp<'_, T> {
     fn charge(&mut self, n: usize, fid: FileId, span: Span) -> R<()> {
+        if self.cells_free {
+            return Ok(());
+        }
         self.meter.charge(n).map_err(|k| self.trap_at(fid, k, span))
     }
     fn guard(&self, n: usize, fid: FileId, span: Span) -> R<()> {

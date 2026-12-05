@@ -569,7 +569,20 @@ impl<'a> Walk<'a> {
     pub(super) fn place_ty_of(&mut self, place: &Place, at: Node, plain_store: bool) -> Option<TypeId> {
         let mut ok = true;
         for l in place.locals() {
+            // An entry's default is read only when the key is missing, so it may be a `Declare`d
+            // local that the missing arm sets: it must exist and be in scope, not be set.
+            let is_default = place
+                .path
+                .iter()
+                .any(|s| matches!(s, Step::Entry { default: Some(d), .. } if *d == l));
+            let was = self.assigned.get(l.index()).copied();
+            if is_default && let Some(slot) = self.assigned.get_mut(l.index()) {
+                *slot = true;
+            }
             ok &= self.use_local(l, at);
+            if is_default && let (Some(slot), Some(w)) = (self.assigned.get_mut(l.index()), was) {
+                *slot = w;
+            }
         }
         if !ok {
             return None;

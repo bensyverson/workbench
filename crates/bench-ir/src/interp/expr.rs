@@ -228,12 +228,18 @@ impl<T: Tracer> Interp<'_, T> {
                 }))
             }
             ExprKind::MakeCase { case, fields } => {
-                let Some(Ty::Union { decl, .. }) = self.prog.types.get(ex.ty) else {
-                    return Err(self.internal_here());
+                // A closure union has no declaration: its cases are told apart by index alone.
+                let decl = match self.prog.types.get(ex.ty) {
+                    Some(Ty::Union { decl, .. }) => *decl,
+                    Some(Ty::Closures { .. }) => bench_check::DeclRef {
+                        file: bench_check::FileId(u32::MAX),
+                        index: u32::MAX,
+                    },
+                    _ => return Err(self.internal_here()),
                 };
                 let fs = self.pop_n(fields.len())?;
                 Val::Case(Rc::new(Rec {
-                    decl: *decl,
+                    decl,
                     index: *case,
                     fields: fs,
                 }))

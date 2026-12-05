@@ -383,7 +383,8 @@ fn function(p: &Program, id: FuncId, f: &Function, opts: &PrintOptions, out: &mu
     if let Some(fails) = f.fails {
         let _ = write!(out, " fails {}", p.types.show(fails));
     }
-    out.push_str(if f.counted { " counted\n" } else { " uncounted\n" });
+    out.push_str(if f.counted { " counted" } else { " uncounted" });
+    out.push_str(if f.core { " core\n" } else { "\n" });
     for (i, l) in f.locals.iter().enumerate() {
         let _ = writeln!(out, "  local l{i} {}: {} {}", l.name, p.types.show(l.ty), l.span);
     }

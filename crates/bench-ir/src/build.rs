@@ -22,6 +22,7 @@ impl FuncBuilder {
                 fails: None,
                 locals: Vec::new(),
                 counted: true,
+                core: false,
                 exprs: Vec::new(),
                 stmts: Vec::new(),
                 blocks: vec![Vec::new()],
@@ -33,6 +34,11 @@ impl FuncBuilder {
 
     pub fn fails(&mut self, ty: TypeId) -> &mut Self {
         self.f.fails = Some(ty);
+        self
+    }
+
+    pub fn core(&mut self, core: bool) -> &mut Self {
+        self.f.core = core;
         self
     }
 

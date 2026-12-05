@@ -113,7 +113,7 @@ fn every_first_order_function_of_the_ports_and_the_corpus_lowers_and_verifies() 
         let (ok, unsupported) = lower_each(&c, &p.display().to_string());
         lowered_fns += ok;
         for m in unsupported {
-            if m.contains("Z2u2WW") || m.contains("lambda") || m.contains("function value") {
+            if m.contains("takes a function") || m.contains("splitBefore") {
                 lambda_fns += 1;
             } else {
                 other.push(format!("{}: {m}", p.display()));
@@ -129,7 +129,7 @@ fn every_first_order_function_of_the_ports_and_the_corpus_lowers_and_verifies() 
     }
     assert!(
         other.is_empty(),
-        "forms lowering neither lowers nor reports as Z2u2WW's: {other:#?}"
+        "forms lowering neither lowers nor reports as taking a function: {other:#?}"
     );
     assert!(lowered_fns >= 90, "{lowered_fns}");
 }
@@ -308,14 +308,14 @@ fn a_generic_function_is_copied_per_type_arguments() {
     );
 }
 
-/// A lambda is reported, never lowered wrongly or panicked on.
+/// A lambda lowers (leaf Z2u2WW); an unknown entry is reported.
 #[test]
-fn a_lambda_is_reported_as_unsupported() {
+fn a_lambda_lowers_and_an_unknown_entry_is_reported() {
     let src = "bench 1\nfn f(xs: [int]) -> [int] { return xs.map((x) => x + 1) }\n";
     let c = check_source(src);
     assert!(c.ok());
-    let e = lower(&c, &["f"]).expect_err("lowered a lambda");
-    assert!(!e.internal && e.message.contains("Z2u2WW"), "{e}");
+    let p = lower(&c, &["f"]).expect("lowers");
+    assert!(verify(&p).is_empty());
     let e = lower(&c, &["nope"]).expect_err("no such entry");
     assert!(e.message.contains("no function named nope"), "{e}");
 }

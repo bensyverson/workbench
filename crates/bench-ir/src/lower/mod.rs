@@ -10,9 +10,15 @@
 
 mod call;
 mod constval;
+pub mod core_bodies;
+mod defun;
 mod expr;
+mod fnval;
 mod fx;
+mod hof;
+mod lift;
 mod place;
+mod shape;
 mod stmt;
 
 use crate::build::FuncBuilder;
@@ -23,6 +29,7 @@ use bench_check::ty::{self, TyKind};
 use bench_check::{Checked, DeclInfo, DeclRef, FileId, TyId};
 use bench_syntax::ast::Decl;
 use fx::Fx;
+use shape::Shape;
 use std::collections::{HashMap, HashSet};
 use wb_base::Span;
 
@@ -63,22 +70,50 @@ pub(crate) fn stack_mark() -> usize {
 /// What a type parameter was given: the IR type, by the checker's `Param` type.
 pub(crate) type Subst = HashMap<TyId, TypeId>;
 
-/// One function copy: a declaration and the types its type parameters stand for.
+/// Which checked program a declaration is in: yours, or the core's higher-order bodies
+/// (`core_bodies.bench`, checked as a file of its own).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Src {
+    User,
+    Core,
+}
+
+/// One function copy: a declaration, the types its type parameters stand for, the shape of each
+/// function value it takes, and (for a core body) the failure it passes up.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct InstKey {
-    decl: DeclRef,
-    args: Vec<TypeId>,
+pub(crate) struct InstKey {
+    pub src: Src,
+    pub decl: DeclRef,
+    pub args: Vec<TypeId>,
+    pub shapes: Vec<Shape>,
+    pub fails: Option<TypeId>,
+}
+
+/// What is left to lower: a function copy or a lifted lambda.
+pub(crate) enum Work {
+    Inst(FuncId, InstKey),
+    Lambda(FuncId, Shape),
 }
 
 pub(crate) struct Lowerer<'a> {
     pub c: &'a Checked,
+    /// The core's higher-order bodies, checked.
+    pub cores: &'a Checked,
     pub prog: Program,
     nominal: HashMap<DeclRef, TypeId>,
     names: HashSet<String>,
     instances: HashMap<InstKey, FuncId>,
-    work: Vec<(FuncId, InstKey)>,
+    pub(crate) lifted: HashMap<Shape, FuncId>,
+    pub(crate) work: Vec<Work>,
+    /// The copy being lowered, and for each copy the one that first asked for it: a chain of
+    /// copies that grows a shape each time is a recursion that would not end (`defun.rs`).
+    pub(crate) current: Option<usize>,
+    pub(crate) insts: Vec<defun::InstInfo>,
+    pub(crate) unions: Vec<defun::Union>,
+    pub(crate) dyn_params: HashMap<(Src, DeclRef, Vec<TypeId>, usize), usize>,
     /// Per file: the expressions used as a `T` that are typed `T?` (flow proved them present).
     narrow: Vec<HashSet<bench_syntax::ast::ExprId>>,
+    narrow_core: Vec<HashSet<bench_syntax::ast::ExprId>>,
     /// [`stack_mark`] at the entry of [`lower`].
     stack_top: usize,
     /// How far below `stack_top` lowering may go.
@@ -100,7 +135,26 @@ pub fn lower(c: &Checked, entries: &[&str]) -> Result<Program, LowerError> {
 /// internal) once it has used `stack_budget` bytes below this call. A worker thread or a test
 /// with a small stack passes less than its stack; [`STACK_BUDGET`] assumes the host has more.
 pub fn lower_in(c: &Checked, entries: &[&str], stack_budget: usize) -> Result<Program, LowerError> {
+    let cores = core_bodies::checked();
+    if !cores.ok() {
+        return Err(LowerError {
+            internal: true,
+            message: format!("the core's bodies do not check: {:?}", cores.diagnostics),
+            span: SrcSpan::new(0, 0, 0),
+        });
+    }
     let mut lw = Lowerer {
+        cores: &cores,
+        lifted: HashMap::new(),
+        current: None,
+        insts: Vec::new(),
+        unions: Vec::new(),
+        dyn_params: HashMap::new(),
+        narrow_core: cores
+            .files
+            .iter()
+            .map(|f| f.narrow_uses.iter().copied().collect())
+            .collect(),
         stack_top: stack_mark(),
         stack_budget,
         eval: None,
@@ -129,12 +183,37 @@ pub fn lower_in(c: &Checked, entries: &[&str], stack_budget: usize) -> Result<Pr
                 span,
             });
         };
-        let id = lw.instance(decl, Vec::new());
+        if let Some(DeclInfo::Fn(sig)) = c.decl(decl)
+            && sig.params.iter().any(|p| lw.is_func(Src::User, p.ty))
+        {
+            return Err(LowerError {
+                internal: false,
+                message: format!("{name} takes a function, which a host cannot pass: an entry point takes values"),
+                span,
+            });
+        }
+        let id = lw.instance(Src::User, decl, Vec::new(), Vec::new(), None);
         lw.prog.entries.push((name.to_string(), id));
     }
-    while let Some((id, key)) = lw.work.pop() {
-        let f = Fx::lower_function(&mut lw, id, &key)?;
-        lw.prog.funcs[id.index()] = f;
+    lw.lower_const_inits()?;
+    loop {
+        while let Some(w) = lw.work.pop() {
+            match w {
+                Work::Inst(id, key) => {
+                    lw.current = lw.insts.iter().position(|i| i.func == id);
+                    let f = Fx::lower_function(&mut lw, id, &key)?;
+                    lw.prog.funcs[id.index()] = f;
+                }
+                Work::Lambda(id, shape) => {
+                    lw.current = lw.insts.iter().position(|i| i.func == id);
+                    let f = Fx::lower_lambda(&mut lw, id, &shape)?;
+                    lw.prog.funcs[id.index()] = f;
+                }
+            }
+        }
+        if !lw.finish_unions()? {
+            break;
+        }
     }
     Ok(lw.prog)
 }
@@ -152,18 +231,49 @@ impl<'a> Lowerer<'a> {
         &self.c.file(d.file).parsed.file.decls[d.index as usize].head().name
     }
 
-    /// The function copy for `decl` at `args`, queued for lowering the first time it is asked for.
-    pub fn instance(&mut self, decl: DeclRef, args: Vec<TypeId>) -> FuncId {
-        let key = InstKey { decl, args };
+    /// The checked program a declaration of `src` is in.
+    pub fn checked(&self, src: Src) -> &'a Checked {
+        match src {
+            Src::User => self.c,
+            Src::Core => self.cores,
+        }
+    }
+
+    /// The function copy for `decl` at `args` and `shapes`, queued for lowering the first time it
+    /// is asked for.
+    pub fn instance(
+        &mut self,
+        src: Src,
+        decl: DeclRef,
+        args: Vec<TypeId>,
+        shapes: Vec<Shape>,
+        fails: Option<TypeId>,
+    ) -> FuncId {
+        let key = InstKey {
+            src,
+            decl,
+            args,
+            shapes,
+            fails,
+        };
         if let Some(id) = self.instances.get(&key) {
             return *id;
         }
         let id = FuncId(self.prog.funcs.len() as u32);
         let unit = self.prog.types.unit();
-        let b = FuncBuilder::new(self.decl_name(decl), unit, SrcSpan::new(0, 0, 0));
+        let name = self.checked(src).file(decl.file).parsed.file.decls[decl.index as usize]
+            .head()
+            .name
+            .clone();
+        let b = FuncBuilder::new(&name, unit, SrcSpan::new(0, 0, 0));
         self.prog.funcs.push(b.finish());
         self.instances.insert(key.clone(), id);
-        self.work.push((id, key));
+        self.insts.push(defun::InstInfo {
+            func: id,
+            key: Some(key.clone()),
+            parent: self.current,
+        });
+        self.work.push(Work::Inst(id, key));
         id
     }
 
@@ -183,13 +293,17 @@ impl<'a> Lowerer<'a> {
 
     /// An IR type for a checker type; `subst` gives each type parameter's IR type.
     pub fn ir_ty(&mut self, t: TyId, subst: &Subst, at: SrcSpan) -> R<TypeId> {
+        self.ir_ty_in(self.c, t, subst, at)
+    }
+
+    /// Like [`Lowerer::ir_ty`], for a type of another checked program (the core bodies').
+    pub fn ir_ty_in(&mut self, c: &'a Checked, t: TyId, subst: &Subst, at: SrcSpan) -> R<TypeId> {
         let bad = |what: &str| LowerError {
             internal: true,
             message: format!("type {what} reached lowering"),
             span: at,
         };
         self.check_stack(at)?;
-        let c = self.c;
         Ok(match c.types.kind(t).clone() {
             TyKind::Error => return Err(bad("error")),
             TyKind::Never => return Err(bad("never")),
@@ -220,32 +334,32 @@ impl<'a> Lowerer<'a> {
             TyKind::Vec(n) => self.prog.types.vec(n, FloatTy::F64),
             TyKind::VecF(n) => self.prog.types.vec(n, FloatTy::F32),
             TyKind::List { elem, max } => {
-                let e = self.ir_ty(elem, subst, at)?;
+                let e = self.ir_ty_in(c, elem, subst, at)?;
                 self.prog.types.list(e, max.map(|m| m as u32))
             }
             TyKind::Map(k, v) => {
-                let (k, v) = (self.ir_ty(k, subst, at)?, self.ir_ty(v, subst, at)?);
+                let (k, v) = (self.ir_ty_in(c, k, subst, at)?, self.ir_ty_in(c, v, subst, at)?);
                 self.prog.types.map(k, v)
             }
             TyKind::Set(e) => {
-                let e = self.ir_ty(e, subst, at)?;
+                let e = self.ir_ty_in(c, e, subst, at)?;
                 self.prog.types.set(e)
             }
             TyKind::Tuple(items) => {
                 let mut out = Vec::new();
                 for i in items {
-                    out.push(self.ir_ty(i, subst, at)?);
+                    out.push(self.ir_ty_in(c, i, subst, at)?);
                 }
                 self.prog.types.tuple(out)
             }
             TyKind::Optional(inner) => {
-                let i = self.ir_ty(inner, subst, at)?;
+                let i = self.ir_ty_in(c, inner, subst, at)?;
                 self.prog.types.opt(i)
             }
             TyKind::Func { .. } => {
                 return Err(LowerError {
-                    internal: false,
-                    message: "a function value (lambdas are leaf Z2u2WW)".into(),
+                    internal: true,
+                    message: "a function type reached the IR (a function value is a shape, never a type)".into(),
                     span: at,
                 });
             }

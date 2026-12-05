@@ -18,7 +18,7 @@ impl Fx<'_, '_> {
     pub fn place_of(&mut self, id: AExpr) -> R<Place> {
         let sp = self.espan(id);
         let p = self.place_of_node(id)?;
-        if self.lw.narrow[self.file.0 as usize].contains(&id) {
+        if self.narrowed(id) {
             let t = self.place_type(&p, sp)?;
             if matches!(self.kind(t), Ty::Opt(_)) {
                 return Ok(p.with(Step::Unwrap));
@@ -80,28 +80,27 @@ impl Fx<'_, '_> {
                 // path (`KeyMissing` never traps). A missing parent counts as a missing key.
                 let bool_ = self.tys().bool_();
                 let missing = self.e(bool_, ExprKind::KeyMissing { place: p.clone(), key });
-                let opt_val = self.tys().opt(val);
-                let key_ty = self.fb.local_ty(key);
-                let v = self.cond_value(
-                    missing,
-                    val,
-                    sp,
-                    |fx| fx.arm_value(d, val),
-                    |fx| {
-                        // Present, so the path is in range and the read cannot trap.
-                        let m = fx.e(mt, ExprKind::Read(p.clone()));
-                        let kr = fx.e(key_ty, ExprKind::Local(key));
-                        let got = fx.e(
-                            opt_val,
-                            ExprKind::Prim {
-                                op: PrimOp::new("get"),
-                                args: vec![m, kr],
-                            },
-                        );
-                        Ok(Some(fx.e(val, ExprKind::Unwrap(got))))
-                    },
-                )?;
-                self.spill_local("d", v)
+                // The local holds the default alone, set only when the key is missing: holding
+                // the existing value too would share the live list, and a push would copy it.
+                let dl = self.local("d", val);
+                self.at(sp);
+                self.emit(StmtKind::Declare(dl));
+                let ((), stmts) = self.capture(|fx| {
+                    if let Some(v) = fx.arm_value(d, val)? {
+                        fx.at(sp);
+                        fx.emit(StmtKind::Set(Place::local(dl), v));
+                    }
+                    Ok(())
+                })?;
+                let then = self.fb.block(stmts);
+                let els = self.fb.block(vec![]);
+                self.at(sp);
+                self.emit(StmtKind::If {
+                    cond: missing,
+                    then,
+                    els,
+                });
+                dl
             }
         };
         Ok(p.with(Step::Entry { key, default: Some(dl) }))

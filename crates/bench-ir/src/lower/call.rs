@@ -50,7 +50,7 @@ impl Fx<'_, '_> {
     /// the chain's inner type (the checker refuses a chain that would be `T??`).
     fn chain_call(&mut self, ci: &CallInfo, info: &ExprInfo, sp: Span) -> R<ExprId> {
         // A unit call's chain is `unit?`, which the IR cannot hold: it never gets a type here.
-        let ck: &bench_check::Checked = self.lw.c;
+        let ck: &bench_check::Checked = self.c;
         let unit_inner = ck
             .types
             .optional_inner(info.ty)
@@ -72,13 +72,13 @@ impl Fx<'_, '_> {
             return Err(self.internal(sp, "a call in a `?.` chain with no receiver"));
         };
         if let CallTarget::Core(d) = &ci.target
-            && CHANGING.contains(&self.lw.decl_name(*d))
+            && CHANGING.contains(&self.decl_name(*d))
         {
             return Err(self.unsupported(sp, "a changing call inside a `?.` chain"));
         }
         let obj = self.expr(recv)?;
         let fails = match &ci.target {
-            CallTarget::Fn(d) => matches!(self.lw.c.decl(*d), Some(DeclInfo::Fn(sig)) if sig.fails.can_fail()),
+            CallTarget::Fn(d) => matches!(self.c.decl(*d), Some(DeclInfo::Fn(sig)) if sig.fails.can_fail()),
             _ => false,
         };
         if matches!(self.kind(own), Ty::Unit) {
@@ -148,11 +148,13 @@ impl Fx<'_, '_> {
 
     fn call_to(&mut self, ci: &CallInfo, t: TypeId, sp: Span) -> R<ExprId> {
         match &ci.target {
+            // A core function that fails with its lambda's failure is resolved as a function.
+            CallTarget::Fn(d) if d.file == self.c.core_file => self.core_call(ci, *d, t, sp),
             CallTarget::Fn(d) => self.user_call(ci, *d, t, sp),
             CallTarget::Core(d) => self.core_call(ci, *d, t, sp),
-            CallTarget::Value | CallTarget::ListOf | CallTarget::Unwrap => {
-                Err(self.unsupported(sp, "a call on a function value, `List(n, f)` or `unwrap` (leaf Z2u2WW)"))
-            }
+            CallTarget::Value => self.value_call(ci, t, sp),
+            CallTarget::ListOf => self.list_of_call(ci, t, sp),
+            CallTarget::Unwrap => self.unwrap_call(ci, t, sp),
             CallTarget::With(fields) => self.with(ci, fields, t, sp),
             CallTarget::Clamp { .. } | CallTarget::RangeConvert { .. } => {
                 Err(self.unsupported(sp, "a number range's `.clamped()` or conversion (Bench stage 2)"))
@@ -216,32 +218,16 @@ impl Fx<'_, '_> {
     }
 
     fn user_call(&mut self, ci: &CallInfo, d: DeclRef, t: TypeId, sp: Span) -> R<ExprId> {
-        let c: &bench_check::Checked = self.lw.c;
-        let Some(DeclInfo::Fn(sig)) = c.decl(d) else {
-            return Err(self.internal(sp, "a call of a declaration that is not a function"));
-        };
         let mut targs = Vec::new();
         for a in &ci.type_args {
             targs.push(self.ty(*a, sp)?);
         }
-        let callee_subst: super::Subst = sig.type_params.iter().copied().zip(targs.iter().copied()).collect();
-        let mut srcs: Vec<(Option<AExpr>, bool, TypeId, Option<AExpr>)> = Vec::new();
-        for (i, ps) in sig.params.iter().enumerate() {
-            let pt = self.lw.ir_ty(ps.ty, &callee_subst, super::src_span(self.file, sp))?;
-            match ci.args.get(i) {
-                Some(a) => srcs.push((Some(a.expr), a.inout, pt, None)),
-                None => srcs.push((None, false, pt, ps.default)),
-            }
-        }
-        let parts = self.args_in_order(&srcs, d, sp)?;
-        let func = self.lw.instance(d, targs);
-        self.at(sp);
-        Ok(self.e(t, ExprKind::Call { func, args: parts }))
+        self.inst_call(self.src, d, &ci.args, targs, t, sp)
     }
 
     /// Lowers call arguments left to right (a default after them, in its own file); when a later
     /// one hoists statements the earlier values are spilled first.
-    fn args_in_order(
+    pub fn args_in_order(
         &mut self,
         srcs: &[(Option<AExpr>, bool, TypeId, Option<AExpr>)],
         decl: DeclRef,
@@ -271,19 +257,22 @@ impl Fx<'_, '_> {
     }
 
     fn core_call(&mut self, ci: &CallInfo, d: DeclRef, t: TypeId, sp: Span) -> R<ExprId> {
-        let c: &bench_check::Checked = self.lw.c;
-        let name = self.lw.decl_name(d).to_string();
+        let c: &bench_check::Checked = self.c;
+        let name = self.decl_name(d).to_string();
         let ast_args: Vec<AExpr> = ci.args.iter().map(|a| a.expr).collect();
-        for x in &ast_args {
-            if matches!(
+        if HIGHER_ORDER.contains(&name.as_str()) {
+            return self.hof_call(ci, &name, t, sp);
+        }
+        if ast_args.iter().any(|x| {
+            matches!(
                 self.cfile().expr(*x).map(|i| c.types.kind(i.ty)),
                 Some(bench_check::TyKind::Func { .. })
-            ) {
-                return Err(self.unsupported(sp, &format!("`{name}` with a function (leaf Z2u2WW)")));
-            }
-        }
-        if HIGHER_ORDER.contains(&name.as_str()) {
-            return Err(self.unsupported(sp, &format!("`{name}` (leaf Z2u2WW)")));
+            )
+        }) {
+            return Err(self.unsupported(
+                sp,
+                &format!("`{name}` takes a function and has no core body (`splitBefore`, `Bytes` `filter`/`sorted`)"),
+            ));
         }
         if CHANGING.contains(&name.as_str()) {
             return self.change_call(&name, &ast_args, sp);
@@ -298,7 +287,10 @@ impl Fx<'_, '_> {
             }
             let sub: super::Subst = sig.type_params.iter().copied().zip(targs).collect();
             for (i, ps) in sig.params.iter().enumerate().take(ast_args.len()) {
-                wants[i] = self.lw.ir_ty(ps.ty, &sub, super::src_span(self.file, sp)).ok();
+                wants[i] = self
+                    .lw
+                    .ir_ty_in(self.c, ps.ty, &sub, super::src_span(self.file, sp))
+                    .ok();
             }
         }
         let items: Vec<(AExpr, Option<TypeId>)> = ast_args.iter().copied().zip(wants).collect();

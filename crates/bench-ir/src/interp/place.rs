@@ -205,7 +205,11 @@ impl<T: Tracer> Interp<'_, T> {
         self.scratch = segs;
         let out = r.map_err(|e| self.place_err(e))?;
         // A new map key is a cell; storing over an old one is not.
-        self.charge_here(added)?;
+        // One at a time, as bench-eval adds them: a budget that runs out between two keys stops
+        // with the first one's cell counted, not both.
+        for _ in 0..added {
+            self.charge_here(1)?;
+        }
         Ok(out)
     }
 }

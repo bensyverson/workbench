@@ -1,7 +1,8 @@
 //! One function body being lowered: its builder, the checker-local to IR-local map, the block
 //! being filled and the helpers every construct uses (hoisting, spilling, coercions).
 
-use super::{InstKey, LowerError, Lowerer, R, Subst, src_span};
+use super::shape::FnVal;
+use super::{InstKey, LowerError, Lowerer, R, Src, Subst, src_span};
 use crate::build::FuncBuilder;
 use crate::ir::*;
 use crate::span::SrcSpan;
@@ -15,12 +16,27 @@ use wb_base::Span;
 pub(crate) struct Fx<'l, 'a> {
     pub lw: &'l mut Lowerer<'a>,
     pub fb: FuncBuilder,
+    /// The checked program being read, and which one it is.
+    pub c: &'a Checked,
+    pub src: Src,
+    /// The declaration whose body is read, and the type arguments of the copy being made (what
+    /// a lambda's shape needs to be lowered again later).
+    pub decl: DeclRef,
+    pub targs: Vec<TypeId>,
     /// The file whose syntax ids are being read (a parameter default is read in its own file).
     pub file: FileId,
     /// The locals of the declaration being lowered.
     pub body: &'a bench_check::BodyInfo,
     pub subst: Subst,
     pub locals: HashMap<bench_check::LocalId, LocalId>,
+    /// The function values held by locals of function type (a parameter, a `let`): a shape and
+    /// the IR locals that carry what it needs.
+    pub fvals: HashMap<bench_check::LocalId, FnVal>,
+    /// A core body passes a failing call's failure up without a `try` (the specializer's rule).
+    pub auto_try: bool,
+    /// The callee and the node of the call being lowered (read first thing by a call on a function value and by `unwrap`).
+    pub callee: Option<AExpr>,
+    pub call_node: Option<AExpr>,
     /// The blocks being filled, innermost last.
     pub cur: Vec<Vec<StmtId>>,
     pub loops: Vec<Label>,
@@ -36,9 +52,56 @@ pub(crate) struct Fx<'l, 'a> {
 }
 
 impl<'l, 'a> Fx<'l, 'a> {
+    /// A body's state with nothing declared yet.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        lw: &'l mut Lowerer<'a>,
+        src: Src,
+        decl: DeclRef,
+        targs: Vec<TypeId>,
+        subst: Subst,
+        name: &str,
+        result: TypeId,
+        fails: Option<TypeId>,
+        span: SrcSpan,
+    ) -> Fx<'l, 'a> {
+        let c = lw.checked(src);
+        let mut fx = Fx {
+            fb: FuncBuilder::new(name, result, span),
+            c,
+            src,
+            decl,
+            targs,
+            lw,
+            file: decl.file,
+            body: &c.file(decl.file).bodies[decl.index as usize],
+            subst,
+            locals: HashMap::new(),
+            fvals: HashMap::new(),
+            auto_try: src == Src::Core,
+            callee: None,
+            call_node: None,
+            cur: vec![Vec::new()],
+            loops: Vec::new(),
+            next_label: 0,
+            receiver: None,
+            try_done: None,
+            result,
+            fails,
+        };
+        if let Some(f) = fails {
+            fx.fb.fails(f);
+        }
+        if src == Src::Core {
+            fx.fb.counted(false);
+            fx.fb.core(true);
+        }
+        fx
+    }
+
     pub fn lower_function(lw: &'l mut Lowerer<'a>, id: FuncId, key: &InstKey) -> R<Function> {
         let _ = id;
-        let c: &'a Checked = lw.c;
+        let c: &'a Checked = lw.checked(key.src);
         let decl = key.decl;
         let file = c.file(decl.file);
         let Some(Decl::Fn(fd)) = file.parsed.file.decls.get(decl.index as usize) else {
@@ -57,47 +120,46 @@ impl<'l, 'a> Fx<'l, 'a> {
         };
         let span = src_span(decl.file, fd.head.span);
         let subst: Subst = sig.type_params.iter().copied().zip(key.args.iter().copied()).collect();
-        let result = lw.ir_ty(sig.ret, &subst, span)?;
-        let fails = match sig.fails {
-            Fails::No => None,
-            Fails::Message => Some(lw.prog.types.str_()),
-            Fails::Of(t) => Some(lw.ir_ty(t, &subst, span)?),
+        let result = lw.ir_ty_in(c, sig.ret, &subst, span)?;
+        let fails = match key.src {
+            Src::Core => key.fails,
+            Src::User => match sig.fails {
+                Fails::No => None,
+                Fails::Message => Some(lw.prog.types.str_()),
+                Fails::Of(t) => Some(lw.ir_ty_in(c, t, &subst, span)?),
+            },
         };
         let mut name = fd.head.name.clone();
         if !key.args.is_empty() {
             let shown: Vec<String> = key.args.iter().map(|t| lw.prog.types.show(*t)).collect();
             name = format!("{name}<{}>", shown.join(", "));
         }
-        let mut fx = Fx {
-            fb: FuncBuilder::new(&name, result, span),
-            lw,
-            file: decl.file,
-            body: &file.bodies[decl.index as usize],
-            subst,
-            locals: HashMap::new(),
-            cur: vec![Vec::new()],
-            loops: Vec::new(),
-            next_label: 0,
-            receiver: None,
-            try_done: None,
-            result,
-            fails,
-        };
-        if let Some(f) = fails {
-            fx.fb.fails(f);
+        if !key.shapes.is_empty() {
+            let shown: Vec<String> = key.shapes.iter().map(|s| lw.shape_name(s)).collect();
+            name = format!("{name}[{}]", shown.join(", "));
         }
+        let mut fx = Fx::new(lw, key.src, decl, key.args.clone(), subst, &name, result, fails, span);
         let body = &file.bodies[decl.index as usize];
         let param_locals = body
             .locals
             .iter()
             .enumerate()
             .filter(|(_, l)| matches!(l.kind, LocalKind::Param | LocalKind::InoutParam));
+        let mut shapes = key.shapes.iter();
         for ((i, info), ps) in param_locals.zip(&sig.params) {
-            let ty = fx.ty(ps.ty, fd.head.span)?;
             fx.fb.span = src_span(decl.file, info.span);
+            let id = bench_check::LocalId(i as u32);
+            if fx.lw.is_func(key.src, ps.ty) {
+                let Some(shape) = shapes.next() else {
+                    return Err(fx.internal(fd.head.span, "a function parameter with no shape"));
+                };
+                fx.param_fnval(id, &info.name, shape.clone(), span)?;
+                continue;
+            }
+            let ty = fx.ty(ps.ty, fd.head.span)?;
             let mode = if ps.inout { ParamMode::Inout } else { ParamMode::Value };
             let l = fx.fb.param(&info.name, ty, mode);
-            fx.locals.insert(bench_check::LocalId(i as u32), l);
+            fx.locals.insert(id, l);
         }
         fx.fb.span = span;
         fx.stmts_of_block(fd.body)?;
@@ -106,27 +168,46 @@ impl<'l, 'a> Fx<'l, 'a> {
         Ok(fx.fb.finish())
     }
 
+    /// Whether flow proved the expression present where it is used as a `T`.
+    pub fn narrowed(&self, id: AExpr) -> bool {
+        let sets = match self.src {
+            Src::User => &self.lw.narrow,
+            Src::Core => &self.lw.narrow_core,
+        };
+        sets[self.file.0 as usize].contains(&id)
+    }
+
+    /// The name of a declaration in the checked program being read.
+    pub fn decl_name(&self, d: DeclRef) -> &'a str {
+        let c: &'a Checked = self.c;
+        &c.file(d.file).parsed.file.decls[d.index as usize].head().name
+    }
+
     /// Runs `f` reading the syntax of `decl`'s file and the locals of `decl`'s body (a default or
     /// a constant is numbered in its declaration's body, not the one being lowered), then
     /// restores both. The checker's local ids of the two bodies collide, so the map from them to
     /// IR locals is the declaration's own for the duration.
     pub fn in_decl<T>(&mut self, decl: DeclRef, f: impl FnOnce(&mut Self) -> R<T>) -> R<T> {
-        let c: &'a Checked = self.lw.c;
+        let c: &'a Checked = self.c;
         let body: &'a bench_check::BodyInfo = &c.file(decl.file).bodies[decl.index as usize];
         let saved_file = std::mem::replace(&mut self.file, decl.file);
         let saved_body = std::mem::replace(&mut self.body, body);
         let saved_locals = std::mem::take(&mut self.locals);
+        let saved_fvals = std::mem::take(&mut self.fvals);
+        let saved_decl = std::mem::replace(&mut self.decl, decl);
         let r = f(self);
         self.file = saved_file;
         self.body = saved_body;
         self.locals = saved_locals;
+        self.fvals = saved_fvals;
+        self.decl = saved_decl;
         r
     }
 
     // ---- the checked tree ----
 
     pub fn cfile(&self) -> &'a CheckedFile {
-        let c: &'a Checked = self.lw.c;
+        let c: &'a Checked = self.c;
         c.file(self.file)
     }
 
@@ -159,7 +240,7 @@ impl<'l, 'a> Fx<'l, 'a> {
 
     pub fn ty(&mut self, t: TyId, at: Span) -> R<TypeId> {
         let sp = src_span(self.file, at);
-        self.lw.ir_ty(t, &self.subst, sp)
+        self.lw.ir_ty_in(self.c, t, &self.subst, sp)
     }
 
     /// The IR type of an expression, as the checker typed it.

@@ -25,7 +25,7 @@ impl Fx<'_, '_> {
         self.at(sp);
         self.lw.check_stack(super::src_span(self.file, sp))?;
         let e = self.expr_inner(id)?;
-        if self.lw.narrow[self.file.0 as usize].contains(&id)
+        if self.narrowed(id)
             && let Ty::Opt(inner) = self.kind(self.ety(e))
         {
             self.at(sp);
@@ -72,7 +72,7 @@ impl Fx<'_, '_> {
         let info = self.info(id)?;
         let sp = self.espan(id);
         // `unit?` (a unit call in a `?.` chain) has no IR type; the chain lowers it as statements.
-        let ck: &bench_check::Checked = self.lw.c;
+        let ck: &bench_check::Checked = self.c;
         let unit_chain = ck
             .types
             .optional_inner(info.ty)
@@ -89,9 +89,9 @@ impl Fx<'_, '_> {
                 let m = m.clone();
                 return self.make(id, &m);
             }
-            Res::Const(d) if d.file == self.lw.c.core_file => {
+            Res::Const(d) if d.file == self.c.core_file => {
                 let t = self.need(ty, sp)?;
-                let name = self.lw.decl_name(*d);
+                let name = self.decl_name(*d);
                 let v = match name {
                     "pi" => bench_math::PI,
                     "inf" => f64::INFINITY,
@@ -101,9 +101,8 @@ impl Fx<'_, '_> {
                 return Ok(self.e(t, ExprKind::Lit(Value::F64(v))));
             }
             Res::Const(d) => return self.constant(*d, sp),
-            Res::Lambda(_) => return Err(self.unsupported(sp, "a lambda (leaf Z2u2WW)")),
-            Res::Func(_) | Res::CoreFn(_) => {
-                return Err(self.unsupported(sp, "a function used as a value (leaf Z2u2WW)"));
+            Res::Lambda(_) | Res::Func(_) | Res::CoreFn(_) => {
+                return Err(self.internal(sp, "a function value where only a call or a binding reads one"));
             }
             _ => {}
         }
@@ -161,7 +160,11 @@ impl Fx<'_, '_> {
             K::Binary { op, left, right } => self.binary(*op, *left, *right, self.need(ty, sp)?, sp),
             K::Is { operand, pattern } => self.is_expr(*operand, *pattern, sp),
             K::Member { object, name, optional } => self.member(id, *object, name, *optional, info, sp),
-            K::Call { .. } => self.call(info, sp),
+            K::Call { callee, .. } => {
+                self.callee = Some(*callee);
+                self.call_node = Some(id);
+                self.call(info, sp)
+            }
             K::Index { object, index, default } => self.index(id, *object, *index, *default, info, sp),
             K::Fail(_) => Err(self.unsupported(sp, "`fail(...)` inside a larger expression")),
             K::IfExpr { cond, then, otherwise } => {
@@ -175,7 +178,7 @@ impl Fx<'_, '_> {
                 self.match_expr(*subject, arms, id, t, sp)
             }
             K::Dot { .. } | K::AnonRecord(_) => Err(self.internal(sp, "a constructor with no resolution")),
-            K::Lambda { .. } => Err(self.unsupported(sp, "a lambda (leaf Z2u2WW)")),
+            K::Lambda { .. } => Err(self.internal(sp, "a lambda where only a call or a binding reads one")),
             K::Range { .. } => Err(self.internal(sp, "a range outside a `for`")),
         }
     }
@@ -338,7 +341,7 @@ impl Fx<'_, '_> {
     }
 
     fn field_defaults(&self, m: &Make, sp: Span) -> R<Vec<Option<(bench_check::DeclRef, AExpr)>>> {
-        let c: &bench_check::Checked = self.lw.c;
+        let c: &bench_check::Checked = self.c;
         let (decl, case) = match m.kind {
             MakeKind::Record(d) => (d, None),
             MakeKind::Case(d, i) => (d, Some(i)),
@@ -368,7 +371,7 @@ impl Fx<'_, '_> {
     /// A constant: one IR const holding the value bench-eval computes once, so a use charges
     /// nothing and cannot trap (`[lines.constants]`).
     fn constant(&mut self, d: bench_check::DeclRef, sp: Span) -> R<ExprId> {
-        let c: &bench_check::Checked = self.lw.c;
+        let c: &bench_check::Checked = self.c;
         let Some(bench_check::DeclInfo::Const { ty }) = c.decl(d) else {
             return Err(self.internal(sp, "a constant with no type"));
         };
@@ -693,7 +696,8 @@ impl Fx<'_, '_> {
         });
         match ok {
             Some(o) => Ok(self.e(ty, ExprKind::Local(o))),
-            None => Ok(call),
+            // A unit call has no value; the marker is never read (a change's is the same).
+            None => Ok(self.e(ty, ExprKind::None)),
         }
     }
 

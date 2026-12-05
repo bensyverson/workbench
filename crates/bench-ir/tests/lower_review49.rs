@@ -196,7 +196,8 @@ fn a_constant_that_calls_a_function_is_one_ir_const() {
     assert_eq!(p.consts[0].name, "K");
     assert_eq!(p.consts[0].value, Value::Int(5));
     assert_eq!(t.matches("int.add.i32(c0, c0)").count(), 1, "{t}");
-    assert!(!t.contains("call f"), "a use must not call: {t}");
+    // Only the constant's own initializer calls `five`; a use of it does not.
+    assert_eq!(t.matches("call f").count(), 1, "a use must not call: {t}");
 }
 
 /// Each kind of value a constant can hold, from bench-eval's values to the IR's.

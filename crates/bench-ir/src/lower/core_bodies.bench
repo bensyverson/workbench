@@ -1,0 +1,158 @@
+fn hof_map<T, R>(xs: [T], f: (T) -> R) -> [R] {
+    var out: [R] = []
+    for x in xs {
+        out.push(f(x))
+    }
+    return out.slice(0, out.count)
+}
+
+fn hof_filter<T>(xs: [T], test: (T) -> bool) -> [T] {
+    var out: [T] = []
+    for x in xs {
+        if test(x) {
+            out.push(x)
+        }
+    }
+    return out.slice(0, out.count)
+}
+
+fn hof_flatMap<T, R>(xs: [T], f: (T) -> [R]) -> [R] {
+    var out: [R] = []
+    for x in xs {
+        for y in f(x) {
+            out.push(y)
+        }
+    }
+    return out.slice(0, out.count)
+}
+
+fn hof_reduce<T, R>(xs: [T], initial: R, f: (R, T) -> R) -> R {
+    var acc = initial
+    for x in xs {
+        acc = f(acc, x)
+    }
+    return acc
+}
+
+fn hof_any<T>(xs: [T], test: (T) -> bool) -> bool {
+    for x in xs {
+        if test(x) {
+            return true
+        }
+    }
+    return false
+}
+
+fn hof_all<T>(xs: [T], test: (T) -> bool) -> bool {
+    for x in xs {
+        if !test(x) {
+            return false
+        }
+    }
+    return true
+}
+
+fn hof_find<T>(xs: [T], test: (T) -> bool) -> T? {
+    for x in xs {
+        if test(x) {
+            return x
+        }
+    }
+    return none
+}
+
+fn hof_findIndex<T>(xs: [T], test: (T) -> bool) -> int? {
+    for i in 0 ..< xs.count {
+        if test(xs[i]) {
+            return i
+        }
+    }
+    return none
+}
+
+fn hof_sorted<T>(xs: [T], less: (T, T) -> bool) -> [T] {
+    var items = xs.slice(0, xs.count)
+    let n = items.count
+    hof_merge_sort(&items, 0, n, less)
+    return items
+}
+
+fn hof_merge_sort<T>(items: inout [T], lo: int, hi: int, less: (T, T) -> bool) {
+    if hi - lo <= 1 {
+        return
+    }
+    let mid = lo + (hi - lo) / 2
+    hof_merge_sort(&items, lo, mid, less)
+    hof_merge_sort(&items, mid, hi, less)
+    var i = lo
+    var m = mid
+    var j = mid
+    while i < m && j < hi {
+        if less(items[j], items[i]) {
+            var k = j
+            while k > i {
+                items.swapAt(k, k - 1)
+                k -= 1
+            }
+            i += 1
+            m += 1
+            j += 1
+        } else {
+            i += 1
+        }
+    }
+}
+
+fn hof_List<T>(n: int, f: (int) -> T) -> [T] {
+    var charged: [int: bool] = []
+    for i in 0 ..< n {
+        charged[i] = true
+    }
+    var out: [T] = []
+    for i in 0 ..< n {
+        out.push(f(i))
+    }
+    return out
+}
+
+fn hof_unwrap1<A, R>(a: A?, f: (A) -> R) -> R? {
+    if a != none {
+        return f(a)
+    }
+    return none
+}
+
+fn hof_unwrap2<A, B, R>(a: A?, b: B?, f: (A, B) -> R) -> R? {
+    if a != none && b != none {
+        return f(a, b)
+    }
+    return none
+}
+
+fn hof_unwrap3<A, B, C, R>(a: A?, b: B?, c: C?, f: (A, B, C) -> R) -> R? {
+    if a != none && b != none && c != none {
+        return f(a, b, c)
+    }
+    return none
+}
+
+fn hof_unwrapElse1<A, R>(a: A?, f: (A) -> R, otherwise: R) -> R {
+    if a != none {
+        return f(a)
+    }
+    return otherwise
+}
+
+fn hof_unwrapElse2<A, B, R>(a: A?, b: B?, f: (A, B) -> R, otherwise: R) -> R {
+    if a != none && b != none {
+        return f(a, b)
+    }
+    return otherwise
+}
+
+fn hof_unwrapElse3<A, B, C, R>(a: A?, b: B?, c: C?, f: (A, B, C) -> R, otherwise: R) -> R {
+    if a != none && b != none && c != none {
+        return f(a, b, c)
+    }
+    return otherwise
+}
