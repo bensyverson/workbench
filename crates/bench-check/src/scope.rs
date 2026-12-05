@@ -234,7 +234,12 @@ pub(crate) fn resolve_uses(files: &[SourceFile], scopes: &mut [FileScope], diags
                     None => {
                         let private = private_in(files, scopes, target, &n.name);
                         let in_package = files[target.0 as usize].pkg.is_some();
+                        let same_package = in_package && files[fi].pkg == files[target.0 as usize].pkg;
                         let (msg, tip) = match (private, in_package) {
+                            (true, true) if same_package => (
+                                format!("`{}` is not shared by `{}`.", n.name, u.path),
+                                "Mark it `pub` in that file to share it with the package's other files.",
+                            ),
                             (true, true) => (
                                 format!("`{}` is private to the package `{}`.", n.name, u.path),
                                 "Mark it `export` in the package to share it beyond the package (`pub` shares it only within).",

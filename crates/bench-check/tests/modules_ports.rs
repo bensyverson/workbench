@@ -10,7 +10,7 @@ use bench_check::*;
 macro_rules! step {
     ($ports:literal) => {
         concat!(
-            "record Edit { at: int }\nunion Ev { a(x: int), b }\nrecord St { out level: f64 = 0.0, n: int }\n",
+            "record Edit { at: int }\nunion Ev { a(x: int), b }\nunion Ev2 { c, d }\nrecord St { out level: f64 = 0.0, n: int }\n",
             "pub builder B { t: [int] }\npub language B {\n",
             "fn init(p: B) -> St { return St(n: 0) }\n",
             "fn step(st: inout St, p: B, ",
@@ -72,6 +72,21 @@ bad!(
     step!("sent: inout [Edit]")
 );
 
+bad!(
+    port_event_out_union_bad,
+    "port.event-out",
+    codes::PORT,
+    step!("sent: inout [Ev max 4]"),
+    "later.list"
+);
+bad!(
+    port_event_default_bad,
+    "port.value",
+    codes::PORT,
+    step!("edits: [Edit max 4] = []"),
+    "no default"
+);
+
 // ---- [port.time] `t: Time`: not a port, found by type under any name ----
 ok!(port_time_ok, "port.time", step!("clock: Time"));
 bad!(port_time_bad, "port.time", codes::PORT, step!("t: Time, u: Time"));
@@ -84,25 +99,49 @@ bad!(port_rng_bad, "port.rng", codes::PORT, step!("dice: Rng"));
 ok!(
     port_union_max_ok,
     "port.union-max",
+    step!("ev: [Ev max 8], more: [Ev2 max 2]")
+);
+bad!(
+    port_union_max_bad,
+    "port.union-max",
+    codes::PORT,
+    step!("ev: [Ev last 2]"),
+    "keeps every event"
+);
+bad!(
+    port_union_names_bad,
+    "port.union-max",
+    codes::PORT,
     step!("ev: [Ev max 8], more: [Ev max 2]")
 );
-bad!(port_union_max_bad, "port.union-max", codes::PORT, step!("ev: [Ev]"));
 
 // ---- [port.out] a value output is an `out` field of the state ----
 ok!(port_out_ok, "port.out", step!("gain: f64"));
 bad!(port_out_bad, "port.out", codes::PORT, step!("level: f64"));
+bad!(
+    port_out_not_state_bad,
+    "port.out",
+    codes::PORT,
+    "record R { out x: int }\nfn f(r: R) -> int { return r.x }"
+);
+bad!(
+    port_out_builder_bad,
+    "port.out",
+    codes::PORT,
+    "builder B { out x: int }"
+);
 
 // ---- [settle.port-items] an event port's item is a record or a union; a value input is any type with no function ----
 ok!(
     port_items_ok,
     "settle.port-items",
-    step!("edits: [Edit max 8], ev: [Ev max 2], pair: (int, int), names: [String]")
+    step!("edits: [Edit max 8], ev: [Ev max 2], pair: (int, int), names: [String], xs: [f64 max 8]")
 );
 bad!(
     port_items_bad,
     "settle.port-items",
     codes::PORT,
-    step!("counts: [int max 8]")
+    step!("counts: inout [int max 8]")
 );
 
 // ---- [settle.port-names] port names are unique, inputs and outputs together ----

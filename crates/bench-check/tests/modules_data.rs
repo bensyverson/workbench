@@ -44,7 +44,7 @@ ok!(
 ok!(
     dataname_in_module_ok,
     "dataname.in-module",
-    data!("builder B { lang: Lang = .en, t: String }\nlet p = B().t(\"a\")\nfn f() -> Lang { return Lang.fr }")
+    data!("builder B { lang: Lang = .en, t: String }\npub let p = B().t(\"a\")\nfn f() -> Lang { return Lang.fr }")
 );
 bad!(
     dataname_in_module_bad,

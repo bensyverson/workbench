@@ -320,6 +320,16 @@ fn resolve_named(
         return *t;
     }
     match src.scopes[file.0 as usize].lookup(name) {
+        Lookup::One(d) if sema.is_core(d) && matches!(name, "ParamF64" | "ParamInt") => {
+            sema.err(
+                file,
+                codes::KIT_OPAQUE,
+                span,
+                format!("`{name}` is not a type to write: a param's type is `Param<T>`."),
+                "Write `Param<f64>` or `Param<int>`.",
+            );
+            ERROR
+        }
         Lookup::One(d) => decl_type(src, sema, d, file, name, span),
         Lookup::Clash => {
             sema.err(

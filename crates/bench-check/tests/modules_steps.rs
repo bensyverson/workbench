@@ -22,7 +22,7 @@ ok!(
     concat!(
         module!(),
         "fn loud(p: B, by: f64) -> B { return p.with(gain: by * 2.0) }\n",
-        "let p = B().title(\"t\").loud(1.0)"
+        "pub let p = B().title(\"t\").loud(1.0)"
     )
 );
 bad!(
@@ -32,7 +32,7 @@ bad!(
     concat!(
         module!(),
         "fn loud(p: B, by: f64) -> B { return p.with(gain: by * 2.0) }\n",
-        "let p = B().title(\"t\").loud(\"x\")"
+        "pub let p = B().title(\"t\").loud(\"x\")"
     )
 );
 
@@ -43,7 +43,7 @@ ok!(
     concat!(
         module!(),
         "fn tone(p: B, n: new Op, by: f64) -> B { return p.with(gain: by) }\n",
-        "let p = B().title(\"t\").tone(a, 1.0).op(b)"
+        "pub let p = B().title(\"t\").tone(a, 1.0).op(b)"
     )
 );
 bad!(
@@ -53,7 +53,7 @@ bad!(
     concat!(
         module!(),
         "fn tone(p: B, n: new Op, by: f64) -> B { return p.with(gain: by) }\n",
-        "let p = B().title(\"t\").tone(a, 1.0).op(a)"
+        "pub let p = B().title(\"t\").tone(a, 1.0).op(a)"
     )
 );
 
@@ -64,7 +64,7 @@ ok!(
     concat!(
         module!(),
         "fn tone(p: B, n: new Op, by: f64) -> B { return p.with(gain: by) }\n",
-        "let p = B().title(\"t\").tone(a, 2.0)"
+        "pub let p = B().title(\"t\").tone(a, 2.0)"
     )
 );
 bad!(
@@ -84,6 +84,6 @@ bad!(
     concat!(
         module!(),
         "fn tone(p: B, n: new Op, by: f64) -> B { return p.with(gain: by) }\n",
-        "let p = B().title(\"t\").tone(\"a\", 1.0)"
+        "pub let p = B().title(\"t\").tone(\"a\", 1.0)"
     )
 );

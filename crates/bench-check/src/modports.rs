@@ -43,31 +43,38 @@ pub(crate) fn check_ports(
             Port::Time
         } else if Some(ps.ty) == rng {
             Port::Rng
-        } else if let TypeKind::List { elem, max, last, .. } = &node.kind
-            && (matches!(
-                sema.types.kind(match sema.types.kind(ps.ty) {
-                    TyKind::List { elem, .. } => *elem,
-                    _ => ERROR,
-                }),
-                TyKind::Record(_) | TyKind::Union(_)
-            ) || max.is_some()
-                || last.is_some()
-                || p.inout)
+        } else if let TypeKind::List { max, last, .. } = &node.kind
+            && let TyKind::List { elem, .. } = sema.types.kind(ps.ty).clone()
+            && matches!(sema.types.kind(elem), TyKind::Record(_) | TyKind::Union(_))
         {
-            let item = sema.types.kind(match sema.types.kind(ps.ty) {
-                TyKind::List { elem, .. } => *elem,
-                _ => ERROR,
-            });
-            let item_ok = matches!(item, TyKind::Record(_) | TyKind::Union(_));
-            if !item_ok {
-                let shown = sema.types.show(ps.ty);
+            // `[settle.port-items]`: a list of records or of a union is an event port; any other
+            // list is a value input.
+            let item = sema.types.kind(elem).clone();
+            if let (TyKind::Union(u), true) = (&item, p.inout) {
+                let _ = u;
                 bad(
                     sema,
-                    ast[*elem].span,
+                    node.span,
                     format!(
-                        "`{shown}` is no port: an event port's item is a record, or a union whose cases are its inputs."
+                        "The event output `{}` is a list of a union, which is not in the language yet.",
+                        p.name
                     ),
-                    "Write `[<Rec> max <n>]` or `[<Union> max <n>]`.",
+                    "Send records: `inout [<Rec> max <n>]` (`[later.list]`).",
+                );
+                continue;
+            }
+            if let (TyKind::Union(u), false) = (&item, p.inout) {
+                union_cases(src, sema, *u, &mut names);
+            }
+            if !p.inout && p.default.is_some() {
+                bad(
+                    sema,
+                    p.span,
+                    format!(
+                        "The event input `{}` has no default: it is empty when nothing was sent.",
+                        p.name
+                    ),
+                    "Remove the default; only a value input has one (`[port.value]`).",
                 );
                 continue;
             }
@@ -205,5 +212,13 @@ pub(crate) fn check_ports(
             );
         }
         seen.push(n);
+    }
+}
+
+/// A union port is one input per case, named by the case (`[port.union]`): the case names are
+/// port names (`[settle.port-names]`).
+fn union_cases(_src: &Sources, sema: &mut Sema, u: DeclRef, names: &mut Vec<String>) {
+    if let Some(DeclInfo::Union { cases }) = sema.info(u) {
+        names.extend(cases.iter().map(|c| c.name.clone()));
     }
 }

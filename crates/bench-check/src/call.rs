@@ -576,6 +576,20 @@ impl Cx<'_> {
         }
         // `with` on a record or vector.
         if name == "with" && matches!(self.kind(base), TyKind::Record(_) | TyKind::Vec(_) | TyKind::VecF(_)) {
+            if let TyKind::Record(d) = self.kind(base).clone()
+                && let Some(by) =
+                    crate::ctor::opaque_kit(self.sema.is_core(d), &crate::sema::decl_of(self.src, d).head().name)
+            {
+                let shown = self.show(base);
+                self.loose_args(args);
+                self.err(
+                    span,
+                    codes::KIT_OPAQUE,
+                    format!("`{shown}` is opaque: it is {by}, and `.with` would write its fields."),
+                    "Take one from where it is given; it has no fields to write.",
+                );
+                return Out::plain(ERROR);
+            }
             self.record(callee, base, Res::Callee);
             if recv_tys.last().is_some_and(|x| x.1) {
                 self.note_narrow(object);

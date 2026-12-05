@@ -266,6 +266,22 @@ impl Cx<'_> {
                 | TyKind::Error
                 | TyKind::Never
         );
+        if let TyKind::Record(d) = self.kind(t).clone()
+            && crate::ctor::opaque_kit(
+                self.sema.is_core(d),
+                &crate::sema::decl_of(self.src, d).head().name.clone(),
+            )
+            .is_some()
+        {
+            let shown = self.show(t);
+            self.err(
+                span,
+                codes::KIT_OPAQUE,
+                format!("`{shown}` is opaque: it cannot be put in a string."),
+                "A kit value is passed on or compared; it has no text.",
+            );
+            return;
+        }
         if !ok {
             let shown = self.show(t);
             let tip = if self.sema.types.optional_inner(t).is_some() {
@@ -350,7 +366,7 @@ impl Cx<'_> {
                 span,
                 codes::UNKNOWN_NAME,
                 format!("`{name}` is a file or package, not a value."),
-                "Reach a name in it as `{name}.<name>`.",
+                &format!("Reach a name in it as `{name}.<name>`."),
             );
         } else {
             let tip = self.unknown_name_tip(name);

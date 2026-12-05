@@ -20,7 +20,7 @@ macro_rules! module {
 
 macro_rules! program {
     ($tail:literal) => {
-        concat!(module!(), "let p = T().title(\"t\")", $tail)
+        concat!(module!(), "pub let p = T().title(\"t\")", $tail)
     };
 }
 
@@ -42,7 +42,7 @@ bad!(
     codes::BUILDER_COUNT,
     concat!(
         "name Col\nunion Step { add(by: Col), drop }\npub builder T { step: [Step max 1] }\npub language T {}\n",
-        "let p = T().add(a).drop()"
+        "pub let p = T().add(a).drop()"
     )
 );
 
@@ -98,7 +98,7 @@ fn case_name_label_edit_removes_the_label() {
     let _rule: &str = "case.new-name";
     let src = concat!(
         module!(),
-        "let p = T().title(\"t\").several(names: [s1, s2]).pair(made: [a: (v) => v])"
+        "pub let p = T().title(\"t\").several(names: [s1, s2]).pair(made: [a: (v) => v])"
     );
     let fixed = common::fixes(src, codes::LABEL, &[]);
     assert!(
@@ -284,7 +284,7 @@ ok!(
     "settle.empty-case",
     concat!(
         "union U { go, add(x: int) }\npub builder B { step: [U] }\npub language B {}\n",
-        "let p = B().go().add(1)"
+        "pub let p = B().go().add(1)"
     )
 );
 bad!(
@@ -293,7 +293,7 @@ bad!(
     codes::ARITY,
     concat!(
         "union U { go, add(x: int) }\npub builder B { step: [U] }\npub language B {}\n",
-        "let p = B().go(1)"
+        "pub let p = B().go(1)"
     )
 );
 

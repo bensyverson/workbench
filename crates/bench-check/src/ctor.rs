@@ -117,7 +117,7 @@ impl Cx<'_> {
             span,
             codes::NEEDS_TYPE,
             format!("`.{name}` needs a place that says its type."),
-            "Write the type: `<Type>.{name}`, or give the place a type.",
+            &format!("Write the type: `<Type>.{name}`, or give the place a type."),
         );
         Out::plain(ERROR)
     }

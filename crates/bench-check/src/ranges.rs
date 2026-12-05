@@ -130,6 +130,8 @@ impl Cx<'_> {
                 format!("The float literal `{raw}` does not fit an integer place."),
                 "A float literal fits only `f64` and `f32`; write a whole number.",
             );
+            // Refused once, here: the place's range check must not refuse the same literal again.
+            self.note_range(e, place);
             return Some(INT);
         }
         if value.is_nan() || value < lo || value > hi {
@@ -140,9 +142,8 @@ impl Cx<'_> {
                 format!("`{raw}` is outside `{shown}`."),
                 "Write a value inside the range; a literal out of range is refused, never a trap.",
             );
-        } else {
-            self.note_range(e, place);
         }
+        self.note_range(e, place);
         Some(base)
     }
 

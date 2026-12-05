@@ -18,7 +18,7 @@ macro_rules! module {
 
 macro_rules! program {
     ($tail:literal) => {
-        concat!(module!(), "let p = B()", $tail)
+        concat!(module!(), "pub let p = B()", $tail)
     };
 }
 
@@ -216,7 +216,7 @@ bad!(
     typed_not_shared_bad,
     "typed.shared",
     codes::NAME_DECLARED,
-    "name Col<T in f64>\nname Row\npub builder B { x: [Col<f64>: f64], y: [Col<f64>: f64] }\npub language B {}\nlet p = B().x(a, 1.0).y(a, 2.0)"
+    "name Col<T in f64>\nname Row\npub builder B { x: [Col<f64>: f64], y: [Col<f64>: f64] }\npub language B {}\npub let p = B().x(a, 1.0).y(a, 2.0)"
 );
 
 // ---- [settle.typed-binder] <X> is the per-entry binder unless it names a type in scope ----
@@ -271,7 +271,7 @@ ok!(
     concat!(
         "name Key<T in f64, String, bool> shared\ntype Bag = [Key<T>: T]\n",
         "union Step { many(made: [Key<T>: (Bag) -> T]) }\npub builder B { step: [Step] }\npub language B {}\n",
-        "let p = B().many([a: (bag) => 2.5, b: (bag) => true])"
+        "pub let p = B().many([a: (bag) => 2.5, b: (bag) => true])"
     )
 );
 bad!(

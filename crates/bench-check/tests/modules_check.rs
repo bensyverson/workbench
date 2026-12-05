@@ -253,7 +253,7 @@ bad!(
 ok!(
     value_name_ok,
     "settle.value-name",
-    "builder Tap { at: int }\nbuilder B { tap: Tap }\nfn label(t: Tap) -> String { return t.name }\nlet p = B().tap(Tap().at(1))"
+    "builder Tap { at: int }\nbuilder B { tap: Tap }\nfn label(t: Tap) -> String { return t.name }\npub let p = B().tap(Tap().at(1))"
 );
 bad!(
     value_name_record_bad,

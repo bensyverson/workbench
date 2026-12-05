@@ -106,6 +106,12 @@ impl Cx<'_> {
                 format!("`{what}` is for build-time code, and this hook runs while the Program plays."),
                 "Call it from `check` or `describe`, or from a function they call.",
             ),
+            None if self.sema.program_lambda => self.err(
+                span,
+                codes::BUILD_ONLY,
+                format!("`{what}` is for build-time code, and a lambda in a Program's `let` runs while it plays."),
+                "Call it from `check` or `describe`, or from a function they call.",
+            ),
             None => self.sema.reads_sites.push((self.decl, self.file, span, what)),
         }
     }

@@ -651,6 +651,11 @@ impl Cx<'_> {
             Some(_) => (Fails::No, passthrough),
             None => (Fails::No, true),
         };
+        let was_program_lambda = self.sema.program_lambda;
+        if self.ctx == crate::cx::Ctx::Const && matches!(crate::sema::decl_of(self.src, self.decl), Decl::Const { .. })
+        {
+            self.sema.program_lambda = true;
+        }
         self.fns.push(FnCtx {
             ret: ret_known,
             fails,
@@ -677,6 +682,7 @@ impl Cx<'_> {
             }
         };
         self.pop_frame();
+        self.sema.program_lambda = was_program_lambda;
         let f = self.fns.pop().unwrap_or(FnCtx {
             ret: None,
             fails: Fails::No,

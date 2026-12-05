@@ -9,19 +9,19 @@ use bench_check::*;
 ok!(
     builder_param_ok,
     "builder.param",
-    "builder B { t: String, g: Param<f64>, n: Param<int>? }\nlet p = B().t(\"a\").g(param(0.5, in: 0...1))\nlet q = B().t(\"a\").g(param(0.5, in: 0...1)).n(param(3, in: 1...8))"
+    "builder B { t: String, g: Param<f64>, n: Param<int>? }\npub let p = B().t(\"a\").g(param(0.5, in: 0...1))\npub let q = B().t(\"a\").g(param(0.5, in: 0...1)).n(param(3, in: 1...8))"
 );
 bad!(
     builder_param_plain_number_bad,
     "builder.param",
     codes::MISMATCH,
-    "builder B { g: Param<f64> }\nlet p = B().g(0.5)"
+    "builder B { g: Param<f64> }\npub let p = B().g(0.5)"
 );
 bad!(
     builder_param_missing_bad,
     "builder.param",
     codes::BUILDER_COUNT,
-    "builder B { t: String, g: Param<f64> }\nlet p = B().t(\"a\")"
+    "builder B { t: String, g: Param<f64> }\npub let p = B().t(\"a\")"
 );
 
 // ---- [param.make] a param is made at build time, with a value and an `in:` range ----
@@ -53,7 +53,7 @@ bad!(
 ok!(
     param_slider_ok,
     "param.slider",
-    "let vol = param(0.5, in: 0...1)\nbuilder B { f: (f64) -> f64 }\nlet p = B().f((x) => x * vol.value)"
+    "let vol = param(0.5, in: 0...1)\nbuilder B { f: (f64) -> f64 }\npub let p = B().f((x) => x * vol.value)"
 );
 bad!(
     param_slider_plain_number_bad,

@@ -15,14 +15,14 @@ const MODULE: &str =
 ok_files!(
     program_file_ok,
     "program.file",
-    "use \"m.bench\" { B }\nlet K: int = 3\nfn double(x: int) -> int { return x * 2 }\nlet a = B().t(1).f((x) => double(x))\nlet b = B().t(K).f((x) => x + K)",
+    "use \"m.bench\" { B }\nlet K: int = 3\nfn double(x: int) -> int { return x * 2 }\npub let a = B().t(1).f((x) => double(x))\npub let b = B().t(K).f((x) => x + K)",
     &[("m.bench", MODULE)]
 );
 bad_files!(
     program_file_bad,
     "program.file",
     codes::DUPLICATE_DECL,
-    "use \"m.bench\" { B }\nlet a = B().t(1).f((x) => x)\nlet a = B().t(2).f((x) => x)",
+    "use \"m.bench\" { B }\npub let a = B().t(1).f((x) => x)\npub let a = B().t(2).f((x) => x)",
     &[("m.bench", MODULE)]
 );
 
@@ -30,14 +30,14 @@ bad_files!(
 ok_files!(
     program_no_kind_import_ok,
     "program.no-kind-import",
-    "use \"m.bench\" { B }\nlet a = B().c(x, (v) => v).c(y, (v) => v * 2.0).t(1).f((n) => n)",
+    "use \"m.bench\" { B }\npub let a = B().c(x, (v) => v).c(y, (v) => v * 2.0).t(1).f((n) => n)",
     &[("m.bench", MODULE)]
 );
 bad_files!(
     program_no_kind_import_bad,
     "program.no-kind-import",
     codes::UNKNOWN_NAME,
-    "use \"m.bench\" { B }\nlet x0 = x\nlet a = B().t(1).f((n) => n)",
+    "use \"m.bench\" { B }\nlet x0 = x\npub let a = B().t(1).f((n) => n)",
     &[("m.bench", MODULE)]
 );
 
@@ -45,7 +45,7 @@ bad_files!(
 ok!(
     time_pure_ok,
     "time.pure",
-    "builder B { f: (int) -> int }\nlet p = B().f((x) => x + 1)"
+    "builder B { f: (int) -> int }\npub let p = B().f((x) => x + 1)"
 );
 bad!(
     time_pure_bad,
@@ -58,7 +58,7 @@ bad!(
 ok!(
     time_frozen_ok,
     "time.frozen",
-    "builder B { t: [int] }\nfn first(p: B) -> int { return p.t[0] }\nlet p = B().t(1)"
+    "builder B { t: [int] }\nfn first(p: B) -> int { return p.t[0] }\npub let p = B().t(1)"
 );
 bad!(
     time_frozen_bad,

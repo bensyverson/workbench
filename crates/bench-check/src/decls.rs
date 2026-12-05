@@ -392,6 +392,12 @@ pub(crate) fn check_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
                 return;
             };
             check_field_defaults(src, sema, d, fields, &sigs);
+            for f in fields {
+                refuse_min(src, sema, d.file, f.field_type, codes::CAPACITY);
+            }
+            if fields.iter().any(|f| f.out) && !is_state_record(src, head_name(decl_of(src, d))) {
+                refuse_out(sema, d.file, fields, "a record that is not the state `init` makes");
+            }
         }
         Decl::Union { cases, .. } => {
             let Some(DeclInfo::Union { cases: sigs }) = sema.info(d).cloned() else {
@@ -418,6 +424,9 @@ pub(crate) fn check_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
                 return;
             };
             check_field_defaults(src, sema, d, fields, &sigs);
+            if fields.iter().any(|f| f.out) {
+                refuse_out(sema, d.file, fields, "a builder field");
+            }
             crate::modbuilder::check_builder_names(src, sema, d, head);
         }
         Decl::Language { head, hooks } => crate::modlang::check_language(src, sema, d, head, hooks),
@@ -427,6 +436,14 @@ pub(crate) fn check_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
 
 /// Checks a function's parameter defaults and body against its signature.
 pub(crate) fn check_fn_body(src: &Sources, sema: &mut Sema, d: DeclRef, f: &FnDecl, sig: &FnSig) {
+    let code = if sema.current_hook == Some("step") {
+        codes::PORT
+    } else {
+        codes::CAPACITY
+    };
+    for p in &f.params {
+        refuse_min(src, sema, d.file, p.param_type, code);
+    }
     for (p, ps) in f.params.iter().zip(&sig.params) {
         if let Some(def) = p.default {
             with_cx(src, sema, d, Ctx::Const, |cx| {
@@ -637,6 +654,79 @@ fn chain_builder(src: &Sources, file: FileId, e: ExprId) -> Option<DeclRef> {
                 return matches!(decl_of(src, d), Decl::Builder { .. }).then_some(d);
             }
             _ => return None,
+        }
+    }
+}
+
+fn head_name(d: &Decl) -> &str {
+    &d.head().name
+}
+
+/// Whether a `language` in the sources has an `init` that gives the record `name` (`[port.out]`:
+/// `out` marks a field of the state only).
+fn is_state_record(src: &Sources, name: &str) -> bool {
+    src.files.iter().any(|f| {
+        f.parsed.file.decls.iter().any(|d| {
+            let Decl::Language { hooks, .. } = d else {
+                return false;
+            };
+            hooks.iter().any(|h| {
+                h.head.name == "init"
+                    && h.ret.is_some_and(
+                        |t| matches!(&f.parsed.ast[t].kind, TypeKind::Named { name: n, qualifier: None } if n == name),
+                    )
+            })
+        })
+    })
+}
+
+fn refuse_out(sema: &mut Sema, file: FileId, fields: &[Field], what: &str) {
+    for f in fields.iter().filter(|f| f.out) {
+        sema.err(
+            file,
+            codes::PORT,
+            f.span,
+            format!("`out` marks a field of the state only, not {what}."),
+            "Remove `out`; a value output is an `out` field of the record `init` gives (`[port.out]`).",
+        );
+    }
+}
+
+/// `[settle.optional-list]`: `min` belongs to builder fields only; a list or map type written
+/// anywhere else takes `max` (and a port's `last`).
+fn refuse_min(src: &Sources, sema: &mut Sema, file: FileId, t: TypeId, code: &'static str) {
+    let ast = &src.files[file.0 as usize].parsed.ast;
+    let mut stack = vec![t];
+    while let Some(t) = stack.pop() {
+        match &ast[t].kind {
+            TypeKind::List { elem, min, .. } => {
+                if min.is_some() {
+                    sema.err(
+                        file,
+                        code,
+                        ast[t].span,
+                        "`min` is for a builder field only.".to_string(),
+                        "Here a list type takes `max` (`[<T> max <n>]`).",
+                    );
+                }
+                stack.push(*elem);
+            }
+            TypeKind::Map { key, value, min, .. } => {
+                if min.is_some() {
+                    sema.err(
+                        file,
+                        code,
+                        ast[t].span,
+                        "`min` is for a builder field only.".to_string(),
+                        "Here a map type takes `max` (`[<K>: <V> max <n>]`).",
+                    );
+                }
+                stack.push(*key);
+                stack.push(*value);
+            }
+            TypeKind::Optional(i) | TypeKind::Set(i) | TypeKind::New(i) => stack.push(*i),
+            TypeKind::Tuple(ts) => stack.extend(ts),
+            _ => {}
         }
     }
 }

@@ -63,6 +63,8 @@ pub(crate) struct Sema {
     pub check_deps: Vec<DeclRef>,
     /// What the run-time hooks (`clock`, `init`, `step`, `text`) call.
     pub run_deps: Vec<DeclRef>,
+    /// Inside a lambda written in a top-level `let`: it runs while a Program plays (`[decide.build-only-code]`).
+    pub program_lambda: bool,
     /// Each call of `reads` or `site` outside a hook: the function holding it, the file and where.
     pub reads_sites: Vec<(DeclRef, FileId, wb_base::Span, &'static str)>,
     pub data_entry: OrderedMap<DeclRef, crate::ty::TyId>,
@@ -99,6 +101,7 @@ impl Sema {
             current_hook: None,
             check_deps: Vec::new(),
             run_deps: Vec::new(),
+            program_lambda: false,
             reads_sites: Vec::new(),
             roots: Vec::new(),
         }
@@ -156,6 +159,7 @@ impl Sema {
         match self.current_hook {
             Some("check" | "describe") if !self.check_deps.contains(&to) => self.check_deps.push(to),
             Some("clock" | "init" | "step" | "text") if !self.run_deps.contains(&to) => self.run_deps.push(to),
+            None if self.program_lambda && !self.run_deps.contains(&to) => self.run_deps.push(to),
             _ => {}
         }
         let mut v = self.deps.get(&from).cloned().unwrap_or_default();

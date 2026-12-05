@@ -19,7 +19,7 @@ macro_rules! module {
 
 macro_rules! program {
     ($tail:literal) => {
-        concat!(module!(), "let p = Tab()", $tail)
+        concat!(module!(), "pub let p = Tab()", $tail)
     };
 }
 
@@ -29,7 +29,7 @@ ok!(
     "name.place",
     concat!(
         module!(),
-        "let x: f64 = 1.5\nlet p = Tab().col(x, (v) => pick(v, y)).col(y, (v) => v).show(x)"
+        "let x: f64 = 1.5\npub let p = Tab().col(x, (v) => pick(v, y)).col(y, (v) => v).show(x)"
     )
 );
 bad!(
@@ -221,4 +221,22 @@ bad!(
     "pkg.per-program",
     codes::NAME_UNKNOWN,
     program!(".src(a).col(b, (v) => v).show(a)")
+);
+
+// ---- [settle.program-def] only a top-level `pub let` of a language's root builder is a Program ----
+ok!(
+    program_def_ok,
+    "settle.program-def",
+    concat!(module!(), "pub let p = Tab().col(x, (v) => v).show(x)")
+);
+bad!(
+    program_def_private_let_bad,
+    "settle.program-def",
+    codes::NAME_DECLARED,
+    concat!(module!(), "let p = Tab().col(x, (v) => v)")
+);
+ok!(
+    program_def_private_value_ok,
+    "settle.program-def",
+    concat!(module!(), "let p = Tab()")
 );

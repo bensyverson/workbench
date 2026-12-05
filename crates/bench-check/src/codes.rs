@@ -257,7 +257,7 @@ pub const CODES: &[Code] = &[
     ),
     error(
         NAME_CASE,
-        "A union of names written with its case, where the bare name is the one form",
+        "A union of names written with its case, where the bare name is the one form, or a bare name for a union that is not one of names",
     ),
     error(
         BUILD_ONLY,

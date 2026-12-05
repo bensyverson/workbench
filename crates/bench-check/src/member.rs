@@ -270,7 +270,7 @@ impl Cx<'_> {
                     span,
                     codes::NO_MEMBER,
                     format!("`{shown}.{name}`: a record type has no members of its own."),
-                    "Make one with `{shown}(<field>: <value>, ...)`.",
+                    &format!("Make one with `{shown}(<field>: <value>, ...)`."),
                 );
                 Out::plain(ERROR)
             }

@@ -159,7 +159,9 @@ impl<'a> Cx<'a> {
         let sigs = self.sema.builders.get(&chain.builder).cloned().unwrap_or_default();
         let ty = self.sema.types.intern(TyKind::Record(chain.builder));
         if self.chain_depth == 0 {
-            self.names_refused = self.ctx != crate::cx::Ctx::Const || !self.is_root_builder(chain.builder);
+            let pub_const = matches!(decl_of(self.src, self.decl), Decl::Const { head, .. } if head.public);
+            self.names_refused =
+                self.ctx != crate::cx::Ctx::Const || !pub_const || !self.is_root_builder(chain.builder);
         }
         self.chain_depth += 1;
         if !chain.root_args.is_empty() {
@@ -536,11 +538,51 @@ impl<'a> Cx<'a> {
             },
             _ => match args {
                 [a] if a.label.is_none() => {
-                    self.expr_as(a.value, item);
+                    if !self.bad_name_union_shape(a.value, item) {
+                        self.expr_as(a.value, item);
+                    }
                 }
                 _ => self.step_arity(step, "takes one value"),
             },
         }
+    }
+
+    /// `[settle.name-union-shape]`: a bare name given where a union takes it, but the union has a
+    /// case of a name kind and is not a union of names. Says so, rather than "not defined".
+    fn bad_name_union_shape(&mut self, e: ExprId, item: TyId) -> bool {
+        let ExprKind::Ident(n) = self.ast()[e].kind.clone() else {
+            return false;
+        };
+        let TyKind::Union(u) = self.kind(item).clone() else {
+            return false;
+        };
+        if self.find_local(&n).is_some() || !matches!(self.src.scopes[self.file.0 as usize].lookup(&n), Lookup::None) {
+            return false;
+        }
+        crate::decls::resolve_decl(self.src, self.sema, u);
+        let Some(DeclInfo::Union { cases }) = self.sema.info(u).cloned() else {
+            return false;
+        };
+        let takes_names = cases.iter().any(|c| {
+            c.fields
+                .iter()
+                .any(|f| matches!(self.kind(f.ty), TyKind::NameKind(_) | TyKind::TypedName(..)))
+        });
+        if !takes_names {
+            return false;
+        }
+        let span = self.span(e);
+        self.err(
+            span,
+            codes::NAME_CASE,
+            format!(
+                "`{n}` cannot stand for a case of `{}`: a bare name is taken only by a union of names ([settle.name-union-shape]).",
+                self.show(item)
+            ),
+            "A union of names has exactly one field per case, and the cases' kinds all differ.",
+        );
+        self.record(e, item, Res::None);
+        true
     }
 
     /// `[settle.name-union-shape]`: a union of names is written with the bare name, never with
@@ -614,8 +656,8 @@ impl<'a> Cx<'a> {
             self.err(
                 span,
                 codes::NAME_DECLARED,
-                format!("`{n}` cannot be declared here: names are declared only in a Program's `let`."),
-                "A Program is a top-level `let` of a language's root builder; a function or another builder's `let` declares no names.",
+                format!("`{n}` cannot be declared here: names are declared only in a Program, a top-level `pub let`."),
+                "A Program is a top-level `pub let` of a language's root builder (`[settle.program-def]`); a function, a `let` without `pub` or another builder's `let` declares no names.",
             );
             return;
         }

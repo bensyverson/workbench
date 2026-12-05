@@ -24,7 +24,7 @@ fn name_where_a_function_may_not_declare_names() {
 
 #[test]
 fn name_where_a_let_of_a_non_root_builder_may_not_declare_names() {
-    let c = run("name Col\nbuilder Sub { a: [Col: int] }\nlet s = Sub().a(x, 1)");
+    let c = run("name Col\nbuilder Sub { a: [Col: int] }\npub let s = Sub().a(x, 1)");
     assert!(
         !c.ok(),
         "a chain of a non-root builder in a `let` declared `x`: accepted"
@@ -48,12 +48,12 @@ fn plain_read_is_optional_when_a_case_also_declares_the_kind() {
 
 #[test]
 fn typed_declaring_a_computed_lambda_result_is_the_names_type() {
-    accepts(&format!("{KEY}let p = B().calc(a, (bag) => f64(1))"));
+    accepts(&format!("{KEY}pub let p = B().calc(a, (bag) => f64(1))"));
 }
 
 #[test]
 fn typed_declaring_a_string_result_is_the_names_type() {
-    accepts(&format!("{KEY}let p = B().calc(a, (bag) => \"s\")"));
+    accepts(&format!("{KEY}pub let p = B().calc(a, (bag) => \"s\")"));
 }
 
 // ---- [typed.shared]: "A second declaration with another type is refused." A name declared by a
@@ -64,7 +64,7 @@ fn typed_declaring_a_string_result_is_the_names_type() {
 fn typed_shared_a_lambda_declared_name_keeps_its_type() {
     refuses(
         &format!(
-            "{KEY}pub builder C {{ calc: [Key<T>: (Bag) -> T], text: [Key<String>: String] }}\nlet q = C().calc(a, (bag) => 1.5).text(a, \"x\")"
+            "{KEY}pub builder C {{ calc: [Key<T>: (Bag) -> T], text: [Key<String>: String] }}\npub let q = C().calc(a, (bag) => 1.5).text(a, \"x\")"
         ),
         codes::NAME_DECLARED,
     );
@@ -77,7 +77,7 @@ fn typed_shared_a_lambda_declared_name_keeps_its_type() {
 #[test]
 fn name_place_a_field_typed_with_a_typed_name_takes_a_bare_name() {
     accepts(
-        "name K<T in f64, String>\npub builder B { n: [K<f64>: f64], by: K<f64> }\npub language B {}\nlet p = B().n(a, 1.0).by(a)",
+        "name K<T in f64, String>\npub builder B { n: [K<f64>: f64], by: K<f64> }\npub language B {}\npub let p = B().n(a, 1.0).by(a)",
     );
 }
 
@@ -110,7 +110,11 @@ fn pkg_clash_a_qualified_builder_starts_a_chain() {
             "bench 1\nexport name Col\nexport builder Tab { a: [Col: int] }\npub language Tab {}\n",
         )],
     );
-    let c = check("main.bench", "bench 1\nuse \"a\"\nlet p: a.Tab = a.Tab().a(x, 1)\n", &m);
+    let c = check(
+        "main.bench",
+        "bench 1\nuse \"a\"\npub let p: a.Tab = a.Tab().a(x, 1)\n",
+        &m,
+    );
     assert!(c.ok(), "a qualified chain start was refused:\n{}", describe(&c));
 }
 

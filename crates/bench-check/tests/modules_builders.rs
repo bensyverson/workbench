@@ -21,7 +21,7 @@ macro_rules! module {
 /// The module and a Program: `let p = Patch()` and the chain after it.
 macro_rules! program {
     ($tail:literal) => {
-        concat!(module!(), "let p = Patch()", $tail)
+        concat!(module!(), "pub let p = Patch()", $tail)
     };
 }
 
@@ -67,30 +67,30 @@ bad!(
 ok!(
     builder_optional_function_ok,
     "builder.optional",
-    "builder B { title: String, cb: ((int) -> int)? }\nlet a = B().title(\"a\")\nlet b = B().title(\"a\").cb((x) => x + 1)"
+    "builder B { title: String, cb: ((int) -> int)? }\npub let a = B().title(\"a\")\npub let b = B().title(\"a\").cb((x) => x + 1)"
 );
 ok!(
     builder_optional_default_lambda_ok,
     "builder.optional",
-    "builder B { title: String, wrap: (int) -> int = (x) => x }\nlet a = B().title(\"a\")\nlet b = B().title(\"a\").wrap((x) => x * 2)"
+    "builder B { title: String, wrap: (int) -> int = (x) => x }\npub let a = B().title(\"a\")\npub let b = B().title(\"a\").wrap((x) => x * 2)"
 );
 bad!(
     builder_optional_function_bad,
     "builder.optional",
     codes::BUILDER_COUNT,
-    "builder B { title: String, cb: ((int) -> int)? }\nlet p = B().title(\"a\").cb((x) => x).cb((x) => x)"
+    "builder B { title: String, cb: ((int) -> int)? }\npub let p = B().title(\"a\").cb((x) => x).cb((x) => x)"
 );
 bad!(
     builder_optional_default_lambda_bad,
     "builder.optional",
     codes::MISMATCH,
-    "builder B { title: String, wrap: (int) -> int = (x) => \"s\" }\nlet a = B().title(\"a\")"
+    "builder B { title: String, wrap: (int) -> int = (x) => \"s\" }\npub let a = B().title(\"a\")"
 );
 bad!(
     builder_optional_function_type_bad,
     "builder.optional",
     codes::MISMATCH,
-    "builder B { title: String, cb: ((int) -> int)? }\nlet p = B().title(\"a\").cb((x) => \"s\")"
+    "builder B { title: String, cb: ((int) -> int)? }\npub let p = B().title(\"a\").cb((x) => \"s\")"
 );
 
 // ---- [builder.list] any number of times, one item per call, limits in the brackets ----
@@ -194,13 +194,13 @@ bad!(
 ok!(
     arg_labels_ok,
     "arg.labels",
-    "record Env { attack: f64, release: f64 = 0.5 }\nbuilder B { env: Env }\nlet p = B().env(release: 0.2, attack: 0.1)"
+    "record Env { attack: f64, release: f64 = 0.5 }\nbuilder B { env: Env }\npub let p = B().env(release: 0.2, attack: 0.1)"
 );
 bad!(
     arg_labels_bad,
     "arg.labels",
     codes::LABEL,
-    "record Env { attack: f64, release: f64 = 0.5 }\nbuilder B { env: Env }\nlet p = B().env(0.1, 0.2)"
+    "record Env { attack: f64, release: f64 = 0.5 }\nbuilder B { env: Env }\npub let p = B().env(0.1, 0.2)"
 );
 
 // ---- [arg.one-field] a one-field record takes its field with no label ----
@@ -339,20 +339,20 @@ bad!(
 ok!(
     name_shared_spelling_ok,
     "name.shared-spelling",
-    "name Src\nname Col\npub builder B { src: [new Src], col: [new Col], use: [Col] }\nlet p = B().src(n).col(n).use(n)\npub language B {}"
+    "name Src\nname Col\npub builder B { src: [new Src], col: [new Col], use: [Col] }\npub let p = B().src(n).col(n).use(n)\npub language B {}"
 );
 bad!(
     name_shared_spelling_bad,
     "name.shared-spelling",
     codes::NAME_UNKNOWN,
-    "name Src\nname Col\nbuilder B { src: [new Src], col: [new Col], use: [Col] }\nlet p = B().src(n).use(n)"
+    "name Src\nname Col\nbuilder B { src: [new Src], col: [new Col], use: [Col] }\npub let p = B().src(n).use(n)"
 );
 
 // ---- [program.let] the let needs no type; a type may be written ----
 ok!(
     program_let_ok,
     "program.let",
-    "builder B { title: String }\nlet p = B().title(\"a\")\nlet q: B = B().title(\"b\")"
+    "builder B { title: String }\npub let p = B().title(\"a\")\npub let q: B = B().title(\"b\")"
 );
 bad!(program_let_bad, "program.let", codes::NEEDS_TYPE, "let p = 5");
 
@@ -360,39 +360,39 @@ bad!(program_let_bad, "program.let", codes::NEEDS_TYPE, "let p = 5");
 ok!(
     builder_start_ok,
     "settle.builder-start",
-    "builder B { title: String }\nlet p = B().title(\"a\")"
+    "builder B { title: String }\npub let p = B().title(\"a\")"
 );
 bad!(
     builder_start_bad,
     "settle.builder-start",
     codes::BUILDER_STEP,
-    "builder B { title: String }\nlet p = B(title: \"a\")"
+    "builder B { title: String }\npub let p = B(title: \"a\")"
 );
 bad!(
     builder_step_unknown_bad,
     "settle.builder-start",
     codes::BUILDER_STEP,
-    "builder B { title: String }\nlet p = B().titel(\"a\")"
+    "builder B { title: String }\npub let p = B().titel(\"a\")"
 );
 
 // ---- [settle.required-missing] a required step never called, or called too often ----
 ok!(
     required_missing_ok,
     "settle.required-missing",
-    "builder B { title: String, note: String? }\nlet p = B().title(\"a\")"
+    "builder B { title: String, note: String? }\npub let p = B().title(\"a\")"
 );
 bad!(
     required_missing_bad,
     "settle.required-missing",
     codes::BUILDER_COUNT,
-    "builder B { title: String, note: String? }\nlet p = B().note(\"a\")"
+    "builder B { title: String, note: String? }\npub let p = B().note(\"a\")"
 );
 
 // ---- [settle.builder-names] a builder may not declare a field called `name` ----
 ok!(
     builder_names_field_ok,
     "settle.builder-names",
-    "builder B { title: String }\nlet p = B().title(\"a\")"
+    "builder B { title: String }\npub let p = B().title(\"a\")"
 );
 bad!(
     builder_names_field_bad,
