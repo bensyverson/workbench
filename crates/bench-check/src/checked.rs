@@ -191,6 +191,12 @@ pub enum CallTarget {
     ListOf,
     /// `vec2(...)`, `vec3(...)`, `vec4(...)`: the size.
     Vector(u8),
+    /// `vec2f(...)`, `vec3f(...)`, `vec4f(...)` from `f32` components: the size.
+    VectorF(u8),
+    /// `vec2f(<v>)` ... of an `f64` vector: the size. Each component rounds once to `f32`.
+    VecToF32(u8),
+    /// `vec2(<v>)` ... of an `f32` vector: the size. Exact.
+    VecToF64(u8),
     /// `unwrap(<a>, ..., <f>)` with an optional `else:`.
     Unwrap,
 }

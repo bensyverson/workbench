@@ -373,7 +373,7 @@ impl Cx<'_> {
         }
         let base = recv_tys.last().map_or(ot, |x| x.0);
         // `with` on a record or vector.
-        if name == "with" && matches!(self.kind(base), TyKind::Record(_) | TyKind::Vec(_)) {
+        if name == "with" && matches!(self.kind(base), TyKind::Record(_) | TyKind::Vec(_) | TyKind::VecF(_)) {
             self.record(callee, base, Res::Callee);
             if recv_tys.last().is_some_and(|x| x.1) {
                 self.note_narrow(object);

@@ -92,6 +92,8 @@ pub enum TyKind {
     Bytes,
     /// `vec2`, `vec3`, `vec4`: the size.
     Vec(u8),
+    /// `vec2f`, `vec3f`, `vec4f`: the size; the components are `f32`.
+    VecF(u8),
     List {
         elem: TyId,
         max: Option<u64>,
@@ -129,6 +131,9 @@ pub const BYTES: TyId = TyId(13);
 pub const VEC2: TyId = TyId(14);
 pub const VEC3: TyId = TyId(15);
 pub const VEC4: TyId = TyId(16);
+pub const VEC2F: TyId = TyId(17);
+pub const VEC3F: TyId = TyId(18);
+pub const VEC4F: TyId = TyId(19);
 
 /// The interner. Ids index `kinds`.
 pub struct Types {
@@ -170,6 +175,9 @@ impl Types {
             TyKind::Vec(2),
             TyKind::Vec(3),
             TyKind::Vec(4),
+            TyKind::VecF(2),
+            TyKind::VecF(3),
+            TyKind::VecF(4),
         ] {
             t.intern(k);
         }
@@ -286,6 +294,7 @@ impl Types {
             TyKind::Char => "Char".into(),
             TyKind::Bytes => "Bytes".into(),
             TyKind::Vec(n) => format!("vec{n}"),
+            TyKind::VecF(n) => format!("vec{n}f"),
             TyKind::List { elem, max: None } => format!("[{}]", self.show(*elem)),
             TyKind::List { elem, max: Some(m) } => format!("[{} max {m}]", self.show(*elem)),
             TyKind::Map(k, v) => format!("[{}: {}]", self.show(*k), self.show(*v)),

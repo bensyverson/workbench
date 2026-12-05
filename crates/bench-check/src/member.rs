@@ -345,6 +345,20 @@ impl Cx<'_> {
                     return Some((F64, Res::VecComponent(i)));
                 }
             }
+            TyKind::VecF(n) => {
+                let idx = match name {
+                    "x" => Some(0u8),
+                    "y" => Some(1),
+                    "z" => Some(2),
+                    "w" => Some(3),
+                    _ => None,
+                };
+                if let Some(i) = idx
+                    && i < n
+                {
+                    return Some((F32, Res::VecComponent(i)));
+                }
+            }
             TyKind::Param(_) => {
                 self.err(span, codes::OPAQUE, format!("A type parameter has no member `{name}`."), "Inside a generic function a value can only be moved and compared; take a function parameter for more.");
                 return None;
@@ -457,6 +471,7 @@ impl Cx<'_> {
             TyKind::List { elem, .. } => (elem, IndexKind::List),
             TyKind::Bytes => (U8, IndexKind::Bytes),
             TyKind::Vec(_) => (F64, IndexKind::Vec),
+            TyKind::VecF(_) => (F32, IndexKind::Vec),
             TyKind::Map(k, v) => {
                 self.expr_as(index, k);
                 return match default {

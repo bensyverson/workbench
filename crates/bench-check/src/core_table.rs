@@ -5,7 +5,7 @@
 //!
 //! What a signature cannot say lives here as lists of names: which functions take any number of
 //! trailing items, and which accept a lambda that fails (`[decide.failing-lambdas]`). Constructors
-//! (`Set`, `List`, `Bytes`, `String`, `Char`, `vec2`, the number conversions), `unwrap` and
+//! (`Set`, `List`, `Bytes`, `String`, `Char`, `vec2` and `vec2f`, the number conversions), `unwrap` and
 //! `with` have typing rules of their own and are handled in `ctor.rs` and `call.rs`.
 
 use crate::checked::DeclRef;
@@ -77,6 +77,12 @@ pub(crate) fn core_source() -> String {
     for v in ["vec2", "vec3", "vec4"] {
         s.push_str(&format!(
             "fn dot(a: {v}, b: {v}) -> f64 {{}}\nfn length(v: {v}) -> f64 {{}}\nfn normalize(v: {v}) -> {v} {{}}\nfn mix(a: {v}, b: {v}, t: f64) -> {v} {{}}\n"
+        ));
+    }
+    s.push_str("fn cross(a: vec3f, b: vec3f) -> vec3f {}\n");
+    for v in ["vec2f", "vec3f", "vec4f"] {
+        s.push_str(&format!(
+            "fn dot(a: {v}, b: {v}) -> f32 {{}}\nfn length(v: {v}) -> f32 {{}}\nfn normalize(v: {v}) -> {v} {{}}\nfn mix(a: {v}, b: {v}, t: f32) -> {v} {{}}\n"
         ));
     }
     s

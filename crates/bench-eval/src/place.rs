@@ -104,16 +104,18 @@ impl<'a> Machine<'a> {
                 Some(k) => Ok(apply(&mut Rc::make_mut(xs)[k], op)),
                 None => Err(bad()),
             },
-            (Proj::Index(i), Val::Vec(n, a)) => match usize::try_from(*i).ok().filter(|k| *k < *n as usize) {
-                Some(k) => {
-                    let old = Val::F64(a[k]);
-                    if let Op::Put(v) = op {
-                        Rc::make_mut(a)[k] = v.as_f64();
+            (Proj::Index(i), Val::Vec(n, a) | Val::VecF(n, a)) => {
+                match usize::try_from(*i).ok().filter(|k| *k < *n as usize) {
+                    Some(k) => {
+                        let old = Val::F64(a[k]);
+                        if let Op::Put(v) = op {
+                            Rc::make_mut(a)[k] = v.as_f64();
+                        }
+                        Ok(old)
                     }
-                    Ok(old)
+                    None => Err(bad()),
                 }
-                None => Err(bad()),
-            },
+            }
             (Proj::Key(k, d), Val::Map(m)) => {
                 let m = Rc::make_mut(m);
                 let key = Key(k.clone());

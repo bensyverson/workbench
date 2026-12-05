@@ -671,6 +671,112 @@ bad!(
     "fn f(v: vec2) -> vec2 { return v + 1.0 }"
 );
 
+// ---- [decide.vectors-f32] ----
+ok!(
+    vecf_basics_ok,
+    "decide.vectors-f32",
+    "fn f(v: vec2f, w: vec3f, q: vec4f, a: f32) {\nlet p = vec2f(a, 1.0) + v - v\nlet b = w * a / a\nlet c: f32 = v.x + w.y + w.z + q.w + v[1]\nlet d = v.with(x: a)\nlet e: f32 = dot(v, v) + length(w) + dot(w, w)\nlet g = normalize(q)\nlet h = mix(v, v, a)\nlet j = cross(w, w)\nlet i = vec4f(a, a, a, a)\n}"
+);
+ok!(
+    vecf_extras_ok,
+    "decide.vectors-f32",
+    "fn f(v: vec2f, a: f32) -> vec2f {\nvar w = -v\nw.x = a\nlet r = a * v\nreturn w + r\n}"
+);
+ok!(
+    vecf_convert_ok,
+    "decide.vectors-f32",
+    "fn f(v: vec3, w: vec3f, a: vec2, b: vec4f, c: vec2f, d: vec4) {\nlet x: vec3f = vec3f(v)\nlet y: vec3 = vec3(w)\nlet p: vec2f = vec2f(a)\nlet q: vec4 = vec4(b)\nlet r: vec2 = vec2(c)\nlet s: vec4f = vec4f(d)\n}"
+);
+ok!(
+    vecf_literals_ok,
+    "decide.vectors-f32",
+    "fn f(v: vec3f) -> vec3f {\nlet a = v * 2.0\nlet b = 0.5 * v\nlet c = v / 4\nlet d = vec3f(1, 2.5, 3)\nreturn a + b + c + d\n}"
+);
+bad!(
+    vecf_convert_wrong_size_bad,
+    "decide.vectors-f32",
+    codes::ARITY,
+    "fn f(v: vec2) -> vec3f { return vec3f(v) }"
+);
+bad!(
+    vecf_convert_same_kind_bad,
+    "decide.vectors-f32",
+    codes::ARITY,
+    "fn f(v: vec3f) -> vec3f { return vec3f(v) }"
+);
+bad!(
+    vecf_literal_not_f32_bad,
+    "decide.vectors-f32",
+    codes::LITERAL_RANGE,
+    "fn f(v: vec3f) -> vec3f { return v * 0.1 + vec3f(16777217, 0, 0) }"
+);
+bad!(
+    vecf_mix_kinds_bad,
+    "decide.vectors-f32",
+    codes::BAD_OPERAND,
+    "fn f(v: vec3f, w: vec3) -> vec3f { return v + w }"
+);
+bad!(
+    vecf_assign_f64_vec_bad,
+    "decide.vectors-f32",
+    codes::MISMATCH,
+    "fn f(v: vec3) -> vec3f { return v }"
+);
+bad!(
+    vecf_scale_f64_bad,
+    "decide.vectors-f32",
+    codes::BAD_OPERAND,
+    "fn f(v: vec3f, a: f64) -> vec3f { return v * a }"
+);
+bad!(
+    vecf_f64_scaled_by_f32_bad,
+    "decide.vectors-f32",
+    codes::BAD_OPERAND,
+    "fn f(v: vec3, a: f32) -> vec3 { return v * a }"
+);
+bad!(
+    vecf_ctor_f64_arg_bad,
+    "decide.vectors-f32",
+    codes::MISMATCH,
+    "fn f(a: f64) -> vec2f { return vec2f(a, 1.0) }"
+);
+bad!(
+    vecf_ctor_arity_bad,
+    "decide.vectors-f32",
+    codes::ARITY,
+    "fn f() -> vec3f { return vec3f(1.0, 2.0) }"
+);
+bad!(
+    vecf_dot_mixed_bad,
+    "decide.vectors-f32",
+    codes::MISMATCH,
+    "fn f(v: vec3f, w: vec3) -> f32 { return dot(v, w) }"
+);
+bad!(
+    vecf_dot_is_f32_bad,
+    "decide.vectors-f32",
+    codes::MISMATCH,
+    "fn f(v: vec3f) -> f64 { return dot(v, v) }"
+);
+bad!(
+    vecf_component_bad,
+    "decide.vectors-f32",
+    codes::NO_MEMBER,
+    "fn f(v: vec2f) -> f32 { return v.z }"
+);
+bad!(
+    vecf_cross_size_bad,
+    "decide.vectors-f32",
+    codes::NO_FUNCTION,
+    "fn f(v: vec2f) -> vec2f { return v.cross(v) }"
+);
+bad!(
+    vecf_component_f64_bad,
+    "decide.vectors-f32",
+    codes::MISMATCH,
+    "fn f(v: vec2f) -> f64 { return v.x }"
+);
+
 // ---- [rec.record], [rec.change], [settle.construct], [rec.equality] ----
 ok!(
     record_make_ok,

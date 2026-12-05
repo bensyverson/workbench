@@ -30,7 +30,7 @@ match program.call("double", vec![Val::Int(21)]) {
 
 ## How it works
 
-**Values** (`bench-rt`'s `value.rs`). `Val` is 16 bytes: `Int(i64)` for every integer type (the checker's types say which one), `F64(f64)` for both float types (an `f32` is kept rounded to `f32`), `Str(Rc<String>)`, `List(Rc<Vec<Val>>)` (also `Bytes`, which is a list of `u8` values), maps and sets over `wb_base::OrderedMap` (insertion order, no `HashMap` iterated), records and union cases as `Rc<Rec>`, vectors as four `f64`s and a size. An optional never nests, so `none` is `Val::None` and a present optional is its plain value. **Every value is copied on assignment by an `Rc` clone; a change makes the copy (`Rc::make_mut`)**, so `[values.copy]` holds and a copy costs nothing until one side changes.
+**Values** (`bench-rt`'s `value.rs`). `Val` is 16 bytes: `Int(i64)` for every integer type (the checker's types say which one), `F64(f64)` for both float types (an `f32` is kept rounded to `f32`), `Str(Rc<String>)`, `List(Rc<Vec<Val>>)` (also `Bytes`, which is a list of `u8` values), maps and sets over `wb_base::OrderedMap` (insertion order, no `HashMap` iterated), records and union cases as `Rc<Rec>`, vectors as four `f64`s and a size (`Vec`), and `vec2f` to `vec4f` as `VecF`, the same shape with every component kept rounded to `f32`. An optional never nests, so `none` is `Val::None` and a present optional is its plain value. **Every value is copied on assignment by an `Rc` clone; a change makes the copy (`Rc::make_mut`)**, so `[values.copy]` holds and a copy costs nothing until one side changes.
 
 **Control flow is `Err`.** `Result<Val, Flow>`: a trap, a failed call (`Flow::Fail`), `fail(...)` and `try` (`Flow::Raise`, the current function's own failure), `return`, `break`, `continue` all leave through `?`. A call boundary turns `Return` into the value and `Raise` into `Fail`; `match` on a failing call catches only `Fail`, so a `try` inside its subject still passes up, as `[fail.try]` says.
 
@@ -67,6 +67,7 @@ Each is also reported to the integrator; a later ruling can overturn one.
 | File | Holds |
 |---|---|
 | `tests/numbers.rs` | numbers: conversions, operators, integer and float edges, math (bit-compared with `bench-math`), `String(x)` and `toFixed` against known JavaScript outputs |
+| `tests/vectors_f32.rs` | `vec2f` to `vec4f` (`[decide.vectors-f32]`): operators, functions and conversions, each rounded to `f32`; `[decide.inout-copies]` |
 | `tests/strings.rs`, `tests/lists.rs` | every `[str.fn.*]` and `[list.fn.*]` row, maps, sets, bytes, vectors, the string and collection edge rules |
 | `tests/flow.rs` | value semantics, evaluation order, short-circuit, `inout`, failure, `match`, loops, optionals, generics, captures, constants |
 | `tests/budget.rs` | budgets and trap spans, the host API, a 1 MiB stack for deep recursion (plain, through lambdas and `match`, and fat expressions) |

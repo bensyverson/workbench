@@ -34,6 +34,8 @@ pub enum Val {
     Set(Rc<OrderedMap<Key, ()>>),
     /// `vec2`, `vec3`, `vec4`: the size and the components (the rest are 0).
     Vec(u8, Rc<[f64; 4]>),
+    /// `vec2f`, `vec3f`, `vec4f`: the size and the components, each kept rounded to `f32`.
+    VecF(u8, Rc<[f64; 4]>),
     Record(Rc<Rec>),
     /// A union case.
     Case(Rc<Rec>),
@@ -162,7 +164,7 @@ fn hash_scalar<H: Hasher>(v: &Val, hh: &mut H) -> bool {
         Val::F64(f) => hash_f64(*f, hh),
         Val::Char(c) => c.hash(hh),
         Val::Str(s) => s.hash(hh),
-        Val::Vec(n, a) => a[..*n as usize].iter().for_each(|x| hash_f64(*x, hh)),
+        Val::Vec(n, a) | Val::VecF(n, a) => a[..*n as usize].iter().for_each(|x| hash_f64(*x, hh)),
         Val::Enum(_, i) => i.hash(hh),
         Val::Func(_) => 1u8.hash(hh),
         Val::List(_) | Val::Tuple(_) | Val::Map(_) | Val::Set(_) | Val::Record(_) | Val::Case(_) => return false,
@@ -386,7 +388,7 @@ fn eq_one<'a>(a: &'a Val, b: &'a Val, z: bool, pairs: &mut Vec<(&'a Val, &'a Val
             true
         }
         (Val::Set(x), Val::Set(y)) => x.len() == y.len() && x.iter().all(|(k, _)| y.contains_key(k)),
-        (Val::Vec(n, x), Val::Vec(m, y)) => {
+        (Val::Vec(n, x), Val::Vec(m, y)) | (Val::VecF(n, x), Val::VecF(m, y)) => {
             n == m && x[..*n as usize].iter().zip(y.iter()).all(|(p, q)| num_eq(*p, *q, z))
         }
         (Val::Record(x), Val::Record(y)) | (Val::Case(x), Val::Case(y)) => {
@@ -493,6 +495,10 @@ impl Val {
                 Val::Vec(n, a) => {
                     let items: Vec<String> = a[..*n as usize].iter().map(|x| crate::fmt::js_f64(*x)).collect();
                     parts.push(Piece::Owned(format!("vec{n}({})", items.join(", "))));
+                }
+                Val::VecF(n, a) => {
+                    let items: Vec<String> = a[..*n as usize].iter().map(|x| crate::fmt::js_f32(*x)).collect();
+                    parts.push(Piece::Owned(format!("vec{n}f({})", items.join(", "))));
                 }
                 Val::Record(r) => {
                     seq(

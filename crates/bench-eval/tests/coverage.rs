@@ -11,6 +11,7 @@ const TEST_FILES: &[&str] = &[
     include_str!("budget.rs"),
     include_str!("budgets.rs"),
     include_str!("review47_probes.rs"),
+    include_str!("vectors_f32.rs"),
 ];
 
 /// The rules the interpreter must have a test for. The first block is the ids `bench-check`
@@ -112,6 +113,8 @@ const RUNTIME: &[&str] = &[
     "map.default",
     "set.type",
     "vec.basics",
+    "decide.vectors-f32",
+    "decide.inout-copies",
     "var.let-var",
     "fn.if",
     "fn.recursion",

@@ -350,6 +350,7 @@ impl<'a> Machine<'a> {
                 .map(Val::Int)
                 .map_err(|k| self.trap_at(fr.fid, k, span)),
             (UnaryOp::Neg, Val::Vec(n, a), _) => Ok(Val::Vec(*n, Rc::new([-a[0], -a[1], -a[2], -a[3]]))),
+            (UnaryOp::Neg, Val::VecF(n, a), _) => Ok(Val::VecF(*n, Rc::new([-a[0], -a[1], -a[2], -a[3]]))),
             (UnaryOp::BitNot, Val::Int(i), Some(TyKind::Int(t))) => Ok(Val::Int(num::int_not(*t, *i))),
             _ => Ok(v),
         }
@@ -448,6 +449,26 @@ impl<'a> Machine<'a> {
                 Val::Vec(*n, Rc::new([f(0), f(1), f(2), f(3)]))
             }
             (Val::F64(t), Val::Vec(n, x)) => Val::Vec(*n, Rc::new([*t * x[0], *t * x[1], *t * x[2], *t * x[3]])),
+            // Each component operation rounds its result to `f32` (`[settle.float-edges]`).
+            (Val::VecF(n, x), Val::VecF(_, y)) => {
+                let f = |i: usize| {
+                    num::f32r(match op {
+                        BinaryOp::Add => x[i] + y[i],
+                        _ => x[i] - y[i],
+                    })
+                };
+                Val::VecF(*n, Rc::new([f(0), f(1), f(2), f(3)]))
+            }
+            (Val::VecF(n, x), Val::F64(t)) => {
+                let f = |i: usize| {
+                    num::f32r(match op {
+                        BinaryOp::Mul => x[i] * t,
+                        _ => x[i] / t,
+                    })
+                };
+                Val::VecF(*n, Rc::new([f(0), f(1), f(2), f(3)]))
+            }
+            (Val::F64(t), Val::VecF(n, x)) => Val::VecF(*n, Rc::new([0, 1, 2, 3].map(|i| num::f32r(*t * x[i])))),
             _ => return Ok(a),
         })
     }
@@ -460,7 +481,7 @@ impl<'a> Machine<'a> {
         Ok(match (res, &o) {
             (Some(Res::Field(i)), Val::Record(r)) => r.fields[*i as usize].clone(),
             (Some(Res::TupleItem(i)), Val::Tuple(t)) => t[*i as usize].clone(),
-            (Some(Res::VecComponent(i)), Val::Vec(_, a)) => Val::F64(a[*i as usize]),
+            (Some(Res::VecComponent(i)), Val::Vec(_, a) | Val::VecF(_, a)) => Val::F64(a[*i as usize]),
             (Some(Res::Property(p)), _) => self.property(fr.fid, span, *p, &o)?,
             _ => return Err(self.internal(fr.fid, span)),
         })
@@ -486,10 +507,12 @@ impl<'a> Machine<'a> {
                 Some(v) => Ok(v.clone()),
                 None => Err(self.trap_at(fr.fid, TrapKind::Index, span)),
             },
-            (_, Val::Vec(n, a)) => match usize::try_from(i.as_int()).ok().filter(|k| *k < *n as usize) {
-                Some(k) => Ok(Val::F64(a[k])),
-                None => Err(self.trap_at(fr.fid, TrapKind::Index, span)),
-            },
+            (_, Val::Vec(n, a) | Val::VecF(n, a)) => {
+                match usize::try_from(i.as_int()).ok().filter(|k| *k < *n as usize) {
+                    Some(k) => Ok(Val::F64(a[k])),
+                    None => Err(self.trap_at(fr.fid, TrapKind::Index, span)),
+                }
+            }
             _ => Err(self.internal(fr.fid, span)),
         }
     }

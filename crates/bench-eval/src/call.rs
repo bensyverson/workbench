@@ -207,6 +207,22 @@ impl<'a> Machine<'a> {
                 }
                 Ok(Val::Vec(*n, Rc::new(a)))
             }
+            CallTarget::VectorF(n) => {
+                let mut a = [0.0; 4];
+                for (slot, v) in a.iter_mut().zip(&vals) {
+                    *slot = v.as_f64();
+                }
+                Ok(Val::VecF(*n, Rc::new(a)))
+            }
+            // Each component rounds once, to nearest even (`[decide.vectors-f32]`).
+            CallTarget::VecToF32(n) => match &first {
+                Val::Vec(_, a) => Ok(Val::VecF(*n, Rc::new(a.map(num::f32r)))),
+                _ => Err(self.internal(fid, span)),
+            },
+            CallTarget::VecToF64(n) => match &first {
+                Val::VecF(_, a) => Ok(Val::Vec(*n, a.clone())),
+                _ => Err(self.internal(fid, span)),
+            },
             _ => {
                 let _ = ci;
                 Err(self.internal(fid, span))
@@ -231,7 +247,7 @@ fn with_fields(mut recv: Val, fields: Vec<(usize, Val)>) -> Val {
                 rec.fields[i] = v;
             }
         }
-        Val::Vec(_, a) => {
+        Val::Vec(_, a) | Val::VecF(_, a) => {
             let arr = Rc::make_mut(a);
             for (i, v) in fields {
                 arr[i] = v.as_f64();

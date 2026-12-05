@@ -11,6 +11,7 @@ use wb_base::OrderedMap;
 /// Names the language reserves for its own types: a declaration may not take one.
 pub(crate) const BUILTIN_TYPE_NAMES: &[&str] = &[
     "int", "u8", "u16", "i16", "u32", "f64", "f32", "bool", "String", "Char", "Bytes", "Set", "vec2", "vec3", "vec4",
+    "vec2f", "vec3f", "vec4f",
 ];
 
 #[derive(Default)]

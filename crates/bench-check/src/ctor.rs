@@ -274,6 +274,11 @@ impl Cx<'_> {
                 .take(n as usize)
                 .map(|s| (s.to_string(), F64))
                 .collect(),
+            TyKind::VecF(n) => ["x", "y", "z", "w"]
+                .iter()
+                .take(n as usize)
+                .map(|s| (s.to_string(), F32))
+                .collect(),
             _ => Vec::new(),
         };
         let _ = recv;
@@ -343,7 +348,10 @@ impl Cx<'_> {
     /// `Char`, `String`, `Bytes`, `Set`, `vec2` ... : constructors with rules of their own. `None`
     /// when `name` is not one.
     pub(crate) fn builtin_ctor(&mut self, name: &str, args: &[Arg], span: Span, exp: Option<TyId>) -> Option<Out> {
-        if !matches!(name, "Char" | "String" | "Bytes" | "Set" | "vec2" | "vec3" | "vec4") {
+        if !matches!(
+            name,
+            "Char" | "String" | "Bytes" | "Set" | "vec2" | "vec3" | "vec4" | "vec2f" | "vec3f" | "vec4f"
+        ) {
             return None;
         }
         Some(
@@ -428,19 +436,52 @@ impl Cx<'_> {
                 let ty = self.sema.types.set(elem);
                 (ty, CallTarget::SetOf, vec![args[0].value])
             }
-            "vec2" | "vec3" | "vec4" => {
-                let n: u8 = name[3..].parse().unwrap_or(2);
-                let wants = vec![F64; n as usize];
+            "vec2" | "vec3" | "vec4" | "vec2f" | "vec3f" | "vec4f" => {
+                let n: u8 = name[3..4].parse().unwrap_or(2);
+                let f32s = name.ends_with('f');
+                if args.len() == 1 && args[0].label.is_none() {
+                    // `vec3f(<v>)` of a `vec3` and `vec3(<w>)` of a `vec3f` (`[decide.vectors-f32]`).
+                    let (from, to, target) = if f32s {
+                        (vec_ty(n, false), vec_ty(n, true), CallTarget::VecToF32(n))
+                    } else {
+                        (vec_ty(n, true), vec_ty(n, false), CallTarget::VecToF64(n))
+                    };
+                    let t = self.expr(args[0].value, Some(from));
+                    let t = self.open(args[0].value, t);
+                    if t == ERROR {
+                        return Some(Out::plain(ERROR));
+                    }
+                    if t != from {
+                        let (shown, want) = (self.show(t), self.show(from));
+                        self.err(
+                            span,
+                            codes::ARITY,
+                            format!("`{name}(...)` takes {n} number(s), or one `{want}` to convert; found `{shown}`."),
+                            "",
+                        );
+                        return Some(Out::plain(ERROR));
+                    }
+                    let call = CallInfo {
+                        target,
+                        args: vec![CallArg {
+                            expr: args[0].value,
+                            inout: false,
+                        }],
+                        ufcs: false,
+                        type_args: Vec::new(),
+                        fails: Fails::No,
+                    };
+                    return Some(Out::new(to, Res::Call(Box::new(call))));
+                }
+                let wants = vec![if f32s { F32 } else { F64 }; n as usize];
                 let ids = self.plain_args(args, &wants, name, span)?;
                 (
-                    if n == 2 {
-                        VEC2
-                    } else if n == 3 {
-                        VEC3
+                    vec_ty(n, f32s),
+                    if f32s {
+                        CallTarget::VectorF(n)
                     } else {
-                        VEC4
+                        CallTarget::Vector(n)
                     },
-                    CallTarget::Vector(n),
                     ids,
                 )
             }
@@ -476,5 +517,17 @@ impl Cx<'_> {
             ids.push(a.value);
         }
         Some(ids)
+    }
+}
+
+/// The vector type of a size (2 to 4) and component type.
+fn vec_ty(n: u8, f32s: bool) -> TyId {
+    match (n, f32s) {
+        (2, false) => VEC2,
+        (3, false) => VEC3,
+        (4, false) => VEC4,
+        (2, true) => VEC2F,
+        (3, true) => VEC3F,
+        _ => VEC4F,
     }
 }

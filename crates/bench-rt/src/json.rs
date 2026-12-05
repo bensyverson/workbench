@@ -124,6 +124,12 @@ fn to_json(ck: &Checked, ty: TyId, v: &Val, depth: usize) -> Result<Value, Strin
                 a[..*n as usize].iter().map(|x| float_json(*x, false)).collect(),
             ))
         }
+        (_, Val::VecF(n, a)) => {
+            room(1)?;
+            Ok(Value::Array(
+                a[..*n as usize].iter().map(|x| float_json(*x, true)).collect(),
+            ))
+        }
         (_, Val::Record(r)) => match ck.decl(r.decl) {
             Some(DeclInfo::Record { fields }) => Ok(Value::Object(object(ck, fields, r, room(1)?)?)),
             _ => Ok(Value::Null),
@@ -303,6 +309,13 @@ impl Reader<'_, '_> {
                     *slot = self.at(&format!("[{i}]"), |r| r.float(bench_check::ty::F64, false, x))?;
                 }
                 Ok(Val::Vec(*n, Rc::new(a)))
+            }
+            (TyKind::VecF(n), Value::Array(xs)) if xs.len() == *n as usize => {
+                let mut a = [0.0; 4];
+                for (i, (slot, x)) in a.iter_mut().zip(xs).enumerate() {
+                    *slot = self.at(&format!("[{i}]"), |r| r.float(bench_check::ty::F32, true, x))?;
+                }
+                Ok(Val::VecF(*n, Rc::new(a)))
             }
             (TyKind::Map(k, v), Value::Array(pairs)) => {
                 let mut m: OrderedMap<Key, Val> = OrderedMap::new();

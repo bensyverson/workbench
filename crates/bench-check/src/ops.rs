@@ -22,7 +22,10 @@ impl Cx<'_> {
                 let ok = matches!(
                     (op, &k),
                     (_, TyKind::Error | TyKind::Never)
-                        | (UnaryOp::Neg, TyKind::Int(_) | TyKind::Float(_) | TyKind::Vec(_))
+                        | (
+                            UnaryOp::Neg,
+                            TyKind::Int(_) | TyKind::Float(_) | TyKind::Vec(_) | TyKind::VecF(_)
+                        )
                         | (UnaryOp::BitNot, TyKind::Int(_))
                 );
                 if !ok {
@@ -123,6 +126,9 @@ impl Cx<'_> {
     /// literal that does not fit it stays its default (`-1 < <u32>`).
     fn literal_place(&mut self, lit: ExprId, other: TyId) -> Option<TyId> {
         let other = self.sema.types.optional_inner(other).unwrap_or(other);
+        if matches!(self.kind(other), TyKind::VecF(_)) {
+            return Some(F32);
+        }
         if !self.sema.types.is_numeric(other) {
             return None;
         }
@@ -342,6 +348,9 @@ impl Cx<'_> {
             (TyKind::Vec(_), TyKind::Vec(_)) if matches!(op, BinaryOp::Add | BinaryOp::Sub) && lt == rt => lt,
             (TyKind::Vec(_), TyKind::Float(FloatTy::F64)) if matches!(op, BinaryOp::Mul | BinaryOp::Div) => lt,
             (TyKind::Float(FloatTy::F64), TyKind::Vec(_)) if op == BinaryOp::Mul => rt,
+            (TyKind::VecF(_), TyKind::VecF(_)) if matches!(op, BinaryOp::Add | BinaryOp::Sub) && lt == rt => lt,
+            (TyKind::VecF(_), TyKind::Float(FloatTy::F32)) if matches!(op, BinaryOp::Mul | BinaryOp::Div) => lt,
+            (TyKind::Float(FloatTy::F32), TyKind::VecF(_)) if op == BinaryOp::Mul => rt,
             (TyKind::String, TyKind::String) if op == BinaryOp::Add => STRING,
             (TyKind::Bytes, TyKind::Bytes) if op == BinaryOp::Add => BYTES,
             (TyKind::List { elem: a, max }, TyKind::List { elem: b, .. }) if op == BinaryOp::Add => {

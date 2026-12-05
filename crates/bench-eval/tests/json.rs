@@ -79,6 +79,13 @@ fn vectors_are_arrays_of_numbers() {
 }
 
 #[test]
+fn f32_vectors_are_arrays_of_f32_numbers() {
+    let _rule = "decide.vectors-f32";
+    let src = "fn main(a: vec3f) -> vec3f { return a * 2.0 }";
+    assert_eq!(through(src, "[[0.1, 2, 3]]").unwrap(), "[0.2,4,6]");
+}
+
+#[test]
 fn a_wrong_shape_is_refused_with_a_message() {
     let c = common::checked("fn main(a: int) -> int { return a }");
     let p = Program::new(&c, Budget::default()).unwrap();

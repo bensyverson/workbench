@@ -27,6 +27,9 @@ fn builtin(name: &str) -> Option<TyId> {
         "vec2" => VEC2,
         "vec3" => VEC3,
         "vec4" => VEC4,
+        "vec2f" => VEC2F,
+        "vec3f" => VEC3F,
+        "vec4f" => VEC4F,
         _ => return None,
     })
 }
