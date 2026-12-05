@@ -4,6 +4,7 @@ resolver = "3"
 members = [
     "crates/bench-math",
     "crates/wb-base",
+    "crates/wb-package",
     "crates/bench-syntax",
     "crates/bench-check",
     "crates/bench-rt",

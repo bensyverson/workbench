@@ -27,6 +27,7 @@ assert_eq!(map.range16(Span::new(3, 6)), Some([2, 5]));      // bytes in, UTF-16
 | `OrderedMap<K, V>` | iterates in insertion order; `insert` (an existing key keeps its place), `get`, `get_mut`, `remove` (keeps order), `get_index`, `iter`, `keys`, `values`; `FromIterator`; `PartialEq` compares entries in order |
 | `Value`, `parse(text)`, `canonical(&value)`, `number_text(f64)` | JSON with ordered objects; the reader and the canonical writer below |
 | `sha256(bytes)`, `Sha256`, `sha256_hex`, `sha256_sri` | FIPS 180-4; one shot or incremental; hex, or `sha256-<base64>` as kit/build and kit/package write keys |
+| `base64::{encode, decode}` | RFC 4648 base64, padded; `decode` reads as `atob` does (ASCII whitespace skipped, padding may be left off; `None` otherwise) |
 | `Rng::new(seed)` | `next_u32`, `next_f64`, `between`, `int` (both ends inclusive), `chance`, `pick` |
 
 ## Invariants

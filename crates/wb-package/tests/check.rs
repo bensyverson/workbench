@@ -1,0 +1,150 @@
+//! A package held as a files map: the manifest, that the files and `files` list the same set,
+//! each file's hash and that every module is text.
+
+use wb_package::codes::CODES;
+use wb_package::{Checked, Files, MANIFEST_PATH, check_package, file_hashes, hash_bytes};
+
+const MODULE: &str = "pub fn f() {}\n";
+
+fn manifest_for(files: &[(&str, &[u8])], extra: &str) -> String {
+    let hashes: Vec<String> = files
+        .iter()
+        .filter(|(p, _)| *p != MANIFEST_PATH)
+        .map(|(p, b)| format!("\"{p}\":\"{}\"", hash_bytes(b)))
+        .collect();
+    format!(
+        r#"{{"name":"a","version":"1.0.0","modules":["a.bench"],"files":{{{}}}{extra}}}"#,
+        hashes.join(",")
+    )
+}
+
+fn files(list: &[(&str, &[u8])], manifest: &str) -> Files {
+    let mut f: Files = Files::new();
+    f.insert(MANIFEST_PATH.to_string(), manifest.as_bytes().to_vec());
+    for (p, b) in list {
+        f.insert(p.to_string(), b.to_vec());
+    }
+    f
+}
+
+fn codes(c: &Checked) -> Vec<&'static str> {
+    c.diagnostics.iter().map(|d| d.code).collect()
+}
+
+fn good() -> Files {
+    let list: [(&str, &[u8]); 2] = [("a.bench", MODULE.as_bytes()), ("data/x.json", b"{}")];
+    files(&list, &manifest_for(&list, ""))
+}
+
+#[test]
+fn a_package_that_matches_its_manifest_is_clean() {
+    let c = check_package(&good());
+    assert_eq!(c.diagnostics, vec![]);
+    assert_eq!(c.manifest.unwrap().name, "a");
+}
+
+#[test]
+fn no_manifest_is_k001() {
+    let mut f = good();
+    f.remove(MANIFEST_PATH);
+    let c = check_package(&f);
+    assert_eq!(codes(&c), ["K001"]);
+    assert!(c.manifest.is_none());
+    assert!(c.diagnostics[0].message.contains(MANIFEST_PATH));
+}
+
+#[test]
+fn a_manifest_that_is_not_utf8_is_k001() {
+    let mut f = good();
+    f.insert(MANIFEST_PATH.to_string(), vec![0xff, 0xfe]);
+    assert_eq!(codes(&check_package(&f)), ["K001"]);
+}
+
+#[test]
+fn a_manifest_the_manifest_rules_refuse_comes_back_with_their_diagnostics_alone() {
+    let f = files(&[("a.bench", MODULE.as_bytes())], r#"{"name":"A"}"#);
+    let c = check_package(&f);
+    assert!(c.manifest.is_none());
+    assert!(codes(&c).iter().all(|c| *c == "K002"));
+}
+
+#[test]
+fn a_listed_file_the_package_lacks_is_k004() {
+    let mut f = good();
+    f.remove("data/x.json");
+    let c = check_package(&f);
+    assert_eq!(codes(&c), ["K004"]);
+    assert_eq!(c.diagnostics[0].file.as_deref(), Some("data/x.json"));
+    assert!(c.manifest.is_some(), "the manifest is read even so");
+}
+
+#[test]
+fn a_file_the_manifest_does_not_list_is_k005() {
+    let mut f = good();
+    f.insert("extra.txt".to_string(), b"x".to_vec());
+    let c = check_package(&f);
+    assert_eq!(codes(&c), ["K005"]);
+    assert_eq!(c.diagnostics[0].file.as_deref(), Some("extra.txt"));
+}
+
+#[test]
+fn a_file_changed_after_hashing_is_k006_naming_both_hashes() {
+    let mut f = good();
+    f.insert("data/x.json".to_string(), b"{ }".to_vec());
+    let c = check_package(&f);
+    assert_eq!(codes(&c), ["K006"]);
+    let m = &c.diagnostics[0].message;
+    assert!(m.contains(&hash_bytes(b"{ }")) && m.contains(&hash_bytes(b"{}")), "{m}");
+    // The hash is over bytes: the same text in another place is not a change.
+    assert_eq!(codes(&check_package(&good())), Vec::<&str>::new());
+}
+
+#[test]
+fn dotfiles_are_ignored_like_an_upload_s_ds_store() {
+    let mut f = good();
+    f.insert(".DS_Store".to_string(), b"junk".to_vec());
+    f.insert("a/.git/config".to_string(), b"junk".to_vec());
+    assert_eq!(check_package(&f).diagnostics, vec![]);
+}
+
+#[test]
+fn a_module_that_is_not_utf8_is_k007() {
+    let list: [(&str, &[u8]); 1] = [("a.bench", &[0x70, 0xff, 0xfe])];
+    let f = files(&list, &manifest_for(&list, ""));
+    let c = check_package(&f);
+    assert_eq!(codes(&c), ["K007"]);
+    assert_eq!(c.diagnostics[0].file.as_deref(), Some("a.bench"));
+    // A data file may be any bytes, and a module with a byte order mark is text.
+    let list: [(&str, &[u8]); 2] = [("a.bench", b"\xef\xbb\xbfpub fn f() {}"), ("logo.png", &[0x89, 0xff])];
+    assert_eq!(
+        check_package(&files(&list, &manifest_for(&list, ""))).diagnostics,
+        vec![]
+    );
+}
+
+#[test]
+fn an_unlisted_module_is_found_too() {
+    // Every .bench file is a module, listed in modules or not.
+    let list: [(&str, &[u8]); 2] = [("a.bench", MODULE.as_bytes()), ("b.bench", &[0xff])];
+    let c = check_package(&files(&list, &manifest_for(&list, "")));
+    assert_eq!(codes(&c), ["K007"]);
+}
+
+#[test]
+fn file_hashes_are_every_file_but_the_manifest_and_dotfiles() {
+    let mut f = good();
+    f.insert(".DS_Store".to_string(), b"junk".to_vec());
+    let h = file_hashes(&f);
+    assert_eq!(
+        h.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["a.bench", "data/x.json"]
+    );
+    assert_eq!(h.get("a.bench"), Some(&hash_bytes(MODULE.as_bytes())));
+}
+
+#[test]
+fn every_code_check_package_gives_is_registered() {
+    for c in ["K001", "K004", "K005", "K006", "K007"] {
+        assert!(CODES.iter().any(|k| k.code == c), "{c}");
+    }
+}

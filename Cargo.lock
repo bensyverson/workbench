@@ -61,6 +61,9 @@ version = "0.1.0"
 [[package]]
 name = "wb-bundle"
 version = "0.1.0"
+dependencies = [
+ "wb-base",
+]
 
 [[package]]
 name = "wb-cli"
@@ -91,6 +94,13 @@ dependencies = [
  "wb-base",
  "wb-bundle",
  "wb-commands",
+]
+
+[[package]]
+name = "wb-package"
+version = "0.1.0"
+dependencies = [
+ "wb-base",
 ]
 
 [[package]]

@@ -19,24 +19,6 @@ const MODULES: [(&str, &str); 5] = [
     ("boot.js", include_str!("../../../web/boot.js")),
 ];
 
-const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/// Standard base64 with padding.
-pub fn base64(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for c in bytes.chunks(3) {
-        let n = u32::from(c[0]) << 16 | u32::from(*c.get(1).unwrap_or(&0)) << 8 | u32::from(*c.get(2).unwrap_or(&0));
-        for i in 0..4 {
-            if i <= c.len() {
-                out.push(B64[(n >> (18 - 6 * i) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
-}
-
 /// The modules as one module script: a one-line `import` is dropped and a leading `export `
 /// removed, so the files concatenate in order. Multi-line imports are not supported.
 pub fn join_modules(files: &[(&str, &str)]) -> String {
@@ -83,7 +65,7 @@ pub fn build(wasm: &[u8], docs: &[Doc]) -> String {
         .collect();
     let data = format!(
         "<script type=\"application/octet-stream\" id=\"wb-wasm\">{}</script>\n<script type=\"application/json\" id=\"wb-docs\">[{}]</script>",
-        base64(wasm),
+        wb_base::base64::encode(wasm),
         list.join(",")
     );
     let script = format!("<script type=\"module\">\n{}</script>", join_modules(&MODULES));
@@ -96,22 +78,6 @@ pub fn build(wasm: &[u8], docs: &[Doc]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn base64_matches_the_rfc_vectors() {
-        for (i, o) in [
-            ("", ""),
-            ("f", "Zg=="),
-            ("fo", "Zm8="),
-            ("foo", "Zm9v"),
-            ("foob", "Zm9vYg=="),
-            ("fooba", "Zm9vYmE="),
-            ("foobar", "Zm9vYmFy"),
-        ] {
-            assert_eq!(base64(i.as_bytes()), o);
-        }
-        assert_eq!(base64(&[0xff, 0xfe, 0xfd, 0x00]), "//79AA==");
-    }
 
     #[test]
     fn modules_join_without_imports_or_exports() {

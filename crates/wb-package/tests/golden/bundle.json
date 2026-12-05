@@ -1,0 +1,61 @@
+[
+ {
+  "name": "no files",
+  "files": {},
+  "bundle": "{\n  \"format\": \"wb-bundle\",\n  \"files\": {}\n}\n"
+ },
+ {
+  "name": "text files, sorted by path",
+  "files": {
+   "b.bench": {
+    "text": "pub fn f() {}\n"
+   },
+   "a/c.bench": {
+    "text": "é\n"
+   },
+   "wb-package.json": {
+    "text": "{}"
+   }
+  },
+  "bundle": "{\n  \"format\": \"wb-bundle\",\n  \"files\": {\n    \"a/c.bench\": \"é\\n\",\n    \"b.bench\": \"pub fn f() {}\\n\",\n    \"wb-package.json\": \"{}\"\n  }\n}\n"
+ },
+ {
+  "name": "a binary file is base64",
+  "files": {
+   "logo.png": {
+    "base64": "iVBOR/8A"
+   },
+   "a.bench": {
+    "text": "x"
+   }
+  },
+  "bundle": "{\n  \"format\": \"wb-bundle\",\n  \"files\": {\n    \"a.bench\": \"x\",\n    \"logo.png\": {\n      \"base64\": \"iVBOR/8A\"\n    }\n  }\n}\n"
+ },
+ {
+  "name": "paths sort by UTF-16 unit",
+  "files": {
+   "😀.txt": {
+    "text": "1"
+   },
+   "￿.txt": {
+    "text": "2"
+   },
+   "z.txt": {
+    "text": "3"
+   },
+   "A.txt": {
+    "text": "4"
+   }
+  },
+  "bundle": "{\n  \"format\": \"wb-bundle\",\n  \"files\": {\n    \"A.txt\": \"4\",\n    \"z.txt\": \"3\",\n    \"😀.txt\": \"1\",\n    \"￿.txt\": \"2\"\n  }\n}\n"
+ },
+ {
+  "name": "escapes",
+  "files": {
+   "q.txt": {
+    "text": "a\"b\\c\n\t\u0001/ é"
+   }
+  },
+  "bundle": "{\n  \"format\": \"wb-bundle\",\n  \"files\": {\n    \"q.txt\": \"a\\\"b\\\\c\\n\\t\\u0001/ é\"\n  }\n}\n"
+ }
+]

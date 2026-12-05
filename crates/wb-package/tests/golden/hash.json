@@ -1,0 +1,92 @@
+{
+ "hashes": [
+  {
+   "name": "empty",
+   "content": {
+    "text": ""
+   },
+   "hash": "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
+  },
+  {
+   "name": "abc",
+   "content": {
+    "text": "abc"
+   },
+   "hash": "sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0="
+  },
+  {
+   "name": "non-ASCII text",
+   "content": {
+    "text": "é—ß 日本語 😀"
+   },
+   "hash": "sha256-/pr1iZkb55gT/tXp7zQE6JEcbvm68+hI0gy0DlFJC2g="
+  },
+  {
+   "name": "a byte order mark stays",
+   "content": {
+    "text": "﻿{}"
+   },
+   "hash": "sha256-qiXpeARtaA74dA2Dfm3lvB4qLcYInb2hASVEtTjVP2U="
+  },
+  {
+   "name": "bytes that are not UTF-8",
+   "content": {
+    "base64": "//4AgMM="
+   },
+   "hash": "sha256-KDPbFJCxdYkxhu7AK5Xbhn3J87XvtCHUj94YGHp7qUA="
+  },
+  {
+   "name": "4,096 bytes",
+   "content": {
+    "base64": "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7IooxmQDoT/dfBq4VvSTMc9tDKpI5oQjwV/9mzrYdhSzUe+NK8poBqRD4X8du1r4ljTScQ+tS+qIJsRiAZ8923kYtlTykS/NawmoRuSCIb9d+5k41nQSsE/tiynIZgSiQN99G7lY9pQy0G8Nq0nnhiTCYP+dO9l3FrRS8I4ty2kHpkTigB69W/mXNtRyEK5N64knxWQCoD7dexm3VfSSMM5tC6lH5YQiwF78mznXdRSyUO6MK8lnBaNC4H4cu1n3lTPScA6sS+mHJcNiAJ482nkXtVPykC7MagmnReOCIL5c+pk31XMRsE7siinHZQOhQN58GrhX9ZMx0G4MqkjnhSPBYP6cOth3FbNR744symgHpUPhfx68WviXNdNxD65M6ogmxWMBnz7cehi2VfORL81sCqhG5YMhv138mjjWdROxT+2MKshmBKNB330culj2lDPRbw2sSuiGJMNh/5072ngWtFPxjy3LagimROOBH71b+pg21HIRr03riijGZAKhP917GbhW9JIxz20LqUjmhCLBX/2bOdh2FLJQ740ryWgGpELgfx27WfiWNNJwD61L6YcmxGIAnz3beRe2VPKQLs1rCadG5IIgvl37mTfWdBKwTu2LKcdlBKJA3n0buVf1lDLQbg2rSeeFJMJg/pw72Q=="
+   },
+   "hash": "sha256-6LPyAnX3uc018t3w4b5iY8mimC5ebkTXFowUA5i3zGQ="
+  }
+ ],
+ "keys": [
+  {
+   "name": "empty files",
+   "files": {},
+   "manifest": "{}",
+   "key": "sha256-YrZ2JD3XYzYhGmC8fDRMLF4zyxvNvkoymb9y7BmxpxE="
+  },
+  {
+   "name": "two files",
+   "files": {
+    "a.bench": "sha256-1",
+    "b.bench": "sha256-2"
+   },
+   "manifest": "{\"name\":\"x\"}",
+   "key": "sha256-EAJYBCyMIFTpQXvWmLmhVuZs6JnZXK8dfmzKEUA3sBo="
+  },
+  {
+   "name": "written in another order",
+   "files": {
+    "b.bench": "sha256-2",
+    "a.bench": "sha256-1"
+   },
+   "manifest": "{\"name\":\"x\"}",
+   "key": "sha256-EAJYBCyMIFTpQXvWmLmhVuZs6JnZXK8dfmzKEUA3sBo="
+  },
+  {
+   "name": "manifest spacing counts",
+   "files": {
+    "a.bench": "sha256-1"
+   },
+   "manifest": "{ \"name\":\"x\"}",
+   "key": "sha256-ukExSGoLLU7kSI3zGWjwN4EAuNS6JzwUkW0I8lYNXpI="
+  },
+  {
+   "name": "paths sort by UTF-16 unit",
+   "files": {
+    "😀.bench": "sha256-1",
+    "￿.bench": "sha256-2",
+    "a/b.bench": "sha256-3",
+    "A.bench": "sha256-4",
+    "é.bench": "sha256-5"
+   },
+   "manifest": "{}",
+   "key": "sha256-xpmFgyxc7+3ZnXzLEuLofAGHoxy/5rGdGiITgCmX/a4="
+  }
+ ]
+}

@@ -1,0 +1,12 @@
+[package]
+name = "wb-package"
+description = "Bench packages: the manifest and its rules, the files map, content hashes, bundles and the store-only zip writer."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+wb-base = { path = "../wb-base" }
+
+[lints]
+workspace = true

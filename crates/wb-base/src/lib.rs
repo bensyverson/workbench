@@ -2,6 +2,7 @@
 //! canonical JSON, sha256 and a seeded RNG. No dependencies, no I/O, no workbench
 //! vocabulary; see the crate README.
 
+pub mod base64;
 pub mod diag;
 pub mod json;
 mod json_read;

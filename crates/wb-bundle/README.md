@@ -1,6 +1,6 @@
 # wb-bundle: the single-file page
 
-Builds the one HTML file that holds the whole page: the thin layer's files (`web/`), the core's wasm as base64, and the Bench documents the page opens. It opens from `file://` and runs in a published artifact. One builder serves two callers: `wb bundle` in the terminal ([wb-commands](../wb-commands/README.md)) and the page's own download button (through [wb-core](../wb-core/README.md), which is handed the wasm bytes the page already holds). Builds for `wasm32-unknown-unknown`; no dependencies.
+Builds the one HTML file that holds the whole page: the thin layer's files (`web/`), the core's wasm as base64, and the Bench documents the page opens. It opens from `file://` and runs in a published artifact. One builder serves two callers: `wb bundle` in the terminal ([wb-commands](../wb-commands/README.md)) and the page's own download button (through [wb-core](../wb-core/README.md), which is handed the wasm bytes the page already holds). Builds for `wasm32-unknown-unknown`; depends on `wb-base` only (its `base64`).
 
 ```rust,ignore
 let html = wb_bundle::build(&wasm_bytes, &[wb_bundle::Doc { name: "a.bench", text: "bench 1\n" }]);
@@ -12,7 +12,6 @@ let html = wb_bundle::build(&wasm_bytes, &[wb_bundle::Doc { name: "a.bench", tex
 |---|---|
 | `build(wasm, docs) -> String` | `web/index.html` with its three markers filled: the stylesheet, the data (`#wb-wasm` base64, `#wb-docs` JSON) and one module script |
 | `join_modules(files)` | concatenates the modules in dependency order, dropping each one-line `import` and a leading `export ` |
-| `base64(bytes)` | standard base64 with padding |
 | `Doc { name, text }` | a document; the first is the one the page opens |
 
 ## Invariants
