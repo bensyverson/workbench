@@ -114,9 +114,11 @@ impl<'a> Walk<'a> {
     }
 
     fn expect_bool(&mut self, e: ExprId, at: Node, what: &str) {
-        let t = self.tree(e, at, false);
-        if let (Some(t), Some(b)) = (t, self.find(&Ty::Bool)) {
-            self.same(at, what, t, b);
+        if let Some(t) = self.tree(e, at, false)
+            && !matches!(self.ty(t), Some(Ty::Bool) | None)
+        {
+            let msg = format!("{what} has type {}, expected bool", self.show(t));
+            self.report(Rule::TypeMismatch, at, msg);
         }
     }
 
@@ -178,7 +180,10 @@ impl<'a> Walk<'a> {
         let Some(pt) = pt else { return };
         let int = Want::AnyInt;
         let (wants, item): (Vec<Want>, Option<TypeId>) = match (op, self.ty(pt)) {
-            (ChangeOp::Push, Some(Ty::List { elem, .. })) => (vec![Want::Ty(*elem)], None),
+            (ChangeOp::Push, Some(Ty::List { elem, .. })) => {
+                // `push(<x>, …)` takes one item or more (the checker's `is_variadic`).
+                ((0..args.len().max(1)).map(|_| Want::Ty(*elem)).collect(), None)
+            }
             (ChangeOp::RemoveFirst | ChangeOp::RemoveLast, Some(Ty::List { elem, .. })) => (vec![], Some(*elem)),
             (ChangeOp::Truncate, Some(Ty::List { .. })) => (vec![int], None),
             (ChangeOp::SwapAt, Some(Ty::List { .. })) => (vec![int, Want::AnyInt], None),

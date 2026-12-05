@@ -30,7 +30,19 @@ impl<'a> Walk<'a> {
             }
             self.check_span(Node::Expr(id), e.span);
             self.expr(id, e, ok);
-            stack.extend(e.kind.children().into_iter().rev().map(|c| (c, false)));
+            let kids = e.kind.children();
+            for c in &kids {
+                if let Some(ct) = self.child_ty(*c)
+                    && matches!(self.ty(ct), Some(Ty::Unit))
+                {
+                    self.report(
+                        Rule::UnitMisused,
+                        Node::Expr(*c),
+                        "a unit call is not a value, so it is no operand".to_string(),
+                    );
+                }
+            }
+            stack.extend(kids.into_iter().rev().map(|c| (c, false)));
         }
         root_ty
     }

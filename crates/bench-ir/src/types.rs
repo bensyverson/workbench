@@ -350,34 +350,72 @@ impl TypeTable {
     }
 
     /// A type as the printer writes it: structural types in full, nominal ones by name (which is
-    /// what stops a recursive type), a bad id as `t?<n>`.
+    /// what stops a recursive type), a bad id as `t?<n>`. It walks with an explicit stack, so a
+    /// deeply nested type cannot overflow the host stack, and a path longer than the table has
+    /// entries (a structural cycle, which the verifier refuses) ends in `...`.
     pub fn show(&self, id: TypeId) -> String {
-        let Some(ty) = self.get(id) else {
-            return format!("t?{}", id.0);
-        };
-        match ty {
-            Ty::Int(i) => i.name().to_string(),
-            Ty::Float(f) => f.name().to_string(),
-            Ty::Bool => "bool".to_string(),
-            Ty::Char => "char".to_string(),
-            Ty::Str => "string".to_string(),
-            Ty::Bytes => "bytes".to_string(),
-            Ty::Unit => "unit".to_string(),
-            Ty::Vec(v) => match v.of {
-                FloatTy::F64 => format!("vec{}", v.n),
-                FloatTy::F32 => format!("vec{}f", v.n),
-            },
-            Ty::List { elem, max: None } => format!("[{}]", self.show(*elem)),
-            Ty::List { elem, max: Some(m) } => format!("[{} max {}]", self.show(*elem), m),
-            Ty::Map { key, val } => format!("[{}: {}]", self.show(*key), self.show(*val)),
-            Ty::Set { elem } => format!("set<{}>", self.show(*elem)),
-            Ty::Tuple(items) => {
-                let parts: Vec<String> = items.iter().map(|t| self.show(*t)).collect();
-                format!("({})", parts.join(", "))
-            }
-            Ty::Opt(t) => format!("{}?", self.show(*t)),
-            Ty::Record { name, .. } | Ty::Enum { name, .. } | Ty::Union { name, .. } => name.clone(),
-            Ty::Closures { site, .. } => format!("closures{}", site),
+        enum Piece {
+            Text(String),
+            Ty(TypeId, usize),
         }
+        let mut out = String::new();
+        let mut stack = vec![Piece::Ty(id, 0)];
+        while let Some(piece) = stack.pop() {
+            let (id, depth) = match piece {
+                Piece::Text(t) => {
+                    out.push_str(&t);
+                    continue;
+                }
+                Piece::Ty(id, depth) => (id, depth),
+            };
+            let Some(ty) = self.get(id) else {
+                out.push_str(&format!("t?{}", id.0));
+                continue;
+            };
+            if depth > self.types.len() {
+                out.push_str("...");
+                continue;
+            }
+            let text = |s: &str| Piece::Text(s.to_string());
+            let below = |t: TypeId| Piece::Ty(t, depth + 1);
+            // Pieces in reading order; pushed reversed.
+            let seq: Vec<Piece> = match ty {
+                Ty::Int(i) => vec![text(i.name())],
+                Ty::Float(f) => vec![text(f.name())],
+                Ty::Bool => vec![text("bool")],
+                Ty::Char => vec![text("char")],
+                Ty::Str => vec![text("string")],
+                Ty::Bytes => vec![text("bytes")],
+                Ty::Unit => vec![text("unit")],
+                Ty::Vec(v) => vec![Piece::Text(match v.of {
+                    FloatTy::F64 => format!("vec{}", v.n),
+                    FloatTy::F32 => format!("vec{}f", v.n),
+                })],
+                Ty::List { elem, max: None } => vec![text("["), below(*elem), text("]")],
+                Ty::List { elem, max: Some(m) } => {
+                    vec![text("["), below(*elem), Piece::Text(format!(" max {m}]"))]
+                }
+                Ty::Map { key, val } => vec![text("["), below(*key), text(": "), below(*val), text("]")],
+                Ty::Set { elem } => vec![text("set<"), below(*elem), text(">")],
+                Ty::Tuple(items) => {
+                    let mut seq = vec![text("(")];
+                    for (i, t) in items.iter().enumerate() {
+                        if i > 0 {
+                            seq.push(text(", "));
+                        }
+                        seq.push(below(*t));
+                    }
+                    seq.push(text(")"));
+                    seq
+                }
+                Ty::Opt(t) => vec![below(*t), text("?")],
+                Ty::Record { name, .. } | Ty::Enum { name, .. } | Ty::Union { name, .. } => {
+                    vec![Piece::Text(name.clone())]
+                }
+                Ty::Closures { site, .. } => vec![Piece::Text(format!("closures{site}"))],
+            };
+            stack.extend(seq.into_iter().rev());
+        }
+        out
     }
 }

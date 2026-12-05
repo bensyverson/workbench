@@ -537,7 +537,7 @@ impl ExprKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChangeOp {
-    /// `push(<elem>)` on a list.
+    /// `push(<elem>, …)` on a list: one item or more.
     Push,
     /// `removeFirst()` on a list; `dst` takes the item.
     RemoveFirst,

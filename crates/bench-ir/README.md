@@ -73,9 +73,9 @@ A finding is a kit bug, never the author's: it is not a `Diagnostic`. It names t
 | Code | Name | Refuses |
 |---|---|---|
 | V101 | nested-optional | `Opt(Opt(_))` in the table |
-| V102 | bad-type-id | a type id outside the table, in an entry, a local, a signature or an expression |
+| V102 | bad-type-id | a type id outside the table, in an entry, a local, a signature or an expression; a structural entry naming itself or a later entry (a cycle through structure) |
 | V103 | bad-vector | a vector of other than 2 to 4 components |
-| V104 | unit-misused | `Unit` anywhere but a function's result: a local, a list item, a field, an optional's inner type, the failure type |
+| V104 | unit-misused | `Unit` anywhere but a function's result: a local, a list item, a field, an optional's inner type, the failure type, an operand that is a unit call |
 | V201 | unknown-local | a local id outside the function |
 | V202 | out-of-scope | a local used before its binding or after its block |
 | V203 | rebound | a local bound at two sites |
@@ -84,7 +84,7 @@ A finding is a kit bug, never the author's: it is not a `Diagnostic`. It names t
 | V302 | bad-operand | an operation on a type it does not take: `Cmp` on an unordered type, a bad `Convert`, `Cross` off `vec3`, an index into a non-list, `Wrap` into a non-optional |
 | V303 | bad-arity | the wrong number of operands, arguments, fields or items, or a list literal over its max |
 | V304 | bad-index | a field, item, component, case or member index out of range |
-| V305 | bad-literal | a literal or constant whose value does not match its type (including an integer out of its width) |
+| V305 | bad-literal | a literal or constant whose value does not match its type (including an integer out of its width, or an `f32` vector component that is not an `f32`) |
 | V306 | retype-not-wider | `Retype` to a narrower max, or from an unbounded list to a bounded one |
 | V401 | non-exhaustive | a switch missing a case with no default; any switch on an integer, `Char` or string with no default |
 | V402 | duplicate-arm | two arms with one pattern |
@@ -108,6 +108,8 @@ What the verifier does not check, on purpose: that a function returns on every p
 |---|---|
 | `tests/verify_rules.rs` | for each rule, a passing program and the same program with one change that breaks it; plus the rule table against this README |
 | `tests/every_node.rs` | the hand-built program that uses every expression, statement and type kind (`tests/common/every.rs`): it verifies and its printed text is `tests/golden/every_node.txt` |
+| `tests/verify_negatives.rs` | one more breaking test for each rule check that no `verify_rules` test exercised alone (found by deleting each check and watching for a red test) |
+| `tests/review_probes.rs` | probes from the first review: the fixed ones pass, each `red_probe_*` is an open finding, `#[ignore]`d until filed work lands |
 | `tests/types.rs` | interning, nominal and recursive types, `show`, integer ranges, and a 200,000-deep expression verified, printed and dropped on a test thread's stack |
 
 The golden is read by hand when it changes: print it, check each line against the program in `tests/common/every.rs`, then replace the file.

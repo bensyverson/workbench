@@ -18,6 +18,17 @@ pub(super) fn check_table(p: &Program, out: &mut Vec<Finding>) {
     for (id, ty) in types.iter() {
         let at = Node::Type(id);
         for child in ty.children() {
+            if !ty.is_nominal() && child.0 >= id.0 && types.get(child).is_some() {
+                out.push(finding(
+                    Rule::BadTypeId,
+                    at,
+                    format!(
+                        "a structural type names t{}, which is not an earlier entry (a cycle through structure)",
+                        child.0
+                    ),
+                ));
+                continue;
+            }
             match types.get(child) {
                 None => out.push(finding(
                     Rule::BadTypeId,
@@ -103,6 +114,9 @@ pub(super) fn value_matches(types: &TypeTable, value: &Value, ty: TypeId) -> Res
             (Value::Vec(cs), Ty::Vec(vt)) => {
                 if cs.len() != vt.n as usize {
                     return Err(format!("{} components for {}", cs.len(), types.show(t)));
+                }
+                if vt.of == FloatTy::F32 && cs.iter().any(|c| !c.is_nan() && f64::from(*c as f32) != *c) {
+                    return Err(format!("a component of {} is not an f32", types.show(t)));
                 }
             }
             (Value::List(xs), Ty::List { elem, max }) => {
