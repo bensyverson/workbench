@@ -58,8 +58,19 @@ fn walk(src: &Sources, sema: &mut Sema, ty: TyId, j: &Value, path: &mut String, 
         (TyKind::Range { base, lo, hi }, _) => {
             walk(src, sema, base, j, path, depth)?;
             let (lo, hi) = (f64::from_bits(lo), f64::from_bits(hi));
-            match j {
-                Value::Number(x) if *x < lo || *x > hi => fail(
+            // The reader's test: the strings `nan`, `inf` and `-inf` are floats, and a NaN is outside any range.
+            let x = match j {
+                Value::Number(x) => Some(*x),
+                Value::String(s) => match s.as_str() {
+                    "nan" => Some(f64::NAN),
+                    "inf" => Some(f64::INFINITY),
+                    "-inf" => Some(f64::NEG_INFINITY),
+                    _ => None,
+                },
+                _ => None,
+            };
+            match x {
+                Some(x) if !(x >= lo && x <= hi) => fail(
                     path,
                     format!(
                         "{} is outside {} (the range {}...{})",

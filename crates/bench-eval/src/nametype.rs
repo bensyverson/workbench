@@ -28,6 +28,19 @@ impl<'a> Machine<'a> {
         }
     }
 
+    /// Whether `text` is a name of the kind `kind` that a Program declares, in the Program being
+    /// run (`building` while a `let` builds; else the one the running function's builder values
+    /// say), or in any when none is known (`[settle.name-from-text]`).
+    pub(crate) fn declared_name(&self, kind: DeclRef, text: &str) -> bool {
+        let Some(programs) = self.declared_names.get(&(kind, text.to_string())) else {
+            return false;
+        };
+        match self.program.as_ref().or(self.building.as_ref()) {
+            Some(p) => programs.contains(p),
+            None => true,
+        }
+    }
+
     /// A type a name can carry: one a `<Name>.Value` holds (`[settle.typed-list]`).
     fn carried(&self, t: TyId) -> Option<TyId> {
         match self.ck.types.kind(t) {
@@ -47,6 +60,17 @@ impl<'a> Machine<'a> {
     }
 
     fn learn(&mut self, kind: Option<DeclRef>, name: &Val, ty: Option<TyId>) {
+        if let (Some(k), Val::Str(n)) = (kind, name) {
+            let program = self.building.clone().unwrap_or_default();
+            let key = (k, n.to_string());
+            match self.declared_names.get_mut(&key) {
+                Some(programs) if programs.contains(&program) => {}
+                Some(programs) => programs.push(program),
+                None => {
+                    self.declared_names.insert(key, vec![program]);
+                }
+            }
+        }
         if let (Some(k), Val::Str(n), Some(t)) = (kind, name, ty) {
             let key = (k, n.to_string());
             let entry = (self.building.clone().unwrap_or_default(), t);
@@ -65,7 +89,7 @@ impl<'a> Machine<'a> {
     /// say none. Returns the caller's, to restore on return.
     pub(crate) fn enter_program(&mut self, args: &[Val]) -> Option<Rc<String>> {
         let outer = self.program.clone();
-        if self.name_types.is_empty() {
+        if self.declared_names.is_empty() {
             return outer;
         }
         let mut found: Option<Option<Rc<String>>> = None;
@@ -146,6 +170,10 @@ impl<'a> Machine<'a> {
                 let name = self.eval(fr, e)?;
                 self.learn(Some(d), &name, t);
             }
+            (TyKind::NameKind(d), _) => {
+                let name = self.eval(fr, e)?;
+                self.learn(Some(d), &name, None);
+            }
             (TyKind::Map(k, _), ExprKind::Map(items)) => {
                 let kind = self.kind_decl(k);
                 let fixed = match self.ck.types.kind(k) {
@@ -159,10 +187,15 @@ impl<'a> Machine<'a> {
                 }
             }
             (TyKind::List { elem, .. }, ExprKind::List(items)) => {
-                if let TyKind::TypedName(d, x) = self.ck.types.kind(elem).clone() {
+                let (d, t) = match self.ck.types.kind(elem).clone() {
+                    TyKind::TypedName(d, x) => (Some(d), self.carried(x)),
+                    TyKind::NameKind(d) => (Some(d), None),
+                    _ => (None, None),
+                };
+                if d.is_some() {
                     for &item in items {
                         let name = self.eval(fr, item)?;
-                        self.learn(Some(d), &name, self.carried(x));
+                        self.learn(d, &name, t);
                     }
                 }
             }

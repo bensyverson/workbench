@@ -32,7 +32,6 @@ fn run(entry: &str, data: &[(&str, &str)]) -> String {
 /// `a` is before `a-b` as a stem, so `keys` comes out `a-b,a`. Expected `a,a-b,a.b,a0`.
 /// Fix: sort the stems (the `data_glob_files` map's insertion order, and `data_globs`) by stem.
 #[test]
-#[ignore = "St28qH"]
 fn a_glob_map_is_in_code_point_order_of_the_stem() {
     let entry = "file g: [String: int] = \"d/*.json\"\nfn main() -> String { return g.keys.join(\",\") }";
     let data = [
@@ -52,7 +51,6 @@ fn a_glob_map_is_in_code_point_order_of_the_stem() {
 /// Fix: build file constants lazily in dependency order (as `Checked::const_order` does for lets),
 /// or run field defaults after the lets, or refuse such a default at check time.
 #[test]
-#[ignore = "KsKrdv"]
 fn a_field_default_that_reads_a_constant_through_a_function_builds() {
     let entry = "let BASE: int = 7\nfn base() -> int { return BASE }\nrecord R { n: int = base() }\nfile r: R = \"r.json\"\nfn main() -> int { return r.n }";
     let got = run(entry, &[("r.json", "{}")]);
@@ -66,7 +64,6 @@ fn a_field_default_that_reads_a_constant_through_a_function_builds() {
 /// refused at build, one reading an earlier file works. Expected: both work, as `[file.constant]`
 /// says any function may read a file.
 #[test]
-#[ignore = "KsKrdv"]
 fn a_field_default_that_reads_a_later_file_builds() {
     let entry = "record R { n: int = other }\nfile r: R = \"r.json\"\nfile other: int = \"o.json\"\nfn main() -> int { return r.n }";
     let got = run(entry, &[("r.json", "{}"), ("o.json", "3")]);

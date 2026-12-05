@@ -82,7 +82,10 @@ struct Printer {
     col: usize,
     /// Indent owed by a line that has no text yet.
     owed: Option<usize>,
-    suffix: String,
+    /// Line-end comments owed to the current line, in source order.
+    suffix: Vec<String>,
+    /// Indent of the line being written.
+    line_indent: usize,
 }
 
 impl Printer {
@@ -99,14 +102,33 @@ impl Printer {
     }
 
     fn newline(&mut self, indent: usize) {
-        self.out.push_str(&self.suffix);
-        self.suffix.clear();
+        // A line comment runs to the line's end, so the next one starts a line of its own; a `///`
+        // there would document what follows, so a blank line follows it.
+        for (i, s) in std::mem::take(&mut self.suffix).iter().enumerate() {
+            if i == 0 {
+                self.out.push_str(s);
+                continue;
+            }
+            while self.out.ends_with(' ') {
+                self.out.pop();
+            }
+            self.out.push('\n');
+            self.out.push_str(&" ".repeat(self.line_indent));
+            self.out.push_str(s.trim_start());
+            if s.trim_start().starts_with("///") && !s.trim_start().starts_with("////") {
+                while self.out.ends_with(' ') {
+                    self.out.pop();
+                }
+                self.out.push('\n');
+            }
+        }
         while self.out.ends_with(' ') {
             self.out.pop();
         }
         self.out.push('\n');
         self.col = 0;
         self.owed = Some(indent);
+        self.line_indent = indent;
     }
 }
 
@@ -166,7 +188,8 @@ pub fn print(doc: &Doc, width: usize) -> String {
         width,
         col: 0,
         owed: None,
-        suffix: String::new(),
+        suffix: Vec::new(),
+        line_indent: 0,
     };
     let mut stack: Vec<Cmd<'_>> = vec![(0, Mode::Break, doc)];
     while let Some((ind, mode, d)) = stack.pop() {
@@ -202,7 +225,7 @@ pub fn print(doc: &Doc, width: usize) -> String {
                     stack.push((ind, Mode::Break, broken));
                 }
             }
-            Doc::Suffix(s) => p.suffix.push_str(s),
+            Doc::Suffix(s) => p.suffix.push(s.clone()),
         }
     }
     p.newline(0);

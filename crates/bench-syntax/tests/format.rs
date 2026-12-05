@@ -672,3 +672,50 @@ fn parentheses_around_a_function_type_are_refused_unless_a_question_mark_follows
     }
     assert!(parse("bench 1\nrecord R { f: ((int) -> bool)? }\n").ok());
 }
+
+// ---- a `///` that follows a token is a plain comment; moved to a line of its own it would document ----
+
+fn comment_lines(src: &str) -> Vec<String> {
+    parse(src)
+        .tokens
+        .iter()
+        .filter(|t| matches!(t.kind, TokenKind::Comment | TokenKind::DocComment))
+        .map(|t| src[t.start..t.end].trim_end().to_string())
+        .collect()
+}
+
+#[test]
+fn a_demoted_triple_slash_comment_keeps_its_text_the_tree_and_a_fixed_point() {
+    for src in [
+        "bench 1\nfn f(g: (int /// cm\n) -> int fails, h: int) {}\n",
+        "bench 1\nrecord S { radius: f64, t /// cm\n: f64? = none, stop: bool? }\n",
+        "bench 1\npub /// cm\n builder B { a: int }\n",
+        "bench 1\nfn /// cm\n f(a: int,  b: int,) {}\n",
+        "bench 1\nfn f( /// cm\na: int, b: f64 = 1.5) -> [it] { return [] }\n",
+        "bench 1\nfn f() {\nlet x = [ /// cm\n\"a\": 1, \"b\": 2]//\n}\n",
+        "bench 1\nfn f() {\nlet x = Set( /// cm\n[1, 2])\n}\n",
+    ] {
+        let out = format(src).unwrap_or_else(|d| panic!("{src:?} refused: {d:?}"));
+        assert_eq!(
+            format(&out).as_deref(),
+            Ok(out.as_str()),
+            "not a fixed point: {src:?}\n{out}"
+        );
+        assert!(
+            bench_syntax::format::same_tree(src, &out),
+            "tree changed: {src:?}\n{out}"
+        );
+        assert_eq!(
+            comment_lines(src),
+            comment_lines(&out),
+            "comments changed: {src:?}\n{out}"
+        );
+    }
+}
+
+#[test]
+fn two_line_comments_for_one_line_end_keep_one_line_each() {
+    let out = fmt("bench 1\nfn f() {\nlet x = [ // a\n1]// b\n}\n");
+    assert_eq!(comment_lines(&out), ["// a", "// b"], "{out}");
+    assert_eq!(fmt(&out), out);
+}

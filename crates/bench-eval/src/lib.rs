@@ -213,8 +213,11 @@ impl<'a> Program<'a> {
         let ran = with_stack(bytes, || {
             p.m.reset(budget);
             p.m.set_stack_bytes(bytes);
-            p.m.build_files()?;
             for d in &checked.const_order {
+                if matches!(p.m.decl(*d), Decl::File { .. }) {
+                    p.m.build_file(*d)?;
+                    continue;
+                }
                 let Decl::Const { value, .. } = p.m.decl(*d) else {
                     continue;
                 };

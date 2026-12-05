@@ -53,10 +53,13 @@ pub(crate) struct Machine<'a> {
     pub building: Option<Rc<String>>,
     /// The types a typed name carries, by kind and text, one per Program that declares it (`nametype.rs`).
     pub name_types: OrderedMap<(DeclRef, String), Vec<DeclaredType>>,
+    /// The Programs that declare each name of a kind a Program declares, typed or not, by kind and
+    /// text: what `<Name>(<text>)` looks up (`[settle.name-from-text]`).
+    pub declared_names: OrderedMap<(DeclRef, String), Vec<Rc<String>>>,
     /// The Program whose builder value the running function was handed, when its arguments say
     /// (`nametype.rs`): a write under an untyped name is checked against that Program's types.
     pub program: Option<Rc<String>>,
-    /// Set while the data files are built (`files.rs`): a default there ran before the `let`s,
+    /// Set while the data files are built (`files.rs`): a default there ran before a constant it reads was built (the order is `Checked::const_order`, so only a bug),
     /// and `unready` says one read a constant that has no value yet.
     pub files_phase: bool,
     pub unready: std::cell::Cell<bool>,
@@ -97,6 +100,7 @@ impl<'a> Machine<'a> {
             item_sites: std::collections::HashMap::new(),
             building: None,
             name_types: OrderedMap::new(),
+            declared_names: OrderedMap::new(),
             program: None,
             files_phase: false,
             unready: std::cell::Cell::new(false),

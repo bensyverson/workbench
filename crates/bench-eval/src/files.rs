@@ -1,46 +1,38 @@
 //! The value of each `file` declaration, built from what the checker read from the package's files
 //! (`Checked::data_files`, `data_glob_files`): `[file.text]`, `[file.json]`, `[file.glob]`,
-//! `[file.missing]`. A file is read once, before the `let`s run, so any function may read it.
+//! `[file.missing]`. A file is read once, in dependency order with the `let`s, so any function may read it.
 
 use crate::interp::{Frame, Machine};
 use crate::run_error;
-use bench_check::{DeclInfo, DeclRef, FileId, TyId, TyKind};
+use bench_check::{DeclInfo, DeclRef, TyId, TyKind};
 use bench_rt::{Key, R, RunError, Val};
 use bench_syntax::ast::{Decl, ExprId, ExprKind, PathStep};
 use std::rc::Rc;
 use wb_base::{OrderedMap, Value};
 
 impl Machine<'_> {
-    /// Gives every `file` declaration of the checked files its value, in file and declaration order.
-    /// A file the host did not serve, or that does not read as its type, stops the build.
-    pub(crate) fn build_files(&mut self) -> Result<(), RunError> {
+    /// Gives the `file` declaration `d` its value; the build runs it in `Checked::const_order`, among
+    /// the `let`s, so a field default may read either. A file the host did not serve, or that does
+    /// not read as its type, stops the build.
+    pub(crate) fn build_file(&mut self, d: DeclRef) -> Result<(), RunError> {
         let ck = self.ck;
+        let f = ck.file(d.file);
+        let Some(Decl::File { head, path, .. }) = f.parsed.file.decls.get(d.index as usize) else {
+            return Ok(());
+        };
+        let Some(DeclInfo::Const { ty }) = ck.decl(d) else {
+            return Ok(());
+        };
+        let fail = |message: String| RunError::DataFile {
+            name: head.name.clone(),
+            path: format!("{path} (declared in {})", f.path),
+            message,
+        };
         self.files_phase = true;
-        for (fi, f) in ck.files.iter().enumerate() {
-            if FileId(fi as u32) == ck.core_file {
-                continue;
-            }
-            for (di, decl) in f.parsed.file.decls.iter().enumerate() {
-                let Decl::File { head, path, .. } = decl else {
-                    continue;
-                };
-                let d = DeclRef {
-                    file: FileId(fi as u32),
-                    index: di as u32,
-                };
-                let Some(DeclInfo::Const { ty }) = ck.decl(d) else {
-                    continue;
-                };
-                let fail = |message: String| RunError::DataFile {
-                    name: head.name.clone(),
-                    path: format!("{path} (declared in {})", f.path),
-                    message,
-                };
-                let v = self.file_value(d, *ty, path).map_err(fail)?;
-                self.consts.insert(d, v);
-            }
-        }
+        let v = self.file_value(d, *ty, path);
         self.files_phase = false;
+        let v = v.map_err(fail)?;
+        self.consts.insert(d, v);
         Ok(())
     }
 
@@ -84,7 +76,8 @@ impl Machine<'_> {
             let v = self.eval_default(decl, e).map_err(|f| format!("{:?}", run_error(f)))?;
             if self.unready.get() {
                 return Err(
-                    "it reads a constant, and files are read before constants: write the field in the JSON".to_string(),
+                    "it reads a constant that is not built yet (a dependency-order bug): write the field in the JSON"
+                        .to_string(),
                 );
             }
             Ok(v)
@@ -94,7 +87,7 @@ impl Machine<'_> {
 
 impl<'a> Machine<'a> {
     /// `<Name>(<text>)` of a data kind (`[dataname.from-text]`): the name the text spells, or `none`.
-    /// A kind a Program declares has no list of names to look up in here, so it is not run.
+    /// A kind a Program declares is looked up among the names its Programs declared (`nametype.rs`).
     pub(crate) fn name_from_text(&mut self, fr: &mut Frame<'a>, id: ExprId) -> R {
         let span = fr.span(id);
         let ExprKind::Call { callee, args } = &fr.file.parsed.ast[id].kind else {
@@ -104,15 +97,17 @@ impl<'a> Machine<'a> {
             Some(TyKind::NameKind(k)) => *k,
             _ => return Err(self.internal(fr.fid, span)),
         };
-        let Some(names) = self.ck.data_names.get(&kind) else {
-            return Err(self.internal(fr.fid, span));
-        };
+        let names = self.ck.data_names.get(&kind);
         let Some(arg) = args.first() else {
             return Err(self.internal(fr.fid, span));
         };
         let text = self.eval(fr, arg.value)?;
         Ok(match &text {
-            Val::Str(s) if names.iter().any(|n| n == s.as_str()) => text.clone(),
+            Val::Str(s)
+                if names.map_or_else(|| self.declared_name(kind, s), |ns| ns.iter().any(|n| n == s.as_str())) =>
+            {
+                text.clone()
+            }
             _ => Val::None,
         })
     }

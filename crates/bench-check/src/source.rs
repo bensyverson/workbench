@@ -151,7 +151,7 @@ pub(crate) struct Sources {
     pub scopes: Vec<crate::scope::FileScope>,
     /// The bytes of each data file a `file` declaration names, by resolved path (`[settle.data-checked]`).
     pub data: OrderedMap<String, Vec<u8>>,
-    /// The files each glob matched, by resolved pattern, in path order; a glob the host could not
+    /// The files each glob matched, by resolved pattern, in the order of their stems; a glob the host could not
     /// list has no entry.
     pub globs: OrderedMap<String, Vec<String>>,
 }
@@ -224,7 +224,8 @@ impl Loader<'_> {
                     && let Some(mut found) = self.provider.data_glob(&full)
                 {
                     found.retain(|f| glob_stem(&full, f).is_some());
-                    found.sort();
+                    // `[settle.file-paths]`: code-point order of the stem, not of the path (`d/a-b` before `d/a.json`).
+                    found.sort_by_cached_key(|f| glob_stem(&full, f));
                     for f in &found {
                         if let Some(b) = self.provider.data_file(f) {
                             self.data.insert(f.clone(), b.to_vec());

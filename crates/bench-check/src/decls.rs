@@ -580,8 +580,34 @@ fn with_cx(src: &Sources, sema: &mut Sema, d: DeclRef, ctx: Ctx, f: impl FnOnce(
     sema.files[fi].bodies[d.index as usize].locals = locals;
 }
 
-/// Orders the constants so each comes after the ones it needs, through the functions it calls.
-/// A cycle is refused.
+/// The records and unions a type holds, each once: their field defaults run when a file of the type is read.
+fn held_decls(sema: &Sema, ty: TyId, out: &mut Vec<DeclRef>) {
+    match sema.types.kind(ty).clone() {
+        TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => held_decls(sema, elem, out),
+        TyKind::Range { base, .. } => held_decls(sema, base, out),
+        TyKind::Map(k, v) => {
+            held_decls(sema, k, out);
+            held_decls(sema, v, out);
+        }
+        TyKind::Tuple(items) => items.into_iter().for_each(|t| held_decls(sema, t, out)),
+        TyKind::Record(d) | TyKind::Union(d) => {
+            if out.contains(&d) {
+                return;
+            }
+            out.push(d);
+            let fields: Vec<TyId> = match sema.info(d) {
+                Some(DeclInfo::Record { fields }) => fields.iter().map(|f| f.ty).collect(),
+                Some(DeclInfo::Union { cases }) => cases.iter().flat_map(|c| c.fields.iter().map(|f| f.ty)).collect(),
+                _ => Vec::new(),
+            };
+            fields.into_iter().for_each(|t| held_decls(sema, t, out));
+        }
+        _ => {}
+    }
+}
+
+/// Orders the constants and the `file` declarations so each comes after the ones it needs, through
+/// the functions it calls (and, for a file, the field defaults of its type). A cycle is refused.
 pub(crate) fn const_order(src: &Sources, sema: &mut Sema) -> Vec<DeclRef> {
     let mut consts: Vec<DeclRef> = Vec::new();
     for (fi, f) in src.files.iter().enumerate() {
@@ -589,7 +615,7 @@ pub(crate) fn const_order(src: &Sources, sema: &mut Sema) -> Vec<DeclRef> {
             continue;
         }
         for (di, d) in f.parsed.file.decls.iter().enumerate() {
-            if matches!(d, Decl::Const { .. }) {
+            if matches!(d, Decl::Const { .. } | Decl::File { .. }) {
                 consts.push(DeclRef {
                     file: FileId(fi as u32),
                     index: di as u32,
@@ -602,11 +628,14 @@ pub(crate) fn const_order(src: &Sources, sema: &mut Sema) -> Vec<DeclRef> {
         let mut found: Vec<DeclRef> = Vec::new();
         let mut visited: Vec<DeclRef> = vec![c];
         let mut stack: Vec<DeclRef> = sema.deps.get(&c).cloned().unwrap_or_default();
+        if let Some(DeclInfo::Const { ty }) = sema.info(c) {
+            held_decls(sema, *ty, &mut stack);
+        }
         while let Some(x) = stack.pop() {
             if sema.is_core(x) {
                 continue;
             }
-            if matches!(decl_of(src, x), Decl::Const { .. }) {
+            if matches!(decl_of(src, x), Decl::Const { .. } | Decl::File { .. }) {
                 if !found.contains(&x) {
                     found.push(x);
                 }

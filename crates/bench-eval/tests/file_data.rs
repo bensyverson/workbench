@@ -207,15 +207,13 @@ fn a_file_decl_in_an_imported_file_builds_too() {
 }
 
 #[test]
-fn a_default_that_reads_a_constant_is_refused_not_silently_wrong() {
+fn a_default_that_reads_a_constant_gets_its_built_value() {
     let entry = "let LIMIT: int = 40
 record Row { n: int = LIMIT }
 file rows: [Row] = \"rows.json\"
 fn main() -> int { return rows[0].n }";
-    let got = run(entry, &[("rows.json", "[{}]")]);
-    assert!(got.starts_with("file:rows:rows.json"), "{got}");
-    assert!(got.contains("reads a constant"), "{got}");
-    // Written in the JSON, the field needs no default.
+    // Files and `let`s build in one dependency order, so the default reads the built `let`.
+    assert_eq!(run(entry, &[("rows.json", "[{}]")]), "40");
     assert_eq!(run(entry, &[("rows.json", r#"[{"n": 5}]"#)]), "5");
 }
 
@@ -252,4 +250,18 @@ fn main() -> String {
         run(entry, &[("catalog.json", r#"[{"id": "ale"}, {"id": "rye"}]"#)]),
         "\"rye true\""
     );
+}
+
+#[test]
+fn a_let_may_read_a_file_and_a_file_default_may_read_that_let() {
+    let entry = "let BASE: int = other + 1\nfile other: int = \"o.json\"\nfn base() -> int { return BASE }\nrecord R { n: int = base() }\nfile r: R = \"r.json\"\nfn main() -> int { return r.n }";
+    assert_eq!(run(entry, &[("r.json", "{}"), ("o.json", "4")]), "5");
+}
+
+#[test]
+fn a_file_whose_default_reads_itself_is_a_cycle_the_checker_refuses() {
+    let entry = "record R { n: int = f() }\nfile r: R = \"r.json\"\nfn f() -> int { return r.n }\nfn main() -> int { return r.n }";
+    let m = MemorySources::new().with_data_file("r.json", b"{}");
+    let ck = check("main.bench", &format!("bench 1\n{entry}\n"), &m);
+    assert!(!ck.ok(), "a cycle through a default was accepted");
 }

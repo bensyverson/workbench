@@ -15,7 +15,6 @@ fn data_check(entry: &str, json: &str) -> bench_check::Checked {
 /// Fix: in `moddata::walk`'s `Range` arm, also refuse a `Value::String` that reads as a float
 /// (`nan`, `inf`, `-inf`) unless the bounds hold it (compare as the reader does).
 #[test]
-#[ignore = "gb4F5P"]
 fn a_nan_string_for_a_ranged_float_is_refused_at_check_time() {
     let entry = "record R { x: f64 in 0.0...1.0 }\nfile r: R = \"r.json\"\nfn main() -> f64 { return r.x }";
     for bad in [r#"{"x":"nan"}"#, r#"{"x":"inf"}"#, r#"{"x":"-inf"}"#] {

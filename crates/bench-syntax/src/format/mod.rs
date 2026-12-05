@@ -98,6 +98,9 @@ struct Comment {
     start: usize,
     end: usize,
     text: String,
+    /// A `///` written after a token on its line: the lexer reads it as a plain comment, but on a
+    /// line of its own it would document whatever follows, so a blank line must follow it there.
+    demoted: bool,
 }
 
 enum Kind {
@@ -128,7 +131,12 @@ struct Entry {
     /// A `///` comment from inside the item was moved to a line of its own after it; at the top
     /// level a blank line must follow, or it would document the next declaration.
     moved_doc: bool,
+    /// A comment entry that is a demoted `///`: a blank line follows it.
+    demoted: bool,
 }
+
+/// The comments before a list item, each with whether a blank line must follow it.
+type Lead = Vec<(Doc, bool)>;
 
 pub(crate) struct Fmt<'a> {
     src: &'a str,
@@ -144,10 +152,15 @@ impl<'a> Fmt<'a> {
             .tokens
             .iter()
             .filter(|t| matches!(t.kind, TokenKind::Comment | TokenKind::DocComment))
-            .map(|t| Comment {
-                start: t.start,
-                end: t.end,
-                text: src[t.start..t.end].trim_end().to_string(),
+            .map(|t| {
+                let text = src[t.start..t.end].trim_end().to_string();
+                let line = src[..t.start].rsplit('\n').next().unwrap_or("");
+                Comment {
+                    start: t.start,
+                    end: t.end,
+                    demoted: text.starts_with("///") && !text.starts_with("////") && !line.trim().is_empty(),
+                    text,
+                }
             })
             .collect();
         Fmt {
@@ -196,6 +209,12 @@ impl<'a> Fmt<'a> {
         c.text.starts_with("///")
             && !c.text.starts_with("////")
             && self.src[..c.start].trim_end_matches([' ', '\t']).ends_with(open.trim())
+    }
+
+    /// Whether comment `i` is a `///` line.
+    fn is_doc_text(&self, i: usize) -> bool {
+        let t = &self.comments[i].text;
+        t.starts_with("///") && !t.starts_with("////")
     }
 
     /// Whether a blank line lies between two offsets.
@@ -258,6 +277,7 @@ impl<'a> Fmt<'a> {
                 end: if apart { end } else { last },
                 kind,
                 moved_doc,
+                demoted: false,
             });
             out.extend(after);
         }
@@ -276,7 +296,11 @@ impl<'a> Fmt<'a> {
         for (i, e) in entries.iter().enumerate() {
             if i > 0 {
                 out.push(Doc::HardLine);
-                if forced[i] || (top && entries[i - 1].moved_doc) || self.blank_between(entries[i - 1].end, e.start) {
+                if forced[i]
+                    || (top && entries[i - 1].moved_doc)
+                    || entries[i - 1].demoted
+                    || self.blank_between(entries[i - 1].end, e.start)
+                {
                     out.push(Doc::HardLine);
                 }
             }
@@ -331,7 +355,7 @@ impl<'a> Fmt<'a> {
         mut build: impl FnMut(&mut Self, &T) -> Doc,
         limit: usize,
     ) -> Doc {
-        let mut parts: Vec<(Vec<Doc>, Doc, Option<String>)> = Vec::new();
+        let mut parts: Vec<(Lead, Doc, Option<String>)> = Vec::new();
         let mut after_open: Option<String> = None;
         for it in items {
             let (start, end) = bounds(it);
@@ -342,7 +366,14 @@ impl<'a> Fmt<'a> {
             }
             let mut lead = Vec::new();
             while let Some(c) = self.take_before(start) {
-                lead.push(text(c.text.clone()));
+                let (t, doc_like, c_end) = (text(c.text.clone()), c.demoted, c.end);
+                // A blank line after a `///` keeps it from documenting the item (a demoted one
+                // owes it; a written one keeps it).
+                let after = self.comments.get(self.next).map_or(start, |n| n.start.min(start));
+                lead.push((
+                    t,
+                    doc_like || (self.is_doc_text(self.next - 1) && self.blank_between(c_end, after)),
+                ));
             }
             let d = build(self, it);
             let trail = self.take_trailing(end).map(|c| c.text.clone());
@@ -352,7 +383,8 @@ impl<'a> Fmt<'a> {
         while let Some(c) = self.take_before(limit) {
             dangling.push(text(c.text.clone()));
         }
-        let commented = !dangling.is_empty() || parts.iter().any(|(l, _, t)| !l.is_empty() || t.is_some());
+        let commented =
+            !dangling.is_empty() || after_open.is_some() || parts.iter().any(|(l, _, t)| !l.is_empty() || t.is_some());
         if parts.is_empty() && !commented {
             return text(format!("{open}{close}"));
         }
@@ -370,9 +402,12 @@ impl<'a> Fmt<'a> {
             if i > 0 {
                 body.push(Doc::Line);
             }
-            for c in lead {
+            for (c, demoted) in lead {
                 body.push(c);
                 body.push(Doc::HardLine);
+                if demoted {
+                    body.push(Doc::HardLine);
+                }
             }
             body.push(d);
             if commented || always_comma || i + 1 < n {
@@ -449,5 +484,6 @@ fn comment_entry(c: &Comment) -> Entry {
         end: c.end,
         kind: Kind::Comment,
         moved_doc: false,
+        demoted: c.demoted,
     }
 }
