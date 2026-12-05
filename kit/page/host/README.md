@@ -206,6 +206,7 @@ Every pane of the page is a view in tiles a person arranges ([`dock.js`](dock.js
 
 ## Traps
 
+- **`ask-panel.test.js` fails as a whole file ("test failed", ~240 ms) in the pre-commit hook while agents build** → rerun it alone (`node --test kit/page/host/test/ask-panel.test.js`); it passed 13 of 13. Load flake, cause not found. (confirmed 2026-12-05)
 - **A render view's root with `height: 100%` collapses** → host.css gives the element in any non-generated view slot `display: block; width: 100%; height: 100%` (an unframed view's `wb-view` had no height until leaf `I60Amu`); a view in another host needs the same. (confirmed 2026-12-02)
 - **`test/view-fuzz.test.js` runs for minutes and never fails** → the render check is sending, not judging (`checkView` must call `viewJudge`, never `viewEvent`): each step then logs every value a view can send. Run `test/view-judge.test.js`. (confirmed 2026-11-29)
 - **`wb check` or `wb run` takes minutes on a view with a wide select or range** → a judgment is asking something that is not about the value: profile it (`node --cpu-prof`), and keep that answer while what it reads stands (`page.writeProblem`, `unbuildable`). (confirmed 2026-12-02)

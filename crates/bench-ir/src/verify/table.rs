@@ -77,6 +77,15 @@ pub(super) fn check_consts(p: &Program, out: &mut Vec<Finding>) {
     for (i, c) in p.consts.iter().enumerate() {
         let at = Node::Const(ConstId(i as u32));
         let Some(v) = &c.value else {
+            // No value is lowering's way to say that computing the constants traps: an
+            // initializer must set it, or an engine would read a unit as the constant.
+            if !p.inits.iter().any(|(id, _)| id.index() == i) {
+                out.push(finding(
+                    Rule::BadLiteral,
+                    at,
+                    format!("constant {} has no value and no initializer sets it", c.name),
+                ));
+            }
             continue;
         };
         if let Err(why) = value_matches(&p.types, v, c.ty) {
@@ -125,12 +134,12 @@ pub(super) fn check_entry_defaults(p: &Program, out: &mut Vec<Finding>) {
                 continue;
             };
             let want = entry.local(param.local).map(|l| l.ty);
-            if !f.params.is_empty() || Some(f.result) != want {
+            if !f.params.is_empty() || f.counted || Some(f.result) != want {
                 out.push(finding(
                     Rule::BadEntry,
                     at,
                     format!(
-                        "the default of parameter {j} (f{}) must take no parameters and return the parameter's type",
+                        "the default of parameter {j} (f{}) must be uncounted, take no parameters and return the parameter's type",
                         d.0
                     ),
                 ));
