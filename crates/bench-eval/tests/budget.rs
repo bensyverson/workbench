@@ -5,13 +5,9 @@ mod common;
 use bench_check::check_source;
 use bench_eval::{Budget, Outcome, Program, RunError, Val};
 
-fn on_small_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
-    std::thread::Builder::new()
-        .stack_size(1 << 20)
-        .spawn(f)
-        .expect("spawn")
-        .join()
-        .expect("the interpreter panicked or overflowed the stack")
+/// The stack the default budget asks for (`Budget::stack_bytes`).
+fn on_budget_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    bench_eval::run_on_stack(Budget::default().stack_bytes(), f)
 }
 
 fn trap_of(src: &str, budget: Budget) -> (String, usize, usize) {
@@ -43,8 +39,8 @@ fn a_for_loop_pass_costs_a_step() {
 }
 
 #[test]
-fn recursion_trips_the_depth_budget_on_a_1_mib_stack() {
-    let (code, ..) = on_small_stack(|| {
+fn recursion_trips_the_depth_budget_on_the_budgets_stack() {
+    let (code, ..) = on_budget_stack(|| {
         trap_of(
             "fn f(n: int) -> int { return f(n + 1) + 1 }\nfn main() -> int { return f(0) }",
             Budget::default(),
@@ -56,7 +52,7 @@ fn recursion_trips_the_depth_budget_on_a_1_mib_stack() {
 #[test]
 fn deep_recursion_through_lambdas_and_matches_trips_depth_too() {
     let src = "union U { a(n: int), b }\nfn f(u: U, n: int) -> int { return match u {\n.a(n) => [1].map((x) => f(u, n + 1)).first ?? 0\n.b => 0\n} }\nfn main() -> int { return f(.a(n: 1), 0) }";
-    let (code, ..) = on_small_stack(move || trap_of(src, Budget::default()));
+    let (code, ..) = on_budget_stack(move || trap_of(src, Budget::default()));
     assert_eq!(code, "depth");
 }
 
@@ -97,7 +93,7 @@ fn a_long_expression_runs() {
     // The parser refuses a tree deeper than 150, so this is the deepest chain that checks.
     let terms: Vec<String> = (0..140).map(|_| "1".to_string()).collect();
     let src = format!("fn main() -> int {{ return {} }}", terms.join(" + "));
-    assert_eq!(on_small_stack(move || common::show(&src)), "140");
+    assert_eq!(on_budget_stack(move || common::show(&src)), "140");
 }
 
 #[test]
@@ -149,6 +145,6 @@ fn fat_expressions_in_a_recursion_trap_instead_of_overflowing_the_stack() {
         "fn f(n: int) -> int {{ return f(n + 1) + {} }}\nfn main() -> int {{ return f(0) }}",
         terms.join(" + ")
     );
-    let (code, ..) = on_small_stack(move || trap_of(&src, Budget::default()));
+    let (code, ..) = on_budget_stack(move || trap_of(&src, Budget::default()));
     assert_eq!(code, "depth");
 }

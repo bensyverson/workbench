@@ -232,6 +232,46 @@ fn run_stops_at_the_step_budget_with_exit_3() {
     assert!(err(&o).contains("steps"), "{}", err(&o));
 }
 
+const CHAIN: &str = "bench 1\nrecord N { next: N? }\nfn build(k: int) -> N { var n = N(next: none)\nfor i in 0 ..< k { n = N(next: n) }\nreturn n }\nfn depth(k: int) -> int { let n = build(k)\nreturn k }\nfn deep(k: int) -> int { return 1 + deep(k + 1) }\n";
+
+#[test]
+fn run_drops_a_two_million_deep_value_without_crashing() {
+    let f = temp("chain.bench", CHAIN);
+    let o = wb(&["bench", "run", &f, "depth", "[2000000]"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert_eq!(out(&o), "2000000\n");
+}
+
+#[test]
+fn run_says_a_result_too_deep_for_json_has_no_json_form() {
+    let f = temp("chain-out.bench", CHAIN);
+    let o = wb(&["bench", "run", &f, "build", "[2000000]"]);
+    assert_eq!(code(&o), 3, "{}", err(&o));
+    assert!(
+        err(&o).contains("no JSON form") && err(&o).contains("256"),
+        "{}",
+        err(&o)
+    );
+}
+
+#[test]
+fn run_with_a_huge_depth_budget_still_traps_instead_of_overflowing_the_stack() {
+    let f = temp("chain-deep.bench", CHAIN);
+    let o = wb(&[
+        "bench",
+        "run",
+        &f,
+        "deep",
+        "[0]",
+        "--depth",
+        "1000000000",
+        "--steps",
+        "100000000",
+    ]);
+    assert_eq!(code(&o), 3, "{}", err(&o));
+    assert!(err(&o).contains("depth"), "{}", err(&o));
+}
+
 #[test]
 fn run_stops_a_doubling_string_at_the_cell_budget_with_exit_3() {
     let f = temp(

@@ -119,7 +119,7 @@ fn <name>(<p>: inout <T>, <q>: <U>) -> <R> { <p>.<field> = … }
 ## Strings
 
 - **[str.interpolation]** `"<text>{<expr>}<text>"`: braces put the value of any expression in the string.
-  - **[str.fixed]** `{<x>:.<n>}` prints a float with `<n>` decimal places, as JavaScript's `toFixed(<n>)`: it rounds the float's exact value, so `1.005` (stored just below) prints `1.00`, an exact tie goes away from zero, and a negative that rounds to zero keeps its sign (`-0.00`).
+  - **[str.fixed]** `{<x>:.<n>}` prints a float with `<n>` decimal places, as JavaScript's `toFixed(<n>)`: it rounds the float's exact value, so `1.005` (stored just below) prints `1.00`, an exact tie goes away from zero, and a negative that rounds to zero keeps its sign (`-0.00`). `<n>` is 0 to 100, as `toFixed` takes; a larger literal is refused.
   - **[str.shortest]** A plain `{<x>}` prints the shortest decimal that reads back as the same number: `0.1`, `12`, `-3.5`, `1e+21`. Exponent form is used at 1e21 and above and below 1e-6, as JavaScript's `String(<x>)`. `-0` prints `0`, and a whole float prints without `.0`. `inf`, `-inf` and `nan` print as those words.
   - **[str.any-expr]** Any expression may go in the braces, string literals included: `"{<xs>.join(", ")}"`.
   - **[str.commas]** `{<n>:,}` prints a number with a comma every three digits (`3,000,000`); with decimals, `{<x>:,.<n>}`.

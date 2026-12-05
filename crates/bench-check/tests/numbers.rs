@@ -445,6 +445,35 @@ bad!(
     codes::INTERP_TYPE,
     &f("let a = \"{t:.2}\"")
 );
+// `toFixed` takes 0 to 100 digits; a larger literal is refused with the limit in the message.
+ok!(
+    str_fixed_limit_ok,
+    "str.fixed",
+    &f("let a = \"{x:.100} {i:,.100} {x:.0}\"")
+);
+bad!(
+    str_fixed_limit_bad,
+    "str.fixed",
+    codes::INTERP_TYPE,
+    &f("let a = \"{x:.101}\"")
+);
+bad!(
+    str_fixed_limit_commas_bad,
+    "str.fixed",
+    codes::INTERP_TYPE,
+    &f("let a = \"{x:,.99999999999999999999}\"")
+);
+#[test]
+fn str_fixed_limit_message_names_the_limit() {
+    let c = check_source(&format!("bench 1\n{}\n", f("let a = \"{x:.101}\"")));
+    let d = &c
+        .diagnostics
+        .iter()
+        .find(|d| d.diagnostic.code == codes::INTERP_TYPE)
+        .expect("A019")
+        .diagnostic;
+    assert!(d.message.contains("0 to 100"), "{}", d.message);
+}
 ok!(str_commas_ok, "str.commas", &f("let a = \"{i:,} {x:,.2}\""));
 bad!(
     str_commas_string_bad,

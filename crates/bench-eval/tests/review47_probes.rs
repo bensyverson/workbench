@@ -1,5 +1,5 @@
 //! Probes from the rev47 review of bench-eval (leaf nyE9h1). Each test names the finding it
-//! reproduces; the `#[ignore]`d ones are findings filed, not fixed, and stay as their red tests.
+//! reproduces; all are fixed.
 
 #[macro_use]
 mod common;
@@ -78,12 +78,11 @@ fn shortest_text_breaks_an_exact_tie_to_the_even_digit_as_javascript_does() {
     );
 }
 
-// ---- filed, not fixed ----
+// ---- deep values and the depth budget ----
 
-/// To file: a deep chain of records (no list, no cell charged) overflows the native stack when
-/// the chain is dropped (and in `==`, hashing, JSON). Abort, exit 134 from `wb bench run`.
+/// A deep chain of records (no list, no cell charged) once overflowed the native stack when it
+/// was dropped (and in `==`, hashing, `show`): abort, exit 134 from `wb bench run`.
 #[test]
-#[ignore = "finding: recursive drop of a deep value overflows the native stack"]
 fn a_deep_record_chain_does_not_overflow_the_stack() {
     let src = "record N { next: N? }\nfn main() -> int { var n = N(next: none)\nfor i in 0 ..< 200000 { n = N(next: n) }\nreturn 1 }";
     let out = std::thread::Builder::new()
@@ -94,10 +93,9 @@ fn a_deep_record_chain_does_not_overflow_the_stack() {
     assert_eq!(out.unwrap(), "1");
 }
 
-/// To file: NEST_CAP trips `depth` for a program whose call depth (300) is inside the budget
-/// (372), when each call level nests about eight statements and expressions.
+/// A nesting cap once trapped `depth` for a program whose call depth (300) is inside the
+/// budget (372), when each call level nests about eight statements and expressions.
 #[test]
-#[ignore = "finding: NEST_CAP gives a false depth trap before the depth budget"]
 fn call_depth_inside_the_budget_does_not_trap_for_nesting() {
     let src = "fn f(n: int) -> int { if n == 0 { return 0 }\nreturn 1 + (1 + (1 + (1 + (1 + f(n - 1))))) }\nfn main() -> int { return f(300) }";
     assert_eq!(show(src), "1500");

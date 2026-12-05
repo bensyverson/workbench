@@ -16,13 +16,10 @@ impl<'a> Machine<'a> {
     /// this frame is small (call depth is bounded by a budget, not by the native stack, and a
     /// 1 MiB stack must hold the whole budget).
     pub(crate) fn eval(&mut self, fr: &mut Frame<'a>, id: ExprId) -> R {
-        if self.nest >= crate::interp::NEST_CAP {
+        if self.stack_spent() {
             return Err(self.trap_at(fr.fid, TrapKind::Depth, fr.span(id)));
         }
-        self.nest += 1;
-        let r = self.eval_spine(fr, id);
-        self.nest -= 1;
-        r
+        self.eval_spine(fr, id)
     }
 
     fn eval_spine(&mut self, fr: &mut Frame<'a>, id: ExprId) -> R {
@@ -294,7 +291,7 @@ impl<'a> Machine<'a> {
                 StringPart::Text { value, .. } => out.push_str(value),
                 StringPart::Interp { expr, format, .. } => {
                     let v = self.eval(fr, *expr)?;
-                    out.push_str(&self.print(fr, *expr, &v, format.as_deref()));
+                    out.push_str(&self.print(fr, *expr, &v, format.as_deref())?);
                 }
             }
         }
@@ -307,8 +304,12 @@ impl<'a> Machine<'a> {
 
     /// `[settle.print-word]`: a value as text in an interpolation.
     #[inline(never)]
-    fn print(&self, fr: &Frame<'a>, expr: ExprId, v: &Val, spec: Option<&str>) -> String {
+    fn print(&self, fr: &Frame<'a>, expr: ExprId, v: &Val, spec: Option<&str>) -> R<String> {
         let f = spec.map(Format::parse).unwrap_or_default();
+        // The decimals are cells the text will cost: stop before expanding them, not after.
+        if let Some(n) = f.decimals {
+            self.guard(n, fr.fid, fr.span(expr))?;
+        }
         let f32_ty = matches!(
             fr.info(expr).map(|i| self.kind(i.ty)),
             Some(TyKind::Float(FloatTy::F32))
@@ -323,33 +324,33 @@ impl<'a> Machine<'a> {
                 None if f32_ty => fmt::js_f32(*x),
                 None => fmt::js_f64(*x),
             },
-            Val::Str(s) => return s.to_string(),
-            Val::Char(c) => return c.to_string(),
-            Val::Bool(b) => return b.to_string(),
+            Val::Str(s) => return Ok(s.to_string()),
+            Val::Char(c) => return Ok(c.to_string()),
+            Val::Bool(b) => return Ok(b.to_string()),
             Val::Enum(d, i) => {
-                return match self.ck.decl(*d) {
+                return Ok(match self.ck.decl(*d) {
                     Some(DeclInfo::Enum { members }) => members.get(*i as usize).cloned().unwrap_or_default(),
                     _ => String::new(),
-                };
+                });
             }
-            other => return other.show(),
+            other => return Ok(other.show()),
         };
-        if f.commas { fmt::group_commas(&text) } else { text }
+        Ok(if f.commas { fmt::group_commas(&text) } else { text })
     }
 
     #[inline(never)]
     fn unary(&mut self, fr: &Frame<'a>, id: ExprId, op: UnaryOp, v: Val) -> R {
         let span = fr.span(id);
         let ty = fr.info(id).map(|i| self.kind(i.ty));
-        match (op, v, ty) {
+        match (op, &v, ty) {
             (UnaryOp::Not, Val::Bool(b), _) => Ok(Val::Bool(!b)),
             (UnaryOp::Neg, Val::F64(x), _) => Ok(Val::F64(-x)),
-            (UnaryOp::Neg, Val::Int(i), Some(TyKind::Int(t))) => num::int_neg(*t, i)
+            (UnaryOp::Neg, Val::Int(i), Some(TyKind::Int(t))) => num::int_neg(*t, *i)
                 .map(Val::Int)
                 .map_err(|k| self.trap_at(fr.fid, k, span)),
-            (UnaryOp::Neg, Val::Vec(n, a), _) => Ok(Val::Vec(n, Rc::new([-a[0], -a[1], -a[2], -a[3]]))),
-            (UnaryOp::BitNot, Val::Int(i), Some(TyKind::Int(t))) => Ok(Val::Int(num::int_not(*t, i))),
-            (_, v, _) => Ok(v),
+            (UnaryOp::Neg, Val::Vec(n, a), _) => Ok(Val::Vec(*n, Rc::new([-a[0], -a[1], -a[2], -a[3]]))),
+            (UnaryOp::BitNot, Val::Int(i), Some(TyKind::Int(t))) => Ok(Val::Int(num::int_not(*t, *i))),
+            _ => Ok(v),
         }
     }
 
@@ -396,28 +397,32 @@ impl<'a> Machine<'a> {
         span: wb_base::Span,
         ty: bench_check::TyId,
         op: BinaryOp,
-        a: Val,
+        mut a: Val,
         b: Val,
     ) -> R {
         let trap = |s: &Self, k| s.trap_at(fid, k, span);
         let kind = self.kind(ty);
-        Ok(match (a, b) {
+        // `a` is changed in place where it can be: a `Val` has a `Drop`, so it is not matched by value.
+        Ok(match (&mut a, &b) {
             (Val::Int(x), Val::Int(y)) => match kind {
-                TyKind::Int(t) => Val::Int(num::int_binop(op, *t, x, y).map_err(|k| trap(self, k))?),
-                _ => Val::Int(num::int_binop(op, bench_check::IntTy::Int, x, y).map_err(|k| trap(self, k))?),
+                TyKind::Int(t) => Val::Int(num::int_binop(op, *t, *x, *y).map_err(|k| trap(self, k))?),
+                _ => Val::Int(num::int_binop(op, bench_check::IntTy::Int, *x, *y).map_err(|k| trap(self, k))?),
             },
-            (Val::F64(x), Val::F64(y)) => {
-                Val::F64(num::float_binop(op, matches!(kind, TyKind::Float(FloatTy::F32)), x, y))
-            }
+            (Val::F64(x), Val::F64(y)) => Val::F64(num::float_binop(
+                op,
+                matches!(kind, TyKind::Float(FloatTy::F32)),
+                *x,
+                *y,
+            )),
             (Val::Str(x), Val::Str(y)) => {
                 // Only what is added counts: one cell per code point.
                 self.charge(y.chars().count(), fid, span)?;
-                let mut s = Rc::unwrap_or_clone(x);
-                s.push_str(&y);
+                let mut s = std::mem::take(Rc::make_mut(x));
+                s.push_str(y);
                 Val::Str(Rc::new(s))
             }
             (Val::List(x), Val::List(y)) => {
-                let mut xs = Rc::unwrap_or_clone(x);
+                let mut xs = std::mem::take(Rc::make_mut(x));
                 xs.extend(y.iter().cloned());
                 if let TyKind::List { max: Some(m), .. } = kind
                     && xs.len() as u64 > *m
@@ -432,17 +437,17 @@ impl<'a> Machine<'a> {
                     BinaryOp::Add => x[i] + y[i],
                     _ => x[i] - y[i],
                 };
-                Val::Vec(n, Rc::new([f(0), f(1), f(2), f(3)]))
+                Val::Vec(*n, Rc::new([f(0), f(1), f(2), f(3)]))
             }
             (Val::Vec(n, x), Val::F64(t)) => {
                 let f = |i: usize| match op {
                     BinaryOp::Mul => x[i] * t,
                     _ => x[i] / t,
                 };
-                Val::Vec(n, Rc::new([f(0), f(1), f(2), f(3)]))
+                Val::Vec(*n, Rc::new([f(0), f(1), f(2), f(3)]))
             }
-            (Val::F64(t), Val::Vec(n, x)) => Val::Vec(n, Rc::new([t * x[0], t * x[1], t * x[2], t * x[3]])),
-            (a, _) => a,
+            (Val::F64(t), Val::Vec(n, x)) => Val::Vec(*n, Rc::new([*t * x[0], *t * x[1], *t * x[2], *t * x[3]])),
+            _ => return Ok(a),
         })
     }
 

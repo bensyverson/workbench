@@ -259,6 +259,23 @@ impl Cx<'_> {
                 format!("The format `:{f}` is for numbers."),
                 "Remove the format, or convert the value to a number.",
             );
+        } else if let Some(f) = format
+            && let Some(n) = crate::Format::parse(f).too_many_decimals()
+        {
+            let shown = if n == usize::MAX {
+                f.to_string()
+            } else {
+                format!(".{n}")
+            };
+            self.err(
+                span,
+                codes::INTERP_TYPE,
+                format!(
+                    "The format `:{f}` asks for too many decimal places: `{shown}` takes 0 to {} places, as `toFixed`.",
+                    crate::MAX_DECIMALS
+                ),
+                "Use at most 100 places.",
+            );
         }
     }
 

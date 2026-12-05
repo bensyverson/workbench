@@ -13,6 +13,8 @@ pub fn checked(src: &str) -> Checked {
     c
 }
 
+/// Runs `main` on the calling thread, whose stack is the test harness's: only for a program
+/// that does not recurse deeply (`show_with` gives the stack the budget needs).
 pub fn run_with(src: &str, budget: Budget) -> Result<Outcome, RunError> {
     let c = checked(src);
     let mut p = Program::new(&c, budget)?;
@@ -32,12 +34,13 @@ pub fn show(src: &str) -> String {
 
 /// Like `show`, under the host's budget `b`.
 pub fn show_with(src: &str, b: Budget) -> String {
-    match run_with(src, b) {
+    let src = src.to_string();
+    bench_eval::run_on_stack(b.stack_bytes(), move || match run_with(&src, b) {
         Ok(Outcome::Value(v)) => v.show(),
         Ok(Outcome::Failed(v)) => format!("fail:{}", v.show()),
         Err(RunError::Trap(t)) => format!("trap:{}", t.kind.code()),
         Err(e) => format!("error:{e:?}"),
-    }
+    })
 }
 
 #[allow(unused_macros)]

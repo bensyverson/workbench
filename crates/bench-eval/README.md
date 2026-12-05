@@ -21,10 +21,11 @@ match program.call("double", vec![Val::Int(21)]) {
 | `Program::new(&Checked, Budget)` | refuses a program that has findings (`RunError::NotChecked`); computes every top-level constant once, in `const_order`, before anything runs (a constant that traps stops it here) |
 | `Program::call(name, args)` | calls a function of the entry file; trailing parameters with a default may be left off; each call starts with the full budget; `Ok(Outcome::Value)`, `Ok(Outcome::Failed(<failure>))` or `Err(RunError::Trap(Trap))` |
 | `Program::signature(name)`, `functions()` | parameters (name, `TyId`), return and failure types, how many are required; what a host needs to convert values |
-| `Budget { steps, depth, cells }` | `Default` is `kit/ir`'s `DEFAULT_BUDGET`: 10,000,000 steps (loop passes and calls), 372 call depth, 10,000,000 cells (what values gain: items, entries, members, code points) |
+| `Budget { steps, depth, cells }` | `Default` is `kit/ir`'s `DEFAULT_BUDGET`: 10,000,000 steps (loop passes and calls), 372 call depth, 10,000,000 cells (what values gain: items, entries, members, code points). `Budget::stack_bytes()` is the native stack that holds its whole depth |
+| `run_on_stack(bytes, f)`, `Program::set_stack_bytes`, `default_stack_bytes`, `WASM_STACK_BYTES` | a native host runs the interpreter on a thread of `budget.stack_bytes()`; a host with a different stack says so; the wasm link-time stack (below) |
 | `Trap { kind, file, span }`, `TrapKind::code()` | `index`, `overflow`, `division-by-zero`, `conversion`, `capacity`, `negative-exponent`, `steps`, `depth`, `cells` |
 | `Val`, `val_eq`, `same_value_zero`, `val_cmp` | run-time values (below); `==` is IEEE, keys and `contains` are SameValueZero |
-| `json::{val_to_json, json_to_val}` | a value to and from `wb_base::Value` by its static type (table in the module doc): how a host passes arguments in and reads a result out |
+| `json::{val_to_json, json_to_val}` | a value to and from `wb_base::Value` by its static type (table in the module doc): how a host passes arguments in and reads a result out. `val_to_json` is `Err` for a value nested deeper than JSON holds (`wb_base::json::MAX_DEPTH`, 256), which also bounds its recursion |
 | `fmt::{js_f64, js_f32, to_fixed, group_commas}` | `String(x)` and `toFixed` as JavaScript does them, with Bench's words (`inf`, `nan`) |
 
 ## How it works
@@ -37,13 +38,18 @@ match program.call("double", vec![Val::Int(21)]) {
 
 **Lambdas** share their enclosing declaration's local numbering, and copy the locals they capture when they are made (`[decide.capture]`).
 
-**The native stack never overflows.** The spine of the evaluator (`eval`, `exec_block`) counts what is live (`NEST_CAP`, 2,500) and traps `depth` past it; the rest of the evaluator is out of line (`#[inline(never)]`) so a frame stays a few hundred bytes. With the default depth budget, simple recursion and recursion through `map` and `match` need about 700 KB, and expressions that nest deeply on every call trip the cap first. Tested on a 1 MiB thread.
+**No operation recurses on a value's depth** (`[guarantee.runs]`). A program can build a record chain millions deep inside its budgets, so dropping a `Val` (`impl Drop`), `==` and key equality, hashing and `show` all use an explicit stack (`src/value.rs`). `val_to_json` is bounded by JSON's own depth limit. Tested 2,000,000 deep on a 1 MiB thread (`tests/deep.rs`).
+
+**The interpreter holds its whole depth budget, on a stack sized to it.** Call depth is the budget's, not the stack's: `Budget::stack_bytes()` is 1 MiB plus 128 KB a call level (about 48.5 MiB for the default 372), which covers the fattest shape the parser allows inside every call (`tests/stack.rs`: parenthesized sums, nested calls, `if`/`for`/`while`/`match` bodies, `if` expressions, `??`, record construction, a lambda in nested blocks; the worst took 81 KB a level, optimized). A native host runs the interpreter on a thread of that size (`run_on_stack`; `wb` does, and `Host::stack_bytes` tells `wb-commands`). The spine (`eval`, `exec_block`) also reads its own stack pointer and traps `depth` once it has used what the host said it has (`Program::set_stack_bytes`; default the budget's own): a backstop that never trips within a stack of the stated size, and turns an unoptimized build (about 6 times the frames) or a host with less stack into a `depth` trap instead of an overflow. Measured peak stack at the default depth, native: dev profile (bench-eval at opt-level 3) 29 MB, release 30 MB, bench-eval at opt-level 0 168 MB (which the backstop turns into early `depth` traps).
+
+**wasm.** A wasm build is linked with a 24 MiB linear-memory stack (`.cargo/config.toml`, `-zstack-size=25165824` = `WASM_STACK_BYTES`; a test keeps them equal; the worst shape took 18 MB there, 48 KB a level) and `default_stack_bytes` assumes it, so the same backstop applies. The binding limit in a browser is not that stack but the engine's own call stack (V8's is about 1 MB, not ours to size): at the default depth, only 2 to 4 levels of expression or statement nesting per call fit before the engine throws `RangeError`, and a wasm host must catch it, report `depth`, and drop the instance (the wasm stack pointer is not restored). See the leaf report; this needs a ruling.
 
 ## Decisions the spec left open
 
 Each is also reported to the integrator; a later ruling can overturn one.
 
 - **Trap names** (`[decide.trap-names]`): `index`, `overflow`, `division-by-zero`, `conversion`, `capacity`, `negative-exponent`, `steps`, `depth`, `cells`; nothing else is a trap.
+- **Steps bound passes and calls, not work inside a primitive** (the IR design's "Known looseness"): `removeFirst` and a map `remove` are O(n), a `for` over a map and `+` on a shared list copy it, and none of that is charged. The cell budget bounds how big the inputs can grow, so the work per step is bounded too.
 - **Budgets** (`[decide.budgets]`, proposed by the IR design pass): a step is a pass of a `for` or `while` body (charged as the pass begins, after a `while`'s test) and a call of a declared function or lambda (charged on entry, after its arguments and defaults are evaluated); a core function, even through a function value, is no step and no depth. A cell is one list or `Bytes` item, map entry, set member or string code point that an operation makes: an operation that makes a new collection or string charges everything new in it (`map`, `slice`, `chars`, `keys`, interpolation, `join`, `replace`, each piece of a `split`, `repeat`, `String(...)`); `+`, `+=`, `push`, `insert` and storing a new map key charge only what they add; literals, copies and assignment charge nothing. The count never goes down.
 - **`any` and `all` stop at the first answer**; `find` and `findIndex` at the first match. The spec is silent; this is `Array.prototype`'s behavior.
 - **`m[k, default: v]` as a read evaluates `v` whether or not the key is there** (`[lines.eval-order]`: arguments left to right, all run).
@@ -51,7 +57,7 @@ Each is also reported to the integrator; a later ruling can overturn one.
 - **A `let` or `for` pattern's `_` takes its place in the checker's local numbering** (it has an id; the value is dropped).
 - **`Program::call` finds functions in the entry file only**; a package's or imported file's function is reached through the entry file.
 - **JSON** (in `json.rs`): a map with `String` keys is an object, any other map is an array of `[key, value]` pairs; a union case is `{"case": "<name>", ...}`; an `f32` result prints as its shortest decimal; `canonical` JSON (keys sorted) is the writer, so output bytes are stable.
-- **`{x:.n}` on an integer** converts to a float first (`toFixed` of the number); `{x:,}` on a float with no `.n` groups the shortest text's integer part.
+- **`{x:.n}` on an integer** converts to a float first (`toFixed` of the number); `{x:,}` on a float with no `.n` groups the shortest text's integer part. `n` is 0 to 100, as `toFixed`: the checker refuses a larger literal (`A019`) and the interpreter checks the cell budget against `n` before it formats.
 - **Internal errors**: where the checked tree has a shape the interpreter does not run, the run ends with `RunError::Internal` (file and span), never a Bench trap and never a panic. `wb` reports it as a kit bug on stderr, exit 5. No program the type half accepts reaches it today (`3.f()` on a local function value is `A010`).
 
 ## Tests
@@ -67,14 +73,16 @@ Each is also reported to the integrator; a later ruling can overturn one.
 | `tests/files.rs` | multi-file programs; that `push`, an `inout` list and element stores are not O(n) per call |
 | `tests/json.rs` | each type through JSON, and the refusals |
 | `tests/ports.rs` | the three trial ports in `tests/ports/` (optics, PEG runner, calculator) against their JS originals' goldens in `tests/golden/ports-*.json` ([findings](../../project/2026-12-04-bench-ports-findings.md)); `ports-optics-native.json` pins Bench's own bits (rewrite with `WB_WRITE_GOLDEN=1`), for a later wasm run to check |
+| `tests/deep.rs`, `tests/stack.rs` | values 2,000,000 deep on a 1 MiB thread; every nesting shape at the depth limit on `Budget::stack_bytes`, past it, on a small declared stack, and the wasm link stack kept in step (`WB_STACK_KB=<n> cargo test -p bench-eval --test stack measure -- --ignored --nocapture` measures) |
 | `tests/coverage.rs` | reads LANGUAGE.md's ids and the tests' `rt!(name, "rule.id", ...)` marks: every id in `RUNTIME` (the ids `bench-check` exempts as "bench-eval", and the run-time sides of rules it tests by refusal) must have a test |
 
 Programs in the tests check clean under the type half (`bench-check` today); once the flow pass lands they go through the full checker.
 
 ## Traps
 
-- **A port recursing about 120 call levels, each a few expressions deep, traps `depth` with the depth budget unspent** → `NEST_CAP` (2,500 live expressions) ends it first; `tests/ports.rs` pins this for the calculator's runaway-recursion case. Needs a ruling. (confirmed 2026-12-04)
 - **A new rule id has no run-time test** → `tests/coverage.rs` lists the ids it requires in `RUNTIME`; add a test marked with the id (`rt!(...)`) or, for a rule with no run-time side, leave it out. (confirmed 2026-12-04)
-- **A debug test overflows the stack** → a new recursion over the tree must go through `eval` or `exec_block` (they count), or be iterative; keep new helpers `#[inline(never)]` so the spine's frames stay small. (confirmed 2026-12-04)
+- **A test overflows the stack** → run it on `bench_eval::run_on_stack(budget.stack_bytes(), ...)` (`common::show` does); a new recursion over the tree must go through `eval` or `exec_block` (they check the stack), a recursion over a value must be iterative; keep new helpers `#[inline(never)]`. (confirmed 2026-12-04)
+- **A new nesting shape traps `depth` early in `tests/stack.rs`** → a frame grew: lower the frames (`#[inline(never)]`, box big locals) or raise `STACK_PER_CALL` in `src/trap.rs` and re-measure with the `measure` test. (confirmed 2026-12-04)
+- **`Val` cannot be moved out of by a pattern** → it has a `Drop` (iterative); match on `&mut v` and `Rc::make_mut` or `std::mem::take`. (confirmed 2026-12-04)
 - **A changing core function copies its list** → `core_call` must not clone the first argument: `Rc::make_mut` copies when anything else holds the list. (confirmed 2026-12-04)
 - **A test of `\u{..}` in a Bench string fails to parse** → Bench has no `\u` escape; put the character itself in the source. (confirmed 2026-12-04)

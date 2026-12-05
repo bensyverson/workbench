@@ -15,7 +15,7 @@ mod stmt;
 mod trap;
 pub mod value;
 
-pub use trap::{Budget, Internal, Outcome, RunError, Trap, TrapKind};
+pub use trap::{Budget, Internal, Outcome, RunError, Trap, TrapKind, WASM_STACK_BYTES, default_stack_bytes};
 pub use value::{FuncVal, Key, Rec, Val, same_value_zero, val_cmp, val_eq};
 
 use bench_check::{Checked, DeclInfo, DeclRef, FileId};
@@ -35,6 +35,18 @@ fn run_error(f: Flow) -> RunError {
         Flow::Trap(t) => RunError::Trap(*t),
         Flow::Internal(i) => RunError::Internal(i),
         _ => RunError::NotChecked,
+    }
+}
+
+/// Runs `f` on a new thread with a `bytes` stack and gives what it returns: how a native host
+/// gives the interpreter the stack its budget needs (`Budget::stack_bytes`), which the main
+/// thread's stack (often 8 MiB, a test's 2 MiB) does not hold. A panic in `f` is passed on.
+#[cfg(not(target_family = "wasm"))]
+pub fn run_on_stack<T: Send + 'static>(bytes: usize, f: impl FnOnce() -> T + Send + 'static) -> T {
+    let spawned = std::thread::Builder::new().stack_size(bytes).spawn(f);
+    match spawned.expect("a thread for the interpreter").join() {
+        Ok(v) => v,
+        Err(panic) => std::panic::resume_unwind(panic),
     }
 }
 
@@ -92,6 +104,13 @@ impl<'a> Program<'a> {
                 _ => None,
             })
             .collect()
+    }
+
+    /// Tells the interpreter how much stack the host gave it (default: `Budget::stack_bytes`).
+    /// With less, a program nested deeply in every call traps `depth` before its budget is
+    /// spent, instead of overflowing; it never needs more than the budget's.
+    pub fn set_stack_bytes(&mut self, bytes: usize) {
+        self.m.set_stack_bytes(bytes);
     }
 
     /// Refuses a program that has findings; a constant that traps stops the program here.

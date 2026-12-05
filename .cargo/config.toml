@@ -1,0 +1,5 @@
+# A wasm build's linear-memory stack. bench-eval's `WASM_STACK_BYTES` must equal this
+# (crates/bench-eval/tests/stack.rs checks it): the interpreter measures its use of this stack
+# and traps `depth` before it runs out. Only a linked wasm module (a cdylib) reads it.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=-zstack-size=25165824"]

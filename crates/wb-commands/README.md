@@ -23,6 +23,8 @@ Exit 5 (environment) is for a program that cannot start for a reason that is not
 ## Decisions
 
 - **A trap is exit 1 unless it is a budget (`steps`, `depth`, `cells`), which is 3**: scripts can tell "the program stopped itself" from "the host's limit was hit".
+- **A result nested deeper than JSON holds (256 levels) is exit 3** (`the result has no JSON form`), like a budget: it is a limit, and the program is fine.
+- **The host gives the interpreter its stack**: `Host::stack_bytes` (default: what the default depth budget needs natively, the link-time stack in wasm). `wb` runs `run_cli` on a thread of that size, and a `--depth` the stack cannot hold ends in a `depth` trap, not a crash.
 - **`<json args>` is one JSON array**, not one argument per word, so a record or list argument needs no shell quoting rules beyond the quotes around the array.
 - **Columns in rows count from 1** (UTF-16 units, as an editor does); `--json` keeps `wb-base`'s zero-based `loc`.
 - **A package (`use "name"`) is not found on disk yet**: packages are stage 2's; a `use` of one is `A005`.

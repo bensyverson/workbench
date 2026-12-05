@@ -58,9 +58,9 @@ impl Port {
             .map(|(a, (pname, ty))| json_to_val(&self.ck, *ty, a).unwrap_or_else(|e| panic!("{name}({pname}): {e}")))
             .collect();
         match p.call(name, vals) {
-            Ok(Outcome::Value(v)) => Ok(Ok(val_to_json(&self.ck, sig.ret, &v))),
+            Ok(Outcome::Value(v)) => Ok(Ok(val_to_json(&self.ck, sig.ret, &v).unwrap())),
             Ok(Outcome::Failed(v)) => Ok(Err(match sig.fails {
-                Fails::Of(t) => val_to_json(&self.ck, t, &v),
+                Fails::Of(t) => val_to_json(&self.ck, t, &v).unwrap(),
                 _ => Value::string(v.show()),
             })),
             Err(RunError::Trap(t)) => Err(t.kind.code().to_string()),
@@ -552,56 +552,47 @@ fn peg_trees_and_failures_match() {
 
 #[test]
 fn calc_results_match() {
-    let port = Port::new(&port_source("calc.bench"));
-    let cases = golden("ports-calc.json");
-    let cases = cases.as_array().unwrap();
-    let (mut ok, mut bad, mut nest_trapped) = (0, 0, 0);
-    for (i, c) in cases.iter().enumerate() {
-        let text = get(c, "text").clone();
-        let name = format!("case #{i} {text:?}");
-        let want = get(c, "want");
-        let budget = Budget {
-            depth: 2_400,
-            cells: 4_000_000_000,
-            ..Budget::default()
-        };
-        let got = match port.run(budget, "evaluateCalc", &[get(c, "tree").clone(), text]) {
-            Ok(r) => r.unwrap(),
-            Err(trap) => {
-                // The one known divergence: the interpreter's nesting guard (NEST_CAP, 2,500 live expressions)
-                // ends a runaway recursion before the program's own 120-call limit does.
-                assert_eq!(trap, "depth", "{name}");
-                assert_eq!(
-                    get(want, "message").as_str(),
-                    Some("function calls nest too deeply (a function that calls itself never ends)"),
-                    "{name}"
-                );
-                nest_trapped += 1;
-                continue;
+    let budget = Budget {
+        depth: 2_400,
+        cells: 4_000_000_000,
+        ..Budget::default()
+    };
+    // Every case matches, the runaway recursion included: the program's own call limit ends it
+    // with its message, well inside the depth budget, on the stack that budget needs.
+    bench_eval::run_on_stack(budget.stack_bytes(), move || {
+        let port = Port::new(&port_source("calc.bench"));
+        let cases = golden("ports-calc.json");
+        let cases = cases.as_array().unwrap();
+        let (mut ok, mut bad) = (0, 0);
+        for (i, c) in cases.iter().enumerate() {
+            let text = get(c, "text").clone();
+            let name = format!("case #{i} {text:?}");
+            let want = get(c, "want");
+            let got = port
+                .run(budget, "evaluateCalc", &[get(c, "tree").clone(), text])
+                .unwrap_or_else(|trap| panic!("{name}: trapped {trap}"))
+                .unwrap();
+            assert_eq!(get(&got, "ok"), get(want, "ok"), "{name}: ok");
+            if get(want, "ok") == &Value::Bool(true) {
+                ok += 1;
+                assert_eq!(get(&got, "value"), get(want, "value"), "{name}: value");
+            } else {
+                bad += 1;
+                assert_eq!(get(&got, "message"), get(want, "message"), "{name}: message");
             }
-        };
-        assert_eq!(get(&got, "ok"), get(want, "ok"), "{name}: ok");
-        if get(want, "ok") == &Value::Bool(true) {
-            ok += 1;
-            assert_eq!(get(&got, "value"), get(want, "value"), "{name}: value");
-        } else {
-            bad += 1;
-            assert_eq!(get(&got, "message"), get(want, "message"), "{name}: message");
+            let lines: Vec<Value> = get(&got, "lines")
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|l| get(l, "kind").as_str() == Some("value"))
+                .map(|l| get(l, "text").clone())
+                .collect();
+            assert_eq!(Value::Array(lines), *get(want, "lines"), "{name}: lines");
         }
-        let lines: Vec<Value> = get(&got, "lines")
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|l| get(l, "kind").as_str() == Some("value"))
-            .map(|l| get(l, "text").clone())
-            .collect();
-        assert_eq!(Value::Array(lines), *get(want, "lines"), "{name}: lines");
-    }
-    assert!(ok >= 25 && bad >= 20, "{ok} ok, {bad} not");
-    assert_eq!(
-        nest_trapped, 1,
-        "runaway recursions that the interpreter's nesting guard ended"
-    );
+        assert_eq!(ok + bad, 57);
+        assert_eq!(cases.len(), 57);
+        assert!(ok >= 25 && bad >= 20, "{ok} ok, {bad} not");
+    });
 }
 
 /// The default 3,000,000-step budget running out on a 2,000,000-character text (the JS golden's counts, message and stats).

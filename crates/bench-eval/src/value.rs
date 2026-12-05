@@ -2,6 +2,10 @@
 //! `Rc` until one side changes (`Rc::make_mut`), so a copy costs nothing until then. An optional
 //! never nests (`[decide.no-nested-optional]`), so `none` is `Val::None` and a present optional
 //! is its plain value. `Bytes` is a list of `u8` values, as the spec says it behaves.
+//!
+//! No operation here recurses on a value's depth (`[guarantee.runs]`): dropping, equality,
+//! hashing and `show` all use an explicit stack, because a program can build a chain of
+//! records millions deep inside its budget.
 
 use bench_check::{DeclRef, FileId, LocalId};
 use bench_syntax::ast::ExprId;
@@ -75,47 +79,163 @@ impl Hash for Key {
     }
 }
 
-fn hash_val<H: Hasher>(v: &Val, h: &mut H) {
-    match v {
-        Val::Unit | Val::None => 0u8.hash(h),
-        Val::Bool(b) => b.hash(h),
-        // An integer and an equal float must hash alike: numbers compare across types.
-        Val::Int(i) => hash_f64(*i as f64, h),
-        Val::F64(f) => hash_f64(*f, h),
-        Val::Char(c) => c.hash(h),
-        Val::Str(s) => s.hash(h),
-        Val::List(xs) | Val::Tuple(xs) => {
-            xs.len().hash(h);
-            xs.iter().for_each(|x| hash_val(x, h));
-        }
-        // Order-free: combine member hashes by addition.
-        Val::Map(m) => {
-            let mut sum = 0u64;
-            for (k, v) in m.iter() {
-                let mut hh = std::collections::hash_map::DefaultHasher::new();
-                hash_val(&k.0, &mut hh);
-                hash_val(v, &mut hh);
-                sum = sum.wrapping_add(hh.finish());
-            }
-            sum.hash(h)
-        }
-        Val::Set(s) => {
-            let mut sum = 0u64;
-            for (k, _) in s.iter() {
-                let mut hh = std::collections::hash_map::DefaultHasher::new();
-                hash_val(&k.0, &mut hh);
-                sum = sum.wrapping_add(hh.finish());
-            }
-            sum.hash(h)
-        }
-        Val::Vec(n, a) => a[..*n as usize].iter().for_each(|x| hash_f64(*x, h)),
-        Val::Record(r) | Val::Case(r) => {
-            r.index.hash(h);
-            r.fields.iter().for_each(|x| hash_val(x, h));
-        }
-        Val::Enum(_, i) => i.hash(h),
-        Val::Func(_) => 1u8.hash(h),
+// ---- dropping ----
+
+impl Val {
+    /// A value that can hold other values.
+    fn holds_values(&self) -> bool {
+        matches!(
+            self,
+            Val::List(_) | Val::Tuple(_) | Val::Map(_) | Val::Set(_) | Val::Record(_) | Val::Case(_) | Val::Func(_)
+        )
     }
+
+    /// Moves what this value solely owns, and what can own more, into `work`, leaving it empty.
+    /// A shared value is left alone: dropping our handle frees nothing.
+    fn take_children(&mut self, work: &mut Vec<Val>) {
+        let keep = |v: Val, work: &mut Vec<Val>| {
+            if v.holds_values() {
+                work.push(v);
+            }
+        };
+        match self {
+            Val::List(xs) | Val::Tuple(xs) => {
+                if let Some(xs) = Rc::get_mut(xs) {
+                    xs.drain(..).for_each(|v| keep(v, work));
+                }
+            }
+            Val::Map(m) => {
+                if let Some(m) = Rc::get_mut(m) {
+                    for (k, v) in m.take_entries() {
+                        keep(k.0, work);
+                        keep(v, work);
+                    }
+                }
+            }
+            Val::Set(s) => {
+                if let Some(s) = Rc::get_mut(s) {
+                    for (k, ()) in s.take_entries() {
+                        keep(k.0, work);
+                    }
+                }
+            }
+            Val::Record(r) | Val::Case(r) => {
+                if let Some(r) = Rc::get_mut(r) {
+                    r.fields.drain(..).for_each(|v| keep(v, work));
+                }
+            }
+            Val::Func(f) => {
+                if let Some(FuncVal::Lambda { captures, .. }) = Rc::get_mut(f) {
+                    captures.drain(..).for_each(|(_, v)| keep(v, work));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Drops a chain a million values deep without a million nested drops: the children of what is
+/// being dropped move onto a work list first, so each value is dropped with nothing inside it.
+impl Drop for Val {
+    fn drop(&mut self) {
+        if !self.holds_values() {
+            return;
+        }
+        let mut work = Vec::new();
+        self.take_children(&mut work);
+        while let Some(mut v) = work.pop() {
+            v.take_children(&mut work);
+        }
+    }
+}
+
+// ---- hashing ----
+
+/// One hasher's share of `hash_val`'s work.
+struct HashLevel<'a> {
+    hasher: std::collections::hash_map::DefaultHasher,
+    /// What is still to feed the hasher, last first.
+    work: Vec<&'a Val>,
+    kind: LevelKind<'a>,
+}
+
+enum LevelKind<'a> {
+    /// The bottom level: its hash is the answer.
+    Root,
+    /// One entry of a map or set: its hash is added into the sum below it.
+    Entry,
+    /// A map or set: the entries still to start (key, value), and the sum of those done.
+    /// Order-free, so each entry has a hasher of its own and the hashes are added.
+    Sum(Vec<(&'a Val, Option<&'a Val>)>, u64),
+}
+
+fn level<'a>(kind: LevelKind<'a>, work: Vec<&'a Val>) -> HashLevel<'a> {
+    HashLevel {
+        hasher: std::collections::hash_map::DefaultHasher::new(),
+        work,
+        kind,
+    }
+}
+
+/// Hashes with an explicit stack of levels, never recursing on the value's depth.
+fn hash_val<H: Hasher>(v: &Val, h: &mut H) {
+    let mut levels = vec![level(LevelKind::Root, vec![v])];
+    let result = loop {
+        let top = levels.len() - 1;
+        // A map or set starts its next entry.
+        if let LevelKind::Sum(pending, _) = &mut levels[top].kind
+            && let Some((k, v)) = pending.pop()
+        {
+            let work = v.into_iter().chain([k]).collect();
+            levels.push(level(LevelKind::Entry, work));
+            continue;
+        }
+        let Some(x) = levels[top].work.pop() else {
+            let done = levels.pop().expect("a level");
+            let hash = done.hasher.finish();
+            match (done.kind, levels.last_mut()) {
+                (LevelKind::Entry, Some(parent)) => {
+                    if let LevelKind::Sum(_, sum) = &mut parent.kind {
+                        *sum = sum.wrapping_add(hash);
+                    }
+                }
+                (LevelKind::Sum(_, sum), Some(parent)) => sum.hash(&mut parent.hasher),
+                _ => break hash,
+            }
+            continue;
+        };
+        let lv = &mut levels[top];
+        let hh = &mut lv.hasher;
+        match x {
+            Val::Unit | Val::None => 0u8.hash(hh),
+            Val::Bool(b) => b.hash(hh),
+            // An integer and an equal float must hash alike: numbers compare across types.
+            Val::Int(i) => hash_f64(*i as f64, hh),
+            Val::F64(f) => hash_f64(*f, hh),
+            Val::Char(c) => c.hash(hh),
+            Val::Str(s) => s.hash(hh),
+            Val::List(xs) | Val::Tuple(xs) => {
+                xs.len().hash(hh);
+                lv.work.extend(xs.iter().rev());
+            }
+            Val::Map(m) => {
+                let pending = m.iter().map(|(k, v)| (&k.0, Some(v))).collect();
+                levels.push(level(LevelKind::Sum(pending, 0), Vec::new()));
+            }
+            Val::Set(s) => {
+                let pending = s.keys().map(|k| (&k.0, None)).collect();
+                levels.push(level(LevelKind::Sum(pending, 0), Vec::new()));
+            }
+            Val::Vec(n, a) => a[..*n as usize].iter().for_each(|x| hash_f64(*x, hh)),
+            Val::Record(r) | Val::Case(r) => {
+                r.index.hash(hh);
+                lv.work.extend(r.fields.iter().rev());
+            }
+            Val::Enum(_, i) => i.hash(hh),
+            Val::Func(_) => 1u8.hash(hh),
+        }
+    };
+    result.hash(h)
 }
 
 fn hash_f64<H: Hasher>(f: f64, h: &mut H) {
@@ -128,6 +248,8 @@ fn hash_f64<H: Hasher>(f: f64, h: &mut H) {
     };
     bits.hash(h)
 }
+
+// ---- equality ----
 
 /// `==` on values: IEEE for floats, contents for everything else (`[rec.equality]`).
 pub fn val_eq(a: &Val, b: &Val) -> bool {
@@ -144,7 +266,23 @@ fn num_eq(a: f64, b: f64, szero: bool) -> bool {
     a == b || (szero && a.is_nan() && b.is_nan())
 }
 
+/// Compares with a stack of pairs still to compare, so a deep chain costs no native stack.
 fn eq(a: &Val, b: &Val, z: bool) -> bool {
+    let mut pairs: Vec<(&Val, &Val)> = Vec::new();
+    let mut cur = (a, b);
+    loop {
+        if !eq_one(cur.0, cur.1, z, &mut pairs) {
+            return false;
+        }
+        match pairs.pop() {
+            Some(next) => cur = next,
+            None => return true,
+        }
+    }
+}
+
+/// Compares two values' own parts; what they contain goes onto `pairs`.
+fn eq_one<'a>(a: &'a Val, b: &'a Val, z: bool, pairs: &mut Vec<(&'a Val, &'a Val)>) -> bool {
     match (a, b) {
         (Val::Unit, Val::Unit) | (Val::None, Val::None) => true,
         (Val::Bool(x), Val::Bool(y)) => x == y,
@@ -154,17 +292,28 @@ fn eq(a: &Val, b: &Val, z: bool) -> bool {
         (Val::Char(x), Val::Char(y)) => x == y,
         (Val::Str(x), Val::Str(y)) => x == y,
         (Val::List(x), Val::List(y)) | (Val::Tuple(x), Val::Tuple(y)) => {
-            x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| eq(p, q, z))
+            pairs.extend(x.iter().zip(y.iter()));
+            x.len() == y.len()
         }
         (Val::Map(x), Val::Map(y)) => {
-            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| eq(v, w, z)))
+            if x.len() != y.len() {
+                return false;
+            }
+            for (k, v) in x.iter() {
+                match y.get(k) {
+                    Some(w) => pairs.push((v, w)),
+                    None => return false,
+                }
+            }
+            true
         }
         (Val::Set(x), Val::Set(y)) => x.len() == y.len() && x.iter().all(|(k, _)| y.contains_key(k)),
         (Val::Vec(n, x), Val::Vec(m, y)) => {
             n == m && x[..*n as usize].iter().zip(y.iter()).all(|(p, q)| num_eq(*p, *q, z))
         }
         (Val::Record(x), Val::Record(y)) | (Val::Case(x), Val::Case(y)) => {
-            x.decl == y.decl && x.index == y.index && x.fields.iter().zip(y.fields.iter()).all(|(p, q)| eq(p, q, z))
+            pairs.extend(x.fields.iter().zip(y.fields.iter()));
+            x.decl == y.decl && x.index == y.index
         }
         (Val::Enum(d, i), Val::Enum(e, j)) => d == e && i == j,
         _ => false,
@@ -185,6 +334,24 @@ pub fn val_cmp(a: &Val, b: &Val) -> Option<Ordering> {
     }
 }
 
+/// A piece of `show`'s output still to write.
+enum Piece<'a> {
+    Text(&'static str),
+    Val(&'a Val),
+    Owned(String),
+}
+
+/// Writes `open`, then each item's pieces with `, ` between.
+fn seq<'a>(parts: &mut Vec<Piece<'a>>, open: Piece<'a>, items: impl Iterator<Item = Vec<Piece<'a>>>) {
+    parts.push(open);
+    for (i, item) in items.enumerate() {
+        if i > 0 {
+            parts.push(Piece::Text(", "));
+        }
+        parts.extend(item);
+    }
+}
+
 impl Val {
     pub fn str(s: &str) -> Val {
         Val::Str(Rc::new(s.to_string()))
@@ -195,36 +362,79 @@ impl Val {
 
     /// A plain, type-free rendering for tests and logs: lists `[a, b]`, tuples `(a, b)`, maps
     /// `[k: v]`, sets `Set(a, b)`, records `{a, b}`, union cases `case<n>(a)`, enum members
-    /// `enum<n>`, strings and characters quoted.
+    /// `enum<n>`, strings and characters quoted. Written with a stack of pieces, not by
+    /// recursion, so a deep value prints.
     pub fn show(&self) -> String {
-        let join = |xs: &[Val]| xs.iter().map(Val::show).collect::<Vec<_>>().join(", ");
-        match self {
-            Val::Unit => "()".into(),
-            Val::None => "none".into(),
-            Val::Bool(b) => b.to_string(),
-            Val::Int(i) => i.to_string(),
-            Val::F64(f) => crate::fmt::js_f64(*f),
-            Val::Char(c) => format!("'{c}'"),
-            Val::Str(s) => format!("\"{s}\""),
-            Val::List(xs) => format!("[{}]", join(xs)),
-            Val::Tuple(xs) => format!("({})", join(xs)),
-            Val::Map(m) => {
-                let parts: Vec<String> = m.iter().map(|(k, v)| format!("{}: {}", k.0.show(), v.show())).collect();
-                format!("[{}]", parts.join(", "))
+        let mut out = String::new();
+        let mut todo = vec![Piece::Val(self)];
+        while let Some(piece) = todo.pop() {
+            let v = match piece {
+                Piece::Text(t) => {
+                    out.push_str(t);
+                    continue;
+                }
+                Piece::Owned(t) => {
+                    out.push_str(&t);
+                    continue;
+                }
+                Piece::Val(v) => v,
+            };
+            // Pieces go on in reverse; `parts` is written in reading order.
+            let mut parts: Vec<Piece> = Vec::new();
+            match v {
+                Val::Unit => parts.push(Piece::Text("()")),
+                Val::None => parts.push(Piece::Text("none")),
+                Val::Bool(b) => parts.push(Piece::Owned(b.to_string())),
+                Val::Int(i) => parts.push(Piece::Owned(i.to_string())),
+                Val::F64(f) => parts.push(Piece::Owned(crate::fmt::js_f64(*f))),
+                Val::Char(c) => parts.push(Piece::Owned(format!("'{c}'"))),
+                Val::Str(s) => parts.push(Piece::Owned(format!("\"{s}\""))),
+                Val::List(xs) => {
+                    seq(&mut parts, Piece::Text("["), xs.iter().map(|x| vec![Piece::Val(x)]));
+                    parts.push(Piece::Text("]"));
+                }
+                Val::Tuple(xs) => {
+                    seq(&mut parts, Piece::Text("("), xs.iter().map(|x| vec![Piece::Val(x)]));
+                    parts.push(Piece::Text(")"));
+                }
+                Val::Map(m) => {
+                    let entries = m
+                        .iter()
+                        .map(|(k, v)| vec![Piece::Val(&k.0), Piece::Text(": "), Piece::Val(v)]);
+                    seq(&mut parts, Piece::Text("["), entries);
+                    parts.push(Piece::Text("]"));
+                }
+                Val::Set(s) => {
+                    seq(
+                        &mut parts,
+                        Piece::Text("Set("),
+                        s.keys().map(|k| vec![Piece::Val(&k.0)]),
+                    );
+                    parts.push(Piece::Text(")"));
+                }
+                Val::Vec(n, a) => {
+                    let items: Vec<String> = a[..*n as usize].iter().map(|x| crate::fmt::js_f64(*x)).collect();
+                    parts.push(Piece::Owned(format!("vec{n}({})", items.join(", "))));
+                }
+                Val::Record(r) => {
+                    seq(
+                        &mut parts,
+                        Piece::Text("{"),
+                        r.fields.iter().map(|x| vec![Piece::Val(x)]),
+                    );
+                    parts.push(Piece::Text("}"));
+                }
+                Val::Case(r) => {
+                    let open = Piece::Owned(format!("case{}(", r.index));
+                    seq(&mut parts, open, r.fields.iter().map(|x| vec![Piece::Val(x)]));
+                    parts.push(Piece::Text(")"));
+                }
+                Val::Enum(_, i) => parts.push(Piece::Owned(format!("enum{i}"))),
+                Val::Func(_) => parts.push(Piece::Text("<fn>")),
             }
-            Val::Set(s) => {
-                let parts: Vec<String> = s.iter().map(|(k, _)| k.0.show()).collect();
-                format!("Set({})", parts.join(", "))
-            }
-            Val::Vec(n, a) => {
-                let parts: Vec<String> = a[..*n as usize].iter().map(|x| crate::fmt::js_f64(*x)).collect();
-                format!("vec{n}({})", parts.join(", "))
-            }
-            Val::Record(r) => format!("{{{}}}", join(&r.fields)),
-            Val::Case(r) => format!("case{}({})", r.index, join(&r.fields)),
-            Val::Enum(_, i) => format!("enum{i}"),
-            Val::Func(_) => "<fn>".into(),
+            todo.extend(parts.into_iter().rev());
         }
+        out
     }
 
     // Accessors for a value the checker has already typed: a wrong shape gives a neutral value

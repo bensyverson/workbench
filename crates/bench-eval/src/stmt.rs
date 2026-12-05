@@ -20,13 +20,10 @@ pub(crate) enum Subj {
 
 impl<'a> Machine<'a> {
     pub(crate) fn exec_block(&mut self, fr: &mut Frame<'a>, b: BlockId) -> R<()> {
-        if self.nest >= crate::interp::NEST_CAP {
+        if self.stack_spent() {
             return Err(self.trap_at(fr.fid, TrapKind::Depth, fr.file.parsed.ast.blocks[b.index()].span));
         }
-        self.nest += 1;
-        let r = self.exec_stmts(fr, b);
-        self.nest -= 1;
-        r
+        self.exec_stmts(fr, b)
     }
 
     fn exec_stmts(&mut self, fr: &mut Frame<'a>, b: BlockId) -> R<()> {
@@ -155,16 +152,16 @@ impl<'a> Machine<'a> {
                 let hi = self.eval(fr, *end)?.as_int();
                 return self.for_range(fr, binding, locals, lo, hi, body, span);
             }
-            (ForSource::Map, _) => match self.eval(fr, iter)? {
+            (ForSource::Map, _) => match &self.eval(fr, iter)? {
                 Val::Map(m) => m
                     .iter()
                     .map(|(k, v)| Val::Tuple(Rc::new(vec![k.0.clone(), v.clone()])))
                     .collect(),
                 _ => Vec::new(),
             },
-            _ => match self.eval(fr, iter)? {
+            _ => match &self.eval(fr, iter)? {
                 Val::List(xs) => {
-                    let xs: Rc<Vec<Val>> = xs;
+                    let xs: Rc<Vec<Val>> = xs.clone();
                     return self.for_items(fr, binding, locals, &xs, body, span);
                 }
                 _ => Vec::new(),

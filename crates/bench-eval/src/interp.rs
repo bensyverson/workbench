@@ -38,21 +38,30 @@ pub(crate) struct Machine<'a> {
     pub steps: u64,
     pub depth: u32,
     pub cells: u64,
-    /// Expressions and blocks being run at once: bounds the native stack when each call nests
-    /// deeply (see `NEST_CAP`).
-    pub nest: u32,
+    /// Where the stack stood when the run began (an address), and how far below it the
+    /// evaluator may go before it traps `depth` instead of overflowing.
+    pub stack_base: usize,
+    pub stack_limit: usize,
 }
 
-/// The most expressions and blocks that may be live at once. A frame of the evaluator spine is
-/// a few hundred bytes, so this keeps the whole machine inside a 1 MiB stack (tested); the
-/// depth budget trips first for any ordinary recursion.
-pub(crate) const NEST_CAP: u32 = 2500;
+/// An address on the stack now. Taking a local's address is safe; `black_box` keeps the
+/// compiler from dropping the local.
+#[inline(always)]
+pub(crate) fn stack_here() -> usize {
+    let marker = 0u8;
+    std::hint::black_box(&marker) as *const u8 as usize
+}
 
 /// What a call hands back: the value or failure, and the final value of each `inout` parameter
 /// (by position) for the caller to store in its place.
 pub(crate) struct Called {
     pub r: R,
     pub inouts: Vec<(usize, Val)>,
+}
+
+/// The most of `bytes` the evaluator may use: the rest is for what runs between two checks.
+fn stack_limit(bytes: usize) -> usize {
+    bytes.saturating_sub(crate::trap::STACK_BASE / 2)
 }
 
 impl<'a> Machine<'a> {
@@ -64,15 +73,27 @@ impl<'a> Machine<'a> {
             steps: 0,
             depth: 0,
             cells: 0,
-            nest: 0,
+            stack_base: stack_here(),
+            stack_limit: stack_limit(crate::trap::default_stack_bytes(&budget)),
         }
+    }
+
+    /// The stack the host gives the run, in bytes (default: `Budget::stack_bytes`).
+    pub fn set_stack_bytes(&mut self, bytes: usize) {
+        self.stack_limit = stack_limit(bytes);
+    }
+
+    /// True once the evaluator has used up its stack: the caller traps `depth`.
+    #[inline(always)]
+    pub fn stack_spent(&self) -> bool {
+        self.stack_base.abs_diff(stack_here()) > self.stack_limit
     }
 
     pub fn reset(&mut self) {
         self.steps = 0;
         self.depth = 0;
         self.cells = 0;
-        self.nest = 0;
+        self.stack_base = stack_here();
     }
 
     /// An internal error at `span`: the checked tree has a shape this interpreter does not run.

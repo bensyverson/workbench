@@ -25,7 +25,8 @@ impl Host for DiskHost {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let out = run_cli(&args, &DiskHost);
+    // The interpreter holds its whole depth budget only on the stack that budget needs.
+    let out = bench_eval::run_on_stack(DiskHost.stack_bytes(), move || run_cli(&args, &DiskHost));
     let _ = std::io::stdout().write_all(out.stdout.as_bytes());
     let _ = std::io::stderr().write_all(out.stderr.as_bytes());
     std::process::exit(out.exit as i32);

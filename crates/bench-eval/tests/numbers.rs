@@ -436,3 +436,33 @@ fn to_fixed_matches_javascript() {
     assert_eq!(group_commas("-1234567.891"), "-1,234,567.891");
     assert_eq!(group_commas("12"), "12");
 }
+
+// ---- [str.fixed]: 0 to 100 places, as toFixed ----
+#[test]
+fn a_hundred_places_print_the_exact_value_and_a_larger_n_is_not_run() {
+    let _rule = "str.fixed";
+    let text = common::show("fn main() -> String { let x = 0.1\nreturn \"{x:.100}\" }");
+    // The exact value of the double nearest 0.1, then zeros, 100 places in all.
+    let want = format!("0.{:0<100}", "1000000000000000055511151231257827021181583404541015625");
+    assert_eq!(text, format!("\"{want}\""));
+    // `.101` is refused by the checker, so there is nothing to run.
+    let c = bench_check::check_source("bench 1\nfn main() -> String { let x = 0.1\nreturn \"{x:.101}\" }\n");
+    assert!(!c.ok());
+    assert!(matches!(
+        bench_eval::Program::new(&c, bench_eval::Budget::default()),
+        Err(bench_eval::RunError::NotChecked)
+    ));
+}
+
+#[test]
+fn a_cell_budget_smaller_than_the_places_traps_before_formatting() {
+    let _rule = "str.fixed";
+    let b = bench_eval::Budget {
+        cells: 50,
+        ..bench_eval::Budget::default()
+    };
+    assert_eq!(
+        common::show_with("fn main() -> String { let x = 0.1\nreturn \"{x:.100}\" }", b),
+        "trap:cells"
+    );
+}

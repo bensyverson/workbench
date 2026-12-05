@@ -73,6 +73,38 @@ pub struct Budget {
     pub cells: u64,
 }
 
+/// What the interpreter's stack must hold per level of call depth: the fattest shape tried (a
+/// call nested seventy deep inside every level) took 81 KB a level in the optimized builds
+/// the workspace ships; this leaves half again as much. See the README's "The native stack".
+pub const STACK_PER_CALL: usize = 128 << 10;
+
+/// Stack kept apart from the depth: the frames of the host, the constants, defaults and the
+/// out-of-line helpers between two guarded frames.
+pub const STACK_BASE: usize = 1 << 20;
+
+/// The linear-memory stack a wasm build is linked with (`.cargo/config.toml`; a test keeps the
+/// two equal). The fattest shape tried took 18 MB of shadow stack at the default depth, 48 KB
+/// a call; this leaves a third more.
+pub const WASM_STACK_BYTES: usize = 24 << 20;
+
+/// The stack the interpreter may assume without being told: the budget's own on native hosts
+/// (they run it on a thread of that size), the link-time stack in wasm.
+pub fn default_stack_bytes(budget: &Budget) -> usize {
+    if cfg!(target_family = "wasm") {
+        WASM_STACK_BYTES.min(budget.stack_bytes())
+    } else {
+        budget.stack_bytes()
+    }
+}
+
+impl Budget {
+    /// The stack, in bytes, that holds this budget's whole call depth: run the interpreter on a
+    /// thread of this size (`run_on_stack`), or link a wasm build with at least this stack.
+    pub fn stack_bytes(&self) -> usize {
+        STACK_BASE.saturating_add(STACK_PER_CALL.saturating_mul(self.depth as usize))
+    }
+}
+
 impl Default for Budget {
     fn default() -> Budget {
         Budget {

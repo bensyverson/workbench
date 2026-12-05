@@ -222,22 +222,21 @@ fn char_of(v: &Val) -> Option<char> {
 }
 
 /// `<r>.with(<field>: <v>, ...)` on a record or vector.
-fn with_fields(recv: Val, fields: Vec<(usize, Val)>) -> Val {
-    match recv {
-        Val::Record(mut r) => {
-            let rec = Rc::make_mut(&mut r);
+fn with_fields(mut recv: Val, fields: Vec<(usize, Val)>) -> Val {
+    match &mut recv {
+        Val::Record(r) => {
+            let rec = Rc::make_mut(r);
             for (i, v) in fields {
                 rec.fields[i] = v;
             }
-            Val::Record(r)
         }
-        Val::Vec(n, mut a) => {
-            let arr = Rc::make_mut(&mut a);
+        Val::Vec(_, a) => {
+            let arr = Rc::make_mut(a);
             for (i, v) in fields {
                 arr[i] = v.as_f64();
             }
-            Val::Vec(n, a)
         }
-        other => other,
+        _ => {}
     }
+    recv
 }

@@ -162,6 +162,11 @@ fn internal_output(c: &Checked, host: &dyn Host, entry: &str, file: FileId, span
     )
 }
 
+/// A result JSON cannot hold (nested deeper than its reader accepts): a limit, like a budget.
+fn no_json(why: &str) -> Output {
+    Output::fail(Exit::Conflict, format!("the result has no JSON form: {why}.\n"))
+}
+
 pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
     let p = match parse_args(args, "run") {
         Ok(p) => p,
@@ -203,6 +208,7 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
         Err(RunError::Internal(i)) => return internal_output(&c, host, &text, i.file, i.span),
         Err(e) => return Output::fail(Exit::Env, format!("cannot start `{file}`: {e:?}\n")),
     };
+    program.set_stack_bytes(host.stack_bytes());
     let Some(sig) = program.signature(func) else {
         let names = program.functions().join(", ");
         return Output::usage(format!("`{file}` has no function `{func}`. Its functions: {names}.\n"));
@@ -237,13 +243,20 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
         }
     }
     match program.call(func, vals) {
-        Ok(Outcome::Value(v)) => Output::ok(canonical(&val_to_json(&c, sig.ret, &v)) + "\n"),
+        Ok(Outcome::Value(v)) => match val_to_json(&c, sig.ret, &v) {
+            Ok(j) => Output::ok(canonical(&j) + "\n"),
+            Err(e) => no_json(&e),
+        },
         Ok(Outcome::Failed(v)) => {
             let ty = sig
                 .fails
                 .payload(bench_check::ty::STRING)
                 .unwrap_or(bench_check::ty::STRING);
-            let body = Value::object([("failed", val_to_json(&c, ty, &v))]);
+            let j = match val_to_json(&c, ty, &v) {
+                Ok(j) => j,
+                Err(e) => return no_json(&e),
+            };
+            let body = Value::object([("failed", j)]);
             Output {
                 stdout: canonical(&body) + "\n",
                 stderr: String::new(),

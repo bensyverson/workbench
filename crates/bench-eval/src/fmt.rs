@@ -225,24 +225,4 @@ pub fn group_commas(s: &str) -> String {
     format!("{sign}{out}{tail}")
 }
 
-/// What follows the `:` in `{<x>:<format>}`: `.<n>`, `,` or `,.<n>`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub struct Format {
-    pub commas: bool,
-    pub decimals: Option<usize>,
-}
-
-impl Format {
-    pub fn parse(spec: &str) -> Format {
-        let mut f = Format::default();
-        let mut rest = spec;
-        if let Some(r) = rest.strip_prefix(',') {
-            f.commas = true;
-            rest = r;
-        }
-        if let Some(r) = rest.strip_prefix('.') {
-            f.decimals = r.parse().ok();
-        }
-        f
-    }
-}
+pub use bench_check::Format;

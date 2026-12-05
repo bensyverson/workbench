@@ -18,7 +18,7 @@ fn through(src: &str, args: &str) -> Result<String, String> {
         vals.push(json_to_val(&c, *ty, item)?);
     }
     match p.call("main", vals).map_err(|e| format!("{e:?}"))? {
-        Outcome::Value(v) => Ok(canonical(&val_to_json(&c, ret, &v))),
+        Outcome::Value(v) => val_to_json(&c, ret, &v).map(|j| canonical(&j)),
         Outcome::Failed(_) => Err("failed".into()),
     }
 }

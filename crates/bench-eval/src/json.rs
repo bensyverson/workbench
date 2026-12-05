@@ -19,96 +19,131 @@ use bench_check::{Checked, DeclInfo, DeclRef, FieldSig, FloatTy, IntTy, TyId, Ty
 use std::rc::Rc;
 use wb_base::{OrderedMap, Value};
 
-/// A value as JSON, read by its static type `ty`.
-pub fn val_to_json(ck: &Checked, ty: TyId, v: &Val) -> Value {
+/// A value as JSON, read by its static type `ty`, or why it has no JSON form: JSON holds arrays
+/// and objects nested `wb_base::json::MAX_DEPTH` deep and no further (its reader refuses more),
+/// so a deeper value is an error. That also bounds this function's own recursion.
+pub fn val_to_json(ck: &Checked, ty: TyId, v: &Val) -> Result<Value, String> {
+    to_json(ck, ty, v, 0)
+}
+
+/// `depth` counts the arrays and objects around `v`.
+fn to_json(ck: &Checked, ty: TyId, v: &Val, depth: usize) -> Result<Value, String> {
     let kind = ck.types.kind(ty);
     let kind = match kind {
         TyKind::Optional(inner) => {
             if matches!(v, Val::None) {
-                return Value::Null;
+                return Ok(Value::Null);
             }
             ck.types.kind(*inner)
         }
         k => k,
     };
-    let inner_ty = ck.types.optional_inner(ty).unwrap_or(ty);
-    let each = |ty: TyId| -> Vec<Value> { v.as_list().iter().map(|x| val_to_json(ck, ty, x)).collect() };
+    let nested = matches!(
+        v,
+        Val::List(_) | Val::Tuple(_) | Val::Set(_) | Val::Map(_) | Val::Vec(..) | Val::Record(_) | Val::Case(_)
+    );
+    if nested && depth >= wb_base::json::MAX_DEPTH {
+        return Err(too_deep());
+    }
+    let d = depth + 1;
+    let each = |ty: TyId| -> Result<Vec<Value>, String> { v.as_list().iter().map(|x| to_json(ck, ty, x, d)).collect() };
     match (kind, v) {
-        (_, Val::None | Val::Unit) => Value::Null,
+        (_, Val::None | Val::Unit) => Ok(Value::Null),
         (TyKind::Float(FloatTy::F32), Val::F64(x)) => {
             let text = crate::fmt::js_f32(*x);
-            Value::Number(text.parse::<f64>().unwrap_or(match text.as_str() {
+            Ok(Value::Number(text.parse::<f64>().unwrap_or(match text.as_str() {
                 "inf" => f64::INFINITY,
                 "-inf" => f64::NEG_INFINITY,
                 _ => *x,
-            }))
+            })))
         }
-        (_, Val::Int(i)) => Value::Number(*i as f64),
-        (_, Val::F64(x)) => Value::Number(*x),
-        (_, Val::Bool(b)) => Value::Bool(*b),
-        (_, Val::Char(c)) => Value::String(c.to_string()),
-        (_, Val::Str(s)) => Value::String(s.to_string()),
-        (TyKind::List { elem, .. }, Val::List(_)) => Value::Array(each(*elem)),
-        (TyKind::Bytes, Val::List(_)) => Value::Array(each(ck_u8())),
-        (TyKind::Tuple(items), Val::Tuple(xs)) => {
-            Value::Array(xs.iter().zip(items).map(|(x, t)| val_to_json(ck, *t, x)).collect())
-        }
-        (TyKind::Set(elem), Val::Set(s)) => Value::Array(s.keys().map(|k| val_to_json(ck, *elem, &k.0)).collect()),
+        (_, Val::Int(i)) => Ok(Value::Number(*i as f64)),
+        (_, Val::F64(x)) => Ok(Value::Number(*x)),
+        (_, Val::Bool(b)) => Ok(Value::Bool(*b)),
+        (_, Val::Char(c)) => Ok(Value::String(c.to_string())),
+        (_, Val::Str(s)) => Ok(Value::String(s.to_string())),
+        (TyKind::List { elem, .. }, Val::List(_)) => each(*elem).map(Value::Array),
+        (TyKind::Bytes, Val::List(_)) => each(ck_u8()).map(Value::Array),
+        (TyKind::Tuple(items), Val::Tuple(xs)) => xs
+            .iter()
+            .zip(items)
+            .map(|(x, t)| to_json(ck, *t, x, d))
+            .collect::<Result<Vec<_>, _>>()
+            .map(Value::Array),
+        (TyKind::Set(elem), Val::Set(s)) => s
+            .keys()
+            .map(|k| to_json(ck, *elem, &k.0, d))
+            .collect::<Result<Vec<_>, _>>()
+            .map(Value::Array),
         (TyKind::Map(k, vt), Val::Map(m)) => {
             if matches!(ck.types.kind(*k), TyKind::String) {
-                Value::Object(
-                    m.iter()
-                        .map(|(key, val)| (key.0.as_str().to_string(), val_to_json(ck, *vt, val)))
-                        .collect(),
-                )
+                let mut o = OrderedMap::new();
+                for (key, val) in m.iter() {
+                    o.insert(key.0.as_str().to_string(), to_json(ck, *vt, val, d)?);
+                }
+                Ok(Value::Object(o))
             } else {
-                Value::Array(
-                    m.iter()
-                        .map(|(key, val)| Value::Array(vec![val_to_json(ck, *k, &key.0), val_to_json(ck, *vt, val)]))
-                        .collect(),
-                )
+                let mut out = Vec::new();
+                for (key, val) in m.iter() {
+                    if d >= wb_base::json::MAX_DEPTH {
+                        return Err(too_deep());
+                    }
+                    out.push(Value::Array(vec![
+                        to_json(ck, *k, &key.0, d + 1)?,
+                        to_json(ck, *vt, val, d + 1)?,
+                    ]));
+                }
+                Ok(Value::Array(out))
             }
         }
-        (_, Val::Vec(n, a)) => Value::Array(a[..*n as usize].iter().map(|x| Value::Number(*x)).collect()),
+        (_, Val::Vec(n, a)) => Ok(Value::Array(
+            a[..*n as usize].iter().map(|x| Value::Number(*x)).collect(),
+        )),
         (_, Val::Record(r)) => match ck.decl(r.decl) {
-            Some(DeclInfo::Record { fields }) => Value::Object(object(ck, fields, r)),
-            _ => Value::Null,
+            Some(DeclInfo::Record { fields }) => Ok(Value::Object(object(ck, fields, r, d)?)),
+            _ => Ok(Value::Null),
         },
         (_, Val::Case(r)) => match ck.decl(r.decl) {
             Some(DeclInfo::Union { cases }) => match cases.get(r.index as usize) {
                 Some(c) => {
                     let mut o = OrderedMap::new();
                     o.insert("case".to_string(), Value::String(c.name.clone()));
-                    for (k, val) in object(ck, &c.fields, r).iter() {
+                    for (k, val) in object(ck, &c.fields, r, d)?.iter() {
                         o.insert(k.clone(), val.clone());
                     }
-                    Value::Object(o)
+                    Ok(Value::Object(o))
                 }
-                None => Value::Null,
+                None => Ok(Value::Null),
             },
-            _ => Value::Null,
+            _ => Ok(Value::Null),
         },
         (_, Val::Enum(d, i)) => match ck.decl(*d) {
-            Some(DeclInfo::Enum { members }) => Value::String(members.get(*i as usize).cloned().unwrap_or_default()),
-            _ => Value::Null,
+            Some(DeclInfo::Enum { members }) => {
+                Ok(Value::String(members.get(*i as usize).cloned().unwrap_or_default()))
+            }
+            _ => Ok(Value::Null),
         },
-        _ => {
-            let _ = inner_ty;
-            Value::Null
-        }
+        _ => Ok(Value::Null),
     }
+}
+
+fn too_deep() -> String {
+    format!(
+        "the value is nested deeper than JSON holds ({} levels)",
+        wb_base::json::MAX_DEPTH
+    )
 }
 
 fn ck_u8() -> TyId {
     bench_check::ty::U8
 }
 
-fn object(ck: &Checked, fields: &[FieldSig], r: &Rec) -> OrderedMap<String, Value> {
+fn object(ck: &Checked, fields: &[FieldSig], r: &Rec, depth: usize) -> Result<OrderedMap<String, Value>, String> {
     let mut o = OrderedMap::new();
     for (f, v) in fields.iter().zip(&r.fields) {
-        o.insert(f.name.clone(), val_to_json(ck, f.ty, v));
+        o.insert(f.name.clone(), to_json(ck, f.ty, v, depth)?);
     }
-    o
+    Ok(o)
 }
 
 /// A value of type `ty` from JSON, or what is wrong with it.

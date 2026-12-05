@@ -81,6 +81,12 @@ impl<K: Hash + Eq + Clone, V> OrderedMap<K, V> {
     pub fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
         self.entries.iter().map(|(k, v)| (k, v))
     }
+    /// Empties the map and gives its entries in order: how a caller takes the values apart
+    /// without dropping them here.
+    pub fn take_entries(&mut self) -> Vec<(K, V)> {
+        self.index.clear();
+        std::mem::take(&mut self.entries)
+    }
     pub fn keys(&self) -> impl Iterator<Item = &K> {
         self.entries.iter().map(|(k, _)| k)
     }
@@ -127,6 +133,17 @@ mod tests {
         let dup: OrderedMap<String, i32> = [("a".to_string(), 1), ("a".to_string(), 3)].into_iter().collect();
         assert_eq!(dup.len(), 1);
         assert_eq!(dup.get("a"), Some(&3));
+    }
+
+    #[test]
+    fn take_entries_empties_the_map_and_gives_the_entries_in_order() {
+        let mut m: OrderedMap<String, i32> = [("b".to_string(), 1), ("a".to_string(), 2)].into_iter().collect();
+        let taken = m.take_entries();
+        assert_eq!(taken, [("b".to_string(), 1), ("a".to_string(), 2)]);
+        assert!(m.is_empty());
+        assert_eq!(m.get("b"), None);
+        m.insert("c".to_string(), 3);
+        assert_eq!(m.len(), 1);
     }
 
     #[test]

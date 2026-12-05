@@ -104,7 +104,7 @@ Letter `A` (the parser's are `E`; `J` is reserved). `codes::CODES` holds each wi
 | A016 | an optional of an optional |
 | A017 | `<s>.length` |
 | A018 | a property called with parentheses (edit) |
-| A019 | `{...}` of a type it cannot print, or a format for a non-number |
+| A019 | `{...}` of a type it cannot print, a format for a non-number, or `.<n>` past 100 places |
 | A020 | `<m>[<k>] += <v>`, or a changing call (`m["a"].push(2)`) on a map read: both need `default:` |
 | A021 | a condition that is not `bool` |
 | A022 | a `match` that leaves a case uncovered |

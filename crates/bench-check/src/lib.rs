@@ -10,6 +10,7 @@ mod cx;
 mod decls;
 mod expr;
 mod flow;
+mod format;
 mod infer;
 mod member;
 mod ops;
@@ -25,6 +26,7 @@ mod typeres;
 pub mod visit;
 
 pub use checked::*;
+pub use format::{Format, MAX_DECIMALS};
 pub use source::{MemorySources, SourceProvider};
 pub use ty::{Fails, FloatTy, IntTy, TyId, TyKind, Types};
 
