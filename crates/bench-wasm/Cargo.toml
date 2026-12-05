@@ -1,0 +1,17 @@
+[package]
+name = "bench-wasm"
+description = "Encodes a verified bench-lir Program as wasm module bytes, by hand: no crates, no engine."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+bench-lir = { path = "../bench-lir" }
+bench-rt = { path = "../bench-rt" }
+
+[dev-dependencies]
+bench-check = { path = "../bench-check" }
+bench-ir = { path = "../bench-ir" }
+
+[lints]
+workspace = true

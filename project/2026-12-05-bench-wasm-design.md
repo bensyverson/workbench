@@ -281,7 +281,7 @@ tasks:
     desc: |
       Why: the page runs compiled code as wasm the core generates at run time (design doc, sections 1 and 5). The encoder should be close to one-to-one with the LIR, because the lowering already decided everything.
 
-      What: a new crate `bench-wasm` turning a `lir::Program` into module bytes: types, imports (the core's `memory`, an immutable i32 global holding the run block's address, `rt_chunk` and the other runtime imports, bench-math's functions under fixed names), functions, exports (one per entry, signature `(args address, result address) -> status`), no memory, no data segments, no start function, no own table. MVP wasm plus multi-value and bulk memory (copy, fill); expanding the named run-time operations inline or as calls into the prelude.
+      What: a new crate `bench-wasm` turning a `lir::Program` into module bytes: types, imports (the core's `memory`, an immutable i32 global holding the run block's address, `rt_chunk` and the other runtime imports, bench-math's functions under fixed names), functions, exports (one per entry, signature `(args address, result address) -> status`), no memory, no data segments, no start function, no own table. MVP wasm plus multi-value and bulk memory (copy, fill) (> **Corrected 2026-12-05, session 53:** and non-trapping float-to-int, `trunc_sat`, ruled in by the main thread; the lowering still range-checks every conversion first); expanding the named run-time operations inline or as calls into the prelude.
 
       Already decided: the module imports the core's memory and writes only region memory; traps are status returns (no `unreachable` on any path a program can reach); one uniform entry signature.
 

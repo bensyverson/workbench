@@ -64,6 +64,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bench-wasm"
+version = "0.1.0"
+dependencies = [
+ "bench-check",
+ "bench-ir",
+ "bench-lir",
+ "bench-rt",
+]
+
+[[package]]
 name = "wb-abi"
 version = "0.1.0"
 
