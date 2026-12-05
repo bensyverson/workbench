@@ -96,6 +96,33 @@ impl Seconds {
     pub fn times(self, k: i64) -> Option<Seconds> {
         Seconds::reduced(i128::from(self.n) * i128::from(k), i128::from(self.d))
     }
+
+    /// `self - o`, or `None` when `o` is the later.
+    pub fn minus(self, o: Seconds) -> Option<Seconds> {
+        let (a, b, c, d) = (i128::from(self.n), i128::from(self.d), i128::from(o.n), i128::from(o.d));
+        Seconds::reduced(a * d - c * b, b * d)
+    }
+
+    /// How many whole `period`s fit in `self` (`period` above zero).
+    pub fn floor_div(self, period: Seconds) -> i64 {
+        let num = i128::from(self.n) * i128::from(period.d);
+        let den = i128::from(self.d) * i128::from(period.n);
+        i64::try_from(num / den).unwrap_or(i64::MAX)
+    }
+
+    /// The smallest `k` with `period * k >= self`: the index of a grid's first instant at or
+    /// after `self`. `period` is above zero.
+    pub(crate) fn grid_index(self, period: Seconds) -> i64 {
+        let num = i128::from(self.n) * i128::from(period.d);
+        let den = i128::from(self.d) * i128::from(period.n);
+        i64::try_from((num + den - 1) / den).unwrap_or(i64::MAX)
+    }
+}
+
+impl Default for Seconds {
+    fn default() -> Seconds {
+        Seconds::ZERO
+    }
 }
 
 impl Ord for Seconds {

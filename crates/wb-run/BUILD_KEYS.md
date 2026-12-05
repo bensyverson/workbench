@@ -36,6 +36,8 @@ The key is computed after `check` and before `Program::build`, so a cache keyed 
 
 ## For the rebuilds leaf (`CDuNRA`)
 
+> Built (README.md, "Rebuilds"): the notes below were its brief. A param input that changes a build-time constant rebuilds the Program from the same `Checked` with a `Cause::Param` event and no key change, which this file's "A param's live value is no input" decision did not foresee.
+
 - Check through a `RecordingSources` every time, build a `Build` from `rec.reads()`, and compare `build.key` with the running revision's before `Program::build`: an equal key is a no-op rebuild (keep the Program, keep the revision; the event says so).
 - `Revision` is per Program name in one run: keep the running `(Revision, Build)` pair; a failed rebuild passes `ok = false` and keeps both.
 - The `Boundary` and `input` (a position in the run log) are the host's; the event only carries them.

@@ -11,20 +11,29 @@ const fn error(code: &'static str, title: &'static str) -> Code {
     }
 }
 
+pub const N001: &str = "N001";
 pub const N004: &str = "N004";
 pub const N005: &str = "N005";
 pub const N006: &str = "N006";
 pub const N008: &str = "N008";
 pub const N009: &str = "N009";
+pub const N010: &str = "N010";
 pub const N011: &str = "N011";
 pub const N012: &str = "N012";
 pub const N015: &str = "N015";
+pub const N016: &str = "N016";
+pub const N017: &str = "N017";
 pub const N021: &str = "N021";
 pub const N022: &str = "N022";
 pub const N023: &str = "N023";
 
 /// Every code this crate gives; the README's Codes table is this list.
 pub const CODES: &[Code] = &[
+    Code {
+        code: N001,
+        severity: Severity::Warning,
+        title: "A note, not a refusal: records a rebuild could not carry over to the rebuilt Program were dropped",
+    },
     error(
         N004,
         "A hook stopped with what is not a trap: the interpreter met a tree it does not run (a kit bug)",
@@ -43,6 +52,10 @@ pub const CODES: &[Code] = &[
     ),
     error(N009, "No Program of that name in the checked files"),
     error(
+        N010,
+        "A rebuild input in a run with no source to rebuild from: it was started from a checked program, not from text",
+    ),
+    error(
         N011,
         "An input naming no input of the Program's `step`, or of another kind (an event to a value input, a value to an event input, any input to an output, `t` or `rng`), or no param",
     ),
@@ -50,6 +63,14 @@ pub const CODES: &[Code] = &[
     error(
         N015,
         "A hook trapped (a budget ran out, an index, an overflow, a capacity): the run stops there",
+    ),
+    error(
+        N016,
+        "A Program whose clock is a tick or a frame in a run with no clock (`Pacing::None`): T is no time there, so only a `.demand` Program plays",
+    ),
+    error(
+        N017,
+        "A param input whose value the build refuses: the constants that read it do not build with it, so the param stays as it was",
     ),
     error(
         N021,

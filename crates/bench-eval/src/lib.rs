@@ -243,17 +243,33 @@ impl<'a> Program<'a> {
     /// Refuses a program that has findings; a constant that traps stops the program here. The
     /// constants run on a stack of their own, sized from `budget`.
     pub fn new(checked: &'a Checked, budget: Budget) -> Result<Program<'a>, RunError> {
-        Program::start(checked, budget, None)
+        Program::start(checked, budget, None, &[])
+    }
+
+    /// Like `new`, with each param in `params` (a `let` holding a `ParamF64` or `ParamInt`) taking
+    /// the number given (`Val::F64` or `Val::Int`) in place of its source's, as the constants
+    /// computed from it are built, so they read it. Anything else in `params` is ignored.
+    pub fn new_with_params(
+        checked: &'a Checked,
+        budget: Budget,
+        params: &[(DeclRef, Val)],
+    ) -> Result<Program<'a>, RunError> {
+        Program::start(checked, budget, None, params)
     }
 
     /// Like `new`, for a host that declares its stack: a wasm host whose link-time stack is not
     /// `WASM_STACK_BYTES`, or a test that wants a small one. A native build runs on a thread of
     /// `stack_bytes`; a program nested too deep for it traps `depth` before it overflows.
     pub fn with_stack(checked: &'a Checked, budget: Budget, stack_bytes: usize) -> Result<Program<'a>, RunError> {
-        Program::start(checked, budget, Some(stack_bytes))
+        Program::start(checked, budget, Some(stack_bytes), &[])
     }
 
-    fn start(checked: &'a Checked, budget: Budget, declared: Option<usize>) -> Result<Program<'a>, RunError> {
+    fn start(
+        checked: &'a Checked,
+        budget: Budget,
+        declared: Option<usize>,
+        params: &[(DeclRef, Val)],
+    ) -> Result<Program<'a>, RunError> {
         if !checked.ok() {
             return Err(RunError::NotChecked);
         }
@@ -277,7 +293,18 @@ impl<'a> Program<'a> {
                 };
                 let mut fr = Frame::new(checked, d.file, p.m.nlocals(*d));
                 p.m.building = Some(std::rc::Rc::new(p.m.decl(*d).head().name.clone()));
-                let v = p.m.eval(&mut fr, *value).map_err(run_error)?;
+                let mut v = p.m.eval(&mut fr, *value).map_err(run_error)?;
+                if let (Some((_, n)), Val::Record(old)) = (params.iter().find(|(o, _)| o == d), &v)
+                    && matches!(n, Val::F64(_) | Val::Int(_))
+                    && old.decl.file == checked.core_file
+                    && matches!(p.m.decl(old.decl).head().name.as_str(), "ParamF64" | "ParamInt")
+                {
+                    v = Val::Record(std::rc::Rc::new(Rec {
+                        decl: old.decl,
+                        index: 0,
+                        fields: vec![n.clone()],
+                    }));
+                }
                 p.m.consts.insert(*d, v);
             }
             p.m.building = None;

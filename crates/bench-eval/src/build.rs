@@ -85,7 +85,16 @@ impl<'a> Program<'a> {
     /// Builds: `Program::new` (every top-level `let`, in dependency order), then `check` and
     /// `describe` on each Program. Problems at `.warning` come back with the built program.
     pub fn build(checked: &'a bench_check::Checked, budget: Budget) -> Result<Built<'a>, BuildError> {
-        let mut program = Program::new(checked, budget).map_err(BuildError::Run)?;
+        Program::build_with_params(checked, budget, &[])
+    }
+
+    /// `build` with params taking the numbers given (`Program::new_with_params`).
+    pub fn build_with_params(
+        checked: &'a bench_check::Checked,
+        budget: Budget,
+        params: &[(DeclRef, Val)],
+    ) -> Result<Built<'a>, BuildError> {
+        let mut program = Program::new_with_params(checked, budget, params).map_err(BuildError::Run)?;
         let mut problems = Vec::new();
         for (name, d) in program.programs.clone() {
             problems.extend(program.check_one(&name, d).map_err(BuildError::Run)?);

@@ -106,7 +106,7 @@ fn probe_replay_of_a_forged_far_future_t_ends() {
     let o = wb(&["bench", "play", &f, "--program", "b", "--until", "2", "--record", &rec]);
     assert_eq!(code(&o), 0);
     let text = std::fs::read_to_string(&rec).unwrap();
-    let forged = text.replace("\"T\":\"2/1\",\"format\"", "\"T\":\"9000000000000/1\",\"format\"");
+    let forged = text.replacen("{\"T\":\"2/1\",", "{\"T\":\"9000000000000/1\",", 1);
     assert_ne!(forged, text);
     let rec2 = put(&d.join("rec2.json"), &forged);
     let o = wb(&["bench", "play", &f, "--replay", &rec2]);

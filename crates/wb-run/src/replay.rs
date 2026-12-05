@@ -3,6 +3,7 @@
 use crate::codes::N005;
 use crate::log::RunRecord;
 use crate::run::{Run, RunError, RunOptions};
+use crate::store::Source;
 use bench_check::Checked;
 use bench_eval::Budget;
 
@@ -15,15 +16,28 @@ pub struct Replay<'a> {
 /// Runs `record.log` again from the start on `ck` and compares `init`'s hash, every step's instant
 /// and hash, and where the run stopped. An input the new run refuses is an error, not a divergence.
 pub fn replay<'a>(ck: &'a Checked, record: &RunRecord, budget: Budget) -> Result<Replay<'a>, RunError> {
-    let mut run = Run::start(
-        ck,
-        &record.log.program,
-        RunOptions {
-            seed: record.log.seed,
-            budget,
-            ..RunOptions::default()
-        },
-    )?;
+    let run = Run::start(ck, &record.log.program, options(record, budget))?;
+    finish(run, record)
+}
+
+/// `replay` for a run that rebuilds from text: starts from `source`'s entry text, and its log's
+/// rebuild inputs rebuild as they did.
+pub fn replay_source<'a>(source: &Source<'a>, record: &RunRecord, budget: Budget) -> Result<Replay<'a>, RunError> {
+    let run = Run::start_source(source, &record.log.program, options(record, budget))?;
+    finish(run, record)
+}
+
+fn options(record: &RunRecord, budget: Budget) -> RunOptions {
+    RunOptions {
+        seed: record.log.seed,
+        budget,
+        pacing: record.pacing,
+        catch_up: record.catch_up,
+        ..RunOptions::default()
+    }
+}
+
+fn finish<'a>(mut run: Run<'a>, record: &RunRecord) -> Result<Replay<'a>, RunError> {
     for input in &record.log.inputs {
         run.input(input.clone())?;
     }

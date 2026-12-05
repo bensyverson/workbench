@@ -6,12 +6,14 @@ mod build_event;
 mod build_key;
 mod build_why;
 pub mod codes;
+mod driver;
 mod log;
 mod ports;
 mod replay;
 mod run;
 pub mod seam;
 mod seconds;
+mod store;
 
 pub use build_event::{Boundary, BuildEvent, Cause, Change, Diff, EventNote, KeyPair, RevisionPair, causes};
 pub use build_key::{
@@ -19,8 +21,10 @@ pub use build_key::{
 };
 pub use build_why::{format_build, time_text, why};
 pub use codes::CODES;
+pub use driver::Driver;
 pub use log::{Input, InputKind, LOG_FORMAT, RECORD_FORMAT, RunLog, RunRecord, StepHash, hex};
 pub use ports::{ParamInfo, Port, PortKind, ValueDefault};
-pub use replay::{Replay, replay};
-pub use run::{Clock, Emitted, Later, Run, RunError, RunOptions};
+pub use replay::{Replay, replay, replay_source};
+pub use run::{Clock, Emitted, Later, Note, Pacing, Run, RunError, RunOptions};
 pub use seconds::Seconds;
+pub use store::{Source, Store};

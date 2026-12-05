@@ -33,6 +33,7 @@ fn cause_text(c: &Cause) -> String {
             let k = |k: &Option<String>| k.as_deref().map_or("none".to_string(), short);
             format!("package {name}: key {} to {}", k(from), k(to))
         }
+        Cause::Param { name } => format!("the param {name} was set to a value build-time code reads"),
         Cause::Read { label, change } => {
             let how = match change {
                 Change::Added => "was read for the first time",

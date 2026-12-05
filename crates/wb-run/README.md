@@ -1,6 +1,6 @@
 # wb-run: a Bench Program's run
 
-Plays one Bench Program: builds it, reads the clock its language declares, runs `init`, then `step` at each instant with its event and value ports, `Time` and `Rng`, and keeps a log of every outside input and a sha256 of the state after every step, so a replay of the log shows the same run. It is the first pass of [kit/run](../../kit/run/README.md) in Rust (leaf `DlGHRP`, [the migration plan](../../project/2026-12-04-rust-core-migration-plan.md)): one Program, no composition; its timeline (checkpoints, rewind, the later history) is leaf `Gd9hhF`'s. The run-time rules are [MODULES.md](../../kit/bench/MODULES.md)'s (Ports, Build time and run time, `[decide.default-clock]`, `[decide.rng]`, `[decide.time]`, `[decide.event-overflow]`); kit/run's README is the behavioral reference where it carries over (below). Programs run through [bench-eval](../bench-eval/README.md); states hash through [bench-rt](../bench-rt/README.md)'s canonical binary form. No I/O, no crate beyond the workspace's, builds for `wasm32-unknown-unknown`.
+Plays one Bench Program: builds it, reads the clock its language declares, runs `init`, then `step` at each instant with its event and value ports, `Time` and `Rng`, and keeps a log of every outside input and a sha256 of the state after every step, so a replay of the log shows the same run. It is the first pass of [kit/run](../../kit/run/README.md) in Rust (leaf `DlGHRP`, [the migration plan](../../project/2026-12-04-rust-core-migration-plan.md)): one Program, no composition; its timeline (checkpoints, rewind, the later history) is leaf `Gd9hhF`'s, its rebuilds `CDuNRA`'s and its driver `e8cGfo`'s. The run-time rules are [MODULES.md](../../kit/bench/MODULES.md)'s (Ports, Build time and run time, `[decide.default-clock]`, `[decide.rng]`, `[decide.time]`, `[decide.event-overflow]`); kit/run's README is the behavioral reference where it carries over (below). Programs run through [bench-eval](../bench-eval/README.md); states hash through [bench-rt](../bench-rt/README.md)'s canonical binary form. No I/O, no crate beyond the workspace's, builds for `wasm32-unknown-unknown`.
 
 ```rust,ignore
 use wb_run::{Input, Run, RunOptions, Seconds, replay};
@@ -26,6 +26,11 @@ assert!(replay(&checked, &record, Default::default())?.diverged.is_none());
 | `run.later()`, `run.drop_later()` | the T the later history lasts to while it is ahead of `run.t()`, else `None`; `drop_later` discards it. `run_until` and `step` put each held input back in the log as they pass its stamp, so running forward makes the instants and hashes the run made before; at that T it is used up |
 | `run.text()`, `run.outputs()`, `run.output_json(name)`, `run.state()`, `run.state_json()` | the `text` hook on the state now; the value outputs (the state's `out` fields, derived ones included, `[port.out-path]`); the state |
 | `run.emitted()` | every record an event output (`inout [<Rec> max <n>]`) pushed, with the instant that pushed it |
+| `Run::start_source(&Source, program, options)`, `Store`, `Source`, `replay_source` | a run that can rebuild from text. `Source { store, provider, entry_path, entry_text, packages }` names the entry text and where the other files come from; the `Store` (the host owns it beside the run) keeps every `Checked` the run makes, since a `Program` borrows its `Checked` and a rewind brings an older one back. `replay_source` is `replay` for a log with rebuilds |
+| `Input::rebuild(t, text)`, `run.refusal(&input)`, `run.takes(&input)`, `run.rebuild_now(text)` | a rebuild input carries the whole new entry text as its value and is logged like any input. It lands at its stamp, between instants. `refusal`: what `input` would be refused for, no effect (a rebuild that would fail is not refused; it is logged and fails). `takes`: false for a refusal and for a rebuild that would fail (tried now, init and all; the build is kept for the rebuild after it). `rebuild_now`: an edit at once, all or none, stamped at the run's T (a millisecond past the last instant when one ran there), the later history dropped; on failure the run and log are as before |
+| `run.revision()`, `run.edited()`, `run.build_key()`, `run.build_events()`, `run.notes()` | the build's revision (from 1; a changed key or a build-time param bumps it); the text the last changing rebuild put in force; the key; one `BuildEvent` per rebuild that landed (failed and same-key ones included; `Cause::Param` for a param's); `Note { code, t, message, param }` for what the run noted and went on from (N001, N008, N017, a failed rebuild's code). A rewind takes back what came after it |
+| `Pacing` (`RunOptions { pacing, catch_up }`), `Input::frame(t, capped)`, `run.last_frame()`, `run.framed()`, `run.jumps()` | how time passes: `Nominal` (headless, the default: a `.frame` Program steps at every multiple of 1/60 s), `Display` (it steps at the frames logged as inputs, one at T = 0 first; `run_until` logs the nominal grid's frames to its target), `None` (no clock: a `.demand` Program only, no checkpoint after the start's). `catch_up` is the cap on how far a logged frame may move T past the frame before it (default 1/15 s). A frame input is `null`, or `{"wall": <seconds>}` for one the cap held back; a headless run refuses it (N011). The record carries `pacing` and `catchUp` (`replay` reads them) |
+| `Driver::new()`, `driver.frame(&mut run, wall)`, `driver.step(&mut run)`, `pause`, `resume(&run)`, `paused` | the real-time driver as a library: the host passes each display frame's wall seconds and the driver does the arithmetic, so it holds no clock, no run and nothing that does not build for wasm. `frame` logs a frame at T + `wall` (to the millisecond, at most the cap past the last frame, a capped one with its wall time) and runs to it; returns its T, or `None` when paused, merged into the next frame (nearer than 1/240 s), or no clock. `step` runs the next instant, paused or not (a frame Program: at most a nominal frame past the last frame, logging it). A move of the run's place by anything but the driver (`run.jumps()` changed) resets the display to the run's T |
 | `run.params()`, `run.param_value(name)` | the top-level params (`ParamInfo { name, decl, int, range }`, range from literal `in:` bounds) and their values now |
 | `run.ports()`, `run.clock()`, `run.dropped(port)`, `run.t()` | the `step` ports (`PortKind`: `EventIn { max, cases, case_max }`, `EventLast`, `EventOut`, `Value { default: Option<ValueDefault> }` (the default's expression), `Time`, `Rng`), the clock, what a `last <n>` input dropped, where the run stands |
 | `run.log()`, `run.hashes()`, `run.init_hash()`, `run.record()` | the input log (`RunLog { program, seed, inputs }`); one `StepHash { t, hash, inputs }` per instant that stepped, `inputs` the log indexes applied at it; `RunRecord` (log, init hash, hashes, T, where it stopped), with `to_json`/`to_text`/`from_json` (`"format": "wb-run-record"`) |
@@ -59,6 +64,33 @@ Each is reported to the integrator; a ruling can overturn one.
 - **A rewind past a stop stops again and returns the trap** *(leaf `Gd9hhF`)*, as `run_until` does; kit/run's rewind has no error to return (a stop is `run.stopped`). The run is rewound either way.
 - **The log and the record are JSON** with values in bench-rt's JSON form, stamps as `"n/d"` text and hashes as hex: readable without the program. The record's binary form is not built.
 
+## Rebuilds (leaf `CDuNRA`)
+
+Each is reported to the integrator; a ruling can overturn one.
+
+- **A rebuild is an instant of its own that does not step off the clock's grid.** It lands at its stamp, applying the inputs stamped before it (and logged before it at its stamp) to the old build and the rest to the new one; the Program steps there only if the new clock has an instant at that time (so a 0.25 s tick run rebuilt at 1.1 s to a 0.5 s one steps at 1.5 s). On a demand clock it makes no step (no wake): init gave the state. Passed over: applying at the next instant of the old clock (kit/run's own words: "the first on its clock at or after the stamp" means the new clock's), and a step at every rebuild on a demand clock (kit/run's "steps after a rebuild"; it would re-introduce the step at 0 Ben ruled out).
+- **Inputs are converted when they apply, not when they are logged.** The log holds JSON (`Logged` is the `Input`); validation at logging is against the build in force, and an input that no longer reads when it applies (a rebuild between changed the ports) is noted and dropped. This is what keeps a rewind across a rebuild consistent: a pending input is read by whichever build is in force when its stamp passes.
+- **The build in force is an `Epoch`; the others a rewind may need are parked.** Each checkpoint names its epoch; a restore brings it back and drops the parked ones no checkpoint stands in. A rewind to before a rebuild's stamp undoes it and the rebuild input is pending again (a keeping rewind holds it in the later history); running forward builds again (one check and build; the candidate `takes` or `rebuild_now` tried last is reused when the text and params match). Passed over: keeping every epoch for reuse by key (more memory for a saved build).
+- **`Store` and `Source`, no `unsafe`.** A `Program<'a>` borrows its `Checked`, so a run that rebuilds needs somewhere that outlives it to keep each `Checked`: the host's append-only `Store` (a `OnceCell` chain; never moves or frees a node). It grows by one `Checked` per distinct text tried. Passed over: a self-referential run (needs `unsafe`, denied workspace-wide), or `Rc<Checked>` inside bench-eval's `Program` (a change to a crate this leaf does not own).
+- **A param input rebuilds when a constant reads it.** Build-time `let`s computed from a param (`let base: int = boost.value * 3`) keep their build value under `set_param`. kit/run's ruling is that such a param rebuilds the part (N010 with no `build`, N017 when the build refuses), so here: the constants are built again with the params the run has set (bench-eval's new `Program::new_with_params`) and compared by their text with those in force, params aside; no difference sets the param live as before (the common case: a slider read only by a hook); a difference builds the Program again from the same `Checked` with the values, runs `init` again (the state restarts, as kit/run's restarted part) and bumps the revision. Every param input pays one constants build. Passed over: recording which params the build reads (an evaluator change; un-park if a measured slider is slow), and keeping the live-only behavior for every param (a stale `base`).
+- **The key does not move for a param rebuild.** The build key is of the text; a param rebuild's event says `changed` with `Cause::Param` and the revision bumps, but the key stays. Passed over: a key that includes the set params (it would make an edit that matches a param rebuild's build look different).
+- **N010 is a rebuild input with no source.** kit/run's N010 is a param input in a run with no `build(part, params)`; here a param rebuild needs only the `Checked`, so that case does not exist, and the code means the nearest thing: a run started from a `Checked` has no text to rebuild from. N017 and N008 are kit/run's: N017 judged as the input is logged when no rebuild or param input waits at or before its stamp (the build it would be under is the one in force), else as it applies; N008 as it applies, when the record in force refuses a value already set.
+- **A param the run set survives a rebuild** when the new record still has it and it fits; one that does not is noted (N008) and the new default is used. Params no input set take the new record's defaults.
+- **Waiting records and value inputs are carried by port name** through JSON; one that no longer reads is dropped with one N001 note per port. `emitted` keeps records as sent (their `Val`s belong to the build that sent them).
+- **A rebuild restarts a stopped run** (kit/run: "a rebuild that changes its build restarts it"): it makes an instant even when stopped.
+- **The record carries no rebuild marks.** A replay compares state hashes, which a rebuild's init and later steps move; a rebuild whose init alone differs and that no step follows is not detected. Not built: marks in the record's JSON.
+- **An unchanged key leaves `edited()` as it was.** The text is the same, so there is nothing to put in force.
+
+## The driver and real time (leaf `e8cGfo`)
+
+- **One `Pacing` for what kit/run splits in two.** kit/run's `frames: "nominal"|"display"` option and the composed record's clock source `"display"|"none"` are two settings; one Program has no composed record, and "none" with a `.frame` Program is refused anyway, so a three-valued `Pacing` carries both. Passed over: two options (an unreachable fourth combination, a display run with no clock).
+- **The driver holds no run.** kit/run's `createDriver(run)` closes over the run; here each call takes `&mut Run`, so the run can be rewound, rebuilt or replayed by the host between calls and the driver follows through `run.jumps()`. It is a plain struct with no clock: the host passes the wall seconds, so it is testable with scripted frames and builds for wasm.
+- **Frames are inputs, held and rewound like any.** A frame is logged (so a replay steps at the same T), is held in the later history and returns as the run passes it, and a rewind takes the later ones off the log. `last_frame` reads a sorted list of the logged stamps (binary search), not the applied inputs, so a tick Program in a display run, which makes no instant at a frame, still has one.
+- **A demand Program makes no instant at a frame.** Frame inputs wait in the log until some instant applies them; they never wake it.
+- **The N001 note is one `Note`, rewritten in place** and restored by a checkpoint with the slowdown state, so a rewind keeps it as it stood. Its wording uses `x` for kit/run's multiplication sign.
+- **`Pacing::None` takes no checkpoints after the start's** (kit/run's "No timeline with no clock", which this leaf builds; it reverses nothing in `Gd9hhF`'s decision, which said one Program on any clock has a timeline: that holds for `Nominal` and `Display`). A rewind in such a run replays forward from the start.
+- **Not built: the driver in a composed run, the `frame` log entries of several parts, a frame input's `kept` field.** kit/run writes the cap beside a capped frame's wall time; the run's own `catch_up` is the one in force and the record carries it.
+
 ## kit/run's invariants here
 
 | kit/run invariant | Here |
@@ -80,9 +112,18 @@ Each is reported to the integrator; a ruling can overturn one.
 | A rewind is a branch: inputs after its target are dropped; a rewind to T then the same inputs reach the same hashes | kept: `tests/timeline.rs`, seeded |
 | The later history (`keepLater`): held inputs are not in the log, a record replays at any moment, running forward plays them again, `dropLater` discards, a dropping rewind discards; a keeping rewind with nothing to go back over leaves the log | kept: `tests/timeline.rs`; the log's order after it changed (Decisions) |
 | `tapped` kept with the checkpoints | kept as `emitted`, truncated by a rewind |
-| `takes`, `addLater`, `jumps`, the driver inside a later history, frames not logged inside it | not built: they serve a host judging edits and the driver (leaf `e8cGfo`) |
-| Rebuilds land between instants; text edits on the timeline; a held rebuild plays again | not built: the rebuild leaf (`CDuNRA`) |
-| Real time slows instead of dropping; run control (the driver) | not built: the driver leaf |
+| `takes` (the rebuild half), `refusal`, `rebuild_now` | built (`CDuNRA`): see the rebuild rows below and "Rebuilds" |
+| `jumps`, the driver inside a later history, frames not logged inside it | built (`e8cGfo`): `run.jumps()`, `Driver::step`/`frame` over `run.later()`, `log_frames_to` skips a later history: `tests/driver.rs` |
+| `addLater` | not built: it serves a host judging edits |
+| Rebuilds land between instants, at their own stamp, on any clock; a part a rebuild restarts has its first instant at the first on its clock at or after the stamp | kept (`CDuNRA`): a rebuild makes an instant at its stamp that steps only if the clock has one there; the new clock's grid starts at the stamp: `tests/rebuild.rs` |
+| Text edits on the timeline: `run.edited`, a rewind before a rebuild undoes it, a held rebuild plays again | kept (`CDuNRA`): `Epoch`s parked beside the one in force, each checkpoint names its epoch: `tests/rebuild.rs` |
+| A rebuild is all or none; a failed rebuild keeps the previous revision and params and writes a not-ok event; an unchanged key keeps the Program and the revision | kept (`CDuNRA`): `tests/rebuild.rs` |
+| A param that build-time code reads rebuilds (N010 with no `build`, N017 when the build refuses, N008 when the record in force refuses it) | changed (`CDuNRA`): a param input whose value changes a constant rebuilds the Program from the same Checked, init runs again; N010 is a rebuild input with no source; see Decisions |
+| The Event queues are kept across a rebuild; a restarted part gets its state Controls' last records again; re-planning; the composed record | queues kept, by port name (a record that no longer reads is dropped, N001); the rest belongs to the composition |
+| Real time slows instead of dropping: the catch-up cap, a frame merged into the next closer than 1/240 s, a capped frame logged with its wall time, one N001 for all slowdowns | kept (`e8cGfo`): `Driver::frame`, `Run::catch_up`: `tests/driver.rs` |
+| Run control: `pause`, `resume`, `step` (a step goes at most one nominal frame past the last frame and logs it), a jump by anything else resets the display | kept (`e8cGfo`): `Driver`, `Run::jumps` |
+| A display run starts at a frame at T = 0; `run_until` on one logs the nominal grid's frames up to its target (never one off the grid), so chunking changes nothing | kept (`e8cGfo`): `Pacing::Display` |
+| No timeline with no clock (clock source `"none"`): no checkpoint after the start's, a rewind replays from the start, the driver's frame logs nothing and runs what is due at T, a tick or frame part is N016 | kept (`e8cGfo`): `Pacing::None` |
 
 ## Seams
 
@@ -92,14 +133,18 @@ Each is reported to the integrator; a ruling can overturn one.
 
 | Code | When |
 |---|---|
+| N001 | a note, not a refusal: a rebuild dropped waiting records or an input that no longer read as the rebuilt Program's types; one for all the slowdowns of a display run (a capped frame: T ran slower than wall time; no record was dropped), written at the first capped frame, rewritten at each and closed by the first that is not |
 | N004 | a hook stopped with what is not a trap (the interpreter's internal error, a kit bug), or a state that does not encode |
 | N005 | a replay diverged: a state hash, an instant, the count of steps, or where the run stopped |
 | N006 | the clock is not one: a tick of zero, a negative or non-finite number, or under a microsecond |
-| N008 | a param input's value does not fit the param |
+| N008 | a param input's value does not fit the param, or a rebuild's record refuses a param value already set (noted, not applied) |
 | N009 | no Program of that name |
+| N010 | a rebuild input in a run with no source to rebuild from (started from a `Checked`, not `start_source`) |
 | N011 | an input naming no input of that kind (an event to a value input, anything to an output, `t` or `rng`, no such param) |
 | N012 | an input's value does not read as the input's type |
 | N015 | a hook trapped, or a value input's default did; the run stops at that instant |
+| N016 | a Program whose clock is a tick or a frame in a run with no clock (`Pacing::None`) |
+| N017 | a param input whose value the build refuses (a constant that reads it traps, or the Program no longer builds): refused as it is logged when settled, else noted as it applies |
 | N021 | an input stamped at or before the last instant run |
 | N022 | a Program the run cannot play: it does not build, has no `init`, or the files hold more than one language |
 | N023 | a step whose value input has no default and no value yet |
@@ -108,7 +153,7 @@ N keeps kit/run's numbers where the meaning carries over; N021 on are new (kit/r
 
 ## Tests
 
-`cargo test -p wb-run` (78 tests and one prerelease, about 6 s in a debug build, most of it `review_probes.rs`'s chunking sweep).
+`cargo test -p wb-run` (150 tests and one prerelease, about 6 s in a debug build, most of it `review_probes.rs`'s chunking sweep).
 
 | File | Holds |
 |---|---|
@@ -117,6 +162,8 @@ N keeps kit/run's numbers where the meaning carries over; N021 on are new (kit/r
 | `tests/replay.rs` | replay of a seeded run, the record's JSON, the log's inputs per instant, divergences (a hash, an input, an instant, the stop), and the seeded scenario against `tests/golden/seeded.txt` |
 | `tests/dogfood_legs.rs` | the stage 2 dogfood's four legs (`scripts/bench-pkg-dogfood/legs/`), run for the first time with scripted inputs; assertions from the task texts |
 | `tests/seconds.rs` | `Seconds` |
+| `tests/rebuild.rs` | rebuilds: new text between instants, an unchanged key, a failing text changing nothing, the log and replay, a rewind across a rebuild (dropping, keeping, after), `rebuild_now` and `takes`, waiting records carried, a clock change, build-time params and N017/N008, and a seeded property (24 seeds: chunked, replayed and rewound runs with rebuilds agree) |
+| `tests/driver.rs` | display frames as inputs, the merge of near frames, the catch-up cap and its one N001 note, pause and step, replay of a driven run, `run_until`'s nominal grid, a rewind over frames and the later history, a headless run and `Pacing::None`, and a seeded property (16 seeds of random driver calls: replay and rewinds agree) |
 | `tests/timeline.rs` | checkpoints, a rewind (dropping and keeping), the later history played by `run_until` and by `step`, a stop and a param taken back, the demand wake test across a rewind, and the seeded property: random logs, chunked runs and steps, random rewinds; a dropping rewind then the same inputs reach the same hashes, a keeping one run forward does too, and every record taken along the way replays. Its long version is `#[ignore = "prerelease"]` |
 | `tests/wasm/replay.test.mjs` | the seeded scenario (`tests/seeded/mod.rs`) in a wasm build gives the golden text, so its hashes and its replay agree natively and in wasm. Build `cargo build -p wb-run --example wasm_replay --target wasm32-unknown-unknown --profile wasm-dev`, then `node --test crates/wb-run/tests/wasm/replay.test.mjs` (it skips when the wasm is not built) |
 
@@ -124,3 +171,5 @@ N keeps kit/run's numbers where the meaning carries over; N021 on are new (kit/r
 
 - **A run refuses to start with N004 "has no binary encoding"** → the state holds a type bench-rt's binary form lacks; add it there (schema tag, encode, decode) with a hand-derived golden, as names and ranges were. (confirmed 2026-12-05)
 - **The seeded golden changed** → read the diff first: a change of the interpreter's float math or of the binary form moves every hash; rewrite with `WB_WRITE_GOLDEN=1 cargo test -p wb-run --test replay`, then rebuild the wasm example and rerun its node test. (confirmed 2026-12-05)
+- **A long editing session uses more memory** → every distinct text tried keeps its `Checked` in the `Store`; start a new `Store` and a new run from the log to reclaim it. (confirmed 2026-12-05)
+- **A param slider is slow on a Program with heavy `let`s** → each param input builds the constants once to see whether any reads it; recording reads in bench-eval would avoid that. (confirmed 2026-12-05)

@@ -35,6 +35,9 @@ pub enum Cause {
     /// (`Reads`). A param edited in a file is this, as a file's text changed; a param's live value
     /// is no build input (`set_param` leaves constants as built).
     Read { label: String, change: Change },
+    /// A param input whose value the build's constants read: the Program was built again with it
+    /// (the key, made of the text, is the same; `BuildEvent::changed` and the revision say so).
+    Param { name: String },
 }
 
 /// Names that differ between two builds, sorted.

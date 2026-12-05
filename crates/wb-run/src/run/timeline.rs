@@ -21,6 +21,14 @@ pub enum Later {
 /// The log is not here: after a restore, what waits is every input stamped after `at`.
 pub(super) struct Checkpoint {
     at: Option<Seconds>,
+    /// The build in force (`Epoch::id`).
+    epoch: usize,
+    set_params: std::collections::BTreeMap<String, f64>,
+    build_events: usize,
+    notes: usize,
+    slowdown: super::Slowdown,
+    /// The slowdown note as it stood (it is rewritten in place).
+    slow_note: Option<super::Note>,
     state: Val,
     rng: u32,
     queues: Vec<VecDeque<(Seconds, Val)>>,
@@ -46,6 +54,11 @@ pub(super) struct History {
 }
 
 impl History {
+    /// The stamp of the first held input of a kind that makes an instant of its own: a rebuild lands between instants, a frame is a display Program's instant.
+    pub(super) fn first_of(&self, is: impl Fn(crate::log::InputKind) -> bool) -> Option<Seconds> {
+        self.held.iter().find(|l| is(l.input.kind)).map(|l| l.input.t)
+    }
+
     /// The stamp of the first held input.
     pub(super) fn first(&self) -> Option<Seconds> {
         self.held.first().map(|l| l.input.t)
@@ -56,6 +69,12 @@ impl<'a> Run<'a> {
     pub(super) fn snapshot(&self, at: Option<Seconds>) -> Checkpoint {
         Checkpoint {
             at,
+            epoch: self.cur.id,
+            set_params: self.set_params.clone(),
+            build_events: self.build_events.len(),
+            notes: self.notes.len(),
+            slowdown: self.slowdown.clone(),
+            slow_note: self.slowdown.note_index().and_then(|i| self.notes.get(i).cloned()),
             state: self.state.clone(),
             rng: self.rng,
             queues: self.queues.clone(),
@@ -63,10 +82,11 @@ impl<'a> Run<'a> {
             read: self.read.clone(),
             params_changed: self.params_changed,
             params: self
+                .cur
                 .lang
                 .params
                 .iter()
-                .map(|p| self.program.constant_value(p.decl).cloned())
+                .map(|p| self.cur.program.constant_value(p.decl).cloned())
                 .collect(),
             dropped: self.dropped.clone(),
             last_instant: self.last_instant,
@@ -79,6 +99,9 @@ impl<'a> Run<'a> {
 
     /// Takes a checkpoint after the instant `t` when it is `checkpoint_every` past the last one.
     pub(super) fn checkpoint_at(&mut self, t: Seconds) {
+        if self.pacing == super::Pacing::None {
+            return;
+        }
         let due = match self.checkpoints.last().and_then(|c| c.at) {
             None => true,
             Some(last) => last.plus(self.checkpoint_every).is_none_or(|next| next <= t),
@@ -91,6 +114,8 @@ impl<'a> Run<'a> {
 
     fn restore(&mut self, i: usize) {
         self.checkpoints.truncate(i + 1);
+        self.switch_to(self.checkpoints[i].epoch);
+        self.parked.retain(|e| self.checkpoints.iter().any(|c| c.epoch == e.id));
         let cp = &self.checkpoints[i];
         self.state = cp.state.clone();
         self.rng = cp.rng;
@@ -98,9 +123,9 @@ impl<'a> Run<'a> {
         self.values = cp.values.clone();
         self.read = cp.read.clone();
         self.params_changed = cp.params_changed;
-        for (p, v) in self.lang.params.iter().zip(&cp.params) {
+        for (p, v) in self.cur.lang.params.iter().zip(&cp.params) {
             if let Some(v) = v {
-                self.program.set_param(p.decl, v.clone());
+                self.cur.program.set_param(p.decl, v.clone());
             }
         }
         self.dropped = cp.dropped.clone();
@@ -108,6 +133,13 @@ impl<'a> Run<'a> {
         self.tick = cp.tick;
         self.carry_at = cp.carry_at;
         self.hashes.truncate(cp.hashes);
+        self.build_events.truncate(cp.build_events);
+        self.notes.truncate(cp.notes);
+        self.slowdown = cp.slowdown.clone();
+        if let (Some(i), Some(n)) = (cp.slowdown.note_index(), cp.slow_note.clone()) {
+            self.notes[i] = n;
+        }
+        self.set_params = cp.set_params.clone();
         self.emitted.truncate(cp.emitted);
         self.stopped = None;
         self.t = cp.at.unwrap_or(Seconds::ZERO);
@@ -123,6 +155,13 @@ impl<'a> Run<'a> {
     /// (and the later history), `Later::Keep` holds them as the later history. A stop after `t` is
     /// taken back; an instant that traps on the way stops the run again, as `run_until` does.
     pub fn rewind(&mut self, t: Seconds, later: Later) -> Result<(), RunError> {
+        let from = self.t;
+        let ran = self.rewind_to(t, later);
+        self.moved(from);
+        ran
+    }
+
+    fn rewind_to(&mut self, t: Seconds, later: Later) -> Result<(), RunError> {
         let reached = self.later().unwrap_or(self.t);
         let end = (later == Later::Keep && reached > t).then_some(reached);
         self.release(t);
@@ -169,6 +208,7 @@ impl<'a> Run<'a> {
             }
         }
         self.log = kept;
+        self.frames.retain(|f| *f <= t);
         for h in &mut self.hashes {
             h.inputs = h.inputs.iter().filter_map(|&j| to.get(j).copied().flatten()).collect();
         }

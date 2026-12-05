@@ -14,11 +14,19 @@ pub enum InputKind {
     Value,
     /// A top-level param's value from its stamp on (`[param.id]`).
     Param,
+    /// A new entry text for the Program, whole, as the input's value (a string): the Program is
+    /// built again from it between instants (kit/run's `rebuild` input, for one Program).
+    Rebuild,
+    /// A display frame (`name` empty; the value `null`, or `{"wall": <seconds>}` for a frame the catch-up
+    /// cap held back): a `.frame` Program in a display run steps at each (`Pacing::Display`).
+    Frame,
 }
 
 impl InputKind {
     pub fn as_str(self) -> &'static str {
         match self {
+            InputKind::Rebuild => "rebuild",
+            InputKind::Frame => "frame",
             InputKind::Event => "event",
             InputKind::Value => "value",
             InputKind::Param => "param",
@@ -30,6 +38,8 @@ impl InputKind {
             "event" => InputKind::Event,
             "value" => InputKind::Value,
             "param" => InputKind::Param,
+            "rebuild" => InputKind::Rebuild,
+            "frame" => InputKind::Frame,
             _ => return None,
         })
     }
@@ -62,6 +72,25 @@ impl Input {
             value,
         }
     }
+    /// A display frame at `t`; `capped` is the wall time of the frames merged into one the catch-up cap
+    /// held back (a slowdown), `None` for a frame at the pace of the display.
+    pub fn frame(t: Seconds, capped: Option<f64>) -> Input {
+        Input {
+            t,
+            kind: InputKind::Frame,
+            name: String::new(),
+            value: capped.map_or(Value::Null, |w| Value::object([("wall", Value::Number(w))])),
+        }
+    }
+    /// A rebuild of the Program from `text`, the whole entry file, from `t` on.
+    pub fn rebuild(t: Seconds, text: &str) -> Input {
+        Input {
+            t,
+            kind: InputKind::Rebuild,
+            name: String::new(),
+            value: Value::string(text),
+        }
+    }
     pub fn param(t: Seconds, name: &str, value: Value) -> Input {
         Input {
             t,
@@ -89,7 +118,7 @@ impl Input {
         Ok(Input {
             t: Seconds::parse(text("T")?).ok_or_else(|| format!("{at}.T: expected \"<n>/<d>\""))?,
             kind: InputKind::parse(text("kind")?)
-                .ok_or_else(|| format!("{at}.kind: expected event, value or param"))?,
+                .ok_or_else(|| format!("{at}.kind: expected event, value, param, rebuild or frame"))?,
             name: text("name")?.to_string(),
             value: j.get("value").cloned().unwrap_or(Value::Null),
         })
@@ -159,6 +188,9 @@ pub struct StepHash {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RunRecord {
     pub log: RunLog,
+    /// How time passed, and the catch-up cap of a display run: a replay needs both.
+    pub pacing: crate::run::Pacing,
+    pub catch_up: Seconds,
     pub init: [u8; 32],
     pub hashes: Vec<StepHash>,
     pub t: Seconds,
@@ -185,6 +217,8 @@ impl RunRecord {
         Value::object([
             ("format", Value::string(RECORD_FORMAT)),
             ("log", self.log.to_json()),
+            ("pacing", Value::string(self.pacing.as_str())),
+            ("catchUp", Value::string(self.catch_up.text())),
             ("init", Value::string(hex(&self.init))),
             (
                 "hashes",
@@ -219,6 +253,20 @@ impl RunRecord {
             return Err(format!("$.format: expected \"{RECORD_FORMAT}\""));
         }
         let log = RunLog::from_json(j.get("log").ok_or("$.log: missing")?)?;
+        let pacing = match j.get("pacing") {
+            None | Some(Value::Null) => crate::run::Pacing::Nominal,
+            Some(v) => v
+                .as_str()
+                .and_then(crate::run::Pacing::parse)
+                .ok_or("$.pacing: expected nominal, display or none")?,
+        };
+        let catch_up = match j.get("catchUp") {
+            None | Some(Value::Null) => Seconds::new(1, 15).unwrap_or(Seconds::MILLI),
+            v => v
+                .and_then(Value::as_str)
+                .and_then(Seconds::parse)
+                .ok_or("$.catchUp: expected \"<n>/<d>\"")?,
+        };
         let hash_at = |v: Option<&Value>, at: &str| {
             v.and_then(Value::as_str)
                 .and_then(unhex)
@@ -262,6 +310,8 @@ impl RunRecord {
         };
         Ok(RunRecord {
             log,
+            pacing,
+            catch_up,
             init: hash_at(j.get("init"), "$.init")?,
             hashes,
             t: time_at(j.get("T"), "$.T")?,
