@@ -5694,3 +5694,11 @@
 {"v":1,"rep":"OddpJO","seq":5694,"ts":1796445146650,"actor":"claude","type":"found_in_set","task":"TWAjTy","data":{"task_id":"TWAjTy","source_id":"CZiQIA"}}
 {"v":1,"rep":"OddpJO","seq":5695,"ts":1796445146673,"actor":"claude","type":"labeled","task":"whOHSg","data":{"names":["decision"],"existing":[]}}
 {"v":1,"rep":"OddpJO","seq":5696,"ts":1796445213240,"actor":"claude","type":"labeled","task":"CZiQIA","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":5697,"ts":1796445241898,"actor":"ir49b","type":"claimed","task":"EDPHB7","data":{"duration":"2h","expires_at":1796452441}}
+{"v":1,"rep":"OddpJO","seq":5698,"ts":1796445241963,"actor":"ir49b","type":"claimed","task":"6isLJ8","data":{"duration":"2h","expires_at":1796452441}}
+{"v":1,"rep":"OddpJO","seq":5699,"ts":1796445242003,"actor":"ir49b","type":"claimed","task":"juC0fG","data":{"duration":"2h","expires_at":1796452442}}
+{"v":1,"rep":"OddpJO","seq":5700,"ts":1796445242047,"actor":"ir49b","type":"claimed","task":"lKBmtz","data":{"duration":"2h","expires_at":1796452442}}
+{"v":1,"rep":"OddpJO","seq":5701,"ts":1796445242085,"actor":"ir49b","type":"claimed","task":"TWAjTy","data":{"duration":"2h","expires_at":1796452442}}
+{"v":1,"rep":"OddpJO","seq":5702,"ts":1796445242148,"actor":"ir49b","type":"claimed","task":"RCBpE1","data":{"duration":"2h","expires_at":1796452442}}
+{"v":1,"rep":"OddpJO","seq":5703,"ts":1796445590180,"actor":"claude","type":"noted","task":"whOHSg","data":{"text":"Ben ruled (session 49): refuse. bench-check refuses a compound assignment (or any place write) to m[k, default: d] whose value passes m (or a place holding it) to an inout parameter, as an [inout.one-place] conflict: the value may change the map the place names. State it in LANGUAGE.md under [decide.map-default-lazy] or [inout.one-place]; then bench-eval and the IR agree by construction, and the probe in crates/bench-eval/tests/review49.rs becomes a checker refusal test."}}
+{"v":1,"rep":"OddpJO","seq":5704,"ts":1796445590213,"actor":"claude","type":"unlabeled","task":"whOHSg","data":{"names":["decision"],"absent":[]}}
