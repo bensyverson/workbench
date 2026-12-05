@@ -369,30 +369,75 @@ impl Cx<'_> {
                 &format!("Reach a name in it as `{name}.<name>`."),
             );
         } else {
-            let tip = self.unknown_name_tip(name);
-            self.err(
-                span,
-                codes::UNKNOWN_NAME,
-                format!("`{name}` is not defined here."),
-                &tip,
-            );
+            self.report_unknown_name(span, name);
         }
         Out::plain(ERROR)
     }
 
-    /// For an unknown name: the qualified form when a file this one uses exports it.
-    pub(crate) fn unknown_name_tip(&self, name: &str) -> String {
+    /// An unknown name. When a file this one uses exports it, the tip says so and the fix adds it to
+    /// that `use`'s braces, or writes a `use` line beside it; the fix serves every use of the name,
+    /// so the name is reported once per file.
+    pub(crate) fn report_unknown_name(&mut self, span: wb_base::Span, name: &str) {
+        let message = format!("`{name}` is not defined here.");
+        let mut tip = "Declare it with `let`, `fn` or another declaration, or import it with `use`.".to_string();
+        let mut edits = Vec::new();
         let scope = &self.src.scopes[self.file.0 as usize];
-        for (q, files) in scope.qualifiers.iter().map(|(q, f)| (q.as_str(), f)) {
+        'found: for (q, files) in scope.qualifiers.iter().map(|(q, f)| (q.as_str(), f)) {
             for &f in files {
-                if crate::scope::exported(&self.src.files, &self.src.scopes, self.file, f, name).is_some() {
-                    return format!(
-                        "`{q}` exports it: write `{q}.{name}`, or import it with `use \"...\" {{ {name} }}`."
-                    );
+                if crate::scope::exported(&self.src.files, &self.src.scopes, self.file, f, name).is_none() {
+                    continue;
                 }
+                tip = format!("`{q}` exports it: write `{q}.{name}`, or import it with `use \"...\" {{ {name} }}`.");
+                edits = self.import_edits(f, name);
+                break 'found;
             }
         }
-        "Declare it with `let`, `fn` or another declaration, or import it with `use`.".to_string()
+        if !edits.is_empty()
+            && self.sema.diags.iter().any(|d| {
+                d.file == self.file && d.diagnostic.code == codes::UNKNOWN_NAME && d.diagnostic.message == message
+            })
+        {
+            return;
+        }
+        if edits.is_empty() {
+            self.err(span, codes::UNKNOWN_NAME, message, &tip);
+        } else {
+            self.err_edits(
+                span,
+                codes::UNKNOWN_NAME,
+                message,
+                &tip,
+                edits,
+                wb_base::Applicability::Suggested,
+            );
+        }
+    }
+
+    /// The edit that imports `name` from `target`: into the braces of a `use` of it, else a new `use` line
+    /// after the first one that reaches it.
+    fn import_edits(&self, target: FileId, name: &str) -> Vec<wb_base::Edit> {
+        let file = &self.src.files[self.file.0 as usize];
+        let Some((u, _)) = file
+            .parsed
+            .file
+            .uses
+            .iter()
+            .zip(&file.uses)
+            .find(|(_, t)| **t == Some(target))
+        else {
+            return Vec::new();
+        };
+        let insert = |at: usize, text: String| {
+            vec![wb_base::Edit {
+                range: wb_base::Span::new(at, at),
+                text,
+            }]
+        };
+        match u.names.as_deref().and_then(<[_]>::last) {
+            Some(last) => insert(last.span.end, format!(", {name}")),
+            None if u.names.is_none() => insert(u.span.end, format!("\nuse \"{}\" {{ {name} }}", u.path)),
+            None => Vec::new(),
+        }
     }
 
     pub fn const_ty(&mut self, d: DeclRef) -> TyId {

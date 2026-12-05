@@ -174,7 +174,7 @@ const PARSE_REFUSED: &[(&str, &str)] = &[
 const ORIGINALS: &[(&str, &[&str], &str)] = &[
     (
         "modules1/fm-haiku/epiano.bench",
-        &["A001", "A005", "A034", "A036"],
+        &["A001", "A005"],
         "cascade of fm.bench; [settle.param-call] `param(1, ...)` is a Param<int>, a Param<f64> field wants `1.0`",
     ),
     (
@@ -184,7 +184,7 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules1/fm-sonnet/epiano.bench",
-        &["A001", "A002", "A005", "A034", "A036", "A057"],
+        &["A001", "A002", "A005"],
         "cascade of fm.bench; [settle.param-call] as above",
     ),
     (
@@ -214,7 +214,7 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules2/fm-haiku/epiano.bench",
-        &["A001", "A005", "A034"],
+        &["A001", "A005"],
         "cascade of fm.bench",
     ),
     (
@@ -229,7 +229,7 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules2/fm-sonnet/epiano.bench",
-        &["A001", "A005", "A034", "A036", "A057"],
+        &["A001", "A005"],
         "cascade of fm.bench; [settle.param-call]",
     ),
     (
@@ -264,7 +264,7 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules4/data-haiku/sales.bench",
-        &["A001", "A005", "A031", "A034"],
+        &["A001", "A005", "A031"],
         "cascade of data.bench; [arg.one-field] `.source(orders, file: sales)`; [arg.name-union] `.start(.source(orders))`; [case.new-name] a case with a name and a field labels the field; [rec.construct]",
     ),
     (
@@ -274,7 +274,7 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules4/data-sonnet/sales.bench",
-        &["A001", "A031", "A034", "A063"],
+        &["A031", "A063"],
         "cascade of data.bench; [arg.one-field] labels on `filter` and `limit`; [arg.name-union]; [settle.param-call]",
     ),
     (
@@ -284,7 +284,7 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules5/data-haiku/sales.bench",
-        &["A001", "A005", "A031", "A034"],
+        &["A001", "A005", "A031"],
         "cascade of data.bench; [arg.one-field] labels on `filter` and `limit`",
     ),
     (
@@ -304,7 +304,7 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules6/data-haiku/sales.bench",
-        &["A001", "A005", "A031", "A034"],
+        &["A001", "A005", "A031"],
         "cascade of data.bench",
     ),
     (
@@ -334,7 +334,7 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules7/data-sonnet/sales.bench",
-        &["A001", "A031", "A034", "A063"],
+        &["A031", "A063"],
         "cascade of data.bench",
     ),
 ];

@@ -88,6 +88,8 @@ pub(crate) fn resolve_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
                         sema.types.name_nominal(b, &decl_of(src, b).head().name);
                         sema.types.intern(TyKind::Record(b))
                     }
+                    // A chain that starts at a name no one defines is refused where it is checked.
+                    None if unresolved_chain_root(src, sema, file, *value) => ERROR,
                     None => {
                         sema.err(
                             file,
@@ -763,6 +765,31 @@ fn chain_builder(src: &Sources, file: FileId, e: ExprId) -> Option<DeclRef> {
                 return matches!(decl_of(src, d), Decl::Builder { .. }).then_some(d);
             }
             _ => return None,
+        }
+    }
+}
+
+/// A `<Name>()...` chain whose `<Name>` is in no scope and no core function: its own refusal (`A001`)
+/// is the only finding, so the constant it makes is not also called untyped.
+fn unresolved_chain_root(src: &Sources, sema: &Sema, file: FileId, e: ExprId) -> bool {
+    let ast = &src.files[file.0 as usize].parsed.ast;
+    let mut cur = e;
+    loop {
+        let ExprKind::Call { callee, .. } = &ast[cur].kind else {
+            return false;
+        };
+        match &ast[*callee].kind {
+            ExprKind::Member {
+                object,
+                optional: false,
+                ..
+            } => cur = *object,
+            ExprKind::Ident(name) => {
+                return matches!(src.scopes[file.0 as usize].lookup(name), crate::scope::Lookup::None)
+                    && name.starts_with(char::is_uppercase)
+                    && !sema.core.fns.contains_key(name.as_str());
+            }
+            _ => return false,
         }
     }
 }

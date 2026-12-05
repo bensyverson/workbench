@@ -503,3 +503,60 @@ bad!(
     codes::MISMATCH,
     "name Col<T in f64, String> shared\nrecord Row { nums: [Col<f64>: f64] }\npub builder B { num: [Col<f64>: int], text: [Col<String>: int] }\npub language B {}\nfn f(p: B, r: inout Row) { for c in p.text.keys { r.nums[c] = 1.5 } }"
 );
+
+// A name a lambda's result declares has its type before its step too (session 52): the pre-pass
+// takes the type from the lambda, when the lambda checks on what is known by then.
+macro_rules! by_result {
+    ($tail:literal) => {
+        concat!(
+            "name Col<T in f64, String> shared\ntype Row = [Col<T>: T]\n",
+            "union Step { derive(c: new Col<T>, make: (Row) -> T?), filter((Row) -> bool), many(made: [Col<T>: (Row) -> T?]) }\n",
+            "pub builder B { step: [Step], calc: [Col<T>: (Row) -> T?], keep: (Row) -> bool = (r) => true }\n",
+            "pub language B {}\n",
+            "pub let p = B()",
+            $tail
+        )
+    };
+}
+ok!(
+    typed_by_result_case_before_ok,
+    "typed.declaring-field",
+    by_result!(".filter((r) => (r[c] ?? 0.0) > 1.0).derive(c, make: (r) => 2.5)")
+);
+ok!(
+    typed_by_result_case_text_before_ok,
+    "typed.declaring-field",
+    by_result!(".filter((r) => (r[s] ?? \"\") == \"x\").derive(s, make: (r) => \"x\")")
+);
+ok!(
+    typed_by_result_map_before_ok,
+    "typed.declaring-field",
+    by_result!(".filter((r) => (r[c] ?? 0.0) > 1.0).many([c: (r) => 2.5, d: (r) => \"x\"])")
+);
+ok!(
+    typed_by_result_field_before_ok,
+    "typed.declaring-field",
+    by_result!(".keep((r) => (r[c] ?? 0.0) > 1.0).calc(c, (r) => 2.5)")
+);
+ok!(
+    typed_by_result_chain_of_results_ok,
+    "typed.declaring-field",
+    by_result!(
+        ".filter((r) => (r[d] ?? 0.0) > 1.0).derive(c, make: (r) => 2.5).derive(d, make: (r) => (r[c] ?? 0.0) + 1.0)"
+    )
+);
+// The type is the lambda's, so a read of the other type is still refused, before the step as after it.
+bad!(
+    typed_by_result_case_before_bad,
+    "typed.declaring-field",
+    codes::MISMATCH,
+    by_result!(".filter((r) => (r[c] ?? \"\") == \"x\").derive(c, make: (r) => 2.5)"),
+    "f64"
+);
+bad!(
+    typed_by_result_case_after_bad,
+    "typed.declaring-field",
+    codes::MISMATCH,
+    by_result!(".derive(c, make: (r) => 2.5).filter((r) => (r[c] ?? \"\") == \"x\")"),
+    "f64"
+);

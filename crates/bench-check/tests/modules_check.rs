@@ -262,6 +262,33 @@ bad!(
     "union Problem { dup(n: int, at: Site) }\npub builder B { g: Param<f64> }\npub language B { fn check(p: B) -> [Problem] { return [.dup(n: 1, at: site(p.g.value))] } }"
 );
 
+// A path may pass through an optional read (session 52): `Frame` is declared by two fields, so
+// `p.source[f]` is optional ([decide.plain-read]), and a site is not a value.
+macro_rules! two_fields {
+    ($body:literal) => {
+        concat!(
+            "name Frame\nunion Problem { dup(n: int, at: Site) }\n",
+            "pub builder Src { numbers: [int] }\npub builder B { source: [Frame: Src], table: [Frame: Src] }\n",
+            "fn problems(p: B) -> [Problem] {\nvar found: [Problem] = []\nfor (f, s) in p.source {\n",
+            $body,
+            "\n}\nreturn found\n}\npub language B { fn check(p: B) -> [Problem] { return problems(p) } }\n"
+        )
+    };
+}
+ok!(
+    site_path_through_optional_ok,
+    "settle.site-paths",
+    two_fields!(
+        "found.push(.dup(n: 1, at: site(p.source[f].numbers[0])))\nfound.push(.dup(n: 2, at: site(p.source[f])))"
+    )
+);
+bad!(
+    site_path_value_read_still_refused_bad,
+    "settle.site-paths",
+    codes::NOT_NARROWED,
+    two_fields!("let n = p.source[f].numbers[0]\nfound.push(.dup(n: n, at: site(p.source[f])))")
+);
+
 // ---- [settle.value-name] in a nested builder value, `name` is the Program's name ----
 ok!(
     value_name_ok,

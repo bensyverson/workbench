@@ -72,9 +72,17 @@ impl Cx<'_> {
         }
     }
 
+    /// Arguments of a call that has already been refused (an unknown callee, a wrong arity): they are
+    /// checked with no place to give them a type, so what they find (a lambda's parameter of no type, a
+    /// name its callee would have declared) is the refusal's consequence and is not reported.
     pub(crate) fn loose_args(&mut self, args: &[Arg]) {
+        let before = self.sema.diags.len();
         for a in args {
             self.expr(a.value, None);
+        }
+        self.sema.diags.truncate(before);
+        if self.chain_depth > 0 {
+            self.names_poisoned = true;
         }
     }
 
@@ -151,13 +159,7 @@ impl Cx<'_> {
             return self.call_core(callee, &cands, name, None, args, span);
         }
         self.loose_args(args);
-        let tip = self.unknown_name_tip(name);
-        self.err(
-            cspan,
-            codes::UNKNOWN_NAME,
-            format!("`{name}` is not defined here."),
-            &tip,
-        );
+        self.report_unknown_name(cspan, name);
         Out::plain(ERROR)
     }
 

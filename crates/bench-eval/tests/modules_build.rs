@@ -489,3 +489,37 @@ fn main() -> String { return shown(p) }",
     &[("steps.bench", TYPED_STEPS)],
     "refused:A009"
 );
+
+/// Two builder fields declare `Frame`, so a read `p.source[f]` is optional (`[decide.plain-read]`).
+const FRAMES: &str = "name Frame
+union Problem { odd(n: int, at: Site) }
+pub builder Src { numbers: [int] }
+pub builder B { source: [Frame: Src], table: [Frame: Src] }
+fn odds(p: B, f: Frame) -> [Problem] {
+  var found: [Problem] = []
+  for i in 0 ..< 3 {
+    if i != 1 { found.push(.odd(n: i, at: site(p.source[f].numbers[i]))) }
+  }
+  return found
+}
+pub language B {
+  fn check(p: B) -> [Problem] { return p.source.keys.flatMap((f) => odds(p, f)) }
+  fn describe(e: Problem) -> Report {
+    return match e { .odd(n, at) => Report(message: \"index {n}\", at: at) }
+  }
+}
+";
+
+// [settle.site-paths] (session 52): a path may pass through an optional read; a present index gives
+// its own site, one the Program lacks (index 2 of two numbers) gives the owner's.
+bad!(
+    site_path_through_optional_read,
+    "settle.site-paths",
+    "use \"frames.bench\" { B, Src }
+pub let p = B()
+  .source(a, Src()
+    .numbers(5)
+    .numbers(6))",
+    &[("frames.bench", FRAMES)],
+    "problems: odd@main.bench:4 index 0; odd@main.bench:3 index 2"
+);

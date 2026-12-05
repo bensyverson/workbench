@@ -246,7 +246,9 @@ impl Cx<'_> {
         // `[case.type-var]`: the lambda that gives the new name's `<T>` fixes it by its result.
         let by_result = lead.and_then(|i| self.type_var_lambda(fields, i));
         let mut fixed: Option<usize> = None;
+        let labels = self.effective_labels(fields, args, lead);
         for (n, a) in args.iter().enumerate() {
+            let label = &labels[n];
             if a.label.is_none()
                 && n == 0
                 && self.chain_depth > 0
@@ -255,7 +257,9 @@ impl Cx<'_> {
                 if let Some((g, kind)) = by_result
                     && let Some(l) = args
                         .iter()
-                        .find(|b| b.label.as_deref() == Some(fields[g].name.as_str()))
+                        .zip(&labels)
+                        .find(|(_, b)| b.as_deref() == Some(fields[g].name.as_str()))
+                        .map(|(b, _)| b)
                     && self.declare_by_result(kind, a, l.value, fields[g].ty)
                 {
                     fixed = Some(g);
@@ -265,17 +269,31 @@ impl Cx<'_> {
                 out.push((i as u32, a.value));
                 continue;
             }
-            let Some(label) = &a.label else {
-                self.expr(a.value, None);
-                let first = fields.first().map(|f| f.name.as_str()).unwrap_or("<field>");
+            let Some(label) = label else {
+                // No field is left for it: the call has more values than fields.
+                self.loose_args(std::slice::from_ref(a));
                 self.err(
                     a.span,
                     codes::LABEL,
-                    format!("{what} is made with labels."),
-                    &format!("Write `{first}: <value>`."),
+                    format!("{what} has no field left for this value."),
+                    "Each value is given with its field's label.",
                 );
                 continue;
             };
+            if a.label.is_none() {
+                let at = self.span(a.value).start;
+                self.err_edits(
+                    a.span,
+                    codes::LABEL,
+                    format!("{what} takes the field `{label}` with its label."),
+                    &format!("Write `{label}: <value>`."),
+                    vec![wb_base::Edit {
+                        range: Span::new(at, at),
+                        text: format!("{label}: "),
+                    }],
+                    wb_base::Applicability::Suggested,
+                );
+            }
             let Some(i) = fields.iter().position(|f| &f.name == label) else {
                 self.expr(a.value, None);
                 let names: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
@@ -342,9 +360,47 @@ impl Cx<'_> {
         out
     }
 
+    /// The label each argument is given by: the one written, or for a value written without one the
+    /// first field no label and no earlier value takes (a required one before a defaulted one), so a
+    /// value left unlabeled is one finding that names its field, and the value is still checked
+    /// against that field. The first argument of a case that declares a name is the name.
+    fn effective_labels(&self, fields: &[FieldSig], args: &[Arg], lead: Option<usize>) -> Vec<Option<String>> {
+        let mut taken: Vec<usize> = args
+            .iter()
+            .filter_map(|a| a.label.as_deref())
+            .filter_map(|l| fields.iter().position(|f| f.name == l))
+            .collect();
+        let lead_arg = self.chain_depth > 0 && args.first().is_some_and(|a| a.label.is_none());
+        if let (true, Some(i)) = (lead_arg, lead) {
+            taken.push(i);
+        }
+        let mut out = Vec::new();
+        for (n, a) in args.iter().enumerate() {
+            if a.label.is_some() || (n == 0 && lead_arg && lead.is_some()) {
+                out.push(a.label.clone());
+                continue;
+            }
+            let free = |i: usize, f: &FieldSig| !taken.contains(&i) && f.derived.is_none();
+            let required = |f: &FieldSig, c: &Self| f.default.is_none() && c.sema.types.optional_inner(f.ty).is_none();
+            let pick = fields
+                .iter()
+                .enumerate()
+                .find(|(i, f)| free(*i, f) && required(f, self))
+                .or_else(|| fields.iter().enumerate().find(|(i, f)| free(*i, f)));
+            match pick {
+                Some((i, f)) => {
+                    taken.push(i);
+                    out.push(Some(f.name.clone()));
+                }
+                None => out.push(None),
+            }
+        }
+        out
+    }
+
     /// For a case whose name field is typed `new <Name><T>`: the field of a lambda giving that
     /// `<T>`, with the name's kind (`[case.type-var]`).
-    fn type_var_lambda(&mut self, fields: &[FieldSig], lead: usize) -> Option<(usize, TyId)> {
+    pub(crate) fn type_var_lambda(&mut self, fields: &[FieldSig], lead: usize) -> Option<(usize, TyId)> {
         let TyKind::TypedName(d, x) = self.kind(fields[lead].ty).clone() else {
             return None;
         };

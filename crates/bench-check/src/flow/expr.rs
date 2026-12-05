@@ -85,8 +85,13 @@ impl Cx<'_> {
             }
             ExprKind::Call { callee, args } => {
                 self.expr(*callee);
+                let is_site = matches!(&info.res, Res::Call(c) if matches!(c.target, CallTarget::Site));
                 for a in args {
-                    self.expr(a.value);
+                    if is_site {
+                        self.site_path(a.value);
+                    } else {
+                        self.expr(a.value);
+                    }
                 }
                 if let Res::Call(c) = &info.res {
                     self.call(e, c);
@@ -211,6 +216,25 @@ impl Cx<'_> {
 
     fn is_none(&self, e: ExprId) -> bool {
         matches!(self.ast()[self.peel(e)].kind, ExprKind::None)
+    }
+
+    /// `site(<path>)` names where a value was written, it does not read it (`[settle.site-paths]`):
+    /// a link of the path may be optional, so only the indexes (real reads) and the root are walked.
+    fn site_path(&mut self, e: ExprId) {
+        let mut cur = e;
+        loop {
+            match &self.ast()[cur].kind {
+                ExprKind::Member { object, .. } | ExprKind::Paren(object) => cur = *object,
+                ExprKind::Index { object, index, .. } => {
+                    self.expr(*index);
+                    cur = *object;
+                }
+                _ => {
+                    self.expr(cur);
+                    return;
+                }
+            }
+        }
     }
 
     /// `[absent.narrowing]`: a `T?` used as a `T` must be opened by a test that holds here.

@@ -5996,3 +5996,9 @@
 {"v":1,"rep":"OddpJO","seq":5996,"ts":1796506501210,"actor":"chk52","type":"released","task":"O5j7ea","data":{"was_claimed_by":"chk52","was_expires_at":1796513156}}
 {"v":1,"rep":"OddpJO","seq":5997,"ts":1796506530653,"actor":"claude","type":"noted","task":"T986AZ","data":{"text":"Roster (session 52, round 2): run52 (Opus) → DlGHRP (new crate wb-run; first pass, proposes a split); low52 (Sonnet) → tht9BZ (bench-ir, the dogfood legs' modules through the IR); chk52 (Sonnet, running) → 51Zpa5, O5j7ea; next for bench-check: qj8ByS, ntbJKz, then W9qdXg's spec pass."}}
 {"v":1,"rep":"OddpJO","seq":5998,"ts":1796506538050,"actor":"run52","type":"claimed","task":"DlGHRP","data":{"duration":"3h","expires_at":1796517338}}
+{"v":1,"rep":"OddpJO","seq":5999,"ts":1796506660373,"actor":"claude","type":"done","task":"51Zpa5","data":{"note":"Done in de343d3e (chk52).","cascade":false,"criteria_bulk_state":"passed","was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":6000,"ts":1796506660403,"actor":"claude","type":"done","task":"O5j7ea","data":{"note":"Done in de343d3e (chk52).","cascade":false,"criteria_bulk_state":"passed","was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":6001,"ts":1796506684101,"actor":"chk52b","type":"claimed","task":"ntbJKz","data":{"duration":"3h","expires_at":1796517484}}
+{"v":1,"rep":"OddpJO","seq":6002,"ts":1796506684143,"actor":"chk52b","type":"claimed","task":"qj8ByS","data":{"duration":"3h","expires_at":1796517484}}
+{"v":1,"rep":"OddpJO","seq":6003,"ts":1796507421244,"actor":"chk52b","type":"released","task":"ntbJKz","data":{"was_claimed_by":"chk52b","was_expires_at":1796517484}}
+{"v":1,"rep":"OddpJO","seq":6004,"ts":1796507421274,"actor":"chk52b","type":"released","task":"qj8ByS","data":{"was_claimed_by":"chk52b","was_expires_at":1796517484}}

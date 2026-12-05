@@ -57,6 +57,9 @@ pub(crate) struct Cx<'a> {
     /// The outermost chain being checked may declare no names: it is in a function, or it is a
     /// `let` of a builder that is no language's root (`[settle.name-where]`).
     pub names_refused: bool,
+    /// A call inside the Program's chain was refused before its arguments could declare names, so a name
+    /// no one declared may be one of them: it is not reported (`finish_names`).
+    pub names_poisoned: bool,
     /// The names the Program being checked declares and uses, by kind.
     pub declared: Vec<crate::chain::NameSite>,
     /// Bare names written for a union of names: the union, the spelling, where, and the expression.
@@ -108,6 +111,7 @@ impl<'a> Cx<'a> {
             static_range: std::collections::HashMap::new(),
             chain_depth: 0,
             names_refused: false,
+            names_poisoned: false,
             declared: Vec::new(),
             union_names: Vec::new(),
             param_allowed: Vec::new(),

@@ -198,9 +198,7 @@ impl<'a> Cx<'a> {
         }
         self.record(chain.root_callee, ty, Res::Ctor);
         self.record(chain.root, ty, Res::Chain(chain.builder));
-        if self.chain_depth == 1 {
-            self.prescan_name_types(&sigs, &chain);
-        }
+        self.prescan_name_types(&sigs, &chain);
         let mut counts = vec![0u64; sigs.len()];
         for step in &chain.steps {
             self.record(step.callee, ty, Res::None);
@@ -283,7 +281,8 @@ impl<'a> Cx<'a> {
 
     /// The type of every name the chain's steps declare with a type their field fixes, noted before the
     /// chain is checked so a read that comes before the declaring step has it too
-    /// (`[typed.declaring-field]`). A name typed by a lambda's result is known only after its step.
+    /// (`[typed.declaring-field]`). A name typed by a lambda's result takes the type its lambda gives
+    /// (`probe_result`), in step order.
     fn prescan_name_types(&mut self, sigs: &[StepSig], chain: &Chain) {
         for step in &chain.steps {
             let ident = |c: &Self, e: ExprId| match &c.ast()[e].kind {
@@ -297,11 +296,36 @@ impl<'a> Cx<'a> {
                 {
                     self.note_name_type(kind, n, ty);
                 }
+                if sig.form == StepForm::Map
+                    && let (Some(kind), Some(item), [first, a]) = (sig.kind, sig.item, step.args)
+                    && a.label.is_none()
+                    && let Some(n) = ident(self, first.value)
+                    && let Some(r) = self.probe_result(a.value, item)
+                {
+                    self.note_name_type(kind, n, r);
+                }
                 continue;
             }
             let Some((_, _, case)) = self.union_list_case(sigs, step.name) else {
                 continue;
             };
+            // `[case.type-var]`: the lambda that gives the new name's `<T>` fixes it by its result.
+            let lead = case
+                .fields
+                .iter()
+                .position(|f| f.declares && !matches!(self.kind(f.ty), TyKind::List { .. } | TyKind::Map(..)));
+            if let Some(i) = lead
+                && let Some((g, kind)) = self.type_var_lambda(&case.fields, i)
+                && let Some(first) = step.args.first().filter(|a| a.label.is_none())
+                && let Some(l) = step
+                    .args
+                    .iter()
+                    .find(|b| b.label.as_deref() == Some(case.fields[g].name.as_str()))
+                && let Some(n) = ident(self, first.value)
+                && let Some(r) = self.probe_result(l.value, case.fields[g].ty)
+            {
+                self.note_name_type(kind, n, r);
+            }
             for (i, f) in case.fields.iter().enumerate() {
                 if !f.declares {
                     continue;
@@ -326,11 +350,23 @@ impl<'a> Cx<'a> {
                             }
                         }
                     }
-                    (TyKind::Map(k, _), ExprKind::Map(items)) => {
-                        if let TyKind::TypedName(d, x) = self.kind(k).clone() {
-                            for (key, _) in items {
-                                if let Some(n) = ident(self, key) {
-                                    self.note_typed(d, x, n);
+                    (TyKind::Map(k, v), ExprKind::Map(items)) => {
+                        let typed = match self.kind(k).clone() {
+                            TyKind::TypedName(d, x) => Some((d, Some(x))),
+                            TyKind::NameKind(d) => Some((d, None)),
+                            _ => None,
+                        };
+                        if let Some((d, x)) = typed {
+                            let kind = self.sema.types.intern(TyKind::NameKind(d));
+                            for (key, value) in items {
+                                let Some(n) = ident(self, key) else { continue };
+                                match x {
+                                    Some(x) if !matches!(self.kind(x), TyKind::Entry(_)) => self.note_typed(d, x, n),
+                                    _ => {
+                                        if let Some(r) = self.probe_result(value, v) {
+                                            self.note_name_type(kind, n, r);
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -489,21 +525,20 @@ impl<'a> Cx<'a> {
         }
     }
 
-    /// A name declared by a lambda in a `[<Name><T>: (<P>) -> <T>]` field: each name's type is
-    /// its own lambda's result type, which the kind must list (`[typed.declaring-field]`,
-    /// `[settle.typed-literal]`: a literal result takes the core's default). False when the
-    /// value is no such lambda.
-    pub(crate) fn declare_by_result(&mut self, kind: TyId, first: &Arg, value: ExprId, item: TyId) -> bool {
+    /// The lambda of a `[<Name><T>: (<P>) -> <T>]` field, checked against the field's function type with
+    /// `<T>` free: the kind it declares for and its result type
+    /// (`ERROR` when the lambda has none). `None` when the value is no such lambda.
+    fn lambda_result(&mut self, value: ExprId, item: TyId) -> Option<(DeclRef, TyId)> {
         let TyKind::Func { params, ret, fails } = self.kind(item).clone() else {
-            return false;
+            return None;
         };
         // `(<P>) -> <T>?` declares as `(<P>) -> <T>` does: a lambda that may give nothing.
         let maybe = self.sema.types.optional_inner(ret);
         let TyKind::Entry(d) = self.kind(maybe.unwrap_or(ret)).clone() else {
-            return false;
+            return None;
         };
         if !matches!(self.ast()[value].kind, ExprKind::Lambda { .. }) {
-            return false;
+            return None;
         }
         let free = self.sema.types.fresh_param("T");
         let want_ret = if maybe.is_some() {
@@ -513,16 +548,30 @@ impl<'a> Cx<'a> {
         };
         let want = self.sema.types.func(params, want_ret, fails);
         let t = self.expr(value, Some(want));
-        let mut known = None;
+        let mut result = ERROR;
         if let TyKind::Func { ret: r, .. } = self.kind(t).clone()
             && r != ERROR
             && r != NEVER
         {
-            let r = if maybe.is_some() {
+            result = if maybe.is_some() {
                 self.sema.types.optional_inner(r).unwrap_or(r)
             } else {
                 r
             };
+        }
+        Some((d, result))
+    }
+
+    /// A name declared by a lambda in a `[<Name><T>: (<P>) -> <T>]` field: each name's type is
+    /// its own lambda's result type, which the kind must list (`[typed.declaring-field]`,
+    /// `[settle.typed-literal]`: a literal result takes the core's default). False when the
+    /// value is no such lambda.
+    pub(crate) fn declare_by_result(&mut self, kind: TyId, first: &Arg, value: ExprId, item: TyId) -> bool {
+        let Some((d, r)) = self.lambda_result(value, item) else {
+            return false;
+        };
+        let mut known = None;
+        if r != ERROR {
             if self.listed_types(d).contains(&r) {
                 known = Some(r);
             } else {
@@ -537,6 +586,29 @@ impl<'a> Cx<'a> {
         }
         self.declare_name(kind, known, first);
         true
+    }
+
+    /// The type a lambda declares its name with, found ahead of the step that declares it so a read before
+    /// that step has it (`[typed.declaring-field]`). The lambda is checked and the check forgotten; the
+    /// type counts only when the lambda checked clean on what is known by now (a read of a name typed
+    /// by a later result waits for its own step).
+    fn probe_result(&mut self, value: ExprId, item: TyId) -> Option<TyId> {
+        let snap = self.snapshot();
+        let (used, unions, declared, declared_ty) = (
+            self.used.len(),
+            self.union_names.len(),
+            self.declared.len(),
+            self.declared_ty.len(),
+        );
+        let found = self.lambda_result(value, item);
+        let clean = self.sema.diags.len() == snap.diags;
+        self.restore(&snap);
+        self.used.truncate(used);
+        self.union_names.truncate(unions);
+        self.declared.truncate(declared);
+        self.declared_ty.truncate(declared_ty);
+        let (d, r) = found?;
+        (clean && r != ERROR && self.listed_types(d).contains(&r)).then_some(r)
     }
 
     fn check_step(&mut self, sig: &StepSig, step: &Step) {
@@ -965,11 +1037,12 @@ impl<'a> Cx<'a> {
     fn finish_names(&mut self) {
         let used = std::mem::take(&mut self.used);
         let declared = std::mem::take(&mut self.declared);
+        let poisoned = std::mem::take(&mut self.names_poisoned);
         self.declared_ty.clear();
         self.name_types.clear();
         self.finish_union_names(&declared);
         for (kind, n, span) in used {
-            if declared.iter().any(|(k, m, _)| *k == kind && *m == n) || self.data_has(kind, &n) {
+            if poisoned || declared.iter().any(|(k, m, _)| *k == kind && *m == n) || self.data_has(kind, &n) {
                 continue;
             }
             let mut all: Vec<String> = declared
