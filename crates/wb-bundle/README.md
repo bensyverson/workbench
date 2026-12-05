@@ -1,0 +1,27 @@
+# wb-bundle: the single-file page
+
+Builds the one HTML file that holds the whole page: the thin layer's files (`web/`), the core's wasm as base64, and the Bench documents the page opens. It opens from `file://` and runs in a published artifact. One builder serves two callers: `wb bundle` in the terminal ([wb-commands](../wb-commands/README.md)) and the page's own download button (through [wb-core](../wb-core/README.md), which is handed the wasm bytes the page already holds). Builds for `wasm32-unknown-unknown`; no dependencies.
+
+```rust,ignore
+let html = wb_bundle::build(&wasm_bytes, &[wb_bundle::Doc { name: "a.bench", text: "bench 1\n" }]);
+```
+
+## API
+
+| Item | Does |
+|---|---|
+| `build(wasm, docs) -> String` | `web/index.html` with its three markers filled: the stylesheet, the data (`#wb-wasm` base64, `#wb-docs` JSON) and one module script |
+| `join_modules(files)` | concatenates the modules in dependency order, dropping each one-line `import` and a leading `export ` |
+| `base64(bytes)` | standard base64 with padding |
+| `Doc { name, text }` | a document; the first is the one the page opens |
+
+## Invariants
+
+- **Output is a pure function of its inputs**: the same wasm and documents give the same bytes.
+- **The web files are embedded at compile time** (`include_str!` of `web/`), so a change to `web/` rebuilds this crate, and a bundle never reads the disk.
+- **Web modules obey the join rules**: imports are one line each and start at column 0; `export` is only ever a line's first word; no two modules declare the same top-level name.
+- **Documents are JSON in a `<script>`**, with `<` escaped, so no text can close the element.
+
+## Traps
+
+- **The page shows a blank screen after a `web/` edit** → a module broke the join rules (a multi-line import, or two modules sharing a top-level name); run `wb bundle` and `node --check` the module script (the `wb-cli` bundle test does). (confirmed 2026-12-04)

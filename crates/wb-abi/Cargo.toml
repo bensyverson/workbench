@@ -1,0 +1,9 @@
+[package]
+name = "wb-abi"
+description = "The boundary between the Rust core and the page: the output frame, defined once, and the generator of web/abi.js."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true

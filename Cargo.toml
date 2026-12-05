@@ -7,8 +7,12 @@ members = [
     "crates/bench-syntax",
     "crates/bench-check",
     "crates/bench-eval",
+    "crates/wb-abi",
+    "crates/wb-bundle",
     "crates/wb-commands",
+    "crates/wb-core",
     "crates/wb-cli",
+    "crates/wb-wasm",
 ]
 
 [workspace.package]

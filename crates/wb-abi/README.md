@@ -1,0 +1,32 @@
+# wb-abi: the boundary between the core and the page
+
+The output frame, defined once. The wasm answers every call with one frame of little-endian `u32` words and a blob of bytes: the DOM patches the call made, the visible window's text and highlight spans, diagnostics with UTF-16 ranges, requests to the host, an undo or redo step, and a panic message if the previous core died. Only flat values cross: no tree, no object. [wb-wasm](../wb-wasm/README.md) encodes frames; `web/abi.js` decodes them and is generated from this crate, so the two cannot disagree. No dependencies; builds for `wasm32-unknown-unknown`.
+
+```rust,ignore
+let mut bytes = Vec::new();
+wb_abi::Frame { text_len: 3, ..Default::default() }.encode(&mut bytes);
+let back = wb_abi::Frame::decode(&bytes)?;   // for tests and tools; the page uses web/abi.js
+```
+
+Regenerate the page's decoder after a change to `schema.rs`: `cargo run -p wb-abi --example gen_abi > web/abi.js`.
+
+## API
+
+| Item | Does |
+|---|---|
+| `schema` | every number the frame uses, as `u32` constants in groups (`header`, `flags`, `span_kind`, `severity`, `stride`, `request`, `mime`, `event`, `op`), each with an `ALL` table; `VERSION`, `PATCH_ARGS`, `ROOT_NODE` |
+| `Frame`, `Patch`, `Request`, `Span16`, `Diag16`, `EditStep`, `Window` | a frame as data; ranges are UTF-16 units |
+| `Frame::encode(&mut Vec<u8>)`, `Frame::decode(&[u8])` | the writer, and a reader that refuses another version, a short frame, a bad opcode or a blob range outside the blob |
+| `abi_js()` | the text of `web/abi.js`: the groups as frozen objects, and `readFrame(buffer)` |
+
+## Invariants
+
+- **One definition.** Header words, opcodes and kinds exist once, in `schema.rs`; the JS file is generated from the same tables. `tests/frame.rs` fails when the committed `web/abi.js` differs from `abi_js()`.
+- **Header indices are table positions** (`0..WORDS`); a new header word goes at the end and bumps `VERSION`.
+- **Strings are UTF-8 in the blob** and named by offset and length; the window's and an edit's text are UTF-16 in their own sections, padded to a whole word.
+- **Patches address nodes by id.** Id 0 is the page's root element; the core allocates the rest.
+- **A frame's size follows what changed**, not the document: spans and text are only the requested window's.
+
+## Traps
+
+- **`web_abi_js_is_the_generators_output` fails** → run the generator command above and commit the new `web/abi.js`. (confirmed 2026-12-04)

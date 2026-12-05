@@ -1,0 +1,57 @@
+// A fake DOM with only what the page's modules touch, for the node tests. Not a browser: it
+// has no layout, no events beyond what a test fires, and no IME.
+
+export class El {
+  constructor(tag = "div") {
+    this.tag = tag;
+    this.children = [];
+    this.attrs = {};
+    this.listeners = {};
+    this.parent = null;
+    this._text = "";
+    this.style = {};
+    this.value = "";
+    this.selectionStart = 0;
+    this.selectionEnd = 0;
+    this.scrollTop = 0;
+    this.scrollLeft = 0;
+    this.clientHeight = 400;
+    this.classList = { add: () => {} };
+    this.clicked = 0;
+  }
+  get parentElement() { return this.parent; }
+  get isConnected() { return this.parent !== null; }
+  appendChild(c) { c.parent = this; this.children.push(c); return c; }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  addEventListener(k, f) { (this.listeners[k] ||= []).push(f); }
+  set textContent(t) { this.children = []; this._text = t; }
+  get textContent() { return this._text + this.children.map((c) => c.textContent).join(""); }
+  contains(o) { for (let n = o; n; n = n.parent) if (n === this) return true; return false; }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
+  click() { this.clicked++; for (const f of this.listeners.click || []) f({}); }
+  find(tag) { return this.children.flatMap((c) => (c.tag === tag ? [c] : [])).concat(this.children.flatMap((c) => c.find(tag))); }
+  setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; }
+  setRangeText(t, a, b, mode) { this.value = this.value.slice(0, a) + t + this.value.slice(b); if (mode === "end") this.selectionStart = this.selectionEnd = a + t.length; }
+  focus() {}
+  /** The editor widget sets innerHTML to a layer and a textarea; give it those two. */
+  set innerHTML(_) {
+    const pre = new El("pre");
+    const code = new El("code");
+    pre.appendChild(code);
+    this.layer = code;
+    this.box = new El("textarea");
+    this.children = [pre, this.box];
+  }
+  querySelector(sel) { return sel === "code" ? this.layer : this.box; }
+}
+
+/** Installs a fake `document` whose elements `byId` names. */
+export function installDocument(byId = {}) {
+  globalThis.document = {
+    createElement: (t) => new El(t),
+    createElementNS: (_ns, t) => new El(t),
+    getElementById: (id) => byId[id] ?? null,
+    body: new El("body"),
+  };
+  return globalThis.document;
+}

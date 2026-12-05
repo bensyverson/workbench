@@ -1,0 +1,333 @@
+//! The session: the open document, what the page shows of it, and every call the page makes.
+//! Each call answers with one [`Frame`] of everything it changed.
+
+use crate::model::{Finding, Model, Step, finding, from_utf16};
+use crate::nodes::Nodes;
+use crate::page;
+use crate::result::{Outcome, render};
+use crate::run::run_function;
+use bench_check::{FileId, MemorySources, check};
+use wb_abi::schema::{event, flags, mime};
+use wb_abi::{EditStep, Frame, Request, Span16, Window};
+use wb_bundle::{Doc, build};
+
+/// Quiet time after the last edit before the document is checked and the function run again.
+pub const SETTLE_MS: f64 = 250.0;
+/// Lines with text and spans in a frame until the page says which it is looking at.
+const DEFAULT_WINDOW: (usize, usize) = (0, 120);
+/// Diagnostics a frame carries for underlines; the findings list is cut by the same limit.
+const MAX_DIAGS: usize = 500;
+
+/// A call that could not be applied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// The range is not on character boundaries of the core's text.
+    Range,
+}
+
+/// What the page's chrome shows now, to patch only what changed.
+#[derive(Default)]
+struct Shown {
+    functions: Option<Vec<String>>,
+    findings: Option<Vec<Finding>>,
+    status: String,
+}
+
+pub struct Session {
+    model: Model,
+    name: String,
+    win: (usize, usize),
+    nodes: Nodes,
+    shown: Shown,
+    chosen: Option<String>,
+    settle_due: Option<f64>,
+    /// The checker's findings for the current text; `None` once an edit makes them stale.
+    checked: Option<Vec<Finding>>,
+    notice: Option<String>,
+    requests: Vec<Request>,
+}
+
+impl Default for Session {
+    fn default() -> Session {
+        Session::new()
+    }
+}
+
+impl Session {
+    pub fn new() -> Session {
+        Session {
+            model: Model::default(),
+            name: "page.bench".into(),
+            win: DEFAULT_WINDOW,
+            nodes: Nodes::new(0),
+            shown: Shown::default(),
+            chosen: None,
+            settle_due: None,
+            checked: None,
+            notice: None,
+            requests: Vec::new(),
+        }
+    }
+
+    /// The page's first frame: the chrome, with no document.
+    pub fn init(&mut self) -> Frame {
+        page::chrome(&mut self.nodes);
+        self.frame(0.0, None)
+    }
+
+    /// Opens a document, replacing the open one and its undo history.
+    pub fn load(&mut self, name: &str, text: &[u16], now: f64) -> Frame {
+        self.name = name.to_string();
+        self.model.set_text(from_utf16(text));
+        self.chosen = None;
+        self.edited(now);
+        self.frame(now, None)
+    }
+
+    pub fn edit(&mut self, start: usize, end: usize, with: &[u16], now: f64) -> Result<Frame, Refused> {
+        self.model
+            .edit(start, end, &from_utf16(with), now)
+            .ok_or(Refused::Range)?;
+        self.edited(now);
+        Ok(self.frame(now, None))
+    }
+
+    /// The page hands over the box's whole text: the core finds the one edit it differs by.
+    pub fn replace_text(&mut self, text: &[u16], caret: usize, now: f64) -> Frame {
+        self.model.replace_all(from_utf16(text), caret, now);
+        self.edited(now);
+        self.frame(now, None)
+    }
+
+    pub fn undo(&mut self, now: f64) -> Option<Frame> {
+        let step = self.model.undo(now)?;
+        self.edited(now);
+        Some(self.frame(now, Some(edit_step(step))))
+    }
+
+    pub fn redo(&mut self, now: f64) -> Option<Frame> {
+        let step = self.model.redo(now)?;
+        self.edited(now);
+        Some(self.frame(now, Some(edit_step(step))))
+    }
+
+    pub fn compose(&mut self, on: bool, now: f64) -> Frame {
+        if on {
+            self.model.begin_composition();
+        } else {
+            self.model.end_composition(now);
+        }
+        self.frame(now, None)
+    }
+
+    /// Lines `lo..hi` get text and spans in each frame; `hi == 0` means every line.
+    pub fn set_window(&mut self, lo: usize, hi: usize) -> Frame {
+        self.win = (lo, hi);
+        self.frame(0.0, None)
+    }
+
+    /// Time passed: a deferred reparse, or the settled check and run, may be due.
+    pub fn tick(&mut self, now: f64) -> Option<Frame> {
+        let reparsed = self.model.tick(now);
+        let due = self.settle_due.is_some_and(|d| now >= d) && !self.model.stale && !self.model.composing;
+        if due {
+            self.settle();
+        }
+        (reparsed || due || self.settle_due.is_some()).then(|| self.frame(now, None))
+    }
+
+    /// An event on a node the page was told to listen on.
+    pub fn event(&mut self, node: u32, kind: u32, value: u32, now: f64) -> Frame {
+        if node == page::PICKER && kind == event::CHANGE {
+            if let Some(f) = self.model.functions.get(value as usize) {
+                self.chosen = Some(f.clone());
+                self.settle();
+            }
+        } else if node == page::DOWNLOAD && kind == event::CLICK {
+            self.requests.push(Request::NeedWasm);
+        }
+        self.frame(now, None)
+    }
+
+    /// The page offers itself as a file; `wasm` is the core's own bytes, which the page holds.
+    pub fn bundle(&mut self, wasm: &[u8]) -> Frame {
+        let html = build(
+            wasm,
+            &[Doc {
+                name: &self.name,
+                text: &self.model.text,
+            }],
+        );
+        let stem = self.name.rsplit_once('.').map_or(self.name.as_str(), |(s, _)| s);
+        self.requests.push(Request::Download {
+            name: format!("{stem}.html"),
+            mime: mime::HTML,
+            bytes: html.into_bytes(),
+        });
+        self.frame(0.0, None)
+    }
+
+    /// The previous core panicked; show the message (the page keeps the text and restarts the core).
+    pub fn panic_notice(&mut self, message: &str) -> Frame {
+        self.notice = Some(message.to_string());
+        self.nodes.text(
+            page::NOTICE,
+            &format!("The core stopped ({message}) and was restarted. Your text is kept; undo history is not."),
+        );
+        let mut f = self.frame(0.0, None);
+        f.panic = Some(message.to_string());
+        f
+    }
+
+    /// The document as UTF-16 units, for the page's sync check.
+    pub fn text_units(&self) -> Vec<u16> {
+        self.model.text.encode_utf16().collect()
+    }
+
+    // ---- inside ---------------------------------------------------------------------------
+
+    /// The text changed: checks are stale and a new settle is due.
+    fn edited(&mut self, now: f64) {
+        self.checked = None;
+        self.settle_due = Some(now + SETTLE_MS);
+    }
+
+    /// Checks the document and runs the chosen function; the result and the findings follow.
+    fn settle(&mut self) {
+        self.settle_due = None;
+        let c = check(&self.name, &self.model.text, &MemorySources::default());
+        self.checked = Some(
+            c.diagnostics
+                .iter()
+                .filter(|d| d.file == FileId(0))
+                .filter_map(|d| finding(&self.model.map, &d.diagnostic))
+                .collect(),
+        );
+        if self.chosen.as_ref().is_none_or(|c| !self.model.functions.contains(c)) {
+            self.chosen = self.model.functions.first().cloned();
+        }
+        let outcome = match (&self.chosen, c.ok()) {
+            (_, false) => Outcome::Idle("Fix the findings to run a function.".into()),
+            (None, true) => Outcome::Idle("This file has no function without parameters to run.".into()),
+            (Some(f), true) => run_function(&self.name, &self.model.text, f),
+        };
+        self.nodes.clear(page::RESULT);
+        render(&mut self.nodes, page::RESULT, &outcome);
+    }
+
+    fn findings(&self) -> &[Finding] {
+        self.checked.as_deref().unwrap_or(&self.model.diags)
+    }
+
+    fn status(&self) -> String {
+        if self.settle_due.is_some() {
+            return "checking...".into();
+        }
+        match self.findings().len() {
+            0 => "ok".into(),
+            1 => "1 finding".into(),
+            n => format!("{n} findings"),
+        }
+    }
+
+    /// Patches the chrome where what it shows differs from what is true.
+    fn sync_chrome(&mut self) {
+        if self.shown.functions.as_ref() != Some(&self.model.functions) {
+            if self.chosen.as_ref().is_none_or(|c| !self.model.functions.contains(c)) {
+                self.chosen = self.model.functions.first().cloned();
+            }
+            page::picker(&mut self.nodes, &self.model.functions, self.chosen.as_deref());
+            self.shown.functions = Some(self.model.functions.clone());
+        }
+        let status = self.status();
+        if status != self.shown.status {
+            self.nodes.text(page::STATUS, &status);
+            self.shown.status = status;
+        }
+        let findings: Vec<Finding> = self.findings().iter().take(MAX_DIAGS).cloned().collect();
+        if self.shown.findings.as_ref() != Some(&findings) {
+            self.nodes.clear(page::FINDINGS);
+            for f in &findings {
+                let at = self
+                    .model
+                    .map
+                    .byte(f.d.start as usize)
+                    .and_then(|b| self.model.map.position(b))
+                    .map_or((1, 0), |p| (p.line, p.column));
+                page::finding_row(&mut self.nodes, at.0, at.1 + 1, &f.code, &f.d.message, &f.tip);
+            }
+            self.shown.findings = Some(findings);
+        }
+    }
+
+    fn window(&self) -> (Window, Vec<Span16>) {
+        let m = &self.model;
+        let n = m.nlines();
+        let (lo, hi) = if self.win.1 == 0 {
+            (0, n)
+        } else {
+            let lo = self.win.0.min(n);
+            (lo, self.win.1.clamp(lo, n))
+        };
+        let line_starts: Vec<u32> = (lo..=hi)
+            .map(|i| m.map.utf16(m.line_bytes[i]).unwrap_or(0) as u32)
+            .collect();
+        let text: Vec<u16> = m.text[m.line_bytes[lo]..m.line_bytes[hi]].encode_utf16().collect();
+        let (from, to) = (line_starts[0], line_starts[line_starts.len() - 1]);
+        // Spans are sorted by start and never overlap, so the window's are a slice.
+        let a = m.spans.partition_point(|s| s.end <= from);
+        let b = m.spans.partition_point(|s| s.start < to).max(a);
+        (
+            Window {
+                lo: lo as u32,
+                hi: hi as u32,
+                line_starts,
+                text,
+            },
+            m.spans[a..b].to_vec(),
+        )
+    }
+
+    /// Builds the frame for what the call changed. `now` schedules the timer a pending settle needs.
+    fn frame(&mut self, now: f64, edit: Option<EditStep>) -> Frame {
+        self.sync_chrome();
+        let (window, spans) = self.window();
+        let mut requests = std::mem::take(&mut self.requests);
+        let wait = match (self.settle_due, self.model.stale) {
+            // While an IME composition is open nothing settles, so do not wake every 10 ms to find that out.
+            (Some(d), _) => Some((d - now).max(if self.model.composing { 150.0 } else { 10.0 })),
+            (None, true) => Some(crate::model::QUIET_MS),
+            (None, false) => None,
+        };
+        if let Some(ms) = wait {
+            requests.push(Request::Timer {
+                ms: ms.clamp(10.0, 1000.0) as u32,
+            });
+        }
+        let (undo_depth, redo_depth) = self.model.history.depths();
+        Frame {
+            flags: if self.model.stale { flags::STALE } else { 0 }
+                | if self.model.composing { flags::COMPOSING } else { 0 },
+            text_len: self.model.len16() as u32,
+            nlines: self.model.nlines() as u32,
+            window,
+            spans,
+            diags: self.findings().iter().take(MAX_DIAGS).map(|f| f.d.clone()).collect(),
+            patches: self.nodes.take(),
+            requests,
+            edit,
+            undo_depth: undo_depth as u32,
+            redo_depth: redo_depth as u32,
+            panic: None,
+        }
+    }
+}
+
+fn edit_step(s: Step) -> EditStep {
+    EditStep {
+        start: s.start as u32,
+        del: s.del as u32,
+        text: s.text.encode_utf16().collect(),
+        caret: s.caret as u32,
+    }
+}

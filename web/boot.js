@@ -1,0 +1,150 @@
+// Starts the page: finds the wasm and the documents the page file carries, starts the core,
+// wires the editor, the DOM and the host together, and restarts the core with the text kept
+// when it panics. Every branch here is about the browser.
+import { MIME, REQUEST } from "./abi.js";
+import { createDom, requestsOf } from "./dom.js";
+import { createEditor } from "./text-input.js";
+import { createHost, download } from "./host.js";
+
+const root = /** @type {HTMLElement} */ (document.getElementById("wb-root"));
+const now = () => performance.now();
+
+/** @param {string} b64 */
+function fromBase64(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** The core's bytes: inlined in the page file, or a sibling core.wasm next to a served page. */
+async function readWasm() {
+  const inline = document.getElementById("wb-wasm");
+  if (inline && inline.textContent && inline.textContent.trim()) return fromBase64(inline.textContent.trim());
+  return new Uint8Array(await (await fetch("core.wasm")).arrayBuffer());
+}
+
+/** @returns {Array<{ name: string, text: string }>} */
+function readDocs() {
+  const el = document.getElementById("wb-docs");
+  return el && el.textContent ? JSON.parse(el.textContent) : [];
+}
+
+/** @type {Uint8Array} */
+let wasm;
+/** @type {ReturnType<typeof createEditor> | null} */
+let editor = null;
+/** @type {ReturnType<typeof createHost>} */
+let host;
+let docName = "page.bench";
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let timer;
+
+const dom = createDom(root, {
+  event: (node, kind, value) => { void send("event", [node, kind, value, now()]); },
+  mountEditor: (_id, el) => {
+    editor = createEditor(el, {
+      edit: async (s, e, t, t0) => (await send("edit", [s, e, t, now()], t0)).code,
+      replace: (t, caret, t0) => send("replace", [t, caret, now()], t0),
+      undo: () => send("undo", [now()]),
+      redo: () => send("redo", [now()]),
+      compose: (on) => send("compose", [on ? 1 : 0, now()]),
+      window: (lo, hi) => send("window", [lo, hi]),
+      idle: () => host.pending() === 0,
+    });
+  },
+});
+
+/** @param {import("./abi.js").Frame} f */
+function handle(f) {
+  dom.apply(f);
+  if (editor) {
+    editor.applyStep(f);
+    editor.paint(f);
+  }
+  if (f.panic) console.error("the core stopped and was restarted:", f.panic);
+  for (const r of requestsOf(f)) {
+    if (r.kind === REQUEST.TIMER) {
+      clearTimeout(timer);
+      timer = setTimeout(() => { void send("tick", [now()]); }, r.a);
+    } else if (r.kind === REQUEST.DOWNLOAD) {
+      download(f.str(r.a, r.b), f.blob.slice(r.c, r.c + r.d), r.e === MIME.HTML ? "text/html" : "text/plain");
+    } else if (r.kind === REQUEST.NEED_WASM) {
+      void send("bundle", [wasm]);
+    }
+  }
+}
+
+/**
+ * One call to the core, and the frame it answers with applied.
+ * @param {string} op
+ * @param {any[]} args
+ * @param {number=} t0
+ */
+async function send(op, args, t0) {
+  const r = await host.call(op, args, t0);
+  if (r.frame) {
+    handle(r.frame);
+    host.record(r.trace);
+  }
+  return r;
+}
+
+/** Builds the page, then opens the document. @param {string} text @param {string=} panicMessage */
+async function open(text, panicMessage) {
+  await send("init", []);
+  if (editor) editor.setText(text);
+  await send("load", [docName, text, now()]);
+  if (panicMessage) await send("notice", [panicMessage]);
+}
+
+/** The core panicked: the page keeps the text, throws the core away and starts a fresh one. @param {string} message */
+async function recover(message) {
+  const text = editor ? editor.text() : "";
+  editor = null;
+  dom.reset();
+  await host.restart();
+  await open(text, message);
+}
+
+/** A timing readout for `?trace`: where a key's time goes, leg by leg. */
+function traceView() {
+  const pre = document.createElement("pre");
+  pre.id = "wb-trace";
+  document.body.appendChild(pre);
+  const f = (/** @type {{ median: number, p95: number }} */ l) => `${l.median.toFixed(1)} / ${l.p95.toFixed(1)}`;
+  const timer = setInterval(() => {
+    if (!pre.isConnected) return clearInterval(timer);
+    const s = host.summary("edit", 50);
+    if (!s.calls) return;
+    const len = editor ? editor.box().length : 0;
+    pre.textContent =
+      `last ${s.calls} edits, ms (median / p95), ${len} chars, frame ${s.frameBytes} bytes\n` +
+      `event to post     ${f(s.eventToPost)}\n` +
+      `post to worker    ${f(s.toWorker)}\n` +
+      `wasm call         ${f(s.wasm)}\n` +
+      `copy frame out    ${f(s.copyOut)}\n` +
+      `worker to page    ${f(s.fromWorker)}\n` +
+      `apply frame       ${f(s.applyFrame)}\n` +
+      `event to DOM      ${f(s.eventToDom)}`;
+  }, 500);
+  /** @type {any} */ (window).wbTrace = () => host.trace.slice();
+  // To see the panic recovery by hand: call wbCrash() in the console; the page restarts the core and keeps the text.
+  /** @type {any} */ (window).wbCrash = () => send("crash", []);
+}
+
+async function main() {
+  wasm = await readWasm();
+  const docs = readDocs();
+  if (docs.length) docName = docs[0].name;
+  host = createHost(/** @type {ArrayBuffer} */ (wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength)), {
+    onPanic: (m) => { void recover(m); },
+  });
+  await host.start();
+  if (location.search.includes("trace")) traceView();
+  await open(docs.length ? docs[0].text : "");
+}
+
+main().catch((e) => {
+  root.textContent = `The page could not start: ${e && e.message ? e.message : e}`;
+});

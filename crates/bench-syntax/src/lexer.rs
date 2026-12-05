@@ -74,6 +74,79 @@ pub struct Token<'a> {
 pub struct Lexed<'a> {
     pub tokens: Vec<Token<'a>>,
     pub diagnostics: Vec<Diagnostic>,
+    /// Every `//` comment, in source order (the parser never sees them).
+    pub comments: Vec<Comment>,
+}
+
+/// A `//` comment: from the slashes to the end of the line (the newline excluded).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Comment {
+    pub start: usize,
+    pub end: usize,
+    /// A `///` line on a line of its own that starts a doc comment (`////` is a plain comment).
+    pub doc: bool,
+}
+
+/// What a [`SourceToken`] is, for a reader of the source (an editor's highlighter, a formatter).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TokenKind {
+    Ident,
+    Keyword,
+    Int,
+    Float,
+    Str,
+    Char,
+    Punct,
+    Comment,
+    DocComment,
+}
+
+/// One token of a parsed file with its byte span: the parser's tokens and the comments it
+/// skipped, in source order. No `Eof`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SourceToken {
+    pub kind: TokenKind,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// The tokens and comments of a lex as one source-ordered list.
+pub fn source_tokens(lexed: &Lexed<'_>) -> Vec<SourceToken> {
+    let mut out = Vec::with_capacity(lexed.tokens.len() + lexed.comments.len());
+    let mut comments = lexed.comments.iter().peekable();
+    let mut push_comments_before = |out: &mut Vec<SourceToken>, at: usize| {
+        while let Some(c) = comments.next_if(|c| c.start < at) {
+            out.push(SourceToken {
+                kind: if c.doc {
+                    TokenKind::DocComment
+                } else {
+                    TokenKind::Comment
+                },
+                start: c.start,
+                end: c.end,
+            });
+        }
+    };
+    for t in &lexed.tokens {
+        push_comments_before(&mut out, t.start);
+        let kind = match t.kind {
+            Kind::Ident => TokenKind::Ident,
+            Kind::Kw => TokenKind::Keyword,
+            Kind::Int => TokenKind::Int,
+            Kind::Float => TokenKind::Float,
+            Kind::Str => TokenKind::Str,
+            Kind::Char => TokenKind::Char,
+            Kind::Punct => TokenKind::Punct,
+            Kind::Eof => continue,
+        };
+        out.push(SourceToken {
+            kind,
+            start: t.start,
+            end: t.end,
+        });
+    }
+    push_comments_before(&mut out, usize::MAX);
+    out
 }
 
 const NONE: u32 = 0x11_0000;
@@ -160,6 +233,7 @@ struct Lexer<'a> {
     end: usize,
     tokens: Vec<Token<'a>>,
     diags: Vec<Diagnostic>,
+    comments: Vec<Comment>,
     nl: bool,
     doc: Option<Vec<String>>,
 }
@@ -173,6 +247,7 @@ pub fn lex(src: &str, start: usize, end: usize) -> Lexed<'_> {
         end,
         tokens: Vec::new(),
         diags: Vec::new(),
+        comments: Vec::new(),
         nl: false,
         doc: None,
     };
@@ -180,6 +255,7 @@ pub fn lex(src: &str, start: usize, end: usize) -> Lexed<'_> {
     Lexed {
         tokens: lx.tokens,
         diagnostics: lx.diags,
+        comments: lx.comments,
     }
 }
 
@@ -488,6 +564,11 @@ impl<'a> Lexer<'a> {
                     Some(e) if e <= end => e,
                     _ => end,
                 };
+                self.comments.push(Comment {
+                    start: i,
+                    end: e,
+                    doc: self.at(i + 2) == 47 && self.at(i + 3) != 47 && !line_has_token,
+                });
                 if self.at(i + 2) == 47 && self.at(i + 3) != 47 && !line_has_token && i + 3 <= e {
                     let mut line = self.slice(i + 3, e);
                     line = line.strip_prefix(' ').unwrap_or(line);

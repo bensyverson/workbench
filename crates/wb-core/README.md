@@ -1,0 +1,40 @@
+# wb-core: the page's model
+
+What the page is, decided in Rust: the open document (UTF-8 text with a UTF-16 map at the edge, undo history, highlight spans, diagnostics), the chrome (a bar with a function picker, the editor, a side panel with the result and the findings) and the result views, all answered as [`wb_abi::Frame`](../wb-abi/README.md)s of DOM patches. [wb-wasm](../wb-wasm/README.md) exports a `Session` and nothing else; the page's `web/` layer draws what comes back. Builds for `wasm32-unknown-unknown`.
+
+```rust,ignore
+let mut s = wb_core::Session::new();
+let chrome = s.init();                                   // patches for the page's first paint
+let units: Vec<u16> = "bench 1\nfn one() -> int { return 1 }\n".encode_utf16().collect();
+let opened = s.load("a.bench", &units, 0.0);             // text, spans, the picker; a timer request
+let settled = s.tick(300.0);                             // checks, runs `one`, patches the result
+```
+
+## API
+
+| Item | Does |
+|---|---|
+| `Session::init()`, `load(name, text, now)` | the chrome; open a document (replaces the text and clears the undo history) |
+| `edit(start, end, text, now)`, `replace_text(text, caret, now)` | an edit in UTF-16 units (`Err(Refused::Range)` off a character boundary); the whole box's text, for what an edit cannot say: the core finds the one range it differs by |
+| `undo(now)`, `redo(now)`, `compose(on, now)` | history is the core's; an IME composition is one step |
+| `set_window(lo, hi)` | the lines a frame carries text and spans for (the page's visible window and a margin) |
+| `tick(now)` | the core-decided debounce: a deferred reparse (documents of 200 KB or more) and the settled check-and-run, 250 ms after the last edit |
+| `event(node, kind, value, now)` | a click or change on a node the chrome listens on (the picker, the download button) |
+| `bundle(wasm)` | a download request of the single-file page, built by [wb-bundle](../wb-bundle/README.md) |
+| `panic_notice(message)` | the restarted core shows why |
+| `model::Model`, `history::History` | the text model and its undo grouping (a typing run, a backspace run, one composition each; a pause, a newline or a paste closes a group) |
+| `result::{render, classify, Outcome}` | a value by its shape: text, a table for a list of records, a plot (one SVG path of dots) for a list of number pairs |
+| `run::run_function(name, text, function)` | `wb bench run` through [wb-commands](../wb-commands/README.md), as an `Outcome` |
+
+## Invariants
+
+- **No workbench vocabulary.** The result views are chosen by a value's shape, never by what it means; the picker lists the file's functions that take no parameters.
+- **The text is decided here, once.** The page never diffs or stores the document: it reports ranges, or hands the whole box over and the core diffs.
+- **Replacing the document clears the undo history**, so an old step never edits new text.
+- **Frames carry the window only**: line starts, text and spans for the lines asked for, so a key's frame is a few KB on a 10,000-line file.
+- **A frame patches only what changed** (status, picker options, findings rows, result), compared against what the page shows.
+- **Per edit the whole file is lexed and parsed once** (`bench_syntax::parse` returns its tokens); the check and the run wait for `SETTLE_MS` of quiet.
+
+## Traps
+
+- **Findings from the checker vanish on the next keystroke** → by design: they describe the text they were computed for; the parser's findings show immediately and the checker's return when the page settles. (confirmed 2026-12-04)

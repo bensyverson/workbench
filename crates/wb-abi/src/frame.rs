@@ -1,0 +1,403 @@
+//! The output frame as data, its encoder and a decoder (the decoder is for tests and tools;
+//! the page's decoder is `web/abi.js`, generated from the same `schema`).
+//!
+//! Layout, in little-endian `u32` words: the header (`schema::header::WORDS`), the window's
+//! line starts (`WIN_HI - WIN_LO + 1`, UTF-16 offsets, the last closing the window), the spans,
+//! the diagnostics, the requests, the patch words, the edit text (UTF-16, padded to a word),
+//! the window text (UTF-16, padded), and a blob of bytes (strings are UTF-8) that records
+//! point into by offset and length.
+
+use crate::schema::{self as s, header as h, op, stride};
+
+/// A highlight span in UTF-16 units; `kind` is a `schema::span_kind`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Span16 {
+    pub start: u32,
+    pub end: u32,
+    pub kind: u32,
+}
+
+/// A diagnostic with its range in UTF-16 units.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diag16 {
+    pub start: u32,
+    pub end: u32,
+    /// The number part of the code (`E012` is 12).
+    pub code: u32,
+    /// A `schema::severity`.
+    pub severity: u32,
+    pub message: String,
+}
+
+/// One change to the page's DOM, by node id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Patch {
+    Create {
+        id: u32,
+        parent: u32,
+        svg: bool,
+        tag: String,
+    },
+    Attr {
+        id: u32,
+        name: String,
+        value: String,
+    },
+    Text {
+        id: u32,
+        text: String,
+    },
+    Clear {
+        id: u32,
+    },
+    Remove {
+        id: u32,
+    },
+    Listen {
+        id: u32,
+        event: u32,
+    },
+    Editor {
+        id: u32,
+        parent: u32,
+    },
+}
+
+/// Something the core asks the host to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    Timer { ms: u32 },
+    Download { name: String, mime: u32, bytes: Vec<u8> },
+    NeedWasm,
+}
+
+/// An undo or redo step for the editor to apply: replace `del` units at `start`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditStep {
+    pub start: u32,
+    pub del: u32,
+    pub text: Vec<u16>,
+    pub caret: u32,
+}
+
+/// The lines the frame carries text and spans for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Window {
+    pub lo: u32,
+    pub hi: u32,
+    /// `hi - lo + 1` UTF-16 offsets.
+    pub line_starts: Vec<u32>,
+    pub text: Vec<u16>,
+}
+
+impl Default for Window {
+    /// An empty window: no lines, one closing line start.
+    fn default() -> Window {
+        Window {
+            lo: 0,
+            hi: 0,
+            line_starts: vec![0],
+            text: Vec::new(),
+        }
+    }
+}
+
+/// One output frame: everything a call changed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Frame {
+    pub flags: u32,
+    pub text_len: u32,
+    pub nlines: u32,
+    pub window: Window,
+    pub spans: Vec<Span16>,
+    pub diags: Vec<Diag16>,
+    pub patches: Vec<Patch>,
+    pub requests: Vec<Request>,
+    pub edit: Option<EditStep>,
+    pub undo_depth: u32,
+    pub redo_depth: u32,
+    pub panic: Option<String>,
+}
+
+/// Why bytes are not a frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DecodeError {
+    Short,
+    Version(u32),
+    Corrupt(&'static str),
+}
+
+#[derive(Default)]
+struct Blob(Vec<u8>);
+
+impl Blob {
+    fn put(&mut self, bytes: &[u8]) -> (u32, u32) {
+        let at = self.0.len() as u32;
+        self.0.extend_from_slice(bytes);
+        (at, bytes.len() as u32)
+    }
+}
+
+fn words(out: &mut Vec<u8>, ws: &[u32]) {
+    for w in ws {
+        out.extend_from_slice(&w.to_le_bytes());
+    }
+}
+
+fn units(out: &mut Vec<u8>, us: &[u16]) {
+    for u in us {
+        out.extend_from_slice(&u.to_le_bytes());
+    }
+    if us.len() % 2 == 1 {
+        out.extend_from_slice(&[0, 0]);
+    }
+}
+
+impl Frame {
+    /// Writes the frame into `out` (cleared first).
+    pub fn encode(&self, out: &mut Vec<u8>) {
+        let mut blob = Blob::default();
+        let mut diags = Vec::with_capacity(self.diags.len() * stride::DIAG as usize);
+        for d in &self.diags {
+            let (off, len) = blob.put(d.message.as_bytes());
+            diags.extend_from_slice(&[d.start, d.end, d.code, d.severity, off, len]);
+        }
+        let mut reqs = Vec::new();
+        for r in &self.requests {
+            let rec = match r {
+                Request::Timer { ms } => [s::request::TIMER, *ms, 0, 0, 0, 0],
+                Request::Download { name, mime, bytes } => {
+                    let (a, b) = blob.put(name.as_bytes());
+                    let (c, d) = blob.put(bytes);
+                    [s::request::DOWNLOAD, a, b, c, d, *mime]
+                }
+                Request::NeedWasm => [s::request::NEED_WASM, 0, 0, 0, 0, 0],
+            };
+            reqs.extend_from_slice(&rec);
+        }
+        let mut patches = Vec::new();
+        for p in &self.patches {
+            match p {
+                Patch::Create { id, parent, svg, tag } => {
+                    let (a, b) = blob.put(tag.as_bytes());
+                    patches.extend_from_slice(&[op::CREATE, *id, *parent, u32::from(*svg), a, b]);
+                }
+                Patch::Attr { id, name, value } => {
+                    let (a, b) = blob.put(name.as_bytes());
+                    let (c, d) = blob.put(value.as_bytes());
+                    patches.extend_from_slice(&[op::ATTR, *id, a, b, c, d]);
+                }
+                Patch::Text { id, text } => {
+                    let (a, b) = blob.put(text.as_bytes());
+                    patches.extend_from_slice(&[op::TEXT, *id, a, b]);
+                }
+                Patch::Clear { id } => patches.extend_from_slice(&[op::CLEAR, *id]),
+                Patch::Remove { id } => patches.extend_from_slice(&[op::REMOVE, *id]),
+                Patch::Listen { id, event } => patches.extend_from_slice(&[op::LISTEN, *id, *event]),
+                Patch::Editor { id, parent } => patches.extend_from_slice(&[op::EDITOR, *id, *parent]),
+            }
+        }
+        let (panic_off, panic_len) = self.panic.as_ref().map_or((0, 0), |m| blob.put(m.as_bytes()));
+        let edit_text: &[u16] = self.edit.as_ref().map_or(&[], |e| &e.text);
+        let mut head = [0u32; h::WORDS as usize];
+        head[h::VERSION as usize] = s::VERSION;
+        head[h::FLAGS as usize] = self.flags | if self.edit.is_some() { s::flags::HAS_EDIT } else { 0 };
+        head[h::TEXT_LEN as usize] = self.text_len;
+        head[h::NLINES as usize] = self.nlines;
+        head[h::WIN_LO as usize] = self.window.lo;
+        head[h::WIN_HI as usize] = self.window.hi;
+        head[h::N_SPANS as usize] = self.spans.len() as u32;
+        head[h::N_DIAGS as usize] = self.diags.len() as u32;
+        head[h::PATCH_WORDS as usize] = patches.len() as u32;
+        head[h::N_REQUESTS as usize] = self.requests.len() as u32;
+        head[h::BLOB_BYTES as usize] = blob.0.len() as u32;
+        head[h::EDIT_START as usize] = self.edit.as_ref().map_or(0, |e| e.start);
+        head[h::EDIT_DEL as usize] = self.edit.as_ref().map_or(0, |e| e.del);
+        head[h::EDIT_INS as usize] = edit_text.len() as u32;
+        head[h::CARET as usize] = self.edit.as_ref().map_or(s::sentinel::NO_CARET, |e| e.caret);
+        head[h::UNDO_DEPTH as usize] = self.undo_depth;
+        head[h::REDO_DEPTH as usize] = self.redo_depth;
+        head[h::WIN_TEXT as usize] = self.window.text.len() as u32;
+        head[h::PANIC_OFF as usize] = panic_off;
+        head[h::PANIC_LEN as usize] = panic_len;
+        out.clear();
+        words(out, &head);
+        words(out, &self.window.line_starts);
+        for sp in &self.spans {
+            words(out, &[sp.start, sp.end, sp.kind]);
+        }
+        words(out, &diags);
+        words(out, &reqs);
+        words(out, &patches);
+        units(out, edit_text);
+        units(out, &self.window.text);
+        out.extend_from_slice(&blob.0);
+        out.resize(out.len().div_ceil(4) * 4, 0);
+    }
+
+    /// Reads a frame back. It rejects a frame of another version or one that does not fit.
+    pub fn decode(bytes: &[u8]) -> Result<Frame, DecodeError> {
+        let mut r = Reader { bytes, at: 0 };
+        let head: Vec<u32> = (0..h::WORDS).map(|_| r.word()).collect::<Result<_, _>>()?;
+        let g = |i: u32| head[i as usize];
+        if g(h::VERSION) != s::VERSION {
+            return Err(DecodeError::Version(g(h::VERSION)));
+        }
+        let has_edit = g(h::FLAGS) & s::flags::HAS_EDIT != 0;
+        let nline_words = g(h::WIN_HI)
+            .checked_sub(g(h::WIN_LO))
+            .ok_or(DecodeError::Corrupt("window"))?
+            + 1;
+        let line_starts = r.words(nline_words)?;
+        let sp = r.words(g(h::N_SPANS) * stride::SPAN)?;
+        let dg = r.words(g(h::N_DIAGS) * stride::DIAG)?;
+        let rq = r.words(g(h::N_REQUESTS) * stride::REQUEST)?;
+        let pw = r.words(g(h::PATCH_WORDS))?;
+        let edit_text = r.units(g(h::EDIT_INS))?;
+        let win_text = r.units(g(h::WIN_TEXT))?;
+        let blob = r.rest(g(h::BLOB_BYTES))?;
+        let text = |off: u32, len: u32| -> Result<String, DecodeError> {
+            let b = blob
+                .get(off as usize..off as usize + len as usize)
+                .ok_or(DecodeError::Corrupt("blob range"))?;
+            String::from_utf8(b.to_vec()).map_err(|_| DecodeError::Corrupt("utf-8"))
+        };
+        let spans = sp
+            .chunks(stride::SPAN as usize)
+            .map(|c| Span16 {
+                start: c[0],
+                end: c[1],
+                kind: c[2],
+            })
+            .collect();
+        let mut diags = Vec::new();
+        for c in dg.chunks(stride::DIAG as usize) {
+            diags.push(Diag16 {
+                start: c[0],
+                end: c[1],
+                code: c[2],
+                severity: c[3],
+                message: text(c[4], c[5])?,
+            });
+        }
+        let mut requests = Vec::new();
+        for c in rq.chunks(stride::REQUEST as usize) {
+            requests.push(match c[0] {
+                s::request::TIMER => Request::Timer { ms: c[1] },
+                s::request::DOWNLOAD => {
+                    let o = c[3] as usize;
+                    let bytes = blob
+                        .get(o..o + c[4] as usize)
+                        .ok_or(DecodeError::Corrupt("blob range"))?;
+                    Request::Download {
+                        name: text(c[1], c[2])?,
+                        mime: c[5],
+                        bytes: bytes.to_vec(),
+                    }
+                }
+                s::request::NEED_WASM => Request::NeedWasm,
+                _ => return Err(DecodeError::Corrupt("request kind")),
+            });
+        }
+        let patches = decode_patches(&pw, &text)?;
+        let edit = has_edit.then(|| EditStep {
+            start: g(h::EDIT_START),
+            del: g(h::EDIT_DEL),
+            text: edit_text,
+            caret: g(h::CARET),
+        });
+        Ok(Frame {
+            flags: g(h::FLAGS) & !s::flags::HAS_EDIT,
+            text_len: g(h::TEXT_LEN),
+            nlines: g(h::NLINES),
+            window: Window {
+                lo: g(h::WIN_LO),
+                hi: g(h::WIN_HI),
+                line_starts,
+                text: win_text,
+            },
+            spans,
+            diags,
+            patches,
+            requests,
+            edit,
+            undo_depth: g(h::UNDO_DEPTH),
+            redo_depth: g(h::REDO_DEPTH),
+            panic: (g(h::PANIC_LEN) > 0)
+                .then(|| text(g(h::PANIC_OFF), g(h::PANIC_LEN)))
+                .transpose()?,
+        })
+    }
+}
+
+fn decode_patches(
+    pw: &[u32],
+    text: &dyn Fn(u32, u32) -> Result<String, DecodeError>,
+) -> Result<Vec<Patch>, DecodeError> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < pw.len() {
+        let code = pw[i];
+        let argc = *s::PATCH_ARGS
+            .get((code as usize).wrapping_sub(1))
+            .ok_or(DecodeError::Corrupt("opcode"))? as usize;
+        let a = pw.get(i + 1..i + 1 + argc).ok_or(DecodeError::Corrupt("patch"))?;
+        out.push(match code {
+            op::CREATE => Patch::Create {
+                id: a[0],
+                parent: a[1],
+                svg: a[2] != 0,
+                tag: text(a[3], a[4])?,
+            },
+            op::ATTR => Patch::Attr {
+                id: a[0],
+                name: text(a[1], a[2])?,
+                value: text(a[3], a[4])?,
+            },
+            op::TEXT => Patch::Text {
+                id: a[0],
+                text: text(a[1], a[2])?,
+            },
+            op::CLEAR => Patch::Clear { id: a[0] },
+            op::REMOVE => Patch::Remove { id: a[0] },
+            op::LISTEN => Patch::Listen { id: a[0], event: a[1] },
+            _ => Patch::Editor { id: a[0], parent: a[1] },
+        });
+        i += 1 + argc;
+    }
+    Ok(out)
+}
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl Reader<'_> {
+    fn take(&mut self, n: usize) -> Result<&[u8], DecodeError> {
+        let b = self.bytes.get(self.at..self.at + n).ok_or(DecodeError::Short)?;
+        self.at += n;
+        Ok(b)
+    }
+    fn word(&mut self) -> Result<u32, DecodeError> {
+        Ok(u32::from_le_bytes(
+            self.take(4)?.try_into().map_err(|_| DecodeError::Short)?,
+        ))
+    }
+    fn words(&mut self, n: u32) -> Result<Vec<u32>, DecodeError> {
+        (0..n).map(|_| self.word()).collect()
+    }
+    fn units(&mut self, n: u32) -> Result<Vec<u16>, DecodeError> {
+        let padded = (n as usize).div_ceil(2) * 4;
+        let b = self.take(padded)?;
+        Ok(b.as_chunks::<2>()
+            .0
+            .iter()
+            .take(n as usize)
+            .map(|c| u16::from_le_bytes(*c))
+            .collect())
+    }
+    fn rest(&mut self, n: u32) -> Result<&[u8], DecodeError> {
+        self.take(n as usize)
+    }
+}

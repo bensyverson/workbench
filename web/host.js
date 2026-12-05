@@ -1,0 +1,276 @@
+// The browser side of the core: runs the wasm in a Worker started from a blob URL (the one way
+// that works in a published artifact and from file://), copies text in and frames out, and
+// keeps a per-call trace. It holds no decisions: every branch here is about the browser.
+import { readFrame } from "./abi.js";
+
+/**
+ * The core's driver. It is stringified into the Worker, so it must stay one self-contained
+ * function: no names from outside, no imports.
+ * @param {any} x the wasm instance's exports
+ */
+export function makeCore(x) {
+  const now = () => performance.timeOrigin + performance.now();
+  /** Writes UTF-16 units into wasm memory; returns [pointer, units]. */
+  const putUnits = (/** @type {string} */ s) => {
+    const n = s.length;
+    if (n === 0) return [0, 0];
+    const p = x.alloc(n * 2);
+    const v = new Uint16Array(x.memory.buffer, p, n);
+    for (let i = 0; i < n; i++) v[i] = s.charCodeAt(i);
+    return [p, n];
+  };
+  const putBytes = (/** @type {Uint8Array} */ b) => {
+    if (b.length === 0) return [0, 0];
+    const p = x.alloc(b.length);
+    new Uint8Array(x.memory.buffer, p, b.length).set(b);
+    return [p, b.length];
+  };
+  const free = (/** @type {number} */ p, /** @type {number} */ bytes) => { if (bytes) x.dealloc(p, bytes); };
+  const withUnits = (/** @type {string} */ s, /** @type {(p: number, n: number) => number} */ f) => {
+    const [p, n] = putUnits(s);
+    try { return f(p, n); } finally { free(p, n * 2); }
+  };
+  const calls = {
+    init: () => x.init(),
+    load: (/** @type {string} */ name, /** @type {string} */ text, /** @type {number} */ t) =>
+      withUnits(name, (np, nn) => withUnits(text, (tp, tn) => x.load(np, nn, tp, tn, t))),
+    edit: (/** @type {number} */ a, /** @type {number} */ b, /** @type {string} */ s, /** @type {number} */ t) =>
+      withUnits(s, (p, n) => x.edit(a, b, p, n, t)),
+    replace: (/** @type {string} */ s, /** @type {number} */ caret, /** @type {number} */ t) =>
+      withUnits(s, (p, n) => x.replace_text(p, n, caret, t)),
+    undo: (/** @type {number} */ t) => x.undo(t),
+    redo: (/** @type {number} */ t) => x.redo(t),
+    compose: (/** @type {number} */ on, /** @type {number} */ t) => x.compose(on, t),
+    tick: (/** @type {number} */ t) => x.tick(t),
+    window: (/** @type {number} */ lo, /** @type {number} */ hi) => x.set_window(lo, hi),
+    event: (/** @type {number} */ node, /** @type {number} */ kind, /** @type {number} */ value, /** @type {number} */ t) =>
+      x.event(node, kind, value, t),
+    bundle: (/** @type {Uint8Array} */ wasm) => {
+      const [p, n] = putBytes(wasm);
+      try { return x.bundle(p, n); } finally { free(p, n); }
+    },
+    notice: (/** @type {string} */ message) => {
+      const [p, n] = putBytes(new TextEncoder().encode(message));
+      try { return x.panic_notice(p, n); } finally { free(p, n); }
+    },
+    ping: () => 0,
+    crash: () => x.crash_for_test(),
+    text: () => {
+      const n = x.text_units();
+      return n * 2;
+    },
+  };
+  const panicMessage = () => {
+    try {
+      const n = x.panic_len();
+      return n ? new TextDecoder().decode(new Uint8Array(x.memory.buffer, x.panic_ptr(), n)) : "";
+    } catch { return ""; }
+  };
+  return {
+    /** Runs one call; the result is the frame's bytes (copied out), or a number for none or an error. */
+    run(/** @type {string} */ op, /** @type {any[]} */ args) {
+      const t = { wrecv: now(), wdone: 0, wsend: 0 };
+      const f = /** @type {Record<string, (...a: any[]) => number>} */ (calls)[op];
+      if (!f) throw new Error("unknown op " + op);
+      const len = f(...args);
+      t.wdone = now();
+      const buf = len > 0 ? x.memory.buffer.slice(x.frame_ptr(), x.frame_ptr() + len) : len;
+      t.wsend = now();
+      return { buf, t };
+    },
+    panicMessage,
+  };
+}
+
+/** The Worker's whole source: the driver and a message loop. */
+function workerSource() {
+  return `${makeCore.toString()}
+let core = null;
+onmessage = async (e) => {
+  const m = e.data;
+  try {
+    if (m.op === "boot") {
+      const { instance } = await WebAssembly.instantiate(m.bytes, {});
+      core = makeCore(instance.exports);
+      postMessage({ id: m.id, ready: true });
+      return;
+    }
+    const r = core.run(m.op, m.args);
+    if (r.buf instanceof ArrayBuffer) postMessage({ id: m.id, buf: r.buf, t: r.t }, [r.buf]);
+    else postMessage({ id: m.id, buf: r.buf, t: r.t });
+  } catch (err) {
+    postMessage({ id: m.id, trap: String((err && err.message) || err), kind: err && err.name, panic: core ? core.panicMessage() : "" });
+  }
+};`;
+}
+
+/**
+ * One record of the per-call trace, in absolute milliseconds (cross-thread comparable).
+ * @typedef {object} CallTrace
+ * @property {string} op
+ * @property {number} t0 when the user's event happened (or the call was made)
+ * @property {number} post when the page posted the call
+ * @property {number} wrecv when the worker started it
+ * @property {number} wdone when the wasm call returned
+ * @property {number} wsend when the worker posted the reply
+ * @property {number} mrecv when the page received the reply
+ * @property {number} dom when the page finished applying the frame
+ * @property {number} bytes the frame's size
+ */
+
+/**
+ * @typedef {object} CallResult
+ * @property {number} code the frame's length, 0 for none, or a negative error code
+ * @property {import("./abi.js").Frame | null} frame
+ * @property {ArrayBuffer | null} raw the bytes of a call that answers with text, not a frame
+ * @property {CallTrace} trace
+ */
+
+/**
+ * @param {ArrayBuffer} wasmBytes
+ * @param {{ onPanic: (message: string) => void }} hooks
+ */
+export function createHost(wasmBytes, hooks) {
+  const now = () => performance.timeOrigin + performance.now();
+  /** @type {Worker | null} */
+  let worker = null;
+  /** @type {ReturnType<typeof makeCore> | null} */
+  let inline = null;
+  let nextId = 0;
+  let generation = 0;
+  /** @type {Map<number, { res: (m: any) => void, gen: number }>} */
+  const waiting = new Map();
+  /** @type {CallTrace[]} */
+  const ring = [];
+
+  async function start() {
+    generation++;
+    try {
+      const url = URL.createObjectURL(new Blob([workerSource()], { type: "text/javascript" }));
+      const w = new Worker(url);
+      w.onmessage = (e) => {
+        const p = waiting.get(e.data.id);
+        if (p) { waiting.delete(e.data.id); p.res(e.data); }
+      };
+      w.onerror = () => { /* a start failure surfaces as the boot call never answering; see below */ };
+      worker = w;
+      await Promise.race([
+        rawCall("boot", [], { bytes: wasmBytes.slice(0) }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("worker did not start")), 4000)),
+      ]);
+    } catch {
+      // No Worker (or no blob workers): run the same driver on the main thread.
+      worker = null;
+      const { instance } = await WebAssembly.instantiate(wasmBytes, {});
+      inline = makeCore(instance.exports);
+    }
+  }
+
+  /** @param {string} op @param {any[]} args @param {object=} extra */
+  function rawCall(op, args, extra) {
+    return new Promise((res) => {
+      const id = ++nextId;
+      waiting.set(id, { res, gen: generation });
+      /** @type {Worker} */ (worker).postMessage({ id, op, args, ...extra });
+    });
+  }
+
+  /**
+   * Calls the core. `t0` is when the user's event happened, for the trace.
+   * @param {string} op
+   * @param {any[]} args
+   * @param {number=} t0
+   * @returns {Promise<CallResult>}
+   */
+  async function call(op, args, t0) {
+    const post = now();
+    /** @type {CallTrace} */
+    const trace = { op, t0: t0 ?? post, post, wrecv: 0, wdone: 0, wsend: 0, mrecv: 0, dom: 0, bytes: 0 };
+    const myGeneration = generation;
+    let m;
+    if (inline) {
+      try {
+        const r = inline.run(op, args);
+        m = { buf: r.buf, t: r.t };
+      } catch (err) {
+        m = { trap: String((err && /** @type {Error} */ (err).message) || err), kind: err && /** @type {Error} */ (err).name, panic: inline.panicMessage() };
+      }
+    } else {
+      m = await rawCall(op, args);
+    }
+    if (myGeneration !== generation) return { code: -99, frame: null, raw: null, trace };
+    trace.mrecv = now();
+    if (m.trap !== undefined) {
+      // The engine's own call stack (about 1 MB) ran out before the core's: a depth trap, not a bug in the page.
+      hooks.onPanic(m.kind === "RangeError" ? `depth trap: the call stack ran out (${m.trap})` : m.panic || m.trap);
+      return { code: -99, frame: null, raw: null, trace };
+    }
+    Object.assign(trace, m.t);
+    if (m.buf instanceof ArrayBuffer) {
+      trace.bytes = m.buf.byteLength;
+      if (op === "text") return { code: m.buf.byteLength, frame: null, raw: m.buf, trace };
+      return { code: m.buf.byteLength, frame: readFrame(m.buf), raw: null, trace };
+    }
+    return { code: m.buf, frame: null, raw: null, trace };
+  }
+
+  /** Throws the old core away and starts a fresh one. */
+  async function restart() {
+    if (worker) worker.terminate();
+    worker = null;
+    inline = null;
+    for (const p of waiting.values()) p.res({ trap: "restarted", panic: "" });
+    waiting.clear();
+    await start();
+  }
+
+  /** @param {CallTrace} t */
+  function record(t) {
+    t.dom = now();
+    ring.push(t);
+    if (ring.length > 200) ring.shift();
+  }
+
+  const pct = (/** @type {number[]} */ a, /** @type {number} */ p) =>
+    a.length ? a.slice().sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor((a.length * p) / 100))] : NaN;
+
+  /** Median and p95 of each leg for the last `n` calls of `op`. */
+  function summary(op = "edit", n = 50) {
+    const rows = ring.filter((r) => r.op === op && r.wrecv).slice(-n);
+    const leg = (/** @type {(r: CallTrace) => number} */ f) => {
+      const v = rows.map(f);
+      return { median: pct(v, 50), p95: pct(v, 95) };
+    };
+    return {
+      op,
+      calls: rows.length,
+      eventToPost: leg((r) => r.post - r.t0),
+      toWorker: leg((r) => r.wrecv - r.post),
+      wasm: leg((r) => r.wdone - r.wrecv),
+      copyOut: leg((r) => r.wsend - r.wdone),
+      fromWorker: leg((r) => r.mrecv - r.wsend),
+      applyFrame: leg((r) => r.dom - r.mrecv),
+      eventToDom: leg((r) => r.dom - r.t0),
+      frameBytes: pct(rows.map((r) => r.bytes), 50),
+    };
+  }
+
+  return { start, call, restart, record, summary, trace: ring, pending: () => waiting.size };
+}
+
+/**
+ * Hands a file to the browser's download.
+ * @param {string} name
+ * @param {Uint8Array} bytes
+ * @param {string} type
+ */
+export function download(name, bytes, type) {
+  const url = URL.createObjectURL(new Blob([/** @type {BlobPart} */ (bytes)], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}

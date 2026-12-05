@@ -1,0 +1,9 @@
+//! The boundary between the Rust core and the page: the output frame, defined once (`schema`,
+//! `frame`), with the page's decoder generated from it (`js`). See the crate README.
+
+pub mod frame;
+pub mod js;
+pub mod schema;
+
+pub use frame::{DecodeError, Diag16, EditStep, Frame, Patch, Request, Span16, Window};
+pub use js::abi_js;

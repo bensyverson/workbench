@@ -20,7 +20,8 @@ assert_eq!(&src[f.head.span.start..f.head.span.end], "fn double(x: int) -> int {
 | Item | Does |
 |---|---|
 | `parse(src: &str) -> Parsed` | lexes and parses one file; never panics; the tree is best effort when there are diagnostics |
-| `Parsed { ast, file, diagnostics }` | `file` is the root `File { span, edition, uses, decls }`; `diagnostics` are `wb_base::Diagnostic`, sorted by start byte (ties keep discovery order); `ok()` is "no diagnostics" |
+| `Parsed { ast, file, diagnostics, tokens }` | `file` is the root `File { span, edition, uses, decls }`; `diagnostics` are `wb_base::Diagnostic`, sorted by start byte (ties keep discovery order); `ok()` is "no diagnostics"; `tokens` is every token with its byte span, `//` comments included, in source order (an editor's highlighter and a formatter read it, so neither lexes twice) |
+| `lexer::{SourceToken, TokenKind, Comment, source_tokens}` | a token as `{ kind, start, end }` (`Ident`, `Keyword`, `Int`, `Float`, `Str`, `Char`, `Punct`, `Comment`, `DocComment`; no `Eof`); `Lexed.comments` lists the comments the parser never sees; a doc comment is `///` on a line of its own (`////` and a trailing `///` are plain comments) |
 | `Ast` | the arena: one `Vec` per node kind (`types`, `exprs`, `patterns`, `stmts`, `blocks`), read with `ast[id]` |
 | `TypeId`, `ExprId`, `PatternId`, `StmtId`, `BlockId` | typed ids, `Copy`; `index()` gives the position |
 | `Expr { span, kind: ExprKind }`, `Type`, `Pattern`, `Stmt`, `Block` | nodes; the kinds mirrored the retired JS parser's `tree.d.ts` one for one (`Int`, `Binary`, `Call`, `Lambda`, `MatchExpr`, `Range`, ...); leaf records nobody points at (`Arg`, `Param`, `Field`, `MatchArm`, `Binder`, `UseName`) live inline in their parent |

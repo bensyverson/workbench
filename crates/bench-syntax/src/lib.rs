@@ -12,7 +12,7 @@ mod types;
 pub use ast::Ast;
 use ast::File;
 use core::Parser;
-use lexer::lex;
+use lexer::{SourceToken, lex, source_tokens};
 use wb_base::Diagnostic;
 
 /// What one parse gives: the tree (best effort even when there are diagnostics) and the findings.
@@ -22,6 +22,8 @@ pub struct Parsed {
     pub file: File,
     /// Sorted by start offset; ties keep the order they were found in.
     pub diagnostics: Vec<Diagnostic>,
+    /// Every token with its byte span, comments included, in source order.
+    pub tokens: Vec<SourceToken>,
 }
 
 impl Parsed {
@@ -34,6 +36,7 @@ impl Parsed {
 /// Parses one Bench file. Never panics: problems come back as diagnostics.
 pub fn parse(src: &str) -> Parsed {
     let lexed = lex(src, 0, src.len());
+    let tokens = source_tokens(&lexed);
     let mut p = Parser::new(src, lexed.tokens);
     let file = p.parse_file();
     let mut diagnostics = lexed.diagnostics;
@@ -44,5 +47,6 @@ pub fn parse(src: &str) -> Parsed {
         ast: p.ast,
         file,
         diagnostics,
+        tokens,
     }
 }

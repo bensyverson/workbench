@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 mod bench;
+mod bundle;
 mod help;
 
 use bench_check::SourceProvider;
@@ -55,6 +56,10 @@ impl Output {
 pub trait Host: SourceProvider {
     /// The text of the file the user named.
     fn read_entry(&self, path: &str) -> Result<String, String>;
+    /// The bytes of a binary file (the core's wasm, for `wb bundle`).
+    fn read_bytes(&self, path: &str) -> Result<Vec<u8>, String>;
+    /// Writes a file; the only verbs that call it are the ones that say they write.
+    fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), String>;
 
     /// The stack, in bytes, this host runs the interpreter on. The default is what the default
     /// depth budget needs (`Budget::stack_bytes`) on a native host, which runs `run_cli` on a
@@ -74,13 +79,14 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
         ["bench"] | ["bench", "help" | "--help" | "-h"] => Output::ok(help::BENCH_PRIMER),
         ["bench", "check", rest @ ..] => bench::check_verb(rest, host),
         ["bench", "run", rest @ ..] => bench::run_verb(rest, host),
+        ["bundle", rest @ ..] => bundle::run(rest, host),
         ["bench", other, ..] => Output::usage(format!(
             "`wb bench {other}` is not a verb.{} Run `wb bench` to list them.\n",
             help::near(other, &["check", "run"]).map_or(String::new(), |n| format!(" Did you mean `wb bench {n}`?"))
         )),
         [other, ..] => Output::usage(format!(
             "`wb {other}` is not a command.{} Run `wb` to list them.\n",
-            help::near(other, &["bench"]).map_or(String::new(), |n| format!(" Did you mean `wb {n}`?"))
+            help::near(other, &["bench", "bundle"]).map_or(String::new(), |n| format!(" Did you mean `wb {n}`?"))
         )),
     }
 }

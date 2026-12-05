@@ -1,0 +1,9 @@
+[package]
+name = "wb-bundle"
+description = "Builds the single-file page: the thin layer's files, the wasm as base64 and the documents, in one HTML file that opens from disk."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true

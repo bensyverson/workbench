@@ -1,0 +1,161 @@
+//! The frame round-trips, refuses what it cannot read, and `web/abi.js` is the generator's output.
+
+use wb_abi::schema::{self, event, flags, mime, severity, span_kind};
+use wb_abi::{DecodeError, Diag16, EditStep, Frame, Patch, Request, Span16, Window, abi_js};
+
+fn full() -> Frame {
+    Frame {
+        flags: flags::STALE | flags::COMPOSING,
+        text_len: 11,
+        nlines: 3,
+        window: Window {
+            lo: 1,
+            hi: 3,
+            line_starts: vec![4, 8, 11],
+            text: "ab\u{1F600}\nx".encode_utf16().collect(),
+        },
+        spans: vec![
+            Span16 {
+                start: 4,
+                end: 6,
+                kind: span_kind::KEYWORD,
+            },
+            Span16 {
+                start: 7,
+                end: 8,
+                kind: span_kind::NUMBER,
+            },
+        ],
+        diags: vec![Diag16 {
+            start: 5,
+            end: 6,
+            code: 12,
+            severity: severity::ERROR,
+            message: "caf\u{e9} is not a thing".into(),
+        }],
+        patches: vec![
+            Patch::Create {
+                id: 1,
+                parent: 0,
+                svg: false,
+                tag: "div".into(),
+            },
+            Patch::Create {
+                id: 2,
+                parent: 1,
+                svg: true,
+                tag: "circle".into(),
+            },
+            Patch::Attr {
+                id: 2,
+                name: "r".into(),
+                value: "3".into(),
+            },
+            Patch::Text {
+                id: 1,
+                text: "h\u{e9}llo".into(),
+            },
+            Patch::Listen {
+                id: 1,
+                event: event::CLICK,
+            },
+            Patch::Editor { id: 3, parent: 1 },
+            Patch::Clear { id: 1 },
+            Patch::Remove { id: 2 },
+        ],
+        requests: vec![
+            Request::Timer { ms: 250 },
+            Request::Download {
+                name: "a.html".into(),
+                mime: mime::HTML,
+                bytes: vec![0, 1, 255, 60],
+            },
+            Request::NeedWasm,
+        ],
+        edit: Some(EditStep {
+            start: 3,
+            del: 2,
+            text: vec![0x61, 0xd83d, 0xde00],
+            caret: 6,
+        }),
+        undo_depth: 2,
+        redo_depth: 1,
+        panic: Some("boom".into()),
+    }
+}
+
+#[test]
+fn a_full_frame_round_trips_and_is_whole_words() {
+    let f = full();
+    let mut bytes = Vec::new();
+    f.encode(&mut bytes);
+    assert_eq!(bytes.len() % 4, 0);
+    assert_eq!(Frame::decode(&bytes), Ok(f));
+}
+
+#[test]
+fn an_empty_frame_is_a_header_and_one_line_start() {
+    let mut bytes = Vec::new();
+    Frame::default().encode(&mut bytes);
+    assert_eq!(bytes.len(), (schema::header::WORDS as usize + 1) * 4);
+    assert_eq!(Frame::decode(&bytes), Ok(Frame::default()));
+}
+
+#[test]
+fn encode_clears_the_buffer_it_is_given() {
+    let mut bytes = vec![9; 100];
+    Frame::default().encode(&mut bytes);
+    assert_eq!(bytes.len(), (schema::header::WORDS as usize + 1) * 4);
+}
+
+#[test]
+fn decode_refuses_other_versions_short_input_and_bad_records() {
+    let mut bytes = Vec::new();
+    full().encode(&mut bytes);
+    let mut other = bytes.clone();
+    other[0] = 9;
+    assert_eq!(Frame::decode(&other), Err(DecodeError::Version(9)));
+    assert_eq!(Frame::decode(&bytes[..bytes.len() - 8]), Err(DecodeError::Short));
+    assert_eq!(Frame::decode(&[]), Err(DecodeError::Short));
+    let mut bad_op = Vec::new();
+    Frame {
+        patches: vec![Patch::Clear { id: 1 }],
+        ..Frame::default()
+    }
+    .encode(&mut bad_op);
+    let at = (schema::header::WORDS as usize + 1) * 4;
+    bad_op[at] = 99;
+    assert_eq!(Frame::decode(&bad_op), Err(DecodeError::Corrupt("opcode")));
+}
+
+#[test]
+fn every_table_value_is_distinct_within_its_group() {
+    for table in [
+        schema::header::ALL,
+        schema::flags::ALL,
+        schema::span_kind::ALL,
+        schema::request::ALL,
+        schema::event::ALL,
+        schema::op::ALL,
+    ] {
+        let mut seen: Vec<u32> = table.iter().map(|t| t.1).collect();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), table.len(), "{table:?}");
+    }
+    assert_eq!(schema::PATCH_ARGS.len(), schema::op::ALL.len());
+    // Header indices are the table positions: 0..WORDS.
+    for (i, (name, v)) in schema::header::ALL.iter().enumerate() {
+        assert_eq!(*v as usize, i, "{name}");
+    }
+}
+
+#[test]
+fn web_abi_js_is_the_generators_output() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/abi.js");
+    let committed = std::fs::read_to_string(path).unwrap_or_default();
+    assert!(
+        committed == abi_js(),
+        "web/abi.js is stale. Regenerate it: cargo run -p wb-abi --example gen_abi > web/abi.js"
+    );
+}

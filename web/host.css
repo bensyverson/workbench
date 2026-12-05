@@ -1,0 +1,62 @@
+:root {
+  color-scheme: light dark;
+  --bg: #fbfbfa; --fg: #1d1f21; --muted: #6b7075; --line: #dcdcd8; --panel: #f3f3f0;
+  --err: #c0392b; --accent: #2457c5;
+  --kw: #9b2fae; --num: #0b7285; --str: #2b8a3e; --com: #868e96; --type: #b35c00; --fn: #1c5fb4;
+  --line-height: 20px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1b1c1e; --fg: #e4e4e1; --muted: #9a9ea3; --line: #38393c; --panel: #232427;
+    --err: #ff6b5e; --accent: #7aa2f7;
+    --kw: #d29af0; --num: #63d0e0; --str: #7ed491; --com: #7c8289; --type: #f2a65a; --fn: #8ab4f8;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+#wb-root { height: 100%; }
+
+.wb-app { display: flex; flex-direction: column; height: 100%; }
+.wb-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+.wb-bar label { color: var(--muted); }
+.wb-bar select, .wb-bar button { font: inherit; padding: 3px 8px; }
+.wb-status { margin-left: auto; color: var(--muted); }
+.wb-notice { padding: 8px 12px; background: #fff3cd; color: #5c4400; border-bottom: 1px solid #e6d28a; }
+.wb-notice:empty { display: none; }
+@media (prefers-color-scheme: dark) { .wb-notice { background: #3b3216; color: #f0dc9a; border-color: #5b4d1f; } }
+
+.wb-main { display: flex; flex: 1; min-height: 0; }
+.wb-editor-slot { flex: 1 1 55%; min-width: 0; border-right: 1px solid var(--line); }
+.wb-side { flex: 1 1 45%; min-width: 0; overflow: auto; padding: 12px; }
+
+.wb-editor { position: relative; height: 100%; overflow: hidden; background: var(--bg); }
+.wb-hl, .wb-ta {
+  position: absolute; top: 0; left: 0; margin: 0; border: 0; padding: 8px 12px;
+  font: 13px/var(--line-height) ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  tab-size: 4; white-space: pre; letter-spacing: 0;
+}
+.wb-hl { pointer-events: none; color: var(--fg); will-change: transform; }
+.wb-ta { width: 100%; height: 100%; resize: none; background: transparent; color: transparent; caret-color: var(--fg); outline: none; overflow: auto; }
+.wb-ta::selection { background: rgba(80, 130, 230, 0.3); color: transparent; }
+.k-kw { color: var(--kw); } .k-num { color: var(--num); } .k-str, .k-chr { color: var(--str); }
+.k-com, .k-doc { color: var(--com); font-style: italic; } .k-type { color: var(--type); } .k-fn { color: var(--fn); font-weight: 600; }
+.err { text-decoration: underline wavy var(--err); text-decoration-skip-ink: none; }
+
+.wb-section-title { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.wb-result { margin-bottom: 18px; }
+.wb-diag { display: flex; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.wb-diag .where { color: var(--muted); white-space: nowrap; }
+.wb-diag .code { color: var(--err); white-space: nowrap; }
+.wb-note { color: var(--muted); margin: 6px 0; }
+.wb-text, .wb-stopped { margin: 0; white-space: pre-wrap; word-break: break-word; font: 13px/1.45 ui-monospace, Menlo, monospace; }
+.wb-stopped { color: var(--err); }
+.wb-table { border-collapse: collapse; font-size: 13px; }
+.wb-table th, .wb-table td { border: 1px solid var(--line); padding: 3px 8px; text-align: left; }
+.wb-table th { background: var(--panel); }
+.wb-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.wb-plot { max-width: 100%; height: auto; background: var(--panel); border-radius: 4px; }
+.wb-plot-frame { fill: none; stroke: var(--line); }
+.wb-plot-axis { stroke: var(--muted); stroke-width: 0.5; stroke-dasharray: 3 3; }
+.wb-plot-dots { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; }
+
+#wb-trace { position: fixed; right: 8px; bottom: 8px; margin: 0; padding: 6px 10px; background: rgba(0,0,0,0.8); color: #9f9; font: 11px/1.3 ui-monospace, monospace; border-radius: 4px; z-index: 10; pointer-events: none; }

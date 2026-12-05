@@ -5,6 +5,7 @@ wb: the workbench command line.
 
 Commands
   wb bench      work with Bench programs (a small language that gives the same answer everywhere)
+  wb bundle     write the single-file page: the core and your Bench files in one HTML file
 
 Start here
   wb bench check <file.bench>      does it check?

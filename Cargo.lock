@@ -32,7 +32,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "wb-abi"
+version = "0.1.0"
+
+[[package]]
 name = "wb-base"
+version = "0.1.0"
+
+[[package]]
+name = "wb-bundle"
 version = "0.1.0"
 
 [[package]]
@@ -51,4 +59,25 @@ dependencies = [
  "bench-check",
  "bench-eval",
  "wb-base",
+ "wb-bundle",
+]
+
+[[package]]
+name = "wb-core"
+version = "0.1.0"
+dependencies = [
+ "bench-check",
+ "bench-syntax",
+ "wb-abi",
+ "wb-base",
+ "wb-bundle",
+ "wb-commands",
+]
+
+[[package]]
+name = "wb-wasm"
+version = "0.1.0"
+dependencies = [
+ "wb-abi",
+ "wb-core",
 ]

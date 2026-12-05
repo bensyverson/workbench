@@ -21,6 +21,12 @@ impl Host for DiskHost {
     fn read_entry(&self, path: &str) -> Result<String, String> {
         std::fs::read_to_string(Path::new(path)).map_err(|e| e.to_string())
     }
+    fn read_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
+        std::fs::read(Path::new(path)).map_err(|e| e.to_string())
+    }
+    fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
+        std::fs::write(Path::new(path), bytes).map_err(|e| e.to_string())
+    }
 }
 
 fn main() {

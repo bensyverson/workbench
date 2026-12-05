@@ -1,0 +1,17 @@
+[package]
+name = "wb-core"
+description = "The page's model: the text and its history, highlighting, diagnostics, and the chrome and result views as DOM patches."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+bench-check = { path = "../bench-check" }
+bench-syntax = { path = "../bench-syntax" }
+wb-abi = { path = "../wb-abi" }
+wb-base = { path = "../wb-base" }
+wb-bundle = { path = "../wb-bundle" }
+wb-commands = { path = "../wb-commands" }
+
+[lints]
+workspace = true

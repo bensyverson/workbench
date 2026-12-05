@@ -1,0 +1,16 @@
+[package]
+name = "wb-wasm"
+description = "The core's wasm: the raw exports the page calls, over wb-core's session. Exports only; no decisions."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wb-abi = { path = "../wb-abi" }
+wb-core = { path = "../wb-core" }
+
+[lints]
+workspace = true
