@@ -30,6 +30,7 @@ assert!(replay(&checked, &record, Default::default())?.diverged.is_none());
 | `replay(&Checked, &RunRecord, Budget)` | runs the log again and compares the init hash, every step's instant and hash, the count of steps and where it stopped: `Replay { diverged: Option<RunError>, run }`, N005 at the first difference. An input the new run refuses is an `Err`, not a divergence |
 | `Seconds` | exact non-negative rational seconds: `new(n, d)`, `from_f64` (kit/run's rule: the fraction with denominator up to 1000 within 1e-12, else the nearest microsecond), `parse`/`text` (`"n/d"`), `plus`, `times`, `as_f64` |
 | `CODES` | the registry slice (below) |
+| `Build`, `BuildKey`, `RecordingSources`, `next_revision`, `BuildEvent`, `why` | build keys: a key over everything the checker read (recorded at the `SourceProvider` seam) plus the entry, Program, budget, package keys and kit version; revisions, build events and the why text. See [BUILD_KEYS.md](BUILD_KEYS.md) |
 
 ## How a run goes
 

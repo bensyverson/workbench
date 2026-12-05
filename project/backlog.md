@@ -346,3 +346,11 @@ The [frame profile](2026-12-04-frame-profile.md) found two spots where people wa
 ## 2026-12-05: reading a glob's file by a data name
 
 The stage 2 dogfood's playground legs looked up a grammar file with `grammars[String(l)]`: the glob map is keyed by stem text and the language is a `Lang` from a JSON file, two kinds that share text. A typed lookup (a glob map keyed by a name kind declared from it, and a conversion between kinds that share text) would remove the string. Parked: one lookup in one task, and a stem is data that is text, so rule 3 is not broken; the conversion is a new rule. **Un-park** when a second task joins two name kinds by their text. ([findings](2026-12-05-stage2-dogfood-findings.md), item 5.)
+
+## 2026-12-05: `to` port families, `.wireEach` and `.leave` in Bench workbenches
+
+kit/workbench lets a holder Program declare one Event output per input of another part it names (a `to` family), with `.wireEach` and `.leave` to cover its members (S124 to S127). **Why parked:** no gallery workbench uses one; only kit tests do. The Bench workbench carries over the input per declared name (`each`), which the survey needs ([the stage 4 design](2026-12-05-workbench-files-in-bench-design.md), 2.9). **Un-park** when a package being ported to Bench needs a holder that sends to each part it names.
+
+## 2026-12-05: a package Program holding another Program (`program()`, `handle()`, `ctx.programs`)
+
+The JS kit lets a Grammar hold other Programs and read their ports in its check. **Why parked:** no gallery package does; in Bench the workbench's `part` field is the one holder of Programs ([the stage 4 design](2026-12-05-workbench-files-in-bench-design.md), 2.9). **Un-park** when a package's check must read another Program's ports, which would also need the reflection that design's 2.1 option C names.
