@@ -49,7 +49,7 @@ A Cargo workspace at the repository root (`Cargo.toml`, `Cargo.lock`, `rust-tool
 | `bench-syntax` | lexer, parser, a typed AST in an arena |
 | `bench-check` | names, types, flow, modules (stage 2); the checked tree |
 | `bench-eval` | the reference interpreter over the checked tree; build-time evaluation; values, traps, budgets |
-| `bench-math` | Bench's own math, ported from V8's fdlibm, so native, wasm and the JS references agree bit for bit |
+| `bench-math` | Bench's own math, ported from V8's fdlibm, so native and wasm agree bit for bit (the JS references within a tolerance: Ben, 2026-12-04, session 47) |
 | `bench-rt` | *(Added 2026-12-04, session 47, by [the IR design](2026-12-04-bench-ir-design.md).)* The run-time value, traps, budgets, every core primitive and the two value encodings, shared by bench-eval and the IR interpreter |
 | `bench-ir` | Bench IR: lowering, verifier, printer, interpreter with a trace hook (the debugger reads it) |
 | `bench-gpu` | the LIR and the GLSL emitter |
@@ -287,6 +287,7 @@ tasks:
               When it closes: freeze the parser goldens, delete kit/bench's JS parser and tests, delete spike/rust/optics, and correct kit/bench's README to point at the crates.
             criteria:
               - The optics port matches the JS tracer bit for bit on at least 1,000 rays, shown by a test
+              # Corrected 2026-12-04 (Ben, session 47): the JS version is not a perfect oracle for floating point. Against JS the port is held within a stated tolerance, each larger difference explained; bit-exactness is held Bench to Bench (native, wasm, later the IR interpreter). Leaf u4I3xT's criterion is reworded.
               - The PEG and calculator ports match their originals on their task files' cases
               - A findings doc lists every change each port needed
               - kit/bench's JS and spike/rust are deleted
