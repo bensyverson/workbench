@@ -1,0 +1,426 @@
+import i0 env.rt_chunk(i32) -> (i32)
+heap h0 t2 list items_at=12 stride=4 ptr t1@0#0
+heap h1 t1 str
+runtime chunk=i0 alloc=f1 free=f3 dup=f4 drop=f6 grow=f7 unique=[f9, f11]
+fn f0 rt_alloc_raw(l0: i32) -> (i32)
+  local l1: i32
+  local l2: i32
+  local l3: i32
+  local l4: i32
+  local l5: i32
+  local l6: i32
+  local l7: i32
+  local l8: i32
+  local l9: i32
+  local l10: i32
+  local l11: i32
+  local l12: i32
+  local l13: i32
+  local l14: i32
+  local l15: i32
+  local l16: i32
+  local l17: i32
+  local l18: i32
+  local l19: i32
+  local l20: i32
+  local l21: i32
+  local l22: i32
+  local l23: i32
+  l1 = run_block
+  l2 = i32.sub l0, 1:i32
+  l3 = i32.clz l2
+  l4 = i32.sub 32:i32, l3
+  l5 = i32.sub l4, 4:i32
+  l6 = i32.gtu l0, 16:i32
+  l7 = select l6, l5, 0:i32
+  l8 = i32.geu l7, 28:i32
+  if l8 {
+    l9 = call i0(l0)
+    return l9
+  }
+  l10 = i32.shl l7, 2:i32
+  l11 = i32.add l1, l10
+  l12 = i32.add l11, 72:i32
+  l13 = load.i32 l12 +0
+  if l13 {
+    l14 = load.i32 l13 +0
+    store.i32 l12 +0, l14
+    return l13
+  }
+  l15 = i32.shl 16:i32, l7
+  l16 = load.i32 l1 +48
+  l17 = load.i32 l1 +52
+  l18 = i32.sub l17, l16
+  l19 = i32.ltu l18, l15
+  if l19 {
+    l20 = i32.ltu l15, 65536:i32
+    l21 = select l20, 65536:i32, l15
+    l16 = call i0(l21)
+    l22 = i32.add l16, l21
+    store.i32 l1 +52, l22
+  }
+  l23 = i32.add l16, l15
+  store.i32 l1 +48, l23
+  return l16
+fn f1 rt_alloc(l0: i32) -> (i32)
+  local l1: i32
+  local l2: i32
+  local l3: i32
+  local l4: i32
+  l1 = call f0(l0)
+  store.i32 l1 +0, 1:i32
+  l2 = run_block
+  l3 = load.i32 l2 +40
+  l4 = i32.add l3, 1:i32
+  store.i32 l2 +40, l4
+  return l1
+fn f2 rt_free_raw(l0: i32, l1: i32) -> ()
+  local l2: i32
+  local l3: i32
+  local l4: i32
+  local l5: i32
+  local l6: i32
+  local l7: i32
+  local l8: i32
+  local l9: i32
+  local l10: i32
+  local l11: i32
+  local l12: i32
+  local l13: i32
+  l2 = run_block
+  l3 = i32.sub l1, 1:i32
+  l4 = i32.clz l3
+  l5 = i32.sub 32:i32, l4
+  l6 = i32.sub l5, 4:i32
+  l7 = i32.gtu l1, 16:i32
+  l8 = select l7, l6, 0:i32
+  l9 = i32.ltu l8, 28:i32
+  if l9 {
+    l10 = i32.shl l8, 2:i32
+    l11 = i32.add l2, l10
+    l12 = i32.add l11, 72:i32
+    l13 = load.i32 l12 +0
+    store.i32 l0 +0, l13
+    store.i32 l12 +0, l0
+  }
+  return
+fn f3 rt_free(l0: i32, l1: i32) -> ()
+  local l2: i32
+  local l3: i32
+  local l4: i32
+  call f2(l0, l1)
+  l2 = run_block
+  l3 = load.i32 l2 +40
+  l4 = i32.add l3, -1:i32
+  store.i32 l2 +40, l4
+  return
+fn f4 rt_dup(l0: i32) -> ()
+  local l1: i32
+  local l2: i32
+  local l3: i32
+  local l4: i32
+  l1 = i32.eqz l0
+  if l1 {
+    return
+  }
+  l2 = load.i32 l0 +0
+  l3 = i32.eqz l2
+  if l3 {
+    return
+  }
+  l4 = i32.add l2, 1:i32
+  store.i32 l0 +0, l4
+  return
+fn f5 rt_release(l0: i32, l1: i32) -> ()
+  local l2: i32
+  local l3: i32
+  local l4: i32
+  local l5: i32
+  local l6: i32
+  local l7: i32
+  local l8: i32
+  local l9: i32
+  local l10: i32
+  local l11: i32
+  local l12: i32
+  local l13: i32
+  local l14: i32
+  local l15: i32
+  local l16: i32
+  local l17: i32
+  local l18: i32
+  local l19: i32
+  local l20: i32
+  local l21: i32
+  local l22: i32
+  local l23: i32
+  local l24: i32
+  local l25: i32
+  local l26: i32
+  l2 = i32.eqz l0
+  if l2 {
+    return
+  }
+  l3 = load.i32 l0 +0
+  l4 = i32.eqz l3
+  if l4 {
+    return
+  }
+  l5 = i32.gtu l3, 1:i32
+  if l5 {
+    l6 = i32.sub l3, 1:i32
+    store.i32 l0 +0, l6
+    return
+  }
+  l7 = run_block
+  l8 = load.i32 l7 +60
+  l9 = load.i32 l7 +64
+  l10 = i32.eq l8, l9
+  if l10 {
+    l11 = i32.shl l9, 1:i32
+    l12 = i32.ltu l11, 64:i32
+    l13 = select l12, 64:i32, l11
+    l14 = i32.shl l13, 3:i32
+    l15 = i32.add l14, 8:i32
+    l16 = call f0(l15)
+    l17 = load.i32 l7 +56
+    if l17 {
+      l18 = i32.add l16, 8:i32
+      l19 = i32.add l17, 8:i32
+      l20 = i32.shl l8, 3:i32
+      copy l18, l19, l20
+      l21 = i32.shl l9, 3:i32
+      l22 = i32.add l21, 8:i32
+      call f2(l17, l22)
+    }
+    store.i32 l7 +56, l16
+    store.i32 l7 +64, l13
+  }
+  l23 = load.i32 l7 +56
+  l24 = i32.shl l8, 3:i32
+  l25 = i32.add l23, l24
+  store.i32 l25 +8, l0
+  store.i32 l25 +12, l1
+  l26 = i32.add l8, 1:i32
+  store.i32 l7 +60, l26
+  return
+fn f6 rt_drop(l0: i32, l1: i32) -> ()
+  local l2: i32
+  local l3: i32
+  local l4: i32
+  local l5: i32
+  local l6: i32
+  local l7: i32
+  local l8: i32
+  local l9: i32
+  local l10: i32
+  local l11: i32
+  local l12: i32
+  call f5(l0, l1)
+  l2 = run_block
+  loop L0 {
+    l3 = load.i32 l2 +60
+    l4 = i32.eqz l3
+    if l4 {
+      return
+    }
+    l5 = i32.sub l3, 1:i32
+    store.i32 l2 +60, l5
+    l6 = load.i32 l2 +56
+    l7 = i32.shl l5, 3:i32
+    l8 = i32.add l6, l7
+    l9 = load.i32 l8 +8
+    l10 = load.i32 l8 +12
+    l11 = i32.eq l10, 0:i32
+    if l11 {
+      call f8(l9)
+      br L0
+    }
+    l12 = i32.eq l10, 1:i32
+    if l12 {
+      call f10(l9)
+      br L0
+    }
+    br L0
+  }
+  return
+fn f7 rt_grow(l0: i32, l1: i32, l2: i32, l3: i32) -> (i32)
+  local l4: i32
+  local l5: i32
+  local l6: i32
+  local l7: i32
+  local l8: i32
+  local l9: i32
+  local l10: i32
+  local l11: i32
+  local l12: i32
+  local l13: i32
+  local l14: i32
+  local l15: i32
+  local l16: i32
+  local l17: i32
+  local l18: i32
+  local l19: i32
+  local l20: i32
+  local l21: i32
+  l4 = load.i32 l0 +8
+  l5 = i32.leu l1, l4
+  if l5 {
+    return l0
+  }
+  l6 = i32.shl l4, 1:i32
+  l7 = i32.ltu l6, 4:i32
+  l8 = select l7, 4:i32, l6
+  l9 = i32.ltu l8, l1
+  l10 = select l9, l1, l8
+  l11 = i32.mul l10, l3
+  l12 = i32.add l2, l11
+  l13 = call f1(l12)
+  l14 = load.i32 l0 +4
+  l15 = i32.mul l14, l3
+  l16 = i32.sub l2, 4:i32
+  l17 = i32.add l16, l15
+  l18 = i32.add l13, 4:i32
+  l19 = i32.add l0, 4:i32
+  copy l18, l19, l17
+  store.i32 l13 +8, l10
+  l20 = i32.mul l4, l3
+  l21 = i32.add l2, l20
+  call f3(l0, l21)
+  return l13
+fn f8 rt_kids_0(l0: i32) -> ()
+  local l1: i32
+  local l2: i32
+  local l3: i32
+  local l4: i32
+  local l5: i32
+  local l6: i32
+  local l7: i32
+  local l8: i32
+  local l9: i32
+  local l10: i32
+  l1 = load.i32 l0 +4
+  block L0 {
+    loop L1 {
+      l3 = i32.geu l2, l1
+      br_if l3 L0
+      l4 = i32.mul l2, 4:i32
+      l5 = i32.add l0, l4
+      l6 = i32.add l5, 12:i32
+      l7 = load.i32 l6 +0
+      call f5(l7, 1:i32)
+      l2 = i32.add l2, 1:i32
+      br L1
+    }
+  }
+  l8 = load.i32 l0 +8
+  l9 = i32.mul l8, 4:i32
+  l10 = i32.add l9, 12:i32
+  call f3(l0, l10)
+  return
+fn f9 rt_unique_0(l0: i32) -> (i32)
+  local l1: i32
+  local l2: i32
+  local l3: i32
+  local l4: i32
+  local l5: i32
+  local l6: i32
+  local l7: i32
+  local l8: i32
+  local l9: i32
+  local l10: i32
+  local l11: i32
+  local l12: i32
+  local l13: i32
+  local l14: i32
+  local l15: i32
+  local l16: i32
+  local l17: i32
+  local l18: i32
+  local l19: i32
+  local l20: i32
+  local l21: i32
+  local l22: i32
+  local l23: i32
+  l1 = load.i32 l0 +0
+  l2 = i32.eq l1, 1:i32
+  if l2 {
+    return l0
+  }
+  l3 = load.i32 l0 +8
+  l4 = i32.mul l3, 4:i32
+  l5 = i32.add l4, 12:i32
+  l6 = call f1(l5)
+  l7 = load.i32 l0 +4
+  l8 = i32.mul l7, 4:i32
+  l9 = i32.add l8, 8:i32
+  l10 = i32.add l6, 4:i32
+  l11 = i32.add l0, 4:i32
+  copy l10, l11, l9
+  l12 = load.i32 l6 +4
+  block L0 {
+    loop L1 {
+      l14 = i32.geu l13, l12
+      br_if l14 L0
+      l15 = i32.mul l13, 4:i32
+      l16 = i32.add l6, l15
+      l17 = i32.add l16, 12:i32
+      l18 = load.i32 l17 +0
+      call f4(l18)
+      l13 = i32.add l13, 1:i32
+      br L1
+    }
+  }
+  l19 = i32.gtu l1, 1:i32
+  if l19 {
+    l20 = i32.sub l1, 1:i32
+    store.i32 l0 +0, l20
+  }
+  l21 = run_block
+  l22 = load.i32 l21 +44
+  l23 = i32.add l22, 1:i32
+  store.i32 l21 +44, l23
+  return l6
+fn f10 rt_kids_1(l0: i32) -> ()
+  local l1: i32
+  local l2: i32
+  l1 = load.i32 l0 +4
+  l2 = i32.add l1, 12:i32
+  call f3(l0, l2)
+  return
+fn f11 rt_unique_1(l0: i32) -> (i32)
+  local l1: i32
+  local l2: i32
+  local l3: i32
+  local l4: i32
+  local l5: i32
+  local l6: i32
+  local l7: i32
+  local l8: i32
+  local l9: i32
+  local l10: i32
+  local l11: i32
+  local l12: i32
+  local l13: i32
+  l1 = load.i32 l0 +0
+  l2 = i32.eq l1, 1:i32
+  if l2 {
+    return l0
+  }
+  l3 = load.i32 l0 +4
+  l4 = i32.add l3, 12:i32
+  l5 = call f1(l4)
+  l6 = i32.sub l4, 4:i32
+  l7 = i32.add l5, 4:i32
+  l8 = i32.add l0, 4:i32
+  copy l7, l8, l6
+  l9 = i32.gtu l1, 1:i32
+  if l9 {
+    l10 = i32.sub l1, 1:i32
+    store.i32 l0 +0, l10
+  }
+  l11 = run_block
+  l12 = load.i32 l11 +44
+  l13 = i32.add l12, 1:i32
+  store.i32 l11 +44, l13
+  return l5

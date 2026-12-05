@@ -10,6 +10,7 @@ members = [
     "crates/bench-rt",
     "crates/bench-ir",
     "crates/bench-eval",
+    "crates/bench-lir",
     "crates/wb-run",
     "crates/wb-abi",
     "crates/wb-bundle",
@@ -57,4 +58,8 @@ opt-level = 3
 
 # The parity tests run the IR interpreter over the ports and a random sweep; unoptimized, one calculator case takes seconds.
 [profile.dev.package.bench-ir]
+opt-level = 3
+
+# The LIR interpreter runs the prelude over 100,000-deep chains in the fast suite.
+[profile.dev.package.bench-lir]
 opt-level = 3

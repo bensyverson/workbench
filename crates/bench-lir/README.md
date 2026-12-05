@@ -1,0 +1,187 @@
+# bench-lir: the memory LIR under bench-wasm
+
+Scalar code over one linear memory, which compiled Bench is lowered to before any backend. bench-wasm lowers Bench IR to this LIR, then encodes it as wasm; a later C backend reuses it ([the design](../../project/2026-12-05-bench-wasm-design.md), sections 1 to 3). Layout, reference counts, copy-on-write, budgets and traps are decided here once, backend-neutral, and run natively by an interpreter so `cargo test` can hold the lowering to bench-eval. This crate holds the LIR's data, the **layout function** every consumer shares, the **run block**, the **region**, the **runtime prelude written in LIR**, a **verifier**, a deterministic **printer** and the **interpreter**. No lowering, no encoder. No I/O, no crate beyond the workspace's, builds for `wasm32-unknown-unknown`. There is no serialized form.
+
+```rust
+use bench_lir::*;
+use bench_rt::Budget;
+
+// fn twice(x: i32) -> i32 { return x + x }
+let mut b = FuncBuilder::new("twice", &[ScalarTy::I32], &[ScalarTy::I32], false);
+let x = b.param(0);
+let s = b.let_(ScalarTy::I32, Op::Bin(BinKind::Add, ScalarTy::I32, x.into(), x.into()));
+b.emit(Stmt::Return(vec![s.into()]));
+let mut p = Program::default();
+let f = p.add_func(b.finish());
+
+assert!(verify::verify(&p).is_empty());
+let run = Machine::new(&p).run(f, &[Const::I32(21)], Budget::default(), &mut NoImports);
+assert_eq!(run.result, Ok(Returned::Value(vec![Const::I32(42)])));
+println!("{}", print::print_program(&p));
+```
+
+## API
+
+| Item | Does |
+|---|---|
+| `Program { funcs, imports, sites, heaps, runtime }` | the whole program (`lir.rs`); `add_func`, `add_site`, `add_import`, `func`, `find_func` |
+| `Func { name, params, locals, results, status, blocks, body }` | one function: `locals[..params]` are the parameters, every local starts at zero; a block arena, `body` the root block; `status` means an `i32` status comes before the results |
+| `Stmt`, `Op`, `Operand`, `Const`, `Callee`, `Mem`, `UnKind`, `BinKind`, `ScalarTy` | the nodes (below); `Const` compares floats by bits |
+| `LocalId`, `FuncId`, `ImportId`, `SiteId`, `HeapId`, `BlockId`, `Label` | indexes; a label is unique in its function |
+| `Import`, `Site`, `Heap`, `HeapKind`, `Runtime` | a host function; a trap site; a counted block kind; the prelude's function ids |
+| `FuncBuilder` | builds a function with a cursor (`let_`, `emit`, `block`, `loop_`, `if_`, `if_else`); checks nothing, so a test can break any rule |
+| `layout(&TypeTable, TypeId) -> Result<Layout, LayoutError>` | **the** layout function (below): `Layout { flat, size, align, shape }` |
+| `Shape`, `box_contents`, `is_boxed`, `heap_table`, `pointers_of`, `align_up` | a value's slots and offsets; a boxed type's contents; whether a type is boxed; every block kind the given types reach, in first-met order (the program's `heaps`) |
+| `add_prelude(&mut Program)` | appends the prelude's functions and the `rt_chunk` import, generated from `heaps`, and sets `runtime` |
+| `Machine::new(&Program)`, `run`, `begin`, `call`, `region`, `with_memory_limit` | the interpreter (below) |
+| `Region` | the interpreter's memory: run block, chunks, bounds-checked access, `counts`, `trap`, `live_blocks`, `copies` |
+| `run_block::*` | the run block's field offsets, `trap_code`/`trap_kind`, `STATUS_OK`/`FAILED`/`TRAPPED` |
+| `Returned`, `LirError`, `Run`, `Imports`, `NoImports` | a call's values or failure; a trap (bench-rt's `Trap`) or an internal error; the host's imports |
+| `verify::verify(&Program) -> Vec<Finding>`, `Rule::code()` | the verifier (below) |
+| `print::print_program`, `print::shape`, `print::konst` | the text the goldens compare (below) |
+| `ops::{bin, un, convert}` | the scalar operations' meaning, on bits |
+
+## The LIR
+
+**Three-address and structured.** An operation's operands are locals or constants, never nested operations, so the only nesting is control, bounded by `MAX_NEST` (512). Statements:
+
+| Kind | Statements |
+|---|---|
+| compute | `Set { dst, op }` with `Op`: `Move`, `Un`, `Bin`, `Convert`, `Reinterpret`, `Select`, `Load { mem, addr, offset }`, `RunBlock` (the run block's address) |
+| memory | `Store { mem, addr, offset, value }`, `Copy { dst, src, len }` (overlap-safe), `Fill { dst, byte, len }` |
+| calls | `Call { dsts, callee: Func(f) \| Import(i), args }`; no indirect calls |
+| control | `Block { label, body }` (a `Br` leaves it), `Loop { label, body }` (a `Br` starts the next pass; falling off leaves), `If { cond, then, els }`, `Br`, `BrIf`, `BrTable` (an index past the end takes the default), `Return`, `Fail` |
+| budgets | `Tick(site)`, `Enter(site)`, `Leave`, `Charge { n, site }`, `Reserve { n, site }`, `Hold`, `Settle(site)`, `TrapIf { cond, kind, site }` |
+| heap | `Alloc { dst, size }`, `Dup(p)`, `Drop { value, heap }`, `Unique { dst, value, heap }` |
+
+Semantics a backend must keep: integer arithmetic wraps; integer division and remainder by zero, and `DivS` of the lowest value by -1, never reach the instruction (the lowering tests first; the interpreter calls one an internal error); shifts take the count modulo the width; `Min`/`Max` are wasm's (a NaN wins, -0 is below +0); `Nearest` rounds half to even; **a float-to-integer `Convert` saturates** (NaN gives 0: wasm's `trunc_sat`), so it never traps; 8- and 16-bit `Mem`s load into `i32`, signed or not, and store the low bits. Conditions are `i32`, true when not zero.
+
+The budget statements match bench-rt's `Meter` exactly: `Tick` counts the step, then traps `steps` if over (the trapping step is counted); `Enter` traps `depth` before raising the depth, else raises it and keeps the peak; `Charge` counts `n` cells (an `i32` read unsigned), then traps `cells` if over; while a `Hold` is open it adds `n` to the held count instead, and `Settle` closes the hold and charges the count; `Reserve` traps `cells` if `n` more would pass the budget, counting nothing.
+
+The heap statements expand to the prelude's functions: `Alloc` to `rt_alloc`, `Dup` to `rt_dup`, `Drop` to `rt_drop(p, h)`, `Unique` to `rt_unique_<h>`. `rt_grow(list, need, items_at, stride) -> list` (list growth) is a plain `Call` of `runtime.grow`.
+
+## The status protocol
+
+A function with `status` returns an `i32` before its results: **0** returned, **1** failed (`Fail`, with the failure's values in the result slots), **2** trapped. A statement that can trap (`Tick`, `Enter`, `Charge`, `Reserve`, `Settle`, `TrapIf`, a call of a status function) stands only in a status function (L106). On a trap it writes the kind and site to the run block and **returns 2 from the function at once**, with the result slots unspecified. A `Call` of a status function takes the status into `dsts[0]` and the results after; when the callee returned 2 the caller returns 2 at once too, so `dsts[0]` only ever sees 0 or 1 and the lowering tests it only for a failure. A trap never unwinds counts or depth: the run is over, and the region is freed whole. Imports and the prelude have no status. The interpreter reports a top-level 2 as `LirError::Trap(Trap { kind, file, span, function })` from the site table, and 1 as `Returned::Failed`.
+
+## The layout table
+
+`layout(types, ty)` is the one definition of where a value sits (design section 1). Flat slots are what a local, parameter or result holds; memory is a list item's or a box's bytes. Fields are naturally aligned in declaration order, and `size` is rounded up to `align`, so it is also the stride.
+
+| bench-ir type | Flat slots | In memory |
+|---|---|---|
+| `u8`, `bool` | one `i32` | 1 byte, unsigned |
+| `i16` / `u16` | one `i32` | 2 bytes, signed / unsigned |
+| `i32`, `u32`, `Char` | one `i32` | 4 bytes |
+| enum | one `i32` | 1 byte up to 256 members, 2 up to 65,536, else 4 |
+| `f64` / `f32` | one `f64` / `f32` | 8 / 4 bytes |
+| `vec2`..`vec4` (`f64` or `f32`) | n floats | n floats inline |
+| record, tuple | the fields' slots in order | the fields inline, aligned, in order |
+| `T?` | a presence `i32`, then `T`'s slots | a presence byte, then `T` at its alignment |
+| union, closure union | a tag `i32`, then the **pool**: for `i32`, `i64`, `f32`, `f64` in that order, as many slots as the case needing most of that type; a case's k-th slot of type t is the pool's k-th slot of type t | the tag (sized as an enum), then every case's fields from one payload offset (the tag rounded up to the largest case alignment); size covers the largest case |
+| list, `String`, `Bytes`, map, set | one `i32` pointer | the pointer (4 bytes) |
+| a nominal type that holds itself without passing a list, string, map or set (every nominal type on such a cycle) | one `i32` pointer to a counted box | the pointer |
+| `Unit` | none | 0 bytes |
+
+`Shape` carries, at every scalar, its flat `slot` and memory `offset` within the whole value, so a field's slots and offsets are read off its sub-shape. `Shape::Pointer { ty }` names the type whose block it points at.
+
+**Heap blocks** (`HeapKind`, made by `heap_table`; every word little-endian): a **list** is `[count: u32][len: u32][cap: u32]`, then `cap` items of `stride` bytes from `items_at` = 12 rounded up to the item's alignment (16 for `f64` items); `Bytes` is a list of `u8`; a **string** is `[count][byte length][code point count]`, then UTF-8 bytes from 12; a **box** is `[count]`, then the value at 4 rounded up to its alignment. A count of **0 is immortal** (constants): `dup` and `drop` leave it alone, and so they do a null pointer. Maps and sets have no block layout yet (`LayoutError::NotLaidOut`, slice 2).
+
+## The run block
+
+At one address (`Op::RunBlock`; an imported global in wasm). Little-endian fields, offsets in `run_block`:
+
+| Offset | Field | Type |
+|---|---|---|
+| 0 | steps left (wraps below zero on the trapping step) | `u64` |
+| 8 | cells left (wraps likewise) | `u64` |
+| 16 | current depth | `u32` |
+| 20 | peak depth | `u32` |
+| 24 | depth budget | `u32` |
+| 28 | held count of an open hold, -1 when none | `i32` |
+| 32 | trap kind (`trap_code`: 1 and up in bench-rt's order, 0 none) | `u32` |
+| 36 | trap site | `u32` |
+| 40 | live value blocks (allocated, not freed) | `u32` |
+| 44 | copies `Unique` made | `u32` |
+| 48 / 52 | the allocator's bump pointer and chunk end | `u32` |
+| 56 / 60 / 64 | the drop loop's pending stack: block, length, capacity | `u32` |
+| 72 | free-list heads, one per size class (28) | `u32` each |
+
+Counts are read back as bench-rt's `Counts`: steps and cells are the budget minus what is left (wrapping), depth is the peak.
+
+## The region and the prelude
+
+The interpreter's `Region` is a linear memory: a 16-byte null guard, the run block, then **chunks** handed out by `rt_chunk(bytes) -> address` (16-aligned, zeroed, never moved). A new run (`Machine::begin`) frees every chunk at once, as the core frees a run's chunks when it ends or traps. Every access is bounds-checked: outside the memory or in the null guard is an internal error.
+
+`add_prelude` generates the prelude in LIR from the heap table, so every backend runs the same code: `rt_alloc_raw` and `rt_alloc` (a block from its class's free list, else bumped from the current chunk, else a new chunk of at least 64 KiB; `rt_alloc` sets the count to 1 and counts it live), `rt_free_raw` and `rt_free`, `rt_dup`, `rt_release` (one count less; at zero, onto the pending stack), `rt_drop` (release, then pop pending blocks until none is left: **iterative**, so a 100,000-deep chain never deepens a stack), `rt_grow`, and per heap kind `rt_kids_<h>` (release a dead block's heap fields, testing optional flags and union tags, then free it) and `rt_unique_<h>` (the block itself at count 1; else a copy, its heap fields dup'd, one count less on the original, and one more in `copies`).
+
+## The interpreter
+
+`Machine::new(&prog).run(func, args, budget, imports)` begins a run and calls a function; `begin` and `call` split it, so a codec can write arguments into the region between them, and `region()` reads results after. Frames and control live on the heap: no program grows the host stack. A run reports `Run { result, counts }`: `Returned::Value` or `Failed`, or `LirError::Trap` (bench-rt's `Trap` with the site's kind, file, span and function) or `LirError::Internal` (a bad id, an unguarded division, an access outside memory, a missing import, more than `MAX_FRAMES` frames, a function with results that falls off its end). It never panics. Imports other than `rt_chunk` go to the host's `Imports`.
+
+## The printer
+
+One line per declaration and statement; blocks indent by two spaces and close with `}`; operations print wasm-flavored (`i32.add l0, 1:i32`, `load.i16s l9 +4`, `convert.s f64->f32 l1`); constants as `<value>:<type>` (a NaN with its bits, `nan(0x7ff8000000000000):f64`); heaps with their shapes (`list items_at=16 stride=8 f64@0#0`: mem, offset, slot). A bad block prints as `b?<n>` and control past `MAX_NEST` as `...`; it never panics. The goldens are `tests/golden/`.
+
+```text
+fn f0 every(l0: i32, l1: f64) -> (i32) status
+  local l2: i32
+  tick s0
+  enter s0
+  l2 = i32.add l0, 1:i32
+  ...
+  leave
+  return l6
+```
+
+## The verifier
+
+A finding is a kit bug, never the author's: `Finding { rule, func, message }`. It never panics and walks control by recursion bounded by `MAX_NEST`.
+
+| Code | Name | Refuses |
+|---|---|---|
+| L101 | bad-id | a function, local, block, import, site or heap id outside its table; a runtime naming a missing function or import, or not one unique function per heap |
+| L102 | type-mismatch | an operand, argument, stored value, result or destination of the wrong scalar type; a condition, address or count that is not `i32` |
+| L103 | bad-arity | a call's arguments or destinations, or a `Return`'s or `Fail`'s values, of the wrong count |
+| L104 | bad-label | a branch to a label no enclosing block or loop binds; a label bound twice |
+| L105 | shared-block | a block reached from two statements (or a cycle) |
+| L106 | no-status | a statement that can trap, a `Fail`, or a call of a status function in a function without a status |
+| L107 | bad-site | a site whose kinds lack the statement's (`Tick` steps, `Enter` depth, `Charge`/`Reserve`/`Settle` cells, `TrapIf` its kind) |
+| L108 | unbalanced | `Enter`/`Leave` that do not match on every path that does not trap: a return, a fail or the body's end at a depth other than 0, a leave with no enter, branches or arms meeting at two depths |
+| L109 | too-deep | control nested past `MAX_NEST` |
+| L110 | no-runtime | a heap statement in a program with no prelude |
+| L111 | bad-operation | an operation at a type it does not take (`Div` on an integer, `Clz` on a float, a conversion to the same type) |
+| L112 | no-return | a function with results whose body can end without `Return` or `Fail` |
+
+Not checked, on purpose: that a charge sits where bench-eval charges (the parity tests do), that an address is in bounds, that a division was guarded.
+
+## Decisions
+
+The leaf's open items, and the choices this crate made where the design was silent; each with the option passed over.
+
+- **Per-type dup and drop are generated LIR functions**, one `rt_kids_<h>` and one `rt_unique_<h>` per heap kind, walked from the layout's shapes, under one generic iterative drop loop. *Passed over*: a descriptor table in memory interpreted by a fixed prelude (no per-program code, but a small interpreter written in LIR, slower per field, with tag-conditional descriptors for unions). Right if the module's size matters more than drop speed.
+- **Size classes are powers of two from 16 bytes** (class c is `16 << c`, 28 classes up to 2 GiB), each with a free list, bumped from chunks of at least 64 KiB. *Passed over*: finer classes (about 1.25x apart), which waste less. Right if the speed leaf finds memory, not time, the limit.
+- **The printer's syntax** is line-per-statement with wasm-flavored names and bench-ir's `<value>:<type>` constants. *Passed over*: wasm's S-expression text. Nothing parses the LIR, so readability won.
+- **Three-address form.** *Passed over*: expression trees, which save the encoder some `local.get`/`local.set` (wasm engines remove them anyway) but make a deep IR expression a deep LIR tree that every walk must handle with explicit stacks.
+- **A call passes a trap up implicitly**; the status is still a real result in `dsts[0]`. *Passed over*: the lowering writing the test after every call (more LIR, the same wasm).
+- **Named labels**, unique per function; the encoder turns them into relative depths. **Locals start at zero**, as in wasm.
+- **The drop loop dispatches on the heap id by a chain of `if`s** (cost per freed block grows with the number of heap kinds). *Passed over*: `br_table`, whose nesting grows with the heap count toward `MAX_NEST`. Right to revisit if a profile shows drop dispatch.
+- **List items and box values start at their alignment** (`items_at`, `at`), so an `f64` item is 8-aligned for a C backend.
+- **The run block also holds the allocator's state** (bump, free lists, pending stack, live and copies counters). *Passed over*: a separate region header with a second imported address.
+
+## Tests
+
+`cargo test -p bench-lir` (under a second; the crate builds at `opt-level = 3` in dev, beside bench-ir).
+
+| File | Holds |
+|---|---|
+| `tests/interp.rs` | a hand-built program per operation and control kind with its expected values; calls, imports, failure; ticks, depth, cells, hold and settle against bench-rt's counting; a trap's kind, file, span, function and counts; internal errors on bad programs |
+| `tests/heap.rs` | loads, stores, copy and fill; the allocator's reuse; dup, drop, unique and growth with the live-block counter at zero after each run; a 100,000-deep boxed chain dropped on a 256 KiB thread; the prelude on garbage arguments never panics |
+| `tests/layout.rs` | every type kind of the layout table: sizes, alignment, offsets, the union pool, boxing, the heap table, bad and deep types |
+| `tests/verify_rules.rs` | for each rule, a passing program and one change that breaks it; the prelude verifies clean; the rule table against this README |
+| `tests/print.rs` | `tests/golden/every_node.txt` (every node kind) and `tests/golden/prelude.txt`; `BLESS_GOLDEN=1` rewrites them, then read the new text by hand |
+
+## Traps
+
+- **A fuzz or garbage-argument test runs for minutes** → a function given a huge count builds that much; give the machine `with_memory_limit` and fuzz the prelude, not a builder of user values. (confirmed 2026-12-05)
+- **`r - q` in an allocator test is off by 1 KiB** → the first drop allocates the pending stack (64 entries, the 1 KiB class) from the same bump pointer; count it in. (confirmed 2026-12-05)

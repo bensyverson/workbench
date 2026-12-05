@@ -34,6 +34,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bench-lir"
+version = "0.1.0"
+dependencies = [
+ "bench-check",
+ "bench-ir",
+ "bench-rt",
+]
+
+[[package]]
 name = "bench-math"
 version = "0.1.0"
 

@@ -1,0 +1,55 @@
+import i0 bench_math.sin(f64) -> (f64)
+import i1 env.rt_chunk(i32) -> (i32)
+site s0 steps,depth,cells,index @0:5..8 "every"
+heap h0 t1 list items_at=12 stride=4 i32@0#0
+runtime chunk=i1 alloc=f2 free=f4 dup=f5 drop=f7 grow=f8 unique=[f10]
+fn f0 every(l0: i32, l1: f64) -> (i32) status
+  local l2: i32
+  local l3: i32
+  local l4: f32
+  local l5: i64
+  local l6: i32
+  local l7: i32
+  local l8: f64
+  local l9: i32
+  local l10: i32
+  local l11: i32
+  tick s0
+  enter s0
+  l2 = i32.add l0, 1:i32
+  l3 = i32.eqz l2
+  l4 = convert.s f64->f32 l1
+  l5 = reinterpret f64 nan(0x7ff8000000000000):f64
+  l6 = select l3, l2, -2:i32
+  l7 = run_block
+  l8 = call i0(l1)
+  l9 = alloc 16:i32
+  store.f32 l9 +4, l4
+  l10 = load.i16s l9 +4
+  copy l9, l7, 0:i32
+  fill l9, 0:i32, 0:i32
+  dup l9
+  l11 = unique l9 h0
+  drop l11 h0
+  drop l9 h0
+  charge 2:i32 s0
+  reserve l10 s0
+  hold
+  settle s0
+  trap_if l3 index s0
+  block L0 {
+    loop L1 {
+      br_if l6 L0
+      br_table l0 [L0] L1
+    }
+  }
+  if l3 {
+    leave
+    fail 7:i32
+  } else {
+    block L2 {
+      br L2
+    }
+  }
+  leave
+  return l6
