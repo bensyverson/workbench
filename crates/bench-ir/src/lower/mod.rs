@@ -12,6 +12,7 @@ mod call;
 mod constval;
 pub mod core_bodies;
 mod defun;
+mod derived;
 mod expr;
 mod fnval;
 mod fx;
@@ -101,6 +102,8 @@ pub(crate) struct Lowerer<'a> {
     pub cores: &'a Checked,
     pub prog: Program,
     nominal: HashMap<DeclRef, TypeId>,
+    /// Each record type with `out <port> = <path>` fields: their indexes and paths.
+    pub(crate) derived: HashMap<TypeId, derived::Derived>,
     names: HashSet<String>,
     instances: HashMap<InstKey, FuncId>,
     pub(crate) lifted: HashMap<Shape, FuncId>,
@@ -168,6 +171,7 @@ pub fn lower_in(c: &Checked, entries: &[&str], stack_budget: usize) -> Result<Pr
             ..Program::default()
         },
         nominal: HashMap::new(),
+        derived: HashMap::new(),
         names: HashSet::new(),
         instances: HashMap::new(),
         work: Vec::new(),
@@ -399,6 +403,14 @@ impl<'a> Lowerer<'a> {
                     fs.push(Field::new(&f.name, self.ir_ty(f.ty, &empty, at)?));
                 }
                 self.prog.types.define_record(id, fs);
+                let derived: derived::Derived = fields
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, f)| f.derived.as_ref().map(|p| (i as u32, p.clone())))
+                    .collect();
+                if !derived.is_empty() {
+                    self.derived.insert(id, derived);
+                }
                 Ok(id)
             }
             Some(DeclInfo::Enum { members }) => {

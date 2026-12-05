@@ -61,6 +61,14 @@ pub enum Ty {
     Opt,
     Rec,
     Color,
+    Chr,
+    F32,
+    Tup,
+    Set,
+    Bytes,
+    Vec3,
+    Un,
+    Map2,
 }
 
 impl Ty {
@@ -76,11 +84,27 @@ impl Ty {
             Ty::Opt => "int?",
             Ty::Rec => "R",
             Ty::Color => "Color",
+            Ty::Chr => "Char",
+            Ty::F32 => "f32",
+            Ty::Tup => "(int, String)",
+            Ty::Set => "Set<int>",
+            Ty::Bytes => "Bytes",
+            Ty::Vec3 => "vec3",
+            Ty::Un => "U",
+            Ty::Map2 => "[int: [int: int]]",
         }
     }
 }
 
-const ALL: [Ty; 10] = [
+const ALL: [Ty; 18] = [
+    Ty::Map2,
+    Ty::Chr,
+    Ty::F32,
+    Ty::Tup,
+    Ty::Set,
+    Ty::Bytes,
+    Ty::Vec3,
+    Ty::Un,
     Ty::Int,
     Ty::U8,
     Ty::F64,
@@ -93,8 +117,22 @@ const ALL: [Ty; 10] = [
     Ty::Color,
 ];
 
-const PRELUDE: &str = "record R { a: int, xs: [int] }
+const PRELUDE: &str = "record R { a: int, xs: [int], k: int = 3 }
 enum Color { red, green, blue }
+union U { num(x: int, y: int), word(s: String), nil }
+let K: int = 3 * 4
+let KL: [int] = [4, 5, 6]
+fn twice(x: int) -> int { return x * 2 }
+fn apply(f: (int) -> int, x: int) -> int { return f(x) }
+fn walk(c: inout int, k: int) -> int fails {
+  c += 1
+  if k > 2 { fail(\"deep\") }
+  return (try walk(&c, k + 1)) + k
+}
+fn tryer(a: int, b: int) -> int fails {
+  let q = try safeDiv(a, b)
+  return q + (try safeDiv(b, 2))
+}
 fn bump(x: inout int, d: int) { x += d }
 fn grow(xs: inout [int], v: int) { xs.push(v) }
 fn safeDiv(a: int, b: int) -> int fails {
@@ -227,6 +265,14 @@ impl Gen<'_> {
             ("o", Ty::Opt, "none"),
             ("u", Ty::U8, "7"),
             ("t", Ty::Bool, "true"),
+            ("ch", Ty::Chr, "'b'"),
+            ("g", Ty::F32, "f32(0.5)"),
+            ("tp", Ty::Tup, "(1, \"x\")"),
+            ("st", Ty::Set, "Set([1, 2])"),
+            ("by", Ty::Bytes, "Bytes([1, 2, 3])"),
+            ("vc", Ty::Vec3, "vec3(1.0, 2.0, 3.0)"),
+            ("un", Ty::Un, "U.num(x: 1, y: 2)"),
+            ("mm", Ty::Map2, "[1: [2: 3]]"),
         ] {
             let _ = writeln!(body, "var {name}: {} = {init}", ty.name());
             self.bind(name, ty, true);
@@ -261,7 +307,7 @@ impl Gen<'_> {
         let d = self.size.depth;
         let nested = depth < 3;
         loop {
-            let choice = self.rng.below(24);
+            let choice = self.rng.below(36);
             let s = match choice {
                 0 | 1 => {
                     let ty = *self.rng.pick(&ALL);
@@ -455,6 +501,73 @@ impl Gen<'_> {
                     let a = self.block(depth);
                     format!("if {o} != none {{\n{a}}}\n")
                 }
+                24 => {
+                    let Some(s) = self.var(Ty::Set, true) else { continue };
+                    let op = if self.rng.chance(70) { "insert" } else { "remove" };
+                    format!("{s}.{op}({})\n", self.expr(Ty::Int, d))
+                }
+                25 => {
+                    let Some(b) = self.var(Ty::Bytes, true) else { continue };
+                    match self.rng.below(3) {
+                        0 => format!("{b}.push({})\n", self.expr(Ty::U8, d)),
+                        1 => format!("{b}[{}] = {}\n", self.index(&b), self.expr(Ty::U8, d)),
+                        _ => format!("{b}.truncate({})\n", self.small()),
+                    }
+                }
+                26 => {
+                    // A write through a tuple item, a vector component or a field with a default.
+                    match self.rng.below(3) {
+                        0 => {
+                            let Some(t) = self.var(Ty::Tup, true) else { continue };
+                            format!("{t}.0 += {}\n", self.expr(Ty::Int, d))
+                        }
+                        1 => {
+                            let Some(v) = self.var(Ty::Vec3, true) else { continue };
+                            format!("{v}.y = {}\n", self.expr(Ty::F64, d))
+                        }
+                        _ => {
+                            let Some(r) = self.var(Ty::Rec, true) else { continue };
+                            format!("{r}.k = {}\n", self.expr(Ty::Int, d))
+                        }
+                    }
+                }
+                27 if self.one_line == 0 => {
+                    // A failing call that takes a place `inout`, taken apart.
+                    let Some(c) = self.var(Ty::Int, true) else { continue };
+                    let (ok, err) = (self.name("q"), self.name("z"));
+                    let name = self.name("w");
+                    self.bind(&name, Ty::Int, false);
+                    format!(
+                        "let {name}: int = match walk(&{c}, {}) {{\n.ok({ok}) => {ok}\n.failed({err}) => -3\n}}\n",
+                        self.small()
+                    )
+                }
+                28 => {
+                    let Some(xs) = self.var(Ty::List, true) else { continue };
+                    format!("{xs} = {xs}.map(twice)\n")
+                }
+                29 => {
+                    let Some(c) = self.var(Ty::Chr, true) else { continue };
+                    format!("{c} = {}\n", self.expr(Ty::Chr, d))
+                }
+                30 => {
+                    let Some(u) = self.var(Ty::Un, true) else { continue };
+                    format!("{u} = {}\n", self.expr(Ty::Un, d))
+                }
+                31 | 32 => {
+                    // Nested maps: two defaults in one place walk, stored, compound-stored,
+                    // changed and passed `inout`.
+                    let Some(m) = self.var(Ty::Map2, true) else { continue };
+                    let (k1, k2) = (self.key(), self.key());
+                    let dflt = (*self.rng.pick(&["0", "5", "2147483647"])).to_string();
+                    let place = format!("{m}[{k1}, default: []][{k2}, default: {dflt}]");
+                    match self.rng.below(4) {
+                        0 => format!("{place} = {}\n", self.expr(Ty::Int, d)),
+                        1 => format!("{place} += {}\n", self.expr(Ty::Int, d)),
+                        2 => format!("bump(&{place}, {})\n", (*self.rng.pick(&["1", "(-2)", "100"]))),
+                        _ => format!("{m}[{k1}, default: []].remove({k2})\n"),
+                    }
+                }
                 _ => continue,
             };
             return s;
@@ -514,6 +627,14 @@ impl Gen<'_> {
             Ty::Opt => (*r.pick(&["[int]().first", "[3].first", "[-1].get(0)"])).to_string(),
             Ty::Rec => "R(a: 2, xs: [1])".to_string(),
             Ty::Color => (*r.pick(&["Color.red", "Color.green", "Color.blue"])).to_string(),
+            Ty::Chr => (*r.pick(&["'a'", "'b'", "'é'", "'\\n'", "' '", "'7'"])).to_string(),
+            Ty::F32 => (*r.pick(&["f32(0.1)", "f32(1.5)", "f32(-2.25)", "f32(16777216.0)", "f32(3.4e38)"])).to_string(),
+            Ty::Tup => (*r.pick(&["(1, \"a\")", "(0, \"\")", "(-5, \"héllo\")"])).to_string(),
+            Ty::Set => (*r.pick(&["Set<int>()", "Set([1, 2, 3])", "Set([5])"])).to_string(),
+            Ty::Bytes => (*r.pick(&["Bytes([])", "Bytes([1, 2, 3])", "Bytes([255, 0])"])).to_string(),
+            Ty::Vec3 => (*r.pick(&["vec3(1.0, 2.0, 3.0)", "vec3(0.0, 0.0, 0.0)", "vec3(-1.5, 0.5, 4.0)"])).to_string(),
+            Ty::Un => (*r.pick(&["U.num(x: 1, y: 2)", "U.word(s: \"w\")", "U.nil"])).to_string(),
+            Ty::Map2 => (*r.pick(&["[int: [int: int]]()", "[1: [2: 3]]", "[0: [0: 0], 1: [1: 1]]"])).to_string(),
         }
     }
 
@@ -531,7 +652,13 @@ impl Gen<'_> {
                 3 => format!("({} & {})", self.expr(Ty::U8, d), self.expr(Ty::U8, d)),
                 _ => format!("({} -| {})", self.expr(Ty::U8, d), self.expr(Ty::U8, d)),
             },
-            Ty::F64 => match self.rng.below(9) {
+            Ty::F64 => match self.rng.below(15) {
+                9 => format!("f64({})", self.expr(Ty::F32, d)),
+                10 => format!("{}.x", self.expr(Ty::Vec3, d)),
+                11 => format!("dot({}, {})", self.expr(Ty::Vec3, d), self.expr(Ty::Vec3, d)),
+                12 => format!("length({})", self.expr(Ty::Vec3, d)),
+                13 => format!("{}[{}]", self.expr(Ty::Vec3, d), self.rng.below(3)),
+                14 => format!("f64({})", self.expr(Ty::F32, d)),
                 0 => format!("({} + {})", self.expr(Ty::F64, d), self.expr(Ty::F64, d)),
                 1 => format!("({} * {})", self.expr(Ty::F64, d), self.expr(Ty::F64, d)),
                 2 => format!("({} / {})", self.expr(Ty::F64, d), self.expr(Ty::F64, d)),
@@ -542,7 +669,14 @@ impl Gen<'_> {
                 7 => format!("({} % {})", self.expr(Ty::F64, d), self.expr(Ty::F64, d)),
                 _ => format!("pow({}, {})", self.expr(Ty::F64, d), self.expr(Ty::F64, d)),
             },
-            Ty::Bool => match self.rng.below(9) {
+            Ty::Bool => match self.rng.below(16) {
+                9 => format!("{}.contains({})", self.expr(Ty::Set, d), self.expr(Ty::Int, d)),
+                10 => format!("({} is .nil)", self.expr(Ty::Un, d)),
+                11 => format!("({} < {})", self.expr(Ty::Chr, d), self.expr(Ty::Chr, d)),
+                12 => format!("({} == {})", self.expr(Ty::Un, d), self.expr(Ty::Un, d)),
+                13 => format!("({} == {})", self.expr(Ty::Bytes, d), self.expr(Ty::Bytes, d)),
+                14 => format!("({} == {})", self.expr(Ty::Tup, d), self.expr(Ty::Tup, d)),
+                15 => format!("({} < {})", self.expr(Ty::F32, d), self.expr(Ty::F32, d)),
                 0 => format!("({} < {})", self.expr(Ty::Int, d), self.expr(Ty::Int, d)),
                 1 => format!("({} == {})", self.expr(Ty::Int, d), self.expr(Ty::Int, d)),
                 2 => format!("({} <= {})", self.expr(Ty::F64, d), self.expr(Ty::F64, d)),
@@ -553,7 +687,15 @@ impl Gen<'_> {
                 7 => format!("({} != none)", self.expr(Ty::Opt, d)),
                 _ => format!("({} == {})", self.expr(Ty::Color, d), self.leaf(Ty::Color)),
             },
-            Ty::Str => match self.rng.below(6) {
+            Ty::Str => match self.rng.below(9) {
+                6 => format!("{}.1", self.expr(Ty::Tup, d)),
+                7 | 8 => {
+                    let ty = if self.rng.chance(50) { Ty::Chr } else { Ty::F32 };
+                    self.one_line += 1;
+                    let e = self.expr(ty, d);
+                    self.one_line -= 1;
+                    format!("\"<{{{e}}}>\"")
+                }
                 0 => format!("({} + {})", self.expr(Ty::Str, d), self.expr(Ty::Str, d)),
                 1 => format!("\"<{}>\"", self.interp(d)),
                 2 => format!("{}.slice({}, {})", self.expr(Ty::Str, d), self.small(), self.small()),
@@ -587,7 +729,8 @@ impl Gen<'_> {
                 _ => format!("{}.reversed()", self.expr(Ty::List, d)),
             },
             Ty::Map => format!("[{}: {}]", self.key(), self.expr(Ty::Int, d)),
-            Ty::Opt => match self.rng.below(4) {
+            Ty::Opt => match self.rng.below(5) {
+                4 => format!("{}.first?.a", self.opt_recs(d)),
                 0 => format!("{}.first", self.expr(Ty::List, d)),
                 1 => format!("{}.get({})", self.expr(Ty::List, d), self.small()),
                 2 => match self.var(Ty::Map, false) {
@@ -597,13 +740,70 @@ impl Gen<'_> {
                 _ => format!("{}.indexOf({})", self.expr(Ty::List, d), self.small()),
             },
             Ty::Rec => match self.rng.below(2) {
+                0 if self.rng.chance(40) => format!(
+                    "R(xs: {}, a: {}, k: {})",
+                    self.expr(Ty::List, d),
+                    self.expr(Ty::Int, d),
+                    self.expr(Ty::Int, d)
+                ),
                 0 => format!("R(a: {}, xs: {})", self.expr(Ty::Int, d), self.expr(Ty::List, d)),
+                _ if self.rng.chance(30) => format!("{}.with(k: {})", self.expr(Ty::Rec, d), self.expr(Ty::Int, d)),
                 _ => format!("{}.with(a: {})", self.expr(Ty::Rec, d), self.expr(Ty::Int, d)),
             },
             Ty::Color => {
                 let c = self.expr(Ty::Bool, d);
                 format!("(if {c} {{ Color.red }} else {{ Color.blue }})")
             }
+            Ty::Chr => match self.rng.below(3) {
+                0 => format!("(Char({}) ?? 'x')", self.expr(Ty::Int, d)),
+                1 => format!("({}.chars.first ?? 'q')", self.expr(Ty::Str, d)),
+                _ => format!("(Char(int({}) % 128 + 32) ?? '?')", self.expr(Ty::U8, d)),
+            },
+            Ty::F32 => match self.rng.below(7) {
+                0 => format!("({} + {})", self.expr(Ty::F32, d), self.expr(Ty::F32, d)),
+                1 => format!("({} * {})", self.expr(Ty::F32, d), self.expr(Ty::F32, d)),
+                2 => format!("({} / {})", self.expr(Ty::F32, d), self.expr(Ty::F32, d)),
+                3 => format!("f32({})", self.expr(Ty::F64, d)),
+                4 => format!("f32({})", self.expr(Ty::Int, d)),
+                5 => format!("sqrt({})", self.expr(Ty::F32, d)),
+                _ => format!("sin({})", self.expr(Ty::F32, d)),
+            },
+            Ty::Tup => format!("({}, {})", self.expr(Ty::Int, d), self.expr(Ty::Str, d)),
+            Ty::Set => match self.rng.below(3) {
+                0 => format!("Set({})", self.expr(Ty::List, d)),
+                1 => format!("Set([{}, {}])", self.expr(Ty::Int, d), self.expr(Ty::Int, d)),
+                _ => format!("Set({}.items.map((x) => x + 1))", self.expr(Ty::Set, d)),
+            },
+            Ty::Bytes => match self.rng.below(5) {
+                0 => format!("Bytes([{}, {}])", self.expr(Ty::U8, d), self.expr(Ty::U8, d)),
+                1 => format!("({} + {})", self.expr(Ty::Bytes, d), self.expr(Ty::Bytes, d)),
+                2 => format!("{}.slice({}, {})", self.expr(Ty::Bytes, d), self.small(), self.small()),
+                3 => format!("{}.reversed()", self.expr(Ty::Bytes, d)),
+                _ => format!("Bytes({}.map((x) => u8(x & 255)))", self.expr(Ty::List, d)),
+            },
+            Ty::Vec3 => match self.rng.below(6) {
+                0 => format!(
+                    "vec3({}, {}, {})",
+                    self.expr(Ty::F64, d),
+                    self.expr(Ty::F64, d),
+                    self.expr(Ty::F64, d)
+                ),
+                1 => format!("({} + {})", self.expr(Ty::Vec3, d), self.expr(Ty::Vec3, d)),
+                2 => format!("({} * {})", self.expr(Ty::Vec3, d), self.expr(Ty::F64, d)),
+                3 => format!("{}.with(y: {})", self.expr(Ty::Vec3, d), self.expr(Ty::F64, d)),
+                4 => format!("cross({}, {})", self.expr(Ty::Vec3, d), self.expr(Ty::Vec3, d)),
+                _ => format!("normalize({})", self.expr(Ty::Vec3, d)),
+            },
+            Ty::Map2 => format!("[{}: [{}: {}]]", self.key(), self.key(), self.expr(Ty::Int, d)),
+            Ty::Un => match self.rng.below(3) {
+                0 => format!("U.num(x: {}, y: {})", self.expr(Ty::Int, d), self.expr(Ty::Int, d)),
+                1 => format!("U.word(s: {})", self.expr(Ty::Str, d)),
+                _ => format!(
+                    "(if {} {{ U.nil }} else {{ {} }})",
+                    self.expr(Ty::Bool, d),
+                    self.leaf(Ty::Un)
+                ),
+            },
         }
     }
 
@@ -613,6 +813,15 @@ impl Gen<'_> {
         let e = format!("({v} + {})", self.expr(Ty::Int, d));
         self.scopes.pop();
         e
+    }
+
+    /// A list of zero or one records, for `?.` through `first`.
+    fn opt_recs(&mut self, d: usize) -> String {
+        if self.rng.chance(25) {
+            "[R]()".to_string()
+        } else {
+            format!("[R(a: {}, xs: {})]", self.expr(Ty::Int, d), self.expr(Ty::List, d))
+        }
     }
 
     fn strs(&mut self, d: usize) -> String {
@@ -637,7 +846,7 @@ impl Gen<'_> {
 
     fn int(&mut self, d: usize) -> String {
         let e = |g: &mut Self| g.expr(Ty::Int, d);
-        match self.rng.below(30) {
+        match self.rng.below(44) {
             0 | 1 => format!("({} + {})", e(self), e(self)),
             2 => format!("({} - {})", e(self), e(self)),
             3 if self.rng.chance(50) => format!("({} * {})", e(self), e(self)),
@@ -702,6 +911,35 @@ impl Gen<'_> {
             }
             27 => format!("(-{})", self.leaf(Ty::Int)),
             28 => format!("{}.xs.count", self.expr(Ty::Rec, d)),
+            30 => "K".to_string(),
+            31 => format!("KL[{}]", self.rng.below(3)),
+            32 => format!("{}.k", self.expr(Ty::Rec, d)),
+            33 => format!("apply(twice, {})", e(self)),
+            34 => format!("{}.0", self.expr(Ty::Tup, d)),
+            35 => format!("{}.count", self.expr(Ty::Set, d)),
+            36 => format!("int({}.get({}) ?? 0)", self.expr(Ty::Bytes, d), self.small()),
+            37 => format!("{}.count", self.expr(Ty::Bytes, d)),
+            38 => format!("{}.code", self.expr(Ty::Chr, d)),
+            39 => format!("int({})", self.expr(Ty::F32, d)),
+            40 => format!("({}.first?.a ?? 0)", self.opt_recs(d)),
+            41 => format!("({}.first?.xs.count ?? -1)", self.opt_recs(d)),
+            42 if self.one_line == 0 => {
+                let u = self.expr(Ty::Un, d);
+                let (x, y, s) = (self.name("x"), self.name("y"), self.name("s"));
+                format!(
+                    "(match {u} {{\n.num(x: {x}, y: {y}) => {x} + {y}\n.word(s: {s}) => {s}.chars.count\n.nil => {}\n}})",
+                    e(self)
+                )
+            }
+            43 if self.one_line == 0 => {
+                let ok = self.name("q");
+                let err = self.name("z");
+                format!(
+                    "(match tryer({}, {}) {{\n.ok({ok}) => {ok}\n.failed({err}) => -2\n}})",
+                    e(self),
+                    e(self)
+                )
+            }
             _ => format!("deep({})", self.small()),
         }
     }

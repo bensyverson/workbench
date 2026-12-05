@@ -246,7 +246,11 @@ impl<T: Tracer> Interp<'_, T> {
         // with the first one's cell counted, not both.
         self.copies += cost.copies;
         for _ in 0..cost.added {
-            self.charge_here(1)?;
+            if self.prepaid > 0 {
+                self.prepaid -= 1;
+            } else {
+                self.charge_here(1)?;
+            }
         }
         Ok(out)
     }

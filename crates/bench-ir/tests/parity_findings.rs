@@ -64,3 +64,11 @@ fn a_compound_store_to_a_missing_entry_adds_the_key_after_the_arithmetic() {
     );
     assert!(nested.ends_with("cells 1"), "{nested}");
 }
+
+/// Finding 3 (found by the generator's `f32` forms): the cells guard of a `:.<n>` format is
+/// reported at the interpolated expression, not at the whole `{...}` piece.
+#[test]
+fn a_format_guard_traps_at_the_expression() {
+    same("fn main() -> String { let g: f64 = 0.5\nreturn \"<{g * g:.2}>\" }");
+    same("fn main() -> String { let g: f32 = f32(0.5)\nreturn \"<{f64(g * g):.2}>\" }");
+}

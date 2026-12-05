@@ -116,9 +116,27 @@ impl Fx<'_, '_> {
             (Src::Core, Some(s)) => self.lw.shape_fails(s, at)?,
             _ => None,
         };
+        let can_fail = sig.fails.can_fail() || fails.is_some();
+        let places = self.refresh_places(&all);
         let func = self.lw.instance(src, d, targs, shapes, fails);
         self.at(sp);
         let call = self.e(t, ExprKind::Call { func, args: all });
+        if !places.is_empty() {
+            // A write through an `inout` argument refreshes the derived fields of the records it
+            // reaches: after the call here, or in each arm of the `TryCall` that will hold it.
+            if can_fail {
+                self.pending_refresh.insert(call, places);
+            } else {
+                if matches!(self.kind(t), crate::types::Ty::Unit) {
+                    self.emit(StmtKind::Eval(call));
+                    self.refresh_all(&places, sp)?;
+                    return Ok(self.e(t, ExprKind::None));
+                }
+                let l = self.spill_local("c", call);
+                self.refresh_all(&places, sp)?;
+                return Ok(self.e(t, ExprKind::Local(l)));
+            }
+        }
         if fails.is_some() && self.auto_try {
             return self.hoist_try(call, t, sp);
         }

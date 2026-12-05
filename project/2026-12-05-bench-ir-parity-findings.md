@@ -54,6 +54,22 @@ Bench has no undefined behavior, so every generated program is defined, traps in
 
 **Not yet:** `try` inside a failing function, unions with payloads, tuples, sets, `Bytes`, `Char`, vectors, `f32`, `?.`, constants, field defaults, function values passed by name, and string `default:` keys. Each one is a new arm in `progen` when someone wants it.
 
+## Generator extension (ir51b, session 51)
+
+progen now also makes `Char`, `f32`, tuples, `Set<int>`, `Bytes`, `vec3`, a union with payloads, nested maps, field defaults, top-level constants, function values passed by name (`apply(twice, x)`, `.map(twice)`), `?.` through `first`, `try` in failing helpers (`tryer`, an `inout` `walk`), and `inout` through nested-map places with two defaults. 200 seeds in the fast suite run in about 0.5 s (`cargo test -p bench-ir --test parity_gen a_short`); the 5,000-seed prerelease sweep agrees (`-- a_long --ignored`).
+
+### Difference 3: a format's cells guard was reported at the whole `{...}` piece
+
+**Seen:** the generator, seed 5 (`"<{f64(g * g):.2}>"` with the cells budget cut). bench-eval's `print` guards the decimals at the interpolated expression; the IR's `format` primitive was at the piece. **Fix:** lowering sets the span of `format` to the expression's. LANGUAGE.md is silent; bench-eval wins. Test: `parity_findings::a_format_guard_traps_at_the_expression`.
+
+### Differences 4 and 5 (vYsBiJ, rev51b-ir): `inout` place defaults and the keys one walk adds
+
+Ruled for bench-eval (LANGUAGE.md). An `inout` place's map defaults are stored when that argument runs; a walk's new keys are charged together (`prepay`). Tests: `review51b_probes.rs`.
+
+### Derived fields (7mVr6y)
+
+Not a difference the sweep found: lowering stored `none` (the verifier refused it). Fixed as described in the bench-ir README ("Derived fields"). `out` is allowed on the state record only, so the sweep, whose programs have no builder or language, cannot reach it; `tests/derived_fields.rs` does.
+
 ## Changes beside the fixes
 
 - **bench-eval's port tests are engine-generic.** They moved, unchanged, into `crates/bench-eval/tests/ports_common/`. Each now takes an `Exec`, and `tests/ports.rs` runs them on bench-eval. The calculator test no longer wraps its run in `run_on_stack`, since an `Engine` call owns its stack.

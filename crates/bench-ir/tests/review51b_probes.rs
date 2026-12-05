@@ -176,8 +176,7 @@ fn cells_cut(src: &str) -> Result<(), String> {
 /// key as it is added. Under a cells budget the walk's first key already passes, a walk that adds
 /// two keys counts 2 cells in bench-eval and 1 in the IR (same trap kind and span).
 #[test]
-#[ignore = "red probe: vYsBiJ"]
-fn red_probe_two_keys_added_by_one_place_charge_together() {
+fn two_keys_added_by_one_place_charge_together() {
     for src in [
         "fn main() -> int { var m: [int: [int: [int]]] = []\nm[1, default: []][2, default: []].push(3)\nreturn 0 }",
         "fn main() -> int { var m: [int: [int: int]] = []\nm[1, default: []][2, default: 3] = 3\nreturn 0 }",
@@ -192,8 +191,7 @@ fn red_probe_two_keys_added_by_one_place_charge_together() {
 /// later arguments first. The trap is the same, the cells count differs (1 in bench-eval, 0 in the
 /// IR).
 #[test]
-#[ignore = "red probe: vYsBiJ"]
-fn red_probe_inout_place_default_is_added_before_a_later_argument_runs() {
+fn inout_place_default_is_added_before_a_later_argument_runs() {
     cells_cut(
         "fn bump(x: inout int, d: int) { x += d }\nfn main() -> int { var m: [int: int] = []\nbump(&m[1, default: 0], 1 / 0)\nreturn m.count }",
     )
@@ -203,8 +201,7 @@ fn red_probe_inout_place_default_is_added_before_a_later_argument_runs() {
 /// The same, seen in a value: a later argument that fails (not a trap) leaves the key in the
 /// caller's map in bench-eval and not in the IR.
 #[test]
-#[ignore = "red probe: vYsBiJ"]
-fn red_probe_inout_place_key_survives_a_failing_later_argument() {
+fn inout_place_key_survives_a_failing_later_argument() {
     let src = "fn bump(x: inout int, d: int) { x += d }\nfn f(d: int) -> int fails { fail(\"no\") }\nfn g(m: inout [int: int]) -> int fails { bump(&m[1, default: 0], try f(0))\nreturn 0 }\nfn main() -> int { var m: [int: int] = []\nlet r = match g(&m) {\n.ok(v) => 0\n.failed(e) => 1\n}\nreturn m.count * 10 + r }";
     let r = probe(src);
     assert!(r.is_ok(), "{}", r.unwrap_err());

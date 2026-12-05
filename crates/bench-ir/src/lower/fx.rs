@@ -49,6 +49,9 @@ pub(crate) struct Fx<'l, 'a> {
     /// The result of a `?.` chain call whose failing call was already hoisted into a `TryCall`
     /// (in the arm that holds it); `try` must not hoist it again.
     pub try_done: Option<ExprId>,
+    /// A failing call that takes places `inout`: the places whose derived fields are refreshed in
+    /// each arm of the `TryCall` that will hold it.
+    pub pending_refresh: HashMap<ExprId, Vec<Place>>,
     /// While the arms of an `if` or `match` that chooses a function value are lowered: the
     /// closure union each arm's value goes into (`fnval.rs` `choice_fnval`).
     pub fn_choice: Option<usize>,
@@ -92,6 +95,7 @@ impl<'l, 'a> Fx<'l, 'a> {
             inserts: Vec::new(),
             receiver: None,
             try_done: None,
+            pending_refresh: HashMap::new(),
             fn_choice: None,
             result,
             fails,

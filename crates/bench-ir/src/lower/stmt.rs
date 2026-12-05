@@ -228,8 +228,8 @@ impl Fx<'_, '_> {
             v = self.arith(bop, old, v, pt, sp)?;
         }
         self.at(sp);
-        self.emit(StmtKind::Set(place, v));
-        Ok(())
+        self.emit(StmtKind::Set(place.clone(), v));
+        self.refresh(&place, sp)
     }
 
     // ---- loops ----
@@ -496,8 +496,15 @@ impl Fx<'_, '_> {
             Some(l) => self.declare(l, sp)?,
             None => self.local("err", ft),
         };
-        let on_ok = self.block(|fx| fx.arm_body(ok_arm.body, result, ok_arm.span))?;
-        let on_fail = self.block(|fx| fx.arm_body(fail_arm.body, result, fail_arm.span))?;
+        let places = self.pending_refresh.remove(&call).unwrap_or_default();
+        let on_ok = self.block(|fx| {
+            fx.refresh_all(&places, sp)?;
+            fx.arm_body(ok_arm.body, result, ok_arm.span)
+        })?;
+        let on_fail = self.block(|fx| {
+            fx.refresh_all(&places, sp)?;
+            fx.arm_body(fail_arm.body, result, fail_arm.span)
+        })?;
         self.at(sp);
         self.emit(StmtKind::TryCall {
             call,

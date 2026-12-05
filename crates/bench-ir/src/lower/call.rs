@@ -248,24 +248,21 @@ impl Fx<'_, '_> {
         sp: Span,
     ) -> R<Vec<Arg>> {
         let mut parts: Vec<(Arg, Vec<StmtId>)> = Vec::new();
-        let ((), inserts) = self.with_inserts(|fx| {
-            for (x, inout, pt, default) in srcs {
-                let (arg, stmts) = fx.capture(|fx| match (x, default) {
+        for (x, inout, pt, default) in srcs {
+            // A map default an `inout` place names is stored when that argument runs, before the
+            // later arguments (bench-eval walks the place there).
+            let (arg, stmts) = self.capture(|fx| {
+                let (arg, inserts) = fx.with_inserts(|fx| match (x, default) {
                     (Some(x), _) => fx.arg(*x, *inout, Some(*pt)),
                     (None, Some(dflt)) => Ok(Arg::Value(fx.in_decl(decl, |fx| fx.expr_as(*dflt, *pt))?)),
                     (None, None) => Err(fx.internal(Span::new(0, 0), "a missing argument with no default")),
                 })?;
-                parts.push((arg, stmts));
-            }
-            Ok(())
-        })?;
-        // A default an `inout` place names is stored after every argument ran, so each value
-        // that is not simple is bound first.
-        let last = if inserts.is_empty() {
-            parts.iter().rposition(|(_, s)| !s.is_empty())
-        } else {
-            Some(parts.len())
-        };
+                fx.flush_inserts(&inserts, sp);
+                Ok(arg)
+            })?;
+            parts.push((arg, stmts));
+        }
+        let last = parts.iter().rposition(|(_, s)| !s.is_empty());
         let mut out = Vec::new();
         for (i, (arg, stmts)) in parts.into_iter().enumerate() {
             if let Some(b) = self.cur.last_mut() {
@@ -276,7 +273,6 @@ impl Fx<'_, '_> {
                 a => a,
             });
         }
-        self.flush_inserts(&inserts, sp);
         Ok(out)
     }
 
@@ -381,11 +377,12 @@ impl Fx<'_, '_> {
             _ => (None, None),
         };
         self.emit(StmtKind::Change {
-            place,
+            place: place.clone(),
             op,
             args: es,
             dst,
         });
+        self.refresh(&place, sp)?;
         match result {
             Some((l, elem)) => Ok(self.e(elem, ExprKind::Local(l))),
             None => {
@@ -408,17 +405,33 @@ impl Fx<'_, '_> {
         for (i, x) in fields {
             srcs.push((*x, want.get(*i as usize).copied()));
         }
-        let es = self.in_order(&srcs, |fx, (x, w)| match w {
+        let mut es = self.in_order(&srcs, |fx, (x, w)| match w {
             Some(w) => fx.expr_as(x, w),
             None => fx.expr(x),
         })?;
         self.at(sp);
         let r = self.spill_local("r", es[0]);
         let rt = self.ety(es[0]);
-        let mut out: Vec<ExprId> = Vec::new();
+        let derived = self.derived_of(t);
+        if derived.is_some() {
+            // The path is read from the new fields, so each given one is bound first, in order.
+            for e in es.iter_mut().skip(1) {
+                if !self.is_simple(*e) && !matches!(self.fb.get_expr(*e).kind, ExprKind::Local(_)) {
+                    *e = self.spill("t", *e);
+                }
+            }
+        }
+        let mut out: Vec<Option<ExprId>> = Vec::new();
         for (i, w) in want.iter().enumerate() {
+            if derived
+                .as_ref()
+                .is_some_and(|d| d.iter().any(|(j, _)| *j as usize == i))
+            {
+                out.push(None);
+                continue;
+            }
             let given = fields.iter().position(|(f, _)| *f as usize == i);
-            out.push(match given {
+            out.push(Some(match given {
                 Some(g) => es[1 + g],
                 None => {
                     let base = self.e(rt, ExprKind::Local(r));
@@ -427,8 +440,12 @@ impl Fx<'_, '_> {
                         _ => self.e(*w, ExprKind::Field(base, i as u32)),
                     }
                 }
-            });
+            }));
         }
+        let out = match &derived {
+            Some(d) => self.fill_derived(d, out)?,
+            None => out.into_iter().flatten().collect(),
+        };
         Ok(match self.kind(t) {
             Ty::Vec(_) => self.e(t, ExprKind::MakeVec(out)),
             _ => self.e(t, ExprKind::Make { fields: out }),

@@ -24,8 +24,7 @@ fn whole() -> St {
 }";
 
 #[test]
-#[ignore = "red probe: 7mVr6y"]
-fn red_probe_ir_reads_derived_field() {
+fn ir_reads_derived_field() {
     let c = checked(SRC);
     let p = bench_ir::lower(&c, &["main", "whole"]).expect("lowers");
     let t = tree(&c, "main", Vec::new(), Budget::default());

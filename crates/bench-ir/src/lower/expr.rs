@@ -244,6 +244,9 @@ impl Fx<'_, '_> {
                         },
                     ),
                     Some(spec) => {
+                        // The decimals' cell guard is reported at the expression, as bench-eval does.
+                        let at = fx.espan(*expr);
+                        fx.at(at);
                         let s = fx.e(str_, ExprKind::Lit(Value::Str(spec.clone())));
                         fx.e(
                             str_,
@@ -325,25 +328,55 @@ impl Fx<'_, '_> {
             _ => return Err(self.internal(sp, "a constructor of the wrong type")),
         };
         let given: Vec<(u32, AExpr)> = m.fields.clone();
-        let es = self.in_order(&given, |fx, (i, x)| {
+        let mut es = self.in_order(&given, |fx, (i, x)| {
             let want = field_tys.get(i as usize).copied();
             match want {
                 Some(w) => fx.expr_as(x, w),
                 None => Err(fx.internal(fx.espan(x), "a field index past the declaration")),
             }
         })?;
+        // A record with a derived field reads its path from what the fields hold: each is bound
+        // first, the given ones in the order written, then the defaults (bench-eval's order).
+        let derived = match m.kind {
+            MakeKind::Record(_) => self.derived_of(t),
+            MakeKind::Case(..) => None,
+        };
+        if derived.is_some() {
+            for e in &mut es {
+                if !self.is_simple(*e) && !matches!(self.fb.get_expr(*e).kind, ExprKind::Local(_)) {
+                    *e = self.spill("t", *e);
+                }
+            }
+        }
         let mut slots: Vec<Option<ExprId>> = vec![None; field_tys.len()];
         for ((i, _), e) in given.iter().zip(es) {
             slots[*i as usize] = Some(e);
         }
         let defaults = self.field_defaults(m, sp)?;
-        let mut fields = Vec::new();
+        let mut fields: Vec<Option<ExprId>> = Vec::new();
         for (i, slot) in slots.into_iter().enumerate() {
+            let is_derived = derived
+                .as_ref()
+                .is_some_and(|d| d.iter().any(|(j, _)| *j as usize == i));
             match slot {
-                Some(e) => fields.push(e),
-                None => fields.push(self.default_field(defaults.get(i).copied().flatten(), field_tys[i], sp)?),
+                _ if is_derived => fields.push(None),
+                Some(e) => fields.push(Some(e)),
+                None => {
+                    let mut e = self.default_field(defaults.get(i).copied().flatten(), field_tys[i], sp)?;
+                    if derived.is_some()
+                        && !self.is_simple(e)
+                        && !matches!(self.fb.get_expr(e).kind, ExprKind::Local(_))
+                    {
+                        e = self.spill("t", e);
+                    }
+                    fields.push(Some(e));
+                }
             }
         }
+        let fields = match &derived {
+            Some(d) => self.fill_derived(d, fields)?,
+            None => fields.into_iter().flatten().collect(),
+        };
         self.at(sp);
         Ok(match m.kind {
             MakeKind::Record(_) => self.e(t, ExprKind::Make { fields }),
@@ -692,12 +725,18 @@ impl Fx<'_, '_> {
         let err = self.local("err", ft);
         let unit = matches!(self.kind(ty), Ty::Unit);
         let ok = if unit { None } else { Some(self.local("ok", ty)) };
-        let on_ok = self.fb.block(vec![]);
+        // A write through an `inout` argument refreshes the derived fields it reaches, whether
+        // the call gave a value or a failure.
+        let places = self.pending_refresh.remove(&call).unwrap_or_default();
+        let ok_stmts = self.refresh_stmts(&places, sp)?;
+        let mut fail_stmts = self.refresh_stmts(&places, sp)?;
+        let on_ok = self.fb.block(ok_stmts);
         let fail = {
             let ev = self.e(ft, ExprKind::Local(err));
             self.fb.stmt(StmtKind::Fail(ev))
         };
-        let on_fail = self.fb.block(vec![fail]);
+        fail_stmts.push(fail);
+        let on_fail = self.fb.block(fail_stmts);
         self.emit(StmtKind::TryCall {
             call,
             ok,

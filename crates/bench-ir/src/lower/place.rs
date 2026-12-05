@@ -159,6 +159,49 @@ impl Fx<'_, '_> {
     /// Stores each default whose key was missing, outermost map first, so a push or a compound
     /// store through the place changes the entry in place.
     pub fn flush_inserts(&mut self, inserts: &[Insert], sp: Span) {
+        if inserts.len() > 1 {
+            // bench-eval charges the keys one place walk adds together, once it is walked: a
+            // budget that runs out counts all of them. The stores below then charge nothing.
+            let i32_ = self.tys().int(crate::types::IntTy::I32);
+            let bool_ = self.tys().bool_();
+            let unit = self.tys().unit();
+            self.at(sp);
+            // The trap is reported at the place, as the stores' are.
+            if let Some(s) = inserts[0].place.span {
+                self.fb.span = s;
+            }
+            let mut total: Option<ExprId> = None;
+            for i in inserts {
+                let cond = self.e(bool_, ExprKind::Local(i.missing));
+                let (one, zero) = (
+                    self.e(i32_, ExprKind::Lit(Value::Int(1))),
+                    self.e(i32_, ExprKind::Lit(Value::Int(0))),
+                );
+                let n = self.e(i32_, ExprKind::Select { cond, a: one, b: zero });
+                total = Some(match total {
+                    None => n,
+                    Some(t) => self.e(
+                        i32_,
+                        ExprKind::Int {
+                            op: IntOp::Add,
+                            ity: crate::types::IntTy::I32,
+                            a: t,
+                            b: Some(n),
+                        },
+                    ),
+                });
+            }
+            if let Some(n) = total {
+                let call = self.e(
+                    unit,
+                    ExprKind::Prim {
+                        op: PrimOp::new("prepay"),
+                        args: vec![n],
+                    },
+                );
+                self.emit(StmtKind::Eval(call));
+            }
+        }
         for i in inserts {
             let bool_ = self.tys().bool_();
             let cond = self.e(bool_, ExprKind::Local(i.missing));
