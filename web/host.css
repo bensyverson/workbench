@@ -67,6 +67,8 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 
 #wb-trace { position: fixed; right: 8px; bottom: 8px; margin: 0; padding: 6px 10px; background: rgba(0,0,0,0.8); color: #9f9; font: 11px/1.3 ui-monospace, monospace; border-radius: 4px; z-index: 10; pointer-events: none; }
 #wb-events { position: fixed; left: 8px; bottom: 8px; width: min(640px, 60vw); padding: 6px 10px; background: rgba(0,0,0,0.85); color: #9f9; font: 11px/1.3 ui-monospace, monospace; border-radius: 4px; z-index: 10; }
+#wb-events-toggle { position: fixed; right: 8px; bottom: 8px; z-index: 11; font: 11px/1.3 ui-monospace, monospace; opacity: 0.6; }
+#wb-events-toggle:hover { opacity: 1; }
 #wb-events button { font: inherit; margin: 0 6px 4px 0; }
 #wb-events pre { margin: 0; max-height: 35vh; overflow: auto; white-space: pre-wrap; font: inherit; }
 

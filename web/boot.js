@@ -62,7 +62,20 @@ function setEvents(on) {
   }
 }
 
-/** Ctrl+Alt+E (Ctrl+Option+E on a Mac) toggles the log: the way to reach it where neither the query nor the hash survives. */
+/**
+ * The Events button, always on the page: the one way in that no input source and no viewer can
+ * take (Option+E is a dead key with some, and a viewer may drop the hash).
+ */
+function addEventsButton() {
+  const b = document.createElement("button");
+  b.id = "wb-events-toggle";
+  b.textContent = "Events";
+  b.setAttribute("title", "Show or hide the log of key, input and composition events");
+  b.addEventListener("click", () => setEvents(!eventLog));
+  document.body.appendChild(b);
+}
+
+/** Ctrl+Alt+E (Ctrl+Option+E on a Mac) toggles the log too, where the input source leaves the key alone. */
 function listenForEventsKey() {
   document.addEventListener("keydown", (e) => {
     if (e.code === "KeyE" && e.ctrlKey && e.altKey && !e.metaKey) {
@@ -238,6 +251,7 @@ function traceView() {
 
 async function main() {
   listenForEventsKey();
+  addEventsButton();
   if (location.search.includes(EVENTS_WORD) || (location.hash || "").includes(EVENTS_WORD)) setEvents(true);
   wasm = await readWasm();
   const docs = readDocs();

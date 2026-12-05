@@ -56,6 +56,18 @@ test("the page boots, plots, offers a download and survives a panic", { skip }, 
   press("s", "KeyS", 83);
   assert.match(globalThis.wbEvents().at(-1), /keydown key=s/);
   assert.match(globalThis.wbEvents().at(-2), /keydown key=q/, "the lines from before the hide are kept");
+  // The Events button: a way in no keyboard or viewer can take (Option+E is a dead key with some
+  // input sources, and the viewer may drop the hash). It is always there and toggles the same log.
+  const button = doc.body.children.find((c) => c.id === "wb-events-toggle");
+  assert.ok(button && button.tag === "button", "the Events button is on the page");
+  button.click();
+  assert.equal(panel(), undefined, "the button hides the log");
+  press("t", "KeyT", 84);
+  assert.doesNotMatch(globalThis.wbEvents().at(-1), /key=t/, "no line while off");
+  button.click();
+  assert.ok(panel(), "the button shows it again");
+  press("u", "KeyU", 85);
+  assert.match(globalThis.wbEvents().at(-1), /keydown key=u/);
 
   // The download button asks the core, which asks for the wasm, and the file reaches the browser.
   root.find("button")[0].click();
