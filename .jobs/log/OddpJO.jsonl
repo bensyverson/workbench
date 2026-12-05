@@ -5478,3 +5478,4 @@
 {"v":1,"rep":"OddpJO","seq":5478,"ts":1796434940059,"actor":"blind48","type":"claimed","task":"gJ6zjb","data":{"duration":"2h","expires_at":1796442140}}
 {"v":1,"rep":"OddpJO","seq":5479,"ts":1796435216465,"actor":"fmt48","type":"claimed","task":"6h14OX","data":{"duration":"2h","expires_at":1796442416}}
 {"v":1,"rep":"OddpJO","seq":5480,"ts":1796435301175,"actor":"claude","type":"noted","task":"96pzxU","data":{"text":"Ben saw the caret still off after 763b85c3 and the selection on another line. Cause, measured with sleepy eval in headless WebKit: .wb-hl code took the UA bare monospace (Courier), 20.4px lines against the textarea 20px. Fixed b90179af (code inherits font; pitch now exactly 20px, widths equal); republished to the same artifact, version 1796435287-a9ec. Waiting on Ben to confirm."}}
+{"v":1,"rep":"OddpJO","seq":5481,"ts":1796435375910,"actor":"blind48","type":"released","task":"gJ6zjb","data":{"was_claimed_by":"blind48","was_expires_at":1796442140}}

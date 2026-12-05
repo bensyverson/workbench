@@ -92,7 +92,7 @@ Letter `A` (the parser's are `E`; `J` is reserved). `codes::CODES` holds each wi
 | A004 | a name two of your sources give, used without saying which |
 | A005 | a `use` of a file, package or name that is missing, or private |
 | A006 | files that import each other in a cycle |
-| A007 | a value of one type where another is expected |
+| A007 | a value of one type where another is expected (the tip says so when the value is a bare name of a local that shadows a core name, `[call.local-shadows]`: it names the local's line and `core.<name>`) |
 | A008 | two number types in one operation |
 | A009 | a literal that does not fit the type its place needs |
 | A010 | no function of that name takes this first argument |

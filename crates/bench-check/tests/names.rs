@@ -78,6 +78,36 @@ ok!(
     "call.local-shadows",
     "fn f(count: int) -> int { return count + 1 }\nfn g(tan: f64) -> f64 { return tan * 2.0 }"
 );
+// A mismatch on a name that is a local shadowing a core name says so, and where to reach the core's.
+bad!(
+    shadow_tip_const_bad,
+    "call.local-shadows",
+    codes::MISMATCH,
+    "fn f(xs: [f64]) -> f64 {\n  let inf = xs\n  return inf\n}",
+    "`inf` is a local declared at line 3"
+);
+bad!(
+    shadow_tip_names_core_bad,
+    "call.local-shadows",
+    codes::MISMATCH,
+    "fn f(xs: [f64]) -> f64 {\n  let inf = xs\n  return inf\n}",
+    "core.inf"
+);
+bad!(
+    shadow_tip_function_bad,
+    "call.local-shadows",
+    codes::MISMATCH,
+    "fn f(abs: String) -> int {\n  return abs\n}",
+    "core.abs"
+);
+#[test]
+fn shadow_tip_absent_for_plain_local() {
+    let c = refuses(
+        "fn f(xs: [f64]) -> f64 {\n  let ys = xs\n  return ys\n}",
+        codes::MISMATCH,
+    );
+    assert!(!describe(&c).contains("core."), "{}", describe(&c));
+}
 bad!(
     prelude_core_unknown_bad,
     "lines.core-prelude",

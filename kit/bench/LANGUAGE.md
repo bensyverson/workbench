@@ -306,7 +306,7 @@ fn <name><K, V>(<m>: [<K>: <V>], <f>: (<V>) -> <V>) -> [<K>: <V>] { … }
 | `Math.round(x)` | `roundHalfUp(<x>)` |
 | `Math.pow(a, b)`, `a ** b` | `pow(<a>, <b>)` or `<a> ** <b>` |
 | `Infinity`, `NaN`, `Number.isFinite(x)` | `inf`, `nan`, `<x>.isFinite` |
-| `Number(s)`, `parseFloat(s)` | `<s>.trim().toF64()`, an optional (`toF64` doesn't trim; `""` is `none` where `Number` gives 0) |
+| `Number(s)`, `parseFloat(s)` | `<s>.trim().toF64()`, an optional (`toF64` doesn't trim; `""` is `none` where `Number` gives 0, so write `if <t> == "" { 0.0 } else { <t>.toF64() ?? nan }` where the source relies on it; hex, `Infinity`, `.5` and `1.` are `none` too: mark DIFFERS) |
 | `arr.findIndex(f)`, `s.slice(1)` | `<xs>.findIndex(<f>)`, `<s>.slice(1)` |
 | `x.toFixed(2)` | `"{<x>:.2}"` (the same digits) |
 | `arr.length`, `str.length` | `<xs>.count`; `<s>.chars.count` or `<s>.units.count` |

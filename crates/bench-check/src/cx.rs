@@ -267,8 +267,31 @@ impl<'a> Cx<'a> {
 
     pub fn mismatch(&mut self, span: Span, expected: TyId, found: TyId) {
         let (e, f) = (self.show(expected), self.show(found));
-        let tip = self.mismatch_tip(expected, found);
+        let mut tip = self.mismatch_tip(expected, found);
+        if let Some(shadow) = self.shadow_tip(span) {
+            tip = if tip.is_empty() {
+                shadow
+            } else {
+                format!("{shadow} {tip}")
+            };
+        }
         self.err(span, codes::MISMATCH, format!("Expected `{e}`, found `{f}`."), &tip);
+    }
+
+    /// When the mismatched expression is a bare name that is a local shadowing a core name
+    /// (`[call.local-shadows]`), says so: the reader likely meant the core's.
+    fn shadow_tip(&self, span: Span) -> Option<String> {
+        let text = &self.src.files[self.file.0 as usize].text;
+        let name = text.get(span.start..span.end)?;
+        let id = self.find_local(name)?;
+        if !self.sema.core.consts.contains_key(name) && !self.sema.core.fns.contains_key(name) {
+            return None;
+        }
+        let declared = self.locals[id.0 as usize].span;
+        let line = text.get(..declared.start)?.matches('\n').count() + 1;
+        Some(format!(
+            "`{name}` is a local declared at line {line}, which shadows the core's `{name}`; write `core.{name}` for the core's, or rename the local."
+        ))
     }
 
     fn mismatch_tip(&self, expected: TyId, found: TyId) -> String {

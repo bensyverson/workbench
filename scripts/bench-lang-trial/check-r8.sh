@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Round 8's check for the optics task: `wb bench check` on every .bench file in the leg's folder, then the
-# run checks (check-r8-run.mjs: sag, indices, codeIndex and geometryProblems against the JavaScript original).
+# run checks (check-r8-run.mjs: the small functions against the JavaScript original, the tracer against the ports' goldens).
 # Prints the diagnostics as the checker words them. Exit 0 when nothing is found, 1 on any finding, 2 on usage.
 # Usage: check-r8.sh <leg folder>      (the folder holds optics.bench)
 # Uses $WB if set, else target/release/wb, built with `cargo build -p wb-cli --release` when missing.
