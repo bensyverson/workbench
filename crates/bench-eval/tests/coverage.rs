@@ -10,6 +10,7 @@ const TEST_FILES: &[&str] = &[
     include_str!("flow.rs"),
     include_str!("budget.rs"),
     include_str!("budgets.rs"),
+    include_str!("review47_probes.rs"),
 ];
 
 /// The rules the interpreter must have a test for. The first block is the ids `bench-check`
@@ -40,6 +41,7 @@ const RUNTIME: &[&str] = &[
     "inout.in-place",
     "gen.monomorphic",
     "decide.capture",
+    "decide.changing-call-reads",
     // Run-time sides of rules the checker tests by refusal.
     "guarantee.runs",
     "lines.constants",

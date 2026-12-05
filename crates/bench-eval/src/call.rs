@@ -25,12 +25,12 @@ impl<'a> Machine<'a> {
         };
         match &ci.target {
             CallTarget::Fn(d) => {
-                let (vals, places) = self.eval_args(fr, ci, pre)?;
+                let (vals, places) = self.eval_args(fr, ci, pre, false)?;
                 let called = self.call_fn(*d, vals, site);
                 self.store_back(fr, places, called.inouts, called.r)
             }
             CallTarget::Core(d) => {
-                let (mut vals, places) = self.eval_args(fr, ci, pre)?;
+                let (mut vals, places) = self.eval_args(fr, ci, pre, true)?;
                 let cx = CoreCx {
                     fid: fr.fid,
                     span,
@@ -45,7 +45,7 @@ impl<'a> Machine<'a> {
             }
             CallTarget::Value => {
                 let f = self.eval(fr, *callee)?;
-                let (vals, _) = self.eval_args(fr, ci, pre)?;
+                let (vals, _) = self.eval_args(fr, ci, pre, false)?;
                 self.call_value(&f, vals, site)
             }
             CallTarget::With(fields) => {
@@ -61,14 +61,14 @@ impl<'a> Machine<'a> {
             }
             CallTarget::Unwrap => self.eval_unwrap(fr, id, ast_args),
             target => {
-                let (vals, _) = self.eval_args(fr, ci, pre)?;
+                let (vals, _) = self.eval_args(fr, ci, pre, false)?;
                 self.construct(fr, id, target, ci, vals)
             }
         }
     }
 
     #[inline(never)]
-    fn eval_args(&mut self, fr: &mut Frame<'a>, ci: &CallInfo, mut pre: Option<Val>) -> R<Evaluated> {
+    fn eval_args(&mut self, fr: &mut Frame<'a>, ci: &CallInfo, mut pre: Option<Val>, core: bool) -> R<Evaluated> {
         let mut vals = Vec::with_capacity(ci.args.len());
         let mut places = Vec::new();
         for (i, a) in ci.args.iter().enumerate() {
@@ -78,10 +78,22 @@ impl<'a> Machine<'a> {
                 vals.push(v);
             } else if a.inout {
                 let p = self.resolve_place(fr, a.expr)?;
-                vals.push(self.place_op(fr, &p, Op::Take)?);
+                // A changing core function reads its other arguments before it changes the
+                // receiver (`[decide.changing-call-reads]`), so the place is emptied only after
+                // they have run.
+                vals.push(if core {
+                    Val::Unit
+                } else {
+                    self.place_op(fr, &p, Op::Take)?
+                });
                 places.push((i, p));
             } else {
                 vals.push(self.eval(fr, a.expr)?);
+            }
+        }
+        if core {
+            for (i, p) in &places {
+                vals[*i] = self.place_op(fr, p, Op::Take)?;
             }
         }
         Ok((vals, places))

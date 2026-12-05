@@ -54,6 +54,9 @@ impl<'a> Machine<'a> {
                         if name == "map" {
                             out.push(v);
                         } else {
+                            // Each result may be a shared list: stop before the total outgrows
+                            // the budget, not after it is built.
+                            self.guard(out.len() + v.as_list().len(), cx.fid, cx.span)?;
                             out.extend(v.as_list().iter().cloned());
                         }
                     }
@@ -137,6 +140,9 @@ impl<'a> Machine<'a> {
                 "join" => {
                     let sep = arg(1);
                     let parts: Vec<&str> = xs.iter().map(Val::as_str).collect();
+                    let made = parts.iter().map(|p| p.chars().count()).sum::<usize>()
+                        + sep.as_str().chars().count() * parts.len().saturating_sub(1);
+                    self.guard(made, cx.fid, cx.span)?;
                     let joined = parts.join(sep.as_str());
                     self.charge(joined.chars().count(), cx.fid, cx.span)?;
                     Val::str(&joined)

@@ -7,7 +7,24 @@ pub fn js_f64(x: f64) -> String {
     if let Some(s) = special(x) {
         return s;
     }
-    layout(x < 0.0, &format!("{:e}", x.abs()))
+    layout(x < 0.0, &shortest(x.abs()))
+}
+
+/// Rust's shortest round-trip digits of `a` (`d.ddde-x`), with ECMAScript's tie rule: when two
+/// decimals of that length are equally near, the even one (Rust's formatter takes the upper).
+/// Formatting the exact value to the same length rounds a tie to even, so use it when it
+/// reads back as `a`.
+fn shortest(a: f64) -> String {
+    let sci = format!("{a:e}");
+    let digits = sci
+        .split_once('e')
+        .map_or(sci.len(), |(m, _)| m.chars().filter(|c| *c != '.').count());
+    let exact = format!("{a:.*e}", digits - 1);
+    if exact != sci && exact.parse::<f64>().ok() == Some(a) {
+        exact
+    } else {
+        sci
+    }
 }
 
 /// `x` is an `f32` kept in an `f64`: the shortest decimal that reads back as the same `f32`.

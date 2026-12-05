@@ -2,7 +2,7 @@
 
 use crate::trap::{Budget, Flow, R, Trap, TrapKind};
 use crate::value::{FuncVal, Val};
-use bench_check::{Checked, CheckedFile, DeclInfo, DeclRef, ExprInfo, FileId, Res, TyId, TyKind};
+use bench_check::{Checked, CheckedFile, DeclInfo, DeclRef, ExprInfo, FileId, LocalKind, Res, TyId, TyKind};
 use bench_syntax::ast::{BlockId, Body, Decl, ExprId, ExprKind};
 use std::rc::Rc;
 use wb_base::{OrderedMap, Span};
@@ -102,6 +102,15 @@ impl<'a> Machine<'a> {
         Ok(())
     }
 
+    /// Traps `cells` if making `n` more cells would pass the budget, without counting them: for
+    /// an operation to call before it allocates a result it will be charged for afterwards.
+    pub fn guard(&self, n: usize, fid: FileId, span: Span) -> R<()> {
+        if self.cells.saturating_add(n as u64) > self.budget.cells {
+            return Err(self.trap_at(fid, TrapKind::Cells, span));
+        }
+        Ok(())
+    }
+
     pub fn kind(&self, t: TyId) -> &'a TyKind {
         let ck: &'a Checked = self.ck;
         ck.types.kind(ck.types.optional_inner(t).unwrap_or(t))
@@ -109,6 +118,18 @@ impl<'a> Machine<'a> {
 
     pub fn decl(&self, d: DeclRef) -> &'a Decl {
         &self.ck.file(d.file).parsed.file.decls[d.index as usize]
+    }
+
+    /// The slot of `d`'s first parameter. A lambda in a parameter default is numbered before the
+    /// parameters (the checker numbers locals in the order it meets them), so they do not
+    /// always start at slot 0.
+    fn first_param_slot(&self, d: DeclRef) -> usize {
+        self.ck.file(d.file).bodies.get(d.index as usize).map_or(0, |b| {
+            b.locals
+                .iter()
+                .position(|l| matches!(l.kind, LocalKind::Param | LocalKind::InoutParam))
+                .unwrap_or(0)
+        })
     }
 
     pub fn nlocals(&self, d: DeclRef) -> usize {
@@ -153,8 +174,9 @@ impl<'a> Machine<'a> {
             return fail(self.trap_at(site.0, TrapKind::Depth, site.1));
         }
         let mut fr = Frame::new(self.ck, d.file, self.nlocals(d));
+        let base = self.first_param_slot(d);
         for (i, a) in args.into_iter().enumerate() {
-            if let Some(slot) = fr.locals.get_mut(i) {
+            if let Some(slot) = fr.locals.get_mut(base + i) {
                 *slot = a;
             }
         }
@@ -166,7 +188,7 @@ impl<'a> Machine<'a> {
             .iter()
             .enumerate()
             .filter(|(_, p)| p.inout)
-            .map(|(i, _)| (i, std::mem::replace(&mut fr.locals[i], Val::Unit)))
+            .map(|(i, _)| (i, std::mem::replace(&mut fr.locals[base + i], Val::Unit)))
             .collect();
         Called {
             r: finish(r.map(|()| Val::Unit)),

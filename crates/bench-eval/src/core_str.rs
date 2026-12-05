@@ -124,6 +124,12 @@ impl<'a> Machine<'a> {
                 if old.as_str().is_empty() {
                     Val::Str(s)
                 } else {
+                    // The result's size is known before it is made: stop before allocating it.
+                    let hits = s.matches(old.as_str()).count();
+                    let made = (n - hits * old.as_str().chars().count()) + hits * new.as_str().chars().count();
+                    if let Err(e) = self.guard(made, cx.fid, cx.span) {
+                        return Some(Err(e));
+                    }
                     string(&s.replace(old.as_str(), new.as_str()))
                 }
             }
