@@ -66,12 +66,14 @@ Each is also reported to the integrator; a later ruling can overturn one.
 | `tests/budget.rs` | budgets and trap spans, the host API, a 1 MiB stack for deep recursion (plain, through lambdas and `match`, and fat expressions) |
 | `tests/files.rs` | multi-file programs; that `push`, an `inout` list and element stores are not O(n) per call |
 | `tests/json.rs` | each type through JSON, and the refusals |
+| `tests/ports.rs` | the three trial ports in `tests/ports/` (optics, PEG runner, calculator) against their JS originals' goldens in `tests/golden/ports-*.json` ([findings](../../project/2026-12-04-bench-ports-findings.md)); `ports-optics-native.json` pins Bench's own bits (rewrite with `WB_WRITE_GOLDEN=1`), for a later wasm run to check |
 | `tests/coverage.rs` | reads LANGUAGE.md's ids and the tests' `rt!(name, "rule.id", ...)` marks: every id in `RUNTIME` (the ids `bench-check` exempts as "bench-eval", and the run-time sides of rules it tests by refusal) must have a test |
 
 Programs in the tests check clean under the type half (`bench-check` today); once the flow pass lands they go through the full checker.
 
 ## Traps
 
+- **A port recursing about 120 call levels, each a few expressions deep, traps `depth` with the depth budget unspent** → `NEST_CAP` (2,500 live expressions) ends it first; `tests/ports.rs` pins this for the calculator's runaway-recursion case. Needs a ruling. (confirmed 2026-12-04)
 - **A new rule id has no run-time test** → `tests/coverage.rs` lists the ids it requires in `RUNTIME`; add a test marked with the id (`rt!(...)`) or, for a rule with no run-time side, leave it out. (confirmed 2026-12-04)
 - **A debug test overflows the stack** → a new recursion over the tree must go through `eval` or `exec_block` (they count), or be iterative; keep new helpers `#[inline(never)]` so the spine's frames stay small. (confirmed 2026-12-04)
 - **A changing core function copies its list** → `core_call` must not clone the first argument: `Rc::make_mut` copies when anything else holds the list. (confirmed 2026-12-04)

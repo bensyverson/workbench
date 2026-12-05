@@ -1,0 +1,500 @@
+bench 1
+
+// Port of peg-run.js (runParse, clsMatch, escapeShow, lineCol) and the parse part of analyze.js
+// (parseInto). peg-grammar.js is not ported: its grammar arrives as a Grammar value.
+
+let STEP_BUDGET: int = 3000000
+let CR: String = "\r"
+// GUESS: no hex literals in the draft, so the UTF-16 surrogate ranges are written in decimal.
+let HIGH_FIRST: int = 55296
+let HIGH_LAST: int = 56319
+let LOW_FIRST: int = 56320
+let LOW_LAST: int = 57343
+let BMP_LAST: int = 65535
+let ASTRAL_BASE: int = 65536
+
+// The grammar. Kinds and fields are read from runParse's switch.
+// GUESS: a union may contain itself (through a list or a field), as a record may.
+pub union Expr {
+  lit(s: String),
+  // GUESS: a range bound is one code point, so the bounds are held as code point numbers.
+  cls(r: [(int, int)], neg: bool, src: String),
+  any,
+  ref(n: String),
+  seq(a: [Expr]),
+  alt(a: [Expr]),
+  // GUESS: an unbounded repeat (Infinity in the original) is max none.
+  rep(e: Expr, min: int, max: int?),
+  and(e: Expr),
+  not(e: Expr),
+}
+
+pub record Rule { line: int, e: Expr }
+pub record Grammar { start: String, rules: [String: Rule] }
+
+// The tree and the stats.
+pub record Node { r: String, s: int, e: int, k: [Node] }
+pub record Stat { rule: String, line: int, calls: int, hits: int, matches: int }
+pub record Counts { steps: int, memoHits: int, stats: [Stat] }
+
+// runParse's results: parsed, or one of the two failing kinds. Both failing kinds carry the counts.
+pub record Parsed { counts: Counts, tree: Node }
+pub union Failure {
+  syntax(counts: Counts, index: int, message: String, expected: [String], found: String),
+  gaveUp(counts: Counts, reason: String),
+}
+
+// REWRITE: the original throws a Budget error and catches it in runParse. Bench has no exceptions, so a
+// function that can run out of budget fails with Stop, and every caller passes it up with try.
+pub enum Stop { overBudget }
+
+// The analysis fields this part of analyze writes.
+pub record Analysis {
+  grammarOk: bool = false,
+  parsed: bool = false,
+  gaveUp: String = "",
+  errorIndex: int = -1,
+  errorLine: int = 0,
+  errorColumn: int = 0,
+  errorMessage: String = "",
+  errorFound: String = "",
+  expected: [String] = [],
+  errorLineText: String = "",
+  errorCaret: String = "",
+  steps: int = 0,
+  memoHits: int = 0,
+  ruleStats: [Stat] = [],
+}
+
+// REWRITE: the original's closures (far, expected, quiet, steps, memo, stats) and its nested ev() become one
+// inout record, passed to top-level functions with a read-only context.
+record MemoKey { rule: String, pos: int }
+record Hit { end: int, node: Node? }
+record State {
+  far: int,
+  expected: Set<String>,
+  quiet: int,
+  steps: int,
+  budget: int,
+  memo: [MemoKey: Hit],
+  stats: [String: Stat],
+}
+record Ctx { g: Grammar, units: [int], n: int }
+record LineCol { line: int, column: int }
+
+pub fn escapeShow(s: String) -> String {
+  // REWRITE: the original chains regular-expression replaces. Bench has no regular expressions, and no \r
+  // escape, so each is a string replace and the carriage return is the CR constant.
+  return s.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t").replace(CR, "\\r").replace("\"", "\\\"")
+}
+
+fn isSilent(name: String) -> bool {
+  return name.startsWith("_")
+}
+
+// The rule name as a failure's expected text: leading underscores removed, or "blank".
+fn failName(name: String) -> String {
+  // REWRITE: the original uses /^_+/; Bench has no regular expressions, so the underscores are counted off.
+  let bare = stripUnderscores(name)
+  if bare == "" {
+    return "blank"
+  }
+  return bare
+}
+
+fn stripUnderscores(s: String) -> String {
+  let cs = s.chars
+  var j = 0
+  while j < cs.count && cs[j] == '_' {
+    j += 1
+  }
+  return String(cs.slice(j, cs.count))
+}
+
+// REWRITE: the original's thousands separators come from toLocaleString("en-US"); Bench has none, so commas
+// are inserted by hand.
+fn withCommas(n: int) -> String {
+  let cs = "{n}".chars
+  var out = ""
+  var i = 0
+  while i < cs.count {
+    if i > 0 && (cs.count - i) % 3 == 0 {
+      out += ","
+    }
+    out += "{cs[i]}"
+    i += 1
+  }
+  return out
+}
+
+// The code point that starts at unit index i (i < count), as the original's codePointAt gives it.
+pub fn codeAt(units: [int], i: int) -> int {
+  let u = units[i]
+  if u >= HIGH_FIRST && u <= HIGH_LAST && i + 1 < units.count {
+    let v = units[i + 1]
+    if v >= LOW_FIRST && v <= LOW_LAST {
+      return (u - HIGH_FIRST) * 1024 + (v - LOW_FIRST) + ASTRAL_BASE
+    }
+  }
+  return u
+}
+
+// How many UTF-16 units a code point takes.
+fn unitWidth(cp: int) -> int {
+  if cp > BMP_LAST {
+    return 2
+  }
+  return 1
+}
+
+fn clsMatch(ranges: [(int, int)], neg: bool, cp: int) -> bool {
+  var inside = false
+  for r in ranges {
+    if cp >= r.0 && cp <= r.1 {
+      inside = true
+      break
+    }
+  }
+  return inside != neg
+}
+
+fn underCap(count: int, cap: int?) -> bool {
+  if cap == none {
+    return true
+  }
+  return count < cap
+}
+
+// REWRITE: the original sets kids.length = kl; Bench has no length assignment, so the list is cut to a prefix.
+fn truncate(kids: inout [Node], n: int) {
+  kids = kids.slice(0, n)
+}
+
+fn countsOf(st: State) -> Counts {
+  return Counts(steps: min(st.steps, st.budget), memoHits: st.stats.values.reduce(0, (a, s) => a + s.hits), stats: st.stats.values)
+}
+
+// GUESS: every rule has a stat from the start of runParse, so the fallback never runs.
+fn statOf(stats: [String: Stat], name: String) -> Stat {
+  return stats[name] ?? Stat(rule: name, line: 0, calls: 0, hits: 0, matches: 0)
+}
+
+// REWRITE: the original's fail(i, d) is a closure over far and expected; here it takes the state inout.
+fn noteFail(st: inout State, i: int, d: String) {
+  if st.quiet == 0 {
+    if i > st.far {
+      st.far = i
+      st.expected = Set<String>()
+    }
+    if i == st.far {
+      // GUESS: insert on a field path of an inout record is allowed, as on a var.
+      st.expected.insert(d)
+    }
+  }
+}
+
+// DIFFERS: a rule missing from the grammar throws in the original; here it is an empty match. parseGrammar
+// should have made every reference name a rule, so this is not expected to happen.
+fn ruleBody(g: Grammar, name: String) -> Expr {
+  return g.rules[name]?.e ?? .any
+}
+
+fn lookahead(x: Expr, i: int, c: Ctx, st: inout State) -> int fails Stop {
+  st.quiet += 1
+  var scratch: [Node] = []
+  let r = try parseExpr(x, i, c, &st, &scratch)
+  st.quiet -= 1
+  return r
+}
+
+// REWRITE: the original's ev(e, i, kids) returns -1 for no match and throws Budget when out of steps. Here it
+// returns the end index, fails with Stop when out of steps, and passes kids as an inout list.
+fn parseExpr(e: Expr, i: int, c: Ctx, st: inout State, kids: inout [Node]) -> int fails Stop {
+  st.steps += 1
+  if st.steps > st.budget {
+    fail(Stop.overBudget)
+  }
+  match e {
+    .lit(s) => {
+      // REWRITE: startsWith(text, i) is not in the draft; the units are compared as a slice.
+      let want = s.units.map((u) => int(u))
+      if c.units.slice(i, i + want.count) == want {
+        return i + want.count
+      }
+      noteFail(&st, i, "\"{escapeShow(s)}\"")
+      return -1
+    }
+    .cls(r, neg, src) => {
+      if i < c.n {
+        let cp = codeAt(c.units, i)
+        if clsMatch(r, neg, cp) {
+          return i + unitWidth(cp)
+        }
+      }
+      noteFail(&st, i, src)
+      return -1
+    }
+    .any => {
+      if i < c.n {
+        return i + unitWidth(codeAt(c.units, i))
+      }
+      noteFail(&st, i, "any character")
+      return -1
+    }
+    .ref(n: name) => {
+      // REWRITE: the stats are records in a map, so each counter is read, then set with with().
+      let before = statOf(st.stats, name)
+      st.stats[name] = before.with(calls: before.calls + 1)
+      let silent = isSilent(name)
+      let quietBit = if st.quiet > 0 { 1 } else { 0 }
+      let key = MemoKey(rule: name, pos: i * 2 + quietBit)
+      let cached = st.memo[key]
+      var hit = Hit(end: -1, node: none)
+      if cached != none {
+        hit = cached
+        let seen = statOf(st.stats, name)
+        st.stats[name] = seen.with(hits: seen.hits + 1)
+      } else {
+        var k: [Node] = []
+        if silent {
+          st.quiet += 1
+        }
+        let end = try parseExpr(ruleBody(c.g, name), i, c, &st, &k)
+        if silent {
+          st.quiet -= 1
+        }
+        if end >= 0 {
+          let won = statOf(st.stats, name)
+          st.stats[name] = won.with(matches: won.matches + 1)
+        }
+        // GUESS: an if expression gives none in its else arm for an optional field.
+        hit = Hit(end: end, node: if end >= 0 { Node(r: name, s: i, e: end, k: k) } else { none })
+        st.memo[key] = hit
+      }
+      if hit.end < 0 && silent {
+        noteFail(&st, i, failName(name))
+      }
+      if hit.end >= 0 && !silent {
+        if hit.node != none {
+          kids.push(hit.node)
+        }
+      }
+      return hit.end
+    }
+    .seq(a) => {
+      let kl = kids.count
+      var j = i
+      for x in a {
+        j = try parseExpr(x, j, c, &st, &kids)
+        if j < 0 {
+          truncate(&kids, kl)
+          return -1
+        }
+      }
+      return j
+    }
+    .alt(a) => {
+      for x in a {
+        let kl = kids.count
+        let r = try parseExpr(x, i, c, &st, &kids)
+        if r >= 0 {
+          return r
+        }
+        truncate(&kids, kl)
+      }
+      return -1
+    }
+    .rep(e: body, min: lo, max: hi) => {
+      let kl0 = kids.count
+      var j = i
+      var count = 0
+      while underCap(count, hi) {
+        let kl = kids.count
+        let r = try parseExpr(body, j, c, &st, &kids)
+        if r < 0 {
+          truncate(&kids, kl)
+          break
+        }
+        count += 1
+        if r == j {
+          break
+        }
+        j = r
+      }
+      if count < lo {
+        truncate(&kids, kl0)
+        return -1
+      }
+      return j
+    }
+    .and(e: inner) => {
+      let r = try lookahead(inner, i, c, &st)
+      if r >= 0 {
+        return i
+      }
+      return -1
+    }
+    .not(e: inner) => {
+      let r = try lookahead(inner, i, c, &st)
+      if r >= 0 {
+        // `!.` is the end of input; when it fails, the end is what was expected here.
+        if inner is .any {
+          noteFail(&st, i, "end of input")
+        }
+        return -1
+      }
+      return i
+    }
+  }
+}
+
+// The text at a unit index, for the found-text of an error; the end of the input past the last unit.
+fn foundAt(units: [int], idx: int) -> String {
+  if idx < units.count {
+    return "'{escapeShow(String([Char(codeAt(units, idx)) ?? '?']))}'"
+  }
+  return "the end of the input"
+}
+
+// REWRITE: the original's runParse returns a result object. Here success returns Parsed, and the two
+// failing kinds are the fails type Failure.
+// DIFFERS: a source nested too deeply for the stack is a host call-depth trap, not the "nested too deeply"
+// message. Only the step budget gives up with a message.
+pub fn runParse(g: Grammar, text: String, budget: int = STEP_BUDGET) -> Parsed fails Failure {
+  // GUESS: a default parameter may name a top-level constant.
+  let units = text.units.map((u) => int(u))
+  let c = Ctx(g: g, units: units, n: units.count)
+  var st = State(far: -1, expected: Set<String>(), quiet: 0, steps: 0, budget: budget, memo: [MemoKey: Hit](), stats: [String: Stat]())
+  for (name, rule) in g.rules {
+    st.stats[name] = Stat(rule: name, line: rule.line, calls: 0, hits: 0, matches: 0)
+  }
+  var top: [Node] = []
+  var end = -1
+  // GUESS: a union case is built with its type name: Expr.ref(n: ...).
+  match parseExpr(Expr.ref(n: g.start), 0, c, &st, &top) {
+    .ok(v) => {
+      end = v
+    }
+    .failed(s) => {
+      fail(Failure.gaveUp(counts: countsOf(st), reason: "gave up after {withCommas(budget)} steps: a grammar or a source that backtracks without end"))
+    }
+  }
+  if end == c.n {
+    if top.count == 0 {
+      top.push(Node(r: g.start, s: 0, e: c.n, k: []))
+    }
+    return Parsed(counts: countsOf(st), tree: top[0])
+  }
+  var idx = max(st.far, end)
+  var exp = if idx == st.far { st.expected } else { Set<String>() }
+  if end >= 0 && end == idx {
+    exp.insert("end of input")
+  }
+  if idx < 0 {
+    idx = 0
+  }
+  // GUESS: a string < string compares by code point order; the original's sort() compares UTF-16 units.
+  let list = exp.items.sorted((a, b) => a < b)
+  let found = foundAt(c.units, idx)
+  var shown = list.slice(0, 8).join(", ")
+  if list.count > 8 {
+    shown += ", …"
+  }
+  let message = if list.count > 0 { "expected {shown}; found {found}" } else { "unexpected {found}" }
+  fail(Failure.syntax(counts: countsOf(st), index: idx, message: message, expected: list, found: found))
+}
+
+// Line and column (both from 1) of a unit index. Only \n ends a line; a unit pair that forms a surrogate
+// pair is one column.
+pub fn lineCol(units: [int], idx: int) -> LineCol {
+  let stop = min(idx, units.count)
+  var line = 1
+  var last = -1
+  for j in 0 ..< stop {
+    if units[j] == 10 {
+      line += 1
+      last = j
+    }
+  }
+  var column = 1
+  var k = last + 1
+  while k < stop {
+    if units[k] >= HIGH_FIRST && units[k] <= HIGH_LAST {
+      k += 1
+    }
+    column += 1
+    k += 1
+  }
+  return LineCol(line: line, column: column)
+}
+
+// The caret line: the text before the error on its line, one space per unit, a tab kept, then ^.
+fn caretFor(units: [int], idx: int) -> String {
+  // REWRITE: the original uses lastIndexOf("\n") and slice, but Bench's string indexOf and slice count code
+  // points, not units. The line start is found by scanning the units back to a newline.
+  var ls = idx
+  while ls > 0 && units[ls - 1] != 10 {
+    ls -= 1
+  }
+  var caret = ""
+  for u in units.slice(ls, idx) {
+    if u == 9 {
+      caret += "\t"
+    } else {
+      caret += " "
+    }
+  }
+  return caret + "^"
+}
+
+// Only one trailing carriage return is removed, as the original's /\r$/ does.
+fn stripCR(s: String) -> String {
+  if s.endsWith(CR) {
+    return s.slice(0, s.chars.count - 1)
+  }
+  return s
+}
+
+fn takeCounts(out: inout Analysis, c: Counts) {
+  out.steps = c.steps
+  out.memoHits = c.memoHits
+  out.ruleStats = c.stats
+}
+
+// The parse part of analyze: from grammarOk up to the return after a parse error. Everything after a
+// successful parse is left out, except parsed.
+pub fn parseInto(g: Grammar, text: String, out: inout Analysis) {
+  out.grammarOk = true
+  // DIFFERS: analyze's try/catch around runParse ("the parser failed: ...") has no counterpart: a Bench
+  // trap is not catchable, so an unexpected error stops the program.
+  match runParse(g, text) {
+    .ok(p) => {
+      takeCounts(&out, p.counts)
+      out.parsed = true
+    }
+    .failed(f) => {
+      match f {
+        .gaveUp(counts, reason) => {
+          takeCounts(&out, counts)
+          out.gaveUp = reason
+        }
+        .syntax(counts, index, message, expected, found) => {
+          takeCounts(&out, counts)
+          let units = text.units.map((u) => int(u))
+          let at = lineCol(units, index)
+          let lines = text.split("\n")
+          let lineText = lines.get(at.line - 1) ?? ""
+          out.errorIndex = index
+          out.errorLine = at.line
+          out.errorColumn = at.column
+          out.errorMessage = message
+          out.errorFound = found
+          out.expected = expected
+          out.errorLineText = stripCR(lineText)
+          out.errorCaret = caretFor(units, index)
+          // out.segments = segmentsOf(text, [], …)   (left out: the segments view is not ported)
+        }
+      }
+    }
+  }
+}

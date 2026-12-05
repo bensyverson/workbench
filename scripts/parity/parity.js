@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { canonical, sha256 } from "../../kit/build/index.js";
 import { random } from "../bench-port/checker/random.js";
 import { benchParseGoldens } from "./bench-parse.js";
+import { benchPortsGoldens } from "./bench-ports.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -46,12 +47,13 @@ function rngGolden() {
 
 /**
  * A job writes one golden (`golden` and `make`) or several (`files` returns data by path under the repo root).
- * @type {Record<string, { golden?: string, make?: () => unknown, files?: () => Record<string, unknown> }>}
+ * @type {Record<string, { golden?: string, make?: () => unknown, files?: () => Record<string, unknown> | Promise<Record<string, unknown>> }>}
  */
 const JOBS = {
   canonical: { golden: "crates/wb-base/tests/golden/canonical.json", make: canonicalGolden },
   rng: { golden: "crates/wb-base/tests/golden/rng.json", make: rngGolden },
   "bench-parse": { files: benchParseGoldens },
+  "bench-ports": { files: benchPortsGoldens },
 };
 
 const args = process.argv.slice(2);
@@ -62,7 +64,7 @@ let stale = 0;
 for (const name of todo) {
   const job = JOBS[name];
   if (!job) { console.error(`unknown job ${name}; jobs: ${Object.keys(JOBS).join(", ")}`); process.exit(2); }
-  const files = job.files ? job.files() : { [/** @type {string} */ (job.golden)]: /** @type {() => unknown} */ (job.make)() };
+  const files = job.files ? await job.files() : { [/** @type {string} */ (job.golden)]: /** @type {() => unknown} */ (job.make)() };
   for (const [golden, data] of Object.entries(files)) {
     const path = join(root, golden);
     const text = JSON.stringify(data, null, 1) + "\n";

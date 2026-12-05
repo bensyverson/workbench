@@ -1,0 +1,23 @@
+{
+ "grammar": "S = Item* !.\nItem = \"x\"\n",
+ "n": 2000000,
+ "steps": 3000000,
+ "memoHits": 0,
+ "gaveUp": "gave up after 3,000,000 steps: a grammar or a source that backtracks without end",
+ "stats": [
+  {
+   "rule": "S",
+   "line": 1,
+   "calls": 1,
+   "hits": 0,
+   "matches": 0
+  },
+  {
+   "rule": "Item",
+   "line": 2,
+   "calls": 1499999,
+   "hits": 0,
+   "matches": 1499998
+  }
+ ]
+}
