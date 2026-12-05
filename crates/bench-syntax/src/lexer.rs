@@ -577,7 +577,7 @@ impl<'a> Lexer<'a> {
                 if self.at(i + 2) == 47 && self.at(i + 3) != 47 && !line_has_token && i + 3 <= e {
                     let mut line = self.slice(i + 3, e);
                     line = line.strip_prefix(' ').unwrap_or(line);
-                    line = line.strip_suffix('\r').unwrap_or(line);
+                    line = line.trim_end();
                     self.doc.get_or_insert_with(Vec::new).push(line.to_string());
                 }
                 newlines = 0;

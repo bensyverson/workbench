@@ -181,8 +181,7 @@ fn derived_list_push_stays_linear() {
 /// A binary state whose derived bytes disagree with its path decodes to a stale derived field
 /// (the JSON reader refreshes; `bench_rt::binary::decode` does not).
 #[test]
-#[ignore = "red probe: 0VskFB"]
-fn red_probe_binary_decode_does_not_refresh() {
+fn binary_decode_does_not_refresh() {
     let src = format!(
         "{TYPES}\npub let p = B().t(1)\nfn a() -> St {{ var s = mk()\ns.osc.level = 1.0\nreturn s }}\nfn b() -> St {{ var s = mk()\ns.osc.level = 2.0\nreturn s }}\n"
     );

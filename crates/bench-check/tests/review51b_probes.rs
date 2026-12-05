@@ -98,8 +98,7 @@ const PB: &str = "name Op\npub builder B { title: String, note: String?, gain: f
 /// for the chain so far: reading a finished builder through it is refused (A074) though the
 /// spec only refuses a read of the chain so far.
 #[test]
-#[ignore = "red probe: 0VskFB"]
-fn red_probe_a074_lambda_param_shadowing_chain_name() {
+fn a074_lambda_param_shadowing_chain_name() {
     let r = verdict(&format!(
         "{PB}fn like(p: B) -> B {{ let ts = [base].map((p) => p.title)\n return p.with(note: ts[0]) }}\npub let q = B().title(\"t\").like()"
     ));
@@ -108,8 +107,7 @@ fn red_probe_a074_lambda_param_shadowing_chain_name() {
 
 /// Same through a `let` of the chain name rebound to a finished builder later.
 #[test]
-#[ignore = "red probe: 0VskFB"]
-fn red_probe_a074_let_name_rebound() {
+fn a074_let_name_rebound() {
     let r = verdict(&format!(
         "{PB}fn like(p: B) -> B {{ let q = p\n if true {{\n let q = base\n return p.with(note: q.title)\n }}\n return q }}\npub let q = B().title(\"t\").like()"
     ));

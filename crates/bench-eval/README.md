@@ -52,6 +52,8 @@ match program.call("double", vec![Val::Int(21)]) {
 
 **wasm.** A wasm build is linked with a 24 MiB linear-memory stack (`.cargo/config.toml`, `-zstack-size=25165824` = `WASM_STACK_BYTES`; a test keeps them equal; the worst shape took 18 MB there, 48 KB a level) and `default_stack_bytes` assumes it (a host linked with another size says so with `Program::with_stack`), so the same backstop applies; wasm has no threads and runs the call in place. The binding limit in a browser is not that stack but the engine's own call stack (V8's is about 1 MB, not ours to size): at the default depth, only 2 to 4 levels of expression or statement nesting per call fit before the engine throws `RangeError`, and a wasm host must catch it, report `depth`, and drop the instance (the wasm stack pointer is not restored). See the leaf report; this needs a ruling.
 
+**Derived fields stay filled.** A derived field's slot (`out <port> = <path>`) is kept filled (`Rec::refresh`, in `bench-rt`) when a record is made, after every write and after `with`, so every reader of a record sees it.
+
 ## Decisions the spec left open
 
 Each is also reported to the integrator; a later ruling can overturn one.

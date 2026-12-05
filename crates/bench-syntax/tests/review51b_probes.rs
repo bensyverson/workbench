@@ -67,9 +67,13 @@ fn doc_on_param_own_line_params_on_one_line() {
 }
 
 #[test]
-#[ignore = "red probe: 0VskFB"]
-fn red_probe_doc_on_param_after_open_paren() {
+fn doc_on_param_after_open_paren() {
     check("fn f(/// Gain.\ngain: f64, plain: int) {}");
+}
+
+#[test]
+fn doc_after_open_brace_of_a_record() {
+    check("record St { /// x\n a: int, b: int }");
 }
 
 #[test]
@@ -103,8 +107,7 @@ fn doc_empty_line() {
 }
 
 #[test]
-#[ignore = "red probe: 0VskFB"]
-fn red_probe_doc_trailing_space_on_field() {
+fn doc_trailing_space_on_field() {
     check("record St {\n  /// spaced  \n  out gain = osc.level,\n  osc: Osc,\n}");
 }
 
@@ -115,8 +118,7 @@ fn doc_space_only_line() {
 
 /// Control: a decl's own doc with trailing spaces (the same input shape, before this commit).
 #[test]
-#[ignore = "red probe: 0VskFB (pre-existing, a decl doc)"]
-fn red_probe_control_decl_doc_trailing_space() {
+fn control_decl_doc_trailing_space() {
     check("/// spaced  \nrecord St { n: int }");
 }
 

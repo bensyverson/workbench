@@ -46,18 +46,29 @@ pub(crate) fn check_partial_builder(src: &Sources, sema: &mut Sema) {
             }
             let mut found = Members(Vec::new(), Vec::new());
             walk_block(parsed, f.body, &mut found);
-            // The chain so far is the first parameter and what is `let` from it, by spelling.
-            let mut chain_names = vec![f.params[0].name.clone()];
+            // The chain so far is the first parameter's local and the locals `let` straight from
+            // one of those, by binding: a lambda parameter or a rebound name is another local.
+            let file_sema = &sema.files[fi];
+            let Some(first_param) = file_sema.bodies.get(di).and_then(|b| b.locals.first()) else {
+                continue;
+            };
+            if first_param.kind != LocalKind::Param || first_param.name != f.params[0].name {
+                continue;
+            }
+            let mut chain = vec![LocalId(0)];
             for &s in &found.1 {
                 if let StmtKind::Let {
-                    pattern: BindingPattern::Name(n),
+                    pattern: BindingPattern::Name(_),
                     value: Some(v),
                     ..
                 } = &parsed.ast[s].kind
-                    && let ExprKind::Ident(from) = &parsed.ast[*v].kind
-                    && chain_names.contains(from)
+                    && let Some(Some(info)) = file_sema.exprs.get(v.index())
+                    && let Res::Local(from) = info.res
+                    && chain.contains(&from)
+                    && let Some(Some(StmtInfo::Let(ids))) = file_sema.stmts.get(s.index())
+                    && let [id] = ids[..]
                 {
-                    chain_names.push(n.name.clone());
+                    chain.push(id);
                 }
             }
             let mut refused: Vec<(wb_base::Span, String)> = Vec::new();
@@ -70,10 +81,10 @@ pub(crate) fn check_partial_builder(src: &Sources, sema: &mut Sema) {
                     continue;
                 };
                 let Res::Field(i) = info.res else { continue };
-                let ExprKind::Ident(on) = &parsed.ast[*object].kind else {
+                let Res::Local(on) = obj.res else {
                     continue;
                 };
-                if obj.ty != first || !chain_names.contains(on) {
+                if obj.ty != first || !chain.contains(&on) {
                     continue;
                 }
                 if let Some(step) = sema.builders.get(&b).and_then(|s| s.get(i as usize))

@@ -92,8 +92,8 @@ mod tests {
     }
 }
 
-/// One comment: its span and its text, trimmed of the line's trailing whitespace (a doc
-/// comment's is kept: it is part of the doc).
+/// One comment: its span and its text, trimmed of the line's trailing whitespace (the lexer
+/// trims a doc's text alike, so the doc is the same tree).
 struct Comment {
     start: usize,
     end: usize,
@@ -144,18 +144,10 @@ impl<'a> Fmt<'a> {
             .tokens
             .iter()
             .filter(|t| matches!(t.kind, TokenKind::Comment | TokenKind::DocComment))
-            .map(|t| {
-                let raw = src[t.start..t.end].trim_end_matches('\r');
-                let text = if t.kind == TokenKind::DocComment {
-                    raw.to_string()
-                } else {
-                    raw.trim_end().to_string()
-                };
-                Comment {
-                    start: t.start,
-                    end: t.end,
-                    text,
-                }
+            .map(|t| Comment {
+                start: t.start,
+                end: t.end,
+                text: src[t.start..t.end].trim_end().to_string(),
             })
             .collect();
         Fmt {
@@ -193,6 +185,17 @@ impl<'a> Fmt<'a> {
         }
         self.next += 1;
         Some(&self.comments[i])
+    }
+
+    /// Whether the next comment, before `limit`, is a `///` written on the line of the opening
+    /// bracket `open` (the list's first item's lead).
+    fn opens_line_comment(&self, open: &str, limit: usize) -> bool {
+        let Some(c) = self.comments.get(self.next).filter(|c| c.start < limit) else {
+            return false;
+        };
+        c.text.starts_with("///")
+            && !c.text.starts_with("////")
+            && self.src[..c.start].trim_end_matches([' ', '\t']).ends_with(open.trim())
     }
 
     /// Whether a blank line lies between two offsets.
@@ -329,8 +332,14 @@ impl<'a> Fmt<'a> {
         limit: usize,
     ) -> Doc {
         let mut parts: Vec<(Vec<Doc>, Doc, Option<String>)> = Vec::new();
+        let mut after_open: Option<String> = None;
         for it in items {
             let (start, end) = bounds(it);
+            // A `///` on the opening bracket's line is a plain comment (a doc has a line of its own):
+            // on a line of its own it would become the first item's doc, so it stays on that line.
+            if parts.is_empty() && self.opens_line_comment(open, start) {
+                after_open = self.take_before(start).map(|c| format!(" {}", c.text));
+            }
             let mut lead = Vec::new();
             while let Some(c) = self.take_before(start) {
                 lead.push(text(c.text.clone()));
@@ -353,6 +362,9 @@ impl<'a> Fmt<'a> {
         }
         let edge = if pad { Doc::Line } else { Doc::SoftLine };
         let mut body = vec![edge.clone()];
+        if let Some(s) = after_open {
+            body.insert(0, Doc::Suffix(s));
+        }
         let n = parts.len();
         for (i, (lead, d, trail)) in parts.into_iter().enumerate() {
             if i > 0 {

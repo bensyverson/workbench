@@ -576,11 +576,14 @@ impl Reader<'_> {
                 for f in fields {
                     xs.push(self.value(f.ty, d)?);
                 }
-                Val::Record(Rc::new(Rec {
+                // The bytes of a derived field may be forged or stale: its path is the truth.
+                let mut rec = Rec {
                     decl,
                     index: 0,
                     fields: xs,
-                }))
+                };
+                rec.refresh(ck);
+                Val::Record(Rc::new(rec))
             }
             TyKind::Enum(decl) => {
                 let Some(DeclInfo::Enum { members }) = ck.decl(decl) else {
