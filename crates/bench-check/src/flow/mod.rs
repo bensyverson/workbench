@@ -47,7 +47,15 @@ pub(crate) fn run(c: &mut Checked) {
         flow_file(file, id, &refused, &mut out);
     }
     c.diagnostics.extend(out);
-    c.diagnostics.sort_by_key(|d| (d.file, d.diagnostic.range.start));
+    // Findings that start together (`try` edits of nested calls) go outer first, so the edits
+    // insert in the order that reads right.
+    c.diagnostics.sort_by_key(|d| {
+        (
+            d.file,
+            d.diagnostic.range.start,
+            std::cmp::Reverse(d.diagnostic.range.end),
+        )
+    });
 }
 
 fn flow_file(file: &CheckedFile, id: FileId, refused: &[Span], out: &mut Vec<FileDiagnostic>) {
@@ -107,6 +115,8 @@ pub(crate) struct Cx<'a> {
     poisoned: BTreeSet<u32>,
     /// Every place changed so far, so a branch can tell what a part of a condition changed.
     kill_log: Vec<Place>,
+    /// Places already refused as `none`: one finding each, until a test opens the place again.
+    refused: Vec<Place>,
 }
 
 impl<'a> Cx<'a> {
@@ -125,7 +135,14 @@ impl<'a> Cx<'a> {
             decl_depth: BTreeMap::new(),
             poisoned: BTreeSet::new(),
             kill_log: Vec::new(),
+            refused: Vec::new(),
         }
+    }
+
+    /// Adds what a test opens, and lets the places it opens be refused again later.
+    pub(crate) fn open(&mut self, places: &[Place]) {
+        self.refused.retain(|r| !places.contains(r));
+        self.st.add_facts(places);
     }
 
     /// Starts a declaration: nothing is known yet.
@@ -135,6 +152,7 @@ impl<'a> Cx<'a> {
         self.cur_fails = Fails::No;
         self.loop_depth = 0;
         self.kill_log.clear();
+        self.refused.clear();
         // Local ids are per declaration.
         self.poisoned.clear();
         self.decl_depth.clear();

@@ -21,6 +21,10 @@ impl Severity {
 }
 
 /// A machine-applicable replacement of `range` in the source text.
+///
+/// A set of edits is applied by position, and edits with the same range are applied in the
+/// order given: at one offset, the earlier edit's text comes first. The edits of a set must not
+/// overlap.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Edit {
     pub range: Span,

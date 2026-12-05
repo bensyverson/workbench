@@ -72,6 +72,13 @@ impl Place {
     pub fn touched_by(&self, changed: &Place) -> bool {
         self.overlaps(changed) || self.deps().any(|d| d.touched_by(changed))
     }
+
+    /// A change to `changed` ends a narrowing of this place (`[decide.narrowing-parts]`): it is
+    /// this place or one that contains it, or it changes a key this place reads. A change to a
+    /// part of this place cannot make the whole `none`.
+    pub fn ended_by(&self, changed: &Place) -> bool {
+        (changed.segs.len() <= self.segs.len() && self.overlaps(changed)) || self.deps().any(|d| d.touched_by(changed))
+    }
 }
 
 /// Which places are read: the narrowing places of `[absent.narrowing-places]` (`Narrowing`), or

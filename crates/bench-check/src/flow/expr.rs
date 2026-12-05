@@ -61,20 +61,22 @@ impl Cx<'_> {
                 self.expr(*i);
             }
             ExprKind::Lambda { body, .. } => self.lambda(e, info, *body),
-            ExprKind::Binary { op, left, right } => {
-                self.expr(*left);
-                match op {
-                    BinaryOp::And => {
-                        let (t, _) = self.facts(*left);
-                        self.scoped(&t, |cx| cx.expr(*right));
-                    }
-                    BinaryOp::Or => {
-                        let (_, f) = self.facts(*left);
-                        self.scoped(&f, |cx| cx.expr(*right));
-                    }
-                    _ => self.expr(*right),
+            ExprKind::Binary { op, left, right } => match op {
+                // The right side is walked knowing what the left opens, except what the left
+                // itself changed (`<x> != none && <f>(&<x>) && <x> > 0`).
+                BinaryOp::And => {
+                    let (t, _) = self.cond_facts(*left);
+                    self.scoped(&t, |cx| cx.expr(*right));
                 }
-            }
+                BinaryOp::Or => {
+                    let (_, f) = self.cond_facts(*left);
+                    self.scoped(&f, |cx| cx.expr(*right));
+                }
+                _ => {
+                    self.expr(*left);
+                    self.expr(*right);
+                }
+            },
             ExprKind::Is { operand, .. } => self.expr(*operand),
             ExprKind::Member { object, .. } => {
                 let o = self.peel(*object);
@@ -141,7 +143,7 @@ impl Cx<'_> {
     pub(crate) fn scoped(&mut self, add: &[Place], f: impl FnOnce(&mut Self)) {
         let saved = self.st.clone();
         let mark = self.kill_log.len();
-        self.st.add_facts(add);
+        self.open(add);
         f(self);
         self.restore(saved, mark);
     }
@@ -150,7 +152,7 @@ impl Cx<'_> {
     pub(crate) fn restore(&mut self, saved: State, mark: usize) {
         self.st = saved;
         let log = &self.kill_log[mark..];
-        self.st.facts.retain(|f| !log.iter().any(|k| f.touched_by(k)));
+        self.st.facts.retain(|f| !log.iter().any(|k| f.ended_by(k)));
     }
 
     /// A test is walked, then the places it opens when true and when false: not those the test
@@ -160,7 +162,7 @@ impl Cx<'_> {
         self.expr(cond);
         let (t, f) = self.facts(cond);
         let log = &self.kill_log[mark..];
-        let keep = |v: Vec<Place>| v.into_iter().filter(|p| !log.iter().any(|k| p.touched_by(k))).collect();
+        let keep = |v: Vec<Place>| v.into_iter().filter(|p| !log.iter().any(|k| p.ended_by(k))).collect();
         (keep(t), keep(f))
     }
 
@@ -216,9 +218,10 @@ impl Cx<'_> {
         let Some(p) = self.place_of(e, Mode::Narrowing) else {
             return;
         };
-        if self.st.narrowed(&p) {
+        if self.st.narrowed(&p) || self.refused.contains(&p) {
             return;
         }
+        self.refused.push(p);
         let name = self.render(e);
         let span = self.ast()[e].span;
         self.err(
@@ -240,6 +243,10 @@ impl Cx<'_> {
 
     /// `[fail.must-mark]` and the `inout` rules of a call.
     fn call(&mut self, e: ExprId, c: &CallInfo) {
+        // Unreachable code is not checked.
+        if self.st.dead {
+            return;
+        }
         if c.fails.can_fail() && !self.marked.contains(&e) {
             let span = self.ast()[e].span;
             let at = |p: usize, text: &str| wb_base::Edit {

@@ -31,7 +31,7 @@ impl State {
 
     /// A change to `p` ends every narrowing it may change.
     pub fn kill(&mut self, p: &Place) {
-        self.facts.retain(|f| !f.touched_by(p));
+        self.facts.retain(|f| !f.ended_by(p));
     }
 
     /// Two paths meeting: what both know. A dead path adds nothing.

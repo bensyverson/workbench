@@ -123,10 +123,10 @@ impl Cx<'_> {
     fn if_stmt(&mut self, cond: ExprId, then: BlockId, otherwise: &Option<Else>) {
         let (t, f) = self.cond_facts(cond);
         let s0 = self.st.clone();
-        self.st.add_facts(&t);
+        self.open(&t);
         self.block(then);
         let then_end = std::mem::replace(&mut self.st, s0);
-        self.st.add_facts(&f);
+        self.open(&f);
         match otherwise {
             Some(Else::Block(b)) => self.block(*b),
             Some(Else::If(s)) => self.stmt(*s, &mut Vec::new()),
@@ -147,12 +147,12 @@ impl Cx<'_> {
             walk_expr(&self.f.parsed, c, &mut k);
         }
         let kills = k.out;
-        self.st.facts.retain(|f| !kills.iter().any(|p| f.touched_by(p)));
+        self.st.facts.retain(|f| !kills.iter().any(|p| f.ended_by(p)));
         self.st.clone()
     }
 
     fn loop_body(&mut self, facts: &[Place], body: BlockId) {
-        self.st.add_facts(facts);
+        self.open(facts);
         self.loop_depth += 1;
         self.block(body);
         self.loop_depth -= 1;

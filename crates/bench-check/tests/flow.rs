@@ -196,10 +196,28 @@ bad!(
     codes::NOT_NARROWED,
     &with("fn f(q: R, s: R) -> int {\nvar r = q\nif r.o != none {\nr = s\nreturn r.o\n}\nreturn 0\n}")
 );
+ok!(
+    parts_field_writes_keep_whole_ok,
+    "decide.narrowing-parts",
+    &with("fn f(q: R?) -> int {\nvar r = q\nif r != none {\nr.f = 1\nr.f = 2\nreturn r.f\n}\nreturn 0\n}")
+);
 bad!(
-    ends_contained_assignment_bad,
-    "settle.narrowing-ends",
+    parts_whole_assignment_ends_bad,
+    "decide.narrowing-parts",
     codes::NOT_NARROWED,
+    &with("fn f(q: R?, s: R?) -> int {\nvar r = q\nif r != none {\nr = s\nreturn r.f\n}\nreturn 0\n}")
+);
+bad!(
+    parts_assigning_a_value_does_not_narrow_bad,
+    "decide.narrowing-parts",
+    codes::NOT_NARROWED,
+    &with("fn f(q: R) -> int {\nvar r = q\nr.o = 5\nreturn r.o\n}")
+);
+// Was a `bad!` (a change to a part ended the whole's narrowing); `[decide.narrowing-parts]`
+// overturned it: a part cannot make the whole `none`.
+ok!(
+    ends_part_assignment_keeps_whole_ok,
+    "decide.narrowing-parts",
     &with("fn f(q: R?, s: int?) -> int {\nvar r = q\nif r != none {\nr.o = s\nreturn r.f\n}\nreturn 0\n}")
 );
 bad!(

@@ -208,7 +208,8 @@ Each is also reported to the integrator; a later ruling can overturn one.
   - **`[inout.pass-on]`** is tested by passing on (ok) and by the two ways passing on goes wrong (twice in one call: `A051`; from a lambda: `A042`).
   - **`while` gives no narrowing after the loop** (`[decide.narrowing-forms]` names only the body).
   - **`a && b` false opens what both sides' falses open; `a || b` true what both trues open** (the sound intersection).
-  - **Unreachable code is not checked** (after `return`, `break`, `continue`, a `fail(...)` statement, or a `match`/`if` whose paths all end).
+  - **Unreachable code is not checked** (after `return`, `break`, `continue`, a `fail(...)` statement, or a `match`/`if` whose paths all end): no `A048`, `A049`, `A050`-`A053` there.
+  - **A change to a part keeps the narrowing of the whole** (`[decide.narrowing-parts]`); an assignment never narrows. **One `A048` per place** until a test opens it again.
   - **`try` goes on the call itself** (the typing's rule), so `risky().count` takes `(try risky()).count` as its edit.
   - **A narrowing of a constant** is never ended (a constant does not change).
 
@@ -216,5 +217,5 @@ Each is also reported to the integrator; a later ruling can overturn one.
 
 - **A test that should be refused passes** → check that the source parses (`refuses` fails on an `E` code); a parser refusal is not a checker refusal. (confirmed 2026-12-04)
 - **A rule shows up as uncovered in `tests/coverage.rs`** → it needs an `ok!` and a `bad!` carrying its id, or an entry in `EXEMPT` naming the phase that owns it. rustfmt may spread a macro call over lines; the scanner reads text, not lines. (confirmed 2026-12-04)
-- **A stack overflow in a debug test** → a new recursion over the tree needs the `Cx::nest` guard (`expr`, `stmt`) or an explicit stack. (confirmed 2026-12-04)
+- **A stack overflow in a debug test** → the flow pass has no guard of its own: it is bounded by the parser's depth cap (150, `A043` past it), so a recursion that can go deeper than the tree needs an explicit stack. (confirmed 2026-12-04)
 - **`cargo test` takes seconds longer than expected** → the root `Cargo.toml` builds `bench-check` with `opt-level = 3` in dev, as for `bench-syntax`; keep it, the fuzz checks tens of thousands of programs. (confirmed 2026-12-04)
