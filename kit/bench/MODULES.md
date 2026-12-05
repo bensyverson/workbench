@@ -33,6 +33,7 @@ pub language <B> { <hooks> }
 ## Packages
 
 - **[pkg.package]** A **package** is a module's files together. Another module or a Program imports from it with `use "<package>" { … }`, or with `use "<package>"` alone to reach every export as `<package>.<name>` and bring nothing in bare (`[lines.imports]`).
+- **[pkg.export]** **`pub` shares within the package; `export` shares beyond it.** A declaration marked `pub` is visible to the other files of its package (or of its Program); one marked `export` is that and also visible to whoever `use`s the package. `export` goes where `pub` goes: `export fn …`, `export record …`, `export let …`, `export name …`, `export builder …`. Unmarked stays private to its file (`[lines.pub]`). `export` in a file that is not part of a package is refused, with a fix-it to `pub`: nothing is outside it to export to. *(Ben, 2026-12-04, session 48: a helper two files share need not leak to every user of the package.)*
 - **[pkg.prelude]** LANGUAGE.md's rules for names apply across packages: the core is a prelude (`[lines.core-prelude]`), so a module may export its own `min` or `count`, and a Program that imports it gets that one (the core's is `core.min`).
 - **[pkg.clash]** Two packages, or a package and your own declaration, that give one name are told apart with `<package>.<name>` or renamed with `as`, a type as well as a function (`[lines.clash]`). This covers name kinds and builders too: any declaration is qualified by its package's name, `<package>.<X>`.
 - **[pkg.kinds-nominal]** A name kind is its module's type: two packages that each declare `name <Name>` declare two kinds, and a name of one never goes where the other is expected.
@@ -58,7 +59,7 @@ pub language <B> { <hooks> }
 - **[name.shared-spelling]** **Names of different kinds may share a spelling** (a source and a column both named `<n>`): the type of the place decides which is meant.
 - **[name.once]** Each name is declared once in a Program, unless its kind is `shared` (`[typed.shared]`).
 - **[name.value]** A name is a value: it can be stored in a record, a list, a map key or the state, and compared with `==` and `!=`.
-- **[name.pub]** `pub name <Name>` lets other files `use` the kind. Files of one module may `use` each other (without a cycle, `[decide.file-imports]`).
+- **[name.pub]** `pub name <Name>` lets other files of its package `use` the kind, and `export name <Name>` lets other packages too (`[pkg.export]`). Files of one module may `use` each other (without a cycle, `[decide.file-imports]`).
 - **[name.place]** **A bare identifier in a place typed `<Name>` is that kind's name**, even if a `let` has the same spelling (a Program `let <x>` and `.<f>(<x>)` naming a declared `<x>`). `[decide.name-vs-local]` says which wins when a local of the same kind has the spelling.
 - **[name.text]** **A name as text:** in a string's braces it prints as the identifier the Program wrote (`"{<n>}"`), and `String(<n>)` gives that text.
 - **[name.read]** **Reading by a name never fails:** for a builder field `<f>: [<Name>: <T>]`, `<p>.<f>[<n>]` with `<n>: <Name>` gives a `<T>`, not a `<T>?`. A map of your own keyed by `<Name>` (in the state, say) reads as any map does: `<T>?`. (Where this holds exactly: `[decide.plain-read]`, Q2.)
@@ -308,7 +309,7 @@ The draft is silent on each rule below, and its intent is clear. Each makes expl
 
 ### Words and declarations
 
-- **[settle.mod-words]** `name`, `builder`, `language` and `file` start a declaration only at the top level, after an optional `pub`; anywhere else they are identifiers (so `<p>.name`, a local `file`). `new` is a word only at the start of a type in a builder field, a case's field or a parameter. `shared` and `from` are words only in a `name` declaration, `out` only before a state field, `gpu` only before a function type, `last` and `min` only inside a list type's brackets (`min` stays the core's function elsewhere), and `in` with `...` only in a ranged type and in `param`'s `in:` label. `...` is never an expression of its own.
+- **[settle.mod-words]** `name`, `builder`, `language` and `file` start a declaration only at the top level, after an optional `pub` or `export`; `export` is a word only there; anywhere else they are identifiers (so `<p>.name`, a local `file`). `new` is a word only at the start of a type in a builder field, a case's field or a parameter. `shared` and `from` are words only in a `name` declaration, `out` only before a state field, `gpu` only before a function type, `last` and `min` only inside a list type's brackets (`min` stays the core's function elsewhere), and `in` with `...` only in a ranged type and in `param`'s `in:` label. `...` is never an expression of its own.
 - **[settle.builder-names]** A builder's step names are its field names, the case names of its union-list fields, and the step functions (`[step.function]`) whose first parameter takes it. They must all differ: a clash is refused at the declaration. A builder may not declare a field called `name` (`[value.name]`).
 - **[settle.builder-start]** A chain starts with `<B>()`, with no arguments. A builder value is made only by a chain; `<B>(<field>: <v>)` is refused. `<p>.with(…)` works on it, as on a record, in a step function.
 - **[settle.builder-equality]** `==` on a builder value, or on any value holding a function, is refused.
@@ -391,7 +392,7 @@ Rulings on gaps the draft left open, each with the option passed over.
 - **[decide.time]** `t.now` is the seconds since the run started, at this step; `t.dt` the seconds since the previous step (0 at the first). On a `.demand` clock they are the host's time when the step runs.
 - **[decide.event-overflow]** **Q6, decided (main thread, session 48).** Past an event input's `max` in one step, the rest wait for the next step, in order: none is lost, for a plain list and a union list alike, and `last <n>` is the only form that drops. This replaces the draft's "the page keeps the first and the latest of each case" for a union list, which loses records the plain form promises to keep. Passed over: keeping the draft's rule for union lists only.
 - **[decide.gpu]** **Q5, provisional until the GPU leaf (4Czla0) checks it.** A `gpu (<P>) -> <R>` lambda is held to the GPU's subset: no recursion, no `while`, `for` only over a range or a list with `max`, lists only with `max`, no maps, sets, strings or failure, and no `f64`: its numbers are `f32`, `int`, `u32` and `bool`, and its vectors `vec2f` to `vec4f` (`[decide.vectors-f32]`). The check names the construct that leaves the subset.
-- **[decide.package-exports]** **Q3, decided (main thread, session 48).** A package is the `.bench` files its manifest (`wb-package.json`, `name` as `^[a-z][a-z0-9]*$`) lists; `use "<package>"` finds it by that name, which the host resolves as it resolves files today. Its exports are the `pub` declarations of every one of its `.bench` files; two that give one name are refused when the package is checked.
+- **[decide.package-exports]** **Q3, decided (main thread, session 48).** A package is the `.bench` files its manifest (`wb-package.json`, `name` as `^[a-z][a-z0-9]*$`) lists; `use "<package>"` finds it by that name, which the host resolves as it resolves files today. Its exports are the `export` declarations of every one of its `.bench` files (`[pkg.export]`; `pub` ones are shared only among those files); two that give one name are refused when the package is checked.
 
 ## Decided after promotion
 
@@ -399,7 +400,7 @@ The promotion left six questions open, each written into the text with a recomme
 
 - **Q1** `[decide.value-write]`: refusing the write unless the checker proves the types match (refuses both round 7 legs' code), and an optional-returning `put`.
 - **Q2** `[decide.plain-read]`: always plain with a run-time trap, and always optional.
-- **Q3** `[decide.package-exports]`: one entry file plus a re-export form.
+- **Q3** `[decide.package-exports]`: one entry file plus a re-export form. Ben then ruled that a package exports only what is marked `export`, with `pub` shared within the package (`[pkg.export]`).
 - **Q4** `[decide.range-conversion]`: `<x>.checked()` taking the place's range, and an inline `(f64 in <lo>...<hi>)(<x>)`.
 - **Q5** `[decide.gpu]`: provisional; the GPU leaf (4Czla0) settles the subset against a real backend.
 - **Q6** `[decide.event-overflow]`: the draft's split (a union input keeps the first and latest of each case).
