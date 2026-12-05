@@ -22,6 +22,11 @@ pub fn walk_file(parsed: &Parsed, v: &mut dyn Visitor) {
     }
 }
 
+/// Walks `e` and everything under it.
+pub fn walk_expr(parsed: &Parsed, e: ExprId, v: &mut dyn Visitor) {
+    Walker { ast: &parsed.ast, v }.expr(e);
+}
+
 struct Walker<'a> {
     ast: &'a Ast,
     v: &'a mut dyn Visitor,

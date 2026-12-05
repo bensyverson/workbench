@@ -187,7 +187,7 @@ impl Cx<'_> {
                         sp,
                         codes::MAP_COMPOUND,
                         format!("A map read is optional, so `{name}` cannot change it in place."),
-                        "Name a default: `<m>[<k>, default: <v>].{name}(...)`.",
+                        &format!("Name a default: `<m>[<k>, default: <v>].{name}(...)`."),
                     );
                 }
             }

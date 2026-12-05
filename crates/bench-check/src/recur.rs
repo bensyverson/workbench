@@ -19,9 +19,15 @@ pub(crate) struct GenericCall {
     pub name: String,
 }
 
-/// Whether `from` leads to `to` through generic calls (a function leads to itself only by a
-/// call).
-fn leads_to(calls: &[GenericCall], from: DeclRef, to: DeclRef) -> bool {
+/// A call whose type arguments hold no type parameter starts over from fixed types: whatever
+/// passes through it makes finitely many copies, so it is no link of a growing cycle.
+fn resets(types: &Types, c: &GenericCall) -> bool {
+    c.type_args.iter().all(|&t| !types.has_param(t))
+}
+
+/// Whether `from` leads to `to` through generic calls that do not reset the types (a function
+/// leads to itself only by a call).
+fn leads_to(types: &Types, calls: &[GenericCall], from: DeclRef, to: DeclRef) -> bool {
     let mut seen: Vec<DeclRef> = Vec::new();
     let mut stack = vec![from];
     while let Some(d) = stack.pop() {
@@ -29,7 +35,7 @@ fn leads_to(calls: &[GenericCall], from: DeclRef, to: DeclRef) -> bool {
             continue;
         }
         seen.push(d);
-        for c in calls.iter().filter(|c| c.caller == d) {
+        for c in calls.iter().filter(|c| c.caller == d && !resets(types, c)) {
             if c.callee == to {
                 return true;
             }
@@ -52,7 +58,7 @@ pub(crate) fn check_polymorphic_recursion(sema: &mut Sema) {
             .copied()
             .find(|&t| t != ERROR && !matches!(sema.types.kind(t), TyKind::Param(_)) && sema.types.has_param(t));
         let Some(t) = grown else { continue };
-        if leads_to(&calls, c.callee, c.caller) {
+        if leads_to(&sema.types, &calls, c.callee, c.caller) {
             found.push((c.file, c.span, c.name.clone(), sema.types.show(t)));
         }
     }

@@ -192,15 +192,16 @@ impl Cx<'_> {
                 tys: tys.clone(),
                 fails: lambda_fails,
             };
-            if self.literal_may_be_float(&s, args, &ptys, &done, i) && self.spec_budget > 0 {
-                self.spec_budget -= 1;
+            if self.literal_may_be_float(&s, args, &ptys, &done, i) {
                 // `[decide.reduce-literal]`: the literal waits for the lambda. Try the integer
                 // it defaults to; if the lambda is refused, try a float, and keep the float only
-                // if that is clean (else the integer's findings are the ones to show).
+                // if that is clean (else the integer's findings are the ones to show). Only a
+                // retry spends the budget: a clean first try (the usual one) costs nothing.
                 let snap = self.snapshot();
                 let mut first = st.clone();
                 self.lambda_step(&mut first, args, &ptys, i, opts.passthrough, false);
-                if self.sema.diags.len() > snap.diags {
+                if self.sema.diags.len() > snap.diags && self.spec_budget > 0 {
+                    self.spec_budget -= 1;
                     self.restore(&snap);
                     let mut second = st.clone();
                     self.lambda_step(&mut second, args, &ptys, i, opts.passthrough, true);

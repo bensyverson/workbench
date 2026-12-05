@@ -55,6 +55,7 @@ pub(crate) struct Cx<'a> {
 /// What a lambda's first try changed, to be put back before the second.
 pub(crate) struct Snapshot {
     pub diags: usize,
+    generic_calls: usize,
     locals: usize,
     narrow_uses: usize,
 }
@@ -90,6 +91,7 @@ impl<'a> Cx<'a> {
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             diags: self.sema.diags.len(),
+            generic_calls: self.sema.generic_calls.len(),
             locals: self.locals.len(),
             narrow_uses: self.sema.files[self.file.0 as usize].narrow_uses.len(),
         }
@@ -98,6 +100,7 @@ impl<'a> Cx<'a> {
     /// Forgets the findings, locals and narrowing uses made since `snap`.
     pub fn restore(&mut self, snap: &Snapshot) {
         self.sema.diags.truncate(snap.diags);
+        self.sema.generic_calls.truncate(snap.generic_calls);
         self.locals.truncate(snap.locals);
         self.owners.truncate(snap.locals);
         self.sema.files[self.file.0 as usize]

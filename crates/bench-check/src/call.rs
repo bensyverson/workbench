@@ -284,16 +284,23 @@ impl Cx<'_> {
         Out::new(ret, Res::Call(Box::new(info)))
     }
 
-    /// A core function `name` that takes a float as its first argument and no integer.
-    fn only_float_receivers(&mut self, name: &str) -> bool {
+    /// Whether a literal receiver of the core function `name` is a float: the function takes a
+    /// float first and no integer, or it takes a float first and a literal argument is a float
+    /// (`5.min(2.5)` is `min(5, 2.5)`, `[decide.literal-operands]`).
+    fn float_literal_receiver(&mut self, name: &str, args: &[Arg]) -> bool {
         if !matches!(self.src.scopes[self.file.0 as usize].lookup(name), Lookup::None) {
             return false;
         }
         let Some(cands) = self.sema.core.fns.get(name).cloned() else {
             return false;
         };
-        let takes_int = cands.iter().any(|&d| self.core_first_fits(d, INT));
-        !takes_int && cands.iter().any(|&d| self.core_first_fits(d, F64))
+        if !cands.iter().any(|&d| self.core_first_fits(d, F64)) {
+            return false;
+        }
+        let float_arg = args
+            .iter()
+            .any(|a| self.is_literal_tree(a.value) && self.contains_float_literal(a.value));
+        float_arg || !cands.iter().any(|&d| self.core_first_fits(d, INT))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -335,7 +342,7 @@ impl Cx<'_> {
         }
         // A call on a value.
         let mut ot = self.expr(object, None);
-        if ot == INT && self.is_literal_tree(object) && self.only_float_receivers(name) {
+        if ot == INT && self.is_literal_tree(object) && self.float_literal_receiver(name, args) {
             // `[decide.literal-operands]`: `4.sqrt()` has the receiver a float place needs.
             ot = self.expr(object, Some(F64));
         }

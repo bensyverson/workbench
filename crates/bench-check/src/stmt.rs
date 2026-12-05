@@ -142,16 +142,45 @@ impl Cx<'_> {
             _ => stmt_span,
         };
         let span = self.span(e);
+        let message = "This expression stands alone and its value is thrown away.".to_string();
+        let tip = "Only a call may stand as a statement; remove this line, or use its value.";
+        if self.holds_call(e) {
+            // Removing the line would drop the call's effects: the choice is the author's.
+            self.err(span, codes::NOT_A_CALL, message, tip);
+            return;
+        }
         self.err_edits(
             span,
             codes::NOT_A_CALL,
-            "This expression stands alone and its value is thrown away.".to_string(),
-            "Only a call may stand as a statement; remove this line, or use its value.",
+            message,
+            tip,
             vec![wb_base::Edit {
                 range,
                 text: String::new(),
             }],
         );
+    }
+
+    /// Whether a call (or `fail`) is anywhere inside `e`.
+    fn holds_call(&self, e: ExprId) -> bool {
+        struct Calls<'a> {
+            ast: &'a bench_syntax::ast::Ast,
+            found: bool,
+        }
+        impl crate::visit::Visitor for Calls<'_> {
+            fn expr(&mut self, id: ExprId) {
+                if matches!(self.ast[id].kind, ExprKind::Call { .. } | ExprKind::Fail(_)) {
+                    self.found = true;
+                }
+            }
+        }
+        let parsed = &self.src.files[self.file.0 as usize].parsed;
+        let mut v = Calls {
+            ast: &parsed.ast,
+            found: false,
+        };
+        crate::visit::walk_expr(parsed, e, &mut v);
+        v.found
     }
 
     fn let_stmt(

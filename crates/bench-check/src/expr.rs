@@ -538,6 +538,10 @@ impl Cx<'_> {
     /// An identity for a key that is a constant, so two equal ones can be told apart from two
     /// that merely look alike.
     fn constant_key(&self, k: ExprId) -> Option<String> {
+        if let Some(Res::EnumMember { decl, index }) = self.info(k).map(|i| &i.res) {
+            // `.red` and `Color.red` are one key.
+            return Some(format!("e{}:{}:{index}", decl.file.0, decl.index));
+        }
         match &self.ast()[k].kind {
             ExprKind::Int { value, .. } | ExprKind::Float { value, .. } => {
                 let v = if *value == 0.0 { 0.0 } else { *value };
