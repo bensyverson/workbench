@@ -180,6 +180,10 @@ pub struct Program {
     pub funcs: Vec<Function>,
     /// Source name to function.
     pub entries: Vec<(String, FuncId)>,
+    /// Per entry (same order): the file the host's call is charged at, as `0..0` of it (0 for a
+    /// function of the entry file; a hook's is its `language` block's file). An entry beyond the
+    /// list is file 0.
+    pub entry_files: Vec<u32>,
     /// Per entry (same order), per parameter: an uncounted function with no parameters that
     /// computes the parameter's default, or `None`. A host may leave off the trailing arguments
     /// that have one; the engine runs these in order, before the entry call is charged.
@@ -188,6 +192,9 @@ pub struct Program {
     /// first under the run's budget (a constant that traps stops the program), then resets its
     /// counts. `consts` keeps the values lowering computed, for a backend that does not run them.
     pub inits: Vec<(ConstId, FuncId)>,
+    /// For a program lowered for a Program (`lower_program`): its name and its builder constant,
+    /// the `p` each of its hooks is called with (`Interp::program_value`).
+    pub program: Option<(String, ConstId)>,
     /// File names, indexed by `FileId`.
     pub files: Vec<String>,
 }

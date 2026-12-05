@@ -14,7 +14,7 @@ pub mod verify;
 
 pub use build::FuncBuilder;
 pub use ir::*;
-pub use lower::{LowerError, lower, lower_in};
+pub use lower::{LowerError, lower, lower_in, lower_program};
 pub use needs::{Need, NeedAt, needs_of, refused};
 pub use print::{PrintOptions, print_program, print_program_with};
 pub use span::SrcSpan;

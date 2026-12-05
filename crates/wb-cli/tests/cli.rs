@@ -293,7 +293,9 @@ fn run_engine_ir_fills_a_defaulted_argument_as_the_tree_walker_does() {
 fn run_engine_ir_says_so_for_a_form_it_does_not_lower_yet() {
     let f = temp(
         "engine_lambda.bench",
-        "bench 1\nfn main() -> int { let r: f64 in 0.0...1.0 = 0.5\nreturn 7 }\n",
+        // A number range lowers as its base type now (tht9BZ), so the form that is left is the
+        // clamp: `.clamped()` needs run-time bounds no IR node holds yet.
+        "bench 1\nfn main() -> int { let r: f64 in 0.0...1.0 = 7.5.clamped()\nreturn 7 }\n",
     );
     let o = wb(&["bench", "run", &f, "main", "--engine", "ir"]);
     assert_eq!(code(&o), 5, "{}", err(&o));

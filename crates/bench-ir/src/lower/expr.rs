@@ -112,6 +112,14 @@ impl Fx<'_, '_> {
                 return Ok(self.e(t, ExprKind::Lit(Value::F64(v))));
             }
             Res::Const(d) => return self.constant(*d, sp),
+            Res::Name => {
+                let t = self.need(ty, sp)?;
+                return self.name_literal(id, t, sp);
+            }
+            Res::NameFromText => {
+                let t = self.need(ty, sp)?;
+                return self.name_from_text(id, t, sp);
+            }
             Res::Lambda(_) | Res::Func(_) | Res::CoreFn(_) => {
                 return Err(self.internal(sp, "a function value where only a call or a binding reads one"));
             }
@@ -406,6 +414,10 @@ impl Fx<'_, '_> {
     /// A field's default (evaluated at each construction, in its declaring file) or `none`.
     fn default_field(&mut self, d: Option<(bench_check::DeclRef, AExpr)>, ty: TypeId, sp: Span) -> R<ExprId> {
         match d {
+            // A kit record's default (`Report`'s `level = .error`, `tip = none`): the checker does
+            // not check the core file's bodies, so these two forms are read from the tree, as
+            // bench-eval reads them.
+            Some((decl, e)) if decl.file == self.c.core_file => self.core_default(e, ty, sp),
             Some((decl, e)) => self.in_decl(decl, |fx| fx.expr_as(e, ty)),
             None => {
                 self.at(sp);
@@ -768,15 +780,32 @@ impl Fx<'_, '_> {
         self.at(sp);
         let short = optional || info.short;
         let _ = id;
+        if matches!(info.res, Res::NameEntry) {
+            return self.name_entry(obj, object, t, sp);
+        }
         self.short_link(obj, short, t, sp, |fx, o| fx.member_of(o, info, t, short, sp))
     }
 
     fn member_of(&mut self, o: ExprId, info: &ExprInfo, t: TypeId, short: bool, sp: Span) -> R<ExprId> {
         self.at(sp);
         // On an opened object of a `?.` chain the part has its own type, not the chain's optional.
-        let ot = self.kind(self.ety(o));
+        let rec_ty = self.ety(o);
+        let ot = self.kind(rec_ty);
+        // A builder record omits its function fields: the declared index is mapped to its slot.
+        let slot = |fx: &Self, i: u32| match fx.lw.slots.get(&rec_ty) {
+            Some(slots) => slots.get(i as usize).copied().flatten(),
+            None => Some(i),
+        };
         let t = match (&info.res, ot) {
-            (Res::Field(i), Ty::Record { fields, .. }) => fields.get(*i as usize).map_or(t, |f| f.ty),
+            (Res::Field(i), Ty::Record { fields, .. }) => match slot(self, *i) {
+                Some(j) => fields.get(j as usize).map_or(t, |f| f.ty),
+                None => return Err(self.unsupported(sp, "a builder's function-valued field read other than called")),
+            },
+            (Res::Property(Prop::Name), Ty::Record { fields, .. })
+                if fields.last().is_some_and(|f| f.name == super::BUILDER_NAME_FIELD) =>
+            {
+                self.tys().str_()
+            }
             (Res::TupleItem(i), Ty::Tuple(items)) => items.get(*i as usize).copied().unwrap_or(t),
             (Res::VecComponent(_), Ty::Vec(v)) => self.tys().float(v.of),
             // A property that is not itself optional: the chain's optional is the link's wrap.
@@ -787,7 +816,18 @@ impl Fx<'_, '_> {
             _ => t,
         };
         Ok(match &info.res {
-            Res::Field(i) => self.e(t, ExprKind::Field(o, *i)),
+            Res::Field(i) => match slot(self, *i) {
+                Some(j) => self.e(t, ExprKind::Field(o, j)),
+                None => return Err(self.unsupported(sp, "a builder's function-valued field read other than called")),
+            },
+            // `p.name` (`[value.name]`) is the builder record's last field.
+            Res::Property(Prop::Name) if matches!(&self.kind(rec_ty), Ty::Record { fields, .. } if fields.last().is_some_and(|f| f.name == super::BUILDER_NAME_FIELD)) =>
+            {
+                let Ty::Record { fields, .. } = self.kind(rec_ty) else {
+                    return Err(self.internal(sp, "`.name` of a non-record"));
+                };
+                self.e(t, ExprKind::Field(o, fields.len() as u32 - 1))
+            }
             Res::TupleItem(i) => self.e(t, ExprKind::Item(o, *i)),
             Res::VecComponent(i) => self.e(t, ExprKind::Comp(o, *i as u32)),
             Res::Property(p) => self.e(

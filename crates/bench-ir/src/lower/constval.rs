@@ -23,21 +23,7 @@ impl<'a> Lowerer<'a> {
         if let Some(id) = self.const_ids.get(&d) {
             return Ok(*id);
         }
-        if self.eval.is_none() {
-            let built = bench_eval::Program::new(self.c, bench_eval::Budget::default());
-            self.eval = Some(match built {
-                Ok(p) => Some(p),
-                // A constant that traps stops the program at run: the initializers say so.
-                Err(bench_eval::RunError::Trap(_)) => None,
-                Err(e) => {
-                    return Err(LowerError {
-                        internal: matches!(e, bench_eval::RunError::NotChecked | bench_eval::RunError::Internal(_)),
-                        message: format!("a constant cannot be computed: {}", run_error_text(&e)),
-                        span: at,
-                    });
-                }
-            });
-        }
+        self.eval_program(at)?;
         let value = match self.eval.as_ref().and_then(|p| p.as_ref()) {
             None => None,
             Some(p) => {
@@ -59,9 +45,110 @@ impl<'a> Lowerer<'a> {
         Ok(id)
     }
 
+    /// bench-eval's program, built the first time it is asked for: `None` when building it
+    /// trapped (a constant that traps).
+    pub(super) fn eval_program(&mut self, at: SrcSpan) -> R<Option<&bench_eval::Program<'a>>> {
+        if self.eval.is_none() {
+            let built = bench_eval::Program::new(self.c, bench_eval::Budget::default());
+            self.eval = Some(match built {
+                Ok(p) => Some(p),
+                // A constant that traps stops the program at run: the initializers say so.
+                Err(bench_eval::RunError::Trap(_)) => None,
+                Err(e) => {
+                    return Err(LowerError {
+                        internal: matches!(e, bench_eval::RunError::NotChecked | bench_eval::RunError::Internal(_)),
+                        message: format!("a constant cannot be computed: {}", run_error_text(&e)),
+                        span: at,
+                    });
+                }
+            });
+        }
+        Ok(self.eval.as_ref().and_then(|p| p.as_ref()))
+    }
+
+    /// The names of a data name kind (`name Lang from catalog.languages[].id`) as one constant
+    /// list of strings, which `<Name>(<text>)` looks its text up in. `None` for a kind a Program
+    /// declares: its names belong to each Program, not to data.
+    pub fn data_names_const(&mut self, kind: DeclRef) -> Option<(ConstId, TypeId)> {
+        let c = self.c;
+        let names = c.data_names.get(&kind)?;
+        let str_ = self.prog.types.str_();
+        let ty = self.prog.types.list(str_, None);
+        if let Some(id) = self.name_consts.get(&kind) {
+            return Some((*id, ty));
+        }
+        let value = Value::List(names.iter().map(|n| Value::Str(n.clone())).collect());
+        let id = ConstId(self.prog.consts.len() as u32);
+        let name = format!("names of {}", self.decl_name(kind));
+        self.prog.consts.push(Constant {
+            name,
+            ty,
+            value: Some(value),
+        });
+        self.name_consts.insert(kind, id);
+        Some((id, ty))
+    }
+
+    /// `<n>.entry` of the data kind `kind`: a constant map from each name to the entry bench-eval
+    /// reads for it (`[dataname.entry]`), of the entry's IR type `entry_ty`. `Ok(None)` for a kind
+    /// that is not data.
+    pub fn name_entries_const(&mut self, kind: DeclRef, entry_ty: TypeId, at: SrcSpan) -> R<Option<(ConstId, TypeId)>> {
+        let c = self.c;
+        let Some(names) = c.data_names.get(&kind) else {
+            return Ok(None);
+        };
+        let str_ = self.prog.types.str_();
+        let ty = self.prog.types.map(str_, entry_ty);
+        if let Some(id) = self.entry_consts.get(&kind) {
+            return Ok(Some((*id, ty)));
+        }
+        let Some(p) = self.eval_program(at)? else {
+            return Err(LowerError {
+                internal: false,
+                message: "`.entry` where building the program traps".into(),
+                span: at,
+            });
+        };
+        let mut found = Vec::new();
+        for n in names {
+            let Some(v) = p.name_entry_value(kind, n) else {
+                return Err(LowerError {
+                    internal: true,
+                    message: format!("name `{n}` has no entry"),
+                    span: at,
+                });
+            };
+            found.push((n.clone(), v));
+        }
+        let mut pairs = Vec::new();
+        for (n, v) in &found {
+            pairs.push((Value::Str(n.clone()), self.to_value(v, entry_ty, at)?));
+        }
+        let id = ConstId(self.prog.consts.len() as u32);
+        let name = format!("entries of {}", self.decl_name(kind));
+        self.prog.consts.push(Constant {
+            name,
+            ty,
+            value: Some(Value::Map(pairs)),
+        });
+        self.entry_consts.insert(kind, id);
+        Ok(Some((id, ty)))
+    }
+
     /// bench-eval's value as the IR's, by the type it has: an optional is `Some` or `None` here,
     /// and an `f32` is rounded.
-    fn to_value(&self, v: &Val, ty: TypeId, at: SrcSpan) -> R<Value> {
+    /// A constant of no source declaration: a value lowering holds for a use (a lambda's capture).
+    pub(super) fn anon_const(&mut self, name: &str, ty: TypeId, value: Value) -> ConstId {
+        let id = ConstId(self.prog.consts.len() as u32);
+        self.prog.consts.push(Constant {
+            name: name.to_string(),
+            ty,
+            value: Some(value),
+        });
+        id
+    }
+
+    pub(super) fn to_value(&self, v: &Val, ty: TypeId, at: SrcSpan) -> R<Value> {
         self.check_stack(at)?;
         let bad = |what: &str| LowerError {
             internal: true,
@@ -108,13 +195,29 @@ impl<'a> Lowerer<'a> {
             ),
             (Ty::Tuple(tys), Val::Tuple(xs)) if tys.len() == xs.len() => Value::Tuple(items(xs, tys)?),
             // A builder value (`pub let p = B().t(1)`) holds three parts after its declared fields:
-            // the Program's name, the chain's site and the field sites. They are build-time
-            // bookkeeping the IR's record type does not have, so they are dropped here.
+            // the Program's name, the chain's site and the field sites. The record keeps the name
+            // as its last field and drops the other two (`site` is build-time only), and omits
+            // the function-valued fields (`mod.rs`, `slots`).
             (Ty::Record { fields, .. }, Val::Record(r))
-                if self.c.builders.contains_key(&r.decl) && fields.len() + BUILDER_HIDDEN == r.fields.len() =>
+                if self.c.builders.contains_key(&r.decl) && self.slots.contains_key(&ty) =>
             {
-                let tys: Vec<TypeId> = fields.iter().map(|f| f.ty).collect();
-                Value::Record(items(&r.fields[..fields.len()], &tys)?)
+                let slots = &self.slots[&ty];
+                if slots.len() + BUILDER_HIDDEN != r.fields.len() {
+                    return Err(bad("a builder value with another number of parts"));
+                }
+                let mut out: Vec<Value> = Vec::with_capacity(fields.len());
+                for (j, f) in fields.iter().enumerate() {
+                    let from = if j + 1 == fields.len() {
+                        slots.len()
+                    } else {
+                        match slots.iter().position(|s| *s == Some(j as u32)) {
+                            Some(i) => i,
+                            None => return Err(bad("a builder field with no slot")),
+                        }
+                    };
+                    out.push(self.to_value(&r.fields[from], f.ty, at)?);
+                }
+                Value::Record(out)
             }
             (Ty::Record { fields, .. }, Val::Record(r)) if fields.len() == r.fields.len() => {
                 let tys: Vec<TypeId> = fields.iter().map(|f| f.ty).collect();

@@ -165,20 +165,27 @@ impl Fx<'_, '_> {
             CallTarget::Clamp { .. } | CallTarget::RangeConvert { .. } => {
                 Err(self.unsupported(sp, "a number range's `.clamped()` or conversion (Bench stage 2)"))
             }
-            CallTarget::Site | CallTarget::Reads(_) => {
-                Err(self.unsupported(sp, "`site` and `reads`, which run at build time only (Bench stage 2)"))
-            }
+            CallTarget::Site | CallTarget::Reads(_) => Err(self.unsupported(
+                sp,
+                "`site` and `reads` read the chain's build-time bookkeeping (the sites of its items, the \
+                     source of a lambda), which no IR value holds: a `check` that calls them runs on bench-eval \
+                     at build (Bench stage 2)",
+            )),
             CallTarget::Convert(to) => {
                 let to = self.ty(*to, sp)?;
                 self.convert(ci, to, sp)
             }
             CallTarget::CharOf => self.prim_call("Char", ci, t, sp),
+            // A name is its text (`[name.text]`): `String(<name>)` is the same string, charging nothing.
             CallTarget::StringFrom(StringFrom::Name) => {
-                Err(self.unsupported(sp, "`String(<name>)` of a name (Bench stage 2)"))
+                let Some(a) = ci.args.first() else {
+                    return Err(self.internal(sp, "`String(<name>)` with no argument"));
+                };
+                self.expr(a.expr)
             }
             CallTarget::StringFrom(k) => {
                 let name = match k {
-                    StringFrom::Name => return Err(self.unsupported(sp, "`String` of a name (Bench stage 2)")),
+                    StringFrom::Name => return Err(self.internal(sp, "`String(<name>)` handled above")),
                     StringFrom::Chars => "String.chars",
                     StringFrom::Utf8 => "String.utf8",
                     StringFrom::Units => "String.units",
@@ -401,6 +408,22 @@ impl Fx<'_, '_> {
             Ty::Record { fields: fs, .. } => fs.iter().map(|f| f.ty).collect(),
             Ty::Vec(v) => vec![self.tys().float(v.of); v.n as usize],
             _ => return Err(self.internal(sp, "`with` on a type that is not a record or vector")),
+        };
+        // A builder record omits its function fields, so a declared index is mapped to its slot.
+        let mapped: Vec<(u32, AExpr)>;
+        let fields = match self.lw.slots.get(&t) {
+            Some(slots) => {
+                let mut m = Vec::new();
+                for (i, x) in fields {
+                    match slots.get(*i as usize).copied().flatten() {
+                        Some(j) => m.push((j, *x)),
+                        None => return Err(self.unsupported(sp, "`with` on a builder's function-valued field")),
+                    }
+                }
+                mapped = m;
+                &mapped[..]
+            }
+            None => fields,
         };
         for (i, x) in fields {
             srcs.push((*x, want.get(*i as usize).copied()));

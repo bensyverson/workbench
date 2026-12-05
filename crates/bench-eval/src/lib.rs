@@ -233,6 +233,18 @@ impl<'a> Program<'a> {
         Ok(p)
     }
 
+    /// `<n>.entry` of the name `name` of the data kind `kind` (`[dataname.entry]`): the value the
+    /// program's own `.entry` reads, for a host that holds the entries as data.
+    pub fn name_entry_value(&self, kind: DeclRef, name: &str) -> Option<Val> {
+        self.m.name_entry(kind, name)
+    }
+
+    /// The step, depth and cell counts of the last call or hook run, whether it ended in a value,
+    /// a failure or a trap (`execute` returns them with its result; a hook does not).
+    pub fn counts(&self) -> bench_rt::Counts {
+        self.m.meter.counts()
+    }
+
     /// Calls the function `name` of the entry file with `args`; trailing parameters with a
     /// default may be left off. Each call has the full budget the program was built with.
     pub fn call(&mut self, name: &str, args: Vec<Val>) -> Result<Outcome, RunError> {

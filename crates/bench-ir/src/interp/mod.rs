@@ -114,6 +114,8 @@ pub struct Interp<'p, T: Tracer = NoTrace> {
     /// Between the `hold` and `settle` primitives: the map keys the stores add so far, counted
     /// but not yet charged (bench-eval charges one place walk's keys together, once it is walked).
     held: Option<usize>,
+    /// The final value of each `inout` parameter of the last entry call, by position.
+    entry_inouts: Vec<(usize, Val)>,
     tracer: T,
 }
 
@@ -172,6 +174,7 @@ impl<'p, T: Tracer> Interp<'p, T> {
             ops: 0,
             cells_free: false,
             held: None,
+            entry_inouts: Vec::new(),
             tracer,
         })
     }
@@ -181,6 +184,20 @@ impl<'p, T: Tracer> Interp<'p, T> {
     pub fn with_checked(mut self, checked: &'p Checked) -> Self {
         self.checked = Some(checked);
         self
+    }
+
+    /// The Program's builder value of a program lowered for a Program (`lower_program`): the `p`
+    /// each of its hooks is called with. Its hidden parts are not here, and its function-valued
+    /// fields were called where they were read.
+    pub fn program_value(&self) -> Option<Val> {
+        let (_, cid) = self.prog.program.as_ref()?;
+        self.consts.get(cid.index()).cloned()
+    }
+
+    /// The final value of each `inout` parameter of the last entry call, by position (a hook
+    /// `step`'s state, as bench-eval's `HookRun::inouts`). Empty when the call trapped.
+    pub fn inouts(&self) -> &[(usize, Val)] {
+        &self.entry_inouts
     }
 
     /// How many times a change through a place copied a value another holder shared, over every
@@ -362,6 +379,22 @@ impl<'p, T: Tracer> Interp<'p, T> {
             Err(e) => (e, true),
         };
         if self.frames.is_empty() {
+            if let Some(f) = self.prog.funcs.get(fr.func.index()) {
+                self.entry_inouts = f
+                    .params
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, p)| p.mode == ParamMode::Inout)
+                    .map(|(i, p)| {
+                        (
+                            i,
+                            fr.locals
+                                .get_mut(p.local.index())
+                                .map_or(Val::Unit, |v| std::mem::replace(v, Val::Unit)),
+                        )
+                    })
+                    .collect();
+            }
             self.outcome = Some(if failed { Err(v) } else { Ok(v) });
             return Ok(());
         }
@@ -442,7 +475,7 @@ impl<'p, T: Tracer> Interp<'p, T> {
             self.frames.clear();
         }
         // The entry call's own step and depth are charged at the host's site, as bench-eval does.
-        self.here = SrcSpan::new(0, 0, 0);
+        self.here = SrcSpan::new(self.prog.entry_files.get(at).copied().unwrap_or(0), 0, 0);
         let ran = self.push_frame(id, args, None).and_then(|()| self.run());
         match ran {
             Ok(()) => match self.outcome.take() {
@@ -491,6 +524,7 @@ impl<T: Tracer> Engine for Interp<'_, T> {
         self.frames.clear();
         self.failed = false;
         self.outcome = None;
+        self.entry_inouts.clear();
         let result = self.run_entry(entry, args, budget);
         let counts: Counts = self.meter.counts();
         // The frames of a run that stopped are dropped here, not on the next call.

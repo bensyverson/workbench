@@ -91,6 +91,10 @@ impl Fx<'_, '_> {
                     vals: Vec::new(),
                 })
             }
+            Res::Field(_) => match self.builder_field_fnval(x, sp)? {
+                Some(fv) => Ok(fv),
+                None => Err(self.unsupported(sp, "a function value read from a field")),
+            },
             _ => self.choice_fnval(x, sp),
         }
     }

@@ -115,19 +115,43 @@ impl<'l, 'a> Fx<'l, 'a> {
         let c: &'a Checked = lw.checked(key.src);
         let decl = key.decl;
         let file = c.file(decl.file);
-        let Some(Decl::Fn(fd)) = file.parsed.file.decls.get(decl.index as usize) else {
-            return Err(LowerError {
-                internal: true,
-                message: "an instance of a declaration that is not a function".into(),
-                span: SrcSpan::new(decl.file.0, 0, 0),
-            });
-        };
-        let Some(DeclInfo::Fn(sig)) = c.decl(decl) else {
-            return Err(LowerError {
-                internal: true,
-                message: format!("{} has no signature", fd.head.name),
-                span: src_span(decl.file, fd.head.span),
-            });
+        // A hook is a function of its `language` block: it shares the block's body (its locals
+        // are numbered together) and its parameters start at the hook's `first_local`.
+        let (fd, sig, first_param) = match (key.hook, file.parsed.file.decls.get(decl.index as usize)) {
+            (Some(h), Some(Decl::Language { hooks, .. })) => {
+                let info = c
+                    .languages
+                    .iter()
+                    .find(|l| l.decl == decl)
+                    .and_then(|l| l.hooks.iter().find(|i| i.index == h));
+                match (hooks.get(h as usize), info) {
+                    (Some(fd), Some(info)) => (fd, &info.sig, info.first_local as usize),
+                    _ => {
+                        return Err(LowerError {
+                            internal: true,
+                            message: "a hook the checker has no signature for".into(),
+                            span: SrcSpan::new(decl.file.0, 0, 0),
+                        });
+                    }
+                }
+            }
+            (None, Some(Decl::Fn(fd))) => {
+                let Some(DeclInfo::Fn(sig)) = c.decl(decl) else {
+                    return Err(LowerError {
+                        internal: true,
+                        message: format!("{} has no signature", fd.head.name),
+                        span: src_span(decl.file, fd.head.span),
+                    });
+                };
+                (fd, sig, 0)
+            }
+            _ => {
+                return Err(LowerError {
+                    internal: true,
+                    message: "an instance of a declaration that is not a function".into(),
+                    span: SrcSpan::new(decl.file.0, 0, 0),
+                });
+            }
         };
         let span = src_span(decl.file, fd.head.span);
         let subst: Subst = sig.type_params.iter().copied().zip(key.args.iter().copied()).collect();
@@ -155,6 +179,7 @@ impl<'l, 'a> Fx<'l, 'a> {
             .locals
             .iter()
             .enumerate()
+            .skip(first_param)
             .filter(|(_, l)| matches!(l.kind, LocalKind::Param | LocalKind::InoutParam));
         let mut shapes = key.shapes.iter();
         for ((i, info), ps) in param_locals.zip(&sig.params) {

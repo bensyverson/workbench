@@ -18,7 +18,9 @@ mod fnval;
 mod fx;
 mod hof;
 mod lift;
+mod names;
 mod place;
+mod program;
 mod shape;
 mod stmt;
 
@@ -88,6 +90,8 @@ pub(crate) struct InstKey {
     pub args: Vec<TypeId>,
     pub shapes: Vec<Shape>,
     pub fails: Option<TypeId>,
+    /// For a hook of a `language` block: its index in the block's `hooks` (`decl` is the block).
+    pub hook: Option<u32>,
 }
 
 /// What is left to lower: a function copy or a lifted lambda.
@@ -128,7 +132,19 @@ pub(crate) struct Lowerer<'a> {
     eval: Option<Option<bench_eval::Program<'a>>>,
     /// The IR constant made for each source constant.
     const_ids: HashMap<DeclRef, ConstId>,
+    /// The constant list of a data name kind's names, and the constant map of its entries.
+    name_consts: HashMap<DeclRef, ConstId>,
+    entry_consts: HashMap<DeclRef, ConstId>,
+    /// For each builder record type, the IR field each declared field went to (`None`: a
+    /// function-valued field, which the record omits).
+    pub(crate) slots: HashMap<TypeId, Vec<Option<u32>>>,
+    /// The Program (a top-level `let` of a language's root builder) whose hooks are being
+    /// lowered: where a call of a builder's function-valued field finds the function.
+    pub(crate) program: Option<DeclRef>,
 }
+
+/// The last field of a builder record's IR type: the Program's name (`p.name`).
+pub(crate) const BUILDER_NAME_FIELD: &str = "$name";
 
 /// Lowers the program's entry points: each name is a non-generic function of the entry file.
 /// The verifier is the caller's to run (the tests do, after every lowering).
@@ -140,6 +156,30 @@ pub fn lower(c: &Checked, entries: &[&str]) -> Result<Program, LowerError> {
 /// internal) once it has used `stack_budget` bytes below this call. A worker thread or a test
 /// with a small stack passes less than its stack; [`STACK_BUDGET`] assumes the host has more.
 pub fn lower_in(c: &Checked, entries: &[&str], stack_budget: usize) -> Result<Program, LowerError> {
+    lower_for(c, entries, stack_budget, None)
+}
+
+/// Lowers the hooks (or functions) `entries` of the Program named `program`, a top-level `pub let`
+/// of a language's root builder (`[settle.program-def]`): a call of the builder's function-valued
+/// field (`p.curve(x)`) is a direct call of the lambda that Program holds (`lower/program.rs`).
+/// Without a Program such a call is refused.
+pub fn lower_program(c: &Checked, program: &str, entries: &[&str]) -> Result<Program, LowerError> {
+    let Some(d) = program::find_program(c, program) else {
+        return Err(LowerError {
+            internal: false,
+            message: format!("no Program named {program} (a `pub let` of a language's root builder)"),
+            span: SrcSpan::new(0, 0, 0),
+        });
+    };
+    lower_for(c, entries, STACK_BUDGET, Some(d))
+}
+
+fn lower_for(
+    c: &Checked,
+    entries: &[&str],
+    stack_budget: usize,
+    program: Option<DeclRef>,
+) -> Result<Program, LowerError> {
     let cores = core_bodies::checked();
     if !cores.ok() {
         return Err(LowerError {
@@ -165,6 +205,10 @@ pub fn lower_in(c: &Checked, entries: &[&str], stack_budget: usize) -> Result<Pr
         stack_budget,
         eval: None,
         const_ids: HashMap::new(),
+        name_consts: HashMap::new(),
+        entry_consts: HashMap::new(),
+        slots: HashMap::new(),
+        program,
         c,
         prog: Program {
             files: c.files.iter().map(|f| f.path.clone()).collect(),
@@ -183,6 +227,15 @@ pub fn lower_in(c: &Checked, entries: &[&str], stack_budget: usize) -> Result<Pr
     };
     for name in entries {
         let span = SrcSpan::new(0, 0, 0);
+        if lw.find_fn(FileId(0), name).is_none()
+            && let Some((lang, h)) = lw.find_hook(name)
+        {
+            let id = lw.instance_of(Src::User, lang, Vec::new(), Vec::new(), None, Some(h));
+            lw.prog.entries.push((name.to_string(), id));
+            lw.prog.entry_files.push(lang.file.0);
+            lw.prog.entry_defaults.push(Vec::new());
+            continue;
+        }
         let Some(decl) = lw.find_fn(FileId(0), name) else {
             return Err(LowerError {
                 internal: false,
@@ -201,10 +254,24 @@ pub fn lower_in(c: &Checked, entries: &[&str], stack_budget: usize) -> Result<Pr
         }
         let id = lw.instance(Src::User, decl, Vec::new(), Vec::new(), None);
         lw.prog.entries.push((name.to_string(), id));
+        lw.prog.entry_files.push(0);
         let defaults = lw.lower_entry_defaults(decl, name)?;
         lw.prog.entry_defaults.push(defaults);
     }
     lw.lower_const_inits()?;
+    if let Some(d) = program {
+        let span = src_span(d.file, c.file(d.file).parsed.file.decls[d.index as usize].head().span);
+        let Some(DeclInfo::Const { ty }) = c.decl(d) else {
+            return Err(LowerError {
+                internal: true,
+                message: "a Program that is no constant".into(),
+                span,
+            });
+        };
+        let want = lw.ir_ty(*ty, &Subst::new(), span)?;
+        let cid = lw.const_id(d, want, span)?;
+        lw.prog.program = Some((lw.decl_name(d).to_string(), cid));
+    }
     loop {
         while let Some(w) = lw.work.pop() {
             match w {
@@ -236,6 +303,15 @@ impl<'a> Lowerer<'a> {
         })
     }
 
+    /// The first hook called `name` of the checked program's `language` blocks, as
+    /// `bench_eval::Program::hook` finds it: the block and the hook's index in it.
+    fn find_hook(&self, name: &str) -> Option<(DeclRef, u32)> {
+        self.c
+            .languages
+            .iter()
+            .find_map(|l| l.hooks.iter().find(|h| h.name == name).map(|h| (l.decl, h.index)))
+    }
+
     pub fn decl_name(&self, d: DeclRef) -> &str {
         &self.c.file(d.file).parsed.file.decls[d.index as usize].head().name
     }
@@ -258,22 +334,39 @@ impl<'a> Lowerer<'a> {
         shapes: Vec<Shape>,
         fails: Option<TypeId>,
     ) -> FuncId {
+        self.instance_of(src, decl, args, shapes, fails, None)
+    }
+
+    /// Like [`Lowerer::instance`]; `hook` makes the copy of one hook of the `language` block `decl`.
+    pub fn instance_of(
+        &mut self,
+        src: Src,
+        decl: DeclRef,
+        args: Vec<TypeId>,
+        shapes: Vec<Shape>,
+        fails: Option<TypeId>,
+        hook: Option<u32>,
+    ) -> FuncId {
         let key = InstKey {
             src,
             decl,
             args,
             shapes,
             fails,
+            hook,
         };
         if let Some(id) = self.instances.get(&key) {
             return *id;
         }
         let id = FuncId(self.prog.funcs.len() as u32);
         let unit = self.prog.types.unit();
-        let name = self.checked(src).file(decl.file).parsed.file.decls[decl.index as usize]
-            .head()
-            .name
-            .clone();
+        let decl_ast = &self.checked(src).file(decl.file).parsed.file.decls[decl.index as usize];
+        let name = match (hook, decl_ast) {
+            (Some(h), Decl::Language { hooks, .. }) => {
+                hooks.get(h as usize).map_or(String::new(), |f| f.head.name.clone())
+            }
+            _ => decl_ast.head().name.clone(),
+        };
         let b = FuncBuilder::new(&name, unit, SrcSpan::new(0, 0, 0));
         self.prog.funcs.push(b.finish());
         self.instances.insert(key.clone(), id);
@@ -316,14 +409,18 @@ impl<'a> Lowerer<'a> {
         Ok(match c.types.kind(t).clone() {
             TyKind::Error => return Err(bad("error")),
             TyKind::Never => return Err(bad("never")),
-            TyKind::NameKind(_)
-            | TyKind::TypedName(..)
-            | TyKind::NameValue(_)
-            | TyKind::Entry(_)
-            | TyKind::Range { .. } => {
+            // A name is its identifier's text at run time (`[name.text]`), in bench-eval too: a name
+            // kind and a typed name lower to `string`, and a number range to its base type (the
+            // range bounds what a builder, a param or a conversion accepts, not how a value is
+            // held).
+            TyKind::NameKind(_) | TyKind::TypedName(..) => self.prog.types.str_(),
+            TyKind::Range { base, .. } => self.ir_ty_in(c, base, subst, at)?,
+            TyKind::NameValue(_) | TyKind::Entry(_) => {
                 return Err(LowerError {
                     internal: false,
-                    message: "a name kind or a number range (Bench stage 2)".to_string(),
+                    message: "a typed name's value `<Name>.Value` or per-entry `<T>`: one map holds values of \
+                              several types, which no IR type does (design choice, see the README)"
+                        .to_string(),
                     span: at,
                 });
             }
@@ -367,8 +464,11 @@ impl<'a> Lowerer<'a> {
             }
             TyKind::Func { .. } => {
                 return Err(LowerError {
-                    internal: true,
-                    message: "a function type reached the IR (a function value is a shape, never a type)".into(),
+                    internal: false,
+                    message: "a function value held in a record, a union case or a collection: no IR type holds \
+                              a function (a builder's own function fields are called where they are read; \
+                              others would need closure unions)"
+                        .into(),
                     span: at,
                 });
             }
@@ -399,16 +499,35 @@ impl<'a> Lowerer<'a> {
                 let id = self.prog.types.declare_record(d, &name);
                 self.nominal.insert(d, id);
                 let mut fs = Vec::new();
+                // A builder value is build-time data: its function-valued fields are known where
+                // they are called (`p.<f>(..)` is specialized, `lower/program.rs`), so the record
+                // omits them; `slots` says where each declared field went. The Program's name
+                // (`p.name`, `[value.name]`) is kept as a last field; the chain's site and the
+                // field sites are not (`site` is build-time only).
+                let is_builder = self.c.builders.contains_key(&d);
+                let mut slots: Vec<Option<u32>> = Vec::new();
                 for f in &fields {
+                    if is_builder && matches!(self.c.types.kind(f.ty), TyKind::Func { .. }) {
+                        slots.push(None);
+                        continue;
+                    }
                     // A field that cannot lower (a number range) leaves the record undefined: it
                     // is forgotten, so a later use is refused again, never read half made.
                     match self.ir_ty(f.ty, &empty, at) {
-                        Ok(t) => fs.push(Field::new(&f.name, t)),
+                        Ok(t) => {
+                            slots.push(Some(fs.len() as u32));
+                            fs.push(Field::new(&f.name, t));
+                        }
                         Err(e) => {
                             self.nominal.remove(&d);
                             return Err(e);
                         }
                     }
+                }
+                if is_builder {
+                    let s = self.prog.types.str_();
+                    fs.push(Field::new(BUILDER_NAME_FIELD, s));
+                    self.slots.insert(id, slots);
                 }
                 self.prog.types.define_record(id, fs);
                 let derived: derived::Derived = fields
