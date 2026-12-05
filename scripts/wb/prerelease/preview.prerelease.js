@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { surveyWithPanel } from "./panel-fixture.js";
+import { surveyWithPanel } from "../test/panel-fixture.js";
 
 const WB = fileURLToPath(new URL("../wb.js", import.meta.url));
 

@@ -18,7 +18,7 @@ node scripts/tool-dogfood/record.js <leg dir> <sonnet | haiku>                  
 
 [check.js](check.js) prints `wb check workbench.js`, then for each folder of the leg's with a manifest `wb check <folder>` and `wb preview <folder> <view>` for every view. Its own lines are `(check.sh)`: a given package changed (G001), no package of the leg's (G002), `workbench.js` not importing one (G003), a report heading (G004).
 
-`reference/` is the harness's own solution, never copied to a leg; [test/](test/tool-dogfood.test.js) shows `check.sh` passes it and fails broken ones.
+`reference/` is the harness's own solution, never copied to a leg; [prerelease/](prerelease/tool-dogfood.prerelease.js) shows `check.sh` passes it and fails broken ones.
 
 ## Records
 

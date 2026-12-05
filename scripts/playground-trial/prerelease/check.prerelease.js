@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkLeg } from "../checker/leg.js";
-import { legWith, codesOf } from "./leg-fixture.js";
+import { legWith, codesOf } from "../test/leg-fixture.js";
 
 /** Phases that run fast: the others are named in the test that needs them. */
 const FAST = ["static", "load", "table", "grammars", "views", "report"];

@@ -89,7 +89,7 @@ node scripts/workbench-language-dogfood/built/record.js <leg dir> <task> <model>
 
 [`check.js`](built/check.js) prints the tools' output as they give it. Its own lines are marked `(check.sh)`: a given package changed (G001), a file missing (G002), an example the manifest does not list (G003), a report heading (G004). The paper check's static rules are not run, so a failure reaches the leg as the kit's diagnostic.
 
-`tone` and `drums` are `scripts/holder-dogfood/built/packages`, unchanged, README included. The rest are in [`built/packages`](built/packages), with real views and Grips. `built/reference/` holds the harness's own solution of each task, never copied to a leg; [`built/test`](built/test/built.test.js) shows that `check.sh` passes each and fails a broken one.
+`tone` and `drums` are `scripts/holder-dogfood/built/packages`, unchanged, README included. The rest are in [`built/packages`](built/packages), with real views and Grips. `built/reference/` holds the harness's own solution of each task, never copied to a leg; [`built/prerelease`](built/prerelease/built.prerelease.js) shows that `check.sh` passes each and fails a broken one.
 
 ### What changed from the paper legs
 

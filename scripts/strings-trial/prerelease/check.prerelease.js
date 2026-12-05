@@ -9,7 +9,7 @@ import { checkLeg } from "../checker/leg.js";
 import { blank, scanFiles } from "../checker/scan.js";
 import { oracleP } from "../checker/oracle-p.js";
 import { oracleG } from "../checker/oracle-g.js";
-import { legWith, codesOf, SCAFFOLD } from "./leg-fixture.js";
+import { legWith, codesOf, SCAFFOLD } from "../test/leg-fixture.js";
 
 /** The text scan on one file of a given role. @param {string} text @param {"runtime" | "module" | "workbench"} [role] */
 const hits = (text, role = "runtime") => scanFiles([{ file: "f.js", text, role }]).text.map((h) => h.what);

@@ -236,4 +236,4 @@ Spawning an instance from a lambda, writes outside the instance a lambda is hand
 
 ## Traps
 
-- **A new D or B code fails a test in another folder** → add it to the lists in `test/dialect.test.js` and `test/lower.test.js`, and give it a failing fixture in `scripts/define-trial/test/check.test.js`. (confirmed 2026-11-29)
+- **A new D or B code fails a test in another folder** → add it to the lists in `test/dialect.test.js` and `test/lower.test.js`, and give it a failing fixture in `scripts/define-trial/prerelease/check.prerelease.js` (run `npm run test:prerelease`, not in `npm test`). (confirmed 2026-11-29)
