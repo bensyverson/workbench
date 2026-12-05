@@ -103,7 +103,7 @@ pub language <B> { <hooks> }
 | **[builder.names]** `<f>: [<Name>]` | any number of times; each call names one declared `<Name>`: `.<f>(<name>)`. As a case's only field, a list of declared names, with no label (`[arg.one-field]`): `.<case>([<name>, <name>])`; beside other fields it is labeled like them: `.<case>(<field>: [<name>, <name>], <other>: <v>)`. *(Round 7: the design's row, missing from the draft.)* |
 | **[builder.map]** `<f>: [<Name>: <T>]` | any number of times; each call's first argument declares a new `<Name>`. Limits as above: `[<Name>: <T> max <n>]` |
 | **[builder.new]** `<f>: [new <Name>]` | any number of times; each call declares one name and holds nothing else: `.<f>(<new name>)`. As a case's only field, a list of new names, with no label (`[arg.one-field]`): `.<case>([<new name>, <new name>])`; beside other fields it is labeled like them |
-| **[builder.union-list]** `<f>: [<Union>]` | each case is a step of its own, called by the case's name: `.<case>(<field>: <v>, …)`. Every call of every case goes into the one list, **in the order the Program made them**. Use it where the order across different steps matters. Limits as above |
+| **[builder.union-list]** `<f>: [<Union>]` | each case is a step of its own, called by the case's name: `.<case>(<field>: <v>, …)`. Every call of every case goes into the one list, **in the order the Program made them**. Use it where the order across different steps matters. Limits as above. The field's own name is no step: `.<f>(…)` is refused, and the tip names the cases |
 | **[builder.lambda]** `<f>: (<P>) -> <R>` | once, with a lambda (`gpu (<P>) -> <R>` when it must run on a GPU, `[decide.gpu]`, Q5) |
 | **[builder.param]** `<f>: Param< <T> >` | once, with a param (`[param.make]`) |
 | **[builder.nested]** `<f>: <B2>`, `[<B2>]`, `[<Name>: <B2>]` | with a chain of another builder as the argument: `.<f>(<B2>().<step>(…).<step>(…))`, or `.<f>(<new name>, <B2>().<step>(…))` for a named one |
@@ -126,9 +126,11 @@ These rules, and `[decide.one-field-label]`, govern the call of a **builder step
 
 - **[case.new-name]** **A case that declares a name.** In a union used as a builder field, a case's field typed `new <Name>` declares a name, and the Program writes it first, with no label: `<case>(<n>: new <Name>, <field>: <T>)` is called `.<case>(<new name>, <field>: <v>)`.
 - **[case.name-map]** A case's field typed `[<Name>: <T>]` declares one name per key: `.<case>([<new name>: <v>, <new name>: <v>])` when it is the case's only field (no label, `[arg.one-field]`), `.<case>(<field>: [<new name>: <v>, …], <other>: <v>)` beside others.
-- **[case.type-var]** **A case may write `<T>` for a type its own fields fix together:** `<case>(<n>: new <Name><T>, <f>: (<P>) -> <T>)`. This is the one exception to `[gen.functions-only]`; `[decide.case-type-var]` says where it may appear.
+- **[case.type-var]** **A case may write `<T>` for a type its own fields fix together:** `<case>(<n>: new <Name><T>, <f>: (<P>) -> <T>)`. This is the one exception to `[gen.functions-only]`; `[decide.case-type-var]` says where it may appear. A call `.<case>(<new name>, <f>: (<b>) => …)` fixes `<T>` from the lambda's result, as a typed map field does: the result type becomes the name's type, the kind must list it, and a literal result takes the core's default (`[settle.typed-literal]`).
 - **[case.default]** **A case's field may have a default,** as a record's field does, and a call may leave it out: `<case>(<by>: <Name>, <descending>: bool = false)`. *(Round 7.)*
 - **[case.one-field-binder]** **A pattern on a case with one field** binds that field under any name: `.<case>(<local>) => …`, whatever the field is called, and whether or not it is named (`<case>(<T>)`). Every other pattern binds by field name (`[rec.pattern-binding]`). *(Round 7.)*
+
+> **Note (2026-12-05, fix50b):** `[builder.union-list]` and `[case.type-var]` gained a sentence each: a union-list field called by its own name is refused (the checker used to accept it unchecked), and a type-var case call fixes its `<T>` from the lambda's result (the checker used to refuse it with A007). The rules' intent is unchanged.
 
 ## Steps with logic
 

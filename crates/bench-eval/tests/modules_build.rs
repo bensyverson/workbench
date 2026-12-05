@@ -411,3 +411,81 @@ fn main() -> String { return move(t) }",
     &[("cols.bench", COLUMNS)],
     "trap:name-type@cols.bench:20"
 );
+
+/// MODULES.md's worked example (typed names, declared and read back) with real names: `apply`
+/// runs the steps over a bag, `shown` prints every entry in the order the Program declared it.
+const TYPED_STEPS: &str = "name Key<T in f64, String, bool> shared
+type Bag = [Key<T>: T]
+union Step {
+  one(k: new Key<T>, make: (Bag) -> T),
+  many(made: [Key<T>: (Bag) -> T]),
+  keep((Bag) -> bool),
+}
+pub builder B { step: [Step] }
+fn apply(p: B, bag: Bag) -> Bag? {
+  var out = bag
+  for s in p.step {
+    match s {
+      .one(k, make) => out[k] = make(out)
+      .many(made) => {
+        for (k, f) in made { out[k] = f(out) }
+      }
+      .keep(test) => { if !test(out) { return none } }
+    }
+  }
+  return out
+}
+fn namesMade(s: Step) -> [Key] {
+  return match s {
+    .one(k) => [k]
+    .many(made) => made.keys
+    .keep => []
+  }
+}
+pub fn shown(p: B) -> String {
+  let bag: Bag = []
+  let got = apply(p, bag)
+  if got == none { return \"kept none\" }
+  var parts: [String] = []
+  for s in p.step {
+    for k in namesMade(s) {
+      if got[k] != none { parts.push(\"{k}={got[k]}\") }
+    }
+  }
+  return parts.join(\" \")
+}
+pub language B {}
+";
+
+// ---- [case.type-var] a case's name takes the type of its lambda's result; the value is built ----
+ok!(
+    case_type_var_builds,
+    "case.type-var",
+    "use \"steps.bench\" { B, shown }
+pub let p = B()
+  .one(a, make: (b) => 1.5 + 2.0)
+  .one(c, make: (b) => \"hi\")
+  .many([d: (b) => true, e: (b) => 4.5])
+  .keep((b) => b[a] != none)
+fn main() -> String { return shown(p) }",
+    &[("steps.bench", TYPED_STEPS)],
+    "a=3.5 c=hi d=true e=4.5"
+);
+ok!(
+    case_type_var_keep_fails,
+    "case.type-var",
+    "use \"steps.bench\" { B, shown }
+pub let p = B().one(a, make: (b) => 1.5 + 2.0).keep((b) => false)
+fn main() -> String { return shown(p) }",
+    &[("steps.bench", TYPED_STEPS)],
+    "kept none"
+);
+bad!(
+    case_type_var_unlisted_result,
+    "case.type-var",
+    "use \"steps.bench\" { B, shown }
+pub let p = B().one(a, make: (b) => int(1))
+fn main() -> String { return shown(p) }",
+    &[("steps.bench", TYPED_STEPS)],
+    "refused:A009"
+);

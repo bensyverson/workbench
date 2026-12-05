@@ -309,3 +309,21 @@ ok!(
     "decide.case-type-var",
     "name Key<T in f64, String>\nunion Step { one(k: new Key<T>, make: (int) -> T), many(made: [Key<T>: (int) -> T]) }"
 );
+
+// ---- [builder.union-list] the field's own name is no step: its cases are ----
+#[test]
+fn union_list_field_called_by_name_is_refused_with_its_cases_named() {
+    let c = common::refuses(
+        concat!(module!(), "pub let p = T().title(\"t\").step(a)"),
+        codes::BUILDER_STEP,
+    );
+    let text = common::describe(&c);
+    assert!(text.contains("`step`"), "{text}");
+    for case in ["add", "sortBy", "derive", "keep", "several", "pair"] {
+        assert!(text.contains(case), "the tip names the case `{case}`: {text}");
+    }
+}
+#[test]
+fn union_list_cases_still_work_beside_the_refused_field_name() {
+    common::accepts(program!(".derive(a, f: (v) => v).add(a)"));
+}

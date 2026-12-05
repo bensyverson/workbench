@@ -338,3 +338,38 @@ bad!(
         "name Other<T in f64, String>\ntype OBag = [Other<T>: T]\nfn cp(m: inout Bag, o: OBag, k: Other, c: Key) {\n  if o[k] != none {\n    m[c] = o[k]\n  }\n}"
     )
 );
+
+// ---- [case.type-var] a call of such a case fixes its <T> from the lambda's result ----
+const CASE_VAR: &str = "name Key<T in f64, String, bool> shared\ntype Bag = [Key<T>: T]\nunion Step {\n  one(k: new Key<T>, make: (Bag) -> T),\n  many(made: [Key<T>: (Bag) -> T]),\n  keep((Bag) -> bool),\n}\npub builder B { step: [Step] }\npub language B {}\n";
+
+fn case_var(tail: &str) -> String {
+    format!("{CASE_VAR}pub let p = B(){tail}")
+}
+
+#[test]
+fn a_type_var_case_call_with_a_computed_result_checks() {
+    common::accepts(&case_var(".one(a, make: (b) => 1.5 + 2.5)"));
+}
+#[test]
+fn a_type_var_case_call_with_a_literal_result_checks() {
+    common::accepts(&case_var(
+        ".one(a, make: (b) => 2.5).one(c, make: (b) => \"x\").one(d, make: (b) => true)",
+    ));
+}
+#[test]
+fn a_type_var_case_call_reading_an_earlier_name_checks() {
+    common::accepts(&case_var(
+        ".one(a, make: (b) => 1.5 + 0.0).one(c, make: (b) => 3.5).keep((b) => b[a] != none)",
+    ));
+}
+#[test]
+fn a_type_var_case_call_with_an_unlisted_result_is_refused() {
+    common::refuses(&case_var(".one(a, make: (b) => int(1))"), codes::LITERAL_RANGE);
+}
+#[test]
+fn a_type_var_case_name_declared_twice_is_refused() {
+    common::refuses(
+        &case_var(".one(a, make: (b) => \"x\").one(a, make: (b) => 1.5 + 2.5)"),
+        codes::NAME_DECLARED,
+    );
+}

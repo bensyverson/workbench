@@ -393,7 +393,7 @@ impl<'a> Cx<'a> {
     /// its own lambda's result type, which the kind must list (`[typed.declaring-field]`,
     /// `[settle.typed-literal]`: a literal result takes the core's default). False when the
     /// value is no such lambda.
-    fn declare_by_result(&mut self, kind: TyId, first: &Arg, value: ExprId, item: TyId) -> bool {
+    pub(crate) fn declare_by_result(&mut self, kind: TyId, first: &Arg, value: ExprId, item: TyId) -> bool {
         let TyKind::Func { params, ret, fails } = self.kind(item).clone() else {
             return false;
         };
@@ -429,7 +429,18 @@ impl<'a> Cx<'a> {
 
     fn check_step(&mut self, sig: &StepSig, step: &Step) {
         match sig.form {
-            StepForm::UnionList => {}
+            StepForm::UnionList => {
+                // `[builder.union-list]`: the field holds the cases, and each case is a step.
+                let span = self.span(step.callee);
+                let cases = self.union_case_names(sig.item).join(", ");
+                self.err(
+                    span,
+                    codes::BUILDER_STEP,
+                    format!("`{}` holds cases and is not a step itself.", sig.name),
+                    &format!("Call one of its cases: {cases}."),
+                );
+                self.loose_args(step.args);
+            }
             StepForm::Once | StepForm::List => {
                 self.check_item(sig.item.unwrap_or(ERROR), step.args, step);
             }
@@ -467,6 +478,18 @@ impl<'a> Cx<'a> {
                 self.declare_name(sig.kind.unwrap_or(ERROR), sig.named_ty, first);
                 self.check_item(sig.item.unwrap_or(ERROR), rest, step);
             }
+        }
+    }
+
+    /// The names of a union's cases, in order.
+    fn union_case_names(&mut self, item: Option<TyId>) -> Vec<String> {
+        let Some(TyKind::Union(u)) = item.map(|t| self.kind(t).clone()) else {
+            return Vec::new();
+        };
+        crate::decls::resolve_decl(self.src, self.sema, u);
+        match self.sema.info(u) {
+            Some(DeclInfo::Union { cases }) => cases.iter().map(|c| c.name.clone()).collect(),
+            _ => Vec::new(),
         }
     }
 

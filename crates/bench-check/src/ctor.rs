@@ -245,13 +245,25 @@ impl Cx<'_> {
         let lead = fields
             .iter()
             .position(|f| f.declares && !matches!(self.kind(f.ty), TyKind::List { .. } | TyKind::Map(..)));
+        // `[case.type-var]`: the lambda that gives the new name's `<T>` fixes it by its result.
+        let by_result = lead.and_then(|i| self.type_var_lambda(fields, i));
+        let mut fixed: Option<usize> = None;
         for (n, a) in args.iter().enumerate() {
             if a.label.is_none()
                 && n == 0
                 && self.chain_depth > 0
                 && let Some(i) = lead
             {
-                self.case_field_value(&fields[i], a.value);
+                if let Some((g, kind)) = by_result
+                    && let Some(l) = args
+                        .iter()
+                        .find(|b| b.label.as_deref() == Some(fields[g].name.as_str()))
+                    && self.declare_by_result(kind, a, l.value, fields[g].ty)
+                {
+                    fixed = Some(g);
+                } else {
+                    self.case_field_value(&fields[i], a.value);
+                }
                 out.push((i as u32, a.value));
                 continue;
             }
@@ -305,7 +317,9 @@ impl Cx<'_> {
                     "Write the new name first: `.<step>(<name>, <field>: <value>)`.",
                 );
             }
-            self.case_field_value(&fields[i], a.value);
+            if fixed != Some(i) {
+                self.case_field_value(&fields[i], a.value);
+            }
             out.push((i as u32, a.value));
         }
         for (i, f) in fields.iter().enumerate() {
@@ -320,6 +334,23 @@ impl Cx<'_> {
             }
         }
         out
+    }
+
+    /// For a case whose name field is typed `new <Name><T>`: the field of a lambda giving that
+    /// `<T>`, with the name's kind (`[case.type-var]`).
+    fn type_var_lambda(&mut self, fields: &[FieldSig], lead: usize) -> Option<(usize, TyId)> {
+        let TyKind::TypedName(d, x) = self.kind(fields[lead].ty).clone() else {
+            return None;
+        };
+        if !matches!(self.kind(x), TyKind::Entry(_)) {
+            return None;
+        }
+        let g = fields.iter().position(|f| match self.kind(f.ty).clone() {
+            TyKind::Func { ret, .. } => matches!(self.kind(ret), TyKind::Entry(e) if *e == d),
+            _ => false,
+        })?;
+        let kind = self.sema.types.intern(TyKind::NameKind(d));
+        Some((g, kind))
     }
 
     /// `<r>.with(field: v, ...)` on a record or a vector.
