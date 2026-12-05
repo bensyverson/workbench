@@ -1,6 +1,6 @@
 //! `file` declarations (MODULES.md "Files"): which types a file decodes into, and what a path may
-//! say. The files themselves are read at build time (`bench-eval`) and when a package is checked
-//! (`[settle.data-checked]`, not built yet).
+//! say. The files are read when a package is checked (`[settle.data-checked]`); `bench-eval` turns
+//! what was read into the constants' values at build time.
 
 use crate::checked::*;
 use crate::codes;
@@ -71,9 +71,9 @@ pub(crate) fn check_file_decl(
         );
         return;
     }
-    if json && !glob {
+    if !glob {
         read_data(src, sema, d, head, ty, path);
-    } else if glob {
+    } else {
         read_glob(src, sema, d, head, ty, path);
     }
 }
@@ -83,12 +83,29 @@ pub(crate) fn check_file_decl(
 fn read_glob(src: &Sources, sema: &mut Sema, d: DeclRef, head: Span, ty: TyId, path: &str) {
     let full = crate::source::join_path(&src.files[d.file.0 as usize].path, path);
     let Some(found) = src.globs.get(&full) else { return };
-    if path.ends_with(".json")
-        && let TyKind::Map(_, v) = sema.types.kind(ty).clone()
-    {
-        for f in found {
-            let Some(bytes) = src.data.get(f) else { continue };
-            if let Some(problem) = decode_text(src, sema, v, bytes) {
+    let json = path.ends_with(".json");
+    let TyKind::Map(_, v) = sema.types.kind(ty).clone() else {
+        return;
+    };
+    let mut values = wb_base::OrderedMap::new();
+    let mut served = true;
+    for f in found {
+        let Some(bytes) = src.data.get(f) else {
+            served = false;
+            continue;
+        };
+        let read = if json {
+            decode_json(src, sema, v, bytes)
+        } else {
+            text_of(bytes)
+        };
+        match read {
+            Ok(value) => {
+                if let Some(stem) = crate::source::glob_stem(&full, f) {
+                    values.insert(stem, value);
+                }
+            }
+            Err(problem) => {
                 sema.err(
                     d.file,
                     codes::FILE_DATA,
@@ -101,15 +118,19 @@ fn read_glob(src: &Sources, sema: &mut Sema, d: DeclRef, head: Span, ty: TyId, p
         }
     }
     sema.data_globs.insert(d, found.clone());
+    if served {
+        sema.data_glob_files.insert(d, values);
+    }
+}
+
+/// A text file's text, as a value.
+fn text_of(bytes: &[u8]) -> Result<wb_base::Value, String> {
+    std::str::from_utf8(bytes)
+        .map(|t| wb_base::Value::String(t.to_string()))
+        .map_err(|_| "is not UTF-8 text.".to_string())
 }
 
 const DATA_TIP: &str = "A file's JSON is the declared type: every field present unless it is optional or has a default, and no field the type lacks.";
-
-/// What is wrong with a data file's bytes as a value of `ty` (`is not JSON`, `does not decode`), or
-/// `None`.
-fn decode_text(src: &Sources, sema: &mut Sema, ty: TyId, bytes: &[u8]) -> Option<String> {
-    decode_json(src, sema, ty, bytes).err()
-}
 
 fn decode_json(src: &Sources, sema: &mut Sema, ty: TyId, bytes: &[u8]) -> Result<wb_base::Value, String> {
     let text = std::str::from_utf8(bytes).map_err(|_| "is not UTF-8 text.".to_string())?;
@@ -126,7 +147,12 @@ fn decode_json(src: &Sources, sema: &mut Sema, ty: TyId, bytes: &[u8]) -> Result
 fn read_data(src: &Sources, sema: &mut Sema, d: DeclRef, head: Span, ty: TyId, path: &str) {
     let full = crate::source::join_path(&src.files[d.file.0 as usize].path, path);
     let Some(bytes) = src.data.get(&full) else { return };
-    match decode_json(src, sema, ty, bytes) {
+    let read = if path.ends_with(".json") {
+        decode_json(src, sema, ty, bytes)
+    } else {
+        text_of(bytes)
+    };
+    match read {
         Ok(json) => {
             sema.data_files.insert(d, json);
         }

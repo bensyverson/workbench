@@ -34,8 +34,7 @@ pub language Table {}
 ";
 
 #[test]
-#[ignore = "red probe: 0uVQGw"]
-fn red_probe_enter_program_inherits_a_foreign_program_through_a_list() {
+fn enter_program_reads_builder_values_inside_a_list() {
     let r = outcome(
         "use \"cols.bench\" { Table, both }
 pub let t = Table().make([label: (r) => \"x\"])

@@ -171,6 +171,22 @@ pub fn json_to_val(ck: &Checked, ty: TyId, j: &Value, defaults: &mut DefaultFn) 
         ck,
         defaults,
         path: String::from("$"),
+        file: false,
+    };
+    r.read(ty, j)
+}
+
+/// A value of type `ty` from a package's data file (`[file.json]`, `[settle.file-types]`): the
+/// form people write by hand, not the value encoding above. A `[String: T]` map is a JSON object
+/// (its entries in file order), a key the record does not have is refused, as the checker refuses
+/// it (`[settle.file-types]`), and a ranged number
+/// must be in its range. The rest reads as `json_to_val` does.
+pub fn file_json_to_val(ck: &Checked, ty: TyId, j: &Value, defaults: &mut DefaultFn) -> Result<Val, String> {
+    let mut r = Reader {
+        ck,
+        defaults,
+        path: String::from("$"),
+        file: true,
     };
     r.read(ty, j)
 }
@@ -179,6 +195,8 @@ struct Reader<'a, 'd> {
     ck: &'a Checked,
     defaults: &'a mut DefaultFn<'d>,
     path: String,
+    /// Reading a data file (`file_json_to_val`) rather than the value encoding.
+    file: bool,
 }
 
 /// What a JSON value is, for an error: scalars as written, containers by kind.
@@ -252,6 +270,26 @@ impl Reader<'_, '_> {
                 Ok(Val::None)
             } else {
                 self.read(*inner, j)
+            };
+        }
+        if self.file
+            && let TyKind::Range { base, lo, hi } = kind
+        {
+            let v = self.read(*base, j)?;
+            let x = match &v {
+                Val::Int(i) => *i as f64,
+                Val::F64(f) => *f,
+                _ => return Ok(v),
+            };
+            let (lo, hi) = (f64::from_bits(*lo), f64::from_bits(*hi));
+            return if x >= lo && x <= hi {
+                Ok(v)
+            } else {
+                Err(self.fail(format!(
+                    "{} is outside {}",
+                    wb_base::json::number_text(x),
+                    ck.types.show(ty)
+                )))
             };
         }
         match (kind, j) {
@@ -330,6 +368,14 @@ impl Reader<'_, '_> {
                     if m.insert(Key(key), val).is_some() {
                         return self.at(&format!("[{i}]"), |r| Err(r.fail("a duplicate map key")));
                     }
+                }
+                Ok(Val::Map(Rc::new(m)))
+            }
+            (TyKind::Map(k, v), Value::Object(o)) if self.file && *k == bench_check::ty::STRING => {
+                let mut m: OrderedMap<Key, Val> = OrderedMap::new();
+                for (key, val) in o.iter() {
+                    let val = self.at(&format!("[\"{key}\"]"), |r| r.read(*v, val))?;
+                    m.insert(Key(Val::str(key)), val);
                 }
                 Ok(Val::Map(Rc::new(m)))
             }

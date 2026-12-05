@@ -262,6 +262,14 @@ pub enum RunError {
     Internal(Internal),
     Trap(Trap),
     NoSuchFunction(String),
+    /// A `file` declaration's data the build cannot read: the host served no such file, or its
+    /// contents do not fit the declared type (`[file.missing]`). `name` is the constant,
+    /// `path` the file as the declaration wrote it; the build refuses to run.
+    DataFile {
+        name: String,
+        path: String,
+        message: String,
+    },
     /// The wrong number of arguments.
     Arity {
         expected: usize,

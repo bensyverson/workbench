@@ -77,6 +77,11 @@ pub(crate) struct Sema {
     pub data_names: OrderedMap<DeclRef, Vec<String>>,
     /// The files each glob `file` declaration matched, when the host could list them.
     pub data_globs: OrderedMap<DeclRef, Vec<String>>,
+    /// Each glob `file` declaration's files by name without the extension, in path order: the decoded
+    /// JSON, or the text of a text glob. Only when every matched file was served.
+    pub data_glob_files: OrderedMap<DeclRef, OrderedMap<String, wb_base::Value>>,
+    /// The `file` constant each data name kind reads its names from.
+    pub data_sources: OrderedMap<DeclRef, DeclRef>,
     /// The root builder of each package's `language` block.
     pub roots: Vec<DeclRef>,
     /// Each `language` block and its hooks, for `Checked::languages`.
@@ -114,6 +119,8 @@ impl Sema {
             data_files: OrderedMap::new(),
             data_names: OrderedMap::new(),
             data_globs: OrderedMap::new(),
+            data_glob_files: OrderedMap::new(),
+            data_sources: OrderedMap::new(),
             current_hook: None,
             check_deps: Vec::new(),
             run_deps: Vec::new(),

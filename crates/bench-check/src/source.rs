@@ -232,8 +232,7 @@ impl Loader<'_> {
                     }
                     self.globs.insert(full, found);
                 }
-            } else if p.ends_with(".json")
-                && !self.data.contains_key(&full)
+            } else if !self.data.contains_key(&full)
                 && let Some(b) = self.provider.data_file(&full)
             {
                 self.data.insert(full, b.to_vec());

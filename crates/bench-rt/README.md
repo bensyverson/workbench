@@ -24,6 +24,7 @@ assert_eq!(meter.tick(), Err(TrapKind::Steps));
 | `num`, `fmt` | integer and float arithmetic per type with its trap kinds; `String(x)`, `toFixed` and the rest as JavaScript prints them, with Bench's words |
 | `binary::{encode, decode, decode_within, state_hash, schema}` | the canonical binary form (below); `decode` takes a cell limit (default `Budget::default().cells`, 10,000,000), `decode_within` another |
 | `json::{val_to_json, json_to_val}` | the JSON form (below); a field's default is run by a callback the host gives |
+| `json::file_json_to_val` | a package data file's JSON (`[file.json]`, `[settle.file-types]`), not the form below: a `[String: T]` map is an object, an unknown record key is refused, a ranged number must be in range; the rest reads as `json_to_val` |
 
 ## The two encodings
 

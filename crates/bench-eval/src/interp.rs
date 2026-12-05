@@ -56,6 +56,10 @@ pub(crate) struct Machine<'a> {
     /// The Program whose builder value the running function was handed, when its arguments say
     /// (`nametype.rs`): a write under an untyped name is checked against that Program's types.
     pub program: Option<Rc<String>>,
+    /// Set while the data files are built (`files.rs`): a default there ran before the `let`s,
+    /// and `unready` says one read a constant that has no value yet.
+    pub files_phase: bool,
+    pub unready: std::cell::Cell<bool>,
 }
 
 /// An address on the stack now. Taking a local's address is safe; `black_box` keeps the
@@ -94,6 +98,8 @@ impl<'a> Machine<'a> {
             building: None,
             name_types: OrderedMap::new(),
             program: None,
+            files_phase: false,
+            unready: std::cell::Cell::new(false),
         }
     }
 

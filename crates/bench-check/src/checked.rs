@@ -494,6 +494,13 @@ pub struct Checked {
     pub data_names: wb_base::OrderedMap<DeclRef, Vec<String>>,
     /// The files each glob `file` declaration matched, by path, when the host could list them.
     pub data_globs: wb_base::OrderedMap<DeclRef, Vec<String>>,
+    /// What each glob `file` declaration's matches hold, keyed by file name without the extension, in
+    /// path order: the decoded JSON of a `.json` glob, `Value::String` text otherwise. A glob has an
+    /// entry only when the host listed it and served every match (an empty list is an empty map).
+    pub data_glob_files: wb_base::OrderedMap<DeclRef, wb_base::OrderedMap<String, wb_base::Value>>,
+    /// The `file` constant each `name <Name> from <file>...` kind reads (its path is in the kind's
+    /// declaration): what `<n>.entry` looks the name up in (`[dataname.entry]`).
+    pub data_sources: wb_base::OrderedMap<DeclRef, DeclRef>,
 }
 
 /// A `language` block, for the build and the run: the hooks live in the block's declaration, and

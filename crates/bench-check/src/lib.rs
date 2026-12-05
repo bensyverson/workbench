@@ -137,6 +137,8 @@ fn assemble(
         data_files,
         data_names,
         data_globs,
+        data_glob_files,
+        data_sources,
         ..
     } = sema;
     diags.extend(found);
@@ -191,5 +193,7 @@ fn assemble(
         data_files,
         data_names,
         data_globs,
+        data_glob_files,
+        data_sources,
     }
 }

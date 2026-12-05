@@ -60,8 +60,8 @@ impl<'a> Machine<'a> {
         }
     }
 
-    /// The Program a call's arguments say it runs in: the one every builder value among them
-    /// belongs to. A call with no builder value keeps the caller's; builder values of two Programs
+    /// The Program a call's arguments say it runs in: the one every builder value among them (also
+    /// inside a list or tuple) belongs to. A call with no builder value keeps the caller's; builder values of two Programs
     /// say none. Returns the caller's, to restore on return.
     pub(crate) fn enter_program(&mut self, args: &[Val]) -> Option<Rc<String>> {
         let outer = self.program.clone();
@@ -70,23 +70,32 @@ impl<'a> Machine<'a> {
         }
         let mut found: Option<Option<Rc<String>>> = None;
         for a in args {
-            let Val::Record(r) = a else { continue };
-            if !self.ck.builders.contains_key(&r.decl) || r.fields.len() < 3 {
-                continue;
-            }
-            let Val::Str(name) = &r.fields[r.fields.len() - 3] else {
-                continue;
-            };
-            found = Some(match found {
-                None => Some(name.clone()),
-                Some(Some(p)) if p == *name => Some(p),
-                Some(_) => None,
-            });
+            self.note_program(a, 0, &mut found);
         }
         if let Some(p) = found {
             self.program = p;
         }
         outer
+    }
+
+    /// Folds the builder values in `v` into `found`: `v` itself, or the items of a list or tuple
+    /// (an optional is its plain value), two levels down.
+    fn note_program(&self, v: &Val, depth: u8, found: &mut Option<Option<Rc<String>>>) {
+        match v {
+            Val::Record(r) if self.ck.builders.contains_key(&r.decl) && r.fields.len() >= 3 => {
+                let Val::Str(name) = &r.fields[r.fields.len() - 3] else {
+                    return;
+                };
+                *found = Some(match found.take() {
+                    None => Some(name.clone()),
+                    Some(Some(p)) if p == *name => Some(p),
+                    Some(_) => None,
+                });
+            }
+            Val::List(items) if depth < 2 => items.iter().for_each(|x| self.note_program(x, depth + 1, found)),
+            Val::Tuple(items) if depth < 2 => items.iter().for_each(|x| self.note_program(x, depth + 1, found)),
+            _ => {}
+        }
     }
 
     /// Learns the types of the names one builder step declares: a `[new <Name><X>]` or

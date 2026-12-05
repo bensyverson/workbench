@@ -85,6 +85,7 @@ fn check_data_source(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, fr
     let Some(DeclInfo::Const { ty }) = sema.info(c).cloned() else {
         return;
     };
+    sema.data_sources.insert(d, c);
     if path.contains('*') {
         // A glob's names are file names; `.entry` is that file's value.
         if let TyKind::Map(_, v) = sema.types.kind(ty).clone() {

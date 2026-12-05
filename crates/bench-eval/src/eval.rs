@@ -56,6 +56,7 @@ impl<'a> Machine<'a> {
             }
             Some(Res::Make(m)) => self.make(fr, m),
             Some(Res::Chain(_) | Res::Step(_)) => self.eval_chain(fr, id),
+            Some(Res::NameFromText) => self.name_from_text(fr, id),
             _ => Err(self.internal(fr.fid, fr.span(id))),
         }
     }
@@ -224,7 +225,15 @@ impl<'a> Machine<'a> {
                 _ => Val::F64(f64::NAN),
             };
         }
-        self.consts.get(&d).cloned().unwrap_or(Val::Unit)
+        match self.consts.get(&d) {
+            Some(v) => v.clone(),
+            None => {
+                if self.files_phase {
+                    self.unready.set(true);
+                }
+                Val::Unit
+            }
+        }
     }
 
     /// A list literal's items as the collection its place wants: a list, `Bytes`, or (for `[]`)
@@ -518,6 +527,19 @@ impl<'a> Machine<'a> {
                 r.fields[self.builder_fields(&o).unwrap_or(0)].clone()
             }
             (Some(Res::Property(p)), _) => self.property(fr.fid, span, *p, &o)?,
+            (Some(Res::NameEntry), Val::Str(name)) => {
+                let kind = match &fr.file.parsed.ast[id].kind {
+                    ExprKind::Member { object, .. } => fr.info(*object).map(|i| self.kind(i.ty)),
+                    _ => None,
+                };
+                match kind {
+                    Some(TyKind::NameKind(k)) => match self.name_entry(*k, name) {
+                        Some(v) => v,
+                        None => return Err(self.internal(fr.fid, span)),
+                    },
+                    _ => return Err(self.internal(fr.fid, span)),
+                }
+            }
             _ => return Err(self.internal(fr.fid, span)),
         })
     }

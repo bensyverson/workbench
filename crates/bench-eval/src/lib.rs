@@ -4,6 +4,7 @@ mod build;
 mod call;
 mod chain;
 mod eval;
+mod files;
 mod interp;
 pub mod json;
 mod nametype;
@@ -212,6 +213,7 @@ impl<'a> Program<'a> {
         let ran = with_stack(bytes, || {
             p.m.reset(budget);
             p.m.set_stack_bytes(bytes);
+            p.m.build_files()?;
             for d in &checked.const_order {
                 let Decl::Const { value, .. } = p.m.decl(*d) else {
                     continue;
