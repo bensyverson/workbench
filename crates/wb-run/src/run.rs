@@ -557,7 +557,9 @@ impl<'a> Run<'a> {
         // Records past a max wait for the next step (`[decide.event-overflow]`); on a demand clock
         // that step is a millisecond later, so none waits for an input that may never come.
         let waiting = self.lang.ports.iter().enumerate().any(|(i, p)| {
-            matches!(p.kind, PortKind::EventIn { .. }) && self.queues[i].front().is_some_and(|(s, _)| *s <= t)
+            // A `max 0` port takes nothing, so a later step would not help it.
+            matches!(p.kind, PortKind::EventIn { max, .. } if max > 0)
+                && self.queues[i].front().is_some_and(|(s, _)| *s <= t)
         });
         if self.clock == Clock::Demand && waiting {
             self.carry_at = t.plus(Seconds::MILLI);

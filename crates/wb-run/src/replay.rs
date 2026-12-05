@@ -26,8 +26,17 @@ pub fn replay<'a>(ck: &'a Checked, record: &RunRecord, budget: Budget) -> Result
     for input in &record.log.inputs {
         run.input(input.clone())?;
     }
-    // A stop is compared below, as a divergence when it differs.
-    let _ = run.run_until(record.t);
+    // A stop is compared below, as a divergence when it differs. The run stops once it has stepped
+    // more often than the record says it did: a forged `T` must not make a replay run every tick
+    // up to it, and the count differs anyway.
+    while run.hashes().len() <= record.hashes.len()
+        && let Some(next) = run.next_instant()
+        && next <= record.t
+    {
+        if run.step().is_err() {
+            break;
+        }
+    }
     let diverged = divergence(&run, record);
     Ok(Replay { diverged, run })
 }

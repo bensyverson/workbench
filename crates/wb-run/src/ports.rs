@@ -90,7 +90,7 @@ pub fn language_of(ck: &Checked, program: &mut Program, name: &str) -> Option<La
         ports,
         state_ty,
         outputs,
-        params: params_of(ck),
+        params: params_of(ck, program),
     })
 }
 
@@ -224,7 +224,7 @@ fn outputs_of(ck: &Checked, state: TyId) -> Vec<(String, usize)> {
 }
 
 /// Every top-level `let` of a user file whose type is `Param<f64>` or `Param<int>`, in file order.
-fn params_of(ck: &Checked) -> Vec<ParamInfo> {
+fn params_of(ck: &Checked, program: &Program) -> Vec<ParamInfo> {
     let mut out = Vec::new();
     for (fi, f) in ck.files.iter().enumerate() {
         if FileId(fi as u32) == ck.core_file {
@@ -249,15 +249,16 @@ fn params_of(ck: &Checked) -> Vec<ParamInfo> {
                     index: di as u32,
                 },
                 int,
-                range: bounds_of(ck, FileId(fi as u32), *value),
+                range: bounds_of(ck, program, FileId(fi as u32), *value),
             });
         }
     }
     out
 }
 
-/// The literal bounds of `param(<v>, in: <lo>...<hi>)`.
-fn bounds_of(ck: &Checked, file: FileId, call: ExprId) -> Option<(f64, f64)> {
+/// The bounds of `param(<v>, in: <lo>...<hi>)`: number literals, or top-level constants of the
+/// file (read from the built program, as a list limit is).
+fn bounds_of(ck: &Checked, program: &Program, file: FileId, call: ExprId) -> Option<(f64, f64)> {
     let ast = &ck.file(file).parsed.ast;
     let ExprKind::Call { args, .. } = &ast[call].kind else {
         return None;
@@ -280,6 +281,23 @@ fn bounds_of(ck: &Checked, file: FileId, call: ExprId) -> Option<(f64, f64)> {
                 ExprKind::Int { value, .. } | ExprKind::Float { value, .. } => Some(*value),
                 _ => None,
             },
+            ExprKind::Ident(n) => {
+                let index = ck
+                    .file(file)
+                    .parsed
+                    .file
+                    .decls
+                    .iter()
+                    .position(|d| matches!(d, Decl::Const { head, .. } if &head.name == n))?;
+                match program.constant_value(DeclRef {
+                    file,
+                    index: index as u32,
+                })? {
+                    Val::Int(i) => Some(*i as f64),
+                    Val::F64(x) => Some(*x),
+                    _ => None,
+                }
+            }
             _ => None,
         }
     };
