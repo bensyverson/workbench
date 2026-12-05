@@ -107,6 +107,12 @@ pub fn verify(prog: &Program) -> Vec<Finding> {
             labels: Vec::new(),
             bound: Vec::new(),
         };
+        if f.params as usize > f.locals.len() {
+            v.find(
+                Rule::BadId,
+                format!("{} parameters but {} locals", f.params, f.locals.len()),
+            );
+        }
         let end = v.block(f.body, 0, Some(0));
         if end.is_some() && !f.results.is_empty() {
             v.find(Rule::NoReturn, "the body can end without a return".into());

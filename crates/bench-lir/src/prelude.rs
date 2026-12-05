@@ -413,8 +413,55 @@ fn grow(ids: &Ids) -> crate::lir::Func {
     };
     let c1 = at_least(&mut b, twice, i32c(4));
     let newcap = at_least(&mut b, c1, need.into());
-    let bytes = bin(&mut b, BinKind::Mul, newcap, stride);
-    let size = bin(&mut b, BinKind::Add, items_at, bytes);
+    // The byte size in 64 bits: a capacity whose size passes 32 bits asks for the most the
+    // allocator can name (which the region refuses), never a wrapped, smaller block that the copy
+    // below would run past.
+    let wide = |b: &mut FuncBuilder, x: LocalId| {
+        b.let_(
+            ScalarTy::I64,
+            Op::Convert {
+                from: I32,
+                to: ScalarTy::I64,
+                signed: false,
+                a: x.into(),
+            },
+        )
+    };
+    let (cap64, stride64, at64) = (wide(&mut b, newcap), wide(&mut b, stride), wide(&mut b, items_at));
+    let bytes64 = b.let_(
+        ScalarTy::I64,
+        Op::Bin(BinKind::Mul, ScalarTy::I64, cap64.into(), stride64.into()),
+    );
+    let size64 = b.let_(
+        ScalarTy::I64,
+        Op::Bin(BinKind::Add, ScalarTy::I64, bytes64.into(), at64.into()),
+    );
+    let past = b.let_(
+        I32,
+        Op::Bin(
+            BinKind::GtU,
+            ScalarTy::I64,
+            size64.into(),
+            Operand::Const(crate::lir::Const::I64(i64::from(u32::MAX))),
+        ),
+    );
+    let narrow = b.let_(
+        I32,
+        Op::Convert {
+            from: ScalarTy::I64,
+            to: I32,
+            signed: false,
+            a: size64.into(),
+        },
+    );
+    let size = b.let_(
+        I32,
+        Op::Select {
+            cond: past.into(),
+            a: i32c(-1),
+            b: narrow.into(),
+        },
+    );
     let q = call(&mut b, ids.alloc, vec![size.into()], 1)[0];
     let len = ld(&mut b, Mem::I32, p, 4);
     let used = bin(&mut b, BinKind::Mul, len, stride);
