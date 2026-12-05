@@ -247,3 +247,46 @@ fn docs_ride_on_parameters_and_fields() {
     assert_eq!(f.params[1].doc, None);
     roundtrips("record State {\n/// The level.\nout level: f64 = 0.0 }");
 }
+
+// `[port.case-max]`: a union event input's type may name cases and their own limits.
+#[test]
+fn per_case_limits_in_a_list_type() {
+    let p = ok("language B { fn step(st: inout S, p: B, ev: [Ev max 8, pick max 4, simplify max N]) {} }");
+    let Decl::Language { hooks, .. } = &p.file.decls[0] else {
+        panic!()
+    };
+    let TypeKind::List { max, cases, .. } = &p.ast[hooks[0].params[2].param_type].kind else {
+        panic!()
+    };
+    assert!(max.is_some());
+    let names: Vec<&str> = cases.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["pick", "simplify"]);
+    assert!(matches!(p.ast[cases[0].max].kind, ExprKind::Int { .. }));
+    assert!(matches!(p.ast[cases[1].max].kind, ExprKind::Ident(_)));
+    // A list with none has none.
+    let q = ok("record R { a: [Ev max 8] }");
+    let Decl::Record { fields, .. } = &q.file.decls[0] else {
+        panic!()
+    };
+    let TypeKind::List { cases, .. } = &q.ast[fields[0].field_type].kind else {
+        panic!()
+    };
+    assert!(cases.is_empty());
+}
+
+#[test]
+fn per_case_limits_are_refused_when_malformed() {
+    assert!(!codes("record R { a: [Ev max 8, pick] }").is_empty());
+    assert!(!codes("record R { a: [Ev max 8, pick 4] }").is_empty());
+    assert!(!codes("record R { a: [Ev max 8, pick max] }").is_empty());
+    assert!(!codes("record R { a: [Ev max 8, pick last 4] }").is_empty());
+    assert!(!codes("record R { a: [K: V max 8, pick max 4] }").is_empty());
+    assert!(codes("record R { a: [Ev max 8, pick max 4] }").is_empty());
+}
+
+#[test]
+fn per_case_limits_format_and_roundtrip() {
+    roundtrips("record R { a: [Ev max 8, pick max 4, simplify max N] }");
+    let out = format("bench 1\nrecord R { a: [Ev max 8,pick max 4] }\n").unwrap();
+    assert!(out.contains("[Ev max 8, pick max 4]"), "{out}");
+}

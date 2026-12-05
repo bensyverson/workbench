@@ -87,7 +87,7 @@ E001 to E021, the same codes and messages as the retired `kit/bench/codes.js` (t
 
 ## Deviations from the JS parser
 
-- **Stage 2 syntax parses** (MODULES.md `[settle.mod-words]`): the JS parser refused `name`, `builder`, `language`, `file`, `export`, ranges and `...` with E006; now E006 is only `...` outside a range bound. The golden tests (`tests/golden.rs`) skip a source written in stage 2 (`common::stage2`), which has no golden, and two mutant hashes were changed by hand because a union case's field may now have no name. Stage 2 is tested in `tests/modules.rs`, formatter round trips included.
+- **Stage 2 syntax parses** (MODULES.md `[settle.mod-words]`): the JS parser refused `name`, `builder`, `language`, `file`, `export`, ranges and `...` with E006; now E006 is only `...` outside a range bound. The golden tests (`tests/golden.rs`) skip a source written in stage 2 (`common::stage2`), which has no golden, and two mutant hashes were changed by hand because a union case's field may now have no name. Stage 2 is tested in `tests/modules.rs`, formatter round trips included. A list type may carry `, <case> max <m>` entries after its limits (`TypeKind::List::cases`, `[port.case-max]`; any list parses, the checker says where one may stand); the JS parser never had stage 2, so there is nothing to keep in parity.
 
 The goldens leave these out, and tests state the Rust behavior:
 

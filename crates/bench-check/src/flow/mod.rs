@@ -44,7 +44,7 @@ pub(crate) fn run(c: &mut Checked) {
             .filter(|d| d.file == id)
             .map(|d| d.diagnostic.range)
             .collect();
-        flow_file(file, id, &refused, &mut out);
+        flow_file(file, id, &refused, &c.languages, &mut out);
     }
     c.diagnostics.extend(out);
     // Findings that start together (`try` edits of nested calls) go outer first, so the edits
@@ -58,7 +58,13 @@ pub(crate) fn run(c: &mut Checked) {
     });
 }
 
-fn flow_file(file: &CheckedFile, id: FileId, refused: &[Span], out: &mut Vec<FileDiagnostic>) {
+fn flow_file(
+    file: &CheckedFile,
+    id: FileId,
+    refused: &[Span],
+    languages: &[LanguageInfo],
+    out: &mut Vec<FileDiagnostic>,
+) {
     let mut uses = vec![false; file.parsed.ast.exprs.len()];
     for u in &file.narrow_uses {
         if let Some(slot) = uses.get_mut(u.index()) {
@@ -81,6 +87,22 @@ fn flow_file(file: &CheckedFile, id: FileId, refused: &[Span], out: &mut Vec<Fil
                 if clean(ast[*value].span) {
                     cx.begin(locals);
                     cx.expr(*value);
+                }
+            }
+            (Decl::Language { hooks, .. }, _) => {
+                // The hooks share the block's locals; each is walked as the function it is.
+                let Some(lang) = languages
+                    .iter()
+                    .find(|l| l.decl.file == id && l.decl.index as usize == i)
+                else {
+                    continue;
+                };
+                for h in &lang.hooks {
+                    let Some(f) = hooks.get(h.index as usize) else { continue };
+                    if clean(f.head.span.join(ast[f.body].span)) {
+                        cx.begin(locals);
+                        cx.function(f, &h.sig);
+                    }
                 }
             }
             (Decl::Record { fields, .. }, Some(DeclInfo::Record { .. })) => cx.defaults(fields, locals, &clean),

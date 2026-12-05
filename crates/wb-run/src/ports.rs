@@ -12,8 +12,13 @@ use bench_syntax::ast::{Decl, ExprId, ExprKind, TypeKind, UnaryOp};
 pub enum PortKind {
     /// `[<Rec> max <n>]` or `[<Union> max <n>]` (`[port.events]`, `[port.union]`): at most `max`
     /// records a step, the rest waiting (`[decide.event-overflow]`). `cases` names a union's cases,
-    /// each an input of its own that shares the one queue (`[port.union]`).
-    EventIn { max: usize, cases: Option<Vec<String>> },
+    /// each an input of its own that shares the one queue (`[port.union]`). `case_max` is each
+    /// case's own limit by case index (`[port.case-max]`), empty when the type names none.
+    EventIn {
+        max: usize,
+        cases: Option<Vec<String>>,
+        case_max: Vec<Option<usize>>,
+    },
     /// `[<Rec> last <n>]` (`[port.last]`): the latest `n` records ready, the rest dropped.
     EventLast { last: usize },
     /// `inout [<Rec> max <n>]` (`[port.event-out]`): empty at each step; what it pushes is sent.
@@ -145,14 +150,30 @@ fn step_ports(ck: &Checked, program: &mut Program, info: &LanguageInfo, h: &Hook
             } else if last.is_some() {
                 PortKind::EventLast { last: limit(last) }
             } else {
-                let cases = match ck.types.kind(*elem) {
+                let cases: Option<Vec<String>> = match ck.types.kind(*elem) {
                     TyKind::Union(u) => match ck.decl(*u) {
                         Some(DeclInfo::Union { cases }) => Some(cases.iter().map(|c| c.name.clone()).collect()),
                         _ => None,
                     },
                     _ => None,
                 };
-                PortKind::EventIn { max: limit(max), cases }
+                let case_max = match (&cases, &ast[p.param_type].kind) {
+                    (Some(names), TypeKind::List { cases: limits, .. }) if !limits.is_empty() => names
+                        .iter()
+                        .map(|n| {
+                            limits
+                                .iter()
+                                .find(|c| &c.name == n)
+                                .and_then(|c| limit_of(ck, program, info.decl.file, c.max))
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                PortKind::EventIn {
+                    max: limit(max),
+                    cases,
+                    case_max,
+                }
             };
             (kind, *elem)
         } else {
@@ -167,6 +188,27 @@ fn step_ports(ck: &Checked, program: &mut Program, info: &LanguageInfo, h: &Hook
         });
     }
     out
+}
+
+/// How many of the ready records of an event input one step takes (`[decide.event-overflow]`,
+/// `[port.case-max]`): in order, until the next would pass the total `max` or its own case's limit;
+/// that record and every one after it wait. `ready` gives each record's case index.
+pub fn deliverable(ready: impl Iterator<Item = usize>, max: usize, case_max: &[Option<usize>]) -> usize {
+    let mut taken = vec![0usize; case_max.len()];
+    let mut n = 0;
+    for case in ready {
+        if n >= max {
+            break;
+        }
+        if let Some(Some(m)) = case_max.get(case) {
+            if taken[case] >= *m {
+                break;
+            }
+            taken[case] += 1;
+        }
+        n += 1;
+    }
+    n
 }
 
 /// A list limit: an integer literal, or a top-level constant of the language's file.

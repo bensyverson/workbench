@@ -300,9 +300,7 @@ impl Reader<'_, '_> {
                 self.read(*inner, j)
             };
         }
-        if self.file
-            && let TyKind::Range { base, lo, hi } = kind
-        {
+        if let TyKind::Range { base, lo, hi } = kind {
             let v = self.read(*base, j)?;
             let x = match &v {
                 Val::Int(i) => *i as f64,

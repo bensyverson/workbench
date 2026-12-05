@@ -94,6 +94,7 @@ pub(crate) fn check_ports(
                 continue;
             }
             if p.inout {
+                refuse_case_limits(sema, file, node, "an event output");
                 if max.is_none() || last.is_some() {
                     bad(
                         sema,
@@ -129,6 +130,7 @@ pub(crate) fn check_ports(
                     );
                     continue;
                 }
+                case_limits(src, sema, file, p, node, &item);
                 Port::EventIn
             }
         } else {
@@ -137,6 +139,7 @@ pub(crate) fn check_ports(
         match port {
             Port::Time => {
                 times += 1;
+                refuse_case_limits(sema, file, node, "`Time`");
                 no_doc(sema, p);
                 if p.inout {
                     bad(
@@ -149,6 +152,7 @@ pub(crate) fn check_ports(
             }
             Port::Rng => {
                 rngs += 1;
+                refuse_case_limits(sema, file, node, "`Rng`");
                 no_doc(sema, p);
                 if !p.inout {
                     bad(
@@ -160,6 +164,7 @@ pub(crate) fn check_ports(
                 }
             }
             Port::Value => {
+                refuse_case_limits(sema, file, node, "a value input");
                 if p.inout {
                     bad(
                         sema,
@@ -237,5 +242,119 @@ pub(crate) fn check_ports(
 fn union_cases(_src: &Sources, sema: &mut Sema, u: DeclRef, names: &mut Vec<String>) {
     if let Some(DeclInfo::Union { cases }) = sema.info(u) {
         names.extend(cases.iter().map(|c| c.name.clone()));
+    }
+}
+
+/// `[port.case-max]`: `[<Union> max <n>, <case> max <m>, ...]` on an event input. Each name is a
+/// case of the union, named once, with `1 <= m <= n`; a plain record list has none.
+fn case_limits(src: &Sources, sema: &mut Sema, file: FileId, p: &Param, node: &Type, item: &TyKind) {
+    let TypeKind::List { max, cases, .. } = &node.kind else {
+        return;
+    };
+    if cases.is_empty() {
+        return;
+    }
+    let ast = &src.files[file.0 as usize].parsed.ast;
+    let bad = |sema: &mut Sema, span: Span, msg: String, tip: &str| sema.err(file, codes::PORT, span, msg, tip);
+    let TyKind::Union(u) = item else {
+        bad(
+            sema,
+            node.span,
+            format!(
+                "`{}` is a list of records: only a union list has cases to limit.",
+                p.name
+            ),
+            "Write `[<Rec> max <n>]`, or make the item a union.",
+        );
+        return;
+    };
+    let union_name = decl_of(src, *u).head().name.clone();
+    let case_names: Vec<String> = match sema.info(*u) {
+        Some(DeclInfo::Union { cases }) => cases.iter().map(|c| c.name.clone()).collect(),
+        _ => Vec::new(),
+    };
+    let total = max.and_then(|m| crate::typeres::const_int(src, file, m, 0));
+    let mut seen: Vec<&str> = Vec::new();
+    for c in cases {
+        if !case_names.contains(&c.name) {
+            bad(
+                sema,
+                c.span,
+                format!("`{}` is not a case of `{union_name}`.", c.name),
+                &format!("Its cases are {}.", case_names.join(", ")),
+            );
+            continue;
+        }
+        if seen.contains(&c.name.as_str()) {
+            bad(
+                sema,
+                c.span,
+                format!("`{}` is limited twice.", c.name),
+                "Give each case one `<case> max <m>`.",
+            );
+            continue;
+        }
+        seen.push(&c.name);
+        let Some(m) = crate::typeres::const_int(src, file, c.max, 0) else {
+            sema.err(
+                file,
+                codes::CAPACITY,
+                ast[c.max].span,
+                "A case's `max` is a literal or a constant whole number.".to_string(),
+                "Write a number, or a constant: `let CAP: int = 8`.",
+            );
+            continue;
+        };
+        if m < 1 {
+            bad(
+                sema,
+                c.span,
+                format!(
+                    "`{} max {m}` would never deliver the case: a limit is at least 1.",
+                    c.name
+                ),
+                "Write `max 1` or more.",
+            );
+        } else if let Some(n) = total
+            && m > n
+        {
+            bad(
+                sema,
+                c.span,
+                format!("`{} max {m}` is more than the total, `max {n}`.", c.name),
+                "A case's limit is at most the total.",
+            );
+        }
+    }
+}
+
+/// A case limit is written only in an event input's type.
+fn refuse_case_limits(sema: &mut Sema, file: FileId, node: &Type, what: &str) {
+    if matches!(&node.kind, TypeKind::List { cases, .. } if !cases.is_empty()) {
+        sema.err(
+            file,
+            codes::PORT,
+            node.span,
+            format!("`<case> max <m>` is for an event input's type, not {what}."),
+            "Write it in a `step` parameter's type: `<port>: [<Union> max <n>, <case> max <m>]`.",
+        );
+    }
+}
+
+/// `[port.case-max]`: a case limit anywhere but a `step` parameter's type is refused.
+pub(crate) fn check_case_limit_places(src: &Sources, sema: &mut Sema, file: FileId) {
+    let parsed = &src.files[file.0 as usize].parsed;
+    let mut at_ports: Vec<usize> = Vec::new();
+    for d in &parsed.file.decls {
+        if let Decl::Language { hooks, .. } = d {
+            for f in hooks.iter().filter(|f| f.head.name == "step") {
+                at_ports.extend(f.params.iter().skip(2).map(|p| p.param_type.index()));
+            }
+        }
+    }
+    for (i, t) in parsed.ast.types.iter().enumerate() {
+        if !at_ports.contains(&i) {
+            refuse_case_limits(sema, file, t, "a type outside a `step` parameter, so an event input");
+        }
     }
 }

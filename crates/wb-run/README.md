@@ -25,7 +25,7 @@ assert!(replay(&checked, &record, Default::default())?.diverged.is_none());
 | `run.text()`, `run.outputs()`, `run.output_json(name)`, `run.state()`, `run.state_json()` | the `text` hook on the state now; the value outputs (the state's `out` fields, derived ones included, `[port.out-path]`); the state |
 | `run.emitted()` | every record an event output (`inout [<Rec> max <n>]`) pushed, with the instant that pushed it |
 | `run.params()`, `run.param_value(name)` | the top-level params (`ParamInfo { name, decl, int, range }`, range from literal `in:` bounds) and their values now |
-| `run.ports()`, `run.clock()`, `run.dropped(port)`, `run.t()` | the `step` ports (`PortKind`: `EventIn { max, cases }`, `EventLast`, `EventOut`, `Value { default }`, `Time`, `Rng`), the clock, what a `last <n>` input dropped, where the run stands |
+| `run.ports()`, `run.clock()`, `run.dropped(port)`, `run.t()` | the `step` ports (`PortKind`: `EventIn { max, cases, case_max }`, `EventLast`, `EventOut`, `Value { default }`, `Time`, `Rng`), the clock, what a `last <n>` input dropped, where the run stands |
 | `run.log()`, `run.hashes()`, `run.init_hash()`, `run.record()` | the input log (`RunLog { program, seed, inputs }`); one `StepHash { t, hash, inputs }` per instant that stepped, `inputs` the log indexes applied at it; `RunRecord` (log, init hash, hashes, T, where it stopped), with `to_json`/`to_text`/`from_json` (`"format": "wb-run-record"`) |
 | `replay(&Checked, &RunRecord, Budget)` | runs the log again and compares the init hash, every step's instant and hash, the count of steps and where it stopped: `Replay { diverged: Option<RunError>, run }`, N005 at the first difference. An input the new run refuses is an `Err`, not a divergence |
 | `Seconds` | exact non-negative rational seconds: `new(n, d)`, `from_f64` (kit/run's rule: the fraction with denominator up to 1000 within 1e-12, else the nearest microsecond), `parse`/`text` (`"n/d"`), `plus`, `times`, `as_f64` |
@@ -44,6 +44,7 @@ assert!(replay(&checked, &record, Default::default())?.diverged.is_none());
 Each is reported to the integrator; a ruling can overturn one.
 
 - **A demand Program has no instant at 0.** *(Ben ruled, 2026-12-05.)* `[lang.clock]` says `.demand` steps "only when an input arrives or a param changes"; `init` gives the first state. Passed over: kit/run's one instant at 0 for every demand part (leaf `EVZck1`), which served a composed page's first frame; a workbench can add it when composition lands.
+- **A step takes ready records in order until the next would pass the total or its own case's limit** (`[port.case-max]`, `ports::deliverable`): that record and every one after it wait, so one case's burst holds back later records of other cases and none is lost.
 - **Records past a max make an instant a millisecond later on a demand clock** *(Ben ruled, 2026-12-05.)* (`[decide.event-overflow]`: "the rest wait for the next step"). Passed over: waiting for the next input (kit/run's "Not built" line; a burst of edits would show the eighth until the next key), and stepping again at the same instant (two steps with `dt` 0 at one T).
 - **On `.demand`, `t.now` is the instant's stamp** (`[decide.time]`'s "the host's time when the step runs"): the host stamps an input with its time, the log keeps the stamp, and a replay reads the same time. `dt` is the time since the last step, 0 at the first, on every clock.
 - **A tick under a microsecond is refused (N006)** with zero, negative and non-finite periods: as `Seconds` it would read as zero.
@@ -97,7 +98,7 @@ N keeps kit/run's numbers where the meaning carries over; N021 on are new (kit/r
 | File | Holds |
 |---|---|
 | `tests/run.rs` | a ticking Program with every kind of port: clock, init, instants, `Time`, union send order, what waits past a max, `last`, value inputs and defaults, event outputs, `text`, params, the refusals, chunking, a trap, `.frame`, no `init`, a value input with no default |
-| `tests/modules_run.rs` | `[decide.default-clock]`, `[decide.rng]`, `[decide.time]`, `[decide.event-overflow]`, each `ok!` and `bad!`; bench-check's `tests/coverage_modules.rs` reads the marks |
+| `tests/modules_run.rs` | `[decide.default-clock]`, `[decide.rng]`, `[decide.time]`, `[decide.event-overflow]`, `[port.case-max]`, each `ok!` and `bad!`; bench-check's `tests/coverage_modules.rs` reads the marks |
 | `tests/replay.rs` | replay of a seeded run, the record's JSON, the log's inputs per instant, divergences (a hash, an input, an instant, the stop), and the seeded scenario against `tests/golden/seeded.txt` |
 | `tests/dogfood_legs.rs` | the stage 2 dogfood's four legs (`scripts/bench-pkg-dogfood/legs/`), run for the first time with scripted inputs; assertions from the task texts |
 | `tests/seconds.rs` | `Seconds` |

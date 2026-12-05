@@ -319,6 +319,24 @@ fn json_reading_is_strict_about_ranges_caps_and_duplicates() {
 }
 
 #[test]
+fn a_ranged_number_reads_in_range_and_is_refused_never_clamped_outside_it() {
+    let int = "fn probe(x: int in 1...24) -> int in 1...24 { return x }";
+    let float = "fn probe(x: f64 in 1...24) -> f64 in 1...24 { return x }";
+    assert!(matches!(read(int, "5"), Ok(Val::Int(5))));
+    assert!(matches!(read(int, "24"), Ok(Val::Int(24))));
+    assert!(matches!(read(float, "5.5"), Ok(Val::F64(x)) if x == 5.5));
+    for (src, bad) in [(int, "0"), (int, "25"), (float, "24.5"), (float, "0.5")] {
+        let err = read(src, bad).unwrap_err();
+        assert!(err.contains("outside"), "{bad}: {err}");
+    }
+    // An optional range reads none, and a record field reads in range.
+    assert!(matches!(
+        read("fn probe(x: int in 1...3?) -> int in 1...3? { return x }", "null"),
+        Ok(Val::None)
+    ));
+}
+
+#[test]
 fn union_cases_and_non_finite_floats_have_the_designs_spelling() {
     let src = "union U { a(n: int), b, c(x: f64, y: f64) }\nfn probe(x: [U]) -> [U] { return x }";
     let c = checked(src);

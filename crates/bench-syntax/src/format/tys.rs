@@ -15,8 +15,18 @@ impl Fmt<'_> {
                 format!("({})?", self.ty(*t))
             }
             TypeKind::Optional(t) => format!("{}?", self.ty(*t)),
-            TypeKind::List { elem, max, min, last } => {
-                format!("[{}{}]", self.ty(*elem), self.limits(*min, *max, *last))
+            TypeKind::List {
+                elem,
+                max,
+                min,
+                last,
+                cases,
+            } => {
+                let more: String = cases
+                    .iter()
+                    .map(|c| format!(", {}{}", c.name, self.limits(None, Some(c.max), None)))
+                    .collect();
+                format!("[{}{}{more}]", self.ty(*elem), self.limits(*min, *max, *last))
             }
             TypeKind::Map {
                 key,

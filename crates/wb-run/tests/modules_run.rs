@@ -223,3 +223,121 @@ bad!(a_last_list_is_the_only_form_that_drops, "decide.event-overflow", {
     assert_eq!(run.dropped("level"), 2);
     assert_eq!(run.dropped("edits"), 0);
 });
+
+/// A ranged value input: in range is read by `step`; out of range is refused (N012), never
+/// clamped, and the run is unchanged (`[port.value]`).
+const RANGED: &str = r#"
+pub builder B { n: int = 0 }
+record S { whole: int = 0, part: f64 = 0.0 }
+pub language B {
+  fn init(p: B) -> S { return S() }
+  fn step(st: inout S, p: B, pick: int in 1...24 = 1, level: f64 in 0...1 = 0.5) {
+    st.whole = pick
+    st.part = level
+  }
+}
+pub let b = B()
+"#;
+
+ok!(a_ranged_value_input_in_range_is_read_by_step, "port.value", {
+    let mut run = Run::start(checked(RANGED), "b", RunOptions::default()).unwrap();
+    run.input(Input::value(s(1, 1), "pick", json("24"))).unwrap();
+    run.input(Input::value(s(1, 1), "level", json("0.25"))).unwrap();
+    run.run_until(s(2, 1)).unwrap();
+    assert_eq!(state(&run), r#"{"part":0.25,"whole":24}"#);
+});
+
+bad!(
+    a_ranged_value_input_out_of_range_is_refused_not_clamped,
+    "port.value",
+    {
+        let mut run = Run::start(checked(RANGED), "b", RunOptions::default()).unwrap();
+        for (name, v) in [("pick", "25"), ("pick", "0"), ("level", "1.5"), ("level", "-0.1")] {
+            let e = run.input(Input::value(s(1, 1), name, json(v))).unwrap_err();
+            assert_eq!(e.code, "N012", "{name} {v}: {e:?}");
+        }
+        assert!(run.log().inputs.is_empty());
+        run.run_until(s(2, 1)).unwrap();
+        assert_eq!(state(&run), r#"{"part":0,"whole":0}"#, "no step ran");
+    }
+);
+
+/// A union input with a total of 4 a step, at most 1 `add` and 2 `clear`; `note` has only the total.
+const CASE_MAX: &str = r#"
+pub builder B { n: int = 0 }
+union Edit { add(n: int), clear, note(n: int) }
+record S { log: [String] = [String](), batches: [String] = [String]() }
+pub language B {
+  fn init(p: B) -> S { return S() }
+  fn step(st: inout S, p: B, edits: [Edit max 4, add max 1, clear max 2]) {
+    st.batches.push("{edits.count}")
+    for e in edits {
+      match e {
+        .add(n) => { st.log.push("add {n}") }
+        .clear => { st.log.push("clear") }
+        .note(n) => { st.log.push("note {n}") }
+      }
+    }
+  }
+}
+pub let b = B()
+"#;
+
+fn send(run: &mut Run, name: &str, n: Option<i64>) {
+    let v = match n {
+        Some(n) => format!(r#"{{"n": {n}}}"#),
+        None => "null".to_string(),
+    };
+    run.input(Input::event(s(1, 1), name, json(&v))).unwrap();
+}
+
+ok!(
+    a_case_at_its_max_holds_back_the_records_after_it_in_order,
+    "port.case-max",
+    {
+        let mut run = Run::start(checked(CASE_MAX), "b", RunOptions::default()).unwrap();
+        send(&mut run, "add", Some(1));
+        send(&mut run, "clear", None);
+        send(&mut run, "add", Some(2));
+        send(&mut run, "note", Some(3));
+        send(&mut run, "clear", None);
+        run.run_until(s(2, 1)).unwrap();
+        // The second `add` is past `add max 1`: it waits, and the `note` and `clear` behind it wait too.
+        let ts: Vec<String> = run.hashes().iter().map(|h| h.t.text()).collect();
+        assert_eq!(ts, ["1/1", "1001/1000"]);
+        assert_eq!(
+            state(&run),
+            r#"{"batches":["2","3"],"log":["add 1","clear","add 2","note 3","clear"]}"#
+        );
+    }
+);
+
+bad!(a_case_max_loses_no_record_across_steps, "port.case-max", {
+    let mut run = Run::start(checked(CASE_MAX), "b", RunOptions::default()).unwrap();
+    for n in 1..=3 {
+        send(&mut run, "add", Some(n));
+    }
+    for _ in 0..3 {
+        send(&mut run, "clear", None);
+    }
+    send(&mut run, "note", Some(9));
+    run.run_until(s(2, 1)).unwrap();
+    // add; add; add and two clears (the third waits); clear and note.
+    assert_eq!(
+        state(&run),
+        r#"{"batches":["1","1","3","2"],"log":["add 1","add 2","add 3","clear","clear","clear","note 9"]}"#
+    );
+    assert_eq!(run.dropped("edits"), 0);
+});
+
+bad!(a_case_with_no_max_is_held_only_by_the_total, "port.case-max", {
+    let mut run = Run::start(checked(CASE_MAX), "b", RunOptions::default()).unwrap();
+    for n in 1..=5 {
+        send(&mut run, "note", Some(n));
+    }
+    run.run_until(s(2, 1)).unwrap();
+    assert_eq!(
+        state(&run),
+        r#"{"batches":["4","1"],"log":["note 1","note 2","note 3","note 4","note 5"]}"#
+    );
+});

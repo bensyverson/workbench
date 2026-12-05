@@ -340,11 +340,23 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
 ];
 
 /// The corrected copies that still do not check clean, each with the codes and the rule it waits on.
-const CHECKED_REFUSED: &[(&str, &[&str], &str)] = &[(
-    "modules7/data-haiku/data.bench",
-    &["A048"],
-    "[decide.plain-read]: the leg declares `Table` in two fields; the correction (a test at nine reads) is not done",
-)];
+const CHECKED_REFUSED: &[(&str, &[&str], &str)] = &[
+    (
+        "modules1/fm-haiku/fm.bench",
+        &["A050"],
+        "[absent.returning-block]: `describe` ends in a bare `match` whose arms are values, so no path returns; the hook was never flow-checked until HuGXBr",
+    ),
+    (
+        "modules1/langplay-haiku/langplay.bench",
+        &["A048"],
+        "[decide.narrowing-forms]: `text` tests `st.analysis == none`, then `let a = st.analysis` reads it as an optional again; hooks were never flow-checked until HuGXBr",
+    ),
+    (
+        "modules7/data-haiku/data.bench",
+        &["A048"],
+        "[decide.plain-read]: the leg declares `Table` in two fields; the correction (a test at nine reads) is not done",
+    ),
+];
 
 #[test]
 fn the_parser_refuses_exactly_the_listed_module_legs() {

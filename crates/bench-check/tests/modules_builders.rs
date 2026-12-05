@@ -355,6 +355,24 @@ ok!(
     "builder B { title: String }\npub let p = B().title(\"a\")\npub let q: B = B().title(\"b\")"
 );
 bad!(program_let_bad, "program.let", codes::NEEDS_TYPE, "let p = 5");
+// A chain that starts at a qualified builder needs no type either.
+#[test]
+fn program_let_qualified_ok() {
+    let _rule = "program.let";
+    common::program_accepts(
+        "use \"lib.bench\"\npub let p = lib.B().title(\"a\")",
+        &[("lib.bench", "pub builder B { title: String }")],
+    );
+}
+#[test]
+fn program_let_qualified_unknown_still_needs_a_type() {
+    let _rule = "program.let";
+    common::program_refuses(
+        "use \"lib.bench\"\npub let p = lib.Nope().title(\"a\")",
+        &[("lib.bench", "pub builder B { title: String }")],
+        codes::NEEDS_TYPE,
+    );
+}
 
 // ---- [settle.builder-start] a chain starts with <B>() and nothing else makes one ----
 ok!(

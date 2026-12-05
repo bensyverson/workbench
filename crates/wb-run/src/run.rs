@@ -474,9 +474,12 @@ impl<'a> Run<'a> {
         let mut args = vec![self.state.clone(), self.p.clone()];
         for (i, port) in self.lang.ports.iter().enumerate() {
             let arg = match &port.kind {
-                PortKind::EventIn { max, .. } => {
-                    let ready = self.queues[i].iter().take_while(|(s, _)| *s <= t).count();
-                    let take = ready.min(*max);
+                PortKind::EventIn { max, case_max, .. } => {
+                    let ready = self.queues[i]
+                        .iter()
+                        .take_while(|(s, _)| *s <= t)
+                        .map(|(_, v)| if let Val::Case(r) = v { r.index as usize } else { 0 });
+                    let take = crate::ports::deliverable(ready, *max, case_max);
                     Val::list(self.queues[i].drain(..take).map(|(_, v)| v).collect())
                 }
                 PortKind::EventLast { last } => {

@@ -4,6 +4,7 @@ use crate::ast::*;
 use crate::codes::UNEXPECTED;
 use crate::core::*;
 use crate::lexer::{Kind, Val};
+use wb_base::Span;
 
 enum Bracket {
     Map {
@@ -18,6 +19,7 @@ enum Bracket {
         max: Option<ExprId>,
         min: Option<ExprId>,
         last: Option<ExprId>,
+        cases: Vec<CaseLimit>,
     },
 }
 
@@ -60,23 +62,7 @@ impl Parser<'_> {
         let (mut max, mut min, mut last) = (None, None, None);
         while p.tok().kind == Kind::Ident && matches!(p.tok().text, "max" | "min" | "last") {
             let word = p.next().text;
-            let m = p.tok().clone();
-            let bound = if m.kind == Kind::Int {
-                p.next();
-                let value = if let Val::Num(n) = m.value { n } else { 0.0 };
-                p.expr(
-                    m.start,
-                    ExprKind::Int {
-                        value,
-                        raw: m.text.to_string(),
-                    },
-                )
-            } else if m.kind == Kind::Ident {
-                p.next();
-                p.expr(m.start, ExprKind::Ident(m.text.to_string()))
-            } else {
-                return p.unexpected(&format!("a number or a constant after `{word}`"), None);
-            };
+            let bound = p.limit_bound(word)?;
             match word {
                 "max" => max = Some(bound),
                 "min" => min = Some(bound),
@@ -84,6 +70,46 @@ impl Parser<'_> {
             }
         }
         Ok((max, min, last))
+    }
+
+    /// The number or constant after a limit word.
+    fn limit_bound(&mut self, word: &str) -> R<ExprId> {
+        let m = self.tok().clone();
+        if m.kind == Kind::Int {
+            self.next();
+            let value = if let Val::Num(n) = m.value { n } else { 0.0 };
+            Ok(self.expr(
+                m.start,
+                ExprKind::Int {
+                    value,
+                    raw: m.text.to_string(),
+                },
+            ))
+        } else if m.kind == Kind::Ident {
+            self.next();
+            Ok(self.expr(m.start, ExprKind::Ident(m.text.to_string())))
+        } else {
+            self.unexpected(&format!("a number or a constant after `{word}`"), None)
+        }
+    }
+
+    /// `<case> max <m>` after a comma in a list type (`[port.case-max]`).
+    fn case_limit(&mut self) -> R<CaseLimit> {
+        let t = self.tok().clone();
+        if t.kind != Kind::Ident || matches!(t.text, "max" | "min" | "last") {
+            return self.unexpected("a case name, then `max <n>`", None);
+        }
+        self.next();
+        if !(self.tok().kind == Kind::Ident && self.tok().text == "max") {
+            return self.unexpected("`max <n>` after the case name", None);
+        }
+        self.next();
+        let max = self.limit_bound("max")?;
+        Ok(CaseLimit {
+            name: t.text.to_string(),
+            span: Span::new(t.start, self.last_end),
+            max,
+        })
     }
 
     /// `f64` or `int`, the types a range may follow (`[range.type]`).
@@ -185,11 +211,17 @@ impl Parser<'_> {
                 });
             }
             let (max, min, last) = p.limits()?;
+            let mut cases = Vec::new();
+            while p.is_p(",") {
+                p.next();
+                cases.push(p.case_limit()?);
+            }
             Ok(Bracket::List {
                 elem: first,
                 max,
                 min,
                 last,
+                cases,
             })
         })?;
         self.expect_p("]")?;
@@ -210,7 +242,22 @@ impl Parser<'_> {
                     last,
                 },
             ),
-            Bracket::List { elem, max, min, last } => self.ty(start, TypeKind::List { elem, max, min, last }),
+            Bracket::List {
+                elem,
+                max,
+                min,
+                last,
+                cases,
+            } => self.ty(
+                start,
+                TypeKind::List {
+                    elem,
+                    max,
+                    min,
+                    last,
+                    cases,
+                },
+            ),
         })
     }
 

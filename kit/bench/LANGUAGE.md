@@ -81,7 +81,7 @@ Bench is a language for computation that must give the same answer in a browser,
 
 ## Calls on a value
 
-- **[call.ufcs]** **`<a>.<f>(<b>, <c>)` means `<f>(<a>, <b>, <c>)`.** It finds the functions named `<f>` in scope, by `use` or in this file, whose first parameter takes `<a>`'s type. So `sqrt(<x>)` and `<x>.sqrt()` are the same call. A function that returns a new value chains, and that is how Bench builds a value step by step:
+- **[call.ufcs]** **`<a>.<f>(<b>, <c>)` means `<f>(<a>, <b>, <c>)`.** It finds the functions named `<f>` in scope, by `use` or in this file, whose first parameter takes `<a>`'s type. So `sqrt(<x>)` and `<x>.sqrt()` are the same call. "By `use`" means a name that is in scope bare (`use "<file>.bench" { <f> }`): a function reached only through the qualifier of a `use` with no braces is `<qualifier>.<f>(<x>)` and is not found by `<x>.<f>()` (`[lines.imports]`). A function that returns a new value chains, and that is how Bench builds a value step by step:
 
   ```
   fn <start>(<args>) -> <T> { … }

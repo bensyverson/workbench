@@ -44,6 +44,15 @@ pub struct Type {
     pub kind: TypeKind,
 }
 
+/// One `<case> max <m>` of a union event input's type.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CaseLimit {
+    pub name: String,
+    pub span: Span,
+    /// An `Int` or an `Ident`, as every limit.
+    pub max: ExprId,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum TypeKind {
     /// `name` or `qualifier.name`; a qualifier of several parts is dotted (`a.b`).
@@ -59,6 +68,9 @@ pub enum TypeKind {
         max: Option<ExprId>,
         min: Option<ExprId>,
         last: Option<ExprId>,
+        /// `[<Union> max <n>, <case> max <m>, ...]`: a case's own limit, in the order written
+        /// (`[port.case-max]`). The parser takes any list; where one may stand is the checker's.
+        cases: Vec<CaseLimit>,
     },
     /// `f64 in lo...hi` or `int in lo...hi` (`[range.type]`); the bounds are expressions the
     /// checker holds to `[settle.range-bounds]`.

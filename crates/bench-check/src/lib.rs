@@ -106,6 +106,12 @@ pub fn check(entry_path: &str, entry_text: &str, provider: &dyn SourceProvider) 
             decls::check_decl(&src, &mut sema, d);
         }
     }
+    for fi in 0..src.files.len() {
+        let f = FileId(fi as u32);
+        if f != core_file && !src.is_broken(f) {
+            modports::check_case_limit_places(&src, &mut sema, f);
+        }
+    }
     modcheck::check_build_only(&src, &mut sema);
     modpartial::check_partial_builder(&src, &mut sema);
     recur::check_polymorphic_recursion(&mut sema);

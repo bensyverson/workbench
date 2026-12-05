@@ -753,6 +753,22 @@ fn chain_builder(src: &Sources, file: FileId, e: ExprId) -> Option<DeclRef> {
             return None;
         };
         match &ast[*callee].kind {
+            // `<package>.<Builder>()`: the qualifier of a `use` (`[pkg.clash]`).
+            ExprKind::Member {
+                object,
+                name,
+                optional: false,
+            } if matches!(&ast[*object].kind, ExprKind::Ident(_)) => {
+                let ExprKind::Ident(q) = &ast[*object].kind else {
+                    return None;
+                };
+                let scope = &src.scopes[file.0 as usize];
+                let [f] = scope.qualifiers.get(q)?.as_slice() else {
+                    return None;
+                };
+                let d = crate::scope::exported(&src.files, &src.scopes, file, *f, name)?;
+                return matches!(decl_of(src, d), Decl::Builder { .. }).then_some(d);
+            }
             ExprKind::Member {
                 object,
                 optional: false,
