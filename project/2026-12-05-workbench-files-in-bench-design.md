@@ -185,6 +185,8 @@ Top-level verbs, beside `wb bench …` (which stays for one file or one Program)
 
 **Call 2. May a wire compute?** The JS kit forbids computing between parts (a merge, a formula) partly because the code would be JavaScript; a Bench lambda on a wire, `.wire(from:, to:, map: (<r>) => <expr>)`, would lower like any Program lambda. Recommended: **not now**. Keep wires as data (rename, constants, frames), so `wb show` can print every wire and a package's ports stay its contract; a rule of the composer's own goes in a small package (the glue finding: three of five tasks needed a package change anyway). **What would make yes right:** composers writing one-line glue packages repeatedly, or Call 1 going to C.
 
+> **Ruled (Ben, 2026-12-05): no**, a wire does not compute, for now.
+
 ## 6. Decided here, and passed over
 
 | Decided | Passed over | When the other would be right |
