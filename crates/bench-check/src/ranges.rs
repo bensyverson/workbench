@@ -69,8 +69,11 @@ pub(crate) fn resolve_ranged(
         );
         return ERROR;
     };
+    let (imin, imax) = (IntTy::Int.min(), IntTy::Int.max());
     let problem = if !l.is_finite() || !h.is_finite() {
         Some("A range's bounds are finite.")
+    } else if whole && (l < imin || h > imax || l.fract() != 0.0 || h.fract() != 0.0) {
+        Some("An `int` range takes whole-number bounds that fit an `int`.")
     } else if whole && (l.fract() != 0.0 || h.fract() != 0.0) {
         Some("An `int` range takes whole-number bounds.")
     } else if l > h {

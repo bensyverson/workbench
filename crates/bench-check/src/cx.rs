@@ -56,6 +56,10 @@ pub(crate) struct Cx<'a> {
     pub chain_depth: u32,
     /// The names the Program being checked declares and uses, by kind.
     pub declared: Vec<crate::chain::NameSite>,
+    /// Bare names written for a union of names: the union, the spelling, where, and the expression.
+    pub union_names: Vec<(TyId, String, wb_base::Span, ExprId)>,
+    /// The type each declared name carries, when its field fixed one.
+    pub declared_ty: Vec<(TyId, String, Option<TyId>)>,
     pub used: Vec<crate::chain::NameSite>,
 }
 
@@ -95,6 +99,8 @@ impl<'a> Cx<'a> {
             static_range: std::collections::HashMap::new(),
             chain_depth: 0,
             declared: Vec::new(),
+            union_names: Vec::new(),
+            declared_ty: Vec::new(),
             used: Vec::new(),
         }
     }
@@ -257,6 +263,8 @@ impl<'a> Cx<'a> {
             return true;
         }
         match (ty.kind(from), ty.kind(to)) {
+            // A typed name is a name of its kind (`[typed.is-a-name]`); not the other way.
+            (TyKind::TypedName(a, _), TyKind::NameKind(b)) => a == b,
             // A ranged place takes only its own range here; `coerce` checks what else fits it.
             (_, TyKind::Range { .. }) => false,
             // A ranged element is a copy of its base (`[settle.range-containers]`).

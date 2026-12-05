@@ -222,7 +222,8 @@ impl Cx<'_> {
             return Out::plain(BOOL);
         }
         let ty = &self.sema.types;
-        let ok = (ty.is_numeric(lt) && ty.is_numeric(rt)) || (lt == rt && (lt == STRING || lt == CHAR));
+        let ok = (ty.is_numeric(lt) && ty.is_numeric(rt))
+            || (lt == rt && (lt == STRING || lt == CHAR || matches!(ty.kind(lt), TyKind::NameValue(_))));
         if !ok {
             let (a, b) = (self.show(lt), self.show(rt));
             if matches!(self.kind(lt), TyKind::Param(_)) {

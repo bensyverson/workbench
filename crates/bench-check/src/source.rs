@@ -232,7 +232,17 @@ impl Loader<'_> {
     /// Loads every file a manifest package lists; the first stands for the package in `uses`.
     fn load_manifest(&mut self, from: FileId, u: &Use, paths: &[String]) -> Option<FileId> {
         let name = u.path.clone();
-        let first_key = format!("pkg:{name}/{}", paths.first()?);
+        let Some(first_path) = paths.first() else {
+            self.err(
+                from,
+                codes::USE_UNRESOLVED,
+                u.span,
+                format!("Package `{name}` lists no file."),
+                "A package is the `.bench` files its manifest lists: list at least one.",
+            );
+            return None;
+        };
+        let first_key = format!("pkg:{name}/{first_path}");
         if self.stack.contains(&first_key) {
             self.err(
                 from,
@@ -249,7 +259,16 @@ impl Loader<'_> {
             let id = match self.keys.get(&key) {
                 Some(&id) => id,
                 None => {
-                    let text = self.provider.package_file(&name, path).unwrap_or_default();
+                    let Some(text) = self.provider.package_file(&name, path) else {
+                        self.err(
+                            from,
+                            codes::USE_UNRESOLVED,
+                            u.span,
+                            format!("Package `{name}` lists `{path}`, which could not be read."),
+                            "Check the manifest's file list against the files the package holds.",
+                        );
+                        continue;
+                    };
                     self.add(key, path.clone(), &text, Some(name.clone()))
                 }
             };

@@ -91,25 +91,66 @@ pub fn save_dump(name: &str, src: &str) -> String {
     )
 }
 
-/// Whether a source is written in stage 2 module syntax, which the retired JS parser refused (E006):
-/// a module declaration word at the start of a line, a `...` or a `new` type. Deliberately wide: a
-/// source wrongly skipped loses a parity check, one wrongly compared fails it.
+/// Why a source counts as stage 2 module syntax (which the retired JS parser refused, E006), or `None`.
+/// Read from the lexer's tokens, so comments and strings do not count and a word is a whole word:
+/// `"range"` for an infix `...` (a prefix one is JS spread, which stage 1 parses) or a ranged type
+/// (`f64 in`, `int in`); `"declaration"` for `name`, `builder`, `language` or `file` that starts a line
+/// (after an optional `pub` or `export`) and is followed by an identifier or the end; `"new"` for
+/// `[new`; `"generic"` for `Name<T` written with no space after an uppercase name (`Set<T>` is stage 1).
+/// The generic spelling is shared with the JS idiom `Map<K, V>`, so a source flagged for it alone may
+/// still match its golden by chance.
+pub fn stage2_reason(src: &str) -> Option<&'static str> {
+    use bench_syntax::lexer::{Kind, lex};
+    let lexed = lex(src, 0, src.len());
+    let t = &lexed.tokens;
+    let is = |i: usize, kinds: &[Kind], text: &str| t.get(i).is_some_and(|x| kinds.contains(&x.kind) && x.text == text);
+    let mut generic = false;
+    for (i, tok) in t.iter().enumerate() {
+        if tok.kind == Kind::Punct
+            && tok.text == "..."
+            && i > 0
+            && (matches!(t[i - 1].kind, Kind::Int | Kind::Float | Kind::Ident) || t[i - 1].text == ")")
+        {
+            return Some("range");
+        }
+        if tok.kind == Kind::Ident
+            && is(i + 1, &[Kind::Ident, Kind::Kw], "in")
+            && (tok.text == "f64" || tok.text == "int")
+        {
+            return Some("range");
+        }
+        if is(i, &[Kind::Punct], "[") && is(i + 1, &[Kind::Ident, Kind::Kw], "new") {
+            return Some("new");
+        }
+        if tok.kind == Kind::Ident
+            && tok.text.starts_with(|c: char| c.is_ascii_uppercase())
+            && tok.text != "Set"
+            && is(i + 1, &[Kind::Punct], "<")
+            && t[i + 1].start == tok.end
+            && t.get(i + 2)
+                .is_some_and(|x| x.kind == Kind::Ident && x.start == t[i + 1].end)
+        {
+            generic = true;
+        }
+        let word =
+            matches!(tok.text, "name" | "builder" | "language" | "file") && matches!(tok.kind, Kind::Ident | Kind::Kw);
+        if word
+            && t.get(i + 1)
+                .is_none_or(|x| x.kind == Kind::Ident || x.kind == Kind::Eof)
+        {
+            let mut j = i;
+            if j > 0 && matches!(t[j - 1].text, "pub" | "export") {
+                j -= 1;
+            }
+            if j == 0 || t[j].nl {
+                return Some("declaration");
+            }
+        }
+    }
+    generic.then_some("generic")
+}
+
+/// Whether a source is written in stage 2 module syntax (`stage2_reason`).
 pub fn stage2(src: &str) -> bool {
-    let generic = src
-        .as_bytes()
-        .windows(3)
-        .any(|w| w[0].is_ascii_alphanumeric() && w[1] == b'<' && w[2].is_ascii_alphabetic());
-    generic
-        || src.contains("...")
-        || src.contains("f64 in ")
-        || src.contains("int in ")
-        || src.contains("[new ")
-        || src.lines().any(|l| {
-            let l = l.trim_start();
-            let l = l
-                .strip_prefix("pub ")
-                .or_else(|| l.strip_prefix("export "))
-                .unwrap_or(l);
-            ["name", "builder", "language", "file"].iter().any(|w| l.starts_with(w))
-        })
+    stage2_reason(src).is_some()
 }

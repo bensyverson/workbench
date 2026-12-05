@@ -95,7 +95,8 @@ fn check_refuses_peg_with_its_codes_lines_and_a_tip() {
     let o = wb(&["bench", "check", &leg("round5/bench-haiku/peg.bench")]);
     assert_eq!(code(&o), 1);
     let s = out(&o);
-    assert!(s.contains("A007") && s.contains("A037"), "{s}");
+    // A037 left this leg when `[case.one-field-binder]` accepted its `.ref(name)` arms.
+    assert!(s.contains("A007"), "{s}");
     assert!(s.contains("peg.bench:7:"), "{s}");
     assert!(s.contains("tip:") || s.contains("finding"), "{s}");
 }

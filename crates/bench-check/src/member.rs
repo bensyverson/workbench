@@ -298,14 +298,8 @@ impl Cx<'_> {
         match exported(&self.src.files, &self.src.scopes, self.file, f, name) {
             Some(d) => self.decl_value(d, name, span, None),
             None => {
-                let private = self.src.scopes[f.0 as usize].own.get(name).is_some();
-                let path = &self.src.files[f.0 as usize].path;
-                let msg = if private {
-                    format!("`{name}` is private to `{path}`.")
-                } else {
-                    format!("`{path}` has no `{name}`.")
-                };
-                self.err(span, codes::UNKNOWN_NAME, msg, "Names are exported with `pub`.");
+                let (msg, tip) = self.unexported(f, name);
+                self.err(span, codes::UNKNOWN_NAME, msg, &tip);
                 Out::plain(ERROR)
             }
         }
@@ -425,7 +419,16 @@ impl Cx<'_> {
             (TyKind::String, "units") => (ty.list(U16), Prop::Units),
             (TyKind::String, "utf8") => (BYTES, Prop::Utf8),
             (TyKind::Map(kk, _), "keys") => (ty.list(*kk), Prop::Keys),
-            (TyKind::Map(_, v), "values") => (ty.list(*v), Prop::Values),
+            (TyKind::Map(k, v), "values") => {
+                let v = match ty.kind(*k).clone() {
+                    TyKind::NameKind(d) if ty.has_entry(*v, d) => {
+                        let with = ty.intern(TyKind::NameValue(d));
+                        ty.subst_entry(*v, d, with)
+                    }
+                    _ => *v,
+                };
+                (ty.list(v), Prop::Values)
+            }
             (TyKind::Set(t), "items") => (ty.list(*t), Prop::Items),
             (TyKind::Char, "code") => (INT, Prop::Code),
             (TyKind::Char, "isSpace") => (BOOL, Prop::IsSpace),
@@ -473,7 +476,9 @@ impl Cx<'_> {
             TyKind::Vec(_) => (F64, IndexKind::Vec),
             TyKind::VecF(_) => (F32, IndexKind::Vec),
             TyKind::Map(k, v) => {
-                self.expr_as(index, k);
+                let it = self.expr(index, Some(k));
+                let v = self.entry_read(k, v, it);
+                self.coerce(index, it, k);
                 return match default {
                     Some(d) => {
                         self.expr_as(d, v);
@@ -484,6 +489,11 @@ impl Cx<'_> {
                         }
                         .shorten(self, span)
                     }
+                    None if self.plain_name_read(object) => Out {
+                        ty: v,
+                        res: Res::Index(IndexKind::MapKnown),
+                        short,
+                    },
                     None => match self.sema.types.optional(v) {
                         Some(o) => Out {
                             ty: o,

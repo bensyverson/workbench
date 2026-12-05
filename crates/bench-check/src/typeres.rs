@@ -63,15 +63,8 @@ fn resolve_type_in(src: &Sources, sema: &mut Sema, file: FileId, tparams: TParam
             resolve_type(src, sema, file, tparams, *inner);
             ERROR
         }
-        TypeKind::Generic { name, .. } => {
-            sema.err(
-                file,
-                codes::MODULE_SYNTAX_PENDING,
-                span,
-                format!("`{name}<...>` (a name kind carrying a type, or `Param`) is not checked yet."),
-                "Typed names and params are a stage 2 section that is not built.",
-            );
-            ERROR
+        TypeKind::Generic { name, qualifier, args } => {
+            resolve_generic(src, sema, file, tparams, name, qualifier.as_deref(), args, span)
         }
         TypeKind::Optional(inner) => {
             let i = resolve_type(src, sema, file, tparams, *inner);
@@ -123,12 +116,16 @@ fn resolve_type_in(src: &Sources, sema: &mut Sema, file: FileId, tparams: TParam
             sema.types.intern(TyKind::List { elem: e, max: m })
         }
         TypeKind::Map { key, value, .. } => {
-            let k = resolve_type(src, sema, file, tparams, *key);
-            let v = resolve_type(src, sema, file, tparams, *value);
+            let (k, v) = resolve_map_parts(src, sema, file, tparams, *key, *value);
             if k == ERROR || v == ERROR {
                 return ERROR;
             }
-            if matches!(sema.types.kind(k), TyKind::Func { .. }) || matches!(sema.types.kind(v), TyKind::Func { .. }) {
+            // A map of lambdas keyed by a name is a builder's (`[Name: (<P>) -> <R>]`); any other
+            // map holds no function.
+            let by_name = matches!(sema.types.kind(k), TyKind::NameKind(_));
+            if matches!(sema.types.kind(k), TyKind::Func { .. })
+                || (!by_name && matches!(sema.types.kind(v), TyKind::Func { .. }))
+            {
                 return func_stored(sema, file, span);
             }
             sema.types.map(k, v)
@@ -224,6 +221,15 @@ fn resolve_named(
     qualifier: Option<&str>,
     span: wb_base::Span,
 ) -> TyId {
+    if let Some(q) = qualifier
+        && name == "Value"
+        && !src.scopes[file.0 as usize].qualifiers.contains_key(q)
+        && let Lookup::One(d) = src.scopes[file.0 as usize].lookup(q)
+        && matches!(decl_of(src, d), Decl::Name { .. })
+    {
+        sema.types.name_nominal(d, &decl_of(src, d).head().name);
+        return sema.types.intern(TyKind::NameValue(d));
+    }
     if let Some(q) = qualifier {
         let scope = &src.scopes[file.0 as usize];
         let core_files = [sema.core_file];
@@ -406,4 +412,154 @@ pub(crate) fn const_int(src: &Sources, file: FileId, e: ExprId, depth: u32) -> O
         }
         _ => None,
     }
+}
+
+/// The declaration of a kind of name that carries a type, written `<Name>` (maybe qualified).
+pub(crate) fn typed_kind(src: &Sources, file: FileId, name: &str, qualifier: Option<&str>) -> Option<DeclRef> {
+    let scope = &src.scopes[file.0 as usize];
+    let d = match qualifier {
+        None => match scope.lookup(name) {
+            Lookup::One(d) => d,
+            _ => return None,
+        },
+        Some(q) => {
+            let files = scope.qualifiers.get(q)?;
+            let [f] = files.as_slice() else { return None };
+            crate::scope::exported(&src.files, &src.scopes, file, *f, name)?
+        }
+    };
+    matches!(decl_of(src, d), Decl::Name { kind, .. } if kind.binder.is_some()).then_some(d)
+}
+
+/// `<Name><X>`: a name of a kind that carries a type (`[typed.kind]`, `[settle.typed-binder]`).
+#[allow(clippy::too_many_arguments)]
+fn resolve_generic(
+    src: &Sources,
+    sema: &mut Sema,
+    file: FileId,
+    tparams: TParams,
+    name: &str,
+    qualifier: Option<&str>,
+    args: &[TypeId],
+    span: wb_base::Span,
+) -> TyId {
+    let Some(d) = typed_kind(src, file, name, qualifier) else {
+        sema.err(
+            file,
+            codes::MODULE_SYNTAX_PENDING,
+            span,
+            format!("`{name}<...>` is not a kind of name that carries a type."),
+            "A typed kind is declared `name <Name><T in f64, String>`; `Param<f64>` is the type of a param.",
+        );
+        return ERROR;
+    };
+    sema.types.name_nominal(d, &decl_of(src, d).head().name);
+    let [x] = args else {
+        sema.err(
+            file,
+            codes::UNKNOWN_TYPE,
+            span,
+            format!("`{name}<...>` takes one type."),
+            "Write `<Name><f64>`.",
+        );
+        return ERROR;
+    };
+    let ast = &src.files[file.0 as usize].parsed.ast;
+    let (xty, xspan) = (resolve_type(src, sema, file, tparams, *x), ast[*x].span);
+    if xty == ERROR {
+        return ERROR;
+    }
+    let is_param = matches!(sema.types.kind(xty), TyKind::Param(_) | TyKind::Entry(_));
+    if !is_param {
+        let Decl::Name { kind, .. } = decl_of(src, d) else {
+            return ERROR;
+        };
+        let listed: Vec<TyId> = kind
+            .listed
+            .iter()
+            .map(|t| resolve_type(src, sema, d.file, &[], *t))
+            .collect();
+        if !listed.contains(&xty) {
+            let shown = sema.types.show(xty);
+            sema.err(
+                file,
+                codes::NAME_KIND,
+                xspan,
+                format!("`{shown}` is not one of the types `{name}` lists."),
+                "A typed name carries one of the types its kind lists.",
+            );
+            return ERROR;
+        }
+    }
+    sema.types.intern(TyKind::TypedName(d, xty))
+}
+
+/// The key and value types of `[<K>: <V>]`. `[<Name><T>: <V>]` makes `<T>` the per-entry binder of
+/// the value (`[typed.per-entry]`): the key is the kind, and `<T>` in the value is `Entry`.
+pub(crate) fn resolve_map_parts(
+    src: &Sources,
+    sema: &mut Sema,
+    file: FileId,
+    tparams: TParams,
+    key: TypeId,
+    value: TypeId,
+) -> (TyId, TyId) {
+    let ast = &src.files[file.0 as usize].parsed.ast;
+    let mut inner: Vec<(String, TyId)> = tparams.to_vec();
+    let mut k = None;
+    if let TypeKind::Generic { name, qualifier, args } = &ast[key].kind
+        && let Some(d) = typed_kind(src, file, name, qualifier.as_deref())
+        && let [x] = args.as_slice()
+        && let TypeKind::Named {
+            name: binder,
+            qualifier: None,
+        } = &ast[*x].kind
+        && builtin(binder).is_none()
+        && !matches!(src.scopes[file.0 as usize].lookup(binder), Lookup::One(_))
+    {
+        // A function's own `<T>` in the key keeps its meaning in the value; any other is the
+        // per-entry binder.
+        if !tparams.iter().any(|(n, _)| n == binder) {
+            let entry = sema.types.intern(TyKind::Entry(d));
+            inner.push((binder.clone(), entry));
+        }
+        sema.types.name_nominal(d, &decl_of(src, d).head().name);
+        k = Some(sema.types.intern(TyKind::NameKind(d)));
+    }
+    let k = k.unwrap_or_else(|| resolve_type(src, sema, file, tparams, key));
+    let v = resolve_type(src, sema, file, &inner, value);
+    (k, v)
+}
+
+/// The per-entry binders a union case's fields write: `<T>` in `new <Name><T>` or `[<Name><T>: ...]`
+/// is the type the case's own fields fix together (`[case.type-var]`, `[decide.case-type-var]`).
+pub(crate) fn case_binders(src: &Sources, sema: &mut Sema, file: FileId, fields: &[Field]) -> Vec<(String, TyId)> {
+    let ast = &src.files[file.0 as usize].parsed.ast;
+    let mut out: Vec<(String, TyId)> = Vec::new();
+    for f in fields {
+        let mut node = f.field_type;
+        loop {
+            match &ast[node].kind {
+                TypeKind::New(inner) => node = *inner,
+                TypeKind::List { elem, .. } => node = *elem,
+                TypeKind::Map { key, .. } => node = *key,
+                _ => break,
+            }
+        }
+        if let TypeKind::Generic { name, qualifier, args } = &ast[node].kind
+            && let Some(d) = typed_kind(src, file, name, qualifier.as_deref())
+            && let [x] = args.as_slice()
+            && let TypeKind::Named {
+                name: binder,
+                qualifier: None,
+            } = &ast[*x].kind
+            && builtin(binder).is_none()
+            && !matches!(src.scopes[file.0 as usize].lookup(binder), Lookup::One(_))
+            && !out.iter().any(|(n, _)| n == binder)
+        {
+            let entry = sema.types.intern(TyKind::Entry(d));
+            out.push((binder.clone(), entry));
+        }
+    }
+    out
 }

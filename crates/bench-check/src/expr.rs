@@ -54,6 +54,9 @@ impl Cx<'_> {
         let ast = self.ast();
         let span = ast[e].span;
         let out = match &ast[e].kind {
+            ExprKind::Int { .. } | ExprKind::Float { .. } if self.entry_place(exp).is_some() => {
+                Out::plain(self.entry_literal(e, exp))
+            }
             ExprKind::Int { value, raw } => match self.range_literal(e, *value, raw, exp) {
                 Some(t) => Out::plain(t),
                 None => self.int_literal(*value, raw, span, exp),
@@ -251,6 +254,8 @@ impl Cx<'_> {
                 | TyKind::Char
                 | TyKind::Bool
                 | TyKind::Enum(_)
+                | TyKind::NameKind(_)
+                | TyKind::NameValue(_)
                 | TyKind::Error
                 | TyKind::Never
         );
@@ -304,6 +309,9 @@ impl Cx<'_> {
     // ---- names ----
 
     fn ident(&mut self, e: ExprId, name: &str, span: wb_base::Span, exp: Option<TyId>) -> Out {
+        if let Some(kind) = self.name_place(name, exp) {
+            return self.name_use(name, span, kind);
+        }
         if let Some(id) = self.find_local(name) {
             self.use_local(id);
             let ty = self.locals[id.0 as usize].ty;

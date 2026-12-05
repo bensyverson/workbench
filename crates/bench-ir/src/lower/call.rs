@@ -46,8 +46,12 @@ impl Fx<'_, '_> {
                 self.convert(ci, to, sp)
             }
             CallTarget::CharOf => self.prim_call("Char", ci, t, sp),
+            CallTarget::StringFrom(StringFrom::Name) => {
+                Err(self.unsupported(sp, "`String(<name>)` of a name (Bench stage 2)"))
+            }
             CallTarget::StringFrom(k) => {
                 let name = match k {
+                    StringFrom::Name => return Err(self.unsupported(sp, "`String` of a name (Bench stage 2)")),
                     StringFrom::Chars => "String.chars",
                     StringFrom::Utf8 => "String.utf8",
                     StringFrom::Units => "String.units",

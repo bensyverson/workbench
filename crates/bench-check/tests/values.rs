@@ -959,7 +959,7 @@ bad!(
     pattern_binding_unknown_field_bad,
     "rec.pattern-binding",
     codes::BAD_PATTERN,
-    &g("let a = match sh {\n.circle(q) => 1\n.rect => 2\n.dot => 3\n}")
+    &g("let a = match sh {\n.circle => 1\n.rect(q) => 2\n.dot => 3\n}")
 );
 ok!(
     match_cover_ok,

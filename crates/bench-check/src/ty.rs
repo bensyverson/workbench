@@ -114,6 +114,13 @@ pub enum TyKind {
     Param(u32),
     /// A kind of name a module declares with `name <Name>` (`[name.kind]`): nominal, like a record.
     NameKind(DeclRef),
+    /// `<Name><T>`: a name of a kind that carries a type (`[typed.kind]`), a name of the kind too.
+    TypedName(DeclRef, TyId),
+    /// `<Name>.Value`: the value a read by an untyped name gives (`[typed.value]`).
+    NameValue(DeclRef),
+    /// The per-entry `<T>` of `[<Name><T>: <V>]` (`[typed.per-entry]`): the type of the entry's own
+    /// key, fixed where the map is read. A type that holds it is complete as written.
+    Entry(DeclRef),
     /// `f64 in <lo>...<hi>` or `int in <lo>...<hi>` (`[range.type]`): the bounds as `f64` bits, so
     /// the kind stays hashable. Only declarations, locals and function types hold one: an
     /// expression's type is its base (`[settle.range-arithmetic]`), and the checker keeps the
@@ -193,6 +200,11 @@ impl Types {
             t.intern(k);
         }
         t
+    }
+
+    /// The id of an already interned kind.
+    pub fn find(&self, kind: &TyKind) -> Option<TyId> {
+        self.index.get(kind).copied()
     }
 
     pub fn intern(&mut self, kind: TyKind) -> TyId {
@@ -305,6 +317,7 @@ impl Types {
     pub fn any_param(&self, t: TyId, which: &dyn Fn(TyId) -> bool) -> bool {
         match self.kind(t) {
             TyKind::Param(_) => which(t),
+            TyKind::TypedName(_, x) => self.any_param(*x, which),
             TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => self.any_param(*elem, which),
             TyKind::Map(k, v) => self.any_param(*k, which) || self.any_param(*v, which),
             TyKind::Tuple(items) => items.iter().any(|i| self.any_param(*i, which)),
@@ -313,6 +326,52 @@ impl Types {
                     || self.any_param(*ret, which)
                     || matches!(fails, Fails::Of(f) if self.any_param(*f, which))
             }
+            _ => false,
+        }
+    }
+
+    /// `t` with the per-entry `<T>` of kind `d` replaced by `with`.
+    pub fn subst_entry(&mut self, t: TyId, d: DeclRef, with: TyId) -> TyId {
+        let k = self.kind(t).clone();
+        match k {
+            TyKind::Entry(e) if e == d => with,
+            TyKind::List { elem, max } => {
+                let e = self.subst_entry(elem, d, with);
+                self.intern(TyKind::List { elem: e, max })
+            }
+            TyKind::Set(e) => {
+                let e = self.subst_entry(e, d, with);
+                self.set(e)
+            }
+            TyKind::Optional(e) => {
+                let e = self.subst_entry(e, d, with);
+                self.intern(TyKind::Optional(e))
+            }
+            TyKind::Map(a, b) => {
+                let (a, b) = (self.subst_entry(a, d, with), self.subst_entry(b, d, with));
+                self.map(a, b)
+            }
+            TyKind::Tuple(items) => {
+                let items = items.iter().map(|i| self.subst_entry(*i, d, with)).collect();
+                self.tuple(items)
+            }
+            TyKind::Func { params, ret, fails } => {
+                let params = params.iter().map(|p| self.subst_entry(*p, d, with)).collect();
+                let ret = self.subst_entry(ret, d, with);
+                self.func(params, ret, fails)
+            }
+            _ => t,
+        }
+    }
+
+    /// Whether `t` holds the per-entry `<T>` of kind `d`.
+    pub fn has_entry(&self, t: TyId, d: DeclRef) -> bool {
+        match self.kind(t) {
+            TyKind::Entry(e) => *e == d,
+            TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => self.has_entry(*elem, d),
+            TyKind::Map(a, b) => self.has_entry(*a, d) || self.has_entry(*b, d),
+            TyKind::Tuple(items) => items.iter().any(|i| self.has_entry(*i, d)),
+            TyKind::Func { params, ret, .. } => params.iter().any(|p| self.has_entry(*p, d)) || self.has_entry(*ret, d),
             _ => false,
         }
     }
@@ -354,6 +413,19 @@ impl Types {
                 self.names.get(d).cloned().unwrap_or_else(|| "<type>".into())
             }
             TyKind::Param(n) => self.param_names.get(*n as usize).cloned().unwrap_or_else(|| "T".into()),
+            TyKind::TypedName(d, x) => format!(
+                "{}<{}>",
+                self.names.get(d).cloned().unwrap_or_else(|| "<type>".into()),
+                match self.kind(*x) {
+                    TyKind::Entry(_) => "T".to_string(),
+                    _ => self.show(*x),
+                }
+            ),
+            TyKind::NameValue(d) => format!(
+                "{}.Value",
+                self.names.get(d).cloned().unwrap_or_else(|| "<type>".into())
+            ),
+            TyKind::Entry(_) => "T".into(),
             TyKind::Range { base, lo, hi } => {
                 let whole = self.is_int(*base);
                 let n = |bits: u64| {

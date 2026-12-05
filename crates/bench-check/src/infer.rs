@@ -47,6 +47,10 @@ impl Cx<'_> {
         let k = self.sema.types.kind(p).clone();
         match k {
             TyKind::Param(_) => s.get(p).unwrap_or(p),
+            TyKind::TypedName(d, x) => {
+                let x = self.apply(s, x, nested);
+                self.sema.types.intern(TyKind::TypedName(d, x))
+            }
             TyKind::Optional(i) => {
                 let i = self.apply(s, i, nested);
                 match self.sema.types.optional(i) {
@@ -116,6 +120,10 @@ impl Cx<'_> {
         let pk = self.sema.types.kind(p).clone();
         let ak = self.sema.types.kind(a).clone();
         match (pk, ak) {
+            // A function's `<T>` meets an alias's per-entry `<T>` at the read, not here
+            // (`[typed.generic-alias]`): another argument fixes it.
+            (TyKind::Param(_), TyKind::Entry(_)) => s.owns(p),
+            (TyKind::TypedName(d, x), TyKind::TypedName(e, y)) => d == e && self.unify_in(x, y, s, true),
             (TyKind::Param(_), _) => {
                 if !s.owns(p) {
                     return false;

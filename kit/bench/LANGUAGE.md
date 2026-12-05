@@ -103,7 +103,7 @@ fn <name>(<p>: inout <T>, <q>: <U>) -> <R> { <p>.<field> = … }
 ```
 
 - **[inout.lifetime]** An `inout` parameter lasts only for the call. It cannot be stored, returned or assigned by a lambda.
-- **[inout.one-place]** **One place, one name per call.** The checker refuses `<f>(&<a>, &<a>)`, `<f>(&<a>.<x>, <a>)` (a change and a read of overlapping places) and `<f>(&<xs>[<i>], &<xs>[<j>])`. Two different fields of one record are fine: `<f>(&<a>.<x>, &<a>.<y>)`. To swap two items, use `<xs>.swapAt(<i>, <j>)`.
+- **[inout.one-place]** **One place, one name per call.** The checker refuses `<f>(&<a>, &<a>)`, `<f>(&<a>.<x>, <a>)` (a change and a read of overlapping places) and `<f>(&<xs>[<i>], &<xs>[<j>])`. Two different fields of one record are fine: `<f>(&<a>.<x>, &<a>.<y>)`. To swap two items, use `<xs>.swapAt(<i>, <j>)`. The same holds for a write to a place that goes through a map entry: its value may not pass that map, or a place holding it, as `inout` (`m["a", default: 5] += rem(&m)` is refused), since the value may change the map the place names.
 - **[inout.call-on-value]** A call on a value cannot pass it `inout` to your own function: write `<f>(&<v>)`, not `<v>.<f>()`. The changing functions that lists, maps and sets bring (`push`, `removeFirst`, `truncate`, `insert`, `remove` …) are the exception: call them on the `var`, `<xs>.push(<x>)`.
 - **[inout.pass-on]** An `inout` parameter may be passed on: inside `<f>`, `<g>(&<p>)` hands the same place to `<g>`.
 - **[inout.no-function-type]** A function type cannot carry `inout`. A lambda's parameters are plain.

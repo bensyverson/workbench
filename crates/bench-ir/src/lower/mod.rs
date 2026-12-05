@@ -141,7 +141,11 @@ impl<'a> Lowerer<'a> {
         Ok(match c.types.kind(t).clone() {
             TyKind::Error => return Err(bad("error")),
             TyKind::Never => return Err(bad("never")),
-            TyKind::NameKind(_) | TyKind::Range { .. } => {
+            TyKind::NameKind(_)
+            | TyKind::TypedName(..)
+            | TyKind::NameValue(_)
+            | TyKind::Entry(_)
+            | TyKind::Range { .. } => {
                 return Err(LowerError {
                     internal: false,
                     message: "a name kind or a number range (Bench stage 2)".to_string(),

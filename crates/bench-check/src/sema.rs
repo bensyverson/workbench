@@ -56,6 +56,8 @@ pub(crate) struct Sema {
     pub generic_calls: Vec<crate::recur::GenericCall>,
     /// The steps of each builder (`modbuilder.rs`).
     pub builders: OrderedMap<DeclRef, Vec<StepSig>>,
+    /// The root builder of each package's `language` block.
+    pub roots: Vec<DeclRef>,
 }
 
 impl Sema {
@@ -83,6 +85,7 @@ impl Sema {
             alias_depth: 0,
             generic_calls: Vec::new(),
             builders: OrderedMap::new(),
+            roots: Vec::new(),
         }
     }
 

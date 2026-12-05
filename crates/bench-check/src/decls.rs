@@ -59,7 +59,7 @@ pub(crate) fn resolve_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
                 }
                 out.push(CaseSig {
                     name: c.name.clone(),
-                    fields: field_sigs(src, sema, file, &c.fields),
+                    fields: case_field_sigs(src, sema, file, &c.fields),
                 });
             }
             DeclInfo::Union { cases: out }
@@ -231,6 +231,55 @@ fn field_sigs(src: &Sources, sema: &mut Sema, file: FileId, fields: &[Field]) ->
             name: f.name.clone(),
             ty,
             default: f.default,
+            declares: false,
+        });
+    }
+    out
+}
+
+/// A union case's fields: like a record's, but a field may be a function, may declare names
+/// (`new <Name>`, `[new <Name>]`, `[<Name>: <T>]`) and the case may write `<T>` for the type its
+/// typed names fix together.
+fn case_field_sigs(src: &Sources, sema: &mut Sema, file: FileId, fields: &[Field]) -> Vec<FieldSig> {
+    let binders = crate::typeres::case_binders(src, sema, file, fields);
+    let ast = &src.files[file.0 as usize].parsed.ast;
+    let mut out: Vec<FieldSig> = Vec::new();
+    for f in fields {
+        if out.iter().any(|o| o.name == f.name) {
+            sema.err(
+                file,
+                codes::DUPLICATE_DECL,
+                f.span,
+                format!("The field `{}` is declared twice.", f.name),
+                "",
+            );
+            continue;
+        }
+        let list_of_new = match &ast[f.field_type].kind {
+            TypeKind::List { elem, .. } => match &ast[*elem].kind {
+                TypeKind::New(inner) => Some(*inner),
+                _ => None,
+            },
+            _ => None,
+        };
+        let (declares, ty) = match &ast[f.field_type].kind {
+            TypeKind::New(inner) => (true, crate::typeres::resolve_type(src, sema, file, &binders, *inner)),
+            _ if list_of_new.is_some() => {
+                let e = crate::typeres::resolve_type(src, sema, file, &binders, list_of_new.expect("some"));
+                (true, if e == ERROR { ERROR } else { sema.types.list(e) })
+            }
+            _ => {
+                let t = crate::typeres::resolve_type(src, sema, file, &binders, f.field_type);
+                let by_name = matches!(ast[f.field_type].kind, TypeKind::Map { .. })
+                    && matches!(sema.types.kind(t), TyKind::Map(k, _) if matches!(sema.types.kind(*k), TyKind::NameKind(_)));
+                (by_name, t)
+            }
+        };
+        out.push(FieldSig {
+            name: f.name.clone(),
+            ty,
+            default: f.default,
+            declares,
         });
     }
     out
@@ -330,11 +379,12 @@ pub(crate) fn check_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
             });
         }
         Decl::Enum { .. } | Decl::Alias { .. } => {}
-        Decl::Builder { fields, .. } => {
+        Decl::Builder { head, fields } => {
             let Some(DeclInfo::Record { fields: sigs }) = sema.info(d).cloned() else {
                 return;
             };
             check_field_defaults(src, sema, d, fields, &sigs);
+            crate::modbuilder::check_builder_names(src, sema, d, head);
         }
         Decl::Language { head, hooks } => crate::modlang::check_language(src, sema, d, head, hooks),
         Decl::Name { .. } | Decl::File { .. } => {}

@@ -20,6 +20,7 @@ mod modbuilder;
 mod modfile;
 mod modlang;
 mod modname;
+mod names;
 mod ops;
 mod pat;
 mod ranges;

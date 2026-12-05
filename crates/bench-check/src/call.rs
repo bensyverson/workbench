@@ -621,14 +621,8 @@ impl Cx<'_> {
             Some(d) => self.call_decl(callee, d, name, args, span, cspan),
             None => {
                 self.loose_args(args);
-                let path = self.src.files[f.0 as usize].path.clone();
-                let private = self.src.scopes[f.0 as usize].own.get(name).is_some();
-                let msg = if private {
-                    format!("`{name}` is private to `{path}`.")
-                } else {
-                    format!("`{path}` has no `{name}`.")
-                };
-                self.err(cspan, codes::UNKNOWN_NAME, msg, "Names are exported with `pub`.");
+                let (msg, tip) = self.unexported(f, name);
+                self.err(cspan, codes::UNKNOWN_NAME, msg, &tip);
                 Out::plain(ERROR)
             }
         }

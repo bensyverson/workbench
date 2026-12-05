@@ -108,6 +108,13 @@ impl<'a> Cx<'a> {
         for step in &chain.steps {
             self.record(step.callee, ty, Res::None);
             self.record(step.call, ty, Res::None);
+            if sigs.iter().all(|s| s.name != step.name)
+                && let Some((i, case)) = self.union_list_case(&sigs, step.name)
+            {
+                counts[i] += 1;
+                self.check_case(&case, step);
+                continue;
+            }
             let Some(i) = sigs.iter().position(|s| s.name == step.name) else {
                 let span = self.span(step.callee);
                 let names: Vec<String> = sigs.iter().map(|s| s.name.clone()).collect();
@@ -151,8 +158,125 @@ impl<'a> Cx<'a> {
         ty
     }
 
+    /// The union-list field whose union has a case called `name` (`[builder.union-list]`).
+    fn union_list_case(&mut self, sigs: &[StepSig], name: &str) -> Option<(usize, CaseSig)> {
+        for (i, sig) in sigs.iter().enumerate() {
+            if sig.form != StepForm::UnionList {
+                continue;
+            }
+            let TyKind::Union(u) = self.kind(sig.item?).clone() else {
+                continue;
+            };
+            crate::decls::resolve_decl(self.src, self.sema, u);
+            if let Some(DeclInfo::Union { cases }) = self.sema.info(u).cloned()
+                && let Some(c) = cases.into_iter().find(|c| c.name == name)
+            {
+                return Some((i, c));
+            }
+        }
+        None
+    }
+
+    /// One call of a case in a union-list field (`[builder.union-list]`, `[arg.one-field]`,
+    /// `[case.new-name]`, `[case.default]`).
+    fn check_case(&mut self, case: &CaseSig, step: &Step) {
+        let span = self.span(step.call);
+        match case.fields.as_slice() {
+            [] => {
+                if !step.args.is_empty() {
+                    self.step_arity(step, "takes no arguments");
+                }
+            }
+            [f] => match step.args {
+                [a] => {
+                    // A field that holds declared names in a list or map keeps its label, as
+                    // `.<case>(<field>: [<name>, ...])` is written (`[case.name-map]`).
+                    let keeps_label = f.declares && matches!(self.kind(f.ty), TyKind::List { .. } | TyKind::Map(..));
+                    if let Some(label) = &a.label
+                        && !keeps_label
+                    {
+                        let value_start = self.span(a.value).start;
+                        self.err_edits(
+                            a.span,
+                            codes::LABEL,
+                            format!(
+                                "`{label}:` is not written: `{}` has one field, taken with no label.",
+                                step.name
+                            ),
+                            "Write the value alone.",
+                            vec![wb_base::Edit {
+                                range: Span::new(a.span.start, value_start),
+                                text: String::new(),
+                            }],
+                            wb_base::Applicability::Safe,
+                        );
+                    }
+                    self.case_field_value(f, a.value);
+                }
+                _ => self.step_arity(step, "takes its one field, with no label"),
+            },
+            fields => {
+                self.make_fields(fields, step.args, &format!("`{}`", step.name), span);
+            }
+        }
+    }
+
+    /// What a call gives a case's field: a declared name (or names) when the field declares them.
+    pub(crate) fn case_field_value(&mut self, f: &FieldSig, e: ExprId) {
+        if !f.declares || self.chain_depth == 0 {
+            self.expr_as(e, f.ty);
+            return;
+        }
+        let (a, ast) = (
+            Arg {
+                span: self.span(e),
+                label: None,
+                inout: false,
+                value: e,
+            },
+            self.ast(),
+        );
+        match (self.kind(f.ty).clone(), &ast[e].kind) {
+            (TyKind::NameKind(_), _) => self.declare_name(f.ty, None, &a),
+            (TyKind::TypedName(d, x), _) => {
+                let kind = self.sema.types.intern(TyKind::NameKind(d));
+                let known = (!matches!(self.kind(x), TyKind::Entry(_))).then_some(x);
+                self.declare_name(kind, known, &a);
+            }
+            (TyKind::List { elem, .. }, ExprKind::List(items)) => {
+                self.record(e, f.ty, Res::None);
+                for &item in items {
+                    let it = Arg {
+                        span: self.span(item),
+                        label: None,
+                        inout: false,
+                        value: item,
+                    };
+                    self.declare_name(elem, None, &it);
+                }
+            }
+            (TyKind::Map(k, v), ExprKind::Map(items)) => {
+                self.record(e, f.ty, Res::None);
+                for &(key, value) in items {
+                    let ka = Arg {
+                        span: self.span(key),
+                        label: None,
+                        inout: false,
+                        value: key,
+                    };
+                    self.declare_name(k, None, &ka);
+                    self.expr_as(value, v);
+                }
+            }
+            _ => {
+                self.expr_as(e, f.ty);
+            }
+        }
+    }
+
     fn check_step(&mut self, sig: &StepSig, step: &Step) {
         match sig.form {
+            StepForm::UnionList => {}
             StepForm::Once | StepForm::List => {
                 self.check_item(sig.item.unwrap_or(ERROR), step.args, step);
             }
@@ -169,7 +293,7 @@ impl<'a> Cx<'a> {
                 [a] if a.label.is_none() => {
                     let kind = sig.kind.unwrap_or(ERROR);
                     if sig.form == StepForm::New {
-                        self.declare_name(kind, a);
+                        self.declare_name(kind, sig.named_ty, a);
                     } else {
                         self.use_name(kind, a);
                     }
@@ -181,7 +305,7 @@ impl<'a> Cx<'a> {
                     self.step_arity(step, "takes the new name first");
                     return;
                 };
-                self.declare_name(sig.kind.unwrap_or(ERROR), first);
+                self.declare_name(sig.kind.unwrap_or(ERROR), sig.named_ty, first);
                 self.check_item(sig.item.unwrap_or(ERROR), rest, step);
             }
         }
@@ -249,6 +373,22 @@ impl<'a> Cx<'a> {
                     self.expr_as(a.value, *p);
                 }
             }
+            TyKind::Union(u) if self.name_union_cases(u).is_some() => match args {
+                [a] if a.label.is_none() && matches!(self.ast()[a.value].kind, ExprKind::Ident(_)) => {
+                    // `[arg.name-union]`: the bare name's kind, found when the Program is whole,
+                    // picks the case.
+                    let ExprKind::Ident(n) = &self.ast()[a.value].kind else {
+                        return;
+                    };
+                    self.record(a.value, item, Res::None);
+                    let span = self.span(a.value);
+                    self.union_names.push((item, n.clone(), span, a.value));
+                }
+                [a] if a.label.is_none() => {
+                    self.expr_as(a.value, item);
+                }
+                _ => self.step_arity(step, "takes one value"),
+            },
             _ => match args {
                 [a] if a.label.is_none() => {
                     self.expr_as(a.value, item);
@@ -275,10 +415,33 @@ impl<'a> Cx<'a> {
         None
     }
 
-    fn declare_name(&mut self, kind: TyId, a: &Arg) {
+    pub(crate) fn declare_name(&mut self, kind: TyId, ty: Option<TyId>, a: &Arg) {
         let Some(n) = self.bare_name(a) else { return };
-        self.record(a.value, kind, Res::None);
+        self.record(a.value, kind, Res::Name);
         let span = self.span(a.value);
+        let shared = matches!(self.kind(kind), TyKind::NameKind(d)
+            if matches!(decl_of(self.src, *d), Decl::Name { kind: nk, .. } if nk.shared));
+        if shared && self.declared.iter().any(|(k, m, _)| *k == kind && *m == n) {
+            // [typed.shared]: the same name again is the one name, with the same type.
+            let earlier = self
+                .declared_ty
+                .iter()
+                .find(|(k, m, _)| *k == kind && *m == n)
+                .and_then(|x| x.2);
+            if let (Some(a), Some(b)) = (earlier, ty)
+                && a != b
+            {
+                let (x, y) = (self.show(a), self.show(b));
+                self.err(
+                    span,
+                    codes::NAME_DECLARED,
+                    format!("`{n}` is declared as `{x}` before and `{y}` here."),
+                    "A shared name carries one type everywhere.",
+                );
+            }
+            return;
+        }
+        self.declared_ty.push((kind, n.clone(), ty));
         if self.declared.iter().any(|(k, m, _)| *k == kind && *m == n) {
             self.err(
                 span,
@@ -293,9 +456,71 @@ impl<'a> Cx<'a> {
 
     fn use_name(&mut self, kind: TyId, a: &Arg) {
         let Some(n) = self.bare_name(a) else { return };
-        self.record(a.value, kind, Res::None);
+        self.record(a.value, kind, Res::Name);
         let span = self.span(a.value);
         self.used.push((kind, n, span));
+    }
+
+    /// The kinds of a union of names: every case has one field, a name of a different kind
+    /// (`[settle.name-union-shape]`), in case order.
+    fn name_union_cases(&mut self, u: DeclRef) -> Option<Vec<TyId>> {
+        crate::decls::resolve_decl(self.src, self.sema, u);
+        let Some(DeclInfo::Union { cases }) = self.sema.info(u).cloned() else {
+            return None;
+        };
+        let mut kinds: Vec<TyId> = Vec::new();
+        for c in &cases {
+            let [f] = c.fields.as_slice() else { return None };
+            let k = match self.kind(f.ty).clone() {
+                TyKind::NameKind(_) => f.ty,
+                TyKind::TypedName(d, _) => self.sema.types.intern(TyKind::NameKind(d)),
+                _ => return None,
+            };
+            if kinds.contains(&k) {
+                return None;
+            }
+            kinds.push(k);
+        }
+        (!kinds.is_empty()).then_some(kinds)
+    }
+
+    /// Settles each bare name written for a union of names.
+    fn finish_union_names(&mut self, declared: &[NameSite]) {
+        for (union_ty, n, span, expr) in std::mem::take(&mut self.union_names) {
+            let TyKind::Union(u) = self.kind(union_ty).clone() else {
+                continue;
+            };
+            let Some(kinds) = self.name_union_cases(u) else {
+                continue;
+            };
+            let hits: Vec<usize> = (0..kinds.len())
+                .filter(|&i| declared.iter().any(|(k, m, _)| *k == kinds[i] && *m == n))
+                .collect();
+            match hits.as_slice() {
+                [i] => {
+                    self.record(expr, union_ty, Res::NameCase { case: *i as u32 });
+                }
+                [] => {
+                    let all: Vec<String> = declared
+                        .iter()
+                        .filter(|(k, _, _)| kinds.contains(k))
+                        .map(|(_, m, _)| m.clone())
+                        .collect();
+                    self.err(
+                        span,
+                        codes::NAME_UNKNOWN,
+                        format!("`{n}` is not a name this Program declares."),
+                        &nearest_tip(&n, &all),
+                    );
+                }
+                _ => self.err(
+                    span,
+                    codes::NAME_AMBIGUOUS,
+                    format!("`{n}` is a name of more than one kind this place takes."),
+                    "Rename one of them, or write the case: `.<case>(<name>)`.",
+                ),
+            }
+        }
     }
 
     /// At the end of a Program, every name used is one the Program declares (`[name.scope]`:
@@ -303,6 +528,8 @@ impl<'a> Cx<'a> {
     fn finish_names(&mut self) {
         let used = std::mem::take(&mut self.used);
         let declared = std::mem::take(&mut self.declared);
+        self.declared_ty.clear();
+        self.finish_union_names(&declared);
         for (kind, n, span) in used {
             if declared.iter().any(|(k, m, _)| *k == kind && *m == n) {
                 continue;

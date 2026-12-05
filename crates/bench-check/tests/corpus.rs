@@ -72,27 +72,12 @@ type Refusal = (&'static str, &'static [(usize, &'static str)], &'static str);
 
 const REFUSED: &[Refusal] = &[
     // PEG, round 5 (haiku): `Char(<n>)` gives `Char?` ([decide.conversions]), so `String([Char(13)])`
-    // has no form; a pattern binds a case's field by name ([rec.pattern-binding]), and `.ref(name)`
-    // names no field of `ref(n: String)`, so `name` is undefined in the arm (written `.ref(n: name)`).
+    // has no form. (`.ref(name)` binds the one field of `ref(n: String)` under any name, which
+    // `[case.one-field-binder]` allows; before it, the leg's arm was refused.)
     (
         "round5/bench-haiku/peg.bench",
-        &[
-            (7, "A007"),
-            (244, "A037"),
-            (246, "A001"),
-            (247, "A001"),
-            (248, "A001"),
-            (250, "A001"),
-            (255, "A001"),
-            (256, "A001"),
-            (262, "A001"),
-            (267, "A001"),
-            (268, "A001"),
-            (271, "A001"),
-            (275, "A001"),
-            (354, "A007"),
-        ],
-        "[decide.conversions] Char(n) is Char?; [rec.pattern-binding] a binder names a field",
+        &[(7, "A007"), (354, "A007")],
+        "[decide.conversions] Char(n) is Char?",
     ),
 ];
 
@@ -171,19 +156,16 @@ fn calc_corpus_file_checks_clean() {
     common::assert_complete(&c);
 }
 
-/// The PEG leg's three refusals are each a one-line rewrite; with them the whole file checks.
-/// The size of the massage is the finding: three lines of 500.
+/// The PEG leg's two refusals are each a one-line rewrite; with them the whole file checks.
+/// The size of the massage is the finding: two lines of 500.
 #[test]
-fn peg_corpus_file_checks_after_three_one_line_rewrites() {
+fn peg_corpus_file_checks_after_two_one_line_rewrites() {
     let rel = "round5/bench-haiku/peg.bench";
     let src = std::fs::read_to_string(legs().join(rel)).expect("read");
-    let fixed = src
-        .replace("String([Char(13)])", "\"\\r\"")
-        .replace("    .ref(name) => {", "    .ref(n: name) => {")
-        .replace(
-            "String([Char(codeAt(units, idx))])",
-            "String([Char(codeAt(units, idx)) ?? ' '])",
-        );
+    let fixed = src.replace("String([Char(13)])", "\"\\r\"").replace(
+        "String([Char(codeAt(units, idx))])",
+        "String([Char(codeAt(units, idx)) ?? ' '])",
+    );
     assert_ne!(fixed, src);
     let c = check(rel, &fixed, &MemorySources::new());
     assert!(c.ok(), "{}", common::describe(&c));

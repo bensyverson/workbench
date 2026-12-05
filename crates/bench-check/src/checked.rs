@@ -53,6 +53,9 @@ pub struct FieldSig {
     pub name: String,
     pub ty: TyId,
     pub default: Option<ExprId>,
+    /// A union case's field typed `new <Name>`, `[new <Name>]` or `[<Name>: <T>]`: the call declares
+    /// the names it holds (`[case.new-name]`, `[case.name-map]`).
+    pub declares: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -100,6 +103,8 @@ pub enum StepForm {
     Map,
     /// `<f>: (<P>) -> <R>`: once, with a lambda.
     Lambda,
+    /// `<f>: [<Union>]`: each case of the union is a step (`[builder.union-list]`).
+    UnionList,
 }
 
 /// One step of a builder: a field and how it is called.
@@ -111,6 +116,8 @@ pub struct StepSig {
     pub item: Option<TyId>,
     /// The kind of name a `Names`, `New` or `Map` step takes or declares.
     pub kind: Option<TyId>,
+    /// The type each name this step declares carries, when the field fixes it (`[typed.declaring-field]`).
+    pub named_ty: Option<TyId>,
     /// A `Once` or `Lambda` step with no `?` and no default must be called.
     pub required: bool,
     pub min: Option<u64>,
@@ -179,6 +186,8 @@ pub enum IndexKind {
     List,
     Bytes,
     Map,
+    /// A read of a builder's map by a name it declares (`[name.read]`): the value, never `none`.
+    MapKnown,
     Vec,
 }
 
@@ -201,6 +210,8 @@ pub enum StringFrom {
     Chars,
     Utf8,
     Units,
+    /// `String(<name>)`: a name is its identifier's text (`[name.text]`).
+    Name,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -320,6 +331,14 @@ pub enum Res {
     Lambda(Box<LambdaInfo>),
     Index(IndexKind),
     Match(MatchKind),
+    /// A bare name written for a union of names (`[arg.name-union]`): `ty` is the union, and the case
+    /// is the one whose kind the name is.
+    NameCase {
+        case: u32,
+    },
+    /// A bare identifier in a place typed `<Name>`: a name of that kind (`[name.place]`); `ty` is
+    /// the kind. At run time a name is its identifier's text.
+    Name,
 }
 
 /// The type of one expression and what it resolved to. `ty` is the type the expression has

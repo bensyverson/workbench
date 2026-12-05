@@ -62,6 +62,7 @@ pub(crate) fn check_language(src: &Sources, sema: &mut Sema, d: DeclRef, head: &
             "Write `pub builder <B> { ... }`.",
         );
     }
+    sema.roots.push(root);
     let root_ty = sema.types.intern(TyKind::Record(root));
     sema.types.name_nominal(root, &head.name);
 

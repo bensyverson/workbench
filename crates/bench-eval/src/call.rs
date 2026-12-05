@@ -178,10 +178,12 @@ impl<'a> Machine<'a> {
                 .ok()
                 .and_then(char::from_u32)
                 .map_or(Val::None, Val::Char)),
+            CallTarget::StringFrom(StringFrom::Name) => Ok(first),
             CallTarget::StringFrom(kind) => {
                 // A string made counts by code point; the source has at least as many items.
                 self.charge(first.as_list().len(), fid, span)?;
                 Ok(match kind {
+                    StringFrom::Name => first.clone(),
                     StringFrom::Chars => Val::str(&first.as_list().iter().filter_map(char_of).collect::<String>()),
                     StringFrom::Utf8 => {
                         let bytes: Vec<u8> = first.as_list().iter().map(|v| v.as_int() as u8).collect();

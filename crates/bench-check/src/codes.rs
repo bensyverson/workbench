@@ -69,6 +69,7 @@ pub const BUILDER_COUNT: &str = "A064";
 pub const NAME_DECLARED: &str = "A065";
 pub const NAME_UNKNOWN: &str = "A066";
 pub const LANGUAGE: &str = "A067";
+pub const NAME_AMBIGUOUS: &str = "A068";
 
 // Warnings: advice, reported beside the errors (`src/advice.rs`).
 pub const INOUT_NOT_CHANGED: &str = "W001";
@@ -244,6 +245,10 @@ pub const CODES: &[Code] = &[
     error(
         NAME_UNKNOWN,
         "A name no field of the Program declares, with the nearest declared name",
+    ),
+    error(
+        NAME_AMBIGUOUS,
+        "A bare name that is a name of more than one of the kinds a place takes",
     ),
     error(
         LANGUAGE,

@@ -1,0 +1,260 @@
+//! MODULES.md "Names that carry a type": the declaring field fixes a name's type, a read gives the
+//! entry's own type, `<Name>.Value` for an untyped name, and generics meet the per-entry `<T>`.
+
+mod common;
+
+use bench_check::*;
+
+/// A kind that lists three types, the per-entry alias and a builder declaring names in three ways.
+macro_rules! module {
+    () => {
+        concat!(
+            "name Key<T in f64, String, bool> shared\ntype Bag = [Key<T>: T]\n",
+            "pub builder B { num: [Key<f64>: f64], text: [Key<String>: String], calc: [Key<T>: (Bag) -> T] }\n",
+            "pub language B {}\n"
+        )
+    };
+}
+
+macro_rules! program {
+    ($tail:literal) => {
+        concat!(module!(), "let p = B()", $tail)
+    };
+}
+
+// ---- [typed.declaring-field] the field that declares a name fixes its type ----
+ok!(
+    typed_declaring_ok,
+    "typed.declaring-field",
+    program!(".num(a, 1.5).text(b, \"x\").calc(c, (bag) => 2.5)")
+);
+bad!(
+    typed_declaring_bad,
+    "typed.declaring-field",
+    codes::NAME_KIND,
+    "name Key<T in f64, String>\nbuilder B { num: [Key<int>: f64] }"
+);
+
+// ---- [typed.per-entry] the per-entry <T> belongs to each entry; the type stands anywhere ----
+ok!(
+    typed_per_entry_ok,
+    "typed.per-entry",
+    concat!(
+        module!(),
+        "fn count(r: Bag, make: [Key<T>: (Bag) -> T?]) -> int { return r.count + make.count }"
+    )
+);
+bad!(
+    typed_per_entry_bad,
+    "typed.per-entry",
+    codes::UNKNOWN_TYPE,
+    concat!(module!(), "fn f(c: Key<T>) -> int { return 1 }")
+);
+
+// ---- [typed.read] with a typed name the read is that type's optional; untyped gives Key.Value? ----
+ok!(
+    typed_read_ok,
+    "typed.read",
+    concat!(
+        module!(),
+        "fn r(b: Bag, c: Key<f64>) -> f64 { return b[c] ?? 0.0 }\nfn q(b: Bag, c: Key) -> bool { return b[c] != none }"
+    )
+);
+bad!(
+    typed_read_bad,
+    "typed.read",
+    codes::MISMATCH,
+    concat!(module!(), "fn r(b: Bag, c: Key<f64>) -> String { return b[c] ?? \"\" }")
+);
+
+// ---- [typed.value] a Key.Value compares, orders, prints, tests none ----
+ok!(
+    typed_value_ok,
+    "typed.value",
+    concat!(
+        module!(),
+        "fn lt(b: Bag, c: Key, d: Key) -> bool {\n if b[c] != none && b[d] != none { return b[c] < b[d] && b[c] != b[d] }\n return false }\nfn show(v: Key.Value) -> String { return \"{v}\" }\nfn keyed(m: [Key.Value: int], v: Key.Value) -> bool { return m[v] != none }"
+    )
+);
+bad!(
+    typed_value_bad,
+    "typed.value",
+    codes::BAD_OPERAND,
+    concat!(
+        module!(),
+        "fn v(a: Key.Value, b: Key.Value) -> Key.Value { return a + b }"
+    )
+);
+
+// ---- [typed.value-write] a Key.Value may be written by an untyped name ----
+ok!(
+    typed_value_write_ok,
+    "typed.value-write",
+    concat!(module!(), "fn cp(m: inout Bag, v: Key.Value, c: Key) { m[c] = v }")
+);
+bad!(
+    typed_value_write_bad,
+    "typed.value-write",
+    codes::MISMATCH,
+    concat!(module!(), "fn cp(m: inout Bag, c: Key) { m[c] = 1.5 }")
+);
+
+// ---- [typed.value-list] Key.Value? is a type like any other ----
+ok!(
+    typed_value_list_ok,
+    "typed.value-list",
+    concat!(
+        module!(),
+        "fn l(vs: [Key.Value?]) -> int { return vs.count }\nfn g(m: [[Key.Value?]: int]) -> int { return m.count }"
+    )
+);
+bad!(
+    typed_value_list_bad,
+    "typed.value-list",
+    codes::MISMATCH,
+    concat!(module!(), "fn l(vs: [Key.Value?]) -> [f64] { return vs }")
+);
+
+// ---- [typed.together] a name and its value that come out together keep their shared type ----
+ok!(
+    typed_together_ok,
+    "typed.together",
+    concat!(
+        module!(),
+        "fn t(made: [Key<T>: (Bag) -> T], out: inout Bag) { for (c, f) in made { out[c] = f(out) } }"
+    )
+);
+bad!(
+    typed_together_bad,
+    "typed.together",
+    codes::MISMATCH,
+    concat!(
+        module!(),
+        "fn t(made: [Key<T>: (Bag) -> T], out: inout Bag, v: f64) { for (c, f) in made { out[c] = v } }"
+    )
+);
+
+// ---- [typed.is-a-name] a typed name goes where a Key goes; not the other way ----
+ok!(
+    typed_is_a_name_ok,
+    "typed.is-a-name",
+    concat!(module!(), "fn l(c: Key<f64>) -> [Key] { return [c] }")
+);
+bad!(
+    typed_is_a_name_bad,
+    "typed.is-a-name",
+    codes::MISMATCH,
+    concat!(module!(), "fn l(c: Key) -> Key<f64> { return c }")
+);
+
+// ---- [typed.generic] a typed name may be passed to a generic function ----
+ok!(
+    typed_generic_ok,
+    "typed.generic",
+    concat!(
+        module!(),
+        "fn get<T>(m: [Key<T>: T], c: Key<T>) -> T? { return m[c] }\nfn uses(b: Bag, c: Key<f64>) -> f64? { return get(b, c) }"
+    )
+);
+bad!(
+    typed_generic_bad,
+    "typed.generic",
+    codes::MISMATCH,
+    concat!(
+        module!(),
+        "fn get<T>(m: [Key<T>: T], c: Key<T>) -> T? { return m[c] }\nfn uses(b: Bag, c: Key<String>) -> f64? { return get(b, c) }"
+    )
+);
+
+// ---- [typed.generic-alias] a function's <T> and the alias's per-entry <T> meet at the read ----
+ok!(
+    typed_generic_alias_ok,
+    "typed.generic-alias",
+    concat!(module!(), "fn put<T>(row: inout Bag, c: Key<T>, v: T) { row[c] = v }")
+);
+bad!(
+    typed_generic_alias_bad,
+    "typed.generic-alias",
+    codes::MISMATCH,
+    concat!(
+        module!(),
+        "fn put(row: inout Bag, c: Key<f64>, v: String) { row[c] = v }"
+    )
+);
+
+// ---- [typed.shared] one name declared in several places, each time with one type ----
+ok!(
+    typed_shared_ok,
+    "typed.shared",
+    program!(".num(a, 1.5).calc(a, (bag) => 2.5)")
+);
+bad!(
+    typed_shared_bad,
+    "typed.shared",
+    codes::NAME_DECLARED,
+    program!(".num(a, 1.5).text(a, \"x\")")
+);
+bad!(
+    typed_not_shared_bad,
+    "typed.shared",
+    codes::NAME_DECLARED,
+    "name Col<T in f64>\nname Row\npub builder B { x: [Col<f64>: f64], y: [Col<f64>: f64] }\npub language B {}\nlet p = B().x(a, 1.0).y(a, 2.0)"
+);
+
+// ---- [settle.typed-binder] <X> is the per-entry binder unless it names a type in scope ----
+ok!(
+    typed_binder_ok,
+    "settle.typed-binder",
+    concat!(
+        module!(),
+        "fn f(c: Key<bool>, m: [Key<U>: U]) -> int { return m.count }"
+    )
+);
+bad!(
+    typed_binder_bad,
+    "settle.typed-binder",
+    codes::NAME_KIND,
+    concat!(module!(), "fn f(c: Key<int>) -> int { return 1 }")
+);
+
+// ---- [settle.typed-values] .keys gives [Key]; .values reads <T> as Key.Value ----
+ok!(
+    typed_values_ok,
+    "settle.typed-values",
+    concat!(
+        module!(),
+        "fn k(b: Bag) -> [Key] { return b.keys }\nfn v(b: Bag) -> [Key.Value] { return b.values }"
+    )
+);
+bad!(
+    typed_values_bad,
+    "settle.typed-values",
+    codes::MISMATCH,
+    concat!(module!(), "fn v(b: Bag) -> [f64] { return b.values }")
+);
+
+// ---- [settle.typed-literal] a literal result takes the core's default, which the kind must list ----
+ok!(
+    typed_literal_ok,
+    "settle.typed-literal",
+    program!(".calc(c, (bag) => 2.5)")
+);
+bad!(
+    typed_literal_bad,
+    "settle.typed-literal",
+    codes::LITERAL_RANGE,
+    program!(".calc(c, (bag) => 2)")
+);
+
+// ---- [settle.value-sources] a Key.Value comes only from a read by an untyped name ----
+ok!(
+    value_sources_ok,
+    "settle.value-sources",
+    concat!(module!(), "fn f(b: Bag, c: Key) -> Key.Value? { return b[c] }")
+);
+bad!(
+    value_sources_bad,
+    "settle.value-sources",
+    codes::MISMATCH,
+    concat!(module!(), "fn f() -> Key.Value { return 1.5 }")
+);

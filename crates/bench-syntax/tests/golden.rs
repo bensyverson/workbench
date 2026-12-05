@@ -10,6 +10,7 @@
 
 mod common;
 
+use bench_syntax::parse;
 use common::{big_stack, canonical_dump, dump_hash, goldens, mutate, save_dump, stage2};
 
 #[test]
@@ -64,6 +65,11 @@ fn mutant_dumps_match_the_js_parser() {
     big_stack(mutant_dumps);
 }
 
+/// Stage 1 mutants that do not parse, whose error recovery differs from the JS parser's because the
+/// Rust parser knows stage 2 words (`name`, `Name<T`, a case's unnamed field). Found by comparing
+/// every mutant `stage2` does not skip; each is asserted still to differ and still not to parse.
+const RECOVERY_DIFFERS: [usize; 4] = [2229, 2865, 3289, 3686];
+
 fn mutant_dumps() {
     let (corpus, strings, golden) = (goldens::corpus(), goldens::test_strings(), goldens::mutants());
     let pool = goldens::pool(&corpus, &strings);
@@ -76,8 +82,15 @@ fn mutant_dumps() {
             skipped += 1;
             continue;
         }
-        compared += 1;
         let got = dump_hash(src);
+        if RECOVERY_DIFFERS.contains(&i) {
+            // A source with a parse error: the tree after recovery follows stage 2 grammar now.
+            assert!(!parse(src).ok(), "mutant {i} parses now: compare it");
+            assert_ne!(&got, want, "mutant {i} matches its golden now: compare it");
+            skipped += 1;
+            continue;
+        }
+        compared += 1;
         assert_eq!(
             &got,
             want,

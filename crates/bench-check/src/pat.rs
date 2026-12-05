@@ -311,8 +311,15 @@ impl Cx<'_> {
                             "Use a `match` arm with one pattern to bind fields.",
                         );
                     }
+                    let one_field = cases[i].fields.len() == 1 && bs.len() == 1;
                     for b in bs {
-                        let Some(fi) = cases[i].fields.iter().position(|f| f.name == b.field) else {
+                        // [case.one-field-binder]: a case with one field binds it under any name.
+                        let found = if one_field {
+                            Some(0)
+                        } else {
+                            cases[i].fields.iter().position(|f| f.name == b.field)
+                        };
+                        let Some(fi) = found else {
                             self.err(
                                 b.span,
                                 codes::BAD_PATTERN,

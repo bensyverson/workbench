@@ -50,3 +50,30 @@ rt!(
     "type Unit = f64 in 0...1\nfn main() -> f64 { let u: Unit = Unit(nan)\nreturn u }",
     "trap:conversion"
 );
+
+// Added for the review's surviving mutants: a clamp that is not a no-op, and a float given to an
+// `int in` conversion.
+rt!(
+    clamp_moves_both_ends_of_a_float_range,
+    "settle.clamped",
+    "fn hold(x: f64) -> f64 in 0.25...1 { return x.clamped() }\nfn main() -> (f64, f64, f64, f64) { return (hold(-5.0), hold(1.5), hold(0.25), hold(1.0)) }",
+    "(0.25, 1, 0.25, 1)"
+);
+rt!(
+    clamp_int_moves_both_ends,
+    "settle.clamped",
+    "fn hold(x: int) -> int in -2...3 { return x.clamped() }\nfn main() -> (int, int, int, int) { return (hold(-9), hold(9), hold(-2), hold(3)) }",
+    "(-2, 3, -2, 3)"
+);
+rt!(
+    conversion_of_a_fraction_into_an_int_range_traps,
+    "decide.range-conversion",
+    "type U = int in 0...9\nfn main() -> int { let x: f64 = 2.5\nlet u: U = U(x)\nreturn u }",
+    "trap:conversion"
+);
+rt!(
+    conversion_into_an_int_range_in_range,
+    "decide.range-conversion",
+    "type U = int in 0...9\nfn main() -> int { let x: f64 = 4.0\nlet u: U = U(x)\nreturn u }",
+    "4"
+);

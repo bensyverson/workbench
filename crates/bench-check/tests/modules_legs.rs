@@ -136,3 +136,112 @@ fn the_module_legs_that_parse_are_still_refused_by_unbuilt_checks() {
     }
     assert_eq!(checked, 20);
 }
+
+/// What the checker says of each leg file that parses, by code set, and the first finding's text: the
+/// legs are old drafts, so each refusal is the leg's own (a name the draft calls differently, a
+/// constant written without a type, a step the builder lacks), not a gap in the checker, except as
+/// noted in the report; the spec wins. `A059` (a stage 2 construct not built yet) and `A031` on a
+/// Program's own `let` are checker gaps still to close.
+const LEG_FINDINGS: &[(&str, &[&str])] = &[
+    (
+        "modules1/fm-haiku/epiano.bench",
+        &["A001", "A005", "A034", "A036", "A059"],
+    ),
+    (
+        "modules1/fm-sonnet/epiano.bench",
+        &["A001", "A002", "A005", "A034", "A036", "A059"],
+    ),
+    ("modules1/langplay-haiku/playground.bench", &["A063"]),
+    ("modules1/langplay-sonnet/playground.bench", &["A063"]),
+    ("modules2/fm-haiku/epiano.bench", &["A001", "A005", "A034", "A036"]),
+    ("modules2/fm-haiku/graph.bench", &["A033"]),
+    (
+        "modules2/fm-sonnet/epiano.bench",
+        &["A001", "A005", "A034", "A036", "A057", "A059"],
+    ),
+    ("modules2/langplay-haiku/playground.bench", &["A031", "A063"]),
+    ("modules2/langplay-sonnet/playground.bench", &["A031", "A063"]),
+    (
+        "modules4/data-haiku/sales.bench",
+        &["A001", "A005", "A031", "A034", "A036", "A059"],
+    ),
+    (
+        "modules4/data-sonnet/sales.bench",
+        &["A001", "A031", "A034", "A036", "A063"],
+    ),
+    (
+        "modules5/data-haiku/sales.bench",
+        &["A001", "A005", "A031", "A034", "A036"],
+    ),
+    (
+        "modules5/data-sonnet/data.bench",
+        &["A001", "A005", "A010", "A024", "A033", "A034", "A048", "A059"],
+    ),
+    (
+        "modules5/data-sonnet/sales.bench",
+        &["A001", "A007", "A010", "A012", "A034", "A036", "A066"],
+    ),
+    (
+        "modules6/data-haiku/sales.bench",
+        &["A001", "A005", "A031", "A034", "A036"],
+    ),
+    (
+        "modules6/data-sonnet/data.bench",
+        &["A001", "A002", "A005", "A007", "A024", "A033", "A034", "A048", "A053"],
+    ),
+    (
+        "modules6/data-sonnet/sales.bench",
+        &["A001", "A007", "A010", "A034", "A036", "A066"],
+    ),
+    (
+        "modules7/data-haiku/data.bench",
+        &["A001", "A005", "A007", "A024", "A033", "A048"],
+    ),
+    (
+        "modules7/data-haiku/sales.bench",
+        &["A001", "A007", "A010", "A034", "A036", "A066"],
+    ),
+    (
+        "modules7/data-sonnet/sales.bench",
+        &["A001", "A031", "A034", "A036", "A063"],
+    ),
+];
+
+#[test]
+fn each_module_leg_that_parses_is_refused_with_the_listed_codes() {
+    let listed: Vec<&str> = PARSE_REFUSED.iter().map(|(p, _)| *p).collect();
+    let mut seen: Vec<(String, Vec<String>)> = Vec::new();
+    for f in module_files().iter().filter(|f| !listed.contains(&f.as_str())) {
+        let path = legs().join(f);
+        let src = std::fs::read_to_string(&path).expect("read");
+        let dir = path.parent().expect("dir");
+        let mut m = MemorySources::new();
+        for e in std::fs::read_dir(dir).expect("dir") {
+            let e = e.expect("entry").path();
+            if e.extension().is_some_and(|x| x == "bench") {
+                m = m.with_file(
+                    e.file_name().and_then(|n| n.to_str()).expect("name"),
+                    &std::fs::read_to_string(&e).expect("read"),
+                );
+            }
+        }
+        let c = check(path.file_name().and_then(|n| n.to_str()).expect("name"), &src, &m);
+        let mut codes: Vec<String> = c
+            .diagnostics
+            .iter()
+            .filter(|d| d.file.0 == 0)
+            .map(|d| d.diagnostic.code.to_string())
+            .collect();
+        codes.sort();
+        codes.dedup();
+        seen.push((f.clone(), codes));
+    }
+    let want: Vec<(String, Vec<String>)> = LEG_FINDINGS
+        .iter()
+        .map(|(p, c)| (p.to_string(), c.iter().map(|x| x.to_string()).collect()))
+        .collect();
+    assert_eq!(
+        seen, want,
+        "a leg's refusals changed: update LEG_FINDINGS and the report"
+    );
+}

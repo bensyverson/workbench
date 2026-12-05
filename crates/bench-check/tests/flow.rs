@@ -606,3 +606,27 @@ fn a_refused_let_in_one_function_does_not_hide_the_next() {
     let n = c.codes().iter().filter(|&&k| k == codes::NOT_ASSIGNED).count();
     assert_eq!(n, 2, "{:?}", c.codes());
 }
+
+// ---- [inout.one-place] a write through a map entry whose value passes the map as inout ----
+const REM: &str = "fn rem(m: inout [String: int]) -> int {\n  m.remove(\"a\")\n  return 1\n}\n";
+ok!(
+    one_place_map_write_value_after_ok,
+    "inout.one-place",
+    &format!(
+        "{REM}fn f() -> int {{\n  var m: [String: int] = [\"a\": 10]\n  var other: [String: int] = []\n  m[\"a\", default: 5] += rem(&other)\n  let k = rem(&m)\n  m[\"a\", default: 5] += k\n  return m[\"a\", default: 99]\n}}"
+    )
+);
+bad!(
+    one_place_map_write_value_bad,
+    "inout.one-place",
+    codes::OVERLAPPING_PLACES,
+    &format!(
+        "{REM}fn f() -> int {{\n  var m: [String: int] = [\"a\": 10]\n  m[\"a\", default: 5] += rem(&m)\n  return m[\"a\", default: 99]\n}}"
+    )
+);
+bad!(
+    one_place_map_write_set_bad,
+    "inout.one-place",
+    codes::OVERLAPPING_PLACES,
+    "record S { m: [String: int] }\nfn rems(s: inout S) -> int {\n  s.m.remove(\"a\")\n  return 1\n}\nfn f(q: S) -> int {\n  var s = q\n  s.m[\"a\", default: 5] = rems(&s)\n  return 0\n}"
+);

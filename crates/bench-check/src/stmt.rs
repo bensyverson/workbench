@@ -309,7 +309,17 @@ impl Cx<'_> {
             match self.kind(t).clone() {
                 TyKind::List { elem, .. } => (elem, ForSource::List),
                 TyKind::Bytes => (U8, ForSource::Bytes),
-                TyKind::Map(k, v) => (self.sema.types.tuple(vec![k, v]), ForSource::Map),
+                TyKind::Map(k, v) => {
+                    // A name and its value that come out together keep their type (`[typed.together]`).
+                    let k = match self.kind(k).clone() {
+                        TyKind::NameKind(d) if self.sema.types.has_entry(v, d) => {
+                            let e = self.sema.types.intern(TyKind::Entry(d));
+                            self.sema.types.intern(TyKind::TypedName(d, e))
+                        }
+                        _ => k,
+                    };
+                    (self.sema.types.tuple(vec![k, v]), ForSource::Map)
+                }
                 TyKind::Error | TyKind::Never => (ERROR, ForSource::List),
                 other => {
                     let shown = self.show(t);
@@ -389,8 +399,11 @@ impl Cx<'_> {
             self.expr(value, None);
             return;
         }
+        // A place that holds a range keeps it beside its base type: what is written must fit it
+        // (`[range.into]`), as an initializer or an argument does.
+        let ranged = self.range_of_expr(target).filter(|_| !is_map_read);
         if op == AssignOp::Set {
-            self.expr_as(value, place);
+            self.expr_as(value, ranged.unwrap_or(place));
             return;
         }
         let rt = self.expr(value, Some(place));
@@ -408,6 +421,16 @@ impl Cx<'_> {
         let result = self.arith_type(bop, place, rt, span);
         if result != ERROR && result != place {
             self.mismatch(span, place, result);
+        } else if let Some(r) = ranged
+            && result != ERROR
+        {
+            let shown = self.show(r);
+            self.err(
+                span,
+                codes::RANGE_PLACE,
+                format!("The result of this operation is a plain number, and the place is `{shown}`."),
+                "Write `<x> = (<x> + <y>).clamped()`, or convert it with an alias.",
+            );
         }
     }
 

@@ -158,7 +158,68 @@ impl Cx<'_> {
         self.loop_depth -= 1;
     }
 
+    /// `[inout.one-place]`: a write whose place goes through a map entry, with a value that passes
+    /// that map (or a place holding it) as `inout`: the value may change the map the place names.
+    fn map_write_conflict(&mut self, target: ExprId, value: ExprId) {
+        let mut holders: Vec<Place> = Vec::new();
+        let mut e = self.peel(target);
+        loop {
+            match &self.ast()[e].kind {
+                ExprKind::Index { object, .. } => {
+                    if matches!(
+                        self.f.expr(e).map(|i| &i.res),
+                        Some(Res::Index(IndexKind::Map | IndexKind::MapKnown))
+                    ) && let Some(p) = self.change_place(*object)
+                    {
+                        holders.push(p);
+                    }
+                    e = self.peel(*object);
+                }
+                ExprKind::Member { object, .. } => e = self.peel(*object),
+                _ => break,
+            }
+        }
+        if holders.is_empty() {
+            return;
+        }
+        struct Calls<'c, 'a> {
+            cx: &'c Cx<'a>,
+            found: Vec<(ExprId, Place)>,
+        }
+        impl Visitor for Calls<'_, '_> {
+            fn expr(&mut self, id: ExprId) {
+                if let Some(ExprInfo { res: Res::Call(c), .. }) = self.cx.f.expr(id) {
+                    for a in c.args.iter().filter(|a| a.inout) {
+                        if let Some(p) = self.cx.change_place(a.expr) {
+                            self.found.push((a.expr, p));
+                        }
+                    }
+                }
+            }
+        }
+        let mut v = Calls {
+            cx: self,
+            found: Vec::new(),
+        };
+        walk_expr(&self.f.parsed, value, &mut v);
+        let found = v.found;
+        for (arg, p) in found {
+            if holders.iter().any(|h| h.overlaps(&p)) {
+                let (a, t) = (self.render(arg), self.render(target));
+                let span = self.ast()[arg].span;
+                self.err(
+                    span,
+                    codes::OVERLAPPING_PLACES,
+                    format!("This call may change `{a}`, the map that the place `{t}` goes through."),
+                    "The value must not change the map the place names. Compute it into a `let` first, then assign.",
+                );
+                return;
+            }
+        }
+    }
+
     fn assign(&mut self, op: AssignOp, target: ExprId, value: ExprId) {
+        self.map_write_conflict(target, value);
         self.expr(value);
         let t = self.peel(target);
         if op == AssignOp::Set

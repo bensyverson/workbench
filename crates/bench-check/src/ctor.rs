@@ -208,7 +208,20 @@ impl Cx<'_> {
         span: Span,
     ) -> Vec<(u32, ExprId)> {
         let mut out: Vec<(u32, ExprId)> = Vec::new();
-        for a in args {
+        // A case that declares a name takes it first, by position (`[case.new-name]`).
+        let lead = fields
+            .iter()
+            .position(|f| f.declares && !matches!(self.kind(f.ty), TyKind::List { .. } | TyKind::Map(..)));
+        for (n, a) in args.iter().enumerate() {
+            if a.label.is_none()
+                && n == 0
+                && self.chain_depth > 0
+                && let Some(i) = lead
+            {
+                self.case_field_value(&fields[i], a.value);
+                out.push((i as u32, a.value));
+                continue;
+            }
             let Some(label) = &a.label else {
                 self.expr(a.value, None);
                 let first = fields.first().map(|f| f.name.as_str()).unwrap_or("<field>");
@@ -251,7 +264,15 @@ impl Cx<'_> {
                     "Remove the `&`.",
                 );
             }
-            self.expr_as(a.value, fields[i].ty);
+            if lead == Some(i) && self.chain_depth > 0 {
+                self.err(
+                    a.span,
+                    codes::LABEL,
+                    format!("`{label}:` is not written: the name is the first argument, with no label."),
+                    "Write the new name first: `.<step>(<name>, <field>: <value>)`.",
+                );
+            }
+            self.case_field_value(&fields[i], a.value);
             out.push((i as u32, a.value));
         }
         for (i, f) in fields.iter().enumerate() {
@@ -384,6 +405,28 @@ impl Cx<'_> {
                         ("", l, false, StringFrom::Chars)
                     }
                 };
+                if args.len() == 1 && args[0].label.is_none() {
+                    // `String(<name>)` is the name's text; anything else is a list of Chars.
+                    let t = self.expr(args[0].value, Some(want));
+                    let from = if matches!(self.kind(t), TyKind::NameKind(_)) {
+                        StringFrom::Name
+                    } else if self.coerce(args[0].value, t, want) {
+                        StringFrom::Chars
+                    } else {
+                        return Some(Out::plain(STRING));
+                    };
+                    let call = CallInfo {
+                        target: CallTarget::StringFrom(from),
+                        args: vec![CallArg {
+                            expr: args[0].value,
+                            inout: false,
+                        }],
+                        ufcs: false,
+                        type_args: Vec::new(),
+                        fails: Fails::No,
+                    };
+                    return Some(Out::new(STRING, Res::Call(Box::new(call))));
+                }
                 if args.len() != 1 || (args[0].label.is_some() && label.is_empty()) {
                     for a in args {
                         self.expr(a.value, None);

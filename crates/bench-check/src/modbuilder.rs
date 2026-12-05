@@ -41,6 +41,7 @@ pub(crate) fn resolve_builder(src: &Sources, sema: &mut Sema, d: DeclRef, fields
             name: f.name.clone(),
             ty: read,
             default: f.default,
+            declares: false,
         });
         steps.push(step);
     }
@@ -66,11 +67,19 @@ fn field_step(src: &Sources, sema: &mut Sema, file: FileId, f: &Field) -> (TyId,
         form: StepForm::Once,
         item: None,
         kind: None,
+        named_ty: None,
         required: !optional,
         min: None,
         max: None,
     };
-    let name_kind = |sema: &Sema, t: TyId| matches!(sema.types.kind(t), TyKind::NameKind(_)).then_some(t);
+    // A kind of name, from `<Name>` or `<Name><f64>` (which also fixes the names' type).
+    let name_kind = |sema: &mut Sema, t: TyId| -> Option<(TyId, Option<TyId>)> {
+        match sema.types.kind(t).clone() {
+            TyKind::NameKind(_) => Some((t, None)),
+            TyKind::TypedName(d, x) => Some((sema.types.intern(TyKind::NameKind(d)), Some(x))),
+            _ => None,
+        }
+    };
     match &ast[node].kind {
         TypeKind::List { elem, max, min, .. } => {
             step.min = limit(src, file, *min);
@@ -79,14 +88,30 @@ fn field_step(src: &Sources, sema: &mut Sema, file: FileId, f: &Field) -> (TyId,
             if let TypeKind::New(inner) = &ast[*elem].kind {
                 let k = resolve_type(src, sema, file, &[], *inner);
                 step.form = StepForm::New;
-                step.kind = name_kind(sema, k);
-                let read = sema.types.list(k);
+                let nk = name_kind(sema, k);
+                if nk.is_none() && k != ERROR {
+                    let shown = sema.types.show(k);
+                    sema.err(
+                        file,
+                        codes::NAME_KIND,
+                        ast[*inner].span,
+                        format!("`new {shown}` declares a name, and `{shown}` is not a kind of name."),
+                        "Declare the kind with `name <Name>` and write `[new <Name>]`.",
+                    );
+                }
+                step.kind = nk.map(|(t, _)| t);
+                step.named_ty = nk.and_then(|(_, x)| x);
+                let read = sema.types.list(nk.map_or(k, |(t, _)| t));
                 return (read, step);
             }
             let et = resolve_type(src, sema, file, &[], *elem);
-            if let Some(k) = name_kind(sema, et) {
+            if matches!(sema.types.kind(et), TyKind::Union(_)) {
+                step.form = StepForm::UnionList;
+                step.item = Some(et);
+            } else if let Some((k, _)) = name_kind(sema, et) {
                 step.form = StepForm::Names;
                 step.kind = Some(k);
+                return (sema.types.list(k), step);
             } else {
                 step.form = StepForm::List;
                 step.item = Some(et);
@@ -99,12 +124,13 @@ fn field_step(src: &Sources, sema: &mut Sema, file: FileId, f: &Field) -> (TyId,
             step.min = limit(src, file, *min);
             step.max = limit(src, file, *max);
             step.required = false;
-            let k = resolve_type(src, sema, file, &[], *key);
-            let v = resolve_type(src, sema, file, &[], *value);
+            let (k, v) = crate::typeres::resolve_map_parts(src, sema, file, &[], *key, *value);
             step.form = StepForm::Map;
-            step.kind = name_kind(sema, k);
+            let nk = name_kind(sema, k);
+            step.kind = nk.map(|(t, _)| t);
+            step.named_ty = nk.and_then(|(_, x)| x);
             step.item = Some(v);
-            (sema.types.map(k, v), step)
+            (sema.types.map(nk.map_or(k, |(t, _)| t), v), step)
         }
         TypeKind::Func { .. } => {
             let t = resolve_type(src, sema, file, &[], node);
@@ -126,6 +152,71 @@ fn field_step(src: &Sources, sema: &mut Sema, file: FileId, f: &Field) -> (TyId,
                 t
             };
             (read, step)
+        }
+    }
+}
+
+/// A builder's step names are its field names, the case names of its union-list fields and the
+/// step functions whose first parameter takes it; they must all differ (`[settle.builder-names]`).
+pub(crate) fn check_builder_names(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head) {
+    let file = d.file;
+    let parsed = &src.files[file.0 as usize].parsed;
+    let ast = &parsed.ast;
+    let mut taken: Vec<String> = sema
+        .builders
+        .get(&d)
+        .map(|steps| steps.iter().map(|s| s.name.clone()).collect())
+        .unwrap_or_default();
+    // The case names of union-list fields.
+    let unions: Vec<DeclRef> = sema
+        .builders
+        .get(&d)
+        .map(|steps| {
+            steps
+                .iter()
+                .filter(|s| s.form == StepForm::UnionList)
+                .filter_map(|s| match s.item.map(|t| sema.types.kind(t).clone()) {
+                    Some(TyKind::Union(u)) => Some(u),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    for u in unions {
+        crate::decls::resolve_decl(src, sema, u);
+        let Some(DeclInfo::Union { cases }) = sema.info(u).cloned() else {
+            continue;
+        };
+        for c in cases {
+            if taken.contains(&c.name) {
+                sema.err(
+                    file,
+                    codes::BUILDER_STEP,
+                    head.span,
+                    format!("The step name `{}` is used twice in `{}`.", c.name, head.name),
+                    "A field, a case of a union-list field and a step function must all have different names.",
+                );
+            } else {
+                taken.push(c.name);
+            }
+        }
+    }
+    for decl in &parsed.file.decls {
+        let Decl::Fn(f) = decl else { continue };
+        let Some(p) = f.params.first() else { continue };
+        let takes_builder =
+            matches!(&ast[p.param_type].kind, TypeKind::Named { name, qualifier: None } if *name == head.name);
+        if takes_builder && taken.contains(&f.head.name) {
+            sema.err(
+                file,
+                codes::BUILDER_STEP,
+                f.head.span,
+                format!(
+                    "The step function `{}` has the name of a step of `{}`.",
+                    f.head.name, head.name
+                ),
+                "A field, a case of a union-list field and a step function must all have different names.",
+            );
         }
     }
 }
