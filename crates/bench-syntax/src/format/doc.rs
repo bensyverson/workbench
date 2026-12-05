@@ -25,6 +25,10 @@ pub enum Doc {
     Group(Box<Doc>, bool),
     /// The first when the enclosing group is broken, else the second.
     IfBreak(Box<Doc>, Box<Doc>),
+    /// The first when it fits the width flat, else the second, a block body that is broken. The
+    /// width check of an enclosing group sees only the second one's first line, so a lambda that
+    /// is too long for one line still hugs its call's parentheses.
+    Choice(Box<Doc>, Box<Doc>),
     /// Text that goes at the end of the current line, whatever else is printed there, and counts
     /// for no width (a trailing comment).
     Suffix(String),
@@ -40,6 +44,21 @@ pub fn concat(parts: Vec<Doc>) -> Doc {
 
 pub fn group(d: Doc) -> Doc {
     Doc::Group(Box::new(d), false)
+}
+
+/// Whether the document has a line of its own in it, however it is laid out: a hard line, a
+/// forced group, a block body, or text with a newline.
+pub fn has_hard_break(d: &Doc) -> bool {
+    match d {
+        Doc::Nil | Doc::Line | Doc::SoftLine | Doc::Suffix(_) => false,
+        Doc::Text(s) => s.contains('\n'),
+        Doc::HardLine | Doc::Nest(_) => true,
+        Doc::Group(x, forced) => *forced || has_hard_break(x),
+        Doc::Indent(x) => has_hard_break(x),
+        Doc::Concat(parts) => parts.iter().any(has_hard_break),
+        Doc::IfBreak(a, b) => has_hard_break(a) || has_hard_break(b),
+        Doc::Choice(..) => true,
+    }
 }
 
 pub fn indent(d: Doc) -> Doc {
@@ -136,6 +155,7 @@ fn fits(room: isize, first: Cmd<'_>, rest: &[Cmd<'_>]) -> bool {
                 stack.push((ind, if *forced { Mode::Break } else { mode }, d));
             }
             Doc::IfBreak(b, f) => stack.push((ind, mode, if mode == Mode::Break { b } else { f })),
+            Doc::Choice(_, broken) => stack.push((ind, mode, broken)),
         }
     }
 }
@@ -174,6 +194,14 @@ pub fn print(doc: &Doc, width: usize) -> String {
                 stack.push((ind, if broken { Mode::Break } else { Mode::Flat }, x));
             }
             Doc::IfBreak(b, f) => stack.push((ind, mode, if mode == Mode::Break { b } else { f })),
+            Doc::Choice(flat, broken) => {
+                let room = p.width as isize - p.col.max(p.owed.unwrap_or(0)) as isize;
+                if fits(room, (ind, Mode::Flat, flat), &stack) {
+                    stack.push((ind, Mode::Flat, flat));
+                } else {
+                    stack.push((ind, Mode::Break, broken));
+                }
+            }
             Doc::Suffix(s) => p.suffix.push_str(s),
         }
     }

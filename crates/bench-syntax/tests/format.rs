@@ -24,10 +24,177 @@ fn a_function_gets_spaces_indent_and_a_blank_line_after_the_header() {
 }
 
 #[test]
-fn blocks_are_always_multi_line_and_an_empty_one_is_braces() {
+fn an_empty_block_is_braces_and_function_bodies_always_break() {
     assert_eq!(
-        fmt("bench 1\nfn f(x: int) { if x > 0 { return }\n}\nfn g() {}\n"),
-        "bench 1\n\nfn f(x: int) {\n  if x > 0 {\n    return\n  }\n}\n\nfn g() {}\n"
+        fmt("bench 1\nfn f(x: int) { return }\nfn g() {}\n"),
+        "bench 1\n\nfn f(x: int) {\n  return\n}\n\nfn g() {}\n"
+    );
+}
+
+// ---- one-line blocks ----
+
+/// `body` as the sole statement of `f`, formatted, without the header and the `fn` lines.
+fn inner(body: &str) -> String {
+    let out = fmt(&format!("bench 1\nfn f() {{\n{body}\n}}\n"));
+    let lines: Vec<&str> = out.lines().collect();
+    let mut s = lines[3..lines.len() - 1].join("\n");
+    s.push('\n');
+    s.replace("\n  ", "\n").trim_start_matches("  ").to_string()
+}
+
+#[test]
+fn a_short_one_statement_block_prints_on_one_line_for_every_simple_statement() {
+    assert_eq!(inner("if x == none {\nreturn y\n}"), "if x == none { return y }\n");
+    assert_eq!(inner("if a {\nreturn\n}"), "if a { return }\n");
+    assert_eq!(inner("while a {\nbreak\n}"), "while a { break }\n");
+    assert_eq!(inner("for x in xs {\ncontinue\n}"), "for x in xs { continue }\n");
+    assert_eq!(inner("if a {\nfail(\"no\")\n}"), "if a { fail(\"no\") }\n");
+    assert_eq!(inner("if a {\nn = 1\n}"), "if a { n = 1 }\n");
+    assert_eq!(inner("if a {\nn += 1\n}"), "if a { n += 1 }\n");
+    assert_eq!(inner("for x in xs {\nf(x)\n}"), "for x in xs { f(x) }\n");
+}
+
+#[test]
+fn a_match_arm_block_and_a_lambda_block_print_on_one_line() {
+    assert_eq!(
+        inner("match t {\n.a(v) => {\nreturn v\n}\n.b => {\nf()\nreturn 0\n}\n}"),
+        "match t {\n  .a(v) => { return v }\n  .b => {\n    f()\n    return 0\n  }\n}\n"
+    );
+    assert_eq!(
+        inner("let y = xs.map((x) => {\nreturn x+1\n})"),
+        "let y = xs.map((x) => { return x + 1 })\n"
+    );
+}
+
+#[test]
+fn a_block_that_is_not_one_simple_statement_breaks() {
+    assert_eq!(
+        inner("if a {\nreturn 1\nreturn 2\n}"),
+        "if a {\n  return 1\n  return 2\n}\n"
+    );
+    assert_eq!(inner("if a {\nlet z = 1\n}"), "if a {\n  let z = 1\n}\n");
+    assert_eq!(inner("if a {\nif b { return }\n}"), "if a {\n  if b { return }\n}\n");
+    assert_eq!(
+        inner("for x in xs {\nwhile b { break }\n}"),
+        "for x in xs {\n  while b { break }\n}\n"
+    );
+    assert_eq!(inner("if a {\nf(g)\ng(h)\n}"), "if a {\n  f(g)\n  g(h)\n}\n");
+}
+
+#[test]
+fn a_statement_that_has_lines_of_its_own_keeps_its_block_broken() {
+    assert_eq!(
+        inner("if a {\nxs.each((x) => {\nreturn x+1\nreturn x\n})\n}"),
+        "if a {\n  xs.each((x) => {\n    return x + 1\n    return x\n  })\n}\n"
+    );
+    assert_eq!(
+        inner("if a {\nreturn match t { .a => 1\n_ => 2 }\n}"),
+        "if a {\n  return match t {\n    .a => 1\n    _ => 2\n  }\n}\n"
+    );
+}
+
+#[test]
+fn a_lambda_block_too_long_for_a_line_still_hugs_the_parentheses() {
+    let w = "w".repeat(100);
+    assert_eq!(
+        inner(&format!("let y = f(a, (x) => {{\nreturn x + {w}\n}})")),
+        format!("let y = f(a, (x) => {{\n  return x + {w}\n}})\n")
+    );
+    assert_eq!(
+        inner("if a {\nxs.each((x) => {\nreturn x\n})\n}"),
+        "if a {\n  xs.each((x) => { return x })\n}\n"
+    );
+}
+
+#[test]
+fn a_comment_anywhere_inside_the_braces_breaks_the_block() {
+    assert_eq!(inner("if a { // why\nreturn 1\n}"), "if a {\n  // why\n  return 1\n}\n");
+    assert_eq!(inner("if a {\nreturn 1 // why\n}"), "if a {\n  return 1 // why\n}\n");
+    assert_eq!(
+        inner("if a {\nreturn 1\n// why\n}"),
+        "if a {\n  return 1\n  // why\n}\n"
+    );
+    assert_eq!(
+        inner("if a {\nf(1, // why\n2)\n}"),
+        "if a {\n  f(\n    1, // why\n    2,\n  )\n}\n"
+    );
+    assert_eq!(inner("if a { return 1 } // after"), "if a { return 1 } // after\n");
+}
+
+/// `if c { return v }` as a statement in `f`, indent 2: padded with a name so the line is `len` wide.
+fn guard_of_width(len: usize) -> String {
+    let base = "  if c { return v }".len();
+    format!(
+        "bench 1\nfn f() {{\nif c {{ return {} }}\n}}\n",
+        "v".repeat(1 + len - base)
+    )
+}
+
+#[test]
+fn the_one_line_form_fits_up_to_exactly_the_width() {
+    let fits = fmt(&guard_of_width(120));
+    assert_eq!(fits.lines().nth(3).unwrap().len(), 120);
+    assert!(fits.contains(" { return v"), "{fits}");
+    assert_eq!(fits.lines().count(), 5, "{fits}");
+    let over = fmt(&guard_of_width(121));
+    assert_eq!(over.lines().count(), 7, "{over}");
+    assert!(over.contains("if c {\n    return v"), "{over}");
+}
+
+#[test]
+fn an_else_chain_fits_as_one_line_up_to_exactly_the_width() {
+    let chain = |n: usize| {
+        format!(
+            "bench 1\nfn f() {{\nif c {{ return {} }} else {{ return 2 }}\n}}\n",
+            "v".repeat(n)
+        )
+    };
+    let base = "  if c { return  } else { return 2 }".len();
+    let fits = fmt(&chain(120 - base));
+    let over = fmt(&chain(121 - base));
+    assert_eq!(fits.lines().nth(3).unwrap().len(), 120, "{fits}");
+    assert!(fits.lines().nth(3).unwrap().ends_with(" } else { return 2 }"), "{fits}");
+    assert!(over.lines().nth(3).unwrap().ends_with("if c {"), "{over}");
+    assert!(over.contains("\n  } else {\n    return 2\n  }"), "{over}");
+}
+
+#[test]
+fn an_else_chain_is_laid_out_as_one_when_every_branch_fits_all_print_on_one_line() {
+    assert_eq!(
+        inner("if a {\nreturn 1\n} else if b {\nreturn 2\n} else {\nreturn 3\n}"),
+        "if a { return 1 } else if b { return 2 } else { return 3 }\n"
+    );
+}
+
+#[test]
+fn an_else_chain_with_a_branch_that_cannot_be_one_line_breaks_every_branch() {
+    assert_eq!(
+        inner("if a {\nreturn 1\n} else {\nreturn 2\nreturn 3\n}"),
+        "if a {\n  return 1\n} else {\n  return 2\n  return 3\n}\n"
+    );
+    assert_eq!(
+        inner("if a {\nreturn 1\n} else if b {\nlet z = 1\n} else {\nreturn 3\n}"),
+        "if a {\n  return 1\n} else if b {\n  let z = 1\n} else {\n  return 3\n}\n"
+    );
+}
+
+#[test]
+fn an_else_chain_whose_line_is_too_long_breaks_every_branch() {
+    let w = "w".repeat(40);
+    let got = inner(&format!(
+        "if a {{\nreturn {w}\n}} else if b {{\nreturn {w}\n}} else {{\nreturn {w}\n}}"
+    ));
+    assert_eq!(
+        got,
+        format!("if a {{\n  return {w}\n}} else if b {{\n  return {w}\n}} else {{\n  return {w}\n}}\n")
+    );
+}
+
+#[test]
+fn a_comment_in_one_branch_breaks_the_whole_chain() {
+    assert_eq!(
+        inner("if a {\nreturn 1\n} else {\n// why\nreturn 2\n}"),
+        "if a {\n  return 1\n} else {\n  // why\n  return 2\n}\n"
     );
 }
 
@@ -108,8 +275,8 @@ fn a_lone_call_or_list_argument_hugs_the_parentheses() {
 #[test]
 fn a_block_lambda_in_a_call_hugs_the_parentheses() {
     assert_eq!(
-        fmt("bench 1\nfn f() {\nlet y = xs.map((x) => {\nreturn x+1\n})\n}\n"),
-        "bench 1\n\nfn f() {\n  let y = xs.map((x) => {\n    return x + 1\n  })\n}\n"
+        fmt("bench 1\nfn f() {\nlet y = xs.map((x) => {\nlet z = x+1\nreturn z\n})\n}\n"),
+        "bench 1\n\nfn f() {\n  let y = xs.map((x) => {\n    let z = x + 1\n    return z\n  })\n}\n"
     );
 }
 
@@ -367,6 +534,36 @@ fn comments_added_anywhere_survive_in_order() {
                 }
                 n += 1;
                 if let Err(e) = holds(&format!("commented {round}/{i}"), &commented) {
+                    panic!("{e}\n--- source\n{commented}");
+                }
+            }
+        }
+        assert!(n >= 500, "only {n} commented sources parse");
+    });
+}
+
+#[test]
+fn comments_added_to_formatted_sources_with_one_line_blocks_survive_in_order() {
+    big_stack(|| {
+        let (corpus, strings) = (goldens::corpus(), goldens::test_strings());
+        let pool: Vec<String> = goldens::pool(&corpus, &strings)
+            .iter()
+            .filter_map(|src| format(src).ok())
+            .collect();
+        assert!(
+            pool.iter().any(|s| s.contains(" { return ")),
+            "no one-line block in the pool"
+        );
+        let mut rng = Rng::new(777);
+        let mut n = 0;
+        for round in 0..10 {
+            for (i, src) in pool.iter().enumerate() {
+                let commented = with_comments(src, &mut rng);
+                if !parse(&commented).ok() {
+                    continue;
+                }
+                n += 1;
+                if let Err(e) = holds(&format!("formatted+commented {round}/{i}"), &commented) {
                     panic!("{e}\n--- source\n{commented}");
                 }
             }

@@ -145,6 +145,6 @@ impl Fmt<'_> {
             Some(Some(t)) => tail.push_str(&format!(" fails {}", self.ty(*t))),
         }
         tail.push(' ');
-        concat(vec![text(head), params, text(tail), self.block(f.body)])
+        concat(vec![text(head), params, text(tail), self.body(f.body)])
     }
 }
