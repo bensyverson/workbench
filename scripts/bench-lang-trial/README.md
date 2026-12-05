@@ -21,6 +21,7 @@ Drafts after round 9 are edits to [`kit/bench/LANGUAGE.md`](../../kit/bench/LANG
 - `drafts/round7/bench.md` and `drafts/modules5/modules.md`: round 6 and modules4 revised from [the combined run's findings](../../project/2026-12-04-bench-round6-and-modules-probe-round3-findings.md) (vector order, `toFixed` rounding, `slice`'s default end, `findIndex`, `unwrap`, narrowing of map reads; per-entry `<T>`, a kind that lists its types, one scope for nested builders, names of several kinds). `LEG-PROMPT-R7M5.md`: their rerun's briefs.
 - `drafts/round8/bench.md` and `drafts/modules6/modules.md`: the rerun's notation (a literal's place, `..<` precedence, an indexable vector, a builder union's `<T>`, one-field cases unlabeled, a top-level param as its own slider) and namespacing (`<package>.<name>`, `use … { <X> as <Y> }`, agreed with Ben). `task-data-module2.md`: the data task with two library packages whose exports clash. `LEG-PROMPT-M6.md`: its brief.
 - `drafts/round9/bench.md` and `drafts/modules7/modules.md`: the core as a prelude that your declarations and imports shadow (`core.<name>` reaches it; Ben's ruling), `use "<package>"` with no braces, `as` on types, `reads` on a stored function value, and a worked example of typed names read back. `LEG-PROMPT-M7.md`: the rerun's brief.
+- **Round 8, the first against the real checker:** `LEG-PROMPT-R8.md` (task 5 again, in Bench per `kit/bench/LANGUAGE.md`, iterated against `wb bench check` until `check-r8.sh` passes), `check-r8.sh <leg folder>` (builds or finds `target/release/wb`; checks every `.bench` in the folder; once clean, `check-r8-run.mjs` calls `sag`, `indices`, `codeIndex` and `geometryProblems` through `wb bench run` and compares them with the JavaScript original's answers; exit 1 on any finding) and the legs in `legs-r8/<leg>/`. `legs-r8/` sits beside `legs/`, not in it: the corpus tests in `crates/bench-syntax` and `crates/bench-check` hash every `.bench` under `legs/`, and a leg's file in progress would break their golden. Dispatch: below.
 - `LEG-PROMPT-M1.md`, `LEG-PROMPT-M2.md`: the brief of a module leg, rounds 1 and 2. `LEG-PROMPT-R6M4.md`: both briefs of the combined run, core round 6 (task 5) and modules round 4 (the data workbench).
 - `LEG-PROMPT.md` (round 1, task 1 only) `LEG-PROMPT-R2.md` (round 2, both tasks) `LEG-PROMPT-R3.md` (round 3, task 3) `LEG-PROMPT-R4.md` (round 4, task 3 again) and `LEG-PROMPT-R5.md` (round 5, task 4): the brief each leg gets.
 - `legs/<round>/<draft>-<model>/`: each leg's ports and `REPORT.md`.
@@ -28,6 +29,19 @@ Drafts after round 9 are edits to [`kit/bench/LANGUAGE.md`](../../kit/bench/LANG
 ## Usage
 
 Dispatch one agent per draft and model with the round's brief, writing into an empty `legs/<round>/<draft>-<model>/`, and save its final message there as `REPORT.md`. Blind legs are Sonnet and Haiku, never Opus. Count the marked lines with `grep -c "GUESS:" legs/<round>/*/*.bench` (and `DIFFERS:`, `REWRITE:`).
+
+### Dispatching round 8
+
+First `cargo build -p wb-cli --release` in the main checkout, and `mkdir` an empty `legs-r8/optics-sonnet/` and `legs-r8/optics-haiku/`. Then start one Sonnet and one Haiku agent (never Opus), each with this pointer (the Haiku one says `optics-haiku`):
+
+> You are a blind leg of the round 8 trial. Open /Users/ben/git/workbench/scripts/bench-lang-trial/LEG-PROMPT-R8.md, copy the fenced prompt under "The prompt" with `<leg>` replaced by `optics-sonnet`, and follow it exactly: it says what you may read, where you write (only /Users/ben/git/workbench/scripts/bench-lang-trial/legs-r8/optics-sonnet/) and what your final message must contain. Read nothing else in the repository that it does not list.
+
+Save each leg's final message as `legs-r8/<leg>/REPORT.md`, then read the legs:
+
+- Run `check-r8.sh <leg folder>` on each folder yourself first: a leg that says it passed and did not is itself a finding.
+- Count the marked lines with `grep -c "GUESS:" legs-r8/*/optics.bench` (and `DIFFERS:`, `REWRITE:`).
+- Per [dogfooding.md](../../project/dogfooding.md): a leg's guess is friction in our context, not a spec; read each misleading diagnostic against the checker's message and fix the message (TDD) before changing the language.
+- The run checks cover four small functions only. `crates/bench-eval/tests/ports.rs` compares the main thread's own port to the JavaScript original; a leg's `buildSystem`, `firstOrder` and `traceRay` can be run against the same golden inputs by hand if a finding calls for it.
 
 Findings: [round 1](../../project/2026-12-03-bench-language-trial-findings.md), [round 2](../../project/2026-12-03-bench-language-trial-round2-findings.md), [round 3](../../project/2026-12-04-bench-language-trial-round3-findings.md), [round 4](../../project/2026-12-04-bench-language-trial-round4-findings.md), [round 5](../../project/2026-12-04-bench-language-trial-round5-findings.md). The modules probe: [round 1](../../project/2026-12-04-bench-modules-probe-round1-findings.md), [round 2](../../project/2026-12-04-bench-modules-probe-round2-findings.md). Core round 6 and modules round 3, one run: [findings](../../project/2026-12-04-bench-round6-and-modules-probe-round3-findings.md).
 

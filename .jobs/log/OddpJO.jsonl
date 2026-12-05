@@ -5458,3 +5458,7 @@
 {"v":1,"rep":"OddpJO","seq":5458,"ts":1796431874110,"actor":"claude","type":"criterion_state","task":"u4I3xT","data":{"label":"The PEG and calculator ports match their originals on their task files' cases","state":"passed","prior":"pending","short_id":"hWr"}}
 {"v":1,"rep":"OddpJO","seq":5459,"ts":1796431874121,"actor":"claude","type":"criterion_state","task":"u4I3xT","data":{"label":"A findings doc lists every change each port needed","state":"passed","prior":"pending","short_id":"y9Q"}}
 {"v":1,"rep":"OddpJO","seq":5460,"ts":1796431876662,"actor":"safe47","type":"claimed","task":"u5Q7yA","data":{"duration":"4h","expires_at":1796446276}}
+{"v":1,"rep":"OddpJO","seq":5461,"ts":1796432173236,"actor":"claude","type":"criterion_state","task":"u4I3xT","data":{"label":"kit/bench's JS and spike/rust are deleted","state":"passed","prior":"pending","short_id":"3XP"}}
+{"v":1,"rep":"OddpJO","seq":5462,"ts":1796432173252,"actor":"claude","type":"done","task":"u4I3xT","data":{"note":"Ports landed f087d40f; JS parser retired in the commit after. Not code-reviewed separately: tests and goldens, plus deletions read in full by the integrator.","cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":5463,"ts":1796432173253,"actor":"claude","type":"unblocked","task":"2Dcv8Q","data":{"blocked_id":"2Dcv8Q","blocker_id":"u4I3xT","reason":"blocker_done"}}
+{"v":1,"rep":"OddpJO","seq":5464,"ts":1796432173254,"actor":"claude","type":"unblocked","task":"gJ6zjb","data":{"blocked_id":"gJ6zjb","blocker_id":"u4I3xT","reason":"blocker_done"}}
