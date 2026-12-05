@@ -262,10 +262,11 @@ fn the_wasm_link_stack_is_the_one_the_interpreter_assumes() {
 #[test]
 #[ignore = "a measuring tool; see its doc comment"]
 fn measure() {
-    let kb: usize = std::env::var("WB_STACK_KB")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .expect("set WB_STACK_KB");
+    // `npm run test:prerelease` runs every ignored test; with no size given there is nothing to measure.
+    let Some(kb) = std::env::var("WB_STACK_KB").ok().and_then(|s| s.parse::<usize>().ok()) else {
+        eprintln!("measure: set WB_STACK_KB to run it");
+        return;
+    };
     let budget = Budget::default();
     let only = std::env::var("WB_SHAPE").ok();
     for (i, shape) in SHAPES.iter().enumerate() {
