@@ -141,7 +141,7 @@ fn read_data(src: &Sources, sema: &mut Sema, d: DeclRef, head: Span, ty: TyId, p
 }
 
 /// What is wrong with a path, if anything (`[settle.file-paths]`).
-fn path_problem(path: &str, glob: bool) -> Option<&'static str> {
+pub(crate) fn path_problem(path: &str, glob: bool) -> Option<&'static str> {
     if path.is_empty() || path.starts_with('/') {
         return Some("is not a path inside the package");
     }

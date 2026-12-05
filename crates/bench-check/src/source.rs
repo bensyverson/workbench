@@ -213,6 +213,11 @@ impl Loader<'_> {
             let bench_syntax::ast::Decl::File { path: p, .. } = d else {
                 continue;
             };
+            // A path the check refuses (A061: outside the package, absolute, a bad glob) is never
+            // handed to the host, so its bytes can't leak into a diagnostic.
+            if crate::modfile::path_problem(p, p.contains('*')).is_some() {
+                continue;
+            }
             let full = join_path(&path, p);
             if p.contains('*') {
                 if !self.globs.contains_key(&full)
