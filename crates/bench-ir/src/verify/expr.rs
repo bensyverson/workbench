@@ -562,6 +562,9 @@ impl<'a> Walk<'a> {
     /// The type a place holds, after every step; each local the place names must be in scope and
     /// set.
     pub(super) fn place_ty(&mut self, place: &Place, at: Node) -> Option<TypeId> {
+        if let Some(span) = place.span {
+            self.check_span(at, span);
+        }
         let mut ok = true;
         for l in place.locals() {
             ok &= self.use_local(l, at);

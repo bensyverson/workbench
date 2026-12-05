@@ -113,10 +113,7 @@ fn f0 main(l0, l1, l2, l3) -> i32 fails string counted
     let l29 = "k":string @0:1236..1254
     let l30 = missing l28 key l29 @0:1236..1254
     let l31 = select(l30, wrap(0:i32), none i32?) @0:1236..1254
-    if l30 { @0:1236..1259
-      set l28[l29] = unwrap(l31) @0:1236..1259
-    }
-    set l28[l29] = int.add.i32(read l28[l29], 1:i32) @0:1236..1259
+    set l28[l29] = int.add.i32(select(l30, unwrap(l31), read l28[l29]), 1:i32) @0:1236..1259
     let l32 = prim get(l28, "k":string):i32? @0:1262..1278
     let l34 = prim get(l28, "z":string):i32? @0:1292..1310
     let l33 = select(isnone(l34), l0, unwrap(l34)) @0:1281..1310

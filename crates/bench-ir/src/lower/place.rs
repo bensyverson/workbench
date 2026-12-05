@@ -6,6 +6,7 @@
 
 use super::R;
 use super::fx::Fx;
+use super::src_span;
 use crate::ir::*;
 use crate::types::{Ty, TypeId};
 use bench_check::{IndexKind, Res};
@@ -24,7 +25,21 @@ pub(crate) struct Insert {
 impl Fx<'_, '_> {
     /// The place an expression names, with its indexes and keys already in locals. A place flow
     /// proved present (`narrow_uses`) steps into its optional's payload first.
+    ///
+    /// The place, and every default it stores, reports a trap of its walk at the span of the
+    /// place as written (a parenthesis left out), where bench-eval reports it.
     pub fn place_of(&mut self, id: AExpr) -> R<Place> {
+        let first = self.inserts.len();
+        let p = self.place_at(id)?;
+        if let Some(span) = p.span {
+            for i in &mut self.inserts[first..] {
+                i.place.span = Some(span);
+            }
+        }
+        Ok(p)
+    }
+
+    fn place_at(&mut self, id: AExpr) -> R<Place> {
         let sp = self.espan(id);
         let p = self.place_of_node(id)?;
         if self.narrowed(id) {
@@ -40,14 +55,15 @@ impl Fx<'_, '_> {
         let sp = self.espan(id);
         let info = self.info(id)?;
         let node = &self.cfile().parsed.ast[id].kind;
+        let at = src_span(self.file, sp);
         match node {
-            K::Paren(i) => self.place_of(*i),
+            K::Paren(i) => self.place_at(*i),
             K::Ident(_) => match &info.res {
-                Res::Local(l) => Ok(Place::local(self.local_ref(*l, sp)?)),
+                Res::Local(l) => Ok(Place::local(self.local_ref(*l, sp)?).at(at)),
                 _ => Err(self.unsupported(sp, "a place that is not a local")),
             },
             K::Member { object, .. } => {
-                let p = self.place_of(*object)?;
+                let p = self.place_at(*object)?.at(at);
                 match &info.res {
                     Res::Field(i) => Ok(p.with(Step::Field(*i))),
                     Res::TupleItem(i) => Ok(p.with(Step::Item(*i))),
@@ -56,7 +72,7 @@ impl Fx<'_, '_> {
                 }
             }
             K::Index { object, index, default } => {
-                let p = self.place_of(*object)?;
+                let p = self.place_at(*object)?.at(at);
                 let Res::Index(kind) = info.res else {
                     return Err(self.internal(sp, "an index the checker did not resolve"));
                 };
@@ -120,6 +136,24 @@ impl Fx<'_, '_> {
         let r = f(self);
         let mine = std::mem::replace(&mut self.inserts, outer);
         r.map(|t| (t, mine))
+    }
+
+    /// For a compound store: the default of the place's own last entry, split off the rest. Its
+    /// key is not added before the operation: the old value reads the default when the key was
+    /// missing, and the store adds the key after the arithmetic, so an arithmetic trap adds and
+    /// charges no key, as bench-eval's read-then-store does (`[decide.assign-order]`: the store is
+    /// last). The parents' defaults are stored before the read, as bench-eval's read adds them.
+    pub fn split_own_entry<'i>(
+        &self,
+        inserts: &'i [Insert],
+        place: &Place,
+    ) -> (&'i [Insert], Option<(LocalId, LocalId)>) {
+        match inserts.split_last() {
+            Some((last, rest)) if last.place.local == place.local && last.place.path == place.path => {
+                (rest, Some((last.missing, last.default)))
+            }
+            _ => (inserts, None),
+        }
     }
 
     /// Stores each default whose key was missing, outermost map first, so a push or a compound

@@ -9,7 +9,6 @@ use run_common::*;
 /// Lowers `src`'s `main`, verifies it, runs both engines under `budget`, and reports any
 /// disagreement as an `Err`.
 fn try_same(src: &str, budget: Budget) -> Result<(), String> {
-    let full = format!("bench 1\n{src}\n");
     let c = checked(src);
     let p = bench_ir::lower(&c, &["main"]).map_err(|e| format!("does not lower: {e}\n{src}"))?;
     let found = bench_ir::verify(&p);
@@ -21,7 +20,7 @@ fn try_same(src: &str, budget: Budget) -> Result<(), String> {
     }
     let t = tree(&c, "main", Vec::new(), budget);
     let i = ir(&c, &p, "main", Vec::new(), budget);
-    if agree(&full, &t, &i).is_none() {
+    if !agree(&t, &i) {
         return Err(format!("tree {}\n  ir {}\n{src}", account(&t), account(&i)));
     }
     Ok(())

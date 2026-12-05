@@ -53,3 +53,7 @@ opt-level = 3
 
 [profile.dev.package.bench-eval]
 opt-level = 3
+
+# The parity tests run the IR interpreter over the ports and a random sweep; unoptimized, one calculator case takes seconds.
+[profile.dev.package.bench-ir]
+opt-level = 3

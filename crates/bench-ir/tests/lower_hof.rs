@@ -10,14 +10,8 @@ use run_common::*;
 
 /// Runs `src`'s `main` through both engines and asserts they agree; gives the IR's account.
 fn runs(src: &str) -> String {
-    let full = format!("bench 1\n{src}\n");
     let (a, b) = both(src, "main", Budget::default()).unwrap_or_else(|| panic!("not lowered:\n{src}"));
-    assert!(
-        agree(&full, &a, &b).is_some(),
-        "tree {}\n  ir {}\n{src}",
-        account(&a),
-        account(&b)
-    );
+    assert!(agree(&a, &b), "tree {}\n  ir {}\n{src}", account(&a), account(&b));
     account(&b)
 }
 

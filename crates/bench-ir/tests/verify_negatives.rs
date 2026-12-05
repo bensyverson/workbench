@@ -359,6 +359,23 @@ fn a_bad_span_on_a_statement_a_local_or_an_expression_is_found_at_that_node() {
     assert!(found.iter().any(|f| f.node == Node::Expr(ExprId(0))), "{found:?}");
 }
 
+#[test]
+fn a_bad_span_on_a_place_is_found_at_the_statement_that_holds_it() {
+    let build = |file: u32| {
+        span_at(file, |b, c, bad, _good| {
+            let x = b.local("x", c.i32);
+            let one = lit_i32(b, c.i32, 1);
+            let s = let_(b, x, one);
+            let two = lit_i32(b, c.i32, 2);
+            let set = b.stmt(StmtKind::Set(Place::local(x).at(bad), two));
+            b.body(vec![s, set]);
+        })
+    };
+    assert_passes(&build(0));
+    let found = assert_finds(&build(9), Rule::BadSpan);
+    assert!(found.iter().any(|f| f.node == Node::Stmt(StmtId(1))), "{found:?}");
+}
+
 fn callee_i32_of_i32(c: &mut Ctx) -> FuncId {
     let mut b = c.builder("g", c.i32);
     let x = b.param("x", c.i32, ParamMode::Value);

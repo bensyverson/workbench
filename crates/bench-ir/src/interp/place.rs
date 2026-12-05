@@ -169,8 +169,25 @@ impl<T: Tracer> Interp<'_, T> {
         Ok(segs)
     }
 
+    /// Runs `f` with the place's own span as where a trap is reported (an index out of range, a
+    /// map key's cell), as bench-eval reports a place's walk; inside a core body the call that
+    /// entered it still wins (`spot`).
+    fn at_place<X>(&mut self, place: &Place, f: impl FnOnce(&mut Self) -> R<X>) -> R<X> {
+        let saved = self.here;
+        if let Some(span) = place.span {
+            self.here = span;
+        }
+        let r = f(self);
+        self.here = saved;
+        r
+    }
+
     /// Reads the place.
     pub(super) fn place_read(&mut self, place: &Place) -> R {
+        self.at_place(place, |it| it.place_read_here(place))
+    }
+
+    fn place_read_here(&mut self, place: &Place) -> R {
         let segs = self.segs(place)?;
         let r = match self.frames.last().and_then(|f| f.locals.get(place.local.index())) {
             Some(root) => read(root, &segs),
@@ -208,6 +225,10 @@ impl<T: Tracer> Interp<'_, T> {
     }
 
     fn place_with<X>(&mut self, place: &Place, f: impl FnOnce(Slot<'_>) -> X) -> R<X> {
+        self.at_place(place, |it| it.place_with_here(place, f))
+    }
+
+    fn place_with_here<X>(&mut self, place: &Place, f: impl FnOnce(Slot<'_>) -> X) -> R<X> {
         let segs = self.segs(place)?;
         let mut cost = Cost::default();
         let r = match self

@@ -78,6 +78,14 @@ const EXEMPT: &[(&str, &str)] = &[
     ("decide.whitespace", "bench-eval"),
     ("decide.assign-order", "bench-eval"),
     ("decide.map-default-lazy", "bench-eval"),
+    (
+        "decide.trap-span",
+        "bench-eval and bench-ir parity (parity_findings.rs)",
+    ),
+    (
+        "decide.map-default-compound",
+        "bench-eval and bench-ir parity (parity_findings.rs)",
+    ),
     ("decide.entry-points", "the interpreter's API, not the language's"),
     ("decide.int-pow", "bench-eval"),
     ("decide.trap-names", "bench-eval"),

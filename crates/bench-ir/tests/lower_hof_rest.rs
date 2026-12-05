@@ -8,7 +8,6 @@ use bench_rt::Budget;
 use run_common::*;
 
 fn same_under(src: &str, budget: Budget) {
-    let full = format!("bench 1\n{src}\n");
     let c = checked(src);
     let p = match bench_ir::lower(&c, &["main"]) {
         Ok(p) => p,
@@ -18,12 +17,7 @@ fn same_under(src: &str, budget: Budget) {
     assert!(found.is_empty(), "verifier: {found:?}\n{src}");
     let t = tree(&c, "main", Vec::new(), budget);
     let i = ir(&c, &p, "main", Vec::new(), budget);
-    assert!(
-        agree(&full, &t, &i).is_some(),
-        "tree {}\n  ir {}\n{src}",
-        account(&t),
-        account(&i)
-    );
+    assert!(agree(&t, &i), "tree {}\n  ir {}\n{src}", account(&t), account(&i));
 }
 
 fn same(src: &str) {

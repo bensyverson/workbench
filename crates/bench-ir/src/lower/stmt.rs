@@ -192,7 +192,12 @@ impl Fx<'_, '_> {
         if !inserts.is_empty() && !self.is_simple(v) {
             v = self.spill("v", v);
         }
-        self.flush_inserts(&inserts, sp);
+        let (before, own) = if op == AssignOp::Set {
+            (&inserts[..], None)
+        } else {
+            self.split_own_entry(&inserts, &place)
+        };
+        self.flush_inserts(before, sp);
         if op != AssignOp::Set {
             // The value runs before the old one is read and the store checks its index. A call in
             // it may change the target (`x += f(&x)`), so even a plain local's old value is read
@@ -200,11 +205,19 @@ impl Fx<'_, '_> {
             if (!place.path.is_empty() && !self.is_simple(v)) || self.contains_call(v) {
                 v = self.spill("v", v);
             }
-            let old = if place.path.is_empty() {
+            let mut old = if place.path.is_empty() {
                 self.e(pt, ExprKind::Local(place.local))
             } else {
                 self.e(pt, ExprKind::Read(place.clone()))
             };
+            if let Some((missing, default)) = own {
+                let bool_ = self.tys().bool_();
+                let opt = self.tys().opt(pt);
+                let cond = self.e(bool_, ExprKind::Local(missing));
+                let held = self.e(opt, ExprKind::Local(default));
+                let d = self.e(pt, ExprKind::Unwrap(held));
+                old = self.e(pt, ExprKind::Select { cond, a: d, b: old });
+            }
             let bop = match op {
                 AssignOp::Add => BinaryOp::Add,
                 AssignOp::Sub => BinaryOp::Sub,

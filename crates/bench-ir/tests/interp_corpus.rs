@@ -19,31 +19,43 @@ fn the_corpus_is_read() {
 }
 
 #[test]
-fn every_lowered_rt_program_runs_as_bench_eval_runs_it() {
-    let (mut compared, mut skipped, mut widened_n) = (0, 0, 0);
-    let mut bad = Vec::new();
-    for (name, src) in corpus() {
+fn every_program_of_bench_evals_tests_runs_as_bench_eval_runs_it() {
+    let (mut compared, mut unchecked) = (0, 0);
+    let (mut bad, mut unlowered) = (Vec::new(), Vec::new());
+    for Case { name, src, budget } in corpus() {
         let full = format!("bench 1\n{src}\n");
         let c = bench_check::check_source(&full);
         if !c.ok() || !has_main(&c) {
-            skipped += 1;
+            unchecked += 1;
             continue;
         }
-        match both(&src, "main", Budget::default()) {
-            Some((a, b)) => match agree(&full, &a, &b) {
-                Some(widened) => {
-                    compared += 1;
-                    widened_n += usize::from(widened);
-                }
-                None => bad.push(format!("{name}\n  tree {}\n  ir   {}", account(&a), account(&b))),
-            },
-            None => skipped += 1,
+        let p = match bench_ir::lower(&c, &["main"]) {
+            Ok(p) => p,
+            Err(e) => {
+                unlowered.push(format!("{name}: {e}"));
+                continue;
+            }
+        };
+        let (a, b) = (
+            tree(&c, "main", Vec::new(), budget),
+            ir(&c, &p, "main", Vec::new(), budget),
+        );
+        if agree(&a, &b) {
+            compared += 1;
+        } else {
+            bad.push(format!("{name}\n  tree {}\n  ir   {}", account(&a), account(&b)));
         }
     }
-    println!("compared {compared}, not lowered {skipped}, place span widened {widened_n}");
-    assert!(widened_n <= 3, "{widened_n}");
+    println!("compared {compared}, no main or not checked {unchecked}");
+    println!("not lowered {}:\n{}", unlowered.len(), unlowered.join("\n"));
     assert!(bad.is_empty(), "{} differ:\n{}", bad.len(), bad.join("\n"));
-    assert!(compared >= 180, "{compared}");
+    // Only stage 2 forms (number ranges, name kinds) are left unlowered.
+    assert!(
+        unlowered.iter().all(|u| u.contains("Bench stage 2")),
+        "{}",
+        unlowered.join("\n")
+    );
+    assert!(compared >= 260, "{compared}");
 }
 
 fn has_main(c: &Checked) -> bool {
@@ -59,46 +71,46 @@ fn has_main(c: &Checked) -> bool {
 fn a_budget_one_short_traps_where_bench_eval_traps() {
     let mut bad = Vec::new();
     let mut trapped = 0;
-    let mut widened_cut = 0;
-    for (name, src) in corpus() {
+    for Case { name, src, budget } in corpus() {
         let full = format!("bench 1\n{src}\n");
         let c = bench_check::check_source(&full);
         if !c.ok() || !has_main(&c) {
             continue;
         }
         let Ok(p) = lowered(&c, "main") else { continue };
-        let first = tree(&c, "main", Vec::new(), Budget::default());
-        let n = first.counts;
+        let n = tree(&c, "main", Vec::new(), budget).counts;
         let cuts = [
-            Budget {
-                steps: n.steps.saturating_sub(1),
-                ..Budget::default()
-            },
-            Budget {
-                depth: n.depth.saturating_sub(1),
-                ..Budget::default()
-            },
-            Budget {
-                cells: n.cells.saturating_sub(1),
-                ..Budget::default()
-            },
+            (
+                n.steps,
+                Budget {
+                    steps: n.steps.saturating_sub(1),
+                    ..budget
+                },
+            ),
+            (
+                u64::from(n.depth),
+                Budget {
+                    depth: n.depth.saturating_sub(1),
+                    ..budget
+                },
+            ),
+            (
+                n.cells,
+                Budget {
+                    cells: n.cells.saturating_sub(1),
+                    ..budget
+                },
+            ),
         ];
-        for (i, b) in cuts.into_iter().enumerate() {
-            let want = (n.steps, n.depth, n.cells);
-            let skip = [want.0 == 0, want.1 == 0, want.2 == 0][i];
-            if skip {
+        for (i, (used, b)) in cuts.into_iter().enumerate() {
+            if used == 0 {
                 continue;
             }
             let (a, r) = (tree(&c, "main", Vec::new(), b), ir(&c, &p, "main", Vec::new(), b));
             if account(&a).starts_with("trap") {
                 trapped += 1;
             }
-            let widened = agree(&full, &a, &r);
-            widened_cut += usize::from(widened == Some(true));
-            if widened == Some(true) {
-                println!("WIDENED {name} cut {i}");
-            }
-            if widened.is_none() {
+            if !agree(&a, &r) {
                 bad.push(format!(
                     "{name} cut {i}\n  tree {}\n  ir   {}",
                     account(&a),
@@ -107,9 +119,7 @@ fn a_budget_one_short_traps_where_bench_eval_traps() {
             }
         }
     }
-    println!("trapped {trapped}, place span widened {widened_cut}");
-    // Cells traps of a store whose place has no span of its own (parity leaf 2Dcv8Q).
-    assert!(widened_cut <= 5, "{widened_cut}");
+    println!("trapped {trapped}");
     assert!(bad.is_empty(), "{} differ:\n{}", bad.len(), bad.join("\n"));
     assert!(trapped >= 100, "{trapped}");
 }

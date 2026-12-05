@@ -88,28 +88,11 @@ pub fn both(src: &str, entry: &str, budget: Budget) -> Option<(Execution, Execut
     ))
 }
 
-/// Whether the runs agree: equal accounts, except that an `index` or `cells` trap of a store
-/// through a place may carry the whole assignment's span in the IR where bench-eval has the
-/// place's own (a `Place` holds no span of its own; a finding for the parity leaf). `Some(true)`
-/// is that widening.
-pub fn agree(src: &str, tree: &Execution, ir: &Execution) -> Option<bool> {
-    let (a, b) = (account(tree), account(ir));
-    if a == b {
-        return Some(false);
-    }
-    if let (Err(RunError::Trap(x)), Err(RunError::Trap(y))) = (&tree.result, &ir.result)
-        && matches!(x.kind, bench_rt::TrapKind::Index | bench_rt::TrapKind::Cells)
-        && x.kind == y.kind
-        && x.file == y.file
-        && x.function == y.function
-        && y.span.start <= x.span.start
-        && x.span.end <= y.span.end
-        && tree.counts == ir.counts
-        && store_through_a_place(src, y.span)
-    {
-        return Some(true);
-    }
-    None
+/// Whether the runs agree exactly: the value, the failure or trap (kind, file, span, function)
+/// and the step, depth and cell counts. The value is compared by its debug form too, which `show`
+/// is not: that tells `-0.0` from `0.0`, so a float agrees to the bit (a NaN's payload aside).
+pub fn agree(tree: &Execution, ir: &Execution) -> bool {
+    account(tree) == account(ir) && format!("{:?}", tree.result) == format!("{:?}", ir.result)
 }
 
 // ---- the corpus: the `rt!(name, "rule", source, want)` programs of bench-eval's tests ----
@@ -156,6 +139,15 @@ fn string_lit(s: &[char], mut i: usize) -> Option<(String, usize)> {
                     '"' => out.push('"'),
                     '\'' => out.push('\''),
                     '\\' => out.push('\\'),
+                    'r' => out.push('\r'),
+                    '0' => out.push('\0'),
+                    'u' => {
+                        // \u{XXXX}
+                        let close = s[i..].iter().position(|c| *c == '}')?;
+                        let hex: String = s[i + 2..i + close].iter().collect();
+                        out.push(char::from_u32(u32::from_str_radix(&hex, 16).ok()?)?);
+                        i += close;
+                    }
                     '\n' => {
                         while s.get(i + 1).is_some_and(|c| c.is_whitespace()) {
                             i += 1;
@@ -206,8 +198,105 @@ pub fn rt_programs(text: &str) -> Vec<(String, String)> {
     out
 }
 
-/// The programs of every `tests/*.rs` file of bench-eval that holds `rt!` cases.
-pub fn corpus() -> Vec<(String, String)> {
+/// Every string literal in `text` that reads as a Bench program (it starts, after blanks and an
+/// optional `bench 1` line, with a declaration keyword): (line, source without the `bench` line).
+/// A small Rust tokenizer: comments and char literals are skipped so a quote in one does not
+/// start a string.
+pub fn program_literals(text: &str) -> Vec<(usize, String)> {
+    const HEADS: [&str; 7] = ["fn ", "type ", "enum ", "union ", "const ", "use ", "///"];
+    let s: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let (mut i, mut line) = (0, 1);
+    while i < s.len() {
+        let c = s[i];
+        if c == '\n' {
+            line += 1;
+            i += 1;
+        } else if c == '/' && s.get(i + 1) == Some(&'/') {
+            while i < s.len() && s[i] != '\n' {
+                i += 1;
+            }
+        } else if c == '\'' {
+            // A char literal ('x', '\n', '\'', '\u{..}'), or a lifetime ('a, '_), which is skipped.
+            match s.get(i + 1) {
+                Some('\\') => {
+                    i += 2;
+                    while i < s.len() && s[i] != '\'' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                Some(_) if s.get(i + 2) == Some(&'\'') => i += 3,
+                _ => i += 1,
+            }
+        } else if (c == '"' || (c == 'r' && matches!(s.get(i + 1), Some('"' | '#'))))
+            && (i == 0 || !(s[i - 1].is_alphanumeric() || s[i - 1] == '_'))
+        {
+            let Some((lit, end)) = string_lit(&s, i) else {
+                i += 1;
+                continue;
+            };
+            let start_line = line;
+            line += s[i..end].iter().filter(|c| **c == '\n').count();
+            i = end;
+            let body = lit.trim_start();
+            let body = body.strip_prefix("bench 1\n").unwrap_or(body);
+            if HEADS.iter().any(|h| body.starts_with(h)) {
+                out.push((start_line, body.to_string()));
+            }
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// One program of bench-eval's tests, and the budget it runs under.
+pub struct Case {
+    pub name: String,
+    pub src: String,
+    pub budget: Budget,
+}
+
+/// The budget of a program found as a bare literal: most are budget probes (an endless loop, a
+/// list that grows until the cells run out) that bench-eval runs under a small budget of its own,
+/// and at the default budget a debug build spends seconds on each.
+pub const LITERAL_BUDGET: Budget = Budget {
+    steps: 100_000,
+    depth: 372,
+    cells: 100_000,
+};
+
+/// The programs of bench-eval's tests: every `rt!` case by its name, under the default budget as
+/// bench-eval runs it, then every other string literal of `tests/*.rs` that reads as a program
+/// (`budgets.rs` and the like, which call `show_with` under a budget), named `<file>::L<line>`,
+/// under `LITERAL_BUDGET`. A literal another case already holds is left out. Whether each
+/// checks, has a `main` and lowers is the caller's to test.
+pub fn corpus() -> Vec<Case> {
+    let mut all: Vec<Case> = rt_corpus()
+        .into_iter()
+        .map(|(name, src)| Case {
+            name,
+            src,
+            budget: Budget::default(),
+        })
+        .collect();
+    let mut seen: std::collections::HashSet<String> = all.iter().map(|c| c.src.clone()).collect();
+    for (stem, text) in eval_test_files() {
+        for (line, src) in program_literals(&text) {
+            if seen.insert(src.clone()) {
+                all.push(Case {
+                    name: format!("{stem}::L{line}"),
+                    src,
+                    budget: LITERAL_BUDGET,
+                });
+            }
+        }
+    }
+    all
+}
+
+fn eval_test_files() -> Vec<(String, String)> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bench-eval/tests");
     let mut files: Vec<_> = std::fs::read_dir(dir)
         .expect("dir")
@@ -215,40 +304,22 @@ pub fn corpus() -> Vec<(String, String)> {
         .filter(|p| p.extension().is_some_and(|x| x == "rs"))
         .collect();
     files.sort();
+    files
+        .into_iter()
+        .map(|f| {
+            let stem = f.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+            (stem, std::fs::read_to_string(&f).expect("read"))
+        })
+        .collect()
+}
+
+/// The `rt!` cases of bench-eval's tests, by name.
+pub fn rt_corpus() -> Vec<(String, String)> {
     let mut all = Vec::new();
-    for f in files {
-        let stem = f.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
-        let text = std::fs::read_to_string(&f).expect("read");
+    for (stem, text) in eval_test_files() {
         for (name, src) in rt_programs(&text) {
             all.push((format!("{stem}::{name}"), src));
         }
     }
     all
-}
-
-/// Whether the source at `span` is a store through a place or a changing call (an assignment, or
-/// a call of `push`, `insert`, `remove`, `swapAt`, `truncate`, `removeFirst`, `removeLast`, or a call
-/// that passes a place `&<place>` to an `inout` parameter): the
-/// only nodes whose place the IR does not give a span of its own.
-pub fn store_through_a_place(src: &str, span: wb_base::Span) -> bool {
-    let text = src.get(span.start..span.end).unwrap_or("");
-    let plain = text
-        .replace("==", "")
-        .replace("!=", "")
-        .replace("<=", "")
-        .replace(">=", "")
-        .replace("=>", "");
-    plain.contains('=')
-        || text.contains('&')
-        || [
-            "push(",
-            "insert(",
-            "remove(",
-            "swapAt(",
-            "truncate(",
-            "removeFirst(",
-            "removeLast(",
-        ]
-        .iter()
-        .any(|c| text.contains(c))
 }

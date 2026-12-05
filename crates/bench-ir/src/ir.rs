@@ -215,11 +215,14 @@ pub enum Step {
     Unwrap,
 }
 
-/// A local and a path through it.
+/// A local and a path through it, and the span of the place as written, where a trap of its walk
+/// is reported (an index out of range, a cell for a map key it adds), as bench-eval reports it.
+/// `None` reports such a trap at the node that runs the place (a hand-built program's).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Place {
     pub local: LocalId,
     pub path: Vec<Step>,
+    pub span: Option<SrcSpan>,
 }
 
 impl Place {
@@ -227,7 +230,13 @@ impl Place {
         Place {
             local,
             path: Vec::new(),
+            span: None,
         }
+    }
+    /// The place, reporting its traps at `span`.
+    pub fn at(mut self, span: SrcSpan) -> Place {
+        self.span = Some(span);
+        self
     }
     pub fn with(mut self, step: Step) -> Place {
         self.path.push(step);

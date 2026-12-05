@@ -267,12 +267,14 @@ fn a_map_place_default_with_a_failing_call_runs_in_an_if() {
         "fn risky(x: int) -> int fails { return x }\nfn f(m: inout [String: int]) -> int fails { m[\"k\", default: try risky(1)] += 1\nreturn 0 }",
         &["f"],
     );
-    let (test, tryc, store) = (pos(&t, "= missing "), pos(&t, "try call"), pos(&t, "= unwrap("));
+    // A compound store reads the default in a `select` and adds the key at the store, after the
+    // arithmetic (parity finding 2, 2026-12-05), so the default is read, not stored first.
+    let (test, tryc, read) = (pos(&t, "= missing "), pos(&t, "try call"), pos(&t, "unwrap(l5)"));
     assert!(
         test < tryc,
         "the failing call runs only after the key is found missing:\n{t}"
     );
-    assert!(tryc < store, "the default is stored once it is known:\n{t}");
+    assert!(tryc < read, "the default is read once it is known:\n{t}");
 }
 
 /// Operands run in the order written: an earlier call is spilled before a later `try` runs.
