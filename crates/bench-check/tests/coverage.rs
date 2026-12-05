@@ -78,10 +78,7 @@ const EXEMPT: &[(&str, &str)] = &[
     ("decide.int-pow", "bench-eval"),
     ("decide.trap-names", "bench-eval"),
     ("decide.budgets", "bench-eval"),
-    (
-        "decide.vectors-f32",
-        "a proposal awaiting Ben's spelling; bench-check and bench-eval in leaf vecf",
-    ),
+    ("decide.vectors-f32", "bench-check and bench-eval: leaf 5FwEX1 (vecf)"),
     ("settle.int-edges", "bench-eval"),
     ("settle.float-edges", "bench-eval"),
     ("settle.vec-edges", "bench-eval"),

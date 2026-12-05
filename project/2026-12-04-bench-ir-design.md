@@ -272,7 +272,7 @@ The spike listed nine places an implementer of the IR would guess. Seven were se
 
 **`[decide.budgets]`, why these units.** Steps and depth as the bench-eval work in progress counts them (a pass or a call), pinned where it was loose. Cells as kit/ir counted them (items made, never decremented), widened to every collection and to strings, by what a value gains, because what a value gains does not depend on how an engine shares memory: physical copies (copy-on-write materializing) differ between engines and with optimization, so they cannot be what a deterministic budget counts. The alternative of a live-memory bound (what is held now) is what "memory" suggests, but it needs every engine to agree on when a value dies, which reference counting in the interpreter and a future ownership pass would not.
 
-**These entries were proposals.** At integration (session 47) the main thread accepted `[decide.int-pow]`, `[decide.trap-names]` and `[decide.budgets]`; `[decide.vectors-f32]` stays a proposal until Ben picks the spelling. Accepted, they need tests: bench-check's `tests/coverage.rs` reads every id and now fails until each has an `ok!`/`bad!` pair or an `EXEMPT` line (see the report: this design could not touch crates/).
+**These entries were proposals.** At integration (session 47) the main thread accepted `[decide.int-pow]`, `[decide.trap-names]` and `[decide.budgets]`; Ben then chose the spelling `vec2f`, `vec3f`, `vec4f` for `[decide.vectors-f32]` (same day). Accepted, they need tests: bench-check's `tests/coverage.rs` reads every id and now fails until each has an `ok!`/`bad!` pair or an `EXEMPT` line (see the report: this design could not touch crates/).
 
 ## Premises this corrects
 
