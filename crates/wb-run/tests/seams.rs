@@ -452,7 +452,7 @@ fn a_value_nested_past_the_limit_is_refused_not_a_stack_overflow() {
 /// is Ben's pending call. Kept as a table so they port when the call is made.
 #[test]
 #[ignore = "pending Ben's call on frames and units in Bench types (tags on number types)"]
-fn kit_seams_frame_cases_pending() {
+fn red_probe_kit_seams_frame_cases() {
     let pending: &[(&str, &str, &str)] = &[
         ("point2@a", "point3@b", "S201"),
         ("point2@a", "f64@b", "S201"),
