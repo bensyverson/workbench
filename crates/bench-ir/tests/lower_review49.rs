@@ -194,7 +194,7 @@ fn a_constant_that_calls_a_function_is_one_ir_const() {
     );
     assert_eq!(p.consts.len(), 1, "{t}");
     assert_eq!(p.consts[0].name, "K");
-    assert_eq!(p.consts[0].value, Value::Int(5));
+    assert_eq!(p.consts[0].value, Some(Value::Int(5)));
     assert_eq!(t.matches("int.add.i32(c0, c0)").count(), 1, "{t}");
     // Only the constant's own initializer calls `five`; a use of it does not.
     assert_eq!(t.matches("call f").count(), 1, "a use must not call: {t}");
@@ -238,19 +238,22 @@ fn constants_of_every_value_kind_become_ir_values() {
             .iter()
             .find(|c| c.name == name)
             .unwrap_or_else(|| panic!("no const {name}"));
-        assert_eq!(c.value, v, "{name}");
+        assert_eq!(c.value, Some(v), "{name}");
     }
 }
 
-/// A constant that traps stops the program before it runs (bench-eval); lowering says so, naming
-/// the trap, rather than trapping at each use.
+/// A constant that traps stops the program before it runs (bench-eval): lowering gives the const
+/// no value and keeps its initializer, which traps at run (`review50_ho_probes.rs` compares the
+/// run with bench-eval's). This was a lowering error until leaf HNH82j.
 #[test]
-fn a_constant_that_traps_is_a_lowering_error() {
+fn a_constant_that_traps_lowers_with_no_value() {
     let src = "bench 1\nfn zero() -> int { return 0 }\nlet K: int = 1 / zero()\nfn main() -> int { return K }\n";
     let c = check_source(src);
     assert!(c.ok(), "{:?}", c.diagnostics);
-    let e = lower(&c, &["main"]).expect_err("a trapping constant");
-    assert!(!e.internal && e.message.contains("division-by-zero"), "{e}");
+    let p = lower(&c, &["main"]).expect("lowers");
+    assert_eq!(p.consts[0].value, None);
+    assert_eq!(p.inits.len(), 1);
+    assert!(verify(&p).is_empty());
 }
 
 /// The core's three constants are literals, not consts; `nan` is one of them.

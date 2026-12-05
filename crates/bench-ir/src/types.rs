@@ -158,13 +158,26 @@ pub enum Ty {
         cases: Vec<Case>,
     },
     /// Made only by the defunctionalization fallback: a union whose cases are lambdas and their
-    /// captures. `site` is where the parameter it replaces was declared.
+    /// captures. `site` is where the call that made it stands; `ord` tells apart the unions made
+    /// at one site (two function parameters of one call, or one copy per type arguments): 0 for
+    /// the first.
     Closures {
         site: SrcSpan,
+        ord: u32,
         cases: Vec<Case>,
     },
     /// Only as a function's result.
     Unit,
+}
+
+/// A closure union's name: `closures@<site>`, and `#<ord>` after it for the second and later
+/// unions made at one site (the verifier refuses two nominal types of one name, V105).
+pub(crate) fn closures_name(site: SrcSpan, ord: u32) -> String {
+    if ord == 0 {
+        format!("closures{site}")
+    } else {
+        format!("closures#{ord}{site}")
+    }
 }
 
 impl Ty {
@@ -325,8 +338,14 @@ impl TypeTable {
     }
     /// A closure union with no cases yet; give them with [`TypeTable::define_cases`].
     pub fn declare_closures(&mut self, site: SrcSpan) -> TypeId {
+        let ord = self
+            .types
+            .iter()
+            .filter(|t| matches!(t, Ty::Closures { site: s, .. } if *s == site))
+            .count() as u32;
         self.intern(Ty::Closures {
             site,
+            ord,
             cases: Vec::new(),
         })
     }
@@ -414,7 +433,7 @@ impl TypeTable {
                 Ty::Record { name, .. } | Ty::Enum { name, .. } | Ty::Union { name, .. } => {
                     vec![Piece::Text(name.clone())]
                 }
-                Ty::Closures { site, .. } => vec![Piece::Text(format!("closures{site}"))],
+                Ty::Closures { site, ord, .. } => vec![Piece::Text(closures_name(*site, *ord))],
             };
             stack.extend(seq.into_iter().rev());
         }

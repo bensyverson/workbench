@@ -107,7 +107,10 @@ impl Drop for Value {
 pub struct Constant {
     pub name: String,
     pub ty: TypeId,
-    pub value: Value,
+    /// The value lowering computed, or `None` when computing the program's constants traps (the
+    /// initializers in `Program::inits` run and trap the same way, and no engine reads a
+    /// constant before they have set it).
+    pub value: Option<Value>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,6 +180,10 @@ pub struct Program {
     pub funcs: Vec<Function>,
     /// Source name to function.
     pub entries: Vec<(String, FuncId)>,
+    /// Per entry (same order), per parameter: an uncounted function with no parameters that
+    /// computes the parameter's default, or `None`. A host may leave off the trailing arguments
+    /// that have one; the engine runs these in order, before the entry call is charged.
+    pub entry_defaults: Vec<Vec<Option<FuncId>>>,
     /// How each constant is computed, in the order bench-eval computes them: an engine runs these
     /// first under the run's budget (a constant that traps stops the program), then resets its
     /// counts. `consts` keeps the values lowering computed, for a backend that does not run them.

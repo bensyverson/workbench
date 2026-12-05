@@ -803,7 +803,7 @@ fn v305_an_integer_literal_fits_its_width_and_a_constant_its_type() {
         c.p.consts.push(Constant {
             name: "K".into(),
             ty: c.i32,
-            value,
+            value: Some(value),
         });
         c.p
     };

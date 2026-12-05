@@ -258,7 +258,7 @@ fn a_deeply_nested_constant_verifies_prints_and_drops() {
     c.p.consts.push(Constant {
         name: "deep".into(),
         ty: u,
-        value: v,
+        value: Some(v),
     });
     assert!(verify(&c.p).is_empty());
     let _ = print_program(&c.p);
@@ -295,7 +295,7 @@ fn constant_values_print_in_every_nesting_form() {
     c.p.consts.push(Constant {
         name: "k".into(),
         ty,
-        value: v,
+        value: Some(v),
     });
     let text = print_program(&c.p);
     assert!(

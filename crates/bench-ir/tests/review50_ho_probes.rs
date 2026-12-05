@@ -38,8 +38,7 @@ fn same(src: &str) {
 /// duplicate-name). `defun.rs` `union_for` names the type by `declare_closures(site)` with the
 /// call's span only.
 #[test]
-#[ignore = "red probe: HNH82j"]
-fn red_probe_two_growing_function_parameters_get_distinct_closure_type_names() {
+fn two_growing_function_parameters_get_distinct_closure_type_names() {
     same(
         "fn f(g: (int) -> int, h: (int) -> int, n: int) -> int {\nif n == 0 { return g(0) + h(0) }\nreturn f((x) => g(x) + n, (x) => h(x) * 2, n - 1)\n}\nfn main() -> int { return f((x) => x, (x) => x + 1, 4) }",
     );
@@ -48,8 +47,7 @@ fn red_probe_two_growing_function_parameters_get_distinct_closure_type_names() {
 /// The same defect from one growing parameter of a generic function called at two type
 /// arguments: one union per copy, both named `closures` at the one call site.
 #[test]
-#[ignore = "red probe: HNH82j"]
-fn red_probe_a_growing_generic_function_at_two_type_arguments_verifies() {
+fn a_growing_generic_function_at_two_type_arguments_verifies() {
     same(
         "fn f<T>(g: (T) -> T, x: T, n: int) -> T { if n == 0 { return g(x) }\nreturn f((y) => g(g(y)), x, n - 1) }\nfn main() -> (int, String) { return (f((v) => v + 1, 0, 3), f((v) => v + \"a\", \"\", 2)) }",
     );
@@ -60,8 +58,7 @@ fn red_probe_a_growing_generic_function_at_two_type_arguments_verifies() {
 /// lowering refuses with "a function value of one closure union passed as another's"
 /// (`defun.rs` `defunctionalize`). The program is ordinary and bench-eval runs it.
 #[test]
-#[ignore = "red probe: HNH82j"]
-fn red_probe_a_function_value_of_one_closure_union_may_be_passed_as_anothers() {
+fn a_function_value_of_one_closure_union_may_be_passed_as_anothers() {
     same(
         "fn f(g: (int) -> int, h: (int) -> int, n: int) -> int {\nif n == 0 { return g(0) + h(0) }\nreturn f(h, (x) => g(x) + n, n - 1)\n}\nfn main() -> int { return f((x) => x, (x) => x + 1, 4) }",
     );
@@ -72,8 +69,7 @@ fn red_probe_a_function_value_of_one_closure_union_may_be_passed_as_anothers() {
 /// at the budget (`cells 1`, `2`, `3` for budgets 0, 1, 2). The counts at a trap differ, which
 /// the brief of the budgets section forbids (`core_bodies.bench` `hof_List`).
 #[test]
-#[ignore = "red probe: HNH82j"]
-fn red_probe_list_traps_with_bench_evals_cell_count() {
+fn list_traps_with_bench_evals_cell_count() {
     let mut bad = Vec::new();
     for n in 0..4 {
         let b = Budget {
@@ -94,8 +90,7 @@ fn red_probe_list_traps_with_bench_evals_cell_count() {
 /// default budget and turns its trap into a `LowerError`, so that path is reachable only for a
 /// constant that traps on the budget.
 #[test]
-#[ignore = "red probe: HNH82j"]
-fn red_probe_a_trapping_constant_lowers_and_traps_at_run() {
+fn a_trapping_constant_lowers_and_traps_at_run() {
     same("let K: int = [1, 2, 3][5]\nfn main() -> int { return K }");
 }
 
@@ -103,8 +98,7 @@ fn red_probe_a_trapping_constant_lowers_and_traps_at_run() {
 /// is refused ("a function parameter left to its default", `hof.rs` `inst_call`); the default
 /// is a lambda the callee's shape could hold.
 #[test]
-#[ignore = "red probe: HNH82j"]
-fn red_probe_a_function_parameter_may_be_left_to_its_default() {
+fn a_function_parameter_may_be_left_to_its_default() {
     same(
         "fn app(x: int, f: (int) -> int = (v) => v + 1) -> int { return f(x) }\nfn main() -> int { return app(3) + app(3, (v) => v * 10) }",
     );
@@ -119,8 +113,7 @@ fn red_probe_a_function_parameter_may_be_left_to_its_default() {
 /// trap this way is offered to a target that grants no traps. (A place *read* through a list
 /// index is covered, because lowering emits `ExprKind::Index` there.)
 #[test]
-#[ignore = "red probe: HNH82j"]
-fn red_probe_a_store_through_an_index_place_needs_trap() {
+fn a_store_through_an_index_place_needs_trap() {
     let src = "fn main() -> int { var xs: [int max 4] = [1, 2]\nlet i = xs.count\nxs[i] = 5\nreturn 0 }";
     let c = checked(src);
     let p = bench_ir::lower(&c, &["main"]).expect("lowers");
@@ -131,17 +124,14 @@ fn red_probe_a_store_through_an_index_place_needs_trap() {
     assert!(ns.contains(&bench_ir::Need::Trap), "{ns:?}");
 }
 
-/// `sorted` is `hof_sorted` in `core_bodies.bench`: an in-place merge that moves each right-run
-/// element left by repeated `swapAt` (a rotation), so a merge costs O(n * run) swaps where the
-/// merge sort bench-eval runs costs O(n). The core is uncounted, so no budget bounds the work and
-/// the counts still match. A reversed list of 2,000 takes ~10 s in a debug build against
-/// bench-eval's few milliseconds (6,000 took 40 s). Timing based, as the repo's other linear
-/// tests are: four times the list should cost about four to five times the time; quadratic
-/// costs sixteen.
+/// `sorted` was an in-place merge that moved each right-run element left by repeated `swapAt`
+/// (a rotation): O(n * run) per merge, where bench-eval's merge sort is O(n log n), and uncounted
+/// (the core is), so no budget bounded it. A count, not a clock: the interpreter's operations
+/// (core bodies included) for a reversed list must grow like n log n, so four times the list
+/// costs about five times the operations, where a quadratic costs twelve or more.
 #[test]
-#[ignore = "red probe: HNH82j"]
-fn red_probe_sorted_is_not_quadratic_in_the_list_length() {
-    fn run(n: usize) -> f64 {
+fn sorted_is_not_quadratic_in_the_list_length() {
+    fn run(n: usize) -> u64 {
         let src = format!(
             "fn main() -> int {{ let xs = List({n}, (i) => {n} - i)\nreturn xs.sorted((a, b) => a < b).count }}"
         );
@@ -152,16 +142,15 @@ fn red_probe_sorted_is_not_quadratic_in_the_list_length() {
             depth: 372,
             cells: 2_000_000_000,
         };
-        let t = std::time::Instant::now();
-        let r = ir(&c, &p, "main", Vec::new(), b);
+        let (r, ops) = ir_operations(&c, &p, "main", b);
         assert!(account(&r).starts_with(&format!("value {n};")), "{}", account(&r));
-        t.elapsed().as_secs_f64()
+        ops
     }
     let small = run(300);
     let large = run(1200);
-    let ratio = large / small.max(1e-6);
+    let ratio = large as f64 / small as f64;
     assert!(
-        ratio < 9.0,
-        "4x the list took {ratio:.1}x the time ({small:.3}s, {large:.3}s)"
+        ratio < 6.0,
+        "4x the list took {ratio:.1}x the operations ({small}, {large})"
     );
 }

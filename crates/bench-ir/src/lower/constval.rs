@@ -1,8 +1,8 @@
 //! Constants: each source constant becomes one IR const holding the value bench-eval computed
 //! when it built the program (a constant runs once, before anything else, and may call
 //! functions or build collections). A use is then a `Const` read, free of steps, depth and
-//! cells, as in bench-eval. A constant that traps stops bench-eval's program, so it is a
-//! lowering error here.
+//! cells, as in bench-eval. A constant that traps stops bench-eval's program: its IR const has
+//! no value, and the initializers trap at run.
 
 use super::fx::Fx;
 use super::{LowerError, Lowerer, R, Src, Subst, src_span};
@@ -21,21 +21,33 @@ impl<'a> Lowerer<'a> {
         }
         if self.eval.is_none() {
             let built = bench_eval::Program::new(self.c, bench_eval::Budget::default());
-            self.eval = Some(built.map_err(|e| LowerError {
-                internal: matches!(e, bench_eval::RunError::NotChecked | bench_eval::RunError::Internal(_)),
-                message: format!("a constant cannot be computed: {}", run_error_text(&e)),
-                span: at,
-            })?);
-        }
-        let Some(val) = self.eval.as_ref().and_then(|p| p.constant_value(d)) else {
-            return Err(LowerError {
-                internal: true,
-                message: "bench-eval holds no value for a constant".into(),
-                span: at,
+            self.eval = Some(match built {
+                Ok(p) => Some(p),
+                // A constant that traps stops the program at run: the initializers say so.
+                Err(bench_eval::RunError::Trap(_)) => None,
+                Err(e) => {
+                    return Err(LowerError {
+                        internal: matches!(e, bench_eval::RunError::NotChecked | bench_eval::RunError::Internal(_)),
+                        message: format!("a constant cannot be computed: {}", run_error_text(&e)),
+                        span: at,
+                    });
+                }
             });
+        }
+        let value = match self.eval.as_ref().and_then(|p| p.as_ref()) {
+            None => None,
+            Some(p) => {
+                let Some(val) = p.constant_value(d) else {
+                    return Err(LowerError {
+                        internal: true,
+                        message: "bench-eval holds no value for a constant".into(),
+                        span: at,
+                    });
+                };
+                let val = val.clone();
+                Some(self.to_value(&val, ty, at)?)
+            }
         };
-        let val = val.clone();
-        let value = self.to_value(&val, ty, at)?;
         let name = self.decl_name(d).to_string();
         let id = ConstId(self.prog.consts.len() as u32);
         self.prog.consts.push(Constant { name, ty, value });
@@ -126,6 +138,49 @@ fn run_error_text(e: &bench_eval::RunError) -> String {
 }
 
 impl<'a> Lowerer<'a> {
+    /// One uncounted function per defaulted parameter of the entry `decl`, in its place among the
+    /// parameters (`None` for a parameter with no default): an engine runs those for the
+    /// arguments a host left off, before the entry call is charged, as bench-eval's `call_fn`
+    /// does. Each is lowered in the declaring body, as a default at a call site is.
+    pub fn lower_entry_defaults(&mut self, decl: DeclRef, name: &str) -> R<Vec<Option<FuncId>>> {
+        let c = self.c;
+        let Some(bench_check::DeclInfo::Fn(sig)) = c.decl(decl) else {
+            return Ok(Vec::new());
+        };
+        let mut out = Vec::new();
+        for (i, p) in sig.params.iter().enumerate() {
+            let Some(dflt) = p.default else {
+                out.push(None);
+                continue;
+            };
+            let span = src_span(decl.file, c.file(decl.file).parsed.ast[dflt].span);
+            let want = self.ir_ty(p.ty, &Subst::new(), span)?;
+            let fname = format!("default {name}#{i}");
+            let mut fx = Fx::new(
+                self,
+                Src::User,
+                decl,
+                Vec::new(),
+                Subst::new(),
+                &fname,
+                want,
+                None,
+                span,
+            );
+            fx.fb.counted(false);
+            let v = fx.expr_as(dflt, want)?;
+            fx.at(fx.espan(dflt));
+            fx.emit(StmtKind::Return(Some(v)));
+            let stmts = fx.cur.pop().unwrap_or_default();
+            fx.fb.body(stmts);
+            let f = fx.fb.finish();
+            let id = FuncId(self.prog.funcs.len() as u32);
+            self.prog.funcs.push(f);
+            out.push(Some(id));
+        }
+        Ok(out)
+    }
+
     /// Every constant of the program as an initializer function, in the order bench-eval
     /// computes them (`Checked::const_order`): an engine runs these first under the run's
     /// budget, so a constant that traps stops the program as it does in bench-eval. The values

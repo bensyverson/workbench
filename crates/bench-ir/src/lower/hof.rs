@@ -53,10 +53,21 @@ impl Fx<'_, '_> {
         let mut fvs: Vec<(usize, FnVal)> = Vec::new();
         for (i, ps) in sig.params.iter().enumerate() {
             if self.lw.is_func(src, ps.ty) {
-                let Some(a) = args.get(i) else {
-                    return Err(self.unsupported(sp, "a function parameter left to its default"));
+                let fv = match (args.get(i), ps.default) {
+                    (Some(a), _) => self.fnval_of(a.expr)?,
+                    // The default is a lambda or a function name of the declaring file, read
+                    // there with the callee's type arguments.
+                    (None, Some(dflt)) => {
+                        let saved_targs = std::mem::replace(&mut self.targs, targs.clone());
+                        let saved_subst = std::mem::replace(&mut self.subst, callee_subst.clone());
+                        let fv = self.in_decl(d, |fx| fx.fnval_of(dflt));
+                        self.targs = saved_targs;
+                        self.subst = saved_subst;
+                        fv?
+                    }
+                    (None, None) => return Err(self.internal(sp, "a missing function argument with no default")),
                 };
-                fvs.push((i, self.fnval_of(a.expr)?));
+                fvs.push((i, fv));
             }
         }
         // A shape that nests inside itself down a chain of copies would not end: that parameter
@@ -69,7 +80,7 @@ impl Fx<'_, '_> {
         for (k, slot) in fvs.iter_mut().enumerate() {
             if let Some(u) = self.lw.dyn_params.get(&(src, d, targs.clone(), k)).copied() {
                 let fv = slot.1.clone();
-                slot.1 = self.defunctionalize(fv, u, at)?;
+                slot.1 = self.defunctionalize(fv, u)?;
             }
         }
         let shapes: Vec<Shape> = fvs.iter().map(|(_, f)| f.shape.clone()).collect();
@@ -116,13 +127,16 @@ impl Fx<'_, '_> {
 
     /// `map`, `filter`, ... : a call of the body, specialized for the lambda it is given.
     pub fn hof_call(&mut self, ci: &CallInfo, name: &str, t: TypeId, sp: Span) -> R<ExprId> {
-        let body = self.core_body(&format!("hof_{name}"), sp)?;
         let first_ty = ci.args.first().and_then(|a| self.info(a.expr).ok()).map(|i| i.ty);
-        if let Some(ft) = first_ty
-            && matches!(self.c.types.kind(ft), bench_check::TyKind::Bytes)
-        {
-            return Err(self.unsupported(sp, &format!("`{name}` on `Bytes`")));
-        }
+        let on_bytes = first_ty.is_some_and(|ft| matches!(self.c.types.kind(ft), bench_check::TyKind::Bytes));
+        let body = if on_bytes {
+            if !matches!(name, "filter" | "sorted") {
+                return Err(self.unsupported(sp, &format!("`{name}` on `Bytes`")));
+            }
+            self.core_body(&format!("hof_{name}_bytes"), sp)?
+        } else {
+            self.core_body(&format!("hof_{name}"), sp)?
+        };
         let mut targs = Vec::new();
         for a in &ci.type_args {
             targs.push(self.ty(*a, sp)?);
@@ -173,7 +187,7 @@ impl Fx<'_, '_> {
         self.inst_call(Src::Core, body, &args, targs, t, sp)
     }
 
-    fn fn_sig_of_expr(&mut self, x: AExpr, sp: Span) -> R<super::shape::FnSig> {
+    pub fn fn_sig_of_expr(&mut self, x: AExpr, sp: Span) -> R<super::shape::FnSig> {
         let ty = self.info(x)?.ty;
         self.fn_sig_of(ty, sp)
     }

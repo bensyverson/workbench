@@ -53,6 +53,17 @@ impl Fx<'_, '_> {
             self.fail_stmt(x, *inner)?;
             return Ok(None);
         }
+        // An arm of an `if` or `match` that chooses a function value: its value is a case of the
+        // closure union (the union's type is the arm's expected type only there).
+        if let Some(u) = self.fn_choice
+            && self.lw.unions[u].ty == to
+        {
+            let fv = self.fnval_of(id)?;
+            let fv = self.defunctionalize(fv, u)?;
+            let sp = self.espan(id);
+            self.at(sp);
+            return Ok(Some(self.e(to, ExprKind::Local(fv.vals[0]))));
+        }
         Ok(Some(self.expr_as(id, to)?))
     }
 

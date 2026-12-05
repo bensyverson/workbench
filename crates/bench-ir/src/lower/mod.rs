@@ -120,7 +120,8 @@ pub(crate) struct Lowerer<'a> {
     stack_budget: usize,
     /// bench-eval's program, built the first time a constant is used: it computes each
     /// constant once, and the IR holds those values.
-    eval: Option<bench_eval::Program<'a>>,
+    /// `Some(None)`: building it trapped, so no constant has a value here (`Constant::value`).
+    eval: Option<Option<bench_eval::Program<'a>>>,
     /// The IR constant made for each source constant.
     const_ids: HashMap<DeclRef, ConstId>,
 }
@@ -194,6 +195,8 @@ pub fn lower_in(c: &Checked, entries: &[&str], stack_budget: usize) -> Result<Pr
         }
         let id = lw.instance(Src::User, decl, Vec::new(), Vec::new(), None);
         lw.prog.entries.push((name.to_string(), id));
+        let defaults = lw.lower_entry_defaults(decl, name)?;
+        lw.prog.entry_defaults.push(defaults);
     }
     lw.lower_const_inits()?;
     loop {

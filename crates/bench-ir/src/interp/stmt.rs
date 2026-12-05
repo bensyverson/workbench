@@ -421,17 +421,12 @@ impl<T: Tracer> Interp<'_, T> {
             span: here.range,
             recv_ty,
         };
-        // A push in an uncounted function (a core body) is free: the body ends in the charge of
-        // the primitive it stands for (`lower/core_bodies.bench`).
+        // A push in an uncounted function (a core body) is free: the body charges the cells of
+        // the primitive it stands for with `charge(n)` where bench-rt charges (`core_bodies.bench`).
         self.cells_free = self.frame()?.site.is_some() && matches!(op, ChangeOp::Push);
         let got = self.core_call_named(op.name(), None, &mut full, &cx);
         self.cells_free = false;
         let got = got?;
-        if self.frame()?.guard_pushes
-            && let Val::List(l) = &full[0]
-        {
-            self.meter.guard(l.len()).map_err(|k| self.trap(k))?;
-        }
         let list = full.swap_remove(0);
         self.place_put(place, list)?;
         if let Some(d) = dst {

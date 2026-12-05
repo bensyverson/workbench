@@ -69,7 +69,10 @@ impl Fx<'_, '_> {
             Res::Func(d) => {
                 let generic = matches!(self.c.decl(*d), Some(DeclInfo::Fn(sig)) if !sig.type_params.is_empty());
                 if generic {
-                    return Err(self.unsupported(sp, "a generic function used by name as a function value"));
+                    return Err(self.internal(
+                        sp,
+                        "a generic function used by name as a function value (the checker refuses it, A032)",
+                    ));
                 }
                 Ok(FnVal {
                     shape: Shape::leaf(Target::Named { decl: *d }),
@@ -163,8 +166,29 @@ impl Fx<'_, '_> {
 
     /// A function value chosen at run time (`if c { f } else { g }`): defunctionalized.
     fn choice_fnval(&mut self, x: AExpr, sp: Span) -> R<FnVal> {
-        let _ = x;
-        Err(self.unsupported(sp, "a function value chosen at run time"))
+        let (cond, then, otherwise, subject_arms) = match &self.cfile().parsed.ast[x].kind {
+            K::IfExpr { cond, then, otherwise } => (Some(*cond), *then, *otherwise, None),
+            K::MatchExpr { subject, arms } => (None, x, x, Some((*subject, arms.clone()))),
+            _ => return Err(self.unsupported(sp, "a function value from this kind of expression")),
+        };
+        let sig = self.fn_sig_of_expr(x, sp)?;
+        let at = super::src_span(self.file, sp);
+        let u = self.lw.choice_union(sig, at);
+        let ty = self.lw.unions[u].ty;
+        let saved = self.fn_choice.replace(u);
+        let made = match (cond, subject_arms) {
+            (Some(cond), _) => self.expr(cond).and_then(|c| {
+                self.cond_value(c, ty, sp, |fx| fx.arm_value(then, ty), |fx| fx.arm_value(otherwise, ty))
+            }),
+            (None, Some((subject, arms))) => self.match_expr(subject, &arms, x, ty, sp),
+            _ => unreachable!(),
+        };
+        self.fn_choice = saved;
+        let l = self.spill_local("fn", made?);
+        Ok(FnVal {
+            shape: Shape::leaf(Target::Dyn(u)),
+            vals: vec![l],
+        })
     }
 }
 

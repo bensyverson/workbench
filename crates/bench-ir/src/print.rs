@@ -40,11 +40,27 @@ pub fn print_program_with(p: &Program, opts: &PrintOptions) -> String {
     }
     out.push_str("consts\n");
     for (i, c) in p.consts.iter().enumerate() {
-        let _ = writeln!(out, "  c{i} {}: {} = {}", c.name, p.types.show(c.ty), value(&c.value));
+        let _ = writeln!(
+            out,
+            "  c{i} {}: {} = {}",
+            c.name,
+            p.types.show(c.ty),
+            c.value.as_ref().map_or_else(|| "<traps>".to_string(), value)
+        );
     }
     out.push_str("entries\n");
     for (name, f) in &p.entries {
         let _ = writeln!(out, "  {name} = f{}", f.0);
+    }
+    for (i, defaults) in p.entry_defaults.iter().enumerate() {
+        let Some((name, _)) = p.entries.get(i) else {
+            continue;
+        };
+        for (j, d) in defaults.iter().enumerate() {
+            if let Some(d) = d {
+                let _ = writeln!(out, "  {name} default {j} = f{}", d.0);
+            }
+        }
     }
     for (i, f) in p.funcs.iter().enumerate() {
         out.push('\n');
@@ -76,7 +92,9 @@ fn type_def(p: &Program, id: crate::types::TypeId, ty: &Ty) -> String {
         Ty::Record { name, fields: fs, .. } => format!("record {name} {{ {} }}", fields(fs)),
         Ty::Enum { name, members, .. } => format!("enum {name} {{ {} }}", members.join(", ")),
         Ty::Union { name, cases: cs, .. } => format!("union {name} {{ {} }}", cases(cs)),
-        Ty::Closures { site, cases: cs } => format!("closures{site} {{ {} }}", cases(cs)),
+        Ty::Closures { site, ord, cases: cs } => {
+            format!("{} {{ {} }}", crate::types::closures_name(*site, *ord), cases(cs))
+        }
         _ => p.types.show(id),
     }
 }

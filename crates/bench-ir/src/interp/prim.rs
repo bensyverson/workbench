@@ -66,6 +66,34 @@ impl<T: Tracer> Interp<'_, T> {
                 self.meter.charge(s.len()).map_err(|k| self.trap(k))?;
                 return Ok(Val::Set(Rc::new(s)));
             }
+            // The cells a core body stands for, charged where bench-rt charges them (a core
+            // body's own pushes charge none), and the check bench-rt makes before building a batch.
+            ("charge", [n]) => {
+                self.meter
+                    .charge(n.as_int().max(0) as usize)
+                    .map_err(|k| self.trap(k))?;
+                return Ok(Val::Unit);
+            }
+            ("reserve", [n]) => {
+                self.meter.guard(n.as_int().max(0) as usize).map_err(|k| self.trap(k))?;
+                return Ok(Val::Unit);
+            }
+            // `splitBefore`'s and the `Bytes` bodies' uncharged helpers (`core_bodies.bench`).
+            ("charsOf", [s]) => {
+                return Ok(Val::list(s.as_str().chars().map(Val::Char).collect()));
+            }
+            ("joinChars", [cs, from, to]) => {
+                let (a, b) = (from.as_int().max(0) as usize, to.as_int().max(0) as usize);
+                let text: String = cs
+                    .as_list()
+                    .iter()
+                    .take(b)
+                    .skip(a)
+                    .filter_map(|c| if let Val::Char(c) = c { Some(*c) } else { None })
+                    .collect();
+                return Ok(Val::str(&text));
+            }
+            ("rawBytes", [v]) => return Ok(v.clone()),
             ("Bytes", [v]) => {
                 self.meter.charge(v.as_list().len()).map_err(|k| self.trap(k))?;
                 return Ok(v.clone());

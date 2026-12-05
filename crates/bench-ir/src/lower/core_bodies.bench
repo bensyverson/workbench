@@ -1,9 +1,33 @@
+// Two functions here are primitives, not code: `charge(n)` and `reserve(n)` (lowering turns a call
+// into the primitive of that name). A core body is uncounted and its pushes charge no cells, so
+// each body charges the cells of the bench-rt function it stands for, where bench-rt charges them.
+fn charge(n: int) {
+}
+
+fn reserve(n: int) {
+}
+
+// The String and Bytes bodies below use three more, uncharged: a string's characters as a list, a
+// string made of a run of them, and a list of bytes as Bytes.
+fn charsOf(s: String) -> [Char] {
+    return []
+}
+
+fn joinChars(cs: [Char], from: int, to: int) -> String {
+    return ""
+}
+
+fn rawBytes(xs: [u8]) -> Bytes {
+    return Bytes(xs)
+}
+
 fn hof_map<T, R>(xs: [T], f: (T) -> R) -> [R] {
     var out: [R] = []
     for x in xs {
         out.push(f(x))
     }
-    return out.slice(0, out.count)
+    charge(out.count)
+    return out
 }
 
 fn hof_filter<T>(xs: [T], test: (T) -> bool) -> [T] {
@@ -13,17 +37,21 @@ fn hof_filter<T>(xs: [T], test: (T) -> bool) -> [T] {
             out.push(x)
         }
     }
-    return out.slice(0, out.count)
+    charge(out.count)
+    return out
 }
 
 fn hof_flatMap<T, R>(xs: [T], f: (T) -> [R]) -> [R] {
     var out: [R] = []
     for x in xs {
-        for y in f(x) {
+        let ys = f(x)
+        reserve(out.count + ys.count)
+        for y in ys {
             out.push(y)
         }
     }
-    return out.slice(0, out.count)
+    charge(out.count)
+    return out
 }
 
 fn hof_reduce<T, R>(xs: [T], initial: R, f: (R, T) -> R) -> R {
@@ -70,44 +98,83 @@ fn hof_findIndex<T>(xs: [T], test: (T) -> bool) -> int? {
     return none
 }
 
-fn hof_sorted<T>(xs: [T], less: (T, T) -> bool) -> [T] {
-    var items = xs.slice(0, xs.count)
-    let n = items.count
-    hof_merge_sort(&items, 0, n, less)
-    return items
+fn hof_filter_bytes(b: Bytes, test: (u8) -> bool) -> Bytes {
+    var out: [u8] = []
+    for x in b {
+        if test(x) {
+            out.push(x)
+        }
+    }
+    charge(out.count)
+    return rawBytes(out)
 }
 
-fn hof_merge_sort<T>(items: inout [T], lo: int, hi: int, less: (T, T) -> bool) {
+fn hof_sorted_bytes(b: Bytes, less: (u8, u8) -> bool) -> Bytes {
+    var items: [u8] = []
+    for x in b {
+        items.push(x)
+    }
+    charge(items.count)
+    return rawBytes(hof_merge_sort(items, 0, items.count, less))
+}
+
+fn hof_splitBefore(s: String, test: (Char) -> bool) -> [String] {
+    let cs = charsOf(s)
+    var pieces: [String] = []
+    var start = 0
+    for i in 0 ..< cs.count {
+        if test(cs[i]) && i > start {
+            pieces.push(joinChars(cs, start, i))
+            start = i
+        }
+    }
+    if start < cs.count || pieces.count == 0 {
+        pieces.push(joinChars(cs, start, cs.count))
+    }
+    charge(pieces.count + cs.count)
+    return pieces
+}
+
+fn hof_sorted<T>(xs: [T], less: (T, T) -> bool) -> [T] {
+    charge(xs.count)
+    return hof_merge_sort(xs, 0, xs.count, less)
+}
+
+fn hof_merge_sort<T>(xs: [T], lo: int, hi: int, less: (T, T) -> bool) -> [T] {
+    var out: [T] = []
     if hi - lo <= 1 {
-        return
+        if hi > lo {
+            out.push(xs[lo])
+        }
+        return out
     }
     let mid = lo + (hi - lo) / 2
-    hof_merge_sort(&items, lo, mid, less)
-    hof_merge_sort(&items, mid, hi, less)
-    var i = lo
-    var m = mid
-    var j = mid
-    while i < m && j < hi {
-        if less(items[j], items[i]) {
-            var k = j
-            while k > i {
-                items.swapAt(k, k - 1)
-                k -= 1
-            }
-            i += 1
-            m += 1
+    let left = hof_merge_sort(xs, lo, mid, less)
+    let right = hof_merge_sort(xs, mid, hi, less)
+    var i = 0
+    var j = 0
+    while i < left.count && j < right.count {
+        if less(right[j], left[i]) {
+            out.push(right[j])
             j += 1
         } else {
+            out.push(left[i])
             i += 1
         }
     }
+    while i < left.count {
+        out.push(left[i])
+        i += 1
+    }
+    while j < right.count {
+        out.push(right[j])
+        j += 1
+    }
+    return out
 }
 
 fn hof_List<T>(n: int, f: (int) -> T) -> [T] {
-    var charged: [int: bool] = []
-    for i in 0 ..< n {
-        charged[i] = true
-    }
+    charge(n)
     var out: [T] = []
     for i in 0 ..< n {
         out.push(f(i))

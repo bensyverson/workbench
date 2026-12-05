@@ -108,12 +108,12 @@ pub fn every_node() -> Program {
     c.p.consts.push(Constant {
         name: "K".into(),
         ty: i32_,
-        value: Value::Int(7),
+        value: Some(Value::Int(7)),
     });
     c.p.consts.push(Constant {
         name: "Names".into(),
         ty: c.p.types.list(str_, None),
-        value: Value::List(vec![Value::Str("a".into()), Value::Str("b".into())]),
+        value: Some(Value::List(vec![Value::Str("a".into()), Value::Str("b".into())])),
     });
 
     // f0: a helper that is not counted.

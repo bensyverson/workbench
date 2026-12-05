@@ -2,15 +2,16 @@
 //! the ones that change a place), constructors and conversions. A call on a function value and
 //! the core's higher-order functions are leaf Z2u2WW's, and are reported, not lowered.
 
-use super::R;
 use super::fx::Fx;
+use super::{R, Src};
 use crate::ir::*;
 use crate::types::{FloatTy, Ty, TypeId};
 use bench_check::{CallInfo, CallTarget, DeclInfo, DeclRef, ExprInfo, Res, StringFrom};
 use bench_syntax::ast::{ExprId as AExpr, ExprKind as K};
 use wb_base::Span;
 
-const HIGHER_ORDER: [&str; 9] = [
+const HIGHER_ORDER: [&str; 10] = [
+    "splitBefore",
     "map",
     "filter",
     "flatMap",
@@ -21,6 +22,11 @@ const HIGHER_ORDER: [&str; 9] = [
     "findIndex",
     "sorted",
 ];
+
+/// Functions of `core_bodies.bench` that are primitives of the same name (they have no body
+/// there): the cells a body stands for, charged where bench-rt charges them, and bench-rt's
+/// check before it builds a batch; and `splitBefore`'s and the `Bytes` bodies' helpers.
+const BODY_PRIMS: [&str; 5] = ["charge", "reserve", "charsOf", "joinChars", "rawBytes"];
 
 /// The core functions that change their first argument's place.
 const CHANGING: &[&str] = &[
@@ -221,6 +227,11 @@ impl Fx<'_, '_> {
     }
 
     fn user_call(&mut self, ci: &CallInfo, d: DeclRef, t: TypeId, sp: Span) -> R<ExprId> {
+        // `charge(n)` and `reserve(n)` of the core's bodies are the primitives of those names.
+        if self.src == Src::Core && BODY_PRIMS.contains(&self.decl_name(d)) {
+            let name = self.decl_name(d).to_string();
+            return self.prim_call(&name, ci, t, sp);
+        }
         let mut targs = Vec::new();
         for a in &ci.type_args {
             targs.push(self.ty(*a, sp)?);

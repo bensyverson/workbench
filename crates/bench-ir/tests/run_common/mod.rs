@@ -51,6 +51,13 @@ pub fn ir_copies(c: &Checked, p: &Program, entry: &str, budget: Budget) -> (Exec
     (ex, it.copies())
 }
 
+/// The IR interpreter's run, with how many tasks it ran (a core body's work included).
+pub fn ir_operations(c: &Checked, p: &Program, entry: &str, budget: Budget) -> (Execution, u64) {
+    let mut it = Interp::new(p).expect("builds").with_checked(c);
+    let ex = it.execute(entry, Vec::new(), budget);
+    (ex, it.operations())
+}
+
 /// A one-line account of a run: the value, the failure, the trap (kind, file, span, function) or
 /// the error, and the counts.
 pub fn account(e: &Execution) -> String {

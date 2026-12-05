@@ -128,6 +128,10 @@ fn go(p: &Program, f: FuncId, memo: &mut Vec<Option<Vec<NeedAt>>>, stack: &mut V
             StmtKind::Change { op, .. } if !matches!(op, ChangeOp::Truncate) => {
                 add(&mut out, Need::Trap, s.span, Vec::new())
             }
+            // A store through a list index traps when the index is out of range.
+            StmtKind::Set(place, _) if place.path.iter().any(|st| matches!(st, Step::Index(_))) => {
+                add(&mut out, Need::Trap, s.span, Vec::new())
+            }
             _ => {}
         }
     }

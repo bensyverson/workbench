@@ -84,9 +84,6 @@ struct Frame {
     /// Where an uncounted function (a core body, an `apply`) stands: the call that entered it, or the
     /// site of the uncounted function that called it. Traps inside are reported there.
     site: Option<SrcSpan>,
-    /// `flatMap`'s body: a push is checked against the cells budget without being counted, as
-    /// bench-rt's `flatMap` guards a batch before it builds it.
-    guard_pushes: bool,
 }
 
 /// An interpreter over one IR [`Program`]. `T` is the trace hook; the default [`NoTrace`] compiles
@@ -110,6 +107,8 @@ pub struct Interp<'p, T: Tracer = NoTrace> {
     scratch: Vec<place::Seg>,
     /// Shared values copied to change them in place (see [`Interp::copies`]).
     copies: u64,
+    /// Tasks run, over every run (see [`Interp::operations`]).
+    ops: u64,
     /// Set while a push in an uncounted function runs: it charges no cells.
     cells_free: bool,
     tracer: T,
@@ -135,7 +134,11 @@ impl<'p, T: Tracer> Interp<'p, T> {
         let none = SrcSpan::new(0, 0, 0);
         let mut consts = Vec::new();
         for c in &prog.consts {
-            consts.push(convert::to_val(&prog.types, c.ty, &c.value).ok_or_else(|| bad(none))?);
+            // A constant with no value traps in its initializer before anything reads it.
+            consts.push(match &c.value {
+                Some(v) => convert::to_val(&prog.types, c.ty, v).ok_or_else(|| bad(none))?,
+                None => Val::Unit,
+            });
         }
         let mut lits = Vec::new();
         for f in &prog.funcs {
@@ -163,6 +166,7 @@ impl<'p, T: Tracer> Interp<'p, T> {
             here: none,
             scratch: Vec::new(),
             copies: 0,
+            ops: 0,
             cells_free: false,
             tracer,
         })
@@ -180,6 +184,13 @@ impl<'p, T: Tracer> Interp<'p, T> {
     /// times; a copy per push would count `n`.
     pub fn copies(&self) -> u64 {
         self.copies
+    }
+
+    /// How many tasks (statements and expression steps) ran over every run so far, a core
+    /// body's included, which no budget counts: a test of a core body's work asserts on it
+    /// rather than timing the run.
+    pub fn operations(&self) -> u64 {
+        self.ops
     }
 
     /// The trace hook, with what it recorded.
@@ -261,6 +272,7 @@ impl<'p, T: Tracer> Interp<'p, T> {
             let Some(task) = self.tasks.pop() else {
                 return Err(self.internal_here());
             };
+            self.ops += 1;
             self.step(task)?;
         }
     }
@@ -297,7 +309,6 @@ impl<'p, T: Tracer> Interp<'p, T> {
         }
         let try_call = matches!(self.tasks.last(), Some(Task::TryFin(_)));
         let site = if f.core { Some(self.spot()) } else { None };
-        let guard_pushes = f.core && f.name.starts_with("hof_flatMap");
         self.frames.push(Frame {
             func: callee,
             locals,
@@ -307,7 +318,6 @@ impl<'p, T: Tracer> Interp<'p, T> {
             counted: f.counted,
             try_call,
             site,
-            guard_pushes,
         });
         self.tasks.push(Task::Block(f.body, 0));
         Ok(())
@@ -360,14 +370,18 @@ impl<'p, T: Tracer> Interp<'p, T> {
     }
 
     fn run_entry(&mut self, entry: &str, args: Vec<Val>, budget: Budget) -> Result<Outcome, RunError> {
-        let Some((_, id)) = self.prog.entries.iter().find(|(n, _)| n == entry) else {
+        let Some(at) = self.prog.entries.iter().position(|(n, _)| n == entry) else {
             return Err(RunError::NoSuchFunction(entry.to_string()));
         };
-        let id = *id;
+        let id = self.prog.entries[at].1;
         let Some(f) = self.prog.funcs.get(id.index()) else {
             return Err(RunError::NoSuchFunction(entry.to_string()));
         };
-        if args.len() != f.params.len() {
+        // The arguments a host left off must each have a default (the trailing ones).
+        let defaults: Vec<FuncId> = (args.len()..f.params.len())
+            .filter_map(|i| self.prog.entry_defaults.get(at)?.get(i).copied().flatten())
+            .collect();
+        if args.len() > f.params.len() || args.len() + defaults.len() != f.params.len() {
             return Err(RunError::Arity {
                 expected: f.params.len(),
                 got: args.len(),
@@ -402,6 +416,26 @@ impl<'p, T: Tracer> Interp<'p, T> {
             self.frames.clear();
         }
         self.meter.reset(budget);
+        // The arguments the host left off, from their defaults, under the run's budget and
+        // before the entry call is charged, as bench-eval's `call_fn` does.
+        let mut args = args;
+        for d in defaults {
+            self.here = SrcSpan::new(0, 0, 0);
+            let ran = self.push_frame(d, Vec::new(), None).and_then(|()| self.run());
+            match (ran, self.outcome.take()) {
+                (Ok(()), Some(Ok(v))) => args.push(v),
+                (Err(Flow::Trap(t)), _) => return Err(RunError::Trap(self.named(*t))),
+                _ => {
+                    return Err(RunError::Internal(Internal {
+                        file: self.here.file,
+                        span: self.here.range,
+                    }));
+                }
+            }
+            self.tasks.clear();
+            self.vals.clear();
+            self.frames.clear();
+        }
         // The entry call's own step and depth are charged at the host's site, as bench-eval does.
         self.here = SrcSpan::new(0, 0, 0);
         let ran = self.push_frame(id, args, None).and_then(|()| self.run());

@@ -276,16 +276,30 @@ fn the_default_engine_is_the_tree_walker_and_a_bad_engine_is_a_usage_error() {
 }
 
 #[test]
+fn run_engine_ir_fills_a_defaulted_argument_as_the_tree_walker_does() {
+    let f = temp(
+        "engine_default_arg.bench",
+        "bench 1\nfn add(a: int, b: int = 10) -> int { return a + b }\n",
+    );
+    for engine in ["tree", "ir"] {
+        let o = wb(&["bench", "run", &f, "add", "[5]", "--engine", engine]);
+        assert_eq!((code(&o), out(&o).trim()), (0, "15"), "{engine}: {}", err(&o));
+        let o = wb(&["bench", "run", &f, "add", "[5, 1]", "--engine", engine]);
+        assert_eq!((code(&o), out(&o).trim()), (0, "6"), "{engine}: {}", err(&o));
+    }
+}
+
+#[test]
 fn run_engine_ir_says_so_for_a_form_it_does_not_lower_yet() {
     let f = temp(
         "engine_lambda.bench",
-        "bench 1\nfn main() -> [String] { return \"aB\".splitBefore((c) => c.code < 97) }\n",
+        "bench 1\nfn main() -> int { var o: [int]? = [1]\no?.push(2)\nreturn 7 }\n",
     );
     let o = wb(&["bench", "run", &f, "main", "--engine", "ir"]);
     assert_eq!(code(&o), 5, "{}", err(&o));
     assert!(err(&o).contains("--engine tree"), "{}", err(&o));
     // The tree walker still runs it.
-    assert_eq!(out(&wb(&["bench", "run", &f, "main"])).trim(), "[\"a\",\"B\"]");
+    assert_eq!(out(&wb(&["bench", "run", &f, "main"])).trim(), "7");
     // A lambda lowers (leaf Z2u2WW): the IR engine runs it.
     let g = temp(
         "engine_map.bench",

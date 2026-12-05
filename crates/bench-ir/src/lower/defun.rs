@@ -9,7 +9,7 @@
 
 use super::fx::Fx;
 use super::shape::{FnSig, FnVal, Shape, Target};
-use super::{InstKey, LowerError, Lowerer, R, Src};
+use super::{InstKey, Lowerer, R, Src};
 use crate::build::FuncBuilder;
 use crate::ir::*;
 use crate::span::SrcSpan;
@@ -87,6 +87,24 @@ impl<'a> Lowerer<'a> {
         let u = self.unions.len() - 1;
         self.dyn_params.insert(key, u);
         u
+    }
+
+    /// A closure union for a function value chosen at run time (`if c { f } else { g }`): one per
+    /// expression, with the cases its arms hold.
+    pub fn choice_union(&mut self, sig: FnSig, site: SrcSpan) -> usize {
+        let ty = self.prog.types.declare_closures(site);
+        let unit = self.prog.types.unit();
+        let apply = FuncId(self.prog.funcs.len() as u32);
+        self.prog.funcs.push(FuncBuilder::new("apply", unit, site).finish());
+        self.unions.push(Union {
+            ty,
+            sig,
+            site,
+            cases: Vec::new(),
+            apply,
+            built: 0,
+        });
+        self.unions.len() - 1
     }
 
     pub fn apply_func(&self, u: usize) -> FuncId {
@@ -178,12 +196,11 @@ impl<'a> Lowerer<'a> {
                         },
                     )
                 }
-                Target::Dyn(_) => {
-                    return Err(LowerError {
-                        internal: true,
-                        message: "a closure union holds a closure union as a case".into(),
-                        span: site,
-                    });
+                // A value of another union, passed on as this one's (`f(h, g)` for `f(g, h)`):
+                // applying it applies the other union.
+                Target::Dyn(v) => {
+                    let func = self.unions[*v].apply;
+                    b.expr(sig.ret, ExprKind::Call { func, args })
                 }
             };
             let unit = matches!(self.prog.types.get(sig.ret), Some(crate::types::Ty::Unit));
@@ -237,16 +254,9 @@ impl<'a> Lowerer<'a> {
 impl Fx<'_, '_> {
     /// A function value as a closure-union value of union `u`: the case for its shape (added
     /// the first time) made from what it holds, in a fresh local.
-    pub fn defunctionalize(&mut self, fv: FnVal, u: usize, at: SrcSpan) -> R<FnVal> {
+    pub fn defunctionalize(&mut self, fv: FnVal, u: usize) -> R<FnVal> {
         if matches!(fv.shape.target, Target::Dyn(v) if v == u) {
             return Ok(fv);
-        }
-        if matches!(fv.shape.target, Target::Dyn(_)) {
-            return Err(LowerError {
-                internal: false,
-                message: "a function value of one closure union passed as another's".into(),
-                span: at,
-            });
         }
         let case = match self.lw.unions[u].cases.iter().position(|s| *s == fv.shape) {
             Some(i) => i,

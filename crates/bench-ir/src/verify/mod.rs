@@ -242,6 +242,7 @@ pub fn verify_with(p: &Program, sigs: Option<&dyn PrimSigs>) -> Vec<Finding> {
             });
         }
     }
+    table::check_entry_defaults(p, &mut out);
     for (i, f) in p.funcs.iter().enumerate() {
         func::check_function(p, FuncId(i as u32), f, sigs, &mut out);
     }

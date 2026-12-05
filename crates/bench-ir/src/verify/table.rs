@@ -76,8 +76,65 @@ pub(super) fn check_table(p: &Program, out: &mut Vec<Finding>) {
 pub(super) fn check_consts(p: &Program, out: &mut Vec<Finding>) {
     for (i, c) in p.consts.iter().enumerate() {
         let at = Node::Const(ConstId(i as u32));
-        if let Err(why) = value_matches(&p.types, &c.value, c.ty) {
+        let Some(v) = &c.value else {
+            continue;
+        };
+        if let Err(why) = value_matches(&p.types, v, c.ty) {
             out.push(finding(Rule::BadLiteral, at, format!("constant {}: {why}", c.name)));
+        }
+    }
+}
+
+/// Each entry default is a function with no parameters that returns the type of the entry
+/// parameter it stands at, and that parameter exists (V604).
+pub(super) fn check_entry_defaults(p: &Program, out: &mut Vec<Finding>) {
+    if p.entry_defaults.len() > p.entries.len() {
+        out.push(finding(
+            Rule::BadEntry,
+            Node::Entry(p.entries.len()),
+            format!(
+                "{} entries have defaults and there are {}",
+                p.entry_defaults.len(),
+                p.entries.len()
+            ),
+        ));
+    }
+    for (i, defaults) in p.entry_defaults.iter().enumerate() {
+        let at = Node::Entry(i);
+        let Some(entry) = p.entries.get(i).and_then(|(_, f)| p.funcs.get(f.index())) else {
+            continue;
+        };
+        for (j, d) in defaults.iter().enumerate() {
+            let Some(d) = d else {
+                continue;
+            };
+            let Some(param) = entry.params.get(j) else {
+                out.push(finding(
+                    Rule::BadEntry,
+                    at,
+                    format!("a default for parameter {j}, past the last"),
+                ));
+                continue;
+            };
+            let Some(f) = p.funcs.get(d.index()) else {
+                out.push(finding(
+                    Rule::BadEntry,
+                    at,
+                    format!("the default of parameter {j} names f{}, which does not exist", d.0),
+                ));
+                continue;
+            };
+            let want = entry.local(param.local).map(|l| l.ty);
+            if !f.params.is_empty() || Some(f.result) != want {
+                out.push(finding(
+                    Rule::BadEntry,
+                    at,
+                    format!(
+                        "the default of parameter {j} (f{}) must take no parameters and return the parameter's type",
+                        d.0
+                    ),
+                ));
+            }
         }
     }
 }

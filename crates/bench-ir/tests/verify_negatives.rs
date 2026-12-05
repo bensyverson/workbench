@@ -448,7 +448,7 @@ fn a_constant_and_a_local_expression_have_their_declared_type() {
             c.p.consts.push(Constant {
                 name: "K".into(),
                 ty: c.i32,
-                value: Value::Int(1),
+                value: Some(Value::Int(1)),
             });
             let ty = if broken { c.u8 } else { c.i32 };
             prog(c, |b, _| {

@@ -21,7 +21,8 @@ pub fn core_name(body: &str) -> Option<&str> {
     if n.starts_with("unwrap") {
         return Some("unwrap");
     }
-    if n == "merge_sort" {
+    // `Bytes` overloads: another row of the table than the generic list form the test compares.
+    if n == "merge_sort" || n.ends_with("_bytes") {
         return None;
     }
     Some(n)
