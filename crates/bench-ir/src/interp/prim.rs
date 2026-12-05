@@ -74,12 +74,15 @@ impl<T: Tracer> Interp<'_, T> {
                     .map_err(|k| self.trap(k))?;
                 return Ok(Val::Unit);
             }
-            // The keys one place walk adds, charged together before the stores that add them
-            // (`flush_inserts`); those stores then charge nothing for them.
-            ("prepay", [n]) => {
-                let n = n.as_int().max(0) as usize;
+            // The keys one place walk adds, charged together once the stores that add them have run
+            // (`flush_inserts`): `hold` counts them without charging, `settle` charges the count.
+            ("hold", []) => {
+                self.held = Some(0);
+                return Ok(Val::Unit);
+            }
+            ("settle", []) => {
+                let n = self.held.take().unwrap_or(0);
                 self.meter.charge(n).map_err(|k| self.trap(k))?;
-                self.prepaid += n;
                 return Ok(Val::Unit);
             }
             ("reserve", [n]) => {

@@ -27,8 +27,7 @@ fn codes_of(body: &str, json: &str) -> Vec<String> {
 /// `[settle.file-types]`: "a number into a range be in it". `moddata::walk` follows a range to its
 /// base type and checks no bound, so a file with a number out of range checks clean.
 #[test]
-#[ignore = "red probe: 0uVQGw"]
-fn red_probe_a_number_outside_a_ranged_type_is_refused() {
+fn a_number_outside_a_ranged_type_is_refused() {
     assert!(refused("file F: [f64 in 0...1] = \"d.json\"", "[2.0]"));
     assert!(refused("file F: [int in 1...8] = \"d.json\"", "[9]"));
     assert!(refused(
@@ -40,8 +39,7 @@ fn red_probe_a_number_outside_a_ranged_type_is_refused() {
 /// `json_to_val` refuses a number that rounds to infinity as an `f32`; the check-time walk takes
 /// any finite number into an `f32`.
 #[test]
-#[ignore = "red probe: 0uVQGw"]
-fn red_probe_a_number_that_does_not_fit_f32_is_refused() {
+fn a_number_that_does_not_fit_f32_is_refused() {
     assert!(refused("file F: [f32] = \"d.json\"", "[1e39]"));
 }
 

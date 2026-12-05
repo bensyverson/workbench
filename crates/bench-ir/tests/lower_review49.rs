@@ -127,7 +127,7 @@ fn a_map_default_under_a_map_default_lowers_and_verifies() {
         "fn main() -> int {\n  var m: [String: [String: int]] = []\n  m[\"a\", default: []][\"b\", default: 7] += 1\n  return 0\n}",
         &["main"],
     );
-    assert_eq!(t.matches("missing ").count(), 2, "{t}");
+    assert_eq!(t.matches("missing ").count(), 3, "{t}");
 }
 
 /// A type with no placeholder value (a union whose every case holds itself) cannot be bound

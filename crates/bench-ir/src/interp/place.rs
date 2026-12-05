@@ -246,10 +246,9 @@ impl<T: Tracer> Interp<'_, T> {
         // with the first one's cell counted, not both.
         self.copies += cost.copies;
         for _ in 0..cost.added {
-            if self.prepaid > 0 {
-                self.prepaid -= 1;
-            } else {
-                self.charge_here(1)?;
+            match &mut self.held {
+                Some(n) => *n += 1,
+                None => self.charge_here(1)?,
             }
         }
         Ok(out)

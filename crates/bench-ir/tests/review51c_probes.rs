@@ -57,8 +57,7 @@ fn all(srcs: &[&str]) {
 /// The value differs: bench-eval walks the place after the outer default is stored, so the inner
 /// key is no longer missing and its own default is not stored; the IR decided `missing` before.
 #[test]
-#[ignore = "red probe: 9fVUHl"]
-fn red_probe_inner_default_overwrites_a_key_the_outer_default_holds() {
+fn inner_default_overwrites_a_key_the_outer_default_holds() {
     all(&[
         "fn main() -> int { var m: [int: [int: int]] = []\nm[1, default: [2: 5]][2, default: 0] += 1\nreturn m[1, default: []][2, default: 0] }",
     ]);
@@ -69,8 +68,7 @@ fn red_probe_inner_default_overwrites_a_key_the_outer_default_holds() {
 /// until a later store's key takes it, so that store is charged nothing and a cells budget traps
 /// at a different statement. The first program is the clean witness of the over-charge.
 #[test]
-#[ignore = "red probe: 9fVUHl"]
-fn red_probe_prepay_overcharges_and_leaks_into_a_later_store() {
+fn prepay_overcharges_and_leaks_into_a_later_store() {
     all(&[
         "fn main() -> int { var m: [int: [int: int]] = []\nm[1, default: [2: 5]][2, default: 0] = 1\nreturn m.count }",
         "fn main() -> int { var m: [int: [int: int]] = []\nvar k: [int: int] = []\nm[1, default: [2: 5]][2, default: 0] = 1\nk[1, default: 0] = 3\nreturn m.count + k.count }",

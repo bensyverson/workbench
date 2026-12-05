@@ -111,9 +111,9 @@ pub struct Interp<'p, T: Tracer = NoTrace> {
     ops: u64,
     /// Set while a push in an uncounted function runs: it charges no cells.
     cells_free: bool,
-    /// Cells a `prepay` primitive charged for map keys a place walk is about to add: the next
-    /// keys it adds are not charged again (bench-eval charges one walk's keys together).
-    prepaid: usize,
+    /// Between the `hold` and `settle` primitives: the map keys the stores add so far, counted
+    /// but not yet charged (bench-eval charges one place walk's keys together, once it is walked).
+    held: Option<usize>,
     tracer: T,
 }
 
@@ -171,7 +171,7 @@ impl<'p, T: Tracer> Interp<'p, T> {
             copies: 0,
             ops: 0,
             cells_free: false,
-            prepaid: 0,
+            held: None,
             tracer,
         })
     }
@@ -420,7 +420,7 @@ impl<'p, T: Tracer> Interp<'p, T> {
             self.frames.clear();
         }
         self.meter.reset(budget);
-        self.prepaid = 0;
+        self.held = None;
         // The arguments the host left off, from their defaults, under the run's budget and
         // before the entry call is charged, as bench-eval's `call_fn` does.
         let mut args = args;
@@ -485,7 +485,7 @@ impl<'p, T: Tracer> Interp<'p, T> {
 impl<T: Tracer> Engine for Interp<'_, T> {
     fn execute(&mut self, entry: &str, args: Vec<Val>, budget: Budget) -> Execution {
         self.meter.reset(budget);
-        self.prepaid = 0;
+        self.held = None;
         self.tasks.clear();
         self.vals.clear();
         self.frames.clear();

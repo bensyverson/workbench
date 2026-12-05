@@ -198,6 +198,11 @@ impl Fx<'_, '_> {
             self.split_own_entry(&inserts, &place)
         };
         self.flush_inserts(before, sp);
+        // The own entry's key may now be held by a parent's stored default.
+        let own = match (own, inserts.last()) {
+            (Some((_, default)), Some(last)) if inserts.len() > 1 => Some((self.retest(last, sp), default)),
+            _ => own,
+        };
         if op != AssignOp::Set {
             // The value runs before the old one is read and the store checks its index. A call in
             // it may change the target (`x += f(&x)`), so even a plain local's old value is read

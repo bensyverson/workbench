@@ -156,55 +156,34 @@ impl Fx<'_, '_> {
         }
     }
 
+    /// The `missing` flag of an insert that has outer inserts, tested again once they are stored:
+    /// an outer default that holds the key makes the inner one present, so its own default is not
+    /// stored and its old value is read, as bench-eval's walk finds it.
+    pub fn retest(&mut self, i: &Insert, sp: Span) -> LocalId {
+        let mut parent = i.place.clone();
+        let Some(Step::Entry(key)) = parent.path.pop() else {
+            return i.missing;
+        };
+        let bool_ = self.tys().bool_();
+        self.at(sp);
+        let test = self.e(bool_, ExprKind::KeyMissing { place: parent, key });
+        self.spill_local("miss", test)
+    }
+
     /// Stores each default whose key was missing, outermost map first, so a push or a compound
     /// store through the place changes the entry in place.
     pub fn flush_inserts(&mut self, inserts: &[Insert], sp: Span) {
-        if inserts.len() > 1 {
+        let together = inserts.len() > 1;
+        if together {
             // bench-eval charges the keys one place walk adds together, once it is walked: a
-            // budget that runs out counts all of them. The stores below then charge nothing.
-            let i32_ = self.tys().int(crate::types::IntTy::I32);
-            let bool_ = self.tys().bool_();
-            let unit = self.tys().unit();
-            self.at(sp);
-            // The trap is reported at the place, as the stores' are.
-            if let Some(s) = inserts[0].place.span {
-                self.fb.span = s;
-            }
-            let mut total: Option<ExprId> = None;
-            for i in inserts {
-                let cond = self.e(bool_, ExprKind::Local(i.missing));
-                let (one, zero) = (
-                    self.e(i32_, ExprKind::Lit(Value::Int(1))),
-                    self.e(i32_, ExprKind::Lit(Value::Int(0))),
-                );
-                let n = self.e(i32_, ExprKind::Select { cond, a: one, b: zero });
-                total = Some(match total {
-                    None => n,
-                    Some(t) => self.e(
-                        i32_,
-                        ExprKind::Int {
-                            op: IntOp::Add,
-                            ity: crate::types::IntTy::I32,
-                            a: t,
-                            b: Some(n),
-                        },
-                    ),
-                });
-            }
-            if let Some(n) = total {
-                let call = self.e(
-                    unit,
-                    ExprKind::Prim {
-                        op: PrimOp::new("prepay"),
-                        args: vec![n],
-                    },
-                );
-                self.emit(StmtKind::Eval(call));
-            }
+            // budget that runs out counts all of them. The stores below add them, so `hold` keeps
+            // their count and `settle` charges it, at the place's span as the stores' are.
+            self.bare_prim("hold", sp, inserts[0].place.span);
         }
-        for i in inserts {
+        for (n, i) in inserts.iter().enumerate() {
             let bool_ = self.tys().bool_();
-            let cond = self.e(bool_, ExprKind::Local(i.missing));
+            let missing = if n == 0 { i.missing } else { self.retest(i, sp) };
+            let cond = self.e(bool_, ExprKind::Local(missing));
             let opt_val = self.tys().opt(i.val);
             self.at(sp);
             let held = self.e(opt_val, ExprKind::Local(i.default));
@@ -214,6 +193,28 @@ impl Fx<'_, '_> {
             let els = self.fb.block(vec![]);
             self.emit(StmtKind::If { cond, then, els });
         }
+        if together {
+            self.bare_prim("settle", sp, inserts[0].place.span);
+        }
+    }
+
+    fn bare_prim(&mut self, name: &str, sp: Span, at: Option<crate::span::SrcSpan>) {
+        let unit = self.tys().unit();
+        self.at(sp);
+        // The trap is reported at the place, as the stores' are.
+        if let Some(s) = at {
+            self.fb.span = s;
+        }
+        let call = self.e(
+            unit,
+            ExprKind::Prim {
+                op: PrimOp::new(name),
+                args: Vec::new(),
+            },
+        );
+        self.emit(StmtKind::Eval(call));
+        // What follows (a changing call) is reported at its own span, not the place's.
+        self.at(sp);
     }
 
     /// The type of the value a place names, walked from its local's type.

@@ -55,7 +55,23 @@ fn walk(src: &Sources, sema: &mut Sema, ty: TyId, j: &Value, path: &mut String, 
                 walk(src, sema, inner, j, path, depth)
             }
         }
-        (TyKind::Range { base, .. }, _) => walk(src, sema, base, j, path, depth),
+        (TyKind::Range { base, lo, hi }, _) => {
+            walk(src, sema, base, j, path, depth)?;
+            let (lo, hi) = (f64::from_bits(lo), f64::from_bits(hi));
+            match j {
+                Value::Number(x) if *x < lo || *x > hi => fail(
+                    path,
+                    format!(
+                        "{} is outside {} (the range {}...{})",
+                        found(j),
+                        sema.types.show(ty),
+                        wb_base::json::number_text(lo),
+                        wb_base::json::number_text(hi)
+                    ),
+                ),
+                _ => Ok(()),
+            }
+        }
         (TyKind::Int(t), Value::Number(x)) => {
             if x.fract() == 0.0 && *x >= t.min() && *x <= t.max() {
                 Ok(())
@@ -64,6 +80,14 @@ fn walk(src: &Sources, sema: &mut Sema, ty: TyId, j: &Value, path: &mut String, 
                     path,
                     format!("expected {}, got {} (not a whole number in range)", t.name(), found(j)),
                 )
+            }
+        }
+        (TyKind::Float(FloatTy::F32), Value::Number(x)) if x.is_finite() => {
+            // The reader's own test (`num::f32r`): a finite number that rounds to infinity is refused.
+            if (*x as f32).is_infinite() {
+                fail(path, format!("{} does not fit f32", found(j)))
+            } else {
+                Ok(())
             }
         }
         (TyKind::Float(_), Value::Number(x)) if x.is_finite() => Ok(()),

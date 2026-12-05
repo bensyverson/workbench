@@ -85,10 +85,19 @@ fn an_enum_is_a_member_name_and_a_range_holds_its_bounds() {
         run(entry, &[("cfg.json", r#"{"mode": "slow", "level": 4}"#)]),
         "\"true 4\""
     );
-    let got = run(entry, &[("cfg.json", r#"{"mode": "slow", "level": 9}"#)]);
+    // An out-of-range number is refused when the program is checked, naming the path.
+    let text = format!("bench 1\n{entry}\n");
+    let data = MemorySources::new().with_data_file("cfg.json", br#"{"mode": "slow", "level": 9}"#);
+    let ck = check("main.bench", &text, &data);
+    let d = ck
+        .diagnostics
+        .iter()
+        .find(|d| d.diagnostic.code == bench_check::codes::FILE_DATA)
+        .expect("A075");
     assert!(
-        got.starts_with("file:cfg:cfg.json") && got.contains("$.level") && got.contains("outside"),
-        "{got}"
+        d.diagnostic.message.contains("$.level") && d.diagnostic.message.contains("outside"),
+        "{}",
+        d.diagnostic.message
     );
 }
 
