@@ -30,6 +30,8 @@ Growing kit/ir to take Bench would put a second meaning on `index`, `eq`, `store
 
 ## What kit/ir already gets right, and Bench's IR should share
 
+> Correction (2026-12-04, session 47, [the IR design](2026-12-04-bench-ir-design.md)): these carry over as designs, not by import. Under one Rust core, `Trap` and the budget live in `bench-rt` and `Need` in `bench-ir`.
+
 Two IRs must not grow twin definitions of the same thing (the "one struct across a seam" principle). These carry over by import, not by copy:
 
 - **`Span`, `Trap`, `trapError` and `DEFAULT_BUDGET`** ([`kit/ir/trap.js`](../kit/ir/trap.js)). Bench's traps add kinds (`overflow`, `divide`, `convert`), so `TrapKind` grows in one place.
@@ -84,6 +86,8 @@ Columns: how the construct would lower to **today's kit/ir**; what **an IR that 
 
 **What a GPU can never take,** by the table: `f64` values and vectors of them, strings and `Char` sources, growable lists, maps, sets, `Bytes`, recursive records and unions, recursion, unbounded loops, plain `fails` (a `String`), and any operation that can trap unless a range proof removes the trap. What it can take, given the IR above: `f32`, integers (with care for 8- and 16-bit widths), `bool`, enums, non-recursive records, tuples and unions, optionals, `[T max n]`, bounded loops, generics and passed lambdas (both gone after lowering), and `inout`.
 
+> Correction (2026-12-04, session 47, [the IR design](2026-12-04-bench-ir-design.md)): two need kinds are added, `f64` and `trap`. The checker refuses a `gpu` lambda from its summed needs before lowering, so a callee's `f64` or trapping `+` has to show up as a need.
+
 **How the kit already marks those needs**, and how Bench's IR keeps it: a Kernel's `needs` (`loop`, `recursion`, `heap`, `text`, `fnref`; ir.d.ts) summed through calls; the verifier's two profiles (V013); a Dialect slot's `tier` (kit/define refuses `tier: "cpu"` on a GLSL slot, D035); the GLSL capability check (T001); and the LIR's refusals (R001 f64, R002 a value with no form, R004 recursion, R006 `%` on f32). In Bench, the design's `gpu (<P>) -> <R>` on a slot's type (section 2.8, rule 7) is the marking, and the checker can refuse a lambda for it from the same summed needs before any lowering. No new need kind is required: maps, sets and growable lists fall under `heap`, strings under `text`, and `fnref` drops out because lambdas are specialized. A trap is not a need either: refusing an unproven trapping op belongs to the GPU lowering, as R001 does for f64.
 
 ## Recommendation
@@ -93,6 +97,8 @@ Columns: how the construct would lower to **today's kit/ir**; what **an IR that 
 1. **The stage.** Checked tree → (monomorphize, specialize lambdas, write out `try`, `inout`, `??`, method calls and compound assignment) → **Bench IR** → backends. It is typed, every node has a span, every function lists its `needs`, types live in one named table (so records and unions may be recursive), and it holds values only. It has its own verifier (every diagnostic a kit bug, as kit/ir's), printer, JSON form, and a small interpreter: one interpreter per stage, compared with the one above it, as CJI does (the passes and IRs note) and as foundations §5 asks.
 2. **The backends.** A JavaScript emitter from Bench IR, held bit for bit to the interpreter, traps and step counts included, as kit/emit/js is held to kit/interp today. A second input to kit/lir, from Bench IR's GPU-able subset, so GLSL takes Bench `gpu` lambdas; kit/lir gains integer arithmetic (it has `i32` compares only) and nothing else. C and wasm come later through the memory LIR (CPU tier draft §4 and stage 6), with reference counting and copy-on-write (foundations §6), after stage 4 as Ben ruled.
 3. **kit/ir's future.** It keeps serving JavaScript lambdas, unchanged, while both front ends live. When section 6's retirement criterion deletes the JavaScript DSL path, kit/lower (JavaScript → kit/ir) goes with it, kit/lir reads only Bench IR, and kit/ir, kit/interp and kit/emit/js retire. No feature goes into kit/ir for Bench in the meantime (the design's "neither front end gets a feature the other lacks" is about Programs, not IRs).
+> Correction (2026-12-04, session 47, [the IR design](2026-12-04-bench-ir-design.md)): the real seam is persistence and hashing, not the output frame. Bench values never cross the wasm boundary as Bench values; the frame carries host-shaped buffers. There is also no JSON form of the IR, because the IR never leaves the core.
+
 4. **The seam that is real.** The two IRs never meet inside one function: a JavaScript Program's lambdas and a Bench package run side by side under kit/run. They meet at **values crossing kit/run**: state, ports, records and what a JavaScript view reads. That encoding (how a Bench map, union, optional, `u8` or `Char` looks to JavaScript, and back) is one shared definition both sides import, and it belongs in the design pass.
 
 **Why this serves the ruling on escape hatches:** every Bench construct has a route to C and wasm in the table, and the GPU subset has a route to GLSL, through IRs whose meaning is Bench's. Nothing keeps a JavaScript implementation on purpose; the only JavaScript left is a backend's output and, until the math leaf lands, the host's `Math` as a marked gap.

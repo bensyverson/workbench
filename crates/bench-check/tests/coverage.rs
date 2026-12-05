@@ -75,6 +75,13 @@ const EXEMPT: &[(&str, &str)] = &[
     ("decide.whitespace", "bench-eval"),
     ("decide.assign-order", "bench-eval"),
     ("decide.entry-points", "the interpreter's API, not the language's"),
+    ("decide.int-pow", "bench-eval"),
+    ("decide.trap-names", "bench-eval"),
+    ("decide.budgets", "bench-eval"),
+    (
+        "decide.vectors-f32",
+        "a proposal awaiting Ben's spelling; bench-check and bench-eval in leaf vecf",
+    ),
     ("settle.int-edges", "bench-eval"),
     ("settle.float-edges", "bench-eval"),
     ("settle.vec-edges", "bench-eval"),

@@ -50,6 +50,7 @@ A Cargo workspace at the repository root (`Cargo.toml`, `Cargo.lock`, `rust-tool
 | `bench-check` | names, types, flow, modules (stage 2); the checked tree |
 | `bench-eval` | the reference interpreter over the checked tree; build-time evaluation; values, traps, budgets |
 | `bench-math` | Bench's own math, ported from V8's fdlibm, so native, wasm and the JS references agree bit for bit |
+| `bench-rt` | *(Added 2026-12-04, session 47, by [the IR design](2026-12-04-bench-ir-design.md).)* The run-time value, traps, budgets, every core primitive and the two value encodings, shared by bench-eval and the IR interpreter |
 | `bench-ir` | Bench IR: lowering, verifier, printer, interpreter with a trace hook (the debugger reads it) |
 | `bench-gpu` | the LIR and the GLSL emitter |
 | `wb-package` | manifests, file maps, hashes, bundles, zip |
