@@ -6,11 +6,15 @@ license.workspace = true
 version.workspace = true
 
 [dependencies]
+bench-check = { path = "../bench-check" }
 bench-ir = { path = "../bench-ir" }
+bench-math = { path = "../bench-math" }
 bench-rt = { path = "../bench-rt" }
+wb-base = { path = "../wb-base" }
 
 [dev-dependencies]
-bench-check = { path = "../bench-check" }
+bench-eval = { path = "../bench-eval" }
+bench-syntax = { path = "../bench-syntax" }
 
 [lints]
 workspace = true

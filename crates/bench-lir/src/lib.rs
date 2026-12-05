@@ -7,6 +7,7 @@
 pub mod interp;
 pub mod layout;
 pub mod lir;
+pub mod lower;
 pub mod machine;
 pub mod ops;
 pub mod prelude;

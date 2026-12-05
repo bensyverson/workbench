@@ -155,6 +155,14 @@ A finding is a kit bug, never the author's: `Finding { rule, func, message }`. I
 
 Not checked, on purpose: that a charge sits where bench-eval charges (the parity tests do), that an address is in bounds, that a division was guarded.
 
+## Lowering from Bench IR
+
+`bench_lir::lower::lower(&bench_ir::Program, &[&str]) -> Result<lir::Program, NotCompiled>` lowers the heap-free forms: scalars, checked integers, vectors, records, tuples, optionals, unions and closure unions (flattened by `layout`), control, counted calls, failure and `inout`. Anything else (lists, strings, maps, sets, `prim show`, the `nameType` prim) is `NotCompiled { form, span }`, never internal; a program with any such form is not compiled. Each entry becomes a wrapper `entry$<name>(args, result) -> status` that reads its arguments from memory (a `u32` count first) and runs entry defaults; then `heap_table` and `add_prelude`. `LirEngine` implements bench-rt's `Engine` over the interpreter with a flat codec. Code: `src/lower/`.
+
+- **Counted calls are charged by the caller**: `Tick; Enter; Call; Leave` at the call's span, since a callee does not know it. Core bodies are lowered once per entering span, so their traps and charges report at the user's call. Every function has a status. Result slots are the result, then the failure, then each `inout`, unshared. Constants are inlined from the IR's computed values. `charge`/`reserve` clamp a negative count to 0. Float `%` and bench-math functions are imports, named once in `lower/arith.rs` (`host_math`); a host serves the same names.
+- **Typed-name values** use the ordinary tagged layout (the IR's union is transparent only in the IR interpreter).
+- **Parity** (`tests/lower_corpus.rs`, `lower_edges.rs`, `lower_seeds.rs`, bench-ir's `run_common` and `progen` included by path): 119 corpus programs and 228 cut-budget runs agree with bench-eval on value, trap and counts; every checked-integer edge. Progen programs all hold a list, so none compiles until the heap leaf. A vector's lanes past its size are zeroed on both sides before comparing (`norm`): bench-eval fills them with arithmetic on zeros, and no program can read them.
+
 ## Decisions
 
 The leaf's open items, and the choices this crate made where the design was silent; each with the option passed over.

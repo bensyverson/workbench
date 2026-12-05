@@ -38,8 +38,12 @@ name = "bench-lir"
 version = "0.1.0"
 dependencies = [
  "bench-check",
+ "bench-eval",
  "bench-ir",
+ "bench-math",
  "bench-rt",
+ "bench-syntax",
+ "wb-base",
 ]
 
 [[package]]
