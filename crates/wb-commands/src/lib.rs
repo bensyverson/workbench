@@ -4,10 +4,13 @@ mod bench;
 mod bench_build;
 mod bench_fix;
 mod bench_format;
+mod bench_play;
 mod bundle;
 mod help;
 mod package_hash;
 mod packages;
+mod play_args;
+mod play_print;
 
 pub use packages::{Package, PackageProblem, PackageReport, load_package};
 
@@ -83,6 +86,7 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
         ["bench", "check", rest @ ..] => bench::check_verb(rest, host),
         ["bench", "build", rest @ ..] => bench_build::build_verb(rest, host),
         ["bench", "run", rest @ ..] => bench::run_verb(rest, host),
+        ["bench", "play", rest @ ..] => bench_play::play_verb(rest, host),
         ["bench", "format", rest @ ..] => bench_format::run(rest, host),
         ["bench", "fix", rest @ ..] => bench_fix::fix_verb(rest, host),
         ["bundle", rest @ ..] => bundle::run(rest, host),
@@ -94,7 +98,7 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
         )),
         ["bench", other, ..] => Output::usage(format!(
             "`wb bench {other}` is not a verb.{} Run `wb bench` to list them.\n",
-            help::near(other, &["check", "build", "run", "format", "fix"])
+            help::near(other, &["check", "build", "run", "play", "format", "fix"])
                 .map_or(String::new(), |n| format!(" Did you mean `wb bench {n}`?"))
         )),
         [other, ..] => Output::usage(format!(

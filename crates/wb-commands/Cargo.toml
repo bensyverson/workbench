@@ -14,6 +14,7 @@ bench-syntax = { path = "../bench-syntax" }
 wb-base = { path = "../wb-base" }
 wb-bundle = { path = "../wb-bundle" }
 wb-package = { path = "../wb-package" }
+wb-run = { path = "../wb-run" }
 
 [lints]
 workspace = true

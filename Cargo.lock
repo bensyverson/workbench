@@ -90,6 +90,7 @@ dependencies = [
  "wb-base",
  "wb-bundle",
  "wb-package",
+ "wb-run",
 ]
 
 [[package]]

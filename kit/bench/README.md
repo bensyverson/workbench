@@ -12,7 +12,7 @@ Bench is the kit's own small language for computation: values only, no reference
 | [bench-check](../../crates/bench-check/README.md) | names, declarations, types, then flow (narrowing, definite assignment): a checked tree, with the `A` codes and others |
 | [bench-eval](../../crates/bench-eval/README.md) | the reference interpreter every later backend is compared with |
 
-`wb bench check <file>` and `wb bench run <file>` are the command-line face ([crates/wb-cli](../../crates/wb-cli/README.md)). There is no JavaScript API.
+`wb bench check <file>` and `wb bench run <file>` are the command-line face, with `wb bench build <file>` (build time: every top-level `let`, each Program's `check`) and `wb bench play <file> <log.json>` (run a Program's `init` and `step` from a scripted input log, printing `text`, outputs and a state hash per step; `--record` and `--replay` write and check a run's record; `wb bench play --help` shows the log's JSON shape) ([crates/wb-cli](../../crates/wb-cli/README.md)). There is no JavaScript API.
 
 ## Codes
 
