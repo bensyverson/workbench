@@ -14,6 +14,7 @@ const TEST_FILES: &[(&str, &str)] = &[
     ("review_probes.rs", include_str!("review_probes.rs")),
     ("fixits.rs", include_str!("fixits.rs")),
     ("review47_probes.rs", include_str!("review47_probes.rs")),
+    ("flow.rs", include_str!("flow.rs")),
 ];
 
 /// Rules this crate does not test, by owner: the parser (bench-syntax's tests), the flow pass
@@ -57,25 +58,8 @@ const EXEMPT: &[(&str, &str)] = &[
         "decide.function-type-unit",
         "parser parses `()`; this crate resolves it (tested through fail.function-types and the lambda tests)",
     ),
-    // Flow (check-flow): narrowing, definite assignment, all-paths-return, inout rules, must-mark.
-    (
-        "absent.narrowing",
-        "check-flow; this crate lists the narrowable uses (tests/values.rs narrowing_hook_lists_the_uses)",
-    ),
-    ("absent.returning-block", "check-flow"),
-    ("settle.narrowing-ends", "check-flow"),
-    ("decide.narrowing-forms", "check-flow"),
-    ("settle.definite", "check-flow; `late_init` marks the lets it checks"),
-    ("fail.must-mark", "check-flow; calls carry `fails`"),
-    ("inout.one-place", "check-flow"),
-    ("inout.lifetime", "check-flow"),
-    ("inout.pass-on", "check-flow"),
     ("inout.in-place", "bench-eval"),
     ("inout.read-vs-change", "advice"),
-    (
-        "decide.capture",
-        "check-flow reads the lambda's capture list (tested: lambda_tree_lists_captures); copy semantics are bench-eval's",
-    ),
     // Interpreter (bench-eval): values and run-time behavior.
     ("values.copy", "bench-eval"),
     ("values.share-by-id", "bench-eval"),
@@ -114,10 +98,6 @@ const EXEMPT: &[(&str, &str)] = &[
         "parser: a block arm and an `if` expression with no `else` do not parse",
     ),
     ("gen.monomorphic", "lowering and bench-eval: a copy per type"),
-    (
-        "decide.discard",
-        "the refusal (an unmarked failing call) is fail.must-mark, check-flow's; a statement that is no call is decide.expression-statements, tested here",
-    ),
 ];
 
 const STR_FNS: &[&str] = &[

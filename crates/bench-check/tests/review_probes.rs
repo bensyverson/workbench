@@ -138,7 +138,11 @@ fn equality_with_optional_is_not_a_narrow_use() {
 }
 #[test]
 fn ordering_with_optional_is_a_narrow_use() {
-    let c = accepts("fn f(x: int?) -> bool { return x < 3 }");
+    // Flow refuses the bare use; narrowed, the program checks and the use is still listed.
+    let c = run("fn f(x: int?) -> bool { return x < 3 }");
+    assert_eq!(c.file(FileId(0)).narrow_uses.len(), 1);
+    assert_eq!(c.codes(), vec![codes::NOT_NARROWED]);
+    let c = accepts("fn f(x: int?) -> bool {\nif x != none { return x < 3 }\nreturn false\n}");
     assert_eq!(c.file(FileId(0)).narrow_uses.len(), 1);
 }
 

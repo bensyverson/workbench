@@ -9,6 +9,7 @@ mod ctor;
 mod cx;
 mod decls;
 mod expr;
+mod flow;
 mod infer;
 mod member;
 mod ops;
@@ -88,7 +89,9 @@ pub fn check(entry_path: &str, entry_text: &str, provider: &dyn SourceProvider) 
     }
     recur::check_polymorphic_recursion(&mut sema);
     let const_order = decls::const_order(&src, &mut sema);
-    assemble(src, sema, diags, core_file, const_order)
+    let mut checked = assemble(src, sema, diags, core_file, const_order);
+    flow::run(&mut checked);
+    checked
 }
 
 /// Checks one file with no imports.

@@ -123,3 +123,35 @@ bad!(
     codes::PROPERTY_CALLED,
     "fn f(xs: [int]) -> int { return xs.count() }"
 );
+
+const FAILS: &str = "fn risky(n: int) -> int fails { if n < 0 { fail(\"neg\") }\nreturn n }\nfn risky_list(n: int) -> [int] fails { return [n] }\n";
+
+#[test]
+fn an_unmarked_failing_call_gets_try() {
+    let fixed = fixes(
+        &format!("{FAILS}fn f(n: int) -> int fails {{\nlet v = risky(n)\nreturn v\n}}"),
+        codes::UNMARKED_FAILURE,
+        &[],
+    );
+    assert!(fixed.contains("let v = try risky(n)"), "{fixed}");
+}
+
+#[test]
+fn an_unmarked_failing_call_in_a_chain_gets_parenthesized_try() {
+    let fixed = fixes(
+        &format!("{FAILS}fn f(n: int) -> int fails {{\nreturn risky_list(n).count\n}}"),
+        codes::UNMARKED_FAILURE,
+        &[],
+    );
+    assert!(fixed.contains("(try risky_list(n)).count"), "{fixed}");
+}
+
+#[test]
+fn an_unmarked_failing_call_gets_no_edit_where_try_would_not_fit() {
+    let c = run(&format!("{FAILS}fn f(n: int) -> int {{\nreturn risky(n)\n}}"));
+    assert!(c.codes().contains(&codes::UNMARKED_FAILURE), "{}", describe(&c));
+    assert!(
+        c.diagnostics.iter().all(|d| d.diagnostic.edits.is_empty()),
+        "a function that cannot fail gets no `try` edit"
+    );
+}

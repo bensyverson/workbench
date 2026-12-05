@@ -236,7 +236,39 @@ fn deep_nesting_does_not_overflow_a_small_stack() {
         "bench 1\nrecord R {{ r: R? }}\nfn f(a: R?) -> R? {{ return a{} }}\n",
         "?.r".repeat(3000)
     );
+    // The flow pass's shapes: narrowing tests, loops that change a place, `&&` chains, lambdas.
+    let deep_narrowing = format!(
+        "bench 1\nfn f(x: int?) -> int {{\n{} return x {}\nreturn 0\n}}\n",
+        "if x != none {".repeat(140),
+        "}".repeat(140)
+    );
+    let deep_loops = format!(
+        "bench 1\nfn f(a: int?) -> int {{\nvar x = a\n{} x = none {}\nreturn 0\n}}\n",
+        "while x != none {".repeat(140),
+        "}".repeat(140)
+    );
+    let long_and = format!(
+        "bench 1\nfn f(x: int?) -> bool {{ return {} x != none }}\n",
+        "x != none && ".repeat(140)
+    );
+    let mut deep_lambdas = String::from("bench 1\nfn f(xs: [int]) { let r = ");
+    for i in 0..60 {
+        deep_lambdas.push_str(&format!("xs.map((a{i}) => "));
+    }
+    deep_lambdas.push_str("xs.count");
+    deep_lambdas.push_str(&")".repeat(60));
+    deep_lambdas.push_str(" }\n");
+    let deep_match = format!(
+        "bench 1\nenum C {{ a, b }}\nfn f(c: C) -> int {{\n{} return 1 {}\nreturn 0\n}}\n",
+        "match c { .a => { return 0 } .b => {".repeat(70),
+        "} }".repeat(70)
+    );
     for src in [
+        deep_narrowing,
+        deep_loops,
+        long_and,
+        deep_lambdas,
+        deep_match,
         long_chain,
         deep_parens,
         deep_list,

@@ -49,6 +49,12 @@ pub const POLY_RECURSION: &str = "A044";
 pub const INOUT_DEFAULT: &str = "A045";
 pub const NOT_A_CALL: &str = "A046";
 pub const DUPLICATE_KEY: &str = "A047";
+pub const NOT_NARROWED: &str = "A048";
+pub const UNMARKED_FAILURE: &str = "A049";
+pub const MISSING_RETURN: &str = "A050";
+pub const OVERLAPPING_PLACES: &str = "A051";
+pub const NOT_ASSIGNED: &str = "A052";
+pub const ASSIGNED_TWICE: &str = "A053";
 
 const fn error(code: &'static str, title: &'static str) -> Code {
     Code {
@@ -143,6 +149,27 @@ pub const CODES: &[Code] = &[
     error(INOUT_DEFAULT, "An `inout` parameter with a default"),
     error(NOT_A_CALL, "An expression statement that is not a call"),
     error(DUPLICATE_KEY, "The same constant key twice in a map literal"),
+    error(
+        NOT_NARROWED,
+        "An optional used as a plain value where no test has ruled out `none`",
+    ),
+    error(
+        UNMARKED_FAILURE,
+        "A failing call that is neither marked `try` nor taken apart with `match`",
+    ),
+    error(
+        MISSING_RETURN,
+        "A function that gives a value, with a path that ends without returning",
+    ),
+    error(
+        OVERLAPPING_PLACES,
+        "A place changed by a call and named again in the same call",
+    ),
+    error(
+        NOT_ASSIGNED,
+        "A `let x: T` read, or left, before every path has assigned it",
+    ),
+    error(ASSIGNED_TWICE, "A `let x: T` assigned more than once, or inside a loop"),
 ];
 
 pub fn registry() -> Registry {

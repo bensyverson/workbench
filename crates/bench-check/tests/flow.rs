@@ -1,0 +1,590 @@
+//! The flow pass: narrowing, definite assignment, all-paths-return, marks on failing calls and
+//! the `inout` rules that need two arguments or a lifetime. One passing (`ok!`) and one refusing
+//! (`bad!`) test per rule, the rule id in the macro.
+
+mod common;
+
+use bench_check::*;
+
+const R: &str = "record R { f: int, o: int? }\nrecord P { x: int, y: int }\nfn touch(r: inout R) { r.f += 1 }\nfn touch2(a: inout P, b: P) { a.x += b.x }\nfn touch3(a: inout P, b: inout P) { a.x += b.x }\nfn bump(n: inout int) { n += 1 }\nfn use_int(n: int) -> int { return n }\nfn two(a: inout int, b: inout int) { a += b }\nfn inc_by(n: inout int, p: P) { n += p.x }\n";
+
+fn with(body: &str) -> String {
+    format!("{R}{body}")
+}
+
+// ---- [absent.narrowing] and [decide.narrowing-forms] ----
+
+ok!(
+    narrowing_if_ok,
+    "absent.narrowing",
+    &with("fn f(x: int?) -> int {\nif x != none { return x + 1 }\nreturn 0\n}")
+);
+ok!(
+    narrowing_early_return_ok,
+    "absent.narrowing",
+    &with("fn f(x: int?) -> int {\nif x == none { return 0 }\nreturn x + 1\n}")
+);
+ok!(
+    narrowing_else_ok,
+    "absent.narrowing",
+    &with("fn f(x: int?) -> int {\nif x == none { return 0 } else { return x + 1 }\n}")
+);
+ok!(
+    narrowing_and_right_ok,
+    "absent.narrowing",
+    &with("fn f(r: R?) -> bool { return r != none && r.f > 0 }")
+);
+ok!(
+    narrowing_break_continue_ok,
+    "absent.narrowing",
+    &with(
+        "fn f(xs: [int?]) -> int {\nvar t = 0\nfor i in 0 ..< xs.count {\nlet x = xs[i]\nif x == none { continue }\nt += x\n}\nreturn t\n}"
+    )
+);
+ok!(
+    narrowing_fail_exit_ok,
+    "absent.narrowing",
+    &with("fn f(x: int?) -> int fails {\nif x == none { fail(\"none\") }\nreturn x\n}")
+);
+bad!(
+    narrowing_missing_test_bad,
+    "absent.narrowing",
+    codes::NOT_NARROWED,
+    &with("fn f(x: int?) -> int { return x + 1 }"),
+    "none"
+);
+bad!(
+    narrowing_after_the_if_bad,
+    "absent.narrowing",
+    codes::NOT_NARROWED,
+    &with("fn f(x: int?) -> int {\nif x != none { use_int(x) }\nreturn x + 1\n}")
+);
+bad!(
+    narrowing_test_on_the_right_bad,
+    "absent.narrowing",
+    codes::NOT_NARROWED,
+    &with("fn f(r: R?) -> bool { return r.f > 0 && r != none }")
+);
+bad!(
+    narrowing_wrong_branch_bad,
+    "absent.narrowing",
+    codes::NOT_NARROWED,
+    &with("fn f(x: int?) -> int {\nif x == none { return x + 1 }\nreturn 0\n}")
+);
+ok!(
+    narrowing_places_ok,
+    "absent.narrowing-places",
+    &with(
+        "fn f(r: R, m: [String: int]) -> int {\nif r.o != none && m[\"k\"] != none { return r.o + m[\"k\"] }\nreturn 0\n}"
+    )
+);
+bad!(
+    narrowing_map_key_other_bad,
+    "absent.narrowing-places",
+    codes::NOT_NARROWED,
+    &with("fn f(m: [String: int]) -> int {\nif m[\"a\"] != none { return m[\"b\"] }\nreturn 0\n}")
+);
+bad!(
+    narrowing_other_field_bad,
+    "absent.narrowing-places",
+    codes::NOT_NARROWED,
+    &with("fn f(r: R, s: R) -> int {\nif r.o != none { return s.o }\nreturn 0\n}")
+);
+
+ok!(
+    forms_none_first_ok,
+    "decide.narrowing-forms",
+    &with("fn f(x: int?) -> int {\nif none != x { return x }\nreturn 0\n}")
+);
+ok!(
+    forms_none_first_eq_ok,
+    "decide.narrowing-forms",
+    &with("fn f(x: int?) -> int {\nif none == x { return 0 }\nreturn x\n}")
+);
+ok!(
+    forms_not_ok,
+    "decide.narrowing-forms",
+    &with("fn f(x: int?) -> int {\nif !(x == none) { return x }\nreturn 0\n}")
+);
+ok!(
+    forms_or_opens_both_ok,
+    "decide.narrowing-forms",
+    &with("fn f(x: int?, y: int?) -> int {\nif x == none || y == none { return 0 }\nreturn x + y\n}")
+);
+ok!(
+    forms_or_right_sees_negation_ok,
+    "decide.narrowing-forms",
+    &with("fn f(r: R?) -> bool { return r == none || r.f > 0 }")
+);
+ok!(
+    forms_else_if_chain_ok,
+    "decide.narrowing-forms",
+    &with(
+        "fn f(x: int?, y: int?) -> int {\nif x == none { return 0 } else if y == none { return x } else { return x + y }\n}"
+    )
+);
+ok!(
+    forms_while_body_ok,
+    "decide.narrowing-forms",
+    &with("fn f(x: int?) -> int {\nvar t = 0\nwhile x != none && t < 3 {\nt += x\n}\nreturn t\n}")
+);
+ok!(
+    forms_paren_ok,
+    "decide.narrowing-forms",
+    &with("fn f(x: int?) -> int {\nif (x != none) { return x }\nreturn 0\n}")
+);
+bad!(
+    forms_or_true_bad,
+    "decide.narrowing-forms",
+    codes::NOT_NARROWED,
+    &with("fn f(x: int?, y: bool) -> int {\nif x != none || y { return x }\nreturn 0\n}")
+);
+bad!(
+    forms_and_false_bad,
+    "decide.narrowing-forms",
+    codes::NOT_NARROWED,
+    &with("fn f(x: int?, y: bool) -> int {\nif x == none && y { return 0 }\nreturn x\n}")
+);
+bad!(
+    forms_not_true_bad,
+    "decide.narrowing-forms",
+    codes::NOT_NARROWED,
+    &with("fn f(x: int?) -> int {\nif !(x != none) { return x }\nreturn 0\n}")
+);
+bad!(
+    forms_else_if_first_bad,
+    "decide.narrowing-forms",
+    codes::NOT_NARROWED,
+    &with("fn f(x: int?, y: int?) -> int {\nif y == none { return 0 } else if y > 1 { return x } else { return 1 }\n}")
+);
+
+// ---- [settle.narrowing-ends] ----
+
+ok!(
+    ends_other_place_keeps_ok,
+    "settle.narrowing-ends",
+    &with(
+        "fn f(r: R, s: R) -> int {\nvar a = r\nif a.o != none {\na.f = 3\nvar b = s\nb.f = 1\nreturn a.o\n}\nreturn 0\n}"
+    )
+);
+ok!(
+    ends_other_field_keeps_ok,
+    "settle.narrowing-ends",
+    &with("fn f(p: R) -> int {\nvar r = p\nif r.o != none {\nr.f = 1\nreturn r.o\n}\nreturn 0\n}")
+);
+ok!(
+    ends_loop_without_change_keeps_ok,
+    "settle.narrowing-ends",
+    &with(
+        "fn f(x: int?, n: int) -> int {\nvar t = 0\nif x == none { return 0 }\nfor i in 0 ..< n { t += x }\nreturn t\n}"
+    )
+);
+ok!(
+    ends_disjoint_fields_inout_ok,
+    "settle.narrowing-ends",
+    &with("fn f(p: P, q: R) -> int {\nvar r = q\nif r.o != none {\nbump(&r.f)\nreturn r.o\n}\nreturn 0\n}")
+);
+bad!(
+    ends_assignment_bad,
+    "settle.narrowing-ends",
+    codes::NOT_NARROWED,
+    &with("fn f(a: int?) -> int {\nvar x = a\nif x != none {\nx = none\nreturn x\n}\nreturn 0\n}")
+);
+bad!(
+    ends_prefix_assignment_bad,
+    "settle.narrowing-ends",
+    codes::NOT_NARROWED,
+    &with("fn f(q: R, s: R) -> int {\nvar r = q\nif r.o != none {\nr = s\nreturn r.o\n}\nreturn 0\n}")
+);
+bad!(
+    ends_contained_assignment_bad,
+    "settle.narrowing-ends",
+    codes::NOT_NARROWED,
+    &with("fn f(q: R?, s: int?) -> int {\nvar r = q\nif r != none {\nr.o = s\nreturn r.f\n}\nreturn 0\n}")
+);
+bad!(
+    ends_inout_pass_bad,
+    "settle.narrowing-ends",
+    codes::NOT_NARROWED,
+    &with("fn f(q: R) -> int {\nvar r = q\nif r.o != none {\ntouch(&r)\nreturn r.o\n}\nreturn 0\n}")
+);
+bad!(
+    ends_changing_call_bad,
+    "settle.narrowing-ends",
+    codes::NOT_NARROWED,
+    &with(
+        "record Q { xs: [int]?, n: int }\nfn f(q: Q) -> int {\nvar r = q\nif r.xs != none {\nr.xs.push(1)\nreturn r.xs.count\n}\nreturn 0\n}"
+    )
+);
+bad!(
+    ends_map_key_changes_bad,
+    "settle.narrowing-ends",
+    codes::NOT_NARROWED,
+    &with(
+        "fn f(m: [String: int], k0: String, k1: String) -> int {\nvar k = k0\nif m[k] != none {\nk = k1\nreturn m[k]\n}\nreturn 0\n}"
+    )
+);
+bad!(
+    ends_map_changes_bad,
+    "settle.narrowing-ends",
+    codes::NOT_NARROWED,
+    &with(
+        "fn f(m0: [String: int]) -> int {\nvar m = m0\nif m[\"a\"] != none {\nm[\"b\"] = 1\nm = m0\nreturn m[\"a\"]\n}\nreturn 0\n}"
+    )
+);
+bad!(
+    ends_loop_drops_from_start_bad,
+    "settle.narrowing-ends",
+    codes::NOT_NARROWED,
+    &with(
+        "fn f(a: int?, n: int) -> int {\nvar x = a\nvar t = 0\nif x == none { return 0 }\nfor i in 0 ..< n {\nt += x\nx = none\n}\nreturn t\n}"
+    )
+);
+bad!(
+    ends_while_cond_changes_bad,
+    "settle.narrowing-ends",
+    codes::NOT_NARROWED,
+    &with("fn f(a: int?) -> int {\nvar x = a\nif x == none { return 0 }\nwhile x != none {\nbump(&x)\n}\nreturn x\n}")
+);
+
+// ---- [absent.returning-block], [settle.definite] (a path that ends) and [rec.match-ends-function] ----
+
+ok!(
+    returning_if_else_ok,
+    "absent.returning-block",
+    "fn f(b: bool) -> int {\nif b { return 1 } else { return 2 }\n}"
+);
+ok!(
+    returning_fail_ok,
+    "absent.returning-block",
+    "fn f(b: bool) -> int fails {\nif b { return 1 }\nfail(\"no\")\n}"
+);
+ok!(
+    returning_break_continue_ok,
+    "absent.returning-block",
+    &with(
+        "fn f(xs: [int?]) -> int {\nvar t = 0\nfor x in xs {\nif x == none { break } else { t += x }\n}\nreturn t\n}"
+    )
+);
+ok!(
+    returning_unit_needs_no_return_ok,
+    "absent.returning-block",
+    "fn f(b: bool) { if b { return } }"
+);
+bad!(
+    returning_if_without_else_bad,
+    "absent.returning-block",
+    codes::MISSING_RETURN,
+    "fn f(b: bool) -> int {\nif b { return 1 }\n}"
+);
+bad!(
+    returning_while_true_bad,
+    "absent.returning-block",
+    codes::MISSING_RETURN,
+    "fn f() -> int {\nwhile true { return 1 }\n}"
+);
+bad!(
+    returning_for_bad,
+    "settle.definite",
+    codes::MISSING_RETURN,
+    "fn f(xs: [int]) -> int {\nfor x in xs { return x }\n}"
+);
+bad!(
+    returning_lambda_block_bad,
+    "absent.returning-block",
+    codes::MISSING_RETURN,
+    "fn f(xs: [int]) -> [int] {\nreturn xs.map((x) => {\nif x > 1 { return x }\n})\n}"
+);
+bad!(
+    narrowing_block_that_does_not_return_bad,
+    "absent.returning-block",
+    codes::NOT_NARROWED,
+    &with("fn f(x: int?) -> int {\nif x == none { let y = 1 }\nreturn x\n}")
+);
+ok!(
+    match_ends_function_ok,
+    "rec.match-ends-function",
+    "enum C { red, green }\nfn f(c: C) -> int {\nmatch c {\n.red => { return 1 }\n.green => { return 2 }\n}\n}"
+);
+ok!(
+    match_ends_function_fail_arm_ok,
+    "rec.match-ends-function",
+    "enum C { red, green }\nfn f(c: C) -> int fails {\nmatch c {\n.red => { return 1 }\n.green => fail(\"no\")\n}\n}"
+);
+bad!(
+    match_arm_that_does_not_return_bad,
+    "rec.match-ends-function",
+    codes::MISSING_RETURN,
+    "enum C { red, green }\nfn f(c: C) -> int {\nmatch c {\n.red => { return 1 }\n.green => { let y = 2 }\n}\n}"
+);
+
+// ---- [settle.definite] ----
+
+ok!(
+    definite_both_branches_ok,
+    "settle.definite",
+    "fn f(b: bool) -> int {\nlet x: int\nif b { x = 1 } else { x = 2 }\nreturn x\n}"
+);
+ok!(
+    definite_match_arms_ok,
+    "settle.definite",
+    "enum C { red, green }\nfn f(c: C) -> int {\nlet x: int\nmatch c {\n.red => { x = 1 }\n.green => { x = 2 }\n}\nreturn x\n}"
+);
+ok!(
+    definite_other_branch_returns_ok,
+    "settle.definite",
+    "fn f(b: bool) -> int {\nlet x: int\nif b { x = 1 } else { return 0 }\nreturn x\n}"
+);
+ok!(
+    definite_assigned_in_loop_of_its_own_ok,
+    "settle.definite",
+    "fn f(n: int) -> int {\nvar t = 0\nfor i in 0 ..< n {\nlet y: int\ny = i\nt += y\n}\nreturn t\n}"
+);
+bad!(
+    definite_one_branch_bad,
+    "settle.definite",
+    codes::NOT_ASSIGNED,
+    "fn f(b: bool) -> int {\nlet x: int\nif b { x = 1 }\nreturn x\n}"
+);
+bad!(
+    definite_never_assigned_bad,
+    "settle.definite",
+    codes::NOT_ASSIGNED,
+    "fn f() {\nlet x: int\n}"
+);
+bad!(
+    definite_read_first_bad,
+    "settle.definite",
+    codes::NOT_ASSIGNED,
+    "fn f() -> int {\nlet x: int\nlet y = x\nx = 1\nreturn y\n}"
+);
+bad!(
+    definite_twice_bad,
+    "settle.definite",
+    codes::ASSIGNED_TWICE,
+    "fn f() -> int {\nlet x: int\nx = 1\nx = 2\nreturn x\n}"
+);
+bad!(
+    definite_maybe_twice_bad,
+    "settle.definite",
+    codes::ASSIGNED_TWICE,
+    "fn f(b: bool) -> int {\nlet x: int\nif b { x = 1 }\nx = 2\nreturn x\n}"
+);
+bad!(
+    definite_in_loop_bad,
+    "settle.definite",
+    codes::ASSIGNED_TWICE,
+    "fn f(n: int) -> int {\nlet x: int\nfor i in 0 ..< n { x = i }\nreturn 0\n}"
+);
+bad!(
+    definite_in_while_bad,
+    "settle.definite",
+    codes::ASSIGNED_TWICE,
+    "fn f(b: bool) -> int {\nlet x: int\nwhile b { x = 1\nbreak }\nx = 2\nreturn x\n}"
+);
+bad!(
+    definite_compound_reads_bad,
+    "settle.definite",
+    codes::NOT_ASSIGNED,
+    "fn f() -> int {\nvar x: int\nx += 1\nreturn x\n}"
+);
+
+// ---- [fail.must-mark] and [decide.discard] ----
+
+const FAILS: &str = "fn risky(n: int) -> int fails { if n < 0 { fail(\"neg\") }\nreturn n }\nfn risky_list(n: int) -> [int] fails { return [n] }\nfn check(n: int) fails { if n < 0 { fail(\"neg\") } }\n";
+
+ok!(
+    must_mark_try_ok,
+    "fail.must-mark",
+    &format!("{FAILS}fn f(n: int) -> int fails {{\nlet v = try risky(n)\nreturn v + (try risky(n))\n}}")
+);
+ok!(
+    must_mark_match_ok,
+    "fail.must-mark",
+    &format!("{FAILS}fn f(n: int) -> int {{\nreturn match risky(n) {{\n.ok(v) => v\n.failed(e) => 0\n}}\n}}")
+);
+ok!(
+    must_mark_parenthesized_chain_ok,
+    "fail.must-mark",
+    &format!("{FAILS}fn f(n: int) -> int fails {{\nreturn (try risky_list(n)).count\n}}")
+);
+ok!(
+    must_mark_lambda_ok,
+    "fail.must-mark",
+    &format!("{FAILS}fn f(xs: [int]) -> [int] fails {{\nreturn try xs.map((x) => try risky(x))\n}}")
+);
+bad!(
+    must_mark_plain_use_bad,
+    "fail.must-mark",
+    codes::UNMARKED_FAILURE,
+    &format!("{FAILS}fn f(n: int) -> int fails {{\nlet v = risky(n)\nreturn v\n}}")
+);
+bad!(
+    must_mark_in_operand_bad,
+    "fail.must-mark",
+    codes::UNMARKED_FAILURE,
+    &format!("{FAILS}fn f(n: int) -> int fails {{\nreturn 1 + risky(n)\n}}")
+);
+bad!(
+    must_mark_in_argument_bad,
+    "fail.must-mark",
+    codes::UNMARKED_FAILURE,
+    &format!("{FAILS}fn f(n: int) -> int fails {{\nreturn try risky(risky(n))\n}}")
+);
+bad!(
+    must_mark_lambda_body_bad,
+    "fail.must-mark",
+    codes::UNMARKED_FAILURE,
+    &format!(
+        "{FAILS}fn apply(f: (int) -> int fails, n: int) -> int fails {{ return try f(n) }}\nfn g() -> int fails {{\nreturn try apply((x) => risky(x), 1)\n}}"
+    )
+);
+bad!(
+    must_mark_pass_through_call_bad,
+    "fail.must-mark",
+    codes::UNMARKED_FAILURE,
+    &format!("{FAILS}fn f(xs: [int]) -> [int] fails {{\nreturn xs.map((x) => try risky(x))\n}}")
+);
+ok!(
+    discard_try_statement_ok,
+    "decide.discard",
+    &format!("{FAILS}fn f(n: int) fails {{\ntry check(n)\n}}")
+);
+ok!(
+    discard_call_statement_ok,
+    "decide.discard",
+    "fn show(n: int) -> int { return n }\nfn f(n: int) {\nshow(n)\n}"
+);
+bad!(
+    discard_failing_statement_bad,
+    "decide.discard",
+    codes::UNMARKED_FAILURE,
+    &format!("{FAILS}fn f(n: int) fails {{\ncheck(n)\n}}")
+);
+
+// ---- [inout.one-place] and [decide.capture] ----
+
+ok!(
+    one_place_two_fields_ok,
+    "inout.one-place",
+    &with("fn f(q: P) -> int {\nvar a = q\ntwo(&a.x, &a.y)\nreturn 0\n}")
+);
+ok!(
+    one_place_different_names_ok,
+    "inout.one-place",
+    &with("fn f(q: P) -> int {\nvar a = q\nvar b = q\ntouch3(&a, &b)\nreturn a.x\n}")
+);
+ok!(
+    one_place_read_of_other_field_ok,
+    "inout.one-place",
+    "record S { xs: [int], n: int }\nfn add(xs: inout [int], k: int) { xs.push(k) }\nfn f(q: S) -> int {\nvar s = q\nadd(&s.xs, s.n)\nreturn s.n\n}"
+);
+bad!(
+    one_place_same_twice_bad,
+    "inout.one-place",
+    codes::OVERLAPPING_PLACES,
+    &with("fn f(q: P) -> int {\nvar a = q\ntouch3(&a, &a)\nreturn 0\n}")
+);
+bad!(
+    one_place_field_and_whole_bad,
+    "inout.one-place",
+    codes::OVERLAPPING_PLACES,
+    &with("fn f(q: P) -> int {\nvar a = q\ninc_by(&a.x, a)\nreturn 0\n}")
+);
+bad!(
+    one_place_whole_and_field_read_bad,
+    "inout.one-place",
+    codes::OVERLAPPING_PLACES,
+    &with("fn f(q: P) -> int {\nvar a = q\ntouch2(&a, a)\nreturn 0\n}")
+);
+bad!(
+    one_place_elements_bad,
+    "inout.one-place",
+    codes::OVERLAPPING_PLACES,
+    "fn two(a: inout int, b: inout int) { a += b }\nfn f(xs0: [int]) -> int {\nvar xs = xs0\ntwo(&xs[0], &xs[1])\nreturn 0\n}"
+);
+bad!(
+    one_place_element_indexes_bad,
+    "inout.one-place",
+    codes::OVERLAPPING_PLACES,
+    "fn two(a: inout int, b: inout int) { a += b }\nfn f(xs0: [int], i: int, j: int) -> int {\nvar xs = xs0\ntwo(&xs[i], &xs[j])\nreturn 0\n}"
+);
+// `[decide.changing-call-reads]`: a core changing call reads its arguments before it changes
+// its receiver.
+ok!(
+    one_place_changing_call_reads_receiver_ok,
+    "decide.changing-call-reads",
+    "fn f(xs0: [int]) -> int {\nvar xs = xs0\nxs.push(xs.count)\nxs.push(xs[0])\nreturn xs.count\n}"
+);
+bad!(
+    one_place_own_function_still_refused_bad,
+    "decide.changing-call-reads",
+    codes::OVERLAPPING_PLACES,
+    "fn add(xs: inout [int], k: int) { xs.push(k) }\nfn f(xs0: [int]) -> int {\nvar xs = xs0\nadd(&xs, xs.count)\nreturn 0\n}"
+);
+ok!(
+    capture_reads_other_place_ok,
+    "decide.capture",
+    "fn apply(a: inout int, f: (int) -> int) { a = f(a) }\nfn f(k: int) -> int {\nvar a = 1\napply(&a, (x) => x + k)\nreturn a\n}"
+);
+bad!(
+    capture_counts_as_read_bad,
+    "decide.capture",
+    codes::OVERLAPPING_PLACES,
+    "fn apply(a: inout int, f: (int) -> int) { a = f(a) }\nfn f() -> int {\nvar a = 1\napply(&a, (x) => x + a)\nreturn a\n}"
+);
+
+// ---- [inout.lifetime] and [inout.pass-on] ----
+
+ok!(
+    lifetime_parts_of_it_ok,
+    "inout.lifetime",
+    &with("fn g(r: inout R) -> int {\nlet n = r.f\nr.f = n + 1\nreturn r.f\n}")
+);
+ok!(
+    lifetime_read_in_lambda_ok,
+    "inout.lifetime",
+    "fn g(n: inout int, xs: [int]) -> [int] {\nreturn xs.map((x) => x + n)\n}"
+);
+// `[decide.inout-copies]`: storing or returning an `inout` parameter's value copies it.
+ok!(
+    lifetime_copies_ok,
+    "decide.inout-copies",
+    &with("fn g(r: inout R) -> [R] {\nlet copy = r\nvar other = copy\nother = r\nreturn [r, copy, other]\n}")
+);
+bad!(
+    lifetime_copies_place_still_ends_bad,
+    "decide.inout-copies",
+    codes::ASSIGN_CAPTURED,
+    "fn g(n: inout int, xs: [int]) -> [int] {\nreturn xs.map((x) => {\nn = x\nreturn x\n})\n}"
+);
+bad!(
+    lifetime_lambda_assigns_bad,
+    "inout.lifetime",
+    codes::ASSIGN_CAPTURED,
+    "fn g(n: inout int, xs: [int]) -> [int] {\nreturn xs.map((x) => {\nn = x\nreturn x\n})\n}"
+);
+ok!(
+    pass_on_ok,
+    "inout.pass-on",
+    &with("fn g(r: inout R) {\ntouch(&r)\nbump(&r.f)\n}")
+);
+bad!(
+    pass_on_twice_bad,
+    "inout.pass-on",
+    codes::OVERLAPPING_PLACES,
+    &with("fn g(a: inout P) {\ntouch3(&a, &a)\n}")
+);
+bad!(
+    pass_on_in_lambda_bad,
+    "inout.pass-on",
+    codes::ASSIGN_CAPTURED,
+    "fn bump(n: inout int) { n += 1 }\nfn g(n: inout int, xs: [int]) -> [int] {\nreturn xs.map((x) => {\nbump(&n)\nreturn x\n})\n}"
+);
+
+#[test]
+fn a_refused_let_in_one_function_does_not_hide_the_next() {
+    let c = common::run("fn a() -> int {\nlet x: int\nreturn x\n}\nfn b() -> int {\nlet y: int\nreturn y\n}");
+    let n = c.codes().iter().filter(|&&k| k == codes::NOT_ASSIGNED).count();
+    assert_eq!(n, 2, "{:?}", c.codes());
+}

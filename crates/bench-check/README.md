@@ -1,6 +1,6 @@
-# bench-check: Bench's type checker, first half
+# bench-check: Bench's checker
 
-Bench source in; a checked tree and diagnostics out. This half does names, declarations and types: what every name means, what type every expression has, which function every call is. It does not do flow (narrowing, definite assignment, all-paths-return, `inout` overlap, must-mark for failing calls); that is `check-flow`'s, and it reads this crate's tree. The interpreter (`bench-eval`) reads it too. The language is [kit/bench/LANGUAGE.md](../../kit/bench/LANGUAGE.md); its rule ids (`[num.no-mix]`) name the tests. Built on `bench-syntax`'s arena tree and `wb-base`'s diagnostics; no I/O, no dependency beyond those two, builds for `wasm32-unknown-unknown`.
+Bench source in; a checked tree and diagnostics out. Two passes. The type pass does names, declarations and types: what every name means, what type every expression has, which function every call is. The flow pass (`src/flow/`) runs after it and reads its tree: narrowing, definite assignment, all-paths-return, `inout` overlap and lifetime, must-mark for failing calls. The interpreter (`bench-eval`) reads it too. The language is [kit/bench/LANGUAGE.md](../../kit/bench/LANGUAGE.md); its rule ids (`[num.no-mix]`) name the tests. Built on `bench-syntax`'s arena tree and `wb-base`'s diagnostics; no I/O, no dependency beyond those two, builds for `wasm32-unknown-unknown`.
 
 ```rust
 use bench_check::{check_source, check, codes, MemorySources};
@@ -53,14 +53,24 @@ assert!(c.ok());
 
 ### What the flow pass reads
 
-Seams, each tested: nothing here is a stub that passes.
+Seams, each tested, and `src/flow/` consumes each:
 
 - `CheckedFile::narrow_uses`: expressions typed `T?` that are used as a `T` (a name, a field path or a map read of such, `[absent.narrowing-places]`). The typing accepts them; flow must prove each narrowed at that point and refuse the rest. A call result used as a `T` is refused here, with the tip to put it in a `let`.
 - `LocalInfo::late_init`: a `let` with no value. Assigning it is allowed here; flow checks it is assigned exactly once on every path (`[settle.definite]`).
 - `CallInfo::fails`: every call's failure type. Flow checks that a failing call is marked `try` or taken apart with `match` (`[fail.must-mark]`). This crate checks that `try` and `fail` sit in a function that fails with the same type.
 - `LambdaInfo::captures`: the enclosing locals a lambda reads, for `[decide.capture]` and `[inout.one-place]`.
 - `Res::Match(kind)` and `PatInfo`: which arms return, for `[rec.match-ends-function]`.
-- Not here, left for flow: narrowing itself, all-paths-return, `[inout.one-place]` overlap, `[inout.lifetime]`, `[inout.pass-on]`.
+
+### The flow pass
+
+`flow::run` walks each function once, in source order, carrying a `State`: the places known not to be `none` (`facts`), the `let x: T` locals assigned on every path (`must`) and on some path (`may`), and `dead` (the path ended in `return`, `break`, `continue` or `fail(...)`; code after it is never wrong). A branch walks on a copy and the paths join (facts and `must` intersect, `may` unites; a dead path adds nothing). Modules: `place.rs` (a name, field path, map read or element as a comparable `Place`, with overlap), `state.rs`, `stmt.rs` (paths, loops, definite assignment), `expr.rs` (narrowing uses, conditions, lambdas, marks), `inout.rs` (one place, lifetime).
+
+- **Narrowing** (`A048`): every `narrow_uses` entry must be a fact at that point. A condition opens places by `!= none`, `== none` (either side), `!`, `&&`, `||`, parentheses; `&&`'s right side sees the left's true facts, `||`'s the left's false facts; `if`/`else if`/`else`, an `if` expression and `while` bodies see the test; an early exit leaves the other branch's facts. An assignment to a place that contains or is contained in a fact's place, a change to a map key a fact reads, an `inout` pass, or a changing call ends it. A loop drops every fact its body (and a `while` test) changes from the loop's start. A lambda body starts with the facts at its creation (it holds copies).
+- **All paths return** (`A050`): a function (or block lambda) with a value type must end dead. A `while`/`for` never ends a path; an `if` without `else` does not; a `match` whose every arm ends does.
+- **Definite assignment** (`A052`, `A053`): a read of a `let x: T` needs it in `must`; its block's live end needs it assigned; assigning when it is in `may`, or inside a loop deeper than its declaration, is refused. One finding per local.
+- **Must-mark** (`A049`): a call with `fails` must be the operand of `try` or a `match` subject. The edit adds `try ` (parenthesized when the call is the object of `.` or `[`) only where the function's own failure type equals the call's.
+- **`inout`** (`A051`): per call, a place passed `inout` may not overlap a place any other argument reads (names and paths read inside it, a lambda's captures as whole variables); then its narrowings end. The receiver of a core changing call is exempt (`[decide.changing-call-reads]`: `xs.push(xs.count)`). Storing or returning an `inout` parameter copies it and is fine (`[decide.inout-copies]`); a lambda changing a captured variable (`A042`) is the type pass's.
+- **Skipped declarations**: a declaration with a type finding in it is not walked (its locals and calls are half known, and a second finding would break one-mistake-one-finding).
 
 ## Names and the core
 
@@ -72,7 +82,7 @@ A file's names: its own declarations, what `use "<file>.bench" { a, b as c }` im
 
 ## Codes
 
-Letter `A` (the parser's are `E`; `J` is reserved). `codes::CODES` holds each with a title; every refusal has a message, and a tip where a fix is obvious. Six carry machine-applicable edits (`[decide.fix-its]`; `tests/fixits.rs` applies each to the source, checks again and asserts the code is gone and the program checks): a missing or stray `&` (`A013`), a property called with parentheses (`A018`), a `try` on a call that cannot fail (`A014`, remove `try`), a function used as a property (`A033`, add `()`: only a core function that takes nothing more), an `inout` default (`A045`, remove it) and an expression statement that is no call (`A046`, remove its line; no edit when it holds a call, whose effects the removal would drop).
+Letter `A` (the parser's are `E`; `J` is reserved). `codes::CODES` holds each with a title; every refusal has a message, and a tip where a fix is obvious. Seven carry machine-applicable edits (`[decide.fix-its]`; `tests/fixits.rs` applies each to the source, checks again and asserts the code is gone and the program checks): a missing or stray `&` (`A013`), a property called with parentheses (`A018`), a `try` on a call that cannot fail (`A014`, remove `try`), a function used as a property (`A033`, add `()`: only a core function that takes nothing more), an `inout` default (`A045`, remove it), an expression statement that is no call (`A046`, remove its line; no edit when it holds a call, whose effects the removal would drop) and a failing call without a mark (`A049`, add `try`).
 
 | Code | Meaning |
 |---|---|
@@ -123,26 +133,35 @@ Letter `A` (the parser's are `E`; `J` is reserved). `codes::CODES` holds each wi
 | A045 | an `inout` parameter with a default (edit) |
 | A046 | an expression statement that is not a call (edit, unless it holds a call) |
 | A047 | the same constant key twice in a map literal |
+| A048 | an optional used as a plain value where no test has ruled out `none` (flow) |
+| A049 | a failing call neither marked `try` nor taken apart with `match` (flow; edit) |
+| A050 | a function that gives a value, with a path that ends without returning (flow) |
+| A051 | a place changed by a call and named again in the same call (flow) |
+| A052 | a `let x: T` read, or left, before every path has assigned it (flow) |
+| A053 | a `let x: T` assigned more than once, or inside a loop (flow) |
 
 ## Tests
 
-`cargo test -p bench-check` (709 tests, one of them this page's example; about 1.5 s, most of it `tests/fuzz.rs`).
+`cargo test -p bench-check` (820 tests, one of them this page's example; about 1.5 s, most of it `tests/fuzz.rs`).
 
 | File | Holds |
 |---|---|
 | `tests/names.rs`, `numbers.rs`, `values.rs`, `calls.rs`, `quarry.rs` | one passing (`ok!`) and one refusing (`bad!`, with its code) test per typing rule, the rule id in the macro (`ok!(name, "num.no-mix", src)`); multi-file cases use `ok_files!`/`bad_files!` over an in-memory provider |
-| `tests/coverage.rs` | reads LANGUAGE.md's ids and the tests' macros: every id is tested both ways or listed with the phase that owns it (parser, check-flow, bench-eval, or no rule at all). **162 rules tested ok and bad; 65 ids belong to other phases** (227 ids, counting each `[str.fn.<name>]` and `[list.fn.<name>]` row). `decide.inout-places` and `settle.keywords` are tested here (the flow pass owns only the overlap rules) |
+| `tests/coverage.rs` | reads LANGUAGE.md's ids and the tests' macros: every id is tested both ways or listed with the phase that owns it (parser, bench-eval, or no rule at all). **175 rules tested ok and bad; 54 ids belong to other phases** (229 ids, counting each `[str.fn.<name>]` and `[list.fn.<name>]` row) |
+| `tests/flow.rs` | one `ok!` and one `bad!` per flow rule (narrowing and its forms and ends, returning blocks, definite assignment, must-mark, one place, capture, lifetime, pass-on); `bad!` tests assert the code, and the tests were seen to fail with the pass switched off |
 | `tests/rulings.rs`, `review_probes.rs` | the main thread's rulings added after the checker landed, and the independent review's probes: the same `ok!`/`bad!` pairs, plus tests that the second try of a lambda leaves one set of locals |
 | `tests/fixits.rs` | each fix-it applied to its source (`common::fixes`: apply the code's edits, check again, the code is gone and the program checks or exactly the named codes are left) |
 | `tests/tree.rs` | the shape of the checked tree: every expression typed, locals numbered, patterns by field, make order, `short` links, imports to the declaring file, type arguments |
 | `tests/corpus.rs` | the trial legs (below) |
-| `tests/fuzz.rs` | 4,000 character mutants of bench-syntax's own generator (`#[path]` to its `tests/common/mutate.rs`), 6,000 word mutants (a word of a program swapped for another: most still parse, and are ill-typed in a new way), 4,000 token soups, odd bytes; deep nesting of 8 shapes and chains of 3,000 aliases and constants on a 1 MiB stack; a 400-record program |
+| `tests/fuzz.rs` | 4,000 character mutants of bench-syntax's own generator (`#[path]` to its `tests/common/mutate.rs`), 6,000 word mutants (a word of a program swapped for another: most still parse, and are ill-typed in a new way), 4,000 token soups, odd bytes; deep nesting of 13 shapes (the flow pass's too: narrowing tests, loops that change a place, `&&` chains, lambdas, `match`) and chains of 3,000 aliases and constants on a 1 MiB stack; a 400-record program |
 
 The quarry (an unreviewed JS checker in a sibling worktree) was read for cases only: its test files were read, and each case was checked against LANGUAGE.md before it became a Rust test or was dropped (its code names are not kept; the `A` letter is). One case needed a decision the spec does not make: `sqrt(2)` and `min(1, 2.5)` check (its test accepted them; kept, and recorded as a decision below). Its `checked.d.ts` and `core-lib.js` shaped nothing here but the idea of a table of built-ins.
 
 ### The corpus
 
 `tests/corpus.rs` runs every `.bench` file under `scripts/bench-lang-trial/legs` (61) with the files beside it available to `use`. **11 parse cleanly; 5 check clean, 6 are refused with the rule they break; the other 50 the parser refuses** (module syntax, semicolons, older forms; bench-syntax's tests own them).
+
+After the flow pass the counts are the same: the five clean files stay clean (no narrowing, assignment, return or mark finding), and none of the six refusals is a checker bug; each is the rule named, and the one with three rewrites (round5 peg) checks clean with flow on.
 
 | File | Outcome |
 |---|---|
@@ -154,7 +173,7 @@ The quarry (an unreviewed JS checker in a sibling worktree) was read for cases o
 
 ## Invariants
 
-- **Never panics, never overflows a small stack.** The checker recurses on the tree, so nesting past the parser's own cap (150) is `A043`; alias chains and constant chains are depth-capped or iterative; imports nest to 64 files. Tested on a 1 MiB stack, in debug.
+- **Never panics, never overflows a small stack.** The checker and the flow pass recurse on the tree, so nesting past the parser's own cap (150) is `A043`; alias chains and constant chains are depth-capped or iterative; imports nest to 64 files. Tested on a 1 MiB stack, in debug.
 - **No `HashMap` where order is observable**: `OrderedMap` for everything iterated, `Vec` otherwise.
 - **One mistake, one finding.** A refused expression has the `Error` type, which fits everywhere; the same finding made twice is kept once.
 - **Diagnostics are `wb_base::Diagnostic`** with byte ranges in the file they are about.
@@ -181,6 +200,17 @@ Each is also reported to the integrator; a later ruling can overturn one.
 - **An expression statement is a call, a `try` of one, or `fail(...)`**, parentheses allowed; an `if` or `match` is a statement, not an expression statement. A key counts as constant in a map literal when it is a number, string without `{}`, Char, `bool`, enum member (`.red`) or a named constant.
 - **`Bytes` takes the list functions through the core table** (`min`, `max` have their own `Bytes` rows; the generic ones unify `[T]` with it); `==` treats `Bytes` as `[u8]` and ignores a list's `max`, nothing else does (`inout` stays invariant).
 - **A package is one source**, named by `use "<name>"`, whose qualifier is the name's last segment; a package's own `use "<file>.bench"` is found relative to a folder named for the package (none).
+
+- **Flow's reading of the spec** (each a ruling a later one can overturn):
+  - **`let x: T` needs assigning on a path that reaches its block's end and before each read**, not on a path that `return`s first (`[var.let-var]`: "before it is read"); literal "every path" would refuse `let x: T; if c { return }; x = 1`.
+  - **One place, one name applies to every call with an `inout` argument**, except that a core changing call's receiver may be read by its other arguments (`xs.push(xs.count)`, `[decide.changing-call-reads]`, the main thread's ruling at integration; the flow agent's literal reading refused it). `add(&xs, xs.count)` to your own function is refused. A list's element places overlap whatever their indexes; two map reads overlap unless both keys are different constants.
+  - **`[inout.lifetime]`** constrains the place, not the value (`[decide.inout-copies]`, the main thread's ruling at integration, overturning the flow agent's refusal of `let c = p` and `return p`): a stored or returned value is a copy. What the rule refuses is a lambda assigning it (`A042`) and `inout` in a function type.
+  - **`[inout.pass-on]`** is tested by passing on (ok) and by the two ways passing on goes wrong (twice in one call: `A051`; from a lambda: `A042`).
+  - **`while` gives no narrowing after the loop** (`[decide.narrowing-forms]` names only the body).
+  - **`a && b` false opens what both sides' falses open; `a || b` true what both trues open** (the sound intersection).
+  - **Unreachable code is not checked** (after `return`, `break`, `continue`, a `fail(...)` statement, or a `match`/`if` whose paths all end).
+  - **`try` goes on the call itself** (the typing's rule), so `risky().count` takes `(try risky()).count` as its edit.
+  - **A narrowing of a constant** is never ended (a constant does not change).
 
 ## Traps
 

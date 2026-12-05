@@ -27,6 +27,11 @@ pub fn walk_expr(parsed: &Parsed, e: ExprId, v: &mut dyn Visitor) {
     Walker { ast: &parsed.ast, v }.expr(e);
 }
 
+/// Walks a block and everything under it, as `walk_file` does a file.
+pub fn walk_block(parsed: &Parsed, b: BlockId, v: &mut dyn Visitor) {
+    Walker { ast: &parsed.ast, v }.block(b);
+}
+
 struct Walker<'a> {
     ast: &'a Ast,
     v: &'a mut dyn Visitor,
