@@ -6,6 +6,7 @@ The one wasm the page loads. It exports raw functions (no bindgen, no crates) ov
 
 | Export | Does | Answer |
 |---|---|---|
+| `frame_version()` | the frame layout version this build writes (`wb_abi::schema::VERSION`); `web/test/wasm.mjs` compares it with `abi.js` | version |
 | `alloc(bytes)`, `dealloc(ptr, bytes)`, `frame_ptr()` | memory for the page to write into; where the last answer is | pointer |
 | `init()` | the chrome's frame; installs the panic hook | frame length |
 | `load(name, nameUnits, text, textUnits, now)` | opens a document (clears the undo history) | frame |

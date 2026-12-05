@@ -178,6 +178,23 @@ fn a_file_that_does_not_parse_is_refused_with_its_diagnostics() {
     assert!(format("fn f() {}\n").is_err(), "the edition line is missing");
 }
 
+// ---- the guard: the output must parse to the tree the input did ----
+
+#[test]
+fn same_tree_ignores_layout_and_sees_meaning() {
+    use bench_syntax::format::same_tree;
+    let a = "bench 1\nfn f(a: int) -> int { return a + 1 }\n";
+    let b = "bench 1\n\n\nfn f(a:int)->int{\n return a+1\n}\n";
+    assert!(same_tree(a, b));
+    assert!(same_tree(a, &fmt(a)));
+    assert!(!same_tree(a, "bench 1\nfn f(a: int) -> int { return a - 1 }\n"));
+    assert!(!same_tree(a, "bench 1\nfn f(a: int) -> int { return a + 2 }\n"));
+    assert!(
+        !same_tree(a, "bench 1\nfn f(a: int) -> int { return a +\n"),
+        "an output that does not parse differs"
+    );
+}
+
 // ---- invariants ----
 
 fn strip(v: &Value) -> Value {

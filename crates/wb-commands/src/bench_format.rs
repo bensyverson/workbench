@@ -2,7 +2,7 @@
 
 use crate::help;
 use crate::{Exit, Host, Output};
-use bench_syntax::format::format;
+use bench_syntax::format::{TREE_CHANGED, format};
 use wb_base::OffsetMap;
 
 pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
@@ -57,7 +57,9 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     }
 }
 
-/// The parse diagnostics as `wb bench check` prints them, and exit 1; the file is not touched.
+/// The parse diagnostics as `wb bench check` prints them, and exit 4 (the file could not be
+/// loaded, so "would it change?" has no answer: not the clean negative exit 1 is); the file is
+/// not touched.
 fn refused(file: &str, text: &str, diagnostics: &[wb_base::Diagnostic]) -> Output {
     let map = OffsetMap::new(text);
     let mut s = String::new();
@@ -72,11 +74,18 @@ fn refused(file: &str, text: &str, diagnostics: &[wb_base::Diagnostic]) -> Outpu
             s.push_str(&format!("  tip: {}\n", d.tip));
         }
     }
+    let stderr = if diagnostics.iter().any(|d| d.code == TREE_CHANGED) {
+        format!(
+            "`{file}` was left as it was: the formatter's output would not have meant the same program, which is a bug in the formatter. Report the file; `wb bench check {file}` is unaffected.\n"
+        )
+    } else {
+        format!(
+            "`{file}` does not parse, so it is not formatted and was left as it was. Fix the findings above, then run `wb bench format {file}` again.\n"
+        )
+    };
     Output {
         stdout: s,
-        stderr: format!(
-            "`{file}` does not parse, so it is not formatted and was left as it was. Fix the findings above, then run `wb bench format {file}` again.\n"
-        ),
-        exit: Exit::No,
+        stderr,
+        exit: Exit::Target,
     }
 }

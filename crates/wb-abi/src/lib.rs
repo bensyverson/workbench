@@ -5,5 +5,7 @@ pub mod frame;
 pub mod js;
 pub mod schema;
 
-pub use frame::{DecodeError, Diag16, EditStep, Frame, Patch, Request, Span16, Window, text_hash};
+pub use frame::{
+    DecodeError, Diag16, EditStep, Frame, Patch, Request, Span16, Window, pack_code, text_hash, unpack_code,
+};
 pub use js::abi_js;

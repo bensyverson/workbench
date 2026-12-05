@@ -2,21 +2,17 @@
 // minimal fake DOM. Skips when the wasm has not been built (see crates/wb-wasm/README.md).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { readWasm, skip } from "./wasm.mjs";
 import { EVENT, FLAGS, HEADER, OP, readFrame, REQUEST } from "../abi.js";
 import { createDom, requestsOf } from "../dom.js";
 import { makeCore } from "../host.js";
 import { highlightHtml } from "../text-input.js";
 
-const wasmPath = fileURLToPath(new URL("../../target/wasm32-unknown-unknown/release/wb_wasm.wasm", import.meta.url));
-const built = existsSync(wasmPath);
-const skip = built ? false : "build the wasm first: cargo build --release --target wasm32-unknown-unknown -p wb-wasm";
 
 const DOC = "bench 1\nfn one() -> int { return 1 }\nfn pts() -> [vec2] { return [vec2(0.0, 0.0), vec2(1.0, 2.0)] }\n";
 
 async function boot() {
-  const { instance } = await WebAssembly.instantiate(readFileSync(wasmPath), {});
+  const { instance } = await WebAssembly.instantiate(readWasm(), {});
   const core = makeCore(instance.exports);
   const call = (op, ...args) => {
     const r = core.run(op, args);

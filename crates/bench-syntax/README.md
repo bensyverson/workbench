@@ -77,6 +77,8 @@ On a mismatch the test writes the Rust dump, indented, under `target/bench-synta
 - **Comments are kept verbatim** (a non-doc comment loses only its trailing whitespace; a `///` line keeps all of it, because it is the doc's text), in source order. A comment on the line after an item trails it; one on lines of its own stays above the next item; one before a closing bracket stays inside it. A comment between list items forces the broken layout. **A comment in the middle of an expression moves** to its own lines after the statement; one after a block's `{` moves to the line below. Comments are the only thing that may move, and only from a spot no slot of the layout covers.
 - **Shortened without changing the tree:** a match binder `a: a` is `a`; an empty union case `c()` is `c`; a path or name is printed as parsed.
 
+`format` checks its own output before returning it: the printout is parsed again and its tree (spans stripped, `format::same_tree`) must equal the input's, else the source is refused with `I001` (an internal code, not a parser one; a formatter bug cannot change what a program means). Line endings: a CR or CRLF in the source is read as a line end and printed as LF.
+
 The invariants, each a test in `tests/format.rs`: idempotent; the tree with spans stripped is unchanged; every comment kept, in order; no trailing whitespace; one final newline. They are checked on the 11 parseable corpus files, the test strings that parse, the ports' `.bench` files, the 4,000 golden mutants and 20,000 more (seed 9001) that parse, and on the corpus with comments added at random line ends and as lines of their own, 10 rounds, so a comment lands in the middle of calls, lists and `else` chains.
 
 ## Codes

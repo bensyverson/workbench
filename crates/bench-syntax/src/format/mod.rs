@@ -17,7 +17,7 @@ use crate::ast::*;
 use crate::lexer::{SourceToken, TokenKind};
 use crate::{Parsed, parse};
 use doc::{Doc, concat, group, indent, text};
-use wb_base::Diagnostic;
+use wb_base::{Applicability, Diagnostic, Severity};
 
 /// The line width a group tries to fit.
 pub const WIDTH: usize = 120;
@@ -29,7 +29,67 @@ pub fn format(src: &str) -> Result<String, Vec<Diagnostic>> {
     if !parsed.ok() {
         return Err(parsed.diagnostics);
     }
-    Ok(doc::print(&Fmt::new(src, &parsed).file(&parsed), WIDTH))
+    let printed = doc::print(&Fmt::new(src, &parsed).file(&parsed), WIDTH);
+    verified(&parsed, printed)
+}
+
+/// The internal diagnostic for a printout that does not parse to the input's tree: a bug in the
+/// formatter, refused so that it cannot change what a program means. Not a parser code.
+pub const TREE_CHANGED: &str = "I001";
+
+/// `printed`, if it parses to the tree `parsed` has; else the `TREE_CHANGED` diagnostic.
+fn verified(parsed: &Parsed, printed: String) -> Result<String, Vec<Diagnostic>> {
+    let again = parse(&printed);
+    if again.ok() && shape(&again) == shape(parsed) {
+        return Ok(printed);
+    }
+    Err(vec![Diagnostic {
+        code: TREE_CHANGED.to_string(),
+        severity: Severity::Error,
+        message: "The formatter's output does not parse to the tree of the input; this is a bug in the formatter."
+            .to_string(),
+        tip: "Leave the file as it is and report the source that did this.".to_string(),
+        range: parsed.file.span,
+        edits: Vec::new(),
+        applicability: Applicability::Safe,
+    }])
+}
+
+/// Whether `after` parses cleanly to the tree `before` does, spans aside: layout may differ,
+/// meaning may not. A source that does not parse has no tree to match.
+pub fn same_tree(before: &str, after: &str) -> bool {
+    let (a, b) = (parse(before), parse(after));
+    a.ok() && b.ok() && shape(&a) == shape(&b)
+}
+
+/// The tree's `Debug` text with every `Span { .. }` taken out: nodes sit in arenas in the order the
+/// parser made them, so equal trees print alike.
+fn shape(parsed: &Parsed) -> String {
+    let text = format!("{:?}{:?}", parsed.file, parsed.ast);
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find("Span { start: ") {
+        out.push_str(&rest[..at]);
+        rest = rest[at..].find(" }").map_or("", |end| &rest[at + end + 2..]);
+    }
+    out.push_str(rest);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_printout_of_another_tree_is_refused_with_the_internal_code() {
+        let src = "bench 1\nfn f() -> int { return 1 }\n";
+        let parsed = parse(src);
+        let d = verified(&parsed, "bench 1\nfn f() -> int { return 2 }\n".to_string()).unwrap_err();
+        assert_eq!(d[0].code, TREE_CHANGED);
+        let d = verified(&parsed, "bench 1\nfn f( {\n".to_string()).unwrap_err();
+        assert_eq!(d[0].code, TREE_CHANGED);
+        assert!(verified(&parsed, "bench 1\n\nfn f() -> int {\n  return 1\n}\n".to_string()).is_ok());
+    }
 }
 
 /// One comment: its span and its text, trimmed of the line's trailing whitespace (a doc

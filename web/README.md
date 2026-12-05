@@ -11,7 +11,7 @@ The browser side of the page: it draws what the core sends and forwards what the
 | `boot.js` | finds the wasm and documents the page carries, wires the rest, restarts the core after a fault (a panic, a depth trap, a frame it cannot read) with the text kept, at most twice in 10 s; then it shows the notice and leaves the text in a read-only box |
 | `index.html`, `host.css` | the page skeleton with three markers, and its stylesheet |
 
-`wb bundle` ([wb-commands](../crates/wb-commands/README.md)) joins these into one file: the modules concatenate in the order `crates/wb-bundle/src/lib.rs` lists, so imports are one line each at column 0, `export` is only a line's first word, and no two modules declare the same top-level name. Open the page with `?trace` for a per-key readout (event to post, post to worker, wasm, worker to page, apply). Tests: `node --test web/test/` (the boundary test needs the release wasm; see `crates/wb-wasm/README.md`).
+`wb bundle` ([wb-commands](../crates/wb-commands/README.md)) joins these into one file: the modules concatenate in the order `crates/wb-bundle/src/lib.rs` lists, so imports are one line each at column 0, `export` is only a line's first word, and no two modules declare the same top-level name. Open the page with `?trace` for a per-key readout (event to post, post to worker, wasm, worker to page, apply). Tests: `node --test web/test/` (the boundary and boot tests need the release wasm; see `crates/wb-wasm/README.md`). They load it through `web/test/wasm.mjs`, which skips when none is built and fails at once with "the release wasm is stale: rebuild it with ..." when its `frame_version` export is missing or differs from `abi.js`'s `VERSION`.
 
 ## Faults and sync
 
@@ -26,4 +26,3 @@ The browser side of the page: it draws what the core sends and forwards what the
 - **A key feels slow on a very large file and the wasm call is small** → open `?trace`: the legs name where the time goes; the browser's own text layout of a 400 KB `<textarea>` is outside every leg and unmeasured headless. (confirmed 2026-12-04)
 - **`node --test web/test/` reports 0 tests run for the boundary file** → build the release wasm first. (confirmed 2026-12-04)
 - **The caret or selection sits off the painted text, worse further down** → measure in WebKit, not node: `sleepy eval file://…/target/page-slice/demo.html --file <script>` on the layers' computed fonts and line tops; a UA default font on any element in `.wb-hl` breaks the 20px pitch. (confirmed 2026-12-04)
-- **A boot test times out "waiting for the notice" or "the picker"** → the release wasm in `target/` predates an ABI change (frame VERSION): rebuild it with `cargo build --release --target wasm32-unknown-unknown -p wb-wasm`; the hook does not. (confirmed 2026-12-04)

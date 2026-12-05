@@ -49,6 +49,7 @@ pub fn check(entry_path: &str, entry_text: &str, provider: &dyn SourceProvider) 
     let core_file = FileId(src.files.len() as u32);
     src.files.push(SourceFile {
         path: CORE_PATH.to_string(),
+        package: true,
         text: String::new(),
         parsed: parse(&core_table::core_source()),
         uses: Vec::new(),
@@ -142,6 +143,7 @@ fn assemble(
         .zip(tables)
         .map(|(f, t)| CheckedFile {
             path: f.path,
+            package: f.package,
             parsed: f.parsed,
             decls: t
                 .decls

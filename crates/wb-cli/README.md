@@ -11,7 +11,7 @@ cargo run -p wb-cli -- bench run scripts/bench-lang-trial/legs/round7/optics-son
 
 ## Tests
 
-`cargo test -p wb-cli`: `tests/format.rs` runs `wb bench format` on temp files (in place, `--check`, a parse error leaves the file as it was); `tests/cli.rs` runs the binary (`CARGO_BIN_EXE_wb`) and asserts stdout, stderr and exit codes: the primers, usage errors with their remedies, `check` on the five corpus files that check clean and on `peg.bench` (refused with `A007`/`A037`, as bench-check's README says), `--json`, a missing file, imports on disk; `run` with f64 results compared bit for bit with Rust's own arithmetic, a record result, a failure, a trap with its place, the step and depth budgets, and every usage error.
+`cargo test -p wb-cli`: `tests/format.rs` runs `wb bench format` on temp files (in place through a temp file and rename, `--check`, CRLF to LF, a parse error leaves the file as it was and exits 4); `tests/cli.rs` runs the binary (`CARGO_BIN_EXE_wb`) and asserts stdout, stderr and exit codes: the primers, usage errors with their remedies, `check` on the five corpus files that check clean and on `peg.bench` (refused with `A007`/`A037`, as bench-check's README says), `--json`, a missing file, imports on disk; `run` with f64 results compared bit for bit with Rust's own arithmetic, a record result, a failure, a trap with its place, the step and depth budgets, and every usage error.
 
 ## Traps
 

@@ -48,6 +48,8 @@ impl SourceProvider for MemorySources {
 /// One loaded file.
 pub(crate) struct SourceFile {
     pub path: String,
+    /// Loaded as a package (`use "<name>"`), not as a file the user edits.
+    pub package: bool,
     /// The source text, for an edit that needs the line around a node.
     pub text: String,
     pub parsed: Parsed,
@@ -110,6 +112,7 @@ impl Loader<'_> {
         let uses_src: Vec<Use> = parsed.file.uses.clone();
         self.files.push(SourceFile {
             path: path.clone(),
+            package: key.starts_with("pkg:"),
             text: text.to_string(),
             parsed,
             uses: Vec::new(),

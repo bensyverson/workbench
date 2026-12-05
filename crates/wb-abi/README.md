@@ -15,6 +15,7 @@ Regenerate the page's decoder after a change to `schema.rs`: `cargo run -p wb-ab
 | Item | Does |
 |---|---|
 | `schema` | every number the frame uses, as `u32` constants in groups (`header`, `flags`, `span_kind`, `severity`, `stride`, `request`, `mime`, `event`, `op`), each with an `ALL` table; `VERSION`, `PATCH_ARGS`, `ROOT_NODE` |
+| `pack_code("W001")`, `unpack_code(word)` | a diagnostic's code as the frame's one word: the letter in the top byte, the number below, so `W001` and `A001` differ (`codeText` in `web/abi.js` reads it back) |
 | `Frame`, `Patch`, `Request`, `Span16`, `Diag16`, `EditStep`, `Window` | a frame as data; ranges are UTF-16 units |
 | `Frame::encode(&mut Vec<u8>)`, `Frame::decode(&[u8])` | the writer, and a reader that refuses another version, a short frame, a bad opcode or a blob range outside the blob |
 | `text_hash(units)` | FNV-1a over UTF-16 units; every frame's `TEXT_HASH` word is the hash of the whole document, so the page can compare content, not only length (`hashUnits` in `web/abi.js` is the same function) |

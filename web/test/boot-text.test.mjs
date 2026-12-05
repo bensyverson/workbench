@@ -2,12 +2,9 @@
 // surrogate, so the core and the textarea count the same characters from the first key.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { readWasm, skip } from "./wasm.mjs";
 import { El, installDocument } from "./fake-dom.mjs";
 
-const wasmPath = fileURLToPath(new URL("../../target/wasm32-unknown-unknown/release/wb_wasm.wasm", import.meta.url));
-const skip = existsSync(wasmPath) ? false : "build the wasm first: cargo build --release --target wasm32-unknown-unknown -p wb-wasm";
 
 const until = async (what, f, ms = 4000) => {
   const t = Date.now();
@@ -18,7 +15,7 @@ const until = async (what, f, ms = 4000) => {
 test("a CRLF or CR document with a lone surrogate opens as LF text the core holds the same way", { skip }, async () => {
   const root = new El("div");
   const wasm = new El("script");
-  wasm.textContent = readFileSync(wasmPath).toString("base64");
+  wasm.textContent = readWasm().toString("base64");
   const docs = new El("script");
   docs.textContent = JSON.stringify([{ name: "a.bench", text: "bench 1\r\n// one\rfn one() -> int { return 1 }\r\n// \ud800\r\n" }]);
   installDocument({ "wb-root": root, "wb-wasm": wasm, "wb-docs": docs });

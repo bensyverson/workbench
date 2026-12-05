@@ -72,7 +72,11 @@ fn a_file_that_does_not_parse_is_refused_with_its_diagnostics_and_left_untouched
         let mut args = flags.to_vec();
         args.push(&f);
         let o = wb(&args);
-        assert_eq!(code(&o), 1, "{args:?}");
+        assert_eq!(
+            code(&o),
+            4,
+            "{args:?}: a file that does not parse is a target failure, not a would-change"
+        );
         assert!(out(&o).contains("broken.bench:2:"), "{}", out(&o));
         assert!(err(&o).contains("not formatted"), "{}", err(&o));
         assert_eq!(std::fs::read_to_string(&f).unwrap(), broken);
@@ -113,4 +117,38 @@ fn format_is_idempotent_on_a_trial_leg_and_keeps_the_program_checking() {
         out(&wb(&["bench", "check", &f]))
     );
     assert!(once.contains("// REWRITE:"), "comments kept");
+}
+
+#[test]
+fn crlf_becomes_lf_and_the_help_and_check_agree_it_is_a_change() {
+    let f = scratch("crlf.bench", &NEAT.replace('\n', "\r\n"));
+    assert_eq!(
+        code(&wb(&["bench", "format", "--check", &f])),
+        1,
+        "CRLF text would change"
+    );
+    assert_eq!(code(&wb(&["bench", "format", &f])), 0);
+    assert_eq!(std::fs::read_to_string(&f).unwrap(), NEAT);
+    assert!(out(&wb(&["bench", "format", "--help"])).contains("CRLF"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_write_replaces_the_file_whole_through_a_rename_and_leaves_no_temp_file() {
+    use std::os::unix::fs::MetadataExt;
+    let f = scratch("atomic.bench", MESSY);
+    let before = std::fs::metadata(&f).unwrap().ino();
+    assert_eq!(code(&wb(&["bench", "format", &f])), 0);
+    assert_ne!(
+        std::fs::metadata(&f).unwrap().ino(),
+        before,
+        "written in place, not renamed over"
+    );
+    let dir = Path::new(&f).parent().unwrap();
+    let strays: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
+        .filter(|n| n.contains("atomic.bench") && n != "atomic.bench")
+        .collect();
+    assert!(strays.is_empty(), "{strays:?}");
 }

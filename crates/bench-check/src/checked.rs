@@ -329,6 +329,8 @@ pub enum StmtInfo {
 pub struct CheckedFile {
     /// The path the caller named it by (a package: its name).
     pub path: String,
+    /// Loaded as a package: the user cannot edit it, so no warning is reported for it.
+    pub package: bool,
     pub parsed: Parsed,
     /// Parallel to `parsed.file.decls`.
     pub decls: Vec<DeclInfo>,

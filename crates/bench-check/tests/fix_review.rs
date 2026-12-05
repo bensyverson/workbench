@@ -83,7 +83,6 @@ fn a_reason_read_in_a_later_call_keeps_the_function_quiet() {
 }
 
 #[test]
-#[ignore = "to file: `try (call)` is refused with A014 (try_expr does not peel parentheses as is_call_statement does), and the Safe fix then bounces through A049"]
 fn try_of_a_parenthesized_failing_call_is_accepted() {
     let c = codes_of(&format!(
         "{RISKY}fn f(n: int) -> int fails {{\nreturn try (risky(n))\n}}"
@@ -92,7 +91,6 @@ fn try_of_a_parenthesized_failing_call_is_accepted() {
 }
 
 #[test]
-#[ignore = "to file: a package's W001 reaches the user's check, though the user cannot edit it (fix can only count it as skipped_unwritable); --deny-warnings would fail on it"]
 fn a_packages_own_warnings_are_not_the_users() {
     let files = MemorySources::new().with_package(
         "geometry",

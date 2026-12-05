@@ -72,6 +72,12 @@ pub extern "C" fn frame_ptr() -> *const u8 {
     with(|s| s.out.as_ptr())
 }
 
+/// The frame layout version this core writes, so a loader can refuse a build older than `abi.js`.
+#[unsafe(no_mangle)]
+pub extern "C" fn frame_version() -> u32 {
+    wb_abi::schema::VERSION
+}
+
 /// The first frame: the page's chrome. Also installs the panic hook.
 #[unsafe(no_mangle)]
 pub extern "C" fn init() -> i32 {

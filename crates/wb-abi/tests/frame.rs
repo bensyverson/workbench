@@ -184,3 +184,15 @@ fn the_text_hash_is_fnv_1a_over_utf16_units() {
     assert_eq!(text_hash("a".encode_utf16()), 0xe40c_292c);
     assert_eq!(text_hash("ab\u{1F600}\nx".encode_utf16()), 0x4352_dda5);
 }
+
+#[test]
+fn a_code_word_keeps_the_letter_and_the_number() {
+    use wb_abi::{pack_code, unpack_code};
+    assert_ne!(pack_code("W001"), pack_code("A001"));
+    for c in ["E012", "A013", "W001", "W002"] {
+        assert_eq!(unpack_code(pack_code(c)), c);
+    }
+    assert_eq!(pack_code(""), 0);
+    assert_eq!(unpack_code(0), "");
+    assert_eq!(pack_code("W001") & 0xff_ffff, 1);
+}

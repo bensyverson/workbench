@@ -83,7 +83,7 @@ A file's names: its own declarations, what `use "<file>.bench" { a, b as c }` im
 
 ## Severity and warnings
 
-A diagnostic is an error or a warning (`wb_base::Severity`; each code's is in `codes::CODES`). **`Checked::ok()` is true when there is no error**: a warning is advice, never a refusal, and the interpreter runs a program that only warns. Warnings are the `W` codes, made by `src/advice.rs` from LANGUAGE.md's advice entries, and only on a program with no errors (advice on code that does not check is noise). A warning fires only where it is true on the whole program as written; an entry that cannot be checked without false positives has no warning.
+A diagnostic is an error or a warning (`wb_base::Severity`; each code's is in `codes::CODES`). **`Checked::ok()` is true when there is no error**: a warning is advice, never a refusal, and the interpreter runs a program that only warns. Warnings are the `W` codes, made by `src/advice.rs` from LANGUAGE.md's advice entries, and only on a program with no errors (advice on code that does not check is noise), and only for files the user can edit: a package's own warnings are not reported (`CheckedFile::package`). A warning fires only where it is true on the whole program as written; an entry that cannot be checked without false positives has no warning.
 
 | Code | Rule | Warns when | Fix |
 |---|---|---|---|
@@ -98,7 +98,7 @@ A diagnostic with edits carries an `Applicability` (`wb_base`, never a bool): **
 
 | Fix-it | Applicability | Why |
 |---|---|---|
-| `A013` add or remove `&` | safe | the callee's parameter says which |
+| `A013` add or remove `&` | safe; removing `&` from a place through `m[k, default: v]` is suggested | the callee's parameter says which; a `default:` place inserts its key even when the callee changes nothing, so dropping the `&` can change what the program returns |
 | `A014` remove `try` from a call that cannot fail | safe | `try` did nothing |
 | `A018` remove `()` from a property | safe | the only reading that checks |
 | `A049` add `try` | safe | the function already fails with that type; the value is used as written |
@@ -106,13 +106,13 @@ A diagnostic with edits carries an `Applicability` (`wb_base`, never a bool): **
 | `A033` add `()` to a function used as a property | suggested | another member may have been meant |
 | `A045` remove an `inout` default | suggested | a caller may rely on the default |
 | `A046` remove an expression statement | suggested | the author probably meant a change |
-| `W001` remove `inout` | suggested | every caller, in files this one cannot see, must lose its `&` |
+| `W001` remove `inout` | suggested; none when a call in this file passes a `default:` place | every caller, in files this one cannot see, must lose its `&` |
 
 **`fix`** (`src/fix.rs`) checks, applies every diagnostic whose edits are trusted enough (`FixOptions::up_to`) and do not collide with an earlier one in the pass (same start, or overlapping: the later waits a pass), checks the new text, and repeats. At most `max_passes` (`MAX_PASSES`, 8) passes apply something; if the next check would still apply edits, the loop stops with `Stop::PassLimit`, keeps what the passes did and reports `remaining`. `Fixed` has the changed files (entry first, `before` and `after`), what was applied (file, code, line, applicability), and the counts of edits not applied because they were `Suggested` or in a package (a package is not a file; only the entry and files the provider answers for by path are written). The caller writes the files; `wb bench fix` is one.
 
 ## Codes
 
-Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CODES` holds each with a title; every refusal has a message, and a tip where a fix is obvious. Seven carry machine-applicable edits (and the parser's two, `E` codes) (`[decide.fix-its]`; `tests/fixits.rs` applies each to the source, checks again and asserts the code is gone and the program checks): a missing or stray `&` (`A013`), a property called with parentheses (`A018`), a `try` on a call that cannot fail (`A014`, remove `try`), a function used as a property (`A033`, add `()`: only a core function that takes nothing more), an `inout` default (`A045`, remove it), an expression statement that is no call (`A046`, remove its line; no edit when it holds a call, whose effects the removal would drop) and a failing call without a mark (`A049`, add `try`).
+Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CODES` holds each with a title; every refusal has a message, and a tip where a fix is obvious. Seven carry machine-applicable edits (and the parser's two, `E` codes) (`[decide.fix-its]`; `tests/fixits.rs` applies each to the source, checks again and asserts the code is gone and the program checks): a missing or stray `&` (`A013`), a property called with parentheses (`A018`), a `try` on a call that cannot fail (`A014`, remove `try`), a function used as a property (`A033`, add `()`: only a core function that takes nothing more), an `inout` default (`A045`, remove it), an expression statement that is no call (`A046`, remove its line; no edit when it holds a call, whose effects the removal would drop) and a failing call without a mark (`A049`, add `try`). `try (<call>)` is accepted: the parentheses are peeled to find the call.
 
 | Code | Meaning |
 |---|---|

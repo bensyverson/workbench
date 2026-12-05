@@ -27,6 +27,20 @@ use bench_syntax::ast::*;
 use std::collections::{BTreeMap, BTreeSet};
 use wb_base::{Applicability, Edit, Span};
 
+/// Whether a place goes through a `m[k, default: v]` entry: passing it `inout` inserts the key
+/// even when the callee changes nothing, so dropping the `&` can change the program.
+pub(crate) fn through_default_entry(ast: &Ast, mut e: ExprId) -> bool {
+    loop {
+        match &ast[e].kind {
+            ExprKind::Paren(i) => e = *i,
+            ExprKind::Member { object, .. } => e = *object,
+            ExprKind::Index { default: Some(_), .. } => return true,
+            ExprKind::Index { object, .. } => e = *object,
+            _ => return false,
+        }
+    }
+}
+
 /// Adds the warnings to `c.diagnostics`; nothing when the program has an error.
 pub(crate) fn run(c: &mut Checked) {
     if !c.ok() || !c.diagnostics.is_empty() {
@@ -35,7 +49,7 @@ pub(crate) fn run(c: &mut Checked) {
     let mut out: Vec<FileDiagnostic> = Vec::new();
     for (fi, file) in c.files.iter().enumerate() {
         let id = FileId(fi as u32);
-        if id == c.core_file {
+        if id == c.core_file || file.package {
             continue;
         }
         let scan = scan(file, id);
@@ -206,6 +220,11 @@ fn unchanged_inout(file: &CheckedFile, id: FileId, scan: &Scan, out: &mut Vec<Fi
             if scan.changed.contains(&(i, LocalId(l as u32))) {
                 continue;
             }
+            // A call site that passes a `default:` place inserts its key, so no fix-it is safe.
+            let inserts = scan.calls.iter().filter(|(d, _)| *d == i as u32).any(|(_, e)| {
+                matches!(file.expr(*e), Some(ExprInfo { res: Res::Call(c), .. })
+                    if c.args.iter().any(|a| a.inout && through_default_entry(ast, a.expr)))
+            });
             // The `inout` keyword is the last token before the type; drop it and the space.
             let type_start = ast[p.param_type].span.start;
             let keyword = file
@@ -213,7 +232,7 @@ fn unchanged_inout(file: &CheckedFile, id: FileId, scan: &Scan, out: &mut Vec<Fi
                 .tokens
                 .iter()
                 .rfind(|t| t.start >= p.span.start && t.end <= type_start);
-            let fix = keyword.map(|k| {
+            let fix = keyword.filter(|_| !inserts).map(|k| {
                 (
                     vec![Edit {
                         range: Span::new(k.start, type_start),

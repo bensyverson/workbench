@@ -227,7 +227,6 @@ fn dry_run_places_what_remains_in_an_import_by_the_fixed_text() {
 }
 
 #[test]
-#[ignore = "to file: `&m[k, default: v]` inserts the key even when the callee changes nothing, so W001's fix (then A013's, marked safe) changes the result 1 to 0"]
 fn removing_a_never_changed_inout_keeps_what_the_program_returns() {
     let d = dir("map-default");
     let src = "bench 1\nfn total(xs: inout [int]) -> int { return xs.count }\nfn g() -> int {\n  var m: [String: [int]] = []\n  let t = total(&m[\"a\", default: []])\n  return m.count + t\n}\n";

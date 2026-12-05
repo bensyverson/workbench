@@ -63,11 +63,14 @@ pub(crate) const FORMAT_HELP: &str = "\
 wb bench format <file> [--check]
 
 Rewrites a Bench file in the one canonical layout (indent, spacing, blank lines, how long
-lists break); comments are kept, nothing is reordered, the program means the same. Write verb:
-it writes <file> in place and prints `formatted <file>` or `unchanged <file>`.
+lists break); comments are kept, nothing is reordered, the program means the same. Line endings
+become LF (a CRLF file is rewritten, and `--check` calls it a change). Write verb: it writes
+<file> in place, through a temp file and a rename, and prints `formatted <file>` or `unchanged <file>`.
 --check writes nothing and prints nothing: exit 0 when the file is already formatted, 1 when it would change.
 A file that does not parse is refused with its findings (as `wb bench check` prints them) and left
-untouched, exit 1. Exit 4 when the file cannot be read or written, 2 for a malformed command.
+untouched, with or without --check: exit 4, as for a file that cannot be read or written (which
+`--check` cannot answer for), so a script can tell `would change` (1) from `cannot tell` (4).
+2 for a malformed command.
 
 example
   wb bench format optics.bench && wb bench format --check optics.bench

@@ -741,7 +741,11 @@ impl Cx<'_> {
 
     fn try_expr(&mut self, inner: ExprId, span: wb_base::Span, exp: Option<TyId>) -> Out {
         let t = self.expr(inner, exp);
-        let call_fails = match self.info(inner).map(|i| &i.res) {
+        let mut called = inner;
+        while let ExprKind::Paren(i) = &self.ast()[called].kind {
+            called = *i;
+        }
+        let call_fails = match self.info(called).map(|i| &i.res) {
             Some(Res::Call(c)) => c.fails,
             _ => Fails::No,
         };

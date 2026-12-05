@@ -87,11 +87,7 @@ pub fn finding(map: &OffsetMap, d: &wb_base::Diagnostic) -> Option<Finding> {
         d: Diag16 {
             start: a as u32,
             end: b as u32,
-            code: d
-                .code
-                .trim_start_matches(|c: char| !c.is_ascii_digit())
-                .parse()
-                .unwrap_or(0),
+            code: wb_abi::pack_code(&d.code),
             severity: match d.severity {
                 Severity::Error => severity::ERROR,
                 Severity::Warning => severity::WARNING,
@@ -384,6 +380,7 @@ mod tests {
         assert_eq!(m.diags.len(), 1);
         assert_eq!((m.diags[0].d.start, m.diags[0].d.end), (23, 24));
         assert_eq!(m.diags[0].code.chars().next(), Some('E'));
+        assert_eq!(wb_abi::unpack_code(m.diags[0].d.code), m.diags[0].code);
     }
 
     #[test]

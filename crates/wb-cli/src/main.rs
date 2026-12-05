@@ -25,8 +25,32 @@ impl Host for DiskHost {
         std::fs::read(Path::new(path)).map_err(|e| e.to_string())
     }
     fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
-        std::fs::write(Path::new(path), bytes).map_err(|e| e.to_string())
+        write_atomically(Path::new(path), bytes).map_err(|e| e.to_string())
     }
+}
+
+/// Writes a temp file beside `path` and renames it over, so a crash or a full disk leaves the old
+/// file or the whole new one, never half of either. The file keeps its permissions.
+fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    // A symlink is written through, not replaced.
+    let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let path = real.as_path();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let temp = path.with_file_name(format!(".{name}.wb-tmp-{}", std::process::id()));
+    let result = (|| {
+        std::fs::write(&temp, bytes)?;
+        if let Ok(meta) = std::fs::metadata(path) {
+            std::fs::set_permissions(&temp, meta.permissions())?;
+        }
+        std::fs::rename(&temp, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
 }
 
 fn main() {

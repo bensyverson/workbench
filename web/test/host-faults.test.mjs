@@ -1,14 +1,11 @@
 // Review probes for the page slice (rev48-page). Each test is a finding's reproduction.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { readWasm, skip } from "./wasm.mjs";
 import { createHost } from "../host.js";
 
-const wasmPath = fileURLToPath(new URL("../../target/wasm32-unknown-unknown/release/wb_wasm.wasm", import.meta.url));
-const skip = existsSync(wasmPath) ? false : "build the wasm first: cargo build --release --target wasm32-unknown-unknown -p wb-wasm";
 const bytes = () => {
-  const b = readFileSync(wasmPath);
+  const b = readWasm();
   return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
 };
 
@@ -16,7 +13,7 @@ import { makeCore } from "../host.js";
 import { readFrame } from "../abi.js";
 
 test("a truncated frame is refused, not decoded into an empty one", { skip }, async () => {
-  const { instance } = await WebAssembly.instantiate(readFileSync(wasmPath), {});
+  const { instance } = await WebAssembly.instantiate(readWasm(), {});
   const core = makeCore(instance.exports);
   core.run("init", []);
   const buf = core.run("load", ["a.bench", "bench 1\nfn one() -> int { return 1 }\n", 0]).buf;

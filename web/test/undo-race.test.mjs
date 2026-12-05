@@ -4,18 +4,15 @@
 // hash of the content, so any divergence heals. Runs the real core for the hash parity.
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { readWasm, skip } from "./wasm.mjs";
 import { hashUnits, readFrame } from "../abi.js";
 import { makeCore } from "../host.js";
 import { createEditor } from "../text-input.js";
 import { El } from "./fake-dom.mjs";
 
-const wasmPath = fileURLToPath(new URL("../../target/wasm32-unknown-unknown/release/wb_wasm.wasm", import.meta.url));
-const skip = existsSync(wasmPath) ? false : "build the wasm first: cargo build --release --target wasm32-unknown-unknown -p wb-wasm";
 
 async function coreOf() {
-  const { instance } = await WebAssembly.instantiate(readFileSync(wasmPath), {});
+  const { instance } = await WebAssembly.instantiate(readWasm(), {});
   const core = makeCore(instance.exports);
   const call = (op, ...args) => {
     const r = core.run(op, args);

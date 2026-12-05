@@ -4,13 +4,12 @@
 // core for the file, and a panic restarts the core with the text kept.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { readWasm, skip } from "./wasm.mjs";
 import { fileURLToPath } from "node:url";
 import { El, installDocument } from "./fake-dom.mjs";
 
-const wasmPath = fileURLToPath(new URL("../../target/wasm32-unknown-unknown/release/wb_wasm.wasm", import.meta.url));
 const demoPath = fileURLToPath(new URL("../../crates/wb-core/tests/fixtures/demo.bench", import.meta.url));
-const skip = existsSync(wasmPath) ? false : "build the wasm first: cargo build --release --target wasm32-unknown-unknown -p wb-wasm";
 
 const until = async (what, f, ms = 4000) => {
   const t = Date.now();
@@ -21,7 +20,7 @@ const until = async (what, f, ms = 4000) => {
 test("the page boots, plots, offers a download and survives a panic", { skip }, async () => {
   const root = new El("div");
   const wasm = new El("script");
-  wasm.textContent = readFileSync(wasmPath).toString("base64");
+  wasm.textContent = readWasm().toString("base64");
   const docs = new El("script");
   docs.textContent = JSON.stringify([{ name: "demo.bench", text: readFileSync(demoPath, "utf8") }]);
   const doc = installDocument({ "wb-root": root, "wb-wasm": wasm, "wb-docs": docs });

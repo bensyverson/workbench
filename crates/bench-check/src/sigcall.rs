@@ -263,6 +263,12 @@ impl Cx<'_> {
                 );
             } else if !p.inout && a.inout {
                 let amp = wb_base::Span::new(a.span.start, self.span(a.expr).start);
+                // `&m[k, default: v]` inserts the key; without the `&` it would not.
+                let how = if crate::advice::through_default_entry(self.ast(), a.expr) {
+                    wb_base::Applicability::Suggested
+                } else {
+                    wb_base::Applicability::Safe
+                };
                 self.err_edits(
                     a.span,
                     codes::INOUT_MARK,
@@ -272,7 +278,7 @@ impl Cx<'_> {
                         range: amp,
                         text: String::new(),
                     }],
-                    wb_base::Applicability::Safe,
+                    how,
                 );
             } else if p.inout && a.inout {
                 self.inout_place(a);

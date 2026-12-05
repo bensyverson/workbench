@@ -30,7 +30,7 @@ const DECODER: &str = r#"
  * @property {number} winHi
  * @property {Uint32Array} lineStarts
  * @property {Uint32Array} spans start, end, kind per span
- * @property {Uint32Array} diags start, end, code, severity, message offset, message length per diagnostic
+ * @property {Uint32Array} diags start, end, code word (see `codeText`), severity, message offset, message length per diagnostic
  * @property {Uint32Array} requests
  * @property {Uint32Array} patches
  * @property {boolean} hasEdit
@@ -66,6 +66,16 @@ export function hashUnits(s) {
     h = Math.imul(h ^ u, 0x01000193);
   }
   return h >>> 0;
+}
+
+/**
+ * A diagnostic's code word as written (`W001`): the letter in the top byte, the number below.
+ * @param {number} word
+ */
+export function codeText(word) {
+  if (!word) return "";
+  const letter = String.fromCharCode(word >>> 24);
+  return (/[A-Za-z]/.test(letter) ? letter : "") + String(word & 0xffffff).padStart(3, "0");
 }
 
 const utf8 = new TextDecoder();

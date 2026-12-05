@@ -25,12 +25,37 @@ pub struct Span16 {
     pub kind: u32,
 }
 
+/// A diagnostic code (`W001`) as one word: the letter in the top byte, the number in the low 24
+/// bits, so `W001` and `A001` differ. A code of no letter and no number is 0.
+pub fn pack_code(code: &str) -> u32 {
+    let letter = code.bytes().next().filter(u8::is_ascii_alphabetic).map_or(0, u32::from);
+    let number: u32 = code
+        .trim_start_matches(|c: char| !c.is_ascii_digit())
+        .parse()
+        .unwrap_or(0);
+    letter << 24 | (number & 0xff_ffff)
+}
+
+/// The code a word from `pack_code` stands for, with the number as at least three digits.
+pub fn unpack_code(word: u32) -> String {
+    if word == 0 {
+        return String::new();
+    }
+    let letter = char::from((word >> 24) as u8);
+    let letter = if letter.is_ascii_alphabetic() {
+        letter.to_string()
+    } else {
+        String::new()
+    };
+    format!("{letter}{:03}", word & 0xff_ffff)
+}
+
 /// A diagnostic with its range in UTF-16 units.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Diag16 {
     pub start: u32,
     pub end: u32,
-    /// The number part of the code (`E012` is 12).
+    /// The code as `pack_code` writes it: its letter in the top byte, its number below.
     pub code: u32,
     /// A `schema::severity`.
     pub severity: u32,
