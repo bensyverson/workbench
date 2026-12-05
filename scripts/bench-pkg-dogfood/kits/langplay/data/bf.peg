@@ -1,0 +1,7 @@
+# Brainfuck: eight commands, loops in square brackets, and everything else is a comment.
+# A rule whose name starts with _ is silent: it matches text but leaves no node in the tree.
+Program  = Block !.
+Block    = (Loop / Op / _Comment)*
+Loop     = "[" Block "]"
+Op       = [+\-<>.,]
+_Comment = [^+\-<>.,[\]]+

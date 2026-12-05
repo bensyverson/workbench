@@ -1,0 +1,243 @@
+{
+ "languages": [
+  {
+   "id": "calc",
+   "title": "Calculator",
+   "evaluates": true,
+   "blurb": "Arithmetic with let, fn and a few built-ins. Shows precedence and associativity, and compiles to stack code.",
+   "samples": [
+    {
+     "title": "Variables and functions",
+     "note": "let names a number, fn defines a function; the last line is the value. Click Sum in the tree to mark it in the source.",
+     "source": "let rate = 0.07\nfn area(r) = 3.14159 * r ^ 2\nfn hyp(a, b) = sqrt(a ^ 2 + b ^ 2)\n\nlet r = 2.5\narea(r) * (1 + rate) + hyp(3, 4) - max(1, 2, 3)\n"
+    },
+    {
+     "title": "Precedence",
+     "note": "^ binds tighter than *, which binds tighter than +. Turn off Fold chains in the tree to see each level of the grammar.",
+     "source": "1 + 2 * 3 ^ 2"
+    },
+    {
+     "title": "Right-associative ^",
+     "note": "2 ^ 3 ^ 2 is 2 ^ (3 ^ 2) = 512, not 64: Power repeats through Exponent, which calls Power again.",
+     "source": "2 ^ 3 ^ 2"
+    },
+    {
+     "title": "Unary minus",
+     "note": "The grammar puts unary minus looser than ^, so -2 ^ 2 is -(2 ^ 2) = -4. Change Unary in the grammar to flip it.",
+     "source": "-2 ^ 2"
+    },
+    {
+     "title": "A parse error",
+     "note": "The parser stopped where no rule could go on: after 2 it wanted ) or an operator. The marked place is the farthest it got.",
+     "source": "let x = (1 + 2\nx * 3"
+    },
+    {
+     "title": "An evaluation error",
+     "note": "This parses cleanly and fails only when run: parse errors and run errors are told apart.",
+     "source": "let x = 1\n10 / (x - 1)"
+    }
+   ]
+  },
+  {
+   "id": "lisp",
+   "title": "Lisp",
+   "evaluates": true,
+   "blurb": "Parenthesized forms. Evaluated as a small Scheme: define, lambda, if, let, quote and some list functions.",
+   "samples": [
+    {
+     "title": "Factorial",
+     "note": "A recursive function. The transcript shows each top-level form and its value.",
+     "source": "; the factorial, defined and then used\n(define (fact n)\n  (if (< n 2)\n      1\n      (* n (fact (- n 1)))))\n\n(fact 10)\n"
+    },
+    {
+     "title": "Arithmetic",
+     "note": "Prefix notation: the operator is the first item of the list.",
+     "source": "(+ 1 (* 2 3) (- 10 4))"
+    },
+    {
+     "title": "Lists",
+     "note": "'(...) is shorthand for (quote (...)): the Quote node in the tree.",
+     "source": "(define xs '(3 1 4 1 5))\n(car (cdr xs))\n(cons 0 xs)\n(length xs)\n"
+    },
+    {
+     "title": "Closures",
+     "note": "make-adder returns a function that remembers n.",
+     "source": "(define (make-adder n) (lambda (x) (+ x n)))\n(define add5 (make-adder 5))\n(add5 10)\n"
+    },
+    {
+     "title": "Unbalanced parenthesis",
+     "note": "One ) is missing. The parser reaches the end of the text still inside a list.",
+     "source": "(+ 1 (* 2 3)"
+    },
+    {
+     "title": "Runaway recursion",
+     "note": "A function that never stops is cut off by a depth limit, with a message instead of a hang.",
+     "source": "(define (spin n) (spin (+ n 1)))\n(spin 0)\n"
+    }
+   ]
+  },
+  {
+   "id": "json",
+   "title": "JSON",
+   "evaluates": true,
+   "blurb": "The data format, as the RFC writes it. The result counts what is inside and prints it again.",
+   "samples": [
+    {
+     "title": "A small document",
+     "note": "Objects, arrays, strings, numbers and literals. Drag the depth slider to fold the tree.",
+     "source": "{\n  \"name\": \"Ada\",\n  \"age\": 36,\n  \"langs\": [\"en\", \"fr\"],\n  \"address\": { \"city\": \"London\", \"geo\": [51.5, -0.12] },\n  \"active\": true,\n  \"spouse\": null\n}\n"
+    },
+    {
+     "title": "Numbers",
+     "note": "A JSON number may have a fraction and an exponent, and no leading plus.",
+     "source": "[0, -1, 3.14, 2e10, 1.5E-3, 0.5]"
+    },
+    {
+     "title": "A leading zero",
+     "note": "01 is not a JSON number: the parser reads 0, then finds 1 where it wants a comma or a bracket.",
+     "source": "[1, 01]"
+    },
+    {
+     "title": "A trailing comma",
+     "note": "Strict JSON allows no comma before the closing brace; the expected set says what may follow a comma.",
+     "source": "{\"a\": 1,}"
+    },
+    {
+     "title": "A repeated key",
+     "note": "The grammar accepts it, so only the evaluator can warn.",
+     "source": "{\"a\": 1, \"a\": 2}"
+    },
+    {
+     "title": "Escapes",
+     "note": "\\n, \\u00e9 and \\\" inside a string. The tree has one String node; the printout decodes it.",
+     "source": "\"line one\\nline two \\u00e9 \\\"quoted\\\"\""
+    }
+   ]
+  },
+  {
+   "id": "logic",
+   "title": "Logic",
+   "evaluates": true,
+   "blurb": "Boolean formulas with ! & | -> <->. The result is a truth table and a verdict.",
+   "samples": [
+    {
+     "title": "De Morgan",
+     "note": "A tautology: true for every assignment of a and b.",
+     "source": "!(a & b) <-> (!a | !b)"
+    },
+    {
+     "title": "A contradiction",
+     "note": "False in every row.",
+     "source": "a & !a"
+    },
+    {
+     "title": "Implication",
+     "note": "p -> q is false only when p is true and q is false.",
+     "source": "p -> q"
+    },
+    {
+     "title": "Precedence",
+     "note": "& binds tighter than |, so a | b & c groups as a | (b & c); look at the tree.",
+     "source": "a | b & c"
+    },
+    {
+     "title": "Associativity",
+     "note": "-> is right-associative: a -> b -> c is a -> (b -> c), because Imp calls itself.",
+     "source": "a -> b -> c"
+    },
+    {
+     "title": "A missing parenthesis",
+     "note": "The ( is never closed; the parser reaches the end wanting ) or an operator.",
+     "source": "(a & b | c"
+    }
+   ]
+  },
+  {
+   "id": "bf",
+   "title": "Brainfuck",
+   "evaluates": true,
+   "blurb": "Eight commands on a tape of cells. Anything that is not a command is a comment (a silent rule).",
+   "samples": [
+    {
+     "title": "Hello World",
+     "note": "The classic. Loops are Loop nodes holding Blocks; the result shows the output and the step count.",
+     "source": "++++++++[>++++[>++>+++>+++>+<<<<-]>+>+>->>+[<]<-]>>.>---.+++++++..+++.>>.<-.<.+++.------.--------.>>+.>++.\n"
+    },
+    {
+     "title": "Add 2 and 3",
+     "note": "Move 3 onto 2 with a loop, then add 48 to make the digit '5'.",
+     "source": "++>+++<[->+<]>++++++++++++++++++++++++++++++++++++++++++++++++."
+    },
+    {
+     "title": "Comments",
+     "note": "Letters and spaces are skipped by the silent _Comment rule: they match, but leave no node. This prints A (65 = 8 x 8 + 1).",
+     "source": "Print A:  ++++++++[>++++++++<-]>+."
+    },
+    {
+     "title": "An unbalanced bracket",
+     "note": "A loop that is opened and never closed: the parser reaches the end wanting ].",
+     "source": "[+."
+    },
+    {
+     "title": "A loop that never ends",
+     "note": "Valid, and stopped by the step budget instead of freezing the page.",
+     "source": "+[]"
+    }
+   ]
+  },
+  {
+   "id": "own",
+   "title": "Your own",
+   "evaluates": false,
+   "blurb": "A tiny greeting language with no evaluator, and examples that swap in other grammars to show one idea or one trap.",
+   "samples": [
+    {
+     "title": "Greeting",
+     "note": "Edit the Name rule to allow digits and watch the tree change. This language has no evaluator: the tree is the output.",
+     "source": "hello world!"
+    },
+    {
+     "title": "Repeat gives a flat tree",
+     "note": "A grammar from scratch: Num ('+' Num)* makes one Sum with many children, not a nested tree.",
+     "grammar": "Sum = Num (\"+\" Num)* !.\nNum = [0-9]+\n",
+     "source": "1+22+333"
+    },
+    {
+     "title": "Left recursion (grammar error)",
+     "note": "A PEG cannot call itself before consuming text. Rewrite Expr as Num (\"+\" Num)* to fix it.",
+     "grammar": "Expr = Expr \"+\" Num / Num\nNum  = [0-9]+\n",
+     "source": "1+2+3"
+    },
+    {
+     "title": "Ordered choice",
+     "note": "The first alternative that matches wins and is never reconsidered: \"a\" matches, then !. fails. Swap the two alternatives.",
+     "grammar": "S    = Word !.\nWord = \"a\" / \"ab\"\n",
+     "source": "ab"
+    },
+    {
+     "title": "A repeat of nothing",
+     "note": "(\"a\"*)* could repeat an empty match forever, so the grammar is refused.",
+     "grammar": "S = (\"a\"*)* !.\n",
+     "source": "aaa"
+    },
+    {
+     "title": "An undefined rule",
+     "note": "Greeting is used and never defined. Define it, or delete the use.",
+     "grammar": "S    = Greeting Name !.\nName = [a-z]+\n",
+     "source": "hi bob"
+    },
+    {
+     "title": "An unused rule (a warning)",
+     "note": "Unused is never reached from S. That is a warning, not an error: the parse still works.",
+     "grammar": "S      = \"a\" !.\nUnused = \"b\"\n",
+     "source": "a"
+    },
+    {
+     "title": "Beyond ASCII",
+     "note": "The source holds an emoji, one character beyond U+FFFF. It counts as one column and the error marks the whole character.",
+     "source": "hello 🙂"
+    }
+   ]
+  }
+ ]
+}

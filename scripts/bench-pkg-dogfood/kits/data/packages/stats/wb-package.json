@@ -1,0 +1,11 @@
+{
+  "name": "stats",
+  "version": "1.0.0",
+  "description": "Sums and summaries of numbers.",
+  "modules": [
+    "stats.bench"
+  ],
+  "files": {
+    "stats.bench": "sha256-udkS84sM8MVUWr4YdW7OXck/O4oqwGuBBCYN1azioUo="
+  }
+}
