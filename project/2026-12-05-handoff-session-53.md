@@ -53,7 +53,8 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 - **Reviewed this session:** 67323f2e, 0ec701c0 (session 52's), and this session's play, keys, seams, timeline, checker, data-legs lowering and bench-lir.
 - **Not independently reviewed:** `2575a12c`, `5dc1db44`, `22d3e7e8` (see Next 1).
-- **Suite times:** the Rust suite ran 33 to 66 s in the hook while agents built; quiet it was about 25 s at the start of the session, before about 150 new wb-run tests and three new crates. Measure it quiet next session. JS: about 29 s under load.
+- **Suite times:** the Rust suite ran 33 to 66 s in the hook while agents built; quiet it was about 25 s at the start of the session, before about 150 new wb-run tests and three new crates. Measure it quiet next session. JS: about 29 s under load, per bud53.
+  > **Corrected at wrap-up:** the handoff commit's hook, with no agent running, measured `npm test` at **43 s** (cargo 34 s). So the JS suite is over budget again, or bud53's figure was low. Measure with `node scripts/suite-times/suite-times.js` first thing next session. The prime suspects are the new node test under `crates/bench-wasm/tests/wasm/` and the larger Rust build the hook runs alongside it.
 - **Prerelease at wrap-up** (`npm run test:prerelease` on `5dc1db44`, 2 min 48 s): JS 483 of 483 passed; every Rust binary passed but one. That one was seam53's frames-pending test, ignored with a non-`red_probe_` name, so the prerelease run ran it and it failed as intended. It is renamed `red_probe_kit_seams_frame_cases` in the handoff commit, and the rest of that binary passes.
 
 ## Open
