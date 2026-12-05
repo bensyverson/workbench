@@ -1,10 +1,14 @@
 #![doc = include_str!("../README.md")]
 
 mod bench;
+mod bench_build;
 mod bench_fix;
 mod bench_format;
 mod bundle;
 mod help;
+mod packages;
+
+pub use packages::{Package, PackageProblem, PackageReport, data_clashes, load_package};
 
 use bench_check::SourceProvider;
 
@@ -62,6 +66,11 @@ pub trait Host: SourceProvider {
     fn read_bytes(&self, path: &str) -> Result<Vec<u8>, String>;
     /// Writes a file; the only verbs that call it are the ones that say they write.
     fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), String>;
+    /// Why each `use "<name>"` the host was asked for found no usable package, so a finding can
+    /// say where it looked or what is wrong with the folder it found. Empty for a host with no packages.
+    fn package_reports(&self) -> Vec<PackageReport> {
+        Vec::new()
+    }
 }
 
 /// Runs `wb <args>`: the whole command line after the program name.
@@ -71,13 +80,14 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
         [] | ["help" | "--help" | "-h"] => Output::ok(help::PRIMER),
         ["bench"] | ["bench", "help" | "--help" | "-h"] => Output::ok(help::BENCH_PRIMER),
         ["bench", "check", rest @ ..] => bench::check_verb(rest, host),
+        ["bench", "build", rest @ ..] => bench_build::build_verb(rest, host),
         ["bench", "run", rest @ ..] => bench::run_verb(rest, host),
         ["bench", "format", rest @ ..] => bench_format::run(rest, host),
         ["bench", "fix", rest @ ..] => bench_fix::fix_verb(rest, host),
         ["bundle", rest @ ..] => bundle::run(rest, host),
         ["bench", other, ..] => Output::usage(format!(
             "`wb bench {other}` is not a verb.{} Run `wb bench` to list them.\n",
-            help::near(other, &["check", "run", "format", "fix"])
+            help::near(other, &["check", "build", "run", "format", "fix"])
                 .map_or(String::new(), |n| format!(" Did you mean `wb bench {n}`?"))
         )),
         [other, ..] => Output::usage(format!(

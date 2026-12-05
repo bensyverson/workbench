@@ -12,10 +12,12 @@ Start here
 ";
 
 pub(crate) const BENCH_PRIMER: &str = "\
-wb bench: check, run, format and fix Bench programs.
+wb bench: check, build, run, format and fix Bench programs.
 
 Read verbs
   wb bench check <file> [--json] [--deny-warnings]       the findings, or `ok`; exit 1 when there are findings
+  wb bench build <file> [--json]                         build time: run every top-level `let`, then each Program's `check`;
+                                                         its problems, or `built`; exit 1 on an error problem or a trap
   wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir]
                                                          call a function; the result is JSON on stdout
 
@@ -25,7 +27,7 @@ Write verbs
   wb bench fix <file> [--suggested] [--dry-run]          apply the checker's fixes to the file and the files it `use`s
 
 Exit codes: 0 ok, 1 the answer is no (findings, a failure, a trap), 2 usage, 3 a budget ran out, 4 file not found.
-Run `wb bench check --help`, `wb bench run --help`, `wb bench format --help` or `wb bench fix --help` for an example.
+Run `wb bench check --help`, `wb bench build --help`, `wb bench run --help`, `wb bench format --help` or `wb bench fix --help` for an example.
 ";
 
 pub(crate) const CHECK_HELP: &str = "\
@@ -43,6 +45,24 @@ is a likely intent to confirm. `wb bench fix` applies them.
 
 example
   wb bench check scripts/bench-lang-trial/legs/round7/optics-sonnet/optics.bench
+";
+
+pub(crate) const BUILD_HELP: &str = "\
+wb bench build <file> [--json]
+
+Builds a Bench file as the workbench page does at load: checks it, runs every top-level `let`
+once, then each Program's `check` and `describe`. Read verb: it changes nothing. A Program is a
+top-level `pub let` built by a `language`'s builder.
+Prints one row per problem (`file:line:col level code message`, then `  tip: ...`) and a count,
+or `built <file>: N Programs (names)`; warnings print before `built` and do not change the exit code.
+A file that does not check prints the rows `wb bench check` prints. Budgets are the defaults of `run`.
+Exit 0 when it builds, 1 when a problem is an error or a `let` traps (or a data file cannot be
+used), 2 usage, 3 a budget ran out, 4 file not found.
+--json prints {\"ok\": bool, \"programs\": [...], \"problems\": [{program, code, level, message,
+tip, file, line, column}]}, plus a `trap` or `error` object when the build stopped there.
+
+example
+  wb bench build patches.bench
 ";
 
 pub(crate) const RUN_HELP: &str = "\

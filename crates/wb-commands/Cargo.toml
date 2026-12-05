@@ -13,6 +13,7 @@ bench-rt = { path = "../bench-rt" }
 bench-syntax = { path = "../bench-syntax" }
 wb-base = { path = "../wb-base" }
 wb-bundle = { path = "../wb-bundle" }
+wb-package = { path = "../wb-package" }
 
 [lints]
 workspace = true

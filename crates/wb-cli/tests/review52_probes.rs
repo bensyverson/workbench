@@ -42,7 +42,6 @@ fn check(d: &std::path::Path, decl: &str) -> String {
 }
 
 #[test]
-#[ignore = "az2Vcf"]
 fn a_symlinked_data_file_pointing_outside_is_not_read() {
     let d = dir("link");
     std::os::unix::fs::symlink(d.join("outside.json"), d.join("pkg").join("link.json")).expect("symlink");
@@ -51,7 +50,6 @@ fn a_symlinked_data_file_pointing_outside_is_not_read() {
 }
 
 #[test]
-#[ignore = "az2Vcf"]
 fn a_symlinked_folder_pointing_outside_is_not_globbed() {
     let d = dir("linkdir");
     std::os::unix::fs::symlink(&d, d.join("pkg").join("up")).expect("symlink");

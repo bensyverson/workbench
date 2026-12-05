@@ -2,17 +2,17 @@
 
 use crate::help;
 use crate::{Exit, Host, Output};
-use bench_check::{Checked, FileId, check};
+use bench_check::{Checked, FileId};
 use bench_eval::json::{json_to_val, val_to_json};
 use bench_eval::{Budget, Outcome, Program, RunError, Trap, TrapKind};
 use wb_base::{OffsetMap, Span, Value, canonical, parse};
 
 /// The flags and positional words of one verb.
-struct Parsed<'a> {
-    words: Vec<&'a str>,
-    json: bool,
+pub(crate) struct Parsed<'a> {
+    pub(crate) words: Vec<&'a str>,
+    pub(crate) json: bool,
     deny_warnings: bool,
-    help: bool,
+    pub(crate) help: bool,
     steps: Option<u64>,
     depth: Option<u32>,
     cells: Option<u64>,
@@ -28,7 +28,7 @@ enum Engine {
     Ir,
 }
 
-fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>, Output> {
+pub(crate) fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>, Output> {
     let mut p = Parsed {
         words: Vec::new(),
         json: false,
@@ -53,7 +53,7 @@ fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>, Output> {
         };
         match a {
             "--help" | "-h" => p.help = true,
-            "--json" if verb == "check" => p.json = true,
+            "--json" if verb == "check" || verb == "build" => p.json = true,
             "--deny-warnings" if verb == "check" => p.deny_warnings = true,
             "--steps" if verb == "run" => p.steps = Some(number("--steps")?),
             "--depth" if verb == "run" => p.depth = Some(number("--depth")?.min(u32::MAX as u64) as u32),
@@ -89,7 +89,7 @@ pub(crate) fn unreadable(path: &str, why: &str, verb: &str) -> Output {
 }
 
 /// The source text of a file of the program, for line and column.
-fn text_of(c: &Checked, host: &dyn Host, entry: &str, file: FileId) -> Option<String> {
+pub(crate) fn text_of(c: &Checked, host: &dyn Host, entry: &str, file: FileId) -> Option<String> {
     if file.0 == 0 {
         return Some(entry.to_string());
     }
@@ -97,7 +97,7 @@ fn text_of(c: &Checked, host: &dyn Host, entry: &str, file: FileId) -> Option<St
     host.file(path).or_else(|| host.package(path))
 }
 
-fn place(c: &Checked, host: &dyn Host, entry: &str, file: FileId, span: Span) -> String {
+pub(crate) fn place(c: &Checked, host: &dyn Host, entry: &str, file: FileId, span: Span) -> String {
     let path = &c.file(file).path;
     let pos = text_of(c, host, entry, file).and_then(|t| OffsetMap::new(&t).position(span.start));
     match pos {
@@ -106,7 +106,7 @@ fn place(c: &Checked, host: &dyn Host, entry: &str, file: FileId, span: Span) ->
     }
 }
 
-fn plural(n: usize, word: &str) -> String {
+pub(crate) fn plural(n: usize, word: &str) -> String {
     format!("{n} {word}{}", if n == 1 { "" } else { "s" })
 }
 
@@ -137,7 +137,7 @@ pub(crate) fn findings_text(c: &Checked, host: &dyn Host, entry: &str, file: &st
     s
 }
 
-fn findings_json(c: &Checked, host: &dyn Host, entry: &str, ok: bool) -> String {
+pub(crate) fn findings_json(c: &Checked, host: &dyn Host, entry: &str, ok: bool) -> String {
     let rows: Vec<Value> = c
         .diagnostics
         .iter()
@@ -173,7 +173,7 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
         Ok(t) => t,
         Err(e) => return unreadable(file, &e, "check"),
     };
-    let c = check(file, &text, host);
+    let c = crate::packages::check_with_packages(file, &text, host);
     let warnings = c.warnings().count();
     // Warnings are findings only when asked (`--deny-warnings`); errors always are.
     let ok = c.ok() && !(p.deny_warnings && warnings > 0);
@@ -199,7 +199,7 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
     }
 }
 
-fn trap_output(c: &Checked, host: &dyn Host, entry: &str, t: &Trap) -> Output {
+pub(crate) fn trap_output(c: &Checked, host: &dyn Host, entry: &str, t: &Trap) -> Output {
     let at = place(c, host, entry, t.file, t.span);
     let exit = match t.kind {
         TrapKind::Steps | TrapKind::Depth | TrapKind::Cells => Exit::Conflict,
@@ -209,7 +209,7 @@ fn trap_output(c: &Checked, host: &dyn Host, entry: &str, t: &Trap) -> Output {
 }
 
 /// The interpreter met a tree shape it does not run: a kit bug, exit 5, never a Bench trap.
-fn internal_output(c: &Checked, host: &dyn Host, entry: &str, file: FileId, span: Span) -> Output {
+pub(crate) fn internal_output(c: &Checked, host: &dyn Host, entry: &str, file: FileId, span: Span) -> Output {
     let at = place(c, host, entry, file, span);
     Output::fail(
         Exit::Env,
@@ -273,7 +273,7 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
         Ok(t) => t,
         Err(e) => return unreadable(file, &e, "run"),
     };
-    let c = check(file, &text, host);
+    let c = crate::packages::check_with_packages(file, &text, host);
     if !c.ok() {
         return Output {
             stdout: findings_text(&c, host, &text, file),

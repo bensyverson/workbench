@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 bench-check = { path = "../bench-check" }
 wb-commands = { path = "../wb-commands" }
+wb-package = { path = "../wb-package" }
 
 [lints]
 workspace = true
