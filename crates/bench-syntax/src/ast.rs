@@ -1,4 +1,4 @@
-//! The syntax tree: typed nodes in an arena, mirroring `kit/bench/tree.d.ts`.
+//! The syntax tree: typed nodes in an arena. The retired JS parser's tree shape (`tree.d.ts`) was its model.
 //!
 //! A node refers to its children by id (`ExprId`, `TypeId`, ...); the [`Ast`] owns every node
 //! in a `Vec` per kind, and `ast[id]` reads one. Every node carries a [`Span`] of UTF-8 byte

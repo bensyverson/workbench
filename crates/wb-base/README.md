@@ -19,7 +19,7 @@ assert_eq!(map.range16(Span::new(3, 6)), Some([2, 5]));      // bytes in, UTF-16
 |---|---|
 | `Span { start, end }` | half-open range of UTF-8 byte offsets: `new`, `len`, `is_empty`, `contains`, `join` |
 | `OffsetMap::new(text)` | byte to UTF-16 map and line table, one entry per non-ASCII character and per line: `utf16(byte)`, `byte(utf16)`, `position(byte)` (line from 1, column in UTF-16 units from 0), `loc(span)`, `range16(span)`; each is `None` for an offset off a character boundary or past the end |
-| `Diagnostic { code, severity, message, tip, range, edits }` | one finding, the JS kit's shape (kit/parse `ast.d.ts`, kit/bench `tree.d.ts`) with the same field meanings; `range` is in bytes inside the core |
+| `Diagnostic { code, severity, message, tip, range, edits }` | one finding, the JS kit's shape (kit/parse `ast.d.ts`; the retired kit/bench `tree.d.ts` had the same) with the same field meanings; `range` is in bytes inside the core |
 | `Diagnostic::to_json(&OffsetMap)` | the JS shape as a `Value`: `code, severity, message, tip, loc, range` and `edits` when there are some, with UTF-16 `range`s and `loc` computed from the text; `None` if a range does not fit it |
 | `Edit { range, text }`, `Severity` | a machine-applicable replacement; `Error` or `Warning` (`"error"`, `"warning"`) |
 | `Code { code, severity, title }` | a crate declares its codes as a `const` slice |

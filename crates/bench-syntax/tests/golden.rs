@@ -1,7 +1,6 @@
-//! The Rust parser's dump against what kit/bench's `parseBench` gave, over the corpus, the strings
-//! kit/bench's tests parse and a seeded mutation fuzz. The goldens come from
-//! `node scripts/parity/parity.js bench-parse`; to read a JS dump next to a Rust one on a failure,
-//! `node scripts/parity/bench-parse.js dump corpus <path>` (or `string <n>`, `mutant <n>`).
+//! The Rust parser's dump against the frozen goldens the retired JS `parseBench` wrote (2026-12-04), over
+//! the corpus, the strings its tests parsed and a seeded mutation fuzz. The JS reference is gone and nothing
+//! regenerates the goldens: a change to the parser's output changes a golden by hand, with a written reason.
 
 mod common;
 

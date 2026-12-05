@@ -31,7 +31,7 @@ pub fn dump_hash(src: &str) -> String {
     sha256_sri(canonical_dump(src).as_bytes())
 }
 
-/// `canonical` text laid out one value per line: the same layout `scripts/parity/bench-parse.js dump` prints.
+/// `canonical` text laid out one value per line: the layout the retired JS `bench-parse.js dump` printed.
 pub fn pretty(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::new();
@@ -86,7 +86,7 @@ pub fn save_dump(name: &str, src: &str) -> String {
     let path = goldens::scratch(name);
     std::fs::write(&path, pretty(&canonical_dump(src))).expect("write the Rust dump");
     format!(
-        "the Rust dump is in {}; diff it with node scripts/parity/bench-parse.js dump ...",
+        "the Rust dump is in {}; diff it against the golden in tests/golden/",
         path.display()
     )
 }

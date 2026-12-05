@@ -1,33 +1,20 @@
 # kit/bench: the Bench language
 
-Bench is the kit's own small language for computation: values only, no references, failure as values, the same answer on every backend. This folder is stage 1 of [the native definitions design](../../project/2026-12-04-bench-native-definitions-design.md): a parser, checker and reference interpreter for the core language. The plan is [the stage 1 plan](../../project/2026-12-04-bench-stage1-plan.md).
+Bench is the kit's own small language for computation: values only, no references, failure as values, the same answer on every backend. This folder holds the language's spec. The implementation is Rust, in three crates ([the native definitions design](../../project/2026-12-04-bench-native-definitions-design.md), [the migration plan](../../project/2026-12-04-rust-core-migration-plan.md)); the JavaScript parser that used to live here was deleted 2026-12-04.
 
-[`LANGUAGE.md`](LANGUAGE.md) is the spec. Every rule has an id (`[num.literal-place]`), and tests and diagnostics cite it. A language change edits the spec and its tests together. The trial drafts it came from are in [`scripts/bench-lang-trial/drafts/`](../../scripts/bench-lang-trial/drafts/); modules (stage 2) are not in it.
+[`LANGUAGE.md`](LANGUAGE.md) is the spec. Every rule has an id (`[num.literal-place]`), and tests and diagnostics cite it; the crates `include_str!` it to check that each rule is covered. A language change edits the spec and its tests together. The trial drafts it came from are in [`scripts/bench-lang-trial/drafts/`](../../scripts/bench-lang-trial/drafts/); modules (stage 2) are not in it.
 
-The code in this folder must not import Node built-ins: it runs in the page too.
+| Crate | Does |
+|---|---|
+| [bench-syntax](../../crates/bench-syntax/README.md) | the lexer and parser: source to a typed syntax tree, with the `E` codes below |
+| [bench-check](../../crates/bench-check/README.md) | names, declarations, types, then flow (narrowing, definite assignment): a checked tree, with the `A` codes and others |
+| [bench-eval](../../crates/bench-eval/README.md) | the reference interpreter every later backend is compared with |
 
-## API
-
-### The parser (`parser.js`, `lexer.js`)
-
-```js
-import { parseBench } from "./kit/bench/parser.js";
-
-const r = parseBench(src);   // { ok, tree, diagnostics }: never throws on bad input
-```
-
-- **The tree** is typed in [`tree.d.ts`](tree.d.ts). Every node has `range` (offsets) and `loc` (line from 1, column from 0), as kit/parse's tree does. `tree` is present even when `ok` is false (best effort, after error recovery), so an editor can still use it.
-- **Parentheses stay in the tree** as `Paren` nodes, because `??` next to arithmetic and narrowing both need to see them.
-- **One `Match` node type per position:** a statement `match` is `Match` (arms may be blocks), an expression is `MatchExpr` (arms are expressions); likewise `If` and `IfExpr`.
-- **`Dot`, `Member`, `Call`, `Index`:** `.case(a: 1)` is `Dot`; `<a>.<f>(…)` is a `Call` of a `Member` (UFCS is the checker's business); `<m>[<k>, default: <v>]` is one `Index` with `default`.
-- **A leading `-` on a number folds into the literal** (`Int` with `raw: "-2147483648"`) unless a postfix or `**` follows.
-- **Module syntax is refused** (`E006`): `name`, `builder`, `language`, `file`, `...`, and `<type> in <a>...<b>` belong to stage 2.
-- **Layout is the parser's** ([settle.lex-brackets], [settle.lex-continuation], [settle.lex-arms]): the lexer only records, per token, whether a newline came before it; the parser tracks whether a newline ends a statement here (`sig`) and whether a line starting `.case =>` is a new match arm (`arm`).
-- Files: `lexer.js`; `parser-core.js` (state, recovery); `parser-types.js`; `parser-expr.js` (precedence by [decide.precedence]); `parser-stmt.js` (statements, match, patterns); `parser-decl.js` (file, `use`, declarations).
+`wb bench check <file>` and `wb bench run <file>` are the command-line face ([crates/wb-cli](../../crates/wb-cli/README.md)). There is no JavaScript API.
 
 ## Codes
 
-Syntax diagnostics use letter `E` (free set at the stage 1 plan: A, E, I, M, O, Q, X, Y, Z; J is reserved by `kit/define`). A diagnostic is kit/parse's shape: `{ code, severity, message, tip, loc, range, edits? }`.
+Syntax diagnostics (`bench-syntax`) use letter `E`. The codes and messages are in `crates/bench-syntax/src/codes.rs`; the other phases' are in their crates' READMEs.
 
 | Code | Meaning | Fixit |
 |---|---|---|

@@ -1,6 +1,6 @@
 # bench-syntax: Bench's lexer and parser
 
-UTF-8 source in; a typed syntax tree in an arena, and diagnostics, out. This is the Rust version of `kit/bench`'s `lexer.js` and `parser-*.js`, held to the JS parser by parity goldens ([scripts/parity](../../scripts/parity/README.md), job `bench-parse`) until the JS kit retires ([the migration plan](../../project/2026-12-04-rust-core-migration-plan.md)). The language is specified in [kit/bench/LANGUAGE.md](../../kit/bench/LANGUAGE.md). One dependency, `wb-base`; no I/O; builds for `wasm32-unknown-unknown`.
+UTF-8 source in; a typed syntax tree in an arena, and diagnostics, out. It replaced the JS parser that was in `kit/bench` (deleted 2026-12-04, [the ports findings](../../project/2026-12-04-bench-ports-findings.md)); that parser's answers are kept as frozen goldens (below) ([the migration plan](../../project/2026-12-04-rust-core-migration-plan.md)). The language is specified in [kit/bench/LANGUAGE.md](../../kit/bench/LANGUAGE.md). One dependency, `wb-base`; no I/O; builds for `wasm32-unknown-unknown`.
 
 ```rust
 use bench_syntax::{parse, ast::*};
@@ -23,7 +23,7 @@ assert_eq!(&src[f.head.span.start..f.head.span.end], "fn double(x: int) -> int {
 | `Parsed { ast, file, diagnostics }` | `file` is the root `File { span, edition, uses, decls }`; `diagnostics` are `wb_base::Diagnostic`, sorted by start byte (ties keep discovery order); `ok()` is "no diagnostics" |
 | `Ast` | the arena: one `Vec` per node kind (`types`, `exprs`, `patterns`, `stmts`, `blocks`), read with `ast[id]` |
 | `TypeId`, `ExprId`, `PatternId`, `StmtId`, `BlockId` | typed ids, `Copy`; `index()` gives the position |
-| `Expr { span, kind: ExprKind }`, `Type`, `Pattern`, `Stmt`, `Block` | nodes; the kinds mirror [tree.d.ts](../../kit/bench/tree.d.ts) one for one (`Int`, `Binary`, `Call`, `Lambda`, `MatchExpr`, `Range`, ...); leaf records nobody points at (`Arg`, `Param`, `Field`, `MatchArm`, `Binder`, `UseName`) live inline in their parent |
+| `Expr { span, kind: ExprKind }`, `Type`, `Pattern`, `Stmt`, `Block` | nodes; the kinds mirrored the retired JS parser's `tree.d.ts` one for one (`Int`, `Binary`, `Call`, `Lambda`, `MatchExpr`, `Range`, ...); leaf records nobody points at (`Arg`, `Param`, `Field`, `MatchArm`, `Binder`, `UseName`) live inline in their parent |
 | `Decl` (`Fn`, `Record`, `Enum`, `Union`, `Alias`, `Const`), `Head` | declarations; `Head` is the span, name, `pub` and `///` doc every one has |
 | `BinaryOp`, `UnaryOp`, `AssignOp` | `as_str()` gives the source spelling; `BinaryOp::from_text`, `is_arithmetic`, `is_comparison` |
 | `codes::CODES`, `codes::registry()`, `codes::UNEXPECTED` ... | the 21 codes as a `wb_base::Code` slice, a filled `Registry`, and a constant for each code |
@@ -31,19 +31,21 @@ assert_eq!(&src[f.head.span.start..f.head.span.end], "fn double(x: int) -> int {
 
 Spans are `wb_base::Span`, UTF-8 byte offsets. For UTF-16 offsets and `loc` (what the JS parser returns) build a `wb_base::OffsetMap` over the same source and map on the way out; the core never converts.
 
-## The test-only JSON dump
+## The frozen goldens and the test-only JSON dump
+
+The goldens under `tests/golden/` were written by the JS `parseBench` on 2026-12-04 and are **frozen**: the JS reference is gone and no script regenerates them (`scripts/parity` retired its `bench-parse` job). A change to the Rust parser's output now changes a golden on purpose, by hand, with a written reason in the commit; a golden test failing is a regression until shown otherwise.
 
 `tests/common/dump.rs` writes a `Parsed` as the JS parser's `ParseResult` (`{ ok, tree, diagnostics }`, `range` in UTF-16 units and `loc` on every node, `Diagnostic::to_json` for the findings). It is test code, not API: `wb_base::canonical` of it equals `canonical(parseBench(src))` for the cases below.
 
-| Test | Compares with kit/bench's `parseBench` | Result (2026-12-04) |
+| Test | Compares with the frozen JS `parseBench` goldens | Result (2026-12-04) |
 |---|---|---|
 | `tests/golden.rs` corpus | 61 `.bench` files under `scripts/bench-lang-trial/legs`, by sha256 of the canonical dump | 61/61 |
-| `tests/golden.rs` test strings | 361 strings kit/bench's tests parse, full canonical dump | 361/361 |
+| `tests/golden.rs` test strings | 361 strings the JS parser's tests parsed, full canonical dump | 361/361 |
 | `tests/golden.rs` mutants | 4,000 seeded mutants (seed 12345), by sha256; 127 left out (see Invariants) | 3,873/3,873 |
 | `tests/fuzz.rs` | the same 4,000 mutants, plus 1,500 token soups and 2,000 character and byte soups: no panic | pass, 0.1 s |
 | `tests/prerelease.rs` (`--ignored`) | 60,000 more mutants and 40 truncations of every pool source: no panic | pass, 1 s |
 
-On a mismatch the test writes the Rust dump, indented, under `target/bench-syntax-parity/` and names the JS command that prints the other side: `node scripts/parity/bench-parse.js dump corpus <path>` (or `string <n>`, `mutant <n>`); `diff` the two.
+On a mismatch the test writes the Rust dump, indented, under `target/bench-syntax-parity/`; the corpus golden holds only hashes, the test-strings golden holds the full dump text to diff against.
 
 ## Invariants
 
@@ -59,7 +61,7 @@ On a mismatch the test writes the Rust dump, indented, under `target/bench-synta
 
 ## Codes
 
-E001 to E021, the same codes and messages as `kit/bench/codes.js` (the meanings are in [kit/bench's README](../../kit/bench/README.md#codes)); `codes::CODES` holds one-line titles. All are errors. A test per code (`tests/ast.rs`, `each_code_is_reported_by_a_source_that_earns_it`) keeps each reachable.
+E001 to E021, the same codes and messages as the retired `kit/bench/codes.js` (the meanings are in [kit/bench's README](../../kit/bench/README.md#codes)); `codes::CODES` holds one-line titles. All are errors. A test per code (`tests/ast.rs`, `each_code_is_reported_by_a_source_that_earns_it`) keeps each reachable.
 
 ## Deviations from the JS parser
 
@@ -72,7 +74,7 @@ The goldens leave these out, and tests state the Rust behavior:
 
 ## Traps
 
-- **A parity mismatch on a mutant that holds an emoji** → read `jsQuirk` in `scripts/parity/bench-parse.js`; the JS side marks results with lone surrogates as `null` hashes. A new kind of JS-only output needs a new rule there, not a Rust change. (confirmed 2026-12-04)
+- **A mutant golden is `null`** → the JS reference marked a result with a lone surrogate or an astral-split range as `null` and the test skips it; the JS side is gone, so leave those entries alone. (confirmed 2026-12-04)
 - **`cargo test` takes 12 s instead of 1 s** → the parity tests need the crates optimized; the root `Cargo.toml` sets `opt-level = 3` for `bench-syntax` and `wb-base` under `[profile.dev.package]`. Keep it. (confirmed 2026-12-04)
 - **A golden test overflows its stack in a debug build** → dumping a 150-deep tree recurses deeper than a test thread's 2 MiB; wrap the test in `common::big_stack`. (confirmed 2026-12-04)
-- **`tests/golden.rs` says a corpus file changed since the golden was written** → someone edited a `.bench` file under `scripts/bench-lang-trial/legs`; run `node scripts/parity/parity.js bench-parse` and read the diff. (confirmed 2026-12-04)
+- **`tests/golden.rs` says a corpus file changed since the golden was written** → someone edited a `.bench` file under `scripts/bench-lang-trial/legs`; restore it from git. Nothing regenerates the golden. (confirmed 2026-12-04)

@@ -17,7 +17,7 @@
 | Leg | Result | Where |
 |---|---|---|
 | Artifact loads wasm (`OOTSjv`) | All three ways work, including `instantiateStreaming`, so the content type is right | [check page](https://claude.ai/artifact/18GhicK7nRG49qYvLMTnAz) |
-| Tracer in Rust (`XXm4ka`) | Bit-exact on 413,364 rays once `Math.hypot` is V8's algorithm (Rust's libm `hypot` differs in the last bits); wasm 1.4 to 1.9x faster than warm JS, part of it JS's per-ray allocation; native no faster than wasm; boundary a few ns a call; 14 KB gzipped; compiled first time | [spike/rust/optics](../spike/rust/optics/README.md) |
+| Tracer in Rust (`XXm4ka`) | Bit-exact on 413,364 rays once `Math.hypot` is V8's algorithm (Rust's libm `hypot` differs in the last bits); wasm 1.4 to 1.9x faster than warm JS, part of it JS's per-ray allocation; native no faster than wasm; boundary a few ns a call; 14 KB gzipped; compiled first time | `spike/rust/optics` (deleted 2026-12-04 when [the ports](2026-12-04-bench-ports-findings.md) ran the tracer in `bench-eval`; the link to its README is removed) |
 | Parser in Rust (`AOdEtb`) | 426/426 real inputs identical; parse alone 1.5x faster in wasm; whole path with JSON back to JS about 3x slower; 95 KB gzipped (71 KB at `opt-level=z`) against 16 KB of JS; untuned; no borrow-checker fights, the costs were tree design, the boundary and size | `spike/rust/bench-parse` (deleted 2026-12-04 when [crates/bench-syntax](../crates/bench-syntax/README.md) became the product; its README is in git history) |
 | Frame profile (`7soE7c`) | The core a port could take is 1 to 6% of a load; the waits are the render check's per-value rebuilds and kit/define's stack reading; `wb` is ~18x worse because it loads modules from `data:` URLs | [the profile](2026-12-04-frame-profile.md) |
 

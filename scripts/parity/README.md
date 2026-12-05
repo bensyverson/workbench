@@ -1,14 +1,13 @@
 # scripts/parity: JS references as goldens for the Rust crates
 
-While the JS kit and the Rust core both exist, a JS reference is the oracle: this script runs it over a small corpus and writes its answers as JSON under `crates/<crate>/tests/golden/`, and a Rust test reads them ([the plan](../../project/2026-12-04-rust-core-migration-plan.md), "Parity while both exist"). The goldens are committed. Regenerating one is a deliberate act with a diff to read; when the JS reference retires, its goldens stay as fixtures.
+While the JS kit and the Rust core both exist, a JS reference is the oracle: this script runs it over a small corpus and writes its answers as JSON under `crates/<crate>/tests/golden/`, and a Rust test reads them ([the plan](../../project/2026-12-04-rust-core-migration-plan.md), "Parity while both exist"). The goldens are committed. Regenerating one is a deliberate act with a diff to read; when a JS reference retires, its goldens stay as frozen fixtures (`bench-parse`'s did, 2026-12-04: its job is gone and the goldens are edited by hand or not at all).
 
 ```sh
 node scripts/parity/parity.js            # write every golden
 node scripts/parity/parity.js rng        # one job
 node scripts/parity/parity.js --check    # compare, write nothing, exit 1 if a golden is stale
 cargo test -p wb-base --test parity      # the Rust side
-node scripts/parity/bench-parse.js dump corpus <path>   # one JS parse of kit/bench, indented, to diff (also: string <n>, mutant <n>)
-cargo test -p bench-syntax --test golden               # the Rust side of bench-parse
+cargo test -p bench-syntax --test golden               # reads the frozen bench-parse goldens (below)
 ```
 
 ## Jobs
@@ -17,10 +16,10 @@ cargo test -p bench-syntax --test golden               # the Rust side of bench-
 |---|---|---|---|
 | `canonical` | `canonical` and `sha256` from [kit/build](../../kit/build/README.md), over 11 inputs (key sorting by UTF-16 unit, number layouts, escapes, non-finite numbers, nested values) | `crates/wb-base/tests/golden/canonical.json`: `[{ name, input, canonical, sha256 }]` | `crates/wb-base/tests/parity.rs` |
 | `rng` | `random` (mulberry32) from `scripts/bench-port/checker/random.js`, 16 draws for each of 5 seeds | `crates/wb-base/tests/golden/rng.json`: `[{ seed, next: [u32 ...] }]` | `crates/wb-base/tests/parity.rs` |
-| `bench-parse` | `parseBench` from [kit/bench](../../kit/bench/README.md) over (1) every `.bench` file under `scripts/bench-lang-trial/legs`, (2) the source strings kit/bench's own tests give `parseBench` or `lex` (found by running those tests in a child process, `bench-capture.mjs`, under a module hook that wraps both functions in memory), (3) 4,000 mutants of those sources (seed 12345, mulberry32, operations on code points) | `crates/bench-syntax/tests/golden/`: `corpus.json` `[{ path, source: sha256 of the file, dump: sha256 of the canonical dump }]`; `test-strings.json` `[{ source, dump: canonical text }]`; `mutants.json` `{ seed, count, hashes: [sha256 or null] }` | `crates/bench-syntax/tests/golden.rs` |
+| `bench-parse` (**retired 2026-12-04, goldens frozen**) | `parseBench` from the JS parser that was in `kit/bench`, over (1) every `.bench` file under `scripts/bench-lang-trial/legs`, (2) the source strings that parser's own tests gave it or `lex`, (3) 4,000 mutants of those sources (seed 12345, mulberry32). The JS parser, its tests and the job's script are deleted; no command regenerates the goldens | `crates/bench-syntax/tests/golden/`: `corpus.json` `[{ path, source: sha256 of the file, dump: sha256 of the canonical dump }]`; `test-strings.json` `[{ source, dump: canonical text }]`; `mutants.json` `{ seed, count, hashes: [sha256 or null] }`. **Frozen fixtures**: a change to the Rust parser's output changes a golden by hand, with a written reason | `crates/bench-syntax/tests/golden.rs` |
 | `bench-ports` | the three trial tasks' JS originals: Lens Bench's `optics/` (geometry, paraxial, trace, setup) over the six example lenses and three edge prescriptions, 1,360 raw and 1,824 aimed rays; the playground's `runParse` and `lineCol` over every sample grammar and sample (cut, and under a tiny budget); `evaluateCalc` over its samples, one program per message and hand-built trees | `crates/bench-eval/tests/golden/ports-{optics,peg,calc,peg-big}.json`: numbers as text (`nan`, `inf`, `-0` survive), results flattened to number lists | `crates/bench-eval/tests/ports.rs` |
 
-A *dump* is `canonical(parseBench(src))`: `{ ok, tree, diagnostics }` with every node's `range` and `loc`. The corpus holds only hashes because its full dumps are about 6 MB. A `null` mutant hash, and a test string left out, mean the JS result holds something a Rust string cannot say: a lone surrogate, a range past the end of the source, or an astral character reported as two lone halves (`jsQuirk` in `bench-parse.js`). The job prints how many it left out.
+A *dump* (in the frozen `bench-parse` goldens) is `canonical(parseBench(src))`: `{ ok, tree, diagnostics }` with every node's `range` and `loc`. The corpus holds only hashes because its full dumps are about 6 MB. A `null` mutant hash, and a test string left out, mean the JS result holds something a Rust string cannot say: a lone surrogate, a range past the end of the source, or an astral character reported as two lone halves (`jsQuirk` in the deleted `bench-parse.js`). The job prints how many it left out.
 
 ## Adding a job
 
@@ -46,8 +45,6 @@ node scripts/parity/math-goldens.mjs --v8-check                            # not
 
 ## Traps
 
-- **`bench-parse` writes a different golden after a kit/bench test edit** → the test strings come from running kit/bench's tests, so adding a test that parses a new string adds it to `test-strings.json` and changes every mutant that draws from the pool. Expected; read the diff. (confirmed 2026-12-04)
-- **The `bench-parse` job fails with `kit/bench's tests exited <n> under the capture hook`** → a kit/bench test is failing; run `node --test kit/bench/test/` and fix that first. (confirmed 2026-12-04)
 - **A golden changes in a diff you did not expect** → the JS reference changed, or the corpus did. Read the diff before committing; the Rust test failing afterward is the signal, not the fix. (confirmed 2026-12-04)
 - **`input` fields are JavaScript literals evaluated with `new Function`** → keep them to JSON plus `NaN`, `Infinity` and `-Infinity`, which both readers accept; the script is trusted input, never point it at outside text. (confirmed 2026-12-04)
 - **`math-goldens.mjs --v8-check` shows 99.x% exact, not 100** → expected: V8 on arm64 fuses multiply-adds, the goldens do not; only a result more than 1 ulp away is a failure. (confirmed 2026-12-04)

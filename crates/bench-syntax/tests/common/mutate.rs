@@ -1,4 +1,4 @@
-//! The seeded mutation generator, the same one `scripts/parity/bench-parse.js` runs: operations
+//! The seeded mutation generator, the same one the retired `bench-parse.js` ran to write the goldens: operations
 //! on code points, drawing from mulberry32, so both languages make the same mutants.
 
 use wb_base::Rng;

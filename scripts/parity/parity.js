@@ -7,7 +7,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { canonical, sha256 } from "../../kit/build/index.js";
 import { random } from "../bench-port/checker/random.js";
-import { benchParseGoldens } from "./bench-parse.js";
 import { benchPortsGoldens } from "./bench-ports.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -52,7 +51,6 @@ function rngGolden() {
 const JOBS = {
   canonical: { golden: "crates/wb-base/tests/golden/canonical.json", make: canonicalGolden },
   rng: { golden: "crates/wb-base/tests/golden/rng.json", make: rngGolden },
-  "bench-parse": { files: benchParseGoldens },
   "bench-ports": { files: benchPortsGoldens },
 };
 

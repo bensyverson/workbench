@@ -1,6 +1,6 @@
-//! Test-only: the tree as JSON in exactly the shape kit/bench's `parseBench` returns
+//! Test-only: the tree as JSON in exactly the shape the retired JS `parseBench` returned
 //! (`{ ok, tree, diagnostics }`, with `range` in UTF-16 units and `loc` on every node), so a
-//! canonical dump of it can be compared with the JS parser's.
+//! canonical dump of it can be compared with the frozen goldens.
 
 use bench_syntax::ast::*;
 use bench_syntax::{Ast, Parsed};

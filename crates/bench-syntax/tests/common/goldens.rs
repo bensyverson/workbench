@@ -1,4 +1,4 @@
-//! Reads the goldens `node scripts/parity/parity.js bench-parse` writes from kit/bench's parser.
+//! Reads the frozen goldens the retired JS parser wrote (2026-12-04); see the README.
 
 use std::path::{Path, PathBuf};
 use wb_base::{Value, parse, sha256_sri};
@@ -13,8 +13,12 @@ pub fn repo_root() -> PathBuf {
 
 fn read(name: &str) -> Value {
     let path = crate_dir().join("tests/golden").join(name);
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{}: {e}; run node scripts/parity/parity.js bench-parse", path.display()));
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        panic!(
+            "{}: {e}; the goldens are frozen files, restore them from git",
+            path.display()
+        )
+    });
     parse(&text).unwrap_or_else(|e| panic!("{name}: {e:?}"))
 }
 
@@ -47,7 +51,7 @@ pub fn corpus() -> Vec<CorpusFile> {
             assert_eq!(
                 sha256_sri(source.as_bytes()),
                 text(e, "source"),
-                "{path} changed since the golden was written; run node scripts/parity/parity.js bench-parse"
+                "{path} changed since the frozen golden was written; restore the file, or update the golden by hand with a written reason"
             );
             CorpusFile {
                 path: path.to_string(),
@@ -58,7 +62,7 @@ pub fn corpus() -> Vec<CorpusFile> {
         .collect()
 }
 
-/// `(source, canonical JS dump)` for each string kit/bench's tests parse.
+/// `(source, canonical JS dump)` for each string the retired JS parser's tests parsed.
 pub fn test_strings() -> Vec<(String, String)> {
     entries(&read("test-strings.json"))
         .iter()
