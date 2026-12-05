@@ -176,7 +176,8 @@ export function createEditor(host, hooks) {
   });
 
   ta.addEventListener("input", (e) => {
-    const t0 = e.timeStamp > 0 && performance.now() - e.timeStamp < 2000 ? e.timeStamp : performance.now();
+    // Absolute milliseconds, as the host's trace clock (timeOrigin + now) counts them.
+    const t0 = performance.timeOrigin + (e.timeStamp > 0 && performance.now() - e.timeStamp < 2000 ? e.timeStamp : performance.now());
     const { start, end, type, data } = state.pre;
     const ev = /** @type {InputEvent} */ (e);
     const caret = ta.selectionStart;
