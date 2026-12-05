@@ -68,9 +68,10 @@ impl<'a> Machine<'a> {
             ExprKind::Index { object, index, default } => {
                 let mut p = self.resolve_place(fr, *object)?;
                 let k = self.eval(fr, *index)?;
+                // `[decide.map-default-lazy]`: the default runs only when the key is missing.
                 let d = match default {
-                    Some(d) => Some(self.eval(fr, *d)?),
-                    None => None,
+                    Some(d) if !self.key_present(fr, &p, &k) => Some(self.eval(fr, *d)?),
+                    _ => None,
                 };
                 match fr.info(id).map(|i| &i.res) {
                     Some(Res::Index(IndexKind::Map)) => p.path.push(Proj::Key(k, d)),
@@ -82,6 +83,29 @@ impl<'a> Machine<'a> {
             }
             _ => unsupported(self),
         }
+    }
+
+    /// Whether `key` is in the map the path `p` names, as it stands now. A parent key that is
+    /// missing yields its own (already evaluated) default, which `nav` would insert; a parent
+    /// that is not there at all counts as missing.
+    fn key_present(&self, fr: &Frame<'a>, p: &Place, key: &Val) -> bool {
+        let Some(mut cur) = fr.locals.get(p.root.0 as usize) else {
+            return false;
+        };
+        for step in &p.path {
+            let next = match (step, cur) {
+                (Proj::Field(i), Val::Record(r)) => r.fields.get(*i),
+                (Proj::Tuple(i), Val::Tuple(t)) => t.get(*i),
+                (Proj::Index(i), Val::List(xs)) => usize::try_from(*i).ok().and_then(|k| xs.get(k)),
+                (Proj::Key(k, d), Val::Map(m)) => m.get(&Key(k.clone())).or(d.as_ref()),
+                _ => None,
+            };
+            match next {
+                Some(n) => cur = n,
+                None => return false,
+            }
+        }
+        matches!(cur, Val::Map(m) if m.contains_key(&Key(key.clone())))
     }
 
     /// Reads, stores or takes the value at `place`.

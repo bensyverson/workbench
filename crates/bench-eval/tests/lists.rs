@@ -135,6 +135,61 @@ rt!(
     "record R { n: int }\nfn main() -> (int, int, int) { var m: [String: int] = []\nm[\"a\", default: 0] += 1\nm[\"a\", default: 0] += 1\nvar r: [String: R] = []\nr[\"x\", default: R(n: 0)].n += 5\nlet plain = m[\"zz\", default: 7]\nreturn (m[\"a\", default: 0], r[\"x\", default: R(n: 0)].n, plain) }",
     "(2, 5, 7)"
 );
+// `[decide.map-default-lazy]`: a trapping default does not trap when the key exists, and traps
+// when it is missing; in a read, a place and a compound assignment.
+rt!(
+    map_default_read_lazy_present,
+    "decide.map-default-lazy",
+    "fn main() -> int { var m: [String: int] = [\"a\": 4]\nlet xs: [int] = []\nlet i: int = 3\nreturn m[\"a\", default: xs[i]] }",
+    "4"
+);
+rt!(
+    map_default_read_lazy_missing,
+    "decide.map-default-lazy",
+    "fn main() -> int { var m: [String: int] = [\"a\": 4]\nlet xs: [int] = []\nlet i: int = 3\nreturn m[\"b\", default: xs[i]] }",
+    "trap:index"
+);
+rt!(
+    map_default_place_lazy_present,
+    "decide.map-default-lazy",
+    "fn main() -> int { var m: [String: int] = [\"a\": 4]\nlet xs: [int] = []\nlet i: int = 3\nm[\"a\", default: xs[i]] += 1\nreturn m[\"a\", default: 0] }",
+    "5"
+);
+rt!(
+    map_default_place_lazy_missing,
+    "decide.map-default-lazy",
+    "fn main() -> int { var m: [String: int] = [\"a\": 4]\nlet xs: [int] = []\nlet i: int = 3\nm[\"b\", default: xs[i]] += 1\nreturn 0 }",
+    "trap:index"
+);
+rt!(
+    map_default_nested_place_lazy,
+    "decide.map-default-lazy",
+    "fn main() -> int { var m: [String: [String: int]] = [\"a\": [\"x\": 1]]\nlet xs: [int] = []\nlet i: int = 3\nm[\"a\", default: []][\"x\", default: xs[i]] += 1\nreturn m[\"a\", default: []][\"x\", default: 0] }",
+    "2"
+);
+rt!(
+    map_default_nested_missing_parent_runs_inner_default,
+    "decide.map-default-lazy",
+    "fn main() -> int { var m: [String: [String: int]] = []\nm[\"a\", default: []][\"x\", default: 5] += 1\nreturn m[\"a\", default: []][\"x\", default: 0] }",
+    "6"
+);
+
+/// A default that costs steps is not counted when the key exists.
+#[test]
+fn a_map_default_is_not_counted_when_the_key_exists() {
+    let _rule: &str = "decide.map-default-lazy";
+    let src = |key: &str| {
+        format!(
+            "fn burn() -> int {{ var t = 0\nfor i in 0 ..< 500 {{ t += 1 }}\nreturn t }}\nfn main() -> int {{ var m: [String: int] = [\"a\": 1]\nm[\"{key}\", default: burn()] += 1\nreturn m[\"a\", default: burn()] }}"
+        )
+    };
+    let b = bench_eval::Budget {
+        steps: 300,
+        ..bench_eval::Budget::default()
+    };
+    assert_eq!(common::show_with(&src("a"), b), "2");
+    assert_eq!(common::show_with(&src("b"), b), "trap:steps");
+}
 rt!(
     map_default_push,
     "list.change",

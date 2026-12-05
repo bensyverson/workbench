@@ -134,6 +134,33 @@ fn v104_unit_only_as_a_result() {
     }
 }
 
+// ---- V105 duplicate-name ----
+
+#[test]
+fn v105_two_nominal_types_never_share_a_name() {
+    // Passing: two records, two names (Box<i32> and Box<string> as lowering names them).
+    let mut c = Ctx::new();
+    let a = c.p.types.declare_record(decl(0), "Box<i32>");
+    let b = c.p.types.declare_record(decl(1), "Box<string>");
+    c.p.types.define_record(a, vec![Field::new("v", c.i32)]);
+    c.p.types.define_record(b, vec![Field::new("v", c.str_)]);
+    assert_passes(&c.p);
+    // Breaking: the same two under one name.
+    let mut c = Ctx::new();
+    let a = c.p.types.declare_record(decl(0), "Box");
+    let b = c.p.types.declare_record(decl(1), "Box");
+    c.p.types.define_record(a, vec![Field::new("v", c.i32)]);
+    c.p.types.define_record(b, vec![Field::new("v", c.str_)]);
+    let found = assert_finds(&c.p, Rule::DuplicateName);
+    assert!(found.iter().any(|f| f.node == Node::Type(b)), "{found:?}");
+    // A record and an enum collide too: the name is one namespace.
+    let mut c = Ctx::new();
+    let a = c.p.types.declare_record(decl(0), "Box");
+    c.p.types.define_record(a, vec![Field::new("v", c.i32)]);
+    c.p.types.enum_(decl(1), "Box", &["x"]);
+    assert_finds(&c.p, Rule::DuplicateName);
+}
+
 // ---- V201 unknown-local, V202 out-of-scope, V203 rebound ----
 
 fn unknown_local(broken: bool) -> Program {

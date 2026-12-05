@@ -52,8 +52,7 @@ fn a_two_entry_structural_cycle_is_a_finding_and_prints() {
 
 /// Two programs that differ only in a literal's integer width print differently.
 #[test]
-#[ignore = "red probe for the printer losing a literal's type (to be filed)"]
-fn red_probe_a_literal_prints_its_type() {
+fn a_literal_prints_its_type() {
     fn program(u: IntTy) -> Program {
         let mut c = Ctx::new();
         let t = c.p.types.int(u);
@@ -95,10 +94,10 @@ fn a_push_of_two_items_verifies() {
     assert_passes(&c.p);
 }
 
-/// A `Bytes` takes the list operations (`[decide.bytes-lists]`), so `push` on one verifies.
+/// bench-check refuses `push(&<bytes>, …)` (`inout` wants an exact `[u8]`), so the IR refuses a
+/// `Change` on `Bytes` too, and still reads and indexes one.
 #[test]
-#[ignore = "red probe for Change on Bytes (to be filed)"]
-fn red_probe_push_onto_bytes() {
+fn a_change_on_bytes_is_refused() {
     let mut c = Ctx::new();
     let bytes = c.p.types.bytes();
     c.unit_fn(|b, c| {
@@ -113,6 +112,35 @@ fn red_probe_push_onto_bytes() {
             dst: None,
         });
         vec![init, push, ret_unit(b)]
+    });
+    assert_finds(&c.p, Rule::BadOperand);
+}
+
+/// What bench-check allows on `Bytes` still verifies: an element read and a `for` over it.
+#[test]
+fn bytes_are_read_and_looped_over() {
+    let mut c = Ctx::new();
+    let bytes = c.p.types.bytes();
+    c.unit_fn(|b, c| {
+        let bs = b.local("bs", bytes);
+        let empty = b.expr(bytes, ExprKind::Lit(Value::Bytes(vec![])));
+        let init = let_(b, bs, empty);
+        let i = b.local("i", c.i32);
+        let zero = lit_i32(b, c.i32, 0);
+        let set_i = let_(b, i, zero);
+        let x = b.local("x", c.u8);
+        let rd = b.expr(c.u8, ExprKind::Read(Place::local(bs).with(Step::Index(i))));
+        let get = let_(b, x, rd);
+        let src = read(b, bytes, bs);
+        let body = b.block(vec![]);
+        let y = b.local("y", c.u8);
+        let each = b.stmt(StmtKind::ForEach {
+            label: Label(0),
+            binding: y,
+            source: src,
+            body,
+        });
+        vec![init, set_i, get, each, ret_unit(b)]
     });
     assert_passes(&c.p);
 }
@@ -176,14 +204,13 @@ fn an_f32_vector_literal_holds_rounded_components() {
 
 /// Two nominal entries with one name print the same in a signature.
 #[test]
-#[ignore = "red probe for nominal names that are not unique (to be filed)"]
-fn red_probe_two_records_named_alike() {
+fn two_records_named_alike_are_refused() {
     let mut c = Ctx::new();
     let a = c.p.types.declare_record(decl(0), "Box");
     let b2 = c.p.types.declare_record(decl(1), "Box");
     c.p.types.define_record(a, vec![Field::new("v", c.i32)]);
     c.p.types.define_record(b2, vec![Field::new("v", c.str_)]);
-    assert!(!verify(&c.p).is_empty() || c.p.types.show(a) != c.p.types.show(b2));
+    assert_finds(&c.p, Rule::DuplicateName);
 }
 
 /// The printer never panics or overflows, whatever the table holds.
@@ -197,8 +224,7 @@ fn printing_a_self_containing_type_ends() {
 /// A constant nested 100,000 deep (a long recursive-union value that bench-eval built at build
 /// time) verifies, prints and drops without overflowing the stack.
 #[test]
-#[ignore = "red probe for host recursion on a deep constant Value (to be filed)"]
-fn red_probe_deeply_nested_constant() {
+fn a_deeply_nested_constant_verifies_prints_and_drops() {
     let mut c = Ctx::new();
     let u = c.p.types.declare_union(decl(0), "Chain");
     c.p.types.define_cases(
@@ -227,4 +253,33 @@ fn a_deeply_nested_type_shows() {
         ty = t.list(ty, None);
     }
     assert!(t.show(ty).len() > 100_000);
+}
+
+/// The iterative value printer keeps the recursive one's text for every nesting form.
+#[test]
+fn constant_values_print_in_every_nesting_form() {
+    let mut c = Ctx::new();
+    let ty = c.p.types.list(c.i32, None);
+    let one = || Value::Int(1);
+    let v = Value::List(vec![
+        Value::Tuple(vec![
+            one(),
+            Value::Some(Box::new(Value::Case(2, vec![one(), Value::None]))),
+        ]),
+        Value::Map(vec![
+            (one(), Value::Set(vec![one(), one()])),
+            (one(), Value::Record(vec![])),
+        ]),
+        Value::List(vec![]),
+    ]);
+    c.p.consts.push(Constant {
+        name: "k".into(),
+        ty,
+        value: v,
+    });
+    let text = print_program(&c.p);
+    assert!(
+        text.contains("= [(1, some(case 2(1, none))), {1: set[1, 1], 1: record()}, []]"),
+        "{text}"
+    );
 }

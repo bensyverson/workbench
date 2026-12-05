@@ -77,6 +77,32 @@ pub enum Value {
     Case(u32, Vec<Value>),
 }
 
+/// Unnests with an explicit stack, so a value nested 100,000 deep drops without host recursion.
+impl Drop for Value {
+    fn drop(&mut self) {
+        fn take(v: &mut Value, stack: &mut Vec<Value>) {
+            match v {
+                Value::List(xs) | Value::Tuple(xs) | Value::Set(xs) | Value::Record(xs) | Value::Case(_, xs) => {
+                    stack.append(xs)
+                }
+                Value::Map(es) => {
+                    for (k, x) in es.drain(..) {
+                        stack.push(k);
+                        stack.push(x);
+                    }
+                }
+                Value::Some(x) => stack.push(std::mem::replace(&mut **x, Value::None)),
+                _ => {}
+            }
+        }
+        let mut stack = Vec::new();
+        take(self, &mut stack);
+        while let Some(mut v) = stack.pop() {
+            take(&mut v, &mut stack);
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Constant {
     pub name: String,

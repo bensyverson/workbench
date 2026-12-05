@@ -77,6 +77,7 @@ const EXEMPT: &[(&str, &str)] = &[
     ("decide.string-edges", "bench-eval"),
     ("decide.whitespace", "bench-eval"),
     ("decide.assign-order", "bench-eval"),
+    ("decide.map-default-lazy", "bench-eval"),
     ("decide.entry-points", "the interpreter's API, not the language's"),
     ("decide.int-pow", "bench-eval"),
     ("decide.trap-names", "bench-eval"),

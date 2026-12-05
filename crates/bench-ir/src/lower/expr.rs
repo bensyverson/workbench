@@ -1,0 +1,858 @@
+//! Expressions. Lowering reads each node's type and resolution from the checker's tables; an
+//! implicit `T` to `T?` or list-max widening becomes an explicit `Wrap` or `Retype`; a use the
+//! flow pass proved present becomes `Unwrap`; whatever cannot stand inside an expression (a
+//! failing call, an `if` with statements in an arm) is hoisted ahead of it, earlier operands
+//! spilled so the evaluation order the source wrote still holds.
+
+use super::R;
+use super::fx::Fx;
+use crate::ir::*;
+use crate::types::{FloatTy, Ty, TypeId};
+use bench_check::{ExprInfo, Make, MakeKind, Prop, Res};
+use bench_syntax::ast::{BinaryOp, ExprId as AExpr, ExprKind as K, StringPart, UnaryOp};
+use wb_base::Span;
+
+impl Fx<'_, '_> {
+    /// An expression, opened (`Unwrap`) where flow proved an optional present.
+    pub fn expr(&mut self, id: AExpr) -> R<ExprId> {
+        let sp = self.espan(id);
+        self.at(sp);
+        let e = self.expr_inner(id)?;
+        if self.lw.narrow[self.file.0 as usize].contains(&id)
+            && let Ty::Opt(inner) = self.kind(self.ety(e))
+        {
+            self.at(sp);
+            return Ok(self.e(inner, ExprKind::Unwrap(e)));
+        }
+        Ok(e)
+    }
+
+    /// An expression where a `to` is wanted.
+    pub fn expr_as(&mut self, id: AExpr, to: TypeId) -> R<ExprId> {
+        let e = self.expr(id)?;
+        let sp = self.espan(id);
+        self.at(sp);
+        Ok(self.coerce(e, to))
+    }
+
+    /// Like [`Fx::expr_as`], but `None` when the expression ends the function (`fail(...)`),
+    /// after emitting that failure.
+    pub fn arm_value(&mut self, id: AExpr, to: TypeId) -> R<Option<ExprId>> {
+        let mut x = id;
+        while let K::Paren(i) = &self.cfile().parsed.ast[x].kind {
+            x = *i;
+        }
+        if let K::Fail(inner) = &self.cfile().parsed.ast[x].kind {
+            self.fail_stmt(x, *inner)?;
+            return Ok(None);
+        }
+        Ok(Some(self.expr_as(id, to)?))
+    }
+
+    pub fn fail_stmt(&mut self, at: AExpr, arg: AExpr) -> R<()> {
+        let Some(ft) = self.fails else {
+            return Err(self.internal(self.espan(at), "fail in a function that cannot fail"));
+        };
+        let v = self.expr_as(arg, ft)?;
+        let sp = self.espan(at);
+        self.at(sp);
+        self.emit(StmtKind::Fail(v));
+        Ok(())
+    }
+
+    fn expr_inner(&mut self, id: AExpr) -> R<ExprId> {
+        let c = self.cfile();
+        let info = self.info(id)?;
+        let sp = self.espan(id);
+        let ty = self.ty(info.ty, sp).ok();
+        let node = &c.parsed.ast[id].kind;
+        // The checker's resolutions that stand for a whole expression.
+        match &info.res {
+            Res::EnumMember { index, .. } => {
+                let t = self.need(ty, sp)?;
+                return Ok(self.e(t, ExprKind::Member(*index)));
+            }
+            Res::Make(m) => {
+                let m = m.clone();
+                return self.make(id, &m);
+            }
+            Res::Const(d) if d.file == self.lw.c.core_file => {
+                let t = self.need(ty, sp)?;
+                let name = self.lw.decl_name(*d);
+                let v = match name {
+                    "pi" => bench_math::PI,
+                    "inf" => f64::INFINITY,
+                    _ => f64::NAN,
+                };
+                return Ok(self.e(t, ExprKind::Lit(Value::F64(v))));
+            }
+            Res::Const(d) => return self.constant(*d, sp),
+            Res::Lambda(_) => return Err(self.unsupported(sp, "a lambda (leaf Z2u2WW)")),
+            Res::Func(_) | Res::CoreFn(_) => {
+                return Err(self.unsupported(sp, "a function used as a value (leaf Z2u2WW)"));
+            }
+            _ => {}
+        }
+        match node {
+            K::Bounds { .. } => Err(self.unsupported(sp, "`in:` bounds (Bench stage 2)")),
+            K::Int { value, .. } => self.number(*value, self.need(ty, sp)?),
+            K::Float { value, .. } => self.number(*value, self.need(ty, sp)?),
+            K::Bool(b) => {
+                let t = self.need(ty, sp)?;
+                Ok(self.e(t, ExprKind::Lit(Value::Bool(*b))))
+            }
+            K::Char(Some(ch)) => {
+                let t = self.need(ty, sp)?;
+                Ok(self.e(t, ExprKind::Lit(Value::Char(*ch))))
+            }
+            K::Char(None) => Err(self.internal(sp, "a malformed character literal")),
+            K::None => {
+                let t = self.need(ty, sp)?;
+                Ok(self.e(t, ExprKind::None))
+            }
+            K::String(parts) => self.string(parts, sp),
+            K::Ident(_) => match &info.res {
+                Res::Local(l) => {
+                    let l = self.local_ref(*l, sp)?;
+                    let t = self.need(ty, sp)?;
+                    Ok(self.e(t, ExprKind::Local(l)))
+                }
+                _ => Err(self.unsupported(sp, "a name that is not a local or constant")),
+            },
+            K::Paren(i) => self.expr(*i),
+            K::List(xs) => self.list(id, xs, ty, sp),
+            K::Map(entries) => self.map_lit(entries, ty, sp),
+            K::Collection(_) => {
+                let t = self.need(ty, sp)?;
+                let v = match self.kind(t) {
+                    Ty::List { .. } => Value::List(Vec::new()),
+                    Ty::Map { .. } => Value::Map(Vec::new()),
+                    Ty::Set { .. } => Value::Set(Vec::new()),
+                    _ => return Err(self.internal(sp, "an empty collection of another type")),
+                };
+                Ok(self.e(t, ExprKind::Lit(v)))
+            }
+            K::Tuple(xs) => {
+                let t = self.need(ty, sp)?;
+                let Ty::Tuple(items) = self.kind(t) else {
+                    return Err(self.internal(sp, "a tuple expression of another type"));
+                };
+                let xs: Vec<(AExpr, TypeId)> = xs.iter().copied().zip(items).collect();
+                let es = self.in_order(&xs, |fx, (x, it)| fx.expr_as(x, it))?;
+                self.at(sp);
+                Ok(self.e(t, ExprKind::MakeTuple(es)))
+            }
+            K::Unary { op, operand } => self.unary(*op, *operand, self.need(ty, sp)?, sp),
+            K::Try(inner) => self.try_expr(*inner, sp),
+            K::Binary { op, left, right } => self.binary(*op, *left, *right, self.need(ty, sp)?, sp),
+            K::Is { operand, pattern } => self.is_expr(*operand, *pattern, sp),
+            K::Member { object, name, optional } => self.member(id, *object, name, *optional, info, sp),
+            K::Call { .. } => self.call(id, info, sp),
+            K::Index { object, index, default } => self.index(id, *object, *index, *default, info, sp),
+            K::Fail(_) => Err(self.unsupported(sp, "`fail(...)` inside a larger expression")),
+            K::IfExpr { cond, then, otherwise } => {
+                let t = self.need(ty, sp)?;
+                let cond = self.expr(*cond)?;
+                let (then, otherwise) = (*then, *otherwise);
+                self.cond_value(cond, t, sp, |fx| fx.arm_value(then, t), |fx| fx.arm_value(otherwise, t))
+            }
+            K::MatchExpr { subject, arms } => {
+                let t = self.need(ty, sp)?;
+                self.match_expr(*subject, arms, id, t, sp)
+            }
+            K::Dot { .. } | K::AnonRecord(_) => Err(self.internal(sp, "a constructor with no resolution")),
+            K::Lambda { .. } => Err(self.unsupported(sp, "a lambda (leaf Z2u2WW)")),
+            K::Range { .. } => Err(self.internal(sp, "a range outside a `for`")),
+        }
+    }
+
+    fn need(&self, ty: Option<TypeId>, sp: Span) -> R<TypeId> {
+        ty.ok_or_else(|| self.internal(sp, "an expression with no lowerable type"))
+    }
+
+    /// A number literal, typed by where it stands.
+    fn number(&mut self, v: f64, t: TypeId) -> R<ExprId> {
+        let (inner, wrap) = match self.kind(t) {
+            Ty::Opt(i) => (i, true),
+            _ => (t, false),
+        };
+        let val = match self.kind(inner) {
+            Ty::Int(_) => Value::Int(v as i64),
+            Ty::Float(FloatTy::F64) => Value::F64(v),
+            Ty::Float(FloatTy::F32) => Value::F32(v as f32),
+            _ => return Err(self.internal(Span::new(0, 0), "a number literal of a non-number type")),
+        };
+        let e = self.e(inner, ExprKind::Lit(val));
+        Ok(if wrap { self.e(t, ExprKind::Wrap(e)) } else { e })
+    }
+
+    fn string(&mut self, parts: &[StringPart], sp: Span) -> R<ExprId> {
+        let str_ = self.tys().str_();
+        if parts.iter().all(|p| matches!(p, StringPart::Text { .. })) {
+            let text: String = parts
+                .iter()
+                .map(|p| match p {
+                    StringPart::Text { value, .. } => value.as_str(),
+                    StringPart::Interp { .. } => "",
+                })
+                .collect();
+            return Ok(self.e(str_, ExprKind::Lit(Value::Str(text))));
+        }
+        let items: Vec<&StringPart> = parts.iter().collect();
+        let es = self.in_order(&items, |fx, p| match p {
+            StringPart::Text { value, span } => {
+                fx.at(*span);
+                Ok(fx.e(str_, ExprKind::Lit(Value::Str(value.clone()))))
+            }
+            StringPart::Interp { expr, format, span } => {
+                let v = fx.expr(*expr)?;
+                fx.at(*span);
+                Ok(match format {
+                    None => fx.e(
+                        str_,
+                        ExprKind::Prim {
+                            op: PrimOp::new("show"),
+                            args: vec![v],
+                        },
+                    ),
+                    Some(spec) => {
+                        let s = fx.e(str_, ExprKind::Lit(Value::Str(spec.clone())));
+                        fx.e(
+                            str_,
+                            ExprKind::Prim {
+                                op: PrimOp::new("format"),
+                                args: vec![v, s],
+                            },
+                        )
+                    }
+                })
+            }
+        })?;
+        self.at(sp);
+        Ok(self.e(
+            str_,
+            ExprKind::Prim {
+                op: PrimOp::new("concat"),
+                args: es,
+            },
+        ))
+    }
+
+    fn list(&mut self, _id: AExpr, xs: &[AExpr], ty: Option<TypeId>, sp: Span) -> R<ExprId> {
+        let t = self.need(ty, sp)?;
+        // A list literal is whatever collection its place wants: a list, `Bytes`, or (empty) a
+        // map or set.
+        let elem = match self.kind(t) {
+            Ty::List { elem, .. } => elem,
+            Ty::Bytes => self.tys().int(crate::types::IntTy::U8),
+            Ty::Map { .. } | Ty::Set { .. } if xs.is_empty() => {
+                let v = if matches!(self.kind(t), Ty::Map { .. }) {
+                    Value::Map(Vec::new())
+                } else {
+                    Value::Set(Vec::new())
+                };
+                return Ok(self.e(t, ExprKind::Lit(v)));
+            }
+            _ => return Err(self.internal(sp, "a list expression of another type")),
+        };
+        let es = self.in_order(xs, |fx, x| fx.expr_as(x, elem))?;
+        self.at(sp);
+        if self.kind(t) == Ty::Bytes {
+            let l = self.tys().list(elem, None);
+            let list = self.e(l, ExprKind::MakeList(es));
+            return Ok(self.e(
+                t,
+                ExprKind::Prim {
+                    op: PrimOp::new("Bytes"),
+                    args: vec![list],
+                },
+            ));
+        }
+        Ok(self.e(t, ExprKind::MakeList(es)))
+    }
+
+    fn map_lit(&mut self, entries: &[(AExpr, AExpr)], ty: Option<TypeId>, sp: Span) -> R<ExprId> {
+        let t = self.need(ty, sp)?;
+        let Ty::Map { key, val } = self.kind(t) else {
+            return Err(self.internal(sp, "a map expression of another type"));
+        };
+        let flat: Vec<(AExpr, TypeId)> = entries.iter().flat_map(|(k, v)| [(*k, key), (*v, val)]).collect();
+        let es = self.in_order(&flat, |fx, (x, ty)| fx.expr_as(x, ty))?;
+        let pairs = es.chunks(2).map(|c| (c[0], c[1])).collect();
+        self.at(sp);
+        Ok(self.e(t, ExprKind::MakeMap(pairs)))
+    }
+
+    /// A record or union case made with labels: arguments are evaluated in the order written,
+    /// then placed in declaration order; a field left out takes its default, or `none`.
+    fn make(&mut self, id: AExpr, m: &Make) -> R<ExprId> {
+        let sp = self.espan(id);
+        let t = self.ty_of(id)?;
+        let field_tys: Vec<TypeId> = match (self.kind(t), m.kind) {
+            (Ty::Record { fields, .. }, MakeKind::Record(_)) => fields.iter().map(|f| f.ty).collect(),
+            (Ty::Union { cases, .. }, MakeKind::Case(_, i)) => match cases.get(i as usize) {
+                Some(c) => c.fields.iter().map(|f| f.ty).collect(),
+                None => return Err(self.internal(sp, "a case index past the union")),
+            },
+            _ => return Err(self.internal(sp, "a constructor of the wrong type")),
+        };
+        let given: Vec<(u32, AExpr)> = m.fields.clone();
+        let es = self.in_order(&given, |fx, (i, x)| {
+            let want = field_tys.get(i as usize).copied();
+            match want {
+                Some(w) => fx.expr_as(x, w),
+                None => Err(fx.internal(fx.espan(x), "a field index past the declaration")),
+            }
+        })?;
+        let mut slots: Vec<Option<ExprId>> = vec![None; field_tys.len()];
+        for ((i, _), e) in given.iter().zip(es) {
+            slots[*i as usize] = Some(e);
+        }
+        let defaults = self.field_defaults(m, sp)?;
+        let mut fields = Vec::new();
+        for (i, slot) in slots.into_iter().enumerate() {
+            match slot {
+                Some(e) => fields.push(e),
+                None => fields.push(self.default_field(defaults.get(i).copied().flatten(), field_tys[i], sp)?),
+            }
+        }
+        self.at(sp);
+        Ok(match m.kind {
+            MakeKind::Record(_) => self.e(t, ExprKind::Make { fields }),
+            MakeKind::Case(_, i) => self.e(t, ExprKind::MakeCase { case: i, fields }),
+        })
+    }
+
+    fn field_defaults(&self, m: &Make, sp: Span) -> R<Vec<Option<(bench_check::FileId, AExpr)>>> {
+        let c: &bench_check::Checked = self.lw.c;
+        let (decl, case) = match m.kind {
+            MakeKind::Record(d) => (d, None),
+            MakeKind::Case(d, i) => (d, Some(i)),
+        };
+        let fields = match (c.decl(decl), case) {
+            (Some(bench_check::DeclInfo::Record { fields }), None) => fields,
+            (Some(bench_check::DeclInfo::Union { cases }), Some(i)) => match cases.get(i as usize) {
+                Some(cs) => &cs.fields,
+                None => return Err(self.internal(sp, "a case index past the union")),
+            },
+            _ => return Err(self.internal(sp, "a constructor of a non-record")),
+        };
+        Ok(fields.iter().map(|f| f.default.map(|e| (decl.file, e))).collect())
+    }
+
+    /// A field's default (evaluated at each construction, in its declaring file) or `none`.
+    fn default_field(&mut self, d: Option<(bench_check::FileId, AExpr)>, ty: TypeId, sp: Span) -> R<ExprId> {
+        match d {
+            Some((file, e)) => self.in_file(file, |fx| fx.expr_as(e, ty)),
+            None => {
+                self.at(sp);
+                Ok(self.e(ty, ExprKind::None))
+            }
+        }
+    }
+
+    /// Runs `f` reading syntax ids of `file` (a default, a constant), then restores the file.
+    pub fn in_file<T>(&mut self, file: bench_check::FileId, f: impl FnOnce(&mut Self) -> R<T>) -> R<T> {
+        let saved = self.file;
+        self.file = file;
+        let r = f(self);
+        self.file = saved;
+        r
+    }
+
+    /// A constant's value, lowered where it is used: a constant is pure (`[lines.constants]`),
+    /// so the copy computes what the one build-time value would be. The IR holds constants as
+    /// values bench-eval computes once; that waits on a way to ask it (README, Not yet).
+    fn constant(&mut self, d: bench_check::DeclRef, sp: Span) -> R<ExprId> {
+        let c: &bench_check::Checked = self.lw.c;
+        let file = c.file(d.file);
+        let bench_syntax::ast::Decl::Const { value, .. } = &file.parsed.file.decls[d.index as usize] else {
+            return Err(self.internal(sp, "a constant that is not a constant"));
+        };
+        let Some(bench_check::DeclInfo::Const { ty }) = c.decl(d) else {
+            return Err(self.internal(sp, "a constant with no type"));
+        };
+        let want = self.ty(*ty, sp)?;
+        let value = *value;
+        let e = self.in_file(d.file, |fx| fx.expr_as(value, want))?;
+        self.at(sp);
+        Ok(e)
+    }
+
+    fn unary(&mut self, op: UnaryOp, operand: AExpr, t: TypeId, sp: Span) -> R<ExprId> {
+        let a = self.expr(operand)?;
+        self.at(sp);
+        match (op, self.kind(t)) {
+            (UnaryOp::Not, _) => Ok(self.e(t, ExprKind::Not(a))),
+            (UnaryOp::Neg, Ty::Int(ity)) => Ok(self.e(
+                t,
+                ExprKind::Int {
+                    op: IntOp::Neg,
+                    ity,
+                    a,
+                    b: None,
+                },
+            )),
+            (UnaryOp::BitNot, Ty::Int(ity)) => Ok(self.e(
+                t,
+                ExprKind::Int {
+                    op: IntOp::Not,
+                    ity,
+                    a,
+                    b: None,
+                },
+            )),
+            (UnaryOp::Neg, Ty::Float(fty)) => Ok(self.e(
+                t,
+                ExprKind::Float {
+                    op: FloatOp::Neg,
+                    fty,
+                    a,
+                    b: None,
+                },
+            )),
+            (UnaryOp::Neg, Ty::Vec(vty)) => Ok(self.e(
+                t,
+                ExprKind::Vector {
+                    op: VecOp::Neg,
+                    vty,
+                    args: vec![a],
+                },
+            )),
+            _ => Err(self.internal(sp, "a unary operator on a type it does not take")),
+        }
+    }
+
+    fn is_expr(&mut self, operand: AExpr, pattern: bench_syntax::ast::PatternId, sp: Span) -> R<ExprId> {
+        let a = self.expr(operand)?;
+        let bool_ = self.tys().bool_();
+        self.at(sp);
+        match self.cfile().pattern(pattern) {
+            Some(bench_check::PatInfo::Case { index, binders, .. }) if binders.is_empty() => {
+                Ok(self.e(bool_, ExprKind::IsCase(a, *index)))
+            }
+            Some(bench_check::PatInfo::EnumMember { index, .. }) => {
+                let t = self.ety(a);
+                let m = self.e(t, ExprKind::Member(*index));
+                Ok(self.e(bool_, ExprKind::Eq(a, m)))
+            }
+            _ => Err(self.unsupported(sp, "`is` with binders")),
+        }
+    }
+
+    /// `a ?? b`, `&&`, `||` and `if` expressions are lazy: when the lazy side needs statements
+    /// the whole thing becomes an `If` that sets a result local; otherwise a `Select`.
+    pub fn cond_value(
+        &mut self,
+        cond: ExprId,
+        ty: TypeId,
+        sp: Span,
+        then: impl FnOnce(&mut Self) -> R<Option<ExprId>>,
+        otherwise: impl FnOnce(&mut Self) -> R<Option<ExprId>>,
+    ) -> R<ExprId> {
+        let (a, sa) = self.capture(then)?;
+        let (b, sb) = self.capture(otherwise)?;
+        self.at(sp);
+        if let (Some(a), Some(b)) = (a, b)
+            && sa.is_empty()
+            && sb.is_empty()
+        {
+            return Ok(self.e(ty, ExprKind::Select { cond, a, b }));
+        }
+        let init = self.placeholder(ty, sp)?;
+        let res = self.local("r", ty);
+        self.emit(StmtKind::Let(res, init));
+        let arm = |fx: &mut Self, mut stmts: Vec<StmtId>, v: Option<ExprId>| {
+            fx.at(sp);
+            if let Some(v) = v {
+                stmts.push(fx.fb.stmt(StmtKind::Set(Place::local(res), v)));
+            }
+            fx.fb.block(stmts)
+        };
+        let then = arm(self, sa, a);
+        let els = arm(self, sb, b);
+        self.at(sp);
+        self.emit(StmtKind::If { cond, then, els });
+        Ok(self.e(ty, ExprKind::Local(res)))
+    }
+
+    fn binary(&mut self, op: BinaryOp, l: AExpr, r: AExpr, t: TypeId, sp: Span) -> R<ExprId> {
+        use BinaryOp as B;
+        match op {
+            B::And | B::Or => {
+                let a = self.expr(l)?;
+                self.at(sp);
+                let bool_ = self.ety(a);
+                // a && b is `if a { b } else { false }`; a || b is `if a { true } else { b }`.
+                let lit = |fx: &mut Self, v: bool| Ok(Some(fx.e(bool_, ExprKind::Lit(Value::Bool(v)))));
+                let a = self.spill_if_needed(a);
+                if op == B::And {
+                    self.cond_value(a, t, sp, |fx| Ok(Some(fx.expr(r)?)), |fx| lit(fx, false))
+                } else {
+                    self.cond_value(a, t, sp, |fx| lit(fx, true), |fx| Ok(Some(fx.expr(r)?)))
+                }
+            }
+            B::Coalesce => {
+                let a = self.expr(l)?;
+                let at = self.ety(a);
+                let Ty::Opt(inner) = self.kind(at) else {
+                    return Err(self.internal(sp, "`??` on a value that is not optional"));
+                };
+                let t_local = self.spill_local("t", a);
+                self.at(sp);
+                let read = self.e(at, ExprKind::Local(t_local));
+                let none = self.is_none(read);
+                let (r_is_opt, want) = (self.kind(t) == Ty::Opt(inner), t);
+                self.cond_value(
+                    none,
+                    t,
+                    sp,
+                    |fx| fx.arm_value(r, want),
+                    |fx| {
+                        let l = fx.e(at, ExprKind::Local(t_local));
+                        Ok(Some(if r_is_opt { l } else { fx.e(inner, ExprKind::Unwrap(l)) }))
+                    },
+                )
+            }
+            B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge => {
+                let es = self.in_order(&[l, r], |fx, x| fx.expr(x))?;
+                self.at(sp);
+                self.compare(op, es[0], es[1], t)
+            }
+            _ => {
+                let es = self.in_order(&[l, r], |fx, x| fx.expr(x))?;
+                self.at(sp);
+                self.arith(op, es[0], es[1], t, sp)
+            }
+        }
+    }
+
+    fn spill_if_needed(&mut self, e: ExprId) -> ExprId {
+        if matches!(self.fb.get_expr(e).kind, ExprKind::Local(_) | ExprKind::Lit(_)) {
+            e
+        } else {
+            self.spill("c", e)
+        }
+    }
+
+    fn compare(&mut self, op: BinaryOp, a: ExprId, b: ExprId, t: TypeId) -> R<ExprId> {
+        use BinaryOp as B;
+        let (ta, tb) = (self.ety(a), self.ety(b));
+        let none_of = |fx: &Self, x: ExprId| matches!(fx.fb.get_expr(x).kind, ExprKind::None);
+        if matches!(op, B::Eq | B::Ne) && (none_of(self, a) || none_of(self, b)) {
+            let other = if none_of(self, b) { a } else { b };
+            let is = self.e(t, ExprKind::IsNone(other));
+            return Ok(if op == B::Eq { is } else { self.e(t, ExprKind::Not(is)) });
+        }
+        // A `T` against a `T?` compares as an optional.
+        let (a, b) = match (self.kind(ta), self.kind(tb)) {
+            (Ty::Opt(i), _) if i == tb => (a, self.coerce(b, ta)),
+            (_, Ty::Opt(i)) if i == ta => (self.coerce(a, tb), b),
+            _ => (a, b),
+        };
+        let (ta, tb) = (self.ety(a), self.ety(b));
+        let numeric = |fx: &Self, x: TypeId| matches!(fx.kind(x), Ty::Int(_) | Ty::Float(_));
+        let cmp = match op {
+            B::Eq => CmpOp::Eq,
+            B::Ne => CmpOp::Ne,
+            B::Lt => CmpOp::Lt,
+            B::Le => CmpOp::Le,
+            B::Gt => CmpOp::Gt,
+            _ => CmpOp::Ge,
+        };
+        if ta != tb && numeric(self, ta) && numeric(self, tb) {
+            return Ok(self.e(t, ExprKind::CmpNum { op: cmp, a, b }));
+        }
+        Ok(match op {
+            B::Eq => self.e(t, ExprKind::Eq(a, b)),
+            B::Ne => self.e(t, ExprKind::Ne(a, b)),
+            _ => self.e(t, ExprKind::Cmp { op: cmp, a, b }),
+        })
+    }
+
+    pub(crate) fn arith(&mut self, op: BinaryOp, a: ExprId, b: ExprId, t: TypeId, sp: Span) -> R<ExprId> {
+        use BinaryOp as B;
+        let (ta, tb) = (self.ety(a), self.ety(b));
+        match self.kind(t) {
+            Ty::Int(ity) => {
+                let iop = match op {
+                    B::Add => IntOp::Add,
+                    B::Sub => IntOp::Sub,
+                    B::Mul => IntOp::Mul,
+                    B::Div => IntOp::Div,
+                    B::Rem => IntOp::Rem,
+                    B::Pow => IntOp::Pow,
+                    B::AddWrap => IntOp::AddW,
+                    B::SubWrap => IntOp::SubW,
+                    B::MulWrap => IntOp::MulW,
+                    B::AddSat => IntOp::AddS,
+                    B::SubSat => IntOp::SubS,
+                    B::BitAnd => IntOp::And,
+                    B::BitOr => IntOp::Or,
+                    B::BitXor => IntOp::Xor,
+                    B::Shl => IntOp::Shl,
+                    B::Shr => IntOp::Shr,
+                    _ => return Err(self.internal(sp, "an operator an integer does not take")),
+                };
+                Ok(self.e(
+                    t,
+                    ExprKind::Int {
+                        op: iop,
+                        ity,
+                        a,
+                        b: Some(b),
+                    },
+                ))
+            }
+            Ty::Float(fty) => {
+                let fop = match op {
+                    B::Add => FloatOp::Add,
+                    B::Sub => FloatOp::Sub,
+                    B::Mul => FloatOp::Mul,
+                    B::Div => FloatOp::Div,
+                    B::Rem => FloatOp::Rem,
+                    _ => return Err(self.unsupported(sp, "this operator on floats")),
+                };
+                Ok(self.e(
+                    t,
+                    ExprKind::Float {
+                        op: fop,
+                        fty,
+                        a,
+                        b: Some(b),
+                    },
+                ))
+            }
+            Ty::Vec(vty) => {
+                let (vop, args) = match (op, self.kind(ta), self.kind(tb)) {
+                    (B::Add, _, _) => (VecOp::Add, vec![a, b]),
+                    (B::Sub, _, _) => (VecOp::Sub, vec![a, b]),
+                    (B::Mul, Ty::Vec(_), Ty::Vec(_)) => (VecOp::Mul, vec![a, b]),
+                    (B::Div, Ty::Vec(_), Ty::Vec(_)) => (VecOp::Div, vec![a, b]),
+                    (B::Mul, Ty::Vec(_), _) => (VecOp::ScaleMul, vec![a, b]),
+                    (B::Div, Ty::Vec(_), _) => (VecOp::ScaleDiv, vec![a, b]),
+                    // Multiplication of floats is commutative to the bit; both are evaluated.
+                    (B::Mul, _, Ty::Vec(_)) => (VecOp::ScaleMul, vec![b, a]),
+                    _ => return Err(self.internal(sp, "a vector operator on types it does not take")),
+                };
+                Ok(self.e(t, ExprKind::Vector { op: vop, vty, args }))
+            }
+            Ty::Str | Ty::List { .. } | Ty::Bytes if op == B::Add => Ok(self.e(
+                t,
+                ExprKind::Prim {
+                    op: PrimOp::new("add"),
+                    args: vec![a, b],
+                },
+            )),
+            _ => Err(self.unsupported(sp, "this operator on this type")),
+        }
+    }
+
+    /// `try <call>`: the call's value, or the function fails with the call's failure.
+    pub fn try_expr(&mut self, inner: AExpr, sp: Span) -> R<ExprId> {
+        let call = self.expr(inner)?;
+        let ty = self.ety(call);
+        let Some(ft) = self.fails else {
+            return Err(self.internal(sp, "`try` in a function that cannot fail"));
+        };
+        self.at(sp);
+        let err = self.local("err", ft);
+        let unit = matches!(self.kind(ty), Ty::Unit);
+        let ok = if unit { None } else { Some(self.local("ok", ty)) };
+        let on_ok = self.fb.block(vec![]);
+        let fail = {
+            let ev = self.e(ft, ExprKind::Local(err));
+            self.fb.stmt(StmtKind::Fail(ev))
+        };
+        let on_fail = self.fb.block(vec![fail]);
+        self.emit(StmtKind::TryCall {
+            call,
+            ok,
+            on_ok,
+            err,
+            on_fail,
+        });
+        match ok {
+            Some(o) => Ok(self.e(ty, ExprKind::Local(o))),
+            None => Ok(call),
+        }
+    }
+
+    /// `o.name`, `o?.name`: a field, tuple item, component or property of the object.
+    fn member(
+        &mut self,
+        id: AExpr,
+        object: AExpr,
+        _name: &str,
+        optional: bool,
+        info: &ExprInfo,
+        sp: Span,
+    ) -> R<ExprId> {
+        let t = self.ty(info.ty, sp)?;
+        let obj = self.expr(object)?;
+        self.at(sp);
+        let short = optional || info.short;
+        let _ = id;
+        self.short_link(obj, short, t, sp, |fx, o| fx.member_of(o, info, t, short, sp))
+    }
+
+    fn member_of(&mut self, o: ExprId, info: &ExprInfo, t: TypeId, short: bool, sp: Span) -> R<ExprId> {
+        self.at(sp);
+        // On an opened object of a `?.` chain the part has its own type, not the chain's optional.
+        let ot = self.kind(self.ety(o));
+        let t = match (&info.res, ot) {
+            (Res::Field(i), Ty::Record { fields, .. }) => fields.get(*i as usize).map_or(t, |f| f.ty),
+            (Res::TupleItem(i), Ty::Tuple(items)) => items.get(*i as usize).copied().unwrap_or(t),
+            (Res::VecComponent(_), Ty::Vec(v)) => self.tys().float(v.of),
+            // A property that is not itself optional: the chain's optional is the link's wrap.
+            (Res::Property(p), _) if short && !matches!(p, Prop::First | Prop::Last) => match self.kind(t) {
+                Ty::Opt(inner) => inner,
+                _ => t,
+            },
+            _ => t,
+        };
+        Ok(match &info.res {
+            Res::Field(i) => self.e(t, ExprKind::Field(o, *i)),
+            Res::TupleItem(i) => self.e(t, ExprKind::Item(o, *i)),
+            Res::VecComponent(i) => self.e(t, ExprKind::Comp(o, *i as u32)),
+            Res::Property(p) => self.e(
+                t,
+                ExprKind::Prim {
+                    op: PrimOp::new(prop_name(*p)),
+                    args: vec![o],
+                },
+            ),
+            _ => return Err(self.internal(sp, "a member the checker did not resolve")),
+        })
+    }
+
+    /// A link of a `?.` chain: `none` when the object is, else `f` of the opened object. The
+    /// result is optional (`t`); a link whose own result is already optional is not wrapped twice.
+    pub fn short_link(
+        &mut self,
+        obj: ExprId,
+        short: bool,
+        t: TypeId,
+        sp: Span,
+        f: impl FnOnce(&mut Self, ExprId) -> R<ExprId>,
+    ) -> R<ExprId> {
+        if !short {
+            return f(self, obj);
+        }
+        let ot = self.ety(obj);
+        let Ty::Opt(inner) = self.kind(ot) else {
+            return Err(self.internal(sp, "`?.` on a value that is not optional"));
+        };
+        let l = self.spill_local("o", obj);
+        self.at(sp);
+        let read = self.e(ot, ExprKind::Local(l));
+        let is_none = self.is_none(read);
+        self.cond_value(
+            is_none,
+            t,
+            sp,
+            |fx| Ok(Some(fx.e(t, ExprKind::None))),
+            |fx| {
+                let o = fx.e(ot, ExprKind::Local(l));
+                let opened = fx.e(inner, ExprKind::Unwrap(o));
+                let r = f(fx, opened)?;
+                let rt = fx.ety(r);
+                Ok(Some(if rt == t { r } else { fx.coerce(r, t) }))
+            },
+        )
+    }
+
+    fn index(
+        &mut self,
+        id: AExpr,
+        object: AExpr,
+        index: AExpr,
+        default: Option<AExpr>,
+        info: &ExprInfo,
+        sp: Span,
+    ) -> R<ExprId> {
+        let t = self.ty(info.ty, sp)?;
+        let Res::Index(kind) = info.res else {
+            return Err(self.internal(sp, "an index the checker did not resolve"));
+        };
+        let _ = id;
+        let obj = self.expr(object)?;
+        let short = info.short;
+        self.short_link(obj, short, t, sp, |fx, o| {
+            let idx = fx.expr(index)?;
+            fx.at(sp);
+            // On an opened object of a `?.` chain the element has its own type.
+            let ot = fx.kind(fx.ety(o));
+            let rt = match (kind, &ot) {
+                (bench_check::IndexKind::List, Ty::List { elem, .. }) => *elem,
+                (bench_check::IndexKind::Bytes, _) => fx.tys().int(crate::types::IntTy::U8),
+                (bench_check::IndexKind::Vec, Ty::Vec(v)) => fx.tys().float(v.of),
+                (bench_check::IndexKind::Map, Ty::Map { val, .. }) => {
+                    if default.is_some() {
+                        *val
+                    } else {
+                        fx.tys().opt(*val)
+                    }
+                }
+                _ => t,
+            };
+            match kind {
+                bench_check::IndexKind::Map => fx.map_read(o, idx, default, rt, sp),
+                _ => Ok(fx.e(rt, ExprKind::Index(o, idx))),
+            }
+        })
+    }
+
+    /// `m[k]` gives `V?`; `m[k, default: d]` gives `V` and evaluates `d` only when the key is
+    /// missing (`[decide.map-default-lazy]`).
+    fn map_read(&mut self, m: ExprId, k: ExprId, default: Option<AExpr>, t: TypeId, sp: Span) -> R<ExprId> {
+        let mt = self.ety(m);
+        let Ty::Map { val, .. } = self.kind(mt) else {
+            return Err(self.internal(sp, "a map read of a non-map"));
+        };
+        let opt_val = self.tys().opt(val);
+        let got = self.e(
+            opt_val,
+            ExprKind::Prim {
+                op: PrimOp::new("get"),
+                args: vec![m, k],
+            },
+        );
+        let Some(d) = default else {
+            return Ok(got);
+        };
+        let gl = self.spill_local("g", got);
+        self.at(sp);
+        let read = self.e(opt_val, ExprKind::Local(gl));
+        let none = self.is_none(read);
+        self.cond_value(
+            none,
+            t,
+            sp,
+            |fx| fx.arm_value(d, val),
+            |fx| {
+                let opened = fx.e(opt_val, ExprKind::Local(gl));
+                Ok(Some(fx.e(val, ExprKind::Unwrap(opened))))
+            },
+        )
+    }
+}
+
+pub(crate) fn prop_name(p: Prop) -> &'static str {
+    match p {
+        Prop::Count => "count",
+        Prop::First => "first",
+        Prop::Last => "last",
+        Prop::Keys => "keys",
+        Prop::Values => "values",
+        Prop::Items => "items",
+        Prop::Chars => "chars",
+        Prop::Units => "units",
+        Prop::Utf8 => "utf8",
+        Prop::Code => "code",
+        Prop::IsSpace => "isSpace",
+        Prop::IsDigit => "isDigit",
+        Prop::IsNan => "isNan",
+        Prop::IsFinite => "isFinite",
+    }
+}

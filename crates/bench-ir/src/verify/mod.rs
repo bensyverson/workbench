@@ -23,6 +23,8 @@ pub enum Rule {
     BadVector,
     /// `Unit` anywhere but a function's result.
     UnitMisused,
+    /// Two nominal types with one name.
+    DuplicateName,
     /// A local id outside the function.
     UnknownLocal,
     /// A local used where it is not in scope.
@@ -68,11 +70,12 @@ pub enum Rule {
 }
 
 impl Rule {
-    pub const ALL: [Rule; 25] = [
+    pub const ALL: [Rule; 26] = [
         Rule::NestedOptional,
         Rule::BadTypeId,
         Rule::BadVector,
         Rule::UnitMisused,
+        Rule::DuplicateName,
         Rule::UnknownLocal,
         Rule::OutOfScope,
         Rule::Rebound,
@@ -102,6 +105,7 @@ impl Rule {
             Rule::BadTypeId => "V102",
             Rule::BadVector => "V103",
             Rule::UnitMisused => "V104",
+            Rule::DuplicateName => "V105",
             Rule::UnknownLocal => "V201",
             Rule::OutOfScope => "V202",
             Rule::Rebound => "V203",
@@ -132,6 +136,7 @@ impl Rule {
             Rule::BadTypeId => "bad-type-id",
             Rule::BadVector => "bad-vector",
             Rule::UnitMisused => "unit-misused",
+            Rule::DuplicateName => "duplicate-name",
             Rule::UnknownLocal => "unknown-local",
             Rule::OutOfScope => "out-of-scope",
             Rule::Rebound => "rebound",

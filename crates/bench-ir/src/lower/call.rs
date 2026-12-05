@@ -1,0 +1,324 @@
+//! Calls: your functions (one copy per type arguments), the core's (a `Prim`, or a `Change` for
+//! the ones that change a place), constructors and conversions. A call on a function value and
+//! the core's higher-order functions are leaf Z2u2WW's, and are reported, not lowered.
+
+use super::R;
+use super::fx::Fx;
+use crate::ir::*;
+use crate::types::{FloatTy, Ty, TypeId};
+use bench_check::{CallInfo, CallTarget, DeclInfo, DeclRef, ExprInfo, Res, StringFrom};
+use bench_syntax::ast::{ExprId as AExpr, ExprKind as K};
+use wb_base::Span;
+
+const HIGHER_ORDER: [&str; 9] = [
+    "map",
+    "filter",
+    "flatMap",
+    "reduce",
+    "any",
+    "all",
+    "find",
+    "findIndex",
+    "sorted",
+];
+
+impl Fx<'_, '_> {
+    pub fn call(&mut self, id: AExpr, info: &ExprInfo, sp: Span) -> R<ExprId> {
+        let Res::Call(ci) = &info.res else {
+            return Err(self.internal(sp, "a call the checker did not resolve"));
+        };
+        if info.short {
+            return Err(self.unsupported(sp, "a call inside a `?.` chain"));
+        }
+        let t = self.ty(info.ty, sp)?;
+        match &ci.target {
+            CallTarget::Fn(d) => self.user_call(ci, *d, t, sp),
+            CallTarget::Core(d) => self.core_call(ci, *d, t, sp),
+            CallTarget::Value | CallTarget::ListOf | CallTarget::Unwrap => {
+                Err(self.unsupported(sp, "a call on a function value, `List(n, f)` or `unwrap` (leaf Z2u2WW)"))
+            }
+            CallTarget::With(fields) => self.with(ci, fields, t, sp),
+            CallTarget::Clamp { .. } | CallTarget::RangeConvert { .. } => {
+                Err(self.unsupported(sp, "a number range's `.clamped()` or conversion (Bench stage 2)"))
+            }
+            CallTarget::Convert(to) => {
+                let to = self.ty(*to, sp)?;
+                self.convert(ci, to, sp)
+            }
+            CallTarget::CharOf => self.prim_call("Char", ci, t, sp),
+            CallTarget::StringFrom(k) => {
+                let name = match k {
+                    StringFrom::Chars => "String.chars",
+                    StringFrom::Utf8 => "String.utf8",
+                    StringFrom::Units => "String.units",
+                };
+                self.prim_call(name, ci, t, sp)
+            }
+            CallTarget::BytesOf => self.prim_call("Bytes", ci, t, sp),
+            CallTarget::SetOf => self.prim_call("Set", ci, t, sp),
+            CallTarget::Vector(_) | CallTarget::VectorF(_) => {
+                let _ = id;
+                let es = self.in_order(&ci.args.iter().map(|a| a.expr).collect::<Vec<_>>(), |fx, x| fx.expr(x))?;
+                for e in &es {
+                    if !matches!(self.kind(self.ety(*e)), Ty::Float(_)) {
+                        return Err(self.unsupported(sp, "a vector made from a vector"));
+                    }
+                }
+                self.at(sp);
+                Ok(self.e(t, ExprKind::MakeVec(es)))
+            }
+            CallTarget::VecToF32(n) => self.prim_call(&format!("vec{n}f"), ci, t, sp),
+            CallTarget::VecToF64(n) => self.prim_call(&format!("vec{n}"), ci, t, sp),
+        }
+    }
+
+    fn prim_call(&mut self, name: &str, ci: &CallInfo, t: TypeId, sp: Span) -> R<ExprId> {
+        let xs: Vec<AExpr> = ci.args.iter().map(|a| a.expr).collect();
+        let args = self.in_order(&xs, |fx, x| fx.expr(x))?;
+        self.at(sp);
+        Ok(self.e(
+            t,
+            ExprKind::Prim {
+                op: PrimOp::new(name),
+                args,
+            },
+        ))
+    }
+
+    /// An argument that is a value or, for `inout`, a place, with what it hoisted.
+    fn arg(&mut self, x: AExpr, inout: bool, want: Option<TypeId>) -> R<Arg> {
+        if inout {
+            return Ok(Arg::Place(self.place_of(x)?));
+        }
+        Ok(Arg::Value(match want {
+            Some(w) => self.expr_as(x, w)?,
+            None => self.expr(x)?,
+        }))
+    }
+
+    fn user_call(&mut self, ci: &CallInfo, d: DeclRef, t: TypeId, sp: Span) -> R<ExprId> {
+        let c: &bench_check::Checked = self.lw.c;
+        let Some(DeclInfo::Fn(sig)) = c.decl(d) else {
+            return Err(self.internal(sp, "a call of a declaration that is not a function"));
+        };
+        let mut targs = Vec::new();
+        for a in &ci.type_args {
+            targs.push(self.ty(*a, sp)?);
+        }
+        let callee_subst: super::Subst = sig.type_params.iter().copied().zip(targs.iter().copied()).collect();
+        let mut srcs: Vec<(Option<AExpr>, bool, TypeId, Option<AExpr>)> = Vec::new();
+        for (i, ps) in sig.params.iter().enumerate() {
+            let pt = self.lw.ir_ty(ps.ty, &callee_subst, super::src_span(self.file, sp))?;
+            match ci.args.get(i) {
+                Some(a) => srcs.push((Some(a.expr), a.inout, pt, None)),
+                None => srcs.push((None, false, pt, ps.default)),
+            }
+        }
+        let parts = self.args_in_order(&srcs, d, sp)?;
+        let func = self.lw.instance(d, targs);
+        self.at(sp);
+        Ok(self.e(t, ExprKind::Call { func, args: parts }))
+    }
+
+    /// Lowers call arguments left to right (a default after them, in its own file); when a later
+    /// one hoists statements the earlier values are spilled first.
+    fn args_in_order(
+        &mut self,
+        srcs: &[(Option<AExpr>, bool, TypeId, Option<AExpr>)],
+        decl: DeclRef,
+        _sp: Span,
+    ) -> R<Vec<Arg>> {
+        let mut parts: Vec<(Arg, Vec<StmtId>)> = Vec::new();
+        for (x, inout, pt, default) in srcs {
+            let (arg, stmts) = self.capture(|fx| match (x, default) {
+                (Some(x), _) => fx.arg(*x, *inout, Some(*pt)),
+                (None, Some(dflt)) => Ok(Arg::Value(fx.in_file(decl.file, |fx| fx.expr_as(*dflt, *pt))?)),
+                (None, None) => Err(fx.internal(Span::new(0, 0), "a missing argument with no default")),
+            })?;
+            parts.push((arg, stmts));
+        }
+        let last = parts.iter().rposition(|(_, s)| !s.is_empty());
+        let mut out = Vec::new();
+        for (i, (arg, stmts)) in parts.into_iter().enumerate() {
+            if let Some(b) = self.cur.last_mut() {
+                b.extend(stmts);
+            }
+            out.push(match arg {
+                Arg::Value(e) if last.is_some_and(|l| i < l) && !self.is_simple(e) => Arg::Value(self.spill("t", e)),
+                a => a,
+            });
+        }
+        Ok(out)
+    }
+
+    fn core_call(&mut self, ci: &CallInfo, d: DeclRef, t: TypeId, sp: Span) -> R<ExprId> {
+        let c: &bench_check::Checked = self.lw.c;
+        let name = self.lw.decl_name(d).to_string();
+        let ast_args: Vec<AExpr> = ci.args.iter().map(|a| a.expr).collect();
+        for x in &ast_args {
+            if matches!(
+                self.cfile().expr(*x).map(|i| c.types.kind(i.ty)),
+                Some(bench_check::TyKind::Func { .. })
+            ) {
+                return Err(self.unsupported(sp, &format!("`{name}` with a function (leaf Z2u2WW)")));
+            }
+        }
+        if HIGHER_ORDER.contains(&name.as_str()) {
+            return Err(self.unsupported(sp, &format!("`{name}` (leaf Z2u2WW)")));
+        }
+        if matches!(
+            name.as_str(),
+            "push" | "swapAt" | "truncate" | "removeFirst" | "removeLast" | "insert" | "remove"
+        ) {
+            return self.change_call(&name, &ast_args, sp);
+        }
+        // The core's parameter types, with this call's type arguments, say where a `T` goes into
+        // a `T?`.
+        let mut wants: Vec<Option<TypeId>> = vec![None; ast_args.len()];
+        if let Some(DeclInfo::Fn(sig)) = c.decl(d) {
+            let mut targs = Vec::new();
+            for a in &ci.type_args {
+                targs.push(self.ty(*a, sp)?);
+            }
+            let sub: super::Subst = sig.type_params.iter().copied().zip(targs).collect();
+            for (i, ps) in sig.params.iter().enumerate().take(ast_args.len()) {
+                wants[i] = self.lw.ir_ty(ps.ty, &sub, super::src_span(self.file, sp)).ok();
+            }
+        }
+        let items: Vec<(AExpr, Option<TypeId>)> = ast_args.iter().copied().zip(wants).collect();
+        let args = self.in_order(&items, |fx, (x, w)| match w {
+            Some(w) => fx.expr_as(x, w),
+            None => fx.expr(x),
+        })?;
+        self.at(sp);
+        Ok(self.e(
+            t,
+            ExprKind::Prim {
+                op: PrimOp::new(&name),
+                args,
+            },
+        ))
+    }
+
+    /// `push`, `insert`, `remove`, `swapAt`, `truncate`, `removeFirst`, `removeLast`: a `Change`
+    /// of the place the first argument names. The other arguments run after the place's indexes
+    /// and before the change (`[decide.changing-call-reads]`).
+    fn change_call(&mut self, name: &str, args: &[AExpr], sp: Span) -> R<ExprId> {
+        let place = self.place_of(args[0])?;
+        let pt = self.place_type(&place, sp)?;
+        let int = self.tys().int(crate::types::IntTy::I32);
+        let (op, wants): (ChangeOp, Vec<Option<TypeId>>) = match (name, self.kind(pt)) {
+            ("push", Ty::List { elem, .. }) => (ChangeOp::Push, vec![Some(elem); args.len() - 1]),
+            ("removeFirst", _) => (ChangeOp::RemoveFirst, vec![]),
+            ("removeLast", _) => (ChangeOp::RemoveLast, vec![]),
+            ("truncate", _) => (ChangeOp::Truncate, vec![None]),
+            ("swapAt", _) => (ChangeOp::SwapAt, vec![None, None]),
+            ("insert", Ty::List { elem, .. }) => (ChangeOp::Insert, vec![Some(int), Some(elem)]),
+            ("insert", Ty::Set { elem }) => (ChangeOp::Insert, vec![Some(elem)]),
+            ("remove", Ty::List { .. }) => (ChangeOp::Remove, vec![None]),
+            ("remove", Ty::Set { elem }) => (ChangeOp::Remove, vec![Some(elem)]),
+            ("remove", Ty::Map { key, .. }) => (ChangeOp::Remove, vec![Some(key)]),
+            _ => return Err(self.unsupported(sp, &format!("`{name}` on this type"))),
+        };
+        let items: Vec<(AExpr, Option<TypeId>)> = args[1..].iter().copied().zip(wants).collect();
+        let es = self.in_order(&items, |fx, (x, w)| match w {
+            Some(w) => fx.expr_as(x, w),
+            None => fx.expr(x),
+        })?;
+        self.at(sp);
+        let (dst, result) = match (op, self.kind(pt)) {
+            (ChangeOp::RemoveFirst | ChangeOp::RemoveLast, Ty::List { elem, .. }) => {
+                let l = self.local("item", elem);
+                (Some(l), Some((l, elem)))
+            }
+            _ => (None, None),
+        };
+        self.emit(StmtKind::Change {
+            place,
+            op,
+            args: es,
+            dst,
+        });
+        match result {
+            Some((l, elem)) => Ok(self.e(elem, ExprKind::Local(l))),
+            None => {
+                // A change gives nothing; the call's own value is unit and never read.
+                let unit = self.tys().unit();
+                Ok(self.e(unit, ExprKind::None))
+            }
+        }
+    }
+
+    /// `<r>.with(<field>: <v>, ...)` on a record or vector: a new value, the others copied.
+    fn with(&mut self, ci: &CallInfo, fields: &[(u32, AExpr)], t: TypeId, sp: Span) -> R<ExprId> {
+        let recv = ci.args[0].expr;
+        let mut srcs: Vec<(AExpr, Option<TypeId>)> = vec![(recv, None)];
+        let want: Vec<TypeId> = match self.kind(t) {
+            Ty::Record { fields: fs, .. } => fs.iter().map(|f| f.ty).collect(),
+            Ty::Vec(v) => vec![self.tys().float(v.of); v.n as usize],
+            _ => return Err(self.internal(sp, "`with` on a type that is not a record or vector")),
+        };
+        for (i, x) in fields {
+            srcs.push((*x, want.get(*i as usize).copied()));
+        }
+        let es = self.in_order(&srcs, |fx, (x, w)| match w {
+            Some(w) => fx.expr_as(x, w),
+            None => fx.expr(x),
+        })?;
+        self.at(sp);
+        let r = self.spill_local("r", es[0]);
+        let rt = self.ety(es[0]);
+        let mut out: Vec<ExprId> = Vec::new();
+        for (i, w) in want.iter().enumerate() {
+            let given = fields.iter().position(|(f, _)| *f as usize == i);
+            out.push(match given {
+                Some(g) => es[1 + g],
+                None => {
+                    let base = self.e(rt, ExprKind::Local(r));
+                    match self.kind(t) {
+                        Ty::Vec(_) => self.e(*w, ExprKind::Comp(base, i as u32)),
+                        _ => self.e(*w, ExprKind::Field(base, i as u32)),
+                    }
+                }
+            });
+        }
+        Ok(match self.kind(t) {
+            Ty::Vec(_) => self.e(t, ExprKind::MakeVec(out)),
+            _ => self.e(t, ExprKind::Make { fields: out }),
+        })
+    }
+
+    /// `int(x)`, `u8(x)`, `f64(x)`, `f32(x)`.
+    fn convert(&mut self, ci: &CallInfo, to: TypeId, sp: Span) -> R<ExprId> {
+        let a = self.expr(ci.args[0].expr)?;
+        self.at(sp);
+        let from = self.ety(a);
+        if from == to {
+            return Ok(a);
+        }
+        let conv = |fx: &mut Self, kind, a, ty| fx.e(ty, ExprKind::Convert { kind, a });
+        Ok(match (self.kind(from), self.kind(to)) {
+            (Ty::Int(f), Ty::Int(t)) => {
+                let kind = if f.fits_in(t) {
+                    ConvKind::Widen
+                } else {
+                    ConvKind::Checked
+                };
+                conv(self, kind, a, to)
+            }
+            (Ty::Int(_), Ty::Float(FloatTy::F64)) => conv(self, ConvKind::Widen, a, to),
+            (Ty::Int(_), Ty::Float(FloatTy::F32)) => {
+                let f64_ = self.tys().float(FloatTy::F64);
+                let wide = conv(self, ConvKind::Widen, a, f64_);
+                conv(self, ConvKind::Round, wide, to)
+            }
+            (Ty::Float(_), Ty::Int(_)) => conv(self, ConvKind::Checked, a, to),
+            (Ty::Float(FloatTy::F64), Ty::Float(FloatTy::F32)) => conv(self, ConvKind::Round, a, to),
+            (Ty::Float(FloatTy::F32), Ty::Float(FloatTy::F64)) => conv(self, ConvKind::ExactFloat, a, to),
+            _ => return Err(self.internal(sp, "a conversion between types that have none")),
+        })
+    }
+}
+
+#[allow(dead_code)]
+fn _kinds(_: K) {}

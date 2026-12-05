@@ -81,33 +81,92 @@ fn type_def(p: &Program, id: crate::types::TypeId, ty: &Ty) -> String {
     }
 }
 
+/// A constant's text, built with an explicit stack so a deeply nested value cannot overflow.
 fn value(v: &Value) -> String {
-    let list = |xs: &[Value]| xs.iter().map(value).collect::<Vec<_>>().join(", ");
-    match v {
-        Value::Bool(b) => b.to_string(),
-        Value::Int(n) => n.to_string(),
-        Value::F64(x) => format!("{x:?}"),
-        Value::F32(x) => format!("{x:?}f32"),
-        Value::Char(c) => format!("{c:?}"),
-        Value::Str(s) => format!("{s:?}"),
-        Value::Bytes(bs) => format!("bytes{bs:?}"),
-        Value::Vec(cs) => format!("vec{cs:?}"),
-        Value::List(xs) => format!("[{}]", list(xs)),
-        Value::Tuple(xs) => format!("({})", list(xs)),
-        Value::Map(es) => format!(
-            "{{{}}}",
-            es.iter()
-                .map(|(k, x)| format!("{}: {}", value(k), value(x)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        Value::Set(xs) => format!("set[{}]", list(xs)),
-        Value::None => "none".to_string(),
-        Value::Some(x) => format!("some({})", value(x)),
-        Value::Record(xs) => format!("record({})", list(xs)),
-        Value::Enum(i) => format!("member {i}"),
-        Value::Case(i, xs) => format!("case {i}({})", list(xs)),
+    enum Item<'a> {
+        Val(&'a Value),
+        Text(&'static str),
     }
+    fn vals(xs: &[Value]) -> Vec<Item<'_>> {
+        xs.iter().map(Item::Val).collect()
+    }
+    /// Pushes `open`, the items separated by `, `, then `close`, in reverse for the stack.
+    fn seq<'a>(stack: &mut Vec<Item<'a>>, open: Option<&'static str>, items: Vec<Item<'a>>, close: &'static str) {
+        stack.push(Item::Text(close));
+        for (i, it) in items.into_iter().enumerate().rev() {
+            stack.push(it);
+            if i > 0 {
+                stack.push(Item::Text(", "));
+            }
+        }
+        if let Some(o) = open {
+            stack.push(Item::Text(o));
+        }
+    }
+    let mut out = String::new();
+    let mut stack = vec![Item::Val(v)];
+    while let Some(item) = stack.pop() {
+        let v = match item {
+            Item::Text(t) => {
+                out.push_str(t);
+                continue;
+            }
+            Item::Val(v) => v,
+        };
+        match v {
+            Value::Bool(b) => out.push_str(&b.to_string()),
+            Value::Int(n) => out.push_str(&n.to_string()),
+            Value::F64(x) => {
+                let _ = write!(out, "{x:?}");
+            }
+            Value::F32(x) => {
+                let _ = write!(out, "{x:?}f32");
+            }
+            Value::Char(c) => {
+                let _ = write!(out, "{c:?}");
+            }
+            Value::Str(s) => {
+                let _ = write!(out, "{s:?}");
+            }
+            Value::Bytes(bs) => {
+                let _ = write!(out, "bytes{bs:?}");
+            }
+            Value::Vec(cs) => {
+                let _ = write!(out, "vec{cs:?}");
+            }
+            Value::List(xs) => seq(&mut stack, Some("["), vals(xs), "]"),
+            Value::Tuple(xs) => seq(&mut stack, Some("("), vals(xs), ")"),
+            Value::Map(es) => {
+                // Each entry is `key: value`; the separator goes between entries.
+                stack.push(Item::Text("}"));
+                for (i, (k, x)) in es.iter().enumerate().rev() {
+                    stack.push(Item::Val(x));
+                    stack.push(Item::Text(": "));
+                    stack.push(Item::Val(k));
+                    if i > 0 {
+                        stack.push(Item::Text(", "));
+                    }
+                }
+                stack.push(Item::Text("{"));
+            }
+            Value::Set(xs) => seq(&mut stack, Some("set["), vals(xs), "]"),
+            Value::None => out.push_str("none"),
+            Value::Some(x) => {
+                stack.push(Item::Text(")"));
+                stack.push(Item::Val(x));
+                stack.push(Item::Text("some("));
+            }
+            Value::Record(xs) => seq(&mut stack, Some("record("), vals(xs), ")"),
+            Value::Enum(i) => {
+                let _ = write!(out, "member {i}");
+            }
+            Value::Case(i, xs) => {
+                let _ = write!(out, "case {i}(");
+                seq(&mut stack, None, vals(xs), ")");
+            }
+        }
+    }
+    out
 }
 
 fn place(pl: &Place) -> String {
@@ -181,7 +240,7 @@ impl Printer<'_> {
     fn pieces(&self, e: &Expr) -> Vec<Piece> {
         let ty = |t| self.p.types.show(t);
         let (head, kids): (String, Vec<Piece>) = match &e.kind {
-            ExprKind::Lit(v) => (value(v), vec![]),
+            ExprKind::Lit(v) => (format!("{}:{}", value(v), ty(e.ty)), vec![]),
             ExprKind::Const(c) => (format!("c{}", c.0), vec![]),
             ExprKind::Local(l) => (format!("l{}", l.0), vec![]),
             ExprKind::Read(pl) => (format!("read {}", place(pl)), vec![]),
@@ -262,6 +321,11 @@ impl Printer<'_> {
             ),
             ExprKind::Prim { op, args } => (format!("prim {}", op.0), args.iter().map(|a| Piece::Expr(*a)).collect()),
         };
+        // Built values print their result type after the arguments, as a literal does.
+        let typed = matches!(
+            e.kind,
+            ExprKind::MakeSet(_) | ExprKind::MakeMap(_) | ExprKind::MakeTuple(_) | ExprKind::Prim { .. }
+        );
         let mut pieces = vec![Piece::Text(head)];
         if !kids.is_empty() {
             pieces.push(Piece::Text("(".into()));
@@ -272,6 +336,9 @@ impl Printer<'_> {
                 pieces.push(k);
             }
             pieces.push(Piece::Text(")".into()));
+        }
+        if typed {
+            pieces.push(Piece::Text(format!(":{}", ty(e.ty))));
         }
         pieces
     }

@@ -82,6 +82,16 @@ impl FuncBuilder {
         self
     }
 
+    /// The type of a local made so far.
+    pub fn local_ty(&self, id: LocalId) -> TypeId {
+        self.f.locals[id.index()].ty
+    }
+
+    /// An expression made so far, for lowering to read the type of what it just built.
+    pub fn get_expr(&self, id: ExprId) -> &Expr {
+        &self.f.exprs[id.index()]
+    }
+
     pub fn finish(self) -> Function {
         self.f
     }

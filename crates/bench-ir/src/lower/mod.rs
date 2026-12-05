@@ -1,0 +1,277 @@
+//! Lowering, first order: from bench-check's checked tree to a [`Program`].
+//!
+//! It starts from entry points and makes the functions they reach, one copy per type arguments
+//! (monomorphization, demand driven). It reads the checker's side tables and never re-derives a
+//! type or a resolution. Not here: lambdas and the core's higher-order functions (leaf Z2u2WW),
+//! which are reported as [`LowerError`]s, never lowered wrongly.
+//!
+//! Layout: `mod.rs` the driver, the types and the instances; `fx.rs` one function body's state;
+//! `expr.rs`, `stmt.rs`, `place.rs`, `call.rs` the constructs.
+
+mod call;
+mod expr;
+mod fx;
+mod place;
+mod stmt;
+
+use crate::build::FuncBuilder;
+use crate::ir::*;
+use crate::span::SrcSpan;
+use crate::types::{Case, Field, FloatTy, IntTy, TypeId};
+use bench_check::ty::{self, TyKind};
+use bench_check::{Checked, DeclInfo, DeclRef, FileId, TyId};
+use bench_syntax::ast::Decl;
+use fx::Fx;
+use std::collections::{HashMap, HashSet};
+use wb_base::Span;
+
+/// Why a program was not lowered: a form this pass does not lower (`unsupported`), or a state
+/// the checked tree should never be in (`internal`, a kit bug).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LowerError {
+    pub internal: bool,
+    pub message: String,
+    pub span: SrcSpan,
+}
+
+impl std::fmt::Display for LowerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let kind = if self.internal { "internal" } else { "unsupported" };
+        write!(f, "{kind}: {} {}", self.message, self.span)
+    }
+}
+
+pub(crate) type R<T> = Result<T, LowerError>;
+
+/// What a type parameter was given: the IR type, by the checker's `Param` type.
+pub(crate) type Subst = HashMap<TyId, TypeId>;
+
+/// One function copy: a declaration and the types its type parameters stand for.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct InstKey {
+    decl: DeclRef,
+    args: Vec<TypeId>,
+}
+
+pub(crate) struct Lowerer<'a> {
+    pub c: &'a Checked,
+    pub prog: Program,
+    nominal: HashMap<DeclRef, TypeId>,
+    names: HashSet<String>,
+    instances: HashMap<InstKey, FuncId>,
+    work: Vec<(FuncId, InstKey)>,
+    /// Per file: the expressions used as a `T` that are typed `T?` (flow proved them present).
+    narrow: Vec<HashSet<bench_syntax::ast::ExprId>>,
+}
+
+/// Lowers the program's entry points: each name is a non-generic function of the entry file.
+/// The verifier is the caller's to run (the tests do, after every lowering).
+pub fn lower(c: &Checked, entries: &[&str]) -> Result<Program, LowerError> {
+    let mut lw = Lowerer {
+        c,
+        prog: Program {
+            files: c.files.iter().map(|f| f.path.clone()).collect(),
+            ..Program::default()
+        },
+        nominal: HashMap::new(),
+        names: HashSet::new(),
+        instances: HashMap::new(),
+        work: Vec::new(),
+        narrow: c
+            .files
+            .iter()
+            .map(|f| f.narrow_uses.iter().copied().collect())
+            .collect(),
+    };
+    for name in entries {
+        let span = SrcSpan::new(0, 0, 0);
+        let Some(decl) = lw.find_fn(FileId(0), name) else {
+            return Err(LowerError {
+                internal: false,
+                message: format!("no function named {name} in the entry file"),
+                span,
+            });
+        };
+        let id = lw.instance(decl, Vec::new());
+        lw.prog.entries.push((name.to_string(), id));
+    }
+    while let Some((id, key)) = lw.work.pop() {
+        let f = Fx::lower_function(&mut lw, id, &key)?;
+        lw.prog.funcs[id.index()] = f;
+    }
+    Ok(lw.prog)
+}
+
+impl<'a> Lowerer<'a> {
+    fn find_fn(&self, file: FileId, name: &str) -> Option<DeclRef> {
+        let f = self.c.file(file);
+        f.parsed.file.decls.iter().enumerate().find_map(|(i, d)| match d {
+            Decl::Fn(fd) if fd.head.name == name => Some(DeclRef { file, index: i as u32 }),
+            _ => None,
+        })
+    }
+
+    pub fn decl_name(&self, d: DeclRef) -> &str {
+        &self.c.file(d.file).parsed.file.decls[d.index as usize].head().name
+    }
+
+    /// The function copy for `decl` at `args`, queued for lowering the first time it is asked for.
+    pub fn instance(&mut self, decl: DeclRef, args: Vec<TypeId>) -> FuncId {
+        let key = InstKey { decl, args };
+        if let Some(id) = self.instances.get(&key) {
+            return *id;
+        }
+        let id = FuncId(self.prog.funcs.len() as u32);
+        let unit = self.prog.types.unit();
+        let b = FuncBuilder::new(self.decl_name(decl), unit, SrcSpan::new(0, 0, 0));
+        self.prog.funcs.push(b.finish());
+        self.instances.insert(key.clone(), id);
+        self.work.push((id, key));
+        id
+    }
+
+    /// An IR type for a checker type; `subst` gives each type parameter's IR type.
+    pub fn ir_ty(&mut self, t: TyId, subst: &Subst, at: SrcSpan) -> R<TypeId> {
+        let bad = |what: &str| LowerError {
+            internal: true,
+            message: format!("type {what} reached lowering"),
+            span: at,
+        };
+        let c = self.c;
+        Ok(match c.types.kind(t).clone() {
+            TyKind::Error => return Err(bad("error")),
+            TyKind::Never => return Err(bad("never")),
+            TyKind::NameKind(_) | TyKind::Range { .. } => {
+                return Err(LowerError {
+                    internal: false,
+                    message: "a name kind or a number range (Bench stage 2)".to_string(),
+                    span: at,
+                });
+            }
+            TyKind::Unit => self.prog.types.unit(),
+            TyKind::Int(i) => {
+                let i = int_ty(i);
+                self.prog.types.int(i)
+            }
+            TyKind::Float(f) => {
+                let f = float_ty(f);
+                self.prog.types.float(f)
+            }
+            TyKind::Bool => self.prog.types.bool_(),
+            TyKind::String => self.prog.types.str_(),
+            TyKind::Char => self.prog.types.char_(),
+            TyKind::Bytes => self.prog.types.bytes(),
+            TyKind::Vec(n) => self.prog.types.vec(n, FloatTy::F64),
+            TyKind::VecF(n) => self.prog.types.vec(n, FloatTy::F32),
+            TyKind::List { elem, max } => {
+                let e = self.ir_ty(elem, subst, at)?;
+                self.prog.types.list(e, max.map(|m| m as u32))
+            }
+            TyKind::Map(k, v) => {
+                let (k, v) = (self.ir_ty(k, subst, at)?, self.ir_ty(v, subst, at)?);
+                self.prog.types.map(k, v)
+            }
+            TyKind::Set(e) => {
+                let e = self.ir_ty(e, subst, at)?;
+                self.prog.types.set(e)
+            }
+            TyKind::Tuple(items) => {
+                let mut out = Vec::new();
+                for i in items {
+                    out.push(self.ir_ty(i, subst, at)?);
+                }
+                self.prog.types.tuple(out)
+            }
+            TyKind::Optional(inner) => {
+                let i = self.ir_ty(inner, subst, at)?;
+                self.prog.types.opt(i)
+            }
+            TyKind::Func { .. } => {
+                return Err(LowerError {
+                    internal: false,
+                    message: "a function value (lambdas are leaf Z2u2WW)".into(),
+                    span: at,
+                });
+            }
+            TyKind::Param(_) => match subst.get(&t) {
+                Some(t) => *t,
+                None => return Err(bad("parameter with no argument")),
+            },
+            TyKind::Record(d) | TyKind::Enum(d) | TyKind::Union(d) => self.nominal_ty(d, at)?,
+        })
+    }
+
+    /// A declaration's entry, made and defined once. Its name is the declaration's, qualified
+    /// with its file when another declaration already took it.
+    fn nominal_ty(&mut self, d: DeclRef, at: SrcSpan) -> R<TypeId> {
+        if let Some(t) = self.nominal.get(&d) {
+            return Ok(*t);
+        }
+        let c = self.c;
+        let mut name = self.decl_name(d).to_string();
+        if !self.names.insert(name.clone()) {
+            name = format!("{}@{}", name, c.file(d.file).path);
+            self.names.insert(name.clone());
+        }
+        let info = c.decl(d).cloned();
+        let empty = Subst::new();
+        match info {
+            Some(DeclInfo::Record { fields }) => {
+                let id = self.prog.types.declare_record(d, &name);
+                self.nominal.insert(d, id);
+                let mut fs = Vec::new();
+                for f in &fields {
+                    fs.push(Field::new(&f.name, self.ir_ty(f.ty, &empty, at)?));
+                }
+                self.prog.types.define_record(id, fs);
+                Ok(id)
+            }
+            Some(DeclInfo::Enum { members }) => {
+                let ms: Vec<&str> = members.iter().map(String::as_str).collect();
+                let id = self.prog.types.enum_(d, &name, &ms);
+                self.nominal.insert(d, id);
+                Ok(id)
+            }
+            Some(DeclInfo::Union { cases }) => {
+                let id = self.prog.types.declare_union(d, &name);
+                self.nominal.insert(d, id);
+                let mut cs = Vec::new();
+                for case in &cases {
+                    let mut fs = Vec::new();
+                    for f in &case.fields {
+                        fs.push(Field::new(&f.name, self.ir_ty(f.ty, &empty, at)?));
+                    }
+                    cs.push(Case::new(&case.name, fs));
+                }
+                self.prog.types.define_cases(id, cs);
+                Ok(id)
+            }
+            _ => Err(LowerError {
+                internal: true,
+                message: format!("{name} is not a record, enum or union"),
+                span: at,
+            }),
+        }
+    }
+}
+
+fn int_ty(i: ty::IntTy) -> IntTy {
+    match i {
+        ty::IntTy::Int => IntTy::I32,
+        ty::IntTy::U8 => IntTy::U8,
+        ty::IntTy::U16 => IntTy::U16,
+        ty::IntTy::I16 => IntTy::I16,
+        ty::IntTy::U32 => IntTy::U32,
+    }
+}
+
+fn float_ty(f: ty::FloatTy) -> FloatTy {
+    match f {
+        ty::FloatTy::F64 => FloatTy::F64,
+        ty::FloatTy::F32 => FloatTy::F32,
+    }
+}
+
+pub(crate) fn src_span(file: FileId, s: Span) -> SrcSpan {
+    SrcSpan { file, range: s }
+}

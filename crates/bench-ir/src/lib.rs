@@ -4,6 +4,7 @@
 
 pub mod build;
 pub mod ir;
+pub mod lower;
 pub mod print;
 pub mod span;
 pub mod types;
@@ -11,6 +12,7 @@ pub mod verify;
 
 pub use build::FuncBuilder;
 pub use ir::*;
+pub use lower::{LowerError, lower};
 pub use print::{PrintOptions, print_program, print_program_with};
 pub use span::SrcSpan;
 pub use types::*;

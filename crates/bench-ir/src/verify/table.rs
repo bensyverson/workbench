@@ -15,8 +15,22 @@ fn finding(rule: Rule, node: Node, message: String) -> Finding {
 
 pub(super) fn check_table(p: &Program, out: &mut Vec<Finding>) {
     let types = &p.types;
+    // The printer shows a nominal type by its name alone, so two with one name would read alike.
+    let mut names: std::collections::HashMap<String, TypeId> = std::collections::HashMap::new();
     for (id, ty) in types.iter() {
         let at = Node::Type(id);
+        if ty.is_nominal() {
+            let name = types.show(id);
+            if let Some(first) = names.get(&name) {
+                out.push(finding(
+                    Rule::DuplicateName,
+                    at,
+                    format!("t{} and t{} are both named {name}", first.0, id.0),
+                ));
+            } else {
+                names.insert(name, id);
+            }
+        }
         for child in ty.children() {
             if !ty.is_nominal() && child.0 >= id.0 && types.get(child).is_some() {
                 out.push(finding(

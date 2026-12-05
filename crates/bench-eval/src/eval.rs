@@ -155,13 +155,15 @@ impl<'a> Machine<'a> {
                     return Ok(Val::None);
                 }
                 let i = self.eval(fr, *index)?;
-                let d = match default {
-                    Some(d) => Some(self.eval(fr, *d)?),
-                    None => None,
-                };
                 let kind = match info.map(|i| &i.res) {
                     Some(Res::Index(k)) => *k,
                     _ => IndexKind::List,
+                };
+                // `[decide.map-default-lazy]`: the default runs only when the key is missing.
+                let present = matches!((&o, kind), (Val::Map(m), IndexKind::Map) if m.contains_key(&Key(i.clone())));
+                let d = match default {
+                    Some(d) if !present => Some(self.eval(fr, *d)?),
+                    _ => None,
                 };
                 self.index(fr, span, kind, &o, &i, d)
             }

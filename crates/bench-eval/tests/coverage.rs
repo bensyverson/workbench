@@ -31,6 +31,7 @@ const RUNTIME: &[&str] = &[
     "decide.string-edges",
     "decide.whitespace",
     "decide.assign-order",
+    "decide.map-default-lazy",
     "settle.int-edges",
     "settle.float-edges",
     "settle.vec-edges",

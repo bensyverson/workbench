@@ -1,6 +1,6 @@
 # bench-ir: Bench's core IR
 
-A typed, structured tree of statements and expressions over numbered locals, one function per monomorphic function, every type in one interned table. This crate holds the data (the type table and the nodes), a printer whose text goldens compare, and a verifier that is the safety net after every pass. Lowering from the checked tree and the interpreter are later leaves; this crate builds nothing from source. The design is [the IR design](../../project/2026-12-04-bench-ir-design.md), "The type table" and "The nodes". No I/O, no crate beyond the workspace's, builds for `wasm32-unknown-unknown`. **There is no serialized form**: the IR lives in memory only.
+A typed, structured tree of statements and expressions over numbered locals, one function per monomorphic function, every type in one interned table. This crate holds the data (the type table and the nodes), a printer whose text goldens compare, and a verifier that is the safety net after every pass. Lowering from the checked tree (first order, below) is here; the interpreter is a later leaf. The design is [the IR design](../../project/2026-12-04-bench-ir-design.md), "The type table" and "The nodes". No I/O, no crate beyond the workspace's, builds for `wasm32-unknown-unknown`. **There is no serialized form**: the IR lives in memory only.
 
 ```rust
 use bench_ir::*;
@@ -36,6 +36,7 @@ println!("{}", print_program(&p));
 | `SrcSpan { file: FileId, range: wb_base::Span }` | a file and a byte range in its UTF-8 text |
 | `FuncBuilder` | builds one function's arenas; checks nothing, so a test can build a program that breaks one rule |
 | `print_program`, `print_program_with(&PrintOptions)` | the text the goldens compare (below) |
+| `lower(&Checked, entries) -> Result<Program, LowerError>` | first-order lowering from bench-check's checked tree (below) |
 | `verify(&Program) -> Vec<Finding>`, `verify_with(&Program, Option<&dyn PrimSigs>)` | the verifier; empty means it passed; `Finding { rule, func, node, message }`, `Rule::code()` |
 
 ## Invariants
@@ -51,7 +52,7 @@ println!("{}", print_program(&p));
 
 ## The printer
 
-Deterministic text, one declaration per line, spans as `@<file>:<start>..<end>` after each statement (after each expression with `PrintOptions { expr_spans: true }`):
+Deterministic text, one declaration per line, every literal as `<value>:<type>` (`5:u8`, `1.5:f32`, `"k":string`) and every built value that has no type in its head (`tuple`, `makeset`, `makemap`, `prim`) with its result type after the arguments (`makeset(1:i32, 2:i32):set<i32>`), so a golden sees a type change; spans as `@<file>:<start>..<end>` after each statement (after each expression with `PrintOptions { expr_spans: true }`):
 
 ```text
 fn f1 risky(l0) -> i32 fails string counted
@@ -66,6 +67,24 @@ fn f1 risky(l0) -> i32 fails string counted
 
 A bad id prints as `e?<n>`, `s?<n>`, `b?<n>` or `t?<n>`; a cycle ends in `...`. The printer never panics, so a finding can be shown beside the program that caused it.
 
+## Lowering
+
+`lower(&checked, &["main", ...])` makes the named non-generic functions of the entry file and everything they reach, one copy per type arguments (a generic `first<T>` becomes `first<i32>` and `first<string>`, each a function). It reads bench-check's side tables and re-derives nothing; the verifier is the caller's to run (every test does). A form it does not lower is a `LowerError { internal: false, .. }` naming the form (lambdas, function values and the core's higher-order functions are leaf Z2u2WW's); `internal: true` is a state the checked tree should never be in. Code: `src/lower/` (`mod.rs` driver, types and instances; `fx.rs` one body's state; `expr.rs`, `stmt.rs`, `place.rs`, `call.rs`).
+
+What it decides, beyond the design doc:
+
+- **An implicit `T` into a `T?` is a `Wrap`; a list into a wider max is a `Retype`; an expression flow proved present (`narrow_uses`) is an `Unwrap`.** Each node takes its expected type from where it stands (a parameter, a field, a local, a return).
+- **Lazy forms are a `Select`, or an `If` that sets a result local when a lazy side needs statements** (`&&`, `||`, `??`, `if` and `match` expressions, `?.` links, a map `default:`). A result local is bound to a placeholder value of its type first (zero, `""`, an empty collection, `none`, a record or the first union case that can be built); a type with no placeholder is reported as unsupported.
+- **A failing call is hoisted into a `TryCall` ahead of its expression** (`try` and `match .ok/.failed`), and each earlier operand that is not a literal is spilled into a local first, so the source's evaluation order holds.
+- **A map `default:` is lazy** (`[decide.map-default-lazy]`): the local a `Entry` place names is `select(isnone(get(m, k)), <default>, unwrap(get(m, k)))`. A plain store `m[k] = v` binds a placeholder, never read.
+- **A compound assignment on a place with a path spills its value first**, so the value runs before the old element is read and the index checked (`[decide.assign-order]`).
+- **A `match` arm with several patterns is several switch arms**, the body lowered once per pattern with its own locals.
+- **Parameter and field defaults are lowered at each call or construction, in the declaring file.** A constant's use is its value expression lowered where it stands (a constant is pure); the IR's `consts` stay empty until bench-eval can be asked for a constant's value.
+- **Core calls are `Prim` nodes named after the core function** (`count`, `contains`, `get` for a map read, `add` for string and list `+`, `show`, `format` (value, spec) and `concat` for interpolation, `Char`, `Set`, `Bytes`, `String.chars`, `vec3f`); the changing ones are `Change`. The names and signatures belong to the bench-rt table (a later leaf); until then the verifier checks a `Prim`'s arguments' scope and shape only.
+- **A nominal type is named for its declaration**, with `@<file>` appended when another declaration took the name (V105 refuses two with one name). Bench has no generic types today; when it has, an instantiation is named with its arguments as written (`Box<i32>`).
+
+Not yet: lambdas and higher-order core functions (Z2u2WW); IR `consts` from bench-eval; a call inside a `?.` chain; a vector built from a vector (`vec3(v2, z)`); `**` on floats; a place through an optional (`o.field = ...` on a narrowed `o`). Lowering walks expressions by host recursion, one frame per level of nesting, unlike the verifier and printer.
+
 ## The verifier
 
 A finding is a kit bug, never the author's: it is not a `Diagnostic`. It names the rule (code and name), the function, the node (`Node::Expr`, `Stmt`, `Block`, `Local`, `Type`, `Const`, `Entry` or `Function`) and a message for whoever works on the kit. `verify` never panics. A `Prim` node is checked for its arguments' scope and shape only, unless the caller passes a `PrimSigs` (the signature table lives in bench-rt) to `verify_with`.
@@ -76,6 +95,7 @@ A finding is a kit bug, never the author's: it is not a `Diagnostic`. It names t
 | V102 | bad-type-id | a type id outside the table, in an entry, a local, a signature or an expression; a structural entry naming itself or a later entry (a cycle through structure) |
 | V103 | bad-vector | a vector of other than 2 to 4 components |
 | V104 | unit-misused | `Unit` anywhere but a function's result: a local, a list item, a field, an optional's inner type, the failure type, an operand that is a unit call |
+| V105 | duplicate-name | two nominal types (record, enum, union, closure union) that print under one name; lowering names an instantiation with its type arguments as written in Bench, `Box<i32>` |
 | V201 | unknown-local | a local id outside the function |
 | V202 | out-of-scope | a local used before its binding or after its block |
 | V203 | rebound | a local bound at two sites |
@@ -109,7 +129,8 @@ What the verifier does not check, on purpose: that a function returns on every p
 | `tests/verify_rules.rs` | for each rule, a passing program and the same program with one change that breaks it; plus the rule table against this README |
 | `tests/every_node.rs` | the hand-built program that uses every expression, statement and type kind (`tests/common/every.rs`): it verifies and its printed text is `tests/golden/every_node.txt` |
 | `tests/verify_negatives.rs` | one more breaking test for each rule check that no `verify_rules` test exercised alone (found by deleting each check and watching for a red test) |
-| `tests/review_probes.rs` | probes from the first review: the fixed ones pass, each `red_probe_*` is an open finding, `#[ignore]`d until filed work lands |
+| `tests/lower.rs` | lowering: the constructs program against `tests/golden/lower_constructs.txt` (`BLESS_GOLDEN=1` rewrites it), one test per decision above, and every function of the three ports and of every corpus file that checks clean (93 lower and verify, 27 are lambda-bound, none is anything else) |
+| `tests/review_probes.rs` | probes from the first review; all fixed, each now a passing test (an open one is named `red_probe_*` and `#[ignore]`d) |
 | `tests/types.rs` | interning, nominal and recursive types, `show`, integer ranges, and a 200,000-deep expression verified, printed and dropped on a test thread's stack |
 
 The golden is read by hand when it changes: print it, check each line against the program in `tests/common/every.rs`, then replace the file.

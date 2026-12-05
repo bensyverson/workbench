@@ -119,7 +119,9 @@ pub enum Ty {
     Char,
     /// Valid Unicode always; UTF-8 inside the core.
     Str,
-    /// Packed; takes the list operations as `[u8]` does.
+    /// Packed; items are `u8`. Reads (`Index`, `ForEach`, the read-only prims) take it as a `[u8]`;
+    /// `Change` does not, because bench-check refuses `push(&<bytes>, …)` and the rest (`inout`
+    /// wants an exact `[u8]`; `[decide.bytes-lists]`), so the verifier refuses it too (V302).
     Bytes,
     Vec(VecTy),
     /// The max is part of the type.
