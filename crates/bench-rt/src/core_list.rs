@@ -1,7 +1,7 @@
 //! List, map and set functions (`[list.fn]`, `[map.functions]`, `[set.type]`). `Bytes` is a list.
 
 use crate::core::CoreCx;
-use crate::interp::Machine;
+use crate::core::CoreHost;
 use crate::trap::{R, TrapKind};
 use crate::value::{Key, Val, same_value_zero};
 use bench_check::TyKind;
@@ -18,9 +18,9 @@ fn slice_bounds(args: &[Val], n: usize) -> (usize, usize) {
     (a, b)
 }
 
-impl<'a> Machine<'a> {
+pub(crate) trait ListOps: CoreHost {
     #[inline(never)]
-    pub(crate) fn core_list(&mut self, name: &str, args: &mut [Val], cx: &CoreCx) -> Option<R> {
+    fn core_list(&mut self, name: &str, args: &mut [Val], cx: &CoreCx) -> Option<R> {
         match &args[0] {
             // The list is moved out of its place for a change, so it is unshared here.
             Val::List(_) if matches!(name, "push" | "swapAt" | "truncate" | "removeFirst" | "removeLast") => {
@@ -183,16 +183,15 @@ impl<'a> Machine<'a> {
         let items = Rc::make_mut(list);
         match name {
             "push" => {
+                let mut made = 0;
                 for v in rest {
                     if max.is_some_and(|m| items.len() as u64 >= m) {
                         return Err(trap(self, TrapKind::Capacity));
                     }
                     items.push(v);
-                    self.cells = self.cells.saturating_add(1);
+                    made += 1;
                 }
-                if self.cells > self.budget.cells {
-                    return Err(trap(self, TrapKind::Cells));
-                }
+                self.charge(made, cx.fid, cx.span)?;
                 Ok(Val::Unit)
             }
             "swapAt" => {
@@ -269,3 +268,5 @@ impl<'a> Machine<'a> {
         }))
     }
 }
+
+impl<T: CoreHost> ListOps for T {}

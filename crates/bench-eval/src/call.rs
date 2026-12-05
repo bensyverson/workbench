@@ -1,12 +1,13 @@
 //! Calls: a declared function, a core function, a function value, and the constructors.
 
-use crate::core::CoreCx;
 use crate::interp::{Frame, Machine};
-use crate::num;
 use crate::place::{Op, Place};
-use crate::trap::{Flow, R};
-use crate::value::{Key, Val};
 use bench_check::{CallInfo, CallTarget, FloatTy, StringFrom, TyKind};
+use bench_rt::CoreCx;
+use bench_rt::CoreHost;
+use bench_rt::num;
+use bench_rt::value::{Key, Val};
+use bench_rt::{Flow, R};
 use bench_syntax::ast::{ExprId, ExprKind};
 use std::rc::Rc;
 use wb_base::OrderedMap;

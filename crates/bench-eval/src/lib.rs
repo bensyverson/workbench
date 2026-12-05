@@ -1,33 +1,36 @@
 #![doc = include_str!("../README.md")]
 
 mod call;
-mod core;
-mod core_list;
-mod core_math;
-mod core_str;
 mod eval;
-pub mod fmt;
 mod interp;
 pub mod json;
-mod num;
 mod place;
 mod stmt;
-mod trap;
-pub mod value;
 
-pub use trap::{Budget, Internal, Outcome, RunError, Trap, TrapKind, WASM_STACK_BYTES, default_stack_bytes};
-pub use value::{FuncVal, Key, Rec, Val, same_value_zero, val_cmp, val_eq};
+pub use bench_rt::{
+    Budget, Counts, Engine, Execution, Internal, Outcome, RunError, Trap, TrapKind, WASM_STACK_BYTES,
+    default_stack_bytes,
+};
+pub use bench_rt::{FuncVal, Key, Rec, Val, same_value_zero, val_cmp, val_eq};
+pub use bench_rt::{fmt, value};
 
 use bench_check::{Checked, DeclInfo, DeclRef, FileId};
+use bench_rt::Flow;
 use bench_syntax::ast::Decl;
 use interp::{Frame, Machine};
-use trap::Flow;
 use wb_base::Span;
 
 /// A checked program ready to run: its constants are computed once, here, before anything runs
 /// (`[lines.constants]`).
+///
+/// The interpreter owns its stack. A call (`Engine::execute`, `call`) runs itself on a thread
+/// sized from its budget (`Budget::stack_bytes`), so a caller on a 2 MiB test thread cannot
+/// overflow it; a program nested past the budget's depth traps `depth` instead. A wasm build has
+/// no threads and runs on the link-time stack (`WASM_STACK_BYTES`).
 pub struct Program<'a> {
     m: Machine<'a>,
+    /// A stack the host declared in `with_stack`, which replaces the budget's own.
+    declared: Option<usize>,
 }
 
 fn run_error(f: Flow) -> RunError {
@@ -38,15 +41,54 @@ fn run_error(f: Flow) -> RunError {
     }
 }
 
-/// Runs `f` on a new thread with a `bytes` stack and gives what it returns: how a native host
-/// gives the interpreter the stack its budget needs (`Budget::stack_bytes`), which the main
-/// thread's stack (often 8 MiB, a test's 2 MiB) does not hold. A panic in `f` is passed on.
+/// Runs `f` on a new thread with a `bytes` stack and gives what it returns. A panic in `f` is
+/// passed on. For a caller who needs a stack of its own size around plain values (a test of a
+/// deep value, say); a `Program` does this by itself.
 #[cfg(not(target_family = "wasm"))]
 pub fn run_on_stack<T: Send + 'static>(bytes: usize, f: impl FnOnce() -> T + Send + 'static) -> T {
     let spawned = std::thread::Builder::new().stack_size(bytes).spawn(f);
     match spawned.expect("a thread for the interpreter").join() {
         Ok(v) => v,
         Err(panic) => std::panic::resume_unwind(panic),
+    }
+}
+
+/// Moves a value to another thread that is joined before the first one runs again.
+#[cfg(not(target_family = "wasm"))]
+struct Lent<T>(T);
+
+// SAFETY: a `Lent` crosses to a scoped thread that the lending thread joins before it touches
+// anything again, so the `Rc`s inside (not `Send`) are never used by two threads at once, and
+// the join orders every non-atomic count update before the lender's next one.
+#[cfg(not(target_family = "wasm"))]
+#[allow(unsafe_code)]
+unsafe impl<T> Send for Lent<T> {}
+
+/// Runs `f` with a stack of `bytes`: on a thread of that size natively, in place in wasm (whose
+/// stack is the link-time one). `f` borrows the program and its values, which are not `Send`;
+/// the calling thread waits for it, so none is ever used by two threads at once.
+fn with_stack<T>(bytes: usize, f: impl FnOnce() -> T) -> T {
+    #[cfg(target_family = "wasm")]
+    {
+        let _ = bytes;
+        f()
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let f = Lent(f);
+        let done = std::thread::scope(|scope| {
+            let spawned = std::thread::Builder::new()
+                .stack_size(bytes)
+                .spawn_scoped(scope, move || {
+                    let f = f;
+                    Lent((f.0)())
+                });
+            match spawned.expect("a thread for the interpreter").join() {
+                Ok(v) => v,
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        });
+        done.0
     }
 }
 
@@ -63,7 +105,13 @@ pub struct Signature {
 /// A field or parameter default, run as the language runs it (constants computed first).
 pub(crate) fn run_default(ck: &Checked, d: DeclRef, e: bench_syntax::ast::ExprId) -> Result<Val, RunError> {
     let mut p = Program::new(ck, Budget::default())?;
-    p.m.eval_default(d, e).map_err(run_error)
+    let bytes = p.stack_bytes();
+    let r = with_stack(bytes, || {
+        p.m.reset(Budget::default());
+        p.m.set_stack_bytes(bytes);
+        p.m.eval_default(d, e).map_err(run_error)
+    });
+    r.map_err(|e| p.named(e))
 }
 
 impl<'a> Program<'a> {
@@ -106,40 +154,68 @@ impl<'a> Program<'a> {
             .collect()
     }
 
-    /// Tells the interpreter how much stack the host gave it (default: `Budget::stack_bytes`).
-    /// With less, a program nested deeply in every call traps `depth` before its budget is
-    /// spent, instead of overflowing; it never needs more than the budget's.
-    pub fn set_stack_bytes(&mut self, bytes: usize) {
-        self.m.set_stack_bytes(bytes);
+    /// The stack a call runs on: what the host declared, else what the budget needs.
+    fn stack_bytes(&self) -> usize {
+        self.declared
+            .unwrap_or_else(|| default_stack_bytes(&self.m.meter.budget))
     }
 
-    /// Refuses a program that has findings; a constant that traps stops the program here.
+    /// Names the function in a trap leaving the run.
+    fn named(&self, e: RunError) -> RunError {
+        match e {
+            RunError::Trap(t) => RunError::Trap(t.name_function(self.m.ck)),
+            other => other,
+        }
+    }
+
+    /// Refuses a program that has findings; a constant that traps stops the program here. The
+    /// constants run on a stack of their own, sized from `budget`.
     pub fn new(checked: &'a Checked, budget: Budget) -> Result<Program<'a>, RunError> {
-        Program::on_stack(checked, budget, default_stack_bytes(&budget))
+        Program::start(checked, budget, None)
     }
 
-    /// Like `new`, for a host whose stack is `stack_bytes`, not what `budget` needs: the
-    /// constants run before any `set_stack_bytes` could be called, and they recurse too.
-    pub fn on_stack(checked: &'a Checked, budget: Budget, stack_bytes: usize) -> Result<Program<'a>, RunError> {
+    /// Like `new`, for a host that declares its stack: a wasm host whose link-time stack is not
+    /// `WASM_STACK_BYTES`, or a test that wants a small one. A native build runs on a thread of
+    /// `stack_bytes`; a program nested too deep for it traps `depth` before it overflows.
+    pub fn with_stack(checked: &'a Checked, budget: Budget, stack_bytes: usize) -> Result<Program<'a>, RunError> {
+        Program::start(checked, budget, Some(stack_bytes))
+    }
+
+    fn start(checked: &'a Checked, budget: Budget, declared: Option<usize>) -> Result<Program<'a>, RunError> {
         if !checked.ok() {
             return Err(RunError::NotChecked);
         }
-        let mut m = Machine::new(checked, budget);
-        m.set_stack_bytes(stack_bytes);
-        for d in &checked.const_order {
-            let Decl::Const { value, .. } = m.decl(*d) else {
-                continue;
-            };
-            let mut fr = Frame::new(checked, d.file, m.nlocals(*d));
-            let v = m.eval(&mut fr, *value).map_err(run_error)?;
-            m.consts.insert(*d, v);
-        }
-        Ok(Program { m })
+        let mut p = Program {
+            m: Machine::new(checked, budget),
+            declared,
+        };
+        let bytes = p.stack_bytes();
+        let ran = with_stack(bytes, || {
+            p.m.reset(budget);
+            p.m.set_stack_bytes(bytes);
+            for d in &checked.const_order {
+                let Decl::Const { value, .. } = p.m.decl(*d) else {
+                    continue;
+                };
+                let mut fr = Frame::new(checked, d.file, p.m.nlocals(*d));
+                let v = p.m.eval(&mut fr, *value).map_err(run_error)?;
+                p.m.consts.insert(*d, v);
+            }
+            Ok(())
+        });
+        ran.map_err(|e| p.named(e))?;
+        Ok(p)
     }
 
     /// Calls the function `name` of the entry file with `args`; trailing parameters with a
-    /// default may be left off. Each call has the full budget.
+    /// default may be left off. Each call has the full budget the program was built with.
     pub fn call(&mut self, name: &str, args: Vec<Val>) -> Result<Outcome, RunError> {
+        let budget = self.m.meter.budget;
+        self.execute(name, args, budget).result
+    }
+
+    /// Runs one call on its own stack, under `budget`.
+    fn run(&mut self, name: &str, args: Vec<Val>, budget: Budget) -> Result<Outcome, RunError> {
         let ck = self.m.ck;
         let file = ck.file(FileId(0));
         let found = file
@@ -165,14 +241,29 @@ impl<'a> Program<'a> {
                 got: args.len(),
             });
         }
-        self.m.reset();
-        let called = self.m.call_fn(d, args, (FileId(0), Span::new(0, 0)));
-        match called.r {
-            Ok(v) => Ok(Outcome::Value(v)),
-            Err(Flow::Fail(v) | Flow::Raise(v)) => Ok(Outcome::Failed(v)),
-            Err(Flow::Trap(t)) => Err(RunError::Trap(*t)),
-            Err(Flow::Internal(i)) => Err(RunError::Internal(i)),
-            Err(_) => Ok(Outcome::Value(Val::Unit)),
+        let bytes = self.declared.unwrap_or_else(|| default_stack_bytes(&budget));
+        let r = with_stack(bytes, || {
+            self.m.reset(budget);
+            self.m.set_stack_bytes(bytes);
+            let called = self.m.call_fn(d, args, (FileId(0), Span::new(0, 0)));
+            match called.r {
+                Ok(v) => Ok(Outcome::Value(v)),
+                Err(Flow::Fail(v) | Flow::Raise(v)) => Ok(Outcome::Failed(v)),
+                Err(Flow::Trap(t)) => Err(RunError::Trap(*t)),
+                Err(Flow::Internal(i)) => Err(RunError::Internal(i)),
+                Err(_) => Ok(Outcome::Value(Val::Unit)),
+            }
+        });
+        r.map_err(|e| self.named(e))
+    }
+}
+
+impl Engine for Program<'_> {
+    fn execute(&mut self, entry: &str, args: Vec<Val>, budget: Budget) -> Execution {
+        let result = self.run(entry, args, budget);
+        Execution {
+            result,
+            counts: self.m.meter.counts(),
         }
     }
 }

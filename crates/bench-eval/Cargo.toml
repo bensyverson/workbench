@@ -7,6 +7,7 @@ version.workspace = true
 
 [dependencies]
 bench-check = { path = "../bench-check" }
+bench-rt = { path = "../bench-rt" }
 bench-math = { path = "../bench-math" }
 bench-syntax = { path = "../bench-syntax" }
 wb-base = { path = "../wb-base" }

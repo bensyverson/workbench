@@ -2,9 +2,9 @@
 
 use crate::interp::{Frame, Machine};
 use crate::place::Op;
-use crate::trap::{Flow, R, TrapKind};
-use crate::value::{Val, val_eq};
 use bench_check::{ForSource, LocalId, MatchKind, PatInfo, StmtInfo};
+use bench_rt::value::{Val, val_eq};
+use bench_rt::{Flow, R, TrapKind};
 use bench_syntax::ast::{
     AssignOp, BinaryOp, BindingPattern, BlockId, Body, Else, ExprId, ExprKind, MatchArm, PatternId, PatternKind,
     StmtId, StmtKind,

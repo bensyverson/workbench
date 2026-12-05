@@ -1,0 +1,15 @@
+[package]
+name = "bench-rt"
+description = "Bench's run-time: values, traps, budgets, the core primitives and the two value encodings, shared by every interpreter."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+bench-check = { path = "../bench-check" }
+bench-math = { path = "../bench-math" }
+bench-syntax = { path = "../bench-syntax" }
+wb-base = { path = "../wb-base" }
+
+[lints]
+workspace = true

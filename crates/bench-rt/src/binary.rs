@@ -1,0 +1,560 @@
+//! The canonical binary form of a value, from its type: for replay logs, checkpoints, storage
+//! and state hashes (`state_hash` is the sha256 of these bytes). One definition for every engine.
+//!
+//! **Layout.** `"BNV"`, the `VERSION` byte, then the *schema*: a LEB128 count of type entries and
+//! the entries (entry 0 is the value's type; the others are the types it reaches, in the order
+//! first met), so a log can be read without the program that wrote it. Then the *payload*, with
+//! no tag per value:
+//!
+//! | Type | Payload |
+//! |---|---|
+//! | integers | little-endian at their width (`int` and `u32` 4 bytes, `u16` and `i16` 2, `u8` 1) |
+//! | `f64`, `f32` | the bits, little-endian; **every NaN is the one quiet NaN**; `-0` keeps its sign |
+//! | `bool` | one byte; `Char` four bytes (the scalar value) |
+//! | `String`, `Bytes` | LEB128 byte length, the bytes |
+//! | list, set | LEB128 length, the items in order |
+//! | map | LEB128 length, then key and value of each entry **in insertion order** (iteration order is observable) |
+//! | tuple, record, `vecN` | the parts in order (`vecN`: `N` `f64`s) |
+//! | enum | LEB128 member index; union: LEB128 case index, then the case's fields |
+//! | optional | one byte (0 none, 1 present), then the value |
+//!
+//! Schema entries are a tag byte and: `0` unit; `1` int (width tag: 0 `int`, 1 `u8`, 2 `u16`,
+//! 3 `i16`, 4 `u32`); `2` float (0 `f64`, 1 `f32`); `3` bool; `4` String; `5` Char; `6` Bytes;
+//! `7` vec (size byte); `8` list (element id, `max + 1` or 0); `9` map (key id, value id);
+//! `10` set (element id); `11` tuple (count, ids); `12` optional (inner id); `13` record (name,
+//! count, then name and id of each field); `14` enum (name, count, member names); `15` union
+//! (name, count, then each case's name, field count, and fields). Names are a LEB128 length and
+//! UTF-8; ids are LEB128 entry numbers. A function type has no encoding.
+//!
+//! Encoding walks the value with an explicit stack, so a state a million levels deep hashes on
+//! any stack. Decoding recurses, and refuses nesting past `MAX_DECODE_DEPTH`.
+
+use crate::value::{Key, Rec, Val};
+use bench_check::{Checked, DeclInfo, DeclRef, FloatTy, IntTy, TyId, TyKind};
+use std::collections::HashMap;
+use std::rc::Rc;
+use wb_base::OrderedMap;
+
+/// The format's version. A change to anything above is a change of this.
+pub const VERSION: u8 = 1;
+
+/// How deeply `decode` nests before it refuses (the encoder has no limit).
+pub const MAX_DECODE_DEPTH: usize = 256;
+
+const MAGIC: &[u8; 3] = b"BNV";
+
+mod tag {
+    pub const UNIT: u8 = 0;
+    pub const INT: u8 = 1;
+    pub const FLOAT: u8 = 2;
+    pub const BOOL: u8 = 3;
+    pub const STRING: u8 = 4;
+    pub const CHAR: u8 = 5;
+    pub const BYTES: u8 = 6;
+    pub const VEC: u8 = 7;
+    pub const LIST: u8 = 8;
+    pub const MAP: u8 = 9;
+    pub const SET: u8 = 10;
+    pub const TUPLE: u8 = 11;
+    pub const OPTIONAL: u8 = 12;
+    pub const RECORD: u8 = 13;
+    pub const ENUM: u8 = 14;
+    pub const UNION: u8 = 15;
+}
+
+const QUIET_NAN_F64: u64 = 0x7ff8_0000_0000_0000;
+const QUIET_NAN_F32: u32 = 0x7fc0_0000;
+
+fn leb(out: &mut Vec<u8>, mut n: u64) {
+    loop {
+        let b = (n & 0x7f) as u8;
+        n >>= 7;
+        if n == 0 {
+            out.push(b);
+            return;
+        }
+        out.push(b | 0x80);
+    }
+}
+
+fn name(out: &mut Vec<u8>, s: &str) {
+    leb(out, s.len() as u64);
+    out.extend_from_slice(s.as_bytes());
+}
+
+fn int_width(t: IntTy) -> (u8, usize) {
+    match t {
+        IntTy::Int => (0, 4),
+        IntTy::U8 => (1, 1),
+        IntTy::U16 => (2, 2),
+        IntTy::I16 => (3, 2),
+        IntTy::U32 => (4, 4),
+    }
+}
+
+fn decl_name(ck: &Checked, d: DeclRef) -> String {
+    ck.file(d.file).parsed.file.decls[d.index as usize].head().name.clone()
+}
+
+/// The types a type directly holds, in the order its schema entry names them.
+fn children(ck: &Checked, ty: TyId) -> Result<Vec<TyId>, String> {
+    Ok(match ck.types.kind(ty) {
+        TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => vec![*elem],
+        TyKind::Map(k, v) => vec![*k, *v],
+        TyKind::Tuple(ts) => ts.clone(),
+        TyKind::Record(d) => match ck.decl(*d) {
+            Some(DeclInfo::Record { fields }) => fields.iter().map(|f| f.ty).collect(),
+            _ => return Err(format!("`{}` is not a record", ck.types.show(ty))),
+        },
+        TyKind::Union(d) => match ck.decl(*d) {
+            Some(DeclInfo::Union { cases }) => cases.iter().flat_map(|c| c.fields.iter().map(|f| f.ty)).collect(),
+            _ => return Err(format!("`{}` is not a union", ck.types.show(ty))),
+        },
+        _ => Vec::new(),
+    })
+}
+
+/// The schema of `ty`: its version-independent description, as the header carries it.
+pub fn schema(ck: &Checked, ty: TyId) -> Result<Vec<u8>, String> {
+    let mut ids: HashMap<TyId, u64> = HashMap::new();
+    let mut order: Vec<TyId> = vec![ty];
+    ids.insert(ty, 0);
+    let mut i = 0;
+    while i < order.len() {
+        for c in children(ck, order[i])? {
+            if let std::collections::hash_map::Entry::Vacant(slot) = ids.entry(c) {
+                slot.insert(order.len() as u64);
+                order.push(c);
+            }
+        }
+        i += 1;
+    }
+    let mut out = Vec::new();
+    leb(&mut out, order.len() as u64);
+    for t in &order {
+        let id = |c: &TyId| ids[c];
+        match ck.types.kind(*t) {
+            TyKind::Unit => out.push(tag::UNIT),
+            TyKind::Int(it) => out.extend([tag::INT, int_width(*it).0]),
+            TyKind::Float(f) => out.extend([tag::FLOAT, u8::from(*f == FloatTy::F32)]),
+            TyKind::Bool => out.push(tag::BOOL),
+            TyKind::String => out.push(tag::STRING),
+            TyKind::Char => out.push(tag::CHAR),
+            TyKind::Bytes => out.push(tag::BYTES),
+            TyKind::Vec(n) => out.extend([tag::VEC, *n]),
+            TyKind::List { elem, max } => {
+                out.push(tag::LIST);
+                leb(&mut out, id(elem));
+                leb(&mut out, max.map_or(0, |m| m + 1));
+            }
+            TyKind::Map(k, v) => {
+                out.push(tag::MAP);
+                leb(&mut out, id(k));
+                leb(&mut out, id(v));
+            }
+            TyKind::Set(e) => {
+                out.push(tag::SET);
+                leb(&mut out, id(e));
+            }
+            TyKind::Tuple(ts) => {
+                out.push(tag::TUPLE);
+                leb(&mut out, ts.len() as u64);
+                ts.iter().for_each(|c| leb(&mut out, id(c)));
+            }
+            TyKind::Optional(inner) => {
+                out.push(tag::OPTIONAL);
+                leb(&mut out, id(inner));
+            }
+            TyKind::Record(d) => {
+                let Some(DeclInfo::Record { fields }) = ck.decl(*d) else {
+                    return Err("a record with no declaration".into());
+                };
+                out.push(tag::RECORD);
+                name(&mut out, &decl_name(ck, *d));
+                leb(&mut out, fields.len() as u64);
+                for f in fields {
+                    name(&mut out, &f.name);
+                    leb(&mut out, id(&f.ty));
+                }
+            }
+            TyKind::Enum(d) => {
+                let Some(DeclInfo::Enum { members }) = ck.decl(*d) else {
+                    return Err("an enum with no declaration".into());
+                };
+                out.push(tag::ENUM);
+                name(&mut out, &decl_name(ck, *d));
+                leb(&mut out, members.len() as u64);
+                members.iter().for_each(|m| name(&mut out, m));
+            }
+            TyKind::Union(d) => {
+                let Some(DeclInfo::Union { cases }) = ck.decl(*d) else {
+                    return Err("a union with no declaration".into());
+                };
+                out.push(tag::UNION);
+                name(&mut out, &decl_name(ck, *d));
+                leb(&mut out, cases.len() as u64);
+                for c in cases {
+                    name(&mut out, &c.name);
+                    leb(&mut out, c.fields.len() as u64);
+                    for f in &c.fields {
+                        name(&mut out, &f.name);
+                        leb(&mut out, id(&f.ty));
+                    }
+                }
+            }
+            _ => return Err(format!("`{}` has no binary encoding", ck.types.show(*t))),
+        }
+    }
+    Ok(out)
+}
+
+fn header(ck: &Checked, ty: TyId) -> Result<Vec<u8>, String> {
+    let mut out = MAGIC.to_vec();
+    out.push(VERSION);
+    out.extend(schema(ck, ty)?);
+    Ok(out)
+}
+
+/// The bytes of `v`, a value of type `ty`: header and payload. `Err` for a type with no
+/// encoding or a value that is not of its type.
+pub fn encode(ck: &Checked, ty: TyId, v: &Val) -> Result<Vec<u8>, String> {
+    let mut out = header(ck, ty)?;
+    let mut work: Vec<(TyId, &Val)> = vec![(ty, v)];
+    let wrong = |ty: TyId, v: &Val| format!("the value {} is not a {}", v.show(), ck.types.show(ty));
+    while let Some((ty, v)) = work.pop() {
+        match (ck.types.kind(ty), v) {
+            (TyKind::Optional(_), Val::None) => out.push(0),
+            (TyKind::Optional(inner), v) => {
+                out.push(1);
+                work.push((*inner, v));
+            }
+            (TyKind::Unit, Val::Unit) => {}
+            (TyKind::Int(t), Val::Int(i)) => {
+                let (_, w) = int_width(*t);
+                out.extend_from_slice(&i.to_le_bytes()[..w]);
+            }
+            (TyKind::Float(f), Val::F64(x)) => {
+                if *f == FloatTy::F32 {
+                    let b = if x.is_nan() {
+                        QUIET_NAN_F32
+                    } else {
+                        (*x as f32).to_bits()
+                    };
+                    out.extend_from_slice(&b.to_le_bytes());
+                } else {
+                    out.extend_from_slice(&canonical_f64(*x).to_le_bytes());
+                }
+            }
+            (TyKind::Bool, Val::Bool(b)) => out.push(u8::from(*b)),
+            (TyKind::Char, Val::Char(c)) => out.extend_from_slice(&(*c as u32).to_le_bytes()),
+            (TyKind::String, Val::Str(s)) => name(&mut out, s),
+            (TyKind::Bytes, Val::List(xs)) => {
+                leb(&mut out, xs.len() as u64);
+                out.extend(xs.iter().map(|x| x.as_int() as u8));
+            }
+            (TyKind::Vec(n), Val::Vec(m, a)) if n == m => {
+                for x in &a[..*n as usize] {
+                    out.extend_from_slice(&canonical_f64(*x).to_le_bytes());
+                }
+            }
+            (TyKind::List { elem, .. }, Val::List(xs)) => {
+                leb(&mut out, xs.len() as u64);
+                work.extend(xs.iter().rev().map(|x| (*elem, x)));
+            }
+            (TyKind::Set(elem), Val::Set(s)) => {
+                leb(&mut out, s.len() as u64);
+                let items: Vec<&Val> = s.keys().map(|k| &k.0).collect();
+                work.extend(items.into_iter().rev().map(|x| (*elem, x)));
+            }
+            (TyKind::Map(k, vt), Val::Map(m)) => {
+                leb(&mut out, m.len() as u64);
+                let entries: Vec<(&Val, &Val)> = m.iter().map(|(key, val)| (&key.0, val)).collect();
+                for (key, val) in entries.into_iter().rev() {
+                    work.push((*vt, val));
+                    work.push((*k, key));
+                }
+            }
+            (TyKind::Tuple(ts), Val::Tuple(xs)) if ts.len() == xs.len() => {
+                work.extend(ts.iter().zip(xs.iter()).rev().map(|(t, x)| (*t, x)));
+            }
+            (TyKind::Record(d), Val::Record(r)) if r.decl == *d => {
+                let Some(DeclInfo::Record { fields }) = ck.decl(*d) else {
+                    return Err(wrong(ty, v));
+                };
+                if fields.len() != r.fields.len() {
+                    return Err(wrong(ty, v));
+                }
+                work.extend(fields.iter().zip(&r.fields).rev().map(|(f, x)| (f.ty, x)));
+            }
+            (TyKind::Enum(d), Val::Enum(e, i)) if e == d => leb(&mut out, u64::from(*i)),
+            (TyKind::Union(d), Val::Case(r)) if r.decl == *d => {
+                let Some(DeclInfo::Union { cases }) = ck.decl(*d) else {
+                    return Err(wrong(ty, v));
+                };
+                let Some(c) = cases.get(r.index as usize).filter(|c| c.fields.len() == r.fields.len()) else {
+                    return Err(wrong(ty, v));
+                };
+                leb(&mut out, u64::from(r.index));
+                work.extend(c.fields.iter().zip(&r.fields).rev().map(|(f, x)| (f.ty, x)));
+            }
+            _ => return Err(wrong(ty, v)),
+        }
+        // A list past its `max` is not a value of its type.
+        if let (TyKind::List { max: Some(m), .. }, Val::List(xs)) = (ck.types.kind(ty), v)
+            && xs.len() as u64 > *m
+        {
+            return Err(format!("a list of {} items is past its max {m}", xs.len()));
+        }
+    }
+    Ok(out)
+}
+
+fn canonical_f64(x: f64) -> u64 {
+    if x.is_nan() { QUIET_NAN_F64 } else { x.to_bits() }
+}
+
+/// The state hash: the sha256 of the canonical binary form, equal for equal states however
+/// they were built.
+pub fn state_hash(ck: &Checked, ty: TyId, v: &Val) -> Result<[u8; 32], String> {
+    Ok(wb_base::sha256(&encode(ck, ty, v)?))
+}
+
+/// The value of type `ty` in `bytes`, or what is wrong and where. The header must be the one
+/// `ty` writes (a log from another type or version is refused), the payload must be what the
+/// canonical form would write (a NaN with other bits is refused), and nothing may follow it.
+pub fn decode(ck: &Checked, ty: TyId, bytes: &[u8]) -> Result<Val, String> {
+    if bytes.len() < 4 || &bytes[..3] != MAGIC {
+        return Err("not a Bench value: the bytes do not start with \"BNV\"".into());
+    }
+    if bytes[3] != VERSION {
+        return Err(format!(
+            "version {} is not readable (this reads version {VERSION})",
+            bytes[3]
+        ));
+    }
+    let want = header(ck, ty)?;
+    if !bytes.starts_with(&want) {
+        return Err(format!(
+            "the schema differs: these bytes were written for another type than {}",
+            ck.types.show(ty)
+        ));
+    }
+    let mut r = Reader {
+        ck,
+        bytes,
+        pos: want.len(),
+    };
+    let v = r.value(ty, 0)?;
+    if r.pos != bytes.len() {
+        return Err(r.err("bytes follow the value"));
+    }
+    Ok(v)
+}
+
+struct Reader<'a> {
+    ck: &'a Checked,
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl Reader<'_> {
+    fn err(&self, msg: &str) -> String {
+        format!("at byte {}: {msg}", self.pos)
+    }
+
+    fn take(&mut self, n: usize) -> Result<&[u8], String> {
+        let end = self.pos.checked_add(n).filter(|e| *e <= self.bytes.len());
+        let Some(end) = end else {
+            return Err(self.err("the bytes end inside a value"));
+        };
+        let s = &self.bytes[self.pos..end];
+        self.pos = end;
+        Ok(s)
+    }
+
+    fn leb(&mut self) -> Result<u64, String> {
+        let mut n = 0u64;
+        for shift in (0..70).step_by(7) {
+            let b = self.take(1)?[0];
+            if shift == 63 && b > 1 {
+                return Err(self.err("a length that does not fit 64 bits"));
+            }
+            n |= u64::from(b & 0x7f) << shift;
+            if b & 0x80 == 0 {
+                return Ok(n);
+            }
+        }
+        Err(self.err("a length that does not fit 64 bits"))
+    }
+
+    /// A count of items that must each take at least `min` bytes: refused if the bytes left
+    /// cannot hold it, so a forged length allocates nothing.
+    fn count(&mut self, min: usize) -> Result<usize, String> {
+        let n = self.leb()?;
+        let left = (self.bytes.len() - self.pos) as u64;
+        if n.saturating_mul(min as u64) > left {
+            return Err(self.err("a length past the end of the bytes"));
+        }
+        Ok(n as usize)
+    }
+
+    fn f64(&mut self) -> Result<f64, String> {
+        let b = u64::from_le_bytes(self.take(8)?.try_into().expect("8 bytes"));
+        let x = f64::from_bits(b);
+        if x.is_nan() && b != QUIET_NAN_F64 {
+            return Err(self.err("a NaN that is not the canonical quiet NaN"));
+        }
+        Ok(x)
+    }
+
+    fn value(&mut self, ty: TyId, depth: usize) -> Result<Val, String> {
+        if depth > MAX_DECODE_DEPTH {
+            return Err(self.err("nested deeper than the reader holds"));
+        }
+        let ck = self.ck;
+        let d = depth + 1;
+        Ok(match ck.types.kind(ty).clone() {
+            TyKind::Optional(inner) => match self.take(1)?[0] {
+                0 => Val::None,
+                1 => self.value(inner, d)?,
+                _ => return Err(self.err("an optional's flag is not 0 or 1")),
+            },
+            TyKind::Unit => Val::Unit,
+            TyKind::Int(t) => {
+                let (_, w) = int_width(t);
+                let mut b = [0u8; 8];
+                b[..w].copy_from_slice(self.take(w)?);
+                let raw = u64::from_le_bytes(b);
+                Val::Int(match t {
+                    IntTy::Int => raw as u32 as i32 as i64,
+                    IntTy::I16 => raw as u16 as i16 as i64,
+                    _ => raw as i64,
+                })
+            }
+            TyKind::Float(FloatTy::F32) => {
+                let b = u32::from_le_bytes(self.take(4)?.try_into().expect("4 bytes"));
+                let x = f32::from_bits(b);
+                if x.is_nan() && b != QUIET_NAN_F32 {
+                    return Err(self.err("a NaN that is not the canonical quiet NaN"));
+                }
+                Val::F64(f64::from(x))
+            }
+            TyKind::Float(FloatTy::F64) => Val::F64(self.f64()?),
+            TyKind::Bool => match self.take(1)?[0] {
+                0 => Val::Bool(false),
+                1 => Val::Bool(true),
+                _ => return Err(self.err("a bool is not 0 or 1")),
+            },
+            TyKind::Char => {
+                let n = u32::from_le_bytes(self.take(4)?.try_into().expect("4 bytes"));
+                match char::from_u32(n) {
+                    Some(c) => Val::Char(c),
+                    None => return Err(self.err("a Char that is not a Unicode scalar value")),
+                }
+            }
+            TyKind::String => {
+                let n = self.count(1)?;
+                match std::str::from_utf8(self.take(n)?) {
+                    Ok(s) => Val::str(s),
+                    Err(_) => return Err(self.err("a String that is not UTF-8")),
+                }
+            }
+            TyKind::Bytes => {
+                let n = self.count(1)?;
+                Val::list(self.take(n)?.iter().map(|b| Val::Int(i64::from(*b))).collect())
+            }
+            TyKind::Vec(n) => {
+                let mut a = [0.0; 4];
+                for slot in a.iter_mut().take(n as usize) {
+                    *slot = self.f64()?;
+                }
+                Val::Vec(n, Rc::new(a))
+            }
+            TyKind::List { elem, max } => {
+                let n = self.count(0)?;
+                if let Some(m) = max
+                    && n as u64 > m
+                {
+                    return Err(self.err(&format!("a list of {n} items is past its max {m}")));
+                }
+                let mut xs = Vec::with_capacity(n.min(self.bytes.len()));
+                for _ in 0..n {
+                    xs.push(self.value(elem, d)?);
+                }
+                Val::list(xs)
+            }
+            TyKind::Set(elem) => {
+                let n = self.count(0)?;
+                let mut s: OrderedMap<Key, ()> = OrderedMap::new();
+                for _ in 0..n {
+                    if s.insert(Key(self.value(elem, d)?), ()).is_some() {
+                        return Err(self.err("a duplicate set member"));
+                    }
+                }
+                Val::Set(Rc::new(s))
+            }
+            TyKind::Map(k, vt) => {
+                let n = self.count(0)?;
+                let mut m: OrderedMap<Key, Val> = OrderedMap::new();
+                for _ in 0..n {
+                    let key = self.value(k, d)?;
+                    let val = self.value(vt, d)?;
+                    if m.insert(Key(key), val).is_some() {
+                        return Err(self.err("a duplicate map key"));
+                    }
+                }
+                Val::Map(Rc::new(m))
+            }
+            TyKind::Tuple(ts) => {
+                let mut xs = Vec::new();
+                for t in ts {
+                    xs.push(self.value(t, d)?);
+                }
+                Val::Tuple(Rc::new(xs))
+            }
+            TyKind::Record(decl) => {
+                let Some(DeclInfo::Record { fields }) = ck.decl(decl) else {
+                    return Err(self.err("a record with no declaration"));
+                };
+                let mut xs = Vec::new();
+                for f in fields {
+                    xs.push(self.value(f.ty, d)?);
+                }
+                Val::Record(Rc::new(Rec {
+                    decl,
+                    index: 0,
+                    fields: xs,
+                }))
+            }
+            TyKind::Enum(decl) => {
+                let Some(DeclInfo::Enum { members }) = ck.decl(decl) else {
+                    return Err(self.err("an enum with no declaration"));
+                };
+                let i = self.leb()?;
+                if i >= members.len() as u64 {
+                    return Err(self.err(&format!("member {i} of an enum with {} members", members.len())));
+                }
+                Val::Enum(decl, i as u32)
+            }
+            TyKind::Union(decl) => {
+                let Some(DeclInfo::Union { cases }) = ck.decl(decl) else {
+                    return Err(self.err("a union with no declaration"));
+                };
+                let i = self.leb()?;
+                let Some(c) = cases.get(i as usize).filter(|_| i <= u64::from(u32::MAX)) else {
+                    return Err(self.err(&format!("case {i} of a union with {} cases", cases.len())));
+                };
+                let mut xs = Vec::new();
+                for f in &c.fields {
+                    xs.push(self.value(f.ty, d)?);
+                }
+                Val::Case(Rc::new(Rec {
+                    decl,
+                    index: i as u32,
+                    fields: xs,
+                }))
+            }
+            _ => return Err(self.err("a type with no binary encoding")),
+        })
+    }
+}

@@ -62,15 +62,6 @@ pub trait Host: SourceProvider {
     fn read_bytes(&self, path: &str) -> Result<Vec<u8>, String>;
     /// Writes a file; the only verbs that call it are the ones that say they write.
     fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), String>;
-
-    /// The stack, in bytes, this host runs the interpreter on. The default is what the default
-    /// depth budget needs (`Budget::stack_bytes`) on a native host, which runs `run_cli` on a
-    /// thread of that size, and `WASM_STACK_BYTES` (the link-time stack) in wasm. A run whose
-    /// own budget asks for more depth than the stack holds ends in a `depth` trap, not an
-    /// overflow.
-    fn stack_bytes(&self) -> usize {
-        bench_eval::default_stack_bytes(&bench_eval::Budget::default())
-    }
 }
 
 /// Runs `wb <args>`: the whole command line after the program name.

@@ -466,3 +466,51 @@ fn a_cell_budget_smaller_than_the_places_traps_before_formatting() {
         "trap:cells"
     );
 }
+
+// ---- [decide.int-pow]: the exact power, and overflow exactly when it does not fit ----
+
+rt!(
+    int_pow_zero_exponent_is_one_even_for_zero,
+    "decide.int-pow",
+    "fn main() -> (int, u8, u32, int) { let z: int = 0\nlet u: u8 = 0\nlet w: u32 = 0\nlet m: int = -7\nreturn (z ** 0, u ** 0, w ** 0, m ** 0) }",
+    "(1, 1, 1, 1)"
+);
+
+rt!(
+    int_pow_range_edges_of_every_type,
+    "decide.int-pow",
+    "fn main() -> (int, i16, u8, u16, u32) { let m: int = -2\nlet s: i16 = -2\nlet b: u8 = 2\nlet h: u16 = 2\nlet w: u32 = 3\nreturn (m ** 31, s ** 15, b ** 7, h ** 15, w ** 20) }",
+    "(-2147483648, -32768, 128, 32768, 3486784401)"
+);
+
+#[test]
+fn int_pow_one_past_the_edge_overflows_in_every_type() {
+    let _rule: &str = "decide.int-pow";
+    for (ty, exp) in [("int", 31), ("i16", 15), ("u8", 8), ("u16", 16), ("u32", 32)] {
+        let src = format!("fn main() -> {ty} {{ let b: {ty} = 2\nreturn b ** {exp} }}");
+        assert_eq!(common::show(&src), "trap:overflow", "{ty} 2 ** {exp}");
+        let ok = format!("fn main() -> {ty} {{ let b: {ty} = 2\nreturn b ** {} }}", exp - 1);
+        assert!(!common::show(&ok).starts_with("trap"), "{ty} 2 ** {}", exp - 1);
+    }
+}
+
+rt!(
+    int_pow_overflows_though_every_step_before_it_fits,
+    "decide.int-pow",
+    "fn main() -> u32 { let a: u32 = 65536\nreturn a ** 2 }",
+    "trap:overflow"
+);
+
+rt!(
+    int_pow_of_minus_one_alternates_for_a_huge_exponent,
+    "decide.int-pow",
+    "fn main() -> (int, int) { let m: int = -1\nlet e: int = 2147483647\nlet f: int = 2147483646\nreturn (m ** e, m ** f) }",
+    "(-1, 1)"
+);
+
+rt!(
+    int_pow_negative_exponent_is_its_own_trap_not_overflow,
+    "decide.int-pow",
+    "fn main() -> int { let b: int = 2147483647\nlet e: int = -1\nreturn b ** e }",
+    "trap:negative-exponent"
+);

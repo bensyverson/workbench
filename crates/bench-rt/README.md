@@ -1,0 +1,60 @@
+# bench-rt: the run-time under every Bench interpreter
+
+The values, traps, budgets, core primitives and value encodings that [bench-eval](../bench-eval/README.md) (the tree walker) and the IR interpreter (later, with heap frames and no host recursion) share. Two independent copies of `split` would test `split` twice; one copy means a difference between the engines is a lowering bug, not a hunt for whose `split` is wrong ([the IR design](../../project/2026-12-04-bench-ir-design.md), "The two interpreters, and parity"). It holds no interpreter: no tree walking, no control flow beyond what a primitive needs. Math comes from `bench-math`. No I/O, no crate beyond the workspace's, builds for `wasm32-unknown-unknown`.
+
+```rust
+use bench_rt::{Budget, Meter, TrapKind};
+
+let mut meter = Meter::new(Budget { steps: 2, depth: 4, cells: 100 });
+assert!(meter.tick().is_ok() && meter.tick().is_ok());
+assert_eq!(meter.tick(), Err(TrapKind::Steps));
+```
+
+## API
+
+| Item | Does |
+|---|---|
+| `Val`, `Rec`, `FuncVal`, `Key`; `val_eq`, `same_value_zero`, `val_cmp` | the run-time value: an `Rc` per heap value, changed by `Rc::make_mut`; `==` is IEEE, keys and `contains` are SameValueZero (`value.rs`) |
+| `TrapKind`, `Trap { kind, file, span, function }`, `TrapKind::code()` | the nine names of `[decide.trap-names]`: `index`, `overflow`, `division-by-zero`, `conversion`, `capacity`, `negative-exponent`, `steps`, `depth`, `cells`. An engine makes a trap with `Trap::new` and names the function once, where it leaves the run (`Trap::name_function`) |
+| `Budget`, `Meter`, `Counts` | the limits and the counters that enforce them by `[decide.budgets]`: `tick` (a loop pass or a call), `enter`/`leave` (depth), `charge`/`guard` (cells); `Counts` is steps, **peak** depth and cells |
+| `Engine::execute(entry, args, budget) -> Execution` | what an interpreter offers: the outcome or error (`Execution::result`) and the counts, also for a run that trapped. A call owns its stack |
+| `Budget::stack_bytes`, `default_stack_bytes`, `NATIVE_STACK_CAP`, `WASM_STACK_BYTES` | the stack a call needs for its depth budget; a native engine runs the call on a thread of `default_stack_bytes` (the budget's, up to the cap), a wasm build on its link-time stack |
+| `Outcome`, `RunError`, `Internal`, `Flow`, `R` | a value or a failure; why a run gave neither (a trap, an internal error, a bad call); the interpreters' control flow |
+| `CoreHost`, `CoreCx` | what the primitives ask of an engine (`charge`, `guard`, `trap_at`, `call_value`, type kinds); `core_call`, `core_by_value` and `property` are its provided methods: every string, list, map, set, math and parsing primitive with its traps and cell charge |
+| `num`, `fmt` | integer and float arithmetic per type with its trap kinds; `String(x)`, `toFixed` and the rest as JavaScript prints them, with Bench's words |
+| `binary::{encode, decode, state_hash, schema}` | the canonical binary form (below) |
+| `json::{val_to_json, json_to_val}` | the JSON form (below); a field's default is run by a callback the host gives |
+
+## The two encodings
+
+Both are made from the type table (`bench_check::Checked`), once, here. The format and table are in the module docs (`src/binary.rs`, `src/json.rs`); in short:
+
+- **Binary** (replay logs, checkpoints, storage, state hashes). `"BNV"`, a version byte, a schema of the types the value reaches (so a log reads without its program), then an untagged payload. Canonical: **every NaN is one quiet NaN**, `-0` keeps its sign, map entries are in insertion order. `state_hash` is the sha256 of the bytes (`wb_base::sha256`); two states that differ only in a NaN's bits hash alike, and two maps with the same entries in another order do not (iteration order is observable). Encoding is iterative and has no depth limit; decoding refuses nesting past 256 and anything not canonical. A change of the format is a change of `binary::VERSION` and of the goldens in `tests/encodings.rs`.
+- **JSON** (arguments, results, goldens, snippets). Maps are always `[key, value]` pairs in insertion order; a union case is `{"<case>": {<fields>}}` (`"<case>"` with no fields); `nan`, `inf`, `-inf` are strings; `-0` is `-0`. Reading is strict and its errors carry a path (`$.rays[3].dir[1]: expected f64, got "x"`): unknown fields, duplicate keys and members, a list past its `max`, an integer not whole or out of range, an `f32` out of range are all refused.
+
+## Decisions the spec left open
+
+- **A trap's `function` is the last declaration that starts at or before its span** (a function or constant; empty inside a type declaration, as a field default). Found once, where the trap leaves the run, so no hot path looks it up.
+- **`Counts::depth` is the peak depth**, because depth is back to 0 when a call ends.
+- **A native call's stack is capped at `NATIVE_STACK_CAP` (256 MiB)**, so a depth budget of a billion reserves no more than that and ends in a `depth` trap when the stack is spent. Pages are reserved, not touched.
+- **Hashing hashes a node from its parts**, so a shared node is hashed once; hash values changed from before (they are process-local and were never stored).
+- **A decode refuses a NaN that is not the canonical one** rather than read it, so the bytes of a value are the only bytes that decode to it.
+- **The binary header carries the schema; `decode` takes the type from the caller's program and refuses a log whose header differs.** Reading a log with no program (printing it from the schema alone) is not built.
+
+## Tests
+
+`cargo test -p bench-rt`.
+
+| File | Holds |
+|---|---|
+| `tests/encodings.rs` | round trips of both encodings over 300 generated values of each of ten types (a recursive union, a recursive map, event records, every scalar, `nan` payloads, `-0`); binary goldens and a pinned state hash (checked against Python's `hashlib`, not this crate); the refusals; a million-deep value on a 256 KiB stack; the JSON error paths and strictness |
+| `tests/values.rs` | `==`, SameValueZero and hashing over doubling DAGs: linear time, and a `nan` inside makes a value unequal to itself even through one shared pointer |
+| `tests/common/mod.rs` | the type-directed value generator |
+
+The primitives are tested through the interpreter that calls them (`bench-eval`'s `tests/`), against the rule ids in LANGUAGE.md.
+
+## Traps
+
+- **A new primitive needs the engine's meter** → add what it needs to `CoreHost` (not a field of one engine) so the IR interpreter gets it too; the extension traits `StrOps`, `ListOps`, `MathOps` hold the bodies. (confirmed 2026-12-04)
+- **`==` of a value with a `nan` in it was true for the same `Rc`** → never shortcut `Rc::ptr_eq` under IEEE; only SameValueZero is reflexive. `tests/values.rs` catches it. (confirmed 2026-12-04)
+- **A binary golden changed** → the format changed: bump `binary::VERSION`, then re-derive the hex by hand from the layout in `src/binary.rs`, never by pasting what the encoder printed. (confirmed 2026-12-04)

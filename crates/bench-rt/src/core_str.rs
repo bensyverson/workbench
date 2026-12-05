@@ -1,7 +1,7 @@
 //! String functions (`[str.fn]`). Strings are counted and sliced by code point.
 
 use crate::core::CoreCx;
-use crate::interp::Machine;
+use crate::core::CoreHost;
 use crate::trap::R;
 use crate::value::Val;
 use std::rc::Rc;
@@ -73,9 +73,9 @@ fn parse_int(s: &str) -> Option<i64> {
     s.parse::<i64>().ok().filter(|v| (-2147483648..=2147483647).contains(v))
 }
 
-impl<'a> Machine<'a> {
+pub(crate) trait StrOps: CoreHost {
     #[inline(never)]
-    pub(crate) fn core_str(&mut self, name: &str, args: &mut [Val], cx: &CoreCx) -> Option<R> {
+    fn core_str(&mut self, name: &str, args: &mut [Val], cx: &CoreCx) -> Option<R> {
         let s = match &args[0] {
             Val::Str(s) => s.clone(),
             _ => return None,
@@ -166,3 +166,5 @@ impl<'a> Machine<'a> {
         }))
     }
 }
+
+impl<T: CoreHost> StrOps for T {}

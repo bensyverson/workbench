@@ -10,6 +10,7 @@
 use bench_check::{DeclRef, FileId, LocalId};
 use bench_syntax::ast::ExprId;
 use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use wb_base::OrderedMap;
@@ -151,32 +152,6 @@ impl Drop for Val {
 
 // ---- hashing ----
 
-/// One hasher's share of `hash_val`'s work.
-struct HashLevel<'a> {
-    hasher: std::collections::hash_map::DefaultHasher,
-    /// What is still to feed the hasher, last first.
-    work: Vec<&'a Val>,
-    kind: LevelKind<'a>,
-}
-
-enum LevelKind<'a> {
-    /// The bottom level: its hash is the answer.
-    Root,
-    /// One entry of a map or set: its hash is added into the sum below it.
-    Entry,
-    /// A map or set: the entries still to start (key, value), and the sum of those done.
-    /// Order-free, so each entry has a hasher of its own and the hashes are added.
-    Sum(Vec<(&'a Val, Option<&'a Val>)>, u64),
-}
-
-fn level<'a>(kind: LevelKind<'a>, work: Vec<&'a Val>) -> HashLevel<'a> {
-    HashLevel {
-        hasher: std::collections::hash_map::DefaultHasher::new(),
-        work,
-        kind,
-    }
-}
-
 /// Feeds a value that holds no other value; false for one that does.
 fn hash_scalar<H: Hasher>(v: &Val, hh: &mut H) -> bool {
     match v {
@@ -195,61 +170,126 @@ fn hash_scalar<H: Hasher>(v: &Val, hh: &mut H) -> bool {
     true
 }
 
-/// Hashes with an explicit stack of levels, never recursing on the value's depth.
+/// The address of what a heap value shares, or `None` for a value that holds no other value.
+fn node_id(v: &Val) -> Option<usize> {
+    Some(match v {
+        Val::List(x) | Val::Tuple(x) => Rc::as_ptr(x) as *const () as usize,
+        Val::Map(x) => Rc::as_ptr(x) as *const () as usize,
+        Val::Set(x) => Rc::as_ptr(x) as *const () as usize,
+        Val::Record(x) | Val::Case(x) => Rc::as_ptr(x) as *const () as usize,
+        _ => return None,
+    })
+}
+
+/// One composite value being hashed: its own hasher, which child is next, and the order-free
+/// sum of a map's or set's entries.
+struct HashFrame<'a> {
+    v: &'a Val,
+    id: usize,
+    next: usize,
+    hasher: std::collections::hash_map::DefaultHasher,
+    sum: u64,
+    /// A map entry's key hash, waiting for its value's.
+    key: u64,
+}
+
+impl<'a> HashFrame<'a> {
+    fn new(v: &'a Val, id: usize) -> HashFrame<'a> {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        match v {
+            Val::List(xs) | Val::Tuple(xs) => (0u8, xs.len()).hash(&mut hasher),
+            Val::Map(m) => (1u8, m.len()).hash(&mut hasher),
+            Val::Set(s) => (2u8, s.len()).hash(&mut hasher),
+            Val::Record(r) | Val::Case(r) => (3u8, r.index, r.fields.len()).hash(&mut hasher),
+            _ => {}
+        }
+        HashFrame {
+            v,
+            id,
+            next: 0,
+            hasher,
+            sum: 0,
+            key: 0,
+        }
+    }
+
+    /// The child to hash next, if any.
+    fn child(&self) -> Option<&'a Val> {
+        let i = self.next;
+        match self.v {
+            Val::List(xs) | Val::Tuple(xs) => xs.get(i),
+            Val::Record(r) | Val::Case(r) => r.fields.get(i),
+            Val::Map(m) => m
+                .get_index(i / 2)
+                .map(|(k, v)| if i.is_multiple_of(2) { &k.0 } else { v }),
+            Val::Set(s) => s.get_index(i).map(|(k, ())| &k.0),
+            _ => None,
+        }
+    }
+
+    /// Takes in the hash of the child `child()` gave.
+    fn absorb(&mut self, h: u64) {
+        match self.v {
+            Val::Map(_) => {
+                if self.next.is_multiple_of(2) {
+                    self.key = h;
+                } else {
+                    let mut e = std::collections::hash_map::DefaultHasher::new();
+                    (self.key, h).hash(&mut e);
+                    self.sum = self.sum.wrapping_add(e.finish());
+                }
+            }
+            Val::Set(_) => self.sum = self.sum.wrapping_add(h),
+            _ => h.hash(&mut self.hasher),
+        }
+        self.next += 1;
+    }
+
+    fn finish(mut self) -> u64 {
+        self.sum.hash(&mut self.hasher);
+        self.hasher.finish()
+    }
+}
+
+/// A value's own hash, over its parts, so that a node's hash is its parts' and nothing about
+/// where it stands: that is what lets a shared node be hashed once. Iterative (a chain millions
+/// deep costs no native stack), and each distinct node is visited once however many ways it is
+/// reached (a doubling DAG is linear, not exponential): `memo` holds what each is worth.
 fn hash_val<H: Hasher>(v: &Val, h: &mut H) {
-    // A value that holds nothing needs no levels (and no allocation): the same hash the loop gives.
     let mut hh = std::collections::hash_map::DefaultHasher::new();
     if hash_scalar(v, &mut hh) {
         return hh.finish().hash(h);
     }
-    let mut levels = vec![level(LevelKind::Root, vec![v])];
+    let mut memo: HashMap<usize, u64> = HashMap::new();
+    let root = node_id(v).expect("a composite value");
+    let mut frames = vec![HashFrame::new(v, root)];
     let result = loop {
-        let top = levels.len() - 1;
-        // A map or set starts its next entry.
-        if let LevelKind::Sum(pending, _) = &mut levels[top].kind
-            && let Some((k, v)) = pending.pop()
-        {
-            let work = v.into_iter().chain([k]).collect();
-            levels.push(level(LevelKind::Entry, work));
-            continue;
-        }
-        let Some(x) = levels[top].work.pop() else {
-            let done = levels.pop().expect("a level");
-            let hash = done.hasher.finish();
-            match (done.kind, levels.last_mut()) {
-                (LevelKind::Entry, Some(parent)) => {
-                    if let LevelKind::Sum(_, sum) = &mut parent.kind {
-                        *sum = sum.wrapping_add(hash);
-                    }
+        let top = frames.len() - 1;
+        let Some(child) = frames[top].child() else {
+            let done = frames.pop().expect("a frame");
+            let id = done.id;
+            let hash = done.finish();
+            memo.insert(id, hash);
+            match frames.last_mut() {
+                Some(parent) => {
+                    parent.absorb(hash);
+                    continue;
                 }
-                (LevelKind::Sum(_, sum), Some(parent)) => sum.hash(&mut parent.hasher),
-                _ => break hash,
+                None => break hash,
             }
-            continue;
         };
-        let lv = &mut levels[top];
-        let hh = &mut lv.hasher;
-        if hash_scalar(x, hh) {
+        let mut sh = std::collections::hash_map::DefaultHasher::new();
+        if hash_scalar(child, &mut sh) {
+            frames[top].absorb(sh.finish());
             continue;
         }
-        match x {
-            Val::List(xs) | Val::Tuple(xs) => {
-                xs.len().hash(hh);
-                lv.work.extend(xs.iter().rev());
+        let id = node_id(child).expect("a composite value");
+        match memo.get(&id) {
+            Some(known) => {
+                let known = *known;
+                frames[top].absorb(known);
             }
-            Val::Map(m) => {
-                let pending = m.iter().map(|(k, v)| (&k.0, Some(v))).collect();
-                levels.push(level(LevelKind::Sum(pending, 0), Vec::new()));
-            }
-            Val::Set(s) => {
-                let pending = s.keys().map(|k| (&k.0, None)).collect();
-                levels.push(level(LevelKind::Sum(pending, 0), Vec::new()));
-            }
-            Val::Record(r) | Val::Case(r) => {
-                r.index.hash(hh);
-                lv.work.extend(r.fields.iter().rev());
-            }
-            _ => {}
+            None => frames.push(HashFrame::new(child, id)),
         }
     };
     result.hash(h)
@@ -283,12 +323,33 @@ fn num_eq(a: f64, b: f64, szero: bool) -> bool {
     a == b || (szero && a.is_nan() && b.is_nan())
 }
 
-/// Compares with a stack of pairs still to compare, so a deep chain costs no native stack.
+/// How many pairs `eq` compares before it starts remembering which it has: a short comparison
+/// pays nothing for the set, and a long one is cut to the distinct pairs.
+const EQ_UNMEMOIZED: usize = 64;
+
+/// Compares with a stack of pairs still to compare, so a deep chain costs no native stack, and
+/// never compares the same pair of nodes twice, so a DAG that shares nodes costs its distinct
+/// nodes, not its paths. A pair already seen is skipped, which is sound: the first visit either
+/// found a difference (and `eq` returned false) or is still pending on the stack.
+///
+/// Two handles to one node are equal under SameValueZero (it is reflexive) and skipped at once.
+/// Under IEEE they are not necessarily equal: a `nan` inside makes a value unequal to itself,
+/// so there the node is compared like any other pair.
 fn eq(a: &Val, b: &Val, z: bool) -> bool {
     let mut pairs: Vec<(&Val, &Val)> = Vec::new();
+    let mut seen: HashSet<(usize, usize)> = HashSet::new();
+    let mut compared = 0usize;
     let mut cur = (a, b);
     loop {
-        if !eq_one(cur.0, cur.1, z, &mut pairs) {
+        let skip = match (node_id(cur.0), node_id(cur.1)) {
+            (Some(x), Some(y)) if z && x == y && std::mem::discriminant(cur.0) == std::mem::discriminant(cur.1) => true,
+            (Some(x), Some(y)) => {
+                compared += 1;
+                compared > EQ_UNMEMOIZED && !seen.insert((x, y))
+            }
+            _ => false,
+        };
+        if !skip && !eq_one(cur.0, cur.1, z, &mut pairs) {
             return false;
         }
         match pairs.pop() {

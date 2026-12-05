@@ -6,9 +6,10 @@
 //! list for every call.
 
 use crate::interp::{Frame, Machine};
-use crate::trap::{Flow, R, TrapKind};
-use crate::value::{Key, Val};
 use bench_check::{FileId, IndexKind, LocalId, Res};
+use bench_rt::CoreHost;
+use bench_rt::value::{Key, Val};
+use bench_rt::{Flow, R, TrapKind};
 use bench_syntax::ast::{ExprId, ExprKind};
 use std::rc::Rc;
 use wb_base::Span;
@@ -95,13 +96,7 @@ impl<'a> Machine<'a> {
         };
         let mut added = 0usize;
         let parent = nav(root, parents, fid, place.span, &mut added)?;
-        let bad = || {
-            Flow::Trap(Box::new(crate::trap::Trap {
-                kind: TrapKind::Index,
-                file: fid,
-                span: place.span,
-            }))
-        };
+        let bad = || Flow::Trap(Box::new(bench_rt::Trap::new(TrapKind::Index, fid, place.span)));
         let r = match (last, parent) {
             (Proj::Field(i), Val::Record(r)) => Ok(apply(&mut Rc::make_mut(r).fields[*i], op)),
             (Proj::Tuple(i), Val::Tuple(t)) => Ok(apply(&mut Rc::make_mut(t)[*i], op)),
@@ -159,7 +154,7 @@ fn nav<'v>(v: &'v mut Val, path: &[Proj], fid: FileId, span: Span, added: &mut u
     let Some((p, rest)) = path.split_first() else {
         return Ok(v);
     };
-    let bad = |kind| Flow::Trap(Box::new(crate::trap::Trap { kind, file: fid, span }));
+    let bad = |kind| Flow::Trap(Box::new(bench_rt::Trap::new(kind, fid, span)));
     let next: &mut Val = match (p, v) {
         (Proj::Field(i), Val::Record(r)) => &mut Rc::make_mut(r).fields[*i],
         (Proj::Tuple(i), Val::Tuple(t)) => &mut Rc::make_mut(t)[*i],
@@ -176,10 +171,10 @@ fn nav<'v>(v: &'v mut Val, path: &[Proj], fid: FileId, span: Span, added: &mut u
             }
             match m.get_mut(&key) {
                 Some(slot) => slot,
-                None => return Err(Flow::Internal(crate::trap::Internal { file: fid, span })),
+                None => return Err(Flow::Internal(bench_rt::Internal { file: fid, span })),
             }
         }
-        _ => return Err(Flow::Internal(crate::trap::Internal { file: fid, span })),
+        _ => return Err(Flow::Internal(bench_rt::Internal { file: fid, span })),
     };
     nav(next, rest, fid, span, added)
 }

@@ -48,9 +48,9 @@ A Cargo workspace at the repository root (`Cargo.toml`, `Cargo.lock`, `rust-tool
 | `wb-base` | `Span` and the UTF-16 offset map, the diagnostic shape (`code, severity, message, tip, range, loc, edits`), the code registry, an insertion-ordered map, canonical JSON write and read, sha256, a seeded RNG |
 | `bench-syntax` | lexer, parser, a typed AST in an arena |
 | `bench-check` | names, types, flow, modules (stage 2); the checked tree |
-| `bench-eval` | the reference interpreter over the checked tree; build-time evaluation; values, traps, budgets |
+| `bench-eval` | the reference interpreter over the checked tree; build-time evaluation (its values, traps, budgets and primitives are `bench-rt`'s) |
 | `bench-math` | Bench's own math, ported from V8's fdlibm, so native and wasm agree bit for bit (the JS references within a tolerance: Ben, 2026-12-04, session 47) |
-| `bench-rt` | *(Added 2026-12-04, session 47, by [the IR design](2026-12-04-bench-ir-design.md).)* The run-time value, traps, budgets, every core primitive and the two value encodings, shared by bench-eval and the IR interpreter |
+| `bench-rt` | *(Added 2026-12-04, session 47, by [the IR design](2026-12-04-bench-ir-design.md).)* The run-time value, traps, budgets, every core primitive and the two value encodings, shared by bench-eval and the IR interpreter. *(Landed 2026-12-04, leaf 9AFXVg: bench-eval moved onto it; `Engine`, the canonical binary form and the JSON form are in.)* |
 | `bench-ir` | Bench IR: lowering, verifier, printer, interpreter with a trace hook (the debugger reads it) |
 | `bench-gpu` | the LIR and the GLSL emitter |
 | `wb-package` | manifests, file maps, hashes, bundles, zip |

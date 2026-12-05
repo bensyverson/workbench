@@ -2,7 +2,7 @@
 //! an `f32` computes in `f64` and rounds once (`[decide.math]`).
 
 use crate::core::CoreCx;
-use crate::interp::Machine;
+use crate::core::CoreHost;
 use crate::num::{self, f32r};
 use crate::trap::R;
 use crate::value::Val;
@@ -19,9 +19,9 @@ fn dot(n: u8, a: &[f64; 4], b: &[f64; 4]) -> f64 {
     (1..n as usize).fold(a[0] * b[0], |acc, i| acc + a[i] * b[i])
 }
 
-impl<'a> Machine<'a> {
+pub(crate) trait MathOps: CoreHost {
     #[inline(never)]
-    pub(crate) fn core_math(&mut self, name: &str, d: DeclRef, args: &mut [Val], cx: &CoreCx) -> Option<R> {
+    fn core_math(&mut self, name: &str, d: DeclRef, args: &mut [Val], cx: &CoreCx) -> Option<R> {
         let pty = self.first_param_ty(d);
         let kind = pty.map(|t| self.kind(t));
         let f32_ty = matches!(kind, Some(TyKind::Float(FloatTy::F32)));
@@ -128,3 +128,5 @@ impl<'a> Machine<'a> {
         }))
     }
 }
+
+impl<T: CoreHost> MathOps for T {}

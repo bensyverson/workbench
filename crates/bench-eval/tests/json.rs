@@ -48,11 +48,11 @@ fn lists_tuples_sets_and_bytes_are_arrays() {
 }
 
 #[test]
-fn maps_with_string_keys_are_objects_and_others_are_pair_lists() {
+fn every_map_is_a_list_of_pairs_in_insertion_order() {
     let src = "fn main(a: [String: int], b: [int: String]) -> ([String: int], [int: String]) { return (a, b) }";
     assert_eq!(
-        through(src, r#"[{"b": 2, "a": 1}, [[1, "x"], [2, "y"]]]"#).unwrap(),
-        r#"[{"a":1,"b":2},[[1,"x"],[2,"y"]]]"#
+        through(src, r#"[[["b", 2], ["a", 1]], [[2, "y"], [1, "x"]]]"#).unwrap(),
+        r#"[[["b",2],["a",1]],[[2,"y"],[1,"x"]]]"#
     );
 }
 
@@ -65,10 +65,10 @@ fn optionals_are_null_or_the_value() {
 #[test]
 fn records_enums_and_unions() {
     let src = "record P { x: int, y: int = 7 }\nenum C { red, green }\nunion U { a(n: int), b }\nfn main(p: P, c: C, u: U, v: U) -> (P, C, U, U) { return (p, c, u, v) }";
-    let args = r#"[{"x": 1}, "green", {"case": "a", "n": 4}, {"case": "b"}]"#;
+    let args = r#"[{"x": 1}, "green", {"a": {"n": 4}}, "b"]"#;
     assert_eq!(
         through(src, args).unwrap(),
-        r#"[{"x":1,"y":7},"green",{"case":"a","n":4},{"case":"b"}]"#
+        r#"[{"x":1,"y":7},"green",{"a":{"n":4}},"b"]"#
     );
 }
 

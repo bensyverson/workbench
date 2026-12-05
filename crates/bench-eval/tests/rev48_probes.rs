@@ -1,5 +1,5 @@
-//! Probes from the rev48 review of commit a2b75d72 (leaf u5Q7yA). The ignored ones reproduce
-//! findings that were filed, not fixed; each is the red test for its fix.
+//! Probes from the rev48 review of commit a2b75d72 (leaf u5Q7yA). Two reproduced findings that were
+//! filed, not fixed (u4m8j7 and R605Bj); they were these tests' red state and now pass.
 
 mod common;
 
@@ -140,10 +140,10 @@ fn drop_frees_unique_parts_and_keeps_shared_ones() {
 }
 
 /// A library caller who does not move to a bigger thread: plain recursion on a default test
-/// thread (2 MiB). `Program::new` assumes the budget's 48 MB stack, so the guard never fires.
+/// thread (2 MiB). The call owns its stack (it runs on a thread sized from its budget), so it
+/// traps `depth` where it once overflowed the caller's.
 #[test]
-#[ignore = "rev48 F2, to file: aborts the test binary (stack overflow) instead of trapping depth"]
-fn deep_recursion_on_a_default_thread_without_set_stack_bytes() {
+fn deep_recursion_on_a_default_thread_traps_depth() {
     let src = "fn f(n: int) -> int { if n <= 0 { return 0 }\nreturn 0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + (0 + f(n - 1)))))))))) }\nfn main() -> int { return f(1000000) }";
     let c = common::checked(src);
     let mut p = Program::new(&c, Budget::default()).unwrap();
@@ -153,10 +153,9 @@ fn deep_recursion_on_a_default_thread_without_set_stack_bytes() {
     }
 }
 
-/// A record whose two fields share one child is a DAG, and `==` and hashing walk it as a tree:
-/// 2^k visits for k statements of the program, uncharged to any budget.
+/// A record whose two fields share one child is a DAG, and `==` and hashing once walked it as a
+/// tree: 2^k visits for k statements of the program, uncharged to any budget.
 #[test]
-#[ignore = "rev48 F3, to file: == and hashing of a doubling DAG take time exponential in its height"]
 fn a_doubling_dag_compares_in_linear_time() {
     let src = "record N { a: N?, b: N? }\nfn build(k: int) -> N { var n = N(a: none, b: none)\nfor i in 0 ..< k { n = N(a: n, b: n) }\nreturn n }";
     let c = common::checked(src);

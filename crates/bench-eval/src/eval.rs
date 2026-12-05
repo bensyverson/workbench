@@ -1,11 +1,12 @@
 //! Expressions.
 
-use crate::fmt::{self, Format};
 use crate::interp::{Frame, Machine};
-use crate::num;
-use crate::trap::{Flow, R, TrapKind};
-use crate::value::{FuncVal, Key, Rec, Val, val_cmp, val_eq};
 use bench_check::{DeclInfo, DeclRef, FloatTy, IndexKind, Make, MakeKind, Res, TyKind};
+use bench_rt::CoreHost;
+use bench_rt::fmt::{self, Format};
+use bench_rt::num;
+use bench_rt::value::{FuncVal, Key, Rec, Val, val_cmp, val_eq};
+use bench_rt::{Flow, R, TrapKind};
 use bench_syntax::ast::{BinaryOp, Body, ExprId, ExprKind, StringPart, UnaryOp};
 use std::cmp::Ordering;
 use std::rc::Rc;
@@ -460,7 +461,7 @@ impl<'a> Machine<'a> {
             (Some(Res::Field(i)), Val::Record(r)) => r.fields[*i as usize].clone(),
             (Some(Res::TupleItem(i)), Val::Tuple(t)) => t[*i as usize].clone(),
             (Some(Res::VecComponent(i)), Val::Vec(_, a)) => Val::F64(a[*i as usize]),
-            (Some(Res::Property(p)), _) => self.property(fr, span, *p, &o)?,
+            (Some(Res::Property(p)), _) => self.property(fr.fid, span, *p, &o)?,
             _ => return Err(self.internal(fr.fid, span)),
         })
     }

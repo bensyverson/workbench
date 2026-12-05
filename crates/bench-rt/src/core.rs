@@ -1,14 +1,16 @@
 //! The core library's entry point: dispatch by name, and the properties.
 
-use crate::interp::{Frame, Machine};
-use crate::trap::R;
+use crate::core_list::ListOps;
+use crate::core_math::MathOps;
+use crate::core_str::StrOps;
+use crate::trap::{Flow, R, TrapKind};
 use crate::value::Val;
-use bench_check::{DeclInfo, DeclRef, FileId, Prop, TyId};
+use bench_check::{DeclRef, FileId, Prop, TyId, TyKind};
 use std::rc::Rc;
 use wb_base::Span;
 
 /// Where a core call stands: for traps, and the receiver's static type (a list's `max`).
-pub(crate) struct CoreCx {
+pub struct CoreCx {
     pub fid: FileId,
     pub span: Span,
     pub recv_ty: Option<TyId>,
@@ -20,9 +22,29 @@ impl CoreCx {
     }
 }
 
-impl<'a> Machine<'a> {
+/// What the core primitives need from an engine: its meter, its way to call a function value
+/// (a lambda is charged by the engine as any call is), and what it knows of the checked types.
+/// The tree walker and the IR interpreter implement this; the primitives are written once.
+pub trait CoreHost: Sized {
+    /// Counts `n` cells made; traps `cells` past the budget.
+    fn charge(&mut self, n: usize, fid: FileId, span: Span) -> R<()>;
+    /// Traps `cells` if `n` more cells would pass the budget, without counting them.
+    fn guard(&self, n: usize, fid: FileId, span: Span) -> R<()>;
+    /// A trap of `kind` at `span`.
+    fn trap_at(&self, fid: FileId, kind: TrapKind, span: Span) -> Flow;
+    /// An internal error: a shape of the checked program the engine does not run.
+    fn internal(&self, fid: FileId, span: Span) -> Flow;
+    /// Calls a function value (`xs.map(f)`); a declared function or lambda is a step and a depth.
+    fn call_value(&mut self, f: &Val, args: Vec<Val>, site: (FileId, Span)) -> R;
+    /// The kind of type `t`, looking through one optional.
+    fn kind(&self, t: TyId) -> &TyKind;
+    /// The name of core function `d` (one overload of a name).
+    fn core_name(&self, d: DeclRef) -> String;
+    /// The type of core overload `d`'s first parameter.
+    fn first_param_ty(&self, d: DeclRef) -> Option<TyId>;
+
     /// A core function passed by name and called later, as `xs.map(abs)` does.
-    pub(crate) fn core_by_value(&mut self, d: DeclRef, args: &mut [Val], site: (FileId, Span)) -> R {
+    fn core_by_value(&mut self, d: DeclRef, args: &mut [Val], site: (FileId, Span)) -> R {
         let cx = CoreCx {
             fid: site.0,
             span: site.1,
@@ -34,8 +56,9 @@ impl<'a> Machine<'a> {
     /// Calls the core function `d` (one overload of a name). A changing function mutates
     /// `args[0]`, which the caller stores back in its place.
     #[inline(never)]
-    pub(crate) fn core_call(&mut self, d: DeclRef, args: &mut [Val], cx: &CoreCx) -> R {
-        let name = self.decl(d).head().name.as_str();
+    fn core_call(&mut self, d: DeclRef, args: &mut [Val], cx: &CoreCx) -> R {
+        let name = self.core_name(d);
+        let name = name.as_str();
         // No clone of the first argument: a changing function needs its list unshared.
         let r = match args.first() {
             Some(Val::Str(_)) => match self.core_str(name, args, cx) {
@@ -58,31 +81,23 @@ impl<'a> Machine<'a> {
         }
     }
 
-    /// The parameter type of core overload `d`'s first parameter.
-    pub(crate) fn first_param_ty(&self, d: DeclRef) -> Option<TyId> {
-        match self.ck.decl(d) {
-            Some(DeclInfo::Fn(sig)) => sig.params.first().map(|p| p.ty),
-            _ => None,
-        }
-    }
-
     #[inline(never)]
-    pub(crate) fn property(&mut self, fr: &Frame<'a>, span: Span, p: Prop, o: &Val) -> R {
-        let bad = |s: &Self| Err(s.internal(fr.fid, span));
+    fn property(&mut self, fid: FileId, span: Span, p: Prop, o: &Val) -> R {
+        let bad = |s: &Self| Err(s.internal(fid, span));
         Ok(match (p, o) {
             (Prop::Count, Val::List(xs)) => Val::Int(xs.len() as i64),
             (Prop::Count, Val::Map(m)) => Val::Int(m.len() as i64),
             (Prop::Count, Val::Set(s)) => Val::Int(s.len() as i64),
             (Prop::First, Val::List(xs)) => Val::opt(xs.first().cloned()),
             (Prop::Last, Val::List(xs)) => Val::opt(xs.last().cloned()),
-            (Prop::Keys, Val::Map(m)) => self.made_list(fr, span, m.keys().map(|k| k.0.clone()).collect())?,
-            (Prop::Values, Val::Map(m)) => self.made_list(fr, span, m.values().cloned().collect())?,
-            (Prop::Items, Val::Set(s)) => self.made_list(fr, span, s.keys().map(|k| k.0.clone()).collect())?,
-            (Prop::Chars, Val::Str(s)) => self.made_list(fr, span, s.chars().map(Val::Char).collect())?,
+            (Prop::Keys, Val::Map(m)) => self.made_list(fid, span, m.keys().map(|k| k.0.clone()).collect())?,
+            (Prop::Values, Val::Map(m)) => self.made_list(fid, span, m.values().cloned().collect())?,
+            (Prop::Items, Val::Set(s)) => self.made_list(fid, span, s.keys().map(|k| k.0.clone()).collect())?,
+            (Prop::Chars, Val::Str(s)) => self.made_list(fid, span, s.chars().map(Val::Char).collect())?,
             (Prop::Units, Val::Str(s)) => {
-                self.made_list(fr, span, s.encode_utf16().map(|u| Val::Int(u as i64)).collect())?
+                self.made_list(fid, span, s.encode_utf16().map(|u| Val::Int(u as i64)).collect())?
             }
-            (Prop::Utf8, Val::Str(s)) => self.made_list(fr, span, s.bytes().map(|b| Val::Int(b as i64)).collect())?,
+            (Prop::Utf8, Val::Str(s)) => self.made_list(fid, span, s.bytes().map(|b| Val::Int(b as i64)).collect())?,
             (Prop::Code, Val::Char(c)) => Val::Int(*c as i64),
             (Prop::IsSpace, Val::Char(c)) => Val::Bool(crate::core_str::is_space(*c)),
             (Prop::IsDigit, Val::Char(c)) => Val::Bool(c.is_ascii_digit()),
@@ -92,8 +107,8 @@ impl<'a> Machine<'a> {
         })
     }
 
-    fn made_list(&mut self, fr: &Frame<'a>, span: Span, items: Vec<Val>) -> R {
-        self.charge(items.len(), fr.fid, span)?;
+    fn made_list(&mut self, fid: FileId, span: Span, items: Vec<Val>) -> R {
+        self.charge(items.len(), fid, span)?;
         Ok(Val::List(Rc::new(items)))
     }
 }

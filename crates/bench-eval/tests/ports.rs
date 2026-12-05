@@ -6,11 +6,11 @@
 //! V8 and Bench compute differently (`sqrt` and `sign` are exact in both), and within `TOL` where it does (`sin`, `cos`,
 //! `hypot` and `pow`): V8's platform math is not one set of bits, Bench's is canonical fdlibm.
 
-use bench_check::{Checked, Fails, check_source};
+use bench_check::{Checked, DeclInfo, Fails, FieldSig, TyId, TyKind, check_source};
 use bench_eval::json::{json_to_val, val_to_json};
 use bench_eval::{Budget, Outcome, Program, RunError};
 use std::collections::HashMap;
-use wb_base::{Value, canonical, parse, sha256_hex};
+use wb_base::{OrderedMap, Value, canonical, parse, sha256_hex};
 
 /// Relative to `max(1, |a|, |b|)`. The only inputs that differ are one launch direction's `sin`, `cos` or `hypot`
 /// (a few ulps, 1e-15) which the 12-step secant search carries to its answer; 1e-12 leaves two orders of margin over
@@ -25,6 +25,113 @@ fn golden(name: &str) -> Value {
 fn port_source(name: &str) -> String {
     let path = format!("{}/tests/ports/{name}", env!("CARGO_MANIFEST_DIR"));
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+/// The goldens are the JavaScript originals' shapes: a string-keyed map is an object, a union case
+/// is `{"case": <name>, <fields>}`, and `NaN` and `Infinity` are numbers. bench-rt's JSON form
+/// writes maps as pairs, a case as `{<name>: {<fields>}}` and those floats as strings, so the
+/// tests convert at the edge, by type (`Dir::In` toward bench-rt, `Dir::Out` back).
+#[derive(Clone, Copy, PartialEq)]
+enum Dir {
+    In,
+    Out,
+}
+
+fn reshape(ck: &Checked, ty: TyId, v: &Value, dir: Dir) -> Value {
+    let rs = |t: TyId, v: &Value| reshape(ck, t, v, dir);
+    let fields_of = |fields: &[FieldSig], o: &OrderedMap<String, Value>, skip: Option<&str>| {
+        let mut out = OrderedMap::new();
+        for (k, x) in o.iter() {
+            if Some(k.as_str()) == skip {
+                continue;
+            }
+            let t = fields.iter().find(|f| &f.name == k).map_or(ty, |f| f.ty);
+            out.insert(k.clone(), rs(t, x));
+        }
+        out
+    };
+    match (ck.types.kind(ty), v) {
+        (TyKind::Optional(inner), _) => rs(*inner, v),
+        (TyKind::Float(_), Value::Number(x)) if dir == Dir::In && !x.is_finite() => Value::string(if x.is_nan() {
+            "nan"
+        } else if *x > 0.0 {
+            "inf"
+        } else {
+            "-inf"
+        }),
+        (TyKind::Float(_), Value::String(s)) if dir == Dir::Out => Value::Number(match s.as_str() {
+            "nan" => f64::NAN,
+            "inf" => f64::INFINITY,
+            _ => f64::NEG_INFINITY,
+        }),
+        (TyKind::List { elem, .. } | TyKind::Set(elem), Value::Array(xs)) => {
+            Value::Array(xs.iter().map(|x| rs(*elem, x)).collect())
+        }
+        (TyKind::Tuple(ts), Value::Array(xs)) => Value::Array(xs.iter().zip(ts).map(|(x, t)| rs(*t, x)).collect()),
+        (TyKind::Map(k, vt), Value::Object(o)) if dir == Dir::In => Value::Array(
+            o.iter()
+                .map(|(key, x)| Value::Array(vec![Value::string(key.clone()), rs(*vt, x)]))
+                .collect(),
+        ),
+        (TyKind::Map(k, vt), Value::Array(pairs)) => {
+            let string_keys = matches!(ck.types.kind(*k), TyKind::String);
+            if dir == Dir::Out && string_keys {
+                let mut o = OrderedMap::new();
+                for p in pairs {
+                    let [key, x] = p.as_array().expect("a pair") else {
+                        panic!("a pair")
+                    };
+                    o.insert(key.as_str().expect("a string key").to_string(), rs(*vt, x));
+                }
+                Value::Object(o)
+            } else {
+                Value::Array(
+                    pairs
+                        .iter()
+                        .map(|p| match p.as_array() {
+                            Some([key, x]) => Value::Array(vec![rs(*k, key), rs(*vt, x)]),
+                            _ => p.clone(),
+                        })
+                        .collect(),
+                )
+            }
+        }
+        (TyKind::Record(d), Value::Object(o)) => match ck.decl(*d) {
+            Some(DeclInfo::Record { fields }) => Value::Object(fields_of(fields, o, None)),
+            _ => v.clone(),
+        },
+        (TyKind::Union(d), _) => {
+            let Some(DeclInfo::Union { cases }) = ck.decl(*d) else {
+                return v.clone();
+            };
+            match (dir, v) {
+                (Dir::In, Value::Object(o)) => {
+                    let name = o.get("case").and_then(Value::as_str).expect("a case").to_string();
+                    let c = cases.iter().find(|c| c.name == name).expect("a case of the union");
+                    if c.fields.is_empty() {
+                        return Value::string(name);
+                    }
+                    let mut out = OrderedMap::new();
+                    out.insert(name, Value::Object(fields_of(&c.fields, o, Some("case"))));
+                    Value::Object(out)
+                }
+                (Dir::Out, Value::String(name)) => Value::object([("case", Value::string(name.clone()))]),
+                (Dir::Out, Value::Object(o)) => {
+                    let (name, body) = o.iter().next().expect("one case");
+                    let c = cases.iter().find(|c| &c.name == name).expect("a case of the union");
+                    let Value::Object(b) = body else { return v.clone() };
+                    let mut out = OrderedMap::new();
+                    out.insert("case".to_string(), Value::string(name.clone()));
+                    for (k, x) in fields_of(&c.fields, b, None).iter() {
+                        out.insert(k.clone(), x.clone());
+                    }
+                    Value::Object(out)
+                }
+                _ => v.clone(),
+            }
+        }
+        _ => v.clone(),
+    }
 }
 
 struct Port {
@@ -55,12 +162,20 @@ impl Port {
         let vals = args
             .iter()
             .zip(&sig.params)
-            .map(|(a, (pname, ty))| json_to_val(&self.ck, *ty, a).unwrap_or_else(|e| panic!("{name}({pname}): {e}")))
+            .map(|(a, (pname, ty))| {
+                json_to_val(&self.ck, *ty, &reshape(&self.ck, *ty, a, Dir::In))
+                    .unwrap_or_else(|e| panic!("{name}({pname}): {e}"))
+            })
             .collect();
         match p.call(name, vals) {
-            Ok(Outcome::Value(v)) => Ok(Ok(val_to_json(&self.ck, sig.ret, &v).unwrap())),
+            Ok(Outcome::Value(v)) => Ok(Ok(reshape(
+                &self.ck,
+                sig.ret,
+                &val_to_json(&self.ck, sig.ret, &v).unwrap(),
+                Dir::Out,
+            ))),
             Ok(Outcome::Failed(v)) => Ok(Err(match sig.fails {
-                Fails::Of(t) => val_to_json(&self.ck, t, &v).unwrap(),
+                Fails::Of(t) => reshape(&self.ck, t, &val_to_json(&self.ck, t, &v).unwrap(), Dir::Out),
                 _ => Value::string(v.show()),
             })),
             Err(RunError::Trap(t)) => Err(t.kind.code().to_string()),

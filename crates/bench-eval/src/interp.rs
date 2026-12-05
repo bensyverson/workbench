@@ -1,8 +1,8 @@
 //! The machine: budgets, frames, and calling a declared function or a function value.
 
-use crate::trap::{Budget, Flow, R, Trap, TrapKind};
-use crate::value::{FuncVal, Val};
 use bench_check::{Checked, CheckedFile, DeclInfo, DeclRef, ExprInfo, FileId, LocalKind, Res, TyId, TyKind};
+use bench_rt::value::{FuncVal, Val};
+use bench_rt::{Budget, CoreHost, Flow, Meter, R, Trap, TrapKind};
 use bench_syntax::ast::{BlockId, Body, Decl, ExprId, ExprKind};
 use std::rc::Rc;
 use wb_base::{OrderedMap, Span};
@@ -34,10 +34,7 @@ impl<'a> Frame<'a> {
 pub(crate) struct Machine<'a> {
     pub ck: &'a Checked,
     pub consts: OrderedMap<DeclRef, Val>,
-    pub budget: Budget,
-    pub steps: u64,
-    pub depth: u32,
-    pub cells: u64,
+    pub meter: Meter,
     /// Where the stack stood when the run began (an address), and how far below it the
     /// evaluator may go before it traps `depth` instead of overflowing.
     pub stack_base: usize,
@@ -61,7 +58,7 @@ pub(crate) struct Called {
 
 /// The most of `bytes` the evaluator may use: the rest is for what runs between two checks.
 fn stack_limit(bytes: usize) -> usize {
-    bytes.saturating_sub(crate::trap::STACK_BASE / 2)
+    bytes.saturating_sub(bench_rt::STACK_BASE / 2)
 }
 
 impl<'a> Machine<'a> {
@@ -69,12 +66,9 @@ impl<'a> Machine<'a> {
         Machine {
             ck,
             consts: OrderedMap::new(),
-            budget,
-            steps: 0,
-            depth: 0,
-            cells: 0,
+            meter: Meter::new(budget),
             stack_base: stack_here(),
-            stack_limit: stack_limit(crate::trap::default_stack_bytes(&budget)),
+            stack_limit: stack_limit(bench_rt::default_stack_bytes(&budget)),
         }
     }
 
@@ -89,47 +83,29 @@ impl<'a> Machine<'a> {
         self.stack_base.abs_diff(stack_here()) > self.stack_limit
     }
 
-    pub fn reset(&mut self) {
-        self.steps = 0;
-        self.depth = 0;
-        self.cells = 0;
+    /// Starts a call: the counts start over under `budget`.
+    pub fn reset(&mut self, budget: Budget) {
+        self.meter.reset(budget);
         self.stack_base = stack_here();
     }
 
     /// An internal error at `span`: the checked tree has a shape this interpreter does not run.
     pub fn internal(&self, fid: FileId, span: Span) -> Flow {
-        Flow::Internal(crate::trap::Internal { file: fid, span })
+        Flow::Internal(bench_rt::Internal { file: fid, span })
     }
 
     pub fn trap_at(&self, fid: FileId, kind: TrapKind, span: Span) -> Flow {
-        Flow::Trap(Box::new(Trap { kind, file: fid, span }))
+        Flow::Trap(Box::new(Trap::new(kind, fid, span)))
     }
 
     /// One step: a loop pass or a call.
     pub fn tick(&mut self, fid: FileId, span: Span) -> R<()> {
-        self.steps += 1;
-        if self.steps > self.budget.steps {
-            return Err(self.trap_at(fid, TrapKind::Steps, span));
-        }
-        Ok(())
+        self.meter.tick().map_err(|k| self.trap_at(fid, k, span))
     }
 
-    /// `n` list items made.
-    pub fn charge(&mut self, n: usize, fid: FileId, span: Span) -> R<()> {
-        self.cells = self.cells.saturating_add(n as u64);
-        if self.cells > self.budget.cells {
-            return Err(self.trap_at(fid, TrapKind::Cells, span));
-        }
-        Ok(())
-    }
-
-    /// Traps `cells` if making `n` more cells would pass the budget, without counting them: for
-    /// an operation to call before it allocates a result it will be charged for afterwards.
-    pub fn guard(&self, n: usize, fid: FileId, span: Span) -> R<()> {
-        if self.cells.saturating_add(n as u64) > self.budget.cells {
-            return Err(self.trap_at(fid, TrapKind::Cells, span));
-        }
-        Ok(())
+    /// A counted function is entered: one level of depth.
+    pub fn enter(&mut self, fid: FileId, span: Span) -> R<()> {
+        self.meter.enter().map_err(|k| self.trap_at(fid, k, span))
     }
 
     pub fn kind(&self, t: TyId) -> &'a TyKind {
@@ -191,8 +167,8 @@ impl<'a> Machine<'a> {
         if let Err(f) = self.tick(site.0, site.1) {
             return fail(f);
         }
-        if self.depth + 1 > self.budget.depth {
-            return fail(self.trap_at(site.0, TrapKind::Depth, site.1));
+        if let Err(f) = self.enter(site.0, site.1) {
+            return fail(f);
         }
         let mut fr = Frame::new(self.ck, d.file, self.nlocals(d));
         let base = self.first_param_slot(d);
@@ -201,9 +177,8 @@ impl<'a> Machine<'a> {
                 *slot = a;
             }
         }
-        self.depth += 1;
         let r = self.run_block(&mut fr, f.body);
-        self.depth -= 1;
+        self.meter.leave();
         let inouts = sig
             .params
             .iter()
@@ -241,9 +216,7 @@ impl<'a> Machine<'a> {
                 nlocals,
             } => {
                 self.tick(site.0, site.1)?;
-                if self.depth + 1 > self.budget.depth {
-                    return Err(self.trap_at(site.0, TrapKind::Depth, site.1));
-                }
+                self.enter(site.0, site.1)?;
                 let mut fr = Frame::new(self.ck, *file, *nlocals);
                 for (id, v) in captures {
                     fr.locals[id.0 as usize] = v.clone();
@@ -258,12 +231,11 @@ impl<'a> Machine<'a> {
                 for (id, v) in li.params.iter().zip(args) {
                     fr.locals[id.0 as usize] = v;
                 }
-                self.depth += 1;
                 let r = match body {
                     Body::Expr(e) => self.eval(&mut fr, *e),
                     Body::Block(b) => self.exec_block(&mut fr, *b).map(|()| Val::Unit),
                 };
-                self.depth -= 1;
+                self.meter.leave();
                 finish(r)
             }
         }
@@ -278,5 +250,35 @@ pub(crate) fn finish(r: R) -> R {
         Err(Flow::Raise(v)) => Err(Flow::Fail(v)),
         Err(Flow::Break) | Err(Flow::Continue) => Ok(Val::Unit),
         other => other,
+    }
+}
+
+impl CoreHost for Machine<'_> {
+    fn charge(&mut self, n: usize, fid: FileId, span: Span) -> R<()> {
+        self.meter.charge(n).map_err(|k| self.trap_at(fid, k, span))
+    }
+    fn guard(&self, n: usize, fid: FileId, span: Span) -> R<()> {
+        self.meter.guard(n).map_err(|k| self.trap_at(fid, k, span))
+    }
+    fn trap_at(&self, fid: FileId, kind: TrapKind, span: Span) -> Flow {
+        Machine::trap_at(self, fid, kind, span)
+    }
+    fn internal(&self, fid: FileId, span: Span) -> Flow {
+        Machine::internal(self, fid, span)
+    }
+    fn call_value(&mut self, f: &Val, args: Vec<Val>, site: (FileId, Span)) -> R {
+        Machine::call_value(self, f, args, site)
+    }
+    fn kind(&self, t: TyId) -> &TyKind {
+        Machine::kind(self, t)
+    }
+    fn core_name(&self, d: DeclRef) -> String {
+        self.decl(d).head().name.clone()
+    }
+    fn first_param_ty(&self, d: DeclRef) -> Option<TyId> {
+        match self.ck.decl(d) {
+            Some(DeclInfo::Fn(sig)) => sig.params.first().map(|p| p.ty),
+            _ => None,
+        }
     }
 }

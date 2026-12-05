@@ -16,6 +16,7 @@ version = "0.1.0"
 dependencies = [
  "bench-check",
  "bench-math",
+ "bench-rt",
  "bench-syntax",
  "wb-base",
 ]
@@ -23,6 +24,16 @@ dependencies = [
 [[package]]
 name = "bench-math"
 version = "0.1.0"
+
+[[package]]
+name = "bench-rt"
+version = "0.1.0"
+dependencies = [
+ "bench-check",
+ "bench-math",
+ "bench-syntax",
+ "wb-base",
+]
 
 [[package]]
 name = "bench-syntax"
@@ -48,7 +59,6 @@ name = "wb-cli"
 version = "0.1.0"
 dependencies = [
  "bench-check",
- "bench-eval",
  "wb-commands",
 ]
 

@@ -236,7 +236,7 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
         depth: p.depth.unwrap_or(defaults.depth),
         cells: p.cells.unwrap_or(defaults.cells),
     };
-    let mut program = match Program::on_stack(&c, budget, host.stack_bytes()) {
+    let mut program = match Program::new(&c, budget) {
         Ok(p) => p,
         Err(RunError::Trap(t)) => return trap_output(&c, host, &text, &t),
         Err(RunError::Internal(i)) => return internal_output(&c, host, &text, i.file, i.span),

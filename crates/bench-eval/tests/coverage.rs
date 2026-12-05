@@ -130,6 +130,7 @@ const RUNTIME: &[&str] = &[
     "decide.vectors",
     "decide.budgets",
     "decide.trap-names",
+    "decide.int-pow",
 ];
 
 fn ids_in_language() -> Vec<String> {

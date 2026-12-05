@@ -233,15 +233,12 @@ fn a_host_with_a_small_stack_gets_a_trap_not_an_overflow() {
     for shape in SHAPES {
         let levels = max_levels(shape);
         let src = program(shape, levels, "f(1000000)");
-        let out = bench_eval::run_on_stack(1 << 20, move || {
-            let c = common::checked(&src);
-            let mut p = Program::new(&c, Budget::default()).expect("new");
-            p.set_stack_bytes(1 << 20);
-            match p.call("main", Vec::new()) {
-                Err(RunError::Trap(t)) => t.kind.code().to_string(),
-                other => format!("{other:?}"),
-            }
-        });
+        let c = common::checked(&src);
+        let mut p = Program::with_stack(&c, Budget::default(), 1 << 20).expect("new");
+        let out = match p.call("main", Vec::new()) {
+            Err(RunError::Trap(t)) => t.kind.code().to_string(),
+            other => format!("{other:?}"),
+        };
         assert_eq!(out, "depth", "{}", shape.name);
     }
 }
