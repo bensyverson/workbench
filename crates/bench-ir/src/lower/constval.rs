@@ -12,6 +12,10 @@ use crate::types::{FloatTy, Ty, TypeId};
 use bench_check::DeclRef;
 use bench_eval::{Key, Val};
 
+/// The parts bench-eval's builder value holds after the builder's declared fields: the Program's
+/// name, the site of the chain and the field sites (`bench-eval/src/chain.rs`).
+const BUILDER_HIDDEN: usize = 3;
+
 impl<'a> Lowerer<'a> {
     /// The IR const for the source constant `d` of IR type `ty`, made the first time it is asked
     /// for.
@@ -103,6 +107,15 @@ impl<'a> Lowerer<'a> {
                     .collect::<R<_>>()?,
             ),
             (Ty::Tuple(tys), Val::Tuple(xs)) if tys.len() == xs.len() => Value::Tuple(items(xs, tys)?),
+            // A builder value (`pub let p = B().t(1)`) holds three parts after its declared fields:
+            // the Program's name, the chain's site and the field sites. They are build-time
+            // bookkeeping the IR's record type does not have, so they are dropped here.
+            (Ty::Record { fields, .. }, Val::Record(r))
+                if self.c.builders.contains_key(&r.decl) && fields.len() + BUILDER_HIDDEN == r.fields.len() =>
+            {
+                let tys: Vec<TypeId> = fields.iter().map(|f| f.ty).collect();
+                Value::Record(items(&r.fields[..fields.len()], &tys)?)
+            }
             (Ty::Record { fields, .. }, Val::Record(r)) if fields.len() == r.fields.len() => {
                 let tys: Vec<TypeId> = fields.iter().map(|f| f.ty).collect();
                 Value::Record(items(&r.fields, &tys)?)
@@ -202,6 +215,11 @@ impl<'a> Lowerer<'a> {
             let span = src_span(d.file, head.span);
             let want = self.ir_ty(*ty, &Subst::new(), span)?;
             let cid = self.const_id(d, want, span)?;
+            // A builder value is a chain written for build time (`B().t(1)`): bench-eval froze it
+            // then, so it stays a constant with its value and has no initializer to run.
+            if matches!(c.types.kind(*ty), bench_check::TyKind::Record(b) if c.builders.contains_key(b)) {
+                continue;
+            }
             let name = format!("init {}", head.name);
             let mut fx = Fx::new(self, Src::User, d, Vec::new(), Subst::new(), &name, want, None, span);
             fx.fb.counted(false);

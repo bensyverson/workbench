@@ -269,11 +269,14 @@ fn with_fields(mut recv: Val, fields: Vec<(usize, Val)>, derived: Option<&bench_
                 rec.refresh(ck);
             }
         }
-        Val::Vec(_, a) | Val::VecF(_, a) => {
+        Val::Vec(n, a) | Val::VecF(n, a) => {
             let arr = Rc::make_mut(a);
             for (i, v) in fields {
                 arr[i] = v.as_f64();
             }
+            // The lanes beyond the vector's size are not part of its value (the IR rebuilds from
+            // `n` components), so a hidden NaN or `-0.0` does not outlive a `with`.
+            arr[*n as usize..].fill(0.0);
         }
         _ => {}
     }

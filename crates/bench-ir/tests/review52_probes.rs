@@ -68,7 +68,6 @@ fn budget_walks_agree_across_shapes() {
 /// bug in the lowerer. `to_value` in `lower/constval.rs` has no arm for a ranged type's `Ty`.
 /// Fix: refuse a ranged type there as unsupported, or lower ranges.
 #[test]
-#[ignore = "H29hTh"]
 fn a_file_constant_with_a_ranged_field_is_unsupported_not_internal() {
     let src =
         "bench 1\nrecord I { l: int in 1...5 = 2 }\nfile c: [I] = \"c.json\"\nfn main() -> int { return c.count }\n";

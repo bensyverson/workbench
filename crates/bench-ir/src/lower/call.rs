@@ -77,11 +77,6 @@ impl Fx<'_, '_> {
         let Some(recv) = ci.args.first().map(|a| a.expr) else {
             return Err(self.internal(sp, "a call in a `?.` chain with no receiver"));
         };
-        if let CallTarget::Core(d) = &ci.target
-            && CHANGING.contains(&self.decl_name(*d))
-        {
-            return Err(self.unsupported(sp, "a changing call inside a `?.` chain"));
-        }
         let obj = self.expr(recv)?;
         let fails = match &ci.target {
             CallTarget::Fn(d) => matches!(self.c.decl(*d), Some(DeclInfo::Fn(sig)) if sig.fails.can_fail()),
@@ -133,7 +128,8 @@ impl Fx<'_, '_> {
             let call = call?;
             if fails {
                 fx.hoist_try(call, own, sp)?;
-            } else {
+            } else if !matches!(fx.fb.get_expr(call).kind, ExprKind::None) {
+                // A changing call has already emitted its `Change`; what it gives is a marker.
                 fx.at(sp);
                 fx.emit(StmtKind::Eval(call));
             }
@@ -332,7 +328,20 @@ impl Fx<'_, '_> {
     /// of the place the first argument names. The other arguments run after the place's indexes
     /// and before the change (`[decide.changing-call-reads]`).
     fn change_call(&mut self, name: &str, args: &[AExpr], sp: Span) -> R<ExprId> {
-        let (place, inserts) = self.with_inserts(|fx| fx.place_of(args[0]))?;
+        // In a `?.` chain the receiver is the opened optional, a value, not the place the chain
+        // began at: the change is made to a copy of it, as bench-eval does, and the place the
+        // chain read keeps its old contents.
+        let opened = match self.receiver {
+            Some((x, opened)) if x == args[0] => {
+                self.receiver = None;
+                Some(opened)
+            }
+            _ => None,
+        };
+        let (place, inserts) = match opened {
+            Some(o) => (Place::local(self.spill_local("chain", o)), Vec::new()),
+            None => self.with_inserts(|fx| fx.place_of(args[0]))?,
+        };
         let pt = self.place_type(&place, sp)?;
         let int = self.tys().int(crate::types::IntTy::I32);
         let u8t = self.tys().int(crate::types::IntTy::U8);
@@ -413,8 +422,9 @@ impl Fx<'_, '_> {
         let r = self.spill_local("r", es[0]);
         let rt = self.ety(es[0]);
         let derived = self.derived_of(t);
-        if derived.is_some() {
-            // The path is read from the new fields, so each given one is bound first, in order.
+        if derived.is_some() || !fields.windows(2).all(|w| w[0].0 < w[1].0) {
+            // The path is read from the new fields, so each given one is bound first, in order;
+            // so is each when they are written out of declaration order (`[lines.eval-order]`).
             for e in es.iter_mut().skip(1) {
                 if !self.is_simple(*e) && !matches!(self.fb.get_expr(*e).kind, ExprKind::Local(_)) {
                     *e = self.spill("t", *e);

@@ -400,7 +400,15 @@ impl<'a> Lowerer<'a> {
                 self.nominal.insert(d, id);
                 let mut fs = Vec::new();
                 for f in &fields {
-                    fs.push(Field::new(&f.name, self.ir_ty(f.ty, &empty, at)?));
+                    // A field that cannot lower (a number range) leaves the record undefined: it
+                    // is forgotten, so a later use is refused again, never read half made.
+                    match self.ir_ty(f.ty, &empty, at) {
+                        Ok(t) => fs.push(Field::new(&f.name, t)),
+                        Err(e) => {
+                            self.nominal.remove(&d);
+                            return Err(e);
+                        }
+                    }
                 }
                 self.prog.types.define_record(id, fs);
                 let derived: derived::Derived = fields
@@ -426,7 +434,13 @@ impl<'a> Lowerer<'a> {
                 for case in &cases {
                     let mut fs = Vec::new();
                     for f in &case.fields {
-                        fs.push(Field::new(&f.name, self.ir_ty(f.ty, &empty, at)?));
+                        match self.ir_ty(f.ty, &empty, at) {
+                            Ok(t) => fs.push(Field::new(&f.name, t)),
+                            Err(e) => {
+                                self.nominal.remove(&d);
+                                return Err(e);
+                            }
+                        }
                     }
                     cs.push(Case::new(&case.name, fs));
                 }

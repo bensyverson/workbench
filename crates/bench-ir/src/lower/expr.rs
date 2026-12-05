@@ -341,7 +341,9 @@ impl Fx<'_, '_> {
             MakeKind::Record(_) => self.derived_of(t),
             MakeKind::Case(..) => None,
         };
-        if derived.is_some() {
+        // Fields written out of declaration order are bound too: the value is built in declaration
+        // order, but `[lines.eval-order]` runs the arguments as written.
+        if derived.is_some() || !given.windows(2).all(|w| w[0].0 < w[1].0) {
             for e in &mut es {
                 if !self.is_simple(*e) && !matches!(self.fb.get_expr(*e).kind, ExprKind::Local(_)) {
                     *e = self.spill("t", *e);
