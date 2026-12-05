@@ -1,0 +1,154 @@
+//! The type table's own rules, and a value's match against a type.
+
+use super::{Finding, Node, Rule};
+use crate::ir::*;
+use crate::types::*;
+
+fn finding(rule: Rule, node: Node, message: String) -> Finding {
+    Finding {
+        rule,
+        func: None,
+        node,
+        message,
+    }
+}
+
+pub(super) fn check_table(p: &Program, out: &mut Vec<Finding>) {
+    let types = &p.types;
+    for (id, ty) in types.iter() {
+        let at = Node::Type(id);
+        for child in ty.children() {
+            match types.get(child) {
+                None => out.push(finding(
+                    Rule::BadTypeId,
+                    at,
+                    format!("names type t{}, and the table has {}", child.0, types.len()),
+                )),
+                Some(Ty::Unit) => out.push(finding(
+                    Rule::UnitMisused,
+                    at,
+                    "unit is only a function's result, never a part of a type".to_string(),
+                )),
+                Some(_) => {}
+            }
+        }
+        match ty {
+            Ty::Opt(inner) if matches!(types.get(*inner), Some(Ty::Opt(_))) => out.push(finding(
+                Rule::NestedOptional,
+                at,
+                format!("{} is an optional of an optional", types.show(id)),
+            )),
+            Ty::Vec(v) if !(2..=4).contains(&v.n) => out.push(finding(
+                Rule::BadVector,
+                at,
+                format!("a vector has 2 to 4 components, this one {}", v.n),
+            )),
+            _ => {}
+        }
+    }
+}
+
+pub(super) fn check_consts(p: &Program, out: &mut Vec<Finding>) {
+    for (i, c) in p.consts.iter().enumerate() {
+        let at = Node::Const(ConstId(i as u32));
+        if let Err(why) = value_matches(&p.types, &c.value, c.ty) {
+            out.push(finding(Rule::BadLiteral, at, format!("constant {}: {why}", c.name)));
+        }
+    }
+}
+
+fn value_kind(v: &Value) -> &'static str {
+    match v {
+        Value::Bool(_) => "a bool",
+        Value::Int(_) => "an integer",
+        Value::F64(_) => "an f64",
+        Value::F32(_) => "an f32",
+        Value::Char(_) => "a char",
+        Value::Str(_) => "a string",
+        Value::Bytes(_) => "bytes",
+        Value::Vec(_) => "a vector",
+        Value::List(_) => "a list",
+        Value::Tuple(_) => "a tuple",
+        Value::Map(_) => "a map",
+        Value::Set(_) => "a set",
+        Value::None => "none",
+        Value::Some(_) => "a present optional",
+        Value::Record(_) => "a record",
+        Value::Enum(_) => "an enum member",
+        Value::Case(..) => "a union case",
+    }
+}
+
+/// `Ok` when `value` is a value of type `ty`, checked with an explicit stack.
+pub(super) fn value_matches(types: &TypeTable, value: &Value, ty: TypeId) -> Result<(), String> {
+    let mut stack = vec![(value, ty)];
+    while let Some((v, t)) = stack.pop() {
+        let Some(want) = types.get(t) else {
+            return Err(format!("its type t{} is not in the table", t.0));
+        };
+        let wrong = || Err(format!("{} is not a value of type {}", value_kind(v), types.show(t)));
+        match (v, want) {
+            (Value::Bool(_), Ty::Bool)
+            | (Value::F64(_), Ty::Float(FloatTy::F64))
+            | (Value::F32(_), Ty::Float(FloatTy::F32))
+            | (Value::Char(_), Ty::Char)
+            | (Value::Str(_), Ty::Str)
+            | (Value::Bytes(_), Ty::Bytes)
+            | (Value::None, Ty::Opt(_)) => {}
+            (Value::Int(n), Ty::Int(i)) => {
+                if *n < i.min() || *n > i.max() {
+                    return Err(format!("{n} does not fit {}", i.name()));
+                }
+            }
+            (Value::Vec(cs), Ty::Vec(vt)) => {
+                if cs.len() != vt.n as usize {
+                    return Err(format!("{} components for {}", cs.len(), types.show(t)));
+                }
+            }
+            (Value::List(xs), Ty::List { elem, max }) => {
+                if let Some(m) = max
+                    && xs.len() > *m as usize
+                {
+                    return Err(format!("{} items in a list of max {m}", xs.len()));
+                }
+                stack.extend(xs.iter().map(|x| (x, *elem)));
+            }
+            (Value::Set(xs), Ty::Set { elem }) => stack.extend(xs.iter().map(|x| (x, *elem))),
+            (Value::Map(es), Ty::Map { key, val }) => {
+                for (k, x) in es {
+                    stack.push((k, *key));
+                    stack.push((x, *val));
+                }
+            }
+            (Value::Tuple(xs), Ty::Tuple(ts)) => {
+                if xs.len() != ts.len() {
+                    return Err(format!("{} items for {}", xs.len(), types.show(t)));
+                }
+                stack.extend(xs.iter().zip(ts).map(|(x, t)| (x, *t)));
+            }
+            (Value::Some(x), Ty::Opt(inner)) => stack.push((x, *inner)),
+            (Value::Record(xs), Ty::Record { fields, .. }) => {
+                if xs.len() != fields.len() {
+                    return Err(format!("{} fields for {}", xs.len(), types.show(t)));
+                }
+                stack.extend(xs.iter().zip(fields).map(|(x, f)| (x, f.ty)));
+            }
+            (Value::Enum(i), Ty::Enum { members, .. }) => {
+                if *i as usize >= members.len() {
+                    return Err(format!("member {i} of {}", types.show(t)));
+                }
+            }
+            (Value::Case(i, xs), Ty::Union { cases, .. } | Ty::Closures { cases, .. }) => {
+                let Some(case) = cases.get(*i as usize) else {
+                    return Err(format!("case {i} of {}", types.show(t)));
+                };
+                if xs.len() != case.fields.len() {
+                    return Err(format!("{} fields for case {}", xs.len(), case.name));
+                }
+                stack.extend(xs.iter().zip(&case.fields).map(|(x, f)| (x, f.ty)));
+            }
+            _ => return wrong(),
+        }
+    }
+    Ok(())
+}

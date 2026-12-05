@@ -1,0 +1,383 @@
+//! The interned type table. Every type a program uses is one entry, so equal structural types have
+//! equal ids, and nominal types (records, enums, unions, closure unions) are one entry each so a
+//! record can name itself through a list. After lowering there are no type parameters, function
+//! types, aliases, `Never` or `Error`.
+
+use crate::span::SrcSpan;
+use bench_check::DeclRef;
+use std::collections::HashMap;
+
+/// An index into a [`TypeTable`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TypeId(pub u32);
+
+/// Integer width and signedness. Every integer operation names one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum IntTy {
+    I32,
+    U8,
+    U16,
+    I16,
+    U32,
+}
+
+impl IntTy {
+    pub fn name(self) -> &'static str {
+        match self {
+            IntTy::I32 => "i32",
+            IntTy::U8 => "u8",
+            IntTy::U16 => "u16",
+            IntTy::I16 => "i16",
+            IntTy::U32 => "u32",
+        }
+    }
+    pub fn signed(self) -> bool {
+        matches!(self, IntTy::I32 | IntTy::I16)
+    }
+    pub fn min(self) -> i64 {
+        match self {
+            IntTy::I32 => i32::MIN as i64,
+            IntTy::I16 => i16::MIN as i64,
+            _ => 0,
+        }
+    }
+    pub fn max(self) -> i64 {
+        match self {
+            IntTy::I32 => i32::MAX as i64,
+            IntTy::I16 => i16::MAX as i64,
+            IntTy::U8 => u8::MAX as i64,
+            IntTy::U16 => u16::MAX as i64,
+            IntTy::U32 => u32::MAX as i64,
+        }
+    }
+    /// True when every value of `self` is a value of `to`.
+    pub fn fits_in(self, to: IntTy) -> bool {
+        to.min() <= self.min() && self.max() <= to.max()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FloatTy {
+    F64,
+    F32,
+}
+
+impl FloatTy {
+    pub fn name(self) -> &'static str {
+        match self {
+            FloatTy::F64 => "f64",
+            FloatTy::F32 => "f32",
+        }
+    }
+}
+
+/// A vector of 2 to 4 components (`vec2`..`vec4` of `f64`; `vec2f`..`vec4f` of `f32`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct VecTy {
+    pub n: u8,
+    pub of: FloatTy,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Field {
+    pub name: String,
+    pub ty: TypeId,
+}
+
+impl Field {
+    pub fn new(name: &str, ty: TypeId) -> Field {
+        Field {
+            name: name.to_string(),
+            ty,
+        }
+    }
+}
+
+/// A union case (or closure case): a name and the fields it holds.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Case {
+    pub name: String,
+    pub fields: Vec<Field>,
+}
+
+impl Case {
+    pub fn new(name: &str, fields: Vec<Field>) -> Case {
+        Case {
+            name: name.to_string(),
+            fields,
+        }
+    }
+}
+
+/// One entry of the table.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Ty {
+    Int(IntTy),
+    Float(FloatTy),
+    Bool,
+    /// A Unicode scalar value, a code point and not a byte.
+    Char,
+    /// Valid Unicode always; UTF-8 inside the core.
+    Str,
+    /// Packed; takes the list operations as `[u8]` does.
+    Bytes,
+    Vec(VecTy),
+    /// The max is part of the type.
+    List {
+        elem: TypeId,
+        max: Option<u32>,
+    },
+    Map {
+        key: TypeId,
+        val: TypeId,
+    },
+    Set {
+        elem: TypeId,
+    },
+    Tuple(Vec<TypeId>),
+    /// Never of an `Opt` (the verifier refuses one).
+    Opt(TypeId),
+    /// Nominal by the source declaration; fields in declaration order.
+    Record {
+        decl: DeclRef,
+        name: String,
+        fields: Vec<Field>,
+    },
+    /// A member is its index.
+    Enum {
+        decl: DeclRef,
+        name: String,
+        members: Vec<String>,
+    },
+    /// Tagged; a case is its index; may contain itself through any path.
+    Union {
+        decl: DeclRef,
+        name: String,
+        cases: Vec<Case>,
+    },
+    /// Made only by the defunctionalization fallback: a union whose cases are lambdas and their
+    /// captures. `site` is where the parameter it replaces was declared.
+    Closures {
+        site: SrcSpan,
+        cases: Vec<Case>,
+    },
+    /// Only as a function's result.
+    Unit,
+}
+
+impl Ty {
+    /// True for the four nominal kinds, which are never interned by structure.
+    pub fn is_nominal(&self) -> bool {
+        matches!(
+            self,
+            Ty::Record { .. } | Ty::Enum { .. } | Ty::Union { .. } | Ty::Closures { .. }
+        )
+    }
+
+    /// The type ids this entry names, in order.
+    pub fn children(&self) -> Vec<TypeId> {
+        match self {
+            Ty::List { elem, .. } | Ty::Set { elem } => vec![*elem],
+            Ty::Map { key, val } => vec![*key, *val],
+            Ty::Tuple(items) => items.clone(),
+            Ty::Opt(t) => vec![*t],
+            Ty::Record { fields, .. } => fields.iter().map(|f| f.ty).collect(),
+            Ty::Union { cases, .. } | Ty::Closures { cases, .. } => {
+                cases.iter().flat_map(|c| c.fields.iter().map(|f| f.ty)).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// The interned table. Structural entries are unique; nominal ones are declared first (so they can
+/// name themselves) and defined after.
+#[derive(Clone, Debug, Default)]
+pub struct TypeTable {
+    types: Vec<Ty>,
+    interned: HashMap<Ty, TypeId>,
+}
+
+impl TypeTable {
+    pub fn new() -> TypeTable {
+        TypeTable::default()
+    }
+
+    pub fn len(&self) -> usize {
+        self.types.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.types.is_empty()
+    }
+
+    pub fn get(&self, id: TypeId) -> Option<&Ty> {
+        self.types.get(id.0 as usize)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (TypeId, &Ty)> {
+        self.types.iter().enumerate().map(|(i, t)| (TypeId(i as u32), t))
+    }
+
+    /// The id of a structural type already in the table.
+    pub fn find(&self, ty: &Ty) -> Option<TypeId> {
+        self.interned.get(ty).copied()
+    }
+
+    /// Adds a type and returns its id: the existing one for an equal structural type; a new one
+    /// each time for a nominal type. It does not check the table's invariants (the verifier does),
+    /// so a test can build a broken table. Interning a `Vec`, `Bytes`, `Str` or `Map` also interns
+    /// what reading an element of it gives (the scalar, `u8`, `Char`, the key and value tuple), so
+    /// the verifier can find those ids without a mutable table.
+    pub fn intern(&mut self, ty: Ty) -> TypeId {
+        if !ty.is_nominal() {
+            if let Some(id) = self.interned.get(&ty) {
+                return *id;
+            }
+            match &ty {
+                Ty::Vec(v) => {
+                    self.intern(Ty::Float(v.of));
+                }
+                Ty::Bytes => {
+                    self.intern(Ty::Int(IntTy::U8));
+                }
+                Ty::Str => {
+                    self.intern(Ty::Char);
+                }
+                Ty::Map { key, val } => {
+                    self.intern(Ty::Tuple(vec![*key, *val]));
+                }
+                _ => {}
+            }
+        }
+        let id = TypeId(self.types.len() as u32);
+        if !ty.is_nominal() {
+            self.interned.insert(ty.clone(), id);
+        }
+        self.types.push(ty);
+        id
+    }
+
+    pub fn int(&mut self, t: IntTy) -> TypeId {
+        self.intern(Ty::Int(t))
+    }
+    pub fn float(&mut self, t: FloatTy) -> TypeId {
+        self.intern(Ty::Float(t))
+    }
+    pub fn bool_(&mut self) -> TypeId {
+        self.intern(Ty::Bool)
+    }
+    pub fn char_(&mut self) -> TypeId {
+        self.intern(Ty::Char)
+    }
+    pub fn str_(&mut self) -> TypeId {
+        self.intern(Ty::Str)
+    }
+    pub fn bytes(&mut self) -> TypeId {
+        self.intern(Ty::Bytes)
+    }
+    pub fn unit(&mut self) -> TypeId {
+        self.intern(Ty::Unit)
+    }
+    pub fn vec(&mut self, n: u8, of: FloatTy) -> TypeId {
+        self.intern(Ty::Vec(VecTy { n, of }))
+    }
+    pub fn list(&mut self, elem: TypeId, max: Option<u32>) -> TypeId {
+        self.intern(Ty::List { elem, max })
+    }
+    pub fn map(&mut self, key: TypeId, val: TypeId) -> TypeId {
+        self.intern(Ty::Map { key, val })
+    }
+    pub fn set(&mut self, elem: TypeId) -> TypeId {
+        self.intern(Ty::Set { elem })
+    }
+    pub fn tuple(&mut self, items: Vec<TypeId>) -> TypeId {
+        self.intern(Ty::Tuple(items))
+    }
+    /// Unchecked: `opt(opt(t))` is made as asked, and the verifier refuses it.
+    pub fn opt(&mut self, t: TypeId) -> TypeId {
+        self.intern(Ty::Opt(t))
+    }
+    pub fn enum_(&mut self, decl: DeclRef, name: &str, members: &[&str]) -> TypeId {
+        self.intern(Ty::Enum {
+            decl,
+            name: name.to_string(),
+            members: members.iter().map(|m| m.to_string()).collect(),
+        })
+    }
+    /// A record with no fields yet; give them with [`TypeTable::define_record`].
+    pub fn declare_record(&mut self, decl: DeclRef, name: &str) -> TypeId {
+        self.intern(Ty::Record {
+            decl,
+            name: name.to_string(),
+            fields: Vec::new(),
+        })
+    }
+    /// A union with no cases yet; give them with [`TypeTable::define_cases`].
+    pub fn declare_union(&mut self, decl: DeclRef, name: &str) -> TypeId {
+        self.intern(Ty::Union {
+            decl,
+            name: name.to_string(),
+            cases: Vec::new(),
+        })
+    }
+    /// A closure union with no cases yet; give them with [`TypeTable::define_cases`].
+    pub fn declare_closures(&mut self, site: SrcSpan) -> TypeId {
+        self.intern(Ty::Closures {
+            site,
+            cases: Vec::new(),
+        })
+    }
+    /// Sets a declared record's fields; false when `id` is not a record.
+    pub fn define_record(&mut self, id: TypeId, new_fields: Vec<Field>) -> bool {
+        match self.types.get_mut(id.0 as usize) {
+            Some(Ty::Record { fields, .. }) => {
+                *fields = new_fields;
+                true
+            }
+            _ => false,
+        }
+    }
+    /// Sets a declared union's or closure union's cases; false when `id` is neither.
+    pub fn define_cases(&mut self, id: TypeId, new_cases: Vec<Case>) -> bool {
+        match self.types.get_mut(id.0 as usize) {
+            Some(Ty::Union { cases, .. }) | Some(Ty::Closures { cases, .. }) => {
+                *cases = new_cases;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// A type as the printer writes it: structural types in full, nominal ones by name (which is
+    /// what stops a recursive type), a bad id as `t?<n>`.
+    pub fn show(&self, id: TypeId) -> String {
+        let Some(ty) = self.get(id) else {
+            return format!("t?{}", id.0);
+        };
+        match ty {
+            Ty::Int(i) => i.name().to_string(),
+            Ty::Float(f) => f.name().to_string(),
+            Ty::Bool => "bool".to_string(),
+            Ty::Char => "char".to_string(),
+            Ty::Str => "string".to_string(),
+            Ty::Bytes => "bytes".to_string(),
+            Ty::Unit => "unit".to_string(),
+            Ty::Vec(v) => match v.of {
+                FloatTy::F64 => format!("vec{}", v.n),
+                FloatTy::F32 => format!("vec{}f", v.n),
+            },
+            Ty::List { elem, max: None } => format!("[{}]", self.show(*elem)),
+            Ty::List { elem, max: Some(m) } => format!("[{} max {}]", self.show(*elem), m),
+            Ty::Map { key, val } => format!("[{}: {}]", self.show(*key), self.show(*val)),
+            Ty::Set { elem } => format!("set<{}>", self.show(*elem)),
+            Ty::Tuple(items) => {
+                let parts: Vec<String> = items.iter().map(|t| self.show(*t)).collect();
+                format!("({})", parts.join(", "))
+            }
+            Ty::Opt(t) => format!("{}?", self.show(*t)),
+            Ty::Record { name, .. } | Ty::Enum { name, .. } | Ty::Union { name, .. } => name.clone(),
+            Ty::Closures { site, .. } => format!("closures{}", site),
+        }
+    }
+}

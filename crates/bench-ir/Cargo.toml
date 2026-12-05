@@ -1,0 +1,13 @@
+[package]
+name = "bench-ir"
+description = "Bench IR: the interned type table, the statements and expressions over numbered locals, a printer and a verifier."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+bench-check = { path = "../bench-check" }
+wb-base = { path = "../wb-base" }
+
+[lints]
+workspace = true
