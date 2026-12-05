@@ -5575,3 +5575,6 @@
 {"v":1,"rep":"OddpJO","seq":5575,"ts":1796438661911,"actor":"claude","type":"found_in_set","task":"n5GGi6","data":{"task_id":"n5GGi6","source_id":"9AFXVg"}}
 {"v":1,"rep":"OddpJO","seq":5576,"ts":1796438661935,"actor":"claude","type":"created","task":"dh92at","data":{"short_id":"dh92at","parent_id":"tq0SrZ","title":"wb-base json: duplicate object keys are kept silently, so strict readers cannot refuse them","description":"From rev48-rt. {\"a\":1,\"a\":2} parses as one key. Probe: crates/bench-rt/tests/rev48rt_probes.rs json_duplicate_object_keys_are_refused_or_parser_refuses (ignored). Ruling: wb_base::json::parse refuses a duplicate key (JSON allows it but no writer of ours makes one); check the JS parity goldens first.","sort_key":"V0005e"}}
 {"v":1,"rep":"OddpJO","seq":5577,"ts":1796438661944,"actor":"claude","type":"found_in_set","task":"dh92at","data":{"task_id":"dh92at","source_id":"9AFXVg"}}
+{"v":1,"rep":"OddpJO","seq":5578,"ts":1796438727406,"actor":"claude","type":"labeled","task":"9AFXVg","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":5579,"ts":1796438727407,"actor":"claude","type":"labeled","task":"u4m8j7","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":5580,"ts":1796438727408,"actor":"claude","type":"labeled","task":"R605Bj","data":{"names":["reviewed"],"existing":[]}}
