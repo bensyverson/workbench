@@ -6,7 +6,7 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 ## Next
 
-1. **Ben: open the [Generated wasm check](https://claude.ai/artifact/AypUXbtJWVk27AskJTeqhU)** while signed in (leaf `Ha9Pk0`, labeled decision). It should read "Generated WebAssembly compiles and runs here." The speed spike (`project/2026-12-05-interpreter-speed-spike.md`) found the interpreters 64 to 190 times slower than JavaScript. It recommends compiling to wasm (a bench-wasm leaf, not filed yet) if this page passes, and a register-bytecode interpreter if it fails.
+1. ~~**Ben: open the [Generated wasm check](https://claude.ai/artifact/AypUXbtJWVk27AskJTeqhU)** while signed in (leaf `Ha9Pk0`, labeled decision). It should read "Generated WebAssembly compiles and runs here." The speed spike (`project/2026-12-05-interpreter-speed-spike.md`) found the interpreters 64 to 190 times slower than JavaScript. It recommends compiling to wasm (a bench-wasm leaf, not filed yet) if this page passes, and a register-bytecode interpreter if it fails.~~ **Passed (Ben, 2026-12-05):** the compiled-CPU path stands; leaf `5f7rUc` (bench-wasm), planned with a design doc first.
 2. **`D2OwYp`: the data legs' hooks through the IR.**
    - Ruled: lambdas held in builder values lower as closure unions.
    - **Open, for an Opus design pass:** how a per-entry typed value is represented in the IR. low52's options are in the leaf. bench-rt's binary form already tags these values (schema tag 18).
@@ -24,6 +24,8 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 6. **The JS fast suite is over budget:** 35.6 s quiet for 6,378 tests (`npm test`, nothing else running). The Rust suite is 24.6 s quiet (`cargo test --workspace -q`, after a warm build). Last session's 42 s Rust figure was load from other agents, not the tests themselves.
 
 ## Waiting on Ben
+
+> **Settled after wrap-up (Ben, 2026-12-05):** the wasm check passes; run52's demand-clock decisions (no step at 0, a +1 ms step for held-back records) and the coarse cascade suppression are both kept, recorded in `crates/wb-run/README.md` and `crates/bench-check/README.md`. Nothing waits on Ben.
 
 Nothing blocks except `Ha9Pk0`. The calls to look at first:
 

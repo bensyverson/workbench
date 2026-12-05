@@ -43,8 +43,8 @@ assert!(replay(&checked, &record, Default::default())?.diverged.is_none());
 
 Each is reported to the integrator; a ruling can overturn one.
 
-- **A demand Program has no instant at 0.** `[lang.clock]` says `.demand` steps "only when an input arrives or a param changes"; `init` gives the first state. Passed over: kit/run's one instant at 0 for every demand part (leaf `EVZck1`), which served a composed page's first frame; a workbench can add it when composition lands.
-- **Records past a max make an instant a millisecond later on a demand clock** (`[decide.event-overflow]`: "the rest wait for the next step"). Passed over: waiting for the next input (kit/run's "Not built" line; a burst of edits would show the eighth until the next key), and stepping again at the same instant (two steps with `dt` 0 at one T).
+- **A demand Program has no instant at 0.** *(Ben ruled, 2026-12-05.)* `[lang.clock]` says `.demand` steps "only when an input arrives or a param changes"; `init` gives the first state. Passed over: kit/run's one instant at 0 for every demand part (leaf `EVZck1`), which served a composed page's first frame; a workbench can add it when composition lands.
+- **Records past a max make an instant a millisecond later on a demand clock** *(Ben ruled, 2026-12-05.)* (`[decide.event-overflow]`: "the rest wait for the next step"). Passed over: waiting for the next input (kit/run's "Not built" line; a burst of edits would show the eighth until the next key), and stepping again at the same instant (two steps with `dt` 0 at one T).
 - **On `.demand`, `t.now` is the instant's stamp** (`[decide.time]`'s "the host's time when the step runs"): the host stamps an input with its time, the log keeps the stamp, and a replay reads the same time. `dt` is the time since the last step, 0 at the first, on every clock.
 - **A tick under a microsecond is refused (N006)** with zero, negative and non-finite periods: as `Seconds` it would read as zero.
 - **One `Rng` stream per run**, seeded with `RunOptions::seed`, carried from step to step; `init` gets none (its signature has none).
