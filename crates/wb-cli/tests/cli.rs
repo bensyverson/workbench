@@ -1,0 +1,295 @@
+//! The `wb` binary run on real files: stdout, stderr and the house exit codes.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+const WB: &str = env!("CARGO_BIN_EXE_wb");
+
+fn legs() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/bench-lang-trial/legs")
+}
+
+fn wb(args: &[&str]) -> Output {
+    Command::new(WB).args(args).output().expect("run wb")
+}
+
+fn out(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+fn err(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).into_owned()
+}
+fn code(o: &Output) -> i32 {
+    o.status.code().expect("exit code")
+}
+
+/// A scratch file in the target directory.
+fn temp(name: &str, text: &str) -> String {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wb-cli-tests");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let p = dir.join(name);
+    std::fs::write(&p, text).expect("write");
+    p.to_string_lossy().into_owned()
+}
+
+fn leg(rel: &str) -> String {
+    legs().join(rel).to_string_lossy().into_owned()
+}
+
+// ---- primers and usage ----
+
+#[test]
+fn a_bare_invocation_is_a_primer_not_an_error() {
+    let o = wb(&[]);
+    assert_eq!(code(&o), 0);
+    assert!(out(&o).contains("wb bench"), "{}", out(&o));
+    let o = wb(&["bench"]);
+    assert_eq!(code(&o), 0);
+    assert!(out(&o).contains("wb bench check") && out(&o).contains("wb bench run"));
+}
+
+#[test]
+fn help_has_no_preconditions_and_shows_an_example() {
+    for args in [&["bench", "check", "--help"][..], &["bench", "run", "--help"][..]] {
+        let o = wb(args);
+        assert_eq!(code(&o), 0);
+        assert!(out(&o).contains("example"), "{}", out(&o));
+    }
+}
+
+#[test]
+fn an_unknown_verb_is_a_usage_error_that_names_the_next_command() {
+    let o = wb(&["bench", "chek", "x.bench"]);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("check"), "{}", err(&o));
+    assert!(err(&o).contains("wb bench"), "{}", err(&o));
+    let o = wb(&["frobnicate"]);
+    assert_eq!(code(&o), 2);
+}
+
+#[test]
+fn a_missing_argument_is_a_usage_error() {
+    assert_eq!(code(&wb(&["bench", "check"])), 2);
+    assert_eq!(code(&wb(&["bench", "run", "x.bench"])), 2);
+}
+
+// ---- check ----
+
+#[test]
+fn check_passes_the_corpus_files_that_check_clean() {
+    for rel in [
+        "round6/optics-haiku/optics.bench",
+        "round6/optics-sonnet/optics.bench",
+        "round7/optics-haiku/optics.bench",
+        "round7/optics-sonnet/optics.bench",
+        "round4/bench-sonnet/calc.bench",
+    ] {
+        let o = wb(&["bench", "check", &leg(rel)]);
+        assert_eq!(code(&o), 0, "{rel}: {}{}", out(&o), err(&o));
+        assert!(out(&o).starts_with("ok "), "{}", out(&o));
+    }
+}
+
+#[test]
+fn check_refuses_peg_with_its_codes_lines_and_a_tip() {
+    let o = wb(&["bench", "check", &leg("round5/bench-haiku/peg.bench")]);
+    assert_eq!(code(&o), 1);
+    let s = out(&o);
+    assert!(s.contains("A007") && s.contains("A037"), "{s}");
+    assert!(s.contains("peg.bench:7:"), "{s}");
+    assert!(s.contains("tip:") || s.contains("finding"), "{s}");
+}
+
+#[test]
+fn check_json_is_the_machine_shape() {
+    let o = wb(&["bench", "check", "--json", &leg("round5/bench-haiku/peg.bench")]);
+    assert_eq!(code(&o), 1);
+    let v = wb_base_parse(&out(&o));
+    assert!(v.contains("\"diagnostics\":[{"), "{v}");
+    assert!(v.contains("\"code\":\"A007\""), "{v}");
+    assert!(v.contains("\"ok\":false"), "{v}");
+    let ok = wb(&["bench", "check", "--json", &leg("round4/bench-sonnet/calc.bench")]);
+    assert_eq!(code(&ok), 0);
+    assert_eq!(out(&ok).trim(), "{\"diagnostics\":[],\"ok\":true}");
+}
+
+/// The text of a JSON answer, trimmed (the shape is checked by substring, so no parser here).
+fn wb_base_parse(s: &str) -> String {
+    s.trim().to_string()
+}
+
+#[test]
+fn check_of_a_missing_file_is_a_target_failure_with_a_remedy() {
+    let o = wb(&["bench", "check", "nope/missing.bench"]);
+    assert_eq!(code(&o), 4);
+    assert!(err(&o).contains("nope/missing.bench"), "{}", err(&o));
+    assert!(err(&o).contains("wb bench"), "{}", err(&o));
+}
+
+#[test]
+fn check_follows_imports_on_disk() {
+    let lib = temp("lib.bench", "bench 1\npub fn inc(x: int) -> int { return x + 1 }\n");
+    assert!(Path::new(&lib).exists());
+    let main = temp(
+        "usesLib.bench",
+        "bench 1\nuse \"lib.bench\" { inc }\nfn main() -> int { return inc(1) }\n",
+    );
+    let o = wb(&["bench", "check", &main]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let bad = temp(
+        "usesMissing.bench",
+        "bench 1\nuse \"absent.bench\" { inc }\nfn main() -> int { return inc(1) }\n",
+    );
+    let o = wb(&["bench", "check", &bad]);
+    assert_eq!(code(&o), 1);
+    assert!(out(&o).contains("A005"), "{}", out(&o));
+}
+
+// ---- run ----
+
+#[test]
+fn run_calls_an_optics_function_with_json_arguments() {
+    let o = wb(&[
+        "bench",
+        "run",
+        &leg("round7/optics-sonnet/optics.bench"),
+        "sag",
+        "[50.0, 10.0]",
+    ]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    // r - sign(r) * sqrt(max(0, r * r - y * y)), with the same operations.
+    let want = 50.0f64 - 1.0 * (0.0f64.max(50.0 * 50.0 - 10.0 * 10.0)).sqrt();
+    assert_eq!(out(&o).trim(), format!("{want}"));
+}
+
+#[test]
+fn run_gives_f64_results_bit_for_bit() {
+    let o = wb(&[
+        "bench",
+        "run",
+        &leg("round7/optics-sonnet/optics.bench"),
+        "indices",
+        "[1.5168, 64.17]",
+    ]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let (nd, vd) = (1.5168f64, 64.17f64);
+    let delta = (nd - 1.0) / vd;
+    let want = [nd + 0.69 * delta, nd, nd - (1.0 - 0.69) * delta];
+    let text = format!("[{},{},{}]", want[0], want[1], want[2]);
+    assert_eq!(out(&o).trim(), text);
+}
+
+#[test]
+fn run_returns_a_record_as_an_object() {
+    let o = wb(&[
+        "bench",
+        "run",
+        &leg("round7/optics-sonnet/optics.bench"),
+        "codeIndex",
+        "[\"517642\"]",
+    ]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert_eq!(out(&o).trim(), "{\"nd\":1.517,\"vd\":64.2}");
+}
+
+#[test]
+fn run_with_no_arguments_calls_a_function_that_takes_none() {
+    let f = temp("noargs.bench", "bench 1\nfn main() -> int { return 6 * 7 }\n");
+    let o = wb(&["bench", "run", &f, "main"]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert_eq!(out(&o).trim(), "42");
+}
+
+#[test]
+fn run_shows_a_failure_value_on_stdout_with_exit_1() {
+    let f = temp(
+        "fails.bench",
+        "bench 1\nfn half(x: int) -> int fails { if x % 2 != 0 { fail(\"odd\") }\nreturn x / 2 }\n",
+    );
+    let o = wb(&["bench", "run", &f, "half", "[3]"]);
+    assert_eq!(code(&o), 1);
+    assert_eq!(out(&o).trim(), "{\"failed\":\"odd\"}");
+    let ok = wb(&["bench", "run", &f, "half", "[4]"]);
+    assert_eq!(code(&ok), 0);
+    assert_eq!(out(&ok).trim(), "2");
+}
+
+#[test]
+fn run_reports_a_trap_with_its_code_and_place() {
+    let f = temp("traps.bench", "bench 1\nfn bad(z: int) -> int { return 10 / z }\n");
+    let o = wb(&["bench", "run", &f, "bad", "[0]"]);
+    assert_eq!(code(&o), 1);
+    assert_eq!(out(&o), "");
+    let e = err(&o);
+    assert!(e.contains("division-by-zero") && e.contains("traps.bench:2:"), "{e}");
+}
+
+#[test]
+fn run_stops_at_the_step_budget_with_exit_3() {
+    let f = temp("spins.bench", "bench 1\nfn spin() { while true { } }\n");
+    let o = wb(&["bench", "run", &f, "spin", "--steps", "1000"]);
+    assert_eq!(code(&o), 3);
+    assert!(err(&o).contains("steps"), "{}", err(&o));
+}
+
+#[test]
+fn run_stops_a_doubling_string_at_the_cell_budget_with_exit_3() {
+    let f = temp(
+        "doubles.bench",
+        "bench 1\nfn grow() { var s = \"ab\"\nwhile true { s += s } }\n",
+    );
+    let o = wb(&["bench", "run", &f, "grow"]);
+    assert_eq!(code(&o), 3);
+    assert!(err(&o).contains("cells"), "{}", err(&o));
+}
+
+#[test]
+fn run_stops_deep_recursion_without_crashing() {
+    let f = temp("deep.bench", "bench 1\nfn f(n: int) -> int { return f(n + 1) + 1 }\n");
+    let o = wb(&["bench", "run", &f, "f", "[0]"]);
+    assert_eq!(code(&o), 3);
+    assert!(err(&o).contains("depth"), "{}", err(&o));
+}
+
+#[test]
+fn run_refuses_a_program_that_does_not_check() {
+    let o = wb(&["bench", "run", &leg("round5/bench-haiku/peg.bench"), "main"]);
+    assert_eq!(code(&o), 1);
+    assert!(out(&o).contains("A007"), "{}", out(&o));
+    assert!(err(&o).contains("wb bench check"), "{}", err(&o));
+}
+
+#[test]
+fn run_usage_errors_say_what_to_do() {
+    let f = temp(
+        "two.bench",
+        "bench 1\nfn one(a: int) -> int { return a }\nfn two() -> int { return 2 }\n",
+    );
+    let o = wb(&["bench", "run", &f, "nope"]);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("one") && err(&o).contains("two"), "{}", err(&o));
+    let o = wb(&["bench", "run", &f, "one", "[1, 2]"]);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("1 argument"), "{}", err(&o));
+    let o = wb(&["bench", "run", &f, "one", "[not json"]);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("JSON"), "{}", err(&o));
+    let o = wb(&["bench", "run", &f, "one", "[\"x\"]"]);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("int"), "{}", err(&o));
+    let o = wb(&["bench", "run", &f, "two", "--steps", "many"]);
+    assert_eq!(code(&o), 2);
+}
+
+#[test]
+fn output_is_the_same_bytes_every_time() {
+    let args = [
+        "bench",
+        "run",
+        &leg("round7/optics-sonnet/optics.bench"),
+        "codeIndex",
+        "[\"517642\"]",
+    ];
+    let (a, b) = (wb(&args), wb(&args));
+    assert_eq!(a.stdout, b.stdout);
+}

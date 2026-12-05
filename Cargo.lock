@@ -11,6 +11,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bench-eval"
+version = "0.1.0"
+dependencies = [
+ "bench-check",
+ "bench-math",
+ "bench-syntax",
+ "wb-base",
+]
+
+[[package]]
 name = "bench-math"
 version = "0.1.0"
 
@@ -24,3 +34,20 @@ dependencies = [
 [[package]]
 name = "wb-base"
 version = "0.1.0"
+
+[[package]]
+name = "wb-cli"
+version = "0.1.0"
+dependencies = [
+ "bench-check",
+ "wb-commands",
+]
+
+[[package]]
+name = "wb-commands"
+version = "0.1.0"
+dependencies = [
+ "bench-check",
+ "bench-eval",
+ "wb-base",
+]

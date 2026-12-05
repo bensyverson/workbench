@@ -1,0 +1,14 @@
+[package]
+name = "wb-commands"
+description = "The wb command line as a library: each verb takes its inputs and answers with text and an exit code, and does no I/O."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+bench-check = { path = "../bench-check" }
+bench-eval = { path = "../bench-eval" }
+wb-base = { path = "../wb-base" }
+
+[lints]
+workspace = true

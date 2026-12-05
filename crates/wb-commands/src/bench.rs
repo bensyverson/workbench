@@ -1,0 +1,257 @@
+//! `wb bench check` and `wb bench run`.
+
+use crate::help;
+use crate::{Exit, Host, Output};
+use bench_check::{Checked, FileId, check};
+use bench_eval::json::{json_to_val, val_to_json};
+use bench_eval::{Budget, Outcome, Program, RunError, Trap, TrapKind};
+use wb_base::{OffsetMap, Span, Value, canonical, parse};
+
+/// The flags and positional words of one verb.
+struct Parsed<'a> {
+    words: Vec<&'a str>,
+    json: bool,
+    help: bool,
+    steps: Option<u64>,
+    depth: Option<u32>,
+    cells: Option<u64>,
+}
+
+fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>, Output> {
+    let mut p = Parsed {
+        words: Vec::new(),
+        json: false,
+        help: false,
+        steps: None,
+        depth: None,
+        cells: None,
+    };
+    let mut it = args.iter().copied();
+    while let Some(a) = it.next() {
+        let mut number = |name: &str| -> Result<u64, Output> {
+            let v = it
+                .next()
+                .ok_or_else(|| Output::usage(format!("`{name}` needs a number. See `wb bench {verb} --help`.\n")))?;
+            v.parse::<u64>().map_err(|_| {
+                Output::usage(format!(
+                    "`{name} {v}`: expected a whole number. See `wb bench {verb} --help`.\n"
+                ))
+            })
+        };
+        match a {
+            "--help" | "-h" => p.help = true,
+            "--json" if verb == "check" => p.json = true,
+            "--steps" if verb == "run" => p.steps = Some(number("--steps")?),
+            "--depth" if verb == "run" => p.depth = Some(number("--depth")?.min(u32::MAX as u64) as u32),
+            "--cells" if verb == "run" => p.cells = Some(number("--cells")?),
+            f if f.starts_with("--") && f.len() > 2 => {
+                return Err(Output::usage(format!(
+                    "`{f}` is not a flag of `wb bench {verb}`. See `wb bench {verb} --help`.\n"
+                )));
+            }
+            w => p.words.push(w),
+        }
+    }
+    Ok(p)
+}
+
+fn unreadable(path: &str, why: &str, verb: &str) -> Output {
+    Output::fail(
+        Exit::Target,
+        format!("cannot read `{path}`: {why}. Check the path, then run `wb bench {verb} <file>` again.\n"),
+    )
+}
+
+/// The source text of a file of the program, for line and column.
+fn text_of(c: &Checked, host: &dyn Host, entry: &str, file: FileId) -> Option<String> {
+    if file.0 == 0 {
+        return Some(entry.to_string());
+    }
+    let path = &c.file(file).path;
+    host.file(path).or_else(|| host.package(path))
+}
+
+fn place(c: &Checked, host: &dyn Host, entry: &str, file: FileId, span: Span) -> String {
+    let path = &c.file(file).path;
+    let pos = text_of(c, host, entry, file).and_then(|t| OffsetMap::new(&t).position(span.start));
+    match pos {
+        Some(p) => format!("{path}:{}:{}", p.line, p.column + 1),
+        None => format!("{path}:@{}", span.start),
+    }
+}
+
+fn findings_text(c: &Checked, host: &dyn Host, entry: &str, file: &str) -> String {
+    let mut s = String::new();
+    for d in &c.diagnostics {
+        let at = place(c, host, entry, d.file, d.diagnostic.range);
+        s.push_str(&format!("{at} {} {}\n", d.diagnostic.code, d.diagnostic.message));
+        if !d.diagnostic.tip.is_empty() {
+            s.push_str(&format!("  tip: {}\n", d.diagnostic.tip));
+        }
+    }
+    let n = c.diagnostics.len();
+    s.push_str(&format!("{n} finding{} in {file}\n", if n == 1 { "" } else { "s" }));
+    s
+}
+
+fn findings_json(c: &Checked, host: &dyn Host, entry: &str) -> String {
+    let rows: Vec<Value> = c
+        .diagnostics
+        .iter()
+        .map(|d| {
+            let map = OffsetMap::new(&text_of(c, host, entry, d.file).unwrap_or_default());
+            let mut v = d.diagnostic.to_json(&map).unwrap_or(Value::Null);
+            if let Value::Object(o) = &mut v {
+                o.insert("file".to_string(), Value::string(c.file(d.file).path.clone()));
+            }
+            v
+        })
+        .collect();
+    canonical(&Value::object([
+        ("ok", Value::Bool(c.ok())),
+        ("diagnostics", Value::Array(rows)),
+    ])) + "\n"
+}
+
+pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
+    let p = match parse_args(args, "check") {
+        Ok(p) => p,
+        Err(o) => return o,
+    };
+    if p.help {
+        return Output::ok(help::CHECK_HELP);
+    }
+    let [file] = p.words.as_slice() else {
+        return Output::usage("usage: wb bench check <file> [--json]. See `wb bench check --help`.\n");
+    };
+    let text = match host.read_entry(file) {
+        Ok(t) => t,
+        Err(e) => return unreadable(file, &e, "check"),
+    };
+    let c = check(file, &text, host);
+    let (stdout, exit) = match (c.ok(), p.json) {
+        (true, true) => (findings_json(&c, host, &text), Exit::Ok),
+        (true, false) => (format!("ok {file}\n"), Exit::Ok),
+        (false, true) => (findings_json(&c, host, &text), Exit::No),
+        (false, false) => (findings_text(&c, host, &text, file), Exit::No),
+    };
+    Output {
+        stdout,
+        stderr: String::new(),
+        exit,
+    }
+}
+
+fn trap_output(c: &Checked, host: &dyn Host, entry: &str, t: &Trap) -> Output {
+    let at = place(c, host, entry, t.file, t.span);
+    let exit = match t.kind {
+        TrapKind::Steps | TrapKind::Depth | TrapKind::Cells => Exit::Conflict,
+        _ => Exit::No,
+    };
+    Output::fail(exit, format!("trap {}: {} at {at}\n", t.kind.code(), t.kind.message()))
+}
+
+/// The interpreter met a tree shape it does not run: a kit bug, exit 5, never a Bench trap.
+fn internal_output(c: &Checked, host: &dyn Host, entry: &str, file: FileId, span: Span) -> Output {
+    let at = place(c, host, entry, file, span);
+    Output::fail(
+        Exit::Env,
+        format!(
+            "internal error at {at}: the interpreter does not run this form. This is a kit bug, not a problem in the program; please report it.\n"
+        ),
+    )
+}
+
+pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
+    let p = match parse_args(args, "run") {
+        Ok(p) => p,
+        Err(o) => return o,
+    };
+    if p.help {
+        return Output::ok(help::RUN_HELP);
+    }
+    let (file, func, json) = match p.words.as_slice() {
+        [f, n] => (*f, *n, None),
+        [f, n, j] => (*f, *n, Some(*j)),
+        _ => {
+            return Output::usage("usage: wb bench run <file> <function> [<json args>]. See `wb bench run --help`.\n");
+        }
+    };
+    let text = match host.read_entry(file) {
+        Ok(t) => t,
+        Err(e) => return unreadable(file, &e, "run"),
+    };
+    let c = check(file, &text, host);
+    if !c.ok() {
+        return Output {
+            stdout: findings_text(&c, host, &text, file),
+            stderr: format!(
+                "`{file}` does not check, so it does not run. Fix the findings above; `wb bench check {file}` shows them again.\n"
+            ),
+            exit: Exit::No,
+        };
+    }
+    let defaults = Budget::default();
+    let budget = Budget {
+        steps: p.steps.unwrap_or(defaults.steps),
+        depth: p.depth.unwrap_or(defaults.depth),
+        cells: p.cells.unwrap_or(defaults.cells),
+    };
+    let mut program = match Program::new(&c, budget) {
+        Ok(p) => p,
+        Err(RunError::Trap(t)) => return trap_output(&c, host, &text, &t),
+        Err(RunError::Internal(i)) => return internal_output(&c, host, &text, i.file, i.span),
+        Err(e) => return Output::fail(Exit::Env, format!("cannot start `{file}`: {e:?}\n")),
+    };
+    let Some(sig) = program.signature(func) else {
+        let names = program.functions().join(", ");
+        return Output::usage(format!("`{file}` has no function `{func}`. Its functions: {names}.\n"));
+    };
+    let given: Vec<Value> = match json {
+        None => Vec::new(),
+        Some(j) => match parse(j) {
+            Ok(Value::Array(a)) => a,
+            Ok(_) => {
+                return Output::usage("the arguments must be a JSON array, one item per parameter, e.g. '[1, 2]'.\n");
+            }
+            Err(e) => {
+                return Output::usage(format!(
+                    "the arguments are not JSON ({e:?}). Pass an array, e.g. '[1, 2]'.\n"
+                ));
+            }
+        },
+    };
+    if given.len() < sig.required || given.len() > sig.params.len() {
+        let n = sig.params.len();
+        return Output::usage(format!(
+            "`{func}` takes {n} argument{}, got {}. Pass them as a JSON array.\n",
+            if n == 1 { "" } else { "s" },
+            given.len()
+        ));
+    }
+    let mut vals = Vec::new();
+    for (g, (name, ty)) in given.iter().zip(&sig.params) {
+        match json_to_val(&c, *ty, g) {
+            Ok(v) => vals.push(v),
+            Err(e) => return Output::usage(format!("argument `{name}`: {e}.\n")),
+        }
+    }
+    match program.call(func, vals) {
+        Ok(Outcome::Value(v)) => Output::ok(canonical(&val_to_json(&c, sig.ret, &v)) + "\n"),
+        Ok(Outcome::Failed(v)) => {
+            let ty = sig
+                .fails
+                .payload(bench_check::ty::STRING)
+                .unwrap_or(bench_check::ty::STRING);
+            let body = Value::object([("failed", val_to_json(&c, ty, &v))]);
+            Output {
+                stdout: canonical(&body) + "\n",
+                stderr: String::new(),
+                exit: Exit::No,
+            }
+        }
+        Err(RunError::Trap(t)) => trap_output(&c, host, &text, &t),
+        Err(RunError::Internal(i)) => internal_output(&c, host, &text, i.file, i.span),
+        Err(e) => Output::fail(Exit::Env, format!("cannot run `{func}`: {e:?}\n")),
+    }
+}

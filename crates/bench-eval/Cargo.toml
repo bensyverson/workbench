@@ -1,0 +1,15 @@
+[package]
+name = "bench-eval"
+description = "Bench's reference interpreter: runs a checked tree, the oracle every other backend is compared with."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+bench-check = { path = "../bench-check" }
+bench-math = { path = "../bench-math" }
+bench-syntax = { path = "../bench-syntax" }
+wb-base = { path = "../wb-base" }
+
+[lints]
+workspace = true

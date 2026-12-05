@@ -1,0 +1,68 @@
+//! Primers and per-verb help: no preconditions, one worked example each.
+
+pub(crate) const PRIMER: &str = "\
+wb: the workbench command line.
+
+Commands
+  wb bench      work with Bench programs (a small language that gives the same answer everywhere)
+
+Start here
+  wb bench check <file.bench>      does it check?
+";
+
+pub(crate) const BENCH_PRIMER: &str = "\
+wb bench: check and run Bench programs.
+
+Read verbs
+  wb bench check <file> [--json]                         the findings, or `ok`; exit 1 when there are findings
+  wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N]
+                                                         call a function; the result is JSON on stdout
+
+Exit codes: 0 ok, 1 the answer is no (findings, a failure, a trap), 2 usage, 3 a budget ran out, 4 file not found.
+Run `wb bench check --help` or `wb bench run --help` for an example.
+";
+
+pub(crate) const CHECK_HELP: &str = "\
+wb bench check <file> [--json]
+
+Checks a Bench file and every file it `use`s. Read verb: it changes nothing.
+Prints one row per finding (`file:line:col CODE message`, then its tip), or `ok <file>`.
+Exit 0 when clean, 1 when there are findings, 4 when the file cannot be read.
+--json prints {\"diagnostics\": [...], \"ok\": bool}.
+
+example
+  wb bench check scripts/bench-lang-trial/legs/round7/optics-sonnet/optics.bench
+";
+
+pub(crate) const RUN_HELP: &str = "\
+wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N]
+
+Checks the file, then calls one of its functions. <json args> is a JSON array of the
+arguments, in order (omit it for a function that takes none). Records are objects, enums
+are member names, union cases are {\"case\": \"name\", ...}, optionals are null or the value.
+The result is JSON on stdout (exit 0). A function that fails prints {\"failed\": ...} (exit 1);
+a trap prints its code and place on stderr (exit 1, or 3 when a budget ran out).
+Budgets default to 10000000 steps, 372 calls deep and 10000000 list cells.
+
+example
+  wb bench run optics.bench sag '[50.0, 10.0]'
+";
+
+/// The candidate within two edits of `word`, if any.
+pub(crate) fn near<'a>(word: &str, candidates: &[&'a str]) -> Option<&'a str> {
+    candidates.iter().copied().find(|c| distance(word, c) <= 2)
+}
+
+fn distance(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut cur = vec![i + 1];
+        for (j, cb) in b.iter().enumerate() {
+            let sub = prev[j] + usize::from(ca != cb);
+            cur.push(sub.min(prev[j + 1] + 1).min(cur[j] + 1));
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}

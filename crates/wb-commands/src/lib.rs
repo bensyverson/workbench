@@ -1,0 +1,77 @@
+#![doc = include_str!("../README.md")]
+
+mod bench;
+mod help;
+
+use bench_check::SourceProvider;
+
+/// The house exit codes (`project/agents/cli-design.md`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exit {
+    /// Success, or the asserted condition holds.
+    Ok = 0,
+    /// A clean negative: the check ran and the answer is no.
+    No = 1,
+    /// The invocation was malformed.
+    Usage = 2,
+    /// A budget ran out.
+    Conflict = 3,
+    /// The file could not be loaded.
+    Target = 4,
+    /// Missing or wrong setup.
+    Env = 5,
+}
+
+/// What a command answers: text for stdout and stderr, and an exit code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Output {
+    pub stdout: String,
+    pub stderr: String,
+    pub exit: Exit,
+}
+
+impl Output {
+    pub(crate) fn ok(stdout: impl Into<String>) -> Output {
+        Output {
+            stdout: stdout.into(),
+            stderr: String::new(),
+            exit: Exit::Ok,
+        }
+    }
+    pub(crate) fn fail(exit: Exit, stderr: impl Into<String>) -> Output {
+        Output {
+            stdout: String::new(),
+            stderr: stderr.into(),
+            exit,
+        }
+    }
+    pub(crate) fn usage(stderr: impl Into<String>) -> Output {
+        Output::fail(Exit::Usage, stderr)
+    }
+}
+
+/// Where a command's files come from. The one place a disk is touched is whatever implements
+/// this (the `wb` binary's disk host, an in-memory host in tests).
+pub trait Host: SourceProvider {
+    /// The text of the file the user named.
+    fn read_entry(&self, path: &str) -> Result<String, String>;
+}
+
+/// Runs `wb <args>`: the whole command line after the program name.
+pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    match a.as_slice() {
+        [] | ["help" | "--help" | "-h"] => Output::ok(help::PRIMER),
+        ["bench"] | ["bench", "help" | "--help" | "-h"] => Output::ok(help::BENCH_PRIMER),
+        ["bench", "check", rest @ ..] => bench::check_verb(rest, host),
+        ["bench", "run", rest @ ..] => bench::run_verb(rest, host),
+        ["bench", other, ..] => Output::usage(format!(
+            "`wb bench {other}` is not a verb.{} Run `wb bench` to list them.\n",
+            help::near(other, &["check", "run"]).map_or(String::new(), |n| format!(" Did you mean `wb bench {n}`?"))
+        )),
+        [other, ..] => Output::usage(format!(
+            "`wb {other}` is not a command.{} Run `wb` to list them.\n",
+            help::near(other, &["bench"]).map_or(String::new(), |n| format!(" Did you mean `wb {n}`?"))
+        )),
+    }
+}

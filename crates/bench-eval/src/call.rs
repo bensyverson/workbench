@@ -1,0 +1,231 @@
+//! Calls: a declared function, a core function, a function value, and the constructors.
+
+use crate::core::CoreCx;
+use crate::interp::{Frame, Machine};
+use crate::num;
+use crate::place::{Op, Place};
+use crate::trap::{Flow, R};
+use crate::value::{Key, Val};
+use bench_check::{CallInfo, CallTarget, FloatTy, StringFrom, TyKind};
+use bench_syntax::ast::{ExprId, ExprKind};
+use std::rc::Rc;
+use wb_base::OrderedMap;
+
+/// A call's argument values, and the places of those passed `inout` (by position).
+type Evaluated = (Vec<Val>, Vec<(usize, Place)>);
+
+impl<'a> Machine<'a> {
+    /// Evaluates a resolved call. `pre` is the receiver when the caller already evaluated it
+    /// (a `?.` chain asks first).
+    pub(crate) fn eval_call(&mut self, fr: &mut Frame<'a>, id: ExprId, ci: &CallInfo, pre: Option<Val>) -> R {
+        let span = fr.span(id);
+        let site = (fr.fid, span);
+        let ExprKind::Call { callee, args: ast_args } = &fr.file.parsed.ast[id].kind else {
+            return Err(self.internal(fr.fid, span));
+        };
+        match &ci.target {
+            CallTarget::Fn(d) => {
+                let (vals, places) = self.eval_args(fr, ci, pre)?;
+                let called = self.call_fn(*d, vals, site);
+                self.store_back(fr, places, called.inouts, called.r)
+            }
+            CallTarget::Core(d) => {
+                let (mut vals, places) = self.eval_args(fr, ci, pre)?;
+                let cx = CoreCx {
+                    fid: fr.fid,
+                    span,
+                    recv_ty: ci.args.first().and_then(|a| fr.info(a.expr)).map(|i| i.ty),
+                };
+                let r = self.core_call(*d, &mut vals, &cx);
+                let inouts = places
+                    .iter()
+                    .map(|(i, _)| (*i, std::mem::replace(&mut vals[*i], Val::Unit)))
+                    .collect();
+                self.store_back(fr, places, inouts, r)
+            }
+            CallTarget::Value => {
+                let f = self.eval(fr, *callee)?;
+                let (vals, _) = self.eval_args(fr, ci, pre)?;
+                self.call_value(&f, vals, site)
+            }
+            CallTarget::With(fields) => {
+                let recv = match pre {
+                    Some(v) => v,
+                    None => self.eval(fr, ci.args[0].expr)?,
+                };
+                let mut vals = Vec::with_capacity(fields.len());
+                for (i, e) in fields {
+                    vals.push((*i as usize, self.eval(fr, *e)?));
+                }
+                Ok(with_fields(recv, vals))
+            }
+            CallTarget::Unwrap => self.eval_unwrap(fr, id, ast_args),
+            target => {
+                let (vals, _) = self.eval_args(fr, ci, pre)?;
+                self.construct(fr, id, target, ci, vals)
+            }
+        }
+    }
+
+    #[inline(never)]
+    fn eval_args(&mut self, fr: &mut Frame<'a>, ci: &CallInfo, mut pre: Option<Val>) -> R<Evaluated> {
+        let mut vals = Vec::with_capacity(ci.args.len());
+        let mut places = Vec::new();
+        for (i, a) in ci.args.iter().enumerate() {
+            if i == 0
+                && let Some(v) = pre.take()
+            {
+                vals.push(v);
+            } else if a.inout {
+                let p = self.resolve_place(fr, a.expr)?;
+                vals.push(self.place_op(fr, &p, Op::Take)?);
+                places.push((i, p));
+            } else {
+                vals.push(self.eval(fr, a.expr)?);
+            }
+        }
+        Ok((vals, places))
+    }
+
+    /// Puts each `inout` argument's final value back in its place, whether the call gave a value
+    /// or a failure; a trap ends the program, so nothing is stored for one.
+    #[inline(never)]
+    fn store_back(&mut self, fr: &mut Frame<'a>, places: Vec<(usize, Place)>, inouts: Vec<(usize, Val)>, r: R) -> R {
+        if matches!(r, Err(Flow::Trap(_))) {
+            return r;
+        }
+        for (i, v) in inouts {
+            if let Some((_, p)) = places.iter().find(|(j, _)| *j == i) {
+                self.place_op(fr, p, Op::Put(v))?;
+            }
+        }
+        r
+    }
+
+    /// `unwrap(<a>, ..., <f>)` with an optional `else:`; every argument is evaluated, left to
+    /// right.
+    #[inline(never)]
+    fn eval_unwrap(&mut self, fr: &mut Frame<'a>, id: ExprId, ast_args: &[bench_syntax::ast::Arg]) -> R {
+        let site = (fr.fid, fr.span(id));
+        let mut vals = Vec::new();
+        let mut otherwise = None;
+        for a in ast_args {
+            let v = self.eval(fr, a.value)?;
+            if a.label.as_deref() == Some("else") {
+                otherwise = Some(v);
+            } else {
+                vals.push(v);
+            }
+        }
+        let Some(f) = vals.pop() else {
+            return Ok(Val::None);
+        };
+        if vals.iter().any(|v| matches!(v, Val::None)) {
+            return Ok(otherwise.unwrap_or(Val::None));
+        }
+        self.call_value(&f, vals, site)
+    }
+
+    /// `int(x)`, `Char(n)`, `String(...)`, `Bytes(...)`, `Set(...)`, `List(n, f)`, `vec2(...)`.
+    #[inline(never)]
+    fn construct(&mut self, fr: &mut Frame<'a>, id: ExprId, target: &CallTarget, ci: &CallInfo, vals: Vec<Val>) -> R {
+        let span = fr.span(id);
+        let fid = fr.fid;
+        let first = vals.first().cloned().unwrap_or(Val::Unit);
+        match target {
+            CallTarget::Convert(t) => {
+                let to_f32 = matches!(self.kind(*t), TyKind::Float(FloatTy::F32));
+                match (self.kind(*t), &first) {
+                    (TyKind::Int(it), Val::Int(i)) => num::int_to_int(*it, *i).map(Val::Int),
+                    (TyKind::Int(it), Val::F64(x)) => num::float_to_int(*it, *x).map(Val::Int),
+                    (TyKind::Float(_), v) => {
+                        let x = v.as_f64();
+                        Ok(Val::F64(if to_f32 { num::f32r(x) } else { x }))
+                    }
+                    _ => Ok(first),
+                }
+                .map_err(|k| self.trap_at(fid, k, span))
+            }
+            CallTarget::CharOf => Ok(u32::try_from(first.as_int())
+                .ok()
+                .and_then(char::from_u32)
+                .map_or(Val::None, Val::Char)),
+            CallTarget::StringFrom(kind) => {
+                // A string made counts by code point; the source has at least as many items.
+                self.charge(first.as_list().len(), fid, span)?;
+                Ok(match kind {
+                    StringFrom::Chars => Val::str(&first.as_list().iter().filter_map(char_of).collect::<String>()),
+                    StringFrom::Utf8 => {
+                        let bytes: Vec<u8> = first.as_list().iter().map(|v| v.as_int() as u8).collect();
+                        String::from_utf8(bytes).map_or(Val::None, |s| Val::Str(Rc::new(s)))
+                    }
+                    StringFrom::Units => {
+                        let units: Vec<u16> = first.as_list().iter().map(|v| v.as_int() as u16).collect();
+                        num::decode_units(&units).map_or(Val::None, |s| Val::Str(Rc::new(s)))
+                    }
+                })
+            }
+            CallTarget::BytesOf => {
+                self.charge(first.as_list().len(), fid, span)?;
+                Ok(first)
+            }
+            CallTarget::SetOf => {
+                let mut s: OrderedMap<Key, ()> = OrderedMap::new();
+                for v in first.as_list() {
+                    s.insert(Key(v.clone()), ());
+                }
+                self.charge(s.len(), fid, span)?;
+                Ok(Val::Set(Rc::new(s)))
+            }
+            CallTarget::ListOf => {
+                let n = first.as_int().max(0) as usize;
+                self.charge(n, fid, span)?;
+                let f = vals.get(1).cloned().unwrap_or(Val::Unit);
+                let mut out = Vec::with_capacity(n.min(1 << 16));
+                for i in 0..n {
+                    out.push(self.call_value(&f, vec![Val::Int(i as i64)], (fid, span))?);
+                }
+                Ok(Val::list(out))
+            }
+            CallTarget::Vector(n) => {
+                let mut a = [0.0; 4];
+                for (slot, v) in a.iter_mut().zip(&vals) {
+                    *slot = v.as_f64();
+                }
+                Ok(Val::Vec(*n, Rc::new(a)))
+            }
+            _ => {
+                let _ = ci;
+                Err(self.internal(fid, span))
+            }
+        }
+    }
+}
+
+fn char_of(v: &Val) -> Option<char> {
+    match v {
+        Val::Char(c) => Some(*c),
+        _ => None,
+    }
+}
+
+/// `<r>.with(<field>: <v>, ...)` on a record or vector.
+fn with_fields(recv: Val, fields: Vec<(usize, Val)>) -> Val {
+    match recv {
+        Val::Record(mut r) => {
+            let rec = Rc::make_mut(&mut r);
+            for (i, v) in fields {
+                rec.fields[i] = v;
+            }
+            Val::Record(r)
+        }
+        Val::Vec(n, mut a) => {
+            let arr = Rc::make_mut(&mut a);
+            for (i, v) in fields {
+                arr[i] = v.as_f64();
+            }
+            Val::Vec(n, a)
+        }
+        other => other,
+    }
+}

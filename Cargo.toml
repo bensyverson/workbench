@@ -6,6 +6,9 @@ members = [
     "crates/wb-base",
     "crates/bench-syntax",
     "crates/bench-check",
+    "crates/bench-eval",
+    "crates/wb-commands",
+    "crates/wb-cli",
 ]
 
 [workspace.package]
@@ -36,4 +39,7 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.bench-check]
+opt-level = 3
+
+[profile.dev.package.bench-eval]
 opt-level = 3

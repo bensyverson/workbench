@@ -1,0 +1,36 @@
+# wb-commands: the `wb` command line as a library
+
+Each verb of the `wb` tool takes its inputs and answers with text and an exit code. It reads no file itself: whatever implements `Host` supplies the entry file and the files it `use`s, so the same verbs run from the `wb` binary ([wb-cli](../wb-cli/)), from a test with an in-memory host, and later from a page. It follows [the CLI design rules](../../project/agents/cli-design.md): a bare `wb` is a primer, help has no preconditions and shows an example, exit codes are the house table, errors say what to do next. Builds for `wasm32-unknown-unknown`.
+
+```rust,ignore
+use wb_commands::{Host, run_cli};
+// `host` is any `Host`; the binary's reads the disk.
+let out = run_cli(&["bench".into(), "check".into(), "optics.bench".into()], &host);
+print!("{}", out.stdout);
+std::process::exit(out.exit as i32);
+```
+
+## Verbs
+
+| Command | Does | Exit |
+|---|---|---|
+| `wb`, `wb bench` | the primers: commands, verbs, the one command to run first | 0 |
+| `wb bench check <file> [--json]` | checks the file and every file it `use`s: rows `file:line:col CODE message` (and `  tip: ...`), or `ok <file>`; `--json` prints `{"diagnostics": [...], "ok": bool}` with `wb-base`'s diagnostic shape and a `file` | 0 clean, 1 findings, 4 file unreadable |
+| `wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N]` | checks, then calls one function; `<json args>` is a JSON array of the arguments (see `bench-eval`'s `json` for the type mapping); the result is canonical JSON on stdout | 0 a value; 1 a failure (`{"failed": ...}` on stdout), a trap (code and place on stderr) or findings; 2 usage (unknown function, wrong argument count or shape, bad JSON); 3 a budget ran out; 4 file unreadable |
+
+Exit 5 (environment) is for a program that cannot start for a reason that is not the user's input.
+
+## Decisions
+
+- **A trap is exit 1 unless it is a budget (`steps`, `depth`, `cells`), which is 3**: scripts can tell "the program stopped itself" from "the host's limit was hit".
+- **`<json args>` is one JSON array**, not one argument per word, so a record or list argument needs no shell quoting rules beyond the quotes around the array.
+- **Columns in rows count from 1** (UTF-16 units, as an editor does); `--json` keeps `wb-base`'s zero-based `loc`.
+- **A package (`use "name"`) is not found on disk yet**: packages are stage 2's; a `use` of one is `A005`.
+
+## Tests
+
+The verbs are tested by running the binary: see `crates/wb-cli/tests/cli.rs` (20 tests, on the trial legs' corpus files and on temp files for the error paths).
+
+## Traps
+
+- **`wb bench run` exits 1 and prints findings** → the file does not check; `wb bench check <file>` shows the same rows. (confirmed 2026-12-04)

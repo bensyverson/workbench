@@ -1,0 +1,17 @@
+[package]
+name = "wb-cli"
+description = "The wb binary: a thin shell over wb-commands that reads files from disk and prints what the verb answers."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[[bin]]
+name = "wb"
+path = "src/main.rs"
+
+[dependencies]
+bench-check = { path = "../bench-check" }
+wb-commands = { path = "../wb-commands" }
+
+[lints]
+workspace = true

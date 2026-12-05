@@ -1,0 +1,130 @@
+//! Number and vector functions. Every transcendental comes from `bench-math` (`[num.math-bits]`);
+//! an `f32` computes in `f64` and rounds once (`[decide.math]`).
+
+use crate::core::CoreCx;
+use crate::interp::Machine;
+use crate::num::{self, f32r};
+use crate::trap::R;
+use crate::value::Val;
+use bench_check::{DeclRef, FloatTy, TyKind};
+use bench_math as m;
+use std::rc::Rc;
+
+fn vec_of(n: u8, f: impl Fn(usize) -> f64) -> Val {
+    Val::Vec(n, Rc::new([f(0), f(1), f(2), f(3)]))
+}
+
+/// `dot`: the products added left to right (`[vec.order]`).
+fn dot(n: u8, a: &[f64; 4], b: &[f64; 4]) -> f64 {
+    (1..n as usize).fold(a[0] * b[0], |acc, i| acc + a[i] * b[i])
+}
+
+impl<'a> Machine<'a> {
+    #[inline(never)]
+    pub(crate) fn core_math(&mut self, name: &str, d: DeclRef, args: &mut [Val], cx: &CoreCx) -> Option<R> {
+        let pty = self.first_param_ty(d);
+        let kind = pty.map(|t| self.kind(t));
+        let f32_ty = matches!(kind, Some(TyKind::Float(FloatTy::F32)));
+        let round = |x: f64| if f32_ty { f32r(x) } else { x };
+        let x = args.first().map_or(f64::NAN, Val::as_f64);
+        let y = args.get(1).map_or(f64::NAN, Val::as_f64);
+        let float1 = |f: fn(f64) -> f64| Some(Ok(Val::F64(round(f(x)))));
+        match (name, &args[0]) {
+            ("abs", Val::Int(i)) => {
+                let t = match kind {
+                    Some(TyKind::Int(t)) => *t,
+                    _ => bench_check::IntTy::Int,
+                };
+                return Some(
+                    num::int_neg(t, -(i.abs()))
+                        .map(|_| Val::Int(i.abs()))
+                        .map_err(|k| self.trap_at(cx.fid, k, cx.span)),
+                );
+            }
+            ("min" | "max", Val::Int(a)) => {
+                let b = args[1].as_int();
+                return Some(Ok(Val::Int(if name == "min" { *a.min(&b) } else { *a.max(&b) })));
+            }
+            ("min" | "max", Val::F64(_)) => {
+                return Some(Ok(Val::F64(if name == "min" { m::min(x, y) } else { m::max(x, y) })));
+            }
+            ("min" | "max", Val::List(xs)) => {
+                let better = |a: &Val, b: &Val| match (a, b) {
+                    (Val::F64(p), Val::F64(q)) => Val::F64(if name == "min" { m::min(*p, *q) } else { m::max(*p, *q) }),
+                    _ => {
+                        let pick_b = if name == "min" {
+                            b.as_int() < a.as_int()
+                        } else {
+                            b.as_int() > a.as_int()
+                        };
+                        if pick_b { b.clone() } else { a.clone() }
+                    }
+                };
+                return Some(Ok(match xs.split_first() {
+                    Some((h, t)) => t.iter().fold(h.clone(), |a, b| better(&a, b)),
+                    None => Val::None,
+                }));
+            }
+            _ => {}
+        }
+        Some(Ok(match name {
+            "abs" => return float1(m::abs),
+            "floor" => return float1(m::floor),
+            "ceil" => return float1(m::ceil),
+            "trunc" => return float1(m::trunc),
+            "sqrt" => return float1(m::sqrt),
+            "exp" => return float1(m::exp),
+            "log" => return float1(m::log),
+            "sin" => return float1(m::sin),
+            "cos" => return float1(m::cos),
+            "tan" => return float1(m::tan),
+            "sign" => return float1(m::sign),
+            "roundHalfUp" => return float1(m::round_half_up),
+            "roundHalfAway" => return float1(m::round_half_away),
+            "roundHalfEven" => return float1(m::round_half_even),
+            "atan2" => Val::F64(round(m::atan2(x, y))),
+            "pow" => Val::F64(round(m::pow(x, y))),
+            "hypot" if args.len() == 3 => Val::F64(round(m::hypot3(x, y, args[2].as_f64()))),
+            "hypot" => Val::F64(round(m::hypot(x, y))),
+            "mix" => match (&args[0], &args[1]) {
+                (Val::Vec(n, a), Val::Vec(_, b)) => {
+                    let t = args[2].as_f64();
+                    vec_of(*n, |i| a[i] + (b[i] - a[i]) * t)
+                }
+                _ => {
+                    let t = args[2].as_f64();
+                    Val::F64(round(x + round(round(y - x) * t)))
+                }
+            },
+            "dot" => match (&args[0], &args[1]) {
+                (Val::Vec(n, a), Val::Vec(_, b)) => Val::F64(dot(*n, a, b)),
+                _ => return None,
+            },
+            "length" => match &args[0] {
+                Val::Vec(n, a) => Val::F64(m::sqrt(dot(*n, a, a))),
+                _ => return None,
+            },
+            "normalize" => match &args[0] {
+                Val::Vec(n, a) => {
+                    let len = m::sqrt(dot(*n, a, a));
+                    vec_of(*n, |i| a[i] / len)
+                }
+                _ => return None,
+            },
+            "cross" => match (&args[0], &args[1]) {
+                (Val::Vec(n, a), Val::Vec(_, b)) => {
+                    let c = [
+                        a[1] * b[2] - a[2] * b[1],
+                        a[2] * b[0] - a[0] * b[2],
+                        a[0] * b[1] - a[1] * b[0],
+                    ];
+                    vec_of(*n, |i| c.get(i).copied().unwrap_or(0.0))
+                }
+                _ => return None,
+            },
+            _ => {
+                return Some(Err(self.internal(cx.fid, cx.span)));
+            }
+        }))
+    }
+}

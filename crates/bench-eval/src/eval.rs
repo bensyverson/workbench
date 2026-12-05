@@ -1,0 +1,490 @@
+//! Expressions.
+
+use crate::fmt::{self, Format};
+use crate::interp::{Frame, Machine};
+use crate::num;
+use crate::trap::{Flow, R, TrapKind};
+use crate::value::{FuncVal, Key, Rec, Val, val_cmp, val_eq};
+use bench_check::{DeclInfo, DeclRef, FloatTy, IndexKind, Make, MakeKind, Res, TyKind};
+use bench_syntax::ast::{BinaryOp, Body, ExprId, ExprKind, StringPart, UnaryOp};
+use std::cmp::Ordering;
+use std::rc::Rc;
+use wb_base::OrderedMap;
+
+impl<'a> Machine<'a> {
+    /// The spine of the interpreter: only the forms that recur on every call path stay here, so
+    /// this frame is small (call depth is bounded by a budget, not by the native stack, and a
+    /// 1 MiB stack must hold the whole budget).
+    pub(crate) fn eval(&mut self, fr: &mut Frame<'a>, id: ExprId) -> R {
+        if self.nest >= crate::interp::NEST_CAP {
+            return Err(self.trap_at(fr.fid, TrapKind::Depth, fr.span(id)));
+        }
+        self.nest += 1;
+        let r = self.eval_spine(fr, id);
+        self.nest -= 1;
+        r
+    }
+
+    fn eval_spine(&mut self, fr: &mut Frame<'a>, id: ExprId) -> R {
+        let file = fr.file;
+        match &file.parsed.ast[id].kind {
+            ExprKind::Paren(inner) => self.eval(fr, *inner),
+            ExprKind::Ident(_) => self.eval_name(fr, id),
+            ExprKind::Binary { op, left, right } => self.eval_binary(fr, id, *op, *left, *right),
+            ExprKind::Call { .. } => self.eval_call_expr(fr, id),
+            _ => self.eval_rest(fr, id),
+        }
+    }
+
+    #[inline(never)]
+    fn eval_call_expr(&mut self, fr: &mut Frame<'a>, id: ExprId) -> R {
+        let file = fr.file;
+        let ExprKind::Call { callee, .. } = &file.parsed.ast[id].kind else {
+            return Ok(Val::Unit);
+        };
+        let info = file.expr(id);
+        let short = info.is_some_and(|i| i.short);
+        match info.map(|i| &i.res) {
+            Some(Res::Call(ci)) => {
+                // A call in a `?.` chain gives `none` when its receiver does.
+                if short && let ExprKind::Member { object, .. } = &file.parsed.ast[*callee].kind {
+                    let recv = self.eval(fr, *object)?;
+                    if matches!(recv, Val::None) {
+                        return Ok(Val::None);
+                    }
+                    return self.eval_call(fr, id, ci, Some(recv));
+                }
+                self.eval_call(fr, id, ci, None)
+            }
+            Some(Res::Make(m)) => self.make(fr, m),
+            _ => Err(self.internal(fr.fid, fr.span(id))),
+        }
+    }
+
+    #[inline(never)]
+    fn eval_rest(&mut self, fr: &mut Frame<'a>, id: ExprId) -> R {
+        let file = fr.file;
+        let e = &file.parsed.ast[id];
+        let info = file.expr(id);
+        let span = e.span;
+        // A link of a `?.` chain gives `none` when the part before it did.
+        let short = info.is_some_and(|i| i.short);
+        match &e.kind {
+            ExprKind::Int { value, .. } | ExprKind::Float { value, .. } => {
+                let f32_ty = matches!(info.map(|i| self.kind(i.ty)), Some(TyKind::Float(FloatTy::F32)));
+                Ok(match info.map(|i| self.kind(i.ty)) {
+                    Some(TyKind::Float(_)) => Val::F64(if f32_ty { num::f32r(*value) } else { *value }),
+                    _ => Val::Int(*value as i64),
+                })
+            }
+            ExprKind::String(parts) => self.eval_string(fr, id, parts),
+            ExprKind::Char(c) => Ok(c.map_or(Val::Unit, Val::Char)),
+            ExprKind::Bool(b) => Ok(Val::Bool(*b)),
+            ExprKind::None => Ok(Val::None),
+            ExprKind::Ident(_) => self.eval_name(fr, id),
+            ExprKind::Paren(inner) => self.eval(fr, *inner),
+            ExprKind::Dot { .. } | ExprKind::AnonRecord(_) => match info.map(|i| &i.res) {
+                Some(Res::EnumMember { decl, index }) => Ok(Val::Enum(*decl, *index)),
+                Some(Res::Make(m)) => self.make(fr, m),
+                _ => Err(self.internal(fr.fid, span)),
+            },
+            ExprKind::List(items) => {
+                let mut out = Vec::with_capacity(items.len());
+                for i in items {
+                    out.push(self.eval(fr, *i)?);
+                }
+                Ok(self.collection_of(fr, id, out))
+            }
+            ExprKind::Map(pairs) => {
+                let mut m: OrderedMap<Key, Val> = OrderedMap::new();
+                for (k, v) in pairs {
+                    let k = self.eval(fr, *k)?;
+                    let v = self.eval(fr, *v)?;
+                    m.insert(Key(k), v);
+                }
+                Ok(Val::Map(Rc::new(m)))
+            }
+            ExprKind::Collection(_) => Ok(self.collection_of(fr, id, Vec::new())),
+            ExprKind::Tuple(items) => {
+                let mut out = Vec::with_capacity(items.len());
+                for i in items {
+                    out.push(self.eval(fr, *i)?);
+                }
+                Ok(Val::Tuple(Rc::new(out)))
+            }
+            ExprKind::Lambda { .. } => self.make_lambda(fr, id),
+            ExprKind::Unary { op, operand } => {
+                let v = self.eval(fr, *operand)?;
+                self.unary(fr, id, *op, v)
+            }
+            ExprKind::Try(inner) => match self.eval(fr, *inner) {
+                Err(Flow::Fail(v)) => Err(Flow::Raise(v)),
+                other => other,
+            },
+            ExprKind::Fail(inner) => {
+                let v = self.eval(fr, *inner)?;
+                Err(Flow::Raise(v))
+            }
+            ExprKind::Binary { op, left, right } => self.eval_binary(fr, id, *op, *left, *right),
+            ExprKind::Is { operand, pattern } => {
+                let v = self.eval(fr, *operand)?;
+                let m = self.pat_matches(fr, *pattern, &crate::stmt::Subj::Plain(v))?;
+                Ok(Val::Bool(m))
+            }
+            ExprKind::Member { object, optional, .. } => {
+                if let Some(Res::EnumMember { decl, index }) = info.map(|i| &i.res) {
+                    return Ok(Val::Enum(*decl, *index));
+                }
+                if let Some(Res::Make(m)) = info.map(|i| &i.res) {
+                    return self.make(fr, m);
+                }
+                if matches!(
+                    info.map(|i| &i.res),
+                    Some(Res::Const(_) | Res::Func(_) | Res::CoreFn(_))
+                ) {
+                    return self.eval_name(fr, id);
+                }
+                let o = self.eval(fr, *object)?;
+                if (*optional || short) && matches!(o, Val::None) {
+                    return Ok(Val::None);
+                }
+                self.member(fr, id, o)
+            }
+            ExprKind::Call { .. } => self.eval_call_expr(fr, id),
+            ExprKind::Index { object, index, default } => {
+                let o = self.eval(fr, *object)?;
+                if short && matches!(o, Val::None) {
+                    return Ok(Val::None);
+                }
+                let i = self.eval(fr, *index)?;
+                let d = match default {
+                    Some(d) => Some(self.eval(fr, *d)?),
+                    None => None,
+                };
+                let kind = match info.map(|i| &i.res) {
+                    Some(Res::Index(k)) => *k,
+                    _ => IndexKind::List,
+                };
+                self.index(fr, span, kind, &o, &i, d)
+            }
+            ExprKind::IfExpr { cond, then, otherwise } => {
+                if self.eval(fr, *cond)?.as_bool() {
+                    self.eval(fr, *then)
+                } else {
+                    self.eval(fr, *otherwise)
+                }
+            }
+            ExprKind::MatchExpr { subject, arms } => {
+                let kind = match info.map(|i| &i.res) {
+                    Some(Res::Match(k)) => *k,
+                    _ => bench_check::MatchKind::Union,
+                };
+                let at = self.select_arm(fr, *subject, arms, kind)?;
+                match at.and_then(|i| arms.get(i)) {
+                    Some(arm) => match arm.body {
+                        Body::Expr(b) => self.eval(fr, b),
+                        Body::Block(b) => self.exec_block(fr, b).map(|()| Val::Unit),
+                    },
+                    None => Err(self.internal(fr.fid, span)),
+                }
+            }
+            ExprKind::Range { .. } => Err(self.internal(fr.fid, span)),
+        }
+    }
+
+    #[inline(never)]
+    fn eval_name(&mut self, fr: &mut Frame<'a>, id: ExprId) -> R {
+        let span = fr.span(id);
+        match fr.info(id).map(|i| &i.res) {
+            Some(Res::Local(l)) => Ok(fr.locals[l.0 as usize].clone()),
+            Some(Res::Const(d)) => Ok(self.const_value(*d)),
+            Some(Res::Func(d)) => Ok(Val::Func(Rc::new(FuncVal::Fn(*d)))),
+            Some(Res::CoreFn(d)) => Ok(Val::Func(Rc::new(FuncVal::Core(*d)))),
+            _ => Err(self.internal(fr.fid, span)),
+        }
+    }
+
+    #[inline(never)]
+    fn const_value(&self, d: DeclRef) -> Val {
+        if d.file == self.ck.core_file {
+            return match self.decl(d).head().name.as_str() {
+                "pi" => Val::F64(bench_math::PI),
+                "inf" => Val::F64(f64::INFINITY),
+                _ => Val::F64(f64::NAN),
+            };
+        }
+        self.consts.get(&d).cloned().unwrap_or(Val::Unit)
+    }
+
+    /// A list literal's items as the collection its place wants: a list, `Bytes`, or (for `[]`)
+    /// an empty map or set.
+    #[inline(never)]
+    fn collection_of(&self, fr: &Frame<'a>, id: ExprId, items: Vec<Val>) -> Val {
+        match fr.info(id).map(|i| self.kind(i.ty)) {
+            Some(TyKind::Map(..)) => Val::Map(Rc::new(OrderedMap::new())),
+            Some(TyKind::Set(_)) => Val::Set(Rc::new(OrderedMap::new())),
+            _ => Val::List(Rc::new(items)),
+        }
+    }
+
+    #[inline(never)]
+    fn make_lambda(&mut self, fr: &mut Frame<'a>, id: ExprId) -> R {
+        let Some(Res::Lambda(li)) = fr.info(id).map(|i| &i.res) else {
+            return Err(self.internal(fr.fid, fr.span(id)));
+        };
+        // Captured variables are copied when the lambda is made (`[decide.capture]`).
+        let captures = li
+            .captures
+            .iter()
+            .map(|l| (*l, fr.locals[l.0 as usize].clone()))
+            .collect();
+        Ok(Val::Func(Rc::new(FuncVal::Lambda {
+            file: fr.fid,
+            expr: id,
+            captures,
+            nlocals: fr.locals.len(),
+        })))
+    }
+
+    /// A record or union case made with labels; fields left out take their default or `none`.
+    #[inline(never)]
+    pub(crate) fn make(&mut self, fr: &mut Frame<'a>, m: &Make) -> R {
+        let (d, index, sigs) = match m.kind {
+            MakeKind::Record(d) => match self.ck.decl(d) {
+                Some(DeclInfo::Record { fields }) => (d, 0, fields),
+                _ => return Ok(Val::Unit),
+            },
+            MakeKind::Case(d, i) => match self.ck.decl(d) {
+                Some(DeclInfo::Union { cases }) => match cases.get(i as usize) {
+                    Some(c) => (d, i, &c.fields),
+                    None => return Ok(Val::Unit),
+                },
+                _ => return Ok(Val::Unit),
+            },
+        };
+        let mut fields: Vec<Option<Val>> = vec![None; sigs.len()];
+        for (fi, e) in &m.fields {
+            let v = self.eval(fr, *e)?;
+            fields[*fi as usize] = Some(v);
+        }
+        let mut out = Vec::with_capacity(sigs.len());
+        for (i, f) in fields.into_iter().enumerate() {
+            out.push(match (f, sigs[i].default) {
+                (Some(v), _) => v,
+                (None, Some(e)) => self.eval_default(d, e)?,
+                (None, None) => Val::None,
+            });
+        }
+        let rec = Rc::new(Rec {
+            decl: d,
+            index,
+            fields: out,
+        });
+        Ok(match m.kind {
+            MakeKind::Record(_) => Val::Record(rec),
+            MakeKind::Case(..) => Val::Case(rec),
+        })
+    }
+
+    #[inline(never)]
+    fn eval_string(&mut self, fr: &mut Frame<'a>, id: ExprId, parts: &[StringPart]) -> R {
+        let mut out = String::new();
+        for p in parts {
+            match p {
+                StringPart::Text { value, .. } => out.push_str(value),
+                StringPart::Interp { expr, format, .. } => {
+                    let v = self.eval(fr, *expr)?;
+                    out.push_str(&self.print(fr, *expr, &v, format.as_deref()));
+                }
+            }
+        }
+        // A literal costs nothing; an interpolation makes a string, one cell per code point.
+        if parts.iter().any(|p| matches!(p, StringPart::Interp { .. })) {
+            self.charge(out.chars().count(), fr.fid, fr.span(id))?;
+        }
+        Ok(Val::Str(Rc::new(out)))
+    }
+
+    /// `[settle.print-word]`: a value as text in an interpolation.
+    #[inline(never)]
+    fn print(&self, fr: &Frame<'a>, expr: ExprId, v: &Val, spec: Option<&str>) -> String {
+        let f = spec.map(Format::parse).unwrap_or_default();
+        let f32_ty = matches!(
+            fr.info(expr).map(|i| self.kind(i.ty)),
+            Some(TyKind::Float(FloatTy::F32))
+        );
+        let text = match v {
+            Val::Int(i) => match f.decimals {
+                Some(n) => fmt::to_fixed(*i as f64, n),
+                None => i.to_string(),
+            },
+            Val::F64(x) => match f.decimals {
+                Some(n) => fmt::to_fixed(*x, n),
+                None if f32_ty => fmt::js_f32(*x),
+                None => fmt::js_f64(*x),
+            },
+            Val::Str(s) => return s.to_string(),
+            Val::Char(c) => return c.to_string(),
+            Val::Bool(b) => return b.to_string(),
+            Val::Enum(d, i) => {
+                return match self.ck.decl(*d) {
+                    Some(DeclInfo::Enum { members }) => members.get(*i as usize).cloned().unwrap_or_default(),
+                    _ => String::new(),
+                };
+            }
+            other => return other.show(),
+        };
+        if f.commas { fmt::group_commas(&text) } else { text }
+    }
+
+    #[inline(never)]
+    fn unary(&mut self, fr: &Frame<'a>, id: ExprId, op: UnaryOp, v: Val) -> R {
+        let span = fr.span(id);
+        let ty = fr.info(id).map(|i| self.kind(i.ty));
+        match (op, v, ty) {
+            (UnaryOp::Not, Val::Bool(b), _) => Ok(Val::Bool(!b)),
+            (UnaryOp::Neg, Val::F64(x), _) => Ok(Val::F64(-x)),
+            (UnaryOp::Neg, Val::Int(i), Some(TyKind::Int(t))) => num::int_neg(*t, i)
+                .map(Val::Int)
+                .map_err(|k| self.trap_at(fr.fid, k, span)),
+            (UnaryOp::Neg, Val::Vec(n, a), _) => Ok(Val::Vec(n, Rc::new([-a[0], -a[1], -a[2], -a[3]]))),
+            (UnaryOp::BitNot, Val::Int(i), Some(TyKind::Int(t))) => Ok(Val::Int(num::int_not(*t, i))),
+            (_, v, _) => Ok(v),
+        }
+    }
+
+    fn eval_binary(&mut self, fr: &mut Frame<'a>, id: ExprId, op: BinaryOp, l: ExprId, r: ExprId) -> R {
+        match op {
+            BinaryOp::And => {
+                return Ok(Val::Bool(self.eval(fr, l)?.as_bool() && self.eval(fr, r)?.as_bool()));
+            }
+            BinaryOp::Or => {
+                return Ok(Val::Bool(self.eval(fr, l)?.as_bool() || self.eval(fr, r)?.as_bool()));
+            }
+            BinaryOp::Coalesce => {
+                let a = self.eval(fr, l)?;
+                return if matches!(a, Val::None) {
+                    self.eval(fr, r)
+                } else {
+                    Ok(a)
+                };
+            }
+            _ => {}
+        }
+        let a = self.eval(fr, l)?;
+        let b = self.eval(fr, r)?;
+        let ord = |want: &[Ordering]| Ok(Val::Bool(val_cmp(&a, &b).is_some_and(|o| want.contains(&o))));
+        match op {
+            BinaryOp::Eq => Ok(Val::Bool(val_eq(&a, &b))),
+            BinaryOp::Ne => Ok(Val::Bool(!val_eq(&a, &b))),
+            BinaryOp::Lt => ord(&[Ordering::Less]),
+            BinaryOp::Le => ord(&[Ordering::Less, Ordering::Equal]),
+            BinaryOp::Gt => ord(&[Ordering::Greater]),
+            BinaryOp::Ge => ord(&[Ordering::Greater, Ordering::Equal]),
+            _ => {
+                let ty = fr.info(id).map_or(bench_check::ty::ERROR, |i| i.ty);
+                self.arith(fr.fid, fr.span(id), ty, op, a, b)
+            }
+        }
+    }
+
+    /// An arithmetic operator on two values whose result has type `ty`.
+    #[inline(never)]
+    pub(crate) fn arith(
+        &mut self,
+        fid: bench_check::FileId,
+        span: wb_base::Span,
+        ty: bench_check::TyId,
+        op: BinaryOp,
+        a: Val,
+        b: Val,
+    ) -> R {
+        let trap = |s: &Self, k| s.trap_at(fid, k, span);
+        let kind = self.kind(ty);
+        Ok(match (a, b) {
+            (Val::Int(x), Val::Int(y)) => match kind {
+                TyKind::Int(t) => Val::Int(num::int_binop(op, *t, x, y).map_err(|k| trap(self, k))?),
+                _ => Val::Int(num::int_binop(op, bench_check::IntTy::Int, x, y).map_err(|k| trap(self, k))?),
+            },
+            (Val::F64(x), Val::F64(y)) => {
+                Val::F64(num::float_binop(op, matches!(kind, TyKind::Float(FloatTy::F32)), x, y))
+            }
+            (Val::Str(x), Val::Str(y)) => {
+                // Only what is added counts: one cell per code point.
+                self.charge(y.chars().count(), fid, span)?;
+                let mut s = Rc::unwrap_or_clone(x);
+                s.push_str(&y);
+                Val::Str(Rc::new(s))
+            }
+            (Val::List(x), Val::List(y)) => {
+                let mut xs = Rc::unwrap_or_clone(x);
+                xs.extend(y.iter().cloned());
+                if let TyKind::List { max: Some(m), .. } = kind
+                    && xs.len() as u64 > *m
+                {
+                    return Err(trap(self, TrapKind::Capacity));
+                }
+                self.charge(y.len(), fid, span)?;
+                Val::List(Rc::new(xs))
+            }
+            (Val::Vec(n, x), Val::Vec(_, y)) => {
+                let f = |i: usize| match op {
+                    BinaryOp::Add => x[i] + y[i],
+                    _ => x[i] - y[i],
+                };
+                Val::Vec(n, Rc::new([f(0), f(1), f(2), f(3)]))
+            }
+            (Val::Vec(n, x), Val::F64(t)) => {
+                let f = |i: usize| match op {
+                    BinaryOp::Mul => x[i] * t,
+                    _ => x[i] / t,
+                };
+                Val::Vec(n, Rc::new([f(0), f(1), f(2), f(3)]))
+            }
+            (Val::F64(t), Val::Vec(n, x)) => Val::Vec(n, Rc::new([t * x[0], t * x[1], t * x[2], t * x[3]])),
+            (a, _) => a,
+        })
+    }
+
+    /// `<o>.<member>` for a field, tuple item, vector component or property.
+    #[inline(never)]
+    fn member(&mut self, fr: &Frame<'a>, id: ExprId, o: Val) -> R {
+        let span = fr.span(id);
+        let res = fr.info(id).map(|i| &i.res);
+        Ok(match (res, &o) {
+            (Some(Res::Field(i)), Val::Record(r)) => r.fields[*i as usize].clone(),
+            (Some(Res::TupleItem(i)), Val::Tuple(t)) => t[*i as usize].clone(),
+            (Some(Res::VecComponent(i)), Val::Vec(_, a)) => Val::F64(a[*i as usize]),
+            (Some(Res::Property(p)), _) => self.property(fr, span, *p, &o)?,
+            _ => return Err(self.internal(fr.fid, span)),
+        })
+    }
+
+    #[inline(never)]
+    fn index(
+        &mut self,
+        fr: &Frame<'a>,
+        span: wb_base::Span,
+        kind: IndexKind,
+        o: &Val,
+        i: &Val,
+        default: Option<Val>,
+    ) -> R {
+        match (kind, o) {
+            (IndexKind::Map, Val::Map(m)) => Ok(match (m.get(&Key(i.clone())), default) {
+                (Some(v), _) => v.clone(),
+                (None, Some(d)) => d,
+                (None, None) => Val::None,
+            }),
+            (_, Val::List(xs)) => match usize::try_from(i.as_int()).ok().and_then(|k| xs.get(k)) {
+                Some(v) => Ok(v.clone()),
+                None => Err(self.trap_at(fr.fid, TrapKind::Index, span)),
+            },
+            (_, Val::Vec(n, a)) => match usize::try_from(i.as_int()).ok().filter(|k| *k < *n as usize) {
+                Some(k) => Ok(Val::F64(a[k])),
+                None => Err(self.trap_at(fr.fid, TrapKind::Index, span)),
+            },
+            _ => Err(self.internal(fr.fid, span)),
+        }
+    }
+}
