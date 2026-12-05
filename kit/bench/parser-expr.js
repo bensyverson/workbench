@@ -410,7 +410,7 @@ function parseIfExpr(p) {
   if (!p.isKw("else")) p.fail(CODES.UNEXPECTED, "An if expression needs its else.", "Write `if c { a } else { b }`.", p.tok.start, p.tok.end);
   checkElse(p);
   p.next();
-  const other = p.isKw("if") ? parseIfExpr(p) : parseBranch(p);
+  const other = p.isKw("if") ? p.nested(() => parseIfExpr(p)) : parseBranch(p);
   return p.mk("IfExpr", start, { cond, then, else: other });
 }
 

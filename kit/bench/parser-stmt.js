@@ -152,7 +152,7 @@ function parseIf(p) {
   if (p.isKw("else")) {
     checkElse(p);
     p.next();
-    other = p.isKw("if") ? parseIf(p) : parseBlock(p);
+    other = p.isKw("if") ? p.nested(() => parseIf(p)) : parseBlock(p);
   }
   return p.mk("If", kw.start, { cond, then, else: other });
 }

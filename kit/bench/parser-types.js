@@ -9,12 +9,19 @@ import { CODES } from "./codes.js";
 export function parseType(p) {
   return p.nested(() => {
     const start = p.tok.start;
-    let t = parseAtom(p);
+    const measured = p.measure(() => parseAtom(p));
+    let t = measured.value;
+    let height = measured.reached;
     // `T??` is two optionals; the checker refuses a nested one ([decide.no-nested-optional]).
+    // Each `?` is a link of a chain, so it counts toward the cap ([decide.too-big]).
     while ((p.isP("?") || p.isP("??")) && !p.tok.nl) {
       const q = p.next();
+      height = p.link(height, 0, start);
       t = p.mk("OptionalType", start, { inner: t });
-      if (q.text === "??") t = p.mk("OptionalType", start, { inner: t });
+      if (q.text === "??") {
+        height = p.link(height, 0, start);
+        t = p.mk("OptionalType", start, { inner: t });
+      }
     }
     return t;
   });

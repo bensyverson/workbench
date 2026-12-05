@@ -14,12 +14,17 @@ impl Parser<'_> {
     pub fn parse_type(&mut self) -> R<TypeId> {
         self.nested(|p| {
             let start = p.tok().start;
-            let mut t = p.parse_type_atom()?;
-            // `T??` is two optionals; the checker refuses a nested one.
+            let (t, reached) = p.measure(|p| p.parse_type_atom());
+            let mut t = t?;
+            let mut height = reached;
+            // `T??` is two optionals; the checker refuses a nested one. Each `?` is a link of a
+            // chain, so it counts toward the depth cap.
             while (p.is_p("?") || p.is_p("??")) && !p.tok().nl {
                 let q = p.next();
+                height = p.link(height, 0, start)?;
                 t = p.ty(start, TypeKind::Optional(t));
                 if q.text == "??" {
+                    height = p.link(height, 0, start)?;
                     t = p.ty(start, TypeKind::Optional(t));
                 }
             }

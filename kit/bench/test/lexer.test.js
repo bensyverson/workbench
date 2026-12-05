@@ -138,6 +138,23 @@ test("[settle.lex-misc] a bad escape before a newline does not carry a string or
   assert.ok(lex('"x\\\nlet B').diagnostics.some((d) => d.code === "E002"));
 });
 
+test("[decide.too-big] strings nested in interpolations are scanned to a bounded depth, as in bench-syntax", () => {
+  // Huge inputs stay out of the parity capture (scripts/parity records every string lex sees).
+  const was = globalThis.__record;
+  globalThis.__record = false;
+  try {
+    for (const n of [300, 5000, 200000]) {
+      const src = `${'"{'.repeat(n)}1${'}"'.repeat(n)}`;
+      assert.doesNotThrow(() => lex(src), `n = ${n}`);
+      assert.ok(lex(src).diagnostics.some((d) => d.code === "E002"), `n = ${n}`);
+      assert.doesNotThrow(() => lex('"{'.repeat(n)), `open, n = ${n}`);
+    }
+    assert.deepEqual(lex(`${'"{'.repeat(150)}1${'}"'.repeat(150)}`).diagnostics, []);
+  } finally {
+    globalThis.__record = was;
+  }
+});
+
 test("lexing never throws", () => {
   for (const s of ["", '"', "'", "\\", "\u0000", '"{', '"{"', "0x", '"\\'])
     assert.doesNotThrow(() => lex(s));

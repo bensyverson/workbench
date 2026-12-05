@@ -24,6 +24,9 @@ const isIdentPart = (c) => isIdentStart(c) || isDigit(c);
 /** @param {string} c */
 const isHex = (c) => isDigit(c) || (c >= "a" && c <= "f") || (c >= "A" && c <= "F");
 
+/** How deep strings may nest inside interpolations before the scan gives up; the same constant as crates/bench-syntax's lexer. */
+const MAX_SCAN_DEPTH = 200;
+
 /** The index after a backslash at `j` and the character it escapes; a newline is not swallowed, so a string never spans lines ([settle.lex-misc]). @param {string} src @param {number} j */
 const afterEscape = (src, j) => (src[j + 1] === "\n" ? j + 1 : j + 2);
 
@@ -53,8 +56,8 @@ export function lex(src, opts = {}) {
   /** @param {string} code @param {string} message @param {string} tip @param {number} s @param {number} e */
   const report = (code, message, tip, s, e) => { diagnostics.push(diagnostic(lines, code, message, tip, s, Math.max(e, s))); };
 
-  /** Finds the end of a string literal starting at the quote `j`, or -1. @param {number} j */
-  function skipString(j) {
+  /** Finds the end of a string literal starting at the quote `j`, or -1. @param {number} j @param {number} nest */
+  function skipString(j, nest) {
     j++;
     while (j < end) {
       const c = src[j];
@@ -62,7 +65,7 @@ export function lex(src, opts = {}) {
       if (c === '"') return j + 1;
       if (c === "\n") return -1;
       if (c === "{") {
-        const s = scanInterp(j + 1);
+        const s = scanInterp(j + 1, nest + 1);
         if (!s) return -1;
         j = s.close + 1;
         continue;
@@ -82,10 +85,13 @@ export function lex(src, opts = {}) {
   /**
    * Scans `{ ... }` after the open brace: where the expression ends, the format
    * (a `:` at bracket depth 0 starts it, [settle.lex-misc]) and the closing brace.
-   * @param {number} j
+   * Gives up (null, an unterminated string) past MAX_SCAN_DEPTH strings nested in interpolations,
+   * as crates/bench-syntax does: the scan recurses, and the parser's depth cap comes too late.
+   * @param {number} j @param {number} nest
    * @returns {{ exprEnd: number, format: { start: number, end: number } | null, close: number } | null}
    */
-  function scanInterp(j) {
+  function scanInterp(j, nest) {
+    if (nest > MAX_SCAN_DEPTH) return null;
     let depth = 0;
     /** @type {number} */
     let exprEnd = -1;
@@ -94,7 +100,7 @@ export function lex(src, opts = {}) {
     while (j < end) {
       const c = src[j];
       if (c === "\n") return null;
-      if (c === '"') { j = skipString(j); if (j < 0) return null; continue; }
+      if (c === '"') { j = skipString(j, nest); if (j < 0) return null; continue; }
       if (c === "'") { const k = skipChar(j); if (k < 0) { j++; continue; } j = k; continue; }
       if (c === "(" || c === "[" || c === "{") depth++;
       else if (c === ")" || c === "]") depth--;
@@ -154,7 +160,7 @@ export function lex(src, opts = {}) {
         continue;
       }
       if (c === "{") {
-        const sc = scanInterp(j + 1);
+        const sc = scanInterp(j + 1, 0);
         if (!sc) {
           report(CODES.UNTERMINATED, "This { in a string has no matching }.", "Close the interpolation with }, or write \\{ for a literal brace.", j, Math.min(end, j + 1));
           const eol = src.indexOf("\n", j);

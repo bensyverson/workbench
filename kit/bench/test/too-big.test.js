@@ -97,6 +97,33 @@ test("[decide.too-big] chains in other constructs stop at the cap, and what is n
   });
 });
 
+test("[decide.too-big] a long run of ? on a type and a long else-if chain are refused", () => {
+  const opt = (n, q) => `bench 1\nlet X: int${q.repeat(n)} = 1\n`;
+  const elseIf = (n) => inFn(`if a { 1 }${" else if a { 1 }".repeat(n)}`);
+  const elseIfExpr = (n) => inFn(`let x = if a { 1 }${" else if a { 1 }".repeat(n)} else { 2 }`);
+  for (const q of ["?", "??"]) {
+    assert.equal(tooBig(opt(20, q)), false, q);
+    assert.equal(tooBig(opt(3000, q)), true, q);
+  }
+  assert.equal(tooBig(opt(148, "?")), false);
+  assert.equal(depthOf(opt(148, "?")), 150);
+  assert.equal(tooBig(opt(149, "?")), true);
+  assert.equal(tooBig(opt(74, "??")), false);
+  assert.equal(tooBig(opt(75, "??")), true);
+  for (const make of [elseIf, elseIfExpr]) {
+    assert.equal(tooBig(make(60)), false);
+    assert.ok(depthOf(make(60)) <= MAX);
+    assert.equal(tooBig(make(120)), false);
+    assert.equal(tooBig(make(160)), true);
+    assert.equal(tooBig(make(3000)), true);
+  }
+  for (const n of [140, 143, 144, 145, 146, 147, 148, 150, 152, 400]) {
+    for (const src of [opt(n, "?"), opt(n, "??"), elseIf(n), elseIfExpr(n)]) {
+      if (!tooBig(src)) assert.ok(depthOf(src) <= MAX, `n = ${n}: ${src.slice(0, 40)}`);
+    }
+  }
+});
+
 test("[decide.too-big] no parsed tree is deeper than the cap: the corpus and every shape of nesting", () => {
   const legs = new URL("../../../scripts/bench-lang-trial/legs/", import.meta.url);
   const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(new URL(`${e.name}/`, dir)) : e.name.endsWith(".bench") ? [new URL(e.name, dir)] : []));

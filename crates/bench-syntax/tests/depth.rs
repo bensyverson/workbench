@@ -102,6 +102,43 @@ fn a_long_coalesce_chain_is_refused() {
 }
 
 #[test]
+fn a_long_run_of_question_marks_and_a_long_else_if_chain_are_refused() {
+    big_stack(|| {
+        let opt = |n: usize, q: &str| format!("bench 1\nlet X: int{} = 1\n", q.repeat(n));
+        let else_if = |n: usize| in_fn(&format!("if a {{ 1 }}{}", " else if a { 1 }".repeat(n)));
+        let else_if_expr = |n: usize| {
+            in_fn(&format!(
+                "let x = if a {{ 1 }}{} else {{ 2 }}",
+                " else if a { 1 }".repeat(n)
+            ))
+        };
+        for q in ["?", "??"] {
+            assert!(!too_big(&opt(20, q)), "{q}");
+            assert!(too_big(&opt(3000, q)), "{q}");
+        }
+        assert!(!too_big(&opt(148, "?")));
+        assert_eq!(tree_depth(&opt(148, "?")), 150);
+        assert!(too_big(&opt(149, "?")));
+        assert!(!too_big(&opt(74, "??")));
+        assert!(too_big(&opt(75, "??")));
+        for make in [&else_if as &dyn Fn(usize) -> String, &else_if_expr] {
+            assert!(!too_big(&make(60)));
+            assert!(tree_depth(&make(60)) <= MAX_TREE_DEPTH);
+            assert!(!too_big(&make(120)));
+            assert!(too_big(&make(160)));
+            assert!(too_big(&make(3000)));
+        }
+        for n in [140, 143, 144, 145, 146, 147, 148, 150, 152, 400] {
+            for src in [opt(n, "?"), opt(n, "??"), else_if(n), else_if_expr(n)] {
+                if !too_big(&src) {
+                    assert_in_bounds(&src);
+                }
+            }
+        }
+    });
+}
+
+#[test]
 fn chains_under_and_inside_each_other_add_up() {
     big_stack(|| {
         let half = 80;
