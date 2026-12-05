@@ -117,6 +117,8 @@ Today a workbench is a prebuilt wrapper HTML and up to 487 sibling files (the ga
 - **Size.** The parser alone was 95 KB gzipped (71 KB at `opt-level=z`), against 16 KB of JS. Proposed budget: **1 MB gzipped for the whole core**, checked in the gate from the first slice, with per-crate `opt-level = "z"` for cold crates (chrome, agent, commands) and speed for hot ones (eval, IR, run). Ben rules if the slice's projection says the budget will not hold.
   > **Ben, 2026-12-04 (session 47):** 1 to 2 MB gzipped for the whole bundle is an easy yes; keep it as small as possible. The page slice measured 367 KB for about 22,000 lines, projecting to about 1.65 MB at 100,000 (`project/2026-12-04-page-slice-findings.md`).
 
+  > **Ben, 2026-12-04 (session 48): the page's engine is the IR interpreter with heap frames** (an explicit frame stack, no host recursion), so it holds the full depth budget in any browser and can pause, step and yield. Wasm compilation comes later and need not be real-time: it can run ahead of time (at publish or export), not while the person types. Measured the same day with `?trace` on a 10,000-line file (174,505 characters, `target/page-slice/long10k.html`, Safari): event to DOM 14 / 16 ms (median / p95), wasm call 4 / 5 ms, worker to page 8 / 10 ms, apply frame 2 / 2 ms; under the 37 ms key-trip budget.
+
 ## Order, and why
 
 1. **Foundations** (`scaffold`, `crates`). The workspace, `wb-base`, the gate and the toolchain policy, so every later leaf lands under the same rules.

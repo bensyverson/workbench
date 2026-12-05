@@ -27,7 +27,6 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 ## Waiting on Ben
 
-- **The browser engine** (from session 47): build the IR interpreter with heap frames first, and wasm codegen later only if it is too slow. No answer yet; the leaves assume yes.
 - **The formatter's layout calls,** listed under "Format" in bench-syntax's README. Ben may want to flip some:
   - records and if-expressions that fit collapse to one line;
   - blocks are never one line;
@@ -37,6 +36,8 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 ## Ben's rulings this session
 
 - **`toF64` accepts `.5` and `1.`** (`[decide.conversions]`); landed after the handoff.
+- **Heap frames for the page's engine; wasm compilation later and ahead of time, not real-time** (the migration plan, Artifact delivery). `?trace` on 10,000 lines: 14 / 16 ms event to DOM, under the 37 ms budget.
+- **A short one-statement block should stay on one line** (Ben expects it from LoadHigh): filed as `GD3vxW` with a proposed rule to confirm with him before building.
 - **The download button works** in the artifact. The `?trace` readout only works from the local file (the viewer drops query strings): `target/page-slice/long10k.html?trace` is a 10,000-line build for it.
 
 - **`pub` shares within a package; `export` shares beyond it** (`[pkg.export]` in MODULES.md; `[lines.pub]` points there). `export` outside a package is refused, with a fix-it to `pub`.
