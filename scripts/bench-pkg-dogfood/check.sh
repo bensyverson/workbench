@@ -12,8 +12,8 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 wb="${WB:-$root/target/release/wb}"
 case "$(basename "$leg")" in
-  langplay-*) program=playground.bench ;;
-  data-*) program=sales.bench ;;
+  langplay-*) program=playground.bench; allowed="A066" ;;
+  data-*) program=sales.bench; allowed="" ;;
   *) echo "the folder's name must start with langplay- or data-"; exit 2 ;;
 esac
 if [ ! -x "$wb" ]; then
@@ -44,10 +44,17 @@ echo "== wb bench build $program"
 (cd "$leg" && "$wb" bench build "$program") || status=1
 broken=("$leg"/broken-*.bench)
 if [ ${#broken[@]} -eq 0 ]; then echo "== no broken-*.bench files: the task asks for one per check rule"; status=1; fi
-for f in "${broken[@]}"; do
+for f in ${broken[@]+"${broken[@]}"}; do
   b="$(basename "$f")"
   echo "== wb bench check $b (should be refused here or at build)"
-  if (cd "$leg" && "$wb" bench check "$b"); then
+  if ! (cd "$leg" && "$wb" bench check "$b"); then
+    # A refusal counts only when every finding is a code the task allows (an unknown data name);
+    # a broken Program refused for another reason (a missing import) tests nothing.
+    codes="$(cd "$leg" && "$wb" bench check "$b" --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log([...new Set(j.diagnostics.filter(d=>d.severity!=="warning").map(d=>d.code))].join(" "))})')"
+    for c in $codes; do
+      case " $allowed " in *" $c "*) ;; *) echo "   FINDING: $b is refused by the checker for $c, not by the check the task names (allowed here: ${allowed:-none})"; status=1 ;; esac
+    done
+  else
     echo "== wb bench build $b (should report at least one problem)"
     (cd "$leg" && "$wb" bench build "$b")
     problems="$(cd "$leg" && "$wb" bench build "$b" --json 2>/dev/null |

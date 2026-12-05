@@ -1,0 +1,221 @@
+bench 1
+use "analyze.bench" { Query, Analysis, analyze }
+
+// The language playground's module. A Program picks the starter language and example; the page sends
+// its inputs as one list of PlayEvent, so their order holds across kinds.
+
+record Sample {
+  title: String,
+  note: String,
+  source: String,
+  grammar: String?,
+}
+
+record LangData {
+  id: String,
+  title: String,
+  blurb: String,
+  evaluates: bool,
+  samples: [Sample],
+}
+
+record LangFile {
+  languages: [LangData],
+}
+
+file languages: LangFile = "data/languages.json"
+// GUESS: a glob map keyed by file stem is how a grammar is looked up by language id.
+file grammars: [String: String] = "data/*.peg"
+
+name LangId from languages.languages[].id
+
+union PlayEvent {
+  source(text: String),
+  grammar(text: String),
+  pick(language: String, example: int),
+  select(node: int),
+  depth(levels: f64),
+  simplify(on: bool),
+}
+
+// GUESS: the value outputs are state fields marked out, with the path form `out <port> = <path>`
+// written inside the record.
+record PlayState {
+  languages: [LangData],
+  lang: LangId,
+  samples: [Sample] = [Sample](),
+  exampleNo: int = 0,
+  sourceText: String = "",
+  grammarText: String = "",
+  levels: int = 24,
+  folds: bool = true,
+  selected: int = -1,
+  analysis: Analysis = Analysis(),
+  out picked = lang,
+  out grammarOk = analysis.grammarOk,
+  out parsed = analysis.parsed,
+  out evalOk = analysis.evalOk,
+  out result = analysis.result,
+  out errorLine = analysis.errorLine,
+  out errorColumn = analysis.errorColumn,
+  out nodeCount = analysis.nodeCount,
+}
+
+union PlayProblem {
+  noExample(total: int, at: Site),
+}
+
+pub builder Playground {
+  language: LangId = .calc,
+  example: int = 0,
+  depth: int in 1...24 = 24,
+  folding: bool = true,
+}
+
+fn langData(id: LangId) -> LangData? {
+  for l in languages.languages {
+    if l.id == String(id) { return l }
+  }
+  return none
+}
+
+fn grammarOf(id: LangId) -> String {
+  return grammars[String(id)] ?? ""
+}
+
+fn clampLevels(v: f64) -> int {
+  return int(min(24.0, max(1.0, roundHalfAway(v))))
+}
+
+// An example number out of range loads example 0.
+fn loadExample(st: inout PlayState, id: LangId, n: int) {
+  let data = langData(id)
+  if data == none { return }
+  let samples = data.samples
+  let index = if n >= 0 && n < samples.count { n } else { 0 }
+  let sample = samples[index]
+  st.lang = id
+  st.samples = samples
+  st.exampleNo = index
+  st.sourceText = sample.source
+  st.grammarText = sample.grammar ?? grammarOf(id)
+  st.selected = -1
+}
+
+fn runAnalysis(st: inout PlayState) {
+  st.analysis = analyze(Query(
+    language: String(st.lang),
+    source: st.sourceText,
+    grammar: st.grammarText,
+    depth: st.levels,
+    simplify: st.folds,
+    selected: st.selected,
+  ))
+}
+
+fn applyEvent(st: inout PlayState, e: PlayEvent) {
+  match e {
+    .source(src) => {
+      if src != st.sourceText {
+        st.sourceText = src
+        st.selected = -1
+      }
+    }
+    .grammar(gram) => {
+      if gram != st.grammarText {
+        st.grammarText = gram
+        st.selected = -1
+      }
+    }
+    .pick(language, example) => {
+      let found = LangId(language)
+      if found != none { loadExample(&st, found, example) }
+    }
+    .select(node) => { st.selected = node }
+    .depth(v) => {
+      // A value that is not a number changes nothing; the rest is rounded and held to 1 to 24.
+      if v.isFinite { st.levels = clampLevels(v) }
+    }
+    .simplify(on) => { st.folds = on }
+  }
+}
+
+pub language Playground {
+  fn check(p: Playground) -> [PlayProblem] {
+    var found: [PlayProblem] = []
+    let data = langData(p.language)
+    if data != none && p.example >= data.samples.count {
+      found.push(.noExample(total: data.samples.count, at: site(p.example)))
+    }
+    return found
+  }
+
+  fn describe(e: PlayProblem) -> Report {
+    return match e {
+      .noExample(total, at) => Report(
+        message: "This language has {total} examples, numbered from 0 to {total - 1}",
+        tip: "Choose an example number in that range",
+        at: at,
+      )
+    }
+  }
+
+  fn clock(p: Playground) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Playground) -> PlayState {
+    var st = PlayState(
+      languages: languages.languages,
+      lang: p.language,
+      levels: p.depth,
+      folds: p.folding,
+    )
+    loadExample(&st, p.language, p.example)
+    runAnalysis(&st)
+    return st
+  }
+
+  // STRAIN: a per-input max (8 for source, grammar and pick, 8 for select and depth, 4 for simplify) is
+  // not in the language, since a union list has one max for all its cases. This takes one max of 40.
+  fn step(st: inout PlayState, p: Playground, play: [PlayEvent max 40]) {
+    if play.count == 0 { return }
+    for e in play {
+      applyEvent(&st, e)
+    }
+    runAnalysis(&st)
+  }
+
+  fn text(st: PlayState, p: Playground) -> String {
+    var lines: [String] = []
+    let a = st.analysis
+    lines.push("{st.lang}: example {st.exampleNo + 1} of {st.samples.count}")
+    let warnings = a.problems.filter((pr) => pr.severity == "warning").count
+    if a.grammarOk && warnings > 0 {
+      lines.push("grammar: ok, {warnings} warning(s)")
+    } else if a.grammarOk {
+      lines.push("grammar: ok")
+    } else {
+      lines.push("grammar: not usable")
+      for pr in a.problems {
+        if pr.severity == "error" { lines.push("  line {pr.line}: {pr.message}") }
+      }
+    }
+    if a.gaveUp != "" {
+      lines.push("parse: {a.gaveUp}")
+    } else if a.parsed {
+      lines.push("parse: ok, {a.nodeCount} nodes, {a.steps} steps")
+    } else {
+      lines.push("parse error at line {a.errorLine}, column {a.errorColumn}: {a.errorMessage}")
+    }
+    if a.evalState == "ok" {
+      lines.push("result: {a.result}")
+    } else if a.evalState == "error" {
+      lines.push("cannot evaluate: {a.evalMessage}")
+    } else if a.evalState == "none" {
+      lines.push(a.evalMessage)
+    }
+    if st.selected >= 0 { lines.push("selected: {a.selInfo}") }
+    return lines.join("\n")
+  }
+}

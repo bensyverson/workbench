@@ -1,0 +1,29 @@
+bench 1
+use "data.bench" { Analysis, Source, Pipeline, Chart, count, mean, sum }
+
+let minUnits = param(50, in: 0...500)
+
+pub let sales = Analysis()
+  .source(orders, Source()
+    .file(sales)
+    .text(date)
+    .text(region)
+    .number(units)
+    .number(price)
+    .flag(returned))
+  .table(big, Pipeline()
+    .start(orders)
+    .filter((r) => unwrap(r[units], (u) => u >= minUnits.value, else: false))
+    .filter((r) => r[returned] != true)
+    .derive(revenue, make: (r) => unwrap(r[units], r[price], (u, p) => u * p))
+    .derive(month, make: (r) => r[date]?.slice(0, 7)))
+  .table(monthly, Pipeline()
+    .start(big)
+    .group(by: [month, region], made: [
+      revenue: (g) => g.sum(revenue),
+      orders: (g) => g.count(),
+      avgPrice: (g) => g.mean(price),
+    ])
+    .sort(by: revenue, descending: true)
+    .limit(24))
+  .chart(trend, Chart().table(monthly).mark(.line).x(month).y(revenue).color(region))

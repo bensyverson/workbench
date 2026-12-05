@@ -1,0 +1,7 @@
+bench 1
+
+use "langplay.bench" { Playground }
+
+pub let far = Playground()
+  .language(lisp)
+  .example(99)

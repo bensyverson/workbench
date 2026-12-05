@@ -1,0 +1,8 @@
+bench 1
+use "data.bench" { Analysis, Source, Pipeline, Chart }
+
+pub let brokenUnused = Analysis()
+  .source(orders, Source().file(sales).number(units))
+  .table(drawn, Pipeline().start(orders))
+  .table(idle, Pipeline().start(orders))
+  .chart(plot, Chart().table(drawn).mark(.bar).x(units).y(units))

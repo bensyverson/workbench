@@ -1,0 +1,13 @@
+bench 1
+
+use "data.bench" { Analysis, Table, sum }
+
+pub let sales = Analysis()
+  .numberColumn(units)
+  .textColumn(date)
+  .source(orders, file: sales, numbers: [units], texts: [date], flags: [])
+  .table(big, Table()
+    .from(orders)
+    .group(by: [date], aggregates: [total: (g) => g.sum(units)])
+    .filter((row) => (row[units] ?? 0) > 0))
+  .chart(trend, of: big, mark: .line, x: date, y: total)

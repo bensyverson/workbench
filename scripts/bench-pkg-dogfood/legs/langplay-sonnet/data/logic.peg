@@ -1,0 +1,16 @@
+# Boolean formulas: variables, true/false (or 1/0), ! & | -> <->, and parentheses.
+# From loosest to tightest: <->, ->, |, &, !. A rule whose name starts with _ is silent.
+Formula = __ Iff __ !.
+Iff     = Imp (__ "<->" __ Imp)*
+Imp     = Or (__ "->" __ Imp)?
+Or      = And (__ "|" __ And)*
+And     = Not (__ "&" __ Not)*
+Not     = "!" __ Not / Atom
+Atom    = "(" __ Iff __ ")" / Const / Var
+
+# 'true' is a constant, not a variable: the Const rule is tried first and must not be a prefix of a name.
+Const   = ("true" / "false" / "1" / "0") !_IdChar
+Var     = [a-z] _IdChar*
+_IdChar = [A-Za-z0-9_]
+
+__      = [ \t\r\n]*

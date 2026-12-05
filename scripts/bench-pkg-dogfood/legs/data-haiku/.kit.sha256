@@ -1,0 +1,5 @@
+ac9a8224705f016ce6fb797a8e0aae4191b8d64265b87a1980c8b13829606452  ./data/sales.csv
+d0fea4a88bad80dde16b311aea196cbbede40e0b4eaa46ce748243b22c4ea25e  ./packages/csv/csv.bench
+40490ee1ece370530e9f37068268ac5f290ea3fc0600f9c8cc94c30c60f5358d  ./packages/csv/wb-package.json
+b9d912f38b0cf0c5545abe18756ece5dc93f3b8a2ac06b8104260dd5ace2a14a  ./packages/stats/stats.bench
+184530e20e6069665c686dd7f38fcf1f8a75702c9a317d935329834ff3938620  ./packages/stats/wb-package.json

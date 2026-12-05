@@ -12,7 +12,7 @@ The stage 2 dogfood (leaf `UMKJAZ`): blind legs write a Bench package, a workben
 | `kits/langplay/` | copied into a playground leg: `analyze.bench` (the real types and signature, a stand-in body) and `data/` (the gallery playground's `languages.json` and `.peg` files) |
 | `kits/data/` | copied into a data leg: `packages/csv/` and `packages/stats/` (real manifest packages: a CSV reader with quoted cells, and the summaries) and `data/sales.csv` (72 rows, made by a seeded generator; some `units` empty and some `price` `n/a`, so empty cells occur) |
 | `setup.sh <task> <model>` | makes `legs/<task>-<model>/` from the kit, with `.kit.sha256` |
-| `check.sh <leg folder>` | `wb bench check` on each top-level `.bench`, then `wb bench build` on the Program (no error) and on each `broken-*.bench` (refused, or a problem at build); fails if a kit file changed |
+| `check.sh <leg folder>` | `wb bench check` on each top-level `.bench`, then `wb bench build` on the Program (no error) and on each `broken-*.bench`: refused by the checker only with a code the task allows (`A066` for the playground; none for data), else a problem at build; fails if a kit file changed |
 | `legs/<task>-<model>/` | each leg's files and `REPORT.md` (the final message, saved by the main thread) |
 
 ## Dispatch
@@ -31,3 +31,7 @@ Per [dogfooding.md](../../project/dogfooding.md): a leg's guess is friction in o
 - **Nothing runs a Program's hooks.** `init`, `step` and `text` are checked, not run (the scheduler is `wb-run`, leaf `DlGHRP`), so a leg cannot find out its step is wrong; the build runs only the lets and the `check` and `describe` hooks.
 - **`analyze` is a stand-in**: its `Analysis` is all defaults, so a playground's `init` would see nothing parsed. Only the types matter here.
 - **The broken Programs are the leg's own**: a leg that writes a weak `broken-*.bench` passes check.sh with a weak check. Read them.
+
+## Runs
+
+- **2026-12-05 (session 52), round 1:** four legs, all passing with no correction; [findings](../../project/2026-12-05-stage2-dogfood-findings.md).

@@ -1,0 +1,71 @@
+bench 1
+
+// The playground's analysis, as the stage 2 dogfood gives it: the real types and signature; the body is
+// a stand-in (the PEG analysis itself is not part of the task). Declares `Query` too, so the module that
+// imports it needs no type of its own for the call.
+pub record Query {
+  language: String,
+  source: String,
+  grammar: String,
+  depth: int,
+  simplify: bool,
+  selected: int,
+}
+
+pub record Problem {
+  line: int,
+  message: String,
+  severity: String,
+}
+
+pub record Segment {
+  start: int,
+  end: int,
+  rule: String,
+}
+
+pub record Row {
+  id: int,
+  depth: int,
+  label: String,
+}
+
+pub record LegendItem {
+  rule: String,
+  color: String,
+}
+
+pub record ResultLine {
+  text: String,
+}
+
+pub record RuleStat {
+  rule: String,
+  count: int,
+}
+
+pub record Analysis {
+  grammarOk: bool = false,
+  problems: [Problem] = [Problem](),
+  parsed: bool = false,
+  gaveUp: String = "",
+  errorLine: int = 0,
+  errorColumn: int = 0,
+  errorMessage: String = "",
+  nodeCount: int = 0,
+  steps: int = 0,
+  evalState: String = "",
+  evalOk: bool = false,
+  evalMessage: String = "",
+  result: String = "",
+  selInfo: String = "",
+  segments: [Segment] = [Segment](),
+  rows: [Row] = [Row](),
+  legend: [LegendItem] = [LegendItem](),
+  resultLines: [ResultLine] = [ResultLine](),
+  ruleStats: [RuleStat] = [RuleStat](),
+}
+
+pub fn analyze(q: Query) -> Analysis {
+  return Analysis()
+}

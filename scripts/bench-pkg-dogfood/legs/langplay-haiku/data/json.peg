@@ -1,0 +1,15 @@
+# JSON, as RFC 8259 writes it. The first rule is where parsing starts.
+# A rule whose name starts with _ is silent: it matches text but leaves no node in the tree.
+Json    = __ Value __ !.
+Value   = Object / Array / String / Number / Literal
+Object  = "{" __ (Pair (__ "," __ Pair)*)? __ "}"
+Pair    = String __ ":" __ Value
+Array   = "[" __ (Value (__ "," __ Value)*)? __ "]"
+
+String  = '"' _Char* '"'
+_Char   = [^"\\\n] / "\\" (["\\/bfnrt] / "u" _Hex _Hex _Hex _Hex)
+_Hex    = [0-9a-fA-F]
+Number  = "-"? ("0" / [1-9] [0-9]*) ("." [0-9]+)? ([eE] [+\-]? [0-9]+)?
+Literal = "true" / "false" / "null"
+
+__      = [ \t\r\n]*

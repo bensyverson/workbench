@@ -1,0 +1,209 @@
+bench 1
+
+use "analyze.bench" { analyze, Query, Analysis }
+
+record Sample {
+  title: String,
+  note: String,
+  source: String,
+  grammar: String?,
+}
+
+record Entry {
+  id: String,
+  title: String,
+  blurb: String,
+  evaluates: bool,
+  samples: [Sample],
+}
+
+record Catalog {
+  languages: [Entry],
+}
+
+file catalog: Catalog = "data/languages.json"
+file grammars: [String: String] = "data/*.peg" // STRAIN: wanted the grammar keyed by Lang; a glob is keyed by String, so String(l) below is a string standing for a data name
+
+name Lang from catalog.languages[].id
+
+type Levels = int in 1...24
+
+pub builder Playground {
+  language: Lang = .calc,
+  example: int = 0,
+  depth: Levels = 24,
+  simplify: bool = true,
+}
+
+union Problem {
+  noExample(language: Lang, example: int, count: int, at: Site),
+}
+
+record LangInfo {
+  id: Lang,
+  title: String,
+  blurb: String,
+}
+
+record SampleInfo {
+  title: String,
+  note: String,
+}
+
+record State {
+  out language: Lang,
+  out grammarOk = analysis.grammarOk,
+  out parsed = analysis.parsed,
+  out evalOk = analysis.evalOk,
+  out result = analysis.result,
+  out errorLine = analysis.errorLine,
+  out errorColumn = analysis.errorColumn,
+  out nodeCount = analysis.nodeCount,
+  languages: [LangInfo], // STRAIN: the Program/catalog already hold this; lang.program-not-copied says keep only what changes, but the task lists it in the state
+  samples: [SampleInfo],
+  example: int,
+  source: String,
+  grammar: String,
+  depth: int,
+  simplify: bool,
+  selected: int,
+  analysis: Analysis,
+}
+
+union Input {
+  source(text: String),
+  grammar(text: String),
+  pick(language: Lang, example: int),
+  select(node: int),
+  depth(levels: f64), // GUESS: a number that is rounded then held to 1..24 is an f64 on the port, not a ranged type (a ranged one would be refused, not held)
+  simplify(on: bool),
+}
+
+fn langInfos() -> [LangInfo] {
+  var found: [LangInfo] = []
+  for e in catalog.languages {
+    let id = Lang(e.id)
+    if id != none {
+      found.push(LangInfo(id: id, title: e.title, blurb: e.blurb))
+    }
+  }
+  return found
+}
+
+fn count(l: Lang) -> int {
+  return l.entry.samples.count
+}
+
+fn load(st: inout State, l: Lang, n: int) {
+  let samples = l.entry.samples
+  var at = n
+  if n < 0 || n >= samples.count { at = 0 }
+  st.language = l
+  st.samples = samples.map((s) => SampleInfo(title: s.title, note: s.note))
+  st.example = at
+  st.selected = -1
+  let s = samples.get(at)
+  var grammar = grammars[String(l)] ?? ""
+  var source = ""
+  if s != none {
+    source = s.source
+    grammar = s.grammar ?? grammar
+  }
+  st.source = source
+  st.grammar = grammar
+}
+
+fn query(st: State) -> Query {
+  return Query(language: String(st.language), source: st.source, grammar: st.grammar, depth: st.depth, simplify: st.simplify, selected: st.selected)
+}
+
+fn describeParse(a: Analysis) -> String {
+  if a.gaveUp != "" { return "parse: {a.gaveUp}" }
+  if a.parsed { return "parse: ok, {a.nodeCount} nodes, {a.steps} steps" }
+  return "parse error at line {a.errorLine}, column {a.errorColumn}: {a.errorMessage}"
+}
+
+fn describeResult(a: Analysis) -> String {
+  return match a.evalState {
+    "ok" => "result: {a.result}"
+    "error" => "cannot evaluate: {a.evalMessage}"
+    _ => a.evalMessage
+  }
+}
+
+pub language Playground {
+  fn check(p: Playground) -> [Problem] {
+    var found: [Problem] = []
+    let n = count(p.language)
+    if p.example < 0 || p.example >= n {
+      found.push(.noExample(language: p.language, example: p.example, count: n, at: site(p.example)))
+    }
+    return found
+  }
+
+  fn describe(e: Problem) -> Report {
+    return match e {
+      .noExample(language, example, count, at) => Report(message: "{language} has {count} examples, numbered from 0, so example {example} does not exist", at: at)
+    }
+  }
+
+  fn clock(p: Playground) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Playground) -> State {
+    var st = State(language: p.language, languages: langInfos(), samples: [], example: 0, source: "", grammar: "", depth: p.depth, simplify: p.simplify, selected: -1, analysis: Analysis())
+    load(&st, p.language, p.example)
+    st.analysis = analyze(query(st))
+    return st
+  }
+
+  fn step(st: inout State, p: Playground, input: [Input max 8]) { // STRAIN: the task gives per-input maxes (8,8,4,8,8,4); a union port has one total max, so 8 for all
+    if input.count == 0 { return }
+    for e in input {
+      match e {
+        .source(text) => {
+          if text != st.source {
+            st.source = text
+            st.selected = -1
+          }
+        }
+        .grammar(text) => {
+          if text != st.grammar {
+            st.grammar = text
+            st.selected = -1
+          }
+        }
+        .pick(language, example) => { // GUESS: a pick always clears the selection, even to the same example
+          load(&st, language, example)
+        }
+        .select(node) => { st.selected = node }
+        .depth(levels) => {
+          if !levels.isNan { // GUESS: a nan depth changes nothing
+            st.depth = int(min(max(roundHalfUp(levels), 1.0), 24.0))
+          }
+        }
+        .simplify(on) => { st.simplify = on }
+      }
+    }
+    st.analysis = analyze(query(st))
+  }
+
+  fn text(st: State, p: Playground) -> String {
+    let a = st.analysis
+    var lines = ["{st.language}, example {st.example + 1} of {st.samples.count}"]
+    if a.grammarOk {
+      let warnings = a.problems.filter((x) => x.severity == "warning").count
+      if warnings > 0 { lines.push("grammar: ok, {warnings} warning(s)") } else { lines.push("grammar: ok") }
+    } else {
+      lines.push("grammar: not usable")
+      for x in a.problems {
+        if x.severity == "error" { lines.push("  line {x.line}: {x.message}") }
+      }
+    }
+    lines.push(describeParse(a))
+    lines.push(describeResult(a))
+    if st.selected >= 0 { lines.push("selected: {a.selInfo}") }
+    return lines.join("\n")
+  }
+}

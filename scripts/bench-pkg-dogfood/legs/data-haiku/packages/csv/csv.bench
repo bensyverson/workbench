@@ -1,0 +1,63 @@
+bench 1
+
+// The `csv` package of the stage 2 dogfood's data task: CSV text read into rows of cells.
+// A cell may be quoted ("a, b"), with "" for a quote inside it. CRLF and LF both end a row,
+// and a last row without a line end still counts. An empty line is no row.
+
+/// One row of a CSV text: its cells, as text, in column order.
+export type Row = [String]
+
+/// The rows of a CSV text, the header row first.
+export fn parseCsv(text: String) -> [Row] {
+  var rows = [Row]()
+  var row = [String]()
+  var cell = ""
+  var quoted = false
+  var afterQuote = false
+  var any = false
+  for c in text.chars {
+    if quoted {
+      if c == '"' {
+        quoted = false
+        afterQuote = true
+      } else {
+        cell += "{c}"
+      }
+    } else if c == '"' {
+      if afterQuote {
+        cell += "\""
+      }
+      quoted = true
+      afterQuote = false
+      any = true
+    } else if c == ',' {
+      row.push(cell)
+      cell = ""
+      afterQuote = false
+      any = true
+    } else if c == '\n' {
+      if any || cell != "" {
+        row.push(cell)
+        rows.push(row)
+      }
+      row = [String]()
+      cell = ""
+      afterQuote = false
+      any = false
+    } else if c != '\r' {
+      cell += "{c}"
+      afterQuote = false
+      any = true
+    }
+  }
+  if any || cell != "" {
+    row.push(cell)
+    rows.push(row)
+  }
+  return rows
+}
+
+/// How many rows there are.
+export fn count(rows: [Row]) -> int {
+  return rows.count
+}

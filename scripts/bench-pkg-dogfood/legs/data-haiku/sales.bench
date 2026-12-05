@@ -1,0 +1,25 @@
+bench 1
+
+use "data.bench" { Analysis, Table, sum, mean, rowCount }
+
+let minUnits = param(50, in: 0...500)
+
+pub let sales = Analysis()
+  .numberColumn(units)
+  .numberColumn(price)
+  .textColumn(date)
+  .textColumn(region)
+  .flagColumn(returned)
+  .source(orders, file: sales, numbers: [units, price], texts: [date, region], flags: [returned])
+  .table(big, Table()
+    .from(orders)
+    .filter((row) => (row[units] ?? 0) >= minUnits.value)
+    .filter((row) => row[returned] != true)
+    .derive(revenue, make: (row) => unwrap(row[units], row[price], (u, p) => u * p))
+    .derive(month, make: (row) => row[date]?.slice(0, 7)))
+  .table(monthly, Table()
+    .from(big)
+    .group(by: [month, region], aggregates: [revenue: (g) => g.sum(revenue), orders: (g) => g.rowCount(), avgPrice: (g) => g.mean(price)])
+    .sort(by: revenue, descending: true)
+    .limit(24))
+  .chart(trend, of: monthly, mark: .line, x: month, y: revenue, color: region)

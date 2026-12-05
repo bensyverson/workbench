@@ -1,0 +1,10 @@
+bench 1
+
+use "data.bench" { Analysis, Table }
+
+pub let sales = Analysis()
+  .numberColumn(units)
+  .source(orders, file: sales, numbers: [units], texts: [], flags: [])
+  .table(big, Table().from(orders))
+  .table(spare, Table().from(orders))
+  .chart(trend, of: big, mark: .point, x: units, y: units)

@@ -1,0 +1,6 @@
+bench 1
+
+use "langplay.bench" { Playground }
+
+pub let klingon = Playground()
+  .language(klingon)

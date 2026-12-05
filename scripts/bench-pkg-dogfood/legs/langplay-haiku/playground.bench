@@ -1,0 +1,8 @@
+bench 1
+use "langplay.bench" { Playground }
+
+pub let playground = Playground()
+  .language(lisp)
+  .example(1)
+  .depth(12)
+  .folding(false)

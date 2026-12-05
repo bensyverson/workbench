@@ -1,0 +1,9 @@
+bench 1
+use "data.bench" { Analysis, Source, Pipeline, Chart }
+
+pub let brokenCycle = Analysis()
+  .source(orders, Source().file(sales).number(units))
+  .table(ping, Pipeline().start(pong))
+  .table(pong, Pipeline().start(ping))
+  .table(fine, Pipeline().start(orders))
+  .chart(plot, Chart().table(fine).mark(.bar).x(units).y(units))

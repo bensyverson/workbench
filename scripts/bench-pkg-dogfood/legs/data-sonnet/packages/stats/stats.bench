@@ -1,0 +1,53 @@
+bench 1
+
+// The `stats` package of the stage 2 dogfood's data task: sums and summaries of numbers.
+
+/// The sum; 0 when there are none.
+export fn sum(xs: [f64]) -> f64 {
+  var t = 0.0
+  for x in xs {
+    t += x
+  }
+  return t
+}
+
+/// The mean; `none` when there are none.
+export fn mean(xs: [f64]) -> f64? {
+  if xs.count == 0 {
+    return none
+  }
+  return sum(xs) / f64(xs.count)
+}
+
+/// The smallest; `none` when there are none.
+export fn min(xs: [f64]) -> f64? {
+  if xs.count == 0 {
+    return none
+  }
+  var m = xs[0]
+  for x in xs {
+    if x < m {
+      m = x
+    }
+  }
+  return m
+}
+
+/// The largest; `none` when there are none.
+export fn max(xs: [f64]) -> f64? {
+  if xs.count == 0 {
+    return none
+  }
+  var m = xs[0]
+  for x in xs {
+    if x > m {
+      m = x
+    }
+  }
+  return m
+}
+
+/// How many there are.
+export fn count(xs: [f64]) -> int {
+  return xs.count
+}

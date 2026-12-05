@@ -1,0 +1,11 @@
+{
+  "name": "csv",
+  "version": "1.0.0",
+  "description": "CSV text read into rows of cells.",
+  "modules": [
+    "csv.bench"
+  ],
+  "files": {
+    "csv.bench": "sha256-0P6kqIutgN3hazEa6hlsu+3kDgtOqkbOdIJDsixOol4="
+  }
+}

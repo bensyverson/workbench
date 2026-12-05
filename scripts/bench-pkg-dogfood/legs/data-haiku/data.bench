@@ -1,0 +1,443 @@
+bench 1
+
+use "csv"
+use "stats"
+
+// The language of a data workbench: CSV sources, tables built step by step, and charts.
+
+/// The CSV files of the package's data folder.
+file csvFiles: [String: String] = "data/*.csv"
+
+/// One CSV file, named by its file name without .csv.
+name CsvFile from csvFiles
+
+/// A source or a table, named by the Program that declares it.
+name Frame
+
+/// A chart, named by the Program that declares it.
+name Chart
+
+/// A column. Its type is a number, a text or a flag, fixed where the Program declares it.
+name Column<T in int, f64, String, bool> shared
+
+/// A row: each column's cell. An empty cell has no entry.
+pub type Row = [Column<T>: T]
+
+pub enum Mark { line, bar, point }
+
+pub record SourceSpec {
+  file: CsvFile,
+  numbers: [Column<f64>],
+  texts: [Column<String>],
+  flags: [Column<bool>],
+}
+
+pub record ChartSpec {
+  of: Frame,
+  mark: Mark,
+  x: Column,
+  y: Column<f64>,
+  color: Column? = none,
+}
+
+/// The rows of one group, as an aggregate sees them.
+pub record Group { rows: [Row] }
+
+/// A table: its columns and its rows, in order.
+pub record Grid { columns: [Column], rows: [Row] }
+
+pub union Step {
+  derive(c: new Column<T>, make: (Row) -> T?),
+  filter(test: (Row) -> bool),
+  group(by: [Column], aggregates: [Column<T>: (Group) -> T?]),
+  sort(by: Column, descending: bool = false),
+  limit(n: int),
+}
+
+pub builder Table {
+  from: Frame,
+  steps: [Step],
+}
+
+pub builder Analysis {
+  numberColumn: [new Column<f64>],
+  textColumn: [new Column<String>],
+  flagColumn: [new Column<bool>],
+  source: [Frame: SourceSpec],
+  table: [Frame: Table],
+  chart: [Chart: ChartSpec],
+}
+
+pub union Problem {
+  missingHeader(column: Column, header: [String], at: Site),
+  missingColumn(column: Column, have: [Column], at: Site),
+  chartColumn(column: Column, have: [Column], at: Site),
+  cycle(table: Frame, at: Site),
+  unused(table: Frame, at: Site),
+}
+
+/// The row the person picked: which table, and the row's index in it.
+pub record Pick { table: Frame, row: int }
+
+pub record State {
+  tables: [Frame: Grid] = [],
+  selected: Pick? = none,
+  out picked: String = "",
+}
+
+pub language Analysis {
+  fn check(p: Analysis) -> [Problem] {
+    return checkAnalysis(p)
+  }
+  fn describe(e: Problem) -> Report {
+    return describeProblem(e)
+  }
+  fn init(p: Analysis) -> State {
+    return State(tables: allTables(p))
+  }
+  fn step(st: inout State, p: Analysis, pick: [Pick max 4]) {
+    for k in pick {
+      st.selected = k
+    }
+    st.tables = allTables(p)
+    st.picked = pickedText(st)
+  }
+  fn text(st: State, p: Analysis) -> String {
+    return textOf(st)
+  }
+}
+
+// Build-time checks.
+
+pub fn checkAnalysis(p: Analysis) -> [Problem] {
+  var found: [Problem] = []
+  for (f, s) in p.source {
+    let header = headerOf(s)
+    for (i, c) in s.numbers.indexed() {
+      if !header.contains(String(c)) {
+        found.push(.missingHeader(column: c, header: header, at: site(p.source[f])))
+      }
+    }
+    for (i, c) in s.texts.indexed() {
+      if !header.contains(String(c)) {
+        found.push(.missingHeader(column: c, header: header, at: site(p.source[f])))
+      }
+    }
+    for (i, c) in s.flags.indexed() {
+      if !header.contains(String(c)) {
+        found.push(.missingHeader(column: c, header: header, at: site(p.source[f])))
+      }
+    }
+  }
+  let fuel = p.table.count + 1
+  for (f, t) in p.table {
+    if cyclic(p, f) {
+      found.push(.cycle(table: f, at: site(p.table[f])))
+    } else {
+      var cols = columnsOf(p, t.from, fuel)
+      for (i, s) in t.steps.indexed() {
+        for c in stepReads(s) {
+          if !cols.contains(c) {
+            found.push(.missingColumn(column: c, have: cols, at: site(p.table[f])))
+          }
+        }
+        cols = stepColumns(cols, s)
+      }
+    }
+  }
+  for (n, c) in p.chart {
+    let have = columnsOf(p, c.of, fuel)
+    if !have.contains(c.x) {
+      found.push(.chartColumn(column: c.x, have: have, at: site(p.chart[n])))
+    }
+    if !have.contains(c.y) {
+      found.push(.chartColumn(column: c.y, have: have, at: site(p.chart[n])))
+    }
+    let color = c.color
+    if color != none && !have.contains(color) {
+      found.push(.chartColumn(column: color, have: have, at: site(p.chart[n])))
+    }
+  }
+  for (f, _) in p.table {
+    var used = false
+    for (_, c) in p.chart {
+      if c.of == f { used = true }
+    }
+    for (_, t) in p.table {
+      if t.from == f { used = true }
+    }
+    if !used {
+      found.push(.unused(table: f, at: site(p.table[f])))
+    }
+  }
+  return found
+}
+
+pub fn describeProblem(e: Problem) -> Report {
+  return match e {
+    .missingHeader(column, header, at) => Report(message: "{column} is not a column of the CSV file; its header has {header.join(", ")}", at: at)
+    .missingColumn(column, have, at) => Report(message: "{column} is not a column at this step; the table has {listNames(have)} here", at: at)
+    .chartColumn(column, have, at) => Report(message: "The chart needs {column}, which its table does not have at its end; the table has {listNames(have)}", at: at)
+    .cycle(table, at) => Report(message: "{table} starts from itself through a cycle of tables", at: at)
+    .unused(table, at) => Report(level: .warning, message: "{table} is not drawn by a chart and no table starts from it", at: at)
+  }
+}
+
+pub fn listNames(cols: [Column]) -> String {
+  return cols.map((c) => "{c}").join(", ")
+}
+
+// Columns, found without running the rows.
+
+pub fn cyclic(p: Analysis, f: Frame) -> bool {
+  var cur = f
+  for _ in 0 ..< p.table.count {
+    let t = p.table[cur]
+    if t == none { return false }
+    cur = t.from
+    if cur == f { return true }
+  }
+  return false
+}
+
+pub fn columnsOf(p: Analysis, f: Frame, fuel: int) -> [Column] {
+  if fuel == 0 { return [] }
+  let s = p.source[f]
+  if s != none { return sourceColumns(s) }
+  let t = p.table[f]
+  if t == none { return [] }
+  var cols = columnsOf(p, t.from, fuel - 1)
+  for st in t.steps {
+    cols = stepColumns(cols, st)
+  }
+  return cols
+}
+
+pub fn stepColumns(cols: [Column], s: Step) -> [Column] {
+  return match s {
+    .derive(c, make) => addColumn(cols, c)
+    .group(by, aggregates) => groupColumns(by, aggregates)
+    _ => cols
+  }
+}
+
+pub fn stepReads(s: Step) -> [Column] {
+  return match s {
+    .derive(c, make) => reads(make, Column)
+    .filter(test) => reads(test, Column)
+    .group(by, aggregates) => by + aggregates.values.flatMap((f) => reads(f, Column))
+    .sort(by, descending) => [by]
+    .limit(n) => []
+  }
+}
+
+pub fn sourceColumns(s: SourceSpec) -> [Column] {
+  var cols: [Column] = []
+  for c in s.numbers {
+    cols = addColumn(cols, c)
+  }
+  for c in s.texts {
+    cols = addColumn(cols, c)
+  }
+  for c in s.flags {
+    cols = addColumn(cols, c)
+  }
+  return cols
+}
+
+pub fn addColumn(cols: [Column], c: Column) -> [Column] {
+  if cols.contains(c) { return cols }
+  var out = cols
+  out.push(c)
+  return out
+}
+
+pub fn groupColumns(by: [Column], aggregates: [Column<T>: (Group) -> T?]) -> [Column] {
+  var cols = by
+  for (c, _) in aggregates {
+    cols = addColumn(cols, c)
+  }
+  return cols
+}
+
+// Running the tables.
+
+pub fn headerOf(s: SourceSpec) -> [String] {
+  let lines = csv.parseCsv(s.file.entry)
+  if lines.count == 0 { return [] }
+  return lines[0]
+}
+
+pub fn csvCell(cells: [String], header: [String], c: Column) -> String {
+  let i = header.indexOf(String(c))
+  if i == none { return "" }
+  if i >= cells.count { return "" }
+  return cells[i]
+}
+
+pub fn loadSource(s: SourceSpec) -> Grid {
+  let header = headerOf(s)
+  var rows: [Row] = []
+  for cells in csv.parseCsv(s.file.entry).slice(1) {
+    var r: Row = []
+    for c in s.numbers {
+      let v = csvCell(cells, header, c).trim().toF64()
+      if v != none { r[c] = v }
+    }
+    for c in s.texts {
+      let t = csvCell(cells, header, c)
+      if t != "" { r[c] = t }
+    }
+    for c in s.flags {
+      let t = csvCell(cells, header, c).trim()
+      if t == "true" {
+        r[c] = true
+      } else if t == "false" {
+        r[c] = false
+      }
+    }
+    rows.push(r)
+  }
+  return Grid(columns: sourceColumns(s), rows: rows)
+}
+
+pub fn frameGrid(p: Analysis, f: Frame) -> Grid {
+  let s = p.source[f]
+  if s != none { return loadSource(s) }
+  let t = p.table[f]
+  if t == none { return Grid(columns: [], rows: []) }
+  return runSteps(frameGrid(p, t.from), t.steps)
+}
+
+pub fn runSteps(g: Grid, steps: [Step]) -> Grid {
+  var out = g
+  for s in steps {
+    out = applyStep(out, s)
+  }
+  return out
+}
+
+pub fn applyStep(g: Grid, s: Step) -> Grid {
+  return match s {
+    .derive(c, make) => Grid(columns: addColumn(g.columns, c), rows: deriveRows(g.rows, c, make))
+    .filter(test) => Grid(columns: g.columns, rows: g.rows.filter(test))
+    .group(by, aggregates) => groupRows(g, by, aggregates)
+    .sort(by, descending) => Grid(columns: g.columns, rows: g.rows.sorted((a, b) => before(a, b, by, descending)))
+    .limit(n) => Grid(columns: g.columns, rows: g.rows.slice(0, n))
+  }
+}
+
+pub fn deriveRows<T>(rows: [Row], c: Column<T>, make: (Row) -> T?) -> [Row] {
+  var out: [Row] = []
+  for r in rows {
+    var next = r
+    let v = make(r)
+    if v != none { next[c] = v }
+    out.push(next)
+  }
+  return out
+}
+
+pub fn groupRows(g: Grid, by: [Column], aggregates: [Column<T>: (Group) -> T?]) -> Grid {
+  var groups = [[Column.Value?]: [Row]]()
+  for r in g.rows {
+    let key = by.map((c) => r[c])
+    groups[key, default: []].push(r)
+  }
+  var rows: [Row] = []
+  for (key, members) in groups {
+    var row: Row = []
+    for (i, c) in by.indexed() {
+      let kv = key[i]
+      if kv != none { row[c] = kv }
+    }
+    let grp = Group(rows: members)
+    for (c, f) in aggregates {
+      let v = f(grp)
+      if v != none { row[c] = v }
+    }
+    rows.push(row)
+  }
+  return Grid(columns: groupColumns(by, aggregates), rows: rows)
+}
+
+fn before(a: Row, b: Row, by: Column, descending: bool) -> bool {
+  let x = a[by]
+  let y = b[by]
+  if x == none { return false }
+  if y == none { return true }
+  if descending { return y < x }
+  return x < y
+}
+
+// Aggregates a group offers. A Program calls them as g.sum(column) and so on.
+
+pub fn cellsOf(g: Group, c: Column<f64>) -> [f64] {
+  var xs: [f64] = []
+  for r in g.rows {
+    let v = r[c]
+    if v != none { xs.push(v) }
+  }
+  return xs
+}
+
+pub fn sum(g: Group, c: Column<f64>) -> f64 {
+  return stats.sum(cellsOf(g, c))
+}
+
+pub fn mean(g: Group, c: Column<f64>) -> f64? {
+  return stats.mean(cellsOf(g, c))
+}
+
+pub fn min(g: Group, c: Column<f64>) -> f64? {
+  return stats.min(cellsOf(g, c))
+}
+
+pub fn max(g: Group, c: Column<f64>) -> f64? {
+  return stats.max(cellsOf(g, c))
+}
+
+pub fn rowCount(g: Group) -> int {
+  return g.rows.count
+}
+
+// Run-time outputs.
+
+pub fn allTables(p: Analysis) -> [Frame: Grid] {
+  var out = [Frame: Grid]()
+  for (f, _) in p.table {
+    out[f] = frameGrid(p, f)
+  }
+  return out
+}
+
+pub fn rowText(row: Row, c: Column) -> String {
+  let v = row[c]
+  if v == none { return "-" }
+  return "{v}"
+}
+
+pub fn rowLine(cols: [Column], row: Row) -> String {
+  return cols.map((c) => rowText(row, c)).join(" | ")
+}
+
+pub fn pickedText(st: State) -> String {
+  let sel = st.selected
+  if sel == none { return "" }
+  let g = st.tables[sel.table]
+  if g == none { return "" }
+  let row = g.rows.get(sel.row)
+  if row == none { return "" }
+  return rowLine(g.columns, row)
+}
+
+pub fn textOf(st: State) -> String {
+  var lines: [String] = []
+  for (f, g) in st.tables {
+    lines.push("{f}: {g.rows.count} rows")
+    for row in g.rows.slice(0, 5) {
+      lines.push(rowLine(g.columns, row))
+    }
+  }
+  return lines.join("\n")
+}

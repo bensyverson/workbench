@@ -1,0 +1,6 @@
+bench 1
+use "langplay.bench" { Playground }
+
+pub let broken = Playground()
+  .language(calc)
+  .example(9)

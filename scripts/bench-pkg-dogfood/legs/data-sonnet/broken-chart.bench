@@ -1,0 +1,9 @@
+bench 1
+use "data.bench" { Analysis, Source, Pipeline, Chart, sum }
+
+pub let brokenChart = Analysis()
+  .source(orders, Source().file(sales).text(date).text(region).number(units))
+  .table(byRegion, Pipeline()
+    .start(orders)
+    .group(by: [region], made: [total: (g) => g.sum(units)]))
+  .chart(plot, Chart().table(byRegion).mark(.bar).x(date).y(total))
