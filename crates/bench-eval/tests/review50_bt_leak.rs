@@ -54,8 +54,7 @@ pub let a = Mix().title(\"a\")
 /// Each `text` call builds a four-step chain and drops it: live bytes after 20,000 calls must not
 /// grow with the calls (the site table of `Machine` keeps one entry per step, forever).
 #[test]
-#[ignore = "red probe: SAyiir"]
-fn red_probe_run_time_chain_does_not_leak() {
+fn run_time_chain_does_not_leak() {
     let sources = MemorySources::new().with_file("m.bench", M);
     let ck = check("main.bench", MAIN, &sources);
     assert!(ck.ok(), "{:?}", ck.diagnostics);

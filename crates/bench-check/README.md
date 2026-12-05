@@ -190,6 +190,7 @@ Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CO
 | A065 | a name declared twice in a Program, or written other than as a bare identifier (`[name.once]`, `[arg.name-first]`) |
 | A066 | a name no field of the Program declares, with the nearest (`[decide.did-you-mean]`) |
 | A067 | a `language` block whose root, hooks or hook shapes do not fit (`[lang.*]`, `[settle.hook-shapes]`, `[settle.language-one]`, `[settle.problem-type]`, `[settle.state-record]`) |
+| A074 | a step function (first parameter and result the builder) that reads a required field of it, which may not have been called yet (`[decide.partial-builder]`, `src/modpartial.rs`; a read through a helper it calls is the evaluator's `unset` trap) |
 | A068 | a bare name that is a name of more than one of the kinds a union of names takes (`[settle.name-union-shape]`) |
 | W001 | warning: an `inout` parameter the function never changes (edit, suggested) |
 | W002 | warning: a private failing function whose every caller ignores the reason |

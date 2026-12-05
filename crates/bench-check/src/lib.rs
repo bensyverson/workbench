@@ -21,6 +21,7 @@ mod modcheck;
 mod modfile;
 mod modlang;
 mod modname;
+mod modpartial;
 mod modports;
 mod names;
 mod ops;
@@ -105,6 +106,7 @@ pub fn check(entry_path: &str, entry_text: &str, provider: &dyn SourceProvider) 
         }
     }
     modcheck::check_build_only(&src, &mut sema);
+    modpartial::check_partial_builder(&src, &mut sema);
     recur::check_polymorphic_recursion(&mut sema);
     let const_order = decls::const_order(&src, &mut sema);
     let mut checked = assemble(src, sema, diags, core_file, const_order);

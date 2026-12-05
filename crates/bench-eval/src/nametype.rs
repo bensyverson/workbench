@@ -2,9 +2,11 @@
 //! the `name-type` trap of `[decide.value-write]`: a `<Name>.Value` written under an untyped name
 //! whose type is not the value's.
 //!
-//! A name is its text at run time, so the type it carries is kept beside it here, keyed by its
-//! kind and text. A Program declares a name once (`[name.once]`), and a `shared` kind's every
-//! declaration has the one type (`[typed.shared]`), so the key is unique.
+//! A name is its text at run time and carries no Program, so the types it carries are kept beside
+//! it here, keyed by its kind and text: one type per Program that declares the text
+//! (`[name.once]` is per Program). A write fits when its value fits any of them, so a correct
+//! write never traps; two Programs that declare the same text with different types make a wrong
+//! write of one's type under the other's name pass unseen.
 
 use crate::interp::{Frame, Machine};
 use crate::place::{Place, Proj};
@@ -43,7 +45,14 @@ impl<'a> Machine<'a> {
 
     fn learn(&mut self, kind: Option<DeclRef>, name: &Val, ty: Option<TyId>) {
         if let (Some(k), Val::Str(n), Some(t)) = (kind, name, ty) {
-            self.name_types.insert((k, n.to_string()), t);
+            let key = (k, n.to_string());
+            match self.name_types.get_mut(&key) {
+                Some(types) if types.contains(&t) => {}
+                Some(types) => types.push(t),
+                None => {
+                    self.name_types.insert(key, vec![t]);
+                }
+            }
         }
     }
 
@@ -147,15 +156,15 @@ impl<'a> Machine<'a> {
         let Some(Proj::Key(Val::Str(name), _)) = place.path.last() else {
             return Ok(());
         };
-        let Some(&want) = self.name_types.get(&(*kind, name.to_string())) else {
+        let Some(wants) = self.name_types.get(&(*kind, name.to_string())) else {
             return Ok(());
         };
-        let fits = match (ck.types.kind(want), v) {
+        let fits = wants.iter().any(|&want| match (ck.types.kind(want), v) {
             (TyKind::Int(_), Val::Int(_)) | (TyKind::Float(_), Val::F64(_)) => true,
             (TyKind::String, Val::Str(_)) | (TyKind::Bool, Val::Bool(_)) | (TyKind::Char, Val::Char(_)) => true,
             (TyKind::Enum(d), Val::Enum(e, _)) => d == e,
             _ => false,
-        };
+        });
         if fits || matches!(v, Val::None) {
             return Ok(());
         }

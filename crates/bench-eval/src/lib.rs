@@ -221,6 +221,7 @@ impl<'a> Program<'a> {
                 let v = p.m.eval(&mut fr, *value).map_err(run_error)?;
                 p.m.consts.insert(*d, v);
             }
+            p.m.building = None;
             Ok(())
         });
         ran.map_err(|e| p.named(e))?;

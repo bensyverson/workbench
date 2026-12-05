@@ -168,6 +168,7 @@ fn the_trap_names_are_the_nine() {
         TrapKind::Depth,
         TrapKind::Cells,
         TrapKind::NameType,
+        TrapKind::Unset,
     ];
     let names: Vec<&str> = all
         .iter()
@@ -181,7 +182,8 @@ fn the_trap_names_are_the_nine() {
             | TrapKind::Steps
             | TrapKind::Depth
             | TrapKind::Cells
-            | TrapKind::NameType => k.code(),
+            | TrapKind::NameType
+            | TrapKind::Unset => k.code(),
         })
         .collect();
     assert_eq!(
@@ -196,7 +198,8 @@ fn the_trap_names_are_the_nine() {
             "steps",
             "depth",
             "cells",
-            "name-type"
+            "name-type",
+            "unset"
         ]
     );
 }

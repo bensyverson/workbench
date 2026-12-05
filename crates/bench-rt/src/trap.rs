@@ -28,6 +28,8 @@ pub enum TrapKind {
     Cells,
     /// A `<Name>.Value` written under a name whose type is not the value's (`[decide.value-write]`).
     NameType,
+    /// A required field of a builder read before its step was called (`[decide.partial-builder]`).
+    Unset,
 }
 
 impl TrapKind {
@@ -43,6 +45,7 @@ impl TrapKind {
             TrapKind::Depth => "depth",
             TrapKind::Cells => "cells",
             TrapKind::NameType => "name-type",
+            TrapKind::Unset => "unset",
         }
     }
 
@@ -58,6 +61,7 @@ impl TrapKind {
             TrapKind::Depth => "calls nested past the depth budget",
             TrapKind::Cells => "the cell budget ran out",
             TrapKind::NameType => "a value written under a name of another type",
+            TrapKind::Unset => "a required field was read before its step was called",
         }
     }
 }

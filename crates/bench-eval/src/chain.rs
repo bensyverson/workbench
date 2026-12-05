@@ -28,7 +28,13 @@ impl<'a> Machine<'a> {
         }
     }
 
+    /// A site id for a chain written at build time. A chain a hook builds at run time records
+    /// none (`building` is clear then) and gets `-1`, which names no site: the table would
+    /// otherwise grow with every call.
     pub(crate) fn new_site(&mut self, fid: bench_check::FileId, span: Span) -> Val {
+        if self.building.is_none() {
+            return Val::Int(-1);
+        }
         self.sites.push((fid, span));
         Val::Int(self.sites.len() as i64 - 1)
     }
@@ -170,9 +176,9 @@ impl<'a> Machine<'a> {
                     return Err(self.internal(fr.fid, span));
                 };
                 key = Some(self.eval(fr, first.value)?);
-                self.item(fr, sig.item, rest, span)?
+                self.item(fr, sig.item, rest, span, &site)?
             }
-            (StepForm::Once | StepForm::List, _) => self.item(fr, sig.item, args, span)?,
+            (StepForm::Once | StepForm::List, _) => self.item(fr, sig.item, args, span, &site)?,
             _ => match args.first() {
                 Some(a) => self.eval(fr, a.value)?,
                 None => return Err(self.internal(fr.fid, span)),
@@ -209,7 +215,7 @@ impl<'a> Machine<'a> {
     }
 
     /// One call's item (`[arg.labels]`, `[arg.one-field]`, `[arg.tuple]`, `[arg.single]`).
-    fn item(&mut self, fr: &mut Frame<'a>, ty: Option<bench_check::TyId>, args: &[Arg], span: Span) -> R {
+    fn item(&mut self, fr: &mut Frame<'a>, ty: Option<bench_check::TyId>, args: &[Arg], span: Span, site: &Val) -> R {
         let ck = self.ck;
         let kind = ty.map(|t| self.kind(t));
         match kind {
@@ -217,7 +223,18 @@ impl<'a> Machine<'a> {
                 let Some(DeclInfo::Record { fields }) = ck.decl(*r) else {
                     return Err(self.internal(fr.fid, span));
                 };
-                let vals = self.fill(fr, *r, fields, args)?;
+                let (vals, spans) = self.fill_spans(fr, *r, fields, args)?;
+                // `[settle.site-paths]`: a field's site is its own argument's text, or the item's
+                // call when the field was defaulted.
+                if let Val::Int(id) = site
+                    && *id >= 0
+                {
+                    let own = spans
+                        .iter()
+                        .map(|s| s.map_or_else(|| site.clone(), |sp| self.new_site(fr.fid, sp)))
+                        .collect();
+                    self.item_sites.insert(*id, own);
+                }
                 Ok(Val::Record(Rc::new(Rec {
                     decl: *r,
                     index: 0,
@@ -242,7 +259,19 @@ impl<'a> Machine<'a> {
     /// name a case declares first (`[case.new-name]`) and a one-field item; the rest take their
     /// defaults (`[case.default]`) or `none`. Arguments run in the order written.
     fn fill(&mut self, fr: &mut Frame<'a>, decl: DeclRef, fields: &[FieldSig], args: &[Arg]) -> R<Vec<Val>> {
+        Ok(self.fill_spans(fr, decl, fields, args)?.0)
+    }
+
+    /// `fill`, and where each field's argument was written (`None` for a defaulted field).
+    fn fill_spans(
+        &mut self,
+        fr: &mut Frame<'a>,
+        decl: DeclRef,
+        fields: &[FieldSig],
+        args: &[Arg],
+    ) -> R<(Vec<Val>, Vec<Option<Span>>)> {
         let mut vals: Vec<Option<Val>> = vec![None; fields.len()];
+        let mut spans: Vec<Option<Span>> = vec![None; fields.len()];
         let mut next = 0;
         for a in args {
             let v = self.eval(fr, a.value)?;
@@ -260,6 +289,7 @@ impl<'a> Machine<'a> {
             };
             if let Some(slot) = at.and_then(|i| vals.get_mut(i)) {
                 *slot = Some(v);
+                spans[at.unwrap_or(0)] = Some(a.span);
             }
         }
         let mut out = Vec::with_capacity(fields.len());
@@ -270,7 +300,7 @@ impl<'a> Machine<'a> {
                 (None, None) => Val::None,
             });
         }
-        Ok(out)
+        Ok((out, spans))
     }
 
     /// A name written in a Program or module code: its identifier's text (`[name.text]`); a bare

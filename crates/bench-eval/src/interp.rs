@@ -41,11 +41,13 @@ pub(crate) struct Machine<'a> {
     pub stack_limit: usize,
     /// Where each builder item and chain was written: a `Site` is an index here (`[check.site]`).
     pub sites: Vec<(FileId, Span)>,
+    /// For a record item's site id, the site of each of the record's fields (`[settle.site-paths]`).
+    pub item_sites: std::collections::HashMap<i64, Vec<Val>>,
     /// The name of the top-level `let` being computed: the `name` of the builder values its chain
     /// makes (`[value.name]`, `[settle.value-name]`).
     pub building: Option<Rc<String>>,
-    /// The type each typed name carries, by kind and text (`nametype.rs`).
-    pub name_types: OrderedMap<(DeclRef, String), TyId>,
+    /// The types a typed name carries, by kind and text, one per Program that declares it (`nametype.rs`).
+    pub name_types: OrderedMap<(DeclRef, String), Vec<TyId>>,
 }
 
 /// An address on the stack now. Taking a local's address is safe; `black_box` keeps the
@@ -77,6 +79,7 @@ impl<'a> Machine<'a> {
             stack_base: stack_here(),
             stack_limit: stack_limit(bench_rt::default_stack_bytes(&budget)),
             sites: Vec::new(),
+            item_sites: std::collections::HashMap::new(),
             building: None,
             name_types: OrderedMap::new(),
         }

@@ -26,7 +26,7 @@ impl Visitor for Collect {
 impl<'a> Machine<'a> {
     /// `site(<path>)` (`[check.site]`, `[settle.site-paths]`): the site of the deepest builder
     /// field or item the path reaches. It stops at what is no builder value: a record item's
-    /// field is the item's site. An index the Program does not have gives the field's site.
+    /// field is its own argument's, or the item's call when defaulted. An index the Program does not have gives the field's site.
     pub(crate) fn eval_site(&mut self, fr: &mut Frame<'a>, path: ExprId) -> R {
         let ast = &fr.file.parsed.ast;
         let mut projs: Vec<Proj> = Vec::new();
@@ -59,11 +59,22 @@ impl<'a> Machine<'a> {
         let mut site = r.fields[n + 1].clone();
         let mut i = 0;
         while i < projs.len() {
+            if let (Val::Record(r), Proj::Field(f), Val::Int(id)) = (&v, &projs[i], &site)
+                && self.builder_fields(&v).is_none()
+                && let Some(own) = self.item_sites.get(id)
+                && let (Some(s), Some(x)) = (own.get(*f), r.fields.get(*f))
+            {
+                site = s.clone();
+                v = x.clone();
+                i += 1;
+                continue;
+            }
             let (Some(n), Val::Record(r), Proj::Field(f)) = (self.builder_fields(&v), &v, &projs[i]) else {
                 break;
             };
             let Val::Tuple(sites) = &r.fields[n + 2] else { break };
             let (field_sites, item) = (sites[*f].clone(), r.fields[*f].clone());
+            let owner = site.clone();
             site = match &field_sites {
                 Val::Int(_) => field_sites.clone(),
                 Val::List(ss) => ss.first().cloned().unwrap_or(site),
@@ -86,7 +97,10 @@ impl<'a> Machine<'a> {
                 }
                 _ => None,
             };
-            let Some((s, x)) = found else { break };
+            let Some((s, x)) = found else {
+                site = owner;
+                break;
+            };
             site = s;
             v = x;
             i += 2;

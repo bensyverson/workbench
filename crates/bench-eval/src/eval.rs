@@ -492,7 +492,22 @@ impl<'a> Machine<'a> {
         let span = fr.span(id);
         let res = fr.info(id).map(|i| &i.res);
         Ok(match (res, &o) {
-            (Some(Res::Field(i)), Val::Record(r)) => r.fields[*i as usize].clone(),
+            (Some(Res::Field(i)), Val::Record(r)) => {
+                let v = &r.fields[*i as usize];
+                // A step function sees the chain so far (`[decide.partial-builder]`): a required
+                // field not yet called is `none` though its type is no optional.
+                let unset = matches!(v, Val::None)
+                    && self
+                        .ck
+                        .builders
+                        .get(&r.decl)
+                        .and_then(|s| s.get(*i as usize))
+                        .is_some_and(|s| s.required);
+                if unset {
+                    return Err(self.trap_at(fr.fid, TrapKind::Unset, span));
+                }
+                v.clone()
+            }
             (Some(Res::TupleItem(i)), Val::Tuple(t)) => t[*i as usize].clone(),
             (Some(Res::VecComponent(i)), Val::Vec(_, a) | Val::VecF(_, a)) => Val::F64(a[*i as usize]),
             (Some(Res::Property(Prop::Name)), Val::Record(r)) if self.builder_fields(&o).is_some() => {

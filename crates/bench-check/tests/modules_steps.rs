@@ -87,3 +87,24 @@ bad!(
         "pub let p = B().title(\"t\").tone(\"a\", 1.0)"
     )
 );
+
+// ---- [decide.partial-builder] a step function may not read a required field ----
+ok!(
+    partial_builder_ok,
+    "decide.partial-builder",
+    concat!(
+        module!(),
+        "fn boost(p: B) -> B { return p.with(gain: p.gain * 2.0 + f64(p.op.count)) }\n",
+        "pub let p = B().title(\"t\").boost()"
+    )
+);
+bad!(
+    partial_builder_bad,
+    "decide.partial-builder",
+    codes::PARTIAL_BUILDER,
+    concat!(
+        module!(),
+        "fn peek(p: B) -> B { return p.with(gain: f64(p.title.chars.count)) }\n",
+        "pub let p = B().peek().title(\"t\")"
+    )
+);

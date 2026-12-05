@@ -76,7 +76,6 @@ const PENDING: &[&str] = &[
     "settle.data-checked",
     "settle.param-names",
     "settle.out-path",
-    "decide.partial-builder",
     "decide.default-clock",
     "decide.rng",
     "decide.time",

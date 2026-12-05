@@ -47,8 +47,7 @@ pub language Table {}
 /// Two Programs each declare `price` and `cost` with their own types: `[name.once]` is per
 /// Program, so the types learned for one must not govern the other.
 #[test]
-#[ignore = "red probe: SAyiir"]
-fn red_probe_name_types_are_per_program() {
+fn name_types_are_per_program() {
     let r = outcome(
         "use \"cols.bench\" { Table, move }
 pub let t1 = Table().make([price: (r) => 2.5, cost: (r) => 1.0])
@@ -77,6 +76,7 @@ pub language Table {
     var found: [Problem] = []
     for s in p.step { found.push(.got(t: colsRead(s).map((c) => String(c)).join(\"+\"), at: site(p))) }
     if p.strip != none { if p.strip.sub.count > 1 { found.push(.bad(at: site(p.strip.sub[1].y))) } }
+    if p.strip != none { if p.strip.sub.count > 2 { found.push(.bad(at: site(p.strip.sub[9]))) } }
     return found
   }
   fn describe(e: Problem) -> Report {
@@ -114,6 +114,55 @@ pub let t = Table()
         &[("table.bench", TABLE)],
     );
     assert_eq!(r, "problems: bad@main.bench:5 bad");
+}
+
+/// `[settle.site-paths]`: an index the Program does not have makes the site the field's, here the
+/// `.strip(...)` step that owns the list, not the first item's.
+#[test]
+fn site_out_of_range_index_is_the_fields() {
+    let r = outcome(
+        "use \"table.bench\" { Table, Inner, Inner2 }
+pub let t = Table()
+  .strip(Inner().x(1.0)
+    .sub(Inner2().y(1.0))
+    .sub(Inner2().y(2.0))
+    .sub(Inner2().y(3.0)))",
+        &[("table.bench", TABLE)],
+    );
+    assert_eq!(r, "problems: bad@main.bench:5 bad; bad@main.bench:3 bad");
+}
+
+const NOTES: &str = "record Note { text: String, gain: f64 = 1.0 }
+union Problem { at(s: Site) }
+pub builder Page { note: [Note] }
+pub language Page {
+  fn check(p: Page) -> [Problem] {
+    return [.at(s: site(p.note[0].gain)), .at(s: site(p.note[1].text)), .at(s: site(p.note[1].gain))]
+  }
+  fn describe(e: Problem) -> Report {
+    return match e { .at(s) => Report(message: \"here\", at: s) }
+  }
+}
+";
+
+/// `[settle.site-paths]`: a record item's field is its own argument's text when the call wrote it,
+/// and the item's call when it was defaulted.
+#[test]
+fn site_of_a_record_items_field() {
+    let r = outcome(
+        "use \"notes.bench\" { Page }
+pub let t = Page()
+  .note(
+    text: \"a\",
+    gain: 2.0)
+  .note(
+    text: \"b\")",
+        &[("notes.bench", NOTES)],
+    );
+    assert_eq!(
+        r,
+        "problems: at@main.bench:5 here; at@main.bench:7 here; at@main.bench:6 here"
+    );
 }
 
 /// `[builder.optional]`: an optional field called twice is refused.
@@ -171,19 +220,58 @@ fn main() -> String {
 
 const PEEK: &str = "pub builder Mix { title: String, gain: f64 = 0.5 }
 pub fn peekTitle(p: Mix) -> Mix { return p.with(gain: f64(p.title.chars.count)) }
+
 pub language Mix {}
 ";
 
 /// `[decide.partial-builder]`: a step function may not read a required field, which may not have
-/// been called yet. The program is refused or it traps; it must not end in an internal error.
+/// been called yet. The checker refuses a direct read (A074).
 #[test]
-#[ignore = "red probe: SAyiir"]
-fn red_probe_step_function_reading_required_field() {
+fn step_function_reading_required_field() {
     let r = outcome(
         "use \"m.bench\" { Mix, peekTitle }
 pub let a = Mix().peekTitle().title(\"t\")
 fn main() -> String { return \"{a.gain}\" }",
         &[("m.bench", PEEK)],
     );
-    assert!(r.starts_with("refused:") || r.starts_with("trap:"), "{r}");
+    assert_eq!(r, "refused:A074");
+}
+
+/// The checker sees only the step function's own reads: one a helper makes reaches the evaluator,
+/// which traps `unset` where the field is read, not an internal error.
+#[test]
+fn step_function_reading_required_field_through_a_helper() {
+    let r = outcome(
+        "use \"m.bench\" { Mix, viaHelper }
+pub let a = Mix().viaHelper().title(\"t\")
+fn main() -> String { return \"{a.gain}\" }",
+        &[("m.bench", HELPER)],
+    );
+    assert_eq!(r, "trap:unset@m.bench:2");
+}
+
+const HELPER: &str = "pub builder Mix { title: String, gain: f64 = 0.5 }
+fn len(p: Mix) -> f64 { return f64(p.title.chars.count) }
+pub fn viaHelper(p: Mix) -> Mix { return p.with(gain: len(p)) }
+pub language Mix {}
+";
+
+const NAMED: &str = "pub builder Mix { title: String, gain: f64 = 0.5 }
+pub language Mix {}
+";
+
+/// `[value.name]`: a chain a function builds at run time belongs to no Program's `let`, so its
+/// name is empty, not the last top-level `let`'s.
+#[test]
+fn run_time_chain_has_no_program_name() {
+    let r = outcome(
+        "use \"m.bench\" { Mix }
+pub let last = Mix().title(\"t\")
+fn main() -> String {
+  let q = Mix().title(\"u\")
+  return \"[{q.name}][{last.name}]\"
+}",
+        &[("m.bench", NAMED)],
+    );
+    assert_eq!(r, "[][last]");
 }

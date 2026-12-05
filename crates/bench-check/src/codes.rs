@@ -75,6 +75,7 @@ pub const BUILD_ONLY: &str = "A070";
 pub const SITE_PATH: &str = "A071";
 pub const PORT: &str = "A072";
 pub const KIT_OPAQUE: &str = "A073";
+pub const PARTIAL_BUILDER: &str = "A074";
 
 // Warnings: advice, reported beside the errors (`src/advice.rs`).
 pub const INOUT_NOT_CHANGED: &str = "W001";
@@ -274,6 +275,10 @@ pub const CODES: &[Code] = &[
     error(
         KIT_OPAQUE,
         "A kit type made or opened by hand: `Site` is made by `site`, `Rng` is given to `step`, a param by `param`",
+    ),
+    error(
+        PARTIAL_BUILDER,
+        "A step function that reads a required field of its builder, which may not have been called yet",
     ),
     error(
         LANGUAGE,
