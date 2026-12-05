@@ -1,0 +1,405 @@
+# Bench modules: defining a language
+
+**This is the spec for stage 2.** The module checker and the build-time interpreter in `crates/bench-check` and `crates/bench-eval` are built to it, and their tests and diagnostics cite its rules by id. It adds to [LANGUAGE.md](LANGUAGE.md), whose rules all still hold; a module rule never weakens a core rule unless it says so and names the core rule. It was promoted from the trial draft `scripts/bench-lang-trial/drafts/modules7/modules.md`, with the round 7 edge table ([the findings](../../project/2026-12-04-bench-round6-and-modules-probe-round3-findings.md), last section) and sections 1 to 2.12 of [the native definitions design](../../project/2026-12-04-bench-native-definitions-design.md) folded in.
+
+**Rule ids** work as in LANGUAGE.md: an area and a name in bold brackets, stable, never reused. **An id is unique across LANGUAGE.md and this file**, so a test or a diagnostic may cite either without naming the file. The last three sections hold rules the draft left unsaid (Settled), rulings on gaps it left open (Decided), and the six rulings decided after promotion (Q1 to Q6), each marked where it applies.
+
+**[mod.guarantee]** A workbench is a small language of its own plus the tools around it. You define the language in a Bench **module**, and people write **Programs** in it: a Program is a chain of calls that describes one thing (a sound, a grammar and its input, a lens system, a level). The module also says what happens when a Program runs. Everything a module holds is Bench, checked by the same checker and run by the same interpreter as the core: **there is no way for a module to run JavaScript** (no hook, step, lambda or renderer may be JavaScript), so every module lowers to every backend the core does.
+
+**[mod.serves]** Every rule here serves workbenches other than the founding three (DMG, fields, data). The ones it is checked against: **the FM synth** (operators declared by name, a modulation matrix of tuples, ranged settings, a velocity-curve lambda, params), **the PEG playground** (languages named by a data file, inputs merged in order across cases, derived outputs), and **Lens Bench** (surfaces and glasses from a catalog file, ranged geometry, `check` with sites). The kit hardcodes no workbench's vocabulary: every step name, problem, port and state field is the module's own.
+
+Syntax shown as `<name>` is a placeholder, as in LANGUAGE.md (`[guarantee.placeholders]`).
+
+## The parts of a module
+
+**[mod.parts]** A module file is an ordinary Bench file (`[lines.edition]`) that may also hold these declarations:
+
+```
+bench 1
+use "<file>.bench" { <function>, <Type> }
+
+record <Rec> { <field>: <T>, <field>: <T> = <default> }
+name <Name>
+pub builder <B> { <field>: <T>, … }
+union <Problem> { <case>(<field>: <T>), <case> }
+file <constant>: <T> = "<path>"
+pub language <B> { <hooks> }
+```
+
+- **[mod.order]** Declarations may come in any order (`[lines.decl-order]`), `use`s first.
+- **[mod.files]** A module may be split over several files with `use`, which imports records, unions, aliases, name kinds, builders, constants, files and functions alike (`[lines.imports]`).
+- **[mod.kit-names]** **What the kit gives without a `use`:** the types `Report`, `Level`, `Site`, `Clock`, `Time`, `Rng` and `Param< <T> >`, and the functions `site(…)`, `param(…)` and `reads(…)`, each described below. They are in the core prelude of every file (`[decide.kit-prelude]`).
+
+## Packages
+
+- **[pkg.package]** A **package** is a module's files together. Another module or a Program imports from it with `use "<package>" { … }`, or with `use "<package>"` alone to reach every export as `<package>.<name>` and bring nothing in bare (`[lines.imports]`).
+- **[pkg.prelude]** LANGUAGE.md's rules for names apply across packages: the core is a prelude (`[lines.core-prelude]`), so a module may export its own `min` or `count`, and a Program that imports it gets that one (the core's is `core.min`).
+- **[pkg.clash]** Two packages, or a package and your own declaration, that give one name are told apart with `<package>.<name>` or renamed with `as`, a type as well as a function (`[lines.clash]`). This covers name kinds and builders too: any declaration is qualified by its package's name, `<package>.<X>`.
+- **[pkg.kinds-nominal]** A name kind is its module's type: two packages that each declare `name <Name>` declare two kinds, and a name of one never goes where the other is expected.
+- **[pkg.per-program]** Names a Program declares belong to that Program and that kind only (`[name.scope]`). Ports stay structural (`[port.shape]`). A workbench file names another package's Program as `<package>.<program>` (stage 4).
+
+## Number ranges
+
+**[range.type]** `f64 in <lo>...<hi>` and `int in <lo>...<hi>` are number types that hold only values from `<lo>` to `<hi>`, both included. Either bound may be negative (`f64 in -<n>...<n>`). Use them for fields a person sets: the bounds become the checker's rule, a slider's ends and a drag's limits.
+
+- **[range.subtype]** **A ranged number is still a number:** it goes anywhere its base type (`f64` or `int`) goes, with no conversion.
+- **[range.default]** A ranged field may have a default, `<field>: f64 in <lo>...<hi> = <default>`, and so may an `int in` field. The default is checked against the range.
+- **[range.function-types]** **A range may stand in a function type:** `(f64 in <lo>...<hi>) -> f64 in <lo>...<hi>`. A lambda's result is a return like any other: into a ranged return type it needs `.clamped()` or a conversion (`[range.into]`).
+- **[range.literal]** A number literal written for a ranged place is checked where it is written: out of range, it is refused when checked, never a trap.
+- **[range.into]** **The other way, a plain number into a ranged place** (a field, a return, an argument, a `var` typed with a range) needs one of:
+  - `<x>.clamped()`, held to the range of the place it goes to;
+  - a conversion to the ranged type, which traps `conversion` when the value is out of range, as `int(<x>)` does (`[decide.range-conversion]`, Q4).
+
+## Names a Program declares
+
+**[name.kind]** `name <Name>` declares a kind of name. A Program declares each name of that kind by writing it as a bare identifier, with no quotes, in a builder field keyed by it (Builders, below): the `name` line says the kind exists, and the declaring field is where a Program's names of it come from. After that, a field or argument of type `<Name>` takes only a declared name: a typo is refused with the nearest declared name (`[decide.did-you-mean]`).
+
+- **[name.scope]** Names may be used before the call that declares them. The whole chain is one scope, **nested builders' chains included**: a name declared inside a nested builder is found in that builder's value, and is usable everywhere in the Program.
+- **[name.shared-spelling]** **Names of different kinds may share a spelling** (a source and a column both named `<n>`): the type of the place decides which is meant.
+- **[name.once]** Each name is declared once in a Program, unless its kind is `shared` (`[typed.shared]`).
+- **[name.value]** A name is a value: it can be stored in a record, a list, a map key or the state, and compared with `==` and `!=`.
+- **[name.pub]** `pub name <Name>` lets other files `use` the kind. Files of one module may `use` each other (without a cycle, `[decide.file-imports]`).
+- **[name.place]** **A bare identifier in a place typed `<Name>` is that kind's name**, even if a `let` has the same spelling (a Program `let <x>` and `.<f>(<x>)` naming a declared `<x>`). `[decide.name-vs-local]` says which wins when a local of the same kind has the spelling.
+- **[name.text]** **A name as text:** in a string's braces it prints as the identifier the Program wrote (`"{<n>}"`), and `String(<n>)` gives that text.
+- **[name.read]** **Reading by a name never fails:** for a builder field `<f>: [<Name>: <T>]`, `<p>.<f>[<n>]` with `<n>: <Name>` gives a `<T>`, not a `<T>?`. A map of your own keyed by `<Name>` (in the state, say) reads as any map does: `<T>?`. (Where this holds exactly: `[decide.plain-read]`, Q2.)
+
+## Names that carry a type
+
+**[typed.kind]** `name <Name><T in <T1>, <T2>, …>` declares a kind of name each of which carries one of the listed types, as a table's column carries the type of its cells: `name <Name><T in f64, String, bool>`. `<Name><f64>` is a name of this kind whose type is `f64`. `<Name>` alone is one of any of the listed types, so a `[<Name>]` may mix them.
+
+- **[typed.list]** The list is the module's choice: `name <Name><T in int, f64, String>` lists `int` beside `f64`, for a count in a column. What a listed type may be: `[settle.typed-list]`. *(Round 7.)*
+- **[typed.declaring-field]** **The field that declares a name fixes its type.** `<f>: [<Name><f64>: <Item>]` declares names whose type is `f64`; where a Program chooses the type, give one field per type. In `<f>: [<Name><T>: (<P>) -> <T>]`, each name's type is its own lambda's result type, and in `(<P>) -> <T>?` the same without the `?` (a lambda that may give nothing).
+- **[typed.per-entry]** **In `[<Name><T>: <V>]`, the `<T>` belongs to each entry:** each entry's value type uses its own key's type. The type is complete as written, so it may stand anywhere a type goes (a field, a parameter, a return, a case's field, an alias) with no type parameter on the function around it: `type <Row> = [<Name><T>: <T>]`, `fn <f>(<r>: <Row>, <make>: [<Name><T>: (<P>) -> <T>?])`.
+- **[typed.read]** **Reading such a map.** With `<c>: <Name><f64>`, `<m>[<c>]` is an `f64?`, and `<m>[<c>] = <x>` takes an `f64`. With `<c>: <Name>` (any of the listed types), `<m>[<c>]` is a `<Name>.Value?`, a value of whichever listed type `<c>` carries.
+- **[typed.value]** **A `<Name>.Value`** compares with `==`, `!=`, `<`, `<=`, `>` and `>=` to another `<Name>.Value` (values of two different types compare by the order the types are listed in, and are never equal), prints in a string's braces, tests `== none` as an optional, may be a map key or a set member, alone or in a list, and copies into another such map: `<m2>[<c>] = <m>[<c>]`. `<` on `bool` puts `false` first.
+- **[typed.value-write]** **A `<Name>.Value` may be written by an untyped name**, `<m>[<c>] = <v>` with `<c>: <Name>` and `<v>: <Name>.Value`, wherever it came from. *(Round 7; what happens when `<v>`'s type is not `<c>`'s: `[decide.value-write]`, Q1.)*
+- **[typed.value-list]** **`<Name>.Value?` is a type like any other:** it may be a list's item (`[<Name>.Value?]`), and such a list may be a map key, as a group's key is. *(Round 7.)*
+- **[typed.together]** **A name and its value that come out together keep their shared type:** the key and value of one entry of `[<Name><T>: (<P>) -> <T>]`, or the fields of one case that share a `<T>` (`[case.type-var]`). So `for (<c>, <f>) in <p>.<field> { <m>[<c>] = <f>(<x>) }` is accepted.
+- **[typed.is-a-name]** **A typed name is a name of its kind:** a `<Name><f64>` goes wherever a `<Name>` is expected (into a `[<Name>]`, say), and `[new <Name><f64>]` declares typed names in a list field. The other way, a `<Name>` into a `<Name><f64>` place, is refused: there is no test of a name's type.
+- **[typed.generic]** A typed name may be passed to a generic function (`[gen.inference]`): `fn <get><T>(<m>: [<Name><T>: <T>], <c>: <Name><T>) -> <T>?`. Inside it, `<T>` is one of the kind's listed types, so a `<T>` from it may also use `<` when every listed type orders.
+- **[typed.generic-alias]** **A function's `<T>` and an alias's per-entry `<T>` meet at the read:** indexing a `[<Name><T>: <T>]` by a name typed `<Name><X>` gives `<X>?` and takes an `<X>`, whether `<X>` is a listed type or the function's own type parameter. So `fn <put><T>(<row>: inout <Row>, <c>: <Name><T>, <v>: <T>) { <row>[<c>] = <v> }` checks, with `<Row>` the alias above. *(Round 7.)*
+- **[typed.shared]** **One name declared in several places:** `name <Name><T in …> shared` lets a Program declare the same name more than once, each time with the same type, and the declarations are one name. Use it where one thing is listed in several places, as a column is in every table that has it. A second declaration with another type is refused. `shared` works on an untyped kind too: `name <Name> shared`.
+
+## Names a data file declares
+
+**[dataname.kind]** `name <Name> from <file constant>.<path>` declares a kind of name whose names are the strings at `<path>` in a file (Files, below): `<path>` goes down through records and into lists with `[]`, as `<catalog>.<items>[].<id>`. A Program writes one as a bare identifier, as it writes any name, and a typo is refused with the nearest. Use this wherever a Program picks something a data file lists (a language in the PEG playground, a glass in Lens Bench), so no string stands for it.
+
+- **[dataname.entry]** `<n>.entry` gives the record in the file the name came from (the item of `<items>` holding it), never `none`.
+- **[dataname.glob]** **`name <Name> from <glob constant>`** (a `file` glob, `[file.glob]`) declares one name per matching file, its file name without the extension. `<n>.entry` is that file's value.
+- **[dataname.in-module]** **In the module's own code** such a name is written `<Name>.<id>`, or `.<id>` where the type is known, as an enum's member is: `<field>: <Name> = .<id>` gives a builder field a default.
+- **[dataname.from-text]** **From run-time text:** `<Name>(<text>)` gives a `<Name>?`. A field of type `<Name>` in an event input's record is checked when the record arrives, and one whose text is no such name is refused there, so `step` only ever sees names. This holds for a kind the Program declares, too (`[settle.name-from-text]`).
+- **[dataname.typo]** A typo in a Program is refused with the nearest name, and with every name when there are 20 or fewer.
+
+## Builders
+
+**[builder.decl]** A builder is a record whose fields are the steps of a chain: `pub builder <B> { <field>: <T>, … }`, its fields written as a record's (`[settle.parser-choices]`). Each field's type says how its step is called:
+
+| Field | How a Program calls it |
+|---|---|
+| **[builder.once]** `<f>: <T>` | required, exactly once |
+| **[builder.optional]** `<f>: <T>?` or `<f>: <T> = <default>` | at most once. This works for every `<T>` below too: `<f>: ((<P>) -> <R>)?`, `<f>: (<P>) -> <R> = (<x>) => <expr>` (a default lambda), `<f>: Param<f64>?` |
+| **[builder.list]** `<f>: [<T>]` | any number of times; each call adds one item. Limits go inside the brackets, as everywhere in Bench: `[<T> min <n>]`, `[<T> max <n>]`, `[<T> min <n> max <m>]` |
+| **[builder.names]** `<f>: [<Name>]` | any number of times; each call names one declared `<Name>`: `.<f>(<name>)`. As a case's field, a list of declared names: `.<case>(<field>: [<name>, <name>])`. *(Round 7: the design's row, missing from the draft.)* |
+| **[builder.map]** `<f>: [<Name>: <T>]` | any number of times; each call's first argument declares a new `<Name>`. Limits as above: `[<Name>: <T> max <n>]` |
+| **[builder.new]** `<f>: [new <Name>]` | any number of times; each call declares one name and holds nothing else: `.<f>(<new name>)`. As a case's field, a list of new names: `.<case>(<field>: [<new name>, <new name>])` |
+| **[builder.union-list]** `<f>: [<Union>]` | each case is a step of its own, called by the case's name: `.<case>(<field>: <v>, …)`. Every call of every case goes into the one list, **in the order the Program made them**. Use it where the order across different steps matters. Limits as above |
+| **[builder.lambda]** `<f>: (<P>) -> <R>` | once, with a lambda (`gpu (<P>) -> <R>` when it must run on a GPU, `[decide.gpu]`, Q5) |
+| **[builder.param]** `<f>: Param< <T> >` | once, with a param (`[param.make]`) |
+| **[builder.nested]** `<f>: <B2>`, `[<B2>]`, `[<Name>: <B2>]` | with a chain of another builder as the argument: `.<f>(<B2>().<step>(…).<step>(…))`, or `.<f>(<new name>, <B2>().<step>(…))` for a named one |
+
+- **[builder.one-item-per-call]** A list field adds one item per call; there is no step that takes a whole list. Each item is its own call, which is what an edit target and a diagnostic point at.
+- **[builder.singular]** **Name each field for its step, in the singular:** the Program calls `.<f>(…)` once per item, so a field of operators is `operator`, read in the hooks as `<p>.operator[<n>]`. (Advice, as `[fail.prefer-optional]` is; nothing refuses a plural.)
+
+## Arguments
+
+- **[arg.labels]** **When the item is a record**, the call passes its fields by label, in any order, and the record's defaults fill the rest: `.<f>(<field>: <v>, <field>: <v>)`. Labels are used only for a record's fields (and a case's); every other call stays positional (`[settle.construct]`).
+- **[arg.one-field]** A record or a union case with **one field** takes it with no label: `.<case>(<v>)`.
+- **[arg.name-first]** A step that declares a name takes the name first, by position: `.<f>(<new name>, <field>: <v>)`.
+- **[arg.tuple]** When the item is a tuple, its parts go by position: `.<f>(<a>, <b>, <c>)`.
+- **[arg.single]** When the item is a single value (not a record or a tuple), it is the one argument: `.<f>(<v>)`.
+- **[arg.name-union]** **A name of one of several kinds.** A union whose cases each hold one name of a different kind, `union <U> { <a>(<n>: <Name1>), <b>(<n>: <Name2>) }`, is written with the bare name: a field `<f>: <U>` is called `.<f>(<n>)`, and the name's kind picks the case.
+
+## Cases in a builder list
+
+- **[case.new-name]** **A case that declares a name.** In a union used as a builder field, a case's field typed `new <Name>` declares a name, and the Program writes it first, with no label: `<case>(<n>: new <Name>, <field>: <T>)` is called `.<case>(<new name>, <field>: <v>)`.
+- **[case.name-map]** A case's field typed `[<Name>: <T>]` declares one name per key: `.<case>(<field>: [<new name>: <v>, <new name>: <v>])`.
+- **[case.type-var]** **A case may write `<T>` for a type its own fields fix together:** `<case>(<n>: new <Name><T>, <f>: (<P>) -> <T>)`. This is the one exception to `[gen.functions-only]`; `[decide.case-type-var]` says where it may appear.
+- **[case.default]** **A case's field may have a default,** as a record's field does, and a call may leave it out: `<case>(<by>: <Name>, <descending>: bool = false)`. *(Round 7.)*
+- **[case.one-field-binder]** **A pattern on a case with one field** binds that field under any name: `.<case>(<local>) => …`, whatever the field is called, and whether or not it is named (`<case>(<T>)`). Every other pattern binds by field name (`[rec.pattern-binding]`). *(Round 7.)*
+
+## Steps with logic
+
+- **[step.function]** **A step with logic of its own** is an ordinary function, called through the chain by `[call.ufcs]`: `<a>.<f>(<b>)` means `<f>(<a>, <b>)`.
+- **[step.new-param]** A parameter marked `new` declares a name at the call: `fn <step>(<p>: <B>, <n>: new <Name>, …) -> <B> { … return <p>.with(…) }`. A builder field's step is sugar for exactly such a function.
+
+## The builder value
+
+- **[value.fields]** **A finished chain is a value of type `<B>`**, and the hooks read its fields as plain values: a map field is a map in the order the Program declared it, a list field a list in the order of the calls, an optional field `none` when not called (test it with `!= none`, then use it, a lambda field included: `if <p>.<f> != none { … <p>.<f>(<v>) … }`), and a field with a default its default when not called.
+- **[value.name]** Every builder value also has `<p>.name: String`, the name of the Program's `let`.
+- **[value.holds-functions]** **A builder value is the only record that may hold a function**, anywhere inside it: in a function-typed field, in a record item, or in a case of a union item in a list field. It never changes once built. At run time the hooks get it as `<p>`, and call a lambda field as `<p>.<f>(<args>)`. What may be done with a value read out of it that holds a function: `[decide.function-holders]`.
+
+## Worked example: typed names, declared and read back
+
+This shows `[typed.per-entry]`, `[typed.together]`, `[case.type-var]`, `[case.one-field-binder]` and `[check.reads]` together. `<Key>` is a kind of name whose names carry a type; `<Step>` is a union list field, one case declaring one name, another declaring several.
+
+```
+name <Key><T in f64, String, bool> shared
+type <Bag> = [<Key><T>: <T>]                        // each entry's value has its own key's type
+
+union <Step> {
+  <one>(<k>: new <Key><T>, <make>: (<Bag>) -> <T>),   // .<one>(<new name>, make: (<b>) => …)
+  <many>(<made>: [<Key><T>: (<Bag>) -> <T>]),          // .<many>(made: [<new name>: (<b>) => …, …])
+  <keep>((<Bag>) -> bool),                             // one field, no label: .<keep>((<b>) => …)
+}
+
+pub builder <B> { <step>: [<Step>] }
+
+fn <apply>(<p>: <B>, <bag>: <Bag>) -> <Bag>? {
+  var <out> = <bag>
+  for <s> in <p>.<step> {
+    match <s> {
+      .<one>(<k>, <make>) => <out>[<k>] = <make>(<out>)      // <k> and <make> share their <T>
+      .<many>(<made>) => {
+        for (<k>, <f>) in <made> { <out>[<k>] = <f>(<out>) } // each entry keeps its own <T>
+      }
+      .<keep>(<test>) => if !<test>(<out>) { return none }
+    }
+  }
+  return <out>
+}
+
+fn <namesMade>(<s>: <Step>) -> [<Key>] {                // a typed name goes where a <Key> goes
+  return match <s> {
+    .<one>(<k>) => [<k>]
+    .<many>(<made>) => <made>.keys
+    .<keep> => []
+  }
+}
+
+fn <namesRead>(<s>: <Step>) -> [<Key>] {                // build time only: check calls it
+  return match <s> {
+    .<one>(<make>) => reads(<make>, <Key>)
+    .<many>(<made>) => <made>.values.flatMap((<f>) => reads(<f>, <Key>))
+    .<keep>(<test>) => reads(<test>, <Key>)
+  }
+}
+```
+
+Reading one entry by a name of any of the kind's types gives a `<Key>.Value?`: `if <bag>[<k>] != none { … }` tests it and narrows it to a `<Key>.Value`, and two such values order with `<` (a sort over any column). With a typed name in hand (`<k>: <Key><f64>`) the read is an `f64?`, and narrowing opens it as any optional.
+
+## Programs
+
+```
+bench 1
+use "<module file>.bench" { <B> }
+
+pub let <program> = <B>()
+  .<field>(<label>: <value>, …)
+  .<field>(<new name>, <label>: <value>)
+  .<field>(<name>)
+```
+
+- **[program.let]** **The Program's name is the name of its `let`.** The `let` needs no type (a Program's type is its chain's), and may have one.
+- **[program.file]** One file may hold several Programs. A Program file may also hold top-level `let`s and functions that the chain uses.
+- **[program.no-kind-import]** A Program writes its names bare without importing their kinds: the place's type finds the kind (`[name.place]`). It imports only the builders and functions it names.
+
+## Build time and run time
+
+- **[time.build]** **Build time** is when the workbench is loaded. Every top-level `let` is computed then, once (`[lines.constants]`): any expression that uses no `var`, not only a literal. `check` runs then, and every `file` is read. There is no clock, no input and no randomness.
+- **[time.run]** **Run time** is when the Program plays: `init` once, then `step`, `text`, the value outputs and every lambda, many times.
+- **[time.frozen]** A builder value never changes once built: at run time `<p>` is a constant.
+- **[time.capture]** **A lambda in a Program may use the file's top-level `let`s** (their values are copied in, so the lambda lowers to any target), **params and names, and nothing else.** It may call any function in scope (the module's `pub` functions it `use`s, the file's own, the core's); the limit is on what it captures, not on what it calls.
+- **[time.capture-module]** The capture limit is a Program's alone: a lambda inside a module's own functions (a `filter` in `check`, a `map` in `step`) reads whatever is in scope there, as in any Bench function.
+- **[time.pure]** **A lambda is pure.** It changes nothing: what it would change, it returns (the next particle, `none` to destroy one, a contribution to a total). A random number is passed to it as an argument. (The core already forbids a lambda assigning anything outside itself, `[fn.lambda]`; this says what follows for a module's slots.)
+
+## Params
+
+- **[param.make]** A param is a number a person can change while the Program plays, with a slider. `param(<value>, in: <lo>...<hi>)` makes one, at build time, as a top-level `let` in a Program file or as the argument of a `Param< <T> >` field.
+- **[param.slider]** **A top-level param is a slider by itself**, named by its `let`: no builder field needs to list it, and the Program's lambdas use it by that name.
+- **[param.type]** Its type is `Param<f64>` or `Param<int>`. `<param>.value` is its value now: read it in a lambda or in `step`.
+- **[param.id]** A param is an id of a value the host owns, so a lambda that captures it always reads the current value. A slider, a wire or the timeline changes it.
+
+## Checks and problems
+
+```
+union <Problem> { <case>(<field>: <T>, at: Site), <case> }
+```
+
+- **[check.list]** `fn check(p: <B>) -> [<Problem>]` finds everything wrong with a Program, at build time, beyond what the types already refuse. Return every problem it finds, not only the first. (`fails` stays the tool for the code `check` calls; `check` itself reports a list.)
+- **[check.describe]** `fn describe(e: <Problem>) -> Report` says each problem in words. `Report` is a record the kit gives:
+  `record Report { level: Level = .error, message: String, tip: String? = none, at: Site? = none }`, where `Level` is `.error` (the Program does not build) or `.warning` (it builds, and the warning is shown).
+- **[check.site]** `site(<path>)` is where in the Program a value was written, for `at`: `<path>` is a path from a builder value, such as `site(<p>.<f>[<i>])` or `site(<p>.<f>[<n>].<field>)`. It is a path the checker can see, not a computed value, so it is refused on anything else. The path shapes: `[settle.site-paths]`.
+- **[check.no-site]** A case needs an `at` field only if its problem has a place; a problem whose `Report` has no `at` is shown at the Program's `let`.
+- **[check.at-copied]** **`describe` fills `at` itself**, from the case's own field (`Report(message: …, at: <at>)`): `Report` is a plain record, and the kit fills nothing. *(Round 7.)*
+- **[check.code]** The case's name is the problem's code: `wb help` finds it by that name. The letter-and-digits codes stay the kit's own.
+- **[check.reads]** `reads(<f>, <Name>)` gives the names of kind `<Name>` that a function's body reads, in the order written, without running it. `<f>` is any function value a builder holds (a field, a map value, a case's field, or one taken out of them into a `let`), since each one is a lambda the Program wrote. `check` uses it to refuse a lambda that reads a name it cannot have yet, such as a column before the step that makes it.
+- **[check.build-only]** Only build-time code may call `reads`: `check`, and any function `check` calls (`[decide.build-only-code]`).
+- **[check.patterns]** In `describe`, a pattern names the fields it binds, in any order, and may leave some out: `.<case>(<field1>, <field2>) => …` (`[rec.pattern-binding]`).
+
+## Files
+
+- **[file.text]** `file <constant>: String = "<path>"` is the text of one of the package's files.
+- **[file.json]** `file <constant>: <T> = "<path>.json"` is a JSON file decoded into the type `<T>` (records, lists, maps, strings, numbers, booleans; an optional field may be missing from the JSON). What `<T>` may hold: `[settle.file-types]`.
+- **[file.glob]** `file <constant>: [String: <T>] = "<dir>/*.<ext>"` is every matching file, keyed by its file name without the extension: `"<dir>/<stem>.<ext>"` is under the key `"<stem>"`.
+- **[file.missing]** A JSON key that is missing reads as `none` for an optional field and as the default for a field with one; missing anywhere else is a load error naming the file and the path. A value that does not decode into its type is a load error naming the same.
+- **[file.constant]** A file is a constant, read once at build time: any function may read it, `check` included.
+
+## The language block
+
+```
+pub language <B> {
+  fn check(p: <B>) -> [<Problem>]
+  fn describe(e: <Problem>) -> Report
+  fn clock(p: <B>) -> Clock
+  fn init(p: <B>) -> <State>
+  fn step(st: inout <State>, p: <B>, <ports…>)
+  fn text(st: <State>, p: <B>) -> String
+}
+```
+
+- **[lang.root]** `language <B> { … }` names the root builder: a Program is a chain of `<B>`.
+- **[lang.hooks]** **The block holds the hooks' bodies**, written as any function is, and they may call the module's other functions and read its constants and files. Only these six functions may go in the block, each with the shape above; a misspelled one is refused with the nearest, so a typo cannot quietly leave a hook out.
+- **[lang.optional]** Each hook is optional, but `step` needs `init`. A language with none is a Program of data, as an FM patch is to a composer.
+
+  ```
+  pub language <B> {
+    fn check(p: <B>) -> [<Problem>] {
+      var <found>: [<Problem>] = []
+      for (<i>, <x>) in p.<f>.indexed() {
+        if <test> { <found>.push(.<case>(<field>: <x>.<field>, at: site(p.<f>[<i>]))) }
+      }
+      return <found>
+    }
+  }
+  ```
+- **[lang.state]** `<State>` is a record you declare: what the run remembers between steps and changes. `init` makes the first one, and its return type is the run's state. A record from a library that you keep in the state can be made empty with `<Rec>()` when every one of its fields has a default, so a library meant for this gives them.
+- **[lang.program-not-copied]** **What the Program says needs no copy in the state:** `text` gets `p`, and so do the views, which draw the state and the Program together (views are Bench, stage 3). Keep in the state only what running changes.
+- **[lang.clock]** `Clock` is `.tick(<seconds>)` (step at a fixed rate), `.frame` (step once per screen frame) or `.demand` (step only when an input arrives or a param changes).
+- **[lang.text]** `text` describes the run in a few lines, for a model reading the screen.
+
+## Ports: how a running Program talks to the page and to other packages
+
+**[port.params]** The parameters of `step` after `st` and `p` are its ports, named by the parameter's name:
+
+| Parameter | It is |
+|---|---|
+| **[port.events]** `<port>: [<Rec> max <n>]` | an **event input**: the records sent since the last step, in order, at most `<n>` per step, none lost |
+| **[port.last]** `<port>: [<Rec> last <n>]` | an event input that keeps only the latest `<n>` records |
+| **[port.union]** `<port>: [<Union> max <n>]` | **one event input per case** of the union, each named by its case, delivered as one list in the order they were sent |
+| **[port.value]** `<port>: <T>` or `<port>: <T> = <default>` | a **value input**, read now; with a default it need not be connected |
+| **[port.event-out]** `<port>: inout [<Rec> max <n>]` | an **event output**: it starts empty each step; push what you send |
+| **[port.time]** `t: Time` | not a port: `t.now` and `t.dt`, in seconds |
+| **[port.rng]** `rng: inout Rng` | not a port: random numbers, `rng.next()` in 0 ..< 1 |
+
+- **[port.no-shared-order]** **Separate event inputs share no order.** Each parameter's list is in the order its own records were sent, but nothing says whether a record on `<port1>` came before one on `<port2>`. When the order across inputs matters (an edit and a reset sent together must not swap), declare one union with a case per input and take one list of it, `<port>: [<Union> max <n>]`: the kit then delivers every case in the one order they were sent.
+- **[port.union-max]** In `[<Union> max <n>]`, `<n>` is the most records per step of all its cases together. Past it, the rest wait for the next step, in order (`[decide.event-overflow]`, Q6; the draft had the page keep only the first and the latest of each case).
+- **[port.out]** A **value output** is a field of the state marked `out`, and like any field it may have a default: `record <State> { out <port>: <T>, <field>: <T> }`. Whatever the field holds after a step is the output, and `init` gives its first value.
+- **[port.out-path]** **An output that reads deeper** names a path in the state instead of holding a copy: `out <port> = <field>.<field>`, its type the path's.
+- **[port.doc]** A `///` doc comment on a parameter or a field is the port's description, shown to people.
+- **[port.shape]** **Records on a port are matched by shape.** Two packages connect when the records have the same fields with the same types, whatever each package calls its record (`[settle.port-shape]`). Inside a module, a record is its name, as in the core.
+
+## Not in this stage
+
+**[later.list]** Not in the language yet, each waiting for a user or a later stage: key paths (`Path< <T> >`, design 2.7; the edit target and a site's type when the UI moves, stage 3); exclusive range bounds (`above: <x>`); ranges on number types other than `f64` and `int`; a name used exactly once (`ref(<ns>, { use: "once" })`); a test of a name's type; a per-case max on a merged input; an event output of a union; views and UI declarations (stage 3); workbench files and held Programs (stage 4).
+
+## Settled at promotion
+
+The draft is silent on each rule below, and its intent is clear. Each makes explicit what an implementer would otherwise guess.
+
+### Words and declarations
+
+- **[settle.mod-words]** `name`, `builder`, `language` and `file` start a declaration only at the top level, after an optional `pub`; anywhere else they are identifiers (so `<p>.name`, a local `file`). `new` is a word only at the start of a type in a builder field, a case's field or a parameter. `shared` and `from` are words only in a `name` declaration, `out` only before a state field, `gpu` only before a function type, `last` and `min` only inside a list type's brackets (`min` stays the core's function elsewhere), and `in` with `...` only in a ranged type and in `param`'s `in:` label. `...` is never an expression of its own.
+- **[settle.builder-names]** A builder's step names are its field names, the case names of its union-list fields, and the step functions (`[step.function]`) whose first parameter takes it. They must all differ: a clash is refused at the declaration. A builder may not declare a field called `name` (`[value.name]`).
+- **[settle.builder-start]** A chain starts with `<B>()`, with no arguments. A builder value is made only by a chain; `<B>(<field>: <v>)` is refused. `<p>.with(…)` works on it, as on a record, in a step function.
+- **[settle.builder-equality]** `==` on a builder value, or on any value holding a function, is refused.
+- **[settle.required-missing]** A required step that is never called, a step called more than its form allows, and a list or map field with fewer than its `min` items or more than its `max` are refused at the Program's `let` (or the nested chain's argument), naming the field and the count.
+- **[settle.optional-list]** A list or map field is never optional: `[<T>]?` and `[<Name>: <T>]?` as a field's type are refused, since no call already gives an empty one. `min` and the `[<T> min <n>]` form belong to builder fields only; elsewhere a list type takes only `max` (`[decide.capacity]`).
+- **[settle.empty-case]** A case with no fields is called with empty parentheses: `.<case>()`.
+
+### Ranges
+
+- **[settle.range-bounds]** A bound is a number literal, a negated literal or a constant of the base type; it is finite, and `<lo>` is at most `<hi>`. An `int in` range takes integer bounds; an `f64 in` range takes either, as a literal place (`[num.literal-place]`).
+- **[settle.range-anywhere]** A ranged type may stand anywhere a type goes: an item (`[f64 in <lo>...<hi> max <n>]`), a tuple's part (`(<Name>, <Name>, f64 in <lo>...<hi>)`), a map value, an optional (`f64 in <lo>...<hi>?`, the `?` covering the whole type), an alias.
+- **[settle.range-arithmetic]** An operation on ranged numbers gives the base type: `<a> + <b>` of two `f64 in 0...1` is a plain `f64`. A range that lies inside the place's range fits as it is, with no conversion.
+- **[settle.range-containers]** A list, map, optional or tuple of a ranged type fits where the same of its base type is expected (values are copies, `[values.copy]`), but not through `inout`, where types match exactly. A type parameter takes the base type (`[settle.inference-basic]`).
+- **[settle.clamped]** `<x>.clamped()` is refused where the place has no range. `clamped` of `nan` gives `<lo>`, so a ranged `f64` never holds `nan`.
+
+### Names
+
+- **[settle.name-where]** Bare names resolve inside one Program's `let` expression: its chain and the lambdas written in it. A top-level `let` that is not a Program, and a function, cannot write a Program's name. A chain held in a `let` that is not a Program may declare no names.
+- **[settle.name-compare]** Names compare with `==` and `!=` only; `<` on names is refused. A name is never a `String`: `String(<n>)` converts.
+- **[settle.name-union-shape]** `[arg.name-union]` applies to a union whose every case has exactly one field and whose cases' kinds all differ (two typed variants of one kind are one kind). The explicit `.<a>(<n>)` form is accepted too. A spelling that is a name of two of its kinds is refused as ambiguous, with the tip to rename one.
+- **[settle.new-params]** A function with a `new` parameter is a step: its first parameter is a builder, it returns that builder, and it is called only in a Program's chain, with a bare identifier for the `new` argument.
+- **[settle.typed-binder]** In `<Name><X>`, `<X>` is the per-entry binder of `[typed.per-entry]` unless it names a type in scope (then it is that type, which must be in the kind's list) or a type parameter of the function around it.
+- **[settle.typed-list]** A kind lists at least one type, each at most once, and each a number type, `String`, `Char`, `bool` or an enum: the types a `<Name>.Value` can print, order and key a map with. Values of one type order as `<` does on them (enums by declaration order); `<Name>.Value` takes no interpolation format.
+- **[settle.value-sources]** A `<Name>.Value` comes only from a read by an untyped name; there is no literal of one and no way to take its type back out. A module that needs the type reads by a typed name.
+- **[settle.typed-values]** `.keys` of a `[<Name><T>: <V>]` gives `[<Name>]`; `.values` gives a list of `<V>` with `<T>` read as `<Name>.Value` (so a list of `(<P>) -> <Name>.Value` for a map of lambdas).
+- **[settle.typed-literal]** A literal result of a lambda in a `[<Name><T>: (<P>) -> <T>]` field takes the core's defaults (`[num.literal-default]`); when that type is not in the kind's list, it is refused with the tip to write the type (`0.0`, `f64(<x>)`).
+- **[settle.name-from-text]** `<Name>(<text>)` for a kind the Program declares looks in the Program being run (or, in `check`, the one being checked). An event input record refused because of a name never reaches `step` and does not count toward the port's max; the host reports it.
+- **[settle.data-strings]** Every string a `name … from` path reaches must be an identifier (`[settle.lex-misc]`) and not a reserved word, and each must appear once: otherwise a load error naming the file and the path.
+- **[settle.data-entry]** `<path>` goes through records and lists only, not maps. `<n>.entry` is the record that holds the path's last field; when the path ends in `[]` (a list of strings), it is the string itself.
+- **[settle.data-checked]** A package's files are read when it is checked, so data names (`<Name>.<id>` in module code, a bare name in a Program) are refused at check time, not only at build time.
+
+### Programs, values and time
+
+- **[settle.program-def]** A Program is a top-level `pub let` whose type is a `language`'s root builder. A `let` of another builder type is an ordinary build-time value.
+- **[settle.value-name]** In a nested builder value, `name` is the Program's name, as at the root.
+- **[settle.capture-more]** A Program lambda may also read the parameters and locals of a lambda around it, and constants the file imports (they are top-level constants of their own file).
+- **[settle.build-errors]** A trap while computing a top-level `let`, a `file` that does not load, and an error `check` reports all stop the build, at the place they name. The host's budgets (`[decide.budgets]`) count at build time too.
+- **[settle.param-call]** `param(…)` may be called only as a top-level `let`'s whole value in a file that holds a Program, or as the argument of a `Param` field; elsewhere, a field default included, it is refused. `in:` is required. The param's type comes from its value and bounds together, by `[decide.inference]` (`param(50, in: 0...500)` is `Param<int>`; a float literal among them makes it `Param<f64>`). The value must be in range. `<param>.value` is the base type, `f64` or `int`, and at build time it is the starting value.
+- **[settle.param-names]** A top-level param belongs to its file, and every Program in the file may read it. A param in a field is named by its site path in the Program (`[settle.site-paths]`); how the host shows it is the host's.
+
+### Checks, files and hooks
+
+- **[settle.site-paths]** A site path starts at any builder value (each one knows where it was written; a helper `check` calls may take one) and continues with `.<field>` for a builder field or a record item's field, `[<i>]` with an `int` expression on a list field, and `[<n>]` with a name on a map field, repeated through nested builders: `site(<p>.<f>[<n>].<g>[<i>].<field>)`. It stops at a union item, a tuple, a lambda and a param: `site(<p>.<f>[<i>])` is the whole call. An index the Program does not have makes the site the field's.
+- **[settle.problem-type]** `check`'s list holds a union (or an enum) the package declares, and `describe` takes that type. `describe` needs `check`, as `step` needs `init`. A problem type may not hold a function.
+- **[settle.reads-results]** `reads` lists each name once, at its first read, and includes names written inside nested lambdas and data names written `<Name>.<id>`. A function passed by name, not a lambda, reads what its body writes, which for a module function is no Program name.
+- **[settle.file-types]** A file's type is built from records, lists, `[String: <T>]` maps, optionals, `String`, `bool`, numbers (ranged ones included) and enums (a member's name as a JSON string). Unions, tuples, vectors, sets, `Bytes`, functions and name kinds are refused at the declaration. JSON `null` is `none` for an optional and a load error elsewhere; a number into an integer type must be whole and fit, and into a range be in it; a key the record does not have is ignored.
+- **[settle.file-paths]** A file path is relative to the declaring file's folder, as `use` is (`[decide.file-imports]`), and may not leave the package. A path ending `.json` is JSON; any other is text, and its type must be `String`. A glob is `<dir>/*.<ext>`, one `*` in the last part only; its map is in code-point order of the stem; a glob matching no file is a load error. Text must be UTF-8. `pub file` exports a file as `pub let` does a constant.
+- **[settle.hook-shapes]** A hook's parameter types, their order and its return type are fixed; parameter names are free, except that ports are named by theirs. Hooks cannot fail and are not in scope as functions: code they share goes in a module function. A trap in a build-time hook stops the build; in a run-time one, the run.
+- **[settle.language-one]** A package has at most one `language`, written `pub`; its builder is declared in the same package and is `pub`.
+- **[settle.state-record]** `init`'s return type is a record. `text` needs `init` (it takes the state).
+- **[settle.kit-types]** The kit's types, exactly: `enum Level { error, warning }`; `union Clock { tick(seconds: f64), frame, demand }`; `record Time { now: f64, dt: f64 }`; `Site` is opaque (compares with `==`, made only by `site`, not printed); `Rng` is opaque and `<rng>.next()` is a changing function on it (it joins `[settle.collections]`' list for `[inout.call-on-value]`).
+
+### Ports
+
+- **[settle.port-shape]** Shape matching compares field names and types, in any field order, through nested records, enums (by member names) and ranges (exactly). A name kind matches only itself (`[pkg.kinds-nominal]`). A port's type may not hold a function.
+- **[settle.port-items]** An event port's item is a record, or a union whose cases are its inputs (a case with no fields is an event with no data). A value input's type is any type with no function in it.
+- **[settle.port-names]** Port names, inputs and outputs together, are unique in a language. `t: Time` and `rng: inout Rng` are found by type, after `p`, at most one of each, under any name.
+- **[settle.port-default]** A value input's default follows `[decide.defaults]`. A value input with no default must be connected by the workbench (stage 4). Pushing past an event output's `max` traps `capacity`.
+- **[settle.out-path]** An `out <port> = <path>` path goes through the state's record fields only: no index, no optional.
+
+## Decided at promotion
+
+Rulings on gaps the draft left open, each with the option passed over.
+
+- **[decide.kit-prelude]** The kit's names (`[mod.kit-names]`) join the core prelude in every file: a declaration or import of yours shadows them, and `core.<name>` reaches them (`core.Report`). Passed over: a prelude for module files only, which would make a Program file's `param` need a `use`.
+- **[decide.did-you-mean]** Every refused name, Program-declared or from a data file, gives the nearest name of its kind, and every name of the kind when there are 20 or fewer (`[dataname.typo]` was the draft's rule for data names only).
+- **[decide.name-vs-local]** In a place typed `<Name>`, a bare identifier is a local or parameter of that spelling when one is in scope and its type fits the place (a loop's `<c>: <Name>`); otherwise it is the declared name. A local of any other type never hides a name (`[name.place]`'s case). Passed over: the draft's "always the name", which makes `for <c> in <cols> { <m>[<c>] }` read a column named `<c>` when the Program has one.
+- **[decide.range-conversion]** **Q4, decided (main thread, session 48).** A conversion into a range is written with an alias: `type <Alias> = f64 in <lo>...<hi>`, then `<Alias>(<x>)`, which traps `conversion` out of range (`nan` included). A ranged type has no one-word name, so the draft's `<T>(<x>)` has no inline spelling.
+- **[decide.range-literals]** A value fits a ranged place without `.clamped()` when it is a literal or a negated literal in range, or its static type is a range inside the place's. A plain `let <k> = 0.5` used for a ranged field is an `f64` and needs `.clamped()` or a ranged type on the `let` (`let <k>: f64 in 0...1 = 0.5`). Passed over: checking any build-time constant's value where it is used, which would make a type depend on a value.
+- **[decide.range-function-types]** Function types match exactly, ranges included. A lambda written in place takes its types from the parameter, so this binds only a named function passed for a ranged slot.
+- **[decide.plain-read]** **Q2, decided (main thread, session 48).** `<p>.<f>[<n>]` is a plain `<T>` (`[name.read]`) when `<f>` is the only field, case field or `new` parameter that declares the kind, the kind is not `shared`, and `<f>`'s builder is a `language`'s root builder used in no other builder's field (so a Program holds exactly one such map). Otherwise the read is `<T>?`. This keeps the draft's guarantee where it is true: a kind declared in a nested builder's map (one map per table) can be read in a sibling's map that lacks it.
+- **[decide.value-write]** **Q1, decided (main thread, session 48).** `<m>[<c>] = <v>` with `<c>: <Name>` and `<v>: <Name>.Value` checks; when `<v>`'s type is not the one `<c>` carries, the write traps `name-type`, a new trap added to `[decide.trap-names]`. Writing a value read by the same name (`<m2>[<c>] = <m>[<c>]`) never traps, and the checker may prove more.
+- **[decide.case-type-var]** A case's `<T>` (`[case.type-var]`) must appear in a typed name `<Name><T>` among its fields, and ranges over that kind's list. Any union may hold such a case; a value of one that holds a function follows `[decide.function-holders]`. Passed over: allowing it only in a union some builder field uses, which ties a declaration's check to its uses.
+- **[decide.function-holders]** A value read out of a builder that holds a function (a record item, a case, a list from `.values`) is treated as a function is (`[fn.lambda]`): it may be passed and kept in a `let`, a loop name or a pattern binder, and may not be stored in a `var`, the state, a port or a top-level `let` that is not a builder, nor returned, except a builder returned by a step function. So a `check` helper may take a `<Step>` and match it.
+- **[decide.partial-builder]** A step function (`[settle.new-params]`, or any function called in a chain whose first parameter takes the builder and that returns it) sees the chain so far: it may not read a required field, which may not have been called yet; optional, defaulted, list and map fields read their value so far.
+- **[decide.build-only-code]** `reads` and `site` may be called in code reachable from `check`, `describe` or a top-level `let`, and are refused in code reachable from `clock`, `init`, `step`, `text`, a builder's function or a value output.
+- **[decide.one-field-label]** On a one-field record or case (`[arg.one-field]`), the label is refused, with an edit that removes it, so there is one way to write the call. A one-field item after a declared name takes no label either: `.<f>(<new name>, <v>)`.
+- **[decide.default-clock]** A language with `step` and no `clock` steps on `.demand`. A `.tick` of zero, a negative or a non-finite number stops the run before it starts, reported by the host.
+- **[decide.rng]** `Rng` is mulberry32, as `crates/wb-base/src/rng.rs`: `<rng>.next()` is the next `u32` divided by 2^32, an `f64` in 0 ..< 1. The host seeds it per run. So a seeded run gives the same stream on every backend.
+- **[decide.time]** `t.now` is the seconds since the run started, at this step; `t.dt` the seconds since the previous step (0 at the first). On a `.demand` clock they are the host's time when the step runs.
+- **[decide.event-overflow]** **Q6, decided (main thread, session 48).** Past an event input's `max` in one step, the rest wait for the next step, in order: none is lost, for a plain list and a union list alike, and `last <n>` is the only form that drops. This replaces the draft's "the page keeps the first and the latest of each case" for a union list, which loses records the plain form promises to keep. Passed over: keeping the draft's rule for union lists only.
+- **[decide.gpu]** **Q5, provisional until the GPU leaf (4Czla0) checks it.** A `gpu (<P>) -> <R>` lambda is held to the GPU's subset: no recursion, no `while`, `for` only over a range or a list with `max`, lists only with `max`, no maps, sets, strings or failure, and no `f64`: its numbers are `f32`, `int`, `u32` and `bool`, and its vectors `vec2f` to `vec4f` (`[decide.vectors-f32]`). The check names the construct that leaves the subset.
+- **[decide.package-exports]** **Q3, decided (main thread, session 48).** A package is the `.bench` files its manifest (`wb-package.json`, `name` as `^[a-z][a-z0-9]*$`) lists; `use "<package>"` finds it by that name, which the host resolves as it resolves files today. Its exports are the `pub` declarations of every one of its `.bench` files; two that give one name are refused when the package is checked.
+
+## Decided after promotion
+
+The promotion left six questions open, each written into the text with a recommendation. The main thread took each recommendation (2026-12-04, session 48); Ben may revisit any of them. Passed over:
+
+- **Q1** `[decide.value-write]`: refusing the write unless the checker proves the types match (refuses both round 7 legs' code), and an optional-returning `put`.
+- **Q2** `[decide.plain-read]`: always plain with a run-time trap, and always optional.
+- **Q3** `[decide.package-exports]`: one entry file plus a re-export form.
+- **Q4** `[decide.range-conversion]`: `<x>.checked()` taking the place's range, and an inline `(f64 in <lo>...<hi>)(<x>)`.
+- **Q5** `[decide.gpu]`: provisional; the GPU leaf (4Czla0) settles the subset against a real backend.
+- **Q6** `[decide.event-overflow]`: the draft's split (a union input keeps the first and latest of each case).

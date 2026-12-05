@@ -4,6 +4,8 @@
 
 > **Status (session 45).** This body now shows the current forms. Seven rounds of blind probes revised it, and the revision blocks that stood here are folded in. The core language is [round 9's draft](../scripts/bench-lang-trial/drafts/round9/bench.md) and the module reference is [modules7](../scripts/bench-lang-trial/drafts/modules7/modules.md). The probes' findings, in order: [round 1](2026-12-04-bench-modules-probe-round1-findings.md), [round 2](2026-12-04-bench-modules-probe-round2-findings.md), [rounds 3 to 7](2026-12-04-bench-round6-and-modules-probe-round3-findings.md). The probe series ended at round 7. Its last table of edge rules goes into the stage 2 spec. Stage 1 is planned in [the stage 1 plan](2026-12-04-bench-stage1-plan.md).
 >
+> **Status (session 48).** The stage 2 spec is now [kit/bench/MODULES.md](../kit/bench/MODULES.md): modules7 promoted with a rule id each, the round 7 edge table settled, and six rulings decided after promotion (its last section). The core language is [kit/bench/LANGUAGE.md](../kit/bench/LANGUAGE.md). Read those, not the drafts, for current rules.
+>
 > **Ben's rulings in session 44:** namespacing as in 2.12; **the core is a prelude** (your declarations and imports shadow its names, and `core.<name>` reaches them); **`if let` stays out** (optionals open by narrowing, which reaches map reads, and by `unwrap`).
 
 ## The short version

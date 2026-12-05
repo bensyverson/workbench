@@ -1,6 +1,6 @@
 # Bench: a small language
 
-**This is the spec.** The parser, checker and interpreter in `crates/bench-syntax`, `bench-check` and `bench-eval` are built to it, and their tests and diagnostics cite its rules by id. A change to the language edits this file and its tests together. Modules (builders, names, language blocks, ports, files, `Param`) are stage 2 and are not in it; their draft is [modules.md](../../scripts/bench-lang-trial/drafts/modules7/modules.md).
+**This is the spec.** The parser, checker and interpreter in `crates/bench-syntax`, `bench-check` and `bench-eval` are built to it, and their tests and diagnostics cite its rules by id. A change to the language edits this file and its tests together. Modules (builders, names, language blocks, ports, files, `Param`) are stage 2 and are not in it; their spec is [MODULES.md](MODULES.md), whose ids never repeat one of this file's.
 
 **Rule ids.** Every rule starts with an id in bold brackets, `**[area.name]**`, as in `**[lines.edition]**`. An id is stable: reword a rule freely, but keep its id, and never reuse a retired one. The functions in the two function tables are cited as `[str.fn.<name>]` and `[list.fn.<name>]`. The last two sections hold rules the draft this spec came from left unsaid or stated loosely; each is marked.
 
@@ -291,7 +291,7 @@ fn <name><K, V>(<m>: [<K>: <V>], <f>: (<V>) -> <V>) -> [<K>: <V>] { … }
 
 - **[gen.inference]** **A call never names the types:** they come from the arguments, and from the place for an argument such as `[]` or `none`. A call whose types its arguments don't settle is refused.
 - **[gen.opaque]** **Inside, a `<T>` can only be moved and compared for equality:** copied, passed, returned, stored in a list, map, set, optional, tuple or record field of type `<T>`, and compared with `==` and `!=`. Nothing else: no arithmetic, no `<`, no fields. For more, take a function as a parameter, as `sorted` takes `<less>`: `fn <least><T>(<xs>: [<T>], <less>: (<T>, <T>) -> bool) -> <T>?`.
-- **[gen.functions-only]** Only functions are generic: records, unions and aliases are not. (One exception, in defining a language: a union used as a builder's field may have a case that uses a `<T>` its own fields fix together; `modules.md` says how.)
+- **[gen.functions-only]** Only functions are generic: records, unions and aliases are not. (One exception, in defining a language: a union used as a builder's field may have a case that uses a `<T>` its own fields fix together; [MODULES.md](MODULES.md) says how, in `[case.type-var]`.)
 - **[gen.monomorphic]** Each type a function is called with gets its own copy, so a generic function costs nothing at run time.
 
 ## Coming from JavaScript

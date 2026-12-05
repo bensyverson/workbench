@@ -2,7 +2,9 @@
 
 Bench is the kit's own small language for computation: values only, no references, failure as values, the same answer on every backend. This folder holds the language's spec. The implementation is Rust, in three crates ([the native definitions design](../../project/2026-12-04-bench-native-definitions-design.md), [the migration plan](../../project/2026-12-04-rust-core-migration-plan.md)); the JavaScript parser that used to live here was deleted 2026-12-04.
 
-[`LANGUAGE.md`](LANGUAGE.md) is the spec. Every rule has an id (`[num.literal-place]`), and tests and diagnostics cite it; the crates `include_str!` it to check that each rule is covered. A language change edits the spec and its tests together. The trial drafts it came from are in [`scripts/bench-lang-trial/drafts/`](../../scripts/bench-lang-trial/drafts/); modules (stage 2) are not in it.
+[`LANGUAGE.md`](LANGUAGE.md) is the spec. Every rule has an id (`[num.literal-place]`), and tests and diagnostics cite it; the crates `include_str!` it to check that each rule is covered. A language change edits the spec and its tests together. The trial drafts it came from are in [`scripts/bench-lang-trial/drafts/`](../../scripts/bench-lang-trial/drafts/).
+
+[`MODULES.md`](MODULES.md) is the spec for modules (stage 2: builders, name kinds, ranges, the `language` block, checks, files, params, ports), promoted from the `modules7` draft. Its ids follow the same rules and never repeat one of LANGUAGE.md's. The rule-coverage tests read LANGUAGE.md only; the module checker's tests will cite MODULES.md. Rulings still waiting for the main thread are marked **OPEN Q<n>** in it.
 
 | Crate | Does |
 |---|---|
