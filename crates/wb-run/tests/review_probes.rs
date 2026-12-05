@@ -100,11 +100,10 @@ pub let b = B()
     }
 }
 
-/// A value input's default that reads a param: after the param changes, the default read is
-/// the build-time one.
+/// A value input's default that reads a param is evaluated at each step, so it reads the param's
+/// live value (`[param.id]`), not its build-time one (issue dYcFzo).
 #[test]
-#[ignore = "red probe for a value input's default read once at start, not per step"]
-fn red_probe_value_default_reads_live_param() {
+fn a_value_default_reads_the_live_param() {
     let src = r#"
 let boost = param(10, in: 0...100)
 pub builder B { x: int = 0 }
@@ -121,6 +120,38 @@ pub let b = B()
     run.input(Input::param(s(1, 2), "boost", json("50"))).unwrap();
     run.run_until(s(1, 1)).unwrap();
     assert_eq!(wb_base::canonical(&run.state_json()), r#"{"g":50}"#);
+}
+
+/// A default that traps stops the run as a trap in that default (N015), not as a missing value
+/// (N023); a value input set by an input does not run its default at all.
+#[test]
+fn a_trapping_value_default_is_reported_as_itself() {
+    let src = r#"
+let pick = param(0, in: 0...5)
+pub builder B { x: int = 0 }
+record State { g: int = 0 }
+pub language B {
+  fn clock(p: B) -> Clock { return .tick(seconds: 1.0) }
+  fn init(p: B) -> State { return State() }
+  fn step(st: inout State, p: B, gain: int = [7, 8][pick.value]) { st.g = gain }
+}
+pub let b = B()
+"#;
+    let ck = common::checked(src);
+    let mut run = Run::start(ck, "b", RunOptions::default()).unwrap();
+    run.run_until(s(1, 1)).unwrap();
+    assert_eq!(wb_base::canonical(&run.state_json()), r#"{"g":7}"#);
+    run.input(Input::param(s(3, 2), "pick", json("4"))).unwrap();
+    let e = run.run_until(s(2, 1)).unwrap_err();
+    assert_eq!(e.code, "N015", "{e:?}");
+    assert!(e.message.contains("`gain`"), "{}", e.message);
+    assert_eq!(e.t, Some(s(2, 1)));
+    // Set by an input, the value input never runs its trapping default.
+    let mut run = Run::start(ck, "b", RunOptions::default()).unwrap();
+    run.input(Input::param(s(0, 1), "pick", json("4"))).unwrap();
+    run.input(Input::value(s(0, 1), "gain", json("3"))).unwrap();
+    run.run_until(s(2, 1)).unwrap();
+    assert_eq!(wb_base::canonical(&run.state_json()), r#"{"g":3}"#);
 }
 
 const TICK: &str = r#"

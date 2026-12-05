@@ -23,12 +23,20 @@ pub enum PortKind {
     EventLast { last: usize },
     /// `inout [<Rec> max <n>]` (`[port.event-out]`): empty at each step; what it pushes is sent.
     EventOut { max: usize },
-    /// `<port>: <T>` or `<port>: <T> = <default>` (`[port.value]`): read now.
-    Value { default: Option<Val> },
+    /// `<port>: <T>` or `<port>: <T> = <default>` (`[port.value]`): read now. The default is
+    /// evaluated at each step that has no value for the input, so it reads params live.
+    Value { default: Option<ValueDefault> },
     /// `t: Time` (`[port.time]`).
     Time,
     /// `rng: inout Rng` (`[port.rng]`).
     Rng,
+}
+
+/// A value input's default expression, `expr` in the file of the language `decl`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ValueDefault {
+    pub decl: DeclRef,
+    pub expr: ExprId,
 }
 
 /// A `step` parameter: its name, what it is, and its type (an event port's is the list's).
@@ -177,7 +185,7 @@ fn step_ports(ck: &Checked, program: &mut Program, info: &LanguageInfo, h: &Hook
             };
             (kind, *elem)
         } else {
-            let default = ps.default.and_then(|e| program.default_value(info.decl, e).ok());
+            let default = ps.default.map(|expr| ValueDefault { decl: info.decl, expr });
             (PortKind::Value { default }, ps.ty)
         };
         out.push(Port {

@@ -1,6 +1,6 @@
 # wb-run: a Bench Program's run
 
-Plays one Bench Program: builds it, reads the clock its language declares, runs `init`, then `step` at each instant with its event and value ports, `Time` and `Rng`, and keeps a log of every outside input and a sha256 of the state after every step, so a replay of the log shows the same run. It is the first pass of [kit/run](../../kit/run/README.md) in Rust (leaf `DlGHRP`, [the migration plan](../../project/2026-12-04-rust-core-migration-plan.md)): one Program, no composition, no timeline yet. The run-time rules are [MODULES.md](../../kit/bench/MODULES.md)'s (Ports, Build time and run time, `[decide.default-clock]`, `[decide.rng]`, `[decide.time]`, `[decide.event-overflow]`); kit/run's README is the behavioral reference where it carries over (below). Programs run through [bench-eval](../bench-eval/README.md); states hash through [bench-rt](../bench-rt/README.md)'s canonical binary form. No I/O, no crate beyond the workspace's, builds for `wasm32-unknown-unknown`.
+Plays one Bench Program: builds it, reads the clock its language declares, runs `init`, then `step` at each instant with its event and value ports, `Time` and `Rng`, and keeps a log of every outside input and a sha256 of the state after every step, so a replay of the log shows the same run. It is the first pass of [kit/run](../../kit/run/README.md) in Rust (leaf `DlGHRP`, [the migration plan](../../project/2026-12-04-rust-core-migration-plan.md)): one Program, no composition; its timeline (checkpoints, rewind, the later history) is leaf `Gd9hhF`'s. The run-time rules are [MODULES.md](../../kit/bench/MODULES.md)'s (Ports, Build time and run time, `[decide.default-clock]`, `[decide.rng]`, `[decide.time]`, `[decide.event-overflow]`); kit/run's README is the behavioral reference where it carries over (below). Programs run through [bench-eval](../bench-eval/README.md); states hash through [bench-rt](../bench-rt/README.md)'s canonical binary form. No I/O, no crate beyond the workspace's, builds for `wasm32-unknown-unknown`.
 
 ```rust,ignore
 use wb_run::{Input, Run, RunOptions, Seconds, replay};
@@ -19,13 +19,15 @@ assert!(replay(&checked, &record, Default::default())?.diverged.is_none());
 
 | Item | Does |
 |---|---|
-| `Run::start(&Checked, program, RunOptions { seed, budget })` | builds (bench-eval's `Program::build`: every `let`, `check`, `describe`), finds the Program's language, reads its clock (`clock(p)`, or `.demand` with none), runs `init(p)` and hashes the state. Refused: N009 (no such Program), N022 (it does not build, has no `init`, or the files hold more than one language), N006 (a clock that is not one), N015 (a trap in `clock` or `init`) |
+| `Run::start(&Checked, program, RunOptions { seed, budget, checkpoint_every })` | builds (bench-eval's `Program::build`: every `let`, `check`, `describe`), finds the Program's language, reads its clock (`clock(p)`, or `.demand` with none), runs `init(p)` and hashes the state. Refused: N009 (no such Program), N022 (it does not build, has no `init`, or the files hold more than one language), N006 (a clock that is not one), N015 (a trap in `clock` or `init`). `checkpoint_every` (default 1 s; 0 keeps one at every instant) only sets how far a rewind replays |
 | `run.input(Input)` | logs an outside input, stamped (`Seconds`), converted from JSON as it is logged. `Input::event(t, name, value)`: one record on an event input; a union port's case by the case's name with the case's fields (`{"n": 2}`, or `null` for a case with none). `Input::value(t, name, value)`: a value input from its stamp on. `Input::param(t, name, value)`: a top-level param from its stamp on. Refused, nothing logged: N021 (a stamp at or before the last instant run), N011 (no input of that kind by that name), N012 (a value that does not read as the type, a name the Program did not declare included), N008 (a param value that is not a number, not whole for `Param<int>`, or outside its `in:` range) |
-| `run.step()`, `run.run_until(t)`, `run.next_instant()` | runs the next instant (its stamp, or `None` when none is due), or every instant at or before `t` and stands at `t`; however a run is chunked it runs the same instants. A trap stops the run (N015, with the instant): `stopped()` says so and no instant is due after it |
+| `run.step()`, `run.run_until(t)`, `run.next_instant()` | runs the next instant (its stamp, or `None` when none is due), or every instant at or before `t` and stands at `t`; however a run is chunked it runs the same instants. A trap stops the run (N015, with the instant): `stopped()` says so and no instant is due after it. On a demand clock `step` also makes the instant of an input the later history holds |
+| `run.rewind(t, Later::Drop \| Later::Keep)`, `run.checkpoints()` | back to `t`: the nearest checkpoint at or before it restored (the state, the queues, the value inputs and what the last step read of them, the params, the `Rng`, the stop taken back), the run forward to `t`, where it stands. The inputs stamped after `t` leave the log: `Drop` drops them and any later history (a branch); `Keep` holds them as the later history. An instant that traps on the way is an `Err`, as in `run_until`. `checkpoints()`: the instant each stands at, `None` for the start's |
+| `run.later()`, `run.drop_later()` | the T the later history lasts to while it is ahead of `run.t()`, else `None`; `drop_later` discards it. `run_until` and `step` put each held input back in the log as they pass its stamp, so running forward makes the instants and hashes the run made before; at that T it is used up |
 | `run.text()`, `run.outputs()`, `run.output_json(name)`, `run.state()`, `run.state_json()` | the `text` hook on the state now; the value outputs (the state's `out` fields, derived ones included, `[port.out-path]`); the state |
 | `run.emitted()` | every record an event output (`inout [<Rec> max <n>]`) pushed, with the instant that pushed it |
 | `run.params()`, `run.param_value(name)` | the top-level params (`ParamInfo { name, decl, int, range }`, range from literal `in:` bounds) and their values now |
-| `run.ports()`, `run.clock()`, `run.dropped(port)`, `run.t()` | the `step` ports (`PortKind`: `EventIn { max, cases, case_max }`, `EventLast`, `EventOut`, `Value { default }`, `Time`, `Rng`), the clock, what a `last <n>` input dropped, where the run stands |
+| `run.ports()`, `run.clock()`, `run.dropped(port)`, `run.t()` | the `step` ports (`PortKind`: `EventIn { max, cases, case_max }`, `EventLast`, `EventOut`, `Value { default: Option<ValueDefault> }` (the default's expression), `Time`, `Rng`), the clock, what a `last <n>` input dropped, where the run stands |
 | `run.log()`, `run.hashes()`, `run.init_hash()`, `run.record()` | the input log (`RunLog { program, seed, inputs }`); one `StepHash { t, hash, inputs }` per instant that stepped, `inputs` the log indexes applied at it; `RunRecord` (log, init hash, hashes, T, where it stopped), with `to_json`/`to_text`/`from_json` (`"format": "wb-run-record"`) |
 | `replay(&Checked, &RunRecord, Budget)` | runs the log again and compares the init hash, every step's instant and hash, the count of steps and where it stopped: `Replay { diverged: Option<RunError>, run }`, N005 at the first difference. An input the new run refuses is an `Err`, not a divergence |
 | `Seconds` | exact non-negative rational seconds: `new(n, d)`, `from_f64` (kit/run's rule: the fraction with denominator up to 1000 within 1e-12, else the nearest microsecond), `parse`/`text` (`"n/d"`), `plus`, `times`, `as_f64` |
@@ -35,7 +37,7 @@ assert!(replay(&checked, &record, Default::default())?.diverged.is_none());
 ## How a run goes
 
 - **Time is exact.** Instants are `Seconds`. A `.tick(<s>)` Program steps at every multiple of its period from 0, a `.frame` one at every multiple of 1/60 s (headless), and a `.demand` one only at an instant an input makes.
-- **An instant applies the inputs stamped by it first**, in stamp order then log order: an event record joins its port's queue, a value input's value and a param's value are set. Then the Program steps: the ready records of each event input (up to its max; a `last <n>` input keeps the latest `n` and drops the rest), each value input's value (or its default; none and no default is N023), `Time { now, dt }`, the run's `Rng`, an empty list per event output. The state, the event outputs and the `Rng` come back through the hook's `inout`s.
+- **An instant applies the inputs stamped by it first**, in stamp order then log order: an event record joins its port's queue, a value input's value and a param's value are set. Then the Program steps: the ready records of each event input (up to its max; a `last <n>` input keeps the latest `n` and drops the rest), each value input's value (or its default, evaluated at this step, so a default that reads a param reads it live; a default that traps stops the run as N015 naming the input; none and no default is N023), `Time { now, dt }`, the run's `Rng`, an empty list per event output. The state, the event outputs and the `Rng` come back through the hook's `inout`s.
 - **A demand Program steps** when a record is ready for it, a value input changed since its last step, or a param changed. Records left past a max make the next instant a millisecond later, so a burst finishes without waiting for another input.
 - **A param** is a top-level `let` of `Param<f64>` or `Param<int>`. An input sets its live value in the interpreter (bench-eval's `set_param`), so every lambda and hook that reads `<param>.value` reads it from the stamp on (`[param.id]`); constants computed from it at build time keep their build value.
 - **The hash** after `init` and after each step is bench-rt's `state_hash`: sha256 of the state's canonical binary form, which this leaf extended to names, `<Name>.Value`s and ranged numbers.
@@ -50,8 +52,11 @@ Each is reported to the integrator; a ruling can overturn one.
 - **On `.demand`, `t.now` is the instant's stamp** (`[decide.time]`'s "the host's time when the step runs"): the host stamps an input with its time, the log keeps the stamp, and a replay reads the same time. `dt` is the time since the last step, 0 at the first, on every clock.
 - **A tick under a microsecond is refused (N006)** with zero, negative and non-finite periods: as `Seconds` it would read as zero.
 - **One `Rng` stream per run**, seeded with `RunOptions::seed`, carried from step to step; `init` gets none (its signature has none).
-- **Every event output is kept** (`emitted`), not only tapped ones: one Program has no wire to send them on, and there is no checkpoint to keep them with yet.
+- **Every event output is kept** (`emitted`), not only tapped ones: one Program has no wire to send them on. A checkpoint keeps their count, so a rewind drops what came after its target (kit/run's taps).
 - **A name in an input reads from its text** and is checked: a data kind's against the file's names, a Program-declared kind's against the names the running Program declared (bench-eval's `json_to_val`). A wrong name is N012 at logging, so `[name.read]` holds.
+- **Checkpoints are taken on every clock** *(leaf `Gd9hhF`)*. kit/run's "No timeline with no clock" turns on the composed clock source (`"none"`), which one Program does not have; a demand Program's instants are its inputs', and checkpointing them costs no more than a ticking one's. `checkpoint_every` of 0 is allowed (a checkpoint at every instant): kit/run refuses it because a JS run would keep one forever per frame; here it is a test's choice and costs memory only.
+- **After a kept history plays back, the log holds the same inputs, not always in the same order** *(leaf `Gd9hhF`)*. kit/run's log is in stamp order, so "the log is what it was" holds there; this log is in logging order, and a released input is appended as the run passes its stamp. Inputs of one stamp keep their order (they leave and return together), so every instant applies the same inputs in the same order and the hashes agree; `StepHash::inputs` is renumbered when a rewind takes inputs off the log.
+- **A rewind past a stop stops again and returns the trap** *(leaf `Gd9hhF`)*, as `run_until` does; kit/run's rewind has no error to return (a stop is `run.stopped`). The run is rewound either way.
 - **The log and the record are JSON** with values in bench-rt's JSON form, stamps as `"n/d"` text and hashes as hex: readable without the program. The record's binary form is not built.
 
 ## kit/run's invariants here
@@ -63,7 +68,7 @@ Each is reported to the integrator; a ruling can overturn one.
 | Events exactly once, in order; a step takes at most its max | kept, with MODULES.md's rule for what waits: `tests/run.rs`, `tests/modules_run.rs` |
 | The inputs of one stamp apply one at a time, in log order; a run is the same however it is chunked | kept for one Program (no input changes whether an instant exists, except on demand, where each makes one): `tests/run.rs` |
 | An input stamped behind `run.T` but after the last instant run is accepted; at or before the last instant it is refused | kept: `tests/run.rs` (N021) |
-| A demand part's wake test (an Event, a value input that changed, a param that changed) | kept: `tests/modules_run.rs`, the data legs; its survival across a rewind waits for rewind |
+| A demand part's wake test (an Event, a value input that changed, a param that changed) | kept: `tests/modules_run.rs`, the data legs; it survives a rewind (a checkpoint holds what the last step read and whether a param changed since): `tests/timeline.rs` |
 | A demand part steps at an instant at 0 | changed: see Decisions |
 | Steps are checked: a throw or trap stops the part (N004, N015) | kept: `tests/run.rs` (N015), `tests/replay.rs` (a stop replays) |
 | Steps are checked: `checkState` and the extensible-struct check (N002, N003) | dropped: the checker types every hook, and the binary encoder refuses a value that is not of the state's type |
@@ -71,7 +76,12 @@ Each is reported to the integrator; a ruling can overturn one.
 | Each record carries `$T` | dropped: a Bench record has the fields its type declares; a Program that needs a time takes `t: Time` |
 | The `in` input: checked against the input's seam as it is logged (N012), defaults filled | kept as `Input::event` (bench-rt's JSON reader fills defaults) |
 | The clock source is the composed record's (`display`, `none`); the page part; delta Controls; wire order; crossing a wire; param wires; re-planning on a rebuild | not here: they belong to the composition (workbench stage 4) and the seams leaf |
-| Rebuilds land between instants; text edits on the timeline; the later history; checkpoints and rewind | not built: the timeline leaf (proposed below) |
+| Checkpoints every `checkpointEvery` of T; a rewind restores the nearest and replays to its target, where the run then stands; it takes a stop back | kept (`Gd9hhF`): `tests/timeline.rs`; on every clock, and an interval of 0 allowed (Decisions) |
+| A rewind is a branch: inputs after its target are dropped; a rewind to T then the same inputs reach the same hashes | kept: `tests/timeline.rs`, seeded |
+| The later history (`keepLater`): held inputs are not in the log, a record replays at any moment, running forward plays them again, `dropLater` discards, a dropping rewind discards; a keeping rewind with nothing to go back over leaves the log | kept: `tests/timeline.rs`; the log's order after it changed (Decisions) |
+| `tapped` kept with the checkpoints | kept as `emitted`, truncated by a rewind |
+| `takes`, `addLater`, `jumps`, the driver inside a later history, frames not logged inside it | not built: they serve a host judging edits and the driver (leaf `e8cGfo`) |
+| Rebuilds land between instants; text edits on the timeline; a held rebuild plays again | not built: the rebuild leaf (`CDuNRA`) |
 | Real time slows instead of dropping; run control (the driver) | not built: the driver leaf |
 
 ## Seams
@@ -89,7 +99,7 @@ Each is reported to the integrator; a ruling can overturn one.
 | N009 | no Program of that name |
 | N011 | an input naming no input of that kind (an event to a value input, anything to an output, `t` or `rng`, no such param) |
 | N012 | an input's value does not read as the input's type |
-| N015 | a hook trapped; the run stops at that instant |
+| N015 | a hook trapped, or a value input's default did; the run stops at that instant |
 | N021 | an input stamped at or before the last instant run |
 | N022 | a Program the run cannot play: it does not build, has no `init`, or the files hold more than one language |
 | N023 | a step whose value input has no default and no value yet |
@@ -98,7 +108,7 @@ N keeps kit/run's numbers where the meaning carries over; N021 on are new (kit/r
 
 ## Tests
 
-`cargo test -p wb-run` (51 tests, under a second).
+`cargo test -p wb-run` (78 tests and one prerelease, about 6 s in a debug build, most of it `review_probes.rs`'s chunking sweep).
 
 | File | Holds |
 |---|---|
@@ -107,6 +117,7 @@ N keeps kit/run's numbers where the meaning carries over; N021 on are new (kit/r
 | `tests/replay.rs` | replay of a seeded run, the record's JSON, the log's inputs per instant, divergences (a hash, an input, an instant, the stop), and the seeded scenario against `tests/golden/seeded.txt` |
 | `tests/dogfood_legs.rs` | the stage 2 dogfood's four legs (`scripts/bench-pkg-dogfood/legs/`), run for the first time with scripted inputs; assertions from the task texts |
 | `tests/seconds.rs` | `Seconds` |
+| `tests/timeline.rs` | checkpoints, a rewind (dropping and keeping), the later history played by `run_until` and by `step`, a stop and a param taken back, the demand wake test across a rewind, and the seeded property: random logs, chunked runs and steps, random rewinds; a dropping rewind then the same inputs reach the same hashes, a keeping one run forward does too, and every record taken along the way replays. Its long version is `#[ignore = "prerelease"]` |
 | `tests/wasm/replay.test.mjs` | the seeded scenario (`tests/seeded/mod.rs`) in a wasm build gives the golden text, so its hashes and its replay agree natively and in wasm. Build `cargo build -p wb-run --example wasm_replay --target wasm32-unknown-unknown --profile wasm-dev`, then `node --test crates/wb-run/tests/wasm/replay.test.mjs` (it skips when the wasm is not built) |
 
 ## Traps

@@ -13,12 +13,29 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use wb_base::Value;
 
-/// How the run is set up beside the Program: the seed of its `Rng` (`[decide.rng]`) and the
-/// interpreter's budget per hook call.
-#[derive(Clone, Copy, Debug, Default)]
+mod timeline;
+pub use timeline::Later;
+use timeline::{Checkpoint, History};
+
+/// How the run is set up beside the Program: the seed of its `Rng` (`[decide.rng]`), the
+/// interpreter's budget per hook call, and how far apart in T the run keeps checkpoints for a
+/// rewind (kit/run's `checkpointEvery`; 0 keeps one at every instant).
+#[derive(Clone, Copy, Debug)]
 pub struct RunOptions {
     pub seed: u32,
     pub budget: Budget,
+    pub checkpoint_every: Seconds,
+}
+
+impl Default for RunOptions {
+    /// Seed 0, the default budget, a checkpoint every second (kit/run's default).
+    fn default() -> RunOptions {
+        RunOptions {
+            seed: 0,
+            budget: Budget::default(),
+            checkpoint_every: Seconds::new(1, 1).unwrap_or(Seconds::MILLI),
+        }
+    }
 }
 
 /// What moves the Program's time (`[lang.clock]`, `[decide.default-clock]`).
@@ -63,6 +80,7 @@ pub struct Emitted {
 }
 
 /// A logged input, converted once as it is logged.
+#[derive(Clone)]
 struct Logged {
     input: Input,
     /// The port or param it goes to, by index.
@@ -104,6 +122,11 @@ pub struct Run<'a> {
     hashes: Vec<StepHash>,
     emitted: Vec<Emitted>,
     stopped: Option<RunError>,
+    checkpoint_every: Seconds,
+    /// The first at the start; then one at an instant at least `checkpoint_every` after the last.
+    checkpoints: Vec<Checkpoint>,
+    /// The later history a keeping rewind holds out of the log.
+    later: History,
 }
 
 fn eval_error(e: EvalError, t: Option<Seconds>, what: &str) -> RunError {
@@ -184,7 +207,7 @@ impl<'a> Run<'a> {
         let state = hook_value(&mut program, "init", vec![p.clone()], None, "`init`")?;
         let init_hash = hash(ck, state_ty, &state)?;
         let n = lang.ports.len();
-        Ok(Run {
+        let mut run = Run {
             ck,
             program,
             name: name.to_string(),
@@ -210,7 +233,12 @@ impl<'a> Run<'a> {
             emitted: Vec::new(),
             stopped: None,
             lang,
-        })
+            checkpoint_every: options.checkpoint_every,
+            checkpoints: Vec::new(),
+            later: History::default(),
+        };
+        run.checkpoints.push(run.snapshot(None));
+        Ok(run)
     }
 
     pub fn clock(&self) -> Clock {
@@ -249,12 +277,17 @@ impl<'a> Run<'a> {
             InputKind::Value => self.value_input(&input)?,
             InputKind::Param => self.param_input(&input)?,
         };
+        self.log_entry(Logged { input, target, value });
+        Ok(())
+    }
+
+    /// Appends an accepted input to the log and to what waits, after every input of its stamp.
+    fn log_entry(&mut self, logged: Logged) {
         let index = self.log.len();
-        let t = input.t;
-        self.log.push(Logged { input, target, value });
+        let t = logged.input.t;
+        self.log.push(logged);
         let at = self.pending.partition_point(|&i| self.log[i].input.t <= t);
         self.pending.insert(at, index);
-        Ok(())
     }
 
     fn event_input(&self, input: &Input) -> Result<(usize, Val), RunError> {
@@ -401,11 +434,21 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// Runs the next instant, however far ahead: its stamp, or `None` when no instant is due.
+    /// Runs the next instant, however far ahead: its stamp, or `None` when no instant is due. An
+    /// input the later history holds makes an instant on a demand clock, as it did before.
     pub fn step(&mut self) -> Result<Option<Seconds>, RunError> {
-        let Some(t) = self.next_instant() else {
+        let held = match self.clock {
+            Clock::Demand if self.stopped.is_none() && self.lang.step.is_some() => self.later.first(),
+            _ => None,
+        };
+        let next = match (self.next_instant(), held) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        let Some(t) = next else {
             return Ok(None);
         };
+        self.release(t);
         self.instant(t)?;
         Ok(Some(t))
     }
@@ -413,6 +456,7 @@ impl<'a> Run<'a> {
     /// Runs every instant at or before `t`, and stands at `t`. However a run is chunked into
     /// calls, it runs the same instants with the same inputs.
     pub fn run_until(&mut self, t: Seconds) -> Result<(), RunError> {
+        self.release(t);
         while let Some(next) = self.next_instant()
             && next <= t
         {
@@ -449,10 +493,11 @@ impl<'a> Run<'a> {
         if self.carry_at.is_some_and(|c| c <= t) {
             self.carry_at = None;
         }
-        if self.clock == Clock::Demand && !self.woken(t) {
-            return Ok(());
+        if self.clock != Clock::Demand || self.woken(t) {
+            self.run_step(t, applied)?;
         }
-        self.run_step(t, applied)
+        self.checkpoint_at(t);
+        Ok(())
     }
 
     /// A demand Program steps when a record is ready for it, a value input changed since its last
@@ -490,9 +535,18 @@ impl<'a> Run<'a> {
                     Val::list(self.queues[i].drain(..ready - drop).map(|(_, v)| v).collect())
                 }
                 PortKind::EventOut { .. } => Val::list(Vec::new()),
-                PortKind::Value { default } => match self.values[i].clone().or_else(|| default.clone()) {
-                    Some(v) => v,
-                    None => {
+                PortKind::Value { default } => match (self.values[i].clone(), default) {
+                    (Some(v), _) => v,
+                    // Evaluated now, so a default that reads a param reads it live (`[param.id]`).
+                    (None, Some(d)) => match self.program.default_value(d.decl, d.expr) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            let e = eval_error(e, Some(t), &format!("the default of the value input `{}`", port.name));
+                            self.stopped = Some(e.clone());
+                            return Err(e);
+                        }
+                    },
+                    (None, None) => {
                         let e = RunError {
                             code: N023,
                             message: format!(

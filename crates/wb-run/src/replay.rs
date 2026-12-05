@@ -21,6 +21,7 @@ pub fn replay<'a>(ck: &'a Checked, record: &RunRecord, budget: Budget) -> Result
         RunOptions {
             seed: record.log.seed,
             budget,
+            ..RunOptions::default()
         },
     )?;
     for input in &record.log.inputs {

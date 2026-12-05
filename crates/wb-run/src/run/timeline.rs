@@ -1,0 +1,208 @@
+//! The timeline (kit/run's README, "Checkpoints" and "The later history"): checkpoints of the
+//! run between instants, a rewind to an instant from the nearest one, and the later history a
+//! keeping rewind holds out of the log and plays again as the run moves forward.
+
+use super::{Logged, Run, RunError};
+use crate::seconds::Seconds;
+use bench_rt::Val;
+use std::collections::VecDeque;
+
+/// What a rewind does with the inputs stamped after its target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Later {
+    /// Drops them, and any later history held: the rewind is a branch.
+    Drop,
+    /// Holds them as the later history, up to the furthest T the run had reached, to be played
+    /// again as the run passes each stamp (a person scrubbing back is looking, not branching).
+    Keep,
+}
+
+/// The run just after an instant (or at the start, `at` none): everything an instant changes.
+/// The log is not here: after a restore, what waits is every input stamped after `at`.
+pub(super) struct Checkpoint {
+    at: Option<Seconds>,
+    state: Val,
+    rng: u32,
+    queues: Vec<VecDeque<(Seconds, Val)>>,
+    values: Vec<Option<Val>>,
+    /// The demand wake test's: each value input as the last step read it, and whether a param
+    /// changed since.
+    read: Vec<Option<Val>>,
+    params_changed: bool,
+    params: Vec<Option<Val>>,
+    dropped: Vec<u64>,
+    last_instant: Option<Seconds>,
+    tick: i64,
+    carry_at: Option<Seconds>,
+    hashes: usize,
+    emitted: usize,
+}
+
+/// The later history: held inputs in stamp order (log order within a stamp) and the T it lasts to.
+#[derive(Default)]
+pub(super) struct History {
+    held: Vec<Logged>,
+    top: Option<Seconds>,
+}
+
+impl History {
+    /// The stamp of the first held input.
+    pub(super) fn first(&self) -> Option<Seconds> {
+        self.held.first().map(|l| l.input.t)
+    }
+}
+
+impl<'a> Run<'a> {
+    pub(super) fn snapshot(&self, at: Option<Seconds>) -> Checkpoint {
+        Checkpoint {
+            at,
+            state: self.state.clone(),
+            rng: self.rng,
+            queues: self.queues.clone(),
+            values: self.values.clone(),
+            read: self.read.clone(),
+            params_changed: self.params_changed,
+            params: self
+                .lang
+                .params
+                .iter()
+                .map(|p| self.program.constant_value(p.decl).cloned())
+                .collect(),
+            dropped: self.dropped.clone(),
+            last_instant: self.last_instant,
+            tick: self.tick,
+            carry_at: self.carry_at,
+            hashes: self.hashes.len(),
+            emitted: self.emitted.len(),
+        }
+    }
+
+    /// Takes a checkpoint after the instant `t` when it is `checkpoint_every` past the last one.
+    pub(super) fn checkpoint_at(&mut self, t: Seconds) {
+        let due = match self.checkpoints.last().and_then(|c| c.at) {
+            None => true,
+            Some(last) => last.plus(self.checkpoint_every).is_none_or(|next| next <= t),
+        };
+        if due {
+            let cp = self.snapshot(Some(t));
+            self.checkpoints.push(cp);
+        }
+    }
+
+    fn restore(&mut self, i: usize) {
+        self.checkpoints.truncate(i + 1);
+        let cp = &self.checkpoints[i];
+        self.state = cp.state.clone();
+        self.rng = cp.rng;
+        self.queues = cp.queues.clone();
+        self.values = cp.values.clone();
+        self.read = cp.read.clone();
+        self.params_changed = cp.params_changed;
+        for (p, v) in self.lang.params.iter().zip(&cp.params) {
+            if let Some(v) = v {
+                self.program.set_param(p.decl, v.clone());
+            }
+        }
+        self.dropped = cp.dropped.clone();
+        self.last_instant = cp.last_instant;
+        self.tick = cp.tick;
+        self.carry_at = cp.carry_at;
+        self.hashes.truncate(cp.hashes);
+        self.emitted.truncate(cp.emitted);
+        self.stopped = None;
+        self.t = cp.at.unwrap_or(Seconds::ZERO);
+    }
+
+    /// The instant each checkpoint stands at, in order; `None` for the one at the start.
+    pub fn checkpoints(&self) -> Vec<Option<Seconds>> {
+        self.checkpoints.iter().map(|c| c.at).collect()
+    }
+
+    /// Back to `t`: the nearest checkpoint at or before it restored, then the run forward to `t`,
+    /// where it then stands. The inputs stamped after `t` leave the log: `Later::Drop` drops them
+    /// (and the later history), `Later::Keep` holds them as the later history. A stop after `t` is
+    /// taken back; an instant that traps on the way stops the run again, as `run_until` does.
+    pub fn rewind(&mut self, t: Seconds, later: Later) -> Result<(), RunError> {
+        let reached = self.later().unwrap_or(self.t);
+        let end = (later == Later::Keep && reached > t).then_some(reached);
+        self.release(t);
+        if later == Later::Drop {
+            self.drop_later();
+        }
+        let i = self
+            .checkpoints
+            .iter()
+            .rposition(|c| c.at.is_none_or(|at| at <= t))
+            .unwrap_or(0);
+        self.restore(i);
+        // A keeping rewind with nothing to go back over leaves what waits ahead in the log.
+        if end.is_some() || later == Later::Drop {
+            let tail = self.take_after(t);
+            if let Some(end) = end {
+                let mut held = tail;
+                held.append(&mut self.later.held);
+                held.sort_by_key(|l| l.input.t);
+                self.later = History { held, top: Some(end) };
+            }
+        }
+        let at = self.checkpoints[i].at;
+        let mut pending: Vec<usize> = (0..self.log.len())
+            .filter(|&j| at.is_none_or(|at| self.log[j].input.t > at))
+            .collect();
+        pending.sort_by_key(|&j| (self.log[j].input.t, j));
+        self.pending = pending;
+        self.run_until(t)
+    }
+
+    /// Takes the inputs stamped after `t` off the log, in log order, renumbering the rest in the
+    /// steps kept (each of which applied only inputs stamped at or before `t`).
+    fn take_after(&mut self, t: Seconds) -> Vec<Logged> {
+        let mut to = vec![None; self.log.len()];
+        let mut kept = Vec::new();
+        let mut tail = Vec::new();
+        for (j, l) in std::mem::take(&mut self.log).into_iter().enumerate() {
+            if l.input.t > t {
+                tail.push(l);
+            } else {
+                to[j] = Some(kept.len());
+                kept.push(l);
+            }
+        }
+        self.log = kept;
+        for h in &mut self.hashes {
+            h.inputs = h.inputs.iter().filter_map(|&j| to.get(j).copied().flatten()).collect();
+        }
+        tail
+    }
+
+    /// Puts what the later history holds up to `t` in the log, and all of it once `t` reaches the
+    /// T it lasts to.
+    pub(super) fn release(&mut self, t: Seconds) {
+        let Some(top) = self.later.top else {
+            return;
+        };
+        let all = t >= top;
+        let n = match all {
+            true => self.later.held.len(),
+            false => self.later.held.partition_point(|l| l.input.t <= t),
+        };
+        let out: Vec<Logged> = self.later.held.drain(..n).collect();
+        for l in out {
+            self.log_entry(l);
+        }
+        if all {
+            self.later.top = None;
+        }
+    }
+
+    /// The T the later history reaches while it is ahead of where the run stands, else `None`.
+    pub fn later(&self) -> Option<Seconds> {
+        self.later.top.filter(|&top| self.t < top)
+    }
+
+    /// Discards the later history. A host calls it before it logs an input made from an earlier
+    /// point; an input logged without it joins the history, which goes on playing around it.
+    pub fn drop_later(&mut self) {
+        self.later = History::default();
+    }
+}

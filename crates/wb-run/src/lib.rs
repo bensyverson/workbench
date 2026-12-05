@@ -20,7 +20,7 @@ pub use build_key::{
 pub use build_why::{format_build, time_text, why};
 pub use codes::CODES;
 pub use log::{Input, InputKind, LOG_FORMAT, RECORD_FORMAT, RunLog, RunRecord, StepHash, hex};
-pub use ports::{ParamInfo, Port, PortKind};
+pub use ports::{ParamInfo, Port, PortKind, ValueDefault};
 pub use replay::{Replay, replay};
-pub use run::{Clock, Emitted, Run, RunError, RunOptions};
+pub use run::{Clock, Emitted, Later, Run, RunError, RunOptions};
 pub use seconds::Seconds;

@@ -173,6 +173,7 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
         RunOptions {
             seed: log.seed,
             budget: Budget::default(),
+            ..RunOptions::default()
         },
     ) {
         Ok(r) => r,
