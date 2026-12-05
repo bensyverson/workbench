@@ -618,3 +618,23 @@ fn a_comment_inside_the_header_or_a_use_line_is_stable() {
         assert_eq!(shape(src), shape(&once));
     }
 }
+
+// ---- comments in a loop's header ----
+
+/// The statement, commented in its header: formatted once, again unchanged, and the comment kept.
+fn header_comment_holds(stmt: &str) {
+    let src = format!("bench 1\nfn f() {{\n{stmt}\n}}\n");
+    let out = fmt(&src);
+    assert!(out.contains("cm"), "comment lost:\n{out}");
+    assert_eq!(fmt(&out), out, "not idempotent:\n{out}");
+}
+
+#[test]
+fn a_comment_in_a_loop_header_keeps_the_comment_and_formats_to_a_fixed_point() {
+    header_comment_holds("for /// cm\n(a, _) in pairs { f() }");
+    header_comment_holds("for _ in 0 ..< // cm\nn { f( ) }");
+    header_comment_holds("while /// cm\nx { f() }");
+    header_comment_holds("while x // cm\n{ break }");
+    header_comment_holds("for x in xs // cm\n{ f(x) }");
+    header_comment_holds("match t {\n.a => { for x in /// cm\nxs { f() } }\n}");
+}

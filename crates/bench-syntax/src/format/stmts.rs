@@ -60,13 +60,25 @@ impl Fmt<'_> {
     }
 
     /// The block's statement, when the block is a one-liner whose statement has no lines of its
-    /// own (a block lambda, a match) that could not sit between braces.
+    /// own (a block lambda, a match) that could not sit between braces. A comment still waiting
+    /// before the block (in a loop's header) rules it out: the statement's argument list would
+    /// take that comment into a Doc the flat form then drops.
     fn inline_stmt(&mut self, id: BlockId) -> Option<Doc> {
-        if !self.one_liner(id) {
+        if !self.one_liner(id)
+            || self
+                .comments
+                .get(self.next)
+                .is_some_and(|c| c.start < self.ast[id].span.start)
+        {
             return None;
         }
+        let mark = self.next;
         let d = self.stmt(self.ast[id].stmts[0]);
-        (!has_hard_break(&d)).then_some(d)
+        if has_hard_break(&d) {
+            self.next = mark;
+            return None;
+        }
+        Some(d)
     }
 
     /// An `if` branch: `{ stmt }` while the chain's group is flat, the broken form while it is
