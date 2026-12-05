@@ -1,0 +1,102 @@
+bench 1
+
+// One FM voice, rendered per sample: four operators in a chain (3 modulates 2 modulates 1
+// modulates 0), feedback on 3, a one-pole ADSR per operator. The same arithmetic as fm.js, which
+// follows examples/gallery/fm-synth/fm/synth.js and env.js for one voice.
+
+let TWO_PI: f64 = 6.283185307179586
+let LN_1000: f64 = 6.907755278982137
+
+enum Stage { attack, decay, release }
+
+record Env { level: f64, stage: Stage, a: f64, d: f64, r: f64, sustain: f64 }
+
+record Op { ratio: f64, level: f64, attack: f64, decay: f64, sustain: f64, release: f64 }
+
+record Out { sum: f64, peak: f64, count: int }
+
+fn coef(time: f64, rate: f64) -> f64 {
+  if time <= 0 {
+    return 1.0
+  }
+  return 1 - exp(-LN_1000 / (time * rate))
+}
+
+fn makeEnv(o: Op, rate: f64) -> Env {
+  return Env(level: 0, stage: .attack, a: coef(o.attack, rate), d: coef(o.decay, rate), r: coef(o.release, rate), sustain: o.sustain)
+}
+
+fn stepEnv(e: inout Env) -> f64 {
+  match e.stage {
+    .attack => {
+      e.level += (1.001 - e.level) * e.a
+      if e.level >= 1 {
+        e.level = 1
+        e.stage = .decay
+      }
+    }
+    .decay => {
+      e.level += (e.sustain - e.level) * e.d
+    }
+    .release => {
+      e.level -= e.level * e.r
+    }
+  }
+  return e.level
+}
+
+/// Renders `seconds` of one note at `hz`: held for 70% of the time, then released. The samples are
+/// kept in a list, as the synth keeps them; the answer is their sum, peak and count.
+pub fn voice(hz: f64, seconds: f64, sr: f64) -> Out {
+  let ops: [Op] = [
+    Op(ratio: 1, level: 1, attack: 0.01, decay: 0.3, sustain: 0.6, release: 0.4),
+    Op(ratio: 2, level: 1.5, attack: 0.02, decay: 0.5, sustain: 0.4, release: 0.3),
+    Op(ratio: 3.5, level: 0.8, attack: 0.005, decay: 0.2, sustain: 0.2, release: 0.2),
+    Op(ratio: 7, level: 0.5, attack: 0.001, decay: 0.1, sustain: 0.1, release: 0.1)
+  ]
+  let feedback: f64 = 0.3
+  var envs: [Env] = []
+  var turns: [f64] = []
+  var step: [f64] = []
+  var outs: [f64] = []
+  for o in ops {
+    envs.push(makeEnv(o, sr))
+    turns.push(0)
+    step.push(o.ratio * hz / sr)
+    outs.push(0)
+  }
+  let frames = int(floor(seconds * sr))
+  let held = int(floor(seconds * sr * 0.7))
+  var samples: [f64] = []
+  var sum: f64 = 0
+  var peak: f64 = 0
+  for n in 0 ..< frames {
+    if n == held {
+      for k in 0 ..< 4 {
+        envs[k].stage = .release
+      }
+    }
+    var mix: f64 = 0
+    var k = 3
+    while k >= 0 {
+      var md: f64 = 0
+      if k == 3 {
+        md = feedback * outs[3]
+      } else {
+        md = outs[k + 1]
+      }
+      let y = stepEnv(&envs[k]) * ops[k].level * sin(TWO_PI * turns[k] + md)
+      outs[k] = y
+      turns[k] += step[k]
+      turns[k] -= floor(turns[k])
+      if k == 0 {
+        mix += y
+      }
+      k -= 1
+    }
+    samples.push(mix)
+    sum += mix
+    peak = max(peak, abs(mix))
+  }
+  return Out(sum: sum, peak: peak, count: samples.count)
+}

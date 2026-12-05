@@ -1,0 +1,53 @@
+
+// ---------- the timing driver (scripts/interp-speed; appended to the optics port) ----------
+
+pub record Tally { sum: f64, rays: int, landed: int }
+
+/// A spot diagram's work: aimed rays on an n by n pupil grid (inside the unit circle), three
+/// wavelengths, one off-axis field point at infinity, each landing found on the plane zImg.
+pub fn spotWork(sys: System, n: int, theta: f64, zImg: f64) -> Tally {
+  var t = Tally(sum: 0, rays: 0, landed: 0)
+  let cfg: Field = .infinite(theta: theta)
+  for w in 0 ..< 3 {
+    for i in 0 ..< n {
+      for j in 0 ..< n {
+        let px = -1 + 2 * f64(i) / f64(n - 1)
+        let py = -1 + 2 * f64(j) / f64(n - 1)
+        if px * px + py * py <= 1 {
+          t.rays += 1
+          let r = aimedRay(sys, w, cfg, px, py)
+          if r != none {
+            let ray = landed(r)
+            if ray != none {
+              let at = atPlane(ray, zImg)
+              t.sum += at.x + at.y
+              t.landed += 1
+            }
+          }
+        }
+      }
+    }
+  }
+  return t
+}
+
+/// Raw rays: m parallel rays across the entrance, tilted by theta, three wavelengths, traced once each.
+pub fn rawWork(sys: System, m: int, theta: f64, zImg: f64) -> Tally {
+  var t = Tally(sum: 0, rays: 0, landed: 0)
+  let semi = sys.surf[0].semi
+  let d = vec3(0.0, -sin(theta), cos(theta))
+  for w in 0 ..< 3 {
+    for i in 0 ..< m {
+      let y = -semi + 2 * semi * f64(i) / f64(m - 1)
+      t.rays += 1
+      let r = traceRay(sys, w, Ray(p: vec3(0.0, y, ZL), d: d))
+      let ray = landed(r)
+      if ray != none {
+        let at = atPlane(ray, zImg)
+        t.sum += at.x + at.y
+        t.landed += 1
+      }
+    }
+  }
+  return t
+}

@@ -5920,3 +5920,9 @@
 {"v":1,"rep":"OddpJO","seq":5920,"ts":1796505221536,"actor":"claude","type":"found_in_set","task":"gb4F5P","data":{"task_id":"gb4F5P","source_id":"rtzLTf"}}
 {"v":1,"rep":"OddpJO","seq":5921,"ts":1796505221557,"actor":"claude","type":"created","task":"H29hTh","data":{"short_id":"H29hTh","parent_id":"tq0SrZ","title":"bench-ir: a constant with a ranged field is an internal lowering error","description":"rev52 (session 52): to_value in crates/bench-ir/src/lower/constval.rs reports internal for a ranged record field; other range uses are unsupported. Probe a_file_constant_with_a_ranged_field_is_unsupported_not_internal (crates/bench-ir/tests/review52_probes.rs). Same function as hIdrAC.","sort_key":"V0006K"}}
 {"v":1,"rep":"OddpJO","seq":5922,"ts":1796505221566,"actor":"claude","type":"found_in_set","task":"H29hTh","data":{"task_id":"H29hTh","source_id":"rtzLTf"}}
+{"v":1,"rep":"OddpJO","seq":5923,"ts":1796505401626,"actor":"fmt52","type":"claimed","task":"St28qH","data":{"duration":"2h","expires_at":1796512601}}
+{"v":1,"rep":"OddpJO","seq":5924,"ts":1796505401763,"actor":"fmt52","type":"claimed","task":"KsKrdv","data":{"duration":"2h","expires_at":1796512601}}
+{"v":1,"rep":"OddpJO","seq":5925,"ts":1796505401875,"actor":"fmt52","type":"claimed","task":"gb4F5P","data":{"duration":"2h","expires_at":1796512601}}
+{"v":1,"rep":"OddpJO","seq":5926,"ts":1796505403505,"actor":"cli52","type":"claimed","task":"az2Vcf","data":{"duration":"2h","expires_at":1796512603}}
+{"v":1,"rep":"OddpJO","seq":5927,"ts":1796505404336,"actor":"ir52","type":"claimed","task":"H29hTh","data":{"duration":"2h","expires_at":1796512604}}
+{"v":1,"rep":"OddpJO","seq":5928,"ts":1796505423109,"actor":"spike52","type":"released","task":"Kc6Hr9","data":{"was_claimed_by":"spike52","was_expires_at":1796515606}}

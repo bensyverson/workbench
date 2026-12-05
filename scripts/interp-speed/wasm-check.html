@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Generated wasm check</title>
+<style>
+/* VOICE: clinical test report. IDEA: a lab result slip. PICTURE: the result rows.
+   COLOUR and TYPE: white or near-black, one green/red verdict; system sans.
+   LAYOUT: one calm column; the policy text in a scroll box at the end. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#141517);--ink:light-dark(#111,#eee);--ok:light-dark(#0a7a2f,#4cd17a);--bad:light-dark(#b3261e,#ff6b5e);--line:light-dark(#ddd,#333)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,sans-serif}
+main{max-width:760px;margin:0 auto;padding:clamp(24px,4vw,56px) 16px}
+h1{font-size:34px;line-height:1.1;margin:0 0 8px;text-wrap:balance}
+p{margin:0 0 20px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:14px 0;border-top:1px solid var(--line)}
+.row b{display:block}.row span{font-size:14px;opacity:.75;overflow-wrap:anywhere}
+.v{font-weight:700;white-space:nowrap}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#summary{font-size:20px;font-weight:600;margin-top:20px}
+pre{overflow-x:auto;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;border-top:1px solid var(--line);padding-top:12px}
+</style>
+</head>
+<body>
+<main>
+<h1>Can this page compile WebAssembly it generates itself?</h1>
+<p>Each row builds a module's bytes in script at run time (nothing is fetched) and compiles it one way. A compiler for Bench would do this. The last rows show the page's content security policy, read from a violation report.</p>
+<div id="rows"></div>
+<div id="summary">Running…</div>
+<pre id="policy">Policy: not reported yet.</pre>
+<p id="env" style="font-size:13px;opacity:.6;margin-top:16px"></p>
+</main>
+<script>
+{
+  // A module of `n` functions; function i returns i + k, where k is chosen now, at run time.
+  // Hand-assembled: magic, version, type section, function section, export section, code section.
+  const leb = (x) => { const o = []; do { let b = x & 127; x >>>= 7; if (x) b |= 128; o.push(b); } while (x); return o; };
+  const sleb = (x) => { const o = []; for (;;) { const b = x & 127; x >>= 7; if ((x === 0 && !(b & 64)) || (x === -1 && (b & 64))) { o.push(b); return o; } o.push(b | 128); } };
+  const section = (id, body) => [id, ...leb(body.length), ...body];
+  const vec = (items) => [...leb(items.length), ...items.flat()];
+  const str = (s) => [...leb(s.length), ...[...s].map((c) => c.charCodeAt(0))];
+  function generate(n, k) {
+    const type = section(1, vec([[0x60, 0, 1, 0x7f]]));                 // () -> i32
+    const funcs = section(3, vec(Array.from({ length: n }, () => [0])));
+    const exps = section(7, vec(Array.from({ length: n }, (_, i) => [...str("f" + i), 0, ...leb(i)])));
+    const code = section(10, vec(Array.from({ length: n }, (_, i) => {
+      const body = [0, 0x41, ...sleb(i + k), 0x0b];                      // no locals; i32.const; end
+      return [...leb(body.length), ...body];
+    })));
+    return new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, ...type, ...funcs, ...exps, ...code]);
+  }
+
+  const k = 1000 + Math.floor(Math.random() * 1000);
+  const small = generate(1, k);
+  const big = generate(2000, k);
+  const check = (inst) => { const v = inst.exports.f0(); if (v !== k) throw new Error("f0() = " + v + ", expected " + k); return "f0() = " + v; };
+
+  const workerSrc = `onmessage = async (e) => { try { const { instance } = await WebAssembly.instantiate(e.data); postMessage({ ok: true, v: instance.exports.f0() }); } catch (err) { postMessage({ ok: false, err: String(err) }); } };`;
+
+  const tests = [
+    ["WebAssembly.validate", () => { if (!WebAssembly.validate(small)) throw new Error("invalid"); return "valid"; }],
+    ["new WebAssembly.Module (sync compile)", () => check(new WebAssembly.Instance(new WebAssembly.Module(small), {}))],
+    ["WebAssembly.compile, then instantiate", async () => check(await WebAssembly.instantiate(await WebAssembly.compile(small), {}))],
+    ["WebAssembly.instantiate(bytes)", async () => check((await WebAssembly.instantiate(small)).instance)],
+    ["2,000 functions: compile and call all", async () => {
+      const t = performance.now();
+      const { instance } = await WebAssembly.instantiate(big);
+      const ms = performance.now() - t;
+      let s = 0; for (let i = 0; i < 2000; i++) s += instance.exports["f" + i]();
+      return big.length + " bytes in " + ms.toFixed(2) + " ms; sum " + s;
+    }],
+    ["In a Worker from a blob: URL", () => new Promise((resolve, reject) => {
+      let w;
+      try { w = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: "text/javascript" }))); } catch (e) { reject(e); return; }
+      const timer = setTimeout(() => reject(new Error("no answer from the worker in 5 s")), 5000);
+      w.onmessage = (e) => { clearTimeout(timer); e.data.ok && e.data.v === k ? resolve("f0() = " + e.data.v + " in the worker") : reject(new Error(e.data.err || "f0() = " + e.data.v)); };
+      w.onerror = (e) => { clearTimeout(timer); reject(new Error("worker error: " + (e.message || "blocked"))); };
+      w.postMessage(small);
+    })],
+    ["For comparison: JavaScript eval (new Function)", () => String(new Function("return 2 + 3")())],
+  ];
+
+  let policy = "";
+  document.addEventListener("securitypolicyviolation", (e) => {
+    policy = e.originalPolicy;
+    document.getElementById("policy").textContent = "Policy (from a violation of " + e.effectiveDirective + "):\n" + e.originalPolicy;
+  });
+
+  const rows = document.getElementById("rows");
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const results = [];
+  (async () => {
+    for (const [name, run] of tests) {
+      let ok = false, detail = "";
+      try { detail = await run(); ok = true; }
+      catch (e) { detail = (e && e.name ? e.name + ": " : "") + (e && e.message ? e.message : String(e)); }
+      results.push((ok ? "PASS " : "FAIL ") + name + " | " + detail);
+      rows.insertAdjacentHTML("beforeend", `<div class="row"><div><b>${esc(name)}</b><span>${esc(detail)}</span></div><div class="v ${ok ? "ok" : "bad"}">${ok ? "Works" : "Fails"}</div></div>`);
+    }
+    // Provoke one report, so the policy shows even when everything above passed.
+    try { await fetch("https://example.invalid/csp-probe"); } catch {}
+    await new Promise((r) => setTimeout(r, 300));
+    const wasmOk = results.slice(0, 6).every((r) => r.startsWith("PASS"));
+    const s = document.getElementById("summary");
+    s.textContent = wasmOk ? "Generated WebAssembly compiles and runs here." : "Some generated-wasm rows fail: see above.";
+    s.className = wasmOk ? "ok" : "bad";
+    document.getElementById("env").textContent = location.protocol + " | " + navigator.userAgent;
+    // A machine-readable copy for headless runs (chrome --dump-dom).
+    const out = document.createElement("pre");
+    out.id = "machine";
+    out.textContent = "RESULTS\n" + results.join("\n") + "\nPROTOCOL " + location.protocol + "\nPOLICY " + (policy || "(none reported)") + "\nEND";
+    document.querySelector("main").append(out);
+  })();
+}
+</script>
+</body>
+</html>

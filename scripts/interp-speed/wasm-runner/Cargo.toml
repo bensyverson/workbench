@@ -1,0 +1,23 @@
+[package]
+name = "interp-speed-wasm-runner"
+description = "`wb bench run` in wasm, for scripts/interp-speed's timings; not part of the product."
+edition = "2024"
+license = "MIT"
+version = "0.0.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "lib.rs"
+
+[dependencies]
+bench-check = { path = "../../../crates/bench-check" }
+wb-commands = { path = "../../../crates/wb-commands" }
+
+# Its own workspace, so the repository's workspace and gate never build it.
+[workspace]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
