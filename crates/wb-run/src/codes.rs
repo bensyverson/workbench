@@ -1,0 +1,66 @@
+//! The run's codes. N is kit/run's letter; a code keeps its kit/run number where the meaning
+//! carries over (kit/run's README, "Codes"), and the new ones start at N021, past kit/run's last.
+
+use wb_base::{Code, Severity};
+
+const fn error(code: &'static str, title: &'static str) -> Code {
+    Code {
+        code,
+        severity: Severity::Error,
+        title,
+    }
+}
+
+pub const N004: &str = "N004";
+pub const N005: &str = "N005";
+pub const N006: &str = "N006";
+pub const N008: &str = "N008";
+pub const N009: &str = "N009";
+pub const N011: &str = "N011";
+pub const N012: &str = "N012";
+pub const N015: &str = "N015";
+pub const N021: &str = "N021";
+pub const N022: &str = "N022";
+pub const N023: &str = "N023";
+
+/// Every code this crate gives; the README's Codes table is this list.
+pub const CODES: &[Code] = &[
+    error(
+        N004,
+        "A hook stopped with what is not a trap: the interpreter met a tree it does not run (a kit bug)",
+    ),
+    error(
+        N005,
+        "A replay diverged: a state hash differs at an instant, the instants differ, or the run stopped elsewhere",
+    ),
+    error(
+        N006,
+        "The Program's clock is not one: a tick of zero, a negative or non-finite number, or less than a microsecond (`[decide.default-clock]`)",
+    ),
+    error(
+        N008,
+        "A param input whose value does not fit the param: not a number, not whole for a `Param<int>`, or outside its `in:` range",
+    ),
+    error(N009, "No Program of that name in the checked files"),
+    error(
+        N011,
+        "An input naming no input of the Program's `step`, or of another kind (an event to a value input, a value to an event input, any input to an output, `t` or `rng`), or no param",
+    ),
+    error(N012, "An input whose value does not read as the input's type"),
+    error(
+        N015,
+        "A hook trapped (a budget ran out, an index, an overflow, a capacity): the run stops there",
+    ),
+    error(
+        N021,
+        "An input stamped at or before the last instant run: what is run cannot take it any more",
+    ),
+    error(
+        N022,
+        "A Program the run cannot play: it does not build, its language has no `init`, or the checked files hold more than one language",
+    ),
+    error(
+        N023,
+        "A step whose value input has no default and no value yet: give it one with a value input at or before the step",
+    ),
+];

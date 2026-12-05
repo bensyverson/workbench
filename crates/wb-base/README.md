@@ -28,7 +28,7 @@ assert_eq!(map.range16(Span::new(3, 6)), Some([2, 5]));      // bytes in, UTF-16
 | `Value`, `parse(text)`, `canonical(&value)`, `number_text(f64)` | JSON with ordered objects; the reader and the canonical writer below |
 | `sha256(bytes)`, `Sha256`, `sha256_hex`, `sha256_sri` | FIPS 180-4; one shot or incremental; hex, or `sha256-<base64>` as kit/build and kit/package write keys |
 | `base64::{encode, decode}` | RFC 4648 base64, padded; `decode` reads as `atob` does (ASCII whitespace skipped, padding may be left off; `None` otherwise) |
-| `Rng::new(seed)` | `next_u32`, `next_f64`, `between`, `int` (both ends inclusive), `chance`, `pick` |
+| `Rng::new(seed)` | `next_u32`, `next_f64`, `between`, `int` (both ends inclusive), `chance`, `pick`; `state()`, the state now (Bench's `<rng>.next()` keeps it in the `Rng` value between draws, `[decide.rng]`) |
 
 ## Invariants
 

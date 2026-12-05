@@ -30,6 +30,11 @@ const TEST_FILES: &[(&str, &str)] = &[
         "bench-eval modules_build.rs",
         include_str!("../../bench-eval/tests/modules_build.rs"),
     ),
+    // The run-time rules are wb-run's: its `ok!` and `bad!` start a run and play it.
+    (
+        "wb-run modules_run.rs",
+        include_str!("../../wb-run/tests/modules_run.rs"),
+    ),
 ];
 
 const EXEMPT: &[(&str, &str)] = &[
@@ -66,13 +71,7 @@ const EXEMPT: &[(&str, &str)] = &[
 
 /// Not built yet: the second half of stage 2 (builders and what reads them) and the names a
 /// Program declares.
-const PENDING: &[&str] = &[
-    "decide.default-clock",
-    "decide.rng",
-    "decide.time",
-    "decide.event-overflow",
-    "decide.gpu",
-];
+const PENDING: &[&str] = &["decide.gpu"];
 
 fn rule_ids() -> Vec<String> {
     let mut ids: Vec<String> = Vec::new();

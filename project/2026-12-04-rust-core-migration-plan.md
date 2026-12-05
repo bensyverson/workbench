@@ -54,7 +54,7 @@ A Cargo workspace at the repository root (`Cargo.toml`, `Cargo.lock`, `rust-tool
 | `bench-ir` | Bench IR: lowering, verifier, printer, interpreter with a trace hook (the debugger reads it) *(Landed 2026-12-04, leaf C78yWx: the interned type table, the node arenas, the printer and the verifier; lowering and the interpreter follow.)* |
 | `bench-gpu` | the LIR and the GLSL emitter |
 | `wb-package` | manifests, file maps, hashes, bundles, zip |
-| `wb-run` | the scheduler, seams and frames, build keys |
+| `wb-run` | the scheduler, seams and frames, build keys *(First pass landed 2026-12-05, leaf DlGHRP: one Program's run, its clock, ports, params, seeded `Rng` and `Time`, the run log and replay by state hashes, natively and in wasm; the timeline, seams and build keys follow.)* |
 | `wb-workbench` | the composition check |
 | `wb-ui` | the node vocabulary, DOM patches, gestures, Controls, Grips, the panel solver, the render check |
 | `wb-core` | texts, history, diagnostics, tests, the session, the timeline, the page chrome's model |

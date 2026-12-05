@@ -1,0 +1,287 @@
+//! What a Program's language gives a run, read from the checked tree (MODULES.md "The language
+//! block" and "Ports"): which hooks it has, each `step` parameter after the state and the Program
+//! as a port, the state's value outputs, and the top-level params.
+
+use bench_check::{Checked, DeclInfo, DeclRef, FileId, HookInfo, LanguageInfo, TyId, TyKind};
+use bench_eval::Program;
+use bench_rt::Val;
+use bench_syntax::ast::{Decl, ExprId, ExprKind, TypeKind, UnaryOp};
+
+/// One `step` parameter after `st` and `p` (`[port.params]`).
+#[derive(Clone, Debug)]
+pub enum PortKind {
+    /// `[<Rec> max <n>]` or `[<Union> max <n>]` (`[port.events]`, `[port.union]`): at most `max`
+    /// records a step, the rest waiting (`[decide.event-overflow]`). `cases` names a union's cases,
+    /// each an input of its own that shares the one queue (`[port.union]`).
+    EventIn { max: usize, cases: Option<Vec<String>> },
+    /// `[<Rec> last <n>]` (`[port.last]`): the latest `n` records ready, the rest dropped.
+    EventLast { last: usize },
+    /// `inout [<Rec> max <n>]` (`[port.event-out]`): empty at each step; what it pushes is sent.
+    EventOut { max: usize },
+    /// `<port>: <T>` or `<port>: <T> = <default>` (`[port.value]`): read now.
+    Value { default: Option<Val> },
+    /// `t: Time` (`[port.time]`).
+    Time,
+    /// `rng: inout Rng` (`[port.rng]`).
+    Rng,
+}
+
+/// A `step` parameter: its name, what it is, and its type (an event port's is the list's).
+#[derive(Clone, Debug)]
+pub struct Port {
+    pub name: String,
+    pub kind: PortKind,
+    pub ty: TyId,
+    /// The record or union of an event port; the type itself for a value input.
+    pub item: TyId,
+}
+
+/// A top-level param (`[param.make]`, `[settle.param-names]`): a value the host owns.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParamInfo {
+    /// Its `let`'s name.
+    pub name: String,
+    pub decl: DeclRef,
+    /// `Param<int>` rather than `Param<f64>`.
+    pub int: bool,
+    /// The `in:` bounds, when they are written as number literals.
+    pub range: Option<(f64, f64)>,
+}
+
+/// What the run reads of a Program's language.
+#[derive(Clone, Debug)]
+pub struct Language {
+    pub step: Option<HookInfo>,
+    pub has_init: bool,
+    pub has_clock: bool,
+    pub has_text: bool,
+    pub ports: Vec<Port>,
+    /// The state's type: `init`'s return type.
+    pub state_ty: Option<TyId>,
+    /// The state's `out` fields (`[port.out]`, `[port.out-path]`): name and field index.
+    pub outputs: Vec<(String, usize)>,
+    pub params: Vec<ParamInfo>,
+}
+
+/// The language whose root builder is the Program's type.
+pub fn language_of(ck: &Checked, program: &mut Program, name: &str) -> Option<Language> {
+    let d = program_decl(ck, name)?;
+    let Some(DeclInfo::Const { ty }) = ck.decl(d) else {
+        return None;
+    };
+    let TyKind::Record(root) = ck.types.kind(*ty) else {
+        return None;
+    };
+    let info = ck.languages.iter().find(|l| l.root == *root)?.clone();
+    let hook = |n: &str| info.hooks.iter().find(|h| h.name == n).cloned();
+    let step = hook("step");
+    let init = hook("init");
+    let state_ty = init.as_ref().map(|h| h.sig.ret);
+    let ports = match &step {
+        Some(h) => step_ports(ck, program, &info, h),
+        None => Vec::new(),
+    };
+    let outputs = state_ty.map(|t| outputs_of(ck, t)).unwrap_or_default();
+    Some(Language {
+        has_init: init.is_some(),
+        has_clock: hook("clock").is_some(),
+        has_text: hook("text").is_some(),
+        step,
+        ports,
+        state_ty,
+        outputs,
+        params: params_of(ck),
+    })
+}
+
+/// The `pub let` that is the Program `name`.
+pub fn program_decl(ck: &Checked, name: &str) -> Option<DeclRef> {
+    for (fi, f) in ck.files.iter().enumerate() {
+        if FileId(fi as u32) == ck.core_file {
+            continue;
+        }
+        for (di, decl) in f.parsed.file.decls.iter().enumerate() {
+            if let Decl::Const { head, .. } = decl
+                && head.public
+                && head.name == name
+            {
+                return Some(DeclRef {
+                    file: FileId(fi as u32),
+                    index: di as u32,
+                });
+            }
+        }
+    }
+    None
+}
+
+fn step_ports(ck: &Checked, program: &mut Program, info: &LanguageInfo, h: &HookInfo) -> Vec<Port> {
+    let file = ck.file(info.decl.file);
+    let ast = &file.parsed.ast;
+    let Some(Decl::Language { hooks, .. }) = file.parsed.file.decls.get(info.decl.index as usize) else {
+        return Vec::new();
+    };
+    let Some(f) = hooks.get(h.index as usize) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (p, ps) in f.params.iter().zip(&h.sig.params).skip(2) {
+        let core_named = |n: &str| core_record(ck, ps.ty) == Some(n);
+        let (kind, item) = if core_named("Time") {
+            (PortKind::Time, ps.ty)
+        } else if core_named("Rng") {
+            (PortKind::Rng, ps.ty)
+        } else if let TypeKind::List { max, last, .. } = &ast[p.param_type].kind
+            && let TyKind::List { elem, max: ty_max } = ck.types.kind(ps.ty)
+            && matches!(ck.types.kind(*elem), TyKind::Record(_) | TyKind::Union(_))
+        {
+            let limit = |e: &Option<ExprId>| {
+                e.and_then(|e| limit_of(ck, program, info.decl.file, e))
+                    .or(ty_max.map(|m| m as usize))
+                    .unwrap_or(0)
+            };
+            let kind = if p.inout {
+                PortKind::EventOut { max: limit(max) }
+            } else if last.is_some() {
+                PortKind::EventLast { last: limit(last) }
+            } else {
+                let cases = match ck.types.kind(*elem) {
+                    TyKind::Union(u) => match ck.decl(*u) {
+                        Some(DeclInfo::Union { cases }) => Some(cases.iter().map(|c| c.name.clone()).collect()),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                PortKind::EventIn { max: limit(max), cases }
+            };
+            (kind, *elem)
+        } else {
+            let default = ps.default.and_then(|e| program.default_value(info.decl, e).ok());
+            (PortKind::Value { default }, ps.ty)
+        };
+        out.push(Port {
+            name: ps.name.clone(),
+            kind,
+            ty: ps.ty,
+            item,
+        });
+    }
+    out
+}
+
+/// A list limit: an integer literal, or a top-level constant of the language's file.
+fn limit_of(ck: &Checked, program: &Program, file: FileId, e: ExprId) -> Option<usize> {
+    let f = ck.file(file);
+    match &f.parsed.ast[e].kind {
+        ExprKind::Int { value, .. } if *value >= 0.0 => Some(*value as usize),
+        ExprKind::Ident(n) => {
+            let index = f
+                .parsed
+                .file
+                .decls
+                .iter()
+                .position(|d| matches!(d, Decl::Const { head, .. } if &head.name == n))?;
+            let v = program.constant_value(DeclRef {
+                file,
+                index: index as u32,
+            })?;
+            usize::try_from(v.as_int()).ok()
+        }
+        _ => None,
+    }
+}
+
+/// The name of the core record `ty` is (`Time`, `Rng`, `ParamF64`), if it is one.
+pub fn core_record(ck: &Checked, ty: TyId) -> Option<&str> {
+    let TyKind::Record(d) = ck.types.kind(ty) else {
+        return None;
+    };
+    core_decl_name(ck, *d)
+}
+
+fn core_decl_name(ck: &Checked, d: DeclRef) -> Option<&str> {
+    if d.file != ck.core_file {
+        return None;
+    }
+    let decl = ck.file(d.file).parsed.file.decls.get(d.index as usize)?;
+    Some(decl.head().name.as_str())
+}
+
+/// The state record's `out` fields, by the record declaration's AST (`[port.out]`).
+fn outputs_of(ck: &Checked, state: TyId) -> Vec<(String, usize)> {
+    let TyKind::Record(d) = ck.types.kind(state) else {
+        return Vec::new();
+    };
+    let Some(Decl::Record { fields, .. }) = ck.file(d.file).parsed.file.decls.get(d.index as usize) else {
+        return Vec::new();
+    };
+    fields
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.out)
+        .map(|(i, f)| (f.name.clone(), i))
+        .collect()
+}
+
+/// Every top-level `let` of a user file whose type is `Param<f64>` or `Param<int>`, in file order.
+fn params_of(ck: &Checked) -> Vec<ParamInfo> {
+    let mut out = Vec::new();
+    for (fi, f) in ck.files.iter().enumerate() {
+        if FileId(fi as u32) == ck.core_file {
+            continue;
+        }
+        for (di, decl) in f.parsed.file.decls.iter().enumerate() {
+            let Decl::Const { head, value, .. } = decl else {
+                continue;
+            };
+            let Some(DeclInfo::Const { ty }) = f.decls.get(di) else {
+                continue;
+            };
+            let int = match core_record(ck, *ty) {
+                Some("ParamInt") => true,
+                Some("ParamF64") => false,
+                _ => continue,
+            };
+            out.push(ParamInfo {
+                name: head.name.clone(),
+                decl: DeclRef {
+                    file: FileId(fi as u32),
+                    index: di as u32,
+                },
+                int,
+                range: bounds_of(ck, FileId(fi as u32), *value),
+            });
+        }
+    }
+    out
+}
+
+/// The literal bounds of `param(<v>, in: <lo>...<hi>)`.
+fn bounds_of(ck: &Checked, file: FileId, call: ExprId) -> Option<(f64, f64)> {
+    let ast = &ck.file(file).parsed.ast;
+    let ExprKind::Call { args, .. } = &ast[call].kind else {
+        return None;
+    };
+    let arg = args.iter().find(|a| a.label.as_deref() == Some("in"))?;
+    let ExprKind::Bounds { lo, hi } = &ast[arg.value].kind else {
+        return None;
+    };
+    let number = |e: ExprId| -> Option<f64> {
+        match &ast[e].kind {
+            ExprKind::Int { value, .. } | ExprKind::Float { value, .. } => Some(*value),
+            ExprKind::Unary {
+                op: UnaryOp::Neg,
+                operand,
+            } => match &ast[*operand].kind {
+                ExprKind::Int { value, .. } | ExprKind::Float { value, .. } => Some(-*value),
+                _ => None,
+            },
+            ExprKind::Paren(x) => match &ast[*x].kind {
+                ExprKind::Int { value, .. } | ExprKind::Float { value, .. } => Some(*value),
+                _ => None,
+            },
+            _ => None,
+        }
+    };
+    Some((number(*lo)?, number(*hi)?))
+}

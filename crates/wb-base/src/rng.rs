@@ -11,6 +11,10 @@ impl Rng {
     pub fn new(seed: u32) -> Rng {
         Rng { state: seed }
     }
+    /// The state now: what a host keeps between draws to carry the stream on (`[decide.rng]`).
+    pub fn state(&self) -> u32 {
+        self.state
+    }
     pub fn next_u32(&mut self) -> u32 {
         self.state = self.state.wrapping_add(0x6d2b79f5);
         let mut t = self.state;

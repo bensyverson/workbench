@@ -18,13 +18,18 @@
 //! | `vecNf` | `N` `f32`s, each as an `f32` is (every NaN the one quiet NaN) |
 //! | enum | LEB128 member index; union: LEB128 case index, then the case's fields |
 //! | optional | one byte (0 none, 1 present), then the value |
+//! | a name (`<Name>`, `<Name><T>`) | its text, as a `String` |
+//! | `<Name>.Value`, a per-entry `<T>` | one byte for the value's run-time form (0 integer, 1 float, 2 `String`, 3 `bool`, 4 `Char`), then the value: an integer as 8 bytes little-endian, a float as an `f64`, the rest as their own types |
+//! | a ranged number (`f64 in <lo>...<hi>`) | its base's |
 //!
 //! Schema entries are a tag byte and: `0` unit; `1` int (width tag: 0 `int`, 1 `u8`, 2 `u16`,
 //! 3 `i16`, 4 `u32`); `2` float (0 `f64`, 1 `f32`); `3` bool; `4` String; `5` Char; `6` Bytes;
 //! `7` vec (size byte); `16` vecf (size byte); `8` list (element id, `max + 1` or 0); `9` map (key id, value id);
 //! `10` set (element id); `11` tuple (count, ids); `12` optional (inner id); `13` record (name,
 //! count, then name and id of each field); `14` enum (name, count, member names); `15` union
-//! (name, count, then each case's name, field count, and fields). Names are a LEB128 length and
+//! (name, count, then each case's name, field count, and fields); `17` a name (the kind's name);
+//! `18` a value of a kind's types (the kind's name); `19` a range (the base's id, then `lo` and `hi`
+//! as `f64` bits, little-endian). Names are a LEB128 length and
 //! UTF-8; ids are LEB128 entry numbers. A function type has no encoding.
 //!
 //! Encoding walks the value with an explicit stack, so a state a million levels deep hashes on
@@ -65,6 +70,18 @@ mod tag {
     pub const ENUM: u8 = 14;
     pub const UNION: u8 = 15;
     pub const VECF: u8 = 16;
+    pub const NAME: u8 = 17;
+    pub const NAME_VALUE: u8 = 18;
+    pub const RANGE: u8 = 19;
+}
+
+/// The run-time form of a `<Name>.Value` or per-entry `<T>` (`tag::NAME_VALUE`'s payload byte).
+mod form {
+    pub const INT: u8 = 0;
+    pub const FLOAT: u8 = 1;
+    pub const STRING: u8 = 2;
+    pub const BOOL: u8 = 3;
+    pub const CHAR: u8 = 4;
 }
 
 const QUIET_NAN_F64: u64 = 0x7ff8_0000_0000_0000;
@@ -107,6 +124,7 @@ fn children(ck: &Checked, ty: TyId) -> Result<Vec<TyId>, String> {
         TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => vec![*elem],
         TyKind::Map(k, v) => vec![*k, *v],
         TyKind::Tuple(ts) => ts.clone(),
+        TyKind::Range { base, .. } => vec![*base],
         TyKind::Record(d) => match ck.decl(*d) {
             Some(DeclInfo::Record { fields }) => fields.iter().map(|f| f.ty).collect(),
             _ => return Err(format!("`{}` is not a record", ck.types.show(ty))),
@@ -208,6 +226,20 @@ pub fn schema(ck: &Checked, ty: TyId) -> Result<Vec<u8>, String> {
                     }
                 }
             }
+            TyKind::NameKind(d) | TyKind::TypedName(d, _) => {
+                out.push(tag::NAME);
+                name(&mut out, &decl_name(ck, *d));
+            }
+            TyKind::NameValue(d) | TyKind::Entry(d) => {
+                out.push(tag::NAME_VALUE);
+                name(&mut out, &decl_name(ck, *d));
+            }
+            TyKind::Range { base, lo, hi } => {
+                out.push(tag::RANGE);
+                leb(&mut out, id(base));
+                out.extend_from_slice(&lo.to_le_bytes());
+                out.extend_from_slice(&hi.to_le_bytes());
+            }
             _ => return Err(format!("`{}` has no binary encoding", ck.types.show(*t))),
         }
     }
@@ -293,6 +325,28 @@ pub fn encode(ck: &Checked, ty: TyId, v: &Val) -> Result<Vec<u8>, String> {
                 work.extend(fields.iter().zip(&r.fields).rev().map(|(f, x)| (f.ty, x)));
             }
             (TyKind::Enum(d), Val::Enum(e, i)) if e == d => leb(&mut out, u64::from(*i)),
+            (TyKind::NameKind(_) | TyKind::TypedName(..), Val::Str(s)) => name(&mut out, s),
+            (TyKind::NameValue(_) | TyKind::Entry(_), v) => match v {
+                Val::Int(i) => {
+                    out.push(form::INT);
+                    out.extend_from_slice(&i.to_le_bytes());
+                }
+                Val::F64(x) => {
+                    out.push(form::FLOAT);
+                    out.extend_from_slice(&canonical_f64(*x).to_le_bytes());
+                }
+                Val::Str(s) => {
+                    out.push(form::STRING);
+                    name(&mut out, s);
+                }
+                Val::Bool(b) => out.extend([form::BOOL, u8::from(*b)]),
+                Val::Char(c) => {
+                    out.push(form::CHAR);
+                    out.extend_from_slice(&(*c as u32).to_le_bytes());
+                }
+                _ => return Err(wrong(ty, v)),
+            },
+            (TyKind::Range { base, .. }, v) => work.push((*base, v)),
             (TyKind::Union(d), Val::Case(r)) if r.decl == *d => {
                 let Some(DeclInfo::Union { cases }) = ck.decl(*d) else {
                     return Err(wrong(ty, v));
@@ -613,6 +667,16 @@ impl Reader<'_> {
                     fields: xs,
                 }))
             }
+            TyKind::NameKind(_) | TyKind::TypedName(..) => self.value(bench_check::ty::STRING, d)?,
+            TyKind::NameValue(_) | TyKind::Entry(_) => match self.take(1)?[0] {
+                form::INT => Val::Int(i64::from_le_bytes(self.take(8)?.try_into().expect("8 bytes"))),
+                form::FLOAT => Val::F64(self.f64()?),
+                form::STRING => self.value(bench_check::ty::STRING, d)?,
+                form::BOOL => self.value(bench_check::ty::BOOL, d)?,
+                form::CHAR => self.value(bench_check::ty::CHAR, d)?,
+                _ => return Err(self.err("a name's value of no known form")),
+            },
+            TyKind::Range { base, .. } => self.value(base, d)?,
             _ => return Err(self.err("a type with no binary encoding")),
         })
     }

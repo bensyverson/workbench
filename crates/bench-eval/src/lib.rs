@@ -133,6 +133,60 @@ impl<'a> Program<'a> {
         self.m.consts.get(&d)
     }
 
+    /// Sets a top-level param's live value (`[param.id]`): a param is an id of a value the host
+    /// owns, so every later read of the `let` (a lambda's, a hook's) reads `value`. Constants
+    /// computed from it at build time keep what they were built with. `false`, and nothing
+    /// changes, unless `d` is a constant holding a `Param` record and `value` is one of its type.
+    pub fn set_param(&mut self, d: DeclRef, value: Val) -> bool {
+        let same_kind = match (self.m.consts.get(&d), &value) {
+            (Some(Val::Record(old)), Val::Record(new)) => {
+                old.decl == new.decl
+                    && old.decl.file == self.m.ck.core_file
+                    && matches!(self.m.decl(old.decl).head().name.as_str(), "ParamF64" | "ParamInt")
+            }
+            _ => false,
+        };
+        if same_kind {
+            self.m.consts.insert(d, value);
+        }
+        same_kind
+    }
+
+    /// Whether the Program `program` declared `text` as a name of the kind `kind` at build time
+    /// (`[name.kind]`): what a host reading a name from JSON checks it against.
+    pub fn declares_name(&self, program: &str, kind: DeclRef, text: &str) -> bool {
+        self.m
+            .declared_names
+            .get(&(kind, text.to_string()))
+            .is_some_and(|ps| ps.iter().any(|p| p.as_str() == program))
+    }
+
+    /// A value of type `ty` from JSON (`json::json_to_val`), where a name of a kind a Program
+    /// declares reads when `program` declared it.
+    pub fn json_to_val(&self, program: &str, ty: bench_check::TyId, j: &wb_base::Value) -> Result<Val, String> {
+        let ck = self.m.ck;
+        bench_rt::json::json_to_val_names(
+            ck,
+            ty,
+            j,
+            &mut |decl, e| run_default(ck, decl, e).map_err(|e| format!("{e:?}")),
+            &mut |kind, text| self.declares_name(program, kind, text),
+        )
+    }
+
+    /// A field's or parameter's default expression `e`, declared in `d`'s file, run on this
+    /// program (its constants as they stand): a host filling a `step` value input nothing set.
+    pub fn default_value(&mut self, d: DeclRef, e: bench_syntax::ast::ExprId) -> Result<Val, RunError> {
+        let budget = self.budget;
+        let bytes = self.stack_bytes();
+        let r = with_stack(bytes, || {
+            self.m.reset(budget);
+            self.m.set_stack_bytes(bytes);
+            self.m.eval_default(d, e).map_err(run_error)
+        });
+        r.map_err(|e| self.named(e))
+    }
+
     /// The parameters (name and type) and return type of the entry file's function `name`.
     pub fn signature(&self, name: &str) -> Option<Signature> {
         let ck = self.m.ck;

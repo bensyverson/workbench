@@ -10,6 +10,7 @@ members = [
     "crates/bench-rt",
     "crates/bench-ir",
     "crates/bench-eval",
+    "crates/wb-run",
     "crates/wb-abi",
     "crates/wb-bundle",
     "crates/wb-commands",

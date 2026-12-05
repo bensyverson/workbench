@@ -65,6 +65,18 @@ pub trait CoreHost: Sized {
     /// has no `DeclRef` for a primitive, such as the IR interpreter, calls).
     #[inline(never)]
     fn core_call_named(&mut self, name: &str, pty: Option<TyId>, args: &mut [Val], cx: &CoreCx) -> R {
+        // `<rng>.next()` (`[decide.rng]`): mulberry32 over the `Rng`'s state, which it advances.
+        if name == "next"
+            && let Some(Val::Record(r)) = args.first_mut()
+        {
+            let rec = Rc::make_mut(r);
+            let mut g = wb_base::Rng::new(rec.fields.first().map_or(0, |v| v.as_int() as u32));
+            let x = g.next_f64();
+            if let Some(slot) = rec.fields.first_mut() {
+                *slot = Val::Int(i64::from(g.state()));
+            }
+            return Ok(Val::F64(x));
+        }
         // No clone of the first argument: a changing function needs its list unshared.
         let r = match args.first() {
             Some(Val::Str(_)) => match self.core_str(name, args, cx) {

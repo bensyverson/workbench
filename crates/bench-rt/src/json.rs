@@ -29,6 +29,10 @@ use wb_base::{OrderedMap, Value};
 /// Runs a field's default expression, as the language runs it, when JSON leaves the field out.
 pub type DefaultFn<'a> = dyn FnMut(DeclRef, ExprId) -> Result<Val, String> + 'a;
 
+/// Whether `text` is a name a Program declared of the kind `kind` (`[name.kind]`): the host's
+/// check, since those names are made at build time, not in the checked tree.
+pub type NameFn<'a> = dyn FnMut(DeclRef, &str) -> bool + 'a;
+
 /// A value as JSON, read by its static type `ty`, or why it has no JSON form: JSON holds arrays
 /// and objects nested `wb_base::json::MAX_DEPTH` deep and no further (its reader refuses more),
 /// so a deeper value is an error. That also bounds this function's own recursion.
@@ -170,6 +174,28 @@ pub fn json_to_val(ck: &Checked, ty: TyId, j: &Value, defaults: &mut DefaultFn) 
     let mut r = Reader {
         ck,
         defaults,
+        names: None,
+        path: String::from("$"),
+        file: false,
+    };
+    r.read(ty, j)
+}
+
+/// `json_to_val` for a host that holds the built program: a name of a kind a Program declares
+/// (`name <Name>` with no `from`) reads from its text when `names` says the Program declared it.
+/// A name of a data kind (`name <Name> from <file>...`) is checked against the file's names, as in
+/// `json_to_val`, which refuses a Program-declared kind's name: it cannot know the names.
+pub fn json_to_val_names(
+    ck: &Checked,
+    ty: TyId,
+    j: &Value,
+    defaults: &mut DefaultFn,
+    names: &mut NameFn,
+) -> Result<Val, String> {
+    let mut r = Reader {
+        ck,
+        defaults,
+        names: Some(names),
         path: String::from("$"),
         file: false,
     };
@@ -185,6 +211,7 @@ pub fn file_json_to_val(ck: &Checked, ty: TyId, j: &Value, defaults: &mut Defaul
     let mut r = Reader {
         ck,
         defaults,
+        names: None,
         path: String::from("$"),
         file: true,
     };
@@ -194,6 +221,7 @@ pub fn file_json_to_val(ck: &Checked, ty: TyId, j: &Value, defaults: &mut Defaul
 struct Reader<'a, 'd> {
     ck: &'a Checked,
     defaults: &'a mut DefaultFn<'d>,
+    names: Option<&'a mut NameFn<'d>>,
     path: String,
     /// Reading a data file (`file_json_to_val`) rather than the value encoding.
     file: bool,
@@ -383,6 +411,23 @@ impl Reader<'_, '_> {
                 Some(DeclInfo::Record { fields }) => self.record(*d, 0, fields, o).map(|r| Val::Record(Rc::new(r))),
                 _ => Err(self.wrong(ty, j)),
             },
+            (TyKind::NameKind(d) | TyKind::TypedName(d, _), Value::String(s)) => {
+                let kind = ck.file(d.file).parsed.file.decls[d.index as usize].head().name.clone();
+                let known = match (ck.data_names.get(d), self.names.as_mut()) {
+                    (Some(listed), _) => listed.iter().any(|n| n == s),
+                    (None, Some(f)) => f(*d, s),
+                    (None, None) => {
+                        return Err(self.fail(format!(
+                            "a {kind} is a name a Program declares, which only the built program can read"
+                        )));
+                    }
+                };
+                if known {
+                    Ok(Val::str(s))
+                } else {
+                    Err(self.fail(format!("`{s}` is not a {kind}")))
+                }
+            }
             (TyKind::Enum(d), Value::String(s)) => match ck.decl(*d) {
                 Some(DeclInfo::Enum { members }) => match members.iter().position(|m| m == s) {
                     Some(i) => Ok(Val::Enum(*d, i as u32)),

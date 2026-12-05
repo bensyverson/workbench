@@ -112,6 +112,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "wb-run"
+version = "0.1.0"
+dependencies = [
+ "bench-check",
+ "bench-eval",
+ "bench-rt",
+ "bench-syntax",
+ "wb-base",
+]
+
+[[package]]
 name = "wb-wasm"
 version = "0.1.0"
 dependencies = [

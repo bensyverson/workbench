@@ -28,7 +28,7 @@ Per [dogfooding.md](../../project/dogfooding.md): a leg's guess is friction in o
 
 ## What could tilt it
 
-- **Nothing runs a Program's hooks.** `init`, `step` and `text` are checked, not run (the scheduler is `wb-run`, leaf `DlGHRP`), so a leg cannot find out its step is wrong; the build runs only the lets and the `check` and `describe` hooks.
+- **Nothing runs a Program's hooks.** `init`, `step` and `text` are checked, not run (the scheduler is `wb-run`, leaf `DlGHRP`), so a leg cannot find out its step is wrong; the build runs only the lets and the `check` and `describe` hooks. *(2026-12-05: `crates/wb-run/tests/dogfood_legs.rs` now runs round 1's four legs with scripted inputs; a leg still has no command to run its own Program until a `wb` play verb lands.)*
 - **`analyze` is a stand-in**: its `Analysis` is all defaults, so a playground's `init` would see nothing parsed. Only the types matter here.
 - **The broken Programs are the leg's own**: a leg that writes a weak `broken-*.bench` passes check.sh with a weak check. Read them.
 
