@@ -2,14 +2,13 @@
 
 Start with `job orient`, then this doc. It is current only if nothing was committed after the commit that adds it. Ben asked for Sonnet implementers and reviewers, with Opus for design and discovery only. This session ran Sonnet throughout, except par51 (parity, Opus, because it included designing the generator).
 
-**The two engines agree exactly, data files are real, and the modules work is down to 5 pending ids.** bench-eval and the IR interpreter agree on every value (floats to the bit), trap (kind, file, span, function) and count, across the corpus, the three ports and a seeded program sweep (`23f8eb41`, closing 2Dcv8Q). Data files are read at check time and built into constants at build time (`406ee631`, `b1ad6d1d`). Every trial leg's corrected copy checks clean except one that breaks [decide.plain-read]. Each major commit was reviewed. The last review's findings are fixed or filed, except fx51b's branch (below).
+**The two engines agree exactly, data files are real, and the modules work is down to 5 pending ids.** bench-eval and the IR interpreter agree on every value (floats to the bit), trap (kind, file, span, function) and count, across the corpus, the three ports and a seeded program sweep (`23f8eb41`, closing 2Dcv8Q). Data files are read at check time and built into constants at build time (`406ee631`, `b1ad6d1d`). Every trial leg's corrected copy checks clean except one that breaks [decide.plain-read]. Each major commit was reviewed. The last review's findings are fixed. Two prerelease failures were found at wrap-up and are filed (Next, item 1).
 
 ## Next
 
-1. **Integrate fx51b if it is not on `main`** (9fVUHl and 0uVQGw items 1–2). It replaces `prepay(n)` with a `hold`/`settle` pair that charges exactly the keys a walk adds, retests an inner default's key after the outer store, and bounds data-file numbers (range, f32).
-   - Its first hand-back failed `review51b_probes::two_keys_added_by_one_place_charge_together` (the push's own cell landed in the held count and traps at the place's span, not the call's). I sent it back.
-   - Two tests change expectation with it: `file_data.rs` `an_enum_is_a_member_name_and_a_range_holds_its_bounds` (now A075 at check time) and `lower_review49.rs` `a_map_default_under_a_map_default_lowers_and_verifies` (3 `missing`).
-   - If the agent is gone, its worktree is `.claude/worktrees/agent-af04743a37bc4a112` (uncommitted). Finish there or redo from 9fVUHl's note.
+1. **Fix the two prerelease failures** (both found at wrap-up, on `2a3c98fd`):
+   - `hvr7Qq`: the 5,000-seed parity sweep (`parity_gen a_long_sweep_agrees`) finds 7 differences (seeds 1658, 2897, 3371, 3577, 3795, 5707; small step and cell counts under cut budgets). It passed on `632f6563`; bisect to `2a3c98fd` (hold/settle, the inner-key retest) or `b1ad6d1d`, fix, and add each seed as a fast test.
+   - `74VY3l`: `format_probes token_level_comments_hold` fails 52 of 3,473 cases (comments changed, or refused). Likely `625becf7`'s doc trimming and the `///`-on-a-bracket-line rule.
 2. **Open issues from this session** (all with notes, most with probes):
    - `mHUa5g`: `Name(text)` of a Program-declared kind still ends in `RunError::Internal` in bench-eval (no checked program may reach Internal).
    - `hIdrAC`: a builder-typed top-level `let` ends IR lowering in an internal error.
@@ -65,13 +64,15 @@ Nothing blocks. Every spec question this session was answered by the main thread
 | `625becf7` | A074 by binding, binary decode refresh, docs round-trip (0VskFB) |
 | `e9dce2bb` | **Security:** data-file paths that leave the package were read from disk before the check refused them; the loader now skips them |
 | `b1ad6d1d` | File constants built from data (rtzLTf); `.entry` and `Name(text)` of data kinds run |
+| `2a3c98fd` | A place walk's keys charged by what it adds (`hold`/`settle` replaces `prepay`), inner defaults retested after the outer store (9fVUHl), data-file numbers bounded (0uVQGw) |
 | probes commits | `bb620931`, `8f6ccd7c`, `8e6b130e`, `16b530aa` (each review's probes) |
 
 ## Reviews and tests
 
-- **Reviewed this session:** 9d38aa32 and 675c8de9 (rev51-mod), ae8dbc10 (rev51-ir), e55c2684 (rev51b-mod), 23f8eb41 and 70d6e3c8 (rev51b-ir), 632f6563 and 406ee631 (rev51c). Findings fixed or filed. **Not reviewed:** 625becf7 (small, read in full), e9dce2bb (the main thread's own fix, three probes red then green), b1ad6d1d (fc51, read in full; worth a review: new bench-check `Checked` fields, bench-eval `files.rs`, a bench-rt reader mode), and fx51b's branch when it lands.
+- **Reviewed this session:** 9d38aa32 and 675c8de9 (rev51-mod), ae8dbc10 (rev51-ir), e55c2684 (rev51b-mod), 23f8eb41 and 70d6e3c8 (rev51b-ir), 632f6563 and 406ee631 (rev51c). Findings fixed or filed. **Not reviewed:** 625becf7 (small, read in full; the prerelease formatter failure points at it), e9dce2bb (the main thread's own fix, three probes red then green), b1ad6d1d (fc51, read in full; worth a review: new bench-check `Checked` fields, bench-eval `files.rs`, a bench-rt reader mode) and 2a3c98fd (fx51b: hold/settle, the inner-key retest, data-number bounds; sent back once for a span bug its report missed).
 - **Fast suite:** green on every commit. The Rust run is ~25 s quiet; it reached 37–55 s while agents built in parallel. The JS run went over budget once (51 s) under load. `ask-panel.test.js` failed once as a whole file under load and passed alone (a Trap in `kit/page/host/README.md`).
-- **Prerelease at wrap-up:** see the line below.
+- **Prerelease at wrap-up (`npm run test:prerelease`, on 2a3c98fd, 2 min 17 s):** JS 68 of 68 passed; Rust failed two targets, `bench-ir --test parity_gen` (`hvr7Qq`) and `bench-syntax --test format_probes` (`74VY3l`); every other Rust binary passed.
+- **Rust fast-suite time** reached 42 s on the last commit with no agent running (25 s at mid-session, quiet). Measure it fresh; if it holds over 30 s, the new parity and probe files are the place to look (`deep.rs` is 5.7 s alone).
 
 ## Open
 
