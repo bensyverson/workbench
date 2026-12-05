@@ -39,7 +39,7 @@ pub(crate) struct Union {
     pub site: SrcSpan,
     pub cases: Vec<Shape>,
     pub apply: FuncId,
-    /// How many cases the type and `apply` hold now.
+    /// How many cases the type and `apply` hold now (`usize::MAX`: not built yet, even with none).
     pub built: usize,
 }
 
@@ -91,7 +91,7 @@ impl<'a> Lowerer<'a> {
             site,
             cases: Vec::new(),
             apply,
-            built: 0,
+            built: usize::MAX,
         });
         let u = self.unions.len() - 1;
         self.dyn_params.insert(key, u);
@@ -115,11 +115,53 @@ impl<'a> Lowerer<'a> {
             site,
             cases: Vec::new(),
             apply,
-            built: 0,
+            built: usize::MAX,
         });
         let u = self.unions.len() - 1;
         self.choice_unions.insert(key, u);
         u
+    }
+
+    /// The closure union for the function type with this signature, where a record, a union case
+    /// or a collection holds a function value: one per signature, its cases the lambdas of the
+    /// program's constants (`value_of` adds them), and a function-typed local read from data a
+    /// `Dyn` of it.
+    pub fn data_union(&mut self, sig: FnSig, site: SrcSpan) -> usize {
+        let key = (sig.params.clone(), sig.ret, sig.fails);
+        if let Some(u) = self.data_unions.get(&key) {
+            return *u;
+        }
+        let ty = self.prog.types.declare_closures(site);
+        let unit = self.prog.types.unit();
+        let apply = FuncId(self.prog.funcs.len() as u32);
+        self.prog.funcs.push(FuncBuilder::new("apply", unit, site).finish());
+        self.unions.push(Union {
+            ty,
+            sig,
+            site,
+            cases: Vec::new(),
+            apply,
+            built: usize::MAX,
+        });
+        let u = self.unions.len() - 1;
+        self.data_unions.insert(key, u);
+        u
+    }
+
+    /// The closure union whose IR type is `ty`.
+    pub fn union_of_ty(&self, ty: TypeId) -> Option<usize> {
+        self.unions.iter().position(|u| u.ty == ty)
+    }
+
+    /// The case of closure union `u` for `shape`, added the first time.
+    pub fn union_case(&mut self, u: usize, shape: &Shape) -> u32 {
+        match self.unions[u].cases.iter().position(|s| s == shape) {
+            Some(i) => i as u32,
+            None => {
+                self.unions[u].cases.push(shape.clone());
+                (self.unions[u].cases.len() - 1) as u32
+            }
+        }
     }
 
     pub fn apply_func(&self, u: usize) -> FuncId {
@@ -157,6 +199,96 @@ impl<'a> Lowerer<'a> {
         Ok(changed)
     }
 
+    /// The IR type a shape's function returns; `fallback` for a shape with no function of its own.
+    fn shape_ret(&mut self, shape: &Shape, fallback: TypeId, at: SrcSpan) -> R<TypeId> {
+        match &shape.target {
+            Target::Lambda {
+                src,
+                file,
+                expr,
+                decl,
+                targs,
+            } => {
+                let c = self.checked(*src);
+                let Some(bench_check::Res::Lambda(li)) = c.file(*file).expr(*expr).map(|i| &i.res) else {
+                    return Ok(fallback);
+                };
+                let subst = self.decl_subst(*src, *decl, targs);
+                self.ir_ty_in(c, li.ret, &subst, at)
+            }
+            Target::Named { decl } => match self.c.decl(*decl) {
+                Some(bench_check::DeclInfo::Fn(sig)) => self.ir_ty_in(self.c, sig.ret, &Default::default(), at),
+                _ => Ok(fallback),
+            },
+            _ => Ok(fallback),
+        }
+    }
+
+    /// `e` of type `from` where `to` is wanted, when they differ by a typed name's value: the
+    /// payload wrapped into its case, under an optional too (statements go to `pre`).
+    fn wrap_name_value(
+        &mut self,
+        b: &mut FuncBuilder,
+        e: ExprId,
+        from: TypeId,
+        to: TypeId,
+        pre: &mut Vec<StmtId>,
+    ) -> ExprId {
+        use crate::types::Ty;
+        if from == to {
+            return e;
+        }
+        let case_of = |types: &crate::types::TypeTable, u: TypeId, payload: TypeId| match types.get(u) {
+            Some(t @ Ty::Union { cases, .. }) if t.is_name_value() => {
+                cases.iter().position(|c| c.fields[0].ty == payload).map(|i| i as u32)
+            }
+            _ => None,
+        };
+        match (self.prog.types.get(from).cloned(), self.prog.types.get(to).cloned()) {
+            (_, Some(t)) if t.is_name_value() => match case_of(&self.prog.types, to, from) {
+                Some(case) => b.expr(to, ExprKind::MakeCase { case, fields: vec![e] }),
+                None => e,
+            },
+            // A value where a `<Name>.Value?` (or any `T?`) is the signature's result.
+            (_, Some(Ty::Opt(u))) if u == from => b.expr(to, ExprKind::Wrap(e)),
+            (_, Some(Ty::Opt(u))) if case_of(&self.prog.types, u, from).is_some() => {
+                let case = case_of(&self.prog.types, u, from).unwrap_or(0);
+                let made = b.expr(u, ExprKind::MakeCase { case, fields: vec![e] });
+                b.expr(to, ExprKind::Wrap(made))
+            }
+            (Some(Ty::Opt(a)), Some(Ty::Opt(u))) if case_of(&self.prog.types, u, a).is_some() => {
+                let l = b.local("got", from);
+                pre.push(b.stmt(StmtKind::Let(l, e)));
+                let read = b.expr(from, ExprKind::Local(l));
+                let cond = {
+                    let bool_ = self.prog.types.bool_();
+                    b.expr(bool_, ExprKind::IsNone(read))
+                };
+                let none = b.expr(to, ExprKind::None);
+                let again = b.expr(from, ExprKind::Local(l));
+                let opened = b.expr(a, ExprKind::Unwrap(again));
+                let case = case_of(&self.prog.types, u, a).unwrap_or(0);
+                let made = b.expr(
+                    u,
+                    ExprKind::MakeCase {
+                        case,
+                        fields: vec![opened],
+                    },
+                );
+                let wrapped = b.expr(to, ExprKind::Wrap(made));
+                b.expr(
+                    to,
+                    ExprKind::Select {
+                        cond,
+                        a: none,
+                        b: wrapped,
+                    },
+                )
+            }
+            _ => e,
+        }
+    }
+
     fn build_apply(&mut self, u: usize, shapes: &[Shape], case_tys: &[Vec<TypeId>]) -> R<()> {
         let (sig, site, ty, apply) = {
             let un = &self.unions[u];
@@ -189,14 +321,17 @@ impl<'a> Lowerer<'a> {
             for (l, t) in params.iter().zip(&sig.params) {
                 args.push(Arg::Value(b.expr(*t, ExprKind::Local(*l))));
             }
+            // What the lambda itself returns: a typed name's value (`T?` where the field's
+            // signature says `<Name>.Value?`) is wrapped into the union as it comes back.
+            let got = self.shape_ret(shape, sig.ret, site)?;
             let call = match &shape.target {
                 Target::Lambda { .. } => {
                     let func = self.lifted_func(shape, site)?;
-                    b.expr(sig.ret, ExprKind::Call { func, args })
+                    b.expr(got, ExprKind::Call { func, args })
                 }
                 Target::Named { decl } => {
                     let func = self.instance(Src::User, *decl, Vec::new(), Vec::new(), None);
-                    b.expr(sig.ret, ExprKind::Call { func, args })
+                    b.expr(got, ExprKind::Call { func, args })
                 }
                 Target::Core { name, .. } => {
                     let args = args
@@ -221,14 +356,17 @@ impl<'a> Lowerer<'a> {
             let unit = matches!(self.prog.types.get(sig.ret), Some(crate::types::Ty::Unit));
             let mut body = Vec::new();
             match (sig.fails, unit) {
-                (None, false) => body.push(b.stmt(StmtKind::Return(Some(call)))),
+                (None, false) => {
+                    let r = self.wrap_name_value(&mut b, call, got, sig.ret, &mut body);
+                    body.push(b.stmt(StmtKind::Return(Some(r))));
+                }
                 (None, true) => {
                     body.push(b.stmt(StmtKind::Eval(call)));
                     body.push(b.stmt(StmtKind::Return(None)));
                 }
                 (Some(ft), _) => {
                     let err = b.local("err", ft);
-                    let ok = if unit { None } else { Some(b.local("ok", sig.ret)) };
+                    let ok = if unit { None } else { Some(b.local("ok", got)) };
                     let on_ok = b.block(vec![]);
                     let ev = b.expr(ft, ExprKind::Local(err));
                     let fail = b.stmt(StmtKind::Fail(ev));
@@ -241,7 +379,10 @@ impl<'a> Lowerer<'a> {
                         on_fail,
                     }));
                     let ret = match ok {
-                        Some(o) => Some(b.expr(sig.ret, ExprKind::Local(o))),
+                        Some(o) => {
+                            let read = b.expr(got, ExprKind::Local(o));
+                            Some(self.wrap_name_value(&mut b, read, got, sig.ret, &mut body))
+                        }
                         None => None,
                     };
                     body.push(b.stmt(StmtKind::Return(ret)));
@@ -253,6 +394,25 @@ impl<'a> Lowerer<'a> {
                 binds,
                 body: blk,
             });
+        }
+        // A union no constant holds a lambda of (a hook lowered with no value to read) has no case to
+        // switch on: its `apply` cannot run, so its body is the kit-bug `unwrap(none)`.
+        if arms.is_empty() {
+            let unit = matches!(self.prog.types.get(sig.ret), Some(crate::types::Ty::Unit));
+            let ret = if unit {
+                b.stmt(StmtKind::Return(None))
+            } else if matches!(self.prog.types.get(sig.ret), Some(crate::types::Ty::Opt(_))) {
+                let none = b.expr(sig.ret, ExprKind::None);
+                b.stmt(StmtKind::Return(Some(none)))
+            } else {
+                let opt = self.prog.types.opt(sig.ret);
+                let none = b.expr(opt, ExprKind::None);
+                let bug = b.expr(sig.ret, ExprKind::Unwrap(none));
+                b.stmt(StmtKind::Return(Some(bug)))
+            };
+            b.body(vec![ret]);
+            self.prog.funcs[apply.index()] = b.finish();
+            return Ok(());
         }
         let on = b.expr(ty, ExprKind::Local(fv));
         let sw = b.stmt(StmtKind::Switch {

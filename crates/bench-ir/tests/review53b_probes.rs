@@ -87,10 +87,10 @@ pub language Patch {
 }
 ";
 
-/// A nested builder (a different type) is read for its data; a call of its function field is
-/// refused, and the root's own call is not affected.
+/// A nested builder (a different type) is read for its data, and a call of its function field runs
+/// its own lambda (a closure-union case), not the root's.
 #[test]
-fn a_nested_builders_function_field_call_is_refused_and_its_data_is_read() {
+fn a_nested_builders_function_field_call_runs_its_own_lambda() {
     let progs = "use \"m.bench\" { Patch, Layer }
 pub let a = Patch().title(\"a\").curve((x) => x + 1.0).layer(Layer().gain(0.25).shape((x) => x * 7.0))
 ";
@@ -101,11 +101,15 @@ pub let a = Patch().title(\"a\").curve((x) => x + 1.0).layer(Layer().gain(0.25).
         "Value(Str(\"a 3.25 1\"))",
         "1 + 1 + 1 + 0.25"
     );
+    // Its function field is called at run time: the value it holds is the nested value's own lambda.
     let calling = NEST.replace("{p.layer.count}", "{p.layer[0].shape(1.0)}");
     let mut rig = Rig::source(progs, &[("m.bench", &calling)]);
     rig.name = "a".to_string();
-    let e = rig.lowering("text").clone().expect_err("nested lambda");
-    assert!(!e.internal && e.message.contains("nested builder"), "{e}");
+    assert_eq!(
+        texts(&mut rig, &[vec![1.0]])[0],
+        "Value(Str(\"a 3.25 7\"))",
+        "shape(1.0) = 1.0 * 7.0"
+    );
 }
 
 const RECUR: &str = "record State { level: f64 }
@@ -126,21 +130,19 @@ pub language Patch {
 ";
 
 /// A builder that holds itself (`sub: [Patch]`): `p.sub[0].curve(x)` is the nested value's lambda,
-/// not the Program's, so a call of a function field of that type is refused, not misread.
+/// not the Program's: the field holds the lambda each value was built with.
 #[test]
-fn a_recursive_root_builders_function_field_call_is_refused() {
+fn a_recursive_root_builders_function_field_call_is_the_nested_values_lambda() {
     let progs = "use \"m.bench\" { Patch }
 pub let a = Patch().title(\"a\").curve((x) => x + 1.0).sub(Patch().title(\"s\").curve((x) => x - 100.0))
 ";
     let mut rig = Rig::source(progs, &[("m.bench", RECUR)]);
     rig.name = "a".to_string();
-    let e = rig
-        .lowering("step")
-        .clone()
-        .expect_err("which lambda runs is decided at run time");
-    assert!(!e.internal && e.message.contains("holds values of its own type"), "{e}");
-    // What does not call a function field still lowers.
-    assert!(rig.lowering("text").is_ok());
+    assert_eq!(
+        texts(&mut rig, &[vec![1.0]])[0],
+        "Value(Str(\"a -98\"))",
+        "1 + 1 - 100, not + 1"
+    );
 }
 
 const OTHER: &str = "record State { level: f64 }
@@ -161,18 +163,20 @@ pub language Patch {
 }
 ";
 
-/// Another Program's value (`ref0`, a constant of the root's own type) read in a hook: its
-/// `curve` is its own lambda, not the lowered Program's, so the read is refused, not misread.
+/// Another Program's value (`ref0`, a constant of the root's own type) read in a hook: its `curve`
+/// is its own lambda, not the lowered Program's.
 #[test]
-fn another_programs_value_read_in_a_hook_is_refused() {
+fn another_programs_value_read_in_a_hook_runs_its_own_lambda() {
     let progs = "use \"m.bench\" { Patch }
 pub let a = Patch().title(\"a\").curve((x) => x + 1.0)
 ";
     let mut rig = Rig::source(progs, &[("m.bench", OTHER)]);
     rig.name = "a".to_string();
-    let e = rig.lowering("step").clone().expect_err("another Program's lambda");
-    assert!(!e.internal && e.message.contains("another Program"), "{e}");
-    // The hooks that do not read it lower.
+    assert_eq!(
+        texts(&mut rig, &[vec![1.0]])[0],
+        "Value(Str(\"a -98\"))",
+        "(1 + 1) - 100, not + 1"
+    );
     assert!(rig.lowering("text").is_ok());
 }
 
@@ -226,22 +230,29 @@ pub let a = Patch().title(\"a\").curve((x) => x + 1.0)
     assert_eq!(t[0], "Value(Str(\"a 3 a\"))", "0.5 + 1 + 1, then + 0.5");
 }
 
-/// RED, to file: a function-valued field under an optional (`warp: ((f64) -> f64)?`) leaves the
-/// whole builder type undefined, so every hook that touches `p` is refused, even `init`, which
-/// reads only `p.gain`.
+/// A function-valued field under an optional (`warp: ((f64) -> f64)?`) lowers with the rest of its
+/// builder, whether the Program sets it or leaves it `none`.
 #[test]
-#[ignore = "red probe for an optional function field refusing every hook of its builder"]
-fn red_probe_optional_function_field_does_not_block_other_hooks() {
+fn an_optional_function_field_does_not_block_other_hooks() {
     let opt = OPT.replace(
         "  curve: (f64) -> f64,\n",
         "  curve: (f64) -> f64,\n  warp: ((f64) -> f64)?,\n",
     );
     let progs = "use \"m.bench\" { Patch }
 pub let a = Patch().title(\"a\").curve((x) => x + 1.0)
+pub let b = Patch().title(\"b\").curve((x) => x + 1.0).warp((x) => x * 2.0)
 ";
-    let mut rig = Rig::source(progs, &[("m.bench", &opt)]);
-    rig.name = "a".to_string();
-    assert!(rig.lowering("init").is_ok(), "init reads only p.gain");
+    for name in ["a", "b"] {
+        let mut rig = Rig::source(progs, &[("m.bench", &opt)]);
+        rig.name = name.to_string();
+        assert!(rig.lowering("init").is_ok(), "init reads only p.gain");
+        let t = texts(&mut rig, &[vec![1.0], vec![2.0, 3.0]]);
+        assert_eq!(
+            t[0],
+            format!("Value(Str(\"{name} 3 {name}\"))"),
+            "0.5 + 1 + 1, then + 0.5"
+        );
+    }
 }
 
 const RANGE: &str = "record State { level: f64 in 0...1, n: int in 1...3 }

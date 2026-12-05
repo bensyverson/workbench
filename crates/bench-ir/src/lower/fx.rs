@@ -1,7 +1,7 @@
 //! One function body being lowered: its builder, the checker-local to IR-local map, the block
 //! being filled and the helpers every construct uses (hoisting, spilling, coercions).
 
-use super::shape::FnVal;
+use super::shape::{FnVal, Shape, Target};
 use super::{InstKey, LowerError, Lowerer, R, Src, Subst, src_span};
 use crate::build::FuncBuilder;
 use crate::ir::*;
@@ -414,6 +414,19 @@ impl<'l, 'a> Fx<'l, 'a> {
         self.fb.span = src_span(self.file, span);
         let id = self.fb.local(&name, t);
         self.locals.insert(l, id);
+        // A function-typed name bound from data (a pattern's binder, a loop's item) holds a value of
+        // the closure union of its signature.
+        if self.lw.is_func(self.src, ty)
+            && let Some(u) = self.lw.union_of_ty(t)
+        {
+            self.fvals.insert(
+                l,
+                FnVal {
+                    shape: Shape::leaf(Target::Dyn(u)),
+                    vals: vec![id],
+                },
+            );
+        }
         self.at(at);
         Ok(id)
     }
@@ -439,6 +452,9 @@ impl<'l, 'a> Fx<'l, 'a> {
         let from = self.ety(e);
         if from == to {
             return e;
+        }
+        if let Some(c) = self.nv_convert(e, to) {
+            return c;
         }
         match (self.kind(to), self.kind(from)) {
             (Ty::Opt(inner), _) if inner == from => self.e(to, ExprKind::Wrap(e)),

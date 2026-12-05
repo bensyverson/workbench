@@ -293,6 +293,30 @@ impl<'a> Program<'a> {
         self.m.name_entry(kind, name)
     }
 
+    /// The types each name of the typed kind `kind` carries, as a write under an untyped name is
+    /// checked against them (`[decide.value-write]`): the types `program` declared for the name, or
+    /// every Program's when it declared none (or none is given). A name no Program typed is absent.
+    pub fn name_value_types(&self, kind: DeclRef, program: Option<&str>) -> Vec<(String, Vec<bench_check::TyId>)> {
+        let mut out = Vec::new();
+        for ((k, name), declared) in self.m.name_types.iter() {
+            if *k != kind {
+                continue;
+            }
+            let own: Vec<bench_check::TyId> = declared
+                .iter()
+                .filter(|(p, _)| program.is_some_and(|q| p.as_str() == q))
+                .map(|(_, t)| *t)
+                .collect();
+            let wants = if own.is_empty() {
+                declared.iter().map(|(_, t)| *t).collect()
+            } else {
+                own
+            };
+            out.push((name.clone(), wants));
+        }
+        out
+    }
+
     /// The step, depth and cell counts of the last call or hook run, whether it ended in a value,
     /// a failure or a trap (`execute` returns them with its result; a hook does not).
     pub fn counts(&self) -> bench_rt::Counts {

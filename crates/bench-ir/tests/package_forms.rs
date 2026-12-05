@@ -1,6 +1,6 @@
 //! The stage 2 forms a package's hooks use, one small workbench each (the legs of
 //! `parity_packages.rs` use the others): a builder's function-valued field called as `p.<f>(..)`
-//! (specialized where it is called, per Program), the Program's name (`p.name`), `inout` state
+//! (a closure-union case per Program), the Program's name (`p.name`), `inout` state
 //! on a step with a port, and what is refused and why. Every run is on both engines.
 
 #[path = "package_common/mod.rs"]
@@ -100,11 +100,14 @@ fn a_function_field_called_as_p_f_is_the_programs_lambda() {
     assert_ne!(bell[1], chime[1]);
 }
 
+/// A function field is a closure union over the lambdas the constants hold, so `p` is a plain
+/// parameter: a hook lowers with no Program named (the union has no case when no constant
+/// holds a lambda), and the Program is found only for the value a host passes.
 #[test]
-fn a_function_field_has_no_lambda_without_a_program() {
+fn a_function_field_lowers_without_a_program() {
     let rig = rig("bell");
-    let e = bench_ir::lower(rig.ck, &["step"]).expect_err("no Program to read `p.curve` from");
-    assert!(!e.internal && e.message.contains("function-valued field"), "{e}");
+    let p = bench_ir::lower(rig.ck, &["step"]).expect("p is a parameter, not a Program");
+    assert!(bench_ir::verify(&p).is_empty());
 }
 
 #[test]

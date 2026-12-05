@@ -121,6 +121,13 @@ impl Rig {
         self
     }
 
+    /// Like [`Rig::with_budget`]; `None` when the budget is too small to compute the lets.
+    pub fn try_with_budget(mut self, budget: Budget) -> Option<Rig> {
+        self.eval = EvalProgram::new(self.ck, budget).ok()?;
+        self.budget = budget;
+        Some(self)
+    }
+
     /// A workbench written in the test: the entry file's text and the files beside it, built by
     /// bench-eval (the entry's first Program is the one run).
     pub fn source(entry: &str, files: &[(&str, &str)]) -> Rig {
@@ -228,6 +235,21 @@ impl Rig {
         Val::Case(Rc::new(bench_rt::value::Rec {
             decl: *d,
             index,
+            fields,
+        }))
+    }
+
+    /// An item of the list type `list_ty` that is a record, from its fields in declaration order.
+    pub fn record(&self, list_ty: TyId, fields: Vec<Val>) -> Val {
+        let TyKind::List { elem, .. } = self.ck.types.kind(list_ty) else {
+            panic!("not a list type")
+        };
+        let TyKind::Record(d) = self.ck.types.kind(*elem) else {
+            panic!("not a record")
+        };
+        Val::Record(Rc::new(bench_rt::value::Rec {
+            decl: *d,
+            index: 0,
             fields,
         }))
     }

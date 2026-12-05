@@ -19,6 +19,7 @@ mod fx;
 mod hof;
 mod lift;
 mod names;
+mod namevalue;
 mod place;
 mod program;
 mod shape;
@@ -119,6 +120,15 @@ pub(crate) struct Lowerer<'a> {
     pub(crate) unions: Vec<defun::Union>,
     pub(crate) choice_unions: HashMap<defun::ChoiceKey, usize>,
     pub(crate) dyn_params: HashMap<(Src, DeclRef, Vec<TypeId>, usize), usize>,
+    /// The Program (a top-level `let` of a language's root builder) whose hooks are being lowered:
+    /// the types its typed names carry (`constval.rs`, `name_type_table`).
+    pub(crate) program: Option<DeclRef>,
+    /// The constant table of each typed kind's name types.
+    pub(crate) name_type_tables: HashMap<DeclRef, ConstId>,
+    /// The IR type of each kind of name's value (`namevalue.rs`).
+    pub(crate) name_values: HashMap<DeclRef, TypeId>,
+    /// A closure union per signature, for function values held in data (`defun.rs`).
+    pub(crate) data_unions: HashMap<(Vec<TypeId>, TypeId, Option<TypeId>), usize>,
     /// Per file: the expressions used as a `T` that are typed `T?` (flow proved them present).
     narrow: Vec<HashSet<bench_syntax::ast::ExprId>>,
     narrow_core: Vec<HashSet<bench_syntax::ast::ExprId>>,
@@ -138,9 +148,6 @@ pub(crate) struct Lowerer<'a> {
     /// For each builder record type, the IR field each declared field went to (`None`: a
     /// function-valued field, which the record omits).
     pub(crate) slots: HashMap<TypeId, Vec<Option<u32>>>,
-    /// The Program (a top-level `let` of a language's root builder) whose hooks are being
-    /// lowered: where a call of a builder's function-valued field finds the function.
-    pub(crate) program: Option<DeclRef>,
 }
 
 /// The last field of a builder record's IR type: the Program's name (`p.name`).
@@ -160,9 +167,9 @@ pub fn lower_in(c: &Checked, entries: &[&str], stack_budget: usize) -> Result<Pr
 }
 
 /// Lowers the hooks (or functions) `entries` of the Program named `program`, a top-level `pub let`
-/// of a language's root builder (`[settle.program-def]`): a call of the builder's function-valued
-/// field (`p.curve(x)`) is a direct call of the lambda that Program holds (`lower/program.rs`).
-/// Without a Program such a call is refused.
+/// of a language's root builder (`[settle.program-def]`): its value is the constant a host passes as
+/// `p`, and its typed names' types are what a write under an untyped name is checked against. A
+/// function-valued field (`p.curve(x)`) is a closure union over the lambdas the constants hold.
 pub fn lower_program(c: &Checked, program: &str, entries: &[&str]) -> Result<Program, LowerError> {
     let Some(d) = program::find_program(c, program) else {
         return Err(LowerError {
@@ -196,6 +203,10 @@ fn lower_for(
         unions: Vec::new(),
         choice_unions: HashMap::new(),
         dyn_params: HashMap::new(),
+        data_unions: HashMap::new(),
+        name_values: HashMap::new(),
+        name_type_tables: HashMap::new(),
+        program,
         narrow_core: cores
             .files
             .iter()
@@ -208,7 +219,6 @@ fn lower_for(
         name_consts: HashMap::new(),
         entry_consts: HashMap::new(),
         slots: HashMap::new(),
-        program,
         c,
         prog: Program {
             files: c.files.iter().map(|f| f.path.clone()).collect(),
@@ -417,15 +427,7 @@ impl<'a> Lowerer<'a> {
             // held).
             TyKind::NameKind(_) | TyKind::TypedName(..) => self.prog.types.str_(),
             TyKind::Range { base, .. } => self.ir_ty_in(c, base, subst, at)?,
-            TyKind::NameValue(_) | TyKind::Entry(_) => {
-                return Err(LowerError {
-                    internal: false,
-                    message: "a typed name's value `<Name>.Value` or per-entry `<T>`: one map holds values of \
-                              several types, which no IR type does (design choice, see the README)"
-                        .to_string(),
-                    span: at,
-                });
-            }
+            TyKind::NameValue(d) | TyKind::Entry(d) => self.name_value_ty(d),
             TyKind::Unit => self.prog.types.unit(),
             TyKind::Int(i) => {
                 let i = int_ty(i);
@@ -464,15 +466,25 @@ impl<'a> Lowerer<'a> {
                 let i = self.ir_ty_in(c, inner, subst, at)?;
                 self.prog.types.opt(i)
             }
-            TyKind::Func { .. } => {
-                return Err(LowerError {
-                    internal: false,
-                    message: "a function value held in a record, a union case or a collection: no IR type holds \
-                              a function (a builder's own function fields are called where they are read; \
-                              others would need closure unions)"
-                        .into(),
-                    span: at,
-                });
+            // A function value held in data (a record, a union case, a collection) is a value of the
+            // closure union of its signature (`defun.rs`, `data_union`).
+            TyKind::Func { ref params, ret, .. } => {
+                let higher = |x: &TyId| matches!(c.types.kind(*x), TyKind::Func { .. });
+                if params.iter().any(higher) || higher(&ret) {
+                    return Err(LowerError {
+                        internal: false,
+                        message: "a function value whose signature holds a function".into(),
+                        span: at,
+                    });
+                }
+                let src = if std::ptr::eq(c, self.cores) {
+                    Src::Core
+                } else {
+                    Src::User
+                };
+                let sig = self.fn_sig(src, t, subst, at)?;
+                let u = self.data_union(sig, at);
+                self.unions[u].ty
             }
             TyKind::Param(_) => match subst.get(&t) {
                 Some(t) => *t,
@@ -501,18 +513,13 @@ impl<'a> Lowerer<'a> {
                 let id = self.prog.types.declare_record(d, &name);
                 self.nominal.insert(d, id);
                 let mut fs = Vec::new();
-                // A builder value is build-time data: its function-valued fields are known where
-                // they are called (`p.<f>(..)` is specialized, `lower/program.rs`), so the record
-                // omits them; `slots` says where each declared field went. The Program's name
+                // A builder value is build-time data. Its function-valued fields are closure unions
+                // over the lambdas the program's constants hold (`defun.rs`). The Program's name
                 // (`p.name`, `[value.name]`) is kept as a last field; the chain's site and the
                 // field sites are not (`site` is build-time only).
                 let is_builder = self.c.builders.contains_key(&d);
                 let mut slots: Vec<Option<u32>> = Vec::new();
                 for f in &fields {
-                    if is_builder && matches!(self.c.types.kind(f.ty), TyKind::Func { .. }) {
-                        slots.push(None);
-                        continue;
-                    }
                     // A field that cannot lower (a number range) leaves the record undefined: it
                     // is forgotten, so a later use is refused again, never read half made.
                     match self.ir_ty(f.ty, &empty, at) {

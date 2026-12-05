@@ -180,7 +180,22 @@ pub(crate) fn closures_name(site: SrcSpan, ord: u32) -> String {
     }
 }
 
+/// The case names of a typed name's value (`<Name>.Value`, the per-entry `<T>`): one case per value
+/// form, in the order of bench-rt's form byte (`binary.rs`, schema tag 18): `int`, `float`,
+/// `String`, `bool`, `Char`. The `$` keeps them from any union a source declares.
+pub const NAME_VALUE_CASES: [&str; 5] = ["$int", "$float", "$string", "$bool", "$char"];
+
 impl Ty {
+    /// A typed name's value: a union with [`NAME_VALUE_CASES`]. It is *transparent*: an engine holds
+    /// the payload itself (as bench-eval's untagged value is), and the case is read from the
+    /// payload's form when a switch or `IsCase` asks, so it encodes, hashes, compares and prints
+    /// as the payload does. A backend with a tagged layout lays out the tag.
+    pub fn is_name_value(&self) -> bool {
+        matches!(self, Ty::Union { cases, .. }
+            if cases.len() == NAME_VALUE_CASES.len()
+                && cases.iter().zip(NAME_VALUE_CASES).all(|(c, n)| c.name == n && c.fields.len() == 1))
+    }
+
     /// True for the four nominal kinds, which are never interned by structure.
     pub fn is_nominal(&self) -> bool {
         matches!(

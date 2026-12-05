@@ -160,7 +160,11 @@ impl<'a> Walk<'a> {
                 }
                 if let (Some(ta), Some(tb)) = (self.child_ty(*a), self.child_ty(*b)) {
                     self.same(at, "the second operand", tb, ta);
-                    if !matches!(self.ty(ta), Some(Ty::Int(_) | Ty::Float(_) | Ty::Char | Ty::Str)) {
+                    // A typed name's value orders as its payload does (values of two forms by the
+                    // order the kind lists its types).
+                    if !matches!(self.ty(ta), Some(Ty::Int(_) | Ty::Float(_) | Ty::Char | Ty::Str))
+                        && !self.ty(ta).is_some_and(Ty::is_name_value)
+                    {
                         let msg = format!("{} has no order", self.show(ta));
                         self.report(Rule::BadOperand, at, msg);
                     }

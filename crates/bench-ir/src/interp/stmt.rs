@@ -353,6 +353,7 @@ impl<T: Tracer> Interp<'_, T> {
         let hit = arms.iter().find(|arm| match (&arm.pat, &v) {
             (Pat::Tag(i), Val::Case(r)) => r.index == *i,
             (Pat::Tag(i), Val::Enum(_, j)) => i == j,
+            (Pat::Tag(i), other) => super::convert::name_value_case(other) == Some(*i),
             (Pat::Int(n), Val::Int(m)) => n == m,
             (Pat::Char(c), Val::Char(d)) => c == d,
             (Pat::Str(a), Val::Str(b)) => a == b.as_str(),
@@ -364,6 +365,9 @@ impl<T: Tracer> Interp<'_, T> {
                     for (bind, field) in arm.binds.iter().zip(&r.fields) {
                         self.set_local(*bind, field.clone())?;
                     }
+                } else if let (Some(bind), Some(_)) = (arm.binds.first(), super::convert::name_value_case(&v)) {
+                    // A typed name's value is its payload: the case's one field.
+                    self.set_local(*bind, v.clone())?;
                 }
                 self.tasks.push(Task::Block(arm.body, 0));
             }

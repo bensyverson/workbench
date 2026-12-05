@@ -91,11 +91,12 @@ impl Fx<'_, '_> {
                     vals: Vec::new(),
                 })
             }
-            Res::Field(_) => match self.builder_field_fnval(x, sp)? {
-                Some(fv) => Ok(fv),
-                None => Err(self.unsupported(sp, "a function value read from a field")),
-            },
-            _ => self.choice_fnval(x, sp),
+            _ if matches!(self.cfile().parsed.ast[x].kind, K::IfExpr { .. } | K::MatchExpr { .. }) => {
+                self.choice_fnval(x, sp)
+            }
+            // A field, an item or any other read of a function value held in data: a value of the
+            // closure union of its signature.
+            _ => self.data_fnval(x, sp),
         }
     }
 
@@ -168,12 +169,26 @@ impl Fx<'_, '_> {
         }
     }
 
+    /// A function value read from data: the closure-union value the expression gives, in a local.
+    fn data_fnval(&mut self, x: AExpr, sp: Span) -> R<FnVal> {
+        let e = self.expr(x)?;
+        let ty = self.ety(e);
+        let Some(u) = self.lw.union_of_ty(ty) else {
+            return Err(self.unsupported(sp, "a function value from this kind of expression"));
+        };
+        let l = self.spill_local("fn", e);
+        Ok(FnVal {
+            shape: Shape::leaf(Target::Dyn(u)),
+            vals: vec![l],
+        })
+    }
+
     /// A function value chosen at run time (`if c { f } else { g }`): defunctionalized.
     fn choice_fnval(&mut self, x: AExpr, sp: Span) -> R<FnVal> {
         let (cond, then, otherwise, subject_arms) = match &self.cfile().parsed.ast[x].kind {
             K::IfExpr { cond, then, otherwise } => (Some(*cond), *then, *otherwise, None),
             K::MatchExpr { subject, arms } => (None, x, x, Some((*subject, arms.clone()))),
-            _ => return Err(self.unsupported(sp, "a function value from this kind of expression")),
+            _ => return Err(self.internal(sp, "a choice of function values that is no `if` or `match`")),
         };
         let sig = self.fn_sig_of_expr(x, sp)?;
         let at = super::src_span(self.file, sp);

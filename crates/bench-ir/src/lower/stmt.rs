@@ -197,6 +197,9 @@ impl Fx<'_, '_> {
         } else {
             self.split_own_entry(&inserts, &place)
         };
+        if op == AssignOp::Set {
+            self.check_value_write(target, value, &place, &mut v, sp)?;
+        }
         self.flush_inserts(before, sp);
         // The own entry's key may now be held by a parent's stored default.
         let own = match (own, inserts.last()) {
@@ -235,6 +238,51 @@ impl Fx<'_, '_> {
         self.at(sp);
         self.emit(StmtKind::Set(place.clone(), v));
         self.refresh(&place, sp)
+    }
+
+    /// `[decide.value-write]`: `<m>[<c>] = <v>` with `<c>` an untyped name and `<v>` a `<Name>.Value`
+    /// traps `name-type` unless the value is of a type `<c>` carries (bench-eval's
+    /// `check_value_write`). The types are the lowered Program's, in a constant table the
+    /// `nameType` primitive reads.
+    fn check_value_write(&mut self, target: AExpr, value: AExpr, place: &Place, v: &mut ExprId, sp: Span) -> R<()> {
+        let c: &bench_check::Checked = self.c;
+        let vt = self.info(value)?.ty;
+        let bench_check::TyKind::NameValue(kind) = *c.types.kind(c.types.optional_inner(vt).unwrap_or(vt)) else {
+            return Ok(());
+        };
+        let K::Index { index, .. } = &self.cfile().parsed.ast[target].kind else {
+            return Ok(());
+        };
+        if !matches!(c.types.kind(self.info(*index)?.ty), bench_check::TyKind::NameKind(_)) {
+            return Ok(());
+        }
+        let Some(Step::Entry(key)) = place.path.last() else {
+            return Ok(());
+        };
+        let key = *key;
+        let (table, table_ty) = self
+            .lw
+            .name_type_table(kind, super::src_span(self.file, self.espan(target)))?;
+        let held = self.ety(*v);
+        let l = self.spill_local("w", *v);
+        let str_ = self.tys().str_();
+        let unit = self.tys().unit();
+        let args = vec![
+            self.e(table_ty, ExprKind::Const(table)),
+            self.e(str_, ExprKind::Local(key)),
+            self.e(held, ExprKind::Local(l)),
+        ];
+        self.at(sp);
+        let call = self.e(
+            unit,
+            ExprKind::Prim {
+                op: PrimOp::new("nameType"),
+                args,
+            },
+        );
+        self.emit(StmtKind::Eval(call));
+        *v = self.e(held, ExprKind::Local(l));
+        Ok(())
     }
 
     // ---- loops ----

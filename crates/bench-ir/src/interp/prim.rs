@@ -85,6 +85,20 @@ impl<T: Tracer> Interp<'_, T> {
                 self.meter.charge(n).map_err(|k| self.trap(k))?;
                 return Ok(Val::Unit);
             }
+            // `[decide.value-write]`: a `<Name>.Value` written under an untyped name must be of a type
+            // the name carries (a name the table does not list passes, as a `none` does).
+            ("nameType", [Val::Map(table), Val::Str(name), v]) => {
+                let allowed = table.get(&Key(Val::Str(name.clone())));
+                let fits = match (allowed, super::convert::name_value_case(v)) {
+                    (Some(forms), Some(case)) => forms.as_list().iter().any(|f| f.as_int() == i64::from(case)),
+                    (Some(_), None) => matches!(v, Val::None),
+                    (None, _) => true,
+                };
+                if !fits {
+                    return Err(self.trap(TrapKind::NameType));
+                }
+                return Ok(Val::Unit);
+            }
             ("reserve", [n]) => {
                 self.meter.guard(n.as_int().max(0) as usize).map_err(|k| self.trap(k))?;
                 return Ok(Val::Unit);

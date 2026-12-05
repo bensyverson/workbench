@@ -227,14 +227,18 @@ impl<T: Tracer> Interp<'_, T> {
                     fields: fs,
                 }))
             }
+            // A typed name's value is its payload.
+            ExprKind::MakeCase { fields, .. } if self.prog.types.get(ex.ty).is_some_and(|t| t.is_name_value()) => {
+                match self.pop_n(fields.len())?.pop() {
+                    Some(v) => v,
+                    None => return Err(self.internal_here()),
+                }
+            }
             ExprKind::MakeCase { case, fields } => {
                 // A closure union has no declaration: its cases are told apart by index alone.
                 let decl = match self.prog.types.get(ex.ty) {
                     Some(Ty::Union { decl, .. }) => *decl,
-                    Some(Ty::Closures { .. }) => bench_check::DeclRef {
-                        file: bench_check::FileId(u32::MAX),
-                        index: u32::MAX,
-                    },
+                    Some(Ty::Closures { .. }) => super::convert::CLOSURE_DECL,
                     _ => return Err(self.internal_here()),
                 };
                 let fs = self.pop_n(fields.len())?;
@@ -308,7 +312,10 @@ impl<T: Tracer> Interp<'_, T> {
             ExprKind::IsCase(_, c) => match &self.pop()? {
                 Val::Case(r) => Val::Bool(r.index == *c),
                 Val::Enum(_, i) => Val::Bool(*i == *c),
-                _ => return Err(self.internal_here()),
+                v => match super::convert::name_value_case(v) {
+                    Some(form) => Val::Bool(form == *c),
+                    None => return Err(self.internal_here()),
+                },
             },
             ExprKind::Call { func, args } => {
                 let n = args.iter().filter(|a| matches!(a, Arg::Value(_))).count();

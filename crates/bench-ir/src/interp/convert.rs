@@ -55,6 +55,7 @@ pub(super) fn kinds(types: &TypeTable) -> Vec<TyKind> {
             Ty::Opt(t) => TyKind::Optional(id(t)),
             Ty::Record { decl, .. } => TyKind::Record(*decl),
             Ty::Enum { decl, .. } => TyKind::Enum(*decl),
+            Ty::Union { decl, .. } if ty.is_name_value() => TyKind::NameValue(*decl),
             Ty::Union { decl, .. } => TyKind::Union(*decl),
             Ty::Closures { .. } => TyKind::Error,
             Ty::Unit => TyKind::Unit,
@@ -136,6 +137,10 @@ fn value(types: &TypeTable, ty: TypeId, v: &Value, depth: u32) -> Option<Val> {
             }))
         }
         (Ty::Enum { decl, .. }, Value::Enum(i)) => Val::Enum(*decl, *i),
+        // A typed name's value is held as its payload (transparent: the case is its form).
+        (Ty::Union { cases, .. }, Value::Case(i, xs)) if t.is_name_value() && xs.len() == 1 => {
+            sub(cases.get(*i as usize)?.fields[0].ty, &xs[0])?
+        }
         (Ty::Union { decl, cases, .. }, Value::Case(i, xs)) => {
             let case = cases.get(*i as usize)?;
             if case.fields.len() != xs.len() {
@@ -153,6 +158,43 @@ fn value(types: &TypeTable, ty: TypeId, v: &Value, depth: u32) -> Option<Val> {
                 fields: fs,
             }))
         }
+        // A closure union has no declaration: its cases are told apart by index alone
+        // (`MakeCase` makes them so).
+        (Ty::Closures { cases, .. }, Value::Case(i, xs)) => {
+            let case = cases.get(*i as usize)?;
+            if case.fields.len() != xs.len() {
+                return None;
+            }
+            let fs = case
+                .fields
+                .iter()
+                .zip(xs)
+                .map(|(f, x)| sub(f.ty, x))
+                .collect::<Option<Vec<_>>>()?;
+            Val::Case(Rc::new(Rec {
+                decl: CLOSURE_DECL,
+                index: *i,
+                fields: fs,
+            }))
+        }
         _ => return None,
     })
 }
+
+/// The case of a typed name's value that holds `v`: its form, as bench-rt's form byte numbers them.
+pub(super) fn name_value_case(v: &Val) -> Option<u32> {
+    match v {
+        Val::Int(_) => Some(0),
+        Val::F64(_) => Some(1),
+        Val::Str(_) => Some(2),
+        Val::Bool(_) => Some(3),
+        Val::Char(_) => Some(4),
+        _ => None,
+    }
+}
+
+/// The declaration a closure union's cases carry: it has none.
+pub(super) const CLOSURE_DECL: bench_check::DeclRef = bench_check::DeclRef {
+    file: bench_check::FileId(u32::MAX),
+    index: u32::MAX,
+};

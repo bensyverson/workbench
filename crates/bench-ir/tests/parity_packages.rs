@@ -98,21 +98,86 @@ fn check_hooks_that_read_sites_are_build_time_only() {
     }
 }
 
-/// The data legs do not lower yet, and every hook is refused for the same first form, never as an
-/// internal error: their builder holds lambdas inside union cases (`derive(make)`, `filter(test)`,
-/// `group(made)`) that a hook reads at run time, `Cells = [Col<T>: T]` holds values of several
-/// types, and `check` reads `site` and `reads` (see the README). This test records the state; a
-/// leg that starts to lower fails it, and moves to the agreement tests above.
+fn has_hook(rig: &Rig, hook: &str) -> bool {
+    rig.ck.languages.iter().any(|l| l.hooks.iter().any(|h| h.name == hook))
+}
+
+/// The data task: `init`, `text`, and `step` with picks (a table and a row, in range, out of
+/// range and of a source), `text` after each. Rows hold `f64`, `String`, `bool` and `int` cells in
+/// one map, and the Program's lambdas (derive, filter, group) run from union cases and maps.
+fn data_script(leg: &str) {
+    let mut rig = Rig::new(leg);
+    let p = rig.p();
+    let ev = rig.param_ty("step", 2);
+    if has_hook(&rig, "clock") {
+        rig.run("clock", vec![p.clone()]);
+    }
+    let init = rig.run("init", vec![p.clone()]);
+    let mut st = match init.outcome {
+        bench_rt::Outcome::Value(v) => v,
+        other => panic!("init gave {other:?}"),
+    };
+    rig.run("text", vec![st.clone(), p.clone()]);
+    let steps = vec![
+        vec![],
+        vec![rig.record(ev, vec![s("monthly"), Val::Int(0)])],
+        vec![
+            rig.record(ev, vec![s("big"), Val::Int(2)]),
+            rig.record(ev, vec![s("orders"), Val::Int(1)]),
+            rig.record(ev, vec![s("monthly"), Val::Int(9999)]),
+            rig.record(ev, vec![s("monthly"), Val::Int(-1)]),
+            rig.record(ev, vec![s("monthly"), Val::Int(3)]),
+        ],
+    ];
+    for events in steps {
+        let r = rig.run("step", vec![st.clone(), p.clone(), list(events)]);
+        st = r.inouts.into_iter().next().expect("the state");
+        rig.run("text", vec![st.clone(), p.clone()]);
+    }
+}
+
 #[test]
-fn data_legs_are_refused_for_a_lambda_held_in_a_union_case() {
+fn data_sonnet_hooks_agree() {
+    data_script("data-sonnet");
+}
+
+#[test]
+fn data_haiku_hooks_agree() {
+    data_script("data-haiku");
+}
+
+/// `describe` of each problem `check` finds in the data legs' broken Programs (`check` itself
+/// reads `site` and `reads`, so it is build-time only).
+#[test]
+fn data_describe_agrees() {
+    for leg in ["data-sonnet", "data-haiku"] {
+        for broken in [
+            "broken-chart.bench",
+            "broken-cycle.bench",
+            "broken-header.bench",
+            "broken-step.bench",
+            "broken-unused.bench",
+        ] {
+            describe_script(leg, broken);
+        }
+    }
+}
+
+/// `check` reads `site` and `reads` (build-time only, as in the langplay legs); every other hook
+/// of the data legs lowers.
+#[test]
+fn data_legs_check_is_build_time_only() {
     for leg in ["data-sonnet", "data-haiku"] {
         let mut rig = Rig::new(leg);
-        for hook in ["init", "step", "text", "check", "describe"] {
-            let e = rig.lowering(hook).clone().expect_err("the data legs do not lower yet");
-            assert!(
-                !e.internal && e.message.contains("function value held in a record, a union case"),
-                "{leg} {hook}: {e}"
-            );
+        let e = rig
+            .lowering("check")
+            .clone()
+            .expect_err("`site` and `reads` are build-time only");
+        assert!(!e.internal, "{leg}: {e}");
+        for hook in ["init", "step", "text", "clock", "describe"] {
+            if has_hook(&rig, hook) {
+                assert!(rig.lowering(hook).is_ok(), "{leg}: {hook} lowers");
+            }
         }
     }
 }
@@ -168,6 +233,64 @@ fn cut_budgets(leg: &str) {
         }
     }
     assert!(traps > 20, "{leg}: the budgets cut {traps} runs short");
+}
+
+/// The data legs' hooks under budgets that run out in each phase (loading a source, a derive, a
+/// filter, a group, a sort, the text): the trap's kind, file, span and function and the counts at
+/// it agree, at the lambdas held in union cases and maps as everywhere else.
+#[test]
+fn data_hooks_trap_alike_under_cut_budgets() {
+    use bench_rt::Budget;
+    for leg in ["data-sonnet", "data-haiku"] {
+        let mut full = Rig::new(leg);
+        let fp = full.p();
+        let st = match full.run("init", vec![fp]).outcome {
+            bench_rt::Outcome::Value(v) => v,
+            other => panic!("{other:?}"),
+        };
+        let mut budgets = Vec::new();
+        for steps in [0, 1, 2, 3, 5, 8, 13, 40, 120, 400, 1000, 1700, 2400, 3000, 3200, 3290] {
+            budgets.push(Budget {
+                steps,
+                ..Budget::default()
+            });
+        }
+        for depth in 0..8 {
+            budgets.push(Budget {
+                depth,
+                ..Budget::default()
+            });
+        }
+        for cells in (0..7600).step_by(397) {
+            budgets.push(Budget {
+                cells,
+                ..Budget::default()
+            });
+        }
+        let (mut traps, mut ran) = (0, 0);
+        for b in budgets {
+            let Some(mut rig) = Rig::new(leg).try_with_budget(b) else {
+                continue;
+            };
+            let p = rig.p();
+            let ev = rig.param_ty("step", 2);
+            let events = list(vec![
+                rig.record(ev, vec![s("monthly"), Val::Int(1)]),
+                rig.record(ev, vec![s("big"), Val::Int(0)]),
+            ]);
+            for (hook, args) in [
+                ("init", vec![p.clone()]),
+                ("step", vec![st.clone(), p.clone(), events]),
+                ("text", vec![st.clone(), p.clone()]),
+            ] {
+                ran += 1;
+                if rig.try_run(hook, args).is_err() {
+                    traps += 1;
+                }
+            }
+        }
+        assert!(ran > 30 && traps > 30, "{leg}: {traps} of {ran} runs were cut short");
+    }
 }
 
 #[test]
