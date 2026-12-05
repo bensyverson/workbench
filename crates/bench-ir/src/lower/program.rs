@@ -20,6 +20,59 @@ use bench_rt::value::FuncVal;
 use bench_syntax::ast::{Decl, ExprId as AExpr, ExprKind as K};
 use wb_base::Span;
 
+/// Whether the builder `b` holds a value of its own type through its fields (a list, map, optional,
+/// tuple, record or union case that reaches it again).
+fn holds_itself(c: &Checked, b: DeclRef) -> bool {
+    fn reaches(c: &Checked, t: bench_check::TyId, b: DeclRef, seen: &mut Vec<DeclRef>) -> bool {
+        match c.types.kind(t) {
+            TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => reaches(c, *elem, b, seen),
+            TyKind::Map(k, v) => reaches(c, *k, b, seen) || reaches(c, *v, b, seen),
+            TyKind::Tuple(items) => items.iter().any(|i| reaches(c, *i, b, seen)),
+            TyKind::Record(d) => {
+                if *d == b {
+                    return true;
+                }
+                if seen.contains(d) {
+                    return false;
+                }
+                seen.push(*d);
+                match c.decl(*d) {
+                    Some(DeclInfo::Record { fields }) => fields.iter().any(|f| reaches(c, f.ty, b, seen)),
+                    _ => false,
+                }
+            }
+            TyKind::Union(d) => {
+                if seen.contains(d) {
+                    return false;
+                }
+                seen.push(*d);
+                match c.decl(*d) {
+                    Some(DeclInfo::Union { cases }) => {
+                        cases.iter().any(|k| k.fields.iter().any(|f| reaches(c, f.ty, b, seen)))
+                    }
+                    _ => false,
+                }
+            }
+            _ => false,
+        }
+    }
+    let Some(DeclInfo::Record { fields }) = c.decl(b) else {
+        return false;
+    };
+    let mut seen = vec![b];
+    fields.iter().any(|f| reaches(c, f.ty, b, &mut seen))
+}
+
+/// Whether the constant type `ty` is the root builder of a language whose builder has a
+/// function-valued field: a value of it other than the lowered Program's holds other lambdas.
+pub(crate) fn is_root_with_functions(c: &Checked, ty: bench_check::TyId) -> bool {
+    let TyKind::Record(b) = c.types.kind(ty) else {
+        return false;
+    };
+    c.languages.iter().any(|l| l.root == *b)
+        && matches!(c.decl(*b), Some(DeclInfo::Record { fields }) if fields.iter().any(|f| matches!(c.types.kind(f.ty), TyKind::Func { .. })))
+}
+
 /// The Program named `name`: a top-level `pub let` whose type is a language's root builder.
 pub(crate) fn find_program(c: &Checked, name: &str) -> Option<DeclRef> {
     for (fi, f) in c.files.iter().enumerate() {
@@ -79,6 +132,14 @@ impl Fx<'_, '_> {
                  time (needs closure unions over the build-time lambdas)",
             ));
         }
+        if holds_itself(c, owner) {
+            return Err(self.unsupported(
+                sp,
+                "a call of a function field of a builder that holds values of its own type: `p.<f>(..)` could be \
+                 the Program's or a nested value's, decided at run time (needs closure unions over the build-time \
+                 lambdas)",
+            ));
+        }
         let held = {
             let Some(p) = self.lw.eval_program(at)? else {
                 return Err(self.unsupported(sp, "a builder's function field where building the program traps"));
@@ -131,16 +192,22 @@ impl Fx<'_, '_> {
         }
     }
 
-    /// The top-level declaration whose initializer holds the lambda `expr` of `file`.
+    /// The top-level declaration whose initializer (or, for a builder, whose field default) holds
+    /// the lambda `expr` of `file`.
     fn decl_holding(&self, file: FileId, expr: AExpr) -> Option<DeclRef> {
         let cf = self.c.file(file);
         let at = cf.parsed.ast[expr].span;
-        cf.parsed.file.decls.iter().enumerate().find_map(|(i, d)| match d {
-            Decl::Const { value, .. } => {
-                let s = cf.parsed.ast[*value].span;
-                (s.start <= at.start && at.end <= s.end).then_some(DeclRef { file, index: i as u32 })
-            }
-            _ => None,
+        let holds = |e: AExpr| {
+            let s = cf.parsed.ast[e].span;
+            s.start <= at.start && at.end <= s.end
+        };
+        cf.parsed.file.decls.iter().enumerate().find_map(|(i, d)| {
+            let found = match d {
+                Decl::Const { value, .. } => holds(*value),
+                Decl::Builder { fields, .. } => fields.iter().any(|f| f.default.is_some_and(holds)),
+                _ => false,
+            };
+            found.then_some(DeclRef { file, index: i as u32 })
         })
     }
 }

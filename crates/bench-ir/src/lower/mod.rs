@@ -227,7 +227,9 @@ fn lower_for(
     };
     for name in entries {
         let span = SrcSpan::new(0, 0, 0);
-        if lw.find_fn(FileId(0), name).is_none()
+        // For a Program the entries are its hooks, so a hook wins over a function of the entry file
+        // with its name (`fn text` beside `text` in a block); without one, a function does.
+        if (program.is_some() || lw.find_fn(FileId(0), name).is_none())
             && let Some((lang, h)) = lw.find_hook(name)
         {
             let id = lw.instance_of(Src::User, lang, Vec::new(), Vec::new(), None, Some(h));

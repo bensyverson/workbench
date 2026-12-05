@@ -433,6 +433,14 @@ impl Fx<'_, '_> {
         let Some(bench_check::DeclInfo::Const { ty }) = c.decl(d) else {
             return Err(self.internal(sp, "a constant with no type"));
         };
+        // Another Program's value holds other lambdas than the ones `p.<f>(..)` is specialized to.
+        if self.lw.program.is_some_and(|p| p != d) && super::program::is_root_with_functions(c, *ty) {
+            return Err(self.unsupported(
+                sp,
+                "another Program's value read in a hook: its function fields are its own lambdas, which a call of \
+                 `<p>.<f>(..)` is not specialized to",
+            ));
+        }
         let want = self.ty(*ty, sp)?;
         let id = self.lw.const_id(d, want, super::src_span(self.file, sp))?;
         self.at(sp);

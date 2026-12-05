@@ -124,7 +124,15 @@ impl Rig {
     /// A workbench written in the test: the entry file's text and the files beside it, built by
     /// bench-eval (the entry's first Program is the one run).
     pub fn source(entry: &str, files: &[(&str, &str)]) -> Rig {
+        Rig::source_data(entry, files, &[])
+    }
+
+    /// Like [`Rig::source`], with data files (`data/<name>`) beside them.
+    pub fn source_data(entry: &str, files: &[(&str, &str)], data: &[(&str, &str)]) -> Rig {
         let mut m = MemorySources::new();
+        for (p, t) in data {
+            m = m.with_data_file(p, t.as_bytes());
+        }
         for (p, t) in files {
             m = m.with_file(p, &format!("bench 1\n{t}\n"));
         }
