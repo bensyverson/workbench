@@ -1,0 +1,6 @@
+bench 1
+
+// Stub of the task's library file, written for the corrected copy: the leg never opened it.
+pub fn parseCsv(text: String) -> [[String]] {
+  return [[String]]()
+}

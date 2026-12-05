@@ -40,6 +40,18 @@ ok!(
     "file G: [String: String] = \"g/*.json\"\nname Glass from G\nfn f(n: Glass) -> String { return n.entry }"
 );
 
+// Declarations come in any order (`[mod.order]`): the `name ... from` line may come before its `file`.
+ok!(
+    dataname_entry_file_declared_after_ok,
+    "mod.order",
+    "name Lang from CAT[].id\nrecord Item { id: String, price: f64 }\nfile CAT: [Item] = \"c.json\"\nfn price(n: Lang) -> f64 { return n.entry.price }"
+);
+ok!(
+    dataname_entry_glob_declared_after_ok,
+    "mod.order",
+    "name Glass from G\nfile G: [String: String] = \"g/*.json\"\nfn f(n: Glass) -> String { return n.entry }"
+);
+
 // ---- [dataname.in-module] `<Name>.<id>` and `.<id>` name a data name in the module's code ----
 ok!(
     dataname_in_module_ok,

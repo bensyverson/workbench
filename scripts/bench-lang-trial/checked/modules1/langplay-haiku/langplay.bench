@@ -1,0 +1,244 @@
+bench 1
+use "analyze.bench" { analyze, Analysis, Query }
+
+// GUESS: a file pattern's key is the file name without its extension, so "calc.peg" is keyed "calc"
+file grammars: [String: String] = "data/*.peg"
+file catalog: Catalog = "data/languages.json"
+
+record Catalog { languages: [LanguageEntry] }
+record LanguageEntry { id: String, title: String, blurb: String, evaluates: bool, samples: [SampleEntry] }
+// GUESS: a sample without a "grammar" key in the JSON reads as none, as the optional field rule says
+record SampleEntry { title: String, note: String, source: String, grammar: String? }
+
+
+// STRAIN: the language id is data from the JSON file, so it is a String here; the pages have no way to say "a name a file provides"
+pub builder Playground {
+  /// The starter language, by its id in the data file.
+  language: String = "calc",
+  /// The example to open on, counting from 0.
+  example: int = 0,
+  /// How many levels of the syntax tree are listed.
+  depth: int in 1...24 = 24,
+  /// Whether a chain of single-child nodes folds into one row.
+  folds: bool = true,
+}
+
+record LanguageInfo { id: String, title: String, blurb: String }
+record ExampleInfo { title: String, note: String }
+
+// STRAIN: analyze needs a value before it has run, and Analysis has no default I can write, so the state holds Analysis?
+// GUESS: an out field may carry a default, as a plain record field does
+record PlayState {
+  languages: [LanguageInfo],
+  language: String,
+  examples: [ExampleInfo],
+  example: int,
+  source: String,
+  grammar: String,
+  depth: int,
+  folds: bool,
+  selected: int,
+  analysis: Analysis? = none,
+  out pickedLanguage: String = "",
+  out grammarOk: bool = false,
+  out parsed: bool = false,
+  out evalOk: bool = false,
+  out result: String = "",
+  out errorLine: int = 0,
+  out errorColumn: int = 0,
+  out nodeCount: int = 0,
+}
+
+record SourceSet { text: String }
+record GrammarSet { text: String }
+record Pick { language: String, example: int }
+record Select { node: int }
+// The levels are a float, since the event carries a raw number to be rounded and held.
+record DepthSet { levels: f64 }
+record FoldSet { on: bool }
+
+// GUESS: Level, Site and Clock come from the kit, and I do not declare them
+union PlayProblem {
+  unknownLanguage(language: String, known: String, at: Site),
+  badExample(language: String, example: int, count: int, at: Site)
+}
+
+fn languageIds() -> [String] {
+  return catalog.languages.map((l) => l.id)
+}
+
+// GUESS: a language with no samples is not in the data; openExample assumes at least one
+fn openExample(st: inout PlayState, lang: LanguageEntry, example: int) {
+  var index = 0
+  if example >= 0 && example < lang.samples.count {
+    index = example
+  }
+  let sample = lang.samples[index]
+  let fallback = grammars[lang.id] ?? ""
+  st.language = lang.id
+  st.examples = lang.samples.map((s) => ExampleInfo(title: s.title, note: s.note))
+  st.example = index
+  st.source = sample.source
+  st.grammar = sample.grammar ?? fallback
+  st.selected = -1
+}
+
+fn applyPick(st: inout PlayState, k: Pick) {
+  let found = catalog.languages.find((l) => l.id == k.language)
+  if found == none {
+    return
+  }
+  openExample(&st, found, k.example)
+}
+
+fn setSource(st: inout PlayState, next: String) {
+  if st.source == next {
+    return
+  }
+  st.source = next
+  st.selected = -1
+}
+
+fn setGrammar(st: inout PlayState, next: String) {
+  if st.grammar == next {
+    return
+  }
+  st.grammar = next
+  st.selected = -1
+}
+
+// GUESS: the analysis's errorLine and errorColumn are read only when the parse failed, and are 0 otherwise
+fn analyzeInto(st: inout PlayState) {
+  let a = analyze(Query(language: st.language, source: st.source, grammar: st.grammar, depth: st.depth, simplify: st.folds, selected: st.selected))
+  let line = if a.parsed { 0 } else { a.errorLine }
+  let column = if a.parsed { 0 } else { a.errorColumn }
+  st.analysis = a
+  st.pickedLanguage = st.language
+  st.grammarOk = a.grammarOk
+  st.parsed = a.parsed
+  st.evalOk = a.evalOk
+  st.result = a.result
+  st.errorLine = line
+  st.errorColumn = column
+  st.nodeCount = a.nodeCount
+}
+
+pub language Playground {
+  fn check(p: Playground) -> [PlayProblem] {
+    var problems: [PlayProblem] = []
+    let found = catalog.languages.find((l) => l.id == p.language)
+    if found == none {
+      problems.push(.unknownLanguage(language: p.language, known: languageIds().join(", "), at: site(p.language)))
+      return problems
+    }
+    let count = found.samples.count
+    // GUESS: a negative example number is an error too, not only one past the end
+    if p.example < 0 || p.example >= count {
+      problems.push(.badExample(language: p.language, example: p.example, count: count, at: site(p.example)))
+    }
+    return problems
+  }
+
+  fn describe(e: PlayProblem) -> Report {
+    // GUESS: a union case's fields are bound by position in a match arm
+    return match e {
+      .unknownLanguage(language, known, at) => Report(level: .error, message: "there is no language \"{language}\"", tip: "the languages are {known}", at: at)
+      .badExample(language, example, count, at) => Report(level: .error, message: "example {example} is not one of the {count} examples of {language}", at: at)
+    }
+  }
+
+  fn clock(p: Playground) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Playground) -> PlayState {
+    let infos = catalog.languages.map((l) => LanguageInfo(id: l.id, title: l.title, blurb: l.blurb))
+    let found = catalog.languages.find((l) => l.id == p.language)
+    // STRAIN: check already refuses an unknown language, but init has no way to say so, so it falls back to the first language
+    let lang = found ?? catalog.languages[0]
+    // GUESS: a ranged builder field reads as its plain type in the state
+    var st = PlayState(languages: infos, language: "", examples: [ExampleInfo](), example: 0, source: "", grammar: "", depth: p.depth, folds: p.folds, selected: -1)
+    openExample(&st, lang, p.example)
+    analyzeInto(&st)
+    return st
+  }
+
+  // STRAIN: six ports cannot keep one order across all six, as the task asks; the records are applied in a fixed order instead
+  // GUESS: round halves away from zero, and a NaN level is ignored (int() would trap on it)
+  fn step(st: inout PlayState, p: Playground, source: [SourceSet max 8], grammar: [GrammarSet max 8], pick: [Pick max 4], select: [Select max 8], depth: [DepthSet max 8], simplify: [FoldSet max 4]) {
+    let anyRecords = source.count + grammar.count + pick.count + select.count + depth.count + simplify.count > 0
+    for k in pick {
+      applyPick(&st, k)
+    }
+    for s in source {
+      setSource(&st, s.text)
+    }
+    for g in grammar {
+      setGrammar(&st, g.text)
+    }
+    for s in select {
+      st.selected = s.node
+    }
+    for d in depth {
+      if d.levels.isNan {
+        continue
+      }
+      st.depth = int(min(max(roundHalfAway(d.levels), 1.0), 24.0))
+    }
+    for f in simplify {
+      st.folds = f.on
+    }
+    if anyRecords {
+      analyzeInto(&st)
+    }
+  }
+
+  // GUESS: the text reads the analysis only once it exists; a field path narrowed by the test gives a plain Analysis in a let
+  // GUESS: list push is called as a method, with the list as the first argument
+  // GUESS: an empty evalState prints no result line; the parse line uses gaveUp when it is not ""
+  fn text(st: PlayState, p: Playground) -> String {
+    var lines: [String] = []
+    let title = st.languages.find((l) => l.id == st.language)?.title ?? st.language
+    lines.push("{title}: example {st.example + 1} of {st.examples.count}")
+    if st.analysis == none {
+      lines.push("not analyzed yet")
+      return lines.join("\n")
+    }
+    let a = st.analysis
+    let warnings = a.problems.filter((p) => p.severity == "warning").count
+    if a.grammarOk {
+      if warnings > 0 {
+        lines.push("grammar: ok, {warnings} warning(s)")
+      } else {
+        lines.push("grammar: ok")
+      }
+    } else {
+      lines.push("grammar: not usable")
+      for p in a.problems {
+        if p.severity == "error" {
+          lines.push("  line {p.line}: {p.message}")
+        }
+      }
+    }
+    if a.gaveUp != "" {
+      lines.push("parse: {a.gaveUp}")
+    } else if a.parsed {
+      lines.push("parse: ok, {a.nodeCount} nodes, {a.steps} steps")
+    } else {
+      lines.push("parse error at line {a.errorLine}, column {a.errorColumn}: {a.errorMessage}")
+    }
+    let resultLine = match a.evalState {
+      "ok" => "result: {a.result}"
+      "error" => "cannot evaluate: {a.evalMessage}"
+      "none" => a.evalMessage
+      _ => ""
+    }
+    if resultLine != "" {
+      lines.push(resultLine)
+    }
+    if st.selected >= 0 {
+      lines.push("selected: {a.selInfo}")
+    }
+    return lines.join("\n")
+  }
+}

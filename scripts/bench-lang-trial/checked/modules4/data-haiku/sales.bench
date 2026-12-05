@@ -1,0 +1,42 @@
+bench 1
+use "data.bench" { Analysis, TableB }
+
+let minUnits: Param<f64> = param(50.0, in: 0.0...500.0)
+
+// STRAIN: rule 4 asks for full types on every top-level declaration; modules.md says a Program's let needs none.
+// GUESS: the CsvFile name `sales` and this let `sales` share a spelling; the typed place `file:` takes the file name.
+pub let sales = Analysis()
+  .source(orders, sales)
+  .numberColumn(units, orders)
+  .numberColumn(price, orders)
+  .textColumn(date, orders)
+  .textColumn(region, orders)
+  .flagColumn(returned, orders)
+  .knob(minUnits)
+  .table(big, TableB()
+    .start(orders)
+    .filter((r) => (r.nums[units] ?? 0.0) >= minUnits.value && !(r.flags[returned] ?? false))
+    .deriveNum(revenue, value: (r) => {
+      let u = r.nums[units]
+      let p = r.nums[price]
+      if u == none { return none }
+      if p == none { return none }
+      return u * p
+    })
+    .deriveText(month, value: (r) => {
+      let d = r.texts[date]
+      if d == none { return none }
+      return d.slice(0, 7)
+    }))
+  // GUESS: names declared inside this list literal (orderCount, avgPrice) are taken when the step is called.
+  // The row count is named orderCount, not orders: orders is already the source's name.
+  .table(monthly, TableB()
+    .start(big)
+    .group(by: [.text(c: month), .text(c: region)], aggs: [
+      .sum(revenue, of: revenue),
+      .count(orderCount),
+      .mean(avgPrice, of: price),
+    ])
+    .sort(by: .num(c: revenue), descending: true)
+    .limit(24))
+  .chart(trend, table: monthly, mark: .line, x: month, y: revenue, color: region)

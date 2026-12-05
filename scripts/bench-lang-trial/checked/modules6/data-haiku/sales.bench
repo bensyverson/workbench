@@ -1,0 +1,32 @@
+bench 1
+use "data.bench" { Analysis, Source, Table, Chart, rowCount, groupSum, groupMean }
+
+// A slider: the Program's one param. GUESS: a float literal with decimals makes it Param<f64>.
+let minUnits = param(50.0, in: 0.0...500.0)
+
+// STRAIN: the Program's let shares its spelling with the CSV file `sales`; the file's name is read as the CsvFile name here.
+pub let sales = Analysis()
+  .sources(orders, Source()
+    .file(sales)
+    .numbers(units)
+    .numbers(price)
+    .texts(date)
+    .texts(region)
+    .flags(returned))
+  .tables(big, Table()
+    .start(orders)
+    .filter((r) => unwrap(r[units], (u) => u >= minUnits.value, else: false))
+    .filter((r) => r[returned] != true)
+    .derive(revenue, value: (r) => unwrap(r[units], r[price], (u, p) => u * p))
+    .derive(month, value: (r) => unwrap(r[date], (d) => d.slice(0, 7))))
+  .tables(monthly, Table()
+    .start(big)
+    .group(by: [month, region], agg: [revenue: (g) => g.groupSum(revenue), orders: (g) => g.rowCount(), avgPrice: (g) => g.groupMean(price)])
+    .sort(by: revenue, descending: true)
+    .limit(24))
+  .charts(trend, Chart()
+    .draws(monthly)
+    .mark(.line)
+    .x(month)
+    .y(revenue)
+    .color(region))

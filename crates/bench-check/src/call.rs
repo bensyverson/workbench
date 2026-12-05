@@ -415,6 +415,11 @@ impl Cx<'_> {
         }
     }
 
+    fn is_function_or_optional(&self, t: TyId) -> bool {
+        let t = self.sema.types.optional_inner(t).unwrap_or(t);
+        matches!(self.kind(t), TyKind::Func { .. })
+    }
+
     /// A call whose callee is a value of a function type.
     fn call_function_value(&mut self, ft: TyId, args: &[Arg], span: Span) -> Out {
         let TyKind::Func { params, ret, fails } = self.kind(ft).clone() else {
@@ -581,9 +586,11 @@ impl Cx<'_> {
             && let Some(DeclInfo::Record { fields }) = self.sema.info(r).cloned()
             && fields
                 .iter()
-                .any(|f| f.name == name && matches!(self.kind(f.ty), TyKind::Func { .. }))
+                .any(|f| f.name == name && self.is_function_or_optional(f.ty))
         {
+            // An optional lambda field is called after the test that opens it (`[value.fields]`).
             let ft = self.expr(callee, None);
+            let ft = self.open(callee, ft);
             return self.call_function_value(ft, args, span);
         }
         // `with` on a record or vector.

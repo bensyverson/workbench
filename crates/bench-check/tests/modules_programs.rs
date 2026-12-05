@@ -127,6 +127,27 @@ bad!(
     concat!(module!(), "fn s(a: Col) -> String { return \"{a:.2}\" }")
 );
 
+// A name in an optional builder field, tested with `!= none`, is a name: `String(p.<f>)` opens it as any use does.
+ok!(
+    name_text_narrowed_field_ok,
+    "name.text",
+    "name Col\npub builder B { col: Col?, tag: [new Col] }\npub language B {}\nfn s(p: B) -> String { if p.col != none { return String(p.col) }\n return \"\" }"
+);
+bad!(
+    name_text_untested_field_bad,
+    "name.text",
+    codes::NOT_NARROWED,
+    "name Col\npub builder B { col: Col?, tag: [new Col] }\npub language B {}\nfn s(p: B) -> String { return String(p.col) }"
+);
+
+// Declarations come in any order (`[mod.order]`): a read of a name map is plain when the `language` that makes
+// its builder the root comes after the function that reads it.
+ok!(
+    name_read_language_last_ok,
+    "mod.order",
+    "name Tab\npub builder B { tab: [Tab: int] }\nfn f(p: B, t: Tab) -> int { return p.tab[t] }\nrecord St { x: int = 0 }\npub language B { fn init(p: B) -> St { return St() } }"
+);
+
 // ---- [name.read] reading by a name never fails when this is the only field that declares it ----
 ok!(
     name_read_ok,

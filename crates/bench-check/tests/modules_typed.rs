@@ -35,6 +35,73 @@ bad!(
     "name Key<T in f64, String>\nbuilder B { num: [Key<int>: f64] }"
 );
 
+// A loop over a map field that declares typed names hands out typed names: `Col<f64>` goes where `Col<f64>` does.
+ok!(
+    typed_declaring_loop_ok,
+    "typed.declaring-field",
+    "name Col<T in f64, String>\nrecord Row { nums: [Col<f64>: f64] }\npub builder B { num: [Col<f64>: int], text: [Col<String>: int] }\npub language B {}\nfn f(p: B, r: inout Row) { for (c, n) in p.num { r.nums[c] = f64(n) } }"
+);
+bad!(
+    typed_declaring_loop_bad,
+    "typed.declaring-field",
+    codes::MISMATCH,
+    "name Col<T in f64, String>\nrecord Row { nums: [Col<f64>: f64] }\npub builder B { num: [Col<f64>: int], text: [Col<String>: int] }\npub language B {}\nfn f(p: B, r: inout Row) { for (c, n) in p.text { r.nums[c] = f64(n) } }"
+);
+
+// A core map function that never sees the value type on its own (`contains`, `remove`) works on a per-entry map.
+ok!(
+    typed_per_entry_core_calls_ok,
+    "typed.per-entry",
+    "name Col<T in f64, String> shared\ntype Row = [Col<T>: T]\nfn a(r: Row, c: Col) -> bool { return r.contains(c) }\nfn b(r: inout Row, c: Col) { r.remove(c) }"
+);
+bad!(
+    typed_per_entry_core_call_key_bad,
+    "typed.per-entry",
+    codes::MISMATCH,
+    "name Col<T in f64, String> shared\ntype Row = [Col<T>: T]\nfn a(r: Row) -> bool { return r.contains(1) }"
+);
+
+// `[<Name><T>: (<P>) -> <T>?]`: a lambda that may give nothing declares as `-> <T>` does, in a builder field and
+// in a case's map field.
+ok!(
+    typed_declaring_optional_result_ok,
+    "typed.declaring-field",
+    "name Key<T in f64, String> shared\ntype Bag = [Key<T>: T]\nunion Step { many(made: [Key<T>: (Bag) -> T?]) }\npub builder B { calc: [Key<T>: (Bag) -> T?], step: [Step] }\npub language B {}\npub let p = B().calc(a, (b) => 2.5).calc(c, (b) => \"x\").many([d: (b) => 1.5, e: (b) => \"y\"])"
+);
+bad!(
+    typed_declaring_optional_result_unlisted_bad,
+    "typed.declaring-field",
+    codes::LITERAL_RANGE,
+    "name Key<T in f64, String> shared\ntype Bag = [Key<T>: T]\npub builder B { calc: [Key<T>: (Bag) -> T?] }\npub language B {}\npub let p = B().calc(a, (b) => true)"
+);
+
+// A map of lambdas keyed by a typed name of one fixed type, `[<Name><f64>: (<P>) -> <R>]`, is a name-keyed map of
+// lambdas as `[<Name>: (<P>) -> <R>]` is: a builder field, a case's field and a parameter may hold it.
+ok!(
+    typed_fixed_key_lambda_map_ok,
+    "typed.declaring-field",
+    "name Col<T in f64, int> shared\nrecord G { n: int = 0 }\nunion Step { group(nums: [Col<f64>: (G) -> f64?], counts: [Col<int>: (G) -> int]) }\npub builder B { step: [Step], calc: [Col<f64>: (G) -> f64] }\npub language B {}\nfn f(rows: [G], nums: [Col<f64>: (G) -> f64?]) -> int { return rows.count + nums.count }\npub let p = B().group(nums: [a: (g) => 1.5], counts: [b: (g) => g.n]).calc(c, (g) => 2.5)"
+);
+bad!(
+    typed_fixed_key_lambda_map_unnamed_bad,
+    "typed.declaring-field",
+    codes::FN_VALUE,
+    "record G { n: int = 0 }\nfn f(rows: [G], nums: [int: (G) -> f64]) -> int { return rows.count }"
+);
+
+// A list of new typed names, `[new <Name><f64>]`, reads as typed names: a loop over it writes a `<Name><f64>` place.
+ok!(
+    typed_declaring_new_list_loop_ok,
+    "typed.declaring-field",
+    "name Col<T in f64, String> shared\nrecord Row { nums: [Col<f64>: f64] }\npub builder B { num: [new Col<f64>], text: [new Col<String>] }\npub language B {}\nfn f(p: B, r: inout Row) { for c in p.num { r.nums[c] = 1.5 } }"
+);
+bad!(
+    typed_declaring_new_list_loop_bad,
+    "typed.declaring-field",
+    codes::MISMATCH,
+    "name Col<T in f64, String> shared\nrecord Row { nums: [Col<f64>: f64] }\npub builder B { num: [new Col<f64>], text: [new Col<String>] }\npub language B {}\nfn f(p: B, r: inout Row) { for c in p.text { r.nums[c] = 1.5 } }"
+);
+
 // ---- [typed.per-entry] the per-entry <T> belongs to each entry; the type stands anywhere ----
 ok!(
     typed_per_entry_ok,

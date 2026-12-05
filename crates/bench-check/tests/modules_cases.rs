@@ -78,6 +78,32 @@ bad!(
     program!(".pair([\"a\": (v) => v])")
 );
 
+// The keys may be typed names, `[<Name><T>: <V>]`: each key still declares one name, of that type.
+ok!(
+    case_name_map_typed_key_ok,
+    "case.name-map",
+    "name Col<T in f64, String> shared\nrecord Cell { n: int = 0 }\nunion Step { text(label: String, cols: [Col<String>: Cell]), num(label: String, cols: [Col<f64>: Cell]) }\npub builder B { step: [Step], pick: [Col] }\nrecord St { x: int = 0 }\npub language B { fn init(p: B) -> St { return St() } }\npub let p = B().text(label: \"a\", cols: [d: Cell(), r: Cell()]).num(label: \"b\", cols: [u: Cell()]).pick(u).pick(d)"
+);
+bad!(
+    case_name_map_typed_key_bad,
+    "case.name-map",
+    codes::NAME_DECLARED,
+    "name Col<T in f64, String> shared\nrecord Cell { n: int = 0 }\nunion Step { text(label: String, cols: [Col<String>: Cell]) }\npub builder B { step: [Step] }\nrecord St { x: int = 0 }\npub language B { fn init(p: B) -> St { return St() } }\npub let p = B().text(label: \"a\", cols: [\"d\": Cell()])"
+);
+
+// A case's field that is a name union (`[arg.name-union]`) takes the bare name, labeled as any field of two or more.
+ok!(
+    case_name_union_field_ok,
+    "arg.name-union",
+    "name A\nname B\nunion From { a(x: A), b(y: B) }\nunion Step { mk(n: new A, from: From), mkb(n: new B) }\npub builder T { step: [Step] }\nrecord St { x: int = 0 }\npub language T { fn init(p: T) -> St { return St() } }\npub let p = T().mk(a1, from: a2).mk(a2, from: a1).mkb(b1).mk(a3, from: b1)"
+);
+bad!(
+    case_name_union_field_unknown_bad,
+    "arg.name-union",
+    codes::NAME_UNKNOWN,
+    "name A\nname B\nunion From { a(x: A), b(y: B) }\nunion Step { mk(n: new A, from: From) }\npub builder T { step: [Step] }\nrecord St { x: int = 0 }\npub language T { fn init(p: T) -> St { return St() } }\npub let p = T().mk(a1, from: nope)"
+);
+
 bad!(
     case_name_list_label_bad,
     "case.new-name",

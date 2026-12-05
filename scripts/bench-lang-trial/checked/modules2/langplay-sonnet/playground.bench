@@ -1,0 +1,8 @@
+bench 1
+use "langplay.bench" { Playground }
+
+pub let lisp = Playground() // GUESS: the Program's let is `lisp` and the language name is also `lisp`; I assume they do not clash, and that bare `lisp` needs no import
+  .language(lisp)
+  .example(1)
+  .depth(12)
+  .simplify(false)

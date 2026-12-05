@@ -9,6 +9,8 @@ pub(crate) struct Subst {
     binds: Vec<(TyId, Option<TyId>)>,
     /// An argument did not match: what is still unbound is that mistake's doing, not a second one.
     pub mismatched: bool,
+    /// A parameter that met a per-entry type: another argument may fix it, else it stays that type.
+    entry_met: Vec<(TyId, TyId)>,
 }
 
 impl Subst {
@@ -16,6 +18,15 @@ impl Subst {
         Subst {
             binds: params.iter().map(|p| (*p, None)).collect(),
             mismatched: false,
+            entry_met: Vec::new(),
+        }
+    }
+    /// Binds each parameter only a per-entry type met to that type, when nothing else fixed it.
+    pub fn settle_entries(&mut self) {
+        for (p, e) in std::mem::take(&mut self.entry_met) {
+            if self.get(p).is_none() {
+                self.set(p, e);
+            }
         }
     }
     pub fn get(&self, p: TyId) -> Option<TyId> {
@@ -122,7 +133,14 @@ impl Cx<'_> {
         match (pk, ak) {
             // A function's `<T>` meets an alias's per-entry `<T>` at the read, not here
             // (`[typed.generic-alias]`): another argument fixes it.
-            (TyKind::Param(_), TyKind::Entry(_)) => s.owns(p),
+            (TyKind::Param(_), TyKind::Entry(_)) => {
+                if s.owns(p) {
+                    s.entry_met.push((p, a));
+                    true
+                } else {
+                    false
+                }
+            }
             (TyKind::TypedName(d, x), TyKind::TypedName(e, y)) => d == e && self.unify_in(x, y, s, true),
             (TyKind::Param(_), _) => {
                 if !s.owns(p) {

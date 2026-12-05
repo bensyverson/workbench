@@ -1,0 +1,12 @@
+bench 1
+
+// Stub of the task's package `csv`, written for the corrected copy (the exports the task lists).
+export type Row = [String]
+
+export fn parseCsv(text: String) -> [Row] {
+  return [Row]()
+}
+
+export fn count(rows: [Row]) -> int {
+  return rows.count
+}

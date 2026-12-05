@@ -81,6 +81,7 @@ fn check_data_source(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, fr
         );
         return;
     };
+    crate::decls::resolve_decl(src, sema, c);
     let Some(DeclInfo::Const { ty }) = sema.info(c).cloned() else {
         return;
     };
@@ -109,6 +110,7 @@ fn check_data_source(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, fr
         cur = match (step, sema.types.kind(cur).clone()) {
             (PathStep::Each, TyKind::List { elem, .. }) => elem,
             (PathStep::Field(f), TyKind::Record(r)) => {
+                crate::decls::resolve_decl(src, sema, r);
                 match sema.info(r).and_then(|i| match i {
                     DeclInfo::Record { fields } => fields.iter().find(|x| &x.name == f).map(|x| x.ty),
                     _ => None,

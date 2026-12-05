@@ -1,0 +1,29 @@
+bench 1
+
+// Stub of the task's package `stats`, written for the corrected copy (the exports the task lists).
+export fn sum(xs: [f64]) -> f64 {
+  var t = 0.0
+  for x in xs {
+    t += x
+  }
+  return t
+}
+
+export fn mean(xs: [f64]) -> f64? {
+  if xs.count == 0 {
+    return none
+  }
+  return sum(xs) / f64(xs.count)
+}
+
+export fn min(xs: [f64]) -> f64? {
+  return xs.min()
+}
+
+export fn max(xs: [f64]) -> f64? {
+  return xs.max()
+}
+
+export fn count(xs: [f64]) -> int {
+  return xs.count
+}

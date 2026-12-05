@@ -25,6 +25,30 @@ Drafts after round 9 are edits to [`kit/bench/LANGUAGE.md`](../../kit/bench/LANG
 - `LEG-PROMPT-M1.md`, `LEG-PROMPT-M2.md`: the brief of a module leg, rounds 1 and 2. `LEG-PROMPT-R6M4.md`: both briefs of the combined run, core round 6 (task 5) and modules round 4 (the data workbench).
 - `LEG-PROMPT.md` (round 1, task 1 only) `LEG-PROMPT-R2.md` (round 2, both tasks) `LEG-PROMPT-R3.md` (round 3, task 3) `LEG-PROMPT-R4.md` (round 4, task 3 again) and `LEG-PROMPT-R5.md` (round 5, task 4): the brief each leg gets.
 - `legs/<round>/<draft>-<model>/`: each leg's ports and `REPORT.md`.
+- `checked/modules<N>/<leg>/`: the **corrected copy** of a module leg (session 51, mod51), beside `legs/` and not inside it, because the corpus tests of `bench-syntax`, `bench-check`, `bench-ir` and `wb-cli` read every `.bench` file under `legs/` (and `bench-syntax`'s goldens list them): every original `*.bench` of the leg, edited until `bench-check` accepts it, plus stubs for the library files the task named and no leg had (`pitch.bench`, `graph.bench`, `analyze.bench`, `csv.bench`, `stats.bench`). The originals in `legs/` are the trial records and are never edited. `crates/bench-check/tests/modules_legs.rs` holds every original's codes and broken rules (`ORIGINALS`) and the corrected copies that still do not check (`CHECKED_REFUSED`, each with the rule it waits on); the rest check clean. The two cycles the task wording makes (fm.bench and graph.bench, langplay.bench and analyze.bench each use the other) are cut in the stubs by moving `OpName`, `Cable` and `Query` into the library file, which `[decide.file-imports]` requires.
+
+  **The size of each correction** (lines of the leg's own files removed and added; `stubs` is lines written for library files). A correction is a finding: the rules named are what forced it, and a rule that appears in many legs is a rule the draft or its brief taught badly.
+
+  | Leg | Lines | Removed | Added | Stubs | Rules that forced it |
+  |---|---|---|---|---|---|
+  | modules1/fm-haiku | 212 | 16 | 9 | 30 | `[builder.list]`/`[builder.map]` limits inside brackets, `[settle.hook-shapes]` (`text` takes `p`), `[decide.file-imports]` (cycle), `[settle.param-call]` (`1.0` for a `Param<f64>`), `[port.events]` |
+  | modules1/fm-sonnet | 241 | 15 | 8 | 30 | same as above |
+  | modules1/langplay-haiku | 254 | 5 | 3 | 71 | `[port.events]`, `[settle.hook-shapes]`, `[decide.file-imports]` (`Query`) |
+  | modules1/langplay-sonnet | 296 | 12 | 3 | 71 | same |
+  | modules2/fm-haiku | 227 | 15 | 14 | 14 | limits, `[decide.file-imports]` (its own graph.bench cycle), `[port.events]` |
+  | modules2/fm-sonnet | 199 | 13 | 6 | 30 | limits, `[decide.file-imports]`, `[settle.param-call]` |
+  | modules2/langplay-haiku | 240 | 4 | 2 | 71 | `[port.events]`, `[decide.file-imports]`; Program still waits on data names |
+  | modules2/langplay-sonnet | 220 | 11 | 2 | 71 | same |
+  | modules4/data-haiku | 665 | 35 | 47 | 6 | `[typed.kind]`, `[settle.parser-choices]` commas, `[lines.statements]`, `[rec.construct]` (one-field case labels), `[arg.one-field]`, `[arg.name-union]`, `[case.new-name]` labels |
+  | modules4/data-sonnet | 527 | 12 | 18 | 6 | `[typed.kind]`, `[lines.statements]`, `[map.type]` (`Row()` of an alias), `[absent.narrowing-places]` (`contains` does not narrow), `[arg.one-field]` |
+  | modules5/data-haiku | 452 | 29 | 29 | 6 | commas, `[rec.match-assign]` (an arm `=> return` needs braces), `[arg.one-field]` |
+  | modules5/data-sonnet | 424 | 5 | 5 | 6 | `[map.type]`, `[arg.one-field]` |
+  | modules6/data-haiku | 472 | 19 | 22 | 41 | commas, `[typed.value]` (an optional read into a value slot) |
+  | modules6/data-sonnet | 452 | 3 | 4 | 41 | `[settle.definite]` (a late-initialized `var` assigned in a loop) |
+  | modules7/data-haiku | 462 | 0 | 0 | 41 | none yet: `[decide.plain-read]` (a kind declared by two fields reads as `T?`) needs a test at nine reads |
+  | modules7/data-sonnet | 434 | 8 | 8 | 41 | `[settle.keywords]` (`guard` is a refused word) |
+
+  The checker was also fixed where the leg was right by MODULES.md and the checker refused it (so these cost the legs nothing): an optional lambda field called after `!= none` (`[value.fields]`), `String(<field>)` of a narrowed name (`[name.text]`), the plain read of a name map when the `language` comes after the function (`[mod.order]`), `name … from` before its `file` (`[mod.order]`), loops and `[new <Name><T>]` lists over a typed field giving typed names, typed keys in a case's `[<Name><T>: <V>]` field, a `[<Name><f64>: (<P>) -> <R>]` map of lambdas, `[<Name><T>: (<P>) -> <T>?]` declaring by result, core `contains`/`remove` on a per-entry map, and a name union as a case's field (`[arg.name-union]`). **What still does not check:** every data Program (`sales.bench`, 7 of 8) waits on data-file names in a Program (`[settle.data-checked]`, GXtglV) and, for the per-entry design, on how a Program lambda reads a column (`[typed.read]`: `r[units]` is a `Column.Value?`, never an `f64?`; spec question in the findings of this session).
 
 ## Usage
 

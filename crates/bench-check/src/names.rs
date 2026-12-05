@@ -192,7 +192,7 @@ impl Cx<'_> {
         let Some(ty) = self.sema.types.find(&TyKind::Record(b)) else {
             return false;
         };
-        self.sema.roots.contains(&b)
+        self.is_root_builder(b)
             && !self
                 .sema
                 .builders

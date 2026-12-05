@@ -303,6 +303,7 @@ impl Cx<'_> {
         }
         // Types the arguments did not settle.
         let mut cannot = false;
+        s.settle_entries();
         if let Some(p) = s.first_unbound()
             && !arity_bad
             && !s.mismatched

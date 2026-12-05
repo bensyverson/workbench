@@ -1,0 +1,16 @@
+bench 1
+
+// Stub of the task's library file, written for the corrected copy. The task has graph.bench use
+// `OpName` and `Cable` from fm.bench while fm.bench uses `order` from it: a cycle, which
+// [decide.file-imports] refuses. The stub declares the two it needs, and fm.bench takes them from here.
+pub name OpName
+
+pub record Cable {
+  from: OpName,
+  to: OpName,
+  amount: f64 in 0...8,
+}
+
+pub fn order(ops: [OpName], cables: [Cable]) -> [OpName]? {
+  return ops
+}

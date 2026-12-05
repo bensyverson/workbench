@@ -1,0 +1,181 @@
+bench 1
+use "pitch.bench" { noteHz, noteName, opHz }
+use "graph.bench" { order, Op, Cable }   // GUESS: order takes the operator names and the Cable records as the brief describes; graph.bench was not opened
+
+name Env
+
+record Settings {
+  sampleRate: int in 8000...96000 = 44100,
+  voices: int in 1...16,
+  bits: int in 4...24 = 16,            // GUESS: no usual value was given for bits
+  gain: f64 in 0...1 = 0.45,
+  transpose: int in -24...24 = 0,      // GUESS: a negative bound in a range is accepted
+  stretch: f64 in 0.25...4 = 1,
+}
+
+record EnvSpec {
+  attack: f64 in 0...10,
+  decay: f64 in 0...10,
+  sustain: f64 in 0...1,
+  release: f64 in 0...10,
+}
+
+record OpSpec {
+  ratio: f64 in 0...24,
+  level: f64 in 0...8,
+  feedback: f64 in 0...4 = 0,
+  detune: f64 in -100...100 = 0,       // GUESS: a negative bound in a range is accepted
+  velocitySens: f64 in 0...1 = 0.5,
+  env: Env,
+}
+
+record Note {
+  number: int in 0...127,
+  velocity: f64 in 0...1,
+  start: f64 in 0...60,
+  duration: f64 in 0...60,
+}
+
+record KeyEvent {
+  index: int,
+  on: bool,
+  velocity: f64,
+}
+
+pub builder FmPatch {
+  title: String,
+  settings: Settings,
+  envelopes: [Env: EnvSpec],
+  ops: [Op: OpSpec max 8],
+  cables: [Cable],
+  carriers: [Op min 1],
+  phrase: [Note min 1],
+  velocityCurve: ((f64) -> f64)?,      // GUESS: an optional function field is written with ? around the function type
+  brightness: Param<f64>?,             // GUESS: an optional Param field is written as Param<f64>?
+}
+
+union Problem {
+  selfCable(op: Op, at: Site),
+  cycle,
+  silent,
+  aliasing(op: Op, hz: f64, note: f64, at: Site),
+}
+
+record Voice {
+  note: int,
+  velocity: f64,
+  held: bool,
+  age: int,
+}
+
+record State {
+  title: String,
+  ops: [Op: OpSpec],
+  envelopes: [Env: EnvSpec],
+  cables: [Cable],
+  carriers: [Op],
+  phrase: [Note],
+  voices: [Voice max 16],
+  nextAge: int = 0,
+  played: int = 0,
+  brightness: f64 = 1,                 // STRAIN: text and the views cannot see p, so the brightness is copied into the state
+  out voiceCount: int = 0,
+  out anyHeld: bool = false,
+}
+
+pub language FmPatch {
+  fn check(p: FmPatch) -> [Problem] {
+    var problems: [Problem] = [Problem]()
+    for (i, c) in p.cables.indexed() {
+      if c.source == c.target {
+        problems.push(.selfCable(op: c.source, at: site(p.cables[i])))
+      }
+    }
+    let ordered = order(p.ops.keys, p.cables)   // GUESS: a self-cable also makes the order none, so it is reported twice
+    if ordered == none {
+      problems.push(.cycle)
+    }
+    let loud = p.carriers.any((c) => p.ops[c].level > 0)
+    if !loud {
+      problems.push(.silent)
+    }
+    let top = p.phrase.map((n) => n.number).max()
+    if top != none {
+      let note = f64(top + p.settings.transpose)
+      let nyquist = f64(p.settings.sampleRate) / 2
+      for (name, op) in p.ops {
+        let hz = opHz(op.ratio, op.detune, noteHz(note))
+        if hz > nyquist {
+          problems.push(.aliasing(op: name, hz: hz, note: note, at: site(p.ops[name])))   // GUESS: a site path may index a map by a loop name
+        }
+      }
+    }
+    return problems
+  }
+
+  fn describe(e: Problem) -> Report {
+    match e {
+      .selfCable(op, at) => Report(level: .error, message: "{op} modulates itself through a cable.", tip: "Use its feedback instead.", at: at)   // GUESS: a multi-field case binds its fields by position, and a name interpolates as its spelling
+      .cycle => Report(level: .error, message: "The cables form a cycle, so the operators have no order.")
+      .silent => Report(level: .warning, message: "Every carrier has level 0, so the patch is silent.")
+      .aliasing(op, hz, note, at) => Report(level: .warning, message: "{op} sounds at {hz:.0} Hz on {noteName(note)}, above half the sample rate, so it will alias.", at: at)
+    }
+  }
+
+  fn clock(p: FmPatch) -> Clock {
+    return .demand
+  }
+
+  fn init(p: FmPatch) -> State {
+    return State(
+      title: p.title,
+      ops: p.ops,
+      envelopes: p.envelopes,
+      cables: p.cables,
+      carriers: p.carriers,
+      phrase: p.phrase,
+      voices: [Voice max 16](),
+    )
+  }
+
+  fn step(st: inout State, p: FmPatch, key: [KeyEvent max 32]) {
+    st.brightness = if p.brightness != none { p.brightness.value } else { 1 }   // GUESS: an if expression narrows an optional field path in its then branch
+    for k in key {
+      if k.on {
+        if st.voices.count >= p.settings.voices {
+          st.voices.removeFirst()
+        }
+        let loud = if p.velocityCurve != none { p.velocityCurve(k.velocity) } else { k.velocity }   // GUESS: an optional function field can be called after the test
+        st.voices.push(Voice(note: 48 + k.index, velocity: loud, held: true, age: st.nextAge))
+        st.nextAge += 1
+        st.played += 1
+      } else {
+        var released = false
+        for (i, v) in st.voices.indexed() {
+          if !released && v.held && v.note == 48 + k.index {
+            st.voices[i].held = false   // GUESS: a field of a list item inside an inout state can be assigned
+            released = true
+          }
+        }
+      }
+    }
+    st.voiceCount = st.voices.count
+    st.anyHeld = st.voices.any((v) => v.held)
+  }
+
+  fn text(st: State, p: FmPatch) -> String {
+    var line = "{st.title}, brightness {st.brightness:.2}:"
+    for (name, op) in st.ops {
+      let mark = if st.carriers.contains(name) { "*" } else { "" }
+      line += " {name}{mark} {op.ratio}"   // GUESS: a name interpolates in a string
+    }
+    for c in st.cables {
+      line += " {c.source}>{c.target}"
+    }
+    for v in st.voices {
+      let mark = if v.held { "" } else { "~" }
+      line += " {noteName(f64(v.note))}{mark}"
+    }
+    return line
+  }
+}

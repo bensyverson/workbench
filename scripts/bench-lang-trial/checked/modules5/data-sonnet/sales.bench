@@ -1,0 +1,35 @@
+bench 1
+use "data.bench" { Analysis, SourceB, TableB, ChartB, sumOf, meanOf, rowCount }
+
+let minUnits = param(50.0, in: 0.0...500.0)
+
+pub let sales = Analysis()
+  .param(minUnits, minUnits) // STRAIN: I wanted one mention; the lambdas need the let, the slider needs a name
+  .source(orders, SourceB()
+    .file(sales)
+    .text(date)
+    .text(region)
+    .number(units)
+    .number(price)
+    .flag(returned))
+  .table(big, TableB()
+    .from(orders)
+    .filter((r) => unwrap(r[units], (u) => u >= minUnits.value, else: false)) // STRAIN: a label for the one lambda
+    .filter((r) => !(r[returned] ?? false))
+    .derive(revenue, f: (r) => unwrap(r[units], r[price], (u, p) => u * p))
+    .derive(month, f: (r) => unwrap(r[date], (d) => d.slice(0, 7))))
+  .table(monthly, TableB()
+    .from(big)
+    .group(by: [month, region], make: [
+      revenue: (g) => g.sumOf(revenue),
+      orders: (g) => f64(g.rowCount()), // STRAIN: a count is an int, but a column holds f64, String or bool only
+      avgPrice: (g) => g.meanOf(price),
+    ])
+    .sort(by: revenue, descending: true)
+    .limit(24))
+  .chart(trend, ChartB()
+    .table(monthly)
+    .mark(.line) // GUESS: an enum field is called with a member, .line
+    .x(month)
+    .y(revenue)
+    .color(region))

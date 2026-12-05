@@ -1,0 +1,14 @@
+bench 1
+
+// Stub of the task's library file, written for the corrected copy: the leg never opened it.
+pub fn noteHz(note: f64) -> f64 {
+  return 440.0 * pow(2.0, (note - 69.0) / 12.0)
+}
+
+pub fn opHz(ratio: f64, detune: f64, noteHz: f64) -> f64 {
+  return noteHz * ratio * pow(2.0, detune / 1200.0)
+}
+
+pub fn noteName(note: f64) -> String {
+  return "n{note:.0}"
+}

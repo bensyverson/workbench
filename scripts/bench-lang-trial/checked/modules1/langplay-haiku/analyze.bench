@@ -1,0 +1,71 @@
+bench 1
+
+// Stub of the task's library file, written for the corrected copy: the leg never opened it. The task has
+// the module declare `Query` while analyze.bench takes it: a cycle, which [decide.file-imports] refuses,
+// so the stub declares `Query` and the module imports it.
+pub record Query {
+  language: String,
+  source: String,
+  grammar: String,
+  depth: int,
+  simplify: bool,
+  selected: int,
+}
+
+pub record Problem {
+  line: int,
+  message: String,
+  severity: String,
+}
+
+pub record Segment {
+  start: int,
+  end: int,
+  rule: String,
+}
+
+pub record Row {
+  id: int,
+  depth: int,
+  label: String,
+}
+
+pub record LegendItem {
+  rule: String,
+  color: String,
+}
+
+pub record ResultLine {
+  text: String,
+}
+
+pub record RuleStat {
+  rule: String,
+  count: int,
+}
+
+pub record Analysis {
+  grammarOk: bool = false,
+  problems: [Problem] = [Problem](),
+  parsed: bool = false,
+  gaveUp: String = "",
+  errorLine: int = 0,
+  errorColumn: int = 0,
+  errorMessage: String = "",
+  nodeCount: int = 0,
+  steps: int = 0,
+  evalState: String = "",
+  evalOk: bool = false,
+  evalMessage: String = "",
+  result: String = "",
+  selInfo: String = "",
+  segments: [Segment] = [Segment](),
+  rows: [Row] = [Row](),
+  legend: [LegendItem] = [LegendItem](),
+  resultLines: [ResultLine] = [ResultLine](),
+  ruleStats: [RuleStat] = [RuleStat](),
+}
+
+pub fn analyze(q: Query) -> Analysis {
+  return Analysis()
+}

@@ -335,6 +335,19 @@ impl<'a> Cx<'a> {
 
     /// What a call gives a case's field: a declared name (or names) when the field declares them.
     pub(crate) fn case_field_value(&mut self, f: &FieldSig, e: ExprId) {
+        // A field that is a name union takes the bare name; its kind picks the case (`[arg.name-union]`).
+        if self.chain_depth > 0
+            && let TyKind::Union(u) = self.kind(f.ty).clone()
+            && self.name_union_cases(u).is_some()
+            && let ExprKind::Ident(n) = self.ast()[e].kind.clone()
+            && self.find_local(&n).is_none()
+            && matches!(self.src.scopes[self.file.0 as usize].lookup(&n), Lookup::None)
+        {
+            self.record(e, f.ty, Res::None);
+            let span = self.span(e);
+            self.union_names.push((f.ty, n, span, e));
+            return;
+        }
         if !f.declares || self.chain_depth == 0 {
             self.expr_as(e, f.ty);
             return;
@@ -379,7 +392,14 @@ impl<'a> Cx<'a> {
                     if self.declare_by_result(k, &ka, value, v) {
                         continue;
                     }
-                    self.declare_name(k, None, &ka);
+                    // A typed key (`[Col<f64>: V]`) declares names of the kind, each of the key's type.
+                    if let TyKind::TypedName(d, x) = self.kind(k).clone() {
+                        let kind = self.sema.types.intern(TyKind::NameKind(d));
+                        let known = (!matches!(self.kind(x), TyKind::Entry(_))).then_some(x);
+                        self.declare_name(kind, known, &ka);
+                    } else {
+                        self.declare_name(k, None, &ka);
+                    }
                     self.expr_as(value, v);
                 }
             }
@@ -397,20 +417,32 @@ impl<'a> Cx<'a> {
         let TyKind::Func { params, ret, fails } = self.kind(item).clone() else {
             return false;
         };
-        let TyKind::Entry(d) = self.kind(ret).clone() else {
+        // `(<P>) -> <T>?` declares as `(<P>) -> <T>` does: a lambda that may give nothing.
+        let maybe = self.sema.types.optional_inner(ret);
+        let TyKind::Entry(d) = self.kind(maybe.unwrap_or(ret)).clone() else {
             return false;
         };
         if !matches!(self.ast()[value].kind, ExprKind::Lambda { .. }) {
             return false;
         }
         let free = self.sema.types.fresh_param("T");
-        let want = self.sema.types.func(params, free, fails);
+        let want_ret = if maybe.is_some() {
+            self.sema.types.optional(free).unwrap_or(free)
+        } else {
+            free
+        };
+        let want = self.sema.types.func(params, want_ret, fails);
         let t = self.expr(value, Some(want));
         let mut known = None;
         if let TyKind::Func { ret: r, .. } = self.kind(t).clone()
             && r != ERROR
             && r != NEVER
         {
+            let r = if maybe.is_some() {
+                self.sema.types.optional_inner(r).unwrap_or(r)
+            } else {
+                r
+            };
             if self.listed_types(d).contains(&r) {
                 known = Some(r);
             } else {
@@ -677,7 +709,7 @@ impl<'a> Cx<'a> {
     }
 
     /// Whether some `language` in the sources names `b` as its root.
-    fn is_root_builder(&self, b: DeclRef) -> bool {
+    pub(crate) fn is_root_builder(&self, b: DeclRef) -> bool {
         self.src.files.iter().enumerate().any(|(i, f)| {
             f.parsed.file.decls.iter().any(|d| {
                 matches!(d, Decl::Language { head, .. }

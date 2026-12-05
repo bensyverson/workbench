@@ -122,7 +122,7 @@ fn resolve_type_in(src: &Sources, sema: &mut Sema, file: FileId, tparams: TParam
             }
             // A map of lambdas keyed by a name is a builder's (`[Name: (<P>) -> <R>]`); any other
             // map holds no function.
-            let by_name = matches!(sema.types.kind(k), TyKind::NameKind(_));
+            let by_name = matches!(sema.types.kind(k), TyKind::NameKind(_) | TyKind::TypedName(..));
             if matches!(sema.types.kind(k), TyKind::Func { .. })
                 || (!by_name && matches!(sema.types.kind(v), TyKind::Func { .. }))
             {

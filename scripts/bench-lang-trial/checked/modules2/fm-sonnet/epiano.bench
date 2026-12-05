@@ -1,0 +1,23 @@
+bench 1
+use "fm.bench" { FM }
+
+let curve: Param<f64> = param(2, in: 0.5...3)
+
+pub let epiano = FM()
+  .settings(voices: 6, gain: 0.4)
+  .envelope(body, attack: 0.003, decay: 1.4, sustain: 0.1, release: 0.35)
+  .envelope(tine, attack: 0.001, decay: 0.25, sustain: 0.05, release: 0.2)
+  .operator(a, ratio: 1, level: 1, velocitySensitivity: 0.6, envelope: body)
+  .operator(m, ratio: 14, level: 1, velocitySensitivity: 0.8, envelope: tine)
+  .operator(b, ratio: 1, level: 0.7, detune: 4, velocitySensitivity: 0.6, envelope: body)
+  .operator(n, ratio: 1, level: 0.9, velocitySensitivity: 0.4, envelope: body)
+  .cable(from: m, to: a, amount: 1)
+  .cable(from: n, to: b, amount: 1)
+  .carrier(a)
+  .carrier(b)
+  .note(note: 60, velocity: 0.8, start: 0, duration: 0.5)
+  .note(note: 64, velocity: 0.7, start: 0.5, duration: 0.5)
+  .note(note: 67, velocity: 0.75, start: 1, duration: 0.5)
+  .note(note: 72, velocity: 0.9, start: 1.5, duration: 1.5)
+  .velocityCurve((v) => pow(v, curve.value).clamped()) // GUESS: clamped() takes its range from the lambda's return type
+  .brightness(param(1.0, in: 0...2))

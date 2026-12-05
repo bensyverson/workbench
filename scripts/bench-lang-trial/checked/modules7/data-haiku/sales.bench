@@ -1,0 +1,35 @@
+bench 1
+use "data.bench" { Data, SourceB, TableB, ChartB, sumOf, meanOf }
+
+// GUESS: a Program's CsvFile and table names are written bare here without importing their name kinds; the braces above name only the builders and functions
+
+let minUnits = param(50.0, in: 0.0...500.0)
+
+pub let sales = Data()
+  .source(orders, SourceB()
+    .file(sales)
+    .number(units)
+    .number(price)
+    .text(date)
+    .text(region)
+    .flag(returned))
+  .table(big, TableB()
+    .from(orders)
+    .keep((r) => r[units] != none && r[units] >= minUnits.value && r[returned] != true) // GUESS: a missing returned flag counts as not returned
+    .derive(revenue, value: (r) => unwrap(r[units], r[price], (u, p) => u * p))
+    .derive(month, value: (r) => unwrap(r[date], (d) => d.slice(0, 7))))
+  .table(monthly, TableB()
+    .from(big)
+    .group(by: [month, region], make: [
+      revenue: (g) => sumOf(g, revenue),   // STRAIN: revenue is declared again here, as a key, so the name must be shared
+      orders: (g) => g.count,
+      avgPrice: (g) => meanOf(g, price),
+    ])
+    .sort(by: revenue, descending: true)
+    .limit(24))
+  .chart(trend, ChartB()
+    .draws(monthly)
+    .mark(.line)
+    .x(month)
+    .y(revenue)
+    .color(region))

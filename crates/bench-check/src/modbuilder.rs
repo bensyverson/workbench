@@ -110,7 +110,8 @@ fn field_step(src: &Sources, sema: &mut Sema, file: FileId, f: &Field) -> (TyId,
                 }
                 step.kind = nk.map(|(t, _)| t);
                 step.named_ty = nk.and_then(|(_, x)| x);
-                let read = sema.types.list(nk.map_or(k, |(t, _)| t));
+                // Read with the declaring field's typed names, as a map's keys are (`[typed.declaring-field]`).
+                let read = sema.types.list(k);
                 return (read, step);
             }
             let et = resolve_type(src, sema, file, &[], *elem);
@@ -139,7 +140,9 @@ fn field_step(src: &Sources, sema: &mut Sema, file: FileId, f: &Field) -> (TyId,
             step.kind = nk.map(|(t, _)| t);
             step.named_ty = nk.and_then(|(_, x)| x);
             step.item = Some(v);
-            (sema.types.map(nk.map_or(k, |(t, _)| t), v), step)
+            // The map reads with the declaring field's typed key, so a loop over it hands out typed names
+            // (`[typed.declaring-field]`).
+            (sema.types.map(k, v), step)
         }
         TypeKind::Func { .. } => {
             let t = resolve_type(src, sema, file, &[], node);

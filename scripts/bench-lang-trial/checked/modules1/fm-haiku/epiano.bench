@@ -1,0 +1,24 @@
+bench 1
+use "fm.bench" { FmPatch }
+
+let curvePower: Param<f64> = param(2, in: 0.5...3)
+
+pub let epiano = FmPatch()
+  .title("epiano")                     // STRAIN: the name is typed here as text too, since state and text cannot see the let's name
+  .settings(voices: 6, gain: 0.4)
+  .envelopes(body, attack: 0.003, decay: 1.4, sustain: 0.1, release: 0.35)
+  .envelopes(tine, attack: 0.001, decay: 0.25, sustain: 0.05, release: 0.2)
+  .ops(a, ratio: 1, level: 1, velocitySens: 0.6, env: body)
+  .ops(m, ratio: 14, level: 1, velocitySens: 0.8, env: tine)
+  .ops(b, ratio: 1, level: 0.7, detune: 4, velocitySens: 0.6, env: body)
+  .ops(n, ratio: 1, level: 0.9, velocitySens: 0.4, env: body)
+  .cables(source: m, target: a, amount: 1)
+  .cables(source: n, target: b, amount: 1)
+  .carriers(a)
+  .carriers(b)
+  .phrase(number: 60, velocity: 0.8, start: 0, duration: 0.5)
+  .phrase(number: 64, velocity: 0.7, start: 0.5, duration: 0.5)
+  .phrase(number: 67, velocity: 0.75, start: 1, duration: 0.5)
+  .phrase(number: 72, velocity: 0.9, start: 1.5, duration: 1.5)
+  .velocityCurve((v) => pow(v, curvePower.value))
+  .brightness(param(1.0, in: 0...2))

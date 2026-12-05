@@ -1,0 +1,179 @@
+bench 1
+use "pitch.bench" { noteHz, noteName, opHz }
+use "graph.bench" { order, OpName, Cable } // GUESS: a file may use a file that uses it back (graph.bench uses OpName and Cable from here)
+
+// GUESS: `pub` on a `name` line is how a name is exported with `use`.
+name EnvName
+
+record Settings {
+  sampleRate: int in 8000...96000 = 44100, // GUESS: the "usual" values are written as defaults
+  voices: int in 1...16,
+  bits: int in 4...24 = 16,
+  gain: f64 in 0...1 = 0.45,
+  transpose: int in -24...24 = 0,
+  stretch: f64 in 0.25...4 = 1,
+}
+
+record Envelope {
+  attack: f64 in 0...10,
+  decay: f64 in 0...10,
+  sustain: f64 in 0...1,
+  release: f64 in 0...10,
+}
+
+record Operator {
+  ratio: f64 in 0...24,
+  level: f64 in 0...8,
+  feedback: f64 in 0...4 = 0,
+  detune: f64 in -100...100 = 0,
+  velocitySensitivity: f64 in 0...1 = 0.5,
+  envelope: EnvName,
+}
+
+record Note {
+  number: int in 0...127,
+  velocity: f64 in 0...1,
+  start: f64 in 0...60,
+  duration: f64 in 0...60,
+}
+
+record KeyEvent {
+  index: int,
+  on: bool,
+  velocity: f64 in 0...1,
+}
+
+// GUESS: a pub builder may name private record types in its fields.
+pub builder Fm {
+  settings: Settings,
+  envelope: [EnvName: Envelope],
+  operator: [OpName: Operator max 8],
+  cable: [Cable],
+  carrier: [OpName min 1],
+  note: [Note min 1],
+  /// Maps a key's velocity to a loudness.
+  velocityCurve: ((f64 in 0...1) -> f64)?, // GUESS: a ranged parameter type inside a function type is allowed
+  brightness: Param<f64>?,
+}
+
+union Problem {
+  selfCable(from: OpName, at: Site),
+  cycle,
+  silent,
+  aliases(op: OpName, hz: f64, note: String, at: Site)
+}
+
+record Voice {
+  note: int,
+  velocity: f64 in 0...1,
+  held: bool,
+  age: int,
+}
+
+record State {
+  voice: [Voice max 16], // GUESS: a list field with `max` in a record, and `[Voice]()` as its empty value
+  played: int,
+  /// How many voices are sounding.
+  out sounding: int,
+  /// Whether any key is held.
+  out held: bool,
+}
+
+pub language Fm {
+  fn check(p: Fm) -> [Problem] {
+    var found: [Problem] = []
+    for (i, c) in p.cable.indexed() {
+      if c.from == c.to {
+        found.push(.selfCable(from: c.from, at: site(p.cable[i])))
+      }
+    }
+    // A self-cable is reported once, above, so it is left out of the cycle test.
+    let between = p.cable.filter((c) => c.from != c.to)
+    let sorted = order(p.operator.keys, between)
+    if sorted == none {
+      found.push(.cycle)
+    }
+    let loud = p.carrier.any((c) => p.operator[c].level > 0)
+    if !loud {
+      found.push(.silent)
+    }
+    // STRAIN: I wanted `p.note.map((n) => n.number).max()`; a loop is the form I could be sure of.
+    var top: int = 0
+    for n in p.note {
+      if n.number > top {
+        top = n.number
+      }
+    }
+    let played = f64(top + p.settings.transpose)
+    let nyquist = f64(p.settings.sampleRate) / 2.0
+    let noteText = noteName(played)
+    for op in p.operator.keys {
+      let o = p.operator[op]
+      let hz = opHz(o.ratio, o.detune, noteHz(played))
+      if hz > nyquist {
+        found.push(.aliases(op: op, hz: hz, note: noteText, at: site(p.operator[op])))
+      }
+    }
+    return found
+  }
+
+  fn describe(e: Problem) -> Report {
+    return match e {
+      .selfCable(from, at) => Report(level: .error, message: "operator {from} modulates itself", tip: "use its feedback instead", at: at)
+      .cycle => Report(level: .error, message: "the cables form a cycle")
+      .silent => Report(level: .warning, message: "every carrier has level 0, so the patch is silent")
+      .aliases(op, hz, note, at) => Report(level: .warning, message: "operator {op} sounds at {hz:.0} Hz on {note}, above half the sample rate, so it will alias", tip: "lower its ratio or the phrase's top note", at: at)
+    }
+  }
+
+  fn clock(p: Fm) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Fm) -> State {
+    return State(voice: [Voice max 16](), played: 0, sounding: 0, held: false)
+  }
+
+  fn step(st: inout State, p: Fm, key: [KeyEvent max 32]) {
+    for k in key {
+      if k.on {
+        while st.voice.count >= p.settings.voices {
+          st.voice.removeFirst()
+        }
+        var loud: f64 = k.velocity
+        if p.velocityCurve != none {
+          loud = p.velocityCurve(k.velocity)
+        }
+        // STRAIN: a curve returns a plain f64, but the voice's velocity is ranged, so it must go through clamped().
+        st.voice.push(Voice(note: 48 + k.index, velocity: loud.clamped(), held: true, age: st.played))
+        st.played += 1
+      } else {
+        for i in 0..<st.voice.count {
+          if st.voice[i].held && st.voice[i].note == 48 + k.index {
+            st.voice[i].held = false
+            break
+          }
+        }
+      }
+    }
+    st.sounding = st.voice.count
+    st.held = st.voice.any((v) => v.held)
+  }
+
+  fn text(st: State, p: Fm) -> String {
+    var line = "{p.name}:"
+    for op in p.operator.keys {
+      let o = p.operator[op]
+      let star = if p.carrier.contains(op) { "*" } else { "" }
+      line += " {op}{star} {o.ratio}"
+    }
+    for c in p.cable {
+      line += " {c.from}->{c.to} {c.amount}"
+    }
+    for v in st.voice {
+      let mark = if v.held { "" } else { "~" }
+      line += " {noteName(f64(v.note))}{mark}"
+    }
+    return line
+  }
+}

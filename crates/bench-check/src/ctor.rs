@@ -472,6 +472,13 @@ impl Cx<'_> {
                 if args.len() == 1 && args[0].label.is_none() {
                     // `String(<name>)` is the name's text; anything else is a list of Chars.
                     let t = self.expr(args[0].value, Some(want));
+                    // A name in an optional place that a test opened is a name (`[name.text]`).
+                    let t = match self.sema.types.optional_inner(t) {
+                        Some(inner) if matches!(self.kind(inner), TyKind::NameKind(_) | TyKind::TypedName(..)) => {
+                            self.open(args[0].value, t)
+                        }
+                        _ => t,
+                    };
                     let from = if matches!(self.kind(t), TyKind::NameKind(_) | TyKind::TypedName(..)) {
                         StringFrom::Name
                     } else if self.coerce(args[0].value, t, want) {

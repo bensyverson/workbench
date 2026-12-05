@@ -64,6 +64,20 @@ bad!(
     concat!(module!(), "fn f(p: B) -> f64 { return p.curve(\"x\") }")
 );
 
+// An optional lambda field, `((f64) -> f64)?`, is tested with `!= none` and then called as any lambda field
+// is (`[value.fields]`); an untested call is refused as any optional use is.
+ok!(
+    value_optional_lambda_field_ok,
+    "value.fields",
+    "pub builder B { curve: ((f64) -> f64)?, step: f64 }\npub language B {}\nfn f(p: B, x: f64) -> f64 {\n if p.curve != none { return p.curve(x) }\n return x\n}\nfn g(p: B, x: f64) -> f64 { return if p.curve != none { p.curve(x) } else { x } }"
+);
+bad!(
+    value_optional_lambda_field_untested_bad,
+    "value.fields",
+    codes::NOT_NARROWED,
+    "pub builder B { curve: ((f64) -> f64)?, step: f64 }\npub language B {}\nfn f(p: B, x: f64) -> f64 { return p.curve(x) }"
+);
+
 // ---- [settle.builder-equality] `==` on a builder value is refused ----
 ok!(
     builder_equality_ok,

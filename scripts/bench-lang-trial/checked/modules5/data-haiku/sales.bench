@@ -1,0 +1,31 @@
+bench 1
+use "data.bench" { Analysis, Reads, Pipe, Plot, Origin, Order, Mark, Csv, sum, mean }
+
+// The param is a top-level let, as modules.md's examples show it.
+let minUnits = param(50.0, in: 0.0...500.0)
+
+pub let sales = Analysis()
+  .source(orders, Reads()
+    .file(sales)                    // the Csv name `sales`, not the let below
+    .number(units)
+    .number(price)
+    .text(date)
+    .text(region)
+    .flag(returned))
+  .table(big, Pipe()
+    .from(orders)
+    .filter((r) => unwrap(r[units], (u) => u >= minUnits.value, else: false))
+    .filter((r) => r[returned] != true)
+    .deriveNumber(revenue, value: (r) => unwrap(r[units], r[price], (u, p) => u * p) ?? 0.0)   // STRAIN: a derived cell cannot be empty, so the fallback is a made-up 0.0
+    .deriveText(month, value: (r) => (r[date] ?? "").slice(0, 7)))
+  .table(monthly, Pipe()
+    .from(big)
+    .group(by: [month, region], numbers: [revenue: (g) => g.sum(revenue), avgPrice: (g) => g.mean(price)], counts: [orders: (g) => g.count])
+    .sort(by: revenue, order: .descending)
+    .limit(24))
+  .chart(trend, Plot()
+    .draws(monthly)
+    .mark(.line)
+    .x(month)
+    .y(revenue)
+    .color(region))
