@@ -54,8 +54,8 @@ fn decoder_refuses_an_overlong_string_length() {
 
 /// A forged length of zero-width items allocates and loops without bound.
 #[test]
-#[ignore = "to file: forged length of zero-width items; decode(List<empty record>) loops and allocates by n"]
-fn decoder_bounds_a_forged_length_of_zero_width_items() {
+#[ignore = "red probe for n5GGi6: decode(List<empty record>) loops and allocates by a forged n"]
+fn red_probe_decoder_bounds_a_forged_length_of_zero_width_items() {
     let c = checked(SRC);
     let ty = param_ty(&c, "units");
     let good = encode(&c, ty, &Val::list(vec![])).unwrap();
@@ -96,8 +96,8 @@ fn json_writer_reader_round_trip_minus_zero_and_f32() {
 }
 
 #[test]
-#[ignore = "to file: wb_base::json::parse keeps one of two equal object keys, so the strict reader cannot see the duplicate"]
-fn json_duplicate_object_keys_are_refused_or_parser_refuses() {
+#[ignore = "red probe for dh92at: wb_base::json::parse keeps one of two equal object keys"]
+fn red_probe_json_duplicate_object_keys_are_refused_or_parser_refuses() {
     let c = checked(SRC);
     let ty = param_ty(&c, "p");
     if let Ok(j) = parse(r#"{"a":1,"a":2,"b":[]}"#) {
