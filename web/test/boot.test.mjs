@@ -26,7 +26,7 @@ test("the page boots, plots, offers a download and survives a panic", { skip }, 
   const doc = installDocument({ "wb-root": root, "wb-wasm": wasm, "wb-docs": docs });
   const downloads = [];
   globalThis.URL.createObjectURL = (b) => { downloads.push(b); return "blob:fake"; };
-  globalThis.location = { search: "?trace" };
+  globalThis.location = { search: "?trace", hash: "#events" }; // a viewer that drops the query keeps the hash
   globalThis.window = globalThis;
   await import("../boot.js");
 
@@ -34,6 +34,28 @@ test("the page boots, plots, offers a download and survives a panic", { skip }, 
   await until("the picker's options", () => root.find("option").length >= 3);
   await until("the plot", () => root.find("path").length === 1 && /Result\s*216 points/.test(root.textContent));
   assert.match(root.textContent, /ok/);
+
+  // `#events`: the editor's events are listed in a panel, and the console can read them.
+  const ta0 = root.find("textarea")[0];
+  const press = (key, code, keyCode) => { for (const f of ta0.listeners.keydown) f({ key, code, keyCode, isComposing: false, preventDefault() {} }); };
+  const panel = () => doc.body.children.find((c) => c.id === "wb-events");
+  assert.ok(panel(), "the event log is shown");
+  press("q", "KeyQ", 81);
+  assert.match(globalThis.wbEvents().at(-1), /keydown key=q code=KeyQ keyCode=81 isComposing=false$/);
+  assert.match(panel().find("pre")[0].textContent, /keydown key=q/);
+  // Ctrl+Alt+E (Ctrl+Option+E: the layout's key is a dead key there, so the physical key decides) hides it and stops logging, and shows it again.
+  const toggle = { key: "Dead", code: "KeyE", keyCode: 69, ctrlKey: true, altKey: true };
+  assert.ok(doc.key(toggle).prevented);
+  assert.equal(panel(), undefined, "hidden");
+  const n = globalThis.wbEvents().length;
+  press("r", "KeyR", 82);
+  assert.equal(globalThis.wbEvents().length, n, "no line while off");
+  assert.ok(!doc.key({ key: "e", code: "KeyE", keyCode: 69, metaKey: true }).prevented, "Cmd+E is not the toggle");
+  doc.key(toggle);
+  assert.ok(panel(), "shown again");
+  press("s", "KeyS", 83);
+  assert.match(globalThis.wbEvents().at(-1), /keydown key=s/);
+  assert.match(globalThis.wbEvents().at(-2), /keydown key=q/, "the lines from before the hide are kept");
 
   // The download button asks the core, which asks for the wasm, and the file reaches the browser.
   root.find("button")[0].click();

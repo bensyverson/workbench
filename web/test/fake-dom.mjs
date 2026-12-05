@@ -55,6 +55,10 @@ export function installDocument(byId = {}) {
     createElementNS: (_ns, t) => new El(t),
     getElementById: (id) => byId[id] ?? null,
     body: new El("body"),
+    listeners: {},
+    addEventListener(k, f) { (this.listeners[k] ||= []).push(f); },
+    /** Fires a key at the document, as a key the page's own elements do not stop. */
+    key(e) { const ev = { preventDefault() { ev.prevented = true; }, ...e }; for (const f of this.listeners.keydown || []) f(ev); return ev; },
   };
   return globalThis.document;
 }

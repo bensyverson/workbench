@@ -463,6 +463,37 @@ mod tests {
         assert_eq!((s.start, s.del, s.text.as_str()), (0, 2, ""));
     }
 
+    /// WebKit confirms a composition by deleting the pending text (`deleteCompositionText`) and
+    /// inserting the final text (`insertFromComposition`), both before `compositionend`. The
+    /// delete empties the composition's group (popped); the insert is then the one step.
+    #[test]
+    fn a_webkit_commit_is_one_undo_step() {
+        let mut m = model("a");
+        m.begin_composition();
+        for (i, s) in [
+            "n",
+            "\u{306b}",
+            "\u{306b}h",
+            "\u{306b}\u{307b}",
+            "\u{65e5}\u{672c}\u{8a9e}",
+        ]
+        .iter()
+        .enumerate()
+        {
+            m.replace_all(format!("a{s}"), 1 + s.encode_utf16().count(), i as f64);
+        }
+        m.replace_all("a".into(), 1, 10.0);
+        assert_eq!(m.history.depths(), (0, 0), "the emptied group is dropped");
+        m.replace_all("a\u{65e5}\u{672c}\u{8a9e}".into(), 4, 11.0);
+        m.end_composition(12.0);
+        assert_eq!(m.history.depths(), (1, 0));
+        let s = m.undo(20.0).unwrap();
+        assert_eq!((s.start, s.del, s.text.as_str()), (1, 3, ""));
+        assert_eq!(m.text, "a");
+        m.redo(21.0).unwrap();
+        assert_eq!(m.text, "a\u{65e5}\u{672c}\u{8a9e}");
+    }
+
     #[test]
     fn lines_are_counted_in_bytes_and_a_final_newline_makes_an_empty_line() {
         let m = model("a\n\u{e9}\n");

@@ -31,6 +31,7 @@ let settled = s.tick(300.0);                             // checks, runs `one`, 
 - **No workbench vocabulary.** The result views are chosen by a value's shape, never by what it means; the picker lists the file's functions that take no parameters.
 - **The text is decided here, once.** The page never diffs or stores the document: it reports ranges, or hands the whole box over and the core diffs.
 - **Replacing the document clears the undo history**, so an old step never edits new text.
+- **A composition is one step in WebKit's commit order too.** WebKit confirms a composition by deleting the pending text, inserting the final text, then firing `compositionend`; the delete empties the composition's group (it is dropped) and the insert, still composing, becomes the step (`model::tests::a_webkit_commit_is_one_undo_step`).
 - **Every frame carries a hash of the whole text** (`wb_abi::text_hash` over the UTF-16 units the core holds), so the page's idle check compares content. An unpaired surrogate in what the page hands over is U+FFFD here, and the page replaces it in the box too.
 - **Frames carry the window only**: line starts, text and spans for the lines asked for, so a key's frame is a few KB on a 10,000-line file.
 - **A frame patches only what changed** (status, picker options, findings rows, result), compared against what the page shows.

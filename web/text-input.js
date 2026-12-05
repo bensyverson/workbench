@@ -94,7 +94,33 @@ export function highlightHtml(f) {
  * @property {(on: boolean) => Promise<unknown>} compose
  * @property {(lo: number, hi: number) => Promise<unknown>} window
  * @property {() => boolean} idle no calls are in flight
+ * @property {(line: string) => void} [log] each input, key and composition event, each step and each change of the core's undo depth, as one line; read at each event, so it can be set and unset while the editor runs; absent, no line is built
  */
+
+/**
+ * The undo or redo a key asks for, or null. The layout's letter decides (so AZERTY's Cmd+W is
+ * not undo); a layout whose letter is not Latin (Cyrillic, Greek) falls back to the physical key.
+ * @param {KeyboardEvent} e
+ * @returns {"undo" | "redo" | null}
+ */
+function historyKey(e) {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey) return null;
+  const k = typeof e.key === "string" ? e.key.toLowerCase() : "";
+  const letter = /^[a-z]$/.test(k) ? k : e.code === "KeyZ" ? "z" : e.code === "KeyY" ? "y" : "";
+  if (letter === "z") return e.shiftKey ? "redo" : "undo";
+  if (letter === "y") return "redo";
+  return null;
+}
+
+/** An event as one line of the event log. @param {any} e */
+function describe(e) {
+  if (e.type === "keydown" || "key" in e) {
+    const mods = ["meta", "ctrl", "alt", "shift"].filter((m) => e[m + "Key"]).join(" ");
+    return `key=${e.key} code=${e.code} keyCode=${e.keyCode} isComposing=${e.isComposing}${mods ? " " + mods : ""}`;
+  }
+  if ("inputType" in e) return `${e.inputType} isComposing=${e.isComposing} data=${JSON.stringify(e.data)}`;
+  return `data=${JSON.stringify(e.data)}`;
+}
 
 /**
  * @param {HTMLElement} host
@@ -107,6 +133,10 @@ export function createEditor(host, hooks) {
   const ta = /** @type {HTMLTextAreaElement} */ (host.querySelector("textarea"));
   const state = {
     composing: false,
+    /** @type {ReturnType<typeof setTimeout> | undefined} set from compositionend until the page's composition ends, a task later */
+    endTimer: undefined,
+    /** The core's undo and redo depth in the last frame logged. */
+    depths: "",
     /** The selection as the last beforeinput saw it. */
     pre: { start: 0, end: 0, type: "", data: /** @type {string | null} */ (null) },
     lastLen: 0,
@@ -132,6 +162,12 @@ export function createEditor(host, hooks) {
     state.painted = { lo: f.winLo, hi: f.winHi, nlines: f.nlines };
     state.lastLen = f.textLen;
     state.lastHash = f.textHash;
+    const log = hooks.log;
+    if (log) {
+      const d = `undo=${f.undoDepth} redo=${f.redoDepth}`;
+      if (d !== state.depths || f.hasEdit) log(`  core ${d}${f.hasEdit ? " (step applied)" : ""}`);
+      state.depths = d;
+    } else state.depths = ""; // a log turned on later starts with the depth
     place();
     // The first paint of a frame whose window is not where the user is looking asks for the right one.
     refreshWindow();
@@ -202,8 +238,11 @@ export function createEditor(host, hooks) {
   }
 
   ta.addEventListener("beforeinput", (e) => {
+    hooks.log?.(`beforeinput ${describe(e)}`);
     if (e.inputType === "historyUndo" || e.inputType === "historyRedo") {
       e.preventDefault();
+      // The browser undoes only with no composition open, whatever the page last heard.
+      if (e.isComposing === false) endStaleComposition();
       void step(e.inputType === "historyRedo");
       return;
     }
@@ -221,6 +260,7 @@ export function createEditor(host, hooks) {
     const { start, end, type, data } = state.pre;
     const ev = /** @type {InputEvent} */ (e);
     const caret = ta.selectionStart;
+    hooks.log?.(`input ${describe(e)} len=${ta.value.length}`);
     scheduleVerify();
     if (!ev.isComposing && !state.composing) {
       // Edits the selection describes: no read of the whole text.
@@ -247,27 +287,65 @@ export function createEditor(host, hooks) {
 
   /** Undo and redo are the core's; the box's own history is cancelled everywhere it could start. @param {boolean} redo */
   async function step(redo) {
-    if (state.composing) return;
+    const what = redo ? "redo" : "undo";
+    if (state.composing) {
+      // The IME owns the text under a composition; the core's history waits until it ends.
+      hooks.log?.(`  ${what} skipped: a composition is open`);
+      return;
+    }
     state.stepping++;
     try {
-      await (redo ? hooks.redo() : hooks.undo());
+      const r = /** @type {{ frame?: unknown } | undefined} */ (await (redo ? hooks.redo() : hooks.undo()));
+      if (!(r && r.frame)) hooks.log?.(`  ${what}: nothing to ${what}`);
     } finally {
       state.stepping--;
       scheduleVerify();
     }
   }
+
+  /** Ends the page's composition now: compositionend's deferred end, or one the browser closed without it. */
+  function endComposition() {
+    clearTimeout(state.endTimer);
+    state.endTimer = undefined;
+    state.composing = false;
+    void hooks.compose(false);
+    scheduleVerify();
+  }
+
+  /**
+   * The browser says no composition is open (an event's isComposing is false): a composition the
+   * page still holds ended without a compositionend (WebKit's confirmComposition() sends none when
+   * it holds no composition node), and would otherwise swallow every undo from here on.
+   */
+  function endStaleComposition() {
+    if (!state.composing) return;
+    hooks.log?.(state.endTimer === undefined ? "  composition ended without compositionend" : "  composition ended early");
+    endComposition();
+  }
+
   ta.addEventListener("keydown", (e) => {
-    const k = e.key.toLowerCase();
-    if ((e.metaKey || e.ctrlKey) && !e.altKey && (k === "z" || k === "y")) {
+    const want = historyKey(e);
+    hooks.log?.(`keydown ${describe(e)}${want ? " → " + want : ""}`);
+    // 229 ("Process") is a key the IME took; WebKit sends the one that committed after compositionend.
+    if (e.isComposing === false && (want || (e.keyCode !== 229 && e.key !== "Process"))) endStaleComposition();
+    if (want) {
       e.preventDefault();
-      void step(k === "y" || e.shiftKey);
+      void step(want === "redo");
     }
   });
 
-  ta.addEventListener("compositionstart", () => { state.composing = true; void hooks.compose(true); });
-  ta.addEventListener("compositionend", () => {
+  ta.addEventListener("compositionstart", (e) => {
+    hooks.log?.(`compositionstart ${describe(e)}`);
+    // A new composition in the task the last one ended in: end that one first, or its deferred end would close this one.
+    if (state.endTimer !== undefined) endComposition();
+    state.composing = true;
+    void hooks.compose(true);
+  });
+  ta.addEventListener("compositionend", (e) => {
+    hooks.log?.(`compositionend ${describe(e)}`);
     // After the trailing input event, which some browsers send after compositionend.
-    setTimeout(() => { state.composing = false; void hooks.compose(false); scheduleVerify(); }, 0);
+    clearTimeout(state.endTimer);
+    state.endTimer = setTimeout(endComposition, 0);
   });
 
   /**

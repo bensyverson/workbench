@@ -42,6 +42,69 @@ let lastText = "";
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let timer;
 
+/** What turns the event log on from the start: `?events`, or `#events` where a viewer drops the query. */
+const EVENTS_WORD = "events";
+
+/** The event log while it is on; null when off (the editor then builds no line). @type {ReturnType<typeof eventsView> | null} */
+let eventLog = null;
+/** @type {ReturnType<typeof eventsView> | null} */
+let eventsMade = null;
+
+/** Shows the event log and starts logging, or hides it and stops. Its lines are kept across a hide. @param {boolean} on */
+function setEvents(on) {
+  if (on) {
+    eventsMade ??= eventsView();
+    if (!eventsMade.box.isConnected) document.body.appendChild(eventsMade.box);
+    eventLog = eventsMade;
+  } else {
+    eventsMade?.box.remove();
+    eventLog = null;
+  }
+}
+
+/** Ctrl+Alt+E (Ctrl+Option+E on a Mac) toggles the log: the way to reach it where neither the query nor the hash survives. */
+function listenForEventsKey() {
+  document.addEventListener("keydown", (e) => {
+    if (e.code === "KeyE" && e.ctrlKey && e.altKey && !e.metaKey) {
+      e.preventDefault();
+      setEvents(!eventLog);
+    }
+  }, true);
+}
+
+/**
+ * A panel listing each key, input and composition event the editor sees, and the core's undo
+ * depth after it, for checking an IME by hand. `wbEvents()` in the console returns the lines.
+ */
+function eventsView() {
+  const MAX_LINES = 400;
+  /** @type {string[]} */
+  const lines = [];
+  const box = document.createElement("div");
+  box.id = "wb-events";
+  const copy = document.createElement("button");
+  copy.textContent = "Copy";
+  copy.addEventListener("click", () => { void navigator.clipboard.writeText(lines.join("\n")); });
+  const clear = document.createElement("button");
+  clear.textContent = "Clear";
+  const pre = document.createElement("pre");
+  clear.addEventListener("click", () => { lines.length = 0; pre.textContent = ""; });
+  box.appendChild(copy);
+  box.appendChild(clear);
+  box.appendChild(pre);
+  /** @type {any} */ (window).wbEvents = () => lines.slice();
+  return {
+    box,
+    /** @param {string} line */
+    add: (line) => {
+      lines.push(`${now().toFixed(0).padStart(7)} ${line}`);
+      if (lines.length > MAX_LINES) lines.splice(0, lines.length - MAX_LINES);
+      pre.textContent = lines.join("\n");
+      pre.scrollTop = pre.scrollHeight;
+    },
+  };
+}
+
 /** A core that fails again and again is left alone: this many restarts in this many milliseconds. */
 const RESTART_CAP = 2;
 const RESTART_WINDOW_MS = 10000;
@@ -71,6 +134,7 @@ const dom = createDom(root, {
       compose: (on) => send("compose", [on ? 1 : 0, now()]),
       window: (lo, hi) => send("window", [lo, hi]),
       idle: () => host.pending() === 0,
+      get log() { return eventLog ? eventLog.add : undefined; },
     });
   },
 });
@@ -173,6 +237,8 @@ function traceView() {
 }
 
 async function main() {
+  listenForEventsKey();
+  if (location.search.includes(EVENTS_WORD) || (location.hash || "").includes(EVENTS_WORD)) setEvents(true);
   wasm = await readWasm();
   const docs = readDocs();
   if (docs.length) docName = docs[0].name;
