@@ -377,3 +377,30 @@ fn what_the_formatter_does_not_parse_it_refuses() {
         assert!(format(src).is_err(), "{src:?}");
     }
 }
+
+// ---- review (rev48-fmt) ----
+
+#[test]
+fn a_doc_comment_moved_out_of_an_expression_does_not_document_the_next_declaration() {
+    // A trailing `///` is a plain comment; on a line of its own it is a doc. Moving it after its
+    // statement must not make it the doc of what follows.
+    for next in ["let B = 3", "record R { a: int }", "enum E { a }"] {
+        let src = format!("bench 1\nlet A = 1 + /// why\n  2\n{next}\n");
+        let out = fmt(&src);
+        assert_eq!(shape(&src), shape(&out), "{out}");
+        assert_eq!(fmt(&out), out);
+    }
+}
+
+#[test]
+fn a_comment_inside_the_header_or_a_use_line_is_stable() {
+    for src in [
+        "bench // cm\n 1\nfn f() {}\n",
+        "bench 1\nuse \"pkg\"\nuse // cm\n \"x.bench\"\n",
+        "bench 1\nuse \"pkg\"\nuse /// cm\n \"x.bench\"\nlet A = 1\n",
+    ] {
+        let once = fmt(src);
+        assert_eq!(fmt(&once), once, "{src:?}");
+        assert_eq!(shape(src), shape(&once));
+    }
+}

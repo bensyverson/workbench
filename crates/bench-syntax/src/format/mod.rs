@@ -65,6 +65,9 @@ struct Entry {
     start: usize,
     end: usize,
     kind: Kind,
+    /// A `///` comment from inside the item was moved to a line of its own after it; at the top
+    /// level a blank line must follow, or it would document the next declaration.
+    moved_doc: bool,
 }
 
 pub(crate) struct Fmt<'a> {
@@ -156,8 +159,20 @@ impl<'a> Fmt<'a> {
                 out.push(comment_entry(c));
             }
             let (d, kind) = build(self, it);
+            // After the header or a `use` a blank line is owed before whatever follows, comments
+            // included, so a stray comment there is its own entry: left on the item it would
+            // print without that blank the first time and with it the second.
+            let apart = matches!(kind, Kind::Header | Kind::Use);
             let (mut tail, mut last) = (vec![d], end);
+            let mut moved_doc = false;
+            let mut after = Vec::new();
             while let Some(c) = self.take_before(end) {
+                if apart {
+                    last = last.max(c.end);
+                    after.push(comment_entry(c));
+                    continue;
+                }
+                moved_doc |= c.text.starts_with("///") && !c.text.starts_with("////");
                 tail.push(Doc::HardLine);
                 tail.push(text(c.text.clone()));
                 last = last.max(c.end);
@@ -167,6 +182,8 @@ impl<'a> Fmt<'a> {
                 if tail.len() > 1 {
                     tail.push(Doc::HardLine);
                     tail.push(text(c.text.clone()));
+                } else if apart && !after.is_empty() {
+                    after.push(comment_entry(c));
                 } else {
                     tail.push(Doc::Suffix(format!(" {}", c.text)));
                 }
@@ -175,9 +192,11 @@ impl<'a> Fmt<'a> {
             out.push(Entry {
                 doc: concat(tail),
                 start,
-                end: last,
+                end: if apart { end } else { last },
                 kind,
+                moved_doc,
             });
+            out.extend(after);
         }
         while let Some(c) = self.take_before(limit) {
             out.push(comment_entry(c));
@@ -194,7 +213,7 @@ impl<'a> Fmt<'a> {
         for (i, e) in entries.iter().enumerate() {
             if i > 0 {
                 out.push(Doc::HardLine);
-                if forced[i] || self.blank_between(entries[i - 1].end, e.start) {
+                if forced[i] || (top && entries[i - 1].moved_doc) || self.blank_between(entries[i - 1].end, e.start) {
                     out.push(Doc::HardLine);
                 }
             }
@@ -357,5 +376,6 @@ fn comment_entry(c: &Comment) -> Entry {
         start: c.start,
         end: c.end,
         kind: Kind::Comment,
+        moved_doc: false,
     }
 }
