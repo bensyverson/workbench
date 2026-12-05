@@ -190,6 +190,16 @@ pub extern "C" fn panic_notice(message: *const u8, len: usize) -> i32 {
     })
 }
 
+/// The core failed again and the page gave up restarting it; the notice says so.
+#[unsafe(no_mangle)]
+pub extern "C" fn stopped_notice(message: *const u8, len: usize) -> i32 {
+    let m = String::from_utf8_lossy(bytes(message, len)).into_owned();
+    with(|s| {
+        let f = s.session.stopped_notice(&m);
+        answer(s, f)
+    })
+}
+
 /// The document's text as UTF-16 units at `frame_ptr()`; returns the unit count.
 #[unsafe(no_mangle)]
 pub extern "C" fn text_units() -> i32 {

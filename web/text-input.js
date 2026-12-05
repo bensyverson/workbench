@@ -6,11 +6,11 @@
 // Per-key cost stays flat in the document's size: an edit is derived from the selection the
 // browser reports, not from reading the whole text back; the highlight text comes from the
 // frame (the visible window), never from the textarea.
-import { SPAN_KIND, SENTINEL } from "./abi.js";
+import { SPAN_KIND, SENTINEL, hashUnits } from "./abi.js";
 
 const LINE_HEIGHT = 20; // px; must match host.css
 const MARGIN_LINES = 60; // lines painted above and below the visible ones
-const VERIFY_AFTER_MS = 400; // idle time before the box's length is compared with the core's
+const VERIFY_AFTER_MS = 400; // idle time before the box's content is compared with the core's
 
 /** @type {Record<number, string>} */
 const CLASS_OF_KIND = {
@@ -23,6 +23,17 @@ const CLASS_OF_KIND = {
   [SPAN_KIND.FN_NAME]: "k-fn",
   [SPAN_KIND.DOC_COMMENT]: "k-doc",
 };
+
+/**
+ * What the core will hold of a text: lines end in LF (a textarea's value already does, and a
+ * file may not) and an unpaired surrogate is U+FFFD (as the core reads one), so the box and
+ * the core start from, and stay at, the same characters.
+ * @param {string} s
+ */
+export function normalizeText(s) {
+  const lf = s.includes("\r") ? s.replace(/\r\n?/g, "\n") : s;
+  return typeof lf.toWellFormed === "function" ? lf.toWellFormed() : lf.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd");
+}
 
 const escapeHtml = (/** @type {string} */ s) => s.replace(/[&<>"]/g, (c) => (c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&quot;"));
 
@@ -99,6 +110,10 @@ export function createEditor(host, hooks) {
     /** The selection as the last beforeinput saw it. */
     pre: { start: 0, end: 0, type: "", data: /** @type {string | null} */ (null) },
     lastLen: 0,
+    /** The core's hash of its text, from the last frame. */
+    lastHash: /** @type {number | undefined} */ (undefined),
+    /** Undos and redos posted whose steps are not yet applied: the box's offsets are about to move. */
+    stepping: 0,
     painted: { lo: 0, hi: 0, nlines: 0 },
     asking: false,
     /** The window last asked for, so an answer that does not cover the view cannot make the page ask forever. */
@@ -116,6 +131,7 @@ export function createEditor(host, hooks) {
     layer.innerHTML = highlightHtml(f);
     state.painted = { lo: f.winLo, hi: f.winHi, nlines: f.nlines };
     state.lastLen = f.textLen;
+    state.lastHash = f.textHash;
     place();
     // The first paint of a frame whose window is not where the user is looking asks for the right one.
     refreshWindow();
@@ -146,11 +162,12 @@ export function createEditor(host, hooks) {
 
   /** Replaces the document (a load): the box, the scroll and the caret start over. @param {string} text */
   function setText(text) {
-    ta.value = text;
+    ta.value = normalizeText(text);
     ta.scrollTop = 0;
     ta.scrollLeft = 0;
     ta.setSelectionRange(0, 0);
-    state.lastLen = text.length;
+    state.lastLen = ta.value.length;
+    state.lastHash = undefined;
     state.painted = { lo: 0, hi: 0, nlines: 0 };
   }
 
@@ -159,17 +176,40 @@ export function createEditor(host, hooks) {
     state.verifyTimer = setTimeout(verify, VERIFY_AFTER_MS);
   };
 
-  /** Compares the box's length with the core's once the page is quiet, and heals a difference. */
+  /**
+   * The box's whole text as the core will read it. A character the core would replace (an
+   * unpaired surrogate) is replaced in the box too, keeping the selection.
+   */
+  function boxText() {
+    const raw = ta.value;
+    const text = normalizeText(raw);
+    if (text !== raw) {
+      const [a, b] = [ta.selectionStart, ta.selectionEnd];
+      ta.value = text;
+      ta.setSelectionRange(a, b);
+    }
+    return text;
+  }
+
+  /** Compares the box with the core's text (length, then a hash of the content) once the page is quiet, and heals a difference. */
   async function verify() {
-    if (state.composing) return; // compositionend schedules the check
+    if (state.composing || state.stepping > 0) return; // compositionend and the step's reply schedule the check
     if (!hooks.idle()) return scheduleVerify();
-    if (ta.value.length !== state.lastLen) await hooks.replace(ta.value, ta.selectionEnd, performance.now());
+    const text = boxText();
+    if (text.length !== state.lastLen || (state.lastHash !== undefined && hashUnits(text) !== state.lastHash)) {
+      await hooks.replace(text, ta.selectionEnd, performance.now());
+    }
   }
 
   ta.addEventListener("beforeinput", (e) => {
     if (e.inputType === "historyUndo" || e.inputType === "historyRedo") {
       e.preventDefault();
-      step(e.inputType === "historyRedo");
+      void step(e.inputType === "historyRedo");
+      return;
+    }
+    // An edit now would be described against text the pending step is about to change.
+    if (state.stepping > 0) {
+      e.preventDefault();
       return;
     }
     state.pre = { start: ta.selectionStart, end: ta.selectionEnd, type: e.inputType, data: e.data };
@@ -196,19 +236,25 @@ export function createEditor(host, hooks) {
       }
     }
     // Anything else (a paste, a forward delete, an IME update): the core finds the change.
-    void hooks.replace(ta.value, ta.selectionEnd, t0);
+    void hooks.replace(boxText(), ta.selectionEnd, t0);
   });
 
   /** @param {number} start @param {number} end @param {string} text @param {number} t0 */
   async function send(start, end, text, t0) {
     const code = await hooks.edit(start, end, text, t0);
-    if (code === -1) await hooks.replace(ta.value, ta.selectionEnd, t0);
+    if (code === -1) await hooks.replace(boxText(), ta.selectionEnd, t0);
   }
 
   /** Undo and redo are the core's; the box's own history is cancelled everywhere it could start. @param {boolean} redo */
   async function step(redo) {
     if (state.composing) return;
-    await (redo ? hooks.redo() : hooks.undo());
+    state.stepping++;
+    try {
+      await (redo ? hooks.redo() : hooks.undo());
+    } finally {
+      state.stepping--;
+      scheduleVerify();
+    }
   }
   ta.addEventListener("keydown", (e) => {
     const k = e.key.toLowerCase();
@@ -238,6 +284,8 @@ export function createEditor(host, hooks) {
     paint,
     setText,
     applyStep,
+    /** Makes the box read-only: the core is gone for good, and what is in it is what the person can copy out. */
+    freeze: () => { ta.readOnly = true; },
     /** The box's whole text: for a restart and for checks, never per key. */
     text: () => ta.value,
     focus: () => ta.focus(),

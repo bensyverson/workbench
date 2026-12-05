@@ -24,6 +24,7 @@ const DECODER: &str = r#"
  * @typedef {object} Frame
  * @property {number} flags
  * @property {number} textLen the document's length in UTF-16 units
+ * @property {number} textHash `hashUnits` of the whole document
  * @property {number} nlines
  * @property {number} winLo
  * @property {number} winHi
@@ -44,6 +45,28 @@ const DECODER: &str = r#"
  * @property {string} panic
  * @property {(off: number, len: number) => string} str a blob string
  */
+
+/**
+ * FNV-1a over UTF-16 units: the core's `wb_abi::text_hash`. An unpaired surrogate counts as
+ * U+FFFD, as it does where the core reads it, so a text the core would normalize hashes alike.
+ * @param {string} s
+ */
+export function hashUnits(s) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    let u = s.charCodeAt(i);
+    if (u >= 0xd800 && u <= 0xdbff) {
+      const n = s.charCodeAt(i + 1);
+      if (n >= 0xdc00 && n <= 0xdfff) {
+        h = Math.imul(h ^ u, 0x01000193);
+        u = n;
+        i++;
+      } else u = 0xfffd;
+    } else if (u >= 0xdc00 && u <= 0xdfff) u = 0xfffd;
+    h = Math.imul(h ^ u, 0x01000193);
+  }
+  return h >>> 0;
+}
 
 const utf8 = new TextDecoder();
 const utf16 = new TextDecoder("utf-16le");
@@ -85,7 +108,7 @@ export function readFrame(buf) {
     return utf8.decode(blob.subarray(off, off + len));
   };
   return {
-    flags: g(HEADER.FLAGS), textLen: g(HEADER.TEXT_LEN), nlines: g(HEADER.NLINES), winLo, winHi,
+    flags: g(HEADER.FLAGS), textLen: g(HEADER.TEXT_LEN), textHash: g(HEADER.TEXT_HASH), nlines: g(HEADER.NLINES), winLo, winHi,
     lineStarts, spans, diags, requests, patches,
     hasEdit: (g(HEADER.FLAGS) & FLAGS.HAS_EDIT) !== 0,
     editStart: g(HEADER.EDIT_START), editDel: g(HEADER.EDIT_DEL), editText, caret: g(HEADER.CARET),

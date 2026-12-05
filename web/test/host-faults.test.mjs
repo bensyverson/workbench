@@ -38,3 +38,35 @@ test("a call made while the core restarts is answered, not thrown", { skip }, as
   await restarting;
   assert.ok(!(r instanceof Error), `call during restart threw: ${r && r.message}`);
 });
+
+/** Runs `op` on a host whose core is a stub (inline: node has no Worker), and returns what the page was told. */
+async function stubbed(exports) {
+  const real = WebAssembly.instantiate;
+  WebAssembly.instantiate = async () => ({ instance: { exports } });
+  const told = [];
+  try {
+    const host = createHost(new ArrayBuffer(8), { onPanic: (m) => told.push(m) });
+    await host.start();
+    const r = await host.call("init", []);
+    return { r, told };
+  } finally {
+    WebAssembly.instantiate = real;
+  }
+}
+
+test("a malformed frame is a core fault: reported to the page, not thrown", async () => {
+  const memory = { buffer: new ArrayBuffer(256) };
+  const { r, told } = await stubbed({ memory, init: () => 40, frame_ptr: () => 0, panic_len: () => 0 });
+  assert.equal(r.code, -99);
+  assert.equal(told.length, 1);
+  assert.match(told[0], /malformed frame|frame version/);
+});
+
+test("a RangeError is a depth trap only when the call stack ran out", async () => {
+  const stub = (message) => ({ memory: { buffer: new ArrayBuffer(8) }, init: () => { throw new RangeError(message); }, panic_len: () => 0 });
+  const other = await stubbed(stub("Invalid array length"));
+  assert.ok(!/depth trap/.test(other.told[0]), other.told[0]);
+  assert.match(other.told[0], /Invalid array length/);
+  const deep = await stubbed(stub("Maximum call stack size exceeded"));
+  assert.match(deep.told[0], /depth trap/);
+});

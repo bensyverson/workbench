@@ -96,3 +96,16 @@ fn the_panic_notice_comes_back_in_the_frame() {
     unsafe { std::ptr::copy_nonoverlapping(m.as_ptr(), p, m.len()) };
     assert_eq!(frame(panic_notice(p, m.len())).panic.as_deref(), Some("it broke"));
 }
+
+#[test]
+fn the_stopped_notice_comes_back_in_the_frame() {
+    open("bench 1\n");
+    let m = b"it broke again";
+    let p = alloc(m.len());
+    // SAFETY: `alloc` returned room for the message bytes.
+    unsafe { std::ptr::copy_nonoverlapping(m.as_ptr(), p, m.len()) };
+    assert_eq!(
+        frame(stopped_notice(p, m.len())).panic.as_deref(),
+        Some("it broke again")
+    );
+}

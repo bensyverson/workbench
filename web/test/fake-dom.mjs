@@ -10,7 +10,7 @@ export class El {
     this.parent = null;
     this._text = "";
     this.style = {};
-    this.value = "";
+    this._value = "";
     this.selectionStart = 0;
     this.selectionEnd = 0;
     this.scrollTop = 0;
@@ -19,6 +19,9 @@ export class El {
     this.classList = { add: () => {} };
     this.clicked = 0;
   }
+  /** A textarea's value: setting it normalizes newlines to LF, as the HTML spec says a browser does. */
+  get value() { return this._value; }
+  set value(v) { this._value = String(v).replace(/\r\n?/g, "\n"); }
   get parentElement() { return this.parent; }
   get isConnected() { return this.parent !== null; }
   appendChild(c) { c.parent = this; this.children.push(c); return c; }

@@ -3,8 +3,8 @@
 // when it panics. Every branch here is about the browser.
 import { MIME, REQUEST } from "./abi.js";
 import { createDom, requestsOf } from "./dom.js";
-import { createEditor } from "./text-input.js";
-import { createHost, download } from "./host.js";
+import { createEditor, normalizeText } from "./text-input.js";
+import { createHost, download, probeDownloads } from "./host.js";
 
 const root = /** @type {HTMLElement} */ (document.getElementById("wb-root"));
 const now = () => performance.now();
@@ -37,8 +37,28 @@ let editor = null;
 /** @type {ReturnType<typeof createHost>} */
 let host;
 let docName = "page.bench";
+/** The text the page last held, for a restart that happens before an editor exists. */
+let lastText = "";
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let timer;
+
+/** A core that fails again and again is left alone: this many restarts in this many milliseconds. */
+const RESTART_CAP = 2;
+const RESTART_WINDOW_MS = 10000;
+/** @type {number[]} */
+let restarts = [];
+let stopped = false;
+
+/** A short message over the page, for what the core cannot know (a host that declined a save). @param {string} text */
+function say(text) {
+  const el = document.createElement("div");
+  el.className = "wb-toast";
+  el.setAttribute("role", "status");
+  el.textContent = text;
+  document.body.appendChild(el);
+  const t = setTimeout(() => el.remove(), 8000);
+  /** @type {any} */ (t).unref?.();
+}
 
 const dom = createDom(root, {
   event: (node, kind, value) => { void send("event", [node, kind, value, now()]); },
@@ -68,7 +88,7 @@ function handle(f) {
       clearTimeout(timer);
       timer = setTimeout(() => { void send("tick", [now()]); }, r.a);
     } else if (r.kind === REQUEST.DOWNLOAD) {
-      download(f.str(r.a, r.b), f.blob.slice(r.c, r.c + r.d), r.e === MIME.HTML ? "text/html" : "text/plain");
+      void download(f.str(r.a, r.b), f.blob.slice(r.c, r.c + r.d), r.e === MIME.HTML ? "text/html" : "text/plain").then((m) => { if (m) say(m); });
     } else if (r.kind === REQUEST.NEED_WASM) {
       void send("bundle", [wasm]);
     }
@@ -92,19 +112,38 @@ async function send(op, args, t0) {
 
 /** Builds the page, then opens the document. @param {string} text @param {string=} panicMessage */
 async function open(text, panicMessage) {
+  text = normalizeText(text);
   await send("init", []);
   if (editor) editor.setText(text);
   await send("load", [docName, text, now()]);
   if (panicMessage) await send("notice", [panicMessage]);
 }
 
+/** The core keeps failing: a fresh one shows the notice, and the text stays in a box that cannot change. @param {string} text @param {string} message */
+async function giveUp(text, message) {
+  stopped = true;
+  await send("init", []);
+  if (editor) {
+    editor.setText(text);
+    editor.freeze();
+  }
+  await send("stopped", [message]);
+}
+
 /** The core panicked: the page keeps the text, throws the core away and starts a fresh one. @param {string} message */
 async function recover(message) {
-  const text = editor ? editor.text() : "";
+  if (stopped) return;
+  const text = editor ? editor.text() : lastText;
+  lastText = text;
+  const t = now();
+  restarts = restarts.filter((r) => t - r < RESTART_WINDOW_MS);
+  const over = restarts.length >= RESTART_CAP;
+  restarts.push(t);
   editor = null;
   dom.reset();
   await host.restart();
-  await open(text, message);
+  if (over) await giveUp(text, message);
+  else await open(text, message);
 }
 
 /** A timing readout for `?trace`: where a key's time goes, leg by leg. */
@@ -142,7 +181,9 @@ async function main() {
   });
   await host.start();
   if (location.search.includes("trace")) traceView();
-  await open(docs.length ? docs[0].text : "");
+  probeDownloads();
+  lastText = docs.length ? docs[0].text : "";
+  await open(lastText);
 }
 
 main().catch((e) => {

@@ -132,3 +132,17 @@ test("scrolling past the painted window asks the core for the lines now in view"
   assert.ok(w, JSON.stringify(calls));
   assert.deepEqual(w.slice(1), [3000 - 60, 3000 + 20 + 60]);
 });
+
+test("a lone surrogate or a CR is replaced in the box too, so the box and the core read the same characters", () => {
+  const { calls, box, editor } = setup();
+  editor.setText("a\ud800b\r\nc");
+  assert.equal(box.ta.value, "a�b\nc");
+  box.ta.setSelectionRange(0, 0);
+  box.fire("beforeinput", { inputType: "insertFromPaste", data: null });
+  box.ta.value = "x\udc00y";
+  box.ta.selectionStart = box.ta.selectionEnd = 3;
+  box.fire("input", { inputType: "insertFromPaste", data: null, isComposing: false });
+  assert.equal(box.ta.value, "x�y", "the box is what the core will hold");
+  assert.deepEqual(calls.at(-1), ["replace", "x�y", 3]);
+  assert.equal(box.ta.selectionEnd, 3, "the caret stays");
+});

@@ -21,7 +21,7 @@ let settled = s.tick(300.0);                             // checks, runs `one`, 
 | `tick(now)` | the core-decided debounce: a deferred reparse (documents of 200 KB or more) and the settled check-and-run, 250 ms after the last edit |
 | `event(node, kind, value, now)` | a click or change on a node the chrome listens on (the picker, the download button) |
 | `bundle(wasm)` | a download request of the single-file page, built by [wb-bundle](../wb-bundle/README.md) |
-| `panic_notice(message)` | the restarted core shows why |
+| `panic_notice(message)`, `stopped_notice(message)` | the restarted core shows why; or, when the page has stopped restarting a core that keeps failing, says so and that the text is kept read-only |
 | `model::Model`, `history::History` | the text model and its undo grouping (a typing run, a backspace run, one composition each; a pause, a newline or a paste closes a group) |
 | `result::{render, classify, Outcome}` | a value by its shape: text, a table for a list of records, a plot (one SVG path of dots) for a list of number pairs |
 | `run::run_function(name, text, function)` | `wb bench run` through [wb-commands](../wb-commands/README.md), as an `Outcome` |
@@ -31,6 +31,7 @@ let settled = s.tick(300.0);                             // checks, runs `one`, 
 - **No workbench vocabulary.** The result views are chosen by a value's shape, never by what it means; the picker lists the file's functions that take no parameters.
 - **The text is decided here, once.** The page never diffs or stores the document: it reports ranges, or hands the whole box over and the core diffs.
 - **Replacing the document clears the undo history**, so an old step never edits new text.
+- **Every frame carries a hash of the whole text** (`wb_abi::text_hash` over the UTF-16 units the core holds), so the page's idle check compares content. An unpaired surrogate in what the page hands over is U+FFFD here, and the page replaces it in the box too.
 - **Frames carry the window only**: line starts, text and spans for the lines asked for, so a key's frame is a few KB on a 10,000-line file.
 - **A frame patches only what changed** (status, picker options, findings rows, result), compared against what the page shows.
 - **Per edit the whole file is lexed and parsed once** (`bench_syntax::parse` returns its tokens); the check and the run wait for `SETTLE_MS` of quiet.

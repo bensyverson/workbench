@@ -1,12 +1,13 @@
 //! The frame round-trips, refuses what it cannot read, and `web/abi.js` is the generator's output.
 
 use wb_abi::schema::{self, event, flags, mime, severity, span_kind};
-use wb_abi::{DecodeError, Diag16, EditStep, Frame, Patch, Request, Span16, Window, abi_js};
+use wb_abi::{DecodeError, Diag16, EditStep, Frame, Patch, Request, Span16, Window, abi_js, text_hash};
 
 fn full() -> Frame {
     Frame {
         flags: flags::STALE | flags::COMPOSING,
         text_len: 11,
+        text_hash: 0x4352_dda5,
         nlines: 3,
         window: Window {
             lo: 1,
@@ -175,4 +176,11 @@ fn web_abi_js_is_the_generators_output() {
         committed == abi_js(),
         "web/abi.js is stale. Regenerate it: cargo run -p wb-abi --example gen_abi > web/abi.js"
     );
+}
+
+#[test]
+fn the_text_hash_is_fnv_1a_over_utf16_units() {
+    assert_eq!(text_hash(std::iter::empty()), 0x811c_9dc5);
+    assert_eq!(text_hash("a".encode_utf16()), 0xe40c_292c);
+    assert_eq!(text_hash("ab\u{1F600}\nx".encode_utf16()), 0x4352_dda5);
 }

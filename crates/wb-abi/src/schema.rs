@@ -14,7 +14,7 @@ macro_rules! table {
 }
 
 /// Bumped when the layout changes; the page refuses a frame of another version.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 table! {
     /// Word indices of the fixed header. Every field is one little-endian `u32`.
@@ -45,8 +45,10 @@ table! {
         /// The panic message that stopped the previous core, as a blob offset and length (0, 0 when none).
         PANIC_OFF = 18,
         PANIC_LEN = 19,
+        /// A hash of the document's UTF-16 units (`frame::text_hash`), so the page can compare content, not only length.
+        TEXT_HASH = 20,
         /// Wrapping words; one more than the last field.
-        WORDS = 20,
+        WORDS = 21,
     }
 }
 

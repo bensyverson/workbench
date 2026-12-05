@@ -9,6 +9,14 @@
 
 use crate::schema::{self as s, header as h, op, stride};
 
+/// FNV-1a over UTF-16 units (one xor and one multiply per unit). The page's `hashUnits` in
+/// `web/abi.js` is the same function; both sides hash a well-formed text, so they agree.
+pub fn text_hash(units: impl IntoIterator<Item = u16>) -> u32 {
+    units
+        .into_iter()
+        .fold(0x811c_9dc5, |h, u| (h ^ u32::from(u)).wrapping_mul(0x0100_0193))
+}
+
 /// A highlight span in UTF-16 units; `kind` is a `schema::span_kind`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Span16 {
@@ -107,6 +115,8 @@ impl Default for Window {
 pub struct Frame {
     pub flags: u32,
     pub text_len: u32,
+    /// [`text_hash`] of the whole document.
+    pub text_hash: u32,
     pub nlines: u32,
     pub window: Window,
     pub spans: Vec<Span16>,
@@ -203,6 +213,7 @@ impl Frame {
         head[h::VERSION as usize] = s::VERSION;
         head[h::FLAGS as usize] = self.flags | if self.edit.is_some() { s::flags::HAS_EDIT } else { 0 };
         head[h::TEXT_LEN as usize] = self.text_len;
+        head[h::TEXT_HASH as usize] = self.text_hash;
         head[h::NLINES as usize] = self.nlines;
         head[h::WIN_LO as usize] = self.window.lo;
         head[h::WIN_HI as usize] = self.window.hi;
@@ -310,6 +321,7 @@ impl Frame {
         Ok(Frame {
             flags: g(h::FLAGS) & !s::flags::HAS_EDIT,
             text_len: g(h::TEXT_LEN),
+            text_hash: g(h::TEXT_HASH),
             nlines: g(h::NLINES),
             window: Window {
                 lo: g(h::WIN_LO),

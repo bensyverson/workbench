@@ -261,3 +261,13 @@ fn a_file_with_no_parameterless_function_says_so_instead_of_running() {
             .any(|t| t.contains("no function without parameters to run"))
     );
 }
+
+#[test]
+fn a_stopped_notice_says_the_core_is_not_restarted_again_and_the_text_is_kept() {
+    let (mut s, _) = opened("bench 1\n");
+    let f = s.stopped_notice("boom at lib.rs:1");
+    assert_eq!(f.panic.as_deref(), Some("boom at lib.rs:1"));
+    let shown = texts(&f).join("|");
+    assert!(shown.contains("boom at lib.rs:1") && shown.contains("keeps failing") && shown.contains("copy"));
+    assert!(!shown.contains("was restarted"), "{shown}");
+}

@@ -179,6 +179,20 @@ impl Session {
         f
     }
 
+    /// The core keeps failing and the page stopped restarting it: the text stays in the box, read-only.
+    pub fn stopped_notice(&mut self, message: &str) -> Frame {
+        self.notice = Some(message.to_string());
+        self.nodes.text(
+            page::NOTICE,
+            &format!(
+                "The core keeps failing ({message}), so it is not restarted again. The text is kept in the editor, read-only; copy it out."
+            ),
+        );
+        let mut f = self.frame(0.0, None);
+        f.panic = Some(message.to_string());
+        f
+    }
+
     /// The document as UTF-16 units, for the page's sync check.
     pub fn text_units(&self) -> Vec<u16> {
         self.model.text.encode_utf16().collect()
@@ -309,6 +323,7 @@ impl Session {
             flags: if self.model.stale { flags::STALE } else { 0 }
                 | if self.model.composing { flags::COMPOSING } else { 0 },
             text_len: self.model.len16() as u32,
+            text_hash: wb_abi::text_hash(self.model.text.encode_utf16()),
             nlines: self.model.nlines() as u32,
             window,
             spans,

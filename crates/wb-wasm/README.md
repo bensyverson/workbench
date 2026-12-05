@@ -14,7 +14,7 @@ The one wasm the page loads. It exports raw functions (no bindgen, no crates) ov
 | `undo(now)`, `redo(now)` | history | frame, or -2 (nothing to do) |
 | `compose(on, now)`, `set_window(lo, hi)`, `tick(now)`, `event(node, kind, value, now)` | an IME composition; the visible lines; time; a click or change by node id | frame (`tick`: 0 when nothing was due) |
 | `bundle(wasm, bytes)` | the page hands over its own bytes; the frame asks it to download the single-file page | frame |
-| `panic_notice(msg, bytes)`, `panic_ptr()`, `panic_len()` | a panic message out of a dead instance, and into the new one | frame / pointer / length |
+| `panic_notice(msg, bytes)`, `stopped_notice(msg, bytes)`, `panic_ptr()`, `panic_len()` | a panic message out of a dead instance, and into the new one; or the notice that the page stopped restarting a core that keeps failing | frame / pointer / length |
 | `text_units()` | the document's UTF-16 text at `frame_ptr()`, for the page's sync check | unit count |
 | `crash_for_test()` | panics on purpose, for the boundary test | traps |
 

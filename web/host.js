@@ -53,6 +53,10 @@ export function makeCore(x) {
       const [p, n] = putBytes(new TextEncoder().encode(message));
       try { return x.panic_notice(p, n); } finally { free(p, n); }
     },
+    stopped: (/** @type {string} */ message) => {
+      const [p, n] = putBytes(new TextEncoder().encode(message));
+      try { return x.stopped_notice(p, n); } finally { free(p, n); }
+    },
     ping: () => 0,
     crash: () => x.crash_for_test(),
     text: () => {
@@ -216,14 +220,21 @@ export function createHost(wasmBytes, hooks) {
     trace.mrecv = now();
     if (m.trap !== undefined) {
       // The engine's own call stack (about 1 MB) ran out before the core's: a depth trap, not a bug in the page.
-      hooks.onPanic(m.kind === "RangeError" ? `depth trap: the call stack ran out (${m.trap})` : m.panic || m.trap);
+      const overflow = m.kind === "RangeError" && /call stack/i.test(m.trap);
+      hooks.onPanic(overflow ? `depth trap: the call stack ran out (${m.trap})` : m.panic || m.trap);
       return { code: -99, frame: null, raw: null, trace };
     }
     Object.assign(trace, m.t);
     if (m.buf instanceof ArrayBuffer) {
       trace.bytes = m.buf.byteLength;
       if (op === "text") return { code: m.buf.byteLength, frame: null, raw: m.buf, trace };
-      return { code: m.buf.byteLength, frame: readFrame(m.buf), raw: null, trace };
+      try {
+        return { code: m.buf.byteLength, frame: readFrame(m.buf), raw: null, trace };
+      } catch (err) {
+        // Bytes the page cannot read mean the core is not what the page was built for, or is broken: a fault, handled as a panic is.
+        hooks.onPanic(`the core sent a frame the page cannot read (${err && /** @type {Error} */ (err).message})`);
+        return { code: -99, frame: null, raw: null, trace };
+      }
     }
     return { code: m.buf, frame: null, raw: null, trace };
   }
@@ -273,12 +284,51 @@ export function createHost(wasmBytes, hooks) {
 }
 
 /**
- * Hands a file to the browser's download.
+ * The host's own save, where the page runs inside one that offers it (a published artifact's
+ * viewer refuses a link's `download`): `{ save({ filename, data }) }`, once it resolves.
+ * @type {{ save: (r: { filename: string, data: Blob }) => Promise<unknown> } | null}
+ */
+let saver = null;
+
+/**
+ * Asks the host for its save. It answers late (up to 10 s) and never within the script's first
+ * run, so nothing waits on it: a download before it resolves, and any page without a host,
+ * takes the plain link.
+ */
+export function probeDownloads() {
+  try {
+    const asked = /** @type {any} */ (globalThis).claude?.use?.("downloads");
+    if (asked && typeof asked.then === "function") {
+      asked.then((/** @type {any} */ ns) => { if (ns && typeof ns.save === "function") saver = ns; }, () => {});
+    }
+  } catch { /* no host: the plain link */ }
+}
+
+/**
+ * Offers a file: through the host's save when it resolved, else the browser's download. Call it
+ * from the viewer's click. Resolves to what to tell the person ("" when nothing is to be said);
+ * a save the host declines is an answer, not an error.
  * @param {string} name
  * @param {Uint8Array} bytes
  * @param {string} type
+ * @returns {Promise<string>}
  */
-export function download(name, bytes, type) {
+export async function download(name, bytes, type) {
+  if (saver) {
+    try {
+      await saver.save({ filename: name, data: new Blob([/** @type {BlobPart} */ (bytes)], { type }) });
+      return "";
+    } catch (e) {
+      const code = e && /** @type {any} */ (e).code;
+      return code === "declined" ? `${name} was not saved: the save was declined.` : `${name} was not saved (${code || (e && /** @type {Error} */ (e).message) || "unavailable"}).`;
+    }
+  }
+  plainDownload(name, bytes, type);
+  return "";
+}
+
+/** @param {string} name @param {Uint8Array} bytes @param {string} type */
+function plainDownload(name, bytes, type) {
   const url = URL.createObjectURL(new Blob([/** @type {BlobPart} */ (bytes)], { type }));
   const a = document.createElement("a");
   a.href = url;
