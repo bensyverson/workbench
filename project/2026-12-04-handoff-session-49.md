@@ -8,7 +8,7 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 1. **Fix `PEiQkC` first:** the prerelease run found that a comment in a loop's header, before a one-line block, makes `wb bench format` not idempotent (from `b522de1e`). The leaf has the reproduction and the likely cause.
 2. **Review the unreviewed commits**, before building on them:
-   - `4e47687d`, the second modules part (names in Programs, typed names, union-list cases, the review fixes): about 2,000 source lines in bench-check;
+   - `4e47687d`, the second modules part (names in Programs, typed names, union-list cases, the review fixes): about 1,000 source lines, mostly in bench-check;
    - `8bb5e109`, the lowering follow-ups (While, KeyMissing, Declare and V205, the stack budget, IR consts from bench-eval): about 500 source lines.
 3. **Modules, `AhbIZw`:** 76 rule ids remain, listed in `PENDING` in `crates/bench-check/tests/coverage_modules.rs`. Then the new leaf for build time (chains run, top-level lets and checks once, values frozen) under `T986AZ`. No Program runs yet, and no trial leg checks clean (`modules_legs.rs` lists why).
 4. **The IR interpreter, `2FKOvh`**, is unblocked (lowering landed), then the parity leaf `2Dcv8Q`. Higher-order lowering is `Z2u2WW`.
