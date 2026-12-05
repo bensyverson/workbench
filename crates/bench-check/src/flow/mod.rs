@@ -167,12 +167,21 @@ impl<'a> Cx<'a> {
     }
 
     pub(crate) fn err(&mut self, span: Span, code: &str, message: String, tip: &str) {
-        self.err_edits(span, code, message, tip, Vec::new());
+        self.err_edits(span, code, message, tip, Vec::new(), wb_base::Applicability::Safe);
     }
 
-    pub(crate) fn err_edits(&mut self, span: Span, code: &str, message: String, tip: &str, edits: Vec<wb_base::Edit>) {
+    pub(crate) fn err_edits(
+        &mut self,
+        span: Span,
+        code: &str,
+        message: String,
+        tip: &str,
+        edits: Vec<wb_base::Edit>,
+        how: wb_base::Applicability,
+    ) {
         let mut diagnostic = diagnostic(code, message, tip, span);
         diagnostic.edits = edits;
+        diagnostic.applicability = how;
         self.out.push(FileDiagnostic {
             file: self.file,
             diagnostic,

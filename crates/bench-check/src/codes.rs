@@ -56,6 +56,10 @@ pub const OVERLAPPING_PLACES: &str = "A051";
 pub const NOT_ASSIGNED: &str = "A052";
 pub const ASSIGNED_TWICE: &str = "A053";
 
+// Warnings: advice, reported beside the errors (`src/advice.rs`).
+pub const INOUT_NOT_CHANGED: &str = "W001";
+pub const FAILS_IGNORED: &str = "W002";
+
 const fn error(code: &'static str, title: &'static str) -> Code {
     Code {
         code,
@@ -64,7 +68,15 @@ const fn error(code: &'static str, title: &'static str) -> Code {
     }
 }
 
-/// Every code this crate reports, in code order.
+const fn warning(code: &'static str, title: &'static str) -> Code {
+    Code {
+        code,
+        severity: Severity::Warning,
+        title,
+    }
+}
+
+/// Every code this crate reports, in code order: the `A` errors, then the `W` warnings.
 pub const CODES: &[Code] = &[
     error(UNKNOWN_NAME, "A name that is not in scope"),
     error(UNKNOWN_TYPE, "A type name that is not declared, imported or built in"),
@@ -170,6 +182,11 @@ pub const CODES: &[Code] = &[
         "A `let x: T` read, or left, before every path has assigned it",
     ),
     error(ASSIGNED_TWICE, "A `let x: T` assigned more than once, or inside a loop"),
+    warning(INOUT_NOT_CHANGED, "An `inout` parameter the function never changes"),
+    warning(
+        FAILS_IGNORED,
+        "A private failing function whose every caller ignores the reason: an optional is simpler",
+    ),
 ];
 
 pub fn registry() -> Registry {

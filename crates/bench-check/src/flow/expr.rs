@@ -266,6 +266,7 @@ impl Cx<'_> {
                 "This call can fail, and nothing says what happens then.".to_string(),
                 "Write `try` before it to pass the failure up (in a function that fails with the same type), or take it apart with `match <call> { .ok(<v>) => ... .failed(<e>) => ... }`.",
                 edits,
+                wb_base::Applicability::Safe,
             );
         }
         self.inout_checks(c);

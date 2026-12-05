@@ -9,7 +9,7 @@
 
 use crate::ty::{Fails, TyId, Types};
 use bench_syntax::{Parsed, ast::*};
-use wb_base::{Diagnostic, Span};
+use wb_base::{Diagnostic, Severity, Span};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FileId(pub u32);
@@ -381,9 +381,17 @@ pub struct Checked {
 }
 
 impl Checked {
-    /// No diagnostics: the program may be run.
+    /// No errors: the program may be run. Warnings (advice) do not count.
     pub fn ok(&self) -> bool {
-        self.diagnostics.is_empty()
+        self.diagnostics
+            .iter()
+            .all(|d| d.diagnostic.severity != Severity::Error)
+    }
+    /// The findings that are warnings, in order.
+    pub fn warnings(&self) -> impl Iterator<Item = &FileDiagnostic> {
+        self.diagnostics
+            .iter()
+            .filter(|d| d.diagnostic.severity == Severity::Warning)
     }
     pub fn file(&self, id: FileId) -> &CheckedFile {
         &self.files[id.0 as usize]

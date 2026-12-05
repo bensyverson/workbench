@@ -57,6 +57,7 @@ pub(crate) fn resolve_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
                         format!("`{}` is `inout`, so it cannot have a default.", p.name),
                         "An `inout` parameter is a place the caller names: remove the default.",
                         vec![edit],
+                        wb_base::Applicability::Suggested,
                     );
                 }
             }

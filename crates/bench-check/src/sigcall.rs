@@ -259,6 +259,7 @@ impl Cx<'_> {
                         range: at,
                         text: "&".to_string(),
                     }],
+                    wb_base::Applicability::Safe,
                 );
             } else if !p.inout && a.inout {
                 let amp = wb_base::Span::new(a.span.start, self.span(a.expr).start);
@@ -271,6 +272,7 @@ impl Cx<'_> {
                         range: amp,
                         text: String::new(),
                     }],
+                    wb_base::Applicability::Safe,
                 );
             } else if p.inout && a.inout {
                 self.inout_place(a);

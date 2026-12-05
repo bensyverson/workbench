@@ -10,14 +10,16 @@ use bench_syntax::ast::{Decl, ExprId};
 use wb_base::{Diagnostic, OrderedMap, Severity, Span};
 
 pub(crate) fn diagnostic(code: &str, message: String, tip: &str, range: Span) -> Diagnostic {
-    debug_assert!(codes::CODES.iter().any(|c| c.code == code), "unregistered code {code}");
+    let severity = codes::CODES.iter().find(|c| c.code == code).map(|c| c.severity);
+    debug_assert!(severity.is_some(), "unregistered code {code}");
     Diagnostic {
         code: code.to_string(),
-        severity: Severity::Error,
+        severity: severity.unwrap_or(Severity::Error),
         message,
         tip: tip.to_string(),
         range,
         edits: Vec::new(),
+        applicability: wb_base::Applicability::Safe,
     }
 }
 
@@ -89,6 +91,7 @@ impl Sema {
     }
 
     /// A finding that also says how to fix it mechanically.
+    #[allow(clippy::too_many_arguments)]
     pub fn err_edits(
         &mut self,
         file: FileId,
@@ -97,9 +100,11 @@ impl Sema {
         message: String,
         tip: &str,
         edits: Vec<wb_base::Edit>,
+        applicability: wb_base::Applicability,
     ) {
         let mut diagnostic = diagnostic(code, message, tip, span);
         diagnostic.edits = edits;
+        diagnostic.applicability = applicability;
         self.diags.push(FileDiagnostic { file, diagnostic });
     }
 

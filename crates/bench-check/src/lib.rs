@@ -1,5 +1,6 @@
 #![doc = include_str!("../README.md")]
 
+mod advice;
 mod call;
 pub mod checked;
 pub mod codes;
@@ -9,6 +10,7 @@ mod ctor;
 mod cx;
 mod decls;
 mod expr;
+mod fix;
 mod flow;
 mod format;
 mod infer;
@@ -26,6 +28,7 @@ mod typeres;
 pub mod visit;
 
 pub use checked::*;
+pub use fix::{AppliedFix, FixOptions, Fixed, FixedFile, MAX_PASSES, Stop, fix};
 pub use format::{Format, MAX_DECIMALS};
 pub use source::{MemorySources, SourceProvider};
 pub use ty::{Fails, FloatTy, IntTy, TyId, TyKind, Types};
@@ -93,6 +96,7 @@ pub fn check(entry_path: &str, entry_text: &str, provider: &dyn SourceProvider) 
     let const_order = decls::const_order(&src, &mut sema);
     let mut checked = assemble(src, sema, diags, core_file, const_order);
     flow::run(&mut checked);
+    advice::run(&mut checked);
     checked
 }
 

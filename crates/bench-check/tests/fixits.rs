@@ -155,3 +155,102 @@ fn an_unmarked_failing_call_gets_no_edit_where_try_would_not_fit() {
         "a function that cannot fail gets no `try` edit"
     );
 }
+
+// ---- applicability: each fix-it says how far it can be trusted ----
+
+use wb_base::Applicability::{self, Safe, Suggested};
+
+/// The applicability of every diagnostic with `code` that carries edits (at least one).
+fn applicability(source: &str, code: &str) -> Vec<Applicability> {
+    let c = check_source(source);
+    let found: Vec<Applicability> = c
+        .diagnostics
+        .iter()
+        .filter(|d| d.diagnostic.code == code && !d.diagnostic.edits.is_empty())
+        .map(|d| d.diagnostic.applicability)
+        .collect();
+    assert!(!found.is_empty(), "{code} carries no edit:\n{}", describe(&c));
+    found
+}
+
+fn applicability_of(body: &str, code: &str) -> Vec<Applicability> {
+    applicability(&src(body), code)
+}
+
+#[test]
+fn a_missing_amp_is_safe() {
+    let a = applicability_of(
+        "fn inc(n: inout int) { n += 1 }\nfn f() { var a = 1\ninc(a)\n}",
+        codes::INOUT_MARK,
+    );
+    assert_eq!(a, [Safe]);
+}
+
+#[test]
+fn a_stray_amp_is_safe() {
+    let a = applicability_of(
+        "fn show(n: int) -> int { return n }\nfn f() -> int { var a = 1\nreturn show(&a)\n}",
+        codes::INOUT_MARK,
+    );
+    assert_eq!(a, [Safe]);
+}
+
+#[test]
+fn a_property_called_is_safe() {
+    let a = applicability_of("fn f(xs: [int]) -> int { return xs.count() }", codes::PROPERTY_CALLED);
+    assert_eq!(a, [Safe]);
+}
+
+#[test]
+fn a_function_used_as_a_property_is_suggested() {
+    let a = applicability_of("fn f(xs: [int]) -> [int] { return xs.reversed }", codes::NO_MEMBER);
+    assert_eq!(a, [Suggested]);
+}
+
+#[test]
+fn a_try_that_cannot_fail_is_safe() {
+    let a = applicability_of(
+        "fn g(x: int) -> int { return x }\nfn f(x: int) -> int fails {\nreturn try g(x)\n}",
+        codes::FAIL_CONTEXT,
+    );
+    assert_eq!(a, [Safe]);
+}
+
+#[test]
+fn an_inout_default_removed_is_suggested() {
+    let a = applicability_of("fn f(x: inout int = 1) { x += 1 }", codes::INOUT_DEFAULT);
+    assert_eq!(a, [Suggested]);
+}
+
+#[test]
+fn an_expression_statement_removed_is_suggested() {
+    let a = applicability_of("fn f(x: int) -> int {\n  x + 1\n  return x\n}", codes::NOT_A_CALL);
+    assert_eq!(a, [Suggested]);
+}
+
+#[test]
+fn a_missing_try_is_safe() {
+    let a = applicability_of(
+        &format!("{FAILS}fn f(n: int) -> int fails {{\nlet v = risky(n)\nreturn v\n}}"),
+        codes::UNMARKED_FAILURE,
+    );
+    assert_eq!(a, [Safe]);
+}
+
+#[test]
+fn the_parsers_semicolon_and_edition_edits_are_safe() {
+    let semi = check_source("bench 1\nfn f() -> int { return 1; }\n");
+    let d = semi
+        .diagnostics
+        .iter()
+        .find(|d| !d.diagnostic.edits.is_empty())
+        .unwrap();
+    assert_eq!(d.diagnostic.applicability, Safe);
+    let edition = check_source("fn f() -> int { return 1 }\n");
+    let d = edition
+        .diagnostics
+        .iter()
+        .find(|d| !d.diagnostic.edits.is_empty())
+        .unwrap();
+    assert_eq!(d.diagnostic.applicability, Safe);
+}

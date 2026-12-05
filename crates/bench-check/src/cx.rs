@@ -116,8 +116,16 @@ impl<'a> Cx<'a> {
         self.sema.err(self.file, code, span, message, tip);
     }
 
-    pub fn err_edits(&mut self, span: Span, code: &str, message: String, tip: &str, edits: Vec<wb_base::Edit>) {
-        self.sema.err_edits(self.file, code, span, message, tip, edits);
+    pub fn err_edits(
+        &mut self,
+        span: Span,
+        code: &str,
+        message: String,
+        tip: &str,
+        edits: Vec<wb_base::Edit>,
+        how: wb_base::Applicability,
+    ) {
+        self.sema.err_edits(self.file, code, span, message, tip, edits, how);
     }
 
     pub fn show(&self, t: TyId) -> String {

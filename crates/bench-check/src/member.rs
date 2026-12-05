@@ -376,6 +376,7 @@ impl Cx<'_> {
                 format!("`{shown}` has no member `{name}`, but a function `{name}` takes it."),
                 "Call it: write `()` after the name.",
                 vec![edit],
+                wb_base::Applicability::Suggested,
             );
         } else {
             self.err(span, codes::NO_MEMBER, format!("`{shown}` has no member `{name}`."), "");

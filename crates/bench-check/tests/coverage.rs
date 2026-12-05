@@ -15,6 +15,7 @@ const TEST_FILES: &[(&str, &str)] = &[
     ("fixits.rs", include_str!("fixits.rs")),
     ("review47_probes.rs", include_str!("review47_probes.rs")),
     ("flow.rs", include_str!("flow.rs")),
+    ("advice.rs", include_str!("advice.rs")),
 ];
 
 /// Rules this crate does not test, by owner: the parser (bench-syntax's tests), the flow pass
@@ -26,7 +27,10 @@ const EXEMPT: &[(&str, &str)] = &[
         "types.table",
         "a table: every row is tested through the rules that use it",
     ),
-    ("js.table", "a table of advice"),
+    (
+        "js.table",
+        "a table of spellings: each row is already an error, or valid Bench (a warning would repeat it)",
+    ),
     ("none.list", "a list of what the language lacks"),
     (
         "guarantee.runs",
@@ -59,7 +63,6 @@ const EXEMPT: &[(&str, &str)] = &[
         "parser parses `()`; this crate resolves it (tested through fail.function-types and the lambda tests)",
     ),
     ("inout.in-place", "bench-eval"),
-    ("inout.read-vs-change", "advice"),
     // Interpreter (bench-eval): values and run-time behavior.
     ("values.copy", "bench-eval"),
     ("values.share-by-id", "bench-eval"),
@@ -91,7 +94,6 @@ const EXEMPT: &[(&str, &str)] = &[
     ("settle.for", "bench-eval"),
     ("vec.order", "bench-eval"),
     ("fail.undoes-nothing", "bench-eval"),
-    ("fail.prefer-optional", "advice"),
     (
         "fail.data",
         "typing tested through fail.match; the data is an ordinary record or union",
@@ -173,6 +175,8 @@ fn tested() -> (BTreeMap<String, usize>, BTreeMap<String, usize>) {
             ("bad!(", false),
             ("ok_files!(", true),
             ("bad_files!(", false),
+            ("quiet!(", true),
+            ("warns!(", false),
         ] {
             let mut rest: &str = text;
             while let Some(i) = rest.find(mac) {

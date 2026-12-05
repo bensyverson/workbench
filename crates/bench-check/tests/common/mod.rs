@@ -139,6 +139,81 @@ macro_rules! bad {
     };
 }
 
+/// The warnings of a checked program, in order.
+pub fn warnings(c: &Checked) -> Vec<&wb_base::Diagnostic> {
+    c.diagnostics
+        .iter()
+        .map(|d| &d.diagnostic)
+        .filter(|d| d.severity == wb_base::Severity::Warning)
+        .collect()
+}
+
+/// The program checks and has no finding of any severity, warnings included.
+pub fn quiet(body: &str) -> Checked {
+    let c = accepts(body);
+    assert!(
+        c.diagnostics.is_empty(),
+        "expected no warning, got:\n{}\n--- source ---\n{body}",
+        describe(&c)
+    );
+    c
+}
+
+/// The program checks (no errors) and warns with `code`; the warning's message or tip mentions
+/// `needle` when one is given.
+pub fn warns(body: &str, code: &str, needle: &str) -> Checked {
+    let c = run(body);
+    assert!(
+        c.ok(),
+        "expected only warnings, got:\n{}\n--- source ---\n{body}",
+        describe(&c)
+    );
+    let hit: Vec<_> = warnings(&c).into_iter().filter(|d| d.code == code).collect();
+    assert!(
+        !hit.is_empty(),
+        "expected warning {code}, got:\n{}\n--- source ---\n{body}",
+        describe(&c)
+    );
+    assert!(
+        hit.iter().all(|d| !d.tip.is_empty()),
+        "a warning carries a tip:\n{}",
+        describe(&c)
+    );
+    assert!(
+        needle.is_empty() || hit.iter().any(|d| d.message.contains(needle) || d.tip.contains(needle)),
+        "{code} does not mention `{needle}`:\n{}",
+        describe(&c)
+    );
+    c
+}
+
+/// A passing case for an advice rule: no finding at all, not even a warning.
+#[macro_export]
+macro_rules! quiet {
+    ($name:ident, $rule:literal, $body:expr) => {
+        #[test]
+        fn $name() {
+            let _rule: &str = $rule;
+            $crate::common::quiet($body);
+        }
+    };
+}
+
+/// A warning case for an advice rule: the program checks and warns with `$code`.
+#[macro_export]
+macro_rules! warns {
+    ($name:ident, $rule:literal, $code:expr, $body:expr) => {
+        $crate::warns!($name, $rule, $code, $body, "");
+    };
+    ($name:ident, $rule:literal, $code:expr, $body:expr, $needle:literal) => {
+        #[test]
+        fn $name() {
+            let _rule: &str = $rule;
+            $crate::common::warns($body, $code, $needle);
+        }
+    };
+}
+
 /// A multi-file program: `entry` as `main.bench` and the other files by path.
 pub fn program(entry: &str, files: &[(&str, &str)]) -> Checked {
     let mut m = MemorySources::new();

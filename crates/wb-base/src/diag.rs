@@ -31,6 +31,29 @@ pub struct Edit {
     pub text: String,
 }
 
+/// How far a diagnostic's edits can be trusted to be applied without asking the author.
+///
+/// Ordered from most to least trusted, so a caller that applies "up to `Suggested`" compares
+/// with `<=`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Applicability {
+    /// The edits keep what the program means (`xs.count()` to `xs.count`).
+    #[default]
+    Safe,
+    /// The edits are the likely intent, and the author should confirm them.
+    Suggested,
+}
+
+impl Applicability {
+    /// `"safe"` or `"suggested"`, as `--json` spells it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Applicability::Safe => "safe",
+            Applicability::Suggested => "suggested",
+        }
+    }
+}
+
 /// One registered code: a crate declares its codes as a `const` slice of these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Code {
@@ -51,6 +74,8 @@ pub struct Diagnostic {
     pub range: Span,
     /// Empty when the rewrite is not mechanical.
     pub edits: Vec<Edit>,
+    /// How far `edits` can be trusted; `Safe` (and meaningless) when there are none.
+    pub applicability: Applicability,
 }
 
 impl Diagnostic {
@@ -80,6 +105,19 @@ impl Diagnostic {
             fields.push(("edits", Value::Array(edits)));
         }
         Some(Value::object(fields))
+    }
+
+    /// [`Diagnostic::to_json`] plus, when there are edits, `applicability` (`"safe"` or
+    /// `"suggested"`) after them. `to_json` stays the JS kit's exact shape, which the parser's
+    /// parity goldens compare byte for byte; the command line and the page use this one.
+    pub fn to_json_with_applicability(&self, map: &OffsetMap) -> Option<Value> {
+        let mut v = self.to_json(map)?;
+        if let Value::Object(o) = &mut v
+            && !self.edits.is_empty()
+        {
+            o.insert("applicability".to_string(), Value::string(self.applicability.as_str()));
+        }
+        Some(v)
     }
 }
 
@@ -150,6 +188,7 @@ impl Registry {
             tip: tip.into(),
             range,
             edits: Vec::new(),
+            applicability: Applicability::Safe,
         })
     }
 }
@@ -252,6 +291,7 @@ mod tests {
             tip: "use let".into(),
             range: Span::new(3, 6),
             edits: vec![],
+            applicability: Applicability::Safe,
         };
         // "é" is two bytes, one unit: byte 3 is unit 2 on line 1; byte 6 is on line 2.
         let map = OffsetMap::new("aé\nvar x");
@@ -280,12 +320,47 @@ mod tests {
                 range: Span::new(0, 3),
                 text: "let".into(),
             }],
+            applicability: Applicability::Safe,
         };
         let v = d.to_json(&OffsetMap::new("var x")).unwrap();
         let edits = v.get("edits").and_then(Value::as_array).unwrap();
         assert_eq!(edits.len(), 1);
         assert_eq!(canonical(&edits[0]), r#"{"range":[0,3],"text":"let"}"#);
         assert_eq!(v.get("severity").and_then(Value::as_str), Some("warning"));
+    }
+
+    #[test]
+    fn applicability_spells_and_orders() {
+        assert_eq!(Applicability::Safe.as_str(), "safe");
+        assert_eq!(Applicability::Suggested.as_str(), "suggested");
+        assert!(Applicability::Safe < Applicability::Suggested);
+        assert_eq!(Applicability::default(), Applicability::Safe);
+    }
+
+    #[test]
+    fn json_edits_carry_their_applicability() {
+        let mut d = Diagnostic {
+            code: "S110".into(),
+            severity: Severity::Error,
+            message: "m".into(),
+            tip: "t".into(),
+            range: Span::new(0, 3),
+            edits: vec![Edit {
+                range: Span::new(0, 3),
+                text: "let".into(),
+            }],
+            applicability: Applicability::Suggested,
+        };
+        let map = OffsetMap::new("var x");
+        let v = d.to_json_with_applicability(&map).unwrap();
+        assert_eq!(v.get("applicability").and_then(Value::as_str), Some("suggested"));
+        assert!(
+            d.to_json(&map).unwrap().get("applicability").is_none(),
+            "to_json is the JS kit's shape, which has no such field"
+        );
+        d.edits.clear();
+        let v = d.to_json_with_applicability(&map).unwrap();
+        assert!(v.get("applicability").is_none(), "no edits, nothing to apply");
     }
 
     #[test]
@@ -297,6 +372,7 @@ mod tests {
             tip: String::new(),
             range: Span::new(0, 99),
             edits: vec![],
+            applicability: Applicability::Safe,
         };
         assert_eq!(d.to_json(&OffsetMap::new("abc")), None);
     }

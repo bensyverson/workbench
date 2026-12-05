@@ -95,5 +95,7 @@ pub(crate) fn diagnostic(
         tip: tip.to_string(),
         range: Span::new(start, end.max(start)),
         edits,
+        // Both of the parser's edits (a stray `;`, a missing edition line) keep the meaning.
+        applicability: wb_base::Applicability::Safe,
     }
 }

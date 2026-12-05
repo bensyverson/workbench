@@ -757,6 +757,7 @@ impl Cx<'_> {
                     "`try` marks a call to a failing function; this cannot fail.".to_string(),
                     "Remove `try`.",
                     vec![edit],
+                    wb_base::Applicability::Safe,
                 );
             }
             return Out::plain(t);

@@ -26,12 +26,13 @@ assert!(c.ok());
 | `check(entry_path, entry_text, &dyn SourceProvider) -> Checked` | checks the entry file and every file and package it `use`s; never panics |
 | `check_source(text)` | one file with no imports |
 | `SourceProvider { file(path), package(name) }` | what the caller implements: text for a file path (already resolved against the importing file's folder, `[decide.file-imports]`) or a package name (one file per package); `MemorySources` is an in-memory one |
-| `Checked { files, types, core_file, const_order, diagnostics }` | `ok()`, `codes()`, `file(id)`, `decl(DeclRef)`; file 0 is the entry, the core library is the last file |
+| `Checked { files, types, core_file, const_order, diagnostics }` | `ok()` (no errors: warnings do not count), `warnings()`, `codes()`, `file(id)`, `decl(DeclRef)`; file 0 is the entry, the core library is the last file |
 | `CheckedFile { path, parsed, decls, bodies, exprs, patterns, stmts, narrow_uses }` | one file: its `bench_syntax::Parsed` and the side tables below; `expr(id)`, `ty(id)`, `pattern(id)`, `stmt(id)` |
 | `FileDiagnostic { file, diagnostic }` | a `wb_base::Diagnostic` and its file; sorted by file, then start byte; the parser's findings are included |
 | `Types`, `TyId`, `TyKind` | the interned types; `types.show(t)` writes one as source does |
 | `visit::{Visitor, walk_file}` | every expression, pattern, statement and declaration reachable from a file's root, in source order (ids cannot be made outside `bench-syntax`, so a reader finds them by walking) |
 | `codes::CODES`, `codes::registry()`, `codes::NUM_MIX` ... | the codes (below) |
+| `fix(entry_path, entry_text, &dyn SourceProvider, &FixOptions) -> Fixed` | applies the checker's edits to a fixed point (below); no I/O: the caller writes `Fixed::files` |
 
 ## The checked tree
 
@@ -80,9 +81,38 @@ A file's names: its own declarations, what `use "<file>.bench" { a, b as c }` im
 
 **Generic calls are inferred in two phases** (`[decide.inference]`, `src/sigcall.rs`): the arguments that are not lambdas and not waiting for a place, left to right, unify with the parameter types; then the lambdas, whose parameter types are now known and whose bodies fix the rest; then what waited (a literal takes its parameter's type, `[]` and `none` the place's; float literals go first so `same(1, 2.5)` is `f64`); a type still unsettled is `A024`. A call's result place never settles a parameter. **A literal that waits for a lambda may be a float** (`[decide.reduce-literal]`): when a lambda needs a type parameter only an integer literal would settle (`xs.reduce(0, (a, b) => a + b)`), the lambda is checked with the literal as `int`; if that is refused it is checked again with the literal as `f64` (findings, locals and narrowing uses of the first try are forgotten first), and the second is kept only if it is clean. The second try is bounded by a budget per declaration (a retry spends it, a clean first try does not), so nested ones cannot double each other's work. A named function that fails goes to the core's pass-through functions as a failing lambda does.
 
+## Severity and warnings
+
+A diagnostic is an error or a warning (`wb_base::Severity`; each code's is in `codes::CODES`). **`Checked::ok()` is true when there is no error**: a warning is advice, never a refusal, and the interpreter runs a program that only warns. Warnings are the `W` codes, made by `src/advice.rs` from LANGUAGE.md's advice entries, and only on a program with no errors (advice on code that does not check is noise). A warning fires only where it is true on the whole program as written; an entry that cannot be checked without false positives has no warning.
+
+| Code | Rule | Warns when | Fix |
+|---|---|---|---|
+| W001 | `[inout.read-vs-change]` | an `inout` parameter is never changed: no assignment to it or a part of it, and it is not passed on as `&<name>` (a core changing call's receiver counts) | remove `inout` (suggested: callers then lose their `&`, which `A013` fixes safely) |
+| W002 | `[fail.prefer-optional]` | a private (not `pub`) function that `fails` and gives a value that is not already optional, called at least once, never used by name as a value, and every call is a `match` subject whose `.failed` arm does not read the reason | none: rewriting the body is not mechanical |
+
+Not warned: shadowing a core name at its declaration (`[call.local-shadows]` allows it; `A007` tips about it where it causes a mismatch); `[js.table]` (every row is a spelling that is already an error, or valid Bench; some errors, such as `const`, do not yet tip toward the Bench form).
+
+## Fix-its and applicability
+
+A diagnostic with edits carries an `Applicability` (`wb_base`, never a bool): **`Safe`** keeps what the program means; **`Suggested`** is a likely intent the author should confirm. It is an argument of every `err_edits`, so a new fix-it cannot be added without choosing one; `tests/fixits.rs` has a test per fix-it naming it. `--json` carries it as `applicability` beside `edits`.
+
+| Fix-it | Applicability | Why |
+|---|---|---|
+| `A013` add or remove `&` | safe | the callee's parameter says which |
+| `A014` remove `try` from a call that cannot fail | safe | `try` did nothing |
+| `A018` remove `()` from a property | safe | the only reading that checks |
+| `A049` add `try` | safe | the function already fails with that type; the value is used as written |
+| parser: remove `;`, add the `bench 1` line | safe | |
+| `A033` add `()` to a function used as a property | suggested | another member may have been meant |
+| `A045` remove an `inout` default | suggested | a caller may rely on the default |
+| `A046` remove an expression statement | suggested | the author probably meant a change |
+| `W001` remove `inout` | suggested | every caller, in files this one cannot see, must lose its `&` |
+
+**`fix`** (`src/fix.rs`) checks, applies every diagnostic whose edits are trusted enough (`FixOptions::up_to`) and do not collide with an earlier one in the pass (same start, or overlapping: the later waits a pass), checks the new text, and repeats. At most `max_passes` (`MAX_PASSES`, 8) passes apply something; if the next check would still apply edits, the loop stops with `Stop::PassLimit`, keeps what the passes did and reports `remaining`. `Fixed` has the changed files (entry first, `before` and `after`), what was applied (file, code, line, applicability), and the counts of edits not applied because they were `Suggested` or in a package (a package is not a file; only the entry and files the provider answers for by path are written). The caller writes the files; `wb bench fix` is one.
+
 ## Codes
 
-Letter `A` (the parser's are `E`; `J` is reserved). `codes::CODES` holds each with a title; every refusal has a message, and a tip where a fix is obvious. Seven carry machine-applicable edits (`[decide.fix-its]`; `tests/fixits.rs` applies each to the source, checks again and asserts the code is gone and the program checks): a missing or stray `&` (`A013`), a property called with parentheses (`A018`), a `try` on a call that cannot fail (`A014`, remove `try`), a function used as a property (`A033`, add `()`: only a core function that takes nothing more), an `inout` default (`A045`, remove it), an expression statement that is no call (`A046`, remove its line; no edit when it holds a call, whose effects the removal would drop) and a failing call without a mark (`A049`, add `try`).
+Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CODES` holds each with a title; every refusal has a message, and a tip where a fix is obvious. Seven carry machine-applicable edits (and the parser's two, `E` codes) (`[decide.fix-its]`; `tests/fixits.rs` applies each to the source, checks again and asserts the code is gone and the program checks): a missing or stray `&` (`A013`), a property called with parentheses (`A018`), a `try` on a call that cannot fail (`A014`, remove `try`), a function used as a property (`A033`, add `()`: only a core function that takes nothing more), an `inout` default (`A045`, remove it), an expression statement that is no call (`A046`, remove its line; no edit when it holds a call, whose effects the removal would drop) and a failing call without a mark (`A049`, add `try`).
 
 | Code | Meaning |
 |---|---|
@@ -139,18 +169,22 @@ Letter `A` (the parser's are `E`; `J` is reserved). `codes::CODES` holds each wi
 | A051 | a place changed by a call and named again in the same call (flow) |
 | A052 | a `let x: T` read, or left, before every path has assigned it (flow) |
 | A053 | a `let x: T` assigned more than once, or inside a loop (flow) |
+| W001 | warning: an `inout` parameter the function never changes (edit, suggested) |
+| W002 | warning: a private failing function whose every caller ignores the reason |
 
 ## Tests
 
-`cargo test -p bench-check` (820 tests, one of them this page's example; about 1.5 s, most of it `tests/fuzz.rs`).
+`cargo test -p bench-check` (898 tests, one of them this page's example; about 1.5 s, most of it `tests/fuzz.rs`).
 
 | File | Holds |
 |---|---|
 | `tests/names.rs`, `numbers.rs`, `values.rs`, `calls.rs`, `quarry.rs` | one passing (`ok!`) and one refusing (`bad!`, with its code) test per typing rule, the rule id in the macro (`ok!(name, "num.no-mix", src)`); multi-file cases use `ok_files!`/`bad_files!` over an in-memory provider |
-| `tests/coverage.rs` | reads LANGUAGE.md's ids and the tests' macros: every id is tested both ways or listed with the phase that owns it (parser, bench-eval, or no rule at all). **175 rules tested ok and bad; 54 ids belong to other phases** (229 ids, counting each `[str.fn.<name>]` and `[list.fn.<name>]` row) |
+| `tests/coverage.rs` | reads LANGUAGE.md's ids and the tests' macros: every id is tested both ways or listed with the phase that owns it (parser, bench-eval, or no rule at all). **178 rules tested ok and bad; 56 ids belong to other phases** (234 ids, counting each `[str.fn.<name>]` and `[list.fn.<name>]` row) |
 | `tests/flow.rs` | one `ok!` and one `bad!` per flow rule (narrowing and its forms and ends, returning blocks, definite assignment, must-mark, one place, capture, lifetime, pass-on); `bad!` tests assert the code, and the tests were seen to fail with the pass switched off |
 | `tests/rulings.rs`, `review_probes.rs` | the main thread's rulings added after the checker landed, and the independent review's probes: the same `ok!`/`bad!` pairs, plus tests that the second try of a lambda leaves one set of locals |
 | `tests/fixits.rs` | each fix-it applied to its source (`common::fixes`: apply the code's edits, check again, the code is gone and the program checks or exactly the named codes are left) |
+| `tests/advice.rs` | one `quiet!` (no finding of any severity) and one `warns!` per warning, plus the cases that must stay quiet and how warnings sit with errors; `coverage.rs` counts them as the passing and refusing case of the advice rules |
+| `tests/fix.rs` | `fix`: safe, suggested, a chain of passes, the pass bound, imported files, packages, the parser's edits |
 | `tests/tree.rs` | the shape of the checked tree: every expression typed, locals numbered, patterns by field, make order, `short` links, imports to the declaring file, type arguments |
 | `tests/corpus.rs` | the trial legs (below) |
 | `tests/fuzz.rs` | 4,000 character mutants of bench-syntax's own generator (`#[path]` to its `tests/common/mutate.rs`), 6,000 word mutants (a word of a program swapped for another: most still parse, and are ill-typed in a new way), 4,000 token soups, odd bytes; deep nesting of 13 shapes (the flow pass's too: narrowing tests, loops that change a place, `&&` chains, lambdas, `match`) and chains of 3,000 aliases and constants on a 1 MiB stack; a 400-record program |
@@ -216,6 +250,6 @@ Each is also reported to the integrator; a later ruling can overturn one.
 ## Traps
 
 - **A test that should be refused passes** → check that the source parses (`refuses` fails on an `E` code); a parser refusal is not a checker refusal. (confirmed 2026-12-04)
-- **A rule shows up as uncovered in `tests/coverage.rs`** → it needs an `ok!` and a `bad!` carrying its id, or an entry in `EXEMPT` naming the phase that owns it. rustfmt may spread a macro call over lines; the scanner reads text, not lines. (confirmed 2026-12-04)
+- **A rule shows up as uncovered in `tests/coverage.rs`** → it needs an `ok!` and a `bad!` carrying its id (an advice rule: `quiet!` and `warns!`), or an entry in `EXEMPT` naming the phase that owns it. rustfmt may spread a macro call over lines; the scanner reads text, not lines. (confirmed 2026-12-04)
 - **A stack overflow in a debug test** → the flow pass has no guard of its own: it is bounded by the parser's depth cap (150, `A043` past it), so a recursion that can go deeper than the tree needs an explicit stack. (confirmed 2026-12-04)
 - **`cargo test` takes seconds longer than expected** → the root `Cargo.toml` builds `bench-check` with `opt-level = 3` in dev, as for `bench-syntax`; keep it, the fuzz checks tens of thousands of programs. (confirmed 2026-12-04)

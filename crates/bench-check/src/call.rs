@@ -444,6 +444,7 @@ impl Cx<'_> {
                 format!("`{name}` is a property: write `<x>.{name}` without parentheses."),
                 "Remove the parentheses.",
                 edits,
+                wb_base::Applicability::Safe,
             );
             return Out::plain(ERROR);
         }

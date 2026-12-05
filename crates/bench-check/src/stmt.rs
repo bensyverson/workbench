@@ -158,6 +158,7 @@ impl Cx<'_> {
                 range,
                 text: String::new(),
             }],
+            wb_base::Applicability::Suggested,
         );
     }
 

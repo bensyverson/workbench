@@ -11,6 +11,7 @@ use wb_base::{OffsetMap, Span, Value, canonical, parse};
 struct Parsed<'a> {
     words: Vec<&'a str>,
     json: bool,
+    deny_warnings: bool,
     help: bool,
     steps: Option<u64>,
     depth: Option<u32>,
@@ -21,6 +22,7 @@ fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>, Output> {
     let mut p = Parsed {
         words: Vec::new(),
         json: false,
+        deny_warnings: false,
         help: false,
         steps: None,
         depth: None,
@@ -41,6 +43,7 @@ fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>, Output> {
         match a {
             "--help" | "-h" => p.help = true,
             "--json" if verb == "check" => p.json = true,
+            "--deny-warnings" if verb == "check" => p.deny_warnings = true,
             "--steps" if verb == "run" => p.steps = Some(number("--steps")?),
             "--depth" if verb == "run" => p.depth = Some(number("--depth")?.min(u32::MAX as u64) as u32),
             "--cells" if verb == "run" => p.cells = Some(number("--cells")?),
@@ -55,7 +58,7 @@ fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>, Output> {
     Ok(p)
 }
 
-fn unreadable(path: &str, why: &str, verb: &str) -> Output {
+pub(crate) fn unreadable(path: &str, why: &str, verb: &str) -> Output {
     Output::fail(
         Exit::Target,
         format!("cannot read `{path}`: {why}. Check the path, then run `wb bench {verb} <file>` again.\n"),
@@ -80,7 +83,12 @@ fn place(c: &Checked, host: &dyn Host, entry: &str, file: FileId, span: Span) ->
     }
 }
 
-fn findings_text(c: &Checked, host: &dyn Host, entry: &str, file: &str) -> String {
+fn plural(n: usize, word: &str) -> String {
+    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+}
+
+/// One row per finding, errors and warnings alike.
+fn finding_rows(c: &Checked, host: &dyn Host, entry: &str) -> String {
     let mut s = String::new();
     for d in &c.diagnostics {
         let at = place(c, host, entry, d.file, d.diagnostic.range);
@@ -89,18 +97,30 @@ fn findings_text(c: &Checked, host: &dyn Host, entry: &str, file: &str) -> Strin
             s.push_str(&format!("  tip: {}\n", d.diagnostic.tip));
         }
     }
-    let n = c.diagnostics.len();
-    s.push_str(&format!("{n} finding{} in {file}\n", if n == 1 { "" } else { "s" }));
     s
 }
 
-fn findings_json(c: &Checked, host: &dyn Host, entry: &str) -> String {
+/// The rows and a count line. The error rows have always been `finding`s; warnings are counted
+/// beside them.
+pub(crate) fn findings_text(c: &Checked, host: &dyn Host, entry: &str, file: &str) -> String {
+    let mut s = finding_rows(c, host, entry);
+    let warnings = c.warnings().count();
+    let errors = c.diagnostics.len() - warnings;
+    s.push_str(&format!("{} in {file}", plural(errors, "finding")));
+    if warnings > 0 {
+        s.push_str(&format!(", {}", plural(warnings, "warning")));
+    }
+    s.push('\n');
+    s
+}
+
+fn findings_json(c: &Checked, host: &dyn Host, entry: &str, ok: bool) -> String {
     let rows: Vec<Value> = c
         .diagnostics
         .iter()
         .map(|d| {
             let map = OffsetMap::new(&text_of(c, host, entry, d.file).unwrap_or_default());
-            let mut v = d.diagnostic.to_json(&map).unwrap_or(Value::Null);
+            let mut v = d.diagnostic.to_json_with_applicability(&map).unwrap_or(Value::Null);
             if let Value::Object(o) = &mut v {
                 o.insert("file".to_string(), Value::string(c.file(d.file).path.clone()));
             }
@@ -108,7 +128,7 @@ fn findings_json(c: &Checked, host: &dyn Host, entry: &str) -> String {
         })
         .collect();
     canonical(&Value::object([
-        ("ok", Value::Bool(c.ok())),
+        ("ok", Value::Bool(ok)),
         ("diagnostics", Value::Array(rows)),
     ])) + "\n"
 }
@@ -122,19 +142,33 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
         return Output::ok(help::CHECK_HELP);
     }
     let [file] = p.words.as_slice() else {
-        return Output::usage("usage: wb bench check <file> [--json]. See `wb bench check --help`.\n");
+        return Output::usage(
+            "usage: wb bench check <file> [--json] [--deny-warnings]. See `wb bench check --help`.\n",
+        );
     };
     let text = match host.read_entry(file) {
         Ok(t) => t,
         Err(e) => return unreadable(file, &e, "check"),
     };
     let c = check(file, &text, host);
-    let (stdout, exit) = match (c.ok(), p.json) {
-        (true, true) => (findings_json(&c, host, &text), Exit::Ok),
-        (true, false) => (format!("ok {file}\n"), Exit::Ok),
-        (false, true) => (findings_json(&c, host, &text), Exit::No),
-        (false, false) => (findings_text(&c, host, &text, file), Exit::No),
+    let warnings = c.warnings().count();
+    // Warnings are findings only when asked (`--deny-warnings`); errors always are.
+    let ok = c.ok() && !(p.deny_warnings && warnings > 0);
+    let stdout = if p.json {
+        findings_json(&c, host, &text, ok)
+    } else if c.diagnostics.is_empty() {
+        format!("ok {file}\n")
+    } else if ok {
+        // Only advice: the rows, then `ok`, so the first word says the program checks.
+        format!(
+            "{}ok {file}, {}\n",
+            finding_rows(&c, host, &text),
+            plural(warnings, "warning")
+        )
+    } else {
+        findings_text(&c, host, &text, file)
     };
+    let exit = if ok { Exit::Ok } else { Exit::No };
     Output {
         stdout,
         stderr: String::new(),
