@@ -1,0 +1,223 @@
+//! `wb package hash <dir>`: fills a package manifest's `files` with each file's sha256. Every case
+//! runs the binary on temp folders.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use wb_package::{Files, check_package, hash_bytes};
+
+const WB: &str = env!("CARGO_BIN_EXE_wb");
+
+fn wb(args: &[&str]) -> Output {
+    Command::new(WB).args(args).output().expect("run wb")
+}
+fn out(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+fn err(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).into_owned()
+}
+fn code(o: &Output) -> i32 {
+    o.status.code().expect("exit code")
+}
+fn all(o: &Output) -> String {
+    format!("{}{}", out(o), err(o))
+}
+
+fn root(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("wb-package-hash-tests")
+        .join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    dir
+}
+
+fn put(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+    std::fs::write(path, text).expect("write");
+}
+
+const MODULE: &str = "bench 1\nexport fn one() -> int { return 1 }\n";
+
+/// A package folder with a hand-written manifest (no hashes yet).
+fn hand_written(name: &str) -> PathBuf {
+    let d = root(name);
+    put(&d.join("tiles.bench"), MODULE);
+    put(&d.join("data/names.json"), "[\"grass\"]");
+    put(
+        &d.join("wb-package.json"),
+        "{\"name\": \"tiles\", \"version\": \"1.0.0\", \"modules\": [\"tiles.bench\"]}",
+    );
+    d
+}
+
+fn read_files(dir: &Path) -> Files {
+    let mut files = Files::new();
+    for p in ["tiles.bench", "data/names.json", "wb-package.json"] {
+        if let Ok(b) = std::fs::read(dir.join(p)) {
+            files.insert(p.to_string(), b);
+        }
+    }
+    files
+}
+
+#[test]
+fn hash_fills_the_manifests_files_so_the_package_checks() {
+    let d = hand_written("fills");
+    let dir = d.display().to_string();
+    let o = wb(&["package", "hash", &dir]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    let files = read_files(&d);
+    let checked = check_package(&files);
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+    // What it wrote is printed: each file with its hash.
+    let said = out(&o);
+    assert!(
+        said.contains("tiles.bench") && said.contains(&hash_bytes(MODULE.as_bytes())),
+        "{said}"
+    );
+    assert!(said.contains("data/names.json"), "{said}");
+    assert!(!said.contains("wb-package.json sha256"), "{said}");
+    // The manifest's other keys survive.
+    let text = String::from_utf8(files.get("wb-package.json").expect("manifest").clone()).expect("utf8");
+    assert!(
+        text.contains("\"version\": \"1.0.0\"") && text.contains("\"modules\""),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_second_run_changes_nothing() {
+    let d = hand_written("again");
+    let dir = d.display().to_string();
+    assert_eq!(code(&wb(&["package", "hash", &dir])), 0);
+    let before = std::fs::read(d.join("wb-package.json")).expect("read");
+    let o = wb(&["package", "hash", &dir]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    assert!(out(&o).starts_with("unchanged"), "{}", out(&o));
+    assert_eq!(std::fs::read(d.join("wb-package.json")).expect("read"), before);
+}
+
+#[test]
+fn a_changed_file_is_rehashed_and_a_removed_one_dropped() {
+    let d = hand_written("rehash");
+    let dir = d.display().to_string();
+    assert_eq!(code(&wb(&["package", "hash", &dir])), 0);
+    put(&d.join("data/names.json"), "[\"grass\", \"rock\"]");
+    std::fs::remove_file(d.join("tiles.bench")).expect("rm");
+    put(&d.join("other.bench"), MODULE);
+    let o = wb(&["package", "hash", &dir]);
+    let said = all(&o);
+    assert!(said.contains("changed data/names.json"), "{said}");
+    assert!(said.contains("removed tiles.bench"), "{said}");
+    assert!(said.contains("added other.bench"), "{said}");
+    let text = std::fs::read_to_string(d.join("wb-package.json")).expect("read");
+    assert!(!text.contains("\"tiles.bench\": \"sha256"), "{text}");
+    assert!(text.contains(&hash_bytes(b"[\"grass\", \"rock\"]")), "{text}");
+}
+
+#[test]
+fn dotfiles_are_not_listed() {
+    let d = hand_written("dots");
+    put(&d.join(".DS_Store"), "junk");
+    let dir = d.display().to_string();
+    let o = wb(&["package", "hash", &dir]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    let text = std::fs::read_to_string(d.join("wb-package.json")).expect("read");
+    assert!(!text.contains("DS_Store"), "{text}");
+}
+
+#[test]
+fn a_hashed_hand_written_package_is_found_by_use() {
+    let d = root("use");
+    let base = d.join("packages/tiles");
+    put(&base.join("tiles.bench"), MODULE);
+    put(
+        &base.join("wb-package.json"),
+        "{\"name\": \"tiles\", \"version\": \"1.0.0\", \"modules\": [\"tiles.bench\"]}",
+    );
+    let main = d.join("main.bench");
+    put(
+        &main,
+        "bench 1\nuse \"tiles\" { one }\nfn f() -> int { return one() }\n",
+    );
+    let m = main.display().to_string();
+    // Unhashed, the package is refused; hashed, it loads.
+    let o = wb(&["bench", "check", &m]);
+    assert_eq!(code(&o), 1, "{}", all(&o));
+    let o = wb(&["package", "hash", &base.display().to_string()]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    let o = wb(&["bench", "check", &m]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+}
+
+#[test]
+fn a_folder_without_a_manifest_is_a_target_failure_that_says_what_to_write() {
+    let d = root("nomanifest");
+    put(&d.join("a.bench"), MODULE);
+    let o = wb(&["package", "hash", &d.display().to_string()]);
+    assert_eq!(code(&o), 4, "{}", all(&o));
+    assert!(
+        err(&o).contains("wb-package.json") && err(&o).contains("modules"),
+        "{}",
+        err(&o)
+    );
+}
+
+#[test]
+fn a_missing_folder_is_a_target_failure() {
+    let d = root("missing");
+    let o = wb(&["package", "hash", &d.join("nope").display().to_string()]);
+    assert_eq!(code(&o), 4, "{}", all(&o));
+}
+
+#[test]
+fn a_manifest_that_is_not_a_json_object_is_left_alone() {
+    let d = root("badjson");
+    put(&d.join("a.bench"), MODULE);
+    put(&d.join("wb-package.json"), "[1, 2");
+    let o = wb(&["package", "hash", &d.display().to_string()]);
+    assert_eq!(code(&o), 4, "{}", all(&o));
+    assert_eq!(
+        std::fs::read_to_string(d.join("wb-package.json")).expect("read"),
+        "[1, 2"
+    );
+}
+
+#[test]
+fn a_manifest_the_hashes_cannot_complete_is_written_and_exits_1_with_what_is_wrong() {
+    // No `modules`: the hashes are filled, and the package still does not check.
+    let d = root("incomplete");
+    put(&d.join("a.bench"), MODULE);
+    put(&d.join("wb-package.json"), "{\"name\": \"a\", \"version\": \"1.0.0\"}");
+    let o = wb(&["package", "hash", &d.display().to_string()]);
+    assert_eq!(code(&o), 1, "{}", all(&o));
+    assert!(out(&o).contains("a.bench"), "{}", all(&o));
+    assert!(err(&o).contains("modules"), "{}", err(&o));
+    let text = std::fs::read_to_string(d.join("wb-package.json")).expect("read");
+    assert!(text.contains(&hash_bytes(MODULE.as_bytes())), "{text}");
+}
+
+#[test]
+fn usage_and_help_work_without_a_folder() {
+    let o = wb(&["package", "hash"]);
+    assert_eq!(code(&o), 2, "{}", all(&o));
+    assert!(err(&o).contains("wb package hash <dir>"), "{}", err(&o));
+    let o = wb(&["package", "hash", "--help"]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    assert!(
+        out(&o).contains("example") && out(&o).contains("Write verb"),
+        "{}",
+        out(&o)
+    );
+    let o = wb(&["package"]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    assert!(out(&o).contains("hash"), "{}", out(&o));
+    let o = wb(&["package", "hsh", "x"]);
+    assert_eq!(code(&o), 2, "{}", all(&o));
+    assert!(err(&o).contains("Did you mean `wb package hash`"), "{}", err(&o));
+    let o = wb(&["package", "hash", "--bogus", "x"]);
+    assert_eq!(code(&o), 2, "{}", all(&o));
+    let o = wb(&["help"]);
+    assert!(out(&o).contains("wb package"), "{}", out(&o));
+}

@@ -6,9 +6,38 @@ wb: the workbench command line.
 Commands
   wb bench      work with Bench programs (a small language that gives the same answer everywhere)
   wb bundle     write the single-file page: the core and your Bench files in one HTML file
+  wb package    work with packages: fill a manifest's file hashes
 
 Start here
   wb bench check <file.bench>      does it check?
+";
+
+pub(crate) const PACKAGE_PRIMER: &str = "\
+wb package: work with a package folder (`packages/<name>/`, the folder `use \"<name>\"` finds).
+
+Write verbs
+  wb package hash <dir>     fill wb-package.json's \"files\" with each file's sha256; prints what changed
+
+Exit codes: 0 ok, 1 written but the package is still not valid, 2 usage, 4 folder or manifest not usable.
+Run `wb package hash --help` for an example.
+";
+
+pub(crate) const PACKAGE_HASH_HELP: &str = "\
+wb package hash <dir>
+
+Fills the \"files\" of <dir>/wb-package.json with the sha256 of every file in the folder but the
+manifest and the dotfiles, so a package written by hand loads. Write verb: it writes the manifest
+in place (a temp file and a rename); its other keys keep their order and values, and the layout is
+two-space JSON. It prints one row per file it added, changed or dropped (`added <path> <hash>`,
+`changed <path> <hash>`, `removed <path>`) and `hashed <manifest>: N files`, or `unchanged <manifest>`
+when the hashes were already right. The manifest must already hold \"name\", \"version\" and \"modules\".
+Then it checks the package; a package that is still not valid (the manifest is written) prints
+the findings on stderr and exits 1.
+Exit 0 written or unchanged, 1 written but the package is not valid, 2 usage, 4 the folder or the
+manifest cannot be read, parsed as a JSON object or written.
+
+example
+  wb package hash packages/tiles
 ";
 
 pub(crate) const BENCH_PRIMER: &str = "\

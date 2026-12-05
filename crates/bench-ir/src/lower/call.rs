@@ -77,6 +77,11 @@ impl Fx<'_, '_> {
         let Some(recv) = ci.args.first().map(|a| a.expr) else {
             return Err(self.internal(sp, "a call in a `?.` chain with no receiver"));
         };
+        if let CallTarget::Core(d) = &ci.target
+            && CHANGING.contains(&self.decl_name(*d))
+        {
+            return Err(self.internal(sp, "a changing call in a `?.` chain, which the checker refuses (A026)"));
+        }
         let obj = self.expr(recv)?;
         let fails = match &ci.target {
             CallTarget::Fn(d) => matches!(self.c.decl(*d), Some(DeclInfo::Fn(sig)) if sig.fails.can_fail()),
@@ -128,8 +133,7 @@ impl Fx<'_, '_> {
             let call = call?;
             if fails {
                 fx.hoist_try(call, own, sp)?;
-            } else if !matches!(fx.fb.get_expr(call).kind, ExprKind::None) {
-                // A changing call has already emitted its `Change`; what it gives is a marker.
+            } else {
                 fx.at(sp);
                 fx.emit(StmtKind::Eval(call));
             }
@@ -328,20 +332,7 @@ impl Fx<'_, '_> {
     /// of the place the first argument names. The other arguments run after the place's indexes
     /// and before the change (`[decide.changing-call-reads]`).
     fn change_call(&mut self, name: &str, args: &[AExpr], sp: Span) -> R<ExprId> {
-        // In a `?.` chain the receiver is the opened optional, a value, not the place the chain
-        // began at: the change is made to a copy of it, as bench-eval does, and the place the
-        // chain read keeps its old contents.
-        let opened = match self.receiver {
-            Some((x, opened)) if x == args[0] => {
-                self.receiver = None;
-                Some(opened)
-            }
-            _ => None,
-        };
-        let (place, inserts) = match opened {
-            Some(o) => (Place::local(self.spill_local("chain", o)), Vec::new()),
-            None => self.with_inserts(|fx| fx.place_of(args[0]))?,
-        };
+        let (place, inserts) = self.with_inserts(|fx| fx.place_of(args[0]))?;
         let pt = self.place_type(&place, sp)?;
         let int = self.tys().int(crate::types::IntTy::I32);
         let u8t = self.tys().int(crate::types::IntTy::U8);

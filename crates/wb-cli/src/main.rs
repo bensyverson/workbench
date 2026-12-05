@@ -1,11 +1,11 @@
 //! The `wb` binary: reads files from disk, hands the arguments to `wb-commands`, prints the answer.
 
-use bench_check::SourceProvider;
+use bench_check::{PackageNote, SourceProvider};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
-use wb_commands::{Host, PackageReport, run_cli};
+use wb_commands::{Host, run_cli};
 
 mod disk_packages;
 use disk_packages::DiskPackages;
@@ -47,24 +47,35 @@ impl SourceProvider for DiskHost {
     fn package_file(&self, name: &str, path: &str) -> Option<String> {
         self.packages.get(name)?.module(path)
     }
-    /// A path the checker resolved against a file of the entry's own folder is the disk's; one
-    /// resolved inside a package is relative to that package's folder, and the checker does not say
-    /// which package asked. So a relative path is looked up on disk and in every package loaded so
-    /// far, and when those hold different bytes the file is not served (never the wrong file).
-    fn data_file(&self, path: &str) -> Option<&[u8]> {
-        let mut found: Vec<&'static [u8]> = self.disk_bytes(path).into_iter().collect();
-        if !Path::new(path).is_absolute() {
-            found.extend(self.packages.loaded().iter().filter_map(|p| p.file(path)));
-        }
-        let first = *found.first()?;
-        found.iter().all(|b| *b == first).then_some(first)
+    fn package_notes(&self, name: &str) -> Vec<PackageNote> {
+        self.packages.notes(name)
     }
-    /// The files in the pattern's folder with its extension; `None` when the folder cannot be read.
-    fn data_glob(&self, pattern: &str) -> Option<Vec<String>> {
+    /// A package's data is the package's own file; the entry program's is the disk's, under the
+    /// entry file's folder.
+    fn data_file(&self, package: Option<&str>, path: &str) -> Option<&[u8]> {
+        match package {
+            Some(name) => self.packages.get(name)?.file(path),
+            None => self.disk_bytes(path),
+        }
+    }
+    /// The files in the pattern's folder with its extension: a package's own, or the disk's
+    /// (`None` when the folder cannot be read).
+    fn data_glob(&self, package: Option<&str>, pattern: &str) -> Option<Vec<String>> {
+        if let Some(name) = package {
+            let mut found: Vec<String> = self
+                .packages
+                .get(name)?
+                .paths()
+                .filter(|p| bench_check::glob_stem(pattern, p).is_some())
+                .map(String::from)
+                .collect();
+            found.sort();
+            return Some(found);
+        }
         let dir = pattern.rfind('/').map_or("", |i| &pattern[..i]);
         let folder = Path::new(if dir.is_empty() { "." } else { dir });
         // A folder that is a link out of the package is not listed, nor are links to files outside.
-        let mut found: Option<Vec<String>> = std::fs::read_dir(folder)
+        let mut found: Vec<String> = std::fs::read_dir(folder)
             .ok()
             .filter(|_| self.packages.holds(folder))
             .map(|rd| {
@@ -73,17 +84,9 @@ impl SourceProvider for DiskHost {
                     .filter_map(|e| e.file_name().into_string().ok())
                     .map(|n| if dir.is_empty() { n } else { format!("{dir}/{n}") })
                     .collect()
-            });
-        if !Path::new(pattern).is_absolute() {
-            // A package's own glob is relative to its folder (see `data_file`).
-            for p in self.packages.loaded() {
-                found.get_or_insert_with(Vec::new).extend(p.paths().map(String::from));
-            }
-        }
-        let mut found = found?;
+            })?;
         found.retain(|p| bench_check::glob_stem(pattern, p).is_some());
         found.sort();
-        found.dedup();
         Some(found)
     }
 }
@@ -93,11 +96,13 @@ impl Host for DiskHost {
         self.packages.set_entry(path);
         std::fs::read_to_string(Path::new(path)).map_err(|e| e.to_string())
     }
+    fn read_folder(&self, dir: &str) -> Result<wb_package::Files, String> {
+        let mut files = wb_package::Files::new();
+        disk_packages::read_folder(Path::new(dir), "", &mut files).map_err(|(path, why)| format!("`{path}`: {why}"))?;
+        Ok(files)
+    }
     fn read_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
         std::fs::read(Path::new(path)).map_err(|e| e.to_string())
-    }
-    fn package_reports(&self) -> Vec<PackageReport> {
-        self.packages.reports()
     }
     fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
         write_atomically(Path::new(path), bytes).map_err(|e| e.to_string())

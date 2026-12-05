@@ -256,7 +256,7 @@ fn a_packages_data_file_is_read_from_the_package_folder() {
 }
 
 #[test]
-fn one_relative_data_path_in_two_packages_is_never_served_as_the_wrong_file() {
+fn one_relative_data_path_in_two_packages_gives_each_package_its_own_file() {
     let d = root("pkg-data-clash");
     for (n, names) in [("aa", "[\"x\"]"), ("bb", "[\"y\", \"z\"]")] {
         let src = "bench 1\nfile N: [String] = \"data/n.json\"\nexport let size: int = N.count\n";
@@ -266,15 +266,33 @@ fn one_relative_data_path_in_two_packages_is_never_served_as_the_wrong_file() {
     let f = program(
         &d,
         "main.bench",
-        "bench 1\nuse \"aa\"\nuse \"bb\"\nfn f() -> int { return bb.size }\n",
+        "bench 1\nuse \"aa\"\nuse \"bb\"\nfn a() -> int { return aa.size }\nfn b() -> int { return bb.size }\n",
     );
+    let o = wb(&["bench", "run", &f, "a"]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    assert_eq!(out(&o).trim(), "1", "{}", all(&o));
+    let o = wb(&["bench", "run", &f, "b"]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    assert_eq!(out(&o).trim(), "2", "{}", all(&o));
+}
+
+#[test]
+fn a_package_and_the_entry_folder_each_read_their_own_file_at_one_path() {
+    let d = root("pkg-data-entry");
+    let src = "bench 1\nfile N: [String] = \"data/n.json\"\nexport let size: int = N.count\n";
+    package(
+        &d,
+        "aa",
+        &["aa.bench"],
+        &[("aa.bench", src), ("data/n.json", "[\"x\"]")],
+    );
+    let f = program(
+        &d,
+        "main.bench",
+        "bench 1\nuse \"aa\"\nfile M: [String] = \"data/n.json\"\nfn f() -> int { return aa.size * 10 + M.count }\n",
+    );
+    put(&d.join("data/n.json"), "[\"p\", \"q\", \"r\"]");
     let o = wb(&["bench", "run", &f, "f"]);
-    // The checker reads package data by its path inside the package alone, so the host refuses.
-    assert_eq!(code(&o), 1, "{}", all(&o));
-    assert!(
-        out(&o).contains("P001") && out(&o).contains("data/n.json"),
-        "{}",
-        all(&o)
-    );
-    assert!(out(&o).contains("`aa` and `bb`"), "{}", all(&o));
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    assert_eq!(out(&o).trim(), "13", "{}", all(&o));
 }

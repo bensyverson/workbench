@@ -173,7 +173,7 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
         Ok(t) => t,
         Err(e) => return unreadable(file, &e, "check"),
     };
-    let c = crate::packages::check_with_packages(file, &text, host);
+    let c = bench_check::check(file, &text, host);
     let warnings = c.warnings().count();
     // Warnings are findings only when asked (`--deny-warnings`); errors always are.
     let ok = c.ok() && !(p.deny_warnings && warnings > 0);
@@ -273,7 +273,7 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
         Ok(t) => t,
         Err(e) => return unreadable(file, &e, "run"),
     };
-    let c = crate::packages::check_with_packages(file, &text, host);
+    let c = bench_check::check(file, &text, host);
     if !c.ok() {
         return Output {
             stdout: findings_text(&c, host, &text, file),

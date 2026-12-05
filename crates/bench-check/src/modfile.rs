@@ -82,7 +82,10 @@ pub(crate) fn check_file_decl(
 /// map's value type (`[file.glob]`, `[file.missing]`).
 fn read_glob(src: &Sources, sema: &mut Sema, d: DeclRef, head: Span, ty: TyId, path: &str) {
     let full = crate::source::join_path(&src.files[d.file.0 as usize].path, path);
-    let Some(found) = src.globs.get(&full) else { return };
+    let pkg = src.files[d.file.0 as usize].pkg.clone();
+    let Some(found) = src.globs.get(&(pkg.clone(), full.clone())) else {
+        return;
+    };
     let json = path.ends_with(".json");
     let TyKind::Map(_, v) = sema.types.kind(ty).clone() else {
         return;
@@ -90,7 +93,7 @@ fn read_glob(src: &Sources, sema: &mut Sema, d: DeclRef, head: Span, ty: TyId, p
     let mut values = wb_base::OrderedMap::new();
     let mut served = true;
     for f in found {
-        let Some(bytes) = src.data.get(f) else {
+        let Some(bytes) = src.data.get(&(pkg.clone(), f.clone())) else {
             served = false;
             continue;
         };
@@ -146,7 +149,8 @@ fn decode_json(src: &Sources, sema: &mut Sema, ty: TyId, bytes: &[u8]) -> Result
 /// lists is then the build's to say.
 fn read_data(src: &Sources, sema: &mut Sema, d: DeclRef, head: Span, ty: TyId, path: &str) {
     let full = crate::source::join_path(&src.files[d.file.0 as usize].path, path);
-    let Some(bytes) = src.data.get(&full) else { return };
+    let key = (src.files[d.file.0 as usize].pkg.clone(), full.clone());
+    let Some(bytes) = src.data.get(&key) else { return };
     let read = if path.ends_with(".json") {
         decode_json(src, sema, ty, bytes)
     } else {

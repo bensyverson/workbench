@@ -23,8 +23,20 @@ impl SourceProvider for AfterFixes<'_> {
     fn package(&self, name: &str) -> Option<String> {
         self.host.package(name)
     }
-    fn data_file(&self, path: &str) -> Option<&[u8]> {
-        self.host.data_file(path)
+    fn package_paths(&self, name: &str) -> Option<Vec<String>> {
+        self.host.package_paths(name)
+    }
+    fn package_file(&self, name: &str, path: &str) -> Option<String> {
+        self.host.package_file(name, path)
+    }
+    fn data_file(&self, package: Option<&str>, path: &str) -> Option<&[u8]> {
+        self.host.data_file(package, path)
+    }
+    fn data_glob(&self, package: Option<&str>, pattern: &str) -> Option<Vec<String>> {
+        self.host.data_glob(package, pattern)
+    }
+    fn package_notes(&self, name: &str) -> Vec<bench_check::PackageNote> {
+        self.host.package_notes(name)
     }
 }
 

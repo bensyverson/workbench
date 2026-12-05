@@ -2,10 +2,11 @@
 //! entry file's folder upward (the first match wins, as `node_modules` does). This file only finds
 //! and reads folders; whether one is a valid package is `wb_commands::load_package`'s decision.
 
+use bench_check::PackageNote;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use wb_commands::{Package, PackageProblem, PackageReport, data_clashes, load_package};
+use wb_commands::{Package, PackageProblem, PackageReport, load_package};
 use wb_package::Files;
 
 /// What the search for one name ended in.
@@ -61,39 +62,13 @@ impl DiskPackages {
         }
     }
 
-    /// Every package that was asked for and was not usable, and the data files two loaded ones disagree on.
-    pub fn reports(&self) -> Vec<PackageReport> {
-        let found = self.found.borrow();
-        let mut names: Vec<&String> = found.keys().collect();
-        names.sort();
-        let loaded: Vec<(&str, &Package)> = names
-            .iter()
-            .filter_map(|n| match &found[*n] {
-                Found::Package(p) => Some((n.as_str(), *p)),
-                Found::Report(_) => None,
-            })
-            .collect();
-        let mut reports: Vec<PackageReport> = names
-            .iter()
-            .filter_map(|n| match &found[*n] {
-                Found::Report(r) => Some(r.clone()),
-                Found::Package(_) => None,
-            })
-            .collect();
-        reports.extend(data_clashes(&loaded));
-        reports
-    }
-
-    /// The loaded packages, in no order the caller may rely on.
-    pub fn loaded(&self) -> Vec<&'static Package> {
-        self.found
-            .borrow()
-            .values()
-            .filter_map(|f| match f {
-                Found::Package(p) => Some(*p),
-                Found::Report(_) => None,
-            })
-            .collect()
+    /// What to report for a package that was asked for and was not usable: where the search looked,
+    /// or what is wrong with the folder. Empty for one that loaded (or was never asked for).
+    pub fn notes(&self, name: &str) -> Vec<PackageNote> {
+        match self.found.borrow().get(name) {
+            Some(Found::Report(r)) => r.notes(),
+            _ => Vec::new(),
+        }
     }
 
     fn search(&self, name: &str) -> Found {
@@ -141,7 +116,7 @@ fn load(name: &str, dir: &Path) -> Found {
 }
 
 /// Every regular file under `dir`, by `/`-separated path relative to it. A symlink is not followed.
-fn read_folder(dir: &Path, prefix: &str, files: &mut Files) -> Result<(), (String, String)> {
+pub fn read_folder(dir: &Path, prefix: &str, files: &mut Files) -> Result<(), (String, String)> {
     let shown = |p: &Path| p.display().to_string();
     let rd = std::fs::read_dir(dir).map_err(|e| (shown(dir), e.to_string()))?;
     for entry in rd {

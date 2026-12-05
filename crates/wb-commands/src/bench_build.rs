@@ -110,7 +110,7 @@ pub(crate) fn build_verb(args: &[&str], host: &dyn Host) -> Output {
         Ok(t) => t,
         Err(e) => return unreadable(file, &e, "build"),
     };
-    let c = crate::packages::check_with_packages(file, &text, host);
+    let c = bench_check::check(file, &text, host);
     if !c.ok() {
         // The same rows `check` prints, so a script reads one format.
         let stdout = if p.json {

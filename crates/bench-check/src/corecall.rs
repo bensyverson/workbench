@@ -179,7 +179,16 @@ impl Cx<'_> {
             });
             if is_changing(name) {
                 let sp = self.span(r.expr);
-                self.require_place(r.expr, sp, &format!("`{name}` changes the list, map or set in place"));
+                if r.short {
+                    self.err(
+                        sp,
+                        codes::NOT_ASSIGNABLE,
+                        format!("`{name}` changes its receiver, and in a `?.` chain the change would be lost."),
+                        "Open the optional first: test `if <o> != none { ... }` (or return early on `<o> == none`), then change it inside.",
+                    );
+                } else {
+                    self.require_place(r.expr, sp, &format!("`{name}` changes the list, map or set in place"));
+                }
                 let is_map_read = matches!(self.ast()[r.expr].kind, ExprKind::Index { default: None, .. })
                     && matches!(self.info(r.expr).map(|i| &i.res), Some(Res::Index(IndexKind::Map)));
                 if is_map_read {

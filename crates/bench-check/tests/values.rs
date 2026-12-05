@@ -1165,6 +1165,39 @@ bad!(
     "record R { n: int? }\nfn f(r: R?) { let a = r?.n }"
 );
 bad!(
+    optional_chain_push_bad,
+    "decide.optional-chain-change",
+    codes::NOT_ASSIGNABLE,
+    "fn f(o: [int]?) { var v = o\nv?.push(1) }",
+    "lost"
+);
+bad!(
+    optional_chain_remove_last_bad,
+    "decide.optional-chain-change",
+    codes::NOT_ASSIGNABLE,
+    "fn f() { var o: [int]? = [1]\nlet a = o?.removeLast() }",
+    "!= none"
+);
+bad!(
+    optional_chain_field_push_bad,
+    "decide.optional-chain-change",
+    codes::NOT_ASSIGNABLE,
+    "record R { xs: [int] }\nfn f() { var o: R? = none\no?.xs.push(1) }",
+    "lost"
+);
+bad!(
+    optional_chain_map_insert_bad,
+    "decide.optional-chain-change",
+    codes::NOT_ASSIGNABLE,
+    "fn f() { var o: Set<int>? = none\no?.insert(1) }",
+    "lost"
+);
+ok!(
+    optional_chain_opened_change_ok,
+    "decide.optional-chain-change",
+    "record R { xs: [int] }\nfn f() {\nvar o: [int]? = [1]\nif o != none { o.push(1) }\nvar r: R? = none\nif r != none { r.xs.push(1) }\nlet n = o?.count\nlet c = o?.reversed()\n}"
+);
+bad!(
     nested_optional_type_bad,
     "decide.no-nested-optional",
     codes::NESTED_OPTIONAL,

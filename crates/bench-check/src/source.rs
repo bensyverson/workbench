@@ -23,19 +23,40 @@ pub trait SourceProvider {
         None
     }
     /// The bytes of a data file a `file` declaration names, by the path resolved like a `use`
-    /// path (against the declaring file's folder, `a/b.json`). `None` when the host holds no such
-    /// file: the checker then cannot know what the file lists, and takes any name of a kind
-    /// read from it. The checker does no I/O, so the host decides what a path reaches.
-    fn data_file(&self, _path: &str) -> Option<&[u8]> {
+    /// path (against the declaring file's folder, `a/b.json`). `package` is the package whose file
+    /// declares it (the name `use "<name>"` writes; `None` for the entry program's own files), so
+    /// two packages that hold one path are told apart. `None` when the host holds no such file:
+    /// the checker then cannot know what the file lists, and takes any name of a kind read from
+    /// it. The checker does no I/O, so the host decides what a path reaches.
+    fn data_file(&self, _package: Option<&str>, _path: &str) -> Option<&[u8]> {
         None
     }
-    /// The paths of the data files a glob (`<dir>/*.<ext>`, resolved like a `use` path) matches,
-    /// each readable through `data_file`. `None` when the host cannot list them, as for a single
-    /// file it does not hold; `Some` of an empty list is a folder with no such file.
-    fn data_glob(&self, _pattern: &str) -> Option<Vec<String>> {
+    /// The paths of the data files a glob (`<dir>/*.<ext>`, resolved like a `use` path) matches in
+    /// `package` (as for `data_file`), each readable through `data_file`. `None` when the host
+    /// cannot list them, as for a single file it does not hold; `Some` of an empty list is a
+    /// folder with no such file.
+    fn data_glob(&self, _package: Option<&str>, _pattern: &str) -> Option<Vec<String>> {
         None
+    }
+    /// Why `use "<name>"` found no package, when the host knows more than "none by that name":
+    /// each note becomes an error at the `use`, in place of the checker's own `A005`. Empty keeps
+    /// `A005`.
+    fn package_notes(&self, _name: &str) -> Vec<PackageNote> {
+        Vec::new()
     }
 }
+
+/// One finding a host gives for a package it could not use (where it looked, what is wrong with
+/// the folder it found).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackageNote {
+    pub code: String,
+    pub message: String,
+    pub tip: String,
+}
+
+/// A data file or glob as the checker keys it: the package that declared it, and its resolved path.
+pub(crate) type DataKey = (Option<String>, String);
 
 /// A provider over text held in memory.
 #[derive(Clone, Debug, Default)]
@@ -43,7 +64,7 @@ pub struct MemorySources {
     files: Vec<(String, String)>,
     packages: Vec<(String, String)>,
     manifests: Vec<(String, Vec<(String, String)>)>,
-    data: Vec<(String, Vec<u8>)>,
+    data: Vec<(Option<String>, String, Vec<u8>)>,
 }
 
 impl MemorySources {
@@ -59,9 +80,17 @@ impl MemorySources {
         self
     }
 
-    /// A data file a `file` declaration reads, by its resolved path (`[settle.data-checked]`).
+    /// A data file a `file` declaration of the entry program reads, by its resolved path
+    /// (`[settle.data-checked]`).
     pub fn with_data_file(mut self, path: &str, bytes: &[u8]) -> MemorySources {
-        self.data.push((path.to_string(), bytes.to_vec()));
+        self.data.push((None, path.to_string(), bytes.to_vec()));
+        self
+    }
+
+    /// A data file a `file` declaration of package `package` reads, by its path inside the package.
+    pub fn with_package_data_file(mut self, package: &str, path: &str, bytes: &[u8]) -> MemorySources {
+        self.data
+            .push((Some(package.to_string()), path.to_string(), bytes.to_vec()));
         self
     }
 
@@ -82,19 +111,22 @@ impl SourceProvider for MemorySources {
         let (_, files) = self.manifests.iter().find(|(n, _)| n == name)?;
         files.iter().find(|(p, _)| p == path).map(|(_, t)| t.clone())
     }
-    fn data_file(&self, path: &str) -> Option<&[u8]> {
-        self.data.iter().find(|(p, _)| p == path).map(|(_, b)| b.as_slice())
+    fn data_file(&self, package: Option<&str>, path: &str) -> Option<&[u8]> {
+        self.data
+            .iter()
+            .find(|(k, p, _)| k.as_deref() == package && p == path)
+            .map(|(_, _, b)| b.as_slice())
     }
     /// Known once the host holds any data file at all (a test that gives none has not said).
-    fn data_glob(&self, pattern: &str) -> Option<Vec<String>> {
+    fn data_glob(&self, package: Option<&str>, pattern: &str) -> Option<Vec<String>> {
         if self.data.is_empty() {
             return None;
         }
         Some(
             self.data
                 .iter()
-                .filter(|(p, _)| glob_stem(pattern, p).is_some())
-                .map(|(p, _)| p.clone())
+                .filter(|(k, p, _)| k.as_deref() == package && glob_stem(pattern, p).is_some())
+                .map(|(_, p, _)| p.clone())
                 .collect(),
         )
     }
@@ -116,10 +148,10 @@ impl SourceProvider for OrderedMap<String, Vec<u8>> {
     fn package(&self, _name: &str) -> Option<String> {
         None
     }
-    fn data_file(&self, path: &str) -> Option<&[u8]> {
+    fn data_file(&self, _package: Option<&str>, path: &str) -> Option<&[u8]> {
         self.get(path).map(Vec::as_slice)
     }
-    fn data_glob(&self, pattern: &str) -> Option<Vec<String>> {
+    fn data_glob(&self, _package: Option<&str>, pattern: &str) -> Option<Vec<String>> {
         Some(
             self.iter()
                 .map(|(p, _)| p)
@@ -150,10 +182,10 @@ pub(crate) struct Sources {
     /// Filled after loading: each file's own names, imports and qualifiers.
     pub scopes: Vec<crate::scope::FileScope>,
     /// The bytes of each data file a `file` declaration names, by resolved path (`[settle.data-checked]`).
-    pub data: OrderedMap<String, Vec<u8>>,
+    pub data: OrderedMap<DataKey, Vec<u8>>,
     /// The files each glob matched, by resolved pattern, in the order of their stems; a glob the host could not
     /// list has no entry.
-    pub globs: OrderedMap<String, Vec<String>>,
+    pub globs: OrderedMap<DataKey, Vec<String>>,
 }
 
 impl Sources {
@@ -199,8 +231,8 @@ struct Loader<'a> {
     /// Keys of the files being loaded, to find a cycle.
     stack: Vec<String>,
     diags: &'a mut Vec<FileDiagnostic>,
-    data: OrderedMap<String, Vec<u8>>,
-    globs: OrderedMap<String, Vec<String>>,
+    data: OrderedMap<DataKey, Vec<u8>>,
+    globs: OrderedMap<DataKey, Vec<String>>,
 }
 
 impl Loader<'_> {
@@ -219,24 +251,25 @@ impl Loader<'_> {
                 continue;
             }
             let full = join_path(&path, p);
+            let key: DataKey = (pkg.clone(), full.clone());
             if p.contains('*') {
-                if !self.globs.contains_key(&full)
-                    && let Some(mut found) = self.provider.data_glob(&full)
+                if !self.globs.contains_key(&key)
+                    && let Some(mut found) = self.provider.data_glob(pkg.as_deref(), &full)
                 {
                     found.retain(|f| glob_stem(&full, f).is_some());
                     // `[settle.file-paths]`: code-point order of the stem, not of the path (`d/a-b` before `d/a.json`).
                     found.sort_by_cached_key(|f| glob_stem(&full, f));
                     for f in &found {
-                        if let Some(b) = self.provider.data_file(f) {
-                            self.data.insert(f.clone(), b.to_vec());
+                        if let Some(b) = self.provider.data_file(pkg.as_deref(), f) {
+                            self.data.insert((pkg.clone(), f.clone()), b.to_vec());
                         }
                     }
-                    self.globs.insert(full, found);
+                    self.globs.insert(key, found);
                 }
-            } else if !self.data.contains_key(&full)
-                && let Some(b) = self.provider.data_file(&full)
+            } else if !self.data.contains_key(&key)
+                && let Some(b) = self.provider.data_file(pkg.as_deref(), &full)
             {
-                self.data.insert(full, b.to_vec());
+                self.data.insert(key, b.to_vec());
             }
         }
         self.files.push(SourceFile {
@@ -317,6 +350,27 @@ impl Loader<'_> {
         match text {
             Some(text) => Some(self.add(key, path, &text, pkg)),
             None => {
+                if !u.is_file {
+                    let notes = self.provider.package_notes(&u.path);
+                    if !notes.is_empty() {
+                        // The host's codes are its own (a package's `K` findings), not the registry's.
+                        for n in notes {
+                            self.diags.push(FileDiagnostic {
+                                file: from,
+                                diagnostic: wb_base::Diagnostic {
+                                    code: n.code,
+                                    severity: wb_base::Severity::Error,
+                                    message: n.message,
+                                    tip: n.tip,
+                                    range: u.span,
+                                    edits: Vec::new(),
+                                    applicability: wb_base::Applicability::Safe,
+                                },
+                            });
+                        }
+                        return None;
+                    }
+                }
                 let what = if u.is_file { "file" } else { "package" };
                 self.err(
                     from,

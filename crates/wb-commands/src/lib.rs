@@ -6,9 +6,10 @@ mod bench_fix;
 mod bench_format;
 mod bundle;
 mod help;
+mod package_hash;
 mod packages;
 
-pub use packages::{Package, PackageProblem, PackageReport, data_clashes, load_package};
+pub use packages::{Package, PackageProblem, PackageReport, load_package};
 
 use bench_check::SourceProvider;
 
@@ -64,13 +65,13 @@ pub trait Host: SourceProvider {
     fn read_entry(&self, path: &str) -> Result<String, String>;
     /// The bytes of a binary file (the core's wasm, for `wb bundle`).
     fn read_bytes(&self, path: &str) -> Result<Vec<u8>, String>;
+    /// Every file under a folder, by `/`-separated path relative to it (links not followed), for the
+    /// verbs that work on a package folder. A host with no folders says so.
+    fn read_folder(&self, _dir: &str) -> Result<wb_package::Files, String> {
+        Err("this host holds no folders".to_string())
+    }
     /// Writes a file; the only verbs that call it are the ones that say they write.
     fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), String>;
-    /// Why each `use "<name>"` the host was asked for found no usable package, so a finding can
-    /// say where it looked or what is wrong with the folder it found. Empty for a host with no packages.
-    fn package_reports(&self) -> Vec<PackageReport> {
-        Vec::new()
-    }
 }
 
 /// Runs `wb <args>`: the whole command line after the program name.
@@ -85,6 +86,12 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
         ["bench", "format", rest @ ..] => bench_format::run(rest, host),
         ["bench", "fix", rest @ ..] => bench_fix::fix_verb(rest, host),
         ["bundle", rest @ ..] => bundle::run(rest, host),
+        ["package"] | ["package", "help" | "--help" | "-h"] => Output::ok(help::PACKAGE_PRIMER),
+        ["package", "hash", rest @ ..] => package_hash::run(rest, host),
+        ["package", other, ..] => Output::usage(format!(
+            "`wb package {other}` is not a verb.{} Run `wb package` to list them.\n",
+            help::near(other, &["hash"]).map_or(String::new(), |n| format!(" Did you mean `wb package {n}`?"))
+        )),
         ["bench", other, ..] => Output::usage(format!(
             "`wb bench {other}` is not a verb.{} Run `wb bench` to list them.\n",
             help::near(other, &["check", "build", "run", "format", "fix"])
@@ -92,7 +99,8 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
         )),
         [other, ..] => Output::usage(format!(
             "`wb {other}` is not a command.{} Run `wb` to list them.\n",
-            help::near(other, &["bench", "bundle"]).map_or(String::new(), |n| format!(" Did you mean `wb {n}`?"))
+            help::near(other, &["bench", "bundle", "package"])
+                .map_or(String::new(), |n| format!(" Did you mean `wb {n}`?"))
         )),
     }
 }
