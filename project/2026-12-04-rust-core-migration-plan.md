@@ -115,6 +115,7 @@ Today a workbench is a prebuilt wrapper HTML and up to 487 sibling files (the ga
 - **Published:** a sibling `core.wasm` loaded with `instantiateStreaming` (the spike's check page showed all three ways work in an artifact).
 - **Downloaded:** one self-contained HTML with the wasm inlined as base64 and the sources as text, which works from `file://` (delivery decisions: "Artifacts must survive download"). `wb bundle` builds it in the terminal, and the page builds the same file from the bytes it already holds, with the same Rust code.
 - **Size.** The parser alone was 95 KB gzipped (71 KB at `opt-level=z`), against 16 KB of JS. Proposed budget: **1 MB gzipped for the whole core**, checked in the gate from the first slice, with per-crate `opt-level = "z"` for cold crates (chrome, agent, commands) and speed for hot ones (eval, IR, run). Ben rules if the slice's projection says the budget will not hold.
+  > **Ben, 2026-12-04 (session 47):** 1 to 2 MB gzipped for the whole bundle is an easy yes; keep it as small as possible. The page slice measured 367 KB for about 22,000 lines, projecting to about 1.65 MB at 100,000 (`project/2026-12-04-page-slice-findings.md`).
 
 ## Order, and why
 

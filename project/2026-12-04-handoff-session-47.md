@@ -6,7 +6,7 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 ## Next
 
-1. **`96pzxU` the page slice: Ben's look.** The page is published privately at https://claude.ai/artifact/W8Du6bgREgsBTf7DuTQ3jJ. Its file copy is `target/page-slice/demo.html` (rebuild per the leaf's note). **Ben confirmed the artifact loads and shows the plot.** Criterion DT9 still needs him to edit (errors in place) and to open the `file://` copy, and his `?trace` run on 10,000 lines for the 37 ms key trip. Then:
+1. **`96pzxU` the page slice: Ben's look.** The page is published privately at https://claude.ai/artifact/W8Du6bgREgsBTf7DuTQ3jJ. Its file copy is `target/page-slice/demo.html` (rebuild per the leaf's note). **Ben confirmed the artifact loads and shows the plot.** The `file://` copy works too. After the handoff, Ben found the caret drifting below the text further down the file, fixed in `763b85c3` (styled spans could make a highlighted line taller than 20 px) and republished; he has not yet confirmed the fix. His first `?trace` readout, on a 13,547-character file: wasm call 1.0 ms, worker to page 6 / 9 ms (median / p95), apply frame 2 / 3 ms. Its event-time rows mixed two clocks, also fixed in `763b85c3`. Still needed: errors shown in place, and his `?trace` run on 10,000 lines for the 37 ms key trip. Then:
    - declare the `downloads` capability so the page's download works in the artifact;
    - run the Japanese IME check (at the machine, not over VNC).
 2. **Review the unreviewed code** (review.md triggers are past):
@@ -25,7 +25,7 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 ## Waiting on Ben
 
-- **The 1 MB gzipped budget.** The page slice measured 367 KB for about 22,000 lines. That projects to 1.65 MB at the plan's 100,000-line estimate, or 0.85 to 1.4 MB at opt-level z. wasm-opt is untried. Raise the budget, or hold the line with opt-level z and wasm-opt? (`project/2026-12-04-page-slice-findings.md`.)
+- ~~The 1 MB gzipped budget~~ **Ruled (Ben, after the handoff was written):** 1 to 2 MB gzipped is fine; keep the bundle as small as possible (opt-level z and wasm-opt stay worth trying). Recorded in the migration plan.
 - **The page's engine in the browser.** A recursive tree-walker gets only 2 to 4 nesting levels per call at full depth, because V8's call stack is about 1 MB. Ben: "we'll need the interpreter without recursion. Or we just always compile to wasm." The main thread recommended building the IR interpreter with heap frames first, as the debugger's source and the oracle, and wasm codegen from the same IR when speed asks. Ben has not answered that recommendation yet. The stopgap is in place: a RangeError reports as a `depth` trap and restarts the core.
 
 ## Ben's rulings this session
