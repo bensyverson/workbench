@@ -381,6 +381,10 @@ impl Reader<'_> {
             }
             n |= u64::from(b & 0x7f) << shift;
             if b & 0x80 == 0 {
+                // The encoder never writes a trailing zero group: that is not its length.
+                if b == 0 && shift > 0 {
+                    return Err(self.err("a length written with more bytes than it needs"));
+                }
                 return Ok(n);
             }
         }

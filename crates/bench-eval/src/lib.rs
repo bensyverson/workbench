@@ -31,6 +31,8 @@ pub struct Program<'a> {
     m: Machine<'a>,
     /// A stack the host declared in `with_stack`, which replaces the budget's own.
     declared: Option<usize>,
+    /// The budget the program was built with: what `call` runs under.
+    budget: Budget,
 }
 
 fn run_error(f: Flow) -> RunError {
@@ -188,6 +190,7 @@ impl<'a> Program<'a> {
         let mut p = Program {
             m: Machine::new(checked, budget),
             declared,
+            budget,
         };
         let bytes = p.stack_bytes();
         let ran = with_stack(bytes, || {
@@ -210,12 +213,14 @@ impl<'a> Program<'a> {
     /// Calls the function `name` of the entry file with `args`; trailing parameters with a
     /// default may be left off. Each call has the full budget the program was built with.
     pub fn call(&mut self, name: &str, args: Vec<Val>) -> Result<Outcome, RunError> {
-        let budget = self.m.meter.budget;
+        let budget = self.budget;
         self.execute(name, args, budget).result
     }
 
     /// Runs one call on its own stack, under `budget`.
     fn run(&mut self, name: &str, args: Vec<Val>, budget: Budget) -> Result<Outcome, RunError> {
+        // A call that never starts counts nothing, not what the last one did.
+        self.m.meter.reset(budget);
         let ck = self.m.ck;
         let file = ck.file(FileId(0));
         let found = file
