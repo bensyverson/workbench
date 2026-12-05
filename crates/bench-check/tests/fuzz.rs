@@ -124,7 +124,7 @@ fn imports() -> MemorySources {
             "lib.bench",
             "bench 1\npub fn double(x: int) -> int { return x * 2 }\npub record P { x: int }\n",
         )
-        .with_package("pkg", "bench 1\npub fn id<T>(x: T) -> T { return x }\n")
+        .with_package("pkg", "bench 1\nexport fn id<T>(x: T) -> T { return x }\n")
 }
 
 #[test]

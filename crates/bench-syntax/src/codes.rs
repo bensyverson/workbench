@@ -42,10 +42,7 @@ pub const CODES: &[Code] = &[
         EDITION,
         "The edition line `bench 1` is missing, not first, or not edition 1",
     ),
-    error(
-        STAGE2,
-        "Module syntax (stage 2): `name`, `builder`, `language`, `file`, `...`, a field range",
-    ),
+    error(STAGE2, "`...` outside the bounds of a ranged type (`f64 in 0...1`)"),
     error(
         REFUSED_WORD,
         "A refused word: `throw`, `catch`, `do`, `guard`, `if let`",

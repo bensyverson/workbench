@@ -26,6 +26,8 @@ pub enum TrapKind {
     Depth,
     /// The cell budget (list items made).
     Cells,
+    /// A `<Name>.Value` written under a name whose type is not the value's (`[decide.value-write]`).
+    NameType,
 }
 
 impl TrapKind {
@@ -40,6 +42,7 @@ impl TrapKind {
             TrapKind::Steps => "steps",
             TrapKind::Depth => "depth",
             TrapKind::Cells => "cells",
+            TrapKind::NameType => "name-type",
         }
     }
 
@@ -54,6 +57,7 @@ impl TrapKind {
             TrapKind::Steps => "the step budget ran out",
             TrapKind::Depth => "calls nested past the depth budget",
             TrapKind::Cells => "the cell budget ran out",
+            TrapKind::NameType => "a value written under a name of another type",
         }
     }
 }

@@ -70,7 +70,7 @@ impl Cx<'_> {
                 if f == self.sema.core_file {
                     return None;
                 }
-                let d = exported(&self.src.files, &self.src.scopes, f, name)?;
+                let d = exported(&self.src.files, &self.src.scopes, self.file, f, name)?;
                 if crate::scope::is_type_decl(decl_of(self.src, d)) {
                     // Record the qualifier too.
                     self.named(*object);
@@ -84,7 +84,7 @@ impl Cx<'_> {
     }
 
     /// Like `named` but for a qualifier only, and without recording.
-    fn named_peek(&mut self, e: ExprId) -> Option<Named> {
+    pub(crate) fn named_peek(&mut self, e: ExprId) -> Option<Named> {
         let ExprKind::Ident(name) = &self.ast()[e].kind else {
             return None;
         };
@@ -295,7 +295,7 @@ impl Cx<'_> {
             self.err(span, codes::UNKNOWN_NAME, format!("The core has no `{name}`."), "");
             return Out::plain(ERROR);
         }
-        match exported(&self.src.files, &self.src.scopes, f, name) {
+        match exported(&self.src.files, &self.src.scopes, self.file, f, name) {
             Some(d) => self.decl_value(d, name, span, None),
             None => {
                 let private = self.src.scopes[f.0 as usize].own.get(name).is_some();

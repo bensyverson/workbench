@@ -50,6 +50,13 @@ pub(crate) struct Cx<'a> {
     /// How many more times a lambda may be checked a second time (`[decide.reduce-literal]`):
     /// nested ones would otherwise double each other's work.
     pub spec_budget: u32,
+    /// The range an expression still has beside its base type (`ranges.rs`).
+    pub static_range: std::collections::HashMap<ExprId, TyId>,
+    /// How many builder chains are being checked inside one another (`chain.rs`).
+    pub chain_depth: u32,
+    /// The names the Program being checked declares and uses, by kind.
+    pub declared: Vec<crate::chain::NameSite>,
+    pub used: Vec<crate::chain::NameSite>,
 }
 
 /// What a lambda's first try changed, to be put back before the second.
@@ -85,6 +92,10 @@ impl<'a> Cx<'a> {
             }],
             nest: 0,
             spec_budget: 32,
+            static_range: std::collections::HashMap::new(),
+            chain_depth: 0,
+            declared: Vec::new(),
+            used: Vec::new(),
         }
     }
 
@@ -246,11 +257,15 @@ impl<'a> Cx<'a> {
             return true;
         }
         match (ty.kind(from), ty.kind(to)) {
+            // A ranged place takes only its own range here; `coerce` checks what else fits it.
+            (_, TyKind::Range { .. }) => false,
+            // A ranged element is a copy of its base (`[settle.range-containers]`).
+            (TyKind::Range { base, .. }, _) => *base == to,
             (_, TyKind::Optional(inner)) => {
                 !matches!(ty.kind(from), TyKind::Optional(_)) && self.assignable(from, *inner)
             }
             (TyKind::List { elem: e1, max: m1 }, TyKind::List { elem: e2, max: m2 }) => {
-                e1 == e2
+                (e1 == e2 || ty.decay(*e1) == *e2)
                     && match (m1, m2) {
                         (_, None) => true,
                         (Some(a), Some(b)) => a <= b,
@@ -326,6 +341,10 @@ impl<'a> Cx<'a> {
     pub fn coerce(&mut self, e: ExprId, from: TyId, to: TyId) -> bool {
         if self.assignable(from, to) {
             return true;
+        }
+        let place = self.sema.types.optional_inner(to).unwrap_or(to);
+        if self.sema.types.range_of(place).is_some() && self.sema.types.optional_inner(from).is_none() {
+            return self.range_fits(e, from, place);
         }
         if let Some(inner) = self.sema.types.optional_inner(from)
             && self.assignable(inner, to)

@@ -90,3 +90,26 @@ pub fn save_dump(name: &str, src: &str) -> String {
         path.display()
     )
 }
+
+/// Whether a source is written in stage 2 module syntax, which the retired JS parser refused (E006):
+/// a module declaration word at the start of a line, a `...` or a `new` type. Deliberately wide: a
+/// source wrongly skipped loses a parity check, one wrongly compared fails it.
+pub fn stage2(src: &str) -> bool {
+    let generic = src
+        .as_bytes()
+        .windows(3)
+        .any(|w| w[0].is_ascii_alphanumeric() && w[1] == b'<' && w[2].is_ascii_alphabetic());
+    generic
+        || src.contains("...")
+        || src.contains("f64 in ")
+        || src.contains("int in ")
+        || src.contains("[new ")
+        || src.lines().any(|l| {
+            let l = l.trim_start();
+            let l = l
+                .strip_prefix("pub ")
+                .or_else(|| l.strip_prefix("export "))
+                .unwrap_or(l);
+            ["name", "builder", "language", "file"].iter().any(|w| l.starts_with(w))
+        })
+}

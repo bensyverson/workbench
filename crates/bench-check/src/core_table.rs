@@ -89,6 +89,12 @@ pub(crate) fn core_source() -> String {
 }
 
 const FIXED: &str = "\
+pub enum Level { error, warning }
+pub record Site { id: int }
+pub record Report { level: Level = .error, message: String, tip: String? = none, at: Site? = none }
+pub union Clock { tick(seconds: f64), frame, demand }
+pub record Time { now: f64, dt: f64 }
+pub record Rng { state: u32 }
 let pi: f64 = 0.0
 let inf: f64 = 0.0
 let nan: f64 = 0.0

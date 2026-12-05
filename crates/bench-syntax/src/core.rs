@@ -55,6 +55,8 @@ pub struct Parser<'a> {
     /// The deepest level reached since the last `measure` began.
     pub peak: u32,
     pub last_end: usize,
+    /// Whether `...` ends an expression (a range bound) instead of being refused.
+    pub dots_ok: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -71,6 +73,7 @@ impl<'a> Parser<'a> {
             depth: ROOT_LEVELS,
             peak: ROOT_LEVELS,
             last_end,
+            dots_ok: false,
         }
     }
 

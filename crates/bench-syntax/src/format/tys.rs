@@ -11,18 +11,30 @@ impl Fmt<'_> {
                 None => name.clone(),
             },
             TypeKind::Optional(t) => format!("{}?", self.ty(*t)),
-            TypeKind::List { elem, max } => match max {
-                None => format!("[{}]", self.ty(*elem)),
-                Some(m) => {
-                    let bound = match &self.ast[*m].kind {
-                        ExprKind::Int { raw, .. } => raw.clone(),
-                        ExprKind::Ident(n) => n.clone(),
-                        _ => String::new(),
-                    };
-                    format!("[{} max {bound}]", self.ty(*elem))
-                }
-            },
-            TypeKind::Map { key, value } => format!("[{}: {}]", self.ty(*key), self.ty(*value)),
+            TypeKind::List { elem, max, min, last } => {
+                format!("[{}{}]", self.ty(*elem), self.limits(*min, *max, *last))
+            }
+            TypeKind::Map {
+                key,
+                value,
+                max,
+                min,
+                last,
+            } => format!(
+                "[{}: {}{}]",
+                self.ty(*key),
+                self.ty(*value),
+                self.limits(*min, *max, *last)
+            ),
+            TypeKind::Ranged { base, lo, hi } => {
+                format!("{} in {}...{}", self.ty(*base), self.bound(*lo), self.bound(*hi))
+            }
+            TypeKind::New(t) => format!("new {}", self.ty(*t)),
+            TypeKind::Generic { name, qualifier, args } => {
+                let parts: Vec<String> = args.iter().map(|t| self.ty(*t)).collect();
+                let q = qualifier.as_ref().map_or(String::new(), |q| format!("{q}."));
+                format!("{q}{name}<{}>", parts.join(", "))
+            }
             TypeKind::Set(t) => format!("Set<{}>", self.ty(*t)),
             TypeKind::Tuple(items) => {
                 let parts: Vec<String> = items.iter().map(|t| self.ty(*t)).collect();
@@ -49,5 +61,27 @@ impl Fmt<'_> {
                 s
             }
         }
+    }
+
+    /// ` min N max M last K`, whichever are written, in that order.
+    fn limits(&self, min: Option<ExprId>, max: Option<ExprId>, last: Option<ExprId>) -> String {
+        let mut out = String::new();
+        for (word, e) in [("min", min), ("max", max), ("last", last)] {
+            if let Some(e) = e {
+                let bound = match &self.ast[e].kind {
+                    ExprKind::Int { raw, .. } => raw.clone(),
+                    ExprKind::Ident(n) => n.clone(),
+                    _ => String::new(),
+                };
+                out.push_str(&format!(" {word} {bound}"));
+            }
+        }
+        out
+    }
+
+    /// A range bound: a literal, a negated literal or a constant, as the source wrote it.
+    fn bound(&self, e: ExprId) -> String {
+        let span = self.ast[e].span;
+        self.src[span.start..span.end].to_string()
     }
 }

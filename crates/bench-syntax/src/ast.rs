@@ -52,14 +52,36 @@ pub enum TypeKind {
         qualifier: Option<String>,
     },
     Optional(TypeId),
-    /// `[T]` or `[T max N]`; `max` is an `Int` or an `Ident`.
+    /// `[T]`, `[T max N]`, and in a builder field `[T min N]` or `[T last N]`; each limit is an
+    /// `Int` or an `Ident`.
     List {
         elem: TypeId,
         max: Option<ExprId>,
+        min: Option<ExprId>,
+        last: Option<ExprId>,
     },
+    /// `f64 in lo...hi` or `int in lo...hi` (`[range.type]`); the bounds are expressions the
+    /// checker holds to `[settle.range-bounds]`.
+    Ranged {
+        base: TypeId,
+        lo: ExprId,
+        hi: ExprId,
+    },
+    /// `new Name`: a field or parameter that declares a name (`[case.new-name]`).
+    New(TypeId),
+    /// `Name<T, U>`: a kind of name carrying a type, or `Param<f64>`.
+    Generic {
+        name: String,
+        qualifier: Option<String>,
+        args: Vec<TypeId>,
+    },
+    /// `[K: V]`, with the limits of a builder field's map (`[K: V max N]`).
     Map {
         key: TypeId,
         value: TypeId,
+        max: Option<ExprId>,
+        min: Option<ExprId>,
+        last: Option<ExprId>,
     },
     Set(TypeId),
     Tuple(Vec<TypeId>),
@@ -157,6 +179,11 @@ pub enum ExprKind {
     Range {
         start: ExprId,
         end: ExprId,
+    },
+    /// `lo...hi`, only as the value of `param`'s `in:` label (`[param.make]`).
+    Bounds {
+        lo: ExprId,
+        hi: ExprId,
     },
 }
 
@@ -476,9 +503,12 @@ pub struct Param {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Field {
     pub span: Span,
+    /// Empty for the unnamed field of a one-field union case (`keep((Bag) -> bool)`).
     pub name: String,
     pub field_type: TypeId,
     pub default: Option<ExprId>,
+    /// `out <port>: <T>`: a state field that is a value output (`[port.out]`).
+    pub out: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -499,7 +529,10 @@ pub struct UnionCase {
 pub struct Head {
     pub span: Span,
     pub name: String,
+    /// `pub` or `export`: visible to the other files of the package.
     pub public: bool,
+    /// `export`: also visible to whoever `use`s the package (`[pkg.export]`); implies `public`.
+    pub export: bool,
     /// The `///` lines directly before the declaration, joined with newlines.
     pub doc: Option<String>,
 }
@@ -528,6 +561,53 @@ pub enum Decl {
         decl_type: Option<TypeId>,
         value: ExprId,
     },
+    /// `name <Name>`, `name <Name><T in ...>`, `name <Name> from <file>.<path>` (`[name.kind]`).
+    Name {
+        head: Head,
+        kind: NameDecl,
+    },
+    /// `builder <B> { fields }` (`[builder.decl]`).
+    Builder {
+        head: Head,
+        fields: Vec<Field>,
+    },
+    /// `file <C>: <T> = "<path>"` (`[file.text]`).
+    File {
+        head: Head,
+        decl_type: TypeId,
+        path: String,
+    },
+    /// `language <B> { fn ... }`; the head's name is the root builder (`[lang.root]`).
+    Language {
+        head: Head,
+        hooks: Vec<FnDecl>,
+    },
+}
+
+/// What follows `name <Name>`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NameDecl {
+    /// The `T` of `<Name><T in ...>`.
+    pub binder: Option<String>,
+    /// The listed types of `<T in ...>`.
+    pub listed: Vec<TypeId>,
+    pub shared: bool,
+    pub from: Option<DataSource>,
+}
+
+/// `from <constant>.<path>`: where a data name kind reads its names (`[dataname.kind]`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DataSource {
+    pub span: Span,
+    pub constant: String,
+    pub path: Vec<PathStep>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PathStep {
+    Field(String),
+    /// `[]`: into every item of a list.
+    Each,
 }
 
 impl Decl {
@@ -538,7 +618,11 @@ impl Decl {
             | Decl::Enum { head, .. }
             | Decl::Union { head, .. }
             | Decl::Alias { head, .. }
-            | Decl::Const { head, .. } => head,
+            | Decl::Const { head, .. }
+            | Decl::Name { head, .. }
+            | Decl::Builder { head, .. }
+            | Decl::File { head, .. }
+            | Decl::Language { head, .. } => head,
         }
     }
 }

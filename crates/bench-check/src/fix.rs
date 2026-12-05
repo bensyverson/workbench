@@ -90,6 +90,12 @@ impl SourceProvider for Overlay<'_> {
     fn package(&self, name: &str) -> Option<String> {
         self.base.package(name)
     }
+    fn package_paths(&self, name: &str) -> Option<Vec<String>> {
+        self.base.package_paths(name)
+    }
+    fn package_file(&self, name: &str, path: &str) -> Option<String> {
+        self.base.package_file(name, path)
+    }
 }
 
 /// Two edit sets that cannot both be applied in one pass: some pair overlaps or starts at one

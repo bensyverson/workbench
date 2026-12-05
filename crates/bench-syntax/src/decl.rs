@@ -6,13 +6,14 @@ use crate::core::*;
 use crate::lexer::{Kind, Val};
 use wb_base::{Edit, Span};
 
-const STAGE2_WORDS: [&str; 4] = ["name", "builder", "language", "file"];
+const MODULE_WORDS: [&str; 4] = ["name", "builder", "language", "file"];
 const DECL_STARTS: [&str; 9] = ["fn", "pub", "record", "enum", "union", "type", "let", "var", "use"];
 
 /// What a declaration has before its keyword; its name and span come once it is parsed.
 struct Prefix {
     start: usize,
     public: bool,
+    export: bool,
     doc: Option<String>,
 }
 
@@ -22,6 +23,7 @@ impl Prefix {
             span: p.span_from(self.start),
             name,
             public: self.public,
+            export: self.export,
             doc: self.doc.clone(),
         }
     }
@@ -134,7 +136,10 @@ impl Parser<'_> {
         }
         while self.tok().kind != Kind::Eof {
             let t = self.tok().clone();
-            if depth <= 0 && t.nl && t.kind == Kind::Kw && DECL_STARTS.contains(&t.text) {
+            let module_word = t.kind == Kind::Ident
+                && ((MODULE_WORDS.contains(&t.text) && self.peek(1).kind == Kind::Ident && !self.peek(1).nl)
+                    || (t.text == "export" && self.starts_decl_at(1)));
+            if depth <= 0 && t.nl && ((t.kind == Kind::Kw && DECL_STARTS.contains(&t.text)) || module_word) {
                 return;
             }
             if t.kind == Kind::Punct && t.text == "{" {
@@ -205,25 +210,34 @@ impl Parser<'_> {
         let doc = self.tok().doc.as_ref().map(|d| d.to_string());
         let start = self.tok().start;
         let mut public = false;
+        let mut export = false;
         if self.is_kw("pub") {
             self.next();
             public = true;
+        } else if self.tok().kind == Kind::Ident && self.tok().text == "export" && self.starts_decl_at(1) {
+            self.next();
+            public = true;
+            export = true;
         }
         let t = self.tok().clone();
-        if t.kind == Kind::Ident && STAGE2_WORDS.contains(&t.text) {
-            return self.fail(
-                STAGE2,
-                format!("`{}` declarations are module syntax, which is stage 2.", t.text),
-                "Stage 1 parses the core language only (fn, record, enum, union, type, let).",
-                t.start,
-                t.end,
-            );
-        }
         const WHAT: &str = "a declaration (fn, record, enum, union, type or let)";
+        let prefix = Prefix {
+            start,
+            public,
+            export,
+            doc,
+        };
+        if t.kind == Kind::Ident && MODULE_WORDS.contains(&t.text) {
+            return match t.text {
+                "name" => self.parse_name_decl(&prefix),
+                "builder" => self.parse_builder(&prefix),
+                "file" => self.parse_file_decl(&prefix),
+                _ => self.parse_language(&prefix),
+            };
+        }
         if t.kind != Kind::Kw {
             return self.unexpected(WHAT, None);
         }
-        let prefix = Prefix { start, public, doc };
         match t.text {
             "fn" => self.parse_fn(&prefix),
             "record" => {
@@ -290,19 +304,156 @@ impl Parser<'_> {
         }
     }
 
-    /// A type followed by `in` is a module range, `f64 in a...b`.
-    fn no_range(&mut self) -> R<()> {
-        if self.is_kw("in") {
-            let t = self.tok().clone();
+    /// Whether a declaration word is `k` tokens ahead, on the same line (what `export` may precede).
+    fn starts_decl_at(&self, k: usize) -> bool {
+        let t = self.peek(k);
+        !t.nl
+            && ((t.kind == Kind::Kw && DECL_STARTS.contains(&t.text) && t.text != "use")
+                || (t.kind == Kind::Ident && MODULE_WORDS.contains(&t.text)))
+    }
+
+    /// `name <Name>[<<T> in <T1>, <T2>>] [shared] [from <file>[.<path>]]`.
+    fn parse_name_decl(&mut self, prefix: &Prefix) -> R<Decl> {
+        self.next();
+        let name = self
+            .expect_ident("a name for the kind of name, as `name Op`")?
+            .text
+            .to_string();
+        let (mut binder, mut listed) = (None, Vec::new());
+        if self.is_p("<") && !self.tok().nl {
+            self.next();
+            binder = Some(
+                self.expect_ident("the type variable, as `name Col<T in f64, String>`")?
+                    .text
+                    .to_string(),
+            );
+            if !self.is_kw("in") {
+                return self.unexpected("`in` and the listed types, as `name Col<T in f64, String>`", None);
+            }
+            self.next();
+            loop {
+                listed.push(self.parse_type()?);
+                if self.is_p(",") {
+                    self.next();
+                } else {
+                    break;
+                }
+            }
+            self.expect_close_angle()?;
+        }
+        let mut shared = false;
+        let t = self.tok().clone();
+        if t.kind == Kind::Ident && t.text == "shared" && !t.nl {
+            self.next();
+            shared = true;
+        }
+        let mut from = None;
+        let t = self.tok().clone();
+        if t.kind == Kind::Ident && t.text == "from" && !t.nl {
+            self.next();
+            let c = self.expect_ident("a file constant after `from`")?;
+            let mut path = Vec::new();
+            loop {
+                if self.is_p(".") && !self.tok().nl && self.peek(1).kind == Kind::Ident {
+                    self.next();
+                    path.push(PathStep::Field(self.next().text.to_string()));
+                } else if self.is_p("[") && self.is_p_at("]", 1) && !self.tok().nl {
+                    self.next();
+                    self.next();
+                    path.push(PathStep::Each);
+                } else {
+                    break;
+                }
+            }
+            from = Some(DataSource {
+                span: self.span_from(c.start),
+                constant: c.text.to_string(),
+                path,
+            });
+        }
+        Ok(Decl::Name {
+            head: prefix.head(self, name),
+            kind: NameDecl {
+                binder,
+                listed,
+                shared,
+                from,
+            },
+        })
+    }
+
+    fn parse_builder(&mut self, prefix: &Prefix) -> R<Decl> {
+        self.next();
+        let name = self.expect_ident("a builder name")?.text.to_string();
+        self.expect_p("{")?;
+        let fields = self.list("}", |p| p.parse_field())?;
+        Ok(Decl::Builder {
+            head: prefix.head(self, name),
+            fields,
+        })
+    }
+
+    /// `file <constant>: <T> = "<path>"`.
+    fn parse_file_decl(&mut self, prefix: &Prefix) -> R<Decl> {
+        self.next();
+        let name = self.expect_ident("a file constant name")?.text.to_string();
+        self.expect_p(":")?;
+        let decl_type = self.parse_type()?;
+        self.expect_p("=")?;
+        let s = self.tok().clone();
+        if s.kind != Kind::Str {
+            return self.unexpected("a quoted path, as `file DATA: String = \"data.txt\"`", None);
+        }
+        self.next();
+        let parts = s.parts.clone().unwrap_or_default();
+        if parts.iter().any(|x| x.is_expr) {
             return self.fail(
-                STAGE2,
-                "A range on a field, `f64 in a...b`, is module syntax, which is stage 2.".into(),
-                "Stage 1 parses the core language only.",
-                t.start,
-                t.end,
+                UNEXPECTED,
+                "A file path has no interpolation.".into(),
+                "Write a plain string.",
+                s.start,
+                s.end,
             );
         }
-        Ok(())
+        let path: String = parts.iter().map(|x| x.value.as_str()).collect();
+        Ok(Decl::File {
+            head: prefix.head(self, name),
+            decl_type,
+            path,
+        })
+    }
+
+    /// `language <B> { fn <hook>(...) { ... } ... }`.
+    fn parse_language(&mut self, prefix: &Prefix) -> R<Decl> {
+        self.next();
+        let name = self.expect_ident("the root builder's name")?.text.to_string();
+        self.expect_p("{")?;
+        let mut hooks: Vec<FnDecl> = Vec::new();
+        self.within(false, false, |p| {
+            while !p.is_p("}") {
+                let doc = p.tok().doc.as_ref().map(|d| d.to_string());
+                let start = p.tok().start;
+                if !p.is_kw("fn") {
+                    return p.unexpected("a hook, `fn check(...) { ... }`", None);
+                }
+                let hook_prefix = Prefix {
+                    start,
+                    public: false,
+                    export: false,
+                    doc,
+                };
+                let Decl::Fn(f) = p.parse_fn(&hook_prefix)? else {
+                    unreachable!("parse_fn gives a Fn")
+                };
+                hooks.push(f);
+            }
+            Ok(())
+        })?;
+        self.expect_p("}")?;
+        Ok(Decl::Language {
+            head: prefix.head(self, name),
+            hooks,
+        })
     }
 
     fn parse_fn(&mut self, prefix: &Prefix) -> R<Decl> {
@@ -335,7 +486,6 @@ impl Parser<'_> {
                 // The parameter is a tree level between the function and its type and default.
                 let (param_type, default) = p.nested(|p| {
                     let param_type = p.parse_type()?;
-                    p.no_range()?;
                     let mut default = None;
                     if p.is_p("=") {
                         p.next();
@@ -381,14 +531,38 @@ impl Parser<'_> {
         }))
     }
 
+    /// A case's field: `name: Type [= default]`, or a bare type for the unnamed field of a one-field
+    /// case (`keep((Bag) -> bool)`, `[case.one-field-binder]`), which has the empty name.
+    fn parse_case_field(&mut self) -> R<Field> {
+        let named = self.tok().kind != Kind::Punct && self.is_p_at(":", 1);
+        if named || self.tok().kind == Kind::Kw || self.tok().kind == Kind::Eof || self.is_p(")") || self.is_p(",") {
+            return self.parse_field();
+        }
+        let start = self.tok().start;
+        let field_type = self.nested(|p| p.parse_type())?;
+        Ok(Field {
+            span: self.span_from(start),
+            name: String::new(),
+            field_type,
+            default: None,
+            out: false,
+        })
+    }
+
     /// `name: Type [= default]`.
     fn parse_field(&mut self) -> R<Field> {
+        let start = self.tok().start;
+        let mut out = false;
+        let t = self.tok();
+        if t.kind == Kind::Ident && t.text == "out" && self.peek(1).kind != Kind::Punct && !self.peek(1).nl {
+            self.next();
+            out = true;
+        }
         let n = self.expect_name("a field name")?;
         self.expect_p(":")?;
         // The field is a tree level between its owner and its type and default.
         let (field_type, default) = self.nested(|p| {
             let field_type = p.parse_type()?;
-            p.no_range()?;
             let mut default = None;
             if p.is_p("=") {
                 p.next();
@@ -397,10 +571,11 @@ impl Parser<'_> {
             Ok((field_type, default))
         })?;
         Ok(Field {
-            span: self.span_from(n.start),
+            span: self.span_from(start),
             name: n.text.to_string(),
             field_type,
             default,
+            out,
         })
     }
 
@@ -432,7 +607,7 @@ impl Parser<'_> {
             if p.is_p("(") {
                 p.next();
                 // The case is a tree level between the union and its fields.
-                fields = p.nested(|p| p.list(")", |q| q.parse_field()))?;
+                fields = p.nested(|p| p.list(")", |q| q.parse_case_field()))?;
             }
             Ok(UnionCase {
                 span: p.span_from(c.start),

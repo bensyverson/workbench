@@ -94,7 +94,7 @@ fn try_of_a_parenthesized_failing_call_is_accepted() {
 fn a_packages_own_warnings_are_not_the_users() {
     let files = MemorySources::new().with_package(
         "geometry",
-        "bench 1\npub fn total(xs: inout [int]) -> int { return xs.count }\n",
+        "bench 1\nexport fn total(xs: inout [int]) -> int { return xs.count }\n",
     );
     let main = "bench 1\nuse \"geometry\" { total }\nfn f() -> int {\n  return 1\n}\n";
     let c = check("main.bench", main, &files);

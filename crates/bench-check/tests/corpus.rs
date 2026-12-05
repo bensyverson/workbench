@@ -1,7 +1,8 @@
 //! The trial legs' Bench files through the checker. A file that bench-syntax parses cleanly also
 //! checks, or each refusal is listed here with the rule it breaks. Legs of older rounds used
 //! forms the spec changed since, so a refusal is the checker doing its job. A file the parser
-//! refuses is the parser's (see bench-syntax's tests); it is counted, not checked.
+//! refuses is the parser's (see bench-syntax's tests); it is counted, not checked. The module
+//! legs are stage 2 and have their own test, `modules_legs.rs`.
 
 mod common;
 
@@ -70,43 +71,6 @@ fn check_leg(path: &Path) -> (Checked, Vec<(usize, String)>) {
 type Refusal = (&'static str, &'static [(usize, &'static str)], &'static str);
 
 const REFUSED: &[Refusal] = &[
-    // The playgrounds import a file written in stage-2 module syntax (`language`, `builder`:
-    // E006), so the names they import do not exist; `let lisp = ...` also has no type.
-    (
-        "modules1/langplay-haiku/playground.bench",
-        &[(2, "A005"), (4, "A034"), (4, "A001")],
-        "[settle.namespace] the import names a stage-2 declaration; [lines.constants] a constant declares its type",
-    ),
-    (
-        "modules1/langplay-sonnet/playground.bench",
-        &[(2, "A005"), (4, "A034"), (4, "A001")],
-        "[settle.namespace] the import names a stage-2 declaration; [lines.constants] a constant declares its type",
-    ),
-    (
-        "modules2/fm-haiku/graph.bench",
-        &[
-            (2, "A005"),
-            (2, "A005"),
-            (5, "A002"),
-            (5, "A002"),
-            (5, "A002"),
-            (6, "A002"),
-            (6, "A034"),
-            (9, "A034"),
-            (9, "A034"),
-        ],
-        "[lines.imports] it imports types from `fm.bench`, which is stage-2 module syntax and cycles back; the lambdas then have no types",
-    ),
-    (
-        "modules2/langplay-haiku/playground.bench",
-        &[(2, "A005"), (6, "A031"), (6, "A002"), (6, "A001")],
-        "[lines.imports] the import names a stage-2 declaration; [settle.constant-order] its constant is built from itself",
-    ),
-    (
-        "modules2/langplay-sonnet/playground.bench",
-        &[(2, "A005"), (4, "A034"), (4, "A031"), (4, "A001")],
-        "[lines.imports], [lines.constants], [settle.constant-order]",
-    ),
     // PEG, round 5 (haiku): `Char(<n>)` gives `Char?` ([decide.conversions]), so `String([Char(13)])`
     // has no form; a pattern binds a case's field by name ([rec.pattern-binding]), and `.ref(name)`
     // names no field of `ref(n: String)`, so `name` is undefined in the arm (written `.ref(n: name)`).
@@ -136,7 +100,12 @@ const REFUSED: &[Refusal] = &[
 fn corpus_files_that_parse_also_check_or_are_listed_with_their_rule() {
     let mut files = Vec::new();
     find(&legs(), &mut files);
-    assert_eq!(files.len(), 61, "the corpus changed: update this test and the README");
+    // The module legs (modules1 to modules7) are written in stage 2 syntax: `modules_legs.rs`.
+    files.retain(|f| {
+        !f.strip_prefix(legs())
+            .is_ok_and(|r| r.to_string_lossy().starts_with("modules"))
+    });
+    assert_eq!(files.len(), 28, "the corpus changed: update this test and the README");
     let (mut parsed, mut clean, mut refused, mut unparsed) = (0, 0, 0, 0);
     for f in &files {
         let rel = f
@@ -171,7 +140,7 @@ fn corpus_files_that_parse_also_check_or_are_listed_with_their_rule() {
     }
     assert_eq!(
         (parsed, clean, refused, unparsed),
-        (11, 5, 6, 50),
+        (6, 5, 1, 22),
         "the outcome counts in the README"
     );
     for (p, _, _) in REFUSED {

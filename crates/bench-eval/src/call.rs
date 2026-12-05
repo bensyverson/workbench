@@ -60,6 +60,21 @@ impl<'a> Machine<'a> {
                 }
                 Ok(with_fields(recv, vals))
             }
+            CallTarget::Clamp { int, lo, hi } => {
+                let v = self.eval(fr, ci.args[0].expr)?;
+                let x = v.as_f64();
+                // `nan` is `lo`, so a ranged `f64` never holds one (`[settle.clamped]`).
+                let held = if x.is_nan() { *lo } else { x.clamp(*lo, *hi) };
+                Ok(if *int { Val::Int(held as i64) } else { Val::F64(held) })
+            }
+            CallTarget::RangeConvert { int, lo, hi } => {
+                let v = self.eval(fr, ci.args[0].expr)?;
+                let x = v.as_f64();
+                if !(x >= *lo && x <= *hi) || (*int && x.fract() != 0.0) {
+                    return Err(self.trap_at(fr.fid, bench_rt::TrapKind::Conversion, span));
+                }
+                Ok(if *int { Val::Int(x as i64) } else { Val::F64(x) })
+            }
             CallTarget::Unwrap => self.eval_unwrap(fr, id, ast_args),
             target => {
                 let (vals, _) = self.eval_args(fr, ci, pre, false)?;

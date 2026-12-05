@@ -43,6 +43,26 @@ impl Parser<'_> {
         self.parse_binary(1)
     }
 
+    /// `lo...hi`, the value of `in:`.
+    fn parse_bounds(&mut self) -> R<ExprId> {
+        let start = self.tok().start;
+        let lo = self.parse_range_bound()?;
+        if !self.is_p("...") {
+            return self.unexpected("`...` between the bounds, as `in: 0...1`", None);
+        }
+        self.next();
+        let hi = self.parse_range_bound()?;
+        Ok(self.expr(start, ExprKind::Bounds { lo, hi }))
+    }
+
+    /// A bound of a ranged type: an expression that stops before `...`.
+    pub fn parse_range_bound(&mut self) -> R<ExprId> {
+        let was = std::mem::replace(&mut self.dots_ok, true);
+        let r = self.parse_above_range();
+        self.dots_ok = was;
+        r
+    }
+
     /// The level `..<` is parsed at by `for` itself.
     pub fn parse_above_range(&mut self) -> R<ExprId> {
         self.parse_binary(PREC_RANGE + 1)
@@ -79,10 +99,13 @@ impl Parser<'_> {
                     );
                 }
                 if t.kind == Kind::Punct && t.text == "..." {
+                    if p.dots_ok {
+                        return Ok(left);
+                    }
                     return p.fail(
                         STAGE2,
-                        "`...` ranges are module syntax, which is stage 2.".into(),
-                        "Stage 1 parses the core language only; use `..<` in a for loop.",
+                        "`...` is not an expression.".into(),
+                        "`...` only joins the bounds of a ranged type, `f64 in 0...1`; use `..<` in a for loop.",
                         t.start,
                         t.end,
                     );
@@ -339,13 +362,19 @@ impl Parser<'_> {
                 }
                 let mut label: Option<String> = None;
                 let t = p.tok().clone();
-                if (t.kind == Kind::Ident || (t.kind == Kind::Kw && t.text == "else")) && p.is_p_at(":", 1) {
+                if (t.kind == Kind::Ident || (t.kind == Kind::Kw && (t.text == "else" || t.text == "in")))
+                    && p.is_p_at(":", 1)
+                {
                     label = Some(t.text.to_string());
                     p.next();
                     p.next();
                 }
                 // The argument is a tree level between the call and its value.
-                let value = p.nested(|p| p.parse_expr())?;
+                let value = if label.as_deref() == Some("in") {
+                    p.nested(|p| p.parse_bounds())?
+                } else {
+                    p.nested(|p| p.parse_expr())?
+                };
                 args.push(Arg {
                     span: p.span_from(start),
                     label,
@@ -604,8 +633,8 @@ impl Parser<'_> {
             }
             "..." => self.fail(
                 STAGE2,
-                "`...` is module syntax, which is stage 2.".into(),
-                "Stage 1 parses the core language only.",
+                "`...` is not an expression.".into(),
+                "`...` only joins the bounds of a ranged type, `f64 in 0...1`.",
                 t.start,
                 t.end,
             ),

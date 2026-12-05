@@ -186,7 +186,7 @@ impl<'a> Machine<'a> {
                     None => Err(self.internal(fr.fid, span)),
                 }
             }
-            ExprKind::Range { .. } => Err(self.internal(fr.fid, span)),
+            ExprKind::Range { .. } | ExprKind::Bounds { .. } => Err(self.internal(fr.fid, span)),
         }
     }
 

@@ -18,103 +18,7 @@ pub(crate) fn resolve_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
     }
     let file = d.file;
     let info = match decl_of(src, d) {
-        Decl::Fn(f) => {
-            let mut tps: Vec<(String, TyId)> = Vec::new();
-            for name in &f.type_params {
-                if crate::scope::BUILTIN_TYPE_NAMES.contains(&name.as_str()) || name == "core" {
-                    sema.err(
-                        file,
-                        codes::RESERVED_NAME,
-                        f.head.span,
-                        format!("`{name}` is a built-in type name; a type parameter cannot take it."),
-                        "Name the type parameter `T`, or after what it holds.",
-                    );
-                }
-                if tps.iter().any(|(n, _)| n == name) {
-                    sema.err(
-                        file,
-                        codes::DUPLICATE_DECL,
-                        f.head.span,
-                        format!("The type parameter `{name}` is declared twice."),
-                        "",
-                    );
-                    continue;
-                }
-                let t = sema.types.fresh_param(name);
-                tps.push((name.clone(), t));
-            }
-            for p in &f.params {
-                if let (true, Some(d)) = (p.inout, p.default) {
-                    let ast = &src.files[file.0 as usize].parsed.ast;
-                    let edit = wb_base::Edit {
-                        range: wb_base::Span::new(ast[p.param_type].span.end, ast[d].span.end),
-                        text: String::new(),
-                    };
-                    sema.err_edits(
-                        file,
-                        codes::INOUT_DEFAULT,
-                        p.span,
-                        format!("`{}` is `inout`, so it cannot have a default.", p.name),
-                        "An `inout` parameter is a place the caller names: remove the default.",
-                        vec![edit],
-                        wb_base::Applicability::Suggested,
-                    );
-                }
-            }
-            let params: Vec<ParamSig> = f
-                .params
-                .iter()
-                .map(|p| ParamSig {
-                    name: p.name.clone(),
-                    ty: resolve_type(src, sema, file, &tps, p.param_type),
-                    inout: p.inout,
-                    default: p.default,
-                    has_default: p.default.is_some(),
-                })
-                .collect();
-            let ret = match f.ret {
-                Some(t) => {
-                    let r = resolve_type(src, sema, file, &tps, t);
-                    if matches!(sema.types.kind(r), TyKind::Func { .. }) {
-                        let span = src.files[file.0 as usize].parsed.ast[t].span;
-                        crate::typeres::func_stored(sema, file, span)
-                    } else {
-                        r
-                    }
-                }
-                None => UNIT,
-            };
-            let fails = match &f.fails {
-                None => Fails::No,
-                Some(None) => Fails::Message,
-                Some(Some(t)) => {
-                    let e = resolve_type(src, sema, file, &tps, *t);
-                    if !matches!(
-                        sema.types.kind(e),
-                        TyKind::Enum(_) | TyKind::Union(_) | TyKind::Record(_) | TyKind::Error
-                    ) {
-                        let shown = sema.types.show(e);
-                        let span = src.files[file.0 as usize].parsed.ast[*t].span;
-                        sema.err(
-                            file,
-                            codes::FAILURE_TYPE,
-                            span,
-                            format!("A function fails with an enum, union or record, found `{shown}`."),
-                            "Declare the failure type, or use a plain `fails` (a `String` message).",
-                        );
-                        Fails::Of(ERROR)
-                    } else {
-                        Fails::Of(e)
-                    }
-                }
-            };
-            DeclInfo::Fn(FnSig {
-                type_params: tps.iter().map(|(_, t)| *t).collect(),
-                params,
-                ret,
-                fails,
-            })
-        }
+        Decl::Fn(f) => DeclInfo::Fn(resolve_fn_sig(src, sema, file, f)),
         Decl::Record { head, fields } => {
             sema.types.name_nominal(d, &head.name);
             DeclInfo::Record {
@@ -164,24 +68,145 @@ pub(crate) fn resolve_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
             resolve_alias(src, sema, d);
             return;
         }
-        Decl::Const { head, decl_type, .. } => {
+        Decl::Const { head, decl_type, value } => {
             let ty = match decl_type {
                 Some(t) => resolve_type(src, sema, file, &[], *t),
-                None => {
-                    sema.err(
-                        file,
-                        codes::NEEDS_TYPE,
-                        head.span,
-                        format!("The constant `{}` needs a type.", head.name),
-                        "Write `let NAME: <T> = <value>`.",
-                    );
-                    ERROR
-                }
+                None => match chain_builder(src, file, *value) {
+                    // A Program's type is its chain's (`[program.let]`).
+                    Some(b) => {
+                        sema.types.name_nominal(b, &decl_of(src, b).head().name);
+                        sema.types.intern(TyKind::Record(b))
+                    }
+                    None => {
+                        sema.err(
+                            file,
+                            codes::NEEDS_TYPE,
+                            head.span,
+                            format!("The constant `{}` needs a type.", head.name),
+                            "Write `let NAME: <T> = <value>`.",
+                        );
+                        ERROR
+                    }
+                },
             };
             DeclInfo::Const { ty }
         }
+        Decl::Builder { head, fields } => {
+            sema.types.name_nominal(d, &head.name);
+            crate::modbuilder::resolve_builder(src, sema, d, fields)
+        }
+        Decl::File { head, decl_type, path } => {
+            let ty = resolve_type(src, sema, file, &[], *decl_type);
+            let span = src.files[file.0 as usize].parsed.ast[*decl_type].span;
+            crate::modfile::check_file_decl(sema, file, head.span, span, ty, path);
+            DeclInfo::Const { ty }
+        }
+        Decl::Name { head, kind } => {
+            crate::modname::check_name_decl(src, sema, d, head, kind);
+            DeclInfo::Invalid
+        }
+        Decl::Language { .. } => DeclInfo::Invalid,
     };
     sema.set_slot(d, Slot::Done(info));
+}
+
+/// The signature of a function written in `file`: its type parameters, parameters, return and failure.
+pub(crate) fn resolve_fn_sig(src: &Sources, sema: &mut Sema, file: FileId, f: &FnDecl) -> FnSig {
+    let mut tps: Vec<(String, TyId)> = Vec::new();
+    for name in &f.type_params {
+        if crate::scope::BUILTIN_TYPE_NAMES.contains(&name.as_str()) || name == "core" {
+            sema.err(
+                file,
+                codes::RESERVED_NAME,
+                f.head.span,
+                format!("`{name}` is a built-in type name; a type parameter cannot take it."),
+                "Name the type parameter `T`, or after what it holds.",
+            );
+        }
+        if tps.iter().any(|(n, _)| n == name) {
+            sema.err(
+                file,
+                codes::DUPLICATE_DECL,
+                f.head.span,
+                format!("The type parameter `{name}` is declared twice."),
+                "",
+            );
+            continue;
+        }
+        let t = sema.types.fresh_param(name);
+        tps.push((name.clone(), t));
+    }
+    for p in &f.params {
+        if let (true, Some(d)) = (p.inout, p.default) {
+            let ast = &src.files[file.0 as usize].parsed.ast;
+            let edit = wb_base::Edit {
+                range: wb_base::Span::new(ast[p.param_type].span.end, ast[d].span.end),
+                text: String::new(),
+            };
+            sema.err_edits(
+                file,
+                codes::INOUT_DEFAULT,
+                p.span,
+                format!("`{}` is `inout`, so it cannot have a default.", p.name),
+                "An `inout` parameter is a place the caller names: remove the default.",
+                vec![edit],
+                wb_base::Applicability::Suggested,
+            );
+        }
+    }
+    let params: Vec<ParamSig> = f
+        .params
+        .iter()
+        .map(|p| ParamSig {
+            name: p.name.clone(),
+            ty: resolve_type(src, sema, file, &tps, p.param_type),
+            inout: p.inout,
+            default: p.default,
+            has_default: p.default.is_some(),
+        })
+        .collect();
+    let ret = match f.ret {
+        Some(t) => {
+            let r = resolve_type(src, sema, file, &tps, t);
+            if matches!(sema.types.kind(r), TyKind::Func { .. }) {
+                let span = src.files[file.0 as usize].parsed.ast[t].span;
+                crate::typeres::func_stored(sema, file, span)
+            } else {
+                r
+            }
+        }
+        None => UNIT,
+    };
+    let fails = match &f.fails {
+        None => Fails::No,
+        Some(None) => Fails::Message,
+        Some(Some(t)) => {
+            let e = resolve_type(src, sema, file, &tps, *t);
+            if !matches!(
+                sema.types.kind(e),
+                TyKind::Enum(_) | TyKind::Union(_) | TyKind::Record(_) | TyKind::Error
+            ) {
+                let shown = sema.types.show(e);
+                let span = src.files[file.0 as usize].parsed.ast[*t].span;
+                sema.err(
+                    file,
+                    codes::FAILURE_TYPE,
+                    span,
+                    format!("A function fails with an enum, union or record, found `{shown}`."),
+                    "Declare the failure type, or use a plain `fails` (a `String` message).",
+                );
+                Fails::Of(ERROR)
+            } else {
+                Fails::Of(e)
+            }
+        }
+    };
+    FnSig {
+        type_params: tps.iter().map(|(_, t)| *t).collect(),
+        params,
+        ret,
+        fails,
+    }
 }
 
 fn field_sigs(src: &Sources, sema: &mut Sema, file: FileId, fields: &[Field]) -> Vec<FieldSig> {
@@ -278,28 +303,7 @@ pub(crate) fn check_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
             let Some(DeclInfo::Fn(sig)) = sema.info(d).cloned() else {
                 return;
             };
-            for (p, ps) in f.params.iter().zip(&sig.params) {
-                if let Some(def) = p.default {
-                    with_cx(src, sema, d, Ctx::Const, |cx| {
-                        cx.tparams = names_of(f, &sig);
-                        cx.expr_as(def, ps.ty);
-                    });
-                }
-            }
-            with_cx(src, sema, d, Ctx::Fn, |cx| {
-                cx.tparams = names_of(f, &sig);
-                cx.fns[0].ret = Some(sig.ret);
-                cx.fns[0].fails = sig.fails;
-                for (p, ps) in f.params.iter().zip(&sig.params) {
-                    let kind = if p.inout {
-                        LocalKind::InoutParam
-                    } else {
-                        LocalKind::Param
-                    };
-                    cx.declare(&p.name, ps.ty, kind, p.inout, p.span);
-                }
-                cx.stmts_in_scope(f.body);
-            });
+            check_fn_body(src, sema, d, f, &sig);
         }
         Decl::Record { fields, .. } => {
             let Some(DeclInfo::Record { fields: sigs }) = sema.info(d).cloned() else {
@@ -326,7 +330,41 @@ pub(crate) fn check_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
             });
         }
         Decl::Enum { .. } | Decl::Alias { .. } => {}
+        Decl::Builder { fields, .. } => {
+            let Some(DeclInfo::Record { fields: sigs }) = sema.info(d).cloned() else {
+                return;
+            };
+            check_field_defaults(src, sema, d, fields, &sigs);
+        }
+        Decl::Language { head, hooks } => crate::modlang::check_language(src, sema, d, head, hooks),
+        Decl::Name { .. } | Decl::File { .. } => {}
     }
+}
+
+/// Checks a function's parameter defaults and body against its signature.
+pub(crate) fn check_fn_body(src: &Sources, sema: &mut Sema, d: DeclRef, f: &FnDecl, sig: &FnSig) {
+    for (p, ps) in f.params.iter().zip(&sig.params) {
+        if let Some(def) = p.default {
+            with_cx(src, sema, d, Ctx::Const, |cx| {
+                cx.tparams = names_of(f, sig);
+                cx.expr_as(def, ps.ty);
+            });
+        }
+    }
+    with_cx(src, sema, d, Ctx::Fn, |cx| {
+        cx.tparams = names_of(f, sig);
+        cx.fns[0].ret = Some(sig.ret);
+        cx.fns[0].fails = sig.fails;
+        for (p, ps) in f.params.iter().zip(&sig.params) {
+            let kind = if p.inout {
+                LocalKind::InoutParam
+            } else {
+                LocalKind::Param
+            };
+            cx.declare(&p.name, ps.ty, kind, p.inout, p.span);
+        }
+        cx.stmts_in_scope(f.body);
+    });
 }
 
 fn names_of(f: &FnDecl, sig: &FnSig) -> Vec<(String, TyId)> {
@@ -453,4 +491,29 @@ pub(crate) fn const_order(src: &Sources, sema: &mut Sema) -> Vec<DeclRef> {
         return Vec::new();
     }
     order
+}
+
+/// The builder a chain `<B>().<step>(...)...` starts with, found by its syntax alone.
+fn chain_builder(src: &Sources, file: FileId, e: ExprId) -> Option<DeclRef> {
+    let ast = &src.files[file.0 as usize].parsed.ast;
+    let mut cur = e;
+    loop {
+        let ExprKind::Call { callee, .. } = &ast[cur].kind else {
+            return None;
+        };
+        match &ast[*callee].kind {
+            ExprKind::Member {
+                object,
+                optional: false,
+                ..
+            } => cur = *object,
+            ExprKind::Ident(name) => {
+                let crate::scope::Lookup::One(d) = src.scopes[file.0 as usize].lookup(name) else {
+                    return None;
+                };
+                return matches!(decl_of(src, d), Decl::Builder { .. }).then_some(d);
+            }
+            _ => return None,
+        }
+    }
 }

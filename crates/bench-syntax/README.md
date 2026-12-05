@@ -25,7 +25,7 @@ assert_eq!(&src[f.head.span.start..f.head.span.end], "fn double(x: int) -> int {
 | `Ast` | the arena: one `Vec` per node kind (`types`, `exprs`, `patterns`, `stmts`, `blocks`), read with `ast[id]` |
 | `TypeId`, `ExprId`, `PatternId`, `StmtId`, `BlockId` | typed ids, `Copy`; `index()` gives the position |
 | `Expr { span, kind: ExprKind }`, `Type`, `Pattern`, `Stmt`, `Block` | nodes; the kinds mirrored the retired JS parser's `tree.d.ts` one for one (`Int`, `Binary`, `Call`, `Lambda`, `MatchExpr`, `Range`, ...); leaf records nobody points at (`Arg`, `Param`, `Field`, `MatchArm`, `Binder`, `UseName`) live inline in their parent |
-| `Decl` (`Fn`, `Record`, `Enum`, `Union`, `Alias`, `Const`), `Head` | declarations; `Head` is the span, name, `pub` and `///` doc every one has |
+| `Decl` (`Fn`, `Record`, `Enum`, `Union`, `Alias`, `Const`, and stage 2: `Name`, `Builder`, `File`, `Language`), `Head` | declarations; `Head` is the span, name, `pub`, `export` (which implies `pub`) and `///` doc every one has. Stage 2 types: `TypeKind::Ranged` (`f64 in lo...hi`), `New` (`new Name`), `Generic` (`Name<T>`, `Param<f64>`), list and map limits `min`, `max`, `last`; `ExprKind::Bounds` (`lo...hi`, only as `param`'s `in:` value); `Field.out` (a state field marked `out`); a union case's one field may have no name (`name` is empty) |
 | `BinaryOp`, `UnaryOp`, `AssignOp` | `as_str()` gives the source spelling; `BinaryOp::from_text`, `is_arithmetic`, `is_comparison` |
 | `codes::CODES`, `codes::registry()`, `codes::UNEXPECTED` ... | the 21 codes as a `wb_base::Code` slice, a filled `Registry`, and a constant for each code |
 | `format::format(src) -> Result<String, Vec<Diagnostic>>` | the formatter: one canonical layout, comments kept ([Format](#format)); a source that does not parse comes back as its diagnostics, nothing guessed; no I/O, so the page can call it too |
@@ -87,6 +87,8 @@ E001 to E021, the same codes and messages as the retired `kit/bench/codes.js` (t
 
 ## Deviations from the JS parser
 
+- **Stage 2 syntax parses** (MODULES.md `[settle.mod-words]`): the JS parser refused `name`, `builder`, `language`, `file`, `export`, ranges and `...` with E006; now E006 is only `...` outside a range bound. The golden tests (`tests/golden.rs`) skip a source written in stage 2 (`common::stage2`), which has no golden, and two mutant hashes were changed by hand because a union case's field may now have no name. Stage 2 is tested in `tests/modules.rs`, formatter round trips included.
+
 The goldens leave these out, and tests state the Rust behavior:
 
 - **A character the source cannot spell in ASCII is one diagnostic.** JS reports an astral character (an emoji) outside a string as two E003 diagnostics, `"\ud83d"` and `"\ude00"`, each one UTF-16 unit wide; Rust gives one E003 naming the character, `Unexpected character "😀".`, four bytes wide. The same split shows in the "is not an escape" message after a backslash.
@@ -96,6 +98,7 @@ The goldens leave these out, and tests state the Rust behavior:
 
 ## Traps
 
+- **A golden test fails on a source that uses a module word** → `common::stage2` decides which sources the JS goldens cannot cover; widen it (a skipped source loses one parity check), never edit the golden. (confirmed 2026-12-04)
 - **A mutant golden is `null`** → the JS reference marked a result with a lone surrogate or an astral-split range as `null` and the test skips it; the JS side is gone, so leave those entries alone. (confirmed 2026-12-04)
 - **`cargo test` takes 12 s instead of 1 s** → the parity tests need the crates optimized; the root `Cargo.toml` sets `opt-level = 3` for `bench-syntax` and `wb-base` under `[profile.dev.package]`. Keep it. (confirmed 2026-12-04)
 - **A golden test overflows its stack in a debug build** → dumping a 150-deep tree recurses deeper than a test thread's 2 MiB; wrap the test in `common::big_stack`. (confirmed 2026-12-04)

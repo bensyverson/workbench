@@ -113,6 +113,8 @@ pub language <B> { <hooks> }
 
 ## Arguments
 
+These rules, and `[decide.one-field-label]`, govern the call of a **builder step**. Constructing a record or a case anywhere else follows LANGUAGE.md (`[rec.construct]`), where a one-field case keeps its label. *(Main thread, 2026-12-04, from the first modules build.)*
+
 - **[arg.labels]** **When the item is a record**, the call passes its fields by label, in any order, and the record's defaults fill the rest: `.<f>(<field>: <v>, <field>: <v>)`. Labels are used only for a record's fields (and a case's); every other call stays positional (`[settle.construct]`).
 - **[arg.one-field]** A record or a union case with **one field** takes it with no label: `.<case>(<v>)`.
 - **[arg.name-first]** A step that declares a name takes the name first, by position: `.<f>(<new name>, <field>: <v>)`.

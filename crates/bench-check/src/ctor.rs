@@ -200,7 +200,13 @@ impl Cx<'_> {
 
     /// Checks labeled arguments against a record's or case's fields: each label names a field,
     /// at most once; a field left out needs a default or an optional type.
-    fn make_fields(&mut self, fields: &[FieldSig], args: &[Arg], what: &str, span: Span) -> Vec<(u32, ExprId)> {
+    pub(crate) fn make_fields(
+        &mut self,
+        fields: &[FieldSig],
+        args: &[Arg],
+        what: &str,
+        span: Span,
+    ) -> Vec<(u32, ExprId)> {
         let mut out: Vec<(u32, ExprId)> = Vec::new();
         for a in args {
             let Some(label) = &a.label else {

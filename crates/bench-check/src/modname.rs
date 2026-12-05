@@ -1,0 +1,146 @@
+//! `name` declarations (MODULES.md "Names that carry a type", "Names a data file declares"): the
+//! listed types of a typed kind and the data source of a data kind. The rules that need a
+//! Program's chain (where a name is declared and read) belong to the builder checks.
+
+use crate::checked::*;
+use crate::codes;
+use crate::scope::Lookup;
+use crate::sema::{Sema, decl_of};
+use crate::source::Sources;
+use crate::ty::*;
+use crate::typeres::resolve_type;
+use bench_syntax::ast::*;
+
+pub(crate) fn check_name_decl(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, kind: &NameDecl) {
+    let file = d.file;
+    let ast = &src.files[file.0 as usize].parsed.ast;
+    let mut seen: Vec<TyId> = Vec::new();
+    for &t in &kind.listed {
+        let ty = resolve_type(src, sema, file, &[], t);
+        if ty == ERROR {
+            continue;
+        }
+        let span = ast[t].span;
+        if !listable(sema, ty) {
+            let shown = sema.types.show(ty);
+            sema.err(
+                file,
+                codes::NAME_KIND,
+                span,
+                format!("`{}` cannot be the type of a `{}`'s names.", shown, head.name),
+                "A kind lists number types, `String`, `Char`, `bool` and enums: the types a value can print, order and key a map with.",
+            );
+        } else if seen.contains(&ty) {
+            let shown = sema.types.show(ty);
+            sema.err(
+                file,
+                codes::NAME_KIND,
+                span,
+                format!("`{shown}` is listed twice."),
+                "List each type once.",
+            );
+        } else {
+            seen.push(ty);
+        }
+    }
+    if let Some(from) = &kind.from {
+        check_data_source(src, sema, d, head, from);
+    }
+}
+
+/// A number type, `String`, `Char`, `bool` or an enum (`[settle.typed-list]`).
+fn listable(sema: &Sema, ty: TyId) -> bool {
+    matches!(
+        sema.types.kind(ty),
+        TyKind::Int(_) | TyKind::Float(_) | TyKind::String | TyKind::Char | TyKind::Bool | TyKind::Enum(_)
+    )
+}
+
+/// `name <Name> from <file>[.<path>]`: a `file` constant, and a path through its records and
+/// lists to strings (`[dataname.kind]`, `[settle.data-entry]`); a glob has no path.
+fn check_data_source(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, from: &DataSource) {
+    let file = d.file;
+    let bad = |sema: &mut Sema, msg: String, tip: &str| {
+        sema.err(file, codes::NAME_KIND, from.span, msg, tip);
+    };
+    let Lookup::One(c) = src.scopes[file.0 as usize].lookup(&from.constant) else {
+        sema.err(
+            file,
+            codes::UNKNOWN_NAME,
+            from.span,
+            format!("`{}` is not a file constant this file knows.", from.constant),
+            "Declare it: `file CATALOG: [Item] = \"catalog.json\"`.",
+        );
+        return;
+    };
+    let Decl::File { path, .. } = decl_of(src, c) else {
+        bad(
+            sema,
+            format!("`{}` is not a `file` constant.", from.constant),
+            "A data name kind reads its names from a file: `name <Name> from <file>.<path>`.",
+        );
+        return;
+    };
+    let Some(DeclInfo::Const { ty }) = sema.info(c).cloned() else {
+        return;
+    };
+    if path.contains('*') {
+        if !from.path.is_empty() {
+            bad(
+                sema,
+                format!(
+                    "`{}` is a glob: its names are the file names, so no path follows.",
+                    from.constant
+                ),
+                "Write `name <Name> from <glob>`.",
+            );
+        }
+        return;
+    }
+    let mut cur = ty;
+    for step in &from.path {
+        cur = match (step, sema.types.kind(cur).clone()) {
+            (PathStep::Each, TyKind::List { elem, .. }) => elem,
+            (PathStep::Field(f), TyKind::Record(r)) => {
+                match sema.info(r).and_then(|i| match i {
+                    DeclInfo::Record { fields } => fields.iter().find(|x| &x.name == f).map(|x| x.ty),
+                    _ => None,
+                }) {
+                    Some(t) => sema.types.decay(t),
+                    None => {
+                        bad(
+                            sema,
+                            format!("`{}` has no field `{f}` to read names from.", sema.types.show(cur)),
+                            "A path goes down through record fields and into lists with `[]`.",
+                        );
+                        return;
+                    }
+                }
+            }
+            (PathStep::Field(_), TyKind::Map(..)) | (PathStep::Each, TyKind::Map(..)) => {
+                bad(
+                    sema,
+                    "A name path goes through records and lists, not maps.".to_string(),
+                    "Read the names from a list of records instead.",
+                );
+                return;
+            }
+            _ => {
+                bad(
+                    sema,
+                    format!("This path does not fit `{}`.", sema.types.show(cur)),
+                    "A path goes down through record fields and into lists with `[]`.",
+                );
+                return;
+            }
+        };
+    }
+    if cur != STRING {
+        let shown = sema.types.show(cur);
+        bad(
+            sema,
+            format!("`{}` reads names from `{shown}`, and names are strings.", head.name),
+            "End the path at a `String` field, or at `[]` over a list of strings.",
+        );
+    }
+}

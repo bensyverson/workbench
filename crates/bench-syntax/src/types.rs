@@ -6,8 +6,19 @@ use crate::core::*;
 use crate::lexer::{Kind, Val};
 
 enum Bracket {
-    Map(TypeId, TypeId),
-    List(TypeId, Option<ExprId>),
+    Map {
+        key: TypeId,
+        value: TypeId,
+        max: Option<ExprId>,
+        min: Option<ExprId>,
+        last: Option<ExprId>,
+    },
+    List {
+        elem: TypeId,
+        max: Option<ExprId>,
+        min: Option<ExprId>,
+        last: Option<ExprId>,
+    },
 }
 
 impl Parser<'_> {
@@ -17,6 +28,17 @@ impl Parser<'_> {
             let (t, reached) = p.measure(|p| p.parse_type_atom());
             let mut t = t?;
             let mut height = reached;
+            if p.is_kw("in") && !p.tok().nl && p.is_range_base(t) {
+                p.next();
+                let lo = p.parse_range_bound()?;
+                if !p.is_p("...") {
+                    return p.unexpected("`...` between the bounds, as `f64 in 0...1`", None);
+                }
+                p.next();
+                let hi = p.parse_range_bound()?;
+                height = p.link(height, 0, start)?;
+                t = p.ty(start, TypeKind::Ranged { base: t, lo, hi });
+            }
             // `T??` is two optionals; the checker refuses a nested one. Each `?` is a link of a
             // chain, so it counts toward the depth cap.
             while (p.is_p("?") || p.is_p("??")) && !p.tok().nl {
@@ -30,6 +52,43 @@ impl Parser<'_> {
             }
             Ok(t)
         })
+    }
+
+    /// `max N`, `min N` and `last N` after a list's or map's item type, in any order.
+    fn limits(&mut self) -> R<(Option<ExprId>, Option<ExprId>, Option<ExprId>)> {
+        let p = self;
+        let (mut max, mut min, mut last) = (None, None, None);
+        while p.tok().kind == Kind::Ident && matches!(p.tok().text, "max" | "min" | "last") {
+            let word = p.next().text;
+            let m = p.tok().clone();
+            let bound = if m.kind == Kind::Int {
+                p.next();
+                let value = if let Val::Num(n) = m.value { n } else { 0.0 };
+                p.expr(
+                    m.start,
+                    ExprKind::Int {
+                        value,
+                        raw: m.text.to_string(),
+                    },
+                )
+            } else if m.kind == Kind::Ident {
+                p.next();
+                p.expr(m.start, ExprKind::Ident(m.text.to_string()))
+            } else {
+                return p.unexpected(&format!("a number or a constant after `{word}`"), None);
+            };
+            match word {
+                "max" => max = Some(bound),
+                "min" => min = Some(bound),
+                _ => last = Some(bound),
+            }
+        }
+        Ok((max, min, last))
+    }
+
+    /// `f64` or `int`, the types a range may follow (`[range.type]`).
+    fn is_range_base(&self, t: TypeId) -> bool {
+        matches!(&self.ast[t].kind, TypeKind::Named { name, qualifier: None } if name == "f64" || name == "int")
     }
 
     /// True when a type could start at the current token.
@@ -58,7 +117,14 @@ impl Parser<'_> {
     fn parse_type_atom(&mut self) -> R<TypeId> {
         let t = self.tok().clone();
         let start = t.start;
-        if t.kind == Kind::Ident {
+        // `core.<Name>` reaches the core's (and the kit's) type behind a shadowing declaration.
+        let core_qualifier = t.kind == Kind::Kw && t.text == "core" && self.is_p_at(".", 1);
+        if t.kind == Kind::Ident || core_qualifier {
+            if t.text == "new" && !self.peek(1).nl && starts_type_token(self.peek(1)) {
+                self.next();
+                let inner = self.parse_type()?;
+                return Ok(self.ty(start, TypeKind::New(inner)));
+            }
             if t.text == "Set" && self.is_p_at("<", 1) {
                 self.next();
                 self.next();
@@ -76,6 +142,20 @@ impl Parser<'_> {
                     Some(q) => format!("{q}.{name}"),
                 });
                 name = self.next().text.to_string();
+            }
+            if self.is_p("<") && !self.tok().nl {
+                self.next();
+                let mut args: Vec<TypeId> = Vec::new();
+                loop {
+                    args.push(self.parse_type()?);
+                    if self.is_p(",") {
+                        self.next();
+                    } else {
+                        break;
+                    }
+                }
+                self.expect_close_angle()?;
+                return Ok(self.ty(start, TypeKind::Generic { name, qualifier, args }));
             }
             return Ok(self.ty(start, TypeKind::Named { name, qualifier }));
         }
@@ -95,36 +175,42 @@ impl Parser<'_> {
             if p.is_p(":") {
                 p.next();
                 let second = p.parse_type()?;
-                return Ok(Bracket::Map(first, second));
+                let (max, min, last) = p.limits()?;
+                return Ok(Bracket::Map {
+                    key: first,
+                    value: second,
+                    max,
+                    min,
+                    last,
+                });
             }
-            if p.tok().kind == Kind::Ident && p.tok().text == "max" {
-                p.next();
-                let m = p.tok().clone();
-                if m.kind == Kind::Int {
-                    p.next();
-                    let value = if let Val::Num(n) = m.value { n } else { 0.0 };
-                    let max = p.expr(
-                        m.start,
-                        ExprKind::Int {
-                            value,
-                            raw: m.text.to_string(),
-                        },
-                    );
-                    return Ok(Bracket::List(first, Some(max)));
-                }
-                if m.kind == Kind::Ident {
-                    p.next();
-                    let max = p.expr(m.start, ExprKind::Ident(m.text.to_string()));
-                    return Ok(Bracket::List(first, Some(max)));
-                }
-                return p.unexpected("a number or a constant after `max`", None);
-            }
-            Ok(Bracket::List(first, None))
+            let (max, min, last) = p.limits()?;
+            Ok(Bracket::List {
+                elem: first,
+                max,
+                min,
+                last,
+            })
         })?;
         self.expect_p("]")?;
         Ok(match inner {
-            Bracket::Map(key, value) => self.ty(start, TypeKind::Map { key, value }),
-            Bracket::List(elem, max) => self.ty(start, TypeKind::List { elem, max }),
+            Bracket::Map {
+                key,
+                value,
+                max,
+                min,
+                last,
+            } => self.ty(
+                start,
+                TypeKind::Map {
+                    key,
+                    value,
+                    max,
+                    min,
+                    last,
+                },
+            ),
+            Bracket::List { elem, max, min, last } => self.ty(start, TypeKind::List { elem, max, min, last }),
         })
     }
 
@@ -189,4 +275,8 @@ impl Parser<'_> {
             },
         ))
     }
+}
+
+fn starts_type_token(t: &crate::lexer::Token) -> bool {
+    t.kind == Kind::Ident || (t.kind == Kind::Punct && (t.text == "[" || t.text == "("))
 }

@@ -445,7 +445,7 @@ fn all(sources: impl IntoIterator<Item = (String, String)>) -> usize {
 fn the_corpus_holds() {
     big_stack(|| {
         let n = all(goldens::corpus().into_iter().map(|c| (c.path, c.source)));
-        assert!(n >= 10, "only {n} corpus files parse");
+        assert!(n >= 26, "only {n} corpus files parse (the module legs are in it)");
     });
 }
 

@@ -151,7 +151,7 @@ fn the_parsers_edits_are_applied_too() {
 fn an_edit_in_an_imported_file_goes_to_that_file() {
     let files = MemorySources::new().with_file(
         "lib.bench",
-        "bench 1\npub fn size(xs: [int]) -> int { return xs.count() }\n",
+        "bench 1\nexport fn size(xs: [int]) -> int { return xs.count() }\n",
     );
     let main = "bench 1\nuse \"lib.bench\" { size }\nfn f() -> int { return size([1]) }\n";
     let f = fix("main.bench", main, &files, &safe());
@@ -167,7 +167,7 @@ fn an_edit_in_an_imported_file_goes_to_that_file() {
 fn edits_in_the_entry_and_an_import_both_apply() {
     let files = MemorySources::new().with_file(
         "lib.bench",
-        "bench 1\npub fn size(xs: [int]) -> int { return xs.count() }\n",
+        "bench 1\nexport fn size(xs: [int]) -> int { return xs.count() }\n",
     );
     let main = "bench 1\nuse \"lib.bench\" { size }\nfn f(xs: [int]) -> int { return xs.count() + size(xs) }\n";
     let f = fix("main.bench", main, &files, &safe());
@@ -180,7 +180,7 @@ fn edits_in_the_entry_and_an_import_both_apply() {
 fn a_package_is_not_a_file_so_its_edits_are_not_applied() {
     let files = MemorySources::new().with_package(
         "geometry",
-        "bench 1\npub fn size(xs: [int]) -> int { return xs.count() }\n",
+        "bench 1\nexport fn size(xs: [int]) -> int { return xs.count() }\n",
     );
     let main = "bench 1\nuse \"geometry\" { size }\nfn f() -> int { return size([1]) }\n";
     let f = fix("main.bench", main, &files, &safe());

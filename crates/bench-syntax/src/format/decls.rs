@@ -1,7 +1,7 @@
 //! `use` lines and declarations.
 
-use super::doc::{Doc, concat, text};
-use super::{Fmt, Style};
+use super::doc::{Doc, concat, nest, text};
+use super::{Fmt, Kind, Style};
 use crate::ast::*;
 use crate::lexer::TokenKind;
 
@@ -36,7 +36,13 @@ impl Fmt<'_> {
 
     pub(super) fn decl(&mut self, d: &Decl) -> Doc {
         let head = d.head();
-        let public = if head.public { "pub " } else { "" };
+        let public = if head.export {
+            "export "
+        } else if head.public {
+            "pub "
+        } else {
+            ""
+        };
         let limit = head.span.end;
         match d {
             Decl::Fn(f) => self.fn_decl(f, public),
@@ -77,6 +83,59 @@ impl Fmt<'_> {
                 );
                 concat(vec![text(format!("{public}union {} ", head.name)), list])
             }
+            Decl::Name { kind, .. } => {
+                let mut s = format!("{public}name {}", head.name);
+                if let Some(b) = &kind.binder {
+                    let listed: Vec<String> = kind.listed.iter().map(|t| self.ty(*t)).collect();
+                    s.push_str(&format!("<{b} in {}>", listed.join(", ")));
+                }
+                if kind.shared {
+                    s.push_str(" shared");
+                }
+                if let Some(from) = &kind.from {
+                    s.push_str(&format!(" from {}", from.constant));
+                    for step in &from.path {
+                        match step {
+                            PathStep::Field(f) => s.push_str(&format!(".{f}")),
+                            PathStep::Each => s.push_str("[]"),
+                        }
+                    }
+                }
+                text(s)
+            }
+            Decl::Builder { fields, .. } => {
+                let list = self.fields(("{", "}"), true, fields, limit);
+                concat(vec![text(format!("{public}builder {} ", head.name)), list])
+            }
+            Decl::File { decl_type, path, .. } => {
+                let q = self
+                    .tokens
+                    .iter()
+                    .find(|t| t.kind == TokenKind::Str && t.start >= head.span.start && t.end <= head.span.end)
+                    .map_or(format!("\"{path}\""), |t| self.src[t.start..t.end].to_string());
+                text(format!("{public}file {}: {} = {q}", head.name, self.ty(*decl_type)))
+            }
+            Decl::Language { hooks, .. } => {
+                let entries = self.entries(
+                    hooks,
+                    |h| (h.head.span.start, h.head.span.end),
+                    |f, h| (f.fn_decl(h, ""), Kind::Decl { heavy: true }),
+                    limit,
+                );
+                let body = if entries.is_empty() {
+                    Doc::Nil
+                } else {
+                    concat(vec![
+                        nest(concat(vec![Doc::HardLine, self.join(entries, false)])),
+                        Doc::HardLine,
+                    ])
+                };
+                concat(vec![
+                    text(format!("{public}language {} {{", head.name)),
+                    body,
+                    text("}"),
+                ])
+            }
             Decl::Alias { alias_of, .. } => text(format!("{public}type {} = {}", head.name, self.ty(*alias_of))),
             Decl::Const { decl_type, value, .. } => {
                 let mut s = format!("{public}let {}", head.name);
@@ -98,7 +157,12 @@ impl Fmt<'_> {
             fields,
             |f| (f.span.start, f.span.end),
             |f, fld| {
-                let mut out = vec![text(format!("{}: {}", fld.name, f.ty(fld.field_type)))];
+                let out_word = if fld.out { "out " } else { "" };
+                let mut out = vec![if fld.name.is_empty() {
+                    text(f.ty(fld.field_type))
+                } else {
+                    text(format!("{out_word}{}: {}", fld.name, f.ty(fld.field_type)))
+                }];
                 if let Some(d) = fld.default {
                     out.push(text(" = "));
                     out.push(f.expr(d));

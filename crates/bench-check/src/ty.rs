@@ -112,6 +112,17 @@ pub enum TyKind {
     Union(DeclRef),
     /// A type parameter of a generic function, unique across the program.
     Param(u32),
+    /// A kind of name a module declares with `name <Name>` (`[name.kind]`): nominal, like a record.
+    NameKind(DeclRef),
+    /// `f64 in <lo>...<hi>` or `int in <lo>...<hi>` (`[range.type]`): the bounds as `f64` bits, so
+    /// the kind stays hashable. Only declarations, locals and function types hold one: an
+    /// expression's type is its base (`[settle.range-arithmetic]`), and the checker keeps the
+    /// range of the few that still have one beside it.
+    Range {
+        base: TyId,
+        lo: u64,
+        hi: u64,
+    },
 }
 
 pub const ERROR: TyId = TyId(0);
@@ -229,6 +240,32 @@ impl Types {
         self.names.insert(decl, name.to_string());
     }
 
+    /// `<base> in <lo>...<hi>`.
+    pub fn range(&mut self, base: TyId, lo: f64, hi: f64) -> TyId {
+        self.intern(TyKind::Range {
+            base,
+            lo: lo.to_bits(),
+            hi: hi.to_bits(),
+        })
+    }
+
+    /// The base and bounds of a ranged type.
+    pub fn range_of(&self, t: TyId) -> Option<(TyId, f64, f64)> {
+        match self.kind(t) {
+            TyKind::Range { base, lo, hi } => Some((*base, f64::from_bits(*lo), f64::from_bits(*hi))),
+            _ => None,
+        }
+    }
+
+    /// The type a ranged type stands for as a value: its base (`[range.subtype]`); any other type
+    /// is itself.
+    pub fn decay(&self, t: TyId) -> TyId {
+        match self.kind(t) {
+            TyKind::Range { base, .. } => *base,
+            _ => t,
+        }
+    }
+
     pub fn is_error(&self, t: TyId) -> bool {
         t == ERROR
     }
@@ -313,10 +350,22 @@ impl Types {
                 };
                 format!("({}) -> {}{tail}", parts.join(", "), self.show(*ret))
             }
-            TyKind::Record(d) | TyKind::Enum(d) | TyKind::Union(d) => {
+            TyKind::Record(d) | TyKind::Enum(d) | TyKind::Union(d) | TyKind::NameKind(d) => {
                 self.names.get(d).cloned().unwrap_or_else(|| "<type>".into())
             }
             TyKind::Param(n) => self.param_names.get(*n as usize).cloned().unwrap_or_else(|| "T".into()),
+            TyKind::Range { base, lo, hi } => {
+                let whole = self.is_int(*base);
+                let n = |bits: u64| {
+                    let v = f64::from_bits(bits);
+                    if whole || v.fract() == 0.0 {
+                        format!("{}", v as i64)
+                    } else {
+                        format!("{v}")
+                    }
+                };
+                format!("{} in {}...{}", self.show(*base), n(*lo), n(*hi))
+            }
         }
     }
 }

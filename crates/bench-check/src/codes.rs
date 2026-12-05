@@ -55,6 +55,20 @@ pub const MISSING_RETURN: &str = "A050";
 pub const OVERLAPPING_PLACES: &str = "A051";
 pub const NOT_ASSIGNED: &str = "A052";
 pub const ASSIGNED_TWICE: &str = "A053";
+pub const EXPORT_OUTSIDE_PACKAGE: &str = "A054";
+pub const RANGE_BOUNDS: &str = "A055";
+pub const RANGE_PLACE: &str = "A056";
+pub const CLAMPED_PLACE: &str = "A057";
+pub const NEW_PLACE: &str = "A058";
+pub const MODULE_SYNTAX_PENDING: &str = "A059";
+pub const FILE_TYPE: &str = "A060";
+pub const FILE_PATH: &str = "A061";
+pub const NAME_KIND: &str = "A062";
+pub const BUILDER_STEP: &str = "A063";
+pub const BUILDER_COUNT: &str = "A064";
+pub const NAME_DECLARED: &str = "A065";
+pub const NAME_UNKNOWN: &str = "A066";
+pub const LANGUAGE: &str = "A067";
 
 // Warnings: advice, reported beside the errors (`src/advice.rs`).
 pub const INOUT_NOT_CHANGED: &str = "W001";
@@ -182,6 +196,59 @@ pub const CODES: &[Code] = &[
         "A `let x: T` read, or left, before every path has assigned it",
     ),
     error(ASSIGNED_TWICE, "A `let x: T` assigned more than once, or inside a loop"),
+    error(
+        EXPORT_OUTSIDE_PACKAGE,
+        "`export` in a file that is not part of a package: nothing is outside it to export to",
+    ),
+    error(
+        RANGE_BOUNDS,
+        "A range whose bounds are not literals or constants of the base type, or are not finite, ordered or whole",
+    ),
+    error(
+        RANGE_PLACE,
+        "A plain number where a ranged place is expected: it needs `.clamped()` or a conversion",
+    ),
+    error(CLAMPED_PLACE, "`.clamped()` where the place has no range"),
+    error(
+        NEW_PLACE,
+        "`new` in a place that does not declare names: only a builder field, a case's field or a parameter",
+    ),
+    error(
+        MODULE_SYNTAX_PENDING,
+        "A module construct the checker does not check yet (a stage 2 section that is not built)",
+    ),
+    error(
+        FILE_TYPE,
+        "A `file` whose type cannot be decoded from the file, or does not match its path",
+    ),
+    error(
+        FILE_PATH,
+        "A `file` path that leaves the package, or a glob that is not `<dir>/*.<ext>`",
+    ),
+    error(
+        NAME_KIND,
+        "A `name` declaration whose listed types or data source do not make a kind of name",
+    ),
+    error(
+        BUILDER_STEP,
+        "A call in a builder chain that is no step of the builder, or a chain that does not start with `<B>()`",
+    ),
+    error(
+        BUILDER_COUNT,
+        "A step called more often or less often than its field allows, or a required step never called",
+    ),
+    error(
+        NAME_DECLARED,
+        "A name declared twice in one Program, or a name that is not a bare identifier",
+    ),
+    error(
+        NAME_UNKNOWN,
+        "A name no field of the Program declares, with the nearest declared name",
+    ),
+    error(
+        LANGUAGE,
+        "A `language` block whose root, hooks or the shapes of its hooks do not fit MODULES.md",
+    ),
     warning(INOUT_NOT_CHANGED, "An `inout` parameter the function never changes"),
     warning(
         FAILS_IGNORED,

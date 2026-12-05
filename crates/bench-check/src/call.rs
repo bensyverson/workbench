@@ -28,8 +28,23 @@ pub(crate) struct Receiver {
 }
 
 impl Cx<'_> {
-    pub(crate) fn call(&mut self, _e: ExprId, callee: ExprId, args: &[Arg], span: Span, exp: Option<TyId>) -> Out {
+    pub(crate) fn call(&mut self, e: ExprId, callee: ExprId, args: &[Arg], span: Span, exp: Option<TyId>) -> Out {
+        if let Some(out) = self.try_chain(e) {
+            return out;
+        }
         let ast = self.ast();
+        if let ExprKind::Member {
+            object,
+            name,
+            optional: false,
+        } = &ast[callee].kind
+            && name == "clamped"
+            && args.is_empty()
+            && matches!(self.src.scopes[self.file.0 as usize].lookup("clamped"), Lookup::None)
+            && !matches!(self.named_peek(*object), Some(Named::Type(_) | Named::Qualifier(_)))
+        {
+            return self.clamped_call(callee, *object, span, exp);
+        }
         match &ast[callee].kind {
             ExprKind::Ident(name) => self.call_named(callee, name, args, span, exp),
             ExprKind::Member { object, name, optional } => {
@@ -126,6 +141,7 @@ impl Cx<'_> {
                 self.record(callee, t, Res::Ctor);
                 match self.kind(t).clone() {
                     TyKind::Record(_) => self.record_call(t, args, span),
+                    TyKind::Range { .. } => self.range_conversion(t, args, span),
                     TyKind::Error => {
                         self.loose_args(args);
                         Out::plain(ERROR)
@@ -137,10 +153,20 @@ impl Cx<'_> {
                     }
                 }
             }
-            Decl::Const { .. } => {
+            Decl::Const { .. } | Decl::File { .. } => {
                 let t = self.const_ty(d);
                 self.record(callee, t, Res::Const(d));
                 self.call_function_value(t, args, span)
+            }
+            Decl::Name { .. } | Decl::Builder { .. } | Decl::Language { .. } => {
+                self.loose_args(args);
+                self.err(
+                    cspan,
+                    codes::NO_FUNCTION,
+                    format!("`{name}` is not a function or a record."),
+                    "A name kind, a builder and a language are not called here.",
+                );
+                Out::plain(ERROR)
             }
         }
     }
@@ -576,6 +602,12 @@ impl Cx<'_> {
             if numeric_type(name).is_some() || matches!(name, "List" | "unwrap") {
                 return self.call_named_builtin(callee, name, args, span, exp);
             }
+            // The kit's records (`core.Report(...)`).
+            if let Some(d) = exported(&self.src.files, &self.src.scopes, self.file, f, name)
+                && crate::scope::is_type_decl(decl_of(self.src, d))
+            {
+                return self.call_decl(callee, d, name, args, span, cspan);
+            }
             self.loose_args(args);
             self.err(
                 cspan,
@@ -585,7 +617,7 @@ impl Cx<'_> {
             );
             return Out::plain(ERROR);
         }
-        match exported(&self.src.files, &self.src.scopes, f, name) {
+        match exported(&self.src.files, &self.src.scopes, self.file, f, name) {
             Some(d) => self.call_decl(callee, d, name, args, span, cspan),
             None => {
                 self.loose_args(args);

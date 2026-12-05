@@ -1,10 +1,16 @@
 //! The Rust parser's dump against the frozen goldens the retired JS `parseBench` wrote (2026-12-04), over
 //! the corpus, the strings its tests parsed and a seeded mutation fuzz. The JS reference is gone and nothing
 //! regenerates the goldens: a change to the parser's output changes a golden by hand, with a written reason.
+//!
+//! The JS parser knew stage 1 only, so a source written in stage 2 module syntax (`common::stage2`) has no
+//! golden to match: the JS parser refused it with E006. Those sources are tested in `modules.rs`.
+//! Two mutant hashes (13 and 346, a union case `not(e)` whose field has no name) were changed by hand on
+//! 2026-12-04: a one-field case may now omit the field's name (`[case.one-field-binder]`), so `not(e)` parses
+//! where the JS parser refused it.
 
 mod common;
 
-use common::{big_stack, canonical_dump, dump_hash, goldens, mutate, save_dump};
+use common::{big_stack, canonical_dump, dump_hash, goldens, mutate, save_dump, stage2};
 
 #[test]
 fn corpus_dumps_match_the_js_parser() {
@@ -14,7 +20,7 @@ fn corpus_dumps_match_the_js_parser() {
 fn corpus_dumps() {
     let corpus = goldens::corpus();
     assert!(corpus.len() >= 60, "the corpus shrank to {}", corpus.len());
-    for file in &corpus {
+    for file in corpus.iter().filter(|f| !stage2(&f.source)) {
         let got = dump_hash(&file.source);
         assert_eq!(
             got,
@@ -35,6 +41,9 @@ fn test_string_dumps() {
     let strings = goldens::test_strings();
     assert!(strings.len() >= 300, "the strings shrank to {}", strings.len());
     for (i, (source, want)) in strings.iter().enumerate() {
+        if stage2(source) {
+            continue;
+        }
         let got = canonical_dump(source);
         if got != *want {
             let at = got.bytes().zip(want.bytes()).take_while(|(a, b)| a == b).count();
@@ -60,9 +69,13 @@ fn mutant_dumps() {
     let pool = goldens::pool(&corpus, &strings);
     let mutants = mutate::mutants(&pool, golden.seed, golden.count);
     assert_eq!(mutants.len(), golden.hashes.len());
-    let mut compared = 0;
+    let (mut compared, mut skipped) = (0, 0);
     for (i, (src, want)) in mutants.iter().zip(&golden.hashes).enumerate() {
         let Some(want) = want else { continue };
+        if stage2(src) {
+            skipped += 1;
+            continue;
+        }
         compared += 1;
         let got = dump_hash(src);
         assert_eq!(
@@ -73,9 +86,10 @@ fn mutant_dumps() {
             save_dump(&format!("mutant-{i}.json"), src)
         );
     }
-    // The rest hold a character the JS lexer splits into surrogate halves, or a range past the end.
+    // The rest hold a character the JS lexer splits into surrogate halves, or a range past the end; the
+    // stage 2 ones (`skipped`) have no golden. Stage 1 keeps most of the pool.
     assert!(
-        compared >= golden.count * 95 / 100,
+        compared + skipped >= golden.count * 95 / 100 && compared >= golden.count * 75 / 100,
         "only {compared} of {} mutants are comparable",
         golden.count
     );

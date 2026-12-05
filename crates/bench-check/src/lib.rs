@@ -2,6 +2,7 @@
 
 mod advice;
 mod call;
+mod chain;
 pub mod checked;
 pub mod codes;
 mod core_table;
@@ -15,8 +16,13 @@ mod flow;
 mod format;
 mod infer;
 mod member;
+mod modbuilder;
+mod modfile;
+mod modlang;
+mod modname;
 mod ops;
 mod pat;
+mod ranges;
 mod recur;
 mod scope;
 mod sema;
@@ -50,6 +56,7 @@ pub fn check(entry_path: &str, entry_text: &str, provider: &dyn SourceProvider) 
     src.files.push(SourceFile {
         path: CORE_PATH.to_string(),
         package: true,
+        pkg: None,
         text: String::new(),
         parsed: parse(&core_table::core_source()),
         uses: Vec::new(),
@@ -65,6 +72,7 @@ pub fn check(entry_path: &str, entry_text: &str, provider: &dyn SourceProvider) 
     }
     let mut scopes = scope::collect_own(&src.files, core_file, &mut diags);
     scope::resolve_uses(&src.files[..user_files], &mut scopes[..user_files], &mut diags);
+    scope::check_package_exports(&src.files[..user_files], &scopes[..user_files], &mut diags);
     src.scopes = scopes;
 
     let mut sema = Sema::new(&src, core_file);

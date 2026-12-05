@@ -25,7 +25,7 @@ assert!(c.ok());
 |---|---|
 | `check(entry_path, entry_text, &dyn SourceProvider) -> Checked` | checks the entry file and every file and package it `use`s; never panics |
 | `check_source(text)` | one file with no imports |
-| `SourceProvider { file(path), package(name) }` | what the caller implements: text for a file path (already resolved against the importing file's folder, `[decide.file-imports]`) or a package name (one file per package); `MemorySources` is an in-memory one |
+| `SourceProvider { file(path), package(name), package_paths(name), package_file(name, path) }` | what the caller implements: text for a file path (already resolved against the importing file's folder, `[decide.file-imports]`) or a package name; a manifest package of several files answers `package_paths` (the `.bench` paths its manifest lists) and `package_file`, and `use "<name>"` loads all of them (`[decide.package-exports]`); the other two methods default to `None`. `MemorySources` is an in-memory one (`with_file`, `with_package` for one file, `with_package_files` for a manifest) |
 | `Checked { files, types, core_file, const_order, diagnostics }` | `ok()` (no errors: warnings do not count), `warnings()`, `codes()`, `file(id)`, `decl(DeclRef)`; file 0 is the entry, the core library is the last file |
 | `CheckedFile { path, parsed, decls, bodies, exprs, patterns, stmts, narrow_uses }` | one file: its `bench_syntax::Parsed` and the side tables below; `expr(id)`, `ty(id)`, `pattern(id)`, `stmt(id)` |
 | `FileDiagnostic { file, diagnostic }` | a `wb_base::Diagnostic` and its file; sorted by file, then start byte; the parser's findings are included |
@@ -169,6 +169,20 @@ Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CO
 | A051 | a place changed by a call and named again in the same call (flow) |
 | A052 | a `let x: T` read, or left, before every path has assigned it (flow) |
 | A053 | a `let x: T` assigned more than once, or inside a loop (flow) |
+| A054 | `export` in a file that is not part of a package (edit: `pub`) (`[pkg.export]`) |
+| A055 | a range whose bounds are not literals or constants of the base type, or not finite, ordered, or whole for `int` (`[settle.range-bounds]`) |
+| A056 | a plain number where a ranged place is expected: needs `.clamped()` or a conversion (`[range.into]`, `[decide.range-literals]`) |
+| A057 | `.clamped()` where the place has no range (`[settle.clamped]`) |
+| A058 | `new` outside a builder field, a case's field or a parameter (`[settle.mod-words]`); not yet allowed in those places either |
+| A059 | a module construct the checker does not check yet (`Name<T>`, `Param<T>`): a stage 2 section that is not built |
+| A060 | a `file` whose type cannot be decoded from the file, or does not match its path (`[settle.file-types]`, `[file.text]`) |
+| A061 | a `file` path that leaves the package, or a glob that is not `<dir>/*.<ext>` (`[settle.file-paths]`) |
+| A062 | a `name` declaration whose listed types or data source do not make a kind of name (`[settle.typed-list]`, `[dataname.kind]`, `[settle.data-entry]`) |
+| A063 | a call in a builder chain that is no step of the builder, a chain not starting `<B>()`, or a builder field called `name` (`[settle.builder-start]`, `[settle.builder-names]`) |
+| A064 | a step called more or less often than its field allows, or a required step never called (`[settle.required-missing]`) |
+| A065 | a name declared twice in a Program, or written other than as a bare identifier (`[name.once]`, `[arg.name-first]`) |
+| A066 | a name no field of the Program declares, with the nearest (`[decide.did-you-mean]`) |
+| A067 | a `language` block whose root, hooks or hook shapes do not fit (`[lang.*]`, `[settle.hook-shapes]`, `[settle.language-one]`, `[settle.problem-type]`, `[settle.state-record]`) |
 | W001 | warning: an `inout` parameter the function never changes (edit, suggested) |
 | W002 | warning: a private failing function whose every caller ignores the reason |
 
@@ -187,13 +201,20 @@ Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CO
 | `tests/fix.rs` | `fix`: safe, suggested, a chain of passes, the pass bound, imported files, packages, the parser's edits |
 | `tests/tree.rs` | the shape of the checked tree: every expression typed, locals numbered, patterns by field, make order, `short` links, imports to the declaring file, type arguments |
 | `tests/corpus.rs` | the trial legs (below) |
+| `tests/modules_numbers.rs`, `modules_parts.rs`, `modules_names.rs`, `modules_builders.rs`, `modules_language.rs` | stage 2 (MODULES.md): one `ok!`/`bad!` pair per rule built so far (ranges; module parts, packages, kit names, files; typed and data name kinds at the declaration; builder chains and arguments; the language block); packages use `ok_pkg!`/`bad_pkg!` over a manifest provider |
+| `tests/coverage_modules.rs` | MODULES.md's ids against those tests: each is tested both ways, `EXEMPT` (the parser or another phase owns it) or `PENDING` (stage 2 not built yet). **PENDING is the continuation list**: a rule leaves it in the change that gives it an `ok` and a `bad` test |
+| `tests/modules_legs.rs` | the trial legs' module files (below) |
 | `tests/fuzz.rs` | 4,000 character mutants of bench-syntax's own generator (`#[path]` to its `tests/common/mutate.rs`), 6,000 word mutants (a word of a program swapped for another: most still parse, and are ill-typed in a new way), 4,000 token soups, odd bytes; deep nesting of 13 shapes (the flow pass's too: narrowing tests, loops that change a place, `&&` chains, lambdas, `match`) and chains of 3,000 aliases and constants on a 1 MiB stack; a 400-record program |
 
 The quarry (an unreviewed JS checker in a sibling worktree) was read for cases only: its test files were read, and each case was checked against LANGUAGE.md before it became a Rust test or was dropped (its code names are not kept; the `A` letter is). One case needed a decision the spec does not make: `sqrt(2)` and `min(1, 2.5)` check (its test accepted them; kept, and recorded as a decision below). Its `checked.d.ts` and `core-lib.js` shaped nothing here but the idea of a table of built-ins.
 
+### The module legs
+
+`tests/modules_legs.rs` runs the 33 module files under `legs/modules1` to `legs/modules7`. **13 the parser refuses, each with the rule the leg breaks (the table is in the test): limits after a type instead of inside the brackets (`[builder.list]`, `[builder.map]`, `[port.events]`), `name Col<T>` with no `in` list (`[typed.kind]`), fields with no commas (`[settle.parser-choices]`), `guard` as a name (a refused word), semicolons. The other 20 parse and none checks clean yet**: their Programs and builders need the second half of stage 2 (builder chains, Program names, `param`, `language`, ports), which is not built; the test asserts each is still refused and fails when one starts to check, so the first clean leg is noticed. A leg is a sketch, not an oracle: where it differs from MODULES.md the spec wins.
+
 ### The corpus
 
-`tests/corpus.rs` runs every `.bench` file under `scripts/bench-lang-trial/legs` (61) with the files beside it available to `use`. **11 parse cleanly; 5 check clean, 6 are refused with the rule they break; the other 50 the parser refuses** (module syntax, semicolons, older forms; bench-syntax's tests own them).
+`tests/corpus.rs` runs every `.bench` file under `scripts/bench-lang-trial/legs` except the module legs (28; those are `modules_legs.rs`) with the files beside it available to `use`. **6 parse cleanly; 5 check clean, 1 is refused with the rule it breaks; the other 22 the parser refuses** (semicolons, older forms; bench-syntax's tests own them).
 
 After the flow pass the counts are the same: the five clean files stay clean (no narrowing, assignment, return or mark finding), and none of the six refusals is a checker bug; each is the rule named, and the one with three rewrites (round5 peg) checks clean with flow on.
 
@@ -202,8 +223,6 @@ After the flow pass the counts are the same: the five clean files stay clean (no
 | round4/bench-sonnet/calc.bench | checks |
 | round6 and round7, optics-haiku and optics-sonnet (4 files) | check (f64 arithmetic with literals in float places, `vec3`, records, lists, `let` assigned later) |
 | round5/bench-haiku/peg.bench | refused: `A007` at lines 7 and 354 (`[decide.conversions]`: `Char(<n>)` gives `Char?`, so `String([Char(13)])` has no form) and `A037` at 244 with `A001` for each use of `name` (`[rec.pattern-binding]`: a pattern binds a field by name; the case is `ref(n: String)`, so `.ref(name)` binds nothing). With three one-line rewrites (`"\r"`, `.ref(n: name)`, `Char(...) ?? ' '`) the whole file checks: the PEG runner's recursive union, its map of records and its strings are all typed (tested). The other PEG leg (round 5 sonnet) uses semicolons and does not parse. |
-| modules1 and modules2, `playground.bench` (4 files) | refused: they import a file written in stage-2 module syntax (`language`, `builder`: `E006`), so the names they import do not exist (`A005`, `A002`, `A001`), and `let lisp = ...` has no type (`A034`, `[lines.constants]`), or is built from itself (`A031`, `[settle.constant-order]`) |
-| modules2/fm-haiku/graph.bench | refused: it imports types from `fm.bench`, which is stage-2 module syntax (`A005`, `A002`), so its lambdas have no types (`A034`) |
 
 ## Invariants
 
@@ -247,7 +266,25 @@ Each is also reported to the integrator; a later ruling can overturn one.
   - **`try` goes on the call itself** (the typing's rule), so `risky().count` takes `(try risky()).count` as its edit.
   - **A narrowing of a constant** is never ended (a constant does not change).
 
+## Stage 2 (MODULES.md)
+
+188 rule ids: 70 tested with an `ok` and a `bad` test, 6 owned by the parser or no check, **112 pending** (`PENDING` in `tests/coverage_modules.rs` is the exact list).
+
+**Built:**
+
+- The parts of a module and the kit's types in the prelude (`Report`, `Level`, `Site`, `Clock`, `Time`, `Rng`; `Site` and `Rng` are plain records for now, not opaque).
+- Packages: `pub` within a package, `export` beyond it; a manifest package's files are all loaded (`SourceProvider::package_paths`); `scope::exported(importer, target, name)` decides visibility; two files exporting one name are refused.
+- Number ranges (`ranges.rs`, `TyKind::Range`): an expression's type is always its base, and the range it still has sits in `Cx::static_range`, which `coerce` reads. `.clamped()` and `<Alias>(<x>)` are `CallTarget::Clamp` and `RangeConvert`, which `bench-eval` runs (`tests/modules_ranges.rs` there).
+- `file` declarations (`modfile.rs`) and `name` declarations (`modname.rs`: listed types, data sources).
+- Builders (`modbuilder.rs`): a builder is a `Record` to the checker (its `DeclInfo::Record` holds the types a hook reads) and its steps are `Sema::builders`; forms built: once, optional, list with limits, names, `[new <Name>]`, map of a declared name, lambda, a nested builder. `chain.rs` checks a Program's whole chain where its outermost call is reached: labeled, one-field, tuple and single arguments, required and counted steps, names declared and read in one scope per Program (with the nearest name), `let p = <B>()...` with no type.
+- The `language` block (`modlang.rs`): root, the six hooks (bodies checked like functions, shapes fixed), what needs what.
+
+**Not built** (so a fresh agent starts here; MODULES.md's order): typed names in a Program (`Name<T>`, `Param<T>` give `A059`), name use in expressions (`name.place`, `decide.name-vs-local`, `name.read`), `builder.union-list` and cases in a builder list (`case.*`, `arg.name-union`), steps with logic (`step.*`, `settle.new-params`), the builder value (`value.*`), params (`param.*`), checks and problems (`check.*`, `reads`, `site`), ports (`port.*`), build-time evaluation of top-level `let`s and `check` in `bench-eval` (a chain is `Res::None` calls, so `bench-eval` cannot run a Program yet), `Site` and `Rng` opacity, and the data-file reads (`file.missing`, `settle.data-checked`: the provider has no way to give a data file yet).
+
 ## Traps
+
+- **`export` is refused in a file the checker reads as the entry** → only a manifest package's files (provider `package_paths`) and the files they `use` are in a package; the entry file and what only it reaches are not. Write `pub`, or give the file to a package. (confirmed 2026-12-04)
+- **A ranged number is refused where its base is fine, or the other way** → expression types are decayed to the base at `Cx::expr`; a range lives only in declarations, locals, function types and `static_range`. A new place that compares types must call `types.decay`, and one that fits a value into a place must go through `coerce`. (confirmed 2026-12-04)
 
 - **A test that should be refused passes** → check that the source parses (`refuses` fails on an `E` code); a parser refusal is not a checker refusal. (confirmed 2026-12-04)
 - **A rule shows up as uncovered in `tests/coverage.rs`** → it needs an `ok!` and a `bad!` carrying its id (an advice rule: `quiet!` and `warns!`), or an entry in `EXEMPT` naming the phase that owns it. rustfmt may spread a macro call over lines; the scanner reads text, not lines. (confirmed 2026-12-04)

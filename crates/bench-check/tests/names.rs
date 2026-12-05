@@ -283,7 +283,7 @@ ok_files!(
 fn packages_resolve_through_the_provider() {
     let m = MemorySources::new().with_package(
         "geometry",
-        "bench 1\npub record Pt { x: f64, y: f64 }\npub fn origin() -> Pt { return Pt(x: 0.0, y: 0.0) }\n",
+        "bench 1\nexport record Pt { x: f64, y: f64 }\nexport fn origin() -> Pt { return Pt(x: 0.0, y: 0.0) }\n",
     );
     let c = check(
         "main.bench",

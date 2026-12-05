@@ -164,7 +164,7 @@ const CASES: [(&str, &str); 21] = [
     ("E003", "bench 1\nlet S: String = \"\\q\"\n"),
     ("E004", "bench 1\nlet N: int = 1_000\n"),
     ("E005", "fn f() {\n}\n"),
-    ("E006", "bench 1\nname Foo\n"),
+    ("E006", "bench 1\nfn f() {\n  let a = 1...2\n}\n"),
     ("E007", "bench 1\nfn f() {\n  throw x\n}\n"),
     ("E008", "bench 1\nfn f() {\n  let a = 1\n  + 2\n}\n"),
     ("E009", "bench 1\nfn f() {\n  let a = 1 < 2 < 3\n}\n"),

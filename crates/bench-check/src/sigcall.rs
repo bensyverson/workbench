@@ -473,6 +473,15 @@ impl Cx<'_> {
     /// Matches an argument's type with its parameter's, reporting a mismatch. A narrowable
     /// optional may be used as its plain type.
     fn unify_arg(&mut self, arg: ExprId, p: TyId, t: TyId, s: &mut Subst) -> bool {
+        let place = self.apply_quiet(s, p);
+        let inner = self.sema.types.optional_inner(place).unwrap_or(place);
+        if self.sema.types.range_of(inner).is_some() && !self.sema.types.has_param(place) {
+            if self.coerce(arg, t, place) {
+                return true;
+            }
+            s.mismatched = true;
+            return false;
+        }
         if self.unify(p, t, s) {
             return true;
         }

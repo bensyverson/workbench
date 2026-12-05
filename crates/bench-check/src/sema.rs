@@ -54,6 +54,8 @@ pub(crate) struct Sema {
     pub alias_depth: u32,
     /// Calls of one generic function of yours from another, for `recur`.
     pub generic_calls: Vec<crate::recur::GenericCall>,
+    /// The steps of each builder (`modbuilder.rs`).
+    pub builders: OrderedMap<DeclRef, Vec<StepSig>>,
 }
 
 impl Sema {
@@ -80,6 +82,7 @@ impl Sema {
             deps: OrderedMap::new(),
             alias_depth: 0,
             generic_calls: Vec::new(),
+            builders: OrderedMap::new(),
         }
     }
 

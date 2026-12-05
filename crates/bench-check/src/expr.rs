@@ -54,8 +54,14 @@ impl Cx<'_> {
         let ast = self.ast();
         let span = ast[e].span;
         let out = match &ast[e].kind {
-            ExprKind::Int { value, raw } => self.int_literal(*value, raw, span, exp),
-            ExprKind::Float { value, raw } => self.float_literal(*value, raw, span, exp),
+            ExprKind::Int { value, raw } => match self.range_literal(e, *value, raw, exp) {
+                Some(t) => Out::plain(t),
+                None => self.int_literal(*value, raw, span, exp),
+            },
+            ExprKind::Float { value, raw } => match self.range_literal(e, *value, raw, exp) {
+                Some(t) => Out::plain(t),
+                None => self.float_literal(*value, raw, span, exp),
+            },
             ExprKind::String(parts) => self.string_literal(parts),
             ExprKind::Char(c) => Out::plain(if c.is_some() { CHAR } else { ERROR }),
             ExprKind::Bool(_) => Out::plain(BOOL),
@@ -82,6 +88,17 @@ impl Cx<'_> {
             ExprKind::Fail(arg) => self.fail_expr(*arg, span),
             ExprKind::IfExpr { cond, then, otherwise } => self.if_expr(*cond, *then, *otherwise, exp),
             ExprKind::MatchExpr { subject, arms } => self.match_expr(*subject, arms, span, exp),
+            ExprKind::Bounds { lo, hi } => {
+                self.err(
+                    span,
+                    codes::BAD_OPERAND,
+                    "`lo...hi` is only the value of `param`'s `in:` label.".to_string(),
+                    "Write `param(<value>, in: <lo>...<hi>)`.",
+                );
+                self.expr(*lo, None);
+                self.expr(*hi, None);
+                Out::plain(ERROR)
+            }
             ExprKind::Range { start, end } => {
                 self.err(
                     span,
@@ -94,16 +111,21 @@ impl Cx<'_> {
                 Out::plain(ERROR)
             }
         };
+        // An expression's type is its base; the range it still has is kept beside it.
+        let ty = self.sema.types.decay(out.ty);
+        if ty != out.ty {
+            self.note_range(e, out.ty);
+        }
         self.sema.set_expr(
             self.file,
             e,
             ExprInfo {
-                ty: out.ty,
+                ty,
                 res: out.res,
                 short: out.short,
             },
         );
-        out.ty
+        ty
     }
 
     /// `expr`, then require the result to fit `want`. Gives `want` when it fits (the place's
@@ -332,7 +354,7 @@ impl Cx<'_> {
         let scope = &self.src.scopes[self.file.0 as usize];
         for (q, files) in scope.qualifiers.iter().map(|(q, f)| (q.as_str(), f)) {
             for &f in files {
-                if crate::scope::exported(&self.src.files, &self.src.scopes, f, name).is_some() {
+                if crate::scope::exported(&self.src.files, &self.src.scopes, self.file, f, name).is_some() {
                     return format!(
                         "`{q}` exports it: write `{q}.{name}`, or import it with `use \"...\" {{ {name} }}`."
                     );
@@ -353,7 +375,7 @@ impl Cx<'_> {
     /// A declaration named as a value: a constant or a function.
     pub fn decl_value(&mut self, d: DeclRef, name: &str, span: wb_base::Span, exp: Option<TyId>) -> Out {
         match crate::sema::decl_of(self.src, d) {
-            Decl::Const { .. } => {
+            Decl::Const { .. } | Decl::File { .. } => {
                 let ty = self.const_ty(d);
                 Out::new(ty, Res::Const(d))
             }

@@ -55,7 +55,13 @@ impl Walker<'_> {
                 }
             }
             Decl::Const { value, .. } => self.expr(*value),
-            Decl::Enum { .. } | Decl::Alias { .. } => {}
+            Decl::Builder { fields, .. } => self.fields(fields),
+            Decl::Language { hooks, .. } => {
+                for f in hooks {
+                    self.block(f.body);
+                }
+            }
+            Decl::Enum { .. } | Decl::Alias { .. } | Decl::Name { .. } | Decl::File { .. } => {}
         }
     }
 
@@ -206,7 +212,7 @@ impl Walker<'_> {
                 self.expr(*subject);
                 self.arms(arms);
             }
-            ExprKind::Range { start, end } => {
+            ExprKind::Range { start, end } | ExprKind::Bounds { lo: start, hi: end } => {
                 self.expr(*start);
                 self.expr(*end);
             }

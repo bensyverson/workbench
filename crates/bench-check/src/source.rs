@@ -13,6 +13,15 @@ pub trait SourceProvider {
     fn file(&self, path: &str) -> Option<String>;
     /// The text of a package's one file, named as `use "<name>"` writes it.
     fn package(&self, name: &str) -> Option<String>;
+    /// The `.bench` paths a package's manifest lists, when it is a manifest package of several
+    /// files (`[decide.package-exports]`); `None` makes `package` the package's one file.
+    fn package_paths(&self, _name: &str) -> Option<Vec<String>> {
+        None
+    }
+    /// The text of one file of a manifest package, by a path `package_paths` listed.
+    fn package_file(&self, _name: &str, _path: &str) -> Option<String> {
+        None
+    }
 }
 
 /// A provider over text held in memory.
@@ -20,6 +29,7 @@ pub trait SourceProvider {
 pub struct MemorySources {
     files: Vec<(String, String)>,
     packages: Vec<(String, String)>,
+    manifests: Vec<(String, Vec<(String, String)>)>,
 }
 
 impl MemorySources {
@@ -34,9 +44,24 @@ impl MemorySources {
         self.packages.push((name.to_string(), text.to_string()));
         self
     }
+
+    /// A package of several files, as its manifest lists them: `use "<name>"` loads all of them.
+    pub fn with_package_files(mut self, name: &str, files: &[(&str, &str)]) -> MemorySources {
+        let files = files.iter().map(|(p, t)| (p.to_string(), t.to_string())).collect();
+        self.manifests.push((name.to_string(), files));
+        self
+    }
 }
 
 impl SourceProvider for MemorySources {
+    fn package_paths(&self, name: &str) -> Option<Vec<String>> {
+        let (_, files) = self.manifests.iter().find(|(n, _)| n == name)?;
+        Some(files.iter().map(|(p, _)| p.clone()).collect())
+    }
+    fn package_file(&self, name: &str, path: &str) -> Option<String> {
+        let (_, files) = self.manifests.iter().find(|(n, _)| n == name)?;
+        files.iter().find(|(p, _)| p == path).map(|(_, t)| t.clone())
+    }
     fn file(&self, path: &str) -> Option<String> {
         self.files.iter().find(|(p, _)| p == path).map(|(_, t)| t.clone())
     }
@@ -50,6 +75,9 @@ pub(crate) struct SourceFile {
     pub path: String,
     /// Loaded as a package (`use "<name>"`), not as a file the user edits.
     pub package: bool,
+    /// The package this file belongs to: a file a package lists, and every file those `use` by
+    /// path. `None` for the entry file and the files only it reaches (`[pkg.export]`).
+    pub pkg: Option<String>,
     /// The source text, for an edit that needs the line around a node.
     pub text: String,
     pub parsed: Parsed,
@@ -88,7 +116,7 @@ pub(crate) fn load(
         stack: Vec::new(),
         diags,
     };
-    ld.add(format!("file:{entry_path}"), entry_path.to_string(), entry_text);
+    ld.add(format!("file:{entry_path}"), entry_path.to_string(), entry_text, None);
     Sources {
         files: ld.files,
         scopes: Vec::new(),
@@ -105,7 +133,7 @@ struct Loader<'a> {
 }
 
 impl Loader<'_> {
-    fn add(&mut self, key: String, path: String, text: &str) -> FileId {
+    fn add(&mut self, key: String, path: String, text: &str, pkg: Option<String>) -> FileId {
         let id = FileId(self.files.len() as u32);
         self.keys.insert(key.clone(), id);
         let parsed = parse(text);
@@ -113,6 +141,7 @@ impl Loader<'_> {
         self.files.push(SourceFile {
             path: path.clone(),
             package: key.starts_with("pkg:"),
+            pkg: pkg.clone(),
             text: text.to_string(),
             parsed,
             uses: Vec::new(),
@@ -120,17 +149,21 @@ impl Loader<'_> {
         self.stack.push(key);
         let mut resolved = Vec::new();
         for u in &uses_src {
-            resolved.push(self.load_use(id, &path, u));
+            resolved.push(self.load_use(id, &path, pkg.as_deref(), u));
         }
         self.stack.pop();
         self.files[id.0 as usize].uses = resolved;
         id
     }
 
-    fn load_use(&mut self, from: FileId, from_path: &str, u: &Use) -> Option<FileId> {
+    fn load_use(&mut self, from: FileId, from_path: &str, from_pkg: Option<&str>, u: &Use) -> Option<FileId> {
+        let mut pkg: Option<String> = from_pkg.map(str::to_string);
         let (key, path, text) = if u.is_file {
             let path = join_path(from_path, &u.path);
-            let key = format!("file:{path}");
+            let key = match from_pkg {
+                Some(p) => format!("pkg:{p}/{path}"),
+                None => format!("file:{path}"),
+            };
             if self.stack.contains(&key) {
                 self.err(
                     from,
@@ -144,8 +177,16 @@ impl Loader<'_> {
             if let Some(&id) = self.keys.get(&key) {
                 return Some(id);
             }
-            (key, path.clone(), self.provider.file(&path))
+            let text = match from_pkg {
+                Some(p) => self.provider.package_file(p, &path),
+                None => self.provider.file(&path),
+            };
+            (key, path, text)
         } else {
+            pkg = Some(u.path.clone());
+            if let Some(paths) = self.provider.package_paths(&u.path) {
+                return self.load_manifest(from, u, &paths);
+            }
             let key = format!("pkg:{}", u.path);
             if self.stack.contains(&key) {
                 self.err(
@@ -173,7 +214,7 @@ impl Loader<'_> {
             return None;
         }
         match text {
-            Some(text) => Some(self.add(key, path, &text)),
+            Some(text) => Some(self.add(key, path, &text, pkg)),
             None => {
                 let what = if u.is_file { "file" } else { "package" };
                 self.err(
@@ -186,6 +227,35 @@ impl Loader<'_> {
                 None
             }
         }
+    }
+
+    /// Loads every file a manifest package lists; the first stands for the package in `uses`.
+    fn load_manifest(&mut self, from: FileId, u: &Use, paths: &[String]) -> Option<FileId> {
+        let name = u.path.clone();
+        let first_key = format!("pkg:{name}/{}", paths.first()?);
+        if self.stack.contains(&first_key) {
+            self.err(
+                from,
+                codes::USE_CYCLE,
+                u.span,
+                format!("Package `{name}` imports itself, directly or through other files."),
+                "Move what both need into a third file.",
+            );
+            return None;
+        }
+        let mut first = None;
+        for path in paths {
+            let key = format!("pkg:{name}/{path}");
+            let id = match self.keys.get(&key) {
+                Some(&id) => id,
+                None => {
+                    let text = self.provider.package_file(&name, path).unwrap_or_default();
+                    self.add(key, path.clone(), &text, Some(name.clone()))
+                }
+            };
+            first.get_or_insert(id);
+        }
+        first
     }
 
     fn err(&mut self, file: FileId, code: &str, span: Span, message: String, tip: &str) {

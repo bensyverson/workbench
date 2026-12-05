@@ -85,6 +85,38 @@ pub enum DeclInfo {
     },
 }
 
+/// How a builder field is called in a chain (`[builder.decl]`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepForm {
+    /// `<f>: <T>`, `<T>?` or `<T> = <default>`: at most once (exactly once when required).
+    Once,
+    /// `<f>: [<T>]`: any number of times, one item per call.
+    List,
+    /// `<f>: [<Name>]`: each call names one declared name.
+    Names,
+    /// `<f>: [new <Name>]`: each call declares one name.
+    New,
+    /// `<f>: [<Name>: <T>]`: each call declares a name and gives its item.
+    Map,
+    /// `<f>: (<P>) -> <R>`: once, with a lambda.
+    Lambda,
+}
+
+/// One step of a builder: a field and how it is called.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StepSig {
+    pub name: String,
+    pub form: StepForm,
+    /// What one call's item is: the field's `<T>`, a lambda's function type, or a map's value.
+    pub item: Option<TyId>,
+    /// The kind of name a `Names`, `New` or `Map` step takes or declares.
+    pub kind: Option<TyId>,
+    /// A `Once` or `Lambda` step with no `?` and no default must be called.
+    pub required: bool,
+    pub min: Option<u64>,
+    pub max: Option<u64>,
+}
+
 // ---- locals ----
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,6 +231,19 @@ pub enum CallTarget {
     VecToF64(u8),
     /// `unwrap(<a>, ..., <f>)` with an optional `else:`.
     Unwrap,
+    /// `<x>.clamped()`: the value held to `lo ..= hi` (`int` for a whole-number range); `nan` is `lo`.
+    Clamp {
+        int: bool,
+        lo: f64,
+        hi: f64,
+    },
+    /// `<Alias>(<x>)` of an alias of a ranged type: the value, or the trap `conversion` when it is
+    /// outside `lo ..= hi` (`nan` included).
+    RangeConvert {
+        int: bool,
+        lo: f64,
+        hi: f64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]

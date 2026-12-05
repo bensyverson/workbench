@@ -113,7 +113,7 @@ impl Cx<'_> {
                     self.scoped(&[], |cx| cx.arm_body(arm.body));
                 }
             }
-            ExprKind::Range { start, end } => {
+            ExprKind::Range { start, end } | ExprKind::Bounds { lo: start, hi: end } => {
                 self.expr(*start);
                 self.expr(*end);
             }

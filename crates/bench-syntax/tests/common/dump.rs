@@ -84,11 +84,17 @@ impl Dump<'_> {
                 ("NamedType", vec![("name", s(name)), ("qualifier", opt_s(qualifier))])
             }
             TypeKind::Optional(inner) => ("OptionalType", vec![("inner", self.ty(*inner))]),
-            TypeKind::List { elem, max } => (
+            TypeKind::List { elem, max, .. } => (
                 "ListType",
                 vec![("elem", self.ty(*elem)), ("max", self.opt(*max, Self::expr))],
             ),
-            TypeKind::Map { key, value } => ("MapType", vec![("key", self.ty(*key)), ("value", self.ty(*value))]),
+            TypeKind::Map { key, value, .. } => ("MapType", vec![("key", self.ty(*key)), ("value", self.ty(*value))]),
+            TypeKind::Ranged { base, .. } => ("RangedType", vec![("base", self.ty(*base))]),
+            TypeKind::New(inner) => ("NewType", vec![("inner", self.ty(*inner))]),
+            TypeKind::Generic { name, args, .. } => (
+                "GenericType",
+                vec![("name", s(name)), ("args", self.list(args, |d, x| d.ty(*x)))],
+            ),
             TypeKind::Set(elem) => ("SetType", vec![("elem", self.ty(*elem))]),
             TypeKind::Tuple(items) => ("TupleType", vec![("items", self.list(items, |d, x| d.ty(*x)))]),
             TypeKind::Func {
@@ -242,6 +248,7 @@ impl Dump<'_> {
                 vec![("subject", self.expr(*subject)), ("arms", self.list(arms, Self::arm))],
             ),
             ExprKind::Range { start, end } => ("Range", vec![("start", self.expr(*start)), ("end", self.expr(*end))]),
+            ExprKind::Bounds { lo, hi } => ("Bounds", vec![("lo", self.expr(*lo)), ("hi", self.expr(*hi))]),
         };
         self.node(name, e.span, props)
     }
@@ -435,6 +442,13 @@ impl Dump<'_> {
                 ));
                 "UnionDecl"
             }
+            Decl::Name { .. } => "NameDecl",
+            Decl::Builder { fields, .. } => {
+                props.push(("fields", self.list(fields, Self::field)));
+                "BuilderDecl"
+            }
+            Decl::File { .. } => "FileDecl",
+            Decl::Language { .. } => "LanguageDecl",
             Decl::Alias { alias_of, .. } => {
                 props.push(("aliasOf", self.ty(*alias_of)));
                 "AliasDecl"

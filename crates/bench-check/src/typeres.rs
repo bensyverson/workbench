@@ -48,6 +48,31 @@ fn resolve_type_in(src: &Sources, sema: &mut Sema, file: FileId, tparams: TParam
         TypeKind::Named { name, qualifier } => {
             resolve_named(src, sema, file, tparams, name, qualifier.as_deref(), span)
         }
+        TypeKind::Ranged { base, lo, hi } => {
+            let b = resolve_type(src, sema, file, tparams, *base);
+            crate::ranges::resolve_ranged(src, sema, file, b, *lo, *hi, span)
+        }
+        TypeKind::New(inner) => {
+            sema.err(
+                file,
+                codes::NEW_PLACE,
+                span,
+                "`new` only starts the type of a builder field, a case's field or a parameter.".to_string(),
+                "Remove `new`, or move the declaration into a builder field.",
+            );
+            resolve_type(src, sema, file, tparams, *inner);
+            ERROR
+        }
+        TypeKind::Generic { name, .. } => {
+            sema.err(
+                file,
+                codes::MODULE_SYNTAX_PENDING,
+                span,
+                format!("`{name}<...>` (a name kind carrying a type, or `Param`) is not checked yet."),
+                "Typed names and params are a stage 2 section that is not built.",
+            );
+            ERROR
+        }
         TypeKind::Optional(inner) => {
             let i = resolve_type(src, sema, file, tparams, *inner);
             if i == ERROR {
@@ -70,7 +95,7 @@ fn resolve_type_in(src: &Sources, sema: &mut Sema, file: FileId, tparams: TParam
                 }
             }
         }
-        TypeKind::List { elem, max } => {
+        TypeKind::List { elem, max, .. } => {
             let e = resolve_type(src, sema, file, tparams, *elem);
             let m = match max {
                 None => None,
@@ -97,7 +122,7 @@ fn resolve_type_in(src: &Sources, sema: &mut Sema, file: FileId, tparams: TParam
             }
             sema.types.intern(TyKind::List { elem: e, max: m })
         }
-        TypeKind::Map { key, value } => {
+        TypeKind::Map { key, value, .. } => {
             let k = resolve_type(src, sema, file, tparams, *key);
             let v = resolve_type(src, sema, file, tparams, *value);
             if k == ERROR || v == ERROR {
@@ -201,7 +226,13 @@ fn resolve_named(
 ) -> TyId {
     if let Some(q) = qualifier {
         let scope = &src.scopes[file.0 as usize];
-        let Some(files) = scope.qualifiers.get(q) else {
+        let core_files = [sema.core_file];
+        let files: Option<&[FileId]> = if q == "core" {
+            Some(&core_files)
+        } else {
+            scope.qualifiers.get(q).map(Vec::as_slice)
+        };
+        let Some(files) = files else {
             sema.err(
                 file,
                 codes::UNKNOWN_TYPE,
@@ -221,7 +252,7 @@ fn resolve_named(
             );
             return ERROR;
         }
-        return match crate::scope::exported(&src.files, &src.scopes, files[0], name) {
+        return match crate::scope::exported(&src.files, &src.scopes, file, files[0], name) {
             Some(d) => decl_type(src, sema, d, file, name, span),
             None => {
                 sema.err(
@@ -229,7 +260,7 @@ fn resolve_named(
                     codes::UNKNOWN_TYPE,
                     span,
                     format!("`{q}` has no exported type `{name}`."),
-                    "Check the name, and that it is `pub`.",
+                    "Check the name, and that it is `export`ed (`pub` shares only within a package).",
                 );
                 ERROR
             }
@@ -290,6 +321,14 @@ pub(crate) fn decl_type(
             sema.types.intern(TyKind::Union(d))
         }
         Decl::Alias { .. } => resolve_alias(src, sema, d),
+        Decl::Builder { head, .. } => {
+            sema.types.name_nominal(d, &head.name);
+            sema.types.intern(TyKind::Record(d))
+        }
+        Decl::Name { head, .. } => {
+            sema.types.name_nominal(d, &head.name);
+            sema.types.intern(TyKind::NameKind(d))
+        }
         _ => {
             sema.err(
                 use_file,

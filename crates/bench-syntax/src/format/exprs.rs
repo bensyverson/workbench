@@ -102,6 +102,7 @@ impl Fmt<'_> {
                 concat(vec![text("match "), s, text(" "), a])
             }
             ExprKind::Range { start, end } => concat(vec![self.expr(*start), text(" ..< "), self.expr(*end)]),
+            ExprKind::Bounds { lo, hi } => concat(vec![self.expr(*lo), text("..."), self.expr(*hi)]),
         }
     }
 
