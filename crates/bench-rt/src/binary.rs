@@ -15,12 +15,13 @@
 //! | list, set | LEB128 length, the items in order |
 //! | map | LEB128 length, then key and value of each entry **in insertion order** (iteration order is observable) |
 //! | tuple, record, `vecN` | the parts in order (`vecN`: `N` `f64`s) |
+//! | `vecNf` | `N` `f32`s, each as an `f32` is (every NaN the one quiet NaN) |
 //! | enum | LEB128 member index; union: LEB128 case index, then the case's fields |
 //! | optional | one byte (0 none, 1 present), then the value |
 //!
 //! Schema entries are a tag byte and: `0` unit; `1` int (width tag: 0 `int`, 1 `u8`, 2 `u16`,
 //! 3 `i16`, 4 `u32`); `2` float (0 `f64`, 1 `f32`); `3` bool; `4` String; `5` Char; `6` Bytes;
-//! `7` vec (size byte); `8` list (element id, `max + 1` or 0); `9` map (key id, value id);
+//! `7` vec (size byte); `16` vecf (size byte); `8` list (element id, `max + 1` or 0); `9` map (key id, value id);
 //! `10` set (element id); `11` tuple (count, ids); `12` optional (inner id); `13` record (name,
 //! count, then name and id of each field); `14` enum (name, count, member names); `15` union
 //! (name, count, then each case's name, field count, and fields). Names are a LEB128 length and
@@ -36,7 +37,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use wb_base::OrderedMap;
 
-/// The format's version. A change to anything above is a change of this.
+/// The format's version. A change to anything above is a change of this, except a new schema
+/// tag for a new type kind: it leaves every existing byte as it was, and an older reader refuses it
+/// as an unknown tag (`vecf`, tag 16, was added so).
 pub const VERSION: u8 = 1;
 
 /// How deeply `decode` nests before it refuses (the encoder has no limit).
@@ -61,6 +64,7 @@ mod tag {
     pub const RECORD: u8 = 13;
     pub const ENUM: u8 = 14;
     pub const UNION: u8 = 15;
+    pub const VECF: u8 = 16;
 }
 
 const QUIET_NAN_F64: u64 = 0x7ff8_0000_0000_0000;
@@ -143,6 +147,7 @@ pub fn schema(ck: &Checked, ty: TyId) -> Result<Vec<u8>, String> {
             TyKind::Char => out.push(tag::CHAR),
             TyKind::Bytes => out.push(tag::BYTES),
             TyKind::Vec(n) => out.extend([tag::VEC, *n]),
+            TyKind::VecF(n) => out.extend([tag::VECF, *n]),
             TyKind::List { elem, max } => {
                 out.push(tag::LIST);
                 leb(&mut out, id(elem));
@@ -236,12 +241,7 @@ pub fn encode(ck: &Checked, ty: TyId, v: &Val) -> Result<Vec<u8>, String> {
             }
             (TyKind::Float(f), Val::F64(x)) => {
                 if *f == FloatTy::F32 {
-                    let b = if x.is_nan() {
-                        QUIET_NAN_F32
-                    } else {
-                        (*x as f32).to_bits()
-                    };
-                    out.extend_from_slice(&b.to_le_bytes());
+                    out.extend_from_slice(&canonical_f32(*x).to_le_bytes());
                 } else {
                     out.extend_from_slice(&canonical_f64(*x).to_le_bytes());
                 }
@@ -256,6 +256,11 @@ pub fn encode(ck: &Checked, ty: TyId, v: &Val) -> Result<Vec<u8>, String> {
             (TyKind::Vec(n), Val::Vec(m, a)) if n == m => {
                 for x in &a[..*n as usize] {
                     out.extend_from_slice(&canonical_f64(*x).to_le_bytes());
+                }
+            }
+            (TyKind::VecF(n), Val::VecF(m, a)) if n == m => {
+                for x in &a[..*n as usize] {
+                    out.extend_from_slice(&canonical_f32(*x).to_le_bytes());
                 }
             }
             (TyKind::List { elem, .. }, Val::List(xs)) => {
@@ -308,6 +313,14 @@ pub fn encode(ck: &Checked, ty: TyId, v: &Val) -> Result<Vec<u8>, String> {
         }
     }
     Ok(out)
+}
+
+fn canonical_f32(x: f64) -> u32 {
+    if x.is_nan() {
+        QUIET_NAN_F32
+    } else {
+        (x as f32).to_bits()
+    }
 }
 
 fn canonical_f64(x: f64) -> u64 {
@@ -427,6 +440,15 @@ impl Reader<'_> {
         Ok(n as usize)
     }
 
+    fn f32(&mut self) -> Result<f32, String> {
+        let b = u32::from_le_bytes(self.take(4)?.try_into().expect("4 bytes"));
+        let x = f32::from_bits(b);
+        if x.is_nan() && b != QUIET_NAN_F32 {
+            return Err(self.err("a NaN that is not the canonical quiet NaN"));
+        }
+        Ok(x)
+    }
+
     fn f64(&mut self) -> Result<f64, String> {
         let b = u64::from_le_bytes(self.take(8)?.try_into().expect("8 bytes"));
         let x = f64::from_bits(b);
@@ -460,14 +482,7 @@ impl Reader<'_> {
                     _ => raw as i64,
                 })
             }
-            TyKind::Float(FloatTy::F32) => {
-                let b = u32::from_le_bytes(self.take(4)?.try_into().expect("4 bytes"));
-                let x = f32::from_bits(b);
-                if x.is_nan() && b != QUIET_NAN_F32 {
-                    return Err(self.err("a NaN that is not the canonical quiet NaN"));
-                }
-                Val::F64(f64::from(x))
-            }
+            TyKind::Float(FloatTy::F32) => Val::F64(f64::from(self.f32()?)),
             TyKind::Float(FloatTy::F64) => Val::F64(self.f64()?),
             TyKind::Bool => match self.take(1)?[0] {
                 0 => Val::Bool(false),
@@ -500,6 +515,13 @@ impl Reader<'_> {
                     *slot = self.f64()?;
                 }
                 Val::Vec(n, Rc::new(a))
+            }
+            TyKind::VecF(n) => {
+                let mut a = [0.0; 4];
+                for slot in a.iter_mut().take(n as usize) {
+                    *slot = f64::from(self.f32()?);
+                }
+                Val::VecF(n, Rc::new(a))
             }
             TyKind::List { elem, max } => {
                 let n = self.count(0)?;

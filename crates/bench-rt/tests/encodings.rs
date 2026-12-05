@@ -343,3 +343,112 @@ fn an_f32_prints_as_its_shortest_decimal_and_minus_zero_stays() {
     let v = Val::list(vec![Val::F64(0.1f32 as f64), Val::F64(-0.0), Val::F64(f64::INFINITY)]);
     assert_eq!(canonical(&val_to_json(&c, ty, &v).unwrap()), r#"[0.1,-0,"inf"]"#);
 }
+
+const VECF_SRC: &str = "
+fn probe2(x: vec2f) -> vec2f { return x }
+fn probe3(x: vec3f) -> vec3f { return x }
+fn probe4(x: vec4f) -> vec4f { return x }
+fn probeList(x: [vec3f]) -> [vec3f] { return x }
+";
+
+fn vecf(n: u8, xs: &[f32]) -> Val {
+    let mut a = [0.0; 4];
+    for (slot, x) in a.iter_mut().zip(xs) {
+        *slot = f64::from(*x);
+    }
+    Val::VecF(n, Rc::new(a))
+}
+
+#[test]
+fn f32_vectors_round_trip_bit_for_bit_at_each_size() {
+    let c = checked(VECF_SRC);
+    let subnormal = f32::from_bits(1);
+    let edge = [
+        -0.0,
+        subnormal,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::NAN,
+        1.5,
+        f32::MAX,
+        -subnormal,
+    ];
+    for (n, probe) in [(2u8, "probe2"), (3, "probe3"), (4, "probe4")] {
+        let ty = param_ty(&c, probe);
+        for start in 0..edge.len() {
+            let xs: Vec<f32> = (0..n as usize).map(|i| edge[(start + i * 3) % edge.len()]).collect();
+            let v = vecf(n, &xs);
+            let bytes = encode(&c, ty, &v).unwrap_or_else(|e| panic!("{probe}: {e}"));
+            let back = decode(&c, ty, &bytes).unwrap_or_else(|e| panic!("{probe}: {e}"));
+            assert_eq!(encode(&c, ty, &back).unwrap(), bytes, "{probe} {xs:?}");
+            let Val::VecF(m, a) = &back else {
+                panic!("{}", back.show())
+            };
+            assert_eq!(*m, n);
+            for (i, x) in xs.iter().enumerate() {
+                assert_eq!((a[i] as f32).to_bits() & 0x7fff_ffff == 0x7fc0_0000, x.is_nan());
+                if !x.is_nan() {
+                    assert_eq!((a[i] as f32).to_bits(), x.to_bits(), "{probe} {xs:?} [{i}]");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn f32_vector_goldens_pin_the_form() {
+    let c = checked(VECF_SRC);
+    // One entry: tag 16 (vecf), size 3 | payload: three f32 bit patterns, little-endian.
+    let ty = param_ty(&c, "probe3");
+    let v = vecf(3, &[-0.0, 1.5, f32::NAN]);
+    assert_eq!(
+        hex(&encode(&c, ty, &v).unwrap()),
+        "424e5601011003".to_string() + "00000080" + "0000c03f" + "0000c07f"
+    );
+    // Inside a list the entry is shared: list of entry 1, then the vecf entry.
+    let l = param_ty(&c, "probeList");
+    let bytes = encode(&c, l, &Val::list(vec![vecf(3, &[1.0, 2.0, 3.0])])).unwrap();
+    assert_eq!(&bytes[..11], &[0x42, 0x4e, 0x56, 1, 2, 8, 1, 0, 16, 3, 1][..]);
+}
+
+#[test]
+fn f32_vectors_hash_alike_across_nan_bits_and_are_not_charged_cells() {
+    let c = checked(VECF_SRC);
+    let ty = param_ty(&c, "probe2");
+    let a = state_hash(&c, ty, &vecf(2, &[f32::NAN, 1.0])).unwrap();
+    let mut a2 = [0.0; 4];
+    a2[0] = f64::from_bits(0x7ff8_0000_0000_0001);
+    a2[1] = 1.0;
+    assert_eq!(a, state_hash(&c, ty, &Val::VecF(2, Rc::new(a2))).unwrap());
+    // A cell limit of zero still reads a vector: it holds none.
+    let bytes = encode(&c, ty, &vecf(2, &[1.0, 2.0])).unwrap();
+    assert!(bench_rt::binary::decode_within(&c, ty, &bytes, 0).is_ok());
+}
+
+#[test]
+fn f32_vectors_refuse_a_non_canonical_nan_a_short_payload_and_the_wrong_value() {
+    let c = checked(VECF_SRC);
+    let ty = param_ty(&c, "probe3");
+    let good = encode(&c, ty, &vecf(3, &[1.0, 2.0, 3.0])).unwrap();
+    assert!(decode(&c, ty, &good).is_ok());
+    // Each component's NaN must be the one quiet NaN.
+    for i in 0..3 {
+        let mut odd = good.clone();
+        let at = odd.len() - 12 + i * 4;
+        odd[at..at + 4].copy_from_slice(&0x7fc0_0001u32.to_le_bytes());
+        assert!(decode(&c, ty, &odd).unwrap_err().contains("NaN"), "component {i}");
+        let mut neg = good.clone();
+        neg[at..at + 4].copy_from_slice(&0xffc0_0000u32.to_le_bytes());
+        assert!(decode(&c, ty, &neg).unwrap_err().contains("NaN"), "component {i}");
+    }
+    // A short payload, and one byte too many.
+    assert!(decode(&c, ty, &good[..good.len() - 1]).unwrap_err().contains("end"));
+    let mut longer = good.clone();
+    longer.push(0);
+    assert!(decode(&c, ty, &longer).unwrap_err().contains("byte"));
+    // A vec3 written for a vec4f, an f64 vector for an f32 one, and a size that does not match.
+    let t4 = param_ty(&c, "probe4");
+    assert!(decode(&c, t4, &good).unwrap_err().contains("schema"));
+    assert!(encode(&c, ty, &vecf(4, &[1.0, 2.0, 3.0, 4.0])).is_err());
+    assert!(encode(&c, ty, &Val::Vec(3, Rc::new([1.0, 2.0, 3.0, 0.0]))).is_err());
+}
