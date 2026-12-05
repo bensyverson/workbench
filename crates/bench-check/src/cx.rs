@@ -63,6 +63,9 @@ pub(crate) struct Cx<'a> {
     pub union_names: Vec<(TyId, String, wb_base::Span, ExprId)>,
     /// The type each declared name carries, when its field fixed one.
     pub declared_ty: Vec<(TyId, String, Option<TyId>)>,
+    /// The type of each name whose declaring field fixes one, found before the chain is checked and as
+    /// each step declares it, so a read gets it wherever it stands (`[typed.declaring-field]`).
+    pub name_types: Vec<(TyId, String, TyId)>,
     pub used: Vec<crate::chain::NameSite>,
     /// The calls where `param(...)` may stand: a top-level `let`'s whole value, or the argument of
     /// a `Param` field (`[settle.param-call]`).
@@ -109,6 +112,7 @@ impl<'a> Cx<'a> {
             union_names: Vec::new(),
             param_allowed: Vec::new(),
             declared_ty: Vec::new(),
+            name_types: Vec::new(),
             used: Vec::new(),
         }
     }

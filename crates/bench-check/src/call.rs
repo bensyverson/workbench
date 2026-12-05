@@ -126,7 +126,7 @@ impl Cx<'_> {
             return out;
         }
         if name == "param" {
-            let out = self.param_call(args, span);
+            let out = self.param_call(args, span, exp);
             self.record(callee, out.ty, Res::Ctor);
             return out;
         }
@@ -207,7 +207,7 @@ impl Cx<'_> {
 
     /// `param(<value>, in: <lo>...<hi>)`: a number a person can change while the Program plays
     /// (`[param.make]`). It is made at build time only: a top-level `let` or a `Param< <T> >` field.
-    fn param_call(&mut self, args: &[Arg], span: Span) -> Out {
+    fn param_call(&mut self, args: &[Arg], span: Span, exp: Option<TyId>) -> Out {
         let shape_ok = args.len() == 2
             && args[0].label.is_none()
             && args[1].label.as_deref() == Some("in")
@@ -232,9 +232,11 @@ impl Cx<'_> {
             );
             return Out::plain(ERROR);
         }
-        let first = self.expr(args[0].value, None);
+        // A `Param<f64>` place makes whole numbers a `Param<f64>` (`[settle.param-call]`, `[num.literal-place]`).
+        let f64_place = exp == Some(crate::typeres::param_record(self.src, self.sema, false));
+        let first = self.expr(args[0].value, f64_place.then_some(F64));
         let first = self.sema.types.decay(first);
-        let int = crate::decls::param_is_int(self.ast(), args);
+        let int = crate::decls::param_is_int(self.ast(), args) && !f64_place;
         let base = if first == INT || first == F64 {
             if int { INT } else { F64 }
         } else {

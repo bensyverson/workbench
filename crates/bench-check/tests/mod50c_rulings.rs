@@ -127,6 +127,33 @@ fn an_outside_private_import_says_export() {
     assert!(tip.contains("`export`"), "{tip}");
 }
 
+// A qualified name another file does not share: inside one package the fix is `pub`, from outside it is `export`.
+fn qualified_tip(entry: &str, pkg_files: &[(&str, &str)]) -> String {
+    let m = MemorySources::new().with_package_files("geo", pkg_files);
+    let c = check("main.bench", entry, &m);
+    let d = c
+        .diagnostics
+        .iter()
+        .find(|d| d.diagnostic.code == codes::UNKNOWN_NAME)
+        .unwrap_or_else(|| panic!("no A001: {}", describe(&c)));
+    d.diagnostic.tip.clone()
+}
+
+#[test]
+fn a_qualified_private_name_in_the_same_package_says_pub() {
+    let tip = qualified_tip(
+        "bench 1\nuse \"geo\"\n",
+        &[
+            (
+                "geo.bench",
+                "bench 1\nuse \"pt.bench\"\nexport fn d(x: f64) -> f64 { return pt.secret(x) }\n",
+            ),
+            ("pt.bench", "bench 1\nfn secret(x: f64) -> f64 { return x }\n"),
+        ],
+    );
+    assert!(tip.contains("`pub`") && !tip.contains("`export`"), "{tip}");
+}
+
 // ---- [settle.name-union-shape]: a bare name for a union that is not a name union says why ----
 
 const SHAPES: &str = "name Col\nname Src\nunion Same { a(x: Col), b(y: Col) }\nunion Two { a(x: Col, n: int), b(y: Src) }\npub builder T { s: [new Col], same: Same?, two: Two? }\npub language T {}\n";

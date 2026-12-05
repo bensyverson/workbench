@@ -169,6 +169,14 @@ pub(crate) fn check_language(src: &Sources, sema: &mut Sema, d: DeclRef, head: &
                 );
             } else {
                 problem = Some(i);
+                for n in kit_shaped_cases(sema, i) {
+                    bad(
+                        sema,
+                        span_of("check"),
+                        format!("The problem `{n}` is named like a kit code."),
+                        "Name it for what is wrong, in words (`tooBig`): letter-and-digits codes stay the kit's own.",
+                    );
+                }
             }
         }
     }
@@ -262,4 +270,26 @@ fn prelude_type(src: &Sources, sema: &mut Sema, file: FileId, name: &str) -> Opt
         name,
         wb_base::Span::new(0, 0),
     ))
+}
+
+/// `[check.code]`: a problem's case is its code, and the letter-and-digits codes (`A012`) stay the kit's own.
+fn kit_shaped_cases(sema: &Sema, problem: TyId) -> Vec<String> {
+    let names: Vec<String> = match sema.types.kind(problem).clone() {
+        TyKind::Union(u) => match sema.info(u) {
+            Some(DeclInfo::Union { cases }) => cases.iter().map(|c| c.name.clone()).collect(),
+            _ => Vec::new(),
+        },
+        TyKind::Enum(e) => match sema.info(e) {
+            Some(DeclInfo::Enum { members }) => members.clone(),
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    };
+    names
+        .into_iter()
+        .filter(|n| {
+            let b = n.as_bytes();
+            b.len() == 4 && b[0].is_ascii_uppercase() && b[1..].iter().all(u8::is_ascii_digit)
+        })
+        .collect()
 }

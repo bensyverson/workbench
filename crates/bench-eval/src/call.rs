@@ -58,7 +58,7 @@ impl<'a> Machine<'a> {
                 for (i, e) in fields {
                     vals.push((*i as usize, self.eval(fr, *e)?));
                 }
-                Ok(with_fields(recv, vals))
+                Ok(with_fields(recv, vals, self.has_derived.then_some(self.ck)))
             }
             CallTarget::Clamp { int, lo, hi } => {
                 let v = self.eval(fr, ci.args[0].expr)?;
@@ -258,12 +258,15 @@ fn char_of(v: &Val) -> Option<char> {
 }
 
 /// `<r>.with(<field>: <v>, ...)` on a record or vector.
-fn with_fields(mut recv: Val, fields: Vec<(usize, Val)>) -> Val {
+fn with_fields(mut recv: Val, fields: Vec<(usize, Val)>, derived: Option<&bench_check::Checked>) -> Val {
     match &mut recv {
         Val::Record(r) => {
             let rec = Rc::make_mut(r);
             for (i, v) in fields {
                 rec.fields[i] = v;
+            }
+            if let Some(ck) = derived {
+                rec.refresh(ck);
             }
         }
         Val::Vec(_, a) | Val::VecF(_, a) => {

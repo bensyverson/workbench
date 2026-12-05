@@ -476,6 +476,7 @@ impl Parser<'_> {
         let mut params: Vec<Param> = Vec::new();
         self.within(false, false, |p| {
             while !p.is_p(")") {
+                let doc = p.tok().doc.as_ref().map(|d| d.to_string());
                 let n = p.expect_ident("a parameter name")?;
                 p.expect_p(":")?;
                 let mut inout = false;
@@ -499,6 +500,7 @@ impl Parser<'_> {
                     param_type,
                     inout,
                     default,
+                    doc,
                 });
                 if p.is_p(",") {
                     p.next();
@@ -546,12 +548,14 @@ impl Parser<'_> {
             field_type,
             default: None,
             out: false,
+            doc: None,
         })
     }
 
     /// `name: Type [= default]`.
     fn parse_field(&mut self) -> R<Field> {
         let start = self.tok().start;
+        let doc = self.tok().doc.as_ref().map(|d| d.to_string());
         let mut out = false;
         let t = self.tok();
         if t.kind == Kind::Ident && t.text == "out" && self.peek(1).kind != Kind::Punct && !self.peek(1).nl {
@@ -559,6 +563,9 @@ impl Parser<'_> {
             out = true;
         }
         let n = self.expect_name("a field name")?;
+        if out && self.is_p("=") {
+            return self.parse_out_path(start, n.text.to_string(), doc);
+        }
         self.expect_p(":")?;
         // The field is a tree level between its owner and its type and default.
         let (field_type, default) = self.nested(|p| {
@@ -576,6 +583,27 @@ impl Parser<'_> {
             field_type,
             default,
             out,
+            doc,
+        })
+    }
+
+    /// `out <port> = <field>.<field>`: a value output that reads a path of the state (`[port.out-path]`).
+    fn parse_out_path(&mut self, start: usize, name: String, doc: Option<String>) -> R<Field> {
+        self.expect_p("=")?;
+        let path_start = self.tok().start;
+        let mut parts = vec![self.expect_name("a field of the state")?.text.to_string()];
+        while self.is_p(".") {
+            self.next();
+            parts.push(self.expect_name("a field name")?.text.to_string());
+        }
+        let field_type = self.ty(path_start, TypeKind::Path(parts));
+        Ok(Field {
+            span: self.span_from(start),
+            name,
+            field_type,
+            default: None,
+            out: true,
+            doc,
         })
     }
 

@@ -124,3 +124,33 @@ bad!(
     codes::MISMATCH,
     "let a: Param<int> = param(50, in: 0...500.5)"
 );
+
+// As the argument of a `Param<f64>` field the field is the place: an int literal makes a `Param<f64>`.
+ok!(
+    param_call_field_place_ok,
+    "settle.param-call",
+    "pub builder B { gain: Param<f64>, steps: Param<int> }\npub language B {}\npub let p = B().gain(param(1, in: 0...2)).steps(param(4, in: 0...9))"
+);
+bad!(
+    param_call_field_place_bad,
+    "settle.param-call",
+    codes::MISMATCH,
+    "pub builder B { steps: Param<int> }\npub language B {}\npub let p = B().steps(param(1, in: 0...2.5))"
+);
+
+// ---- [settle.param-names] a top-level param belongs to its file; every Program in the file may read it ----
+ok!(
+    param_names_ok,
+    "settle.param-names",
+    "pub builder B { gain: Param<f64>, n: int }\npub language B {}\nlet depth = param(0.5, in: 0...1)\npub let a = B().n(1).gain(param(1, in: 0...2))\npub let b = B().n(2).gain(param(0.5, in: 0...1))\nfn f() -> f64 { return depth.value }"
+);
+bad_files!(
+    param_names_other_file_bad,
+    "settle.param-names",
+    codes::UNKNOWN_NAME,
+    "use \"lib.bench\" { B }\nfn f() -> f64 { return depth.value }",
+    &[(
+        "lib.bench",
+        "pub builder B { n: int }\npub language B {}\nlet depth = param(0.5, in: 0...1)"
+    )]
+);

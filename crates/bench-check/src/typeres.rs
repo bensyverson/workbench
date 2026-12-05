@@ -130,6 +130,16 @@ fn resolve_type_in(src: &Sources, sema: &mut Sema, file: FileId, tparams: TParam
             }
             sema.types.map(k, v)
         }
+        TypeKind::Path(_) => {
+            sema.err(
+                file,
+                codes::PORT,
+                span,
+                "A path stands only after `out <port> =` in the state.".to_string(),
+                "Write `out <port> = <field>.<field>` in the record `init` makes (`[port.out-path]`).",
+            );
+            ERROR
+        }
         TypeKind::Set(inner) => {
             let i = resolve_type(src, sema, file, tparams, *inner);
             if i == ERROR {

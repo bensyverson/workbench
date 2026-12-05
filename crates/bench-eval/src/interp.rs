@@ -33,6 +33,8 @@ impl<'a> Frame<'a> {
 
 pub(crate) struct Machine<'a> {
     pub ck: &'a Checked,
+    /// Whether any record has an `out <port> = <path>` field, so writes must refresh it.
+    pub has_derived: bool,
     pub consts: OrderedMap<DeclRef, Val>,
     pub meter: Meter,
     /// Where the stack stood when the run began (an address), and how far below it the
@@ -74,6 +76,9 @@ impl<'a> Machine<'a> {
     pub fn new(ck: &'a Checked, budget: Budget) -> Machine<'a> {
         Machine {
             ck,
+            has_derived: ck.files.iter().flat_map(|f| f.decls.iter()).any(
+                |d| matches!(d, bench_check::DeclInfo::Record { fields } if fields.iter().any(|f| f.derived.is_some())),
+            ),
             consts: OrderedMap::new(),
             meter: Meter::new(budget),
             stack_base: stack_here(),

@@ -21,9 +21,9 @@ pub(crate) fn resolve_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
         Decl::Fn(f) => DeclInfo::Fn(resolve_fn_sig(src, sema, file, f)),
         Decl::Record { head, fields } => {
             sema.types.name_nominal(d, &head.name);
-            DeclInfo::Record {
-                fields: field_sigs(src, sema, file, fields),
-            }
+            let mut sigs = field_sigs(src, sema, file, fields);
+            resolve_out_paths(src, sema, d, fields, &mut sigs);
+            DeclInfo::Record { fields: sigs }
         }
         Decl::Enum { head, members } => {
             sema.types.name_nominal(d, &head.name);
@@ -255,6 +255,20 @@ fn field_sigs(src: &Sources, sema: &mut Sema, file: FileId, fields: &[Field]) ->
             );
             continue;
         }
+        // An `out <port> = <path>` field has the type of its path, found once every field is known.
+        if matches!(
+            src.files[file.0 as usize].parsed.ast[f.field_type].kind,
+            TypeKind::Path(_)
+        ) {
+            out.push(FieldSig {
+                name: f.name.clone(),
+                ty: ERROR,
+                default: None,
+                declares: false,
+                derived: Some(Vec::new()),
+            });
+            continue;
+        }
         let mut ty = resolve_type(src, sema, file, &[], f.field_type);
         if crate::typeres::holds_function(src, sema, ty) {
             let span = src.files[file.0 as usize].parsed.ast[f.field_type].span;
@@ -265,9 +279,74 @@ fn field_sigs(src: &Sources, sema: &mut Sema, file: FileId, fields: &[Field]) ->
             ty,
             default: f.default,
             declares: false,
+            derived: None,
         });
     }
     out
+}
+
+/// `out <port> = <path>` (`[port.out-path]`): the path goes through the state's record fields, no
+/// optional or list among them (`[settle.out-path]`), and the field has the type it ends at.
+fn resolve_out_paths(src: &Sources, sema: &mut Sema, d: DeclRef, fields: &[Field], sigs: &mut [FieldSig]) {
+    let file = d.file;
+    let ast = &src.files[file.0 as usize].parsed.ast;
+    for f in fields {
+        let TypeKind::Path(parts) = &ast[f.field_type].kind else {
+            continue;
+        };
+        let bad = |sema: &mut Sema, msg: String| {
+            sema.err(
+                file,
+                codes::PORT,
+                f.span,
+                msg,
+                "A path goes through record fields of the state only: no list, no optional, no other output (`[settle.out-path]`).",
+            );
+        };
+        let mut here: Vec<FieldSig> = sigs.to_vec();
+        let mut ty = ERROR;
+        let mut indices: Vec<u32> = Vec::new();
+        for (i, part) in parts.iter().enumerate() {
+            let at = here.iter().position(|s| &s.name == part);
+            indices.extend(at.map(|x| x as u32));
+            let Some(sig) = at.map(|x| here[x].clone()) else {
+                bad(sema, format!("`{part}` is no field here, in the path of `{}`.", f.name));
+                ty = ERROR;
+                break;
+            };
+            if sig.derived.is_some() {
+                bad(
+                    sema,
+                    format!("`{part}` is itself an `out ... =` path; a path starts at a stored field."),
+                );
+                ty = ERROR;
+                break;
+            }
+            ty = sig.ty;
+            if i + 1 == parts.len() || ty == ERROR {
+                continue;
+            }
+            match sema.types.kind(ty).clone() {
+                TyKind::Record(r) if r != d && r.file != sema.core_file => {
+                    resolve_decl(src, sema, r);
+                    here = match sema.info(r) {
+                        Some(DeclInfo::Record { fields }) => fields.clone(),
+                        _ => Vec::new(),
+                    };
+                }
+                _ => {
+                    let shown = sema.types.show(ty);
+                    bad(sema, format!("`{part}` is `{shown}`, which a path cannot go through."));
+                    ty = ERROR;
+                    break;
+                }
+            }
+        }
+        if let Some(s) = sigs.iter_mut().find(|s| s.name == f.name) {
+            s.ty = ty;
+            s.derived = Some(indices);
+        }
+    }
 }
 
 /// A union case's fields: like a record's, but a field may be a function, may declare names
@@ -313,6 +392,7 @@ fn case_field_sigs(src: &Sources, sema: &mut Sema, file: FileId, fields: &[Field
             ty,
             default: f.default,
             declares,
+            derived: None,
         });
     }
     out

@@ -515,6 +515,20 @@ impl Cx<'_> {
                     );
                     return false;
                 }
+                if let Some(Res::Field(i)) = self.info(e).map(|i| i.res.clone())
+                    && let Some(TyKind::Record(r)) = self.info(*object).map(|o| self.sema.types.kind(o.ty).clone())
+                    && let Some(DeclInfo::Record { fields }) = self.sema.info(r)
+                    && fields.get(i as usize).is_some_and(|f| f.derived.is_some())
+                {
+                    let name = fields[i as usize].name.clone();
+                    self.err(
+                        span,
+                        codes::PORT,
+                        format!("`{name}` reads a path of the state, so {what} cannot write it."),
+                        "Write the field the path ends at (`[port.out-path]`).",
+                    );
+                    return false;
+                }
                 self.require_place(*object, span, what)
             }
             ExprKind::Index { object, .. } => self.require_place(*object, span, what),

@@ -16,8 +16,7 @@ macro_rules! module {
 
 // A074 reads "the builder a step function takes first": a second, finished B is no partial builder.
 #[test]
-#[ignore = "red probe: f8VexL"]
-fn red_probe_partial_other_builder_param() {
+fn partial_read_of_another_builder_param_ok() {
     common::accepts(concat!(
         module!(),
         "fn like(p: B, other: B) -> B { return p.with(gain: f64(other.title.chars.count)) }\n",
@@ -29,8 +28,7 @@ fn red_probe_partial_other_builder_param() {
 // A function that takes and returns a B but is never called in a chain is no step; it is
 // called in a hook on a finished value.
 #[test]
-#[ignore = "red probe: f8VexL"]
-fn red_probe_partial_plain_fn_on_finished_value() {
+fn partial_fn_not_used_as_a_step_ok() {
     common::accepts(concat!(
         module!(),
         "fn shout(p: B) -> B { return p.with(gain: f64(p.title.chars.count)) }\n",
@@ -111,10 +109,10 @@ fn typed_wrong_type_refused() {
     );
 }
 
+// Typed containers go element-wise only (`[typed.is-a-name]`): the whole list or map is refused.
 #[test]
-#[ignore = "red probe: f8VexL"]
-fn red_probe_typed_list_field_as_list_of_names() {
-    common::accepts(typed!("fn f(p: T) -> [Col] { return p.list }"));
+fn typed_list_field_as_list_of_names_refused() {
+    common::refuses(typed!("fn f(p: T) -> [Col] { return p.list }"), codes::MISMATCH);
 }
 
 #[test]
@@ -125,11 +123,11 @@ fn typed_list_elem_text() {
 }
 
 #[test]
-#[ignore = "red probe: f8VexL"]
-fn red_probe_typed_map_to_untyped_map_param() {
-    common::accepts(typed!(
-        "fn n(m: [Col: int]) -> int { return m.count }\nfn f(p: T) -> int { return n(p.num) }"
-    ));
+fn typed_map_to_untyped_map_param_refused() {
+    common::refuses(
+        typed!("fn n(m: [Col: int]) -> int { return m.count }\nfn f(p: T) -> int { return n(p.num) }"),
+        codes::MISMATCH,
+    );
 }
 
 #[test]
@@ -252,11 +250,9 @@ fn name_union_field_ambiguous_refused() {
 
 // A bare name that is also a top-level function or constant in scope is not a name here.
 #[test]
-fn name_union_field_scope_name_shadows() {
-    let c = common::run(nu!(".mk(a1, from: a1).mkb(b1)\nfn a1() -> int { return 1 }"));
-    // Recorded behavior: a same-named top-level function makes the bare name refused (A007) in a
-    // case's name-union field, where the list-step form takes the bare name regardless.
-    assert!(!c.ok());
+fn name_union_field_bare_name_wins_over_scope() {
+    // In a name-union place the bare name wins over a function in scope (`[arg.name-union]`).
+    common::accepts(nu!(".mk(a1, from: a1).mkb(b1)\nfn a1() -> int { return 1 }"));
 }
 
 // A string literal or other non-name expression for the field is refused.

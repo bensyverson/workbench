@@ -208,3 +208,42 @@ fn out_fields_and_param_bounds() {
         "in: takes lo...hi"
     );
 }
+
+#[test]
+fn out_path_fields_read_a_path_of_the_state() {
+    let p = ok("record State { osc: Osc, out gain = osc.level, out depth = osc.mod.depth, n: int }");
+    let Decl::Record { fields, .. } = &p.file.decls[0] else {
+        panic!()
+    };
+    assert!(fields[1].out && fields[2].out);
+    assert_eq!(fields[1].name, "gain");
+    assert!(matches!(&p.ast[fields[1].field_type].kind, TypeKind::Path(parts) if parts == &["osc", "level"]));
+    assert!(matches!(&p.ast[fields[2].field_type].kind, TypeKind::Path(parts) if parts.len() == 3));
+    assert!(fields[1].default.is_none());
+    roundtrips("record State { osc: Osc, out gain = osc.level }");
+}
+
+#[test]
+fn out_path_needs_out_and_a_plain_path() {
+    // `out` alone marks a path; a plain field has its type, and a path has no index, call or literal.
+    assert!(!codes("record State { gain = osc.level }").is_empty());
+    assert!(!codes("record State { out gain = osc[0].level }").is_empty());
+    assert!(!codes("record State { out gain = osc.level() }").is_empty());
+    assert!(!codes("record State { out gain = }").is_empty());
+}
+
+#[test]
+fn docs_ride_on_parameters_and_fields() {
+    let p = ok(
+        "record State {\n/// The level.\nout level: f64 = 0.0, n: int }\nfn f(\n/// Gain in decibels.\ngain: f64, plain: int) {}",
+    );
+    let Decl::Record { fields, .. } = &p.file.decls[0] else {
+        panic!()
+    };
+    assert_eq!(fields[0].doc.as_deref(), Some("The level."));
+    assert_eq!(fields[1].doc, None);
+    let Decl::Fn(f) = &p.file.decls[1] else { panic!() };
+    assert_eq!(f.params[0].doc.as_deref(), Some("Gain in decibels."));
+    assert_eq!(f.params[1].doc, None);
+    roundtrips("record State {\n/// The level.\nout level: f64 = 0.0 }");
+}

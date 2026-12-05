@@ -301,6 +301,14 @@ impl Cx<'_> {
                 self.err(a.span, codes::LABEL, format!("The field `{label}` is given twice."), "");
                 continue;
             }
+            if fields[i].derived.is_some() {
+                self.err(
+                    a.span,
+                    codes::LABEL,
+                    format!("`{label}` reads a path of the state; it is not given."),
+                    "Remove it: an `out <port> = <path>` field is read from the path (`[port.out-path]`).",
+                );
+            }
             if a.inout {
                 self.err(
                     a.span,
@@ -324,7 +332,7 @@ impl Cx<'_> {
         }
         for (i, f) in fields.iter().enumerate() {
             let given = out.iter().any(|(j, _)| *j as usize == i);
-            if !given && f.default.is_none() && self.sema.types.optional_inner(f.ty).is_none() {
+            if !given && f.derived.is_none() && f.default.is_none() && self.sema.types.optional_inner(f.ty).is_none() {
                 self.err(
                     span,
                     codes::LABEL,
@@ -346,7 +354,10 @@ impl Cx<'_> {
             return None;
         }
         let g = fields.iter().position(|f| match self.kind(f.ty).clone() {
-            TyKind::Func { ret, .. } => matches!(self.kind(ret), TyKind::Entry(e) if *e == d),
+            TyKind::Func { ret, .. } => {
+                let ret = self.sema.types.optional_inner(ret).unwrap_or(ret);
+                matches!(self.kind(ret), TyKind::Entry(e) if *e == d)
+            }
             _ => false,
         })?;
         let kind = self.sema.types.intern(TyKind::NameKind(d));
@@ -390,6 +401,17 @@ impl Cx<'_> {
                 self.expr(a.value, None);
                 self.err(a.span, codes::LABEL, format!("The field `{label}` is given twice."), "");
                 continue;
+            }
+            if let TyKind::Record(d) = self.kind(rt).clone()
+                && let Some(DeclInfo::Record { fields: sigs }) = self.sema.info(d)
+                && sigs.get(i).is_some_and(|f| f.derived.is_some())
+            {
+                self.err(
+                    a.span,
+                    codes::PORT,
+                    format!("`{label}` reads a path of the state, so `with` cannot give it."),
+                    "Give the field the path ends at (`[port.out-path]`).",
+                );
             }
             self.expr_as(a.value, fields[i].1);
             made.push((i as u32, a.value));

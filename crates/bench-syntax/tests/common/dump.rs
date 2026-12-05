@@ -96,6 +96,10 @@ impl Dump<'_> {
                 vec![("name", s(name)), ("args", self.list(args, |d, x| d.ty(*x)))],
             ),
             TypeKind::Set(elem) => ("SetType", vec![("elem", self.ty(*elem))]),
+            TypeKind::Path(parts) => (
+                "PathType",
+                vec![("path", Value::Array(parts.iter().map(|p| s(p)).collect()))],
+            ),
             TypeKind::Tuple(items) => ("TupleType", vec![("items", self.list(items, |d, x| d.ty(*x)))]),
             TypeKind::Func {
                 params,

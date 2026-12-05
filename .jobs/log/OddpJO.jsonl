@@ -5839,3 +5839,4 @@
 {"v":1,"rep":"OddpJO","seq":5839,"ts":1796497998890,"actor":"claude","type":"labeled","task":"HNH82j","data":{"names":["reviewed"],"existing":[]}}
 {"v":1,"rep":"OddpJO","seq":5840,"ts":1796497998891,"actor":"claude","type":"labeled","task":"ETr1HR","data":{"names":["reviewed"],"existing":[]}}
 {"v":1,"rep":"OddpJO","seq":5841,"ts":1796498273830,"actor":"ho51","type":"noted","task":"sk4ESw","data":{"text":"Cause: choice_union made a fresh union per lowering, so each recursive copy got a new Dyn(u) shape. Fixed by keying unions per choice site and type arguments; verify now checks Program::inits ids. Gate green (cargo)."}}
+{"v":1,"rep":"OddpJO","seq":5842,"ts":1796498390991,"actor":"claude","type":"done","task":"sk4ESw","data":{"note":"Fixed in 70d6e3c8 (ho51): choice unions keyed by site and type arguments; inits verified (V602).","cascade":false,"was_status":"available"}}

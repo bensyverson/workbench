@@ -353,3 +353,16 @@ fn union_list_field_called_by_name_is_refused_with_its_cases_named() {
 fn union_list_cases_still_work_beside_the_refused_field_name() {
     common::accepts(program!(".derive(a, f: (v) => v).add(a)"));
 }
+
+// A case's lambda may give `<T>?` (a cell may be empty): the name's type is still `<T>`.
+ok!(
+    case_type_var_optional_ok,
+    "case.type-var",
+    "name Key<T in f64, String> shared\ntype Bag = [Key<T>: T]\nunion Step { one(k: new Key<T>, make: (Bag) -> T?) }\npub builder B { step: [Step], keep: (Bag) -> bool }\npub language B {}\npub let p = B().one(a, make: (b) => 2.5).one(c, make: (b) => \"x\").keep((b) => (b[a] ?? 0.0) > 1.0)"
+);
+bad!(
+    case_type_var_optional_bad,
+    "case.type-var",
+    codes::LITERAL_RANGE,
+    "name Key<T in f64, String> shared\ntype Bag = [Key<T>: T]\nunion Step { one(k: new Key<T>, make: (Bag) -> T?) }\npub builder B { step: [Step] }\npub language B {}\npub let p = B().one(a, make: (b) => true)"
+);

@@ -286,11 +286,15 @@ impl<'a> Machine<'a> {
                 (None, None) => Val::None,
             });
         }
-        let rec = Rc::new(Rec {
+        let mut rec = Rec {
             decl: d,
             index,
             fields: out,
-        });
+        };
+        if self.has_derived {
+            rec.refresh(self.ck);
+        }
+        let rec = Rc::new(rec);
         Ok(match m.kind {
             MakeKind::Record(_) => Val::Record(rec),
             MakeKind::Case(..) => Val::Case(rec),
@@ -506,7 +510,7 @@ impl<'a> Machine<'a> {
                 if unset {
                     return Err(self.trap_at(fr.fid, TrapKind::Unset, span));
                 }
-                v.clone()
+                r.field(self.ck, *i as usize)
             }
             (Some(Res::TupleItem(i)), Val::Tuple(t)) => t[*i as usize].clone(),
             (Some(Res::VecComponent(i)), Val::Vec(_, a) | Val::VecF(_, a)) => Val::F64(a[*i as usize]),

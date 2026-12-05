@@ -52,6 +52,52 @@ pub struct Rec {
     pub fields: Vec<Val>,
 }
 
+impl Rec {
+    /// Whether the record's declaration has an `out <port> = <path>` field (`[port.out-path]`).
+    pub fn has_derived(&self, ck: &bench_check::Checked) -> bool {
+        matches!(ck.decl(self.decl), Some(bench_check::DeclInfo::Record { fields }) if fields.iter().any(|f| f.derived.is_some()))
+    }
+
+    /// Stores each `out <port> = <path>` field's value from its path. A derived field is kept
+    /// filled (when a record is made and after every write), so every reader of a record
+    /// (`show`, equality, hashing, the binary and JSON forms) sees it.
+    pub fn refresh(&mut self, ck: &bench_check::Checked) {
+        let Some(bench_check::DeclInfo::Record { fields }) = ck.decl(self.decl) else {
+            return;
+        };
+        for (i, f) in fields.iter().enumerate() {
+            if let Some(path) = &f.derived {
+                let v = walk_path(self, path);
+                self.fields[i] = v;
+            }
+        }
+    }
+
+    /// Field `i`, read from its path for an `out <port> = <path>` field.
+    pub fn field(&self, ck: &bench_check::Checked, i: usize) -> Val {
+        let path = match ck.decl(self.decl) {
+            Some(bench_check::DeclInfo::Record { fields }) => fields.get(i).and_then(|f| f.derived.as_ref()),
+            _ => None,
+        };
+        let Some(path) = path else {
+            return self.fields[i].clone();
+        };
+        walk_path(self, path)
+    }
+}
+
+/// The value at the end of `path` (field indexes), `none` where a step is no record.
+fn walk_path(rec: &Rec, path: &[u32]) -> Val {
+    let Some((&at, rest)) = path.split_first() else {
+        return Val::None;
+    };
+    match (rec.fields.get(at as usize), rest.is_empty()) {
+        (Some(v), true) => v.clone(),
+        (Some(Val::Record(r)), false) => walk_path(r, rest),
+        _ => Val::None,
+    }
+}
+
 #[derive(Debug)]
 pub enum FuncVal {
     Fn(DeclRef),

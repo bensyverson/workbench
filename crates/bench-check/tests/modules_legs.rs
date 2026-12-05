@@ -285,8 +285,8 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules5/data-sonnet/sales.bench",
-        &["A007", "A010", "A012", "A036", "A066"],
-        "[arg.one-field] labels on `filter` and `limit`; waits on [settle.data-checked] (data names) and [typed.read] in a Program (below)",
+        &["A012", "A066"],
+        "[arg.one-field] labels on `filter` and `limit`; waits on [settle.data-checked] (data names)",
     ),
     (
         "modules6/data-haiku/data.bench",
@@ -305,8 +305,8 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules6/data-sonnet/sales.bench",
-        &["A007", "A010", "A036", "A066"],
-        "cascade; waits on [settle.data-checked] and [typed.read] in a Program",
+        &["A066"],
+        "cascade; waits on [settle.data-checked]",
     ),
     (
         "modules7/data-haiku/data.bench",
@@ -315,8 +315,8 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules7/data-haiku/sales.bench",
-        &["A007", "A010", "A036", "A066"],
-        "waits on [settle.data-checked] and [typed.read] in a Program",
+        &["A036", "A066"],
+        "[decide.plain-read] `r[units] >= x` after `r[units] != none`: a read is no narrowed value, so it is an `f64?` (leg bug); waits on [settle.data-checked]",
     ),
     (
         "modules7/data-sonnet/data.bench",
@@ -326,7 +326,7 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     (
         "modules7/data-sonnet/sales.bench",
         &["A001", "A031", "A034", "A063"],
-        "cascade of data.bench; waits on [settle.data-checked] and [typed.read]",
+        "cascade of data.bench; waits on [settle.data-checked]",
     ),
 ];
 
@@ -349,28 +349,28 @@ const CHECKED_REFUSED: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules4/data-sonnet/sales.bench",
-        &["A007", "A066"],
-        "[settle.data-checked] (GXtglV); [typed.read]: `r[units]` in a Program lambda is a `Column.Value?`, not an `f64?` (spec question)",
+        &["A066"],
+        "[settle.data-checked] (GXtglV)",
     ),
     (
         "modules5/data-haiku/sales.bench",
-        &["A007", "A036", "A066"],
-        "[settle.data-checked] (GXtglV); [typed.read] in a Program (spec question)",
+        &["A066"],
+        "[settle.data-checked] (GXtglV)",
     ),
     (
         "modules5/data-sonnet/sales.bench",
-        &["A007", "A010", "A036", "A066"],
-        "[settle.data-checked] (GXtglV); [typed.read] in a Program (spec question)",
+        &["A066"],
+        "[settle.data-checked] (GXtglV)",
     ),
     (
         "modules6/data-haiku/sales.bench",
-        &["A007", "A010", "A036", "A066"],
-        "[settle.data-checked] (GXtglV); [typed.read] in a Program (spec question)",
+        &["A066"],
+        "[settle.data-checked] (GXtglV)",
     ),
     (
         "modules6/data-sonnet/sales.bench",
-        &["A007", "A010", "A036", "A066"],
-        "[settle.data-checked] (GXtglV); [typed.read] in a Program (spec question)",
+        &["A066"],
+        "[settle.data-checked] (GXtglV)",
     ),
     (
         "modules7/data-haiku/data.bench",
@@ -379,13 +379,13 @@ const CHECKED_REFUSED: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules7/data-haiku/sales.bench",
-        &["A007", "A010", "A036", "A066"],
-        "[settle.data-checked] (GXtglV); [typed.read] in a Program (spec question)",
+        &["A066"],
+        "[settle.data-checked] (GXtglV)",
     ),
     (
         "modules7/data-sonnet/sales.bench",
-        &["A007", "A010", "A036", "A066"],
-        "[settle.data-checked] (GXtglV); [typed.read] in a Program (spec question)",
+        &["A066"],
+        "[settle.data-checked] (GXtglV)",
     ),
 ];
 

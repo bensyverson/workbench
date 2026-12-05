@@ -56,6 +56,8 @@ pub(crate) struct Sema {
     pub generic_calls: Vec<crate::recur::GenericCall>,
     /// The steps of each builder (`modbuilder.rs`).
     pub builders: OrderedMap<DeclRef, Vec<StepSig>>,
+    /// The functions a chain calls as steps (`[step.function]`), for `[decide.partial-builder]`.
+    pub step_fns: Vec<DeclRef>,
     /// The type of `<n>.entry` for each data name kind (`[dataname.entry]`).
     /// The hook of a `language` block being checked.
     pub current_hook: Option<&'static str>,
@@ -99,6 +101,7 @@ impl Sema {
             alias_depth: 0,
             generic_calls: Vec::new(),
             builders: OrderedMap::new(),
+            step_fns: Vec::new(),
             languages: Vec::new(),
             data_entry: OrderedMap::new(),
             current_hook: None,

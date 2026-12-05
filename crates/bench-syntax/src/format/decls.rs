@@ -160,6 +160,8 @@ impl Fmt<'_> {
                 let out_word = if fld.out { "out " } else { "" };
                 let mut out = vec![if fld.name.is_empty() {
                     text(f.ty(fld.field_type))
+                } else if matches!(f.ast.types[fld.field_type.index()].kind, TypeKind::Path(_)) {
+                    text(format!("{out_word}{} = {}", fld.name, f.ty(fld.field_type)))
                 } else {
                     text(format!("{out_word}{}: {}", fld.name, f.ty(fld.field_type)))
                 }];

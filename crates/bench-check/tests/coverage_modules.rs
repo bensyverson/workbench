@@ -69,13 +69,8 @@ const EXEMPT: &[(&str, &str)] = &[
 const PENDING: &[&str] = &[
     "dataname.typo",
     "file.missing",
-    "port.out-path",
-    "port.doc",
-    "port.shape",
     "settle.data-strings",
     "settle.data-checked",
-    "settle.param-names",
-    "settle.out-path",
     "decide.default-clock",
     "decide.rng",
     "decide.time",

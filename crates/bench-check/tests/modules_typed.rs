@@ -440,3 +440,66 @@ fn a_type_var_case_name_declared_twice_is_refused() {
         codes::NAME_DECLARED,
     );
 }
+
+// ---- [typed.declaring-field] a bare name in a Program has its declaring field's type wherever it is used ----
+macro_rules! reading {
+    ($tail:literal) => {
+        concat!(
+            "name Col<T in f64, String> shared\ntype Row = [Col<T>: T]\n",
+            "pub builder B { num: [Col<f64>: int], text: [Col<String>: int], keep: (Row) -> bool, calc: [Col<T>: (Row) -> T?] }\n",
+            "pub language B {}\n",
+            "pub let p = B()",
+            $tail
+        )
+    };
+}
+
+// The read comes after the declaring step, or before it; either way `r[a]` is an `f64?`.
+ok!(
+    typed_name_read_after_declaration_ok,
+    "typed.declaring-field",
+    reading!(".num(a, 1).keep((r) => (r[a] ?? 0.0) > 1.0)")
+);
+ok!(
+    typed_name_read_before_declaration_ok,
+    "typed.declaring-field",
+    reading!(".keep((r) => (r[a] ?? 0.0) > 1.0).num(a, 1)")
+);
+ok!(
+    typed_name_read_text_ok,
+    "typed.declaring-field",
+    reading!(".keep((r) => (r[s] ?? \"\") == \"x\").text(s, 1)")
+);
+bad!(
+    typed_name_read_before_declaration_bad,
+    "typed.declaring-field",
+    codes::MISMATCH,
+    reading!(".keep((r) => (r[a] ?? \"\") == \"x\").num(a, 1)"),
+    "f64"
+);
+bad!(
+    typed_name_read_after_declaration_bad,
+    "typed.declaring-field",
+    codes::MISMATCH,
+    reading!(".text(s, 1).keep((r) => (r[s] ?? 0.0) > 1.0)"),
+    "String"
+);
+// A name a lambda's result declares is known after its step, by the lambda's own type.
+ok!(
+    typed_name_read_by_result_ok,
+    "typed.declaring-field",
+    reading!(".calc(c, (r) => 2.5).keep((r) => (r[c] ?? 0.0) > 1.0)")
+);
+
+// A `.keys` of a typed-name field gives typed names.
+ok!(
+    typed_declaring_keys_ok,
+    "typed.declaring-field",
+    "name Col<T in f64, String> shared\nrecord Row { nums: [Col<f64>: f64] }\npub builder B { num: [Col<f64>: int], text: [Col<String>: int] }\npub language B {}\nfn f(p: B, r: inout Row) { for c in p.num.keys { r.nums[c] = 1.5 } }"
+);
+bad!(
+    typed_declaring_keys_bad,
+    "typed.declaring-field",
+    codes::MISMATCH,
+    "name Col<T in f64, String> shared\nrecord Row { nums: [Col<f64>: f64] }\npub builder B { num: [Col<f64>: int], text: [Col<String>: int] }\npub language B {}\nfn f(p: B, r: inout Row) { for c in p.text.keys { r.nums[c] = 1.5 } }"
+);

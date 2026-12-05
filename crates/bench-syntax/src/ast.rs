@@ -84,6 +84,9 @@ pub enum TypeKind {
         last: Option<ExprId>,
     },
     Set(TypeId),
+    /// `a.b.c`, written after `out <port> =` in the state: a path through its record fields, whose type is
+    /// the type it ends at (`[port.out-path]`).
+    Path(Vec<String>),
     Tuple(Vec<TypeId>),
     Func {
         params: Vec<TypeId>,
@@ -498,6 +501,8 @@ pub struct Param {
     pub param_type: TypeId,
     pub inout: bool,
     pub default: Option<ExprId>,
+    /// The `///` lines above the parameter: a port's description (`[port.doc]`).
+    pub doc: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -509,6 +514,8 @@ pub struct Field {
     pub default: Option<ExprId>,
     /// `out <port>: <T>`: a state field that is a value output (`[port.out]`).
     pub out: bool,
+    /// The `///` lines above the field: a port's description (`[port.doc]`).
+    pub doc: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

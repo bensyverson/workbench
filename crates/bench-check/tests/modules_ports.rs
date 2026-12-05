@@ -1,6 +1,6 @@
 //! MODULES.md "Ports": the parameters of `step` after the state and the Program, and the state's
-//! `out` fields. How two packages connect by shape (`port.shape`) and the `out <port> = <path>`
-//! form (`port.out-path`, `settle.out-path`) wait for the connection and the parser.
+//! `out` fields, the `out <port> = <path>` form, a port's description and the shape of its records. How two
+//! packages connect by shape waits for the workbench file (stage 4).
 
 mod common;
 
@@ -183,4 +183,179 @@ bad!(
     "settle.port-shape",
     codes::PORT,
     step!("cb: (int) -> int")
+);
+
+/// A module whose state `$state` holds records, with `step` reading what `$body` says.
+macro_rules! state {
+    ($state:literal, $init:literal) => {
+        concat!(
+            "record Osc { level: f64, depth: int }\nrecord Deep { osc: Osc }\n",
+            "record St { ",
+            $state,
+            " }\n",
+            "pub builder B { t: [int] }\npub language B {\n",
+            "fn init(p: B) -> St { return St(",
+            $init,
+            ") }\n",
+            "fn step(st: inout St, p: B) { st.n += 1 }\n}\n"
+        )
+    };
+}
+
+// ---- [port.out-path] `out <port> = <field>.<field>` reads a path of the state, its type the path's ----
+ok!(
+    port_out_path_ok,
+    "port.out-path",
+    state!(
+        "osc: Osc, deep: Deep, n: int, out gain = osc.level, out depth = deep.osc.depth",
+        "osc: Osc(level: 0.5, depth: 1), deep: Deep(osc: Osc(level: 0.0, depth: 2)), n: 0"
+    )
+);
+bad!(
+    port_out_path_unknown_bad,
+    "port.out-path",
+    codes::PORT,
+    state!(
+        "osc: Osc, n: int, out gain = osc.volume",
+        "osc: Osc(level: 0.5, depth: 1), n: 0"
+    ),
+    "volume"
+);
+bad!(
+    port_out_path_type_is_the_paths_bad,
+    "port.out-path",
+    codes::MISMATCH,
+    concat!(
+        "record Osc { level: f64, depth: int }\nrecord St { osc: Osc, out gain = osc.level }\n",
+        "pub builder B { t: [int] }\npub language B {\n",
+        "fn init(p: B) -> St { return St(osc: Osc(level: 0.5, depth: 1)) }\n",
+        "fn step(st: inout St, p: B) { let n: int = st.gain }\n}\n"
+    )
+);
+bad!(
+    port_out_path_given_bad,
+    "port.out-path",
+    codes::LABEL,
+    state!(
+        "osc: Osc, n: int, out gain = osc.level",
+        "osc: Osc(level: 0.5, depth: 1), n: 0, gain: 1.0"
+    )
+);
+bad!(
+    port_out_path_not_state_bad,
+    "port.out-path",
+    codes::PORT,
+    "record Osc { level: f64 }\nrecord R { osc: Osc, out gain = osc.level }\nfn f(r: R) -> f64 { return r.gain }"
+);
+
+// ---- [settle.out-path] the path goes through the state's record fields only: no optional, no list ----
+ok!(
+    settle_out_path_ok,
+    "settle.out-path",
+    state!(
+        "osc: Osc, n: int, out gain = osc.level",
+        "osc: Osc(level: 0.5, depth: 1), n: 0"
+    )
+);
+bad!(
+    settle_out_path_optional_bad,
+    "settle.out-path",
+    codes::PORT,
+    state!("osc: Osc?, n: int, out gain = osc.level", "osc: none, n: 0")
+);
+bad!(
+    settle_out_path_list_bad,
+    "settle.out-path",
+    codes::PORT,
+    state!("oscs: [Osc], n: int, out gain = oscs.level", "oscs: [], n: 0")
+);
+bad!(
+    settle_out_path_to_path_bad,
+    "settle.out-path",
+    codes::PORT,
+    state!(
+        "osc: Osc, n: int, out a = osc.level, out b = a",
+        "osc: Osc(level: 0.5, depth: 1), n: 0"
+    )
+);
+
+// ---- [port.doc] a `///` doc comment on a port's parameter or field is its description ----
+ok!(
+    port_doc_ok,
+    "port.doc",
+    concat!(
+        "record Edit { at: int }\nrecord St {\n/// How loud.\nout level: f64 = 0.0,\nn: int }\n",
+        "pub builder B { t: [int] }\npub language B {\n",
+        "fn init(p: B) -> St { return St(n: 0) }\n",
+        "fn step(st: inout St, p: B,\n/// The edits since the last step.\nedits: [Edit max 8],\n/// Gain.\ngain: f64 = 1.0) { st.n += 1 }\n}\n"
+    )
+);
+bad!(
+    port_doc_not_a_port_bad,
+    "port.doc",
+    codes::PORT,
+    concat!(
+        "record St { n: int }\npub builder B { t: [int] }\npub language B {\n",
+        "fn init(p: B) -> St { return St(n: 0) }\n",
+        "fn step(st: inout St, p: B,\n/// The clock.\nt: Time) { st.n += 1 }\n}\n"
+    ),
+    "description"
+);
+
+// ---- [port.shape] inside a module a record is its name: two records of one shape are two types ----
+ok!(
+    port_shape_same_record_ok,
+    "port.shape",
+    step!("a: [Edit max 8], b: [Edit last 2]")
+);
+bad!(
+    port_shape_name_inside_a_module_bad,
+    "port.shape",
+    codes::MISMATCH,
+    "record Edit { at: int }\nrecord Cut { at: int }\nfn f(e: Edit) -> int { return e.at }\nfn g(c: Cut) -> int { return f(c) }"
+);
+
+// A derived (`out <port> = <path>`) field is read from its path: no place writes it.
+macro_rules! derived_step {
+    ($body:literal) => {
+        concat!(
+            "record Osc { level: f64 }\nrecord St { osc: Osc, n: int, out gain = osc.level }\n",
+            "fn bump(x: inout f64) { x += 1.0 }\n",
+            "pub builder B { t: [int] }\npub language B {\n",
+            "fn init(p: B) -> St { return St(osc: Osc(level: 0.5), n: 0) }\n",
+            "fn step(st: inout St, p: B) { ",
+            $body,
+            " }\n}\n"
+        )
+    };
+}
+ok!(
+    port_out_path_read_ok,
+    "port.out-path",
+    derived_step!("let g: f64 = st.gain\n st.osc.level = g")
+);
+bad!(
+    port_out_path_assign_bad,
+    "port.out-path",
+    codes::PORT,
+    derived_step!("st.gain = 1.0"),
+    "gain"
+);
+bad!(
+    port_out_path_compound_assign_bad,
+    "port.out-path",
+    codes::PORT,
+    derived_step!("st.gain += 1.0")
+);
+bad!(
+    port_out_path_inout_arg_bad,
+    "port.out-path",
+    codes::PORT,
+    derived_step!("bump(&st.gain)")
+);
+bad!(
+    port_out_path_with_bad,
+    "port.out-path",
+    codes::PORT,
+    derived_step!("st = st.with(gain: 1.0)")
 );

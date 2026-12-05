@@ -27,7 +27,19 @@ impl Cx<'_> {
         };
         match self.find_local(name) {
             Some(id) if self.locals[id.0 as usize].ty == kind || self.locals[id.0 as usize].ty == plain => None,
-            _ => Some((plain, kind)),
+            _ => {
+                // Where a place takes any name of the kind, the name still has the type its declaring
+                // field fixed (`[typed.declaring-field]`): a read of it gives that type.
+                let place = match (self.sema.types.kind(plain).clone(), kind == plain) {
+                    (TyKind::NameKind(d), true) => self
+                        .name_types
+                        .iter()
+                        .find(|(k, m, _)| *k == plain && m == name)
+                        .map_or(kind, |(_, _, x)| self.sema.types.intern(TyKind::TypedName(d, *x))),
+                    _ => kind,
+                };
+                Some((plain, place))
+            }
         }
     }
 
@@ -45,7 +57,10 @@ impl Cx<'_> {
         } else {
             format!("{from} has no `{name}`.")
         };
-        let tip = if file.package {
+        let same_package = file.package && self.src.files[self.file.0 as usize].pkg == file.pkg;
+        let tip = if same_package {
+            "Mark it `pub` to share it with the package's other files."
+        } else if file.package {
             "A package gives only what is marked `export`; `pub` shares a name within the package."
         } else {
             "Names are shared with `pub`."

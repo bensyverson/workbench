@@ -374,7 +374,7 @@ The draft is silent on each rule below, and its intent is clear. Each makes expl
 - **[settle.port-items]** An event port's item is a record, or a union whose cases are its inputs (a case with no fields is an event with no data). A value input's type is any type with no function in it. So a list is an event port only when its item is a record or a union; a list of other items, with or without `max`, is a value input of that list type (`[f64 max 8]`, `[String]`; session 50).
 - **[settle.port-names]** Port names, inputs and outputs together, are unique in a language. `t: Time` and `rng: inout Rng` are found by type, after `p`, at most one of each, under any name.
 - **[settle.port-default]** A value input's default follows `[decide.defaults]`. A value input with no default must be connected by the workbench (stage 4). Pushing past an event output's `max` traps `capacity`.
-- **[settle.out-path]** An `out <port> = <path>` path goes through the state's record fields only: no index, no optional.
+- **[settle.out-path]** An `out <port> = <path>` path goes through the state's record fields only: no index, no optional. It may not pass through another `out =` field; the field it ends at may be optional, and the port then is too. A derived field is read only: a write, an `inout` and `with` on it are refused (A072) (session 51).
 
 ## Decided at promotion
 

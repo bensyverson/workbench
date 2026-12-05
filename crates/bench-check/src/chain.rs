@@ -198,6 +198,9 @@ impl<'a> Cx<'a> {
         }
         self.record(chain.root_callee, ty, Res::Ctor);
         self.record(chain.root, ty, Res::Chain(chain.builder));
+        if self.chain_depth == 1 {
+            self.prescan_name_types(&sigs, &chain);
+        }
         let mut counts = vec![0u64; sigs.len()];
         for step in &chain.steps {
             self.record(step.callee, ty, Res::None);
@@ -220,6 +223,9 @@ impl<'a> Cx<'a> {
             {
                 // `[step.function]`: `<b>.<f>(<v>)` is `<f>(<b>, <v>)`, `<b>` the chain so far.
                 let span = self.span(step.call);
+                if !self.sema.step_fns.contains(&d) {
+                    self.sema.step_fns.push(d);
+                }
                 if self.check_new_step(d, step, ty) {
                     continue;
                 }
@@ -273,6 +279,81 @@ impl<'a> Cx<'a> {
             self.finish_names();
         }
         ty
+    }
+
+    /// The type of every name the chain's steps declare with a type their field fixes, noted before the
+    /// chain is checked so a read that comes before the declaring step has it too
+    /// (`[typed.declaring-field]`). A name typed by a lambda's result is known only after its step.
+    fn prescan_name_types(&mut self, sigs: &[StepSig], chain: &Chain) {
+        for step in &chain.steps {
+            let ident = |c: &Self, e: ExprId| match &c.ast()[e].kind {
+                ExprKind::Ident(n) => Some(n.clone()),
+                _ => None,
+            };
+            if let Some(sig) = sigs.iter().find(|s| s.name == step.name) {
+                if matches!(sig.form, StepForm::New | StepForm::Map)
+                    && let (Some(kind), Some(ty), Some(first)) = (sig.kind, sig.named_ty, step.args.first())
+                    && let Some(n) = ident(self, first.value)
+                {
+                    self.note_name_type(kind, n, ty);
+                }
+                continue;
+            }
+            let Some((_, _, case)) = self.union_list_case(sigs, step.name) else {
+                continue;
+            };
+            for (i, f) in case.fields.iter().enumerate() {
+                if !f.declares {
+                    continue;
+                }
+                let arg = match step.args {
+                    [a] if case.fields.len() == 1 => Some(a),
+                    args => args
+                        .iter()
+                        .find(|a| a.label.as_deref() == Some(f.name.as_str()))
+                        .or_else(|| args.get(i).filter(|a| a.label.is_none())),
+                };
+                let Some(arg) = arg else { continue };
+                let e = arg.value;
+                match (self.kind(f.ty).clone(), self.ast()[e].kind.clone()) {
+                    (TyKind::TypedName(d, x), ExprKind::Ident(n)) => self.note_typed(d, x, n),
+                    (TyKind::List { elem, .. }, ExprKind::List(items)) => {
+                        if let TyKind::TypedName(d, x) = self.kind(elem).clone() {
+                            for it in items {
+                                if let Some(n) = ident(self, it) {
+                                    self.note_typed(d, x, n);
+                                }
+                            }
+                        }
+                    }
+                    (TyKind::Map(k, _), ExprKind::Map(items)) => {
+                        if let TyKind::TypedName(d, x) = self.kind(k).clone() {
+                            for (key, _) in items {
+                                if let Some(n) = ident(self, key) {
+                                    self.note_typed(d, x, n);
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn note_typed(&mut self, d: DeclRef, x: TyId, name: String) {
+        if !matches!(self.kind(x), TyKind::Entry(_)) {
+            let kind = self.sema.types.intern(TyKind::NameKind(d));
+            self.note_name_type(kind, name, x);
+        }
+    }
+
+    fn note_name_type(&mut self, kind: TyId, name: String, ty: TyId) {
+        if !matches!(self.kind(ty), TyKind::Entry(_))
+            && !self.name_types.iter().any(|(k, m, _)| *k == kind && *m == name)
+        {
+            self.name_types.push((kind, name, ty));
+        }
     }
 
     /// The union-list field whose union has a case called `name` (`[builder.union-list]`).
@@ -341,7 +422,6 @@ impl<'a> Cx<'a> {
             && self.name_union_cases(u).is_some()
             && let ExprKind::Ident(n) = self.ast()[e].kind.clone()
             && self.find_local(&n).is_none()
-            && matches!(self.src.scopes[self.file.0 as usize].lookup(&n), Lookup::None)
         {
             self.record(e, f.ty, Res::None);
             let span = self.span(e);
@@ -771,6 +851,11 @@ impl<'a> Cx<'a> {
             return;
         }
         self.declared_ty.push((kind, n.clone(), ty));
+        if let Some(t) = ty
+            && !self.name_types.iter().any(|(k, m, _)| *k == kind && *m == n)
+        {
+            self.name_types.push((kind, n.clone(), t));
+        }
         if self.declared.iter().any(|(k, m, _)| *k == kind && *m == n) {
             self.err(
                 span,
@@ -858,6 +943,7 @@ impl<'a> Cx<'a> {
         let used = std::mem::take(&mut self.used);
         let declared = std::mem::take(&mut self.declared);
         self.declared_ty.clear();
+        self.name_types.clear();
         self.finish_union_names(&declared);
         for (kind, n, span) in used {
             if declared.iter().any(|(k, m, _)| *k == kind && *m == n) {

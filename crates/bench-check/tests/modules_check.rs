@@ -126,6 +126,19 @@ bad!(
     module!("fn check(p: B) -> [Problem] { return [.duplicate(n: 1)] }")
 );
 
+// A case named like a kit code (`A012`, `E001`) is refused: those codes stay the kit's own.
+ok!(
+    check_code_own_name_ok,
+    "check.code",
+    "union Problem { duplicate(n: int), tooBig }\npub builder B { t: [int] }\npub language B {\nfn check(p: B) -> [Problem] { return [.tooBig] }\n}"
+);
+bad!(
+    check_code_kit_shaped_bad,
+    "check.code",
+    codes::LANGUAGE,
+    "union Problem { A012(n: int), tooBig }\npub builder B { t: [int] }\npub language B {\nfn check(p: B) -> [Problem] { return [.tooBig] }\n}"
+);
+
 // ---- [check.reads] `reads(<f>, <Name>)` gives the names of a kind a function reads ----
 ok!(
     check_reads_ok,

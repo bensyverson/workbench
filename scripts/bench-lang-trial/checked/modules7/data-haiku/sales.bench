@@ -15,7 +15,7 @@ pub let sales = Data()
     .flag(returned))
   .table(big, TableB()
     .from(orders)
-    .keep((r) => r[units] != none && r[units] >= minUnits.value && r[returned] != true) // GUESS: a missing returned flag counts as not returned
+    .keep((r) => r[units] != none && (r[units] ?? 0.0) >= minUnits.value && r[returned] != true) // GUESS: a missing returned flag counts as not returned
     .derive(revenue, value: (r) => unwrap(r[units], r[price], (u, p) => u * p))
     .derive(month, value: (r) => unwrap(r[date], (d) => d.slice(0, 7))))
   .table(monthly, TableB()

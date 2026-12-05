@@ -9,11 +9,14 @@ use crate::ty::*;
 use crate::visit::{Visitor, walk_block};
 use bench_syntax::ast::*;
 
-struct Members(Vec<ExprId>);
+struct Members(Vec<ExprId>, Vec<StmtId>);
 
 impl Visitor for Members {
     fn expr(&mut self, id: ExprId) {
         self.0.push(id);
+    }
+    fn stmt(&mut self, id: StmtId) {
+        self.1.push(id);
     }
 }
 
@@ -38,11 +41,25 @@ pub(crate) fn check_partial_builder(src: &Sources, sema: &mut Sema) {
             let TyKind::Record(b) = sema.types.kind(first).clone() else {
                 continue;
             };
-            if sig.ret != first || !sema.builders.contains_key(&b) {
+            if sig.ret != first || !sema.builders.contains_key(&b) || !sema.step_fns.contains(&d) {
                 continue;
             }
-            let mut found = Members(Vec::new());
+            let mut found = Members(Vec::new(), Vec::new());
             walk_block(parsed, f.body, &mut found);
+            // The chain so far is the first parameter and what is `let` from it, by spelling.
+            let mut chain_names = vec![f.params[0].name.clone()];
+            for &s in &found.1 {
+                if let StmtKind::Let {
+                    pattern: BindingPattern::Name(n),
+                    value: Some(v),
+                    ..
+                } = &parsed.ast[s].kind
+                    && let ExprKind::Ident(from) = &parsed.ast[*v].kind
+                    && chain_names.contains(from)
+                {
+                    chain_names.push(n.name.clone());
+                }
+            }
             let mut refused: Vec<(wb_base::Span, String)> = Vec::new();
             for id in found.0 {
                 let ExprKind::Member { object, .. } = &parsed.ast[id].kind else {
@@ -53,7 +70,10 @@ pub(crate) fn check_partial_builder(src: &Sources, sema: &mut Sema) {
                     continue;
                 };
                 let Res::Field(i) = info.res else { continue };
-                if obj.ty != first {
+                let ExprKind::Ident(on) = &parsed.ast[*object].kind else {
+                    continue;
+                };
+                if obj.ty != first || !chain_names.contains(on) {
                     continue;
                 }
                 if let Some(step) = sema.builders.get(&b).and_then(|s| s.get(i as usize))

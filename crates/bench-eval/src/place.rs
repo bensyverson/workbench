@@ -111,6 +111,16 @@ impl<'a> Machine<'a> {
     /// Reads, stores or takes the value at `place`.
     #[inline(never)]
     pub(crate) fn place_op(&mut self, fr: &mut Frame<'a>, place: &Place, op: Op) -> R {
+        let refresh = self.has_derived && !matches!(op, Op::Get);
+        let r = self.place_op_inner(fr, place, op);
+        // A record with an `out <port> = <path>` field keeps it filled: refresh every record on the path.
+        if refresh && let Some(root) = fr.locals.get_mut(place.root.0 as usize) {
+            refresh_along(root, &place.path, self.ck);
+        }
+        r
+    }
+
+    fn place_op_inner(&mut self, fr: &mut Frame<'a>, place: &Place, op: Op) -> R {
         let fid = fr.fid;
         let Some(root) = fr.locals.get_mut(place.root.0 as usize) else {
             return Err(self.internal(fid, place.span));
@@ -164,6 +174,27 @@ impl<'a> Machine<'a> {
         // A new map key is a cell; storing over an old one is not.
         self.charge(added, fid, place.span)?;
         r
+    }
+}
+
+/// Refreshes the derived fields of the records `path` passes through, deepest first.
+fn refresh_along(v: &mut Val, path: &[Proj], ck: &bench_check::Checked) {
+    if let Some((p, rest)) = path.split_first() {
+        let next = match (p, &mut *v) {
+            (Proj::Field(i), Val::Record(r)) => Rc::make_mut(r).fields.get_mut(*i),
+            (Proj::Tuple(i), Val::Tuple(t)) => Rc::make_mut(t).get_mut(*i),
+            (Proj::Index(i), Val::List(xs)) => usize::try_from(*i).ok().and_then(|k| Rc::make_mut(xs).get_mut(k)),
+            (Proj::Key(k, _), Val::Map(m)) => Rc::make_mut(m).get_mut(&Key(k.clone())),
+            _ => None,
+        };
+        if let Some(n) = next {
+            refresh_along(n, rest, ck);
+        }
+    }
+    if let Val::Record(r) = v
+        && r.has_derived(ck)
+    {
+        Rc::make_mut(r).refresh(ck);
     }
 }
 

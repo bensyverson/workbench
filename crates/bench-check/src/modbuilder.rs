@@ -42,6 +42,7 @@ pub(crate) fn resolve_builder(src: &Sources, sema: &mut Sema, d: DeclRef, fields
             ty: read,
             default: f.default,
             declares: false,
+            derived: None,
         });
         steps.push(step);
     }
@@ -159,6 +160,10 @@ fn field_step(src: &Sources, sema: &mut Sema, file: FileId, f: &Field) -> (TyId,
         _ => {
             let t = resolve_type(src, sema, file, &[], node);
             step.item = Some(t);
+            // An alias of an optional (`type Maybe = String?`) is as optional as a written `?`.
+            if sema.types.optional_inner(t).is_some() {
+                step.required = false;
+            }
             let read = if f.default.is_none() && optional && t != ERROR {
                 sema.types.optional(t).unwrap_or(t)
             } else {

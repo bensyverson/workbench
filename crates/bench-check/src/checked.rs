@@ -58,6 +58,9 @@ pub struct FieldSig {
     /// A union case's field typed `new <Name>`, `[new <Name>]` or `[<Name>: <T>]`: the call declares
     /// the names it holds (`[case.new-name]`, `[case.name-map]`).
     pub declares: bool,
+    /// A state's `out <port> = <path>` field: read from the path, never given when the record is made
+    /// (`[port.out-path]`). The path is the field index at each step, from the record that holds it.
+    pub derived: Option<Vec<u32>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

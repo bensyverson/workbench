@@ -12,8 +12,7 @@ pub language B {}
 /// A required field whose type is an alias of an optional is called with `none` and read: the
 /// field holds a legitimate `none`, so reading it is no `unset`.
 #[test]
-#[ignore = "red probe: f8VexL"]
-fn red_probe_unset_on_legit_none() {
+fn unset_on_legit_none_after_alias() {
     let r = outcome(
         "use \"b.bench\" { B }
 pub let p = B().m(none)

@@ -32,6 +32,21 @@ pub(crate) fn check_ports(
 ) {
     let ast = &src.files[file.0 as usize].parsed.ast;
     let bad = |sema: &mut Sema, span: Span, msg: String, tip: &str| sema.err(file, codes::PORT, span, msg, tip);
+    // `[port.doc]`: a `///` is a port's description, and `Time` and `Rng` are no ports.
+    let no_doc = |sema: &mut Sema, p: &Param| {
+        if p.doc.is_some() {
+            sema.err(
+                file,
+                codes::PORT,
+                p.span,
+                format!(
+                    "`{}` is no port, so it has no description for the `///` to give.",
+                    p.name
+                ),
+                "Make it an ordinary `//` comment, or describe a port instead.",
+            );
+        }
+    };
     let mut names: Vec<String> = Vec::new();
     let (mut times, mut rngs) = (0, 0);
     for (p, ps) in step.params.iter().zip(&sig.params).skip(2) {
@@ -122,6 +137,7 @@ pub(crate) fn check_ports(
         match port {
             Port::Time => {
                 times += 1;
+                no_doc(sema, p);
                 if p.inout {
                     bad(
                         sema,
@@ -133,6 +149,7 @@ pub(crate) fn check_ports(
             }
             Port::Rng => {
                 rngs += 1;
+                no_doc(sema, p);
                 if !p.inout {
                     bad(
                         sema,

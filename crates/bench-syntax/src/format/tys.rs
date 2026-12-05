@@ -40,6 +40,7 @@ impl Fmt<'_> {
                 format!("{q}{name}<{}>", parts.join(", "))
             }
             TypeKind::Set(t) => format!("Set<{}>", self.ty(*t)),
+            TypeKind::Path(parts) => parts.join("."),
             TypeKind::Tuple(items) => {
                 let parts: Vec<String> = items.iter().map(|t| self.ty(*t)).collect();
                 format!("({})", parts.join(", "))

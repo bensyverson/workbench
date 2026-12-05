@@ -158,8 +158,8 @@ fn to_json(ck: &Checked, ty: TyId, v: &Val, depth: usize) -> Result<Value, Strin
 
 fn object(ck: &Checked, fields: &[FieldSig], r: &Rec, depth: usize) -> Result<OrderedMap<String, Value>, String> {
     let mut o = OrderedMap::new();
-    for (f, v) in fields.iter().zip(&r.fields) {
-        o.insert(f.name.clone(), to_json(ck, f.ty, v, depth)?);
+    for (i, f) in fields.iter().enumerate() {
+        o.insert(f.name.clone(), to_json(ck, f.ty, &r.field(ck, i), depth)?);
     }
     Ok(o)
 }
@@ -407,6 +407,11 @@ impl Reader<'_, '_> {
         }
         let mut out = Vec::new();
         for f in fields {
+            // An `out <port> = <path>` field is read from its path, so JSON neither needs nor gives it.
+            if f.derived.is_some() {
+                out.push(Val::None);
+                continue;
+            }
             match o.get(&f.name) {
                 Some(v) => out.push(self.at(&format!(".{}", f.name), |r| r.read(f.ty, v))?),
                 None => match f.default {
@@ -420,10 +425,12 @@ impl Reader<'_, '_> {
                 },
             }
         }
-        Ok(Rec {
+        let mut rec = Rec {
             decl,
             index,
             fields: out,
-        })
+        };
+        rec.refresh(self.ck);
+        Ok(rec)
     }
 }
