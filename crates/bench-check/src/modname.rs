@@ -90,6 +90,14 @@ fn check_data_source(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, fr
         if let TyKind::Map(_, v) = sema.types.kind(ty).clone() {
             sema.data_entry.insert(d, v);
         }
+        if let Some(found) = sema.data_globs.get(&c).cloned() {
+            let full = crate::source::join_path(&src.files[c.file.0 as usize].path, path);
+            let strings: Vec<(String, String)> = found
+                .iter()
+                .filter_map(|f| crate::source::glob_stem(&full, f).map(|s| (s, f.clone())))
+                .collect();
+            settle_names(sema, d, head, from, &full, strings);
+        }
         if !from.path.is_empty() {
             bad(
                 sema,
@@ -159,5 +167,48 @@ fn check_data_source(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, fr
             format!("`{}` reads names from `{shown}`, and names are strings.", head.name),
             "End the path at a `String` field, or at `[]` over a list of strings.",
         );
+        return;
     }
+    read_names(src, sema, d, c, head, from, path);
+}
+
+/// The names the file lists, when the host held it (`[settle.data-checked]`): each must be an
+/// identifier and not a reserved word, and none may repeat (`[settle.data-strings]`).
+fn read_names(src: &Sources, sema: &mut Sema, d: DeclRef, c: DeclRef, head: &Head, from: &DataSource, path: &str) {
+    let Some(json) = sema.data_files.get(&c).cloned() else {
+        return;
+    };
+    let full = crate::source::join_path(&src.files[c.file.0 as usize].path, path);
+    let strings = crate::moddata::reached(&json, &from.path);
+    settle_names(sema, d, head, from, &full, strings);
+}
+
+/// Checks the strings a kind reads, each with where it was found, and keeps the good ones as its names.
+fn settle_names(
+    sema: &mut Sema,
+    d: DeclRef,
+    head: &Head,
+    from: &DataSource,
+    full: &str,
+    strings: Vec<(String, String)>,
+) {
+    let mut names: Vec<String> = Vec::new();
+    for (s, at) in strings {
+        let problem = if names.contains(&s) {
+            Some("appears twice")
+        } else {
+            crate::moddata::name_problem(&s)
+        };
+        match problem {
+            Some(why) => sema.err(
+                d.file,
+                codes::DATA_NAME,
+                from.span,
+                format!("`{}` reads \"{s}\" from `{full}` at {at}, which {why}.", head.name),
+                "Every string a `name ... from` path reaches is an identifier, not a reserved word, listed once.",
+            ),
+            None => names.push(s),
+        }
+    }
+    sema.data_names.insert(d, names);
 }

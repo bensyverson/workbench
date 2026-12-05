@@ -5,11 +5,21 @@
 use crate::checked::*;
 use crate::codes;
 use crate::sema::Sema;
+use crate::source::Sources;
 use crate::ty::*;
 use wb_base::Span;
 
 /// Checks one `file <constant>: <T> = "<path>"`. `type_span` is where the type is written.
-pub(crate) fn check_file_decl(sema: &mut Sema, file: FileId, head: Span, type_span: Span, ty: TyId, path: &str) {
+pub(crate) fn check_file_decl(
+    src: &Sources,
+    sema: &mut Sema,
+    d: DeclRef,
+    head: Span,
+    type_span: Span,
+    ty: TyId,
+    path: &str,
+) {
+    let file = d.file;
     let glob = path.contains('*');
     let json = path.ends_with(".json");
     if let Some(why) = path_problem(path, glob) {
@@ -59,6 +69,74 @@ pub(crate) fn check_file_decl(sema: &mut Sema, file: FileId, head: Span, type_sp
             format!("A file cannot decode into {what}."),
             "A file's type is built from records, lists, `[String: <T>]` maps, optionals, `String`, `bool`, numbers and enums.",
         );
+        return;
+    }
+    if json && !glob {
+        read_data(src, sema, d, head, ty, path);
+    } else if glob {
+        read_glob(src, sema, d, head, ty, path);
+    }
+}
+
+/// The files a glob matched, when the host could list them: a JSON glob's files each decode into the
+/// map's value type (`[file.glob]`, `[file.missing]`).
+fn read_glob(src: &Sources, sema: &mut Sema, d: DeclRef, head: Span, ty: TyId, path: &str) {
+    let full = crate::source::join_path(&src.files[d.file.0 as usize].path, path);
+    let Some(found) = src.globs.get(&full) else { return };
+    if path.ends_with(".json")
+        && let TyKind::Map(_, v) = sema.types.kind(ty).clone()
+    {
+        for f in found {
+            let Some(bytes) = src.data.get(f) else { continue };
+            if let Some(problem) = decode_text(src, sema, v, bytes) {
+                sema.err(
+                    d.file,
+                    codes::FILE_DATA,
+                    head,
+                    format!("The file `{f}` {problem}"),
+                    DATA_TIP,
+                );
+                return;
+            }
+        }
+    }
+    sema.data_globs.insert(d, found.clone());
+}
+
+const DATA_TIP: &str = "A file's JSON is the declared type: every field present unless it is optional or has a default, and no field the type lacks.";
+
+/// What is wrong with a data file's bytes as a value of `ty` (`is not JSON`, `does not decode`), or
+/// `None`.
+fn decode_text(src: &Sources, sema: &mut Sema, ty: TyId, bytes: &[u8]) -> Option<String> {
+    decode_json(src, sema, ty, bytes).err()
+}
+
+fn decode_json(src: &Sources, sema: &mut Sema, ty: TyId, bytes: &[u8]) -> Result<wb_base::Value, String> {
+    let text = std::str::from_utf8(bytes).map_err(|_| "is not UTF-8 text.".to_string())?;
+    let json = wb_base::json::parse(text).map_err(|e| format!("is not JSON: {} (at byte {}).", e.message, e.offset))?;
+    match crate::moddata::decode_problem(src, sema, ty, &json) {
+        Some(problem) => Err(format!("does not decode: {problem}.")),
+        None => Ok(json),
+    }
+}
+
+/// The data file the host held for this declaration, decoded against its type
+/// (`[settle.data-checked]`, `[file.missing]`). A file the host does not hold is not read: what it
+/// lists is then the build's to say.
+fn read_data(src: &Sources, sema: &mut Sema, d: DeclRef, head: Span, ty: TyId, path: &str) {
+    let full = crate::source::join_path(&src.files[d.file.0 as usize].path, path);
+    let Some(bytes) = src.data.get(&full) else { return };
+    match decode_json(src, sema, ty, bytes) {
+        Ok(json) => {
+            sema.data_files.insert(d, json);
+        }
+        Err(what) => sema.err(
+            d.file,
+            codes::FILE_DATA,
+            head,
+            format!("The file `{full}` {what}"),
+            DATA_TIP,
+        ),
     }
 }
 

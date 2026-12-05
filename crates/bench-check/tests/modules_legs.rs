@@ -92,6 +92,15 @@ fn codes_of(root: &Path, f: &str) -> Vec<String> {
             m = m.with_package(stem, &text);
         }
     }
+    // The leg's own data files, `data/<name>`: what its `file` declarations read (`[settle.data-checked]`).
+    if let Ok(rd) = std::fs::read_dir(path.parent().expect("dir").join("data")) {
+        let mut data: Vec<PathBuf> = rd.map(|e| e.expect("entry").path()).collect();
+        data.sort();
+        for e in data {
+            let name = e.file_name().and_then(|n| n.to_str()).expect("name");
+            m = m.with_data_file(&format!("data/{name}"), &std::fs::read(&e).expect("read"));
+        }
+    }
     let c = check(path.file_name().and_then(|n| n.to_str()).expect("name"), &src, &m);
     let mut codes: Vec<String> = c
         .diagnostics
@@ -285,8 +294,8 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules5/data-sonnet/sales.bench",
-        &["A012", "A066"],
-        "[arg.one-field] labels on `filter` and `limit`; waits on [settle.data-checked] (data names)",
+        &["A012"],
+        "[arg.one-field] labels on `filter` and `limit`; (data names were refused before data files were read: checker gap, fixed [settle.data-checked])",
     ),
     (
         "modules6/data-haiku/data.bench",
@@ -305,8 +314,8 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules6/data-sonnet/sales.bench",
-        &["A066"],
-        "cascade; waits on [settle.data-checked]",
+        &[],
+        "no refusal now: its data names were refused before data files were read (checker gap, fixed [settle.data-checked]); the leg is sound as written",
     ),
     (
         "modules7/data-haiku/data.bench",
@@ -315,8 +324,8 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules7/data-haiku/sales.bench",
-        &["A036", "A066"],
-        "[decide.plain-read] `r[units] >= x` after `r[units] != none`: a read is no narrowed value, so it is an `f64?` (leg bug); waits on [settle.data-checked]",
+        &["A036"],
+        "[decide.plain-read] `r[units] >= x` after `r[units] != none`: a read is no narrowed value, so it is an `f64?` (leg bug)",
     ),
     (
         "modules7/data-sonnet/data.bench",
@@ -326,68 +335,16 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     (
         "modules7/data-sonnet/sales.bench",
         &["A001", "A031", "A034", "A063"],
-        "cascade of data.bench; waits on [settle.data-checked]",
+        "cascade of data.bench",
     ),
 ];
 
 /// The corrected copies that still do not check clean, each with the codes and the rule it waits on.
-const CHECKED_REFUSED: &[(&str, &[&str], &str)] = &[
-    (
-        "modules2/langplay-haiku/playground.bench",
-        &["A066"],
-        "[settle.data-checked], [dataname.typo]: data names in a Program wait on the data-file leg (GXtglV)",
-    ),
-    (
-        "modules2/langplay-sonnet/playground.bench",
-        &["A066"],
-        "[settle.data-checked], [dataname.typo] (GXtglV)",
-    ),
-    (
-        "modules4/data-haiku/sales.bench",
-        &["A066"],
-        "[settle.data-checked], [dataname.typo] (GXtglV)",
-    ),
-    (
-        "modules4/data-sonnet/sales.bench",
-        &["A066"],
-        "[settle.data-checked] (GXtglV)",
-    ),
-    (
-        "modules5/data-haiku/sales.bench",
-        &["A066"],
-        "[settle.data-checked] (GXtglV)",
-    ),
-    (
-        "modules5/data-sonnet/sales.bench",
-        &["A066"],
-        "[settle.data-checked] (GXtglV)",
-    ),
-    (
-        "modules6/data-haiku/sales.bench",
-        &["A066"],
-        "[settle.data-checked] (GXtglV)",
-    ),
-    (
-        "modules6/data-sonnet/sales.bench",
-        &["A066"],
-        "[settle.data-checked] (GXtglV)",
-    ),
-    (
-        "modules7/data-haiku/data.bench",
-        &["A048"],
-        "[decide.plain-read]: the leg declares `Table` in two fields; the correction (a test at nine reads) is not done",
-    ),
-    (
-        "modules7/data-haiku/sales.bench",
-        &["A066"],
-        "[settle.data-checked] (GXtglV)",
-    ),
-    (
-        "modules7/data-sonnet/sales.bench",
-        &["A066"],
-        "[settle.data-checked] (GXtglV)",
-    ),
-];
+const CHECKED_REFUSED: &[(&str, &[&str], &str)] = &[(
+    "modules7/data-haiku/data.bench",
+    &["A048"],
+    "[decide.plain-read]: the leg declares `Table` in two fields; the correction (a test at nine reads) is not done",
+)];
 
 #[test]
 fn the_parser_refuses_exactly_the_listed_module_legs() {

@@ -55,6 +55,8 @@ Unknown keys are K002, so a `dependencies` key is caught, not ignored: a package
 | `license::is_license_expression` | the SPDX syntax check |
 | `CODES` | the registry slice for `wb_base::Registry` |
 
+**As a source for the checker:** `Files` is `OrderedMap<String, Vec<u8>>`, and `bench-check` implements its `SourceProvider` for that type (this crate stays free of it): `.bench` paths as files, any path as a data file, a glob listed from the map. It names no package; resolving `use "<name>"` through a manifest's `modules` is a wrapper the package-checking host will write.
+
 ## Invariants
 
 - **The hash and the content key are kit/package's, byte for byte**, and the zip is kit/zip's, entry for entry: goldens written by `node scripts/parity/parity.js package` (`tests/golden/{hash,zip,bundle}.json`; hash and key cases, 7 zips and 11 refusals, 5 bundle texts) are read by `tests/golden.rs` ([scripts/parity](../../scripts/parity/README.md)). The key sorts paths by UTF-16 code unit, as JavaScript does.

@@ -263,7 +263,7 @@ impl Cx<'_> {
                 }
             }
             TyKind::Error => Out::plain(ERROR),
-            TyKind::NameKind(d) if self.is_data_kind(d) => Out::new(t, Res::Name),
+            TyKind::NameKind(d) if self.is_data_kind(d) => self.data_name(d, name, t, span),
             _ => {
                 let shown = self.show(t);
                 self.err(

@@ -22,6 +22,19 @@ pub trait SourceProvider {
     fn package_file(&self, _name: &str, _path: &str) -> Option<String> {
         None
     }
+    /// The bytes of a data file a `file` declaration names, by the path resolved like a `use`
+    /// path (against the declaring file's folder, `a/b.json`). `None` when the host holds no such
+    /// file: the checker then cannot know what the file lists, and takes any name of a kind
+    /// read from it. The checker does no I/O, so the host decides what a path reaches.
+    fn data_file(&self, _path: &str) -> Option<&[u8]> {
+        None
+    }
+    /// The paths of the data files a glob (`<dir>/*.<ext>`, resolved like a `use` path) matches,
+    /// each readable through `data_file`. `None` when the host cannot list them, as for a single
+    /// file it does not hold; `Some` of an empty list is a folder with no such file.
+    fn data_glob(&self, _pattern: &str) -> Option<Vec<String>> {
+        None
+    }
 }
 
 /// A provider over text held in memory.
@@ -30,6 +43,7 @@ pub struct MemorySources {
     files: Vec<(String, String)>,
     packages: Vec<(String, String)>,
     manifests: Vec<(String, Vec<(String, String)>)>,
+    data: Vec<(String, Vec<u8>)>,
 }
 
 impl MemorySources {
@@ -42,6 +56,12 @@ impl MemorySources {
     }
     pub fn with_package(mut self, name: &str, text: &str) -> MemorySources {
         self.packages.push((name.to_string(), text.to_string()));
+        self
+    }
+
+    /// A data file a `file` declaration reads, by its resolved path (`[settle.data-checked]`).
+    pub fn with_data_file(mut self, path: &str, bytes: &[u8]) -> MemorySources {
+        self.data.push((path.to_string(), bytes.to_vec()));
         self
     }
 
@@ -62,11 +82,51 @@ impl SourceProvider for MemorySources {
         let (_, files) = self.manifests.iter().find(|(n, _)| n == name)?;
         files.iter().find(|(p, _)| p == path).map(|(_, t)| t.clone())
     }
+    fn data_file(&self, path: &str) -> Option<&[u8]> {
+        self.data.iter().find(|(p, _)| p == path).map(|(_, b)| b.as_slice())
+    }
+    /// Known once the host holds any data file at all (a test that gives none has not said).
+    fn data_glob(&self, pattern: &str) -> Option<Vec<String>> {
+        if self.data.is_empty() {
+            return None;
+        }
+        Some(
+            self.data
+                .iter()
+                .filter(|(p, _)| glob_stem(pattern, p).is_some())
+                .map(|(p, _)| p.clone())
+                .collect(),
+        )
+    }
     fn file(&self, path: &str) -> Option<String> {
         self.files.iter().find(|(p, _)| p == path).map(|(_, t)| t.clone())
     }
     fn package(&self, name: &str) -> Option<String> {
         self.packages.iter().find(|(p, _)| p == name).map(|(_, t)| t.clone())
+    }
+}
+
+/// A package's files map (`wb_package::Files`: path to bytes) as a provider: a `.bench` path is a
+/// file, every path is data. It names no package, so `use "<name>"` finds nothing here; a host that
+/// resolves a manifest's modules wraps it.
+impl SourceProvider for OrderedMap<String, Vec<u8>> {
+    fn file(&self, path: &str) -> Option<String> {
+        String::from_utf8(self.get(path)?.clone()).ok()
+    }
+    fn package(&self, _name: &str) -> Option<String> {
+        None
+    }
+    fn data_file(&self, path: &str) -> Option<&[u8]> {
+        self.get(path).map(Vec::as_slice)
+    }
+    fn data_glob(&self, pattern: &str) -> Option<Vec<String>> {
+        Some(
+            self.iter()
+                .map(|(p, _)| p)
+                .filter(|p| glob_stem(pattern, p).is_some())
+                .cloned()
+                .collect(),
+        )
     }
 }
 
@@ -89,6 +149,11 @@ pub(crate) struct Sources {
     pub files: Vec<SourceFile>,
     /// Filled after loading: each file's own names, imports and qualifiers.
     pub scopes: Vec<crate::scope::FileScope>,
+    /// The bytes of each data file a `file` declaration names, by resolved path (`[settle.data-checked]`).
+    pub data: OrderedMap<String, Vec<u8>>,
+    /// The files each glob matched, by resolved pattern, in path order; a glob the host could not
+    /// list has no entry.
+    pub globs: OrderedMap<String, Vec<String>>,
 }
 
 impl Sources {
@@ -115,11 +180,15 @@ pub(crate) fn load(
         keys: OrderedMap::new(),
         stack: Vec::new(),
         diags,
+        data: OrderedMap::new(),
+        globs: OrderedMap::new(),
     };
     ld.add(format!("file:{entry_path}"), entry_path.to_string(), entry_text, None);
     Sources {
         files: ld.files,
         scopes: Vec::new(),
+        data: ld.data,
+        globs: ld.globs,
     }
 }
 
@@ -130,6 +199,8 @@ struct Loader<'a> {
     /// Keys of the files being loaded, to find a cycle.
     stack: Vec<String>,
     diags: &'a mut Vec<FileDiagnostic>,
+    data: OrderedMap<String, Vec<u8>>,
+    globs: OrderedMap<String, Vec<String>>,
 }
 
 impl Loader<'_> {
@@ -138,6 +209,31 @@ impl Loader<'_> {
         self.keys.insert(key.clone(), id);
         let parsed = parse(text);
         let uses_src: Vec<Use> = parsed.file.uses.clone();
+        for d in &parsed.file.decls {
+            let bench_syntax::ast::Decl::File { path: p, .. } = d else {
+                continue;
+            };
+            let full = join_path(&path, p);
+            if p.contains('*') {
+                if !self.globs.contains_key(&full)
+                    && let Some(mut found) = self.provider.data_glob(&full)
+                {
+                    found.retain(|f| glob_stem(&full, f).is_some());
+                    found.sort();
+                    for f in &found {
+                        if let Some(b) = self.provider.data_file(f) {
+                            self.data.insert(f.clone(), b.to_vec());
+                        }
+                    }
+                    self.globs.insert(full, found);
+                }
+            } else if p.ends_with(".json")
+                && !self.data.contains_key(&full)
+                && let Some(b) = self.provider.data_file(&full)
+            {
+                self.data.insert(full, b.to_vec());
+            }
+        }
         self.files.push(SourceFile {
             path: path.clone(),
             package: key.starts_with("pkg:"),
@@ -302,6 +398,19 @@ pub(crate) fn join_path(from: &str, import: &str) -> String {
         }
     }
     parts.join("/")
+}
+
+/// The file name without its extension when `path` is one of the files `pattern` (`<dir>/*.<ext>`)
+/// matches: directly in `<dir>`, with a name and that extension.
+pub fn glob_stem(pattern: &str, path: &str) -> Option<String> {
+    let (dir, last) = match pattern.rfind('/') {
+        Some(i) => (&pattern[..=i], &pattern[i + 1..]),
+        None => ("", pattern),
+    };
+    let ext = last.strip_prefix('*')?;
+    let name = path.strip_prefix(dir)?;
+    let stem = name.strip_suffix(ext)?;
+    (!stem.is_empty() && !stem.contains('/')).then(|| stem.to_string())
 }
 
 /// The qualifier a `use` gives: the last path segment without `.bench`.

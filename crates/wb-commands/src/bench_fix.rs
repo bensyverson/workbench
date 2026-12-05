@@ -23,6 +23,9 @@ impl SourceProvider for AfterFixes<'_> {
     fn package(&self, name: &str) -> Option<String> {
         self.host.package(name)
     }
+    fn data_file(&self, path: &str) -> Option<&[u8]> {
+        self.host.data_file(path)
+    }
 }
 
 impl Host for AfterFixes<'_> {

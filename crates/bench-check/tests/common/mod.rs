@@ -240,6 +240,64 @@ pub fn program_refuses(entry: &str, files: &[(&str, &str)], code: &str) -> Check
     c
 }
 
+/// A program with data files: `entry` as `main.bench`, the other `.bench` files by path, and the
+/// data files (`[settle.data-checked]`) by their resolved path.
+pub fn program_data(entry: &str, files: &[(&str, &str)], data: &[(&str, &str)]) -> Checked {
+    let mut m = MemorySources::new();
+    for (p, t) in files {
+        m = m.with_file(p, &format!("bench 1\n{t}\n"));
+    }
+    for (p, t) in data {
+        m = m.with_data_file(p, t.as_bytes());
+    }
+    check("main.bench", &format!("bench 1\n{entry}\n"), &m)
+}
+
+pub fn data_accepts(entry: &str, files: &[(&str, &str)], data: &[(&str, &str)]) -> Checked {
+    let c = program_data(entry, files, data);
+    assert!(c.ok(), "expected the program to check, got:\n{}", describe(&c));
+    c
+}
+
+/// Refused with `code`, and the message or tip mentions `needle`.
+pub fn data_refuses(entry: &str, files: &[(&str, &str)], data: &[(&str, &str)], code: &str, needle: &str) -> Checked {
+    let c = program_data(entry, files, data);
+    let hit = c.diagnostics.iter().any(|d| {
+        d.diagnostic.code == code && (d.diagnostic.message.contains(needle) || d.diagnostic.tip.contains(needle))
+    });
+    assert!(
+        hit,
+        "expected {code} mentioning `{needle}`, got {:?}\n{}",
+        c.codes(),
+        describe(&c)
+    );
+    c
+}
+
+/// A passing case for a rule that reads data files.
+#[macro_export]
+macro_rules! ok_data {
+    ($name:ident, $rule:literal, $entry:expr, $files:expr, $data:expr) => {
+        #[test]
+        fn $name() {
+            let _rule: &str = $rule;
+            $crate::common::data_accepts($entry, $files, $data);
+        }
+    };
+}
+
+/// A refusing case for a rule that reads data files: `$code`, mentioning `$needle`.
+#[macro_export]
+macro_rules! bad_data {
+    ($name:ident, $rule:literal, $code:expr, $entry:expr, $files:expr, $data:expr, $needle:literal) => {
+        #[test]
+        fn $name() {
+            let _rule: &str = $rule;
+            $crate::common::data_refuses($entry, $files, $data, $code, $needle);
+        }
+    };
+}
+
 /// A passing multi-file case for a rule.
 #[macro_export]
 macro_rules! ok_files {

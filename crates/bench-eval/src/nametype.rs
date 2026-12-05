@@ -3,10 +3,12 @@
 //! whose type is not the value's.
 //!
 //! A name is its text at run time and carries no Program, so the types it carries are kept beside
-//! it here, keyed by its kind and text: one type per Program that declares the text
-//! (`[name.once]` is per Program). A write fits when its value fits any of them, so a correct
-//! write never traps; two Programs that declare the same text with different types make a wrong
-//! write of one's type under the other's name pass unseen.
+//! it here, keyed by its kind and text, each with the Program that declared it (`[name.once]` is
+//! per Program). A builder value carries its Program's name (`[value.name]`), so a function handed
+//! one runs "in" that Program (`Machine::program`), and a write is checked against that Program's
+//! types for the name. Where no Program is known (the function was handed no builder value, or
+//! builder values of two Programs) or the Program does not declare the text, the write fits when
+//! it fits any Program's type: a correct write never traps, and a wrong one passes unseen only there.
 
 use crate::interp::{Frame, Machine};
 use crate::place::{Place, Proj};
@@ -14,6 +16,7 @@ use bench_check::{DeclRef, Res, StepForm, StepSig, TyId, TyKind};
 use bench_rt::value::Val;
 use bench_rt::{R, TrapKind};
 use bench_syntax::ast::{Arg, ExprId, ExprKind};
+use std::rc::Rc;
 use wb_base::Span;
 
 impl<'a> Machine<'a> {
@@ -46,14 +49,44 @@ impl<'a> Machine<'a> {
     fn learn(&mut self, kind: Option<DeclRef>, name: &Val, ty: Option<TyId>) {
         if let (Some(k), Val::Str(n), Some(t)) = (kind, name, ty) {
             let key = (k, n.to_string());
+            let entry = (self.building.clone().unwrap_or_default(), t);
             match self.name_types.get_mut(&key) {
-                Some(types) if types.contains(&t) => {}
-                Some(types) => types.push(t),
+                Some(types) if types.contains(&entry) => {}
+                Some(types) => types.push(entry),
                 None => {
-                    self.name_types.insert(key, vec![t]);
+                    self.name_types.insert(key, vec![entry]);
                 }
             }
         }
+    }
+
+    /// The Program a call's arguments say it runs in: the one every builder value among them
+    /// belongs to. A call with no builder value keeps the caller's; builder values of two Programs
+    /// say none. Returns the caller's, to restore on return.
+    pub(crate) fn enter_program(&mut self, args: &[Val]) -> Option<Rc<String>> {
+        let outer = self.program.clone();
+        if self.name_types.is_empty() {
+            return outer;
+        }
+        let mut found: Option<Option<Rc<String>>> = None;
+        for a in args {
+            let Val::Record(r) = a else { continue };
+            if !self.ck.builders.contains_key(&r.decl) || r.fields.len() < 3 {
+                continue;
+            }
+            let Val::Str(name) = &r.fields[r.fields.len() - 3] else {
+                continue;
+            };
+            found = Some(match found {
+                None => Some(name.clone()),
+                Some(Some(p)) if p == *name => Some(p),
+                Some(_) => None,
+            });
+        }
+        if let Some(p) = found {
+            self.program = p;
+        }
+        outer
     }
 
     /// Learns the types of the names one builder step declares: a `[new <Name><X>]` or
@@ -156,8 +189,18 @@ impl<'a> Machine<'a> {
         let Some(Proj::Key(Val::Str(name), _)) = place.path.last() else {
             return Ok(());
         };
-        let Some(wants) = self.name_types.get(&(*kind, name.to_string())) else {
+        let Some(declared) = self.name_types.get(&(*kind, name.to_string())) else {
             return Ok(());
+        };
+        let own: Vec<TyId> = declared
+            .iter()
+            .filter(|(p, _)| self.program.as_ref() == Some(p))
+            .map(|(_, t)| *t)
+            .collect();
+        let wants: Vec<TyId> = if own.is_empty() {
+            declared.iter().map(|(_, t)| *t).collect()
+        } else {
+            own
         };
         let fits = wants.iter().any(|&want| match (ck.types.kind(want), v) {
             (TyKind::Int(_), Val::Int(_)) | (TyKind::Float(_), Val::F64(_)) => true,

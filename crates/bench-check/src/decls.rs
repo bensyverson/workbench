@@ -109,7 +109,7 @@ pub(crate) fn resolve_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
         Decl::File { head, decl_type, path } => {
             let ty = resolve_type(src, sema, file, &[], *decl_type);
             let span = src.files[file.0 as usize].parsed.ast[*decl_type].span;
-            crate::modfile::check_file_decl(sema, file, head.span, span, ty, path);
+            crate::modfile::check_file_decl(src, sema, d, head.span, span, ty, path);
             DeclInfo::Const { ty }
         }
         Decl::Name { head, kind } => {

@@ -93,11 +93,11 @@ pub fn move(p: Table) -> String {
 pub language Table {}
 ";
 
-/// The documented hole, confirmed: another Program declares `label` as an f64, so the f64 written
-/// under this Program's String `label` passes. [decide.value-write] says it traps `name-type`.
+/// Another Program declares `label` as an f64; the f64 written under this Program's String `label`
+/// still traps `name-type` (`[decide.value-write]`): the check is by the Program the written builder
+/// value belongs to, not by every Program that declares the text.
 #[test]
-#[ignore = "red probe: Xd7CuA"]
-fn red_probe_name_type_set_hides_wrong_write() {
+fn name_type_traps_across_programs() {
     let r = outcome(
         "use \"cols.bench\" { Table, move }
 pub let t = Table().make([price: (r) => 2.5]).make([label: (r) => \"x\"])
@@ -106,6 +106,20 @@ fn main() -> String { return move(t) }",
         &[("cols.bench", COLUMNS)],
     );
     assert_eq!(r, "trap:name-type@cols.bench:20");
+}
+
+/// The same text declared with other types elsewhere does not make this Program's own right
+/// write trap, whichever Program runs first.
+#[test]
+fn name_type_each_program_keeps_its_own_type() {
+    let r = outcome(
+        "use \"cols.bench\" { Table, move }
+pub let other = Table().make([label: (r) => 1.5])
+pub let t = Table().make([label: (r) => \"x\"]).make([tag: (r) => \"y\"])
+fn main() -> String { return move(t) }",
+        &[("cols.bench", COLUMNS)],
+    );
+    assert_eq!(r, "x");
 }
 
 const SITEMOD: &str = "name Op

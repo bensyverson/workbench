@@ -898,6 +898,26 @@ impl<'a> Cx<'a> {
         (!kinds.is_empty()).then_some(kinds)
     }
 
+    /// The names of `kind` when it is a data kind whose file was read (`[settle.data-checked]`).
+    fn data_names_of_kind(&mut self, kind: TyId) -> Option<Vec<String>> {
+        match self.kind(kind).clone() {
+            TyKind::NameKind(d) if self.is_data_kind(d) => self.data_names_of(d),
+            _ => None,
+        }
+    }
+
+    /// Whether a bare name is one `kind`'s data lists, or takes it unread: a data kind whose file the
+    /// host did not hold lists names the build will read, so any identifier stands (`[dataname.typo]`).
+    fn data_has(&mut self, kind: TyId, n: &str) -> bool {
+        match self.kind(kind).clone() {
+            TyKind::NameKind(d) if self.is_data_kind(d) => match self.data_names_of(d) {
+                Some(names) => names.iter().any(|m| m == n),
+                None => true,
+            },
+            _ => false,
+        }
+    }
+
     /// Settles each bare name written for a union of names.
     fn finish_union_names(&mut self, declared: &[NameSite]) {
         for (union_ty, n, span, expr) in std::mem::take(&mut self.union_names) {
@@ -908,18 +928,21 @@ impl<'a> Cx<'a> {
                 continue;
             };
             let hits: Vec<usize> = (0..kinds.len())
-                .filter(|&i| declared.iter().any(|(k, m, _)| *k == kinds[i] && *m == n))
+                .filter(|&i| declared.iter().any(|(k, m, _)| *k == kinds[i] && *m == n) || self.data_has(kinds[i], &n))
                 .collect();
             match hits.as_slice() {
                 [i] => {
                     self.record(expr, union_ty, Res::NameCase { case: *i as u32 });
                 }
                 [] => {
-                    let all: Vec<String> = declared
+                    let mut all: Vec<String> = declared
                         .iter()
                         .filter(|(k, _, _)| kinds.contains(k))
                         .map(|(_, m, _)| m.clone())
                         .collect();
+                    for &k in &kinds {
+                        all.extend(self.data_names_of_kind(k).unwrap_or_default());
+                    }
                     self.err(
                         span,
                         codes::NAME_UNKNOWN,
@@ -946,14 +969,15 @@ impl<'a> Cx<'a> {
         self.name_types.clear();
         self.finish_union_names(&declared);
         for (kind, n, span) in used {
-            if declared.iter().any(|(k, m, _)| *k == kind && *m == n) {
+            if declared.iter().any(|(k, m, _)| *k == kind && *m == n) || self.data_has(kind, &n) {
                 continue;
             }
-            let all: Vec<String> = declared
+            let mut all: Vec<String> = declared
                 .iter()
                 .filter(|(k, _, _)| *k == kind)
                 .map(|(_, m, _)| m.clone())
                 .collect();
+            all.extend(self.data_names_of_kind(kind).unwrap_or_default());
             let shown = self.show(kind);
             self.err(
                 span,

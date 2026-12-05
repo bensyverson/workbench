@@ -96,6 +96,9 @@ impl SourceProvider for Overlay<'_> {
     fn package_file(&self, name: &str, path: &str) -> Option<String> {
         self.base.package_file(name, path)
     }
+    fn data_file(&self, path: &str) -> Option<&[u8]> {
+        self.base.data_file(path)
+    }
 }
 
 /// Two edit sets that cannot both be applied in one pass: some pair overlaps or starts at one

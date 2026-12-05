@@ -76,6 +76,8 @@ pub const SITE_PATH: &str = "A071";
 pub const PORT: &str = "A072";
 pub const KIT_OPAQUE: &str = "A073";
 pub const PARTIAL_BUILDER: &str = "A074";
+pub const FILE_DATA: &str = "A075";
+pub const DATA_NAME: &str = "A076";
 
 // Warnings: advice, reported beside the errors (`src/advice.rs`).
 pub const INOUT_NOT_CHANGED: &str = "W001";
@@ -279,6 +281,14 @@ pub const CODES: &[Code] = &[
     error(
         PARTIAL_BUILDER,
         "A step function that reads a required field of its builder, which may not have been called yet",
+    ),
+    error(
+        FILE_DATA,
+        "A data file that is not JSON, or does not decode into its declared type: a load error naming the file and the path",
+    ),
+    error(
+        DATA_NAME,
+        "A string a `name ... from` path reaches that is no identifier, is a reserved word or appears twice",
     ),
     error(
         LANGUAGE,

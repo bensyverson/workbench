@@ -345,7 +345,7 @@ The draft is silent on each rule below, and its intent is clear. Each makes expl
 - **[settle.name-from-text]** `<Name>(<text>)` for a kind the Program declares looks in the Program being run (or, in `check`, the one being checked). An event input record refused because of a name never reaches `step` and does not count toward the port's max; the host reports it.
 - **[settle.data-strings]** Every string a `name … from` path reaches must be an identifier (`[settle.lex-misc]`) and not a reserved word, and each must appear once: otherwise a load error naming the file and the path.
 - **[settle.data-entry]** `<path>` goes through records and lists only, not maps. `<n>.entry` is the record that holds the path's last field; when the path ends in `[]` (a list of strings), it is the string itself.
-- **[settle.data-checked]** A package's files are read when it is checked, so data names (`<Name>.<id>` in module code, a bare name in a Program) are refused at check time, not only at build time.
+- **[settle.data-checked]** A package's files are read when it is checked, so data names (`<Name>.<id>` in module code, a bare name in a Program) are refused at check time, not only at build time. The host serves the files (and lists a glob's matches; a glob that matches nothing is an empty list). A host that serves no data files at all leaves the names of a kind read from them unchecked. In a data file, a `[String: <T>]` map is a JSON object (session 51).
 
 ### Programs, values and time
 

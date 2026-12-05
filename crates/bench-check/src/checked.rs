@@ -486,6 +486,14 @@ pub struct Checked {
     pub builders: wb_base::OrderedMap<DeclRef, Vec<StepSig>>,
     /// Each `language` block: its root builder and its hooks (`[lang.hooks]`).
     pub languages: Vec<LanguageInfo>,
+    /// The decoded JSON of each `file` declaration whose data file the host held and that decoded into
+    /// its type (`[settle.data-checked]`): the build turns it into the constant's value. A file the host
+    /// did not hold has no entry.
+    pub data_files: wb_base::OrderedMap<DeclRef, wb_base::Value>,
+    /// The names each `name ... from` kind lists, when its file was read, in file order.
+    pub data_names: wb_base::OrderedMap<DeclRef, Vec<String>>,
+    /// The files each glob `file` declaration matched, by path, when the host could list them.
+    pub data_globs: wb_base::OrderedMap<DeclRef, Vec<String>>,
 }
 
 /// A `language` block, for the build and the run: the hooks live in the block's declaration, and

@@ -14,6 +14,11 @@ const KEYWORDS: [&str; 33] = [
     "in", "while", "break", "continue", "return", "try", "fail", "fails", "inout", "is", "none", "true", "false",
     "core", "throw", "catch", "do", "guard",
 ];
+/// Whether `word` is a reserved word (`[settle.keywords]`), the refused `throw catch do guard` included.
+pub fn is_reserved(word: &str) -> bool {
+    KEYWORDS.contains(&word)
+}
+
 const PUNCT3: [&str; 2] = ["..<", "..."];
 const PUNCT2: [&str; 24] = [
     "..", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "??", "?.", "->", "=>", "**", "+=", "-=", "*=", "/=", "%=",

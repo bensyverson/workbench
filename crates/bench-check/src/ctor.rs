@@ -73,9 +73,7 @@ impl Cx<'_> {
                 }
             }
             TyKind::Union(_) => self.make_case(t, name, args.unwrap_or(&[]), span, args.is_some()),
-            // A name a data file lists: the file's text is read at build time, so any identifier is
-            // taken here and a typo is refused then (`[dataname.in-module]`, `[dataname.typo]`).
-            TyKind::NameKind(d) if args.is_none() && self.is_data_kind(d) => Out::new(t, Res::Name),
+            TyKind::NameKind(d) if args.is_none() && self.is_data_kind(d) => self.data_name(d, name, t, span),
             TyKind::Error => {
                 if let Some(a) = args {
                     for x in a {

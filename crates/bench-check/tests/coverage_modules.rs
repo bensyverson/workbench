@@ -67,10 +67,6 @@ const EXEMPT: &[(&str, &str)] = &[
 /// Not built yet: the second half of stage 2 (builders and what reads them) and the names a
 /// Program declares.
 const PENDING: &[&str] = &[
-    "dataname.typo",
-    "file.missing",
-    "settle.data-strings",
-    "settle.data-checked",
     "decide.default-clock",
     "decide.rng",
     "decide.time",
@@ -108,6 +104,8 @@ fn tested() -> (BTreeMap<String, usize>, BTreeMap<String, usize>) {
             ("bad_files!(", false),
             ("ok_pkg!(", true),
             ("bad_pkg!(", false),
+            ("ok_data!(", true),
+            ("bad_data!(", false),
         ] {
             let mut rest: &str = text;
             while let Some(i) = rest.find(mac) {

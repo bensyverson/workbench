@@ -31,6 +31,9 @@ impl<'a> Frame<'a> {
     }
 }
 
+/// A type a typed name carries, and the Program (its `let`'s name) that declared it.
+pub(crate) type DeclaredType = (Rc<String>, TyId);
+
 pub(crate) struct Machine<'a> {
     pub ck: &'a Checked,
     /// Whether any record has an `out <port> = <path>` field, so writes must refresh it.
@@ -49,7 +52,10 @@ pub(crate) struct Machine<'a> {
     /// makes (`[value.name]`, `[settle.value-name]`).
     pub building: Option<Rc<String>>,
     /// The types a typed name carries, by kind and text, one per Program that declares it (`nametype.rs`).
-    pub name_types: OrderedMap<(DeclRef, String), Vec<TyId>>,
+    pub name_types: OrderedMap<(DeclRef, String), Vec<DeclaredType>>,
+    /// The Program whose builder value the running function was handed, when its arguments say
+    /// (`nametype.rs`): a write under an untyped name is checked against that Program's types.
+    pub program: Option<Rc<String>>,
 }
 
 /// An address on the stack now. Taking a local's address is safe; `black_box` keeps the
@@ -87,6 +93,7 @@ impl<'a> Machine<'a> {
             item_sites: std::collections::HashMap::new(),
             building: None,
             name_types: OrderedMap::new(),
+            program: None,
         }
     }
 
@@ -218,12 +225,14 @@ impl<'a> Machine<'a> {
         }
         let mut fr = Frame::new(self.ck, d.file, self.nlocals(d));
         let base = self.first_param_slot(d);
+        let outer = self.enter_program(&args);
         for (i, a) in args.into_iter().enumerate() {
             if let Some(slot) = fr.locals.get_mut(base + i) {
                 *slot = a;
             }
         }
         let r = self.run_block(&mut fr, f.body);
+        self.program = outer;
         self.meter.leave();
         let inouts = sig
             .params
@@ -265,12 +274,14 @@ impl<'a> Machine<'a> {
         }
         let mut fr = Frame::new(self.ck, lang.file, self.nlocals(lang));
         let base = h.first_local as usize;
+        let outer = self.enter_program(&args);
         for (i, a) in args.into_iter().enumerate() {
             if let Some(slot) = fr.locals.get_mut(base + i) {
                 *slot = a;
             }
         }
         let r = self.run_block(&mut fr, f.body);
+        self.program = outer;
         self.meter.leave();
         let inouts = h
             .sig

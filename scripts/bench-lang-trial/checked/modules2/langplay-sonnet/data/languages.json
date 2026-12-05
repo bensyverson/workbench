@@ -1,0 +1,118 @@
+{
+  "languages": [
+    {
+      "id": "calc",
+      "title": "Calculator",
+      "blurb": "Sums and products.",
+      "evaluates": true,
+      "samples": [
+        {
+          "title": "First",
+          "note": "A short one.",
+          "source": "1"
+        },
+        {
+          "title": "Second",
+          "note": "Has its own grammar.",
+          "source": "2",
+          "grammar": "start <- [0-9]+"
+        }
+      ]
+    },
+    {
+      "id": "lisp",
+      "title": "Lisp",
+      "blurb": "Lists in parentheses.",
+      "evaluates": true,
+      "samples": [
+        {
+          "title": "First",
+          "note": "A short one.",
+          "source": "1"
+        },
+        {
+          "title": "Second",
+          "note": "Has its own grammar.",
+          "source": "2",
+          "grammar": "start <- [0-9]+"
+        }
+      ]
+    },
+    {
+      "id": "json",
+      "title": "JSON",
+      "blurb": "Data in braces.",
+      "evaluates": false,
+      "samples": [
+        {
+          "title": "First",
+          "note": "A short one.",
+          "source": "1"
+        },
+        {
+          "title": "Second",
+          "note": "Has its own grammar.",
+          "source": "2",
+          "grammar": "start <- [0-9]+"
+        }
+      ]
+    },
+    {
+      "id": "logic",
+      "title": "Logic",
+      "blurb": "Facts and rules.",
+      "evaluates": true,
+      "samples": [
+        {
+          "title": "First",
+          "note": "A short one.",
+          "source": "1"
+        },
+        {
+          "title": "Second",
+          "note": "Has its own grammar.",
+          "source": "2",
+          "grammar": "start <- [0-9]+"
+        }
+      ]
+    },
+    {
+      "id": "bf",
+      "title": "Brainfuck",
+      "blurb": "Eight commands.",
+      "evaluates": true,
+      "samples": [
+        {
+          "title": "First",
+          "note": "A short one.",
+          "source": "1"
+        },
+        {
+          "title": "Second",
+          "note": "Has its own grammar.",
+          "source": "2",
+          "grammar": "start <- [0-9]+"
+        }
+      ]
+    },
+    {
+      "id": "own",
+      "title": "Your own",
+      "blurb": "A blank grammar.",
+      "evaluates": false,
+      "samples": [
+        {
+          "title": "First",
+          "note": "A short one.",
+          "source": "1"
+        },
+        {
+          "title": "Second",
+          "note": "Has its own grammar.",
+          "source": "2",
+          "grammar": "start <- [0-9]+"
+        }
+      ]
+    }
+  ]
+}

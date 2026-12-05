@@ -70,6 +70,13 @@ pub(crate) struct Sema {
     /// Each call of `reads` or `site` outside a hook: the function holding it, the file and where.
     pub reads_sites: Vec<(DeclRef, FileId, wb_base::Span, &'static str)>,
     pub data_entry: OrderedMap<DeclRef, crate::ty::TyId>,
+    /// The decoded JSON of each `file` declaration whose data file the host held and that decoded
+    /// into its type (`[settle.data-checked]`).
+    pub data_files: OrderedMap<DeclRef, wb_base::Value>,
+    /// The names of each `name ... from` kind whose file was read, in file order (`[dataname.typo]`).
+    pub data_names: OrderedMap<DeclRef, Vec<String>>,
+    /// The files each glob `file` declaration matched, when the host could list them.
+    pub data_globs: OrderedMap<DeclRef, Vec<String>>,
     /// The root builder of each package's `language` block.
     pub roots: Vec<DeclRef>,
     /// Each `language` block and its hooks, for `Checked::languages`.
@@ -104,6 +111,9 @@ impl Sema {
             step_fns: Vec::new(),
             languages: Vec::new(),
             data_entry: OrderedMap::new(),
+            data_files: OrderedMap::new(),
+            data_names: OrderedMap::new(),
+            data_globs: OrderedMap::new(),
             current_hook: None,
             check_deps: Vec::new(),
             run_deps: Vec::new(),

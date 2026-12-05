@@ -1,12 +1,19 @@
 //! The `wb` binary: reads files from disk, hands the arguments to `wb-commands`, prints the answer.
 
 use bench_check::SourceProvider;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
 use wb_commands::{Host, run_cli};
 
 /// The disk behind a command: the only file I/O in the workspace's commands.
-struct DiskHost;
+#[derive(Default)]
+struct DiskHost {
+    /// Data files already read. `data_file` lends bytes for as long as the host lives, so each is
+    /// leaked once: the process runs one command and exits.
+    data: RefCell<HashMap<String, Option<&'static [u8]>>>,
+}
 
 impl SourceProvider for DiskHost {
     fn file(&self, path: &str) -> Option<String> {
@@ -14,6 +21,27 @@ impl SourceProvider for DiskHost {
     }
     fn package(&self, _name: &str) -> Option<String> {
         None
+    }
+    fn data_file(&self, path: &str) -> Option<&[u8]> {
+        *self.data.borrow_mut().entry(path.to_string()).or_insert_with(|| {
+            std::fs::read(Path::new(path))
+                .ok()
+                .map(|b| &*Box::leak(b.into_boxed_slice()))
+        })
+    }
+    /// The files in the pattern's folder with its extension; `None` when the folder cannot be read.
+    fn data_glob(&self, pattern: &str) -> Option<Vec<String>> {
+        let dir = pattern.rfind('/').map_or("", |i| &pattern[..i]);
+        let rd = std::fs::read_dir(if dir.is_empty() { "." } else { dir }).ok()?;
+        let mut found: Vec<String> = rd
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().is_file())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .map(|n| if dir.is_empty() { n } else { format!("{dir}/{n}") })
+            .filter(|p| bench_check::glob_stem(pattern, p).is_some())
+            .collect();
+        found.sort();
+        Some(found)
     }
 }
 
@@ -55,7 +83,7 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let out = run_cli(&args, &DiskHost);
+    let out = run_cli(&args, &DiskHost::default());
     let _ = std::io::stdout().write_all(out.stdout.as_bytes());
     let _ = std::io::stderr().write_all(out.stderr.as_bytes());
     std::process::exit(out.exit as i32);

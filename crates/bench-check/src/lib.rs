@@ -18,6 +18,7 @@ mod infer;
 mod member;
 mod modbuilder;
 mod modcheck;
+mod moddata;
 mod modfile;
 mod modlang;
 mod modname;
@@ -40,7 +41,7 @@ pub mod visit;
 pub use checked::*;
 pub use fix::{AppliedFix, FixOptions, Fixed, FixedFile, MAX_PASSES, Stop, fix};
 pub use format::{Format, MAX_DECIMALS};
-pub use source::{MemorySources, SourceProvider};
+pub use source::{MemorySources, SourceProvider, glob_stem};
 pub use ty::{Fails, FloatTy, IntTy, TyId, TyKind, Types};
 
 use bench_syntax::parse;
@@ -133,6 +134,9 @@ fn assemble(
         diags: found,
         builders,
         languages,
+        data_files,
+        data_names,
+        data_globs,
         ..
     } = sema;
     diags.extend(found);
@@ -184,5 +188,8 @@ fn assemble(
         diagnostics: unique,
         builders,
         languages,
+        data_files,
+        data_names,
+        data_globs,
     }
 }

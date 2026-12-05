@@ -3,6 +3,7 @@
 //! and a read of a builder's name map that cannot miss (`[name.read]`, `[decide.plain-read]`).
 
 use crate::checked::*;
+use crate::codes;
 use crate::cx::Cx;
 use crate::expr::Out;
 use crate::sema::decl_of;
@@ -41,6 +42,31 @@ impl Cx<'_> {
                 Some((plain, place))
             }
         }
+    }
+
+    /// The names of a data kind, when the host held its file and it was read (`[settle.data-checked]`);
+    /// `None` when they are not known, and the build reads the file.
+    pub(crate) fn data_names_of(&mut self, d: DeclRef) -> Option<Vec<String>> {
+        crate::decls::resolve_decl(self.src, self.sema, d);
+        self.sema.data_names.get(&d).cloned()
+    }
+
+    /// `<Name>.<id>` or `.<id>` written in module code for a data kind: a name the file does not list
+    /// is refused with the nearest (`[dataname.in-module]`, `[dataname.typo]`).
+    pub(crate) fn data_name(&mut self, d: DeclRef, name: &str, kind: TyId, span: Span) -> Out {
+        if let Some(names) = self.data_names_of(d)
+            && !names.iter().any(|n| n == name)
+        {
+            let shown = self.show(kind);
+            self.err(
+                span,
+                codes::NAME_UNKNOWN,
+                format!("`{name}` is not a `{shown}` its file lists."),
+                &crate::chain::nearest_tip(name, &names),
+            );
+            return Out::plain(ERROR);
+        }
+        Out::new(kind, Res::Name)
     }
 
     /// The message and tip for a name another file does not give: private to its file, or `pub`
