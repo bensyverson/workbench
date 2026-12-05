@@ -185,14 +185,9 @@ fn place(pl: &Place) -> String {
             Step::Index(l) => {
                 let _ = write!(s, "[l{}]", l.0);
             }
-            Step::Entry { key, default } => match default {
-                Some(d) => {
-                    let _ = write!(s, "[l{}, default l{}]", key.0, d.0);
-                }
-                None => {
-                    let _ = write!(s, "[l{}, no default]", key.0);
-                }
-            },
+            Step::Entry(key) => {
+                let _ = write!(s, "[l{}]", key.0);
+            }
             Step::Unwrap => s.push_str(".!"),
         }
     }

@@ -527,19 +527,14 @@ fn v204_an_index_and_a_key_are_locals_of_the_right_type() {
     assert_passes(&build(true));
     assert_finds(&build(false), Rule::BadPlace);
 
-    let build = |default_ok: bool| {
+    let build = |key_ok: bool| {
         let mut c = Ctx::new();
         let map = c.p.types.map(c.str_, c.i32);
         let mut b = c.builder("f", c.unit);
         let m = b.param("m", map, ByValue);
-        let k = b.param("k", c.str_, ByValue);
-        let d = b.param("d", if default_ok { c.i32 } else { c.str_ }, ByValue);
+        let k = b.param("k", if key_ok { c.str_ } else { c.i32 }, ByValue);
         let v = lit_i32(&mut b, c.i32, 1);
-        let step = Step::Entry {
-            key: k,
-            default: Some(d),
-        };
-        let set = b.stmt(StmtKind::Set(Place::local(m).with(step), v));
+        let set = b.stmt(StmtKind::Set(Place::local(m).with(Step::Entry(k)), v));
         b.body(vec![set]);
         c.add(b);
         c.p

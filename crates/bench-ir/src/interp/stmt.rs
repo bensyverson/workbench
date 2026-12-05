@@ -382,7 +382,7 @@ impl<T: Tracer> Interp<'_, T> {
                 (Step::Field(i), Ty::Record { fields, .. }) => fields.get(*i as usize)?.ty,
                 (Step::Item(i), Ty::Tuple(items)) => *items.get(*i as usize)?,
                 (Step::Index(_), Ty::List { elem, .. }) => *elem,
-                (Step::Entry { .. }, Ty::Map { val, .. }) => *val,
+                (Step::Entry(_), Ty::Map { val, .. }) => *val,
                 (Step::Unwrap, Ty::Opt(inner)) => *inner,
                 _ => return None,
             };
@@ -402,6 +402,14 @@ impl<T: Tracer> Interp<'_, T> {
         let recv_ty = self.place_type(f, place);
         let mut full = Vec::with_capacity(rest.len() + 1);
         full.push(self.place_take(place)?);
+        // The core call changes the receiver through `Rc::make_mut` (bench-rt), which copies a
+        // receiver another holder shares; count it here, as the place walk counts its own.
+        if matches!(&full[0], Val::List(r) if Rc::strong_count(r) > 1)
+            || matches!(&full[0], Val::Map(r) if Rc::strong_count(r) > 1)
+            || matches!(&full[0], Val::Set(r) if Rc::strong_count(r) > 1)
+        {
+            self.copies += 1;
+        }
         full.extend(rest);
         let on_list = matches!(full[0], Val::List(_));
         if matches!(op, ChangeOp::Insert | ChangeOp::Remove) && on_list {

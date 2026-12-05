@@ -99,7 +99,9 @@ fn an_expression_two_hundred_thousand_levels_deep_runs_on_a_small_stack() {
     assert!(got.starts_with("value 200001;"), "{got}");
 }
 
-fn push_loop_time(n: usize) -> f64 {
+/// The copies `n` pushes onto one list made, counted by the interpreter (a count, so a loaded
+/// machine cannot fail it).
+fn push_loop_copies(n: usize) -> u64 {
     let src = format!(
         "fn main() -> int {{ var xs: [int] = []\nfor i in 0 ..< {n} {{ xs.push(xs.count) }}\nreturn xs.count }}"
     );
@@ -110,23 +112,16 @@ fn push_loop_time(n: usize) -> f64 {
         depth: 372,
         cells: 10_000_000,
     };
-    let mut best = f64::MAX;
-    for _ in 0..3 {
-        let t = Instant::now();
-        let got = account(&ir(&c, &p, "main", Vec::new(), budget));
-        best = best.min(t.elapsed().as_secs_f64());
-        assert!(got.starts_with(&format!("value {n};")), "{got}");
-    }
-    best
+    let (ex, copies) = ir_copies(&c, &p, "main", budget);
+    let got = account(&ex);
+    assert!(got.starts_with(&format!("value {n};")), "{got}");
+    copies
 }
 
 #[test]
-fn a_hundred_thousand_pushes_in_a_loop_take_linear_time() {
-    let small = push_loop_time(50_000);
-    let big = push_loop_time(100_000);
-    // Linear is about 2; a copy per pass would be about 4.
-    let ratio = big / small.max(1e-6);
-    assert!(ratio < 3.2, "50k {small:.4}s, 100k {big:.4}s, ratio {ratio:.2}");
+fn a_hundred_thousand_pushes_in_a_loop_copy_nothing() {
+    // A list held once changes in place: no copy at all. A copy per pass would count `n`.
+    assert_eq!(push_loop_copies(100_000), 0);
 }
 
 #[test]

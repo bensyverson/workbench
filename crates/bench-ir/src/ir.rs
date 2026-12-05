@@ -199,10 +199,10 @@ pub enum Step {
     Comp(u32),
     /// A list (or `Bytes`) index held in a local of an integer type.
     Index(LocalId),
-    /// A map entry, set to `default` first if the key is missing. `None` is only for the last step
-    /// of a plain store (`m[k] = v`), which overwrites the entry and never reads it; the verifier
-    /// refuses it anywhere else.
-    Entry { key: LocalId, default: Option<LocalId> },
+    /// A map entry, its key held in a local. A place carries no default: lowering tests the key
+    /// with `KeyMissing` and stores the default first, so the entry is present, except as the last
+    /// step of a plain store (`m[k] = v`), which adds it.
+    Entry(LocalId),
     /// Into the payload of an optional that flow proved present (as `ExprKind::Unwrap` does for
     /// a value); an engine treats `none` here as a kit bug.
     Unwrap,
@@ -226,16 +226,13 @@ impl Place {
         self.path.push(step);
         self
     }
-    /// Every local the place names: its root, each index, each key and default.
+    /// Every local the place names: its root, each index and each key.
     pub fn locals(&self) -> Vec<LocalId> {
         let mut out = vec![self.local];
         for s in &self.path {
             match s {
                 Step::Index(l) => out.push(*l),
-                Step::Entry { key, default } => {
-                    out.push(*key);
-                    out.extend(*default);
-                }
+                Step::Entry(l) => out.push(*l),
                 _ => {}
             }
         }

@@ -559,37 +559,18 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// The type a place holds, after every step; each local the place names must be in scope.
+    /// The type a place holds, after every step; each local the place names must be in scope and
+    /// set.
     pub(super) fn place_ty(&mut self, place: &Place, at: Node) -> Option<TypeId> {
-        self.place_ty_of(place, at, false)
-    }
-
-    /// `place_ty`; `plain_store` says the place is the target of a plain `Set`, whose last step may
-    /// be an entry with no default (the store overwrites it; every other use reads the entry).
-    pub(super) fn place_ty_of(&mut self, place: &Place, at: Node, plain_store: bool) -> Option<TypeId> {
         let mut ok = true;
         for l in place.locals() {
-            // An entry's default is read only when the key is missing, so it may be a `Declare`d
-            // local that the missing arm sets: it must exist and be in scope, not be set.
-            let is_default = place
-                .path
-                .iter()
-                .any(|s| matches!(s, Step::Entry { default: Some(d), .. } if *d == l));
-            let was = self.assigned.get(l.index()).copied();
-            if is_default && let Some(slot) = self.assigned.get_mut(l.index()) {
-                *slot = true;
-            }
             ok &= self.use_local(l, at);
-            if is_default && let (Some(slot), Some(w)) = (self.assigned.get_mut(l.index()), was) {
-                *slot = w;
-            }
         }
         if !ok {
             return None;
         }
         let mut t = self.local_ty(place.local)?;
-        let last = place.path.len().saturating_sub(1);
-        for (i, step) in place.path.iter().enumerate() {
+        for step in &place.path {
             let next = match (step, self.ty(t)) {
                 (Step::Field(i), Some(Ty::Record { fields, .. })) => fields.get(*i as usize).map(|f| f.ty),
                 (Step::Item(i), Some(Ty::Tuple(items))) => items.get(*i as usize).copied(),
@@ -609,13 +590,8 @@ impl<'a> Walk<'a> {
                     self.find(&Ty::Int(IntTy::U8))
                 }
                 (Step::Unwrap, Some(Ty::Opt(inner))) => Some(*inner),
-                (Step::Entry { key, default }, Some(Ty::Map { key: kt, val })) => {
-                    let key_ok = self.local_ty(*key).is_none_or(|lt| lt == *kt);
-                    let default_ok = match default {
-                        Some(d) => self.local_ty(*d).is_none_or(|lt| lt == *val),
-                        None => plain_store && i == last,
-                    };
-                    (key_ok && default_ok).then_some(*val)
+                (Step::Entry(key), Some(Ty::Map { key: kt, val })) => {
+                    self.local_ty(*key).is_none_or(|lt| lt == *kt).then_some(*val)
                 }
                 _ => None,
             };

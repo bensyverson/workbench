@@ -321,16 +321,12 @@ pub fn every_node() -> Program {
     let nine = li(&mut b, 9);
     s.push(b.stmt(S::Set(Place::local(lst).with(Step::Index(i)), nine)));
     let key = bind(&mut b, &mut s, "key", str_, |_| E::Lit(Value::Str("k".into())));
-    let dflt = bind(&mut b, &mut s, "dflt", i32_, |_| E::Lit(Value::Int(0)));
     bind(&mut b, &mut s, "miss", bool_, |_| E::KeyMissing {
         place: Place::local(m),
         key,
     });
     let five = li(&mut b, 5);
-    let entry = Step::Entry {
-        key,
-        default: Some(dflt),
-    };
+    let entry = Step::Entry(key);
     s.push(b.stmt(S::Set(Place::local(m).with(entry), five)));
 
     let cond = rd(&mut b, bool_, lt);

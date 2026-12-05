@@ -108,6 +108,8 @@ pub struct Interp<'p, T: Tracer = NoTrace> {
     /// Where the running node stands: the span of a trap or an internal error.
     here: SrcSpan,
     scratch: Vec<place::Seg>,
+    /// Shared values copied to change them in place (see [`Interp::copies`]).
+    copies: u64,
     /// Set while a push in an uncounted function runs: it charges no cells.
     cells_free: bool,
     tracer: T,
@@ -160,6 +162,7 @@ impl<'p, T: Tracer> Interp<'p, T> {
             outcome: None,
             here: none,
             scratch: Vec::new(),
+            copies: 0,
             cells_free: false,
             tracer,
         })
@@ -170,6 +173,13 @@ impl<'p, T: Tracer> Interp<'p, T> {
     pub fn with_checked(mut self, checked: &'p Checked) -> Self {
         self.checked = Some(checked);
         self
+    }
+
+    /// How many times a change through a place copied a value another holder shared, over every
+    /// run so far. A loop of `n` pushes onto a list held once copies it no more than a few
+    /// times; a copy per push would count `n`.
+    pub fn copies(&self) -> u64 {
+        self.copies
     }
 
     /// The trace hook, with what it recorded.

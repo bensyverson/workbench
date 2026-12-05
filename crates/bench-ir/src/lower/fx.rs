@@ -41,6 +41,8 @@ pub(crate) struct Fx<'l, 'a> {
     pub cur: Vec<Vec<StmtId>>,
     pub loops: Vec<Label>,
     pub next_label: u32,
+    /// The map defaults the places being lowered name, stored when the operation runs.
+    pub inserts: Vec<super::place::Insert>,
     /// A call in a `?.` chain lowers its receiver once, opened; the call's own argument
     /// lowering takes that expression where it reaches the receiver's syntax.
     pub receiver: Option<(AExpr, ExprId)>,
@@ -84,6 +86,7 @@ impl<'l, 'a> Fx<'l, 'a> {
             cur: vec![Vec::new()],
             loops: Vec::new(),
             next_label: 0,
+            inserts: Vec::new(),
             receiver: None,
             try_done: None,
             result,

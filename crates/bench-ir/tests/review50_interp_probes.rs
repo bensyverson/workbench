@@ -5,27 +5,13 @@ mod run_common;
 
 use bench_rt::Budget;
 use run_common::*;
-use std::time::Instant;
 
-fn run_ir_timed(src: &str) -> (f64, String) {
-    let c = checked(src);
-    let p = lowered(&c, "main").expect("lowers");
-    let budget = Budget {
-        steps: 2_000_000_000,
-        depth: 372,
-        cells: 2_000_000_000,
-    };
-    let t = Instant::now();
-    let r = ir(&c, &p, "main", Vec::new(), budget);
-    (t.elapsed().as_secs_f64(), account(&r))
-}
-
-/// `m[k, default: []].push(x)` on a list inside a map inside a list copies the whole list on every
-/// push, so n pushes cost O(n^2). The lowering binds the entry's default to a local
-/// (`let l4 = select(missing .., makelist, unwrap(prim get(read l0[l2], l3)))`) and that local
-/// holds a second `Rc` of the existing list, so `Rc::make_mut` in `place_take`/`place_put`
-/// (crates/bench-ir/src/interp/place.rs `step`, stmt.rs `change`) always sees a shared list.
-/// Four times the pushes should cost about four times the time; quadratic costs sixteen.
+/// `m[k, default: []].push(x)` on a list inside a map inside a list used to copy the whole list on
+/// every push, so n pushes cost O(n^2): the lowering bound the entry's default to a local that
+/// held a second `Rc` of the existing list, so `Rc::make_mut` in `place_take`/`place_put`
+/// (crates/bench-ir/src/interp/place.rs `step`, stmt.rs `change`) always saw a shared list. The
+/// interpreter counts the copies, so the test counts them instead of timing the runs: a copy per
+/// push would count n.
 #[test]
 fn a_push_through_a_map_default_is_not_a_copy_of_the_list() {
     let mk = |n: usize| {
@@ -33,17 +19,19 @@ fn a_push_through_a_map_default_is_not_a_copy_of_the_list() {
             "fn main() -> int {{ var xs: [[String: [int]]] = [[\"k\": []]]\nfor i in 0 ..< {n} {{ xs[0][\"k\", default: []].push(i) }}\nreturn xs[0][\"k\"]?.count ?? 0 }}"
         )
     };
-    let (small, r1) = run_ir_timed(&mk(8_000));
-    let (large, r2) = run_ir_timed(&mk(32_000));
-    assert!(
-        r1.starts_with("value 8000;") && r2.starts_with("value 32000;"),
-        "{r1} / {r2}"
-    );
-    let ratio = large / small.max(1e-6);
-    assert!(
-        ratio < 9.0,
-        "4x the pushes took {ratio:.1}x the time ({small:.3}s, {large:.3}s)"
-    );
+    for n in [8_000usize, 32_000] {
+        let c = checked(&mk(n));
+        let p = lowered(&c, "main").expect("lowers");
+        let budget = Budget {
+            steps: 2_000_000_000,
+            depth: 372,
+            cells: 2_000_000_000,
+        };
+        let (ex, copies) = ir_copies(&c, &p, "main", budget);
+        let got = account(&ex);
+        assert!(got.starts_with(&format!("value {n};")), "{got}");
+        assert_eq!(copies, 0, "{n} pushes copied a shared value {copies} times");
+    }
 }
 
 /// A top-level constant is computed once, at lowering, outside the run's budget: with the cell
@@ -75,4 +63,15 @@ fn two_new_map_keys_in_one_place_are_charged_one_at_a_time() {
     };
     let (t, i) = both(src, "main", budget).expect("lowers");
     assert_eq!(t.counts, i.counts, "{}\n{}", account(&t), account(&i));
+}
+
+/// A default is stored where the operation runs, not where the place is evaluated: when the value
+/// of `m[k, default: 0] += try risky()` fails, the key was never added (and no cell charged), as
+/// in bench-eval.
+#[test]
+fn a_default_is_not_stored_when_the_value_fails() {
+    let src = "fn risky(x: int) -> int fails { if x > 0 { fail(\"no\") }\nreturn x }\nfn add(m: inout [String: int]) -> int fails { m[\"k\", default: 0] += try risky(1)\nreturn 0 }\nfn main() -> int { var m: [String: int] = []\nmatch add(&m) {\n .ok(v) => { m[\"z\"] = v }\n .failed(e) => { m[\"y\"] = 1 }\n}\nreturn m.count }";
+    let (t, i) = both(src, "main", Budget::default()).expect("lowers");
+    assert!(account(&t).starts_with("value 1;"), "{}", account(&t));
+    assert_eq!(account(&t), account(&i));
 }

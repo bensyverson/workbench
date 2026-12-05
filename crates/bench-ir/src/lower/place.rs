@@ -1,8 +1,8 @@
 //! Places: what an assignment, a compound assignment, a changing call or an `inout` argument
 //! names. Each index and key goes into a local first, in the order written, so
 //! `[decide.assign-order]` (place, then value, then check and store) shows in the IR. A map
-//! entry's `default:` is evaluated only when the key is missing (`[decide.map-default-lazy]`):
-//! the local the place names holds the entry's present value, or else the default.
+//! entry's `default:` is evaluated only when the key is missing (`[decide.map-default-lazy]`), and
+//! stored then, so no place carries a default.
 
 use super::R;
 use super::fx::Fx;
@@ -11,6 +11,15 @@ use crate::types::{Ty, TypeId};
 use bench_check::{IndexKind, Res};
 use bench_syntax::ast::{ExprId as AExpr, ExprKind as K};
 use wb_base::Span;
+
+/// A map entry's `default:` that a place names: the key was `missing` when the place was
+/// evaluated, and `default` holds `some(<the default>)` then (else `none`), to store at `place`.
+pub(crate) struct Insert {
+    place: Place,
+    missing: LocalId,
+    default: LocalId,
+    val: TypeId,
+}
 
 impl Fx<'_, '_> {
     /// The place an expression names, with its indexes and keys already in locals. A place flow
@@ -69,41 +78,65 @@ impl Fx<'_, '_> {
         let Ty::Map { val, .. } = self.kind(mt) else {
             return Err(self.internal(sp, "a map index into a non-map"));
         };
-        let dl = match default {
-            None => {
-                // A plain store: the entry is overwritten, never read, so it has no default.
-                return Ok(p.with(Step::Entry { key, default: None }));
-            }
-            Some(d) => {
-                // The default is a key expression: bench-eval runs it, when the key is missing,
-                // before the path to the map is bounds-checked, so the test cannot read the
-                // path (`KeyMissing` never traps). A missing parent counts as a missing key.
-                let bool_ = self.tys().bool_();
-                let missing = self.e(bool_, ExprKind::KeyMissing { place: p.clone(), key });
-                // The local holds the default alone, set only when the key is missing: holding
-                // the existing value too would share the live list, and a push would copy it.
-                let dl = self.local("d", val);
-                self.at(sp);
-                self.emit(StmtKind::Declare(dl));
-                let ((), stmts) = self.capture(|fx| {
-                    if let Some(v) = fx.arm_value(d, val)? {
-                        fx.at(sp);
-                        fx.emit(StmtKind::Set(Place::local(dl), v));
-                    }
-                    Ok(())
-                })?;
-                let then = self.fb.block(stmts);
-                let els = self.fb.block(vec![]);
-                self.at(sp);
-                self.emit(StmtKind::If {
-                    cond: missing,
-                    then,
-                    els,
-                });
-                dl
-            }
+        let entry = p.clone().with(Step::Entry(key));
+        let Some(d) = default else {
+            // A plain store: the entry is overwritten, never read.
+            return Ok(entry);
         };
-        Ok(p.with(Step::Entry { key, default: Some(dl) }))
+        // The default is a key expression: bench-eval runs it, when the key is missing, before
+        // the path to the map is bounds-checked, so the test cannot read the path (`KeyMissing`
+        // never traps; a missing parent counts as a missing key). The place that follows names a
+        // plain entry; the default is stored where the operation runs (`flush_inserts`), after
+        // the arguments and the value, as bench-eval adds the key.
+        let bool_ = self.tys().bool_();
+        let test = self.e(bool_, ExprKind::KeyMissing { place: p.clone(), key });
+        let missing = self.spill_local("miss", test);
+        let opt_val = self.tys().opt(val);
+        let cond = self.e(bool_, ExprKind::Local(missing));
+        let held = self.cond_value(
+            cond,
+            opt_val,
+            sp,
+            |fx| Ok(fx.arm_value(d, val)?.map(|v| fx.e(opt_val, ExprKind::Wrap(v)))),
+            |fx| Ok(Some(fx.e(opt_val, ExprKind::None))),
+        )?;
+        let default = match self.fb.get_expr(held).kind {
+            ExprKind::Local(l) => l,
+            _ => self.spill_local("d", held),
+        };
+        self.inserts.push(Insert {
+            place: entry.clone(),
+            missing,
+            default,
+            val,
+        });
+        Ok(entry)
+    }
+
+    /// Lowers the places `f` names, with the defaults they would store: `f` runs the place, then
+    /// whatever is evaluated before the operation; the caller calls `flush_inserts` last.
+    pub fn with_inserts<T>(&mut self, f: impl FnOnce(&mut Self) -> R<T>) -> R<(T, Vec<Insert>)> {
+        let outer = std::mem::take(&mut self.inserts);
+        let r = f(self);
+        let mine = std::mem::replace(&mut self.inserts, outer);
+        r.map(|t| (t, mine))
+    }
+
+    /// Stores each default whose key was missing, outermost map first, so a push or a compound
+    /// store through the place changes the entry in place.
+    pub fn flush_inserts(&mut self, inserts: &[Insert], sp: Span) {
+        for i in inserts {
+            let bool_ = self.tys().bool_();
+            let cond = self.e(bool_, ExprKind::Local(i.missing));
+            let opt_val = self.tys().opt(i.val);
+            self.at(sp);
+            let held = self.e(opt_val, ExprKind::Local(i.default));
+            let v = self.e(i.val, ExprKind::Unwrap(held));
+            let set = self.fb.stmt(StmtKind::Set(i.place.clone(), v));
+            let then = self.fb.block(vec![set]);
+            let els = self.fb.block(vec![]);
+            self.emit(StmtKind::If { cond, then, els });
+        }
     }
 
     /// The type of the value a place names, walked from its local's type.
@@ -116,7 +149,7 @@ impl Fx<'_, '_> {
                 (Step::Comp(_), Ty::Vec(v)) => Some(self.tys().float(v.of)),
                 (Step::Index(_), Ty::List { elem, .. }) => Some(elem),
                 (Step::Index(_), Ty::Bytes) => Some(self.tys().int(crate::types::IntTy::U8)),
-                (Step::Entry { .. }, Ty::Map { val, .. }) => Some(val),
+                (Step::Entry(_), Ty::Map { val, .. }) => Some(val),
                 (Step::Unwrap, Ty::Opt(inner)) => Some(inner),
                 _ => None,
             }

@@ -239,15 +239,9 @@ fn a_map_entry_names_a_key_of_the_maps_key_type() {
                     lit_str(b, c.str_, "a")
                 };
                 let kl = let_(b, key, ke);
-                let d = b.local("d", c.i32);
-                let de = lit_i32(b, c.i32, 0);
-                let dl = let_(b, d, de);
                 let v = lit_i32(b, c.i32, 1);
-                let set = b.stmt(StmtKind::Set(
-                    Place::local(mp).with(Step::Entry { key, default: Some(d) }),
-                    v,
-                ));
-                vec![s, kl, dl, set]
+                let set = b.stmt(StmtKind::Set(Place::local(mp).with(Step::Entry(key)), v));
+                vec![s, kl, set]
             })
         },
         Rule::BadPlace,
@@ -664,10 +658,10 @@ fn a_literal_has_the_counts_and_indexes_its_type_asks_for() {
     }
 }
 
-/// A map entry with no default is a plain store's last step and nothing else: a read, a changing
-/// call and a store through it all read the entry first, where a missing key means the default.
+/// A map entry carries no default (lowering stores it first), so a plain store, a read, a changing
+/// call and a store through it all name the same place and verify.
 #[test]
-fn an_entry_with_no_default_is_only_the_last_step_of_a_plain_store() {
+fn an_entry_is_a_place_in_a_store_a_read_a_change_and_a_store_through_it() {
     let build = |use_: u8| {
         let mut c = Ctx::new();
         let ints = c.p.types.list(c.i32, None);
@@ -676,7 +670,7 @@ fn an_entry_with_no_default_is_only_the_last_step_of_a_plain_store() {
         let m = b.param("m", map, ParamMode::Value);
         let k = b.param("k", c.str_, ParamMode::Value);
         let i = b.param("i", c.i32, ParamMode::Value);
-        let step = Step::Entry { key: k, default: None };
+        let step = Step::Entry(k);
         let stmt = match use_ {
             // m[k] = []: a plain store.
             0 => {
@@ -709,8 +703,7 @@ fn an_entry_with_no_default_is_only_the_last_step_of_a_plain_store() {
         c.add(b);
         c.p
     };
-    assert_passes(&build(0));
-    for broken in 1..=3 {
-        assert_finds(&build(broken), Rule::BadPlace);
+    for use_ in 0..=3 {
+        assert_passes(&build(use_));
     }
 }

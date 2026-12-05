@@ -1,4 +1,4 @@
-//! Places at run time: the path of a `Place` resolved once (its index, key and default locals
+//! Places at run time: the path of a `Place` resolved once (its index and key locals
 //! read), then followed with `Rc::make_mut` so a value held once changes in place and a shared
 //! one is copied at the first shared level. Every walk is a loop.
 
@@ -13,7 +13,7 @@ pub(super) enum Seg {
     Item(usize),
     Comp(usize),
     Index(i64),
-    Key(Val, Option<Val>),
+    Key(Val),
     Unwrap,
 }
 
@@ -31,14 +31,14 @@ fn resolve(locals: &[Val], place: &Place, out: &mut Vec<Seg>) -> Result<(), Plac
             Step::Item(i) => Seg::Item(*i as usize),
             Step::Comp(i) => Seg::Comp(*i as usize),
             Step::Index(l) => Seg::Index(get(*l)?.as_int()),
-            Step::Entry { key, default } => Seg::Key(get(*key)?.clone(), default.map(|d| get(d).cloned()).transpose()?),
+            Step::Entry(key) => Seg::Key(get(*key)?.clone()),
             Step::Unwrap => Seg::Unwrap,
         });
     }
     Ok(())
 }
 
-/// The value at `path` below `root`; a missing map key reads as its default.
+/// The value at `path` below `root`.
 pub(super) fn read(root: &Val, path: &[Seg]) -> Result<Val, PlaceErr> {
     let mut cur = root;
     for (i, seg) in path.iter().enumerate() {
@@ -55,7 +55,7 @@ pub(super) fn read(root: &Val, path: &[Seg]) -> Result<Val, PlaceErr> {
                     None => Err(PlaceErr::Index),
                 };
             }
-            (Seg::Key(k, d), Val::Map(m)) => m.get(&Key(k.clone())).or(d.as_ref()).ok_or(PlaceErr::Bad)?,
+            (Seg::Key(k), Val::Map(m)) => m.get(&Key(k.clone())).ok_or(PlaceErr::Bad)?,
             (Seg::Unwrap, v) if !matches!(v, Val::None) => v,
             _ => return Err(PlaceErr::Bad),
         };
@@ -71,7 +71,7 @@ pub(super) fn key_missing(root: &Val, path: &[Seg], key: &Val) -> bool {
             (Seg::Field(k), Val::Record(r)) => r.fields.get(*k),
             (Seg::Item(k), Val::Tuple(t)) => t.get(*k),
             (Seg::Index(k), Val::List(xs)) => usize::try_from(*k).ok().and_then(|k| xs.get(k)),
-            (Seg::Key(k, d), Val::Map(m)) => m.get(&Key(k.clone())).or(d.as_ref()),
+            (Seg::Key(k), Val::Map(m)) => m.get(&Key(k.clone())),
             (Seg::Unwrap, v) if !matches!(v, Val::None) => Some(v),
             _ => None,
         };
@@ -83,27 +83,43 @@ pub(super) fn key_missing(root: &Val, path: &[Seg], key: &Val) -> bool {
     !matches!(cur, Val::Map(m) if m.contains_key(&Key(key.clone())))
 }
 
+/// What walking a path cost: map keys added (a cell each) and shared values copied.
+#[derive(Default)]
+pub(super) struct Cost {
+    added: usize,
+    copies: u64,
+}
+
+/// The value behind `rc` for changing, copied first when another holder shares it (counted: a
+/// copy per push is how a loop of pushes turns quadratic).
+fn own<'a, X: Clone>(rc: &'a mut Rc<X>, cost: &mut Cost) -> &'a mut X {
+    if Rc::strong_count(rc) > 1 {
+        cost.copies += 1;
+    }
+    Rc::make_mut(rc)
+}
+
 pub(super) enum Slot<'a> {
     Val(&'a mut Val),
     Comp(&'a mut f64),
 }
 
 /// One step down a path to a value (not a vector component, which is no `Val`).
-fn step<'a>(seg: &Seg, cur: &'a mut Val, added: &mut usize) -> Result<&'a mut Val, PlaceErr> {
+fn step<'a>(seg: &Seg, cur: &'a mut Val, cost: &mut Cost) -> Result<&'a mut Val, PlaceErr> {
     Ok(match (seg, cur) {
-        (Seg::Field(k), Val::Record(r)) => Rc::make_mut(r).fields.get_mut(*k).ok_or(PlaceErr::Bad)?,
-        (Seg::Item(k), Val::Tuple(t)) => Rc::make_mut(t).get_mut(*k).ok_or(PlaceErr::Bad)?,
+        (Seg::Field(k), Val::Record(r)) => own(r, cost).fields.get_mut(*k).ok_or(PlaceErr::Bad)?,
+        (Seg::Item(k), Val::Tuple(t)) => own(t, cost).get_mut(*k).ok_or(PlaceErr::Bad)?,
         (Seg::Index(k), Val::List(xs)) => {
             let n = xs.len();
             let k = usize::try_from(*k).ok().filter(|k| *k < n).ok_or(PlaceErr::Index)?;
-            Rc::make_mut(xs).get_mut(k).ok_or(PlaceErr::Bad)?
+            own(xs, cost).get_mut(k).ok_or(PlaceErr::Bad)?
         }
-        (Seg::Key(k, d), Val::Map(m)) => {
-            let m = Rc::make_mut(m);
+        (Seg::Key(k), Val::Map(m)) => {
+            let m = own(m, cost);
             let key = Key(k.clone());
             if !m.contains_key(&key) {
-                m.insert(key.clone(), d.clone().unwrap_or(Val::Unit));
-                *added += 1;
+                m.insert(key.clone(), Val::Unit);
+                cost.added += 1;
             }
             m.get_mut(&key).ok_or(PlaceErr::Bad)?
         }
@@ -112,26 +128,26 @@ fn step<'a>(seg: &Seg, cur: &'a mut Val, added: &mut usize) -> Result<&'a mut Va
     })
 }
 
-/// The slot at `path`, copying each shared level; a missing map key on the way is added with its
-/// default (`added` counts them, a cell each).
-pub(super) fn slot<'a>(root: &'a mut Val, path: &[Seg], added: &mut usize) -> Result<Slot<'a>, PlaceErr> {
+/// The slot at `path`, copying each shared level; a missing map key is added, as a placeholder
+/// the store then fills (a plain store; `cost` counts them, a cell each, and the copies).
+pub(super) fn slot<'a>(root: &'a mut Val, path: &[Seg], cost: &mut Cost) -> Result<Slot<'a>, PlaceErr> {
     let mut cur = root;
     let Some((last, init)) = path.split_last() else {
         return Ok(Slot::Val(cur));
     };
     for seg in init {
-        cur = step(seg, cur, added)?;
+        cur = step(seg, cur, cost)?;
     }
     if let Seg::Comp(k) = last {
         return match cur {
             Val::Vec(n, a) | Val::VecF(n, a) if *k < *n as usize => {
-                Rc::make_mut(a).get_mut(*k).map(Slot::Comp).ok_or(PlaceErr::Bad)
+                own(a, cost).get_mut(*k).map(Slot::Comp).ok_or(PlaceErr::Bad)
             }
             Val::Vec(..) | Val::VecF(..) => Err(PlaceErr::Index),
             _ => Err(PlaceErr::Bad),
         };
     }
-    Ok(Slot::Val(step(last, cur, added)?))
+    Ok(Slot::Val(step(last, cur, cost)?))
 }
 
 impl<T: Tracer> Interp<'_, T> {
@@ -153,7 +169,7 @@ impl<T: Tracer> Interp<'_, T> {
         Ok(segs)
     }
 
-    /// Reads the place (a missing key gives its default).
+    /// Reads the place.
     pub(super) fn place_read(&mut self, place: &Place) -> R {
         let segs = self.segs(place)?;
         let r = match self.frames.last().and_then(|f| f.locals.get(place.local.index())) {
@@ -193,13 +209,13 @@ impl<T: Tracer> Interp<'_, T> {
 
     fn place_with<X>(&mut self, place: &Place, f: impl FnOnce(Slot<'_>) -> X) -> R<X> {
         let segs = self.segs(place)?;
-        let mut added = 0usize;
+        let mut cost = Cost::default();
         let r = match self
             .frames
             .last_mut()
             .and_then(|f| f.locals.get_mut(place.local.index()))
         {
-            Some(root) => slot(root, &segs, &mut added).map(f),
+            Some(root) => slot(root, &segs, &mut cost).map(f),
             None => Err(PlaceErr::Bad),
         };
         self.scratch = segs;
@@ -207,7 +223,8 @@ impl<T: Tracer> Interp<'_, T> {
         // A new map key is a cell; storing over an old one is not.
         // One at a time, as bench-eval adds them: a budget that runs out between two keys stops
         // with the first one's cell counted, not both.
-        for _ in 0..added {
+        self.copies += cost.copies;
+        for _ in 0..cost.added {
             self.charge_here(1)?;
         }
         Ok(out)

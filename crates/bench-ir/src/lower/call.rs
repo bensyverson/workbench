@@ -234,18 +234,27 @@ impl Fx<'_, '_> {
         &mut self,
         srcs: &[(Option<AExpr>, bool, TypeId, Option<AExpr>)],
         decl: DeclRef,
-        _sp: Span,
+        sp: Span,
     ) -> R<Vec<Arg>> {
         let mut parts: Vec<(Arg, Vec<StmtId>)> = Vec::new();
-        for (x, inout, pt, default) in srcs {
-            let (arg, stmts) = self.capture(|fx| match (x, default) {
-                (Some(x), _) => fx.arg(*x, *inout, Some(*pt)),
-                (None, Some(dflt)) => Ok(Arg::Value(fx.in_decl(decl, |fx| fx.expr_as(*dflt, *pt))?)),
-                (None, None) => Err(fx.internal(Span::new(0, 0), "a missing argument with no default")),
-            })?;
-            parts.push((arg, stmts));
-        }
-        let last = parts.iter().rposition(|(_, s)| !s.is_empty());
+        let ((), inserts) = self.with_inserts(|fx| {
+            for (x, inout, pt, default) in srcs {
+                let (arg, stmts) = fx.capture(|fx| match (x, default) {
+                    (Some(x), _) => fx.arg(*x, *inout, Some(*pt)),
+                    (None, Some(dflt)) => Ok(Arg::Value(fx.in_decl(decl, |fx| fx.expr_as(*dflt, *pt))?)),
+                    (None, None) => Err(fx.internal(Span::new(0, 0), "a missing argument with no default")),
+                })?;
+                parts.push((arg, stmts));
+            }
+            Ok(())
+        })?;
+        // A default an `inout` place names is stored after every argument ran, so each value
+        // that is not simple is bound first.
+        let last = if inserts.is_empty() {
+            parts.iter().rposition(|(_, s)| !s.is_empty())
+        } else {
+            Some(parts.len())
+        };
         let mut out = Vec::new();
         for (i, (arg, stmts)) in parts.into_iter().enumerate() {
             if let Some(b) = self.cur.last_mut() {
@@ -256,6 +265,7 @@ impl Fx<'_, '_> {
                 a => a,
             });
         }
+        self.flush_inserts(&inserts, sp);
         Ok(out)
     }
 
@@ -315,7 +325,7 @@ impl Fx<'_, '_> {
     /// of the place the first argument names. The other arguments run after the place's indexes
     /// and before the change (`[decide.changing-call-reads]`).
     fn change_call(&mut self, name: &str, args: &[AExpr], sp: Span) -> R<ExprId> {
-        let place = self.place_of(args[0])?;
+        let (place, inserts) = self.with_inserts(|fx| fx.place_of(args[0]))?;
         let pt = self.place_type(&place, sp)?;
         let int = self.tys().int(crate::types::IntTy::I32);
         let u8t = self.tys().int(crate::types::IntTy::U8);
@@ -338,11 +348,20 @@ impl Fx<'_, '_> {
             _ => return Err(self.unsupported(sp, &format!("`{name}` on this type"))),
         };
         let items: Vec<(AExpr, Option<TypeId>)> = args[1..].iter().copied().zip(wants).collect();
-        let es = self.in_order(&items, |fx, (x, w)| match w {
+        let mut es = self.in_order(&items, |fx, (x, w)| match w {
             Some(w) => fx.expr_as(x, w),
             None => fx.expr(x),
         })?;
         self.at(sp);
+        if !inserts.is_empty() {
+            // The arguments read the map as it was before the default is stored.
+            for e in &mut es {
+                if !self.is_simple(*e) {
+                    *e = self.spill("t", *e);
+                }
+            }
+            self.flush_inserts(&inserts, sp);
+        }
         let (dst, result) = match (op, pk) {
             (ChangeOp::RemoveFirst | ChangeOp::RemoveLast, Ty::List { elem, .. }) => {
                 let l = self.local("item", elem);

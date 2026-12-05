@@ -44,6 +44,13 @@ pub fn ir(c: &Checked, p: &Program, entry: &str, args: Vec<bench_rt::Val>, budge
     it.execute(entry, args, budget)
 }
 
+/// The IR interpreter's run, with how many times a change copied a value another holder shared.
+pub fn ir_copies(c: &Checked, p: &Program, entry: &str, budget: Budget) -> (Execution, u64) {
+    let mut it = Interp::new(p).expect("builds").with_checked(c);
+    let ex = it.execute(entry, Vec::new(), budget);
+    (ex, it.copies())
+}
+
 /// A one-line account of a run: the value, the failure, the trap (kind, file, span, function) or
 /// the error, and the counts.
 pub fn account(e: &Execution) -> String {

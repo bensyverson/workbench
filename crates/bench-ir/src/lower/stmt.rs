@@ -185,10 +185,14 @@ impl Fx<'_, '_> {
     }
 
     fn assign(&mut self, op: AssignOp, target: AExpr, value: AExpr, sp: Span) -> R<()> {
-        let place = self.place_of(target)?;
+        let (place, inserts) = self.with_inserts(|fx| fx.place_of(target))?;
         let pt = self.place_type(&place, sp)?;
         let mut v = self.expr_as(value, pt)?;
         self.at(sp);
+        if !inserts.is_empty() && !self.is_simple(v) {
+            v = self.spill("v", v);
+        }
+        self.flush_inserts(&inserts, sp);
         if op != AssignOp::Set {
             // The value runs before the old one is read and the store checks its index. A call in
             // it may change the target (`x += f(&x)`), so even a plain local's old value is read
