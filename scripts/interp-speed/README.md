@@ -26,6 +26,14 @@ node scripts/interp-speed/time.mjs [--samples N] [--only fm|spot|raw] [--wb <pat
 
 [`wasm-check.html`](wasm-check.html) is a page that generates wasm bytes at run time and compiles them five ways (and in a blob Worker), then prints the page's CSP from a provoked violation report. Open it from `file://` or publish it as an artifact; `#machine` holds a plain-text copy of the results.
 
+[`table-probe/`](table-probe/) is the bench-wasm design's probe (`project/2026-12-05-bench-wasm-design.md`, section 5): a stand-in core that exports its memory and function table, and `probe.mjs`, which generates a module at run time that imports both, and has the core call it through a function pointer (main thread and Worker). Build and run:
+
+```sh
+RUSTFLAGS="-C link-arg=--export-table -C link-arg=--growable-table -C link-arg=-zstack-size=25165824" cargo build --release \
+  --target wasm32-unknown-unknown --manifest-path scripts/interp-speed/table-probe/Cargo.toml
+node scripts/interp-speed/table-probe/probe.mjs
+```
+
 ## Traps
 
 - **Absolute times move 20–30% with the machine's load** → compare ratios within one run, and print `uptime` beside a run you record. (confirmed 2026-12-05)

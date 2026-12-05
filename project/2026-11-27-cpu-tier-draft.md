@@ -84,6 +84,8 @@ Rejected: a pragma per function (`// @cpu`), which is a second language in comme
 
 ## 4. Memory in wasm
 
+> **Superseded 2026-12-05 ([the bench-wasm design](2026-12-05-bench-wasm-design.md), section 2).** This section assumed lists with JavaScript's reference semantics. Bench became values-only ([the foundations](2026-12-04-bench-language-foundations.md) §3) and §6 there ruled reference counting with copy-on-write, so compiled Bench counts references; the arena survives as a region per run, freed at once when the run ends or traps. Inputs and results still cross by copy at the entry call. The rejection of reference counting below no longer holds.
+
 **One bump arena per call into the tier. No collector, no reference counts, no copy on assignment.**
 
 - An **entry call** is one call from the host into CPU-tier code: a runtime calling a CPU slot, a package function, or a CPU-tier step. At entry, the host copies the arguments into linear memory (lists as a length, a capacity and the items; strings as a length and code units; structs field by field). The call allocates by bumping a pointer and frees nothing. At exit, the result is copied out to plain JavaScript values, and the pointer resets.
