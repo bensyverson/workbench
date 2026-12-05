@@ -1,0 +1,126 @@
+//! MODULES.md "Params": `param(<value>, in: <lo>...<hi>)` at build time, `Param<f64>` and
+//! `Param<int>` as types and builder fields, a param read by `.value`.
+
+mod common;
+
+use bench_check::*;
+
+// ---- [builder.param] `<f>: Param<T>` once, with a param ----
+ok!(
+    builder_param_ok,
+    "builder.param",
+    "builder B { t: String, g: Param<f64>, n: Param<int>? }\nlet p = B().t(\"a\").g(param(0.5, in: 0...1))\nlet q = B().t(\"a\").g(param(0.5, in: 0...1)).n(param(3, in: 1...8))"
+);
+bad!(
+    builder_param_plain_number_bad,
+    "builder.param",
+    codes::MISMATCH,
+    "builder B { g: Param<f64> }\nlet p = B().g(0.5)"
+);
+bad!(
+    builder_param_missing_bad,
+    "builder.param",
+    codes::BUILDER_COUNT,
+    "builder B { t: String, g: Param<f64> }\nlet p = B().t(\"a\")"
+);
+
+// ---- [param.make] a param is made at build time, with a value and an `in:` range ----
+ok!(
+    param_make_ok,
+    "param.make",
+    "let vol = param(0.5, in: 0...1)\nlet steps = param(4, in: 1...16)"
+);
+bad!(
+    param_make_in_fn_bad,
+    "param.make",
+    codes::BAD_OPERAND,
+    "fn f() { let v = param(0.5, in: 0...1) }"
+);
+bad!(
+    param_make_no_range_bad,
+    "param.make",
+    codes::ARITY,
+    "let vol = param(0.5)"
+);
+bad!(
+    param_make_not_number_bad,
+    "param.make",
+    codes::MISMATCH,
+    "let vol = param(\"loud\", in: 0...1)"
+);
+
+// ---- [param.slider] a top-level param is a slider by itself, and a lambda uses it by name ----
+ok!(
+    param_slider_ok,
+    "param.slider",
+    "let vol = param(0.5, in: 0...1)\nbuilder B { f: (f64) -> f64 }\nlet p = B().f((x) => x * vol.value)"
+);
+bad!(
+    param_slider_plain_number_bad,
+    "param.slider",
+    codes::MISMATCH,
+    "let vol: Param<f64> = 0.5"
+);
+
+// ---- [param.type] the type is `Param<f64>` or `Param<int>`; `.value` is its value ----
+ok!(
+    param_type_ok,
+    "param.type",
+    "let vol: Param<f64> = param(0.5, in: 0...1)\nlet n: Param<int> = param(3, in: 1...8)\nfn f() -> f64 { return vol.value }\nfn g() -> int { return n.value }"
+);
+bad!(
+    param_type_other_bad,
+    "param.type",
+    codes::UNKNOWN_TYPE,
+    "let s: Param<String> = param(0.5, in: 0...1)"
+);
+bad!(
+    param_type_value_bad,
+    "param.type",
+    codes::MISMATCH,
+    "let n = param(3, in: 1...8)\nfn g() -> f64 { return n.value }"
+);
+
+// ---- [param.id] a param is read through `.value`, never changed by code ----
+ok!(
+    param_id_ok,
+    "param.id",
+    "let vol = param(0.5, in: 0...1)\nfn loud() -> bool { return vol.value > 0.8 }"
+);
+bad!(
+    param_id_write_bad,
+    "param.id",
+    codes::NOT_ASSIGNABLE,
+    "let vol = param(0.5, in: 0...1)\nfn f() { vol.value = 1.0 }"
+);
+
+// ---- [settle.param-call] only as a top-level let's whole value or a Param field's argument ----
+ok!(
+    param_call_ok,
+    "settle.param-call",
+    "let a = param(50, in: 0...500)\nlet b: Param<f64> = param(50, in: 0...500.5)\nfn f() -> int { return a.value }\nfn g() -> f64 { return b.value }"
+);
+bad!(
+    param_call_expression_bad,
+    "settle.param-call",
+    codes::BAD_OPERAND,
+    "let a = param(1.0, in: 0...2) + 1.0"
+);
+bad!(
+    param_call_default_bad,
+    "settle.param-call",
+    codes::BAD_OPERAND,
+    "builder B { g: Param<f64> = param(0.5, in: 0...1) }"
+);
+bad!(
+    param_call_out_of_range_bad,
+    "settle.param-call",
+    codes::LITERAL_RANGE,
+    "let a = param(5.0, in: 0...1)"
+);
+bad!(
+    param_call_inference_bad,
+    "settle.param-call",
+    codes::MISMATCH,
+    "let a: Param<int> = param(50, in: 0...500.5)"
+);

@@ -35,7 +35,7 @@ pub(crate) fn is_passthrough(name: &str) -> bool {
 pub(crate) fn is_changing(name: &str) -> bool {
     matches!(
         name,
-        "push" | "swapAt" | "truncate" | "removeFirst" | "removeLast" | "insert" | "remove"
+        "push" | "swapAt" | "truncate" | "removeFirst" | "removeLast" | "insert" | "remove" | "next"
     )
 }
 
@@ -95,9 +95,12 @@ pub record Report { level: Level = .error, message: String, tip: String? = none,
 pub union Clock { tick(seconds: f64), frame, demand }
 pub record Time { now: f64, dt: f64 }
 pub record Rng { state: u32 }
+pub record ParamF64 { value: f64 }
+pub record ParamInt { value: int }
 let pi: f64 = 0.0
 let inf: f64 = 0.0
 let nan: f64 = 0.0
+fn next(r: inout Rng) -> f64 {}
 fn trim(s: String) -> String {}
 fn trimStart(s: String) -> String {}
 fn trimEnd(s: String) -> String {}

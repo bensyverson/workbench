@@ -79,6 +79,9 @@ pub(crate) fn resolve_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
                         ty
                     }
                 }
+                None if param_call_type(src, file, *value).is_some() => {
+                    param_call_type(src, file, *value).map_or(ERROR, |int| crate::typeres::param_record(src, sema, int))
+                }
                 None => match chain_builder(src, file, *value) {
                     // A Program's type is its chain's (`[program.let]`).
                     Some(b) => {
@@ -405,6 +408,7 @@ pub(crate) fn check_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
                 return;
             };
             with_cx(src, sema, d, Ctx::Const, |cx| {
+                cx.param_allowed.push(*value);
                 cx.expr_as(*value, ty);
             });
         }
@@ -574,6 +578,45 @@ pub(crate) fn const_order(src: &Sources, sema: &mut Sema) -> Vec<DeclRef> {
 }
 
 /// The builder a chain `<B>().<step>(...)...` starts with, found by its syntax alone.
+/// `param(<value>, in: ...)` written as a constant's value: whether it makes a `Param<int>`
+/// (an integer literal) or a `Param<f64>` (`[param.make]`).
+fn param_call_type(src: &Sources, file: FileId, e: ExprId) -> Option<bool> {
+    let ast = &src.files[file.0 as usize].parsed.ast;
+    let ExprKind::Call { callee, args } = &ast[e].kind else {
+        return None;
+    };
+    if !matches!(&ast[*callee].kind, ExprKind::Ident(n) if n == "param") {
+        return None;
+    }
+    if matches!(
+        src.scopes[file.0 as usize].lookup("param"),
+        crate::scope::Lookup::One(_)
+    ) {
+        return None;
+    }
+    Some(param_is_int(ast, args))
+}
+
+/// `param(50, in: 0...500)` is a `Param<int>`; a float literal among the value and the bounds
+/// makes it a `Param<f64>` (`[settle.param-call]`).
+pub(crate) fn param_is_int(ast: &Ast, args: &[Arg]) -> bool {
+    fn whole(ast: &Ast, e: ExprId) -> bool {
+        match &ast[e].kind {
+            ExprKind::Int { .. } => true,
+            ExprKind::Unary { operand, .. } => whole(ast, *operand),
+            ExprKind::Paren(inner) => whole(ast, *inner),
+            _ => false,
+        }
+    }
+    let Some(first) = args.first() else { return false };
+    let bounds = args.get(1).map(|a| &ast[a.value].kind);
+    whole(ast, first.value)
+        && match bounds {
+            Some(ExprKind::Bounds { lo, hi }) => whole(ast, *lo) && whole(ast, *hi),
+            _ => true,
+        }
+}
+
 fn chain_builder(src: &Sources, file: FileId, e: ExprId) -> Option<DeclRef> {
     let ast = &src.files[file.0 as usize].parsed.ast;
     let mut cur = e;

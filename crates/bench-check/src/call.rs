@@ -45,6 +45,20 @@ impl Cx<'_> {
         {
             return self.clamped_call(callee, *object, span, exp);
         }
+        if matches!(&ast[callee].kind, ExprKind::Ident(n) if n == "param")
+            && !self.param_allowed.contains(&e)
+            && !matches!(self.src.scopes[self.file.0 as usize].lookup("param"), Lookup::One(_))
+            && self.find_local("param").is_none()
+        {
+            self.loose_args(args);
+            self.err(
+                span,
+                codes::BAD_OPERAND,
+                "`param(...)` is the whole value of a top-level `let`, or the argument of a `Param` field.".to_string(),
+                "Write `let <name> = param(<value>, in: <lo>...<hi>)`; a field default and an expression around it are refused.",
+            );
+            return Out::plain(ERROR);
+        }
         match &ast[callee].kind {
             ExprKind::Ident(name) => self.call_named(callee, name, args, span, exp),
             ExprKind::Member { object, name, optional } => {
@@ -100,6 +114,21 @@ impl Cx<'_> {
         if let Some(target) = numeric_type(name) {
             self.record(callee, target, Res::Ctor);
             return self.convert_call(target, args, span);
+        }
+        if name == "site" {
+            let out = self.site_call(args, span);
+            self.record(callee, out.ty, Res::Ctor);
+            return out;
+        }
+        if name == "reads" {
+            let out = self.reads_call(args, span);
+            self.record(callee, out.ty, Res::Ctor);
+            return out;
+        }
+        if name == "param" {
+            let out = self.param_call(args, span);
+            self.record(callee, out.ty, Res::Ctor);
+            return out;
         }
         if let Some(out) = self.builtin_ctor(name, args, span, exp) {
             self.record(callee, out.ty, Res::Ctor);
@@ -158,7 +187,12 @@ impl Cx<'_> {
                 self.record(callee, t, Res::Const(d));
                 self.call_function_value(t, args, span)
             }
-            Decl::Name { .. } | Decl::Builder { .. } | Decl::Language { .. } => {
+            Decl::Name { .. } => {
+                let t = self.sema.types.intern(TyKind::NameKind(d));
+                self.record(callee, t, Res::Ctor);
+                self.name_from_text(t, name, args, span)
+            }
+            Decl::Builder { .. } | Decl::Language { .. } => {
                 self.loose_args(args);
                 self.err(
                     cspan,
@@ -168,6 +202,123 @@ impl Cx<'_> {
                 );
                 Out::plain(ERROR)
             }
+        }
+    }
+
+    /// `param(<value>, in: <lo>...<hi>)`: a number a person can change while the Program plays
+    /// (`[param.make]`). It is made at build time only: a top-level `let` or a `Param< <T> >` field.
+    fn param_call(&mut self, args: &[Arg], span: Span) -> Out {
+        let shape_ok = args.len() == 2
+            && args[0].label.is_none()
+            && args[1].label.as_deref() == Some("in")
+            && matches!(self.ast()[args[1].value].kind, ExprKind::Bounds { .. });
+        if !shape_ok {
+            self.loose_args(args);
+            self.err(
+                span,
+                codes::ARITY,
+                "`param` takes a value and an `in:` range.".to_string(),
+                "Write `param(<value>, in: <lo>...<hi>)`.",
+            );
+            return Out::plain(ERROR);
+        }
+        if matches!(self.ctx, crate::cx::Ctx::Fn) {
+            self.loose_args(args);
+            self.err(
+                span,
+                codes::BAD_OPERAND,
+                "A param is made at build time, not inside a function.".to_string(),
+                "Make it as a top-level `let` in a Program file, or as the argument of a `Param<...>` field.",
+            );
+            return Out::plain(ERROR);
+        }
+        let first = self.expr(args[0].value, None);
+        let first = self.sema.types.decay(first);
+        let int = crate::decls::param_is_int(self.ast(), args);
+        let base = if first == INT || first == F64 {
+            if int { INT } else { F64 }
+        } else {
+            first
+        };
+        if base == ERROR {
+            return Out::plain(ERROR);
+        }
+        let base = if base == INT || base == F64 {
+            base
+        } else {
+            if base != ERROR {
+                let shown = self.show(base);
+                self.err(
+                    self.span(args[0].value),
+                    codes::MISMATCH,
+                    format!("A param holds an `f64` or an `int`, found `{shown}`."),
+                    "Write `param(0.5, in: 0...1)` or `param(3, in: 1...8)`.",
+                );
+            }
+            return Out::plain(ERROR);
+        };
+        if let ExprKind::Bounds { lo, hi } = self.ast()[args[1].value].kind.clone() {
+            self.expr_as(lo, base);
+            self.expr_as(hi, base);
+            self.record(args[1].value, base, Res::None);
+            self.param_range(args[0].value, lo, hi);
+        }
+        Out::plain(crate::typeres::param_record(self.src, self.sema, int))
+    }
+
+    /// The value of a param lies in its range, and the range is the right way round
+    /// (`[settle.param-call]`), when the three are literals.
+    fn param_range(&mut self, value: ExprId, lo: ExprId, hi: ExprId) {
+        let num = |s: &Self, e: ExprId| -> Option<f64> {
+            match &s.ast()[e].kind {
+                ExprKind::Int { value, .. } | ExprKind::Float { value, .. } => Some(*value),
+                ExprKind::Unary {
+                    op: UnaryOp::Neg,
+                    operand,
+                } => match &s.ast()[*operand].kind {
+                    ExprKind::Int { value, .. } | ExprKind::Float { value, .. } => Some(-*value),
+                    _ => None,
+                },
+                _ => None,
+            }
+        };
+        let (Some(v), Some(l), Some(h)) = (num(self, value), num(self, lo), num(self, hi)) else {
+            return;
+        };
+        if l > h {
+            self.err(
+                self.span(lo),
+                codes::BAD_OPERAND,
+                "A param's range runs from low to high.".to_string(),
+                "Write `in: <lo>...<hi>` with `<lo>` at most `<hi>`.",
+            );
+        } else if v < l || v > h {
+            self.err(
+                self.span(value),
+                codes::LITERAL_RANGE,
+                "A param's value lies in its range.".to_string(),
+                "Start the param inside `in: <lo>...<hi>`.",
+            );
+        }
+    }
+
+    /// `<Name>(<text>)`: the name the text spells, or `none` (`[dataname.from-text]`).
+    fn name_from_text(&mut self, kind: TyId, name: &str, args: &[Arg], span: Span) -> Out {
+        let ok = args.len() == 1 && args[0].label.is_none() && !args[0].inout;
+        if !ok {
+            self.loose_args(args);
+            self.err(
+                span,
+                codes::ARITY,
+                format!("`{name}(<text>)` takes one `String`."),
+                "Give the text to look up: `<Name>(<text>)`.",
+            );
+            return Out::plain(ERROR);
+        }
+        self.expr_as(args[0].value, STRING);
+        match self.sema.types.optional(kind) {
+            Some(o) => Out::new(o, Res::NameFromText),
+            None => Out::plain(ERROR),
         }
     }
 

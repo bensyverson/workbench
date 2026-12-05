@@ -10,6 +10,10 @@ impl Fmt<'_> {
                 Some(q) => format!("{q}.{name}"),
                 None => name.clone(),
             },
+            // `(P) -> R?` is a function returning an optional: the function itself needs parentheses.
+            TypeKind::Optional(t) if matches!(self.ast[*t].kind, TypeKind::Func { .. }) => {
+                format!("({})?", self.ty(*t))
+            }
             TypeKind::Optional(t) => format!("{}?", self.ty(*t)),
             TypeKind::List { elem, max, min, last } => {
                 format!("[{}{}]", self.ty(*elem), self.limits(*min, *max, *last))

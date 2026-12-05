@@ -64,6 +64,35 @@ bad!(
     program!(".title(\"a\").note(\"n\").note(\"m\").curve((x) => x).voice(Tap().at(1))")
 );
 
+ok!(
+    builder_optional_function_ok,
+    "builder.optional",
+    "builder B { title: String, cb: ((int) -> int)? }\nlet a = B().title(\"a\")\nlet b = B().title(\"a\").cb((x) => x + 1)"
+);
+ok!(
+    builder_optional_default_lambda_ok,
+    "builder.optional",
+    "builder B { title: String, wrap: (int) -> int = (x) => x }\nlet a = B().title(\"a\")\nlet b = B().title(\"a\").wrap((x) => x * 2)"
+);
+bad!(
+    builder_optional_function_bad,
+    "builder.optional",
+    codes::BUILDER_COUNT,
+    "builder B { title: String, cb: ((int) -> int)? }\nlet p = B().title(\"a\").cb((x) => x).cb((x) => x)"
+);
+bad!(
+    builder_optional_default_lambda_bad,
+    "builder.optional",
+    codes::MISMATCH,
+    "builder B { title: String, wrap: (int) -> int = (x) => \"s\" }\nlet a = B().title(\"a\")"
+);
+bad!(
+    builder_optional_function_type_bad,
+    "builder.optional",
+    codes::MISMATCH,
+    "builder B { title: String, cb: ((int) -> int)? }\nlet p = B().title(\"a\").cb((x) => \"s\")"
+);
+
 // ---- [builder.list] any number of times, one item per call, limits in the brackets ----
 ok!(
     builder_list_ok,

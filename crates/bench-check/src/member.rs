@@ -263,6 +263,7 @@ impl Cx<'_> {
                 }
             }
             TyKind::Error => Out::plain(ERROR),
+            TyKind::NameKind(d) if self.is_data_kind(d) => Out::new(t, Res::Name),
             _ => {
                 let shown = self.show(t);
                 self.err(
@@ -309,6 +310,19 @@ impl Cx<'_> {
     pub(crate) fn value_member(&mut self, base: TyId, name: &str, span: Span) -> Option<(TyId, Res)> {
         match self.kind(base).clone() {
             TyKind::Record(d) => {
+                let kit = decl_of(self.src, d).head().name.clone();
+                if crate::ctor::opaque_kit(self.sema.is_core(d), &kit).is_some()
+                    && !(name == "value" && kit.starts_with("Param"))
+                {
+                    let shown = self.show(base);
+                    self.err(
+                        span,
+                        codes::KIT_OPAQUE,
+                        format!("`{shown}` is opaque: it has no member `{name}`."),
+                        "Compare it with `==`, or pass it on.",
+                    );
+                    return None;
+                }
                 if let Some(DeclInfo::Record { fields }) = self.sema.info(d)
                     && let Some(i) = fields.iter().position(|f| f.name == name)
                 {
@@ -355,6 +369,20 @@ impl Cx<'_> {
                 {
                     return Some((F32, Res::VecComponent(i)));
                 }
+            }
+            TyKind::NameKind(d) if name == "entry" => {
+                crate::decls::resolve_decl(self.src, self.sema, d);
+                if let Some(&t) = self.sema.data_entry.get(&d) {
+                    return Some((t, Res::NameEntry));
+                }
+                let shown = self.show(base);
+                self.err(
+                    span,
+                    codes::NO_MEMBER,
+                    format!("`{shown}` has no `entry`: only a name read from a data file has one."),
+                    "Declare the kind from a file: `name <Name> from <file>.<path>`.",
+                );
+                return None;
             }
             TyKind::Param(_) => {
                 self.err(span, codes::OPAQUE, format!("A type parameter has no member `{name}`."), "Inside a generic function a value can only be moved and compared; take a function parameter for more.");

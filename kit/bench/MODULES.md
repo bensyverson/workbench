@@ -98,7 +98,7 @@ pub language <B> { <hooks> }
 | Field | How a Program calls it |
 |---|---|
 | **[builder.once]** `<f>: <T>` | required, exactly once |
-| **[builder.optional]** `<f>: <T>?` or `<f>: <T> = <default>` | at most once. This works for every `<T>` below too: `<f>: ((<P>) -> <R>)?`, `<f>: (<P>) -> <R> = (<x>) => <expr>` (a default lambda), `<f>: Param<f64>?` |
+| **[builder.optional]** `<f>: <T>?` or `<f>: <T> = <default>` | at most once. This works for every `<T>` below too: `<f>: ((<P>) -> <R>)?`, `<f>: (<P>) -> <R> = (<x>) => <expr>` (a default lambda), `<f>: Param<f64>?`. (Parentheses around a function type are legal only before `?`, `((<P>) -> <R>)?`: an optional function. `(<P>) -> <R>?` is a function returning an optional; the formatter keeps the difference.) |
 | **[builder.list]** `<f>: [<T>]` | any number of times; each call adds one item. Limits go inside the brackets, as everywhere in Bench: `[<T> min <n>]`, `[<T> max <n>]`, `[<T> min <n> max <m>]` |
 | **[builder.names]** `<f>: [<Name>]` | any number of times; each call names one declared `<Name>`: `.<f>(<name>)`. As a case's only field, a list of declared names, with no label (`[arg.one-field]`): `.<case>([<name>, <name>])`; beside other fields it is labeled like them: `.<case>(<field>: [<name>, <name>], <other>: <v>)`. *(Round 7: the design's row, missing from the draft.)* |
 | **[builder.map]** `<f>: [<Name>: <T>]` | any number of times; each call's first argument declares a new `<Name>`. Limits as above: `[<Name>: <T> max <n>]` |
@@ -165,7 +165,7 @@ fn <apply>(<p>: <B>, <bag>: <Bag>) -> <Bag>? {
       .<many>(<made>) => {
         for (<k>, <f>) in <made> { <out>[<k>] = <f>(<out>) } // each entry keeps its own <T>
       }
-      .<keep>(<test>) => if !<test>(<out>) { return none }
+      .<keep>(<test>) => { if !<test>(<out>) { return none } }
     }
   }
   return <out>
@@ -187,6 +187,8 @@ fn <namesRead>(<s>: <Step>) -> [<Key>] {                // build time only: chec
   }
 }
 ```
+
+> **Correction (2026-12-05, mod50b):** the `.<keep>` arm was written `=> if !<test>(<out>) { return none }`, which the language refuses: an arm body is an expression, a block or a bare assignment (`[rec.match-assign]`), and an `if` statement is none of them. It takes braces now. The block is checked by `the_worked_example_checks_with_a_braced_statement_arm` (`crates/bench-check/tests/modules_typed.rs`), placeholders filled with real names.
 
 Reading one entry by a name of any of the kind's types gives a `<Key>.Value?`: `if <bag>[<k>] != none { … }` tests it and narrows it to a `<Key>.Value`, and two such values order with `<` (a sort over any column). With a typed name in hand (`<k>: <Key><f64>`) the read is an `f64?`, and narrowing opens it as any optional.
 

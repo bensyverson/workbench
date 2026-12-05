@@ -234,8 +234,20 @@ impl Parser<'_> {
             if items.len() >= 2 {
                 return Ok(self.ty(start, TypeKind::Tuple(items)));
             }
+            // `((P) -> R)?` parenthesizes a function type so the `?` reaches the function, not its
+            // result. Parentheses are accepted only there: any other use would be a second way to
+            // write the same type.
+            if items.len() == 1
+                && matches!(self.ast[items[0]].kind, TypeKind::Func { .. })
+                && (self.is_p("?") || self.is_p("??"))
+                && !self.tok().nl
+            {
+                return Ok(items[0]);
+            }
             let msg = if items.is_empty() {
                 "`()` is not a type here."
+            } else if items.len() == 1 && matches!(self.ast[items[0]].kind, TypeKind::Func { .. }) {
+                "Parentheses around a function type are only for making it optional, `((int) -> bool)?`."
             } else {
                 "A parenthesized single type is not a type."
             };

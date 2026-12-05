@@ -64,6 +64,9 @@ pub(crate) struct Cx<'a> {
     /// The type each declared name carries, when its field fixed one.
     pub declared_ty: Vec<(TyId, String, Option<TyId>)>,
     pub used: Vec<crate::chain::NameSite>,
+    /// The calls where `param(...)` may stand: a top-level `let`'s whole value, or the argument of
+    /// a `Param` field (`[settle.param-call]`).
+    pub param_allowed: Vec<ExprId>,
 }
 
 /// What a lambda's first try changed, to be put back before the second.
@@ -104,6 +107,7 @@ impl<'a> Cx<'a> {
             names_refused: false,
             declared: Vec::new(),
             union_names: Vec::new(),
+            param_allowed: Vec::new(),
             declared_ty: Vec::new(),
             used: Vec::new(),
         }

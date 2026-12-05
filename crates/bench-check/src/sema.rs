@@ -56,6 +56,16 @@ pub(crate) struct Sema {
     pub generic_calls: Vec<crate::recur::GenericCall>,
     /// The steps of each builder (`modbuilder.rs`).
     pub builders: OrderedMap<DeclRef, Vec<StepSig>>,
+    /// The type of `<n>.entry` for each data name kind (`[dataname.entry]`).
+    /// The hook of a `language` block being checked.
+    pub current_hook: Option<&'static str>,
+    /// What the build-time hooks (`check`, `describe`) call, for `[check.build-only]`.
+    pub check_deps: Vec<DeclRef>,
+    /// What the run-time hooks (`clock`, `init`, `step`, `text`) call.
+    pub run_deps: Vec<DeclRef>,
+    /// Each call of `reads` or `site` outside a hook: the function holding it, the file and where.
+    pub reads_sites: Vec<(DeclRef, FileId, wb_base::Span, &'static str)>,
+    pub data_entry: OrderedMap<DeclRef, crate::ty::TyId>,
     /// The root builder of each package's `language` block.
     pub roots: Vec<DeclRef>,
 }
@@ -85,6 +95,11 @@ impl Sema {
             alias_depth: 0,
             generic_calls: Vec::new(),
             builders: OrderedMap::new(),
+            data_entry: OrderedMap::new(),
+            current_hook: None,
+            check_deps: Vec::new(),
+            run_deps: Vec::new(),
+            reads_sites: Vec::new(),
             roots: Vec::new(),
         }
     }
@@ -138,6 +153,11 @@ impl Sema {
     }
 
     pub fn note_dep(&mut self, from: DeclRef, to: DeclRef) {
+        match self.current_hook {
+            Some("check" | "describe") if !self.check_deps.contains(&to) => self.check_deps.push(to),
+            Some("clock" | "init" | "step" | "text") if !self.run_deps.contains(&to) => self.run_deps.push(to),
+            _ => {}
+        }
         let mut v = self.deps.get(&from).cloned().unwrap_or_default();
         if !v.contains(&to) {
             v.push(to);

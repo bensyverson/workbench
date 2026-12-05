@@ -71,6 +71,10 @@ pub const NAME_UNKNOWN: &str = "A066";
 pub const LANGUAGE: &str = "A067";
 pub const NAME_AMBIGUOUS: &str = "A068";
 pub const NAME_CASE: &str = "A069";
+pub const BUILD_ONLY: &str = "A070";
+pub const SITE_PATH: &str = "A071";
+pub const PORT: &str = "A072";
+pub const KIT_OPAQUE: &str = "A073";
 
 // Warnings: advice, reported beside the errors (`src/advice.rs`).
 pub const INOUT_NOT_CHANGED: &str = "W001";
@@ -254,6 +258,22 @@ pub const CODES: &[Code] = &[
     error(
         NAME_CASE,
         "A union of names written with its case, where the bare name is the one form",
+    ),
+    error(
+        BUILD_ONLY,
+        "A build-time helper (`reads`) called from code `check` does not call",
+    ),
+    error(
+        SITE_PATH,
+        "A `site(...)` of something other than a path from a builder value",
+    ),
+    error(
+        PORT,
+        "A `step` parameter or `out` field that is no port: an event port without its limit, a port that holds a function, a name used twice",
+    ),
+    error(
+        KIT_OPAQUE,
+        "A kit type made or opened by hand: `Site` is made by `site`, `Rng` is given to `step`, a param by `param`",
     ),
     error(
         LANGUAGE,

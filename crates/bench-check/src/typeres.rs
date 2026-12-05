@@ -455,6 +455,56 @@ pub(crate) fn const_int(src: &Sources, file: FileId, e: ExprId, depth: u32) -> O
     }
 }
 
+/// The core's record behind `Param<f64>` or `Param<int>` (`[param.type]`).
+pub(crate) fn param_record(src: &Sources, sema: &mut Sema, int: bool) -> TyId {
+    let name = if int { "ParamInt" } else { "ParamF64" };
+    let Lookup::One(d) = src.scopes[sema.core_file.0 as usize].lookup(name) else {
+        return ERROR;
+    };
+    sema.types
+        .name_nominal(d, if int { "Param<int>" } else { "Param<f64>" });
+    sema.types.intern(TyKind::Record(d))
+}
+
+fn resolve_param_type(
+    src: &Sources,
+    sema: &mut Sema,
+    file: FileId,
+    tparams: TParams,
+    args: &[TypeId],
+    span: wb_base::Span,
+) -> TyId {
+    let [x] = args else {
+        sema.err(
+            file,
+            codes::UNKNOWN_TYPE,
+            span,
+            "`Param<...>` takes one type.".to_string(),
+            "Write `Param<f64>` or `Param<int>`.",
+        );
+        return ERROR;
+    };
+    let t = resolve_type(src, sema, file, tparams, *x);
+    if t == ERROR {
+        return ERROR;
+    }
+    if t == F64 {
+        return param_record(src, sema, false);
+    }
+    if t == INT {
+        return param_record(src, sema, true);
+    }
+    let shown = sema.types.show(t);
+    sema.err(
+        file,
+        codes::UNKNOWN_TYPE,
+        span,
+        format!("`Param<{shown}>` is not a param: a param holds an `f64` or an `int`."),
+        "Write `Param<f64>` or `Param<int>`.",
+    );
+    ERROR
+}
+
 /// The declaration of a kind of name that carries a type, written `<Name>` (maybe qualified).
 pub(crate) fn typed_kind(src: &Sources, file: FileId, name: &str, qualifier: Option<&str>) -> Option<DeclRef> {
     let scope = &src.scopes[file.0 as usize];
@@ -484,6 +534,9 @@ fn resolve_generic(
     args: &[TypeId],
     span: wb_base::Span,
 ) -> TyId {
+    if name == "Param" && qualifier.is_none() && !matches!(src.scopes[file.0 as usize].lookup(name), Lookup::One(_)) {
+        return resolve_param_type(src, sema, file, tparams, args, span);
+    }
     let Some(d) = typed_kind(src, file, name, qualifier) else {
         let plain = qualifier.is_none()
             && matches!(src.scopes[file.0 as usize].lookup(name), Lookup::One(d) if matches!(decl_of(src, d), Decl::Name { .. }));

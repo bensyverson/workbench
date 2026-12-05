@@ -145,7 +145,8 @@ fn field_step(src: &Sources, sema: &mut Sema, file: FileId, f: &Field) -> (TyId,
             let t = resolve_type(src, sema, file, &[], node);
             step.form = StepForm::Lambda;
             step.item = Some(t);
-            let read = if optional {
+            // A defaulted field always holds a function, so it reads as one (like the other forms).
+            let read = if optional && f.default.is_none() {
                 sema.types.intern(TyKind::Optional(t))
             } else {
                 t

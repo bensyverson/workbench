@@ -85,7 +85,9 @@ pub(crate) fn check_language(src: &Sources, sema: &mut Sema, d: DeclRef, head: &
             continue;
         }
         let sig = resolve_fn_sig(src, sema, file, f);
+        sema.current_hook = HOOKS.iter().copied().find(|h| *h == name);
         check_fn_body(src, sema, d, f, &sig);
+        sema.current_hook = None;
         sigs.push((name.to_string(), sig));
     }
     let span_of = |n: &str| {
@@ -205,6 +207,10 @@ pub(crate) fn check_language(src: &Sources, sema: &mut Sema, d: DeclRef, head: &
                 "`step` is `fn step(st: inout <State>, p: <B>, <ports...>)`.".to_string(),
                 "The state `init` makes (`inout`), the root builder, then the ports; it gives nothing.",
             );
+        } else if let Some(f) = hooks.iter().find(|f| f.head.name == "step") {
+            let time = prelude_type(src, sema, file, "Time");
+            let rng = prelude_type(src, sema, file, "Rng");
+            crate::modports::check_ports(src, sema, file, f, &s, state, time, rng);
         }
     }
     if let Some(s) = sig_of("text") {

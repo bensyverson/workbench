@@ -17,9 +17,11 @@ mod format;
 mod infer;
 mod member;
 mod modbuilder;
+mod modcheck;
 mod modfile;
 mod modlang;
 mod modname;
+mod modports;
 mod names;
 mod ops;
 mod pat;
@@ -102,6 +104,7 @@ pub fn check(entry_path: &str, entry_text: &str, provider: &dyn SourceProvider) 
             decls::check_decl(&src, &mut sema, d);
         }
     }
+    modcheck::check_build_only(&src, &mut sema);
     recur::check_polymorphic_recursion(&mut sema);
     let const_order = decls::const_order(&src, &mut sema);
     let mut checked = assemble(src, sema, diags, core_file, const_order);

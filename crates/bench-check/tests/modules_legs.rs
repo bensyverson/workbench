@@ -143,68 +143,44 @@ fn the_module_legs_that_parse_are_still_refused_by_unbuilt_checks() {
 /// noted in the report; the spec wins. `A059` (a stage 2 construct not built yet) and `A031` on a
 /// Program's own `let` are checker gaps still to close.
 const LEG_FINDINGS: &[(&str, &[&str])] = &[
-    (
-        "modules1/fm-haiku/epiano.bench",
-        &["A001", "A005", "A034", "A036", "A059"],
-    ),
+    ("modules1/fm-haiku/epiano.bench", &["A001", "A005", "A034", "A036"]),
     (
         "modules1/fm-sonnet/epiano.bench",
-        &["A001", "A002", "A005", "A034", "A036", "A059"],
+        &["A001", "A002", "A005", "A034", "A036", "A057"],
     ),
     ("modules1/langplay-haiku/playground.bench", &["A063"]),
     ("modules1/langplay-sonnet/playground.bench", &["A063"]),
-    ("modules2/fm-haiku/epiano.bench", &["A001", "A005", "A034", "A036"]),
+    ("modules2/fm-haiku/epiano.bench", &["A001", "A005", "A034"]),
     ("modules2/fm-haiku/graph.bench", &["A033"]),
     (
         "modules2/fm-sonnet/epiano.bench",
-        &["A001", "A005", "A034", "A036", "A057", "A059"],
+        &["A001", "A005", "A034", "A036", "A057"],
     ),
     ("modules2/langplay-haiku/playground.bench", &["A031", "A063"]),
     ("modules2/langplay-sonnet/playground.bench", &["A031", "A063"]),
-    (
-        "modules4/data-haiku/sales.bench",
-        &["A001", "A005", "A031", "A034", "A036", "A059"],
-    ),
-    (
-        "modules4/data-sonnet/sales.bench",
-        &["A001", "A031", "A034", "A036", "A063"],
-    ),
-    (
-        "modules5/data-haiku/sales.bench",
-        &["A001", "A005", "A031", "A034", "A036"],
-    ),
+    ("modules4/data-haiku/sales.bench", &["A001", "A005", "A031", "A034"]),
+    ("modules4/data-sonnet/sales.bench", &["A001", "A031", "A034", "A063"]),
+    ("modules5/data-haiku/sales.bench", &["A001", "A005", "A031", "A034"]),
     (
         "modules5/data-sonnet/data.bench",
-        &["A001", "A005", "A010", "A024", "A033", "A034", "A048", "A059"],
+        &["A001", "A005", "A010", "A024", "A034", "A048"],
     ),
     (
         "modules5/data-sonnet/sales.bench",
-        &["A001", "A007", "A010", "A012", "A034", "A036", "A066"],
+        &["A007", "A010", "A012", "A036", "A066"],
     ),
-    (
-        "modules6/data-haiku/sales.bench",
-        &["A001", "A005", "A031", "A034", "A036"],
-    ),
+    ("modules6/data-haiku/sales.bench", &["A001", "A005", "A031", "A034"]),
     (
         "modules6/data-sonnet/data.bench",
-        &["A001", "A002", "A005", "A007", "A024", "A033", "A034", "A048", "A053"],
+        &["A001", "A002", "A005", "A007", "A024", "A034", "A048", "A053"],
     ),
-    (
-        "modules6/data-sonnet/sales.bench",
-        &["A001", "A007", "A010", "A034", "A036", "A066"],
-    ),
+    ("modules6/data-sonnet/sales.bench", &["A007", "A010", "A036", "A066"]),
     (
         "modules7/data-haiku/data.bench",
-        &["A001", "A005", "A007", "A024", "A033", "A048"],
+        &["A001", "A005", "A007", "A024", "A048"],
     ),
-    (
-        "modules7/data-haiku/sales.bench",
-        &["A001", "A007", "A010", "A034", "A036", "A066"],
-    ),
-    (
-        "modules7/data-sonnet/sales.bench",
-        &["A001", "A031", "A034", "A036", "A063"],
-    ),
+    ("modules7/data-haiku/sales.bench", &["A007", "A010", "A036", "A066"]),
+    ("modules7/data-sonnet/sales.bench", &["A001", "A031", "A034", "A063"]),
 ];
 
 #[test]

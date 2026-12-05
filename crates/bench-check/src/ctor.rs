@@ -5,9 +5,24 @@ use crate::checked::*;
 use crate::codes;
 use crate::cx::Cx;
 use crate::expr::Out;
+use crate::sema::decl_name;
 use crate::ty::*;
 use bench_syntax::ast::*;
 use wb_base::Span;
+
+/// How a kit type that is opaque comes about (`[settle.kit-types]`): `Site` and `Rng` are not records
+/// to a module, and a param's only field is read through `.value`.
+pub(crate) fn opaque_kit(core: bool, name: &str) -> Option<&'static str> {
+    if !core {
+        return None;
+    }
+    match name {
+        "Site" => Some("made by `site(<path>)`"),
+        "Rng" => Some("given to `step` as `rng: inout Rng`"),
+        "ParamF64" | "ParamInt" => Some("made by `param(<value>, in: <lo>...<hi>)`"),
+        _ => None,
+    }
+}
 
 impl Cx<'_> {
     /// `.name`, `.name(label: v, ...)`: an enum member or union case of the type the place gives.
@@ -58,6 +73,9 @@ impl Cx<'_> {
                 }
             }
             TyKind::Union(_) => self.make_case(t, name, args.unwrap_or(&[]), span, args.is_some()),
+            // A name a data file lists: the file's text is read at build time, so any identifier is
+            // taken here and a typo is refused then (`[dataname.in-module]`, `[dataname.typo]`).
+            TyKind::NameKind(d) if args.is_none() && self.is_data_kind(d) => Out::new(t, Res::Name),
             TyKind::Error => {
                 if let Some(a) = args {
                     for x in a {
@@ -82,6 +100,11 @@ impl Cx<'_> {
                 Out::plain(ERROR)
             }
         }
+    }
+
+    /// Whether `d` is a `name <Name> from <file>...` kind.
+    pub(crate) fn is_data_kind(&self, d: DeclRef) -> bool {
+        matches!(crate::sema::decl_of(self.src, d), Decl::Name { kind, .. } if kind.from.is_some())
     }
 
     fn dot_needs_type(&mut self, name: &str, args: Option<&[Arg]>, span: Span) -> Out {
@@ -187,6 +210,16 @@ impl Cx<'_> {
             return Out::plain(t);
         };
         let name = self.show(t);
+        if let Some(by) = opaque_kit(self.sema.is_core(d), decl_name(self.src, d)) {
+            self.loose_args(args);
+            self.err(
+                span,
+                codes::KIT_OPAQUE,
+                format!("`{name}` is opaque: it is {by}."),
+                "Take one from where it is given; it has no fields to write.",
+            );
+            return Out::plain(ERROR);
+        }
         self.sema.note_dep(self.decl, d);
         let made = self.make_fields(&fields, args, &format!("`{name}`"), span);
         Out::new(

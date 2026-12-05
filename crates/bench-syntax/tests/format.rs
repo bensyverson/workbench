@@ -638,3 +638,37 @@ fn a_comment_in_a_loop_header_keeps_the_comment_and_formats_to_a_fixed_point() {
     header_comment_holds("for x in xs // cm\n{ f(x) }");
     header_comment_holds("match t {\n.a => { for x in /// cm\nxs { f() } }\n}");
 }
+
+// ---- optional function types ----
+
+#[test]
+fn an_optional_function_type_keeps_its_parentheses_and_a_function_returning_an_optional_does_not_gain_any() {
+    assert_eq!(
+        fmt("bench 1\nrecord R{f:((int)->bool)?,g:(int)->bool?,h:((int)->bool fails)?}\n"),
+        "bench 1\n\nrecord R { f: ((int) -> bool)?, g: (int) -> bool?, h: ((int) -> bool fails)? }\n"
+    );
+}
+
+#[test]
+fn an_optional_function_type_formats_to_itself_and_differs_from_its_look_alike() {
+    let once = fmt("bench 1\nrecord R{f:( ( int )->bool )?,l:[((int)->int)?]}\n");
+    assert_eq!(fmt(&once), once);
+    let src_a = "bench 1\nrecord R { f: ((int) -> bool)? }\n";
+    let src_b = "bench 1\nrecord R { f: (int) -> bool? }\n";
+    assert_ne!(
+        format!("{:?}", dump::dump(src_a, &parse(src_a))),
+        format!("{:?}", dump::dump(src_b, &parse(src_b)))
+    );
+}
+
+#[test]
+fn parentheses_around_a_function_type_are_refused_unless_a_question_mark_follows() {
+    for src in [
+        "bench 1\nrecord R { f: ((int) -> bool) }\n",
+        "bench 1\nrecord R { f: (int) }\n",
+        "bench 1\nrecord R { f: ((int) -> bool)\n? }\n",
+    ] {
+        assert!(!parse(src).ok(), "{src:?} parses");
+    }
+    assert!(parse("bench 1\nrecord R { f: ((int) -> bool)? }\n").ok());
+}

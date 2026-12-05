@@ -306,3 +306,35 @@ bad!(
     codes::MISMATCH,
     concat!(module!(), "fn f() -> Key.Value { return 1.5 }")
 );
+
+// ---- the worked example of MODULES.md, with its placeholders filled ----
+const WORKED: &str = "name Key<T in f64, String, bool> shared\ntype Bag = [Key<T>: T]\nunion Step {\n  one(k: new Key<T>, make: (Bag) -> T),\n  many(made: [Key<T>: (Bag) -> T]),\n  keep((Bag) -> bool),\n}\npub builder B { step: [Step] }\nfn apply(p: B, bag: Bag) -> Bag? {\n  var out = bag\n  for s in p.step {\n    match s {\n      .one(k, make) => out[k] = make(out)\n      .many(made) => {\n        for (k, f) in made { out[k] = f(out) }\n      }\n      KEEP\n    }\n  }\n  return out\n}\nfn namesMade(s: Step) -> [Key] {\n  return match s {\n    .one(k) => [k]\n    .many(made) => made.keys\n    .keep => []\n  }\n}\n";
+
+#[test]
+fn the_worked_example_checks_with_a_braced_statement_arm() {
+    common::accepts(&WORKED.replace("KEEP", ".keep(test) => { if !test(out) { return none } }"));
+}
+
+#[test]
+fn a_statement_arm_that_is_a_bare_if_is_refused() {
+    assert!(!bench_syntax::parse(&WORKED.replace("KEEP", ".keep(test) => if !test(out) { return none }")).ok());
+}
+
+// ---- [decide.value-write] a Value written by an untyped name checks; the type test is a trap at run time ----
+ok!(
+    value_write_ok,
+    "decide.value-write",
+    concat!(
+        module!(),
+        "fn cp(m: inout Bag, m2: Bag, c: Key) {\n  if m2[c] != none {\n    m[c] = m2[c]\n  }\n}"
+    )
+);
+bad!(
+    value_write_other_kind_bad,
+    "decide.value-write",
+    codes::MISMATCH,
+    concat!(
+        module!(),
+        "name Other<T in f64, String>\ntype OBag = [Other<T>: T]\nfn cp(m: inout Bag, o: OBag, k: Other, c: Key) {\n  if o[k] != none {\n    m[c] = o[k]\n  }\n}"
+    )
+);

@@ -341,8 +341,14 @@ pub enum Res {
         case: u32,
     },
     /// A bare identifier in a place typed `<Name>`: a name of that kind (`[name.place]`); `ty` is
-    /// the kind. At run time a name is its identifier's text.
+    /// the kind. At run time a name is its identifier's text. A data kind's name written in the
+    /// module's own code (`<Name>.<id>`, `.<id>`) resolves to this too (`[dataname.in-module]`).
     Name,
+    /// `<n>.entry` of a data name: the record in the file the name came from (`[dataname.entry]`).
+    NameEntry,
+    /// `<Name>(<text>)` of a name kind: the name that text spells, or `none` (`[dataname.from-text]`);
+    /// `ty` is `<Name>?`.
+    NameFromText,
 }
 
 /// The type of one expression and what it resolved to. `ty` is the type the expression has

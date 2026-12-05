@@ -85,6 +85,10 @@ fn check_data_source(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, fr
         return;
     };
     if path.contains('*') {
+        // A glob's names are file names; `.entry` is that file's value.
+        if let TyKind::Map(_, v) = sema.types.kind(ty).clone() {
+            sema.data_entry.insert(d, v);
+        }
         if !from.path.is_empty() {
             bad(
                 sema,
@@ -98,7 +102,10 @@ fn check_data_source(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, fr
         return;
     }
     let mut cur = ty;
+    // The value holding the name: the record whose field the path ends at, or the string itself.
+    let mut holder = ty;
     for step in &from.path {
+        holder = cur;
         cur = match (step, sema.types.kind(cur).clone()) {
             (PathStep::Each, TyKind::List { elem, .. }) => elem,
             (PathStep::Field(f), TyKind::Record(r)) => {
@@ -134,6 +141,14 @@ fn check_data_source(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, fr
                 return;
             }
         };
+    }
+    if cur == STRING {
+        let entry = if matches!(from.path.last(), Some(PathStep::Field(_))) {
+            holder
+        } else {
+            cur
+        };
+        sema.data_entry.insert(d, entry);
     }
     if cur != STRING {
         let shown = sema.types.show(cur);

@@ -455,7 +455,26 @@ impl<'a> Cx<'a> {
         }
         let span = self.span(step.call);
         match self.kind(item).clone() {
-            TyKind::Record(r) if matches!(decl_of(self.src, r), Decl::Record { .. }) => {
+            // A param is one value made by `param(...)`, not a record with a field to fill.
+            TyKind::Record(r)
+                if r.file == self.sema.core_file
+                    && matches!(decl_of(self.src, r).head().name.as_str(), "ParamF64" | "ParamInt") =>
+            {
+                for a in args {
+                    self.param_allowed.push(a.value);
+                }
+                match args {
+                    [a] if a.label.is_none() => {
+                        self.expr_as(a.value, item);
+                    }
+                    _ => self.step_arity(step, "takes one value"),
+                }
+            }
+            TyKind::Record(r)
+                if matches!(decl_of(self.src, r), Decl::Record { .. })
+                    && !(r.file == self.sema.core_file
+                        && matches!(decl_of(self.src, r).head().name.as_str(), "ParamF64" | "ParamInt")) =>
+            {
                 let fields = match self.sema.info(r).cloned() {
                     Some(DeclInfo::Record { fields }) => fields,
                     _ => return self.loose_args(args),
