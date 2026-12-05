@@ -10,6 +10,7 @@ mod log;
 mod ports;
 mod replay;
 mod run;
+pub mod seam;
 mod seconds;
 
 pub use build_event::{Boundary, BuildEvent, Cause, Change, Diff, EventNote, KeyPair, RevisionPair, causes};

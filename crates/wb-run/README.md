@@ -74,6 +74,10 @@ Each is reported to the integrator; a ruling can overturn one.
 | Rebuilds land between instants; text edits on the timeline; the later history; checkpoints and rewind | not built: the timeline leaf (proposed below) |
 | Real time slows instead of dropping; run control (the driver) | not built: the driver leaf |
 
+## Seams
+
+`wb_run::seam`: `compare(from, to) -> Vec<Mismatch>` matches two packages' port types by shape (`[port.shape]`, `[settle.port-shape]`): the same fields with the same types, in any order, whatever each package calls its record; `convert(from, to, &val)` gives the value in the other side's declarations, or the same mismatches and nothing converted; `shape_hash(side, &val)` is a name-free, order-free hash, since bench-rt's state hash writes names and declaration order. Codes S201 to S204 keep kit/workbench's meanings; S209 to S212 are new (`seam::SEAM_CODES`). The decisions, each with what kit/seam does instead, are the module docs at the top of `src/seam.rs`. The main one: **exact, both ways**: kit/seam's dropped extra fields, filled defaults and list-into-a-larger-`max` are refused, since converting would lose or invent data. **Waiting:** frames and units (kit/seam's `point2@<frame>`, rates) have no Bench type until Ben's call `jFFtvF`; their cases are `kit_seams_frame_cases_pending` (ignored) in `tests/seams.rs`.
+
 ## Codes
 
 | Code | When |
