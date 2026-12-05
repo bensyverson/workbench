@@ -7,7 +7,7 @@ use crate::ir::*;
 use crate::span::SrcSpan;
 use crate::types::{Ty, TypeId};
 use bench_check::ty::Fails;
-use bench_check::{Checked, CheckedFile, DeclInfo, ExprInfo, FileId, LocalKind, TyId};
+use bench_check::{Checked, CheckedFile, DeclInfo, DeclRef, ExprInfo, FileId, LocalKind, TyId};
 use bench_syntax::ast::{Decl, ExprId as AExpr};
 use std::collections::HashMap;
 use wb_base::Span;
@@ -96,6 +96,23 @@ impl<'l, 'a> Fx<'l, 'a> {
         let stmts = fx.cur.pop().unwrap_or_default();
         fx.fb.body(stmts);
         Ok(fx.fb.finish())
+    }
+
+    /// Runs `f` reading the syntax of `decl`'s file and the locals of `decl`'s body (a default or
+    /// a constant is numbered in its declaration's body, not the one being lowered), then
+    /// restores both. The checker's local ids of the two bodies collide, so the map from them to
+    /// IR locals is the declaration's own for the duration.
+    pub fn in_decl<T>(&mut self, decl: DeclRef, f: impl FnOnce(&mut Self) -> R<T>) -> R<T> {
+        let c: &'a Checked = self.lw.c;
+        let body: &'a bench_check::BodyInfo = &c.file(decl.file).bodies[decl.index as usize];
+        let saved_file = std::mem::replace(&mut self.file, decl.file);
+        let saved_body = std::mem::replace(&mut self.body, body);
+        let saved_locals = std::mem::take(&mut self.locals);
+        let r = f(self);
+        self.file = saved_file;
+        self.body = saved_body;
+        self.locals = saved_locals;
+        r
     }
 
     // ---- the checked tree ----
@@ -210,6 +227,19 @@ impl<'l, 'a> Fx<'l, 'a> {
         let l = self.local(name, ty);
         self.emit(StmtKind::Let(l, e));
         l
+    }
+
+    /// Whether evaluating `e` runs a function of the program (which may change an `inout` place).
+    pub fn contains_call(&self, e: ExprId) -> bool {
+        let mut stack = vec![e];
+        while let Some(x) = stack.pop() {
+            let kind = &self.fb.get_expr(x).kind;
+            if matches!(kind, ExprKind::Call { .. }) {
+                return true;
+            }
+            stack.extend(kind.children());
+        }
+        false
     }
 
     pub fn is_simple(&self, e: ExprId) -> bool {

@@ -323,7 +323,7 @@ impl Fx<'_, '_> {
         })
     }
 
-    fn field_defaults(&self, m: &Make, sp: Span) -> R<Vec<Option<(bench_check::FileId, AExpr)>>> {
+    fn field_defaults(&self, m: &Make, sp: Span) -> R<Vec<Option<(bench_check::DeclRef, AExpr)>>> {
         let c: &bench_check::Checked = self.lw.c;
         let (decl, case) = match m.kind {
             MakeKind::Record(d) => (d, None),
@@ -337,27 +337,18 @@ impl Fx<'_, '_> {
             },
             _ => return Err(self.internal(sp, "a constructor of a non-record")),
         };
-        Ok(fields.iter().map(|f| f.default.map(|e| (decl.file, e))).collect())
+        Ok(fields.iter().map(|f| f.default.map(|e| (decl, e))).collect())
     }
 
     /// A field's default (evaluated at each construction, in its declaring file) or `none`.
-    fn default_field(&mut self, d: Option<(bench_check::FileId, AExpr)>, ty: TypeId, sp: Span) -> R<ExprId> {
+    fn default_field(&mut self, d: Option<(bench_check::DeclRef, AExpr)>, ty: TypeId, sp: Span) -> R<ExprId> {
         match d {
-            Some((file, e)) => self.in_file(file, |fx| fx.expr_as(e, ty)),
+            Some((decl, e)) => self.in_decl(decl, |fx| fx.expr_as(e, ty)),
             None => {
                 self.at(sp);
                 Ok(self.e(ty, ExprKind::None))
             }
         }
-    }
-
-    /// Runs `f` reading syntax ids of `file` (a default, a constant), then restores the file.
-    pub fn in_file<T>(&mut self, file: bench_check::FileId, f: impl FnOnce(&mut Self) -> R<T>) -> R<T> {
-        let saved = self.file;
-        self.file = file;
-        let r = f(self);
-        self.file = saved;
-        r
     }
 
     /// A constant's value, lowered where it is used: a constant is pure (`[lines.constants]`),
@@ -374,7 +365,7 @@ impl Fx<'_, '_> {
         };
         let want = self.ty(*ty, sp)?;
         let value = *value;
-        let e = self.in_file(d.file, |fx| fx.expr_as(value, want))?;
+        let e = self.in_decl(d, |fx| fx.expr_as(value, want))?;
         self.at(sp);
         Ok(e)
     }

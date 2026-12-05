@@ -132,7 +132,7 @@ impl Fx<'_, '_> {
         for (x, inout, pt, default) in srcs {
             let (arg, stmts) = self.capture(|fx| match (x, default) {
                 (Some(x), _) => fx.arg(*x, *inout, Some(*pt)),
-                (None, Some(dflt)) => Ok(Arg::Value(fx.in_file(decl.file, |fx| fx.expr_as(*dflt, *pt))?)),
+                (None, Some(dflt)) => Ok(Arg::Value(fx.in_decl(decl, |fx| fx.expr_as(*dflt, *pt))?)),
                 (None, None) => Err(fx.internal(Span::new(0, 0), "a missing argument with no default")),
             })?;
             parts.push((arg, stmts));

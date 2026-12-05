@@ -178,8 +178,10 @@ impl Fx<'_, '_> {
         let mut v = self.expr_as(value, pt)?;
         self.at(sp);
         if op != AssignOp::Set {
-            // The value runs before the old one is read and the store checks its index.
-            if !place.path.is_empty() && !self.is_simple(v) {
+            // The value runs before the old one is read and the store checks its index. A call in
+            // it may change the target (`x += f(&x)`), so even a plain local's old value is read
+            // after it, not as the operand to its left.
+            if (!place.path.is_empty() && !self.is_simple(v)) || self.contains_call(v) {
                 v = self.spill("v", v);
             }
             let old = if place.path.is_empty() {
