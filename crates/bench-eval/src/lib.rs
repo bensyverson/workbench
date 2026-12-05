@@ -1,10 +1,14 @@
 #![doc = include_str!("../README.md")]
 
+mod build;
 mod call;
+mod chain;
 mod eval;
 mod interp;
 pub mod json;
+mod nametype;
 mod place;
+mod site;
 mod stmt;
 
 pub use bench_rt::{
@@ -13,6 +17,7 @@ pub use bench_rt::{
 };
 pub use bench_rt::{FuncVal, Key, Rec, Val, same_value_zero, val_cmp, val_eq};
 pub use bench_rt::{fmt, value};
+pub use build::{BuildError, Built, HookRun, Level, Problem};
 
 use bench_check::{Checked, DeclInfo, DeclRef, FileId};
 use bench_rt::Flow;
@@ -33,6 +38,8 @@ pub struct Program<'a> {
     declared: Option<usize>,
     /// The budget the program was built with: what `call` runs under.
     budget: Budget,
+    /// The Programs, by name: top-level `pub let`s of a language's root builder.
+    programs: Vec<(String, DeclRef)>,
 }
 
 fn run_error(f: Flow) -> RunError {
@@ -199,6 +206,7 @@ impl<'a> Program<'a> {
             m: Machine::new(checked, budget),
             declared,
             budget,
+            programs: build::find_programs(checked),
         };
         let bytes = p.stack_bytes();
         let ran = with_stack(bytes, || {
@@ -209,6 +217,7 @@ impl<'a> Program<'a> {
                     continue;
                 };
                 let mut fr = Frame::new(checked, d.file, p.m.nlocals(*d));
+                p.m.building = Some(std::rc::Rc::new(p.m.decl(*d).head().name.clone()));
                 let v = p.m.eval(&mut fr, *value).map_err(run_error)?;
                 p.m.consts.insert(*d, v);
             }

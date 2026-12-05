@@ -25,6 +25,11 @@ const TEST_FILES: &[(&str, &str)] = &[
     ("modules_check.rs", include_str!("modules_check.rs")),
     ("modules_time.rs", include_str!("modules_time.rs")),
     ("modules_ports.rs", include_str!("modules_ports.rs")),
+    // Build time is bench-eval's: its `ok!` and `bad!` build and run a Program.
+    (
+        "bench-eval modules_build.rs",
+        include_str!("../../bench-eval/tests/modules_build.rs"),
+    ),
 ];
 
 const EXEMPT: &[(&str, &str)] = &[
@@ -57,31 +62,19 @@ const EXEMPT: &[(&str, &str)] = &[
         "builder.singular",
         "advice, as fail.prefer-optional is: nothing refuses a plural field name",
     ),
-    (
-        "time.capture",
-        "build-time leaf jwhqru: what a Program lambda may capture is checked with the build",
-    ),
-    (
-        "settle.capture-more",
-        "build-time leaf jwhqru: the enclosing lambda's locals and imported constants, with time.capture",
-    ),
 ];
 
 /// Not built yet: the second half of stage 2 (builders and what reads them) and the names a
 /// Program declares.
 const PENDING: &[&str] = &[
     "dataname.typo",
-    "time.build",
-    "time.run",
     "file.missing",
     "port.out-path",
     "port.doc",
     "port.shape",
     "settle.data-strings",
     "settle.data-checked",
-    "settle.build-errors",
     "settle.param-names",
-    "settle.reads-results",
     "settle.out-path",
     "decide.partial-builder",
     "decide.default-clock",

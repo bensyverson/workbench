@@ -111,7 +111,26 @@ impl<'a> Cx<'a> {
                 self.expr_as(a.value, p.ty);
             }
         }
-        self.record(step.call, ty, Res::None);
+        // The call is `<f>(<chain so far>, <args>...)`, as `[step.function]` says.
+        let mut args = Vec::new();
+        if let ExprKind::Member { object, .. } = &self.ast()[step.callee].kind {
+            args.push(CallArg {
+                expr: *object,
+                inout: false,
+            });
+        }
+        args.extend(step.args.iter().map(|a| CallArg {
+            expr: a.value,
+            inout: false,
+        }));
+        let info = CallInfo {
+            target: CallTarget::Fn(d),
+            args,
+            ufcs: true,
+            type_args: Vec::new(),
+            fails: sig.fails,
+        };
+        self.record(step.call, ty, Res::Call(Box::new(info)));
         true
     }
 
@@ -151,7 +170,10 @@ impl<'a> Cx<'a> {
     pub(crate) fn try_chain(&mut self, e: ExprId) -> Option<Out> {
         let chain = self.find_chain(e)?;
         let ty = self.check_chain(e, chain);
-        Some(Out::plain(ty))
+        // The outermost call keeps what `check_chain` recorded for it (`Res::Step`, a step
+        // function's call, or `Res::Chain`): the evaluator reads it.
+        let res = self.info(e).map_or(Res::None, |i| i.res.clone());
+        Some(Out::new(ty, res))
     }
 
     fn check_chain(&mut self, outer: ExprId, chain: Chain) -> TyId {
@@ -175,15 +197,20 @@ impl<'a> Cx<'a> {
             self.loose_args(chain.root_args);
         }
         self.record(chain.root_callee, ty, Res::Ctor);
-        self.record(chain.root, ty, Res::None);
+        self.record(chain.root, ty, Res::Chain(chain.builder));
         let mut counts = vec![0u64; sigs.len()];
         for step in &chain.steps {
             self.record(step.callee, ty, Res::None);
             self.record(step.call, ty, Res::None);
             if sigs.iter().all(|s| s.name != step.name)
-                && let Some((i, case)) = self.union_list_case(&sigs, step.name)
+                && let Some((i, ci, case)) = self.union_list_case(&sigs, step.name)
             {
                 counts[i] += 1;
+                let res = Res::Step(StepRes {
+                    field: i as u32,
+                    case: Some(ci),
+                });
+                self.record(step.call, ty, res);
                 self.check_case(&case, step);
                 continue;
             }
@@ -213,6 +240,11 @@ impl<'a> Cx<'a> {
                 continue;
             };
             counts[i] += 1;
+            let res = Res::Step(StepRes {
+                field: i as u32,
+                case: None,
+            });
+            self.record(step.call, ty, res);
             self.check_step(&sigs[i], step);
         }
         let span = self.span(outer);
@@ -244,7 +276,7 @@ impl<'a> Cx<'a> {
     }
 
     /// The union-list field whose union has a case called `name` (`[builder.union-list]`).
-    fn union_list_case(&mut self, sigs: &[StepSig], name: &str) -> Option<(usize, CaseSig)> {
+    fn union_list_case(&mut self, sigs: &[StepSig], name: &str) -> Option<(usize, u32, CaseSig)> {
         for (i, sig) in sigs.iter().enumerate() {
             if sig.form != StepForm::UnionList {
                 continue;
@@ -254,9 +286,9 @@ impl<'a> Cx<'a> {
             };
             crate::decls::resolve_decl(self.src, self.sema, u);
             if let Some(DeclInfo::Union { cases }) = self.sema.info(u).cloned()
-                && let Some(c) = cases.into_iter().find(|c| c.name == name)
+                && let Some(ci) = cases.iter().position(|c| c.name == name)
             {
-                return Some((i, c));
+                return Some((i, ci as u32, cases[ci].clone()));
             }
         }
         None

@@ -263,7 +263,19 @@ impl Cx<'_> {
             self.record(args[1].value, base, Res::None);
             self.param_range(args[0].value, lo, hi);
         }
-        Out::plain(crate::typeres::param_record(self.src, self.sema, int))
+        let ty = crate::typeres::param_record(self.src, self.sema, int);
+        // At build time a param is its starting value (`[settle.param-call]`): a `Param` record
+        // the evaluator makes as any record.
+        match self.sema.types.kind(ty).clone() {
+            TyKind::Record(d) => Out::new(
+                ty,
+                Res::Make(Make {
+                    kind: MakeKind::Record(d),
+                    fields: vec![(0, args[0].value)],
+                }),
+            ),
+            _ => Out::plain(ty),
+        }
     }
 
     /// The value of a param lies in its range, and the range is the right way round

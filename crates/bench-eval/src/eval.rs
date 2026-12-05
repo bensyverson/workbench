@@ -1,7 +1,7 @@
 //! Expressions.
 
 use crate::interp::{Frame, Machine};
-use bench_check::{DeclInfo, DeclRef, FloatTy, IndexKind, Make, MakeKind, Res, TyKind};
+use bench_check::{DeclInfo, DeclRef, FloatTy, IndexKind, Make, MakeKind, Prop, Res, TyKind};
 use bench_rt::CoreHost;
 use bench_rt::fmt::{self, Format};
 use bench_rt::num;
@@ -55,6 +55,7 @@ impl<'a> Machine<'a> {
                 self.eval_call(fr, id, ci, None)
             }
             Some(Res::Make(m)) => self.make(fr, m),
+            Some(Res::Chain(_) | Res::Step(_)) => self.eval_chain(fr, id),
             _ => Err(self.internal(fr.fid, fr.span(id))),
         }
     }
@@ -84,6 +85,10 @@ impl<'a> Machine<'a> {
             ExprKind::Dot { .. } | ExprKind::AnonRecord(_) => match info.map(|i| &i.res) {
                 Some(Res::EnumMember { decl, index }) => Ok(Val::Enum(*decl, *index)),
                 Some(Res::Make(m)) => self.make(fr, m),
+                Some(Res::Name) => Ok(Val::Str(Rc::new(match &e.kind {
+                    ExprKind::Dot { name, .. } => name.clone(),
+                    _ => String::new(),
+                }))),
                 _ => Err(self.internal(fr.fid, span)),
             },
             ExprKind::List(items) => {
@@ -135,6 +140,9 @@ impl<'a> Machine<'a> {
                 }
                 if let Some(Res::Make(m)) = info.map(|i| &i.res) {
                     return self.make(fr, m);
+                }
+                if let Some(r) = self.eval_name_res(fr, id) {
+                    return r;
                 }
                 if matches!(
                     info.map(|i| &i.res),
@@ -200,7 +208,10 @@ impl<'a> Machine<'a> {
             Some(Res::Const(d)) => Ok(self.const_value(*d)),
             Some(Res::Func(d)) => Ok(Val::Func(Rc::new(FuncVal::Fn(*d)))),
             Some(Res::CoreFn(d)) => Ok(Val::Func(Rc::new(FuncVal::Core(*d)))),
-            _ => Err(self.internal(fr.fid, span)),
+            _ => match self.eval_name_res(fr, id) {
+                Some(r) => r,
+                None => Err(self.internal(fr.fid, span)),
+            },
         }
     }
 
@@ -484,6 +495,9 @@ impl<'a> Machine<'a> {
             (Some(Res::Field(i)), Val::Record(r)) => r.fields[*i as usize].clone(),
             (Some(Res::TupleItem(i)), Val::Tuple(t)) => t[*i as usize].clone(),
             (Some(Res::VecComponent(i)), Val::Vec(_, a) | Val::VecF(_, a)) => Val::F64(a[*i as usize]),
+            (Some(Res::Property(Prop::Name)), Val::Record(r)) if self.builder_fields(&o).is_some() => {
+                r.fields[self.builder_fields(&o).unwrap_or(0)].clone()
+            }
             (Some(Res::Property(p)), _) => self.property(fr.fid, span, *p, &o)?,
             _ => return Err(self.internal(fr.fid, span)),
         })
@@ -500,7 +514,7 @@ impl<'a> Machine<'a> {
         default: Option<Val>,
     ) -> R {
         match (kind, o) {
-            (IndexKind::Map, Val::Map(m)) => Ok(match (m.get(&Key(i.clone())), default) {
+            (IndexKind::Map | IndexKind::MapKnown, Val::Map(m)) => Ok(match (m.get(&Key(i.clone())), default) {
                 (Some(v), _) => v.clone(),
                 (None, Some(d)) => d,
                 (None, None) => Val::None,

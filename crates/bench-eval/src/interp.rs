@@ -39,6 +39,13 @@ pub(crate) struct Machine<'a> {
     /// evaluator may go before it traps `depth` instead of overflowing.
     pub stack_base: usize,
     pub stack_limit: usize,
+    /// Where each builder item and chain was written: a `Site` is an index here (`[check.site]`).
+    pub sites: Vec<(FileId, Span)>,
+    /// The name of the top-level `let` being computed: the `name` of the builder values its chain
+    /// makes (`[value.name]`, `[settle.value-name]`).
+    pub building: Option<Rc<String>>,
+    /// The type each typed name carries, by kind and text (`nametype.rs`).
+    pub name_types: OrderedMap<(DeclRef, String), TyId>,
 }
 
 /// An address on the stack now. Taking a local's address is safe; `black_box` keeps the
@@ -69,6 +76,9 @@ impl<'a> Machine<'a> {
             meter: Meter::new(budget),
             stack_base: stack_here(),
             stack_limit: stack_limit(bench_rt::default_stack_bytes(&budget)),
+            sites: Vec::new(),
+            building: None,
+            name_types: OrderedMap::new(),
         }
     }
 
@@ -139,8 +149,36 @@ impl<'a> Machine<'a> {
 
     /// Evaluates a default (`ParamSig::default`, a field's default) in its declaring file.
     pub fn eval_default(&mut self, d: DeclRef, e: ExprId) -> R {
+        if d.file == self.ck.core_file {
+            return self.core_default(e);
+        }
         let mut fr = Frame::new(self.ck, d.file, self.nlocals(d));
         self.eval(&mut fr, e)
+    }
+
+    /// A default of a kit record (`Report`'s `level: Level = .error`, `tip: String? = none`): the
+    /// checker does not check the core file's bodies, so these two forms are read from the tree.
+    fn core_default(&mut self, e: ExprId) -> R {
+        let core = self.ck.core_file;
+        let file = self.ck.file(core);
+        match &file.parsed.ast[e].kind {
+            ExprKind::Dot { name, args: None } => {
+                for (i, d) in file.parsed.file.decls.iter().enumerate() {
+                    if let Decl::Enum { members, .. } = d
+                        && let Some(m) = members.iter().position(|m| &m.name == name)
+                    {
+                        let decl = DeclRef {
+                            file: core,
+                            index: i as u32,
+                        };
+                        return Ok(Val::Enum(decl, m as u32));
+                    }
+                }
+                Err(self.internal(core, file.parsed.ast[e].span))
+            }
+            ExprKind::None => Ok(Val::None),
+            _ => Err(self.internal(core, file.parsed.ast[e].span)),
+        }
     }
 
     /// Calls the declared function `d`. `args` may be shorter than the parameters: the rest take
@@ -180,6 +218,54 @@ impl<'a> Machine<'a> {
         let r = self.run_block(&mut fr, f.body);
         self.meter.leave();
         let inouts = sig
+            .params
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.inout)
+            .map(|(i, _)| (i, std::mem::replace(&mut fr.locals[base + i], Val::Unit)))
+            .collect();
+        Called {
+            r: finish(r.map(|()| Val::Unit)),
+            inouts,
+        }
+    }
+
+    /// Calls hook `h` of the `language` block `lang`: the hooks share the block's locals, so the
+    /// frame is the block's and the parameters start at the hook's first slot.
+    pub fn call_hook(
+        &mut self,
+        lang: DeclRef,
+        h: &bench_check::HookInfo,
+        args: Vec<Val>,
+        site: (FileId, Span),
+    ) -> Called {
+        let fail = |f: Flow| Called {
+            r: Err(f),
+            inouts: Vec::new(),
+        };
+        let Decl::Language { hooks, .. } = self.decl(lang) else {
+            return fail(self.internal(site.0, site.1));
+        };
+        let Some(f) = hooks.get(h.index as usize) else {
+            return fail(self.internal(site.0, site.1));
+        };
+        if let Err(f) = self.tick(site.0, site.1) {
+            return fail(f);
+        }
+        if let Err(f) = self.enter(site.0, site.1) {
+            return fail(f);
+        }
+        let mut fr = Frame::new(self.ck, lang.file, self.nlocals(lang));
+        let base = h.first_local as usize;
+        for (i, a) in args.into_iter().enumerate() {
+            if let Some(slot) = fr.locals.get_mut(base + i) {
+                *slot = a;
+            }
+        }
+        let r = self.run_block(&mut fr, f.body);
+        self.meter.leave();
+        let inouts = h
+            .sig
             .params
             .iter()
             .enumerate()

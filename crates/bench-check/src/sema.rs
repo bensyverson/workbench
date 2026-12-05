@@ -70,6 +70,8 @@ pub(crate) struct Sema {
     pub data_entry: OrderedMap<DeclRef, crate::ty::TyId>,
     /// The root builder of each package's `language` block.
     pub roots: Vec<DeclRef>,
+    /// Each `language` block and its hooks, for `Checked::languages`.
+    pub languages: Vec<LanguageInfo>,
 }
 
 impl Sema {
@@ -97,6 +99,7 @@ impl Sema {
             alias_depth: 0,
             generic_calls: Vec::new(),
             builders: OrderedMap::new(),
+            languages: Vec::new(),
             data_entry: OrderedMap::new(),
             current_hook: None,
             check_deps: Vec::new(),

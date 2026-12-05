@@ -38,6 +38,16 @@ impl Cx<'_> {
         }
         self.expr(a.value, None);
         self.note_build_only(span, "site");
+        let call = Res::Call(Box::new(CallInfo {
+            target: CallTarget::Site,
+            args: vec![CallArg {
+                expr: a.value,
+                inout: false,
+            }],
+            ufcs: false,
+            type_args: Vec::new(),
+            fails: Fails::No,
+        }));
         if !self.is_site_path(a.value) {
             self.err(
                 self.span(a.value),
@@ -46,7 +56,7 @@ impl Cx<'_> {
                 "Name the value by where it sits: `site(<p>.<field>[<i>])` or `site(<p>.<field>[<n>].<field>)`.",
             );
         }
-        Out::plain(site)
+        Out::new(site, call)
     }
 
     fn kit_site(&mut self) -> TyId {
@@ -163,7 +173,17 @@ impl Cx<'_> {
         let kt = self.sema.types.intern(TyKind::NameKind(k));
         self.record(args[1].value, kt, Res::None);
         self.note_build_only(span, "reads");
-        Out::plain(self.sema.types.list(kt))
+        let call = Res::Call(Box::new(CallInfo {
+            target: CallTarget::Reads(k),
+            args: vec![CallArg {
+                expr: args[0].value,
+                inout: false,
+            }],
+            ufcs: false,
+            type_args: Vec::new(),
+            fails: Fails::No,
+        }));
+        Out::new(self.sema.types.list(kt), call)
     }
 }
 

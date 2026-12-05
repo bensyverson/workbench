@@ -76,6 +76,8 @@ impl<'a> Machine<'a> {
                 Ok(if *int { Val::Int(x as i64) } else { Val::F64(x) })
             }
             CallTarget::Unwrap => self.eval_unwrap(fr, id, ast_args),
+            CallTarget::Site => self.eval_site(fr, ci.args[0].expr),
+            CallTarget::Reads(kind) => self.eval_reads(fr, ci.args[0].expr, *kind),
             target => {
                 let (vals, _) = self.eval_args(fr, ci, pre, false)?;
                 self.construct(fr, id, target, ci, vals)

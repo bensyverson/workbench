@@ -159,6 +159,9 @@ impl Fx<'_, '_> {
             CallTarget::Clamp { .. } | CallTarget::RangeConvert { .. } => {
                 Err(self.unsupported(sp, "a number range's `.clamped()` or conversion (Bench stage 2)"))
             }
+            CallTarget::Site | CallTarget::Reads(_) => {
+                Err(self.unsupported(sp, "`site` and `reads`, which run at build time only (Bench stage 2)"))
+            }
             CallTarget::Convert(to) => {
                 let to = self.ty(*to, sp)?;
                 self.convert(ci, to, sp)

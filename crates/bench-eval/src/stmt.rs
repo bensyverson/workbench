@@ -103,7 +103,10 @@ impl<'a> Machine<'a> {
         let place = self.resolve_place(fr, target)?;
         let v = self.eval(fr, value)?;
         let new = match binary_of(op) {
-            None => v,
+            None => {
+                self.check_value_write(fr, span, target, value, &place, &v)?;
+                v
+            }
             Some(bop) => {
                 let old = self.place_op(fr, &place, Op::Get)?;
                 let ty = fr.info(target).map_or(bench_check::ty::ERROR, |i| i.ty);

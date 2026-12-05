@@ -129,6 +129,8 @@ fn assemble(
         types,
         files: tables,
         diags: found,
+        builders,
+        languages,
         ..
     } = sema;
     diags.extend(found);
@@ -178,5 +180,7 @@ fn assemble(
         core_file,
         const_order,
         diagnostics: unique,
+        builders,
+        languages,
     }
 }

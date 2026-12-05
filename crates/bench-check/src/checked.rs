@@ -252,6 +252,11 @@ pub enum CallTarget {
         lo: f64,
         hi: f64,
     },
+    /// `site(<path>)` (`[check.site]`): `args[0]` is the path, a chain of fields and indexes down
+    /// from a builder value.
+    Site,
+    /// `reads(<f>, <Name>)` (`[check.reads]`): `args[0]` is the function; the kind's declaration.
+    Reads(DeclRef),
     /// `<Alias>(<x>)` of an alias of a ranged type: the value, or the trap `conversion` when it is
     /// outside `lo ..= hi` (`nan` included).
     RangeConvert {
@@ -344,11 +349,25 @@ pub enum Res {
     /// the kind. At run time a name is its identifier's text. A data kind's name written in the
     /// module's own code (`<Name>.<id>`, `.<id>`) resolves to this too (`[dataname.in-module]`).
     Name,
+    /// The start of a builder chain, `<B>()` (`[settle.builder-start]`): an empty builder value.
+    Chain(DeclRef),
+    /// One step of a chain that fills a builder field (`[builder.decl]`): the field's index in the
+    /// builder, and the case's index when the field is a union list (`[builder.union-list]`).
+    /// The call's arguments are the item, as `StepSig::form` says. A step function's call is a
+    /// `Call` instead.
+    Step(StepRes),
     /// `<n>.entry` of a data name: the record in the file the name came from (`[dataname.entry]`).
     NameEntry,
     /// `<Name>(<text>)` of a name kind: the name that text spells, or `none` (`[dataname.from-text]`);
     /// `ty` is `<Name>?`.
     NameFromText,
+}
+
+/// Where a builder step puts its item: see `Res::Step`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StepRes {
+    pub field: u32,
+    pub case: Option<u32>,
 }
 
 /// The type of one expression and what it resolved to. `ty` is the type the expression has
@@ -460,6 +479,29 @@ pub struct Checked {
     pub const_order: Vec<DeclRef>,
     /// Sorted by file, then start offset. Includes the parser's findings for each file.
     pub diagnostics: Vec<FileDiagnostic>,
+    /// Each builder's steps, one per field in field order (`[builder.decl]`).
+    pub builders: wb_base::OrderedMap<DeclRef, Vec<StepSig>>,
+    /// Each `language` block: its root builder and its hooks (`[lang.hooks]`).
+    pub languages: Vec<LanguageInfo>,
+}
+
+/// A `language` block, for the build and the run: the hooks live in the block's declaration, and
+/// share its local numbering (`bodies[decl.index]`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LanguageInfo {
+    pub decl: DeclRef,
+    pub root: DeclRef,
+    pub hooks: Vec<HookInfo>,
+}
+
+/// One hook of a `language` block: its name, its place in the block's `hooks`, its signature and
+/// the local slot of its first parameter (the rest follow it).
+#[derive(Clone, Debug, PartialEq)]
+pub struct HookInfo {
+    pub name: String,
+    pub index: u32,
+    pub sig: FnSig,
+    pub first_local: u32,
 }
 
 impl Checked {

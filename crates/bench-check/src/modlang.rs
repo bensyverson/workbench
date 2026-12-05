@@ -68,7 +68,8 @@ pub(crate) fn check_language(src: &Sources, sema: &mut Sema, d: DeclRef, head: &
 
     // [lang.hooks]: only these six, each once, a typo refused with the nearest.
     let mut sigs: Vec<(String, FnSig)> = Vec::new();
-    for f in hooks {
+    let mut infos: Vec<HookInfo> = Vec::new();
+    for (index, f) in hooks.iter().enumerate() {
         let name = f.head.name.as_str();
         if !HOOKS.contains(&name) {
             let names: Vec<String> = HOOKS.iter().map(|s| s.to_string()).collect();
@@ -86,10 +87,28 @@ pub(crate) fn check_language(src: &Sources, sema: &mut Sema, d: DeclRef, head: &
         }
         let sig = resolve_fn_sig(src, sema, file, f);
         sema.current_hook = HOOKS.iter().copied().find(|h| *h == name);
+        let before = sema.files[file.0 as usize].bodies[d.index as usize].locals.len();
         check_fn_body(src, sema, d, f, &sig);
         sema.current_hook = None;
+        // The hooks share the block's local numbering: this one's parameters follow the locals
+        // of the hooks before it (and any lambda in a parameter default, numbered first).
+        let first_local = sema.files[file.0 as usize].bodies[d.index as usize].locals[before..]
+            .iter()
+            .position(|l| matches!(l.kind, LocalKind::Param | LocalKind::InoutParam))
+            .map_or(before, |i| before + i);
+        infos.push(HookInfo {
+            name: name.to_string(),
+            index: index as u32,
+            sig: sig.clone(),
+            first_local: first_local as u32,
+        });
         sigs.push((name.to_string(), sig));
     }
+    sema.languages.push(LanguageInfo {
+        decl: d,
+        root,
+        hooks: infos,
+    });
     let span_of = |n: &str| {
         hooks
             .iter()
