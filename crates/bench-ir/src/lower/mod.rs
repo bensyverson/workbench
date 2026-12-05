@@ -427,7 +427,12 @@ impl<'a> Lowerer<'a> {
             // held).
             TyKind::NameKind(_) | TyKind::TypedName(..) => self.prog.types.str_(),
             TyKind::Range { base, .. } => self.ir_ty_in(c, base, subst, at)?,
-            TyKind::NameValue(d) | TyKind::Entry(d) => self.name_value_ty(d),
+            TyKind::NameValue(d) | TyKind::Entry(d) => {
+                if !self.name_values.contains_key(&d) {
+                    self.check_name_forms(d, at)?;
+                }
+                self.name_value_ty(d)
+            }
             TyKind::Unit => self.prog.types.unit(),
             TyKind::Int(i) => {
                 let i = int_ty(i);

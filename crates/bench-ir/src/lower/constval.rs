@@ -388,6 +388,13 @@ impl<'a> Lowerer<'a> {
             let found = match d {
                 Decl::Const { value, .. } => holds(*value),
                 Decl::Builder { fields, .. } => fields.iter().any(|f| f.default.is_some_and(holds)),
+                // A function that builds the builder value (`fn mk(k: f64) -> B { return B().f((x) => x * k) }`):
+                // its lambda captures the function's own locals. A generic function has no one
+                // instance to lift the lambda from.
+                Decl::Fn(f) if f.type_params.is_empty() => {
+                    let s = cf.parsed.ast[f.body].span;
+                    s.start <= at.start && at.end <= s.end
+                }
                 _ => false,
             };
             found.then_some(DeclRef { file, index: i as u32 })

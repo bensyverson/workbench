@@ -5,13 +5,40 @@
 //! wrapped. Both are conversions between a payload type and the union, made where an expression's
 //! type (from the checker) and the type its IR holds differ (`Fx::nv_convert`).
 
-use super::Lowerer;
 use super::fx::Fx;
+use super::{LowerError, Lowerer, R};
 use crate::ir::*;
+use crate::span::SrcSpan;
 use crate::types::{Case, Field, FloatTy, IntTy, NAME_VALUE_CASES, Ty, TypeId};
 use bench_check::DeclRef;
 
 impl Lowerer<'_> {
+    /// Refuses a kind that lists a type `<kind>.Value` has no case for (a narrower integer than
+    /// `int`, `f32`, an enum): a stored value of it would not fit the union.
+    pub fn check_name_forms(&self, kind: DeclRef, at: SrcSpan) -> R<()> {
+        use bench_syntax::ast::{Decl, TypeKind};
+        let cf = self.c.file(kind.file);
+        let Some(Decl::Name { kind: decl, .. }) = cf.parsed.file.decls.get(kind.index as usize) else {
+            return Ok(());
+        };
+        for t in &decl.listed {
+            let held = matches!(&cf.parsed.ast[*t].kind, TypeKind::Named { name, qualifier: None }
+                if matches!(name.as_str(), "int" | "f64" | "String" | "bool" | "Char"));
+            if !held {
+                return Err(LowerError {
+                    internal: false,
+                    message: format!(
+                        "`{}` lists a type that has no case in `{}.Value` (only int, f64, String, bool and Char do)",
+                        self.decl_name(kind),
+                        self.decl_name(kind)
+                    ),
+                    span: at,
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// The IR type of `<kind>.Value`: made the first time. The union's declaration is the kind's.
     pub fn name_value_ty(&mut self, kind: DeclRef) -> TypeId {
         if let Some(t) = self.name_values.get(&kind) {
