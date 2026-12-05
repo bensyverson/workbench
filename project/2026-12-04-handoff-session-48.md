@@ -27,7 +27,6 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 ## Waiting on Ben
 
-- **`toF64` and `.5` / `1.`:** Ben leans toward accepting `.5`. The main thread recommends accepting both, since every mainstream parse function does; JSON refuses both. He has not ruled on `1.` yet. If accepted, change `[decide.conversions]` and `toF64`, with tests.
 - **The browser engine** (from session 47): build the IR interpreter with heap frames first, and wasm codegen later only if it is too slow. No answer yet; the leaves assume yes.
 - **The formatter's layout calls,** listed under "Format" in bench-syntax's README. Ben may want to flip some:
   - records and if-expressions that fit collapse to one line;
@@ -36,6 +35,9 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 - **A warning for the statement form of `match`** where the expression form would do (Ben saw the verbose `landed` in the demo). It is not filed. It would be a new advice entry in LANGUAGE.md first.
 
 ## Ben's rulings this session
+
+- **`toF64` accepts `.5` and `1.`** (`[decide.conversions]`); landed after the handoff.
+- **The download button works** in the artifact. The `?trace` readout only works from the local file (the viewer drops query strings): `target/page-slice/long10k.html?trace` is a 10,000-line build for it.
 
 - **`pub` shares within a package; `export` shares beyond it** (`[pkg.export]` in MODULES.md; `[lines.pub]` points there). `export` outside a package is refused, with a fix-it to `pub`.
 - **The caret and selection look right** after `b90179af`.

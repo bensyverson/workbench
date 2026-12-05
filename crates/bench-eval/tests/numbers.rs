@@ -310,7 +310,13 @@ rt!(
     parse_floats,
     "decide.conversions",
     "fn main() -> (f64?, f64?, f64?, f64?, f64?, f64?) { let a = \" 1\"\nlet b = \"1e3\"\nlet c = \".5\"\nlet d = \"1.\"\nlet e = \"-inf\"\nlet f = \"nan\"\nreturn (a.toF64(), b.toF64(), c.toF64(), d.toF64(), e.toF64(), f.toF64()) }",
-    "(none, 1000, none, none, -inf, nan)"
+    "(none, 1000, 0.5, 1, -inf, nan)"
+);
+rt!(
+    parse_floats_bare_point,
+    "decide.conversions",
+    "fn main() -> (f64?, f64?, f64?, f64?, f64?, f64?, f64?, f64?, f64?, f64?, f64?) { return (\"-.5\".toF64(), \"1.e3\".toF64(), \"+.5e-2\".toF64(), \".\".toF64(), \"-.\".toF64(), \".e5\".toF64(), \"1..2\".toF64(), \" 1.\".toF64(), \"\".toF64(), \"0x1\".toF64(), \"1.5.\".toF64()) }",
+    "(-0.5, 1000, 0.005, none, none, none, none, none, none, none, none)"
 );
 rt!(
     char_of_surrogate_is_none,

@@ -77,7 +77,7 @@ Bench is a language for computation that must give the same answer in a browser,
   - `roundHalfEven`: halves go to the even neighbor.
 
   There is no bare `round`.
-- **[num.parse]** Parsing: `<s>.toF64()` returns `f64?` and `<s>.toInt()` returns `int?`, `none` unless the whole string is a number. `toF64` reads back everything a float prints as, including `inf`, `-inf` and `nan`. It does not trim: `" 1"` and `""` give `none` (JavaScript's `Number` gives 1 and 0, so a port of it marks DIFFERS).
+- **[num.parse]** Parsing: `<s>.toF64()` returns `f64?` and `<s>.toInt()` returns `int?`, `none` unless the whole string is a number. `toF64` reads back everything a float prints as, including `inf`, `-inf` and `nan`, and accepts `.5` and `1.` ([decide.conversions]). It does not trim: `" 1"` and `""` give `none` (JavaScript's `Number` gives 1 and 0, so a port of it marks DIFFERS).
 
 ## Calls on a value
 
@@ -306,7 +306,7 @@ fn <name><K, V>(<m>: [<K>: <V>], <f>: (<V>) -> <V>) -> [<K>: <V>] { … }
 | `Math.round(x)` | `roundHalfUp(<x>)` |
 | `Math.pow(a, b)`, `a ** b` | `pow(<a>, <b>)` or `<a> ** <b>` |
 | `Infinity`, `NaN`, `Number.isFinite(x)` | `inf`, `nan`, `<x>.isFinite` |
-| `Number(s)`, `parseFloat(s)` | `<s>.trim().toF64()`, an optional (`toF64` doesn't trim; `""` is `none` where `Number` gives 0, so write `if <t> == "" { 0.0 } else { <t>.toF64() ?? nan }` where the source relies on it; hex, `Infinity`, `.5` and `1.` are `none` too: mark DIFFERS) |
+| `Number(s)`, `parseFloat(s)` | `<s>.trim().toF64()`, an optional (`toF64` doesn't trim; `""` is `none` where `Number` gives 0, so write `if <t> == "" { 0.0 } else { <t>.toF64() ?? nan }` where the source relies on it; hex and `Infinity` are `none` too: mark DIFFERS) |
 | `arr.findIndex(f)`, `s.slice(1)` | `<xs>.findIndex(<f>)`, `<s>.slice(1)` |
 | `x.toFixed(2)` | `"{<x>:.2}"` (the same digits) |
 | `arr.length`, `str.length` | `<xs>.count`; `<s>.chars.count` or `<s>.units.count` |
@@ -467,7 +467,7 @@ Rulings made when the spec was promoted (session 45), each on a gap the draft le
 
 ### Numbers and text
 
-- **[decide.conversions]** `f32(<f64>)` and `f32(<int>)` round once, to nearest even. An integer literal in a float place must be exact (`16777217` as an `f32` is refused). `Char(<n>)` gives `Char?`: `none` for a surrogate or a value past U+10FFFF. `<s>.toF64()` accepts an optional sign, then decimal digits with an optional fraction (`.5` and `1.` are refused) and exponent, or `inf` or `nan`; no whitespace, hex or empty string. `<s>.toInt()` accepts an optional `-` and decimal digits, and gives `none` when the value does not fit an `int`.
+- **[decide.conversions]** `f32(<f64>)` and `f32(<int>)` round once, to nearest even. An integer literal in a float place must be exact (`16777217` as an `f32` is refused). `Char(<n>)` gives `Char?`: `none` for a surrogate or a value past U+10FFFF. `<s>.toF64()` accepts an optional sign, then decimal digits with an optional fraction and exponent, or `inf` or `nan`. The digits may be bare on either side of the point (`.5`, `1.`, `-.5`, `1.e3` parse; a lone `.` and `.e5` do not), as in every mainstream string-to-number function (Ben ruled this 2026-12-04, session 48). No whitespace, hex or empty string. `<s>.toInt()` accepts an optional `-` and decimal digits, and gives `none` when the value does not fit an `int`.
 - **[decide.counts]** A negative count clamps to 0 in `List`, `repeat`, `truncate` and `startsWith`'s `<at>`, as `slice`'s bounds do.
 - **[decide.string-edges]** By code points: `<s>.indexOf("")` is 0, `<s>.contains("")` and `<s>.startsWith("")` are true, `<s>.replace("", <x>)` is `<s>`, `<s>.split("")` gives each code point as a `String` (`[]` for `""`), `"".split(",")` is `[""]`, and `<s>.splitBefore(<test>)` never gives a leading empty piece (`""` gives `[""]`).
 - **[decide.whitespace]** `isSpace`, `trim`, `trimStart`, `trimEnd` and `words` use JavaScript's `trim` set (U+0009 to U+000D, U+0020, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF). `isDigit` is ASCII `0` to `9`.

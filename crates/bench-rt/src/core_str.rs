@@ -24,8 +24,8 @@ fn byte_at(s: &str, n: usize) -> usize {
     s.char_indices().nth(n).map_or(s.len(), |(i, _)| i)
 }
 
-/// `[decide.conversions]`: an optional sign, digits with an optional fraction and exponent, or
-/// `inf` or `nan`; nothing else.
+/// `[decide.conversions]`: an optional sign, digits with an optional fraction (`.5` and `1.` both
+/// count; at least one side of the point has a digit) and exponent, or `inf` or `nan`; nothing else.
 fn parse_f64(s: &str) -> Option<f64> {
     let body = s.strip_prefix(['+', '-']).unwrap_or(s);
     if body == "inf" || body == "nan" {
@@ -38,15 +38,15 @@ fn parse_f64(s: &str) -> Option<f64> {
     let b = body.as_bytes();
     let digits = |from: usize| b[from..].iter().take_while(|c| c.is_ascii_digit()).count();
     let mut i = digits(0);
-    if i == 0 {
-        return None;
-    }
+    let whole = i;
     if b.get(i) == Some(&b'.') {
         let f = digits(i + 1);
-        if f == 0 {
+        if whole + f == 0 {
             return None;
         }
         i += 1 + f;
+    } else if whole == 0 {
+        return None;
     }
     if matches!(b.get(i), Some(b'e' | b'E')) {
         let mut j = i + 1;
