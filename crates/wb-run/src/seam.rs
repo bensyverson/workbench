@@ -28,8 +28,9 @@
 //! - **A function or type parameter** has no seam form (S211); the checker already refuses one
 //!   inside a record, so only a bare function type reaches it.
 //! - **Nesting** deeper than 256 levels is refused (S211) when a value converts or hashes: the
-//!   binary decoder's limit, and a stack that cannot overflow. Types compare to any depth (a
-//!   record pair is visited once, so a recursive type ends).
+//!   binary decoder's limit, and a stack that cannot overflow. Types compare to 257 nested
+//!   containers (deeper is S211, so a chain of thousands of records cannot overflow the stack); a
+//!   record pair is visited once, so a recursive type ends.
 //! - **The shape hash** is its own canonical form (`"BSH"`, version 1), not bench-rt's binary form:
 //!   that form writes record, enum and union names and declaration order into its schema, so two
 //!   packages' equal values would hash apart. Fields are written sorted by name; numbers are as
@@ -129,6 +130,7 @@ pub fn compare(from: Side, to: Side) -> Vec<Mismatch> {
         to: to.ck,
         same: std::ptr::eq(from.ck, to.ck),
         seen: HashSet::new(),
+        depth: 0,
         out: Vec::new(),
     };
     c.ty(from.ty, to.ty, "");
@@ -142,8 +144,15 @@ struct Cmp<'a> {
     same: bool,
     /// Record and union pairs met already, so a recursive type ends.
     seen: HashSet<(DeclRef, DeclRef)>,
+    /// How many `ty` calls are open: a type is compared to a bounded depth.
+    depth: usize,
     out: Vec<Mismatch>,
 }
+
+/// How many containers two types nest when they compare: a value nests 256 levels at most
+/// (`value::MAX_DEPTH`), so a type deeper than this has no value a seam carries. An optional or a
+/// range wraps a type without nesting it.
+const MAX_TYPE_DEPTH: usize = 257;
 
 pub(crate) fn join(path: &str, name: &str) -> String {
     if path.is_empty() {
@@ -215,6 +224,22 @@ impl Cmp<'_> {
     }
 
     fn ty(&mut self, a: TyId, b: TyId, path: &str) {
+        let wraps = matches!(self.from.types.kind(a), TyKind::Optional(_) | TyKind::Range { .. });
+        if !wraps && self.depth >= MAX_TYPE_DEPTH {
+            let msg = format!(
+                "{}: {}: the type nests deeper than {MAX_TYPE_DEPTH} levels, which a seam does not carry",
+                where_(path),
+                self.show(a, b)
+            );
+            return self.push(S211, path, msg);
+        }
+        let open = usize::from(!wraps);
+        self.depth += open;
+        self.ty_at(a, b, path);
+        self.depth -= open;
+    }
+
+    fn ty_at(&mut self, a: TyId, b: TyId, path: &str) {
         let (ka, kb) = (self.from.types.kind(a), self.to.types.kind(b));
         let at = where_(path);
         if is_unseamable(ka) || is_unseamable(kb) {

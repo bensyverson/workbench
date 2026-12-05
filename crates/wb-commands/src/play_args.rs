@@ -31,9 +31,14 @@ pub(super) fn read_seconds(text: &str) -> Option<Seconds> {
 pub(super) fn parse_play_args<'a>(args: &[&'a str]) -> Result<Args<'a>, Output> {
     let mut a = Args::default();
     let mut words: Vec<&str> = Vec::new();
-    let mut it = args.iter().copied();
+    let mut it = args.iter().copied().peekable();
     while let Some(w) = it.next() {
-        let mut value = |name: &str| it.next().ok_or_else(|| usage(format!("`{name}` needs a value.")));
+        // A flag's value is never another flag: `--record --json` is a missing path, not a file
+        // named `--json`.
+        let mut value = |name: &str| match it.peek() {
+            Some(v) if !v.starts_with("--") => Ok(it.next().unwrap_or_default()),
+            _ => Err(usage(format!("`{name}` needs a value."))),
+        };
         match w {
             "--help" | "-h" => a.help = true,
             "--json" => a.json = true,

@@ -46,7 +46,7 @@ fn cause_text(c: &Cause) -> String {
 
 fn short(k: &str) -> String {
     match k.strip_prefix("sha256-") {
-        Some(b) if b.len() > 6 => format!("sha256-{}…", &b[..6]),
+        Some(b) if b.chars().count() > 6 => format!("sha256-{}…", b.chars().take(6).collect::<String>()),
         _ => k.to_string(),
     }
 }
