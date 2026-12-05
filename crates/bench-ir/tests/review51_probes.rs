@@ -382,8 +382,7 @@ fn lower_within(src: &'static str, secs: u64) -> Result<bool, String> {
 /// Recursion that passes on a function chosen at run time between a growing lambda and the
 /// parameter itself: lowering must end (with a program or a refusal).
 #[test]
-#[ignore = "red probe: sk4ESw"]
-fn red_probe_growing_recursion_through_a_chosen_function_value_hangs_lowering() {
+fn growing_recursion_through_a_chosen_function_value_hangs_lowering() {
     let r = lower_within(
         "fn r(f: (int) -> int, n: int) -> int { if n == 0 { return f(0) }\nlet k = n\nlet g = if n % 2 == 0 { (x: int) => f(x) + k } else { f }\nreturn r(g, n - 1) }\nfn main() -> int { return r((x) => x + 1, 5) }",
         20,
@@ -403,11 +402,40 @@ fn growing_recursion_without_a_choice_lowers_in_bounded_time() {
 
 /// A choice of two function parameters passed on, no growth.
 #[test]
-#[ignore = "red probe: sk4ESw"]
-fn red_probe_chosen_parameter_passed_on_in_recursion_hangs_lowering() {
+fn chosen_parameter_passed_on_in_recursion_hangs_lowering() {
     let r = lower_within(
         "fn r(f: (int) -> int, h: (int) -> int, n: int) -> int { if n == 0 { return f(0) }\nlet g = if n % 2 == 0 { h } else { f }\nreturn r(g, h, n - 1) }\nfn main() -> int { return r((x) => x + 1, (x) => x * 2, 5) }",
         20,
     );
     assert!(r.is_ok(), "{}", r.unwrap_err());
+}
+
+/// The two programs above run in the IR and agree with bench-eval at every budget cut.
+#[test]
+fn a_chosen_function_value_passed_on_in_recursion_agrees_with_the_tree() {
+    sweep(
+        "fn r(f: (int) -> int, h: (int) -> int, n: int) -> int { if n == 0 { return f(0) }\nlet g = if n % 2 == 0 { h } else { f }\nreturn r(g, h, n - 1) }\nfn main() -> int { return r((x) => x + 1, (x) => x * 2, 5) }",
+    );
+    sweep(
+        "fn r(f: (int) -> int, n: int) -> int { if n == 0 { return f(0) }\nlet k = n\nlet g = if n % 2 == 0 { (x: int) => f(x) + k } else { f }\nreturn r(g, n - 1) }\nfn main() -> int { return r((x) => x + 1, 5) }",
+    );
+}
+
+/// A `match` choice, with and without a trap through the chosen function.
+#[test]
+fn a_match_choice_passed_on_in_recursion_agrees_with_the_tree() {
+    sweep(
+        "fn r(f: (int) -> int, h: (int) -> int, n: int) -> int { if n == 0 { return f(7) }\nlet g = match n % 3 {\n0 => h\n1 => f\n_ => (x: int) => f(x) + n\n}\nreturn r(g, h, n - 1) }\nfn main() -> int { return r((x) => 100 / (x - 7), (x) => x * 2, 7) }",
+    );
+    sweep(
+        "fn r(f: (int) -> int, h: (int) -> int, n: int) -> int { if n == 0 { return f(7) }\nlet g = match n % 3 {\n0 => h\n1 => f\n_ => (x: int) => f(x) + n\n}\nreturn r(g, h, n - 1) }\nfn main() -> int { return r((x) => x + 1, (x) => x * 2, 7) }",
+    );
+}
+
+/// The same pattern in a generic function at two type arguments: a union per type arguments.
+#[test]
+fn a_chosen_function_value_in_a_generic_recursion_at_two_types_agrees_with_the_tree() {
+    sweep(
+        "fn r<T>(f: (T) -> T, h: (T) -> T, n: int, v: T) -> T { if n == 0 { return f(v) }\nlet g = if n % 2 == 0 { h } else { f }\nreturn r(g, h, n - 1, v) }\nfn main() -> (int, String) { return (r((x: int) => x + 1, (x: int) => x * 2, 5, 3), r((s: String) => s + \"a\", (s: String) => s + \"b\", 4, \"z\")) }",
+    );
 }

@@ -74,6 +74,30 @@ pub(super) fn check_table(p: &Program, out: &mut Vec<Finding>) {
 }
 
 pub(super) fn check_consts(p: &Program, out: &mut Vec<Finding>) {
+    for (k, (c, f)) in p.inits.iter().enumerate() {
+        if c.index() >= p.consts.len() {
+            out.push(finding(
+                Rule::BadId,
+                Node::Program,
+                format!(
+                    "initializer {k} sets constant c{}, and there are {}",
+                    c.0,
+                    p.consts.len()
+                ),
+            ));
+        }
+        if f.index() >= p.funcs.len() {
+            out.push(finding(
+                Rule::BadId,
+                Node::Program,
+                format!(
+                    "initializer {k} runs function f{}, and there are {}",
+                    f.0,
+                    p.funcs.len()
+                ),
+            ));
+        }
+    }
     for (i, c) in p.consts.iter().enumerate() {
         let at = Node::Const(ConstId(i as u32));
         let Some(v) = &c.value else {

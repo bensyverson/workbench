@@ -110,6 +110,7 @@ pub(crate) struct Lowerer<'a> {
     pub(crate) current: Option<usize>,
     pub(crate) insts: Vec<defun::InstInfo>,
     pub(crate) unions: Vec<defun::Union>,
+    pub(crate) choice_unions: HashMap<defun::ChoiceKey, usize>,
     pub(crate) dyn_params: HashMap<(Src, DeclRef, Vec<TypeId>, usize), usize>,
     /// Per file: the expressions used as a `T` that are typed `T?` (flow proved them present).
     narrow: Vec<HashSet<bench_syntax::ast::ExprId>>,
@@ -150,6 +151,7 @@ pub fn lower_in(c: &Checked, entries: &[&str], stack_budget: usize) -> Result<Pr
         current: None,
         insts: Vec::new(),
         unions: Vec::new(),
+        choice_unions: HashMap::new(),
         dyn_params: HashMap::new(),
         narrow_core: cores
             .files

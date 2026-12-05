@@ -23,6 +23,15 @@ pub(crate) struct InstInfo {
     pub parent: Option<usize>,
 }
 
+/// A choice site: its source, file, expression, declaration and type arguments.
+pub(crate) type ChoiceKey = (
+    Src,
+    bench_check::FileId,
+    bench_syntax::ast::ExprId,
+    DeclRef,
+    Vec<TypeId>,
+);
+
 /// A closure union: one parameter's function values.
 pub(crate) struct Union {
     pub ty: TypeId,
@@ -89,9 +98,13 @@ impl<'a> Lowerer<'a> {
         u
     }
 
-    /// A closure union for a function value chosen at run time (`if c { f } else { g }`): one per
-    /// expression, with the cases its arms hold.
-    pub fn choice_union(&mut self, sig: FnSig, site: SrcSpan) -> usize {
+    /// The closure union for a function value chosen at run time (`if c { f } else { g }`): one
+    /// per choice site and type arguments, shared by every copy of the declaration, so a
+    /// recursion that passes the choice on asks for the same copy again instead of a new union.
+    pub fn choice_union(&mut self, key: ChoiceKey, sig: FnSig, site: SrcSpan) -> usize {
+        if let Some(u) = self.choice_unions.get(&key) {
+            return *u;
+        }
         let ty = self.prog.types.declare_closures(site);
         let unit = self.prog.types.unit();
         let apply = FuncId(self.prog.funcs.len() as u32);
@@ -104,7 +117,9 @@ impl<'a> Lowerer<'a> {
             apply,
             built: 0,
         });
-        self.unions.len() - 1
+        let u = self.unions.len() - 1;
+        self.choice_unions.insert(key, u);
+        u
     }
 
     pub fn apply_func(&self, u: usize) -> FuncId {

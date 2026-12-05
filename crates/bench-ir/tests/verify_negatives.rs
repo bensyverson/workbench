@@ -707,3 +707,23 @@ fn an_entry_is_a_place_in_a_store_a_read_a_change_and_a_store_through_it() {
         assert_passes(&build(use_));
     }
 }
+
+#[test]
+fn an_initializer_names_a_constant_and_a_function_that_exist() {
+    let build = |bad_const: bool, bad_func: bool| {
+        let mut c = Ctx::new();
+        c.p.consts.push(Constant {
+            name: "K".into(),
+            ty: c.i32,
+            value: None,
+        });
+        let mut p = prog(c, |_, _| vec![]);
+        let k = if bad_const { ConstId(7) } else { ConstId(0) };
+        let f = if bad_func { FuncId(99) } else { FuncId(0) };
+        p.inits.push((k, f));
+        p
+    };
+    assert_passes(&build(false, false));
+    assert_finds(&build(true, false), Rule::BadId);
+    assert_finds(&build(false, true), Rule::BadId);
+}

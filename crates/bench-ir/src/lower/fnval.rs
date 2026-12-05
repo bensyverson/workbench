@@ -173,7 +173,8 @@ impl Fx<'_, '_> {
         };
         let sig = self.fn_sig_of_expr(x, sp)?;
         let at = super::src_span(self.file, sp);
-        let u = self.lw.choice_union(sig, at);
+        let key = (self.src, self.file, x, self.decl, self.targs.clone());
+        let u = self.lw.choice_union(key, sig, at);
         let ty = self.lw.unions[u].ty;
         let saved = self.fn_choice.replace(u);
         let made = match (cond, subject_arms) {
