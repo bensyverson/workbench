@@ -1,0 +1,125 @@
+//! Constants: each source constant becomes one IR const holding the value bench-eval computed
+//! when it built the program (a constant runs once, before anything else, and may call
+//! functions or build collections). A use is then a `Const` read, free of steps, depth and
+//! cells, as in bench-eval. A constant that traps stops bench-eval's program, so it is a
+//! lowering error here.
+
+use super::{LowerError, Lowerer, R};
+use crate::ir::*;
+use crate::span::SrcSpan;
+use crate::types::{FloatTy, Ty, TypeId};
+use bench_check::DeclRef;
+use bench_eval::{Key, Val};
+
+impl<'a> Lowerer<'a> {
+    /// The IR const for the source constant `d` of IR type `ty`, made the first time it is asked
+    /// for.
+    pub fn const_id(&mut self, d: DeclRef, ty: TypeId, at: SrcSpan) -> R<ConstId> {
+        if let Some(id) = self.const_ids.get(&d) {
+            return Ok(*id);
+        }
+        if self.eval.is_none() {
+            let built = bench_eval::Program::new(self.c, bench_eval::Budget::default());
+            self.eval = Some(built.map_err(|e| LowerError {
+                internal: matches!(e, bench_eval::RunError::NotChecked | bench_eval::RunError::Internal(_)),
+                message: format!("a constant cannot be computed: {}", run_error_text(&e)),
+                span: at,
+            })?);
+        }
+        let Some(val) = self.eval.as_ref().and_then(|p| p.constant_value(d)) else {
+            return Err(LowerError {
+                internal: true,
+                message: "bench-eval holds no value for a constant".into(),
+                span: at,
+            });
+        };
+        let val = val.clone();
+        let value = self.to_value(&val, ty, at)?;
+        let name = self.decl_name(d).to_string();
+        let id = ConstId(self.prog.consts.len() as u32);
+        self.prog.consts.push(Constant { name, ty, value });
+        self.const_ids.insert(d, id);
+        Ok(id)
+    }
+
+    /// bench-eval's value as the IR's, by the type it has: an optional is `Some` or `None` here,
+    /// and an `f32` is rounded.
+    fn to_value(&self, v: &Val, ty: TypeId, at: SrcSpan) -> R<Value> {
+        self.check_stack(at)?;
+        let bad = |what: &str| LowerError {
+            internal: true,
+            message: format!(
+                "a constant's value ({what}) does not fit its type {}",
+                self.prog.types.show(ty)
+            ),
+            span: at,
+        };
+        let Some(t) = self.prog.types.get(ty) else {
+            return Err(bad("a type outside the table"));
+        };
+        let items = |xs: &[Val], tys: &[TypeId]| -> R<Vec<Value>> {
+            xs.iter().zip(tys).map(|(x, t)| self.to_value(x, *t, at)).collect()
+        };
+        Ok(match (t, v) {
+            (Ty::Opt(_), Val::None) => Value::None,
+            (Ty::Opt(inner), _) => Value::Some(Box::new(self.to_value(v, *inner, at)?)),
+            (Ty::Bool, Val::Bool(b)) => Value::Bool(*b),
+            (Ty::Int(_), Val::Int(n)) => Value::Int(*n),
+            (Ty::Float(FloatTy::F64), Val::F64(x)) => Value::F64(*x),
+            (Ty::Float(FloatTy::F32), Val::F64(x)) => Value::F32(*x as f32),
+            (Ty::Char, Val::Char(c)) => Value::Char(*c),
+            (Ty::Str, Val::Str(s)) => Value::Str(s.to_string()),
+            (Ty::Bytes, Val::List(xs)) => Value::Bytes(
+                xs.iter()
+                    .map(|x| match x {
+                        Val::Int(n) => u8::try_from(*n).map_err(|_| bad("a byte out of range")),
+                        _ => Err(bad("a byte that is not an integer")),
+                    })
+                    .collect::<R<Vec<u8>>>()?,
+            ),
+            (Ty::Vec(vt), Val::Vec(n, a) | Val::VecF(n, a)) if *n == vt.n => Value::Vec(a[..*n as usize].to_vec()),
+            (Ty::List { elem, .. }, Val::List(xs)) => {
+                Value::List(xs.iter().map(|x| self.to_value(x, *elem, at)).collect::<R<_>>()?)
+            }
+            (Ty::Set { elem }, Val::Set(m)) => {
+                Value::Set(m.keys().map(|Key(k)| self.to_value(k, *elem, at)).collect::<R<_>>()?)
+            }
+            (Ty::Map { key, val }, Val::Map(m)) => Value::Map(
+                m.iter()
+                    .map(|(Key(k), x)| Ok((self.to_value(k, *key, at)?, self.to_value(x, *val, at)?)))
+                    .collect::<R<_>>()?,
+            ),
+            (Ty::Tuple(tys), Val::Tuple(xs)) if tys.len() == xs.len() => Value::Tuple(items(xs, tys)?),
+            (Ty::Record { fields, .. }, Val::Record(r)) if fields.len() == r.fields.len() => {
+                let tys: Vec<TypeId> = fields.iter().map(|f| f.ty).collect();
+                Value::Record(items(&r.fields, &tys)?)
+            }
+            (Ty::Enum { members, .. }, Val::Enum(_, i)) if (*i as usize) < members.len() => Value::Enum(*i),
+            (Ty::Union { cases, .. }, Val::Case(r)) => {
+                let Some(case) = cases.get(r.index as usize) else {
+                    return Err(bad("a case out of range"));
+                };
+                let tys: Vec<TypeId> = case.fields.iter().map(|f| f.ty).collect();
+                if tys.len() != r.fields.len() {
+                    return Err(bad("a case with the wrong number of fields"));
+                }
+                Value::Case(r.index, items(&r.fields, &tys)?)
+            }
+            (Ty::Closures { .. }, _) | (_, Val::Func(_)) => {
+                return Err(LowerError {
+                    internal: false,
+                    message: "a constant that holds a function (leaf Z2u2WW)".into(),
+                    span: at,
+                });
+            }
+            _ => return Err(bad("another kind of value")),
+        })
+    }
+}
+
+fn run_error_text(e: &bench_eval::RunError) -> String {
+    match e {
+        bench_eval::RunError::Trap(t) => format!("it traps `{}` in {}", t.kind.code(), t.function),
+        other => format!("{other:?}"),
+    }
+}

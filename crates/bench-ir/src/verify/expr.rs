@@ -118,6 +118,25 @@ impl<'a> Walk<'a> {
                     self.same(at, "the place", pt, t);
                 }
             }
+            ExprKind::KeyMissing { place, key } => {
+                self.result_is(at, t, Ty::Bool);
+                if let Some(pt) = self.place_ty(place, at) {
+                    match self.ty(pt) {
+                        Some(Ty::Map { key: kt, .. }) => {
+                            let kt = *kt;
+                            if self.use_local(*key, at)
+                                && let Some(lt) = self.local_ty(*key)
+                            {
+                                self.same(at, "the key", lt, kt);
+                            }
+                        }
+                        _ => {
+                            let msg = format!("key-missing asks a map, not {}", self.show(pt));
+                            self.report(Rule::BadOperand, at, msg);
+                        }
+                    }
+                }
+            }
             ExprKind::Int { op, ity, a, b } => self.int_op(at, t, *op, *ity, *a, *b),
             ExprKind::Float { op, fty, a, b } => {
                 if op.is_unary() == b.is_some() {
@@ -569,6 +588,7 @@ impl<'a> Walk<'a> {
                     self.expect_int_local(at, *l);
                     self.find(&Ty::Int(IntTy::U8))
                 }
+                (Step::Unwrap, Some(Ty::Opt(inner))) => Some(*inner),
                 (Step::Entry { key, default }, Some(Ty::Map { key: kt, val })) => {
                     let key_ok = self.local_ty(*key).is_none_or(|lt| lt == *kt);
                     let default_ok = self.local_ty(*default).is_none_or(|lt| lt == *val);

@@ -267,7 +267,7 @@ fn a_map_place_default_with_a_failing_call_runs_in_an_if() {
         "fn risky(x: int) -> int fails { return x }\nfn f(m: inout [String: int]) -> int fails { m[\"k\", default: try risky(1)] += 1\nreturn 0 }",
         &["f"],
     );
-    let (iff, tryc) = (pos(&t, "if isnone("), pos(&t, "try call"));
+    let (iff, tryc) = (pos(&t, "if missing "), pos(&t, "try call"));
     assert!(iff < tryc, "the failing call must be inside the if:\n{t}");
     assert!(pos(&t, "default l") > tryc);
 }

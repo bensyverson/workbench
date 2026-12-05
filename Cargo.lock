@@ -26,6 +26,7 @@ name = "bench-ir"
 version = "0.1.0"
 dependencies = [
  "bench-check",
+ "bench-eval",
  "bench-math",
  "bench-syntax",
  "wb-base",

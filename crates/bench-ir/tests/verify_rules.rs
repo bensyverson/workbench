@@ -249,7 +249,242 @@ fn v203_rebound() {
     assert_finds(&rebound(true), Rule::Rebound);
 }
 
+// ---- V205 unset-local: a `Declare`d local is set on every path before it is read ----
+
+/// How a `Declare`d local `x` is set in the two arms of `if c { <then> } else { <els> }`, and what
+/// follows the `if`.
+#[derive(Clone, Copy)]
+enum Branch {
+    Set,
+    Nothing,
+    Return,
+}
+
+fn declared(then: Branch, els: Branch, read_after: bool) -> Program {
+    let mut c = Ctx::new();
+    c.unit_fn(|b, c| {
+        let x = b.local("x", c.i32);
+        let y = b.local("y", c.i32);
+        let decl = b.stmt(StmtKind::Declare(x));
+        let cond = lit_bool(b, c.bool_, true);
+        let arm = |b: &mut FuncBuilder, a: Branch| match a {
+            Branch::Set => {
+                let v = lit_i32(b, c.i32, 1);
+                let set = b.stmt(StmtKind::Set(Place::local(x), v));
+                b.block(vec![set])
+            }
+            Branch::Nothing => b.block(vec![]),
+            Branch::Return => {
+                let r = ret_unit(b);
+                b.block(vec![r])
+            }
+        };
+        let (then, els) = (arm(b, then), arm(b, els));
+        let iff = b.stmt(StmtKind::If { cond, then, els });
+        let mut out = vec![decl, iff];
+        if read_after {
+            let r = read(b, c.i32, x);
+            out.push(let_(b, y, r));
+        }
+        out
+    });
+    c.p
+}
+
+#[test]
+fn v205_a_declared_local_is_set_on_every_path_before_a_read() {
+    assert_passes(&declared(Branch::Set, Branch::Set, true));
+    // A path that leaves the function does not need to set it.
+    assert_passes(&declared(Branch::Set, Branch::Return, true));
+    assert_passes(&declared(Branch::Nothing, Branch::Nothing, false));
+    assert_finds(&declared(Branch::Set, Branch::Nothing, true), Rule::UnsetLocal);
+    assert_finds(&declared(Branch::Nothing, Branch::Set, true), Rule::UnsetLocal);
+}
+
+#[test]
+fn v205_a_read_before_any_set_and_a_partial_store_are_findings() {
+    let build = |set_first: bool, partial: bool| {
+        let mut c = Ctx::new();
+        let tup = c.p.types.tuple(vec![c.i32, c.i32]);
+        c.unit_fn(|b, c| {
+            let x = b.local("x", tup);
+            let y = b.local("y", tup);
+            let decl = b.stmt(StmtKind::Declare(x));
+            let (a, z) = (lit_i32(b, c.i32, 1), lit_i32(b, c.i32, 2));
+            let whole = b.expr(tup, ExprKind::MakeTuple(vec![a, z]));
+            let set_whole = b.stmt(StmtKind::Set(Place::local(x), whole));
+            let one = lit_i32(b, c.i32, 3);
+            let set_item = b.stmt(StmtKind::Set(Place::local(x).with(Step::Item(0)), one));
+            let r = read(b, tup, x);
+            let use_x = let_(b, y, r);
+            let mut out = vec![decl];
+            if partial {
+                out.push(set_item);
+            }
+            if set_first {
+                out.push(set_whole);
+            }
+            out.push(use_x);
+            out
+        });
+        c.p
+    };
+    assert_passes(&build(true, false));
+    assert_finds(&build(false, false), Rule::UnsetLocal);
+    // `x.0 = 3` reads the rest of an `x` nobody has set.
+    assert_finds(&build(false, true), Rule::UnsetLocal);
+}
+
+#[test]
+fn v205_a_set_inside_a_loop_body_does_not_count_after_the_loop() {
+    let build = |in_loop: bool| {
+        let mut c = Ctx::new();
+        c.unit_fn(|b, c| {
+            let x = b.local("x", c.i32);
+            let y = b.local("y", c.i32);
+            let decl = b.stmt(StmtKind::Declare(x));
+            let v = lit_i32(b, c.i32, 1);
+            let set = b.stmt(StmtKind::Set(Place::local(x), v));
+            let cond = lit_bool(b, c.bool_, true);
+            let body = b.block(if in_loop { vec![set] } else { vec![] });
+            let test = b.block(vec![]);
+            let w = b.stmt(StmtKind::While {
+                label: Label(0),
+                test,
+                cond,
+                body,
+            });
+            let r = read(b, c.i32, x);
+            let use_x = let_(b, y, r);
+            if in_loop {
+                vec![decl, w, use_x]
+            } else {
+                vec![decl, set, w, use_x]
+            }
+        });
+        c.p
+    };
+    assert_passes(&build(false));
+    assert_finds(&build(true), Rule::UnsetLocal);
+}
+
+#[test]
+fn v205_a_switch_sets_it_in_every_arm_or_it_is_unset() {
+    let build = |skip_default: bool| {
+        let mut c = Ctx::new();
+        c.unit_fn(|b, c| {
+            let x = b.local("x", c.i32);
+            let y = b.local("y", c.i32);
+            let decl = b.stmt(StmtKind::Declare(x));
+            let on = lit_i32(b, c.i32, 1);
+            let v = lit_i32(b, c.i32, 1);
+            let set = b.stmt(StmtKind::Set(Place::local(x), v));
+            let arm_body = b.block(vec![set]);
+            let v2 = lit_i32(b, c.i32, 2);
+            let set2 = b.stmt(StmtKind::Set(Place::local(x), v2));
+            let default = b.block(if skip_default { vec![] } else { vec![set2] });
+            let sw = b.stmt(StmtKind::Switch {
+                on,
+                arms: vec![Arm {
+                    pat: Pat::Int(1),
+                    binds: vec![],
+                    body: arm_body,
+                }],
+                default: Some(default),
+            });
+            let r = read(b, c.i32, x);
+            vec![decl, sw, let_(b, y, r)]
+        });
+        c.p
+    };
+    assert_passes(&build(false));
+    assert_finds(&build(true), Rule::UnsetLocal);
+}
+
+#[test]
+fn v205_a_declare_binds_like_a_let() {
+    // Bound twice: V203. Used after its block: V202.
+    let mut c = Ctx::new();
+    c.unit_fn(|b, c| {
+        let x = b.local("x", c.i32);
+        vec![b.stmt(StmtKind::Declare(x)), b.stmt(StmtKind::Declare(x))]
+    });
+    assert_finds(&c.p, Rule::Rebound);
+    let mut c = Ctx::new();
+    c.unit_fn(|b, c| {
+        let (x, y) = (b.local("x", c.i32), b.local("y", c.i32));
+        let decl = b.stmt(StmtKind::Declare(x));
+        let v = lit_i32(b, c.i32, 1);
+        let set = b.stmt(StmtKind::Set(Place::local(x), v));
+        let then = b.block(vec![decl, set]);
+        let els = b.block(vec![]);
+        let cond = lit_bool(b, c.bool_, true);
+        let iff = b.stmt(StmtKind::If { cond, then, els });
+        let r = read(b, c.i32, x);
+        vec![iff, let_(b, y, r)]
+    });
+    assert_finds(&c.p, Rule::OutOfScope);
+}
+
+#[test]
+fn v205_a_trycall_arm_that_leaves_does_not_need_the_set() {
+    let build = |set_in_ok: bool| {
+        let mut c = Ctx::new();
+        let risky = risky(&mut c);
+        let mut b = c.builder("g", c.unit);
+        b.fails(c.i32);
+        let x = b.local("x", c.i32);
+        let y = b.local("y", c.i32);
+        let (ok, err) = (b.local("ok", c.i32), b.local("err", c.i32));
+        let decl = b.stmt(StmtKind::Declare(x));
+        let one = lit_i32(&mut b, c.i32, 1);
+        let call = b.expr(
+            c.i32,
+            ExprKind::Call {
+                func: risky,
+                args: vec![Arg::Value(one)],
+            },
+        );
+        let v = read(&mut b, c.i32, ok);
+        let set = b.stmt(StmtKind::Set(Place::local(x), v));
+        let on_ok = b.block(if set_in_ok { vec![set] } else { vec![] });
+        let e = read(&mut b, c.i32, err);
+        let fail = b.stmt(StmtKind::Fail(e));
+        let on_fail = b.block(vec![fail]);
+        let tc = b.stmt(StmtKind::TryCall {
+            call,
+            ok: Some(ok),
+            on_ok,
+            err,
+            on_fail,
+        });
+        let r = read(&mut b, c.i32, x);
+        let use_x = let_(&mut b, y, r);
+        b.body(vec![decl, tc, use_x]);
+        c.add(b);
+        c.p
+    };
+    assert_passes(&build(true));
+    assert_finds(&build(false), Rule::UnsetLocal);
+}
+
 // ---- V204 bad-place ----
+
+/// `fn f(o: Pt?) { o.!.x = 1.0 }`: a store through an optional flow proved present.
+#[test]
+fn v204_a_place_steps_through_an_optional_to_its_payload() {
+    let mut c = Ctx::new();
+    let pt = pt(&mut c);
+    let opt = c.p.types.opt(pt);
+    let mut b = c.builder("f", c.unit);
+    let o = b.param("o", opt, ByValue);
+    let v = lit_f64(&mut b, c.f64, 1.0);
+    let place = Place::local(o).with(Step::Unwrap).with(Step::Field(0));
+    let set = b.stmt(StmtKind::Set(place, v));
+    b.body(vec![set]);
+    c.add(b);
+    assert_passes(&c.p);
+}
 
 fn bad_place(step: Step) -> Program {
     let mut c = Ctx::new();
@@ -271,6 +506,8 @@ fn v204_bad_place() {
     // A tuple item, a component and an entry of a record.
     assert_finds(&bad_place(Step::Item(0)), Rule::BadPlace);
     assert_finds(&bad_place(Step::Comp(0)), Rule::BadPlace);
+    // `Unwrap` steps into an optional only.
+    assert_finds(&bad_place(Step::Unwrap), Rule::BadPlace);
 }
 
 #[test]
@@ -769,6 +1006,104 @@ fn v404_two_loops_share_no_label_and_a_break_names_an_enclosing_one() {
     };
     assert_passes(&build(1));
     assert_finds(&build(0), Rule::BadLabel);
+}
+
+// ---- V202 and V601 on a `while`'s test block ----
+
+/// `while { let t = true } t { <body> }`; the body block is `body_stmts`, and `after` runs after
+/// the loop. The test block's local is `t`.
+fn while_test_program(use_in_body: bool, use_after: bool, share_block: bool) -> Program {
+    let mut c = Ctx::new();
+    c.unit_fn(|b, c| {
+        let t = b.local("t", c.bool_);
+        let y = b.local("y", c.bool_);
+        let lit = lit_bool(b, c.bool_, true);
+        let bind = let_(b, t, lit);
+        let test = b.block(vec![bind]);
+        let cond = read(b, c.bool_, t);
+        let mut body_stmts = Vec::new();
+        if use_in_body {
+            let r = read(b, c.bool_, t);
+            body_stmts.push(let_(b, y, r));
+        }
+        let body = if share_block { test } else { b.block(body_stmts) };
+        let w = b.stmt(StmtKind::While {
+            label: Label(0),
+            test,
+            cond,
+            body,
+        });
+        if use_after {
+            let r = read(b, c.bool_, t);
+            vec![w, let_(b, y, r)]
+        } else {
+            vec![w]
+        }
+    });
+    c.p
+}
+
+#[test]
+fn v202_a_whiles_test_locals_reach_its_condition_and_body_and_no_further() {
+    assert_passes(&while_test_program(false, false, false));
+    assert_passes(&while_test_program(true, false, false));
+    assert_finds(&while_test_program(false, true, false), Rule::OutOfScope);
+}
+
+#[test]
+fn v601_a_whiles_test_block_is_not_its_body() {
+    assert_finds(&while_test_program(false, false, true), Rule::SharedNode);
+}
+
+#[test]
+fn v202_a_whiles_condition_cannot_read_a_local_of_its_body() {
+    let mut c = Ctx::new();
+    c.unit_fn(|b, c| {
+        let t = b.local("t", c.bool_);
+        let lit = lit_bool(b, c.bool_, true);
+        let bind = let_(b, t, lit);
+        let body = b.block(vec![bind]);
+        let test = b.block(vec![]);
+        let cond = read(b, c.bool_, t);
+        vec![b.stmt(StmtKind::While {
+            label: Label(0),
+            test,
+            cond,
+            body,
+        })]
+    });
+    assert_finds(&c.p, Rule::OutOfScope);
+}
+
+// ---- KeyMissing: the non-trapping test behind a lazy map default ----
+
+/// `fn f(m: [string: i32], k: <key_ty>) { let r = key-missing m, k }` with the result typed `res`.
+fn key_missing(key_ty: fn(&Ctx) -> TypeId, res: fn(&Ctx) -> TypeId, over_map: bool) -> Program {
+    let mut c = Ctx::new();
+    let map = c.p.types.map(c.str_, c.i32);
+    let mut b = c.builder("f", c.unit);
+    let m = b.param("m", if over_map { map } else { c.i32 }, ByValue);
+    let k = b.param("k", key_ty(&c), ByValue);
+    let r = b.local("r", res(&c));
+    let e = b.expr(
+        res(&c),
+        ExprKind::KeyMissing {
+            place: Place::local(m),
+            key: k,
+        },
+    );
+    let s = let_(&mut b, r, e);
+    b.body(vec![s]);
+    c.add(b);
+    c.p
+}
+
+#[test]
+fn v302_key_missing_asks_a_map_for_a_key_of_its_type_and_gives_a_bool() {
+    assert_passes(&key_missing(|c| c.str_, |c| c.bool_, true));
+    assert_finds(&key_missing(|c| c.str_, |c| c.bool_, false), Rule::BadOperand);
+    assert_finds(&key_missing(|c| c.i32, |c| c.bool_, true), Rule::TypeMismatch);
+    assert_finds(&key_missing(|c| c.str_, |c| c.i32, true), Rule::TypeMismatch);
 }
 
 // ---- V405 bad-return ----

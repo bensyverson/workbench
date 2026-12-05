@@ -9,6 +9,7 @@
 //! `expr.rs`, `stmt.rs`, `place.rs`, `call.rs` the constructs.
 
 mod call;
+mod constval;
 mod expr;
 mod fx;
 mod place;
@@ -43,6 +44,22 @@ impl std::fmt::Display for LowerError {
 
 pub(crate) type R<T> = Result<T, LowerError>;
 
+/// How much host stack lowering may use below its entry call, in bytes. Lowering recurses on the
+/// host stack, one level per nested expression. The parser caps one tree's nesting at 150, but a
+/// field default or constant is lowered inside the expression that uses it, so a chain of records
+/// each defaulting to the next is as deep as the chain is long. A byte budget, not a count of
+/// levels, because a level costs a few hundred bytes in a release build and over ten thousand in
+/// a debug build, and the page's stack is small. Past it lowering reports a `LowerError` that is
+/// not internal (the explicit-stack alternative would turn every construct inside out).
+pub const STACK_BUDGET: usize = 768 * 1024;
+
+/// The address of a local, the stack's depth in a form that compares (the stack grows down on
+/// every target the kit builds for, wasm's shadow stack included).
+pub(crate) fn stack_mark() -> usize {
+    let probe = 0u8;
+    std::hint::black_box(&probe) as *const u8 as usize
+}
+
 /// What a type parameter was given: the IR type, by the checker's `Param` type.
 pub(crate) type Subst = HashMap<TyId, TypeId>;
 
@@ -62,12 +79,22 @@ pub(crate) struct Lowerer<'a> {
     work: Vec<(FuncId, InstKey)>,
     /// Per file: the expressions used as a `T` that are typed `T?` (flow proved them present).
     narrow: Vec<HashSet<bench_syntax::ast::ExprId>>,
+    /// [`stack_mark`] at the entry of [`lower`].
+    stack_top: usize,
+    /// bench-eval's program, built the first time a constant is used: it computes each
+    /// constant once, and the IR holds those values.
+    eval: Option<bench_eval::Program<'a>>,
+    /// The IR constant made for each source constant.
+    const_ids: HashMap<DeclRef, ConstId>,
 }
 
 /// Lowers the program's entry points: each name is a non-generic function of the entry file.
 /// The verifier is the caller's to run (the tests do, after every lowering).
 pub fn lower(c: &Checked, entries: &[&str]) -> Result<Program, LowerError> {
     let mut lw = Lowerer {
+        stack_top: stack_mark(),
+        eval: None,
+        const_ids: HashMap::new(),
         c,
         prog: Program {
             files: c.files.iter().map(|f| f.path.clone()).collect(),
@@ -130,6 +157,20 @@ impl<'a> Lowerer<'a> {
         id
     }
 
+    /// Refuses to go deeper once lowering has used its stack budget ([`STACK_BUDGET`]); the
+    /// recursions are expressions and the type of a record that holds a record that holds one.
+    pub fn check_stack(&self, at: SrcSpan) -> R<()> {
+        if self.stack_top.saturating_sub(stack_mark()) > STACK_BUDGET {
+            return Err(LowerError {
+                internal: false,
+                message: "this nests too deeply to lower (a long chain of records, field defaults or constants inside one another?)"
+                    .to_string(),
+                span: at,
+            });
+        }
+        Ok(())
+    }
+
     /// An IR type for a checker type; `subst` gives each type parameter's IR type.
     pub fn ir_ty(&mut self, t: TyId, subst: &Subst, at: SrcSpan) -> R<TypeId> {
         let bad = |what: &str| LowerError {
@@ -137,6 +178,7 @@ impl<'a> Lowerer<'a> {
             message: format!("type {what} reached lowering"),
             span: at,
         };
+        self.check_stack(at)?;
         let c = self.c;
         Ok(match c.types.kind(t).clone() {
             TyKind::Error => return Err(bad("error")),

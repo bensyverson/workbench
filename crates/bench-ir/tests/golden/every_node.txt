@@ -99,16 +99,18 @@ fn f3 main(l0, l1) -> i32 counted
   local l41 i: i32 @0:127..129
   local l42 key: string @0:133..135
   local l43 dflt: i32 @0:136..138
-  local l44 which: Color @0:139..141
-  local l45 r: f64 @0:142..144
-  local l46 w: f64 @0:142..144
-  local l47 h: f64 @0:142..144
-  local l48 kids: [Shape] @0:142..144
-  local l49 n: i32 @0:142..144
-  local l50 item: i32 @0:142..144
-  local l51 ok: i32 @0:142..144
-  local l52 err: string @0:142..144
-  local l53 after: i32 @0:142..144
+  local l44 miss: bool @0:139..141
+  local l45 which: Color @0:142..144
+  local l46 r: f64 @0:145..147
+  local l47 w: f64 @0:145..147
+  local l48 h: f64 @0:145..147
+  local l49 kids: [Shape] @0:145..147
+  local l50 n: i32 @0:145..147
+  local l51 item: i32 @0:145..147
+  local l52 ok: i32 @0:145..147
+  local l53 err: string @0:145..147
+  local l54 after: i32 @0:145..147
+  local l55 late: i32 @0:145..147
   body {
     let l2 = int.add.i32(l0, 2:i32) @0:16..18
     let l3 = int.neg.i32(l0) @0:19..21
@@ -157,50 +159,53 @@ fn f3 main(l0, l1) -> i32 counted
     set l30[l41] = 9:i32 @0:133..135
     let l42 = "k":string @0:136..138
     let l43 = 0:i32 @0:139..141
-    set l34[l42, default l43] = 5:i32 @0:139..141
-    if l9 { @0:139..141
-      set l2 = 6:i32 @0:139..141
+    let l44 = missing l34 key l42 @0:142..144
+    set l34[l42, default l43] = 5:i32 @0:142..144
+    if l9 { @0:142..144
+      set l2 = 6:i32 @0:142..144
     }
-    let l44 = member Color.0 @0:142..144
-    switch l44 { @0:142..144
+    let l45 = member Color.0 @0:145..147
+    switch l45 { @0:145..147
       case tag 0 {
       }
       case tag 1 {
       }
     }
-    switch l26 { @0:142..144
-      case tag 0 (l45) {
+    switch l26 { @0:145..147
+      case tag 0 (l46) {
       }
-      case tag 1 (l46, l47) {
+      case tag 1 (l47, l48) {
       }
-      case tag 2 (l48) {
+      case tag 2 (l49) {
       }
     }
-    switch l0 { @0:142..144
+    switch l0 { @0:145..147
       case int 1 {
       }
       default {
       }
     }
-    for l49 in 0:i32 ..< l0 label 0 { @0:142..144
-      continue label 0 @0:142..144
+    for l50 in 0:i32 ..< l0 label 0 { @0:145..147
+      continue label 0 @0:145..147
     }
-    for l50 in l30 label 1 { @0:142..144
-      break label 1 @0:142..144
+    for l51 in l30 label 1 { @0:145..147
+      break label 1 @0:145..147
     }
-    while l9 label 2 { @0:142..144
-      break label 2 @0:142..144
+    while l9 label 2 { @0:145..147
+      break label 2 @0:145..147
     }
-    loop label 3 { @0:142..144
-      break label 3 @0:142..144
+    loop label 3 { @0:145..147
+      break label 3 @0:145..147
     }
-    try call f1(l0) (ok l51, err l52) { @0:142..144
+    try call f1(l0) (ok l52, err l53) { @0:145..147
       ok {
       }
       fail {
-        return 0:i32 @0:142..144
+        return 0:i32 @0:145..147
       }
     }
-    let l53 = l51 @0:142..144
-    return l2 @0:142..144
+    let l54 = l52 @0:145..147
+    declare l55 @0:145..147
+    set l55 = 8:i32 @0:145..147
+    return l2 @0:145..147
   }

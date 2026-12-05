@@ -17,6 +17,24 @@ pub(super) enum Work {
     PopLabel,
     /// Bind a local in the scope now innermost (a `TryCall`'s `ok` after a diverging `on_fail`).
     BindOuter(LocalId),
+    /// A `while`'s test block, then its condition (in the test block's scope), then its body.
+    WhileTest {
+        stmt: StmtId,
+        test: BlockId,
+        cond: ExprId,
+        body: BlockId,
+    },
+    /// Starts a set of branches: remembers which declared locals are set now.
+    Fork,
+    /// A branch ends: its end state joins the others, and the next branch starts from the fork's.
+    ArmEnd,
+    /// The branches are done: a declared local is set after them only if every branch that
+    /// reaches the end set it.
+    Join,
+    /// A loop body is done: it may have run no times, so what it set does not count.
+    LoopEnd,
+    /// A `while`'s condition, checked inside the still-open test scope.
+    WhileCond(StmtId, ExprId),
 }
 
 pub(super) struct Walk<'a> {
@@ -33,6 +51,20 @@ pub(super) struct Walk<'a> {
     frames: Vec<Vec<LocalId>>,
     labels_used: HashSet<u32>,
     pub labels_active: Vec<Label>,
+    /// Per local: set on every path to here (true for all but a `Declare`d local not yet set).
+    pub assigned: Vec<bool>,
+    /// The path to here ended the function or a loop pass, so nothing after it runs.
+    dead: bool,
+    forks: Vec<Fork>,
+}
+
+/// One set of branches being walked.
+struct Fork {
+    /// `assigned` where the branches began.
+    start: Vec<bool>,
+    /// The meet of the end states of the branches that reach the end; none yet.
+    ends: Option<Vec<bool>>,
+    all_dead: bool,
 }
 
 pub(super) fn check_function(
@@ -56,6 +88,9 @@ pub(super) fn check_function(
         frames: Vec::new(),
         labels_used: HashSet::new(),
         labels_active: Vec::new(),
+        assigned: vec![true; f.locals.len()],
+        dead: false,
+        forks: Vec::new(),
     };
     w.signature();
     w.run();
@@ -114,6 +149,15 @@ impl<'a> Walk<'a> {
         if l.index() >= self.f.locals.len() {
             let msg = format!("local l{} does not exist ({} locals)", l.0, self.f.locals.len());
             self.report(Rule::UnknownLocal, at, msg);
+            return false;
+        }
+        if !self.assigned[l.index()] {
+            let msg = format!(
+                "local l{} ({}) is read where some path has not set it",
+                l.0,
+                self.f.locals[l.index()].name
+            );
+            self.report(Rule::UnsetLocal, at, msg);
             return false;
         }
         if !self.in_scope[l.index()] {
@@ -221,11 +265,62 @@ impl<'a> Walk<'a> {
                     self.labels_active.pop();
                 }
                 Work::BindOuter(l) => self.bind(l, Node::Function),
+                Work::WhileTest { stmt, test, cond, body } => {
+                    // The test block's scope stays open through the condition and the body.
+                    self.fork();
+                    work.push(Work::LoopEnd);
+                    let after = vec![Work::Block(body, Vec::new()), Work::WhileCond(stmt, cond)];
+                    self.open_block_then(test, Vec::new(), after, &mut work);
+                }
+                Work::Fork => self.fork(),
+                Work::ArmEnd => self.arm_end(),
+                Work::Join => self.join(),
+                Work::LoopEnd => self.loop_end(),
+                Work::WhileCond(s, c) => self.expect_bool(c, Node::Stmt(s), "the condition"),
             }
         }
     }
 
+    pub(super) fn fork(&mut self) {
+        self.forks.push(Fork {
+            start: self.assigned.clone(),
+            ends: None,
+            all_dead: true,
+        });
+    }
+
+    fn arm_end(&mut self) {
+        let Some(fork) = self.forks.last_mut() else { return };
+        if !self.dead {
+            fork.all_dead = false;
+            match &mut fork.ends {
+                None => fork.ends = Some(self.assigned.clone()),
+                Some(e) => e.iter_mut().zip(&self.assigned).for_each(|(a, b)| *a &= *b),
+            }
+        }
+        self.assigned.clone_from(&fork.start);
+        self.dead = false;
+    }
+
+    fn join(&mut self) {
+        let Some(fork) = self.forks.pop() else { return };
+        self.dead = fork.all_dead;
+        self.assigned = fork.ends.unwrap_or(fork.start);
+    }
+
+    fn loop_end(&mut self) {
+        let Some(fork) = self.forks.pop() else { return };
+        self.assigned = fork.start;
+        self.dead = false;
+    }
+
     fn open_block(&mut self, b: BlockId, binds: Vec<LocalId>, work: &mut Vec<Work>) {
+        self.open_block_then(b, binds, Vec::new(), work);
+    }
+
+    /// Opens a block; `after` runs, last item first, once its statements are done and before its
+    /// scope closes.
+    fn open_block_then(&mut self, b: BlockId, binds: Vec<LocalId>, after: Vec<Work>, work: &mut Vec<Work>) {
         let f = self.f;
         let Some(stmts) = f.block(b) else {
             self.report(Rule::BadId, Node::Block(b), format!("block b{} does not exist", b.0));
@@ -244,6 +339,7 @@ impl<'a> Walk<'a> {
             self.bind(l, Node::Block(b));
         }
         work.push(Work::Close);
+        work.extend(after);
         for s in stmts.iter().rev() {
             work.push(Work::Stmt(*s));
         }
@@ -262,6 +358,9 @@ impl<'a> Walk<'a> {
         }
         self.check_span(at, stmt.span);
         self.stmt(at, &stmt.kind, work);
+        if stmt.kind.diverges() {
+            self.dead = true;
+        }
     }
 
     pub fn block_diverges(&self, b: BlockId) -> bool {

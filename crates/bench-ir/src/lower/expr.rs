@@ -15,8 +15,15 @@ use wb_base::Span;
 impl Fx<'_, '_> {
     /// An expression, opened (`Unwrap`) where flow proved an optional present.
     pub fn expr(&mut self, id: AExpr) -> R<ExprId> {
+        if let Some((x, opened)) = self.receiver
+            && x == id
+        {
+            self.receiver = None;
+            return Ok(opened);
+        }
         let sp = self.espan(id);
         self.at(sp);
+        self.lw.check_stack(super::src_span(self.file, sp))?;
         let e = self.expr_inner(id)?;
         if self.lw.narrow[self.file.0 as usize].contains(&id)
             && let Ty::Opt(inner) = self.kind(self.ety(e))
@@ -82,7 +89,8 @@ impl Fx<'_, '_> {
                 let v = match name {
                     "pi" => bench_math::PI,
                     "inf" => f64::INFINITY,
-                    _ => f64::NAN,
+                    "nan" => f64::NAN,
+                    _ => return Err(self.internal(sp, "a core constant lowering does not know")),
                 };
                 return Ok(self.e(t, ExprKind::Lit(Value::F64(v))));
             }
@@ -147,7 +155,7 @@ impl Fx<'_, '_> {
             K::Binary { op, left, right } => self.binary(*op, *left, *right, self.need(ty, sp)?, sp),
             K::Is { operand, pattern } => self.is_expr(*operand, *pattern, sp),
             K::Member { object, name, optional } => self.member(id, *object, name, *optional, info, sp),
-            K::Call { .. } => self.call(id, info, sp),
+            K::Call { .. } => self.call(info, sp),
             K::Index { object, index, default } => self.index(id, *object, *index, *default, info, sp),
             K::Fail(_) => Err(self.unsupported(sp, "`fail(...)` inside a larger expression")),
             K::IfExpr { cond, then, otherwise } => {
@@ -351,23 +359,17 @@ impl Fx<'_, '_> {
         }
     }
 
-    /// A constant's value, lowered where it is used: a constant is pure (`[lines.constants]`),
-    /// so the copy computes what the one build-time value would be. The IR holds constants as
-    /// values bench-eval computes once; that waits on a way to ask it (README, Not yet).
+    /// A constant: one IR const holding the value bench-eval computes once, so a use charges
+    /// nothing and cannot trap (`[lines.constants]`).
     fn constant(&mut self, d: bench_check::DeclRef, sp: Span) -> R<ExprId> {
         let c: &bench_check::Checked = self.lw.c;
-        let file = c.file(d.file);
-        let bench_syntax::ast::Decl::Const { value, .. } = &file.parsed.file.decls[d.index as usize] else {
-            return Err(self.internal(sp, "a constant that is not a constant"));
-        };
         let Some(bench_check::DeclInfo::Const { ty }) = c.decl(d) else {
             return Err(self.internal(sp, "a constant with no type"));
         };
         let want = self.ty(*ty, sp)?;
-        let value = *value;
-        let e = self.in_decl(d, |fx| fx.expr_as(value, want))?;
+        let id = self.lw.const_id(d, want, super::src_span(self.file, sp))?;
         self.at(sp);
-        Ok(e)
+        Ok(self.e(want, ExprKind::Const(id)))
     }
 
     fn unary(&mut self, op: UnaryOp, operand: AExpr, t: TypeId, sp: Span) -> R<ExprId> {
@@ -450,9 +452,8 @@ impl Fx<'_, '_> {
         {
             return Ok(self.e(ty, ExprKind::Select { cond, a, b }));
         }
-        let init = self.placeholder(ty, sp)?;
         let res = self.local("r", ty);
-        self.emit(StmtKind::Let(res, init));
+        self.emit(StmtKind::Declare(res));
         let arm = |fx: &mut Self, mut stmts: Vec<StmtId>, v: Option<ExprId>| {
             fx.at(sp);
             if let Some(v) = v {
@@ -602,6 +603,16 @@ impl Fx<'_, '_> {
                     B::Mul => FloatOp::Mul,
                     B::Div => FloatOp::Div,
                     B::Rem => FloatOp::Rem,
+                    // bench-math's `pow`, the one the core function of that name calls.
+                    B::Pow => {
+                        return Ok(self.e(
+                            t,
+                            ExprKind::Prim {
+                                op: PrimOp::new("pow"),
+                                args: vec![a, b],
+                            },
+                        ));
+                    }
                     _ => return Err(self.unsupported(sp, "this operator on floats")),
                 };
                 Ok(self.e(

@@ -22,8 +22,20 @@ impl<'a> Walk<'a> {
                 }
                 self.bind(*l, at);
             }
+            StmtKind::Declare(l) => {
+                self.bind(*l, at);
+                if let Some(a) = self.assigned.get_mut(l.index()) {
+                    *a = false;
+                }
+            }
             StmtKind::Set(place, e) => {
                 let t = self.tree(*e, at, false);
+                // Storing the whole local sets it; a store into part of it reads the rest.
+                if place.path.is_empty()
+                    && let Some(a) = self.assigned.get_mut(place.local.index())
+                {
+                    *a = true;
+                }
                 let pt = self.place_ty(place, at);
                 if let (Some(t), Some(pt)) = (t, pt) {
                     self.same(at, "the stored expression", t, pt);
@@ -35,8 +47,12 @@ impl<'a> Walk<'a> {
             }
             StmtKind::If { cond, then, els } => {
                 self.expect_bool(*cond, at, "the condition");
+                work.push(Work::Join);
+                work.push(Work::ArmEnd);
                 work.push(Work::Block(*els, Vec::new()));
+                work.push(Work::ArmEnd);
                 work.push(Work::Block(*then, Vec::new()));
+                work.push(Work::Fork);
             }
             StmtKind::Switch { on, arms, default } => self.switch(at, *on, arms, *default, work),
             StmtKind::ForRange {
@@ -58,7 +74,9 @@ impl<'a> Walk<'a> {
                     }
                 }
                 self.enter_loop(*label, at, work);
+                work.push(Work::LoopEnd);
                 work.push(Work::Block(*body, vec![*counter]));
+                work.push(Work::Fork);
             }
             StmtKind::ForEach {
                 label,
@@ -70,16 +88,30 @@ impl<'a> Walk<'a> {
                     self.for_each_item(at, st, *binding);
                 }
                 self.enter_loop(*label, at, work);
+                work.push(Work::LoopEnd);
                 work.push(Work::Block(*body, vec![*binding]));
+                work.push(Work::Fork);
             }
-            StmtKind::While { label, cond, body } => {
-                self.expect_bool(*cond, at, "the condition");
+            StmtKind::While {
+                label,
+                test,
+                cond,
+                body,
+            } => {
                 self.enter_loop(*label, at, work);
-                work.push(Work::Block(*body, Vec::new()));
+                let Node::Stmt(stmt) = at else { return };
+                work.push(Work::WhileTest {
+                    stmt,
+                    test: *test,
+                    cond: *cond,
+                    body: *body,
+                });
             }
             StmtKind::Loop { label, body } => {
                 self.enter_loop(*label, at, work);
+                work.push(Work::LoopEnd);
                 work.push(Work::Block(*body, Vec::new()));
+                work.push(Work::Fork);
             }
             StmtKind::Break(l) | StmtKind::Continue(l) => {
                 if !self.labels_active.contains(l) {
@@ -113,7 +145,7 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn expect_bool(&mut self, e: ExprId, at: Node, what: &str) {
+    pub(super) fn expect_bool(&mut self, e: ExprId, at: Node, what: &str) {
         if let Some(t) = self.tree(e, at, false)
             && !matches!(self.ty(t), Some(Ty::Bool) | None)
         {
@@ -261,6 +293,7 @@ impl<'a> Walk<'a> {
             Some(Ty::Union { cases, .. } | Ty::Closures { cases, .. }) => Some(cases.as_slice()),
             _ => None,
         };
+        work.push(Work::Join);
         let mut seen: Vec<&Pat> = Vec::new();
         let mut covered = vec![false; if let Kind::Tags(n) = kind { n } else { 0 }];
         for arm in arms {
@@ -290,11 +323,14 @@ impl<'a> Walk<'a> {
                 (_, Kind::Other) => {}
                 (pat, _) => bad(self, format!("{pat:?} does not fit the switched type")),
             }
+            work.push(Work::ArmEnd);
             work.push(Work::Block(arm.body, arm.binds.clone()));
         }
         if let Some(d) = default {
+            work.push(Work::ArmEnd);
             work.push(Work::Block(d, Vec::new()));
         }
+        work.push(Work::Fork);
         let exhaustive = default.is_some()
             || matches!(kind, Kind::Tags(_)) && covered.iter().all(|c| *c)
             || matches!(kind, Kind::Other);
@@ -395,6 +431,8 @@ impl<'a> Walk<'a> {
         }
         // `err` is in scope in `on_fail`. `ok` is in scope in `on_ok`, and after the statement
         // too when `on_fail` leaves: then there is no path to the next statement without a value.
+        work.push(Work::Join);
+        work.push(Work::ArmEnd);
         if self.block_diverges(on_fail) && ok.is_some() {
             work.push(Work::Block(on_ok, Vec::new()));
             if let Some(ok) = ok {
@@ -403,7 +441,9 @@ impl<'a> Walk<'a> {
         } else {
             work.push(Work::Block(on_ok, ok.into_iter().collect()));
         }
+        work.push(Work::ArmEnd);
         work.push(Work::Block(on_fail, vec![err]));
+        work.push(Work::Fork);
     }
 
     /// The integer-or-float scalar a vector's components are.

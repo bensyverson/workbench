@@ -52,7 +52,10 @@ fn the_program_verifies() {
 fn the_printed_text_is_the_golden() {
     let got = print_program(&every_node());
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/every_node.txt");
-    let want = std::fs::read_to_string(path).expect("golden file");
+    if std::env::var("BLESS_GOLDEN").is_ok() {
+        std::fs::write(path, &got).expect("write golden");
+    }
+    let want = std::fs::read_to_string(path).expect("golden file (BLESS_GOLDEN=1 writes it)");
     assert_eq!(got, want, "printed text differs from {path}");
 }
 

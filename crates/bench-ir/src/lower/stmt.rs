@@ -217,29 +217,21 @@ impl Fx<'_, '_> {
         r
     }
 
+    /// A `while` whose test needs statements (`while try t(n)`) puts them in the `While`'s test
+    /// block, which runs each pass ahead of the condition; bench-eval charges the pass after the
+    /// test too, so the IR's `While` does (a pass that ends the loop costs nothing).
     fn while_stmt(&mut self, cond: AExpr, body: bench_syntax::ast::BlockId, sp: Span) -> R<()> {
         let label = self.label();
         let (c, pre) = self.capture(|fx| fx.expr(cond))?;
-        if pre.is_empty() {
-            let body = self.loop_body(label, |fx| fx.stmts_of_block(body))?;
-            self.at(sp);
-            self.emit(StmtKind::While { label, cond: c, body });
-            return Ok(());
-        }
-        // The condition needs statements each pass: `loop { <them>; if c { <body> } else { break } }`.
-        let inner = self.loop_body(label, |fx| {
-            if let Some(b) = fx.cur.last_mut() {
-                b.extend(pre.iter().copied());
-            }
-            let then = fx.block_of(body)?;
-            fx.at(sp);
-            let brk = fx.fb.stmt(StmtKind::Break(label));
-            let els = fx.fb.block(vec![brk]);
-            fx.emit(StmtKind::If { cond: c, then, els });
-            Ok(())
-        })?;
+        let test = self.fb.block(pre);
+        let body = self.loop_body(label, |fx| fx.stmts_of_block(body))?;
         self.at(sp);
-        self.emit(StmtKind::Loop { label, body: inner });
+        self.emit(StmtKind::While {
+            label,
+            test,
+            cond: c,
+            body,
+        });
         Ok(())
     }
 
@@ -327,10 +319,9 @@ impl Fx<'_, '_> {
             let unit = self.tys().unit();
             return Ok(self.e(unit, ExprKind::None));
         }
-        let init = self.placeholder(t, sp)?;
         let res = self.local("r", t);
         self.at(sp);
-        self.emit(StmtKind::Let(res, init));
+        self.emit(StmtKind::Declare(res));
         self.lower_match(subject, arms, kind, Some(res), sp)?;
         self.at(sp);
         Ok(self.e(t, ExprKind::Local(res)))

@@ -193,6 +193,9 @@ pub enum Step {
     Index(LocalId),
     /// A map entry, set to `default` first if the key is missing.
     Entry { key: LocalId, default: LocalId },
+    /// Into the payload of an optional that flow proved present (as `ExprKind::Unwrap` does for
+    /// a value); an engine treats `none` here as a kit bug.
+    Unwrap,
 }
 
 /// A local and a path through it.
@@ -443,6 +446,15 @@ pub enum ExprKind {
     Const(ConstId),
     Local(LocalId),
     Read(Place),
+    /// True when the map `place` names holds no `key`, or the path to it cannot be followed (an
+    /// index out of range; an entry on the way takes its own default, as in a place); it never
+    /// traps. This is the test behind a map's lazy `default:` (`[decide.map-default-lazy]`): the
+    /// default is a key expression, run before the path is bounds-checked, and run only if the
+    /// key is missing. A bool.
+    KeyMissing {
+        place: Place,
+        key: LocalId,
+    },
     Int {
         op: IntOp,
         ity: IntTy,
@@ -535,7 +547,7 @@ impl ExprKind {
     pub fn children(&self) -> Vec<ExprId> {
         use ExprKind::*;
         match self {
-            Lit(_) | Const(_) | Local(_) | Read(_) | None | Member(_) => Vec::new(),
+            Lit(_) | Const(_) | Local(_) | Read(_) | KeyMissing { .. } | None | Member(_) => Vec::new(),
             Int { a, b, .. } | Float { a, b, .. } => std::iter::once(*a).chain(*b).collect(),
             Vector { args, .. } => args.clone(),
             Cmp { a, b, .. } | CmpNum { a, b, .. } => vec![*a, *b],
@@ -623,6 +635,11 @@ pub enum StmtKind {
     /// Binds a local for the rest of its block.
     Let(LocalId, ExprId),
     Set(Place, ExprId),
+    /// Binds a local that has no value yet, for the rest of its block. Every path must `Set` the
+    /// whole local before anything reads it (the verifier's V205): lowering uses it for the
+    /// result of an `if` or `match` whose arms need statements, a type that may have no
+    /// placeholder value to bind instead.
+    Declare(LocalId),
     /// A changing core operation; arguments are evaluated before the place changes.
     Change {
         place: Place,
@@ -657,8 +674,13 @@ pub enum StmtKind {
         source: ExprId,
         body: BlockId,
     },
+    /// Each pass runs `test` (statements; usually empty, and the place a `try` in the source's
+    /// condition lands), then evaluates `cond` in the test block's scope. A false `cond` leaves the
+    /// loop with no charge; a true one charges a step in a counted function, then runs `body`
+    /// (where the test's locals are still in scope). `Continue` goes back to `test`.
     While {
         label: Label,
+        test: BlockId,
         cond: ExprId,
         body: BlockId,
     },

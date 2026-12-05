@@ -188,6 +188,7 @@ fn place(pl: &Place) -> String {
             Step::Entry { key, default } => {
                 let _ = write!(s, "[l{}, default l{}]", key.0, default.0);
             }
+            Step::Unwrap => s.push_str(".!"),
         }
     }
     s
@@ -244,6 +245,7 @@ impl Printer<'_> {
             ExprKind::Const(c) => (format!("c{}", c.0), vec![]),
             ExprKind::Local(l) => (format!("l{}", l.0), vec![]),
             ExprKind::Read(pl) => (format!("read {}", place(pl)), vec![]),
+            ExprKind::KeyMissing { place: pl, key } => (format!("missing {} key l{}", place(pl), key.0), vec![]),
             ExprKind::Int { op, ity, a, b } => (
                 format!("int.{}.{}", op.name(), ity.name()),
                 [Some(*a), *b].into_iter().flatten().map(Piece::Expr).collect(),
@@ -519,9 +521,24 @@ fn stmt(pr: &Printer, st: &Stmt, n: usize, work: &mut Vec<Out>) {
             seq.push(Out::Block(*body, n + 2));
             seq.push(line("}".into()));
         }
-        StmtKind::While { label, cond, body } => {
-            seq.push(line(format!("while {} label {} {{{at}", e(cond), label.0)));
-            seq.push(Out::Block(*body, n + 2));
+        StmtKind::While {
+            label,
+            test,
+            cond,
+            body,
+        } => {
+            if pr.f.block(*test).is_some_and(|b| b.is_empty()) {
+                seq.push(line(format!("while {} label {} {{{at}", e(cond), label.0)));
+                seq.push(Out::Block(*body, n + 2));
+            } else {
+                seq.push(line(format!("while label {} {{{at}", label.0)));
+                seq.push(Out::Line(n + 2, "test {".into()));
+                seq.push(Out::Block(*test, n + 4));
+                seq.push(Out::Line(n + 2, format!("}} => {}", e(cond))));
+                seq.push(Out::Line(n + 2, "body {".into()));
+                seq.push(Out::Block(*body, n + 4));
+                seq.push(Out::Line(n + 2, "}".into()));
+            }
             seq.push(line("}".into()));
         }
         StmtKind::Loop { label, body } => {
@@ -529,6 +546,7 @@ fn stmt(pr: &Printer, st: &Stmt, n: usize, work: &mut Vec<Out>) {
             seq.push(Out::Block(*body, n + 2));
             seq.push(line("}".into()));
         }
+        StmtKind::Declare(l) => seq.push(line(format!("declare l{}{at}", l.0))),
         StmtKind::Break(l) => seq.push(line(format!("break label {}{at}", l.0))),
         StmtKind::Continue(l) => seq.push(line(format!("continue label {}{at}", l.0))),
         StmtKind::Return(None) => seq.push(line(format!("return{at}"))),

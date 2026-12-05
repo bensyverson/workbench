@@ -33,6 +33,8 @@ pub enum Rule {
     Rebound,
     /// A path step that does not fit the type it steps into.
     BadPlace,
+    /// A declared local read on a path that has not set it.
+    UnsetLocal,
     /// Two types that must be equal are not.
     TypeMismatch,
     /// An operation applied to a type it does not take.
@@ -70,7 +72,7 @@ pub enum Rule {
 }
 
 impl Rule {
-    pub const ALL: [Rule; 26] = [
+    pub const ALL: [Rule; 27] = [
         Rule::NestedOptional,
         Rule::BadTypeId,
         Rule::BadVector,
@@ -80,6 +82,7 @@ impl Rule {
         Rule::OutOfScope,
         Rule::Rebound,
         Rule::BadPlace,
+        Rule::UnsetLocal,
         Rule::TypeMismatch,
         Rule::BadOperand,
         Rule::BadArity,
@@ -110,6 +113,7 @@ impl Rule {
             Rule::OutOfScope => "V202",
             Rule::Rebound => "V203",
             Rule::BadPlace => "V204",
+            Rule::UnsetLocal => "V205",
             Rule::TypeMismatch => "V301",
             Rule::BadOperand => "V302",
             Rule::BadArity => "V303",
@@ -141,6 +145,7 @@ impl Rule {
             Rule::OutOfScope => "out-of-scope",
             Rule::Rebound => "rebound",
             Rule::BadPlace => "bad-place",
+            Rule::UnsetLocal => "unset-local",
             Rule::TypeMismatch => "type-mismatch",
             Rule::BadOperand => "bad-operand",
             Rule::BadArity => "bad-arity",

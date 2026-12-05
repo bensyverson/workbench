@@ -117,6 +117,14 @@ pub(crate) fn run_default(ck: &Checked, d: DeclRef, e: bench_syntax::ast::ExprId
 }
 
 impl<'a> Program<'a> {
+    /// The value of the entry program's constant `d`, as computed once when the program was
+    /// built (a constant that traps never gets here: `new` refuses the program). `None` for a
+    /// declaration that is not a constant of the checked files, and for the core's constants,
+    /// which are not run.
+    pub fn constant_value(&self, d: DeclRef) -> Option<&Val> {
+        self.m.consts.get(&d)
+    }
+
     /// The parameters (name and type) and return type of the entry file's function `name`.
     pub fn signature(&self, name: &str) -> Option<Signature> {
         let ck = self.m.ck;

@@ -25,6 +25,9 @@ pub(crate) struct Fx<'l, 'a> {
     pub cur: Vec<Vec<StmtId>>,
     pub loops: Vec<Label>,
     pub next_label: u32,
+    /// A call in a `?.` chain lowers its receiver once, opened; the call's own argument
+    /// lowering takes that expression where it reaches the receiver's syntax.
+    pub receiver: Option<(AExpr, ExprId)>,
     pub result: TypeId,
     pub fails: Option<TypeId>,
 }
@@ -72,6 +75,7 @@ impl<'l, 'a> Fx<'l, 'a> {
             cur: vec![Vec::new()],
             loops: Vec::new(),
             next_label: 0,
+            receiver: None,
             result,
             fails,
         };

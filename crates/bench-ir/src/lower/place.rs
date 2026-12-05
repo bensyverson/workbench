@@ -13,8 +13,21 @@ use bench_syntax::ast::{ExprId as AExpr, ExprKind as K};
 use wb_base::Span;
 
 impl Fx<'_, '_> {
-    /// The place an expression names, with its indexes and keys already in locals.
+    /// The place an expression names, with its indexes and keys already in locals. A place flow
+    /// proved present (`narrow_uses`) steps into its optional's payload first.
     pub fn place_of(&mut self, id: AExpr) -> R<Place> {
+        let sp = self.espan(id);
+        let p = self.place_of_node(id)?;
+        if self.lw.narrow[self.file.0 as usize].contains(&id) {
+            let t = self.place_type(&p, sp)?;
+            if matches!(self.kind(t), Ty::Opt(_)) {
+                return Ok(p.with(Step::Unwrap));
+            }
+        }
+        Ok(p)
+    }
+
+    fn place_of_node(&mut self, id: AExpr) -> R<Place> {
         let sp = self.espan(id);
         let info = self.info(id)?;
         let node = &self.cfile().parsed.ast[id].kind;
@@ -63,28 +76,30 @@ impl Fx<'_, '_> {
                 self.spill_local("d", ph)
             }
             Some(d) => {
-                let m = self.e(mt, ExprKind::Read(p.clone()));
-                let kr = self.e(self.fb.local_ty(key), ExprKind::Local(key));
+                // The default is a key expression: bench-eval runs it, when the key is missing,
+                // before the path to the map is bounds-checked, so the test cannot read the
+                // path (`KeyMissing` never traps). A missing parent counts as a missing key.
+                let bool_ = self.tys().bool_();
+                let missing = self.e(bool_, ExprKind::KeyMissing { place: p.clone(), key });
                 let opt_val = self.tys().opt(val);
-                let got = self.e(
-                    opt_val,
-                    ExprKind::Prim {
-                        op: PrimOp::new("get"),
-                        args: vec![m, kr],
-                    },
-                );
-                let g = self.spill_local("g", got);
-                self.at(sp);
-                let read = self.e(opt_val, ExprKind::Local(g));
-                let none = self.is_none(read);
+                let key_ty = self.fb.local_ty(key);
                 let v = self.cond_value(
-                    none,
+                    missing,
                     val,
                     sp,
                     |fx| fx.arm_value(d, val),
                     |fx| {
-                        let o = fx.e(opt_val, ExprKind::Local(g));
-                        Ok(Some(fx.e(val, ExprKind::Unwrap(o))))
+                        // Present, so the path is in range and the read cannot trap.
+                        let m = fx.e(mt, ExprKind::Read(p.clone()));
+                        let kr = fx.e(key_ty, ExprKind::Local(key));
+                        let got = fx.e(
+                            opt_val,
+                            ExprKind::Prim {
+                                op: PrimOp::new("get"),
+                                args: vec![m, kr],
+                            },
+                        );
+                        Ok(Some(fx.e(val, ExprKind::Unwrap(got))))
                     },
                 )?;
                 self.spill_local("d", v)
@@ -104,6 +119,7 @@ impl Fx<'_, '_> {
                 (Step::Index(_), Ty::List { elem, .. }) => Some(elem),
                 (Step::Index(_), Ty::Bytes) => Some(self.tys().int(crate::types::IntTy::U8)),
                 (Step::Entry { .. }, Ty::Map { val, .. }) => Some(val),
+                (Step::Unwrap, Ty::Opt(inner)) => Some(inner),
                 _ => None,
             }
             .ok_or_else(|| self.unsupported(sp, "a place through an optional or a type it does not step into"))?;

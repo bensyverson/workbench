@@ -11,6 +11,7 @@ pub const EXPR_KINDS: &[&str] = &[
     "Const",
     "Local",
     "Read",
+    "KeyMissing",
     "Int",
     "Float",
     "Vector",
@@ -47,8 +48,8 @@ pub const EXPR_KINDS: &[&str] = &[
 
 /// Every `StmtKind` variant name.
 pub const STMT_KINDS: &[&str] = &[
-    "Let", "Set", "Change", "Eval", "If", "Switch", "ForRange", "ForEach", "While", "Loop", "Break", "Continue",
-    "Return", "Fail", "TryCall",
+    "Let", "Declare", "Set", "Change", "Eval", "If", "Switch", "ForRange", "ForEach", "While", "Loop", "Break",
+    "Continue", "Return", "Fail", "TryCall",
 ];
 
 fn rd(b: &mut FuncBuilder, ty: TypeId, l: LocalId) -> ExprId {
@@ -321,6 +322,10 @@ pub fn every_node() -> Program {
     s.push(b.stmt(S::Set(Place::local(lst).with(Step::Index(i)), nine)));
     let key = bind(&mut b, &mut s, "key", str_, |_| E::Lit(Value::Str("k".into())));
     let dflt = bind(&mut b, &mut s, "dflt", i32_, |_| E::Lit(Value::Int(0)));
+    bind(&mut b, &mut s, "miss", bool_, |_| E::KeyMissing {
+        place: Place::local(m),
+        key,
+    });
     let five = li(&mut b, 5);
     let entry = Step::Entry { key, default: dflt };
     s.push(b.stmt(S::Set(Place::local(m).with(entry), five)));
@@ -420,8 +425,10 @@ pub fn every_node() -> Program {
     let cond = rd(&mut b, bool_, lt);
     let brk = b.stmt(S::Break(Label(2)));
     let body = b.block(vec![brk]);
+    let test = b.block(vec![]);
     s.push(b.stmt(S::While {
         label: Label(2),
+        test,
         cond,
         body,
     }));
@@ -452,6 +459,11 @@ pub fn every_node() -> Program {
     }));
     let eok = rd(&mut b, i32_, ok);
     s.push(let_(&mut b, after, eok));
+
+    let late = b.local("late", i32_);
+    s.push(b.stmt(S::Declare(late)));
+    let eight = li(&mut b, 8);
+    s.push(b.stmt(S::Set(Place::local(late), eight)));
 
     let esum = rd(&mut b, i32_, sum);
     s.push(ret(&mut b, esum));

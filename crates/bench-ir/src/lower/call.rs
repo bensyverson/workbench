@@ -22,15 +22,55 @@ const HIGHER_ORDER: [&str; 9] = [
     "sorted",
 ];
 
+/// The core functions that change their first argument's place.
+const CHANGING: &[&str] = &[
+    "push",
+    "swapAt",
+    "truncate",
+    "removeFirst",
+    "removeLast",
+    "insert",
+    "remove",
+];
+
 impl Fx<'_, '_> {
-    pub fn call(&mut self, id: AExpr, info: &ExprInfo, sp: Span) -> R<ExprId> {
+    pub fn call(&mut self, info: &ExprInfo, sp: Span) -> R<ExprId> {
         let Res::Call(ci) = &info.res else {
             return Err(self.internal(sp, "a call the checker did not resolve"));
         };
         if info.short {
-            return Err(self.unsupported(sp, "a call inside a `?.` chain"));
+            return self.chain_call(ci, info, sp);
         }
         let t = self.ty(info.ty, sp)?;
+        self.call_to(ci, t, sp)
+    }
+
+    /// A call inside a `?.` chain: its receiver is the optional the chain has made so far, and
+    /// the call runs on the opened receiver or the whole chain is `none`. The call's own type is
+    /// the chain's inner type (the checker refuses a chain that would be `T??`).
+    fn chain_call(&mut self, ci: &CallInfo, info: &ExprInfo, sp: Span) -> R<ExprId> {
+        let t = self.ty(info.ty, sp)?;
+        let Ty::Opt(own) = self.kind(t) else {
+            return Err(self.internal(sp, "a call in a `?.` chain whose type is not optional"));
+        };
+        let Some(recv) = ci.args.first().map(|a| a.expr) else {
+            return Err(self.internal(sp, "a call in a `?.` chain with no receiver"));
+        };
+        if let CallTarget::Core(d) = &ci.target
+            && CHANGING.contains(&self.lw.decl_name(*d))
+        {
+            return Err(self.unsupported(sp, "a changing call inside a `?.` chain"));
+        }
+        let obj = self.expr(recv)?;
+        self.short_link(obj, true, t, sp, |fx, opened| {
+            fx.receiver = Some((recv, opened));
+            let r = fx.call_to(ci, own, sp);
+            fx.receiver = None;
+            r
+        })
+    }
+
+    fn call_to(&mut self, ci: &CallInfo, t: TypeId, sp: Span) -> R<ExprId> {
         match &ci.target {
             CallTarget::Fn(d) => self.user_call(ci, *d, t, sp),
             CallTarget::Core(d) => self.core_call(ci, *d, t, sp),
@@ -61,11 +101,10 @@ impl Fx<'_, '_> {
             CallTarget::BytesOf => self.prim_call("Bytes", ci, t, sp),
             CallTarget::SetOf => self.prim_call("Set", ci, t, sp),
             CallTarget::Vector(_) | CallTarget::VectorF(_) => {
-                let _ = id;
                 let es = self.in_order(&ci.args.iter().map(|a| a.expr).collect::<Vec<_>>(), |fx, x| fx.expr(x))?;
                 for e in &es {
                     if !matches!(self.kind(self.ety(*e)), Ty::Float(_)) {
-                        return Err(self.unsupported(sp, "a vector made from a vector"));
+                        return Err(self.internal(sp, "a vector component that is not a float"));
                     }
                 }
                 self.at(sp);
@@ -170,10 +209,7 @@ impl Fx<'_, '_> {
         if HIGHER_ORDER.contains(&name.as_str()) {
             return Err(self.unsupported(sp, &format!("`{name}` (leaf Z2u2WW)")));
         }
-        if matches!(
-            name.as_str(),
-            "push" | "swapAt" | "truncate" | "removeFirst" | "removeLast" | "insert" | "remove"
-        ) {
+        if CHANGING.contains(&name.as_str()) {
             return self.change_call(&name, &ast_args, sp);
         }
         // The core's parameter types, with this call's type arguments, say where a `T` goes into
