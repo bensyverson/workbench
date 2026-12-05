@@ -3,8 +3,39 @@
 use crate::bench::{findings_text, unreadable};
 use crate::help;
 use crate::{Exit, Host, Output};
-use bench_check::{FixOptions, Fixed, Stop, fix};
+use bench_check::{FixOptions, Fixed, SourceProvider, Stop, fix};
 use wb_base::Applicability;
+
+/// The host as the fixes leave it: a changed file reads as its fixed text even when (under
+/// `--dry-run`) the disk still holds the old one, so what remains is placed by the text it is in.
+struct AfterFixes<'a> {
+    host: &'a dyn Host,
+    fixed: &'a Fixed,
+}
+
+impl SourceProvider for AfterFixes<'_> {
+    fn file(&self, path: &str) -> Option<String> {
+        match self.fixed.files.iter().find(|f| f.path == path) {
+            Some(f) => Some(f.after.clone()),
+            None => self.host.file(path),
+        }
+    }
+    fn package(&self, name: &str) -> Option<String> {
+        self.host.package(name)
+    }
+}
+
+impl Host for AfterFixes<'_> {
+    fn read_entry(&self, path: &str) -> Result<String, String> {
+        self.host.read_entry(path)
+    }
+    fn read_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
+        self.host.read_bytes(path)
+    }
+    fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
+        self.host.write_file(path, bytes)
+    }
+}
 
 struct Args<'a> {
     file: &'a str,
@@ -41,6 +72,10 @@ fn parse_args<'a>(args: &[&'a str]) -> Result<Option<Args<'a>>, Output> {
 
 fn plural(n: usize, word: &str) -> String {
     format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+}
+
+fn passes(n: usize) -> String {
+    format!("{n} {}", if n == 1 { "pass" } else { "passes" })
 }
 
 /// A unified diff of one file: each run of changes with two lines of context is a hunk.
@@ -131,14 +166,14 @@ fn report(f: &Fixed, args: &Args, host: &dyn Host, entry: &str) -> Output {
             "{verb} {} in {} ({}){}\n",
             plural(f.applied.len(), "finding"),
             plural(f.files.len(), "file"),
-            plural(f.passes, "pass"),
+            passes(f.passes),
             if args.dry_run { "; nothing written" } else { "" }
         ));
     }
     if f.stop == Stop::PassLimit {
         stderr.push_str(&format!(
             "stopped after {}: fixes were still turning up, and what is left is below. Run `wb bench fix {}` again to go on.\n",
-            plural(f.passes, "pass"),
+            passes(f.passes),
             args.file
         ));
     }
@@ -160,7 +195,8 @@ fn report(f: &Fixed, args: &Args, host: &dyn Host, entry: &str) -> Output {
             .iter()
             .find(|x| x.path == args.file)
             .map_or(entry, |x| x.after.as_str());
-        stdout.push_str(&findings_text(&f.remaining, host, text, args.file));
+        let after = AfterFixes { host, fixed: f };
+        stdout.push_str(&findings_text(&f.remaining, &after, text, args.file));
     }
     Output {
         stdout,

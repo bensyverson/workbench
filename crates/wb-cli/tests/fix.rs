@@ -193,6 +193,51 @@ fn fix_help_and_the_primer_name_the_verb() {
 }
 
 #[test]
+fn the_pass_count_is_spelled_as_a_plural() {
+    // `total`'s `inout` goes (W001), then the stray `&` (A013): two passes.
+    let d = dir("passes");
+    let f = put(
+        &d,
+        "a.bench",
+        "bench 1\nfn total(xs: inout [int]) -> int { return xs.count }\nfn g() -> int {\n  var a = [1]\n  return total(&a)\n}\n",
+    );
+    let o = wb(&["bench", "fix", &f, "--suggested"]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert!(out(&o).contains("(2 passes)"), "{}", out(&o));
+}
+
+#[test]
+fn dry_run_places_what_remains_in_an_import_by_the_fixed_text() {
+    // The fix removes line 3 of lib.bench; the error that remains is then on line 4, column 21.
+    let d = dir("dry-import");
+    let lib = put(
+        &d,
+        "lib.bench",
+        "bench 1\npub fn size(xs: [int]) -> int {\n  xs.count\n  let junk = 1\n  return xs.count + missing\n}\n",
+    );
+    let main = put(
+        &d,
+        "main.bench",
+        "bench 1\nuse \"lib.bench\" { size }\nfn f() -> int { return size([1]) }\n",
+    );
+    let o = wb(&["bench", "fix", &main, "--suggested", "--dry-run"]);
+    let s = out(&o);
+    assert!(s.contains(&format!("{lib}:4:21 A001")), "{s}");
+    assert!(read(&lib).contains("  xs.count\n"), "dry run writes nothing");
+}
+
+#[test]
+#[ignore = "to file: `&m[k, default: v]` inserts the key even when the callee changes nothing, so W001's fix (then A013's, marked safe) changes the result 1 to 0"]
+fn removing_a_never_changed_inout_keeps_what_the_program_returns() {
+    let d = dir("map-default");
+    let src = "bench 1\nfn total(xs: inout [int]) -> int { return xs.count }\nfn g() -> int {\n  var m: [String: [int]] = []\n  let t = total(&m[\"a\", default: []])\n  return m.count + t\n}\n";
+    let f = put(&d, "a.bench", src);
+    let before = out(&wb(&["bench", "run", &f, "g"]));
+    wb(&["bench", "fix", &f, "--suggested"]);
+    assert_eq!(out(&wb(&["bench", "run", &f, "g"])), before);
+}
+
+#[test]
 fn check_json_edits_are_what_fix_applies() {
     // The same edits, on the wire: the editor can apply them without the verb.
     let d = dir("json");
