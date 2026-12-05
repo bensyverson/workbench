@@ -1,0 +1,184 @@
+//! A small Wadler-style document and its printer.
+//!
+//! Two departures from the textbook, both for blocks that sit inside a list (`f(a, (x) => { .. })`):
+//! [`Doc::Indent`] indents only while its group is broken, so a block hugged by flat parentheses
+//! keeps the statement's own indent; and a group fits when the text up to the first hard line fits,
+//! so the lambda's first line decides, not its body.
+
+#[derive(Clone, Debug)]
+pub enum Doc {
+    Nil,
+    /// Text without a newline.
+    Text(String),
+    Concat(Vec<Doc>),
+    /// Two more spaces while the enclosing group is broken; nothing while it is flat.
+    Indent(Box<Doc>),
+    /// Two more spaces always, and its contents lay out broken (a block body).
+    Nest(Box<Doc>),
+    /// A space when flat, a newline when broken.
+    Line,
+    /// Nothing when flat, a newline when broken.
+    SoftLine,
+    /// Always a newline.
+    HardLine,
+    /// Flat when it fits the width, or broken. A forced group is always broken.
+    Group(Box<Doc>, bool),
+    /// The first when the enclosing group is broken, else the second.
+    IfBreak(Box<Doc>, Box<Doc>),
+    /// Text that goes at the end of the current line, whatever else is printed there, and counts
+    /// for no width (a trailing comment).
+    Suffix(String),
+}
+
+pub fn text(s: impl Into<String>) -> Doc {
+    Doc::Text(s.into())
+}
+
+pub fn concat(parts: Vec<Doc>) -> Doc {
+    Doc::Concat(parts)
+}
+
+pub fn group(d: Doc) -> Doc {
+    Doc::Group(Box::new(d), false)
+}
+
+pub fn indent(d: Doc) -> Doc {
+    Doc::Indent(Box::new(d))
+}
+
+pub fn nest(d: Doc) -> Doc {
+    Doc::Nest(Box::new(d))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Flat,
+    Break,
+}
+
+struct Printer {
+    out: String,
+    width: usize,
+    /// Column of the next character, once the indent is written.
+    col: usize,
+    /// Indent owed by a line that has no text yet.
+    owed: Option<usize>,
+    suffix: String,
+}
+
+impl Printer {
+    fn write(&mut self, s: &str) {
+        if s.is_empty() {
+            return;
+        }
+        if let Some(i) = self.owed.take() {
+            self.out.push_str(&" ".repeat(i));
+            self.col = i;
+        }
+        self.out.push_str(s);
+        self.col += s.chars().count();
+    }
+
+    fn newline(&mut self, indent: usize) {
+        self.out.push_str(&self.suffix);
+        self.suffix.clear();
+        while self.out.ends_with(' ') {
+            self.out.pop();
+        }
+        self.out.push('\n');
+        self.col = 0;
+        self.owed = Some(indent);
+    }
+}
+
+type Cmd<'a> = (usize, Mode, &'a Doc);
+
+/// Whether the commands, from `first` on, put the rest of the current line within `room`.
+fn fits(room: isize, first: Cmd<'_>, rest: &[Cmd<'_>]) -> bool {
+    let mut room = room;
+    let mut stack: Vec<Cmd<'_>> = vec![first];
+    let mut rest_at = rest.len();
+    loop {
+        let (ind, mode, doc) = match stack.pop() {
+            Some(c) => c,
+            None => {
+                if rest_at == 0 {
+                    return true;
+                }
+                rest_at -= 1;
+                rest[rest_at]
+            }
+        };
+        if room < 0 {
+            return false;
+        }
+        match doc {
+            Doc::Nil | Doc::Suffix(_) => {}
+            Doc::Text(s) => room -= s.chars().count() as isize,
+            Doc::Concat(parts) => stack.extend(parts.iter().rev().map(|d| (ind, mode, d))),
+            Doc::Indent(d) | Doc::Nest(d) => stack.push((ind, mode, d)),
+            Doc::Line => {
+                if mode == Mode::Break {
+                    return true;
+                }
+                room -= 1;
+            }
+            Doc::SoftLine => {
+                if mode == Mode::Break {
+                    return true;
+                }
+            }
+            Doc::HardLine => return true,
+            Doc::Group(d, forced) => {
+                if *forced && mode == Mode::Flat {
+                    return false;
+                }
+                stack.push((ind, if *forced { Mode::Break } else { mode }, d));
+            }
+            Doc::IfBreak(b, f) => stack.push((ind, mode, if mode == Mode::Break { b } else { f })),
+        }
+    }
+}
+
+pub fn print(doc: &Doc, width: usize) -> String {
+    let mut p = Printer {
+        out: String::new(),
+        width,
+        col: 0,
+        owed: None,
+        suffix: String::new(),
+    };
+    let mut stack: Vec<Cmd<'_>> = vec![(0, Mode::Break, doc)];
+    while let Some((ind, mode, d)) = stack.pop() {
+        match d {
+            Doc::Nil => {}
+            Doc::Text(s) => p.write(s),
+            Doc::Concat(parts) => stack.extend(parts.iter().rev().map(|x| (ind, mode, x))),
+            Doc::Indent(x) => stack.push((if mode == Mode::Break { ind + 2 } else { ind }, mode, x)),
+            Doc::Nest(x) => stack.push((ind + 2, Mode::Break, x)),
+            Doc::Line => match mode {
+                Mode::Flat => p.write(" "),
+                Mode::Break => p.newline(ind),
+            },
+            Doc::SoftLine => {
+                if mode == Mode::Break {
+                    p.newline(ind);
+                }
+            }
+            Doc::HardLine => p.newline(ind),
+            Doc::Group(x, forced) => {
+                let broken = *forced || {
+                    let room = p.width as isize - p.col.max(p.owed.unwrap_or(0)) as isize;
+                    !fits(room, (ind, Mode::Flat, x), &stack)
+                };
+                stack.push((ind, if broken { Mode::Break } else { Mode::Flat }, x));
+            }
+            Doc::IfBreak(b, f) => stack.push((ind, mode, if mode == Mode::Break { b } else { f })),
+            Doc::Suffix(s) => p.suffix.push_str(s),
+        }
+    }
+    p.newline(0);
+    p.out.truncate(p.out.trim_end_matches('\n').len());
+    p.out.push('\n');
+    p.out
+}

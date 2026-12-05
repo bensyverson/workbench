@@ -28,6 +28,7 @@ assert_eq!(&src[f.head.span.start..f.head.span.end], "fn double(x: int) -> int {
 | `Decl` (`Fn`, `Record`, `Enum`, `Union`, `Alias`, `Const`), `Head` | declarations; `Head` is the span, name, `pub` and `///` doc every one has |
 | `BinaryOp`, `UnaryOp`, `AssignOp` | `as_str()` gives the source spelling; `BinaryOp::from_text`, `is_arithmetic`, `is_comparison` |
 | `codes::CODES`, `codes::registry()`, `codes::UNEXPECTED` ... | the 21 codes as a `wb_base::Code` slice, a filled `Registry`, and a constant for each code |
+| `format::format(src) -> Result<String, Vec<Diagnostic>>` | the formatter: one canonical layout, comments kept ([Format](#format)); a source that does not parse comes back as its diagnostics, nothing guessed; no I/O, so the page can call it too |
 | `lexer::lex(src, start, end)` | the lexer on its own: tokens (`kind`, `text`, byte span, `nl`, `doc`, `value`, string `parts`) and its diagnostics |
 
 Spans are `wb_base::Span`, UTF-8 byte offsets. For UTF-16 offsets and `loc` (what the JS parser returns) build a `wb_base::OffsetMap` over the same source and map on the way out; the core never converts.
@@ -59,6 +60,24 @@ On a mismatch the test writes the Rust dump, indented, under `target/bench-synta
 - **Findings are sorted by start byte with a stable sort**; the lexer's come first at one offset, then the parser's, as in `parseBench`.
 - **The JSON dump's `Float`/`Int` `value` follows JS `Number(text)`:** `0x`, `0b` and `0o` forms and NaN for a malformed suffix (`1_000` is NaN with E004). Hex literals past 2^128 sum in f64 (JS rounds correctly); nothing tests that.
 - **No `HashMap`, no unsafe, no dependency beyond `wb-base`.**
+
+## Format
+
+`format::format` prints the tree in one layout, so the layout depends on the tree and not on how the source was wrapped. It reads the source for only three things: a literal's text, a comment's text and whether a blank line separated two neighbors. It never reorders anything. Each choice below is the majority of the 41 `.bench` files under `scripts/`, `crates/` and `spike/` that are not module-syntax trials (counted 2026-12-04 with `grep` and `awk` over their concatenation; where a rule says "majority", the count is in parentheses), or a rule the language forces.
+
+- **Indent 2 spaces, width 120.** 763 of 11,373 corpus lines pass 100; the one-line records go up to 116, so 100 would break most of them. Strings never break, so a line with a long string may pass 120.
+- **Blocks are always multi-line, an empty one is `{}`.** One-statement `if`/`for`/`while` blocks are multi-line 332 times and one-line 138. Function bodies and match-arm blocks follow it.
+- **`else` stays on the `}` line** (the language requires it); an `else if` chain is printed as a chain.
+- **Spaces around every binary operator, `=`, `=>`, `->` and `..<`; none after a prefix operator** (`- -x` keeps a space so the two minuses stay two). `a: T` has a space after the colon and none before.
+- **A list is one line when it fits, else one item per line with a trailing comma.** This covers call arguments, list, map and tuple literals, parameters, record fields, enum members, union cases and their fields, and `use` names (the corpus uses both forms: 189 one-line records, enums and unions to 58 multi-line). Braces take a space inside (`{ a, b }`), parentheses and brackets none. A one-item tuple keeps its comma, always: `(x,)`.
+- **A lone argument that is itself a call or a literal hugs the parentheses:** `out.push(Problem(` then its arguments on lines of their own, then `))`. A block lambda hugs likewise: the first line is what has to fit.
+- **`if c { a } else { b }` as an expression is one line when it fits**, else each branch on lines of its own; a `match` is always one arm per line (the language ends an arm at a newline).
+- **Binary expressions are never broken.** A statement ends at a newline, so a break must follow an operator, and no corpus file does it often enough to earn a rule; a long `a + b + ...` stays on its line.
+- **Blank lines:** one is kept where the source had one (more collapse to one), none at the edges of a block. At the top level exactly one blank line follows `bench 1` and the last `use`, and sets a `fn` apart from what comes before it and after it (with the comments written directly above it); one-line declarations (`let`, `enum`, short `record`) stay together unless the source separated them.
+- **Comments are kept verbatim** (a non-doc comment loses only its trailing whitespace; a `///` line keeps all of it, because it is the doc's text), in source order. A comment on the line after an item trails it; one on lines of its own stays above the next item; one before a closing bracket stays inside it. A comment between list items forces the broken layout. **A comment in the middle of an expression moves** to its own lines after the statement; one after a block's `{` moves to the line below. Comments are the only thing that may move, and only from a spot no slot of the layout covers.
+- **Shortened without changing the tree:** a match binder `a: a` is `a`; an empty union case `c()` is `c`; a path or name is printed as parsed.
+
+The invariants, each a test in `tests/format.rs`: idempotent; the tree with spans stripped is unchanged; every comment kept, in order; no trailing whitespace; one final newline. They are checked on the 11 parseable corpus files, the test strings that parse, the ports' `.bench` files, the 4,000 golden mutants and 20,000 more (seed 9001) that parse, and on the corpus with comments added at random line ends and as lines of their own, 10 rounds, so a comment lands in the middle of calls, lists and `else` chains.
 
 ## Codes
 

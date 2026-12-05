@@ -5,6 +5,7 @@ pub mod codes;
 mod core;
 mod decl;
 mod expr;
+pub mod format;
 pub mod lexer;
 mod stmt;
 mod types;

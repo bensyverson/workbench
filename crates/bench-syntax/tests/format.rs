@@ -1,0 +1,379 @@
+//! The formatter: exact layouts, then the invariants over every source the parser's tests have:
+//! idempotent, tree unchanged (spans stripped), every comment kept in order.
+
+mod common;
+
+use bench_syntax::format::format;
+use bench_syntax::lexer::TokenKind;
+use bench_syntax::parse;
+use common::{big_stack, dump, goldens, mutate};
+use wb_base::{Rng, Value};
+
+fn fmt(src: &str) -> String {
+    format(src).unwrap_or_else(|d| panic!("{src:?} does not parse: {d:?}"))
+}
+
+// ---- exact layouts ----
+
+#[test]
+fn a_function_gets_spaces_indent_and_a_blank_line_after_the_header() {
+    assert_eq!(
+        fmt("bench 1\nfn f(a:int,b:int)->int{return a+b}\n"),
+        "bench 1\n\nfn f(a: int, b: int) -> int {\n  return a + b\n}\n"
+    );
+}
+
+#[test]
+fn blocks_are_always_multi_line_and_an_empty_one_is_braces() {
+    assert_eq!(
+        fmt("bench 1\nfn f(x: int) { if x > 0 { return }\n}\nfn g() {}\n"),
+        "bench 1\n\nfn f(x: int) {\n  if x > 0 {\n    return\n  }\n}\n\nfn g() {}\n"
+    );
+}
+
+#[test]
+fn else_if_chains_stay_on_the_closing_brace_line() {
+    assert_eq!(
+        fmt("bench 1\nfn f(x: int) {\nif x > 0 {\nreturn\n} else if x < 0 {\nreturn\n} else {\nreturn\n}\n}\n"),
+        fmt("bench 1\nfn f(x: int) {\nif x > 0 { return } else if x < 0 { return } else { return }\n}\n")
+    );
+}
+
+#[test]
+fn blank_lines_are_kept_once_and_never_at_the_edges_of_a_block() {
+    assert_eq!(
+        fmt("bench 1\nfn f() {\n\n  let a = 1\n\n\n\n  let b = 2\n  let c = 3\n\n}\n"),
+        "bench 1\n\nfn f() {\n  let a = 1\n\n  let b = 2\n  let c = 3\n}\n"
+    );
+}
+
+#[test]
+fn functions_are_set_apart_but_one_line_declarations_stay_together() {
+    assert_eq!(
+        fmt("bench 1\nlet A = 1\nlet B = 2\nfn f() {}\nfn g() {}\nenum E { a }\n"),
+        "bench 1\n\nlet A = 1\nlet B = 2\n\nfn f() {}\n\nfn g() {}\n\nenum E { a }\n"
+    );
+}
+
+#[test]
+fn uses_come_first_and_one_blank_line_follows_them() {
+    assert_eq!(
+        fmt("bench 1\nuse \"a.bench\" {f,g as h}\nuse \"b\"\nlet A = 1\n"),
+        "bench 1\n\nuse \"a.bench\" { f, g as h }\nuse \"b\"\n\nlet A = 1\n"
+    );
+}
+
+#[test]
+fn a_record_is_one_line_when_it_fits_and_one_field_per_line_with_a_trailing_comma_when_not() {
+    assert_eq!(
+        fmt("bench 1\nrecord P {\n  x: f64,\n  y: f64,\n}\n"),
+        "bench 1\n\nrecord P { x: f64, y: f64 }\n"
+    );
+    let long = "bench 1\nrecord R { alpha_field_one: [String: String], alpha_field_two: [String: String], alpha_field_three: [String: String], four: int }\n";
+    assert_eq!(
+        fmt(long),
+        "bench 1\n\nrecord R {\n  alpha_field_one: [String: String],\n  alpha_field_two: [String: String],\n  alpha_field_three: [String: String],\n  four: int,\n}\n"
+    );
+}
+
+#[test]
+fn unions_enums_and_defaults_print_in_one_style() {
+    assert_eq!(
+        fmt("bench 1\nunion U{a(x:int,y:int=1),b,c()}\nenum E{p,q}\nrecord R{n:int=0,s:String?}\n"),
+        "bench 1\n\nunion U { a(x: int, y: int = 1), b, c }\nenum E { p, q }\nrecord R { n: int = 0, s: String? }\n"
+    );
+}
+
+#[test]
+fn a_long_call_breaks_one_argument_per_line_with_a_trailing_comma() {
+    let src = "bench 1\nfn f() {\nlet x = someFunction(argumentNumberOne, argumentNumberTwo, argumentNumberThree, argumentNumberFour, argumentNumberFive)\n}\n";
+    assert_eq!(
+        fmt(src),
+        "bench 1\n\nfn f() {\n  let x = someFunction(\n    argumentNumberOne,\n    argumentNumberTwo,\n    argumentNumberThree,\n    argumentNumberFour,\n    argumentNumberFive,\n  )\n}\n"
+    );
+}
+
+#[test]
+fn a_lone_call_or_list_argument_hugs_the_parentheses() {
+    let long = "x".repeat(110);
+    let src = format!("bench 1\nfn f() {{\nout.push(P(index: i, message: \"{long}\"))\nout.push([1, 2])\n}}\n");
+    assert_eq!(
+        fmt(&src),
+        format!(
+            "bench 1\n\nfn f() {{\n  out.push(P(\n    index: i,\n    message: \"{long}\",\n  ))\n  out.push([1, 2])\n}}\n"
+        )
+    );
+}
+
+#[test]
+fn a_block_lambda_in_a_call_hugs_the_parentheses() {
+    assert_eq!(
+        fmt("bench 1\nfn f() {\nlet y = xs.map((x) => {\nreturn x+1\n})\n}\n"),
+        "bench 1\n\nfn f() {\n  let y = xs.map((x) => {\n    return x + 1\n  })\n}\n"
+    );
+}
+
+#[test]
+fn match_arms_each_take_a_line_and_a_binder_that_repeats_its_field_is_shortened() {
+    assert_eq!(
+        fmt("bench 1\nfn f(t: T) -> int {\nreturn match t { .a(x: x) => 1\n.b, .c => 2\n_ => 3 }\n}\n"),
+        "bench 1\n\nfn f(t: T) -> int {\n  return match t {\n    .a(x) => 1\n    .b, .c => 2\n    _ => 3\n  }\n}\n"
+    );
+}
+
+#[test]
+fn a_one_item_tuple_keeps_its_comma_and_a_double_negative_keeps_its_space() {
+    assert_eq!(
+        fmt("bench 1\nlet T = (1,)\nlet N = - -x\n"),
+        "bench 1\n\nlet T = (1,)\nlet N = - -x\n"
+    );
+}
+
+#[test]
+fn strings_are_kept_byte_for_byte() {
+    let src = "bench 1\n\nlet S = \"a  {x:.2}  b\"\n";
+    assert_eq!(fmt(src), src);
+}
+
+// ---- comments ----
+
+#[test]
+fn comments_stay_where_they_are_and_trailing_ones_stay_on_their_line() {
+    let src = "bench 1  // edition\n\n// about the file\n\n/// Adds.\n// aside\nfn f() {\n  // first\n  let a = 1   // one\n\n  // last\n}\n// the end\n";
+    assert_eq!(
+        fmt(src),
+        "bench 1 // edition\n\n// about the file\n\n/// Adds.\n// aside\nfn f() {\n  // first\n  let a = 1 // one\n\n  // last\n}\n// the end\n"
+    );
+}
+
+#[test]
+fn a_comment_inside_a_list_breaks_it_and_each_item_keeps_its_own() {
+    let src = "bench 1\nlet L = [\n  1, // one\n  // two\n  2,\n  3\n  // tail\n]\n";
+    assert_eq!(
+        fmt(src),
+        "bench 1\n\nlet L = [\n  1, // one\n  // two\n  2,\n  3,\n  // tail\n]\n"
+    );
+}
+
+#[test]
+fn comments_in_declarations_and_match_arms_survive() {
+    let src = "bench 1\nrecord R {\n  // x\n  x: int, // the x\n  y: int\n}\nfn f(t: T) {\n  match t {\n    // a\n    .a => {} // is a\n    .b => {}\n  }\n}\n";
+    assert_eq!(
+        fmt(src),
+        "bench 1\n\nrecord R {\n  // x\n  x: int, // the x\n  y: int,\n}\n\nfn f(t: T) {\n  match t {\n    // a\n    .a => {} // is a\n    .b => {}\n  }\n}\n"
+    );
+}
+
+#[test]
+fn a_comment_in_the_middle_of_an_expression_moves_after_its_statement() {
+    let src = "bench 1\nfn f() {\n  let a = 1 +\n    // why\n    2\n  let b = 3\n}\n";
+    let out = fmt(src);
+    assert_eq!(out, "bench 1\n\nfn f() {\n  let a = 1 + 2\n  // why\n  let b = 3\n}\n");
+}
+
+#[test]
+fn a_file_that_does_not_parse_is_refused_with_its_diagnostics() {
+    let d = format("bench 1\nfn f( {\n").unwrap_err();
+    assert!(!d.is_empty());
+    assert!(format("fn f() {}\n").is_err(), "the edition line is missing");
+}
+
+// ---- invariants ----
+
+fn strip(v: &Value) -> Value {
+    match v {
+        Value::Array(a) => Value::Array(a.iter().map(strip).collect()),
+        Value::Object(o) => Value::object(
+            o.iter()
+                .filter(|(k, _)| *k != "range" && *k != "loc")
+                .map(|(k, v)| (k.as_str(), strip(v))),
+        ),
+        other => other.clone(),
+    }
+}
+
+/// The tree with spans stripped.
+fn shape(src: &str) -> Value {
+    let p = parse(src);
+    strip(dump::dump(src, &p).get("tree").expect("a tree"))
+}
+
+fn comments(src: &str) -> Vec<String> {
+    parse(src)
+        .tokens
+        .iter()
+        .filter(|t| matches!(t.kind, TokenKind::Comment | TokenKind::DocComment))
+        .map(|t| {
+            let text = src[t.start..t.end].trim_end_matches('\r');
+            if t.kind == TokenKind::DocComment {
+                text.to_string()
+            } else {
+                text.trim_end().to_string()
+            }
+        })
+        .collect()
+}
+
+/// Everything the invariants promise, for one source that parses.
+fn holds(name: &str, src: &str) -> Result<(), String> {
+    let once = format(src).map_err(|d| format!("{name}: parses but is refused: {d:?}"))?;
+    let twice = format(&once).map_err(|d| format!("{name}: its output does not parse: {d:?}\n{once}"))?;
+    if once != twice {
+        let at = once.bytes().zip(twice.bytes()).take_while(|(a, b)| a == b).count();
+        return Err(format!(
+            "{name}: not idempotent, first difference at byte {at}\n--- once\n{once}\n--- twice\n{twice}"
+        ));
+    }
+    if shape(src) != shape(&once) {
+        return Err(format!("{name}: the tree changed\n{once}"));
+    }
+    if comments(src) != comments(&once) {
+        return Err(format!(
+            "{name}: comments changed\n  before {:?}\n  after  {:?}",
+            comments(src),
+            comments(&once)
+        ));
+    }
+    if once.lines().any(|l| l.ends_with([' ', '\t'])) && !comments(src).iter().any(|c| c.ends_with([' ', '\t'])) {
+        return Err(format!("{name}: trailing whitespace\n{once}"));
+    }
+    if !once.ends_with('\n') || once.ends_with("\n\n") || once.contains('\r') {
+        return Err(format!("{name}: must end in one newline and use only \\n"));
+    }
+    Ok(())
+}
+
+fn all(sources: impl IntoIterator<Item = (String, String)>) -> usize {
+    let mut n = 0;
+    for (name, src) in sources {
+        if !parse(&src).ok() {
+            continue;
+        }
+        n += 1;
+        if let Err(e) = holds(&name, &src) {
+            panic!("{e}");
+        }
+    }
+    n
+}
+
+#[test]
+fn the_corpus_holds() {
+    big_stack(|| {
+        let n = all(goldens::corpus().into_iter().map(|c| (c.path, c.source)));
+        assert!(n >= 10, "only {n} corpus files parse");
+    });
+}
+
+#[test]
+fn the_parsers_test_strings_hold() {
+    big_stack(|| {
+        let n = all(goldens::test_strings()
+            .into_iter()
+            .enumerate()
+            .map(|(i, (s, _))| (format!("string {i}"), s)));
+        assert!(n >= 100, "only {n} test strings parse");
+    });
+}
+
+fn files_under(dir: &str) -> Vec<(String, String)> {
+    let root = goldens::repo_root().join(dir);
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(&root).unwrap_or_else(|e| panic!("{}: {e}", root.display())) {
+        let p = e.expect("entry").path();
+        if p.extension().is_some_and(|x| x == "bench") {
+            out.push((
+                p.display().to_string(),
+                std::fs::read_to_string(&p).expect("read a .bench file"),
+            ));
+        }
+    }
+    out
+}
+
+#[test]
+fn the_ports_hold() {
+    big_stack(|| {
+        let mut files = files_under("crates/bench-eval/tests/ports");
+        files.extend(files_under("crates/wb-core/tests/fixtures"));
+        let n = all(files);
+        assert!(n >= 4, "only {n} port files parse");
+    });
+}
+
+#[test]
+fn the_mutants_that_parse_hold() {
+    big_stack(|| {
+        let (corpus, strings, golden) = (goldens::corpus(), goldens::test_strings(), goldens::mutants());
+        let pool = goldens::pool(&corpus, &strings);
+        let mutants = mutate::mutants(&pool, golden.seed, golden.count);
+        let n = all(mutants.into_iter().enumerate().map(|(i, m)| (format!("mutant {i}"), m)));
+        assert!(n >= 100, "only {n} mutants parse");
+    });
+}
+
+/// A comment added at the end of a random line, or on a line of its own: always valid Bench, in
+/// the places a hand-written comment is least expected (after `{`, inside a call, before `else`).
+fn with_comments(src: &str, rng: &mut Rng) -> String {
+    let mut out = String::new();
+    let mut n = 0;
+    for line in src.lines() {
+        out.push_str(line);
+        if rng.int(0, 5) == 0 {
+            n += 1;
+            out.push_str(&format!(" // t{n}"));
+        }
+        out.push('\n');
+        if rng.int(0, 14) == 0 {
+            n += 1;
+            out.push_str(&format!("// own{n}\n"));
+        }
+    }
+    out
+}
+
+#[test]
+fn comments_added_anywhere_survive_in_order() {
+    big_stack(|| {
+        let (corpus, strings) = (goldens::corpus(), goldens::test_strings());
+        let pool = goldens::pool(&corpus, &strings);
+        let mut rng = Rng::new(4242);
+        let mut n = 0;
+        for round in 0..10 {
+            for (i, src) in pool.iter().enumerate() {
+                if !parse(src).ok() {
+                    continue;
+                }
+                let commented = with_comments(src, &mut rng);
+                if !parse(&commented).ok() {
+                    continue;
+                }
+                n += 1;
+                if let Err(e) = holds(&format!("commented {round}/{i}"), &commented) {
+                    panic!("{e}\n--- source\n{commented}");
+                }
+            }
+        }
+        assert!(n >= 500, "only {n} commented sources parse");
+    });
+}
+
+#[test]
+fn more_mutants_hold() {
+    big_stack(|| {
+        let (corpus, strings) = (goldens::corpus(), goldens::test_strings());
+        let pool = goldens::pool(&corpus, &strings);
+        let n = all(mutate::mutants(&pool, 9001, 20000)
+            .into_iter()
+            .enumerate()
+            .map(|(i, m)| (format!("mutant 9001/{i}"), m)));
+        assert!(n >= 500, "only {n} mutants parse");
+    });
+}
+
+#[test]
+fn what_the_formatter_does_not_parse_it_refuses() {
+    for src in ["", "bench 2\n", "bench 1\nlet = \n", "bench 1\n/* c */\n"] {
+        assert!(format(src).is_err(), "{src:?}");
+    }
+}

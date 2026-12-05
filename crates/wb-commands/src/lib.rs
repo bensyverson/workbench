@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 mod bench;
+mod bench_format;
 mod bundle;
 mod help;
 
@@ -79,10 +80,12 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
         ["bench"] | ["bench", "help" | "--help" | "-h"] => Output::ok(help::BENCH_PRIMER),
         ["bench", "check", rest @ ..] => bench::check_verb(rest, host),
         ["bench", "run", rest @ ..] => bench::run_verb(rest, host),
+        ["bench", "format", rest @ ..] => bench_format::run(rest, host),
         ["bundle", rest @ ..] => bundle::run(rest, host),
         ["bench", other, ..] => Output::usage(format!(
             "`wb bench {other}` is not a verb.{} Run `wb bench` to list them.\n",
-            help::near(other, &["check", "run"]).map_or(String::new(), |n| format!(" Did you mean `wb bench {n}`?"))
+            help::near(other, &["check", "run", "format"])
+                .map_or(String::new(), |n| format!(" Did you mean `wb bench {n}`?"))
         )),
         [other, ..] => Output::usage(format!(
             "`wb {other}` is not a command.{} Run `wb` to list them.\n",

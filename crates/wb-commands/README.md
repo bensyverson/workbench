@@ -17,6 +17,7 @@ std::process::exit(out.exit as i32);
 | `wb`, `wb bench` | the primers: commands, verbs, the one command to run first | 0 |
 | `wb bench check <file> [--json]` | checks the file and every file it `use`s: rows `file:line:col CODE message` (and `  tip: ...`), or `ok <file>`; `--json` prints `{"diagnostics": [...], "ok": bool}` with `wb-base`'s diagnostic shape and a `file` | 0 clean, 1 findings, 4 file unreadable |
 | `wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N]` | checks, then calls one function; `<json args>` is a JSON array of the arguments (see `bench-eval`'s `json` for the type mapping); the result is canonical JSON on stdout | 0 a value; 1 a failure (`{"failed": ...}` on stdout), a trap (code and place on stderr) or findings; 2 usage (unknown function, wrong argument count or shape, bad JSON); 3 a budget ran out; 4 file unreadable |
+| `wb bench format <file> [--check]` | rewrites the file in place in the one canonical layout (`bench-syntax`'s `format`, see its README), comments kept; prints `formatted <file>` or `unchanged <file>`. `--check` writes and prints nothing: exit 0 formatted, 1 would change. A file that does not parse is refused with its findings (the rows `check` prints, then a line on stderr) and left untouched | 0 written, unchanged or (`--check`) clean; 1 `--check` would change, or the file does not parse; 2 usage; 4 file unreadable or unwritable |
 | `wb bundle <file.bench>... --wasm <core.wasm> --out <page.html>` | writes the single-file page ([wb-bundle](../wb-bundle/README.md)): the page's code, the wasm as base64 and the named files; the one verb that writes a file (through `Host::write_file`) | 0 written; 2 usage; 4 a file unreadable or `--out` unwritable |
 
 Exit 5 (environment) is for a program that cannot start for a reason that is not the user's input.
@@ -32,7 +33,7 @@ Exit 5 (environment) is for a program that cannot start for a reason that is not
 
 ## Tests
 
-The verbs are tested by running the binary: see `crates/wb-cli/tests/cli.rs` (20 tests, on the trial legs' corpus files and on temp files for the error paths) and `crates/wb-cli/tests/bundle.rs` (`wb bundle`: the page's contents, determinism, a `node --check` of its script, usage errors). `wb-core` calls `wb bench run` through an in-memory `Host`, so the page runs exactly what the command line runs.
+The verbs are tested by running the binary: see `crates/wb-cli/tests/cli.rs` (20 tests, on the trial legs' corpus files and on temp files for the error paths), `crates/wb-cli/tests/format.rs` (`wb bench format`: in-place write, `--check` exit codes and silence, a parse error leaves the file untouched), and `crates/wb-cli/tests/bundle.rs` (`wb bundle`: the page's contents, determinism, a `node --check` of its script, usage errors). `wb-core` calls `wb bench run` through an in-memory `Host`, so the page runs exactly what the command line runs.
 
 ## Traps
 

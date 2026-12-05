@@ -12,7 +12,11 @@ Start here
 ";
 
 pub(crate) const BENCH_PRIMER: &str = "\
-wb bench: check and run Bench programs.
+wb bench: check, run and format Bench programs.
+
+Act verb
+  wb bench format <file> [--check]                       rewrite the file in the one canonical layout, comments kept;
+                                                         --check changes nothing and exits 1 if the file would change
 
 Read verbs
   wb bench check <file> [--json]                         the findings, or `ok`; exit 1 when there are findings
@@ -20,7 +24,7 @@ Read verbs
                                                          call a function; the result is JSON on stdout
 
 Exit codes: 0 ok, 1 the answer is no (findings, a failure, a trap), 2 usage, 3 a budget ran out, 4 file not found.
-Run `wb bench check --help` or `wb bench run --help` for an example.
+Run `wb bench check --help`, `wb bench run --help` or `wb bench format --help` for an example.
 ";
 
 pub(crate) const CHECK_HELP: &str = "\
@@ -47,6 +51,20 @@ Budgets default to 10000000 steps, 372 calls deep and 10000000 list cells.
 
 example
   wb bench run optics.bench sag '[50.0, 10.0]'
+";
+
+pub(crate) const FORMAT_HELP: &str = "\
+wb bench format <file> [--check]
+
+Rewrites a Bench file in the one canonical layout (indent, spacing, blank lines, how long
+lists break); comments are kept, nothing is reordered, the program means the same. Act verb:
+it writes <file> in place and prints `formatted <file>` or `unchanged <file>`.
+--check writes nothing and prints nothing: exit 0 when the file is already formatted, 1 when it would change.
+A file that does not parse is refused with its findings (as `wb bench check` prints them) and left
+untouched, exit 1. Exit 4 when the file cannot be read or written, 2 for a malformed command.
+
+example
+  wb bench format optics.bench && wb bench format --check optics.bench
 ";
 
 /// The candidate within two edits of `word`, if any.

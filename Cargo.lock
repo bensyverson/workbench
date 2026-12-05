@@ -58,6 +58,7 @@ version = "0.1.0"
 dependencies = [
  "bench-check",
  "bench-eval",
+ "bench-syntax",
  "wb-base",
  "wb-bundle",
 ]
