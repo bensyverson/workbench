@@ -195,13 +195,35 @@ impl Cx<'_> {
                 "Functions cannot be compared.".to_string(),
                 "",
             );
+        } else if self.is_builder(lt) || crate::typeres::holds_function(self.src, self.sema, lt) {
+            // `[settle.builder-equality]`
+            self.err(
+                span,
+                codes::BAD_OPERAND,
+                "A builder value, or a value holding a function, cannot be compared.".to_string(),
+                "Compare the fields you mean.",
+            );
         }
         Out::plain(BOOL)
+    }
+
+    fn is_builder(&self, t: TyId) -> bool {
+        matches!(self.kind(t), TyKind::Record(d) if matches!(crate::sema::decl_of(self.src, *d), Decl::Builder { .. }))
     }
 
     fn comparable(&self, a: TyId, b: TyId) -> bool {
         let ty = &self.sema.types;
         if a == b || self.same_shape(a, b, true) {
+            return true;
+        }
+        // A typed name is a name of its kind (`[typed.is-a-name]`).
+        let kind_of = |t: TyId| match ty.kind(t) {
+            TyKind::NameKind(d) | TyKind::TypedName(d, _) => Some(*d),
+            _ => None,
+        };
+        if let (Some(x), Some(y)) = (kind_of(a), kind_of(b))
+            && x == y
+        {
             return true;
         }
         if ty.is_numeric(a) && ty.is_numeric(b) {
@@ -221,9 +243,11 @@ impl Cx<'_> {
         if [lt, rt].iter().any(|t| *t == ERROR || *t == NEVER) {
             return Out::plain(BOOL);
         }
-        let ty = &self.sema.types;
-        let ok = (ty.is_numeric(lt) && ty.is_numeric(rt))
-            || (lt == rt && (lt == STRING || lt == CHAR || matches!(ty.kind(lt), TyKind::NameValue(_))));
+        let ok = {
+            let ty = &self.sema.types;
+            (ty.is_numeric(lt) && ty.is_numeric(rt))
+                || (lt == rt && (lt == STRING || lt == CHAR || matches!(ty.kind(lt), TyKind::NameValue(_))))
+        } || (lt == rt && self.entry_param_orders(lt));
         if !ok {
             let (a, b) = (self.show(lt), self.show(rt));
             if matches!(self.kind(lt), TyKind::Param(_)) {
@@ -241,6 +265,34 @@ impl Cx<'_> {
             }
         }
         Out::plain(BOOL)
+    }
+
+    /// `<T>` of a `<Name><T>` in a parameter's type orders when every type the kind lists does
+    /// (`[typed.generic]`): numbers, `String`, `Char` and enums.
+    fn entry_param_orders(&mut self, p: TyId) -> bool {
+        if !matches!(self.kind(p), TyKind::Param(_)) {
+            return false;
+        }
+        let params: Vec<TyId> = self
+            .locals
+            .iter()
+            .filter(|l| {
+                matches!(
+                    l.kind,
+                    crate::checked::LocalKind::Param | crate::checked::LocalKind::InoutParam
+                )
+            })
+            .map(|l| l.ty)
+            .collect();
+        let Some(d) = params.iter().find_map(|t| self.sema.types.typed_name_of(*t, p)) else {
+            return false;
+        };
+        let listed = self.listed_types(d);
+        !listed.is_empty()
+            && listed.iter().all(|t| {
+                self.sema.types.is_numeric(*t)
+                    || matches!(self.kind(*t), TyKind::String | TyKind::Char | TyKind::Enum(_))
+            })
     }
 
     fn arithmetic(&mut self, op: BinaryOp, l: ExprId, r: ExprId, span: Span, exp: Option<TyId>) -> Out {

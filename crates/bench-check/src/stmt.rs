@@ -227,6 +227,9 @@ impl Cx<'_> {
                 ERROR
             }
         };
+        if mutable && ty != ERROR && crate::typeres::holds_function(self.src, self.sema, ty) {
+            self.func_stored_here(span);
+        }
         let kind = if mutable { LocalKind::Var } else { LocalKind::Let };
         let mut locals = Vec::new();
         match pattern {
@@ -311,6 +314,13 @@ impl Cx<'_> {
                 TyKind::Bytes => (U8, ForSource::Bytes),
                 TyKind::Map(k, v) => {
                     // A name and its value that come out together keep their type (`[typed.together]`).
+                    // A bare value of a bag is a `<Name>.Value`, as `.values` gives (`[settle.typed-values]`).
+                    let mut v = v;
+                    if let (TyKind::NameKind(d), TyKind::Entry(e)) = (self.kind(k).clone(), self.kind(v).clone())
+                        && d == e
+                    {
+                        v = self.sema.types.intern(TyKind::NameValue(d));
+                    }
                     let k = match self.kind(k).clone() {
                         TyKind::NameKind(d) if self.sema.types.has_entry(v, d) => {
                             let e = self.sema.types.intern(TyKind::Entry(d));

@@ -70,6 +70,7 @@ pub const NAME_DECLARED: &str = "A065";
 pub const NAME_UNKNOWN: &str = "A066";
 pub const LANGUAGE: &str = "A067";
 pub const NAME_AMBIGUOUS: &str = "A068";
+pub const NAME_CASE: &str = "A069";
 
 // Warnings: advice, reported beside the errors (`src/advice.rs`).
 pub const INOUT_NOT_CHANGED: &str = "W001";
@@ -249,6 +250,10 @@ pub const CODES: &[Code] = &[
     error(
         NAME_AMBIGUOUS,
         "A bare name that is a name of more than one of the kinds a place takes",
+    ),
+    error(
+        NAME_CASE,
+        "A union of names written with its case, where the bare name is the one form",
     ),
     error(
         LANGUAGE,

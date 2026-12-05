@@ -94,10 +94,10 @@ fn a_push_of_two_items_verifies() {
     assert_passes(&c.p);
 }
 
-/// bench-check refuses `push(&<bytes>, …)` (`inout` wants an exact `[u8]`), so the IR refuses a
-/// `Change` on `Bytes` too, and still reads and indexes one.
+/// `[decide.bytes-lists]` (Ben, 2026-12-05): `Bytes` takes the changing list functions, so a
+/// `Change` of a `u8` item on `Bytes` verifies; the wrong item type is still refused below.
 #[test]
-fn a_change_on_bytes_is_refused() {
+fn a_change_on_bytes_verifies() {
     let mut c = Ctx::new();
     let bytes = c.p.types.bytes();
     c.unit_fn(|b, c| {
@@ -113,7 +113,27 @@ fn a_change_on_bytes_is_refused() {
         });
         vec![init, push, ret_unit(b)]
     });
-    assert_finds(&c.p, Rule::BadOperand);
+    assert_passes(&c.p);
+}
+
+#[test]
+fn a_change_on_bytes_with_a_wrong_item_is_refused() {
+    let mut c = Ctx::new();
+    let bytes = c.p.types.bytes();
+    c.unit_fn(|b, c| {
+        let bs = b.local("bs", bytes);
+        let empty = b.expr(bytes, ExprKind::Lit(Value::Bytes(vec![])));
+        let init = let_(b, bs, empty);
+        let x = lit_i32(b, c.i32, 1);
+        let push = b.stmt(StmtKind::Change {
+            place: Place::local(bs),
+            op: ChangeOp::Push,
+            args: vec![x],
+            dst: None,
+        });
+        vec![init, push, ret_unit(b)]
+    });
+    assert_finds(&c.p, Rule::TypeMismatch);
 }
 
 /// What bench-check allows on `Bytes` still verifies: an element read and a `for` over it.

@@ -134,6 +134,24 @@ bad!(
     )
 );
 
+ok!(
+    typed_together_bag_values_ok,
+    "typed.together",
+    concat!(
+        module!(),
+        "fn t(b: Bag) -> [Key.Value] {\n var out: [Key.Value] = []\n for (c, v) in b { out.push(v) }\n return out\n}"
+    )
+);
+bad!(
+    typed_together_bag_values_bad,
+    "typed.together",
+    codes::MISMATCH,
+    concat!(
+        module!(),
+        "fn t(b: Bag) -> [f64] {\n var out: [f64] = []\n for (c, v) in b { out.push(v) }\n return out\n}"
+    )
+);
+
 // ---- [typed.is-a-name] a typed name goes where a Key goes; not the other way ----
 ok!(
     typed_is_a_name_ok,
@@ -244,6 +262,36 @@ bad!(
     "settle.typed-literal",
     codes::LITERAL_RANGE,
     program!(".calc(c, (bag) => 2)")
+);
+
+// A literal reaches a per-entry <T> only as a lambda's result in a typed map field.
+ok!(
+    typed_literal_case_field_ok,
+    "settle.typed-literal",
+    concat!(
+        "name Key<T in f64, String, bool> shared\ntype Bag = [Key<T>: T]\n",
+        "union Step { many(made: [Key<T>: (Bag) -> T]) }\npub builder B { step: [Step] }\npub language B {}\n",
+        "let p = B().many([a: (bag) => 2.5, b: (bag) => true])"
+    )
+);
+bad!(
+    typed_literal_map_value_bad,
+    "settle.typed-literal",
+    codes::MISMATCH,
+    concat!(module!(), "fn f(c: Key) -> Bag { return [c: 1.5] }"),
+    "per-entry"
+);
+// A result that is not a bare literal is typed as it is: its type names the entry's.
+ok!(
+    typed_literal_computed_result_ok,
+    "settle.typed-literal",
+    program!(".calc(c, (bag) => 1.5 + 2.5)")
+);
+bad!(
+    typed_literal_computed_result_unlisted_bad,
+    "settle.typed-literal",
+    codes::LITERAL_RANGE,
+    program!(".calc(c, (bag) => int(1))")
 );
 
 // ---- [settle.value-sources] a Key.Value comes only from a read by an untyped name ----

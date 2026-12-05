@@ -36,6 +36,8 @@ pub struct ParamSig {
     /// `has_default` alone says the parameter may be left off.
     pub default: Option<ExprId>,
     pub has_default: bool,
+    /// A `new <Name>` parameter: it declares a name at the call (`[step.new-param]`).
+    pub declares: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -179,6 +181,8 @@ pub enum Prop {
     IsDigit,
     IsNan,
     IsFinite,
+    /// `<p>.name` of a builder value: the name of the Program's `let` (`[value.name]`).
+    Name,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -23,6 +23,9 @@ pub(crate) struct SigOpts<'n> {
     pub name: &'n str,
     pub passthrough: bool,
     pub variadic: bool,
+    /// The callee is a core function, which lowers a `Bytes` as a `[u8]`; a function of your
+    /// own takes the exact type (`[decide.bytes-lists]`).
+    pub core: bool,
     /// The first argument is a receiver already checked, with this type.
     pub receiver: Option<TyId>,
     /// Types of arguments already checked (overload selection), by position in `args`.
@@ -291,7 +294,7 @@ impl Cx<'_> {
                     && want != ERROR
                     && !self.has_free_param(want)
                     && !plain_of_optional
-                    && !self.same_modulo_max(got, want)
+                    && !self.same_shape(got, want, opts.core)
                 {
                     let span = self.span(a.expr);
                     self.mismatch(span, want, got);
@@ -356,13 +359,9 @@ impl Cx<'_> {
         }
     }
 
-    /// The same type, not counting a list's `max` (a push past it traps, it does not mistype).
-    fn same_modulo_max(&self, a: TyId, b: TyId) -> bool {
-        self.same_shape(a, b, false)
-    }
-
-    /// `same_modulo_max`, and with `bytes` a `Bytes` is also a `[u8]` (`==` compares them,
-    /// `[decide.bytes-lists]`; `inout` does not).
+    /// The same type, not counting a list's `max` (a push past it traps, it does not mistype);
+    /// with `bytes`, a `Bytes` is also a `[u8]` (`==` compares them and the changing list
+    /// functions take a `Bytes`, `[decide.bytes-lists]`).
     pub(crate) fn same_shape(&self, a: TyId, b: TyId, bytes: bool) -> bool {
         if a == b {
             return true;

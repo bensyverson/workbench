@@ -66,9 +66,11 @@ fn mutant_dumps_match_the_js_parser() {
 }
 
 /// Stage 1 mutants that do not parse, whose error recovery differs from the JS parser's because the
-/// Rust parser knows stage 2 words (`name`, `Name<T`, a case's unnamed field). Found by comparing
-/// every mutant `stage2` does not skip; each is asserted still to differ and still not to parse.
-const RECOVERY_DIFFERS: [usize; 4] = [2229, 2865, 3289, 3686];
+/// Rust parser knows stage 2 words (`name`, `Name<T`, a case's unnamed field), and (1929, 2026-12-05) a
+/// statement `match` arm may be an assignment (`[rec.match-assign]`), so `<expr> = <expr>` in an arm
+/// recovers differently. Found by comparing every mutant `stage2` does not skip; each is asserted still
+/// to differ and still not to parse.
+const RECOVERY_DIFFERS: [usize; 5] = [1929, 2229, 2865, 3289, 3686];
 
 fn mutant_dumps() {
     let (corpus, strings, golden) = (goldens::corpus(), goldens::test_strings(), goldens::mutants());

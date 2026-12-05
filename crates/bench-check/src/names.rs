@@ -13,18 +13,21 @@ use wb_base::Span;
 impl Cx<'_> {
     /// The kind a bare `name` is a name of at a place typed `exp`: inside a Program's chain, a place
     /// typed `<Name>`, unless a local of that kind has the spelling (`[decide.name-vs-local]`).
-    pub(crate) fn name_place(&self, name: &str, exp: Option<TyId>) -> Option<TyId> {
+    pub(crate) fn name_place(&mut self, name: &str, exp: Option<TyId>) -> Option<(TyId, TyId)> {
         if self.chain_depth == 0 {
             return None;
         }
         let t = exp?;
         let kind = self.sema.types.optional_inner(t).unwrap_or(t);
-        if !matches!(self.sema.types.kind(kind), TyKind::NameKind(_)) {
-            return None;
-        }
+        // A place typed `<Name><f64>` takes the kind's bare name too (`[typed.is-a-name]`).
+        let plain = match self.sema.types.kind(kind).clone() {
+            TyKind::NameKind(_) => kind,
+            TyKind::TypedName(d, _) => self.sema.types.intern(TyKind::NameKind(d)),
+            _ => return None,
+        };
         match self.find_local(name) {
-            Some(id) if self.locals[id.0 as usize].ty == kind => None,
-            _ => Some(kind),
+            Some(id) if self.locals[id.0 as usize].ty == kind || self.locals[id.0 as usize].ty == plain => None,
+            _ => Some((plain, kind)),
         }
     }
 
@@ -51,9 +54,9 @@ impl Cx<'_> {
     }
 
     /// A name written where its kind is expected: it is used here, and the Program must declare it.
-    pub(crate) fn name_use(&mut self, name: &str, span: Span, kind: TyId) -> Out {
+    pub(crate) fn name_use(&mut self, name: &str, span: Span, kind: TyId, place: TyId) -> Out {
         self.used.push((kind, name.to_string(), span));
-        Out::new(kind, Res::Name)
+        Out::new(place, Res::Name)
     }
 
     /// The type a map read gives when the key is a kind that carries a type: each entry's `<T>` is
@@ -81,34 +84,29 @@ impl Cx<'_> {
         }
     }
 
-    /// A number literal where a per-entry `<T>` is expected takes the core's default, `int` or
-    /// `f64`, which the kind must list (`[settle.typed-literal]`).
-    pub(crate) fn entry_literal(&mut self, e: ExprId, exp: Option<TyId>) -> TyId {
-        let d = self.entry_place(exp).expect("an entry place");
-        let default = match &self.ast()[e].kind {
-            ExprKind::Int { .. } => INT,
-            _ => F64,
-        };
+    /// A literal where a per-entry `<T>` is expected is refused: it stands for one only as the
+    /// result of a lambda in a typed map field, which `declare_by_result` checks apart
+    /// (`[settle.typed-literal]`).
+    pub(crate) fn entry_literal(&mut self, e: ExprId, _exp: Option<TyId>) -> TyId {
+        let span = self.span(e);
+        self.err(
+            span,
+            crate::codes::MISMATCH,
+            "A literal is no per-entry value here.".to_string(),
+            "A literal stands for a per-entry `T` only as a lambda's result in a `[<Name><T>: (<P>) -> <T>]` field; elsewhere write the typed value (`f64(<x>)`) or read it from a name.",
+        );
+        ERROR
+    }
+
+    /// The types a kind of name lists.
+    pub(crate) fn listed_types(&mut self, d: DeclRef) -> Vec<TyId> {
         let Decl::Name { kind, .. } = decl_of(self.src, d) else {
-            return ERROR;
+            return Vec::new();
         };
-        let listed: Vec<TyId> = kind
-            .listed
+        kind.listed
             .iter()
             .map(|t| crate::typeres::resolve_type(self.src, self.sema, d.file, &[], *t))
-            .collect();
-        if !listed.contains(&default) {
-            let (span, shown) = (self.span(e), self.show(default));
-            self.err(
-                span,
-                crate::codes::LITERAL_RANGE,
-                format!("This literal is `{shown}`, which the kind does not list."),
-                "Write the type you mean: `0.0`, or `f64(<x>)`.",
-            );
-            return ERROR;
-        }
-        exp.map(|t| self.sema.types.optional_inner(t).unwrap_or(t))
-            .unwrap_or(ERROR)
+            .collect()
     }
 
     /// `<p>.<f>[<n>]` where `<f>` is a builder's map declaring `<n>`'s kind: a plain read when the
@@ -149,7 +147,44 @@ impl Cx<'_> {
             .flat_map(|v| v.iter())
             .filter(|s| matches!(s.form, StepForm::Map | StepForm::New) && s.kind == Some(kind))
             .count();
-        declaring == 1 && self.is_language_root(b)
+        declaring + self.case_declarations(k) == 1 && self.is_language_root(b)
+    }
+
+    /// How many fields of the cases of union-list fields declare the kind `k` (`new <Name>`,
+    /// `[new <Name>]`, `[<Name>: <T>]`).
+    fn case_declarations(&self, k: DeclRef) -> usize {
+        let types = &self.sema.types;
+        let kind_of = |t: TyId| match types.kind(t) {
+            TyKind::NameKind(d) | TyKind::TypedName(d, _) => Some(*d),
+            TyKind::List { elem, .. } => match types.kind(*elem) {
+                TyKind::NameKind(d) | TyKind::TypedName(d, _) => Some(*d),
+                _ => None,
+            },
+            TyKind::Map(key, _) => match types.kind(*key) {
+                TyKind::NameKind(d) => Some(*d),
+                _ => None,
+            },
+            _ => None,
+        };
+        let mut seen: Vec<DeclRef> = Vec::new();
+        let mut n = 0;
+        for s in self.sema.builders.values().flat_map(|v| v.iter()) {
+            let Some(TyKind::Union(u)) = s.item.map(|t| types.kind(t).clone()) else {
+                continue;
+            };
+            if s.form != StepForm::UnionList || seen.contains(&u) {
+                continue;
+            }
+            seen.push(u);
+            if let Some(DeclInfo::Union { cases }) = self.sema.info(u) {
+                n += cases
+                    .iter()
+                    .flat_map(|c| c.fields.iter())
+                    .filter(|f| f.declares && kind_of(f.ty) == Some(k))
+                    .count();
+            }
+        }
+        n
     }
 
     /// A `language`'s root builder that no other builder holds in a field.

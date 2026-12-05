@@ -247,7 +247,13 @@ impl Fx<'_, '_> {
         let place = self.place_of(args[0])?;
         let pt = self.place_type(&place, sp)?;
         let int = self.tys().int(crate::types::IntTy::I32);
-        let (op, wants): (ChangeOp, Vec<Option<TypeId>>) = match (name, self.kind(pt)) {
+        let u8t = self.tys().int(crate::types::IntTy::U8);
+        // A `Bytes` is a list of `u8` for every changing function (`[decide.bytes-lists]`).
+        let pk = match self.kind(pt) {
+            Ty::Bytes => Ty::List { elem: u8t, max: None },
+            k => k,
+        };
+        let (op, wants): (ChangeOp, Vec<Option<TypeId>>) = match (name, pk.clone()) {
             ("push", Ty::List { elem, .. }) => (ChangeOp::Push, vec![Some(elem); args.len() - 1]),
             ("removeFirst", _) => (ChangeOp::RemoveFirst, vec![]),
             ("removeLast", _) => (ChangeOp::RemoveLast, vec![]),
@@ -266,7 +272,7 @@ impl Fx<'_, '_> {
             None => fx.expr(x),
         })?;
         self.at(sp);
-        let (dst, result) = match (op, self.kind(pt)) {
+        let (dst, result) = match (op, pk) {
             (ChangeOp::RemoveFirst | ChangeOp::RemoveLast, Ty::List { elem, .. }) => {
                 let l = self.local("item", elem);
                 (Some(l), Some((l, elem)))

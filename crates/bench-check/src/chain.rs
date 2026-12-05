@@ -48,6 +48,16 @@ impl<'a> Cx<'a> {
                     name,
                     optional: false,
                 } => {
+                    if let Some(d) = self.qualified_builder(*object, name) {
+                        steps.reverse();
+                        return Some(Chain {
+                            root: cur,
+                            root_callee: *callee,
+                            builder: d,
+                            root_args: args,
+                            steps,
+                        });
+                    }
                     steps.push(Step {
                         call: cur,
                         callee: *callee,
@@ -80,6 +90,63 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// A step function with a `new` parameter (`[step.new-param]`): its arguments go by position,
+    /// the `new` one a bare identifier that declares a name. False when it has none.
+    fn check_new_step(&mut self, d: DeclRef, step: &Step, ty: TyId) -> bool {
+        let Some(DeclInfo::Fn(sig)) = self.sema.info(d).cloned() else {
+            return false;
+        };
+        if !sig.params.iter().any(|p| p.declares) {
+            return false;
+        }
+        let rest = &sig.params[1..];
+        if step.args.len() != rest.len() || step.args.iter().any(|a| a.label.is_some() || a.inout) {
+            self.step_arity(step, "takes its arguments by position, as its function declares them");
+            return true;
+        }
+        for (a, p) in step.args.iter().zip(rest) {
+            if p.declares {
+                self.declare_name(p.ty, None, a);
+            } else {
+                self.expr_as(a.value, p.ty);
+            }
+        }
+        self.record(step.call, ty, Res::None);
+        true
+    }
+
+    /// The function `name` whose first parameter takes the builder `ty` and that returns it
+    /// (`[step.function]`, `[settle.new-params]`).
+    fn step_function(&mut self, name: &str, ty: TyId) -> Option<DeclRef> {
+        let Lookup::One(d) = self.src.scopes[self.file.0 as usize].lookup(name) else {
+            return None;
+        };
+        if !matches!(decl_of(self.src, d), Decl::Fn(_)) {
+            return None;
+        }
+        crate::decls::resolve_decl(self.src, self.sema, d);
+        let Some(DeclInfo::Fn(sig)) = self.sema.info(d).cloned() else {
+            return None;
+        };
+        (sig.params.first().map(|p| p.ty) == Some(ty) && sig.ret == ty).then_some(d)
+    }
+
+    /// `<package>.<Builder>` where `object` is a package's qualifier (`[pkg.clash]`).
+    fn qualified_builder(&self, object: ExprId, name: &str) -> Option<DeclRef> {
+        let ExprKind::Ident(q) = &self.ast()[object].kind else {
+            return None;
+        };
+        if self.find_local(q).is_some() {
+            return None;
+        }
+        let scope = &self.src.scopes[self.file.0 as usize];
+        let [f] = scope.qualifiers.get(q)?.as_slice() else {
+            return None;
+        };
+        let d = crate::scope::exported(&self.src.files, &self.src.scopes, self.file, *f, name)?;
+        matches!(decl_of(self.src, d), Decl::Builder { .. }).then_some(d)
+    }
+
     /// Checks `e` as a builder chain when it is one.
     pub(crate) fn try_chain(&mut self, e: ExprId) -> Option<Out> {
         let chain = self.find_chain(e)?;
@@ -91,6 +158,9 @@ impl<'a> Cx<'a> {
         crate::decls::resolve_decl(self.src, self.sema, chain.builder);
         let sigs = self.sema.builders.get(&chain.builder).cloned().unwrap_or_default();
         let ty = self.sema.types.intern(TyKind::Record(chain.builder));
+        if self.chain_depth == 0 {
+            self.names_refused = self.ctx != crate::cx::Ctx::Const || !self.is_root_builder(chain.builder);
+        }
         self.chain_depth += 1;
         if !chain.root_args.is_empty() {
             let span = self.span(chain.root);
@@ -113,6 +183,19 @@ impl<'a> Cx<'a> {
             {
                 counts[i] += 1;
                 self.check_case(&case, step);
+                continue;
+            }
+            if sigs.iter().all(|s| s.name != step.name)
+                && let Some(d) = self.step_function(step.name, ty)
+                && let ExprKind::Member { object, .. } = &self.ast()[step.callee].kind
+            {
+                // `[step.function]`: `<b>.<f>(<v>)` is `<f>(<b>, <v>)`, `<b>` the chain so far.
+                let span = self.span(step.call);
+                if self.check_new_step(d, step, ty) {
+                    continue;
+                }
+                let out = self.call_ufcs_user(step.callee, d, *object, &[(ty, false)], false, step.args, span);
+                self.record(step.call, out.ty, out.res);
                 continue;
             }
             let Some(i) = sigs.iter().position(|s| s.name == step.name) else {
@@ -189,12 +272,7 @@ impl<'a> Cx<'a> {
             }
             [f] => match step.args {
                 [a] => {
-                    // A field that holds declared names in a list or map keeps its label, as
-                    // `.<case>(<field>: [<name>, ...])` is written (`[case.name-map]`).
-                    let keeps_label = f.declares && matches!(self.kind(f.ty), TyKind::List { .. } | TyKind::Map(..));
-                    if let Some(label) = &a.label
-                        && !keeps_label
-                    {
+                    if let Some(label) = &a.label {
                         let value_start = self.span(a.value).start;
                         self.err_edits(
                             a.span,
@@ -264,6 +342,9 @@ impl<'a> Cx<'a> {
                         inout: false,
                         value: key,
                     };
+                    if self.declare_by_result(k, &ka, value, v) {
+                        continue;
+                    }
                     self.declare_name(k, None, &ka);
                     self.expr_as(value, v);
                 }
@@ -272,6 +353,44 @@ impl<'a> Cx<'a> {
                 self.expr_as(e, f.ty);
             }
         }
+    }
+
+    /// A name declared by a lambda in a `[<Name><T>: (<P>) -> <T>]` field: each name's type is
+    /// its own lambda's result type, which the kind must list (`[typed.declaring-field]`,
+    /// `[settle.typed-literal]`: a literal result takes the core's default). False when the
+    /// value is no such lambda.
+    fn declare_by_result(&mut self, kind: TyId, first: &Arg, value: ExprId, item: TyId) -> bool {
+        let TyKind::Func { params, ret, fails } = self.kind(item).clone() else {
+            return false;
+        };
+        let TyKind::Entry(d) = self.kind(ret).clone() else {
+            return false;
+        };
+        if !matches!(self.ast()[value].kind, ExprKind::Lambda { .. }) {
+            return false;
+        }
+        let free = self.sema.types.fresh_param("T");
+        let want = self.sema.types.func(params, free, fails);
+        let t = self.expr(value, Some(want));
+        let mut known = None;
+        if let TyKind::Func { ret: r, .. } = self.kind(t).clone()
+            && r != ERROR
+            && r != NEVER
+        {
+            if self.listed_types(d).contains(&r) {
+                known = Some(r);
+            } else {
+                let (span, shown) = (self.span(value), self.show(r));
+                self.err(
+                    span,
+                    codes::LITERAL_RANGE,
+                    format!("This lambda gives `{shown}`, which the kind does not list."),
+                    "Write the type you mean: `0.0`, or `f64(<x>)`.",
+                );
+            }
+        }
+        self.declare_name(kind, known, first);
+        true
     }
 
     fn check_step(&mut self, sig: &StepSig, step: &Step) {
@@ -305,6 +424,12 @@ impl<'a> Cx<'a> {
                     self.step_arity(step, "takes the new name first");
                     return;
                 };
+                if let ([a], Some(item)) = (rest, sig.item)
+                    && a.label.is_none()
+                    && self.declare_by_result(sig.kind.unwrap_or(ERROR), first, a.value, item)
+                {
+                    return;
+                }
                 self.declare_name(sig.kind.unwrap_or(ERROR), sig.named_ty, first);
                 self.check_item(sig.item.unwrap_or(ERROR), rest, step);
             }
@@ -385,6 +510,7 @@ impl<'a> Cx<'a> {
                     self.union_names.push((item, n.clone(), span, a.value));
                 }
                 [a] if a.label.is_none() => {
+                    self.name_union_case_form(a.value);
                     self.expr_as(a.value, item);
                 }
                 _ => self.step_arity(step, "takes one value"),
@@ -396,6 +522,52 @@ impl<'a> Cx<'a> {
                 _ => self.step_arity(step, "takes one value"),
             },
         }
+    }
+
+    /// `[settle.name-union-shape]`: a union of names is written with the bare name, never with
+    /// its case, so `.<case>(<n>)` and `.<case>(<field>: <n>)` are refused, with edits that
+    /// leave the bare name.
+    fn name_union_case_form(&mut self, e: ExprId) {
+        let ast = self.ast();
+        let ExprKind::Dot {
+            name,
+            args: Some(inner),
+        } = &ast[e].kind
+        else {
+            return;
+        };
+        let [arg] = inner.as_slice() else { return };
+        if !matches!(ast[arg.value].kind, ExprKind::Ident(_)) {
+            return;
+        }
+        let (whole, part) = (self.span(e), self.span(arg.value));
+        self.err_edits(
+            whole,
+            codes::NAME_CASE,
+            format!("`.{name}(...)` is not written: a name of one of several kinds is the bare name."),
+            "Write the bare name; its kind picks the case.",
+            vec![
+                wb_base::Edit {
+                    range: Span::new(whole.start, part.start),
+                    text: String::new(),
+                },
+                wb_base::Edit {
+                    range: Span::new(part.end, whole.end),
+                    text: String::new(),
+                },
+            ],
+            wb_base::Applicability::Safe,
+        );
+    }
+
+    /// Whether some `language` in the sources names `b` as its root.
+    fn is_root_builder(&self, b: DeclRef) -> bool {
+        self.src.files.iter().enumerate().any(|(i, f)| {
+            f.parsed.file.decls.iter().any(|d| {
+                matches!(d, Decl::Language { head, .. }
+                    if self.src.scopes[i].own.get(&head.name).copied() == Some(b))
+            })
+        })
     }
 
     fn bare_name(&mut self, a: &Arg) -> Option<String> {
@@ -419,6 +591,15 @@ impl<'a> Cx<'a> {
         let Some(n) = self.bare_name(a) else { return };
         self.record(a.value, kind, Res::Name);
         let span = self.span(a.value);
+        if self.names_refused {
+            self.err(
+                span,
+                codes::NAME_DECLARED,
+                format!("`{n}` cannot be declared here: names are declared only in a Program's `let`."),
+                "A Program is a top-level `let` of a language's root builder; a function or another builder's `let` declares no names.",
+            );
+            return;
+        }
         let shared = matches!(self.kind(kind), TyKind::NameKind(d)
             if matches!(decl_of(self.src, *d), Decl::Name { kind: nk, .. } if nk.shared));
         if shared && self.declared.iter().any(|(k, m, _)| *k == kind && *m == n) {
@@ -517,7 +698,7 @@ impl<'a> Cx<'a> {
                     span,
                     codes::NAME_AMBIGUOUS,
                     format!("`{n}` is a name of more than one kind this place takes."),
-                    "Rename one of them, or write the case: `.<case>(<name>)`.",
+                    "Rename one of the names.",
                 ),
             }
         }

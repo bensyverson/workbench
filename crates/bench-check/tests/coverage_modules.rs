@@ -18,6 +18,8 @@ const TEST_FILES: &[(&str, &str)] = &[
     ("modules_programs.rs", include_str!("modules_programs.rs")),
     ("modules_typed.rs", include_str!("modules_typed.rs")),
     ("modules_cases.rs", include_str!("modules_cases.rs")),
+    ("modules_values.rs", include_str!("modules_values.rs")),
+    ("modules_steps.rs", include_str!("modules_steps.rs")),
 ];
 
 const EXEMPT: &[(&str, &str)] = &[
@@ -53,11 +55,6 @@ const PENDING: &[&str] = &[
     "dataname.typo",
     "builder.param",
     "builder.singular",
-    "step.function",
-    "step.new-param",
-    "value.fields",
-    "value.name",
-    "value.holds-functions",
     "program.file",
     "program.no-kind-import",
     "time.build",
@@ -94,9 +91,6 @@ const PENDING: &[&str] = &[
     "port.out-path",
     "port.doc",
     "port.shape",
-    "settle.builder-equality",
-    "settle.optional-list",
-    "settle.new-params",
     "settle.name-from-text",
     "settle.data-strings",
     "settle.data-checked",
@@ -115,7 +109,6 @@ const PENDING: &[&str] = &[
     "settle.port-default",
     "settle.out-path",
     "decide.value-write",
-    "decide.function-holders",
     "decide.partial-builder",
     "decide.build-only-code",
     "decide.default-clock",

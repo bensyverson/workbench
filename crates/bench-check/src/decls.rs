@@ -70,7 +70,15 @@ pub(crate) fn resolve_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
         }
         Decl::Const { head, decl_type, value } => {
             let ty = match decl_type {
-                Some(t) => resolve_type(src, sema, file, &[], *t),
+                Some(t) => {
+                    let ty = resolve_type(src, sema, file, &[], *t);
+                    if crate::typeres::holds_function(src, sema, ty) {
+                        let span = src.files[file.0 as usize].parsed.ast[*t].span;
+                        crate::typeres::func_stored(sema, file, span)
+                    } else {
+                        ty
+                    }
+                }
                 None => match chain_builder(src, file, *value) {
                     // A Program's type is its chain's (`[program.let]`).
                     Some(b) => {
@@ -157,18 +165,40 @@ pub(crate) fn resolve_fn_sig(src: &Sources, sema: &mut Sema, file: FileId, f: &F
     let params: Vec<ParamSig> = f
         .params
         .iter()
-        .map(|p| ParamSig {
-            name: p.name.clone(),
-            ty: resolve_type(src, sema, file, &tps, p.param_type),
-            inout: p.inout,
-            default: p.default,
-            has_default: p.default.is_some(),
+        .map(|p| {
+            let ast = &src.files[file.0 as usize].parsed.ast;
+            let (declares, ty) = match &ast[p.param_type].kind {
+                TypeKind::New(inner) => {
+                    let t = resolve_type(src, sema, file, &tps, *inner);
+                    if !matches!(sema.types.kind(t), TyKind::NameKind(_) | TyKind::Error) {
+                        let shown = sema.types.show(t);
+                        sema.err(
+                            file,
+                            codes::NAME_KIND,
+                            ast[*inner].span,
+                            format!("`new {shown}` declares a name, and `{shown}` is not a kind of name."),
+                            "Declare the kind with `name <Name>` and write `new <Name>`.",
+                        );
+                    }
+                    (true, t)
+                }
+                _ => (false, resolve_type(src, sema, file, &tps, p.param_type)),
+            };
+            ParamSig {
+                name: p.name.clone(),
+                ty,
+                inout: p.inout,
+                default: p.default,
+                has_default: p.default.is_some(),
+                declares,
+            }
         })
         .collect();
     let ret = match f.ret {
         Some(t) => {
             let r = resolve_type(src, sema, file, &tps, t);
-            if matches!(sema.types.kind(r), TyKind::Func { .. }) {
+            // A builder is no holder, so a step function may return its builder.
+            if crate::typeres::holds_function(src, sema, r) {
                 let span = src.files[file.0 as usize].parsed.ast[t].span;
                 crate::typeres::func_stored(sema, file, span)
             } else {
@@ -223,7 +253,7 @@ fn field_sigs(src: &Sources, sema: &mut Sema, file: FileId, fields: &[Field]) ->
             continue;
         }
         let mut ty = resolve_type(src, sema, file, &[], f.field_type);
-        if matches!(sema.types.kind(ty), TyKind::Func { .. }) {
+        if crate::typeres::holds_function(src, sema, ty) {
             let span = src.files[file.0 as usize].parsed.ast[f.field_type].span;
             ty = crate::typeres::func_stored(sema, file, span);
         }

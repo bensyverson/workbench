@@ -199,6 +199,37 @@ fn resolve_type_in(src: &Sources, sema: &mut Sema, file: FileId, tparams: TParam
     }
 }
 
+/// Whether a value of `t` holds a function: a function type, or a list, set, tuple, optional,
+/// name-keyed map or union case that does (`[decide.function-holders]`). A builder is no
+/// holder; it is the one record that may hold functions.
+pub(crate) fn holds_function(src: &Sources, sema: &mut Sema, t: TyId) -> bool {
+    holds_in(src, sema, t, &mut Vec::new())
+}
+
+fn holds_in(src: &Sources, sema: &mut Sema, t: TyId, seen: &mut Vec<DeclRef>) -> bool {
+    match sema.types.kind(t).clone() {
+        TyKind::Func { .. } => true,
+        TyKind::Optional(i) | TyKind::Set(i) => holds_in(src, sema, i, seen),
+        TyKind::List { elem, .. } => holds_in(src, sema, elem, seen),
+        TyKind::Map(_, v) => holds_in(src, sema, v, seen),
+        TyKind::Tuple(items) => items.into_iter().any(|i| holds_in(src, sema, i, seen)),
+        TyKind::Union(u) => {
+            if seen.contains(&u) {
+                return false;
+            }
+            seen.push(u);
+            crate::decls::resolve_decl(src, sema, u);
+            let Some(DeclInfo::Union { cases }) = sema.info(u).cloned() else {
+                return false;
+            };
+            cases
+                .iter()
+                .any(|c| c.fields.iter().any(|f| holds_in(src, sema, f.ty, seen)))
+        }
+        _ => false,
+    }
+}
+
 /// A function can be passed and kept in a local `let`, but not stored in a record, list, map,
 /// set, tuple or optional, or returned (`[fn.lambda]`).
 pub(crate) fn func_stored(sema: &mut Sema, file: FileId, span: wb_base::Span) -> TyId {
@@ -227,6 +258,16 @@ fn resolve_named(
         && let Lookup::One(d) = src.scopes[file.0 as usize].lookup(q)
         && matches!(decl_of(src, d), Decl::Name { .. })
     {
+        if !matches!(decl_of(src, d), Decl::Name { kind, .. } if kind.binder.is_some()) {
+            sema.err(
+                file,
+                codes::NAME_KIND,
+                span,
+                format!("`{q}` carries no type, so it has no `{q}.Value`."),
+                "A kind lists types when it is declared: `name <Name><T in f64, String>`.",
+            );
+            return ERROR;
+        }
         sema.types.name_nominal(d, &decl_of(src, d).head().name);
         return sema.types.intern(TyKind::NameValue(d));
     }
@@ -444,6 +485,18 @@ fn resolve_generic(
     span: wb_base::Span,
 ) -> TyId {
     let Some(d) = typed_kind(src, file, name, qualifier) else {
+        let plain = qualifier.is_none()
+            && matches!(src.scopes[file.0 as usize].lookup(name), Lookup::One(d) if matches!(decl_of(src, d), Decl::Name { .. }));
+        if plain {
+            sema.err(
+                file,
+                codes::NAME_KIND,
+                span,
+                format!("`{name}` carries no type, so `{name}<...>` is not a type."),
+                "List the types when the kind is declared: `name <Name><T in f64, String>`.",
+            );
+            return ERROR;
+        }
         sema.err(
             file,
             codes::MODULE_SYNTAX_PENDING,

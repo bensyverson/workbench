@@ -408,7 +408,7 @@ impl Cx<'_> {
                 if args.len() == 1 && args[0].label.is_none() {
                     // `String(<name>)` is the name's text; anything else is a list of Chars.
                     let t = self.expr(args[0].value, Some(want));
-                    let from = if matches!(self.kind(t), TyKind::NameKind(_)) {
+                    let from = if matches!(self.kind(t), TyKind::NameKind(_) | TyKind::TypedName(..)) {
                         StringFrom::Name
                     } else if self.coerce(args[0].value, t, want) {
                         StringFrom::Chars

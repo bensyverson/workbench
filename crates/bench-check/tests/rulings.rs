@@ -42,6 +42,29 @@ bad!(
     "fn f(xs: [int]) -> int { return xs.count() }"
 );
 
+// ---- Ben, 2026-12-05 ----
+
+// A statement match arm may be a bare assignment.
+const ARMS: &str = "union Shape { circle(r: f64), dot }\nenum Color { red, green }\n";
+ok!(
+    match_statement_arm_assignment_ok,
+    "rec.match-assign",
+    "union Shape { circle(r: int), rect(w: int, h: int), dot }\nfn f(sh: Shape) -> int {\nvar t = 0\nvar ms: [String: int] = []\nmatch sh {\n.circle(r) => t = r\n.rect(w, h) => ms[\"a\"] = t + w\n.dot => t += 3\n}\nreturn t\n}"
+);
+bad!(
+    match_statement_arm_assignment_type_bad,
+    "rec.match-assign",
+    codes::MISMATCH,
+    "enum Color { red, green }\nfn f(col: Color) {\nvar t = 0\nmatch col {\n.red => t = \"x\"\n_ => t = 2\n}\n}"
+);
+#[test]
+fn match_expression_arm_assignment_is_a_parse_error() {
+    let src =
+        format!("{ARMS}fn f(col: Color) -> int {{\nvar t = 0\nreturn match col {{\n.red => t = 1\n_ => 2\n}}\n}}");
+    let c = run(&src);
+    assert!(c.codes().contains(&"E001"), "{:?}", c.codes());
+}
+
 // ---- the checker review's rulings (2026-12-04) ----
 
 // 1. Polymorphic recursion.
@@ -144,6 +167,23 @@ bad!(
     "decide.bytes-lists",
     codes::MISMATCH,
     "fn f(b: Bytes) -> String { return b.min() }"
+);
+ok!(
+    bytes_takes_changing_list_functions_ok,
+    "decide.bytes-lists",
+    "fn f(b: Bytes, xs: [u8]) -> u8 {\nvar c = b\nc.push(1)\npush(&c, 2)\nc.swapAt(0, 1)\nc.truncate(2)\nlet a = c.removeFirst()\nlet z: u8 = c.removeLast()\nvar d: [u8] = xs\nd.push(a + z)\nreturn a\n}\nfn g(b: inout Bytes, xs: inout [u8]) {\nb.push(3)\nxs.push(4)\n}"
+);
+bad!(
+    bytes_push_wrong_item_bad,
+    "decide.bytes-lists",
+    codes::MISMATCH,
+    "fn f(b: Bytes) -> Bytes {\nvar c = b\nc.push(\"x\")\nreturn c\n}"
+);
+bad!(
+    bytes_to_own_inout_list_bad,
+    "decide.bytes-lists",
+    codes::MISMATCH,
+    "fn h(xs: inout [u8]) { xs.push(1) }\nfn f(b: Bytes) -> Bytes {\nvar c = b\nh(&c)\nreturn c\n}"
 );
 ok!(
     list_equality_ignores_max_ok,

@@ -314,6 +314,9 @@ impl Cx<'_> {
                 {
                     return Some((fields[i].ty, Res::Field(i as u32)));
                 }
+                if name == "name" && matches!(decl_of(self.src, d), Decl::Builder { .. }) {
+                    return Some((STRING, Res::Property(Prop::Name)));
+                }
             }
             TyKind::Tuple(items) => {
                 if let Ok(i) = name.parse::<usize>() {

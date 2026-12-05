@@ -193,6 +193,12 @@ rt!(
     "(20, 2, 5)"
 );
 rt!(
+    statement_match_arm_is_an_assignment,
+    "rec.match-assign",
+    "union U { a(k: String, v: int), b(v: int) }\nfn main() -> ([String: int], int) { var out: [String: int] = []\nvar t = 1\nfor u in [U.a(k: \"x\", v: 5), U.b(v: 2)] {\nmatch u {\n.a(k, v) => out[k] = v + t\n.b(v) => t += v\n}\n}\nreturn (out, t) }",
+    "([\"x\": 6], 3)"
+);
+rt!(
     statement_match_return_ends_the_function,
     "rec.match-ends-function",
     "union U { a, b }\nfn f(u: U) -> int { match u {\n.a => { return 1 }\n.b => { return 2 }\n} }\nfn main() -> int { return f(.b) }",

@@ -61,6 +61,15 @@ fn field_step(src: &Sources, sema: &mut Sema, file: FileId, f: &Field) -> (TyId,
     if let TypeKind::Optional(inner) = &ast[node].kind {
         optional = true;
         node = *inner;
+        if matches!(ast[node].kind, TypeKind::List { .. } | TypeKind::Map { .. }) {
+            sema.err(
+                file,
+                codes::BUILDER_STEP,
+                f.span,
+                "A list or map field is never optional: no call already gives an empty one.".to_string(),
+                "Remove the `?`.",
+            );
+        }
     }
     let mut step = StepSig {
         name: f.name.clone(),

@@ -213,6 +213,7 @@ fn <name>(<args>) -> <T> fails <E>        // the failure is an <E>: an enum, uni
 
   **[rec.match-cover]** A `match` must cover every case, and `_` matches the rest. One arm may take several patterns: `.<a>, .<b> => …` or `"<x>", "<y>" => …`.
 - **[rec.match-expression]** **`match` is also an expression:** `let <x> = match <v> { … }`, `return match <v> { … }`. There, each arm is an expression. In a statement `match`, an arm may be a block, and a `return` in it returns from the function.
+- **[rec.match-assign]** *(Ben, 2026-12-05.)* In a statement `match`, an arm may also be one bare assignment to a `var` or a place, with `=` or a compound operator: `.one(<k>, <f>) => <out>[<k>] = <f>(<out>)`, `.b(<v>) => <t> += <v>`. It means the block `{ <assignment> }`. An arm of a `match` expression is an expression, so an assignment there is a parse error.
 - **[rec.match-ends-function]** A `match` whose every arm returns ends the function: no `return` is needed after it. `match` also works on enums, ints, `Char`s and strings. `<u> is .<a>` tests the case alone.
 - **[rec.tuple]** Tuples: `(<T>, <T>)`, made with `(<a>, <b>)`, read with `let (<a>, <b>) = <t>` (or `let (<a>, _) = <t>` to skip one) or `<t>.0`, `<t>.1`.
 

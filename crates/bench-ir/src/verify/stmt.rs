@@ -211,7 +211,13 @@ impl<'a> Walk<'a> {
         let tys: Vec<Option<TypeId>> = args.iter().map(|a| self.tree(*a, at, false)).collect();
         let Some(pt) = pt else { return };
         let int = Want::AnyInt;
-        let (wants, item): (Vec<Want>, Option<TypeId>) = match (op, self.ty(pt)) {
+        // A `Bytes` takes the list functions with `u8` items (`[decide.bytes-lists]`).
+        let u8t = self.find(&Ty::Int(crate::types::IntTy::U8));
+        let pty = match (self.ty(pt), u8t) {
+            (Some(Ty::Bytes), Some(u)) => Some(Ty::List { elem: u, max: None }),
+            (t, _) => t.cloned(),
+        };
+        let (wants, item): (Vec<Want>, Option<TypeId>) = match (op, pty.as_ref()) {
             (ChangeOp::Push, Some(Ty::List { elem, .. })) => {
                 // `push(<x>, …)` takes one item or more (the checker's `is_variadic`).
                 ((0..args.len().max(1)).map(|_| Want::Ty(*elem)).collect(), None)

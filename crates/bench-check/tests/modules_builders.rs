@@ -13,7 +13,7 @@ macro_rules! module {
         concat!(
             "name Op\nrecord Env { attack: f64, release: f64 = 0.5 }\nrecord Cap { level: int }\n",
             "builder Tap { at: int }\n",
-            "builder Patch {\n  title: String,\n  gain: f64 in 0...1 = 0.5,\n  note: String?,\n  tag: [String max 3],\n  op: [new Op],\n  link: [Op],\n  amp: [Op: Env],\n  curve: (f64) -> f64,\n  pair: (int, int)?,\n  cap: Cap?,\n  tap: Tap?,\n  voice: [Tap min 1 max 2]\n}\n"
+            "pub builder Patch {\n  title: String,\n  gain: f64 in 0...1 = 0.5,\n  note: String?,\n  tag: [String max 3],\n  op: [new Op],\n  link: [Op],\n  amp: [Op: Env],\n  curve: (f64) -> f64,\n  pair: (int, int)?,\n  cap: Cap?,\n  tap: Tap?,\n  voice: [Tap min 1 max 2]\n}\npub language Patch {}\n"
         )
     };
 }
@@ -310,7 +310,7 @@ bad!(
 ok!(
     name_shared_spelling_ok,
     "name.shared-spelling",
-    "name Src\nname Col\nbuilder B { src: [new Src], col: [new Col], use: [Col] }\nlet p = B().src(n).col(n).use(n)"
+    "name Src\nname Col\npub builder B { src: [new Src], col: [new Col], use: [Col] }\nlet p = B().src(n).col(n).use(n)\npub language B {}"
 );
 bad!(
     name_shared_spelling_bad,

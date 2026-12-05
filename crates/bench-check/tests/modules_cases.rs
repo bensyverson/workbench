@@ -50,7 +50,7 @@ bad!(
 ok!(
     case_new_name_ok,
     "case.new-name",
-    program!(".derive(a, f: (v) => v).sortBy(by: a).several(names: [s1, s2])")
+    program!(".derive(a, f: (v) => v).sortBy(by: a).several([s1, s2])")
 );
 bad!(
     case_new_name_bad,
@@ -69,14 +69,43 @@ bad!(
 ok!(
     case_name_map_ok,
     "case.name-map",
-    program!(".pair(made: [a: (v) => v, b: (v) => v]).sortBy(by: b)")
+    program!(".pair([a: (v) => v, b: (v) => v]).sortBy(by: b)")
 );
 bad!(
     case_name_map_bad,
     "case.name-map",
     codes::NAME_DECLARED,
-    program!(".pair(made: [\"a\": (v) => v])")
+    program!(".pair([\"a\": (v) => v])")
 );
+
+bad!(
+    case_name_list_label_bad,
+    "case.new-name",
+    codes::LABEL,
+    program!(".several(names: [s1, s2])"),
+    "one field"
+);
+bad!(
+    case_name_map_label_bad,
+    "case.name-map",
+    codes::LABEL,
+    program!(".pair(made: [a: (v) => v])"),
+    "one field"
+);
+
+#[test]
+fn case_name_label_edit_removes_the_label() {
+    let _rule: &str = "case.new-name";
+    let src = concat!(
+        module!(),
+        "let p = T().title(\"t\").several(names: [s1, s2]).pair(made: [a: (v) => v])"
+    );
+    let fixed = common::fixes(src, codes::LABEL, &[]);
+    assert!(
+        fixed.contains(".several([s1, s2])") && fixed.contains(".pair([a: (v) => v])"),
+        "{fixed}"
+    );
+}
 
 // ---- [case.default] a case's field may have a default and a call may leave it out ----
 ok!(
@@ -146,13 +175,88 @@ bad!(
 ok!(
     name_union_shape_ok,
     "settle.name-union-shape",
-    program!(".derive(a, f: (v) => v).target(.col(c: a))")
+    program!(".derive(a, f: (v) => v).target(a)")
 );
+bad!(
+    name_union_case_form_bad,
+    "settle.name-union-shape",
+    codes::NAME_CASE,
+    program!(".derive(a, f: (v) => v).target(.col(c: a))"),
+    "bare name"
+);
+bad!(
+    name_union_case_form_unlabeled_bad,
+    "settle.name-union-shape",
+    codes::NAME_CASE,
+    program!(".derive(a, f: (v) => v).target(.col(a))")
+);
+#[test]
+fn name_union_case_form_edit_writes_the_bare_name() {
+    let _rule: &str = "settle.name-union-shape";
+    let fixed = common::fixes(
+        program!(".derive(a, f: (v) => v).target(.col(c: a))"),
+        codes::NAME_CASE,
+        &[],
+    );
+    assert!(fixed.contains(".target(a)"), "{fixed}");
+}
 bad!(
     name_union_shape_ambiguous_bad,
     "settle.name-union-shape",
     codes::NAME_AMBIGUOUS,
-    program!(".derive(a, f: (v) => v).several(names: [a]).target(a)")
+    program!(".derive(a, f: (v) => v).several([a]).target(a)")
+);
+
+// ---- [decide.function-holders] a value holding a function is treated as a function is ----
+ok!(
+    function_holders_ok,
+    "decide.function-holders",
+    concat!(
+        module!(),
+        "fn one(s: Step) -> int { return match s {\n .keep(t) => 1\n _ => 2\n }\n}\nfn all(xs: [Step], p: T) -> int {\n let ys = xs\n let q = p.step\n var n = 0\n for s in ys { n += one(s) }\n for s in q { let t = s\n n += one(t) }\n return n + one(xs[0])\n}\nfn bump(b: T) -> T { return b }"
+    )
+);
+bad!(
+    function_holders_var_bad,
+    "decide.function-holders",
+    codes::FN_VALUE,
+    concat!(module!(), "fn f(s: Step) -> int {\n var t = s\n return 1\n}")
+);
+bad!(
+    function_holders_var_list_bad,
+    "decide.function-holders",
+    codes::FN_VALUE,
+    concat!(module!(), "fn f(p: T) -> int {\n var t = p.step\n return 1\n}")
+);
+bad!(
+    function_holders_return_bad,
+    "decide.function-holders",
+    codes::FN_VALUE,
+    concat!(module!(), "fn f(s: Step) -> Step { return s }")
+);
+bad!(
+    function_holders_return_list_bad,
+    "decide.function-holders",
+    codes::FN_VALUE,
+    concat!(module!(), "fn f(p: T) -> [Step] { return p.step }")
+);
+bad!(
+    function_holders_top_let_bad,
+    "decide.function-holders",
+    codes::FN_VALUE,
+    concat!(module!(), "let top: [Step] = []")
+);
+bad!(
+    function_holders_record_field_bad,
+    "decide.function-holders",
+    codes::FN_VALUE,
+    concat!(module!(), "record R { s: Step }")
+);
+bad!(
+    function_holders_state_bad,
+    "decide.function-holders",
+    codes::FN_VALUE,
+    concat!(module!(), "record R { s: [Step] = [] }")
 );
 
 // ---- [settle.builder-names] a step function or a union-list case named like a field clashes ----

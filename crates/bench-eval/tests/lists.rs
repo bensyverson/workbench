@@ -124,6 +124,12 @@ rt!(
     "(3, 9, true)"
 );
 rt!(
+    bytes_take_changing_list_functions,
+    "decide.bytes-lists",
+    "fn main() -> (bool, u8, u8) { var b = Bytes([1, 2, 3, 4])\nb.push(5)\nb.swapAt(0, 1)\nlet a = b.removeFirst()\nlet z = b.removeLast()\nb.truncate(2)\nreturn (b == Bytes([1, 3]), a, z) }",
+    "(true, 2, 5)"
+);
+rt!(
     map_read_write_functions,
     "map.read-write",
     "fn main() -> (int?, int?, bool, [String], [int], int) { var m: [String: int] = [\"a\": 1]\nm[\"b\"] = 2\nm.remove(\"a\")\nreturn (m[\"a\"], m[\"b\"], m.contains(\"b\"), m.keys, m.values, m.count) }",

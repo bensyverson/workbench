@@ -314,7 +314,9 @@ impl Cx<'_> {
                     let one_field = cases[i].fields.len() == 1 && bs.len() == 1;
                     for b in bs {
                         // [case.one-field-binder]: a case with one field binds it under any name.
-                        let found = if one_field {
+                        // An unlabeled binder (written `<local>`, so `field == local`) takes any
+                        // name; a label must be the field's own.
+                        let found = if one_field && (b.field == b.local || cases[i].fields[0].name == b.field) {
                             Some(0)
                         } else {
                             cases[i].fields.iter().position(|f| f.name == b.field)

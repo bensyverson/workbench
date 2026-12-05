@@ -356,11 +356,23 @@ impl Types {
                 self.tuple(items)
             }
             TyKind::Func { params, ret, fails } => {
-                let params = params.iter().map(|p| self.subst_entry(*p, d, with)).collect();
+                // A parameter that holds the per-entry `<T>` (a `Bag`) is complete as written:
+                // its `<T>` is its own entries', never this read's (`[typed.per-entry]`).
                 let ret = self.subst_entry(ret, d, with);
                 self.func(params, ret, fails)
             }
             _ => t,
+        }
+    }
+
+    /// The kind whose `<Name><p>` appears in `t`, for a function's own type parameter `p`.
+    pub fn typed_name_of(&self, t: TyId, p: TyId) -> Option<DeclRef> {
+        match self.kind(t) {
+            TyKind::TypedName(d, x) if *x == p => Some(*d),
+            TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => self.typed_name_of(*elem, p),
+            TyKind::Map(a, b) => self.typed_name_of(*a, p).or_else(|| self.typed_name_of(*b, p)),
+            TyKind::Tuple(items) => items.iter().find_map(|i| self.typed_name_of(*i, p)),
+            _ => None,
         }
     }
 

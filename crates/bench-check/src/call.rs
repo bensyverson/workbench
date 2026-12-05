@@ -172,6 +172,19 @@ impl Cx<'_> {
     }
 
     fn call_user_fn(&mut self, callee: ExprId, d: DeclRef, recv: Option<Receiver>, args: &[Arg], span: Span) -> Out {
+        if let Some(DeclInfo::Fn(sig)) = self.sema.info(d)
+            && sig.params.iter().any(|p| p.declares)
+        {
+            let name = decl_name(self.src, d).to_string();
+            self.loose_args(args);
+            self.err(
+                span,
+                codes::NAME_DECLARED,
+                format!("`{name}` has a `new` parameter, so it is a step: it is called only in a Program's chain."),
+                "Write it in the chain of a Program: `<B>().<step>(<new name>, ...)`.",
+            );
+            return Out::plain(ERROR);
+        }
         let Some(DeclInfo::Fn(sig)) = self.sema.info(d).cloned() else {
             if let Some(r) = &recv {
                 let _ = r;
@@ -197,6 +210,7 @@ impl Cx<'_> {
             name: &name,
             passthrough: false,
             variadic: false,
+            core: false,
             receiver: recv.as_ref().map(|r| r.ty),
             pre: Vec::new(),
         };
@@ -398,6 +412,17 @@ impl Cx<'_> {
             return Out::plain(ERROR);
         }
         let base = recv_tys.last().map_or(ot, |x| x.0);
+        // A builder value's lambda field is called as `<p>.<f>(<args>)` (`[value.holds-functions]`).
+        if !short
+            && let TyKind::Record(r) = self.kind(base).clone()
+            && let Some(DeclInfo::Record { fields }) = self.sema.info(r).cloned()
+            && fields
+                .iter()
+                .any(|f| f.name == name && matches!(self.kind(f.ty), TyKind::Func { .. }))
+        {
+            let ft = self.expr(callee, None);
+            return self.call_function_value(ft, args, span);
+        }
         // `with` on a record or vector.
         if name == "with" && matches!(self.kind(base), TyKind::Record(_) | TyKind::Vec(_) | TyKind::VecF(_)) {
             self.record(callee, base, Res::Callee);
@@ -523,7 +548,7 @@ impl Cx<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn call_ufcs_user(
+    pub(crate) fn call_ufcs_user(
         &mut self,
         callee: ExprId,
         d: DeclRef,

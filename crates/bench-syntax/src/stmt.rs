@@ -363,7 +363,38 @@ impl Parser<'_> {
                 body,
             });
         }
-        let body = Body::Expr(self.parse_expr()?);
+        let expr = self.parse_expr()?;
+        // In a statement `match`, an arm may also be one assignment, `.a(k) => out[k] = 1`; it is
+        // kept as a block of that one statement.
+        let op = self.tok().clone();
+        if !is_expr
+            && op.kind == Kind::Punct
+            && !self.brk(&op)
+            && let Some(aop) = AssignOp::from_text(op.text)
+        {
+            self.next();
+            let value = self.parse_expr()?;
+            let first = self.expr_start(expr);
+            let stmt = self.stmt(
+                first,
+                StmtKind::Assign {
+                    op: aop,
+                    target: expr,
+                    value,
+                },
+            );
+            let span = self.span_from(first);
+            let block = self.ast.add_block(Block {
+                span,
+                stmts: vec![stmt],
+            });
+            return Ok(MatchArm {
+                span: self.span_from(start),
+                patterns,
+                body: Body::Block(block),
+            });
+        }
+        let body = Body::Expr(expr);
         Ok(MatchArm {
             span: self.span_from(start),
             patterns,

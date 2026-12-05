@@ -87,6 +87,7 @@ A diagnostic is an error or a warning (`wb_base::Severity`; each code's is in `c
 
 | Code | Rule | Warns when | Fix |
 |---|---|---|---|
+| A069 | a union of names written with its case (`.<case>(<n>)`) where the bare name is the one form (`[settle.name-union-shape]`); the edit writes the bare name |
 | W001 | `[inout.read-vs-change]` | an `inout` parameter is never changed: no assignment to it or a part of it, and it is not passed on as `&<name>` (a core changing call's receiver counts) | remove `inout` (suggested: callers then lose their `&`, which `A013` fixes safely) |
 | W002 | `[fail.prefer-optional]` | a private (not `pub`) function that `fails` and gives a value that is not already optional, called at least once, never used by name as a value, and every call is a `match` subject whose `.failed` arm does not read the reason | none: rewriting the body is not mechanical |
 
@@ -189,7 +190,7 @@ Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CO
 
 ## Tests
 
-`cargo test -p bench-check` (898 tests, one of them this page's example; about 1.5 s, most of it `tests/fuzz.rs`).
+`cargo test -p bench-check` (1257 tests, one of them this page's example; about 1.5 s, most of it `tests/fuzz.rs`).
 
 | File | Holds |
 |---|---|
@@ -204,6 +205,7 @@ Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CO
 | `tests/corpus.rs` | the trial legs (below) |
 | `tests/modules_numbers.rs`, `modules_parts.rs`, `modules_names.rs`, `modules_builders.rs`, `modules_language.rs` | stage 2 (MODULES.md): one `ok!`/`bad!` pair per rule built so far (ranges; module parts, packages, kit names, files; typed and data name kinds at the declaration; builder chains and arguments; the language block); packages use `ok_pkg!`/`bad_pkg!` over a manifest provider |
 | `tests/coverage_modules.rs` | MODULES.md's ids against those tests: each is tested both ways, `EXEMPT` (the parser or another phase owns it) or `PENDING` (stage 2 not built yet). **PENDING is the continuation list**: a rule leaves it in the change that gives it an `ok` and a `bad` test |
+| `tests/modules_values.rs`, `tests/modules_steps.rs` | the builder value (`value.*`, `settle.builder-equality`, `settle.optional-list`) and steps with logic (`step.*`, `settle.new-params`) |
 | `tests/modules_legs.rs` | the trial legs' module files (below) |
 | `tests/fuzz.rs` | 4,000 character mutants of bench-syntax's own generator (`#[path]` to its `tests/common/mutate.rs`), 6,000 word mutants (a word of a program swapped for another: most still parse, and are ill-typed in a new way), 4,000 token soups, odd bytes; deep nesting of 13 shapes (the flow pass's too: narrowing tests, loops that change a place, `&&` chains, lambdas, `match`) and chains of 3,000 aliases and constants on a 1 MiB stack; a 400-record program |
 
@@ -269,7 +271,7 @@ Each is also reported to the integrator; a later ruling can overturn one.
 
 ## Stage 2 (MODULES.md)
 
-188 rule ids: 70 tested with an `ok` and a `bad` test, 6 owned by the parser or no check, **112 pending** (`PENDING` in `tests/coverage_modules.rs` is the exact list).
+188 rule ids: 115 tested with an `ok` and a `bad` test, 6 owned by the parser or no check, **67 pending** (`PENDING` in `tests/coverage_modules.rs` is the exact list).
 
 **Built:**
 
@@ -280,7 +282,7 @@ Each is also reported to the integrator; a later ruling can overturn one.
 - Builders (`modbuilder.rs`): a builder is a `Record` to the checker (its `DeclInfo::Record` holds the types a hook reads) and its steps are `Sema::builders`; forms built: once, optional, list with limits, names, `[new <Name>]`, map of a declared name, lambda, a nested builder. `chain.rs` checks a Program's whole chain where its outermost call is reached: labeled, one-field, tuple and single arguments, required and counted steps, names declared and read in one scope per Program (with the nearest name), `let p = <B>()...` with no type.
 - The `language` block (`modlang.rs`): root, the six hooks (bodies checked like functions, shapes fixed), what needs what.
 
-**Not built** (so a fresh agent starts here; `tests/coverage_modules.rs` PENDING is the exact list, in MODULES.md order): `Param<T>` and `param(...)` (`builder.param`, `param.*`), steps with logic (`step.*`, `settle.new-params`), the builder value (`value.*`, `settle.builder-equality`), checks and problems (`check.*`, `reads`, `site`, `Site`/`Rng` opacity), ports (`port.*`), data-file names in expressions (`dataname.entry`, `dataname.from-text`, `dataname.typo`; the provider has no way to give a data file yet: `file.missing`, `settle.data-checked`), `time.*`, `decide.function-holders`, `decide.value-write` (the `name-type` trap), `decide.gpu`, and build-time evaluation of top-level `let`s and `check` in `bench-eval` (a chain is `Res::None` calls, so `bench-eval` cannot run a Program yet). Built in this half: names in Programs (`src/names.rs`: `Res::Name`, `[name.place]`, `[decide.name-vs-local]`, the plain read `IndexKind::MapKnown`), typed names (`TyKind::TypedName`, `NameValue`, `Entry`: the per-entry `<T>`), union-list fields and the cases that declare names (`FieldSig::declares`, `Res::NameCase` for a name of one of several kinds).
+**Not built** (so a fresh agent starts here; `tests/coverage_modules.rs` PENDING is the exact list, in MODULES.md order): `Param<T>` and `param(...)` (`builder.param`, `param.*`), checks and problems (`check.*`, `reads`, `site`, `Site`/`Rng` opacity), ports (`port.*`), data-file names in expressions (`dataname.entry`, `dataname.from-text`, `dataname.typo`; the provider has no way to give a data file yet: `file.missing`, `settle.data-checked`), `time.*`, `decide.value-write` (the `name-type` trap), `decide.gpu`, and build-time evaluation of top-level `let`s and `check` in `bench-eval` (a chain is `Res::None` calls, so `bench-eval` cannot run a Program yet). Built in this half: names in Programs (`src/names.rs`: `Res::Name`, `[name.place]`, `[decide.name-vs-local]`, the plain read `IndexKind::MapKnown`), typed names (`TyKind::TypedName`, `NameValue`, `Entry`: the per-entry `<T>`), union-list fields and the cases that declare names (`FieldSig::declares`, `Res::NameCase` for a name of one of several kinds).
 
 ## Traps
 

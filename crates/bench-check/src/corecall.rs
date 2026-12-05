@@ -197,6 +197,7 @@ impl Cx<'_> {
             name,
             passthrough: is_passthrough(name),
             variadic,
+            core: true,
             receiver: recv.as_ref().map(|r| r.ty),
             pre,
         };

@@ -330,6 +330,21 @@ fn an_arm_with_two_patterns_is_two_arms() {
     assert_eq!(t.matches("case tag").count(), 3, "{t}");
 }
 
+/// `[decide.bytes-lists]`: the changing list functions lower on a `Bytes` as on a list, with
+/// u8 items.
+#[test]
+fn bytes_take_the_changing_list_functions() {
+    let (_, t) = lowered(
+        "fn f(b: Bytes) -> u8 {\n var c = b\n c.push(1)\n c.swapAt(0, 1)\n c.truncate(3)\n let a = c.removeFirst()\n let z = c.removeLast()\n return a + z\n}\nfn g(b: inout Bytes) { b.push(7) }",
+        &["f", "g"],
+    );
+    assert!(
+        t.contains("push") && t.contains("swapAt") && t.contains("truncate"),
+        "{t}"
+    );
+    assert!(t.contains("removeFirst") && t.contains("removeLast"), "{t}");
+}
+
 /// `x ?? fail(...)` fails on the missing side, with no value standing in for the failure.
 #[test]
 fn a_coalesce_with_a_fail_is_an_if() {

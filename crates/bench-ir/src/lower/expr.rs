@@ -851,6 +851,7 @@ pub(crate) fn prop_name(p: Prop) -> &'static str {
         Prop::Chars => "chars",
         Prop::Units => "units",
         Prop::Utf8 => "utf8",
+        Prop::Name => "name",
         Prop::Code => "code",
         Prop::IsSpace => "isSpace",
         Prop::IsDigit => "isDigit",

@@ -54,6 +54,9 @@ pub(crate) struct Cx<'a> {
     pub static_range: std::collections::HashMap<ExprId, TyId>,
     /// How many builder chains are being checked inside one another (`chain.rs`).
     pub chain_depth: u32,
+    /// The outermost chain being checked may declare no names: it is in a function, or it is a
+    /// `let` of a builder that is no language's root (`[settle.name-where]`).
+    pub names_refused: bool,
     /// The names the Program being checked declares and uses, by kind.
     pub declared: Vec<crate::chain::NameSite>,
     /// Bare names written for a union of names: the union, the spelling, where, and the expression.
@@ -98,6 +101,7 @@ impl<'a> Cx<'a> {
             spec_budget: 32,
             static_range: std::collections::HashMap::new(),
             chain_depth: 0,
+            names_refused: false,
             declared: Vec::new(),
             union_names: Vec::new(),
             declared_ty: Vec::new(),

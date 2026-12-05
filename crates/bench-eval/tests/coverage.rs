@@ -96,6 +96,7 @@ const RUNTIME: &[&str] = &[
     "rec.pattern-binding",
     "rec.match-cover",
     "rec.match-expression",
+    "rec.match-assign",
     "rec.match-ends-function",
     "rec.tuple",
     "list.type",
