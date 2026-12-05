@@ -110,10 +110,19 @@ fn deep_soup_neither_panics_nor_stalls() {
                     assert!(map.range16(d.range).is_some(), "{src:?}: {d:?}");
                 }
             }
+            // One timing can include a preemption on a loaded machine: a stall is slow every time.
+            let best = (0..5)
+                .map(|_| {
+                    let t = Instant::now();
+                    parse(&slowest.1);
+                    t.elapsed().as_micros()
+                })
+                .min()
+                .unwrap_or(slowest.0);
             assert!(
-                slowest.0 < 50_000,
-                "slowest input took {} us: {:?}",
-                slowest.0,
+                best < 50_000,
+                "slowest input took {} us at best of five: {:?}",
+                best,
                 slowest.1
             );
         })

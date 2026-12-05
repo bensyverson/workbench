@@ -3,7 +3,7 @@
 mod common;
 
 use bench_check::{Checked, TyId};
-use bench_rt::binary::{decode, encode};
+use bench_rt::binary::{decode, decode_within, encode};
 use bench_rt::json::{json_to_val, val_to_json};
 use bench_rt::{Key, Rec, Val, val_eq};
 use common::{Gen, checked, param_ty};
@@ -24,6 +24,8 @@ record Unit0 { }
 record P { a: int, b: [int] }
 fn lists(x: [int]) -> [int] { return x }
 fn units(x: [Unit0]) -> [Unit0] { return x }
+fn nested(x: [[int]]) -> [[int]] { return x }
+fn unit0(x: Unit0) -> Unit0 { return x }
 fn p(x: P) -> P { return x }
 fn str(x: String) -> String { return x }
 ";
@@ -54,23 +56,67 @@ fn decoder_refuses_an_overlong_string_length() {
 
 /// A forged length of zero-width items allocates and loops without bound.
 #[test]
-#[ignore = "red probe for n5GGi6: decode(List<empty record>) loops and allocates by a forged n"]
-fn red_probe_decoder_bounds_a_forged_length_of_zero_width_items() {
+fn decoder_bounds_a_forged_length_of_zero_width_items() {
     let c = checked(SRC);
     let ty = param_ty(&c, "units");
     let good = encode(&c, ty, &Val::list(vec![])).unwrap();
     let n = good.len();
     let mut forged = good[..n - 1].to_vec();
-    // 2^22 items, in 4 bytes (2^62 would not return).
-    forged.extend([0x80, 0x80, 0x80, 0x02]);
+    // 2^25 items, in 4 bytes: past the 10,000,000 default cells (2^22 is a list a run can build).
+    forged.extend([0x80, 0x80, 0x80, 0x10]);
     let t = std::time::Instant::now();
     let r = decode(&c, ty, &forged);
     assert!(
         r.is_err(),
         "decoded {} items from 4 bytes in {:?}",
-        1u64 << 22,
+        1u64 << 25,
         t.elapsed()
     );
+}
+
+/// The cell budget counts as a run's charges do: a list item, map entry, set member, byte and
+/// code point is a cell; a record, tuple or number is none.
+#[test]
+fn decoder_counts_cells_as_a_run_charges_them() {
+    let c = checked(SRC);
+    let ty = param_ty(&c, "units");
+    let v = Val::list(
+        (0..5)
+            .map(|_| {
+                Val::Record(Rc::new(Rec {
+                    decl: unit_decl(&c),
+                    index: 0,
+                    fields: vec![],
+                }))
+            })
+            .collect(),
+    );
+    let bytes = encode(&c, ty, &v).unwrap();
+    assert!(decode_within(&c, ty, &bytes, 5).is_ok());
+    let e = decode_within(&c, ty, &bytes, 4).unwrap_err();
+    assert!(e.contains("cells"), "{e}");
+    let s = param_ty(&c, "str");
+    let bytes = encode(&c, s, &Val::str("h\u{e9}llo")).unwrap();
+    assert!(decode_within(&c, s, &bytes, 5).is_ok(), "five code points, six bytes");
+    assert!(decode_within(&c, s, &bytes, 4).is_err());
+    let nested = param_ty(&c, "nested");
+    let inner = Val::list(vec![Val::Int(1), Val::Int(2)]);
+    let bytes = encode(&c, nested, &Val::list(vec![inner.clone(), inner])).unwrap();
+    assert!(decode_within(&c, nested, &bytes, 6).is_ok(), "2 lists + 4 ints");
+    assert!(decode_within(&c, nested, &bytes, 5).is_err());
+    // A forged 2^62 items is refused at once, not looped.
+    let ty = param_ty(&c, "units");
+    let mut forged = encode(&c, ty, &Val::list(vec![])).unwrap();
+    forged.pop();
+    forged.extend([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x40]);
+    assert!(decode(&c, ty, &forged).unwrap_err().contains("cells"));
+}
+
+fn unit_decl(c: &Checked) -> bench_check::DeclRef {
+    match c.types.kind(param_ty(c, "unit0")) {
+        bench_check::TyKind::Record(d) => *d,
+        _ => unreachable!(),
+    }
 }
 
 #[test]
@@ -96,13 +142,9 @@ fn json_writer_reader_round_trip_minus_zero_and_f32() {
 }
 
 #[test]
-#[ignore = "red probe for dh92at: wb_base::json::parse keeps one of two equal object keys"]
-fn red_probe_json_duplicate_object_keys_are_refused_or_parser_refuses() {
-    let c = checked(SRC);
-    let ty = param_ty(&c, "p");
-    if let Ok(j) = parse(r#"{"a":1,"a":2,"b":[]}"#) {
-        assert!(json_to_val(&c, ty, &j, &mut no_defaults).is_err());
-    }
+fn json_duplicate_object_keys_are_refused_by_the_parser() {
+    let e = parse(r#"{"a":1,"a":2,"b":[]}"#).unwrap_err();
+    assert!(e.message.contains("duplicate key \"a\""), "{e:?}");
 }
 
 #[test]

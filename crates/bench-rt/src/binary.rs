@@ -27,8 +27,9 @@
 //! UTF-8; ids are LEB128 entry numbers. A function type has no encoding.
 //!
 //! Encoding walks the value with an explicit stack, so a state a million levels deep hashes on
-//! any stack. Decoding recurses, and refuses nesting past `MAX_DECODE_DEPTH`.
+//! any stack. Decoding recurses, and refuses nesting past `MAX_DECODE_DEPTH` and a value of more cells than its limit.
 
+use crate::trap::Budget;
 use crate::value::{Key, Rec, Val};
 use bench_check::{Checked, DeclInfo, DeclRef, FloatTy, IntTy, TyId, TyKind};
 use std::collections::HashMap;
@@ -322,7 +323,18 @@ pub fn state_hash(ck: &Checked, ty: TyId, v: &Val) -> Result<[u8; 32], String> {
 /// The value of type `ty` in `bytes`, or what is wrong and where. The header must be the one
 /// `ty` writes (a log from another type or version is refused), the payload must be what the
 /// canonical form would write (a NaN with other bits is refused), and nothing may follow it.
+///
+/// The value may hold at most `Budget::default().cells` cells, counted as a run's charges count
+/// them (`decode_within` takes another limit).
 pub fn decode(ck: &Checked, ty: TyId, bytes: &[u8]) -> Result<Val, String> {
+    decode_within(ck, ty, bytes, Budget::default().cells)
+}
+
+/// `decode` with a limit of `cells` on what the value holds: one cell per item of a list or
+/// `Bytes`, entry of a map, member of a set and code point of a string (`[decide.budgets]`;
+/// records, tuples and numbers are none). Past it, the error says so: a value no run could
+/// build is not read, and a forged length of zero-width items cannot loop or allocate.
+pub fn decode_within(ck: &Checked, ty: TyId, bytes: &[u8], cells: u64) -> Result<Val, String> {
     if bytes.len() < 4 || &bytes[..3] != MAGIC {
         return Err("not a Bench value: the bytes do not start with \"BNV\"".into());
     }
@@ -343,6 +355,8 @@ pub fn decode(ck: &Checked, ty: TyId, bytes: &[u8]) -> Result<Val, String> {
         ck,
         bytes,
         pos: want.len(),
+        cells_left: cells,
+        cell_limit: cells,
     };
     let v = r.value(ty, 0)?;
     if r.pos != bytes.len() {
@@ -355,11 +369,22 @@ struct Reader<'a> {
     ck: &'a Checked,
     bytes: &'a [u8],
     pos: usize,
+    cells_left: u64,
+    cell_limit: u64,
 }
 
 impl Reader<'_> {
     fn err(&self, msg: &str) -> String {
         format!("at byte {}: {msg}", self.pos)
+    }
+
+    /// Counts `n` cells, refusing past the limit.
+    fn charge(&mut self, n: u64) -> Result<(), String> {
+        if n > self.cells_left {
+            return Err(self.err(&format!("more than {} cells (the decoding limit)", self.cell_limit)));
+        }
+        self.cells_left -= n;
+        Ok(())
     }
 
     fn take(&mut self, n: usize) -> Result<&[u8], String> {
@@ -458,13 +483,15 @@ impl Reader<'_> {
             }
             TyKind::String => {
                 let n = self.count(1)?;
-                match std::str::from_utf8(self.take(n)?) {
-                    Ok(s) => Val::str(s),
-                    Err(_) => return Err(self.err("a String that is not UTF-8")),
-                }
+                let Ok(s) = std::str::from_utf8(self.take(n)?).map(str::to_owned) else {
+                    return Err(self.err("a String that is not UTF-8"));
+                };
+                self.charge(s.chars().count() as u64)?;
+                Val::str(&s)
             }
             TyKind::Bytes => {
                 let n = self.count(1)?;
+                self.charge(n as u64)?;
                 Val::list(self.take(n)?.iter().map(|b| Val::Int(i64::from(*b))).collect())
             }
             TyKind::Vec(n) => {
@@ -476,6 +503,7 @@ impl Reader<'_> {
             }
             TyKind::List { elem, max } => {
                 let n = self.count(0)?;
+                self.charge(n as u64)?;
                 if let Some(m) = max
                     && n as u64 > m
                 {
@@ -489,6 +517,7 @@ impl Reader<'_> {
             }
             TyKind::Set(elem) => {
                 let n = self.count(0)?;
+                self.charge(n as u64)?;
                 let mut s: OrderedMap<Key, ()> = OrderedMap::new();
                 for _ in 0..n {
                     if s.insert(Key(self.value(elem, d)?), ()).is_some() {
@@ -499,6 +528,7 @@ impl Reader<'_> {
             }
             TyKind::Map(k, vt) => {
                 let n = self.count(0)?;
+                self.charge(n as u64)?;
                 let mut m: OrderedMap<Key, Val> = OrderedMap::new();
                 for _ in 0..n {
                     let key = self.value(k, d)?;

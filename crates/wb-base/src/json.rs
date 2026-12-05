@@ -254,11 +254,20 @@ mod tests {
     }
 
     #[test]
-    fn reader_keeps_source_order_and_last_duplicate() {
-        let v = parse(r#"{"b":1,"a":2,"b":3}"#).unwrap();
+    fn reader_keeps_source_order() {
+        let v = parse(r#"{"b":1,"a":2,"c":{"b":3}}"#).unwrap();
         let Value::Object(m) = &v else { panic!("not an object") };
-        assert_eq!(m.keys().map(String::as_str).collect::<Vec<_>>(), ["b", "a"]);
-        assert_eq!(v.get("b").and_then(Value::as_f64), Some(3.0));
+        assert_eq!(m.keys().map(String::as_str).collect::<Vec<_>>(), ["b", "a", "c"]);
+        assert_eq!(v.get("b").and_then(Value::as_f64), Some(1.0));
+    }
+
+    #[test]
+    fn reader_refuses_a_duplicate_key_naming_it() {
+        let e = parse(r#"{"b":1,"a":2,"b":3}"#).unwrap_err();
+        assert!(e.message.contains("duplicate key \"b\""), "{e:?}");
+        assert_eq!(e.offset, 13, "the second key's quote");
+        assert!(parse(r#"{"x":{"k":1,"k":2}}"#).is_err(), "nested too");
+        assert!(parse(r#"[{"k":1},{"k":2}]"#).is_ok(), "siblings may repeat a key");
     }
 
     #[test]

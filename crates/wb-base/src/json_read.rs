@@ -227,7 +227,11 @@ impl Reader<'_> {
             if self.b.get(self.i) != Some(&b'"') {
                 return self.fail(self.i, "expected a string key");
             }
+            let key_at = self.i;
             let k = self.string()?;
+            if m.get(&k).is_some() {
+                return self.fail(key_at, &format!("duplicate key {k:?}"));
+            }
             self.ws();
             if !self.eat(b':') {
                 return self.fail(self.i, "expected ':'");
