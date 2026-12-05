@@ -17,3 +17,4 @@ The browser side of the page: it draws what the core sends and forwards what the
 
 - **A key feels slow on a very large file and the wasm call is small** → open `?trace`: the legs name where the time goes; the browser's own text layout of a 400 KB `<textarea>` is outside every leg and unmeasured headless. (confirmed 2026-12-04)
 - **`node --test web/test/` reports 0 tests run for the boundary file** → build the release wasm first. (confirmed 2026-12-04)
+- **The caret or selection sits off the painted text, worse further down** → measure in WebKit, not node: `sleepy eval file://…/target/page-slice/demo.html --file <script>` on the layers' computed fonts and line tops; a UA default font on any element in `.wb-hl` breaks the 20px pitch. (confirmed 2026-12-04)
