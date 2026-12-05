@@ -192,11 +192,10 @@ fn a_bundle_sorts_paths_by_code_unit_where_javascript_puts_integer_names_first()
     assert!(text.find("\"10\"").unwrap() < text.find("\"2\"").unwrap());
 }
 
-/// README: "A package's modules are exactly its files ending in .bench"; the checker lets a held .bench
-/// file that `modules` does not list pass without a word.
+/// The package is the files `modules` lists ([decide.package-exports]): a held .bench file it does not list
+/// is a warning.
 #[test]
-#[ignore = "red probe for 6jPW2b"]
-fn red_probe_a_bench_file_that_modules_does_not_list() {
+fn a_bench_file_that_modules_does_not_list() {
     assert!(package_with(false).len() == 2);
     let c = check_package(&package_with(true));
     assert!(
@@ -206,8 +205,7 @@ fn red_probe_a_bench_file_that_modules_does_not_list() {
 }
 
 #[test]
-#[ignore = "red probe for 6jPW2b"]
-fn red_probe_bidi_override_in_a_path() {
+fn bidi_override_in_a_path() {
     assert!(
         !is_package_path("a\u{202e}b.bench"),
         "a right-to-left override spoofs a name in every listing"
@@ -215,8 +213,7 @@ fn red_probe_bidi_override_in_a_path() {
 }
 
 #[test]
-#[ignore = "red probe for 6jPW2b"]
-fn red_probe_a_file_and_a_folder_of_one_name() {
+fn a_file_and_a_folder_of_one_name() {
     let r = zip_stored(&[
         ZipEntry { name: "a", bytes: b"x" },
         ZipEntry {
@@ -227,4 +224,126 @@ fn red_probe_a_file_and_a_folder_of_one_name() {
     assert!(r.is_err(), "no folder can hold both: an unzip fails or drops one");
     let text = r#"{"format":"wb-bundle","files":{"a":"x","a/b":"y"}}"#;
     assert!(read_bundle(text).is_err());
+}
+
+#[test]
+fn the_unlisted_bench_warning_is_a_registered_warning_naming_the_file() {
+    let c = check_package(&package_with(true));
+    assert_eq!(c.diagnostics.len(), 1);
+    let d = &c.diagnostics[0];
+    assert_eq!(d.code, "K023");
+    assert_eq!(d.severity, wb_base::Severity::Warning);
+    assert_eq!(d.file.as_deref(), Some("hidden.bench"));
+    assert!(d.message.contains("hidden.bench") && !d.fix.is_empty());
+    let k = wb_package::CODES.iter().find(|k| k.code == "K023").expect("registered");
+    assert_eq!(k.severity, wb_base::Severity::Warning);
+    assert_eq!(check_package(&package_with(false)).diagnostics, vec![]);
+}
+
+#[test]
+fn format_controls_are_refused_in_a_path_everywhere() {
+    for c in [
+        '\u{ad}',
+        '\u{61c}',
+        '\u{200b}',
+        '\u{200c}',
+        '\u{200f}',
+        '\u{202a}',
+        '\u{202e}',
+        '\u{2060}',
+        '\u{2064}',
+        '\u{2066}',
+        '\u{2069}',
+        '\u{feff}',
+        '\u{fff9}',
+        '\u{e0001}',
+        '\u{e007f}',
+    ] {
+        let name = format!("a{c}b.bench");
+        assert!(!is_package_path(&name), "{c:?}");
+        assert!(wb_package::paths::is_format_control(c), "{c:?}");
+        assert!(matches!(
+            zip_stored(&[ZipEntry {
+                name: &name,
+                bytes: b""
+            }]),
+            Err(wb_package::ZipError::BadName(_))
+        ));
+        let mut esc = String::new();
+        for u in name.encode_utf16() {
+            esc.push_str(&format!("\\u{u:04x}"));
+        }
+        let text = format!("{{\"format\":\"wb-bundle\",\"files\":{{\"{esc}\":\"x\"}}}}");
+        assert!(read_bundle(&text).is_err(), "{c:?}");
+        let manifest = format!(
+            r#"{{"name":"a","version":"1.0.0","modules":["a.bench"],"files":{{"a.bench":"{h}","{esc}":"{h}"}}}}"#,
+            h = wb_package::hash_bytes(b"x")
+        );
+        assert!(check_manifest(&manifest).is_err(), "{c:?}");
+    }
+    for c in [
+        'a',
+        'é',
+        '😀',
+        '\u{200a}',
+        '\u{2065}',
+        '\u{e0000}',
+        '\u{e0080}',
+        '\u{2028}',
+    ] {
+        assert!(!wb_package::paths::is_format_control(c), "{c:?}");
+    }
+    assert!(is_package_path("é😀/a.bench"));
+}
+
+#[test]
+fn a_file_and_a_folder_of_one_name_is_refused_in_a_manifest_and_a_zip() {
+    let h = wb_package::hash_bytes(b"x");
+    let manifest =
+        format!(r#"{{"name":"a","version":"1.0.0","modules":["a/b.bench"],"files":{{"a":"{h}","a/b.bench":"{h}"}}}}"#);
+    let d = check_manifest(&manifest).unwrap_err();
+    assert!(
+        d.iter().all(|d| d.code == "K002") && d.iter().any(|d| d.message.contains("\"a\"")),
+        "{d:?}"
+    );
+    let ok = format!(
+        r#"{{"name":"a","version":"1.0.0","modules":["a/b.bench"],"files":{{"a.txt":"{h}","a/b.bench":"{h}","a/c/d":"{h}"}}}}"#
+    );
+    assert!(check_manifest(&ok).is_ok());
+    let r = zip_stored(&[
+        ZipEntry {
+            name: "a/b",
+            bytes: b"y",
+        },
+        ZipEntry { name: "a", bytes: b"x" },
+    ]);
+    assert!(matches!(r, Err(wb_package::ZipError::FileAndFolder { .. })), "{r:?}");
+    let r = zip_stored(&[
+        ZipEntry {
+            name: "a/b/c",
+            bytes: b"y",
+        },
+        ZipEntry {
+            name: "a/b",
+            bytes: b"x",
+        },
+    ]);
+    assert!(matches!(r, Err(wb_package::ZipError::FileAndFolder { .. })), "{r:?}");
+    assert!(
+        zip_stored(&[
+            ZipEntry { name: "a", bytes: b"x" },
+            ZipEntry {
+                name: "ab/c",
+                bytes: b"y"
+            },
+            ZipEntry {
+                name: "a.b",
+                bytes: b"y"
+            },
+        ])
+        .is_ok()
+    );
+    let text = r#"{"format":"wb-bundle","files":{"a/b":"y","a":"x"}}"#;
+    let d = read_bundle(text).unwrap_err();
+    assert_eq!(d[0].code, "K010");
 }

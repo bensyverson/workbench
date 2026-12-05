@@ -1,6 +1,6 @@
 //! Checking a package held as a files map: every check that needs only the files (no I/O).
 
-use crate::codes::{PackageDiagnostic, diag};
+use crate::codes::{PackageDiagnostic, diag, warn};
 use crate::hash::{FileHashes, hash_bytes};
 use crate::manifest::{MANIFEST_PATH, Manifest, check_manifest};
 use crate::paths::{is_dot_path, is_module_path};
@@ -35,7 +35,8 @@ fn by_utf16(a: &&String, b: &&String) -> std::cmp::Ordering {
 }
 
 /// Checks a package: the manifest, that the files and the manifest's `files` list the same set, each file's
-/// hash (over its bytes) and that every `.bench` file is UTF-8 text. A path with a part starting with "."
+/// hash (over its bytes), that every `.bench` file is UTF-8 text and (a warning, K023) that `modules` lists every
+/// `.bench` file. A path with a part starting with "."
 /// is ignored (an upload may carry `.DS_Store` and the like). Imports are the checker's, not this crate's.
 pub fn check_package(all: &Files) -> Checked {
     let held: Files = visible(all).map(|(p, b)| (p.clone(), b.clone())).collect();
@@ -111,6 +112,16 @@ pub fn check_package(all: &Files) -> Checked {
                 "K007",
                 format!("{p} is not UTF-8 text, so it cannot be read as a module"),
                 format!("save {p} as UTF-8"),
+                Some(p),
+            ));
+        }
+    }
+    for p in &paths {
+        if is_module_path(p) && !manifest.modules.contains(p) {
+            ds.push(warn(
+                "K023",
+                format!("{p} is a .bench file but \"modules\" does not list it, so the package does not offer it"),
+                format!("add \"{p}\" to \"modules\", or remove the file"),
                 Some(p),
             ));
         }

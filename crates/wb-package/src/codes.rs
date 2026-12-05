@@ -10,6 +10,14 @@ const fn error(code: &'static str, title: &'static str) -> Code {
     }
 }
 
+const fn warning(code: &'static str, title: &'static str) -> Code {
+    Code {
+        code,
+        severity: Severity::Warning,
+        title,
+    }
+}
+
 /// Every code this crate gives; the README's Codes table is this list. K003 and K008 to K022 of
 /// kit/package belong to the JS DSL (imports, entry exports, examples run, UI modules) and are not
 /// carried; their numbers are not reused here.
@@ -20,7 +28,7 @@ pub const CODES: &[Code] = &[
     ),
     error(
         "K002",
-        "A manifest field that is missing, unknown or the wrong shape: a glob, a path that is not a normalized relative path or names a dotfile, a module that does not end in .bench, a bad name (page, the built-in page's, among them), version, license expression, hash, refusal code or origin entry, a module that is both an example and a refusal",
+        "A manifest field that is missing, unknown or the wrong shape: a glob, a path that is not a normalized relative path or names a dotfile, a module that does not end in .bench, a path with a format control or a file and a folder of one name, a bad name (page, the built-in page's, among them), version, license expression, hash, refusal code or origin entry, a module that is both an example and a refusal",
     ),
     error(
         "K004",
@@ -32,6 +40,10 @@ pub const CODES: &[Code] = &[
         "A file whose hash is not the one the manifest lists: it changed after the package was hashed",
     ),
     error("K007", "A .bench module that is not UTF-8 text"),
+    warning(
+        "K023",
+        "A .bench file the package holds that the manifest's modules does not list: the package is the files it lists",
+    ),
     error(
         "K010",
         "A bundle that is not { \"format\": \"wb-bundle\", \"files\": { path: text | { \"base64\": bytes } } }",
@@ -46,6 +58,18 @@ pub struct PackageDiagnostic {
     pub message: String,
     pub fix: String,
     pub file: Option<String>,
+}
+
+pub(crate) fn warn(
+    code: &'static str,
+    message: impl Into<String>,
+    fix: impl Into<String>,
+    file: Option<&str>,
+) -> PackageDiagnostic {
+    PackageDiagnostic {
+        severity: Severity::Warning,
+        ..diag(code, message, fix, file)
+    }
 }
 
 pub(crate) fn diag(

@@ -4,7 +4,7 @@
 
 use crate::check::Files;
 use crate::codes::{PackageDiagnostic, diag};
-use crate::paths::is_package_path;
+use crate::paths::{file_and_folder, is_package_path};
 use wb_base::base64;
 use wb_base::{Value, parse};
 
@@ -45,7 +45,9 @@ pub fn read_bundle(text: &str) -> Result<Files, Vec<PackageDiagnostic>> {
     let mut files = Files::new();
     for (path, content) in listed.iter() {
         if !is_package_path(path) {
-            return Err(bad(&format!("\"{path}\" is not a normalized relative path")));
+            return Err(bad(&format!(
+                "\"{path}\" is not a normalized relative path (no format control either)"
+            )));
         }
         let bytes = match content {
             Value::String(s) => Some(s.as_bytes().to_vec()),
@@ -58,6 +60,11 @@ pub fn read_bundle(text: &str) -> Result<Files, Vec<PackageDiagnostic>> {
             )));
         };
         files.insert(path.clone(), bytes);
+    }
+    if let Some((file, inside)) = file_and_folder(files.keys().map(String::as_str)) {
+        return Err(bad(&format!(
+            "\"{file}\" is a file and \"{inside}\" is inside it: no folder can hold both"
+        )));
     }
     Ok(files)
 }

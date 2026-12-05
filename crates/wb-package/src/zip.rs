@@ -2,6 +2,8 @@
 //! directory and the end record (PKWARE's APPNOTE, 4.3). Nothing is compressed and there is no
 //! Zip64. The bytes are kit/zip's, entry for entry, so a package zips the same on either side.
 
+use crate::paths::{file_and_folder, is_format_control};
+
 const SIG_LOCAL: u32 = 0x0403_4b50;
 const SIG_CENTRAL: u32 = 0x0201_4b50;
 const SIG_END: u32 = 0x0605_4b50;
@@ -36,6 +38,11 @@ pub enum ZipError {
     /// A name that is not a relative path of a file.
     BadName(String),
     DuplicateName(String),
+    /// One name is a file and the folder of another (`a` and `a/b`): the file, then the entry inside it.
+    FileAndFolder {
+        file: String,
+        inside: String,
+    },
     /// A name of this many UTF-8 bytes.
     NameTooLong(usize),
     /// 4 GB or more.
@@ -48,6 +55,12 @@ impl std::fmt::Display for ZipError {
             ZipError::TooManyEntries(n) => write!(f, "too many entries for a zip: {n}, at most {MAX_U16}"),
             ZipError::BadName(n) => write!(f, "zip entry name {n:?} is not a relative path of a file"),
             ZipError::DuplicateName(n) => write!(f, "zip entry name {n:?} is given twice"),
+            ZipError::FileAndFolder { file, inside } => {
+                write!(
+                    f,
+                    "zip entry {file:?} is a file and a folder of {inside:?}: no folder can hold both"
+                )
+            }
             ZipError::NameTooLong(n) => write!(f, "zip entry name too long: {n} bytes, at most {MAX_NAME}"),
             ZipError::TooLarge => write!(f, "too large for a zip without Zip64: 4 GB or more"),
         }
@@ -83,9 +96,23 @@ pub fn crc32(bytes: &[u8]) -> u32 {
     c ^ 0xffff_ffff
 }
 
-/// Whether a name stays inside the folder it is unzipped into, and names a file.
+/// Whether a name stays inside the folder it is unzipped into, names a file and has no format control
+/// (`paths::FORMAT_CONTROLS`), which would make it read as another name.
 fn plain(name: &str) -> bool {
-    !name.contains(['\\', '\0']) && name.split('/').all(|s| !s.is_empty() && s != "." && s != "..")
+    !name.contains(['\\', '\0'])
+        && !name.chars().any(is_format_control)
+        && name.split('/').all(|s| !s.is_empty() && s != "." && s != "..")
+}
+
+/// The size of the whole archive: the local part, the directory and the end record. Refuses one a zip
+/// without Zip64 cannot hold. Checked before the buffer is sized, so the sum cannot overflow a 32-bit `usize`.
+fn archive_size(local: u64, directory: u64) -> Result<usize, ZipError> {
+    let total = local
+        .checked_add(directory)
+        .and_then(|t| t.checked_add(SIZE_END as u64))
+        .filter(|&t| t <= MAX_U32)
+        .ok_or(ZipError::TooLarge)?;
+    usize::try_from(total).map_err(|_| ZipError::TooLarge)
 }
 
 /// One archive holding the entries, in order. Refuses a name that is not a plain relative path, a name given
@@ -125,10 +152,13 @@ pub fn zip_stored(entries: &[ZipEntry<'_>]) -> Result<Vec<u8>, ZipError> {
             crc: crc32(e.bytes),
         });
     }
-    if before > MAX_U32 || directory > MAX_U32 {
-        return Err(ZipError::TooLarge);
+    if let Some((file, inside)) = file_and_folder(entries.iter().map(|e| e.name)) {
+        return Err(ZipError::FileAndFolder {
+            file: file.to_string(),
+            inside: inside.to_string(),
+        });
     }
-    let mut out = Vec::with_capacity(before as usize + directory as usize + SIZE_END);
+    let mut out = Vec::with_capacity(archive_size(before, directory)?);
     let u16 = |out: &mut Vec<u8>, v: u16| out.extend_from_slice(&v.to_le_bytes());
     let u32 = |out: &mut Vec<u8>, v: u32| out.extend_from_slice(&v.to_le_bytes());
     // What a local header and a directory record both say of a file.
@@ -170,4 +200,20 @@ pub fn zip_stored(entries: &[ZipEntry<'_>]) -> Result<Vec<u8>, ZipError> {
     u32(&mut out, before as u32);
     u16(&mut out, 0);
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_whole_archive_is_sized_before_a_buffer_is() {
+        assert_eq!(archive_size(0, 0), Ok(SIZE_END));
+        let room = MAX_U32 - SIZE_END as u64;
+        assert_eq!(archive_size(room - 5, 5), Ok(MAX_U32 as usize));
+        assert_eq!(archive_size(room - 5, 6), Err(ZipError::TooLarge));
+        assert_eq!(archive_size(MAX_U32, 0), Err(ZipError::TooLarge));
+        assert_eq!(archive_size(MAX_U32 - 100, 100), Err(ZipError::TooLarge));
+        assert_eq!(archive_size(u64::MAX, u64::MAX), Err(ZipError::TooLarge));
+    }
 }

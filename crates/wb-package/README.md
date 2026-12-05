@@ -37,21 +37,21 @@ tiles/
 | `files` | required: `{ path: "sha256-<base64>" }` for every file but the manifest |
 | `origin` | optional, written by the kit's tools: `[{ source, name, version, license, files }]`, what the package was each time it arrived from elsewhere |
 
-Unknown keys are K002, so a `dependencies` key is caught, not ignored: a package depends on nothing but the language and its own files. Every path is normalized and relative (`is_package_path`). A package's modules are exactly its files ending in `.bench`; other files are data.
+Unknown keys are K002, so a `dependencies` key is caught, not ignored: a package depends on nothing but the language and its own files. Every path is normalized and relative (`is_package_path`) and holds no format control (`paths::FORMAT_CONTROLS`: Unicode category Cf, spelled as ranges: U+00AD, U+0600..0605, U+061C, U+06DD, U+070F, U+0890..0891, U+08E2, U+180E, U+200B..200F, U+202A..202E, U+2060..2064, U+2066..206F, U+FEFF, U+FFF9..FFFB, U+110BD, U+110CD, U+13430..1343F, U+1BCA0..1BCA3, U+1D173..1D17A, U+E0001, U+E0020..E007F; Unicode 16, there is no table in `std`). No path is a file and the folder of another (`a` and `a/b`). A package's modules are the files `modules` lists; a file ending in `.bench` that it does not list is held but not offered, a K023 warning. Other files are data.
 
 ## API
 
 | Item | Does |
 |---|---|
 | `check_manifest(text)` | `Result<Manifest, Vec<PackageDiagnostic>>`: every rule above; a leading byte order mark is ignored; all the shape problems come back together |
-| `check_package(&Files)` | `Checked { manifest, diagnostics }`: the manifest, every listed file held (K004), every held file listed (K005), each hash (K006), each `.bench` file UTF-8 (K007). Dotfiles are dropped first |
+| `check_package(&Files)` | `Checked { manifest, diagnostics }`: the manifest, every listed file held (K004), every held file listed (K005), each hash (K006), each `.bench` file UTF-8 (K007), a held `.bench` file `modules` does not list (K023, a warning). Dotfiles are dropped first |
 | `Files` | `OrderedMap<String, Vec<u8>>`: path to bytes (text as its UTF-8 bytes) |
 | `file_hashes(&Files)` | the `files` a manifest should hold: every file but the manifest and dotfiles |
 | `hash_bytes(bytes)` | `sha256-<base64>` (wb-base's `sha256_sri`) |
 | `content_key(&FileHashes, manifest_text)` | the hash of the sorted `path\0hash\n` lines plus the manifest's own line, kit/package's `contentKey` |
 | `read_bundle(text)` / `write_bundle(&Files)` | the one-file form `{ "format": "wb-bundle", "files": { path: text \| { "base64" } } }`; K010 on a bad one; the written text is `JSON.stringify(_, null, 2)` plus a newline, paths sorted |
 | `zip_stored(&[ZipEntry])`, `crc32` | a store-only zip, kit/zip's bytes; `ZipError` says what it refused |
-| `paths::{is_package_path, is_dot_path, is_module_path, resolve_relative}` | the path rules, for the checker's `use` resolution too |
+| `paths::{is_package_path, is_dot_path, is_module_path, is_format_control, file_and_folder, resolve_relative}` | the path rules, for the checker's `use` resolution too |
 | `license::is_license_expression` | the SPDX syntax check |
 | `CODES` | the registry slice for `wb_base::Registry` |
 
@@ -59,7 +59,7 @@ Unknown keys are K002, so a `dependencies` key is caught, not ignored: a package
 
 - **The hash and the content key are kit/package's, byte for byte**, and the zip is kit/zip's, entry for entry: goldens written by `node scripts/parity/parity.js package` (`tests/golden/{hash,zip,bundle}.json`; hash and key cases, 7 zips and 11 refusals, 5 bundle texts) are read by `tests/golden.rs` ([scripts/parity](../../scripts/parity/README.md)). The key sorts paths by UTF-16 code unit, as JavaScript does.
 - **Hashes are over bytes.** A file hashes the same however a host held it, a byte order mark included. A file that is not UTF-8 is data (or K007 if it is a `.bench` file).
-- **The zip is reproducible:** one fixed timestamp (1980-01-01), no extra fields, no Zip64. It refuses a name that is not a plain relative path, a name twice, more than 65,534 entries, a name over 65,535 bytes and 4 GB. A `Files` map is not zipped in a fixed order by this crate: the caller's order is the archive's.
+- **The zip is reproducible:** one fixed timestamp (1980-01-01), no extra fields, no Zip64. It refuses a name that is not a plain relative path or has a format control (`BadName`), a name twice, a file and a folder of one name (`FileAndFolder`), more than 65,534 entries, a name over 65,535 bytes and an archive (local part, directory and end record together) over 4 GB less 2 bytes (`TooLarge`, checked before the buffer is sized, so a 32-bit `usize` cannot overflow). A `Files` map is not zipped in a fixed order by this crate: the caller's order is the archive's.
 - **The manifest is read by wb-base's JSON reader**, which refuses a repeated key (K001). A diagnostic names its `file` when the problem is in one file of the package.
 - **A shape error hides the missing-file check:** K004 for a name not in `files` is reported only when the manifest is otherwise clean, so one typo is one message.
 - **Zero crates beyond wb-base, dev-dependencies included.**
@@ -81,12 +81,13 @@ Unknown keys are K002, so a `dependencies` key is caught, not ignored: a package
 | Code | Meaning |
 |---|---|
 | K001 | No `wb-package.json`, or one that is not UTF-8 text, JSON with no repeated key, or a JSON object |
-| K002 | A manifest field that is missing, unknown or the wrong shape: a glob, a path that is not a normalized relative path or names a dotfile, a module that does not end in `.bench`, a bad name (`page` among them), version, license expression, hash, refusal code or origin entry, a module that is both an example and a refusal |
+| K002 | A manifest field that is missing, unknown or the wrong shape: a glob, a path that is not a normalized relative path, holds a format control, names a dotfile or is a file and a folder of another,  a module that does not end in `.bench`, a bad name (`page` among them), version, license expression, hash, refusal code or origin entry, a module that is both an example and a refusal |
 | K004 | A file the manifest names (in `files`, `modules`, `examples` or `refusals`) that `files` does not list, a declared license with no `LICENSE` in `files`, or a file in `files` that the package does not hold |
 | K005 | A file in the package that the manifest's `files` does not list |
 | K006 | A file whose hash is not the one the manifest lists: it changed after the package was hashed |
 | K007 | A `.bench` module that is not UTF-8 text |
 | K010 | A bundle that is not `{ "format": "wb-bundle", "files": { path: text \| { "base64": bytes } } }` |
+| K023 | Warning: a `.bench` file the package holds that `modules` does not list |
 
 The letters and numbers are kit/package's, so a message stays familiar; the Rust list is `codes::CODES` and a test holds the two together. Every diagnostic carries a message and a fix.
 
@@ -95,3 +96,4 @@ The letters and numbers are kit/package's, so a message stays familiar; the Rust
 - **A refusal's `code` of `L04` or `l004` is K002** → codes are capital letters then three or more digits (wb-base's registry rule); kit/package took exactly one letter and three digits. (confirmed 2026-12-04)
 - **`resolve_relative("a/b.bench", ".")` is `a`, not nothing** → ported as kit/package has it: only a result with no part at all is `None`; the caller checks the result is a module. (confirmed 2026-12-04)
 - **A bundle written here differs from the JS one for a file the JS side held as bytes that are UTF-8** → expected: Rust writes UTF-8 as text; both read back to the same bytes. The same goes for integer-like names (`2`, `10`): JS lists them first, in numeric order, Rust sorts every path by UTF-16 unit. (confirmed 2026-12-04)
+- **A path with U+202E, U+200B or another format control, or `a` beside `a/b`, is refused (K002, K010, `ZipError`)** → rename it; the set is `paths::FORMAT_CONTROLS`, so a newer Unicode's Cf character is not caught until it is added. (confirmed 2026-12-04)

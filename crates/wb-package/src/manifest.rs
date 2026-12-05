@@ -3,7 +3,7 @@
 use crate::codes::{PackageDiagnostic, diag};
 use crate::hash::FileHashes;
 use crate::license::{LICENSE_PATH, is_license_expression};
-use crate::paths::{is_dot_path, is_module_path, is_package_path};
+use crate::paths::{file_and_folder, is_dot_path, is_module_path, is_package_path};
 use wb_base::{OrderedMap, Value, parse};
 
 pub const MANIFEST_PATH: &str = "wb-package.json";
@@ -138,12 +138,12 @@ impl Check {
             );
         } else if !is_package_path(p) {
             self.bad(
-                format!("{at} is \"{p}\", not a normalized relative path (no leading \"/\", \".\", \"..\", empty part or backslash)"),
+                format!("{at} is \"{p}\", not a normalized relative path (no leading \"/\", \".\", \"..\", empty part, backslash or format control)"),
                 "write it relative to the package folder, with \"/\", such as \"lib/noise.bench\"",
             );
         } else if !is_module_path(p) {
             self.bad(
-                format!("{at} is \"{p}\", which does not end in \".bench\"; a package's modules are exactly its .bench files"),
+                format!("{at} is \"{p}\", which does not end in \".bench\"; a module is a .bench file"),
                 "name a file whose name ends in \".bench\" (lowercase), such as \"lib/noise.bench\"",
             );
         } else {
@@ -264,6 +264,12 @@ impl Check {
                     );
                 }
             }
+        }
+        if let Some((file, inside)) = file_and_folder(out.keys().map(String::as_str)) {
+            self.bad(
+                format!("{at} lists \"{file}\" as a file and \"{inside}\" inside it: no folder can hold both"),
+                "rename one of them",
+            );
         }
         Some(out)
     }

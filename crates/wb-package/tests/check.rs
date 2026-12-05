@@ -124,10 +124,11 @@ fn a_module_that_is_not_utf8_is_k007() {
 
 #[test]
 fn an_unlisted_module_is_found_too() {
-    // Every .bench file is a module, listed in modules or not.
+    // An unlisted .bench file is still read as text (K007) and is also warned of (K023): the package is the
+    // files `modules` lists, so the file is held but not offered. Changed with 6jPW2b, which added K023.
     let list: [(&str, &[u8]); 2] = [("a.bench", MODULE.as_bytes()), ("b.bench", &[0xff])];
     let c = check_package(&files(&list, &manifest_for(&list, "")));
-    assert_eq!(codes(&c), ["K007"]);
+    assert_eq!(codes(&c), ["K007", "K023"]);
 }
 
 #[test]
@@ -144,7 +145,7 @@ fn file_hashes_are_every_file_but_the_manifest_and_dotfiles() {
 
 #[test]
 fn every_code_check_package_gives_is_registered() {
-    for c in ["K001", "K004", "K005", "K006", "K007"] {
+    for c in ["K001", "K004", "K005", "K006", "K007", "K023"] {
         assert!(CODES.iter().any(|k| k.code == c), "{c}");
     }
 }
