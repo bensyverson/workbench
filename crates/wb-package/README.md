@@ -94,4 +94,4 @@ The letters and numbers are kit/package's, so a message stays familiar; the Rust
 
 - **A refusal's `code` of `L04` or `l004` is K002** → codes are capital letters then three or more digits (wb-base's registry rule); kit/package took exactly one letter and three digits. (confirmed 2026-12-04)
 - **`resolve_relative("a/b.bench", ".")` is `a`, not nothing** → ported as kit/package has it: only a result with no part at all is `None`; the caller checks the result is a module. (confirmed 2026-12-04)
-- **A bundle written here differs from the JS one for a file the JS side held as bytes that are UTF-8** → expected: Rust writes UTF-8 as text; both read back to the same bytes. (confirmed 2026-12-04)
+- **A bundle written here differs from the JS one for a file the JS side held as bytes that are UTF-8** → expected: Rust writes UTF-8 as text; both read back to the same bytes. The same goes for integer-like names (`2`, `10`): JS lists them first, in numeric order, Rust sorts every path by UTF-16 unit. (confirmed 2026-12-04)
