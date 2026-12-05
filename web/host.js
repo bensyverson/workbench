@@ -143,8 +143,20 @@ export function createHost(wasmBytes, hooks) {
   /** @type {CallTrace[]} */
   const ring = [];
 
+  /** True from the moment a core is being started until it can take calls: a call then has no core to reach. */
+  let starting = false;
+
   async function start() {
     generation++;
+    starting = true;
+    try {
+      await startCore();
+    } finally {
+      starting = false;
+    }
+  }
+
+  async function startCore() {
     try {
       const url = URL.createObjectURL(new Blob([workerSource()], { type: "text/javascript" }));
       const w = new Worker(url);
@@ -187,6 +199,8 @@ export function createHost(wasmBytes, hooks) {
     /** @type {CallTrace} */
     const trace = { op, t0: t0 ?? post, post, wrecv: 0, wdone: 0, wsend: 0, mrecv: 0, dom: 0, bytes: 0 };
     const myGeneration = generation;
+    // A timer the old core asked for can fire mid-restart; the new core has no document yet, so the call is dropped.
+    if (starting) return { code: -99, frame: null, raw: null, trace };
     let m;
     if (inline) {
       try {

@@ -56,10 +56,17 @@ const utf16 = new TextDecoder("utf-16le");
 export function readFrame(buf) {
   const w = new Uint32Array(buf);
   if (w[HEADER.VERSION] !== VERSION) throw new Error(`frame version ${w[HEADER.VERSION]}, expected ${VERSION}`);
+  if (w.length < HEADER.WORDS) throw new Error("malformed frame: shorter than its header");
   const g = (/** @type {number} */ i) => w[i];
   let at = HEADER.WORDS;
-  const take = (/** @type {number} */ n) => { const v = w.subarray(at, at + n); at += n; return v; };
+  const take = (/** @type {number} */ n) => {
+    if (at + n > w.length) throw new Error("malformed frame: a table runs past the end");
+    const v = w.subarray(at, at + n);
+    at += n;
+    return v;
+  };
   const winLo = g(HEADER.WIN_LO), winHi = g(HEADER.WIN_HI);
+  if (winHi < winLo) throw new Error("malformed frame: the window ends before it starts");
   const lineStarts = take(winHi - winLo + 1);
   const spans = take(g(HEADER.N_SPANS) * STRIDE.SPAN);
   const diags = take(g(HEADER.N_DIAGS) * STRIDE.DIAG);
@@ -73,7 +80,10 @@ export function readFrame(buf) {
   const editText = units(g(HEADER.EDIT_INS));
   const windowText = units(g(HEADER.WIN_TEXT));
   const blob = new Uint8Array(buf, at * 4, g(HEADER.BLOB_BYTES));
-  const str = (/** @type {number} */ off, /** @type {number} */ len) => utf8.decode(blob.subarray(off, off + len));
+  const str = (/** @type {number} */ off, /** @type {number} */ len) => {
+    if (off + len > blob.length) throw new Error("malformed frame: a string runs past the blob");
+    return utf8.decode(blob.subarray(off, off + len));
+  };
   return {
     flags: g(HEADER.FLAGS), textLen: g(HEADER.TEXT_LEN), nlines: g(HEADER.NLINES), winLo, winHi,
     lineStarts, spans, diags, requests, patches,

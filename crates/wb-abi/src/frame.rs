@@ -246,12 +246,13 @@ impl Frame {
         let has_edit = g(h::FLAGS) & s::flags::HAS_EDIT != 0;
         let nline_words = g(h::WIN_HI)
             .checked_sub(g(h::WIN_LO))
-            .ok_or(DecodeError::Corrupt("window"))?
-            + 1;
+            .and_then(|n| n.checked_add(1))
+            .ok_or(DecodeError::Corrupt("window"))?;
         let line_starts = r.words(nline_words)?;
-        let sp = r.words(g(h::N_SPANS) * stride::SPAN)?;
-        let dg = r.words(g(h::N_DIAGS) * stride::DIAG)?;
-        let rq = r.words(g(h::N_REQUESTS) * stride::REQUEST)?;
+        let counted = |count: u32, per: u32| count.checked_mul(per).ok_or(DecodeError::Corrupt("count"));
+        let sp = r.words(counted(g(h::N_SPANS), stride::SPAN)?)?;
+        let dg = r.words(counted(g(h::N_DIAGS), stride::DIAG)?)?;
+        let rq = r.words(counted(g(h::N_REQUESTS), stride::REQUEST)?)?;
         let pw = r.words(g(h::PATCH_WORDS))?;
         let edit_text = r.units(g(h::EDIT_INS))?;
         let win_text = r.units(g(h::WIN_TEXT))?;

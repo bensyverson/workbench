@@ -40,7 +40,7 @@ test("the page boots, plots, offers a download and survives a panic", { skip }, 
   root.find("button")[0].click();
   const file = await until("a download", () => downloads.find((b) => b.type === "text/html"));
   const html = Buffer.from(await file.arrayBuffer()).toString("utf8");
-  assert.ok(html.startsWith("<!doctype html>") && html.includes("spotDiagram"), "the page, with the document as it is now");
+  assert.ok(html.startsWith("<!doctype html>") && html.includes("fn imageZ("), "the page, with the document as it is now");
   assert.ok(doc.body.children.every((c) => c.tag !== "a"), "the temporary link is removed");
 
   // A panic: the core traps, the page keeps the text (here with a typo in it), starts a fresh

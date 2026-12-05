@@ -151,6 +151,23 @@ fn every_table_value_is_distinct_within_its_group() {
 }
 
 #[test]
+fn decode_returns_an_error_for_counts_that_overflow() {
+    for (word, value) in [
+        (schema::header::N_SPANS, 0x6000_0000u32),
+        (schema::header::N_DIAGS, 0x4000_0000),
+        (schema::header::N_REQUESTS, 0x4000_0000),
+        (schema::header::WIN_HI, u32::MAX),
+    ] {
+        let mut bytes = Vec::new();
+        Frame::default().encode(&mut bytes);
+        let at = word as usize * 4;
+        bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        let r = std::panic::catch_unwind(|| Frame::decode(&bytes));
+        assert!(matches!(r, Ok(Err(_))), "header word {word} = {value:#x}");
+    }
+}
+
+#[test]
 fn web_abi_js_is_the_generators_output() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/abi.js");
     let committed = std::fs::read_to_string(path).unwrap_or_default();

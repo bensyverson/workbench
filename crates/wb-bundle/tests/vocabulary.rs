@@ -50,10 +50,26 @@ fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
+/// The words of `text`: split on anything that is not a letter or digit, and inside camelCase
+/// (`lensFlare` is `lens` and `flare`), so a compound cannot hide a banned word.
 fn words(text: &str) -> impl Iterator<Item = String> + '_ {
-    text.split(|c: char| !c.is_ascii_alphanumeric())
+    let mut out = Vec::new();
+    for run in text
+        .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|w| !w.is_empty())
-        .map(str::to_ascii_lowercase)
+    {
+        let mut word = String::new();
+        let mut prev_lower = false;
+        for c in run.chars() {
+            if c.is_ascii_uppercase() && prev_lower {
+                out.push(std::mem::take(&mut word).to_ascii_lowercase());
+            }
+            prev_lower = c.is_ascii_lowercase() || c.is_ascii_digit();
+            word.push(c);
+        }
+        out.push(word.to_ascii_lowercase());
+    }
+    out.into_iter()
 }
 
 #[test]
@@ -72,6 +88,13 @@ fn web_holds_no_workbench_vocabulary() {
         }
     }
     assert!(hits.is_empty(), "workbench vocabulary in web/:\n{}", hits.join("\n"));
+}
+
+#[test]
+fn the_check_catches_a_word_inside_a_compound() {
+    let planted = "const lensFlare = spotDiagram; let dmg_sprite = 1;";
+    let found: Vec<String> = words(planted).filter(|w| BANNED.contains(&w.as_str())).collect();
+    assert_eq!(found, vec!["lens", "spot", "dmg", "sprite"]);
 }
 
 #[test]
