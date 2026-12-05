@@ -272,6 +272,28 @@ fn run_with_a_huge_depth_budget_still_traps_instead_of_overflowing_the_stack() {
     assert!(err(&o).contains("depth"), "{}", err(&o));
 }
 
+/// A constant is computed before `run` starts, under the same huge budget: its recursion needs the
+/// host's stack-size guard too (rev48 finding; `wb` aborted with SIGABRT).
+#[test]
+fn run_with_a_huge_depth_budget_traps_a_recursive_constant_instead_of_overflowing() {
+    let f = temp(
+        "const-deep.bench",
+        "bench 1\nfn deep(k: int) -> int { if k > 100000000 { return 0 }\nreturn 1 + deep(k + 1) }\nlet K: int = deep(0)\nfn main() -> int { return K }\n",
+    );
+    let o = wb(&[
+        "bench",
+        "run",
+        &f,
+        "main",
+        "--depth",
+        "1000000000",
+        "--steps",
+        "1000000000",
+    ]);
+    assert_eq!(o.status.code(), Some(3), "{}", err(&o));
+    assert!(err(&o).contains("depth"), "{}", err(&o));
+}
+
 #[test]
 fn run_stops_a_doubling_string_at_the_cell_budget_with_exit_3() {
     let f = temp(

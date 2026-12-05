@@ -177,8 +177,31 @@ fn level<'a>(kind: LevelKind<'a>, work: Vec<&'a Val>) -> HashLevel<'a> {
     }
 }
 
+/// Feeds a value that holds no other value; false for one that does.
+fn hash_scalar<H: Hasher>(v: &Val, hh: &mut H) -> bool {
+    match v {
+        Val::Unit | Val::None => 0u8.hash(hh),
+        Val::Bool(b) => b.hash(hh),
+        // An integer and an equal float must hash alike: numbers compare across types.
+        Val::Int(i) => hash_f64(*i as f64, hh),
+        Val::F64(f) => hash_f64(*f, hh),
+        Val::Char(c) => c.hash(hh),
+        Val::Str(s) => s.hash(hh),
+        Val::Vec(n, a) => a[..*n as usize].iter().for_each(|x| hash_f64(*x, hh)),
+        Val::Enum(_, i) => i.hash(hh),
+        Val::Func(_) => 1u8.hash(hh),
+        Val::List(_) | Val::Tuple(_) | Val::Map(_) | Val::Set(_) | Val::Record(_) | Val::Case(_) => return false,
+    }
+    true
+}
+
 /// Hashes with an explicit stack of levels, never recursing on the value's depth.
 fn hash_val<H: Hasher>(v: &Val, h: &mut H) {
+    // A value that holds nothing needs no levels (and no allocation): the same hash the loop gives.
+    let mut hh = std::collections::hash_map::DefaultHasher::new();
+    if hash_scalar(v, &mut hh) {
+        return hh.finish().hash(h);
+    }
     let mut levels = vec![level(LevelKind::Root, vec![v])];
     let result = loop {
         let top = levels.len() - 1;
@@ -206,14 +229,10 @@ fn hash_val<H: Hasher>(v: &Val, h: &mut H) {
         };
         let lv = &mut levels[top];
         let hh = &mut lv.hasher;
+        if hash_scalar(x, hh) {
+            continue;
+        }
         match x {
-            Val::Unit | Val::None => 0u8.hash(hh),
-            Val::Bool(b) => b.hash(hh),
-            // An integer and an equal float must hash alike: numbers compare across types.
-            Val::Int(i) => hash_f64(*i as f64, hh),
-            Val::F64(f) => hash_f64(*f, hh),
-            Val::Char(c) => c.hash(hh),
-            Val::Str(s) => s.hash(hh),
             Val::List(xs) | Val::Tuple(xs) => {
                 xs.len().hash(hh);
                 lv.work.extend(xs.iter().rev());
@@ -226,13 +245,11 @@ fn hash_val<H: Hasher>(v: &Val, h: &mut H) {
                 let pending = s.keys().map(|k| (&k.0, None)).collect();
                 levels.push(level(LevelKind::Sum(pending, 0), Vec::new()));
             }
-            Val::Vec(n, a) => a[..*n as usize].iter().for_each(|x| hash_f64(*x, hh)),
             Val::Record(r) | Val::Case(r) => {
                 r.index.hash(hh);
                 lv.work.extend(r.fields.iter().rev());
             }
-            Val::Enum(_, i) => i.hash(hh),
-            Val::Func(_) => 1u8.hash(hh),
+            _ => {}
         }
     };
     result.hash(h)

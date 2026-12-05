@@ -202,13 +202,12 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
         depth: p.depth.unwrap_or(defaults.depth),
         cells: p.cells.unwrap_or(defaults.cells),
     };
-    let mut program = match Program::new(&c, budget) {
+    let mut program = match Program::on_stack(&c, budget, host.stack_bytes()) {
         Ok(p) => p,
         Err(RunError::Trap(t)) => return trap_output(&c, host, &text, &t),
         Err(RunError::Internal(i)) => return internal_output(&c, host, &text, i.file, i.span),
         Err(e) => return Output::fail(Exit::Env, format!("cannot start `{file}`: {e:?}\n")),
     };
-    program.set_stack_bytes(host.stack_bytes());
     let Some(sig) = program.signature(func) else {
         let names = program.functions().join(", ");
         return Output::usage(format!("`{file}` has no function `{func}`. Its functions: {names}.\n"));

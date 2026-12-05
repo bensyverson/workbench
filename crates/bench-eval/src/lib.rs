@@ -115,10 +115,17 @@ impl<'a> Program<'a> {
 
     /// Refuses a program that has findings; a constant that traps stops the program here.
     pub fn new(checked: &'a Checked, budget: Budget) -> Result<Program<'a>, RunError> {
+        Program::on_stack(checked, budget, default_stack_bytes(&budget))
+    }
+
+    /// Like `new`, for a host whose stack is `stack_bytes`, not what `budget` needs: the
+    /// constants run before any `set_stack_bytes` could be called, and they recurse too.
+    pub fn on_stack(checked: &'a Checked, budget: Budget, stack_bytes: usize) -> Result<Program<'a>, RunError> {
         if !checked.ok() {
             return Err(RunError::NotChecked);
         }
         let mut m = Machine::new(checked, budget);
+        m.set_stack_bytes(stack_bytes);
         for d in &checked.const_order {
             let Decl::Const { value, .. } = m.decl(*d) else {
                 continue;
