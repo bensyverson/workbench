@@ -26,6 +26,6 @@ The browser side of the page: it draws what the core sends and forwards what the
 
 
 - **A key feels slow on a very large file and the wasm call is small** → open `?trace`: the legs name where the time goes; the browser's own text layout of a 400 KB `<textarea>` is outside every leg and unmeasured headless. (confirmed 2026-12-04)
-- **Cmd+Z after an IME commit does nothing** → click Events at the bottom right (Ctrl+Option+E can type a character instead; in an artifact `?events` and `#events` may not arrive) and type the word again: a `skipped: a composition is open` line, or a `compositionstart` after the Cmd+Z keydown, says the IME still owns the text; `nothing to undo` says the core never recorded it. (confirmed 2026-12-04)
+- **Cmd+Z after an IME commit does nothing** → check the log's keydown: the input source's own layout names the key (Japanese Romaji is QWERTY, so a Dvorak Z is `key=/`), and compare TextEdit; `skipped: a composition is open` means the word was never committed. (confirmed 2026-12-05)
 - **`node --test web/test/` reports 0 tests run for the boundary file** → build the release wasm first. (confirmed 2026-12-04)
 - **The caret or selection sits off the painted text, worse further down** → measure in WebKit, not node: `sleepy eval file://…/target/page-slice/demo.html --file <script>` on the layers' computed fonts and line tops; a UA default font on any element in `.wb-hl` breaks the 20px pitch. (confirmed 2026-12-04)
