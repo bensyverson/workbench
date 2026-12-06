@@ -127,10 +127,12 @@ pub struct Compiler {
     ceiling: u32,
 }
 
-/// The cache key of an entry of a program: the emitter's version and the printed IR, which
-/// covers everything the module depends on. `wb-run`'s build key replaces it when it lands.
+/// The cache key of an entry of a program: the emitter's version and the printed IR with every
+/// expression's span, which covers everything the module depends on: a trap site is an expression's
+/// place, so two programs that print alike without spans must not share a module. `wb-run`'s build
+/// key replaces it when it lands.
 pub fn cache_key(ir: &Program, entry: &str) -> String {
-    let printed = bench_ir::print_program(ir);
+    let printed = bench_ir::print_program_with(ir, &bench_ir::PrintOptions { expr_spans: true });
     sha256_hex(format!("{EMITTER_VERSION}\n{entry}\n{printed}").as_bytes())
 }
 
