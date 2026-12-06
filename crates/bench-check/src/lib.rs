@@ -122,7 +122,12 @@ pub fn check(entry_path: &str, entry_text: &str, provider: &dyn SourceProvider) 
     modpartial::check_partial_builder(&src, &mut sema);
     recur::check_polymorphic_recursion(&mut sema);
     let const_order = decls::const_order(&src, &mut sema);
-    let mut checked = assemble(src, sema, diags, core_file, const_order);
+    let language_frames = sema
+        .languages
+        .iter()
+        .map(|l| (l.decl, handles::part_frames(&src, l)))
+        .collect();
+    let mut checked = assemble(src, sema, diags, core_file, const_order, language_frames);
     flow::run(&mut checked);
     advice::run(&mut checked);
     checked
@@ -139,6 +144,7 @@ fn assemble(
     mut diags: Vec<FileDiagnostic>,
     core_file: FileId,
     const_order: Vec<DeclRef>,
+    language_frames: wb_base::OrderedMap<DeclRef, Vec<String>>,
 ) -> Checked {
     let Sema {
         types,
@@ -208,5 +214,6 @@ fn assemble(
         data_globs,
         data_glob_files,
         data_sources,
+        language_frames,
     }
 }

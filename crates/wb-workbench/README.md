@@ -52,7 +52,7 @@ Each is reported to the integrator; a ruling can overturn one.
 - **`audio` is a member of the clock's enum** (`Pace { display, none, audio }`) so S122 can be written; passed over: S122 unreachable, which leaves a kept code with no case.
 - **A part's `clock` is called with `Program::hook_of`** (a small addition to bench-eval): `Program::hook` finds the first language that has the hook, and a workbench holds several languages. `site_span` and `program_decl` are the other two.
 - **The port reading is wb-run's** (`wb_run::language_at`, by the part's `let`; issue `fS5gMK`): `src/parts.rs` adds only the clock call and the params a part holds. `tests/ports.rs` shows the record's port listing and a part's own run agree on every fixture.
-- **A part's frames in the record** are every frame and unit its language can name (`frames::part_frames`, the list `frame_decl` resolves): its file's own frames, then each `use`'s, by name or, for a qualified `use "units"`, every unit it exports (issue `TnmUmg`).
+- **A part's frames in the record** are the checker's own list (`Checked::part_frames`, bench-check; issue `EoygN9`), not a second rule: the frames the part's package declares, then each `use`'s, by name or, for a `use` with no braces, every unit it exports (`TnmUmg`). `tests/frames.rs` holds the record's list to it.
 - **The tag walk** (`src/leaves.rs`) goes through a port's type and its syntax together (the checker keeps a tag beside the type's node), through records, unions, lists and aliases found by name in the same file or any other.
 
 ## kit/workbench's cases

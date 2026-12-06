@@ -155,6 +155,46 @@ struct InEntry {
     case: Option<Vec<(String, TyId)>>,
 }
 
+/// The frames and units a part's language can name: the frames its package declares and the
+/// frames its files import (`[frame.decl]`, `[frame.unit]`).
+pub(crate) fn part_frames(src: &Sources, lang: &LanguageInfo) -> Vec<String> {
+    let files = &src.files;
+    let pkg = files[lang.decl.file.0 as usize].pkg.clone();
+    let mut names: Vec<String> = Vec::new();
+    for (fi, f) in files.iter().enumerate() {
+        let same = fi == lang.decl.file.0 as usize || (pkg.is_some() && f.pkg == pkg);
+        if !same {
+            continue;
+        }
+        let scope = &src.scopes[fi];
+        for (n, d) in scope.own.iter() {
+            if matches!(decl_of(src, *d), Decl::Frame { .. }) && !names.contains(n) {
+                names.push(n.clone());
+            }
+        }
+        for (n, ds) in scope.imports.iter() {
+            if ds.iter().any(|d| matches!(decl_of(src, *d), Decl::Frame { .. })) && !names.contains(n) {
+                names.push(n.clone());
+            }
+        }
+        // A unit imported qualified (`use "units"`, no braces) is named by its bare spelling, as one
+        // imported by name is: `<part>.frame.<frame>` has no qualifier. A `use` with braces gives
+        // only the names it lists, though it gives its qualifier too.
+        for (u, target) in f.parsed.file.uses.iter().zip(&f.uses) {
+            let Some(q) = target.filter(|_| u.names.is_none()) else {
+                continue;
+            };
+            for (n, d) in src.scopes[q.0 as usize].own.iter() {
+                let exported = matches!(decl_of(src, *d), Decl::Frame { head, .. } if head.export);
+                if exported && !names.contains(n) {
+                    names.push(n.clone());
+                }
+            }
+        }
+    }
+    names
+}
+
 fn inputs(sema: &Sema, ports: &[PortDesc]) -> Vec<InEntry> {
     let mut v = Vec::new();
     for (i, p) in ports.iter().enumerate().filter(|(_, p)| p.input) {
@@ -288,44 +328,6 @@ impl Cx<'_> {
         self.sema.program_names.get(&src_decl).cloned().unwrap_or_default()
     }
 
-    /// The frames and units a part's language can name: the frames its package declares and the
-    /// frames its files import (`[frame.decl]`, `[frame.unit]`).
-    fn part_frames(&self, lang: &LanguageInfo) -> Vec<String> {
-        let files = &self.src.files;
-        let pkg = files[lang.decl.file.0 as usize].pkg.clone();
-        let mut names: Vec<String> = Vec::new();
-        for (fi, f) in files.iter().enumerate() {
-            let same = fi == lang.decl.file.0 as usize || (pkg.is_some() && f.pkg == pkg);
-            if !same {
-                continue;
-            }
-            let scope = &self.src.scopes[fi];
-            for (n, d) in scope.own.iter() {
-                if matches!(decl_of(self.src, *d), Decl::Frame { .. }) && !names.contains(n) {
-                    names.push(n.clone());
-                }
-            }
-            for (n, ds) in scope.imports.iter() {
-                if ds.iter().any(|d| matches!(decl_of(self.src, *d), Decl::Frame { .. })) && !names.contains(n) {
-                    names.push(n.clone());
-                }
-            }
-            // A unit imported qualified (`use "units"`) is named by its bare spelling, as one imported by
-            // name is: `<part>.frame.<frame>` has no qualifier.
-            for files in scope.qualifiers.values() {
-                for q in files {
-                    for (n, d) in self.src.scopes[q.0 as usize].own.iter() {
-                        let exported = matches!(decl_of(self.src, *d), Decl::Frame { head, .. } if head.export);
-                        if exported && !names.contains(n) {
-                            names.push(n.clone());
-                        }
-                    }
-                }
-            }
-        }
-        names
-    }
-
     /// `e` as a handle path (`<part>.in.<port>...`), when it is one: its type, or `None` when `e` is
     /// an ordinary member read.
     pub(crate) fn handle_path(&mut self, e: ExprId) -> Option<Out> {
@@ -418,7 +420,7 @@ impl Cx<'_> {
         let dir = segs[0].1.as_str();
         let seg_span = |c: &Self, i: usize| c.span(segs[i].0);
         if dir == "frame" {
-            let frames = self.part_frames(&lang);
+            let frames = part_frames(self.src, &lang);
             let Some((_, f)) = segs.get(1) else {
                 return self.miss(span, format!("`{part_name}.frame` names no frame."), "", &frames);
             };

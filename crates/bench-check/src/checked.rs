@@ -581,6 +581,9 @@ pub struct Checked {
     /// The `file` constant each `name <Name> from <file>...` kind reads (its path is in the kind's
     /// declaration): what `<n>.entry` looks the name up in (`[dataname.entry]`).
     pub data_sources: wb_base::OrderedMap<DeclRef, DeclRef>,
+    /// The frames and units each `language` block's part can name, by the block's declaration
+    /// (`Checked::part_frames`).
+    pub(crate) language_frames: wb_base::OrderedMap<DeclRef, Vec<String>>,
 }
 
 /// A `language` block, for the build and the run: the hooks live in the block's declaration, and
@@ -603,6 +606,15 @@ pub struct HookInfo {
 }
 
 impl Checked {
+    /// The frames and units a part of the `language` block `language` can name, by the spelling
+    /// `<part>.frame.<frame>` takes: the frames its package declares and those its files import,
+    /// by name or (a qualified `use`) every exported frame of the used file (`[frame.decl]`,
+    /// `[frame.unit]`). The checker's one list: a handle path is checked against it, and a host
+    /// that prints a part's frames reads it here rather than re-deriving it. Empty for a
+    /// declaration that is no `language` block.
+    pub fn part_frames(&self, language: DeclRef) -> &[String] {
+        self.language_frames.get(&language).map_or(&[], Vec::as_slice)
+    }
     /// No errors: the program may be run. Warnings (advice) do not count.
     pub fn ok(&self) -> bool {
         self.diagnostics

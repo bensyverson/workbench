@@ -18,7 +18,7 @@ pub use bench_rt::{
 };
 pub use bench_rt::{FuncVal, Key, ParamId, Rec, Val, same_value_zero, val_cmp, val_eq};
 pub use bench_rt::{fmt, value};
-pub use build::{BuildError, Built, HookRun, Level, Problem};
+pub use build::{BuildError, Built, HookRun, Level, Problem, find_programs};
 
 use bench_check::{Checked, DeclInfo, DeclRef, FileId};
 use bench_rt::Flow;

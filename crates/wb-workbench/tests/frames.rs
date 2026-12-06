@@ -191,3 +191,40 @@ fn a_unit_imported_qualified_is_among_the_part_frames() {
     // `<part>.frame.mm` names the unit, so the printed record lists it with the frames a part names.
     assert!(frames.contains(&"mm".to_string()), "{frames:?}");
 }
+
+// ---- one list of a part's frames (issue `EoygN9`) ----
+
+/// The record's frames of every part are the checker's own list (`Checked::part_frames`), over every
+/// package of the fixtures and a qualified `units` import: the composition holds no second rule.
+#[test]
+fn the_records_part_frames_are_the_checkers() {
+    let m = packages().with_package("qual", QUAL);
+    let entry = "bench 1\nuse \"workbench\" { Workbench }\nuse \"hub\" { Hub }\nuse \"plates\" { Plates }\nuse \"qual\" { Q }\nlet h = Hub()\nlet p = Plates()\nlet q = Q()\n\
+                 pub let w = Workbench()\n  .part(h)\n  .part(p)\n  .part(q)\n  .show(p)\n";
+    let ck = bench_check::check("main.bench", entry, &m);
+    assert!(
+        ck.ok(),
+        "{:?}",
+        ck.diagnostics.iter().map(|d| &d.diagnostic.message).collect::<Vec<_>>()
+    );
+    let mut built = bench_eval::Program::build(&ck, bench_eval::Budget::default()).unwrap_or_else(|e| panic!("{e:?}"));
+    let c = wb_workbench::compose(&ck, &mut built.program, "w");
+    let found = describe(&c);
+    let r = c.record.unwrap_or_else(|| panic!("no record:\n{found}"));
+    assert_eq!(r.parts.len(), 3);
+    for part in &r.parts {
+        let decl = built.program.program_decl(&part.name).expect("a part's let");
+        let Some(bench_check::DeclInfo::Const { ty }) = ck.decl(decl) else {
+            panic!("`{}` is no constant", part.name)
+        };
+        let bench_check::TyKind::Record(root) = ck.types.kind(*ty) else {
+            panic!("`{}` is no builder", part.name)
+        };
+        let lang = ck.languages.iter().find(|l| l.root == *root).expect("its language");
+        assert_eq!(part.frames, ck.part_frames(lang.decl), "part `{}`", part.name);
+    }
+    // The list is not empty by accident: `plates` declares frames, `qual` imports a unit qualified.
+    let frames_of = |n: &str| r.parts.iter().find(|p| p.name == n).expect("a part").frames.clone();
+    assert!(frames_of("p").contains(&"a".to_string()), "{:?}", frames_of("p"));
+    assert!(frames_of("q").contains(&"mm".to_string()), "{:?}", frames_of("q"));
+}

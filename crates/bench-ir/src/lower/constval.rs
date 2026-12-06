@@ -486,14 +486,15 @@ impl<'a> Lowerer<'a> {
                 continue;
             };
             let span = src_span(d.file, head.span);
-            let want = self.ir_ty(*ty, &Subst::new(), span)?;
             // A builder value is a chain written for build time (`B().t(1)`): bench-eval froze it
             // then, so it stays a constant with its value and has no initializer to run. It is
             // made where a hook reads it (`const_id`), not here: another Program of the file may
-            // hold a lambda this lowering does not take (a core function), and no hook reads it.
+            // hold a lambda this lowering does not take (a core function), and no hook reads it. Its type
+            // is not lowered either: a workbench's `Workbench()` holds handles, which no backend runs.
             if matches!(c.types.kind(*ty), bench_check::TyKind::Record(b) if c.builders.contains_key(b)) {
                 continue;
             }
+            let want = self.ir_ty(*ty, &Subst::new(), span)?;
             let cid = self.const_id(d, want, span)?;
             // A top-level param (`let <n> = param(..)`, `[param.make]`): the engines keep its live
             // value. A `let` that reads another param holds a reference to that one instead.

@@ -206,12 +206,10 @@ fn the_ir_engine_gives_the_tree_engine_hashes() {
     );
 }
 
-/// Red probe: bench-ir lowers a Program only by a `pub let` (`find_program` in
-/// crates/bench-ir/src/lower/program.rs), so a part's `let` falls back to bench-eval with the reason
-/// "no Program named <part>". Un-ignore when bench-ir finds a workbench file's part lets as bench-eval does.
+/// Every part of a composed run lowers on the IR (a part's `let` is not `pub`), so the run is not
+/// the tree engine under another name.
 #[test]
-#[ignore = "red probe: bench-ir lowers only a pub let, so every part falls back to bench-eval"]
-fn red_probe_each_part_runs_on_the_ir_interpreter() {
+fn each_part_runs_on_the_ir_interpreter() {
     for f in [camera(), survey()] {
         let options = RunOptions {
             engine: EngineKind::Ir,

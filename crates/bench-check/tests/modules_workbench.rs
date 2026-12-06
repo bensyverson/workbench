@@ -590,6 +590,23 @@ ok_files!(
     qual("  .edge(from: p.frame.mm, to: q.frame.a, scale: [0.001])"),
     MemorySources::new().with_package("qual", QUAL)
 );
+// A unit imported by name is the only one a brace import gives a handle: `use "units" { mm }` does not
+// make `km` nameable as `<part>.frame.km` through the `units` qualifier it also gives.
+const NAMED: &str = "bench 1\nuse \"units\" { mm }\n/// Cells, from the left; x right.\nframe a: 1\nrecord R { len: f64 @ mm, at: point1 @ a }\nexport builder Q { n: int = 0 }\nrecord State { out r: R }\npub language Q {\n  fn clock(p: Q) -> Clock { return .demand }\n  fn init(p: Q) -> State { return State(r: R(len: 0.0, at: 0.0)) }\n  fn step(st: inout State, p: Q) { }\n  fn text(st: State, p: Q) -> String { return \"q\" }\n}\n";
+ok_files!(
+    units_named_ok,
+    "wb.units",
+    qual("  .edge(from: p.frame.mm, to: q.frame.a, scale: [0.001])"),
+    MemorySources::new().with_package("qual", NAMED)
+);
+bad_files!(
+    units_named_only_that_unit_bad,
+    "wb.units",
+    codes::HANDLE_MISS,
+    qual("  .edge(from: p.frame.km, to: q.frame.a, scale: [1000000.0])"),
+    MemorySources::new().with_package("qual", NAMED),
+    "km"
+);
 bad_files!(
     units_qualified_miss_bad,
     "wb.units",

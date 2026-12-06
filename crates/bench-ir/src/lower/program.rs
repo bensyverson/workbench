@@ -5,28 +5,12 @@
 //! `p` is. The Program is named when the hooks are lowered (`lower_program`) only to find its
 //! constant (the value `Interp::program_value` gives a host).
 
-use bench_check::{Checked, DeclInfo, DeclRef, FileId, TyKind};
-use bench_syntax::ast::Decl;
+use bench_check::{Checked, DeclRef};
 
-/// The Program named `name`: a top-level `pub let` whose type is a language's root builder.
+/// The Program named `name`, by bench-eval's rule (`bench_eval::find_programs`): a top-level `pub
+/// let` whose type is a language's root builder, or such a `let` of a workbench file, `pub` or not.
 pub(crate) fn find_program(c: &Checked, name: &str) -> Option<DeclRef> {
-    for (fi, f) in c.files.iter().enumerate() {
-        if FileId(fi as u32) == c.core_file {
-            continue;
-        }
-        for (di, d) in f.parsed.file.decls.iter().enumerate() {
-            let Decl::Const { head, .. } = d else { continue };
-            let Some(DeclInfo::Const { ty }) = f.decls.get(di) else {
-                continue;
-            };
-            let is_root = matches!(c.types.kind(*ty), TyKind::Record(b) if c.languages.iter().any(|l| l.root == *b));
-            if head.public && is_root && head.name == name {
-                return Some(DeclRef {
-                    file: FileId(fi as u32),
-                    index: di as u32,
-                });
-            }
-        }
-    }
-    None
+    bench_eval::find_programs(c)
+        .into_iter()
+        .find_map(|(n, d)| (n == name).then_some(d))
 }

@@ -193,6 +193,11 @@ pub fn scenario_text(f: &Fixture, inputs: &[Input], until: Seconds, engine: Engi
         run.input(i.clone()).unwrap_or_else(|e| panic!("{e:?}"));
     }
     run.run_until(until);
+    // The engine asked for is the engine used: a part that fell back would pass parity as the tree.
+    for p in run.part_names() {
+        let used = run.part(p).expect("a part").engine();
+        assert_eq!(used.used, engine, "part `{p}`: {:?}", used.reason);
+    }
     let mut out = format!("workbench {}\n", f.composed.workbench);
     for (part, h) in run.init_hashes() {
         out.push_str(&format!("init {part} {}\n", hex(&h)));

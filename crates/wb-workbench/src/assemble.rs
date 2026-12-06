@@ -2,7 +2,7 @@
 
 use crate::cx::Cx;
 use crate::ends::Kind;
-use crate::frames::{Conversion, Graph, part_frames};
+use crate::frames::{Conversion, Graph};
 use crate::value::Sink;
 use crate::wires::Planned;
 use bench_check::{DeclInfo, DeclRef, TyKind};
@@ -64,7 +64,7 @@ fn parts(cx: &Cx) -> Vec<PartRec> {
                 names: vec![],
             });
         }
-        let frames = part_frames(cx, pi);
+        let frames = ck.part_frames(cx.parts[pi].language.decl).to_vec();
         out.push(PartRec {
             name: p.name.clone(),
             package: p.package.clone(),

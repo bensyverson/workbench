@@ -127,7 +127,7 @@ The run calls `clock`, `init`, `step` and `text` through `Hooks`, a trait it own
 - **The log**: an input a wire feeds (any address on that port) and a slider a param wire feeds take nothing from the log (N011), so a part's log never mixes a wire's records with outside ones on one queue. A slider goes to the parts that read it (`ParamRec::read_by`), so a part that does not read it does not wake.
 - **Seeds**: each part's `Rng` is seeded with the run's seed XOR the FNV-1a hash of the part's name, so two parts of one Program draw apart and a part keeps its stream whatever the `.part` order.
 - **A trap stops the part, not the workbench**: what is sent to a stopped part is dropped, and `stopped()` names it; the record keeps where each stopped.
-- **Not built**: a display-driven run (`Pacing::Display`, N022; the driver over a composition), rebuilds and frames in a composed log (N011), a rewind or timeline of a composition (replay runs from the start), re-planning on a rebuild. **The IR engine falls back to bench-eval for every part**: bench-ir lowers a Program only by a `pub let` (`red_probe_each_part_runs_on_the_ir_interpreter`).
+- **Not built**: a display-driven run (`Pacing::Display`, N022; the driver over a composition), rebuilds and frames in a composed log (N011), a rewind or timeline of a composition (replay runs from the start), re-planning on a rebuild. **Every part runs on the IR** when asked: bench-ir lowers a part's non-`pub` `let` by bench-eval's own rule (`bench_eval::find_programs`) and finds its hooks in the part's own language (`each_part_runs_on_the_ir_interpreter`; `scenario_text` asserts the engine used).
 
 ## kit/run's invariants here
 

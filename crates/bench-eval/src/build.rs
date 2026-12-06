@@ -56,8 +56,9 @@ pub struct HookRun {
 }
 
 /// The Programs of a checked program, in file and declaration order: each top-level `pub let`
-/// whose type is a `language`'s root builder (`[settle.program-def]`).
-pub(crate) fn find_programs(ck: &bench_check::Checked) -> Vec<(String, DeclRef)> {
+/// whose type is a `language`'s root builder (`[settle.program-def]`), or any such `let` of a
+/// workbench file. Public so bench-ir lowers the same list the tree engine runs.
+pub fn find_programs(ck: &bench_check::Checked) -> Vec<(String, DeclRef)> {
     let mut out = Vec::new();
     for (fi, f) in ck.files.iter().enumerate() {
         if FileId(fi as u32) == ck.core_file {

@@ -344,13 +344,21 @@ impl<'a> Lowerer<'a> {
         })
     }
 
-    /// The first hook called `name` of the checked program's `language` blocks, as
-    /// `bench_eval::Program::hook` finds it: the block and the hook's index in it.
+    /// The hook called `name`: of a Program's own language when one is being lowered (as
+    /// `bench_eval::Program::hook_of` finds it), else the first `language` block with it
+    /// (`Program::hook`). The block and the hook's index in it.
     fn find_hook(&self, name: &str) -> Option<(DeclRef, u32)> {
-        self.c
-            .languages
-            .iter()
-            .find_map(|l| l.hooks.iter().find(|h| h.name == name).map(|h| (l.decl, h.index)))
+        // A Program's own language comes first (`Program::hook_of`): files that hold several
+        // languages, as a workbench's parts do, give each part its own hooks.
+        let own = self.program.and_then(|d| match self.c.decl(d) {
+            Some(bench_check::DeclInfo::Const { ty }) => match self.c.types.kind(*ty) {
+                bench_check::TyKind::Record(b) => self.c.languages.iter().find(|l| l.root == *b),
+                _ => None,
+            },
+            _ => None,
+        });
+        let mut langs = self.c.languages.iter().filter(|l| own.is_none_or(|o| o.decl == l.decl));
+        langs.find_map(|l| l.hooks.iter().find(|h| h.name == name).map(|h| (l.decl, h.index)))
     }
 
     pub fn decl_name(&self, d: DeclRef) -> &str {
