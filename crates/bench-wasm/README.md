@@ -68,6 +68,7 @@ The budget statements read and write the run block exactly as bench-lir's README
 | `tests/common/decode.rs` | a wasm decoder for tests only; `instrs` and `bytes_of` give the round trip |
 | `tests/common/cases.rs` | hand-built programs using every node kind (arithmetic at four types, conversions, memory, control, status, budgets, heap with the prelude) and their calls |
 | `tests/fixture.rs` | writes and checks `tests/golden/cases.json`: each case's module hex and the interpreter's answers |
+| `tests/lowered_corpus.rs`, `tests/lowered/run.mjs` | every corpus program the lowering compiles, encoded: the Rust test checks each encodes and holds the interpreter's answers; `LOWERED_OUT=<path> cargo test -p bench-wasm --test lowered_corpus` writes them and `node crates/bench-wasm/tests/lowered/run.mjs <path>` runs each module in node (validation, status, trap record, counts, result bytes). Not wired into `npm test`: the fixture would churn with every lowering change |
 | `tests/wasm/encode.test.mjs` | instantiates every case in node against a stand-in core (memory, run block, `rt_chunk`, host functions), calls each function, and compares values, status, trap record, counts, live blocks and copies with the fixture; also `WebAssembly.validate`, the import list and the section ids |
 
 ## Traps

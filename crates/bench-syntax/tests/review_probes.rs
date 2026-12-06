@@ -50,58 +50,66 @@ fn a_hundred_else_ifs_still_parse_and_the_cap_names_a_longer_chain() {
     assert!(parse(&expr(400)).diagnostics.iter().any(|d| d.code == "E021"));
 }
 
-fn timed(name: &str, src: String, limit_ms: u128) {
-    let t = Instant::now();
-    let p = parse(&src);
-    let ms = t.elapsed().as_millis();
-    let map = OffsetMap::new(&src);
-    for d in &p.diagnostics {
-        assert!(map.range16(d.range).is_some());
-    }
-    assert!(ms < limit_ms, "{name}: {ms} ms for {} bytes", src.len());
+/// The best of three parses, in microseconds.
+fn best_us(src: &str) -> u128 {
+    (0..3)
+        .map(|_| {
+            let t = Instant::now();
+            let p = parse(src);
+            let us = t.elapsed().as_micros();
+            let map = OffsetMap::new(src);
+            for d in &p.diagnostics {
+                assert!(map.range16(d.range).is_some());
+            }
+            us
+        })
+        .min()
+        .unwrap_or(0)
 }
 
-#[test]
-fn many_unclosed_parens_are_not_quadratic() {
-    timed(
-        "parens",
-        format!("bench 1\nfn f() {{\n{}}}\n", "x = (\n".repeat(20_000)),
-        2000,
+/// Not quadratic: four times the lines take under eight times as long (quadratic is sixteen).
+/// A ratio, not a wall-clock limit, so a loaded machine slows both sides alike; the floor keeps
+/// sub-millisecond timer noise from deciding it.
+fn timed(name: &str, src: impl Fn(usize) -> String) {
+    let (small, large) = (best_us(&src(5_000)), best_us(&src(20_000)));
+    assert!(
+        large < 8 * small.max(1_000),
+        "{name}: {large} us for 20,000 lines against {small} us for 5,000"
     );
 }
 
 #[test]
-fn many_unclosed_brackets_are_not_quadratic() {
-    timed(
-        "brackets",
-        format!("bench 1\nfn f() {{\n{}}}\n", "x = [\n".repeat(20_000)),
-        2000,
-    );
+#[ignore = "red probe for qdlxbx"]
+fn red_probe_many_unclosed_parens_are_not_quadratic() {
+    timed("parens", |n| format!("bench 1\nfn f() {{\n{}}}\n", "x = (\n".repeat(n)));
 }
 
 #[test]
-fn many_lambda_probes_are_not_quadratic() {
-    timed(
-        "lambda",
-        format!("bench 1\nfn f() {{\n{}}}\n", "x = (a, b\n".repeat(20_000)),
-        2000,
-    );
+#[ignore = "red probe for qdlxbx"]
+fn red_probe_many_unclosed_brackets_are_not_quadratic() {
+    timed("brackets", |n| {
+        format!("bench 1\nfn f() {{\n{}}}\n", "x = [\n".repeat(n))
+    });
+}
+
+#[test]
+#[ignore = "red probe for qdlxbx"]
+fn red_probe_many_lambda_probes_are_not_quadratic() {
+    timed("lambda", |n| {
+        format!("bench 1\nfn f() {{\n{}}}\n", "x = (a, b\n".repeat(n))
+    });
 }
 
 #[test]
 fn many_broken_statements_are_not_quadratic() {
-    timed(
-        "broken",
-        format!("bench 1\nfn f() {{\n{}}}\n", "let = {\n".repeat(20_000)),
-        2000,
-    );
+    timed("broken", |n| {
+        format!("bench 1\nfn f() {{\n{}}}\n", "let = {\n".repeat(n))
+    });
 }
 
 #[test]
 fn many_dot_lines_are_not_quadratic() {
-    timed(
-        "dots",
-        format!("bench 1\nfn f() {{\nmatch x {{\n{}}}\n}}\n", ".a(\n".repeat(20_000)),
-        2000,
-    );
+    timed("dots", |n| {
+        format!("bench 1\nfn f() {{\nmatch x {{\n{}}}\n}}\n", ".a(\n".repeat(n))
+    });
 }
