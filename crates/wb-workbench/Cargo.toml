@@ -1,0 +1,17 @@
+[package]
+name = "wb-workbench"
+description = "The workbench composition check: from a built Workbench value, the composed record (parts, wires planned as data, params, edges, clock, page) and the diagnostics for every wire, loop, edge and clock that does not fit. It runs nothing."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+bench-check = { path = "../bench-check" }
+bench-eval = { path = "../bench-eval" }
+bench-rt = { path = "../bench-rt" }
+bench-syntax = { path = "../bench-syntax" }
+wb-base = { path = "../wb-base" }
+wb-run = { path = "../wb-run" }
+
+[lints]
+workspace = true

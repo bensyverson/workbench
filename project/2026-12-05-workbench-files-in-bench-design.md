@@ -239,6 +239,16 @@ Top-level verbs, beside `wb bench …` (which stays for one file or one Program)
 > - **`<port>[<n>]` of a port per declared name never fails** (the `MapKnown` read of a `step` parameter keyed by a name kind the Program declares), which retires the `?? <fallback>` the survey's `site` fixture needed; the fixture changed with it.
 > - **Frames named by a part** are the frames its package declares and the frames its package's files import (a unit imported from `units`, or a frame of another package).
 
+> **Decided in the build (session 55, leaf `3UM9Wl`):** `crates/wb-workbench` ([its README](../crates/wb-workbench/README.md)) builds the composition check and the composed record. Where the build had to choose:
+>
+> - **One struct, `Composed`, with a JSON form** (`to_json`, `to_text`); the composed run reads the struct, `wb show --json` prints the text. Reading it back is not built.
+> - **A frame no port uses may still be named and joined by an edge**: WORKBENCH.md's handle table says "a frame the part's language declares", and the survey fixture's frames are declared and untagged. Passed over: refusing such an edge (the review note of 3f837d40), which would refuse the survey. It would be right if an edge to an unused frame were a likelier typo than a package that tags later.
+> - **`.rename` and `.set` are judged by direction** (the field handle type has none): a rename written input first and a set on an output's field are S205 and S207. Passed over: two field handle types, `Field` of an input and of an output, which would move the check into the checker and double the kit's handle types for one rule.
+> - **B005 and B006 are the builder's own count rules** (A064, "never called" and "called 2 times"), not composition codes; the table says so.
+> - **`audio` is a member of `Pace`** so that S122 can be written and tested. Passed over: leaving S122 with no way to reach it.
+> - **A qualified `use "units"` lists its units under their bare spelling** in `<part>.frame.<frame>`, and a frame named like one is A077 (leaf `eELwO6`). Passed over: allowing the clash and naming the frame qualified, which a handle path cannot write.
+> - **Three small additions to bench-eval** (`Program::hook_of`, `site_span`, `program_decl`): a workbench holds several languages, so `hook` finds the wrong `clock`; sites are what put a finding at its step.
+
 ## 7. Order
 
 The JS path stays until the gallery's packages are Bench (the native design's section 6), so the Rust check is compared with kit/workbench on the same compositions by the composed record, not by a shadow run of one file in both languages: a JS workbench file and its Bench rewrite are two files. The designed camera and the survey cannot run whole in Bench until Lens Bench, the scene, the site, the rover and the tally are Bench packages (leaf `lens` and the gallery rewrite), so the build's tests use **fixture packages with those packages' port surfaces**: a lens part with the `camera` value output, a scene part with the `lens` value input and the `focusRequest` event output, and a site, rover and tally with the survey's wires. The real compositions replace the fixtures when their packages are ported.

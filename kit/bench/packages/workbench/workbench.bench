@@ -47,8 +47,8 @@ export record FieldSet {
   value: Value,
 }
 
-/// What steps the composed run ([wb.clock]).
-export enum Pace { display, none }
+/// What steps the composed run ([wb.clock]). `audio` is designed and not built: the composition refuses it (S122).
+export enum Pace { display, none, audio }
 
 /// What the page shows, before stage 3's views ([wb.page]). A share is a positive number.
 export union Cell {

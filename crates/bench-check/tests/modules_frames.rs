@@ -38,6 +38,20 @@ bad!(
     "use \"units\" { mm }\nframe mm: 1",
     "imports from `units`"
 );
+// A unit imported qualified is named by its bare spelling in a handle (`<part>.frame.mm`), so a frame of
+// that name would be two frames under one spelling (leaf eELwO6).
+bad!(
+    frame_decl_qualified_unit_name_bad,
+    "frame.decl",
+    codes::FRAME,
+    "use \"units\"\nframe mm: 1",
+    "imports from `units`"
+);
+ok!(
+    frame_decl_qualified_ok,
+    "frame.decl",
+    "use \"units\"\nframe Plate: 2\ntype Len = f64 @ units.mm"
+);
 ok!(
     frame_decl_import_ok,
     "frame.decl",

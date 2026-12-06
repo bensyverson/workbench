@@ -1,0 +1,198 @@
+{
+  "format": "wb-composed",
+  "workbench": "survey",
+  "parts": [
+    {
+      "name": "ground",
+      "package": "site",
+      "clock": "tick 1/20",
+      "ports": [
+        {
+          "name": "probe",
+          "direction": "in",
+          "kind": "value-each",
+          "type": "[Probe: Pos]",
+          "max": null,
+          "last": false,
+          "required": true,
+          "names": ["scout"]
+        },
+        {
+          "name": "taken",
+          "direction": "out",
+          "kind": "event",
+          "type": "[Taken max 4]",
+          "max": 4,
+          "last": false,
+          "required": false,
+          "names": []
+        },
+        {
+          "name": "left",
+          "direction": "out",
+          "kind": "value",
+          "type": "f64",
+          "max": null,
+          "last": false,
+          "required": false,
+          "names": []
+        }
+      ],
+      "frames": ["m"]
+    },
+    {
+      "name": "scout",
+      "package": "rover",
+      "clock": "tick 1/20",
+      "ports": [
+        {
+          "name": "drive",
+          "direction": "in",
+          "kind": "event",
+          "type": "[Drive max 4]",
+          "max": 4,
+          "last": false,
+          "required": false,
+          "names": []
+        },
+        {
+          "name": "at",
+          "direction": "out",
+          "kind": "value",
+          "type": "Pos",
+          "max": null,
+          "last": false,
+          "required": false,
+          "names": []
+        }
+      ],
+      "frames": ["d"]
+    },
+    {
+      "name": "log",
+      "package": "tally",
+      "clock": "demand",
+      "ports": [
+        {
+          "name": "mark",
+          "direction": "in",
+          "kind": "event",
+          "type": "[Mark max 4]",
+          "max": 4,
+          "last": false,
+          "required": false,
+          "names": []
+        },
+        {
+          "name": "left",
+          "direction": "in",
+          "kind": "value",
+          "type": "f64",
+          "max": null,
+          "last": false,
+          "required": false,
+          "names": []
+        }
+      ],
+      "frames": ["c"]
+    }
+  ],
+  "order": ["scout", "ground", "log"],
+  "wires": [
+    {
+      "from": "scout.out.at",
+      "to": "ground.in.probe.scout",
+      "kind": "value",
+      "fromType": "Pos",
+      "toType": "[Probe: Pos]",
+      "delay": false,
+      "overflow": null,
+      "renames": [],
+      "sets": [],
+      "conversions": [],
+      "queue": null
+    },
+    {
+      "from": "ground.out.taken",
+      "to": "log.in.mark",
+      "kind": "event",
+      "fromType": "[Taken max 4]",
+      "toType": "[Mark max 4]",
+      "delay": false,
+      "overflow": null,
+      "renames": [
+        ["worth", "points"]
+      ],
+      "sets": [],
+      "conversions": [],
+      "queue": {
+        "bound": 4,
+        "max": 4,
+        "steps": 1
+      }
+    },
+    {
+      "from": "ground.out.left",
+      "to": "log.in.left",
+      "kind": "value",
+      "fromType": "f64",
+      "toType": "f64",
+      "delay": false,
+      "overflow": null,
+      "renames": [],
+      "sets": [],
+      "conversions": [],
+      "queue": null
+    }
+  ],
+  "paramWires": [],
+  "params": [
+    {
+      "name": "reachSlider",
+      "kind": "f64",
+      "readBy": ["ground"]
+    },
+    {
+      "name": "speedSlider",
+      "kind": "f64",
+      "readBy": ["scout"]
+    }
+  ],
+  "edges": [
+    {
+      "from": "scout.d",
+      "to": "ground.m",
+      "scale": [1],
+      "offset": [0, 0]
+    },
+    {
+      "from": "log.c",
+      "to": "ground.m",
+      "scale": [1],
+      "offset": [2, 2]
+    }
+  ],
+  "clock": "display",
+  "page": {
+    "row": [
+      [
+        1,
+        {
+          "part": "ground"
+        }
+      ],
+      [
+        1,
+        {
+          "view": "controls"
+        }
+      ],
+      [
+        1,
+        {
+          "part": "log"
+        }
+      ]
+    ]
+  }
+}

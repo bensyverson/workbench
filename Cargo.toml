@@ -13,6 +13,7 @@ members = [
     "crates/bench-lir",
     "crates/bench-wasm",
     "crates/wb-run",
+    "crates/wb-workbench",
     "crates/wb-abi",
     "crates/wb-bundle",
     "crates/wb-commands",

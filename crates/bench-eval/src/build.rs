@@ -122,6 +122,33 @@ impl<'a> Program<'a> {
         self.m.consts.get(d)
     }
 
+    /// The `let` of the Program `name`.
+    pub fn program_decl(&self, name: &str) -> Option<DeclRef> {
+        self.programs.iter().find(|(n, _)| n == name).map(|(_, d)| *d)
+    }
+
+    /// Where a chain item was written: the file and span a builder value's site id names (the
+    /// hidden item-sites field of a builder value, `[value.fields]`). `None` for the `-1` a chain
+    /// built at run time gets.
+    pub fn site_span(&self, id: i64) -> Option<(FileId, Span)> {
+        usize::try_from(id).ok().and_then(|i| self.m.sites.get(i)).copied()
+    }
+
+    /// Calls the hook `hook` of the language whose `language` block is `language`, where `hook`
+    /// finds the first language that has it. A composition reads each part's own `clock`.
+    pub fn hook_of(&mut self, language: DeclRef, hook: &str, args: Vec<Val>) -> Result<HookRun, RunError> {
+        let ck = self.m.ck;
+        let found = ck
+            .languages
+            .iter()
+            .find(|l| l.decl == language)
+            .and_then(|l| l.hooks.iter().find(|h| h.name == hook).map(|h| (l, h)));
+        let Some((lang, h)) = found else {
+            return Err(RunError::NoSuchFunction(hook.to_string()));
+        };
+        self.hook_full(lang, h, args)
+    }
+
     fn language_of(&self, d: DeclRef) -> Option<&'a LanguageInfo> {
         let ck = self.m.ck;
         let Some(DeclInfo::Const { ty }) = ck.decl(d) else {

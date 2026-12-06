@@ -178,3 +178,15 @@ dependencies = [
  "wb-abi",
  "wb-core",
 ]
+
+[[package]]
+name = "wb-workbench"
+version = "0.1.0"
+dependencies = [
+ "bench-check",
+ "bench-eval",
+ "bench-rt",
+ "bench-syntax",
+ "wb-base",
+ "wb-run",
+]

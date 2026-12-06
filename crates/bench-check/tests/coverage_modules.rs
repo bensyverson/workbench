@@ -234,6 +234,10 @@ const WB_EXEMPT: &[(&str, &str)] = &[
     ),
     ("wb.part-clock", "S128: a part's clock, the composition's (leaf 3UM9Wl)"),
     (
+        "wb.param-wire",
+        "S201, S112, S117, S118 and S102 on a param wire: the composition's, tests/rules.rs of wb-workbench",
+    ),
+    (
         "wb.instant-zero",
         "the composed run's first instant: wb-run (leaf 3UM9Wl)",
     ),

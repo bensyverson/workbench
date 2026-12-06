@@ -310,6 +310,18 @@ impl Cx<'_> {
                     names.push(n.clone());
                 }
             }
+            // A unit imported qualified (`use "units"`) is named by its bare spelling, as one imported by
+            // name is: `<part>.frame.<frame>` has no qualifier.
+            for files in scope.qualifiers.values() {
+                for q in files {
+                    for (n, d) in self.src.scopes[q.0 as usize].own.iter() {
+                        let exported = matches!(decl_of(self.src, *d), Decl::Frame { head, .. } if head.export);
+                        if exported && !names.contains(n) {
+                            names.push(n.clone());
+                        }
+                    }
+                }
+            }
         }
         names
     }

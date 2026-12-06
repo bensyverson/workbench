@@ -1,0 +1,181 @@
+{
+  "format": "wb-composed",
+  "workbench": "camera",
+  "parts": [
+    {
+      "name": "design",
+      "package": "lensbench",
+      "clock": "demand",
+      "ports": [
+        {
+          "name": "focusAt",
+          "direction": "in",
+          "kind": "event",
+          "type": "[FocusAt]",
+          "max": 1,
+          "last": true,
+          "required": false,
+          "names": []
+        },
+        {
+          "name": "camera",
+          "direction": "out",
+          "kind": "value",
+          "type": "Camera",
+          "max": null,
+          "last": false,
+          "required": false,
+          "names": []
+        }
+      ],
+      "frames": ["ahead", "section", "mm"]
+    },
+    {
+      "name": "stage",
+      "package": "scene",
+      "clock": "demand",
+      "ports": [
+        {
+          "name": "lens",
+          "direction": "in",
+          "kind": "value",
+          "type": "Lens",
+          "max": null,
+          "last": false,
+          "required": false,
+          "names": []
+        },
+        {
+          "name": "tap",
+          "direction": "in",
+          "kind": "event",
+          "type": "[Tap max 4]",
+          "max": 4,
+          "last": false,
+          "required": false,
+          "names": []
+        },
+        {
+          "name": "focusRequest",
+          "direction": "out",
+          "kind": "event",
+          "type": "[FocusRequest max 4]",
+          "max": 4,
+          "last": false,
+          "required": false,
+          "names": []
+        }
+      ],
+      "frames": ["depth", "map", "mm"]
+    }
+  ],
+  "order": ["design", "stage"],
+  "wires": [
+    {
+      "from": "design.out.camera",
+      "to": "stage.in.lens",
+      "kind": "value",
+      "fromType": "Camera",
+      "toType": "Lens",
+      "delay": false,
+      "overflow": null,
+      "renames": [],
+      "sets": [],
+      "conversions": [
+        {
+          "field": "focus",
+          "kind": "point",
+          "rate": false,
+          "from": "design.ahead",
+          "to": "stage.depth",
+          "scale": [0.001],
+          "offset": [0],
+          "text": "focus: design.ahead -> stage.depth, point, x0.001 +0"
+        }
+      ],
+      "queue": null
+    },
+    {
+      "from": "stage.out.focusRequest",
+      "to": "design.in.focusAt",
+      "kind": "event",
+      "fromType": "[FocusRequest max 4]",
+      "toType": "[FocusAt]",
+      "delay": true,
+      "overflow": null,
+      "renames": [
+        ["distance", "to"]
+      ],
+      "sets": [],
+      "conversions": [
+        {
+          "field": "to",
+          "kind": "point",
+          "rate": false,
+          "from": "stage.depth",
+          "to": "design.ahead",
+          "scale": [1000],
+          "offset": [0],
+          "text": "to: stage.depth -> design.ahead, point, x1000 +0"
+        }
+      ],
+      "queue": null
+    }
+  ],
+  "paramWires": [],
+  "params": [
+    {
+      "name": "sensor",
+      "kind": "f64",
+      "readBy": ["design"]
+    },
+    {
+      "name": "fnumber",
+      "kind": "f64",
+      "readBy": ["design"]
+    },
+    {
+      "name": "objdist",
+      "kind": "f64",
+      "readBy": ["design"]
+    }
+  ],
+  "edges": [
+    {
+      "from": "design.ahead",
+      "to": "stage.depth",
+      "scale": [0.001],
+      "offset": [0]
+    }
+  ],
+  "clock": "none",
+  "page": {
+    "row": [
+      [
+        10,
+        {
+          "part": "design"
+        }
+      ],
+      [
+        4,
+        {
+          "column": [
+            [
+              3,
+              {
+                "part": "stage"
+              }
+            ],
+            [
+              1,
+              {
+                "view": "controls"
+              }
+            ]
+          ]
+        }
+      ]
+    ]
+  }
+}

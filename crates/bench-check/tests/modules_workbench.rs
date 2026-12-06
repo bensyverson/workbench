@@ -471,14 +471,17 @@ bad_pkg!(
 );
 
 // ---- [wb.param-wire] a param wire feeds the slider itself ----
+// What a param wire must carry (S201), and that a slider takes one wire (S112), never a part's own
+// output (S117) and no option (S102), is the composition's: crates/wb-workbench's tests/rules.rs.
+// Here, only that `to:` takes a slider as an `In`.
 ok_pkg!(
-    param_wire_ok,
-    "wb.param-wire",
+    param_wire_sink_ok,
+    "wb.wire",
     survey("  .wire(from: ground.out.left, to: reachSlider)")
 );
 bad_pkg!(
-    param_wire_bad,
-    "wb.param-wire",
+    param_wire_sink_bad,
+    "wb.wire",
     codes::MISMATCH,
     survey("  .wire(from: ground.out.left, to: 3.5)"),
     "Sink"
@@ -573,10 +576,41 @@ bad_files!(
     "imports from `units`"
 );
 
+// A unit imported qualified (`use "units"`, a port tagged `f64 @ units.mm`) is named by its bare
+// spelling in a frame handle, as one imported by name is (leaf eELwO6).
+const QUAL: &str = "bench 1\nuse \"units\"\n/// Cells, from the left; x right.\nframe a: 1\nrecord R { len: f64 @ units.mm, at: point1 @ a }\nexport builder Q { n: int = 0 }\nrecord State { out r: R }\npub language Q {\n  fn clock(p: Q) -> Clock { return .demand }\n  fn init(p: Q) -> State { return State(r: R(len: 0.0, at: 0.0)) }\n  fn step(st: inout State, p: Q) { }\n  fn text(st: State, p: Q) -> String { return \"q\" }\n}\n";
+fn qual(steps: &str) -> String {
+    format!(
+        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"qual\" {{ Q }}\nlet p = Q()\nlet q = Q()\npub let w = Workbench()\n  .part(p)\n  .part(q)\n{steps}\n  .show(p)\n"
+    )
+}
+ok_files!(
+    units_qualified_ok,
+    "wb.units",
+    qual("  .edge(from: p.frame.mm, to: q.frame.a, scale: [0.001])"),
+    MemorySources::new().with_package("qual", QUAL)
+);
+bad_files!(
+    units_qualified_miss_bad,
+    "wb.units",
+    codes::HANDLE_MISS,
+    qual("  .edge(from: p.frame.parsec, to: q.frame.a, scale: [1000.0])"),
+    MemorySources::new().with_package("qual", QUAL),
+    "parsec"
+);
+
 // ---- [wb.clock] and [wb.page]: the steps' own types ----
 ok_pkg!(clock_ok, "wb.clock", cam("  .clock(.none)"));
+// `.clock` is at most once: the builder's own count rule (WORKBENCH.md's B006).
 bad_pkg!(
     clock_bad,
+    "wb.clock",
+    codes::BUILDER_COUNT,
+    cam("  .clock(.none)\n  .clock(.display)"),
+    "called 2 times"
+);
+bad_pkg!(
+    clock_member_bad,
     "wb.clock",
     codes::NO_MEMBER,
     cam("  .clock(.sometimes)"),
@@ -589,6 +623,21 @@ ok_pkg!(
         ".show(design)",
         ".show(.column(items: [(3, design), (1, .row(items: [(1, stage), (1, .state)]))]))"
     )
+);
+// `.show` is required and once: the builder's own rules (WORKBENCH.md's B005 and B006).
+bad_pkg!(
+    page_required_bad,
+    "wb.page",
+    codes::BUILDER_COUNT,
+    cam("").replace("\n  .show(design)", ""),
+    "never called"
+);
+bad_pkg!(
+    page_once_bad,
+    "wb.page",
+    codes::BUILDER_COUNT,
+    cam("").replace(".show(design)", ".show(design)\n  .show(stage)"),
+    "called 2 times"
 );
 bad_pkg!(
     page_bad,

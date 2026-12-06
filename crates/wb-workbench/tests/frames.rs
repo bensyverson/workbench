@@ -1,0 +1,175 @@
+//! `[wb.frames]`, `[wb.edge]`, `[wb.units]`, `[wb.untagged]`, `[wb.frame-path]`: what a wire carries
+//! across frames and what an edge may say. Parts are two `Plates`, `p` and `q`, each with frames `a`,
+//! `b` (1-D) and `sq`, `sr` (2-D) of its own, sharing the units `mm` and `m` (tests/common).
+
+mod common;
+use common::*;
+
+fn plates(steps: &str) -> wb_workbench::Composition {
+    file("let p = Plates()\nlet q = Plates()\n", &["p", "q"], steps)
+}
+
+const READING_TO_METRIC: &str = "  .wire(from: p.out.reading, to: q.in.want_metric)\n";
+
+// ---- [wb.units] and [wb.frames] ----
+
+#[test]
+fn units_ok_two_units_of_the_kit_need_no_edge() {
+    clean(&plates("  .wire(from: p.out.lens, to: q.in.want_lenm)"));
+}
+
+#[test]
+fn frames_ok_a_point_and_a_quantity_cross_an_edge() {
+    clean(&plates(&format!(
+        "{READING_TO_METRIC}  .edge(from: p.frame.a, to: q.frame.b, scale: [0.001], offset: [0.0])"
+    )));
+}
+
+#[test]
+fn frames_ok_an_event_record_converts_too() {
+    clean(&plates(
+        "  .wire(from: p.out.ping, to: q.in.heard)\n  .edge(from: p.frame.a, to: q.frame.b, scale: [0.001])",
+    ));
+}
+
+#[test]
+fn frames_ok_a_second_path_that_agrees() {
+    clean(&plates(&format!(
+        "{READING_TO_METRIC}  .edge(from: p.frame.a, to: q.frame.b, scale: [0.001])\n  .edge(from: p.frame.a, to: q.frame.b, scale: [0.001])"
+    )));
+}
+
+// ---- [wb.frame-path] ----
+
+#[test]
+fn s251_tagged_on_both_sides_with_no_path_names_the_edge_that_would_join_them() {
+    let c = plates(READING_TO_METRIC);
+    only(&c, "S251", "p.frame.a");
+    refused(&c, "S251", "q.frame.b");
+    refused(&c, "S251", ".edge(");
+}
+
+#[test]
+fn s253_two_paths_that_disagree() {
+    let c = plates(
+        "  .edge(from: p.frame.a, to: q.frame.b, scale: [2.0])\n  .edge(from: p.frame.a, to: q.frame.b, scale: [3.0])",
+    );
+    only(&c, "S253", "p.a");
+}
+
+#[test]
+fn s254_a_quantity_across_a_scale_that_differs_per_axis() {
+    let c = plates(
+        "  .wire(from: p.out.grid, to: q.in.want_gridr)\n  .edge(from: p.frame.sq, to: q.frame.sr, scale: [1.0, 2.0])",
+    );
+    only(&c, "S254", "size");
+}
+
+#[test]
+fn s254_ok_one_scale_on_every_axis_or_a_flip() {
+    clean(&plates(
+        "  .wire(from: p.out.grid, to: q.in.want_gridr)\n  .edge(from: p.frame.sq, to: q.frame.sr, scale: [2.0, 2.0], offset: [1.0, 1.0])",
+    ));
+    clean(&plates(
+        "  .wire(from: p.out.grid, to: q.in.want_gridr)\n  .edge(from: p.frame.sq, to: q.frame.sr, scale: [1.0, -1.0])",
+    ));
+}
+
+#[test]
+fn s255_a_point_into_a_vector_or_the_reverse() {
+    let c = plates(
+        "  .wire(from: p.out.grid, to: q.in.want_skew)\n  .edge(from: p.frame.sq, to: q.frame.sr, scale: [1.0])",
+    );
+    only(&c, "S255", "push");
+}
+
+// ---- [wb.untagged] ----
+
+#[test]
+fn s252_a_tagged_port_into_an_untagged_one() {
+    let c = plates("  .wire(from: p.out.reading, to: q.in.want_bare)");
+    assert_eq!(codes(&c), ["S252", "S252"], "{}", describe(&c));
+    refused(&c, "S252", "untagged");
+    refused(&c, "S252", "edge");
+}
+
+#[test]
+fn s252_an_untagged_port_into_a_tagged_one() {
+    let c = plates("  .wire(from: p.out.bare, to: q.in.want_reading)");
+    assert_eq!(codes(&c), ["S252", "S252"], "{}", describe(&c));
+}
+
+#[test]
+fn untagged_ok_two_untagged_ports_connect() {
+    clean(&plates("  .wire(from: p.out.bare, to: q.in.want_bare)"));
+}
+
+// ---- [wb.edge] ----
+
+#[test]
+fn edge_ok_between_frames_no_port_carries() {
+    // A part names any frame its package declares, whether or not a port is tagged with it: the
+    // survey's `d` and `m` are declared, and no wire carries a number measured in them.
+    clean(&plates(
+        "  .edge(from: p.frame.sq, to: q.frame.sr, scale: [2.0, 2.0], offset: [1.0, 1.0])",
+    ));
+}
+
+#[test]
+fn edge_ok_a_unit_to_a_frame_with_no_offset() {
+    clean(&plates("  .edge(from: p.frame.mm, to: q.frame.a, scale: [0.001])"));
+}
+
+#[test]
+fn s257_a_scale_of_zero() {
+    only(
+        &plates("  .edge(from: p.frame.a, to: q.frame.b, scale: [0.0])"),
+        "S257",
+        "scale of 0",
+    );
+}
+
+#[test]
+fn s257_the_wrong_number_of_numbers() {
+    only(
+        &plates("  .edge(from: p.frame.a, to: q.frame.b, scale: [1.0, 2.0])"),
+        "S257",
+        "numbers",
+    );
+}
+
+#[test]
+fn s257_frames_of_different_dims() {
+    only(
+        &plates("  .edge(from: p.frame.a, to: q.frame.sr, scale: [1.0])"),
+        "S257",
+        "dims",
+    );
+}
+
+#[test]
+fn s257_two_frames_of_one_part() {
+    only(
+        &plates("  .edge(from: p.frame.a, to: p.frame.b, scale: [1.0])"),
+        "S257",
+        "one part",
+    );
+}
+
+#[test]
+fn s257_an_offset_on_an_edge_out_of_a_unit() {
+    only(
+        &plates("  .edge(from: p.frame.mm, to: q.frame.a, scale: [1.0], offset: [5.0])"),
+        "S257",
+        "unit",
+    );
+}
+
+#[test]
+fn s257_an_edge_between_two_units_of_one_module() {
+    only(
+        &plates("  .edge(from: p.frame.mm, to: q.frame.m, scale: [1000.0])"),
+        "S257",
+        "units",
+    );
+}
