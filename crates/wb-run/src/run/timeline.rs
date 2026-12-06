@@ -25,6 +25,7 @@ pub(super) struct Checkpoint {
     epoch: usize,
     set_params: std::collections::BTreeMap<String, f64>,
     build_events: usize,
+    rebuild_inits: usize,
     notes: usize,
     slowdown: super::Slowdown,
     /// The slowdown note as it stood (it is rewritten in place).
@@ -72,6 +73,7 @@ impl<'a> Run<'a> {
             epoch: self.cur.id,
             set_params: self.set_params.clone(),
             build_events: self.build_events.len(),
+            rebuild_inits: self.rebuild_inits.len(),
             notes: self.notes.len(),
             slowdown: self.slowdown.clone(),
             slow_note: self.slowdown.note_index().and_then(|i| self.notes.get(i).cloned()),
@@ -112,10 +114,16 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// Drops the parked builds no checkpoint stands on: a rewind lands on a checkpoint, so only
+    /// those can be brought back.
+    pub(super) fn prune_parked(&mut self) {
+        self.parked.retain(|e| self.checkpoints.iter().any(|c| c.epoch == e.id));
+    }
+
     fn restore(&mut self, i: usize) {
         self.checkpoints.truncate(i + 1);
         self.switch_to(self.checkpoints[i].epoch);
-        self.parked.retain(|e| self.checkpoints.iter().any(|c| c.epoch == e.id));
+        self.prune_parked();
         let cp = &self.checkpoints[i];
         self.state = cp.state.clone();
         self.rng = cp.rng;
@@ -134,6 +142,7 @@ impl<'a> Run<'a> {
         self.carry_at = cp.carry_at;
         self.hashes.truncate(cp.hashes);
         self.build_events.truncate(cp.build_events);
+        self.rebuild_inits.truncate(cp.rebuild_inits);
         self.notes.truncate(cp.notes);
         self.slowdown = cp.slowdown.clone();
         if let (Some(i), Some(n)) = (cp.slowdown.note_index(), cp.slow_note.clone()) {

@@ -64,6 +64,18 @@ fn divergence(run: &Run, record: &RunRecord) -> Option<RunError> {
     if run.init_hash() != record.init {
         return diverged(None, "the state `init` makes differs".to_string());
     }
+    if let Some(marks) = &record.rebuild_inits
+        && run.rebuild_inits() != marks.as_slice()
+    {
+        return diverged(
+            None,
+            format!(
+                "the state a rebuild's `init` makes differs (the replay landed {} rebuilds, the run {})",
+                run.rebuild_inits().len(),
+                marks.len()
+            ),
+        );
+    }
     let (now, then) = (run.hashes(), &record.hashes);
     for (a, b) in now.iter().zip(then) {
         if a.t != b.t {

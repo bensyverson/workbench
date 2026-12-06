@@ -1,0 +1,141 @@
+//! Reading an outside input as the build in force takes it: which port or param it goes to, and its
+//! value as the Program's own type (N011, N012, N008).
+
+use super::{Run, RunError, epoch, refuse};
+use crate::codes::*;
+use crate::log::{Input, InputKind};
+use crate::ports::PortKind;
+use bench_eval::Rec;
+use bench_rt::Val;
+use std::rc::Rc;
+use wb_base::Value;
+
+impl<'a> Run<'a> {
+    pub(super) fn event_input(&self, input: &Input) -> Result<(usize, Val), RunError> {
+        let by_port = self.cur.lang.ports.iter().position(|p| p.name == input.name);
+        let (i, j) = match by_port {
+            Some(i)
+                if matches!(
+                    self.cur.lang.ports[i].kind,
+                    PortKind::EventIn { .. } | PortKind::EventLast { .. }
+                ) =>
+            {
+                (i, input.value.clone())
+            }
+            Some(_) => return Err(self.no_input(input, "event")),
+            None => {
+                let i = self
+                    .cur
+                    .lang
+                    .ports
+                    .iter()
+                    .position(
+                        |p| matches!(&p.kind, PortKind::EventIn { cases: Some(cs), .. } if cs.contains(&input.name)),
+                    )
+                    .ok_or_else(|| self.no_input(input, "event"))?;
+                // A union port's case is an input of its own (`[port.union]`): its value is the
+                // case's fields, or nothing for a case with none.
+                let fields = match &input.value {
+                    Value::Null => None,
+                    Value::Object(o) if o.is_empty() => None,
+                    v => Some(v.clone()),
+                };
+                let j = match fields {
+                    None => Value::string(input.name.clone()),
+                    Some(f) => Value::object([(input.name.clone(), f)]),
+                };
+                (i, j)
+            }
+        };
+        let v = self
+            .cur
+            .program
+            .json_to_val(&self.name, self.cur.lang.ports[i].item, &j)
+            .map_err(|e| refuse(N012, format!("the event `{}` does not read: {e}", input.name)))?;
+        Ok((i, v))
+    }
+
+    pub(super) fn value_input(&self, input: &Input) -> Result<(usize, Val), RunError> {
+        let i = self
+            .cur
+            .lang
+            .ports
+            .iter()
+            .position(|p| p.name == input.name && matches!(p.kind, PortKind::Value { .. }))
+            .ok_or_else(|| self.no_input(input, "value"))?;
+        let v = self
+            .cur
+            .program
+            .json_to_val(&self.name, self.cur.lang.ports[i].ty, &input.value)
+            .map_err(|e| refuse(N012, format!("the value of `{}` does not read: {e}", input.name)))?;
+        Ok((i, v))
+    }
+
+    pub(super) fn param_input(&self, input: &Input) -> Result<(usize, Val), RunError> {
+        let i = self
+            .cur
+            .lang
+            .params
+            .iter()
+            .position(|p| p.name == input.name)
+            .ok_or_else(|| self.no_input(input, "param"))?;
+        let param = &self.cur.lang.params[i];
+        let misfit = |why: String| refuse(N008, format!("the param `{}` cannot take {why}", input.name));
+        let x = input
+            .value
+            .as_f64()
+            .ok_or_else(|| misfit(format!("{}: it takes a number", wb_base::canonical(&input.value))))?;
+        if let Some(why) = epoch::misfit(param, x) {
+            return Err(misfit(why));
+        }
+        let Some(Val::Record(old)) = self.cur.program.constant_value(param.decl) else {
+            return Err(misfit("a value: it holds no param".to_string()));
+        };
+        let field = if param.int { Val::Int(x as i64) } else { Val::F64(x) };
+        let v = Val::Record(Rc::new(Rec {
+            decl: old.decl,
+            index: 0,
+            fields: vec![field],
+        }));
+        Ok((i, v))
+    }
+
+    pub(super) fn no_input(&self, input: &Input, kind: &str) -> RunError {
+        let names: Vec<String> = match input.kind {
+            InputKind::Rebuild | InputKind::Frame => Vec::new(),
+            InputKind::Param => self.cur.lang.params.iter().map(|p| p.name.clone()).collect(),
+            InputKind::Value => self
+                .cur
+                .lang
+                .ports
+                .iter()
+                .filter(|p| matches!(p.kind, PortKind::Value { .. }))
+                .map(|p| p.name.clone())
+                .collect(),
+            InputKind::Event => self
+                .cur
+                .lang
+                .ports
+                .iter()
+                .flat_map(|p| match &p.kind {
+                    PortKind::EventIn { cases: Some(cs), .. } => cs.clone(),
+                    PortKind::EventIn { .. } | PortKind::EventLast { .. } => vec![p.name.clone()],
+                    _ => Vec::new(),
+                })
+                .collect(),
+        };
+        refuse(
+            N011,
+            format!(
+                "`{}` is no {kind} input of `{}` (its {kind} inputs: {})",
+                input.name,
+                self.name,
+                if names.is_empty() {
+                    "none".to_string()
+                } else {
+                    names.join(", ")
+                }
+            ),
+        )
+    }
+}

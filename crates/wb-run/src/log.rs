@@ -192,6 +192,10 @@ pub struct RunRecord {
     pub pacing: crate::run::Pacing,
     pub catch_up: Seconds,
     pub init: [u8; 32],
+    /// The hash of the state each landed rebuild's `init` made, in order (a rebuild that changed
+    /// nothing or failed makes none): a rebuild whose `init` alone differs, with no step after
+    /// it, shows only here. `None` is a record written before the marks; it is not compared.
+    pub rebuild_inits: Option<Vec<[u8; 32]>>,
     pub hashes: Vec<StepHash>,
     pub t: Seconds,
     pub stopped: Option<Seconds>,
@@ -220,6 +224,12 @@ impl RunRecord {
             ("pacing", Value::string(self.pacing.as_str())),
             ("catchUp", Value::string(self.catch_up.text())),
             ("init", Value::string(hex(&self.init))),
+            (
+                "rebuildInits",
+                self.rebuild_inits.as_ref().map_or(Value::Null, |marks| {
+                    Value::Array(marks.iter().map(|h| Value::string(hex(h))).collect())
+                }),
+            ),
             (
                 "hashes",
                 Value::Array(
@@ -308,11 +318,23 @@ impl RunRecord {
             None | Some(Value::Null) => None,
             v => Some(time_at(v, "$.stopped")?),
         };
+        let rebuild_inits = match j.get("rebuildInits") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(
+                v.as_array()
+                    .ok_or("$.rebuildInits: expected an array")?
+                    .iter()
+                    .enumerate()
+                    .map(|(i, x)| hash_at(Some(x), &format!("$.rebuildInits[{i}]")))
+                    .collect::<Result<_, _>>()?,
+            ),
+        };
         Ok(RunRecord {
             log,
             pacing,
             catch_up,
             init: hash_at(j.get("init"), "$.init")?,
+            rebuild_inits,
             hashes,
             t: time_at(j.get("T"), "$.T")?,
             stopped,

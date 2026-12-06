@@ -17,7 +17,6 @@ pub const N005: &str = "N005";
 pub const N006: &str = "N006";
 pub const N008: &str = "N008";
 pub const N009: &str = "N009";
-pub const N010: &str = "N010";
 pub const N011: &str = "N011";
 pub const N012: &str = "N012";
 pub const N015: &str = "N015";
@@ -26,6 +25,7 @@ pub const N017: &str = "N017";
 pub const N021: &str = "N021";
 pub const N022: &str = "N022";
 pub const N023: &str = "N023";
+pub const N024: &str = "N024";
 
 /// Every code this crate gives; the README's Codes table is this list.
 pub const CODES: &[Code] = &[
@@ -51,10 +51,6 @@ pub const CODES: &[Code] = &[
         "A param input whose value does not fit the param: not a number, not whole for a `Param<int>`, or outside its `in:` range",
     ),
     error(N009, "No Program of that name in the checked files"),
-    error(
-        N010,
-        "A rebuild input in a run with no source to rebuild from: it was started from a checked program, not from text",
-    ),
     error(
         N011,
         "An input naming no input of the Program's `step`, or of another kind (an event to a value input, a value to an event input, any input to an output, `t` or `rng`), or no param",
@@ -83,5 +79,9 @@ pub const CODES: &[Code] = &[
     error(
         N023,
         "A step whose value input has no default and no value yet: give it one with a value input at or before the step",
+    ),
+    error(
+        N024,
+        "A rebuild input in a run with no source to rebuild from: it was started from a checked program, not from text",
     ),
 ];

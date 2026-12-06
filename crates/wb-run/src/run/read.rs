@@ -1,0 +1,131 @@
+//! What a run shows: its state, outputs, params, log, hashes and record.
+
+use super::*;
+use crate::log::*;
+use crate::seconds::Seconds;
+use bench_rt::Val;
+use wb_base::Value;
+
+impl<'a> Run<'a> {
+    /// Where the run stands: the last `run_until` target or instant, whichever is later.
+    pub fn t(&self) -> Seconds {
+        self.t
+    }
+
+    /// The state now: `init`'s, then each step's.
+    pub fn state(&self) -> &Val {
+        &self.state
+    }
+
+    /// The state as JSON (bench-rt's form).
+    pub fn state_json(&self) -> Value {
+        bench_eval::json::val_to_json(self.cur.ck, self.cur.state_ty, &self.state).unwrap_or(Value::Null)
+    }
+
+    /// The `text` hook on the state now (`[lang.text]`); empty when the language has none.
+    pub fn text(&mut self) -> Result<String, RunError> {
+        if !self.cur.lang.has_text {
+            return Ok(String::new());
+        }
+        let v = hook_value(
+            &mut self.cur.program,
+            "text",
+            vec![self.state.clone(), self.cur.p.clone()],
+            Some(self.t),
+            "`text`",
+        )?;
+        Ok(v.as_str().to_string())
+    }
+
+    /// The value outputs (`[port.out]`, `[port.out-path]`), by name, in field order.
+    pub fn outputs(&self) -> Vec<(String, Val)> {
+        let Val::Record(r) = &self.state else {
+            return Vec::new();
+        };
+        self.cur
+            .lang
+            .outputs
+            .iter()
+            .map(|(n, i)| (n.clone(), r.field(self.cur.ck, *i)))
+            .collect()
+    }
+
+    /// One value output as JSON.
+    pub fn output_json(&self, name: &str) -> Option<Value> {
+        let (_, i) = self.cur.lang.outputs.iter().find(|(n, _)| n == name)?;
+        let Val::Record(r) = &self.state else {
+            return None;
+        };
+        let TyKind::Record(d) = self.cur.ck.types.kind(self.cur.state_ty) else {
+            return None;
+        };
+        let Some(DeclInfo::Record { fields }) = self.cur.ck.decl(*d) else {
+            return None;
+        };
+        bench_eval::json::val_to_json(self.cur.ck, fields[*i].ty, &r.field(self.cur.ck, *i)).ok()
+    }
+
+    /// Every record the event outputs sent, with the instant that sent it, in order.
+    pub fn emitted(&self) -> &[Emitted] {
+        &self.emitted
+    }
+
+    /// A param's value now.
+    pub fn param_value(&self, name: &str) -> Option<Val> {
+        let p = self.cur.lang.params.iter().find(|p| p.name == name)?;
+        self.cur.program.constant_value(p.decl).cloned()
+    }
+
+    /// The records a `last <n>` input dropped (`[port.last]`).
+    pub fn dropped(&self, port: &str) -> u64 {
+        self.cur
+            .lang
+            .ports
+            .iter()
+            .position(|p| p.name == port)
+            .map_or(0, |i| self.dropped[i])
+    }
+
+    /// What stopped the run (a trap, N015), if anything did.
+    pub fn stopped(&self) -> Option<&RunError> {
+        self.stopped.as_ref()
+    }
+
+    /// The input log as data.
+    pub fn log(&self) -> RunLog {
+        RunLog {
+            program: self.name.clone(),
+            seed: self.seed,
+            inputs: self.log.iter().map(|l| l.input.clone()).collect(),
+        }
+    }
+
+    /// One hash per instant that stepped.
+    pub fn hashes(&self) -> &[StepHash] {
+        &self.hashes
+    }
+
+    /// The hash of `init`'s state.
+    pub fn init_hash(&self) -> [u8; 32] {
+        self.init_hash
+    }
+
+    /// The hash of the state each landed rebuild's `init` made, in order.
+    pub fn rebuild_inits(&self) -> &[[u8; 32]] {
+        &self.rebuild_inits
+    }
+
+    /// What a replay compares.
+    pub fn record(&self) -> RunRecord {
+        RunRecord {
+            log: self.log(),
+            pacing: self.pacing,
+            catch_up: self.catch_up,
+            init: self.init_hash,
+            rebuild_inits: Some(self.rebuild_inits.clone()),
+            hashes: self.hashes.clone(),
+            t: self.t,
+            stopped: self.stopped.as_ref().and_then(|e| e.t),
+        }
+    }
+}

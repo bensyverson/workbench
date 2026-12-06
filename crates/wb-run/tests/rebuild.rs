@@ -156,7 +156,7 @@ fn the_log_carries_the_text_and_a_replay_reproduces_the_rebuild() {
     let ck = common::checked(t1().trim_start_matches("bench 1\n"));
     assert_eq!(
         replay(ck, &record, Default::default()).err().map(|e| e.code),
-        Some("N010")
+        Some("N024")
     );
 }
 
@@ -165,7 +165,7 @@ fn a_run_with_no_source_refuses_a_rebuild_input() {
     let ck = common::checked(t1().trim_start_matches("bench 1\n"));
     let mut run = Run::start(ck, "b", RunOptions::default()).unwrap();
     let e = run.input(Input::rebuild(s(1, 1), &t1())).unwrap_err();
-    assert_eq!(e.code, "N010");
+    assert_eq!(e.code, "N024");
     assert!(run.log().inputs.is_empty());
 }
 
@@ -388,4 +388,116 @@ fn rebuilds_run_the_same_chunked_replayed_and_after_a_rewind() {
         landed > 10 && failed > 0 && bumped > 5,
         "the seeds exercise rebuilds: {landed} {failed} {bumped}"
     );
+}
+
+/// A rebuild that changes only what `init` makes, stamped between two instants with none after it.
+fn init_only_rebuild() -> (String, wb_run::RunRecord) {
+    let edited = t1().replace("State(total: base)", "State(total: base + 7)");
+    let src = source(&t1());
+    let mut run = start(&src, s(1, 2));
+    run.input(Input::rebuild(s(1, 8), &edited)).unwrap();
+    run.run_until(s(1, 8)).unwrap();
+    assert_eq!(run.revision(), 2);
+    (edited, run.record())
+}
+
+#[test]
+fn a_replay_compares_the_init_each_rebuild_made() {
+    let (_, record) = init_only_rebuild();
+    let marks = record.rebuild_inits.clone().expect("a new record carries its marks");
+    assert_eq!(marks.len(), 1);
+    assert_ne!(marks[0], record.init, "the rebuild's init made another state");
+    let r = replay_source(&source(&t1()), &record, Default::default()).unwrap();
+    assert!(r.diverged.is_none(), "{:?}", r.diverged);
+    // The same log with a mark that differs: no step follows the rebuild, so only the mark shows it.
+    let mut forged = record.clone();
+    forged.rebuild_inits = Some(vec![[9; 32]]);
+    let r = replay_source(&source(&t1()), &forged, Default::default()).unwrap();
+    assert_eq!(r.diverged.map(|e| e.code), Some("N005"));
+    // And a record with a mark too few.
+    forged.rebuild_inits = Some(Vec::new());
+    let r = replay_source(&source(&t1()), &forged, Default::default()).unwrap();
+    assert_eq!(r.diverged.map(|e| e.code), Some("N005"));
+}
+
+#[test]
+fn the_marks_round_trip_and_an_old_record_without_them_still_reads_and_replays() {
+    let (_, record) = init_only_rebuild();
+    let text = record.to_text();
+    let again = wb_run::RunRecord::from_json(&wb_base::parse(&text).unwrap()).unwrap();
+    assert_eq!(again, record);
+    // A record written before the marks existed: no field, so no marks to compare.
+    let start = text.find("\"rebuildInits\":[").expect("the field is written");
+    let end = start + text[start..].find("],").unwrap() + 2;
+    let old_text = format!("{}{}", &text[..start], &text[end..]);
+    let old = wb_run::RunRecord::from_json(&wb_base::parse(&old_text).unwrap()).unwrap();
+    assert_eq!(old.rebuild_inits, None);
+    let r = replay_source(&source(&t1()), &old, Default::default()).unwrap();
+    assert!(r.diverged.is_none(), "{:?}", r.diverged);
+    // A mark that is no hash is refused.
+    let bad = text.replace("\"rebuildInits\":[\"", "\"rebuildInits\":[\"zz");
+    assert!(wb_run::RunRecord::from_json(&wb_base::parse(&bad).unwrap()).is_err());
+}
+
+#[test]
+fn a_driven_stopped_framed_run_still_restarts_at_a_waiting_rebuild() {
+    let trap = text(".frame", 1, "0...100").replace(
+        "st.steps += 1",
+        "st.steps += 1\n    if st.steps == 2 { let z = 1 / (st.steps - 2) }",
+    );
+    let fixed = text(".frame", 1, "0...100");
+    let src = source(&trap);
+    let options = RunOptions {
+        pacing: wb_run::Pacing::Display,
+        ..RunOptions::default()
+    };
+    let mut run = Run::start_source(&src, "b", options).unwrap();
+    let mut d = wb_run::Driver::new();
+    for _ in 0..4 {
+        let _ = d.step(&mut run);
+    }
+    assert!(run.stopped().is_some());
+    let at = run.t().plus(Seconds::MILLI).unwrap();
+    run.input(Input::rebuild(at, &fixed)).unwrap();
+    assert!(run.rebuild_waits());
+    for _ in 0..3 {
+        d.step(&mut run).unwrap();
+    }
+    assert!(run.stopped().is_none(), "the rebuild restarted the run");
+    assert!(!run.rebuild_waits());
+    assert!(run.hashes().iter().any(|h| h.t > at), "and it steps again");
+}
+
+#[test]
+fn a_forward_run_keeps_only_the_builds_a_checkpoint_can_bring_back() {
+    let src = source(&t1());
+    let mut run = start(&src, s(1000, 1));
+    for k in 1..=12 {
+        let t = Seconds::new(k, 4).unwrap();
+        run.input(Input::param(t, "boost", json(&format!("{}", 10 + k))))
+            .unwrap();
+        run.run_until(t).unwrap();
+    }
+    assert_eq!(run.revision(), 13, "every slider move rebuilt");
+    assert_eq!(
+        run.parked_builds(),
+        1,
+        "only the start's checkpoint can bring a build back"
+    );
+    // And a rewind to it still works.
+    run.rewind(s(0, 1), Later::Drop).unwrap();
+    assert_eq!(run.revision(), 1);
+    assert_eq!(run.parked_builds(), 0);
+}
+
+#[test]
+fn a_rewind_takes_back_the_marks_of_the_rebuilds_it_undoes() {
+    let (edited, _) = init_only_rebuild();
+    let src = source(&t1());
+    let mut run = start(&src, s(1, 2));
+    run.input(Input::rebuild(s(1, 1), &edited)).unwrap();
+    run.run_until(s(2, 1)).unwrap();
+    assert_eq!(run.record().rebuild_inits.map(|m| m.len()), Some(1));
+    run.rewind(s(1, 2), Later::Drop).unwrap();
+    assert_eq!(run.record().rebuild_inits.map(|m| m.len()), Some(0));
 }

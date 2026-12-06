@@ -65,10 +65,9 @@ fn a_takes_cache_does_not_survive_a_rewind() {
     assert!(r.diverged.is_none(), "{:?}", r.diverged);
 }
 
-/// A framed run that trapped makes no instant, yet each `Driver::step` call logs another frame.
+/// A framed run that trapped makes no instant, so `Driver::step` logs no frame for it (leaf `0731Sg`).
 #[test]
-#[ignore = "red probe for 0731Sg"]
-fn red_probe_driver_step_on_a_stopped_run_logs_frames_it_never_runs() {
+fn driver_step_on_a_stopped_run_logs_no_frames() {
     let src = r#"
 pub builder B { x: int = 0 }
 record State { steps: int = 0 }

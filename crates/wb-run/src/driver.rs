@@ -96,7 +96,9 @@ impl Driver {
                 return Ok(Some(t));
             }
         }
-        if run.framed() {
+        // A stopped run makes no instant of its own, so a frame logged for it is never run and the
+        // log would grow on every call; only a rebuild waiting at its stamp can restart it.
+        if run.framed() && (run.stopped().is_none() || run.rebuild_waits()) {
             let mut frame = run.last_frame().plus(nominal()).unwrap_or(Seconds::ZERO);
             if frame <= run.t() {
                 frame = if Driver::open(run) {
