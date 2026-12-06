@@ -8,13 +8,13 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 1. **Review first:** `9061ce3a` (wb-panel, a new crate, ~4,000 lines of Rust plus generated tables) and `140a1a7e` (lirfix56: an `unsafe` scratch in bench-lir's `Bridge`; the main thread read its SAFETY note, a fresh reviewer has not).
 2. **The stage 3 dogfood `XhmmRr`**, whose kit (`scripts/bench-view-dogfood`, leaf `m1WBRI`) landed: dispatch per its README and LEG-PROMPT.md; Sonnet and Haiku legs (never Opus) write Lens Bench's and the playground's views in Bench; Opus reads them and changes VIEWS.md. The spec's riskiest call to watch: **Grips are not declared** (a Grip is the gesture on its handle, `[grip.handle]`), a departure from the plan's recommendation. Then the plan's lanes (`project/2026-12-06-wb-ui-plan.md`, "What runs at once").
-3. **Native `slice` and the bridge's fixed cost** in `hmeV71` (decided this session, see its note): study leaves 1 and 2. Bench-lir is free now.
+3. **Native `slice` (`hRb0Jg`), then the bridge's fixed cost (`UGO1tU`)**, under `ft80ld`. Bench-lir is free now.
 4. **Slice 2's rest:** `efz4L8` (resident sessions), then `4t2h3R`, `hmeV71`.
-5. **Small issues filed this session:** `A3xl7c` (a kind's schema name qualified by any same-spelled private kind: a format choice), `qIDQrG`, `5R8SZu`, `aZTFgl` (the run worker's 9 page tests skip silently without a release wasm), `HNw3H8`, `R4mVUm` (a keyword cannot label a record literal field), `YJz224`, `Ntx2TB`.
+5. **Small issues filed this session:** `A3xl7c` (always qualify a kind's schema name: Ben's ruling), `qIDQrG`, `5R8SZu`, `aZTFgl` (the run worker's 9 page tests skip silently without a release wasm), `HNw3H8`, `R4mVUm` (a keyword cannot label a record literal field), `YJz224`, `Ntx2TB`.
 
 ## Waiting on Ben
 
-- **The compiler-toolkit study's leaves 3 to 7** (string primitives, `wb bench ir|lir` and function names, local reuse, a pass runner checked per pass, a planning leaf): `project/2026-12-06-compiler-toolkit-study.md`, "Proposed leaves". Not imported until he reads it; leaves 1 and 2 ride in `hmeV71`.
+Nothing. Ben took all three recommendations after the wrap-up (2026-12-06): the study's plan is imported under `Osq4lu` as `ft80ld` (seven leaves, native `slice` first, `hRb0Jg`); VIEWS.md's undeclared Grips stand for the dogfood to test; and a kind's schema name is always qualified (`A3xl7c`: one VERSION bump, goldens moved, before logs are kept).
 
 ## Decisions made without Ben
 

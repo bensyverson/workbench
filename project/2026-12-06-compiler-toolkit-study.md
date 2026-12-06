@@ -140,7 +140,7 @@ Ordered as Ben ruled: primitives first, then passes. Parent: the backlog's "opti
 
 ### The leaves as a plan block
 
-Teed up for Ben (session 56): validated with `job import --dry-run --parent Osq4lu project/2026-12-06-compiler-toolkit-study.md`, not imported. To take them: `job import --parent Osq4lu project/2026-12-06-compiler-toolkit-study.md`. Leaves 1 and 2 then replace the note on `hmeV71` that folded them into it.
+Imported 2026-12-06 under `Osq4lu` as `ft80ld`, on Ben's go-ahead. Teed up for Ben (session 56): validated with `job import --dry-run --parent Osq4lu project/2026-12-06-compiler-toolkit-study.md`, not imported. To take them: `job import --parent Osq4lu project/2026-12-06-compiler-toolkit-study.md`. Leaves 1 and 2 then replace the note on `hmeV71` that folded them into it.
 
 ```yaml
 tasks:
