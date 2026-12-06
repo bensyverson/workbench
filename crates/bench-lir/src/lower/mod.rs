@@ -38,6 +38,7 @@ mod own;
 mod param;
 mod place;
 mod shape;
+mod slice;
 mod stmt;
 mod stmt_loops;
 

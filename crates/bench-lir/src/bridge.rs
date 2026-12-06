@@ -20,7 +20,8 @@
 //! the interpreter's machine; in wasm the module's exported `rt_alloc` through the core's table).
 //! There is no Rust copy of the allocator.
 
-use crate::codec::{Codec, CodecMem};
+use crate::codec::{Codec, CodecMem, ReadMem, Window};
+use crate::layout::{Shape, layout};
 use crate::lir::PrimEntry;
 use crate::run_block::{self as rb, STATUS_OK, STATUS_TRAPPED};
 use bench_check::{DeclRef, FileId, TyId, TyKind};
@@ -38,16 +39,42 @@ pub struct Bridge {
     params: Vec<ParamDecl>,
     prims: Vec<PrimEntry>,
     kinds: Vec<TyKind>,
+    /// Each table entry's layouts, made once here; `None` for an entry whose types do not lay out
+    /// (a call of it is an internal error).
+    shapes: Vec<Option<Shapes>>,
     /// Calls per table entry: the debug counter the measurement leaf reads ([`Bridge::calls`]).
     calls: Vec<Cell<u64>>,
     /// What a call keeps while it runs (see [`Scratch`]).
     scratch: UnsafeCell<Scratch>,
 }
 
+/// A table entry's argument shapes, its result's, and how many bytes its args area spans.
+struct Shapes {
+    args: Vec<Shape>,
+    result: Shape,
+    span: u32,
+}
+
+fn shapes_of(types: &TypeTable, e: &PrimEntry) -> Option<Shapes> {
+    let mut span = 0u32;
+    let mut args = Vec::with_capacity(e.args.len());
+    for (ty, off) in &e.args {
+        let l = layout(types, *ty).ok()?;
+        span = span.max(off.checked_add(l.size)?);
+        args.push(l.shape);
+    }
+    Some(Shapes {
+        args,
+        result: layout(types, e.result).ok()?.shape,
+        span,
+    })
+}
+
 /// The values a call holds while compiled code may throw through it (the result's `alloc` calls
 /// back into the module, and so may a memory access): a throw never returns into [`Bridge::run`],
 /// so anything its frame owned would leak. They live here instead, are cleared when the next call
-/// starts (and when this one finishes), and are freed with the bridge.
+/// starts and when this one finishes by any return (a trap or an error too), and are freed with
+/// the bridge.
 #[derive(Default)]
 struct Scratch {
     vals: Vec<Val>,
@@ -58,6 +85,7 @@ impl Bridge {
     /// The bridge of `lir`, lowered from `ir`.
     pub fn new(ir: &bench_ir::Program, lir: &crate::lir::Program) -> Bridge {
         Bridge {
+            shapes: lir.prims.iter().map(|e| shapes_of(&ir.types, e)).collect(),
             types: ir.types.clone(),
             params: ir.params.clone(),
             prims: lir.prims.clone(),
@@ -78,6 +106,16 @@ impl Bridge {
             }
         }
         out
+    }
+
+    /// How many values the last call still holds: 0 after any call that returned, a trap or an
+    /// error too (a throw out of compiled code is the one exit that skips the clearing).
+    #[doc(hidden)]
+    pub fn held(&self) -> usize {
+        // SAFETY: read between calls, when no `&mut` to the scratch is live (see `scratch`).
+        #[allow(unsafe_code)]
+        let s = unsafe { &*self.scratch.get() };
+        s.vals.len() + usize::from(s.out.is_some())
     }
 
     /// Clears the call counters.
@@ -108,20 +146,49 @@ impl Bridge {
         result: u32,
         site: u32,
     ) -> Result<(), Option<TrapKind>> {
-        let (Some(e), Some(n)) = (self.prims.get(prim as usize), self.calls.get(prim as usize)) else {
+        let (Some(e), Some(n), Some(Some(sh))) = (
+            self.prims.get(prim as usize),
+            self.calls.get(prim as usize),
+            self.shapes.get(prim as usize),
+        ) else {
             return Err(None);
         };
         n.set(n.get() + 1);
+        let scratch = self.scratch();
+        scratch.vals.clear();
+        scratch.out = None;
+        let r = self.work(m, block, e, sh, args, result, site, scratch);
+        // Every way out leaves the scratch empty (a throw out of compiled code skips this; the
+        // next call's start clears it).
+        scratch.vals.clear();
+        scratch.out = None;
+        r
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn work<M: CodecMem>(
+        &self,
+        m: &mut M,
+        block: u32,
+        e: &PrimEntry,
+        sh: &Shapes,
+        args: u32,
+        result: u32,
+        site: u32,
+        scratch: &mut Scratch,
+    ) -> Result<(), Option<TrapKind>> {
         let codec = Codec {
             types: &self.types,
             params: &self.params,
         };
-        let scratch = self.scratch();
-        scratch.vals.clear();
-        scratch.out = None;
-        for (ty, off) in &e.args {
-            let v = codec.read(m, *ty, args.checked_add(*off).ok_or(None)?).ok_or(None)?;
-            scratch.vals.push(v);
+        {
+            // The args area in one access; what an argument points to is read behind it.
+            let behind: &dyn ReadMem = &*m;
+            let area = Window::new(behind, args, sh.span).ok_or(None)?;
+            for ((ty, off), shape) in e.args.iter().zip(&sh.args) {
+                let at = args.checked_add(*off).ok_or(None)?;
+                scratch.vals.push(codec.read_shaped(&area, *ty, shape, at).ok_or(None)?);
+            }
         }
         let first = e.args.first().map(|(t, _)| *t);
         let mut host = Host {
@@ -146,9 +213,7 @@ impl Bridge {
         };
         scratch.vals.clear();
         let v = scratch.out.insert(v);
-        let written = codec.write(m, e.result, v, result).ok_or(None);
-        scratch.out = None;
-        written
+        codec.write_shaped(m, e.result, &sh.result, v, result).ok_or(None)
     }
 
     /// The call's buffers.
@@ -213,6 +278,11 @@ impl<M: CodecMem> Host<'_, M> {
 impl<M: CodecMem> CoreHost for Host<'_, M> {
     /// The LIR's `Charge` exactly: held while a hold is open, else counted, then the cells trap.
     fn charge(&mut self, n: usize, fid: FileId, span: Span) -> R<()> {
+        // Nothing to count changes nothing (neither the hold nor the budget), and costs three
+        // accesses of the run block.
+        if n == 0 {
+            return Ok(());
+        }
         let r = rb::charge(&mut AsBlock(&mut *self.m), self.block, n as u64, self.site);
         self.answer(r, fid, span)
     }

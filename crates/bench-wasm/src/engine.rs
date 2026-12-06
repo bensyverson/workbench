@@ -87,6 +87,12 @@ pub trait Backend {
     fn store(&mut self, mem: Mem, addr: u32, bits: u64) -> Option<()>;
     fn read_bytes(&self, addr: u32, len: u32) -> Option<Vec<u8>>;
     fn write_bytes(&mut self, addr: u32, bytes: &[u8]) -> Option<()>;
+    /// A counted block's count and item bytes (`CodecMem::read_block`); a backend that finds
+    /// memory by address overrides it to find the block once.
+    fn read_block(&self, at: u32, items_at: u32, unit: u32) -> Option<(u32, Vec<u8>)> {
+        let n = self.load(Mem::I32, at.checked_add(4)?)? as u32;
+        Some((n, self.read_bytes(at.checked_add(items_at)?, n.checked_mul(unit)?)?))
+    }
 }
 
 /// Why a program ran on the IR interpreter.
@@ -215,6 +221,9 @@ impl CodecMem for Mem2<'_> {
     }
     fn read_bytes(&self, addr: u32, len: u32) -> Option<Vec<u8>> {
         self.b.read_bytes(addr, len)
+    }
+    fn read_block(&self, at: u32, items_at: u32, unit: u32) -> Option<(u32, Vec<u8>)> {
+        self.b.read_block(at, items_at, unit)
     }
     fn write_bytes(&mut self, addr: u32, bytes: &[u8]) -> Option<()> {
         self.b.write_bytes(addr, bytes)

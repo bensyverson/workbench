@@ -349,6 +349,9 @@ impl Fx<'_, '_> {
             {
                 return self.list_find(name, args, &tys, span);
             }
+            ("slice", [ta, ..]) if is_list(ta) && (2..=3).contains(&tys.len()) => {
+                return self.list_slice(args, &tys, span);
+            }
             ("add", [ta, tb]) if is_list(ta) || matches!(ir.types.get(*ta), Some(Ty::Str)) => {
                 let mut evs = self.evs(args)?;
                 let b = evs.pop().unwrap_or(Ev::borrowed(Vec::new()));
