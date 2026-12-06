@@ -1,0 +1,71 @@
+bench 1
+
+// The builder's reference solution for the `lens` task: check.sh must pass it. Kept out of every leg's
+// reading list; copy it into a leg folder as lens.bench to test the kit.
+use "view" { Ink, Node, Box, View, Extent, Control, el, text, hex, grip, send, row, col, label, button, heading, table }
+use "lensbench" { State, Lens, Choose }
+
+/// The prescription table's row choice.
+pub let choose = Control().record().label("Choose a surface")
+
+pub fn sectionExtent(st: State, p: Lens) -> Extent {
+  var top = 10.0
+  for s in p.surface {
+    top = max(top, s.semi)
+  }
+  let last = st.vertex.get(st.vertex.count - 1) ?? 0.0
+  return Extent(min: vec2(-5.0, -top - 5.0), max: vec2(last + st.bfl + 10.0, top + 5.0))
+}
+
+pub fn imageExtent(st: State, p: Lens) -> Extent {
+  return Extent(min: vec2(-1.0, -1.0), max: vec2(7.0, 1.0))
+}
+
+/// The cross-section
+/// Surfaces and gaps with a handle on each radius, semi-diameter and thickness.
+pub fn section(st: State, p: Lens, v: View) -> Node {
+  var geo: [Node] = []
+  var lifted: [Node] = []
+  for (i, s) in p.surface.indexed() {
+    let z = st.vertex.get(i) ?? 0.0
+    let ink = if st.chosen == i { Ink.accent } else { Ink.ink }
+    geo.push(el(.line, .(x1: z, y1: -s.semi, x2: z, y2: s.semi, stroke: .ink(of: ink), strokeWidth: 1.5), []))
+    lifted.push(el(.circle, .(at: vec2(z, 0.0), r: 5.0, fill: hex(0x3366cc), on: grip(.length(to: p.surface[i].radius, axis: vec2(1.0, 0.0)))), []))
+    lifted.push(el(.circle, .(at: vec2(z, s.semi), r: 5.0, fill: hex(0xcc6633), on: grip(.length(to: p.surface[i].semi, axis: vec2(0.0, 1.0)))), []))
+    lifted.push(el(.circle, .(at: vec2(z + s.t / 2.0, 0.0), r: 4.0, fill: hex(0x33aa66), on: grip(.length(to: p.surface[i].t, axis: vec2(1.0, 0.0)))), []))
+    lifted.push(el(.text, .(at: vec2(z, -s.semi), dy: -6.0, fontSize: 11.0, anchor: .middle), [text("{i + 1}")]))
+  }
+  var kids = geo
+  for l in lifted {
+    kids.push(l)
+  }
+  return el(.svg, .(), kids)
+}
+
+/// The spot diagram
+/// Where the rays land, one dot each.
+pub fn spots(st: State, p: Lens, v: View) -> Node {
+  var kids: [Node] = []
+  for (i, h) in st.spots.indexed() {
+    kids.push(el(.circle, .(at: h.at, r: 2.0, fill: hex(0x333333), key: "{i}"), []))
+  }
+  return el(.svg, .(), kids)
+}
+
+/// The prescription table
+/// One row a surface; click a row to choose it.
+pub fn prescription(st: State, p: Lens, v: View) -> Box {
+  var rows: [[Box]] = []
+  for (i, s) in p.surface.indexed() {
+    rows.push([
+      button("{i + 1}", .(on: send(choose, Choose(row: i.clamped())))),
+      label("{s.radius:.1}", .()),
+      label("{s.t:.1}", .()),
+      label("{s.semi:.1}", .()),
+    ])
+  }
+  return col(.(gap: 6.0, pad: 6.0), [
+    heading("Prescription", "mm"),
+    table([("#", .px(n: 36.0)), ("radius", .fill(weight: 1.0)), ("thickness", .fill(weight: 1.0)), ("semi", .fill(weight: 1.0))], rows, "no surfaces"),
+  ])
+}
