@@ -369,7 +369,9 @@ fn resolve_named(
             );
             ERROR
         }
-        Lookup::None if handle_type(sema, name).is_some() => handle_type(sema, name).unwrap_or(ERROR),
+        Lookup::None if handles_visible(src, file) && handle_type(sema, name).is_some() => {
+            handle_type(sema, name).unwrap_or(ERROR)
+        }
         Lookup::None => {
             sema.err(
                 file,
@@ -385,6 +387,11 @@ fn resolve_named(
             ERROR
         }
     }
+}
+
+/// Whether `file` may write the kit's handle types: a workbench file, or the `workbench` package.
+fn handles_visible(src: &Sources, file: FileId) -> bool {
+    crate::handles::uses_workbench(src, file) || src.files[file.0 as usize].pkg.as_deref() == Some("workbench")
 }
 
 /// The kit's handle types (`[wb.handles]`), written by name where no declaration of yours takes it.
@@ -594,7 +601,11 @@ fn resolve_generic(
     if name == "Param" && qualifier.is_none() && !matches!(src.scopes[file.0 as usize].lookup(name), Lookup::One(_)) {
         return resolve_param_type(src, sema, file, tparams, args, span);
     }
-    if name == "Field" && qualifier.is_none() && !matches!(src.scopes[file.0 as usize].lookup(name), Lookup::One(_)) {
+    if name == "Field"
+        && qualifier.is_none()
+        && handles_visible(src, file)
+        && !matches!(src.scopes[file.0 as usize].lookup(name), Lookup::One(_))
+    {
         let [x] = args else {
             sema.err(
                 file,

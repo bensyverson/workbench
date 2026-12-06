@@ -587,7 +587,13 @@ impl Cx<'_> {
             }
             return Some(into(self, part_ty));
         }
-        // A bare handle or slider in a union's place picks its case (`[wb.bare-handles]`).
+        // A bare handle or slider in a union's place picks its case (`[wb.bare-handles]`): no other
+        // value does, or an ordinary file's plain value would turn into a case unasked.
+        let is_slider = is_core_record(self.src, self.sema, eff, "ParamF64")
+            || is_core_record(self.src, self.sema, eff, "ParamInt");
+        if !(is_slider || matches!(self.kind(eff), TyKind::Handle(_))) {
+            return None;
+        }
         let TyKind::Union(u) = self.kind(to).clone() else {
             return None;
         };
