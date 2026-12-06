@@ -168,8 +168,25 @@ function handle(f) {
       void download(f.str(r.a, r.b), f.blob.slice(r.c, r.c + r.d), r.e === MIME.HTML ? "text/html" : "text/plain").then((m) => { if (m) say(m); });
     } else if (r.kind === REQUEST.NEED_WASM) {
       void send("bundle", [wasm]);
+    } else if (r.kind === REQUEST.CANCEL_RUN) {
+      host.runner.cancel();
+    } else if (r.kind === REQUEST.RUN) {
+      void startRun(r.c, f.blob.slice(r.a, r.a + r.b));
     }
   }
+}
+
+/**
+ * Runs what the core asked for on the run worker and hands the answer back; the core drops a
+ * report whose text changed meanwhile, and a cancelled run answers nothing.
+ * @param {number} job
+ * @param {Uint8Array} bytes
+ */
+async function startRun(job, bytes) {
+  const res = await host.run(job, bytes);
+  if (res.cancelled) return;
+  if (res.report) await send("report", [res.report]);
+  else await send("runfailed", [job, res.failed || "the run stopped"]);
 }
 
 /**
@@ -245,6 +262,8 @@ function traceView() {
       `event to DOM      ${f(s.eventToDom)}`;
   }, 500);
   /** @type {any} */ (window).wbTrace = () => host.trace.slice();
+  // The run worker: how long each start took, and each run's post and finish (cancelled or not).
+  /** @type {any} */ (window).wbRuns = () => ({ startMs: host.runner.startMs.slice(), runs: host.runner.runs.slice() });
   // To see the panic recovery by hand: call wbCrash() in the console; the page restarts the core and keeps the text.
   /** @type {any} */ (window).wbCrash = () => send("crash", []);
 }

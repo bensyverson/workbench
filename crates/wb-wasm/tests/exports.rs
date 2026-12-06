@@ -109,3 +109,48 @@ fn the_stopped_notice_comes_back_in_the_frame() {
         Some("it broke again")
     );
 }
+
+fn put_bytes(b: &[u8]) -> (*mut u8, usize) {
+    let p = alloc(b.len());
+    // SAFETY: `alloc` returned room for `b.len()` bytes.
+    unsafe { std::ptr::copy_nonoverlapping(b.as_ptr(), p, b.len()) };
+    (p, b.len())
+}
+
+fn answer_bytes(len: i32) -> Vec<u8> {
+    assert!(len > 0, "an answer, got {len}");
+    // SAFETY: the export just wrote `len` bytes at `frame_ptr()`.
+    unsafe { std::slice::from_raw_parts(frame_ptr(), len as usize) }.to_vec()
+}
+
+#[test]
+fn run_job_answers_a_report_and_refuses_bytes_that_are_not_a_job() {
+    let job = wb_abi::RunJob {
+        job: 3,
+        name: "a.bench".into(),
+        function: Some("one".into()),
+        text: "bench 1\nfn one() -> int { return 1 }\n".into(),
+    };
+    let (p, n) = put_bytes(&job.encode());
+    let report = wb_abi::RunReport::decode(&answer_bytes(run_job(p, n))).expect("a report");
+    assert_eq!(report.job, 3);
+    assert_eq!(report.outcome, wb_abi::RunOutcome::Value("1".into()));
+    let (p, n) = put_bytes(&[1, 2, 3]);
+    assert_eq!(run_job(p, n), BAD_RUN_MESSAGE);
+}
+
+#[test]
+fn a_report_nothing_waits_for_is_dropped_and_garbage_is_refused() {
+    open("bench 1\nfn one() -> int { return 1 }\n");
+    let report = wb_abi::RunReport {
+        job: 99,
+        diags: vec![],
+        outcome: wb_abi::RunOutcome::Idle(String::new()),
+    };
+    let (p, n) = put_bytes(&report.encode());
+    assert_eq!(apply_report(p, n), 0, "no run was asked for, so nothing paints");
+    let (p, n) = put_bytes(&[9, 9]);
+    assert_eq!(apply_report(p, n), BAD_RUN_MESSAGE);
+    let (p, n) = put_bytes(b"late");
+    assert_eq!(run_failed(99, p, n), 0);
+}

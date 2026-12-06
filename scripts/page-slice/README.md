@@ -10,6 +10,10 @@ node scripts/page-slice/measure.mjs
 
 The first command alone is enough for everything but the "before" rows (the spike's own build is outside the workspace). Timings are medians of 200 runs on the machine that runs them; there is no browser, so no layout, paint, IME or `<textarea>` cost is in any figure.
 
+## Typing while a run is in flight (headless WebKit)
+
+`run-doc.mjs` writes the 10,000-line document; `typing-during-run.body.txt` types into the bundled page while a settled run is out and `cold-start.body.txt` reads when the first frames painted. Both are async function bodies for `sleepy eval --file` (not modules, so `tsc` skips them; the page needs `?trace`). The method and the numbers are in [the run worker findings](../../project/2026-12-06-run-worker-findings.md); the commands are there too.
+
 ## Records
 
 - Frame sizes are bytes of the encoded frame as the page receives it.

@@ -14,7 +14,7 @@ macro_rules! table {
 }
 
 /// Bumped when the layout changes; the page refuses a frame of another version.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 table! {
     /// Word indices of the fixed header. Every field is one little-endian `u32`.
@@ -110,6 +110,10 @@ table! {
         DOWNLOAD = 2,
         /// Call `bundle` with the wasm bytes the page holds.
         NEED_WASM = 3,
+        /// Hand the bytes (`a` offset, `b` length in the blob) to the run worker as its job, tagged `c`; its report goes to `apply_report`, or `run_failed(c, message)` if the worker died.
+        RUN = 4,
+        /// Stop the run in flight (terminate the run worker and start a fresh one): the text it was given is stale.
+        CANCEL_RUN = 5,
     }
 }
 

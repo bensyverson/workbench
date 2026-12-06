@@ -19,6 +19,7 @@ Regenerate the page's decoder after a change to `schema.rs`: `cargo run -p wb-ab
 | `Frame`, `Patch`, `Request`, `Span16`, `Diag16`, `EditStep`, `Window` | a frame as data; ranges are UTF-16 units |
 | `Frame::encode(&mut Vec<u8>)`, `Frame::decode(&[u8])` | the writer, and a reader that refuses another version, a short frame, a bad opcode or a blob range outside the blob |
 | `text_hash(units)` | FNV-1a over UTF-16 units; every frame's `TEXT_HASH` word is the hash of the whole document, so the page can compare content, not only length (`hashUnits` in `web/abi.js` is the same function) |
+| `RunJob`, `RunReport`, `RunDiag`, `RunOutcome` (`encode`, `decode`) | what crosses between the editor core and the run worker: the text to check and run (tagged), and the findings (byte ranges of that text) and outcome (values as canonical JSON) that answer it. The page forwards both as opaque bytes, so only Rust reads them; a `Request::Run { job, bytes }` frame carries the job, `Request::CancelRun` stops the run in flight (version 4) |
 | `abi_js()` | the text of `web/abi.js`: the groups as frozen objects, and `readFrame(buffer)` |
 
 ## Invariants

@@ -99,9 +99,21 @@ pub enum Patch {
 /// Something the core asks the host to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
-    Timer { ms: u32 },
-    Download { name: String, mime: u32, bytes: Vec<u8> },
+    Timer {
+        ms: u32,
+    },
+    Download {
+        name: String,
+        mime: u32,
+        bytes: Vec<u8>,
+    },
     NeedWasm,
+    /// An encoded [`crate::RunJob`] for the run worker.
+    Run {
+        job: u32,
+        bytes: Vec<u8>,
+    },
+    CancelRun,
 }
 
 /// An undo or redo step for the editor to apply: replace `del` units at `start`.
@@ -207,6 +219,11 @@ impl Frame {
                     [s::request::DOWNLOAD, a, b, c, d, *mime]
                 }
                 Request::NeedWasm => [s::request::NEED_WASM, 0, 0, 0, 0, 0],
+                Request::Run { job, bytes } => {
+                    let (a, b) = blob.put(bytes);
+                    [s::request::RUN, a, b, *job, 0, 0]
+                }
+                Request::CancelRun => [s::request::CANCEL_RUN, 0, 0, 0, 0, 0],
             };
             reqs.extend_from_slice(&rec);
         }
@@ -333,6 +350,17 @@ impl Frame {
                     }
                 }
                 s::request::NEED_WASM => Request::NeedWasm,
+                s::request::RUN => {
+                    let o = c[1] as usize;
+                    let bytes = blob
+                        .get(o..o + c[2] as usize)
+                        .ok_or(DecodeError::Corrupt("blob range"))?;
+                    Request::Run {
+                        job: c[3],
+                        bytes: bytes.to_vec(),
+                    }
+                }
+                s::request::CANCEL_RUN => Request::CancelRun,
                 _ => return Err(DecodeError::Corrupt("request kind")),
             });
         }

@@ -2,10 +2,12 @@
 //! the command line cannot disagree.
 
 use crate::result::Outcome;
-use bench_check::SourceProvider;
+use bench_check::{FileId, MemorySources, SourceProvider, check};
 use bench_wasm::engine::Compiler;
 use std::cell::RefCell;
-use wb_base::{Value, parse};
+use wb_abi::schema::severity;
+use wb_abi::{RunDiag, RunJob, RunOutcome, RunReport};
+use wb_base::{Severity, Value, canonical, parse};
 use wb_commands::{Exit, Host, run_cli};
 
 /// The one document the page has open, as a `wb` host: no other file exists.
@@ -59,6 +61,59 @@ pub fn run_function(name: &str, text: &str, function: &str, compiler: Option<&Re
     }
     let out = run_cli(&args, &OpenDoc { name, text, compiler });
     interpret(out.exit, &out.stdout, &out.stderr)
+}
+
+/// A settle's work, as the run worker does it: checks the job's text and, when it is clean, runs
+/// the chosen function. The editor core never calls this; it applies the report.
+pub fn run_job(job: &RunJob, compiler: Option<&RefCell<Compiler>>) -> RunReport {
+    let c = check(&job.name, &job.text, &MemorySources::default());
+    let diags = c
+        .diagnostics
+        .iter()
+        .filter(|d| d.file == FileId(0))
+        .map(|d| RunDiag {
+            start: d.diagnostic.range.start as u32,
+            end: d.diagnostic.range.end as u32,
+            severity: match d.diagnostic.severity {
+                Severity::Error => severity::ERROR,
+                Severity::Warning => severity::WARNING,
+            },
+            code: d.diagnostic.code.clone(),
+            message: d.diagnostic.message.clone(),
+            tip: d.diagnostic.tip.clone(),
+        })
+        .collect();
+    let outcome = match (&job.function, c.ok()) {
+        (_, false) => Outcome::Idle("Fix the findings to run a function.".into()),
+        (None, true) => Outcome::Idle("This file has no function without parameters to run.".into()),
+        (Some(f), true) => run_function(&job.name, &job.text, f, compiler),
+    };
+    RunReport {
+        job: job.job,
+        diags,
+        outcome: to_wire(&outcome),
+    }
+}
+
+/// An outcome as a report carries it: values as canonical JSON text.
+fn to_wire(o: &Outcome) -> RunOutcome {
+    match o {
+        Outcome::Idle(s) => RunOutcome::Idle(s.clone()),
+        Outcome::Value(v) => RunOutcome::Value(canonical(v)),
+        Outcome::Failed(v) => RunOutcome::Failed(canonical(v)),
+        Outcome::Stopped(s) => RunOutcome::Stopped(s.clone()),
+    }
+}
+
+/// The outcome a report carries; JSON that does not parse is a stop that says so.
+pub fn from_wire(o: &RunOutcome) -> Outcome {
+    let value = |s: &str| parse(s).map_err(|_| Outcome::Stopped(format!("the result is not JSON: {s}")));
+    match o {
+        RunOutcome::Idle(s) => Outcome::Idle(s.clone()),
+        RunOutcome::Value(s) => value(s).map_or_else(|e| e, Outcome::Value),
+        RunOutcome::Failed(s) => value(s).map_or_else(|e| e, Outcome::Failed),
+        RunOutcome::Stopped(s) => Outcome::Stopped(s.clone()),
+    }
 }
 
 /// What a `wb bench run` answer means.

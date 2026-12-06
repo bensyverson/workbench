@@ -1,0 +1,14 @@
+// The script `sleepy eval --file` runs against the bundled page (opened with ?trace): when each
+// of the first calls (init, load, the settle's tick) finished painting, in ms from navigation start,
+// and how long the run worker took to start (null on a page without one).
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const t = performance.now();
+while ((typeof window.wbTrace !== "function" || !window.wbTrace().some((r) => r.op === "tick")) && performance.now() - t < 60000) await sleep(5);
+await sleep(300);
+const origin = performance.timeOrigin;
+const runs = window.wbRuns ? window.wbRuns() : null;
+return {
+  frames: window.wbTrace().slice(0, 4).map((r) => ({ op: r.op, atMs: Math.round(r.dom - origin) })),
+  runWorkerStartMs: runs && runs.startMs,
+  firstRunMs: runs && runs.runs[0] && Math.round(runs.runs[0].done - runs.runs[0].post),
+};

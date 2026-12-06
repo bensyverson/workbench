@@ -1,16 +1,16 @@
 //! The session: the open document, what the page shows of it, and every call the page makes.
 //! Each call answers with one [`Frame`] of everything it changed.
 
-use crate::model::{Finding, Model, Step, finding, from_utf16};
+use crate::model::{Finding, Model, Step, finding_at, from_utf16};
 use crate::nodes::Nodes;
 use crate::page;
 use crate::result::{Outcome, render};
-use crate::run::run_function;
-use bench_check::{FileId, MemorySources, check};
+use crate::run::{from_wire, run_job};
 use bench_wasm::engine::Compiler;
 use std::cell::RefCell;
-use wb_abi::schema::{event, flags, mime};
-use wb_abi::{EditStep, Frame, Request, Span16, Window};
+use wb_abi::schema::{event, flags, mime, severity};
+use wb_abi::{EditStep, Frame, Request, RunDecodeError, RunJob, RunReport, Span16, Window};
+use wb_base::Severity;
 use wb_bundle::{Doc, build};
 
 /// Quiet time after the last edit before the document is checked and the function run again.
@@ -49,6 +49,12 @@ pub struct Session {
     requests: Vec<Request>,
     /// The compiled-code engine the thin layer provides, if it does; the run goes through it.
     compiler: Option<RefCell<Compiler>>,
+    /// The settled check and run is asked of the host (a run worker) instead of done here.
+    remote: bool,
+    /// The tag of the latest run request.
+    job: u32,
+    /// The run request the host has not answered; an edit clears it, so its report is dropped.
+    running: Option<u32>,
 }
 
 impl Default for Session {
@@ -77,7 +83,18 @@ impl Session {
             notice: None,
             requests: Vec::new(),
             compiler: None,
+            remote: false,
+            job: 0,
+            running: None,
         }
+    }
+
+    /// A session that never runs a program: at each settle it asks the host for a run
+    /// (`Request::Run`) and paints the report that answers (`apply_report`). An edit while a run
+    /// is out asks the host to stop it (`Request::CancelRun`).
+    pub fn with_remote_runs(mut self) -> Session {
+        self.remote = true;
+        self
     }
 
     /// The page's first frame: the chrome, with no document.
@@ -213,31 +230,91 @@ impl Session {
 
     /// The text changed: checks are stale and a new settle is due.
     fn edited(&mut self, now: f64) {
+        if self.running.take().is_some() {
+            self.requests.push(Request::CancelRun);
+        }
         self.checked = None;
         self.settle_due = Some(now + SETTLE_MS);
     }
 
-    /// Checks the document and runs the chosen function; the result and the findings follow.
+    /// Checks the document and runs the chosen function, here or (a remote session) by a request.
     fn settle(&mut self) {
         self.settle_due = None;
-        let c = check(&self.name, &self.model.text, &MemorySources::default());
-        self.checked = Some(
-            c.diagnostics
-                .iter()
-                .filter(|d| d.file == FileId(0))
-                .filter_map(|d| finding(&self.model.map, &d.diagnostic))
-                .collect(),
-        );
         if self.chosen.as_ref().is_none_or(|c| !self.model.functions.contains(c)) {
             self.chosen = self.model.functions.first().cloned();
         }
-        let outcome = match (&self.chosen, c.ok()) {
-            (_, false) => Outcome::Idle("Fix the findings to run a function.".into()),
-            (None, true) => Outcome::Idle("This file has no function without parameters to run.".into()),
-            (Some(f), true) => run_function(&self.name, &self.model.text, f, self.compiler.as_ref()),
+        let mut job = RunJob {
+            job: 0,
+            name: self.name.clone(),
+            function: self.chosen.clone(),
+            text: self.model.text.clone(),
         };
+        if self.remote {
+            if self.running.take().is_some() {
+                self.requests.push(Request::CancelRun);
+            }
+            self.job += 1;
+            job.job = self.job;
+            self.running = Some(self.job);
+            self.requests.push(Request::Run {
+                job: job.job,
+                bytes: job.encode(),
+            });
+        } else {
+            let report = run_job(&job, self.compiler.as_ref());
+            self.accept(&report);
+        }
+    }
+
+    /// Shows a report: the checker's findings mapped onto the text, and the result.
+    fn accept(&mut self, report: &RunReport) {
+        self.checked = Some(
+            report
+                .diags
+                .iter()
+                .filter_map(|d| {
+                    let sev = if d.severity == severity::ERROR {
+                        Severity::Error
+                    } else {
+                        Severity::Warning
+                    };
+                    finding_at(
+                        &self.model.map,
+                        d.start as usize,
+                        d.end as usize,
+                        sev,
+                        &d.code,
+                        &d.message,
+                        &d.tip,
+                    )
+                })
+                .collect(),
+        );
         self.nodes.clear(page::RESULT);
-        render(&mut self.nodes, page::RESULT, &outcome);
+        render(&mut self.nodes, page::RESULT, &from_wire(&report.outcome));
+    }
+
+    /// The run worker's answer. `Ok(None)` when the text changed since (or the run was
+    /// cancelled): a stale result never paints. An error when the bytes are not a report.
+    pub fn apply_report(&mut self, bytes: &[u8]) -> Result<Option<Frame>, RunDecodeError> {
+        let report = RunReport::decode(bytes)?;
+        if self.running != Some(report.job) {
+            return Ok(None);
+        }
+        self.running = None;
+        self.accept(&report);
+        Ok(Some(self.frame(0.0, None)))
+    }
+
+    /// The run worker died before it answered job `job`: shown as a stop, if that job is current.
+    pub fn run_failed(&mut self, job: u32, message: &str) -> Option<Frame> {
+        if self.running != Some(job) {
+            return None;
+        }
+        self.running = None;
+        self.nodes.clear(page::RESULT);
+        render(&mut self.nodes, page::RESULT, &Outcome::Stopped(message.to_string()));
+        Some(self.frame(0.0, None))
     }
 
     fn findings(&self) -> &[Finding] {
@@ -245,7 +322,7 @@ impl Session {
     }
 
     fn status(&self) -> String {
-        if self.settle_due.is_some() {
+        if self.settle_due.is_some() || self.running.is_some() {
             return "checking...".into();
         }
         match self.findings().len() {

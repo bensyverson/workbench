@@ -68,14 +68,23 @@ test("load, settle and choose: the result reaches the DOM and the window has the
   assert.ok(opened.spans.length > 10);
   const timer = requestsOf(opened).find((r) => r.kind === REQUEST.TIMER);
   assert.equal(timer.a, 250);
+  // The editor core only asks for the run; a second instance (the run worker) does it.
   const settled = call("tick", 400).frame;
   dom.apply(settled);
+  assert.doesNotMatch(root.textContent, /Result\s*1/, "the editor core ran nothing");
+  const runner = await boot();
+  const job = runRequest(settled);
+  const report = runner.core.run("runjob", [job.bytes]).buf;
+  dom.apply(call("report", report).frame);
   assert.match(root.textContent, /Result\s*1/);
   assert.match(root.textContent, /ok/);
   // The picker is a select with an option per function; choosing the plot draws an svg path.
   const select = root.find("select")[0];
   assert.deepEqual(select.find("option").map((o) => o.textContent), ["one", "pts"]);
-  dom.apply(call("event", 4, EVENT.CHANGE, 1, 500).frame);
+  const chosen = call("event", 4, EVENT.CHANGE, 1, 500).frame;
+  dom.apply(chosen);
+  const plot = runner.core.run("runjob", [runRequest(chosen).bytes]).buf;
+  dom.apply(call("report", plot).frame);
   assert.equal(root.find("path").length, 1);
 });
 
@@ -155,18 +164,50 @@ test("the patch opcodes the decoder knows are the ones the schema generated", ()
   assert.deepEqual(Object.values(OP).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7]);
 });
 
-test("the settled run is compiled code: the page's imports instantiate and call it", { skip }, async () => {
+/** The run request a frame carries: `{ job, bytes }`, or undefined. */
+function runRequest(frame) {
+  const r = requestsOf(frame).find((q) => q.kind === REQUEST.RUN);
+  return r && { job: r.c, bytes: frame.blob.slice(r.a, r.a + r.b) };
+}
+
+test("the settled run is compiled code on the run worker's instance: the page's imports instantiate and call it, and the editor core's never do", { skip }, async () => {
   const El = fakeDocument();
-  const { instance, counters } = await instantiateCore();
-  const core = makeCore(instance.exports);
+  const editor = await instantiateCore();
+  const runner = await instantiateCore();
+  const core = makeCore(editor.instance.exports);
+  const run = makeCore(runner.instance.exports);
   const root = new El("div");
   const dom = createDom(root, { event() {}, mountEditor() {} });
   const send = (op, ...args) => readFrame(core.run(op, args).buf);
   dom.apply(send("init"));
   dom.apply(send("load", "a.bench", DOC, 0));
-  assert.equal(counters.instantiate, 0, "nothing runs before the page settles");
-  dom.apply(send("tick", 400));
+  const settled = send("tick", 400);
+  dom.apply(settled);
+  const job = runRequest(settled);
+  assert.ok(job, "the settle is a request for a run");
+  assert.equal(runner.counters.instantiate, 0, "nothing runs before the job is posted");
+  const report = run.run("runjob", [job.bytes]).buf;
+  assert.ok(report instanceof ArrayBuffer);
+  dom.apply(readFrame(core.run("report", [report]).buf));
   assert.match(root.textContent, /Result\s*1/, "the answer is the interpreter's");
-  assert.equal(counters.instantiate, 1, "the function was compiled and instantiated once");
-  assert.equal(counters.call, 1, "and its entry was called through the page's `call` import");
+  assert.equal(runner.counters.instantiate, 1, "the function was compiled and instantiated once");
+  assert.equal(runner.counters.call, 1, "and its entry was called through the page's `call` import");
+  assert.deepEqual([editor.counters.instantiate, editor.counters.call], [0, 0], "the editor core never runs a program");
+});
+
+test("a report for text an edit has since changed is dropped, and the edit asked the page to cancel", { skip }, async () => {
+  const editor = await instantiateCore();
+  const runner = await instantiateCore();
+  const core = makeCore(editor.instance.exports);
+  const run = makeCore(runner.instance.exports);
+  const send = (op, ...args) => core.run(op, args);
+  send("init");
+  send("load", "a.bench", DOC, 0);
+  const job = runRequest(readFrame(send("tick", 400).buf));
+  const edited = readFrame(send("edit", 0, 0, "\n", 410).buf);
+  assert.ok(requestsOf(edited).some((r) => r.kind === REQUEST.CANCEL_RUN), "an edit stops the run in flight");
+  const late = run.run("runjob", [job.bytes]).buf;
+  assert.equal(core.run("report", [late]).buf, 0, "a stale result never paints");
+  assert.equal(core.run("runfailed", [job.job, "late"]).buf, 0, "nor does a late failure");
+  assert.equal(core.run("report", [new Uint8Array([1, 2, 3]).buffer]).buf, -3, "bytes that are not a report are refused");
 });

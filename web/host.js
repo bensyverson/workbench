@@ -3,6 +3,7 @@
 // keeps a per-call trace. It holds no decisions: every branch here is about the browser.
 import { readFrame } from "./abi.js";
 import { coreImports } from "./compiled.js";
+import { createRunner } from "./runner.js";
 
 /**
  * The core's driver. It is stringified into the Worker, so it must stay one self-contained
@@ -57,6 +58,19 @@ export function makeCore(x) {
     stopped: (/** @type {string} */ message) => {
       const [p, n] = putBytes(new TextEncoder().encode(message));
       try { return x.stopped_notice(p, n); } finally { free(p, n); }
+    },
+    // The run worker's job (the core's bytes, forwarded unread), and the editor core's side of its answer.
+    runjob: (/** @type {Uint8Array} */ job) => {
+      const [p, n] = putBytes(job);
+      try { return x.run_job(p, n); } finally { free(p, n); }
+    },
+    report: (/** @type {ArrayBuffer} */ buf) => {
+      const [p, n] = putBytes(new Uint8Array(buf));
+      try { return x.apply_report(p, n); } finally { free(p, n); }
+    },
+    runfailed: (/** @type {number} */ job, /** @type {string} */ message) => {
+      const [p, n] = putBytes(new TextEncoder().encode(message));
+      try { return x.run_failed(job, p, n); } finally { free(p, n); }
     },
     ping: () => 0,
     crash: () => x.crash_for_test(),
@@ -154,14 +168,33 @@ export function createHost(wasmBytes, hooks) {
   /** True from the moment a core is being started until it can take calls: a call then has no core to reach. */
   let starting = false;
 
+  /** The run worker: it starts beside the core so a settle finds it warm. */
+  const runner = createRunner(workerSource, wasmBytes);
+
   async function start() {
     generation++;
     starting = true;
     try {
+      runner.spawn();
       await startCore();
     } finally {
       starting = false;
     }
+  }
+
+  /**
+   * Runs a job the core asked for, off the worker that serves typing. With no run worker the
+   * editor core runs it itself (the same wasm), as it must where there is no Worker at all.
+   * @param {number} job
+   * @param {Uint8Array} bytes
+   * @returns {Promise<import("./runner.js").RunResult>}
+   */
+  async function run(job, bytes) {
+    const r = await runner.run(job, bytes);
+    if (!r.unavailable) return r;
+    const c = await call("runjob", [bytes]);
+    if (c.raw) return { report: c.raw };
+    return { failed: "the run could not start" };
   }
 
   async function startCore() {
@@ -233,7 +266,7 @@ export function createHost(wasmBytes, hooks) {
     Object.assign(trace, m.t);
     if (m.buf instanceof ArrayBuffer) {
       trace.bytes = m.buf.byteLength;
-      if (op === "text") return { code: m.buf.byteLength, frame: null, raw: m.buf, trace };
+      if (op === "text" || op === "runjob") return { code: m.buf.byteLength, frame: null, raw: m.buf, trace };
       try {
         return { code: m.buf.byteLength, frame: readFrame(m.buf), raw: null, trace };
       } catch (err) {
@@ -252,6 +285,7 @@ export function createHost(wasmBytes, hooks) {
     inline = null;
     for (const p of waiting.values()) p.res({ trap: "restarted", panic: "" });
     waiting.clear();
+    runner.reset();
     await start();
   }
 
@@ -286,7 +320,7 @@ export function createHost(wasmBytes, hooks) {
     };
   }
 
-  return { start, call, restart, record, summary, trace: ring, pending: () => waiting.size };
+  return { start, call, restart, record, summary, trace: ring, pending: () => waiting.size, run, runner };
 }
 
 /**

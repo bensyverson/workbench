@@ -1,0 +1,83 @@
+// The script `sleepy eval --file` runs against the bundled page (opened with ?trace): types keys
+// into the editor while a settled run is in flight and reports each key's event-to-DOM time, the
+// settle-to-result time, and the run worker's starts. It is an async function body (see
+// scripts/page-slice/README.md for the commands); `keys`, `pauseMs` and `runExpected` arrive as
+// named arguments.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const status = () => (document.querySelector(".wb-status") || {}).textContent || "";
+const checking = () => status() === "checking...";
+const waitUntil = async (f, ms) => {
+  const t = performance.now();
+  while (!f() && performance.now() - t < ms) await sleep(5);
+  return f();
+};
+const origin = performance.timeOrigin;
+const abs = () => origin + performance.now();
+
+// The first settle's result: the page is up and the first run is done.
+const firstOk = await waitUntil(
+  () => typeof window.wbTrace === "function" && window.wbTrace().some((r) => r.op === "tick") && !checking() && status() !== "",
+  120000,
+);
+const firstTrace = window.wbTrace()[0];
+const coldStartToFirstFrameMs = firstTrace ? firstTrace.dom - origin : null;
+
+const ta = document.querySelector("textarea");
+
+// Put the caret at the end of the file's last line (a comment, so every key leaves a program that
+// still checks and runs) and scroll there, so the edit's window is on screen.
+ta.focus();
+const end = ta.value.length - 1;
+ta.setSelectionRange(end, end);
+ta.scrollTop = ta.scrollHeight;
+ta.dispatchEvent(new Event("scroll"));
+await sleep(300);
+
+function key(ch) {
+  const pos = ta.selectionStart;
+  ta.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: ch, bubbles: true, cancelable: true }));
+  ta.setRangeText(ch, pos, pos, "end");
+  ta.dispatchEvent(new InputEvent("input", { inputType: "insertText", data: ch, bubbles: true }));
+}
+
+const rows = [];
+const nEditsBefore = window.wbTrace().filter((r) => r.op === "edit").length;
+for (let i = 0; i < keys; i++) {
+  const sent = abs();
+  const before = window.wbTrace().filter((r) => r.op === "edit").length;
+  key(i % 2 ? "b" : "a");
+  const got = await waitUntil(() => window.wbTrace().filter((r) => r.op === "edit").length > before, 120000);
+  const rec = window.wbTrace().filter((r) => r.op === "edit")[before];
+  rows.push({ key: i, eventToDomMs: got ? rec.dom - rec.t0 : null, wasmMs: got ? rec.wdone - rec.wrecv : null });
+  await sleep(pauseMs);
+}
+
+// Settle to result: let the last run finish, then one more key and the wait for the status to
+// leave "checking..." (the settle's 250 ms of quiet, then the check and run, then the paint).
+await waitUntil(() => !checking(), 120000);
+await sleep(300);
+const t0 = abs();
+key("c");
+await waitUntil(() => checking(), 2000);
+const sawChecking = checking();
+const ok = await waitUntil(() => !checking(), 120000);
+const settleToResultMs = abs() - t0;
+
+const runs = window.wbRuns ? window.wbRuns() : null;
+return {
+  firstOk,
+  coldStartToFirstFrameMs,
+  keys: rows,
+  keyMedianMs: median(rows.map((r) => r.eventToDomMs)),
+  keyMaxMs: Math.max(...rows.map((r) => r.eventToDomMs ?? Infinity)),
+  settleToResultMs: ok ? settleToResultMs : null,
+  sawChecking,
+  runWorkerStartMs: runs && runs.startMs,
+  runs: runs && runs.runs.map((r) => ({ job: r.job, ms: r.done - r.post, cancelled: r.cancelled })),
+  nEditsBefore,
+};
+
+function median(a) {
+  const v = a.filter((x) => x !== null).sort((x, y) => x - y);
+  return v.length ? v[Math.floor(v.length / 2)] : null;
+}

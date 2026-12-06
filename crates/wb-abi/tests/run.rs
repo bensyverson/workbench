@@ -1,0 +1,84 @@
+//! The run job and report: what crosses between the editor core and the run worker. The page
+//! forwards both as opaque bytes, so only Rust reads them.
+
+use wb_abi::{Request, RunDecodeError, RunDiag, RunJob, RunOutcome, RunReport, schema};
+
+fn job() -> RunJob {
+    RunJob {
+        job: 7,
+        name: "a.bench".into(),
+        function: Some("one".into()),
+        text: "bench 1\nfn one() -> int { return 1 }\n\u{1F600}".into(),
+    }
+}
+
+#[test]
+fn a_job_round_trips() {
+    let j = job();
+    assert_eq!(RunJob::decode(&j.encode()), Ok(j));
+    let none = RunJob {
+        function: None,
+        ..job()
+    };
+    assert_eq!(RunJob::decode(&none.encode()), Ok(none));
+}
+
+#[test]
+fn a_report_round_trips_every_outcome() {
+    let diags = vec![RunDiag {
+        start: 3,
+        end: 9,
+        severity: schema::severity::WARNING,
+        code: "W001".into(),
+        message: "unused".into(),
+        tip: "remove it".into(),
+    }];
+    for outcome in [
+        RunOutcome::Idle("nothing yet".into()),
+        RunOutcome::Value("[[0,1],[2,3]]".into()),
+        RunOutcome::Failed("\"nope\"".into()),
+        RunOutcome::Stopped("trap budget".into()),
+    ] {
+        let r = RunReport {
+            job: 9,
+            diags: diags.clone(),
+            outcome,
+        };
+        assert_eq!(RunReport::decode(&r.encode()), Ok(r));
+    }
+}
+
+#[test]
+fn a_cut_or_foreign_message_is_refused_not_misread() {
+    let bytes = job().encode();
+    assert_eq!(RunJob::decode(&bytes[..bytes.len() - 3]), Err(RunDecodeError::Short));
+    let mut other = bytes.clone();
+    other[0] ^= 0xff;
+    assert!(matches!(RunJob::decode(&other), Err(RunDecodeError::Version(_))));
+    // A report is not a job: the kind word differs.
+    let report = RunReport {
+        job: 1,
+        diags: vec![],
+        outcome: RunOutcome::Idle(String::new()),
+    }
+    .encode();
+    assert!(RunJob::decode(&report).is_err());
+    assert!(RunReport::decode(&bytes).is_err());
+}
+
+#[test]
+fn the_frame_carries_a_run_request_and_a_cancel() {
+    let f = wb_abi::Frame {
+        requests: vec![
+            Request::Run {
+                job: 7,
+                bytes: job().encode(),
+            },
+            Request::CancelRun,
+        ],
+        ..Default::default()
+    };
+    let mut out = Vec::new();
+    f.encode(&mut out);
+    assert_eq!(wb_abi::Frame::decode(&out), Ok(f));
+}

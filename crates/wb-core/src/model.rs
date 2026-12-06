@@ -82,20 +82,33 @@ pub fn from_utf16(units: &[u16]) -> String {
 /// A diagnostic of the text `map` was built from, in the page's shape; `None` when its range
 /// does not fit the text.
 pub fn finding(map: &OffsetMap, d: &wb_base::Diagnostic) -> Option<Finding> {
-    let [a, b] = map.range16(d.range)?;
+    finding_at(map, d.range.start, d.range.end, d.severity, &d.code, &d.message, &d.tip)
+}
+
+/// A finding from a byte range of the text `map` was built from (what a run report carries).
+pub fn finding_at(
+    map: &OffsetMap,
+    start: usize,
+    end: usize,
+    sev: Severity,
+    code: &str,
+    message: &str,
+    tip: &str,
+) -> Option<Finding> {
+    let [a, b] = map.range16(wb_base::Span::new(start, end))?;
     Some(Finding {
         d: Diag16 {
             start: a as u32,
             end: b as u32,
-            code: wb_abi::pack_code(&d.code),
-            severity: match d.severity {
+            code: wb_abi::pack_code(code),
+            severity: match sev {
                 Severity::Error => severity::ERROR,
                 Severity::Warning => severity::WARNING,
             },
-            message: d.message.clone(),
+            message: message.to_string(),
         },
-        code: d.code.clone(),
-        tip: d.tip.clone(),
+        code: code.to_string(),
+        tip: tip.to_string(),
     })
 }
 

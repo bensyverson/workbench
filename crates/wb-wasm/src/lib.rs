@@ -21,14 +21,21 @@ struct State {
     out: Vec<u8>,
 }
 
-/// The page's session. In the page's wasm it hosts the compiled-code engine over the thin layer's
-/// `instantiate`, `release` and `call` imports, so a run goes through compiled code; natively
-/// there is no table to call through, and the tree walker runs.
+/// The page's session. In the page's wasm it never runs a program: a settle is a request for the
+/// run worker (a second instance of this wasm, which answers `run_job`). Natively there is no
+/// worker, so the session runs the settled function itself, on the tree walker.
 fn new_session() -> Session {
     #[cfg(target_arch = "wasm32")]
-    return Session::new().with_compiler(compiled::WasmBackend::compiler());
+    return Session::new().with_remote_runs();
     #[cfg(not(target_arch = "wasm32"))]
     Session::new()
+}
+
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    /// The compiled-code engine over the thin layer's `instantiate`, `release` and `call`
+    /// imports, for `run_job` (natively there is no table to call through).
+    static RUNNER: RefCell<bench_wasm::engine::Compiler> = RefCell::new(compiled::WasmBackend::compiler());
 }
 
 thread_local! {
@@ -229,6 +236,45 @@ pub extern "C" fn text_units() -> i32 {
         }
         (s.out.len() / 2) as i32
     })
+}
+
+/// Why a run message was refused.
+pub const BAD_RUN_MESSAGE: i32 = -3;
+
+/// The run worker's call: checks and runs the job (an encoded `wb_abi::RunJob`) and answers with
+/// the report (an encoded `wb_abi::RunReport` at `frame_ptr()`, which the page forwards unread).
+/// The editor core never calls it.
+#[unsafe(no_mangle)]
+pub extern "C" fn run_job(job: *const u8, len: usize) -> i32 {
+    let Ok(job) = wb_abi::RunJob::decode(bytes(job, len)) else {
+        return BAD_RUN_MESSAGE;
+    };
+    #[cfg(target_arch = "wasm32")]
+    let report = RUNNER.with(|c| wb_core::run::run_job(&job, Some(c)));
+    #[cfg(not(target_arch = "wasm32"))]
+    let report = wb_core::run::run_job(&job, None);
+    with(|s| {
+        s.out = report.encode();
+        s.out.len() as i32
+    })
+}
+
+/// The run worker's report, handed to the editor core: a frame when it answers the current text,
+/// 0 when it is stale (an edit came first) and is dropped.
+#[unsafe(no_mangle)]
+pub extern "C" fn apply_report(report: *const u8, len: usize) -> i32 {
+    with(|s| match s.session.apply_report(bytes(report, len)) {
+        Ok(Some(f)) => answer(s, f),
+        Ok(None) => 0,
+        Err(_) => BAD_RUN_MESSAGE,
+    })
+}
+
+/// The run worker died before answering job `job`: a frame showing the stop (0 when the job is not current).
+#[unsafe(no_mangle)]
+pub extern "C" fn run_failed(job: u32, message: *const u8, len: usize) -> i32 {
+    let m = String::from_utf8_lossy(bytes(message, len)).into_owned();
+    with(|s| s.session.run_failed(job, &m).map_or(0, |f| answer(s, f)))
 }
 
 /// Panics on purpose, so the boundary test can check that a panic is caught and the core restarts.
