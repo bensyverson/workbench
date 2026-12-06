@@ -138,6 +138,96 @@ Ordered as Ben ruled: primitives first, then passes. Parent: the backlog's "opti
 **7. Detail the passes from the profile** (a planning leaf).
 *Why:* which passes pay depends on what leaves 1 to 4 leave in the generated module's 20%. *What:* with leaf 4's names, profile peg, fm and the hooks; propose the first passes from the evidence. Candidates now: constant folding with `bench_lir::ops` (the interpreter's own meaning), copy propagation and dead locals, dup/drop pairing (in `lower/own.rs`, where Perceus-style reuse would go), hoisting the hash of a loop-invariant string key, reusing a list built per call (`s.units.map(...)`). Out: anything not named by a profile.
 
+### The leaves as a plan block
+
+Teed up for Ben (session 56): validated with `job import --dry-run --parent Osq4lu project/2026-12-06-compiler-toolkit-study.md`, not imported. To take them: `job import --parent Osq4lu project/2026-12-06-compiler-toolkit-study.md`. Leaves 1 and 2 then replace the note on `hmeV71` that folded them into it.
+
+```yaml
+tasks:
+  - title: "Optimizing compiled Bench: primitives first, then passes"
+    desc: |
+      From the compiler-toolkit study (project/2026-12-06-compiler-toolkit-study.md) and Ben's order (project/backlog.md, "optimizing compiled Bench"): fast primitives first, then optimization passes, each held to bench-eval by the parity tests. Speed and size are reported, never gated (Manuel's rule, taken from his compiler workbench: ideas only, no code).
+    children:
+      - title: "bench-lir: native slice on lists, strings and Bytes"
+        ref: slice
+        desc: |
+          Why: 97.6% of compiled PEG's time is two bridged `slice` calls, because the bridge reads its arguments whole; any program that slices a large list pays O(list) per call (study, "The PEG slowdown").
+
+          What: `slice` lowered natively for lists (a new list of the range, items dup'd, cells charged as bench-eval charges them) and, if the same leaf can, for strings and `Bytes`; parity tests at every cut budget; the unchanged port's compiled row in `time.mjs`.
+
+          Seams: bench-lir/src/lower/expr_heap.rs (dispatch), lower/own.rs (counts), tests/lower_bridge.rs, tests/lower_list_changes.rs; scripts/peg-profile to measure. Serves the PEG playground. Tier: Sonnet.
+        criteria:
+          - The bridge counter shows no slice calls for the PEG port
+          - Compiled PEG is within about 1.2x of the study's variant AB in the same run, recorded with the command
+      - title: "bench-lir: the primitive bridge's fixed cost"
+        ref: bridge
+        blockedBy: [slice]
+        desc: |
+          Why: after native slice, ~300 ns per bridged call is about half of compiled PEG's remaining time, and every program with string primitives pays it.
+
+          What: each primitive table entry's layouts computed once (in Bridge::new), not per call; the codec reads a block's bytes in one access rather than one load and chunk scan per word (CodecMem may grow a bulk read); fewer allocations per call.
+
+          Seams: bench-lir/src/bridge.rs, codec.rs, wb-wasm/src/compiled.rs (find, load, read_bytes), bench-wasm's Backend trait. Risk: the codec is shared with the entry wrapper's argument passing; a bulk read must keep its iterative box handling. Tier: Sonnet.
+        criteria:
+          - scripts/peg-profile's micro.bench bridged runs under 100 ns a call in one recorded run
+          - The bridge's parity tests are unchanged and green
+      - title: "bench-lir: native lowerings for the string primitives the profile names next"
+        ref: strings
+        blockedBy: [bridge]
+        desc: |
+          Why: after the first two leaves, the remaining bridged calls (replace, startsWith, units, show of an int) are the next cost.
+
+          What: re-profile with scripts/peg-profile and the stage 2 legs' hooks, then lower natively only the primitives whose share is largest, each with parity tests; stop when a workload meets its bar.
+
+          Seams: lower/expr_heap.rs, lower/arith.rs; bench-rt's implementations are the reference. Tier: Sonnet.
+        criteria:
+          - Each lowered primitive agrees with bench-eval at every cut budget
+          - The profile before and after is recorded with its command
+      - title: "See the compiler: wb bench ir and lir, and names in generated modules"
+        ref: see
+        desc: |
+          Why: passes need every stage visible to people and agents (the toolkit's --ir --stages --regs --listing); today the LIR is reachable only from Rust, and a V8 profile cannot name generated functions (20% of compiled PEG is wasm-function[N]). It is also the first piece a compiler workbench in the kit would need.
+
+          What: `wb bench ir <file> <fn>` and `wb bench lir <file> <fn>` printing the existing printers' text, with each function's local count; a wasm name section (function names) from the encoder, under a flag if module size matters.
+
+          Seams: wb-commands (a verb beside bench run), bench-wasm/src/module.rs; the emitter version bumps if the name section is on by default. Tier: Sonnet.
+        criteria:
+          - Both verbs print a corpus function's stage, shown by CLI tests
+          - A V8 profile of compiled PEG names its generated functions
+      - title: "bench-lir: reuse locals by liveness"
+        ref: locals
+        desc: |
+          Why: the engine's depth ceiling is 800,000 / (64 + 8 x locals) frames for the widest function; the PEG port fits 100, below the host default of 372, because each match arm's temporaries get their own locals. Speed is not the reason (the study's variant D).
+
+          What: a pass over each lir::Func giving locals of one scalar type with disjoint live intervals the same slot (linear scan over statement positions; a loop extends an interval to its end), run before encoding, in the LIR interpreter too (one LIR for every backend).
+
+          Seams: a new module in bench-lir, bench-wasm's frame_bytes, scripts/compiled-depth/. Tier: Sonnet.
+        criteria:
+          - The parity suite and the 5,000-seed sweep stay green
+          - The PEG port's widest frame and compiled depth ceiling are recorded before and after
+      - title: "bench-lir: a pass runner, checked after each pass"
+        ref: passes
+        blockedBy: [locals]
+        desc: |
+          Why: passes must be named, ordered and each held to bench-eval, so a failure names its pass; and a gate is trusted only once it has caught a wrong pass (Manuel's workbench scores its check this way).
+
+          What: a pass is a name and a function over lir::Program; a pipeline is a list; the parity harness can run after each pass; a test-only deliberately wrong pass that the parity suite must reject; reusing locals is its first pass. Speed and size reported per pass with time.mjs, never gated.
+
+          Seams: bench-lir (src/pass.rs, tests' lir_common), bench-wasm's engine (the pipeline it runs). Out of scope: any optimization beyond reusing locals. Tier: Opus (the pass contract).
+        criteria:
+          - The deliberately wrong pass is rejected by the parity suite, naming the pass
+          - Each pass's speed and size are reported, not gated
+      - title: "Plan the first optimization passes from the profile"
+        blockedBy: [strings, see, passes]
+        labels: [planning]
+        desc: |
+          Why: which passes pay depends on what the earlier leaves leave in the generated module's 20%.
+
+          What: with the function names, profile peg, fm and the hooks; propose the first passes from the evidence, as a dated plan with a tasks block. Candidates now: constant folding with bench_lir::ops, copy propagation and dead locals, dup/drop pairing in lower/own.rs (where Perceus-style reuse would go), hoisting the hash of a loop-invariant string key, reusing a list built per call. Out: anything a profile does not name. Tier: Opus.
+        criteria:
+          - A dated plan proposes passes, each tied to a profile figure with its command
+```
+
 ## Commands
 
 Every figure above, in order:
