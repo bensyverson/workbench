@@ -1,12 +1,14 @@
 // Runs the modules `LOWERED_OUT=<path> cargo test -p bench-wasm --test lowered_corpus` wrote
 // (every corpus program the lowering compiles) in node and compares each call with what the LIR
 // interpreter gave: status, trap kind and site, steps, cells, peak depth and the result area's
-// bytes. Usage: node crates/bench-wasm/tests/lowered/run.mjs <path>. Exits 1 on any difference.
+// bytes. A program with heap values runs on a memory laid out as the interpreter's is (the run
+// block, the constants image, then chunks handed out in order, so every pointer in the result
+// is the same address); one that imports the core's bridge or a math function is validated only. Usage: node crates/bench-wasm/tests/lowered/run.mjs <path>. Exits 1 on any difference.
 import { readFileSync } from "node:fs";
 
 const cases = JSON.parse(readFileSync(process.argv[2], "utf8"));
 const fromHex = (h) => Uint8Array.from(h.match(/../g) ?? [], (b) => parseInt(b, 16));
-const BLOCK = 16, STEPS = 0, CELLS = 8, PEAK = 20, DEPTH_LIMIT = 24, HELD = 28, TRAP_KIND = 32, TRAP_SITE = 36;
+const BLOCK = 16, MIN_CHUNK = 64 << 10, STEPS = 0, CELLS = 8, PEAK = 20, DEPTH_LIMIT = 24, HELD = 28, TRAP_KIND = 32, TRAP_SITE = 36;
 let ok = 0, bad = 0, validated = 0;
 for (const c of cases) {
   const bytes = fromHex(c.hex);
@@ -15,6 +17,18 @@ for (const c of cases) {
   const mod = new WebAssembly.Module(bytes);
   for (const call of c.calls) {
     const memory = new WebAssembly.Memory({ initial: 4 });
+    const grow = (end) => { const need = Math.ceil(end / 65536) - memory.buffer.byteLength / 65536; if (need > 0) memory.grow(need); };
+    const up16 = (n) => (n + 15) & ~15;
+    // The interpreter's region: a guard and the run block, the constants image, then chunks.
+    let top = c.data_base;
+    const image = fromHex(c.data);
+    if (image.length) {
+      grow(top + image.length);
+      new Uint8Array(memory.buffer).set(image, top);
+      top = up16(top + image.length);
+    }
+    const chunk = (min) => { const at = top; top = at + up16(Math.max(min, MIN_CHUNK)); grow(top); return at; };
+    if (chunk(call.area) !== call.base) { bad++; console.log("DIFF", c.name, "the entry area is not where the interpreter put it"); continue; }
     const dv = new DataView(memory.buffer);
     const [steps, depth, cells] = call.budget;
     dv.setBigUint64(BLOCK + STEPS, BigInt(steps), true);
@@ -24,7 +38,7 @@ for (const c of cases) {
     const env = {
       memory,
       block: new WebAssembly.Global({ value: "i32", mutable: false }, BLOCK),
-      rt_chunk: () => { throw new Error("a heap-free program asked for a chunk"); },
+      rt_chunk: chunk,
     };
     const bench_math = { fmod: (x, y) => x % y };
     const inst = new WebAssembly.Instance(mod, { env, bench_math });

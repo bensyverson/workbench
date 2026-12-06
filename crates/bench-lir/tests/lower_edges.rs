@@ -166,11 +166,11 @@ fn forms_agree_with_bench_eval() {
 
 #[test]
 fn a_form_that_is_not_compiled_is_named_with_its_span() {
-    let src = "fn main() -> int { var m: [String: int] = []\nm[\"a\", default: 0] += 1\nreturn m[\"a\", default: 0] }";
+    let src = "let K: int = 1 / 0\nfn main() -> int { return K }";
     let c = bench_check::check_source(&format!("bench 1\n{src}\n"));
     let p = lowered(&c, "main").expect("lowers to the IR");
     let n = lir_run(&c, &p, "main", Vec::new(), Budget::default()).expect_err("not compiled");
-    assert!(n.form.contains("map"), "{n}");
+    assert!(n.form.contains("constant that traps"), "{n}");
     assert!(n.span.range.end > n.span.range.start, "{n}");
     // An unknown entry is not compiled either, and never an internal error.
     let n = bench_lir::lower::lower(&p, &["nope"]).expect_err("no entry");

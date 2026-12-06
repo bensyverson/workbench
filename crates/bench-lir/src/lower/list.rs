@@ -32,6 +32,30 @@ pub(super) struct ListInfo {
 
 impl Fx<'_, '_> {
     pub fn list_info(&mut self, lt: TypeId, at: SrcSpan) -> R<ListInfo> {
+        // `Bytes` is a list of `u8`; a map's or set's entries are its items (what a `for` visits).
+        match self.lw.ir.types.get(lt) {
+            Some(Ty::Bytes) => {
+                let heap = self.heap_of(lt, at)?;
+                return Ok(ListInfo {
+                    max: None,
+                    items_at: 12,
+                    stride: 1,
+                    item: Rc::new(crate::layout::byte_layout()),
+                    heap,
+                });
+            }
+            Some(Ty::Map { .. } | Ty::Set { .. }) => {
+                let m = self.lw.map_info(lt, at)?;
+                return Ok(ListInfo {
+                    max: None,
+                    items_at: m.items_at,
+                    stride: m.stride,
+                    item: m.entry.clone(),
+                    heap: m.heap,
+                });
+            }
+            _ => {}
+        }
         let Some(Ty::List { elem, max }) = self.lw.ir.types.get(lt) else {
             return self.err("list of a non-list", at);
         };
@@ -127,6 +151,15 @@ impl Fx<'_, '_> {
             return Ok(Ev::owned(vals));
         }
         Ok(Ev::borrowed(vals))
+    }
+
+    /// `Bytes(<list of u8>)`: the same block, as a `Bytes`; one cell per byte.
+    pub fn bytes_of(&mut self, arg: ExprId, lt: TypeId, span: SrcSpan) -> R<Ev> {
+        let ev = self.ev(arg)?;
+        let n = self.load_u32(ev.vals[0], 4);
+        let site = self.cells_site(span);
+        self.em.emit(Stmt::Charge { n, site });
+        Ok(Ev::owned(self.own(ev, lt, span)?))
     }
 
     /// `list.count`.

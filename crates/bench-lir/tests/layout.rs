@@ -228,11 +228,41 @@ fn the_heap_table_lists_each_block_kind_once_in_order() {
         }
     );
     assert_eq!(heaps[2].kind, HeapKind::Str);
-    let m = t.map(s, s);
-    assert!(matches!(
-        heap_table(&t, &[m]),
-        Err(LayoutError::NotLaidOut { what: "map", .. })
-    ));
+    // A map and a set are `[count][len][cap][index]` then entries from a 16-byte header: a map's
+    // entry is the `(key, value)` tuple, a set's the key alone.
+    let m = t.map(s, f64_);
+    let heaps = heap_table(&t, &[m]).unwrap();
+    assert_eq!(heaps.iter().map(|h| h.ty).collect::<Vec<_>>(), vec![m, s]);
+    let HeapKind::Map {
+        items_at,
+        stride,
+        entry,
+    } = &heaps[0].kind
+    else {
+        panic!()
+    };
+    assert_eq!((*items_at, *stride), (16, 16));
+    assert_eq!(
+        *entry,
+        Shape::Fields(vec![
+            Shape::Pointer {
+                slot: 0,
+                offset: 0,
+                ty: s
+            },
+            sc(1, 8, Mem::F64)
+        ])
+    );
+    let set = t.set(f64_);
+    let heaps = heap_table(&t, &[set]).unwrap();
+    assert_eq!(
+        heaps[0].kind,
+        HeapKind::Map {
+            items_at: 16,
+            stride: 8,
+            entry: sc(0, 0, Mem::F64)
+        }
+    );
 }
 
 #[test]

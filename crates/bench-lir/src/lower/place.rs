@@ -98,9 +98,40 @@ impl Fx<'_, '_> {
             layout,
             param_ref: None,
         };
+        let mut added: Option<LocalId> = None;
+        let mut started = false;
         // The IR type at the walk's position, to know a step into a `Param` record.
         let mut cur = Some(ty);
         for s in &p.path {
+            // A step into a boxed value goes through its box: unique when changing.
+            if matches!(s, Step::Field(_) | Step::Item(_) | Step::Comp(_))
+                && let Shape::Pointer { ty: bty, .. } = &t.shape
+                && self.is_boxed_ty(*bty)
+            {
+                let bty = *bty;
+                let heap = self.heap_of(bty, span)?;
+                let mut ptr = self.target_ptr(&t)?;
+                if change {
+                    let q = self.em.local(I32);
+                    self.em.emit(Stmt::Unique {
+                        dst: q,
+                        value: ptr,
+                        heap,
+                    });
+                    self.target_set_ptr(&t, Operand::Local(q));
+                    ptr = Operand::Local(q);
+                }
+                let cl = self.lw.box_layout(bty, span)?;
+                t = Target {
+                    medium: Medium::Mem {
+                        addr: ptr,
+                        base: super::boxed::contents_at(&cl),
+                    },
+                    shape: cl.shape.clone(),
+                    layout: cl,
+                    param_ref: None,
+                };
+            }
             let types = &self.lw.ir.types;
             let into_param = matches!(s, Step::Field(_)) && cur.is_some_and(|c| types.is_param_record(c));
             cur = cur.and_then(|c| step_ty(types, c, s));
@@ -121,9 +152,25 @@ impl Fx<'_, '_> {
                     t.shape = parts.swap_remove(*i as usize);
                 }
                 Step::Unwrap => {
-                    let Shape::Opt { inner, .. } = std::mem::replace(&mut t.shape, Shape::Fields(Vec::new())) else {
+                    let Shape::Opt { slot, offset, inner } = std::mem::replace(&mut t.shape, Shape::Fields(Vec::new()))
+                    else {
                         return self.err("bad place step", span);
                     };
+                    if let Some(label) = self.bail {
+                        let flag = match &t.medium {
+                            Medium::Slots(ids) => Operand::Local(ids[slot as usize]),
+                            Medium::Mem { addr, base } => self.em.tmp(
+                                I32,
+                                Op::Load {
+                                    mem: Mem::I8U,
+                                    addr: *addr,
+                                    offset: base + offset,
+                                },
+                            ),
+                        };
+                        let none = self.em.tmp(I32, Op::Un(crate::lir::UnKind::Eqz, I32, flag));
+                        self.em.emit(Stmt::BrIf { cond: none, label });
+                    }
                     t.shape = *inner;
                 }
                 Step::Index(l) => {
@@ -142,7 +189,10 @@ impl Fx<'_, '_> {
                         },
                     );
                     let oob = self.em.tmp(I32, Op::Bin(BinKind::GeU, I32, Operand::Local(idx), len));
-                    self.trap_if(oob, TrapKind::Index, span);
+                    match self.bail {
+                        Some(label) => self.em.emit(Stmt::BrIf { cond: oob, label }),
+                        None => self.trap_if(oob, TrapKind::Index, span),
+                    }
                     let ptr = if change {
                         let q = self.em.local(I32);
                         self.em.emit(Stmt::Unique {
@@ -166,8 +216,46 @@ impl Fx<'_, '_> {
                         param_ref: None,
                     };
                 }
-                Step::Entry(_) => return self.err("place entry", span),
+                Step::Entry(k) => {
+                    let Shape::Pointer { ty: mt, .. } = &t.shape else {
+                        return self.err("place entry", span);
+                    };
+                    let mt = *mt;
+                    let info = self.lw.map_info(mt, span)?;
+                    let key: Vals = self.local_slots(*k, span)?.into_iter().map(Operand::Local).collect();
+                    let mut ptr = self.target_ptr(&t)?;
+                    let pos;
+                    if change {
+                        // The map is made unique; a missing key is added with a zero value, a
+                        // cell each, charged once the whole walk is done.
+                        let q = self.unique(ptr, info.heap);
+                        let (m2, p, now) = self.map_slot(mt, q, &key, span)?;
+                        self.target_set_ptr(&t, m2);
+                        let total = *added.get_or_insert_with(|| self.em.local(I32));
+                        if !started {
+                            started = true;
+                            self.em.set(total, Op::Move(c32(0)));
+                        }
+                        self.em
+                            .set(total, Op::Bin(BinKind::Add, I32, Operand::Local(total), now));
+                        ptr = m2;
+                        pos = p;
+                    } else {
+                        pos = self.map_find(mt, ptr, &key, span)?;
+                        if let Some(label) = self.bail {
+                            let missing = self.em.tmp(I32, Op::Bin(BinKind::LtS, I32, pos, c32(0)));
+                            self.em.emit(Stmt::BrIf { cond: missing, label });
+                        }
+                    }
+                    let Some(next) = self.entry_target(&info, ptr, pos) else {
+                        return self.err("place entry of a set", span);
+                    };
+                    t = next;
+                }
             }
+        }
+        if let Some(total) = added {
+            self.charge_each(Operand::Local(total), span);
         }
         Ok(t)
     }

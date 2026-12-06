@@ -2,14 +2,23 @@
 //! and which they only look at (released if they were temporaries). The rest are `expr_inner`'s.
 
 use super::R;
+use super::equal::{Ptrs, Z};
 use super::fx::{Fx, Vals};
 use super::own::Ev;
-use super::shape::{eq, slots_of, zeros};
+use super::shape::{slots_of, zeros};
 use crate::layout::Shape;
 use crate::lir::{BinKind, Callee, Const, Op, Operand, ScalarTy, Stmt, UnKind};
 use bench_ir::{ExprId, ExprKind, SrcSpan, Ty, TypeId};
 
 const I32: ScalarTy = ScalarTy::I32;
+
+/// The item type of a list type.
+fn ta_elem(ir: &bench_ir::Program, list: TypeId) -> Option<TypeId> {
+    match ir.types.get(list) {
+        Some(Ty::List { elem, .. }) => Some(*elem),
+        _ => None,
+    }
+}
 
 fn c32(n: i32) -> Operand {
     Operand::Const(Const::I32(n))
@@ -43,34 +52,9 @@ impl Fx<'_, '_> {
                 if super::param::holds_param(&ir.types, aty) {
                     return self.err("== on a Param", span);
                 }
-                let lay = self.lay_of(aty, span)?;
-                let streq = lay.shape.has_pointers().then(|| self.lw.str_eq_func());
-                let mut bad = false;
-                let r = eq(
-                    &mut self.em,
-                    &lay.shape,
-                    &lay.flat,
-                    &evs[0].vals,
-                    &evs[1].vals,
-                    &mut |em, pty, p, q| match (ir.types.get(pty), streq) {
-                        (Some(Ty::Str), Some(f)) => {
-                            let d = em.local(I32);
-                            em.emit(Stmt::Call {
-                                dsts: vec![d],
-                                callee: Callee::Func(f),
-                                args: vec![p, q],
-                            });
-                            Operand::Local(d)
-                        }
-                        _ => {
-                            bad = true;
-                            c32(0)
-                        }
-                    },
-                );
-                if bad {
-                    return self.err("== on lists", span);
-                }
+                let r = self
+                    .lw
+                    .eq_values(&mut self.em, aty, &evs[0].vals, &evs[1].vals, Z::Ieee, Ptrs::Call, span)?;
                 let r = if matches!(x.kind, ExprKind::Ne(..)) {
                     self.em.tmp(I32, Op::Un(UnKind::Eqz, I32, r))
                 } else {
@@ -78,6 +62,39 @@ impl Fx<'_, '_> {
                 };
                 self.release(&evs[0], aty, span)?;
                 self.release(&evs[1], aty, span)?;
+                Ev::borrowed(vec![r])
+            }
+            ExprKind::Cmp { op, a, b } | ExprKind::CmpNum { op, a, b }
+                if matches!(ir.types.get(self.ty_of(*a)), Some(Ty::Str)) =>
+            {
+                let evs = self.evs(&[*a, *b])?;
+                let f = self.lw.str_cmp_func();
+                let c = self.em.local(I32);
+                self.em.emit(Stmt::Call {
+                    dsts: vec![c],
+                    callee: Callee::Func(f),
+                    args: vec![evs[0].vals[0], evs[1].vals[0]],
+                });
+                let k = match op {
+                    bench_ir::CmpOp::Eq => BinKind::Eq,
+                    bench_ir::CmpOp::Ne => BinKind::Ne,
+                    bench_ir::CmpOp::Lt => BinKind::LtS,
+                    bench_ir::CmpOp::Le => BinKind::LeS,
+                    bench_ir::CmpOp::Gt => BinKind::GtS,
+                    bench_ir::CmpOp::Ge => BinKind::GeS,
+                };
+                let r = self.bin32(k, Operand::Local(c), c32(0));
+                self.release(&evs[0], self.ty_of(*a), span)?;
+                self.release(&evs[1], self.ty_of(*b), span)?;
+                Ev::borrowed(vec![r])
+            }
+            ExprKind::Cmp { op, a, b } | ExprKind::CmpNum { op, a, b }
+                if ir.types.get(self.ty_of(*a)).is_some_and(Ty::is_name_value) =>
+            {
+                let evs = self.evs(&[*a, *b])?;
+                let r = self.name_value_cmp(*op, self.ty_of(*a), &evs[0].vals, &evs[1].vals, span)?;
+                self.release(&evs[0], self.ty_of(*a), span)?;
+                self.release(&evs[1], self.ty_of(*b), span)?;
                 Ev::borrowed(vec![r])
             }
             ExprKind::Select { cond, a, b } => {
@@ -149,6 +166,9 @@ impl Fx<'_, '_> {
                 if self.lw.ir.types.is_param_record(ty) {
                     parts.push(c32(0));
                 }
+                if self.is_boxed_ty(ty) {
+                    return self.make_box(ty, &parts, span);
+                }
                 Ev::owned(parts)
             }
             ExprKind::MakeTuple(xs) | ExprKind::MakeVec(xs) => Ev::owned(self.owned_parts(xs, span)?),
@@ -159,7 +179,12 @@ impl Fx<'_, '_> {
                     let fty = self.ty_of(*e);
                     owned.push(self.own(ev, fty, span)?);
                 }
-                let lay = self.lay_of(ty, span)?;
+                let boxed = self.is_boxed_ty(ty);
+                let lay = if boxed {
+                    self.lw.box_layout(ty, span)?
+                } else {
+                    self.lay_of(ty, span)?
+                };
                 let Shape::Union { slot, cases, .. } = &lay.shape else {
                     return self.err("case of a non-union", span);
                 };
@@ -173,9 +198,24 @@ impl Fx<'_, '_> {
                         out[s as usize] = o;
                     }
                 }
+                if boxed {
+                    return self.make_box(ty, &out, span);
+                }
                 Ev::owned(out)
             }
             ExprKind::MakeList(xs) => self.make_list(xs, ty, span)?,
+            // An empty map or set is a block of its own, so the first change to it is in place.
+            ExprKind::Lit(bench_ir::Value::Map(es)) if es.is_empty() => self.make_map(&[], ty, span)?,
+            ExprKind::Lit(bench_ir::Value::Set(xs)) if xs.is_empty() => self.make_map(&[], ty, span)?,
+            ExprKind::MakeMap(entries) => {
+                let es: Vec<(ExprId, Option<ExprId>)> = entries.iter().map(|(k, v)| (*k, Some(*v))).collect();
+                self.make_map(&es, ty, span)?
+            }
+            ExprKind::MakeSet(xs) => {
+                let es: Vec<(ExprId, Option<ExprId>)> = xs.iter().map(|k| (*k, None)).collect();
+                self.make_map(&es, ty, span)?
+            }
+            ExprKind::KeyMissing { place, key } => self.key_missing(place, *key, span)?,
             ExprKind::Field(a, i) | ExprKind::Item(a, i) => {
                 let ev = self.ev(*a)?;
                 let aty = self.ty_of(*a);
@@ -185,18 +225,24 @@ impl Fx<'_, '_> {
                 {
                     return Ok(Ev::borrowed(v));
                 }
-                let lay = self.lay_of(aty, span)?;
+                let outer = self.lay_of(aty, span)?;
+                // A boxed value's fields are read from its box.
+                let (lay, vals) = if self.is_boxed_ty(aty) {
+                    self.open_box(ev.vals[0], aty, span)?
+                } else {
+                    (outer.clone(), ev.vals.clone())
+                };
                 let Shape::Fields(parts) = &lay.shape else {
                     return self.err("field of a non-record", span);
                 };
                 let Some(p) = parts.get(*i as usize) else {
                     return self.err("field out of range", span);
                 };
-                let part: Vals = slots_of(p).into_iter().map(|s| ev.vals[s as usize]).collect();
-                if ev.owned && lay.shape.has_pointers() {
+                let part: Vals = slots_of(p).into_iter().map(|s| vals[s as usize]).collect();
+                if ev.owned && outer.shape.has_pointers() {
                     // The part outlives the temporary that held it.
-                    self.dup_vals(p, &ev.vals, span);
-                    self.drop_vals(&lay.shape, &ev.vals, span);
+                    self.dup_vals(p, &vals, span);
+                    self.drop_vals(&outer.shape, &ev.vals, span);
                     Ev::owned(part)
                 } else {
                     Ev {
@@ -222,7 +268,13 @@ impl Fx<'_, '_> {
             }
             ExprKind::IsCase(a, c) => {
                 let ev = self.ev(*a)?;
-                let r = self.em.tmp(I32, Op::Bin(BinKind::Eq, I32, ev.vals[0], c32(*c as i32)));
+                let aty = self.ty_of(*a);
+                let tag = if self.is_boxed_ty(aty) {
+                    self.box_tag(ev.vals[0], aty, span)?
+                } else {
+                    ev.vals[0]
+                };
+                let r = self.em.tmp(I32, Op::Bin(BinKind::Eq, I32, tag, c32(*c as i32)));
                 self.release(&ev, self.ty_of(*a), span)?;
                 Ev::borrowed(vec![r])
             }
@@ -276,11 +328,26 @@ impl Fx<'_, '_> {
     fn prim_ev(&mut self, name: &str, args: &[ExprId], ty: TypeId, span: SrcSpan) -> R<Ev> {
         let ir = self.lw.ir;
         let tys: Vec<TypeId> = args.iter().map(|a| self.ty_of(*a)).collect();
-        let is_list = |t: &TypeId| matches!(ir.types.get(*t), Some(Ty::List { .. }));
+        let is_list = |t: &TypeId| matches!(ir.types.get(*t), Some(Ty::List { .. } | Ty::Bytes));
+        let is_map = |t: &TypeId| matches!(ir.types.get(*t), Some(Ty::Map { .. }));
+        let is_set = |t: &TypeId| matches!(ir.types.get(*t), Some(Ty::Set { .. }));
         match (name, tys.as_slice()) {
-            ("count", [t]) if is_list(t) => {
+            ("get", [ta, _]) if is_map(ta) => return self.map_get(args, &tys, ty, span),
+            ("contains", [ta, _]) if is_map(ta) || is_set(ta) => return self.map_contains(args, &tys, span),
+            ("keys" | "values", [t]) if is_map(t) => return self.map_to_list(name, args[0], ty, span),
+            ("items", [t]) if is_set(t) => return self.map_to_list(name, args[0], ty, span),
+            ("Set", [t]) if is_list(t) && is_set(&ty) => return self.set_of_list(args[0], ty, span),
+            ("Bytes", [t]) if is_list(t) && matches!(ir.types.get(ty), Some(Ty::Bytes)) => {
+                return self.bytes_of(args[0], *t, span);
+            }
+            ("count", [t]) if is_list(t) || is_map(t) || is_set(t) => {
                 let ev = self.ev(args[0])?;
                 return Ok(Ev::borrowed(self.list_count(ev, *t, span)?));
+            }
+            ("contains" | "indexOf" | "lastIndexOf", [ta, tb])
+                if is_list(ta) && ta_elem(ir, *ta) == Some(*tb) && !super::param::holds_param(&ir.types, *tb) =>
+            {
+                return self.list_find(name, args, &tys, span);
             }
             ("add", [ta, tb]) if is_list(ta) || matches!(ir.types.get(*ta), Some(Ty::Str)) => {
                 let mut evs = self.evs(args)?;
@@ -307,5 +374,107 @@ impl Fx<'_, '_> {
             Some(v) => Ok(Ev::borrowed(v)),
             None => self.bridged(name, &tys, ty, vs.into_iter().map(Ev::borrowed).collect(), span),
         }
+    }
+}
+
+impl Fx<'_, '_> {
+    /// `a < b` and the rest on two typed names' values, as bench-rt's `val_cmp` orders what the
+    /// payloads are: numbers (an `int` and a `float` by value), two strings, two characters; any
+    /// other pair is not ordered (false).
+    fn name_value_cmp(
+        &mut self,
+        op: bench_ir::CmpOp,
+        ty: TypeId,
+        a: &[Operand],
+        b: &[Operand],
+        span: SrcSpan,
+    ) -> R<Operand> {
+        use bench_ir::CmpOp;
+        let lay = self.lay_of(ty, span)?;
+        let Shape::Union { slot, cases, .. } = &lay.shape else {
+            return self.err("name value of a non-union", span);
+        };
+        let at = |k: usize| match cases.get(k).and_then(|c| c.first()) {
+            Some(Shape::Scalar { slot, .. } | Shape::Pointer { slot, .. }) => Some(*slot as usize),
+            _ => None,
+        };
+        let (Some(si), Some(sf), Some(ss), Some(sc)) = (at(0), at(1), at(2), at(4)) else {
+            return self.err("name value", span);
+        };
+        let (ta, tb) = (a[*slot as usize], b[*slot as usize]);
+        let (k_f, k_i, k_u) = match op {
+            CmpOp::Lt => (BinKind::Lt, BinKind::LtS, BinKind::LtS),
+            CmpOp::Le => (BinKind::Le, BinKind::LeS, BinKind::LeS),
+            CmpOp::Gt => (BinKind::Gt, BinKind::GtS, BinKind::GtS),
+            CmpOp::Ge => (BinKind::Ge, BinKind::GeS, BinKind::GeS),
+            CmpOp::Eq => (BinKind::Eq, BinKind::Eq, BinKind::Eq),
+            CmpOp::Ne => (BinKind::Ne, BinKind::Ne, BinKind::Ne),
+        };
+        // Numbers: an `int` widens to the `float` it equals.
+        let widen = |fx: &mut Self, x: Operand| {
+            fx.em.tmp(
+                ScalarTy::F64,
+                Op::Convert {
+                    from: I32,
+                    to: ScalarTy::F64,
+                    signed: true,
+                    a: x,
+                },
+            )
+        };
+        let num = |fx: &mut Self, t: Operand, v: &[Operand]| {
+            let int = fx.bin32(BinKind::Eq, t, c32(0));
+            let w = widen(fx, v[si]);
+            fx.em.tmp(
+                ScalarTy::F64,
+                Op::Select {
+                    cond: int,
+                    a: w,
+                    b: v[sf],
+                },
+            )
+        };
+        let (xa, xb) = (num(self, ta, a), num(self, tb, b));
+        let numeric = {
+            let (na, nb) = (
+                self.bin32(BinKind::LtU, ta, c32(2)),
+                self.bin32(BinKind::LtU, tb, c32(2)),
+            );
+            self.bin32(BinKind::And, na, nb)
+        };
+        let fres = self.em.tmp(I32, Op::Bin(k_f, ScalarTy::F64, xa, xb));
+        let num_hit = self.bin32(BinKind::And, numeric, fres);
+        // Strings.
+        let both_str = {
+            let (x, y) = (self.bin32(BinKind::Eq, ta, c32(2)), self.bin32(BinKind::Eq, tb, c32(2)));
+            self.bin32(BinKind::And, x, y)
+        };
+        let sres = self.em.local(I32);
+        self.em.set(sres, Op::Move(c32(0)));
+        self.em.open();
+        let f = self.lw.str_cmp_func();
+        let c = self.em.local(I32);
+        self.em.emit(Stmt::Call {
+            dsts: vec![c],
+            callee: Callee::Func(f),
+            args: vec![a[ss], b[ss]],
+        });
+        let r = self.bin32(k_u, Operand::Local(c), c32(0));
+        self.em.set(sres, Op::Move(r));
+        let then = self.em.close();
+        self.em.emit(Stmt::If {
+            cond: both_str,
+            then,
+            els: None,
+        });
+        // Characters.
+        let both_chr = {
+            let (x, y) = (self.bin32(BinKind::Eq, ta, c32(4)), self.bin32(BinKind::Eq, tb, c32(4)));
+            self.bin32(BinKind::And, x, y)
+        };
+        let cres = self.bin32(k_i, a[sc], b[sc]);
+        let chr_hit = self.bin32(BinKind::And, both_chr, cres);
+        let either = self.bin32(BinKind::Or, num_hit, Operand::Local(sres));
+        Ok(self.bin32(BinKind::Or, either, chr_hit))
     }
 }

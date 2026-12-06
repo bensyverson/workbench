@@ -26,7 +26,7 @@ const SRC = [
   "fn mk(n: int) -> P { return P(x: n * 2, tag: \"t\") }",
   "fn xs() -> [String] { return [\"a\", \"bc\"] }",
   "fn near(x: f64, y: f64) -> f64 { return hypot(x, y) + sin(x) }",
-  "fn table() -> int { let m: [String: int] = [\"a\": 1]\nreturn m.count }",
+  "fn table() -> int { let m: [Set<int>: int] = [Set([1]): 2]\nreturn m.count }",
   "",
 ].join("\n");
 

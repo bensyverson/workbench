@@ -35,6 +35,9 @@ pub(super) struct Fx<'a, 'p> {
     pub fname: String,
     pub depth: usize,
     pub inout_memo: HashMap<ExprId, bool>,
+    /// While a place is walked for `KeyMissing`: where a walk that cannot go on leaves to, instead
+    /// of trapping.
+    pub bail: Option<lir::Label>,
 }
 
 /// The slots a call's results come in: the result, the failure, then each `inout` parameter.
@@ -118,6 +121,7 @@ pub(super) fn lower_function(lw: &mut Lowerer<'_>, id: FuncId, ctx: Option<SrcSp
         fname: stripped(&f.name),
         depth: 0,
         inout_memo: HashMap::new(),
+        bail: None,
     };
     fx.check_types()?;
     // Parameters are the first locals, in order.

@@ -7,9 +7,10 @@ use super::fx::Fx;
 use super::own::Ev;
 use super::shape::{slots_of, zeros};
 use super::{NotCompiled, R};
-use crate::layout::Shape;
-use crate::lir::{BinKind, Const, Op, Operand, ScalarTy, Stmt};
+use crate::layout::{Layout, Shape};
+use crate::lir::{BinKind, Callee, Const, Op, Operand, ScalarTy, Stmt};
 use bench_ir::{BlockId, ChangeOp, ExprKind, Pat, SrcSpan, StmtId, StmtKind};
+use std::rc::Rc;
 
 use ScalarTy::I32;
 
@@ -72,6 +73,11 @@ impl Fx<'_, '_> {
             }
             StmtKind::Change { op, place, args, dst } => match (op, dst) {
                 (ChangeOp::Push, None) => self.push(place, args, span, s)?,
+                (ChangeOp::Insert | ChangeOp::Remove, None) => self.keyed_change(*op, place, args, span)?,
+                (ChangeOp::SwapAt | ChangeOp::Truncate, None) => self.list_change(*op, place, args, None, span)?,
+                (ChangeOp::RemoveFirst | ChangeOp::RemoveLast, d) => {
+                    self.list_change(*op, place, args, *d, span)?;
+                }
                 _ => return self.err(format!("change {}", op.name()), span),
             },
             StmtKind::Eval(e) => {
@@ -188,7 +194,13 @@ impl Fx<'_, '_> {
         let v = ev.vals.clone();
         let ty = self.ty_of(on);
         let lay = self.lay_of(ty, span)?;
-        let shapes: Vec<Vec<Shape>> = match &lay.shape {
+        // A boxed subject's tag and fields are read from its box.
+        let (open, sv): (Rc<Layout>, Vec<Operand>) = if self.is_boxed_ty(ty) {
+            self.open_box(v[0], ty, span)?
+        } else {
+            (lay.clone(), v.clone())
+        };
+        let shapes: Vec<Vec<Shape>> = match &open.shape {
             Shape::Union { cases, .. } => cases.clone(),
             _ => Vec::new(),
         };
@@ -202,13 +214,30 @@ impl Fx<'_, '_> {
         }
         self.em.open();
         for arm in arms {
-            let want = match &arm.pat {
-                Pat::Tag(i) => *i as i32,
-                Pat::Int(n) => *n as i32,
-                Pat::Char(c) => *c as i32,
-                Pat::Str(_) => return self.err("switch on a string", span),
+            let hit = match &arm.pat {
+                Pat::Str(text) => {
+                    let Some(addr) = self.lw.data_block(ty, &bench_ir::Value::Str(text.clone())) else {
+                        return self.err("switch on a string", span);
+                    };
+                    let f = self.lw.str_eq_func();
+                    let d = self.em.local(I32);
+                    self.em.emit(Stmt::Call {
+                        dsts: vec![d],
+                        callee: Callee::Func(f),
+                        args: vec![sv[0], c32(addr as i32)],
+                    });
+                    Operand::Local(d)
+                }
+                pat => {
+                    let want = match pat {
+                        Pat::Tag(i) => *i as i32,
+                        Pat::Int(n) => *n as i32,
+                        Pat::Char(c) => *c as i32,
+                        Pat::Str(_) => 0,
+                    };
+                    self.em.tmp(I32, Op::Bin(BinKind::Eq, I32, sv[0], c32(want)))
+                }
             };
-            let hit = self.em.tmp(I32, Op::Bin(BinKind::Eq, I32, v[0], c32(want)));
             self.em.open();
             self.push_scope();
             if let (Pat::Tag(i), Some(fields)) = (&arm.pat, shapes.get(arm_index(&arm.pat))) {
@@ -216,8 +245,8 @@ impl Fx<'_, '_> {
                 for (bind, p) in arm.binds.iter().zip(fields) {
                     self.bind(*bind, span)?;
                     let t = self.local_slots(*bind, span)?;
-                    let vals: Vec<Operand> = slots_of(p).into_iter().map(|s| v[s as usize]).collect();
-                    self.dup_vals(p, &v, span);
+                    let vals: Vec<Operand> = slots_of(p).into_iter().map(|s| sv[s as usize]).collect();
+                    self.dup_vals(p, &sv, span);
                     self.assign(&t, &vals);
                 }
             } else if !arm.binds.is_empty() {

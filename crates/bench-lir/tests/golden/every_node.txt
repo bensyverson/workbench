@@ -2,7 +2,7 @@ import i0 bench_math.sin(f64) -> (f64)
 import i1 env.rt_chunk(i32) -> (i32)
 site s0 steps,depth,cells,index @0:5..8 "every"
 heap h0 t1 list items_at=12 stride=4 i32@0#0
-runtime chunk=i1 alloc=f2 free=f4 dup=f5 drop=f7 grow=f8 unique=[f10]
+runtime chunk=i1 alloc=f2 free=f4 dup=f5 drop=f7 grow=f8 unique=[f11]
 fn f0 every(l0: i32, l1: f64) -> (i32) status
   local l2: i32
   local l3: i32

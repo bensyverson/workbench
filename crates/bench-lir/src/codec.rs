@@ -5,12 +5,19 @@
 //! A list or string is written as a fresh counted block (count 1) that the *host* owns: the entry
 //! wrapper drops the value arguments it was given, and the host drops the pointers of what it read
 //! back ([`Codec::pointers`]).
+//!
+//! **A boxed value is as deep as the program made it**, so no walk over one recurses: a write
+//! allocates a box and puts its contents on a pending stack, and a read finds the boxes a value
+//! reaches, builds each one after the boxes inside it, and builds the value last. Every other
+//! recursion follows the *type*, which is bounded.
 
-use crate::layout::{Shape, align_up, layout};
+use crate::layout::{MAP_HEADER, MAP_INDEX_AT, Shape, align_up, box_contents, entry_layout, layout};
 use crate::lir::{Mem, ParamSlot};
 use bench_ir::{FloatTy, IntTy, ParamDecl, Ty, TypeId, TypeTable};
-use bench_rt::{ParamId, Rec, Val};
+use bench_rt::{Key, ParamId, Rec, Val};
+use std::collections::HashMap;
 use std::rc::Rc;
+use wb_base::OrderedMap;
 
 /// The memory a codec reads and writes.
 pub trait CodecMem {
@@ -30,6 +37,25 @@ pub fn place_data<M: CodecMem>(m: &mut M, base: u32, image: &[u8]) -> Option<()>
         return Some(());
     }
     m.write_bytes(base, image)
+}
+
+/// A box whose contents are still to be written: its type, the value, and the box's address.
+type Pending<'v> = (TypeId, &'v Val, u32);
+
+/// What a read has built: boxes already read (by address), and the boxes a value needs that it
+/// has not built yet.
+#[derive(Default)]
+struct ReadCx {
+    resolved: HashMap<u32, Val>,
+    missing: Vec<(TypeId, u32)>,
+}
+
+/// The most boxes a read may hold waiting, so a cycle in memory ends the read instead of looping.
+const MAX_PENDING_BOXES: usize = 1 << 23;
+
+/// Whether a value of this type kind, behind a pointer, is a box.
+fn boxed_kind(t: &Ty) -> bool {
+    matches!(t, Ty::Record { .. } | Ty::Union { .. } | Ty::Closures { .. })
 }
 
 pub struct Codec<'a> {
@@ -85,13 +111,48 @@ impl Codec<'_> {
     /// Writes `v` of type `ty` at `at`.
     pub fn write<M: CodecMem>(&self, m: &mut M, ty: TypeId, v: &Val, at: u32) -> Option<()> {
         let shape = layout(self.types, ty).ok()?.shape;
-        self.put(m, ty, &shape, v, at)
+        let mut pending: Vec<Pending> = Vec::new();
+        self.put(m, ty, &shape, v, at, &mut pending)?;
+        while let Some((bty, bv, p)) = pending.pop() {
+            let cl = box_contents(self.types, bty).ok()?;
+            self.put(m, bty, &cl.shape, bv, p + align_up(4, cl.align), &mut pending)?;
+        }
+        Some(())
     }
 
     /// Reads a value of type `ty` from `at`.
     pub fn read<M: CodecMem>(&self, m: &M, ty: TypeId, at: u32) -> Option<Val> {
         let shape = layout(self.types, ty).ok()?.shape;
-        self.get(m, ty, &shape, at)
+        let mut cx = ReadCx::default();
+        let v = self.get(m, ty, &shape, at, &mut cx)?;
+        if cx.missing.is_empty() {
+            return Some(v);
+        }
+        drop(v);
+        // Boxes first: a box is built once the boxes it holds are, and a retry rereads only it.
+        let mut stack = std::mem::take(&mut cx.missing);
+        let mut contents: HashMap<TypeId, crate::layout::Layout> = HashMap::new();
+        while let Some(&(bty, p)) = stack.last() {
+            if stack.len() > MAX_PENDING_BOXES {
+                return None;
+            }
+            if cx.resolved.contains_key(&p) {
+                stack.pop();
+                continue;
+            }
+            if let std::collections::hash_map::Entry::Vacant(e) = contents.entry(bty) {
+                e.insert(box_contents(self.types, bty).ok()?);
+            }
+            let cl = contents.get(&bty)?;
+            let v = self.get(m, bty, &cl.shape, p + align_up(4, cl.align), &mut cx)?;
+            if cx.missing.is_empty() {
+                cx.resolved.insert(p, v);
+                stack.pop();
+            } else {
+                stack.append(&mut cx.missing);
+            }
+        }
+        self.get(m, ty, &shape, at, &mut cx)
     }
 
     /// The counted pointers a value of type `ty` at `at` holds (not what they point to), each with
@@ -125,7 +186,15 @@ impl Codec<'_> {
         }
     }
 
-    fn put<M: CodecMem>(&self, m: &mut M, ty: TypeId, shape: &Shape, v: &Val, at: u32) -> Option<()> {
+    fn put<'v, M: CodecMem>(
+        &self,
+        m: &mut M,
+        ty: TypeId,
+        shape: &Shape,
+        v: &'v Val,
+        at: u32,
+        pending: &mut Vec<Pending<'v>>,
+    ) -> Option<()> {
         let t = self.types.get(ty)?;
         match (t, shape) {
             (Ty::Unit, _) => Some(()),
@@ -151,7 +220,7 @@ impl Codec<'_> {
                 tys.iter()
                     .zip(parts)
                     .zip(vs.iter())
-                    .try_for_each(|((t, p), x)| self.put(m, *t, p, x, at))
+                    .try_for_each(|((t, p), x)| self.put(m, *t, p, x, at, pending))
             }
             (Ty::Record { fields, .. }, Shape::Fields(parts)) => {
                 let rec = match v {
@@ -162,7 +231,7 @@ impl Codec<'_> {
                     .iter()
                     .zip(parts)
                     .zip(&rec.fields)
-                    .try_for_each(|((f, p), x)| self.put(m, f.ty, p, x, at))?;
+                    .try_for_each(|((f, p), x)| self.put(m, f.ty, p, x, at, pending))?;
                 if !self.types.is_param_record(ty) {
                     return Some(());
                 }
@@ -181,7 +250,7 @@ impl Codec<'_> {
                     return m.store(Mem::I8U, at + offset, 0);
                 }
                 m.store(Mem::I8U, at + offset, 1)?;
-                self.put(m, *inner, s, v, at)
+                self.put(m, *inner, s, v, at, pending)
             }
             (
                 Ty::Union { cases, .. } | Ty::Closures { cases, .. },
@@ -192,18 +261,19 @@ impl Codec<'_> {
                     ..
                 },
             ) => {
-                let (index, fields): (u32, Vec<Val>) = if t.is_name_value() {
+                let (index, fields): (u32, Vec<&Val>) = if t.is_name_value() {
                     let i = match v {
                         Val::Int(_) => 0,
                         Val::F64(_) => 1,
+                        Val::Str(_) => 2,
                         Val::Bool(_) => 3,
                         Val::Char(_) => 4,
                         _ => return None,
                     };
-                    (i, vec![v.clone()])
+                    (i, vec![v])
                 } else {
                     let Val::Case(rec) = v else { return None };
-                    (rec.index, rec.fields.clone())
+                    (rec.index, rec.fields.iter().collect())
                 };
                 m.store(*mem, at + offset, u64::from(index))?;
                 let (case, ps) = (cases.get(index as usize)?, shapes.get(index as usize)?);
@@ -211,7 +281,14 @@ impl Codec<'_> {
                     .iter()
                     .zip(ps)
                     .zip(&fields)
-                    .try_for_each(|((f, p), x)| self.put(m, f.ty, p, x, at))
+                    .try_for_each(|((f, p), x)| self.put(m, f.ty, p, x, at, pending))
+            }
+            (t, Shape::Pointer { offset, .. }) if boxed_kind(t) => {
+                let cl = box_contents(self.types, ty).ok()?;
+                let p = m.alloc(align_up(4, cl.align).checked_add(cl.size)?)?;
+                m.store(Mem::I32, at + offset, u64::from(p))?;
+                pending.push((ty, v, p));
+                Some(())
             }
             (Ty::Str, Shape::Pointer { offset, .. }) => {
                 let Val::Str(s) = v else { return None };
@@ -231,7 +308,48 @@ impl Codec<'_> {
                 m.store(Mem::I32, p + 4, u64::from(n))?;
                 m.store(Mem::I32, p + 8, u64::from(n))?;
                 for (i, x) in xs.iter().enumerate() {
-                    self.put(m, *elem, &l.shape, x, p + items_at + i as u32 * l.size)?;
+                    self.put(m, *elem, &l.shape, x, p + items_at + i as u32 * l.size, pending)?;
+                }
+                m.store(Mem::I32, at + offset, u64::from(p))
+            }
+            (Ty::Bytes, Shape::Pointer { offset, .. }) => {
+                let Val::List(xs) = v else { return None };
+                let n = u32::try_from(xs.len()).ok()?;
+                let p = m.alloc(12u32.checked_add(n)?)?;
+                m.store(Mem::I32, p + 4, u64::from(n))?;
+                m.store(Mem::I32, p + 8, u64::from(n))?;
+                for (i, x) in xs.iter().enumerate() {
+                    let Val::Int(b) = x else { return None };
+                    m.store(Mem::I8U, p + 12 + i as u32, *b as u64)?;
+                }
+                m.store(Mem::I32, at + offset, u64::from(p))
+            }
+            (Ty::Map { key, val }, Shape::Pointer { offset, .. }) => {
+                let Val::Map(map) = v else { return None };
+                let l = entry_layout(self.types, *key, Some(*val)).ok()?;
+                let Shape::Fields(parts) = &l.shape else { return None };
+                let (items_at, n) = (align_up(MAP_HEADER, l.align), u32::try_from(map.len()).ok()?);
+                let p = m.alloc(items_at.checked_add(n.checked_mul(l.size)?)?)?;
+                for (w, x) in [(4, n), (8, n), (MAP_INDEX_AT, 0)] {
+                    m.store(Mem::I32, p + w, u64::from(x))?;
+                }
+                for (i, (k, x)) in map.iter().enumerate() {
+                    let at = p + items_at + i as u32 * l.size;
+                    self.put(m, *key, parts.first()?, &k.0, at, pending)?;
+                    self.put(m, *val, parts.get(1)?, x, at, pending)?;
+                }
+                m.store(Mem::I32, at + offset, u64::from(p))
+            }
+            (Ty::Set { elem }, Shape::Pointer { offset, .. }) => {
+                let Val::Set(set) = v else { return None };
+                let l = entry_layout(self.types, *elem, None).ok()?;
+                let (items_at, n) = (align_up(MAP_HEADER, l.align), u32::try_from(set.len()).ok()?);
+                let p = m.alloc(items_at.checked_add(n.checked_mul(l.size)?)?)?;
+                for (w, x) in [(4, n), (8, n), (MAP_INDEX_AT, 0)] {
+                    m.store(Mem::I32, p + w, u64::from(x))?;
+                }
+                for (i, (k, ())) in set.iter().enumerate() {
+                    self.put(m, *elem, &l.shape, &k.0, p + items_at + i as u32 * l.size, pending)?;
                 }
                 m.store(Mem::I32, at + offset, u64::from(p))
             }
@@ -251,7 +369,7 @@ impl Codec<'_> {
         }
     }
 
-    fn get<M: CodecMem>(&self, m: &M, ty: TypeId, shape: &Shape, at: u32) -> Option<Val> {
+    fn get<M: CodecMem>(&self, m: &M, ty: TypeId, shape: &Shape, at: u32, cx: &mut ReadCx) -> Option<Val> {
         let t = self.types.get(ty)?;
         Some(match (t, shape) {
             (Ty::Unit, _) => Val::Unit,
@@ -276,7 +394,7 @@ impl Codec<'_> {
             (Ty::Tuple(tys), Shape::Fields(parts)) => Val::Tuple(Rc::new(
                 tys.iter()
                     .zip(parts)
-                    .map(|(t, p)| self.get(m, *t, p, at))
+                    .map(|(t, p)| self.get(m, *t, p, at, cx))
                     .collect::<Option<Vec<_>>>()?,
             )),
             (Ty::Record { decl, fields, .. }, Shape::Fields(parts)) => {
@@ -286,7 +404,7 @@ impl Codec<'_> {
                     fields: fields
                         .iter()
                         .zip(parts)
-                        .map(|(f, p)| self.get(m, f.ty, p, at))
+                        .map(|(f, p)| self.get(m, f.ty, p, at, cx))
                         .collect::<Option<Vec<_>>>()?,
                 });
                 // A Param record's reference slot: a reference to the param it names, or plain.
@@ -304,7 +422,7 @@ impl Codec<'_> {
                 if m.load(Mem::I8U, at + offset)? == 0 {
                     Val::None
                 } else {
-                    self.get(m, *inner, s, at)?
+                    self.get(m, *inner, s, at, cx)?
                 }
             }
             (
@@ -322,7 +440,7 @@ impl Codec<'_> {
                     .fields
                     .iter()
                     .zip(ps)
-                    .map(|(f, p)| self.get(m, f.ty, p, at))
+                    .map(|(f, p)| self.get(m, f.ty, p, at, cx))
                     .collect::<Option<Vec<_>>>()?;
                 if t.is_name_value() {
                     fields.into_iter().next()?
@@ -332,6 +450,16 @@ impl Codec<'_> {
                         index,
                         fields,
                     }))
+                }
+            }
+            (t, Shape::Pointer { offset, .. }) if boxed_kind(t) => {
+                let p = m.load(Mem::I32, at + offset)? as u32;
+                match cx.resolved.get(&p) {
+                    Some(v) => v.clone(),
+                    None => {
+                        cx.missing.push((ty, p));
+                        Val::Unit
+                    }
                 }
             }
             (Ty::Str, Shape::Pointer { offset, .. }) => {
@@ -347,9 +475,45 @@ impl Codec<'_> {
                 let items_at = align_up(12, l.align);
                 let mut items = Vec::new();
                 for i in 0..n {
-                    items.push(self.get(m, *elem, &l.shape, p + items_at + i * l.size)?);
+                    items.push(self.get(m, *elem, &l.shape, p + items_at + i * l.size, cx)?);
                 }
                 Val::List(Rc::new(items))
+            }
+            (Ty::Bytes, Shape::Pointer { offset, .. }) => {
+                let p = m.load(Mem::I32, at + offset)? as u32;
+                let n = m.load(Mem::I32, p + 4)? as u32;
+                let mut items = Vec::new();
+                for i in 0..n {
+                    items.push(Val::Int(m.load(Mem::I8U, p + 12 + i)? as i64));
+                }
+                Val::List(Rc::new(items))
+            }
+            (Ty::Map { key, val }, Shape::Pointer { offset, .. }) => {
+                let p = m.load(Mem::I32, at + offset)? as u32;
+                let n = m.load(Mem::I32, p + 4)? as u32;
+                let l = entry_layout(self.types, *key, Some(*val)).ok()?;
+                let Shape::Fields(parts) = &l.shape else { return None };
+                let items_at = align_up(MAP_HEADER, l.align);
+                let mut out: OrderedMap<Key, Val> = OrderedMap::new();
+                for i in 0..n {
+                    let at = p + items_at + i * l.size;
+                    let k = self.get(m, *key, parts.first()?, at, cx)?;
+                    let x = self.get(m, *val, parts.get(1)?, at, cx)?;
+                    out.insert(Key(k), x);
+                }
+                Val::Map(Rc::new(out))
+            }
+            (Ty::Set { elem }, Shape::Pointer { offset, .. }) => {
+                let p = m.load(Mem::I32, at + offset)? as u32;
+                let n = m.load(Mem::I32, p + 4)? as u32;
+                let l = entry_layout(self.types, *elem, None).ok()?;
+                let items_at = align_up(MAP_HEADER, l.align);
+                let mut out: OrderedMap<Key, ()> = OrderedMap::new();
+                for i in 0..n {
+                    let k = self.get(m, *elem, &l.shape, p + items_at + i * l.size, cx)?;
+                    out.insert(Key(k), ());
+                }
+                Val::Set(Rc::new(out))
             }
             (_, Shape::Scalar { offset, mem, .. }) => {
                 let bits = m.load(*mem, at + offset)?;

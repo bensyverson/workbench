@@ -1,7 +1,7 @@
 // Times hot Bench code through the Rust core's two interpreters (`wb bench run --engine tree|ir`)
 // against the same computation in plain JavaScript. See README.md.
 //
-//   node scripts/interp-speed/time.mjs [--samples N] [--only fm|spot|raw|peg] [--wb <path>] [--wasm <path>]
+//   node scripts/interp-speed/time.mjs [--samples N] [--only fm|spot|raw|peg] [--depth N] [--wb <path>] [--wasm <path>]
 
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -24,6 +24,7 @@ const flag = (name, dflt) => {
 const SAMPLES = Number(flag("--samples", "5"));
 const ONLY = flag("--only", null);
 const SKIP_INTERP = args.includes("--skip-interp"); // time only JS and the compiled rows
+const DEPTH = flag("--depth", null); // a depth budget for every Bench row (the default is the host's 372)
 const STRIP = args.includes("--strip"); // also the compiled rows without checks, without charges, without both
 const WB = flag("--wb", join(root, "target/release/wb"));
 const WASM = flag("--wasm", join(root, "target/interp-speed/wasm32-unknown-unknown/release/interp_speed_wasm_runner.wasm"));
@@ -197,7 +198,7 @@ const median = (xs) => {
 /** One `wb bench run`: wall milliseconds and the parsed result. */
 function wbRun(w, engine, size) {
   const argv = ["bench", "run", w.file(), w.fn, JSON.stringify(w.args(size)), "--engine", engine,
-    "--steps", "100000000000", "--cells", "100000000000"];
+    "--steps", "100000000000", "--cells", "100000000000", ...(DEPTH ? ["--depth", DEPTH] : [])];
   const t0 = process.hrtime.bigint();
   const r = spawnSync(WB, argv, { encoding: "utf8", maxBuffer: 1 << 26 });
   const ms = Number(process.hrtime.bigint() - t0) / 1e6;
@@ -219,7 +220,7 @@ function loadWasm() {
 function wasmRun(w, engine, size) {
   loadWasm();
   const argv = ["bench", "run", "file.bench", w.fn, JSON.stringify(w.args(size)), "--engine", engine,
-    "--steps", "100000000000", "--cells", "100000000000"];
+    "--steps", "100000000000", "--cells", "100000000000", ...(DEPTH ? ["--depth", DEPTH] : [])];
   const req = new TextEncoder().encode([...argv, readFileSync(w.file(), "utf8")].join("\0"));
   const p = wasm.alloc(req.length);
   new Uint8Array(wasm.memory.buffer, p, req.length).set(req);

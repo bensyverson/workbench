@@ -35,6 +35,13 @@ pub fn print_program(p: &Program) -> String {
             HeapKind::List { items_at, stride, item } => {
                 format!("list items_at={items_at} stride={stride} {}", shape(item))
             }
+            HeapKind::Map {
+                items_at,
+                stride,
+                entry,
+            } => {
+                format!("map items_at={items_at} stride={stride} {}", shape(entry))
+            }
             HeapKind::Box { at, size, value } => {
                 format!("box at={at} size={size} {}", shape(value))
             }

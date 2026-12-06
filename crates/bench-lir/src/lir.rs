@@ -468,6 +468,10 @@ pub enum HeapKind {
     Str,
     /// `[count]`, then the value from `at`, `size` bytes.
     Box { at: u32, size: u32, value: Shape },
+    /// A map or set: `[count][len][cap][index]`, then `cap` entries of `stride` bytes from
+    /// `items_at`, in insertion order. A map's entry is the tuple `(key, value)`, a set's the key
+    /// alone. `index` is 0 or a raw block owned by this one (`layout::MAP_INDEX_AT`).
+    Map { items_at: u32, stride: u32, entry: Shape },
 }
 
 /// The prelude's functions, which the named heap operations expand to; set by
@@ -482,6 +486,13 @@ pub struct Runtime {
     /// `rt_grow(list, need, items_at, stride) -> list`: a unique list's capacity raised to at
     /// least `need` (items moved, never dup'd).
     pub grow: FuncId,
+    /// `rt_walk_push(p, q, h, z)`: a pending entry for a comparison or hash loop, skipped when `z`
+    /// is set and `p == q` (a value equals itself under SameValueZero).
+    pub walk_push: FuncId,
+    /// `rt_alloc_raw(size) -> p` and `rt_free_raw(p, size)`: a block that is not a value (no count,
+    /// not counted live): a map's index.
+    pub alloc_raw: FuncId,
+    pub free_raw: FuncId,
     /// One per heap kind, in `Program::heaps` order: `rt_unique_<h>(p) -> p`.
     pub unique: Vec<FuncId>,
 }

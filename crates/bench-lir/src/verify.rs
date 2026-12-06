@@ -84,7 +84,16 @@ pub struct Finding {
 pub fn verify(prog: &Program) -> Vec<Finding> {
     let mut out = Vec::new();
     if let Some(rt) = &prog.runtime {
-        let funcs = [rt.alloc, rt.free, rt.dup, rt.drop, rt.grow];
+        let funcs = [
+            rt.alloc,
+            rt.free,
+            rt.dup,
+            rt.drop,
+            rt.grow,
+            rt.walk_push,
+            rt.alloc_raw,
+            rt.free_raw,
+        ];
         let bad_func = funcs.iter().chain(&rt.unique).any(|f| prog.func(*f).is_none());
         let bad_unique = rt.unique.len() != prog.heaps.len();
         if bad_func || bad_unique || prog.imports.get(rt.chunk.0 as usize).is_none() {

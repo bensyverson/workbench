@@ -17,7 +17,7 @@ use super::fx::{Fx, Vals};
 use super::{NotCompiled, R};
 use crate::layout::{Layout, Shape};
 use crate::lir::{BinKind, Const, HeapId, LocalId, Op, Operand, ScalarTy, Stmt};
-use bench_ir::{SrcSpan, Ty, TypeId};
+use bench_ir::{SrcSpan, TypeId};
 use std::rc::Rc;
 
 /// An expression's value: its flat slots, and whether it holds a count of each pointer in them.
@@ -200,28 +200,4 @@ impl Fx<'_, '_> {
         self.drop_scopes(from, true, at);
         self.scopes.pop();
     }
-}
-
-/// The kinds of heap value the lowering handles: a string, and a list of any such or of plain
-/// items. `None` when `ty` and everything it holds is supported, else the form that is not.
-pub(super) fn unsupported_heap(types: &bench_ir::TypeTable, ty: TypeId) -> Option<&'static str> {
-    let mut seen = vec![false; types.len()];
-    let mut stack = vec![ty];
-    while let Some(t) = stack.pop() {
-        match seen.get_mut(t.0 as usize) {
-            Some(s) if !*s => *s = true,
-            _ => continue,
-        }
-        if crate::layout::is_boxed(types, t) {
-            return Some("recursive type");
-        }
-        match types.get(t) {
-            Some(Ty::Bytes) => return Some("Bytes"),
-            Some(Ty::Map { .. }) => return Some("map"),
-            Some(Ty::Set { .. }) => return Some("set"),
-            Some(other) => stack.extend(other.children()),
-            None => {}
-        }
-    }
-    None
 }

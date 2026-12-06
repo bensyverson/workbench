@@ -64,6 +64,28 @@ fn the_lowered_program_has_a_param_table_in_its_image() {
     assert_eq!(ids, vec![pid(&c, "boost"), pid(&c, "gain")]);
 }
 
+/// `==`, a map's key and a set's member compare the copy a `Param` holds and ignore its
+/// reference, which a compare of the slots would not: a list, tuple, map or record that holds one,
+/// anywhere inside, is not compiled (a `contains` of one is bridged, which is bench-rt's own).
+#[test]
+fn a_param_held_behind_a_pointer_is_not_compared_or_keyed_by_its_slots() {
+    let head = "bench 1\nlet boost = param(10, in: 0...100)\nrecord Inner { speed: Param<int> }\n";
+    for body in [
+        "fn t() -> bool { let a = [Inner(speed: boost)]\n let b = [Inner(speed: boost)]\n return a == b }",
+        "fn t() -> int { let m: [Inner: int] = [Inner(speed: boost): 1]\n return m[Inner(speed: boost)] ?? 0 }",
+        "fn t() -> int { return Set([Inner(speed: boost)]).count }",
+        "fn t() -> bool { let a = (Inner(speed: boost), 1)\n return a == (Inner(speed: boost), 1) }",
+    ] {
+        let c = bench_check::check_source(&format!("{head}{body}\n"));
+        assert!(c.ok(), "{body}: {:?}", c.diagnostics);
+        let ir = bench_ir::lower(&c, &["t"]).unwrap_or_else(|e| panic!("{body}: {e}"));
+        match LirEngine::new(&ir, &["t"]) {
+            Err(e) => assert!(e.form.contains("Param"), "{body}: {e}"),
+            Ok(_) => panic!("compiled, and would compare the reference slots: {body}"),
+        }
+    }
+}
+
 #[test]
 fn equality_on_a_param_is_not_compiled_and_the_ir_agrees_with_bench_eval() {
     let src = format!("{SRC}fn same() -> bool {{ return cfg.speed == boost }}\n");

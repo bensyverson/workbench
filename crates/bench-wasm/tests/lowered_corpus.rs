@@ -53,7 +53,8 @@ fn every_lowered_corpus_program_encodes_and_runs_as_the_interpreter_runs_it() {
         let wrapper = prog.find_func("entry$main").expect("wrapper");
         let bytes = bench_wasm::encode(&prog, &[wrapper]).expect("encodes");
         encoded += 1;
-        // Math functions other than `fmod` are bench-math's, which the node runner does not have.
+        // Math functions other than `fmod` are bench-math's and `rt_prim` is the core's bridge;
+        // the node runner has neither, so such a program is validated and not called.
         let servable = prog.imports.iter().all(|i| i.name == "rt_chunk" || i.name == "fmod");
         let counts = tree(&c, "main", Vec::new(), budget).counts;
         let cuts = [
@@ -72,7 +73,8 @@ fn every_lowered_corpus_program_encodes_and_runs_as_the_interpreter_runs_it() {
             let mut m = Machine::new(&prog);
             m.begin(b);
             let res_off = align_up(abi.args_size, 16);
-            let base = m.region_mut().chunk(res_off + abi.result_size + 16).expect("chunk");
+            let area = res_off + abi.result_size + 16;
+            let base = m.region_mut().chunk(area).expect("chunk");
             let res_at = base + res_off;
             m.region_mut().write_u32(base, 0);
             let run = m.call(
@@ -93,18 +95,20 @@ fn every_lowered_corpus_program_encodes_and_runs_as_the_interpreter_runs_it() {
             let result = m.region().bytes(res_at, abi.result_size).map(hex).unwrap_or_default();
             ran += 1;
             calls.push(format!(
-                "{{\"budget\":[{},{},{}],\"base\":{base},\"res_at\":{res_at},\"res_len\":{},\"code\":{code},\"kind\":{kind},\"site\":{site},\"steps\":{},\"cells\":{},\"peak\":{},\"result\":\"{result}\"}}",
+                "{{\"budget\":[{},{},{}],\"base\":{base},\"area\":{area},\"res_at\":{res_at},\"res_len\":{},\"code\":{code},\"kind\":{kind},\"site\":{site},\"steps\":{},\"cells\":{},\"peak\":{},\"result\":\"{result}\"}}",
                 b.steps, b.depth, b.cells, abi.result_size, n.steps, n.cells, n.depth
             ));
         }
         out.push(format!(
-            "{{\"name\":{name:?},\"hex\":\"{}\",\"calls\":[{}]}}",
+            "{{\"name\":{name:?},\"hex\":\"{}\",\"data\":\"{}\",\"data_base\":{},\"calls\":[{}]}}",
             hex(&bytes),
+            hex(&prog.data),
+            bench_lir::region::DATA_BASE,
             calls.join(",")
         ));
     }
     println!("encoded {encoded}, ran {ran} calls in the interpreter");
-    assert!(encoded >= 100 && ran >= 250, "{encoded} {ran}");
+    assert!(encoded >= 260 && ran >= 600, "{encoded} {ran}");
     if let Ok(path) = std::env::var("LOWERED_OUT") {
         std::fs::write(path, format!("[{}]", out.join(",\n"))).expect("writes");
     }

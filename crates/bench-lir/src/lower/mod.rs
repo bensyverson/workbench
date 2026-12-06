@@ -1,8 +1,7 @@
 //! Lowering from bench-ir to the LIR: scalars, vectors, records, tuples, optionals, unions and
 //! closure unions (flattened to slots by the layout function), lists and strings (counted blocks,
 //! see `own.rs` for the reference rules), control, counted calls, failure and `inout` as
-//! value-result. Anything else (maps, sets, `Bytes`, recursive types, string operations beyond
-//! `==` and `+`) is
+//! value-result, and recursive types (boxes, `boxed.rs`). Anything else (maps, sets, `Bytes`) is
 //! [`NotCompiled`] (a program with one is not compiled, the per-program fallback); lowering never
 //! reports an internal error.
 //!
@@ -17,16 +16,23 @@
 //! `inout` parameter's slots; the unused part is zero. The two do not share slots.
 
 mod arith;
+mod boxed;
 mod bridge;
 mod data;
 mod emit;
 mod engine;
 mod entry;
+mod equal;
 mod expr;
 mod expr_heap;
+mod find;
 mod fx;
+mod hash;
 mod helpers;
 mod list;
+mod list_change;
+mod map_fn;
+mod maps;
 mod own;
 mod param;
 mod place;
@@ -36,6 +42,10 @@ mod stmt_loops;
 
 pub use engine::LirEngine;
 pub use entry::{EntryAbi, entry_abi};
+#[doc(hidden)]
+pub use equal::probe_eq;
+#[doc(hidden)]
+pub use hash::probe_key_hash;
 
 use crate::layout::{Layout, layout};
 use crate::lir::{self, Import, ImportId, ScalarTy, Site, SiteId};
@@ -104,13 +114,29 @@ pub(crate) struct Lowerer<'p> {
     strings: HashMap<String, u32>,
     str_eq: Option<lir::FuncId>,
     str_cat: Option<lir::FuncId>,
-    /// Whether a type (or what it holds) has a heap form not compiled, memoized.
-    unsupported: HashMap<TypeId, Option<&'static str>>,
     /// The bridge's import, once a primitive is bridged.
     bridge_import: Option<ImportId>,
     /// The primitive table's entries by name and types, and each entry's args and result areas.
     prim_index: HashMap<(String, Vec<TypeId>, TypeId), u32>,
     prim_areas: Vec<(u32, u32)>,
+    /// Whether a type is boxed, and a boxed type's contents layout (`boxed.rs`).
+    boxed: HashMap<TypeId, bool>,
+    box_layouts: HashMap<TypeId, Rc<Layout>>,
+    /// The equality driver (its body made at `finish`), and each list or box type's step.
+    eq_driver: Option<lir::FuncId>,
+    eq_steps: HashMap<TypeId, (lir::HeapId, lir::FuncId)>,
+    str_cmp: Option<lir::FuncId>,
+    /// The key hash: the driver (its body made at `finish`), each list or box type's step, and the
+    /// string hash.
+    hash_driver: Option<lir::FuncId>,
+    hash_steps: HashMap<TypeId, (lir::HeapId, lir::FuncId)>,
+    str_hash: Option<lir::FuncId>,
+    /// Maps and sets (`map_fn.rs`): each type's layout facts and generated functions, and the two
+    /// functions every map type shares.
+    maps: HashMap<TypeId, Rc<map_fn::MapInfo>>,
+    map_fns: HashMap<(TypeId, map_fn::MapFn), lir::FuncId>,
+    index_put: Option<lir::FuncId>,
+    index_drop: Option<lir::FuncId>,
 }
 
 pub(crate) fn none_span() -> SrcSpan {
@@ -132,10 +158,21 @@ impl<'p> Lowerer<'p> {
             strings: HashMap::new(),
             str_eq: None,
             str_cat: None,
-            unsupported: HashMap::new(),
             bridge_import: None,
             prim_index: HashMap::new(),
             prim_areas: Vec::new(),
+            boxed: HashMap::new(),
+            box_layouts: HashMap::new(),
+            eq_driver: None,
+            eq_steps: HashMap::new(),
+            str_cmp: None,
+            hash_driver: None,
+            hash_steps: HashMap::new(),
+            str_hash: None,
+            maps: HashMap::new(),
+            map_fns: HashMap::new(),
+            index_put: None,
+            index_drop: None,
         }
     }
 
@@ -143,22 +180,10 @@ impl<'p> Lowerer<'p> {
         if let Some(l) = self.layouts.get(&ty) {
             return Ok(l.clone());
         }
-        if let Some(what) = self.unsupported_heap(ty) {
-            return Err(NotCompiled::new(what, at));
-        }
         let l = layout(&self.ir.types, ty).map_err(|e| NotCompiled::new(format!("type ({e:?})"), at))?;
         let l = Rc::new(l);
         self.layouts.insert(ty, l.clone());
         Ok(l)
-    }
-
-    fn unsupported_heap(&mut self, ty: TypeId) -> Option<&'static str> {
-        if let Some(r) = self.unsupported.get(&ty) {
-            return *r;
-        }
-        let r = own::unsupported_heap(&self.ir.types, ty);
-        self.unsupported.insert(ty, r);
-        r
     }
 
     /// A trap site: the kinds it can raise, where bench-eval reports them, and the function.
@@ -234,15 +259,24 @@ impl<'p> Lowerer<'p> {
                     callee: lir::Callee::Func(id),
                     ..
                 } = stmt
-                    && *id == list::GROW
                 {
-                    *id = rt.grow;
+                    if *id == list::GROW {
+                        *id = rt.grow;
+                    } else if *id == equal::WALK_PUSH {
+                        *id = rt.walk_push;
+                    } else if *id == map_fn::RAW_ALLOC {
+                        *id = rt.alloc_raw;
+                    } else if *id == map_fn::RAW_FREE {
+                        *id = rt.free_raw;
+                    }
                 }
             }
         }
     }
 
     fn finish(mut self) -> R<lir::Program> {
+        self.build_eq_driver();
+        self.build_hash_driver();
         self.out.heaps = crate::layout::heap_table(&self.ir.types, &self.heap_types)
             .map_err(|e| NotCompiled::new(format!("heap table ({e:?})"), none_span()))?;
         debug_assert!(self.heap_types.iter().zip(&self.out.heaps).all(|(t, h)| *t == h.ty));

@@ -15,9 +15,10 @@ fn c32(n: i32) -> Operand {
     Operand::Const(Const::I32(n))
 }
 
-/// Whether a value of `ty` holds a `Param` record in its slots (not behind a pointer).
+/// Whether a value of `ty` holds a `Param` record anywhere: in its slots or behind a pointer (a
+/// list, map, set or box of them). bench-rt compares, hashes and keys the copy a `Param` holds and
+/// ignores its reference, which a compare of the slots would not.
 pub(super) fn holds_param(types: &bench_ir::TypeTable, ty: TypeId) -> bool {
-    use bench_ir::Ty;
     let mut todo = vec![ty];
     let mut seen = std::collections::HashSet::new();
     while let Some(t) = todo.pop() {
@@ -27,14 +28,8 @@ pub(super) fn holds_param(types: &bench_ir::TypeTable, ty: TypeId) -> bool {
         if types.is_param_record(t) {
             return true;
         }
-        match types.get(t) {
-            Some(Ty::Record { fields, .. }) => todo.extend(fields.iter().map(|f| f.ty)),
-            Some(Ty::Tuple(items)) => todo.extend(items.iter().copied()),
-            Some(Ty::Opt(inner)) => todo.push(*inner),
-            Some(Ty::Union { cases, .. } | Ty::Closures { cases, .. }) => {
-                todo.extend(cases.iter().flat_map(|c| c.fields.iter().map(|f| f.ty)));
-            }
-            _ => {}
+        if let Some(x) = types.get(t) {
+            todo.extend(x.children());
         }
     }
     false

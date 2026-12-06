@@ -528,6 +528,11 @@ fn a_grid_of_step_and_depth_budgets_over_the_corpus() {
                     ..budget
                 };
                 let t = tree(&c, "main", Vec::new(), b);
+                // A budget below a constant's initializer traps in bench-eval's initializer; compiled
+                // code takes constants as values (README, "Decisions"), so that run has no twin.
+                if account(&t).starts_with("trap") && t.counts == bench_rt::Counts::default() {
+                    continue;
+                }
                 let r = lir_run(&c, &p, "main", Vec::new(), b).expect("compiled");
                 runs += 1;
                 if !agree_n(&t, &r) {

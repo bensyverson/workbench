@@ -104,9 +104,13 @@ pub enum LayoutError {
     TooDeep(TypeId),
     /// More than [`MAX_FLAT_SLOTS`] slots or [`MAX_VALUE_BYTES`] bytes: refused, never wrapped.
     TooLarge(TypeId),
-    /// A heap kind whose block layout is not decided yet (maps and sets: slice 2).
-    NotLaidOut { ty: TypeId, what: &'static str },
 }
+
+/// A map's header: `[count][len][cap][index]`; its entries start at `align_up(MAP_HEADER, align)`.
+pub const MAP_HEADER: u32 = 16;
+/// Where a map block holds its index pointer: 0, or a raw block `[slots: u32]` then `slots` pairs
+/// `[hash: u32][position + 1: u32]` (0 for an empty slot), owned by the map.
+pub const MAP_INDEX_AT: u32 = 12;
 
 /// `n` rounded up to a multiple of `align` (at least 1); `u32::MAX` past the top, never a panic.
 pub fn align_up(n: u32, align: u32) -> u32 {
@@ -125,6 +129,27 @@ type Memo = BTreeMap<(TypeId, bool), Layout>;
 /// type is still a pointer). For a type that is not boxed, the same as [`layout`].
 pub fn box_contents(types: &TypeTable, ty: TypeId) -> Result<Layout, LayoutError> {
     lay(types, ty, 0, true, &mut Memo::new())
+}
+
+/// A map's or set's entry: the key and, for a map, the value as a tuple; a set's is the key alone.
+pub fn entry_layout(types: &TypeTable, key: TypeId, val: Option<TypeId>) -> Result<Layout, LayoutError> {
+    let parts: Vec<TypeId> = std::iter::once(key).chain(val).collect();
+    let (flat, size, align, mut shapes) = record(types, &parts, 0, &mut Memo::new(), key)?;
+    let shape = match val {
+        Some(_) => Shape::Fields(shapes),
+        None => shapes.pop().unwrap_or(Shape::Fields(Vec::new())),
+    };
+    Ok(Layout {
+        flat,
+        size,
+        align,
+        shape,
+    })
+}
+
+/// The layout of a `Bytes` item: a `u8`.
+pub fn byte_layout() -> Layout {
+    scalar(Mem::I8U)
 }
 
 fn scalar(mem: Mem) -> Layout {
@@ -446,8 +471,22 @@ pub fn heap_table(types: &TypeTable, roots: &[TypeId]) -> Result<Vec<Heap>, Layo
                     item: l.shape,
                 }
             }
-            Ty::Map { .. } => return Err(LayoutError::NotLaidOut { ty, what: "map" }),
-            Ty::Set { .. } => return Err(LayoutError::NotLaidOut { ty, what: "set" }),
+            Ty::Map { key, val } => {
+                let l = entry_layout(types, *key, Some(*val))?;
+                HeapKind::Map {
+                    items_at: align_up(MAP_HEADER, l.align),
+                    stride: l.size,
+                    entry: l.shape,
+                }
+            }
+            Ty::Set { elem } => {
+                let l = entry_layout(types, *elem, None)?;
+                HeapKind::Map {
+                    items_at: align_up(MAP_HEADER, l.align),
+                    stride: l.size,
+                    entry: l.shape,
+                }
+            }
             _ => {
                 let l = box_contents(types, ty)?;
                 HeapKind::Box {
@@ -460,6 +499,7 @@ pub fn heap_table(types: &TypeTable, roots: &[TypeId]) -> Result<Vec<Heap>, Layo
         match &kind {
             HeapKind::List { item, .. } => pointers_of(item, &mut queue),
             HeapKind::Box { value, .. } => pointers_of(value, &mut queue),
+            HeapKind::Map { entry, .. } => pointers_of(entry, &mut queue),
             HeapKind::Str => {}
         }
         index.insert(ty, out.len());

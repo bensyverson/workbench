@@ -37,8 +37,13 @@ pub const PENDING_CAP: u32 = 64;
 pub const FREE: u32 = 72;
 /// Size classes: class `c` holds blocks of `16 << c` bytes, so the largest is 2 GiB.
 pub const CLASSES: u32 = 28;
+/// The comparison loops' pending stack (equality and key hashing walk a value's blocks with it,
+/// never by recursion): its block, length and capacity in entries of 12 bytes (`u32` each).
+pub const WALK: u32 = FREE + 4 * CLASSES;
+pub const WALK_LEN: u32 = WALK + 4;
+pub const WALK_CAP: u32 = WALK + 8;
 /// The run block's size in bytes.
-pub const SIZE: u32 = FREE + 4 * CLASSES;
+pub const SIZE: u32 = WALK + 12;
 
 /// A function's status: its first result when it has one.
 pub const STATUS_OK: i32 = 0;

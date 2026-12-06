@@ -11,12 +11,18 @@ use bench_ir::{SrcSpan, Ty, TypeId, Value};
 pub(crate) const PARAM_STRIDE: u32 = 8;
 
 impl Lowerer<'_> {
-    /// The heap kind of a pointer type (a string or a list), registered on first use.
+    /// The heap kind of a pointer type (a string, a list or a box), registered on first use.
     pub fn heap_id(&mut self, ty: TypeId, at: SrcSpan) -> R<HeapId> {
         if let Some(i) = self.heap_types.iter().position(|t| *t == ty) {
             return Ok(HeapId(i as u32));
         }
-        if !matches!(self.ir.types.get(ty), Some(Ty::Str | Ty::List { .. })) {
+        let boxed = crate::layout::is_boxed(&self.ir.types, ty);
+        if !boxed
+            && !matches!(
+                self.ir.types.get(ty),
+                Some(Ty::Str | Ty::List { .. } | Ty::Bytes | Ty::Map { .. } | Ty::Set { .. })
+            )
+        {
             return Err(NotCompiled::new("heap kind", at));
         }
         self.heap_types.push(ty);
@@ -61,6 +67,48 @@ impl Lowerer<'_> {
                 for (i, x) in xs.iter().enumerate() {
                     self.put_value(*elem, &l.shape, x, at + items_at + i as u32 * l.size)?;
                 }
+                Some(self.data_base + at)
+            }
+            (Ty::Bytes, Value::Bytes(bs)) => {
+                let n = bs.len() as u32;
+                let at = self.data_alloc(12 + n);
+                self.put(at + 4, Mem::I32, u64::from(n));
+                self.put(at + 8, Mem::I32, u64::from(n));
+                self.out.data[at as usize + 12..at as usize + 12 + bs.len()].copy_from_slice(bs);
+                Some(self.data_base + at)
+            }
+            (Ty::Map { key, val }, Value::Map(es)) => {
+                let l = crate::layout::entry_layout(&ir.types, *key, Some(*val)).ok()?;
+                let Shape::Fields(parts) = &l.shape else { return None };
+                let items_at = align_up(crate::layout::MAP_HEADER, l.align);
+                let n = es.len() as u32;
+                let at = self.data_alloc(items_at + n * l.size);
+                self.put(at + 4, Mem::I32, u64::from(n));
+                self.put(at + 8, Mem::I32, u64::from(n));
+                for (i, (k, x)) in es.iter().enumerate() {
+                    let e = at + items_at + i as u32 * l.size;
+                    self.put_value(*key, parts.first()?, k, e)?;
+                    self.put_value(*val, parts.get(1)?, x, e)?;
+                }
+                Some(self.data_base + at)
+            }
+            (Ty::Set { elem }, Value::Set(xs)) => {
+                let l = crate::layout::entry_layout(&ir.types, *elem, None).ok()?;
+                let items_at = align_up(crate::layout::MAP_HEADER, l.align);
+                let n = xs.len() as u32;
+                let at = self.data_alloc(items_at + n * l.size);
+                self.put(at + 4, Mem::I32, u64::from(n));
+                self.put(at + 8, Mem::I32, u64::from(n));
+                for (i, x) in xs.iter().enumerate() {
+                    self.put_value(*elem, &l.shape, x, at + items_at + i as u32 * l.size)?;
+                }
+                Some(self.data_base + at)
+            }
+            (_, v) if self.is_boxed_ty(ty) => {
+                let cl = crate::layout::box_contents(&ir.types, ty).ok()?;
+                let boxat = align_up(4, cl.align);
+                let at = self.data_alloc(boxat + cl.size);
+                self.put_value(ty, &cl.shape, v, at + boxat)?;
                 Some(self.data_base + at)
             }
             _ => None,

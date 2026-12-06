@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use bench_ir::TypeId;
 
 use crate::interp::RT_CHUNK;
-use crate::layout::{Shape, pointers_of};
+use crate::layout::{MAP_INDEX_AT, Shape, pointers_of};
 use crate::lir::{
     BinKind, Callee, FuncBuilder, FuncId, HeapId, HeapKind, Import, LocalId, Mem, Op, Operand, Program, Runtime,
     ScalarTy, Stmt, UnKind, i32c,
@@ -38,6 +38,7 @@ struct Ids {
     release: FuncId,
     drop: FuncId,
     grow: FuncId,
+    walk_push: FuncId,
     /// Per heap: release children and free; and unique.
     kids: Vec<FuncId>,
     unique: Vec<FuncId>,
@@ -58,6 +59,7 @@ pub fn add_prelude(prog: &mut Program) -> Result<(), PreludeError> {
         match &h.kind {
             HeapKind::List { item, .. } => pointers_of(item, &mut ptrs),
             HeapKind::Box { value, .. } => pointers_of(value, &mut ptrs),
+            HeapKind::Map { entry, .. } => pointers_of(entry, &mut ptrs),
             HeapKind::Str => {}
         }
         if let Some(missing) = ptrs.into_iter().find(|t| !index.contains_key(t)) {
@@ -83,8 +85,9 @@ pub fn add_prelude(prog: &mut Program) -> Result<(), PreludeError> {
         release: id(5),
         drop: id(6),
         grow: id(7),
-        kids: (0..n).map(|h| id(8 + 2 * h)).collect(),
-        unique: (0..n).map(|h| id(9 + 2 * h)).collect(),
+        walk_push: id(8),
+        kids: (0..n).map(|h| id(9 + 2 * h)).collect(),
+        unique: (0..n).map(|h| id(10 + 2 * h)).collect(),
         chunk,
     };
     let mut funcs = vec![
@@ -96,6 +99,7 @@ pub fn add_prelude(prog: &mut Program) -> Result<(), PreludeError> {
         release(&ids),
         drop_loop(&ids),
         grow(&ids),
+        walk_push(&ids),
     ];
     for (h, heap) in prog.heaps.iter().enumerate() {
         funcs.push(kids(&ids, &index, h, &heap.kind));
@@ -111,6 +115,9 @@ pub fn add_prelude(prog: &mut Program) -> Result<(), PreludeError> {
         dup: ids.dup,
         drop: ids.drop,
         grow: ids.grow,
+        walk_push: ids.walk_push,
+        alloc_raw: ids.alloc_raw,
+        free_raw: ids.free_raw,
         unique: ids.unique,
     });
     Ok(())
@@ -485,10 +492,61 @@ fn grow(ids: &Ids) -> crate::lir::Func {
     b.finish()
 }
 
+/// `rt_walk_push(p, q, h, z)`: an entry `(p, q, h)` on the comparison loops' pending stack (grown
+/// by doubling, a raw block of 12-byte entries), unless `z` is set and `p == q`.
+fn walk_push(ids: &Ids) -> crate::lir::Func {
+    let mut b = FuncBuilder::new("rt_walk_push", &[I32, I32, I32, I32], &[], false);
+    let (p, q, h, z) = (b.param(0), b.param(1), b.param(2), b.param(3));
+    let same = bin(&mut b, BinKind::Eq, p, q);
+    let skip = bin(&mut b, BinKind::And, same, z);
+    b.if_(skip, |b| ret(b, vec![]));
+    let rbk = run_block(&mut b);
+    let len = ld(&mut b, Mem::I32, rbk, rb::WALK_LEN);
+    let cap = ld(&mut b, Mem::I32, rbk, rb::WALK_CAP);
+    let full = bin(&mut b, BinKind::Eq, len, cap);
+    b.if_(full, |b| {
+        let twice = bin(b, BinKind::Shl, cap, i32c(1));
+        let small = bin(b, BinKind::LtU, twice, i32c(64));
+        let newcap = b.let_(
+            I32,
+            Op::Select {
+                cond: small.into(),
+                a: i32c(64),
+                b: twice.into(),
+            },
+        );
+        let bytes = bin(b, BinKind::Mul, newcap, i32c(12));
+        let n = call(b, ids.alloc_raw, vec![bytes.into()], 1)[0];
+        let old = ld(b, Mem::I32, rbk, rb::WALK);
+        b.if_(old, |b| {
+            let used = bin(b, BinKind::Mul, len, i32c(12));
+            b.emit(Stmt::Copy {
+                dst: n.into(),
+                src: old.into(),
+                len: used.into(),
+            });
+            let oldbytes = bin(b, BinKind::Mul, cap, i32c(12));
+            call(b, ids.free_raw, vec![old.into(), oldbytes.into()], 0);
+        });
+        st(b, rbk, rb::WALK, n);
+        st(b, rbk, rb::WALK_CAP, newcap);
+    });
+    let stack = ld(&mut b, Mem::I32, rbk, rb::WALK);
+    let off = bin(&mut b, BinKind::Mul, len, i32c(12));
+    let at = bin(&mut b, BinKind::Add, stack, off);
+    st(&mut b, at, 0, p);
+    st(&mut b, at, 4, q);
+    st(&mut b, at, 8, h);
+    let more = bin(&mut b, BinKind::Add, len, i32c(1));
+    st(&mut b, rbk, rb::WALK_LEN, more);
+    ret(&mut b, vec![]);
+    b.finish()
+}
+
 /// The size in bytes of heap kind `kind`'s block at `p`.
 fn size_of(b: &mut FuncBuilder, kind: &HeapKind, p: LocalId) -> LocalId {
     match kind {
-        HeapKind::List { items_at, stride, .. } => {
+        HeapKind::List { items_at, stride, .. } | HeapKind::Map { items_at, stride, .. } => {
             let cap = ld(b, Mem::I32, p, 8);
             let bytes = bin(b, BinKind::Mul, cap, i32c(*stride as i32));
             bin(b, BinKind::Add, bytes, i32c(*items_at as i32))
@@ -550,7 +608,12 @@ fn walk_block(
             let v = bin(b, BinKind::Add, p, i32c(*at as i32));
             walk(b, index, value, v, each);
         }
-        HeapKind::List { items_at, stride, item } => {
+        HeapKind::List { items_at, stride, item }
+        | HeapKind::Map {
+            items_at,
+            stride,
+            entry: item,
+        } => {
             if !item.has_pointers() {
                 return;
             }
@@ -583,6 +646,16 @@ fn kids(ids: &Ids, index: &BTreeMap<TypeId, HeapId>, h: usize, kind: &HeapKind) 
     walk_block(&mut b, index, kind, p, &|b, q, hq| {
         call(b, release, vec![q.into(), i32c(hq.0 as i32)], 0);
     });
+    if matches!(kind, HeapKind::Map { .. }) {
+        // The index is a raw block this one owns: `[slots]`, then 8 bytes a slot.
+        let idx = ld(&mut b, Mem::I32, p, MAP_INDEX_AT);
+        b.if_(idx, |b| {
+            let slots = ld(b, Mem::I32, idx, 0);
+            let bytes = bin(b, BinKind::Shl, slots, i32c(3));
+            let size = bin(b, BinKind::Add, bytes, i32c(4));
+            call(b, ids.free_raw, vec![idx.into(), size.into()], 0);
+        });
+    }
     let size = size_of(&mut b, kind, p);
     call(&mut b, ids.free, vec![p.into(), size.into()], 0);
     ret(&mut b, vec![]);
@@ -600,7 +673,7 @@ fn unique(ids: &Ids, index: &BTreeMap<TypeId, HeapId>, h: usize, kind: &HeapKind
     let size = size_of(&mut b, kind, p);
     let q = call(&mut b, ids.alloc, vec![size.into()], 1)[0];
     let used = match kind {
-        HeapKind::List { items_at, stride, .. } => {
+        HeapKind::List { items_at, stride, .. } | HeapKind::Map { items_at, stride, .. } => {
             let len = ld(&mut b, Mem::I32, p, 4);
             let bytes = bin(&mut b, BinKind::Mul, len, i32c(*stride as i32));
             bin(&mut b, BinKind::Add, bytes, i32c(*items_at as i32 - 4))
@@ -616,6 +689,10 @@ fn unique(ids: &Ids, index: &BTreeMap<TypeId, HeapId>, h: usize, kind: &HeapKind
         src: from.into(),
         len: used.into(),
     });
+    if matches!(kind, HeapKind::Map { .. }) {
+        // A copy has no index: it is rebuilt by the copy's first lookup.
+        st(&mut b, q, MAP_INDEX_AT, i32c(0));
+    }
     let dup = ids.dup;
     walk_block(&mut b, index, kind, q, &|b, x, _| {
         call(b, dup, vec![x.into()], 0);

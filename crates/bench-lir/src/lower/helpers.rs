@@ -56,6 +56,56 @@ impl Lowerer<'_> {
         id
     }
 
+    /// `str_cmp(a, b) -> i32`: -1, 0 or 1 as `a` is before, the same as or after `b` by bytes (UTF-8
+    /// byte order is code point order, `[str.order]`).
+    pub fn str_cmp_func(&mut self) -> FuncId {
+        if let Some(f) = self.str_cmp {
+            return f;
+        }
+        let mut b = FuncBuilder::new("str_cmp", &[I32, I32], &[I32], false);
+        let (x, y) = (b.param(0), b.param(1));
+        let (lx, ly) = (load(&mut b, Mem::I32, x, 4), load(&mut b, Mem::I32, y, 4));
+        let shorter = bin(&mut b, BinKind::LtU, lx, ly);
+        let n = b.let_(
+            I32,
+            Op::Select {
+                cond: shorter.into(),
+                a: lx.into(),
+                b: ly.into(),
+            },
+        );
+        let i = b.local(I32);
+        b.loop_(|b, top| {
+            let done = bin(b, BinKind::GeU, i, n);
+            b.if_(done, |b| {
+                let gt = bin(b, BinKind::GtU, lx, ly);
+                let r = bin(b, BinKind::Sub, gt, shorter);
+                b.emit(Stmt::Return(vec![r.into()]));
+            });
+            let (ax, ay) = (bin(b, BinKind::Add, x, i), bin(b, BinKind::Add, y, i));
+            let (cx, cy) = (load(b, Mem::I8U, ax, 12), load(b, Mem::I8U, ay, 12));
+            let ne = bin(b, BinKind::Ne, cx, cy);
+            b.if_(ne, |b| {
+                let before = bin(b, BinKind::LtU, cx, cy);
+                let r = b.let_(
+                    I32,
+                    Op::Select {
+                        cond: before.into(),
+                        a: c(-1),
+                        b: c(1),
+                    },
+                );
+                b.emit(Stmt::Return(vec![r.into()]));
+            });
+            b.set(i, Op::Bin(BinKind::Add, I32, i.into(), c(1)));
+            b.emit(Stmt::Br(top));
+        });
+        b.emit(Stmt::Return(vec![c(0)]));
+        let id = self.out.add_func(b.finish());
+        self.str_cmp = Some(id);
+        id
+    }
+
     /// `str_cat(a, b) -> s`: a new string (count 1) of `a` then `b`.
     pub fn str_cat_func(&mut self) -> FuncId {
         if let Some(f) = self.str_cat {

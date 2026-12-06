@@ -58,7 +58,7 @@ test("the cache returns the same slots for an unchanged program and releases an 
 
 test("a refused form, an instantiate failure and an over-ceiling depth each run on the IR interpreter and say why", () => {
   const core = load();
-  const refused = ask(core, { src: "bench 1\nfn main() -> int { let m: [String: int] = [\"a\": 1]\nreturn m.count }\n", entry: "main" });
+  const refused = ask(core, { src: "bench 1\nfn main() -> int { let m: [Set<int>: int] = [Set([1]): 2]\nreturn m.count }\n", entry: "main" });
   assert.match(refused, /^ok interpreted: .*not compiled|^ok interpreted: .*map/i, refused);
   core.counters.failNext = true;
   const failed = ask(core, { src: SIMPLE(41), entry: "main" });

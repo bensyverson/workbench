@@ -110,11 +110,6 @@ impl Fx<'_, '_> {
                 let vs = self.exprs(args)?;
                 self.vec_op(*op, *vty, vs)
             }
-            ExprKind::Cmp { a, .. } | ExprKind::CmpNum { a, .. }
-                if matches!(ir.types.get(self.ty_of(*a)), Some(Ty::Str)) =>
-            {
-                return self.err("string order", span);
-            }
             ExprKind::Cmp { op, a, b } | ExprKind::CmpNum { op, a, b } => {
                 let vs = self.exprs(&[*a, *b])?;
                 vec![self.compare(*op, self.ty_of(*a), self.ty_of(*b), vs[0][0], vs[1][0])]

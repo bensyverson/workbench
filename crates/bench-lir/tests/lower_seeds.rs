@@ -1,7 +1,7 @@
 //! bench-ir's seeded random programs (`tests/progen/`, included by path) on the LIR engine where
 //! they compile, against bench-eval: the value, the trap (kind, file, span, function) and the
 //! counts, under the sweep budget and with each budget cut one short. Every program holds a map, set or
-//! `Bytes`, which the lowering does not compile yet, so the count that compiled is 0 for now (it is printed).
+//! `Bytes`; the count that compiled and the forms that did not are printed.
 
 mod lir_common;
 #[path = "../../bench-ir/tests/progen/mod.rs"]
@@ -77,18 +77,16 @@ fn sweep(from: u64, to: u64) -> (usize, usize, Refused) {
 fn the_fast_seeds_agree_where_they_compile() {
     let (compiled, total, refused) = sweep(0, 200);
     println!("compiled {compiled} of {total}\nrefused by form:\n{}", refused.show());
-    // Every generated program holds a map (or a set or `Bytes`), which the slice does not lower, so
-    // none compiles; each is refused for one of those, never for a list or a string form.
-    assert!(
-        refused.0.keys().all(|k| ["map", "set", "Bytes"].contains(&k.as_str())),
-        "{}",
-        refused.show()
-    );
+    // Every program compiles and agrees (`sweep` fails on a difference at any budget).
+    assert_eq!(compiled, total, "refused:\n{}", refused.show());
 }
 
 #[test]
 #[ignore = "prerelease"]
 fn a_long_sweep_agrees_where_it_compiles() {
-    let (compiled, total, _) = sweep(1_000, 6_000);
-    println!("compiled {compiled} of {total}");
+    let (compiled, total, refused) = sweep(1_000, 6_000);
+    println!("compiled {compiled} of {total}\nrefused by form:\n{}", refused.show());
+    // A refusal is allowed (never an internal error, which `sweep` would not survive), but it is
+    // listed in the README with its reason: none is expected.
+    assert_eq!(compiled, total, "refused:\n{}", refused.show());
 }
